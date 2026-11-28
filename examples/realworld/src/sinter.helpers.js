@@ -18,6 +18,13 @@ export function errors(error) {
   return [error.message || 'Something went wrong'];
 }
 
+/**
+ * Where signing out goes after `signOut()`: home, or, in the container's cookie build (CONDUIT_AUTH=cookie, apis.js),
+ * through the server, which ends the session cookie first (backend/server.mjs) and then sends the visitor home.
+ */
+// eslint-disable-next-line no-undef
+export const signedOutUrl = () => (__CONDUIT_SESSION__ ? '/api/users/logout' : '/');
+
 /** The page numbers 1…n of a paginated list (its `$meta.<name>.pages`). */
 export const range = (n) => Array.from({ length: n ?? 0 }, (_, i) => i + 1);
 

@@ -1,7 +1,8 @@
 name: RealWorld image
 
-# examples/realworld with its data in the page, served by sinter-axum's example server (examples/realworld/Dockerfile),
-# published as ghcr.io/<owner>/sinter-realworld: `docker run --rm -p 8080:8080 ghcr.io/<owner>/sinter-realworld`.
+# examples/realworld with its data in the page and its own backend (the official Nitro RealWorld API) in one Bun process
+# (examples/realworld/Dockerfile, examples/realworld/backend), published as ghcr.io/<owner>/sinter-realworld:
+# `docker run --rm -p 8080:8080 ghcr.io/<owner>/sinter-realworld`.
 # Each architecture is built on a runner of its own (no emulation: arm64 under QEMU took half an hour) and the two images
 # are put under one tag.
 on:
@@ -9,7 +10,8 @@ on:
     branches: [main]
     paths:
       - examples/realworld/**
-      - packages/sinter-axum/**
+      - packages/sinter-markdown/**
+      - bench/gzip.mjs
       - src/**
       - package.json
       - package-lock.json

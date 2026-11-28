@@ -1,7 +1,8 @@
 // One local "internet" for every implementation, so none gets a network the others don't:
-// - api.realworld.show: a fixed Conduit API (the data of bench/realworld/mock-api.mjs), each answer after `delay` ms,
+// - api.realworld.show: a fixed Conduit API (the data of bench/realworld/mock-api.mjs), each answer after `delay` ms;
+//   a request with a token (`Authorization: Token …`) is the signed-in READER's (`GET /user`), one without gets 401 there;
 //   also over plain HTTP at `apiHttp` for a server that fetches the data itself (SvelteKit's SSR)
-// - every other mapped host (Ionicons, Google Fonts CSS and files): recorded copies of the real files, served like a CDN
+// - every other mapped host (Ionicons, Google Fonts CSS and files, Solid from cdn.jsdelivr.net): recorded copies of the real files, served like a CDN
 //   copy. `record: true` fetches a missing file once (through HTTPS_PROXY when set) and keeps it in `dir`/fixtures, with
 //   its sha256 in fixtures/manifest.json; otherwise a miss is a 404 (and listed in `misses`).
 // - static builds: one server for all, brotli for text, immutable hashed assets, HTTP/1.1, an SPA fallback.
@@ -15,7 +16,7 @@ import { connect, createServer as netServer } from 'node:net';
 import { extname, join, normalize, resolve } from 'node:path';
 import { brotliCompressSync } from 'node:zlib';
 
-export const HOSTS = ['api.realworld.show', 'code.ionicframework.com', 'fonts.googleapis.com', 'fonts.gstatic.com', 'demo.productionready.io', 'static.productionready.io'];
+export const HOSTS = ['api.realworld.show', 'code.ionicframework.com', 'fonts.googleapis.com', 'fonts.gstatic.com', 'demo.productionready.io', 'static.productionready.io', 'cdn.jsdelivr.net'];
 
 // --- the API's data: as in bench/realworld/mock-api.mjs
 const author = (i) => ({ username: `author${i % 4}`, bio: 'Writes about the web.', image: null, following: false });
@@ -28,11 +29,13 @@ const article = (i) => ({
 });
 const articles = Array.from({ length: 25 }, (_, i) => article(25 - i));
 const comment = (i) => ({ id: i, body: `Comment ${i}: ${paragraph.slice(0, 120)}`, createdAt: new Date(Date.UTC(2026, 1, i + 1)).toISOString(), updatedAt: new Date(Date.UTC(2026, 1, i + 1)).toISOString(), author: author(i) });
-function route(url) {
+// the signed-in reader: what `GET /user` answers to a request with a token (any token: the harness's own)
+export const READER = { username: 'reader', email: 'reader@example.com', token: 'harness.reader.token', bio: 'Reads about the web.', image: null };
+function route(url, token) {
   const u = new URL(url, 'https://x'), p = u.pathname.replace(/\/+$/, ''), q = u.searchParams;
   let m;
   if (p === '/api/tags') return { tags: ['web', 'html', 'performance', 'sinter', 'css', 'http'] };
-  if (p === '/api/user') return { user: null };
+  if (p === '/api/user') return token ? { user: READER } : null;
   if ((m = p.match(/^\/api\/articles\/([^/]+)\/comments$/))) return { comments: Array.from({ length: 5 }, (_, i) => comment(i + 1)) };
   if (p === '/api/articles' || p === '/api/articles/feed') {
     let list = articles;
@@ -85,9 +88,9 @@ export async function world({ dir, delay = 150, record = false }) {
   const api = (req, res) => {
     const cors = { 'Access-Control-Allow-Origin': req.headers.origin ?? '*', 'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Requested-With', 'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE', Vary: 'Origin' };
     if (req.method === 'OPTIONS') { res.writeHead(204, cors); return res.end(); }
-    const out = route(req.url);
+    const out = route(req.url, /^Token \S/.test(req.headers.authorization ?? ''));
     setTimeout(() => {
-      res.writeHead(out ? 200 : 404, { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' });
+      res.writeHead(out ? 200 : req.url.startsWith('/api/user') ? 401 : 404, { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' });
       res.end(JSON.stringify(out ?? { errors: { body: ['not found'] } }));
     }, delay);
   };

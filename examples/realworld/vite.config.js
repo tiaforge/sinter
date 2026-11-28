@@ -18,6 +18,8 @@ function buildCommit() {
 }
 
 export default defineConfig({
+  // the container's cookie build (apis.js): signing out ends the session on the server too (signedOutUrl, sinter.helpers.js)
+  define: { __CONDUIT_SESSION__: JSON.stringify(process.env.CONDUIT_AUTH === 'cookie') },
   plugins: [
     buildCommit(),
     // the API and what each endpoint returns: apis.js

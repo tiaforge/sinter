@@ -7,7 +7,12 @@
 .claude
 coverage
 bench
+# the RealWorld server's gzip (examples/realworld/backend/server.mjs)
+!bench/gzip.mjs
 docs
 editors
 test
 e2e
+# the RealWorld backend's local clone and builds (the image makes its own)
+**/.build
+examples/realworld/backend/nitro

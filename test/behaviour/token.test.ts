@@ -151,6 +151,16 @@ describe('the token on requests', () => {
     await r.settle();
     expect([r.root.querySelector('p')!.textContent, requests.calls.length]).toEqual(['--', 0]);
   });
+
+  test('signed out, on an API at a relative base (`/api`, the page\'s own origin): loaded empty, not failed', async () => {
+    const requests = mockRequests({ 'GET /api/articles': { articles: [{ slug: 'a' }] } });
+    const apis = { main: { ...api().main, base: '/api' } };
+    const { root, settle, app } = await render(PAGE, { requests, apis, storage: withToken(null) });
+    await settle();
+    expect(root.querySelector('#who')!.textContent).toBe('guest');
+    expect(app.resource('user').meta).toMatchObject({ loading: false, error: null });
+    expect(requests.calls.map((c) => [c.path, c.headers.authorization ?? null])).toEqual([['/api/articles', null]]);
+  });
 });
 
 describe('the early script', () => {

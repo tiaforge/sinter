@@ -3,7 +3,10 @@
 The [RealWorld](https://github.com/gothinkster/realworld) "Conduit" frontend as a multi-page sinter
 app, talking to the public API at `https://api.realworld.show/api`.
 
-A running copy: **https://realworld.tiaforge.dev** (the [server image](#the-server-as-an-image) below, with each page's data in its HTML). [PageSpeed Insights](https://pagespeed.web.dev/analysis?url=https%3A%2F%2Frealworld.tiaforge.dev%2F) gives it a performance score of 100 (2026-11-26).
+A running copy: **https://realworld.tiaforge.dev** (the [server image](#the-server-as-an-image) below: the app with its own backend,
+each page's data in its HTML, signed in too). [PageSpeed Insights](https://pagespeed.web.dev/analysis?url=https%3A%2F%2Frealworld.tiaforge.dev%2F) gave the
+earlier image (signed-out data from the public API) a performance score of 100 (2026-11-26). The static build runs at
+https://sinter-ct5.pages.dev (Cloudflare Pages, the public API).
 
 A deployed build names its commit: `<meta name="commit">` on each page and `/version.txt` (`CF_PAGES_COMMIT_SHA` or `GITHUB_SHA`;
 a local build writes neither; `vite.config.js`). `public/_headers` gives `assets/` (hashed names) a year's
@@ -182,22 +185,62 @@ load, so runs against it vary by a few tests.
 
 ## The server as an image
 
-The app with its data in the page (built with `SINTER_EMBED=1`), served by sinter-axum's example server
-(`packages/sinter-axum/examples/realworld.rs`), is published as an 8 MB image: one static binary, the app's files
-and the CA certificates, on `scratch`, running as a non-root user.
+The image is the app with its own backend: the pages, served by sinter's server layer
+([@tiaforge-ui/sinter/server](../../docs/server.md)), and the official RealWorld API
+([realworld-apps/nitro-prisma-zod-realworld-example-app](https://github.com/realworld-apps/nitro-prisma-zod-realworld-example-app),
+Nitro, Prisma and SQLite) in one Bun process, the API at `/api` on the pages' own origin (`backend/server.mjs`).
 
 ```sh
-docker run --rm -p 8080:8080 ghcr.io/tiaforge/sinter-realworld     # http://localhost:8080
+docker run --rm -p 8080:8080 ghcr.io/tiaforge/sinter-realworld                        # http://localhost:8080
+docker run --rm -p 8080:8080 -e CONDUIT_AUTH=token ghcr.io/tiaforge/sinter-realworld   # the SPA
 ```
 
-It fetches each page's data from the public API (`api.realworld.show`) and writes it into the HTML, so the first
-frame has the articles (the static build fetches them after the page loads: Lighthouse mobile LCP 1.9 s against
-0.9 s). `PORT` (8080), `HOST` (0.0.0.0) and `API` (the origin the build names) set where it listens and what it
-fetches from. It serves plain HTTP: put the host's TLS or a CDN in front (the server compresses with gzip). It embeds
-the signed-out view only, so it is for the public demo and for measuring.
+| `CONDUIT_AUTH` | build | a visitor stays signed in with | a page's data | the e2e suite |
+| --- | --- | --- | --- | --- |
+| `cookie` (default) | `.build/cookie` (`SINTER_EMBED=1`) | an `HttpOnly; Secure; SameSite=Lax` session cookie the server sets | in the page, signed in too | `ssr` mode: 92 of 92 |
+| `token` | `.build/token` | the token in `localStorage`, as RealWorld's SPA clients keep it | fetched by the browser | `spa` mode: 140 of 140 |
+
+Both are the same pages: `apis.js` reads `CONDUIT_API=/api` (the API's base instead of the spec's server) and
+`CONDUIT_AUTH=cookie`, which moves the spec's `Token` scheme into the cookie (in a copy of the spec under `.sinter/`):
+every operation that takes the token is then cookie-secured, so sinter preloads it, requests it early and the server
+layer puts its answer, the reader's own, into the page ([apis](../../docs/apis.md#requests)). The server sets the cookie from
+the token the API issues (signing in, signing up, saving the settings) and turns it into the API's
+`Authorization: Token …` for every `/api` request without one, its in-process ones included. The token stays configured
+in the app for what reads it (the pages that need a session, signing out); no request carries it. Signing out goes
+through the server, which ends the cookie (`signedOutUrl` in `src/sinter.helpers.js`; `/` in the other builds). A
+placeholder the API has no data for (a 404 for an article that is gone) is left to the browser, which shows the API's
+answer as the SPA does, instead of a page cut off at its data. The token build is the SPA, served as a static host
+serves it (the paths of its `_redirects`).
+
+What a visitor sees: the four articles of the seed (`backend/seed.mjs`, two authors, written for this app) and their
+own, nothing of other visitors': their articles, comments, profiles and tags do not exist for anyone else
+(`CONDUIT_ISOLATE=1`, the default; one Prisma extension, `backend/overlay/server/utils/conduit.ts`, that scopes every
+read of articles, comments, tags and profiles to the seed's authors and the viewer). A public demo then shows nobody
+what a stranger wrote. The database is new at every start, the signing key too, and the accounts of visitors older than a
+day are removed every hour with everything they wrote.
+
+The backend is built from its exact commit with three edits that each must match once and two added files
+(`backend/setup.mjs`): a runtime entry that exports `fetch` instead of starting a server (the layer calls the API
+in-process, no socket), the Prisma client wrapped in the scope, and its auth handler naming the viewer for it. Its schema
+is created from its `schema.prisma` (its one migration is older than the schema).
+
+```sh
+node backend/setup.mjs && backend/build.sh          # the backend (git, bun), the app both ways (.build/)
+CONDUIT_AUTH=cookie bun backend/server.mjs          # PORT (8080), HOST, CONDUIT_ISOLATE, DATA (the database file)
+CHROME=/path/to/chrome backend/e2e.sh cookie        # the official suite against it (or token), CONDUIT_ISOLATE=0
+```
+
+`backend/e2e.sh` runs the suite with isolation off (its cross-user tests read one user's content as another), seeds its
+demo users through the API and points its specs that mock the public API's URL at the server's. 2026-11-28: token 140
+passed, cookie 92 passed and 48 skipped (the suite's SPA-only tests).
+
+It serves plain HTTP and compresses with gzip: put the host's TLS in front (the session cookie is `Secure`; browsers
+take it on `localhost` without TLS). Until 2026-11-28 the image was the embedded build behind sinter-axum's example
+server, fetching each page's data from the public API (`api.realworld.show`), signed out only; that server is still
+`packages/sinter-axum/examples/realworld.rs`.
 
 Build it from the repository's root: `docker build -f examples/realworld/Dockerfile -t sinter-realworld .`
-(the `Dockerfile` builds sinter, the app and the server itself). The *RealWorld image* workflow
-(`.github/workflows/realworld-image.yml`) publishes `latest` and the commit's short sha for amd64 and arm64
-when the app, sinter or the server change on `main`; the package is private until it is made public in its
-settings on GitHub.
+(the `Dockerfile` builds sinter, the app both ways, the backend, and bundles the server into one file). The *RealWorld
+image* workflow (`.github/workflows/realworld-image.yml`) publishes `latest` and the commit's short sha for amd64 and
+arm64 when the app or sinter change on `main`; the package is private until it is made public in its settings on
+GitHub.

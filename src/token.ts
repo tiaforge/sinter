@@ -53,10 +53,11 @@ const pathOf = (a: ApiSettings, url: string, href: string) => url.slice(new URL(
 /** whether a GET needs the token (`r`: the paths that do; absent, every one): signed out, it is not sent */
 const needs = (t: Token, method: string, path: string) => method == 'GET' && (!t.r || !!match(t.r.map((p) => 'GET ' + p), method, path));
 
-/** whether a GET of this URL needs a token that is not stored: not sent, the resource reads as signed out */
+/** whether a GET of this URL needs a token that is not stored: not sent, the resource reads as signed out. A resource's
+ * URL on an API with a relative base (`/api`) is relative too: resolved against the page, as apiFor and pathOf compare */
 const out = (url: string, env: Env) => {
-  const a = apiFor(url, env.href()), t = a?.t;
-  return !!t && read(t, env) == null && needs(t, 'GET', pathOf(a, url, env.href()));
+  const abs = new URL(url, env.href()).href, a = apiFor(abs, env.href()), t = a?.t;
+  return !!t && read(t, env) == null && needs(t, 'GET', pathOf(a, abs, env.href()));
 };
 
 const hooks: TokenHooks = {
@@ -94,7 +95,7 @@ const hooks: TokenHooks = {
     return res;
   },
   signedIn(url, env) {
-    const t = apiFor(url, env.href())?.t;
+    const t = apiFor(new URL(url, env.href()).href, env.href())?.t;
     return !!(t && read(t, env));
   },
   signIn(url, env) {
