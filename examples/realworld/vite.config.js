@@ -1,19 +1,10 @@
 import { defineConfig } from 'vite';
 import sinter from '@tiaforge-ui/sinter/vite';
-import { execSync } from 'node:child_process';
 import { apis } from './apis.js';
 
-// the commit the build is from: Cloudflare Pages and GitHub Actions name it, else git (with -dirty for uncommitted
-// changes); none (the Docker build has no .git) writes nothing
-function commit() {
-  const sha = process.env.CF_PAGES_COMMIT_SHA || process.env.GITHUB_SHA;
-  if (sha) return sha;
-  try {
-    const head = execSync('git rev-parse HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
-    const dirty = execSync('git status --porcelain -- .', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
-    return head + (dirty ? '-dirty' : '');
-  } catch { return null; }
-}
+// the commit the build is from, as the host names it (Cloudflare Pages, GitHub Actions); a local build writes none, so its
+// output stays the same from commit to commit (scripts/baseline.mjs)
+const commit = () => process.env.CF_PAGES_COMMIT_SHA || process.env.GITHUB_SHA || null;
 
 // <meta name="commit"> on every page and /version.txt: `curl -s https://…/version.txt` says what is deployed
 function buildCommit() {
