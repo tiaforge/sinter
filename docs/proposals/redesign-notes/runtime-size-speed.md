@@ -252,7 +252,20 @@ less each; shared head scripts: Caley 3,781 → 3,670, RealWorld 3,140 → 2,958
 - The message dictionary: texts go into the early files themselves (they are built once per language), and the page
   bundle's dictionary into a cached file; rewriting the shared chunks per language was measured (−1.4 to −1.9 KB gzip
   on a first visit) and not taken: 18 more files and 145 KB per language, 55.6 KB again on a language switch, and a
-  rename pass over finished chunks. In progress when this was written.
+  rename pass over finished chunks. Shipped after three review rounds: no page of Caley keeps a dictionary entry in
+  its HTML and no early file carries the messages module. Before first paint (HTML + early file + shared head
+  script, gzip, against main 991ca0d8): mail 19,583 → 17,947, calendar 11,576 → 10,219, search 10,421 → 9,092,
+  settings 11,056 → 9,741, contacts 9,163 → 8,211, sign-in 5,834 → 5,270; a first visit −171 to +257 B (the
+  dictionary file, 0.8–1.5 KB, is a request of its own), a repeat view the HTML's saving, 0.56–1.3 KB. Mount is not
+  later than a file loading in parallel explains (99–169 ms on main, 99–181 with it). A dictionary under 1,024
+  bytes of JSON stays inline (a file's wrapper is 219 B gzip). Vite 6 and 7 build it as Vite 8 does.
+- What review took out of the texts work: a splice of a parameterised text into string concatenation (two bugs from
+  cutting source by node range; two forms remain, the text and an inline function that does what the runtime
+  does); an error for every identifier named `m` outside `m.key` (an exclusion list over all of ESTree and
+  TypeScript: `SN350` now reports only what an import or export statement shows); reading namespace bodies and enum
+  initializers for messages (it applied main's scope-blind rule where main never looked). The check that decides
+  whether an early file's texts may be written in answers "no" for anything it does not know: a wrong "no" keeps the
+  page's dictionary in its head and prints why.
 
 Bugs found on main on the way, all fixed: a selection binding went stale beside a closed dialog with bindings
 waiting; a checkbox group's aliases; a `<dialog popover>` never rendered; a build's early script could not read
@@ -273,4 +286,7 @@ What went wrong, so it does not happen again:
    tree; a random comment the compiler places is a position another step can find.
 5. Test helpers that tell a `FormData` by `instanceof` pass on one Node version and fail on another (the request mock
    hands over Node's, the page has jsdom's).
+6. A session's container can restart: an agent's verified results exist only in its report. Commit and push work in
+   progress to the session branch, and have a successor establish what the commits do before trusting them (it found
+   four bugs the first author had not reported, one a raw key on a swap).
 

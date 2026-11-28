@@ -16,7 +16,7 @@ import { applyStrict, CODES, compile, describedPrefetch, moduleWith, pageHead, C
 import { sinterFile } from './own-files.js';
 import { buildInput, checkOptionsOf, compileOptionsOf, htmlInputs, lazyOf, lazyReachOf, project, retiredExport, retiredOptions, staticPages, strictOf, type PluginApi, type ProjectOptions } from './project.js';
 import { CHUNK_MARK, chainText, componentOfHtml, isComponentScript, LAZY, lazyPackage, type LazyScan, lineCol, loaderModule, mentions, parseLazyId, reachLazy, rewriteLazy, scanLazy, stubModule } from './lazy-build.js';
-import { moduleKeys } from './i18n-build.js';
+import { inlineTexts, keysWhy, MESSAGES_MODULE, moduleKeys, READS_BY_KEY, sourcesOf, statementReach } from './i18n-build.js';
 import { HOLD_SCRIPT } from './paint-build.js';
 import { shareOpaque, shapesOn } from './early-opaque.js';
 import { earlyImports, OWN, registration, SHARED_MARKS, sharedKey, sharedMark, stubModule as sharedStub, topLevelAwait } from './shared-build.js';
@@ -262,6 +262,11 @@ const EARLY = `${PREFIX}early/`;
  */
 const RT_KEY = 'sinter.early.rt';
 const RT_ID = '\0sinter:early-rt';
+/**
+ * builds: in an early script, a message referenced without a call becomes a function (`inlineTexts`), passed through this
+ * module's `r` (`r(f)` is `f`, marked pure): the module is in the bundle only when such a reference is left in it
+ */
+const REF_ID = '\0sinter:early-msg-ref';
 /** this package, as apps and libraries import it */
 const SELF = '@tiaforge-ui/sinter';
 const EARLY_PKG = '@tiaforge-ui/sinter/runtime/early';
@@ -276,6 +281,14 @@ const runtimeNames = (code: string) => /import \{([^}]*)\} from '@tiaforge-ui\/s
 const PAGE_OWN = new Set(['$so', 'away', 'awayVia', 'lists', 'withParams', 'toPage', '$hq', '$href', 'cr', 'fonts']);
 /** every part of the early runtime a build may turn off (src/runtime/early-flags.ts), which a page's compile names when its early file uses it */
 const EARLY_PARTS = ['EMBEDDED'];
+/**
+ * A page's dictionary (the entries of the built-in messages its modules call) goes into a file of its own when it is at
+ * least this long as JSON; a shorter one stays in the page, whole: under it a view saves less than about 0.4 kB gzip,
+ * which is not worth a request of its own on the first visit (docs/messages.md#the-pages-dictionary).
+ */
+const DICT_FILE_MIN = 1024;
+/** marks in an early build's key set (beside `ns \0 key`): a module read through `m.key` alone, and a build that is not */
+const KEYS_CLEAN = '\0clean\0', KEYS_INEXACT = '\0inexact', KEYS_WHY = '\0why\0';
 /** the page's image rules (a CSS module the page module imports) */
 const IMG_CSS = `${PREFIX}img-css/`;
 /** builds: a page's reserved-space rules (docs/first-paint.md#reserved-space), imported by its module */
@@ -420,7 +433,12 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   const EARLY_FLAGS = (() => { for (const f of ['./runtime/early-flags.js', './runtime/early-flags.ts']) try { return realpathSync(fileURLToPath(new URL(f, import.meta.url))); } catch { /* the other */ } return null; })();
   const earlyUsed = new Map<string, string[]>();
   const earlyFlags = () => { const on = new Set([...earlyPages.keys()].flatMap((rel) => earlyUsed.get(rel) ?? EARLY_PARTS)); return EARLY_PARTS.map((p) => `export const ${p} = ${on.has(p)};`).join('\n') + `\nexport const CONFIG = ${!!appEarly};\n`; };
-  type EarlyJob = { code: string; keys: Set<string>; rt: string[] | null; runtimeId: string | null; map?: SourceMap; own: string[] };
+  /**
+   * `texts`: builds, the page's entries of the built-in messages in its language, as its dictionary holds them (packed):
+   * the early script's modules get the texts in place of the calls (`inlineTexts`); `refs`: a message referenced
+   * without a call becomes a function too (off on the second build of a script where one was left, `earlyScript`)
+   */
+  type EarlyJob = { code: string; keys: Set<string>; rt: string[] | null; runtimeId: string | null; map?: SourceMap; own: string[]; texts?: { ns: string; entries: Record<string, unknown> } | null; refs?: boolean };
   /** the nested build's config for an early script; its entry plugin reads what it builds from `job` (a session swaps it) */
   const earlyConfig = (job: EarlyJob, rolldown: boolean): InlineConfig => {
         /** the runtime as a page's early file sees it: the shared head script's exports from its global, `own` bundled in (PAGE_OWN) */
@@ -434,26 +452,63 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
             name: 'sinter:early-entry', enforce: 'pre',
             async resolveId(id, importer, o) {
               if (id === ENTRY) return entryId;
+              if (id === REF_ID) return REF_ID;
               // the page's own exports, from the runtime itself (PAGE_OWN)
-              if (!job.rt || id === RT_ID || importer === RT_ID) return null;
+              if (id === RT_ID || importer === RT_ID) return null;
               // the runtime, however it is named (an alias may resolve the package to its source)
-              if (id === EARLY_PKG) return RT_ID;
+              if (job.rt && id === EARLY_PKG) return RT_ID;
+              if (!job.rt && !nsFiles.size) return null;
               const res = await this.resolve(id, importer, { ...o, skipSelf: true });
-              return res && job.runtimeId && res.id === job.runtimeId ? RT_ID : null;
+              // a content namespace's module reached from a module the build did not read as reading it by its keys alone
+              // (`transform` below; a module it does not scan at all: a package's, sinter's own): what this script may read
+              // of the page's dictionary is then not known, and the page keeps it whole in its head (`KEYS_INEXACT`)
+              const reached = (res && nsFiles.has(res.id.replace(/[?#].*$/, ''))) || [...nsFiles.values()].includes(id);
+              const imp = importer?.replace(/[?#].*$/, '');
+              if (reached && imp && !job.keys.has(KEYS_CLEAN + imp)) { job.keys.add(KEYS_INEXACT); job.keys.add(KEYS_WHY + (uncleanWhy.get(imp) ?? `${relative(root, imp)}: a module the build does not read (a package's, sinter's own)`)); }
+              return job.rt && res && job.runtimeId && res.id === job.runtimeId ? RT_ID : null;
             },
-            load: (id) => (!dev && id === EARLY_FLAGS ? earlyFlags() : id === entryId ? (job.map ? { code: job.code, map: job.map } : job.code) : id === RT_ID ? runtimeStub(job.rt!, job.own) : null),
-            transform(src, id) {
+            load: (id) => (id === REF_ID ? { code: 'export const r = (f) => f;\n', moduleSideEffects: false } : !dev && id === EARLY_FLAGS ? earlyFlags() : id === entryId ? (job.map ? { code: job.code, map: job.map } : job.code) : id === RT_ID ? runtimeStub(job.rt!, job.own) : null),
+            async transform(src, id) {
               // a content namespace the early modules call through its module: its ids (`ns \0 id`), written into the page,
               // and the formatter for one that is not plain text (`withFormatter`)
               let fmt: { code: string; map: null } | undefined;
               if (content?.namespaces.size && !id.includes('/node_modules/') && !sinterFile(id) && /\.[cm]?[jt]sx?$/.test(id)) {
                 const by = new Map<string, string[]>();
+                let clean = true;
+                let code = src;
                 for (const d of content.namespaces.values()) if (d.module) {
-                  const ks = moduleKeys(src, id, d.module, d.name, true).keys;
+                  const r = moduleKeys(src, id, d.module, d.name, true);
+                  let ks = r.keys;
+                  // the built-in messages' texts in the page's language, in place of the calls: what is left reads the
+                  // dictionary, in the page (docs/messages.md#messages-in-the-early-script)
+                  const t = job.texts && job.texts.ns === d.name && d.module === MESSAGES_MODULE ? job.texts : null;
+                  // (a call left as written of an entry that is not a plain text registers the formatter as it is made, not
+                  // the module as it runs: an early script that does not keep the call does not keep the messages module)
+                  const reg = `$sni$${d.name}(null, $snf$${d.name}, ${JSON.stringify(d.name)})`;
+                  const x = t && !src.includes('$snr$') ? inlineTexts(code, id, (k) => t.entries[k], { from: d.module, exported: d.name, ref: job.refs === false ? null : `$snr$`, before: () => reg }) : null;
+                  let late = false;
+                  if (x) {
+                    late = x.before > 0 && !x.install;
+                    code = (x.refs ? `import { r as $snr$ } from ${JSON.stringify(REF_ID)};\n` : '')
+                      + (late ? `import { format as $snf$${d.name} } from ${JSON.stringify(formatSpec(d.format))};\nimport { install as $sni$${d.name} } from ${JSON.stringify(d.module)};\n` : '') + x.code;
+                    ks = ks.filter((k) => x.left.includes(k) || !x.done.includes(k));
+                  }
                   for (const k of ks) job.keys.add(`${d.name}\0${k}`);
-                  if (ks.length) by.set(d.name, ks);
+                  if (ks.length && !late) by.set(d.name, ks);
+                  // (its keys are all it can read of the namespace: `resolveId` above asks, for each importer of the module)
+                  const why = r.errors[0] ?? keysWhy(src, id, d.module, d.name, r.keys);
+                  if (why) { clean = false; uncleanWhy.set(id.replace(/[?#].*$/, ''), why.replace(root + '/', '')); }
                 }
-                fmt = withFormatter(src, by);
+                // and it names a namespace's module by the namespace's own specifier only (the one `moduleKeys` and
+                // `keysOnly` look for): any other spelling that resolves to it would be read by neither
+                const own = new Set([...content.namespaces.values()].map((d) => d.module));
+                if (clean && nsFiles.size) for (const source of sourcesOf(src, id) ?? (clean = false, [])) {
+                  if (own.has(source)) continue;
+                  const at = await this.resolve(source, id);
+                  if (at && nsFiles.has(at.id.replace(/[?#].*$/, ''))) { clean = false; uncleanWhy.set(id.replace(/[?#].*$/, ''), `${relative(root, id.replace(/[?#].*$/, ''))}: \`${source}\`, the module under another name`); break; }
+                }
+                if (clean) job.keys.add(KEYS_CLEAN + id.replace(/[?#].*$/, ''));
+                fmt = withFormatter(code, by) ?? (code !== src ? { code, map: null } : undefined);
               }
               // the helpers module's re-exports of lazy packages: an early binding calls its own helpers, never
               // the barrel's copy of a namespace, which would put the package in the early file (as lazyTransform)
@@ -501,12 +556,20 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
    * module's own (dev), carried into the script's (the entry then has a plain id: Rolldown drops a `\0` module's map).
    * `session`: a build's builder (`earlySession`), else a `vite build` of its own.
    */
-  const earlyScript = async (code: string, keys: Set<string>, rt: string[] | null, what: string, runtimeId: string | null = null, map?: SourceMap, own: string[] = [], session?: ((j: EarlyJob) => Promise<unknown>) | null) => {
-        const r = resolved!, job: EarlyJob = { code, keys, rt, runtimeId, ...(map ? { map } : {}), own };
+  const earlyScript = async (code: string, keys: Set<string>, rt: string[] | null, what: string, runtimeId: string | null = null, map?: SourceMap, own: string[] = [], session?: ((j: EarlyJob) => Promise<unknown>) | null, texts: EarlyJob['texts'] = null) => {
+        const r = resolved!, keys0 = new Set(keys), job: EarlyJob = { code, keys, rt, runtimeId, ...(map ? { map } : {}), own, texts, refs: true };
         const vite = await appVite();
-        const out = session ? await session(job) : await vite.build(earlyConfig(job, 'rolldownVersion' in vite));
-        const output = (Array.isArray(out) ? out[0] : out) as { output: Array<{ type: string; fileName: string; code?: string; map?: SourceMap | null; modules?: Record<string, { renderedLength: number }> }> };
-        const chunks = output.output.filter((c) => c.type === 'chunk');
+        type Out = { output: Array<{ type: string; fileName: string; code?: string; map?: SourceMap | null; modules?: Record<string, { renderedLength: number }> }> };
+        const run = async () => { const out = session ? await session(job) : await vite.build(earlyConfig(job, 'rolldownVersion' in vite)); return ((Array.isArray(out) ? out[0] : out) as Out).output.filter((c) => c.type === 'chunk'); };
+        let chunks = await run();
+        // a message referenced without a call is left in the script (`REF_ID`): built again with those references as
+        // written (they read the page's dictionary), since the function in its place is not the messages module's
+        if (texts && chunks.some((c) => (c.modules?.[REF_ID]?.renderedLength ?? 0) > 0)) {
+          keys.clear();
+          for (const k of keys0) keys.add(k);
+          Object.assign(job, { keys, refs: false });
+          chunks = await run();
+        }
         if (chunks.length !== 1) throw new Error(`sinter: the early script of ${what} came out as ${chunks.length} chunks; it must be one file with nothing imported`);
         // the map's sources are relative to where the script would have been written: absolute, as the page module's
         const c = chunks[0]!, at = resolve(root, r.build.outDir, posix.dirname(c.fileName));
@@ -667,6 +730,15 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   const infoShown = () => !!resolved && (!!resolved.customLogger || (resolved.logLevel ?? 'info') === 'info');
   /** the entries of the content namespaces a page's app modules call (its own are compiled in), written into its head */
   const pageMessages = new Map<string, string>();
+  /**
+   * builds: each page's dictionary file (docs/messages.md#the-pages-dictionary), made as its entry chunk is rendered
+   * (`renderChunk`, which writes the import of it first in the chunk): its name, its text, and the entries it holds
+   */
+  const dictFiles = new Map<string, { fileName: string; source: string; ns: string; keys: Set<string> }>();
+  /** builds: why an early module was not read as reaching the messages by its keys alone (`keysWhy`), by file */
+  const uncleanWhy = new Map<string, string>();
+  /** builds: the content namespaces' modules as the build resolves them, each with the specifier app code imports it by */
+  const nsFiles = new Map<string, string>();
   let images: Images | null = null;
   // a template or origin that cannot work fails before Vite starts
   const remoteConfig = options.images && options.images.remote ? resolveRemote(options.images.remote) : null;
@@ -828,19 +900,55 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   const pageNs = new Map<string, NonNullable<Parameters<typeof compile>[1]['contentNs']>>();
   /** a content namespace's ids each app module calls through the namespace's `module` (`m.inbox.title()`), by module */
   const moduleNs = new Map<string, Map<string, string[]>>();
-  const collectNs = (ctx: { error(m: string): never }, code: string, id: string) => {
+  /**
+   * a module's key in `moduleNs`: its file, but a shared helper module's own copy (`OWN`, docs/first-paint.md#own-copies)
+   * apart from the file's stub, which has the file's id and calls nothing (the copy's chunk is what calls the messages)
+   */
+  const nsKey = (id: string) => (id.endsWith(OWN) ? id.slice(0, -OWN.length).replace(/\?.*$/, '') + OWN : id.replace(/\?.*$/, ''));
+  const collectNs = async (ctx: { error(m: string): never; resolve(source: string, importer?: string): Promise<{ id: string } | null> }, code: string, id: string) => {
     if (!content?.namespaces.size || id.includes('/node_modules/') || sinterFile(id) || !/\.[cm]?[jt]sx?(\?|$)/.test(id)) return;
     const file = id.replace(/\?.*$/, ''), by = new Map<string, string[]>();
+    // SN350: a module that imports a namespace's module under another spelling (its file's path, an alias), which none
+    // of the readings below would see
+    const own = new Set([...content.namespaces.values()].map((d) => d.module).filter(Boolean));
+    if (!dev && own.size) {
+      const files = await (nsResolved ??= (async () => {
+        const out = new Map<string, string>();
+        for (const s of own) { const at = await ctx.resolve(s!, resolve(root, 'index.html')); if (at) out.set(at.id.replace(/[?#].*$/, ''), s!); }
+        return out;
+      })());
+      for (const source of sourcesOf(code, id) ?? []) {
+        if (own.has(source)) continue;
+        const at = await ctx.resolve(source, file).catch(() => null);
+        const spec = at && files.get(at.id.replace(/[?#].*$/, ''));
+        if (spec) { const { line, col } = lineCol(code, code.indexOf(source)); ctx.error(`sinter: SN350 ${file}:${line}:${col}: \`${source}\` is \`${spec}\` under another name: import it as \`'${spec}'\`, so the build reads which messages this module calls (\`import { m } from '${spec}'\`)`); }
+      }
+    }
     for (const d of content.namespaces.values()) {
       if (!d.module) continue;
       const r = moduleKeys(code, id, d.module, d.name, true);
-      if (r.errors.length) ctx.error(`sinter: ${r.errors.join('\n')}`);
+      if (r.errors.length) ctx.error(`sinter: ${r.errors.map((e) => `SN350 ${e}`).join('\n')}`);
+      // SN350: the ways to the module its statements decide (`statementReach`: a namespace or default import, an export of
+      // `m`, a re-export passing it on, a named import of an export that reads entries by key, `import()`)
+      const o = dev ? null : statementReach(code, id, d.module, d.name, d.module === MESSAGES_MODULE ? READS_BY_KEY : []);
+      if (o) {
+        const { line, col } = lineCol(code, o.pos), at = `${file}:${line}:${col}`, mod = `'${d.module}'`;
+        const say: Record<typeof o.how, string> = {
+          namespace: `\`import * as ${o.name}\` of ${mod}: import \`{ ${d.name} }\` and call each message by name (\`${d.name}.key()\`)`,
+          default: `a default import of ${mod}, which has none: \`import { ${d.name} } from ${mod}\``,
+          import: `\`${o.name}\` from ${mod} reads the messages by a key the build does not see: import \`{ ${d.name} }\` and call each by name (\`${d.name}.key()\`)`,
+          reexport: `a re-export of ${mod} passes ${o.name === '*' ? 'the messages' : `\`${o.name}\``} on: import \`{ ${d.name} }\` from ${mod} in each module that calls one`,
+          dynamic: `\`import()\` or \`require()\` of ${mod}: import \`{ ${d.name} }\` from it statically`,
+          export: `\`${o.name}\` exported passes the messages on: a build reads which messages a module calls from its own \`${d.name}.key()\` calls; import \`{ ${d.name} }\` from ${mod} where they are called`,
+        };
+        ctx.error(`sinter: SN350 ${at}: ${say[o.how]}`);
+      }
       const known = new Set(helpersOf(proj().helpers).namespaces[d.name]?.members ?? []);
       const unknown = r.keys.filter((k) => !known.has(k));
       if (unknown.length) ctx.error(`sinter: ${id}: no entry ${unknown.map((k) => `\`${d.name}.${k}\``).join(', ')} in the namespace \`${d.name}\``);
       if (r.keys.length) by.set(d.name, r.keys);
     }
-    if (by.size) moduleNs.set(file, by); else moduleNs.delete(file);
+    if (by.size) moduleNs.set(nsKey(id), by); else moduleNs.delete(nsKey(id));
     return withFormatter(code, by);
   };
   /**
@@ -860,6 +968,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     return lines.length ? { code: `${code}\n${lines.join('\n')}\n`, map: null } : undefined;
   };
   const collect = collectNs;
+  /** builds: the content namespaces' modules as app code resolves them (SN350), each with its specifier */
+  let nsResolved: Promise<Map<string, string>> | null = null;
 
   /** dev: the folders `file:` globs list; a file added or removed there that the glob matches reloads the pages */
   const globs = new Map<string, { dir: string; match: RegExp }>();
@@ -1947,6 +2057,9 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       unlisted.clear();
       earlyFiles.clear();
       pageMessages.clear();
+      dictFiles.clear();
+      uncleanWhy.clear();
+      nsResolved = null;
       described.clear(); entriesDescribed.clear(); axisListsKept = null; axisIndexKept = null;
       lateParts.clear(); latePages.clear(); lateSettled.clear(); lateReady = null; auditedDescriptions.clear();
       pagesCache = null;
@@ -2020,9 +2133,63 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
      * with the page bundle are copies: state the app sets early (an i18n library's locale,
      * configure()) is set again by the page.
      */
+    /**
+     * builds: a page's dictionary file. The entries of the built-in messages that the modules of the page's chunks call
+     * (the chunks its entry imports, and those they load later), in the page's language, go into a module of their own,
+     * which the entry chunk imports before anything else: an ES module evaluates its imports in the order written, so
+     * the file has run before any module of the page that could call a message. Made here, where the chunks a page's
+     * entry reaches are known and no name has its hash yet. The entry's hash is told of the file's name, which has the
+     * hash of its text (`augmentChunkHash`): a page whose texts change gets a new entry chunk, never a cached one that
+     * imports a file that is gone. The import itself is written into the finished chunk (the last `generateBundle`:
+     * after the minifier, so the chunk's source map moves by one line and nothing else). Not for a dictionary under
+     * DICT_FILE_MIN, a page with nothing to run, a namespace of another module, or dev (all of it stays in the page).
+     */
+    renderChunk(_code, chunk, output, meta) {
+      const facade = chunk.isEntry ? chunk.facadeModuleId?.replace(/[?#].*$/, '') : null;
+      const rel = facade ? relOf(facade) : null;
+      // (an `import` is written: ES modules only, which a page's script is)
+      if (dev || !rel || !moduleNs.size || !runtimeOf.get(rel)?.length || output.format !== 'es') return null;
+      const at = pageNs.get(rel) ?? contentNsAt(pageLang(resolve(root, rel)));
+      const ns = Object.keys(at).find((k) => at[k]!.module === MESSAGES_MODULE);
+      if (!ns) return null;
+      const keys = new Set<string>(), seen = new Set<string>(), todo = [chunk.fileName];
+      const chunks = { ...meta.chunks, [chunk.fileName]: chunk };
+      while (todo.length) {
+        const c = chunks[todo.pop()!];
+        if (!c || seen.has(c.fileName)) continue;
+        seen.add(c.fileName);
+        for (const id of c.moduleIds) for (const k of moduleNs.get(nsKey(id))?.get(ns) ?? []) keys.add(k);
+        todo.push(...c.imports, ...c.dynamicImports);
+      }
+      const json = JSON.stringify(packed(at[ns]!.format ?? '', Object.fromEntries([...keys].sort().map((k) => [k, at[ns]!.entries[k] ?? null])))).replace(/</g, '\\u003c');
+      if (json.length < DICT_FILE_MIN) return null;
+      // its entries, as the page's dictionary element holds its own: before the messages module has started, left in
+      // `next`, which its `ready()` (src/messages.ts) takes with the element, under the language it finds for the element
+      // (so the page's language is read once, at the first message, as before); after, under the language it found.
+      // Nothing here reads the document. The module itself is as it was: every early file that calls a message has a copy
+      const source = `{const s=globalThis[Symbol.for("sinter.i18n")]??={locale:"",base:"",locales:[],dicts:{}};Object.assign(s.locale?s.dicts[s.locale]??={}:s.next??={},${json})}\n`;
+      // named after its language and its text: pages with the same dictionary (a blog's posts) share one file
+      const lang = pageLang(resolve(root, rel))?.replace(/[^\w-]/g, '');
+      const dir = posix.dirname(chunk.fileName);
+      const fileName = posix.join(dir, `${lang ? `${lang}-` : ''}${ns.replace(/[^\w-]/g, '')}-${createHash('sha256').update(source).digest('base64url').slice(0, 8)}.js`);
+      dictFiles.set(rel, { fileName, source, ns, keys });
+      return null;
+    },
+
+    /** a page's entry chunk is named after its dictionary file too (`renderChunk` made it): another text, another name */
+    augmentChunkHash(chunk) {
+      const facade = chunk.isEntry ? chunk.facadeModuleId?.replace(/[?#].*$/, '') : null;
+      const rel = facade ? relOf(facade) : null;
+      return (rel && dictFiles.get(rel)?.fileName) || undefined;
+    },
+
     async generateBundle(_, bundle) {
       const r = resolved!;
       guardLazy(this);
+      for (const f of new Map([...dictFiles.values()].map((x) => [x.fileName, x])).values()) this.emitFile({ type: 'asset', fileName: f.fileName, source: f.source });
+      // the content namespaces' modules, as resolved: the early files' build asks who imports them (`KEYS_INEXACT`)
+      nsFiles.clear();
+      for (const d of content?.namespaces.values() ?? []) if (d.module) { const at = await this.resolve(d.module, resolve(root, 'index.html')); if (at) nsFiles.set(at.id.replace(/[?#].*$/, ''), d.module); }
       // the placeholders a server fills (data-sn-resource), next to the pages: what a middleware reads to know each page's requests
       if (embedPages.size) {
         const b = resolved?.base ?? '/', root_ = b.startsWith('/') ? b.replace(/\/?$/, '/') : '/';
@@ -2066,7 +2233,26 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       const runtimeId = earlyPages.size ? (await this.resolve(EARLY_PKG, resolve(root, 'index.html')))?.id ?? null : null;
       // every early script of this build through one builder (`earlySession`)
       const session = earlyPages.size ? await earlySession(runtimeId) : null;
-      const bundleEarly = (code: string, keys: Set<string>, rt: string[] | null, what: string, own: string[] = []) => earlyScript(code, keys, rt, what, runtimeId, undefined, own, session);
+      const bundleEarly = (code: string, keys: Set<string>, rt: string[] | null, what: string, own: string[] = [], texts: EarlyJob['texts'] = null) => earlyScript(code, keys, rt, what, runtimeId, undefined, own, session, texts);
+      /**
+       * a page's entries of the built-in messages, as its dictionary holds them, for its early script (`EarlyJob.texts`),
+       * and their print: pages whose early sources are the same text share a build only with the same texts
+       */
+      const textsOf = new Map<string, { texts: NonNullable<EarlyJob['texts']>; print: string } | null>(), prints = new WeakMap<object, string>();
+      const pageTexts = (rel: string) => {
+        if (textsOf.has(rel)) return textsOf.get(rel)!;
+        const at = pageNs.get(rel) ?? contentNsAt(pageLang(resolve(root, rel)));
+        const ns = Object.keys(at).find((k) => at[k]!.module === MESSAGES_MODULE);
+        let v: { texts: NonNullable<EarlyJob['texts']>; print: string } | null = null;
+        if (ns) {
+          const d = at[ns]!, entries = packed(d.format ?? '', d.entries);
+          let print = prints.get(d.entries);
+          if (print === undefined) prints.set(d.entries, (print = createHash('sha256').update(JSON.stringify([ns, entries])).digest('base64url')));
+          v = { texts: { ns, entries }, print };
+        }
+        textsOf.set(rel, v);
+        return v;
+      };
       fontPages.clear();
       if (earlyPages.size) {
         // the app's early module runs once, from the shared script, before any page's bindings
@@ -2086,11 +2272,14 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         const imported = [...pages.values()].map(runtimeNames);
         const names = [...new Set(imported.flat())].filter((n) => !PAGE_OWN.has(n) || imported.every((x) => x.includes(n))).sort();
         const sharedKeys = new Set<string>();
-        sharedHead = { fileName: '', ...await bundleEarly(`${app}import { ${names.join(', ')} } from '${EARLY_PKG}';\nglobalThis[Symbol.for(${JSON.stringify(RT_KEY)})] = { ${names.join(', ')} };\n`, sharedKeys, null, 'every page') };
+        // (the shared script is one for every page: it gets the texts only when every page has the same)
+        const allPrints = new Set([...pages.keys()].map((rel) => pageTexts(rel)?.print ?? ''));
+        const common = allPrints.size === 1 ? pageTexts([...pages.keys()][0]!)?.texts ?? null : null;
+        sharedHead = { fileName: '', ...await bundleEarly(`${app}import { ${names.join(', ')} } from '${EARLY_PKG}';\nglobalThis[Symbol.for(${JSON.stringify(RT_KEY)})] = { ${names.join(', ')} };\n`, sharedKeys, null, 'every page', [], common) };
         // pages whose early source is the same text (on a blog, every post's) share one build: its output and the content
         // keys its modules call depend on that source and the runtime names alone (a nested `vite build` is ~15 ms)
         const built = new Map<string, { out: Awaited<ReturnType<typeof bundleEarly>>; keys: Set<string> }>();
-        const jobs = new Map<string, { src: string; take: string[]; own: string[]; rel: string }>();
+        const jobs = new Map<string, { src: string; take: string[]; own: string[]; rel: string; texts: EarlyJob['texts']; print: string }>();
         const ids = new Map<string, string>();
         for (const [rel, code] of pages) {
           // the shared modules this early file imports and the page's bundle reaches: their namespaces on the global
@@ -2098,18 +2287,18 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
           const regs = [...earlyImports(code).keys()].map((spec) => ({ spec, file: specFile(spec) })).filter((x): x is { spec: string; file: string } => !!x.file && shared.has(x.file) && reach.has(x.file));
           if (regs.length) registered.set(rel, new Set(regs.map((x) => x.file)));
           const rt = runtimeNames(code), src = registration(regs) + code, take = rt.filter((n) => names.includes(n)), own = rt.filter((n) => !names.includes(n));
-          const id = JSON.stringify([src, take, own]);
+          const texts = pageTexts(rel), id = JSON.stringify([src, take, own, texts?.print ?? '']);
           ids.set(rel, id);
-          if (!jobs.has(id)) jobs.set(id, { src, take, own, rel });
+          if (!jobs.has(id)) jobs.set(id, { src, take, own, rel, texts: texts?.texts ?? null, print: texts?.print ?? '' });
         }
-        const one = async (j: { src: string; take: string[]; own: string[] }, what: string) => {
+        const one = async (j: { src: string; take: string[]; own: string[]; texts: EarlyJob['texts'] }, what: string) => {
           const keys = new Set(sharedKeys);
-          return { ...await bundleEarly(j.src, keys, j.take, what, j.own), keys };
+          return { ...await bundleEarly(j.src, keys, j.take, what, j.own, j.texts), keys };
         };
         if (shapesOn()) {
           // sources that differ only in literals share one build, a free identifier in each literal's place (early-opaque.ts)
           const js = [...jobs];
-          const outs = await shareOpaque(js.map(([, j]) => ({ src: j.src, extra: JSON.stringify([j.take, j.own]), what: j.rel })), (src, i, what) => one({ ...js[i]![1], src }, what), (x) => gzipSync(x).length, Object.keys(r.define ?? {}));
+          const outs = await shareOpaque(js.map(([, j]) => ({ src: j.src, extra: JSON.stringify([j.take, j.own, j.print]), what: j.rel })), (src, i, what) => one({ ...js[i]![1], src }, what), (x) => gzipSync(x).length, Object.keys(r.define ?? {}));
           js.forEach(([id], i) => { const { keys, ...o } = outs[i]!; built.set(id, { out: { ...o, map: null }, keys }); });
         } else for (const [id, j] of jobs) { const { keys, ...o } = await one(j, j.rel); built.set(id, { out: o, keys }); }
         for (const rel of pages.keys()) {
@@ -2167,28 +2356,40 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         const entry = entryChunk(bundle, rel) as Extract<(typeof bundle)[string], { type: 'chunk' }> | undefined;
         const want = new Map<string, Set<string>>(), seen = new Set<string>(), todo = entry ? [entry.fileName] : [];
         const add = (ns: string, k: string) => { if (!want.has(ns)) want.set(ns, new Set()); want.get(ns)!.add(k); };
-        for (const x of earlyKeys.get(rel) ?? []) { const [ns, k] = x.split('\0') as [string, string]; add(ns, k); }
+        for (const x of earlyKeys.get(rel) ?? []) { if (x[0] === '\0') continue; const [ns, k] = x.split('\0') as [string, string]; add(ns, k); }
         while (todo.length) {
           const c = bundle[todo.pop()!];
           if (!c || c.type !== 'chunk' || seen.has(c.fileName)) continue;
           seen.add(c.fileName);
-          for (const id of c.moduleIds) for (const [ns, keys] of moduleNs.get(id) ?? []) for (const k of keys) add(ns, k);
+          for (const id of c.moduleIds) for (const [ns, keys] of moduleNs.get(nsKey(id)) ?? []) for (const k of keys) add(ns, k);
           todo.push(...c.imports, ...c.dynamicImports);
         }
         if (!want.size) continue;
         const at = pageNs.get(rel) ?? contentNsAt(pageLang(resolve(root, rel)));
         const lang = pageLang(resolve(root, rel));
-        const tags = [...want].map(([ns, keys]) => `<script type="application/json" data-sn-ns="${attr(ns)}"${lang ? ` lang="${attr(lang)}"` : ''}>${JSON.stringify(packed(at[ns]?.format ?? '', Object.fromEntries([...keys].sort().map((k) => [k, at[ns]?.entries[k] ?? null])))).replace(/</g, '\\u003c')}</script>`);
+        // with a dictionary file (`renderChunk`), the head keeps what is read before the page's entry chunk runs, which
+        // is what the head scripts read: an entry a module of theirs names (`earlyKeys`, by module) whose name is still in
+        // their code (`m.key` is the one way to an entry, and a property's name is written out: an entry whose name is
+        // not there cannot be read). Where a head script reaches the messages in a way the build did not read
+        // (`KEYS_INEXACT`), all of it stays in the head. (An entry the file lacks that the head scripts do not name is read
+        // by nothing: the file holds every entry the page's chunks call, `renderChunk` walking the graph this walk does.)
+        const file = dictFiles.get(rel), early = earlyKeys.get(rel) ?? new Set<string>();
+        const headCode = (sharedHead?.code ?? '') + '\n' + (earlyFiles.get(rel)?.code ?? '');
+        const named = (k: string) => k.split('.').every((p) => !/^[A-Za-z0-9_$]+$/.test(p) || new RegExp(`(?<![\\w$])${p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w$])`).test(headCode));
+        const inHead = (ns: string, k: string) => !file || ns !== file.ns || early.has(KEYS_INEXACT) || (early.has(`${ns}\0${k}`) && named(k));
+        // (said, since it costs the page its saving: which module, and why)
+        if (file && early.has(KEYS_INEXACT) && infoShown()) resolved?.logger.info(`sinter: ${rel}: the page keeps its whole dictionary in its head, since its early script reaches the messages in a way the build does not read: ${[...early].filter((x) => x.startsWith(KEYS_WHY)).map((x) => x.slice(KEYS_WHY.length)).join('; ')}`);
+        const tags = [...want].map(([ns, keys]) => `<script type="application/json" data-sn-ns="${attr(ns)}"${lang ? ` lang="${attr(lang)}"` : ''}>${JSON.stringify(packed(at[ns]?.format ?? '', Object.fromEntries([...keys].sort().filter((k) => inHead(ns, k)).map((k) => [k, at[ns]?.entries[k] ?? null])))).replace(/</g, '\\u003c')}</script>`);
         pageMessages.set(rel, tags.join(''));
       }
       heads();
     },
 
-    transform(code, id) {
+    async transform(code, id) {
       // the app's own modules: a renamed export of the main entry fails naming the new one
       if (!id.includes('/node_modules/') && !sinterFile(id) && /\.[cm]?[jt]sx?(\?|$)/.test(id)) { const gone = retiredExport(code); if (gone) this.error(`${relative(root, id.replace(/[?#].*$/, ''))}: ${gone}`); }
       // (an app module that calls a message that is not plain text gets the formatter: `withFormatter`)
-      const f = collect(this, code, id);
+      const f = await collect(this, code, id);
       return lazyTransform(this, f?.code ?? code, id) ?? f ?? null;
     },
 
@@ -2538,7 +2739,14 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         if (pre && ctx.bundle) html = withPreloads(html, rel, pre, ctx.bundle, base);
         // shared helper modules the page's bundle reaches: their own copies, for a swap or fetched with the page
         if (shared.size && ctx.bundle) html = withShared(html, rel, ctx.bundle, base);
-        const inline = pageMessages.get(rel);
+        // the dictionary file, which the entry chunk imports first: asked for with the page (the entry would name it only
+        // once it is parsed), right after the entry and so before its other modules, after the stylesheets (above); as
+        // the entry is asked for (`crossorigin`, a nonce)
+        const dict = dictFiles.get(rel);
+        if (dict && ctx.chunk) html = html.replace(new RegExp(`<script type="module"[^>]*\\ssrc="${(base + ctx.chunk.fileName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"[^>]*></script>`), (t) => `${t}\n  <link rel="modulepreload"${/\scrossorigin\b/.test(t) ? ' crossorigin' : ''}${/\snonce="[^"]*"/.exec(t)?.[0] ?? ''} href="${attr(base + dict.fileName)}">`);
+        // a dictionary tag with nothing left in it says only the page's language, which `<html lang>` says when it is the same
+        const htmlLang = /<html\b[^>]*?\slang="([^"]*)"/i.exec(html)?.[1];
+        const inline = pageMessages.get(rel)?.replace(/<script type="application\/json" data-sn-ns="[^"]*"(?: lang="([^"]*)")?>\{\}<\/script>/g, (t, l?: string) => (l === undefined || l === htmlLang ? '' : t));
         // where the head scripts go: the compiler's comment (`headMark`), in the head's own elements
         // (after the white space that follows it, which is the next tag's indent)
         const mark = `<!--${headMark}-->`, found = html.indexOf(mark), at = found < 0 ? -1 : found + /^\s*/.exec(html.slice(found + mark.length))![0].length;
@@ -3403,14 +3611,29 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     generateBundle: {
       order: 'post',
       handler(_, bundle) {
+        /** a line put first in a finished chunk: its source map, and the map's own file, move down by that line */
+        const first = (c: Extract<(typeof bundle)[string], { type: 'chunk' }>, line: string) => {
+          c.code = line + c.code;
+          if (c.map) c.map.mappings = ';' + c.map.mappings;
+          const m = bundle[c.fileName + '.map'];
+          if (m?.type === 'asset' && typeof m.source === 'string') { const j = JSON.parse(m.source) as { mappings: string }; j.mappings = ';' + j.mappings; m.source = JSON.stringify(j); }
+          // (`sourcemap: 'inline'`: the map is in the code already, a data URL in its last comment)
+          c.code = c.code.replace(/(\/\/# sourceMappingURL=data:application\/json;(?:charset=utf-8;)?base64,)([A-Za-z0-9+/=]+)(\s*)$/, (_, head: string, b64: string, tail: string) => {
+            try { const j = JSON.parse(Buffer.from(b64, 'base64').toString('utf8')) as { mappings: string }; j.mappings = ';' + j.mappings; return head + Buffer.from(JSON.stringify(j)).toString('base64') + tail; } catch { return head + b64 + tail; }
+          });
+        };
+        // a page's dictionary file (the main plugin's `renderChunk`): the first import of the page's entry chunk, so it
+        // runs before every other module of the page
+        for (const [rel, f] of dictFiles) {
+          const c = entryChunk(bundle, rel) as Extract<(typeof bundle)[string], { type: 'chunk' }> | undefined;
+          const line = `import${JSON.stringify('./' + posix.relative(posix.dirname(c?.fileName ?? ''), f.fileName))};\n`;
+          if (c?.type === 'chunk' && !c.code.startsWith(line)) first(c, line);
+        }
         if (!options.compileHints) return;
         const HINT = '//# allFunctionsCalledOnLoad\n';
         for (const c of Object.values(bundle)) {
           if (c.type !== 'chunk' || !(c.isEntry || holdsCore(c.moduleIds)) || c.code.startsWith(HINT)) continue;
-          c.code = HINT + c.code;
-          if (c.map) c.map.mappings = ';' + c.map.mappings;
-          const m = bundle[c.fileName + '.map'];
-          if (m?.type === 'asset' && typeof m.source === 'string') { const j = JSON.parse(m.source) as { mappings: string }; j.mappings = ';' + j.mappings; m.source = JSON.stringify(j); }
+          first(c, HINT);
         }
       },
     },

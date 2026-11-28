@@ -136,6 +136,11 @@ what it reads in a field of its own: `selecting: false` rather than `sel: { sele
 A page whose early file is left with nothing this way keeps it, empty (about 120 bytes), so that what depends on a page
 having one does not change: its [web fonts still load after the window's `load`](#fonts-after-the-load).
 
+The same idea keeps the page itself small. The early script has the [texts of the messages](messages.md#messages-in-the-early-script)
+its modules call written in, in the page's language, and carries no dictionary and no messages module; the messages
+the page script calls are in a cached file it imports first ([the page's dictionary](messages.md#the-pages-dictionary)).
+The HTML holds an entry only where the early script still reads one (a plural).
+
 ### Your own early code
 
 `src/sinter.early.ts` is optional app code that runs before anything is rendered, for example to
@@ -173,7 +178,8 @@ parse the article again. This happens when:
 When the early file has not run (a [swap](navigation.md#swaps) runs no head script, or the script
 failed to load), the page script imports the module's own copy, a chunk of its own, and waits for it
 before it runs. On the pages whose early file has the module, the page names that chunk for the swap
-(`<link data-sn-shared>`, which fetches nothing on a load), so it loads beside the page script. A page
+(`<link data-sn-shared>`, which fetches nothing on a load), so it loads beside the page script (fetched, and
+run by the page script, after [its dictionary file](messages.md#the-pages-dictionary)). A page
 that uses the module but has no early copy of it fetches the chunk with the page (`modulepreload`).
 A build in which no early file calls a helper module (no embedded data, nothing early that calls
 one) is unchanged.
