@@ -138,7 +138,7 @@ Details and numbers: [RealWorld comparison](docs/realworld-comparison.md).
 
 **When not to use sinter:** you need an app shell that stays in memory for the whole session; the app
 is mostly one canvas or editor; you can't have a build step; your backend has no JSON API; or you need
-1.0 stability (renames are listed in the [changelog](CHANGELOG.md)).
+1.0 stability (sinter is at v0.22; renames are listed in the [changelog](CHANGELOG.md)).
 
 ## Add it to an existing project
 

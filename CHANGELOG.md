@@ -24,11 +24,10 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   page data to a parameter the helper's module writes into (error `SN214`, also in bindings), and a dev build reports a
   helper that changed an argument when a handler called it (warning 37)
   ([docs/spec.md](docs/spec.md), Method classes).
-
 - In an app that sets no locale (no `languages()`, `localePrefix` or `configure({ locale })`), the page's literal
   `<html lang>` is now the locale of `date()`, `number()`, `bytes()`, `relative()` and `$locale`, at build time and in
   the browser; before, each visitor's browser locale was used and `$locale` was `undefined`. With `<html lang="en">`
-  everyone now sees English formats; to keep the visitor's, add
+  everyone now sees English formats, and no build error or warning reports the change; to keep the visitor's, add
   `configure({ locale: { get: () => navigator.language, set() {} } })` to `src/sinter.config.js`
   ([docs/expressions.md](docs/expressions.md#built-in-formatters)).
 - A write in place into state that may hold a resource's data is error `SN205`: `sel = row`, then `sel.n = 9`,
@@ -43,6 +42,16 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   `aria-*` and `run()` references to it. Elements in the branches of one if chain, in a choice's candidates or in a
   list's empty state are never on the page together, and may share an id
   ([docs/components.md](docs/components.md#ids)).
+- A way to the built-in messages that the build cannot read, and that the module's import and export statements
+  decide, is now a build error, `SN350`, which says what to write instead, where it used to build and show the
+  message's key at run time: `import * as` or a default import of `@tiaforge-ui/sinter/messages`, an import of `t`
+  or `state` (they read entries by a key the build does not see; `getLocale`, `install`, the types and any other name
+  are fine), `m` exported (`export { m }`, `export default m`) or re-exported (`export { m } from`, `export *`),
+  `import()` or `require()` of it (TypeScript's `import x = require(…)` too), and the module under another spelling
+  (a path to its file, an alias). The errors that were there (`m[key]`, `m` passed on) have the code too, and are
+  no wider than before. To fix: `import { m } from '@tiaforge-ui/sinter/messages'` in each module that calls a message,
+  and call each by name; for a choice at run time, a map of `() => m.key()` functions
+  ([docs/messages.md](docs/messages.md)). The dev server does not report the new ones.
 
 ### Added
 
@@ -56,7 +65,8 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 - An app can install an unreleased sinter from a git commit: `npm install github:tiaforge/sinter#<commit>` builds the package (`dist/`) as it installs, through a `prepare` script. `npm ci` in a checkout builds it too.
 - `data-sn-optimistic` sees `$event`, as `data-sn-body`, `data-sn-confirm`, `then` and `catch` do (it was SN201). An action on a component's tag triggered by the component's event (`data-sn-put="/api/tasks/order" data-sn-trigger="move"`) reads `$event.detail` in its optimistic change as in its body, typed by `data-sn-emits`, so a page needs no state and hidden `run()` target to carry it. `data-sn-when` goes on a component's tag with the action, as the other action attributes do (it was SN102) ([docs/actions.md](docs/actions.md#optimistic-updates)).
 - `closePopover()` and `closePopover('id')` in handlers: hide the `popover` around the element, or the one with that
-  id (a literal naming an element with `popover`, `SN309`), as `closeDialog()` does for dialogs. A same-page link in a
+  id (a literal naming an element with `popover`, `SN309`), as `closeDialog()` does for dialogs. An app
+  helper named `closePopover` is now `SN201`, as one named like any store function is. A same-page link in a
   menu popover closes it: `<a href="#services" data-sn-on-click="closePopover()">` ([docs/actions.md](docs/actions.md)).
 - Completion in a `data-sn-for` value: in an empty value, each list in scope with an item name made from it
   (`contact in contacts`, `(contact, i) in contacts`) and the syntax as snippets; after the item, `in` and
@@ -89,16 +99,6 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 - A page without an early script links the same stylesheet copy as the pages that defer their fonts, plus the fonts
   file as a plain stylesheet before it, instead of the original stylesheet: every page caches one stylesheet, and the
   fitted fallback fonts apply on that page too ([docs/first-paint.md](docs/first-paint.md#fonts-after-the-load)).
-- A way to the built-in messages that the build cannot read, and that the module's import and export statements
-  decide, is now a build error, `SN350`, which says what to write instead, where it used to build and show the
-  message's key at run time: `import * as` or a default import of `@tiaforge-ui/sinter/messages`, an import of `t`
-  or `state` (they read entries by a key the build does not see; `getLocale`, `install`, the types and any other name
-  are fine), `m` exported (`export { m }`, `export default m`) or re-exported (`export { m } from`, `export *`),
-  `import()` or `require()` of it (TypeScript's `import x = require(…)` too), and the module under another spelling
-  (a path to its file, an alias). The errors that were there (`m[key]`, `m` passed on) have the code too, and are
-  no wider than before. To fix: `import { m } from '@tiaforge-ui/sinter/messages'` in each module that calls a message,
-  and call each by name; for a choice at run time, a map of `() => m.key()` functions
-  ([docs/messages.md](docs/messages.md)). The dev server does not report the new ones.
 
 ### Fixed
 
