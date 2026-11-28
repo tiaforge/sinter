@@ -40,8 +40,25 @@ npm run build --prefix ../../examples/realworld  # sinter's build (needs the rep
 node fair/setup.mjs                              # clones and builds the others into fair/work/ (bun, pnpm, npm)
 CHROME=/path/to/chrome node fair/check.mjs --record   # records the third-party files, checks every page
 CHROME=/path/to/chrome node fair/run.mjs --runs 5     # the tables: fair/work/results-<time>/results.md
+CHROME=/path/to/chrome node fair/run.mjs --runs 3 --flow   # every page of a visit, signed out and signed in
 CHROME=/path/to/chrome node fair/weight.mjs           # what the browser downloads (../weight.mjs), served the same way
 ```
+
+`--flow` audits every page of a visit: home, a tag, an article, a profile, sign-in and sign-up signed out; home, the
+article, the profile, the editor and the settings signed in as the API's reader (`world.mjs` `READER`, the answer to
+`GET /user` with any token), each implementation signed in its own way (`signIn` in `implementations.mjs`: the token in
+`localStorage`, Backtick's session cookie). The token or cookie is written before the audit on an empty document at the
+app's origin, which the harness answers itself, so nothing of the app is loaded or cached first; Lighthouse then keeps
+that storage (`disableStorageReset`), still in a new Chrome with an empty profile. An audit that ended on another page
+than the one asked for (a signed-in page that sent the reader to sign in) is reported. `--pages home,in:settings` picks
+pages by key.
+
+Two sinter servers can be added by name: `sinter + sinter-axum` (the `SINTER_EMBED=1` build in
+`examples/realworld/dist-embed` behind sinter-axum's example server, fetching from the world's API) and
+`sinter container (cookie)` / `sinter container (token)` (the RealWorld image's server, `examples/realworld/backend`,
+after its `setup.mjs` and `build.sh`). The container serves its own API, in-process, with its own seed: its pages are
+the seed's article and author (`CONTAINER_PATHS`), its reader a user registered there before each signed-in audit. It
+is not the world's API with its 150 ms, so its rows are not the others' conditions: it is the image as it runs.
 
 `--only a,b` picks implementations by name; `--sinter label=dir` (run.mjs and weight.mjs) adds another sinter build,
 served like the checkout's, e.g. one built from a copy of `examples/realworld` with other options. `weight.mjs` needs
@@ -51,6 +68,64 @@ Playwright (`PLAYWRIGHT_FROM=<a file whose node_modules have @playwright/test>`)
 `results.json` every audit's scores with the Chrome and Lighthouse versions and the fixtures' checksum.
 Scores still vary from run to run (Lighthouse simulates the network from what it observed, and the CPU is the
 machine's): compare runs from the same machine and session, and report the range.
+
+## Results (2026-11-28): every page, signed out and signed in
+
+`--flow`, median of 3 interleaved runs (range), Chrome for Testing 158.0.8127.36, Lighthouse 13.6.0, API delay 150 ms,
+fixtures `1cfd836fee5a5e0a`, one cloud VM. Solid + Backtick is in the harness now (`implementations.mjs`, 24976ac): built
+from source, served by its own server (`src/dev.ts`, with the port, gzip as on Vercel, and Vercel's analytics script
+left out: off Vercel it is a 404 in every audit), Solid recorded from cdn.jsdelivr.net like the other third-party files.
+sinter is the static build at c9bce0c. No failed request; every signed-in audit stayed on its page.
+
+Mobile:
+
+| page | sinter | Angular | Vue 3 (official) | Solid + Backtick |
+| --- | ---: | ---: | ---: | ---: |
+| / | **100** (100–100) | 80 (80–81) | 79 (79–79) | 88 (88–89) |
+| /tag/html | **100** (100–100) | 77 (75–77) | 67 (66–79) | 89 (88–89) |
+| /article/article-25 | **99** (96–100) | 57 (55–71) | 79 (78–80) | 89 (89–89) |
+| /profile/author1 | **99** (97–99) | 75 (74–78) | 71 (71–71) | 88 (87–97) |
+| /login | **100** (100–100) | 88 (88–89) | 88 (88–89) | 95 (95–96) |
+| /register | **100** (100–100) | 86 (85–88) | 88 (87–88) | 95 (95–96) |
+| signed in: / | **98** (96–98) | 78 (78–81) | 73 (65–73) | 88 (88–89) |
+| signed in: /article/article-25 | **97** (96–98) | 50 (48–54) | 80 (80–82) | 87 (87–87) |
+| signed in: /profile/author1 | **99** (97–99) | 74 (73–76) | 74 (71–74) | 88 (88–99) |
+| signed in: /editor | **100** (99–100) | 82 (80–82) | 85 (85–86) | 90 (88–90) |
+| signed in: /settings | **100** (100–100) | 81 (79–84) | 87 (83–87) | 89 (89–90) |
+
+Desktop: sinter 100 on every page; Backtick 99 (100 on sign-in and sign-up); Angular and Vue 3 (official) 75–77 on the
+pages with a feed (their container moves when it arrives, CLS 0.77–0.79), 83–100 elsewhere.
+
+sinter's pages under 100 are the ones whose largest element arrives with the API's answer: the article's body, the
+profile's avatar (its URL is in the profile), and the first title of the feed signed in (the signed-out home page's
+largest element is the banner, in the first frame; signed in there is no banner). Their FCP, TBT and CLS score 1; LCP
+2.0–2.5 s scores 0.91–0.97, and 100 needs about 1.8 s. Three variants of the static build changed it by a point at most:
+the early scripts inline in the HTML (FCP 190 ms earlier, LCP the same), no `swap` (17 KB less JavaScript before the data),
+no font preloads (44 KB less). The static build waits for the API; the data has to be in the page.
+
+The same pages with their data in the page, mobile, median of 3:
+
+| page | static (above) | `sinter + sinter-axum` | `sinter container (cookie)` | `sinter container (token)` |
+| --- | ---: | ---: | ---: | ---: |
+| / | 100 | 100 (99–100) | **100** (100–100) | 99 (99–99) |
+| /tag/… | 100 | 99 (99–100) | **100** (100–100) | 100 (100–100) |
+| /article/… | 99 | 100 (98–100) | **100** (99–100) | 99 (99–99) |
+| /profile/… | 99 | 99 (99–100) | **100** (100–100) | 99 (99–100) |
+| /login, /register | 100 | 100 | **100** | 100 |
+| signed in: / | 98 | 98 (98–98) | **100** (100–100) | 100 (99–100) |
+| signed in: /article/… | 97 | 97 (96–97) | **100** (100–100) | 99 (99–99) |
+| signed in: /profile/… | 99 | 98 (97–99) | **100** (100–100) | 99 (99–100) |
+| signed in: /editor, /settings | 100 | 100 | **100** | 100 |
+
+Desktop: 100 on every page in each of them.
+
+- `sinter + sinter-axum` (the image until 2026-11-28) embeds the signed-out view only: signed in, the browser asks for
+  everything, as in the static build, so those pages score the same.
+- `sinter container (cookie)` (the image now: `examples/realworld/backend`, the official Nitro API in-process, a session
+  cookie) has every page's data in the page, the signed-in reader's own too: its LCP is its first paint on every page
+  (0.90–1.25 s), and it scores 100 everywhere. Its API is its own, without the world's 150 ms, and its data its seed.
+- `sinter container (token)` is the same server serving the SPA (the browser asks its own origin for the data: no CORS
+  preflight, no second connection), 99–100.
 
 ## Results (2026-11-27)
 

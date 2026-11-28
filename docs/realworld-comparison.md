@@ -108,7 +108,7 @@ on 2026-11-27 (Chrome for Testing 158.0.8127.36, Lighthouse 13.6.0, load 0.51 be
 [bench/realworld/fair](../bench/realworld/fair/README.md) has the method. Only implementations that pass the
 [e2e suite](#official-e2e-suite) in their mode are audited. Backtick's row is the 2026-11-22 run's (Chrome
 153.0.8010.12; sinter 100 and 100 in that run too): it loads Solid from a CDN through an import map, which this
-harness does not serve.
+harness did not serve then (it records it now: [every page](#every-page-of-a-visit)).
 
 Mobile:
 
@@ -140,6 +140,31 @@ to 92-96 at 800 ms. The [server layer](first-paint.md#embedded-data) puts that d
 server, so it has no shift, but its largest paint waits for its server's fetch of the API. The client-rendered apps
 shift when the feed arrives (Angular, Vue 3). Backtick requests a Vercel-only script (`/_vercel/insights/script.js`),
 a 404 off Vercel, once per audit; its Solid files were served locally (above).
+
+### Every page of a visit
+
+The home page is one page. On 2026-11-28 the harness audited a whole visit (`run.mjs --flow`): home, a tag, an article,
+a profile, sign-in and sign-up signed out, and home, the article, the profile, the editor and the settings signed in, each
+implementation signed in its own way (the token in `localStorage`; Backtick's session cookie), median of 3 interleaved
+runs, Chrome for Testing 158.0.8127.36, Lighthouse 13.6.0, the same API (150 ms). Backtick is built and served by the
+harness now, Solid recorded from its CDN like the other third-party files. sinter is the static build.
+
+| mobile | sinter | Angular | Vue 3 (official) | Solid + Backtick |
+| --- | ---: | ---: | ---: | ---: |
+| home, tag | **100**, **100** | 80, 77 | 79, 67 | 88, 89 |
+| article, profile | **99**, **99** | 57, 75 | 79, 71 | 89, 88 |
+| sign-in, sign-up | **100**, **100** | 88, 86 | 88, 88 | 95, 95 |
+| signed in: home, article, profile | **98**, **97**, **99** | 78, 50, 74 | 73, 80, 74 | 88, 87, 88 |
+| signed in: editor, settings | **100**, **100** | 82, 81 | 85, 87 | 90, 89 |
+| desktop, every page | **100** | 75-100 | 75-100 | 99-100 |
+
+sinter's static pages under 100 wait for the API: their largest element is the article's body, the profile's avatar or,
+signed in (no banner), the feed's first title, and their LCP (2.0-2.5 s) is the only metric under 1. With the data in the
+page, they are 100 too: the [RealWorld image](../examples/realworld/README.md#the-server-as-an-image) (the official Nitro
+API in the same process, a session cookie, every page's data in its HTML, the reader's own included) scores 100 on every
+one of these pages, signed out and signed in, mobile and desktop, its LCP its first paint (0.90-1.25 s; on its own API
+and seed, not the harness's 150 ms). The tables, the variants tried on the static build and the server-layer runs are in
+the harness's [README](../bench/realworld/fair/README.md#results-2026-11-28-every-page-signed-out-and-signed-in).
 
 Not the same, still: each app's own markup, scripts and fonts; server rendering on this machine; one
 machine's CPU and Lighthouse's simulated network, not a CDN at the edge with HTTP/2. Earlier runs of this harness
