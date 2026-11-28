@@ -7,5 +7,5 @@
 @import '@fontsource/source-sans-pro/700.css';
 @import '@fontsource/lora/400.css';
 @import '@fontsource/lora/700.css';
-/* Ionicons 2.0.1 (the theme's ion-* icons), the package's own files: the same bytes as code.ionicframework.com's. */
-@import 'ionicons/css/ionicons.min.css';
+/* Ionicons 2.0.1 (the theme's ion-* icons), the eight glyphs the pages use: ionicons.css */
+@import './ionicons.css';

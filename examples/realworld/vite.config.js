@@ -1,9 +1,34 @@
 import { defineConfig } from 'vite';
 import sinter from '@tiaforge-ui/sinter/vite';
+import { execSync } from 'node:child_process';
 import { apis } from './apis.js';
+
+// the commit the build is from: Cloudflare Pages and GitHub Actions name it, else git (with -dirty for uncommitted
+// changes); none (the Docker build has no .git) writes nothing
+function commit() {
+  const sha = process.env.CF_PAGES_COMMIT_SHA || process.env.GITHUB_SHA;
+  if (sha) return sha;
+  try {
+    const head = execSync('git rev-parse HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+    const dirty = execSync('git status --porcelain -- .', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+    return head + (dirty ? '-dirty' : '');
+  } catch { return null; }
+}
+
+// <meta name="commit"> on every page and /version.txt: `curl -s https://…/version.txt` says what is deployed
+function buildCommit() {
+  const sha = commit();
+  return {
+    name: 'conduit:commit',
+    apply: 'build',
+    transformIndexHtml: sha ? { order: 'post', handler: () => [{ tag: 'meta', attrs: { name: 'commit', content: sha }, injectTo: 'head' }] } : undefined,
+    generateBundle() { if (sha) this.emitFile({ type: 'asset', fileName: 'version.txt', source: sha + '\n' }); },
+  };
+}
 
 export default defineConfig({
   plugins: [
+    buildCommit(),
     // the API and what each endpoint returns: apis.js
     // the pages' data-sn-path patterns are the routes: vite dev, vite preview, the build's _redirects and
     // sinter-axum serve /article/:slug from article.html, with nothing to write here

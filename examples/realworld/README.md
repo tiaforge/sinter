@@ -5,6 +5,10 @@ app, talking to the public API at `https://api.realworld.show/api`.
 
 A running copy: **https://realworld.tiaforge.dev** (the [server image](#the-server-as-an-image) below, with each page's data in its HTML). [PageSpeed Insights](https://pagespeed.web.dev/analysis?url=https%3A%2F%2Frealworld.tiaforge.dev%2F) gives it a performance score of 100 (2026-11-26).
 
+Every build names its commit: `<meta name="commit">` on each page and `/version.txt` (`CF_PAGES_COMMIT_SHA`, `GITHUB_SHA`, else
+`git rev-parse HEAD`, with `-dirty` for uncommitted changes; `vite.config.js`). `public/_headers` gives `assets/` (hashed names) a year's
+`immutable` cache on Cloudflare Pages and Netlify.
+
 ```sh
 npm install            # in the repo root first: npm run build
 npm run dev            # http://localhost:5173
