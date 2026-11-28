@@ -231,7 +231,8 @@ export function inlineTexts(code: string, id: string, textOf: (key: string) => u
   // (`String` imported is the module's own too: the walk below does not enter imports)
   let ownString = false;
   for (const st of ast.body as any[]) if (st.type === 'ImportDeclaration') for (const s of st.specifiers) {
-    if (st.source.value === from) names.add(s.local.name);
+    // (the specifier of `exported` alone, under whatever local name: another export of the module is no message)
+    if (st.source.value === from && st.importKind !== 'type' && s.type === 'ImportSpecifier' && s.importKind !== 'type' && (s.imported.type === 'Identifier' ? s.imported.name : s.imported.value) === exported) names.add(s.local.name);
     if (s.local.name === 'String' && st.importKind !== 'type' && s.importKind !== 'type') ownString = true;
   }
   if (ownString) return null;

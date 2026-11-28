@@ -166,6 +166,17 @@ test('code without semicolons: a statement that starts with a message stays a st
   expect(as(x.code, false).filter((v) => v !== 'before')).toEqual(as(code, true));
 });
 
+test('only the specifier of `m` is read as the messages, under whatever local name', () => {
+  const D = { ...DICT, call: 'Call' };
+  // `getLocale` is another export of the module: `getLocale.call(null)` is no message named `call`
+  const x = inlineTexts("import { m, getLocale } from '@tiaforge-ui/sinter/messages';\nexport const a = m.plain() + '/' + getLocale.call(null);\n", 'a.ts', (k) => D[k])!;
+  expect(x.code).toContain("(\"Plain text\") + '/' + getLocale.call(null)");
+  expect(x.done).toEqual(['plain']);
+  // an alias of `m` is `m` (main's reading, `moduleKeys`, takes it so too)
+  const y = inlineTexts("import { m as msg } from '@tiaforge-ui/sinter/messages';\nexport const a = msg.plain();\n", 'a.ts', (k) => D[k])!;
+  expect(y.code).toContain('export const a = ("Plain text");');
+});
+
 test('`String` imported is the module\'s own: nothing is written in', () => {
   for (const imp of ["import { String } from './s';", "import String from './s';", "import * as String from './s';", "import { S as String } from './s';"]) {
     expect(inlineTexts(`import { m } from '@tiaforge-ui/sinter/messages';\n${imp}\nexport const a = m.hello({ name: x });\n`, 'a.ts', (k) => DICT[k])).toBeNull();
