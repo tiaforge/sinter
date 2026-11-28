@@ -37,7 +37,7 @@ const FLOW = [
   { key: 'in:editor', path: '/editor', signedIn: true },
   { key: 'in:settings', path: '/settings', signedIn: true },
 ];
-const SIGN_IN = { sinter: { localStorage: 'jwtToken' }, ...Object.fromEntries(IMPLEMENTATIONS.filter((i) => i.signIn).map((i) => [i.name, i.signIn])) };
+const SIGN_IN = { sinter: { localStorage: 'jwtToken' }, 'sinter + sinter-axum': { localStorage: 'jwtToken' }, ...Object.fromEntries(IMPLEMENTATIONS.filter((i) => i.signIn).map((i) => [i.name, i.signIn])) };
 
 const { values: opt } = parseArgs({ options: {
   work: { type: 'string', default: join(import.meta.dirname, 'work') }, runs: { type: 'string', default: '5' }, delay: { type: 'string', default: '150' },

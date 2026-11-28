@@ -3,6 +3,7 @@
 import { spawn } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import { IMPLEMENTATIONS } from './implementations.mjs';
+import { serveAxum } from '../axum.mjs';
 import { serveStatic } from './world.mjs';
 
 // sinter's page for each path, as in examples/realworld's vite.config.js (bench/realworld/serve.mjs does the same)
@@ -25,6 +26,10 @@ function node(dir, impl, w) {
 /** name → () => Promise<{ url, close }> */
 export function apps(work, w, sinterDist = SINTER_DIST) {
   const out = { sinter: () => serveStatic({ dist: sinterDist, routes: SINTER_ROUTES }) };
+  // the same app with its data in the page: the SINTER_EMBED=1 build (examples/realworld/dist-embed) behind sinter-axum's
+  // example server (../axum.mjs; its binary: cargo build --release --features upstream --example realworld), which
+  // fetches each page's data from the world's plain-HTTP API, as a server reaches its API
+  out['sinter + sinter-axum'] = () => serveAxum({ dist: 'dist-embed', api: w.apiHttp.replace(/\/api$/, '') });
   for (const impl of IMPLEMENTATIONS) {
     out[impl.name] = impl.server ? node(join(work, impl.dir), impl, w) : () => serveStatic({ dist: join(work, impl.dir, impl.dist) });
   }
