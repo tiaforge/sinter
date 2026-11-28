@@ -1,18 +1,19 @@
-// The RealWorld container: the app's pages, each with its API data in the HTML (@tiaforge-ui/sinter/server), and the API
-// itself, the official Nitro backend (backend/setup.mjs), in the same Bun process on the same origin: the layer calls it
-// in-process for each page's data, and the browser calls it at /api.
+// The RealWorld container: the app's pages and the API itself, the official Nitro backend (backend/setup.mjs), in the
+// same Bun process on the same origin: the browser calls it at /api.
 //
 // CONDUIT_AUTH picks the app's build and how a visitor stays signed in:
-// - `token` (dist-token): the app keeps the API's token in localStorage and sends it itself, as the RealWorld spec's
-//   SPA clients do; a page's signed-in data is the browser's to fetch (the page request carries no token);
-// - `cookie` (dist-cookie): signing in, signing up and saving the settings also set an HttpOnly session cookie with the
-//   token, which this server turns into the API's `Authorization: Token …` for every /api request that has none, the
-//   layer's in-process ones included: every page's data, the reader's own, is in the page. GET /api/users/logout
+// - `token` (.build/token): the SPA, served as a static host serves it: the app keeps the API's token in localStorage and
+//   asks the API for every page's data itself, as the RealWorld spec's SPA clients do (the suite's `spa` mode);
+// - `cookie` (.build/cookie): the pages through @tiaforge-ui/sinter/server, which calls the API in-process for each
+//   page's data and puts it in the page. Signing in, signing up and saving the settings also set an HttpOnly session
+//   cookie with the token, which this server turns into the API's `Authorization: Token …` for every /api request that
+//   has none, the layer's own included: every page's data, the reader's own, is in the page. GET /api/users/logout
 //   clears it and goes home (the app's sign-out navigates there: signedOutUrl, src/sinter.helpers.js).
 //
 //   bun backend/server.mjs        PORT (8080), HOST (0.0.0.0), CONDUIT_AUTH (cookie), CONDUIT_ISOLATE (1),
 //                                 DIST (the build; default .build/<auth>: backend/build.sh), DATA (the database file)
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { extname, join, normalize, resolve } from 'node:path';
@@ -63,11 +64,19 @@ async function api(req) {
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
 }
 
-// --- the build's other files: hashed assets cached for good, everything else revalidated
+// --- the build's files: hashed assets cached for good, everything else revalidated. A page's paths are the build's
+// _redirects rules (`/article/:slug  /article  200`: the page layer follows them itself; the SPA's files here)
+const rules = (() => {
+  try {
+    return readFileSync(join(dir, '_redirects'), 'utf8').split('\n').map((l) => l.trim().split(/\s+/)).filter(([f, t, code]) => f && !f.startsWith('#') && t && code === '200')
+      .map(([from, to]) => [new RegExp(`^${from.replace(/:[^/]+/g, '[^/]+')}/?$`), to]);
+  } catch { return []; }
+})();
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.txt': 'text/plain' };
 async function files(req) {
-  const path = normalize(decodeURIComponent(new URL(req.url).pathname));
+  let path = normalize(decodeURIComponent(new URL(req.url).pathname));
   if (path.includes('..')) return new Response(null, { status: 400 });
+  path = rules.find(([re]) => re.test(path))?.[1] ?? path;
   // a page without data is a file here, by its path as static hosts serve it (/login: login.html)
   let file = join(dir, path);
   try { if ((await stat(file)).isDirectory()) file = join(file, 'index.html'); } catch {
@@ -80,32 +89,39 @@ async function files(req) {
 
 const app = (req) => (new URL(req.url).pathname.startsWith('/api/') ? api(req) : files(req));
 
-const sinter = await embed({
-  dir,
-  timeout: 800,
-  data: {
-    // the signed-in user: with no session cookie, nobody (the API's 401 would fail the page), and the page knows it in
-    // its first frame (in token mode there is no such placeholder: the browser asks, with its token)
-    ...(AUTH === 'cookie' ? {
-      user: async (r) => {
-        const cookie = r.request.headers.get('cookie');
-        const res = cookieOf(r.request, SESSION) ? await app(new Request(new URL('/api/user', r.request.url), { headers: { cookie }, signal: r.signal })) : null;
-        return res?.ok ? res : Response.json({ user: null });
-      },
-    } : {}),
-    // the profile's list: ?author=… on its own tab, ?favorited=… on its favorites (a ternary the build cannot describe);
-    // the same in-process request the page would make, with the page request's cookie
-    'profile.html:articles': (r) => {
-      const user = r.params.username;
-      if (!user) return null;
-      const by = r.params.tab == 'favorites' ? 'favorited' : 'author';
-      const offset = (Math.max(1, parseInt(r.params.page ?? '', 10) || 1) - 1) * 10;
-      const cookie = r.request.headers.get('cookie');
-      return app(new Request(new URL(`/api/articles?${by}=${encodeURIComponent(user)}&offset=${offset}&limit=10`, r.request.url), { headers: cookie ? { cookie } : {}, signal: r.signal }));
-    },
-  },
-});
+// the API's own answer when it has no data for a page (a 404 for an article that is gone, a 401): left to the browser,
+// which asks and shows it as the SPA does, instead of a page cut off at its data (the layer's failure)
+const orBrowser = async (r) => {
+  if (!r.url) return null;
+  const cookie = r.request.headers.get('cookie');
+  const res = await app(new Request(new URL(r.url, r.request.url), { headers: cookie ? { cookie } : {}, signal: r.signal }));
+  return res.ok ? res : null;
+};
 
-const handler = sinter.wrap(app);
+let handler = app;
+if (AUTH === 'cookie') {
+  const sinter = await embed({
+    dir,
+    timeout: 800,
+    data: {
+      article: orBrowser, comments: orBrowser, profile: orBrowser, articles: orBrowser, feed: orBrowser, tags: orBrowser,
+      // the signed-in user: with no session cookie, nobody, and the page knows it in its first frame
+      user: async (r) => {
+        if (!cookieOf(r.request, SESSION)) return Response.json({ user: null });
+        return (await orBrowser({ ...r, url: '/api/user' })) ?? Response.json({ user: null });
+      },
+      // the profile's list: ?author=… on its own tab, ?favorited=… on its favorites (a ternary the build cannot describe)
+      'profile.html:articles': (r) => {
+        const user = r.params.username;
+        if (!user) return null;
+        const by = r.params.tab == 'favorites' ? 'favorited' : 'author';
+        const offset = (Math.max(1, parseInt(r.params.page ?? '', 10) || 1) - 1) * 10;
+        return orBrowser({ ...r, url: `/api/articles?${by}=${encodeURIComponent(user)}&offset=${offset}&limit=10` });
+      },
+    },
+  });
+  handler = sinter.wrap(app);
+}
+
 Bun.serve({ port, hostname, fetch: async (req) => gzip(req, await handler(req)) });
 console.log(`RealWorld (${AUTH}) on http://${hostname}:${port}, API in-process, database ${data}`);
