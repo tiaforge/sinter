@@ -1,6 +1,6 @@
 // Loads each implementation's home page once in Chrome under the same flags as run.mjs and checks what it shows:
 // the local API's 10 articles, no failed request, no console error. Run it after setup (with --record the first time).
-//   CHROME=/path/to/chrome node check.mjs [--work dir] [--record]
+//   CHROME=/path/to/chrome node check.mjs [--work dir] [--record] [--only a,b]
 // Needs Playwright (PLAYWRIGHT=<path to its index.mjs>, or `playwright` resolvable from here). It drives the CHROME binary:
 // some sandboxes give Playwright's own headless shell a network that ignores --host-resolver-rules.
 import { join, resolve } from 'node:path';
@@ -8,13 +8,15 @@ import { parseArgs } from 'node:util';
 import { apps } from './apps.mjs';
 import { world } from './world.mjs';
 
-const { values: opt } = parseArgs({ options: { work: { type: 'string', default: join(import.meta.dirname, 'work') }, record: { type: 'boolean' } } });
+const { values: opt } = parseArgs({ options: { work: { type: 'string', default: join(import.meta.dirname, 'work') }, record: { type: 'boolean' }, only: { type: 'string' } } });
 const { chromium } = await import(process.env.PLAYWRIGHT ?? 'playwright');
 const w = await world({ dir: resolve(opt.work), delay: 150, record: !!opt.record });
 const b = await chromium.launch({ args: w.flags, ...(process.env.CHROME ? { executablePath: process.env.CHROME } : {}) });
 let ok = true;
 try {
+  const only = opt.only?.split(',');
   for (const [name, start] of Object.entries(apps(resolve(opt.work), w))) {
+    if (only && !only.includes(name)) continue;
     const s = await start(), p = await b.newPage(), bad = [];
     p.on('requestfailed', (r) => bad.push(`failed ${r.url()} ${r.failure()?.errorText}`));
     p.on('response', (r) => r.status() >= 400 && bad.push(`${r.status()} ${r.url()}`));

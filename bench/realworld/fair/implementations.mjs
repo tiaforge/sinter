@@ -3,6 +3,9 @@
 // matched, so a changed upstream file fails setup instead of silently measuring something else.
 // Not included: React + Redux (gothinkster/react-redux-realworld-example-app, last commit 2021); not attempted.
 
+// `signIn`: how the harness signs the reader in before a signed-in audit (run.mjs --flow): the token in localStorage
+// under a key, or a cookie with a value made from the user. sinter's: localStorage `jwtToken` (apis.js).
+
 /** Replace `from` (a string, or a RegExp) with `to` in a file's text, exactly once. Line endings stay as the file has them. */
 const edit = (file, from, to) => ({ file, from, to });
 
@@ -14,13 +17,33 @@ export const IMPLEMENTATIONS = [
     commit: 'd426ec804f7d035c374aa4a1b48ecdb05a03eb02', submodules: true,
     // the official demo: it already uses api.realworld.show and the spec's theme (submodule `realworld` at THEME.commit)
     install: ['bun', 'install', '--frozen-lockfile'], build: ['bunx', 'ng', 'build'],
-    dist: 'dist/angular-conduit/browser',
+    dist: 'dist/angular-conduit/browser', signIn: { localStorage: 'jwtToken' },
   },
   {
     name: 'Vue 3 (official)', dir: 'vue-official', repo: 'https://github.com/realworld-apps/vue-realworld-example-app.git',
     commit: 'db749e3bb1a45755e0a3f4065abaf7346f004f36', submodules: true,
     install: ['bun', 'install', '--frozen-lockfile'], build: ['bun', 'run', 'build'],
-    dist: 'dist',
+    dist: 'dist', signIn: { localStorage: 'jwtToken' },
+  },
+  {
+    // server-rendered (Hono), Solid 1.9 from cdn.jsdelivr.net (an import map; recorded like the other third-party files).
+    // The latest commit on 2026-11-22. Served by its own local server (src/dev.ts, "as Vercel serves it"), with the edits
+    // below; its server-side fetches go to the world's plain-HTTP API (`API_BASE`, its own variable).
+    name: 'Solid + Backtick', dir: 'backtick', repo: 'https://github.com/backtickjs/backtick-solid-realworld-example-app.git',
+    commit: '24976acec2de5aad16d9d49fe581ee38b2148491', submodules: true,
+    edits: [
+      // the harness picks the port
+      edit('src/dev.ts', 'serve({ fetch: dev.fetch, port: 3000 }', 'serve({ fetch: dev.fetch, port: Number(process.env.PORT ?? 3000) }'),
+      // compressed, as Vercel serves it (the other static builds are served with brotli)
+      edit('src/dev.ts', 'const dev = new Hono();', 'const dev = new Hono();\nconst { compress } = await import("hono/compress");\ndev.use(compress());'),
+      // Vercel's analytics script exists only on Vercel: here it would be a 404 in every audit
+      edit('src/html.ts', /\s*<script>window\.va = [^\n]*<\/script>\s*<script defer src="\/_vercel\/insights\/script\.js"><\/script>/, ''),
+    ],
+    install: ['npm', 'ci'], build: ['npm', 'run', 'build'],
+    server: 'dist/dev.js', env: { NODE_ENV: 'production' }, apiEnv: 'API_BASE',
+    // its session: the user and when the API last accepted the token, base64 JSON in a cookie (src/session.ts); a fresh
+    // `checkedAt` is what it keeps after signing in, so its server does not ask the API again
+    signIn: { cookie: 'jwt', value: (user) => Buffer.from(JSON.stringify({ user, checkedAt: Date.now() })).toString('base64') },
   },
   {
     name: 'Vue 3 (mutoe)', dir: 'vue', repo: 'https://github.com/mutoe/vue3-realworld-example-app.git',
