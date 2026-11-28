@@ -150,8 +150,9 @@ export function keysWhy(code: string, id: string, from: string = MESSAGES_MODULE
     // (the import of the messages module: its specifiers are the import itself)
     if (n.type === 'ImportDeclaration' && textOfNode(n.source) === from) return;
     if ((n.type === 'Identifier' || n.type === 'JSXIdentifier') && names.has(n.name)) {
-      // where a name is never a binding or a reference: a member's property, a property's key, a method's or member's name
-      if (p && !p.computed && ((p.type === 'MemberExpression' && p.property === n) || (/^(Property|MethodDefinition|PropertyDefinition)$/.test(p.type) && p.key === n && !p.shorthand && p.value !== n))) return;
+      // where a name is never a binding or a reference: a member's property, a property's key, a method's or member's name (a
+      // class's, or an interface's or object type's)
+      if (p && !p.computed && ((p.type === 'MemberExpression' && p.property === n) || (/^(Property|MethodDefinition|PropertyDefinition|TSPropertySignature|TSMethodSignature)$/.test(p.type) && p.key === n && !p.shorthand && p.value !== n))) return;
       // `name.key`, and a nested id's whole chain (as `moduleKeys` reads it)
       if (p?.type !== 'MemberExpression' || p.object !== n || p.computed || p.property.type !== 'Identifier') { out = `${at(n.start)}: \`${n.name}\` other than as \`${n.name}.key\` (another binding of the name, a type, or a use the build does not read)`; return; }
       let key = p.property.name, w = p;

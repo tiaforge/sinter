@@ -145,10 +145,12 @@ test('keysOnly: a module reads the messages through the keys `moduleKeys` found,
   // a reference); and annotations that do not name `m`
   yes(M + 'class C { m = 1; m2() { return this.m; } static m() { return 1; } }\nexport const a = (t: { h: number }): string => m.title() + new C().m + C.m() + ({ m: t.h }).m;\n');
   yes(M + 'declare const m2: { h: number };\nexport const a = () => m.title();\n');
-  // a type that names `m`, even as a member's name: no (every place but the three above counts)
-  no(M + 'interface Time { h: number; m?: number }\nexport const a = () => m.title();\n');
-  no(M + 'export const a = (u: { m: number }) => m.title() + u.m;\n');
+  // a member's name in an interface or an object type is such a name too (Caley's `interface SummarySuggestion { m?: number }`)
+  yes(M + 'interface Time { h: number; m?: number; m2(): void }\nexport const a = (u: { m: number; m(): void }) => m.title() + u.m;\n');
+  // any other place in a type that names `m`: no
   no(M + 'type T = ReturnType<typeof m.title>;\nexport const a = () => m.title();\n');
+  no(M + 'export const a = (u: m.Entries) => m.title() + String(u);\n');
+  no(M + 'interface I { [m: string]: number }\nexport const a = () => m.title();\n');
   yes("import { x } from './other';\nexport const a = () => x.m;\n");
   // what `moduleKeys` refuses as well
   no(M + 'export const a = (k: string) => (m as any)[k]();\n');
