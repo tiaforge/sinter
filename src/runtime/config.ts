@@ -75,6 +75,8 @@ export function $apis(list: ApiSettings[]): void {
 
 /** The API of `sinter({ apis })` a URL belongs to: the one with the longest base it starts with. */
 export function apiFor(url: string, href: string): ApiSettings | null {
+  // a URL on an API at a relative base (`/api`) may come relative: compared as the page resolves it
+  url = new URL(url, href).href;
   let best: ApiSettings | null = null, len = -1;
   for (const a of config.apis) {
     const b = new URL(a.b || '/', href).href.replace(/\/$/, '');
