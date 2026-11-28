@@ -11,9 +11,18 @@
           <li class="nav-item"><a class="nav-link" href="/settings" data-sn-class="{active: nav == 'settings'}"><i class="ion-gear-a"></i>&nbsp;Settings</a></li>
           <li class="nav-item">
             <a class="nav-link" data-sn-href="/profile/{user.username}" data-sn-class="{active: nav == 'profile:' + user.username}">
-              <img class="user-pic" alt="" data-sn-attr="{src: avatar(user.image)}"> <span data-sn-text="user.username"></span>
+              <img class="user-pic" width="26" height="26" alt="" data-sn-attr="{src: avatar(user.image)}"> <span data-sn-text="user.username"></span>
             </a>
           </li>
+        </template>
+        <!-- a stored token being checked: the signed-in items' room, unseen and without links, so that when they come in
+             the navbar keeps its height (below 768 px "New Article" wraps and the navbar grows from 56 to 102 px:
+             CLS 0.23 on Lighthouse mobile, signed in); the name is
+             a typical one's width: from 7 characters on, the navbar's height is the same from 320 px to 767 px) -->
+        <template data-sn-if="!user && !$meta.user.loadedAt && !$meta.user.error">
+          <li class="nav-item" aria-hidden="true" style="visibility: hidden"><span class="nav-link"><i class="ion-compose"></i>&nbsp;New Article</span></li>
+          <li class="nav-item" aria-hidden="true" style="visibility: hidden"><span class="nav-link"><i class="ion-gear-a"></i>&nbsp;Settings</span></li>
+          <li class="nav-item" aria-hidden="true" style="visibility: hidden"><span class="nav-link"><img width="26" height="26" alt="" style="float: left; margin-right: 5px"> username</span></li>
         </template>
         <template data-sn-if="!user && $meta.user.error">
           <li class="nav-item"><span class="nav-link">Connecting…</span></li>
