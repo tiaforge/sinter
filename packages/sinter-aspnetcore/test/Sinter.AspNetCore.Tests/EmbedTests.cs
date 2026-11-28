@@ -236,7 +236,10 @@ public sealed class EmbedTests
         Assert.Contains("2 placeholder(s) have no source", err.Message);
         Assert.Contains("index.html: `d`: `http://elsewhere.invalid/api/tags…` is on an origin not allowed with AllowOrigin(…)", err.Message);
         Assert.Contains("index.html: `e`:", err.Message);
-        await using var a = await App(Api.Minimal, o => { o.Dir = dir; o.Upstream = @base; o.AllowOrigin(@base); o.Skip("d"); o.Skip("e"); });
+        // the first requests open new connections to a server that just started: on a loaded CI runner (both target frameworks'
+        // tests at once) that took longer than the default 500 ms once, and the page ended at its data. This test is about
+        // where the data comes from, not how fast: the time limit has tests of its own
+        await using var a = await App(Api.Minimal, o => { o.Dir = dir; o.Upstream = @base; o.AllowOrigin(@base); o.Skip("d"); o.Skip("e"); o.Timeout = TimeSpan.FromSeconds(10); });
         var html = (await Send(a, Get("/?tag=t&next=http%3A%2F%2Fevil.invalid%2F").With("Cookie", "s=1"))).Body;
         // same origin, through the upstream, with the cookie
         Assert.Contains("\"q\":\"tag=t\",\"who\":\"s=1\"", html);
