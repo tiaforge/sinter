@@ -3,7 +3,8 @@
 import { configure } from '@tiaforge-ui/sinter';
 import './islands.js';
 
-const USER = 'https://api.realworld.show/api/user';
+// the API's GET /user, on whichever origin the build names (the public API, or the container's own /api)
+const isUser = (url) => /\/api\/user$/.test(new URL(url).pathname);
 
 /**
  * `GET /user`: any 4xx means the token is no good, so it is answered as a 401 (sinter then signs out); an empty 200
@@ -12,7 +13,7 @@ const USER = 'https://api.realworld.show/api/user';
  */
 async function currentUser(req, next) {
   const res = await next(req);
-  if (req.method !== 'GET' || req.url !== USER) return res;
+  if (req.method !== 'GET' || !isUser(req.url)) return res;
   if (res.status >= 400 && res.status < 500) return new Response(res.body, { status: 401, headers: res.headers });
   if (res.ok && !(await res.clone().text())) return new Response(null, { status: 502, statusText: 'Empty response' });
   return res;
@@ -26,7 +27,7 @@ async function currentUser(req, next) {
  */
 async function publicReads(req, next) {
   const res = await next(req);
-  if (res.status !== 401 || req.method !== 'GET' || req.url === USER || !req.headers.has('Authorization')) return res;
+  if (res.status !== 401 || req.method !== 'GET' || isUser(req.url) || !req.headers.has('Authorization')) return res;
   const headers = new Headers(req.headers);
   headers.delete('Authorization');
   const again = await next(new Request(req, { headers }));
