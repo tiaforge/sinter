@@ -99,7 +99,6 @@ const edits = [
     .replace(/(\n    "": \{\n      "name": "[^"]*",\n      "version": )"[^"]*"/, `$1"${version}"`)
     .replace(/("peerDependencies": \{\s*"@tiaforge-ui\/sinter": )"[^"]*"/, `$1">=${version} <1"`)],
   ['bench/js-framework-benchmark/package.json', (s) => s.replace(/("frameworkVersion": )"[^"]*"/, `$1"${version}"`)],
-  ['README.md', (s) => s.replace(/sinter is at v\d+\.\d+/, `sinter is at v${major}.${minor}`)],
   // The middleware crates: both packages, the dependency between them, and the lockfile.
   ['packages/sinter-axum/Cargo.toml', (s) => s.replace(/^(\[package\][^[]*?^version = )"[^"]*"/m, `$1"${version}"`)
     .replace(/^(sinter-axum-macros = \{ version = )"[^"]*"/m, `$1"${version}"`)],
@@ -119,10 +118,8 @@ for (const [file, edit] of edits) {
   const path = resolve(root, file);
   const before = readFileSync(path, 'utf8');
   const after = edit(before);
-  // A README names only major.minor, so a patch release leaves it as it is.
-  const sameMinor = file === 'README.md' ? major === parts(current)[0] && minor === parts(current)[1]
-    : file === 'packages/sinter-axum/README.md' ? major === parts(axumCurrent)[0] && minor === parts(axumCurrent)[1]
-    : false;
+  // sinter-axum's README names only major.minor, so a patch release leaves it as it is.
+  const sameMinor = file === 'packages/sinter-axum/README.md' && major === parts(axumCurrent)[0] && minor === parts(axumCurrent)[1];
   if (after === before && !sameMinor) {
     fail(file === 'CHANGELOG.md' ? 'CHANGELOG.md has no "## Unreleased" section' : `nothing to bump in ${file}`);
   }
