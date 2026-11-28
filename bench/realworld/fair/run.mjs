@@ -19,7 +19,7 @@ import { parseArgs } from 'node:util';
 import * as chromeLauncher from 'chrome-launcher';
 import lighthouse, { desktopConfig } from 'lighthouse';
 import puppeteer from 'puppeteer-core';
-import { apps } from './apps.mjs';
+import { apps, CONTAINER_PATHS } from './apps.mjs';
 import { IMPLEMENTATIONS } from './implementations.mjs';
 import { READER, world } from './world.mjs';
 
@@ -37,7 +37,11 @@ const FLOW = [
   { key: 'in:editor', path: '/editor', signedIn: true },
   { key: 'in:settings', path: '/settings', signedIn: true },
 ];
-const SIGN_IN = { sinter: { localStorage: 'jwtToken' }, 'sinter + sinter-axum': { localStorage: 'jwtToken' }, ...Object.fromEntries(IMPLEMENTATIONS.filter((i) => i.signIn).map((i) => [i.name, i.signIn])) };
+const SIGN_IN = {
+  sinter: { localStorage: 'jwtToken' }, 'sinter + sinter-axum': { localStorage: 'jwtToken' },
+  // the container's own API: a user registered there before the audit, signed in as its build keeps a session
+  'sinter container (token)': { register: true, localStorage: 'jwtToken' },
+  'sinter container (cookie)': { register: true, localStorage: 'jwtToken', cookie: 'conduit_session', value: (u) => u.token }, ...Object.fromEntries(IMPLEMENTATIONS.filter((i) => i.signIn).map((i) => [i.name, i.signIn])) };
 
 const { values: opt } = parseArgs({ options: {
   work: { type: 'string', default: join(import.meta.dirname, 'work') }, runs: { type: 'string', default: '5' }, delay: { type: 'string', default: '150' },
@@ -68,11 +72,20 @@ async function signIn(port, origin, how) {
     await page.setRequestInterception(true);
     page.on('request', (r) => r.respond({ status: 200, contentType: 'text/html', body: '<!doctype html>' }));
     await page.goto(origin);
-    if (how.localStorage) await page.evaluate((k, v) => localStorage.setItem(k, v), how.localStorage, READER.token);
-    if (how.cookie) await page.setCookie({ name: how.cookie, value: how.value(READER), url: origin });
+    // the container's API knows no READER: a new user of its own (POST /api/users), before the audit
+    let user = READER;
+    if (how.register) {
+      const name = `reader${Date.now() % 1e9}${Math.floor(Math.random() * 1e4)}`;
+      const res = await fetch(new URL('/api/users', origin), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ user: { username: name, email: `${name}@example.com`, password: 'reader-password-1' } }) });
+      user = (await res.json()).user;
+    }
+    if (how.localStorage) await page.evaluate((k, v) => localStorage.setItem(k, v), how.localStorage, user.token);
+    if (how.cookie) await page.setCookie({ name: how.cookie, value: how.value(user), url: origin });
     await page.close();
   } finally { await browser.disconnect(); }
 }
+
+const pathOf = (app, page) => (app.startsWith('sinter container') ? CONTAINER_PATHS[page.path] ?? page.path : page.path);
 
 async function audit(base, page, config, app) {
   const chrome = await chromeLauncher.launch({ chromePath: CHROME, chromeFlags: ['--headless=new', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', ...w.flags] });
@@ -81,7 +94,7 @@ async function audit(base, page, config, app) {
       if (!SIGN_IN[app]) throw new Error(`${app}: no signIn in implementations.mjs`);
       await signIn(chrome.port, base, SIGN_IN[app]);
     }
-    return await lighthouse(new URL(page.path, base).href, { port: chrome.port, output: 'json', logLevel: 'error', disableStorageReset: !!page.signedIn }, config);
+    return await lighthouse(new URL(pathOf(app, page), base).href, { port: chrome.port, output: 'json', logLevel: 'error', disableStorageReset: !!page.signedIn }, config);
   } finally { await chrome.kill(); }
 }
 
@@ -104,8 +117,8 @@ try {
       const a = r.lhr.audits, items = a['network-requests'].details.items;
       const bad = items.filter((x) => !x.finished || x.statusCode >= 400 || x.statusCode <= 0).map((x) => `${x.statusCode} ${x.url}`);
       // the page asked for, not another (a signed-in page that sent the reader to /login, a redirect)
-      const final = new URL(r.lhr.finalDisplayedUrl).pathname, moved = final !== page.path ? final : null;
-      const api = page.key !== 'home' || serverSide.has(n) || items.some((x) => /api\.realworld\.show\/api\/articles\?/.test(x.url) && x.statusCode === 200);
+      const final = new URL(r.lhr.finalDisplayedUrl).pathname, moved = final !== pathOf(n, page) ? final : null;
+      const api = page.key !== 'home' || serverSide.has(n) || /axum|container/.test(n) || items.some((x) => /api\.realworld\.show\/api\/articles\?/.test(x.url) && x.statusCode === 200);
       if (bad.length || !api || moved) console.error(`${tag}: ${bad.length} failed requests ${bad.join(' ')}${api ? '' : '; no article list request'}${moved ? `; ended at ${moved}` : ''}`);
       const metrics = { perf: Math.round(r.lhr.categories.performance.score * 100), fcp: a['first-contentful-paint'].numericValue, lcp: a['largest-contentful-paint'].numericValue, tbt: a['total-blocking-time'].numericValue, cls: a['cumulative-layout-shift'].numericValue, si: a['speed-index'].numericValue };
       all.push({ app: n, page: page.key, form, run: run + 1, ...metrics, failed: bad, ...(moved ? { endedAt: moved } : {}) });
