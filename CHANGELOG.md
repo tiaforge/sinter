@@ -102,10 +102,6 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Fixed
 
-- A message called in a TypeScript `namespace` body, an `enum`'s initializer or a constructor's parameter property
-  (`constructor(private label = m.save())`) has its text: the build did not read those places, so the page lacked the
-  entry and showed its key.
-
 - With `compileHints: true` and `build.sourcemap: 'inline'`, a page module's source map (the data URL at its end)
   moves down by the hint's line, as a map in its own `.map` file did: every mapping pointed one line too high.
 

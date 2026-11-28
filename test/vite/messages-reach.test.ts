@@ -40,8 +40,8 @@ test('`m.key()`, `getLocale`, `install` and the types build', async () => {
   expect(await built(`import { m, getLocale, install, type Messages } from '@tiaforge-ui/sinter/messages';\nimport type { Entries } from '@tiaforge-ui/sinter/messages';\nvoid install; export const label = (): string => m.hello() + getLocale();\nexport type T = Messages | Entries;\n`)).toEqual({ hello: 'Hallo' });
 }, 60_000);
 
-test('TypeScript: a message in a `namespace` body or an `enum` is read (its entry is in the page)', async () => {
-  expect(await built(`${IMPORT}export namespace N { export const x = (): string => m.bye(); }\nexport enum E { A = m.hello().length }\nexport const label = (): string => N.x() + E.A;\n`)).toEqual({ bye: 'Tschüss', hello: 'Hallo' });
+test('TypeScript: a `namespace` body and an `enum` are not read, as on main: it builds, a message called there alone has no entry', async () => {
+  expect(await built(`${IMPORT}export namespace N { export const x = (): string => m.bye(); }\nexport enum E { A = m.bye().length }\nexport const label = (): string => m.hello() + N.x() + E.A;\n`)).toEqual({ hello: 'Hallo' });
 }, 60_000);
 
 // what SN350 decides from statements alone: a name that is not `m`, a binding, a label or a member is no use of the messages
@@ -52,6 +52,12 @@ const BUILDS: Array<[string, string]> = [
   ['a label named `m`', `${IMPORT}export const label = (): string => { m: for (;;) { break m; } return m.hello(); };\n`],
   ['an unused binding named `m` (`catch (m)`, a callback\'s parameter)', `${IMPORT}export const label = (): string => { try { return [1].map((x, m) => x).join() + m.hello(); } catch (m) { return ''; } };\n`],
   ['`export { x as m }` of another value', `${IMPORT}const metres = 1;\nexport { metres as m };\nexport const label = (): string => m.hello();\n`],
+  // (an enum and a namespace with an `m` of their own: main did not read their bodies, nor does the build)
+  ['an enum whose later member is computed from its member `m`', `${IMPORT}export enum Unit { s = 1, m = 60 * s, h = 60 * m }\nexport const label = (): string => m.hello() + Unit.h;\n`],
+  ['an enum that reads a property of its member `m`', `${IMPORT}export enum Key { m = 'm', M = m.toUpperCase() as never }\nexport const label = (): string => m.hello() + Key.M;\n`],
+  ['a namespace with a constant `m` of its own', `${IMPORT}export namespace Len { export const m = 1; export const km = 1000 * m; }\nexport const label = (): string => m.hello() + Len.km;\n`],
+  ['a namespace function with a parameter `m`', `${IMPORT}export namespace Len { export const feet = (m: number): number => m * 3.28; }\nexport const label = (): string => m.hello() + Len.feet(1);\n`],
+  ['a parameter property and `export type { m }`', `${IMPORT}export class P { constructor(public m = 5) {} }\nexport type { m };\nexport const label = (): string => m.hello() + new P().m;\n`],
   ['`getLocale` re-exported', `${IMPORT}export { getLocale } from '@tiaforge-ui/sinter/messages';\nexport const label = (): string => m.hello();\n`],
 ];
 for (const [what, label] of BUILDS) {

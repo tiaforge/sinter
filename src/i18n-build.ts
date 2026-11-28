@@ -353,18 +353,15 @@ export function sourcesOf(code: string, id: string): string[] | null {
 }
 
 /**
- * acorn-walk's walker, with TypeScript's nodes: expressions inside casts are walked, types skipped; the code of a
- * `namespace` body, an `enum`'s initializers, a constructor's parameter properties and `export =` too
+ * acorn-walk's walker, with TypeScript's nodes: expressions inside casts are walked, types skipped. What TypeScript
+ * adds that holds code (a `namespace` body, an `enum`'s initializers, parameter properties, `export =`) is not walked,
+ * as main did not: a message called there has no entry, and `keysOnly` says no for its module (an occurrence of `m`
+ * that is no read message), so an early script never rewrites around it.
  */
 const tsBase = new Proxy(base as Record<string, unknown>, {
   get(t, k: string) {
     if (k in t) return t[k];
-    if (/^TS(As|Satisfies|NonNull)Expression$|^TSTypeAssertion$|^TSInstantiationExpression$|^TSExportAssignment$/.test(k)) return (n: any, st: unknown, c: (n: unknown, st: unknown) => void) => c(n.expression, st);
-    type C = (n: unknown, st: unknown, how?: string) => void;
-    if (k === 'TSModuleDeclaration') return (n: any, st: unknown, c: C) => { if (!n.declare && n.body) c(n.body, st); };
-    if (k === 'TSModuleBlock') return (n: any, st: unknown, c: C) => { for (const s of n.body) c(s, st, 'Statement'); };
-    if (k === 'TSEnumDeclaration') return (n: any, st: unknown, c: C) => { if (!n.declare) for (const x of n.members ?? n.body?.members ?? []) if (x.initializer) c(x.initializer, st, 'Expression'); };
-    if (k === 'TSParameterProperty') return (n: any, st: unknown, c: C) => c(n.parameter, st, 'Pattern');
+    if (/^TS(As|Satisfies|NonNull)Expression$|^TSTypeAssertion$|^TSInstantiationExpression$/.test(k)) return (n: any, st: unknown, c: (n: unknown, st: unknown) => void) => c(n.expression, st);
     return () => {};
   },
 });
