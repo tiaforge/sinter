@@ -2163,11 +2163,11 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       }
       const json = JSON.stringify(packed(at[ns]!.format ?? '', Object.fromEntries([...keys].sort().map((k) => [k, at[ns]!.entries[k] ?? null])))).replace(/</g, '\\u003c');
       if (json.length < DICT_FILE_MIN) return null;
-      // its entries, under the page's language, found as the messages module's `ready()` finds it (src/messages.ts), which
-      // keeps what is there; when that module has started already (a head script read the dictionary), it found the same
-      // language in the same document (a swap imports the next page's file before the next page is in it). The module
-      // itself is as it was: every early file that calls a message has a copy of it
-      const source = `{const s=globalThis[Symbol.for("sinter.i18n")]??={locale:"",base:"",locales:[],dicts:{}};let l;try{l=document.querySelector('script[data-sn-ns="${ns.replace(/[^\w-]/g, '')}"]')?.getAttribute("lang")??document.documentElement.lang}catch{}Object.assign(s.dicts[l||" "]??={},${json})}\n`;
+      // its entries, as the page's dictionary element holds its own: before the messages module has started, left in
+      // `next`, which its `ready()` (src/messages.ts) takes with the element, under the language it finds for the element
+      // (so the page's language is read once, at the first message, as before); after, under the language it found.
+      // Nothing here reads the document. The module itself is as it was: every early file that calls a message has a copy
+      const source = `{const s=globalThis[Symbol.for("sinter.i18n")]??={locale:"",base:"",locales:[],dicts:{}};Object.assign(s.locale?s.dicts[s.locale]??={}:s.next??={},${json})}\n`;
       // named after its language and its text: pages with the same dictionary (a blog's posts) share one file
       const lang = pageLang(resolve(root, rel))?.replace(/[^\w-]/g, '');
       const dir = posix.dirname(chunk.fileName);

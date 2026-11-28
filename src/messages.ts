@@ -25,6 +25,11 @@ export interface I18nState {
   dicts: Record<string, Record<string, unknown>>;
   /** the content namespace's formatter (`inlang()`'s), for an entry that is not a plain text */
   format?: (entry: unknown, args: unknown, locale: string) => string;
+  /**
+   * a build's dictionary file's entries (docs/messages.md#the-pages-dictionary) that ran before the language was known:
+   * taken as the page's own dictionary element is, under the language `ready()` finds
+   */
+  next?: Record<string, unknown>;
 }
 
 const KEY = Symbol.for('sinter.i18n');
@@ -37,7 +42,8 @@ const fill = (s: string, p?: Record<string, unknown>) => (p ? s.replace(/\{(\w+)
  * The state, read from the page the first time a message is called: its language and the entries its modules call
  * (`<script type="application/json" data-sn-ns="m" lang="de">`). A page whose modules call none has no such script, and
  * nothing imports this module. A build's dictionary file (docs/messages.md#the-pages-dictionary) may have run before:
- * it put its entries under the page's language, found as here, and they are kept (`...s.dicts[s.locale]`).
+ * it left its entries in `next`, which are the page's as the element's are; one that runs after adds its entries under
+ * the language found here.
  */
 function ready(name = 'm', locale?: string): I18nState {
   const s = state();
@@ -50,7 +56,8 @@ function ready(name = 'm', locale?: string): I18nState {
   } catch { /* none */ }
   s.locale = s.base = lang || ' ';
   s.locales = [s.locale];
-  s.dicts[s.locale] = { ...d, ...s.dicts[s.locale] };
+  s.dicts[s.locale] = { ...d, ...s.next, ...s.dicts[s.locale] };
+  s.next = undefined;
   return s;
 }
 
