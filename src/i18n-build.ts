@@ -149,6 +149,12 @@ export function keysWhy(code: string, id: string, from: string = MESSAGES_MODULE
     const p = up[up.length - 1];
     // (the import of the messages module: its specifiers are the import itself)
     if (n.type === 'ImportDeclaration' && textOfNode(n.source) === from) return;
+    // an enum member is in scope by its name in the enum's later initializers, and that name may be a string (`"m" = 2`),
+    // which the identifiers below do not meet: the one place a value is bound by a token that is no identifier
+    if (n.type === 'TSEnumMember' && n.id?.type !== 'Identifier') {
+      const t = textOfNode(n.id);
+      if (typeof t !== 'string' || names.has(t)) { out = `${at(n.start)}: an enum member named ${typeof t === 'string' ? `\`${t}\`` : 'in a form the build does not read'}, which the enum's later initializers read by that name`; return; }
+    }
     if ((n.type === 'Identifier' || n.type === 'JSXIdentifier') && names.has(n.name)) {
       // where a name is never a binding or a reference: a member's property, a property's key, a method's or member's name (a
       // class's, or an interface's or object type's)
