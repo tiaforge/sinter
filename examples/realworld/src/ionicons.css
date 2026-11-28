@@ -1,0 +1,39 @@
+/* Ionicons 2.0.1 (the theme's ion-* icons), cut to the eight the pages use: src/ionicons.woff2 is 1 KB, where the
+   package's whole font was a 188 KB TTF (108 KB brotli; its CSS lists the TTF before the WOFF) loading in the first
+   frame beside the API's answer. The glyphs are the package's own (node_modules/ionicons/fonts/ionicons.ttf):
+
+     pyftsubset node_modules/ionicons/fonts/ionicons.ttf --flavor=woff2 --no-hinting --desubroutinize \
+       --layout-features='' --name-IDs='*' --output-file=src/ionicons.woff2 \
+       --unicodes=U+F129,U+F12C,U+F13D,U+F141,U+F217,U+F219,U+F252,U+F2BF
+
+   An icon added to a page needs its code point here and in that list (its rule is in the package's ionicons.css). */
+@font-face {
+  font-family: "Ionicons";
+  src: url("./ionicons.woff2") format("woff2");
+  font-weight: normal;
+  font-style: normal;
+  /* an icon is a private-use code point: no fallback font has it, so wait for the file rather than show a box */
+  font-display: block;
+}
+.ion-close-round:before, .ion-compose:before, .ion-edit:before, .ion-gear-a:before,
+.ion-heart:before, .ion-plus-round:before, .ion-pound:before, .ion-trash-a:before {
+  display: inline-block;
+  font-family: "Ionicons";
+  speak: none;
+  font-style: normal;
+  font-weight: normal;
+  font-variant: normal;
+  text-transform: none;
+  text-rendering: auto;
+  line-height: 1;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+.ion-close-round:before { content: "\f129"; }
+.ion-compose:before { content: "\f12c"; }
+.ion-edit:before { content: "\f2bf"; }
+.ion-gear-a:before { content: "\f13d"; }
+.ion-heart:before { content: "\f141"; }
+.ion-plus-round:before { content: "\f217"; }
+.ion-pound:before { content: "\f219"; }
+.ion-trash-a:before { content: "\f252"; }
