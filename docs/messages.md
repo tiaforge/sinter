@@ -107,15 +107,16 @@ Left to the page's dictionary, which then keeps those entries in the page as bef
 - a message referenced in a way that stays in the early script as a value (`typeof m.key`, or a function the script
   keeps): the build tries the texts, sees the reference left, and builds that early script again with every reference
   as written;
-- every use in a module that names `m` for something else too (a parameter, a local) or has a `String` of its own;
+- every use in a module where the name `m` stands anywhere but as a message read (`m.key`), an object's property or
+  key, or a method's name: a parameter, a local, an enum member, a label, an export's name, a type, a `namespace` body;
+  or that has a `String` of its own;
 - the shared head script, which every page runs, when the pages are in more than one language (one language, or a
   single build without `localePrefix`: it has the texts too).
 
 If a module in the early script reaches the messages another way than `m.key` (a package the build does not read, a
-module with another binding named `m`, such as a parameter or `catch (m)`, which the rewrite cannot tell from the
-import), the page keeps its whole dictionary in the page as well, and the build says so, naming the module and the
+module that names `m` elsewhere, as above, which the rewrite cannot tell from the import), the page keeps its whole dictionary in the page as well, and the build says so, naming the module and the
 place: `sinter: en/index.html: the page keeps its whole dictionary in its head, since its early script reaches the
-messages in a way the build does not read: src/lib/time.ts:12:20: …`. Rename the binding to keep the saving.
+messages in a way the build does not read: src/lib/time.ts:12:20: …`. Rename the other `m` to keep the saving.
 
 ## Another library
 

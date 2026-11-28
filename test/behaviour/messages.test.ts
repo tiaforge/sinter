@@ -141,9 +141,14 @@ test('keysOnly: a module reads the messages through the keys `moduleKeys` found,
   yes(M + 'export const a = () => m.title() + m.inbox.unread({ n: 1 });\nexport const b = { m: 1, x: { m: 2 } }.x.m;\n');
   yes("import { m as msg } from '@tiaforge-ui/sinter/messages';\nexport const a = () => msg.title();\n");
   yes('export const a = 1;\n');
-  // a type is no use of it: a member named `m`, an annotation, a cast's type, a type argument
-  yes(M + 'interface Time { h: number; m?: number }\ntype T = { m: string };\nexport const a = (t: Time, u: { m: number }): { m: number } => ({ h: t.h, m: t.m ?? u.m, x: m.title() } as { m: number; h: number });\nexport const b = new Map<string, { m: number }>();\n');
-  yes(M + 'declare const m2: { m: number };\nexport const a = () => m.title();\n');
+  // what is passed over: a member's property, a property's key, a method's and a class member's name (never a binding or
+  // a reference); and annotations that do not name `m`
+  yes(M + 'class C { m = 1; m2() { return this.m; } static m() { return 1; } }\nexport const a = (t: { h: number }): string => m.title() + new C().m + C.m() + ({ m: t.h }).m;\n');
+  yes(M + 'declare const m2: { h: number };\nexport const a = () => m.title();\n');
+  // a type that names `m`, even as a member's name: no (every place but the three above counts)
+  no(M + 'interface Time { h: number; m?: number }\nexport const a = () => m.title();\n');
+  no(M + 'export const a = (u: { m: number }) => m.title() + u.m;\n');
+  no(M + 'type T = ReturnType<typeof m.title>;\nexport const a = () => m.title();\n');
   yes("import { x } from './other';\nexport const a = () => x.m;\n");
   // what `moduleKeys` refuses as well
   no(M + 'export const a = (k: string) => (m as any)[k]();\n');
@@ -154,9 +159,9 @@ test('keysOnly: a module reads the messages through the keys `moduleKeys` found,
   no(M + 'export { m as messages };\n');
   no(M + 'export default m;\n');
   no(M + 'namespace N { export const all = () => Object.keys(m); }\nexport const a = N.all;\n');
-  // (a `namespace` body and an `enum`'s initializers are read: their keys are `moduleKeys`')
-  yes(M + 'namespace N { export const t = () => m.hidden(); }\nexport const a = N.t;\n');
-  yes(M + 'enum E { A = m.hidden().length }\nexport const a = E.A;\n');
+  // (a `namespace` body and an `enum`'s initializers are not read, as on main: a message there is no key `moduleKeys` found)
+  no(M + 'namespace N { export const t = () => m.hidden(); }\nexport const a = N.t;\n');
+  no(M + 'enum E { A = m.hidden().length }\nexport const a = E.A;\n');
   no(M + 'export class C { constructor(private readonly all = m) {} }\n');
   no(M + 'export const a = { m };\n');
   no(M + 'export const a = typeof m;\n');
@@ -171,16 +176,19 @@ test('keysOnly: a module reads the messages through the keys `moduleKeys` found,
   no("export const a = async () => (await import('@tiaforge-ui/sinter/messages')).m.title();\n");
   no("export const a = async () => (await import(`@tiaforge-ui/sinter/messages`)).t('x');\n");
   no("const { m } = require('@tiaforge-ui/sinter/messages');\nexport const a = () => m.title();\n", '/a.cjs');
-  // what is no use of the messages, decided where the name stands: a type imported without `type`, a type re-exported,
-  // an enum member, a label, the outer name of `export { x as m }`, an export that reads no entry
+  // the six shapes SN350 lets build: two are no use of `m` at all (yes), four name `m` elsewhere (no: the page keeps its
+  // whole dictionary in its head, and the build says why), since an enum member is in scope by its bare name in the
+  // enum's later initializers and the rewrite does not follow scopes
   yes("import { m, Messages } from '@tiaforge-ui/sinter/messages';\nexport const all: Messages | null = null;\nexport const a = () => m.title();\n");
   yes(M + "export { type Messages, getLocale } from '@tiaforge-ui/sinter/messages';\nexport const a = () => m.title();\n");
-  yes(M + 'export enum Unit { s, m, h }\nexport const a = () => m.title() + Unit.m;\n');
-  yes(M + 'export const a = () => { m: for (;;) { if (Math.random()) break m; else continue m; } return m.title(); };\n');
-  yes(M + 'const metres = 1;\nexport { metres as m };\nexport const a = () => m.title();\n');
-  // another binding of the name: no, since the rewrite does not follow scopes (and `keysWhy` says so)
+  no(M + 'export enum Unit { s, m, h }\nexport const a = () => m.title() + Unit.m;\n');
+  no(M + 'export enum E { m = 2, k = m.toString().length }\nexport const a = () => m.title() + E.k;\n');
+  no(M + 'export const a = () => { m: for (;;) { if (Math.random()) break m; else continue m; } return m.title(); };\n');
+  no(M + 'const metres = 1;\nexport { metres as m };\nexport const a = () => m.title();\n');
   no(M + "export const a = () => { try { return [1].map((x, m) => x).join() + m.title(); } catch (m) { return ''; } };\n");
-  expect(keysWhy(M + "export const a = () => { try { return m.title(); } catch (m) { return ''; } };\n", '/a.ts')).toBe('/a.ts:2:59: `m` other than as `m.key` (another binding of the name, or a use the build does not read)');
+  // (an import of another module whose imported name is `m`: no, too)
+  no(M + "import { m as metre } from './units';\nexport const a = () => m.title() + metre;\n");
+  expect(keysWhy(M + "export const a = () => { try { return m.title(); } catch (m) { return ''; } };\n", '/a.ts')).toBe('/a.ts:2:59: `m` other than as `m.key` (another binding of the name, a type, or a use the build does not read)');
   expect(keysWhy(M + 'export const a = () => m.title();\n', '/a.ts')).toBeNull();
   // a module that cannot be parsed
   no(M + 'export const a = (;\n');

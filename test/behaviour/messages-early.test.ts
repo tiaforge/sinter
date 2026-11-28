@@ -131,8 +131,8 @@ test('a message that starts a statement inside another message\'s argument, in c
     '(() => { var r\n  class K { static {\n    r = log\n    m.plain()\n  } }\n  return typeof r + typeof K\n})()',
   ]);
   expect(x.code).not.toMatch(/=\s*log\s*\n\s*\(/);
-  // (TypeScript's namespace body is a list of statements too)
-  const ts = inlineTexts("import { m } from '@tiaforge-ui/sinter/messages'\nexport namespace N {\n  export let r = log\n  m.plain()\n}\n", 'n.ts', (k) => DICT[k])!;
+  // (a namespace body is a list of statements too: a message there whose key the module reads elsewhere is rewritten)
+  const ts = inlineTexts("import { m } from '@tiaforge-ui/sinter/messages'\nexport const p = m.plain()\nexport namespace N {\n  export let r = log\n  m.plain()\n}\n", 'n.ts', (k) => DICT[k])!;
   expect(ts.code).toContain('export let r = log\n  ;("Plain text")');
 });
 
@@ -167,7 +167,7 @@ test('code without semicolons: a statement that starts with a message stays a st
 });
 
 test('only the specifier of `m` is read as the messages, under whatever local name', () => {
-  const D = { ...DICT, call: 'Call' };
+  const D: Record<string, unknown> = { ...DICT, call: 'Call' };
   // `getLocale` is another export of the module: `getLocale.call(null)` is no message named `call`
   const x = inlineTexts("import { m, getLocale } from '@tiaforge-ui/sinter/messages';\nexport const a = m.plain() + '/' + getLocale.call(null);\n", 'a.ts', (k) => D[k])!;
   expect(x.code).toContain("(\"Plain text\") + '/' + getLocale.call(null)");
@@ -185,12 +185,15 @@ test('`String` imported is the module\'s own: nothing is written in', () => {
   expect(inlineTexts("import { m } from '@tiaforge-ui/sinter/messages';\nimport type { String } from './s';\nexport const a = m.hello({ name: x });\n", 'a.ts', (k) => DICT[k])).not.toBeNull();
 });
 
-test('TypeScript: casts, non-null assertions, types and namespaces', () => {
-  const code = `import { m } from '@tiaforge-ui/sinter/messages';\ntype T = ReturnType<typeof m.plain>;\nexport const a = (m.plain as () => string)();\nexport const b = m.hello!({ name: 'n' as string });\nexport namespace N { export const c: string = m.plain(); }\nexport enum E { D = m.plain().length }\n`;
+test('TypeScript: casts and non-null assertions are rewritten; `m` in a type, a namespace body or an enum leaves the module as written', () => {
+  const code = `import { m } from '@tiaforge-ui/sinter/messages';\nexport const a = (m.plain as () => string)();\nexport const b = m.hello!({ name: 'n' as string });\nexport const c: string = (<string>m.plain());\n`;
   const x = inlineTexts(code, 'a.ts', (k) => DICT[k])!;
   expect(x.left).toEqual([]);
-  expect(x.code).toContain('typeof m.plain>');
   expect(x.code).toContain('const a = ("Plain text")');
   expect(x.code).toContain("const b = ((p=>p?\"Hello \"+(\"name\" in p?String(p[\"name\"]):\"{name}\")+\"!\":\"Hello {name}!\")(({ name: 'n' as string })))");
-  expect(x.code).toContain('const c: string = ("Plain text")');
+  // (the build does not read a namespace body or an enum, as main did not: a message called there alone is no key it
+  // found, and nothing is rewritten around it)
+  for (const more of ['type T = ReturnType<typeof m.plain>;', 'export namespace N { export const d: string = m.two(); }', 'export enum E { D = m.two().length }']) {
+    expect(inlineTexts(`${code}${more}\n`, 'a.ts', (k) => DICT[k]), more).toBeNull();
+  }
 });

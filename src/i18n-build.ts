@@ -118,11 +118,13 @@ export function statementReach(code: string, id: string, from: string = MESSAGES
 /**
  * Whether the entries a module can read of a namespace are the keys `moduleKeys` found for it (`keys`), and no more, so
  * that its uses may be rewritten (`inlineTexts`) and the page may keep only those keys for it (src/vite.ts). A yes needs
- * no way `statementReach` finds, and each occurrence of the name the module imports `exported` under to be `name.key`
- * with a key among `keys`, wherever it stands in the syntax tree (TypeScript's bodies, decorators, …), except where a name
- * is no reference: a property's own name, an enum member's, a label, the outer name of `export { x as m }`, a type.
- * Anything else is a no, among it another binding of the name (a parameter, `catch (m)`): the rewrite does not follow
- * scopes. A wrong yes would lose a text; a no only keeps more in the page. `keysWhy` says why not.
+ * no way `statementReach` finds, and every identifier named as the module imports `exported` (anywhere in the syntax
+ * tree, types and TypeScript's bodies included) to be the import's own specifier or the object of a non-computed member
+ * expression that reads a message among `keys`. The only places passed over are those that are never a binding or a
+ * reference in any version of the language: a non-computed member's property (`x.m`), a non-shorthand property's key
+ * (`{ m: 1 }`), a method's or class member's name. Anything else is a no (an enum member, a label, an export's name, a
+ * type, a parameter, `catch (m)`): the rewrite does not follow scopes, and a wrong yes would lose a text, where a no
+ * only keeps more in the page (and the build says so). `keysWhy` says why not.
  */
 export function keysOnly(code: string, id: string, from: string = MESSAGES_MODULE, exported = 'm', keys: string[] = moduleKeys(code, id, from, exported, true).keys): boolean {
   return keysWhy(code, id, from, exported, keys) === null;
@@ -145,16 +147,13 @@ export function keysWhy(code: string, id: string, from: string = MESSAGES_MODULE
   const visit = (n: any, up: any[]) => {
     if (out || !n || typeof n.type !== 'string') return;
     const p = up[up.length - 1];
-    // (an ambient declaration has no code)
-    if (n.declare === true) return;
-    if (n.type === 'ImportDeclaration' || n.type === 'TSInterfaceDeclaration' || n.type === 'TSTypeAliasDeclaration' || ((n.type === 'ExportNamedDeclaration' || n.type === 'ExportAllDeclaration') && n.source)) return;
-    if (n.type === 'Identifier' || n.type === 'JSXIdentifier') {
-      if (!names.has(n.name)) return;
-      // where a name is no reference: a property's own name, an enum member's, a label, `export { x as m }`'s outer name
+    // (the import of the messages module: its specifiers are the import itself)
+    if (n.type === 'ImportDeclaration' && textOfNode(n.source) === from) return;
+    if ((n.type === 'Identifier' || n.type === 'JSXIdentifier') && names.has(n.name)) {
+      // where a name is never a binding or a reference: a member's property, a property's key, a method's or member's name
       if (p && !p.computed && ((p.type === 'MemberExpression' && p.property === n) || (/^(Property|MethodDefinition|PropertyDefinition)$/.test(p.type) && p.key === n && !p.shorthand && p.value !== n))) return;
-      if (p && ((p.type === 'TSEnumMember' && p.id === n) || (/^(LabeledStatement|BreakStatement|ContinueStatement)$/.test(p.type) && p.label === n) || (p.type === 'ExportSpecifier' && p.exported === n && p.local !== n))) return;
       // `name.key`, and a nested id's whole chain (as `moduleKeys` reads it)
-      if (p?.type !== 'MemberExpression' || p.object !== n || p.computed || p.property.type !== 'Identifier') { out = `${at(n.start)}: \`${n.name}\` other than as \`${n.name}.key\` (another binding of the name, or a use the build does not read)`; return; }
+      if (p?.type !== 'MemberExpression' || p.object !== n || p.computed || p.property.type !== 'Identifier') { out = `${at(n.start)}: \`${n.name}\` other than as \`${n.name}.key\` (another binding of the name, a type, or a use the build does not read)`; return; }
       let key = p.property.name, w = p;
       for (let i = up.length - 2; i >= 0; i--) {
         const q = up[i];
@@ -162,14 +161,12 @@ export function keysWhy(code: string, id: string, from: string = MESSAGES_MODULE
         key += '.' + q.property.name;
         w = q;
       }
-      if (!known.has(key)) out = `${at(n.start)}: \`${n.name}.${key}\` where the build does not read it (a decorator)`;
+      if (!known.has(key)) out = `${at(n.start)}: \`${n.name}.${key}\` where the build does not read it (a decorator, a TypeScript body)`;
       return;
     }
     up.push(n);
     for (const k of Object.keys(n)) {
       if (k === 'type' || k === 'start' || k === 'end' || k === 'loc' || k === 'range') continue;
-      // what a node holds under these names is a type, whatever the node: erased, never run
-      if (k === 'typeAnnotation' || k === 'returnType' || k === 'typeParameters' || k === 'typeArguments' || k === 'superTypeArguments' || k === 'superTypeParameters' || k === 'implements') continue;
       const v = n[k];
       if (Array.isArray(v)) for (const c of v) visit(c, up); else if (v && typeof v === 'object') visit(v, up);
     }
