@@ -161,6 +161,21 @@ describe('the token on requests', () => {
     expect(app.resource('user').meta).toMatchObject({ loading: false, error: null });
     expect(requests.calls.map((c) => [c.path, c.headers.authorization ?? null])).toEqual([['/api/articles', null]]);
   });
+
+  test('on an API at a relative base: an action\'s 401 signed out goes to the sign-in page; signOut() loads its resources again', async () => {
+    const apis = { main: { ...api().main, base: '/api' } };
+    let requests = mockRequests({ 'POST /api/articles/a/favorite': { status: 401, body: {} } });
+    let r = await render(`<button data-sn-post="/articles/{'a'}/favorite">fav</button>`, { requests, apis, storage: withToken(null), url: 'http://localhost/article/a' });
+    r.root.querySelector('button')!.click();
+    await r.settle();
+    expect(r.navigations).toEqual(['/login']);
+    requests = mockRequests({ 'GET /api/user': { user: { username: 'ada' } }, 'GET /api/articles': (c) => ({ articles: [{ slug: c.headers.authorization ? 'mine' : 'anon' }] }) });
+    r = await render(PAGE + '<button data-sn-on-click="signOut()">out</button>', { requests, apis, storage: withToken('t1') });
+    await r.settle();
+    r.root.querySelector('button')!.click();
+    await r.settle();
+    expect([r.root.querySelector('#who')!.textContent, r.root.querySelector('li')!.textContent]).toEqual(['guest', 'anon']);
+  });
 });
 
 describe('the early script', () => {

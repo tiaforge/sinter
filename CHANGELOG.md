@@ -104,8 +104,9 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 - On an API with a `token` and a relative `base` (`/api`, the page's own origin), a resource that needs the token now
   loads empty for a visitor with none stored, as on an API at an absolute URL; before, it failed (a 401, "signed out: no
-  token is stored", in `$meta.<name>.error`), and the sign-in guard's check missed the API too
-  ([docs/apis.md](docs/apis.md#a-token)).
+  token is stored", in `$meta.<name>.error`). The same went for an action's 401 signed out, which showed its error
+  instead of going to the API's `signIn` page (a favorite or a follow on RealWorld), for the sign-in guard's check, and
+  for the resources `signOut()` loads again ([docs/apis.md](docs/apis.md#a-token)).
 
 - With `compileHints: true` and `build.sourcemap: 'inline'`, a page module's source map (the data URL at its end)
   moves down by the hint's line, as a map in its own `.map` file did: every mapping pointed one line too high.

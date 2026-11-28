@@ -95,7 +95,7 @@ const hooks: TokenHooks = {
     return res;
   },
   signedIn(url, env) {
-    const t = apiFor(new URL(url, env.href()).href, env.href())?.t;
+    const t = apiFor(url, env.href())?.t;
     return !!(t && read(t, env));
   },
   signIn(url, env) {
