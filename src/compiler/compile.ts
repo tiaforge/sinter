@@ -672,6 +672,10 @@ const RETIRED: Record<string, string> = {
   'data-sn-listbox': 'is renamed to `data-sn-options`, which also serves menus and lists: on a text field it works as before; on the element that holds the options, that element takes the focus',
   'data-sn-get': 'is gone: data a GET loads is a resource, `<sn-resource name="hits" src="/api/search?q={q}" when="q">`, which reloads when the values its URL reads change (latest wins); a load a click starts sets the state its `when` reads (docs/recipes/click-to-load.html), or is a `data-sn-call`',
 };
+/** how many components a use is inside: the level of its tag's handlers' `emit()` (`emitAt`) and of its root's `change` mark */
+const useDepth = (u: { chain: string[] }) => u.chain.filter((c) => c !== '#').length;
+/** a `change` emitted on this root's tag by a handler of a use at this depth or outside it (`emitAt`): the caller's, not this component's */
+const tagEmit = (depth: number) => `e.snTag === $.$el && e.snAt <= ${depth}`;
 /** `<sn-resource items>` (docs/proposals/vocabulary.md, step 20): reported on every kind of resource (fetched, `file:`, `content:`) */
 const ITEMS_RENAMED = '`items` is renamed to `select`: the path in the response where the data is, a list or one object: `<sn-resource name="people" src="/api/people" select="people" key="id">`';
 /** an action's expressions evaluated when it triggers, so they see `$event` */
@@ -6994,6 +6998,12 @@ class Compiler {
     // with `data-sn-debounce` and no action, the model writes once the field pauses (below)
     else if (has('model')) this.model(el, node, scope, get('persist'), (duration(get('model-debounce') ?? '', 'ms') ?? 0) > 0);
     else if (has('persist') && !has('state')) this.report(el, 'data-sn-persist', 'SN102', '`data-sn-persist` needs `data-sn-model` or `data-sn-state` on the same element', 0);
+    // a component that emits `change`, used without a model: its root marks a `change` from inside it as its own
+    // (`snOwned`), so the model of a component around it does not take it as it bubbles on. Not one a handler on
+    // this tag emits (`emitAt`): that is the caller's (docs/components.md, Custom inputs)
+    if (!has('model') && use && !use.layout && use.emits?.some((m) => m.name === 'change')) {
+      node.b.push(this.binding({ k: 'on', n: 'change', f: this.fn(`($) => { const e = $.$event; if (e instanceof CustomEvent && !(${tagEmit(useDepth(use))})) e.snOwned ??= $.$el; }`) }));
+    }
 
     const methods = METHODS.filter((m) => has(m));
     const isCall = has('call');
@@ -7061,7 +7071,7 @@ class Compiler {
       // sinter's own events (`sn-error`) carry a detail it made: none of the page's objects
       // a DOM event's `$event` is the browser's (unless the page emits one of that name: `applyAliases`)
       const base = kf ? kf[1]! : event;
-      const r = this.expr(el, a.name, scope, { mode: 'handler', magic: ['$event'], ...(choice ? { urlKind: 4 } : {}), ...(SINTER_EVENTS.includes(event) ? { freshDetail: true } : {}), ...(DOM_EVENTS.has(base) ? { domEvent: base } : SINTER_EVENTS.includes(event) ? {} : { eventName: base }) });
+      const r = this.expr(el, a.name, scope, { mode: 'handler', magic: ['$event'], ...(use && !use.layout ? { onTag: useDepth(use) } : {}), ...(choice ? { urlKind: 4 } : {}), ...(SINTER_EVENTS.includes(event) ? { freshDetail: true } : {}), ...(DOM_EVENTS.has(base) ? { domEvent: base } : SINTER_EVENTS.includes(event) ? {} : { eventName: base }) });
       const ms = duration(get(`debounce-${event}`) ?? '', 'ms') ?? 0;
       if (ms > 0) this.features.add('debounce');
       if (r.ok) node.b.push(this.binding({ k: 'on', n: kf ? kf[1]! : event, f: this.fn(r.code), w: r.writes, ...filter, ...(ms > 0 ? { ms } : {}) }));
@@ -7078,7 +7088,8 @@ class Compiler {
   /**
    * `data-sn-model` on a component: the `value` prop (see `componentScope`) and a handler for its
    * `change` event that writes the detail back. Only the component's own event writes: a native
-   * `change` bubbling from a control inside it is not a `CustomEvent`.
+   * `change` bubbling from a control inside it is not a `CustomEvent`, and a component's `change` from inside it
+   * is marked by that component's root first (`snOwned`); one a handler on that inner tag emits is the caller's (`emitAt`).
    */
   componentModel(use: Use, node: NodeDef, scope: Scope) {
     const host = use.host;
@@ -7095,7 +7106,11 @@ class Compiler {
     // a component's change pushes a history entry, as a select's does
     const h = this.expr(host, 'data-sn-model', scope, { mode: 'handler', magic: ['$event'], urlKind: 4 }, `${src} = $event.detail`);
     if (!h.ok) return;
-    const f = this.fn(`($) => { if ($.$event instanceof CustomEvent) (${h.code})($); }`, { el: host, attr: 'data-sn-model', shift: 0 });
+    // the first component root the event reaches marks it (`snOwned`): one marked by a component inside is not this
+    // one's, nor one a handler on this tag emitted (`emitAt`: the caller's). A root that is also an inner component's
+    // tag (a thin wrapper) takes the inner's, as the mark names this element, and what a handler on that inner tag
+    // emits, as the handler's use is deeper than this one.
+    const f = this.fn(`($) => { const e = $.$event; if (e instanceof CustomEvent && !(${tagEmit(useDepth(use))}) && (!e.snOwned || e.snOwned === $.$el)) { e.snOwned = $.$el; (${h.code})($); } }`, { el: host, attr: 'data-sn-model', shift: 0 });
     node.b.push(this.binding({ k: 'on', n: 'change', f, w: h.writes }));
   }
 
@@ -8046,10 +8061,13 @@ class Compiler {
     if (body.r) this.encodedBody(el, 'data-sn-body', body.r.ast);
     const optimistic = fnOf('optimistic', { mode: 'optimistic', magic: ['$event'] });
     if (optimistic.f !== null) this.features.add('optimistic');
-    const then = fnOf('then', { mode: 'handler', magic: ['$event', '$result'] },
+    // `then` and `catch` on a component's tag are the caller's handlers: their `emit()` is the caller's (`emitAt`)
+    const tagUse = this.hostUse.get(el);
+    const onTag = tagUse && !tagUse.layout ? { onTag: useDepth(tagUse) } : {};
+    const then = fnOf('then', { mode: 'handler', magic: ['$event', '$result'], ...onTag },
       typed?.body != null ? { resultType: { kind: 'openapi', spec: typed.spec, schema: typed.body } }
         : call ? { resultType: { kind: 'call', name: call.name } } : undefined, outer);
-    const catch_ = fnOf('catch', { mode: 'handler', magic: ['$event', '$error'] }, undefined, outer);
+    const catch_ = fnOf('catch', { mode: 'handler', magic: ['$event', '$error'], ...onTag }, undefined, outer);
     const confirm = fnOf('confirm', { mode: 'value', magic: ['$event'] });
     const encoding = get('encoding');
     if (encoding !== undefined && encoding !== 'form') this.report(el, 'data-sn-encoding', 'SN401', '`data-sn-encoding` takes `form`; a body is sent as JSON without the attribute', 0);
@@ -14180,7 +14198,7 @@ class Compiler {
   markLowPriority() {
     const codes: string[] = [];
     const fn = (i: number | null | undefined) => { if (i != null) codes.push(this.fns[i]!); };
-    const action = (a: ActionDef) => { for (const x of a.url) if (typeof x === 'number') fn(x); fn(a.body); fn(a.optimistic); fn(a.then); fn(a.catch); fn(a.confirm); if (a.call) { fn(a.call.args); fn(a.call.run); } };
+    const action = (a: ActionDef) => { for (const x of a.url) if (typeof x === 'number') fn(x); fn(a.when); fn(a.body); fn(a.optimistic); fn(a.then); fn(a.catch); fn(a.confirm); if (a.call) { fn(a.call.args); fn(a.call.run); } };
     const node = (n: NodeDef) => { fn(n.state); for (const b of n.b) { fn(b.f); fn(b.a); if (b.k === 'on' && b.x != null) action(this.actions[b.x]!); } };
     for (const n of this.roots) if (!n.dl) node(n);
     for (const t of this.templates) if (!this.dlTemplates.has(t.id)) for (const n of t.nodes) if (!n.dl) node(n);

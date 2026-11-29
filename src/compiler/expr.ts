@@ -221,6 +221,11 @@ export interface PageInfo {
 }
 
 export interface ExprOptions {
+  /**
+   * a handler on a component's tag (the caller's), with that use's depth (the components it is inside): its `emit()`
+   * marks the event as emitted on the tag at that depth (`emitAt`), so the component's root does not take it as its own
+   */
+  onTag?: number;
   mode: Mode;
   /** magic names allowed here besides the everywhere ones */
   magic?: string[];
@@ -793,7 +798,7 @@ export function analyze(src: string, scope: Scope, page: PageInfo, opts: ExprOpt
       case 'resource': return `$.$r.${name}`;
       case 'magic': return `$.${name}`;
       case 'const': return res.code;
-      case 'store': return `$.$f.${name}`;
+      case 'store': return name === 'emit' && opts.onTag !== undefined ? `$.$f.emitAt(${opts.onTag})` : `$.$f.${name}`;
       case 'payload': return '$.$p';
       case 'ns': return name;
     }
