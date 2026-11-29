@@ -68,6 +68,7 @@ test('the build\'s list: a URL swaps only to a page that answers at its path', (
   expect(pageAt(list, '/logout')).toBeUndefined();
 });
 
+// (happy-dom's sheets have no media list: the attribute does it; with the CSSOM, swap-sheets.test.ts)
 test('the next page\'s stylesheets go in before the commit, applied only from it on; undone, they go', () => {
   const was = document.head.innerHTML;
   try {

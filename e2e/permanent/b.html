@@ -9,6 +9,8 @@
   <h1 id="heading" data-sn-text="info?.name" data-sn-transition="'hero'"></h1>
   <!-- a parse without scripting would make this live: the swap removes it -->
   <noscript><img id="pixel" src="/pixel.gif" alt=""></noscript>
+  <!-- styled by b.css alone, with a transition: its first style must be with that sheet -->
+  <div id="drawer">drawer</div>
   <ul id="items"><template data-sn-for="i in items"><li data-sn-text="i.title"></li></template></ul>
   <p id="count" data-sn-state="{ n: 0 }"><button id="inc" data-sn-on-click="n = n + 2">+</button> <span data-sn-text="'B ' + n"></span></p>
 </two-layout>

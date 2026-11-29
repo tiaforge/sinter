@@ -17,6 +17,13 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Fixed
 
+- A swap applies the next page's stylesheets (and its `<body>`/`<html>` attributes) before its content goes in, and
+  switches each new `<link>` stylesheet on through the CSSOM, then puts a copy with its own `media` in its place
+  once that has loaded. Before, Chromium could style the new content without them when the focused element left the
+  page (a menu's opener, which closing a drawer on a link's tap focuses again), and WebKit did whenever the sheet was
+  not cached (changing the `media` attribute reloads it there): an element with a transition then animated from that
+  style, so a drawer the page's stylesheet keeps closed slid shut on arrival
+  ([docs/navigation.md](docs/navigation.md#swaps)).
 - `data-sn-when` on an action works in built pages. The build renumbered the page's functions without the action's
   `when`, which then named another function: the action did not start, and nothing was reported (the `render()`
   tests, which do not renumber, sent the request). It showed when the build dropped or merged functions before it,

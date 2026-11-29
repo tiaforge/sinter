@@ -11,12 +11,13 @@ scrolled box.
 
 What `run.mjs` checks, in each browser: one page load in total across links, Back, Forward and
 `navigate()`; the same kept element with its text and scroll position; title, metas and stylesheets after
-each move; no `data-sn` id twice; each page working; `sn-page` after each swap; the new title announced;
-`<noscript>` left inert; the last of two clicks wins; a link with `data-sn-swap="off"`, a page with it, and
-a 404 are page loads; each entry's scroll position on Back and Forward and after reloads; a link's `#hash`;
-a click during the transition and while the page is fetched; a traversal that cannot swap; Back after a
-swapped Back; a GET form and `rel="external"`; the transition with the stylesheet's rule and none under
-reduced motion.
+each move; the next page first styled with its own stylesheets (B's sliding drawer does not move on
+arrival, the old page's focused button removed); no `data-sn` id twice; each page working; `sn-page` after
+each swap; the new title announced; `<noscript>` left inert; the last of two clicks wins; a link with
+`data-sn-swap="off"`, a page with it, and a 404 are page loads; each entry's scroll position on Back and
+Forward and after reloads; a link's `#hash`; a click during the transition and while the page is fetched;
+a traversal that cannot swap; Back after a swapped Back; a GET form and `rel="external"`; the transition
+with the stylesheet's rule and none under reduced motion.
 
 ```sh
 npm ci

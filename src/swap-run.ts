@@ -205,11 +205,14 @@ export function fonts(doc: Document, base: URL) {
  * previews load each page. Inserted styles the server gave the page's nonce get the document's (`<meta
  * name="csp-nonce">`): the policy is the first page's. null: what only a load applies differs.
  */
-export function heads(s: SwapState, doc: Document, base: URL): { ready: Promise<unknown>; done(): void; undo(): void } | null {
+/** a link a commit put in for a held one (the attribute truthful), to the held one it replaces once it has loaded */
+const stand = new WeakMap<Element, Element>();
+
+export function heads(s: SwapState, doc: Document, base: URL): { ready: Promise<unknown>; held(): CSSStyleSheet[]; done(): void; undo(): void } | null {
   const here = new URL(location.href);
   if (fixed(document, here) != fixed(doc, base)) return null;
   const nonce = document.querySelector<HTMLMetaElement>('meta[name=csp-nonce]')?.content;
-  const old = owned(document.head), have = sheets(s.sheets, here), keep = new Set<Element>(), added: Element[] = [], loads: Promise<unknown>[] = [], media: Array<[Element, string | null]> = [];
+  const old = owned(document.head), have = sheets(s.sheets, here), keep = new Set<Element>(), added: Element[] = [], loads: Promise<unknown>[] = [], media: Array<[Element, string | null]> = [], held = new Map<Element, CSSStyleSheet>();
   const add = (n: Node) => {
     // (a nonce the fetched page carries as the document's: the server's, see `prepare`; read before it is inserted)
     const ok = nonce && (n as Element).getAttribute?.('nonce') == nonce, x = document.adoptNode(n) as Element;
@@ -222,22 +225,70 @@ export function heads(s: SwapState, doc: Document, base: URL): { ready: Promise<
     const same = have.get(k);
     if (same) { keep.add(same); continue; }
     // loaded, but applied only at the commit: the page shown keeps its look until then (each engine loads a
-    // stylesheet whose media does not match, as the `media="print"` pattern relies on)
+    // stylesheet whose media does not match, as the `media="print"` pattern relies on). A `<style>` takes its media
+    // back at the commit. A link's sheet, once loaded, is held: disabled and given its own media through the CSSOM,
+    // and the commit enables it, which every engine applies at once. Its attribute stays: changing it reloads the
+    // sheet in WebKit and Firefox, and WebKit styles the page without it until that load is done (the next page's
+    // elements first styled bare); the commit puts a copy with the right attribute after it instead, which replaces
+    // it once loaded (the same rules, both applying meanwhile: an `id` twice until then, and a font its `@font-face`
+    // loads without caching is loaded again for the copy, its text in the fallback meanwhile)
     const m = el.getAttribute('media');
     el.setAttribute('media', 'not all');
     const x = add(el) as HTMLLinkElement;
     added.push(x);
     media.push([x, m]);
-    if (x.localName == 'link') loads.push(new Promise((r) => { x.onload = x.onerror = r; }));
+    if (x.localName != 'link') continue;
+    loads.push(new Promise((r) => {
+      const end = (e: Event) => {
+        x.removeEventListener('load', end);
+        x.removeEventListener('error', end);
+        const sheet = x.sheet;
+        // (not loaded; a DOM without the CSSOM's media list; an alternate stylesheet, which enabling would apply in
+        // Firefox: the attribute)
+        if (e.type == 'load' && typeof sheet?.media == 'object' && !/(^|\s)alternate(\s|$)/i.test(x.rel)) {
+          sheet.disabled = true;
+          sheet.media.mediaText = m ?? '';
+          held.set(x, sheet);
+        }
+        r(null);
+      };
+      x.addEventListener('load', end);
+      x.addEventListener('error', end);
+    }));
   }
   const own = owned(doc.head).map(add);
   return {
     ready: Promise.all(loads),
+    held: () => [...held.values()],
     done: () => {
-      for (const [x, m] of media) m == null ? x.removeAttribute('media') : x.setAttribute('media', m);
+      // (a copy kept that failed to load since: the held one it left in its place)
+      const kept = new Set([...keep].map((k) => (!k.isConnected && stand.get(k)) || k)), sheets = new Set([...kept, ...added]);
+      for (const [x, m] of media) {
+        const sheet = held.get(x);
+        if (!sheet) { m == null ? x.removeAttribute('media') : x.setAttribute('media', m); continue; }
+        sheet.disabled = false;
+        const twin = x.cloneNode() as HTMLLinkElement;
+        // (a nonce is not copied by every engine: Firefox blocks the copy under a nonce policy without it)
+        twin.nonce = (x as HTMLLinkElement).nonce;
+        m == null ? twin.removeAttribute('media') : twin.setAttribute('media', m);
+        const end = (e: Event) => {
+          twin.removeEventListener('load', end);
+          twin.removeEventListener('error', end);
+          if (e.type == 'load') { stand.delete(twin); return x.remove(); }
+          // not loaded: the held one stays, enabled (`stand` still leads a swap that kept the copy to it)
+          twin.remove();
+          if (s.sheets.delete(twin)) s.sheets.add(x);
+        };
+        twin.addEventListener('load', end);
+        twin.addEventListener('error', end);
+        stand.set(twin, x);
+        x.after(twin);
+        sheets.delete(x);
+        sheets.add(twin);
+      }
       for (const n of old) (n as ChildNode).remove();
-      for (const el of s.sheets) if (!keep.has(el)) el.remove();
-      s.sheets = new Set([...keep, ...added]);
+      for (const el of s.sheets) if (!kept.has(el)) { el.remove(); stand.get(el)?.remove(); }
+      s.sheets = sheets;
     },
     undo: () => { for (const n of [...added, ...own]) (n as ChildNode).remove(); },
   };
@@ -248,7 +299,7 @@ export function heads(s: SwapState, doc: Document, base: URL): { ready: Promise<
  * `navigation: auto` whose `@media` conditions hold, as a load would. Where the rule cannot be read (Firefox,
  * which runs no transitions between documents either) or a sheet is another origin's: no.
  */
-function wanted(): boolean {
+function wanted(held: CSSStyleSheet[]): boolean {
   const walk = (rules: CSSRuleList): boolean => {
     for (const r of rules) {
       if ((r as { navigation?: string }).navigation === 'auto' && r.constructor.name == 'CSSViewTransitionRule') return true;
@@ -258,8 +309,9 @@ function wanted(): boolean {
     return false;
   };
   if (typeof (globalThis as { CSSViewTransitionRule?: unknown }).CSSViewTransitionRule == 'undefined') return false;
-  for (const sheet of document.styleSheets) {
-    try { if (!sheet.disabled && walk(sheet.cssRules)) return true; } catch { /* another origin's */ }
+  // (and the next page's, held until the commit)
+  for (const sheet of [...document.styleSheets, ...held]) {
+    try { if ((!sheet.disabled || held.includes(sheet)) && walk(sheet.cssRules)) return true; } catch { /* another origin's */ }
   }
   return false;
 }
@@ -394,18 +446,22 @@ export async function prepare(s: SwapState, i: Intent, signal?: AbortSignal): Pr
           for (const k of Object.getOwnPropertySymbols(el)) if (k.description?.startsWith('sinter.')) delete el[k];
         }
       } catch { /* not mounted */ }
-      // the new content goes in after the old, in this one task: nothing is painted in between, and a playing
-      // media element moved within a task does not pause
-      const body = document.body, old = [...body.childNodes], stay = new Set<Node>(kept.map(([o]) => o));
-      body.append(...[...doc.body.childNodes].map((n) => document.adoptNode(n)));
-      for (const [o, n] of kept) keepAt(o, n);
-      for (const n of old) if (!stay.has(n)) n.remove();
+      // the next page's stylesheets and the body's and <html>'s own attributes first: the steps below can make the
+      // browser style the page (Chromium does when the focused element is removed, a menu's opener), and the new
+      // content's first style is its before-change style, from which its transitions start (a drawer that slides
+      // shut on arrival, styled before the sheet that closes it applied)
       head.done();
-      // the body's and <html>'s own attributes
+      const body = document.body;
       for (const [from, to] of [[doc.body, body], [doc.documentElement, document.documentElement]] as const) {
         for (const a of [...to.attributes]) if (!from.hasAttribute(a.name)) to.removeAttribute(a.name);
         for (const a of from.attributes) to.setAttribute(a.name, a.value);
       }
+      // the new content goes in after the old, in this one task: nothing is painted in between, and a playing
+      // media element moved within a task does not pause
+      const old = [...body.childNodes], stay = new Set<Node>(kept.map(([o]) => o));
+      body.append(...[...doc.body.childNodes].map((n) => document.adoptNode(n)));
+      for (const [o, n] of kept) keepAt(o, n);
+      for (const n of old) if (!stay.has(n)) n.remove();
       s.shown = final.pathname;
       s.kept = page!.kept;
       // the top, as after a load, or the entry's position; then a link's `#hash` target, if the page has it
@@ -430,7 +486,7 @@ export async function prepare(s: SwapState, i: Intent, signal?: AbortSignal): Pr
       s.bare = !page!.boot;
     };
     type VT = { updateCallbackDone: Promise<void>; ready: Promise<void>; finished: Promise<void> };
-    const vt = wanted() ? (document as Document & { startViewTransition?: (o: { update: () => unknown; types: string[] }) => VT }).startViewTransition : undefined;
+    const vt = wanted(head.held()) ? (document as Document & { startViewTransition?: (o: { update: () => unknown; types: string[] }) => VT }).startViewTransition : undefined;
     if (vt) {
       // the moments of a load's transition, for morphs (transition.ts): the page left before its snapshot,
       // the next once it is mounted; each kept element named, so it stays still while the page changes
