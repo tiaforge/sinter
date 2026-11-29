@@ -230,7 +230,8 @@ export function heads(s: SwapState, doc: Document, base: URL): { ready: Promise<
     // and the commit enables it, which every engine applies at once. Its attribute stays: changing it reloads the
     // sheet in WebKit and Firefox, and WebKit styles the page without it until that load is done (the next page's
     // elements first styled bare); the commit puts a copy with the right attribute after it instead, which replaces
-    // it once loaded (the same rules, both applying meanwhile)
+    // it once loaded (the same rules, both applying meanwhile: an `id` twice until then, and a font its `@font-face`
+    // loads without caching is loaded again for the copy, its text in the fallback meanwhile)
     const m = el.getAttribute('media');
     el.setAttribute('media', 'not all');
     const x = add(el) as HTMLLinkElement;
@@ -260,19 +261,21 @@ export function heads(s: SwapState, doc: Document, base: URL): { ready: Promise<
     ready: Promise.all(loads),
     held: () => [...held.values()],
     done: () => {
-      const sheets = new Set([...keep, ...added]);
+      // (a copy kept that failed to load since: the held one it left in its place)
+      const kept = new Set([...keep].map((k) => (!k.isConnected && stand.get(k)) || k)), sheets = new Set([...kept, ...added]);
       for (const [x, m] of media) {
         const sheet = held.get(x);
         if (!sheet) { m == null ? x.removeAttribute('media') : x.setAttribute('media', m); continue; }
         sheet.disabled = false;
         const twin = x.cloneNode() as HTMLLinkElement;
+        // (a nonce is not copied by every engine: Firefox blocks the copy under a nonce policy without it)
+        twin.nonce = (x as HTMLLinkElement).nonce;
         m == null ? twin.removeAttribute('media') : twin.setAttribute('media', m);
         const end = (e: Event) => {
           twin.removeEventListener('load', end);
           twin.removeEventListener('error', end);
-          stand.delete(twin);
-          if (e.type == 'load') return x.remove();
-          // not loaded: the held one stays, enabled
+          if (e.type == 'load') { stand.delete(twin); return x.remove(); }
+          // not loaded: the held one stays, enabled (`stand` still leads a swap that kept the copy to it)
           twin.remove();
           if (s.sheets.delete(twin)) s.sheets.add(x);
         };
@@ -284,7 +287,7 @@ export function heads(s: SwapState, doc: Document, base: URL): { ready: Promise<
         sheets.add(twin);
       }
       for (const n of old) (n as ChildNode).remove();
-      for (const el of s.sheets) if (!keep.has(el)) { el.remove(); stand.get(el)?.remove(); }
+      for (const el of s.sheets) if (!kept.has(el)) { el.remove(); stand.get(el)?.remove(); }
       s.sheets = sheets;
     },
     undo: () => { for (const n of [...added, ...own]) (n as ChildNode).remove(); },

@@ -181,18 +181,21 @@ for (const name of browsers) {
     check('the next page is first styled with its stylesheets', await page.evaluate(() => ({ path: location.pathname, transitions: window.__drawer })), { path: '/b/', transitions: 0 });
     // its stylesheet, once the swap is done: one link, its attribute as the page wrote it (no `media` left at the
     // value that held it), and still applied after something reloads it (a theme switch)
-    await page.waitForTimeout(300);
-    const sheet = await page.evaluate(async () => {
-      const links = [...document.head.querySelectorAll('link[rel=stylesheet][href*="b"]')].filter((l) => /\/b[-.][^/]*\.css$/.test(new URL(l.href).pathname));
+    const bSheets = () => [...document.head.querySelectorAll('link[rel=stylesheet]')].filter((l) => /\/b[-.][^/]*\.css$/.test(new URL(l.href).pathname));
+    // (the copy that replaces the held sheet has loaded: one link left)
+    await page.waitForFunction(`(${bSheets})().length === 1`, null, { timeout: 5000 }).catch(() => {});
+    const sheet = await page.evaluate(async (find) => {
+      const links = (0, eval)(find)();
       const out = { links: links.length, media: links[0]?.getAttribute('media') ?? null, outline: '' };
       if (links[0]) {
+        const loaded = new Promise((r) => { links[0].addEventListener('load', r, { once: true }); setTimeout(r, 5000); });
         links[0].disabled = true;
         links[0].disabled = false;
-        await new Promise((r) => setTimeout(r, 300));
+        await loaded;
         out.outline = getComputedStyle(document.body).outlineStyle;
       }
       return out;
-    });
+    }, `(${bSheets})`);
     check('and the stylesheet stays as the page wrote it, applied after a reload', sheet, { links: 1, media: null, outline: 'solid' });
     check('one page load so far', { loads: [...loads] }, { loads: ['/'] });
 
