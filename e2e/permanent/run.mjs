@@ -179,6 +179,21 @@ for (const name of browsers) {
     await settle(() => location.pathname === '/b/' && document.title === 'B: Beta' && document.querySelectorAll('#items li').length === 3);
     await page.waitForTimeout(100);
     check('the next page is first styled with its stylesheets', await page.evaluate(() => ({ path: location.pathname, transitions: window.__drawer })), { path: '/b/', transitions: 0 });
+    // its stylesheet, once the swap is done: one link, its attribute as the page wrote it (no `media` left at the
+    // value that held it), and still applied after something reloads it (a theme switch)
+    await page.waitForTimeout(300);
+    const sheet = await page.evaluate(async () => {
+      const links = [...document.head.querySelectorAll('link[rel=stylesheet][href*="b"]')].filter((l) => /\/b[-.][^/]*\.css$/.test(new URL(l.href).pathname));
+      const out = { links: links.length, media: links[0]?.getAttribute('media') ?? null, outline: '' };
+      if (links[0]) {
+        links[0].disabled = true;
+        links[0].disabled = false;
+        await new Promise((r) => setTimeout(r, 300));
+        out.outline = getComputedStyle(document.body).outlineStyle;
+      }
+      return out;
+    });
+    check('and the stylesheet stays as the page wrote it, applied after a reload', sheet, { links: 1, media: null, outline: 'solid' });
     check('one page load so far', { loads: [...loads] }, { loads: ['/'] });
 
     // the last click wins: a link to the page shown, while the swap to A is pending, swaps B in again

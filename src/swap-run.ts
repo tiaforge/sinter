@@ -205,11 +205,14 @@ export function fonts(doc: Document, base: URL) {
  * previews load each page. Inserted styles the server gave the page's nonce get the document's (`<meta
  * name="csp-nonce">`): the policy is the first page's. null: what only a load applies differs.
  */
-export function heads(s: SwapState, doc: Document, base: URL): { ready: Promise<unknown>; done(): void; undo(): void } | null {
+/** a link a commit put in for a held one (the attribute truthful), to the held one it replaces once it has loaded */
+const stand = new WeakMap<Element, Element>();
+
+export function heads(s: SwapState, doc: Document, base: URL): { ready: Promise<unknown>; held(): CSSStyleSheet[]; done(): void; undo(): void } | null {
   const here = new URL(location.href);
   if (fixed(document, here) != fixed(doc, base)) return null;
   const nonce = document.querySelector<HTMLMetaElement>('meta[name=csp-nonce]')?.content;
-  const old = owned(document.head), have = sheets(s.sheets, here), keep = new Set<Element>(), added: Element[] = [], loads: Promise<unknown>[] = [], media: Array<[Element, string | null]> = [], held = new Set<Element>();
+  const old = owned(document.head), have = sheets(s.sheets, here), keep = new Set<Element>(), added: Element[] = [], loads: Promise<unknown>[] = [], media: Array<[Element, string | null]> = [], held = new Map<Element, CSSStyleSheet>();
   const add = (n: Node) => {
     // (a nonce the fetched page carries as the document's: the server's, see `prepare`; read before it is inserted)
     const ok = nonce && (n as Element).getAttribute?.('nonce') == nonce, x = document.adoptNode(n) as Element;
@@ -222,38 +225,67 @@ export function heads(s: SwapState, doc: Document, base: URL): { ready: Promise<
     const same = have.get(k);
     if (same) { keep.add(same); continue; }
     // loaded, but applied only at the commit: the page shown keeps its look until then (each engine loads a
-    // stylesheet whose media does not match, as the `media="print"` pattern relies on). Once its sheet is there it
-    // is disabled and given its own media through the CSSOM, and the commit enables it, which every engine applies
-    // at once; the attribute keeps `not all`: changing it reloads the sheet in WebKit and Firefox, and WebKit
-    // styles the page without it until that load is done (the next page's elements first styled bare)
+    // stylesheet whose media does not match, as the `media="print"` pattern relies on). A `<style>` takes its media
+    // back at the commit. A link's sheet, once loaded, is held: disabled and given its own media through the CSSOM,
+    // and the commit enables it, which every engine applies at once. Its attribute stays: changing it reloads the
+    // sheet in WebKit and Firefox, and WebKit styles the page without it until that load is done (the next page's
+    // elements first styled bare); the commit puts a copy with the right attribute after it instead, which replaces
+    // it once loaded (the same rules, both applying meanwhile)
     const m = el.getAttribute('media');
     el.setAttribute('media', 'not all');
     const x = add(el) as HTMLLinkElement;
     added.push(x);
     media.push([x, m]);
-    const hold = () => {
-      const sheet = x.sheet;
-      // (no sheet: it did not load; no media list: a DOM without CSSOM, which takes the attribute)
-      if (typeof sheet?.media != 'object') return;
-      sheet.disabled = true;
-      sheet.media.mediaText = m ?? '';
-      held.add(x);
-    };
-    if (x.localName == 'link') loads.push(new Promise((r) => { x.onload = () => { hold(); r(null); }; x.onerror = r; }));
-    else hold();
+    if (x.localName != 'link') continue;
+    loads.push(new Promise((r) => {
+      const end = (e: Event) => {
+        x.removeEventListener('load', end);
+        x.removeEventListener('error', end);
+        const sheet = x.sheet;
+        // (not loaded; a DOM without the CSSOM's media list; an alternate stylesheet, which enabling would apply in
+        // Firefox: the attribute)
+        if (e.type == 'load' && typeof sheet?.media == 'object' && !/(^|\s)alternate(\s|$)/i.test(x.rel)) {
+          sheet.disabled = true;
+          sheet.media.mediaText = m ?? '';
+          held.set(x, sheet);
+        }
+        r(null);
+      };
+      x.addEventListener('load', end);
+      x.addEventListener('error', end);
+    }));
   }
   const own = owned(doc.head).map(add);
   return {
     ready: Promise.all(loads),
+    held: () => [...held.values()],
     done: () => {
+      const sheets = new Set([...keep, ...added]);
       for (const [x, m] of media) {
-        const sheet = (x as HTMLLinkElement).sheet;
-        if (held.has(x) && sheet) sheet.disabled = false;
-        else m == null ? x.removeAttribute('media') : x.setAttribute('media', m);
+        const sheet = held.get(x);
+        if (!sheet) { m == null ? x.removeAttribute('media') : x.setAttribute('media', m); continue; }
+        sheet.disabled = false;
+        const twin = x.cloneNode() as HTMLLinkElement;
+        m == null ? twin.removeAttribute('media') : twin.setAttribute('media', m);
+        const end = (e: Event) => {
+          twin.removeEventListener('load', end);
+          twin.removeEventListener('error', end);
+          stand.delete(twin);
+          if (e.type == 'load') return x.remove();
+          // not loaded: the held one stays, enabled
+          twin.remove();
+          if (s.sheets.delete(twin)) s.sheets.add(x);
+        };
+        twin.addEventListener('load', end);
+        twin.addEventListener('error', end);
+        stand.set(twin, x);
+        x.after(twin);
+        sheets.delete(x);
+        sheets.add(twin);
       }
       for (const n of old) (n as ChildNode).remove();
-      for (const el of s.sheets) if (!keep.has(el)) el.remove();
-      s.sheets = new Set([...keep, ...added]);
+      for (const el of s.sheets) if (!keep.has(el)) { el.remove(); stand.get(el)?.remove(); }
+      s.sheets = sheets;
     },
     undo: () => { for (const n of [...added, ...own]) (n as ChildNode).remove(); },
   };
@@ -264,7 +296,7 @@ export function heads(s: SwapState, doc: Document, base: URL): { ready: Promise<
  * `navigation: auto` whose `@media` conditions hold, as a load would. Where the rule cannot be read (Firefox,
  * which runs no transitions between documents either) or a sheet is another origin's: no.
  */
-function wanted(): boolean {
+function wanted(held: CSSStyleSheet[]): boolean {
   const walk = (rules: CSSRuleList): boolean => {
     for (const r of rules) {
       if ((r as { navigation?: string }).navigation === 'auto' && r.constructor.name == 'CSSViewTransitionRule') return true;
@@ -274,8 +306,9 @@ function wanted(): boolean {
     return false;
   };
   if (typeof (globalThis as { CSSViewTransitionRule?: unknown }).CSSViewTransitionRule == 'undefined') return false;
-  for (const sheet of document.styleSheets) {
-    try { if (!sheet.disabled && walk(sheet.cssRules)) return true; } catch { /* another origin's */ }
+  // (and the next page's, held until the commit)
+  for (const sheet of [...document.styleSheets, ...held]) {
+    try { if ((!sheet.disabled || held.includes(sheet)) && walk(sheet.cssRules)) return true; } catch { /* another origin's */ }
   }
   return false;
 }
@@ -450,7 +483,7 @@ export async function prepare(s: SwapState, i: Intent, signal?: AbortSignal): Pr
       s.bare = !page!.boot;
     };
     type VT = { updateCallbackDone: Promise<void>; ready: Promise<void>; finished: Promise<void> };
-    const vt = wanted() ? (document as Document & { startViewTransition?: (o: { update: () => unknown; types: string[] }) => VT }).startViewTransition : undefined;
+    const vt = wanted(head.held()) ? (document as Document & { startViewTransition?: (o: { update: () => unknown; types: string[] }) => VT }).startViewTransition : undefined;
     if (vt) {
       // the moments of a load's transition, for morphs (transition.ts): the page left before its snapshot,
       // the next once it is mounted; each kept element named, so it stays still while the page changes
