@@ -209,7 +209,7 @@ export function heads(s: SwapState, doc: Document, base: URL): { ready: Promise<
   const here = new URL(location.href);
   if (fixed(document, here) != fixed(doc, base)) return null;
   const nonce = document.querySelector<HTMLMetaElement>('meta[name=csp-nonce]')?.content;
-  const old = owned(document.head), have = sheets(s.sheets, here), keep = new Set<Element>(), added: Element[] = [], loads: Promise<unknown>[] = [], media: Array<[Element, string | null]> = [];
+  const old = owned(document.head), have = sheets(s.sheets, here), keep = new Set<Element>(), added: Element[] = [], loads: Promise<unknown>[] = [], media: Array<[Element, string | null]> = [], held = new Set<Element>();
   const add = (n: Node) => {
     // (a nonce the fetched page carries as the document's: the server's, see `prepare`; read before it is inserted)
     const ok = nonce && (n as Element).getAttribute?.('nonce') == nonce, x = document.adoptNode(n) as Element;
@@ -222,19 +222,35 @@ export function heads(s: SwapState, doc: Document, base: URL): { ready: Promise<
     const same = have.get(k);
     if (same) { keep.add(same); continue; }
     // loaded, but applied only at the commit: the page shown keeps its look until then (each engine loads a
-    // stylesheet whose media does not match, as the `media="print"` pattern relies on)
+    // stylesheet whose media does not match, as the `media="print"` pattern relies on). Once its sheet is there it
+    // is disabled and given its own media through the CSSOM, and the commit enables it, which every engine applies
+    // at once; the attribute keeps `not all`: changing it reloads the sheet in WebKit and Firefox, and WebKit
+    // styles the page without it until that load is done (the next page's elements first styled bare)
     const m = el.getAttribute('media');
     el.setAttribute('media', 'not all');
     const x = add(el) as HTMLLinkElement;
     added.push(x);
     media.push([x, m]);
-    if (x.localName == 'link') loads.push(new Promise((r) => { x.onload = x.onerror = r; }));
+    const hold = () => {
+      const sheet = x.sheet;
+      // (no sheet: it did not load; no media list: a DOM without CSSOM, which takes the attribute)
+      if (typeof sheet?.media != 'object') return;
+      sheet.disabled = true;
+      sheet.media.mediaText = m ?? '';
+      held.add(x);
+    };
+    if (x.localName == 'link') loads.push(new Promise((r) => { x.onload = () => { hold(); r(null); }; x.onerror = r; }));
+    else hold();
   }
   const own = owned(doc.head).map(add);
   return {
     ready: Promise.all(loads),
     done: () => {
-      for (const [x, m] of media) m == null ? x.removeAttribute('media') : x.setAttribute('media', m);
+      for (const [x, m] of media) {
+        const sheet = (x as HTMLLinkElement).sheet;
+        if (held.has(x) && sheet) sheet.disabled = false;
+        else m == null ? x.removeAttribute('media') : x.setAttribute('media', m);
+      }
       for (const n of old) (n as ChildNode).remove();
       for (const el of s.sheets) if (!keep.has(el)) el.remove();
       s.sheets = new Set([...keep, ...added]);
