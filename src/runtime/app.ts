@@ -899,7 +899,11 @@ export function mount(root: Document | Element, o: MountOptions): App {
       ...(F.FN_PAGE && { page: (n: string, t: string | number) => app.ext.paginate!.page(n, t) }),
       // (hiding a hidden popover does nothing; only a site whose handlers call it keeps it, `F.POPOVER`)
       ...(F.POPOVER && { closePopover: (id?: string) => ((id ? byId(id, '[popover]') : el?.closest('[popover]')) as HTMLElement | null | undefined)?.hidePopover() }),
-      ...(F.FN_EMIT && { emit: (n: string, detail?: unknown) => el?.dispatchEvent(new CustomEvent(n, { detail, bubbles: true, cancelable: true })) }),
+      ...(F.FN_EMIT && {
+        emit: (n: string, detail?: unknown) => el?.dispatchEvent(new CustomEvent(n, { detail, bubbles: true, cancelable: true })),
+        // `emit()` in a handler on a component's tag: the caller's event, marked so that component's root does not take it as its own
+        emitTag: (n: string, detail?: unknown) => { const e = new CustomEvent(n, { detail, bubbles: true, cancelable: true }); (e as CustomEvent & { snTag?: Element }).snTag = el!; return el?.dispatchEvent(e); },
+      }),
       // to this page with only parameters it reads changed: as a same-page link (no load); else the browser navigates
       // the navigation chain where a feature installed one (links.ts), else the page loads
       navigate: (url: string, o?: { replace?: boolean }) => {

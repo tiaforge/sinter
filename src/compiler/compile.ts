@@ -6991,12 +6991,15 @@ class Compiler {
       else this.objectBinding(el, node, scope, 'prop');
     }
     if (has('model') && use) this.componentModel(use, node, scope);
-    // a component that emits `change`, used without a model: its root marks the event as its own, so the model of a
-    // component around it does not take it as it bubbles on (docs/components.md, Custom inputs)
-    else if (use?.emits?.some((m) => m.name === 'change')) node.b.push(this.binding({ k: 'on', n: 'change', f: this.fn('($) => { if ($.$event instanceof CustomEvent) $.$event.snOwned = true; }') }));
     // with `data-sn-debounce` and no action, the model writes once the field pauses (below)
     else if (has('model')) this.model(el, node, scope, get('persist'), (duration(get('model-debounce') ?? '', 'ms') ?? 0) > 0);
     else if (has('persist') && !has('state')) this.report(el, 'data-sn-persist', 'SN102', '`data-sn-persist` needs `data-sn-model` or `data-sn-state` on the same element', 0);
+    // a component that emits `change`, used without a model: its root marks a `change` from inside it as its own
+    // (`snOwned`), so the model of a component around it does not take it as it bubbles on. Not one a handler on
+    // this tag emits (`snTag`, `emitTag`): that is the caller's (docs/components.md, Custom inputs)
+    if (!has('model') && use?.emits?.some((m) => m.name === 'change')) {
+      node.b.push(this.binding({ k: 'on', n: 'change', f: this.fn('($) => { const e = $.$event; if (e instanceof CustomEvent && e.snTag !== $.$el) e.snOwned ??= $.$el; }') }));
+    }
 
     const methods = METHODS.filter((m) => has(m));
     const isCall = has('call');
@@ -7064,7 +7067,7 @@ class Compiler {
       // sinter's own events (`sn-error`) carry a detail it made: none of the page's objects
       // a DOM event's `$event` is the browser's (unless the page emits one of that name: `applyAliases`)
       const base = kf ? kf[1]! : event;
-      const r = this.expr(el, a.name, scope, { mode: 'handler', magic: ['$event'], ...(choice ? { urlKind: 4 } : {}), ...(SINTER_EVENTS.includes(event) ? { freshDetail: true } : {}), ...(DOM_EVENTS.has(base) ? { domEvent: base } : SINTER_EVENTS.includes(event) ? {} : { eventName: base }) });
+      const r = this.expr(el, a.name, scope, { mode: 'handler', magic: ['$event'], ...(use && !use.layout ? { onTag: true } : {}), ...(choice ? { urlKind: 4 } : {}), ...(SINTER_EVENTS.includes(event) ? { freshDetail: true } : {}), ...(DOM_EVENTS.has(base) ? { domEvent: base } : SINTER_EVENTS.includes(event) ? {} : { eventName: base }) });
       const ms = duration(get(`debounce-${event}`) ?? '', 'ms') ?? 0;
       if (ms > 0) this.features.add('debounce');
       if (r.ok) node.b.push(this.binding({ k: 'on', n: kf ? kf[1]! : event, f: this.fn(r.code), w: r.writes, ...filter, ...(ms > 0 ? { ms } : {}) }));
@@ -7082,7 +7085,7 @@ class Compiler {
    * `data-sn-model` on a component: the `value` prop (see `componentScope`) and a handler for its
    * `change` event that writes the detail back. Only the component's own event writes: a native
    * `change` bubbling from a control inside it is not a `CustomEvent`, and a component's `change` from inside it
-   * is marked by that component's root first (`snOwned`).
+   * is marked by that component's root first (`snOwned`); one a handler on that inner tag emits is the caller's (`snTag`).
    */
   componentModel(use: Use, node: NodeDef, scope: Scope) {
     const host = use.host;
@@ -7099,8 +7102,10 @@ class Compiler {
     // a component's change pushes a history entry, as a select's does
     const h = this.expr(host, 'data-sn-model', scope, { mode: 'handler', magic: ['$event'], urlKind: 4 }, `${src} = $event.detail`);
     if (!h.ok) return;
-    // the first component root the event reaches marks it (`snOwned`): one bubbling up from a component inside is not this one's
-    const f = this.fn(`($) => { if ($.$event instanceof CustomEvent && !$.$event.snOwned) { $.$event.snOwned = true; (${h.code})($); } }`, { el: host, attr: 'data-sn-model', shift: 0 });
+    // the first component root the event reaches marks it (`snOwned`): one marked by a component inside is not this
+    // one's, nor one a handler on this tag emitted (`snTag`: the caller's). A root that is also an inner component's
+    // tag (a thin wrapper) takes the inner's, as the mark names this element.
+    const f = this.fn(`($) => { const e = $.$event; if (e instanceof CustomEvent && e.snTag !== $.$el && (!e.snOwned || e.snOwned === $.$el)) { e.snOwned = $.$el; (${h.code})($); } }`, { el: host, attr: 'data-sn-model', shift: 0 });
     node.b.push(this.binding({ k: 'on', n: 'change', f, w: h.writes }));
   }
 

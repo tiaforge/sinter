@@ -123,6 +123,54 @@ describe('markup-only components', () => {
     expect(p()).toBe('5');
   });
 
+  describe('data-sn-model on a component: whose change it takes', () => {
+    const INNER = `<template data-sn-props="{ k: string }" data-sn-emits="{ change: string }"><span><button data-sn-class="{ [k]: true }" data-sn-on-click="emit('change', k)"></button></span></template>`;
+    const INNERV = `<template data-sn-props="{ value: string; k: string }" data-sn-emits="{ change: string; done: null }"><span><button data-sn-class="{ [k]: true }" data-sn-on-click="emit('change', k)"></button><button data-sn-class="{ [k + '-done']: true }" data-sn-on-click="emit('done', null)"></button></span></template>`;
+    const PICK = `<template data-sn-props="" data-sn-emits="{ pick: string; change: string }"><span><button class="pick" data-sn-on-click="emit('pick', 'in')"></button></span></template>`;
+    const page = async (outer: string, more: Record<string, string> = {}) => {
+      const r = await render(`<div data-sn-state="{ v: '1' }"><x-outer data-sn-model="v"></x-outer><p data-sn-text="String(v)"></p></div>`,
+        { components: { 'x-inner': INNER, 'x-innerv': INNERV, 'x-pick': PICK, 'x-outer': outer, ...more } });
+      return { ...r, v: () => r.root.querySelector('p')!.textContent, click: async (sel: string) => { (r.root.querySelector(sel) as HTMLElement).click(); await r.flush(); } };
+    };
+    const OUTER = (inside: string) => `<template data-sn-props="{ value: string }" data-sn-emits="{ change: string }"><div data-sn-state="{ w: 'w0' }">${inside}<i data-sn-text="w"></i></div></template>`;
+
+    test('the outer component\'s emit from a handler on an inner component\'s tag is the outer\'s', async () => {
+      const r = await page(OUTER(`<x-pick data-sn-on-pick="emit('change', 'fwd:' + $event.detail)"></x-pick>`));
+      await r.click('button.pick');
+      expect(r.v()).toBe('fwd:in');
+    });
+
+    test('so on a modelled inner tag: the outer model writes, the inner one does not', async () => {
+      const r = await page(OUTER(`<x-innerv data-sn-model="w" data-sn-with="{ k: 'a' }" data-sn-on-done="emit('change', 'final:' + w)"></x-innerv>`));
+      await r.click('button.a');
+      expect([r.v(), r.root.querySelector('i')!.textContent]).toEqual(['1', 'a']);
+      await r.click('button.a-done');
+      expect([r.v(), r.root.querySelector('i')!.textContent]).toEqual(['final:a', 'a']);
+    });
+
+    test('a guarded forward of the inner change under the same name: only the forward writes', async () => {
+      const r = await page(OUTER(`<x-inner data-sn-with="{ k: 'a' }" data-sn-on-change="!$event.detail.startsWith('fwd') && emit('change', 'fwd:' + $event.detail)"></x-inner>`));
+      await r.click('button.a');
+      expect(r.v()).toBe('fwd:a');
+    });
+
+    test('a thin wrapper (its root is the inner tag) takes the inner\'s change, as before', async () => {
+      const r = await page(`<template data-sn-props="{ value: string }" data-sn-emits="{ change: string }"><x-inner data-sn-with="{ k: 'a' }"></x-inner></template>`);
+      await r.click('button.a');
+      expect(r.v()).toBe('a');
+    });
+
+    test('inner uses in a list and a branch, and a modelled inner: none writes the outer model', async () => {
+      const r = await page(OUTER(`<x-innerv data-sn-model="w" data-sn-with="{ k: 'm' }"></x-innerv><template data-sn-for="q in ['l1', 'l2']"><x-inner data-sn-with="{ k: q }"></x-inner></template><template data-sn-if="w"><x-inner data-sn-with="{ k: 'b' }"></x-inner></template>`));
+      for (const k of ['m', 'l1', 'l2', 'b']) await r.click(`button.${k}`);
+      expect([r.v(), r.root.querySelector('i')!.textContent]).toEqual(['1', 'm']);
+    });
+
+    test('data-sn-persist on a component that emits change is still reported', () => {
+      expect(compileErrors('<div data-sn-state="{ x: 1 }"><x-inner data-sn-with="{ k: \'a\' }" data-sn-persist="x"></x-inner></div>', { 'x-inner': INNER }).map((d) => d.code)).toEqual(['SN102']);
+    });
+  });
+
   test('first paint: a component over embedded data and state renders before the page module', async () => {
     const { root } = await firstPaint(`<div data-sn-state="{ now: '--:--' }"><live-clock data-sn-with="{ time: now }"></live-clock></div>`,
       { components: { 'live-clock': '<template data-sn-props="{ time: string }"><time data-sn-text="time"></time></template>' } });
