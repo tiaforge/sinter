@@ -178,7 +178,7 @@ for (const name of browsers) {
     await page.evaluate(() => { window.__drawer = 0; document.getElementById('to-b').click(); });
     await settle(() => location.pathname === '/b/' && document.title === 'B: Beta' && document.querySelectorAll('#items li').length === 3);
     await page.waitForTimeout(100);
-    check('the next page is first styled with its stylesheets', await page.evaluate(() => ({ transitions: window.__drawer })), { transitions: 0 });
+    check('the next page is first styled with its stylesheets', await page.evaluate(() => ({ path: location.pathname, transitions: window.__drawer })), { path: '/b/', transitions: 0 });
     check('one page load so far', { loads: [...loads] }, { loads: ['/'] });
 
     // the last click wins: a link to the page shown, while the swap to A is pending, swaps B in again
