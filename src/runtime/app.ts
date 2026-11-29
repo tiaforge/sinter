@@ -901,8 +901,13 @@ export function mount(root: Document | Element, o: MountOptions): App {
       ...(F.POPOVER && { closePopover: (id?: string) => ((id ? byId(id, '[popover]') : el?.closest('[popover]')) as HTMLElement | null | undefined)?.hidePopover() }),
       ...(F.FN_EMIT && {
         emit: (n: string, detail?: unknown) => el?.dispatchEvent(new CustomEvent(n, { detail, bubbles: true, cancelable: true })),
-        // `emit()` in a handler on a component's tag: the caller's event, marked so that component's root does not take it as its own
-        emitTag: (n: string, detail?: unknown) => { const e = new CustomEvent(n, { detail, bubbles: true, cancelable: true }); (e as CustomEvent & { snTag?: Element }).snTag = el!; return el?.dispatchEvent(e); },
+        // `emit()` in a handler on a component's tag, of a use `k` components deep: the caller's event, marked so that
+        // component's root does not take it as its own (compile.ts `tagEmit`)
+        emitAt: (k: number) => (n: string, detail?: unknown) => {
+          if (!el) return;
+          const e = Object.assign(new CustomEvent(n, { detail, bubbles: true, cancelable: true }), { snTag: el, snAt: k });
+          return el.dispatchEvent(e);
+        },
       }),
       // to this page with only parameters it reads changed: as a same-page link (no load); else the browser navigates
       // the navigation chain where a feature installed one (links.ts), else the page loads

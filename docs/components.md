@@ -436,8 +436,13 @@ A component that declares a `value` prop and a `change` event can be bound like 
 writes `$event.detail` back. Only the component's own event writes: a native `change` from a control
 inside it is not, nor a `change` that a component inside it emits (in its markup, a list or a slot): that one
 is the inner component's, for its own model or handlers. To pass an inner value on, emit it from a handler on
-the inner tag, which is the outer component's event: `<rating-stars data-sn-on-pick="emit('change', $event.detail)">`.
-A component whose root is another component's tag (a thin wrapper) takes that one's `change` as its own. It binds
+the inner tag (or an action's `data-sn-then` there), which is the outer component's event:
+`<rating-stars data-sn-on-pick="emit('change', $event.detail)">`. Forwarding under the same name,
+`data-sn-on-change="emit('change', …)"`, hears its own event again: guard it
+(`!$event.detail.done && emit('change', { ...$event.detail, done: true })`), or it repeats until the stack
+overflows. A component whose root is another component's tag (a thin wrapper) takes that one's `change` as its
+own, and what a handler on that tag emits. A component's own `emit('change', …)` written inside the slot content of
+a modelled component it uses is, for now, taken by that component's model: emit another name there. It binds
 state, never a resource, as on `<input>`.
 
 ## A script

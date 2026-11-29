@@ -160,6 +160,21 @@ describe('markup-only components', () => {
       expect(r.v()).toBe('a');
     });
 
+    test('a thin wrapper that forwards from its root tag writes what it forwards', async () => {
+      const r = await page(`<template data-sn-props="{ value: string }" data-sn-emits="{ change: string }"><x-pick data-sn-on-pick="emit('change', 'fwd:' + $event.detail)"></x-pick></template>`);
+      await r.click('button.pick');
+      expect(r.v()).toBe('fwd:in');
+    });
+
+    test('an emit in the `then` of an action on an inner tag is the outer\'s', async () => {
+      const requests = mockRequests({ 'POST /api/x': {} });
+      const { root, settle } = await render(`<div data-sn-state="{ v: '1' }"><x-outer data-sn-model="v"></x-outer><p data-sn-text="String(v)"></p></div>`, { requests, components: { 'x-pick': PICK,
+        'x-outer': OUTER(`<x-pick data-sn-post="/api/x" data-sn-trigger="pick" data-sn-then="emit('change', 'saved')"></x-pick>`) } });
+      (root.querySelector('button.pick') as HTMLElement).click();
+      await settle();
+      expect([requests.calls.length, root.querySelector('p')!.textContent]).toEqual([1, 'saved']);
+    });
+
     test('inner uses in a list and a branch, and a modelled inner: none writes the outer model', async () => {
       const r = await page(OUTER(`<x-innerv data-sn-model="w" data-sn-with="{ k: 'm' }"></x-innerv><template data-sn-for="q in ['l1', 'l2']"><x-inner data-sn-with="{ k: q }"></x-inner></template><template data-sn-if="w"><x-inner data-sn-with="{ k: 'b' }"></x-inner></template>`));
       for (const k of ['m', 'l1', 'l2', 'b']) await r.click(`button.${k}`);

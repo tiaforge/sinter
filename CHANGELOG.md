@@ -19,12 +19,15 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 - `data-sn-when` on an action works in built pages. The build renumbered the page's functions without the action's
   `when`, which then named another function: the action did not start, and nothing was reported (the `render()`
-  tests, which do not renumber, sent the request). It showed on a component's tag (`data-sn-trigger="move"
-  data-sn-when="…"`); remove a workaround that dropped the guard ([docs/actions.md](docs/actions.md#a-guard-data-sn-when)).
+  tests, which do not renumber, sent the request). It showed when the build dropped or merged functions before it,
+  for example on a component's tag (`data-sn-trigger="move" data-sn-when="…"`); remove a workaround that dropped the
+  guard ([docs/actions.md](docs/actions.md#a-guard-data-sn-when)).
 - `data-sn-model` on a component takes only that component's own `change`: not one emitted by a component inside it
-  (in its markup, a list or a slot), which bubbled up and wrote its detail into the outer model, as two nested
-  modelled splits did. An `emit('change', …)` in a handler on an inner component's tag is the outer component's, and
-  a component whose root is another component's tag still takes that one's `change`
+  (in its markup, a list or a slot), which bubbled up and wrote its detail into the outer model, as with two nested
+  components that each have `data-sn-model`. An `emit('change', …)` in a handler (or an action's `data-sn-then` or
+  `-catch`) on an inner component's tag is the outer component's, and a component whose root is another component's
+  tag still takes that one's `change`. Not yet covered: a component's own `emit('change', …)` written in the slot
+  content of a modelled component it uses is taken by that component's model
   ([docs/components.md](docs/components.md#custom-inputs-data-sn-model)).
 
 ## 0.23.0 (2026-11-28)

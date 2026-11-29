@@ -4,7 +4,7 @@ import { expect, test, vi } from 'vitest';
 import { compile } from '../src/compiler/index.js';
 import { navigate } from '../src/runtime/app.js';
 import { $apis } from '../src/runtime/config.js';
-import { flagsModule } from '../src/core-parts.js';
+import { coreParts, flagsModule } from '../src/core-parts.js';
 import { mockRequests, render } from '../src/testing/index.js';
 import * as flags from './core-flags.js';
 
@@ -162,4 +162,10 @@ test('a resource whose URL a text field changes waits for the typing to pause (m
   expect(requests.calls.filter((c) => c.url.includes('q=ab'))).toHaveLength(0);
   await settle();
   expect(root.querySelector('#p')!.textContent).toBe('ab');
+});
+
+test('`emit()` in a handler on a component\'s tag (`emitAt`) keeps FN_EMIT too', () => {
+  const ir = { roots: [], templates: [], actions: [], resources: [] };
+  expect(coreParts(ir, ['($) => { $.$f.emitAt(1)(\'change\', 2); }'])).toContain('FN_EMIT');
+  expect(coreParts(ir, ['($) => { $.$s0.x = 1; }'])).not.toContain('FN_EMIT');
 });

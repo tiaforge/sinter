@@ -16,7 +16,7 @@ const BY_KIND: Partial<Record<Binding['k'], CorePart>> = { for: 'LIST', if: 'BRA
  */
 const BY_FN: Record<string, CorePart> = {
   openDialog: 'FN_DIALOG', closeDialog: 'FN_DIALOG', upsert: 'FN_ITEMS', merge: 'FN_ITEMS', remove: 'FN_ITEMS',
-  refresh: 'FN_REFRESH', page: 'FN_PAGE', emit: 'FN_EMIT', emitTag: 'FN_EMIT', run: 'FN_RUN',
+  refresh: 'FN_REFRESH', page: 'FN_PAGE', emit: 'FN_EMIT', emitAt: 'FN_EMIT', run: 'FN_RUN',
 };
 
 /** `fns`: the page's expression functions, as the compiler wrote them (the store functions they name) */
