@@ -2,7 +2,7 @@
 // bindings: decided once, at build time.
 import { describe, expect, test } from 'vitest';
 import { compileParts } from '../src/compiler/index.js';
-import { compactIR } from '../src/ir.js';
+import { compactIR, validateIR } from '../src/ir.js';
 import { render } from '../src/testing/index.js';
 
 const compact = (html: string) => {
@@ -87,4 +87,25 @@ test('the resources a stream feeds are flagged (`fed`): any event that names the
     <sn-sync src="/events"><sn-event name="a" resource="a" op="upsert"></sn-event><sn-event name="c" resource="c" op="refresh"></sn-event></sn-sync>
     <p data-sn-text="a.length + b.length + (c ? 1 : 0)"></p></body></html>`);
   expect(ir.resources.map((r) => [r.name, r.fed])).toEqual([['a', 1], ['b', undefined], ['c', 1]]);
+});
+
+describe('an action\'s functions through the build\'s renumbering (`compactTables`)', () => {
+  // sinter-alloy: in a built page an action's `data-sn-when` named another function (an emit handler), so the action never started
+  test('`data-sn-when` names its own function, on a component\'s tag as on an element', () => {
+    const components: Record<string, string> = { 'x-pick': '<template data-sn-props="" data-sn-emits="{ pick: number }"><div><button data-sn-on-click="emit(\'pick\', 0)">0</button><button data-sn-on-click="emit(\'pick\', 1)">1</button></div></template>' };
+    const parts = compileParts(`<html><body data-sn-state="{ ok: true }">
+      <x-pick data-sn-post="/api/pick" data-sn-trigger="pick" data-sn-when="$event.detail > 0" data-sn-body="{ n: $event.detail }"></x-pick>
+      <button data-sn-post="/api/plain" data-sn-when="ok && 'plain'">send</button>
+    </body></html>`, { file: '/p/index.html', root: '/p', dev: false, helpers: { module: null, names: [], namespaces: {} }, componentNames: Object.keys(components),
+      readFile: (f: string) => { const n = /components\/(.+)\.html$/.exec(f)?.[1]; if (n && n in components) return components[n]!; throw new Error('none'); } });
+    expect(parts.diagnostics.filter((d) => d.severity == 'error')).toEqual([]);
+    expect(validateIR(parts.ir, parts.fns.length)).toEqual([]);
+    expect(parts.ir.actions.map((a) => parts.fns[a.when!])).toEqual([expect.stringContaining('detail > 0'), expect.stringContaining("'plain'")]);
+  });
+
+  test('validateIR reports a `when` outside the table', () => {
+    const parts = compileParts('<html><body data-sn-state="{ ok: true }"><button data-sn-post="/x" data-sn-when="ok">x</button></body></html>', { file: '/p/x.html', root: '/p', dev: false, readFile: () => '', helpers: { module: null, names: [], namespaces: {} } });
+    parts.ir.actions[0]!.when = parts.fns.length;
+    expect(validateIR(parts.ir, parts.fns.length)).toEqual([expect.stringMatching(/\.when/)]);
+  });
 });

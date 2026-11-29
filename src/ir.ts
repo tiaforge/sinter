@@ -435,7 +435,7 @@ export function mapFns(ir: IR, f: (i: number) => number): void {
   nodes(ir.roots);
   for (const t of ir.templates) if (once(t)) { nodes(t.nodes); m(t, 'key', 'find', 'make'); }
   if (ir.lm) ir.lm = ir.lm.map(f);
-  for (const a of ir.actions) if (once(a)) { m(a, 'u', 'body', 'optimistic', 'then', 'catch', 'confirm'); url(a.url); call(a.call); }
+  for (const a of ir.actions) if (once(a)) { m(a, 'u', 'when', 'body', 'optimistic', 'then', 'catch', 'confirm'); url(a.url); call(a.call); }
   if (once(ir.si)) m(ir.si, 'f');
 }
 
@@ -550,7 +550,7 @@ export function validateIR(ir: unknown, fnCount: number): string[] {
       if (a.url?.length) errs.push(`${at}: a call action has no url`);
     } else if (a.u != null) fn(a.u, `${at}.u`, false);
     else url(a.url, `${at}.url`);
-    for (const k of ['body', 'optimistic', 'then', 'catch', 'confirm'] as const) fn(a[k], `${at}.${k}`);
+    for (const k of ['when', 'body', 'optimistic', 'then', 'catch', 'confirm'] as const) fn(a[k], `${at}.${k}`);
     for (const d of a.w ?? []) if (bad(d)) errs.push(`${at}: bad path`);
   });
   if (o.si) fn(o.si.f, 'si.f');

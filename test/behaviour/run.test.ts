@@ -330,6 +330,16 @@ describe('run() in sinter check', () => {
 });
 
 describe('data-sn-when: an action starts only where it holds', () => {
+  // sinter-alloy: in a built page (its functions renumbered, `compactTables`) `when` named another function, so nothing was sent
+  test('as a built page: on a component\'s tag, reading the trigger\'s event', async () => {
+    const requests = mockRequests({ 'POST /api/pick': {} });
+    const { root, settle } = await render(`<div data-sn-state="{ ok: true }">
+      <x-pick data-sn-post="/api/pick" data-sn-trigger="pick" data-sn-when="ok && $event.detail > 0" data-sn-body="{ n: $event.detail }"></x-pick></div>`,
+      { dev: false, requests, components: { 'x-pick': `<template data-sn-props="" data-sn-emits="{ pick: number }"><div><button data-sn-on-click="emit('pick', 0)">0</button><button data-sn-on-click="emit('pick', 1)">1</button></div></template>` } });
+    for (const b of root.querySelectorAll('button')) { b.click(); await settle(); }
+    expect(requests.calls.map((c) => [c.url, c.body])).toEqual([['/api/pick', { n: 1 }]]);
+  });
+
   test('run(), a click and a debounced trigger: nothing is sent, nothing is asked, no optimistic change while it is false', async () => {
     const asked: string[] = [];
     configure({ confirm: (q) => { asked.push(String(q)); return true; } });
