@@ -6991,6 +6991,9 @@ class Compiler {
       else this.objectBinding(el, node, scope, 'prop');
     }
     if (has('model') && use) this.componentModel(use, node, scope);
+    // a component that emits `change`, used without a model: its root marks the event as its own, so the model of a
+    // component around it does not take it as it bubbles on (docs/components.md, Custom inputs)
+    else if (use?.emits?.some((m) => m.name === 'change')) node.b.push(this.binding({ k: 'on', n: 'change', f: this.fn('($) => { if ($.$event instanceof CustomEvent) $.$event.snOwned = true; }') }));
     // with `data-sn-debounce` and no action, the model writes once the field pauses (below)
     else if (has('model')) this.model(el, node, scope, get('persist'), (duration(get('model-debounce') ?? '', 'ms') ?? 0) > 0);
     else if (has('persist') && !has('state')) this.report(el, 'data-sn-persist', 'SN102', '`data-sn-persist` needs `data-sn-model` or `data-sn-state` on the same element', 0);
@@ -7078,7 +7081,8 @@ class Compiler {
   /**
    * `data-sn-model` on a component: the `value` prop (see `componentScope`) and a handler for its
    * `change` event that writes the detail back. Only the component's own event writes: a native
-   * `change` bubbling from a control inside it is not a `CustomEvent`.
+   * `change` bubbling from a control inside it is not a `CustomEvent`, and a component's `change` from inside it
+   * is marked by that component's root first (`snOwned`).
    */
   componentModel(use: Use, node: NodeDef, scope: Scope) {
     const host = use.host;
@@ -7095,7 +7099,8 @@ class Compiler {
     // a component's change pushes a history entry, as a select's does
     const h = this.expr(host, 'data-sn-model', scope, { mode: 'handler', magic: ['$event'], urlKind: 4 }, `${src} = $event.detail`);
     if (!h.ok) return;
-    const f = this.fn(`($) => { if ($.$event instanceof CustomEvent) (${h.code})($); }`, { el: host, attr: 'data-sn-model', shift: 0 });
+    // the first component root the event reaches marks it (`snOwned`): one bubbling up from a component inside is not this one's
+    const f = this.fn(`($) => { if ($.$event instanceof CustomEvent && !$.$event.snOwned) { $.$event.snOwned = true; (${h.code})($); } }`, { el: host, attr: 'data-sn-model', shift: 0 });
     node.b.push(this.binding({ k: 'on', n: 'change', f, w: h.writes }));
   }
 
@@ -14180,7 +14185,7 @@ class Compiler {
   markLowPriority() {
     const codes: string[] = [];
     const fn = (i: number | null | undefined) => { if (i != null) codes.push(this.fns[i]!); };
-    const action = (a: ActionDef) => { for (const x of a.url) if (typeof x === 'number') fn(x); fn(a.body); fn(a.optimistic); fn(a.then); fn(a.catch); fn(a.confirm); if (a.call) { fn(a.call.args); fn(a.call.run); } };
+    const action = (a: ActionDef) => { for (const x of a.url) if (typeof x === 'number') fn(x); fn(a.when); fn(a.body); fn(a.optimistic); fn(a.then); fn(a.catch); fn(a.confirm); if (a.call) { fn(a.call.args); fn(a.call.run); } };
     const node = (n: NodeDef) => { fn(n.state); for (const b of n.b) { fn(b.f); fn(b.a); if (b.k === 'on' && b.x != null) action(this.actions[b.x]!); } };
     for (const n of this.roots) if (!n.dl) node(n);
     for (const t of this.templates) if (!this.dlTemplates.has(t.id)) for (const n of t.nodes) if (!n.dl) node(n);

@@ -214,7 +214,7 @@ function fnOrder(ir: IR): number[] {
       f(n.state);
       for (const b of n.b) {
         f(b.a); if (b.k !== 'on' || b.x == null) f(b.f); if (b.s) { f(b.s.r); f(b.s.o); }
-        if (b.k === 'on' && b.x != null) { f(b.f); const a = ir.actions[b.x]; if (a) { f(a.body); f(a.optimistic); f(a.then); f(a.catch); f(a.confirm); f(a.call?.args); f(a.call?.run); } }
+        if (b.k === 'on' && b.x != null) { f(b.f); const a = ir.actions[b.x]; if (a) { f(a.when); f(a.body); f(a.optimistic); f(a.then); f(a.catch); f(a.confirm); f(a.call?.args); f(a.call?.run); } }
         for (const x of templatesOf(b)) tpl(x);
       }
     }

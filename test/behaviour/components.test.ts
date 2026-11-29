@@ -106,6 +106,23 @@ describe('markup-only components', () => {
     expect(root.querySelector('p')!.textContent).toBe('3');
   });
 
+  // sinter-alloy: a component's `change` from a component inside it bubbled to the outer model, which wrote its detail
+  test('data-sn-model on a component takes its own change, not one from a component inside it', async () => {
+    const INNER = `<template data-sn-props="{ k: string }" data-sn-emits="{ change: string }"><span><button data-sn-class="{ [k]: true }" data-sn-on-click="emit('change', k)"></button></span></template>`;
+    const OUTER = `<template data-sn-props="{ value: number }" data-sn-emits="{ change: number }"><div><button class="outer" data-sn-on-click="emit('change', 5)"></button><x-inner data-sn-with="{ k: 'inside' }"></x-inner><slot></slot></div></template>`;
+    const { root, flush } = await render(`<div data-sn-state="{ v: 1 }"><x-outer data-sn-model="v"><x-inner data-sn-with="{ k: 'filled' }"></x-inner></x-outer><p data-sn-text="String(v)"></p></div>`,
+      { components: { 'x-inner': INNER, 'x-outer': OUTER } });
+    const p = () => root.querySelector('p')!.textContent;
+    for (const k of ['inside', 'filled']) {
+      (root.querySelector(`button.${k}`) as HTMLElement).click();
+      await flush();
+      expect(p()).toBe('1');
+    }
+    (root.querySelector('button.outer') as HTMLElement).click();
+    await flush();
+    expect(p()).toBe('5');
+  });
+
   test('first paint: a component over embedded data and state renders before the page module', async () => {
     const { root } = await firstPaint(`<div data-sn-state="{ now: '--:--' }"><live-clock data-sn-with="{ time: now }"></live-clock></div>`,
       { components: { 'live-clock': '<template data-sn-props="{ time: string }"><time data-sn-text="time"></time></template>' } });
