@@ -13,6 +13,15 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 - Implementation details and benchmark figures go in the commit or the pull request. A speed-up or a size
   change is a Performance bullet with its headline number.
 
+## Unreleased
+
+### Fixed
+
+- A swap applies the next page's stylesheets (and its `<body>`/`<html>` attributes) before its content goes in. Before,
+  Chromium could style the new content without them when the focused element left the page (a menu's opener, which
+  closing a drawer on a link's tap focuses again), and an element with a transition then animated from that style: a
+  drawer the page's stylesheet keeps closed slid shut on arrival ([docs/navigation.md](docs/navigation.md#swaps)).
+
 ## 0.23.0 (2026-11-28)
 
 ### Breaking

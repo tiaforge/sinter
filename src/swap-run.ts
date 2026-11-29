@@ -394,18 +394,22 @@ export async function prepare(s: SwapState, i: Intent, signal?: AbortSignal): Pr
           for (const k of Object.getOwnPropertySymbols(el)) if (k.description?.startsWith('sinter.')) delete el[k];
         }
       } catch { /* not mounted */ }
-      // the new content goes in after the old, in this one task: nothing is painted in between, and a playing
-      // media element moved within a task does not pause
-      const body = document.body, old = [...body.childNodes], stay = new Set<Node>(kept.map(([o]) => o));
-      body.append(...[...doc.body.childNodes].map((n) => document.adoptNode(n)));
-      for (const [o, n] of kept) keepAt(o, n);
-      for (const n of old) if (!stay.has(n)) n.remove();
+      // the next page's stylesheets and the body's and <html>'s own attributes first: the steps below can make the
+      // browser style the page (Chromium does when the focused element is removed, a menu's opener), and the new
+      // content's first style is its before-change style, from which its transitions start (a drawer that slides
+      // shut on arrival, styled before the sheet that closes it applied)
       head.done();
-      // the body's and <html>'s own attributes
+      const body = document.body;
       for (const [from, to] of [[doc.body, body], [doc.documentElement, document.documentElement]] as const) {
         for (const a of [...to.attributes]) if (!from.hasAttribute(a.name)) to.removeAttribute(a.name);
         for (const a of from.attributes) to.setAttribute(a.name, a.value);
       }
+      // the new content goes in after the old, in this one task: nothing is painted in between, and a playing
+      // media element moved within a task does not pause
+      const old = [...body.childNodes], stay = new Set<Node>(kept.map(([o]) => o));
+      body.append(...[...doc.body.childNodes].map((n) => document.adoptNode(n)));
+      for (const [o, n] of kept) keepAt(o, n);
+      for (const n of old) if (!stay.has(n)) n.remove();
       s.shown = final.pathname;
       s.kept = page!.kept;
       // the top, as after a load, or the entry's position; then a link's `#hash` target, if the page has it

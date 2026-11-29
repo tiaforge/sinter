@@ -1,1 +1,3 @@
 body { --page: b; outline: 3px solid rgb(255, 0, 0); }
+/* a drawer that slides: shown first without this sheet, it would slide in from where it was */
+#drawer { translate: -100% 0; transition: translate 0.5s; }

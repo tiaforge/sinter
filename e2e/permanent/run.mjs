@@ -112,6 +112,8 @@ for (const name of browsers) {
       window.__bound = document.getElementById('bound'); window.__li = document.querySelector('#kept-list li'); window.__branch = document.getElementById('branch');
       // per-page app code: an event after each mount
       document.addEventListener('sn-page', (e) => (window.__pages ??= []).push(`${e.detail.kind} ${new URL(e.detail.to).pathname}`));
+      // B's drawer is styled by B's own stylesheet: a transition on it means it was styled before that sheet applied
+      document.addEventListener('transitionrun', (e) => { if (e.target.id === 'drawer') window.__drawer = (window.__drawer ?? 0) + 1; }, true);
     });
     await page.fill('#keep textarea', 'kept text');
     await page.evaluate(() => { document.getElementById('scroller').scrollTop = 120; });
@@ -167,6 +169,16 @@ for (const name of browsers) {
     await page.click('#to-b');
     await settle(() => location.pathname === '/b/' && document.title === 'B: Beta' && document.querySelectorAll('#items li').length === 3);
     check('and from it', await page.evaluate(read), { path: '/b/', marker: 1, kept: true, title: 'B: Beta', description: ['about beta'], robots: 1, items: 3, duplicateIds: [] });
+    // the focus on an element of the page left (a menu's opener, which closing the menu focuses again): removing it
+    // styles the page (Chromium), which must be with the next page's stylesheets already applied (B's drawer does
+    // not slide from where no sheet put it)
+    await page.click('#to-a');
+    await settle(() => location.pathname === '/' && document.title === 'A: Alpha');
+    await page.focus('#inc');
+    await page.evaluate(() => { window.__drawer = 0; document.getElementById('to-b').click(); });
+    await settle(() => location.pathname === '/b/' && document.title === 'B: Beta' && document.querySelectorAll('#items li').length === 3);
+    await page.waitForTimeout(100);
+    check('the next page is first styled with its stylesheets', await page.evaluate(() => ({ transitions: window.__drawer })), { transitions: 0 });
     check('one page load so far', { loads: [...loads] }, { loads: ['/'] });
 
     // the last click wins: a link to the page shown, while the swap to A is pending, swaps B in again
