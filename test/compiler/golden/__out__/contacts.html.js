@@ -31,7 +31,7 @@ const fns = [
   ($) => ($.$s0.draft),
   ($) => {$.$f.upsert("contacts", $.$result); $.$s0.draft = null; $.$f.closeDialog()
 },
-  ($) => {$.$f.emit('toast', $.$error.message)
+  ($) => {$.$f.emitAt(0)('toast', $.$error.message)
 },
   ($, v) => { $.$s0.draft.fn_name = v; },
   ($) => ($.$s0.draft.fn_name),

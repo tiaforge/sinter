@@ -674,8 +674,11 @@ const RETIRED: Record<string, string> = {
 };
 /** how many components a use is inside: the level of its tag's handlers' `emit()` (`emitAt`) and of its root's `change` mark */
 const useDepth = (u: { chain: string[] }) => u.chain.filter((c) => c !== '#').length;
-/** a `change` emitted on this root's tag by a handler of a use at this depth or outside it (`emitAt`): the caller's, not this component's */
-const tagEmit = (depth: number) => `e.snTag === $.$el && e.snAt <= ${depth}`;
+/**
+ * a `change` emitted by markup at this use's depth or outside it (`emitAt`): the caller's, not this component's. A
+ * handler on its tag, or the caller's slot content placed inside it (passed on through other slots, too)
+ */
+const callerEmit = (depth: number) => `e.snAt <= ${depth}`;
 /** `<sn-resource items>` (docs/proposals/vocabulary.md, step 20): reported on every kind of resource (fetched, `file:`, `content:`) */
 const ITEMS_RENAMED = '`items` is renamed to `select`: the path in the response where the data is, a list or one object: `<sn-resource name="people" src="/api/people" select="people" key="id">`';
 /** an action's expressions evaluated when it triggers, so they see `$event` */
@@ -5390,7 +5393,7 @@ class Compiler {
       }
       fills = { expr: inherit?.expr ?? null, own };
     }
-    const cs: ComponentScope = { name, outer, runtime, id: this.useIds, ...(fills ? { fills } : {}), ...(use.late || caller.component?.late ? { late: true } : {}), ...(use.emitsText === null ? { emits: null } : use.emits ? { emits: use.emits.map((m) => m.name) } : {}) };
+    const cs: ComponentScope = { name, outer, runtime, id: this.useIds, ...(use.layout ? {} : { level: useDepth(use) + 1 }), ...(fills ? { fills } : {}), ...(use.late || caller.component?.late ? { late: true } : {}), ...(use.emitsText === null ? { emits: null } : use.emits ? { emits: use.emits.map((m) => m.name) } : {}) };
     use.scope = cs;
     this.useById.set(this.useIds++, use);
     if (this.checking) {
@@ -7000,9 +7003,9 @@ class Compiler {
     else if (has('persist') && !has('state')) this.report(el, 'data-sn-persist', 'SN102', '`data-sn-persist` needs `data-sn-model` or `data-sn-state` on the same element', 0);
     // a component that emits `change`, used without a model: its root marks a `change` from inside it as its own
     // (`snOwned`), so the model of a component around it does not take it as it bubbles on. Not one a handler on
-    // this tag emits (`emitAt`): that is the caller's (docs/components.md, Custom inputs)
+    // this tag emits, nor the caller's slot content (`emitAt`): that is the caller's (docs/components.md, Custom inputs)
     if (!has('model') && use && !use.layout && use.emits?.some((m) => m.name === 'change')) {
-      node.b.push(this.binding({ k: 'on', n: 'change', f: this.fn(`($) => { const e = $.$event; if (e instanceof CustomEvent && !(${tagEmit(useDepth(use))})) e.snOwned ??= $.$el; }`) }));
+      node.b.push(this.binding({ k: 'on', n: 'change', f: this.fn(`($) => { const e = $.$event; if (e instanceof CustomEvent && !(${callerEmit(useDepth(use))})) e.snOwned ??= $.$el; }`) }));
     }
 
     const methods = METHODS.filter((m) => has(m));
@@ -7089,7 +7092,7 @@ class Compiler {
    * `data-sn-model` on a component: the `value` prop (see `componentScope`) and a handler for its
    * `change` event that writes the detail back. Only the component's own event writes: a native
    * `change` bubbling from a control inside it is not a `CustomEvent`, and a component's `change` from inside it
-   * is marked by that component's root first (`snOwned`); one a handler on that inner tag emits is the caller's (`emitAt`).
+   * is marked by that component's root first (`snOwned`); one a handler on that inner tag, or the slot content, emits is the caller's (`emitAt`).
    */
   componentModel(use: Use, node: NodeDef, scope: Scope) {
     const host = use.host;
@@ -7107,10 +7110,10 @@ class Compiler {
     const h = this.expr(host, 'data-sn-model', scope, { mode: 'handler', magic: ['$event'], urlKind: 4 }, `${src} = $event.detail`);
     if (!h.ok) return;
     // the first component root the event reaches marks it (`snOwned`): one marked by a component inside is not this
-    // one's, nor one a handler on this tag emitted (`emitAt`: the caller's). A root that is also an inner component's
+    // one's, nor one a handler on this tag or the caller's slot content emitted (`emitAt`: the caller's). A root that is also an inner component's
     // tag (a thin wrapper) takes the inner's, as the mark names this element, and what a handler on that inner tag
     // emits, as the handler's use is deeper than this one.
-    const f = this.fn(`($) => { const e = $.$event; if (e instanceof CustomEvent && !(${tagEmit(useDepth(use))}) && (!e.snOwned || e.snOwned === $.$el)) { e.snOwned = $.$el; (${h.code})($); } }`, { el: host, attr: 'data-sn-model', shift: 0 });
+    const f = this.fn(`($) => { const e = $.$event; if (e instanceof CustomEvent && !(${callerEmit(useDepth(use))}) && (!e.snOwned || e.snOwned === $.$el)) { e.snOwned = $.$el; (${h.code})($); } }`, { el: host, attr: 'data-sn-model', shift: 0 });
     node.b.push(this.binding({ k: 'on', n: 'change', f, w: h.writes }));
   }
 

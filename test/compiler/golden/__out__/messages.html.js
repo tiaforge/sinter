@@ -27,7 +27,7 @@ const fns = [
   ($) => ({account_id: $.m.account_id, mailbox: $.m.mailbox, uid: $.m.uid, flags: ['\\Flagged'], set: !$.m.is_flagged}),
   ($) => {$.$f.merge(["messages"], $.m, {is_flagged: !$.m.is_flagged})
 },
-  ($) => {$.$f.emit('toast', $.$error.message)
+  ($) => {$.$f.emitAt(0)('toast', $.$error.message)
 },
   ($) => (!$.$r.messages.length),
   ($) => ($.$r.messages.length),
