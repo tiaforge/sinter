@@ -15,10 +15,10 @@
 <body data-sn-state="{ armed: false }" data-sn-on-sn-error="armed = false">
   <app-header data-sn-with="{ armed }" data-sn-on-arm="armed = true"></app-header>
 
-  <main data-layout="center" data-gap="lg" data-pad="lg" style="--tm-measure: 48rem">
+  <main data-tm-layout="center" data-tm-gap="lg" data-tm-pad="lg" style="--tm-measure: 48rem">
     <slot></slot>
   </main>
 
-  <div data-toasts role="status"></div>
+  <div data-tm-toasts role="status"></div>
 </body>
 </html>

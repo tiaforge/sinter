@@ -7,10 +7,10 @@
 svg.graph { display: block; inline-size: 100%; block-size: auto; overflow: hidden; }
 svg.graph .line { fill: none; stroke: var(--tm-accent); stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 svg.graph .fill { fill: var(--tm-accent); opacity: 0.15; }
-svg.graph[data-tone='warning'] .line { stroke: var(--tm-warning); }
-svg.graph[data-tone='danger'] .line { stroke: var(--tm-danger); }
-svg.graph[data-tone='warning'] .fill { fill: var(--tm-warning); }
-svg.graph[data-tone='danger'] .fill { fill: var(--tm-danger); }
+svg.graph[data-tm-tone='warning'] .line { stroke: var(--tm-warning); }
+svg.graph[data-tm-tone='danger'] .line { stroke: var(--tm-danger); }
+svg.graph[data-tm-tone='warning'] .fill { fill: var(--tm-warning); }
+svg.graph[data-tm-tone='danger'] .fill { fill: var(--tm-danger); }
 article[data-paused] { opacity: 0.55; }
 .big { white-space: nowrap; font-size: var(--tm-text-xl); font-weight: 600; font-variant-numeric: tabular-nums; }
 .num { font-variant-numeric: tabular-nums; }

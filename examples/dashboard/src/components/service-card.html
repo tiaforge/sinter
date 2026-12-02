@@ -1,18 +1,18 @@
 <!-- One service: its sparkline and newest numbers, from its samples. The `actions` slot is filled by the page,
      in the page's scope, so the Pause button is the page's: components do not change their props. -->
 <template data-sn-props="{ service: Service; samples: Sample[] }">
-  <article data-layout="stack" data-gap="sm" data-sn-let="{ last: samples[samples.length - 1] }"
+  <article data-tm-layout="stack" data-tm-gap="sm" data-sn-let="{ last: samples[samples.length - 1] }"
            data-sn-attr="{ 'data-paused': service.paused }">
-    <header data-layout="row" data-gap="sm">
-      <h2 data-grow data-sn-text="service.name"></h2>
-      <span data-badge data-sn-text="service.paused ? 'paused' : last?.status"
-            data-sn-attr="{ 'data-tone': tone(service.paused, last?.status) }"></span>
+    <header data-tm-layout="row" data-tm-gap="sm">
+      <h2 data-tm-grow data-sn-text="service.name"></h2>
+      <span data-tm-badge data-sn-text="service.paused ? 'paused' : last?.status"
+            data-sn-attr="{ 'data-tm-tone': tone(service.paused, last?.status) }"></span>
     </header>
     <spark-line data-sn-with="{ values: rates(samples), at: last?.tick ?? null, width: 120, height: 36, label: service.name + ' requests per second', tone: graphTone(service.paused, last?.status) }"></spark-line>
-    <dl data-layout="row" data-gap="md" class="num">
-      <div><dt data-muted>req/s</dt><dd data-sn-text="last?.rps"></dd></div>
-      <div><dt data-muted>latency</dt><dd data-sn-text="last?.latencyMs + ' ms'"></dd></div>
-      <div><dt data-muted>errors</dt><dd data-sn-text="percent(last?.errorRate)"></dd></div>
+    <dl data-tm-layout="row" data-tm-gap="md" class="num">
+      <div><dt data-tm-muted>req/s</dt><dd data-sn-text="last?.rps"></dd></div>
+      <div><dt data-tm-muted>latency</dt><dd data-sn-text="last?.latencyMs + ' ms'"></dd></div>
+      <div><dt data-tm-muted>errors</dt><dd data-sn-text="percent(last?.errorRate)"></dd></div>
     </dl>
     <slot name="actions"></slot>
   </article>

@@ -2,12 +2,12 @@
      state and emits `arm` when the next change is set to fail; the layout writes its state.
      data-theme="dark": a dark band on a light page is one attribute. -->
 <template data-sn-props="{ armed: boolean }" data-sn-emits="{ arm: null }">
-  <header data-theme="dark" data-pad="sm">
-    <div data-layout="center" style="--tm-measure: 48rem">
-      <div data-layout="row" data-gap="sm" data-justify="between">
-        <a href="/" data-icon="circle-check"><strong>Tasks</strong></a>
+  <header data-tm-theme="dark" data-tm-pad="sm">
+    <div data-tm-layout="center" style="--tm-measure: 48rem">
+      <div data-tm-layout="row" data-tm-gap="sm" data-tm-justify="between">
+        <a href="/" data-tm-icon="circle-check"><strong>Tasks</strong></a>
         <!-- a plain POST action; the next failed change resets `armed` (data-sn-on-sn-error on the layout's <body>) -->
-        <button data-variant="outline" data-size="sm" data-icon="triangle-alert"
+        <button data-tm-variant="outline" data-tm-size="sm" data-tm-icon="triangle-alert"
                 data-sn-post="/api/fail-next" data-sn-then="emit('arm', null)"
                 data-sn-attr="{'aria-pressed': armed ? 'true' : 'false'}">Fail next change</button>
       </div>

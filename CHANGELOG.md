@@ -15,6 +15,15 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ## Unreleased
 
+### Changed
+
+- The field errors sinter inserts after a control (`<small data-sn-error>`) carry `data-tm-tone="danger"`, temper
+  0.5's name for `data-tone`, which temper 0.5 no longer styles. With temper before 0.5, style them yourself
+  (`[data-sn-error] { color: … }`) or upgrade temper ([docs/actions.md](docs/actions.md#forms-and-validation-errors)).
+- `npm create sinter` starts on temper 0.5: its markup, styles and toast use the `data-tm-*` attributes. A project
+  made from an earlier starter moves with `npx temper check --fix .` (an attribute in a `data-sn-attr` object,
+  such as `'data-tone'`, and a `dataset` in a script, by hand).
+
 ### Fixed
 
 - A swap applies the next page's stylesheets (and its `<body>`/`<html>` attributes) before its content goes in, and

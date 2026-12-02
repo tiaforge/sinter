@@ -11,6 +11,6 @@
 
 
 /* The task list's frame is around its rows: with none, its empty state is a muted line, and while it loads, nothing. */
-[data-list]:not(:has(> li)) { display: none; }
-[data-list]:has(> [data-muted]) { border: 0; background: none; }
-[data-list] > [data-muted] { padding: 0; }
+[data-tm-list]:not(:has(> li)) { display: none; }
+[data-tm-list]:has(> [data-tm-muted]) { border: 0; background: none; }
+[data-tm-list] > [data-tm-muted] { padding: 0; }

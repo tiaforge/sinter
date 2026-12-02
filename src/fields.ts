@@ -34,7 +34,7 @@ function mark(form: HTMLFormElement, name: string, c: HTMLElement[], text: strin
     m = doc.createElement('small');
     m.id = `sn-error-${++ids}`;
     m.dataset.snError = name;
-    m.dataset.tone = 'danger';
+    m.dataset.tmTone = 'danger';
     c.at(-1)!.after(m);
     x.setAttribute('aria-errormessage', m.id);
     x.setAttribute('aria-describedby', d ? `${d} ${m.id}` : m.id);

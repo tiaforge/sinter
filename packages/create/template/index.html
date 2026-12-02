@@ -13,21 +13,21 @@
     <sn-event name="task_removed" resource="tasks" op="remove" type="TaskRemoved"></sn-event>
   </sn-sync>
 
-  <div data-layout="row" data-gap="sm">
-    <h1 data-grow>Tasks</h1>
-    <button commandfor="new-task" command="show-modal" data-icon="plus">New task <kbd>N</kbd></button>
+  <div data-tm-layout="row" data-tm-gap="sm">
+    <h1 data-tm-grow>Tasks</h1>
+    <button commandfor="new-task" command="show-modal" data-tm-icon="plus">New task <kbd>N</kbd></button>
   </div>
 
   <!-- split: the chart beside the list, above it on a phone -->
-  <div data-layout="split" data-gap="lg" style="--tm-split: 9rem">
+  <div data-tm-layout="split" data-tm-gap="lg" style="--tm-split: 9rem">
     <!-- A component with a script: the tasks in through props, the filter back out through its event. -->
     <aside>
       <task-chart data-sn-with="{ tasks, show }" data-sn-on-pick="show = $event.detail"></task-chart>
     </aside>
 
-    <section data-layout="stack" data-gap="md" data-sn-let="{ shown: visible(tasks, q, show) }">
-      <div data-layout="row" data-gap="sm">
-        <input type="search" data-grow placeholder="Search" aria-label="Search tasks" data-sn-model="q">
+    <section data-tm-layout="stack" data-tm-gap="md" data-sn-let="{ shown: visible(tasks, q, show) }">
+      <div data-tm-layout="row" data-tm-gap="sm">
+        <input type="search" data-tm-grow placeholder="Search" aria-label="Search tasks" data-sn-model="q">
         <select aria-label="Show" data-sn-model="show" data-sn-persist="task-filter">
           <option value="all">All</option>
           <option value="open">Open</option>
@@ -38,32 +38,32 @@
       <!-- A busy line: temper gives it a spinner and shows it only after --tm-busy-delay (200ms). -->
       <p data-sn-show="$meta.tasks.loading && !tasks.length" aria-busy="true">Loading…</p>
 
-      <ul data-list>
+      <ul data-tm-list>
         <template data-sn-for="t in shown">
-          <li data-layout="row" data-gap="sm" data-wrap="none">
+          <li data-tm-layout="row" data-tm-gap="sm" data-tm-wrap="none">
             <!-- Optimistic: ticks at once, rolls back if the server refuses. -->
             <input type="checkbox" aria-label="Done"
                    data-sn-patch="/api/tasks/{t.id}" data-sn-body="{ done: !t.done }"
                    data-sn-optimistic="merge(t, { done: !t.done })"
                    data-sn-attr="{ checked: t.done }">
             <!-- The title morphs into the heading of the task's page (view transition). -->
-            <div data-grow data-layout="stack" data-gap="none">
-              <a data-truncate data-sn-href="/task/?id={t.id}"
+            <div data-tm-grow data-tm-layout="stack" data-tm-gap="none">
+              <a data-tm-truncate data-sn-href="/task/?id={t.id}"
                  data-sn-transition="'task-' + t.id" data-sn-text="t.title"></a>
-              <small data-muted data-sn-text="relative(t.createdAt)"></small>
+              <small data-tm-muted data-sn-text="relative(t.createdAt)"></small>
             </div>
-            <button data-icon="trash-2" data-variant="ghost" data-size="sm" data-tone="danger" aria-label="Delete task"
+            <button data-tm-icon="trash-2" data-tm-variant="ghost" data-tm-size="sm" data-tm-tone="danger" aria-label="Delete task"
                     data-sn-delete="/api/tasks/{t.id}" data-sn-optimistic="remove(t)"></button>
           </li>
         </template>
         <!-- The empty state: shown once the tasks have loaded and none is shown (not while they load). -->
-        <template data-sn-else><li data-muted>No tasks here.</li></template>
+        <template data-sn-else><li data-tm-muted>No tasks here.</li></template>
       </ul>
     </section>
   </div>
 
   <dialog id="new-task" closedby="any">
-    <form data-layout="stack" data-gap="md" data-sn-post="/api/tasks" data-sn-body="draft"
+    <form data-tm-layout="stack" data-tm-gap="md" data-sn-post="/api/tasks" data-sn-body="draft"
           data-sn-then="upsert(tasks, $result); draft = { title: '' }; closeDialog()">
       <header>
         <h2>New task</h2>
@@ -72,7 +72,7 @@
       <!-- `name`: a 422 with { errors: { title: … } } marks this field and shows the message after it. -->
       <label>Title <input name="title" data-sn-model="draft.title" required autofocus></label>
       <footer>
-        <button type="button" commandfor="new-task" command="close" data-variant="ghost">Cancel</button>
+        <button type="button" commandfor="new-task" command="close" data-tm-variant="ghost">Cancel</button>
         <button>Add task</button>
       </footer>
     </form>

@@ -40,7 +40,7 @@ Both libraries check the markup at build time. Make these typos in `index.html` 
 | --- | --- |
 | `t.title` → `t.titel` | `SN208 Property 'titel' does not exist on type 'Task'. Did you mean 'title'?` |
 | `visible(tasks, q, show)` → `visible(tasks, qq, show)` | ``SN201 `qq` is not defined here. Did you mean `q`?`` |
-| `data-variant="ghost"` → `data-variant="danger"` on the delete button | `TM101 data-variant="danger" is not valid. Did you mean data-tone="danger"?` |
+| `data-tm-variant="ghost"` → `data-tm-variant="danger"` on the delete button | `TM101 data-tm-variant="danger" is not valid. Did you mean data-tm-tone="danger"?` |
 
 sinter runs in strict mode (`strict: true` in `vite.config.js`): its warnings fail the build and
 `npm run check` too, and the dev server prints the browser's runtime warnings in the terminal.

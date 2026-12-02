@@ -8,8 +8,8 @@
     <sn-event name="service_updated" resource="services" op="upsert" value="$event.service" type="ServiceEvent"></sn-event>
   </sn-sync>
 
-  <span slot="status" data-badge data-sn-text="{ connecting: 'Connecting…', open: 'Live', retrying: 'Reconnecting…' }[$meta.samples.live]"
-        data-sn-attr="{ 'data-tone': $meta.samples.live === 'open' ? 'success' : 'warning' }"></span>
+  <span slot="status" data-tm-badge data-sn-text="{ connecting: 'Connecting…', open: 'Live', retrying: 'Reconnecting…' }[$meta.samples.live]"
+        data-sn-attr="{ 'data-tm-tone': $meta.samples.live === 'open' ? 'success' : 'warning' }"></span>
 
   <h1>Latency</h1>
   <table class="num">

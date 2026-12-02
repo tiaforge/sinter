@@ -11,7 +11,7 @@
   `npx sinter render page.html --api mocks.json` (`--help` for the steps: click, input,
   select, back, …) before writing browser scripts. A browser is only needed for layout and
   browser-specific behaviour.
-- Styling: temper (`data-variant`, `data-tone`, `data-layout`, … with fixed values; no classes for
+- Styling: temper (`data-tm-variant`, `data-tm-tone`, `data-tm-layout`, … with fixed values; no classes for
   looks, no margins). Read `node_modules/@tiaforge-ui/temper/llms.txt` before editing markup, and
   `llms-full.txt` before building whole pages.
 - Shared page markup (head, header, frame, toasts) is a layout: `src/layouts/app-layout.html`. Each page is only the
