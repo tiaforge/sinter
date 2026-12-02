@@ -122,6 +122,12 @@ export interface ComponentScope {
   id?: number;
   /** the events `data-sn-emits` declares; null: it declares none; absent: a type the compiler cannot list */
   emits?: string[] | null;
+  /**
+   * how many components its markup is in, itself included: the level its `emit()` marks an event with (`emitAt`; the
+   * page's and a layout's markup: 0), so a component its slot content is placed in does not take the event as its own
+   * (compile.ts `callerEmit`)
+   */
+  level?: number;
   /** names the caller's scope has at the use: reading one is an error that names the prop to add */
   outer: Set<string>;
   /**
@@ -798,7 +804,10 @@ export function analyze(src: string, scope: Scope, page: PageInfo, opts: ExprOpt
       case 'resource': return `$.$r.${name}`;
       case 'magic': return `$.${name}`;
       case 'const': return res.code;
-      case 'store': return name === 'emit' && opts.onTag !== undefined ? `$.$f.emitAt(${opts.onTag})` : `$.$f.${name}`;
+      case 'store': {
+        // `emit()` is marked with the level of the markup it is written in (the page's, a layout's: 0)
+        return name === 'emit' ? `$.$f.emitAt(${opts.onTag ?? scope.component?.level ?? 0})` : `$.$f.${name}`;
+      }
       case 'payload': return '$.$p';
       case 'ns': return name;
     }

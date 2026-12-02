@@ -441,9 +441,8 @@ the inner tag (or an action's `data-sn-then` there), which is the outer componen
 `data-sn-on-change="emit('change', …)"`, hears its own event again: guard it
 (`!$event.detail.done && emit('change', { ...$event.detail, done: true })`), or it repeats until the stack
 overflows. A component whose root is another component's tag (a thin wrapper) takes that one's `change` as its
-own, and what a handler on that tag emits. A component's own `emit('change', …)` written inside the slot content of
-a modelled component it uses is, for now, taken by that component's model: emit another name there. It binds
-state, never a resource, as on `<input>`.
+own, and what a handler on that tag emits. An `emit('change', …)` a component (or the page) writes in the slot
+content of a component it uses is its own too, not that component's. It binds state, never a resource, as on `<input>`.
 
 ## A script
 

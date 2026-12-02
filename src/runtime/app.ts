@@ -900,12 +900,11 @@ export function mount(root: Document | Element, o: MountOptions): App {
       // (hiding a hidden popover does nothing; only a site whose handlers call it keeps it, `F.POPOVER`)
       ...(F.POPOVER && { closePopover: (id?: string) => ((id ? byId(id, '[popover]') : el?.closest('[popover]')) as HTMLElement | null | undefined)?.hidePopover() }),
       ...(F.FN_EMIT && {
-        emit: (n: string, detail?: unknown) => el?.dispatchEvent(new CustomEvent(n, { detail, bubbles: true, cancelable: true })),
-        // `emit()` in a handler on a component's tag, of a use `k` components deep: the caller's event, marked so that
-        // component's root does not take it as its own (compile.ts `tagEmit`)
+        // `emit()` in markup `k` components deep (0: the page's or a layout's; or in a handler on a tag there): marked with its
+        // level, so a component its slot content is placed in, or whose tag it is on, does not take it as its own (compile.ts `callerEmit`)
         emitAt: (k: number) => (n: string, detail?: unknown) => {
           if (!el) return;
-          const e = Object.assign(new CustomEvent(n, { detail, bubbles: true, cancelable: true }), { snTag: el, snAt: k });
+          const e = Object.assign(new CustomEvent(n, { detail, bubbles: true, cancelable: true }), { snAt: k });
           return el.dispatchEvent(e);
         },
       }),

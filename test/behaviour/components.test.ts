@@ -181,6 +181,39 @@ describe('markup-only components', () => {
       expect([r.v(), r.root.querySelector('i')!.textContent]).toEqual(['1', 'm']);
     });
 
+    // the outer component's own emit, written in the slot content of a modelled component it uses: the outer's change
+    const BOX = `<template data-sn-props="{ value: string }" data-sn-emits="{ change: string }"><section><button class="box" data-sn-on-click="emit('change', 'box')"></button><slot></slot></section></template>`;
+    const PASS = `<template data-sn-props="" data-sn-emits="{ change: string }"><article><slot></slot></article></template>`;
+
+    test('the outer component\'s emit in the slot content of a modelled inner is the outer\'s', async () => {
+      const r = await page(OUTER(`<x-box data-sn-model="w"><button class="slotted" data-sn-on-click="emit('change', 'outer:' + w)"></button></x-box>`), { 'x-box': BOX });
+      await r.click('button.slotted');
+      expect([r.v(), r.root.querySelector('i')!.textContent]).toEqual(['outer:w0', 'w0']);
+      await r.click('button.box');
+      expect([r.v(), r.root.querySelector('i')!.textContent]).toEqual(['outer:w0', 'box']);
+    });
+
+    test('so too through a slot passed on, and in a list in the slot content', async () => {
+      const box = `<template data-sn-props="{ value: string }" data-sn-emits="{ change: string }"><section><x-pass><slot></slot></x-pass></section></template>`;
+      const r = await page(OUTER(`<x-box data-sn-model="w"><template data-sn-for="q in ['a', 'b']"><button data-sn-class="{ [q]: true }" data-sn-on-click="emit('change', q)"></button></template></x-box>`), { 'x-box': box, 'x-pass': PASS });
+      await r.click('button.b');
+      expect([r.v(), r.root.querySelector('i')!.textContent]).toEqual(['b', 'w0']);
+    });
+
+    test('a component\'s emit in the slot content of an unmodelled inner that emits change is still its own', async () => {
+      const r = await page(OUTER(`<x-pass><button class="slotted" data-sn-on-click="emit('change', 'outer')"></button></x-pass>`), { 'x-pass': PASS });
+      await r.click('button.slotted');
+      expect(r.v()).toBe('outer');
+    });
+
+    test('the page\'s emit in the slot content of a modelled component is the page\'s', async () => {
+      const { root, flush } = await render(`<div data-sn-state="{ w: 'w0', log: '' }" data-sn-on-change="log = String($event.detail)"><x-box data-sn-model="w"><button class="slotted" data-sn-on-click="emit('change', 'page')"></button></x-box><i data-sn-text="w"></i><p data-sn-text="log"></p></div>`,
+        { components: { 'x-box': BOX } });
+      (root.querySelector('button.slotted') as HTMLElement).click();
+      await flush();
+      expect([root.querySelector('i')!.textContent, root.querySelector('p')!.textContent]).toEqual(['w0', 'page']);
+    });
+
     test('data-sn-persist on a component that emits change is still reported', () => {
       expect(compileErrors('<div data-sn-state="{ x: 1 }"><x-inner data-sn-with="{ k: \'a\' }" data-sn-persist="x"></x-inner></div>', { 'x-inner': INNER }).map((d) => d.code)).toEqual(['SN102']);
     });

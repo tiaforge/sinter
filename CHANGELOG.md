@@ -32,9 +32,8 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 - `data-sn-model` on a component takes only that component's own `change`: not one emitted by a component inside it
   (in its markup, a list or a slot), which bubbled up and wrote its detail into the outer model, as with two nested
   components that each have `data-sn-model`. An `emit('change', …)` in a handler (or an action's `data-sn-then` or
-  `-catch`) on an inner component's tag is the outer component's, and a component whose root is another component's
-  tag still takes that one's `change`. Not yet covered: a component's own `emit('change', …)` written in the slot
-  content of a modelled component it uses is taken by that component's model
+  `-catch`) on an inner component's tag, or in the slot content the outer component (or the page) passes to it, is
+  the outer component's (the page's), and a component whose root is another component's tag still takes that one's `change`
   ([docs/components.md](docs/components.md#custom-inputs-data-sn-model)).
 
 ## 0.23.0 (2026-11-28)
