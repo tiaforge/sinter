@@ -7092,7 +7092,8 @@ class Compiler {
    * `data-sn-model` on a component: the `value` prop (see `componentScope`) and a handler for its
    * `change` event that writes the detail back. Only the component's own event writes: a native
    * `change` bubbling from a control inside it is not a `CustomEvent`, and a component's `change` from inside it
-   * is marked by that component's root first (`snOwned`); one a handler on that inner tag, or the slot content, emits is the caller's (`emitAt`).
+   * is marked by that component's root first (`snOwned`); one a handler on that inner tag, or the slot content,
+   * emits is the caller's (`emitAt`).
    */
   componentModel(use: Use, node: NodeDef, scope: Scope) {
     const host = use.host;
@@ -7110,9 +7111,9 @@ class Compiler {
     const h = this.expr(host, 'data-sn-model', scope, { mode: 'handler', magic: ['$event'], urlKind: 4 }, `${src} = $event.detail`);
     if (!h.ok) return;
     // the first component root the event reaches marks it (`snOwned`): one marked by a component inside is not this
-    // one's, nor one a handler on this tag or the caller's slot content emitted (`emitAt`: the caller's). A root that is also an inner component's
-    // tag (a thin wrapper) takes the inner's, as the mark names this element, and what a handler on that inner tag
-    // emits, as the handler's use is deeper than this one.
+    // one's, nor one a handler on this tag or the caller's slot content emitted (`emitAt`: the caller's). A root that
+    // is also an inner component's tag (a thin wrapper) takes the inner's, as the mark names this element, and what a
+    // handler on that inner tag emits, as the handler's use is deeper than this one.
     const f = this.fn(`($) => { const e = $.$event; if (e instanceof CustomEvent && !(${callerEmit(useDepth(use))}) && (!e.snOwned || e.snOwned === $.$el)) { e.snOwned = $.$el; (${h.code})($); } }`, { el: host, attr: 'data-sn-model', shift: 0 });
     node.b.push(this.binding({ k: 'on', n: 'change', f, w: h.writes }));
   }
