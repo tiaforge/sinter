@@ -10,25 +10,25 @@
     <sn-event name="task_removed" resource="task" op="remove" when="$event.id === $url.id" type="TaskRemoved"></sn-event>
   </sn-sync>
 
-  <a href="/" data-icon="arrow-left" data-self="start">All tasks</a>
+  <a href="/" data-tm-icon="arrow-left" data-tm-self="start">All tasks</a>
   <!-- The same transition name as the link on the list: the title morphs into this heading. -->
   <h1 data-sn-transition="'task-' + $url.id" data-sn-text="task?.title"></h1>
 
   <template data-sn-if="task">
-    <article data-layout="stack" data-gap="md">
-      <div data-layout="row" data-gap="sm" data-justify="between">
-        <span data-badge data-sn-attr="{ 'data-tone': task.done ? 'success' : 'accent' }"
+    <article data-tm-layout="stack" data-tm-gap="md">
+      <div data-tm-layout="row" data-tm-gap="sm" data-tm-justify="between">
+        <span data-tm-badge data-sn-attr="{ 'data-tm-tone': task.done ? 'success' : 'accent' }"
               data-sn-text="task.done ? 'Done' : 'Open'"></span>
-        <small data-muted data-sn-text="'Created ' + date(task.createdAt, 'medium', 'short')"></small>
+        <small data-tm-muted data-sn-text="'Created ' + date(task.createdAt, 'medium', 'short')"></small>
       </div>
 
       <!-- Edit a copy; saving sends it, and the response updates `task`. -->
-      <form data-layout="stack" data-gap="md" data-sn-state="{ draft: { title: task.title, notes: task.notes } }"
+      <form data-tm-layout="stack" data-tm-gap="md" data-sn-state="{ draft: { title: task.title, notes: task.notes } }"
             data-sn-patch="/api/tasks/{task.id}" data-sn-body="draft">
         <label>Title <input name="title" data-sn-model="draft.title" required></label>
         <label>Notes <textarea rows="5" data-sn-model="draft.notes"></textarea></label>
         <footer>
-          <button type="button" data-variant="secondary"
+          <button type="button" data-tm-variant="secondary"
                   data-sn-patch="/api/tasks/{task.id}" data-sn-body="{ done: !task.done }"
                   data-sn-optimistic="merge(task, { done: !task.done })"
                   data-sn-text="task.done ? 'Reopen' : 'Mark done'"></button>
@@ -40,7 +40,7 @@
 
   <div role="status">
     <template data-sn-if="!task && ($meta.task.error || $meta.task.loadedAt)">
-      <div data-callout data-tone="warning">
+      <div data-tm-callout data-tm-tone="warning">
         <strong>This task is gone</strong>
         It was deleted, or the link is wrong. <a href="/">Back to all tasks</a>
       </div>

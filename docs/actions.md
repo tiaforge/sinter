@@ -123,7 +123,7 @@ use), sinter puts each message on the control with that name:
 
 - the control gets `aria-invalid="true"`;
 - the messages (joined with `; `) go into the element its `aria-errormessage` names, or into a
-  `<small data-sn-error="email" data-tone="danger">` inserted after the control;
+  `<small data-sn-error="email" data-tm-tone="danger">` inserted after the control;
 - the first invalid control gets focus;
 - editing a control clears its error, and sending the form again clears them all.
 

@@ -167,7 +167,7 @@ describe('the template builds', () => {
   test.each([
     ['t.title', 't.titel', /SN208[^\n]*Property 'titel' does not exist on type 'Task'. Did you mean 'title'\?/],
     ['visible(tasks, q, show)', 'visible(tasks, qq, show)', /SN201[^\n]*`qq` is not defined here. Did you mean `q`\?/],
-    ['data-icon="trash-2" data-variant="ghost"', 'data-icon="trash-2" data-variant="danger"', /TM101 data-variant="danger" is not valid. Did you mean data-tone="danger"\?/],
+    ['data-tm-icon="trash-2" data-tm-variant="ghost"', 'data-tm-icon="trash-2" data-tm-variant="danger"', /TM101 data-tm-variant="danger" is not valid. Did you mean data-tm-tone="danger"\?/],
   ])('the README\'s typo %s → %s fails the build', async (from, to, message) => {
     await expect(run([from, to])).rejects.toThrow(message);
   }, 60_000);
