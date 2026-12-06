@@ -814,3 +814,22 @@ added). The apps byte for byte as before. realworld's `article.html` gets past i
 into the first pass's own markup (prefold)`: the header's `class: active` (`active: nav == 'home'`), on page-level
 elements, which the old route writes before the layout because a page with a decision keeps its constant classes
 without the dry run (`collectConstants`).
+
+What realworld's `article.html` still needs, in order (each found by letting the one before it through, not built):
+
+1. **Its constant classes outside rows** (`constants written into the first pass's own markup (prefold)`: the header's
+   `class: active`). On a page with a decision `collectConstants` keeps a constant class or style without the dry run;
+   tried: the dry run for those outside rows too (rows keep the old rule), in `decideOnly` as well (`needsMarkup` only
+   where it finds a difference), with the minifier's white space counted (`dryMinify`: the copy, taken after `minify`,
+   minified again with the constants written) and the copy put back after each run (`snapTree`). Audit clean; suite
+   429 → 430, 7 pages move on to `a layout`; realworld's article changes its output (its classes written after the walk,
+   as on a page with no decision) and moves on to (2). Not kept: an output change with no gain until (2)-(4) are built.
+2. **`twin`** (`a decided branch changes \`twin\``): the flag for an action's element with an id or bound attributes
+   (`IR.tw`), which the article's actions set inside the template walked again. A boolean the route cannot take out;
+   recording which recorded template's walk set it (`fwCounting()`) would let the route compute it from the walks it keeps.
+3. **Actions** (`a decided branch adds to \`actions\``): numbered by position (`x` in the IR), so a block walked again
+   adds them at the end. Where it adds as many as its first walk did, they could be walked in their range (the later
+   ones set aside and put back after it).
+4. **The page's layout over the template's content** (`a layout`): refused for any walked block with elements. For a
+   template that stays only the decided `if` changes its content; refusing only where that content has an image or a
+   loop the space plan reads would let it through.
