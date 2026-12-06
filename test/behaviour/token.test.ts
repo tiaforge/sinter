@@ -83,6 +83,56 @@ describe('the token on requests', () => {
     expect(root.querySelector('li')!.textContent).toBe('anon');
   });
 
+  test('a 401 to a token replaced meanwhile keeps the new one: the load is sent again with it', async () => {
+    // a sign-in stores `fresh` while a load sent with the expired `stale` is on its way; its 401 comes after
+    const storage = withToken('stale');
+    const answer = (c: { headers: Record<string, string> }, body: unknown) => {
+      if (c.headers.authorization !== 'Token stale') return body;
+      storage.setItem('jwt', 'fresh');
+      return { status: 401, body: {} };
+    };
+    const requests = mockRequests({
+      'GET /api/user': (c) => answer(c, { user: { username: 'ada' } }),
+      'GET /api/articles': (c) => answer(c, { articles: [{ slug: 'mine' }] }),
+    });
+    const { root, settle } = await render(PAGE, { requests, apis: api(), storage });
+    await settle();
+    expect(storage.getItem('jwt')).toBe('fresh');
+    expect(root.querySelector('#who')!.textContent).toBe('ada');
+    expect(root.querySelector('li')!.textContent).toBe('mine');
+    expect(requests.calls.filter((c) => c.path === '/api/user').map((c) => c.headers.authorization)).toEqual(['Token stale', 'Token fresh']);
+  });
+
+  test('an action\'s 401 to a token replaced meanwhile is sent again with the new one, and stays on the page', async () => {
+    const storage = withToken('stale');
+    const requests = mockRequests({
+      'POST /api/articles/a/favorite': (c) => {
+        if (c.headers.authorization !== 'Token stale') return {};
+        storage.setItem('jwt', 'fresh');
+        return { status: 401, body: {} };
+      },
+    });
+    const r = await render(`<button data-sn-post="/articles/{'a'}/favorite">fav</button>`, { requests, apis: api(), storage, url: 'http://localhost/article/a' });
+    r.root.querySelector('button')!.click();
+    await r.settle();
+    expect(r.navigations).toEqual([]);
+    expect(storage.getItem('jwt')).toBe('fresh');
+    expect(requests.calls.map((c) => c.headers.authorization)).toEqual(['Token stale', 'Token fresh']);
+  });
+
+  test('a 401 to the new token too clears it: sent again once, not more', async () => {
+    const storage = withToken('stale');
+    const requests = mockRequests({
+      'GET /api/user': (c) => { if (c.headers.authorization === 'Token stale') storage.setItem('jwt', 'fresh'); return { status: 401, body: {} }; },
+      'GET /api/articles': { articles: [] },
+    });
+    const { root, settle } = await render(PAGE, { requests, apis: api(), storage });
+    await settle();
+    expect(storage.getItem('jwt')).toBeNull();
+    expect(root.querySelector('#who')!.textContent).toBe('guest');
+    expect(requests.calls.filter((c) => c.path === '/api/user').map((c) => c.headers.authorization)).toEqual(['Token stale', 'Token fresh']);
+  });
+
   test('an action\'s 401 that nothing shows goes to the sign-in page, with the return URL, signed in or out', async () => {
     const requests = mockRequests({ 'POST /api/articles/a/favorite': { status: 401, body: {} } });
     const page = `<button data-sn-post="/articles/{'a'}/favorite">fav</button>`;

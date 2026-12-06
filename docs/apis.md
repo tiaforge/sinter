@@ -187,6 +187,8 @@ What happens:
 - **401.** A 401 from the API clears the token (and the page-load cache, as on any 401). A resource that needs it then
   reads as signed out; one that does not is sent again without it (the anonymous answer). An action's 401 that
   nothing shows (no `data-sn-catch`, a form that does not read `$error`) goes to `signIn`.
+  A 401 clears only the token the request was sent with. If a newer one was stored while the request was on its
+  way (a sign-in finished meanwhile), that one stays, and the request is sent once more with it.
 - **`signOut()`.** The store function (and the export, for app code) removes every API's token with what sinter
   stored, and the page's resources of those APIs load again, signed out (in an app without a token it does nothing). `data-sn-on-click="signOut(); navigate('/')"`.
 

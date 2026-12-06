@@ -79,13 +79,21 @@ const hooks: TokenHooks = {
     const t = a.t!, path = pathOf(a, url, env.href()), need = needs(t, method, path), v = read(t, env);
     // signed out: a GET that needs the token is not sent (its resource reads as signed out)
     if (v == null && need) throw new SinterError(401, null, 'signed out: no token is stored');
-    if (v != null) headers.has(t.h) || headers.set(t.h, t.p + v);
+    // (a header the request set itself is kept: `own`, the stored token's)
+    const own = v != null && !headers.has(t.h);
+    if (own) headers.set(t.h, t.p + v);
+    // the stored token as this request was sent
+    let sent = v;
     let res = await go();
-    if (res.status == 401 && v != null) {
-      // the token is no good: gone, and with it what was loaded with it
-      write(t, env, null);
+    // a 401 to a token that another request replaced meanwhile (a sign-in while this one was slow) is not the new
+    // one's: sent again, once, with it; cleared is only the token the 401 answered
+    const now = own && res.status == 401 ? read(t, env) : null;
+    if (now != null && now != sent) { sent = now; headers.set(t.h, t.p + now); res = await go(); }
+    if (res.status == 401 && sent != null) {
+      // the token is no good: gone, and with it what was loaded with it (unless it changed again meanwhile)
+      if (read(t, env) == sent) write(t, env, null);
       // a load that works without one: the anonymous answer
-      if (!need && method == 'GET') { headers.delete(t.h); res = await go(); }
+      if (!need && method == 'GET' && read(t, env) == null) { headers.delete(t.h); res = await go(); }
     } else if (res.ok && t.f) {
       const at = t.f[match(Object.keys(t.f), method, path) ?? ''];
       let x: unknown;
