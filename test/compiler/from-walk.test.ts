@@ -122,6 +122,19 @@ describe('the second pass from the first pass\'s walk', () => {
     expect(r.on.html).toBe(r.off.html);
   });
 
+  test('constant classes and styles in rendered rows (`prefold`): painted by the renderer, the rows minified again with them', () => {
+    // (`.wide` makes a row a grid, whose white space renders nothing; `.on` keeps a row's; a class no selector names
+    // still makes a line's start in the row an edge, which a bound one does not)
+    const r = both(page(`<div data-sn-state="{ n: 0 }"><template data-sn-for="x in [{ w: true, t: 'a' }, { w: false, t: 'b' }]">
+  <section data-sn-class="{ wide: x.w, plain: !x.w }" data-sn-style="{ color: x.w ? 'red' : null }"> <i data-sn-text="x.t"></i> </section>
+  <p class="k" data-sn-class="{ on: x.w }"> <b data-sn-text="x.t"></b>  </p>
+</template><b data-sn-text="n"></b><button data-sn-on-click="n++">+</button></div>`), { minify: true, styles: [{ file: '/p/s.css', css: '.wide { display: grid } .on { white-space: pre } p { max-width: 600px }' }] } as unknown as Partial<CompileOptions>);
+    expect(r).toMatchObject({ taken: 1, why: [] });
+    expect(r.on.html).toBe(r.off.html);
+    expect(r.on.html).toContain('<section class="wide" style="color: red"><i>a</i></section>');
+    expect(r.on.html).toContain('<p class="k on"> <b>a</b>  </p>');
+  });
+
   test('rendered rows with images, through the image pipeline where they are spliced (an image before them: not eager)', () => {
     const host = { info: () => ({ width: 800, height: 600, format: 'jpeg' }), url: (v: { width: number }) => `/i-${v.width}.jpg`, stylesheet: '/@img/i.css' };
     const body = '<sn-resource name="posts" src="file:/content/posts/*.json"></sn-resource><img src="/hero.jpg" alt="h"><ul><template data-sn-for="p in posts"><li><img data-sn-attr="{ src: \'/\' + p.slug + \'.jpg\', alt: p.title }"></li></template></ul>';
@@ -158,6 +171,11 @@ describe('compiled again: each reason', () => {
   test('rendered rows beside an element whose class the walk took off, under the minifier with a layout', () => {
     const r = both(page('<div data-sn-state="{ n: 0 }"><button data-sn-on-click="n++">+</button><ul data-sn-class="{ on: n > 0 }">\n<template data-sn-for="x in [1, 2]"><li data-sn-text="x"></li></template>\n</ul></div>'), { minify: { styles: [] } } as Partial<CompileOptions>);
     expect(r).toMatchObject({ taken: 0, why: ['rendered rows and a layout: a bound element around them'] });
+  });
+
+  test('a constant class outside the rendered rows (`prefold`): written into the first pass\'s markup, which the route does not keep', () => {
+    const r = both(page('<div data-sn-state="{ n: 0 }"><p data-sn-class="{ wide: true }">w</p><ul>\n<template data-sn-for="x in [1, 2]"><li data-sn-class="{ wide: x > 1 }" data-sn-text="x"></li></template>\n</ul><button data-sn-on-click="n++" data-sn-text="n"></button></div>'), { minify: true, styles: [{ file: '/p/s.css', css: '.wide { display: grid }' }] } as unknown as Partial<CompileOptions>);
+    expect(r).toMatchObject({ taken: 0, why: ['constants written into the first pass\'s own markup (prefold)'] });
   });
 
   test('rendered rows and the page\'s layout, an image beside them (its size may follow a structural rule the rows answer)', () => {

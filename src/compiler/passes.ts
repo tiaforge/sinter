@@ -413,11 +413,6 @@ function foldsEscape(out: CompiledParts, folds: Map<string, unknown>): boolean {
   return cmp.some((c) => /\$\.(?!\$(?:r|meta|url|now|locale)\b)[\w$]/.test(c));
 }
 
-/** prefold constants that are an image's own attributes only (the image pipeline reads them; the layout reads none) */
-export function imageConstants(consts: Map<string, ConstantWrite[]>): boolean {
-  return [...consts.values()].every((ws) => ws.every((w) => w.k === 'attr' && (w.n === 'src' || w.n === 'srcset' || w.n === 'alt')));
-}
-
 /**
  * B1 (`fromWalk`, whose walk compiled every read of a build-time constant as a read): whether code the finished page
  * ships reads one of `folds` down to a value the second pass writes into the code (`foldOf`, as `foldGain` reads it),
@@ -678,15 +673,16 @@ function compileTwice(html: string, options: CompileOptions, pass: { first: Comp
     // (a page that is not quiet: its loops unroll where the finished first pass is clean, `settles`; the route finishes
     // this one, and where that reports an error, the page is compiled the old way, below)
     const settles = loops && !quiet && first.fwFinishAlike();
-    // (constants the images read: an image's own attributes, which the route writes into rows it splices; on a clean
-    // first pass only, as the old route writes them, `second`)
-    const imageConsts = consts && clean && imageConstants(first.constants as Map<string, ConstantWrite[]>);
+    // (constants the layout or the images read, which the route takes in rows it splices: an image's own attributes,
+    // written there, `prefoldRows`; a class or a style, which the renderer painted, the rows minified again with it,
+    // `reminifyRows`; one outside them refuses the route. On a clean first pass only, as the old route writes them, `second`)
+    const rowConsts = consts && clean;
     const frozen = foldedState(first);
-    if (imageConsts) for (const x of first.constantSites) frozen.add(x);
-    const next: CompileOptions | null = (!consts || imageConsts) && !first.needsMarkup && (!loops || quiet || settles) && (first.decided.size || unrolled) && (!first.placedUnit || first.checkOrder) ? {
+    if (rowConsts) for (const x of first.constantSites) frozen.add(x);
+    const next: CompileOptions | null = (!consts || rowConsts) && !first.needsMarkup && (!loops || quiet || settles) && (first.decided.size || unrolled) && (!first.placedUnit || first.checkOrder) ? {
       ...options, decided: new Map(first.decided), ...(unrolled ? { unrolled: new Map(first.unrolls) } : {}), ...(first.rendered.size ? { rendered: new Map(first.rendered) } : {}),
       ...(first.unrendered.size ? { unrendered: new Map(first.unrendered) } : {}), ...(first.overLimit.size ? { overLimit: new Map(first.overLimit) } : {}), frozen,
-      ...(imageConsts ? { constants: new Map(first.constants) as Map<string, ConstantWrite[]> } : {}),
+      ...(rowConsts ? { constants: new Map(first.constants) as Map<string, ConstantWrite[]> } : {}),
     } : null;
     if (next) {
       // (the type check reads the first pass's unit as its walk made it: its lists' lengths before the walk is taken on,
@@ -728,7 +724,7 @@ function compileTwice(html: string, options: CompileOptions, pass: { first: Comp
       }
       pending = r.why;
     } else pending = first.needsMarkup ? 'constants written into the first pass\'s own markup (prefold)' : consts && !clean ? 'constants on a page that is not clean (prefold)'
-      : consts && !imageConsts ? 'a class or a style the layout reads (prefold)' : loops && !quiet ? 'a loop unrolled on a page that is not quiet' : first.placedUnit && !first.checkOrder ? 'a unit placed, its check data out of order' : values && foldGain(first, values) ? 'values folded into the code' : 'nothing decided';
+      : loops && !quiet ? 'a loop unrolled on a page that is not quiet' : first.placedUnit && !first.checkOrder ? 'a unit placed, its check data out of order' : values && foldGain(first, values) ? 'values folded into the code' : 'nothing decided';
     // (the old route from here, with these decisions where they are all it reads)
     if (!quiet || first.needsMarkup || !(first.decided.size || unrolled || consts)) first.settleAgain();
   }

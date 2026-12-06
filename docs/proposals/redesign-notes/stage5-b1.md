@@ -781,6 +781,18 @@ change the minifier's white space in the rows, which the audit caught. Taking th
 show the rows' constant classes and styles to the minifier, the layout and the image pipeline as written, not as
 bindings (`respaceRows`, `layoutAround`, `imagesInRows`), and their reach outside the rows checked (`layoutAround`).
 
+**Taken now** (the next step): the renderer paints a row's constant class and style already (`shown`, what the
+minifier, the layout and the images read, has them written, as the second pass's `prefold` writes them); what the route
+lacked was the rows' insides as the second pass's minifier leaves them: the first pass minified the template's content
+with the bindings, which the layout does not judge. Where the rows of a loop or a choice's case have a constant class or
+style (`restyles`), each row's elements are minified again with them (`reminifyRows`: a fragment of the element alone,
+its parent the page's), before `respaceRows`. `imageConstants` is gone: the route takes any constants of rendered rows,
+and a constant elsewhere is refused (`needsMarkup`, `prefoldsOutside`). A route that gives up after splicing no longer
+counts the rows it spliced (`RENDER_STATS.spliced`: the second pass splices them again). Suite under
+`SN_FROM_WALK_AUDIT=1`: taken 415 → 426, the 22 gone (2 move on to `an image in rendered rows: its rules among the
+page's`, §19); `SN_LINK_AUDIT` passes; `SN_RENDER_AUDIT` fails as before on `else-if-chain.test.ts` (on main too, B1
+off in both its compiles); the apps byte for byte as before.
+
 realworld's `article.html` is not a prefold refusal (§5, §17): the route is not tried. Its one decided branch is
 `md-doc`'s own (`$build && …` in sinter-markdown's component), which the walk does not record (page-level templates
 only, `fwStart`); its constants (`class: active`) would refuse it after that.

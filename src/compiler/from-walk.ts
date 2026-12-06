@@ -1,7 +1,7 @@
 // B1 (redesign-notes/stage5-b1.md): the second pass taken from the first pass's walk where it can be, its records of
 // the walk's fields, and the state frozen for it.
 import { attr, isElement, detach, setAttr, type P5Template, type P5Parent, type P5Element, type P5Node } from './dom.js';
-import { instKey, prefoldsOutside, imagesInRows, prefoldRows, respaceRows, inheritSlot, expandConstants, layoutAround, renderedHere, choiceKey, siteKey } from './second-pass.js';
+import { instKey, prefoldsOutside, imagesInRows, prefoldRows, reminifyRows, respaceRows, inheritSlot, expandConstants, layoutAround, renderedHere, choiceKey, siteKey } from './second-pass.js';
 import type { CompileOptions } from './types.js';
 import { markLowPriority } from './finish.js';
 import { touch, holdWhole } from './units.js';
@@ -12,7 +12,7 @@ import type { ConstantWrite } from './first-paint.js';
 import { componentFile } from './component-files.js';
 import { proc } from './proc.js';
 import type { DefaultTreeAdapterMap } from 'parse5';
-import { renderOn, imageConstants } from './passes.js';
+import { renderOn } from './passes.js';
 import { FW_IGNORED, fwReader, FW_READERS, snapTree, foldedNames, FW_OWN, FW_TAIL, FW_SPAN, FW_BASE, mergeText, outerFirst, collectApplied, applied, restoreTree, RENDER_STATS, LOOP_HEAD, FW_REFUSED, FW_CHANGES, KEPT_FROM, strs, type Compiler, type FwField, type FwAnchor, type Ctx, type FwSnap, type FromWalk, type RenderedRows, type ChoiceGroup } from './compile.js';
 
 /** `fn()`'s calls while a recorded template is walked (`fwStart`), by function */
@@ -209,8 +209,19 @@ export function fwField(cx: Compiler, k: string): unknown {
  * done; else why not, and whether the compiler is spent (it changed already: the second pass is compiled after all).
  */
 export function fromWalk(cx: Compiler, next: CompileOptions, dry = false): { why: string; spent: boolean } | null {
-  const was = FW_WALKING;
-  try { return fromWalkIn(cx, next, dry); } finally { FW_WALKING = was; }
+  const was = FW_WALKING, spliced = RENDER_STATS.spliced;
+  try {
+    const r = fromWalkIn(cx, next, dry);
+    // (rows it spliced before it gave up: the second pass splices them, and counts them, again)
+    if (r?.spent) RENDER_STATS.spliced = spliced;
+    return r;
+  } finally { FW_WALKING = was; }
+}
+
+/** whether the constants hold a class or a style of the rows of the loop or choice keyed `rk` (theirs start `<rk>#`) */
+function restyles(consts: CompileOptions['constants'], rk: string): boolean {
+  for (const k of consts?.keys() ?? []) if (k.startsWith(`${rk}#`) && (k.endsWith('|data-sn-class') || k.endsWith('|data-sn-style'))) return true;
+  return false;
 }
 
 /** `fromWalk` itself (its walks note the page's sites, `FW_WALKING`) */
@@ -220,9 +231,8 @@ export function fromWalkIn(cx: Compiler, next: CompileOptions, dry: boolean): { 
   if (!fw) return no('not recorded');
   // (the unit's entries, no longer watched: the page's walk is over)
   if (!dry) for (const o of fw.watched?.splice(0) ?? []) for (const m of ['get', 'has', 'set', 'delete', 'add']) delete (o as unknown as Record<string, unknown>)[m];
-  // (constants the second pass writes before the layout and the images read the page: only an image's own
-  // attributes, in rendered rows, which the route writes where it splices them, `prefoldRows`)
-  if (next.constants?.size && !imageConstants(next.constants)) return no('constants the layout or the images read (prefold)');
+  // (constants the second pass writes before the layout and the images read the page: those of rendered rows, which
+  // the route takes where it splices them, `prefoldRows`, `reminifyRows`; one elsewhere refuses it, `prefoldsOutside`)
   const prefolded = new Set<string>(), splicedRows = new Set<P5Node>();
   if (next.overLimit?.size) return no('over the expansion limit');
   // a loop unrolled outside rows is one the first pass rendered (one in a row goes with its row)
@@ -232,7 +242,7 @@ export function fromWalkIn(cx: Compiler, next: CompileOptions, dry: boolean): { 
   const minLayout = !!cx.opts.minify && !!sheets;
   const decided = next.decided ?? new Map<string, boolean>();
   // the branches decided at the page's level, and the `data-sn-else` after each
-  type D = { a: FwAnchor; v: boolean; other: FwAnchor | null; at: number; rows?: RenderedRows; group?: FwAnchor[]; pick?: P5Element; left?: P5Element[] };
+  type D = { a: FwAnchor; v: boolean; other: FwAnchor | null; at: number; rows?: RenderedRows; rk?: string; group?: FwAnchor[]; pick?: P5Element; left?: P5Element[] };
   const ds: D[] = [];
   const index = new Map(cx.roots.map((n, i) => [n, i]));
   const real = (c: P5Node) => isElement(c) || (c.nodeName === '#text' && (c as DefaultTreeAdapterMap['textNode']).value.trim() !== '');
@@ -261,7 +271,7 @@ export function fromWalkIn(cx: Compiler, next: CompileOptions, dry: boolean): { 
         if (rows.idAttrs.length) return no('ids in rendered rows');
         if (cx.layout) { const why = layoutAround(cx, a.el, rows); if (why) return no(`rendered rows and a layout: ${why}`); }
       }
-      ds.push({ a, v: !!pick || left.length > 0, other: null, at, ...(rows ? { rows } : {}), group, ...(pick ? { pick } : {}), ...(left.length ? { left } : {}) });
+      ds.push({ a, v: !!pick || left.length > 0, other: null, at, ...(rows ? { rows, rk: keys[k]! } : {}), group, ...(pick ? { pick } : {}), ...(left.length ? { left } : {}) });
       continue;
     }
     if (a.kind === 'for' && a.node) {
@@ -276,7 +286,7 @@ export function fromWalkIn(cx: Compiler, next: CompileOptions, dry: boolean): { 
       // page's own layout, which the images, the space of late rows and the dry run of constants read: not yet)
       if (cx.layout) { const why = layoutAround(cx, a.el, rows); if (why) return no(`rendered rows and a layout: ${why}`); }
       // (an image in them: through the image pipeline where they are spliced, `imagesInRows`)
-      ds.push({ a, v: true, other: null, at, rows });
+      ds.push({ a, v: true, other: null, at, rows, rk: key! });
       continue;
     }
     if (a.kind !== 'if' || !a.node) continue;
@@ -491,6 +501,9 @@ export function fromWalkIn(cx: Compiler, next: CompileOptions, dry: boolean): { 
     const after = kids[j + 1] ?? null;
     kids.splice(i, j - i + 1, ...(placed as never[]));
     if (!d.rows && !d.group) cx.foldedText.push(cx.snSource.get(c) ?? '', cx.emptyOf.get(c)?.list ?? '');
+    // (constant classes or styles in the rows, which the renderer painted: their insides as the second pass's minifier,
+    // which runs after its `prefold`, leaves them)
+    if (d.rows && minLayout && fw.minified && d.rk && restyles(next.constants, d.rk)) reminifyRows(cx, placed, d.rows.shown);
     if (d.rows && minLayout && fw.minified && !respaceRows(cx, P, placed, d.rows.shown)) return no('rendered rows and a layout: a bound element around them', true);
     mergeText(P);
     // the second pass's steps over the rows before its walk: the constants written into them, then the images

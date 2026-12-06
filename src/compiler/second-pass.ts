@@ -91,6 +91,24 @@ export function prefoldRows(cx: Compiler, rows: P5Node[], consts: Map<string, Co
 }
 
 /**
+ * B1 (`fromWalk`): rendered rows with constant classes or styles, minified again inside each row's elements. The
+ * renderer painted those (`shown` has them written, as the second pass's `prefold` writes them before its minifier),
+ * but the first pass minified the template's content the rows come from with their bindings, which the layout does
+ * not judge (a class may make a box a grid, or a line's start an edge). The rows' own edges are `respaceRows`'.
+ */
+export function reminifyRows(cx: Compiler, rows: P5Node[], shown: RenderedRows['shown'] = []) {
+  const sheets = (typeof cx.opts.minify === 'object' ? cx.opts.minify.styles : undefined) ?? cx.opts.styles;
+  if (!sheets) return;
+  const painted = shown.map(([e]) => e.attrs);
+  for (const [e, a] of shown) e.attrs = a;
+  try {
+    const layout = new Layout(sheets, cx.walk!.doc, layoutOptions(cx)), hooks = minifyHooks(cx);
+    // (each element alone, in a fragment of its own: its parent stays the page's, which the layout cascades from)
+    for (const n of rows) if (isElement(n)) minifyMarkup({ nodeName: '#document-fragment', childNodes: [n] } as unknown as P5Parent, { layout, ...hooks });
+  } finally { shown.forEach(([e], i) => { e.attrs = painted[i]!; }); }
+}
+
+/**
  * B1 (`fromWalk`): whether a constant the rows did not take is one the second pass writes outside them (`prefold`): an
  * element of the page there with its key (as `prefold` keys them; the walk took the binding's attribute off, so the key
  * is what tells; a constant is collected for a binding only). One in the rows that took none: painted there already
