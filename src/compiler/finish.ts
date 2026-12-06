@@ -13,7 +13,7 @@ import type { EarlyParts, EmbedSlot, RuntimeReason } from './types.js';
 import { touch } from './units.js';
 import { fileConstant, collecting, headStart } from './prerender.js';
 import { stateReaders, readsParam, URL_READ } from './code-text.js';
-import { siteKey } from './second-pass.js';
+import { siteKey, freeze } from './second-pass.js';
 import type { Code } from './diagnostics.js';
 import { resourceReads, prune } from './embed-reads.js';
 import { pickFields } from './plain-data.js';
@@ -26,7 +26,6 @@ import { fillStays } from './expand.js';
 import { locOf } from './walk.js';
 import { basename } from './file-paths.js';
 import { strs, keptBase, KEPT_IDS, LAYERS_SHEET, OWN_SCRIPTS, type Compiler, type Site } from './compile.js';
-import { freeze } from './from-walk.js';
 import { writtenState } from './aliases.js';
 import { settleSpace } from './space.js';
 

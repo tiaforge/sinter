@@ -27,6 +27,11 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 - sinter-axum sends same-origin requests to `.upstream` when both `.upstream` and `.api` are set, as
   `@tiaforge-ui/sinter/server` and Sinter.AspNetCore do. Before, it called `.api` and ignored the upstream. An app
   that sets both and wants the in-process router should drop `.upstream`.
+- A page with branches or lists the build decides is always compiled a second time with those decisions in place: the
+  shortcut that reused the first compile's work, where it could, is removed. Pages behave as before. A page that took
+  the shortcut (a page file of its own, as a rule; a page built from a template with `data-sn-for` on `<html>` only
+  where it was compiled alone) may differ in generated numbers only (ids, function and state numbers), so its hashed
+  script file names change once.
 
 ### Fixed
 
@@ -78,6 +83,12 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 - A production build no longer prints `$pp` in place of a string that spells a component's internal props name
   (`'$p2'`) inside a template several components write alike: the build renames the props in the code it shares
   between them, and now leaves strings alone.
+
+### Performance
+
+- A site with a page file per entry builds about 4 to 5% slower: each such page with branches or lists the build
+  decides is compiled a second time again (see Changed). A site whose pages come from one template with `data-sn-for`
+  on `<html>` builds as before.
 
 ## 0.23.1 (2026-12-02)
 

@@ -38,11 +38,10 @@ import { isLayoutFile, mergeLayout, expandComponents, emptyStates, strayAndRepea
 import { slotsPlaced, finishTreeFills, defRootBindings, finishChoices, touchMark } from './instances.js';
 import { pathPatterns, declare, newTemplate, walkChildren, resolveSources, runTargets, runCycles, devBinding, sourcesOf, urlFn, repeatCalls } from './walk.js';
 import { pagesOf, pageLocale, fileUses, ownLang, contentNs } from './declarations.js';
-import { collecting, prerender, embedFolded, dropFiles, foldScriptsOut, collectConstants, constantSources, fileConstant, placeFolded, helperCalls } from './prerender.js';
-import { expandConstants, siteKey, prefold, minify, snapshot, layoutOptions, layoutAnswers, spaceAnswers, imageContext } from './second-pass.js';
+import { collecting, prerender, embedFolded, dropFiles, foldScriptsOut, collectConstants, constantSources, placeFolded, helperCalls } from './prerender.js';
+import { expandConstants, siteKey, prefold, minify, snapshot, layoutOptions, layoutAnswers, spaceAnswers, imageContext, fixedState } from './second-pass.js';
 import { fileScripts, declareLayers, addPlaceholders, placeholders, markLowPriority, dropConstants, anchors, shareTemplates, signedInGuard, placeTemplates, fixedDeps, runtimeReasons, linkStyles, injectScript, urlArrays, checkUrlArrays, checkListWrites, urlReads, ownPaths, checkDroppedQuery, seesSameLink, fileJson, embedSlots } from './finish.js';
-import { fwSizes, fwSince, fwWatchUnit, fixedState, fwCounting, fwWalking, whileWalking } from './from-walk.js';
-import { applyAliases, writtenState } from './aliases.js';
+import { applyAliases } from './aliases.js';
 import { earlyParts, prefetchParts } from './early-parts.js';
 import { planSpace } from './space.js';
 
@@ -65,7 +64,7 @@ export const KNOWN_SN = new Set<string>([...ATTRS.map((a) => `data-sn-${a}`), 'd
 const SN_NAMES = new Map<string, string>();
 export const snName = (n: string): string => { let x = SN_NAMES.get(n); if (x === undefined) SN_NAMES.set(n, x = `data-sn-${n}`); return x; };
 /** the names in what a decided branch or an empty list took out of the page (`foldedText`): a text once, however many rows wrote it */
-export function foldedNames(texts: readonly string[]): Set<string> {
+function foldedNames(texts: readonly string[]): Set<string> {
   const out = new Set<string>();
   for (const t of new Set(texts)) for (const m of t.match(/[A-Za-z_$][\w$]*/g) ?? []) out.add(m);
   return out;
@@ -492,127 +491,6 @@ function copyParsed(n: P5Node | P5Parent, parent: P5Parent | null): P5Node {
 }
 
 /**
- * (measurement, stage5-b1.md: `SN_APPLIED_LOG=<file>`) a second pass run with what it applies recorded: one line per
- * second pass, the kinds of decision it applied and where (`expandConstants`), the first pass's context, the page or test
- */
-export function appliedLog<T>(first: Compiler, options: CompileOptions, constants: boolean, run: () => T): T {
-  const log = proc?.env.SN_APPLIED_LOG;
-  if (!log || auditing()) return run();
-  APPLIED = new Set();
-  try { return run(); } finally {
-    if (constants) APPLIED.add('constants (prefold)');
-    if (!APPLIED.size) APPLIED.add('nothing applied');
-    const w = (globalThis as { __vitest_worker__?: { filepath?: string; current?: { name?: string } } }).__vitest_worker__;
-    const ctx = [first.layout ? 'layout' : '', options.images ? 'images' : '', first.permanentNames.length ? 'permanent' : ''].filter(Boolean).join(',');
-    (proc?.getBuiltinModule?.('node:fs') as { appendFileSync(f: string, s: string): void } | undefined)?.appendFileSync(log, `${[...APPLIED].sort().join(' + ')}\t${ctx || '-'}\t${w?.filepath ? `${w.filepath.replace(/^.*\/test\//, 'test/')} > ${w.current?.name ?? ''}` : options.file}\n`);
-    APPLIED = null;
-  }
-}
-
-/** B1 (stage5-b1.md): a page-level `<template>` the first pass's walk recorded (`fwStart`, `fwEnd`) */
-export type FwAnchor = {
-  el: P5Element; kind: 'if' | 'else' | 'for' | 'choice'; elseIf: boolean; ctx: Ctx; node: NodeDef | null;
-  /** its content as it was before the walk (a branch's) */
-  snap: FwSnap | null;
-  /** the tables' sizes and the plain fields before its walk (`fwMarks`) */
-  marks: unknown[];
-  /** the diagnostics its walk reported; the functions it made (from `f0`) and the calls of each */
-  d0: number; d1: number; f0: number; uses: Map<number, number>;
-  /** what its walk added, by table: a list's range, a map's or a set's keys; the plain fields it changed */
-  added: Map<string, [number, number]>; changed: string[];
-  /** the resources its walk read first */
-  used: string[];
-  p0: number;
-  /** a candidate's tag before its walk made it a template (`recursionPoint`) */
-  tag?: string;
-};
-export type FromWalk = {
-  anchors: FwAnchor[]; byEl: Map<P5Element, FwAnchor>; fields?: FwField[]; read?: (c: unknown, page: unknown) => unknown[];
-  /**
-   * what placing the build's unit before the walk added to the tables (`fwSince`: a list's range and its items, a map's or
-   * a set's keys) and changed, and the functions it made with their calls: the second pass places none (`fromWalk`)
-   */
-  unit?: { added: Map<string, [number, number]>; items: Map<string, unknown[]>; changed: string[]; f1: number; fnUses: number[] };
-  /** the embedded resources' elements the walk took out (`remove`): their ids, and where they stood (before `next`) */
-  gone?: Array<{ id: number; parent: P5Parent; next: P5Node | null }>;
-  /** the page's first call of each function made before it (`fn`): in the walk, and in the route's walks (`routing`) */
-  pageAt?: Map<number, Site | null>;
-  rewalkAt?: Map<number, Site | null>;
-  routing?: boolean;
-
-  /** the unit's entries of the page's tables by name that the page read after placing it, outside recorded walks */
-  unitRead?: Set<string>;
-  /** the tables watched for them (`fwWatchUnit`) */
-  watched?: Array<Map<unknown, unknown> | Set<unknown>>;
-  /** the minifier ran with a layout (`minify`: it reads the page's stylesheets, none loaded from elsewhere) */
-  minified?: boolean;
-};
-/** `fwMarks`' readers, by the list of fields they read: one property read per field, not a lookup by name each */
-export const FW_READERS = new Map<string, (c: unknown, page: unknown) => unknown[]>();
-export function fwReader(key: string, fs: FwField[]): (c: unknown, page: unknown) => unknown[] {
-  const at = (x: FwField) => `${x.page ? 'p' : 'c'}[${JSON.stringify(x.f)}]`;
-  // eslint-disable-next-line no-new-func -- the compiler's own field names, read in one array
-  const f = new Function('c', 'p', `return [${fs.map((x) => (x.t === 0 ? `${at(x)}.length` : x.t === 1 ? `${at(x)}.size` : at(x))).join(', ')}];`) as (c: unknown, page: unknown) => unknown[];
-  if (FW_READERS.size > 50) FW_READERS.clear();
-  FW_READERS.set(key, f);
-  return f;
-}
-/** a field `fwMarks` reads: its name (`page.` for the page info's), where it is, and whether it is a list (0), a map or a set (1), or plain (2) */
-export type FwField = { k: string; page: boolean; f: string; t: 0 | 1 | 2 };
-/** a subtree's nodes as they are (`snapTree`): what a walk changes of them, put back by `restoreTree` */
-export type FwSnap = Array<{ n: P5Node; parent?: P5Parent | null; attrs?: P5Element['attrs']; kids?: P5Node[]; content?: P5Node[]; value?: string; data?: string }>;
-export function snapTree(root: P5Parent): FwSnap {
-  const out: FwSnap = [{ n: root as unknown as P5Node, kids: [...root.childNodes] as P5Node[] }];
-  const visit = (p: P5Parent) => {
-    for (const c of p.childNodes as P5Node[]) {
-      const e: FwSnap[number] = { n: c, parent: (c as { parentNode?: P5Parent | null }).parentNode ?? null };
-      if (isElement(c)) {
-        e.attrs = c.attrs.map((a) => ({ ...a }));
-        e.kids = [...c.childNodes] as P5Node[];
-        if (c.tagName === 'template') e.content = [...(c as P5Template).content.childNodes] as P5Node[];
-      } else if (c.nodeName === '#text') e.value = (c as DefaultTreeAdapterMap['textNode']).value;
-      else if (c.nodeName === '#comment') e.data = (c as DefaultTreeAdapterMap['commentNode']).data;
-      out.push(e);
-      if (isElement(c)) { visit(c); if (c.tagName === 'template') visit((c as P5Template).content); }
-    }
-  };
-  visit(root);
-  return out;
-}
-export function restoreTree(s: FwSnap) {
-  for (const e of s) {
-    const n = e.n as unknown as { parentNode?: P5Parent | null; attrs?: unknown; childNodes?: P5Node[]; content?: { childNodes: P5Node[] }; value?: string; data?: string };
-    if ('parent' in e) n.parentNode = e.parent;
-    if (e.attrs) n.attrs = e.attrs.map((a) => ({ ...a }));
-    if (e.kids) n.childNodes = [...e.kids];
-    if (e.content) n.content!.childNodes = [...e.content];
-    if (e.value !== undefined) n.value = e.value;
-    if (e.data !== undefined) n.data = e.data;
-  }
-}
-/** `fwMarks`: fields a walk changes that `fromWalk` follows itself (functions, templates, ids), or that are no table */
-// (and the unit's: what of it the page changed, `touched`, which `restoreUnit` gives back, whatever walk changed it; the type
-// check's, which is the first pass's as its walk made it: the unit's parts it took, by reference, and where)
-export const FW_IGNORED = new Set(['graphs', 'fns', 'fnAt', 'fnUses', 'fnIndex', 'callAt', 'templates', 'diagnostics', 'nextId', 'nextSid', 'useIds', 'at', 'lastExpr', 'fw', 'walk', 'walked', 'checkFrames', 'checkExprs', 'checkResources', 'keptDepth',
-  'touched', 'checkParts', 'checkDone', 'frameOf', 'checkLast', 'checkOrder', 'defsAsked']);
-/** tables the walk's last steps finish (`walkPage`: sources, write-through targets, tree fills, aliases), which a block the route walks again may not add to */
-export const FW_TAIL = ['srcCalls', 'pendingTargets', 'runtimePlacements', 'fillDefs'];
-/** tables `fromWalk` follows itself (`roots`, by index) */
-export const FW_OWN = new Set(['roots']);
-/**
- * tables a decided branch's walk may not add to: numbered by position (an action's, a resource's, a sync's, a lazy
- * module's index is in the IR or in code). What it adds to the others is taken out: the definitions it compiled and
- * what the walk's last steps did with them (fills, choices, sources) are in templates nothing reaches any more
- */
-export const FW_REFUSED = new Set(['actions', 'resources', 'syncs', 'lazyMods']);
-/** plain fields a decided branch's walk may change */
-export const FW_CHANGES = new Set<string>([]);
-/** at and above: a kept element's ids (`keptBase`) */
-export const KEPT_FROM = 1_000_000;
-/** `fromWalk`: the indexes a block's walk gives its roots, a range per block, before they are put in place */
-export const FW_BASE = 10_000_000, FW_SPAN = 100_000;
-
-/**
  * `inertFill`'s answers, by fill (an entry of a compiler's `fillDefs`). Kept outside the compiler: a field of its own
  * would have to be one of `LINK_FIELDS`, and the linker refuses to record a definition while one is not.
  */
@@ -1028,9 +906,6 @@ export class Compiler {
   remoteUsed = false;
   readonly remoteWidths = new Set<number>();
 
-  /** B1 (stage5-b1.md): the page-level branches and loops the first pass's walk recorded, for `fromWalk`; null when not recording */
-  fw: FromWalk | null = null;
-
   constructor(readonly opts: CompileOptions) {
     this.checkParts = opts.check && opts.units && unitsOn() ? [] : null;
     this.check = !opts.check ? null : this.checkParts
@@ -1206,17 +1081,12 @@ export class Compiler {
     if (ships && this.unitHeld && this.opts.units && this.opts.sourcemap && unitsOn() && units2On() && !this.opts.describeOnly && !this.opts.dev && this.livePoints(doc).size) unitFallback('pass 2: a source map');
     const live = ships && this.unitHeld && !this.opts.sourcemap && this.opts.units && unitsOn() && units2On() && !this.opts.describeOnly && !this.opts.dev ? this.livePoints(doc) : null;
     if (this.opts.units && unitsOn() && (!ships || live?.size) && !this.opts.describeOnly && !this.opts.dev) {
-      // (B1: what placing it adds to the page's tables, which the second pass from this walk takes out: `fromWalk`)
-      const sizes = this.fw && this.pointNames.length ? fwSizes(this) : null;
       this.placedUnit = placeUnits(this, this.opts.units as UnitStore, [this.keepsAttrs, pageLocale(this) ?? '', this.page.axisUrl ?? '', this.finishedFirst ? 'first' : ''].join('\u0001'), ships, live ?? undefined);
-      if (sizes && (this.placedUnit || this.earlyDefs)) { this.fw!.unit = { ...fwSince(this, sizes), f1: this.fns.length, fnUses: this.fnUses.slice() }; fwWatchUnit(this); }
       if (ships) holdUnit(this);
       // (a unit refused after its definitions were compiled here: the page compiled again without one, `compileTwice`)
       if (ships && !this.placedUnit && this.earlyDefs) this.unitStale = 'its unit refused';
     }
-    whileWalking(this.fw, () => walkChildren(this, doc, { scope: { loops: [], states: [] }, list: this.roots, tid: -1, path: [], stateIdx: -1 }));
-    // (B1: the unit's entries watched in the walk only: what follows goes over every definition, `fwWatchUnit`)
-    if (this.fw?.watched) for (const o of this.fw.watched.splice(0)) for (const m of ['get', 'has', 'set', 'delete', 'add']) delete (o as unknown as Record<string, unknown>)[m];
+    walkChildren(this, doc, { scope: { loops: [], states: [] }, list: this.roots, tid: -1, path: [], stateIdx: -1 });
     finishTreeFills(this);
     defRootBindings(this);
     finishChoices(this);
@@ -1245,28 +1115,13 @@ export class Compiler {
     runTargets(this);
     if (this.opts.swap && !this.swapOff) swapScripts(this, doc);
     runCycles(this);
-    // (B1: where an embedded resource's element stood, whose id is in document order: `renumberIds`)
-    if (this.fw && this.embedded.size) {
-      const ids = new Map([...this.embedded].flatMap(([n, id]) => { const el = this.resourceEls.get(n); return el ? [[el, id] as const] : []; }));
-      const out = new Set<P5Node>(this.remove);
-      for (const el of this.remove) {
-        const id = ids.get(el), p = el.parentNode as P5Parent | null;
-        if (id === undefined || !p) continue;
-        // (the next node that stays and may hold an id: an element, an anchor; the elements after it may go too, the
-        // texts merge)
-        const kids = p.childNodes as P5Node[];
-        let k = kids.indexOf(el as never) + 1;
-        while (k < kids.length && (out.has(kids[k]!) || !(isElement(kids[k]!) || kids[k]!.nodeName === '#comment'))) k++;
-        (this.fw.gone ??= []).push({ id, parent: p, next: kids[k] ?? null });
-      }
-    }
     for (const el of this.remove) detach(el);
     markLowPriority(this);
     this.walked = this.diagnostics.length;
     return (this.walk = { doc, images, paths });
   }
 
-  /** after the walk: the marks of components' roots and slot content that scoped styles and devtools read (`walkExpanded`; `fromWalk` again for the markup it walks) */
+  /** after the walk: the marks of components' roots and slot content that scoped styles and devtools read (`walkExpanded`) */
   markScoped() {
       // the component's name on its root: in dev builds for devtools, and on pages with scoped styles,
       // which start at the roots and stop at other components' roots and at slot content (`data-sn-s`)
@@ -1379,64 +1234,12 @@ export class Compiler {
     if (this.opts.prerender) { prerender(this); embedFolded(this); dropConstants(this); dropFiles(this); foldScriptsOut(this); if (collecting(this)) collectConstants(this); }
   }
 
-  /** B1: `settle`'s evaluation, deciding only (`prerender(true)`), as `decideFor` evaluates a kept template's entry */
-  decideOnly() {
-    this.buildOnlyInIfs();
-    if (!this.opts.prerender) return;
-    prerender(this, true);
-    this.needsMarkup = collecting(this) && constantSources(this).some(({ s }) => !s.bindings.every((b) => this.rowPaint.has(b)) && s.bindings.every((b) => this.paintValue.has(b)));
-    if (collecting(this) && !this.needsMarkup) collectConstants(this, true);
-  }
-
-  /** after `decideOnly`: evaluated again, writing (`settle`), when its own output or its constants are needed after all */
-  settleAgain() {
-    this.diagnostics.length = this.walked;
-    for (const m of [this.decided, this.undecided, this.unrolls, this.foldReads, this.overLimit, this.constants, this.constantSites, this.rowPaint, this.foldWhy, this.painted, this.tplPainted, this.paintValue, this.textFolded, this.rendered, this.unrendered]) m.clear();
-    this.foldedFields.length = 0;
-    this.needsMarkup = false;
-    this.settle();
-  }
-
-  /**
-   * B1: whether the evaluation may decide a page-level branch the walk recorded (`prerender`'s candidates: a condition
-   * over constants and state nothing writes, or `$build`) or render a loop, so that the second pass may come from this walk
-   */
-  fwPlausible(): boolean {
-    if (!this.fw?.anchors.length || !this.opts.prerender) return false;
-    const written = writtenState(this);
-    const fixed = (ds: PathRef[] | undefined) => strs(ds).every((d) => {
-      if (fileConstant(this, d)) return true;
-      if (d === '$locale' && this.opts.helperFold) return true;
-      const m = /^\$s(\d+)\.([^.]+)/.exec(d);
-      return !!m && m[2] !== '*' && m[2] !== '**' && !written.has(`$s${m[1]}`) && !written.has(`$s${m[1]}.${m[2]}`);
-    });
-    // (or a loop over constants, which it may render)
-    // (or a choice over constants, whose case it may render)
-    return this.fw.anchors.some((a) => a.node?.b.some((b) => b.f !== undefined && (b.k === 'if' ? fixed(b.d) || this.fns[b.f]!.includes('$.$build') : b.k === 'for' && !b.e && fixed(b.d)))
-      || (a.kind === 'choice' && ((n) => !!n && !!this.pointOf.get(n)?.pick && fixed(this.pointOf.get(n)!.pick!.deps))(this.choices.get(a.el)?.group.node)));
-  }
-
   /**
    * After `settle`: whether the rest of `finishPage` can report an error, which would keep a second pass from
    * unrolling (`compilePasses`' `clean`). Its errors are a page's signed-in guard (SN347), `$url` lists (SN210,
    * SN211, a model's or a binding's), and a page per entry reading its pattern's parameters (SN345); the rest
    * reports warnings, late ones, or SN322, which `clean` does not count.
    */
-  /**
-   * B1: a first pass that is not quiet (`quietFinish`), whose finish would find what the second pass from its walk finds:
-   * no decided branch or loop the route drops added what `finishPage`'s errors read (a `$url` list's binding, a page
-   * model, a write of the URL, a read of `$url` on a page per entry), and no signed-in guard. Then the route finishes it,
-   * and its errors are the old route's first pass's: none, or it is compiled the old way (`compileTwice`).
-   */
-  fwFinishAlike(): boolean {
-    if (!this.fw || this.signedIn) return false;
-    for (const a of this.fw.anchors) {
-      if (a.added.has('urlBinds') || a.added.has('pageModels') || a.added.has('page.urlWrites')) return false;
-      if (this.pagesDecl) for (const i of a.uses.keys()) if (i >= a.f0 && this.fns[i]?.includes('$url')) return false;
-    }
-    return true;
-  }
-
   quietFinish(): boolean {
     return !this.signedIn && !this.pagesDecl && !this.urlBinds.length && !this.pageModels.length && !this.page.urlWrites?.length;
   }
@@ -1687,39 +1490,6 @@ export class Compiler {
     if (this.pagesDecl && this.opts.page) setAttr(this.pagesDecl.html, 'data-sn-path', this.opts.page.path);
   }
 
-  /** `entryFromWalk`: the page finished from its walk (`fromWalk` made it the second pass's) */
-  finishWalked(): CompiledParts & { canonicalOnly?: boolean } { return this.finishPage(this.walk!); }
-
-  /**
-   * A copy of a kept walk, for an entry (`entryFromWalk`): what the walk wrote for the entry the template was kept for,
-   * written for this one: its paths (`pathPatterns`), its canonical link (`canonical`). False when this entry's are of
-   * another kind (a diagnostic about its path; one canonical link the early script writes, the other the build).
-   */
-  entryUrls(): boolean {
-    // the page's path, this entry's (`pathPatterns`, which reads it off `<html>` before the walk takes it off)
-    if (this.pagesDecl && this.opts.page && this.walk) {
-      const html = this.pagesDecl.html, d0 = this.diagnostics.length;
-      setAttr(html, 'data-sn-path', this.opts.page.path);
-      const paths = pathPatterns(this, this.walk.doc as DefaultTreeAdapterMap['document']);
-      html.attrs = html.attrs.filter((a) => a.name !== 'data-sn-path');
-      if (this.diagnostics.length > d0) return false;
-      this.walk.paths = paths;
-      this.pathList = paths;
-    }
-    const u = this.opts.urls;
-    if (!u) return true;
-    const was = this.page.urls;
-    this.page.urls = { ...u };
-    const head = this.head;
-    const link = head?.childNodes.find((n): n is P5Element => isElement(n) && n.tagName === 'link' && (attr(n, 'rel') ?? '').toLowerCase().split(/\s+/).includes('canonical'));
-    if (!link) return true;
-    // the author's: the same for every entry
-    if (link.sourceCodeLocation) { const href = attr(link, 'href') ?? ''; if (/^https?:\/\//i.test(href)) this.page.urls.canonical = href; return true; }
-    if ((u.canonical === null) !== (was?.canonical === null)) return false;
-    if (u.canonical !== null) setAttr(link, 'href', u.canonical);
-    return true;
-  }
-
   /** A kept template (`fromTemplate`): whether its program is the same for every entry (no entry's URL in it). */
   entryProgram(): boolean {
     return !!this.pagesDecl && this.fileData.has(this.pagesDecl.name) && !this.page.readsUrl;
@@ -1792,20 +1562,12 @@ export class Compiler {
 
   /** Index of a function in the page's table; identical code shares one entry (one compile in the engine). */
   fn(code: string, site?: Site | null): number {
-    const walking = fwWalking(), counting = fwCounting();
     let i = this.fnIndex.get(code);
     if (i === undefined) {
       this.fnIndex.set(code, (i = this.fns.push(code) - 1));
       this.fnAt[i] = this.codeAt.get(code) ?? (site !== undefined ? site : this.at);
     }
-    else if (walking && !counting) {
-      // (B1: the page's own first call of code made before it, by a recorded branch's walk or the unit: its site, which
-      // the second pass gives the function, `fromWalk`; the route's walks apart, they come in another order)
-      const m = walking.routing ? (walking.rewalkAt ??= new Map()) : (walking.pageAt ??= new Map());
-      if (!m.has(i)) m.set(i, site !== undefined ? site : this.at);
-    }
     this.fnUses[i] = (this.fnUses[i] ?? 0) + 1;
-    if (counting) counting.set(i, (counting.get(i) ?? 0) + 1);
     if (this.opts.dev) this.callAt.set(i, site !== undefined ? site : this.at);
     return i;
   }
@@ -2076,15 +1838,6 @@ export function* decidedEntries(list: Decided[]): Generator<[string, boolean, Pa
 /** why `rowRenderer` leaves rows to the second pass (thrown inside it) */
 export class NoRender { constructor(readonly why: string) {} }
 
-/** (measurement, stage5-b1.md: what a second pass applies, by kind and place; null when nothing records) */
-let APPLIED: Set<string> | null = null;
-export function applied(kind: string) { APPLIED?.add(kind); }
-/** what `f` applies (`applied`), kept apart from what the pass around it records */
-export function collectApplied(f: () => void): Set<string> {
-  const was = APPLIED, got = (APPLIED = new Set());
-  try { f(); } finally { APPLIED = was; }
-  return got;
-}
 /** what `rowRenderer` did in this process, by reason, printed at exit with `SN_RENDER_LOG=1` */
 export const RENDER_STATS = { rendered: 0, rows: 0, spliced: 0, fallback: new Map<string, { loops: number; rows: number }>() };
 let renderLogged = false;

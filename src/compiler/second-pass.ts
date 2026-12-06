@@ -1,5 +1,5 @@
-// The second pass: what the first decided applied to the markup (expandConstants, prefold), and the minifier, layout
-// and images run around rows rendered at build time.
+// The second pass: what the first decided applied to the markup (expandConstants, prefold), and the minifier, the
+// layout and the image pipeline over the page it then is.
 import { minifyMarkup, type MinifyHooks } from './minify.js';
 import { Layout } from './layout.js';
 import { attr, isElement, setAttr, type P5Template, type P5Parent, type P5Node, type P5Element } from './dom.js';
@@ -7,13 +7,13 @@ import { report } from './positions.js';
 import { scaledWidth } from './bindings.js';
 import { rewriteImages, sourceFile } from './images.js';
 import { FOLDED, writeFirstPaint, type ConstantWrite } from './first-paint.js';
-import * as parse5 from 'parse5';
 import type { DefaultTreeAdapterMap } from 'parse5';
 import { expansionWarning } from './prerender.js';
 import { componentFile } from './component-files.js';
 import { emptyStates, expandComponents, expandUse } from './expand.js';
 import { renderOn } from './passes.js';
-import { REWROTE, RENDERED_FILE, WRITTEN, SCOPED, mergeText, applied, outerFirst, RENDER_STATS, renderStat, type Compiler, type RenderedRows, type RowInfo, type FillChain } from './compile.js';
+import { REWROTE, RENDERED_FILE, WRITTEN, SCOPED, mergeText, outerFirst, RENDER_STATS, renderStat, strs, type Compiler, type RenderedRows, type RowInfo, type FillChain } from './compile.js';
+import type { PathRef } from '../ir.js';
 import { styledRoots, planSpace } from './space.js';
 
 /**
@@ -33,40 +33,11 @@ export function minify(cx: Compiler, doc: P5Parent) {
   };
   scan(doc);
   const layout = styles && !remote ? new Layout(styles, doc, layoutOptions(cx)) : null;
-  if (cx.fw) cx.fw.minified = !!layout;
   minifyMarkup(doc, { layout, ...minifyHooks(cx) });
 }
 
-/**
- * B1 (`fromWalk`): what the page's layout (its stylesheets, `this.layout`) answered before the walk that rendered rows
- * spliced where their template was would change, or null. The layout answers a structural or sibling selector for an
- * element beside a template as not known (`siblingsUnknown`), and the second pass, with the rows there, as it is; and
- * it sizes nothing by its content (an `auto` width that would follow it is not known either). So what can change is
- * what it was asked about the rows' parent's other children and what is in them: an image's size, a late list's space
- * (`planSpace`); and a `:has()` rule, which the rows may match from above.
- */
-export function layoutAround(cx: Compiler, tpl: P5Element, rows: RenderedRows): string | null {
-  const sheets = cx.opts.styles ?? cx.opts.images?.styles ?? [];
-  if (sheets.some((x) => /:has\(/i.test(x.css))) return 'a `:has()` rule';
-  if (!rows.nodes.some(isElement)) return 'no element in the rows';
-  const P = tpl.parentNode as P5Parent | null;
-  if (!P) return 'a template out of the page';
-  const MEDIA = /^(img|picture|source|video|iframe|embed|object)$/;
-  let why: string | null = null;
-  const look = (p: P5Parent) => {
-    for (const c of p.childNodes as P5Node[]) {
-      if (why || !isElement(c) || c === tpl) continue;
-      if (MEDIA.test(c.tagName)) { why = 'an image beside them'; return; }
-      if (c.tagName === 'template') { const plan = cx.spacePlan.get(c); if (plan && (plan.sized || plan.space)) { why = 'a late list\'s space beside them'; return; } look((c as P5Template).content); continue; }
-      look(c);
-    }
-  };
-  look(P);
-  return why;
-}
-
-/** the image pipeline's questions about the page (`walkExpanded`; `fromWalk` again for rows it splices) */
-export function imageContext(cx: Compiler, layout: Layout | null, eagerTaken = false): Parameters<typeof rewriteImages>[1] {
+/** the image pipeline's questions about the page (`walkExpanded`) */
+export function imageContext(cx: Compiler, layout: Layout | null): Parameters<typeof rewriteImages>[1] {
   return {
     host: cx.opts.images!, root: cx.opts.root,
     ...(layout ? { layout: (el: P5Element) => layout.box(el), maxWidth: (el: P5Element) => layout.maxWidth(el), fluidSizes: (el: P5Element, w?: number) => layout.fluidSizes(el, w), autoFitRows: () => layout.autoFitRows, scaled: (el: P5Element, what: 'box' | 'bound') => scaledWidth(cx, layout, el, what) } : {}),
@@ -75,91 +46,10 @@ export function imageContext(cx: Compiler, layout: Layout | null, eagerTaken = f
     warn: (el, a, code, message, hint) => report(cx, el, a, code, message, 0, hint),
     // the first pass, rows rendered: a template's image as it was, which the rows it renders stand for (`rowRenderer`)
     ...(cx.keepsAttrs ? { rewrote: (el: P5Element, before: P5Element['attrs']) => REWROTE.set(el, before) } : {}),
-    ...(eagerTaken ? { eagerTaken } : {}),
   };
 }
 
-/**
- * B1 (`fromWalk`): the constants the second pass writes before the images read the page (`prefold`), written into
- * rendered rows just spliced, their bindings taken off; the keys found there, into `found`
- */
-export function prefoldRows(cx: Compiler, rows: P5Node[], consts: Map<string, ConstantWrite[]>, found: Set<string>) {
-  const seen = new Map(consts);
-  const get = seen.get.bind(seen);
-  seen.get = (k: string) => { const v = get(k); if (v) found.add(k); return v; };
-  prefold(cx, { nodeName: '#document-fragment', childNodes: rows } as unknown as P5Parent, seen);
-}
-
-/**
- * B1 (`fromWalk`): whether a constant the rows did not take is one the second pass writes outside them (`prefold`): an
- * element of the page there with its key (as `prefold` keys them; the walk took the binding's attribute off, so the key
- * is what tells; a constant is collected for a binding only). One in the rows that took none: painted there already
- * (`rowRenderer`), which the second pass's `prefold` finds no attribute on either.
- */
-export function prefoldsOutside(cx: Compiler, consts: Map<string, ConstantWrite[]>, found: Set<string>, rows: Set<P5Node>): boolean {
-  const left = new Set([...consts.keys()].filter((k) => !found.has(k)));
-  if (!left.size) return false;
-  let hit = false;
-  const look = (src: P5Element, prefix: string) => {
-    for (const name of FOLDED) {
-      const key = constKey(cx, src, name);
-      if (key && (left.has(prefix + key) || left.has(key))) hit = true;
-    }
-  };
-  const visit = (parent: P5Parent, prefix: string) => {
-    for (const c of parent.childNodes as P5Node[]) {
-      if (hit || !isElement(c) || rows.has(c)) continue;
-      const row = cx.instAt.get(c) ?? cx.rowOf.get(c)?.inst ?? prefix;
-      look(c, row);
-      const use = cx.useOf.get(c);
-      if (use && !use.head && !use.layout) look(use.host, row);
-      visit(c, row);
-      if (c.tagName === 'template') visit((c as P5Template).content, row);
-    }
-  };
-  visit(cx.walk!.doc, '');
-  return hit;
-}
-
-/**
- * B1 (`fromWalk`): rendered rows with images, spliced into the page after the image pipeline ran over it: their images
- * through it now, as the second pass's runs over them in place (the rows' paints shown as their bindings, a layout over
- * the page as it is), its variants and pending files added to the page's; the page's first image, the eager one, the
- * one before them if there is one. Why not, where its rules would not be in the page's order (rules the page had none of,
- * on a page with rules of its own: they go in document order).
- */
-export function imagesInRows(cx: Compiler, rows: P5Node[], done: RenderedRows): string | null {
-  const sheets = cx.opts.styles ?? cx.opts.images?.styles;
-  const layout = sheets?.length ? new Layout(sheets, cx.walk!.doc, layoutOptions(cx)) : null;
-  // (an image before the rows, outside templates: the page's eager one)
-  const first = rows.find(isElement);
-  let before = false, found = false;
-  const scan = (p: P5Parent) => {
-    for (const c of p.childNodes as P5Node[]) {
-      if (found || before) return;
-      if (c === first) { found = true; return; }
-      if (!isElement(c)) continue;
-      if (c.tagName === 'template') continue;
-      if (c.tagName === 'img') { before = true; return; }
-      scan(c);
-    }
-  };
-  scan(cx.walk!.doc);
-  const painted = done.shown.map(([e]) => e.attrs);
-  for (const [e, a] of done.shown) e.attrs = a;
-  let got: ReturnType<typeof rewriteImages>;
-  try { got = rewriteImages({ nodeName: '#document-fragment', childNodes: rows } as unknown as P5Parent, imageContext(cx, layout, before)); } finally { done.shown.forEach(([e], i) => { e.attrs = painted[i]!; }); }
-  const page = cx.walk!.images ??= { pending: [], variants: [], css: '' };
-  const had = new Set(page.css.split('\n').filter(Boolean)), mine = got.css.split('\n').filter(Boolean);
-  if (mine.some((r) => !had.has(r)) && had.size) return 'its rules among the page\'s';
-  for (const f of got.pending) if (!page.pending.includes(f)) page.pending.push(f);
-  const urls = new Set(page.variants.map((v) => cx.opts.images!.url(v)));
-  for (const v of got.variants) if (!urls.has(cx.opts.images!.url(v))) { urls.add(cx.opts.images!.url(v)); page.variants.push(v); }
-  if (!had.size) page.css = got.css;
-  return null;
-}
-
-/** the minifier's questions about the page's elements (`minify`; `fromWalk` again for rows it splices) */
+/** the minifier's questions about the page's elements (`minify`) */
 export function minifyHooks(cx: Compiler): Omit<MinifyHooks, 'layout'> {
   const scoped = new Set([...cx.componentFiles.values()].filter((f) => f?.css).map((f) => f!.file));
   return {
@@ -173,84 +63,6 @@ export function minifyHooks(cx: Compiler): Omit<MinifyHooks, 'layout'> {
     removed: (el) => el.tagName === 'sn-resource' || el.tagName === 'sn-sync',
     written: (n) => { const w = WRITTEN.get(n); return w === 'opaque' ? undefined : w; },
   };
-}
-
-/**
- * B1 (`fromWalk`): rendered rows spliced into `P` where their template was, after the minifier ran with a layout,
- * which the second pass runs with the rows in place. The minifier judged the white space beside the template by what
- * is past it; beside rows that start (end) with a block-level box (an item, in a flex, grid or table container) it is
- * removed whatever is past it, and a text there loses its white space on the rows' side: that, for the text right
- * before and right after the rows. Rows that start or end otherwise are judged as the template was (what it renders is
- * no block). False where that cannot be told from the walked page: `P` or an element above it bound (its class,
- * style or display the walk took off), no element in the rows.
- */
-export function respaceRows(cx: Compiler, P: P5Parent, rows: P5Node[], shown: RenderedRows['shown'] = []): boolean {
-  // (the rows as the markup they stand for, to the minifier and its layout: the bindings, not their paint, as the
-  // second pass shows them, `walkExpanded`)
-  const painted = shown.map(([e]) => e.attrs);
-  for (const [e, a] of shown) e.attrs = a;
-  try { return respaceRowsAs(cx, P, rows); } finally { shown.forEach(([e], i) => { e.attrs = painted[i]!; }); }
-}
-
-export function respaceRowsAs(cx: Compiler, P: P5Parent, rows: P5Node[]): boolean {
-  const sheets = (typeof cx.opts.minify === 'object' ? cx.opts.minify.styles : undefined) ?? cx.opts.styles;
-  if (!sheets) return true;
-  if (!isElement(P as P5Node) || !rows.some(isElement)) return false;
-  const ids = new Map(cx.roots.flatMap((n) => (n.id !== undefined ? [[n.id, n] as const] : [])));
-  // (an element the walk took a class, a style or a display off: the layout would judge it otherwise now)
-  const bound = (e: P5Element) => { const a = attr(e, 'data-sn'); return a !== undefined && (!/^\d+$/.test(a) || !!ids.get(+a)?.b.some((b) => b.k !== 'on' && b.k !== 'model' && b.k !== 'text')); };
-  for (let e: P5Node | null = P as P5Node; e && isElement(e); e = (e as P5Element).parentNode as P5Node | null) if (bound(e as P5Element)) return false;
-  const el = P as unknown as P5Element, hooks = minifyHooks(cx);
-  if (el.namespaceURI !== parse5.html.NS.HTML || /^(script|style|textarea|title|noscript|xmp|iframe|noembed|noframes|plaintext|pre|listing)$/.test(el.tagName)) return true;
-  const layout = new Layout(sheets, cx.walk!.doc, layoutOptions(cx));
-  if (hooks.opaque(el) || !layout.collapsesSpace(el)) return true;
-  const kind = layout.childLayout(el);
-  if (kind === null) return true;
-  const isText = (n: P5Node): n is DefaultTreeAdapterMap['textNode'] => n.nodeName === '#text' && hooks.written?.(n) !== 'text';
-  const SPACE_ONLY = /^[\t\n\f\r ]*$/;
-  const kids = P.childNodes as P5Node[], mine = new Set(rows);
-  let i0 = kids.indexOf(rows[0] as never), i1 = kids.indexOf(rows[rows.length - 1] as never);
-  if (i0 < 0 || i1 < 0) return false;
-  // texts that meet, merged (the minifier's first step: a row's last text and the next row's first are one run)
-  for (let k = Math.max(1, i0); k <= Math.min(kids.length - 1, i1 + 1); k++) {
-    const a = kids[k - 1]!, b = kids[k]!;
-    if (!isText(a) || !isText(b)) continue;
-    a.value = (a.value + b.value).replace(/[\t\n\f\r ]+/g, (run) => (/[\n\r]/.test(run) ? '\n' : ' '));
-    if (mine.has(b)) mine.add(a);
-    kids.splice(k, 1);
-    i1--;
-    k--;
-  }
-  i0 = Math.max(0, i0);
-  let ok = true;
-  // what is past the text at `i` in direction `d`, as the minifier's `side` and `item` ask it (an element past
-  // the rows that the walk changed: not known)
-  const side = (i: number, d: -1 | 1): 'block' | 'other' => {
-    for (let k = i + d; k >= 0 && k < kids.length; k += d) {
-      const n = kids[k]!;
-      if (n.nodeName === '#comment' || (isText(n) && SPACE_ONLY.test(n.value))) continue;
-      if (!isElement(n) || n.namespaceURI !== parse5.html.NS.HTML || hooks.opaque(n)) return 'other';
-      if (hooks.removed(n)) continue;
-      if (n.tagName === 'template' || (!mine.has(n) && bound(n))) { ok = false; return 'other'; }
-      return (kind === 'items' ? layout.isItem(n) : layout.blockLevel(n)) ? 'block' : 'other';
-    }
-    return kind === 'items' ? 'block' : layout.edgesStartLines(el) ? 'block' : 'other';
-  };
-  // the texts whose neighbours the rows changed: the rows' own (a row's edge was its template content's), and the one
-  // right before and right after them; the rest of the rows' white space is as the minifier left it there
-  const drop = new Set<P5Node>();
-  for (let k = Math.max(0, i0 - 1); k <= Math.min(kids.length - 1, i1 + 1); k++) {
-    const n = kids[k]!;
-    if (!isText(n)) continue;
-    const left = side(k, -1), right = side(k, 1);
-    if (SPACE_ONLY.test(n.value)) { if (left !== 'other' || right !== 'other') drop.add(n); continue; }
-    if (left !== 'other') n.value = n.value.replace(/^[\t\n\f\r ]+/, '');
-    if (right !== 'other') n.value = n.value.replace(/[\t\n\f\r ]+$/, '');
-  }
-  if (!ok) return false;
-  // (in place: the caller holds the list)
-  for (let k = kids.length - 1; k >= 0; k--) if (drop.has(kids[k]!)) kids.splice(k, 1);
-  return true;
 }
 
 export function layoutOptions(cx: Compiler) {
@@ -482,9 +294,7 @@ export function expandConstants(cx: Compiler, parent: P5Parent, prefix: string, 
     };
     const key = c.tagName === 'template' && attr(c, 'data-sn-if') !== undefined ? instKey(cx, c) : null;
     const v = key ? decided?.get(pre + key) : undefined;
-    const where = inTemplate ? 'template' : row ? 'row' : pre ? 'instance' : at !== undefined ? 'instance' : 'page';
     if (v !== undefined) {
-      applied(`if:${where}`);
       cx.foldedText.push(attr(c, 'data-sn-if')!, cx.emptyOf.get(c)?.list ?? '');
       const j = parent.childNodes.findIndex((x, k) => k > i && real(x));
       const other = j >= 0 && isElement(parent.childNodes[j]!) && (parent.childNodes[j] as P5Element).tagName === 'template' && attr(parent.childNodes[j] as P5Element, 'data-sn-else') !== undefined ? parent.childNodes[j] as P5Element : null;
@@ -496,17 +306,15 @@ export function expandConstants(cx: Compiler, parent: P5Parent, prefix: string, 
     // a tree over the expansion limit, which the first pass reported: reported here too, since this pass's warnings are the build's
     const over = cx.opts.overLimit?.get(pre + (ck ?? (c.tagName === 'template' && attr(c, 'data-sn-for') !== undefined ? instKey(cx, c) ?? '' : '')));
     if (over !== undefined) expansionWarning(cx, c, over, !ck);
-    if (over !== undefined) applied('over limit');
-    if (ck && decided?.get(pre + ck) === false) { applied(`choice dropped:${where}`); place([], 1); continue; }
+    if (ck && decided?.get(pre + ck) === false) { place([], 1); continue; }
     // a choice's case, or a recursion point, that the first pass expanded: the component's markup here, as a use,
     // whose own templates are decided and unrolled as the loop goes on over them (item 5)
     const point = cx.points.get(c);
     const pk = point && !choice ? instKey(cx, c) : null;
-    if (ck && decided?.get(pre + ck) === true && splice(ck, '', 0)) { applied('choice rendered'); continue; }
+    if (ck && decided?.get(pre + ck) === true && splice(ck, '', 0)) continue;
     if ((ck && decided?.get(pre + ck) === true) || (pk && unrolled?.has(pre + pk))) {
       const before = parent.childNodes.length, start = cx.scopeStart.get(c);
       if (!pre && !row && at === undefined) oldRoute(cx, (ck ?? pk)!, 1);
-      applied(`${ck ? 'choice' : 'point'} inlined:${where}`);
       if (inlineInstance(cx, c, point!)) {
         const inst = `${pre}${ck ?? pk}#0/`, nodes = parent.childNodes.slice(i, i + parent.childNodes.length - before + 1);
         inheritSlot(cx, c, nodes);
@@ -530,8 +338,7 @@ export function expandConstants(cx: Compiler, parent: P5Parent, prefix: string, 
     if (m) {
       if (!items!.length) cx.foldedText.push(value!.slice(m[0].length));
       // rows the first pass rendered: their markup, and what compiling them would have done that the page keeps
-      if (splice(tkey!, value!.slice(m[0].length), m[0].length)) { applied('loop rendered'); continue; }
-      applied(`loop unrolled:${where}`);
+      if (splice(tkey!, value!.slice(m[0].length), m[0].length)) continue;
       // (the old route, outside rows: counted, with the first pass's reason)
       if (!pre && !row && at === undefined) oldRoute(cx, tkey!, items!.length);
       const rows: P5Node[] = [];
@@ -564,7 +371,7 @@ export function oldRoute(cx: Compiler, key: string, rows: number) {
   if (renderOn()) renderStat(u?.why ?? 'not rendered', u?.rows ?? rows);
 }
 
-export function renderedHere(cx: Compiler, c: P5Element, r: RenderedRows): string | null {
+function renderedHere(cx: Compiler, c: P5Element, r: RenderedRows): string | null {
   for (const map of [cx.slotOf, cx.fillOf, cx.defaultOf, cx.childrenOf, cx.scopeStart, cx.landing, cx.useOf] as Array<WeakMap<object, unknown>>) if (map.has(c)) return 'where it is';
   for (let p: P5Node | null = c; p; p = (p as P5Element).parentNode as P5Node | null) if (isElement(p) && p.tagName === 'head') return 'in the head';
   if ((r.ids || r.list) && !r.nodes.some(isElement)) return 'no element';
@@ -610,7 +417,7 @@ export function inlineInstance(cx: Compiler, host: P5Element, name: string): boo
  * `from` was slot content, so are they, in the scope of the caller that wrote them and outside the
  * component's scoped styles.
  */
-export function inheritSlot(cx: Compiler, from: P5Element, nodes: P5Node[]) {
+function inheritSlot(cx: Compiler, from: P5Element, nodes: P5Node[]) {
   const use = cx.slotOf.get(from);
   if (!use) return;
   const w = cx.writtenIn.get(from);
@@ -659,4 +466,31 @@ export function cloneTree(cx: Compiler, node: P5Node, parent: P5Parent, chains =
 export function siteKey(cx: Compiler, el: P5Element): string | null {
   const at = el.sourceCodeLocation?.startOffset;
   return at === undefined ? null : `${cx.origins.get(el)?.file ?? cx.opts.file}:${at}`;
+}
+
+/** For the second pass: the state fields the decided `data-sn-if`s and unrolled loops read. */
+export function foldedState(cx: Compiler): Set<string> {
+  return new Set([...cx.decided.keys(), ...cx.unrolls.keys()].flatMap((k) => [...cx.foldReads.get(k) ?? []]));
+}
+
+/** State fields the build used as constants: read by a binding `dropConstants` left out, or left out of a binding's dependencies. */
+export function freeze(cx: Compiler, deps: PathRef[] | undefined) {
+  for (const d of strs(deps)) {
+    const m = /^\$s(\d+)\.([^.]+)/.exec(d);
+    if (m && m[2] !== '*' && m[2] !== '**') cx.frozen.add(`$s${m[1]}.${m[2]}`);
+  }
+}
+
+/**
+ * `fixedState`: the fields the build used as constants. Those the first pass's folds read are named by where
+ * their state was written (each use of a component agreed on the fold), in this pass's state ids.
+ */
+export function fixedState(cx: Compiler): string[] {
+  const out = new Set(cx.frozen);
+  const sites = cx.opts.frozen;
+  if (sites?.size) for (const [sid, at] of cx.stateAt) {
+    const key = siteKey(cx, at.site.el);
+    if (key) for (const f of at.fields.keys()) if (sites.has(`${key}#${f}`)) out.add(`$s${sid}.${f}`);
+  }
+  return [...out].sort();
 }

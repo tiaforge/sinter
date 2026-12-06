@@ -258,7 +258,8 @@ second pass 2.4).
 rendered at build time (stages 1 and 2); one compile per page file and the description read off the page's head
 (stage 3); units kept per build, checked once (stage 4); second-pass units and the second pass taken from the
 first pass's walk (stage 5: 413 second passes in the suite; in the apps every page that is not a template's entry,
-except realworld's one prefold page and 13 of sinter-mail's 16); the evaluation by one function per template, a
+except realworld's one prefold page and 13 of sinter-mail's 16; removed on 2026-12-06, status log); the evaluation
+by one function per template, a
 render plan, the helpers' memo per entry (stage 6); allocation cuts; the build outside the compiler (early scripts
 built once per shape, the Speculation Rules folded into patterns, the fold check's cache on disk, three scans made
 linear, the SN534 cross check in a worker beside the build, Vite's HTML step skipped for pages it does not
@@ -272,9 +273,10 @@ called with the same arguments by every entry of a template runs once per entry;
 differ from before (ids, function and state numbers), nothing else in the output.
 
 **The switches** (all default on; each turns one step off and has an audit or a comparison script): `SN_RENDER`,
-`SN_UNITS`, `SN_UNITS2`, `SN_ONE_PASS`, `SN_FROM_WALK`, `SN_ROW_FN`, `SN_LATE_DESCRIBE`, `SN_EARLY_SHAPES`,
+`SN_UNITS`, `SN_UNITS2`, `SN_ONE_PASS`, `SN_ROW_FN`, `SN_LATE_DESCRIBE`, `SN_EARLY_SHAPES`,
 `SN_RULES_FOLD`, `SN_CHECK_SHARE`, `SN_CHECK_PARTS`, `SN_FOLD_CACHE`, `SN_CROSS_LATE`, `SN_HTML_SKIP`, and the smaller
-ones the notes name. They are the review's handle: a difference can be bisected by switch.
+ones the notes name. They are the review's handle: a difference can be bisected by switch. (`SN_FROM_WALK` went
+with its route on 2026-12-06: status log.)
 
 **Decided by the owner on 2026-11-24**: the two pipeline changes and the old early-script scheme's deletion went
 ahead (built, above); a build with only type-check warnings passing is confirmed. **Not taken**, each written up
@@ -1089,3 +1091,11 @@ decision of their own (stage 7). A step that can stay byte-identical does.
   has answered, is unref'd so it never keeps the process alive, and `buildEnd` stops it when the build fails
   before it gets the calls. The branch is 327 commits ahead of `main`, not behind, and merges cleanly. "Where it
   stands" above is rewritten for the review.
+- 2026-12-06, 18:20 UTC: **B1 removed** (`redesign-notes/stage5-b1.md`, top): the second pass taken from the first
+  pass's walk saved 7 to 10% of a page's compile on a blog's page files (about 4 to 5% of the whole build) and 25% on
+  `bench/page-compile`, against the plan's 20 to 30% and about 40%; a template's entry took it only where it was
+  compiled alone (none in the benchmark), dev never. It cost about 1,400 lines of the compiler, and the second pass's
+  deletion it was to pay for (B2) is blocked on steps that were declined or are not contained. The compiler is the one
+  before with `SN_FROM_WALK=0`; the switches `SN_FROM_WALK`, `SN_FROM_WALK_ENTRIES`, `SN_FROM_WALK_AUDIT`,
+  `SN_FROM_WALK_LOG`, `SN_FROM_WALK_STATS`, `SN_FROM_WALK_DIAGS` and the measurement `SN_APPLIED_LOG` are gone, and
+  CI's `from-walk-audit` job with them. The page-file figures in "The benchmark" above were measured with the route.
