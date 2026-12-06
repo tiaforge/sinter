@@ -51,8 +51,9 @@ public sealed class EmbedTests
         Assert.Equal("static file", await Html(a, "/assets/app.css"));
         Assert.Equal("static file", await Html(a, "/article/a/b"));
         Assert.Equal("static file", (await Send(a, new Request(HttpMethod.Post, "/"))).Body);
-        // the manifest is not served
+        // the manifest and its types are not served
         Assert.Equal(HttpStatusCode.NotFound, (await Send(a, Get("/sinter-embed.json"))).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(a, Get("/sinter-embed.d.ts"))).Status);
         // HEAD: the page's headers, no body, no requests
         var (s, res, body) = await Send(a, new Request(HttpMethod.Head, "/"));
         Assert.Equal((HttpStatusCode.OK, ""), (s, body));
@@ -249,6 +250,24 @@ public sealed class EmbedTests
         // skipped: left to the browser
         Assert.Contains("""<script type="application/json" data-sn="3"></script>""", html);
         Assert.Contains("""<script type="application/json" data-sn="4"></script>""", html);
+    }
+
+    [Fact]
+    public async Task An_apis_static_accept_header_does_not_add_a_second_accept_over_http()
+    {
+        // the API's headers name an Accept: the request sends JSON's alone, as the in-process call and the other layers do
+        var bld = WebApplication.CreateSlimBuilder();
+        bld.WebHost.UseUrls("http://127.0.0.1:0");
+        await using var server = bld.Build();
+        MapMinimal(server);
+        await server.StartAsync();
+        var @base = server.Urls.First().TrimEnd('/');
+        var dir = Build("accept", """
+            { "version": 2, "pages": [ { "file": "index.html", "paths": ["/"], "data": [
+              { "id": 0, "resource": "a", "src": ["/api/accept"], "headers": { "Accept": "text/plain" } } ] } ] }
+            """, ("index.html", """<head><script type="application/json" data-sn="0"></script></head>"""));
+        await using var a = await App(Api.Minimal, o => { o.Dir = dir; o.Upstream = @base; o.Timeout = TimeSpan.FromSeconds(10); });
+        Assert.Contains("""data-sn="0">{"accept":"application/json"}</script>""", await Html(a, "/"));
     }
 
     [Fact]

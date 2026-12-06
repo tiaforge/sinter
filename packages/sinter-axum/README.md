@@ -71,7 +71,7 @@ The build records each page's API requests, including the first page of a pagina
 | A separate server, called by the frontend at same-origin paths (`/api/...`) | `.upstream("http://127.0.0.1:4000")` | yes |
 | Another origin, called by the frontend at absolute URLs (`https://api.example.com/...`) | `.allow_origin("https://api.example.com")` | yes |
 
-`build()` also checks this: a same-origin path with neither `.api` nor `.upstream`, or an origin not allowed, is an error at startup. The `upstream` feature adds an HTTP client (reqwest, with rustls). You need it only for the two rows that call another server:
+With both `.upstream` and `.api` set, same-origin paths go to the upstream, as in the Node and ASP.NET Core layers. `build()` also checks this: a same-origin path with neither `.api` nor `.upstream`, or an origin not allowed, is an error at startup. The `upstream` feature adds an HTTP client (reqwest, with rustls). You need it only for the two rows that call another server:
 
 ```toml
 sinter-axum = { version = "0.23", features = ["upstream"] }
@@ -132,6 +132,7 @@ Pages are sent with `Cache-Control: private, no-cache`, so a shared cache never 
 | `.error_text(text)`: sent instead of the rest of a page whose data failed | `Error, please retry later.` |
 | `.error_redirect(url)`: where the browser goes then (a `meta` refresh and `location.replace`); serve that page with an error status | none |
 | `.cache_control(value)`: the pages' `Cache-Control` header | `private, no-cache` |
+| `.on_error(f)`: called with a `FillError` (page, resource, URL and reason) for each placeholder whose data could not be fetched | a warning on stderr |
 | `.dir(path)`: where the pages are at run time | the path given to `embed!` |
 
 ## What the layer does

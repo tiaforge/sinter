@@ -95,6 +95,8 @@ public static class Harness
         app.MapGet("/api/tags", () => Results.Text("""{"tags":["a"]}""", "application/json"));
         // echoes the static header of an API (`sinter({ apis: { … headers } })`)
         app.MapGet("/api/version", (HttpContext ctx) => Results.Text($$"""{"x":"{{ctx.Request.Headers["X-Api"]}}"}""", "application/json"));
+        // echoes the request's Accept values
+        app.MapGet("/api/accept", (HttpContext ctx) => Results.Text($$"""{"accept":"{{string.Join("|", ctx.Request.Headers.Accept.ToArray())}}"}""", "application/json"));
         app.MapGet("/api/articles/{slug}", (string slug) => Results.Text($$$"""{"article":{"slug":"{{{slug}}}"}}""", "application/json"));
         app.MapGet("/api/articles/{slug}/comments", () => Results.Text("no", statusCode: 500));
     }

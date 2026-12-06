@@ -27,8 +27,8 @@ internal sealed class SinterMiddleware(RequestDelegate next, SinterEngine engine
             if (first.Length == 0 || origin.Top.Contains(first)) req.Path = "/" + origin.Folder + p0;
         }
         var path = req.Path.Value is { Length: > 0 } v ? v : "/";
-        // the manifest describes the app's requests; it is not a page
-        if (path == "/" + ManifestReader.File)
+        // the manifest and its types describe the app's requests; they are not pages
+        if (path == "/" + ManifestReader.File || path == "/" + ManifestReader.Types)
         {
             ctx.Response.StatusCode = StatusCodes.Status404NotFound;
             return Task.CompletedTask;

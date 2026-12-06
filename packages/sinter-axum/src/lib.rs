@@ -28,9 +28,10 @@
 //! 1. [`Embed::resolve`]: your function for that resource (a database query, or a request the
 //!    build cannot describe: a helper in `src`, a `when` only the browser evaluates);
 //! 2. [`Embed::skip`]: none; the browser requests it;
-//! 3. the request the build describes: a same-origin path goes to [`Embed::api`] (your API router,
-//!    called in-process), or else, with the `upstream` feature, to `Embed::upstream`; an absolute
-//!    URL is fetched only with that feature, from an origin allowed with `Embed::allow_origin`.
+//! 3. the request the build describes: a same-origin path goes, with the `upstream` feature, to
+//!    `Embed::upstream` if one is set, else to [`Embed::api`] (your API router, called in-process),
+//!    as the Node and ASP.NET Core layers do; an absolute URL is fetched only with that feature, from
+//!    an origin allowed with `Embed::allow_origin`.
 //!
 //! [`Embed::build`] refuses a configuration that leaves a placeholder without a source, and
 //! [`embed!`] does the same check when your crate compiles.
@@ -98,7 +99,21 @@ pub struct PlaceholderRequest {
     pub headers: Arc<HeaderMap>,
 }
 
+/// A placeholder whose data could not be fetched (the page ends with the error text), for [`Embed::on_error`].
+#[derive(Clone, Debug)]
+pub struct FillError {
+    /// the page's file in the build (`index.html`)
+    pub page: String,
+    /// the resource's name
+    pub resource: String,
+    /// the request that failed
+    pub url: String,
+    /// why: `status 500`, `not JSON`, `over 2097152 bytes`, or the client's error
+    pub reason: String,
+}
+
 type Resolver = Arc<dyn Fn(PlaceholderRequest) -> BoxFuture<'static, Option<Bytes>> + Send + Sync>;
+type OnError = Arc<dyn Fn(&FillError) + Send + Sync>;
 type Api = BoxCloneSyncService<Request<Body>, Response<Body>, Infallible>;
 
 /// The configuration: a build's output directory and where the data comes from. [`Embed::build`]
@@ -120,6 +135,7 @@ pub struct Embed {
     cache_control: HeaderValue,
     error_text: String,
     error_redirect: Option<String>,
+    on_error: OnError,
 }
 
 impl Embed {
@@ -142,6 +158,9 @@ impl Embed {
             cache_control: HeaderValue::from_static("private, no-cache"),
             error_text: "Error, please retry later.".into(),
             error_redirect: None,
+            on_error: Arc::new(|f: &FillError| {
+                eprintln!("sinter: {}: `{}`: {} {}; the page ends with the error text", f.page, f.resource, f.url, f.reason)
+            }),
         }
     }
 
@@ -169,7 +188,7 @@ impl Embed {
     }
 
     /// An API on another server, for same-origin paths (`http://127.0.0.1:4000`): where the
-    /// page's own origin proxies `/api` to. Used when no [`Embed::api`] is set.
+    /// page's own origin proxies `/api` to. Used before [`Embed::api`], as in the other layers.
     #[cfg(feature = "upstream")]
     pub fn upstream(mut self, base: impl Into<String>) -> Self {
         self.upstream = Some(base.into().trim_end_matches('/').to_string());
@@ -250,6 +269,14 @@ impl Embed {
         self
     }
 
+    /// Called for each placeholder whose data could not be fetched (the API answered an error, not
+    /// JSON or too much, or the request failed), as the Node layer's `onError` and the ASP.NET Core
+    /// middleware's log are. Default: a warning on stderr.
+    pub fn on_error(mut self, f: impl Fn(&FillError) + Send + Sync + 'static) -> Self {
+        self.on_error = Arc::new(f);
+        self
+    }
+
     /// Reads the build and checks that every placeholder has a source: a resolver, a skip, or a
     /// request the build describes and this configuration can make (a same-origin path needs
     /// [`Embed::api`] or `Embed::upstream`, an absolute URL its origin allowed). Every problem
@@ -304,6 +331,7 @@ impl Embed {
             cache_control: self.cache_control,
             error_text: self.error_text,
             error_redirect: self.error_redirect,
+            on_error: self.on_error,
         })))
     }
 
@@ -367,6 +395,7 @@ struct Inner {
     cache_control: HeaderValue,
     error_text: String,
     error_redirect: Option<String>,
+    on_error: OnError,
 }
 
 /// The layer [`Embed::build`] gives: add it to a router with `.layer(…)`.
@@ -433,8 +462,8 @@ where
                 }
             }
         }
-        // the manifest describes the app's requests; it is not a page
-        if read && req.uri().path().strip_prefix('/') == Some(manifest::FILE) {
+        // the manifest and its types describe the app's requests; they are not pages
+        if read && matches!(req.uri().path().strip_prefix('/'), Some(manifest::FILE | manifest::TYPES)) {
             return async { Ok(Response::builder().status(StatusCode::NOT_FOUND).body(Body::empty()).unwrap()) }.boxed();
         }
         // an unprefixed URL of a site with languages: to the visitor's (the `locale` cookie the pages set, else
@@ -688,17 +717,25 @@ async fn fill(e: &EmbedLayer, r: PlaceholderRequest, own: HeaderMap) -> Fill {
     }
     // no request at this URL (its `when` does not hold)
     let Some(url) = r.url.as_deref() else { return Fill::Browser };
-    let failed = |d: Option<Bytes>| d.map_or(Fill::Failed(StatusCode::BAD_GATEWAY), Fill::Data);
+    // a failure is reported (`on_error`) and ends the page: 502
+    let failed = |d: Result<Bytes, String>| match d {
+        Ok(b) => Fill::Data(b),
+        Err(reason) => {
+            (i.on_error)(&FillError { page: r.page.clone(), resource: r.resource.clone(), url: url.to_string(), reason });
+            Fill::Failed(StatusCode::BAD_GATEWAY)
+        }
+    };
     // a path of this origin; `//host` is another origin
     if url.starts_with('/') && !url.starts_with("//") {
-        if let Some(api) = &i.api {
-            return failed(call(i, api, url, &r.headers, &own).await);
-        }
+        // an upstream first, then the in-process API, as the Node and ASP.NET Core layers choose
         #[cfg(feature = "upstream")]
         if let Some(base) = &i.upstream {
             let mut h = HeaderMap::new();
             forward(&i.forward, &r.headers, &mut h);
             return failed(get(i, &format!("{base}{url}"), with_own(h, &own)).await);
+        }
+        if let Some(api) = &i.api {
+            return failed(call(i, api, url, &r.headers, &own).await);
         }
         // build() refuses a configuration without a source
         return Fill::Browser;
@@ -710,34 +747,45 @@ async fn fill(e: &EmbedLayer, r: PlaceholderRequest, own: HeaderMap) -> Fill {
     Fill::Browser
 }
 
-/// The app's router, in-process: the body of a 2xx JSON response within `max_bytes`, else None.
-async fn call(i: &Inner, api: &Api, url: &str, headers: &HeaderMap, own: &HeaderMap) -> Option<Bytes> {
-    let mut q = Request::get(url).body(Body::empty()).ok()?;
+/// The app's router, in-process: the body of a 2xx JSON response within `max_bytes`, else why not.
+async fn call(i: &Inner, api: &Api, url: &str, headers: &HeaderMap, own: &HeaderMap) -> Result<Bytes, String> {
+    let mut q = Request::get(url).body(Body::empty()).map_err(|e| e.to_string())?;
     forward(&i.forward, headers, q.headers_mut());
     *q.headers_mut() = with_own(std::mem::take(q.headers_mut()), own);
     q.headers_mut().insert(header::ACCEPT, HeaderValue::from_static("application/json"));
-    let res = api.clone().oneshot(q).await.ok()?;
-    if !res.status().is_success() || !is_json(res.headers()) {
-        return None;
+    let Ok(res) = api.clone().oneshot(q).await;
+    usable(res.status(), res.headers())?;
+    Limited::new(res.into_body(), i.max_bytes).collect().await.map(|b| b.to_bytes()).map_err(|_| format!("over {} bytes", i.max_bytes))
+}
+
+/// Whether a response's status and type are data: a 2xx JSON response, else why not.
+fn usable(status: StatusCode, h: &HeaderMap) -> Result<(), String> {
+    if !status.is_success() {
+        return Err(format!("status {}", status.as_u16()));
     }
-    Limited::new(res.into_body(), i.max_bytes).collect().await.ok().map(|b| b.to_bytes())
+    if !is_json(h) {
+        return Err("not JSON".into());
+    }
+    Ok(())
 }
 
 #[cfg(feature = "upstream")]
-async fn get(i: &Inner, url: &str, mut headers: HeaderMap) -> Option<Bytes> {
+async fn get(i: &Inner, url: &str, mut headers: HeaderMap) -> Result<Bytes, String> {
     headers.insert(header::ACCEPT, HeaderValue::from_static("application/json"));
-    let mut res = i.http.get(url).headers(headers).send().await.ok()?;
-    if !res.status().is_success() || !is_json(res.headers()) || res.content_length().is_some_and(|n| n as usize > i.max_bytes) {
-        return None;
+    let mut res = i.http.get(url).headers(headers).send().await.map_err(|e| e.to_string())?;
+    usable(res.status(), res.headers())?;
+    let over = || format!("over {} bytes", i.max_bytes);
+    if res.content_length().is_some_and(|n| n as usize > i.max_bytes) {
+        return Err(over());
     }
     let mut out = Vec::new();
-    while let Some(chunk) = res.chunk().await.ok()? {
+    while let Some(chunk) = res.chunk().await.map_err(|e| e.to_string())? {
         if out.len() + chunk.len() > i.max_bytes {
-            return None;
+            return Err(over());
         }
         out.extend_from_slice(&chunk);
     }
-    Some(out.into())
+    Ok(out.into())
 }
 
 fn forward(names: &[HeaderName], from: &HeaderMap, to: &mut HeaderMap) {
