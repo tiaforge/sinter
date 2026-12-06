@@ -11,6 +11,12 @@ import { SWAP } from './runtime/flags.js';
 import { claim, forget, hold, park, seen } from './sse-handover.js';
 
 const MIN_BACKOFF = 1000;
+/**
+ * How long a connection stays open before it counts as working: its drop then reconnects at once, and the backoff
+ * starts again from 1 s. A stream that fails sooner (or before it opens) waits, its backoff doubling, so a server
+ * that accepts and then closes, or a stream that fails while the probe succeeds, is not retried in a loop.
+ */
+const STABLE = 10_000;
 
 /** A stream's state, as `$meta.<resource>.live` shows it; a resource fed by several streams shows the worst. */
 type Live = 'connecting' | 'open' | 'retrying';
@@ -86,6 +92,8 @@ export interface Connection {
 /** A connection for `url`; it connects on `start()`. */
 export function connection(app: App, url: string, changed: () => void, heard: Set<string>): Connection {
   let backoff = MIN_BACKOFF, timer: unknown = null, hidden = false, everOpen = false;
+  /** when this connection opened (null: it has not, since the last connect); when a drop last reconnected at once */
+  let openedAt: number | null = null, quickAt = -Infinity;
   // (what a page that takes the connection over replaces is read from `c`: its `app`, `changed`, `subs`, `heard`)
   const c: Connection = {
     t: null, closed: false, state: 'connecting', subs: [], app, url, changed, heard,
@@ -132,7 +140,7 @@ export function connection(app: App, url: string, changed: () => void, heard: Se
       if (c.t !== t) return;
       if (state === 'open') {
         const reconnect = everOpen;
-        backoff = MIN_BACKOFF;
+        openedAt = c.app.env.now();
         everOpen = true;
         set('open');
         if (!custom && !(SWAP && c.parked)) c.app.streamOpened?.(url);
@@ -145,7 +153,13 @@ export function connection(app: App, url: string, changed: () => void, heard: Se
         // parked: no app to probe with; the next page connects anew
         if (SWAP && c.parked) { c.closed = true; forget(c); return; }
         set('retrying');
-        void probe();
+        // a connection that worked (open, and not just after another quick reconnect) reconnects at once; anything
+        // else waits its backoff first, which grows until a connection has stayed open STABLE ms
+        const now = c.app.env.now(), lasted = openedAt == null ? -1 : now - openedAt;
+        openedAt = null;
+        if (lasted >= STABLE) backoff = MIN_BACKOFF;
+        if (lasted >= 0 && now - quickAt >= STABLE) { quickAt = now; void probe(); }
+        else wait(config.sessionProbe ? () => void probe() : open);
       }
       // every connect (the first, a reconnect, after the back/forward cache) subscribes the mapped names and
       // those `app.on` listens to, whenever its listener came
@@ -155,6 +169,7 @@ export function connection(app: App, url: string, changed: () => void, heard: Se
   const stop = () => {
     c.t?.close();
     c.t = null;
+    openedAt = null;
     if (timer != null) { c.app.env.clearTimeout(timer); timer = null; }
   };
 
