@@ -25,6 +25,7 @@ import { fillStays } from './expand.js';
 import { locOf } from './walk.js';
 import { basename } from './file-paths.js';
 import { strs, keptBase, KEPT_IDS, LAYERS_SHEET, OWN_SCRIPTS, type Compiler, type Site } from './compile.js';
+import { freeze } from './from-walk.js';
 
 /**
  * Anchors as comments (docs/proposals/component-libraries.md, section 1). Each `if`, `for`, choice and
@@ -350,7 +351,7 @@ export function dropConstants(cx: Compiler) {
   const gone = new Set<NodeDef>();
   for (const node of cx.textFolded) {
     if (!node.b.every(drop)) continue;
-    for (const b of node.b) { if (b.f !== undefined) cx.fnUses[b.f]!--; cx.freeze(b.d); cx.dropped.add(b); }
+    for (const b of node.b) { if (b.f !== undefined) cx.fnUses[b.f]!--; freeze(cx, b.d); cx.dropped.add(b); }
     touch(cx, node);
     node.b = [];
     gone.add(node);
@@ -360,7 +361,7 @@ export function dropConstants(cx: Compiler) {
     if (inKept(cx, el)) continue;
     const keep = node.b.filter((b) => !drop(b));
     if (keep.length === node.b.length) continue;
-    for (const b of node.b) if (drop(b)) { if (b.f !== undefined) cx.fnUses[b.f]!--; cx.freeze(b.d); cx.dropped.add(b); }
+    for (const b of node.b) if (drop(b)) { if (b.f !== undefined) cx.fnUses[b.f]!--; freeze(cx, b.d); cx.dropped.add(b); }
     touch(cx, node);
     node.b = keep;
     if (!keep.length && node.state === undefined && node.sid === undefined) {
@@ -374,7 +375,7 @@ export function dropConstants(cx: Compiler) {
     const out = new Set<NodeDef>();
     for (const node of t.nodes) {
       if (!node.b.some((b) => cx.tplPainted.has(b))) continue;
-      for (const b of node.b) if (cx.tplPainted.has(b)) { if (b.f !== undefined) cx.fnUses[b.f]!--; cx.freeze(b.d); cx.dropped.add(b); }
+      for (const b of node.b) if (cx.tplPainted.has(b)) { if (b.f !== undefined) cx.fnUses[b.f]!--; freeze(cx, b.d); cx.dropped.add(b); }
       touch(cx, node);
       node.b = node.b.filter((b) => !cx.tplPainted.has(b));
       if (!node.b.length && node.state === undefined && node.sid === undefined) out.add(node);
@@ -419,7 +420,7 @@ export function fixedDeps(cx: Compiler) {
     return !!m && m[2] !== '*' && m[2] !== '**' && !written.has(`$s${m[1]}`) && !written.has(`$s${m[1]}.${m[2]}`);
   };
   // (what is left out is frozen: `fixedState`)
-  const strip = (ds: PathRef[] | undefined) => { if (!ds?.some(fixed)) return ds; cx.freeze(ds.filter(fixed)); return ds.filter((d) => !fixed(d)); };
+  const strip = (ds: PathRef[] | undefined) => { if (!ds?.some(fixed)) return ds; freeze(cx, ds.filter(fixed)); return ds.filter((d) => !fixed(d)); };
   const nodes = [...cx.roots, ...cx.templates.flatMap((t) => t.nodes)];
   for (const n of nodes) for (const b of n.b) if (b.d) b.d = strip(b.d)!;
   for (const r of cx.resources) if (r.deps) r.deps = strip(r.deps);

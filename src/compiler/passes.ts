@@ -16,6 +16,7 @@ import type { Diagnostic } from './diagnostics.js';
 import { RENDER_STATS, Compiler, INERT_FILLS, SHARED, OWN_SCRIPTS, RENDERED_FILE, REWROTE, MARKED, SCOPED, WRITTEN, restoreTree, snapTree, appliedLog } from './compile.js';
 import { hasDefinitions } from './instances.js';
 import { foldValues, foldGain } from './prerender.js';
+import { fromWalk, foldedState } from './from-walk.js';
 
 export function compileParts(html: string, options: CompileOptions): CompiledParts {
   // `SN_UNITS_SHIFT_AUDIT=1` (redesign-notes/stage4-units.md): the page compiled again with every top-level definition of
@@ -486,7 +487,7 @@ const FW_FRESH = new Set(['decided', 'undecided', 'unrolls', 'foldReads', 'overL
 function entryFromWalk(t: KeptTemplate, next: CompileOptions, again: () => CompiledParts): CompiledParts | null {
   const c = t.c;
   if (!c.fw || !fromWalkOn() || !entriesFromWalk()) return null;
-  const dry = c.fromWalk(next, true);
+  const dry = fromWalk(c, next, true);
   if (dry) { fromWalkStat(dry.why); return null; }
   const r = copyState(c, next, [], t.walked, FW_FRESH);
   if ('refused' in r) { fromWalkStat(r.refused); return null; }
@@ -494,7 +495,7 @@ function entryFromWalk(t: KeptTemplate, next: CompileOptions, again: () => Compi
   // (not `forEntry`: the walk took the page's path off `<html>` as it walked it)
   const d = r.c;
   if (!d.entryUrls()) { fromWalkStat('an entry\'s canonical link of another kind'); return null; }
-  const res = d.fromWalk(next);
+  const res = fromWalk(d, next);
   fromWalkStat(res?.why ?? null);
   if (res) return null;
   const out = d.finishWalked();
@@ -561,7 +562,7 @@ function fromTemplate(html: string, options: CompileOptions): CompiledParts | nu
   }
   // (as `compilePasses` hands the first pass's decisions to the second)
   const passOptions = (folds?: Map<string, unknown>): CompileOptions => {
-    const frozen = c.foldedState();
+    const frozen = foldedState(c);
     if (c.constants.size) for (const x of c.constantSites) frozen.add(x);
     return {
       ...options, decided: new Map(c.decided), ...(folds ? { folds } : {}), ...(c.unrolls.size ? { unrolled: new Map(c.unrolls) } : {}),
@@ -637,7 +638,7 @@ function compileTwice(html: string, options: CompileOptions, pass: { first: Comp
     const folds = options.describeOnly ? undefined : foldValues(first);
     // reads of build-time constants that the code can hold as literals are reason enough for a second pass (`foldGain`)
     if (!first.decided.size && !unrolled && !constants && !(clean && folds && foldGain(first, folds))) return null;
-    const frozen = first.foldedState();
+    const frozen = foldedState(first);
     if (constants) for (const s of first.constantSites) frozen.add(s);
     // (counted: a page of its own, or a template's entry its kept walk does not serve, parses and expands again)
     passStat(!options.page ? 'a page of its own' : options.templates ? 'an entry compiled alone' : 'an entry, no kept templates');
@@ -674,7 +675,7 @@ function compileTwice(html: string, options: CompileOptions, pass: { first: Comp
     // (constants the images read: an image's own attributes, which the route writes into rows it splices; on a clean
     // first pass only, as the old route writes them, `second`)
     const imageConsts = consts && clean && imageConstants(first.constants as Map<string, ConstantWrite[]>);
-    const frozen = first.foldedState();
+    const frozen = foldedState(first);
     if (imageConsts) for (const x of first.constantSites) frozen.add(x);
     const next: CompileOptions | null = (!consts || imageConsts) && !first.needsMarkup && (!loops || quiet || settles) && (first.decided.size || unrolled) && (!first.placedUnit || first.checkOrder) ? {
       ...options, decided: new Map(first.decided), ...(unrolled ? { unrolled: new Map(first.unrolls) } : {}), ...(first.rendered.size ? { rendered: new Map(first.rendered) } : {}),
@@ -689,7 +690,7 @@ function compileTwice(html: string, options: CompileOptions, pass: { first: Comp
       // (the rendered rows as they are: the route splices and spaces them; where it then gives up, the second pass
       // splices them as they were)
       const rowsWere = next.rendered?.size ? [...next.rendered.values()].map((x) => snapTree({ nodeName: '#document-fragment', childNodes: x.nodes } as unknown as P5Parent)) : [];
-      const r = first.fromWalk(next);
+      const r = fromWalk(first, next);
       if (r?.spent) for (const x of rowsWere) restoreTree(x.slice(1));
       if (check && r?.spent !== false) { check.frames.length = lens![0]!; check.exprs.length = lens![1]!; check.resources.length = lens![2]!; }
       if (!r || r.spent || quiet) {

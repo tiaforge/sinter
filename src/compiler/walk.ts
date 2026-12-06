@@ -27,6 +27,7 @@ import { METHODS, IDENT, TRIGGER_TIME, BAD_PARAM, keptBase, KEPT_IDS, ANCHOR_COM
 import { apiTarget, metaBindable, forTemplate, selection, attrBinding, hrefBinding, objectBinding, model, action } from './bindings.js';
 import { markAxisLink, resource, sync, fileUses } from './declarations.js';
 import { collecting } from './prerender.js';
+import { fwStart, fwEnd } from './from-walk.js';
 
 export function declare(cx: Compiler, parent: P5Parent, inTemplate = false, inRow = false) {
   for (const child of parent.childNodes) {
@@ -250,9 +251,9 @@ export function walkChildren(cx: Compiler, parent: P5Parent, ctx: Ctx, range?: {
     if (kept) cx.keptDepth++;
     // (B1: a page-level branch or loop, recorded for the second pass from this walk: `fromWalk`)
     // (and a candidate of a page-level `<sn-component use>`, §22)
-    const fw = ctx.tid < 0 && (child.tagName === 'template' || cx.choices.has(child)) && !cx.keptDepth && cx.fw ? cx.fwStart(child, ctx) : null;
+    const fw = ctx.tid < 0 && (child.tagName === 'template' || cx.choices.has(child)) && !cx.keptDepth && cx.fw ? fwStart(cx, child, ctx) : null;
     const res = element(cx, child, ctx, i, lastIf);
-    if (fw) cx.fwEnd(fw);
+    if (fw) fwEnd(cx, fw);
     if (kept) cx.keptDepth--;
     if (kept && cx.nextId !== saved) {
       cx.keptNext.set(kept, cx.nextId);
