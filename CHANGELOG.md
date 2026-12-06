@@ -22,6 +22,13 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   family with a fitted fallback now gets its own fitted face, deferred or not, in whichever of the build's stylesheets
   it is
   ([fonts after the load](docs/first-paint.md#fonts-after-the-load)).
+- A swap no longer fails because of another origin's module script on the next page (an analytics beacon a CDN
+  injects, such as Cloudflare's, blocked by an extension or offline): only the app's own modules decide the swap; the
+  others run after it, once per document, as on a load, with their `integrity` checked, which the swap's `import()`
+  skipped before ([swaps](docs/navigation.md#swaps)).
+- A swap that loads its page instead (the page answered an error, a module failed to load) still morphs its
+  `data-sn-transition` pair: the load is handed the link that started it
+  ([page transitions](docs/navigation.md#page-transitions)).
 
 ## 0.23.1 (2026-12-02)
 
