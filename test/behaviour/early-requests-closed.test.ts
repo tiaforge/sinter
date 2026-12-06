@@ -4,7 +4,7 @@
 // early, where it is sent as soon as the head script runs and taken by the page module.
 import { afterEach, expect, test } from 'vitest';
 import { compile, earlyPage, type CompileOptions } from '../../src/compiler/index.js';
-import { compileParts } from '../../src/compiler/compile.js';
+import { compileParts } from '../../src/compiler/passes.js';
 import * as earlyExports from '../../src/early.js';
 import { configured, requests, start } from '../../src/early.js';
 import { setEnv, type Middleware } from '../../src/runtime/config.js';

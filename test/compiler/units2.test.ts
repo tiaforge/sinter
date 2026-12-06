@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, expect, test as base } from 'vitest';
 import { compile } from '../../src/compiler/index.js';
 import { UNIT_STATS } from '../../src/compiler/units.js';
 import { build, PAGES } from './units-pages.js';
-import { PASS_STATS } from '../../src/compiler/compile.js';
+import { PASS_STATS } from '../../src/compiler/passes.js';
 import type { CompileOptions } from '../../src/compiler/index.js';
 
 const env = process.env;

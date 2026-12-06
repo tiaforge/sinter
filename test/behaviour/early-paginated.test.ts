@@ -4,7 +4,7 @@
 // from there. A request that is not the one the early file sent is sent by the runtime itself.
 import { afterEach, expect, test } from 'vitest';
 import { compile, earlyPage, type CompileOptions } from '../../src/compiler/index.js';
-import { compileParts } from '../../src/compiler/compile.js';
+import { compileParts } from '../../src/compiler/passes.js';
 import * as earlyExports from '../../src/early.js';
 import { configured, requests, start } from '../../src/early.js';
 import type { EarlyIR } from '../../src/ir.js';

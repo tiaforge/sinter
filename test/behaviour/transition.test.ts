@@ -1,7 +1,7 @@
 // `data-sn-transition`: the followed row's element and the next page's element of the same name
 // get one view-transition-name, only for the transition.
 import { expect, test } from 'vitest';
-import { compileParts } from '../../src/compiler/compile.js';
+import { compileParts } from '../../src/compiler/passes.js';
 import { ident } from '../../src/transition.js';
 import { REVEAL_MAX, morphHeld } from '../../src/swap-run.js';
 import { memoryStorage, mockRequests, render, type Rendered } from '../../src/testing/index.js';

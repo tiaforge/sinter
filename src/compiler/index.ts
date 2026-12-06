@@ -2,7 +2,7 @@ import * as acorn from 'acorn';
 import { canonical, canonicalText } from './canon.js';
 import { forceUnits2, UNIT_STATS } from './units.js';
 import { tsPlugin } from '@sveltejs/acorn-typescript';
-import { compileParts, pageHead, withoutFromWalk } from './compile.js';
+import { compileParts, pageHead, withoutFromWalk } from './passes.js';
 import { type CompileOptions, type CompileResult, type CompiledParts, type EarlyParts, type FnSource, type FnSources, type HelperManifest, type HelperOrigin, type PrefetchParts, type EmbedSlot, type EmbedCond, type RuntimeReason } from './types.js';
 import { localSignIn, requestUrl } from './url-code.js';
 import { compactIR, type EarlyIR } from '../ir.js';
