@@ -1,5 +1,6 @@
 // Finishing a page: anchors and head templates, shared templates, constants and empty states dropped, placeholders,
 // late files, styles and layers, the URL checks and what the runtime needs to know.
+import { renameCode } from './canon.js';
 import { isElement, detach, findBody, findHead, setAttr, attr, type P5Node, type P5Element, type P5Parent, type P5Template } from './dom.js';
 import { eachPath } from '../paths.js';
 import { templatesOf, type IR, type NodeDef, type PathRef, type TemplateDef, type Binding, type ActionDef } from '../ir.js';
@@ -237,7 +238,8 @@ export function shareRun(cx: Compiler, base?: { kept: ReadonlyMap<string, number
     const ns = new Map<string, string>([[T[d]!.item!, '@D']]);
     ids.forEach((id, i) => { const t = T[id]!; if (t.item) ns.set(t.item, `@${i}i`); if (t.index) ns.set(t.index, `@${i}x`); if (t.ii) ns.set(t.ii, `@${i}n`); });
     const re = names(ns), own = new RegExp(`(?<![\\w$])${esc(T[d]!.item!)}(?![\\w$])`);
-    const code = (i: number | null | undefined) => (i == null ? null : cx.fns[i]!.replace(re, (m) => ns.get(m)!));
+    // (code by its syntax, `renameCode`: a string that spells a name is not one)
+    const code = (i: number | null | undefined) => (i == null ? null : renameCode(cx.fns[i]!, ns));
     let bad = false;
     const path = (p: PathRef) => { if (typeof p === 'string' && own.test(p)) bad = true; return typeof p === 'string' ? p.replace(re, (m) => ns.get(m)!) : p; };
     const ref = (x: number) => (pos.has(x) ? `T${pos.get(x)}` : `A${x}`);
@@ -317,11 +319,12 @@ export function shareRun(cx: Compiler, base?: { kept: ReadonlyMap<string, number
     return j;
   };
   for (const k of sharedBy) {
-    const own = new RegExp(`(?<![\\w$])${esc(T[owner.get(k)!]!.item!)}(?![\\w$])`, 'g');
+    const own = new Map([[T[owner.get(k)!]!.item!, '$pp']]);
     const swap = (i: number | undefined) => {
-      if (i === undefined || !own.test(cx.fns[i]!)) return i;
-      own.lastIndex = 0;
-      const j = fresh(cx.fns[i]!.replace(own, '$pp'), cx.fnAt[i] ?? null);
+      if (i === undefined) return i;
+      const code = renameCode(cx.fns[i]!, own);
+      if (code === cx.fns[i]) return i;
+      const j = fresh(code, cx.fnAt[i] ?? null);
       drop(i);
       return j;
     };
