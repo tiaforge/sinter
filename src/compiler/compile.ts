@@ -41,7 +41,7 @@ import { pagesOf, pageLocale, fileUses, ownLang, contentNs } from './declaration
 import { collecting, prerender, embedFolded, dropFiles, foldScriptsOut, collectConstants, constantSources, fileConstant, placeFolded, helperCalls } from './prerender.js';
 import { expandConstants, siteKey, prefold, minify, snapshot, layoutOptions, layoutAnswers, spaceAnswers, imageContext } from './second-pass.js';
 import { fileScripts, declareLayers, addPlaceholders, placeholders, markLowPriority, dropConstants, anchors, shareTemplates, signedInGuard, placeTemplates, fixedDeps, runtimeReasons, linkStyles, injectScript, urlArrays, checkUrlArrays, checkListWrites, urlReads, ownPaths, checkDroppedQuery, seesSameLink, fileJson, embedSlots } from './finish.js';
-import { fwSizes, fwSince, fwWatchUnit, fixedState } from './from-walk.js';
+import { fwSizes, fwSince, fwWatchUnit, fixedState, FW_COUNTING, FW_WALKING, whileWalking } from './from-walk.js';
 import { applyAliases, writtenState } from './aliases.js';
 import { earlyParts, prefetchParts } from './early-parts.js';
 import { planSpace } from './space.js';
@@ -557,13 +557,6 @@ export function fwReader(key: string, fs: FwField[]): (c: unknown, page: unknown
   FW_READERS.set(key, f);
   return f;
 }
-/** `fn()`'s calls while a recorded template is walked (`fwStart`), by function */
-export let FW_COUNTING: Map<number, number> | null = null;
-/** the page's walk that records for B1 (`walkExpanded`), and the route's (`fromWalk`): `fn()` notes the page's sites */
-export let FW_WALKING: FromWalk | null = null;
-/** (the B1 functions set these: a module's own bindings are the only ones it can assign) */
-export function setFwCounting(v: typeof FW_COUNTING) { FW_COUNTING = v; }
-export function setFwWalking(v: typeof FW_WALKING) { FW_WALKING = v; }
 /** a field `fwMarks` reads: its name (`page.` for the page info's), where it is, and whether it is a list (0), a map or a set (1), or plain (2) */
 export type FwField = { k: string; page: boolean; f: string; t: 0 | 1 | 2 };
 /** a subtree's nodes as they are (`snapTree`): what a walk changes of them, put back by `restoreTree` */
@@ -1221,9 +1214,7 @@ export class Compiler {
       // (a unit refused after its definitions were compiled here: the page compiled again without one, `compileTwice`)
       if (ships && !this.placedUnit && this.earlyDefs) this.unitStale = 'its unit refused';
     }
-    const walking = FW_WALKING;
-    FW_WALKING = this.fw;
-    try { walkChildren(this, doc, { scope: { loops: [], states: [] }, list: this.roots, tid: -1, path: [], stateIdx: -1 }); } finally { FW_WALKING = walking; }
+    whileWalking(this.fw, () => walkChildren(this, doc, { scope: { loops: [], states: [] }, list: this.roots, tid: -1, path: [], stateIdx: -1 }));
     // (B1: the unit's entries watched in the walk only: what follows goes over every definition, `fwWatchUnit`)
     if (this.fw?.watched) for (const o of this.fw.watched.splice(0)) for (const m of ['get', 'has', 'set', 'delete', 'add']) delete (o as unknown as Record<string, unknown>)[m];
     finishTreeFills(this);
@@ -2085,9 +2076,14 @@ export function* decidedEntries(list: Decided[]): Generator<[string, boolean, Pa
 export class NoRender { constructor(readonly why: string) {} }
 
 /** (measurement, stage5-b1.md: what a second pass applies, by kind and place; null when nothing records) */
-export let APPLIED: Set<string> | null = null;
-export function setApplied(v: typeof APPLIED) { APPLIED = v; }
+let APPLIED: Set<string> | null = null;
 export function applied(kind: string) { APPLIED?.add(kind); }
+/** what `f` applies (`applied`), kept apart from what the pass around it records */
+export function collectApplied(f: () => void): Set<string> {
+  const was = APPLIED, got = (APPLIED = new Set());
+  try { f(); } finally { APPLIED = was; }
+  return got;
+}
 /** what `rowRenderer` did in this process, by reason, printed at exit with `SN_RENDER_LOG=1` */
 export const RENDER_STATS = { rendered: 0, rows: 0, spliced: 0, fallback: new Map<string, { loops: number; rows: number }>() };
 let renderLogged = false;

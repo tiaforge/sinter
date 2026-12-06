@@ -13,7 +13,18 @@ import { componentFile } from './component-files.js';
 import { proc } from './proc.js';
 import type { DefaultTreeAdapterMap } from 'parse5';
 import { renderOn, imageConstants } from './passes.js';
-import { FW_IGNORED, fwReader, FW_READERS, setFwCounting, snapTree, FW_COUNTING, setFwWalking, FW_WALKING, foldedNames, FW_OWN, FW_TAIL, FW_SPAN, FW_BASE, mergeText, outerFirst, setApplied, APPLIED, restoreTree, RENDER_STATS, LOOP_HEAD, FW_REFUSED, FW_CHANGES, KEPT_FROM, strs, type Compiler, type FwField, type FwAnchor, type Ctx, type FwSnap, type FromWalk, type RenderedRows, type ChoiceGroup } from './compile.js';
+import { FW_IGNORED, fwReader, FW_READERS, snapTree, foldedNames, FW_OWN, FW_TAIL, FW_SPAN, FW_BASE, mergeText, outerFirst, collectApplied, applied, restoreTree, RENDER_STATS, LOOP_HEAD, FW_REFUSED, FW_CHANGES, KEPT_FROM, strs, type Compiler, type FwField, type FwAnchor, type Ctx, type FwSnap, type FromWalk, type RenderedRows, type ChoiceGroup } from './compile.js';
+
+/** `fn()`'s calls while a recorded template is walked (`fwStart`), by function */
+export let FW_COUNTING: Map<number, number> | null = null;
+/** the page's walk that records for B1 (`walkExpanded`), and the route's (`fromWalk`): `fn()` notes the page's sites */
+export let FW_WALKING: FromWalk | null = null;
+/** `f` with `fw` the walk that records (`walkExpanded`), as it was after */
+export function whileWalking<T>(fw: FromWalk | null, f: () => T): T {
+  const was = FW_WALKING;
+  FW_WALKING = fw;
+  try { return f(); } finally { FW_WALKING = was; }
+}
 
 /**
  * The tables of the compiler and of its page info, and its plain fields, as `fwMarks` reads them: their names, and
@@ -60,13 +71,13 @@ export function fwStart(cx: Compiler, el: P5Element, ctx: Ctx): FwAnchor | null 
     d0: cx.diagnostics.length, d1: 0, f0: cx.fns.length, uses: new Map(), added: new Map(), changed: [], used: unused, p0: cx.paints.length,
     ...(kind === 'choice' ? { tag: el.tagName } : {}),
   };
-  setFwCounting(a.uses);
+  FW_COUNTING = a.uses;
   return a;
 }
 
 /** `fwStart`'s template walked: what its walk added to each table (a list's range, a map's or a set's sizes), and what else it changed */
 export function fwEnd(cx: Compiler, a: FwAnchor) {
-  setFwCounting(null);
+  FW_COUNTING = null;
   a.d1 = cx.diagnostics.length;
   for (let i = a.p0; i < cx.paints.length; i++) if (cx.paints[i]!.el === a.el) { a.node = cx.paints[i]!.node; break; }
   const d = fwDelta(cx, a.marks);
@@ -193,7 +204,7 @@ export function fwField(cx: Compiler, k: string): unknown {
  */
 export function fromWalk(cx: Compiler, next: CompileOptions, dry = false): { why: string; spent: boolean } | null {
   const was = FW_WALKING;
-  try { return fromWalkIn(cx, next, dry); } finally { setFwWalking(was); }
+  try { return fromWalkIn(cx, next, dry); } finally { FW_WALKING = was; }
 }
 
 /** `fromWalk` itself (its walks note the page's sites, `FW_WALKING`) */
@@ -334,7 +345,7 @@ export function fromWalkIn(cx: Compiler, next: CompileOptions, dry: boolean): { 
   fw.routing = true;
   // (the templates the first walk made: the route's walks make the second pass's, which it keeps as it makes them)
   const t0 = cx.templates.length;
-  setFwWalking(fw);
+  FW_WALKING = fw;
   // (a unit placed: what of it the steps below and `finishPage` write into outside its templates, held to be given
   // back, `touch`: the resources', syncs' and actions' records, the page's resource infos; its templates are refused below
   // where the page keeps one, and emptied, held, where it does not)
@@ -450,12 +461,9 @@ export function fromWalkIn(cx: Compiler, next: CompileOptions, dry: boolean): { 
       // the branches decided in it, as the second pass's expansion decides them
       const box = { nodeName: '#document-fragment', childNodes: nodes } as unknown as P5Parent;
       for (const n of nodes) (n as { parentNode: P5Parent }).parentNode = box;
-      const was = APPLIED;
-      setApplied(new Set());
-      let got: Set<string>;
-      try { expandConstants(cx, box, '', false); } finally { got = APPLIED!; setApplied(was); }
+      const got = collectApplied(() => expandConstants(cx, box, '', false));
       // (a choice's case expanded in place: as an instance, whose own decisions the expansion applies with its key)
-      for (const k of got) { was?.add(k); if (k !== 'if:page' && k !== 'loop rendered' && !(d.pick && (k === 'choice inlined:page' || k.endsWith(':instance')))) return no(`${k} in a decided branch`, true); }
+      for (const k of got) { applied(k); if (k !== 'if:page' && k !== 'loop rendered' && !(d.pick && (k === 'choice inlined:page' || k.endsWith(':instance')))) return no(`${k} in a decided branch`, true); }
       placed = box.childNodes as P5Node[];
       // (a choice's case expanded in place: the image pipeline goes over its markup in the second pass, before its walk)
       if (d.pick && cx.opts.images && imgs(placed)) return no('an image in a choice\'s case expanded in place', true);
