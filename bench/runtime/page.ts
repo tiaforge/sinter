@@ -1,7 +1,7 @@
 // Mounts a page for the runtime benchmarks: the real compiler, a production build (no dev
 // feature, no freezing), the document's own environment. Like `render()` from the testing
 // module, minus its fake clock and dev checks, which would distort the timings.
-import { compileParts } from '../../src/compiler/compile.js';
+import { compileParts } from '../../src/compiler/passes.js';
 import { compactIR } from '../../src/ir.js';
 import { mount, type App } from '../../src/runtime/app.js';
 import { $k } from '../../src/runtime/security.js';
