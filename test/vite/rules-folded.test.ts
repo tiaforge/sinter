@@ -60,11 +60,15 @@ async function candidates(files: Map<string, string>): Promise<Map<string, strin
       const page = await browser.newPage();
       const cdp = await page.context().newCDPSession(page);
       await cdp.send('Preload.enable');
-      let seen: string[] = [], error: string | null = null;
-      cdp.on('Preload.ruleSetUpdated', (e: { ruleSet: { errorType?: string; errorMessage?: string } }) => { if (e.ruleSet.errorType) error = e.ruleSet.errorMessage ?? e.ruleSet.errorType; });
-      cdp.on('Preload.preloadingAttemptSourcesUpdated', (e: { preloadingAttemptSources: Array<{ key: { url: string; action: string } }> }) => { seen = e.preloadingAttemptSources.map((x) => `${x.key.action} ${x.key.url.slice(origin.length)}`).sort(); });
+      let seen: string[] = [], error: string | null = null, rules = false, last = 0;
+      cdp.on('Preload.ruleSetUpdated', (e: { ruleSet: { errorType?: string; errorMessage?: string } }) => { rules = true; if (e.ruleSet.errorType) error = e.ruleSet.errorMessage ?? e.ruleSet.errorType; });
+      cdp.on('Preload.preloadingAttemptSourcesUpdated', (e: { preloadingAttemptSources: Array<{ key: { url: string; action: string } }> }) => { last = Date.now(); seen = e.preloadingAttemptSources.map((x) => `${x.key.action} ${x.key.url.slice(origin.length)}`).sort(); });
       await page.goto(`${origin}/${f.replace(/index\.html$/, '')}`);
+      // (Chrome reports a page's candidates some time after it loads, later on a busy machine: a page is read once its
+      // rules were parsed and its candidates have not changed for 150 ms, at most 5 s after it loaded)
+      const t0 = Date.now();
       await page.waitForTimeout(150);
+      while (Date.now() - t0 < 5000 && (!rules || !last || Date.now() - last < 150)) await page.waitForTimeout(25);
       await page.close();
       if (error) throw new Error(`${f}: the rules were rejected: ${error}`);
       out.set(f, seen);
