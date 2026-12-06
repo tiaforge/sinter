@@ -6,7 +6,7 @@ import { FAIL, writeFirstPaint, firstPaintValue, paintable, StyleWrites, FOLDED,
 import { proc } from './proc.js';
 import { isSecondPass, unclean } from './hand-off.js';
 import { rowProgram, PURE_NAMES, paintsOf, UNDEFINED, describeValue, sameValue, rowFnStat, ROW_PARTS, rowLayout, type RowFns, type RowRec, type RowLayout } from './row-program.js';
-import { rowFnOn, renderOn } from './passes.js';
+import { rowFnOn, renderOn } from './route-switches.js';
 import { schemesOf, $k } from '../runtime/security.js';
 import { deepFreeze, plainData, cloneArg, frozenPlain, pickFields, frozenCopy, DEEP_FROZEN, frozenData } from './plain-data.js';
 import { failsFirst } from './expr-queries.js';

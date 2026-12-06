@@ -3,7 +3,7 @@
 export const SCRIPT_STATE = new Map<string, string | null>();
 import { rewriteImages } from './images.js';
 import { type ReserveTrace, Layout, type Reserved } from './layout.js';
-import { LINK_FIELDS, UNIT_NUMBERING } from './link.js';
+import { LINK_FIELDS, UNIT_NUMBERING, UNIT_SHARED } from './link.js';
 import { holdUnit, placeUnits, unitFallback, units2On, unitsOn, type BuildUnit, type UnitStore } from './units.js';
 import { parseDocument } from './head.js';
 import * as parse5 from 'parse5';
@@ -32,7 +32,7 @@ import { jsLiteral } from './plain-data.js';
 import { type ConstantWrite } from './first-paint.js';
 import { type RowRec, type RowLayout } from './row-program.js';
 import type { CompileLibrary, CompiledParts, CompileOptions, PageHead, EarlyParts } from './types.js';
-import { auditing, renderOn, unitShiftBy, UNIT_SHARED } from './passes.js';
+import { auditing, renderOn, unitShiftBy } from './route-switches.js';
 import { report, tag, swapScripts, loadEffects } from './positions.js';
 import { componentFile } from './component-files.js';
 import { isLayoutFile, mergeLayout, expandComponents, emptyStates, strayAndRepeated, accessible, canonical, checkHead, coexistingIds, componentIds, duplicateIds, rootMarked } from './expand.js';

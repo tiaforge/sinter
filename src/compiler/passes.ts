@@ -18,21 +18,22 @@ import { foldValues, foldGain } from './prerender.js';
 import { firstPrefetch } from './early-parts.js';
 import { foldedState } from './second-pass.js';
 import { isSecondPass, unclean } from './hand-off.js';
+import { SHIFT_STATS, unitShiftBy, setUnitShift, auditing, setAuditing, rowFnOn, rowFnForcedNow, forceRowFn, renderOn, renderForcedNow, forceRender } from './route-switches.js';
 
 export function compileParts(html: string, options: CompileOptions): CompiledParts {
   // `SN_UNITS_SHIFT_AUDIT=1` (redesign-notes/stage4-units.md): the page compiled again with every top-level definition of
   // its first pass numbered otherwise (`unitShift`), unlinked; whether the output is the same is logged, not thrown
-  if (proc?.env.SN_UNITS_SHIFT_AUDIT === '1' && unitShift === 0 && !shifting) {
+  if (proc?.env.SN_UNITS_SHIFT_AUDIT === '1' && unitShiftBy() === 0 && !shifting) {
     shifting = true;
     try { return shiftAudit(html, options); } finally { shifting = false; }
   }
   // `SN_ROW_FN_AUDIT=1` (redesign-notes/stage6-eval.md): every compile again with each row value its own call through the
   // table (`SN_ROW_FN=0`), and the two the same, field by field (each value is compared with its own call as well, in the walk)
-  if (proc?.env.SN_ROW_FN_AUDIT === '1' && rowFnForced === null && rowFnOn()) {
+  if (proc?.env.SN_ROW_FN_AUDIT === '1' && rowFnForcedNow() === null && rowFnOn()) {
     const on = compilePartsOnce(html, options);
-    rowFnForced = false;
+    forceRowFn(false);
     let off: CompiledParts;
-    try { off = compilePartsOnce(html, options); } finally { rowFnForced = null; }
+    try { off = compilePartsOnce(html, options); } finally { forceRowFn(null); }
     const text = (r: CompiledParts) => auditText(options.templates ? { ...r, check: undefined } : r);
     sameText(text(on), text(off), (i) => `sinter row program audit: ${options.file}: the rows' values in one call per template differ from one call per value in \`${differingField(on, off, text)}\`, at ${i}`, ['one per template', 'one per value   ']);
     const log = proc?.env.SN_ROW_FN_AUDIT_LOG;
@@ -40,12 +41,12 @@ export function compileParts(html: string, options: CompileOptions): CompiledPar
     return on;
   }
   // `SN_RENDER_AUDIT=1`: a compile that spliced rendered rows in is compiled again without rendering, and must be the same
-  if (proc?.env.SN_RENDER_AUDIT === '1' && renderForced === null && renderOn()) {
+  if (proc?.env.SN_RENDER_AUDIT === '1' && renderForcedNow() === null && renderOn()) {
     const n = RENDER_STATS.spliced, on = compilePartsOnce(html, options);
     if (RENDER_STATS.spliced === n) return on;
-    renderForced = false;
+    forceRender(false);
     let off: CompiledParts;
-    try { off = compilePartsOnce(html, options); } finally { renderForced = null; }
+    try { off = compilePartsOnce(html, options); } finally { forceRender(null); }
     // (a kept template's type check goes with its first entry's compile only: the one before; a dev build's tables
     // without their empty slots, which the old route leaves for what it compiled in the rows: `withoutEmptySlots`)
     const text = (r: CompiledParts) => auditText(options.templates ? { ...r, check: undefined } : r);
@@ -95,9 +96,9 @@ function shiftAudit(html: string, options: CompileOptions): CompiledParts {
   if (SHIFT_STATS.defs === before && !SHIFT_STATS.first && at !== 'walk' && at !== 'p2') return a;
   const plain = SHIFT_STATS.first;
   SHIFT_STATS.first = false;
-  unitShift = 3;
+  setUnitShift(3);
   let b: CompiledParts;
-  try { b = compileParts(html, { ...options, definitions: undefined }); } finally { unitShift = 0; }
+  try { b = compileParts(html, { ...options, definitions: undefined }); } finally { setUnitShift(0); }
   const shifted = SHIFT_STATS.first;
   SHIFT_STATS.first = false;
   const same = auditText(a) === auditText(b);
@@ -109,12 +110,6 @@ function shiftAudit(html: string, options: CompileOptions): CompiledParts {
   return a;
 }
 
-/** the shift audit's state: definitions compiled in a first pass so far, and whether a compile's output was its first pass */
-export const SHIFT_STATS = { defs: 0, first: false, dumps: 0 };
-/** (`shiftAudit`) how many of each number a first pass hands out before each top-level definition: 0, as compiled */
-let unitShift = 0;
-/** (`unitShift` for the other modules: a function, not the `let`, test/compiler/module-state.test.ts) */
-export const unitShiftBy = () => unitShift;
 let shifting = false;
 
 function compilePartsOnce(html: string, options: CompileOptions): CompiledParts {
@@ -140,9 +135,6 @@ export function compilerFields(html: string, options: CompileOptions): Array<[st
   c.run(html);
   return Object.keys(c).map((k) => [k, fieldKind((c as unknown as Record<string, unknown>)[k])]);
 }
-
-/** what a unit shares of its page as it is (`unitChild`); its numbering (`UNIT_NUMBERING`) it copies */
-export const UNIT_SHARED = new Set(['page', 'componentFiles']);
 
 /**
  * A deep copy of a compiler's state, given other options (`keptExpansion`): every object its fields reach is copied
@@ -300,11 +292,8 @@ export function onePassOn(): boolean { return proc?.env.SN_ONE_PASS !== '0'; }
  */
 export const PASS_STATS = { kept: 0, again: new Map<string, number>() };
 let passLogged = false;
-/** (the audit's old-route compile: not counted) */
-let passAuditing = false;
-export const auditing = () => passAuditing;
 function passStat(why: string | null) {
-  if (passAuditing) return;
+  if (auditing()) return;
   // (`SN_PASS_STATS=<file>`: one line per second pass, its route; under vitest the test, as `SN_RENDER_STATS` writes)
   const file = proc?.env.SN_PASS_STATS;
   const w = (globalThis as { __vitest_worker__?: { filepath?: string; current?: { name?: string } } }).__vitest_worker__;
@@ -357,9 +346,9 @@ function secondPass(html: string, opts: CompileOptions, kept: KeptExpansion | un
   passStat(null);
   if (proc?.env.SN_ONE_PASS_AUDIT === '1') {
     const spliced = RENDER_STATS.spliced;
-    passAuditing = true;
+    setAuditing(true);
     let was: CompiledParts;
-    try { was = again(); } finally { passAuditing = false; RENDER_STATS.spliced = spliced; }
+    try { was = again(); } finally { setAuditing(false); RENDER_STATS.spliced = spliced; }
     sameText(auditText(out), auditText(was), (i) => `sinter one-pass audit: ${opts.file} (${opts.page?.path}): the second pass from the kept expansion differs in \`${differingField<CompiledParts>(out, was)}\`, at ${i}`, ['kept', 'again']);
   }
   return out;
@@ -423,7 +412,7 @@ function fromTemplate(html: string, options: CompileOptions): CompiledParts | nu
   // a page with errors: the usual way, which reports them as it always does
   if (out.diagnostics.some((d) => d.severity === 'error')) return null;
   // (not the render audit's compile again, which counts what the first counted)
-  if (renderForced === null) t.hits++;
+  if (renderForcedNow() === null) t.hits++;
   // the type check reads the page as written, as `compilePasses` hands it on: the kept first pass's, once per template
   // (every entry's is the same page; checking it again per entry only repeats it)
   if (options.check && !t.typed && c.check) { t.typed = true; return { ...out, check: c.check }; }
@@ -596,11 +585,3 @@ function unitPass(c: Compiler, run: () => CompiledParts, again: () => CompiledPa
 function detachOutput<T extends CompiledParts>(o: T): T {
   return { ...o, ir: structuredClone(o.ir), fns: o.fns.slice(), ...(o.early ? { early: structuredClone(o.early) } : {}), ...(o.sources ? { sources: structuredClone(o.sources) } : {}) };
 }
-/** row programs are on unless `SN_ROW_FN=0` (every value its own call through the table, as before) */
-export function rowFnOn(): boolean { return rowFnForced ?? proc?.env.SN_ROW_FN !== '0'; }
-let rowFnForced: boolean | null = null;
-
-/** rows are rendered at build time unless `SN_RENDER=0` (the second pass then compiles every row, as before) */
-export function renderOn(): boolean { return renderForced ?? proc?.env.SN_RENDER !== '0'; }
-/** the render audit's compile without rendering (`compileParts`) */
-let renderForced: boolean | null = null;

@@ -281,6 +281,8 @@ export const LINK_FIELDS: Record<string, { kinds: string[]; how: 'table' | 'weak
 
 /** a unit's numbering (`Compiler.unitChild`): copied from its page, taken back after; renumbered when it is linked */
 export const UNIT_NUMBERING = new Set(['fns', 'fnIndex', 'fnUses', 'fnAt', 'callAt', 'templates', 'codeAt', 'useIds', 'nextSid', 'nextId', 'actions']);
+/** what a unit shares of its page as it is (`unitChild`); its numbering (`UNIT_NUMBERING`) it copies */
+export const UNIT_SHARED = new Set(['page', 'componentFiles']);
 const container = (v: unknown) => v instanceof Map || v instanceof Set || Array.isArray(v);
 /** shared as it is, never copied: frozen, or a parse5 source location (the parse cache's, which every copy of a node shares) */
 const shared = (o: object) => Object.isFrozen(o) || ('startOffset' in o && 'endOffset' in o);

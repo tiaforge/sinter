@@ -11,7 +11,7 @@ import type { DefaultTreeAdapterMap } from 'parse5';
 import { expansionWarning } from './prerender.js';
 import { componentFile } from './component-files.js';
 import { emptyStates, expandComponents, expandUse } from './expand.js';
-import { renderOn } from './passes.js';
+import { renderOn } from './route-switches.js';
 import { REWROTE, RENDERED_FILE, WRITTEN, SCOPED, mergeText, outerFirst, RENDER_STATS, renderStat, strs, type Compiler, type RenderedRows, type RowInfo, type FillChain } from './compile.js';
 import type { PathRef } from '../ir.js';
 import { styledRoots, planSpace } from './space.js';

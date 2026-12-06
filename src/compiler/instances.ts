@@ -15,7 +15,7 @@ import { lateTag, defaultShape, shapeChildren, once, placements, expandComponent
 import type * as acorn from 'acorn';
 import { parseExpression } from './parse.js';
 import { recordChild, replay as replayUnit, type Refused, type Plan } from './link.js';
-import { unitShiftBy, SHIFT_STATS } from './passes.js';
+import { unitShiftBy, SHIFT_STATS } from './route-switches.js';
 import { useDepth, usesEl, mergeText, realNode, exclusive, propsDecl, parsedText, describedAttr, INERT_FILLS, quietElement, quietMarkup, CHOICE_TABLE, landingOf, type Compiler, type Use, type FillChain, type Placement, type Site, type Ctx, type ChoiceGroup } from './compile.js';
 import { foldConstants, locOf, expr, typeLast, tagFill, checkNames, lazyLet, checkExpr, addSources, position, devBinding, newTemplate, walkChildren, bindings, devAt } from './walk.js';
 import { cloneTree } from './second-pass.js';
