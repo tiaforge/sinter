@@ -31,6 +31,7 @@ export const RUNTIME = `${PACKAGE}/runtime`;
 const LAZY_PREFIX = '/@sinter/lazy/';
 /** the built-in messages: a helper namespace with this module is sinter's `m` */
 import { nsLocal } from './expr.js';
+import { NAME_START } from './code-text.js';
 export const MESSAGES = `${PACKAGE}/messages`;
 /**
  * The module a content namespace (`namespace()` in the content module, docs/proposals/messages.md §1) is registered
@@ -347,7 +348,7 @@ function earlyLines(early: EarlyParts | null, options: Pick<CompileOptions, 'hel
   // a page with nothing to wait for (no requests): `run`, one step
   const simple = !!early && !observe && !req;
   // the computed keys' guard, where an early function has one (`a[$k(b)]`)
-  const keys = !!early && early.fns.some((x) => /(?<![\w$.])\$k\(/.test(x));
+  const keys = !!early && early.fns.some((x) => new RegExp(String.raw`${NAME_START}\$k\(`).test(x));
   lines.push(`import { ${[observe ? 'observe' : simple ? 'run' : 'start', ...(keys ? ['$k'] : []), ...(early ? page!.uses : []), ...(req ? ['requests', ...(app ? ['configured'] : [])] : [])].join(', ')} } from '${RUNTIME}/early';`);
   const byModule = new Map<string, string[]>();
   if (early) {

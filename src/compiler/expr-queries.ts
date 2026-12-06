@@ -5,6 +5,7 @@ import type { ExprResult } from './expr.js';
 import { parseExpression, freeRefs, parseProgram } from './parse.js';
 import { isElement, attr, type P5Template, type P5Node, type P5Element } from './dom.js';
 import type { EmbedCond } from './types.js';
+import { NAME_START } from './code-text.js';
 
 /** What the build can see of where a link goes: a literal start, and whether it is the whole `href`. */
 export interface HrefPrefix { s: string; whole: boolean }
@@ -117,7 +118,7 @@ export function stateKeys(src: string | undefined): Set<string> {
  * counts when the name appears in it.
  */
 export function reads(nodes: P5Node[], name: string): boolean {
-  const re = new RegExp(`(?<![\\w$.])${name.replace(/\$/g, '\\$')}(?![\\w$])`);
+  const re = new RegExp(`${NAME_START}${name.replace(/\$/g, '\\$')}(?![\\w$])`);
   const inValue = (v: string): boolean => {
     if (!re.test(v)) return false;
     let ast: acorn.Node;

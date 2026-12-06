@@ -17,6 +17,9 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Fixed
 
+- A helper, a namespace's member or a built-in formatter that a page calls only inside a spread (`[...pick(x)]`,
+  `{ ...pick(x) }`) is imported by the page module and the early script. Before, the build took the name after `...`
+  for a member's property and left the import out, so the binding failed in the browser.
 - A family whose `fonts.preload` keeps some of its weights in the page no longer paints those weights in another
   weight's fitted fallback while they load (regular text in bold Arial, then jumping smaller): every Latin face of a
   family with a fitted fallback now gets its own fitted face, deferred or not, in whichever of the build's stylesheets
