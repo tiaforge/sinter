@@ -17,6 +17,10 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Fixed
 
+- A 401 no longer signs out a visitor who signed in while the request was on its way. A slow request sent with an
+  expired token used to clear whatever token was stored when its 401 arrived, including the new one, and an action's
+  401 then went to the sign-in page. Now a 401 clears only the token the request was sent with. If a newer one is
+  stored, the request is sent once more with it ([a token](docs/apis.md#a-token)).
 - A stream no longer reconnects in a tight loop when its endpoint keeps failing while the `sessionProbe` succeeds (a
   proxy answering 502, a stream behind its own authorization), or when the server accepts the connection and closes
   it at once. Every retry after such a failure now waits its backoff, and the backoff goes back to 1 s only once a
