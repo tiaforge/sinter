@@ -1,6 +1,7 @@
 // The passes of a compile: one page compiled once or twice (the second with what the first decided), a page per
 // entry from a kept first pass, and the audits that compare two routes.
-import { proc } from './proc.js';
+import { proc, nodeFs } from './proc.js';
+import { auditText, differingField, sameText } from './audit.js';
 import type { CompiledParts, CompileOptions, PageHead } from './types.js';
 import { mapFns, type IR } from '../ir.js';
 import { canonicalText } from './canon.js';
@@ -32,16 +33,10 @@ export function compileParts(html: string, options: CompileOptions): CompiledPar
     rowFnForced = false;
     let off: CompiledParts;
     try { off = compilePartsOnce(html, options); } finally { rowFnForced = null; }
-    const text = (r: CompiledParts) => JSON.stringify(options.templates ? { ...r, check: undefined } : r, (_, v) => (typeof v === 'function' ? '[fn]' : v instanceof Map ? [...v] : v instanceof Set ? [...v] : v));
-    const a = text(on), b = text(off);
-    if (a !== b) {
-      let i = 0;
-      while (a[i] === b[i]) i++;
-      const field = Object.keys(on).find((k) => text({ [k]: (on as unknown as Record<string, unknown>)[k] } as unknown as CompiledParts) !== text({ [k]: (off as unknown as Record<string, unknown>)[k] } as unknown as CompiledParts));
-      throw new Error(`sinter row program audit: ${options.file}: the rows' values in one call per template differ from one call per value in \`${field}\`, at ${i}:\n  one per template ${a.slice(Math.max(0, i - 160), i + 160)}\n  one per value    ${b.slice(Math.max(0, i - 160), i + 160)}`);
-    }
+    const text = (r: CompiledParts) => auditText(options.templates ? { ...r, check: undefined } : r);
+    sameText(text(on), text(off), (i) => `sinter row program audit: ${options.file}: the rows' values in one call per template differ from one call per value in \`${differingField(on, off, text)}\`, at ${i}`, ['one per template', 'one per value   ']);
     const log = proc?.env.SN_ROW_FN_AUDIT_LOG;
-    if (log) (proc?.getBuiltinModule?.('node:fs') as { appendFileSync(f: string, s: string): void } | undefined)?.appendFileSync(log, `${options.file}\n`);
+    if (log) nodeFs()?.appendFileSync(log, `${options.file}\n`);
     return on;
   }
   // `SN_RENDER_AUDIT=1`: a compile that spliced rendered rows in is compiled again without rendering, and must be the same
@@ -53,17 +48,12 @@ export function compileParts(html: string, options: CompileOptions): CompiledPar
     try { off = compilePartsOnce(html, options); } finally { renderForced = null; }
     // (a kept template's type check goes with its first entry's compile only: the one before; a dev build's tables
     // without their empty slots, which the old route leaves for what it compiled in the rows: `withoutEmptySlots`)
-    const text = (r: CompiledParts) => JSON.stringify(options.templates ? { ...r, check: undefined } : r, (_, v) => (typeof v === 'function' ? '[fn]' : v instanceof Map ? [...v] : v instanceof Set ? [...v] : v));
-    const [A, B] = options.dev ? [withoutEmptySlots(on), withoutEmptySlots(off)] : [on, off], a = text(A), b = text(B);
-    if (a !== b) {
-      let i = 0;
-      while (a[i] === b[i]) i++;
-      const field = Object.keys(A).find((k) => text({ [k]: (A as unknown as Record<string, unknown>)[k] } as unknown as CompiledParts) !== text({ [k]: (B as unknown as Record<string, unknown>)[k] } as unknown as CompiledParts));
-      throw new Error(`sinter render audit: ${options.file}: rendered rows differ from compiled ones in \`${field}\`, at ${i}:\n  rendered ${a.slice(Math.max(0, i - 160), i + 160)}\n  compiled ${b.slice(Math.max(0, i - 160), i + 160)}`);
-    }
+    const text = (r: CompiledParts) => auditText(options.templates ? { ...r, check: undefined } : r);
+    const [A, B] = options.dev ? [withoutEmptySlots(on), withoutEmptySlots(off)] : [on, off];
+    sameText(text(A), text(B), (i) => `sinter render audit: ${options.file}: rendered rows differ from compiled ones in \`${differingField(A, B, text)}\`, at ${i}`, ['rendered', 'compiled']);
     // (`SN_RENDER_AUDIT_LOG=<file>`: one line per page checked, so a run can say how many it checked)
     const log = proc?.env.SN_RENDER_AUDIT_LOG;
-    if (log) (proc?.getBuiltinModule?.('node:fs') as { appendFileSync(f: string, s: string): void } | undefined)?.appendFileSync(log, `${options.file}\n`);
+    if (log) nodeFs()?.appendFileSync(log, `${options.file}\n`);
     return on;
   }
   return compilePartsOnce(html, options);
@@ -110,13 +100,12 @@ function shiftAudit(html: string, options: CompileOptions): CompiledParts {
   try { b = compileParts(html, { ...options, definitions: undefined }); } finally { unitShift = 0; }
   const shifted = SHIFT_STATS.first;
   SHIFT_STATS.first = false;
-  const text = (r: CompiledParts) => JSON.stringify(r, (_, v) => (typeof v === 'function' ? '[fn]' : v instanceof Map ? [...v] : v instanceof Set ? [...v] : v));
-  const same = text(a) === text(b);
+  const same = auditText(a) === auditText(b);
   // (and up to numbering: the canonical forms, which must be the same whatever was shifted)
   const canon = same || canonicalText(a) === canonicalText(b);
   const log = proc?.env.SN_UNITS_SHIFT_LOG;
-  if (log) (proc?.getBuiltinModule?.('node:fs') as { appendFileSync(f: string, s: string): void } | undefined)?.appendFileSync(log, `${same ? 'same' : 'differs'}\t${canon ? 'canonical-same' : 'canonical-differs'}\t${plain || shifted ? 'first-pass-output' : 'second-pass-output'}\t${options.check ? 'check' : '-'}\t${options.file}\n`);
-  if (!canon && proc?.env.SN_UNITS_SHIFT_DUMP) (proc?.getBuiltinModule?.('node:fs') as { writeFileSync(f: string, s: string): void } | undefined)?.writeFileSync(`${proc.env.SN_UNITS_SHIFT_DUMP}.${(proc as { pid?: number }).pid ?? 0}.${SHIFT_STATS.dumps++}.json`, JSON.stringify({ file: options.file, a: JSON.parse(canonicalText(a)), b: JSON.parse(canonicalText(b)) }));
+  if (log) nodeFs()?.appendFileSync(log, `${same ? 'same' : 'differs'}\t${canon ? 'canonical-same' : 'canonical-differs'}\t${plain || shifted ? 'first-pass-output' : 'second-pass-output'}\t${options.check ? 'check' : '-'}\t${options.file}\n`);
+  if (!canon && proc?.env.SN_UNITS_SHIFT_DUMP) nodeFs()?.writeFileSync(`${proc.env.SN_UNITS_SHIFT_DUMP}.${(proc as { pid?: number }).pid ?? 0}.${SHIFT_STATS.dumps++}.json`, JSON.stringify({ file: options.file, a: JSON.parse(canonicalText(a)), b: JSON.parse(canonicalText(b)) }));
   return a;
 }
 
@@ -319,7 +308,7 @@ function passStat(why: string | null) {
   // (`SN_PASS_STATS=<file>`: one line per second pass, its route; under vitest the test, as `SN_RENDER_STATS` writes)
   const file = proc?.env.SN_PASS_STATS;
   const w = (globalThis as { __vitest_worker__?: { filepath?: string; current?: { name?: string } } }).__vitest_worker__;
-  if (file) (proc?.getBuiltinModule?.('node:fs') as { appendFileSync(f: string, s: string): void } | undefined)?.appendFileSync(file, `${why ?? 'kept'}${w?.filepath ? `\t${w.filepath.replace(/^.*\/test\//, 'test/')} > ${w.current?.name ?? ''}` : ''}\n`);
+  if (file) nodeFs()?.appendFileSync(file, `${why ?? 'kept'}${w?.filepath ? `\t${w.filepath.replace(/^.*\/test\//, 'test/')} > ${w.current?.name ?? ''}` : ''}\n`);
   if (why === null) PASS_STATS.kept++;
   else PASS_STATS.again.set(why, (PASS_STATS.again.get(why) ?? 0) + 1);
   if (!passLogged && proc?.env.SN_PASS_LOG === '1') {
@@ -371,14 +360,7 @@ function secondPass(html: string, opts: CompileOptions, kept: KeptExpansion | un
     passAuditing = true;
     let was: CompiledParts;
     try { was = again(); } finally { passAuditing = false; RENDER_STATS.spliced = spliced; }
-    const text = (x: CompiledParts) => JSON.stringify(x, (_, v) => (typeof v === 'function' ? '[fn]' : v instanceof Map ? [...v] : v instanceof Set ? [...v] : v));
-    const a = text(out), b = text(was);
-    if (a !== b) {
-      let i = 0;
-      while (a[i] === b[i]) i++;
-      const field = Object.keys(out).find((k) => text({ [k]: (out as unknown as Record<string, unknown>)[k] } as unknown as CompiledParts) !== text({ [k]: (was as unknown as Record<string, unknown>)[k] } as unknown as CompiledParts));
-      throw new Error(`sinter one-pass audit: ${opts.file} (${opts.page?.path}): the second pass from the kept expansion differs in \`${field}\`, at ${i}:\n  kept ${a.slice(Math.max(0, i - 160), i + 160)}\n  again ${b.slice(Math.max(0, i - 160), i + 160)}`);
-    }
+    sameText(auditText(out), auditText(was), (i) => `sinter one-pass audit: ${opts.file} (${opts.page?.path}): the second pass from the kept expansion differs in \`${differingField<CompiledParts>(out, was)}\`, at ${i}`, ['kept', 'again']);
   }
   return out;
 }

@@ -23,7 +23,7 @@ import { eachPath } from '../paths.js';
 
 /** the built-in messages' module, and a content namespace's (as compiler/index.ts names them) */
 export const isContentNsModule = (m: string) => m.startsWith('sinter:content/');
-import { proc } from './proc.js';
+import { proc, nodeFs } from './proc.js';
 import { isElement, attr, findHead, setAttr, detach, hasBase, type P5Element, type P5Node, type P5Template, type P5Parent } from './dom.js';
 import { basename } from './file-paths.js';
 import { failsFirst, reads, literalLang, type HrefPrefix } from './expr-queries.js';
@@ -1849,7 +1849,7 @@ export function renderStat(why: string | null, rows: number) {
   const file = proc?.env.SN_RENDER_STATS;
   // (under vitest, a third column: the test file and test, so a reason can be traced to its cases)
   const w = (globalThis as { __vitest_worker__?: { filepath?: string; current?: { name?: string } } }).__vitest_worker__;
-  if (file) (proc?.getBuiltinModule?.('node:fs') as { appendFileSync(f: string, s: string): void } | undefined)?.appendFileSync(file, `${why ?? 'rendered'}\t${rows}${w?.filepath ? `\t${w.filepath.replace(/^.*\/test\//, 'test/')} > ${w.current?.name ?? ''}` : ''}\n`);
+  if (file) nodeFs()?.appendFileSync(file, `${why ?? 'rendered'}\t${rows}${w?.filepath ? `\t${w.filepath.replace(/^.*\/test\//, 'test/')} > ${w.current?.name ?? ''}` : ''}\n`);
   if (why === null) { RENDER_STATS.rendered++; RENDER_STATS.rows += rows; } else {
     const f = RENDER_STATS.fallback.get(why) ?? { loops: 0, rows: 0 };
     f.loops++;

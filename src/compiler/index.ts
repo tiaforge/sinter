@@ -1,5 +1,7 @@
 import * as acorn from 'acorn';
 import { canonical, canonicalText } from './canon.js';
+import { proc, nodeFs } from './proc.js';
+import { auditText, sameText } from './audit.js';
 import { forceUnits2, UNIT_STATS } from './units.js';
 import { tsPlugin } from '@sveltejs/acorn-typescript';
 import { compileParts, pageHead } from './passes.js';
@@ -45,9 +47,9 @@ export const isContentModule = (module: string) => module.startsWith(CONTENT_NS)
 /** Compiles annotated HTML into a rewritten page and its page module. Pure and deterministic. */
 export function compile(html: string, options: CompileOptions): CompileResult {
   // (docs/proposals/compile-once.md, (5)): every compile checked against itself linked, to find what linking misses
-  if (env('SN_LINK_AUDIT') && !options.dev) return options.definitions ? auditedLink(html, options) : audited(html, options);
-  if (env('SN_UNITS_AUDIT') && !options.dev && !options.describeOnly) return auditedUnits(html, options);
-  if (env('SN_UNITS2_AUDIT') && !options.dev && !options.describeOnly) return auditedUnits2(html, options);
+  if (proc?.env.SN_LINK_AUDIT && !options.dev) return options.definitions ? auditedLink(html, options) : audited(html, options);
+  if (proc?.env.SN_UNITS_AUDIT && !options.dev && !options.describeOnly) return auditedUnits(html, options);
+  if (proc?.env.SN_UNITS2_AUDIT && !options.dev && !options.describeOnly) return auditedUnits2(html, options);
   return compileOne(html, options);
 }
 
@@ -70,16 +72,11 @@ function auditedUnits2(html: string, options: CompileOptions): CompileResult {
     const n = UNIT_STATS.made2 + UNIT_STATS.placed2;
     const through = compileParts(html, o);
     const took = UNIT_STATS.made2 + UNIT_STATS.placed2 > n;
-    const a = took ? canonicalText(plain) : partsText(plain), b = took ? canonicalText(through) : partsText(through);
-    if (a !== b) {
-      let i = 0;
-      while (a[i] === b[i]) i++;
-      throw new Error(`sinter units audit: ${options.file}: the second pass through its unit${took ? '' : ' (none placed)'}, ${round}, differs${took ? ' up to numbering' : ''} at ${i}:\n  without ${a.slice(Math.max(0, i - 160), i + 160)}\n  through ${b.slice(Math.max(0, i - 160), i + 160)}`);
-    }
+    const text = took ? canonicalText : auditText;
+    sameText(text(plain), text(through), (i) => `sinter units audit: ${options.file}: the second pass through its unit${took ? '' : ' (none placed)'}, ${round}, differs${took ? ' up to numbering' : ''} at ${i}`, ['without', 'through']);
   }
   return compileOne(html, options);
 }
-const partsText = (p: CompiledParts) => JSON.stringify(p, (_, v) => (typeof v === 'function' ? '[fn]' : v instanceof Map ? [...v] : v instanceof Set ? [...v] : v));
 
 /**
  * `SN_UNITS_AUDIT=1` (docs/proposals/redesign-notes/stage4-units.md): the page compiled without units, and through a
@@ -123,17 +120,8 @@ function auditedLink(html: string, options: CompileOptions): CompileResult {
 
 /** the first place two results differ, thrown */
 function differs(what: string, file: string, x: CompileResult, y: CompileResult) {
-  const text = (r: CompileResult) => JSON.stringify(r, (_, v) => (typeof v === 'function' ? '[fn]' : v instanceof Map ? [...v] : v instanceof Set ? [...v] : v));
-  const a = text(x), b = text(y);
-  if (a === b) return;
-  let i = 0;
-  while (a[i] === b[i]) i++;
-  throw new Error(`sinter link audit: ${file}: ${what} differs at ${i}:\n  compiled ${a.slice(Math.max(0, i - 120), i + 120)}\n  linked   ${b.slice(Math.max(0, i - 120), i + 120)}`);
+  sameText(auditText(x), auditText(y), (i) => `sinter link audit: ${file}: ${what} differs at ${i}`, ['compiled', 'linked  '], 120);
 }
-
-/** an environment variable, where there is one (the compiler has no Node imports of its own) */
-const node = (globalThis as { process?: { env: Record<string, string | undefined>; getBuiltinModule?: (m: string) => unknown } }).process;
-const env = (k: string) => node?.env[k];
 
 /**
  * `SN_LINK_AUDIT=1`: the page compiled as always, and again through a cache of shared definitions (seen, then recorded,
@@ -166,8 +154,8 @@ function audited(html: string, options: CompileOptions): CompileResult {
     }
   } finally {
     g.__snLink = was;
-    const log = env('SN_LINK_AUDIT_LOG');
-    if (log) (node?.getBuiltinModule?.('node:fs') as { appendFileSync(f: string, s: string): void } | undefined)?.appendFileSync(log, JSON.stringify({ file: options.file, linked: last.hits, recorded: st.recorded, refused: st.refused }) + '\n');
+    const log = proc?.env.SN_LINK_AUDIT_LOG;
+    if (log) nodeFs()?.appendFileSync(log, JSON.stringify({ file: options.file, linked: last.hits, recorded: st.recorded, refused: st.refused }) + '\n');
   }
   // the same page again links what it recorded: a plan that does not hold on its own page is a recording that missed
   // something (and a check that links nothing checks nothing)
@@ -205,7 +193,7 @@ function compileOne(html: string, options0: CompileOptions): CompileResult {
   const raw = compileParts(html, options0);
   // `SN_CANON=1` (redesign-notes/stage5-assembly.md, step 0): the output in its canonical numbering, to count what a
   // step that renumbers would change, and to compare two builds up to numbering (the app audits' `--canon`)
-  const parts = env('SN_CANON') === '1' && !options0.dev ? { ...canonical(raw), ...(raw.check ? { check: raw.check } : {}) } : raw;
+  const parts = proc?.env.SN_CANON === '1' && !options0.dev ? { ...canonical(raw), ...(raw.check ? { check: raw.check } : {}) } : raw;
   // a content namespace loaded per axis: its entries at the page's point, as the compile resolved them
   const options = parts.contentNs ? { ...options0, contentNs: parts.contentNs } : options0;
   // the images' rules: imported, so the bundler puts them in the page's stylesheet (no request, no inline style)

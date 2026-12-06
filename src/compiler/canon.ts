@@ -23,6 +23,7 @@ import type { DefaultTreeAdapterMap } from 'parse5';
 import { mapFns, templatesOf, type Binding, type IR, type NodeDef, type TemplateDef } from '../ir.js';
 import { eachPath } from '../paths.js';
 import type { CompiledParts } from './types.js';
+import { auditText } from './audit.js';
 
 /** at and above: a kept element's ids (`keptBase`), which are its name's, not handed out in order */
 const KEPT = 1_000_000;
@@ -328,5 +329,5 @@ export function canonical(parts: CompiledParts): CompiledParts {
 
 /** The canonical forms of two results as text, for an audit: equal when they differ by numbering only. */
 export function canonicalText(parts: CompiledParts): string {
-  return JSON.stringify(canonical(parts), (_, v) => (typeof v === 'function' ? '[fn]' : v instanceof Map ? [...v] : v instanceof Set ? [...v] : v));
+  return auditText(canonical(parts));
 }
