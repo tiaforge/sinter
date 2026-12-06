@@ -1,7 +1,7 @@
 // `namesIn` (compile.ts) answers which helpers and namespace members the compiled code calls in one pass over the
 // code, in place of one pattern per name; it must answer as that pattern does, for every name.
 import { expect, test } from 'vitest';
-import { namesIn } from '../../src/compiler/compile.js';
+import { namesIn } from '../../src/compiler/code-text.js';
 
 const pattern = (code: string, name: string) => new RegExp(`(?<![\\w$.])${name.replace(/\$/g, '\\$')}(?![\\w$])`).test(code);
 

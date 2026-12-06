@@ -2,7 +2,7 @@
 // of the page's functions, which must answer as the regular expressions it replaced, per field.
 import { describe, expect, test } from 'vitest';
 import { compile } from '../../src/compiler/index.js';
-import { stateReaders } from '../../src/compiler/compile.js';
+import { stateReaders } from '../../src/compiler/code-text.js';
 
 // the oracle: fixedDeps before the index, one regular expression per object or field, over every function
 const readsWhole = (c: string, sid: number) => new RegExp(`\\$s${sid}(?![\\w$.])`).test(c);

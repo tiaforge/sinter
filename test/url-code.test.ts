@@ -4,7 +4,7 @@
 // `&`, `=`, `/`, values side by side, whole query values) over random values (null, undefined, empty, lists with
 // nulls, dot segments, unicode, `&`, `#`, `?`, `=`, spaces, numbers, booleans).
 import { expect, test } from 'vitest';
-import { urlCode } from '../src/compiler/compile.js';
+import { urlCode } from '../src/compiler/url-code.js';
 import { $hq, $hv, expand } from '../src/runtime/url.js';
 import type { UrlTemplate } from '../src/ir.js';
 

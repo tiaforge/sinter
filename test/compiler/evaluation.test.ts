@@ -6,7 +6,12 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import { compile, type CompileOptions, type CompileResult } from '../../src/compiler/index.js';
 import { build as unitPage, PAGES as UNIT_PAGES } from './units-pages.js';
-import { caseCode, decidedEntries, failsFirst, frozenPlain, rowProgram, StyleWrites, writeFirstPaint } from '../../src/compiler/compile.js';
+import { decidedEntries } from '../../src/compiler/compile.js';
+import { rowProgram } from '../../src/compiler/row-program.js';
+import { StyleWrites, writeFirstPaint } from '../../src/compiler/first-paint.js';
+import { frozenPlain } from '../../src/compiler/plain-data.js';
+import { caseCode } from '../../src/compiler/code-text.js';
+import { failsFirst } from '../../src/compiler/expr-queries.js';
 
 const C: Record<string, string> = {
   'x-doc': '<template data-sn-props="{ doc: any }"><div class="doc"><template data-sn-for="n in doc.children"><sn-component use="{ text: \'x-text\', link: \'x-link\', em: \'x-em\' }[n.type]" data-sn-with="{ node: n }"></sn-component></template></div></template>',

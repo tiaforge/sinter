@@ -4,7 +4,7 @@
 // an object reached twice).
 import { describe, expect, test } from 'vitest';
 import { compile, type CompileOptions } from '../../src/compiler/index.js';
-import { frozenData, plainData } from '../../src/compiler/compile.js';
+import { frozenData, plainData } from '../../src/compiler/plain-data.js';
 
 const frozenEverywhere = (v: unknown): boolean => !v || typeof v !== 'object' || (Object.isFrozen(v) && Object.values(v).every(frozenEverywhere));
 

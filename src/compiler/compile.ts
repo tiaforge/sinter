@@ -19,7 +19,7 @@ import { prune, resourceReads } from './embed-reads.js';
 import type { RemoteConfig } from '../remote.js';
 import { AUTO_FIT_HINT, AUTO_FIT_ROWS, FLUID_WIDTHS } from './images.js';
 import * as parse5 from 'parse5';
-import { freeRefs, parseExpression, parseProgram } from './parse.js';
+import { freeRefs, parseExpression } from './parse.js';
 import type { DefaultTreeAdapterMap } from 'parse5';
 import { type Code, type Diagnostic, didYouMean, distance, severityOf, suggest } from './diagnostics.js';
 import { type AliasSite, aliasNote, analyze, applyEdits, HELPER_MARK, elementPieces, foldsInto, nsLocal, refNames, STORE_FNS, throughField, wild, type SlotScope, type ComponentScope, type ExprOptions, type ExprResult, type LetEntry, type LoopEntry, type PageInfo, type Read, type ResourceInfo, type Scope } from './expr.js';
@@ -34,8 +34,8 @@ import { foldReason, type FoldVerdict } from '../fold-check.js';
 import { BUILD_TIME_ATTRS, buildTimeAttrProblem, FILE_ATTRS, FILE_ENTRY, fileAttrProblem, fileEntry, filePath, fileValue, isContentSource, isFileSource, isGlob, PAGE_ENTRY, scriptJson, setPath, sortList } from './files.js';
 import { deref, matchOperation, matchResource, type Method, type OpenApiMatch, type Auth, namedAt, namedSchema, properties, propertyNames, queryNames, responseEntities, walk, wrapperKey, type OpenApiSpec } from './openapi.js';
 import { mapFns, templatesOf, type ActionDef, type ApplyDef, type Binding, type EarlyIR, type EventDef, type IR, type NodeDef, type Paginate, type PathRef, type ResourceDef, type SyncDef, type TemplateDef, type UrlTemplate } from '../ir.js';
-import { $k, schemesOf, STYLE_BAD, urlAllowed } from '../runtime/security.js';
-import { $href, $hq, $hv, withParams } from '../runtime/url.js';
+import { $k, schemesOf } from '../runtime/security.js';
+import { $href, $hq, $hv } from '../runtime/url.js';
 import { firstParams, pageParams } from '../runtime/pages.js';
 import { eachPath } from '../paths.js';
 import { inLanguage, inPoint, prefixPaths } from '../locales.js';
@@ -45,14 +45,18 @@ const isContentNsModule = (m: string) => m.startsWith('sinter:content/');
 import { pagePaths } from '../page-paths.js';
 import { bytes, date, isCalendarDate, number } from '../runtime/helpers.js';
 import { config } from '../runtime/config.js';
+import { proc } from './proc.js';
+import { isElement, attr, findHead, setAttr, detach, findBody, KEPT_ATTRS, hasSnDeep, stripSn, readsFormError, freshCopy, hasBase, type P5Element, type P5Node, type P5Template, type P5Parent } from './dom.js';
+import { basename, dirname, resolvePath, normalize } from './file-paths.js';
+import { preconnects, localSignIn, requestUrl, preloads, fixedRequest, hrefCode, urlCode } from './url-code.js';
+import { condOf, fieldsOnly, failsFirst, mentions, entryValue, hrefPrefixes, localImages, literalPrefix, stateKeys, reads, bindsLang, literalLang, samePage, type HrefPrefix } from './expr-queries.js';
+import { readsParam, URL_READ, memberNames, namesIn, stateReaders, caseCode, bodyOf, makeCode, findCode } from './code-text.js';
+import { DEEP_FROZEN, jsLiteral, pickFields, frozenData, plainData, frozenCopy, cloneArg, deepFreeze, frozenPlain } from './plain-data.js';
+import { writeFirstPaint, FOLDED, StyleWrites, FAIL, styleBatchOn, firstPaintValue, paintable, inElseIfChain, type ConstantWrite, type Kind } from './first-paint.js';
+import { UNDEFINED, rowLayout, paintsOf, describeValue, sameValue, rowFnStat, ROW_PARTS, rowProgram, PURE_NAMES, type RowRec, type RowLayout, type RowFns } from './row-program.js';
 
 /** the compiler's IR holds paths as strings (the page module's holds node ids) */
 const strs = (x: PathRef[] | undefined) => (x ?? []) as string[];
-
-type P5Node = DefaultTreeAdapterMap['node'];
-type P5Element = DefaultTreeAdapterMap['element'];
-type P5Parent = DefaultTreeAdapterMap['parentNode'];
-type P5Template = DefaultTreeAdapterMap['template'];
 
 export interface HelperOrigin { module: string; name: string }
 
@@ -14398,221 +14402,6 @@ class Compiler {
     }
   }
 }
-
-// ---- helpers
-
-/**
- * For each state object (`$s3`) and field (`$s3.k`) the functions read, the distinct function sources
- * that read it; the object itself only where it is not followed by `.`, `$` or a word character, a
- * field only where it is not followed by `$` or a word character. Functions that are `'0'` are gone.
- */
-export function stateReaders(fns: readonly string[]): Map<string, Set<string>> {
-  const out = new Map<string, Set<string>>();
-  const add = (key: string, c: string) => { let r = out.get(key); if (!r) out.set(key, (r = new Set())); r.add(c); };
-  const word = /[\w$]/, re = /\$s(\d+)/g, field = /^\.([\w$]+)/;
-  for (const c of new Set(fns)) {
-    if (c === '0') continue;
-    for (const m of c.matchAll(re)) {
-      const end = m.index + m[0].length, next = c[end];
-      if (next !== undefined && word.test(next)) continue;
-      if (next !== '.') { add(`$s${m[1]}`, c); continue; }
-      const f = field.exec(c.slice(end, end + 200));
-      if (f) add(`$s${m[1]}.${f[1]}`, c);
-    }
-  }
-  return out;
-}
-
-/** Whether the document has a `<base href>` (links then resolve against it). */
-function hasBase(n: P5Parent): boolean {
-  return n.childNodes.some((c) => isElement(c) && ((c.tagName === 'base' && attr(c, 'href') != null) || hasBase(c.tagName === 'template' ? (c as any).content : c)));
-}
-/**
- * The code that fills a link's URL template, as `expand` (runtime/url.ts) would: `urlCode` (`"/profile/" + $hv(a.author.username)`,
- * `"/" + $hq([["tag", t], ["page", n]])`), which needs none of `expand`, else `$href(tpl, [values])`.
- */
-export function hrefCode(tpl: UrlTemplate, vals: string[]): string {
-  return urlCode(tpl, vals) ?? `$href(${JSON.stringify(tpl)}, [${vals.join(', ')}])`;
-}
-
-/**
- * The code that fills a URL template exactly as `expand` (runtime/url.ts) does, with none of `expand`: the literals,
- * each path value through `$hv` (a dot segment or a list refused), each query value that is part of a parameter
- * through `$hv(v, 1)`, and a query with whole values (`?tag={t}`: null leaves the parameter out, a list repeats it)
- * through `$hq`. `vals`: each value's code, by the template's numbers. Null for a template of another shape (a `?` or
- * `&` in the fragment, an `&` in the path, an empty parameter, two values side by side in the query, a value that may or may not be a whole
- * value), which `expand` fills (`$href`); test/url-code.test.ts compares the two over random templates.
- */
-export function urlCode(full: UrlTemplate, vals: string[]): string | null {
-  // the fragment: its values inside it (`#c-{id}`), never whole query values while it has no `?` or `&`
-  const h = full.findIndex((p) => typeof p === 'string' && p.includes('#'));
-  let tpl = full, hash: UrlTemplate = [];
-  if (h >= 0) {
-    const lit = full[h] as string, k = lit.indexOf('#');
-    tpl = [...full.slice(0, h), lit.slice(0, k)];
-    hash = [lit.slice(k), ...full.slice(h + 1)];
-    if (hash.some((p) => typeof p === 'string' && /[?&]/.test(p))) return null;
-  }
-  const q = tpl.findIndex((p) => typeof p === 'string' && p.includes('?'));
-  const path: UrlTemplate = q < 0 ? tpl : [...tpl.slice(0, q), (tpl[q] as string).slice(0, (tpl[q] as string).indexOf('?'))];
-  if (path.some((p) => typeof p === 'string' && p.includes('&'))) return null;
-  /** literals (adjacent ones as one) and values, joined by `+` */
-  const concat = (ps: Array<string | { c: string }>) => {
-    const out: Array<string | { c: string }> = [];
-    for (const p of ps) if (p !== '') typeof p === 'string' && typeof out.at(-1) === 'string' ? (out[out.length - 1] += p) : out.push(p);
-    return out.map((p) => (typeof p === 'string' ? JSON.stringify(p) : p.c)).join(' + ') || '""';
-  };
-  const vs = (ps: UrlTemplate, query: boolean) => ps.map((p) => (typeof p === 'string' ? p : { c: `$hv(${vals[p]}${query ? ', 1' : ''})` }));
-  const tail = vs(hash, true);
-  if (q < 0) return concat([...vs(path, false), ...tail]);
-  // the query's parameters: split at each `&`
-  const segs: UrlTemplate[] = [[]];
-  for (const p of [(tpl[q] as string).slice((tpl[q] as string).indexOf('?') + 1), ...tpl.slice(q + 1)]) {
-    if (typeof p !== 'string') { segs.at(-1)!.push(p); continue; }
-    if (p.includes('?')) return null;
-    p.split('&').forEach((x, i) => { if (i) segs.push([]); if (x) segs.at(-1)!.push(x); });
-  }
-  let whole = false;
-  const parts: Array<Array<string | { c: string }> | string> = [];
-  for (const s of segs) {
-    // an empty parameter (`?&`, `a=1&`, `?{x}`, which may be empty): `expand`'s own clean-up of separators
-    if (!s.some((p) => typeof p === 'string')) return null;
-    const last = s.at(-1)!, prev = s.at(-2);
-    if (s.length === 2 && typeof prev === 'string' && typeof last === 'number' && /^[^?&=#]*=$/.test(prev)) {
-      whole = true;
-      parts.push(`[${JSON.stringify(prev.slice(0, -1))}, ${vals[last]}]`);
-      continue;
-    }
-    // a value last after `=`, or two values side by side: whether it is a whole value depends on the values
-    if (typeof last === 'number' && (typeof prev === 'number' || (prev as string).endsWith('='))) return null;
-    if (s.some((p, i) => typeof p === 'number' && typeof s[i + 1] === 'number')) return null;
-    parts.push(vs(s, true));
-  }
-  if (whole) return concat([...vs(path, false), { c: `$hq([${parts.map((p) => (typeof p === 'string' ? p : concat(p))).join(', ')}])` }, ...tail]);
-  return concat([...vs(path, false), '?', ...(parts as Array<Array<string | { c: string }>>).flatMap((p, i) => (i ? ['&', ...p] : p)), ...tail]);
-}
-
-/**
- * A resource's request URL as code: its template (`urlCode`; `$href` for a template of another shape) and a paginated
- * list's first-page parameters after it (`q`), as the pager adds them: literal text in the order `URLSearchParams` writes
- * them, a numbered list's page (`sp`: `code` reads it) an expression; `withParams` when the template has a query or a
- * fragment of its own, which the parameters are merged into. `uses`: the helpers it calls.
- */
-export function requestUrl(src: UrlTemplate, vals: string[], q: Record<string, string> | undefined, sp: { k: string; s: number; o?: 1; code: string } | undefined, uses: Set<string>): string {
-  const nums = src.filter((p): p is number => typeof p === 'number');
-  const call = (name: string) => (uses.add(name), name);
-  let u = urlCode(src, vals);
-  if (u == null) u = `${call('$href')}(${JSON.stringify(src.map((p) => (typeof p === 'number' ? nums.indexOf(p) : p)))}, [${nums.map((p) => vals[p]).join(', ')}])`;
-  for (const h of ['$hv', '$hq']) if (u.includes(`${h}(`)) uses.add(h);
-  if (!q) return u;
-  // page n of a numbered list, from what the URL says (the pager's pageParams): the first page's with it set
-  const page = sp ? (sp.o ? `(${call('toPage')}(${sp.code}) - 1) * ${sp.s}` : `${call('toPage')}(${sp.code})`) : null;
-  const ps: Array<[string, string | null]> = Object.entries(q).map(([k, v]) => [k, page != null && k === sp!.k ? null : v]);
-  if (page != null && !(sp!.k in q)) ps.push([sp!.k, null]);
-  if (src.some((p) => typeof p === 'string' && /[?#]/.test(p)) || u.startsWith('$href(')) {
-    return `${call('withParams')}(${u}, { ${ps.map(([k, v]) => `${JSON.stringify(k)}: ${v == null ? `String(${page})` : JSON.stringify(v)}`).join(', ')} })`;
-  }
-  const parts: Array<string | { c: string }> = [];
-  ps.forEach(([k, v], i) => {
-    const t = (i ? '&' : '?') + new URLSearchParams([[k, v ?? '']]).toString();
-    if (typeof parts.at(-1) === 'string') parts[parts.length - 1] += t; else parts.push(t);
-    if (v == null) parts.push({ c: `(${page})` });
-  });
-  return [u, ...parts.map((p) => (typeof p === 'string' ? JSON.stringify(p) : p.c))].join(' + ');
-}
-
-/** What the build can see of where a link goes: a literal start, and whether it is the whole `href`. */
-interface HrefPrefix { s: string; whole: boolean }
-/**
- * The literal starts an `href` expression can have, followed through `+`, template literals, both
- * branches of `?:` and both sides of `||`/`??`; a branch the build cannot see adds nothing.
- */
-function hrefPrefixes(n: Node | undefined): HrefPrefix[] {
-  if (!n) return [];
-  const v = n as any;
-  if (v.type === 'Literal') return typeof v.value === 'string' ? [{ s: v.value, whole: true }] : [];
-  if (v.type === 'TemplateLiteral') return [{ s: v.quasis[0].value.cooked ?? '', whole: v.quasis.length === 1 }];
-  if (v.type === 'ConditionalExpression') return [...hrefPrefixes(v.consequent), ...hrefPrefixes(v.alternate)];
-  if (v.type === 'LogicalExpression') return [...hrefPrefixes(v.left), ...hrefPrefixes(v.right)];
-  if (v.type === 'BinaryExpression' && v.operator === '+') {
-    const right = hrefPrefixes(v.right);
-    return hrefPrefixes(v.left).flatMap((l) => (!l.whole ? [l] : right.length ? right.map((r) => ({ s: l.s + r.s, whole: r.whole })) : [{ s: l.s, whole: false }]));
-  }
-  return [];
-}
-/** Whether a link starting with `p` can go to a page served at one of `patterns` (`/tag/:tag`). */
-function samePage(p: HrefPrefix, patterns: string[]): boolean {
-  if (p.s[0] === '?') return true;
-  if (p.s[0] !== '/' || p.s[1] === '/') return false;
-  const cut = p.s.search(/[?#]/), path = cut < 0 ? p.s : p.s.slice(0, cut), known = cut >= 0 || p.whole;
-  const parts = path.split('/').slice(1);
-  return patterns.some((pattern) => {
-    const want = pattern.split('/').filter(Boolean), fits = (w: string | undefined, x: string) => w !== undefined && (w[0] === ':' || w === x);
-    if (known) { const segs = parts.filter(Boolean); return segs.length === want.length && segs.every((x, i) => fits(want[i], x)); }
-    // a path the build sees only the start of: its whole segments fit, and the last one starts one
-    const whole = parts.slice(0, -1), last = parts[parts.length - 1] ?? '';
-    if (!whole.every((x, i) => fits(want[i], x))) return false;
-    return last === '' || (want[whole.length] !== undefined && (want[whole.length]![0] === ':' || want[whole.length]!.startsWith(last)));
-  });
-}
-
-/** The AST of an object-literal entry's value (by its offset), for the selection pattern. */
-const entryValue = (r: ExprResult, e: { offset: number }): Node | undefined => {
-  const props = (r.ast as import('acorn').ObjectExpression | null)?.properties;
-  const p = props?.find((x) => x.start === e.offset);
-  return p && p.type === 'Property' ? (p.value as Node) : undefined;
-};
-/**
- * Whether a value starts with a literal, non-empty string (`'contact-' + c.id`, `` `contact-${c.id}` ``):
- * data then cannot name a global another script reads, so `id`/`name` from it is not reported. A choice
- * (`c.id ? 'contact-' + c.id : null`) is when each of its branches is, or sets no attribute (`null`,
- * `false`, `undefined`): every value it can give still starts with the literal.
- */
-const literalPrefix = (n: Node | undefined): boolean => {
-  if (n?.type === 'ConditionalExpression') {
-    const c = n as import('acorn').ConditionalExpression;
-    return [c.consequent, c.alternate].every((b) => noAttribute(b as Node) || literalPrefix(b as Node));
-  }
-  while (n?.type === 'BinaryExpression' && (n as import('acorn').BinaryExpression).operator === '+') n = (n as import('acorn').BinaryExpression).left as Node;
-  if (n?.type === 'Literal') { const v = (n as import('acorn').Literal).value; return typeof v === 'string' && v !== ''; }
-  if (n?.type === 'TemplateLiteral') return ((n as import('acorn').TemplateLiteral).quasis[0].value.cooked ?? '') !== '';
-  return false;
-};
-/** `null`, `false` or `undefined`: a value that removes the attribute */
-const noAttribute = (n: Node): boolean =>
-  (n.type === 'Literal' && ((n as import('acorn').Literal).value === null || (n as import('acorn').Literal).value === false))
-  || (n.type === 'Identifier' && (n as import('acorn').Identifier).name === 'undefined');
-/**
- * The local image files an expression can only evaluate to (a literal path, or a choice between
- * literals: `dark ? './logo-dark.png' : './logo.png'`), or null when it can be anything else.
- */
-function localImages(n: Node | undefined): string[] | null {
-  const out: string[] = [];
-  const visit = (x: unknown): boolean => {
-    const v = x as { type: string; value?: unknown; consequent?: unknown; alternate?: unknown; quasis?: Array<{ value: { cooked: string } }>; expressions?: unknown[] };
-    if (v.type === 'Literal') {
-      if (v.value === null || v.value === false) return true;
-      if (typeof v.value !== 'string' || /^[a-z][a-z\d+.-]*:|^\/\/|[?#]/i.test(v.value) || !/\.(jpe?g|png|webp|avif)$/i.test(v.value)) return false;
-      out.push(v.value);
-      return true;
-    }
-    if (v.type === 'TemplateLiteral' && !v.expressions?.length) return visit({ type: 'Literal', value: v.quasis![0]!.value.cooked });
-    if (v.type === 'ConditionalExpression') return visit(v.consequent) && visit(v.alternate);
-    return false;
-  };
-  return n && visit(n) && out.length ? [...new Set(out)] : null;
-}
-
-/** Whether an expression names one of `names` (object keys of literals count, conservatively). */
-function mentions(n: unknown, names: Set<string>): boolean {
-  if (!n || typeof n !== 'object') return false;
-  if (Array.isArray(n)) return n.some((x) => mentions(x, names));
-  const node = n as Node & Record<string, unknown>;
-  if (node.type === 'Identifier') return names.has((node as unknown as import('acorn').Identifier).name);
-  if (node.type === 'MemberExpression' && !(node as unknown as import('acorn').MemberExpression).computed) return mentions(node.object, names);
-  for (const key in node) if (key !== 'type' && key !== 'start' && key !== 'end' && key !== 'loc' && typeof node[key] === 'object' && mentions(node[key], names)) return true;
-  return false;
-}
 /** Flags for the runtime: `e` when the expression reads `$el`, `i` when it reads a loop index. */
 const usesEl = (r: ExprResult): Pick<Binding, 'e' | 'i'> => ({ ...(r.usesEl ? { e: 1 as const } : {}), ...(r.usesIndex ? { i: 1 as const } : {}) });
 
@@ -14638,122 +14427,17 @@ function nestedSchema(doc: unknown, schema: unknown, fields: string[]): unknown 
   return null;
 }
 
-function findHead(doc: P5Parent): P5Element | null {
-  for (const c of doc.childNodes) {
-    if (!isElement(c)) continue;
-    if (c.tagName === 'head') return c;
-    const h = findHead(c);
-    if (h) return h;
-  }
-  return null;
-}
-
-function findBody(doc: P5Parent): P5Element | null {
-  for (const c of doc.childNodes) {
-    if (!isElement(c)) continue;
-    if (c.tagName === 'body') return c;
-    const b = findBody(c);
-    if (b) return b;
-  }
-  return null;
-}
-
 /** sinter's anchor comments, exactly: `sn` (in a row), `sn <id>`, `/sn`, and empty (a text separator) */
 const ANCHOR_COMMENT = /^(?:sn(?: \d+)?|\/sn)?$/;
 
 /** `task-ring` → `TaskRing`: the class a component's script exports */
 const pascalName = (name: string) => name.split('-').map((p) => p[0]!.toUpperCase() + p.slice(1)).join('');
 
-/** The literal keys of a `data-sn-state` object (none when it does not parse). */
-function stateKeys(src: string | undefined): Set<string> {
-  const out = new Set<string>();
-  if (!src) return out;
-  try {
-    const o = parseExpression(src);
-    if (o.type === 'ObjectExpression') for (const p of o.properties) if (p.type === 'Property' && !p.computed && p.key.type === 'Identifier') out.add(p.key.name);
-  } catch { /* reported where the state is compiled */ }
-  return out;
-}
-
 /** Whether two placements cannot render together: some if/else chain has them in different branches (paths of `chain:branch`). */
 function exclusive(a: string[], b: string[]): boolean {
   const branch = new Map(a.map((x) => x.split(':') as [string, string]));
   return b.some((x) => { const [c, k] = x.split(':') as [string, string]; return branch.has(c) && branch.get(c) !== k; });
 }
-
-
-/**
- * Whether markup's expressions read `name` (in any `data-sn-*` value): a free reference, not an object
- * literal's key, a member's property name or a function's own parameter (`{ node: … }`, `x.node`,
- * `(node) => …`). A value that does not parse
- * counts when the name appears in it.
- */
-function reads(nodes: P5Node[], name: string): boolean {
-  const re = new RegExp(`(?<![\\w$.])${name.replace(/\$/g, '\\$')}(?![\\w$])`);
-  const inValue = (v: string): boolean => {
-    if (!re.test(v)) return false;
-    let ast: acorn.Node;
-    try { ast = parseExpression(v); } catch {
-      try { ast = parseProgram(v); } catch { return true; }
-    }
-    let found = false;
-    freeRefs(ast, (id) => { if (id.name === name) found = true; });
-    return found;
-  };
-  const walk = (ns: P5Node[]): boolean => ns.some((c) => isElement(c) && (c.attrs.some((a) => a.name.startsWith('data-sn-') && inValue(a.value)) || walk(c.childNodes) || (c.tagName === 'template' && walk((c as P5Template).content.childNodes))));
-  return walk(nodes);
-}
-
-/**
- * Whether `code` names an identifier, as `(?<![\w$.])name(?![\w$])` finds it: a run of `[\w$]` not after a `.` (a
- * member's property is not the helper). The `names` to be asked are looked for in one pass, one pattern of them all
- * (a match is a whole run, so it is the one name equal to it), where a pattern per name was a pass per name; a name
- * asked that is not among them, or not such a run, is tested as its own pattern.
- */
-export function namesIn(code: string, names: Iterable<string>): (name: string) => boolean {
-  const pattern = (n: string) => `(?<![\\w$.])${n.replace(/\$/g, '\\$')}(?![\\w$])`;
-  const asked = new Set([...names].filter((n) => /^[\w$]+$/.test(n))), found = new Set<string>();
-  if (asked.size) for (const m of code.matchAll(new RegExp(pattern(`(?:${[...asked].join('|')})`), 'g'))) found.add(m[0]);
-  return (name) => (asked.has(name) ? found.has(name) : new RegExp(pattern(name)).test(code));
-}
-
-/** each member of the helper modules' namespaces as the compiled code names it, `ns$member` */
-const memberNames = (namespaces: Record<string, { members: string[] }>) => Object.entries(namespaces).flatMap(([ns, { members }]) => members.map((m) => `${ns}$${m}`));
-
-function isElement(n: P5Node): n is P5Element {
-  return 'tagName' in n;
-}
-
-/**
- * `<html lang>` as written, when no binding may set it and `Intl` takes it as a language tag; else undefined. A
- * `data-sn-attr` that is no object literal, or has a `lang` key (`{ lang }`, `'lang': …`, a computed or spread one), may.
- */
-function literalLang(html: P5Element): string | undefined {
-  const lang = attr(html, 'lang')?.trim();
-  if (!lang || bindsLang(attr(html, 'data-sn-attr'))) return undefined;
-  try { Intl.getCanonicalLocales(lang); } catch { return undefined; }
-  return lang;
-}
-
-/** whether a `data-sn-attr` value may set `lang`: no object literal, or a `lang` key, a computed key or a spread */
-function bindsLang(value: string | undefined): boolean {
-  if (!value?.trim()) return false;
-  let e: acorn.Expression;
-  try { e = parseExpression(value); } catch { return true; }
-  return e.type !== 'ObjectExpression' || e.properties.some((p) => p.type !== 'Property' || p.computed
-    || (p.key.type === 'Identifier' ? p.key.name : p.key.type === 'Literal' ? String(p.key.value) : '').toLowerCase() === 'lang');
-}
-
-function attr(el: P5Element, name: string): string | undefined {
-  return el.attrs.find((a) => a.name === name)?.value;
-}
-
-function setAttr(el: P5Element, name: string, value: string) {
-  const a = el.attrs.find((x) => x.name === name);
-  if (a) a.value = value; else el.attrs.push({ name, value });
-}
-
-const KEPT_ATTRS = new Set(['data-sn-navigate', 'data-sn-permanent', 'data-sn-swap', 'data-sn-options']);
 /** the ids of a kept element's nodes: a range of its own, from its name, past any page's own numbering */
 const KEPT_IDS = 1000;
 export const keptBase = (name: string) => {
@@ -14768,32 +14452,6 @@ const hashText = (t: string) => {
 };
 /** a component template's props type: `data-sn-props` as written, or the name the compiler gave it (`declaration()`) */
 const propsDecl = (t: P5Element) => attr(t, 'data-sn-props') ?? attr(t, 'data-sn-component');
-
-function stripSn(el: P5Element) {
-  // what stays, for the runtime: `data-sn-navigate` marks an element with a `navigate` handler (navigate.ts),
-  // `data-sn-permanent` a kept element, `data-sn-swap` a link the swap leaves to the browser and `data-sn-options`
-  // the owner of a list of options (options.ts)
-  el.attrs = el.attrs.filter((a) => !a.name.startsWith('data-sn-') || KEPT_ATTRS.has(a.name));
-}
-
-/** Whether a form's markup reads `$error` (outside `data-sn-catch`, where `$error` is the action's own). */
-function readsFormError(el: P5Element, hostOf: (e: P5Element) => P5Element | undefined): boolean {
-  const own = (e: P5Element) => e.attrs.some((a) => a.name.startsWith('data-sn-') && a.name !== 'data-sn-catch' && /\$error\b/.test(a.value));
-  // a component's tag, which its root replaced: `data-sn-with="{ error: $error }"`
-  const reads = (e: P5Element): boolean => own(e) || (!!hostOf(e) && own(hostOf(e)!))
-    || (e.tagName === 'template' ? (e as P5Template).content.childNodes : e.childNodes).some((c) => isElement(c) && reads(c));
-  return reads(el);
-}
-
-function hasSnDeep(parent: P5Parent): boolean {
-  for (const c of parent.childNodes) {
-    if (!isElement(c)) continue;
-    if (c.attrs.some((a) => a.name.startsWith('data-sn-'))) return true;
-    if (hasSnDeep(c)) return true;
-    if (c.tagName === 'template' && hasSnDeep((c as P5Template).content)) return true;
-  }
-  return false;
-}
 
 /**
  * Merges adjacent text nodes, as parsing the serialized HTML would. A rendered row's text that a binding wrote stays
@@ -14810,149 +14468,6 @@ function mergeText(parent: P5Parent) {
   }
 }
 
-function detach(el: P5Element) {
-  const p = el.parentNode;
-  if (!p) return;
-  const i = p.childNodes.indexOf(el as never);
-  if (i >= 0) p.childNodes.splice(i, 1);
-  el.parentNode = null;
-}
-
-export function normalize(p: string): string {
-  const abs = p.startsWith('/');
-  const out: string[] = [];
-  for (const seg of p.split('/')) {
-    if (!seg || seg === '.') continue;
-    if (seg === '..') out.pop(); else out.push(seg);
-  }
-  return (abs ? '/' : '') + out.join('/');
-}
-
-export function dirname(p: string): string {
-  const i = p.lastIndexOf('/');
-  return i <= 0 ? (p.startsWith('/') ? '/' : '.') : p.slice(0, i);
-}
-
-export function basename(p: string): string {
-  return p.slice(p.lastIndexOf('/') + 1);
-}
-
-function resolvePath(dir: string, rel: string): string {
-  return normalize(rel.startsWith('/') ? rel : `${dir}/${rel}`);
-}
-
-/**
- * A row template's element lookup as straight-line code: each path prefix is walked once
- * (`firstChild` / `nextSibling`), and an element whose tag does not match comes out null.
- * The argument is the clone's first content node (the row element itself for a one-element row).
- */
-export function findCode(nodes: NodeDef[]): string {
-  const { decls, els } = lookup(nodes);
-  return `(c) => { const ${decls.join(', ')}; return [${els.join(', ')}]; }`;
-}
-
-/** Declarations walking from `c` to each bound node, and per node the expression giving its element (null if the tag differs). */
-function lookup(nodes: NodeDef[]): { decls: string[]; els: string[] } {
-  const names = new Map<string, string>(), decls: string[] = [];
-  const node = (p: number[]): string => {
-    const key = p.join('.');
-    let name = names.get(key);
-    if (name) return name;
-    const last = p[p.length - 1]!;
-    const expr = last > 0 ? `${node([...p.slice(0, -1), last - 1])}?.nextSibling`
-      : p.length > 1 ? `${node(p.slice(0, -1))}?.firstChild` : 'c';
-    name = 'n' + names.size;
-    names.set(key, name);
-    decls.push(`${name} = ${expr}`);
-    return name;
-  };
-  const els = nodes.map((nd) => {
-    const x = node(nd.path!);
-    return nd.tag === '#' ? `${x}?.nodeType == 8 ? ${x} : null` : `${x}?.localName == ${JSON.stringify(nd.tag)} ? ${x} : null`;
-  });
-  return { decls, els };
-}
-
-const SIMPLE_KINDS = new Set(['text', 'attr', 'class', 'style', 'show', 'prop', 'on']);
-const WRITER: Record<string, string> = { text: 't', attr: 'a', class: 'c', style: 's', show: 'h', prop: 'p' };
-
-/** A value function's expression, as `makeCode` inlines it (`($) => (x)` → `x`). */
-function bodyOf(code: string): string {
-  return code.startsWith('($) => (') && code.endsWith(')') ? code.slice('($) => ('.length, -1) : code;
-}
-
-/**
- * The creation function of a simple row template (see `TemplateDef.make`): the lookup of the elements
- * with value bindings (handlers bind on an element's first event), then every
- * value binding evaluated inline (`$` is the row scope) and written with the runtime's writer of its
- * kind (`w.t(el, name, value)`, …; a class binding tells whether the source element has a `class`
- * attribute, so a false first value has nothing to remove otherwise). Null when the template is not
- * simple, a binding reads `$el`, or an expression is not of the value form.
- */
-export function makeCode(nodes: NodeDef[], fns: string[]): string | null {
-  if (!nodes.every((nd) => !nd.dl && nd.state == null && nd.b.every((b) => SIMPLE_KINDS.has(b.k) && !b.e))) return null;
-  // only elements with value bindings: a handler binds on its element's first event
-  const valued = nodes.filter((nd) => nd.b.some((b) => b.k !== 'on'));
-  const { decls, els } = lookup(valued);
-  const vals: string[] = [], writes: string[] = [], names: string[] = [];
-  for (let k = 0; k < valued.length; k++) {
-    const e = 'e' + k;
-    decls.push(`${e} = ${els[k]}`);
-    for (const b of valued[k]!.b) {
-      if (b.k === 'on') continue;
-      const code = fns[b.f!]!;
-      if (!code.startsWith('($) => (') || !code.endsWith(')')) return null;
-      const v = 'v' + names.length;
-      names.push(v);
-      vals.push(`${v} = ${e} ? (${code.slice('($) => ('.length, -1)}) : w.U`);
-      // a style group: its values in the order of its names (`groupStyles`)
-      if (b.g !== undefined) { writes.push(`${e} && w.g(${e}, ${b.g}, ${v})`); continue; }
-      writes.push(`${e} && w.${b.k === 'text' && b.n ? 'x' : WRITER[b.k]}(${e}, ${JSON.stringify(b.n ?? '')}, ${v}${b.k === 'class' ? `, ${valued[k]!.cl ? 1 : 0}` : ''})`);
-    }
-  }
-  if (!names.length) return null;
-  return `(c, $, w) => { const ${decls.join(', ')}; const ${vals.join(', ')}; ${writes.join('; ')}; return [${names.join(', ')}]; }`;
-}
-
-// ---- first paint
-
-/** A resource whose request is fixed at build time: a literal `src`, no `when`, not `each`, `call` or embedded (a paginated one: its first page). */
-const fixedRequest = (r: ResourceDef) => !r.call && !r.each && r.data == null && r.when == null && r.paginate?.start == null && r.src.length > 0 && r.src.every((p) => typeof p === 'string');
-
-/** a compiled `when` as a condition a server can evaluate (see EmbedCond), or null */
-function condOf(code: string): EmbedCond | null {
-  let fn: acorn.Expression;
-  try { fn = parseExpression(code) as acorn.Expression; } catch { return null; }
-  if (fn.type !== 'ArrowFunctionExpression' || fn.body.type === 'BlockStatement') return null;
-  const urlName = (n: acorn.Node): string | null => {
-    const m = n as acorn.MemberExpression;
-    if (m.type !== 'MemberExpression' || m.computed || m.property.type !== 'Identifier') return null;
-    const o = m.object as acorn.MemberExpression;
-    return o.type === 'MemberExpression' && !o.computed && o.object.type === 'Identifier' && o.object.name === '$' && o.property.type === 'Identifier' && o.property.name === '$url' ? m.property.name : null;
-  };
-  const str = (n: acorn.Node) => (n.type === 'Literal' && typeof (n as acorn.Literal).value === 'string' ? (n as acorn.Literal).value as string : null);
-  const walk = (n: acorn.Node): EmbedCond | null => {
-    const u = urlName(n);
-    if (u) return { url: u };
-    if (n.type === 'UnaryExpression' && (n as acorn.UnaryExpression).operator === '!') { const c = walk((n as acorn.UnaryExpression).argument); return c && { not: c }; }
-    if (n.type === 'LogicalExpression') {
-      const l = n as acorn.LogicalExpression;
-      if (l.operator === '??') return null;
-      const a = walk(l.left), b = walk(l.right);
-      return a && b ? (l.operator === '&&' ? { and: [a, b] } : { or: [a, b] }) : null;
-    }
-    if (n.type === 'BinaryExpression') {
-      const b = n as acorn.BinaryExpression;
-      if (!['==', '===', '!=', '!=='].includes(b.operator)) return null;
-      const [name, value] = urlName(b.left) ? [urlName(b.left), str(b.right)] : [urlName(b.right), str(b.left)];
-      if (name == null || value == null) return null;
-      return b.operator.startsWith('=') ? { url: name, eq: value } : { url: name, ne: value };
-    }
-    return null;
-  };
-  return walk(fn.body);
-}
-
 /** the scripts sinter writes into a page (its early file, its page module): not the page's own (`loadEffects`) */
 const OWN_SCRIPTS = new WeakSet<P5Element>();
 
@@ -14966,12 +14481,6 @@ const USER_EVENTS = new Set(['click', 'dblclick', 'auxclick', 'contextmenu', 'in
   'touchmove', 'touchcancel', 'wheel', 'dragstart', 'drag', 'dragend', 'dragenter', 'dragover', 'dragleave', 'drop', 'copy', 'cut', 'paste',
   'close', 'cancel', 'navigate', 'dismiss']);
 
-/** whether compiled code reads `$url.<name>` */
-const readsParam = (code: string, name: string) => new RegExp(`\\$\\.\\$url\\.${name.replace(/\$/g, '\\$')}(?![\\w$])`).test(code);
-
-/** a compiled function that is one `$url` read: `($) => ($.$url.page)` */
-const URL_READ = /^\(\$\) => \(\$\.\$url\.([A-Za-z_$][\w$]*)\)$/;
-
 /**
  * the early file's and the next-page data's `model` (paginate) start: page n's parameters are the first page's with `k`
  * set (the page, or with `params.offset` the items to skip); `model` is for numbered lists, whose pages all send the same
@@ -14982,284 +14491,8 @@ function startOf(cfg: Paginate, f: number): NonNullable<NonNullable<EarlyIR['res
   return { f, k, s: cfg.size, ...(cfg.skipParam ? { o: 1 as const } : {}) };
 }
 
-/** URLs of the resources whose request is fixed at build time (callers pass only those it may request early: same-origin or a listed origin): the page preloads them from its HTML (low priority when every resource of that URL is `lo`). */
-export function preloads(resources: ResourceDef[]): Array<{ url: string; lo: boolean }> {
-  const urls = new Map<string, boolean>();
-  for (const r of resources.filter(fixedRequest)) {
-    const u = withParams((r.src as string[]).join('').replace(/[?&](?=#|$)/, ''), r.paginate ? firstParams(r.paginate) : null);
-    if (/^\/(?!\/)/.test(u) || /^https?:\/\/[^/?#]+\//i.test(u)) urls.set(u, (urls.get(u) ?? true) && !!r.lo);
-  }
-  return [...urls].map(([url, lo]) => ({ url, lo }));
-}
-
-/** The origins literal `src`s name (`https://api.example.com/…`), of resources and streams: the page preconnects to them. */
-export function preconnects(resources: ResourceDef[], syncs: SyncDef[]): string[] {
-  const out = new Set<string>();
-  for (const { src } of [...resources, ...syncs]) {
-    const m = typeof src[0] === 'string' && /^https?:\/\/[^/?#]+/i.exec(src[0]);
-    if (m) out.add(m[0]);
-  }
-  return [...out];
-}
-
 /** From this many candidates, a `<sn-component use>` choice is a lookup table rather than a chain (`finishChoices`). */
 const CHOICE_TABLE = 8;
-
-/**
- * How deep plain data may nest. A constant tree a component library unrolls at build time is as deep as
- * its content: an email's HTML, a document's sections (each element is two levels: the node and its
- * children's array). The bound keeps a cycle, or a structure nothing renders, from being walked forever.
- */
-const PLAIN_DEPTH = 1024;
-
-/**
- * JSON-like data: what a literal state object holds. Walked with a stack, not recursion, so a deep
- * tree does not exhaust the call stack; an object reached twice (a shared subtree) is walked once
- * unless it is reached again less deep.
- */
-export function plainData(v: unknown, heights?: Heights): boolean {
-  if (scalarData(v)) return true;
-  // (the worklist asks this of every level of a tree, each level a part of the one above: what is frozen is measured
-  // once, and a walk that cannot tell, past the bound or through a cycle, is this one)
-  if (heights) {
-    // (a height known already, as `plainHeight` reads it first: no walk, and no table made for one)
-    const fh = heightsOn() ? DEEP_FROZEN.get(v as object) : undefined;
-    const known = fh !== undefined && fh !== UNMEASURED ? fh : heights.get(v as object);
-    if (known !== undefined && known >= 0 && known <= PLAIN_DEPTH) return true;
-    let h = -1; try { h = plainHeight(v as object, 0, heights, new Map()); } catch { /* the walk below */ } if (h >= 0) return true;
-  }
-  const seen = new Map<object, number>();
-  // (the values to look at and their depths, side by side: no pair made for each)
-  const stack: unknown[] = [v], depths: number[] = [0];
-  while (stack.length) {
-    const x = stack.pop(), depth = depths.pop()!;
-    if (scalarData(x)) continue;
-    if (depth > PLAIN_DEPTH || typeof x !== 'object') return false;
-    const at = seen.get(x as object);
-    if (at !== undefined && at <= depth) continue;
-    seen.set(x as object, depth);
-    if (!Array.isArray(x)) {
-      const proto = Object.getPrototypeOf(x);
-      if (proto !== Object.prototype && proto !== null) return false;
-    }
-    const cs = Array.isArray(x) ? x : Object.values(x as object);
-    for (let i = 0; i < cs.length; i++) { stack.push(cs[i]); depths.push(depth + 1); }
-  }
-  return true;
-}
-
-/** `plainData`'s scalars: null and the primitives JSON holds, and undefined */
-function scalarData(x: unknown): boolean {
-  if (x === null) return true;
-  const t = typeof x;
-  return t === 'string' || t === 'number' || t === 'boolean' || t === 'undefined';
-}
-
-/** the heights of frozen data (`plainHeight`'s `frozen`): only of data frozen at every depth, whose height cannot change */
-type Heights = Map<object, number>;
-/** frozen data's heights read where it was frozen (`DEEP_FROZEN`) unless `SN_FROZEN_HEIGHTS=0` (measured by each evaluation, as before) */
-let heightsFlag: boolean | undefined;
-const heightsOn = () => (heightsFlag ??= proc?.env.SN_FROZEN_HEIGHTS !== '0');
-/**
- * How deep plain data nests below `x` (0: no object in it) when every path through it stays within `PLAIN_DEPTH` of
- * the root `plainData` was asked about (`depth`: how deep `x` is), else -1 (not plain data, too deep, or a cycle).
- * `frozen`: the heights of data frozen at every depth (`DEEP_FROZEN`), which cannot change, kept by the caller;
- * `seen`: this walk's other objects (-2 while on the path).
- */
-function plainHeight(x: object, depth: number, frozen: Heights, seen: Map<object, number>): number {
-  const fh = heightsOn() ? DEEP_FROZEN.get(x) : undefined;
-  const known = fh !== undefined && fh !== UNMEASURED ? fh : frozen.get(x) ?? seen.get(x);
-  if (known !== undefined) return known >= 0 && depth + known <= PLAIN_DEPTH ? known : -1;
-  if (depth > PLAIN_DEPTH || typeof x !== 'object') return -1;
-  seen.set(x, -2);
-  const array = Array.isArray(x);
-  if (!array) {
-    const proto = Object.getPrototypeOf(x);
-    if (proto !== Object.prototype && proto !== null) return -1;
-  }
-  let h = 0;
-  for (const c of array ? x : Object.values(x)) {
-    if (c === null || c === undefined || typeof c === 'string' || typeof c === 'number' || typeof c === 'boolean') continue;
-    if (typeof c !== 'object') return -1;
-    const ch = plainHeight(c, depth + 1, frozen, seen);
-    if (ch < 0) return -1;
-    if (ch + 1 > h) h = ch + 1;
-  }
-  if (DEEP_FROZEN.has(x)) { frozen.set(x, h); seen.delete(x); } else seen.set(x, h);
-  return h;
-}
-
-/** A copy of parsed markup as the parser made it (source locations shared), with nothing the compiler attached. */
-function freshCopy(n: P5Node | DefaultTreeAdapterMap['documentFragment'], parent: P5Parent | null): P5Node {
-  const copy = { ...n, parentNode: parent } as P5Node;
-  if ('attrs' in n) (copy as P5Element).attrs = n.attrs.map((a) => ({ ...a }));
-  if ('childNodes' in n) (copy as P5Element).childNodes = n.childNodes.map((c) => freshCopy(c, copy as P5Parent)) as never[];
-  if ('content' in n && n.content) (copy as P5Template).content = freshCopy(n.content as never, null) as never;
-  return copy;
-}
-
-/** Plain data (`plainData`) as a JavaScript expression that makes an equal value: `undefined`, `NaN`, `-0` and a `__proto__` key included; `<` escaped, for an inline script. */
-function jsLiteral(v: unknown): string {
-  if (v === undefined) return 'undefined';
-  if (typeof v === 'number') return Object.is(v, -0) ? '-0' : String(v);
-  if (typeof v === 'string') return JSON.stringify(v).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
-  if (v === null || typeof v === 'boolean') return String(v);
-  if (Array.isArray(v)) return `[${v.map(jsLiteral).join(', ')}]`;
-  return `{ ${Object.entries(v as object).map(([k, x]) => `${k === '__proto__' ? '["__proto__"]' : jsLiteral(k)}: ${jsLiteral(x)}`).join(', ')} }`;
-}
-
-/** a value with only `fields` of each entry (a list's), or of the object itself */
-function pickFields(v: unknown, fields: string[]): unknown {
-  const pick = (e: unknown) => (e && typeof e === 'object' && !Array.isArray(e) ? Object.fromEntries(fields.filter((f) => f in (e as object)).map((f) => [f, (e as Record<string, unknown>)[f]])) : e);
-  return Array.isArray(v) ? v.map(pick) : pick(v);
-}
-
-/** values `deepFreeze` froze at every depth: build-time constants may share them without a copy */
-/**
- * Data frozen at every depth, with its height as `plainHeight` measures it (how deep objects nest below it; `UNMEASURED`
- * when not known): frozen data cannot change, so its height is known where it is frozen, and `plainData` reads it there
- * instead of walking it again (a helper's tree is a list at every level, measured by every list the walk checks)
- */
-const DEEP_FROZEN = new WeakMap<object, number>();
-const UNMEASURED = -2;
-/** the height of children: one more than the highest object among them, `UNMEASURED` if one is */
-const above = (h: number, ch: number) => (h === UNMEASURED || ch === UNMEASURED ? UNMEASURED : Math.max(h, ch + 1));
-
-/**
- * A folded call's argument as the build keeps it for its cross check (`foldLog`): an object copied, a string or another
- * primitive as it is (a copy of one is the same value, and the post a call reads would be kept twice until the end)
- */
-export const cloneArg = (x: unknown): unknown => (x !== null && typeof x === 'object' ? structuredClone(x) : x);
-
-/**
- * Whether `v` is what `deepFreeze(structuredClone(v))` would make of it, as it is: frozen at every depth, every object a
- * plain object or a dense array of its realm's (`Object.prototype`, `Array.prototype`), every own property a string
- * key's enumerable data property (no getter, no symbol, no hole, an array nothing but its elements), and no cycle (a copy
- * keeps one, but the purity check's `JSON.stringify` throws on it). What it walks is marked frozen at every depth
- * (`DEEP_FROZEN`), as `deepFreeze` marks its copy, once the whole of it is known to be.
- */
-export function frozenPlain(v: object): boolean {
-  // (with each object's height, `DEEP_FROZEN`: -1 is not plain)
-  const done = new Map<object, number>(), path = new Set<object>(), all: object[] = [];
-  const walk = (x: object): number => {
-    const known = done.get(x) ?? DEEP_FROZEN.get(x);
-    if (known !== undefined) return known;
-    if (path.has(x) || !Object.isFrozen(x)) return -1;
-    const proto = Object.getPrototypeOf(x), array = Array.isArray(x);
-    if (proto !== (array ? Array.prototype : Object.prototype)) return -1;
-    path.add(x);
-    const keys = Reflect.ownKeys(x);
-    const len = array ? (x as unknown[]).length : 0;
-    if (array && keys.length !== len + 1) return -1;
-    // (an array's own keys list its indexes first, ascending, then `length`, made with it, then any other string key and
-    // the symbols: with one key more than its length and that one `length`, the rest are 0 to length - 1, every index
-    // there and nothing else, and the keys are not read as numbers one by one; in another order, a proxy's, they are)
-    const ordered = array && keys[len] === 'length';
-    let h = 0;
-    for (let i = 0; i < keys.length; i++) {
-      const k = keys[i]!;
-      if (typeof k !== 'string') return -1;
-      if (ordered && i === len) continue;
-      if (array && !ordered && k === 'length') continue;
-      if (array && !ordered && (String(+k >>> 0) !== k || +k >= len)) return -1;
-      const d = Object.getOwnPropertyDescriptor(x, k)!;
-      if (!('value' in d) || !d.enumerable) return -1;
-      const c = d.value;
-      if (c !== null && typeof c === 'object') { const ch = walk(c); if (ch === -1) return -1; h = above(h, ch); }
-      if (typeof c === 'function' || typeof c === 'symbol' || typeof c === 'bigint') return -1;
-    }
-    path.delete(x);
-    done.set(x, h);
-    all.push(x);
-    return h;
-  };
-  if (walk(v) === -1) return false;
-  for (const x of all) DEEP_FROZEN.set(x, done.get(x)!);
-  return true;
-}
-
-/**
- * A `file:` value's frozen copy (`fileConstants`), made once for each value: a file's parsed value is one object for
- * every page and pass that reads it (`fileValue` keeps it by path and text, `select` reads a part of it), and nothing
- * writes it (the compile reads it; a page embeds it as JSON). Each pass copied and froze the whole of it again: ~12 ms a
- * pass on sinter-mail's 2,012-element email. A value made for one page (`order` sorts a list anew) is a new object, and
- * copied as before. `SN_FILE_COPY=0`: a copy per pass, as before.
- */
-const FROZEN_COPY = new WeakMap<object, object>();
-function frozenCopy(v: object): object {
-  if (proc?.env.SN_FILE_COPY === '0') return deepFreeze(structuredClone(v) as object);
-  let c = FROZEN_COPY.get(v);
-  if (!c) {
-    FROZEN_COPY.set(v, c = deepFreeze(structuredClone(v) as object));
-  }
-  return c;
-}
-
-function deepFreeze<T extends object>(v: T): T {
-  freezeDeep(v);
-  return v;
-}
-/** `deepFreeze`, its height the result (`DEEP_FROZEN`) */
-function freezeDeep(v: object): number {
-  DEEP_FROZEN.set(v, UNMEASURED);
-  let h = 0;
-  for (const x of Object.values(v)) if (x && typeof x === 'object') h = above(h, freezeDeep(x));
-  DEEP_FROZEN.set(v, h);
-  Object.freeze(v);
-  return h;
-}
-
-/**
- * Plain data (`plainData`) as the worklist hands it to a row: a copy frozen at every depth, as
- * `deepFreeze(structuredClone(v))` makes, except that what is frozen at every depth already (a part of a `file:`
- * value, of a state's initial value, of a helper's result, of the row above's item) is shared, not copied again.
- * A row's item is a part of the item above it, so copying it at every level cost O(depth × size). `fresh`: an
- * object that must be copied all the same (a helper's result, which a helper call takes by reference otherwise:
- * `helperCalls`' `refOf`). An array with holes or other keys, and anything shared within the copied part, is copied
- * as `structuredClone` copies it.
- */
-export function frozenData(v: unknown, fresh?: (x: object) => boolean): unknown {
-  if (!v || typeof v !== 'object') return v;
-  if (DEEP_FROZEN.has(v) && !fresh?.(v)) return v;
-  let simple = true;
-  const seen = new Set<object>();
-  const scan = (x: unknown): void => {
-    if (!simple || !x || typeof x !== 'object') return;
-    if (DEEP_FROZEN.has(x) && !fresh?.(x)) return;
-    if (seen.has(x) || (fresh?.(x) ?? false) || (Array.isArray(x) && !denseArray(x))) { simple = false; return; }
-    seen.add(x);
-    for (const c of Object.values(x)) scan(c);
-  };
-  scan(v);
-  if (!simple) return deepFreeze({ v: structuredClone(v) }).v;
-  const copy = (x: unknown): unknown => {
-    if (!x || typeof x !== 'object' || DEEP_FROZEN.has(x)) return x;
-    // (as `Object.fromEntries(Object.entries(x)…)` makes it: its own keys in their order, `__proto__` an own key too)
-    let out: unknown[] | Record<string, unknown>, h = 0;
-    const take = (c: unknown) => { const v = copy(c); if (v && typeof v === 'object') h = above(h, DEEP_FROZEN.get(v) ?? UNMEASURED); return v; };
-    if (Array.isArray(x)) out = x.map(take);
-    else {
-      const o: Record<string, unknown> = {};
-      for (const k of Object.keys(x)) {
-        const v = take((x as Record<string, unknown>)[k]);
-        if (k === '__proto__') Object.defineProperty(o, k, { value: v, enumerable: true, writable: true, configurable: true }); else o[k] = v;
-      }
-      out = o;
-    }
-    DEEP_FROZEN.set(out, h);
-    return Object.freeze(out);
-  };
-  return copy(v);
-}
-
-/** an array with an element at every index and no other own keys (`map` copies it as `structuredClone` does) */
-function denseArray(x: unknown[]): boolean {
-  for (let i = 0; i < x.length; i++) if (!(i in x)) return false;
-  return Object.keys(x).length === x.length;
-}
-
-/** a binding that cannot be written ahead */
-const FAIL: unique symbol = Symbol('first paint: runtime-only');
 
 /** a loop's head, `item in` or `(item, index) in`, as the second pass reads it to unroll the loop (`expandConstants`) */
 const LOOP_HEAD = /^\s*(?:\(\s*([A-Za-z_][\w]*)\s*,\s*([A-Za-z_][\w]*)\s*\)|([A-Za-z_][\w]*))\s+in\s+/;
@@ -15289,117 +14522,11 @@ const MARKED = new WeakMap<P5Element, P5Element['attrs']>();
 const REWROTE = new WeakMap<P5Element, P5Element['attrs']>();
 /** a rendered row's image: the file its `src` is relative to (its component's, or the page's for a `src` a binding wrote), for the second pass's image pipeline */
 const RENDERED_FILE = new WeakMap<P5Element, string>();
-
-/**
- * What the worklist found in one row (or one instance of a definition), for `rowRenderer`, by the compiled objects it
- * is about, not by key: a binding's paint (a `ConstantWrite`, null when it is not written ahead) or a text node's
- * value (`{ text }`), an `if`'s branch (a boolean; the branch's nodes in the same record), a loop's or a recursion
- * point's rows (records), a choice's case (`{ name, tid, props, rec }`, null for none), a tree placement's case
- * (`{ k, rec }`), and the row's item (`ROW_ITEM`)
- */
-type RowRec = unknown[];
-/**
- * Where a template's nodes and bindings are in a `RowRec`, the same in every row: node `i` at `base[i]` (a choice's
- * case, a tree placement's, an `if`'s kept branch's record), its binding `j` at `base[i] + 1 + j` (what it paints, a
- * text's value, an `if`'s value, a loop's rows); the row's item at 0. `size`: the record's length
- */
-type RowLayout = { base: number[]; size: number; fn?: ((sc: object) => unknown[]) | null; fnOf?: object };
-/** a template's row program's codes at their places (`progOf`), the names they see, and its key in `ROW_FACTORIES` */
-type RowParts = { names: string; codes: Array<string | undefined>; list: Array<[number, string]>; size: number; key?: { names: string; key: string } };
-const ROW_PARTS = new WeakMap<NodeDef[], RowParts>();
-function rowLayout(memo: WalkMemo, nodes: NodeDef[]): RowLayout {
-  let L = memo.layouts.get(nodes);
-  if (L) return L;
-  const base: number[] = [];
-  let at = 1;
-  for (const n of nodes) { base.push(at); at += 1 + n.b.length; }
-  memo.layouts.set(nodes, L = { base, size: at });
-  return L;
-}
-/** a text's value `undefined` in a `RowRec` (an empty place is one the walk did not record) */
-const UNDEFINED: unique symbol = Symbol('undefined');
-/** a worklist's paints, flat (`Found['paints']`), spelled out: the binding, its row's prefix, what it writes */
-function* paintsOf(flat: unknown[]): Generator<[Binding, string, ConstantWrite | null]> {
-  for (let i = 0; i < flat.length; i += 3) {
-    const b = flat[i] as Binding, w = flat[i + 2] as [Kind, unknown] | null;
-    yield [b, flat[i + 1] as string, w === null ? null : { k: w[0], n: b.n ?? null, v: w[1] }];
-  }
-}
-/**
- * The row programs' maker for one evaluation (`rowProgram`): whether a code calls nothing but the evaluation's pure
- * names (`pure`: no app helper, no namespace member, no lazy module's `$z`), and a template's values in one function
- * (`make`), compiled from the codes' text with this evaluation's names bound. `audit`: every value checked against the
- * code's own call (`SN_ROW_FN_AUDIT=1`)
- */
-type RowFns = { names: string; pure: (code: string) => boolean; make: (L: RowParts, parts: Array<[number, string]>) => ((sc: object) => unknown[]) | null; audit: boolean };
-/** the names of the evaluation's scope that are pure (string builders, stubs that throw, the formatters in the page's language) */
-const PURE_NAMES = new Set(['$k', '$href', '$hq', '$hv', 'Date', 'Intl', 'Math', 'location', 'date', 'relative', 'number', 'bytes']);
-/** the factories of row programs, by the names they see and their source: the same text compiles to the same function, whichever page asks */
-const ROW_FACTORIES = new Map<string, ((...v: unknown[]) => (sc: object) => unknown[]) | null>();
-/** a code that is an arrow over the scope with an expression for its body (`($) => (…)`), which a row program evaluates in place */
-const EXPR_BODY = /^\(\$\) => (?![\s{])/;
-/** the row program's name for FAIL */
-const FAIL_NAME = '$fail$$';
-/** a row program's source: each code's value at its place, FAIL for one that throws (the code's own `try`) */
-function rowProgramSource(size: number, parts: Array<[number, string]>): string {
-  // (an expression body is evaluated in place, the code's own arrow otherwise; the parameter is the row's scope as there)
-  const body = (code: string): string => (EXPR_BODY.test(code) ? '(' + code.slice(7) + ')' : '(' + code + ')($)');
-  const lines = parts.map(([at, code]) => 'try { o[' + at + '] = ' + body(code) + '; } catch { o[' + at + '] = ' + FAIL_NAME + '; }');
-  return '($) => {\nconst o = new Array(' + size + ');\n' + lines.join('\n') + '\nreturn o;\n}';
-}
-export function rowProgram(names: string[], values: unknown[], L: Pick<RowParts, 'size' | 'key'>, parts: Array<[number, string]>): ((sc: object) => unknown[]) | null {
-  // (the key, by the names it is for: one string while the layout lasts, so the table hashes it once)
-  const joined = names.join(',');
-  let key = L.key?.names === joined ? L.key.key : undefined;
-  if (key === undefined) L.key = { names: joined, key: key = `${joined}\0${rowProgramSource(L.size, parts)}` };
-  let f = ROW_FACTORIES.get(key);
-  if (f === undefined) {
-    try {
-      // eslint-disable-next-line no-new-func -- build time only: the page's own compiled expressions, the evaluation's names as parameters
-      f = new Function(...names, FAIL_NAME, `"use strict"; return ${key.slice(joined.length + 1)};`) as (...v: unknown[]) => (sc: object) => unknown[];
-    } catch { f = null; }
-    // (bounded: a dev server compiles edited pages for as long as it runs)
-    if (ROW_FACTORIES.size >= 4096) ROW_FACTORIES.clear();
-    ROW_FACTORIES.set(key, f);
-  }
-  return f ? f(...values, FAIL) : null;
-}
 /** row programs are on unless `SN_ROW_FN=0` (every value its own call through the table, as before) */
 export function rowFnOn(): boolean { return rowFnForced ?? proc?.env.SN_ROW_FN !== '0'; }
 let rowFnForced: boolean | null = null;
-/** the row programs' fallbacks in this process, by reason, printed at exit with `SN_ROW_FN_LOG=1` */
-export const ROW_FN_STATS = new Map<string, number>();
-let rowFnLogged = false;
-function rowFnStat(why: string) {
-  ROW_FN_STATS.set(why, (ROW_FN_STATS.get(why) ?? 0) + 1);
-  if (!rowFnLogged && proc?.env.SN_ROW_FN_LOG === '1') {
-    rowFnLogged = true;
-    proc.on?.('exit', () => console.error(`sinter row programs: fallbacks ${JSON.stringify(Object.fromEntries(ROW_FN_STATS))}`));
-  }
-}
-/** two of the evaluation's values the same: the same value, both FAIL, or plain data of one shape and contents */
-function sameValue(a: unknown, b: unknown): boolean {
-  if (Object.is(a, b)) return true;
-  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
-  try { return JSON.stringify(a) === JSON.stringify(b) && Array.isArray(a) === Array.isArray(b); } catch { return false; }
-}
-const describeValue = (v: unknown) => (v === FAIL ? 'FAIL' : (() => { try { return JSON.stringify(v) ?? String(v); } catch { return String(v); } })());
 /** a choice's case in a `RowRec`: the candidate it renders, its definition's template, its props, the instance's record */
 type PickedCase = { name: string; tid: number; props: unknown; rec?: RowRec[] };
-/** the names the build-time evaluator's scope answers (`prerender`'s `scope`), besides a state `$s<n>` */
-const SCOPE_NAMES = new Set(['$r', '$meta', '$w', '$build', '$z']);
-/** a compiled expression whose first step is a read of a name off its scope (`($) => ($.name…`) */
-const FIRST_READ = /^\(\$\) => \(\$\.([A-Za-z_$][\w$]*)/;
-/**
- * Whether evaluating `code` against `prerender`'s own scope throws `NOT` before it does anything else: its first step
- * reads a name the scope never answers (not a state, not one of `SCOPE_NAMES`). The leftmost operand of an expression
- * is evaluated first, whatever the expression: a member chain, a call, an operator, a condition. A state's name is
- * left to the evaluation (whether the scope answers it depends on the page's states).
- */
-export function failsFirst(code: string): boolean {
-  const m = FIRST_READ.exec(code);
-  return !!m && !SCOPE_NAMES.has(m[1]!) && !/^\$s\d+$/.test(m[1]!);
-}
 
 /**
  * A unit's part of `prerender`'s candidates, the same on every page that places it (`BuildUnit.evalCands`): the unit's
@@ -15451,56 +14578,15 @@ function unitCands(u: BuildUnit, tplEls: Map<NodeDef, P5Element>, fns: string[])
   u.evalCands = c;
   return c;
 }
-
-/**
- * The state fields (`$s<n>.<field>`) a compiled expression (`($) => (…)`) reads, when it is made of nothing but whole
- * fields of states, literals and operators. Null for anything else: a member of what a field holds, a call, a function,
- * an array or an object, a global, the URL, the clock, a resource, an item, `$el`. An allow-list: over primitive
- * values, what such code evaluates to is the same at build time and in the browser, whatever the machine.
- */
-export function fieldsOnly(code: string): string[] | null {
-  let ast: any;
-  try { ast = parseExpression(code); } catch { return null; }
-  if (ast?.type !== 'ArrowFunctionExpression' || ast.params.length !== 1 || ast.params[0].type !== 'Identifier' || ast.params[0].name !== '$' || ast.body.type === 'BlockStatement') return null;
-  const fields = new Set<string>();
-  const ok = (n: any): boolean => {
-    switch (n?.type) {
-      case 'Literal': return !n.regex;
-      case 'TemplateLiteral': return n.expressions.every(ok);
-      case 'Identifier': return n.name === 'undefined' || n.name === 'NaN' || n.name === 'Infinity';
-      case 'UnaryExpression': return n.operator !== 'delete' && ok(n.argument);
-      case 'BinaryExpression': case 'LogicalExpression': return ok(n.left) && ok(n.right);
-      case 'ConditionalExpression': return ok(n.test) && ok(n.consequent) && ok(n.alternate);
-      case 'MemberExpression': {
-        // `$.$s<n>.<field>`, the field itself: the one read there is (nothing is read off a value)
-        const o = n.object;
-        if (o.type !== 'MemberExpression' || o.object.type !== 'Identifier' || o.object.name !== '$' || o.computed || n.computed || o.property.type !== 'Identifier' || n.property.type !== 'Identifier' || !/^\$s\d+$/.test(o.property.name)) return false;
-        fields.add(`${o.property.name}.${n.property.name}`);
-        return true;
-      }
-    }
-    return false;
-  };
-  return ok(ast.body) ? [...fields] : null;
-}
 /** a binding `prerender` evaluates: `tpl`, in a template's content, written there only when it can never change; `if`, a condition decided for a second pass; `for`, a loop unrolled in it */
 type EvalCand = { el: P5Element; b: Binding; f: number; tpl?: true; if?: true; for?: true };
 
 /** what the worklist reads of the program, by node, binding and case (`worklist`): asked once per evaluation, or per kept template */
-type WalkMemo = { handlers: Map<Binding, boolean>; paintEls?: Map<NodeDef, P5Element>; caseKeys: Map<NodeDef, Map<string, string> | null>; els: Map<NodeDef, P5Element | undefined>; plans: Map<NodeDef, BindPlan[]>; layouts: Map<NodeDef[], RowLayout> };
+export type WalkMemo = { handlers: Map<Binding, boolean>; paintEls?: Map<NodeDef, P5Element>; caseKeys: Map<NodeDef, Map<string, string> | null>; els: Map<NodeDef, P5Element | undefined>; plans: Map<NodeDef, BindPlan[]>; layouts: Map<NodeDef[], RowLayout> };
 const newWalkMemo = (): WalkMemo => ({ handlers: new Map(), caseKeys: new Map(), els: new Map(), plans: new Map(), layouts: new Map() });
 
 /** the evaluation's compiled functions, by their code */
 type FnTable = { get(code: string): (($: unknown) => unknown) | undefined };
-/** a case's props as the code the evaluation's table compiles, one string per case for as long as its props are the same (a unit's cases are every page's) */
-const CASE_CODE = new WeakMap<object, { props: string; code: string }>();
-export function caseCode(c: { props: string }): string {
-  const k = CASE_CODE.get(c);
-  if (k && k.props === c.props) return k.code;
-  const code = `($) => (${c.props})`;
-  CASE_CODE.set(c, { props: c.props, code });
-  return code;
-}
 
 /** the worklist's reading of a binding in a row (`bindPlan`) */
 const SKIP = 0, STOP = 1, PAINTED = 2, CONTROL = 3;
@@ -15519,9 +14605,6 @@ export function* decidedEntries(list: Decided[]): Generator<[string, boolean, Pa
 
 /** why `rowRenderer` leaves rows to the second pass (thrown inside it) */
 class NoRender { constructor(readonly why: string) {} }
-
-/** the process, where there is one (the compiler has no Node imports of its own) */
-const proc = (globalThis as { process?: { env: Record<string, string | undefined>; on?: (e: string, f: () => void) => void; getBuiltinModule?: (m: string) => unknown } }).process;
 
 /** rows are rendered at build time unless `SN_RENDER=0` (the second pass then compiles every row, as before) */
 export function renderOn(): boolean { return renderForced ?? proc?.env.SN_RENDER !== '0'; }
@@ -15562,112 +14645,6 @@ function renderStat(why: string | null, rows: number) {
  */
 const EXPANSION_LIMIT = 10_000;
 
-const isPrimitive = (v: unknown) => { const t = typeof v; return v == null || t === 'string' || t === 'number' || t === 'boolean'; };
-/** `firstPaintValue`'s pairs that are the same whatever the binding (sinter-mail's components write 55 styles an element, most of them `null`): one each, frozen */
-const STYLE_NONE = Object.freeze(['style', null]) as unknown as [Kind, unknown], ATTR_NONE = Object.freeze(['attr', null]) as unknown as [Kind, unknown];
-const SHOWN = Object.freeze(['show', true]) as unknown as [Kind, unknown], HIDDEN = Object.freeze(['show', false]) as unknown as [Kind, unknown];
-const CLASS_ON = Object.freeze(['class', true]) as unknown as [Kind, unknown], CLASS_OFF = Object.freeze(['class', false]) as unknown as [Kind, unknown];
-
-/** what a binding the build found constant writes into the markup (`writeFirstPaint`) */
-export type ConstantWrite = { k: Kind; n: string | null; v: unknown };
-/** the attributes whose bindings the second pass writes before the layout (`prefold`) */
-const FOLDED = ['data-sn-text', 'data-sn-show', 'data-sn-attr', 'data-sn-class', 'data-sn-style'];
-
-/** A binding of a kind `prerender()` writes on `el`, outside templates or in them (no model, a class by name, a text without elements). */
-function paintable(el: P5Element, b: Binding): boolean {
-  // a text node: written by its binding, never into the HTML
-  if (b.k === 'text' && b.n === '+') return false;
-  if (b.f === undefined || b.e || b.w?.length || !['text', 'attr', 'class', 'style', 'show'].includes(b.k)) return false;
-  if (b.k === 'class' && !b.n) return false;
-  return !(b.k === 'text' && el.childNodes.some(isElement));
-}
-
-export type Kind = 'text' | 'attr' | 'class' | 'style' | 'show' | 'checked' | 'value';
-
-/**
- * What the runtime would write for value `v` of binding `b` on `el`, as `[kind, value]`, or FAIL
- * when it cannot be written ahead (an object, a refused URL or style, a select).
- */
-function firstPaintValue(el: P5Element, b: Binding, v: unknown, schemes: Set<string>): [Kind, unknown] | typeof FAIL {
-  switch (b.k) {
-    case 'text': return isPrimitive(v) ? ['text', '' + (v ?? '')] : FAIL;
-    case 'show': return v ? SHOWN : HIDDEN;
-    case 'class': return v ? CLASS_ON : CLASS_OFF;
-    case 'attr': {
-      if (!isPrimitive(v)) return FAIL;
-      if (v == null || v === false) return ATTR_NONE;
-      // a property the attribute does not set: no `indeterminate` attribute, a select's and a textarea's
-      // value is not one either. The binding stays: the runtime sets the property
-      if (b.n === 'indeterminate' || (b.n === 'value' && (el.tagName === 'select' || el.tagName === 'textarea'))) return FAIL;
-      const s = v === true ? '' : '' + v;
-      return urlAllowed({ localName: el.tagName } as Element, b.n!, s, 'https://sinter.invalid/', schemes) ? ['attr', s] : FAIL;
-    }
-    case 'style': {
-      if (!isPrimitive(v)) return FAIL;
-      if (v == null || v === false) return STYLE_NONE;
-      return STYLE_BAD.test('' + v) ? FAIL : ['style', '' + v];
-    }
-    case 'model': {
-      const value = attr(el, 'value') ?? 'on';
-      if (b.n === 'checkbox') return ['checked', Array.isArray(v) ? v.map(String).includes(value) : !!v];
-      if (b.n === 'radio') return ['checked', v != null && '' + v == value];
-      return isPrimitive(v) ? ['value', '' + (v ?? '')] : FAIL;
-    }
-  }
-  return FAIL;
-}
-
-/**
- * Writes one first-paint value into the static HTML, as the runtime's write would into the DOM. `fresh`: an element
- * a rendered row made, whose attribute list nothing else holds: an attribute that is not there is not filtered out
- * of a copy of it, and a style written where there is none is written without reading one
- */
-export function writeFirstPaint(el: P5Element, kind: Kind, name: string | null, v: unknown, fresh = false) {
-  const text = (s: string) => {
-    for (const c of el.childNodes) (c as { parentNode: unknown }).parentNode = null;
-    el.childNodes = s ? [{ nodeName: '#text', value: s, parentNode: el } as unknown as P5Node] as never : [];
-  };
-  const set = (n: string, value: string | null) => {
-    if (value === null) { if (!fresh || el.attrs.some((a) => a.name === n)) el.attrs = el.attrs.filter((a) => a.name !== n); }
-    else setAttr(el, n, value);
-  };
-  switch (kind) {
-    case 'text': text(v as string); break;
-    case 'show': set('hidden', v ? null : ''); break;
-    case 'attr': set(name!.toLowerCase(), v as string | null); break;
-    case 'class': {
-      const list = (attr(el, 'class') ?? '').split(/\s+/).filter((c) => c && c !== name);
-      if (v) list.push(name!);
-      set('class', list.length ? list.join(' ') : attr(el, 'class') != null ? '' : null);
-      break;
-    }
-    case 'style': {
-      const cur = attr(el, 'style') ?? '';
-      // (none yet: the one declaration, or none)
-      if (fresh && !cur) { set('style', v !== null ? `${name}: ${v as string}` : null); break; }
-      const rest = cur.split(';').map((d) => d.trim()).filter((d) => d && d.slice(0, d.indexOf(':')).trim().toLowerCase() !== name);
-      if (v !== null) rest.push(`${name}: ${v as string}`);
-      set('style', rest.length ? rest.join('; ') : cur ? '' : null);
-      break;
-    }
-    case 'checked': set('checked', v ? '' : null); break;
-    case 'value': if (el.tagName === 'textarea') text(v as string); else set('value', v as string); break;
-  }
-}
-
-/**
- * a `<template>` of an if chain with an else-if in it: the else-if itself, the branch before it, or the `data-sn-else`
- * after one (each is a branch of its own, over the conditions before it: not decided at build time, `prerender`)
- */
-function inElseIfChain(el: P5Element): boolean {
-  const elseIf = (e: P5Element | undefined) => !!e && e.tagName === 'template' && attr(e, 'data-sn-else') !== undefined && attr(e, 'data-sn-if') !== undefined;
-  if (elseIf(el)) return true;
-  const sibs = ((el.parentNode as P5Parent | null)?.childNodes ?? []).filter(isElement) as P5Element[];
-  const i = sibs.indexOf(el);
-  if (i < 0) return false;
-  return (attr(el, 'data-sn-if') !== undefined && elseIf(sibs[i + 1])) || (attr(el, 'data-sn-else') !== undefined && elseIf(sibs[i - 1]));
-}
-
 /**
  * whether a component's script may write its root's content (SN543): a DOM-writing property or method, an
  * element made, a template cloned, or its root (`this.root`, `root`) handed to a function or a constructor, which
@@ -15678,80 +14655,4 @@ export function scriptMayFill(text: string): boolean {
   if (/\b(?:innerHTML|outerHTML|innerText|textContent|nodeValue)\s*(?:\+?=|\?\?=)(?!=)|\.(?:append|appendChild|prepend|replaceChildren|replaceWith|insertBefore|insertAdjacentHTML|insertAdjacentElement|insertAdjacentText|setHTMLUnsafe|setHTML|attachShadow|before|after)\s*\(|\b(?:createElement|createElementNS|createTextNode|createDocumentFragment|importNode|cloneNode|createContextualFragment|parseFromString)\s*\(/.test(code)) return true;
   // the root as an argument: `f(this.root)`, `new Chart(root, …)`, `mount(…, this.root)`
   return /[(,]\s*(?:this\.)?root\b(?!\s*\.)/.test(code);
-}
-
-/**
- * The style bindings of one element a rendered row made (`fresh`, its attribute list its own), written one after another
- * as `writeFirstPaint(el, 'style', name, v, true)` writes each, without the element's whole style split and joined again
- * at every one: sinter-mail's components write 55 an element, most of them `null`. The declarations are kept as a list
- * with each one's property, which the next write filters as `writeFirstPaint` filters the split value: the split of a
- * join of declarations that have no `;` and no space at either end is the list itself, so only a declaration that has is
- * split again. The attribute is added and removed where `writeFirstPaint` adds and removes it (its place among the
- * element's attributes), and its value written at the end (`done`): nothing reads it in between, as nothing else writes
- * it (an element with a `data-sn-attr` of `style` is written one write at a time). `SN_STYLE_BATCH=0`: one at a time.
- */
-export class StyleWrites {
-  private a: P5Element['attrs'][number] | null;
-  /** the value as written (an attribute's at the start), or null: as `list` */
-  private text: string | null;
-  private list: string[] | null = null;
-  private keys: string[] = [];
-  /** a declaration in `list` that the next write must split as `writeFirstPaint` would (a `;` in it, a space at an end) */
-  private dirty = false;
-  constructor(private readonly el: P5Element) {
-    this.a = el.attrs.find((x) => x.name === 'style') ?? null;
-    this.text = this.a ? this.a.value : null;
-  }
-  private static key(d: string): string { return d.slice(0, d.indexOf(':')).trim().toLowerCase(); }
-  /** `cur.split(';').map(trim).filter(Boolean)` of the current value, with each declaration's property */
-  private split(cur: string) {
-    this.list = cur.split(';').map((d) => d.trim()).filter((d) => d);
-    this.keys = this.list.map(StyleWrites.key);
-    this.text = null;
-    this.dirty = false;
-  }
-  write(name: string, v: string | null) {
-    const has = this.list ? this.list.length > 0 : !!this.text;
-    if (!has) {
-      // (none yet, or an empty one: the one declaration, or none)
-      if (v === null) {
-        if (this.a) { const a = this.a; this.el.attrs = this.el.attrs.filter((x) => x !== a && x.name !== 'style'); this.a = null; }
-        this.list = null;
-        this.text = null;
-        return;
-      }
-      if (!this.a) this.el.attrs.push(this.a = { name: 'style', value: '' });
-      const d = `${name}: ${v}`;
-      this.list = [d];
-      this.keys = [StyleWrites.key(d)];
-      this.text = null;
-      this.dirty = d.includes(';') || d !== d.trim();
-      return;
-    }
-    if (this.list === null) this.split(this.text!);
-    else if (this.dirty) this.split(this.list.join('; '));
-    const list = this.list!, keys = this.keys;
-    for (let i = keys.length - 1; i >= 0; i--) if (keys[i] === name) { list.splice(i, 1); keys.splice(i, 1); }
-    if (v !== null) {
-      const d = `${name}: ${v}`;
-      list.push(d);
-      keys.push(StyleWrites.key(d));
-      if (d.includes(';') || d !== d.trim()) this.dirty = true;
-    }
-    // (a value that had declarations and has none left is the empty style, `style=""`)
-    if (!list.length) { this.list = null; this.text = ''; }
-  }
-  /** the value written into the attribute */
-  done() {
-    if (this.a) this.a.value = this.list ? this.list.join('; ') : this.text ?? '';
-  }
-}
-/** a rendered element's style bindings written at once (`StyleWrites`) unless `SN_STYLE_BATCH=0` */
-function styleBatchOn(): boolean { return proc?.env.SN_STYLE_BATCH !== '0'; }
-
-/** an API's `signIn` in the page's language, when it is one of the site's pages (`inLanguage`) */
-export function localSignIn<T extends { to: string }>(s: T, l: CompileOptions['locale']): T {
-  if (!l?.list || !l.pages) return s;
-  const to = inLanguage(s.to, l.name, { base: l.list[0]!, list: l.list, ...(l.paths ? { paths: l.paths } : {}) }, l.base, l.pages);
-  return to === s.to ? s : { ...s, to };
 }

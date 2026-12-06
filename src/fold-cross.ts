@@ -8,7 +8,8 @@
 // next; only this sees what another page's calls left behind.
 
 import { createHash } from 'node:crypto';
-import { cloneArg, resultKey, type FoldArg } from './compiler/compile.js';
+import { resultKey, type FoldArg } from './compiler/compile.js';
+import { cloneArg } from './compiler/plain-data.js';
 
 /** a page's call as the build keeps it: its arguments (another call's result by id) and a hash of its result */
 export interface FoldCall { key: string; args: FoldArg[]; hash: string; id: number }
