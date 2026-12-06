@@ -240,6 +240,14 @@ test('fallbackFaces: a fitted face for each weight of the family that stays in t
   expect(seen).toEqual(['https://x/SourceSansPro-700.woff2', 'https://x/SourceSansPro-300.woff2', 'https://x/sourcesanspro-400.woff2']);
 });
 
+test('fallbackFaces: the weights of the family in another stylesheet get a fitted face too; the stylesheet\'s own come first', async () => {
+  const face = (weight: number, url: string) => `@font-face{font-family:Sans;font-weight:${weight};font-display:swap;src:url(${url})}`;
+  const seen: string[] = [];
+  const out = await fallbackFaces([face(700, 'b.woff2')], `${face(400, 'r.woff2')}body{font-family:Sans,sans-serif}`, () => true, async (url) => { seen.push(url); return { ascent: 1, descent: 0.25, lineGap: 0, avg: 0.43958 }; }, [face(400, 'other-r.woff2'), face(300, '../fonts/l.woff2'), face(700, 'other-b.woff2')]);
+  expect(out.css.match(/font-weight:\d+/g)).toEqual(['font-weight:700', 'font-weight:400', 'font-weight:300']);
+  expect(seen).toEqual(['b.woff2', 'r.woff2', '../fonts/l.woff2']);
+});
+
 test('withFallbackFamilies: the fitted family after the web font in font lists, shorthands and custom properties; faces and other lists untouched', () => {
   const css = `@font-face{font-family:"Inter";src:url(a.woff2)}body{font-family:Inter,sans-serif}h1{font:italic 700 2rem/1.2 "Inter", serif}:root{--f: 'inter' ;--g:Inter Tight,serif}p{font-family:Inter!important}code{font-family:"Inter","Inter Fallback",monospace}a{font-family:Arial}`;
   expect(withFallbackFamilies(css, ['Inter'])).toBe(`@font-face{font-family:"Inter";src:url(a.woff2)}body{font-family:Inter,"Inter Fallback",sans-serif}h1{font:italic 700 2rem/1.2 "Inter","Inter Fallback", serif}:root{--f: 'inter' ,"Inter Fallback";--g:Inter Tight,serif}p{font-family:Inter,"Inter Fallback"!important}code{font-family:"Inter","Inter Fallback",monospace}a{font-family:Arial}`);

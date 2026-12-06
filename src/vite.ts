@@ -37,7 +37,7 @@ import { chain, chooserHtml, hreflangTags, manifestLocales, prefixPaths, segment
 import { entryChooserPath, listPoints, pointFolder, pointOrigin, pointPrefix, translationKey, type AxisValue, type LanguageUrls, type Point, type Points, type Variant } from './points.js';
 import { canonicalOf, fillPattern, noindex, sitemapFiles, sitemapOf, type SitemapOptions, type SitemapUrl } from './sitemap-build.js';
 import { familyLineHeights, familyZeroWidths, fitMetrics, isTextFont } from './font-metrics.js';
-import { faceName, faceOf, fontDownloader, fontFileDownloader, bundleFonts, deferredFaces, fallbackFaces, textFamilies, withFallbackFamilies, preloadFonts, preloadLocalFonts, rebaseFace, usesFamily, type FontFaceRef, type FontPreload } from './fonts-build.js';
+import { faceName, faceOf, fontDownloader, fontFileDownloader, bundleFonts, deferredFaces, fallbackFaces, fontFaceRules, textFamilies, withFallbackFamilies, preloadFonts, preloadLocalFonts, rebaseFace, usesFamily, type FontFaceRef, type FontPreload } from './fonts-build.js';
 import { componentBase } from './components-build.js';
 import { inlineScriptSource } from './component-files.js';
 import { inlineScriptHtml } from './compiler/components.js';
@@ -2842,7 +2842,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     const emitted = new Set<string>();
     const emit = (fileName: string, source: string) => { if (!emitted.has(fileName) && !bundle[fileName]) ctx.emitFile({ type: 'asset', fileName, source }); emitted.add(fileName); };
     // a family no font list of the build's stylesheets names needs no fitted fallback (a Google Fonts URL asks for more than the CSS uses)
-    const allCss = Object.values(bundle).filter((o) => o.type === 'asset' && o.fileName.endsWith('.css')).map((o) => text(o.source)).join('\n');
+    const sheetsCss = Object.values(bundle).filter((o) => o.type === 'asset' && o.fileName.endsWith('.css'));
+    const allCss = sheetsCss.map((o) => text(o.source)).join('\n');
     const listed = (family: string) => withFallbackFamilies(allCss, [family]) != allCss;
     // the pages with an early file first (they decide which stylesheets lose faces), then the other pages that link one
     const others = Object.values(bundle).filter((o) => o.type === 'asset' && /\.html?$/i.test(o.fileName) && !fontPages.has(o.fileName)).map((o) => o.fileName);
@@ -2863,7 +2864,9 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         if (!splits.has(name)) {
           const split = deferredFaces(text(a.source), preloads, await textFamiliesOf(bundle, name));
           // a system font fitted to each deferred face of a text font, for the text painted before it (fallbackFaces)
-          const fb = split && await fallbackFaces(split.faces, split.css, listed, async (url) => { const b = await bundleFont(bundle, name, url); return b && isTextFont(b) ? fitMetrics(b) : null; });
+          // the faces of the build's other stylesheets, a family's weights a preload keeps there among them (rebased here)
+          const elsewhere = split ? sheetsCss.filter((o) => o.fileName != name).flatMap((o) => fontFaceRules(text(o.source)).map((f) => rebaseFace(f, posix.dirname(o.fileName), posix.dirname(name)))) : [];
+          const fb = split && await fallbackFaces(split.faces, split.css, listed, async (url) => { const b = await bundleFont(bundle, name, url); return b && isTextFont(b) ? fitMetrics(b) : null; }, elsewhere);
           splits.set(name, split && fb ? { css: split.css + fb.css, faces: split.faces.map((f) => rebaseFace(f, posix.dirname(name), dir)), families: fb.families } : null);
         }
         sheets.push({ tag, href, name });

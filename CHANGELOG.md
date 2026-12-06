@@ -19,7 +19,8 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 - A family whose `fonts.preload` keeps some of its weights in the page no longer paints those weights in another
   weight's fitted fallback while they load (regular text in bold Arial, then jumping smaller): every Latin face of a
-  family with a fitted fallback now gets its own fitted face, deferred or not
+  family with a fitted fallback now gets its own fitted face, deferred or not, in whichever of the build's stylesheets
+  it is
   ([fonts after the load](docs/first-paint.md#fonts-after-the-load)).
 
 ## 0.23.1 (2026-12-02)
