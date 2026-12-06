@@ -27,6 +27,7 @@ import { basename } from './file-paths.js';
 import { strs, keptBase, KEPT_IDS, LAYERS_SHEET, OWN_SCRIPTS, type Compiler, type Site } from './compile.js';
 import { freeze } from './from-walk.js';
 import { writtenState } from './aliases.js';
+import { settleSpace } from './space.js';
 
 /**
  * Anchors as comments (docs/proposals/component-libraries.md, section 1). Each `if`, `for`, choice and
@@ -504,7 +505,7 @@ export function stateSites(cx: Compiler, deps: PathRef[] | undefined): Set<strin
 
 /** the placeholders' root nodes, last, with the last ids */
 export function placeholders(cx: Compiler) {
-  cx.settleSpace();
+  settleSpace(cx);
   for (const { el, node } of cx.pendingSpace) {
     // in a kept element, from its range: the next page's code finds it there, where its own id would be another node's
     const kept = keptOf(cx, el), at = kept !== undefined ? cx.keptNext.get(kept) : undefined;

@@ -14,6 +14,7 @@ import { componentFile } from './component-files.js';
 import { emptyStates, expandComponents, expandUse } from './expand.js';
 import { renderOn } from './passes.js';
 import { REWROTE, RENDERED_FILE, WRITTEN, SCOPED, mergeText, applied, outerFirst, RENDER_STATS, renderStat, type Compiler, type RenderedRows, type RowInfo, type FillChain } from './compile.js';
+import { styledRoots, planSpace } from './space.js';
 
 /**
  * The HTML minifier (minify.ts) over the page as expanded. White space only with the page's stylesheets
@@ -276,7 +277,7 @@ export function snapshot(cx: Compiler, doc: DefaultTreeAdapterMap['document']) {
   if (!bound || !feeds) return;
   const copy = cloneTree(cx, doc as unknown as P5Node, null as unknown as P5Parent) as unknown as DefaultTreeAdapterMap['document'];
   // each element's twin in the copy: the styled roots, and what a traced `reserve()` read (`planSpace`)
-  const styled = cx.styledRoots(), mapped = new Set<P5Element>(), twin = new Map<P5Element, P5Element>();
+  const styled = styledRoots(cx), mapped = new Set<P5Element>(), twin = new Map<P5Element, P5Element>();
   const pair = (a: P5Parent, b: P5Parent) => a.childNodes.forEach((x, i) => {
     const y = b.childNodes[i]!;
     if (!isElement(x)) return;
@@ -336,7 +337,7 @@ export function dryRun(cx: Compiler, consts: Map<string, ConstantWrite[]>): bool
   const plan = new Map(cx.spacePlan);
   cx.spacePlan.clear();
   try {
-    cx.planSpace(dry.doc, layout, dry.styled);
+    planSpace(cx, dry.doc, layout, dry.styled);
     return spaceAnswers(cx) !== dry.space || layoutAnswers(cx, dry.doc, layout) !== dry.imgs;
   } finally {
     cx.spacePlan.clear();

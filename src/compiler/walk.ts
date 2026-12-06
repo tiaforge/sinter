@@ -29,6 +29,7 @@ import { markAxisLink, resource, sync, fileUses } from './declarations.js';
 import { collecting } from './prerender.js';
 import { fwStart, fwEnd } from './from-walk.js';
 import { aliasSites } from './aliases.js';
+import { spaceFor } from './space.js';
 
 export function declare(cx: Compiler, parent: P5Parent, inTemplate = false, inRow = false) {
   for (const child of parent.childNodes) {
@@ -659,7 +660,7 @@ export function element(cx: Compiler, el: P5Element, ctx: Ctx, index: number, pr
     if (cx.opts.dev) (node as NodeDef & { src?: string }).src = position(cx, el);
     ctx.list.push(node);
     if (content) cx.anchorEls.set(node, el);
-    if (content && isTemplate && has('for')) cx.spaceFor(el, node, ctx);
+    if (content && isTemplate && has('for')) spaceFor(cx, el, node, ctx);
   }
   stripSn(el);
 

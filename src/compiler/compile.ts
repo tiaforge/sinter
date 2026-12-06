@@ -2,8 +2,7 @@
 /** `freshState` of a component script, by its file and text */
 export const SCRIPT_STATE = new Map<string, string | null>();
 import { rewriteImages } from './images.js';
-import { type ReserveTrace, Layout, PLACEHOLDER_BASE, type Reserved } from './layout.js';
-import { shows } from './status-eval.js';
+import { type ReserveTrace, Layout, type Reserved } from './layout.js';
 import { LINK_FIELDS, UNIT_NUMBERING } from './link.js';
 import { holdUnit, placeUnits, unitFallback, units2On, unitsOn, type BuildUnit, type UnitStore } from './units.js';
 import { parseDocument } from './head.js';
@@ -33,19 +32,19 @@ import { type ConstantWrite } from './first-paint.js';
 import { type RowRec, type RowLayout } from './row-program.js';
 import type { CompileLibrary, CompiledParts, CompileOptions, PageHead, EarlyParts } from './types.js';
 import { passAuditing, renderOn, unitShift, UNIT_SHARED } from './passes.js';
-import { report, tag, swapScripts, loadEffects, lineColOf, pageSpec } from './positions.js';
+import { report, tag, swapScripts, loadEffects } from './positions.js';
 import { componentFile } from './component-files.js';
 import { isLayoutFile, mergeLayout, expandComponents, emptyStates, strayAndRepeated, accessible, canonical, checkHead, coexistingIds, componentIds, duplicateIds, rootMarked } from './expand.js';
 import { slotsPlaced, finishTreeFills, defRootBindings, finishChoices, touchMark } from './instances.js';
 import { pathPatterns, declare, newTemplate, walkChildren, resolveSources, runTargets, runCycles, devBinding, sourcesOf, urlFn, repeatCalls } from './walk.js';
-import { unsizedFix } from './bindings.js';
 import { pagesOf, pageLocale, fileUses, ownLang, contentNs } from './declarations.js';
 import { collecting, prerender, embedFolded, dropFiles, foldScriptsOut, collectConstants, constantSources, fileConstant, placeFolded, helperCalls } from './prerender.js';
 import { expandConstants, siteKey, prefold, minify, snapshot, layoutOptions, layoutAnswers, spaceAnswers, imageContext } from './second-pass.js';
-import { fileScripts, declareLayers, addPlaceholders, placeholders, markLowPriority, dropConstants, anchors, shareTemplates, signedInGuard, placeTemplates, fixedDeps, runtimeReasons, linkStyles, injectScript, urlArrays, checkUrlArrays, checkListWrites, urlReads, ownPaths, checkDroppedQuery, seesSameLink, fileJson, embedSlots, keptOf } from './finish.js';
+import { fileScripts, declareLayers, addPlaceholders, placeholders, markLowPriority, dropConstants, anchors, shareTemplates, signedInGuard, placeTemplates, fixedDeps, runtimeReasons, linkStyles, injectScript, urlArrays, checkUrlArrays, checkListWrites, urlReads, ownPaths, checkDroppedQuery, seesSameLink, fileJson, embedSlots } from './finish.js';
 import { fwSizes, fwSince, fwWatchUnit, fixedState } from './from-walk.js';
 import { applyAliases, writtenState } from './aliases.js';
-import { earlyParts, prefetchParts, predictable } from './early-parts.js';
+import { earlyParts, prefetchParts } from './early-parts.js';
+import { planSpace } from './space.js';
 
 /** the compiler's IR holds paths as strings (the page module's holds node ids) */
 export const strs = (x: PathRef[] | undefined) => (x ?? []) as string[];
@@ -884,11 +883,11 @@ export class Compiler {
   readonly waitRules: string[] = [];
   /** each box whose following siblings wait for its list's first rows, for the build's output */
   readonly waits: Array<{ file: string; line: number; col: number; what: string; widths: string }> = [];
-  private spaceN = 0;
+  spaceN = 0;
   /** the static placeholders and their nodes, given ids after the walk (`placeholders`) */
   readonly pendingSpace: Array<{ el: P5Element; node: NodeDef }> = [];
   /** the placeholders the walk inserted, settled after it (`settleSpace`) */
-  private readonly spaces: Array<{ list: P5Element; names: string[]; k: string; space: Reserved; note: (why: string) => void; ph?: P5Element; node?: NodeDef; tpl?: P5Element }> = [];
+  readonly spaces: Array<{ list: P5Element; names: string[]; k: string; space: Reserved; note: (why: string) => void; ph?: P5Element; node?: NodeDef; tpl?: P5Element }> = [];
   /** origins of resources that could be requested early but are not listed in `origins` */
   readonly unlisted = new Set<string>();
   readonly resourceEls: Map<string, P5Element> = new Map();
@@ -1184,7 +1183,7 @@ export class Compiler {
     if (sheets?.length && collecting(this)) snapshot(this, doc);
     const layout = this.layout = sheets?.length ? new Layout(sheets, doc, layoutOptions(this)) : null;
     // the lists whose rows arrive after the first paint: their space, before anything else reads the markup's bindings
-    if (layout) this.planSpace(doc, layout);
+    if (layout) planSpace(this, doc, layout);
     if (layout && this.dry) { this.dry.imgs = layoutAnswers(this, doc, layout); this.dry.space = spaceAnswers(this); }
     const images = this.opts.images ? rewriteImages(doc, imageContext(this, layout)) : undefined;
     this.renderedShown.forEach(([e], i) => { e.attrs = painted[i]!; });
@@ -1871,295 +1870,7 @@ export class Compiler {
   readonly earlyValues: WeakSet<P5Element> = new WeakSet();
   /** text nodes `prerender()` wrote as plain text: `dropConstants` removes their nodes */
   readonly textFolded = new Set<NodeDef>();
-
-  /**
-   * The lists outside templates (and dialogs): each one's placeholder for the rows its resource brings
-   * after the first paint (`Layout.reserve`: a paginated resource's `size` rows, or
-   * `data-sn-reserve="n"`), and the box around it whose width follows its content
-   * (`Layout.contentSized`). Read before the walk, which removes the bindings the cascade looks at.
-   */
-  /** the roots a component's own `<style>` reaches from (its root, slot content it passes on), which the layout does not read */
-  styledRoots(): Set<P5Element> {
-    const styled = new Set(this.componentFiles.size ? [...this.uses].filter(([n]) => this.componentFiles.get(n)?.css).flatMap(([, us]) => us.map((u) => u.root)) : []);
-    for (const x of this.slotEls) if (this.componentFiles.get(x.caller)?.css) styled.add(x.el);
-    return styled;
-  }
-
-  planSpace(doc: DefaultTreeAdapterMap['document'], layout: Layout, styledIn?: Set<P5Element>) {
-    const resources = new Map<string, P5Element>(), lists: P5Element[] = [];
-    const walk = (p: P5Parent, dialog: boolean) => {
-      for (const c of p.childNodes) {
-        if (!isElement(c)) continue;
-        if (c.tagName === 'sn-resource' && attr(c, 'name')) resources.set(attr(c, 'name')!, c);
-        if (c.tagName === 'template') {
-          if (attr(c, 'data-sn-for') !== undefined && !dialog) lists.push(c);
-          continue;
-        }
-        walk(c, dialog || c.tagName === 'dialog');
-      }
-    };
-    walk(doc, false);
-    const words = (t: string) => new Set(t.match(/[A-Za-z_$][\w$]*/g) ?? []);
-    // the roots a component's own `<style>` reaches from (its root, slot content it passes on): the layout reads the page's
-    // stylesheets, not these
-    const styled = styledIn ?? this.styledRoots();
-    const inStyled = (tpl: P5Element) => {
-      for (let up = tpl.parentNode as P5Element | null; up && 'attrs' in up; up = up.parentNode as P5Element | null) if (styled.has(up)) return true;
-      const down = (p: P5Parent): boolean => p.childNodes.some((c) => isElement(c) && (styled.has(c) || down(c.tagName === 'template' ? (c as P5Template).content : c)));
-      return down((tpl as P5Template).content);
-    };
-    for (const tpl of lists) {
-      const sized = layout.contentSized(tpl);
-      const m = /^\s*(?:\(\s*[A-Za-z_]\w*\s*,\s*[A-Za-z_]\w*\s*\)|[A-Za-z_]\w*)\s+in\s+([\s\S]+)$/.exec(attr(tpl, 'data-sn-for')!);
-      let space: Reserved | null = null, names: string[] = [], form: 'static' | 'if' = 'static', why: string | null = null;
-      // what follows a content-sized box waits for the list (`waitFor`): needs no row count, only which resources it can be
-      let cands: string[] = [], waitForm: 'static' | 'if' = 'if';
-      // read here: the walk removes the box's directives before it reaches the list
-      const waitOff = sized ? attr(sized.el, 'data-sn-wait')?.trim() === 'off' : false;
-      // planned in dev too (no placeholders there): what SN529 says follows the same plan as a build
-      if (m) {
-        const list = m[1]!.trim();
-        // the resources the list can be: named in its expression, or in a `data-sn-let` around it that the expression reads
-        // each `data-sn-let` entry around the list, innermost first, that the list's expression names
-        // (and, for the resources, the entries those name in turn)
-        const around: Array<{ k: string; v: string }> = [];
-        for (let up = tpl.parentNode as P5Element | null; up && 'attrs' in up; up = up.parentNode as P5Element | null) {
-          const l = attr(up, 'data-sn-let')?.trim().replace(/^\{|\}$/g, '');
-          if (l) for (const [, k, v] of l.matchAll(/([A-Za-z_$][\w$]*)\s*:\s*([^,]*(?:\([^)]*\)[^,]*)*)/g)) around.push({ k: k!, v: v! });
-        }
-        const used = words(list);
-        for (const { k, v } of around) if (used.has(k)) for (const w of words(v)) used.add(w);
-        names = [...used].filter((n) => resources.has(n));
-        cands = names.slice();
-        // worth a note when it does not work out: a list over a paginated resource
-        if (names.some((n) => attr(resources.get(n)!, 'paginate') !== undefined)) why = '';
-        if (names.length && !names.every((n) => attr(resources.get(n)!, 'paginate') !== undefined)) { names = []; why &&= ''; if (why === '') why = 'it can be a resource without `paginate`, whose rows the build cannot count'; }
-        // only a choice between resources (`$url.feed ? feed : articles`, `a ?? b`): no call, member or index (a filter, a
-        // field), whose rows the build could not count
-        const chooses = (t: string) => {
-          const bare = t.replace(/'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`[^`$]*`/g, '0').replace(/\$url\.[A-Za-z_$][\w$]*/g, '0');
-          return !/[.[\]{}]|[\w$)\]]\s*\(|=>/.test(bare);
-        };
-        const lets = around.filter(({ k }) => words(list).has(k)).map(({ v }) => v);
-        if (![list, ...lets].every(chooses)) cands = [];
-        if (cands.some((c) => ['for', 'call'].some((x) => attr(resources.get(c)!, x) !== undefined))) cands = [];
-        waitForm = cands.length === 1 && list === cands[0] && attr(resources.get(cands[0])!, 'when') === undefined ? 'static' : 'if';
-        if (![list, ...lets].every(chooses)) { if (why === '') why = 'the list is not a resource or a choice between resources (a filter, a field), whose rows the build could count'; names = []; }
-        const rs = names.map((n) => resources.get(n)!);
-        // paginated (their size, the least), loading by URL or always: not `each` or `call`, nor data the page has (embedded)
-        const ok = rs.length && rs.every((r) => attr(r, 'paginate') !== undefined && !['for', 'call'].some((x) => attr(r, x) !== undefined));
-        if (rs.length && !ok && why === '') why = 'a resource with `for` or `call`';
-        // the list is a resource that always loads: the placeholder is page markup; else it shows by its resources' status,
-        // which the early file decides (`if`)
-        form = names.length === 1 && list === names[0] && attr(rs[0]!, 'when') === undefined ? 'static' : 'if';
-        const n = ok ? Math.min(...rs.map((r) => pageSpec(this, r)?.size ?? NaN)) : NaN;
-        // in a box whose width follows its content, only rows of a width of their own (the placeholder takes it)
-        if (Number.isInteger(n) && n > 0 && styled.size && inStyled(tpl)) { if (why === '') why = 'a component\'s own `<style>` styles the rows or their container, and the build reads only the page\'s stylesheets'; }
-        else if (Number.isInteger(n) && n > 0) {
-          // (the `if` form's anchor after the rows is comments: `:last-child` and the like see the rows as the last elements)
-          // the dry run (`styledIn`: the copy): the first pass's result, when what it read is the same in the copy
-          const dry = this.dry, count = Math.min(n, 1000);
-          const trace = styledIn && dry ? dry.traces.get(tpl) : undefined;
-          const reused = trace ? layout.reuse(trace, (el) => dry!.twin.get(el)) : undefined;
-          if (reused !== undefined) space = reused;
-          else if (dry && !styledIn && dry.twin.has(tpl)) {
-            const tr = layout.reserveTraced(tpl, count, { sized: !!sized });
-            dry.traces.set(dry.twin.get(tpl)!, tr);
-            space = tr.result;
-          } else space = layout.reserve(tpl, count, { sized: !!sized });
-          if (!space && why === '') why = sized && layout.unreserved?.startsWith('the box') ? `the box around it is as wide as its content (${sized.widths}), and the rows have no width of their own (SN529)` : layout.unreserved ?? 'unknown';
-        }
-      }
-      // images in the rows without a height before their file: each one grows its row when it loads
-      // with what its `src` is bound to (read here: the walk removes the bindings), for the fix SN530 suggests
-      const unsized: Array<{ el: P5Element; src: string | null; v: string | null }> = [];
-      const v = /^\s*(?:\(\s*([A-Za-z_]\w*)\s*,\s*[A-Za-z_]\w*\s*\)|([A-Za-z_]\w*))\s+in\b/.exec(attr(tpl, 'data-sn-for')!);
-      const srcOf = (c: P5Element) => /(?:^|[{,]\s*)src\s*:\s*([A-Za-z_$][\w$]*(?:\??\.[A-Za-z_$][\w$]*)+)\s*(?=[,}])/.exec(attr(c, 'data-sn-attr') ?? '')?.[1]?.replace(/\?\./g, '.') ?? null;
-      const scan = (p: P5Parent) => { for (const c of p.childNodes) { if (!isElement(c)) continue; if (/^(img|video|iframe|embed|object)$/.test(c.tagName) && layout.sized(c) === false) unsized.push({ el: c, src: srcOf(c), v: v?.[1] ?? v?.[2] ?? null }); scan(c.tagName === 'template' ? (c as P5Template).content : c); } };
-      scan((tpl as P5Template).content);
-      this.spacePlan.set(tpl, { sized, space, resources: space ? names : [], names: cands, waitForm, waitOff, form, list: m?.[1]!.trim() ?? '', why: why || null, unsized });
-    }
-  }
-
-  /**
-   * A placeholder's class: unique across pages, should two pages' rules end up in one stylesheet; in a kept element,
-   * from its name and its own count, the same on every page that keeps it (the next page's rule sizes the one kept)
-   */
-  private spaceKey(pre: string, el: P5Element): string {
-    const kn = keptOf(this, el), rel = kn !== undefined ? `kept:${kn}` : this.opts.file.slice(this.opts.root.length).replace(/^[\\/]+/, '');
-    let hash = 0x811c9dc5;
-    for (const ch of rel) hash = Math.imul(hash ^ ch.charCodeAt(0), 0x01000193);
-    const n = kn !== undefined ? this.keptSpaceN.get(kn) ?? 0 : this.spaceN++;
-    if (kn !== undefined) this.keptSpaceN.set(kn, n + 1);
-    return `${pre}${(hash >>> 0).toString(36).slice(0, 4)}${kn !== undefined ? 'k' : ''}${n}`;
-  }
-  private readonly keptSpaceN = new Map<string, number>();
-
-  /**
-   * After a list's template is compiled: SN529 for a list over late data in a box whose width its rows
-   * decide, and the planned placeholder after the template. `static` (the list is a resource that always
-   * loads): an element whose one binding removes it once the resource has rows or no load is running.
-   * `if` (a `when`, a `data-sn-let` or an expression over resources): a `data-sn-if` over the same, so
-   * the early file decides it from the resources' status at mount, and the page module removes it as any
-   * branch. A "Loading…" branch over the same status right before the list takes the placeholder's place.
-   */
-  spaceFor(el: P5Element, node: NodeDef, ctx: Ctx) {
-    const plan = this.spacePlan.get(el);
-    const b = node.b.find((x) => x.k === 'for');
-    if (!plan || !b || ctx.tid >= 0) return;
-    const late = strs(b.d).map((d) => /^\$r\.([^.]+)/.exec(d)?.[1]).filter((n): n is string => !!n && !this.embedded.has(n));
-    const names = plan.resources, deps = strs(b.d);
-    const reads = (d: string) => names.some((n) => d === `$r.${n}` || d.startsWith(`$r.${n}.`));
-    // the static form: the list's only dependency is its resource; the if form: the resources and what the early file knows
-    // every resource's load starts at mount: else the space would go at mount and come back. The static form needs no more
-    // (a `src` over state starts from its first values); the if form is the early file's, so its resources must be `predictable`
-    const pre = predictable(this);
-    const starts = (n: string) => { const def = this.resources.find((r) => r.name === n); return !!def && !def.src.some((x) => typeof x === 'number' && /\$(r|meta|el)\b/.test(this.fns[x]!)); };
-    const held = !!plan.space && names.length > 0 && !names.some((n) => this.embedded.has(n)) && names.every((n) => /^[A-Za-z_$][\w$]*$/.test(n))
-      && names.every((n) => (plan.form === 'static' ? starts(n) : pre.has(n)))
-      && (plan.form === 'static' ? deps.every(reads) : deps.every((d) => reads(d) || d === '$url' || d.startsWith('$url.') || d === '$locale'));
-    const waits = plan.sized?.siblings && late.length && !held ? this.waitFor(el, plan, deps, starts, pre, ctx) : false;
-    if (plan.sized?.siblings && late.length && !held && !waits) {
-      const what = plan.sized.el.tagName + (attr(plan.sized.el, 'class') ? `.${attr(plan.sized.el, 'class')!.trim().split(/\s+/).join('.')}` : '');
-      report(this, el, 'data-sn-for', 'SN529', `this list's rows arrive after the first paint inside \`<${what}>\`, whose width follows its content (${plan.sized.widths}): the rows widen it and move what is beside it`, 0,
-        'give that box a width or flex basis of its own (`flex: 1 1 0`, `width: 100%`), or give the rows a width');
-    }
-    if (late.length) for (const u of plan.unsized) report(this, u.el, null, 'SN530', `\`<${u.el.tagName}>\` in a list whose rows arrive after the first paint has no height before its file loads: when it does, its row grows and what follows moves`, 0,
-      unsizedFix(this, u, plan.list));
-    const note = (why: string) => {
-      const o = this.origins.get(el), at = o && el.sourceCodeLocation ? lineColOf(this, o.src, el.sourceCodeLocation.startOffset) : { line: 1, col: 1 };
-      this.unheld.push({ file: o?.file ?? this.opts.file, line: at.line, col: at.col, why });
-    };
-    if (plan.why && !waits) note(plan.why);
-    else if (plan.space && !held) note(!names.every((n) => (plan.form === 'static' ? starts(n) : pre.has(n))) ? 'a resource\'s `src` or `when` reads more than the URL (state, another resource): its load may not start when the page module mounts' : 'the list reads more than its resources and the URL');
-    if (!held || !plan.space || !this.opts.paintCss) return;
-    const k = this.spaceKey('snr', el);
-    const tag = plan.space.tag, markup = `<${tag} class="sn-reserve ${k}" aria-hidden="true"></${tag}>`;
-    if (plan.form === 'static') {
-      const ph = this.afterList(el, markup);
-      this.spaces.push({ list: el, names, k, space: plan.space, note, ph, node: this.goneWithRows(el, tag, names[0]!, ctx) });
-    } else {
-      // no rows yet, and one of the resources loading: the walk compiles it next, as page markup
-      const t = this.branchAfterList(el, `!(${plan.list})?.length && (${names.map((n) => `$meta.${n}.loading`).join(' || ')})`, markup);
-      this.spaces.push({ list: el, names, k, space: plan.space, note, tpl: t });
-    }
-  }
-
-  /** `markup`'s element, put right after the list's template `el` */
-  private afterList(el: P5Element, markup: string): P5Element {
-    const parent = el.parentNode as P5Element, at = parent.childNodes.indexOf(el) + 1;
-    const x = parse5.parseFragment(markup).childNodes[0] as P5Element;
-    x.parentNode = parent;
-    parent.childNodes.splice(at, 0, x as never);
-    return x;
-  }
-
-  /** a `data-sn-if` template over `cond` holding `markup`, right after the list's template `el`: the walk compiles it next, as page markup */
-  private branchAfterList(el: P5Element, cond: string, markup: string): P5Element {
-    const t = this.afterList(el, `<template data-sn-if="${cond.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">${markup}</template>`);
-    const origin = this.origins.get(el);
-    if (origin) tag(this, t, origin);
-    return t;
-  }
-
-  /**
-   * The node of an element after the list `el` that removes itself once the resource `name` has rows or no load
-   * is running: it ended (empty, failed) or never started (a `src` that cannot be built); the load starts at mount, before this runs
-   */
-  private goneWithRows(el: P5Element, tag: string, name: string, ctx: Ctx): NodeDef {
-    const r = `.${name}`;
-    return { tag, p: ctx.stateIdx, b: [devBinding(this, { k: 'imp', f: this.fn(`($) => ($.$r${r}?.length || !$.$meta${r}.loading) && $.$el.remove()`, { el, attr: 'data-sn-for', shift: 0 }), d: [`$r.${name}`, `$meta.${name}`], e: 1 })] };
-  }
-
-  /**
-   * A list over late data in a box whose width follows its content, with boxes after it (SN529's case), and no
-   * space held: what follows the box stays invisible (`visibility: hidden`, still laid out) while the list's first
-   * rows load, so when they widen or lengthen the box nothing that is shown moves. A marker after the list's
-   * template is there exactly then: the static form's element is removed for good once the resource has rows or no
-   * load is running; the `if` form's branch shows with no rows while one of its resources the early file knows
-   * makes its first load (`!loadedAt`): a resource it cannot tell (a `when` over another resource, as "Your Feed"
-   * over the user) never shows it. The box's following siblings are hidden by a rule over the marker (`:has()`;
-   * a browser without it shows them, as before), for at most 3 s (an animation), should the page script never run.
-   * Builds only; dev plans the same and reports nothing. Returns whether it did (then no SN529).
-   */
-  waitFor(el: P5Element, plan: NonNullable<ReturnType<typeof this.spacePlan.get>>, deps: string[], starts: (n: string) => boolean, pre: Map<string, ResourceDef>, ctx: Ctx): boolean {
-    const names = plan.names, box = plan.sized?.el;
-    if (!box || !names.length || names.some((n) => this.embedded.has(n) || !/^[A-Za-z_$][\w$]*$/.test(n))) return false;
-    if (plan.waitOff) return false;
-    const reads = (d: string) => names.some((n) => d === `$r.${n}` || d.startsWith(`$r.${n}.`));
-    const known = names.filter((n) => pre.has(n));
-    if (plan.waitForm === 'static' ? !(names.every(starts) && deps.every(reads)) : !(known.length && deps.every((d) => reads(d) || d === '$url' || d.startsWith('$url.') || d === '$locale'))) return false;
-    const o = this.origins.get(el), at = o && el.sourceCodeLocation ? lineColOf(this, o.src, el.sourceCodeLocation.startOffset) : { line: 1, col: 1 };
-    const what = box.tagName + (attr(box, 'class') ? `.${attr(box, 'class')!.trim().split(/\s+/).join('.')}` : '');
-    this.waits.push({ file: o?.file ?? this.opts.file, line: at.line, col: at.col, what, widths: plan.sized!.widths });
-    if (!this.opts.paintCss) return true;
-    const k = this.spaceKey('snw', el);
-    setAttr(box, 'class', [attr(box, 'class'), k].filter(Boolean).join(' '));
-    const markup = `<i class="${k}m" hidden></i>`;
-    if (plan.waitForm === 'static') {
-      const mk = this.afterList(el, markup);
-      this.pendingSpace.push({ el: mk, node: this.goneWithRows(el, 'i', names[0]!, ctx) });
-    } else this.branchAfterList(el, `!(${plan.list})?.length && (${known.map((n) => `$meta.${n}.loading && !$meta.${n}.loadedAt`).join(' || ')})`, markup);
-    if (!this.waitRules.length) this.waitRules.push('@keyframes sn-wait { to { visibility: visible } }');
-    // `:not(#_)`: an id's weight, over the author's rules for those boxes; the animation shows them after 3 s whatever happens
-    // only at the widths where the box follows its content: elsewhere nothing moves, and nothing is hidden
-    const rule = `.${k}:has(.${k}m) ~ :not(#_) { visibility: hidden; animation: sn-wait 0s 3s forwards }`;
-    for (const [lo, hi] of plan.sized!.ranges) {
-      // the breakpoints are the stylesheets' own: `max-width` one hundredth below the next so the two never overlap
-      const q = [lo > 0 ? `(min-width: ${Math.round(lo * 100) / 100}px)` : '', hi !== undefined ? `(max-width: ${Math.round(hi * 100) / 100 - 0.02}px)` : ''].filter(Boolean).join(' and ');
-      this.waitRules.push(q ? `@media ${q} { ${rule} }` : rule);
-    }
-    return true;
-  }
-
-  /**
-   * After the walk, every binding compiled: each planned placeholder against the page's loading indicators,
-   * the `data-sn-if` and `data-sn-show` bindings over one of its resources' status (tried with `shows`: while
-   * loading with no rows, with rows, and loaded). One that does not show while loading with no rows never meets
-   * it. A branch right before the list (only templates between) with one element, which shows exactly then,
-   * takes the placeholder's place: the rows' box, and the placeholder hidden while it shows. Any other that may
-   * show then leaves the list without space, as the two would be taller than the rows.
-   */
-  settleSpace() {
-    const elOf = new Map<NodeDef, P5Element>([...this.paints.map((x) => [x.node, x.el] as const), ...this.tplEls]);
-    const bindings = [...this.roots, ...this.templates.flatMap((t) => t.nodes)].flatMap((nd) => nd.b.filter((b) => (b.k === 'if' || b.k === 'show') && b.f !== undefined).map((b) => ({ b, el: elOf.get(nd) })));
-    for (const sp of this.spaces) {
-      const reads = (b: Binding) => strs(b.d).some((d) => sp.names.some((n) => d === `$meta.${n}` || d.startsWith(`$meta.${n}.`)));
-      const kids = (sp.list.parentNode as P5Element).childNodes.filter(isElement), at = kids.indexOf(sp.list);
-      let branch: P5Element | null = null, clash = false;
-      for (const { b, el } of bindings) {
-        if (!reads(b) || (sp.tpl && el === sp.tpl)) continue;
-        const code = this.fns[b.f!]!, now = shows(code, sp.names, { loading: true }, []);
-        if (now === false) continue;
-        const i = el ? kids.indexOf(el) : -1;
-        const roots = b.k === 'if' && el ? ((el as P5Template).content?.childNodes ?? []).filter((c) => isElement(c) || (c.nodeName === '#text' && /\S/.test((c as DefaultTreeAdapterMap['textNode']).value))) : [];
-        if (now === true && !branch && b.k === 'if' && i >= 0 && i < at && kids.slice(i + 1, at).every((x) => x.tagName === 'template')
-          && shows(code, sp.names, { loading: true }, [{}]) === false && shows(code, sp.names, { loading: false }, []) === false && roots.length === 1 && isElement(roots[0]!)) branch = roots[0] as P5Element;
-        else clash = true;
-      }
-      // a resource the server embeds (a slot the walk added, `embed`): its rows are in the first frame
-      const served = sp.names.some((n) => this.resources.find((r) => r.name === n)?.data != null);
-      if (served || clash) {
-        sp.note(served ? 'its data is embedded by the server, in the first frame' : 'a loading indicator over the same status may show with the space, and the two would be taller than the rows (one "Loading…" branch right before the list, as one element, takes its place)');
-        if (sp.ph) detach(sp.ph);
-        // the inserted branch never shows
-        if (sp.tpl) { const nd = this.paints.find((x) => x.el === sp.tpl)?.node, ib = nd?.b.find((x) => x.k === 'if'); if (ib) ib.f = this.fn('($) => (false)'); }
-        continue;
-      }
-      if (sp.ph && sp.node) this.pendingSpace.push({ el: sp.ph, node: sp.node });
-      // `:not(#_)` counts as an id: the rules win over the author's, `!important` ones of an id and two classes or less included
-      if (!this.paintRules.length) this.paintRules.push(`.sn-reserve:not(#_) { ${PLACEHOLDER_BASE} }`);
-      const k = sp.k, sel = `.sn-reserve.${k}:not(#_)`, media = (from: number, rule: string) => (from ? `@media (min-width: ${Math.round(from * 100) / 100}px) { ${rule} }` : rule);
-      for (const p of sp.space.pieces) this.paintRules.push(media(p.from, `${sel} { ${p.decls} }`));
-      if (branch) {
-        // the branch takes the rows' box (their height, their outer margins, which collapse with what is around as the rows'
-        // will), and while it shows, the placeholder after it does not
-        setAttr(branch, 'class', [attr(branch, 'class'), `${k}b`].filter(Boolean).join(' '));
-        this.paintRules.push(`.${k}b ~ .sn-reserve.${k}:not(#_) { display:none !important }`);
-        for (const p of sp.space.pieces) this.paintRules.push(media(p.from, `.${k}b:not(#_) { box-sizing:border-box !important;min-height:${p.height} !important;margin-top:${p.mt} !important;margin-bottom:${p.mb} !important }`));
-      }
-    }
-  }
+  readonly keptSpaceN = new Map<string, number>();
 
   /**
    * the `file:` values still in the page: a placeholder in each element, which `compileParts` fills with the value's
