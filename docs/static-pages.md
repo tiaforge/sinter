@@ -380,6 +380,10 @@ warns above that.
 The same rules are followed by `vite dev`, by `vite preview` (which reads the built `_redirects`), and
 by [sinter-axum](../packages/sinter-axum/README.md), which has them from the build's manifest: a 301 for
 an old file URL with its query, a declared path served from its page's file, with its data embedded.
+`vite preview` also follows the app's own rules in that file, as a host reads them: the first that
+matches wins; `:name` segments and a trailing `*` fill `:name` and `:splat` in the target; a 3xx
+redirects, a 200 serves the target, and another status (`/gone /404.html 410`) serves the target's
+page with that status. A rule to another site is left to the host.
 
 On Netlify a rule does not apply where a file exists, and `about.html` exists: it is the redirect
 file, so an old URL arrives through its refresh rather than a 301 there. (A forced rule, `301!`, would

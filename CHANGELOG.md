@@ -30,6 +30,14 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Fixed
 
+- A page with a server stream reloads, once and without a loading state, each resource the stream feeds that already
+  had its data when the stream first opened (embedded in the page, or loaded sooner). Events sent before the
+  connection opened were lost, and the page showed stale data until a reconnect ([sync](docs/sync.md#connection-rules)).
+- `vite preview` follows the app's own `_redirects` rules as a host does. A trailing `*` matches the rest of the path
+  and fills `:splat`, `:name` placeholders fill the target, and a rule with a status that is not a redirect
+  (`/gone /404.html 410`) serves its target's page with that status. Before, splat rules never matched, placeholders
+  were sent as written, and a 404 or 410 rule answered with a `Location` header and no body
+  ([page URLs](docs/static-pages.md#page-urls)).
 - The dev server rebuilds its swap list when the content module changes, as it already did for the next-page data and
   for HTML changes. A tenant added to a collection that a page's axis reads (`data-sn-for="tenant in tenants"`) was
   missing from the list until the server restarted, so a swap to its page loaded the page instead

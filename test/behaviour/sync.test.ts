@@ -2,8 +2,9 @@ import { $hq, $hv } from '../../src/runtime/url.js';
 import { afterEach, expect, test } from 'vitest';
 import { configure, loginRedirect, onUnauthorized } from '../../src/index.js';
 import { render, mockRequests, mockStream } from '../../src/testing/index.js';
+import type { Transport } from '../../src/runtime/app.js';
 
-afterEach(() => configure({ request: [], onError: null, sessionProbe: null }));
+afterEach(() => configure({ request: [], onError: null, sessionProbe: null, transport: null }));
 
 const PAGE = `
   <sn-resource name="contacts" src="/api/contacts" select="contacts" key="id" order="name"></sn-resource>
@@ -97,6 +98,60 @@ test('reconnect goes through the session probe and refetches once', async () => 
   expect(requests.calls.map((c) => c.path)).toEqual(['/api/contacts', '/api/user', '/api/contacts']);
   expect(stream.connected).toBe(true);
   void advance;
+});
+
+/** a stream the test opens itself (`open()`): one that connects after the page's data came */
+function slowStream() {
+  let deliver: ((name: string, payload: unknown) => void) | null = null, state: ((s: 'open' | 'error') => void) | null = null;
+  const t: Transport = { connect(_u, ev, st) { deliver = ev; state = st; }, close() { deliver = state = null; } };
+  configure({ transport: (url) => (url === '/api/events/stream' ? t : undefined) });
+  return { open: () => state?.('open'), emit: (name: string, payload: unknown) => deliver?.(name, payload) };
+}
+
+test('the first open reloads, quietly, what the page loaded before it: the events sent meanwhile were missed', async () => {
+  const stream = slowStream();
+  let data = [{ id: 1, name: 'Ada' }];
+  const requests = mockRequests({ 'GET /api/contacts': () => ({ contacts: data }) });
+  const { root, app, flush, settle } = await render(PAGE, { requests });
+  await settle();
+  expect(names(root)).toEqual(['Ada']);
+  // Bob was added (and his event sent) before the stream was connected
+  data = [{ id: 1, name: 'Ada' }, { id: 2, name: 'Bob' }];
+  stream.open();
+  await flush();
+  // revalidated: no loading state over the list it shows
+  expect(requests.pending).toBe(1);
+  expect(app.resource('contacts').meta.loading).toBe(false);
+  await settle();
+  expect(names(root)).toEqual(['Ada', 'Bob']);
+  expect(requests.calls.filter((c) => c.path === '/api/contacts')).toHaveLength(2);
+  // events from here on apply as they come: nothing more is reloaded
+  stream.emit('contact_patched', { id: 2, name: 'Bo' });
+  await settle();
+  expect(names(root)).toEqual(['Ada', 'Bo']);
+  expect(requests.calls.filter((c) => c.path === '/api/contacts')).toHaveLength(2);
+});
+
+test('a load still in flight when the stream first opens is not asked again', async () => {
+  const stream = slowStream();
+  const requests = mockRequests({ 'GET /api/contacts': { contacts: [{ id: 1, name: 'Ada' }] } });
+  const { root, flush, settle } = await render(PAGE, { requests });
+  await flush();
+  expect(requests.pending).toBe(1);
+  stream.open();
+  await settle();
+  expect(names(root)).toEqual(['Ada']);
+  expect(requests.calls).toHaveLength(1);
+});
+
+test('a resource that has not loaded (its `when` false) is not loaded by the first open', async () => {
+  const stream = slowStream();
+  const requests = mockRequests({ 'GET /api/contacts': { contacts: [] } });
+  const { settle } = await render(PAGE.replace('order="name"', 'order="name" when="false"'), { requests });
+  await settle();
+  stream.open();
+  await settle();
+  expect(requests.calls).toHaveLength(0);
 });
 
 test('network errors back off and probe again; offline is not logged out', async () => {

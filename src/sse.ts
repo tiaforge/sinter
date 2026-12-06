@@ -145,8 +145,15 @@ export function connection(app: App, url: string, changed: () => void, heard: Se
         set('open');
         if (!custom && !(SWAP && c.parked)) c.app.streamOpened?.(url);
         // events sent while disconnected are lost: reload everything this stream feeds (the page's as it is
-        // now: a page that took the connection over reloads its own)
-        if (reconnect) for (const name of new Set(c.subs.map(([e]) => e.resource))) if (name) void c.app.resource(name).refresh();
+        // now: a page that took the connection over reloads its own). The first open: what the page had before it
+        // (data in its HTML, a load answered sooner) missed the events sent meanwhile, and reloads quietly; a load
+        // still in flight was asked as the stream connected
+        for (const name of new Set(c.subs.map(([e]) => e.resource))) {
+          if (!name) continue;
+          const r = c.app.resource(name), l = r.loader as ResourceLoader | null;
+          if (reconnect) void r.refresh();
+          else if (l && r.meta.loadedAt && !r.meta.loading) void l.refresh(undefined, true);
+        }
       } else {
         t.close();
         c.t = null;
