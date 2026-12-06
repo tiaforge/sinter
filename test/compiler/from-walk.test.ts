@@ -154,6 +154,20 @@ describe('the second pass from the first pass\'s walk', () => {
     expect(r.on.html).toBe(r.off.html);
   });
 
+  test('an `if` decided in a template that stays: the template walked again in place, the `if` decided in it', () => {
+    const r = both(page('<div data-sn-state="{ a: true, n: 0 }"><button data-sn-on-click="n++">+</button><template data-sn-if="a"><b>a</b></template><template data-sn-if="n"><template data-sn-if="a === true"><i>i</i></template></template></div>'));
+    expect(r).toMatchObject({ taken: 1, why: [] });
+    expect(r.on.html).toContain('<template id="sn-t-0"><i>i</i></template>');
+  });
+
+  test('a component\'s `$build` branch in a template that stays, and in its else: both walked again, decided in them', () => {
+    C['x-build'] = '<template data-sn-props="{ v: string }"><template data-sn-if="$build && !!v"><em data-sn-text="v"></em></template><template data-sn-else><span data-sn-text="v"></span></template></template>';
+    try {
+      const r = both(page('<div data-sn-state="{ n: 0 }"><button data-sn-on-click="n++">+</button>\n  <template data-sn-if="n > 0"><x-build data-sn-with="{ v: \'a\' + n }"></x-build> <x-em data-sn-with="{ v: \'e\' }"></x-em></template>\n  <template data-sn-else><p>none</p><x-build data-sn-with="{ v: \'z\' }"></x-build></template>\n</div>'));
+      expect(r).toMatchObject({ taken: 1, why: [] });
+    } finally { delete C['x-build']; }
+  });
+
   test('minified, with white space around the branch', () => {
     const r = both(page('<div data-sn-state="{ a: true }">\n  <span>x</span>\n  <template data-sn-if="a">\n    <b> y </b>\n  </template>\n  <span>z</span>\n</div>'), { minify: true });
     expect(r).toMatchObject({ taken: 1, why: [] });
@@ -251,11 +265,6 @@ describe('compiled again: each reason', () => {
   test('code the decided branch compiled first, called by the page and by the branch walked again', () => {
     const r = both(page('<div data-sn-state="{ a: true, n: 0 }"><button data-sn-on-click="n++">+</button><p data-sn-show="n"></p><template data-sn-if="a"><i data-sn-show="n"></i></template><b data-sn-show="n"></b></div>'), { sourcemap: true });
     expect(r.taken + r.why.length).toBe(1);
-  });
-
-  test('a decided if in a template that stays', () => {
-    const r = both(page('<div data-sn-state="{ a: true, n: 0 }"><button data-sn-on-click="n++">+</button><template data-sn-if="a"><b>a</b></template><template data-sn-if="n"><template data-sn-if="a === true"><i>i</i></template></template></div>'));
-    expect(r).toMatchObject({ taken: 0, why: ['a decided if in a template that stays'] });
   });
 
   test('a resource read only in the branch dropped (SN501 in the second pass)', () => {

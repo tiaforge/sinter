@@ -72,7 +72,7 @@ export function fwStart(cx: Compiler, el: P5Element, ctx: Ctx): FwAnchor | null 
   const unused: string[] = [];
   for (const r of cx.page.resources.values()) if (!r.used) unused.push(r.name);
   const a: FwAnchor = {
-    el, kind, elseIf: kind === 'if' && attr(el, 'data-sn-else') !== undefined, ctx, node: null,
+    el, kind, elseIf: kind === 'if' && attr(el, 'data-sn-else') !== undefined, ctx, node: null, attrs: el.attrs.map((x) => ({ ...x })),
     snap: kind === 'for' ? null : snapTree(kind === 'choice' ? { nodeName: '#document-fragment', childNodes: [el] } as unknown as P5Parent : (el as P5Template).content), marks: fwMarks(cx),
     d0: cx.diagnostics.length, d1: 0, f0: cx.fns.length, uses: new Map(), added: new Map(), changed: [], used: unused, p0: cx.paints.length,
     ...(kind === 'choice' ? { tag: el.tagName } : {}),
@@ -242,11 +242,36 @@ export function fromWalkIn(cx: Compiler, next: CompileOptions, dry: boolean): { 
   const minLayout = !!cx.opts.minify && !!sheets;
   const decided = next.decided ?? new Map<string, boolean>();
   // the branches decided at the page's level, and the `data-sn-else` after each
-  type D = { a: FwAnchor; v: boolean; other: FwAnchor | null; at: number; rows?: RenderedRows; rk?: string; group?: FwAnchor[]; pick?: P5Element; left?: P5Element[] };
+  type D = { a: FwAnchor; v: boolean; other: FwAnchor | null; at: number; stay?: boolean; rows?: RenderedRows; rk?: string; group?: FwAnchor[]; pick?: P5Element; left?: P5Element[] };
   const ds: D[] = [];
   const index = new Map(cx.roots.map((n, i) => [n, i]));
   const real = (c: P5Node) => isElement(c) || (c.nodeName === '#text' && (c as DefaultTreeAdapterMap['textNode']).value.trim() !== '');
   const IMG = /^(img|picture|source|video)$/;
+  // (an `if` the build did not decide whose template holds one it decided, at any depth: the second pass decides that
+  // one in the template, which stays, §25)
+  const holds = (x: FwAnchor | null): boolean => {
+    if (!x?.node) return false;
+    const seen = new Set<number>(), todo = x.node.b.flatMap(templatesOf);
+    while (todo.length) {
+      const t = todo.pop()!;
+      if (seen.has(t) || !cx.templates[t]) continue;
+      seen.add(t);
+      for (const n of cx.templates[t]!.nodes) {
+        if (n.b.some((y) => y.k === 'if')) { const el = cx.tplEls.get(n), k = el && instKey(cx, el); if (k && decided.has(k)) return true; }
+        for (const y of n.b) todo.push(...templatesOf(y));
+      }
+    }
+    return false;
+  };
+  /** the `data-sn-else` recorded right after `a`'s template, or null */
+  const elseOf = (a: FwAnchor): FwAnchor | null => {
+    const kids = (a.el.parentNode as P5Parent | null)?.childNodes ?? [];
+    let j = kids.indexOf(a.el as never) + 1;
+    if (j <= 0) return null;
+    while (j < kids.length && !real(kids[j]!)) j++;
+    const o = j < kids.length && isElement(kids[j]!) ? fw.byEl.get(kids[j] as P5Element) ?? null : null;
+    return o && o.kind === 'else' ? o : null;
+  };
   const imgs = (ns: P5Node[]): boolean => ns.some((n) => isElement(n) && (IMG.test(n.tagName) || imgs(n.childNodes as P5Node[]) || (n.tagName === 'template' && imgs((n as P5Template).content.childNodes as P5Node[]))));
   for (const a of fw.anchors) {
     // a page-level `<sn-component use>` the evaluation decided (§22): its candidates, each walked as a recursion point,
@@ -290,8 +315,12 @@ export function fromWalkIn(cx: Compiler, next: CompileOptions, dry: boolean): { 
       continue;
     }
     if (a.kind !== 'if' || !a.node) continue;
-    const key = instKey(cx, a.el), v = key ? decided.get(key) : undefined;
-    if (v === undefined) continue;
+    const key = instKey(cx, a.el), dv = key ? decided.get(key) : undefined;
+    // (one the build did not decide, an `if` it decided in its template or its else's: the two walked again in place,
+    // templates still, as the second pass's expansion decides that one in them, §25)
+    const stay = dv === undefined && !a.elseIf && (holds(a) || holds(elseOf(a)));
+    if (dv === undefined && !stay) continue;
+    const v = dv ?? true;
     if (a.elseIf) return no('an else-if decided');
     const kids = (a.el.parentNode as P5Parent | null)?.childNodes ?? [];
     const i = kids.indexOf(a.el as never);
@@ -307,7 +336,7 @@ export function fromWalkIn(cx: Compiler, next: CompileOptions, dry: boolean): { 
     const r = a.added.get('roots'), ro = other?.added.get('roots');
     if (!r || r[0] !== at) return no('a branch not among the roots');
     if (other && (!other.node || !ro || ro[0] !== r[1] || index.get(other.node) !== r[1])) return no('an else not after its branch');
-    ds.push({ a, v, other, at });
+    ds.push({ a, v, other, at, ...(stay ? { stay } : {}) });
   }
   if (!ds.length) return no('nothing decided at the page\'s level');
   const all = ds.flatMap((d) => d.group ?? (d.other ? [d.a, d.other] : [d.a]));
@@ -467,10 +496,15 @@ export function fromWalkIn(cx: Compiler, next: CompileOptions, dry: boolean): { 
       placed = done.nodes;
     } else {
       for (const x of xs) if (x.snap) restoreTree(x.snap);
+      // (templates that stay: as they were before their walk, which took their attributes off)
+      if (d.stay) for (const x of xs) x.el.attrs = x.attrs.map((y) => ({ ...y }));
       // (a choice's: the case it renders, the candidate as it was, expanded in place by the second pass's expansion below)
       for (const x of d.group ?? []) if (x.tag) x.el.tagName = x.el.nodeName = x.tag;
-      const kept = d.group ? null : d.v ? d.a : d.other;
-      const nodes = kept ? [...(kept.el as P5Template).content.childNodes] as P5Node[] : d.pick ? [d.pick] : d.left ? [...d.left] : [];
+      const kept = d.group || d.stay ? null : d.v ? d.a : d.other;
+      // (templates that stay: themselves, and what is between them, in their place)
+      const sib = P.childNodes as P5Node[];
+      const nodes = d.stay ? sib.slice(sib.indexOf(d.a.el), sib.indexOf(d.other?.el ?? d.a.el) + 1)
+        : kept ? [...(kept.el as P5Template).content.childNodes] as P5Node[] : d.pick ? [d.pick] : d.left ? [...d.left] : [];
       // (the candidates left: a choice of their own, as the second pass's walk meets them)
       if (d.left) { const g: ChoiceGroup = { node: null, cases: [], pick: null, warn: '', site: null }; for (const el of d.left) cx.choices.set(el, { ...cx.choices.get(el)!, group: g }); }
       if (kept) (kept.el as P5Template).content.childNodes = [];
@@ -479,7 +513,8 @@ export function fromWalkIn(cx: Compiler, next: CompileOptions, dry: boolean): { 
       for (const n of nodes) (n as { parentNode: P5Parent }).parentNode = box;
       const got = collectApplied(() => expandConstants(cx, box, '', false));
       // (a choice's case expanded in place: as an instance, whose own decisions the expansion applies with its key)
-      for (const k of got) { applied(k); if (k !== 'if:page' && k !== 'loop rendered' && !(d.pick && (k === 'choice inlined:page' || k.endsWith(':instance')))) return no(`${k} in a decided branch`, true); }
+      // (an `if` decided in a template that stays, which the second pass decides there too)
+      for (const k of got) { applied(k); if (k !== 'if:page' && k !== 'if:template' && k !== 'loop rendered' && !(d.pick && (k === 'choice inlined:page' || k.endsWith(':instance')))) return no(`${k} in a decided branch`, true); }
       placed = box.childNodes as P5Node[];
       // (a choice's case expanded in place: the image pipeline goes over its markup in the second pass, before its walk)
       if (d.pick && cx.opts.images && imgs(placed)) return no('an image in a choice\'s case expanded in place', true);
@@ -500,7 +535,7 @@ export function fromWalkIn(cx: Compiler, next: CompileOptions, dry: boolean): { 
     if (start) for (const n of placed) if (isElement(n)) cx.scopeStart.set(n, outerFirst(start, cx.scopeStart.get(n)));
     const after = kids[j + 1] ?? null;
     kids.splice(i, j - i + 1, ...(placed as never[]));
-    if (!d.rows && !d.group) cx.foldedText.push(cx.snSource.get(c) ?? '', cx.emptyOf.get(c)?.list ?? '');
+    if (!d.rows && !d.group && !d.stay) cx.foldedText.push(cx.snSource.get(c) ?? '', cx.emptyOf.get(c)?.list ?? '');
     // (constant classes or styles in the rows, which the renderer painted: their insides as the second pass's minifier,
     // which runs after its `prefold`, leaves them)
     if (d.rows && minLayout && fw.minified && d.rk && restyles(next.constants, d.rk)) reminifyRows(cx, placed, d.rows.shown);

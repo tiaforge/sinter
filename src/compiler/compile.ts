@@ -512,8 +512,8 @@ export function appliedLog<T>(first: Compiler, options: CompileOptions, constant
 /** B1 (stage5-b1.md): a page-level `<template>` the first pass's walk recorded (`fwStart`, `fwEnd`) */
 export type FwAnchor = {
   el: P5Element; kind: 'if' | 'else' | 'for' | 'choice'; elseIf: boolean; ctx: Ctx; node: NodeDef | null;
-  /** its content as it was before the walk (a branch's) */
-  snap: FwSnap | null;
+  /** its content as it was before the walk (a branch's); its own attributes (a template that stays, walked again: §25) */
+  snap: FwSnap | null; attrs: P5Element['attrs'];
   /** the tables' sizes and the plain fields before its walk (`fwMarks`) */
   marks: unknown[];
   /** the diagnostics its walk reported; the functions it made (from `f0`) and the calls of each */
@@ -1410,9 +1410,22 @@ export class Compiler {
       const m = /^\$s(\d+)\.([^.]+)/.exec(d);
       return !!m && m[2] !== '*' && m[2] !== '**' && !written.has(`$s${m[1]}`) && !written.has(`$s${m[1]}.${m[2]}`);
     });
+    const decides = (b: Binding) => b.f !== undefined && b.k === 'if' && (fixed(b.d) || this.fns[b.f]!.includes('$.$build'));
+    // (or an `if` in a page-level `if`'s template, at any depth, which it may decide there, the template staying: §25)
+    const within = (n: NodeDef) => {
+      const seen = new Set<number>(), todo = n.b.flatMap(templatesOf);
+      while (todo.length) {
+        const t = todo.pop()!;
+        if (seen.has(t) || !this.templates[t]) continue;
+        seen.add(t);
+        for (const m of this.templates[t]!.nodes) { if (m.b.some(decides)) return true; for (const y of m.b) todo.push(...templatesOf(y)); }
+      }
+      return false;
+    };
     // (or a loop over constants, which it may render)
     // (or a choice over constants, whose case it may render)
-    return this.fw.anchors.some((a) => a.node?.b.some((b) => b.f !== undefined && (b.k === 'if' ? fixed(b.d) || this.fns[b.f]!.includes('$.$build') : b.k === 'for' && !b.e && fixed(b.d)))
+    return this.fw.anchors.some((a) => a.node?.b.some((b) => b.f !== undefined && (b.k === 'if' ? decides(b) : b.k === 'for' && !b.e && fixed(b.d)))
+      || ((a.kind === 'if' || a.kind === 'else') && !!a.node && within(a.node))
       || (a.kind === 'choice' && ((n) => !!n && !!this.pointOf.get(n)?.pick && fixed(this.pointOf.get(n)!.pick!.deps))(this.choices.get(a.el)?.group.node)));
   }
 

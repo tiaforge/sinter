@@ -796,3 +796,21 @@ off in both its compiles); the apps byte for byte as before.
 realworld's `article.html` is not a prefold refusal (§5, §17): the route is not tried. Its one decided branch is
 `md-doc`'s own (`$build && …` in sinter-markdown's component), which the walk does not record (page-level templates
 only, `fwStart`); its constants (`class: active`) would refuse it after that.
+
+## 25. An `if` decided in a template that stays (fourth session)
+
+The second pass decides an `if` over fixed state inside a template that stays (`expandConstants` with `inTemplate`:
+`if:template`), as realworld's article does in `md-doc`'s `$build` branch, inside `<template data-sn-if="article">`.
+The route refused such a page (`a decided if in a template that stays`), and `fwPlausible` did not even try it (no
+page-level branch the build may decide). Now a page-level `if` the build did not decide whose template, or its else's,
+holds an `if` it decided at any depth (`holds`, through the templates its node reaches) is a block of its own (`stay`):
+the two templates put back as they were before their walk (their content, `snap`, and their own attributes, which
+the walk took off: `FwAnchor.attrs`), expanded as the second pass's expansion expands them (`if:template` applied, now
+allowed in any block), and walked again in place, still templates. `fwPlausible` counts such an `if` in a page-level
+`if`'s or else's templates. A decided `if` in any other template that stays (a loop's rows at run time) is still refused.
+
+Suite under `SN_FROM_WALK_AUDIT=1`: 429 taken (426); `no second pass (nothing decided)` unchanged at 60 (no wrong guess
+added). The apps byte for byte as before. realworld's `article.html` gets past it to its next refusal, `constants written
+into the first pass's own markup (prefold)`: the header's `class: active` (`active: nav == 'home'`), on page-level
+elements, which the old route writes before the layout because a page with a decision keeps its constant classes
+without the dry run (`collectConstants`).
