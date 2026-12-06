@@ -564,6 +564,9 @@ function fwReader(key: string, fs: FwField[]): (c: unknown, page: unknown) => un
 let FW_COUNTING: Map<number, number> | null = null;
 /** the page's walk that records for B1 (`walkExpanded`), and the route's (`fromWalk`): `fn()` notes the page's sites */
 let FW_WALKING: FromWalk | null = null;
+/** (the B1 functions set these: a module's own bindings are the only ones it can assign) */
+export function setFwCounting(v: typeof FW_COUNTING) { FW_COUNTING = v; }
+export function setFwWalking(v: typeof FW_WALKING) { FW_WALKING = v; }
 /** a field `fwMarks` reads: its name (`page.` for the page info's), where it is, and whether it is a list (0), a map or a set (1), or plain (2) */
 type FwField = { k: string; page: boolean; f: string; t: 0 | 1 | 2 };
 /** a subtree's nodes as they are (`snapTree`): what a walk changes of them, put back by `restoreTree` */
@@ -1934,13 +1937,13 @@ export class Compiler {
       d0: this.diagnostics.length, d1: 0, f0: this.fns.length, uses: new Map(), added: new Map(), changed: [], used: unused, p0: this.paints.length,
       ...(kind === 'choice' ? { tag: el.tagName } : {}),
     };
-    FW_COUNTING = a.uses;
+    setFwCounting(a.uses);
     return a;
   }
 
   /** `fwStart`'s template walked: what its walk added to each table (a list's range, a map's or a set's sizes), and what else it changed */
   fwEnd(a: FwAnchor) {
-    FW_COUNTING = null;
+    setFwCounting(null);
     a.d1 = this.diagnostics.length;
     for (let i = a.p0; i < this.paints.length; i++) if (this.paints[i]!.el === a.el) { a.node = this.paints[i]!.node; break; }
     const d = this.fwDelta(a.marks);
@@ -2067,7 +2070,7 @@ export class Compiler {
    */
   fromWalk(next: CompileOptions, dry = false): { why: string; spent: boolean } | null {
     const was = FW_WALKING;
-    try { return this.fromWalkIn(next, dry); } finally { FW_WALKING = was; }
+    try { return this.fromWalkIn(next, dry); } finally { setFwWalking(was); }
   }
 
   /** `fromWalk` itself (its walks note the page's sites, `FW_WALKING`) */
@@ -2208,7 +2211,7 @@ export class Compiler {
     fw.routing = true;
     // (the templates the first walk made: the route's walks make the second pass's, which it keeps as it makes them)
     const t0 = this.templates.length;
-    FW_WALKING = fw;
+    setFwWalking(fw);
     // (a unit placed: what of it the steps below and `finishPage` write into outside its templates, held to be given
     // back, `touch`: the resources', syncs' and actions' records, the page's resource infos; its templates are refused below
     // where the page keeps one, and emptied, held, where it does not)
@@ -2325,9 +2328,9 @@ export class Compiler {
         const box = { nodeName: '#document-fragment', childNodes: nodes } as unknown as P5Parent;
         for (const n of nodes) (n as { parentNode: P5Parent }).parentNode = box;
         const was = APPLIED;
-        APPLIED = new Set();
+        setApplied(new Set());
         let got: Set<string>;
-        try { expandConstants(this, box, '', false); } finally { got = APPLIED; APPLIED = was; }
+        try { expandConstants(this, box, '', false); } finally { got = APPLIED!; setApplied(was); }
         // (a choice's case expanded in place: as an instance, whose own decisions the expansion applies with its key)
         for (const k of got) { was?.add(k); if (k !== 'if:page' && k !== 'loop rendered' && !(d.pick && (k === 'choice inlined:page' || k.endsWith(':instance')))) return no(`${k} in a decided branch`, true); }
         placed = box.childNodes as P5Node[];
@@ -4000,6 +4003,7 @@ export class NoRender { constructor(readonly why: string) {} }
 
 /** (measurement, stage5-b1.md: what a second pass applies, by kind and place; null when nothing records) */
 let APPLIED: Set<string> | null = null;
+export function setApplied(v: typeof APPLIED) { APPLIED = v; }
 export function applied(kind: string) { APPLIED?.add(kind); }
 /** what `rowRenderer` did in this process, by reason, printed at exit with `SN_RENDER_LOG=1` */
 export const RENDER_STATS = { rendered: 0, rows: 0, spliced: 0, fallback: new Map<string, { loops: number; rows: number }>() };
