@@ -1127,6 +1127,20 @@ export class Compiler {
       // the component's name on its root: in dev builds for devtools, and on pages with scoped styles,
       // which start at the roots and stop at other components' roots and at slot content (`data-sn-s`)
       const styled = [...this.uses.keys()].filter((n) => this.componentFiles.get(n)?.css);
+      // rows the first pass rendered (`rowRenderer`, a choice's case too) carry the marks its walk wrote, where every
+      // candidate of a choice was a use: on a page left with no scoped styles once the styled candidates were decided
+      // away, and no dev build, the old route marks nothing, and the spliced markup is stripped to match (only the
+      // blocks this pass spliced, `renderedAt`, that the first pass marked, `RenderedRows.marked`: a page whose first
+      // pass had no scoped styles pays one check per block)
+      if (!this.opts.dev && !styled.length && this.opts.rendered?.size) {
+        const strip = (n: P5Node) => {
+          if (!isElement(n)) return;
+          for (let i = n.attrs.length - 1; i >= 0; i--) if (MARKS.test(n.attrs[i]!.name)) n.attrs.splice(i, 1);
+          for (const c of n.childNodes as P5Node[]) strip(c);
+          if (n.tagName === 'template') for (const c of (n as P5Template).content.childNodes as P5Node[]) strip(c);
+        };
+        for (const r of this.opts.rendered.values()) if (r.marked) for (const n of r.nodes) if (isElement(n) && this.renderedAt.has(n)) strip(n);
+      }
       if (this.opts.dev || styled.length) for (const list of this.uses.values()) for (const u of list) {
         if (u.head) continue;
         // a chain root: each branch carries it; a fill that is the root is the caller's markup, and a component tag's root the inner
@@ -1738,9 +1752,11 @@ export const LOOP_HEAD = /^\s*(?:\(\s*([A-Za-z_][\w]*)\s*,\s*([A-Za-z_][\w]*)\s*
  * have compiled and painted it, and what compiling them would have done besides: the `data-sn` ids their bindings
  * would have taken (dropped with them, but the numbering of what follows counts them), whether the list is compiled
  * (once, at the first row element, for its diagnostics), the conditions and empty lists it folds (SN501 reads them),
- * the component files their instances are expanded from, the resources their bindings read.
+ * the component files their instances are expanded from, the resources their bindings read; `marked`: whether a mark
+ * of scoped styles (`data-sn-c`/`-r`/`-s`) was written into the markup, which the second pass strips on a page left
+ * without scoped styles (`markScoped`).
  */
-export type RenderedRows = { nodes: P5Node[]; idAttrs: Array<{ id: string; dialog: boolean; popover: boolean }>; hrefs: Array<{ el: P5Element; prefixes: HrefPrefix[]; literal: boolean; query?: string[]; src?: string; bound: boolean; origin: Origin | undefined; loc: P5Element['sourceCodeLocation'] }>; empty: P5Node[]; shown: Array<[P5Element, P5Element['attrs']]>; ids: number; list: boolean; folded: string[]; files: string[]; reads: string[]; rootStyled: string[]; late: Array<[P5Element, P5Element['attrs']]>; state: string[]; uses: Array<{ name: string; css: string | null | undefined; rawCss: string | undefined }>; rows: number };
+export type RenderedRows = { nodes: P5Node[]; idAttrs: Array<{ id: string; dialog: boolean; popover: boolean }>; hrefs: Array<{ el: P5Element; prefixes: HrefPrefix[]; literal: boolean; query?: string[]; src?: string; bound: boolean; origin: Origin | undefined; loc: P5Element['sourceCodeLocation'] }>; empty: P5Node[]; shown: Array<[P5Element, P5Element['attrs']]>; ids: number; list: boolean; folded: string[]; files: string[]; reads: string[]; rootStyled: string[]; late: Array<[P5Element, P5Element['attrs']]>; marked: boolean; state: string[]; uses: Array<{ name: string; css: string | null | undefined; rawCss: string | undefined }>; rows: number };
 
 /**
  * What rendered rows' markup stands for, for the second pass's minifier, which minifies the markup its walk compiles

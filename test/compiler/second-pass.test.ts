@@ -1,15 +1,17 @@
 // The second pass (compileTwice): a page whose first pass decided branches, rendered rows or found build-time values is
 // compiled again with those decisions in place. What the page then is: its markup, its code, its diagnostics.
 // (Kept from the tests of a route since removed, docs/proposals/redesign-notes/stage5-b1.md: what the pages compile to.)
-import { describe, expect, test } from 'vitest';
-import { compileParts } from '../../src/compiler/passes.js';
-import { type CompileOptions } from '../../src/compiler/types.js';
+import { afterEach, describe, expect, test } from 'vitest';
+import { compileParts, withoutEmptySlots } from '../../src/compiler/passes.js';
+import { RENDER_STATS } from '../../src/compiler/compile.js';
+import { type CompiledParts, type CompileOptions } from '../../src/compiler/types.js';
 
 const C: Record<string, string> = {
   'x-card': '<template data-sn-props="{ t: string }"><article class="card"><h3 data-sn-text="t"></h3><slot></slot></article></template><style>.card { margin: 0 }</style>',
   'x-em': '<template data-sn-props="{ v: string }"><em class="e" data-sn-text="v"></em></template><style>.e { color: red }</style>',
   'x-strong': '<template data-sn-props="{ v: string }"><strong data-sn-text="v"></strong></template>',
-  'x-id': '<template data-sn-props="{ v: string }"><p id="one" data-sn-text="v"></p></template>',
+  'x-img': '<template data-sn-props="{ v: string }"><img alt="i" data-sn-attr="{ src: v }"></template>',
+  'x-id':'<template data-sn-props="{ v: string }"><p id="one" data-sn-text="v"></p></template>',
   'x-btn': '<template data-sn-props="{ v: string }"><div data-sn-state="{ n: 0 }"><button data-sn-on-click="n++" data-sn-text="v + n"></button></div></template>',
   'x-tree': '<template data-sn-props="{ n: any }"><li><span data-sn-text="n.name"></span><template data-sn-if="n.kids"><ul><template data-sn-for="k in n.kids"><x-tree data-sn-with="{ n: k }"></x-tree></template></ul></template></li></template>',
 };
@@ -133,7 +135,8 @@ describe('a template\'s entries', () => {
 describe('choices decided at the page\'s level', () => {
   test('its case rendered', () => {
     const r = compileParts(page('<div data-sn-state="{ n: 0 }"><button data-sn-on-click="n++" data-sn-text="n"></button></div><p><sn-component use="{ e: \'x-em\', s: \'x-strong\' }[\'s\']" data-sn-with="{ v: \'hi\' }"></sn-component></p>'), options());
-    expect(r.html).toContain('<p><strong data-sn-c="x-strong">hi</strong></p>');
+    // (the styled candidate decided away, the page has no scoped styles: no marks, as with rendering off)
+    expect(r.html).toContain('<p><strong>hi</strong></p>');
   });
 
   test('a value outside its candidates: nothing, and the `data-sn-else` after it kept', () => {
@@ -151,6 +154,55 @@ describe('choices decided at the page\'s level', () => {
     const r = compileParts(page('<p><sn-component use="{ e: \'x-em\', b: \'x-btn\' }[\'b\']" data-sn-with="{ v: \'hi\' }"></sn-component></p>'), options());
     expect(r.html).not.toContain('<em');
     expect(r.html).toMatch(/<template id="[^"]+"><div><button><\/button><\/div><\/template>/);
+  });
+});
+
+// the marks of scoped styles (`data-sn-c`/`-r`/`-s`) on a case rendered at build time: the first pass's walk marks
+// with every candidate of a choice a use, the page's second pass with the ones left. A page whose only styled
+// component (`x-em`) is decided away has no scoped styles, and no marks, as with rendering off (`SN_RENDER=0`)
+describe('scoped-style marks on rendered cases', () => {
+  const was = process.env.SN_RENDER;
+  afterEach(() => { if (was === undefined) delete process.env.SN_RENDER; else process.env.SN_RENDER = was; });
+  const text = (r: CompiledParts) => JSON.stringify(r, (_, v) => (typeof v === 'function' ? '[fn]' : v instanceof Map ? [...v] : v instanceof Set ? [...v] : v));
+  /** the page compiled with rendering off and on: the same result, field by field (a dev build's tables without their empty slots, as the render audit compares them); the rendered one's body */
+  function both(body: string, extra: Partial<CompileOptions> = {}) {
+    process.env.SN_RENDER = '0';
+    const off = compileParts(page(body), options(extra));
+    delete process.env.SN_RENDER;
+    const n = RENDER_STATS.spliced, on = compileParts(page(body), options(extra));
+    expect(RENDER_STATS.spliced).toBeGreaterThan(n);
+    const [a, b] = extra.dev ? [withoutEmptySlots(on), withoutEmptySlots(off)] : [on, off];
+    expect(text(a)).toBe(text(b));
+    return /<body>([\s\S]*?)<\/body>/.exec(on.html)![1]!;
+  }
+  const BTN = '<div data-sn-state="{ n: 0 }"><button data-sn-on-click="n++" data-sn-text="n"></button></div>';
+
+  test('a choice alone, the styled candidate decided away: no marks', () => {
+    expect(both('<p><sn-component use="{ e: \'x-em\', s: \'x-strong\' }[\'s\']" data-sn-with="{ v: \'hi\' }"></sn-component></p>')).toBe('<p><strong>hi</strong></p>');
+  });
+
+  test('rows of a choice that never picks the styled candidate: no marks', () => {
+    expect(both(BTN + '<ul><template data-sn-for="t in [\'s\', \'s\']"><li><sn-component use="{ e: \'x-em\', s: \'x-strong\' }[t]" data-sn-with="{ v: t }"></sn-component></li></template></ul>'))
+      .toBe('<div data-sn="0"><button data-sn="1">0</button></div><ul><li><strong>s</strong></li><li><strong>s</strong></li></ul>');
+  });
+
+  test('a choice in a decided branch, the styled candidate decided away: no marks', () => {
+    expect(both('<div data-sn-state="{ a: true, n: 0 }"><button data-sn-on-click="n++" data-sn-text="n"></button><template data-sn-if="a"><sn-component use="{ e: \'x-em\', s: \'x-strong\' }[\'s\']" data-sn-with="{ v: \'hi\' }"></sn-component></template></div>'))
+      .toBe('<div data-sn="0"><button data-sn="1">0</button><strong>hi</strong></div>');
+  });
+
+  test('rows of a choice whose case is an image, the styled candidate decided away: no marks (an image\'s are written after the image pipeline)', () => {
+    expect(both(BTN + '<ul><template data-sn-for="t in [\'/a.png\', \'/b.png\']"><li><sn-component use="{ e: \'x-em\', i: \'x-img\' }[\'i\']" data-sn-with="{ v: t }"></sn-component></li></template></ul>'))
+      .toBe('<div data-sn="0"><button data-sn="1">0</button></div><ul><li><img alt="i" src="/a.png"></li><li><img alt="i" src="/b.png"></li></ul>');
+  });
+
+  test('the styled candidate picked: the page has scoped styles, every root marked', () => {
+    expect(both(BTN + '<ul><template data-sn-for="t in [\'s\', \'e\']"><li><sn-component use="{ e: \'x-em\', s: \'x-strong\' }[t]" data-sn-with="{ v: t }"></sn-component></li></template></ul>'))
+      .toContain('<ul><li><strong data-sn-c="x-strong">s</strong></li><li><em class="e" data-sn-c="x-em">e</em></li></ul>');
+  });
+
+  test('a dev build: every root marked, the styled candidate decided away or not', () => {
+    expect(both('<p><sn-component use="{ e: \'x-em\', s: \'x-strong\' }[\'s\']" data-sn-with="{ v: \'hi\' }"></sn-component></p>', { dev: true })).toContain('<p><strong data-sn-c="x-strong">hi</strong></p>');
   });
 });
 

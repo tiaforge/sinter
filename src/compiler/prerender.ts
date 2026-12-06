@@ -1275,7 +1275,7 @@ export function rowRenderer(cx: Compiler, handlerOnly: (b: Binding) => boolean, 
   return (key, p) => {
     const at = where(p.el);
     if (at) { cx.unrendered.set(key, { why: at, rows: p.found.rows }); return null; }
-    const st = { ids: 0, folded: [] as string[], files: new Set<string>(), reads: new Set<string>(), rootStyled: new Set<string>(), uses: new Set<string>(), state: new Set<string>() };
+    const st = { ids: 0, folded: [] as string[], files: new Set<string>(), reads: new Set<string>(), rootStyled: new Set<string>(), uses: new Set<string>(), state: new Set<string>(), marked: false };
     const no = (why: string): never => { throw new NoRender(why); };
     // (and the state fields they read: the old route's second pass freezes those of the bindings it drops, `fixedState`)
     // (a dependency list read once in these rows adds nothing the second time: each list's names once, in order)
@@ -1374,7 +1374,7 @@ export function rowRenderer(cx: Compiler, handlerOnly: (b: Binding) => boolean, 
             // (a root marked is its component's use, one whose root is a chain too: its styles go with the page)
             for (const m of marks) if (m.name === 'data-sn-c' && m.value) st.uses.add(m.value);
             // (an image with nothing left to paint: after the image pipeline's writes, in the second pass, `late`)
-            if (nodeOfEl().has(n)) MARKED.set(e, marks); else if (n.tagName === 'img') late.push([e, marks]); else e.attrs.push(...marks);
+            if (nodeOfEl().has(n)) MARKED.set(e, marks); else { st.marked = true; if (n.tagName === 'img') late.push([e, marks]); else e.attrs.push(...marks); }
           }
           if (cp.scoped) SCOPED.add(e);
         }
@@ -1559,6 +1559,7 @@ export function rowRenderer(cx: Compiler, handlerOnly: (b: Binding) => boolean, 
         if (pt) cl!.attrs.push(pt);
         // (the marks of scoped styles, after `prefold`'s writes and before the paints)
         const marks = marking ? MARKED.get(cl!) : undefined;
+        if (marks) st.marked = true;
         if (marks && cl!.tagName === 'img' && !n.b.some((b) => !defAttr.has(b) && b.k !== 'else' && !folded.has(b))) late.push([cl!, marks]);
         else if (marks) for (const m of marks) setAttr(cl!, m.name, m.value);
         const plan = fillPlan(n, folded);
@@ -1635,7 +1636,7 @@ export function rowRenderer(cx: Compiler, handlerOnly: (b: Binding) => boolean, 
       if ((st.ids || list) && !nodes.some(isElement)) no('no element');
       renderStat(null, p.found.rows);
       // (an empty text stays until the second pass has minified the rows: it was an element there, `WRITTEN`)
-      return { nodes, empty, shown: [...shownOf], ids: st.ids, list, folded: st.folded, files: [...st.files], reads: [...st.reads], rootStyled: [...st.rootStyled], late, state: [...st.state], hrefs, idAttrs: idList, uses: [...st.uses].map((n) => { const f = cx.componentFiles.get(n); return { name: n, css: f?.css, rawCss: f?.rawCss }; }), rows: p.found.rows };
+      return { nodes, empty, shown: [...shownOf], ids: st.ids, list, folded: st.folded, files: [...st.files], reads: [...st.reads], rootStyled: [...st.rootStyled], late, marked: st.marked, state: [...st.state], hrefs, idAttrs: idList, uses: [...st.uses].map((n) => { const f = cx.componentFiles.get(n); return { name: n, css: f?.css, rawCss: f?.rawCss }; }), rows: p.found.rows };
     } catch (e) {
       if (!(e instanceof NoRender)) throw e;
       cx.unrendered.set(key, { why: e.why, rows: p.found.rows });

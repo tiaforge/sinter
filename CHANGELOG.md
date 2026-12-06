@@ -35,6 +35,10 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Fixed
 
+- A page whose only styled components are `<sn-component use>` candidates the build decided against no longer
+  carries `data-sn-c` on the roots of the components it does render. The page has no scoped styles, so nothing read
+  the attribute; the HTML is now the same as when the build compiles those components itself
+  ([styles](docs/components.md#styles)).
 - A page with a server stream reloads, once and without a loading state, each resource the stream feeds that already
   had its data when the stream first opened (embedded in the page, or loaded sooner). Events sent before the
   connection opened were lost, and the page showed stale data until a reconnect ([sync](docs/sync.md#connection-rules)).
