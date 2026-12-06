@@ -50,7 +50,41 @@ describe('a page with decisions at its level', () => {
 
   test('`$build`, a link and a component in the branch, a branch decided inside it', () => {
     const r = compileParts(page('<template data-sn-if="$build"><nav><a href="/a">a</a><x-card data-sn-with="{ t: \'c\' }"><template data-sn-if="1 + 1 === 2"><u>in</u></template></x-card></nav></template>'), options());
-    expect(r.html).toMatch(/<u[^>]*>in<\/u>/);
+    // (decided: the branch's content is the page's, the component expanded in it, no template left)
+    expect(r.html).toContain('<nav><a href="/a">a</a><article class="card" data-sn-c="x-card"><h3>c</h3><u data-sn-s="">in</u></article></nav>');
+    expect(r.html).not.toContain('<template');
+  });
+
+  test('rendered rows with images: the page\'s first image is the eager one, before the rows or in them', () => {
+    const host = { info: () => ({ width: 800, height: 600, format: 'jpeg' }), url: (v: { width: number }) => `/i-${v.width}.jpg`, stylesheet: '/@img/i.css' };
+    const body = '<sn-resource name="posts" src="file:/content/posts/*.json"></sn-resource><img src="/hero.jpg" alt="h"><ul><template data-sn-for="p in posts"><li><img data-sn-attr="{ src: \'/\' + p.slug + \'.jpg\', alt: p.title }"></li></template></ul>';
+    const lazy = (html: string) => [...html.matchAll(/<img [^>]*alt="(\w+)"[^>]*>/g)].filter((m) => m[0].includes('loading="lazy"')).map((m) => m[1]);
+    const r = compileParts(page(body), options({ images: host } as unknown as Partial<CompileOptions>));
+    expect(lazy(r.html)).toEqual(['Alpha', 'Beta', 'Gamma']);
+    expect(r.html).toMatch(/<img [^>]*alt="h"[^>]*>/);
+    // (no image before the rows: the first row's is the page's first)
+    const r2 = compileParts(page(body.replace('<img src="/hero.jpg" alt="h">', '')), options({ images: host } as unknown as Partial<CompileOptions>));
+    expect(lazy(r2.html)).toEqual(['Beta', 'Gamma']);
+  });
+
+  test('an embedded resource before rendered rows: its id is no element\'s', () => {
+    const r = compileParts(page('<sn-resource name="cart" src="/api/cart"></sn-resource><script type="application/json" data-sn-resource="cart">{"n":1}</script><ul><template data-sn-for="x in [1, 2]"><li data-sn-text="x"></li></template></ul><p data-sn-text="cart.n"></p>'), options());
+    expect(r.html).toContain('<ul><li>1</li><li>2</li></ul>');
+    const ids = [...r.html.matchAll(/ data-sn="(\d+)"/g)].map((m) => m[1]);
+    expect(ids.length).toBe(2);
+    expect(new Set(ids).size).toBe(2);
+  });
+
+  test('a cycle of definitions in a component\'s root chain: compiled, both ends kept for the browser', () => {
+    const files: Record<string, string> = {
+      '/p/src/components/x-ping.html': '<template data-sn-props="{ n: number }"><template data-sn-if="n > 0"><x-pong data-sn-with="{ n: n - 1 }"></x-pong></template><template data-sn-else><i>ping</i></template></template>',
+      '/p/src/components/x-pong.html': '<template data-sn-props="{ n: number }"><template data-sn-if="n > 0"><x-ping data-sn-with="{ n: n - 1 }"></x-ping></template><template data-sn-else><b>pong</b></template></template>',
+    };
+    const base = options();
+    const r = compileParts(page('<x-ping data-sn-with="{ n: 3 }"></x-ping>'), options({ componentNames: [...base.componentNames!, 'x-ping', 'x-pong'], readFile: (f) => files[f] ?? base.readFile!(f) }));
+    expect(r.diagnostics).toEqual([]);
+    expect(r.html).toContain('<b>pong</b>');
+    expect(r.html).toContain('<i>ping</i>');
   });
 
   test('a loop rendered at the page\'s level, and one in a decided branch', () => {
@@ -105,6 +139,18 @@ describe('choices decided at the page\'s level', () => {
   test('a value outside its candidates: nothing, and the `data-sn-else` after it kept', () => {
     const r = compileParts(page('<div data-sn-state="{ n: 0 }"><button data-sn-on-click="n++" data-sn-text="n"></button></div><p><sn-component use="{ e: \'x-em\', s: \'x-strong\' }[\'q\']" data-sn-with="{ v: \'hi\' }"></sn-component><template data-sn-else><i>none</i></template></p>'), options());
     expect(r.html).toContain('<p><i>none</i></p>');
+  });
+
+  test('two choices, each its case rendered: both components\' files are the page\'s', () => {
+    const r = compileParts(page('<div data-sn-state="{ n: 0 }"><button data-sn-on-click="n++" data-sn-text="n"></button></div><p><sn-component use="{ s: \'x-strong\', e: \'x-em\' }[\'s\']" data-sn-with="{ v: \'a\' }"></sn-component></p><p><sn-component use="{ s: \'x-strong\', e: \'x-em\' }[\'e\']" data-sn-with="{ v: \'b\' }"></sn-component></p>'), options());
+    expect(r.html).toContain('<p><strong data-sn-c="x-strong">a</strong></p><p><em class="e" data-sn-c="x-em">b</em></p>');
+    expect([...r.files].sort()).toEqual(['/p/src/components/x-em.html', '/p/src/components/x-strong.html']);
+  });
+
+  test('the candidate decided away is gone; the one left has a handler, so it stays the browser\'s', () => {
+    const r = compileParts(page('<p><sn-component use="{ e: \'x-em\', b: \'x-btn\' }[\'b\']" data-sn-with="{ v: \'hi\' }"></sn-component></p>'), options());
+    expect(r.html).not.toContain('<em');
+    expect(r.html).toMatch(/<template id="[^"]+"><div><button><\/button><\/div><\/template>/);
   });
 });
 

@@ -1,5 +1,5 @@
-// The second pass: what the first decided applied to the markup (expandConstants, prefold), and the minifier, layout
-// and images run around rows rendered at build time.
+// The second pass: what the first decided applied to the markup (expandConstants, prefold), and the minifier, the
+// layout and the image pipeline over the page it then is.
 import { minifyMarkup, type MinifyHooks } from './minify.js';
 import { Layout } from './layout.js';
 import { attr, isElement, setAttr, type P5Template, type P5Parent, type P5Node, type P5Element } from './dom.js';
@@ -7,7 +7,6 @@ import { report } from './positions.js';
 import { scaledWidth } from './bindings.js';
 import { rewriteImages, sourceFile } from './images.js';
 import { FOLDED, writeFirstPaint, type ConstantWrite } from './first-paint.js';
-import * as parse5 from 'parse5';
 import type { DefaultTreeAdapterMap } from 'parse5';
 import { expansionWarning } from './prerender.js';
 import { componentFile } from './component-files.js';
@@ -372,7 +371,7 @@ export function oldRoute(cx: Compiler, key: string, rows: number) {
   if (renderOn()) renderStat(u?.why ?? 'not rendered', u?.rows ?? rows);
 }
 
-export function renderedHere(cx: Compiler, c: P5Element, r: RenderedRows): string | null {
+function renderedHere(cx: Compiler, c: P5Element, r: RenderedRows): string | null {
   for (const map of [cx.slotOf, cx.fillOf, cx.defaultOf, cx.childrenOf, cx.scopeStart, cx.landing, cx.useOf] as Array<WeakMap<object, unknown>>) if (map.has(c)) return 'where it is';
   for (let p: P5Node | null = c; p; p = (p as P5Element).parentNode as P5Node | null) if (isElement(p) && p.tagName === 'head') return 'in the head';
   if ((r.ids || r.list) && !r.nodes.some(isElement)) return 'no element';
@@ -418,7 +417,7 @@ export function inlineInstance(cx: Compiler, host: P5Element, name: string): boo
  * `from` was slot content, so are they, in the scope of the caller that wrote them and outside the
  * component's scoped styles.
  */
-export function inheritSlot(cx: Compiler, from: P5Element, nodes: P5Node[]) {
+function inheritSlot(cx: Compiler, from: P5Element, nodes: P5Node[]) {
   const use = cx.slotOf.get(from);
   if (!use) return;
   const w = cx.writtenIn.get(from);

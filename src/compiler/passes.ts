@@ -161,7 +161,7 @@ export const UNIT_SHARED = new Set(['page', 'componentFiles']);
  * objects the copy has. Shared: the options, the parsed component files (`SHARED`), functions, and objects frozen at
  * every depth (build-time data). A value of a class the copy does not know refuses it: the reason, for the log.
  */
-function copyState(from: Compiler, opts: CompileOptions, roots: object[] = [], listed?: WeakEntries): { c: Compiler; roots: object[]; entries: WeakEntries } | { refused: string } {
+function copyState(from: Compiler, opts: CompileOptions, roots: object[], listed?: WeakEntries): { c: Compiler; roots: object[]; entries: WeakEntries } | { refused: string } {
   const memo = new Map<object, object>(), order: object[] = [];
   let refused: string | null = null, field = '';
   optionsReach(from.opts);
