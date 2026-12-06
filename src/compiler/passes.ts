@@ -529,7 +529,8 @@ type Decisions = Pick<CompileOptions, 'unrolled' | 'constants' | 'overLimit' | '
 /**
  * A first pass's decisions for its second pass: `decided` always (which says it is one, `isSecondPass`), the rest where
  * it has any; its unrolled loops and constants only when it is `clean`. `copy`: copies of its tables, for a first pass
- * decided again for the next entry (`fromTemplate`, `decideFor`); else its own, shared with the second pass.
+ * decided again for the next entry (`fromTemplate`, `decideFor`); else its own, shared with the second pass. A field
+ * added here is one of `OPTS_CACHES` too: a copy of a compiler's state copies it, as it does these.
  */
 function decisions(c: Compiler, copy: boolean, clean: boolean): Decisions {
   const own = <T>(m: Map<string, T>) => (copy ? new Map(m) : m);

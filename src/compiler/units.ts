@@ -16,6 +16,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { Compiler, Origin } from './compile.js';
 import type { P5Template } from './dom.js';
+import { proc } from './proc.js';
 import { readsHold, runUnit, UNIT_NUMBERING, type Op, type Read } from './link.js';
 import type { CheckPart } from './check-unit.js';
 import { definition, finishChoices } from './instances.js';
@@ -104,7 +105,6 @@ export const UNIT_STATS = { made: 0, placed: 0, made2: 0, placed2: 0, fallback: 
 export const unitFallback = (why: string) => fallback(why);
 const fallback = (why: string) => { UNIT_STATS.fallback.set(why, (UNIT_STATS.fallback.get(why) ?? 0) + 1); };
 
-const proc = (globalThis as { process?: { env: Record<string, string | undefined> } }).process;
 /** `SN_UNITS=0` turns units off */
 export const unitsOn = () => proc?.env.SN_UNITS !== '0';
 /** (the second pass's units' audit compiles a page without them: `SN_UNITS2_AUDIT`, index.ts) */
