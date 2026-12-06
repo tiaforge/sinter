@@ -614,8 +614,8 @@ function compileTwice(html: string, options: CompileOptions, pass: { first: Comp
   // (a unit placed: the route finishes this pass, which shares the unit's objects: each it changes is held, `touch`, and
   // its output copied off them before they are given back, `restoreUnit`)
   const notFromWalk = !recording ? null : !first.fwPlausible() ? 'no branch the build may decide' : null;
-  const fromWalk = recording && !notFromWalk;
-  if (fromWalk) first.decideOnly();
+  const tryFromWalk = recording && !notFromWalk;
+  if (tryFromWalk) first.decideOnly();
   else first.settle();
   // loops over constants: unrolled only when the first pass is clean (the second one compiles the rows with their item)
   // (SN322 does not count: what the first pass found running may be a loop the second one unrolls)
@@ -657,7 +657,7 @@ function compileTwice(html: string, options: CompileOptions, pass: { first: Comp
   // B1: the second pass from this walk (`fromWalk`), when the first decided only page-level branches and rendered rows,
   // and folds no value into code; else, as before with the decisions it took (the evaluation that writes into its markup
   // again where its output or its constants need it)
-  if (twice && fromWalk) {
+  if (twice && tryFromWalk) {
     const quiet = first.quietFinish() && (!first.placedUnit || first.checkOrder);
     const loops = first.unrolls.size > 0, consts = first.constants.size > 0;
     // (values folded into code: the walk compiled none, so the page is finished from it and then checked: where code it
@@ -729,7 +729,7 @@ function compileTwice(html: string, options: CompileOptions, pass: { first: Comp
   if (twice && first.quietFinish() && (!first.placedUnit || first.checkOrder)) {
     const got = second(isClean()), out = got && withFirstErrors(first, first.check ? { ...got, check: first.check } : got);
     // (the first pass's unit given back first: the audit's compile places it again)
-    if (out && fromWalk && proc?.env.SN_FROM_WALK_AUDIT === '1') { restoreUnit(first); fromWalkAudit(html, options, out, false); }
+    if (out && tryFromWalk && proc?.env.SN_FROM_WALK_AUDIT === '1') { restoreUnit(first); fromWalkAudit(html, options, out, false); }
     if (out) return out;
   }
   // a first pass that is finished (its output, or its diagnostics read): compiled again without the build's units, whose

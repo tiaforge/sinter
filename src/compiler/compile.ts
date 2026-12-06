@@ -7367,11 +7367,11 @@ export class Compiler {
   readonly fileData = new Map<string, { id: number; value: unknown; el?: P5Element; at?: P5Element; fields?: string[] | null; content?: boolean }>();
 
   /** `fields="sku,name"`: the fields of each entry that browser code gets (`fileJson`), or null; a malformed list is SN332 */
-  fieldsOf(el: P5Element, report = true): string[] | null {
+  fieldsOf(el: P5Element, reporting = true): string[] | null {
     const v = attr(el, 'fields');
     if (v === undefined) return null;
     const list = v.split(',').map((x) => x.trim()).filter(Boolean);
-    if (report && (!list.length || list.some((x) => !/^[A-Za-z_$][\w$]*$/.test(x)))) this.report(el, 'fields', 'SN332', '`fields` lists the fields of each entry the browser gets, separated by commas: `fields="slug,title"`', 0);
+    if (reporting && (!list.length || list.some((x) => !/^[A-Za-z_$][\w$]*$/.test(x)))) this.report(el, 'fields', 'SN332', '`fields` lists the fields of each entry the browser gets, separated by commas: `fields="slug,title"`', 0);
     return list;
   }
   /** the folders `file:` globs listed, and what their files match: the dev server reloads the page when one is added or removed */
