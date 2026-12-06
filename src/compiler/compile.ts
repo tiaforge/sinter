@@ -16,7 +16,7 @@ import { AUTO_FIT_HINT, AUTO_FIT_ROWS, FLUID_WIDTHS } from './images.js';
 import * as parse5 from 'parse5';
 import { freeRefs, parseExpression } from './parse.js';
 import type { DefaultTreeAdapterMap } from 'parse5';
-import { type Code, type Diagnostic, didYouMean, distance, severityOf, suggest } from './diagnostics.js';
+import { type Code, type Diagnostic, didYouMean, distance, suggest } from './diagnostics.js';
 import { type AliasSite, aliasNote, analyze, applyEdits, HELPER_MARK, elementPieces, foldsInto, nsLocal, refNames, STORE_FNS, throughField, wild, type SlotScope, type ComponentScope, type ExprOptions, type ExprResult, type LetEntry, type LoopEntry, type PageInfo, type Read, type ResourceInfo, type Scope } from './expr.js';
 import { callerAttribute, COMPONENT_NAME, componentPaths, DOM_EVENTS, inlineScriptLang, inlineScriptPath, inlineScripts, type InlineScript, isArrayType, LIBRARY_LAYER, rootCss, scopeCss, SLOT_TYPE, typeMembers, withoutSlots, type Member } from './components.js';
 import type { Node } from 'acorn';
@@ -24,7 +24,7 @@ import type * as acorn from 'acorn';
 import { COMPLEXITY_DEFAULTS, COMPLEXITY_LIMITS, measure } from './complexity.js';
 import { ATTRIBUTES, CHAR_KEYS, ELEMENTS, KEY_ALIASES, LOOSE_SHIFT, MODIFIERS, NAMED_KEYS } from './vocabulary.js';
 import { checkExprAt, checkRaw, checkUnitWithParts, type CheckExpr, type CheckFrame, type CheckLoc, type CheckPartRef, type CheckResource, type CheckUnit, type TypeRef } from './check-unit.js';
-import { apiOf, RESPONSE_PATH, shapeTemplate, signInWire, type ApiDef, type OperationShape } from './apis.js';
+import { apiOf, shapeTemplate, signInWire, type ApiDef, type OperationShape } from './apis.js';
 import { foldReason } from '../fold-check.js';
 import { BUILD_TIME_ATTRS, buildTimeAttrProblem, FILE_ATTRS, FILE_ENTRY, fileAttrProblem, fileEntry, filePath, fileValue, isContentSource, isFileSource, isGlob, PAGE_ENTRY, scriptJson, setPath, sortList } from './files.js';
 import { deref, matchOperation, matchResource, type Method, type OpenApiMatch, type Auth, namedAt, namedSchema, properties, propertyNames, queryNames, responseEntities, walk, wrapperKey } from './openapi.js';
@@ -51,6 +51,7 @@ import { writeFirstPaint, FOLDED, StyleWrites, FAIL, styleBatchOn, firstPaintVal
 import { UNDEFINED, rowLayout, paintsOf, describeValue, sameValue, rowFnStat, ROW_PARTS, rowProgram, PURE_NAMES, type RowRec, type RowLayout, type RowFns } from './row-program.js';
 import type { CompileLibrary, CompiledParts, CompileOptions, PageHead, RuntimeReason, EmbedSlot, EarlyParts, PrefetchParts, FoldArg, FnSource, SourcePos, FnSources } from './types.js';
 import { passAuditing, renderOn, imageConstants, rowFnOn, unitShift, SHIFT_STATS, UNIT_SHARED } from './passes.js';
+import { report, tag, swapScripts, loadEffects, lineColOf, pageSpec, valueOffset, reporter, callExpr } from './positions.js';
 
 /** the compiler's IR holds paths as strings (the page module's holds node ids) */
 const strs = (x: PathRef[] | undefined) => (x ?? []) as string[];
@@ -117,7 +118,7 @@ export function duration(v: string, bare: 'ms' | null): number | null {
 }
 const DURATION = 'a duration such as `300ms`, `2s`, `10m`, `2h` or `1d`';
 /** an old cursor (`{uid}`, `{ before: id }`, its fields bare) as the cursor of `$item`: `{ uid: $item.uid }` */
-function itemCursor(text: string): string {
+export function itemCursor(text: string): string {
   let ast: acorn.Expression;
   try { ast = parseExpression(text); } catch { return text; }
   const edits: Array<[number, number, string]> = [];
@@ -144,7 +145,7 @@ const BAD_PARAM = /^(constructor|__proto__|prototype)$/;
 const SECRET_AUTOCOMPLETE = /^(cc-|one-time-code$|current-password$|new-password$)/;
 
 /** `use`: the uses this markup is in, by their tags' places (`file:offset<…`): two uses on one line differ; `usedAt`: in a library's file, where the app uses it */
-interface Origin { file: string; src: string; chain: string[]; use?: string; usedAt?: string }
+export interface Origin { file: string; src: string; chain: string[]; use?: string; usedAt?: string }
 
 /**
  * Build-time helper calls of the page being compiled, by the helpers module's values: a page's passes share them
@@ -382,7 +383,7 @@ const FALSY_PROP = ['false', 'null', 'undefined', '0', "''", '""'];
 
 /** The query parameters `paginate` adds to a request, by mode (`runtime/pages.ts`), and the cursor's fields. */
 /** `paginate`, read (`pageSpec`): the cursor and the model with where they are written in the attribute */
-interface PageSpec {
+export interface PageSpec {
   mode: Paginate['mode'];
   size: number;
   cursor: { text: string; at: number } | null;
@@ -743,9 +744,9 @@ export class Compiler {
   /** layout files by tag, read once (null: no such layout) */
   private readonly layoutFiles = new Map<string, { file: string; text: string } | null>();
   /** component files by tag, read once (null: no such component, a plain custom element) */
-  private readonly componentFiles = new Map<string, ComponentFile | null>();
+  readonly componentFiles = new Map<string, ComponentFile | null>();
   /** `paginate` read once per element (`pageSpec`) */
-  private readonly pageSpecs = new WeakMap<P5Element, PageSpec | null>();
+  readonly pageSpecs: WeakMap<P5Element, PageSpec | null> = new WeakMap();
   /** the component files whose kind is being decided (`componentFile`), against cycles */
   private readonly kinding = new Set<string>();
   /** by component id (`ComponentScope.id`): the use, for the refs of its markup */
@@ -856,7 +857,7 @@ export class Compiler {
   /** each anchor node's start comment, once `anchors()` placed it */
   private readonly anchorStart = new Map<NodeDef, P5Node>();
   /** the head templates `anchors()` made, by template id, placed by `placeTemplates()` */
-  private readonly headTemplates = new Map<number, P5Template>();
+  readonly headTemplates: Map<number, P5Template> = new Map();
   private readonly defs = new Map<string, { tid: number; id: string; use: Use } | null>();
   /** the elements a shared definition renders as its root, by element: its row's item name; given a node even without bindings */
   private readonly defRoots = new Map<P5Element, { rt: string; node?: NodeDef }>();
@@ -1057,7 +1058,7 @@ export class Compiler {
       if (model === undefined) continue;
       const dropped = query.filter((n) => !has.has(n));
       const name = h.query ? 'data-sn-href' : 'href', shown = h.src ?? v;
-      if (dropped.length) this.report(h.el, name, 'SN519', `\`${shown}\` keeps only its own query: ${dropped.map((n) => `\`${n}\``).join(', ')}, which this page reads, ${dropped.length > 1 ? 'are' : 'is'} dropped when it is followed`, 0,
+      if (dropped.length) report(this, h.el, name, 'SN519', `\`${shown}\` keeps only its own query: ${dropped.map((n) => `\`${n}\``).join(', ')}, which this page reads, ${dropped.length > 1 ? 'are' : 'is'} dropped when it is followed`, 0,
         `keep ${dropped.length > 1 ? 'them' : 'it'} in the link's template (\`data-sn-href="?${dropped.map((n) => `${n}={$url.${n}}&`).join('')}${model}={n}"\`: a parameter that is not set is left out), or leave ${dropped.length > 1 ? 'them' : 'it'} out on purpose`);
     }
   }
@@ -1234,7 +1235,7 @@ export class Compiler {
    */
   expandPage(html: string): DefaultTreeAdapterMap['document'] {
     let doc = parsedDocument(html);
-    this.tag(doc, { file: this.opts.file, src: html, chain: [] });
+    tag(this, doc, { file: this.opts.file, src: html, chain: [] });
     if (this.isLayoutFile(this.opts.file)) this.diagnostics.push({ severity: 'error', code: 'SN318', message: 'a layout is not a page: a page uses it by its tag. Leave `src/layouts/` out of the build\'s inputs', file: this.opts.file, line: 1, col: 1 });
     else doc = this.mergeLayout(doc) ?? doc;
     this.pagesOf(doc);
@@ -1254,7 +1255,7 @@ export class Compiler {
    */
   readHead(html: string): PageHead {
     const doc0 = parsedDocument(html);
-    this.tag(doc0, { file: this.opts.file, src: html, chain: [] });
+    tag(this, doc0, { file: this.opts.file, src: html, chain: [] });
     const doc = this.isLayoutFile(this.opts.file) ? doc0 : this.mergeLayout(doc0) ?? doc0;
     this.pagesOf(doc);
     const el = doc.childNodes.find((n): n is P5Element => isElement(n) && n.tagName === 'html');
@@ -1280,7 +1281,7 @@ export class Compiler {
       const site = this.siteKey(el);
       if (site && twice.has(site)) continue;
       if (site) twice.add(site);
-      this.report(el, 'id', 'SN532', `\`id="${attr(el, 'id')}"\` is in markup that renders more than once (${why}): the page would have that id more than once`, 0,
+      report(this, el, 'id', 'SN532', `\`id="${attr(el, 'id')}"\` is in markup that renders more than once (${why}): the page would have that id more than once`, 0,
         `compute it from the row: \`data-sn-attr="{ id: '${attr(el, 'id')}-' + item.id }"\`, or move the element out of the repeated markup`);
     }
     this.duplicateIds(co, twice);
@@ -1364,11 +1365,11 @@ export class Compiler {
     for (const info of this.page.resources.values()) {
       if (!info.used && !(folded ??= foldedNames(this.foldedText)).has(info.name)) {
         const el = this.resourceEls.get(info.name)!;
-        this.report(el, 'name', 'SN501', `resource \`${info.name}\` is declared but never read`, 0);
+        report(this, el, 'name', 'SN501', `resource \`${info.name}\` is declared but never read`, 0);
       }
     }
     this.runTargets();
-    if (this.opts.swap && !this.swapOff) this.swapScripts(doc);
+    if (this.opts.swap && !this.swapOff) swapScripts(this, doc);
     this.runCycles();
     // (B1: where an embedded resource's element stood, whose id is in document order: `renumberIds`)
     if (this.fw && this.embedded.size) {
@@ -1492,7 +1493,7 @@ export class Compiler {
       for (const f of [b.f, b.a]) {
         if (f === undefined || b.k === 'if' && f === b.f || !this.fns[f]?.includes('$.$build')) continue;
         const at = this.fnAt[f];
-        if (at?.el) this.report(at.el, at.attr, 'SN201', '`$build` is only for `data-sn-if`: it is true where the build evaluates and undefined in the browser, so anywhere else the page would show one thing and the browser another', 0, 'decide a branch with it: `data-sn-if="$build && item"` renders the branch at build time when `item` is a build-time constant');
+        if (at?.el) report(this, at.el, at.attr, 'SN201', '`$build` is only for `data-sn-if`: it is true where the build evaluates and undefined in the browser, so anywhere else the page would show one thing and the browser another', 0, 'decide a branch with it: `data-sn-if="$build && item"` renders the branch at build time when `item` is a build-time constant');
       }
     }
   }
@@ -1663,7 +1664,7 @@ export class Compiler {
       const params = new Set(this.pagesDecl.pattern.split('/').filter((x) => x[0] === ':').map((x) => x.slice(1)));
       const read = new Set<string>();
       eachPath(ir, (p) => { if (typeof p === 'string' && p.startsWith('$url.')) { const n = p.slice(5).split('.')[0]!; if (params.has(n)) read.add(n); } }, () => {});
-      for (const n of [...read].sort()) this.report(this.pagesDecl.html, 'data-sn-for', 'SN345', `\`$url.${n}\` on a page per entry (\`data-sn-for\` on \`<html>\`): each entry's page is written at its own path, so \`:${n}\` is the entry's field, \`${this.pagesDecl.name}.${n}\``, 0);
+      for (const n of [...read].sort()) report(this, this.pagesDecl.html, 'data-sn-for', 'SN345', `\`$url.${n}\` on a page per entry (\`data-sn-for\` on \`<html>\`): each entry's page is written at its own path, so \`:${n}\` is the entry's field, \`${this.pagesDecl.name}.${n}\``, 0);
     }
     // Back and Forward restore what the page showed as it was left: cache.ts with `cache`, else back.ts where a resource can
     // come back (not `for`, `call`, `method="POST"`, `file:`, embedded data, which wins, or `append`, which is not written)
@@ -1700,7 +1701,7 @@ export class Compiler {
       prefetch: this.prefetchOff ? null : this.prefetchParts(),
       embed: this.embedSlots(),
       ...(this.prefetchOff ? { prefetchOff: true as const } : {}),
-      ...((effect) => (effect ? { loadEffect: effect } : {}))(this.loadEffects(ir, doc)),
+      ...((effect) => (effect ? { loadEffect: effect } : {}))(loadEffects(this, ir, doc)),
       ...(this.permanentNames.length ? { permanent: [...this.permanentNames], keptSource: Object.fromEntries(this.keptSource), ...(this.keptBound.size ? { keptBound: [...this.keptBound] } : {}) } : {}),
       ...(this.swapOff ? { swapOff: true as const } : {}),
       // (only for a page module that reads the locale: a built-in formatter, `$locale`, a component's script)
@@ -1876,319 +1877,6 @@ export class Compiler {
 
   /** `decideFor`: a constant the layout or the images read is one the first pass writes into its own markup */
   needsMarkup = false;
-
-  // ---- positions and diagnostics
-
-  tag(node: P5Node | P5Parent, origin: Origin) {
-    this.origins.set(node, origin);
-    // a `<template data-sn-…>` inside `<svg>` or `<math>`: parse5 gives a foreign template its children and no
-    // content; it gets a content fragment, as an HTML template has, and `anchors()` wraps its head template
-    if ((node as P5Element).nodeName === 'template' && !(node as P5Template).content) {
-      const el = node as P5Template, frag = parse5.defaultTreeAdapter.createDocumentFragment();
-      if (el.attrs.some((a) => a.name === 'data-sn-for' || a.name === 'data-sn-if' || a.name === 'data-sn-else')) {
-        for (const c of el.childNodes) { c.parentNode = frag as never; frag.childNodes.push(c as never); }
-        el.childNodes = [];
-      }
-      el.content = frag;
-    }
-    if ('childNodes' in node) for (const c of node.childNodes) this.tag(c, origin);
-    if ((node as P5Element).nodeName === 'template') this.tag((node as P5Template).content, origin);
-  }
-
-  lineCol(src: string, offset: number): { line: number; col: number } {
-    let starts = this.lineStarts.get(src);
-    if (!starts) {
-      starts = [0];
-      for (let i = 0; i < src.length; i++) if (src[i] === '\n') starts.push(i + 1);
-      this.lineStarts.set(src, starts);
-    }
-    let lo = 0, hi = starts.length - 1;
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1;
-      if (starts[mid]! <= offset) lo = mid; else hi = mid - 1;
-    }
-    return { line: lo + 1, col: offset - starts[lo]! + 1 };
-  }
-
-  /** Offset in the element's source file where the value of `attr` starts. */
-  valueOffset(el: P5Element, attr: string | null): number {
-    const loc = el.sourceCodeLocation;
-    if (!loc) return 0;
-    if (!attr) return loc.startOffset;
-    const a = loc.attrs?.[attr];
-    if (!a) return loc.startOffset;
-    const src = this.origins.get(el)?.src ?? '';
-    let i = a.startOffset + attr.length;
-    while (i < a.endOffset && src[i] !== '=') i++;
-    if (i >= a.endOffset) return a.startOffset;
-    i++;
-    while (i < a.endOffset && /\s/.test(src[i]!)) i++;
-    if (src[i] === '"' || src[i] === "'") i++;
-    return i;
-  }
-
-  /** `inExpr`: the offset points into an expression; otherwise offset 0 is about the whole attribute (or element) */
-  /**
-   * `data-sn-call` / `call`: exactly one call of an actions module function, `name(args)` or
-   * `ns.name(args)`. Compiles to two table entries: the arguments as one array expression, and a
-   * runner that calls the imported function with them and the context.
-   */
-  callExpr(el: P5Element, attrName: string, scope: Scope, deps?: Set<string>, magic?: string[]): { args: number; run: number; name: string } | null {
-    const text = attr(el, attrName) ?? '';
-    const shape = `\`${attrName}\` is one call of an action, e.g. \`pgp.decrypt(msg)\``;
-    let ast: acorn.Expression;
-    try {
-      ast = parseExpression(text);
-    } catch (e) {
-      this.report(el, attrName, 'SN401', `\`${attrName}\`: ${(e as Error).message.replace(/ \(\d+:\d+\)$/, '')}`, (e as { pos?: number }).pos ?? 0);
-      return null;
-    }
-    if (ast.type !== 'CallExpression' || ast.optional || ast.end !== text.trimEnd().length) {
-      this.report(el, attrName, 'SN401', shape, 0);
-      return null;
-    }
-    const acts = this.opts.actions ?? { module: null, names: [], namespaces: {} };
-    const callee = ast.callee;
-    const all = [...acts.names, ...Object.entries(acts.namespaces).flatMap(([ns, m]) => m.members.map((x) => `${ns}.${x}`))];
-    let name: string, local: string;
-    if (callee.type === 'Identifier') {
-      name = callee.name;
-      local = `$a$${name}`;
-      if (!acts.names.includes(name)) {
-        this.report(el, attrName, 'SN310', `\`${name}\` is not exported by the actions module.${didYouMean(name, all)}`, callee.start);
-        return null;
-      }
-    } else if (callee.type === 'MemberExpression' && !callee.computed && callee.object.type === 'Identifier' && callee.property.type === 'Identifier') {
-      name = `${callee.object.name}.${callee.property.name}`;
-      local = `$a$${callee.object.name}$${callee.property.name}`;
-      if (!acts.namespaces[callee.object.name]?.members.includes(callee.property.name)) {
-        this.report(el, attrName, 'SN310', `\`${name}\` is not exported by the actions module.${didYouMean(name, all)}`, callee.start);
-        return null;
-      }
-    } else {
-      this.report(el, attrName, 'SN401', shape, callee.start);
-      return null;
-    }
-    const open = text.indexOf('(', callee.end);
-    const r = this.expr(el, attrName, scope, { mode: 'value', ...(magic ? { magic } : {}) }, `[${text.slice(open + 1, ast.end - 1)}]`, open);
-    if (this.checking) this.typeLast({ returns: { kind: 'call', name, args: true } });
-    if (deps) for (const d of r.deps) deps.add(d);
-    if (!r.ok) return null;
-    this.calls.add(name);
-    // the runtime's part of action functions (call.ts)
-    this.features.add('call');
-    return { args: this.fn(r.code), run: this.fn(`($a, $c) => ${local}(...$a, $c)`), name };
-  }
-
-  /**
-   * `paginate="{ keyset: { before: $item.id }, size: 20 }"` (docs/pagination.md): how a list pages, as one object literal.
-   * The mode is the key (`keyset` or `append` with the cursor, `numbered: true`); `size`; `model: $url.page` (numbered);
-   * `jump: true` (keyset, by `params.offset`); `params`, `directions` and `more`, the server's names, over the API's
-   * (`sinter({ apis: { main: { paginate } } })`). Parsed once per element; null after reporting what is wrong.
-   */
-  pageSpec(el: P5Element): PageSpec | null {
-    if (this.pageSpecs.has(el)) return this.pageSpecs.get(el)!;
-    const spec = this.readPageSpec(el);
-    this.pageSpecs.set(el, spec);
-    return spec;
-  }
-
-  private readPageSpec(el: P5Element): PageSpec | null {
-    const text = attr(el, 'paginate');
-    if (text == null) return null;
-    const EXAMPLE = '`paginate="{ keyset: { before: $item.id }, size: 20 }"`, `{ numbered: true, size: 10 }` or `{ append: { before: $item.id }, size: 20 }`';
-    const fail = (message: string, offset = 0) => { this.report(el, 'paginate', 'SN401', message, offset); return null; };
-    if (/^\s*(keyset|offset|append)\s*$/.test(text)) return fail(`\`paginate\` is one object literal now: ${this.legacyPaginate(el) ?? EXAMPLE}`);
-    let ast: acorn.Expression;
-    try { ast = parseExpression(text); } catch (e) { return fail(`\`paginate\`: ${(e as Error).message.replace(/ \(\d+:\d+\)$/, '')}`, (e as { pos?: number }).pos ?? 0); }
-    if (ast.type !== 'ObjectExpression' || ast.end !== text.trimEnd().length) return fail(`\`paginate\` is an object literal: ${EXAMPLE}`);
-    const lead = text.length - text.trimStart().length;
-    const spec: PageSpec = { mode: 'keyset', size: 0, cursor: null, model: null, jump: false, skip: false, params: {}, directions: null, more: null };
-    let modes = 0;
-    const seen = new Set<string>();
-    const strings = (v: acorn.Node, keys: readonly string[], what: string): Record<string, string> | null => {
-      const o = v as acorn.Expression;
-      if (o.type !== 'ObjectExpression') return fail(`\`${what}\` is an object literal of strings`, o.start);
-      const out: Record<string, string> = {};
-      for (const q of o.properties) {
-        if (q.type !== 'Property' || q.computed || q.kind !== 'init' || q.method || q.shorthand) return fail(`\`${what}\` is an object literal of strings`, q.start);
-        const k = q.key.type === 'Identifier' ? q.key.name : q.key.type === 'Literal' ? String(q.key.value) : '';
-        if (!keys.includes(k)) return fail(`\`${k}\` is not a key of \`${what}\`; it takes ${keys.map((x) => `\`${x}\``).join(', ')}.${didYouMean(k, keys)}`, q.key.start);
-        if (q.value.type !== 'Literal' || typeof q.value.value !== 'string' || !q.value.value) return fail(`\`${what}.${k}\` is a non-empty string literal`, q.value.start);
-        if (what === 'params' && !/^[\w.\-[\]]+$/.test(q.value.value)) return fail(`\`params.${k}\` is a query parameter name`, q.value.start);
-        out[k] = q.value.value;
-      }
-      return out;
-    };
-    for (const p of ast.properties) {
-      if (p.type !== 'Property' || p.computed || p.kind !== 'init' || p.method || p.shorthand) return fail(`\`paginate\` takes \`key: value\` entries: ${EXAMPLE}`, p.start);
-      const key = p.key.type === 'Identifier' ? p.key.name : p.key.type === 'Literal' ? String(p.key.value) : '';
-      if (seen.has(key)) return fail(`\`${key}\` is given twice in \`paginate\``, p.key.start);
-      seen.add(key);
-      const v = p.value as acorn.Expression;
-      if (key === 'keyset' || key === 'append') {
-        modes++;
-        spec.mode = key;
-        if (v.type !== 'ObjectExpression') return fail(`\`${key}\` is the cursor, an object literal read on the boundary item, \`$item\`: \`${key}: { before: $item.id }\``, v.start);
-        spec.cursor = { text: text.slice(v.start, v.end), at: v.start };
-      } else if (key === 'offset') {
-        return fail('`offset: true` is renamed to `numbered: true` (pages by number; `numbered: \'offset\'` sends the items to skip): `{ numbered: true, size: 10 }`', p.key.start);
-      } else if (key === 'numbered') {
-        modes++;
-        spec.mode = 'numbered';
-        // `true`: the page number; `'offset'`: the items to skip (a server that skips by offset)
-        if (v.type !== 'Literal' || (v.value !== true && v.value !== 'offset')) return fail('`numbered` takes `true` (sends the page number) or `\'offset\'` (sends the items to skip): `{ numbered: true, size: 10 }`', v.start);
-        spec.skip = v.value === 'offset';
-      } else if (key === 'size') {
-        if (v.type !== 'Literal' || typeof v.value !== 'number' || !Number.isInteger(v.value) || v.value <= 0) return fail('`size` is the number of items per page, a positive whole number', v.start);
-        spec.size = v.value;
-      } else if (key === 'model') {
-        const name = v.type === 'MemberExpression' && !v.computed && v.object.type === 'Identifier' && v.object.name === '$url' && v.property.type === 'Identifier' ? v.property.name : null;
-        spec.model = { name, at: v.start };
-      } else if (key === 'jump') {
-        if (v.type !== 'Literal' || v.value !== true) return fail('`jump` takes `true`: page numbers on a keyset list, sent as `params.offset`', v.start);
-        spec.jump = true;
-      } else if (key === 'params') {
-        const o = strings(v, ['size', 'page', 'offset', 'direction'], 'params');
-        if (!o) return null;
-        spec.params = o;
-      } else if (key === 'directions') {
-        const o = strings(v, ['first', 'prev', 'next', 'last'], 'directions');
-        if (!o) return null;
-        spec.directions = o;
-      } else if (key === 'more') {
-        if (v.type !== 'Literal' || typeof v.value !== 'string' || !RESPONSE_PATH.test(v.value)) return fail('`more` is the path in the response that says whether there are more items, a string literal: `more: \'has_more\'`', v.start);
-        spec.more = v.value;
-      } else {
-        const KEYS = ['keyset', 'append', 'numbered', 'size', 'model', 'jump', 'params', 'directions', 'more'];
-        return fail(`\`${key}\` is not a key of \`paginate\`; it takes ${KEYS.map((x) => `\`${x}\``).join(', ')}.${didYouMean(key, KEYS)}`, p.key.start);
-      }
-    }
-    if (modes !== 1) return fail(`\`paginate\` names one mode, \`keyset\`, \`append\` (each with its cursor) or \`numbered: true\`: ${EXAMPLE}`, lead);
-    if (!spec.size) return fail('`paginate` needs `size`, the number of items per page', lead);
-    if (spec.model && spec.mode !== 'numbered') return fail(`\`model\` is for numbered lists, where every move has a page number when it is made; ${spec.mode === 'append' ? 'append lists load more by cursor' : 'keyset lists move by cursor, and their page number is often unknown'}`, spec.model.at);
-    if (spec.jump && spec.mode !== 'keyset') return fail(`\`jump\` is for \`keyset\` lists; ${spec.mode === 'numbered' ? 'a numbered list jumps already' : 'append lists only load more'}`, lead);
-    if (spec.directions && spec.mode === 'numbered') return fail('`directions` is for `keyset` and `append` lists; a numbered list sends page numbers', lead);
-    // names this list never sends (an API's `params` may name them for its other lists)
-    if (spec.params.page && spec.mode !== 'numbered') return fail('`params.page` is for numbered lists; a keyset or append list moves by its cursor', lead);
-    if (spec.params.offset && !spec.skip && !spec.jump) return fail(`\`params.offset\` names a parameter this list does not send: only \`numbered: 'offset'\` and \`jump: true\` send the items to skip${spec.mode === 'numbered' ? `; write \`numbered: 'offset'\` to send them instead of the page number` : spec.mode === 'keyset' ? '; add `jump: true` for page numbers' : ''}`, lead);
-    if (spec.params.direction && spec.mode === 'numbered') return fail('`params.direction` is for `keyset` and `append` lists; a numbered list sends page numbers', lead);
-    return spec;
-  }
-
-  /** the old attributes (`paginate="keyset" size="20" cursor="{…}" …`) as the object that replaces them, or null */
-  legacyPaginate(el: P5Element): string | null {
-    const mode = attr(el, 'paginate')?.trim();
-    if (mode !== 'keyset' && mode !== 'offset' && mode !== 'append') return null;
-    const parts: string[] = [];
-    const cursor = attr(el, 'cursor')?.trim(), offset = attr(el, 'offset-param')?.trim();
-    parts.push(mode === 'offset' ? (offset ? "numbered: 'offset'" : 'numbered: true') : `${mode}: ${cursor ? itemCursor(cursor) : '{ … }'}`);
-    parts.push(`size: ${attr(el, 'page-size')?.trim() || '…'}`);
-    const pm = attr(el, 'page-model')?.trim();
-    if (pm) parts.push(`model: ${pm}`);
-    if (mode === 'keyset' && offset) parts.push('jump: true');
-    const params = [['size', 'size-param'], ['page', 'page-param'], ['offset', 'offset-param'], ['direction', 'direction-param']]
-      .map(([k, a]) => [k, attr(el, a!)?.trim()] as const).filter(([k, v]) => v && !(k === 'offset' && v === 'offset')).map(([k, v]) => `${k}: '${v}'`);
-    if (params.length) parts.push(`params: { ${params.join(', ')} }`);
-    const dirs = attr(el, 'direction-values')?.trim();
-    if (dirs) parts.push(`directions: ${dirs}`);
-    return `\`paginate="{ ${parts.join(', ')} }"\``;
-  }
-
-
-  /**
-   * What the page does as it loads besides reading data and rendering it, the first found, or null: what makes a page unsafe
-   * to prerender (`prefetch: { html: { prerender: 'auto' } }`), since a prerendered page runs for a visitor who may never see
-   * it. Reads are its GET resources (and `for` ones); streams wait until it is shown. Anything else counts: a resource that
-   * loads with `call` or a POST or runs `then`, a handler of an event no user caused (`load`, `toggle`, `sn-error`, a
-   * component's own events), a component script or another custom element, a lazy package loaded as it renders, a script
-   * that is not data. The app's modules (config, early, helpers, actions) are the build's to check (`prerender-build.ts`).
-   */
-  loadEffects(ir: IR, doc: P5Parent): string | null {
-    // a page that needs a session sends a signed-out visitor on: prefetched, not prerendered (it would only redirect once shown)
-    if (this.signedIn) return '`data-sn-signed-in` (a signed-out visitor is sent to sign in)';
-    for (const r of this.resources) {
-      if (r.call) return `resource \`${r.name}\` loads with \`call\``;
-      if (r.body != null) return `resource \`${r.name}\` loads with \`method="POST"\``;
-      if (r.then != null) return `resource \`${r.name}\` runs \`then\``;
-    }
-    for (const n of [...ir.roots, ...ir.templates.flatMap((t) => t.nodes)]) for (const b of n.b) {
-      if (b.k === 'cmp') return 'a component with a script';
-      if (b.k === 'imp') return 'lazy packages loaded as it renders (`data-sn-import`)';
-      if (b.k === 'on' && !USER_EVENTS.has(b.n!)) return `a handler of \`${b.n}\`, which the page may fire as it loads`;
-    }
-    if (ir.lm?.length) return 'a helper that loads lazy packages';
-    const DATA = /^(application\/(ld\+)?json|speculationrules|importmap)$/i;
-    const known = (tag: string) => tag.startsWith('sn-') || !!this.componentFiles.get(tag) || this.uses.has(tag);
-    let found: string | null = null;
-    const visit = (p: P5Parent) => {
-      for (const c of p.childNodes) {
-        if (found || !isElement(c)) continue;
-        if (c.tagName === 'script' && !OWN_SCRIPTS.has(c) && !DATA.test((attr(c, 'type') ?? '').trim())) found = attr(c, 'src') ? `a script (\`${attr(c, 'src')}\`)` : 'an inline script';
-        else if (c.tagName.includes('-') && !known(c.tagName)) found = `a custom element (\`<${c.tagName}>\`)`;
-        visit(c);
-        const t = (c as P5Element & { content?: P5Parent }).content;
-        if (t) visit(t);
-      }
-    };
-    visit(doc);
-    for (const tpl of this.headTemplates.values()) visit(tpl.content);
-    return found;
-  }
-
-  /**
-   * SN540: with swaps on, a script in the body that a swap would not run (inline or classic: the module
-   * of the next page is the only script a swap runs), on a page that does not opt out
-   */
-  private swapScripts(doc: P5Parent) {
-    // what the browser runs: no type, a JavaScript MIME type (HTML's list) or `module`; any other is data (JSON, an
-    // import map, Speculation Rules, `text/plain`, a template's text)
-    const JS = /^((text|application)\/(x-)?(java|ecma)script|text\/(javascript1\.[0-5]|jscript|livescript)|module)?$/i;
-    const visit = (n: P5Parent) => {
-      for (const c of n.childNodes) {
-        if (!isElement(c)) continue;
-        if (c.tagName === 'script') {
-          const type = (attr(c, 'type') ?? '').trim(), src = attr(c, 'src');
-          if (!JS.test(type)) continue;
-          if (src === undefined || !/^module$/i.test(type)) {
-            this.report(c, null, 'SN540', `${src === undefined ? 'an inline' : 'a classic'} script${src === undefined ? '' : ` (\`${src}\`)`} in the body does not run when a link swaps this page in (\`sinter({ swap: true })\`), only on a page load`, 0,
-              'move what it does into the page\'s code (a component script or the actions module), load it as `<script type="module" src>` in the head, or take the page out with `<html data-sn-swap="off">`');
-          }
-          continue;
-        }
-        visit(c);
-        const t = (c as P5Element & { content?: P5Parent }).content;
-        if (t) visit(t);
-      }
-    };
-    const body = findBody(doc);
-    if (body) visit(body);
-  }
-
-  report(el: P5Element | null, attr: string | null, code: Code, message: string, offset: number, hint?: string, inExpr = false) {
-    const origin = (el && this.origins.get(el)) || { file: this.opts.file, src: '', chain: [] };
-    const base = el ? this.valueOffset(el, attr) : 0;
-    const { line, col } = el?.sourceCodeLocation ? this.lineCol(origin.src, base + offset) : { line: 1, col: 1 };
-    let msg = message;
-    if (origin.usedAt) msg += ` … used at ${origin.usedAt}`;
-    else if (origin.chain.length) msg += ` (included from ${origin.chain.join(' ← ')})`;
-    const d: Diagnostic = { severity: severityOf(code), code, message: msg, file: origin.file, line, col };
-    if (hint) d.hint = hint;
-    const loc = el?.sourceCodeLocation;
-    if (loc && !inExpr && offset === 0) {
-      const a = attr ? loc.attrs?.[attr] : null;
-      // an element's tag name; a comment (SN105), the whole comment
-      const [from, to] = a ? [a.startOffset, a.endOffset] : el!.tagName ? [loc.startOffset + 1, loc.startOffset + 1 + el!.tagName.length] : [loc.startOffset, loc.endOffset];
-      const start = this.lineCol(origin.src, from);
-      const end = this.lineCol(origin.src, to);
-      d.span = { line: start.line, col: start.col, endLine: end.line, endCol: end.col };
-    }
-    this.diagnostics.push(d);
-  }
-
-  reporter(el: P5Element, attr: string, shift = 0): ExprOptions['report'] {
-    return (code, message, offset, hint) => this.report(el, attr, code, message, offset + shift, hint, true);
-  }
 
   // ---- components
 
@@ -2421,7 +2109,7 @@ export class Compiler {
     const file = this.markupFile(el);
     if (file === undefined || this.libOfFile(file) === def.lib) return false;
     const pub = def.lib!.public;
-    this.report(el, attrName, 'SN339', `\`<${el.tagName === 'sn-component' ? this.points.get(el) ?? '' : el.tagName}>\` is internal to \`${def.lib!.name}\` (\`components/internal/\`): only its own components use it`, offset,
+    report(this, el, attrName, 'SN339', `\`<${el.tagName === 'sn-component' ? this.points.get(el) ?? '' : el.tagName}>\` is internal to \`${def.lib!.name}\` (\`components/internal/\`): only its own components use it`, offset,
       pub.length ? `its public components: ${pub.map((n) => `\`<${n}>\``).join(', ')}` : `\`${def.lib!.name}\` has no public components`);
     return true;
   }
@@ -2467,11 +2155,11 @@ export class Compiler {
     // the page is the tag, and nothing else
     for (const c of [...head.childNodes.filter(real), ...top.filter((c) => c !== host)]) {
       const el = isElement(c) ? c : host;
-      this.report(el, null, 'SN318', `a page that uses the layout \`<${name}>\` is only its tag: ${isElement(c) ? `\`<${c.tagName}>\`` : 'this text'} belongs inside it`, 0,
+      report(this, el, null, 'SN318', `a page that uses the layout \`<${name}>\` is only its tag: ${isElement(c) ? `\`<${c.tagName}>\`` : 'this text'} belongs inside it`, 0,
         `put it in one of the layout's slots: \`<${name}>…</${name}>\` (a head element with \`slot="…"\` for a head slot)`);
     }
     if (html.sourceCodeLocation?.startTag && html.attrs.length) {
-      this.report(html, html.attrs[0]!.name, 'SN318', `a page that uses the layout \`<${name}>\` writes the attributes of \`<html>\` on its tag: \`<${name} ${html.attrs[0]!.name}="…">\``, 0);
+      report(this, html, html.attrs[0]!.name, 'SN318', `a page that uses the layout \`<${name}>\` writes the attributes of \`<html>\` on its tag: \`<${name} ${html.attrs[0]!.name}="…">\``, 0);
     }
     const lroot = normalize(this.opts.root).replace(/\/$/, '');
     for (const ext of ['.ts', '.js', '.mts', '.mjs']) {
@@ -2480,8 +2168,8 @@ export class Compiler {
       this.diagnostics.push({ severity: 'error', code: 'SN318', message: `the layout \`<${name}>\` has a script (\`${f.startsWith(lroot + '/') ? f.slice(lroot.length + 1) : f}\`); layouts have none, its components may`, file: lf.file, line: 1, col: 1 });
     }
     const ldoc = parsedDocument(lf.text);
-    const at = host.sourceCodeLocation ? this.lineCol(pageOrigin.src, host.sourceCodeLocation.startOffset) : { line: 1, col: 1 };
-    this.tag(ldoc, { file: lf.file, src: lf.text, chain: [`${basename(this.opts.file)}:${at.line}`] });
+    const at = host.sourceCodeLocation ? lineColOf(this, pageOrigin.src, host.sourceCodeLocation.startOffset) : { line: 1, col: 1 };
+    tag(this, ldoc, { file: lf.file, src: lf.text, chain: [`${basename(this.opts.file)}:${at.line}`] });
     this.files.add(lf.file);
     // comments around the layout's `<html>` document the layout file, not the page
     ldoc.childNodes = ldoc.childNodes.filter((c) => c.nodeName !== '#comment');
@@ -2504,7 +2192,7 @@ export class Compiler {
       return null;
     }
     const props = typeMembers(decl.trim() === '' ? '{}' : decl)?.filter((m) => m.slot === undefined) ?? null;
-    for (const a of lhtml.attrs) if (a.name === 'data-sn-emits') this.report(lhtml, a.name, 'SN318', 'a layout emits no events: nothing is above it to receive them', 0);
+    for (const a of lhtml.attrs) if (a.name === 'data-sn-emits') report(this, lhtml, a.name, 'SN318', 'a layout emits no events: nothing is above it to receive them', 0);
     // the layout's own relative URLs are relative to its file
     this.rebaseUrls(ldoc, lf.file);
     // its slots: a default slot is in the body
@@ -2514,7 +2202,7 @@ export class Compiler {
         if (!isElement(c)) continue;
         if (c.tagName === 'slot') {
           const k = attr(c, 'name');
-          if (!k) { this.report(c, null, 'SN318', 'the default slot of a layout is in its body: content without `slot="…"` is the page\'s body', 0, 'name the head slot: `<slot name="head"></slot>`'); detach(c); continue; }
+          if (!k) { report(this, c, null, 'SN318', 'the default slot of a layout is in its body: content without `slot="…"` is the page\'s body', 0, 'name the head slot: `<slot name="head"></slot>`'); detach(c); continue; }
           headSlots.add(k);
         }
         inHead(c);
@@ -2522,13 +2210,13 @@ export class Compiler {
       }
     };
     inHead(lhead);
-    if (SLOT_TYPE.test(decl)) this.report(lhtml, 'data-sn-layout', 'SN331', `\`<${name}>\` is a layout: its slots pass nothing, so \`Slot<T>\` cannot be in \`data-sn-props\``, decl.search(SLOT_TYPE), 'a plain `<slot name="…">` takes content with no declaration');
+    if (SLOT_TYPE.test(decl)) report(this, lhtml, 'data-sn-layout', 'SN331', `\`<${name}>\` is a layout: its slots pass nothing, so \`Slot<T>\` cannot be in \`data-sn-props\``, decl.search(SLOT_TYPE), 'a plain `<slot name="…">` takes content with no declaration');
     const use: Use = { name, file: lf.file, host, root: lhtml, template: lhtml, props, propsText: decl, emits: [], emitsText: null, chain: [], layout: true };
     // a head element given to a body slot: the browser would keep it, but it belongs in a head slot
     for (const c of [...host.childNodes]) {
       if (!isElement(c) || !['title', 'meta', 'link', 'base'].includes(c.tagName) || headSlots.has(attr(c, 'slot') ?? '')) continue;
       const k = attr(c, 'slot');
-      this.report(c, k === undefined ? null : 'slot', 'SN320', `\`<${c.tagName}>\` is a head element: ${k === undefined ? 'content without `slot` goes into the layout\'s body' : `\`${k}\` is not a head slot of \`<${name}>\``}`, 0,
+      report(this, c, k === undefined ? null : 'slot', 'SN320', `\`<${c.tagName}>\` is a head element: ${k === undefined ? 'content without `slot` goes into the layout\'s body' : `\`${k}\` is not a head slot of \`<${name}>\``}`, 0,
         headSlots.size ? `give it a head slot: ${[...headSlots].map((x) => `\`slot="${x}"\``).join(', ')}` : `add a head slot to the layout: \`<slot name="head"></slot>\` in its \`<head>\``);
       detach(c);
     }
@@ -2541,11 +2229,11 @@ export class Compiler {
       // `data-sn-for`: the layout's lists (its axes, `tenant in tenants`) are outside the page's own
       if (a.name === 'data-sn-for') { const own = attr(lhtml, 'data-sn-for'); setAttr(lhtml, a.name, own ? `${own}; ${a.value}` : a.value); continue; }
       if (a.name === 'data-sn-path' || a.name === 'data-sn-prefetch' || a.name === 'data-sn-swap' || a.name === 'data-sn-signed-in') { setAttr(lhtml, a.name, a.value); continue; }
-      if (a.name === 'data-sn-pages') { this.report(host, a.name, 'SN101', `\`data-sn-pages\` ${RETIRED['data-sn-pages']}`, 0); continue; }
-      if (a.name === 'data-sn-early') { this.report(host, a.name, 'SN318', '`data-sn-early` cannot be on a layout\'s tag: the layout is the whole page', 0, 'leave parts out of the early script on their own tags: `<tag-cloud data-sn-early="off">`'); continue; }
+      if (a.name === 'data-sn-pages') { report(this, host, a.name, 'SN101', `\`data-sn-pages\` ${RETIRED['data-sn-pages']}`, 0); continue; }
+      if (a.name === 'data-sn-early') { report(this, host, a.name, 'SN318', '`data-sn-early` cannot be on a layout\'s tag: the layout is the whole page', 0, 'leave parts out of the early script on their own tags: `<tag-cloud data-sn-early="off">`'); continue; }
       if (a.name.startsWith('data-sn-')) {
-        if (RETIRED[a.name]) this.report(host, a.name, 'SN101', `\`${a.name}\` ${RETIRED[a.name]}`, 0);
-        else if (!callerAttribute(a.name) || a.name === 'data-sn-model' || a.name === 'data-sn-persist') this.report(host, a.name, 'SN102', `\`${a.name}\` cannot be on a layout's tag`, 0, 'a layout\'s tag takes `data-sn-with`, `data-sn-state`, handlers, `data-sn-class`, `-attr` and `-style`, `data-sn-path`, `data-sn-for` (a page per entry), `data-sn-prefetch` and `data-sn-swap`, and the attributes of `<html>`');
+        if (RETIRED[a.name]) report(this, host, a.name, 'SN101', `\`${a.name}\` ${RETIRED[a.name]}`, 0);
+        else if (!callerAttribute(a.name) || a.name === 'data-sn-model' || a.name === 'data-sn-persist') report(this, host, a.name, 'SN102', `\`${a.name}\` cannot be on a layout's tag`, 0, 'a layout\'s tag takes `data-sn-with`, `data-sn-state`, handlers, `data-sn-class`, `-attr` and `-style`, `data-sn-path`, `data-sn-for` (a page per entry), `data-sn-prefetch` and `data-sn-swap`, and the attributes of `<html>`');
         continue;
       }
       if (a.name === 'class') { const own = attr(lhtml, 'class'); setAttr(lhtml, 'class', own ? `${own} ${a.value}` : a.value); }
@@ -2562,7 +2250,7 @@ export class Compiler {
       this.layoutBody.set(lbody, use);
     }
     if (attr(host, 'data-sn-state') !== undefined && attr(lhtml, 'data-sn-state') !== undefined) {
-      this.report(host, 'data-sn-state', 'SN209', `\`data-sn-state\` is set both here and on the \`<html>\` of \`<${name}>\`; the page's state and the layout's would be one`, 0, 'keep the layout\'s state on an element inside it, such as its `<body>`');
+      report(this, host, 'data-sn-state', 'SN209', `\`data-sn-state\` is set both here and on the \`<html>\` of \`<${name}>\`; the page's state and the layout's would be one`, 0, 'keep the layout\'s state on an element inside it, such as its `<body>`');
     }
     this.useOf.set(lhtml, use);
     this.hostUse.set(host, use);
@@ -2616,19 +2304,19 @@ export class Compiler {
       if (!def0 && COMPONENT_NAME.test(child.tagName) && this.libOfTag(child.tagName)) {
         const lib = this.libOfTag(child.tagName)!;
         const pool = this.libOfFile(this.origins.get(child)?.file) === lib ? [...lib.public, ...lib.internal] : lib.public;
-        this.report(child, null, 'SN339', `\`<${child.tagName}>\` is not a component of \`${lib.name}\`, which owns the prefix \`${lib.prefix}-\``, 0,
+        report(this, child, null, 'SN339', `\`<${child.tagName}>\` is not a component of \`${lib.name}\`, which owns the prefix \`${lib.prefix}-\``, 0,
           (didYouMean(child.tagName, pool).trim() || '') + (pool.length ? `${didYouMean(child.tagName, pool) ? ' ' : ''}its ${pool === lib.public ? 'public ' : ''}components: ${pool.map((n) => `\`<${n}>\``).join(', ')}` : ''));
         detach(child);
         continue;
       }
       if (def0 && this.internalUse(child, def0)) { detach(child); continue; }
       if (!def0 && this.layoutFile(child.tagName)) {
-        this.report(child, null, 'SN318', `\`<${child.tagName}>\` is a layout: it is the only tag of a page, at its top level`, 0, 'a layout cannot be inside a component, another layout or other markup');
+        report(this, child, null, 'SN318', `\`<${child.tagName}>\` is a layout: it is the only tag of a page, at its top level`, 0, 'a layout cannot be inside a component, another layout or other markup');
         detach(child);
         continue;
       }
       if (def0 && this.layoutFile(child.tagName)) {
-        this.report(child, null, 'SN318', `\`<${child.tagName}>\` is both a layout (\`src/layouts/${child.tagName}.html\`) and a component (\`src/components/${child.tagName}.html\`); rename one`, 0);
+        report(this, child, null, 'SN318', `\`<${child.tagName}>\` is both a layout (\`src/layouts/${child.tagName}.html\`) and a component (\`src/components/${child.tagName}.html\`); rename one`, 0);
         detach(child);
         continue;
       }
@@ -2638,7 +2326,7 @@ export class Compiler {
         const name = child.tagName;
         // a head component goes in a head, a component in a body
         if (!!def.head !== inHead) {
-          this.report(child, null, 'SN320', def.head
+          report(this, child, null, 'SN320', def.head
             ? `\`<${name}>\` is a head component (\`data-sn-props\`): it goes in a \`<head>\`, or in a layout's head slot`
             : `\`<${name}>\` is a component with one root element, which cannot be in the \`<head>\``, 0,
           def.head ? 'a component for the body has one root element in its `<template data-sn-props>`' : 'a head component is a `<template data-sn-props>` whose markup is head elements only');
@@ -2646,7 +2334,7 @@ export class Compiler {
           continue;
         }
         if (def.head && ch.includes(name)) {
-          this.report(child, null, 'SN306', `the head component \`<${name}>\` uses itself`, 0);
+          report(this, child, null, 'SN306', `the head component \`<${name}>\` uses itself`, 0);
           detach(child);
           continue;
         }
@@ -2656,14 +2344,14 @@ export class Compiler {
           if (ch.slice(at).includes('#')) {
             // data ends it: the use is an instance of the component's shared definition
             if (child.childNodes.some((c) => isElement(c) || (c.nodeName === '#text' && (c as DefaultTreeAdapterMap['textNode']).value.trim() !== ''))) {
-              this.report(child, null, 'SN314', `\`<${name}>\` used inside itself takes no slot content`, 0);
+              report(this, child, null, 'SN314', `\`<${name}>\` used inside itself takes no slot content`, 0);
             }
             this.points.set(child, name);
             if (this.inDef === 0) this.pointNames.push(name);
             this.pointCtx.set(child, { ch, en });
             continue;
           }
-          this.report(child, null, 'SN306', `${loop.map((n) => `\`<${n}>\``).join(' → ')} uses itself with no \`data-sn-for\` or \`data-sn-if\` template between, so it would never end`, 0,
+          report(this, child, null, 'SN306', `${loop.map((n) => `\`<${n}>\``).join(' → ')} uses itself with no \`data-sn-for\` or \`data-sn-if\` template between, so it would never end`, 0,
             'only data ends a recursion: put the inner use in a `<template data-sn-for>` over the children, or a `<template data-sn-if>`');
           detach(child);
           continue;
@@ -2703,15 +2391,15 @@ export class Compiler {
     const use = attr(el, 'use');
     const elseAfter = () => el.parentNode?.childNodes.slice(el.parentNode.childNodes.indexOf(el as never) + 1).find((c) => isElement(c) || (c.nodeName === '#text' && (c as DefaultTreeAdapterMap['textNode']).value.trim() !== ''));
     const fail = (message: string, hint?: string) => {
-      this.report(el, use === undefined ? null : 'use', 'SN312', message, 0, hint);
+      report(this, el, use === undefined ? null : 'use', 'SN312', message, 0, hint);
       // its else template goes with it: nothing to pair it with
       const e = elseAfter();
       if (e && isElement(e) && e.tagName === 'template' && attr(e, 'data-sn-else') !== undefined) detach(e);
       detach(el);
     };
     for (const a of el.attrs) {
-      if (RETIRED[a.name]) this.report(el, a.name, 'SN101', `\`${a.name}\` ${RETIRED[a.name]}`, 0);
-      else if (a.name !== 'use' && a.name !== 'data-sn-with' && a.name !== 'data-sn-early') this.report(el, a.name, 'SN101', `\`${a.name}\` is not an attribute of \`<sn-component>\`; it takes \`use\`, \`data-sn-with\` and \`data-sn-early\``, 0);
+      if (RETIRED[a.name]) report(this, el, a.name, 'SN101', `\`${a.name}\` ${RETIRED[a.name]}`, 0);
+      else if (a.name !== 'use' && a.name !== 'data-sn-with' && a.name !== 'data-sn-early') report(this, el, a.name, 'SN101', `\`${a.name}\` is not an attribute of \`<sn-component>\`; it takes \`use\`, \`data-sn-with\` and \`data-sn-early\``, 0);
     }
     let ast: acorn.Expression | null = null;
     try { ast = use ? parseExpression(use) : null; } catch { ast = null; }
@@ -2738,12 +2426,12 @@ export class Compiler {
         const k = p.type === 'Property' && !p.computed ? (p.key.type === 'Identifier' ? p.key.name : p.key.type === 'Literal' ? String(p.key.value) : null) : null;
         const v = p.type === 'Property' && p.value.type === 'Literal' && typeof p.value.value === 'string' ? p.value.value : null;
         if (k === null || v === null) return fail('the map in `use` has literal keys and component names as string values: `{ hero: \'hero-block\' }[b.type]`');
-        if (!this.componentFile(v)) { this.report(el, 'use', 'SN312', `\`'${v}'\` is not a component; create \`src/components/${v}.html\``, (p as import('acorn').Property).value.start); continue; }
-        if (this.componentFile(v)!.head) { this.report(el, 'use', 'SN312', `\`'${v}'\` is a head component; \`<sn-component>\` chooses components for the body`, (p as import('acorn').Property).value.start); continue; }
+        if (!this.componentFile(v)) { report(this, el, 'use', 'SN312', `\`'${v}'\` is not a component; create \`src/components/${v}.html\``, (p as import('acorn').Property).value.start); continue; }
+        if (this.componentFile(v)!.head) { report(this, el, 'use', 'SN312', `\`'${v}'\` is a head component; \`<sn-component>\` chooses components for the body`, (p as import('acorn').Property).value.start); continue; }
         if (!all.includes(v)) {
           const f = this.componentFile(v)!;
-          if (lib) this.report(el, 'use', 'SN339', `\`'${v}'\` is not a component of \`${lib.name}\`: \`<sn-component use>\` in a library's markup chooses among its own components`, (p as import('acorn').Property).value.start);
-          else if (f.internal) this.report(el, 'use', 'SN339', `\`'${v}'\` is internal to \`${f.lib!.name}\` (\`components/internal/\`): only its own components use it`, (p as import('acorn').Property).value.start, `its public components: ${f.lib!.public.map((n) => `\`'${n}'\``).join(', ')}`);
+          if (lib) report(this, el, 'use', 'SN339', `\`'${v}'\` is not a component of \`${lib.name}\`: \`<sn-component use>\` in a library's markup chooses among its own components`, (p as import('acorn').Property).value.start);
+          else if (f.internal) report(this, el, 'use', 'SN339', `\`'${v}'\` is internal to \`${f.lib!.name}\` (\`components/internal/\`): only its own components use it`, (p as import('acorn').Property).value.start, `its public components: ${f.lib!.public.map((n) => `\`'${n}'\``).join(', ')}`);
           else { cands.push({ name: v, key: k, at: (p as import('acorn').Property).key.start }); continue; }
           continue;
         }
@@ -2790,7 +2478,7 @@ export class Compiler {
       this.choices.set(x, { name: c.name, key: c.key, keySrc, names, ...(pool ? { pool } : {}), first: !clones.length, group, ...(map ? { keys: allKeys } : {}), ...(c.also?.length ? { also: c.also } : {}), ...(c.at !== undefined ? { keyAt: c.at } : keySrc !== null ? { keyAt: use!.indexOf(keySrc) } : {}) });
       clones.push(x);
     }
-    if (!clones.length) this.report(el, 'use', 'SN312', '`use` names no component of the app', 0);
+    if (!clones.length) report(this, el, 'use', 'SN312', '`use` names no component of the app', 0);
     parent.childNodes.splice(at, 1, ...(clones as never[]));
     // a value outside the candidates: the `data-sn-else` template after it
     const next = parent.childNodes.slice(at + clones.length).find((c) => isElement(c) || (c.nodeName === '#text' && (c as DefaultTreeAdapterMap['textNode']).value.trim() !== ''));
@@ -2818,9 +2506,9 @@ export class Compiler {
         continue;
       }
       if (prev && c.tagName === 'template' && attr(c, 'data-sn-else') !== undefined && !this.emptyOf.has(c)) {
-        if (attr(c, 'data-sn-else')) this.report(c, 'data-sn-else', 'SN401', '`data-sn-else` takes no value', 0);
+        if (attr(c, 'data-sn-else')) report(this, c, 'data-sn-else', 'SN401', '`data-sn-else` takes no value', 0);
         if (attr(c, 'data-sn-if') !== undefined) {
-          this.report(c, 'data-sn-if', 'SN102', 'the `data-sn-else` after a `data-sn-for` is the list\'s empty state, which takes no condition', 0,
+          report(this, c, 'data-sn-if', 'SN102', 'the `data-sn-else` after a `data-sn-for` is the list\'s empty state, which takes no condition', 0,
             'choose inside it: `<template data-sn-else><template data-sn-if="q">…</template><template data-sn-else>…</template></template>`');
         }
         c.attrs = c.attrs.filter((a) => a.name !== 'data-sn-else' && a.name !== 'data-sn-if');
@@ -2915,14 +2603,14 @@ export class Compiler {
     const hostOrigin = this.origins.get(host) ?? { file: this.opts.file, src: '', chain: [] };
     // parsed once per file: each use takes a copy (a constant tree expands a component once per node)
     const frag = freshCopy(parsedText(def.text), null) as DefaultTreeAdapterMap['documentFragment'];
-    const loc = host.sourceCodeLocation ? this.lineCol(hostOrigin.src, host.sourceCodeLocation.startOffset) : { line: 1, col: 1 };
+    const loc = host.sourceCodeLocation ? lineColOf(this, hostOrigin.src, host.sourceCodeLocation.startOffset) : { line: 1, col: 1 };
     // a library's file: its diagnostics say where the app uses it, the first use from the app's markup
     const usedAt = hostOrigin.usedAt ?? (def.lib && !this.libOfFile(hostOrigin.file) ? `${this.rootRel(hostOrigin.file)}:${loc.line}` : undefined);
-    this.tag(frag, { file: def.file, src: def.text, chain: [`${basename(hostOrigin.file)}:${loc.line}`, ...hostOrigin.chain], use: `${this.siteKey(host) ?? ''}<${hostOrigin.use ?? ''}`, ...(usedAt ? { usedAt } : {}) });
+    tag(this, frag, { file: def.file, src: def.text, chain: [`${basename(hostOrigin.file)}:${loc.line}`, ...hostOrigin.chain], use: `${this.siteKey(host) ?? ''}<${hostOrigin.use ?? ''}`, ...(usedAt ? { usedAt } : {}) });
     this.files.add(def.file);
     if (def.cssFile) this.files.add(def.cssFile);
     const fail = (el: P5Element | null, a: string | null, message: string, hint?: string): null => {
-      if (el) this.report(el, a, 'SN312', message, 0, hint);
+      if (el) report(this, el, a, 'SN312', message, 0, hint);
       else this.diagnostics.push({ severity: 'error', code: 'SN312', message, file: def.file, line: 1, col: 1, ...(hint ? { hint } : {}) });
       def.bad = true;
       detach(host);
@@ -2968,7 +2656,7 @@ export class Compiler {
     if (style && def.cssFile) return fail(style, null, `\`<${name}>\` has a \`<style>\` and \`${basename(def.cssFile)}\` beside it: a component's styles are in one place`, `move the \`<style>\` into \`${basename(def.cssFile)}\`, or the file's rules into the \`<style>\``);
     if (def.head && def.css === undefined && (style || def.cssFile)) {
       def.css = null;
-      if (style) this.report(style, null, 'SN320', `the head component \`<${name}>\` has a \`<style>\` beside its template: head elements render nothing to style`, 0, 'put the CSS in a stylesheet');
+      if (style) report(this, style, null, 'SN320', `the head component \`<${name}>\` has a \`<style>\` beside its template: head elements render nothing to style`, 0, 'put the CSS in a stylesheet');
       else this.diagnostics.push({ severity: 'error', code: 'SN320', message: `the head component \`<${name}>\` has styles (\`${basename(def.cssFile!)}\`): head elements render nothing to style`, file: def.cssFile!, line: 1, col: 1, hint: 'put the CSS in a stylesheet' });
     }
     if (def.head && def.script) return fail(template, null, `the head component \`<${name}>\` has a script (\`${def.script}\`); head components have none`);
@@ -2979,12 +2667,12 @@ export class Compiler {
       try { def.css = css.trim() ? scopeCss(css, name, def.lib ? LIBRARY_LAYER : undefined) : null; } catch (e) {
         def.css = null;
         if (def.cssFile) this.diagnostics.push({ severity: 'error', code: 'SN401', message: `\`${basename(def.cssFile)}\` does not parse: ${(e as Error).message}`, file: def.cssFile, line: 1, col: 1 });
-        else this.report(style!, null, 'SN401', `the component's \`<style>\` does not parse: ${(e as Error).message}`, 0);
+        else report(this, style!, null, 'SN401', `the component's \`<style>\` does not parse: ${(e as Error).message}`, 0);
       }
     }
     for (const a of template.attrs) {
-      if (a.name === 'data-sn-early') this.report(template, a.name, 'SN102', '`data-sn-early` goes on a use of the component, its tag: `<' + name + ' data-sn-early="off">`', 0);
-      else if (a.name !== decl && a.name !== 'data-sn-emits') this.report(template, a.name, 'SN101', `\`${a.name}\` is not an attribute of \`<template data-sn-props>\`; it takes \`data-sn-props\` and \`data-sn-emits\``, 0);
+      if (a.name === 'data-sn-early') report(this, template, a.name, 'SN102', '`data-sn-early` goes on a use of the component, its tag: `<' + name + ' data-sn-early="off">`', 0);
+      else if (a.name !== decl && a.name !== 'data-sn-emits') report(this, template, a.name, 'SN101', `\`${a.name}\` is not an attribute of \`<template data-sn-props>\`; it takes \`data-sn-props\` and \`data-sn-emits\``, 0);
     }
     if (def.head) return this.expandHead(host, def, template, chain);
     const content = (template as P5Template).content;
@@ -2996,10 +2684,10 @@ export class Compiler {
     const propsText = withoutSlots(declText);
     const emitsText = attr(template, 'data-sn-emits') ?? null;
     const emits = emitsText === null ? [] : typeMembers(emitsText);
-    if (emitsText !== null && !emits) this.report(template, 'data-sn-emits', 'SN401', '`data-sn-emits` takes a type literal of the events and their detail types: `{ select: Article; close: null }`', 0);
+    if (emitsText !== null && !emits) report(this, template, 'data-sn-emits', 'SN401', '`data-sn-emits` takes a type literal of the events and their detail types: `{ select: Article; close: null }`', 0);
     // sinter's events are `sn-…` (`sn-navigate`, the guard of every navigation): a component's are named otherwise
     const snEvent = emits?.find((m) => m.name.startsWith('sn-'));
-    if (snEvent) this.report(template, 'data-sn-emits', 'SN209', `\`${snEvent.name}\`: names starting with \`sn-\` are sinter's events (\`sn-navigate\`, \`sn-dismiss\`, \`sn-error\`, \`sn-page\`); name the component's event otherwise`, 0);
+    if (snEvent) report(this, template, 'data-sn-emits', 'SN209', `\`${snEvent.name}\`: names starting with \`sn-\` are sinter's events (\`sn-navigate\`, \`sn-dismiss\`, \`sn-error\`, \`sn-page\`); name the component's event otherwise`, 0);
     // a root is known once its slots are filled: a `<slot>` at the top is its fill, or its default
     const first = content.childNodes.find(isElement) ?? template;
     const use: Use = { name, file: def.file, host, root: first, template, props, propsText, emits, emitsText, chain, ...(slots.size ? { slots } : {}), ...(this.lateTag(host) ? { late: true } : {}) };
@@ -3007,7 +2695,7 @@ export class Compiler {
     // the table rule: a tag the parser moved out of its table
     const next = host.parentNode?.childNodes.slice(host.parentNode.childNodes.indexOf(host as never) + 1).find(isElement);
     if (next?.tagName === 'table' && next.sourceCodeLocation && host.sourceCodeLocation && next.sourceCodeLocation.startOffset < host.sourceCodeLocation.startOffset) {
-      this.report(host, null, 'SN102', `\`<${name}>\` is written in a table, where the HTML parser moves it out before the table`, 0,
+      report(this, host, null, 'SN102', `\`<${name}>\` is written in a table, where the HTML parser moves it out before the table`, 0,
         `write it in the row's template, where it stays in place: \`<template data-sn-for="…"><${name} …></${name}></template>\``);
     }
 
@@ -3053,14 +2741,14 @@ export class Compiler {
     // a text root has no element: an attribute of the tag (or of an outer one passing on to it) has nowhere to land
     if (shape.kind === 'text') for (const u of all) for (const a of u.host.attrs) {
       if (a.name === 'slot' || a.name === 'data-sn-with' || a.name === 'data-sn-early') continue;
-      this.report(u.host, a.name, 'SN334', `\`<${u.name}>\`'s root is a text here (a text fill of the \`<slot>\` at the root${u.name !== name ? ` of \`<${name}>\`` : ''}), so \`${a.name}\` on its tag has no element to land on`, 0,
+      report(this, u.host, a.name, 'SN334', `\`<${u.name}>\`'s root is a text here (a text fill of the \`<slot>\` at the root${u.name !== name ? ` of \`<${name}>\`` : ''}), so \`${a.name}\` on its tag has no element to land on`, 0,
         'wrap the tag in an element that carries it, or give a fill that is an element');
     }
     // the tag's attributes: plain ones move onto the root (onto each branch, onto a component tag that is
     // the root, onto a fill), sinter's are compiled on it in the caller's scope
     for (const a of host.attrs) {
-      if (RETIRED[a.name]) this.report(host, a.name, 'SN101', `\`${a.name}\` ${RETIRED[a.name]}`, 0);
-      else if (a.name.startsWith('data-sn-') && !callerAttribute(a.name)) this.report(host, a.name, 'SN102', `\`${a.name}\` cannot be on a component's tag`, 0, TAG_ONLY_HINT);
+      if (RETIRED[a.name]) report(this, host, a.name, 'SN101', `\`${a.name}\` ${RETIRED[a.name]}`, 0);
+      else if (a.name.startsWith('data-sn-') && !callerAttribute(a.name)) report(this, host, a.name, 'SN102', `\`${a.name}\` cannot be on a component's tag`, 0, TAG_ONLY_HINT);
     }
     const plain = host.attrs.filter((a) => !a.name.startsWith('data-sn-') && a.name !== 'slot');
     // a component tag that is a branch of an if/else root takes them as a root component tag does
@@ -3074,7 +2762,7 @@ export class Compiler {
           else setAttr(el, 'class', `${cls} ${a.value}`.trim());
         } else if (attr(el, a.name) !== undefined) {
           const fill = this.slotOf.has(el) && !own(el);
-          this.report(host, a.name, 'SN209', fill
+          report(this, host, a.name, 'SN209', fill
             ? `\`${a.name}\` is set both here and on \`<${el.tagName}>\`, the fill of \`<${name}>\`'s \`<slot>\` that is its root; one of them would be lost`
             : `\`${a.name}\` is set both here and on the root of \`<${name}>\`; one of them would be lost`, 0);
         } else {
@@ -3166,7 +2854,7 @@ export class Compiler {
   emptyRootAttrs(u: Use, name: string) {
     for (const a of u.host.attrs) {
       const bad = a.name === 'id' || a.name === 'data-sn-model' || a.name === 'data-sn-transition' || /^data-sn-(get|post|put|patch|delete|call)$/.test(a.name);
-      if (bad) this.report(u.host, a.name, 'SN334', `\`<${u.name}>\`'s root may render nothing${u.name !== name ? ` (through \`<${name}>\`)` : ''}, so \`${a.name}\` on its tag would point at an element that may not exist`, 0,
+      if (bad) report(this, u.host, a.name, 'SN334', `\`<${u.name}>\`'s root may render nothing${u.name !== name ? ` (through \`<${name}>\`)` : ''}, so \`${a.name}\` on its tag would point at an element that may not exist`, 0,
         'put it inside the component, on an element that is always there, or wrap the tag in an element that carries it');
     }
   }
@@ -3182,18 +2870,18 @@ export class Compiler {
       for (const c of [...n.childNodes]) {
         if (c.nodeName === '#text') {
           const t = (c as DefaultTreeAdapterMap['textNode']).value.trim();
-          if (t) this.report(owner, null, 'SN320', `text cannot be in the \`<head>\`: \`${t.slice(0, 40)}\``, 0, 'move it into the body');
+          if (t) report(this, owner, null, 'SN320', `text cannot be in the \`<head>\`: \`${t.slice(0, 40)}\``, 0, 'move it into the body');
           continue;
         }
         if (!isElement(c)) continue;
         // a resource or a stream: page-wide wherever it is written, so it goes in the body (it stays declared, for the rest of the page)
         if (c.tagName === 'sn-resource' || c.tagName === 'sn-sync') {
-          this.report(c, null, 'SN320', `\`<${c.tagName}>\` goes in the body, not the \`<head>\``, 0,
+          report(this, c, null, 'SN320', `\`<${c.tagName}>\` goes in the body, not the \`<head>\``, 0,
             `${c.tagName === 'sn-resource' ? 'a resource is page-wide: the head reads it from the body too' : 'a stream is page-wide: put it in the body'}, and its requests still start in the head`);
           continue;
         }
         if (!HEAD_ELEMENTS.has(c.tagName)) {
-          this.report(c, null, 'SN320', `\`<${c.tagName}>\` cannot be in the \`<head>\`: the browser would move it, and everything after it, into the body`, 0,
+          report(this, c, null, 'SN320', `\`<${c.tagName}>\` cannot be in the \`<head>\`: the browser would move it, and everything after it, into the body`, 0,
             'only head elements go in the head: `<title>`, `<meta>`, `<link>`, `<script>`, `<style>`, `<noscript>`, `<base>`, `<template>` and head components');
           detach(c);
           continue;
@@ -3209,7 +2897,7 @@ export class Compiler {
       const seen = new Set<string>(), out: Once[] = [];
       for (const x of list) {
         if (seen.has(x.id)) {
-          this.report(x.el, null, 'SN321', `a second ${x.label} in the head: the page would have two`, 0,
+          report(this, x.el, null, 'SN321', `a second ${x.label} in the head: the page would have two`, 0,
             'keep one: pass the value to the one that is there (a prop of the layout or head component), or put this one in place of a slot\'s fallback');
           continue;
         }
@@ -3226,7 +2914,7 @@ export class Compiler {
         if (c.tagName === 'template') {
           const inner = (t: P5Element) => collect((t as P5Template).content.childNodes);
           if (attr(c, 'data-sn-for') !== undefined) {
-            for (const x of inner(c)) this.report(x.el, null, 'SN321', `${x.label} in a \`data-sn-for\` template: the head would have one per row`, 0, 'move it out of the loop');
+            for (const x of inner(c)) report(this, x.el, null, 'SN321', `${x.label} in a \`data-sn-for\` template: the head would have one per row`, 0, 'move it out of the loop');
           } else if (attr(c, 'data-sn-if') !== undefined) {
             let j = i + 1;
             while (j < nodes.length && !real(nodes[j]!)) j++;
@@ -3256,13 +2944,13 @@ export class Compiler {
     const fragment = (template as P5Template).content;
     for (const c of fragment.childNodes) {
       if (c.nodeName === '#text' && (c as DefaultTreeAdapterMap['textNode']).value.trim() !== '') {
-        this.report(template, null, 'SN320', `a head component holds head elements; \`<${name}>\` has text at the top of its template`, 0);
+        report(this, template, null, 'SN320', `a head component holds head elements; \`<${name}>\` has text at the top of its template`, 0);
         def.bad = true; detach(host); return null;
       }
       if (!isElement(c)) continue;
       const ok = HEAD_ELEMENTS.has(c.tagName) || c.tagName === 'slot' || this.componentFile(c.tagName)?.head || this.componentFile(c.tagName)?.either;
       if (!ok) {
-        this.report(c, null, 'SN320', `a head component holds head elements: \`<${c.tagName}>\` cannot be in \`<${name}>\``, 0,
+        report(this, c, null, 'SN320', `a head component holds head elements: \`<${c.tagName}>\` cannot be in \`<${name}>\``, 0,
           'head elements are `<title>`, `<meta>`, `<link>`, `<script>`, `<style>`, `<noscript>`, `<base>`, `<template>` and head components; a component for the body is a `<template data-sn-props>` with one root');
         def.bad = true; detach(host); return null;
       }
@@ -3272,15 +2960,15 @@ export class Compiler {
     if (SLOT_TYPE.test(propsText)) this.once(template, 'data-sn-head', 'SN331', `\`<${name}>\` is a head component: its slots pass nothing, so \`Slot<T>\` cannot be in \`data-sn-props\``, propsText.search(SLOT_TYPE), 'a plain `<slot name="…">` takes content with no declaration');
     const emitsText = attr(template, 'data-sn-emits') ?? null;
     const emits = emitsText === null ? [] : typeMembers(emitsText);
-    if (emitsText !== null && !emits) this.report(template, 'data-sn-emits', 'SN401', '`data-sn-emits` takes a type literal of the events and their detail types: `{ select: Article; close: null }`', 0);
+    if (emitsText !== null && !emits) report(this, template, 'data-sn-emits', 'SN401', '`data-sn-emits` takes a type literal of the events and their detail types: `{ select: Article; close: null }`', 0);
     // sinter's events are `sn-…` (`sn-navigate`, the guard of every navigation): a component's are named otherwise
     const snEvent = emits?.find((m) => m.name.startsWith('sn-'));
-    if (snEvent) this.report(template, 'data-sn-emits', 'SN209', `\`${snEvent.name}\`: names starting with \`sn-\` are sinter's events (\`sn-navigate\`, \`sn-dismiss\`, \`sn-error\`, \`sn-page\`); name the component's event otherwise`, 0);
+    if (snEvent) report(this, template, 'data-sn-emits', 'SN209', `\`${snEvent.name}\`: names starting with \`sn-\` are sinter's events (\`sn-navigate\`, \`sn-dismiss\`, \`sn-error\`, \`sn-page\`); name the component's event otherwise`, 0);
     const first = fragment.childNodes.find(isElement) ?? template;
     const use: Use = { name, file: def.file, host, root: first, template, props, propsText, emits, emitsText, chain, head: { roots: [], parent: null } };
     for (const a of host.attrs) {
-      if (RETIRED[a.name]) this.report(host, a.name, 'SN101', `\`${a.name}\` ${RETIRED[a.name]}`, 0);
-      else if (a.name !== 'data-sn-with' && a.name !== 'slot') this.report(host, a.name, 'SN102', `\`${a.name}\` cannot be on the tag of a head component; it takes \`data-sn-with\` and slot content`, 0, 'a head component has no root element for other attributes to land on');
+      if (RETIRED[a.name]) report(this, host, a.name, 'SN101', `\`${a.name}\` ${RETIRED[a.name]}`, 0);
+      else if (a.name !== 'data-sn-with' && a.name !== 'slot') report(this, host, a.name, 'SN102', `\`${a.name}\` cannot be on the tag of a head component; it takes \`data-sn-with\` and slot content`, 0, 'a head component has no root element for other attributes to land on');
     }
     this.fillSlots(use, fragment);
     // a prop the use gives as a constant decides a `data-sn-if` on it now, before its elements join the head
@@ -3371,7 +3059,7 @@ export class Compiler {
       const accepted: Array<{ el: P5Element; path: string[] }> = [];
       for (const s of list) {
         if (!data.has(k) && accepted.some((a) => !exclusive(a.path, s.path))) {
-          this.report(s.el, null, 'SN312', `\`<${name}>\` has two ${k ? `slots named \`${k}\`` : 'default slots'} that can render together; slot content is placed once`, 0,
+          report(this, s.el, null, 'SN312', `\`<${name}>\` has two ${k ? `slots named \`${k}\`` : 'default slots'} that can render together; slot content is placed once`, 0,
             'one placement per branch of one `data-sn-if`/`data-sn-else` chain is allowed; elsewhere, place it once');
           detach(s.el);
           continue;
@@ -3427,8 +3115,8 @@ export class Compiler {
       // a declared slot placed deeper in the tree takes its fill from `treeFills`
       if (placedNames.has(k) || data.has(k) || !realIn(nodes)) continue;
       const el = nodes.find(isElement);
-      if (k) this.report(el!, 'slot', 'SN314', `\`<${name}>\` has no slot \`${k}\`.${slotNames.length ? ` Its slots are ${slotNames.map((x) => `\`${x}\``).join(', ')}.` : ''}${didYouMean(k, slotNames)}`, 0);
-      else this.report(el ?? host, null, 'SN314', `\`<${name}>\` has no default \`<slot>\`, so this content would be dropped`, 0,
+      if (k) report(this, el!, 'slot', 'SN314', `\`<${name}>\` has no slot \`${k}\`.${slotNames.length ? ` Its slots are ${slotNames.map((x) => `\`${x}\``).join(', ')}.` : ''}${didYouMean(k, slotNames)}`, 0);
+      else report(this, el ?? host, null, 'SN314', `\`<${name}>\` has no default \`<slot>\`, so this content would be dropped`, 0,
         slotNames.length ? `put it in a named slot: ${slotNames.map((x) => `\`slot="${x}"\``).join(', ')}` : `add a \`<slot></slot>\` to \`<${name}>\` where the content goes`);
     }
   }
@@ -3468,7 +3156,7 @@ export class Compiler {
     if (!u) {
       // in a shared definition: the root that uses it passes its fill at run time
       if (this.inDef > 0) { this.runtimeSlots.add(el); return; }
-      this.report(last.host, null, 'SN331', `\`<${x.name}>\` places the slot \`${k}\` (\`<slot name="${k}" data-sn-with>\`), and no component around it declares \`${k}\`: nothing can fill it here`, 0,
+      report(this, last.host, null, 'SN331', `\`<${x.name}>\` places the slot \`${k}\` (\`<slot name="${k}" data-sn-with>\`), and no component around it declares \`${k}\`: nothing can fill it here`, 0,
         `use it inside a component that declares \`${k}: Slot<…>\`, or declare it in \`<${x.name}>\` to fill it from its tag`);
       put([...el.childNodes]);
       return;
@@ -3530,7 +3218,7 @@ export class Compiler {
   checkFill(nodes: P5Node[], k: string, _name: string) {
     for (const c of nodes) {
       if (!isElement(c) || c.tagName !== 'template' || ['data-sn-else', 'data-sn-if', 'data-sn-text'].some((a) => attr(c, a) !== undefined)) continue;
-      this.report(c, null, 'SN331', `a fill of \`${k}\` is elements with \`slot="${k}"\`; a \`<template slot>\` is for an if/else chain (\`<template slot="${k}" data-sn-if="…">\`) or a text (\`<template slot="${k}" data-sn-text="…">\`)`, 0,
+      report(this, c, null, 'SN331', `a fill of \`${k}\` is elements with \`slot="${k}"\`; a \`<template slot>\` is for an if/else chain (\`<template slot="${k}" data-sn-if="…">\`) or a text (\`<template slot="${k}" data-sn-text="…">\`)`, 0,
         `put the content in an element: \`<div slot="${k}">…</div>\``);
     }
   }
@@ -3572,7 +3260,7 @@ export class Compiler {
     const accepted: typeof found = [];
     for (const s of found) {
       if (accepted.some((a) => !exclusive(a.path, s.path))) {
-        this.report(s.el, null, 'SN312', `this fill of \`${p.name}\` places the children twice: two \`<slot>\`s in it can render together`, 0, 'one `<slot>` per branch of one `data-sn-if`/`data-sn-else` chain');
+        report(this, s.el, null, 'SN312', `this fill of \`${p.name}\` places the children twice: two \`<slot>\`s in it can render together`, 0, 'one `<slot>` per branch of one `data-sn-if`/`data-sn-else` chain');
         detach(s.el);
         continue;
       }
@@ -3580,14 +3268,14 @@ export class Compiler {
     }
     accepted.forEach((s, i) => {
       if (!def) {
-        this.report(s.el, null, 'SN331', `the placement of \`${p.name}\` in \`<${p.use.name}>\` renders no element, so it gives its fill no children for this \`<slot>\``, 0,
+        report(this, s.el, null, 'SN331', `the placement of \`${p.name}\` in \`<${p.use.name}>\` renders no element, so it gives its fill no children for this \`<slot>\``, 0,
           'leave the `<slot>` out of the fill, or give the placement a default element whose children it places');
         detach(s.el);
         return;
       }
       const kids = this.shapeChildren(def, i > 0);
       if (!kids) {
-        this.report(s.el, null, 'SN331', `the default of \`${p.name}\` in \`<${p.use.name}>\` renders a component (\`<${def.what}>\`), whose children are that component's markup: this \`<slot>\` has none to place`, 0,
+        report(this, s.el, null, 'SN331', `the default of \`${p.name}\` in \`<${p.use.name}>\` renders a component (\`<${def.what}>\`), whose children are that component's markup: this \`<slot>\` has none to place`, 0,
           'leave the `<slot>` out of the fill, or give the placement a default element of its own');
         detach(s.el);
         return;
@@ -3660,7 +3348,7 @@ export class Compiler {
     const key = `${this.siteKey(el) ?? ''}#${code}#${message}`;
     if (this.reportedOnce.has(key)) return;
     this.reportedOnce.add(key);
-    this.report(el, a, code, message, offset, hint);
+    report(this, el, a, code, message, offset, hint);
   }
 
   /**
@@ -3733,7 +3421,7 @@ export class Compiler {
   lateTag(host: P5Element): boolean {
     const v = attr(host, 'data-sn-early');
     if (v === undefined) return false;
-    if (v.trim() !== 'off') { this.report(host, 'data-sn-early', 'SN401', '`data-sn-early` takes `off`: this use renders when the page module runs, not in the early script', 0); return false; }
+    if (v.trim() !== 'off') { report(this, host, 'data-sn-early', 'SN401', '`data-sn-early` takes `off`: this use renders when the page module runs, not in the early script', 0); return false; }
     return true;
   }
 
@@ -3750,7 +3438,7 @@ export class Compiler {
     if (own) {
       const href = attr(own, 'href') ?? '';
       if (/^https?:\/\//i.test(href)) this.page.urls.canonical = href;
-      else this.report(own, 'href', 'SN323', `a canonical link is an absolute URL, and \`${href}\` is not: \`$canonical\` is what it names`, 0, `write \`${u.canonical ?? u.site + '/…'}\`, or leave the link out and the build writes it`);
+      else report(this, own, 'href', 'SN323', `a canonical link is an absolute URL, and \`${href}\` is not: \`$canonical\` is what it names`, 0, `write \`${u.canonical ?? u.site + '/…'}\`, or leave the link out and the build writes it`);
       return;
     }
     if (!head) return;
@@ -3775,7 +3463,7 @@ export class Compiler {
         if (!isElement(c)) continue;
         const rep = repeated ?? (this.repeatedFills.has(c) ? 'a fill of a slot placed more than once' : null);
         if (c.tagName === 'slot') {
-          this.report(c, null, 'SN331', `this \`<slot>\` is not in a component or a fill, so nothing fills it`, 0,
+          report(this, c, null, 'SN331', `this \`<slot>\` is not in a component or a fill, so nothing fills it`, 0,
             'a `<slot>` belongs in a component (`src/components/<name>.html`), or in a fill of a slot that passes data, where it places the children; remove it from the page');
           continue;
         }
@@ -3837,16 +3525,16 @@ export class Compiler {
         if (t === 'head') continue;
         if (clicked(c) && attr(c, 'hidden') === undefined && !ran.has(attr(c, 'id') ?? '') && !control(c) && !['html', 'body', 'dialog', 'form'].includes(t) && !bound(c, 'role') && !holdsControl(c) && once(c, 'SN544')) {
           const what = attr(c, 'data-sn-on-click') !== undefined ? 'a `data-sn-on-click` handler' : 'an action started by a click';
-          this.report(c, null, 'SN544', `\`<${t}>\` has ${what}, but takes no focus: a keyboard or screen reader user cannot reach it`, 0,
+          report(this, c, null, 'SN544', `\`<${t}>\` has ${what}, but takes no focus: a keyboard or screen reader user cannot reach it`, 0,
             t === 'a' ? 'give the link an `href` (`data-sn-href`), or make it a `<button>`' : 'use a `<button>` (or a link, if it goes somewhere); else add `role="button"`, `tabindex="0"` and a key handler (`data-sn-on-keydown-enter`)');
         }
         const live = attr(c, 'aria-live')?.trim(), role = attr(c, 'role')?.trim();
         if (top && ((live && live !== 'off') || (role && LIVE_ROLES.includes(role))) && once(c, 'SN545')) {
-          this.report(c, null, 'SN545', `this live region (${live && live !== 'off' ? `\`aria-live="${live}"\`` : `\`role="${role}"\``}) is the top of a \`${top}\` template: it appears with its text, and screen readers announce only what changes in a region already on the page`, 0,
+          report(this, c, null, 'SN545', `this live region (${live && live !== 'off' ? `\`aria-live="${live}"\`` : `\`role="${role}"\``}) is the top of a \`${top}\` template: it appears with its text, and screen readers announce only what changes in a region already on the page`, 0,
             `put the region around the template, always on the page: \`<div role="status"><template ${top}="…">…</template></div>\`; or use \`role="alert"\` for an error, which is announced as it appears`);
         }
         if (t === 'img' && !bound(c, 'alt') && !bound(c, 'aria-label') && !bound(c, 'aria-labelledby') && !['presentation', 'none'].includes(role ?? '') && attr(c, 'aria-hidden')?.trim() !== 'true' && once(c, 'SN546')) {
-          this.report(c, null, 'SN546', '`<img>` has no `alt`: a screen reader reads its file name instead', 0,
+          report(this, c, null, 'SN546', '`<img>` has no `alt`: a screen reader reads its file name instead', 0,
             'describe what it shows, `alt="…"` or `data-sn-attr="{ alt: item.caption }"`; an image that only decorates takes `alt=""`');
         }
         walk(c, null);
@@ -3937,7 +3625,7 @@ export class Compiler {
       const sites = [...new Set(els.map((e) => this.siteKey(e)))];
       if (sites.length < 2 || sites.some((s) => s === null || reported.has(s) || repeated.has(s))) continue;
       const first = els[0]!, el = els.find((e) => this.siteKey(e) !== this.siteKey(first))!;
-      this.report(el, 'id', 'SN209', `\`id="${id}"\` is also the id of ${where(first)}: the page would have that id ${els.length} times`, 0,
+      report(this, el, 'id', 'SN209', `\`id="${id}"\` is also the id of ${where(first)}: the page would have that id ${els.length} times`, 0,
         'give each element its own id (and update the `for`, `aria-*` and `run()` references to it)');
       reported.add(this.siteKey(el)!);
     }
@@ -3964,7 +3652,7 @@ export class Compiler {
       const site = found && this.siteKey(this.idSite(found));
       const times = found ? (co.get(attr(found, 'id')!) ?? []).filter((e) => e === found || (site !== null && this.siteKey(this.idSite(e)) === site)).length : 0;
       const el = times > 1 ? found : null;
-      if (el) this.report(el, 'id', 'SN209', `\`<${name}>\` is used ${list.length} times on this page, and its markup has \`id="${attr(el, 'id')}"\`: the page would have that id ${times} times`, 0,
+      if (el) report(this, el, 'id', 'SN209', `\`<${name}>\` is used ${list.length} times on this page, and its markup has \`id="${attr(el, 'id')}"\`: the page would have that id ${times} times`, 0,
         'compute the id from a prop: `data-sn-attr="{ id: \'edit-\' + item.id }"`, or use the component once');
       if (el && this.siteKey(el)) out.add(this.siteKey(el)!);
     }
@@ -4076,7 +3764,7 @@ export class Compiler {
       for (const e of r.entries ?? []) {
         if (known && !known.some((m) => m.name === e.key)) {
           const names = known.map((m) => m.name);
-          this.report(el, 'data-sn-with', 'SN313', `\`${e.key}\` is not in \`Slot<${T}>\` of \`${p.name}\`; ${names.length ? `it passes ${names.map((x) => `\`${x}\``).join(', ')}` : 'it passes nothing'}.${didYouMean(e.key, names)}`, e.offset);
+          report(this, el, 'data-sn-with', 'SN313', `\`${e.key}\` is not in \`Slot<${T}>\` of \`${p.name}\`; ${names.length ? `it passes ${names.map((x) => `\`${x}\``).join(', ')}` : 'it passes nothing'}.${didYouMean(e.key, names)}`, e.offset);
           continue;
         }
         if (members.has(e.key)) continue;
@@ -4084,7 +3772,7 @@ export class Compiler {
         const q = v ? analyze(src.slice(v.start, v.end), scope, this.page, { mode: 'value', report: () => {} }) : null;
         members.set(e.key, { name: `$slot.${e.key}`, code: q?.ok ? q.inner : 'undefined', deps: q?.deps ?? [], usesEl: q?.usesEl ?? false, usesIndex: q?.usesIndex ?? false, resource: q?.resource ?? null, src: q?.itemOf ?? null, list: q?.listOf ?? null, ...(q?.pieces ? { pieces: q.pieces } : {}) });
       }
-      for (const m of known ?? []) if (!m.optional && !members.has(m.name)) this.report(el, 'data-sn-with', 'SN313', `the placement of \`${p.name}\` passes no \`${m.name}\`, which \`Slot<${T}>\` needs`, 0);
+      for (const m of known ?? []) if (!m.optional && !members.has(m.name)) report(this, el, 'data-sn-with', 'SN313', `the placement of \`${p.name}\` passes no \`${m.name}\`, which \`Slot<${T}>\` needs`, 0);
     }
     const all = [...members.values()];
     const whole: LetEntry = {
@@ -4177,12 +3865,12 @@ export class Compiler {
       for (const e of r.entries ?? []) {
         const slot = use.slots?.get(e.key);
         if (slot) {
-          this.report(host, 'data-sn-with', 'SN313', `\`${e.key}\` is a slot of \`<${name}>\` (\`Slot<${slot.slot}>\`), not a prop: it is filled with markup`, e.offset,
+          report(this, host, 'data-sn-with', 'SN313', `\`${e.key}\` is a slot of \`<${name}>\` (\`Slot<${slot.slot}>\`), not a prop: it is filled with markup`, e.offset,
             `put the content in the tag: \`<${name}><span slot="${e.key}" data-sn-text="$slot…"></span></${name}>\``);
           continue;
         }
         if (declared && !declared.includes(e.key)) {
-          this.report(host, 'data-sn-with', 'SN313', `\`${e.key}\` is not a prop of \`<${name}>\`; ${declared.length ? `its props are ${declared.map((x) => `\`${x}\``).join(', ')}` : 'it declares none'}.${didYouMean(e.key, declared)}`, e.offset);
+          report(this, host, 'data-sn-with', 'SN313', `\`${e.key}\` is not a prop of \`<${name}>\`; ${declared.length ? `its props are ${declared.map((x) => `\`${x}\``).join(', ')}` : 'it declares none'}.${didYouMean(e.key, declared)}`, e.offset);
           continue;
         }
         if (passed.has(e.key)) continue;
@@ -4198,10 +3886,10 @@ export class Compiler {
     if (attr(host, 'data-sn-model') !== undefined) {
       const ok = (!declared || declared.includes('value')) && (!use.emits || use.emits.some((m) => m.name === 'change'));
       if (!ok) {
-        this.report(host, 'data-sn-model', 'SN313', `\`data-sn-model\` binds a component through its \`value\` prop and \`change\` event; \`<${name}>\` declares ${declared?.includes('value') ? 'no `change` event' : 'no `value` prop'}`, 0,
+        report(this, host, 'data-sn-model', 'SN313', `\`data-sn-model\` binds a component through its \`value\` prop and \`change\` event; \`<${name}>\` declares ${declared?.includes('value') ? 'no `change` event' : 'no `value` prop'}`, 0,
           `declare both: \`data-sn-props="{ value: … }" data-sn-emits="{ change: … }"\`, and \`emit('change', v)\` when the value changes`);
       } else if (passed.has('value')) {
-        this.report(host, 'data-sn-model', 'SN209', '`data-sn-model` passes the `value` prop; `data-sn-with` cannot pass it too', 0);
+        report(this, host, 'data-sn-model', 'SN209', '`data-sn-model` passes the `value` prop; `data-sn-with` cannot pass it too', 0);
       } else {
         const q = analyze(attr(host, 'data-sn-model')!, caller, this.page, { mode: 'value', report: () => {} });
         passed.add('value');
@@ -4212,7 +3900,7 @@ export class Compiler {
     const defaults = stateKeys(attr(use.root, 'data-sn-state'));
     for (const m of use.props ?? []) {
       if (passed.has(m.name)) continue;
-      if (!m.optional) this.report(host, null, 'SN313', `\`<${name}>\` needs the prop \`${m.name}\``, 0, `pass it with \`data-sn-with="{ ${m.name}: … }"\``);
+      if (!m.optional) report(this, host, null, 'SN313', `\`<${name}>\` needs the prop \`${m.name}\``, 0, `pass it with \`data-sn-with="{ ${m.name}: … }"\``);
       if (!defaults.has(m.name)) lets.push({ name: m.name, code: 'undefined', deps: [], usesEl: false, usesIndex: false, resource: null, prop: true });
     }
     return { lets, passed };
@@ -4269,7 +3957,7 @@ export class Compiler {
       : '';
     const deps = [...new Set([...lets.flatMap((l) => l.deps), ...(pick?.deps ?? []), ...(tagAttrs?.deps ?? [])])].sort();
     if (choice) {
-      if (choice.first && pick?.usesEl) this.report(host, 'use', 'SN213', '`$el` in `use`: a component chosen by data is marked by comments in the page, so there is no element to read', 0, 'choose with the data alone');
+      if (choice.first && pick?.usesEl) report(this, host, 'use', 'SN213', '`$el` in `use`: a component chosen by data is marked by comments in the page, so there is no element to read', 0, 'choose with the data alone');
       // (reported on a candidate here: the second pass's expansion of the case it renders reports it again, `rowRenderer`)
       if (this.diagnostics.length > d0) {
         const first = choice.group.site?.el ?? host;
@@ -4330,14 +4018,14 @@ export class Compiler {
     const others = el.attrs.filter((a) => a.name !== 'data-sn-text');
     const bad = others.find((a) => /^data-sn-(if|for|else)$/.test(a.name)) ?? others[0];
     if (bad) {
-      this.report(el, bad.name, 'SN333', /^data-sn-(if|for|else)$/.test(bad.name)
+      report(this, el, bad.name, 'SN333', /^data-sn-(if|for|else)$/.test(bad.name)
         ? `\`data-sn-text\` and \`${bad.name}\` on one \`<template>\`: a text node is one binding; the condition or the loop goes on a template around it`
         : `\`${bad.name}\` on a \`<template data-sn-text>\`: a text node has no element to carry it`, 0,
       /^data-sn-(if|for|else)$/.test(bad.name) ? `\`<template ${bad.name}="…"><template data-sn-text="…"></template></template>\`` : 'put it on an element around the text');
     }
-    if (hasSnDeep((el as P5Template).content) || (el as P5Template).content.childNodes.some(realNode)) this.report(el, null, 'SN333', 'a `<template data-sn-text>` renders its text and nothing else: its content is dropped', 0);
+    if (hasSnDeep((el as P5Template).content) || (el as P5Template).content.childNodes.some(realNode)) report(this, el, null, 'SN333', 'a `<template data-sn-text>` renders its text and nothing else: its content is dropped', 0);
     const r = this.expr(el, 'data-sn-text', ctx.scope, { mode: 'value' });
-    if (r.usesEl) this.report(el, 'data-sn-text', 'SN213', '`$el` in a text without an element: there is no element to read', 0, 'put the text in an element to read it');
+    if (r.usesEl) report(this, el, 'data-sn-text', 'SN213', '`$el` in a text without an element: there is no element to read', 0, 'put the text in an element to read it');
     const at = parent.childNodes.indexOf(el as never);
     const put = (nodes: P5Node[]) => {
       for (const n of nodes) (n as { parentNode: P5Parent }).parentNode = parent;
@@ -4464,7 +4152,7 @@ export class Compiler {
             }
             accepted.push(s);
             const kids = P.shape ? this.shapeChildren(P.shape, true) : null;
-            if (!kids) { this.report(s.el, null, 'SN331', `the default of \`${P.k}\` renders ${P.shape?.what ? `a component (\`<${P.shape.what}>\`)` : 'no element'}, so this \`<slot>\` has no children to place`, 0); detach(s.el); continue; }
+            if (!kids) { report(this, s.el, null, 'SN331', `the default of \`${P.k}\` renders ${P.shape?.what ? `a component (\`<${P.shape.what}>\`)` : 'no element'}, so this \`<slot>\` has no children to place`, 0); detach(s.el); continue; }
             for (const kid of kids) if (isElement(kid)) this.caseScopes.set(kid, P.at);
             this.freshChoices(kids);
             const parent = s.el.parentNode!, at = parent.childNodes.indexOf(s.el as never);
@@ -4698,7 +4386,7 @@ export class Compiler {
       if (!sn.length) continue;
       const bad = sn.find((a) => !/^data-sn-(class|attr|href|style|show|on-.+)$/.test(a.name));
       if (bad) {
-        this.report(el, bad.name, 'SN102', `\`${bad.name}\` cannot be on the tag of a component used inside itself or chosen by \`<sn-component>\`: its root is a shared definition, which takes plain attributes, \`data-sn-class\`, \`-attr\`, \`-style\`, \`-show\` and handlers`, 0,
+        report(this, el, bad.name, 'SN102', `\`${bad.name}\` cannot be on the tag of a component used inside itself or chosen by \`<sn-component>\`: its root is a shared definition, which takes plain attributes, \`data-sn-class\`, \`-attr\`, \`-style\`, \`-show\` and handlers`, 0,
           'wrap the tag in an element that carries it, or move it inside the component');
         continue;
       }
@@ -4708,7 +4396,7 @@ export class Compiler {
       this.bindings(copy, tmp, scope, { ...ctx, scope });
       for (const b of tmp.b) {
         if (b.f === undefined) continue;
-        if (b.e) { this.report(el, null, 'SN102', '`$el` on the tag of a component used inside itself: the element is the definition\'s root, which the tag\'s scope cannot see', 0); continue; }
+        if (b.e) { report(this, el, null, 'SN102', '`$el` on the tag of a component used inside itself: the element is the definition\'s root, which the tag\'s scope cannot see', 0); continue; }
         const kind = b.k === 'on' ? 'o' : b.k === 'class' ? 'c' : b.k === 'style' ? 's' : b.k === 'show' ? 'h' : 'a';
         if (b.k !== 'on') for (const d of b.d ?? []) if (typeof d === 'string') deps.push(d);
         const key = `${kind}:${b.n ?? ''}`;
@@ -4903,7 +4591,7 @@ export class Compiler {
     if (!root || !use) { this.defs.set(name, null); return null; }
     const entry = { tid, id: `sn-t-${tid}`, use };
     this.defs.set(name, entry);
-    if (!use.props) this.report(use.template, 'data-sn-component', 'SN312', `\`<${name}>\` uses itself, so its props must be a type literal the compiler can list (\`{ comment: Comment }\`), not a named type`, 0);
+    if (!use.props) report(this, use.template, 'data-sn-component', 'SN312', `\`<${name}>\` uses itself, so its props must be a type literal the compiler can list (\`{ comment: Comment }\`), not a named type`, 0);
     // the elements it renders as its root: the tag attributes of its uses land there, through the row's item
     for (const el of use.shape ? landingOf(use.shape).filter((e) => !this.slotOf.has(e)) : [use.root]) this.defRoots.set(el, { rt });
     // a head template like any other (`placeTemplates`): anchors instantiate it, the early script while the body arrives
@@ -4933,22 +4621,22 @@ export class Compiler {
       }
       if (!isElement(child)) continue;
       if (child.tagName === 'sn-resource') {
-        if (inTemplate) { this.report(child, null, 'SN102', '`<sn-resource>` cannot be inside a `<template>`', 0); continue; }
+        if (inTemplate) { report(this, child, null, 'SN102', '`<sn-resource>` cannot be inside a `<template>`', 0); continue; }
         const name = attr(child, 'name');
         if (!name || !IDENT.test(name) || name.startsWith('$')) {
-          this.report(child, 'name', 'SN401', 'resource `name` must be a valid JavaScript identifier', 0);
+          report(this, child, 'name', 'SN401', 'resource `name` must be a valid JavaScript identifier', 0);
           continue;
         }
         if (this.page.resources.has(name)) {
-          this.report(child, 'name', 'SN209', `resource \`${name}\` is declared twice`, 0);
+          report(this, child, 'name', 'SN209', `resource \`${name}\` is declared twice`, 0);
           continue;
         }
         if (STORE_FNS.includes(name)) {
-          this.report(child, 'name', 'SN209', `\`${name}\` is a store function (\`${name}()\`); a resource cannot take its name`, 0);
+          report(this, child, 'name', 'SN209', `\`${name}\` is a store function (\`${name}()\`); a resource cannot take its name`, 0);
           continue;
         }
         const key = attr(child, 'key') ?? (attr(child, 'call') == null ? this.apiTarget(child, 'src', attr(child, 'method')?.trim() === 'POST' ? 'post' : 'get')?.shape?.key : undefined);
-        const paginate = attr(child, 'paginate') != null ? this.pageSpec(child) : null;
+        const paginate = attr(child, 'paginate') != null ? pageSpec(this, child) : null;
         const info: ResourceInfo = { name, key: key ? key.split(',').map((s) => s.trim()).filter(Boolean) : null, paginate: paginate?.mode ?? null, used: false };
         if (paginate?.jump) info.jumps = true;
         const rsrc = attr(child, 'src')?.trim();
@@ -5019,7 +4707,7 @@ export class Compiler {
     const rank = new Map(order.map((k, i) => [k, i]));
     const where = (e: Edge) => {
       const o = this.origins.get(e.flow.el) ?? { file: this.opts.file, src: '', chain: [] };
-      const { line } = e.flow.el.sourceCodeLocation ? this.lineCol(o.src, this.valueOffset(e.flow.el, e.flow.attr) + e.flow.shift + e.offset) : { line: 1 };
+      const { line } = e.flow.el.sourceCodeLocation ? lineColOf(this, o.src, valueOffset(this, e.flow.el, e.flow.attr) + e.flow.shift + e.offset) : { line: 1 };
       const rel = o.file.startsWith(this.opts.root) ? o.file.slice(this.opts.root.length).replace(/^\//, '') : o.file;
       return `${rel}:${line}`;
     };
@@ -5044,7 +4732,7 @@ export class Compiler {
                 return step;
               });
               const first = path[0]!;
-              this.report(first.flow.el, first.flow.attr, 'SN509', `\`run()\` cycle: ${steps.join(', then ')}, which starts the first step again`, first.flow.shift + first.offset,
+              report(this, first.flow.el, first.flow.attr, 'SN509', `\`run()\` cycle: ${steps.join(', then ')}, which starts the first step again`, first.flow.shift + first.offset,
                 'each step starts the next, so the requests never stop; a step that should end needs a condition that becomes false, or one step goes. A deliberate cycle, a guarded retry, stays a warning with `strict: { allow: { SN509: \'why\' } }`', true);
               reported++;
             }
@@ -5070,7 +4758,7 @@ export class Compiler {
       const segs = p.split('/').slice(1);
       const bad = !p.startsWith('/') || p.startsWith('//') || segs.some((s, i) =>
         s[0] === ':' ? !IDENT.test(s.slice(1)) || BAD_PARAM.test(s.slice(1)) : (s === '' && i < segs.length - 1) || /[?#:]/.test(s));
-      if (bad) this.report(html!, 'data-sn-path', 'SN401', `\`${p}\` is not a path pattern; use literal segments and \`:name\`, e.g. \`/article/:slug\``, value.indexOf(p));
+      if (bad) report(this, html!, 'data-sn-path', 'SN401', `\`${p}\` is not a path pattern; use literal segments and \`:name\`, e.g. \`/article/:slug\``, value.indexOf(p));
       for (const s of segs) if (s[0] === ':') this.page.pathParams.add(s.slice(1));
     }
     // a page in one language: its paths under that language's prefix, after the base (`/de/article/:slug`)
@@ -5083,7 +4771,7 @@ export class Compiler {
     const rel = file.startsWith(root) ? file.slice(root.length) : null;
     const b = (this.opts.base ?? '/').startsWith('/') ? (this.opts.base ?? '/').replace(/\/?$/, '/') : '/';
     if (rel && /\.html?$/.test(rel) && !/(^|\/)(index|404|200)\.html?$/.test(rel) && patterns.length === 1 && patterns[0] === b + rel.replace(/\.html?$/, '/')) {
-      this.report(html!, 'data-sn-path', 'SN515', `\`data-sn-path="${patterns[0]}"\` is the URL this page has anyway, as a directory's index`, 0, 'remove it: `data-sn-path` lists the paths a page answers at besides that, such as `/article/:slug` or `/login`');
+      report(this, html!, 'data-sn-path', 'SN515', `\`data-sn-path="${patterns[0]}"\` is the URL this page has anyway, as a directory's index`, 0, 'remove it: `data-sn-path` lists the paths a page answers at besides that, such as `/article/:slug` or `/login`');
     }
     return prefixed;
   }
@@ -5107,7 +4795,7 @@ export class Compiler {
           // `<!--/sn-->`, and an empty one (a text separator); any other comment is the author's (`<!--snippet-->` too)
           // (the compiler's own, a text node's, have no place in the source)
           if (ANCHOR_COMMENT.test((child as DefaultTreeAdapterMap['commentNode']).data) && (child as DefaultTreeAdapterMap['commentNode']).sourceCodeLocation) {
-            this.report(child as unknown as P5Element, null, 'SN105', 'this comment is one of the forms sinter marks lists and branches with (`<!--sn-->`, `<!--sn 4-->`, `<!--/sn-->`, `<!---->`): the page would take it for one', 0, 'add a word to the comment, or remove it');
+            report(this, child as unknown as P5Element, null, 'SN105', 'this comment is one of the forms sinter marks lists and branches with (`<!--sn-->`, `<!--sn 4-->`, `<!--/sn-->`, `<!---->`): the page would take it for one', 0, 'add a word to the comment, or remove it');
           }
           continue;
         }
@@ -5150,10 +4838,10 @@ export class Compiler {
       if (kept) this.keptDepth--;
       if (kept && this.nextId !== saved) {
         this.keptNext.set(kept, this.nextId);
-        if (this.nextId - keptBase(kept) > KEPT_IDS) this.report(child, 'data-sn-permanent', 'SN346', `a kept element binds at most ${KEPT_IDS} nodes (\`${kept}\` binds ${this.nextId - keptBase(kept)})`, 0);
+        if (this.nextId - keptBase(kept) > KEPT_IDS) report(this, child, 'data-sn-permanent', 'SN346', `a kept element binds at most ${KEPT_IDS} nodes (\`${kept}\` binds ${this.nextId - keptBase(kept)})`, 0);
         if (this.nextId > keptBase(kept)) {
           this.keptBound.add(kept);
-          if (this.keptSlot.has(kept)) this.report(child, 'data-sn-permanent', 'SN346', `a kept element that binds holds a \`<slot>\` (\`${kept}\`): each page fills it with its own content, so the next page's code would not find its nodes`, 0, 'move the slot out of the kept element, or keep only what has no bindings');
+          if (this.keptSlot.has(kept)) report(this, child, 'data-sn-permanent', 'SN346', `a kept element that binds holds a \`<slot>\` (\`${kept}\`): each page fills it with its own content, so the next page's code would not find its nodes`, 0, 'move the slot out of the kept element, or keep only what has no bindings');
         }
         this.nextId = saved;
       }
@@ -5253,10 +4941,10 @@ export class Compiler {
     switch (el.tagName) {
       case 'sn-resource': this.resource(el, ctx); return null;
       case 'sn-sync': this.sync(el, ctx); return null;
-      case 'sn-event': this.report(el, null, 'SN102', '`<sn-event>` must be a child of `<sn-sync>`', 0); this.remove.push(el); return null;
+      case 'sn-event': report(this, el, null, 'SN102', '`<sn-event>` must be a child of `<sn-sync>`', 0); this.remove.push(el); return null;
     }
     if (el.tagName.startsWith('sn-')) {
-      this.report(el, null, 'SN101', `\`<${el.tagName}>\` is not a sinter element.${didYouMean(el.tagName, ['sn-resource', 'sn-sync', 'sn-event', 'sn-component'])}`, 0);
+      report(this, el, null, 'SN101', `\`<${el.tagName}>\` is not a sinter element.${didYouMean(el.tagName, ['sn-resource', 'sn-sync', 'sn-event', 'sn-component'])}`, 0);
     }
 
     const sn = el.attrs.filter((a) => a.name.startsWith('data-sn-'));
@@ -5268,48 +4956,48 @@ export class Compiler {
     for (const a of sn) {
       if (KNOWN_SN.has(a.name) || a.name.startsWith('data-sn-on-') || a.name.startsWith('data-sn-debounce-')) continue;
       const retired = RETIRED[a.name];
-      if (retired) { this.report(el, a.name, 'SN101', `\`${a.name}\` ${retired}`, 0); continue; }
+      if (retired) { report(this, el, a.name, 'SN101', `\`${a.name}\` ${retired}`, 0); continue; }
       const by = SET_BY_SINTER[a.name];
-      if (by) { this.report(el, a.name, 'SN101', `\`${a.name}\` is set by sinter (${by}): style it with \`[${a.name}]\`, do not write it`, 0); continue; }
-      this.report(el, a.name, 'SN101', `\`${a.name}\` is not a sinter attribute.${didYouMean(a.name, [...KNOWN_SN, 'data-sn-on-click'])}`, 0);
+      if (by) { report(this, el, a.name, 'SN101', `\`${a.name}\` is set by sinter (${by}): style it with \`[${a.name}]\`, do not write it`, 0); continue; }
+      report(this, el, a.name, 'SN101', `\`${a.name}\` is not a sinter attribute.${didYouMean(a.name, [...KNOWN_SN, 'data-sn-on-click'])}`, 0);
     }
 
-    if (has('layout') && !use?.layout) this.report(el, 'data-sn-layout', 'SN101', `\`data-sn-layout\` ${RETIRED['data-sn-layout']}`, 0);
-    if (has('props') && el.tagName === 'html') this.report(el, 'data-sn-props', 'SN318', '`data-sn-props` on `<html>` belongs to a layout file (`src/layouts/<name>.html`); a page takes no props', 0);
+    if (has('layout') && !use?.layout) report(this, el, 'data-sn-layout', 'SN101', `\`data-sn-layout\` ${RETIRED['data-sn-layout']}`, 0);
+    if (has('props') && el.tagName === 'html') report(this, el, 'data-sn-props', 'SN318', '`data-sn-props` on `<html>` belongs to a layout file (`src/layouts/<name>.html`); a page takes no props', 0);
     for (const n of ['props', 'component', 'head', 'emits']) {
       // the old names, written outside a component file: renamed, whatever the place
-      if ((n === 'component' || n === 'head') && has(n)) { this.report(el, `data-sn-${n}`, 'SN101', `\`data-sn-${n}\` ${RETIRED[`data-sn-${n}`]}`, 0); continue; }
-      if (has(n) && !(n === 'props' && el.tagName === 'html')) this.report(el, `data-sn-${n}`, 'SN102', `\`data-sn-${n === 'emits' ? n : 'props'}\` belongs on the \`<template>\` of a component file (\`src/components/<name>.html\`)${n === 'props' ? ', or on the `<html>` of a layout file' : ''}`, 0);
+      if ((n === 'component' || n === 'head') && has(n)) { report(this, el, `data-sn-${n}`, 'SN101', `\`data-sn-${n}\` ${RETIRED[`data-sn-${n}`]}`, 0); continue; }
+      if (has(n) && !(n === 'props' && el.tagName === 'html')) report(this, el, `data-sn-${n}`, 'SN102', `\`data-sn-${n === 'emits' ? n : 'props'}\` belongs on the \`<template>\` of a component file (\`src/components/<name>.html\`)${n === 'props' ? ', or on the `<html>` of a layout file' : ''}`, 0);
     }
-    if (has('early') && !this.useOf.get(el)) this.report(el, 'data-sn-early', 'SN102', '`data-sn-early` goes on a component\'s tag, `<tag-cloud data-sn-early="off">`', 0);
-    if (has('path') && el.tagName !== 'html') this.report(el, 'data-sn-path', 'SN102', '`data-sn-path` belongs on `<html>`', 0);
+    if (has('early') && !this.useOf.get(el)) report(this, el, 'data-sn-early', 'SN102', '`data-sn-early` goes on a component\'s tag, `<tag-cloud data-sn-early="off">`', 0);
+    if (has('path') && el.tagName !== 'html') report(this, el, 'data-sn-path', 'SN102', '`data-sn-path` belongs on `<html>`', 0);
     // the page needs a session (src/signed-in.ts): checked against the page's APIs once they are known (`signedInGuard`)
     if (has('signed-in')) {
       const v = get('signed-in')!.trim();
-      if (el.tagName !== 'html') this.report(el, 'data-sn-signed-in', 'SN102', '`data-sn-signed-in` belongs on `<html>` (or a layout\'s tag on a page): it guards the whole page', 0);
+      if (el.tagName !== 'html') report(this, el, 'data-sn-signed-in', 'SN102', '`data-sn-signed-in` belongs on `<html>` (or a layout\'s tag on a page): it guards the whole page', 0);
       else if (!v) this.signedIn = { el, f: null };
       else {
         const r = this.expr(el, 'data-sn-signed-in', ctx.scope, { mode: 'value' });
         const other = r.deps.find((d) => d !== '$url' && !d.startsWith('$url.'));
-        if (other) this.report(el, 'data-sn-signed-in', 'SN347', `\`data-sn-signed-in\` reads only \`$url\` (the early script decides it before anything paints), not \`${other.replace(/^\$s\d+\./, '')}\``, 0);
+        if (other) report(this, el, 'data-sn-signed-in', 'SN347', `\`data-sn-signed-in\` reads only \`$url\` (the early script decides it before anything paints), not \`${other.replace(/^\$s\d+\./, '')}\``, 0);
         else if (r.ok) this.signedIn = { el, f: this.fn(r.code) };
       }
     }
     if (has('prefetch')) {
-      if (el.tagName !== 'html') this.report(el, 'data-sn-prefetch', 'SN102', '`data-sn-prefetch` belongs on `<html>`: it keeps other pages from prefetching or prerendering this one', 0);
-      else if (get('prefetch')!.trim() !== 'off') this.report(el, 'data-sn-prefetch', 'SN401', '`data-sn-prefetch` takes `off`; prefetching is on without the attribute', 0);
+      if (el.tagName !== 'html') report(this, el, 'data-sn-prefetch', 'SN102', '`data-sn-prefetch` belongs on `<html>`: it keeps other pages from prefetching or prerendering this one', 0);
+      else if (get('prefetch')!.trim() !== 'off') report(this, el, 'data-sn-prefetch', 'SN401', '`data-sn-prefetch` takes `off`; prefetching is on without the attribute', 0);
       else this.prefetchOff = true;
     }
     // kept across a swap (docs/proposals/swap-navigation.md §3): one element of the page; its nodes are numbered
     // from its name (the children loop), and the next page's code takes them over; the marker stays in the HTML
     if (has('permanent')) {
       const name = get('permanent')!.trim(), clash = this.permanentNames.find((n) => n !== name && keptBase(n) === keptBase(name));
-      if (!/^[A-Za-z][\w-]*$/.test(name)) this.report(el, 'data-sn-permanent', 'SN346', '`data-sn-permanent` takes a name (letters, digits, `-` and `_`), the same on each page that keeps the element', 0);
-      else if (ctx.tid >= 0) this.report(el, 'data-sn-permanent', 'SN346', '`data-sn-permanent` cannot be inside a `<template>`: a kept element is one element of the page', 0);
-      else if (['html', 'head', 'body'].includes(el.tagName) || (() => { for (let p: P5Node | null = el; p; p = (p as P5Element).parentNode as P5Node | null) if (isElement(p) && p.tagName === 'head') return true; return false; })()) this.report(el, 'data-sn-permanent', 'SN346', `\`data-sn-permanent\` belongs on an element of the body: \`<${el.tagName}>\` is the page's own`, 0);
-      else if (this.keptDepth > 1) this.report(el, 'data-sn-permanent', 'SN346', '`data-sn-permanent` cannot be inside another kept element: the outer one is kept with everything in it', 0);
-      else if (this.permanentNames.includes(name)) this.report(el, 'data-sn-permanent', 'SN346', `\`data-sn-permanent="${name}"\` is on two elements of this page`, 0);
-      else if (clash) this.report(el, 'data-sn-permanent', 'SN346', `\`${name}\` and \`${clash}\` get the same range of ids: rename one`, 0);
+      if (!/^[A-Za-z][\w-]*$/.test(name)) report(this, el, 'data-sn-permanent', 'SN346', '`data-sn-permanent` takes a name (letters, digits, `-` and `_`), the same on each page that keeps the element', 0);
+      else if (ctx.tid >= 0) report(this, el, 'data-sn-permanent', 'SN346', '`data-sn-permanent` cannot be inside a `<template>`: a kept element is one element of the page', 0);
+      else if (['html', 'head', 'body'].includes(el.tagName) || (() => { for (let p: P5Node | null = el; p; p = (p as P5Element).parentNode as P5Node | null) if (isElement(p) && p.tagName === 'head') return true; return false; })()) report(this, el, 'data-sn-permanent', 'SN346', `\`data-sn-permanent\` belongs on an element of the body: \`<${el.tagName}>\` is the page's own`, 0);
+      else if (this.keptDepth > 1) report(this, el, 'data-sn-permanent', 'SN346', '`data-sn-permanent` cannot be inside another kept element: the outer one is kept with everything in it', 0);
+      else if (this.permanentNames.includes(name)) report(this, el, 'data-sn-permanent', 'SN346', `\`data-sn-permanent="${name}"\` is on two elements of this page`, 0);
+      else if (clash) report(this, el, 'data-sn-permanent', 'SN346', `\`${name}\` and \`${clash}\` get the same range of ids: rename one`, 0);
       else {
         this.permanentNames.push(name);
         this.permanentEls.push(el);
@@ -5320,7 +5008,7 @@ export class Compiler {
             if (c.tagName === 'audio' || c.tagName === 'video') {
               for (const a of c.attrs) {
                 const m = a.name === 'data-sn-attr' && /\b(currentTime|paused|volume|muted|playbackRate)\s*:/.exec(a.value);
-                if (m) this.report(c, a.name, 'SN541', `\`${m[1]}\` of a \`<${c.tagName}>\` in a kept element is bound: the next page's code sets it again when a link swaps it in, which interrupts playback`, 0, 'leave playback to the element (its controls, or a handler that calls play() and pause()); bind its src, which changes only for another track');
+                if (m) report(this, c, a.name, 'SN541', `\`${m[1]}\` of a \`<${c.tagName}>\` in a kept element is bound: the next page's code sets it again when a link swaps it in, which interrupts playback`, 0, 'leave playback to the element (its controls, or a handler that calls play() and pause()); bind its src, which changes only for another track');
               }
             }
             media(c);
@@ -5334,24 +5022,24 @@ export class Compiler {
         if (/<slot\b/i.test(text)) this.keptSlot.add(name);
       }
     }
-    if (has('wait') && get('wait')!.trim() !== 'off') this.report(el, 'data-sn-wait', 'SN401', '`data-sn-wait` takes `off`: what follows the box shows at once instead of waiting for the list\'s first rows', 0);
+    if (has('wait') && get('wait')!.trim() !== 'off') report(this, el, 'data-sn-wait', 'SN401', '`data-sn-wait` takes `off`: what follows the box shows at once instead of waiting for the list\'s first rows', 0);
     // a page or a link the swap leaves to the browser: on `<html>` the build records it, on a link it stays
     if (has('swap')) {
-      if (el.tagName !== 'html' && el.tagName !== 'a' && el.tagName !== 'area') this.report(el, 'data-sn-swap', 'SN102', '`data-sn-swap` belongs on `<html>` (links to the page load it) or on a link (it loads its page)', 0);
-      else if (get('swap')!.trim() !== 'off') this.report(el, 'data-sn-swap', 'SN401', '`data-sn-swap` takes `off`; with `sinter({ swap: true })` links swap without the attribute', 0);
+      if (el.tagName !== 'html' && el.tagName !== 'a' && el.tagName !== 'area') report(this, el, 'data-sn-swap', 'SN102', '`data-sn-swap` belongs on `<html>` (links to the page load it) or on a link (it loads its page)', 0);
+      else if (get('swap')!.trim() !== 'off') report(this, el, 'data-sn-swap', 'SN401', '`data-sn-swap` takes `off`; with `sinter({ swap: true })` links swap without the attribute', 0);
       else if (el.tagName === 'html') this.swapOff = true;
     }
 
     // embedded data
     if (has('resource')) {
       if (el.tagName !== 'script' || attr(el, 'type') !== 'application/json') {
-        this.report(el, 'data-sn-resource', 'SN102', '`data-sn-resource` must be on a `<script type="application/json">`', 0);
+        report(this, el, 'data-sn-resource', 'SN102', '`data-sn-resource` must be on a `<script type="application/json">`', 0);
       } else {
         const name = get('resource')!;
         if (!this.page.resources.has(name)) {
-          this.report(el, 'data-sn-resource', 'SN301', `resource \`${name}\` is not declared on this page.${didYouMean(name, this.page.resources.keys())}`, 0);
+          report(this, el, 'data-sn-resource', 'SN301', `resource \`${name}\` is not declared on this page.${didYouMean(name, this.page.resources.keys())}`, 0);
         } else if (ctx.tid >= 0) {
-          this.report(el, 'data-sn-resource', 'SN102', 'embedded data cannot be inside a `<template>`', 0);
+          report(this, el, 'data-sn-resource', 'SN102', 'embedded data cannot be inside a `<template>`', 0);
         } else {
           const id = this.nextId++;
           this.embedded.set(name, id);
@@ -5370,7 +5058,7 @@ export class Compiler {
     if (meta === false) { stripSn(el); return null; }
     // the canonical link of a page whose path is a pattern, which the compiler adds (`canonical()`): its `href` is `$canonical`
     if (sn.length && !meta && el !== this.canonicalLink && UNSAFE_ELEMENTS.has(el.tagName.toLowerCase())) {
-      this.report(el, sn[0]!.name, 'SN207', `\`<${el.tagName}>\` cannot carry sinter bindings`, 0);
+      report(this, el, sn[0]!.name, 'SN207', `\`<${el.tagName}>\` cannot carry sinter bindings`, 0);
       stripSn(el);
       return null;
     }
@@ -5430,8 +5118,8 @@ export class Compiler {
       const list = get('options')!.trim();
       const type = attr(el, 'type')?.trim().toLowerCase() ?? 'text';
       const text = el.tagName === 'textarea' || (el.tagName === 'input' && !/^(button|submit|reset|checkbox|radio|image|file|color|range|hidden)$/.test(type));
-      if (el.tagName === 'select' || (el.tagName === 'input' && !text) || el.tagName === 'template') this.report(el, 'data-sn-options', 'SN102', '`data-sn-options` belongs on a text field with suggestions, or on the element that holds the options (a menu, a list)', 0);
-      else if (list && !/^[A-Za-z][\w-]*$/.test(list)) this.report(el, 'data-sn-options', 'SN401', '`data-sn-options` takes the literal `id` of the list, or nothing: the options inside the element, else the nearest list around it', 0);
+      if (el.tagName === 'select' || (el.tagName === 'input' && !text) || el.tagName === 'template') report(this, el, 'data-sn-options', 'SN102', '`data-sn-options` belongs on a text field with suggestions, or on the element that holds the options (a menu, a list)', 0);
+      else if (list && !/^[A-Za-z][\w-]*$/.test(list)) report(this, el, 'data-sn-options', 'SN401', '`data-sn-options` takes the literal `id` of the list, or nothing: the options inside the element, else the nearest list around it', 0);
       else {
         if (text) {
           setAttr(el, 'role', 'combobox');
@@ -5447,13 +5135,13 @@ export class Compiler {
     if (el.tagName === 'textarea' || el.tagName === 'title') {
       const text = el.childNodes.map((c) => (c as DefaultTreeAdapterMap['textNode']).value ?? '').join('');
       const m = /<template\b[^>]*\bdata-sn-(for|if|else|text)\b|<sn-component\b/.exec(text);
-      if (m) this.report(el, null, 'SN106', `${m[1] ? `a \`<template data-sn-${m[1]}>\`` : '`<sn-component>`'} inside \`<${el.tagName}>\` is text to the HTML parser: it renders nothing`, 0, el.tagName === 'title' ? 'bind the whole title: `data-sn-text` on the `<title>`' : 'bind the whole value: `data-sn-model` or `data-sn-attr="{ value: … }"` on the `<textarea>`');
+      if (m) report(this, el, null, 'SN106', `${m[1] ? `a \`<template data-sn-${m[1]}>\`` : '`<sn-component>`'} inside \`<${el.tagName}>\` is text to the HTML parser: it renders nothing`, 0, el.tagName === 'title' ? 'bind the whole title: `data-sn-text` on the `<title>`' : 'bind the whole value: `data-sn-model` or `data-sn-attr="{ value: … }"` on the `<textarea>`');
     }
 
     for (const n of ['for', 'if', 'else'] as const) {
-      if (has(n) && !isTemplate) this.report(el, `data-sn-${n}`, 'SN102', `\`data-sn-${n}\` must be on a \`<template>\`${n === 'for' ? ' (or on `<html>`: the page once per entry)' : ''}`, 0);
+      if (has(n) && !isTemplate) report(this, el, `data-sn-${n}`, 'SN102', `\`data-sn-${n}\` must be on a \`<template>\`${n === 'for' ? ' (or on `<html>`: the page once per entry)' : ''}`, 0);
     }
-    if (has('key') && !(isTemplate && has('for'))) this.report(el, 'data-sn-key', 'SN102', '`data-sn-key` belongs on a `<template data-sn-for>`', 0);
+    if (has('key') && !(isTemplate && has('for'))) report(this, el, 'data-sn-key', 'SN102', '`data-sn-key` belongs on a `<template data-sn-for>`', 0);
 
     // a layout's `<body>`: first the handlers of the page's tag, in the page's scope
     const page = this.layoutBody.get(el);
@@ -5468,7 +5156,7 @@ export class Compiler {
     if (use && script) {
       const local = `$cm$${use.name.replace(/-/g, '_')}`;
       const exported = this.componentFiles.get(use.name)!.exported;
-      if (exported === null) this.report(use.template, null, 'SN312', `the script of \`<${use.name}>\` (\`${script}\`) exports no class \`${pascalName(use.name)}\` and no default export`, 0, `\`export class ${pascalName(use.name)} extends ${pascalName(use.name)}Component { … }\``);
+      if (exported === null) report(this, use.template, null, 'SN312', `the script of \`<${use.name}>\` (\`${script}\`) exports no class \`${pascalName(use.name)}\` and no default export`, 0, `\`export class ${pascalName(use.name)} extends ${pascalName(use.name)}Component { … }\``);
       const lazy = this.opts.lazyScript?.(script) ?? [];
       this.scripts.set(use.name, { module: script, local, name: exported ?? 'default', ...(lazy.length ? { lazy } : {}) });
       this.features.add('components');
@@ -5481,7 +5169,7 @@ export class Compiler {
       const cmp = this.binding({ k: 'cmp', f: this.fn(code, { el, attr: null, shift: 0 }), d: [...new Set(props.flatMap((l) => l.deps))].sort(), ...(writes.length ? { w: writes } : {}) });
       node.b.push(cmp);
       const file = this.componentFiles.get(use.name)!;
-      if (file.early && !file.earlyDefault) this.report(use.template, null, 'SN312', `the early renderer of \`<${use.name}>\` (\`${file.early}\`) has no default export`, 0, '`export default function (root: Element, props) { … }`: it fills the component\'s root before the page module loads');
+      if (file.early && !file.earlyDefault) report(this, use.template, null, 'SN312', `the early renderer of \`<${use.name}>\` (\`${file.early}\`) has no default export`, 0, '`export default function (root: Element, props) { … }`: it fills the component\'s root before the page module loads');
     }
     // `data-sn-ref="name"`: an element of a component's markup, for its script (`this.refs.name`)
     if (has('ref')) this.ref(el, scope, node);
@@ -5501,8 +5189,8 @@ export class Compiler {
       // an else-if (`<template data-sn-else data-sn-if="q">`): a branch of its own, shown where no branch before it
       // holds and `q` does, so a chain shows one branch at most; `q` is checked where none before it holds
       const elseIf = !empty && has('else');
-      if (elseIf && get('else')) this.report(el, 'data-sn-else', 'SN401', '`data-sn-else` takes no value; an else-if is `<template data-sn-else data-sn-if="…">`', 0);
-      if (elseIf && !prevIf) this.report(el, 'data-sn-else', 'SN102', '`data-sn-else` must be on a `<template>` directly after a `data-sn-if` template, or after a `data-sn-for` (the list\'s empty state)', 0);
+      if (elseIf && get('else')) report(this, el, 'data-sn-else', 'SN401', '`data-sn-else` takes no value; an else-if is `<template data-sn-else data-sn-if="…">`', 0);
+      if (elseIf && !prevIf) report(this, el, 'data-sn-else', 'SN102', '`data-sn-else` must be on a `<template>` directly after a `data-sn-if` template, or after a `data-sn-for` (the list\'s empty state)', 0);
       const prior = elseIf && prevIf ? this.chainOf.get(prevIf.binding) : undefined;
       const r = empty ? this.emptyExpr(el, empty.list, scope) : this.expr(el, 'data-sn-if', prior ? this.guarded(scope, `!(${prior.src})`) : scope, { mode: 'value', cond: true });
       const tid = this.newTemplate();
@@ -5511,7 +5199,7 @@ export class Compiler {
       if (!empty) this.chainOf.set(b, prior
         ? { inner: `(${prior.inner}) || (${r.inner})`, deps: own.deps, src: `(${prior.src}) || (${get('if')})`, elseIf: true }
         : { inner: r.inner, deps: r.deps, src: `(${get('if')})`, elseIf: false });
-      if (r.usesEl) this.report(el, 'data-sn-if', 'SN213', '`$el` in a `data-sn-if`: the condition is marked by comments in the page, so there is no element to read', 0, 'read the element in a binding inside the template, or move the condition onto an element with `data-sn-show`');
+      if (r.usesEl) report(this, el, 'data-sn-if', 'SN213', '`$el` in a `data-sn-if`: the condition is marked by comments in the page, so there is no element to read', 0, 'read the element in a binding inside the template, or move the condition onto an element with `data-sn-show`');
       node.b.push(b);
       if (empty) content = { tid, scope };
       else {
@@ -5522,8 +5210,8 @@ export class Compiler {
         content = { tid, scope: this.guarded(scope, cond) };
       }
     } else if (isTemplate && has('else')) {
-      if (get('else')) this.report(el, 'data-sn-else', 'SN401', '`data-sn-else` takes no value; an else-if is `<template data-sn-else data-sn-if="…">`', 0);
-      if (!prevIf) this.report(el, 'data-sn-else', 'SN102', '`data-sn-else` must be on a `<template>` directly after a `data-sn-if` template, or after a `data-sn-for` (the list\'s empty state)', 0);
+      if (get('else')) report(this, el, 'data-sn-else', 'SN401', '`data-sn-else` takes no value; an else-if is `<template data-sn-else data-sn-if="…">`', 0);
+      if (!prevIf) report(this, el, 'data-sn-else', 'SN102', '`data-sn-else` must be on a `<template>` directly after a `data-sn-if` template, or after a `data-sn-for` (the list\'s empty state)', 0);
       const tid = this.newTemplate();
       // after an else-if: shown where no branch of the chain holds (the binding before it is the else-if's own)
       const chain = prevIf ? this.chainOf.get(prevIf.binding) : undefined;
@@ -5562,7 +5250,7 @@ export class Compiler {
       if (this.diagnostics.length > d0) this.tplDiags.set(content.tid, this.diagnostics.length - d0);
     } else if (isTemplate) {
       if (hasSnDeep((el as P5Template).content)) {
-        this.report(el, null, 'SN102', 'directives inside a `<template>` need `data-sn-for` or `data-sn-if` on it', 0);
+        report(this, el, null, 'SN102', 'directives inside a `<template>` need `data-sn-for` or `data-sn-if` on it', 0);
       }
     } else {
       this.walkChildren(el, {
@@ -5606,13 +5294,13 @@ export class Compiler {
     if (has('class')) source('data-sn-class', () => this.objectBinding(el, node, scope, 'class'));
     if (has('style')) source('data-sn-style', () => this.objectBinding(el, node, scope, 'style'));
     if (has('with') && !use) {
-      if (!el.tagName.includes('-')) this.report(el, 'data-sn-with', 'SN102', '`data-sn-with` is for custom elements only; use `data-sn-attr`', 0);
+      if (!el.tagName.includes('-')) report(this, el, 'data-sn-with', 'SN102', '`data-sn-with` is for custom elements only; use `data-sn-attr`', 0);
       else this.objectBinding(el, node, scope, 'prop');
     }
     if (has('model') && use) this.componentModel(use, node, scope);
     // with `data-sn-debounce` and no action, the model writes once the field pauses (below)
     else if (has('model')) this.model(el, node, scope, get('persist'), (duration(get('model-debounce') ?? '', 'ms') ?? 0) > 0);
-    else if (has('persist') && !has('state')) this.report(el, 'data-sn-persist', 'SN102', '`data-sn-persist` needs `data-sn-model` or `data-sn-state` on the same element', 0);
+    else if (has('persist') && !has('state')) report(this, el, 'data-sn-persist', 'SN102', '`data-sn-persist` needs `data-sn-model` or `data-sn-state` on the same element', 0);
     // a component that emits `change`, used without a model: its root marks a `change` from inside it as its own
     // (`snOwned`), so the model of a component around it does not take it as it bubbles on. Not one a handler on
     // this tag emits, nor the caller's slot content (`emitAt`): that is the caller's (docs/components.md, Custom inputs)
@@ -5627,9 +5315,9 @@ export class Compiler {
     // history entry); a handler waits by `data-sn-debounce-<event>`
     if (has('model-debounce')) {
       const ms = duration(get('model-debounce')!, 'ms'), modelB = !use ? node.b.find((b) => b.k === 'model') : undefined;
-      if (ms === null) this.report(el, 'data-sn-model-debounce', 'SN401', `\`data-sn-model-debounce\` takes ${DURATION}, or milliseconds (\`300\`)`, 0);
+      if (ms === null) report(this, el, 'data-sn-model-debounce', 'SN401', `\`data-sn-model-debounce\` takes ${DURATION}, or milliseconds (\`300\`)`, 0);
       else if (use) { /* a component's tag: reported with its other attributes, `cannot be on a component's tag` */ }
-      else if (!modelB) this.report(el, 'data-sn-model-debounce', 'SN102', '`data-sn-model-debounce` needs `data-sn-model` on the same element', 0);
+      else if (!modelB) report(this, el, 'data-sn-model-debounce', 'SN102', '`data-sn-model-debounce` needs `data-sn-model` on the same element', 0);
       else if (ms > 0) { modelB.ms = ms; this.features.add('debounce'); }
     }
     if (!methods.length && !isCall && has('debounce')) {
@@ -5640,7 +5328,7 @@ export class Compiler {
         ...(has('model') && !has('model-debounce') ? [`the model with \`data-sn-model-debounce="${ms}"\``] : []),
         ...(events.length ? [`${events.length > 1 ? 'the handlers' : 'the handler'} with ${events.map((e) => `\`data-sn-debounce-${e}="${ms}"\``).join(', ')}`] : []),
       ];
-      this.report(el, 'data-sn-debounce', 'SN102', parts.length
+      report(this, el, 'data-sn-debounce', 'SN102', parts.length
         ? `\`data-sn-debounce\` delays an action's trigger, and this element has none; delay ${parts.join(', and ')}`
         : '`data-sn-debounce` needs an action on the same element: a method attribute (`data-sn-post`, `-put`, …) or `data-sn-call`; a model waits with `data-sn-model-debounce`, a handler with `data-sn-debounce-<event>`', 0);
     }
@@ -5648,8 +5336,8 @@ export class Compiler {
     for (const a of sn) {
       if (!a.name.startsWith('data-sn-debounce-')) continue;
       const event = a.name.slice('data-sn-debounce-'.length);
-      if (duration(a.value, 'ms') === null) this.report(el, a.name, 'SN401', `\`${a.name}\` takes ${DURATION}, or milliseconds (\`300\`)`, 0);
-      if (!has(`on-${event}`)) this.report(el, a.name, 'SN102', `\`${a.name}\` needs a \`data-sn-on-${event}\` handler on the same element`, 0);
+      if (duration(a.value, 'ms') === null) report(this, el, a.name, 'SN401', `\`${a.name}\` takes ${DURATION}, or milliseconds (\`300\`)`, 0);
+      if (!has(`on-${event}`)) report(this, el, a.name, 'SN102', `\`${a.name}\` needs a \`data-sn-on-${event}\` handler on the same element`, 0);
     }
     for (const a of sn) {
       if (!a.name.startsWith('data-sn-on-')) continue;
@@ -5661,23 +5349,23 @@ export class Compiler {
       if (filter) this.features.add('keys');
       // sinter's events before the `sn-` prefix: a component that emits one of these names keeps it
       if (UNPREFIXED[event] && !use?.emits?.some((m) => m.name === event)) {
-        this.report(el, a.name, 'SN101', `\`${a.name}\` is renamed to \`data-sn-on-${UNPREFIXED[event]}\`, as sinter's events are all \`sn-…\``, 0);
+        report(this, el, a.name, 'SN101', `\`${a.name}\` is renamed to \`data-sn-on-${UNPREFIXED[event]}\`, as sinter's events are all \`sn-…\``, 0);
         continue;
       }
       // `sn-navigate`: sinter's, for every navigation while the element is on the page (navigate.ts finds the
       // element by this mark, which stays in the HTML)
       if (event === 'sn-navigate') { this.features.add('navigate'); setAttr(el, 'data-sn-navigate', ''); }
       if (!kf && !/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(event)) {
-        this.report(el, a.name, 'SN101', `event names are lowercase kebab-case: \`${a.name}\``, 0);
+        report(this, el, a.name, 'SN101', `event names are lowercase kebab-case: \`${a.name}\``, 0);
         continue;
       }
       // a layout's tag: the page's `<body>` handlers, for DOM events and sinter's own
       if (use?.layout && !kf && !DOM_EVENTS.has(event) && !SINTER_EVENTS.includes(event)) {
-        this.report(el, a.name, 'SN315', `\`${event}\` is not an event the page's \`<body>\` hears: a layout's tag takes handlers for DOM events and sinter's \`sn-error\` and \`sn-dismiss\`.${didYouMean(event, [...SINTER_EVENTS, ...DOM_EVENTS])}`, 0,
+        report(this, el, a.name, 'SN315', `\`${event}\` is not an event the page's \`<body>\` hears: a layout's tag takes handlers for DOM events and sinter's \`sn-error\` and \`sn-dismiss\`.${didYouMean(event, [...SINTER_EVENTS, ...DOM_EVENTS])}`, 0,
           'a component tells the page with an event it declares: `data-sn-emits="{ \'delete-start\': Item }"` on its template, `emit(\'delete-start\', item)` in it, and the page handles it on the component\'s tag (`<item-row data-sn-on-delete-start="…">`) or an element around it, in the page\'s content');
       } else if (use && !use.layout && !kf && use.emits && !DOM_EVENTS.has(event) && !use.emits.some((m) => m.name === event)) {
         const names = use.emits.map((m) => m.name);
-        this.report(el, a.name, 'SN315', `\`<${use.name}>\` does not emit \`${event}\`; ${names.length ? `it declares ${names.map((x) => `\`${x}\``).join(', ')}` : 'it declares no events'}.${didYouMean(event, names)}`, 0);
+        report(this, el, a.name, 'SN315', `\`<${use.name}>\` does not emit \`${event}\`; ${names.length ? `it declares ${names.map((x) => `\`${x}\``).join(', ')}` : 'it declares no events'}.${didYouMean(event, names)}`, 0);
       }
       // `$url` writes on `input` or `change`: a keystroke replaces (location.ts), but on a checkbox, radio or select it
       // is a choice, a new history entry (4), decided here, so it holds for untrusted events too (Playwright's
@@ -5692,12 +5380,12 @@ export class Compiler {
       if (r.ok) node.b.push(this.binding({ k: 'on', n: kf ? kf[1]! : event, f: this.fn(r.code), w: r.writes, ...filter, ...(ms > 0 ? { ms } : {}) }));
     }
 
-    if (methods.length > 1) this.report(el, `data-sn-${methods[1]}`, 'SN102', 'an element can have only one method attribute', 0);
-    if (methods.length && isCall) this.report(el, 'data-sn-call', 'SN102', 'an element has one action: a method attribute or `data-sn-call`, not both', 0);
+    if (methods.length > 1) report(this, el, `data-sn-${methods[1]}`, 'SN102', 'an element can have only one method attribute', 0);
+    if (methods.length && isCall) report(this, el, 'data-sn-call', 'SN102', 'an element has one action: a method attribute or `data-sn-call`, not both', 0);
     if (methods.length) this.action(el, node, scope, methods[0]!, get, !!ctx.form || el.attrs.some((x) => x.name === 'form'));
     else if (isCall) this.action(el, node, scope, 'call', get);
     // a retired action (`data-sn-get`) has its own SN101: its options asking for an action would contradict it
-    else if (!has('get')) for (const n of ACTION_ONLY) if (has(n) && n !== 'debounce') this.report(el, `data-sn-${n}`, 'SN102', `\`data-sn-${n}\` needs an action on the same element: a method attribute (\`data-sn-post\`, \`-put\`, …) or \`data-sn-call\``, 0);
+    else if (!has('get')) for (const n of ACTION_ONLY) if (has(n) && n !== 'debounce') report(this, el, `data-sn-${n}`, 'SN102', `\`data-sn-${n}\` needs an action on the same element: a method attribute (\`data-sn-post\`, \`-put\`, …) or \`data-sn-call\``, 0);
   }
 
   /**
@@ -5710,14 +5398,14 @@ export class Compiler {
   componentModel(use: Use, node: NodeDef, scope: Scope) {
     const host = use.host;
     const src = attr(host, 'data-sn-model')!;
-    const r = analyze(src, scope, this.page, { mode: 'value', report: this.reporter(host, 'data-sn-model') });
+    const r = analyze(src, scope, this.page, { mode: 'value', report: reporter(this, host, 'data-sn-model') });
     if (!r.ok) return;
-    if (r.resource) { this.report(host, 'data-sn-model', 'SN205', `\`data-sn-model\` cannot write to resource \`${r.resource}\`; copy the item into state with structuredClone()`, 0); return; }
+    if (r.resource) { report(this, host, 'data-sn-model', 'SN205', `\`data-sn-model\` cannot write to resource \`${r.resource}\`; copy the item into state with structuredClone()`, 0); return; }
     const url = r.path?.[0] === '$url';
-    if (!r.path || !((r.path[0]!.startsWith('$s') || url) && r.path.length >= 2)) { this.report(host, 'data-sn-model', 'SN203', '`data-sn-model` takes a state path or a URL parameter such as `q` or `$url.q`', 0); return; }
-    if (url && attr(host, 'data-sn-persist') !== undefined) this.report(host, 'data-sn-persist', 'SN102', '`data-sn-persist` on a `$url` model: the URL already keeps this value', 0);
+    if (!r.path || !((r.path[0]!.startsWith('$s') || url) && r.path.length >= 2)) { report(this, host, 'data-sn-model', 'SN203', '`data-sn-model` takes a state path or a URL parameter such as `q` or `$url.q`', 0); return; }
+    if (url && attr(host, 'data-sn-persist') !== undefined) report(this, host, 'data-sn-persist', 'SN102', '`data-sn-persist` on a `$url` model: the URL already keeps this value', 0);
     else if (attr(host, 'data-sn-persist') !== undefined) {
-      this.report(host, 'data-sn-persist', 'SN102', '`data-sn-persist` on a component: persist the state the model writes instead (`data-sn-persist` on its `data-sn-state`)', 0);
+      report(this, host, 'data-sn-persist', 'SN102', '`data-sn-persist` on a component: persist the state the model writes instead (`data-sn-persist` on its `data-sn-state`)', 0);
     }
     // a component's change pushes a history entry, as a select's does
     const h = this.expr(host, 'data-sn-model', scope, { mode: 'handler', magic: ['$event'], urlKind: 4 }, `${src} = $event.detail`);
@@ -5785,7 +5473,7 @@ export class Compiler {
    * after reporting what is wrong.
    */
   keyFilter(el: P5Element, attrName: string, spec: string): { q: string; m?: number } | null {
-    const fail = (message: string) => { this.report(el, attrName, 'SN101', message, 0); return null; };
+    const fail = (message: string) => { report(this, el, attrName, 'SN101', message, 0); return null; };
     const tokens = spec.split('-'), key = tokens.pop()!;
     const keyNames = [...Object.keys(NAMED_KEYS), ...Object.keys(CHAR_KEYS)];
     const hint = (t: string, names: string[]) => (KEY_ALIASES[t] ? ` Did you mean \`${KEY_ALIASES[t]}\`?` : didYouMean(t, names));
@@ -5838,7 +5526,7 @@ export class Compiler {
     for (const [key, x] of found) {
       if (!x) continue;
       const where = key ? `\`${key}\` in \`${attrName}\`` : `\`${attrName}\``;
-      this.report(el, attrName, 'SN507', `${where} is too complex for markup: ${x.message}. Move the logic into a helper (pure, \`x = fn(…)\`) or an action`, 0,
+      report(this, el, attrName, 'SN507', `${where} is too complex for markup: ${x.message}. Move the logic into a helper (pure, \`x = fn(…)\`) or an action`, 0,
         'markup holds filters, conditions, single assignments and short calls; limits: sinter({ complexity: { … } })');
       if (c.level === 'error') this.diagnostics[this.diagnostics.length - 1]!.severity = 'error';
     }
@@ -5847,7 +5535,7 @@ export class Compiler {
   position(el: P5Element): string {
     const o = this.origins.get(el);
     if (!o || !el.sourceCodeLocation) return this.opts.file;
-    const { line, col } = this.lineCol(o.src, el.sourceCodeLocation.startOffset);
+    const { line, col } = lineColOf(this, o.src, el.sourceCodeLocation.startOffset);
     return `${o.file}:${line}:${col}`;
   }
 
@@ -5915,7 +5603,7 @@ export class Compiler {
   placeOf(site: Site | null | undefined): string | null {
     const o = site && this.origins.get(site.el);
     if (!site || !o || !site.el.sourceCodeLocation) return null;
-    const { line, col } = this.lineCol(o.src, this.valueOffset(site.el, site.attr) + site.shift);
+    const { line, col } = lineColOf(this, o.src, valueOffset(this, site.el, site.attr) + site.shift);
     return `${o.file}:${line}:${col}`;
   }
 
@@ -5942,7 +5630,7 @@ export class Compiler {
     for (const i of fs) {
       const site = i == null ? null : this.callAt.get(i), o2 = site && this.origins.get(site.el);
       if (!site || !o2 || !site.el.sourceCodeLocation || i! in at) continue;
-      const { line, col } = this.lineCol(o2.src, this.valueOffset(site.el, site.attr) + site.shift);
+      const { line, col } = lineColOf(this, o2.src, valueOffset(this, site.el, site.attr) + site.shift);
       at[i!] = `${o2.file}:${line}:${col}`;
     }
     if (Object.keys(at).length) o.at = at;
@@ -5958,7 +5646,7 @@ export class Compiler {
       const o = site && this.origins.get(site.el);
       if (!site || !o || !site.el.sourceCodeLocation) return null;
       content[o.file] ??= o.src;
-      return { file: o.file, ...this.lineCol(o.src, this.valueOffset(site.el, site.attr) + site.shift) };
+      return { file: o.file, ...lineColOf(this, o.src, valueOffset(this, site.el, site.attr) + site.shift) };
     };
     const at = (code: string): FnSource | null => {
       const i = this.fnIndex.get(code), site = sites?.get(code) ?? (i === undefined ? null : this.fnAt[i]);
@@ -5989,7 +5677,7 @@ export class Compiler {
     }
     const a0 = this.page.aliases?.length ?? 0, m0 = this.page.mutated;
     this.page.mutated = new Set();
-    const r = analyze(src, scope, this.page, { ...o, report: this.reporter(el, attrName, shift) });
+    const r = analyze(src, scope, this.page, { ...o, report: reporter(this, el, attrName, shift) });
     // what this expression changes as a whole (a method, `Object.assign`), for SN205 through state (`resourceWrites`)
     const mine = this.page.mutated;
     if (mine.size) { if (!this.mutatedAt.has(el)) this.mutatedAt.set(el, new Map()); this.mutatedAt.get(el)!.set(attrName, mine); }
@@ -6025,7 +5713,7 @@ export class Compiler {
     if (r.ok) { if (!this.codeAt.has(r.code)) this.codeAt.set(r.code, this.at); return r; }
     // a list that reads names of its own template (its `data-sn-let`), which its empty state does not have
     if (analyze(list, scope, this.page, { mode: 'value', report: () => {} }).ok === false && this.diagnostics.every((d) => d.severity !== 'error')) {
-      this.report(el, null, 'SN102', 'this list\'s empty state cannot read the list here: it reads a name of its own `<template data-sn-for>` (a `data-sn-let` on it)', 0, 'move the `data-sn-let` onto an element around the list and its `data-sn-else`');
+      report(this, el, null, 'SN102', 'this list\'s empty state cannot read the list here: it reads a name of its own `<template data-sn-for>` (a `data-sn-let` on it)', 0, 'move the `data-sn-let` onto an element around the list and its `data-sn-else`');
     }
     return analyze('false', scope, this.page, { mode: 'value', report: () => {} });
   }
@@ -6039,10 +5727,10 @@ export class Compiler {
     const name = attr(el, 'data-sn-ref') ?? '';
     const use = scope.component?.id !== undefined ? this.useById.get(scope.component.id) : undefined;
     if (!use || this.useOf.get(el) === use) {
-      this.report(el, 'data-sn-ref', 'SN102', use ? '`data-sn-ref` on a component\'s root: the script has it as `this.root`' : '`data-sn-ref` names an element of a component\'s markup for its script', 0);
+      report(this, el, 'data-sn-ref', 'SN102', use ? '`data-sn-ref` on a component\'s root: the script has it as `this.root`' : '`data-sn-ref` names an element of a component\'s markup for its script', 0);
       return;
     }
-    if (!IDENT.test(name)) { this.report(el, 'data-sn-ref', 'SN401', '`data-sn-ref` takes a name, as the script reads it: `this.refs.canvas`', 0); return; }
+    if (!IDENT.test(name)) { report(this, el, 'data-sn-ref', 'SN401', '`data-sn-ref` takes a name, as the script reads it: `this.refs.canvas`', 0); return; }
     if (use.sid === undefined || !this.componentFiles.get(use.name)?.script) return;
     // `r`: set at mount, also inside a closed dialog (the element is there already)
     node.b.push(this.binding({ k: 'cmp', f: this.fn(`($) => [$.$s${use.sid}, ${JSON.stringify(name)}]`, { el, attr: 'data-sn-ref', shift: 0 }), r: 1 }));
@@ -6056,9 +5744,9 @@ export class Compiler {
     for (const part of text.split(',')) {
       const spec = part.trim(), offset = at + part.indexOf(spec);
       at += part.length + 1;
-      if (!spec) { this.report(el, name, 'SN401', `\`${name}\` takes the lazy packages to load, separated by commas: \`${name}="openpgp"\``, 0); continue; }
+      if (!spec) { report(this, el, name, 'SN401', `\`${name}\` takes the lazy packages to load, separated by commas: \`${name}="openpgp"\``, 0); continue; }
       if (list !== true && !list.some((p) => spec === p || spec.startsWith(p + '/'))) {
-        this.report(el, name, 'SN324', `\`${spec}\` is not a lazy package: \`${name}\` names packages of \`sinter({ lazy })\`${list.length ? ` (${list.map((p) => `\`${p}\``).join(', ')})` : ', which lists none'}${didYouMean(spec, [...list]) ? '.' + didYouMean(spec, [...list]) : ''}`, offset);
+        report(this, el, name, 'SN324', `\`${spec}\` is not a lazy package: \`${name}\` names packages of \`sinter({ lazy })\`${list.length ? ` (${list.map((p) => `\`${p}\``).join(', ')})` : ', which lists none'}${didYouMean(spec, [...list]) ? '.' + didYouMean(spec, [...list]) : ''}`, offset);
         continue;
       }
       out.push(spec);
@@ -6136,7 +5824,7 @@ export class Compiler {
       const bad = names.find((x) => x.startsWith('!'));
       if (!names.length || bad) {
         const item = c.text;
-        this.report(c.el, c.attr, 'SN317', bad ? `\`${item}\` holds rows of \`${bad.slice(1)}()\`, which takes more than one resource, so they have no single source`
+        report(this, c.el, c.attr, 'SN317', bad ? `\`${item}\` holds rows of \`${bad.slice(1)}()\`, which takes more than one resource, so they have no single source`
           : `\`${item}\` has no source: no handler on this page assigns it an item of a resource, so \`${c.fn}()\` cannot know which resource to change`, c.shift + c.offset,
           'assign it from a row (`sel = m` with `m in messages`), or keep the key in state and derive the row with `data-sn-let`', true);
         resolved.set(JSON.stringify(c.src), []);
@@ -6179,20 +5867,20 @@ export class Compiler {
     try {
       obj = parseExpression(src) as typeof obj;
     } catch (e) {
-      this.report(el, 'data-sn-let', 'SN401', (e as Error).message.replace(/ \(\d+:\d+\)$/, ''), (e as { pos?: number }).pos ?? 0);
+      report(this, el, 'data-sn-let', 'SN401', (e as Error).message.replace(/ \(\d+:\d+\)$/, ''), (e as { pos?: number }).pos ?? 0);
       return scope;
     }
     if (obj.type !== 'ObjectExpression') {
-      this.report(el, 'data-sn-let', 'SN401', '`data-sn-let` takes an object literal: `{ name: expression, … }`', 0);
+      report(this, el, 'data-sn-let', 'SN401', '`data-sn-let` takes an object literal: `{ name: expression, … }`', 0);
       return scope;
     }
     for (const p of obj.properties!) {
       if (p.type !== 'Property' || p.computed || p.shorthand || p.key.type !== 'Identifier' || p.kind !== 'init' || p.method) {
-        this.report(el, 'data-sn-let', 'SN401', '`data-sn-let` entries are `name: expression`', p.start);
+        report(this, el, 'data-sn-let', 'SN401', '`data-sn-let` entries are `name: expression`', p.start);
         continue;
       }
       const name = p.key.name;
-      if (name.startsWith('$')) { this.report(el, 'data-sn-let', 'SN401', 'names starting with `$` are reserved', p.key.start); continue; }
+      if (name.startsWith('$')) { report(this, el, 'data-sn-let', 'SN401', 'names starting with `$` are reserved', p.key.start); continue; }
       if (!this.checkNames(el, 'data-sn-let', scope, [name], p.key.start)) continue;
       const v = p.value as import('acorn').Expression & { start: number; end: number };
       const r = this.expr(el, 'data-sn-let', scope, { mode: 'value', waits: true }, src.slice(v.start, v.end), v.start);
@@ -6258,7 +5946,7 @@ export class Compiler {
       const isLet = (scope.lets ?? []).some((l) => l.name === n && !(l.prop && attrName === 'data-sn-state'));
       const other = attrName === 'data-sn-let' && (scope.loops.some((l) => l.name === n) || scope.states.some((s) => s.names.has(n)));
       if (isLet || other) {
-        this.report(el, attrName, 'SN209', `\`${n}\` is already defined here${isLet ? ' by `data-sn-let`' : ''}; use another name`, offset);
+        report(this, el, attrName, 'SN209', `\`${n}\` is already defined here${isLet ? ' by `data-sn-let`' : ''}; use another name`, offset);
         ok = false;
       }
     }
@@ -6285,7 +5973,7 @@ export class Compiler {
 
   locOf(el: P5Element, attrName: string | null, shift = 0): CheckLoc {
     const origin = this.origins.get(el) ?? { file: this.opts.file, src: '', chain: [] };
-    const { line, col } = el.sourceCodeLocation ? this.lineCol(origin.src, this.valueOffset(el, attrName) + shift) : { line: 1, col: 1 };
+    const { line, col } = el.sourceCodeLocation ? lineColOf(this, origin.src, valueOffset(this, el, attrName) + shift) : { line: 1, col: 1 };
     return { file: origin.file, line, col, chain: origin.chain };
   }
 
@@ -6347,11 +6035,11 @@ export class Compiler {
    */
   metaBindable(el: P5Element, sn: Array<{ name: string }>): boolean {
     const other = sn.find((a) => a.name !== 'data-sn-attr');
-    if (other) { this.report(el, other.name, 'SN207', `\`<meta>\` takes only \`data-sn-attr="{ content: … }"\`; \`${other.name}\` cannot be on it`, 0); return false; }
+    if (other) { report(this, el, other.name, 'SN207', `\`<meta>\` takes only \`data-sn-attr="{ content: … }"\`; \`${other.name}\` cannot be on it`, 0); return false; }
     const risky = ['http-equiv', 'charset'].find((n) => attr(el, n) !== undefined);
-    if (risky) { this.report(el, 'data-sn-attr', 'SN207', `a \`<meta ${risky}>\` cannot carry bindings: a value from data could redirect the page or change its policy`, 0); return false; }
+    if (risky) { report(this, el, 'data-sn-attr', 'SN207', `a \`<meta ${risky}>\` cannot carry bindings: a value from data could redirect the page or change its policy`, 0); return false; }
     if (!['name', 'property', 'itemprop'].some((n) => attr(el, n) !== undefined)) {
-      this.report(el, 'data-sn-attr', 'SN207', 'a bound `<meta>` names what it is with a literal `name`, `property` or `itemprop`: `<meta name="description" data-sn-attr="{ content: … }">`', 0);
+      report(this, el, 'data-sn-attr', 'SN207', 'a bound `<meta>` names what it is with a literal `name`, `property` or `itemprop`: `<meta name="description" data-sn-attr="{ content: … }">`', 0);
       return false;
     }
     return true;
@@ -6364,32 +6052,32 @@ export class Compiler {
     for (const e of r.entries) {
       const key = e.key.toLowerCase();
       if (el.tagName === 'meta' && key !== 'content') {
-        this.report(el, 'data-sn-attr', 'SN207', `a \`<meta>\` binds only \`content\`; \`${e.key}\` stays as written`, e.offset);
+        report(this, el, 'data-sn-attr', 'SN207', `a \`<meta>\` binds only \`content\`; \`${e.key}\` stays as written`, e.offset);
         continue;
       }
       if (key.startsWith('on')) {
-        this.report(el, 'data-sn-attr', 'SN207', `\`${e.key}\` cannot be bound with \`data-sn-attr\`; use \`data-sn-on-${key.slice(2)}\``, e.offset);
+        report(this, el, 'data-sn-attr', 'SN207', `\`${e.key}\` cannot be bound with \`data-sn-attr\`; use \`data-sn-on-${key.slice(2)}\``, e.offset);
         continue;
       }
-      if (key === 'style') { this.report(el, 'data-sn-attr', 'SN207', '`style` cannot be bound with `data-sn-attr`; use `data-sn-style`', e.offset); continue; }
-      if (key === 'srcdoc') { this.report(el, 'data-sn-attr', 'SN207', '`srcdoc` cannot be bound', e.offset); continue; }
-      if (key.startsWith('data-sn')) { this.report(el, 'data-sn-attr', 'SN207', `\`${e.key}\` cannot be bound`, e.offset); continue; }
+      if (key === 'style') { report(this, el, 'data-sn-attr', 'SN207', '`style` cannot be bound with `data-sn-attr`; use `data-sn-style`', e.offset); continue; }
+      if (key === 'srcdoc') { report(this, el, 'data-sn-attr', 'SN207', '`srcdoc` cannot be bound', e.offset); continue; }
+      if (key.startsWith('data-sn')) { report(this, el, 'data-sn-attr', 'SN207', `\`${e.key}\` cannot be bound`, e.offset); continue; }
       // both would write the control's live state; the model's state is the one source
       if (attr(el, 'data-sn-model') != null && key === (/^(checkbox|radio)$/i.test(attr(el, 'type') ?? '') ? 'checked' : 'value')) {
-        this.report(el, 'data-sn-attr', 'SN102', `\`${key}\` is the control state \`data-sn-model\` writes; set it through the model's state, not \`data-sn-attr\``, e.offset);
+        report(this, el, 'data-sn-attr', 'SN102', `\`${key}\` is the control state \`data-sn-model\` writes; set it through the model's state, not \`data-sn-attr\``, e.offset);
         continue;
       }
       if ((key === 'id' || key === 'name') && !e.literal && !literalPrefix(entryValue(r, e))) {
-        this.report(el, 'data-sn-attr', 'SN503', `\`${key}\` bound from data can shadow globals other scripts read (DOM clobbering)`, e.offset);
+        report(this, el, 'data-sn-attr', 'SN503', `\`${key}\` bound from data can shadow globals other scripts read (DOM clobbering)`, e.offset);
       }
       if (!r.ok) continue;
       if (key === 'src' && el.tagName === 'img') {
         const files = localImages(entryValue(r, e));
-        if (files) this.report(el, 'data-sn-attr', 'SN513', `\`src\` is bound to ${files.length > 1 ? 'local images' : 'a local image'} (${files.map((f) => `\`${f}\``).join(', ')}), which ${files.length > 1 ? 'are' : 'is'} not optimized`, e.offset,
+        if (files) report(this, el, 'data-sn-attr', 'SN513', `\`src\` is bound to ${files.length > 1 ? 'local images' : 'a local image'} (${files.map((f) => `\`${f}\``).join(', ')}), which ${files.length > 1 ? 'are' : 'is'} not optimized`, e.offset,
           `write each image as a static \`<img src>\` (optimized at build time) and choose with \`data-sn-if\` or \`data-sn-show\`: \`<img src="${files[0]}" data-sn-show="…">\``);
       }
       if (key === 'href' && attr(el, 'data-sn-href') !== undefined) {
-        this.report(el, 'data-sn-attr', 'SN102', '`href` is bound by `data-sn-href` on this element: bind it once', e.offset);
+        report(this, el, 'data-sn-attr', 'SN102', '`href` is bound by `data-sn-href` on this element: bind it once', e.offset);
         continue;
       }
       if (key === 'href' && (el.tagName === 'a' || el.tagName === 'area')) { this.hrefs.push({ el, prefixes: hrefPrefixes(entryValue(r, e)), literal: false }); this.boundHrefs.add(el); }
@@ -6409,7 +6097,7 @@ export class Compiler {
     const tag = use?.root.tagName ?? el.tagName;
     // (the tag of a component used inside itself or chosen by `<sn-component>`: its root is a shared definition's, read when it renders)
     if (tag !== 'a' && tag !== 'area' && !(!use && this.componentFile(tag))) {
-      this.report(el, 'data-sn-href', 'SN102', `\`data-sn-href\` is a link's URL, on \`<a>\` or \`<area>\`; \`<${tag}>\` binds its URLs with \`data-sn-attr\``, 0);
+      report(this, el, 'data-sn-href', 'SN102', `\`data-sn-href\` is a link's URL, on \`<a>\` or \`<area>\`; \`<${tag}>\` binds its URLs with \`data-sn-attr\``, 0);
       return;
     }
     const vals: ExprResult[] = [], deps = new Set<string>();
@@ -6461,7 +6149,7 @@ export class Compiler {
     } else {
       // its width at every viewport width (layout.ts), else no wider than its containers allow: at most 3x of that
       const fluid = this.layout?.fluidSizes(el) ?? null;
-      if (!fluid && attr(el, 'sizes') === undefined && this.layout?.autoFitRows) this.report(el, 'data-sn-attr', 'SN514', AUTO_FIT_ROWS, 0, AUTO_FIT_HINT);
+      if (!fluid && attr(el, 'sizes') === undefined && this.layout?.autoFitRows) report(this, el, 'data-sn-attr', 'SN514', AUTO_FIT_ROWS, 0, AUTO_FIT_HINT);
       const bound = fluid ? fluid.max : this.layout?.maxWidth(el) ?? null;
       const ladder = this.opts.images?.widths ?? FLUID_WIDTHS;
       widths = fluid?.constant ? [...new Set(fluid.constant.flatMap((w) => [w, 2 * w, 3 * w]))].sort((a, b) => a - b)
@@ -6537,7 +6225,7 @@ export class Compiler {
     for (const e of r.entries) {
       let key = e.key;
       if (k === 'prop' && ['innerhtml', 'outerhtml', 'srcdoc', 'innertext', 'outertext'].includes(key.toLowerCase())) {
-        this.report(el, name, 'SN207', `\`${key}\` cannot be set with \`data-sn-with\``, e.offset);
+        report(this, el, name, 'SN207', `\`${key}\` cannot be set with \`data-sn-with\``, e.offset);
         continue;
       }
       if (k === 'style' && !key.startsWith('--')) key = key.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());
@@ -6583,38 +6271,38 @@ export class Compiler {
     if (tag === 'select') kind = attr(el, 'multiple') != null ? 'multi' : 'select';
     else if (tag === 'textarea') kind = 'text';
     else if (tag === 'input') {
-      if (type === 'file') { this.report(el, 'data-sn-model', 'SN104', '`data-sn-model` does not support `type="file"`; submit the form instead', 0); return; }
+      if (type === 'file') { report(this, el, 'data-sn-model', 'SN104', '`data-sn-model` does not support `type="file"`; submit the form instead', 0); return; }
       kind = type === 'number' || type === 'range' ? 'number' : type === 'checkbox' ? 'checkbox' : type === 'radio' ? 'radio' : 'text';
     } else if (tag.includes('-')) kind = 'text';
-    else { this.report(el, 'data-sn-model', 'SN102', '`data-sn-model` must be on `<input>`, `<select>` or `<textarea>`', 0); return; }
+    else { report(this, el, 'data-sn-model', 'SN102', '`data-sn-model` must be on `<input>`, `<select>` or `<textarea>`', 0); return; }
     // controls other than text fields: the models module
     if (kind != 'text') this.features.add('models');
     const url = attr(el, 'data-sn-model')!.trim().startsWith('$url');
     if (persist !== undefined && url) {
-      this.report(el, 'data-sn-persist', 'SN102', '`data-sn-persist` on a `$url` model: the URL already keeps this value', 0);
+      report(this, el, 'data-sn-persist', 'SN102', '`data-sn-persist` on a `$url` model: the URL already keeps this value', 0);
       persist = undefined;
     }
     if (persist !== undefined) {
       const ac = (attr(el, 'autocomplete') ?? '').toLowerCase().trim();
       if (type === 'password' || SECRET_AUTOCOMPLETE.test(ac)) {
-        this.report(el, 'data-sn-persist', 'SN207', '`data-sn-persist` is refused on password, one-time-code and payment fields', 0);
+        report(this, el, 'data-sn-persist', 'SN207', '`data-sn-persist` is refused on password, one-time-code and payment fields', 0);
         persist = undefined;
       } else this.features.add('persist');
     }
     const r = this.expr(el, 'data-sn-model', scope, { mode: 'value' });
     if (!r.ok) return;
     if (r.resource) {
-      this.report(el, 'data-sn-model', 'SN205', `\`data-sn-model\` cannot write to resource \`${r.resource}\`; copy the item into state with structuredClone()`, 0);
+      report(this, el, 'data-sn-model', 'SN205', `\`data-sn-model\` cannot write to resource \`${r.resource}\`; copy the item into state with structuredClone()`, 0);
       return;
     }
     if (!r.path || !((r.path[0]!.startsWith('$s') || r.path[0] === '$url') && r.path.length >= 2)) {
-      this.report(el, 'data-sn-model', 'SN203', '`data-sn-model` takes a state path or a URL parameter such as `q` or `$url.q`', 0);
+      report(this, el, 'data-sn-model', 'SN203', '`data-sn-model` takes a state path or a URL parameter such as `q` or `$url.q`', 0);
       return;
     }
     let setter: number;
     if (r.path[0] === '$url') {
       // a `<select multiple>` or a checkbox with a `value` binds a list: decided here, at build time
-      this.urlBinds.push({ name: r.path[1]!, array: kind == 'multi' || (kind == 'checkbox' && attr(el, 'value') != null), report: (m) => this.report(el, 'data-sn-model', 'SN210', m, 0) });
+      this.urlBinds.push({ name: r.path[1]!, array: kind == 'multi' || (kind == 'checkbox' && attr(el, 'value') != null), report: (m) => report(this, el, 'data-sn-model', 'SN210', m, 0) });
       // through the handler analysis: a path parameter or `$url.a.b` is refused as in a handler; typing
       // in a text field commits at each pause, a number field's burst of steps pushes once at its pause,
       // any other control pushes a history entry (location.ts: 2 typing, 3 burst, 4 push); a debounced model writes
@@ -6645,20 +6333,20 @@ export class Compiler {
     const outer = scope;
     if (whenText?.trim()) scope = this.guarded(scope, `(${whenText})`);
     // arguments and body are taken when the trigger fires, so they see its event
-    const call = method === 'call' ? this.callExpr(el, 'data-sn-call', scope, undefined, ['$event']) : null;
-    if (method === 'call' && get('body') !== undefined) this.report(el, 'data-sn-body', 'SN102', '`data-sn-body` belongs to a method attribute; a call takes its arguments in `data-sn-call`', 0);
+    const call = method === 'call' ? callExpr(this, el, 'data-sn-call', scope, undefined, ['$event']) : null;
+    if (method === 'call' && get('body') !== undefined) report(this, el, 'data-sn-body', 'SN102', '`data-sn-body` belongs to a method attribute; a call takes its arguments in `data-sn-call`', 0);
     const reads: Read[] = [];
     const url = method === 'call' ? [] : this.urlTemplate(el, `data-sn-${method}`, scope, {}, undefined, reads);
     const urlPath = this.lastPath;
     const tag = this.hostUse.get(el)?.root.tagName ?? el.tagName;
     const isForm = tag === 'form';
     const trigger = get('trigger') ?? (isForm ? 'submit' : FORM_CONTROLS.has(tag) ? 'change' : 'click');
-    if (!/^[a-z][a-z0-9-]*$/.test(trigger)) this.report(el, 'data-sn-trigger', 'SN401', '`data-sn-trigger` takes a DOM event name', 0);
+    if (!/^[a-z][a-z0-9-]*$/.test(trigger)) report(this, el, 'data-sn-trigger', 'SN401', '`data-sn-trigger` takes a DOM event name', 0);
     const debounce = get('debounce') !== undefined ? duration(get('debounce')!, 'ms') ?? -1 : 0;
-    if (debounce < 0) this.report(el, 'data-sn-debounce', 'SN401', `\`data-sn-debounce\` takes ${DURATION}, or milliseconds (\`300\`)`, 0);
+    if (debounce < 0) report(this, el, 'data-sn-debounce', 'SN401', `\`data-sn-debounce\` takes ${DURATION}, or milliseconds (\`300\`)`, 0);
     let concurrency = (get('concurrency') ?? (isForm ? 'block' : 'queue')) as ActionDef['concurrency'];
     if (!['block', 'queue', 'latest'].includes(concurrency)) {
-      this.report(el, 'data-sn-concurrency', 'SN401', '`data-sn-concurrency` is `block`, `queue` or `latest`', 0);
+      report(this, el, 'data-sn-concurrency', 'SN401', '`data-sn-concurrency` is `block`, `queue` or `latest`', 0);
       concurrency = 'queue';
     }
     const fnOf = (n: string, o: Omit<ExprOptions, 'report'>, type?: Parameters<Compiler['typeLast']>[0], sc = scope) => {
@@ -6686,13 +6374,13 @@ export class Compiler {
     const catch_ = fnOf('catch', { mode: 'handler', magic: ['$event', '$error'], ...onTag }, undefined, outer);
     const confirm = fnOf('confirm', { mode: 'value', magic: ['$event'] });
     const encoding = get('encoding');
-    if (encoding !== undefined && encoding !== 'form') this.report(el, 'data-sn-encoding', 'SN401', '`data-sn-encoding` takes `form`; a body is sent as JSON without the attribute', 0);
-    if (encoding !== undefined && method === 'call') this.report(el, 'data-sn-encoding', 'SN102', '`data-sn-encoding` belongs to a method attribute; a call sends its own requests', 0);
+    if (encoding !== undefined && encoding !== 'form') report(this, el, 'data-sn-encoding', 'SN401', '`data-sn-encoding` takes `form`; a body is sent as JSON without the attribute', 0);
+    if (encoding !== undefined && method === 'call') report(this, el, 'data-sn-encoding', 'SN102', '`data-sn-encoding` belongs to a method attribute; a call sends its own requests', 0);
     const applyAttr = get('write-through');
-    if (applyAttr !== undefined && applyAttr.trim() !== 'off') this.report(el, 'data-sn-write-through', 'SN401', '`data-sn-write-through` takes `off`; write-through is on without the attribute', 0);
-    if (applyAttr !== undefined && method === 'call') this.report(el, 'data-sn-write-through', 'SN102', '`data-sn-write-through` belongs to a method attribute (`data-sn-post`, `-put`, `-patch`, `-delete`): a call has no write-through', 0);
+    if (applyAttr !== undefined && applyAttr.trim() !== 'off') report(this, el, 'data-sn-write-through', 'SN401', '`data-sn-write-through` takes `off`; write-through is on without the attribute', 0);
+    if (applyAttr !== undefined && method === 'call') report(this, el, 'data-sn-write-through', 'SN102', '`data-sn-write-through` belongs to a method attribute (`data-sn-post`, `-put`, `-patch`, `-delete`): a call has no write-through', 0);
     const retryAttr = get('retry')?.trim();
-    if (retryAttr === '') this.report(el, 'data-sn-retry', 'SN401', '`data-sn-retry` takes the name of a retry policy from `configure({ retry })`, e.g. `data-sn-retry="drafts"`', 0);
+    if (retryAttr === '') report(this, el, 'data-sn-retry', 'SN401', '`data-sn-retry` takes the name of a retry policy from `configure({ retry })`, e.g. `data-sn-retry="drafts"`', 0);
     const ap = method !== 'call' && applyAttr === undefined ? this.applyDef(reads, typed) : null;
     if (ap) {
       this.features.add('write-through');
@@ -6826,11 +6514,11 @@ export class Compiler {
           : value && value.type === 'Identifier' && value.name === '$result' ? '' : null;
         const entry = resultPath != null ? ap.rs?.find((e) => e.p === resultPath && !e.a) : undefined;
         if (r && entry && r.sch === entry.s && fn === 'merge' && (r.key || ap.tg.some((t) => t.r === name && t.s === entry.s))) {
-          this.report(el, 'data-sn-then', 'SN510', `\`merge(${itemText}, $result${resultPath ? '.' + resultPath : ''})\` is what write-through does: ${op} is \`${entry.s}\`, which \`${name}\` holds; ${fix}`, n.start);
+          report(this, el, 'data-sn-then', 'SN510', `\`merge(${itemText}, $result${resultPath ? '.' + resultPath : ''})\` is what write-through does: ${op} is \`${entry.s}\`, which \`${name}\` holds; ${fix}`, n.start);
         } else if (r && entry && r.sch === entry.s && fn === 'upsert' && r.key && sameUrl(name)) {
-          this.report(el, 'data-sn-then', 'SN510', `\`upsert(${name}, $result${resultPath ? '.' + resultPath : ''})\` is what write-through does: a POST to \`${name}\`'s URL inserts ${op}'s \`${entry.s}\`; ${fix}`, n.start);
+          report(this, el, 'data-sn-then', 'SN510', `\`upsert(${name}, $result${resultPath ? '.' + resultPath : ''})\` is what write-through does: a POST to \`${name}\`'s URL inserts ${op}'s \`${entry.s}\`; ${fix}`, n.start);
         } else if (r && fn === 'remove' && method === 'delete' && value?.type === 'Identifier' && ap.tg.some((t) => t.r === name && t.v === (value as acorn.Identifier).name && !t.p) && rowUrl(name)) {
-          this.report(el, 'data-sn-then', 'SN510', `\`remove(${(value as acorn.Identifier).name})\` is what write-through does: a DELETE of a row's URL removes the row; ${fix}`, n.start);
+          report(this, el, 'data-sn-then', 'SN510', `\`remove(${(value as acorn.Identifier).name})\` is what write-through does: a DELETE of a row's URL removes the row; ${fix}`, n.start);
         }
       }
       for (const k of Object.keys(n)) {
@@ -6845,7 +6533,7 @@ export class Compiler {
   forTemplate(el: P5Element, node: NodeDef, scope: Scope, value: string, keySrc: string | undefined): { tid: number; scope: Scope } | null {
     const m = /^\s*(?:\(\s*([A-Za-z_][\w]*)\s*,\s*([A-Za-z_][\w]*)\s*\)|([A-Za-z_][\w]*))\s+in\s+/.exec(value);
     if (!m) {
-      this.report(el, 'data-sn-for', 'SN401', '`data-sn-for` takes `item in list` or `(item, i) in list`', 0);
+      report(this, el, 'data-sn-for', 'SN401', '`data-sn-for` takes `item in list` or `(item, i) in list`', 0);
       // for editor completion: an empty list at the value's end, in the template's scope (the lists it could repeat over)
       if (this.checking) this.checkExpr(this.recordExpr(el, 'data-sn-for', scope, { mode: 'value' }, '', value.length)).broken = true;
       return null;
@@ -6900,7 +6588,7 @@ export class Compiler {
     }
     // a plain list path changes the rows only through its structure or replaced elements (`#`), not element fields
     const deps = alias && list.deps.length == 1 && list.deps[0] == list.path!.join('.') ? [list.deps[0] + '.#'] : list.deps;
-    if (list.usesEl) this.report(el, 'data-sn-for', 'SN213', '`$el` in a `data-sn-for`: the list is marked by comments in the page, so there is no element to read', 0, 'read the element in a binding inside a row');
+    if (list.usesEl) report(this, el, 'data-sn-for', 'SN213', '`$el` in a `data-sn-for`: the list is marked by comments in the page, so there is no element to read', 0, 'read the element in a binding inside a row');
     node.b.push(this.binding({ k: 'for', f: this.fn(list.code), d: deps, x: tid, ...usesEl(list) }));
     return { tid, scope: inner };
   }
@@ -6914,7 +6602,7 @@ export class Compiler {
     const parts: UrlTemplate = [];
     // `file:` reads a file at build time: a resource's source, never a request
     if (!link && isFileSource(value)) {
-      this.report(el, attrName, 'SN332', `\`file:\` is a source for \`<sn-resource src>\`: a file of the project, read at build time. ${el.tagName === 'sn-sync' ? 'A stream' : 'An action'} sends a request; give it a URL`, value.indexOf('file:'));
+      report(this, el, attrName, 'SN332', `\`file:\` is a source for \`<sn-resource src>\`: a file of the project, read at build time. ${el.tagName === 'sn-sync' ? 'A stream' : 'An action'} sends a request; give it a URL`, value.indexOf('file:'));
       return [''];
     }
     // `sinter({ apis })`: `[api:]/path`, relative to the API's base
@@ -6925,11 +6613,11 @@ export class Compiler {
         const own = apis.list.filter((a) => a.base && value.toLowerCase().startsWith(a.base.toLowerCase()) && /^([/?#]|$)/.test(value.slice(a.base.length)))
           .sort((a, b) => b.base.length - a.base.length)[0];
         const rel = own ? `${own.name === apis.defaultApi ? '' : own.name + ':'}${value.slice(own.base.length) || '/'}` : null;
-        this.report(el, attrName, 'SN328', `\`${value.replace(/\{[\s\S]*$/, '…')}\` names ${own ? `the origin of the API \`${own.name}\`` : 'an origin'}: ${rel ? `write \`${rel}\`` : 'with `sinter({ apis })`, a page writes paths relative to an API'}`, 0,
+        report(this, el, attrName, 'SN328', `\`${value.replace(/\{[\s\S]*$/, '…')}\` names ${own ? `the origin of the API \`${own.name}\`` : 'an origin'}: ${rel ? `write \`${rel}\`` : 'with `sinter({ apis })`, a page writes paths relative to an API'}`, 0,
           rel ? 'the origin and path prefix are the API\'s `base`' : 'add an API with this origin as its `base` to `sinter({ apis })`');
       } else {
         const r = apiOf(apis, value);
-        if ('error' in r) this.report(el, attrName, 'SN326', r.error, 0);
+        if ('error' in r) report(this, el, attrName, 'SN326', r.error, 0);
         else api = r.api;
         i = r.prefix;
       }
@@ -6948,7 +6636,7 @@ export class Compiler {
         else if (d === '}' && --depth === 0) break;
       }
       if (j >= value.length) {
-        this.report(el, attrName, 'SN401', 'unclosed `{` in URL template', i);
+        report(this, el, attrName, 'SN401', 'unclosed `{` in URL template', i);
         return parts;
       }
       if (lit) parts.push(lit);
@@ -6966,7 +6654,7 @@ export class Compiler {
     // a literal origin followed by a value needs its `/`: `https://api.example.com{x}` lets `x` extend the host
     const origin = parts.length > 1 ? /^https?:\/\/[^/{}]+\//i : /^https?:\/\/[^/{}]+(\/|$)/i;
     if (typeof first !== 'string' || !(/^\/[^/\\]/.test(first) || first === '/' || (!api && origin.test(first)) || (link && /^[?#]/.test(first)))) {
-      this.report(el, attrName, 'SN207', api ? 'a path to an API must start with a literal `/` (`/contacts/{c.id}`)'
+      report(this, el, attrName, 'SN207', api ? 'a path to an API must start with a literal `/` (`/contacts/{c.id}`)'
         : link ? 'a link\'s URL template must start with a literal same-origin path (`/profile/…`), `?` or `#` (this page\'s URL), or a literal `https://` origin (with a `/` after the host when a value follows)'
           : 'a URL template must start with a literal same-origin path (`/api/…`) or a literal `https://` origin (with a `/` after the host when a value follows)', 0,
         link && typeof first !== 'string' ? 'a leading interpolation lets a value choose the scheme and host: a URL that comes whole from data goes in `data-sn-attr="{ href: … }"`, whose URL is checked' : 'a leading interpolation or `//` lets a value choose the host');
@@ -6997,7 +6685,7 @@ export class Compiler {
   private encodedBody(el: P5Element, attrName: string, ast: unknown) {
     const n = ast as { type?: string; callee?: { type?: string; object?: { name?: string }; property?: { name?: string } } } | null;
     if (n?.type !== 'CallExpression' || n.callee?.type !== 'MemberExpression' || n.callee.object?.name !== 'JSON' || n.callee.property?.name !== 'stringify') return;
-    this.report(el, attrName, 'SN531', `\`${attrName}\` is already JSON text (\`JSON.stringify(…)\`): sinter encodes the body, so the server would get a JSON string, not the object`, 0,
+    report(this, el, attrName, 'SN531', `\`${attrName}\` is already JSON text (\`JSON.stringify(…)\`): sinter encodes the body, so the server would get a JSON string, not the object`, 0,
       'pass the object itself: remove `JSON.stringify(…)`');
   }
 
@@ -7088,7 +6776,7 @@ export class Compiler {
     const label = (p: string) => `\`${method.toUpperCase()} ${p}\``;
     if (!('path' in t.match)) {
       const shown = shapeTemplate(raw.slice(raw.indexOf('/'))).map((p) => (typeof p === 'string' ? p : '{…}')).join('').split('?')[0]!;
-      this.report(el, attrName, 'SN326', `${label(shown)} is no operation of the API \`${t.api.name}\`.${t.match.closest ? ` Did you mean \`${t.match.closest}\`?` : ''}`, 0,
+      report(this, el, attrName, 'SN326', `${label(shown)} is no operation of the API \`${t.api.name}\`.${t.match.closest ? ` Did you mean \`${t.match.closest}\`?` : ''}`, 0,
         t.api.specs.length ? 'declare an endpoint the spec does not have in the API\'s `operations`' : `the API \`${t.api.name}\` declares its endpoints in \`operations\``);
       return null;
     }
@@ -7103,11 +6791,11 @@ export class Compiler {
       given.add(name);
       if (declared.includes(name)) continue;
       const mine = !fromPath.includes(q);
-      this.report(el, mine ? 'paginate' : attrName, 'SN327', `${label(m.path)} of the API \`${t.api.name}\` declares no query parameter \`${q}\`${mine ? ' (sent by `paginate`)' : ''}.${didYouMean(q, declared)}`, mine ? 0 : Math.max(raw.indexOf(q + '=', at), 0),
+      report(this, el, mine ? 'paginate' : attrName, 'SN327', `${label(m.path)} of the API \`${t.api.name}\` declares no query parameter \`${q}\`${mine ? ' (sent by `paginate`)' : ''}.${didYouMean(q, declared)}`, mine ? 0 : Math.max(raw.indexOf(q + '=', at), 0),
         declared.length ? `it declares ${declared.map((d) => `\`${d}\``).join(', ')}` : 'it declares no query parameters');
     }
     const missing = m.required.filter((r) => !given.has(r));
-    if (missing.length) this.report(el, attrName, 'SN327', `${label(m.path)} of the API \`${t.api.name}\` needs the query parameter${missing.length > 1 ? 's' : ''} ${missing.map((x) => `\`${x}\``).join(', ')}`, 0);
+    if (missing.length) report(this, el, attrName, 'SN327', `${label(m.path)} of the API \`${t.api.name}\` needs the query parameter${missing.length > 1 ? 's' : ''} ${missing.map((x) => `\`${x}\``).join(', ')}`, 0);
     return { api: t.api, match: m, shape: t.shape };
   }
 
@@ -7124,21 +6812,21 @@ export class Compiler {
     if (isFileSource(attr(el, 'src'))) return this.fileResource(el, name, ctx.stateIdx);
     if (isContentSource(attr(el, 'src'))) return this.contentResource(el, name, ctx.stateIdx);
     for (const a of el.attrs) {
-      if (a.name === 'each') this.report(el, a.name, 'SN101', '`each` is renamed to `for`, as in `data-sn-for`: `<sn-resource name="mailboxes" for="a in accounts" src="/api/mailboxes?account={a.id}">`', 0);
-      else if (BUILD_TIME_ATTRS.includes(a.name)) this.report(el, a.name, 'SN332', buildTimeAttrProblem(a.name), 0);
-      else if (a.name === 'items') this.report(el, a.name, 'SN101', ITEMS_RENAMED, 0);
-      else if (!RESOURCE_ATTRS.includes(a.name) && !PAGINATE_OLD.includes(a.name)) this.report(el, a.name, 'SN101', `\`${a.name}\` is not an attribute of \`<sn-resource>\`.${didYouMean(a.name, RESOURCE_ATTRS)}`, 0);
+      if (a.name === 'each') report(this, el, a.name, 'SN101', '`each` is renamed to `for`, as in `data-sn-for`: `<sn-resource name="mailboxes" for="a in accounts" src="/api/mailboxes?account={a.id}">`', 0);
+      else if (BUILD_TIME_ATTRS.includes(a.name)) report(this, el, a.name, 'SN332', buildTimeAttrProblem(a.name), 0);
+      else if (a.name === 'items') report(this, el, a.name, 'SN101', ITEMS_RENAMED, 0);
+      else if (!RESOURCE_ATTRS.includes(a.name) && !PAGINATE_OLD.includes(a.name)) report(this, el, a.name, 'SN101', `\`${a.name}\` is not an attribute of \`<sn-resource>\`.${didYouMean(a.name, RESOURCE_ATTRS)}`, 0);
     }
     const earlyAttr = attr(el, 'early');
-    if (earlyAttr != null && earlyAttr !== 'off') this.report(el, 'early', 'SN401', '`early` takes only `off`', 0);
+    if (earlyAttr != null && earlyAttr !== 'off') report(this, el, 'early', 'SN401', '`early` takes only `off`', 0);
     if (earlyAttr === 'off') this.noEarly.add(name);
     const info = this.page.resources.get(name)!;
     const hasCall = attr(el, 'call') != null;
-    if (hasCall && attr(el, 'src') != null) this.report(el, 'call', 'SN102', 'a resource loads from `src` or from `call`, not both', 0);
-    else if (!hasCall && attr(el, 'src') == null) this.report(el, null, 'SN401', `resource \`${name}\` needs a \`src\` (or a \`call\`)`, 0);
+    if (hasCall && attr(el, 'src') != null) report(this, el, 'call', 'SN102', 'a resource loads from `src` or from `call`, not both', 0);
+    else if (!hasCall && attr(el, 'src') == null) report(this, el, null, 'SN401', `resource \`${name}\` needs a \`src\` (or a \`call\`)`, 0);
     if (hasCall) {
       for (const a of ['paginate', 'for', 'cache']) {
-        if (attr(el, a) != null) this.report(el, a, 'SN401', `\`${a}\` does not combine with \`call\` in v0.2`, 0);
+        if (attr(el, a) != null) report(this, el, a, 'SN401', `\`${a}\` does not combine with \`call\` in v0.2`, 0);
       }
     }
     const deps = new Set<string>();
@@ -7152,7 +6840,7 @@ export class Compiler {
     const eachAttr = attr(el, 'for');
     if (eachAttr != null) {
       const m = /^\s*([A-Za-z_$][\w$]*)\s+in\s+/.exec(eachAttr);
-      if (!m) this.report(el, 'for', 'SN401', '`for` takes `item in list`, e.g. `a in accounts`', 0);
+      if (!m) report(this, el, 'for', 'SN401', '`for` takes `item in list`, e.g. `a in accounts`', 0);
       else {
         const list = this.expr(el, 'for', ctx.scope, { mode: 'value' }, eachAttr.slice(m[0].length), m[0].length);
         const listExpr = this.lastExpr;
@@ -7165,9 +6853,9 @@ export class Compiler {
         srcScope = { ...wScope, loops: [...ctx.scope.loops, loop] };
         if (list.ok) each = { item: m[1]!, list: this.fn(list.code), ...(list.resource ? { of: list.resource } : {}) };
         this.features.add('for');
-        if (!info.key) this.report(el, 'for', 'SN401', 'a `for` resource is a collection: it needs `key`, with a field that tells the sources apart', 0);
+        if (!info.key) report(this, el, 'for', 'SN401', 'a `for` resource is a collection: it needs `key`, with a field that tells the sources apart', 0);
         for (const a of ['paginate', 'total', 'cache']) {
-          if (attr(el, a) != null) this.report(el, a, 'SN401', `\`${a}\` does not combine with \`for\`: the items come from several requests`, 0);
+          if (attr(el, a) != null) report(this, el, a, 'SN401', `\`${a}\` does not combine with \`for\`: the items come from several requests`, 0);
         }
       }
     }
@@ -7176,17 +6864,17 @@ export class Compiler {
     // `method="POST"`: an endpoint that loads data with a request body (search, reports); its body is a value, reloaded when it changes
     const methodAttr = attr(el, 'method')?.trim();
     const post = methodAttr === 'POST';
-    if (methodAttr != null && !post) this.report(el, 'method', 'SN401', '`method` takes `POST`; a resource is loaded with GET without the attribute', 0);
-    if (attr(el, 'body') != null && !post) this.report(el, 'body', 'SN102', '`body` needs `method="POST"`: a GET request has no body', 0);
+    if (methodAttr != null && !post) report(this, el, 'method', 'SN401', '`method` takes `POST`; a resource is loaded with GET without the attribute', 0);
+    if (attr(el, 'body') != null && !post) report(this, el, 'body', 'SN102', '`body` needs `method="POST"`: a GET request has no body', 0);
     if (post) {
-      if (hasCall) this.report(el, 'method', 'SN102', '`method` is for a resource with `src`', 0);
+      if (hasCall) report(this, el, 'method', 'SN102', '`method` is for a resource with `src`', 0);
       for (const a of ['cache', 'paginate', 'for']) {
-        if (attr(el, a) != null) this.report(el, a, 'SN401', a === 'cache' ? '`cache` does not combine with `method="POST"`: a cached search or report would outlive the request that asked for it' : `\`${a}\` does not combine with \`method="POST"\``, 0);
+        if (attr(el, a) != null) report(this, el, a, 'SN401', a === 'cache' ? '`cache` does not combine with `method="POST"`: a cached search or report would outlive the request that asked for it' : `\`${a}\` does not combine with \`method="POST"\``, 0);
       }
       // started by the page module only: not preloaded, requested early, prefetched or embedded
       this.noEarly.add(name);
     }
-    const call = hasCall ? this.callExpr(el, 'call', wScope, deps) : null;
+    const call = hasCall ? callExpr(this, el, 'call', wScope, deps) : null;
     let when: number | null = null;
     if (attr(el, 'when') != null) {
       const r = this.expr(el, 'when', ctx.scope, { mode: 'value', cond: true });
@@ -7198,11 +6886,11 @@ export class Compiler {
     // the old attributes: the object they become, once (on the first one written)
     const old = PAGINATE_OLD.find((a) => attr(el, a) != null);
     if (old && !/^\s*(keyset|offset|append)\s*$/.test(mode ?? '')) {
-      this.report(el, old, 'SN101', `\`${old}\` is a key of \`paginate\` now, one object literal: \`paginate="{ keyset: { before: $item.id }, size: 20 }"\` (docs/pagination.md)`, 0);
+      report(this, el, old, 'SN101', `\`${old}\` is a key of \`paginate\` now, one object literal: \`paginate="{ keyset: { before: $item.id }, size: 20 }"\` (docs/pagination.md)`, 0);
     }
-    const spec = this.pageSpec(el);
+    const spec = pageSpec(this, el);
     if (spec) {
-      if (!info.key) this.report(el, 'paginate', 'SN401', 'a paginated resource needs `key`', 0);
+      if (!info.key) report(this, el, 'paginate', 'SN401', 'a paginated resource needs `key`', 0);
       // the server's names: the resource's own, over its API's, over the defaults
       const src = attr(el, 'src')?.trim() ?? '';
       const via = this.opts.apis && src && !isFileSource(src) && !isContentSource(src) ? apiOf(this.opts.apis, src) : null;
@@ -7228,7 +6916,7 @@ export class Compiler {
       // `model: $url.page`: the list's page lives in the URL, read at load and written back on every move
       if (spec.model) {
         const pm = spec.model.name;
-        const at = (m: string, code: Code = 'SN401') => this.report(el, 'paginate', code, m, spec.model!.at);
+        const at = (m: string, code: Code = 'SN401') => report(this, el, 'paginate', code, m, spec.model!.at);
         if (!pm || this.page.pathParams.has(pm)) {
           at(pm ? `\`model\` takes a URL query parameter such as \`$url.page\`; \`$url.${pm}\` is a path parameter (\`data-sn-path\`)` : '`model` takes a URL parameter such as `$url.page`', 'SN203');
         } else if ([...deps].some((d) => d === '$url' || d === `$url.${pm}` || d.startsWith(`$url.${pm}.`))) {
@@ -7248,7 +6936,7 @@ export class Compiler {
     const cacheAttr = attr(el, 'cache');
     if (cacheAttr != null) {
       const age = cacheAttr.trim() === '' ? 0 : duration(cacheAttr, null);
-      if (age === null) this.report(el, 'cache', 'SN401', `\`cache\` takes the maximum age, ${DURATION}, or no value for any age`, 0);
+      if (age === null) report(this, el, 'cache', 'SN401', `\`cache\` takes the maximum age, ${DURATION}, or no value for any age`, 0);
       else {
         cache = age;
         this.features.add('cache');
@@ -7259,8 +6947,8 @@ export class Compiler {
     const refreshAttr = attr(el, 'refresh');
     if (refreshAttr != null) {
       const ms = duration(refreshAttr, null) ?? 0;
-      if (duration(refreshAttr, null) === null) this.report(el, 'refresh', 'SN401', `\`refresh\` takes the longest time between loads, ${DURATION}`, 0);
-      else if (ms < 1000) this.report(el, 'refresh', 'SN401', '`refresh` must be at least `1s`', 0);
+      if (duration(refreshAttr, null) === null) report(this, el, 'refresh', 'SN401', `\`refresh\` takes the longest time between loads, ${DURATION}`, 0);
+      else if (ms < 1000) report(this, el, 'refresh', 'SN401', '`refresh` must be at least `1s`', 0);
       else {
         refresh = ms;
         this.features.add('refresh');
@@ -7284,8 +6972,8 @@ export class Compiler {
       const v = attr(el, a)?.trim(), c = shape?.[a];
       if (c != null && v != null) {
         const where = `\`${target!.api.name}.${target!.match.spec === target!.api.specs[target!.api.specs.length - 1] && this.opts.openapi![target!.match.spec]!.config ? 'operations' : 'defaults'}\``;
-        if (v === c) this.report(el, a, 'SN518', `\`${a}\` of \`GET ${target!.match.path}\` is configured as \`${c}\` (${where}): remove it here`, 0);
-        else this.report(el, a, 'SN330', `\`${a}\` of \`GET ${target!.match.path}\` is \`${c}\` (${where}), not \`${v}\`: every page reads one shape from an endpoint`, 0, 'remove the attribute, or change the configured value');
+        if (v === c) report(this, el, a, 'SN518', `\`${a}\` of \`GET ${target!.match.path}\` is configured as \`${c}\` (${where}): remove it here`, 0);
+        else report(this, el, a, 'SN330', `\`${a}\` of \`GET ${target!.match.path}\` is \`${c}\` (${where}), not \`${v}\`: every page reads one shape from an endpoint`, 0, 'remove the attribute, or change the configured value');
       }
       return c ?? v ?? null;
     };
@@ -7322,7 +7010,7 @@ export class Compiler {
       const fields = item ? propertyNames(doc, item) : [];
       if (item && (item.type === 'object' || fields.length)) {
         const at = select;
-        this.report(el, attr(el, 'select') != null ? 'select' : 'name', 'SN517', `\`${openapi.label}\` returns a list${at ? ` at \`${at}\`` : ''}: resource \`${name}\` has no \`key\`, so it is one object holding the list`, 0,
+        report(this, el, attr(el, 'select') != null ? 'select' : 'name', 'SN517', `\`${openapi.label}\` returns a list${at ? ` at \`${at}\`` : ''}: resource \`${name}\` has no \`key\`, so it is one object holding the list`, 0,
           `add \`key\` with the field that identifies an item${fields.length ? ` (its items have ${fields.map((f) => `\`${f}\``).join(', ')})` : ''}; a list that is only read can stay as it is`);
       }
       if (list?.type === 'array') this.listTyped.set(name, `\`${openapi.label}\` returns a list${select ? ` at \`${select}\`` : ''}`);
@@ -7343,7 +7031,7 @@ export class Compiler {
           : openapi && 'closest' in openapi
           ? `no OpenAPI GET operation matches \`src\`${openapi.closest ? ` (closest path: \`${openapi.closest}\`)` : ''}; add \`type="…"\`, or \`type="any"\` to leave it unchecked`
           : 'add `type="…"` with a type from the types module, or `type="any"` to leave it unchecked';
-        this.report(el, null, 'SN504', `resource \`${name}\` has no type: expressions using it are not checked`, 0, hint);
+        report(this, el, null, 'SN504', `resource \`${name}\` has no type: expressions using it are not checked`, 0, hint);
       }
     }
     this.resources.push({
@@ -7371,7 +7059,7 @@ export class Compiler {
     const v = attr(el, 'fields');
     if (v === undefined) return null;
     const list = v.split(',').map((x) => x.trim()).filter(Boolean);
-    if (reporting && (!list.length || list.some((x) => !/^[A-Za-z_$][\w$]*$/.test(x)))) this.report(el, 'fields', 'SN332', '`fields` lists the fields of each entry the browser gets, separated by commas: `fields="slug,title"`', 0);
+    if (reporting && (!list.length || list.some((x) => !/^[A-Za-z_$][\w$]*$/.test(x)))) report(this, el, 'fields', 'SN332', '`fields` lists the fields of each entry the browser gets, separated by commas: `fields="slug,title"`', 0);
     return list;
   }
   /** the folders `file:` globs listed, and what their files match: the dev server reloads the page when one is added or removed */
@@ -7411,7 +7099,7 @@ export class Compiler {
   pagesOf(doc: DefaultTreeAdapterMap['document']) {
     const html = doc.childNodes.find((n): n is P5Element => isElement(n) && n.tagName === 'html');
     if (html && attr(html, 'data-sn-pages') !== undefined) {
-      this.report(html, 'data-sn-pages', 'SN101', `\`data-sn-pages\` ${RETIRED['data-sn-pages']}`, 0);
+      report(this, html, 'data-sn-pages', 'SN101', `\`data-sn-pages\` ${RETIRED['data-sn-pages']}`, 0);
       html.attrs = html.attrs.filter((a) => a.name !== 'data-sn-pages');
     }
     const all = html && attr(html, 'data-sn-for');
@@ -7426,20 +7114,20 @@ export class Compiler {
     if (!own) return;
     const v = items.at(-1) ?? '';
     const m = /^\s*([A-Za-z_$][\w$]*)\s+in\s+([A-Za-z_$][\w$]*)\s*$/.exec(v);
-    if (!m) { this.report(html, 'data-sn-for', 'SN340', '`data-sn-for` on `<html>` takes `<name> in <list>`, e.g. `post in posts`, where `posts` is a `file:` resource of this page', 0); return; }
+    if (!m) { report(this, html, 'data-sn-for', 'SN340', '`data-sn-for` on `<html>` takes `<name> in <list>`, e.g. `post in posts`, where `posts` is a `file:` resource of this page', 0); return; }
     const [, name, of] = m as unknown as [string, string, string];
-    if (STORE_FNS.includes(name) || name.startsWith('$')) { this.report(html, 'data-sn-for', 'SN340', `\`${name}\` cannot name the entry: it is ${name.startsWith('$') ? 'a magic name' : 'a store function'}`, v.indexOf(name)); return; }
+    if (STORE_FNS.includes(name) || name.startsWith('$')) { report(this, html, 'data-sn-for', 'SN340', `\`${name}\` cannot name the entry: it is ${name.startsWith('$') ? 'a magic name' : 'a store function'}`, v.indexOf(name)); return; }
     const pattern = (attr(html, 'data-sn-path') ?? '').trim();
     const pats = pattern.split(/\s+/).filter(Boolean);
-    if (pats.length !== 1 || !/\/:/.test(pats[0]!)) { this.report(html, 'data-sn-for', 'SN340', `\`data-sn-for\` on \`<html>\` needs \`data-sn-path\` with exactly one pattern to fill from each entry, e.g. \`data-sn-path="/blog/:slug"\`${pattern ? ` (it is \`${pattern}\`)` : ''}`, 0); return; }
+    if (pats.length !== 1 || !/\/:/.test(pats[0]!)) { report(this, html, 'data-sn-for', 'SN340', `\`data-sn-for\` on \`<html>\` needs \`data-sn-path\` with exactly one pattern to fill from each entry, e.g. \`data-sn-path="/blog/:slug"\`${pattern ? ` (it is \`${pattern}\`)` : ''}`, 0); return; }
     // the list: a top-level `<sn-resource>` of the page with a `file:` glob (not inside a template or a component)
     let list: P5Element | null = null;
     const find = (p: P5Parent) => { for (const c of p.childNodes) { if (!isElement(c) || list) continue; if (c.tagName === 'template') continue; if (c.tagName === 'sn-resource' && attr(c, 'name') === of) { list = c; return; } find(c); } };
     find(doc);
     const el = list as P5Element | null;
-    if (!el) { this.report(html, 'data-sn-for', 'SN340', `\`${of}\` is not a resource of this page: \`data-sn-for\` on \`<html>\` takes a list the page declares, outside any template (\`<sn-resource name="${of}" src="file:/content/posts/*.md">\`)`, v.indexOf(of)); return; }
+    if (!el) { report(this, html, 'data-sn-for', 'SN340', `\`${of}\` is not a resource of this page: \`data-sn-for\` on \`<html>\` takes a list the page declares, outside any template (\`<sn-resource name="${of}" src="file:/content/posts/*.md">\`)`, v.indexOf(of)); return; }
     const src = attr(el, 'src') ?? '';
-    if (!isContentSource(src) && (!isFileSource(src) || !isGlob(src.trim().slice('file:'.length)))) { this.report(html, 'data-sn-for', 'SN340', `\`${of}\` is not a build-time list: \`data-sn-for\` on \`<html>\` takes a \`file:\` glob (\`file:/content/posts/*.md\`) or a collection (\`content:posts\`), whose entries the build knows`, v.indexOf(of)); return; }
+    if (!isContentSource(src) && (!isFileSource(src) || !isGlob(src.trim().slice('file:'.length)))) { report(this, html, 'data-sn-for', 'SN340', `\`${of}\` is not a build-time list: \`data-sn-for\` on \`<html>\` takes a \`file:\` glob (\`file:/content/posts/*.md\`) or a collection (\`content:posts\`), whose entries the build knows`, v.indexOf(of)); return; }
     // the entry: an internal resource right after the list, so the list is read first
     const entry = parse5.defaultTreeAdapter.createElement('sn-resource', parse5.html.NS.HTML, [{ name: 'name', value: name }, { name: PAGE_ENTRY, value: of }]);
     const parent = el.parentNode as P5Parent;
@@ -7497,16 +7185,16 @@ export class Compiler {
    */
   axisOf(doc: DefaultTreeAdapterMap['document'], html: P5Element, item: string, all: string): boolean {
     const m = /^\s*([A-Za-z_$][\w$]*)\s+in\s+([A-Za-z_$][\w$]*)\s*$/.exec(item);
-    if (!m) { this.report(html, 'data-sn-for', 'SN340', `\`data-sn-for\` on \`<html>\` takes \`<name> in <list>\`, several separated by \`;\` (\`tenant in tenants; post in posts\`), where each list is a build-time resource of the page`, all.indexOf(item)); return false; }
+    if (!m) { report(this, html, 'data-sn-for', 'SN340', `\`data-sn-for\` on \`<html>\` takes \`<name> in <list>\`, several separated by \`;\` (\`tenant in tenants; post in posts\`), where each list is a build-time resource of the page`, all.indexOf(item)); return false; }
     const [, name, of] = m as unknown as [string, string, string];
-    if (STORE_FNS.includes(name) || name.startsWith('$')) { this.report(html, 'data-sn-for', 'SN340', `\`${name}\` cannot name an item: it is ${name.startsWith('$') ? 'a magic name' : 'a store function'}`, all.indexOf(item)); return false; }
+    if (STORE_FNS.includes(name) || name.startsWith('$')) { report(this, html, 'data-sn-for', 'SN340', `\`${name}\` cannot name an item: it is ${name.startsWith('$') ? 'a magic name' : 'a store function'}`, all.indexOf(item)); return false; }
     let list: P5Element | null = null;
     const find = (p: P5Parent) => { for (const c of p.childNodes) { if (!isElement(c) || list) continue; if (c.tagName === 'template') continue; if (c.tagName === 'sn-resource' && attr(c, 'name') === of) { list = c; return; } find(c); } };
     find(doc);
     const el = list as P5Element | null;
     const src = el ? attr(el, 'src') ?? '' : '';
     if (!el || (!isContentSource(src) && (!isFileSource(src) || !isGlob(src.trim().slice('file:'.length))))) {
-      this.report(html, 'data-sn-for', 'SN340', `\`${of}\` is not a build-time list of this page: an axis of \`data-sn-for\` on \`<html>\` takes a collection (\`<sn-resource name="${of}" src="content:${of}">\`) or a \`file:\` glob, declared outside any template`, all.indexOf(of));
+      report(this, html, 'data-sn-for', 'SN340', `\`${of}\` is not a build-time list of this page: an axis of \`data-sn-for\` on \`<html>\` takes a collection (\`<sn-resource name="${of}" src="content:${of}">\`) or a \`file:\` glob, declared outside any template`, all.indexOf(of));
       return false;
     }
     const entry = parse5.defaultTreeAdapter.createElement('sn-resource', parse5.html.NS.HTML, [{ name: 'name', value: name }, { name: PAGE_ENTRY, value: of }]);
@@ -7601,16 +7289,16 @@ export class Compiler {
         : a.name === 'select' ? '`select` picks a part of a value; a collection is a list already'
         : a.name === 'items' ? ITEMS_RENAMED
         : fileAttrProblem(a.name, FILE_ATTRS.filter((x) => x !== 'drafts' && x !== 'select')).replace(/a `file:` resource/g, 'a `content:` resource');
-      this.report(el, a.name, RESOURCE_ATTRS.includes(a.name) || a.name === 'drafts' || a.name === 'select' ? 'SN332' : 'SN101', why, 0);
+      report(this, el, a.name, RESOURCE_ATTRS.includes(a.name) || a.name === 'drafts' || a.name === 'select' ? 'SN332' : 'SN101', why, 0);
     }
     const src = attr(el, 'src')!.trim(), cname = src.slice('content:'.length), at = attr(el, 'src')!.indexOf(cname);
     const known = this.opts.collections;
     const c = this.perCollection(cname) ?? known?.get(cname);
     if (known && !c) {
-      if (this.opts.collectionsError) this.report(el, 'src', 'SN342', `\`${cname}\`: the content module did not load its collections: ${this.opts.collectionsError.split('\n')[0]}`, at);
+      if (this.opts.collectionsError) report(this, el, 'src', 'SN342', `\`${cname}\`: the content module did not load its collections: ${this.opts.collectionsError.split('\n')[0]}`, at);
       else {
         const near = suggest(cname, known.keys());
-        this.report(el, 'src', 'SN342', `\`${cname}\` is not a collection of the content module${known.size ? ` (it has ${[...known.keys()].map((k) => `\`${k}\``).join(', ')})` : ' (it exports none)'}`, at, near ? `did you mean \`content:${near}\`?` : 'export it from `src/sinter.content.ts`: `export const ' + cname + ' = collection({ key, load })`');
+        report(this, el, 'src', 'SN342', `\`${cname}\` is not a collection of the content module${known.size ? ` (it has ${[...known.keys()].map((k) => `\`${k}\``).join(', ')})` : ' (it exports none)'}`, at, near ? `did you mean \`content:${near}\`?` : 'export it from `src/sinter.content.ts`: `export const ' + cname + ' = collection({ key, load })`');
       }
     }
     if (!info.key) info.key = [c?.key ?? (attr(el, 'key')?.trim() || 'id')];
@@ -7630,7 +7318,7 @@ export class Compiler {
       const type = attr(el, 'type')?.trim() || null;
       const typed = !type && this.opts.contentModule ? { content: { module: this.opts.contentModule, name: cname } } : {};
       this.checkResources.push({ name, type: type ? `(${type})[]` : null, loc: this.locOf(el, type ? 'type' : null), nameLoc: this.locOf(el, 'name'), ...typed });
-      if (!type && !this.opts.contentModule) this.report(el, null, 'SN504', `resource \`${name}\` has no type: expressions using it are not checked`, 0, 'add `type="…"`, one entry\'s type from the types module, or `type="any"` to leave it unchecked');
+      if (!type && !this.opts.contentModule) report(this, el, null, 'SN504', `resource \`${name}\` has no type: expressions using it are not checked`, 0, 'add `type="…"`, one entry\'s type from the types module, or `type="any"` to leave it unchecked');
     }
     this.resources.push({ name, src: [], key: info.key, select: null, total: null, order: null, when: null, paginate: null, deps: [], scope, data: null, fx: 1, ...(info.key ? {} : { ls: 1 as const }) });
     this.declAt.set(this.resources[this.resources.length - 1]!, el);
@@ -7658,9 +7346,9 @@ export class Compiler {
           if (!bad && (t === '' || t === '.' || t === '..' || t.includes('/'))) bad = `has \`${k}\` \`${t}\`, which is not one path segment`;
           return encodeURIComponent(t);
         });
-        if (bad) { this.report(d.html, 'data-sn-for', 'SN340', `${what} ${bad}: each entry fills \`${d.pattern}\``, 0); continue; }
+        if (bad) { report(this, d.html, 'data-sn-for', 'SN340', `${what} ${bad}: each entry fills \`${d.pattern}\``, 0); continue; }
         const prev = seen.get(path);
-        if (prev) { this.report(d.html, 'data-sn-for', 'SN340', `${what} and ${prev} would both be \`${path}\``, 0); continue; }
+        if (prev) { report(this, d.html, 'data-sn-for', 'SN340', `${what} and ${prev} would both be \`${path}\``, 0); continue; }
         seen.set(path, what);
         out.push({ value: e, path, key: keyOf.map((k) => String(rec[k])).join('\u001f') });
       }
@@ -7687,11 +7375,11 @@ export class Compiler {
    */
   fileResource(el: P5Element, name: string, scope: number) {
     const info = this.page.resources.get(name)!;
-    for (const a of el.attrs) if (!FILE_ATTRS.includes(a.name)) this.report(el, a.name, RESOURCE_ATTRS.includes(a.name) ? 'SN332' : 'SN101', a.name === 'items' ? ITEMS_RENAMED : fileAttrProblem(a.name), 0);
+    for (const a of el.attrs) if (!FILE_ATTRS.includes(a.name)) report(this, el, a.name, RESOURCE_ATTRS.includes(a.name) ? 'SN332' : 'SN101', a.name === 'items' ? ITEMS_RENAMED : fileAttrProblem(a.name), 0);
     const written = this.axisPath(attr(el, 'src')!), at = written.indexOf('file:');
     // `{$locale}`: each language's build reads its own folder (`localePrefix`); `sinter check` and the editor, the base one
     const lang = /\{\s*\$locale\s*\}/;
-    if (lang.test(written) && !this.opts.locale) this.report(el, 'src', 'SN332', '`{$locale}` in a `file:` path needs `sinter({ localePrefix })`: each language\'s build reads its own folder there; without it, the language is the visitor\'s, picked in the browser', written.search(lang));
+    if (lang.test(written) && !this.opts.locale) report(this, el, 'src', 'SN332', '`{$locale}` in a `file:` path needs `sinter({ localePrefix })`: each language\'s build reads its own folder there; without it, the language is the visitor\'s, picked in the browser', written.search(lang));
     const src = this.opts.locale ? written.replace(new RegExp(lang.source, 'g'), this.opts.locale.name) : written;
     const where = lang.test(src) ? { error: '' } : filePath(src, this.origins.get(el)?.file ?? this.opts.file, this.opts.root);
     const top = normalize(this.opts.root).replace(/\/$/, '');
@@ -7702,16 +7390,16 @@ export class Compiler {
       // the project's readFile refuses a path whose real place (a symlink) is outside the root
       try { text = this.opts.readFile(path); } catch (e) { outside = /outside the project root/.test(String((e as Error)?.message)); }
       this.files.add(path);
-      if (text == null) this.report(el, 'src', 'SN332', outside ? `\`${src.trim()}\` is a link to a file outside the project root (\`${relOf(path)}\`): a \`file:\` source reads the project's own files` : `\`${src.trim()}\`: no such file in the project (\`${relOf(path)}\`)`, at);
+      if (text == null) report(this, el, 'src', 'SN332', outside ? `\`${src.trim()}\` is a link to a file outside the project root (\`${relOf(path)}\`): a \`file:\` source reads the project's own files` : `\`${src.trim()}\`: no such file in the project (\`${relOf(path)}\`)`, at);
       return text;
     };
     let value: unknown = null, list = false;
-    if ('error' in where) { if (where.error) this.report(el, 'src', 'SN332', where.error, at); }
+    if ('error' in where) { if (where.error) report(this, el, 'src', 'SN332', where.error, at); }
     else if (!where.glob) {
       const text = read(where.path);
       if (text != null) {
         const v = fileValue(text, where.path);
-        if ('error' in v) this.report(el, 'src', 'SN332', v.error, at);
+        if ('error' in v) report(this, el, 'src', 'SN332', v.error, at);
         else value = v.value;
       }
     } else {
@@ -7757,22 +7445,22 @@ export class Compiler {
         this.opts.globCache?.set(cacheKey, kept);
       }
       for (const f of kept.files) this.files.add(f);
-      for (const x of kept.said) this.report(el, x.attr, x.code, x.message, x.at);
+      for (const x of kept.said) report(this, el, x.attr, x.code, x.message, x.at);
       value = kept.value;
     }
     const isMd = !('error' in where) && !where.glob && /\.(md|markdown)$/i.test(where.path);
     // drafts: an entry whose named field is `true` is left out of a build, and kept in dev (as written, by command)
     const drafts = attr(el, 'drafts')?.trim() || null;
-    if (drafts && !list) this.report(el, 'drafts', 'SN332', '`drafts` leaves entries out of a list; this `file:` source is one file (a glob gives a list: `file:./posts/*.md`)', 0);
+    if (drafts && !list) report(this, el, 'drafts', 'SN332', '`drafts` leaves entries out of a list; this `file:` source is one file (a glob gives a list: `file:./posts/*.md`)', 0);
     const order = attr(el, 'order')?.trim() || null;
-    if (order && !Array.isArray(value) && value !== null && !(attr(el, 'select'))) this.report(el, 'order', 'SN332', '`order` sorts a list; this value is not one (a glob gives a list, and `select` picks one out of a JSON file)', 0);
-    if (list && attr(el, 'select')) this.report(el, 'select', 'SN332', '`select` picks a part of one JSON file; a glob is a list already', 0);
-    if (isMd && attr(el, 'select')) this.report(el, 'select', 'SN332', '`select` picks a part of one JSON file; a markdown file is one entry', 0);
+    if (order && !Array.isArray(value) && value !== null && !(attr(el, 'select'))) report(this, el, 'order', 'SN332', '`order` sorts a list; this value is not one (a glob gives a list, and `select` picks one out of a JSON file)', 0);
+    if (list && attr(el, 'select')) report(this, el, 'select', 'SN332', '`select` picks a part of one JSON file; a glob is a list already', 0);
+    if (isMd && attr(el, 'select')) report(this, el, 'select', 'SN332', '`select` picks a part of one JSON file; a markdown file is one entry', 0);
     // the key: a glob's entries have a `slug` each, which is unique (two entries with one key are an error)
     const key = info.key ?? (list ? ['slug'] : null);
     if (!info.key && key) info.key = key;
     const select = attr(el, 'select')?.trim() || null;
-    if (select && typeof value === 'string') this.report(el, 'select', 'SN332', '`select` picks a part of one JSON file; this file is text', 0);
+    if (select && typeof value === 'string') report(this, el, 'select', 'SN332', '`select` picks a part of one JSON file; this file is text', 0);
     // sorted once, here: the page's language decides how strings compare, as the visitor's does for a live resource
     if (order && !list && Array.isArray(value)) value = sortList(value, order, this.opts.locale?.name ?? this.pageLang);
     else if (order && select && value && typeof value === 'object') {
@@ -7799,7 +7487,7 @@ export class Compiler {
       const fileInfo = list || isMd || values.length ? { file: { list, adds, values } } : {};
       this.checkResources.push({ name, type: type ?? (!list && !isMd && typeof value === 'string' ? 'string' : null), loc: this.locOf(el, type ? 'type' : null), nameLoc: this.locOf(el, 'name'), ...fileInfo });
       const md = bodied;
-      if (!type && typeof value !== 'string' && !md) this.report(el, null, 'SN504', `resource \`${name}\` has no type: expressions using it are not checked`, 0, 'add `type="…"` with a type from the types module, or `type="any"` to leave it unchecked');
+      if (!type && typeof value !== 'string' && !md) report(this, el, null, 'SN504', `resource \`${name}\` has no type: expressions using it are not checked`, 0, 'add `type="…"` with a type from the types module, or `type="any"` to leave it unchecked');
     }
     // a JSON list without `key` (at `select`): `[]` when empty, as a loaded one
     const listed = Array.isArray(select ? select.split('.').reduce<unknown>((o, k) => (o as Record<string, unknown> | null)?.[k], value) : value);
@@ -7816,7 +7504,7 @@ export class Compiler {
     const file = (n: string) => this.fileData.has(n.split('>')[0]!);
     if (names) {
       const f = names.names.find(file);
-      if (f) this.report(names.el, names.attr, 'SN332', `\`${names.fn}()\` changes \`${f}\`, a \`file:\` resource: it is a constant, read at build time`, names.at);
+      if (f) report(this, names.el, names.attr, 'SN332', `\`${names.fn}()\` changes \`${f}\`, a \`file:\` resource: it is a constant, read at build time`, names.at);
       return;
     }
     for (const n of this.fileData.keys()) {
@@ -7824,9 +7512,9 @@ export class Compiler {
       const q = n.replace(/[$]/g, '\\$');
       const store = new RegExp(`\\$\\.\\$f\\.(refresh|upsert|page|patch|remove)\\([^)]*["']${q}["']`);
       const m = this.fns.map((c) => store.exec(c)).find(Boolean);
-      if (m) this.report(el, 'name', 'SN332', `\`${m[1]}()\` would load or change \`${n}\`, a \`file:\` resource: it is a constant, read at build time`, 0);
-      if (this.actions.some((a) => a.ap?.tg.some((t) => t.r === n) || a.ap?.nt?.some((t) => t.r === n))) this.report(el, 'name', 'SN332', `an action's response would be written through to \`${n}\`, a \`file:\` resource, which is a constant: add \`data-sn-write-through="off"\` to the action`, 0);
-      for (const s of this.syncs) if (s.events.some((e) => e.resource === n)) this.report(el, 'name', 'SN332', `an \`<sn-event>\` changes \`${n}\`, a \`file:\` resource, which is a constant`, 0);
+      if (m) report(this, el, 'name', 'SN332', `\`${m[1]}()\` would load or change \`${n}\`, a \`file:\` resource: it is a constant, read at build time`, 0);
+      if (this.actions.some((a) => a.ap?.tg.some((t) => t.r === n) || a.ap?.nt?.some((t) => t.r === n))) report(this, el, 'name', 'SN332', `an action's response would be written through to \`${n}\`, a \`file:\` resource, which is a constant: add \`data-sn-write-through="off"\` to the action`, 0);
+      for (const s of this.syncs) if (s.events.some((e) => e.resource === n)) report(this, el, 'name', 'SN332', `an \`<sn-event>\` changes \`${n}\`, a \`file:\` resource, which is a constant`, 0);
     }
   }
 
@@ -7845,7 +7533,7 @@ export class Compiler {
       if (!path) continue;
       const w = walk(doc, m.body, path);
       if ('missing' in w) {
-        this.report(el, field === 'more' ? 'paginate' : field, 'SN308', `the response of \`${label}\` has no \`${w.missing}\`.${didYouMean(w.missing, w.have)}`, 0,
+        report(this, el, field === 'more' ? 'paginate' : field, 'SN308', `the response of \`${label}\` has no \`${w.missing}\`.${didYouMean(w.missing, w.have)}`, 0,
           w.have.length ? `it has ${w.have.map((h) => `\`${h}\``).join(', ')}` : undefined);
         if (field === 'select') return { closest: m.path };
       } else if (field === 'select') schema = w.schema;
@@ -7855,25 +7543,25 @@ export class Compiler {
     if (!matched) for (const q of queryNames(src)) {
       if (m.query.includes(q)) continue;
       const at = raw.indexOf(q + '=', raw.indexOf('?'));
-      this.report(el, 'src', 'SN505', `\`${label}\` declares no query parameter \`${q}\`.${didYouMean(q, m.query)}`, Math.max(at, 0));
+      report(this, el, 'src', 'SN505', `\`${label}\` declares no query parameter \`${q}\`.${didYouMean(q, m.query)}`, Math.max(at, 0));
     }
     return { spec: m.spec, label, schema };
   }
 
   sync(el: P5Element, ctx: Ctx) {
     this.remove.push(el);
-    if (ctx.tid >= 0) { this.report(el, null, 'SN102', '`<sn-sync>` cannot be inside a `<template>`', 0); return; }
-    for (const a of el.attrs) if (a.name !== 'src') this.report(el, a.name, 'SN101', `\`${a.name}\` is not an attribute of \`<sn-sync>\``, 0);
+    if (ctx.tid >= 0) { report(this, el, null, 'SN102', '`<sn-sync>` cannot be inside a `<template>`', 0); return; }
+    for (const a of el.attrs) if (a.name !== 'src') report(this, el, a.name, 'SN101', `\`${a.name}\` is not an attribute of \`<sn-sync>\``, 0);
     const src = this.urlTemplate(el, 'src', ctx.scope);
     // a stream of a configured API is an operation it declares (`operations`, as specs rarely describe streams)
     if (this.opts.apis) this.apiCheck(el, 'src', 'get', this.lastPath);
     const events: EventDef[] = [];
     for (const c of el.childNodes) {
       if (!isElement(c)) {
-        if (c.nodeName === '#text' && (c as DefaultTreeAdapterMap['textNode']).value.trim()) this.report(el, null, 'SN102', '`<sn-sync>` may only contain `<sn-event>` elements', 0);
+        if (c.nodeName === '#text' && (c as DefaultTreeAdapterMap['textNode']).value.trim()) report(this, el, null, 'SN102', '`<sn-sync>` may only contain `<sn-event>` elements', 0);
         continue;
       }
-      if (c.tagName !== 'sn-event') { this.report(c, null, 'SN102', '`<sn-sync>` may only contain `<sn-event>` elements', 0); continue; }
+      if (c.tagName !== 'sn-event') { report(this, c, null, 'SN102', '`<sn-sync>` may only contain `<sn-event>` elements', 0); continue; }
       const ev = this.event(c, ctx);
       if (ev) { this.devAt(ev, [ev.then]); events.push(ev); }
     }
@@ -7898,27 +7586,27 @@ export class Compiler {
 
   event(el: P5Element, ctx: Ctx): EventDef | null {
     for (const a of el.attrs) {
-      if (a.name === 'fallback') this.report(el, a.name, 'SN101', '`fallback` is gone: write the refresh as a second event of the same name, each with its `when`: `<sn-event name="person_updated" resource="people" op="upsert" value="person" when="person">` and `<sn-event name="person_updated" resource="people" op="refresh" when="!person">` (docs/recipes/partial-events.html)', 0);
-      else if (a.name === 'item' || a.name === 'set') this.report(el, a.name, 'SN101', `\`${a.name}\` is renamed to \`value\`, the value the change writes: the item for \`op="upsert"\`, the fields for \`op="merge"\``, 0);
-      else if (!EVENT_ATTRS.includes(a.name)) this.report(el, a.name, 'SN101', `\`${a.name}\` is not an attribute of \`<sn-event>\`.${didYouMean(a.name, EVENT_ATTRS)}`, 0);
+      if (a.name === 'fallback') report(this, el, a.name, 'SN101', '`fallback` is gone: write the refresh as a second event of the same name, each with its `when`: `<sn-event name="person_updated" resource="people" op="upsert" value="person" when="person">` and `<sn-event name="person_updated" resource="people" op="refresh" when="!person">` (docs/recipes/partial-events.html)', 0);
+      else if (a.name === 'item' || a.name === 'set') report(this, el, a.name, 'SN101', `\`${a.name}\` is renamed to \`value\`, the value the change writes: the item for \`op="upsert"\`, the fields for \`op="merge"\``, 0);
+      else if (!EVENT_ATTRS.includes(a.name)) report(this, el, a.name, 'SN101', `\`${a.name}\` is not an attribute of \`<sn-event>\`.${didYouMean(a.name, EVENT_ATTRS)}`, 0);
     }
     const name = attr(el, 'name');
     const resource = attr(el, 'resource') ?? null;
     const op = (attr(el, 'op') ?? null) as EventDef['op'];
-    if (!name) { this.report(el, null, 'SN401', '`<sn-event>` needs `name`', 0); return null; }
+    if (!name) { report(this, el, null, 'SN401', '`<sn-event>` needs `name`', 0); return null; }
     // with `then`, an event may only run its handler
     const only = resource === null && op === null && attr(el, 'then') != null;
     if (!only && (!resource || !this.page.resources.has(resource))) {
-      this.report(el, 'resource', 'SN301', `resource \`${resource ?? ''}\` is not declared on this page.${didYouMean(resource ?? '', this.page.resources.keys())}`, 0);
+      report(this, el, 'resource', 'SN301', `resource \`${resource ?? ''}\` is not declared on this page.${didYouMean(resource ?? '', this.page.resources.keys())}`, 0);
       return null;
     }
     if (!only && (!op || !['upsert', 'merge', 'remove', 'refresh'].includes(op))) {
       const was = { patch: 'merge', refetch: 'refresh' }[op as string];
-      this.report(el, 'op', 'SN401', was ? `\`op="${op}"\` is renamed to \`op="${was}"\`` : '`op` is `upsert`, `merge`, `remove` or `refresh`', 0);
+      report(this, el, 'op', 'SN401', was ? `\`op="${op}"\` is renamed to \`op="${was}"\`` : '`op` is `upsert`, `merge`, `remove` or `refresh`', 0);
       return null;
     }
     if (resource && op && op !== 'refresh' && !this.page.resources.get(resource)!.key) {
-      (this.page.listWrites ??= []).push({ name: resource, fn: op, report: (code, m, h) => this.report(el, 'op', code, m, 0, h) });
+      (this.page.listWrites ??= []).push({ name: resource, fn: op, report: (code, m, h) => report(this, el, 'op', code, m, 0, h) });
     }
     const scope = ctx.scope;
     // `value` and `then` run only where `when` holds (sse.ts asks it first), so `sinter check` narrows them by it
@@ -7927,7 +7615,7 @@ export class Compiler {
     const typeAttr = attr(el, 'type')?.trim() || null;
     const payloadType: TypeRef | null = typeAttr && typeAttr !== 'any' ? { kind: 'ts', text: typeAttr, loc: this.locOf(el, 'type') } : null;
     if (this.checking && !typeAttr && ['value', 'when', 'then'].some((n) => attr(el, n) != null)) {
-      this.report(el, null, 'SN506', `event \`${name}\` has no type: expressions reading its payload are not checked`, 0,
+      report(this, el, null, 'SN506', `event \`${name}\` has no type: expressions reading its payload are not checked`, 0,
         `add \`type="${this.payloadTypeHint(el, resource)}"\`, the payload's fields (a type from the types module may be named), or \`type="any"\` to leave it unchecked`);
     }
     let writes: string[] = [];
@@ -7939,13 +7627,13 @@ export class Compiler {
         payload: payloadType,
         ...(!resource || n !== 'value' ? {} : { returns: { kind: 'item', resource, ...(op === 'merge' ? { partial: true } : {}) } }),
       });
-      if (object && r.ast && r.ast.type !== 'ObjectExpression') this.report(el, n, 'SN401', `\`${n}\` must be an object literal`, 0);
+      if (object && r.ast && r.ast.type !== 'ObjectExpression') report(this, el, n, 'SN401', `\`${n}\` must be an object literal`, 0);
       return this.fn(r.code);
     };
     // `value`: what the change writes, the item (`upsert`, default the whole payload) or the fields (`merge`)
     const value = fnOf('value', op === 'merge');
-    if (value !== null && op !== 'upsert' && op !== 'merge') this.report(el, 'value', 'SN102', '`value` applies to `op="upsert"` (the item) and `op="merge"` (the fields)', 0);
-    if (op === 'merge' && value === null) this.report(el, null, 'SN401', '`op="merge"` needs `value`, the fields it merges: `value="{ flags }"`', 0);
+    if (value !== null && op !== 'upsert' && op !== 'merge') report(this, el, 'value', 'SN102', '`value` applies to `op="upsert"` (the item) and `op="merge"` (the fields)', 0);
+    if (op === 'merge' && value === null) report(this, el, null, 'SN401', '`op="merge"` needs `value`, the fields it merges: `value="{ flags }"`', 0);
     const when = fnOf('when');
     const then = fnOf('then');
     return {
@@ -8283,7 +7971,7 @@ export class Compiler {
       const k = `${code}\0${key}`;
       if (!this.opts.dev || !at || warned.has(k)) return;
       warned.add(k);
-      this.report(at.el, at.attr, 'SN534', `\`${key.replace('$', '.')}()\` ${what}, so this call stays in the browser`, at.shift);
+      report(this, at.el, at.attr, 'SN534', `\`${key.replace('$', '.')}()\` ${what}, so this call stays in the browser`, at.shift);
     };
     const api = {
       /** a helper ran at build time in the current evaluation */
@@ -8528,7 +8216,7 @@ export class Compiler {
   expansionWarning(el: P5Element, limit: number, list: boolean) {
     const what = list ? 'this list\'s rows' : 'this component\'s tree';
     const n = this.diagnostics.length;
-    this.report(el, null, 'SN536', `${what} would take the page past ${limit.toLocaleString('en')} rows and components expanded at build time, so it is rendered in the browser${this.pagesDecl ? ': on a page per entry, where every entry\'s page would ship its content and the runtime, that is an error' : ''}`, 0,
+    report(this, el, null, 'SN536', `${what} would take the page past ${limit.toLocaleString('en')} rows and components expanded at build time, so it is rendered in the browser${this.pagesDecl ? ': on a page per entry, where every entry\'s page would ship its content and the runtime, that is an error' : ''}`, 0,
       'a page that long builds and lays out slowly: split the content over pages, keep a long list of it a list the browser renders, or raise `sinter({ expansionLimit })` if the page is measured fast enough');
     // a page per entry: one long entry would quietly ship its body and the runtime, on that page only
     if (this.pagesDecl) for (const d of this.diagnostics.slice(n)) d.severity = 'error';
@@ -9715,7 +9403,7 @@ export class Compiler {
       ...(layout ? { layout: (el: P5Element) => layout.box(el), maxWidth: (el: P5Element) => layout.maxWidth(el), fluidSizes: (el: P5Element, w?: number) => layout.fluidSizes(el, w), autoFitRows: () => layout.autoFitRows, scaled: (el: P5Element, what: 'box' | 'bound') => this.scaledWidth(layout, el, what) } : {}),
       // a folded `src` is the URL the browser would have loaded, relative to the page
       fileOf: (el) => RENDERED_FILE.get(el) ?? (this.foldedUrl.has(el) ? this.opts.file : this.origins.get(el)?.file ?? this.opts.file),
-      warn: (el, a, code, message, hint) => this.report(el, a, code, message, 0, hint),
+      warn: (el, a, code, message, hint) => report(this, el, a, code, message, 0, hint),
       // the first pass, rows rendered: a template's image as it was, which the rows it renders stand for (`rowRenderer`)
       ...(this.keepsAttrs ? { rewrote: (el: P5Element, before: P5Element['attrs']) => REWROTE.set(el, before) } : {}),
       ...(eagerTaken ? { eagerTaken } : {}),
@@ -11655,7 +11343,7 @@ export class Compiler {
     const at = b.f === undefined ? null : this.fnAt[b.f];
     if (!at) return `a \`${b.k}\` binding`;
     const o = this.origins.get(at.el) ?? { file: this.opts.file, src: '', chain: [] };
-    const { line } = at.el.sourceCodeLocation ? this.lineCol(o.src, this.valueOffset(at.el, at.attr) + at.shift) : { line: 1 };
+    const { line } = at.el.sourceCodeLocation ? lineColOf(this, o.src, valueOffset(this, at.el, at.attr) + at.shift) : { line: 1 };
     return `\`${at.attr ?? at.el.tagName}\` (${this.relFile(o.file)}:${line})`;
   }
 
@@ -11671,7 +11359,7 @@ export class Compiler {
     const list = this.page.aliases ?? [];
     if (list.length <= a0) return;
     const o = this.origins.get(el) ?? { file: this.opts.file, src: '', chain: [] };
-    const { line, col } = el.sourceCodeLocation ? this.lineCol(o.src, this.valueOffset(el, attrName) + shift) : { line: 1, col: 1 };
+    const { line, col } = el.sourceCodeLocation ? lineColOf(this, o.src, valueOffset(this, el, attrName) + shift) : { line: 1, col: 1 };
     const at: AliasSite = { text: src.replace(/\s+/g, ' ').trim(), file: o.file, line, col };
     for (let i = a0; i < list.length; i++) if ((list[i]!.call || (!calls && (!list[i]!.s || /^@(dom|evn):/.test(list[i]!.s![0]!) || list[i]!.s![0] === '$r' || list[i]!.t[0]!.startsWith('@evn:')))) && !list[i]!.at) list[i]!.at = at;
   }
@@ -11719,7 +11407,7 @@ export class Compiler {
         told.add(k);
         const name = h.p.slice(1).join('.').replace(/\{[^}]*\}|~/g, '*'), wrote = W.slice(1).join('.').replace(/\{[^}]*\}|~/g, '*');
         const from = h.by.at ? ` (from \`${h.by.at.text.length > 60 ? h.by.at.text.slice(0, 57) + '…' : h.by.at.text}\`, ${this.relFile(h.by.at.file)}:${h.by.at.line})` : '';
-        this.report(site.el, site.attr, 'SN205', `\`${wrote}\` is written in place, and \`${name}\` may hold \`${h.r}\`'s data${from}: the write would change the resource's own object, which the page's reads of \`${h.r}\` do not see`, site.shift, `copy it when storing (\`structuredClone(…)\`, or a spread where one level is enough) if the page edits a draft; use \`merge(…)\` or write-through if the server should see the change`);
+        report(this, site.el, site.attr, 'SN205', `\`${wrote}\` is written in place, and \`${name}\` may hold \`${h.r}\`'s data${from}: the write would change the resource's own object, which the page's reads of \`${h.r}\` do not see`, site.shift, `copy it when storing (\`structuredClone(…)\`, or a spread where one level is enough) if the page edits a draft; use \`merge(…)\` or write-through if the server should see the change`);
       }
     };
     for (const n of [...this.roots, ...this.templates.flatMap((t) => t.nodes)]) for (const b of n.b) check(b.w, b.f);
@@ -12071,7 +11759,7 @@ export class Compiler {
       if (!early) return;
       // reported at the use's tag (the binding's site is the component's root)
       const root = this.fnAt[b.f!]?.el, host = (root && this.useOf.get(root)?.host) ?? root;
-      if (host) this.report(host, null, 'SN543', `\`<${c.name}>\` is filled by its script at mount, after the first paint, where the early script renders what is around it: its content moves what follows it`, 0, `give it an early renderer, \`${this.rootRel(c.file.file).replace(/^\/?/, '/').replace(/\.html$/, '.early.ts')}\` (\`export default (root, props) => { … }\`), which the early script runs with the same props, or reserve its space with CSS`);
+      if (host) report(this, host, null, 'SN543', `\`<${c.name}>\` is filled by its script at mount, after the first paint, where the early script renders what is around it: its content moves what follows it`, 0, `give it an early renderer, \`${this.rootRel(c.file.file).replace(/^\/?/, '/').replace(/\.html$/, '.early.ts')}\` (\`export default (root, props) => { … }\`), which the early script runs with the same props, or reserve its space with CSS`);
     };
     /**
      * A `data-sn-if` (without a `data-sn-else`) that the resources' state at mount closes, whether or not they load
@@ -12468,7 +12156,7 @@ export class Compiler {
         // the list is a resource that always loads: the placeholder is page markup; else it shows by its resources' status,
         // which the early file decides (`if`)
         form = names.length === 1 && list === names[0] && attr(rs[0]!, 'when') === undefined ? 'static' : 'if';
-        const n = ok ? Math.min(...rs.map((r) => this.pageSpec(r)?.size ?? NaN)) : NaN;
+        const n = ok ? Math.min(...rs.map((r) => pageSpec(this, r)?.size ?? NaN)) : NaN;
         // in a box whose width follows its content, only rows of a width of their own (the placeholder takes it)
         if (Number.isInteger(n) && n > 0 && styled.size && inStyled(tpl)) { if (why === '') why = 'a component\'s own `<style>` styles the rows or their container, and the build reads only the page\'s stylesheets'; }
         else if (Number.isInteger(n) && n > 0) {
@@ -12537,13 +12225,13 @@ export class Compiler {
     const waits = plan.sized?.siblings && late.length && !held ? this.waitFor(el, plan, deps, starts, pre, ctx) : false;
     if (plan.sized?.siblings && late.length && !held && !waits) {
       const what = plan.sized.el.tagName + (attr(plan.sized.el, 'class') ? `.${attr(plan.sized.el, 'class')!.trim().split(/\s+/).join('.')}` : '');
-      this.report(el, 'data-sn-for', 'SN529', `this list's rows arrive after the first paint inside \`<${what}>\`, whose width follows its content (${plan.sized.widths}): the rows widen it and move what is beside it`, 0,
+      report(this, el, 'data-sn-for', 'SN529', `this list's rows arrive after the first paint inside \`<${what}>\`, whose width follows its content (${plan.sized.widths}): the rows widen it and move what is beside it`, 0,
         'give that box a width or flex basis of its own (`flex: 1 1 0`, `width: 100%`), or give the rows a width');
     }
-    if (late.length) for (const u of plan.unsized) this.report(u.el, null, 'SN530', `\`<${u.el.tagName}>\` in a list whose rows arrive after the first paint has no height before its file loads: when it does, its row grows and what follows moves`, 0,
+    if (late.length) for (const u of plan.unsized) report(this, u.el, null, 'SN530', `\`<${u.el.tagName}>\` in a list whose rows arrive after the first paint has no height before its file loads: when it does, its row grows and what follows moves`, 0,
       this.unsizedFix(u, plan.list));
     const note = (why: string) => {
-      const o = this.origins.get(el), at = o && el.sourceCodeLocation ? this.lineCol(o.src, el.sourceCodeLocation.startOffset) : { line: 1, col: 1 };
+      const o = this.origins.get(el), at = o && el.sourceCodeLocation ? lineColOf(this, o.src, el.sourceCodeLocation.startOffset) : { line: 1, col: 1 };
       this.unheld.push({ file: o?.file ?? this.opts.file, line: at.line, col: at.col, why });
     };
     if (plan.why && !waits) note(plan.why);
@@ -12574,7 +12262,7 @@ export class Compiler {
   private branchAfterList(el: P5Element, cond: string, markup: string): P5Element {
     const t = this.afterList(el, `<template data-sn-if="${cond.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">${markup}</template>`);
     const origin = this.origins.get(el);
-    if (origin) this.tag(t, origin);
+    if (origin) tag(this, t, origin);
     return t;
   }
 
@@ -12605,7 +12293,7 @@ export class Compiler {
     const reads = (d: string) => names.some((n) => d === `$r.${n}` || d.startsWith(`$r.${n}.`));
     const known = names.filter((n) => pre.has(n));
     if (plan.waitForm === 'static' ? !(names.every(starts) && deps.every(reads)) : !(known.length && deps.every((d) => reads(d) || d === '$url' || d.startsWith('$url.') || d === '$locale'))) return false;
-    const o = this.origins.get(el), at = o && el.sourceCodeLocation ? this.lineCol(o.src, el.sourceCodeLocation.startOffset) : { line: 1, col: 1 };
+    const o = this.origins.get(el), at = o && el.sourceCodeLocation ? lineColOf(this, o.src, el.sourceCodeLocation.startOffset) : { line: 1, col: 1 };
     const what = box.tagName + (attr(box, 'class') ? `.${attr(box, 'class')!.trim().split(/\s+/).join('.')}` : '');
     this.waits.push({ file: o?.file ?? this.opts.file, line: at.line, col: at.col, what, widths: plan.sized!.widths });
     if (!this.opts.paintCss) return true;
@@ -12686,7 +12374,7 @@ export class Compiler {
       if (kept !== undefined && at !== undefined) {
         node.id = at;
         this.keptNext.set(kept, at + 1);
-        if (at + 1 - keptBase(kept) > KEPT_IDS) this.report(el, null, 'SN346', `a kept element binds at most ${KEPT_IDS} nodes (\`${kept}\` binds ${at + 1 - keptBase(kept)})`, 0);
+        if (at + 1 - keptBase(kept) > KEPT_IDS) report(this, el, null, 'SN346', `a kept element binds at most ${KEPT_IDS} nodes (\`${kept}\` binds ${at + 1 - keptBase(kept)})`, 0);
         this.keptBound.add(kept);
       } else node.id = this.nextId++;
       setAttr(el, 'data-sn', String(node.id));
@@ -12726,7 +12414,7 @@ export class Compiler {
   readonly lateDiags: Diagnostic[] = [];
   reportLate(el: P5Element, a: string | null, code: Code, message: string, at: number, hint?: string) {
     const n = this.diagnostics.length;
-    this.report(el, a, code, message, at, hint);
+    report(this, el, a, code, message, at, hint);
     if (this.collecting()) this.lateDiags.push(...this.diagnostics.splice(n));
   }
   /**
@@ -12853,7 +12541,7 @@ export class Compiler {
   signedInGuard(): NonNullable<IR['si']> | null {
     const g = this.signedIn;
     if (!g) return null;
-    const fail = (m: string, hint?: string) => { this.report(g.el, 'data-sn-signed-in', 'SN347', m, 0, hint); return null; };
+    const fail = (m: string, hint?: string) => { report(this, g.el, 'data-sn-signed-in', 'SN347', m, 0, hint); return null; };
     const all = (this.opts.apis?.list ?? []).filter((a) => a.token);
     if (!all.length) return fail('`data-sn-signed-in` needs an API with a `token` (`sinter({ apis: { main: { token } } })`): with none, the page cannot tell whether the visitor is signed in', 'a session cookie the browser keeps is the server\'s to check: answer the page\'s requests with a 401 and redirect there');
     const used = new Set([...this.apiOfResource.values()].filter((a) => a.token).map((a) => a.name));
@@ -13083,7 +12771,7 @@ export const OWN_SCRIPTS: WeakSet<P5Element> = new WeakSet();
  * The events only a visitor causes (`loadEffects`): a handler of any other may run while a prerendered page loads. Not
  * `focus` (`autofocus`), `load`, `error`, `toggle` (`<details open>`), `scroll`, `sn-error` or a component's own events.
  */
-const USER_EVENTS = new Set(['click', 'dblclick', 'auxclick', 'contextmenu', 'input', 'beforeinput', 'change', 'submit', 'reset', 'invalid',
+export const USER_EVENTS = new Set(['click', 'dblclick', 'auxclick', 'contextmenu', 'input', 'beforeinput', 'change', 'submit', 'reset', 'invalid',
   'keydown', 'keyup', 'keypress', 'pointerdown', 'pointerup', 'pointermove', 'pointerover', 'pointerout', 'pointerenter', 'pointerleave',
   'pointercancel', 'mousedown', 'mouseup', 'mousemove', 'mouseover', 'mouseout', 'mouseenter', 'mouseleave', 'touchstart', 'touchend',
   'touchmove', 'touchcancel', 'wheel', 'dragstart', 'drag', 'dragend', 'dragenter', 'dragover', 'dragleave', 'drop', 'copy', 'cut', 'paste',
