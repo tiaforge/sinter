@@ -241,6 +241,11 @@ export function usesFamily(css: string, family: string): boolean {
  * `@layer` is not listed: moved out of it, it would apply where it did not. Comments and strings are skipped, so a
  * brace in one opens or closes nothing.
  */
+/** The top-level `@font-face` rules of a stylesheet, as written. */
+export function fontFaceRules(css: string): string[] {
+  return topFontFaces(css).map((f) => css.slice(f.start, f.end));
+}
+
 function topFontFaces(css: string): Array<{ start: number; end: number; body: string }> {
   const out: Array<{ start: number; end: number; body: string }> = [];
   let depth = 0, at = -1;
@@ -372,10 +377,12 @@ export const fallbackFamily = (family: string) => `${family} Fallback`;
  * faces while another loads; Firefox goes to the next family.) `metrics(url)`: `fitMetrics` of a face's file, null
  * for one that cannot be read or is no text font, which gets none; `listed(family)`: whether a font list names the
  * family (one that none does needs no fallback). `css`: the stylesheet the faces came from (its
- * font lists say whether a family is a serif; a monospace family gets no fallback face).
- * Returns the rules and the families (as the faces name them) that got one.
+ * font lists say whether a family is a serif; a monospace family gets no fallback face). The faces of a family
+ * with a fitted face that stay in `css`, or are in another of the build's stylesheets (`elsewhere`, their URLs
+ * rebased to `css`'s), get one too, of their weight and style: the browser takes the nearest face of the fallback
+ * family for a weight it lacks. Returns the rules and the families (as the faces name them) that got one.
  */
-export async function fallbackFaces(faces: string[], css: string, listed: (family: string) => boolean, metrics: (url: string) => Promise<{ ascent: number; descent: number; lineGap: number; avg: number } | null>): Promise<{ css: string; families: string[] }> {
+export async function fallbackFaces(faces: string[], css: string, listed: (family: string) => boolean, metrics: (url: string) => Promise<{ ascent: number; descent: number; lineGap: number; avg: number } | null>, elsewhere: string[] = []): Promise<{ css: string; families: string[] }> {
   const prop = (body: string, name: string) => new RegExp(`(?:^|[;{\\s])${name}\\s*:\\s*([^;}]+)`, 'i').exec(body)?.[1]?.trim() ?? '';
   const rules = stripComments(css).replace(/@font-face\s*\{[^}]*\}/gi, '');
   /** serif or sans-serif: the generic family of a font list of `css` that names the family (none for monospace), else by its name */
@@ -391,10 +398,17 @@ export async function fallbackFaces(faces: string[], css: string, listed: (famil
   };
   const pct = (x: number) => `${+(x * 100).toFixed(2)}%`;
   const done = new Set<string>(), out: string[] = [], families = new Set<string>();
-  for (const face of faces) {
+  // then the faces that stay in `css` of a family that got a fitted face: the fallback family is matched for every
+  // weight and style the text asks for, so without its own a weight that loads in the page (preloaded, still `swap`)
+  // would paint in the nearest fitted face meanwhile (the bold one for regular text)
+  const kept = [...fontFaceRules(css), ...elsewhere];
+  for (const [i, face] of [...faces, ...kept].entries()) {
     const body = stripComments(face.slice(face.indexOf('{') + 1, face.lastIndexOf('}')));
     if (prop(body, 'unicode-range') && !coversLatin(prop(body, 'unicode-range'))) continue;
-    const family = unquote(prop(body, 'font-family')), weight = prop(body, 'font-weight') || '400', style = (prop(body, 'font-style') || 'normal').toLowerCase();
+    // (a kept face is named as the family's deferred faces are)
+    const named = unquote(prop(body, 'font-family')), family = i < faces.length ? named : [...families].find((f) => f.toLowerCase() == named.toLowerCase());
+    if (family === undefined) continue;
+    const weight = prop(body, 'font-weight') || '400', style = (prop(body, 'font-style') || 'normal').toLowerCase();
     const key = `${family.toLowerCase()};${weight};${style}`;
     if (done.has(key)) continue;
     done.add(key);
