@@ -41,8 +41,8 @@ export const api = (): Nav | undefined => {
   return g.NavigateEvent && 'sourceElement' in g.NavigateEvent.prototype ? g.navigation : undefined;
 };
 const none = () => {};
-/** what a `navigate()` call hands its event: the element of its handler */
-const INFO = Symbol('sinter.trigger');
+/** what a `navigate()` call hands its event: the element of its handler (the swap's own navigations hand on the link's) */
+export const INFO = Symbol('sinter.trigger');
 /**
  * `to`: a link to another site whose click the guards were asked about already (navigate.ts): its event asks
  * none; `last`: the latest `navigate` event (the swap tells a history write from a navigation by it)

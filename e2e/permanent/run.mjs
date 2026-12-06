@@ -18,7 +18,28 @@ const pw = createRequire(join(here, '../../package.json'))('playwright');
 if (spawnSync('npx', ['vite', 'build', '--logLevel', 'warn'], { cwd: here, stdio: 'inherit' }).status) process.exit(1);
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
-let slow = false, plainA = false;
+let slow = false, plainA = false, failB = false;
+/**
+ * Another origin's module script in B's body, as a CDN injects one (Cloudflare's analytics beacon): `/control/beacon-ok`
+ * one that runs (it counts its runs), `-blocked` one that does not load (an extension blocks it), `-sri` one whose
+ * `integrity` does not match, `-none` none
+ */
+let beacon = 'none';
+const other = createServer((req, res) => {
+  const path = new URL(req.url, 'http://x').pathname;
+  if (path !== '/beacon.js') { res.writeHead(404); return res.end(); }
+  res.writeHead(200, { 'Content-Type': 'text/javascript', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' });
+  res.end('window.__beacon = (window.__beacon ?? 0) + 1;');
+});
+await new Promise((r) => other.listen(0, '127.0.0.1', r));
+// (`localhost`: another origin than the pages' `127.0.0.1`)
+const elsewhere = `http://localhost:${other.address().port}`;
+const BEACONS = {
+  none: '',
+  ok: `<script type="module" src="${elsewhere}/beacon.js" crossorigin="anonymous"></script>`,
+  blocked: `<script type="module" src="${elsewhere}/blocked.js" crossorigin="anonymous"></script>`,
+  sri: `<script type="module" src="${elsewhere}/beacon.js" integrity="sha384-${'A'.repeat(64)}" crossorigin="anonymous"></script>`,
+};
 /** every path the server was asked for (a page the swap cannot take would be asked for twice) */
 const requested = [];
 const server = createServer(async (req, res) => {
@@ -27,6 +48,10 @@ const server = createServer(async (req, res) => {
   // `/control/plain-a`: the next request for `/` answers an error (it cannot swap; the load after it is answered)
   if (path === '/control/plain-a') { plainA = true; res.writeHead(204); return res.end(); }
   if (plainA && path === '/') { plainA = false; res.writeHead(500, { 'Content-Type': 'text/html' }); return res.end('<!doctype html><title>error</title><p>error</p>'); }
+  // `/control/fail-b`: the next request for `/b/` answers an error (the swap's: it loads instead, and the load is answered)
+  if (path === '/control/fail-b') { failB = true; res.writeHead(204); return res.end(); }
+  if (failB && path === '/b/') { failB = false; res.writeHead(500, { 'Content-Type': 'text/html' }); return res.end('<!doctype html><title>error</title><p>error</p>'); }
+  if (path.startsWith('/control/beacon-')) { beacon = path.slice('/control/beacon-'.length); res.writeHead(204); return res.end(); }
   // `/control/slow`: the next page answers 600 ms late (a second click while the swap fetches)
   if (path === '/control/slow') { slow = true; res.writeHead(204); return res.end(); }
   if (slow && extname(path) === '' && path !== '/control/') { slow = false; await new Promise((r) => setTimeout(r, 600)); }
@@ -36,7 +61,8 @@ const server = createServer(async (req, res) => {
   if (path === '/b') { res.writeHead(301, { Location: '/b/' }); return res.end(); }
   const file = path === '/' ? 'index.html' : /^\/(b|plain|off|nojs)\/$/.test(path) ? `${path.slice(1)}index.html` : normalize(path).replace(/^\/+/, '');
   try {
-    const body = await readFile(join(here, 'dist', file));
+    let body = await readFile(join(here, 'dist', file));
+    if (path === '/b/' && BEACONS[beacon]) body = body.toString().replace('</body>', `${BEACONS[beacon]}</body>`);
     res.writeHead(200, { 'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream', 'Cache-Control': 'no-store' });
     res.end(body);
   } catch {
@@ -94,7 +120,8 @@ for (const name of browsers) {
     // WebKit does not match the build's `<link rel="preload" as="fetch">` to the page's request (it requests
     // twice on a page load, swaps or not) and says so a few seconds after the load: not the swap's
     // (headed browsers also ask for /favicon.ico, which this app has not)
-    if (/Prefetch request denied|was preloaded using link preload but not used/.test(m.text()) || ['/nope/', '/favicon.ico'].includes(new URL(m.location().url || base).pathname)) return;
+    // (the other origin's scripts the steps block, or whose integrity does not match: the browser reports them, as on a load)
+    if (/Prefetch request denied|was preloaded using link preload but not used/.test(m.text()) || m.text().includes(elsewhere) || (m.location().url ?? '').startsWith(elsewhere) || ['/nope/', '/favicon.ico'].includes(new URL(m.location().url || base).pathname)) return;
     if (['error', 'warning'].includes(m.type())) errors.push(m.text());
   });
   const steps = [];
@@ -346,7 +373,8 @@ for (const name of browsers) {
 
   // the second review's findings, each as found
   const p3 = await browser.newPage();
-  p3.on('pageerror', (e) => errors.push(e.message));
+  // (WebKit reports the other origin's script whose integrity does not match as an error of the page, as on a load)
+  p3.on('pageerror', (e) => e.message === 'Cannot load script due to integrity mismatch' || errors.push(e.message));
   const at = (path, title) => p3.waitForFunction(([p, t]) => location.pathname === p && document.title === t, [path, title], { timeout: 5000 }).catch(() => {});
   const view = () => p3.evaluate(() => ({ path: location.pathname, marker: window.__marker ?? null, index: navigation.currentEntry?.index, entries: history.length, q: document.getElementById('q')?.textContent ?? null }));
   try {
@@ -518,6 +546,56 @@ for (const name of browsers) {
     const withRule = await counted(false), reduced = await counted(true);
     if (readable) check('a swap transitions as the stylesheet asks, not under reduced motion', { withRule, reduced }, { withRule: 1, reduced: 0 });
     else check('no page transitions in this browser: a swap starts none', { withRule, reduced }, { withRule: 0, reduced: 0 });
+
+    // another origin's module script on the next page (a CDN's analytics beacon): not the app's, so the swap does not
+    // wait for it or fail with it; it runs as on a load (once per document, with its integrity checked)
+    await p3.emulateMedia({ reducedMotion: 'no-preference' });
+    const beaconSwap = async (mode) => {
+      await p3.request.post(base + '/control/beacon-' + mode);
+      await p3.goto(base + '/');
+      await at('/', 'A: Alpha');
+      await p3.evaluate(() => { window.__marker = 20; });
+      await p3.evaluate(() => document.getElementById('to-b').click());
+      await at('/b/', 'B: Beta');
+      await p3.waitForTimeout(400);
+      return p3.evaluate(() => ({ marker: window.__marker ?? null, beacon: window.__beacon ?? 0, items: document.querySelectorAll('#items li').length }));
+    };
+    check('another origin\'s module script that does not load: the page still swaps', await beaconSwap('blocked'), { marker: 20, beacon: 0, items: 3 });
+    check('another origin\'s module script with the wrong integrity: the page swaps, the script is blocked', await beaconSwap('sri'), { marker: 20, beacon: 0, items: 3 });
+    const ran = await beaconSwap('ok');
+    // to A and back to B: the script has run in this document, it does not run again
+    await p3.evaluate(() => document.getElementById('to-a').click());
+    await at('/', 'A: Alpha');
+    await p3.evaluate(() => document.getElementById('to-b').click());
+    await at('/b/', 'B: Beta');
+    await p3.waitForTimeout(400);
+    check('another origin\'s module script: run after the swap, once per document', { ...ran, again: await p3.evaluate(() => [window.__marker, window.__beacon]) }, { marker: 20, beacon: 1, items: 3, again: [20, 1] });
+    await p3.request.post(base + '/control/beacon-none');
+
+    // a swap that cannot (the next page answers an error) loads instead: the load still morphs from the link's row
+    // (the names each page gives, as the transition captures them)
+    const p5 = await browser.newPage();
+    p5.on('pageerror', (e) => errors.push(e.message));
+    try {
+      await p5.addInitScript(() => addEventListener('pagereveal', (e) => {
+        const vt = e.viewTransition;
+        sessionStorage.setItem('reveal', vt ? 'pending' : 'none');
+        vt?.ready.then(() => sessionStorage.setItem('reveal', document.getElementById('heading')?.style.viewTransitionName || 'unnamed'), () => sessionStorage.setItem('reveal', 'skipped'));
+      }));
+      await p5.goto(base + '/');
+      await p5.waitForFunction(() => document.title === 'A: Alpha', null, { timeout: 5000 });
+      // (after sinter's own listener: the name it gives)
+      await p5.evaluate(() => addEventListener('pageswap', () => sessionStorage.setItem('swap', document.getElementById('morph').style.viewTransitionName || 'unnamed')));
+      await p5.request.post(base + '/control/fail-b');
+      await Promise.all([p5.waitForEvent('load', { timeout: 5000 }), p5.evaluate(() => document.getElementById('to-b-morph').click())]);
+      await p5.waitForFunction(() => document.title === 'B: Beta', null, { timeout: 5000 });
+      await p5.waitForTimeout(400);
+      const got = await p5.evaluate(() => ({ swap: sessionStorage.getItem('swap'), reveal: sessionStorage.getItem('reveal') }));
+      // (Firefox has no `pagereveal`: nothing recorded)
+      if (got.reveal == null || got.reveal === 'none') steps.push('- a swap that loads instead: no transitions between documents in this browser');
+      else check('a swap that loads instead still morphs from the link\'s row', { pair: /^sn-/.test(got.swap ?? '') && got.swap === got.reveal }, { pair: true });
+    } catch (e) { steps.push(`✗ ${e.message.split('\n')[0]}`); failed++; }
+    await p5.close();
   } catch (e) { steps.push(`✗ ${e.message.split('\n')[0]}`); failed++; }
   // headed: a load out of the app (a page that opts out), then Back: the swapped document from the
   // back/forward cache, as it was, or a load of that entry; either is right, which one is reported
@@ -543,4 +621,5 @@ for (const name of browsers) {
   await browser.close();
 }
 server.close();
+other.close();
 process.exit(failed ? 1 : 0);

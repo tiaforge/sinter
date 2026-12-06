@@ -322,6 +322,9 @@ link's `#hash` is scrolled to, and the new title is announced to screen readers.
   page's body (`SN540`). App modules run once per document: per-page work goes in a listener for
   `sn-page`, which `document` gets after each page mounts, the first one included
   (`e.detail.kind` is `load`, `push`, `replace` or `traverse`).
+- Another origin's module scripts on the next page (an analytics beacon your CDN injects) run after the swap,
+  once per document, with their `integrity` checked, as on a load. The swap does not wait for them, and one that
+  does not load (blocked by an extension) does not stop it: only the app's own modules do.
 - Every page runs under the first page's response headers, its Content-Security-Policy included: one
   policy for the app. With a nonce policy, put each response's nonce in `<meta name="csp-nonce"
   content="…">` too: the swap trusts what the server gave the next page's nonce (its styles, its module
@@ -401,7 +404,8 @@ element it becomes on the detail page:
   list needs nothing: its rows come back as it was left ([Back and Forward](resources.md#back-and-forward)).
   A link to a list (not Back) morphs into it only with `cache` on its resource, or its rows arrive too
   late and it only fades.
-- One morph per navigation. Navigations sinter starts itself (a redirect) do not morph.
+- One morph per navigation. Navigations sinter starts itself (a redirect) do not morph, except a swap
+  that loads its page instead: that load still morphs from the link's row.
 - **Reduced motion:** when the visitor's system asks for reduced motion (`prefers-reduced-motion: reduce`),
   nothing morphs. The fade is your CSS: temper's rule turns it off then too; without temper, put your
   `@view-transition` rule inside `@media (prefers-reduced-motion: no-preference) { … }`.
