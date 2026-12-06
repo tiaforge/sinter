@@ -172,7 +172,6 @@ export const LINK_FIELDS: Record<string, { kinds: string[]; how: 'table' | 'weak
   nextId: { kinds: ['number'], how: 'fixed' },
   nextSid: { kinds: ['number'], how: 'renumbered' },
   noEarly: { kinds: ['Set'], how: 'table' },
-  notUnrolled: { kinds: ['Set'], how: 'table' },
   opts: { kinds: ['object'], how: 'fixed' },
   origins: { kinds: ['WeakMap'], how: 'weak' },
   overLimit: { kinds: ['Map'], how: 'table' },

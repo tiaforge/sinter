@@ -714,7 +714,6 @@ export class Compiler {
   readonly foldReads = new Map<string, Set<string>>();
   /** the state fields (`$s<sid>.<field>`) whose bindings `dropConstants` left out */
   readonly frozen = new Set<string>();
-  private readonly notUnrolled = new Set<string>();
   /** the second pass: the top-level elements of each unrolled row, with what their item and index are */
   readonly rowOf: WeakMap<P5Element, RowInfo> = new WeakMap();
   /** the second pass: unrolled loops whose list has been compiled (once, for its diagnostics) */
