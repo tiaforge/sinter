@@ -258,6 +258,8 @@ internal sealed partial class SinterEngine
         // the API's static headers the request does not have already
         foreach (var (k, v) in own)
             if (!req.Headers.Contains(k)) req.Headers.TryAddWithoutValidation(k, v);
+        // JSON, whatever the API's static headers say: one Accept, as the in-process call and the other layers send
+        req.Headers.Accept.Clear();
         req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         using var res = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         if (!res.IsSuccessStatusCode) return (null, $"status {(int)res.StatusCode}");

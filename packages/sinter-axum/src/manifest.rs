@@ -228,6 +228,8 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 pub(crate) const FILE: &str = "sinter-embed.json";
+/// the manifest's types, which the build writes next to it
+pub(crate) const TYPES: &str = "sinter-embed.d.ts";
 
 pub(crate) fn parse(text: &str) -> Result<Manifest, Error> {
     let m: Manifest = serde_json::from_str(text).map_err(|e| Error(e.to_string()))?;

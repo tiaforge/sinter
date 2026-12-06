@@ -15,8 +15,25 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ## Unreleased
 
+### Added
+
+- sinter-axum reports each placeholder whose data could not be fetched, as the Node layer's `onError` and the ASP.NET
+  Core middleware's log do: `.on_error(|f: &FillError| …)` gets its page, resource, URL and reason (`status 500`,
+  `not JSON`, `over 2097152 bytes`). By default it prints a warning on stderr; before, it reported nothing
+  ([sinter-axum](packages/sinter-axum/README.md)).
+
+### Changed
+
+- sinter-axum sends same-origin requests to `.upstream` when both `.upstream` and `.api` are set, as
+  `@tiaforge-ui/sinter/server` and Sinter.AspNetCore do. Before, it called `.api` and ignored the upstream. An app
+  that sets both and wants the in-process router should drop `.upstream`.
+
 ### Fixed
 
+- sinter-axum and Sinter.AspNetCore answer `/sinter-embed.d.ts` with a 404, as they do `/sinter-embed.json` and as
+  the Node layer does, instead of letting the static files serve the build's placeholder types.
+- Sinter.AspNetCore sends one `Accept: application/json` to an upstream server when the API's static headers name an
+  `Accept` of their own, as its in-process calls and the other layers do. Before, it sent both values.
 - The old page's work no longer acts on the page a swap brought in. A resource response or an action that settled
   after the swap still ran its `then` (or `catch`), so a `then` that navigates ("no user: to the sign-in page") could
   move the visitor off the page they had just reached. Now a late resource response is dropped, and a late action

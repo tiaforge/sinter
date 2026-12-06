@@ -314,6 +314,33 @@ async fn a_failure_redirects_to_the_error_page_when_there_is_one() {
 }
 
 #[tokio::test]
+async fn a_failure_is_reported_with_its_reason() {
+    use std::sync::{Arc, Mutex};
+    let got = Arc::new(Mutex::new(Vec::new()));
+    let seen = got.clone();
+    let embed = Embed::from_dir(app_build())
+        .api(api())
+        .skip("feed")
+        .on_error(move |f| seen.lock().unwrap().push((f.page.clone(), f.resource.clone(), f.url.clone(), f.reason.clone())))
+        .build()
+        .unwrap();
+    // the comments answer 500
+    let _ = text(app(embed), get_("/article/x")).await;
+    assert_eq!(
+        *got.lock().unwrap(),
+        [("article.html".to_string(), "comments".to_string(), "/api/articles/x/comments".to_string(), "status 500".to_string())]
+    );
+}
+
+#[tokio::test]
+async fn the_manifest_and_its_types_are_not_served() {
+    let embed = Embed::from_dir(app_build()).api(api()).skip("feed").build().unwrap();
+    for path in ["/sinter-embed.json", "/sinter-embed.d.ts"] {
+        assert_eq!(text(app(embed.clone()), get_(path)).await.0, StatusCode::NOT_FOUND, "{path}");
+    }
+}
+
+#[tokio::test]
 async fn data_left_to_the_browser_is_no_failure() {
     // a resolver's None, a skip, a `when` that does not hold: the page is sent whole, those placeholders empty
     let embed = Embed::from_dir(app_build()).api(api()).skip("feed").resolve("comments", |_| async { None }).build().unwrap();
@@ -362,6 +389,24 @@ async fn upstream_over_http_and_allowed_origins_only() {
     // skipped: left to the browser
     assert!(html.contains(r#"<script type="application/json" data-sn="3"></script>"#));
     assert!(html.contains(r#"<script type="application/json" data-sn="4"></script>"#));
+}
+
+#[cfg(feature = "upstream")]
+#[tokio::test]
+async fn an_upstream_is_used_before_the_api_as_in_the_other_layers() {
+    // the server the upstream names answers one thing, the in-process router another
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", l.local_addr().unwrap());
+    let remote = Router::new().route("/api/tags", get(|| async { json(r#"{"tags":["upstream"]}"#.into()) }));
+    tokio::spawn(async move { axum::serve(l, remote).await.unwrap() });
+    let dir = build(
+        "both",
+        r#"{ "version": 2, "pages": [ { "file": "index.html", "paths": ["/"], "data": [ { "id": 0, "resource": "tags", "src": ["/api/tags"] } ] } ] }"#,
+        &[("index.html", r#"<head><script type="application/json" data-sn="0"></script></head>"#)],
+    );
+    let embed = Embed::from_dir(dir).api(api()).upstream(base).build().unwrap();
+    let (_, _, html) = text(app(embed), get_("/")).await;
+    assert!(html.contains(r#"data-sn="0">{"tags":["upstream"]}</script>"#), "{html}");
 }
 
 #[test]

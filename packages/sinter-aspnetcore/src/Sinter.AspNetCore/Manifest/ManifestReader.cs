@@ -7,6 +7,8 @@ namespace Sinter.AspNetCore.Manifest;
 internal static class ManifestReader
 {
     public const string File = "sinter-embed.json";
+    /// <summary>The manifest's types, which the build writes next to it.</summary>
+    public const string Types = "sinter-embed.d.ts";
 
     public static SinterManifest Parse(string text)
     {
