@@ -1,4 +1,4 @@
-import type { FnSource, FnSources, SourcePos } from './compile.js';
+import type { FnSource, FnSources, SourcePos } from './types.js';
 
 /** A version 3 source map (https://tc39.es/ecma426/). */
 export interface SourceMap {

@@ -1,6 +1,6 @@
 // Build side of the `prefetch` feature: one module with every page's description, imported by
 // every page (a shared chunk in builds), that exports the installed feature.
-import type { HelperManifest, PrefetchParts } from './compiler/compile.js';
+import type { HelperManifest, PrefetchParts } from './compiler/types.js';
 import { helperImports, PACKAGE } from './compiler/index.js';
 
 /** pages hosts look for by name: written as they are, never as a directory */

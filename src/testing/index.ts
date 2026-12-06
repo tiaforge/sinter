@@ -9,7 +9,7 @@ import { apiOrigins, defaultApiRenamed, resolveApis, runtimeApi, type ApiOptions
 import type { OpenApiSpec } from '../compiler/openapi.js';
 import type { Diagnostic } from '../compiler/diagnostics.js';
 import { compactIR } from '../ir.js';
-import type { CompileLibrary, CompiledParts, HelperManifest } from '../compiler/compile.js';
+import type { CompileLibrary, CompiledParts, HelperManifest } from '../compiler/types.js';
 import { functionVerdict, type FoldVerdict } from '../fold-check.js';
 import { functionWrites, writePlace } from '../helper-writes.js';
 import * as earlyExports from '../early.js';

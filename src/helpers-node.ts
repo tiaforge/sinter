@@ -8,7 +8,7 @@
 // verdict from the static check (fold-check.ts): whether its calls may run at build time at all.
 import { relative, sep } from 'node:path';
 import type { Plugin, ViteDevServer } from 'vite';
-import type { HelperManifest } from './compiler/compile.js';
+import type { HelperManifest } from './compiler/types.js';
 import type { Diagnostic } from './compiler/diagnostics.js';
 import { FoldCache, foldVerdicts, setAppAliases, type FoldVerdict } from './fold-check.js';
 import { helperWrites, writePlace } from './helper-writes.js';

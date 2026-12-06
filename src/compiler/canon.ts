@@ -22,7 +22,7 @@ import * as parse5 from 'parse5';
 import type { DefaultTreeAdapterMap } from 'parse5';
 import { mapFns, templatesOf, type Binding, type IR, type NodeDef, type TemplateDef } from '../ir.js';
 import { eachPath } from '../paths.js';
-import type { CompiledParts } from './compile.js';
+import type { CompiledParts } from './types.js';
 
 /** at and above: a kept element's ids (`keptBase`), which are its name's, not handed out in order */
 const KEPT = 1_000_000;

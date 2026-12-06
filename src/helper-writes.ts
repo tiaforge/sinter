@@ -9,7 +9,7 @@
 // value it does not follow, a function given as a value) is the dev build's to report (dev.ts, warning 37).
 // The compiler reports a call of such a helper over page data (SN214).
 import { relative, sep } from 'node:path';
-import type { HelperManifest } from './compiler/compile.js';
+import type { HelperManifest } from './compiler/types.js';
 import { parseModule } from './compiler/index.js';
 import { FoldCache, moduleOf, resolveImport, targetOf } from './fold-check.js';
 import { lineCol } from './line-col.js';

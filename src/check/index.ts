@@ -8,7 +8,7 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { inlineScriptLang, inlineScriptModule, inlineScriptPath, inlineScripts } from '../compiler/components.js';
 import { fileURLToPath } from 'node:url';
 import { checkFrameAt, checkRaw, partExpr, partFrame, type CheckExpr, type CheckPart, type CheckPartRef, type CheckUnit } from '../compiler/check-unit.js';
-import type { HelperManifest } from '../compiler/compile.js';
+import type { HelperManifest } from '../compiler/types.js';
 import type { Diagnostic } from '../compiler/diagnostics.js';
 import { compile } from '../compiler/index.js';
 import { checkOptionsOf, compileOptionsOf, project, type ProjectOptions } from '../project.js';

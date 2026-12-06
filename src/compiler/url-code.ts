@@ -3,7 +3,7 @@ import type { UrlTemplate, ResourceDef, SyncDef } from '../ir.js';
 import { firstParams } from '../runtime/pages.js';
 import { withParams } from '../runtime/url.js';
 import { inLanguage } from '../locales.js';
-import type { CompileOptions } from './compile.js';
+import type { CompileOptions } from './types.js';
 
 /**
  * The code that fills a link's URL template, as `expand` (runtime/url.ts) would: `urlCode` (`"/profile/" + $hv(a.author.username)`,

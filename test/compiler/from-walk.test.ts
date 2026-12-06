@@ -3,7 +3,8 @@
 // with the route off (`SN_FROM_WALK=0`) and on: the two must be the same up to numbering (`canonicalText`), and the
 // test says which route the second pass took (`FROM_WALK_STATS`), or why it was compiled again.
 import { afterEach, describe, expect, test } from 'vitest';
-import { compileParts, FROM_WALK_STATS, type CompileOptions } from '../../src/compiler/compile.js';
+import { compileParts, FROM_WALK_STATS } from '../../src/compiler/compile.js';
+import { type CompileOptions } from '../../src/compiler/types.js';
 import { canonicalText } from '../../src/compiler/canon.js';
 
 const C: Record<string, string> = {

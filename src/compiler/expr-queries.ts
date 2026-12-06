@@ -4,7 +4,7 @@ import type { Node } from 'acorn';
 import type { ExprResult } from './expr.js';
 import { parseExpression, freeRefs, parseProgram } from './parse.js';
 import { isElement, attr, type P5Template, type P5Node, type P5Element } from './dom.js';
-import type { EmbedCond } from './compile.js';
+import type { EmbedCond } from './types.js';
 
 /** What the build can see of where a link goes: a literal start, and whether it is the whole `href`. */
 export interface HrefPrefix { s: string; whole: boolean }
