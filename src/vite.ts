@@ -50,7 +50,7 @@ import { crossCheck, crossMessage, hashOf, type FoldCall } from './fold-cross.js
 import { crossWorker, type CrossWorker } from './fold-late.js';
 import { isMainThread } from 'node:worker_threads';
 import { serialize } from 'node:v8';
-import { compilePool, PoolDown, type CompilePool, type PoolAnswer, type PoolFold, type PoolJob } from './compile-pool.js';
+import { compilePool, PoolDown, type CompilePool, type PoolAnswer, type PoolFold, type PoolJob, type PoolSetup } from './compile-pool.js';
 import { STEP_STAND_IN, viteStepNeeded } from './html-step.js';
 import type { CrossAnswer } from './fold-worker.js';
 import { apiOrigins } from './compiler/apis.js';
@@ -373,7 +373,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   // builds: the comment the compiler writes where a page's head scripts go (`headMark`), replaced with them once the
   // bundle names them; its text is this build's own, so no text of a page (an article about HTML in embedded data)
   // can be taken for it
-  const headMark = `sn-head-${randomBytes(8).toString('hex')}`;
+  let headMark = `sn-head-${randomBytes(8).toString('hex')}`;
   // nested options take known keys only, as markup does: a typo fails the build instead of doing nothing
   const keysOf = (name: string, v: unknown, keys: string[]) => {
     if (typeof v !== 'object' || v === null) return;
@@ -1724,11 +1724,11 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
    * `pool` is the build's thread's; a worker's instance is driven through `api.worker`.
    */
   let pool: CompilePool | null = null, poolUsed = false, poolWarned = false;
-  const poolSize = () => (dev || !isMainThread || !resolved?.configFile ? 0 : Math.max(0, Number(process.env.SN_COMPILE_WORKERS ?? 0) | 0));
+  const poolSize = () => (dev || !isMainThread || process.env.SN_COMPILE_SETUP || !resolved?.configFile ? 0 : Math.max(0, Number(process.env.SN_COMPILE_WORKERS ?? 0) | 0));
   const poolStart = () => {
     const n = poolSize();
     pool?.stop();
-    pool = n ? compilePool(n, { root, configFile: resolved!.configFile!, mode: resolved!.mode, base: resolved!.base, outDir: resolved!.build.outDir, sourcemap: resolved!.build.sourcemap }, process.env.SN_COMPILE_MAIN !== '0') : null;
+    pool = n ? compilePool(n, { root, configFile: resolved!.configFile!, mode: resolved!.mode, base: resolved!.base, outDir: resolved!.build.outDir, sourcemap: resolved!.build.sourcemap, headMark }, process.env.SN_COMPILE_MAIN !== '0', process.env.SN_COMPILE_PROCS === '1') : null;
     poolUsed = false;
   };
   const poolStop = () => {
@@ -1748,13 +1748,21 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       return null;
     }
     if (a === 'here') return null;
+    // (the namespaces' functions do not cross: this instance's own, by the namespace's formatter)
+    for (const [name, x] of Object.entries(a.out.contentNs ?? {})) {
+      const d = [...(content?.namespaces.values() ?? [])].find((n) => n.name === name);
+      if (d && formatters.get(d.format)) x.formatFn = formatters.get(d.format)!;
+      if (d && inliners.get(d.format)) x.inlineFn = inliners.get(d.format)!;
+    }
     for (const f of a.folds) logFolded(...f);
     if (a.later) laterFrom(a.out, a.later);
     return afterCompile(file, a.out, b);
   };
   /** a worker's side: the build's start for an instance that only compiles, and one page's compile */
   const workerApi = {
-    async init() {
+    async init(setup: PoolSetup) {
+      // (what this instance drew at random is the build's)
+      headMark = setup.headMark;
       configPhase = false;
       nodeHelpers = null;
       buildProject = project(root, options);
@@ -1771,6 +1779,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         out = once();
       }
       const later = job.late ? laterData(out, job.prefetchOther) : null, ms = performance.now() - t;
+      if (out.contentNs) out.contentNs = Object.fromEntries(Object.entries(out.contentNs).map(([k, { formatFn: _f, inlineFn: _i, ...rest }]) => [k, rest]));
       return { out, folds, later, ms, ...(process.env.SN_COMPILE_WORKERS_LOG === '1' ? { bytes: [serialize(out).length, serialize(folds).length] as [number, number] } : {}) };
     },
   };

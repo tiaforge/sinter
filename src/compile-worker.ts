@@ -4,21 +4,24 @@ import { parentPort, workerData } from 'node:worker_threads';
 import { resolveConfig } from 'vite';
 import type { PoolAnswer, PoolJob, PoolSetup } from './compile-pool.js';
 
-interface WorkerApi { init(): Promise<void>; compile(job: PoolJob): Promise<PoolAnswer> }
+interface WorkerApi { init(setup: PoolSetup): Promise<void>; compile(job: PoolJob): Promise<PoolAnswer> }
 
-const setup = workerData as PoolSetup;
+// (a thread of the build's process, or a child process: `SN_COMPILE_SETUP`)
+const child = !parentPort;
+const setup = (child ? JSON.parse(process.env.SN_COMPILE_SETUP!) : workerData) as PoolSetup;
+const post = (m: unknown) => { if (child) process.send!(m); else parentPort!.postMessage(m); };
 const ready: Promise<WorkerApi> = (async () => {
   const config = await resolveConfig({ root: setup.root, configFile: setup.configFile, mode: setup.mode, base: setup.base, logLevel: 'silent', build: { outDir: setup.outDir, sourcemap: setup.sourcemap } }, 'build', setup.mode);
   const api = (config.plugins.find((p) => p.name === 'sinter')?.api as { worker?: WorkerApi } | undefined)?.worker;
   if (!api) throw new Error('the config has no sinter plugin');
-  await api.init();
+  await api.init(setup);
   return api;
 })();
-ready.then(() => parentPort!.postMessage({ ready: 1 }), (e) => parentPort!.postMessage({ failed: String((e as Error)?.stack ?? e) }));
+ready.then(() => post({ ready: 1 }), (e) => post({ failed: String((e as Error)?.stack ?? e) }));
 
-parentPort!.on('message', async (m: { id: number; job: PoolJob }) => {
+(child ? process : parentPort!).on('message', async (m: { id: number; job: PoolJob }) => {
   let api: WorkerApi;
   try { api = await ready; } catch { return; }
-  try { parentPort!.postMessage({ id: m.id, answer: await api.compile(m.job) }); }
-  catch (e) { parentPort!.postMessage({ id: m.id, error: { message: String((e as Error)?.message ?? e), stack: (e as Error)?.stack } }); }
+  try { post({ id: m.id, answer: await api.compile(m.job) }); }
+  catch (e) { post({ id: m.id, error: { message: String((e as Error)?.message ?? e), stack: (e as Error)?.stack } }); }
 });

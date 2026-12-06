@@ -4,6 +4,7 @@
 // result back (`PoolAnswer`), and keeps everything the build keeps of a page, as without the pool.
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { fork } from 'node:child_process';
 import { Worker } from 'node:worker_threads';
 import type { CompileResult, LaterData, StyleSheet } from './compiler/index.js';
 import type { FoldArg } from './compiler/types.js';
@@ -16,13 +17,13 @@ export interface PoolJob {
 /** a call that folded: the page it is logged under, its key, arguments, the hash of its result, its id */
 export type PoolFold = [page: string, key: string, args: FoldArg[], hash: string, id: number];
 export interface PoolAnswer { out: CompileResult; folds: PoolFold[]; later: LaterData | null; ms: number; /** `SN_COMPILE_WORKERS_LOG=1`: the serialized sizes of `out` and `folds` */ bytes?: [number, number] }
-export interface PoolSetup { root: string; configFile: string; mode: string; base: string; outDir: string; sourcemap: boolean | 'inline' | 'hidden' }
+export interface PoolSetup { root: string; configFile: string; mode: string; base: string; outDir: string; sourcemap: boolean | 'inline' | 'hidden'; /** the build's instance's (vite.ts `headMark`) */ headMark: string }
 export interface CompilePool {
   /** the page's compile from a worker, or `'here'`: the build's thread is free and compiles this one itself, now */
   compile(job: PoolJob): Promise<PoolAnswer | 'here'>;
   stop(): void;
   /** what the pool did, for `SN_COMPILE_WORKERS_LOG=1` */
-  stats(): { workers: number; startedAt: number; ready: number[]; pages: number[]; compileMs: number[]; here: number; firstJob: number; lastAnswer: number; outKb: number; foldsKb: number };
+  stats(): { workers: number; startedAt: number; ready: number[]; pages: number[]; compileMs: number[]; here: number; firstJob: number; lastAnswer: number; outKb: number; foldsKb: number; p50: number; kind: string };
 }
 type Pending = { job: PoolJob; resolve(a: PoolAnswer | 'here'): void; reject(e: Error): void };
 
@@ -34,15 +35,17 @@ const WINDOW = 2;
  * build's thread compiles pages as well, one at a time between the workers' messages, from the same queue (so pages
  * compile while the workers start, and a small site is done before they are ready).
  */
-export function compilePool(n: number, setup: PoolSetup, mainToo: boolean): CompilePool | null {
+export function compilePool(n: number, setup: PoolSetup, mainToo: boolean, procs = false): CompilePool | null {
   const entry = new URL('./compile-worker.js', import.meta.url);
   if (!existsSync(fileURLToPath(entry))) return null;
   const t0 = performance.now();
   const queue: Pending[] = [];
+  const each: number[] = [];
   let seq = 0, stopped = false, firstJob = 0, lastAnswer = 0, here = 0, hereRunning = false, outBytes = 0, foldBytes = 0;
   const workers = Array.from({ length: n }, (_, i) => {
-    const w = { worker: new Worker(entry, { workerData: setup }), busy: new Map<number, Pending>(), ok: true, ready: 0, pages: 0, ms: 0, index: i };
-    w.worker.unref();
+    // (`procs`: child processes instead of threads, the same messages over IPC with V8's serialization)
+    const worker: Port = procs ? processPort(fileURLToPath(entry), setup) : threadPort(entry, setup);
+    const w = { worker, busy: new Map<number, Pending>(), ok: true, ready: 0, pages: 0, ms: 0, index: i };
     const down = (e: Error) => {
       if (!w.ok) return;
       w.ok = false;
@@ -58,7 +61,7 @@ export function compilePool(n: number, setup: PoolSetup, mainToo: boolean): Comp
       const p = w.busy.get(m.id!);
       if (!p) return;
       w.busy.delete(m.id!);
-      if (m.error) { const e = new Error(m.error.message); if (m.error.stack) e.stack = m.error.stack; p.reject(e); } else { w.pages++; w.ms += m.answer!.ms; outBytes += m.answer!.bytes?.[0] ?? 0; foldBytes += m.answer!.bytes?.[1] ?? 0; lastAnswer = Math.round(performance.now() - t0); p.resolve(m.answer!); }
+      if (m.error) { const e = new Error(m.error.message); if (m.error.stack) e.stack = m.error.stack; p.reject(e); } else { w.pages++; w.ms += m.answer!.ms; each.push(m.answer!.ms); outBytes += m.answer!.bytes?.[0] ?? 0; foldBytes += m.answer!.bytes?.[1] ?? 0; lastAnswer = Math.round(performance.now() - t0); p.resolve(m.answer!); }
       pump();
     });
     w.worker.on('error', (e) => down(new PoolDown(String((e as Error)?.message ?? e))));
@@ -98,8 +101,22 @@ export function compilePool(n: number, setup: PoolSetup, mainToo: boolean): Comp
       });
     },
     stop() { stopped = true; for (const w of workers) void w.worker.terminate(); },
-    stats: () => ({ workers: n, startedAt: Math.round(t0), firstJob, lastAnswer, here, outKb: Math.round(outBytes / 1024), foldsKb: Math.round(foldBytes / 1024), ready: workers.map((w) => w.ready), pages: workers.map((w) => w.pages), compileMs: workers.map((w) => Math.round(w.ms)) }),
+    stats: () => ({ kind: procs ? 'processes' : 'threads', p50: +([...each].sort((a, b) => a - b)[each.length >> 1] ?? 0).toFixed(1), workers: n, startedAt: Math.round(t0), firstJob, lastAnswer, here, outKb: Math.round(outBytes / 1024), foldsKb: Math.round(foldBytes / 1024), ready: workers.map((w) => w.ready), pages: workers.map((w) => w.pages), compileMs: workers.map((w) => Math.round(w.ms)) }),
   };
+}
+
+/** a worker as the pool drives it: a thread or a child process */
+interface Port { postMessage(m: unknown): void; on(event: 'message', f: (m: never) => void): void; on(event: 'error', f: (e: unknown) => void): void; on(event: 'exit', f: (code: number | null) => void): void; terminate(): unknown }
+function threadPort(entry: URL, setup: PoolSetup): Port {
+  const w = new Worker(entry, { workerData: setup });
+  w.unref();
+  return w as unknown as Port;
+}
+function processPort(entry: string, setup: PoolSetup): Port {
+  const c = fork(entry, [], { serialization: 'advanced', env: { ...process.env, SN_COMPILE_SETUP: JSON.stringify(setup) }, stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
+  c.unref();
+  (c.channel as { unref?(): void } | undefined)?.unref?.();
+  return { postMessage: (m) => { c.send(m as never); }, on: (event: string, f: (x: unknown) => void) => { c.on(event, f); }, terminate: () => c.kill() } as Port;
 }
 
 /** the pool itself failed (not a page's compile): the build's thread compiles the page */
