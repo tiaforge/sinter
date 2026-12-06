@@ -30,6 +30,10 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Fixed
 
+- The dev server rebuilds its swap list when the content module changes, as it already did for the next-page data and
+  for HTML changes. A tenant added to a collection that a page's axis reads (`data-sn-for="tenant in tenants"`) was
+  missing from the list until the server restarted, so a swap to its page loaded the page instead
+  ([axes](docs/static-pages.md#a-site-per-tenant-axes)).
 - sinter-axum and Sinter.AspNetCore answer `/sinter-embed.d.ts` with a 404, as they do `/sinter-embed.json` and as
   the Node layer does, instead of letting the static files serve the build's placeholder types.
 - Sinter.AspNetCore sends one `Accept: application/json` to an upstream server when the API's static headers name an
