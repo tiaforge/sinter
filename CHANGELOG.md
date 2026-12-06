@@ -17,6 +17,11 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Fixed
 
+- The old page's work no longer acts on the page a swap brought in. A resource response or an action that settled
+  after the swap still ran its `then` (or `catch`), so a `then` that navigates ("no user: to the sign-in page") could
+  move the visitor off the page they had just reached. Now a late resource response is dropped, and a late action
+  runs no `then`, `catch`, write-through or sign-in redirect; a failed write is still reported to `onError`
+  ([swaps](docs/navigation.md#swaps)).
 - A 401 no longer signs out a visitor who signed in while the request was on its way. A slow request sent with an
   expired token used to clear whatever token was stored when its 401 arrived, including the new one, and an action's
   401 then went to the sign-in page. Now a 401 clears only the token the request was sent with. If a newer one is
