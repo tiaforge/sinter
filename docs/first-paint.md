@@ -413,7 +413,8 @@ it is too. For a family in subsets (`unicode-range`), the Latin face's file deci
 
 Until a font arrives, its text is painted in a **fitted fallback**: for each deferred face of Latin
 text, of a text font, the page's stylesheet gets a face of the same weight and style in a family
-named after it (`Inter Fallback`), made of a system font (`local("Arial")` or
+named after it (and so does each face of that family that stays, such as one `fonts.preload` names, since
+the browser would otherwise take the nearest weight of the fallback family) (`Inter Fallback`), made of a system font (`local("Arial")` or
 `local("Times New Roman")`, Liberation on Linux; serif when a font list names the family before
 `serif`) with `size-adjust`, `ascent-override`, `descent-override` and `line-gap-override` computed
 from the web font's file. Sinter names that family right after the web font wherever the page's
