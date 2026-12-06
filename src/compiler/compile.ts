@@ -10,6 +10,7 @@ import * as parse5 from 'parse5';
 import { freeRefs, parseExpression } from './parse.js';
 import type { DefaultTreeAdapterMap } from 'parse5';
 import { type Diagnostic } from './diagnostics.js';
+import { isSecondPass } from './hand-off.js';
 import { nsLocal, type ComponentScope, type ExprResult, type LetEntry, type PageInfo, type Read, type Scope } from './expr.js';
 import { type InlineScript, LIBRARY_LAYER, rootCss, type Member } from './components.js';
 import type * as acorn from 'acorn';
@@ -1062,7 +1063,7 @@ export class Compiler {
     // (the shift audit, `SN_UNITS_SHIFT_AT=walk`: the whole first pass numbered otherwise, from before its walk)
     // (`SN_UNITS_SHIFT_AT=p2`: the second pass numbered otherwise, from before its walk, which ships: the canonical
     // forms must be the same, stage5-assembly.md step 0; not in dev, which keeps every function it made, the shift's too)
-    const second = !!(this.opts.decided || this.opts.unrolled || this.opts.constants);
+    const second = isSecondPass(this.opts);
     const unitShift = unitShiftBy();
     if (unitShift && (proc?.env.SN_UNITS_SHIFT_AT === 'walk' ? !second : proc?.env.SN_UNITS_SHIFT_AT === 'p2' && second && !this.opts.dev)) {
       for (let i = 0; i < unitShift; i++) { newTemplate(this); this.fn(`() => "sn-shift ${i}"`); }

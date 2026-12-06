@@ -16,6 +16,7 @@ import { hasDefinitions } from './instances.js';
 import { foldValues, foldGain } from './prerender.js';
 import { firstPrefetch } from './early-parts.js';
 import { foldedState } from './second-pass.js';
+import { isSecondPass, unclean } from './hand-off.js';
 
 export function compileParts(html: string, options: CompileOptions): CompiledParts {
   // `SN_UNITS_SHIFT_AUDIT=1` (redesign-notes/stage4-units.md): the page compiled again with every top-level definition of
@@ -354,7 +355,7 @@ function foldsEscape(out: CompiledParts, folds: Map<string, unknown>): boolean {
  */
 function secondPass(html: string, opts: CompileOptions, kept: KeptExpansion | undefined, again: () => CompiledParts): CompiledParts & { canonicalOnly?: boolean } {
   // (either way a second pass, which may place a unit of its own: `unitPass`)
-  const old = () => { const c2 = new Compiler(opts); return unitPass(c2, () => c2.run(html), () => new Compiler(opts).run(html)); };
+  const old = () => secondRun(html, opts);
   if (!kept) { passStat(onePassOn() ? 'no kept expansion' : 'off'); return old(); }
   if ('refused' in kept) { passStat(kept.refused); return old(); }
   const r = copyState(kept.c, opts, [kept.doc], kept.entries);
@@ -407,7 +408,7 @@ function keepTemplate(html: string, options: CompileOptions): KeptTemplate | nul
 function fromTemplate(html: string, options: CompileOptions): CompiledParts | null {
   const cache = options.templates as Map<string, KeptTemplate | null> | undefined;
   if (!cache || !options.page || !options.prerender || options.describeOnly || options.canonicalLink === false
-    || options.decided || options.unrolled || options.constants) return null;
+    || isSecondPass(options)) return null;
   const key = [options.file, options.locale?.name ?? '', html].join('\0');
   let t = cache.get(key);
   if (t === undefined) cache.set(key, (t = keepTemplate(html, options)));
@@ -420,31 +421,23 @@ function fromTemplate(html: string, options: CompileOptions): CompiledParts | nu
   }
   const c = t.c;
   c.decideFor(options);
-  const clean = !c.diagnostics.some((d) => d.severity === 'error' && d.code !== 'SN322');
+  const clean = !c.diagnostics.some(unclean);
   if (!clean || c.needsMarkup || !(c.decided.size || c.unrolls.size)) {
     // a template none of whose entries gains: no longer evaluated for the next ones
     if (++t.misses >= 2 && !t.hits) cache.set(key, null);
     return null;
   }
-  // (as `compilePasses` hands the first pass's decisions to the second)
-  const passOptions = (folds?: Map<string, unknown>): CompileOptions => {
-    const frozen = foldedState(c);
-    if (c.constants.size) for (const x of c.constantSites) frozen.add(x);
-    return {
-      ...options, decided: new Map(c.decided), ...(folds ? { folds } : {}), ...(c.unrolls.size ? { unrolled: new Map(c.unrolls) } : {}),
-      ...(c.constants.size ? { constants: new Map(c.constants) as Map<string, ConstantWrite[]> } : {}),
-      ...(c.overLimit.size ? { overLimit: new Map(c.overLimit) } : {}), ...(c.rendered.size ? { rendered: new Map(c.rendered) } : {}), ...(c.unrendered.size ? { unrendered: new Map(c.unrendered) } : {}), frozen,
-    };
+  // (as `compilePasses` hands the first pass's decisions to the second; copies, since `c` is decided again for the next entry)
+  const passOptions = (folds: Map<string, unknown> | undefined): CompileOptions => {
+    const d = decisions(c, true, true);
+    return handOff(options, d, frozenBy(c, d), folds);
   };
-  const pass = (folds?: Map<string, unknown>) => {
+  const pass = (folds: Map<string, unknown> | undefined) => {
     // (the audit's old route: evaluated again, since a second pass splices the rendered blocks it is handed and changes them)
-    const again = () => { c.decideFor({ ...options, foldLog: undefined }); const o2 = passOptions(folds), c2 = new Compiler(o2); return unitPass(c2, () => c2.run(html), () => new Compiler(o2).run(html)); };
+    const again = () => { c.decideFor({ ...options, foldLog: undefined }); return secondRun(html, passOptions(folds)); };
     return secondPass(html, passOptions(folds), t.expanded, again);
   };
-  const folds = foldValues(c);
-  let out = pass(folds);
-  // a component script that may change what was written into the code: the reads stay reads (`foldsEscape`)
-  if (folds && foldsEscape(out, folds)) out = pass(undefined);
+  const out = withFolds(pass, foldValues(c));
   // a page with errors: the usual way, which reports them as it always does
   if (out.diagnostics.some((d) => d.severity === 'error')) return null;
   // (not the render audit's compile again, which counts what the first counted)
@@ -468,39 +461,37 @@ function compilePasses(html: string, options: CompileOptions): CompiledParts & {
 }
 
 function compileTwice(html: string, options: CompileOptions, pass: { first: Compiler | null; described?: CompiledParts['firstPrefetch'] }): CompiledParts & { canonicalOnly?: boolean } {
-  let first = pass.first = new Compiler(options);
-  const twice = !!options.prerender && !options.decided && !options.unrolled;
-  let walk = first.walkPage(html);
-  if (options.prefetchLater) pass.described = firstPrefetch(first);
-  first.settle();
+  // a first pass on `c`: walked up to its decisions, its prefetch described as the walk left it (`prefetchLater`), settled
+  const walkFirst = (c: Compiler, finished: boolean) => {
+    pass.first = c;
+    if (finished) c.finishedFirst = true;
+    const w = c.walkPage(html);
+    if (options.prefetchLater) pass.described = firstPrefetch(c);
+    c.settle();
+    return w;
+  };
+  const twice = !!options.prerender && !isSecondPass(options);
+  let first = new Compiler(options), walk = walkFirst(first, false);
   // loops over constants: unrolled only when the first pass is clean (the second one compiles the rows with their item)
-  // (SN322 does not count: what the first pass found running may be a loop the second one unrolls)
-  const isClean = () => !first.diagnostics.some((d) => d.severity === 'error' && d.code !== 'SN322');
+  // (SN322 does not count: `unclean`)
+  const isClean = () => !first.diagnostics.some(unclean);
   // constant bindings the layout or the images read (an image's attributes, a class or a style): written before
   // them, in a second pass; it needs a clean first pass too. What the second pass applies at every depth comes
   // from the first pass's worklist (`worklist()`), so a page is compiled at most twice: what writes state, which
   // decides what is constant, is known only after a walk
   const second = (clean: boolean) => {
-    const unrolled = first.unrolls.size && clean ? first.unrolls : null;
-    const constants = first.constants.size && clean ? first.constants as Map<string, ConstantWrite[]> : null;
+    // (the first pass's own tables: nothing decides it again)
+    const d = decisions(first, false, clean);
     // (not in a description: the build gives one entry's to every entry of a template, `entryDescription`, so what it
     // requests ahead must not hold the entry's values)
     const folds = options.describeOnly ? undefined : foldValues(first);
     // reads of build-time constants that the code can hold as literals are reason enough for a second pass (`foldGain`)
-    if (!first.decided.size && !unrolled && !constants && !(clean && folds && foldGain(first, folds))) return null;
-    const frozen = foldedState(first);
-    if (constants) for (const s of first.constantSites) frozen.add(s);
+    if (!first.decided.size && !d.unrolled && !d.constants && !(clean && folds && foldGain(first, folds))) return null;
+    const frozen = frozenBy(first, d);
     // (counted: a page of its own, or a template's entry its kept walk does not serve, parses and expands again)
     passStat(!options.page ? 'a page of its own' : options.templates ? 'an entry compiled alone' : 'an entry, no kept templates');
-    const pass = (f: Map<string, unknown> | undefined) => {
-      const o2: CompileOptions = { ...options, decided: first.decided, ...(f ? { folds: f } : {}), ...(unrolled ? { unrolled } : {}), ...(first.rendered.size ? { rendered: first.rendered } : {}), ...(first.unrendered.size ? { unrendered: first.unrendered } : {}), ...(constants ? { constants } : {}), ...(first.overLimit.size ? { overLimit: first.overLimit } : {}), frozen };
-      const c2 = new Compiler(o2);
-      return unitPass(c2, () => c2.run(html), () => new Compiler(o2).run(html));
-    };
-    const out = pass(folds);
-    // a component script that may change what was written into the code: the reads stay reads (`foldsEscape`)
-    if (!folds || !foldsEscape(out, folds)) return out;
-    return first.decided.size || unrolled || constants ? pass(undefined) : null;
+    // (again without the folds only when something else was decided, read after the pass: else the first pass is the page)
+    return withFolds((f) => secondRun(html, handOff(options, d, frozen, f)), folds, () => !!(first.decided.size || d.unrolled || d.constants));
   };
   // a second pass whatever the rest of the first one does: nothing of that rest is read (its markup, its tables, its
   // diagnostics), so the first stops at its decisions. Known only when the rest cannot report an error (`quietFinish`)
@@ -518,16 +509,10 @@ function compileTwice(html: string, options: CompileOptions, pass: { first: Comp
   if (first.placedUnit || first.earlyDefs) {
     unitFallback('a first pass that is finished');
     restoreUnit(first);
-    const again = (units: boolean) => {
-      first = pass.first = new Compiler(units ? options : { ...options, units: undefined });
-      if (units) first.finishedFirst = true;
-      walk = first.walkPage(html);
-      if (options.prefetchLater) pass.described = firstPrefetch(first);
-      first.settle();
-    };
+    const again = (units: boolean) => { first = new Compiler(units ? options : { ...options, units: undefined }); walk = walkFirst(first, units); };
     if (options.units && units2On() && !options.check && !options.dev) {
       const c = new Compiler(options);
-      finished = unitPass(c, () => { first = pass.first = c; c.finishedFirst = true; walk = c.walkPage(html); if (options.prefetchLater) pass.described = firstPrefetch(c); c.settle(); return c.finishPage(walk, true); },
+      finished = unitPass(c, () => { first = c; walk = walkFirst(c, true); return c.finishPage(walk, true); },
         () => { again(false); return first.finishPage(walk, true); });
     } else again(false);
   }
@@ -549,11 +534,61 @@ function compileTwice(html: string, options: CompileOptions, pass: { first: Comp
  */
 function withFirstErrors<T extends { diagnostics: Diagnostic[] }>(first: Compiler, out: T): T {
   const key = (d: Diagnostic) => `${d.code} ${d.file}:${d.line}:${d.col} ${d.message}`;
-  const lost = first.diagnostics.filter((d) => d.severity === 'error' && d.code !== 'SN322');
+  const lost = first.diagnostics.filter(unclean);
   if (!lost.length) return out;
   const has = new Set(out.diagnostics.map(key));
   const add = lost.filter((d) => !has.has(key(d)));
   return add.length ? { ...out, diagnostics: [...out.diagnostics, ...add] } : out;
+}
+
+/** what a first pass decided, as its second pass is handed it (`handOff`) */
+type Decisions = Pick<CompileOptions, 'unrolled' | 'constants' | 'overLimit' | 'rendered' | 'unrendered'> & { decided: Map<string, boolean> };
+
+/**
+ * A first pass's decisions for its second pass: `decided` always (which says it is one, `isSecondPass`), the rest where
+ * it has any; its unrolled loops and constants only when it is `clean`. `copy`: copies of its tables, for a first pass
+ * decided again for the next entry (`fromTemplate`, `decideFor`); else its own, shared with the second pass.
+ */
+function decisions(c: Compiler, copy: boolean, clean: boolean): Decisions {
+  const own = <T>(m: Map<string, T>) => (copy ? new Map(m) : m);
+  return {
+    decided: own(c.decided), ...(c.unrolls.size && clean ? { unrolled: own(c.unrolls) } : {}),
+    ...(c.constants.size && clean ? { constants: own(c.constants) as Map<string, ConstantWrite[]> } : {}),
+    ...(c.overLimit.size ? { overLimit: own(c.overLimit) } : {}), ...(c.rendered.size ? { rendered: own(c.rendered) } : {}), ...(c.unrendered.size ? { unrendered: own(c.unrendered) } : {}),
+  };
+}
+
+/** the state fields the second pass holds fixed (`fixedState`): what the decisions read (`foldedState`), and the constants' sites when it writes them */
+function frozenBy(c: Compiler, d: Decisions): Set<string> {
+  const frozen = foldedState(c);
+  if (d.constants) for (const s of c.constantSites) frozen.add(s);
+  return frozen;
+}
+
+/** a second pass's options: the page's, with the first pass's decisions, the state they hold fixed, and the folds if any */
+function handOff(options: CompileOptions, d: Decisions, frozen: Set<string>, folds: Map<string, unknown> | undefined): CompileOptions {
+  return { ...options, ...d, ...(folds ? { folds } : {}), frozen };
+}
+
+/** a second pass, given the folds or none (`withFolds`) */
+type FoldPass<T> = (folds: Map<string, unknown> | undefined) => T;
+
+/**
+ * A second pass with `folds`, compiled again without them where a component script may change what was written into
+ * the code: the reads stay reads (`foldsEscape`). Not again when `without` says that pass gains nothing: null.
+ */
+function withFolds<T extends CompiledParts>(pass: FoldPass<T>, folds: Map<string, unknown> | undefined): T;
+function withFolds<T extends CompiledParts>(pass: FoldPass<T>, folds: Map<string, unknown> | undefined, without: () => boolean): T | null;
+function withFolds<T extends CompiledParts>(pass: FoldPass<T>, folds: Map<string, unknown> | undefined, without = () => true): T | null {
+  const out = pass(folds);
+  if (!folds || !foldsEscape(out, folds)) return out;
+  return without() ? pass(undefined) : null;
+}
+
+/** a second pass compiled from the page with `opts`, through `unitPass` (it may place a unit of its own) */
+function secondRun(html: string, opts: CompileOptions): CompiledParts {
+  const c2 = new Compiler(opts);
+  return unitPass(c2, () => c2.run(html), () => new Compiler(opts).run(html));
 }
 
 /**

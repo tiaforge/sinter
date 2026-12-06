@@ -4,6 +4,7 @@ import { isElement, attr, detach, findBody, setAttr, KEPT_ATTRS, type P5Element,
 import { touchEl } from './instances.js';
 import { FAIL, writeFirstPaint, firstPaintValue, paintable, StyleWrites, FOLDED, styleBatchOn, type Kind, type ConstantWrite } from './first-paint.js';
 import { proc } from './proc.js';
+import { isSecondPass, unclean } from './hand-off.js';
 import { rowProgram, PURE_NAMES, paintsOf, UNDEFINED, describeValue, sameValue, rowFnStat, ROW_PARTS, rowLayout, type RowFns, type RowRec, type RowLayout } from './row-program.js';
 import { rowFnOn, renderOn } from './passes.js';
 import { schemesOf, $k } from '../runtime/security.js';
@@ -65,7 +66,7 @@ export function prerender(cx: Compiler, decideOnly = false) {
   };
   const decide = (el: P5Element, b: Binding) => {
     // an if over `$build` is a candidate whatever it reads: it may be decided as the browser will see it (below)
-    if (cx.opts.decided || b.k !== 'if' || b.f === undefined || (!fixed(b.d) && !cx.fns[b.f]!.includes('$.$build')) || !instKey(cx, el)) return;
+    if (isSecondPass(cx.opts) || b.k !== 'if' || b.f === undefined || (!fixed(b.d) && !cx.fns[b.f]!.includes('$.$build')) || !instKey(cx, el)) return;
     cands.push({ el, b, f: b.f, if: true });
   };
   // a loop over a constant list whose rows need nothing at run time: each row's bindings read only the item, its
@@ -592,7 +593,7 @@ export function expansionWarning(cx: Compiler, el: P5Element, limit: number, lis
 
 /** The first pass of a prerendered page, which may compile it again: it records what folds (`collectConstants`). */
 export function collecting(cx: Compiler): boolean {
-  return !!cx.opts.prerender && !cx.opts.decided && !cx.opts.unrolled && !cx.opts.constants;
+  return !!cx.opts.prerender && !isSecondPass(cx.opts);
 }
 
 /**
@@ -1706,7 +1707,7 @@ export function collectConstants(cx: Compiler, kept = false) {
   const folds = [...layoutKeys].filter((k) => cx.constants.has(k));
   if (!folds.length) return;
   // the page is compiled again anyway (an image's attributes, a decided template, an unrolled loop): they go with it
-  const clean = !cx.diagnostics.some((d) => d.severity === 'error' && d.code !== 'SN322');
+  const clean = !cx.diagnostics.some(unclean);
   if (cx.constants.size > folds.length || cx.decided.size || (cx.unrolls.size && clean)) return;
   // else only when the dry run finds a difference (no copy: the page has no image or list for them to change)
   if (kept) { cx.needsMarkup = true; return; }
