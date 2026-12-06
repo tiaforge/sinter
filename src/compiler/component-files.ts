@@ -10,6 +10,7 @@ import type { CompileLibrary } from './types.js';
 import { distance, suggest } from './diagnostics.js';
 import { report } from './positions.js';
 import { RETIRED, scriptMayFill, pascalName, type Compiler, type ComponentFile, type CachedComponent, type Use } from './compile.js';
+import { once } from './expand.js';
 
 /**
  * A component's or a layout's `data-sn-props`, under the name the compiler reads for its kind (`data-sn-component`,
@@ -17,7 +18,7 @@ import { RETIRED, scriptMayFill, pascalName, type Compiler, type ComponentFile, 
  * old names written in the file are SN101.
  */
 export function declaration(cx: Compiler, el: P5Element, as: string, retired: string[]) {
-  for (const n of retired) if (attr(el, n) !== undefined) cx.once(el, n, 'SN101', `\`${n}\` ${RETIRED[n]}`, 0);
+  for (const n of retired) if (attr(el, n) !== undefined) once(cx, el, n, 'SN101', `\`${n}\` ${RETIRED[n]}`, 0);
   const a = el.attrs.find((x) => x.name === 'data-sn-props');
   if (!a) return;
   a.name = as;
@@ -223,7 +224,7 @@ export function closeComponentName(cx: Compiler, el: P5Element) {
   if (!samePrefix && distance(tag, near) > 1) return;
   const n = cx.diagnostics.length;
   const props = attr(el, 'data-sn-with') !== undefined && samePrefix;
-  cx.once(el, null, 'SN547', `\`<${tag}>\` is not a component, so it stays a plain custom element; \`<${near}>\` is a component. Did you mean \`${near}\`?`, 0,
+  once(cx, el, null, 'SN547', `\`<${tag}>\` is not a component, so it stays a plain custom element; \`<${near}>\` is a component. Did you mean \`${near}\`?`, 0,
     props ? `\`data-sn-with\` on it sets properties of that element, not the props of \`<${near}>\`` : `a custom element of this name, defined by a script (\`customElements.define\`), is fine: keep the name; in strict mode, keep it a warning with \`strict: { allow: { SN547: '…' } }\``);
   if (props) for (const d of cx.diagnostics.slice(n)) d.severity = 'error';
 }
