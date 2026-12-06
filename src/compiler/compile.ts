@@ -5,28 +5,26 @@ import { lineCol } from '../line-col.js';
 /** `freshState` of a component script, by its file and text */
 const SCRIPT_STATE = new Map<string, string | null>();
 import { rewriteImages, sourceFile } from './images.js';
-import { boxSizesCss, type ReserveTrace, Layout, PLACEHOLDER_BASE, type Affine, type Reserved } from './layout.js';
+import { type ReserveTrace, Layout, PLACEHOLDER_BASE, type Reserved } from './layout.js';
 import { shows } from './status-eval.js';
 import { LINK_FIELDS, UNIT_NUMBERING } from './link.js';
 import { holdUnit, holdWhole, placeUnits, touch, unitFallback, units2On, unitsOn, unitTable, type BuildUnit, type UnitStore } from './units.js';
 import { parseDocument } from './head.js';
 import { minifyMarkup, type MinifyHooks } from './minify.js';
 import { prune, resourceReads } from './embed-reads.js';
-import { AUTO_FIT_HINT, AUTO_FIT_ROWS, FLUID_WIDTHS } from './images.js';
 import * as parse5 from 'parse5';
 import { freeRefs, parseExpression } from './parse.js';
 import type { DefaultTreeAdapterMap } from 'parse5';
 import { type Code, type Diagnostic, didYouMean, suggest } from './diagnostics.js';
-import { type AliasSite, analyze, elementPieces, foldsInto, nsLocal, STORE_FNS, type ComponentScope, type ExprOptions, type ExprResult, type LetEntry, type LoopEntry, type PageInfo, type Read, type Scope } from './expr.js';
+import { type AliasSite, foldsInto, nsLocal, STORE_FNS, type ComponentScope, type ExprResult, type LetEntry, type LoopEntry, type PageInfo, type Read, type Scope } from './expr.js';
 import { type InlineScript, isArrayType, LIBRARY_LAYER, rootCss, type Member } from './components.js';
-import type { Node } from 'acorn';
 import type * as acorn from 'acorn';
 import { ATTRIBUTES, ELEMENTS } from './vocabulary.js';
-import { checkUnitWithParts, type CheckFrame, type CheckPartRef, type CheckResource, type CheckUnit, type TypeRef } from './check-unit.js';
-import { apiOf, shapeTemplate, signInWire, type ApiDef, type OperationShape } from './apis.js';
+import { checkUnitWithParts, type CheckPartRef, type CheckResource, type CheckUnit, type TypeRef } from './check-unit.js';
+import { apiOf, signInWire, type ApiDef } from './apis.js';
 import { foldReason } from '../fold-check.js';
 import { BUILD_TIME_ATTRS, buildTimeAttrProblem, FILE_ATTRS, FILE_ENTRY, fileAttrProblem, fileEntry, filePath, fileValue, isContentSource, isFileSource, isGlob, PAGE_ENTRY, scriptJson, setPath, sortList } from './files.js';
-import { deref, matchOperation, matchResource, type Method, type OpenApiMatch, type Auth, namedAt, namedSchema, properties, propertyNames, queryNames, responseEntities, walk, wrapperKey } from './openapi.js';
+import { deref, matchOperation, matchResource, type Method, type OpenApiMatch, type Auth, namedSchema, properties, propertyNames, queryNames, walk } from './openapi.js';
 import { mapFns, templatesOf, type ActionDef, type ApplyDef, type Binding, type EarlyIR, type EventDef, type IR, type NodeDef, type Paginate, type PathRef, type ResourceDef, type SyncDef, type TemplateDef, type UrlTemplate } from '../ir.js';
 import { $k, schemesOf } from '../runtime/security.js';
 import { $href, $hq, $hv } from '../runtime/url.js';
@@ -42,8 +40,8 @@ import { config } from '../runtime/config.js';
 import { proc } from './proc.js';
 import { isElement, attr, findHead, setAttr, detach, findBody, KEPT_ATTRS, hasBase, type P5Element, type P5Node, type P5Template, type P5Parent } from './dom.js';
 import { basename, dirname, resolvePath, normalize } from './file-paths.js';
-import { preconnects, localSignIn, requestUrl, preloads, fixedRequest, hrefCode } from './url-code.js';
-import { condOf, fieldsOnly, failsFirst, mentions, entryValue, hrefPrefixes, localImages, literalPrefix, reads, literalLang, samePage, type HrefPrefix } from './expr-queries.js';
+import { preconnects, localSignIn, requestUrl } from './url-code.js';
+import { condOf, fieldsOnly, failsFirst, reads, literalLang, samePage, type HrefPrefix } from './expr-queries.js';
 import { readsParam, URL_READ, memberNames, namesIn, stateReaders, caseCode, bodyOf, makeCode, findCode } from './code-text.js';
 import { DEEP_FROZEN, jsLiteral, pickFields, frozenData, plainData, frozenCopy, cloneArg, deepFreeze, frozenPlain } from './plain-data.js';
 import { writeFirstPaint, FOLDED, StyleWrites, FAIL, styleBatchOn, firstPaintValue, paintable, type ConstantWrite, type Kind } from './first-paint.js';
@@ -54,7 +52,8 @@ import { report, tag, swapScripts, loadEffects, lineColOf, pageSpec, valueOffset
 import { componentFile, rootRel } from './component-files.js';
 import { isLayoutFile, mergeLayout, expandComponents, emptyStates, strayAndRepeated, accessible, canonical, checkHead, coexistingIds, componentIds, duplicateIds, rootMarked, fillStays, expandUse } from './expand.js';
 import { slotsPlaced, finishTreeFills, defRootBindings, finishChoices, touchMark, touchEl } from './instances.js';
-import { pathPatterns, declare, newTemplate, walkChildren, resolveSources, runTargets, runCycles, devBinding, sourcesOf, urlFn, repeatCalls, expr, typeLast, guarded, devAt, checkExpr, recordExpr, locOf, checkNames, devAtOf, inline } from './walk.js';
+import { pathPatterns, declare, newTemplate, walkChildren, resolveSources, runTargets, runCycles, devBinding, sourcesOf, urlFn, repeatCalls, expr, typeLast, guarded, devAt, locOf, devAtOf, inline } from './walk.js';
+import { urlTemplate, apiCheck, encodedBody, scaledWidth, settingsOf, preloaded, loadsLate, unsizedFix, unembedded, signedOut, preloadLinks } from './bindings.js';
 
 /** the compiler's IR holds paths as strings (the page module's holds node ids) */
 const strs = (x: PathRef[] | undefined) => (x ?? []) as string[];
@@ -145,7 +144,7 @@ const PAGINATE_OLD = ['page-size', 'size-param', 'cursor', 'direction-param', 'd
 const EVENT_ATTRS = ELEMENTS.find((e) => e.name === 'sn-event')!.attrs;
 export const IDENT = /^[A-Za-z_][\w]*$/;
 export const BAD_PARAM = /^(constructor|__proto__|prototype)$/;
-const SECRET_AUTOCOMPLETE = /^(cc-|one-time-code$|current-password$|new-password$)/;
+export const SECRET_AUTOCOMPLETE = /^(cc-|one-time-code$|current-password$|new-password$)/;
 
 /** `use`: the uses this markup is in, by their tags' places (`file:offset<…`): two uses on one line differ; `usedAt`: in a library's file, where the app uses it */
 export interface Origin { file: string; src: string; chain: string[]; use?: string; usedAt?: string }
@@ -877,9 +876,9 @@ export class Compiler {
   readonly page: PageInfo;
   readonly resources: ResourceDef[] = [];
   /** resources with `early="off"`: no preload, no early request (one a request middleware answers or adds a header to) */
-  private readonly noEarly = new Set<string>();
+  readonly noEarly = new Set<string>();
   /** a GET resource's authentication, from the operation the spec matches (\`security\`): preloads and early requests follow it */
-  private readonly authOf = new Map<string, Auth>();
+  readonly authOf = new Map<string, Auth>();
   /** by `<template data-sn-for>` outside templates: its reserved space and the content-sized box around it (`planSpace`) */
   private readonly spacePlan = new Map<P5Element, { sized: { el: P5Element; siblings: boolean; widths: string; ranges: Array<[number, number | undefined]> } | null; space: Reserved | null; resources: string[]; names: string[]; waitForm: 'static' | 'if'; waitOff: boolean; form: 'static' | 'if'; list: string; why: string | null; unsized: Array<{ el: P5Element; src: string | null; v: string | null }> }>();
   /** paginated lists over late data that hold no space, and why (the build prints them) */
@@ -902,7 +901,7 @@ export class Compiler {
    * early file requests it with no check of its origin at runtime: its literal start fixes it (a value is encoded, so
    * it cannot start another `/` or `\`, nor go on with the host), as URL parsers read it (tabs and newlines dropped)
    */
-  private earlyOrigin(src: ResourceDef['src']): 'same' | 'listed' | null {
+  earlyOrigin(src: ResourceDef['src']): 'same' | 'listed' | null {
     const head = typeof src[0] === 'string' ? src[0].replace(/[\t\n\r]/g, '') : '';
     // (`/` alone before a value is not enough: an empty value and a `/` after it would make `//host`)
     if (src.length === 1 ? /^\/(?![/\\])/.test(head) : /^\/[^/\\]/.test(head)) return 'same';
@@ -1937,778 +1936,13 @@ export class Compiler {
     return i;
   }
 
-  // ---- bindings
-
-  /**
-   * Whether a `<meta>`'s sinter attributes may stay: only `data-sn-attr`, on a meta with a literal
-   * `name`, `property` or `itemprop` and no `http-equiv` or `charset` (its keys, `content` only, are
-   * checked with the binding). False after reporting why not.
-   */
-  metaBindable(el: P5Element, sn: Array<{ name: string }>): boolean {
-    const other = sn.find((a) => a.name !== 'data-sn-attr');
-    if (other) { report(this, el, other.name, 'SN207', `\`<meta>\` takes only \`data-sn-attr="{ content: … }"\`; \`${other.name}\` cannot be on it`, 0); return false; }
-    const risky = ['http-equiv', 'charset'].find((n) => attr(el, n) !== undefined);
-    if (risky) { report(this, el, 'data-sn-attr', 'SN207', `a \`<meta ${risky}>\` cannot carry bindings: a value from data could redirect the page or change its policy`, 0); return false; }
-    if (!['name', 'property', 'itemprop'].some((n) => attr(el, n) !== undefined)) {
-      report(this, el, 'data-sn-attr', 'SN207', 'a bound `<meta>` names what it is with a literal `name`, `property` or `itemprop`: `<meta name="description" data-sn-attr="{ content: … }">`', 0);
-      return false;
-    }
-    return true;
-  }
-
-  attrBinding(el: P5Element, node: NodeDef, scope: Scope) {
-    const r = expr(this, el, 'data-sn-attr', scope, { mode: 'value', object: 'literal-keys' });
-    if (this.checking) typeLast(this, { returns: { kind: 'decl', name: 'Attrs' } });
-    if (!r.entries) return;
-    for (const e of r.entries) {
-      const key = e.key.toLowerCase();
-      if (el.tagName === 'meta' && key !== 'content') {
-        report(this, el, 'data-sn-attr', 'SN207', `a \`<meta>\` binds only \`content\`; \`${e.key}\` stays as written`, e.offset);
-        continue;
-      }
-      if (key.startsWith('on')) {
-        report(this, el, 'data-sn-attr', 'SN207', `\`${e.key}\` cannot be bound with \`data-sn-attr\`; use \`data-sn-on-${key.slice(2)}\``, e.offset);
-        continue;
-      }
-      if (key === 'style') { report(this, el, 'data-sn-attr', 'SN207', '`style` cannot be bound with `data-sn-attr`; use `data-sn-style`', e.offset); continue; }
-      if (key === 'srcdoc') { report(this, el, 'data-sn-attr', 'SN207', '`srcdoc` cannot be bound', e.offset); continue; }
-      if (key.startsWith('data-sn')) { report(this, el, 'data-sn-attr', 'SN207', `\`${e.key}\` cannot be bound`, e.offset); continue; }
-      // both would write the control's live state; the model's state is the one source
-      if (attr(el, 'data-sn-model') != null && key === (/^(checkbox|radio)$/i.test(attr(el, 'type') ?? '') ? 'checked' : 'value')) {
-        report(this, el, 'data-sn-attr', 'SN102', `\`${key}\` is the control state \`data-sn-model\` writes; set it through the model's state, not \`data-sn-attr\``, e.offset);
-        continue;
-      }
-      if ((key === 'id' || key === 'name') && !e.literal && !literalPrefix(entryValue(r, e))) {
-        report(this, el, 'data-sn-attr', 'SN503', `\`${key}\` bound from data can shadow globals other scripts read (DOM clobbering)`, e.offset);
-      }
-      if (!r.ok) continue;
-      if (key === 'src' && el.tagName === 'img') {
-        const files = localImages(entryValue(r, e));
-        if (files) report(this, el, 'data-sn-attr', 'SN513', `\`src\` is bound to ${files.length > 1 ? 'local images' : 'a local image'} (${files.map((f) => `\`${f}\``).join(', ')}), which ${files.length > 1 ? 'are' : 'is'} not optimized`, e.offset,
-          `write each image as a static \`<img src>\` (optimized at build time) and choose with \`data-sn-if\` or \`data-sn-show\`: \`<img src="${files[0]}" data-sn-show="…">\``);
-      }
-      if (key === 'href' && attr(el, 'data-sn-href') !== undefined) {
-        report(this, el, 'data-sn-attr', 'SN102', '`href` is bound by `data-sn-href` on this element: bind it once', e.offset);
-        continue;
-      }
-      if (key === 'href' && (el.tagName === 'a' || el.tagName === 'area')) { this.hrefs.push({ el, prefixes: hrefPrefixes(entryValue(r, e)), literal: false }); this.boundHrefs.add(el); }
-      const remote = key === 'src' ? this.remoteImage(el, e, r.entries.some((x) => x.key.toLowerCase() === 'srcset'), scope) : null;
-      node.b.push(devBinding(this, { k: 'attr', n: e.key, f: this.fn(remote ? remote.src : e.code), d: e.deps, ...usesEl(r), s: this.selection(scope, attr(el, 'data-sn-attr') ?? '', entryValue(r, e), r) }));
-      if (remote) node.b.push(devBinding(this, { k: 'attr', n: 'srcset', f: this.fn(remote.srcset), d: e.deps, ...usesEl(r) }));
-    }
-  }
-
-  /**
-   * `data-sn-href`: a link's URL template, the grammar of an action's (`/profile/{a.author.username}`, each value
-   * encoded, a query value that is null or `[]` leaves its parameter out), which may also start with `?` or `#`.
-   * It is a bound `href` in every way (`data-sn-attr="{ href }"`): one binding, whose function fills the template
-   * with `$href` (runtime/url.ts) from its interpolations' values, so a constant one is written into the HTML.
-   */
-  hrefBinding(el: P5Element, node: NodeDef, scope: Scope, use?: Use) {
-    const tag = use?.root.tagName ?? el.tagName;
-    // (the tag of a component used inside itself or chosen by `<sn-component>`: its root is a shared definition's, read when it renders)
-    if (tag !== 'a' && tag !== 'area' && !(!use && componentFile(this, tag))) {
-      report(this, el, 'data-sn-href', 'SN102', `\`data-sn-href\` is a link's URL, on \`<a>\` or \`<area>\`; \`<${tag}>\` binds its URLs with \`data-sn-attr\``, 0);
-      return;
-    }
-    const vals: ExprResult[] = [], deps = new Set<string>();
-    const d0 = this.diagnostics.length;
-    const tpl = this.urlTemplate(el, 'data-sn-href', scope, {}, deps, undefined, vals);
-    if (this.diagnostics.slice(d0).some((d) => d.severity === 'error') || vals.some((v) => !v.ok)) return;
-    const lits = tpl.filter((p): p is string => typeof p === 'string');
-    // what the build sees of where it goes: the literal start, the whole URL without values; the literal query names of a
-    // query-only one, which replaces the whole query (SN519)
-    // a page in a language: a start that names one of the site's pages is that page in the language (its values are
-    // filled in the browser, after the build's links are rewritten)
-    if (vals.length && typeof tpl[0] === 'string') tpl[0] = this.inPageLanguage(tpl[0]);
-    const first = typeof tpl[0] === 'string' ? tpl[0] : '';
-    const query = first[0] === '?' ? [...lits.join('').split('#')[0]!.matchAll(/[?&]([^?&=#]+)=/g)].map((m) => m[1]!) : undefined;
-    this.hrefs.push({ el, prefixes: [{ s: first, whole: !vals.length }], literal: false, ...(query ? { query, src: attr(el, 'data-sn-href') } : {}) });
-    this.boundHrefs.add(el);
-    const code = `($) => (${hrefCode(tpl, vals.map((v) => `(${v.inner})`))})`;
-    const flags = usesEl({ usesEl: vals.some((v) => v.usesEl), usesIndex: vals.some((v) => v.usesIndex) } as ExprResult);
-    node.b.push(devBinding(this, { k: 'attr', n: 'href', f: this.fn(code), d: [...deps].sort(), ...flags }));
-  }
-
-  /**
-   * An `<img>` whose `src` is bound to data (not to constants or state alone), with a resizing
-   * service configured: `src` and a `srcset` through it, with widths from the box the stylesheets
-   * give the image, and its `sizes`, dimensions and loading attributes (docs/images.md, step 2).
-   */
-  remoteImage(el: P5Element, e: { code: string; deps: string[] }, srcset: boolean, scope: Scope): { src: string; srcset: string } | null {
-    if (!this.opts.remoteImages || el.tagName !== 'img' || srcset || attr(el, 'srcset') !== undefined || (el.parentNode as P5Element | null)?.tagName === 'picture') return null;
-    // data: a resource (or what reads one), or a row of a list (rows never render early, so `$ri` is in scope)
-    const data = scope.loops.length > 0 || e.deps.some((d) => !/^\$(s\d+|locale|now|url)(\.|$)/.test(d));
-    if (!data || !e.code.startsWith('($) => (')) return null;
-    const box = this.layout?.box(el) ?? null;
-    let widths: number[], at: number, r = 0, sizes: string;
-    if (box && box !== 'fluid') {
-      const w = Math.round(box.width);
-      const small = w * (box.height ?? w) <= 300 * 300;
-      widths = [w, 2 * w, ...(small ? [3 * w] : [])];
-      at = w;
-      if (box.height !== null && box.fit === 'cover' && this.opts.remoteImages.cover) r = Math.round(box.height) / w;
-      const scaled = this.scaledWidth(this.layout!, el, 'box');
-      if (scaled && Math.abs(scaled.b) > 1e-6) {
-        // a box in rem or em grows with the default font size: its 2x at a 24 px default too, and `sizes` in em
-        const w24 = Math.round(2 * (scaled.a + 24 * scaled.b));
-        if (!widths.includes(w24)) widths = [...widths, w24].sort((a, b) => a - b);
-        sizes = boxSizesCss(scaled);
-      } else sizes = `(max-width: ${w}px) 100vw, ${w}px`;
-      if (attr(el, 'width') === undefined) setAttr(el, 'width', String(w));
-      if (box.height !== null && attr(el, 'height') === undefined) setAttr(el, 'height', String(Math.round(box.height)));
-    } else {
-      // its width at every viewport width (layout.ts), else no wider than its containers allow: at most 3x of that
-      const fluid = this.layout?.fluidSizes(el) ?? null;
-      if (!fluid && attr(el, 'sizes') === undefined && this.layout?.autoFitRows) report(this, el, 'data-sn-attr', 'SN514', AUTO_FIT_ROWS, 0, AUTO_FIT_HINT);
-      const bound = fluid ? fluid.max : this.layout?.maxWidth(el) ?? null;
-      const ladder = this.opts.images?.widths ?? FLUID_WIDTHS;
-      widths = fluid?.constant ? [...new Set(fluid.constant.flatMap((w) => [w, 2 * w, 3 * w]))].sort((a, b) => a - b)
-        : bound === null ? [...ladder] : [...ladder.filter((w) => w < 3 * bound * 0.9), 3 * bound];
-      at = fluid?.constant ? Math.max(...fluid.constant) : bound === null ? 1280 : Math.min(1280, bound);
-      const scaled = !fluid && bound !== null ? this.scaledWidth(this.layout!, el, 'bound') : null;
-      sizes = `auto, ${fluid ? fluid.sizes : bound === null ? '100vw' : scaled && Math.abs(scaled.b) > 1e-6 ? boxSizesCss(scaled) : `(max-width: ${bound}px) 100vw, ${bound}px`}`;
-    }
-    if (attr(el, 'sizes') === undefined) setAttr(el, 'sizes', sizes);
-    // rows load as they scroll in; an image outside a template may be the page's largest, so it is not deferred
-    if (attr(el, 'loading') === undefined && (scope.loops.length || sizes.startsWith('auto'))) setAttr(el, 'loading', 'lazy');
-    if (attr(el, 'decoding') === undefined) setAttr(el, 'decoding', 'async');
-    this.remoteUsed = true;
-    for (const w of widths) this.remoteWidths.add(w);
-    const value = e.code.slice('($) => '.length);
-    return { src: `($) => $ri.src(${value}, ${at}, ${r})`, srcset: `($) => $ri.set(${value}, ${JSON.stringify(widths)}, ${r})` };
-  }
-
-  /**
-   * The fix SN530 suggests for an image without a height in a list's rows, the most specific the build can give: its
-   * size from the API (fields next to the URL its `src` is bound to, in the resource's OpenAPI schema), the
-   * attribute it lacks, or an `aspect-ratio` rule for it. Nothing at runtime: attributes and CSS.
-   */
-  unsizedFix(u: { el: P5Element; src: string | null; v: string | null }, list: string): string {
-    const el = u.el;
-    const w = attr(el, 'width') !== undefined, h = attr(el, 'height') !== undefined;
-    if (w !== h) return `give it \`${w ? 'height' : 'width'}\` too: with both, the browser keeps their ratio before the file loads (\`height: auto\` in its CSS keeps it fluid)`;
-    // the API's own width and height, next to the URL
-    const path = u.src?.split('.') ?? [];
-    const info = u.v && path[0] === u.v && path.length >= 2 && /^[A-Za-z_$][\w$]*$/.test(list) ? this.itemSchema.get(list) : undefined;
-    if (info) {
-      const doc = this.opts.openapi![info.spec]!.doc;
-      // a list's schema (an inline array response) stands for its items
-      const items = (x: unknown) => { const d = deref(doc, x) as { type?: unknown; items?: unknown } | null; return d?.type === 'array' ? d.items : x; };
-      let schema: unknown = items(info.schema);
-      for (const seg of path.slice(1, -1)) schema = schema === undefined ? undefined : properties(doc, schema).get(seg);
-      const props = schema === undefined ? new Map<string, unknown>() : properties(doc, schema);
-      const num = (k: string) => { const t = (deref(doc, props.get(k)) as { type?: unknown } | null)?.type; return t === 'integer' || t === 'number' || (Array.isArray(t) && t.some((x) => x === 'integer' || x === 'number')); };
-      const last = path[path.length - 1]!, cap = last.charAt(0).toUpperCase() + last.slice(1);
-      const pair = [['width', 'height'], ['w', 'h'], [`${last}Width`, `${last}Height`], [`${last}_width`, `${last}_height`], ['imageWidth', 'imageHeight'], ['image_width', 'image_height'], [`width${cap}`, `height${cap}`]].find(([a, b]) => num(a!) && num(b!));
-      if (pair) {
-        const at = path.slice(0, -1).join('.');
-        return `the API gives its size next to the URL: add \`width: ${at}.${pair[0]}, height: ${at}.${pair[1]}\` to its \`data-sn-attr\`, so the browser has its ratio before the file loads (\`height: auto\` in its CSS keeps it fluid)`;
-      }
-    }
-    // an aspect-ratio rule, with a selector for it: its classes, or the closest class in its row
-    const cls = (x: P5Element) => (attr(x, 'class') ?? '').trim().split(/\s+/).filter((c) => c && !/[{}$]/.test(c));
-    let sel = cls(el).length ? `${el.tagName}.${cls(el)[0]}` : null;
-    for (let up = el.parentNode as P5Element | null; !sel && up && 'attrs' in up && up.tagName !== 'template'; up = up.parentNode as P5Element | null) if (cls(up).length) sel = `.${cls(up)[0]} ${el.tagName}`;
-    const video = el.tagName !== 'img';
-    return `give it its images' ratio in the stylesheets: \`${sel ?? el.tagName} { width: 100%; aspect-ratio: ${video ? '16 / 9' : '4 / 3'};${video ? '' : ' object-fit: cover;'} }\` (with your ratio${video ? '' : '; `object-fit: cover` crops any image to it'}), or \`width\` and \`height\` attributes${u.src ? ', or bind both from the data in its `data-sn-attr`' : ''}`;
-  }
-
-  /** an image's box width (`box`) or fluid bound (`bound`) from the stylesheets at every default font size */
-  scaledWidth(layout: Layout, el: P5Element, what: 'box' | 'bound'): Affine | null {
-    return layout.scalable((l) => {
-      if (what === 'bound') return l.maxWidth(el);
-      const b = l.box(el);
-      return b && b !== 'fluid' ? b.width : null;
-    });
-  }
-
-  objectBinding(el: P5Element, node: NodeDef, scope: Scope, k: 'class' | 'style' | 'prop') {
-    const name = k === 'prop' ? 'data-sn-with' : `data-sn-${k}`;
-    const r = expr(this, el, name, scope, { mode: 'value', object: k === 'class' ? 'any-keys' : 'literal-keys' });
-    // a custom element's properties, from the app's HTMLElementTagNameMap: each one given, with its type (so `undefined`
-    // fits only one typed with it, under strictNullChecks)
-    if (this.checking && k === 'prop') {
-      const given = [...new Set((r.entries ?? []).map((e) => JSON.stringify(e.key)))];
-      typeLast(this, { returns: { kind: 'decl', name: `Props<${JSON.stringify(el.tagName)}, ${given.join(' | ') || 'never'}>` } });
-    }
-    if (!r.entries) return;
-    for (const e of r.entries) {
-      let key = e.key;
-      if (k === 'prop' && ['innerhtml', 'outerhtml', 'srcdoc', 'innertext', 'outertext'].includes(key.toLowerCase())) {
-        report(this, el, name, 'SN207', `\`${key}\` cannot be set with \`data-sn-with\``, e.offset);
-        continue;
-      }
-      if (k === 'style' && !key.startsWith('--')) key = key.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());
-      if (k === 'class' && attr(el, 'class') != null) node.cl = 1;
-      if (r.ok) node.b.push(devBinding(this, { k, n: key, f: this.fn(e.code), d: e.deps, ...usesEl(r), s: this.selection(scope, attr(el, name) ?? '', entryValue(r, e), r) }));
-    }
-  }
-
-  /**
-   * A value binding in a row whose value is `row side === outer side` (or `!==`): one side reads the
-   * row (the innermost loop's item or index), the other does not and depends on something. The row
-   * side is where the row's data is read; such bindings are re-evaluated on the rows concerned when
-   * only the outer side changes (the selection pattern: `{active: row.id === selectedId}`).
-   */
-  selection(scope: Scope, src: string, v: Node | null | undefined, whole: ExprResult): Binding['s'] {
-    const n = scope.loops.length;
-    if (!n || !v || whole.usesEl || v.type !== 'BinaryExpression') return undefined;
-    const bin = v as import('acorn').BinaryExpression & Node;
-    if (bin.operator !== '===' && bin.operator !== '!==') return undefined;
-    // the innermost loop's names: its item and, after it, its index
-    const names = new Set<string>();
-    let k = n;
-    while (k > 0 && scope.loops[k - 1]!.kind === 'index') names.add(scope.loops[--k]!.name);
-    if (k > 0) names.add(scope.loops[k - 1]!.name);
-    const [l, rt] = [bin.left as Node, bin.right as Node];
-    const lm = mentions(l, names), rm = mentions(rt, names);
-    if (lm === rm) return undefined;
-    const [row, outer] = lm ? [l, rt] : [rt, l];
-    const quiet: ExprOptions = { mode: 'value', report: () => {} };
-    const ro = analyze(src.slice(row.start, row.end), scope, this.page, quiet), oo = analyze(src.slice(outer.start, outer.end), scope, this.page, quiet);
-    if (!ro.ok || !oo.ok || oo.usesIndex || oo.usesEl || ro.usesEl) return undefined;
-    const d = oo.deps.filter((x) => !ro.deps.includes(x));
-    if (!d.length) return undefined;
-    // the runtime's selection index (select.ts)
-    this.features.add('select');
-    return { r: this.fn(ro.code), o: this.fn(oo.code), d, ...(bin.operator === '!==' ? { x: 1 as const } : {}) };
-  }
-
-  model(el: P5Element, node: NodeDef, scope: Scope, persist: string | undefined, debounced = false) {
-    const tag = el.tagName;
-    const type = (attr(el, 'type') ?? 'text').toLowerCase();
-    let kind: string;
-    if (tag === 'select') kind = attr(el, 'multiple') != null ? 'multi' : 'select';
-    else if (tag === 'textarea') kind = 'text';
-    else if (tag === 'input') {
-      if (type === 'file') { report(this, el, 'data-sn-model', 'SN104', '`data-sn-model` does not support `type="file"`; submit the form instead', 0); return; }
-      kind = type === 'number' || type === 'range' ? 'number' : type === 'checkbox' ? 'checkbox' : type === 'radio' ? 'radio' : 'text';
-    } else if (tag.includes('-')) kind = 'text';
-    else { report(this, el, 'data-sn-model', 'SN102', '`data-sn-model` must be on `<input>`, `<select>` or `<textarea>`', 0); return; }
-    // controls other than text fields: the models module
-    if (kind != 'text') this.features.add('models');
-    const url = attr(el, 'data-sn-model')!.trim().startsWith('$url');
-    if (persist !== undefined && url) {
-      report(this, el, 'data-sn-persist', 'SN102', '`data-sn-persist` on a `$url` model: the URL already keeps this value', 0);
-      persist = undefined;
-    }
-    if (persist !== undefined) {
-      const ac = (attr(el, 'autocomplete') ?? '').toLowerCase().trim();
-      if (type === 'password' || SECRET_AUTOCOMPLETE.test(ac)) {
-        report(this, el, 'data-sn-persist', 'SN207', '`data-sn-persist` is refused on password, one-time-code and payment fields', 0);
-        persist = undefined;
-      } else this.features.add('persist');
-    }
-    const r = expr(this, el, 'data-sn-model', scope, { mode: 'value' });
-    if (!r.ok) return;
-    if (r.resource) {
-      report(this, el, 'data-sn-model', 'SN205', `\`data-sn-model\` cannot write to resource \`${r.resource}\`; copy the item into state with structuredClone()`, 0);
-      return;
-    }
-    if (!r.path || !((r.path[0]!.startsWith('$s') || r.path[0] === '$url') && r.path.length >= 2)) {
-      report(this, el, 'data-sn-model', 'SN203', '`data-sn-model` takes a state path or a URL parameter such as `q` or `$url.q`', 0);
-      return;
-    }
-    let setter: number;
-    if (r.path[0] === '$url') {
-      // a `<select multiple>` or a checkbox with a `value` binds a list: decided here, at build time
-      this.urlBinds.push({ name: r.path[1]!, array: kind == 'multi' || (kind == 'checkbox' && attr(el, 'value') != null), report: (m) => report(this, el, 'data-sn-model', 'SN210', m, 0) });
-      // through the handler analysis: a path parameter or `$url.a.b` is refused as in a handler; typing
-      // in a text field commits at each pause, a number field's burst of steps pushes once at its pause,
-      // any other control pushes a history entry (location.ts: 2 typing, 3 burst, 4 push); a debounced model writes
-      // after its own pause, so its write pushes, with no second pause
-      const urlKind = debounced ? 4 : kind == 'text' ? 2 : kind == 'number' ? 3 : 4;
-      const h = expr(this, el, 'data-sn-model', scope, { mode: 'handler', magic: ['$event'], urlKind }, `${attr(el, 'data-sn-model')!} = $event`);
-      // typing and a number field's steps wait for a pause: the typing module, only on pages with such a model
-      if (urlKind == 2 || urlKind == 3) this.features.add('typing');
-      if (!h.ok) return;
-      setter = this.fn(`($, v) => (${h.code})(Object.assign(Object.create($), { $event: v }))`);
-    } else setter = this.fn(`($, v) => { ${r.code.slice('($) => ('.length, -1)} = v; }`);
-    const b = devBinding(this, { k: 'model', n: kind, f: this.fn(r.code), a: setter, d: r.deps, w: [r.path.join('.')], ...usesEl(r) });
-    // a model that binds a list writes one (a fresh array): its field holds an object
-    if (kind === 'multi' || (kind === 'checkbox' && attr(el, 'value') !== undefined) || r.path.length > 2) (this.page.objectFields ??= new Set()).add(r.path.slice(0, 2).join('.'));
-    if (persist !== undefined) {
-      b.p = persist;
-      this.persisted.add(r.path.slice(0, 2).join('.'));
-    }
-    node.b.push(b);
-  }
-
-  action(el: P5Element, node: NodeDef, scope: Scope, method: typeof METHODS[number] | 'call', get: (n: string) => string | undefined, inForm = false) {
-    // `data-sn-when`: the action starts only where it holds, so what is evaluated as it starts (the call's arguments,
-    // the URL, the body, the question, the optimistic change) is checked where it holds (`then` and `catch` run
-    // later, over state that may have changed: not narrowed)
-    const whenText = get('when');
-    const when = whenText !== undefined ? expr(this, el, 'data-sn-when', scope, { mode: 'value', cond: true, magic: ['$event'] }) : null;
-    const outer = scope;
-    if (whenText?.trim()) scope = guarded(this, scope, `(${whenText})`);
-    // arguments and body are taken when the trigger fires, so they see its event
-    const call = method === 'call' ? callExpr(this, el, 'data-sn-call', scope, undefined, ['$event']) : null;
-    if (method === 'call' && get('body') !== undefined) report(this, el, 'data-sn-body', 'SN102', '`data-sn-body` belongs to a method attribute; a call takes its arguments in `data-sn-call`', 0);
-    const reads: Read[] = [];
-    const url = method === 'call' ? [] : this.urlTemplate(el, `data-sn-${method}`, scope, {}, undefined, reads);
-    const urlPath = this.lastPath;
-    const tag = this.hostUse.get(el)?.root.tagName ?? el.tagName;
-    const isForm = tag === 'form';
-    const trigger = get('trigger') ?? (isForm ? 'submit' : FORM_CONTROLS.has(tag) ? 'change' : 'click');
-    if (!/^[a-z][a-z0-9-]*$/.test(trigger)) report(this, el, 'data-sn-trigger', 'SN401', '`data-sn-trigger` takes a DOM event name', 0);
-    const debounce = get('debounce') !== undefined ? duration(get('debounce')!, 'ms') ?? -1 : 0;
-    if (debounce < 0) report(this, el, 'data-sn-debounce', 'SN401', `\`data-sn-debounce\` takes ${DURATION}, or milliseconds (\`300\`)`, 0);
-    let concurrency = (get('concurrency') ?? (isForm ? 'block' : 'queue')) as ActionDef['concurrency'];
-    if (!['block', 'queue', 'latest'].includes(concurrency)) {
-      report(this, el, 'data-sn-concurrency', 'SN401', '`data-sn-concurrency` is `block`, `queue` or `latest`', 0);
-      concurrency = 'queue';
-    }
-    const fnOf = (n: string, o: Omit<ExprOptions, 'report'>, type?: Parameters<typeof typeLast>[1], sc = scope) => {
-      if (get(n) === undefined) return { f: null, w: [] as string[], r: null };
-      const r = expr(this, el, `data-sn-${n}`, sc, o);
-      if (type) typeLast(this, type);
-      return { f: r.ok ? this.fn(r.code) : null, w: r.writes, r };
-    };
-    // with OpenAPI specs: the body must fit the request schema, `$result` gets the response's type, and write-through knows the response's entities
-    // `sinter({ apis })`: the operation of the API the path calls (SN326, SN327); else matched by URL against the specs
-    const target = method !== 'call' && this.opts.apis ? this.apiCheck(el, `data-sn-${method}`, method as Method, urlPath) : null;
-    const op = target ? target.match : method !== 'call' && !this.opts.apis && this.opts.openapi?.length ? matchOperation(this.opts.openapi, url, method) : null;
-    const typed = op && 'spec' in op ? op : null;
-    const body = fnOf('body', { mode: 'value', magic: ['$event'] }, typed?.request != null ? { returns: { kind: 'openapi', spec: typed.spec, schema: typed.request } } : undefined);
-    reads.push(...(body.r?.reads ?? []));
-    if (body.r) this.encodedBody(el, 'data-sn-body', body.r.ast);
-    const optimistic = fnOf('optimistic', { mode: 'optimistic', magic: ['$event'] });
-    if (optimistic.f !== null) this.features.add('optimistic');
-    // `then` and `catch` on a component's tag are the caller's handlers: their `emit()` is the caller's (`emitAt`)
-    const tagUse = this.hostUse.get(el);
-    const onTag = tagUse && !tagUse.layout ? { onTag: useDepth(tagUse) } : {};
-    const then = fnOf('then', { mode: 'handler', magic: ['$event', '$result'], ...onTag },
-      typed?.body != null ? { resultType: { kind: 'openapi', spec: typed.spec, schema: typed.body } }
-        : call ? { resultType: { kind: 'call', name: call.name } } : undefined, outer);
-    const catch_ = fnOf('catch', { mode: 'handler', magic: ['$event', '$error'], ...onTag }, undefined, outer);
-    const confirm = fnOf('confirm', { mode: 'value', magic: ['$event'] });
-    const encoding = get('encoding');
-    if (encoding !== undefined && encoding !== 'form') report(this, el, 'data-sn-encoding', 'SN401', '`data-sn-encoding` takes `form`; a body is sent as JSON without the attribute', 0);
-    if (encoding !== undefined && method === 'call') report(this, el, 'data-sn-encoding', 'SN102', '`data-sn-encoding` belongs to a method attribute; a call sends its own requests', 0);
-    const applyAttr = get('write-through');
-    if (applyAttr !== undefined && applyAttr.trim() !== 'off') report(this, el, 'data-sn-write-through', 'SN401', '`data-sn-write-through` takes `off`; write-through is on without the attribute', 0);
-    if (applyAttr !== undefined && method === 'call') report(this, el, 'data-sn-write-through', 'SN102', '`data-sn-write-through` belongs to a method attribute (`data-sn-post`, `-put`, `-patch`, `-delete`): a call has no write-through', 0);
-    const retryAttr = get('retry')?.trim();
-    if (retryAttr === '') report(this, el, 'data-sn-retry', 'SN401', '`data-sn-retry` takes the name of a retry policy from `configure({ retry })`, e.g. `data-sn-retry="drafts"`', 0);
-    const ap = method !== 'call' && applyAttr === undefined ? this.applyDef(reads, typed) : null;
-    if (ap) {
-      this.features.add('write-through');
-      if (then.r?.ast) this.redundantWrites(el, then.r, ap, url, method, typed?.path ?? null);
-    }
-    // server validation errors shown on the fields (fields.ts): forms that send a mutation and leave errors to sinter
-    // (a form's own action, or a control's inside one, as the editor's Publish button in RealWorld)
-    if ((isForm || (inForm && (tag === 'button' || FORM_CONTROLS.has(tag)))) && method !== 'call' && get('catch') === undefined) this.features.add('fields');
-    // a form's own fields as the body, or form encoding: the form module (form.ts)
-    if ((isForm && body.f === null && method !== 'call' && method !== 'delete') || (encoding === 'form' && method !== 'call')) this.features.add('form');
-    // only what differs from the defaults: an attribute the page does not write costs no bytes
-    // (the event is the `on` binding's; the runtime reads absent fields as null, 0, false, [])
-    const w = [...new Set([...then.w, ...catch_.w])].sort();
-    const def: ActionDef = {
-      method: method.toUpperCase() as ActionDef['method'], url, concurrency,
-      ...(body.f !== null ? { body: body.f } : {}),
-      ...(debounce ? (this.features.add('debounce'), { debounce }) : {}),
-      ...(optimistic.f !== null ? { optimistic: optimistic.f } : {}),
-      ...(then.f !== null ? { then: then.f } : {}),
-      ...(catch_.f !== null ? { catch: catch_.f } : {}),
-      ...(w.length ? { w } : {}),
-      ...(isForm ? { form: true } : {}),
-      ...(call ? { call: { args: call.args, run: call.run } } : {}),
-      ...(confirm.f !== null ? (this.features.add('confirm'), { confirm: confirm.f }) : {}),
-      ...(encoding === 'form' ? { enc: 'form' as const } : {}),
-      ...(ap ? { ap } : {}),
-      ...(retryAttr ? { retry: retryAttr } : {}),
-      ...(when?.ok ? { when: this.fn(when.code) } : {}),
-    };
-    devAt(this, def, [def.then, def.catch]);
-    // an element with an id, or bound attributes (an id among them): the core keeps the same-id hand-over (TWIN)
-    if (attr(el, 'id') != null || attr(el, 'data-sn-attr') != null) this.twin = true;
-    this.actions.push(def);
-    node.b.push(devBinding(this, { k: 'on', n: trigger, x: this.actions.length - 1 }));
-  }
-
-  /**
-   * Write-through: what a mutation is about (the resources, rows and nested entities its URL and body
-   * read) and what its response holds (objects of named schemas). Null when there is nothing to apply.
-   */
-  applyDef(reads: Read[], typed: { spec: number; body: unknown; request: unknown } | null): ApplyDef | null {
-    const tg: ApplyDef['tg'] = [];
-    const apBox: { ap: ApplyDef | null } = { ap: null };
-    const apRef = () => apBox.ap!;
-    const ap0 = apRef;
-    const seen = new Set<string>();
-    const add = (t: ApplyDef['tg'][number]) => { const k = `${t.r}\0${t.v ?? ''}\0${(t.p ?? []).join('.')}`; if (!seen.has(k)) { seen.add(k); tg.push(t); } };
-    // rows with a source of their own: nested (`comments>replies`) at once, references once the page is compiled
-    const direct: Read[] = [];
-    for (const rd of reads) {
-      if (!rd.src) { direct.push(rd); continue; }
-      for (const x of rd.src) {
-        if (x.startsWith('@')) { this.pendingTargets.push({ ap: ap0, rd, ref: x }); continue; }
-        direct.push({ ...rd, resource: x });
-      }
-    }
-    for (const rd0 of direct) {
-      const [base, fields] = rd0.resource.split('>') as [string, string | undefined];
-      const rd = { ...rd0, resource: base };
-      const n = fields ? fields.split(',') : null;
-      const info0 = this.itemSchema.get(base), doc = info0 ? this.opts.openapi![info0.spec]!.doc : null;
-      // a nested item's schema: the item schema of its list, under the row's
-      const info = info0 && n ? (() => { const s = nestedSchema(doc, info0.schema, n); return s ? { ...info0, schema: s } : null; })() : info0;
-      if (n) {
-        const root = info ? namedSchema(doc, info.schema) : null;
-        add({ r: base, ...(rd.row ? { v: rd.row } : {}), n, ...(root ? { s: root.name } : {}) });
-        for (let i = 1; info && i < rd.path.length; i++) {
-          const s = namedAt(doc, info.schema, rd.path.slice(0, i));
-          if (s) add({ r: base, ...(rd.row ? { v: rd.row } : {}), n, p: rd.path.slice(0, i), s });
-        }
-        this.features.add('nested');
-        continue;
-      }
-      const root = info ? namedSchema(doc, info.schema) : null;
-      add({ r: rd.resource, ...(rd.row ? { v: rd.row } : {}), ...(root ? { s: root.name } : {}) });
-      // the named entities along the path: `article.author.username` is also about `article.author`, a Profile
-      for (let i = 1; info && i < rd.path.length; i++) {
-        const s = namedAt(doc, info.schema, rd.path.slice(0, i));
-        if (s) add({ r: rd.resource, ...(rd.row ? { v: rd.row } : {}), p: rd.path.slice(0, i), s });
-      }
-    }
-    if (!tg.length && !typed && !this.pendingTargets.some((x) => x.ap === ap0)) return null;
-    const ap: ApplyDef = { tg };
-    apBox.ap = ap;
-    if (typed) {
-      const doc = this.opts.openapi![typed.spec]!.doc;
-      ap.t = 1;
-      const rs = responseEntities(doc, typed.body);
-      if (rs.length) ap.rs = rs;
-      const rq = typed.request != null ? wrapperKey(doc, typed.request) : null;
-      if (rq) ap.rq = rq;
-      // the entity the body describes: the most specific target whose schema has every field the body may carry
-      if (typed.request != null) {
-        const fields = propertyNames(doc, rq ? properties(doc, typed.request).get(rq) : typed.request);
-        const u = tg.map((t, i) => [t, i] as const).filter(([t]) => t.s && fields.length && fields.every((f) => propertyNames(doc, this.schemaNamed(doc, t.s!)).includes(f)))
-          .sort((a, b) => (b[0].p?.length ?? 0) - (a[0].p?.length ?? 0))[0];
-        if (u) ap.u = u[1];
-      }
-    }
-    return ap;
-  }
-
-  /** The component schema with that name. */
-  schemaNamed(doc: unknown, name: string): unknown {
-    return { $ref: `#/components/schemas/${name.replace(/~/g, '~0').replace(/\//g, '~1')}` };
-  }
-
-  /**
-   * `SN510`: a `then` write that write-through makes: `merge(item, $result.p)` (an item of `x`)/`upsert(x, $result.p)`
-   * where the response's `p` is an object of `x`'s schema (an upsert also needs the action's URL to be the
-   * list's URL, judged by the literal parts), and `remove(row)` on a DELETE of that row's URL.
-   */
-  redundantWrites(el: P5Element, then: ExprResult, ap: ApplyDef, url: UrlTemplate, method: string, opPath: string | null) {
-    const lits = (t: UrlTemplate) => t.filter((x): x is string => typeof x === 'string');
-    const src = (name: string) => this.resources.find((r) => r.name === name)?.src ?? null;
-    const sameUrl = (name: string) => { const s = src(name); return !!s && lits(s).join('\0') === lits(url).join('\0'); };
-    const rowUrl = (name: string) => { const s = src(name); if (!s) return false; const a = lits(url), b = lits(s); return a.length === b.length && a.slice(0, -1).join('\0') === b.slice(0, -1).join('\0') && a[a.length - 1] === b[b.length - 1] + '/'; };
-    const fix = 'remove this write, or add `data-sn-write-through="off"` to keep it';
-    const op = opPath ? `the response of \`${method.toUpperCase()} ${opPath}\`` : 'the response';
-    const visit = (n: acorn.AnyNode) => {
-      const fn = n.type === 'CallExpression' && n.callee.type === 'Identifier' ? n.callee.name : null;
-      // upsert names its resource; patch and remove take the item, whose one source is the resource
-      const item = fn === 'merge' || fn === 'remove' ? then.itemCalls?.find((c) => c.start === n.start)?.src : null;
-      const name = fn === 'upsert' && n.type === 'CallExpression' && n.arguments[0]?.type === 'Identifier' && this.page.resources.has(n.arguments[0].name) ? n.arguments[0].name
-        : item?.length === 1 && !item[0]!.startsWith('@') ? item[0]! : null;
-      if (n.type === 'CallExpression' && fn && name) {
-        const r = this.resources.find((x) => x.name === name);
-        const first = n.arguments[0]!, value = n.arguments[fn === 'remove' ? 0 : 1];
-        const itemText = (then.ast && 'start' in first) ? (attr(el, 'data-sn-then') ?? '').slice((first as acorn.Node).start, (first as acorn.Node).end) : '…';
-        const resultPath = value && value.type === 'MemberExpression' && !value.computed && value.object.type === 'Identifier' && value.object.name === '$result' && value.property.type === 'Identifier' ? value.property.name
-          : value && value.type === 'Identifier' && value.name === '$result' ? '' : null;
-        const entry = resultPath != null ? ap.rs?.find((e) => e.p === resultPath && !e.a) : undefined;
-        if (r && entry && r.sch === entry.s && fn === 'merge' && (r.key || ap.tg.some((t) => t.r === name && t.s === entry.s))) {
-          report(this, el, 'data-sn-then', 'SN510', `\`merge(${itemText}, $result${resultPath ? '.' + resultPath : ''})\` is what write-through does: ${op} is \`${entry.s}\`, which \`${name}\` holds; ${fix}`, n.start);
-        } else if (r && entry && r.sch === entry.s && fn === 'upsert' && r.key && sameUrl(name)) {
-          report(this, el, 'data-sn-then', 'SN510', `\`upsert(${name}, $result${resultPath ? '.' + resultPath : ''})\` is what write-through does: a POST to \`${name}\`'s URL inserts ${op}'s \`${entry.s}\`; ${fix}`, n.start);
-        } else if (r && fn === 'remove' && method === 'delete' && value?.type === 'Identifier' && ap.tg.some((t) => t.r === name && t.v === (value as acorn.Identifier).name && !t.p) && rowUrl(name)) {
-          report(this, el, 'data-sn-then', 'SN510', `\`remove(${(value as acorn.Identifier).name})\` is what write-through does: a DELETE of a row's URL removes the row; ${fix}`, n.start);
-        }
-      }
-      for (const k of Object.keys(n)) {
-        const v = (n as unknown as Record<string, unknown>)[k];
-        if (Array.isArray(v)) { for (const c of v) if (c && typeof c === 'object' && 'type' in c) visit(c as acorn.AnyNode); }
-        else if (v && typeof v === 'object' && 'type' in v && k !== 'loc') visit(v as acorn.AnyNode);
-      }
-    };
-    visit(then.ast as acorn.AnyNode);
-  }
-
-  forTemplate(el: P5Element, node: NodeDef, scope: Scope, value: string, keySrc: string | undefined): { tid: number; scope: Scope } | null {
-    const m = /^\s*(?:\(\s*([A-Za-z_][\w]*)\s*,\s*([A-Za-z_][\w]*)\s*\)|([A-Za-z_][\w]*))\s+in\s+/.exec(value);
-    if (!m) {
-      report(this, el, 'data-sn-for', 'SN401', '`data-sn-for` takes `item in list` or `(item, i) in list`', 0);
-      // for editor completion: an empty list at the value's end, in the template's scope (the lists it could repeat over)
-      if (this.checking) checkExpr(this, recordExpr(this, el, 'data-sn-for', scope, { mode: 'value' }, '', value.length)).broken = true;
-      return null;
-    }
-    const item = (m[1] ?? m[3])!;
-    const index = m[2] ?? null;
-    const list = expr(this, el, 'data-sn-for', scope, { mode: 'value' }, value.slice(m[0].length), m[0].length);
-    const listExpr = this.lastExpr;
-    const tid = newTemplate(this);
-    this.templateAt.set(tid, { el, attr: 'data-sn-for', shift: 0 });
-    const t = this.templates[tid]!;
-    const ii = `$i${tid}`;
-    t.item = item;
-    t.index = index;
-    t.ii = ii;
-    // a list computed from others (`xs.slice()`, `visible(tasks, q)`): its rows' reads of the item have no path, so a
-    // change to an item in place reaches the list only, and the rows it keeps render again
-    if (!list.path) t.dv = 1;
-    const resInfo = list.resource ? this.page.resources.get(list.resource) : undefined;
-    const alias = list.path && list.path[0]!.startsWith('$s') ? [...list.path, `{${ii}}`] : null;
-    // in a component, the runtime names are the template's own, so a prop read in a row cannot resolve to a row of the component's
-    // (only where a loop around it has the name: a row's functions stay the same across uses and pages)
-    const taken = scope.component?.runtime, clash = (n: string) => taken === 'all' || !!taken?.has(n) || scope.loops.some((l) => (l.rt ?? l.name) === n);
-    const rt = (n: string) => (scope.component && clash(n) ? { rt: `${n}$${tid}` } : {});
-    // (an item of a list that is no state path: what an element of the list's value may hold)
-    const loops: LoopEntry[] = [...scope.loops, { name: item, kind: 'item', alias, resource: list.resource, ...(list.resources ? { resources: list.resources } : {}), ...rt(item), src: list.listOf ?? null, ...(!alias && list.pieces ? { pieces: elementPieces(list.pieces) } : {}) }];
-    if (index) loops.push({ name: index, kind: 'index', alias: null, resource: null, of: alias, ...rt(index) });
-    if (scope.component && clash(item)) t.item = `${item}$${tid}`;
-    if (scope.component && index && clash(index)) t.index = `${index}$${tid}`;
-    if (this.checking) {
-      for (const l of loops.slice(scope.loops.length)) this.frameOf.set(l, this.checkFrames.length);
-      const itemAt = value.indexOf(item, value.indexOf('(') >= 0 && value.indexOf('(') < m[0].length ? value.indexOf('(') : 0);
-      const frame: CheckFrame = { kind: 'loop', item, index, init: listExpr, loc: locOf(this, el, 'data-sn-for', itemAt) };
-      if (index) frame.indexLoc = locOf(this, el, 'data-sn-for', value.indexOf(index, itemAt + item.length));
-      this.checkFrames.push(frame);
-    }
-    checkNames(this, el, 'data-sn-for', scope, index ? [item, index] : [item]);
-    const inner: Scope = { ...scope, loops };
-    t.key = null;
-    t.keyFields = null;
-    if (keySrc !== undefined) {
-      const k = expr(this, el, 'data-sn-key', inner, { mode: 'value' });
-      if (k.ok) t.key = this.fn(k.code);
-    } else if (resInfo?.key) {
-      t.keyFields = resInfo.key;
-    } else {
-      // a choice between resources (`f ? feed : articles`, through lets, `filter`/`toSorted` and a helper given
-      // one): their key, when every candidate has the same. Primitives key by value at run time (`keysOf`)
-      const names = list.listOf;
-      const keys = names?.length && names.every((n) => /^[\w$]+$/.test(n)) ? names.map((n) => this.page.resources.get(n)?.key) : null;
-      if (keys?.every((k) => k && k.join('\0') === keys[0]!.join('\0'))) t.keyFields = keys[0]!;
-    }
-    // a plain list path changes the rows only through its structure or replaced elements (`#`), not element fields
-    const deps = alias && list.deps.length == 1 && list.deps[0] == list.path!.join('.') ? [list.deps[0] + '.#'] : list.deps;
-    if (list.usesEl) report(this, el, 'data-sn-for', 'SN213', '`$el` in a `data-sn-for`: the list is marked by comments in the page, so there is no element to read', 0, 'read the element in a binding inside a row');
-    node.b.push(devBinding(this, { k: 'for', f: this.fn(list.code), d: deps, x: tid, ...usesEl(list) }));
-    return { tid, scope: inner };
-  }
-
-  /**
-   * `link`: the template is a link's (`data-sn-href`): no API's, it may also start with `?` or `#` (this page's URL), and its
-   * numbers index `link`, where each interpolation's result is put (no function is made for it).
-   */
-  urlTemplate(el: P5Element, attrName: string, scope: Scope, exprOpts: Partial<ExprOptions> = {}, deps?: Set<string>, reads?: Read[], link?: ExprResult[]): UrlTemplate {
-    const value = attr(el, attrName) ?? '';
-    const parts: UrlTemplate = [];
-    // `file:` reads a file at build time: a resource's source, never a request
-    if (!link && isFileSource(value)) {
-      report(this, el, attrName, 'SN332', `\`file:\` is a source for \`<sn-resource src>\`: a file of the project, read at build time. ${el.tagName === 'sn-sync' ? 'A stream' : 'An action'} sends a request; give it a URL`, value.indexOf('file:'));
-      return [''];
-    }
-    // `sinter({ apis })`: `[api:]/path`, relative to the API's base
-    const apis = link ? undefined : this.opts.apis;
-    let api: ApiDef | null = null, i = 0;
-    if (apis) {
-      if (/^https?:\/\//i.test(value)) {
-        const own = apis.list.filter((a) => a.base && value.toLowerCase().startsWith(a.base.toLowerCase()) && /^([/?#]|$)/.test(value.slice(a.base.length)))
-          .sort((a, b) => b.base.length - a.base.length)[0];
-        const rel = own ? `${own.name === apis.defaultApi ? '' : own.name + ':'}${value.slice(own.base.length) || '/'}` : null;
-        report(this, el, attrName, 'SN328', `\`${value.replace(/\{[\s\S]*$/, '…')}\` names ${own ? `the origin of the API \`${own.name}\`` : 'an origin'}: ${rel ? `write \`${rel}\`` : 'with `sinter({ apis })`, a page writes paths relative to an API'}`, 0,
-          rel ? 'the origin and path prefix are the API\'s `base`' : 'add an API with this origin as its `base` to `sinter({ apis })`');
-      } else {
-        const r = apiOf(apis, value);
-        if ('error' in r) report(this, el, attrName, 'SN326', r.error, 0);
-        else api = r.api;
-        i = r.prefix;
-      }
-    }
-    let lit = '';
-    while (i < value.length) {
-      const c = value[i]!;
-      if (c !== '{') { lit += c; i++; continue; }
-      // find the matching brace, skipping strings
-      let depth = 0, j = i, q: string | null = null;
-      for (; j < value.length; j++) {
-        const d = value[j]!;
-        if (q) { if (d === '\\') j++; else if (d === q) q = null; continue; }
-        if (d === '"' || d === "'" || d === '`') q = d;
-        else if (d === '{') depth++;
-        else if (d === '}' && --depth === 0) break;
-      }
-      if (j >= value.length) {
-        report(this, el, attrName, 'SN401', 'unclosed `{` in URL template', i);
-        return parts;
-      }
-      if (lit) parts.push(lit);
-      lit = '';
-      const r = expr(this, el, attrName, scope, { mode: 'value', ...exprOpts }, value.slice(i + 1, j), i + 1);
-      // an array is a repeated key as a whole query value, and refused in the path
-      if (!/[?#]/.test(value.slice(0, i))) typeLast(this, { returns: { kind: 'decl', name: 'PathValue' } });
-      parts.push(link ? link.push(r) - 1 : this.fn(r.code));
-      if (deps) for (const d of r.deps) deps.add(d);
-      reads?.push(...(r.reads ?? []));
-      i = j + 1;
-    }
-    if (lit) parts.push(lit);
-    const first = parts[0];
-    // a literal origin followed by a value needs its `/`: `https://api.example.com{x}` lets `x` extend the host
-    const origin = parts.length > 1 ? /^https?:\/\/[^/{}]+\//i : /^https?:\/\/[^/{}]+(\/|$)/i;
-    if (typeof first !== 'string' || !(/^\/[^/\\]/.test(first) || first === '/' || (!api && origin.test(first)) || (link && /^[?#]/.test(first)))) {
-      report(this, el, attrName, 'SN207', api ? 'a path to an API must start with a literal `/` (`/contacts/{c.id}`)'
-        : link ? 'a link\'s URL template must start with a literal same-origin path (`/profile/…`), `?` or `#` (this page\'s URL), or a literal `https://` origin (with a `/` after the host when a value follows)'
-          : 'a URL template must start with a literal same-origin path (`/api/…`) or a literal `https://` origin (with a `/` after the host when a value follows)', 0,
-        link && typeof first !== 'string' ? 'a leading interpolation lets a value choose the scheme and host: a URL that comes whole from data goes in `data-sn-attr="{ href: … }"`, whose URL is checked' : 'a leading interpolation or `//` lets a value choose the host');
-    }
-    this.lastPath = parts.slice();
-    if (api && api.base && typeof parts[0] === 'string') parts[0] = api.base + parts[0];
-    return parts;
-  }
-
   /** the path (without the API's base) of the last `urlTemplate` */
   lastPath: UrlTemplate = [];
   /** the API each resource's `src` goes to (`sinter({ apis })`): its request settings for preloads, the early file and embedding */
   readonly apiOfResource = new Map<string, ApiDef>();
 
-  /** a resource's API's credentials, static headers and token (where it is stored, how it is sent), as the early file sends them; null for the defaults */
-  settingsOf(name: string): NonNullable<EarlyIR['as']>[number] | null {
-    const a = this.apiOfResource.get(name), t = a?.token;
-    return a && (a.credentials || a.headers || t) ? {
-      ...(a.credentials ? { c: a.credentials } : {}), ...(a.headers ? { h: a.headers } : {}),
-      ...(t ? { t: { s: t.storage === 'local' ? 'l' as const : 's' as const, k: t.key, h: t.header, p: t.scheme ? t.scheme + ' ' : '' } } : {}),
-    } : null;
-  }
-
-  /**
-   * SN531: a body that is already JSON text (\`JSON.stringify(…)\`). sinter encodes the body itself, so the server
-   * gets a JSON string, which a JSON body parser reads as a string, not an object: its fields are missing.
-   */
-  private encodedBody(el: P5Element, attrName: string, ast: unknown) {
-    const n = ast as { type?: string; callee?: { type?: string; object?: { name?: string }; property?: { name?: string } } } | null;
-    if (n?.type !== 'CallExpression' || n.callee?.type !== 'MemberExpression' || n.callee.object?.name !== 'JSON' || n.callee.property?.name !== 'stringify') return;
-    report(this, el, attrName, 'SN531', `\`${attrName}\` is already JSON text (\`JSON.stringify(…)\`): sinter encodes the body, so the server would get a JSON string, not the object`, 0,
-      'pass the object itself: remove `JSON.stringify(…)`');
-  }
-
-  /**
-   * A resource the HTML preloads: its URL is fixed at build time, it is requested early (\`late\`), and its
-   * request needs nothing a link cannot say (no static headers, no \`credentials: 'omit'\`, no token: a link
-   * cannot send one, and the browser gives its answer to the page's request, token or not).
-   */
-  preloaded(r: ResourceDef): boolean {
-    const a = this.apiOfResource.get(r.name);
-    return !this.late(r.name) && fixedRequest(r) && !!this.earlyOrigin(r.src) && !a?.headers && a?.credentials !== 'omit' && (!a?.token || this.anonymous(r.name));
-  }
-
-  /** The spec says the answer does not depend on a token: public, or answered with cookies. */
-  private anonymous(name: string): boolean {
-    const auth = this.authOf.get(name);
-    return auth === 'public' || auth === 'browser';
-  }
-
-  /**
-   * Not requested before the page module, by preload or the early file: \`early="off"\`; or, on an API without a
-   * \`token\`, the spec says the request needs a token the app adds, or the config may change requests (middleware,
-   * \`header()\`) and the spec does not say the operation is public or answered with cookies. A request sent before the
-   * middleware runs would only be refused (a 401, a console error) and sent again with what the middleware adds. An API's
-   * own \`token\` is sent by the early file too.
-   */
-  private late(name: string): boolean {
-    if (this.apiOfResource.get(name)?.token) return this.noEarly.has(name);
-    return this.unembedded(name) || (!!this.opts.changesRequests && !this.anonymous(name));
-  }
-
-  /**
-   * Not embedded by the server layers (they have no visitor's token): \`early="off"\`; the spec says the request
-   * needs a token; it may send one (\`optional\`) and a middleware may add it; or its API has a \`token\` and the spec
-   * does not say the answer is the same without one.
-   */
-  private unembedded(name: string): boolean {
-    const auth = this.authOf.get(name);
-    return this.noEarly.has(name) || auth === 'token' || (auth === 'optional' && !!this.opts.changesRequests)
-      || (!!this.apiOfResource.get(name)?.token && !this.anonymous(name));
-  }
-
-  /**
-   * Embedded by the server layers as the signed-out answer: its API has a `token`, the spec says one is optional (an alternative
-   * `{}` beside one with the token), and not `early="off"`. With a token stored the page requests it instead (`so`), early, with
-   * the token. Middleware does not matter: the token is the API's own, as for its early requests (`late`).
-   */
-  private signedOut(name: string): boolean {
-    return !!this.apiOfResource.get(name)?.token && this.authOf.get(name) === 'optional' && !this.noEarly.has(name);
-  }
-
   /** the resources whose operation needs their API's token (\`token\`, docs/apis.md#a-token): signed out, they load empty without a request */
   readonly needsToken = new Set<string>();
-
-  /**
-   * `<link rel="preload" as="fetch">` for the resources whose URL is fixed at build time. A link cannot
-   * carry headers, so a resource of an API with static headers (or `credentials: 'omit'`) has none, and
-   * the early file's request is its first; `credentials: 'include'` is `crossorigin="use-credentials"`.
-   */
-  preloadLinks(): string[] {
-    const ok = this.resources.filter((r) => this.preloaded(r));
-    const include = (r: ResourceDef) => this.apiOfResource.get(r.name)?.credentials === 'include';
-    const esc = (v: string) => v.replace(/[&"<>]/g, (c) => `&#${c.charCodeAt(0)};`);
-    const link = (cross: string) => ({ url, lo }: { url: string; lo: boolean }) => `<link rel="preload" as="fetch" ${cross} href="${esc(url)}"${lo ? ' fetchpriority="low"' : ''}>`;
-    return [...preloads(ok.filter((r) => !include(r))).map(link('crossorigin')), ...preloads(ok.filter(include)).map(link('crossorigin="use-credentials"'))];
-  }
-
-  /** The operation of an API a path calls with this method, and its configured shape; null without `apis`. */
-  apiTarget(el: P5Element, attrName: string, method: Method): { api: ApiDef; match: OpenApiMatch | { closest: string | null }; shape: OperationShape | null } | null {
-    const apis = this.opts.apis;
-    const value = attr(el, attrName);
-    if (!apis || value == null || /^https?:\/\//i.test(value)) return null;
-    const r = apiOf(apis, value);
-    if ('error' in r) return null;
-    const match = matchOperation(this.opts.openapi ?? [], shapeTemplate(r.path), method, r.api.specs);
-    const shape = 'path' in match ? r.api.shapes[`${method.toUpperCase()} ${match.path}`] ?? null : null;
-    return { api: r.api, match, shape };
-  }
-
-  /**
-   * A path to a configured API: the operation it calls (SN326), and its query parameters (SN327).
-   * `extra`: the query parameters sinter adds itself (`paginate`'s), which count as given and must be declared too.
-   */
-  apiCheck(el: P5Element, attrName: string, method: Method, path: UrlTemplate, extra: string[] = []): { api: ApiDef; match: OpenApiMatch; shape: OperationShape | null } | null {
-    const t = this.apiTarget(el, attrName, method);
-    if (!t) return null;
-    const raw = attr(el, attrName) ?? '';
-    const label = (p: string) => `\`${method.toUpperCase()} ${p}\``;
-    if (!('path' in t.match)) {
-      const shown = shapeTemplate(raw.slice(raw.indexOf('/'))).map((p) => (typeof p === 'string' ? p : '{…}')).join('').split('?')[0]!;
-      report(this, el, attrName, 'SN326', `${label(shown)} is no operation of the API \`${t.api.name}\`.${t.match.closest ? ` Did you mean \`${t.match.closest}\`?` : ''}`, 0,
-        t.api.specs.length ? 'declare an endpoint the spec does not have in the API\'s `operations`' : `the API \`${t.api.name}\` declares its endpoints in \`operations\``);
-      return null;
-    }
-    const m = t.match;
-    const declared = [...m.query, ...(t.shape?.query ?? [])];
-    const given = new Set<string>();
-    const at = raw.indexOf('?');
-    const fromPath = queryNames(path);
-    for (const q of [...fromPath, ...extra.filter((x) => !fromPath.includes(x))]) {
-      const deep = /^([^[]+)\[/.exec(q)?.[1];
-      const name = deep && m.deep.includes(deep) ? deep : q;
-      given.add(name);
-      if (declared.includes(name)) continue;
-      const mine = !fromPath.includes(q);
-      report(this, el, mine ? 'paginate' : attrName, 'SN327', `${label(m.path)} of the API \`${t.api.name}\` declares no query parameter \`${q}\`${mine ? ' (sent by `paginate`)' : ''}.${didYouMean(q, declared)}`, mine ? 0 : Math.max(raw.indexOf(q + '=', at), 0),
-        declared.length ? `it declares ${declared.map((d) => `\`${d}\``).join(', ')}` : 'it declares no query parameters');
-    }
-    const missing = m.required.filter((r) => !given.has(r));
-    if (missing.length) report(this, el, attrName, 'SN327', `${label(m.path)} of the API \`${t.api.name}\` needs the query parameter${missing.length > 1 ? 's' : ''} ${missing.map((x) => `\`${x}\``).join(', ')}`, 0);
-    return { api: t.api, match: m, shape: t.shape };
-  }
 
   // ---- declaration elements
 
@@ -2770,7 +2004,7 @@ export class Compiler {
         }
       }
     }
-    const src = hasCall ? [] : this.urlTemplate(el, 'src', srcScope, {}, deps);
+    const src = hasCall ? [] : urlTemplate(this, el, 'src', srcScope, {}, deps);
     const srcPath = this.lastPath;
     // `method="POST"`: an endpoint that loads data with a request body (search, reports); its body is a value, reloaded when it changes
     const methodAttr = attr(el, 'method')?.trim();
@@ -2876,7 +2110,7 @@ export class Compiler {
     }
     const order = attr(el, 'order');
     // `sinter({ apis })`: the operation the path calls, and what the config says it returns (said once)
-    const target = this.opts.apis && !hasCall ? this.apiCheck(el, 'src', post ? 'post' : 'get', srcPath, paginate ? paginateParams(paginate, spec?.cursor?.text) : []) : null;
+    const target = this.opts.apis && !hasCall ? apiCheck(this, el, 'src', post ? 'post' : 'get', srcPath, paginate ? paginateParams(paginate, spec?.cursor?.text) : []) : null;
     if (target) this.apiOfResource.set(name, target.api);
     const shape = target?.shape ?? null;
     const shaped = (a: 'select' | 'total' | 'key' | 'type'): string | null => {
@@ -2906,7 +2140,7 @@ export class Compiler {
     if (post && attr(el, 'body') != null) {
       const m = target?.match ?? (!this.opts.apis && this.opts.openapi?.length ? matchOperation(this.opts.openapi, src, 'post') : null);
       const r = expr(this, el, 'body', wScope, { mode: 'value' });
-      this.encodedBody(el, 'body', r.ast);
+      encodedBody(this, el, 'body', r.ast);
       if (m && 'request' in m && m.request != null) typeLast(this, { returns: { kind: 'openapi', spec: m.spec, schema: m.request } });
       for (const d of r.deps) deps.add(d);
       if (r.ok) body = this.fn(r.code);
@@ -3463,9 +2697,9 @@ export class Compiler {
     this.remove.push(el);
     if (ctx.tid >= 0) { report(this, el, null, 'SN102', '`<sn-sync>` cannot be inside a `<template>`', 0); return; }
     for (const a of el.attrs) if (a.name !== 'src') report(this, el, a.name, 'SN101', `\`${a.name}\` is not an attribute of \`<sn-sync>\``, 0);
-    const src = this.urlTemplate(el, 'src', ctx.scope);
+    const src = urlTemplate(this, el, 'src', ctx.scope);
     // a stream of a configured API is an operation it declares (`operations`, as specs rarely describe streams)
-    if (this.opts.apis) this.apiCheck(el, 'src', 'get', this.lastPath);
+    if (this.opts.apis) apiCheck(this, el, 'src', 'get', this.lastPath);
     const events: EventDef[] = [];
     for (const c of el.childNodes) {
       if (!isElement(c)) {
@@ -5311,7 +4545,7 @@ export class Compiler {
   imageContext(layout: Layout | null, eagerTaken = false): Parameters<typeof rewriteImages>[1] {
     return {
       host: this.opts.images!, root: this.opts.root,
-      ...(layout ? { layout: (el: P5Element) => layout.box(el), maxWidth: (el: P5Element) => layout.maxWidth(el), fluidSizes: (el: P5Element, w?: number) => layout.fluidSizes(el, w), autoFitRows: () => layout.autoFitRows, scaled: (el: P5Element, what: 'box' | 'bound') => this.scaledWidth(layout, el, what) } : {}),
+      ...(layout ? { layout: (el: P5Element) => layout.box(el), maxWidth: (el: P5Element) => layout.maxWidth(el), fluidSizes: (el: P5Element, w?: number) => layout.fluidSizes(el, w), autoFitRows: () => layout.autoFitRows, scaled: (el: P5Element, what: 'box' | 'bound') => scaledWidth(this, layout, el, what) } : {}),
       // a folded `src` is the URL the browser would have loaded, relative to the page
       fileOf: (el) => RENDERED_FILE.get(el) ?? (this.foldedUrl.has(el) ? this.opts.file : this.origins.get(el)?.file ?? this.opts.file),
       warn: (el, a, code, message, hint) => report(this, el, a, code, message, 0, hint),
@@ -5548,11 +4782,11 @@ export class Compiler {
           // scaled width; else the width at every viewport width (with the file's own width for a local image), and
           // the bound when that fails
           const box = layout.box(c);
-          if (box && box !== 'fluid') { out.push([box, this.scaledWidth(layout, c, 'box')]); continue; }
+          if (box && box !== 'fluid') { out.push([box, scaledWidth(this, layout, c, 'box')]); continue; }
           const file = host ? sourceFile(c, ctx) : null;
           const fluid = layout.fluidSizes(c, (file && host!.info(file)?.width) || undefined), auto = !!layout.autoFitRows;
           const bound = fluid ? null : layout.maxWidth(c);
-          out.push([box, fluid, auto, bound, bound !== null ? this.scaledWidth(layout, c, 'bound') : null]);
+          out.push([box, fluid, auto, bound, bound !== null ? scaledWidth(this, layout, c, 'bound') : null]);
         }
         visit(c.tagName === 'template' ? (c as P5Template).content : c);
       }
@@ -7545,7 +6779,7 @@ export class Compiler {
           }
           // its API's token, when the operation needs it: with none stored the resource is loaded, empty, at mount (signed
           // out, `$meta.user.loadedAt && !user`), and not loading; the early file reads the storage the request layer reads
-          const t = this.needsToken.has(def.name) ? this.settingsOf(def.name)?.t : undefined;
+          const t = this.needsToken.has(def.name) ? settingsOf(this, def.name)?.t : undefined;
           const out = t ? `$so(${JSON.stringify(t.s)}, ${JSON.stringify(t.k)})` : null;
           const when = (def.when != null ? `!!f[${fn(this.fns[def.when]!)}]($)` : 'true') + (out ? ` && !${out}` : '');
           if (r !== null) { edits.push([n.start, n.end, def.key || def.ls ? '[]' : 'null']); return; }
@@ -7818,7 +7052,7 @@ export class Compiler {
     // the APIs' request settings, once per page: each early request names its API's by index
     const as: NonNullable<EarlyIR['as']> = [], asAt = new Map<string, number>();
     const settings = (name: string) => {
-      const x = this.settingsOf(name);
+      const x = settingsOf(this, name);
       if (!x) return {};
       const k = JSON.stringify(x);
       let i = asAt.get(k);
@@ -7831,7 +7065,7 @@ export class Compiler {
       // embedded signed out (`so`): requested early with the token, when one is stored (`r`: not without one)
       if (def.call || def.each || (def.data != null && !def.so) || !def.src.length || !knownReq(strs(def.deps))) continue;
       // a URL the HTML preloads (see injectScript) leaves earlier than this file runs
-      if (this.preloaded(def) || this.late(def.name)) continue;
+      if (preloaded(this, def) || loadsLate(this, def.name)) continue;
       // another origin only when listed in `origins` (the runtime's allowlist, known at build time)
       const where = this.earlyOrigin(def.src);
       if (!where) continue;
@@ -7891,7 +7125,7 @@ export class Compiler {
       if (used.length) namespaces[ns] = used;
     }
     const ir: EarlyIR = { roots, templates };
-    if (usedEmb.size) ir.emb = Object.fromEntries([...usedEmb].map((n) => [n, { id: embedded.get(n)!.data!, select: embedded.get(n)!.select ?? null, ...(embedded.get(n)!.ls ? { ls: 1 as const } : {}), ...(embedded.get(n)!.so ? { t: this.settingsOf(n)!.t! } : {}) }]));
+    if (usedEmb.size) ir.emb = Object.fromEntries([...usedEmb].map((n) => [n, { id: embedded.get(n)!.data!, select: embedded.get(n)!.select ?? null, ...(embedded.get(n)!.ls ? { ls: 1 as const } : {}), ...(embedded.get(n)!.so ? { t: settingsOf(this, n)!.t! } : {}) }]));
     if (res.length) ir.res = res;
     if (as.length) ir.as = as;
     // the page needs a session: the early script sends a visitor with no token to sign in before anything paints
@@ -8140,7 +7374,7 @@ export class Compiler {
         'give that box a width or flex basis of its own (`flex: 1 1 0`, `width: 100%`), or give the rows a width');
     }
     if (late.length) for (const u of plan.unsized) report(this, u.el, null, 'SN530', `\`<${u.el.tagName}>\` in a list whose rows arrive after the first paint has no height before its file loads: when it does, its row grows and what follows moves`, 0,
-      this.unsizedFix(u, plan.list));
+      unsizedFix(this, u, plan.list));
     const note = (why: string) => {
       const o = this.origins.get(el), at = o && el.sourceCodeLocation ? lineColOf(this, o.src, el.sourceCodeLocation.startOffset) : { line: 1, col: 1 };
       this.unheld.push({ file: o?.file ?? this.opts.file, line: at.line, col: at.col, why });
@@ -8366,13 +7600,13 @@ export class Compiler {
     const head = html?.childNodes.find((n) => isElement(n) && n.tagName === 'head') as P5Element | undefined;
     if (!head) return;
     for (const def of this.resources) {
-      if (def.data != null || def.call || def.each || (this.unembedded(def.name) && !this.signedOut(def.name)) || !def.src.length) continue;
+      if (def.data != null || def.call || def.each || (unembedded(this, def.name) && !signedOut(this, def.name)) || !def.src.length) continue;
       if (!strs(def.deps).every((d) => d === '$url' || d.startsWith('$url.'))) continue;
       const codes = [...def.src.filter((x): x is number => typeof x === 'number'), ...(def.when != null ? [def.when] : []), ...(def.paginate?.start != null ? [def.paginate.start] : [])].map((i) => this.fns[i]!);
       if (codes.some((c) => /\$\.\$(?!url\b)/.test(c))) continue;
       const id = this.nextId++;
       def.data = id;
-      if (this.unembedded(def.name)) def.so = 1;
+      if (unembedded(this, def.name)) def.so = 1;
       this.embedded.set(def.name, id);
       const el = parse5.parseFragment(`<script type="application/json" data-sn="${id}"></script>`).childNodes[0] as P5Element;
       el.parentNode = head;
@@ -8573,7 +7807,7 @@ export class Compiler {
     if (this.opts.early) {
       // another origin named in a `src`: its connection (DNS, TCP, TLS) is made while the page bundle downloads,
       // instead of when the first request leaves the runtime; anonymous, as the request layer and EventSource connect
-      const links = [...preconnects(this.resources, this.syncs).map((o) => `<link rel="preconnect" href="${esc(o)}" crossorigin>`), ...this.preloadLinks()]
+      const links = [...preconnects(this.resources, this.syncs).map((o) => `<link rel="preconnect" href="${esc(o)}" crossorigin>`), ...preloadLinks(this)]
         .map((t) => parse5.parseFragment(t).childNodes[0] as P5Element);
       for (const l of links) l.parentNode = head;
       // after the leading <meta>s (charset first) and the values the early script reads, before stylesheets and scripts

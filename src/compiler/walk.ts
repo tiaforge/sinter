@@ -24,6 +24,7 @@ import { namedAt, namedSchema } from './openapi.js';
 import { parseExpression, freeRefs } from './parse.js';
 import { checkRaw, checkExprAt, type CheckExpr, type TypeRef, type CheckLoc } from './check-unit.js';
 import { METHODS, IDENT, TRIGGER_TIME, BAD_PARAM, keptBase, KEPT_IDS, ANCHOR_COMMENT, usesEl, pascalName, UNSAFE_ELEMENTS, hashText, RETIRED, KNOWN_SN, SET_BY_SINTER, snName, ACTION_ONLY, duration, SINTER_EVENTS, useDepth, UNPREFIXED, DURATION, callerEmit, FALSY_PROP, CONST_PROP, mergeText, binding, nestedSchema, FORM_CONTROLS, type Compiler, type Ctx, type RowInfo, type Use, type Site } from './compile.js';
+import { apiTarget, metaBindable, forTemplate, selection, attrBinding, hrefBinding, objectBinding, model, action } from './bindings.js';
 
 export function declare(cx: Compiler, parent: P5Parent, inTemplate = false, inRow = false) {
   for (const child of parent.childNodes) {
@@ -54,7 +55,7 @@ export function declare(cx: Compiler, parent: P5Parent, inTemplate = false, inRo
         report(cx, child, 'name', 'SN209', `\`${name}\` is a store function (\`${name}()\`); a resource cannot take its name`, 0);
         continue;
       }
-      const key = attr(child, 'key') ?? (attr(child, 'call') == null ? cx.apiTarget(child, 'src', attr(child, 'method')?.trim() === 'POST' ? 'post' : 'get')?.shape?.key : undefined);
+      const key = attr(child, 'key') ?? (attr(child, 'call') == null ? apiTarget(cx, child, 'src', attr(child, 'method')?.trim() === 'POST' ? 'post' : 'get')?.shape?.key : undefined);
       const paginate = attr(child, 'paginate') != null ? pageSpec(cx, child) : null;
       const info: ResourceInfo = { name, key: key ? key.split(',').map((s) => s.trim()).filter(Boolean) : null, paginate: paginate?.mode ?? null, used: false };
       if (paginate?.jump) info.jumps = true;
@@ -469,7 +470,7 @@ export function element(cx: Compiler, el: P5Element, ctx: Ctx, index: number, pr
   }
 
   // a `<meta name|property|itemprop>`: its `content` binds (a per-page description, `og:title`); nothing else of a meta does
-  const meta = el.tagName === 'meta' && sn.length ? cx.metaBindable(el, sn) : null;
+  const meta = el.tagName === 'meta' && sn.length ? metaBindable(cx, el, sn) : null;
   if (meta === false) { stripSn(el); return null; }
   // the canonical link of a page whose path is a pattern, which the compiler adds (`canonical()`): its `href` is `$canonical`
   if (sn.length && !meta && el !== cx.canonicalLink && UNSAFE_ELEMENTS.has(el.tagName.toLowerCase())) {
@@ -596,7 +597,7 @@ export function element(cx: Compiler, el: P5Element, ctx: Ctx, index: number, pr
   let content: { tid: number; scope: Scope } | null = null;
   if (isTemplate && (has('for') || has('if'))) cx.snSource.set(el, get(has('for') ? 'for' : 'if')!);
   if (isTemplate && (has('if') || has('else')) && inElseIfChain(el)) cx.chainEls.add(el);
-  if (isTemplate && has('for')) content = cx.forTemplate(el, node, scope, get('for')!, get('key'));
+  if (isTemplate && has('for')) content = forTemplate(cx, el, node, scope, get('for')!, get('key'));
   else if (isTemplate && has('if')) {
     // a list's empty state: its condition is the compiler's, over what the list already reads (compiled quietly: the
     // list reported its own problems), and no `data-sn-else` follows it
@@ -688,7 +689,7 @@ export function bindings(cx: Compiler, el: P5Element, node: NodeDef, scope: Scop
   const has = (n: string) => { const name = snName(n); for (const a of sn) if (a.name === name) return true; return false; };
   const valueB = (k: 'text' | 'show', name: string) => {
     const r = expr(cx, el, name, scope, { mode: 'value', ...(k == 'show' ? { cond: true } : {}) });
-    if (r.ok) node.b.push(devBinding(cx, { k, f: cx.fn(r.code), d: r.deps, ...usesEl(r), s: cx.selection(scope, attr(el, name) ?? '', r.ast, r) }));
+    if (r.ok) node.b.push(devBinding(cx, { k, f: cx.fn(r.code), d: r.deps, ...usesEl(r), s: selection(cx, scope, attr(el, name) ?? '', r.ast, r) }));
   };
   // the first pass of a prerendered page: which bindings each value attribute made, for `collectConstants`
   const source = (name: string, f: () => void) => {
@@ -704,17 +705,17 @@ export function bindings(cx: Compiler, el: P5Element, node: NodeDef, scope: Scop
     const r = expr(cx, el, 'data-sn-transition', scope, { mode: 'value' });
     if (r.ok) { node.b.push(devBinding(cx, { k: 'attr', n: 'data-sn-vt', f: cx.fn(r.code), d: r.deps, ...usesEl(r) })); cx.features.add('transition'); }
   }
-  if (has('attr')) source('data-sn-attr', () => cx.attrBinding(el, node, scope));
-  if (has('href')) source('data-sn-href', () => cx.hrefBinding(el, node, scope, use));
-  if (has('class')) source('data-sn-class', () => cx.objectBinding(el, node, scope, 'class'));
-  if (has('style')) source('data-sn-style', () => cx.objectBinding(el, node, scope, 'style'));
+  if (has('attr')) source('data-sn-attr', () => attrBinding(cx, el, node, scope));
+  if (has('href')) source('data-sn-href', () => hrefBinding(cx, el, node, scope, use));
+  if (has('class')) source('data-sn-class', () => objectBinding(cx, el, node, scope, 'class'));
+  if (has('style')) source('data-sn-style', () => objectBinding(cx, el, node, scope, 'style'));
   if (has('with') && !use) {
     if (!el.tagName.includes('-')) report(cx, el, 'data-sn-with', 'SN102', '`data-sn-with` is for custom elements only; use `data-sn-attr`', 0);
-    else cx.objectBinding(el, node, scope, 'prop');
+    else objectBinding(cx, el, node, scope, 'prop');
   }
   if (has('model') && use) componentModel(cx, use, node, scope);
   // with `data-sn-debounce` and no action, the model writes once the field pauses (below)
-  else if (has('model')) cx.model(el, node, scope, get('persist'), (duration(get('model-debounce') ?? '', 'ms') ?? 0) > 0);
+  else if (has('model')) model(cx, el, node, scope, get('persist'), (duration(get('model-debounce') ?? '', 'ms') ?? 0) > 0);
   else if (has('persist') && !has('state')) report(cx, el, 'data-sn-persist', 'SN102', '`data-sn-persist` needs `data-sn-model` or `data-sn-state` on the same element', 0);
   // a component that emits `change`, used without a model: its root marks a `change` from inside it as its own
   // (`snOwned`), so the model of a component around it does not take it as it bubbles on. Not one a handler on
@@ -797,8 +798,8 @@ export function bindings(cx: Compiler, el: P5Element, node: NodeDef, scope: Scop
 
   if (methods.length > 1) report(cx, el, `data-sn-${methods[1]}`, 'SN102', 'an element can have only one method attribute', 0);
   if (methods.length && isCall) report(cx, el, 'data-sn-call', 'SN102', 'an element has one action: a method attribute or `data-sn-call`, not both', 0);
-  if (methods.length) cx.action(el, node, scope, methods[0]!, get, !!ctx.form || el.attrs.some((x) => x.name === 'form'));
-  else if (isCall) cx.action(el, node, scope, 'call', get);
+  if (methods.length) action(cx, el, node, scope, methods[0]!, get, !!ctx.form || el.attrs.some((x) => x.name === 'form'));
+  else if (isCall) action(cx, el, node, scope, 'call', get);
   // a retired action (`data-sn-get`) has its own SN101: its options asking for an action would contradict it
   else if (!has('get')) for (const n of ACTION_ONLY) if (has(n) && n !== 'debounce') report(cx, el, `data-sn-${n}`, 'SN102', `\`data-sn-${n}\` needs an action on the same element: a method attribute (\`data-sn-post\`, \`-put\`, …) or \`data-sn-call\``, 0);
 }
