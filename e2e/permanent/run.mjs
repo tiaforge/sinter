@@ -120,9 +120,8 @@ for (const name of browsers) {
     // WebKit does not match the build's `<link rel="preload" as="fetch">` to the page's request (it requests
     // twice on a page load, swaps or not) and says so a few seconds after the load: not the swap's
     // (headed browsers also ask for /favicon.ico, which this app has not)
-    // (the other origin's scripts the steps block, or whose integrity does not match: the browser reports them, as on a
-    // load; WebKit's integrity message names no URL)
-    if (/Prefetch request denied|was preloaded using link preload but not used|^Cannot load script due to integrity mismatch$/.test(m.text()) || m.text().includes(elsewhere) || (m.location().url ?? '').startsWith(elsewhere) || ['/nope/', '/favicon.ico'].includes(new URL(m.location().url || base).pathname)) return;
+    // (the other origin's scripts the steps block, or whose integrity does not match: the browser reports them, as on a load)
+    if (/Prefetch request denied|was preloaded using link preload but not used/.test(m.text()) || m.text().includes(elsewhere) || (m.location().url ?? '').startsWith(elsewhere) || ['/nope/', '/favicon.ico'].includes(new URL(m.location().url || base).pathname)) return;
     if (['error', 'warning'].includes(m.type())) errors.push(m.text());
   });
   const steps = [];
@@ -374,7 +373,8 @@ for (const name of browsers) {
 
   // the second review's findings, each as found
   const p3 = await browser.newPage();
-  p3.on('pageerror', (e) => errors.push(e.message));
+  // (WebKit reports the other origin's script whose integrity does not match as an error of the page, as on a load)
+  p3.on('pageerror', (e) => e.message === 'Cannot load script due to integrity mismatch' || errors.push(e.message));
   const at = (path, title) => p3.waitForFunction(([p, t]) => location.pathname === p && document.title === t, [path, title], { timeout: 5000 }).catch(() => {});
   const view = () => p3.evaluate(() => ({ path: location.pathname, marker: window.__marker ?? null, index: navigation.currentEntry?.index, entries: history.length, q: document.getElementById('q')?.textContent ?? null }));
   try {
