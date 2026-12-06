@@ -17,6 +17,7 @@ import { HEAD_ELEMENTS, STRUCTURAL } from './head.js';
 import { RETIRED, parsedDocument, landingOf, TAG_ONLY_HINT, mayBeEmpty, realNode, constantProps, plainRoot, parsedText, onceKey, mergeText, exclusive, propsDecl, type Compiler, type Use, type ChoiceGroup, type RootShape, type ComponentFile, type Placement, type FillChain, type DefaultShape } from './compile.js';
 import { fileGraph } from './instances.js';
 import { foldIn } from './walk.js';
+import { siteKey, cloneTree } from './second-pass.js';
 
 /** where the app's layouts are */
 export function layoutDir(cx: Compiler): string {
@@ -508,7 +509,7 @@ export function expandUse(cx: Compiler, host: P5Element, def: ComponentFile, cha
   const loc = host.sourceCodeLocation ? lineColOf(cx, hostOrigin.src, host.sourceCodeLocation.startOffset) : { line: 1, col: 1 };
   // a library's file: its diagnostics say where the app uses it, the first use from the app's markup
   const usedAt = hostOrigin.usedAt ?? (def.lib && !libOfFile(cx, hostOrigin.file) ? `${rootRel(cx, hostOrigin.file)}:${loc.line}` : undefined);
-  tag(cx, frag, { file: def.file, src: def.text, chain: [`${basename(hostOrigin.file)}:${loc.line}`, ...hostOrigin.chain], use: `${cx.siteKey(host) ?? ''}<${hostOrigin.use ?? ''}`, ...(usedAt ? { usedAt } : {}) });
+  tag(cx, frag, { file: def.file, src: def.text, chain: [`${basename(hostOrigin.file)}:${loc.line}`, ...hostOrigin.chain], use: `${siteKey(cx, host) ?? ''}<${hostOrigin.use ?? ''}`, ...(usedAt ? { usedAt } : {}) });
   cx.files.add(def.file);
   if (def.cssFile) cx.files.add(def.cssFile);
   const fail = (el: P5Element | null, a: string | null, message: string, hint?: string): null => {
@@ -926,7 +927,7 @@ export function fillSlots(cx: Compiler, use: Use, container: P5Parent) {
     if (!realIn(given)) continue;
     const caller = chain.filter((x) => x !== '#').at(-1) ?? '';
     const holder = { nodeName: '#document-fragment', childNodes: [] as P5Node[] } as unknown as P5Parent;
-    const kept = given!.map((c) => cx.cloneTree(c, holder));
+    const kept = given!.map((c) => cloneTree(cx, c, holder));
     holder.childNodes = kept as never[];
     for (const c of kept) {
       if (isElement(c)) c.attrs = c.attrs.filter((a) => a.name !== 'slot');
@@ -984,7 +985,7 @@ export function fillSlots(cx: Compiler, use: Use, container: P5Parent) {
     }
     const member = data.get(k);
     // the first placement takes the content, every other one a copy (made before any is placed)
-    const contents = accepted.map((s, i) => (!filled ? s.el.childNodes : i === 0 ? given! : given!.map((c) => cx.cloneTree(c, s.el.parentNode!))));
+    const contents = accepted.map((s, i) => (!filled ? s.el.childNodes : i === 0 ? given! : given!.map((c) => cloneTree(cx, c, s.el.parentNode!))));
     accepted.forEach((s, i) => {
       const nodes = contents[i]!;
       if (filled && i > 0) for (const c of nodes) {
@@ -1066,7 +1067,7 @@ export function treePlacement(cx: Compiler, x: Use, el: P5Element) {
   const member = u.slots!.get(k)!;
   const fill = from?.treeFills?.get(k);
   const p: Placement = { el, use: fill ? from! : u, name: k, member: fill ? from!.slots!.get(k)! : member };
-  const nodes = fill ? fill.nodes.map((c) => cx.cloneTree(c, parent)) : [...el.childNodes];
+  const nodes = fill ? fill.nodes.map((c) => cloneTree(cx, c, parent)) : [...el.childNodes];
   if (fill) for (const c of nodes) {
     const x0 = cx.slotEls.find((y) => y.el === fill.nodes[nodes.indexOf(c)]);
     if (x0 && isElement(c)) cx.slotEls.push({ ...x0, el: c });
@@ -1230,11 +1231,11 @@ export function defaultShape(cx: Compiler, p: Placement): DefaultShape | null {
 /** A placement's default's children, for a fill's `<slot>` (copies, with `copy`); null when the default is a component. */
 export function shapeChildren(cx: Compiler, d: DefaultShape, copy: boolean): P5Node[] | null {
   const kids = (sh: RootShape, copy: boolean): P5Node[] => {
-    if (sh.kind === 'el') return copy ? sh.el.childNodes.map((c) => cx.cloneTree(c, sh.el)) : [...sh.el.childNodes];
+    if (sh.kind === 'el') return copy ? sh.el.childNodes.map((c) => cloneTree(cx, c, sh.el)) : [...sh.el.childNodes];
     if (sh.kind !== 'chain') return [];
     // a chain: the same conditions, each branch its root's children
     return sh.templates.map((t, i) => {
-      const x = cx.cloneTree(t, t.parentNode ?? d.el) as P5Template;
+      const x = cloneTree(cx, t, t.parentNode ?? d.el) as P5Template;
       const inner = kids(sh.branches[i]!, copy);
       for (const k of inner) (k as { parentNode: P5Parent }).parentNode = x.content;
       x.content.childNodes = inner as never[];
@@ -1246,7 +1247,7 @@ export function shapeChildren(cx: Compiler, d: DefaultShape, copy: boolean): P5N
 
 /** A library error: reported at the first use of a component only, not once per use. */
 export function once(cx: Compiler, el: P5Element, a: string | null, code: Code, message: string, offset: number, hint?: string) {
-  const key = `${cx.siteKey(el) ?? ''}#${code}#${message}`;
+  const key = `${siteKey(cx, el) ?? ''}#${code}#${message}`;
   if (cx.reportedOnce.has(key)) return;
   cx.reportedOnce.add(key);
   report(cx, el, a, code, message, offset, hint);
@@ -1391,8 +1392,8 @@ export function strayAndRepeated(cx: Compiler, doc: P5Parent) {
 export function accessible(cx: Compiler, doc: P5Parent) {
   const seen = new Set<string>();
   const once = (el: P5Element, code: Code) => {
-    const k = `${code}:${cx.siteKey(el) ?? ''}`;
-    if (!cx.siteKey(el) || !seen.has(k)) { seen.add(k); return true; }
+    const k = `${code}:${siteKey(cx, el) ?? ''}`;
+    if (!siteKey(cx, el) || !seen.has(k)) { seen.add(k); return true; }
     return false;
   };
   const bound = (el: P5Element, name: string) => attr(el, name) !== undefined || new RegExp(`(?:^|[{,\\s'"])${name}['"]?\\s*:`).test(attr(el, 'data-sn-attr') ?? '');
@@ -1507,19 +1508,19 @@ export function coexistingIds(cx: Compiler, n: P5Parent): Map<string, P5Element[
  * components, a component and the page, two fills). One place rendered more than once is `componentIds`' or SN532's.
  */
 export function duplicateIds(cx: Compiler, co: Map<string, P5Element[]>, reported: Set<string>) {
-  const repeated = new Set(cx.repeatedIds.map(({ el }) => cx.siteKey(el)));
+  const repeated = new Set(cx.repeatedIds.map(({ el }) => siteKey(cx, el)));
   const where = (e: P5Element) => {
     const line = e.sourceCodeLocation?.startLine;
     return `\`<${e.tagName}>\` at ${basename(cx.origins.get(e)?.file ?? cx.opts.file)}${line ? `:${line}` : ''}`;
   };
   for (const [id, all] of co) {
     const els = all.map((e) => idSite(cx, e));
-    const sites = [...new Set(els.map((e) => cx.siteKey(e)))];
+    const sites = [...new Set(els.map((e) => siteKey(cx, e)))];
     if (sites.length < 2 || sites.some((s) => s === null || reported.has(s) || repeated.has(s))) continue;
-    const first = els[0]!, el = els.find((e) => cx.siteKey(e) !== cx.siteKey(first))!;
+    const first = els[0]!, el = els.find((e) => siteKey(cx, e) !== siteKey(cx, first))!;
     report(cx, el, 'id', 'SN209', `\`id="${id}"\` is also the id of ${where(first)}: the page would have that id ${els.length} times`, 0,
       'give each element its own id (and update the `for`, `aria-*` and `run()` references to it)');
-    reported.add(cx.siteKey(el)!);
+    reported.add(siteKey(cx, el)!);
   }
 }
 
@@ -1541,12 +1542,12 @@ export function componentIds(cx: Compiler, co: Map<string, P5Element[]>): Set<st
     };
     const found = attr(u.root, 'id') !== undefined && cx.origins.get(u.root)?.file === u.file && !cx.tagIds.has(u.root) ? u.root : find(u.root);
     // (uses in an if's branches, or a choice's candidates, are never on the page together)
-    const site = found && cx.siteKey(idSite(cx, found));
-    const times = found ? (co.get(attr(found, 'id')!) ?? []).filter((e) => e === found || (site !== null && cx.siteKey(idSite(cx, e)) === site)).length : 0;
+    const site = found && siteKey(cx, idSite(cx, found));
+    const times = found ? (co.get(attr(found, 'id')!) ?? []).filter((e) => e === found || (site !== null && siteKey(cx, idSite(cx, e)) === site)).length : 0;
     const el = times > 1 ? found : null;
     if (el) report(cx, el, 'id', 'SN209', `\`<${name}>\` is used ${list.length} times on this page, and its markup has \`id="${attr(el, 'id')}"\`: the page would have that id ${times} times`, 0,
       'compute the id from a prop: `data-sn-attr="{ id: \'edit-\' + item.id }"`, or use the component once');
-    if (el && cx.siteKey(el)) out.add(cx.siteKey(el)!);
+    if (el && siteKey(cx, el)) out.add(siteKey(cx, el)!);
   }
   return out;
 }

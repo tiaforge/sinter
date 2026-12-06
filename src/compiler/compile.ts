@@ -4,13 +4,12 @@ import { parseModule } from './index.js';
 import { lineCol } from '../line-col.js';
 /** `freshState` of a component script, by its file and text */
 const SCRIPT_STATE = new Map<string, string | null>();
-import { rewriteImages, sourceFile } from './images.js';
+import { rewriteImages } from './images.js';
 import { type ReserveTrace, Layout, PLACEHOLDER_BASE, type Reserved } from './layout.js';
 import { shows } from './status-eval.js';
 import { LINK_FIELDS, UNIT_NUMBERING } from './link.js';
 import { holdUnit, holdWhole, placeUnits, touch, unitFallback, units2On, unitsOn, type BuildUnit, type UnitStore } from './units.js';
 import { parseDocument } from './head.js';
-import { minifyMarkup, type MinifyHooks } from './minify.js';
 import { prune, resourceReads } from './embed-reads.js';
 import * as parse5 from 'parse5';
 import { freeRefs, parseExpression } from './parse.js';
@@ -38,18 +37,19 @@ import { preconnects, localSignIn, requestUrl } from './url-code.js';
 import { condOf, fieldsOnly, failsFirst, reads, literalLang, samePage, type HrefPrefix } from './expr-queries.js';
 import { readsParam, URL_READ, memberNames, namesIn, stateReaders, bodyOf, makeCode, findCode } from './code-text.js';
 import { jsLiteral, pickFields } from './plain-data.js';
-import { writeFirstPaint, FOLDED, type ConstantWrite } from './first-paint.js';
+import { type ConstantWrite } from './first-paint.js';
 import { type RowRec, type RowLayout } from './row-program.js';
 import type { CompileLibrary, CompiledParts, CompileOptions, PageHead, RuntimeReason, EmbedSlot, EarlyParts, PrefetchParts } from './types.js';
 import { passAuditing, renderOn, imageConstants, unitShift, UNIT_SHARED } from './passes.js';
 import { report, tag, swapScripts, loadEffects, lineColOf, pageSpec, valueOffset } from './positions.js';
 import { componentFile, rootRel } from './component-files.js';
-import { isLayoutFile, mergeLayout, expandComponents, emptyStates, strayAndRepeated, accessible, canonical, checkHead, coexistingIds, componentIds, duplicateIds, rootMarked, fillStays, expandUse } from './expand.js';
+import { isLayoutFile, mergeLayout, expandComponents, emptyStates, strayAndRepeated, accessible, canonical, checkHead, coexistingIds, componentIds, duplicateIds, rootMarked, fillStays } from './expand.js';
 import { slotsPlaced, finishTreeFills, defRootBindings, finishChoices, touchMark } from './instances.js';
 import { pathPatterns, declare, newTemplate, walkChildren, resolveSources, runTargets, runCycles, devBinding, sourcesOf, urlFn, repeatCalls, locOf, inline } from './walk.js';
-import { scaledWidth, settingsOf, preloaded, loadsLate, unsizedFix, unembedded, signedOut, preloadLinks } from './bindings.js';
+import { settingsOf, preloaded, loadsLate, unsizedFix, unembedded, signedOut, preloadLinks } from './bindings.js';
 import { pagesOf, pageLocale, fileUses, ownLang, contentNs } from './declarations.js';
-import { collecting, prerender, embedFolded, dropFiles, foldScriptsOut, collectConstants, constantSources, fileConstant, placeFolded, helperCalls, expansionWarning, headStart } from './prerender.js';
+import { collecting, prerender, embedFolded, dropFiles, foldScriptsOut, collectConstants, constantSources, fileConstant, placeFolded, helperCalls, headStart } from './prerender.js';
+import { expandConstants, siteKey, prefold, minify, snapshot, layoutOptions, layoutAnswers, spaceAnswers, imageContext, instKey, choiceKey, renderedHere, layoutAround, inheritSlot, respaceRows, prefoldRows, imagesInRows, prefoldsOutside } from './second-pass.js';
 
 /** the compiler's IR holds paths as strings (the page module's holds node ids) */
 export const strs = (x: PathRef[] | undefined) => (x ?? []) as string[];
@@ -304,7 +304,7 @@ export function realNode(c: P5Node): boolean {
  * The components whose markup starts at a node: `outer` first, then its own, each once (an outer one may
  * reach it twice: through the tags that pass their attributes on, and from the node it took the place of).
  */
-function outerFirst(outer: Use[], own: Use[] | undefined): Use[] {
+export function outerFirst(outer: Use[], own: Use[] | undefined): Use[] {
   return [...outer, ...(own ?? []).filter((u) => !outer.includes(u))];
 }
 
@@ -792,7 +792,7 @@ export class Compiler {
    * each copy of such an element, with the element it copies, in the order they were made: a row of a loop the build
    * unrolls is a copy of the loop's markup, so its roots are marked as the originals are (`data-sn-c`, `data-sn-r`)
    */
-  private readonly rootCopies: Array<[P5Element, P5Element]> = [];
+  readonly rootCopies: Array<[P5Element, P5Element]> = [];
   /** the children a fill's `<slot>` places (the component's markup): the fill they are placed in */
   readonly childrenOf = new WeakMap<object, FillChain>();
   /** per fill: the scope at its placement (what its children see) and what the fill sees, computed at its first node */
@@ -876,7 +876,7 @@ export class Compiler {
   /** a GET resource's authentication, from the operation the spec matches (\`security\`): preloads and early requests follow it */
   readonly authOf = new Map<string, Auth>();
   /** by `<template data-sn-for>` outside templates: its reserved space and the content-sized box around it (`planSpace`) */
-  private readonly spacePlan = new Map<P5Element, { sized: { el: P5Element; siblings: boolean; widths: string; ranges: Array<[number, number | undefined]> } | null; space: Reserved | null; resources: string[]; names: string[]; waitForm: 'static' | 'if'; waitOff: boolean; form: 'static' | 'if'; list: string; why: string | null; unsized: Array<{ el: P5Element; src: string | null; v: string | null }> }>();
+  readonly spacePlan: Map<P5Element, { sized: { el: P5Element; siblings: boolean; widths: string; ranges: Array<[number, number | undefined]> } | null; space: Reserved | null; resources: string[]; names: string[]; waitForm: 'static' | 'if'; waitOff: boolean; form: 'static' | 'if'; list: string; why: string | null; unsized: Array<{ el: P5Element; src: string | null; v: string | null }> }> = new Map();
   /** paginated lists over late data that hold no space, and why (the build prints them) */
   readonly unheld: Array<{ file: string; line: number; col: number; why: string }> = [];
   /** the placeholders' rules (`CompiledParts.paint`) */
@@ -949,7 +949,7 @@ export class Compiler {
   readonly chainEls: WeakSet<P5Element> = new WeakSet();
   /** a list's empty state (`emptyStates`): the `data-sn-else` after a `data-sn-for`, now a `data-sn-if`, and the list it is about */
   /** the second pass: the expressions of the branches it decided and the lists it unrolled to no rows, which read what they name (SN501) */
-  private readonly foldedText: string[] = [];
+  readonly foldedText: string[] = [];
   readonly emptyOf: WeakMap<P5Element, { list: string; at: P5Element }> = new WeakMap();
   /** index in `check.exprs` of the expression `expr()` recorded last, or null */
   lastExpr: number | null = null;
@@ -1123,13 +1123,13 @@ export class Compiler {
   /** the second pass: the top elements of rendered rows (`RenderedRows`), the first of each block with what the walk does for it */
   readonly renderedAt: WeakMap<P5Element, { tpl: P5Element; list: string; offset: number; rows: RenderedRows } | null> = new WeakMap();
   /** the second pass: the resources the rendered rows read (`RenderedRows.reads`), read for SN501 */
-  private readonly renderedReads = new Set<string>();
+  readonly renderedReads = new Set<string>();
   /** the second pass: the rendered rows' empty texts, taken out once the markup is minified (`RenderedRows.empty`) */
-  private readonly renderedEmpty: P5Node[] = [];
+  readonly renderedEmpty: P5Node[] = [];
   /** the second pass: the rendered rows' elements with the attributes their markup had before paint (`RenderedRows.shown`: what a rendered row's element had as attributes in the markup it stands for, before its bindings were painted, which the minifier reads on it) */
-  private readonly renderedShown: Array<[P5Element, P5Element['attrs']]> = [];
+  readonly renderedShown: Array<[P5Element, P5Element['attrs']]> = [];
   /** the second pass: rendered images' marks of scoped styles, written after the image pipeline (`RenderedRows.late`) */
-  private readonly renderedLate: Array<[P5Element, P5Element['attrs']]> = [];
+  readonly renderedLate: Array<[P5Element, P5Element['attrs']]> = [];
   /** the value attributes of each element, the bindings each made, and whether it was reported on (`collectConstants`) */
   readonly attrSources: Array<{ src: P5Element; node: NodeDef; attr: string; bindings: Binding[]; noted: boolean }> = [];
   /** the first pass: what the second one writes before the layout (`CompileOptions.constants`), and the state fields they read */
@@ -1143,7 +1143,7 @@ export class Compiler {
    */
   dry: { doc: DefaultTreeAdapterMap['document']; styled: Set<P5Element>; imgs: string; space: string; twin: Map<P5Element, P5Element>; traces: Map<P5Element, ReserveTrace> } | null = null;
   /** the second pass: images whose `src` or `srcset` `prefold` wrote, which resolve against the page as in the browser */
-  private readonly foldedUrl = new WeakSet<P5Element>();
+  readonly foldedUrl: WeakSet<P5Element> = new WeakSet();
   /** the page's stylesheets as a cascade (images: boxes of static and bound images) */
   layout: Layout | null = null;
   /** a bound `<img src>` goes through the resizing service (`remoteImages`), with these widths */
@@ -1218,7 +1218,7 @@ export class Compiler {
   /** the diagnostics `walkPage` reported, before anything evaluated the page (`decideFor` keeps these) */
   private walked = 0;
   /** what `finishPage` takes over from the walk */
-  private walk: { doc: DefaultTreeAdapterMap['document']; images: ReturnType<typeof rewriteImages> | undefined; paths: string[] } | null = null;
+  walk: { doc: DefaultTreeAdapterMap['document']; images: ReturnType<typeof rewriteImages> | undefined; paths: string[] } | null = null;
 
   /** The page parsed, expanded and walked: its program, up to evaluating it (`prerender`). */
   walkPage(html: string): NonNullable<Compiler['walk']> {
@@ -1264,7 +1264,7 @@ export class Compiler {
   walkExpanded(doc: DefaultTreeAdapterMap['document']): NonNullable<Compiler['walk']> {
     this.keepsAttrs = collecting(this) && renderOn();
     // the second pass: what the first decided, per instance, at any depth (decided templates and choices, unrolled loops)
-    if (this.opts.decided?.size || this.opts.unrolled?.size) this.expandConstants(doc, '', false);
+    if (this.opts.decided?.size || this.opts.unrolled?.size) expandConstants(this, doc, '', false);
     if (this.opts.urls) canonical(this, doc);
     // a page in one language says which: `<html lang="de">`
     if (this.opts.locale && this.opts.locale.prefix !== false) { const h = doc.childNodes.find((n): n is P5Element => isElement(n) && n.tagName === 'html'); if (h) setAttr(h, 'lang', this.opts.locale.name); }
@@ -1275,7 +1275,7 @@ export class Compiler {
     const co = coexistingIds(this, doc);
     const twice = componentIds(this, co);
     for (const { el, why } of this.repeatedIds) {
-      const site = this.siteKey(el);
+      const site = siteKey(this, el);
       if (site && twice.has(site)) continue;
       if (site) twice.add(site);
       report(this, el, 'id', 'SN532', `\`id="${attr(el, 'id')}"\` is in markup that renders more than once (${why}): the page would have that id more than once`, 0,
@@ -1283,23 +1283,23 @@ export class Compiler {
     }
     duplicateIds(this, co, twice);
     // the second pass: bindings the first found constant for good, written before the layout and the images read the markup
-    if (this.opts.constants?.size) this.prefold(doc);
+    if (this.opts.constants?.size) prefold(this, doc);
     const sheets = this.opts.styles ?? this.opts.images?.styles;
     // rendered rows, as the markup they stand for to the minifier, the layout and the images: the bindings the old
     // route still has there, not their paint (`RenderedRows.shown`); painted again before `declare`
     const painted = this.renderedShown.map(([e]) => e.attrs);
     for (const [e, a] of this.renderedShown) e.attrs = a;
     // builds: comments and white space that show nothing out, before anything counts nodes (docs/minify.md)
-    if (this.opts.minify) this.minify(doc);
+    if (this.opts.minify) minify(this, doc);
     // rendered rows' empty texts: elements to the minifier (`WRITTEN`), nothing in the page
     for (const t of this.renderedEmpty) { const kids = (t as { parentNode?: P5Parent }).parentNode?.childNodes as P5Node[] | undefined; const i = kids?.indexOf(t) ?? -1; if (i >= 0) kids!.splice(i, 1); }
     // the first pass: a copy of the markup the layout reads, for the dry run of constant classes and styles (`dryRun`)
-    if (sheets?.length && collecting(this)) this.snapshot(doc);
-    const layout = this.layout = sheets?.length ? new Layout(sheets, doc, this.layoutOptions()) : null;
+    if (sheets?.length && collecting(this)) snapshot(this, doc);
+    const layout = this.layout = sheets?.length ? new Layout(sheets, doc, layoutOptions(this)) : null;
     // the lists whose rows arrive after the first paint: their space, before anything else reads the markup's bindings
     if (layout) this.planSpace(doc, layout);
-    if (layout && this.dry) { this.dry.imgs = this.layoutAnswers(doc, layout); this.dry.space = this.spaceAnswers(); }
-    const images = this.opts.images ? rewriteImages(doc, this.imageContext(layout)) : undefined;
+    if (layout && this.dry) { this.dry.imgs = layoutAnswers(this, doc, layout); this.dry.space = spaceAnswers(this); }
+    const images = this.opts.images ? rewriteImages(doc, imageContext(this, layout)) : undefined;
     this.renderedShown.forEach(([e], i) => { e.attrs = painted[i]!; });
     // (the marks of rendered images, after the image pipeline, as the old route's walk writes them)
     for (const [e, marks] of this.renderedLate) for (const m of marks) setAttr(e, m.name, m.value);
@@ -1882,7 +1882,7 @@ export class Compiler {
   readonly kindCycle = new Set<string>();
 
   /** components whose root rules are needed outside their scope (`data-sn-r`) */
-  private readonly rootStyled = new Set<string>();
+  readonly rootStyled = new Set<string>();
 
   /** elements whose `id` a component's tag gave them (its use's own), and that tag */
   readonly tagIds: WeakMap<P5Element, P5Element> = new WeakMap();
@@ -1984,651 +1984,6 @@ export class Compiler {
   readonly earlyValues: WeakSet<P5Element> = new WeakSet();
   /** text nodes `prerender()` wrote as plain text: `dropConstants` removes their nodes */
   readonly textFolded = new Set<NodeDef>();
-
-  /**
-   * The HTML minifier (minify.ts) over the page as expanded. White space only with the page's stylesheets
-   * (`styles`, all of them: none from another origin but Google Fonts' `@font-face` rules); markup a
-   * component's scoped styles reach is left as written, as the layout does not read them.
-   */
-  minify(doc: P5Parent) {
-    const styles = (typeof this.opts.minify === 'object' ? this.opts.minify.styles : undefined) ?? this.opts.styles;
-    let remote = false;
-    const scan = (p: P5Parent) => {
-      for (const c of p.childNodes) {
-        if (!isElement(c)) continue;
-        if (c.tagName === 'link' && /(^|\s)stylesheet(\s|$)/i.test(attr(c, 'rel') ?? '') && /^([a-z][a-z\d+.-]*:)?\/\//i.test(attr(c, 'href') ?? '') && !/^(https?:)?\/\/fonts\.googleapis\.com\//i.test(attr(c, 'href') ?? '')) remote = true;
-        scan(c.tagName === 'template' ? (c as P5Template).content : c);
-      }
-    };
-    scan(doc);
-    const layout = styles && !remote ? new Layout(styles, doc, this.layoutOptions()) : null;
-    if (this.fw) this.fw.minified = !!layout;
-    minifyMarkup(doc, { layout, ...this.minifyHooks() });
-  }
-
-  /**
-   * B1 (`fromWalk`): what the page's layout (its stylesheets, `this.layout`) answered before the walk that rendered rows
-   * spliced where their template was would change, or null. The layout answers a structural or sibling selector for an
-   * element beside a template as not known (`siblingsUnknown`), and the second pass, with the rows there, as it is; and
-   * it sizes nothing by its content (an `auto` width that would follow it is not known either). So what can change is
-   * what it was asked about the rows' parent's other children and what is in them: an image's size, a late list's space
-   * (`planSpace`); and a `:has()` rule, which the rows may match from above.
-   */
-  layoutAround(tpl: P5Element, rows: RenderedRows): string | null {
-    const sheets = this.opts.styles ?? this.opts.images?.styles ?? [];
-    if (sheets.some((x) => /:has\(/i.test(x.css))) return 'a `:has()` rule';
-    if (!rows.nodes.some(isElement)) return 'no element in the rows';
-    const P = tpl.parentNode as P5Parent | null;
-    if (!P) return 'a template out of the page';
-    const MEDIA = /^(img|picture|source|video|iframe|embed|object)$/;
-    let why: string | null = null;
-    const look = (p: P5Parent) => {
-      for (const c of p.childNodes as P5Node[]) {
-        if (why || !isElement(c) || c === tpl) continue;
-        if (MEDIA.test(c.tagName)) { why = 'an image beside them'; return; }
-        if (c.tagName === 'template') { const plan = this.spacePlan.get(c); if (plan && (plan.sized || plan.space)) { why = 'a late list\'s space beside them'; return; } look((c as P5Template).content); continue; }
-        look(c);
-      }
-    };
-    look(P);
-    return why;
-  }
-
-  /** the image pipeline's questions about the page (`walkExpanded`; `fromWalk` again for rows it splices) */
-  imageContext(layout: Layout | null, eagerTaken = false): Parameters<typeof rewriteImages>[1] {
-    return {
-      host: this.opts.images!, root: this.opts.root,
-      ...(layout ? { layout: (el: P5Element) => layout.box(el), maxWidth: (el: P5Element) => layout.maxWidth(el), fluidSizes: (el: P5Element, w?: number) => layout.fluidSizes(el, w), autoFitRows: () => layout.autoFitRows, scaled: (el: P5Element, what: 'box' | 'bound') => scaledWidth(this, layout, el, what) } : {}),
-      // a folded `src` is the URL the browser would have loaded, relative to the page
-      fileOf: (el) => RENDERED_FILE.get(el) ?? (this.foldedUrl.has(el) ? this.opts.file : this.origins.get(el)?.file ?? this.opts.file),
-      warn: (el, a, code, message, hint) => report(this, el, a, code, message, 0, hint),
-      // the first pass, rows rendered: a template's image as it was, which the rows it renders stand for (`rowRenderer`)
-      ...(this.keepsAttrs ? { rewrote: (el: P5Element, before: P5Element['attrs']) => REWROTE.set(el, before) } : {}),
-      ...(eagerTaken ? { eagerTaken } : {}),
-    };
-  }
-
-  /**
-   * B1 (`fromWalk`): the constants the second pass writes before the images read the page (`prefold`), written into
-   * rendered rows just spliced, their bindings taken off; the keys found there, into `found`
-   */
-  prefoldRows(rows: P5Node[], consts: Map<string, ConstantWrite[]>, found: Set<string>) {
-    const seen = new Map(consts);
-    const get = seen.get.bind(seen);
-    seen.get = (k: string) => { const v = get(k); if (v) found.add(k); return v; };
-    this.prefold({ nodeName: '#document-fragment', childNodes: rows } as unknown as P5Parent, seen);
-  }
-
-  /**
-   * B1 (`fromWalk`): whether a constant the rows did not take is one the second pass writes outside them (`prefold`): an
-   * element of the page there with its key (as `prefold` keys them; the walk took the binding's attribute off, so the key
-   * is what tells; a constant is collected for a binding only). One in the rows that took none: painted there already
-   * (`rowRenderer`), which the second pass's `prefold` finds no attribute on either.
-   */
-  prefoldsOutside(consts: Map<string, ConstantWrite[]>, found: Set<string>, rows: Set<P5Node>): boolean {
-    const left = new Set([...consts.keys()].filter((k) => !found.has(k)));
-    if (!left.size) return false;
-    let hit = false;
-    const look = (src: P5Element, prefix: string) => {
-      for (const name of FOLDED) {
-        const key = this.constKey(src, name);
-        if (key && (left.has(prefix + key) || left.has(key))) hit = true;
-      }
-    };
-    const visit = (parent: P5Parent, prefix: string) => {
-      for (const c of parent.childNodes as P5Node[]) {
-        if (hit || !isElement(c) || rows.has(c)) continue;
-        const row = this.instAt.get(c) ?? this.rowOf.get(c)?.inst ?? prefix;
-        look(c, row);
-        const use = this.useOf.get(c);
-        if (use && !use.head && !use.layout) look(use.host, row);
-        visit(c, row);
-        if (c.tagName === 'template') visit((c as P5Template).content, row);
-      }
-    };
-    visit(this.walk!.doc, '');
-    return hit;
-  }
-
-  /**
-   * B1 (`fromWalk`): rendered rows with images, spliced into the page after the image pipeline ran over it: their images
-   * through it now, as the second pass's runs over them in place (the rows' paints shown as their bindings, a layout over
-   * the page as it is), its variants and pending files added to the page's; the page's first image, the eager one, the
-   * one before them if there is one. Why not, where its rules would not be in the page's order (rules the page had none of,
-   * on a page with rules of its own: they go in document order).
-   */
-  imagesInRows(rows: P5Node[], done: RenderedRows): string | null {
-    const sheets = this.opts.styles ?? this.opts.images?.styles;
-    const layout = sheets?.length ? new Layout(sheets, this.walk!.doc, this.layoutOptions()) : null;
-    // (an image before the rows, outside templates: the page's eager one)
-    const first = rows.find(isElement);
-    let before = false, found = false;
-    const scan = (p: P5Parent) => {
-      for (const c of p.childNodes as P5Node[]) {
-        if (found || before) return;
-        if (c === first) { found = true; return; }
-        if (!isElement(c)) continue;
-        if (c.tagName === 'template') continue;
-        if (c.tagName === 'img') { before = true; return; }
-        scan(c);
-      }
-    };
-    scan(this.walk!.doc);
-    const painted = done.shown.map(([e]) => e.attrs);
-    for (const [e, a] of done.shown) e.attrs = a;
-    let got: ReturnType<typeof rewriteImages>;
-    try { got = rewriteImages({ nodeName: '#document-fragment', childNodes: rows } as unknown as P5Parent, this.imageContext(layout, before)); } finally { done.shown.forEach(([e], i) => { e.attrs = painted[i]!; }); }
-    const page = this.walk!.images ??= { pending: [], variants: [], css: '' };
-    const had = new Set(page.css.split('\n').filter(Boolean)), mine = got.css.split('\n').filter(Boolean);
-    if (mine.some((r) => !had.has(r)) && had.size) return 'its rules among the page\'s';
-    for (const f of got.pending) if (!page.pending.includes(f)) page.pending.push(f);
-    const urls = new Set(page.variants.map((v) => this.opts.images!.url(v)));
-    for (const v of got.variants) if (!urls.has(this.opts.images!.url(v))) { urls.add(this.opts.images!.url(v)); page.variants.push(v); }
-    if (!had.size) page.css = got.css;
-    return null;
-  }
-
-  /** the minifier's questions about the page's elements (`minify`; `fromWalk` again for rows it splices) */
-  minifyHooks(): Omit<MinifyHooks, 'layout'> {
-    const scoped = new Set([...this.componentFiles.values()].filter((f) => f?.css).map((f) => f!.file));
-    return {
-      opaque: (el) => {
-        const o = this.origins.get(el);
-        if ((o && scoped.has(o.file)) || SCOPED.has(el)) return true;
-        // a component's root takes its tag's bindings in the walk: a class or style set there is not on it yet
-        const host = this.useOf.get(el)?.host;
-        return WRITTEN.get(el) === 'opaque' || (!!host && host.attrs.some((a) => a.name === 'data-sn-class' || a.name === 'data-sn-style' || a.name === 'data-sn-show' || a.name === 'data-sn-attr'));
-      },
-      removed: (el) => el.tagName === 'sn-resource' || el.tagName === 'sn-sync',
-      written: (n) => { const w = WRITTEN.get(n); return w === 'opaque' ? undefined : w; },
-    };
-  }
-
-  /**
-   * B1 (`fromWalk`): rendered rows spliced into `P` where their template was, after the minifier ran with a layout,
-   * which the second pass runs with the rows in place. The minifier judged the white space beside the template by what
-   * is past it; beside rows that start (end) with a block-level box (an item, in a flex, grid or table container) it is
-   * removed whatever is past it, and a text there loses its white space on the rows' side: that, for the text right
-   * before and right after the rows. Rows that start or end otherwise are judged as the template was (what it renders is
-   * no block). False where that cannot be told from the walked page: `P` or an element above it bound (its class,
-   * style or display the walk took off), no element in the rows.
-   */
-  respaceRows(P: P5Parent, rows: P5Node[], shown: RenderedRows['shown'] = []): boolean {
-    // (the rows as the markup they stand for, to the minifier and its layout: the bindings, not their paint, as the
-    // second pass shows them, `walkExpanded`)
-    const painted = shown.map(([e]) => e.attrs);
-    for (const [e, a] of shown) e.attrs = a;
-    try { return this.respaceRowsAs(P, rows); } finally { shown.forEach(([e], i) => { e.attrs = painted[i]!; }); }
-  }
-
-  respaceRowsAs(P: P5Parent, rows: P5Node[]): boolean {
-    const sheets = (typeof this.opts.minify === 'object' ? this.opts.minify.styles : undefined) ?? this.opts.styles;
-    if (!sheets) return true;
-    if (!isElement(P as P5Node) || !rows.some(isElement)) return false;
-    const ids = new Map(this.roots.flatMap((n) => (n.id !== undefined ? [[n.id, n] as const] : [])));
-    // (an element the walk took a class, a style or a display off: the layout would judge it otherwise now)
-    const bound = (e: P5Element) => { const a = attr(e, 'data-sn'); return a !== undefined && (!/^\d+$/.test(a) || !!ids.get(+a)?.b.some((b) => b.k !== 'on' && b.k !== 'model' && b.k !== 'text')); };
-    for (let e: P5Node | null = P as P5Node; e && isElement(e); e = (e as P5Element).parentNode as P5Node | null) if (bound(e as P5Element)) return false;
-    const el = P as unknown as P5Element, hooks = this.minifyHooks();
-    if (el.namespaceURI !== parse5.html.NS.HTML || /^(script|style|textarea|title|noscript|xmp|iframe|noembed|noframes|plaintext|pre|listing)$/.test(el.tagName)) return true;
-    const layout = new Layout(sheets, this.walk!.doc, this.layoutOptions());
-    if (hooks.opaque(el) || !layout.collapsesSpace(el)) return true;
-    const kind = layout.childLayout(el);
-    if (kind === null) return true;
-    const isText = (n: P5Node): n is DefaultTreeAdapterMap['textNode'] => n.nodeName === '#text' && hooks.written?.(n) !== 'text';
-    const SPACE_ONLY = /^[\t\n\f\r ]*$/;
-    const kids = P.childNodes as P5Node[], mine = new Set(rows);
-    let i0 = kids.indexOf(rows[0] as never), i1 = kids.indexOf(rows[rows.length - 1] as never);
-    if (i0 < 0 || i1 < 0) return false;
-    // texts that meet, merged (the minifier's first step: a row's last text and the next row's first are one run)
-    for (let k = Math.max(1, i0); k <= Math.min(kids.length - 1, i1 + 1); k++) {
-      const a = kids[k - 1]!, b = kids[k]!;
-      if (!isText(a) || !isText(b)) continue;
-      a.value = (a.value + b.value).replace(/[\t\n\f\r ]+/g, (run) => (/[\n\r]/.test(run) ? '\n' : ' '));
-      if (mine.has(b)) mine.add(a);
-      kids.splice(k, 1);
-      i1--;
-      k--;
-    }
-    i0 = Math.max(0, i0);
-    let ok = true;
-    // what is past the text at `i` in direction `d`, as the minifier's `side` and `item` ask it (an element past
-    // the rows that the walk changed: not known)
-    const side = (i: number, d: -1 | 1): 'block' | 'other' => {
-      for (let k = i + d; k >= 0 && k < kids.length; k += d) {
-        const n = kids[k]!;
-        if (n.nodeName === '#comment' || (isText(n) && SPACE_ONLY.test(n.value))) continue;
-        if (!isElement(n) || n.namespaceURI !== parse5.html.NS.HTML || hooks.opaque(n)) return 'other';
-        if (hooks.removed(n)) continue;
-        if (n.tagName === 'template' || (!mine.has(n) && bound(n))) { ok = false; return 'other'; }
-        return (kind === 'items' ? layout.isItem(n) : layout.blockLevel(n)) ? 'block' : 'other';
-      }
-      return kind === 'items' ? 'block' : layout.edgesStartLines(el) ? 'block' : 'other';
-    };
-    // the texts whose neighbours the rows changed: the rows' own (a row's edge was its template content's), and the one
-    // right before and right after them; the rest of the rows' white space is as the minifier left it there
-    const drop = new Set<P5Node>();
-    for (let k = Math.max(0, i0 - 1); k <= Math.min(kids.length - 1, i1 + 1); k++) {
-      const n = kids[k]!;
-      if (!isText(n)) continue;
-      const left = side(k, -1), right = side(k, 1);
-      if (SPACE_ONLY.test(n.value)) { if (left !== 'other' || right !== 'other') drop.add(n); continue; }
-      if (left !== 'other') n.value = n.value.replace(/^[\t\n\f\r ]+/, '');
-      if (right !== 'other') n.value = n.value.replace(/[\t\n\f\r ]+$/, '');
-    }
-    if (!ok) return false;
-    // (in place: the caller holds the list)
-    for (let k = kids.length - 1; k >= 0; k--) if (drop.has(kids[k]!)) kids.splice(k, 1);
-    return true;
-  }
-
-  layoutOptions() {
-    return { ...(this.opts.normalLineHeight ? { normalLineHeight: this.opts.normalLineHeight } : {}), ...(this.opts.zeroWidth ? { zeroWidth: this.opts.zeroWidth } : {}) };
-  }
-
-  /**
-   * The first pass, before the layout: a copy of the markup, when a constant class or style could change what the
-   * layout feeds (a `data-sn-class` or `-style` on the page, and an image or a list in it), with the styled roots
-   * mapped into it (the two trees have one shape).
-   */
-  snapshot(doc: DefaultTreeAdapterMap['document']) {
-    let bound = false, feeds = false;
-    const scan = (p: P5Parent) => {
-      for (const c of p.childNodes) {
-        if (!isElement(c)) continue;
-        const host = this.useOf.get(c)?.host;
-        if ([c, ...(host ? [host] : [])].some((e) => e.attrs.some((a) => a.name === 'data-sn-class' || a.name === 'data-sn-style'))) bound = true;
-        if (c.tagName === 'img' || (c.tagName === 'template' && attr(c, 'data-sn-for') !== undefined)) feeds = true;
-        scan(c.tagName === 'template' ? (c as P5Template).content : c);
-      }
-    };
-    scan(doc);
-    if (!bound || !feeds) return;
-    const copy = this.cloneTree(doc as unknown as P5Node, null as unknown as P5Parent) as unknown as DefaultTreeAdapterMap['document'];
-    // each element's twin in the copy: the styled roots, and what a traced `reserve()` read (`planSpace`)
-    const styled = this.styledRoots(), mapped = new Set<P5Element>(), twin = new Map<P5Element, P5Element>();
-    const pair = (a: P5Parent, b: P5Parent) => a.childNodes.forEach((x, i) => {
-      const y = b.childNodes[i]!;
-      if (!isElement(x)) return;
-      twin.set(x, y as P5Element);
-      if (styled.has(x)) mapped.add(y as P5Element);
-      pair(x, y as P5Parent);
-      if (x.tagName === 'template') pair((x as P5Template).content, (y as P5Template).content);
-    });
-    pair(doc, copy);
-    this.dry = { doc: copy, styled: mapped, imgs: '', space: '', twin, traces: new Map() };
-  }
-
-  /**
-   * What the layout tells the images in `doc`, in document order (templates included): what `rewriteImages` and
-   * `remoteImage` ask, the box and its scaled width, or the rendered width at every viewport width (with the file's
-   * own width when it is a local image), whether an `auto-fit` grid was why that failed, and the bound.
-   */
-  layoutAnswers(doc: P5Parent, layout: Layout): string {
-    const out: unknown[] = [];
-    const host = this.opts.images, ctx = { root: this.opts.root, fileOf: (el: P5Element) => this.origins.get(el)?.file ?? this.opts.file };
-    const visit = (p: P5Parent) => {
-      for (const c of p.childNodes) {
-        if (!isElement(c)) continue;
-        if (c.tagName === 'img') {
-          // what the image pipeline and `remoteImage` go on to ask, given the answers before: a fixed box needs only its
-          // scaled width; else the width at every viewport width (with the file's own width for a local image), and
-          // the bound when that fails
-          const box = layout.box(c);
-          if (box && box !== 'fluid') { out.push([box, scaledWidth(this, layout, c, 'box')]); continue; }
-          const file = host ? sourceFile(c, ctx) : null;
-          const fluid = layout.fluidSizes(c, (file && host!.info(file)?.width) || undefined), auto = !!layout.autoFitRows;
-          const bound = fluid ? null : layout.maxWidth(c);
-          out.push([box, fluid, auto, bound, bound !== null ? scaledWidth(this, layout, c, 'bound') : null]);
-        }
-        visit(c.tagName === 'template' ? (c as P5Template).content : c);
-      }
-    };
-    visit(doc);
-    return JSON.stringify(out);
-  }
-
-  /** The reserved space `planSpace` planned, list by list in document order: the placeholder, the content-sized box, the unsized images. */
-  spaceAnswers(): string {
-    return JSON.stringify([...this.spacePlan.values()].map((p) => [p.space, p.sized && [p.sized.widths, p.sized.siblings, p.sized.ranges], p.unsized.length, p.why, p.form, p.waitForm]));
-  }
-
-  /**
-   * The dry run (the first pass): the constant classes and styles written into the copy of the markup, and the
-   * layout computed again on it, without a walk: whether any image's or list's answer differs from the first
-   * pass's. Only then is the page compiled again for them.
-   */
-  dryRun(consts: Map<string, ConstantWrite[]>): boolean {
-    const dry = this.dry!, sheets = this.opts.styles ?? this.opts.images?.styles ?? [];
-    this.prefold(dry.doc, consts);
-    const layout = new Layout(sheets, dry.doc, this.layoutOptions());
-    // `planSpace` writes the plan by template: the first pass's, kept aside
-    const plan = new Map(this.spacePlan);
-    this.spacePlan.clear();
-    try {
-      this.planSpace(dry.doc, layout, dry.styled);
-      return this.spaceAnswers() !== dry.space || this.layoutAnswers(dry.doc, layout) !== dry.imgs;
-    } finally {
-      this.spacePlan.clear();
-      for (const [k, v] of plan) this.spacePlan.set(k, v);
-    }
-  }
-
-  /** An attribute where it was written, the same in both passes: its element's file, offset and component uses. */
-  constKey(el: P5Element, name: string): string | null {
-    const at = this.siteKey(el);
-    return at && `${at}|${this.origins.get(el)?.use ?? ''}|${name}`;
-  }
-
-  /**
-   * The second pass, before the layout and the images: each value attribute the first pass found constant for
-   * good is written into the markup and removed, so the layout sees the class and the image pipeline a static
-   * `<img>`. A component's tag passes its attributes to its root: written there, and removed from the tag only
-   * when every root it gave them to (one per row of an unrolled loop) has them.
-   */
-  prefold(doc: P5Parent, consts: Map<string, ConstantWrite[]> = this.opts.constants!) {
-    const found = new Map<P5Element, Map<string, Array<{ el: P5Element; writes: ConstantWrite[] | undefined }>>>();
-    const look = (src: P5Element, el: P5Element, prefix: string) => {
-      for (const name of FOLDED) {
-        if (attr(src, name) === undefined) continue;
-        const key = this.constKey(src, name);
-        const writes = key ? (prefix ? consts.get(prefix + key) : undefined) ?? consts.get(key) : undefined;
-        let bySrc = found.get(src);
-        if (!bySrc) found.set(src, bySrc = new Map());
-        let list = bySrc.get(name);
-        if (!list) bySrc.set(name, list = []);
-        list.push({ el, writes });
-      }
-    };
-    const visit = (parent: P5Parent, prefix: string) => {
-      for (const c of parent.childNodes) {
-        if (!isElement(c)) continue;
-        const row = this.instAt.get(c) ?? this.rowOf.get(c)?.inst ?? prefix;
-        look(c, c, row);
-        const use = this.useOf.get(c);
-        if (use && !use.head && !use.layout) look(use.host, c, row);
-        visit(c, row);
-        if (c.tagName === 'template') visit((c as P5Template).content, row);
-      }
-    };
-    visit(doc, '');
-    for (const [src, names] of found) for (const [name, list] of names) {
-      if (!list.every((x) => x.writes)) continue;
-      for (const x of list) for (const w of x.writes!) {
-        writeFirstPaint(x.el, w.k, w.n, w.v);
-        if (w.k === 'attr' && (w.n === 'src' || w.n === 'srcset')) this.foldedUrl.add(x.el);
-      }
-      src.attrs = src.attrs.filter((a) => a.name !== name);
-    }
-  }
-
-  /**
-   * Where a template or an attribute was written, the same in both passes: its element's file and offset and the
-   * uses of the components it is in (`Origin.use`: two uses on one line differ), or null for one the compiler made.
-   * Inside an unrolled row, the row's instance path goes before it (`expandConstants`).
-   */
-  instKey(el: P5Element): string | null {
-    const at = this.siteKey(el);
-    return at && `${at}|${this.origins.get(el)?.use ?? ''}`;
-  }
-
-  /** The key of a candidate of `<sn-component use>`: the element's, and the component it renders. */
-  choiceKey(el: P5Element, name: string): string | null {
-    const at = this.instKey(el);
-    return at && `${at}|use:${name}`;
-  }
-
-  /**
-   * The second pass, top down: each decided `data-sn-if` template becomes its branch (or the `data-sn-else` after
-   * it), or nothing; a candidate of `<sn-component use>` the first pass did not choose goes; each unrolled
-   * `data-sn-for` becomes its rows, one copy of its content per item, whose top elements get the item and index
-   * as derived names (`rowOf`), so their bindings are constants. Inside a row, keys start with the row's instance
-   * path (`<loop>#<k>/`), at every level. Loops are unrolled outside templates only; in a template that stays (a
-   * row that renders at run time) only `data-sn-if`s over fixed state are decided, as before.
-   */
-  expandConstants(parent: P5Parent, prefix: string, inTemplate: boolean) {
-    const decided = this.opts.decided, unrolled = this.opts.unrolled;
-    const real = (c: P5Node) => isElement(c) || (c.nodeName === '#text' && (c as DefaultTreeAdapterMap['textNode']).value.trim() !== '');
-    // a tree the page-wide pass did not reach (a shared definition): its empty states, before a list unrolls away
-    emptyStates(this, parent, false);
-    let changed = false;
-    for (let i = 0; i < parent.childNodes.length; i++) {
-      const c = parent.childNodes[i]!;
-      if (!isElement(c) || this.renderedAt.has(c)) continue;
-      const row = this.rowOf.get(c);
-      const pre = this.instAt.get(c) ?? row?.inst ?? prefix;
-      // a node that takes `c`'s place at the top of a row is the top of that row too, and at the top of an
-      // instance expanded at build time (a root chain's branch), in that instance
-      const at = this.instAt.get(c);
-      const place = (nodes: P5Node[], count: number) => {
-        for (const n of nodes) {
-          (n as { parentNode: P5Parent }).parentNode = parent;
-          if (row && isElement(n) && !this.rowOf.has(n)) this.rowOf.set(n, row);
-          if (at !== undefined && isElement(n) && !this.instAt.has(n)) this.instAt.set(n, at);
-          // a fill that was a chain (`<template slot data-sn-if>`): its kept branch is that fill, and reads its `$slot`
-          for (const map of [this.fillOf, this.defaultOf, this.childrenOf]) if (isElement(n) && map.has(c) && !map.has(n)) map.set(n, map.get(c)!);
-        }
-        this.inheritSlot(c, nodes);
-        // a component's root chain, decided: its markup starts at what is left
-        const start = this.scopeStart.get(c);
-        if (start) for (const n of nodes) if (isElement(n)) this.scopeStart.set(n, outerFirst(start, this.scopeStart.get(n)));
-        parent.childNodes.splice(i, count, ...(nodes as never[]));
-        changed = true;
-        i--;
-      };
-      /**
-       * what the first pass rendered at `key` (a loop's rows, a choice's case), outside rows and instances: spliced in
-       * here, with what compiling it would have done that the page keeps (the loop's list, `list`, compiled at its first
-       * element in the walk)
-       */
-      const splice = (key: string, list: string, offset: number): boolean => {
-        const done = !pre && !row && at === undefined ? this.opts.rendered?.get(key) : undefined;
-        if (!done) return false;
-        // (the first pass checked where it is: one it rendered has nothing decided in it to compile its rows with)
-        const why = this.renderedHere(c, done);
-        if (why) renderStat(`second pass: ${why}`, done.rows);
-        this.foldedText.push(...done.folded);
-        for (const f of done.files) this.files.add(f);
-        for (const n of done.reads) this.renderedReads.add(n);
-        this.renderedEmpty.push(...done.empty);
-        this.renderedShown.push(...done.shown);
-        this.renderedLate.push(...done.late);
-        // (the outer components whose root rules an instance's root takes, `data-sn-r`: shipped)
-        for (const n of done.rootStyled) this.rootStyled.add(n);
-        // (the components its instances use, which the old route expands here: their styles shipped, the page's marks)
-        // (and their scoped styles, as the first pass's expansion scoped them: the old route's `expandUse` does it here)
-        for (const x of done.uses) {
-          if (this.uses.has(x.name)) continue;
-          const f = componentFile(this, x.name);
-          if (f && f.css === undefined && x.css !== undefined) { f.css = x.css; f.rawCss = x.rawCss; }
-          this.uses.set(x.name, []);
-        }
-        const first = done.nodes.find(isElement);
-        for (const n of done.nodes) if (isElement(n)) this.renderedAt.set(n, n === first ? { tpl: c, list, offset, rows: done } : null);
-        RENDER_STATS.spliced++;
-        place(done.nodes, 1);
-        return true;
-      };
-      const key = c.tagName === 'template' && attr(c, 'data-sn-if') !== undefined ? this.instKey(c) : null;
-      const v = key ? decided?.get(pre + key) : undefined;
-      const where = inTemplate ? 'template' : row ? 'row' : pre ? 'instance' : at !== undefined ? 'instance' : 'page';
-      if (v !== undefined) {
-        applied(`if:${where}`);
-        this.foldedText.push(attr(c, 'data-sn-if')!, this.emptyOf.get(c)?.list ?? '');
-        const j = parent.childNodes.findIndex((x, k) => k > i && real(x));
-        const other = j >= 0 && isElement(parent.childNodes[j]!) && (parent.childNodes[j] as P5Element).tagName === 'template' && attr(parent.childNodes[j] as P5Element, 'data-sn-else') !== undefined ? parent.childNodes[j] as P5Element : null;
-        place([...(v ? (c as P5Template).content.childNodes : other ? (other as P5Template).content.childNodes : [])], (other ? j : i) - i + 1);
-        continue;
-      }
-      const choice = this.choices.get(c);
-      const ck = choice ? this.choiceKey(c, choice.name) : null;
-      // a tree over the expansion limit, which the first pass reported: reported here too, since this pass's warnings are the build's
-      const over = this.opts.overLimit?.get(pre + (ck ?? (c.tagName === 'template' && attr(c, 'data-sn-for') !== undefined ? this.instKey(c) ?? '' : '')));
-      if (over !== undefined) expansionWarning(this, c, over, !ck);
-      if (over !== undefined) applied('over limit');
-      if (ck && decided?.get(pre + ck) === false) { applied(`choice dropped:${where}`); place([], 1); continue; }
-      // a choice's case, or a recursion point, that the first pass expanded: the component's markup here, as a use,
-      // whose own templates are decided and unrolled as the loop goes on over them (item 5)
-      const point = this.points.get(c);
-      const pk = point && !choice ? this.instKey(c) : null;
-      if (ck && decided?.get(pre + ck) === true && splice(ck, '', 0)) { applied('choice rendered'); continue; }
-      if ((ck && decided?.get(pre + ck) === true) || (pk && unrolled?.has(pre + pk))) {
-        const before = parent.childNodes.length, start = this.scopeStart.get(c);
-        if (!pre && !row && at === undefined) this.oldRoute((ck ?? pk)!, 1);
-        applied(`${ck ? 'choice' : 'point'} inlined:${where}`);
-        if (this.inlineInstance(c, point!)) {
-          const inst = `${pre}${ck ?? pk}#0/`, nodes = parent.childNodes.slice(i, i + parent.childNodes.length - before + 1);
-          this.inheritSlot(c, nodes);
-          for (const x of nodes) {
-            this.instAt.set(x, inst);
-            if (row && isElement(x) && !this.rowOf.has(x)) this.rowOf.set(x, row);
-            // the outer components whose markup started at the candidate (a choice as their root) start here
-            if (start && isElement(x)) this.scopeStart.set(x, outerFirst(start, this.scopeStart.get(x)));
-            // a candidate that was a fill, or among the children a fill's `<slot>` places: so is what it renders
-            for (const map of [this.fillOf, this.defaultOf, this.childrenOf]) if (isElement(x) && map.has(c) && !map.has(x)) map.set(x, map.get(c)!);
-          }
-          changed = true;
-          i--;
-          continue;
-        }
-      }
-      const value = !inTemplate && c.tagName === 'template' ? attr(c, 'data-sn-for') : undefined;
-      const tkey = value !== undefined ? this.instKey(c) : null;
-      const items = tkey ? unrolled?.get(pre + tkey) : undefined;
-      const m = items !== undefined ? /^\s*(?:\(\s*([A-Za-z_][\w]*)\s*,\s*([A-Za-z_][\w]*)\s*\)|([A-Za-z_][\w]*))\s+in\s+/.exec(value!) : null;
-      if (m) {
-        if (!items!.length) this.foldedText.push(value!.slice(m[0].length));
-        // rows the first pass rendered: their markup, and what compiling them would have done that the page keeps
-        if (splice(tkey!, value!.slice(m[0].length), m[0].length)) { applied('loop rendered'); continue; }
-        applied(`loop unrolled:${where}`);
-        // (the old route, outside rows: counted, with the first pass's reason)
-        if (!pre && !row && at === undefined) this.oldRoute(tkey!, items!.length);
-        const rows: P5Node[] = [];
-        for (let k = 0; k < items!.length; k++) {
-          const info: RowInfo = { tpl: c, item: (m[1] ?? m[3])!, index: m[2] ?? null, list: value!.slice(m[0].length), offset: m[0].length, k, value: items![k], inst: `${pre}${tkey}#${k}/`, ...(row ? { up: row } : {}) };
-          for (const x of (c as P5Template).content.childNodes) {
-            const copy = this.cloneTree(x, parent);
-            if (isElement(copy)) this.rowOf.set(copy, info);
-            rows.push(copy);
-          }
-        }
-        // (the rows' own templates are decided and unrolled as the loop goes on over them)
-        place(rows, 1);
-        continue;
-      }
-      this.expandConstants(c, pre, inTemplate);
-      if (c.tagName === 'template') this.expandConstants((c as P5Template).content, pre, true);
-    }
-    if (changed) mergeText(parent);
-  }
-
-  /**
-   * The second pass: why rows the first pass rendered are compiled after all (null: they are spliced in), from where
-   * the loop is: slot content or a fill (its caller's scope, its marks), where a component's markup starts, in the
-   * `<head>`; or rows with nothing to hold what their walk does (no element).
-   */
-  oldRoute(key: string, rows: number) {
-    const u = this.opts.unrendered?.get(key);
-    // (with rendering off, `SN_RENDER=0` or the audit's compile, every loop takes it: not counted)
-    if (renderOn()) renderStat(u?.why ?? 'not rendered', u?.rows ?? rows);
-  }
-
-  renderedHere(c: P5Element, r: RenderedRows): string | null {
-    for (const map of [this.slotOf, this.fillOf, this.defaultOf, this.childrenOf, this.scopeStart, this.landing, this.useOf] as Array<WeakMap<object, unknown>>) if (map.has(c)) return 'where it is';
-    for (let p: P5Node | null = c; p; p = (p as P5Element).parentNode as P5Node | null) if (isElement(p) && p.tagName === 'head') return 'in the head';
-    if ((r.ids || r.list) && !r.nodes.some(isElement)) return 'no element';
-    return null;
-  }
-
-  /**
-   * The second pass: a recursion point or a choice's case that the first pass found constant, expanded as a use of
-   * its component where it is (instead of an instance of its shared definition): its markup's uses keyed as the
-   * definition's (`Origin.use`), so the first pass's decisions inside it apply.
-   */
-  inlineInstance(host: P5Element, name: string): boolean {
-    const at = this.pointCtx.get(host), def = componentFile(this, name);
-    if (!at || !def || def.bad || def.head) return false;
-    if (this.choices.has(host)) {
-      host.tagName = host.nodeName = name;
-      host.attrs = host.attrs.filter((a) => a.name !== 'use');
-      // the plain attributes of the tags whose root the choice is: onto the tag, which moves them to the root
-      for (const u of this.passOn.get(host) ?? []) for (const a of u.host.attrs) {
-        if (a.name.startsWith('data-sn-') || a.name === 'slot') continue;
-        if (a.name === 'class') setAttr(host, 'class', `${attr(host, 'class') ?? ''} ${a.value}`.trim());
-        else if (attr(host, a.name) === undefined) host.attrs.push({ ...a });
-      }
-    }
-    this.points.delete(host);
-    this.choices.delete(host);
-    this.enclosing.set(host, at.en);
-    const root = expandUse(this, host, def, at.ch);
-    if (!root) return false;
-    // the component's own markup, keyed as in its definition, whose host is synthetic: one origin for all of it
-    // (a slot root's default and the children a fill places too), not a fill that took the root's place, which
-    // is its caller's markup and keyed as written
-    const use = this.hostUse.get(host);
-    const o = this.origins.get(use?.template ?? root);
-    if (o && o.file === def.file) o.use = '<';
-    if (use?.shape) expandComponents(this, { childNodes: root.parentNode!.childNodes.filter((c) => this.scopeStart.get(c)?.includes(use)) } as unknown as P5Parent, [name], false, use);
-    else expandComponents(this, root, [name], false, use ?? null);
-    return true;
-  }
-
-  /**
-   * Nodes that take the place of `from` (a decided `data-sn-if`'s branch, an unrolled loop's rows): when
-   * `from` was slot content, so are they, in the scope of the caller that wrote them and outside the
-   * component's scoped styles.
-   */
-  inheritSlot(from: P5Element, nodes: P5Node[]) {
-    const use = this.slotOf.get(from);
-    if (!use) return;
-    const w = this.writtenIn.get(from);
-    if (w) for (const n of nodes) if (!this.writtenIn.has(n)) this.writtenIn.set(n, w);
-    const el = this.slotEls.find((x) => x.el === from);
-    for (const n of nodes) {
-      // a fill of a component written in this slot content: its own slot's, and written in this one (`writtenIn`)
-      if (this.slotOf.has(n)) { if (this.slotOf.get(n) !== use && !this.writtenIn.has(n)) this.writtenIn.set(n, use); continue; }
-      this.slotOf.set(n, use);
-      if (el && isElement(n)) this.slotEls.push({ ...el, el: n });
-    }
-  }
-
-  /** A copy of markup that compiles as the original: its source locations, origins, slot content and component uses. */
-  cloneTree(node: P5Node, parent: P5Parent, chains = new Map<FillChain, FillChain>()): P5Node {
-    const copy = { ...node, parentNode: parent } as P5Node;
-    // (a candidate of `<sn-component use>` in an unrolled row: still one)
-    for (const map of [this.origins, this.slotOf, this.useOf, this.forwarded, this.points, this.choices, this.scopeStart, this.landing, this.passOn, this.pointCtx] as Array<WeakMap<object, unknown>>) if (map.has(node)) map.set(copy, map.get(node));
-    if (this.defRoots.has(node as P5Element)) this.defRoots.set(copy as P5Element, { rt: this.defRoots.get(node as P5Element)!.rt });
-    if (this.repeatedFills.has(node)) this.repeatedFills.add(copy);
-    if (this.rootEls.has(node)) { this.rootEls.add(copy); this.rootCopies.push([node as P5Element, copy as P5Element]); }
-    const empty = this.emptyDefaults.get(node);
-    if (empty) this.emptyDefaults.set(copy, empty.map((c) => { if (!chains.has(c)) chains.set(c, [...c]); return chains.get(c)!; }));
-    // a fill copied with it renders in its own place: its own chain, so its `$slot` is compiled there
-    for (const map of [this.fillOf, this.defaultOf, this.childrenOf]) {
-      const c = map.get(node);
-      if (!c) continue;
-      if (!chains.has(c)) { const copy = [...c]; chains.set(c, copy); this.chainCopyOf.set(copy, c); }
-      map.set(copy, chains.get(c)!);
-    }
-    if (!('childNodes' in node)) return copy;
-    const el = copy as P5Element;
-    if ('attrs' in node) el.attrs = (node as P5Element).attrs.map((a) => ({ ...a }));
-    el.childNodes = (node as P5Element).childNodes.map((x) => this.cloneTree(x, el, chains)) as never[];
-    if ((node as P5Element).nodeName === 'template') {
-      const content = { ...(node as P5Template).content } as P5Template['content'];
-      content.childNodes = (node as P5Template).content.childNodes.map((x) => this.cloneTree(x, content, chains)) as never[];
-      const empty = this.emptyDefaults.get((node as P5Template).content);
-      if (empty) this.emptyDefaults.set(content, empty.map((c) => { if (!chains.has(c)) chains.set(c, [...c]); return chains.get(c)!; }));
-      (el as P5Template).content = content;
-    }
-    return copy;
-  }
-
-  /** Where an element was written, the same in both passes: its file and offset, or null for one the compiler made. */
-  siteKey(el: P5Element): string | null {
-    const at = el.sourceCodeLocation?.startOffset;
-    return at === undefined ? null : `${this.origins.get(el)?.file ?? this.opts.file}:${at}`;
-  }
 
   /**
    * Anchors as comments (docs/proposals/component-libraries.md, section 1). Each `if`, `for`, choice and
@@ -3098,7 +2453,7 @@ export class Compiler {
     for (const d of strs(deps)) {
       const m = /^\$s(\d+)\.([^.]+)/.exec(d);
       const at = m && m[2] !== '*' && m[2] !== '**' ? this.stateAt.get(Number(m[1])) : undefined;
-      const key = at && this.siteKey(at.site.el);
+      const key = at && siteKey(this, at.site.el);
       if (key) out.add(`${key}#${m![2]}`);
     }
     return out;
@@ -3208,7 +2563,7 @@ export class Compiler {
       if (!isElement(n) || skip.has(n) || this.renderedAt.has(n)) continue;
       // (and what the second pass's expansion takes out in what the page keeps: a loop it renders, a branch it drops)
       if (n.tagName === 'template') {
-        const k = this.instKey(n);
+        const k = instKey(this, n);
         const as = was.get(n)?.attrs ?? n.attrs, has = (a: string) => as.some((x) => x.name === a);
         if (k && ((has('data-sn-for') && next.rendered?.has(k)) || (has('data-sn-if') && next.decided?.get(k) === false))) continue;
       }
@@ -3320,7 +2675,7 @@ export class Compiler {
         const ch = this.choices.get(a.el)!;
         if (!ch.first) continue;
         const group = fw.anchors.filter((x) => x.kind === 'choice' && this.choices.get(x.el)?.group === ch.group);
-        const keys = group.map((x) => this.choiceKey(x.el, this.choices.get(x.el)!.name));
+        const keys = group.map((x) => choiceKey(this, x.el, this.choices.get(x.el)!.name));
         const vs = keys.map((k) => (k ? decided.get(k) : undefined));
         if (vs.every((v) => v === undefined)) continue;
         // (some decided away, the others left to the browser: those walked again as a choice of their own, §22)
@@ -3330,31 +2685,31 @@ export class Compiler {
         if (at === undefined || !r || r[0] !== at || r[1] !== at + 1 || group.slice(1).some((x) => x.added.has('roots'))) return no('a choice not among the roots');
         const k = vs.indexOf(true), pick = k >= 0 ? group[k]!.el : undefined, rows = k >= 0 ? next.rendered?.get(keys[k]!) : undefined;
         if (pick && rows) {
-          const here = this.renderedHere(pick, rows);
+          const here = renderedHere(this, pick, rows);
           if (here) return no(`a choice's case rendered ${here}`);
           if (rows.idAttrs.length) return no('ids in rendered rows');
-          if (this.layout) { const why = this.layoutAround(a.el, rows); if (why) return no(`rendered rows and a layout: ${why}`); }
+          if (this.layout) { const why = layoutAround(this, a.el, rows); if (why) return no(`rendered rows and a layout: ${why}`); }
         }
         ds.push({ a, v: !!pick || left.length > 0, other: null, at, ...(rows ? { rows } : {}), group, ...(pick ? { pick } : {}), ...(left.length ? { left } : {}) });
         continue;
       }
       if (a.kind === 'for' && a.node) {
         // a loop the first pass rendered: its rows in its place, as the second pass splices them
-        const key = this.instKey(a.el), rows = key && next.unrolled?.has(key) ? next.rendered?.get(key) : undefined;
+        const key = instKey(this, a.el), rows = key && next.unrolled?.has(key) ? next.rendered?.get(key) : undefined;
         if (!rows) continue;
         const at = index.get(a.node), r = a.added.get('roots');
         if (at === undefined || !r || r[0] !== at) return no('a loop not among the roots');
-        if (this.renderedHere(a.el, rows)) return no(`rendered rows ${this.renderedHere(a.el, rows)}`);
+        if (renderedHere(this, a.el, rows)) return no(`rendered rows ${renderedHere(this, a.el, rows)}`);
         if (rows.idAttrs.length) return no('ids in rendered rows');
         // (the minifier's layout: the white space beside them as the minifier leaves it beside rows, `respaceRows`; the
         // page's own layout, which the images, the space of late rows and the dry run of constants read: not yet)
-        if (this.layout) { const why = this.layoutAround(a.el, rows); if (why) return no(`rendered rows and a layout: ${why}`); }
+        if (this.layout) { const why = layoutAround(this, a.el, rows); if (why) return no(`rendered rows and a layout: ${why}`); }
         // (an image in them: through the image pipeline where they are spliced, `imagesInRows`)
         ds.push({ a, v: true, other: null, at, rows });
         continue;
       }
       if (a.kind !== 'if' || !a.node) continue;
-      const key = this.instKey(a.el), v = key ? decided.get(key) : undefined;
+      const key = instKey(this, a.el), v = key ? decided.get(key) : undefined;
       if (v === undefined) continue;
       if (a.elseIf) return no('an else-if decided');
       const kids = (a.el.parentNode as P5Parent | null)?.childNodes ?? [];
@@ -3544,7 +2899,7 @@ export class Compiler {
         const was = APPLIED;
         APPLIED = new Set();
         let got: Set<string>;
-        try { this.expandConstants(box, '', false); } finally { got = APPLIED; APPLIED = was; }
+        try { expandConstants(this, box, '', false); } finally { got = APPLIED; APPLIED = was; }
         // (a choice's case expanded in place: as an instance, whose own decisions the expansion applies with its key)
         for (const k of got) { was?.add(k); if (k !== 'if:page' && k !== 'loop rendered' && !(d.pick && (k === 'choice inlined:page' || k.endsWith(':instance')))) return no(`${k} in a decided branch`, true); }
         placed = box.childNodes as P5Node[];
@@ -3562,18 +2917,18 @@ export class Compiler {
         (n as { parentNode: P5Parent }).parentNode = P;
         for (const map of [this.fillOf, this.defaultOf, this.childrenOf]) if (isElement(n) && map.has(c) && !map.has(n)) map.set(n, map.get(c)!);
       }
-      this.inheritSlot(c, placed);
+      inheritSlot(this, c, placed);
       const start = this.scopeStart.get(c);
       if (start) for (const n of placed) if (isElement(n)) this.scopeStart.set(n, outerFirst(start, this.scopeStart.get(n)));
       const after = kids[j + 1] ?? null;
       kids.splice(i, j - i + 1, ...(placed as never[]));
       if (!d.rows && !d.group) this.foldedText.push(this.snSource.get(c) ?? '', this.emptyOf.get(c)?.list ?? '');
-      if (d.rows && minLayout && fw.minified && !this.respaceRows(P, placed, d.rows.shown)) return no('rendered rows and a layout: a bound element around them', true);
+      if (d.rows && minLayout && fw.minified && !respaceRows(this, P, placed, d.rows.shown)) return no('rendered rows and a layout: a bound element around them', true);
       mergeText(P);
       // the second pass's steps over the rows before its walk: the constants written into them, then the images
       if (d.rows) for (const n of placed) splicedRows.add(n);
-      if (d.rows && next.constants?.size) this.prefoldRows(placed, next.constants as Map<string, ConstantWrite[]>, prefolded);
-      if (d.rows && this.opts.images && imgs(placed)) { const why = this.imagesInRows(placed, d.rows); if (why) return no(`an image in rendered rows: ${why}`, true); }
+      if (d.rows && next.constants?.size) prefoldRows(this, placed, next.constants as Map<string, ConstantWrite[]>, prefolded);
+      if (d.rows && this.opts.images && imgs(placed)) { const why = imagesInRows(this, placed, d.rows); if (why) return no(`an image in rendered rows: ${why}`, true); }
       // the range the branch's markup is in now (a text that met another is in that one; the parent's other texts may
       // meet too, where what the first walk took out stood)
       // (an embedded resource's element that stood right before the template: before what took its place)
@@ -3614,7 +2969,7 @@ export class Compiler {
     if (newRoots.length) defRootBindings(this, newRoots);
     if (newGroups.length) finishChoices(this, newGroups);
     // (a constant the second pass writes outside the rows spliced: not the route's)
-    if (next.constants?.size && this.prefoldsOutside(next.constants, prefolded, splicedRows)) return no('constants the layout or the images read (prefold)', true);
+    if (next.constants?.size && prefoldsOutside(this, next.constants, prefolded, splicedRows)) return no('constants the layout or the images read (prefold)', true);
     // (a definition the dropped walk compiled first and the new one uses: compiled again here, at the first use the
     // second pass compiles it at, in its scope; numbered otherwise. Its first copy goes where nothing reaches it, below)
     // (a unit placed, whose definitions were taken out: one the walks above compiled again is one the second pass places
@@ -3675,7 +3030,7 @@ export class Compiler {
       const mine = !!own && (own.has(t) || t.nodes.some((n) => own.has(n)));
       if (live.has(t.id) || t.id >= t0 || (mine && keepUnit)) {
         if (mine && !keepUnit) return no('a unit\'s definition the page keeps', true);
-        for (const n of t.nodes) if (n.b.some((y) => y.k === 'if')) { const el = this.tplEls.get(n), key = el && this.instKey(el); if (key && decided.has(key)) return no('a decided if in a template that stays', true); }
+        for (const n of t.nodes) if (n.b.some((y) => y.k === 'if')) { const el = this.tplEls.get(n), key = el && instKey(this, el); if (key && decided.has(key)) return no('a decided if in a template that stays', true); }
         continue;
       }
       // (and out of the tables keyed by its nodes that \`finishPage\` goes over: an anchor's, a text's)
@@ -3778,7 +3133,7 @@ export class Compiler {
     const out = new Set(this.frozen);
     const sites = this.opts.frozen;
     if (sites?.size) for (const [sid, at] of this.stateAt) {
-      const key = this.siteKey(at.site.el);
+      const key = siteKey(this, at.site.el);
       if (key) for (const f of at.fields.keys()) if (sites.has(`${key}#${f}`)) out.add(`$s${sid}.${f}`);
     }
     return [...out].sort();
@@ -5539,7 +4894,7 @@ export class NoRender { constructor(readonly why: string) {} }
 
 /** (measurement, stage5-b1.md: what a second pass applies, by kind and place; null when nothing records) */
 let APPLIED: Set<string> | null = null;
-function applied(kind: string) { APPLIED?.add(kind); }
+export function applied(kind: string) { APPLIED?.add(kind); }
 /** what `rowRenderer` did in this process, by reason, printed at exit with `SN_RENDER_LOG=1` */
 export const RENDER_STATS = { rendered: 0, rows: 0, spliced: 0, fallback: new Map<string, { loops: number; rows: number }>() };
 let renderLogged = false;

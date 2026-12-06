@@ -17,6 +17,7 @@ import { recordChild, replay as replayUnit, type Refused, type Plan } from './li
 import { unitShift, SHIFT_STATS } from './passes.js';
 import { useDepth, usesEl, mergeText, realNode, exclusive, propsDecl, parsedText, describedAttr, INERT_FILLS, quietElement, quietMarkup, CHOICE_TABLE, landingOf, type Compiler, type Use, type FillChain, type Placement, type Site, type Ctx, type ChoiceGroup } from './compile.js';
 import { foldConstants, locOf, expr, typeLast, tagFill, checkNames, lazyLet, checkExpr, addSources, position, devBinding, newTemplate, walkChildren, bindings, devAt } from './walk.js';
+import { cloneTree } from './second-pass.js';
 
 /**
  * The scope of a component's markup: its props, each the caller's expression (inlined where it
@@ -437,7 +438,7 @@ export function runtimePlacement(cx: Compiler, el: P5Element, ctx: Ctx, index: n
   const k = attr(el, 'name')!;
   const ad = parse5.defaultTreeAdapter;
   // (a copy of the default as written: the walk below strips what it compiles, and each fill's `<slot>` takes the children again)
-  const pristine = { ...el, childNodes: el.childNodes.map((c) => cx.cloneTree(c, el)) } as P5Element;
+  const pristine = { ...el, childNodes: el.childNodes.map((c) => cloneTree(cx, c, el)) } as P5Element;
   const shape = defaultShape(cx, { el: pristine, use: cx.useById.get(ctx.scope.component?.id ?? -1) ?? ({ name: ctx.scope.component?.name ?? '' } as Use), name: k, member: { name: k, optional: false, offset: 0 } });
   // the data, in the definition's scope at the placement
   const r = expr(cx, el, 'data-sn-with', ctx.scope, { mode: 'value', object: 'literal-keys' });
@@ -496,7 +497,7 @@ export function finishTreeFills(cx: Compiler) {
         t.item = rt;
         const tpl = ad.createElement('template', parse5.html.NS.HTML, [{ name: 'id', value: `sn-t-${tid}` }]) as P5Template;
         tpl.content = ad.createDocumentFragment();
-        const nodes = F.nodes.map((c) => cx.cloneTree(c, tpl.content));
+        const nodes = F.nodes.map((c) => cloneTree(cx, c, tpl.content));
         tpl.content.childNodes = nodes as never[];
         freshChoices(cx, nodes);
         cx.origins.set(tpl, cx.origins.get(P.el) ?? { file: cx.opts.file, src: '', chain: [] });

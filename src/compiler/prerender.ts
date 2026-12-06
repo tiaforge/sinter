@@ -27,6 +27,7 @@ import { resourceReads } from './embed-reads.js';
 import { fillStays } from './expand.js';
 import { componentFile } from './component-files.js';
 import { mergeText, strs, newWalkMemo, isContentNsModule, unitCands, resultKey, dataKey, FOLD_MEMO, decidedEntries, CONTROL, PAINTED, STOP, SKIP, EXPANSION_LIMIT, NoRender, renderStat, LOOP_HEAD, MARKED, WRITTEN, RENDERED_FILE, realNode, SCOPED, MARKS, REWROTE, type Compiler, type FnTable, type EvalCand, type FoldMemo, type PickedCase, type BindPlan, type Decided, type WalkMemo, type RenderedRows } from './compile.js';
+import { instKey, choiceKey, constKey, dryRun } from './second-pass.js';
 
 /**
  * Writes page-level bindings whose value is a build-time constant into the HTML: they read only
@@ -62,7 +63,7 @@ export function prerender(cx: Compiler, decideOnly = false) {
   };
   const decide = (el: P5Element, b: Binding) => {
     // an if over `$build` is a candidate whatever it reads: it may be decided as the browser will see it (below)
-    if (cx.opts.decided || b.k !== 'if' || b.f === undefined || (!fixed(b.d) && !cx.fns[b.f]!.includes('$.$build')) || !cx.instKey(el)) return;
+    if (cx.opts.decided || b.k !== 'if' || b.f === undefined || (!fixed(b.d) && !cx.fns[b.f]!.includes('$.$build')) || !instKey(cx, el)) return;
     cands.push({ el, b, f: b.f, if: true });
   };
   // a loop over a constant list whose rows need nothing at run time: each row's bindings read only the item, its
@@ -70,7 +71,7 @@ export function prerender(cx: Compiler, decideOnly = false) {
   // row is decided or unrolled per row (`rowsOf`)
   const ROW = new Set(['text', 'attr', 'class', 'style', 'show']);
   const unroll = (el: P5Element, b: Binding) => {
-    if (!collecting(cx) || b.k !== 'for' || b.f === undefined || b.e || !fixed(b.d) || !cx.instKey(el)) return;
+    if (!collecting(cx) || b.k !== 'for' || b.f === undefined || b.e || !fixed(b.d) || !instKey(cx, el)) return;
     if (!cx.templates[b.x!]) return;
     cands.push({ el, b, f: b.f, for: true });
   };
@@ -252,12 +253,12 @@ export function prerender(cx: Compiler, decideOnly = false) {
     // data is what every visitor gets, so it is decided and the page ships that branch alone (docs/static-pages.md)
     if (c.if && v === FAIL && cx.fns[c.f]!.includes('$.$build')) { asBrowser = true; try { v = run(cx.fns[c.f]!); } finally { asBrowser = false; } }
     if (c.for) {
-      work.unroll(cx.instKey(c.el)!, c.b, v, scope, c.el);
+      work.unroll(instKey(cx, c.el)!, c.b, v, scope, c.el);
       continue;
     }
     if (c.if) {
       // per instance (its uses too); one template in two instances nothing tells apart: decided only when they agree
-      const key = cx.instKey(c.el)!;
+      const key = instKey(cx, c.el)!;
       // a branch of a chain with an else-if: left to the browser (the second pass would take out the branches it
       // decides, and the ones after them would follow no branch)
       if (cx.chainEls.has(c.el)) { cx.decided.delete(key); cx.undecided.add(key); continue; }
@@ -728,7 +729,7 @@ export function worklist(cx: Compiler, fnOf: FnTable, known: (deps: string[]) =>
     if (keys === undefined) {
       keys = new Map<string, string>();
       for (const c of point.group.cases) {
-        const ck = cx.choiceKey(el, c.name);
+        const ck = choiceKey(cx, el, c.name);
         if (!ck) { keys = null; break; }
         keys.set(c.name, ck);
       }
@@ -769,7 +770,7 @@ export function worklist(cx: Compiler, fnOf: FnTable, known: (deps: string[]) =>
       if (b.k === 'else') continue;
       if ((b.k !== 'if' && b.k !== 'for') || b.e || b.f === undefined || !fixed(b.d)) { p.k = STOP; break; }
       p.k = CONTROL;
-      p.key = cx.instKey(el);
+      p.key = instKey(cx, el);
     }
     plans.set(n, plan);
     return plan;
@@ -888,7 +889,7 @@ export function worklist(cx: Compiler, fnOf: FnTable, known: (deps: string[]) =>
   /** outside rows: each candidate of a choice that this instance does not render goes (one another instance with this key renders stays) */
   const choose = (n: NodeDef, el: P5Element, sc: object) => {
     const point = cx.pointOf.get(n)!, ch = caseOf(n, el, sc);
-    const keys = point.group?.cases.map((c) => cx.choiceKey(el, c.name)) ?? [];
+    const keys = point.group?.cases.map((c) => choiceKey(cx, el, c.name)) ?? [];
     for (const [i, ck] of keys.entries()) {
       if (!ck) continue;
       if (!ch || ch.picked === point.group!.cases[i]!.name || chosen.has(ck)) {
@@ -919,7 +920,7 @@ export function worklist(cx: Compiler, fnOf: FnTable, known: (deps: string[]) =>
       if (!el) continue;
       if (cx.pointOf.has(n)) { choose(n, el, sc); continue; }
       for (const b of n.b) {
-        const key = cx.instKey(el);
+        const key = instKey(cx, el);
         if (!key || b.f === undefined || b.e || !fixed(b.d) || !known(strs(b.d))) continue;
         if (b.k === 'for' && !pending.has(key)) unroll(key, b, run(sc, cx.fns[b.f]!), sc, el);
         if (b.k !== 'if' || !cx.decided.has(key)) continue;
@@ -1007,7 +1008,7 @@ export function worklist(cx: Compiler, fnOf: FnTable, known: (deps: string[]) =>
         if (!el) continue;
         if (cx.pointOf.has(n)) { choose(n, el, sc); continue; }
         for (const b of n.b) {
-          const key = b.k === 'if' ? cx.instKey(el) : null;
+          const key = b.k === 'if' ? instKey(cx, el) : null;
           if (!key || !cx.decided.has(key)) continue;
           const other = b.y !== undefined ? cx.roots[b.y]?.b.find((x) => x.k === 'else')?.x : undefined;
           const kept = cx.decided.get(key) ? cx.templates[b.x!] : other !== undefined ? cx.templates[other] : undefined;
@@ -1665,7 +1666,7 @@ export function constantSources(cx: Compiler): Array<{ s: Compiler['attrSources'
   };
   const out: ReturnType<typeof constantSources> = [];
   for (const s of cx.attrSources) {
-    const key = s.bindings.length && !s.noted ? cx.constKey(s.src, s.attr) : null;
+    const key = s.bindings.length && !s.noted ? constKey(cx, s.src, s.attr) : null;
     const target = els.get(s.node);
     // an image's own attributes: always; a class some selector names, or a style: when the dry run finds that the
     // layout's answers change (`collectConstants`)
@@ -1707,6 +1708,6 @@ export function collectConstants(cx: Compiler, kept = false) {
   if (cx.constants.size > folds.length || cx.decided.size || (cx.unrolls.size && clean)) return;
   // else only when the dry run finds a difference (no copy: the page has no image or list for them to change)
   if (kept) { cx.needsMarkup = true; return; }
-  if (cx.dry && cx.dryRun(new Map(folds.map((k) => [k, cx.constants.get(k)!])))) return;
+  if (cx.dry && dryRun(cx, new Map(folds.map((k) => [k, cx.constants.get(k)!])))) return;
   for (const k of folds) cx.constants.delete(k);
 }
