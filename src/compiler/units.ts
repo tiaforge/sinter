@@ -16,6 +16,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { readsHold, runUnit, UNIT_NUMBERING, type Op, type Read } from './link.js';
 import type { CheckPart } from './check-unit.js';
+import { definition, finishChoices } from './instances.js';
 
 /** a weak table of the page with a unit's beneath it: the page's entries first, the unit's where the page has none */
 export class OverlayMap<K extends object, V> extends WeakMap<K, V> {
@@ -229,7 +230,7 @@ function make(c: any, names: string[], second = false): BuildUnit | { refused: s
   const run = runUnit(c, names[0]!, (child: any) => {
     for (const n of names) {
       const f0 = check?.frames.length ?? 0, e0 = check?.exprs.length ?? 0;
-      child.definition(n);
+      definition(child, n);
       if (check) segs.set(n, { f0, f1: check.frames.length, e0, e1: check.exprs.length });
     }
   }, new Map(), check ? { check, checkFrames: check.frames, checkExprs: check.exprs } : {});
@@ -237,7 +238,7 @@ function make(c: any, names: string[], second = false): BuildUnit | { refused: s
   if (c.diagnostics.length !== d0) return { refused: 'reports a diagnostic' };
   // its choices: finished here, once (their candidates are all its own), not by each page after its walk
   const groups = c.choiceGroups.slice(g0);
-  c.finishChoices(groups);
+  finishChoices(c, groups);
   c.choiceGroups.length = g0;
   if (c.diagnostics.length !== d0) return { refused: 'reports a diagnostic' };
   const u = run.unit;

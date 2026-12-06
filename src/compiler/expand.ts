@@ -15,6 +15,7 @@ import { analyze, type LetEntry, type Scope } from './expr.js';
 import { isContentSource, isFileSource } from './files.js';
 import { HEAD_ELEMENTS, STRUCTURAL } from './head.js';
 import { RETIRED, parsedDocument, landingOf, TAG_ONLY_HINT, mayBeEmpty, realNode, constantProps, plainRoot, parsedText, onceKey, mergeText, exclusive, propsDecl, type Compiler, type Use, type ChoiceGroup, type RootShape, type ComponentFile, type Placement, type FillChain, type DefaultShape } from './compile.js';
+import { fileGraph } from './instances.js';
 
 /** where the app's layouts are */
 export function layoutDir(cx: Compiler): string {
@@ -339,7 +340,7 @@ export function choice(cx: Compiler, el: P5Element, encl: Use | null = null) {
     }
   } else if (ast.type === 'CallExpression') {
     // rule 7: in a component that declares slots, or has a tree placement, every component would be a candidate
-    const g = encl ? cx.fileGraph(encl.name) : null;
+    const g = encl ? fileGraph(cx, encl.name) : null;
     if (encl && g && (encl.slots?.size || [...g.data].some((x) => !g.declares.has(x)))) {
       return fail(`\`<${encl.name}>\` ${encl.slots?.size ? 'declares slots' : 'has a tree placement'}, so \`<sn-component use>\` in it names its candidates: a template string or a map in \`use\`; a helper makes every component a candidate`);
     }
