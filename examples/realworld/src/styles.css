@@ -1399,6 +1399,14 @@ footer > .container {
   list-style: lower-alpha;
 }
 
+/* a code block scrolls in its own box: a line wider than a phone's screen would widen the page, and mobile
+   Chrome's viewport with it, which aborts the view transition into the article ("Viewport size changed") */
+.article-page .article-content pre {
+  max-width: 100%;
+  overflow-x: auto;
+  margin-bottom: 2rem;
+}
+
 .article-page .article-content ol ol ol {
   list-style: lower-roman;
 }
