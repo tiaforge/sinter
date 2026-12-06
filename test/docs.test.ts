@@ -6,7 +6,7 @@ import { expect, test } from 'vitest';
 import { CODES, ENVIRONMENT_CODES, HEURISTIC_CODES, severityOf, type Code } from '../src/compiler/diagnostics.js';
 import { DIAGNOSTIC_DOCS } from '../src/compiler/diagnostic-docs.js';
 import { ALL_MAGIC, BUILTIN_HELPERS, STORE_FNS } from '../src/compiler/expr.js';
-import { SET_BY_SINTER } from '../src/compiler/compile.js';
+import { SET_BY_SINTER } from '../src/compiler/markup-names.js';
 import { sections } from '../src/docs-cli.js';
 import { ATTRIBUTES, CHAR_KEYS, DEBOUNCE_ON_DOC, ELEMENTS, KEY_ON_DOC, MODIFIERS, NAMED_KEYS, ON_DOC } from '../src/compiler/vocabulary.js';
 

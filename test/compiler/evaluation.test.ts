@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import { compile, type CompileOptions, type CompileResult } from '../../src/compiler/index.js';
 import { build as unitPage, PAGES as UNIT_PAGES } from './units-pages.js';
-import { decidedEntries } from '../../src/compiler/compile.js';
+import { decidedEntries } from '../../src/compiler/evaluation.js';
 import { rowProgram } from '../../src/compiler/row-program.js';
 import { StyleWrites, writeFirstPaint } from '../../src/compiler/first-paint.js';
 import { frozenPlain } from '../../src/compiler/plain-data.js';

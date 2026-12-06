@@ -15,7 +15,9 @@ import type * as acorn from 'acorn';
 import type { EarlyParts, CompiledParts, PrefetchParts } from './types.js';
 import { inline } from './walk.js';
 import { requestUrl } from './url-code.js';
-import { EARLY_FORMATTERS, startOf, strs, isContentNsModule, type Compiler } from './compile.js';
+import type { Compiler } from './compile.js';
+import { EARLY_FORMATTERS, isContentNsModule } from './markup-names.js';
+import { startOf, strs } from './ir-pieces.js';
 
 /**
  * The early chunk's bindings: outside `data-sn-for` templates and `<dialog>`s, reading only state fields whose

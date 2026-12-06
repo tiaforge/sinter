@@ -43,7 +43,7 @@ import { inlineScriptSource } from './component-files.js';
 import { inlineScriptHtml } from './compiler/components.js';
 import { COMPONENT_NAME, LIBRARY_LAYER } from './compiler/components.js';
 import { librariesOf, libraryOf, ownLibrary } from './libraries.js';
-import { LAYERS_SHEET } from './compiler/compile.js';
+import { LAYERS_SHEET } from './compiler/markup-names.js';
 import { type FoldArg } from './compiler/types.js';
 import { didYouMean, docsUrl } from './compiler/diagnostics.js';
 import { crossCheck, crossMessage, hashOf, type FoldCall } from './fold-cross.js';

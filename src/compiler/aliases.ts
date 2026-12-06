@@ -9,7 +9,9 @@ import { parseModule } from './helper-manifest.js';
 import { freshState } from '../script-values.js';
 import { valueOffset, lineColOf, report } from './positions.js';
 import type { AliasSite, PageInfo } from './expr.js';
-import { strs, SCRIPT_STATE, type Compiler } from './compile.js';
+import type { Compiler } from './compile.js';
+import { strs } from './ir-pieces.js';
+import { SCRIPT_STATE } from './parse-caches.js';
 
 /**
  * Writes through an alias (docs/spec.md, Aliases): a compiled write also marks the paths whose objects it may

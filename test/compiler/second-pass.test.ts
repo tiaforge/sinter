@@ -3,7 +3,7 @@
 // (Kept from the tests of a route since removed, docs/proposals/redesign-notes/stage5-b1.md: what the pages compile to.)
 import { afterEach, describe, expect, test } from 'vitest';
 import { compileParts, withoutEmptySlots } from '../../src/compiler/passes.js';
-import { RENDER_STATS } from '../../src/compiler/compile.js';
+import { RENDER_STATS } from '../../src/compiler/evaluation.js';
 import { type CompiledParts, type CompileOptions } from '../../src/compiler/types.js';
 
 const C: Record<string, string> = {

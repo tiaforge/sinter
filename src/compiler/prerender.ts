@@ -10,7 +10,7 @@ import { rowFnOn, renderOn } from './route-switches.js';
 import { schemesOf, $k } from '../runtime/security.js';
 import { deepFreeze, plainData, cloneArg, frozenPlain, pickFields, frozenCopy, DEEP_FROZEN, frozenData } from './plain-data.js';
 import { failsFirst } from './expr-queries.js';
-import { unitTable } from './units.js';
+import { unitTable, unitFallback, type BuildUnit } from './units.js';
 import { caseCode, NAME_START } from './code-text.js';
 import { nsLocal, foldsInto } from './expr.js';
 import { contentNs, pageLocale, axisEntryOf } from './declarations.js';
@@ -27,7 +27,12 @@ import type { DefaultTreeAdapterMap } from 'parse5';
 import { resourceReads } from './embed-reads.js';
 import { fillStays } from './expand.js';
 import { componentFile } from './component-files.js';
-import { mergeText, strs, newWalkMemo, isContentNsModule, unitCands, resultKey, dataKey, FOLD_MEMO, decidedEntries, CONTROL, PAINTED, STOP, SKIP, EXPANSION_LIMIT, NoRender, renderStat, LOOP_HEAD, MARKED, WRITTEN, RENDERED_FILE, realNode, SCOPED, MARKS, REWROTE, type Compiler, type FnTable, type EvalCand, type FoldMemo, type PickedCase, type BindPlan, type Decided, type WalkMemo, type RenderedRows } from './compile.js';
+import type { Compiler, RenderedRows } from './compile.js';
+import { mergeText, MARKED, WRITTEN, RENDERED_FILE, SCOPED, MARKS, REWROTE } from './node-marks.js';
+import { strs } from './ir-pieces.js';
+import { newWalkMemo, resultKey, dataKey, FOLD_MEMO, decidedEntries, CONTROL, PAINTED, STOP, SKIP, EXPANSION_LIMIT, NoRender, renderStat, LOOP_HEAD, type FnTable, type EvalCand, type FoldMemo, type PickedCase, type BindPlan, type Decided, type WalkMemo } from './evaluation.js';
+import { isContentNsModule } from './markup-names.js';
+import { realNode } from './component-uses.js';
 import { instKey, choiceKey, constKey, dryRun } from './second-pass.js';
 import { inKept, stateSites } from './finish.js';
 import { writtenState } from './aliases.js';
@@ -1714,4 +1719,55 @@ export function collectConstants(cx: Compiler, kept = false) {
   if (kept) { cx.needsMarkup = true; return; }
   if (cx.dry && dryRun(cx, new Map(folds.map((k) => [k, cx.constants.get(k)!])))) return;
   for (const k of folds) cx.constants.delete(k);
+}
+
+/**
+ * A unit's part of `prerender`'s candidates, the same on every page that places it (`BuildUnit.evalCands`): the unit's
+ * elements are the first of a page's `tplEls` (placed before its walk, in the unit's order), and of their bindings, in
+ * their order, each a value candidate could be but for `fixed` (`k` 0: what `value` asks of a binding in a template,
+ * but `fixed`, which reads the page's writes and resources) and each `if` (`k` 1: `decide`'s questions read the page).
+ * Left out: a value candidate whose code fails at its first step (`failsFirst`: a definition's props, `$.$p<n>`, read
+ * first: 2,229 of a sinter-mail page's 2,250), whose evaluation is FAIL without running it, and a value in a template
+ * that is FAIL does nothing. Checked on each page against its `tplEls` (the same elements, the same order) and its codes;
+ * null when it does not hold, and the page asks every binding as before (counted)
+ */
+type UnitCands = { size: number; nodes: NodeDef[]; els: P5Element[]; codes: Array<string | undefined>; list: Array<{ el: P5Element; b: Binding; k: 0 | 1 }> };
+export function unitCands(u: BuildUnit, tplEls: Map<NodeDef, P5Element>, fns: string[]): UnitCands | null {
+  if (proc?.env.SN_UNIT_CANDS === '0') return null;
+  const size = u.placedEls ?? 0;
+  if (!size || tplEls.size < size) return null;
+  let c = u.evalCands as UnitCands | undefined;
+  if (c) {
+    // (the page's first elements the unit's, its codes the unit's)
+    let i = 0, k = 0, ok = c.size === size;
+    for (const [node, el] of tplEls) {
+      if (!ok || i === size) break;
+      if (node !== c.nodes[i] || el !== c.els[i]) ok = false;
+      else for (const b of node.b) if ((b.f === undefined ? undefined : fns[b.f]) !== c.codes[k++]) { ok = false; break; }
+      i++;
+    }
+    if (ok) return c;
+    unitFallback('a page whose unit\'s elements or codes are not the unit\'s (the evaluation\'s candidates asked again)');
+    return null;
+  }
+  c = { size, nodes: [], els: [], codes: [], list: [] };
+  let i = 0;
+  for (const [node, el] of tplEls) {
+    if (i++ === size) break;
+    c.nodes.push(node);
+    c.els.push(el);
+    for (const b of node.b) {
+      const code = b.f === undefined ? undefined : fns[b.f];
+      c.codes.push(code);
+      if (code === undefined) continue;
+      if (b.k === 'if') { c.list.push({ el, b, k: 1 }); continue; }
+      if (b.e) continue;
+      // (`value`'s questions of a binding in a template, but `fixed`)
+      if (!['text', 'attr', 'class', 'style', 'show'].includes(b.k) || (b.k === 'class' && !b.n) || (b.k === 'text' && el.childNodes.some(isElement)) || b.w?.length) continue;
+      if (failsFirst(code)) continue;
+      c.list.push({ el, b, k: 0 });
+    }
+  }
+  u.evalCands = c;
+  return c;
 }

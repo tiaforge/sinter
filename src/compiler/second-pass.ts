@@ -12,7 +12,11 @@ import { expansionWarning } from './prerender.js';
 import { componentFile } from './component-files.js';
 import { emptyStates, expandComponents, expandUse } from './expand.js';
 import { renderOn } from './route-switches.js';
-import { REWROTE, RENDERED_FILE, WRITTEN, SCOPED, mergeText, outerFirst, RENDER_STATS, renderStat, strs, type Compiler, type RenderedRows, type RowInfo, type FillChain } from './compile.js';
+import type { Compiler, RenderedRows, RowInfo, FillChain } from './compile.js';
+import { REWROTE, RENDERED_FILE, WRITTEN, SCOPED, mergeText } from './node-marks.js';
+import { outerFirst } from './component-uses.js';
+import { RENDER_STATS, renderStat } from './evaluation.js';
+import { strs } from './ir-pieces.js';
 import type { PathRef } from '../ir.js';
 import { styledRoots, planSpace } from './space.js';
 

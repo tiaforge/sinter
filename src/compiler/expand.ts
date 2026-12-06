@@ -14,7 +14,11 @@ import type * as acorn from 'acorn';
 import { analyze, type LetEntry, type Scope } from './expr.js';
 import { isContentSource, isFileSource } from './files.js';
 import { HEAD_ELEMENTS, STRUCTURAL } from './head.js';
-import { RETIRED, parsedDocument, landingOf, TAG_ONLY_HINT, mayBeEmpty, realNode, constantProps, plainRoot, parsedText, onceKey, mergeText, exclusive, propsDecl, type Compiler, type Use, type ChoiceGroup, type RootShape, type ComponentFile, type Placement, type FillChain, type DefaultShape } from './compile.js';
+import type { Compiler, Use, ChoiceGroup, RootShape, ComponentFile, Placement, FillChain, DefaultShape } from './compile.js';
+import { RETIRED, TAG_ONLY_HINT, onceKey } from './markup-names.js';
+import { parsedDocument, parsedText } from './parse-caches.js';
+import { landingOf, mayBeEmpty, realNode, constantProps, exclusive, propsDecl } from './component-uses.js';
+import { mergeText } from './node-marks.js';
 import { fileGraph } from './instances.js';
 import { foldIn } from './walk.js';
 import { siteKey, cloneTree } from './second-pass.js';
@@ -1550,4 +1554,9 @@ export function componentIds(cx: Compiler, co: Map<string, P5Element[]>): Set<st
     if (el && siteKey(cx, el)) out.add(siteKey(cx, el)!);
   }
   return out;
+}
+
+/** A plain element as a component root: not a template, a slot, sinter's own element or a component. */
+export function plainRoot(e: P5Node | undefined, c: Compiler): boolean {
+  return !!e && isElement(e) && e.tagName !== 'template' && e.tagName !== 'slot' && !e.tagName.startsWith('sn-') && !componentFile(c, e.tagName);
 }

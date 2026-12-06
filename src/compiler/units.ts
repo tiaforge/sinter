@@ -71,7 +71,7 @@ export type BuildUnit = {
    * definition, numbered from there (`unitCheck`)
    */
   check?: { frames: any[]; exprs: any[]; segs: Map<string, Seg>; frameOf: Array<{ key: object; at: number }> };
-  /** its part of the first pass's evaluation's candidates, read once (`unitCands`, compile.ts) */
+  /** its part of the first pass's evaluation's candidates, read once (`unitCands`, prerender.ts) */
   evalCands?: unknown;
   /** where it was placed last (the page being compiled): how many of the page's first `tplEls` are its elements (0: not known) */
   placedEls?: number;
