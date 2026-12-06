@@ -1,10 +1,10 @@
 // @vitest-environment node
 // No module exports a `let` (or a `var`). Another module reads an exported binding as the module that assigns it has
 // it now in native ES modules, but a loader that turns the modules into CommonJS (jiti, which runs `src/cli.ts` in the
-// CLI tests) may not keep it live across an import cycle: the compiler's `fn()` read B1's walk state that way, saw it
-// as it was when the module loaded, and the second pass from the walk differed from the second pass under
-// `sinter check` (`SN_FROM_WALK_AUDIT=1`, test/check-cli.test.ts). A module keeps its state in a `let` of its own and
-// exports a function that reads it (`fwWalking`, `unitShiftBy`, `auditing`).
+// CLI tests) may not keep it live across an import cycle: the compiler's `fn()` once read another module's walk state
+// that way and saw it as it was when the module loaded, so a page compiled otherwise under `sinter check`
+// (test/check-cli.test.ts). A module keeps its state in a `let` of its own and exports a function that reads it
+// (`unitShiftBy`, `auditing`).
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { expect, test } from 'vitest';

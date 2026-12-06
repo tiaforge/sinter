@@ -1,5 +1,16 @@
 # Stage 5, step B1: a page's second pass taken from its first pass's walk
 
+**Status (2026-12-06): removed.** The route is gone from the compiler, which is now what it was with `SN_FROM_WALK=0`
+(the full suite passed that way before the removal); its switches (`SN_FROM_WALK`, `SN_FROM_WALK_ENTRIES`,
+`SN_FROM_WALK_AUDIT`, `SN_FROM_WALK_LOG`, `SN_FROM_WALK_STATS`, `SN_FROM_WALK_DIAGS`), the measurement `SN_APPLIED_LOG`
+and CI's `from-walk-audit` job went with it. Why: it did not pay for its about 1,200 lines of fragile code (some 44
+reasons to fall back). Measured: template-collection pages (`data-sn-for` on `<html>`) and dev never took it;
+page-per-file blog posts took it and compiled 7% (static) to 8 to 10% (live) faster per page, about 4 to 5% of a whole build;
+`bench/page-compile` (200 sections, 200 build-decided `if`s) was 25% faster per compile. The plan had promised about
+40% on page-compile and 20 to 30% on a blog page. Deleting the second pass (B2), which was to pay the complexity back,
+is blocked on steps that were declined or are not contained (`../compile-units.md`, status log). The rest of this log
+is kept as history.
+
 Running log (2026-11-23), branch `redesign/stage5-b1`, started at `5f203af` (the integration branch as found).
 
 ## Where the work stands (read this first)

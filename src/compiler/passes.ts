@@ -10,14 +10,12 @@ import type { DefaultTreeAdapterMap } from 'parse5';
 import { restoreUnit, units2On, unitFallback, forceUnits2 } from './units.js';
 import { resourceReads } from './embed-reads.js';
 import type { ConstantWrite } from './first-paint.js';
-import { foldsInto } from './expr.js';
-import type { P5Parent } from './dom.js';
 import type { Diagnostic } from './diagnostics.js';
-import { RENDER_STATS, Compiler, INERT_FILLS, SHARED, OWN_SCRIPTS, RENDERED_FILE, REWROTE, MARKED, SCOPED, WRITTEN, restoreTree, snapTree, appliedLog } from './compile.js';
+import { RENDER_STATS, Compiler, INERT_FILLS, SHARED, OWN_SCRIPTS, RENDERED_FILE, REWROTE, MARKED, SCOPED, WRITTEN } from './compile.js';
 import { hasDefinitions } from './instances.js';
 import { foldValues, foldGain } from './prerender.js';
-import { fromWalk, foldedState } from './from-walk.js';
 import { firstPrefetch } from './early-parts.js';
+import { foldedState } from './second-pass.js';
 
 export function compileParts(html: string, options: CompileOptions): CompiledParts {
   // `SN_UNITS_SHIFT_AUDIT=1` (redesign-notes/stage4-units.md): the page compiled again with every top-level definition of
@@ -46,8 +44,6 @@ export function compileParts(html: string, options: CompileOptions): CompiledPar
     return on;
   }
   // `SN_RENDER_AUDIT=1`: a compile that spliced rendered rows in is compiled again without rendering, and must be the same
-  // (B1 off under the audit, rendering or not: a page compiled with `SN_RENDER=0` beside it is the old route too)
-  if (proc?.env.SN_RENDER_AUDIT === '1' && renderForced === null && fromWalkForced === null) return withoutFromWalk(() => compileParts(html, options));
   if (proc?.env.SN_RENDER_AUDIT === '1' && renderForced === null && renderOn()) {
     const n = RENDER_STATS.spliced, on = compilePartsOnce(html, options);
     if (RENDER_STATS.spliced === n) return on;
@@ -127,7 +123,7 @@ function shiftAudit(html: string, options: CompileOptions): CompiledParts {
 export const SHIFT_STATS = { defs: 0, first: false, dumps: 0 };
 /** (`shiftAudit`) how many of each number a first pass hands out before each top-level definition: 0, as compiled */
 let unitShift = 0;
-/** (`unitShift` for the other modules: a function, as `fwWalking` in from-walk.ts) */
+/** (`unitShift` for the other modules: a function, not the `let`, test/compiler/module-state.test.ts) */
 export const unitShiftBy = () => unitShift;
 let shifting = false;
 
@@ -165,7 +161,7 @@ export const UNIT_SHARED = new Set(['page', 'componentFiles']);
  * objects the copy has. Shared: the options, the parsed component files (`SHARED`), functions, and objects frozen at
  * every depth (build-time data). A value of a class the copy does not know refuses it: the reason, for the log.
  */
-function copyState(from: Compiler, opts: CompileOptions, roots: object[] = [], listed?: WeakEntries, fresh?: ReadonlySet<string>): { c: Compiler; roots: object[]; entries: WeakEntries; sources: WeakEntries } | { refused: string } {
+function copyState(from: Compiler, opts: CompileOptions, roots: object[] = [], listed?: WeakEntries): { c: Compiler; roots: object[]; entries: WeakEntries } | { refused: string } {
   const memo = new Map<object, object>(), order: object[] = [];
   let refused: string | null = null, field = '';
   optionsReach(from.opts);
@@ -215,8 +211,6 @@ function copyState(from: Compiler, opts: CompileOptions, roots: object[] = [], l
   for (const k of Object.keys(src)) {
     const v = src[k];
     if (k === 'opts') { to[k] = opts; continue; }
-    // (`fresh`: tables the copy starts empty, whatever the original holds: `entryFromWalk`'s evaluation's)
-    if (fresh?.has(k)) { to[k] = v instanceof Map ? new Map() : v instanceof Set ? new Set() : Array.isArray(v) ? [] : v; continue; }
     field = k;
     if (v instanceof WeakMap) { const w = new WeakMap(); weak.push({ field: k, a: v, b: w }); to[k] = w; continue; }
     if (v instanceof WeakSet) { const w = new WeakSet(); weak.push({ field: k, a: v, b: w }); to[k] = w; continue; }
@@ -227,7 +221,7 @@ function copyState(from: Compiler, opts: CompileOptions, roots: object[] = [], l
   const marks = nodeMarks();
   for (const m of [...marks, INERT_FILLS] as Weak[]) weak.push({ field: null, a: m, b: m });
   const put = (b: Weak, k: object, v: unknown) => { if (b instanceof WeakMap) b.set(k, v); else b.add(k); };
-  const entries: WeakEntries = [], sources: WeakEntries = [];
+  const entries: WeakEntries = [];
   if (listed) {
     // a copy of a copy that listed its side tables' entries: those, copied (no lookups of every object in every table)
     for (const e of listed) {
@@ -237,14 +231,11 @@ function copyState(from: Compiler, opts: CompileOptions, roots: object[] = [], l
     }
   } else {
     const lists = weak.map((w) => ({ field: w.field, ...(w.field === null ? { mod: w.b } : {}), pairs: [] as Array<[object, unknown]> }));
-    // (and the original's, for copies of the same original: `entryFromWalk`)
-    const froms = weak.map((w) => ({ field: w.field, ...(w.field === null ? { mod: w.a } : {}), pairs: [] as Array<[object, unknown]> }));
     const entry = (j: number, o: object) => {
       const w = weak[j]!, x = memo.get(o)!;
       const y = w.a instanceof WeakMap ? copy(w.a.get(o)) : true;
       put(w.b, x, y);
       lists[j]!.pairs.push([x, y]);
-      froms[j]!.pairs.push([o, w.a instanceof WeakMap ? w.a.get(o) : true]);
     };
     // the side tables, for every object copied so far and every one their values reach (the module's marks of nodes,
     // for nodes only)
@@ -256,10 +247,9 @@ function copyState(from: Compiler, opts: CompileOptions, roots: object[] = [], l
       if ('nodeName' in o) for (const j of ofNodes) if (weak[j]!.a.has(o)) entry(j, o);
     }
     entries.push(...lists.filter((l) => l.pairs.length));
-    sources.push(...froms.filter((l) => l.pairs.length));
   }
   if (refused) return { refused };
-  return { c: to as unknown as Compiler, roots: outRoots, entries, sources };
+  return { c: to as unknown as Compiler, roots: outRoots, entries };
 }
 
 /** the module's marks of nodes a copy of a compiler's state carries over (`copyState`), each keyed by parse5 nodes (and `INERT_FILLS`) */
@@ -292,7 +282,7 @@ function optionsReach(opts: CompileOptions) {
 type WeakEntries = Array<{ field: string | null; mod?: WeakMap<object, unknown> | WeakSet<object>; pairs: Array<[object, unknown]> }>;
 
 /** a `<html data-sn-for>` template walked once (`fromTemplate`): its first pass, kept for each entry's evaluation */
-type KeptTemplate = { c: Compiler; path: string; checked: boolean; hits: number; misses: number; typed?: boolean; expanded?: KeptExpansion; walked?: WeakEntries };
+type KeptTemplate = { c: Compiler; path: string; checked: boolean; hits: number; misses: number; typed?: boolean; expanded?: KeptExpansion };
 
 /**
  * A kept template's tree as expanded (`expandPage`), before its walk: a copy of the compiler's state there, which each
@@ -337,62 +327,6 @@ function passStat(why: string | null) {
   }
 }
 
-/** B1: the second pass taken from the first pass's walk where it can be (`fromWalk`) unless `SN_FROM_WALK=0` */
-export function fromWalkOn(): boolean { return fromWalkForced ?? proc?.env.SN_FROM_WALK !== '0'; }
-/** (the audit's old-route compile; the other stages' audits: `withoutFromWalk`) */
-let fromWalkForced: boolean | null = null;
-/**
- * `f` with B1 off: the audits of the other stages (`SN_RENDER_AUDIT`, `SN_UNITS_AUDIT`, `SN_LINK_AUDIT`) compare two
- * routes of theirs byte for byte, and B1 would take one of them and not the other (its numbers are another's there);
- * B1 has its own audit (`SN_FROM_WALK_AUDIT`), against the old route, up to numbering
- */
-export function withoutFromWalk<T>(f: () => T): T {
-  const was = fromWalkForced;
-  fromWalkForced = false;
-  try { return f(); } finally { fromWalkForced = was; }
-}
-/**
- * B1 for a template's entries (`entryFromWalk`) only with `SN_FROM_WALK_ENTRIES=1`: a copy of the kept walk costs more
- * than the second pass it saves where the walk compiled a library's definitions (the blog: 7 ms a copy against 3 ms of
- * second pass, stage5-b1.md, section 8)
- */
-export function entriesFromWalk(): boolean { return proc?.env.SN_FROM_WALK_ENTRIES === '1'; }
-/** the second passes `fromWalk` took, and why the others did not; printed at exit with `SN_FROM_WALK_LOG=1` */
-export const FROM_WALK_STATS = { taken: 0, fallback: new Map<string, number>() };
-let fromWalkLogged = false;
-function fromWalkStat(why: string | null) {
-  if (fromWalkForced !== null || passAuditing) return;
-  const file = proc?.env.SN_FROM_WALK_STATS;
-  const w = (globalThis as { __vitest_worker__?: { filepath?: string; current?: { name?: string } } }).__vitest_worker__;
-  if (file) (proc?.getBuiltinModule?.('node:fs') as { appendFileSync(f: string, s: string): void } | undefined)?.appendFileSync(file, `${why ?? 'taken'}${w?.filepath ? `\t${w.filepath.replace(/^.*\/test\//, 'test/')} > ${w.current?.name ?? ''}` : ''}\n`);
-  if (why === null) FROM_WALK_STATS.taken++;
-  else FROM_WALK_STATS.fallback.set(why, (FROM_WALK_STATS.fallback.get(why) ?? 0) + 1);
-  if (!fromWalkLogged && proc?.env.SN_FROM_WALK_LOG === '1') {
-    fromWalkLogged = true;
-    proc.on?.('exit', () => console.error(`sinter from walk: ${FROM_WALK_STATS.taken} second passes from the first pass's walk; compiled again: ${JSON.stringify(Object.fromEntries(FROM_WALK_STATS.fallback))}`));
-  }
-}
-
-/**
- * `SN_FROM_WALK_AUDIT=1`: a page whose second pass came from its first pass's walk compiled the old way beside it; the
- * two must be the same up to numbering (`canonicalText`), the first difference thrown
- */
-function fromWalkAudit(html: string, options: CompileOptions, out: CompiledParts, routed: boolean) {
-  const spliced = RENDER_STATS.spliced;
-  fromWalkForced = false;
-  passAuditing = true;
-  let was: CompiledParts;
-  const pass = { first: null as Compiler | null };
-  try { was = compileTwice(html, options, pass); } finally { if (pass.first) restoreUnit(pass.first); fromWalkForced = null; passAuditing = false; RENDER_STATS.spliced = spliced; }
-  // (a page the route was not taken for: byte for byte)
-  const raw = (r: CompiledParts) => JSON.stringify(r, (_, v) => (typeof v === 'function' ? '[fn]' : v instanceof Map ? [...v] : v instanceof Set ? [...v] : v));
-  const a = routed ? canonicalText(out) : raw(out), b = routed ? canonicalText(was) : raw(was);
-  if (a === b) return;
-  let i = 0;
-  while (a[i] === b[i]) i++;
-  throw new Error(`sinter from-walk audit: ${options.file}: ${routed ? 'the second pass from the first pass\'s walk differs from the second pass, up to numbering' : 'a second pass with the walk not taken differs from the old route'}, at ${i}:\n  from the walk ${a.slice(Math.max(0, i - 200), i + 200)}\n  second pass   ${b.slice(Math.max(0, i - 200), i + 200)}`);
-}
-
 /** `keepTemplate`: the expansion copied before the kept walk goes on */
 function keptExpansion(c: Compiler, doc: DefaultTreeAdapterMap['document']): KeptExpansion {
   const r = copyState(c, c.opts, [doc]);
@@ -411,37 +345,6 @@ function foldsEscape(out: CompiledParts, folds: Map<string, unknown>): boolean {
   const r = resourceReads(cmp);
   if (r.all || [...r.reads.keys()].some((n) => folds.has(n))) return true;
   return cmp.some((c) => /\$\.(?!\$(?:r|meta|url|now|locale)\b)[\w$]/.test(c));
-}
-
-/** prefold constants that are an image's own attributes only (the image pipeline reads them; the layout reads none) */
-export function imageConstants(consts: Map<string, ConstantWrite[]>): boolean {
-  return [...consts.values()].every((ws) => ws.every((w) => w.k === 'attr' && (w.n === 'src' || w.n === 'srcset' || w.n === 'alt')));
-}
-
-/**
- * B1 (`fromWalk`, whose walk compiled every read of a build-time constant as a read): whether code the finished page
- * ships reads one of `folds` down to a value the second pass writes into the code (`foldOf`, as `foldGain` reads it),
- * or reads them in a way the reads cannot be told (`$r` whole). Where none does, the second pass's folds change
- * nothing that ships: they act on an expression's reads at fold sites only (its code and its dependencies, a constant
- * either way, so the same bindings are dropped), and a binding that ships here has none.
- */
-function shipsFold(out: CompiledParts, folds: Map<string, unknown>): boolean {
-  const r = resourceReads([...out.fns, ...(out.early?.fns ?? [])]);
-  if (r.all) return true;
-  for (const [name, paths] of r.reads) {
-    if (!folds.has(name)) continue;
-    for (const p of paths) {
-      let v = folds.get(name);
-      for (const k of p) {
-        if (!v || typeof v !== 'object' || Array.isArray(v) || !Object.prototype.hasOwnProperty.call(v, k)) break;
-        v = (v as Record<string, unknown>)[k];
-        if (v !== null && typeof v === 'object') continue;
-        if (foldsInto(v)) return true;
-        break;
-      }
-    }
-  }
-  return false;
 }
 
 /**
@@ -479,51 +382,10 @@ function secondPass(html: string, opts: CompileOptions, kept: KeptExpansion | un
   return out;
 }
 
-/** an entry's evaluation, which a copy of the kept walk for the route from the walk starts with empty (`fromWalk` clears it) */
-const FW_FRESH = new Set(['decided', 'undecided', 'unrolls', 'foldReads', 'overLimit', 'constants', 'constantSites', 'rowPaint', 'foldWhy', 'painted', 'tplPainted', 'paintValue', 'textFolded', 'rendered', 'unrendered', 'foldedFields']);
-
-/**
- * B1: an entry of a kept template whose evaluation decided only page-level branches and rendered rows: its page from
- * a copy of the kept walk (`copyState`, the walk's side tables listed once per template), made into the second pass's
- * there (`fromWalk`), instead of walking the kept expansion again. Null: the usual second pass (`secondPass`), counted
- * with why. `SN_FROM_WALK_AUDIT=1`: the old route beside it, the same up to numbering.
- */
-function entryFromWalk(t: KeptTemplate, next: CompileOptions, again: () => CompiledParts): CompiledParts | null {
-  const c = t.c;
-  if (!c.fw || !fromWalkOn() || !entriesFromWalk()) return null;
-  const dry = fromWalk(c, next, true);
-  if (dry) { fromWalkStat(dry.why); return null; }
-  const r = copyState(c, next, [], t.walked, FW_FRESH);
-  if ('refused' in r) { fromWalkStat(r.refused); return null; }
-  t.walked ??= r.sources;
-  // (not `forEntry`: the walk took the page's path off `<html>` as it walked it)
-  const d = r.c;
-  if (!d.entryUrls()) { fromWalkStat('an entry\'s canonical link of another kind'); return null; }
-  const res = fromWalk(d, next);
-  fromWalkStat(res?.why ?? null);
-  if (res) return null;
-  const out = d.finishWalked();
-  if (proc?.env.SN_FROM_WALK_AUDIT === '1') {
-    const spliced = RENDER_STATS.spliced;
-    passAuditing = true;
-    let was: CompiledParts;
-    try { was = again(); } finally { passAuditing = false; RENDER_STATS.spliced = spliced; }
-    const a = canonicalText(out), b = canonicalText(was);
-    if (a !== b) {
-      let i = 0;
-      while (a[i] === b[i]) i++;
-      throw new Error(`sinter from-walk audit: ${next.file} (${next.page?.path}): an entry from a copy of the kept walk differs from its second pass, up to numbering, at ${i}:\n  from the walk ${a.slice(Math.max(0, i - 200), i + 200)}\n  second pass   ${b.slice(Math.max(0, i - 200), i + 200)}`);
-    }
-  }
-  return out;
-}
-
 /** the template walked as one entry's first pass, up to its evaluation; null when its entries cannot share it */
 function keepTemplate(html: string, options: CompileOptions): KeptTemplate | null {
   // (not linked: the walk is kept for every entry already, and the one that checks it would only record what none replays)
   const c = new Compiler({ ...options, definitions: undefined, units: undefined });
-  // (B1: its page-level branches recorded, for each entry's second pass from a copy of this walk: `entryFromWalk`)
-  if (fromWalkOn() && entriesFromWalk() && !options.dev) c.fw = { anchors: [], byEl: new Map() };
   const doc = c.expandPage(html);
   // (the expansion is the same in both passes: each entry's second pass goes on from a copy of it)
   const expanded = onePassOn() ? keptExpansion(c, doc) : undefined;
@@ -577,10 +439,7 @@ function fromTemplate(html: string, options: CompileOptions): CompiledParts | nu
   const pass = (folds?: Map<string, unknown>) => {
     // (the audit's old route: evaluated again, since a second pass splices the rendered blocks it is handed and changes them)
     const again = () => { c.decideFor({ ...options, foldLog: undefined }); const o2 = passOptions(folds), c2 = new Compiler(o2); return unitPass(c2, () => c2.run(html), () => new Compiler(o2).run(html)); };
-    // (B1: from a copy of the kept walk, when what it decided for this entry is only page-level branches and rendered
-    // rows, and no value is folded into code)
-    if (folds && c.fw && fromWalkOn() && entriesFromWalk()) fromWalkStat('values folded into the code');
-    return (folds ? null : entryFromWalk(t, passOptions(), again)) ?? secondPass(html, passOptions(folds), t.expanded, again);
+    return secondPass(html, passOptions(folds), t.expanded, again);
   };
   const folds = foldValues(c);
   let out = pass(folds);
@@ -611,19 +470,9 @@ function compilePasses(html: string, options: CompileOptions): CompiledParts & {
 function compileTwice(html: string, options: CompileOptions, pass: { first: Compiler | null; described?: CompiledParts['firstPrefetch'] }): CompiledParts & { canonicalOnly?: boolean } {
   let first = pass.first = new Compiler(options);
   const twice = !!options.prerender && !options.decided && !options.unrolled;
-  // B1: the page-level branches recorded as the walk meets them, for a second pass from this walk (`fromWalk`)
-  const recording = twice && fromWalkOn() && !options.dev && !options.describeOnly && !options.constants;
-  if (recording) first.fw = { anchors: [], byEl: new Map() };
   let walk = first.walkPage(html);
   if (options.prefetchLater) pass.described = firstPrefetch(first);
-  // (evaluated without writing into its markup, which the second pass from this walk compiles as it was walked: when
-  // that may be its output; else as before)
-  // (a unit placed: the route finishes this pass, which shares the unit's objects: each it changes is held, `touch`, and
-  // its output copied off them before they are given back, `restoreUnit`)
-  const notFromWalk = !recording ? null : !first.fwPlausible() ? 'no branch the build may decide' : null;
-  const tryFromWalk = recording && !notFromWalk;
-  if (tryFromWalk) first.decideOnly();
-  else first.settle();
+  first.settle();
   // loops over constants: unrolled only when the first pass is clean (the second one compiles the rows with their item)
   // (SN322 does not count: what the first pass found running may be a loop the second one unrolls)
   const isClean = () => !first.diagnostics.some((d) => d.severity === 'error' && d.code !== 'SN322');
@@ -631,9 +480,6 @@ function compileTwice(html: string, options: CompileOptions, pass: { first: Comp
   // them, in a second pass; it needs a clean first pass too. What the second pass applies at every depth comes
   // from the first pass's worklist (`worklist()`), so a page is compiled at most twice: what writes state, which
   // decides what is constant, is known only after a walk
-  // (B1: why the second pass is not taken from the walk, counted once one is compiled; a page with none, `noSecond`)
-  let pending: string | null = null;
-  const noSecond = () => { if (pending) fromWalkStat(`no second pass (${pending})`); pending = null; };
   const second = (clean: boolean) => {
     const unrolled = first.unrolls.size && clean ? first.unrolls : null;
     const constants = first.constants.size && clean ? first.constants as Map<string, ConstantWrite[]> : null;
@@ -646,97 +492,22 @@ function compileTwice(html: string, options: CompileOptions, pass: { first: Comp
     if (constants) for (const s of first.constantSites) frozen.add(s);
     // (counted: a page of its own, or a template's entry its kept walk does not serve, parses and expands again)
     passStat(!options.page ? 'a page of its own' : options.templates ? 'an entry compiled alone' : 'an entry, no kept templates');
-    // (counted too: why the walk was not kept for it, or why the second pass was not taken from it)
-    // (a page that recorded no branch the build may decide: counted under what its second pass applies)
-    if (notFromWalk) fromWalkStat(constants ? 'constants the layout or the images read (prefold)' : [...first.decided.keys()].some((k) => k.includes('|use:')) ? 'a choice decided' : unrolled ? 'a loop unrolled, not rendered' : first.decided.size ? notFromWalk : 'values folded into the code');
-    else if (pending) fromWalkStat(pending);
-    pending = null;
     const pass = (f: Map<string, unknown> | undefined) => {
       const o2: CompileOptions = { ...options, decided: first.decided, ...(f ? { folds: f } : {}), ...(unrolled ? { unrolled } : {}), ...(first.rendered.size ? { rendered: first.rendered } : {}), ...(first.unrendered.size ? { unrendered: first.unrendered } : {}), ...(constants ? { constants } : {}), ...(first.overLimit.size ? { overLimit: first.overLimit } : {}), frozen };
       const c2 = new Compiler(o2);
-      return unitPass(c2, () => appliedLog(first, options, !!constants, () => c2.run(html)), () => new Compiler(o2).run(html));
+      return unitPass(c2, () => c2.run(html), () => new Compiler(o2).run(html));
     };
     const out = pass(folds);
     // a component script that may change what was written into the code: the reads stay reads (`foldsEscape`)
     if (!folds || !foldsEscape(out, folds)) return out;
     return first.decided.size || unrolled || constants ? pass(undefined) : null;
   };
-  // B1: the second pass from this walk (`fromWalk`), when the first decided only page-level branches and rendered rows,
-  // and folds no value into code; else, as before with the decisions it took (the evaluation that writes into its markup
-  // again where its output or its constants need it)
-  if (twice && tryFromWalk) {
-    const quiet = first.quietFinish() && (!first.placedUnit || first.checkOrder);
-    const loops = first.unrolls.size > 0, consts = first.constants.size > 0;
-    // (values folded into code: the walk compiled none, so the page is finished from it and then checked: where code it
-    // ships reads one (`shipsFold`), it is compiled again; the second pass is given them as before)
-    const values = foldValues(first);
-    // (a loop unrolled only in a clean first pass, which a first pass that is not quiet knows once it is finished)
-    const clean = isClean(), unrolled = loops && clean;
-    // (with a unit placed, only where the type check took the unit's check data in its walk's order: `units.ts`)
-    // (a page that is not quiet: its loops unroll where the finished first pass is clean, `settles`; the route finishes
-    // this one, and where that reports an error, the page is compiled the old way, below)
-    const settles = loops && !quiet && first.fwFinishAlike();
-    // (constants the images read: an image's own attributes, which the route writes into rows it splices; on a clean
-    // first pass only, as the old route writes them, `second`)
-    const imageConsts = consts && clean && imageConstants(first.constants as Map<string, ConstantWrite[]>);
-    const frozen = foldedState(first);
-    if (imageConsts) for (const x of first.constantSites) frozen.add(x);
-    const next: CompileOptions | null = (!consts || imageConsts) && !first.needsMarkup && (!loops || quiet || settles) && (first.decided.size || unrolled) && (!first.placedUnit || first.checkOrder) ? {
-      ...options, decided: new Map(first.decided), ...(unrolled ? { unrolled: new Map(first.unrolls) } : {}), ...(first.rendered.size ? { rendered: new Map(first.rendered) } : {}),
-      ...(first.unrendered.size ? { unrendered: new Map(first.unrendered) } : {}), ...(first.overLimit.size ? { overLimit: new Map(first.overLimit) } : {}), frozen,
-      ...(imageConsts ? { constants: new Map(first.constants) as Map<string, ConstantWrite[]> } : {}),
-    } : null;
-    if (next) {
-      // (the type check reads the first pass's unit as its walk made it: its lists' lengths before the walk is taken on,
-      // which only adds to them; and the first pass's errors, as the second pass's output is given them)
-      const check = first.check, lens = check && [check.frames.length, check.exprs.length, check.resources.length];
-      const errors = { diagnostics: first.diagnostics.slice() } as unknown as Compiler;
-      // (the rendered rows as they are: the route splices and spaces them; where it then gives up, the second pass
-      // splices them as they were)
-      const rowsWere = next.rendered?.size ? [...next.rendered.values()].map((x) => snapTree({ nodeName: '#document-fragment', childNodes: x.nodes } as unknown as P5Parent)) : [];
-      const r = fromWalk(first, next);
-      if (r?.spent) for (const x of rowsWere) restoreTree(x.slice(1));
-      if (check && r?.spent !== false) { check.frames.length = lens![0]!; check.exprs.length = lens![1]!; check.resources.length = lens![2]!; }
-      if (!r || r.spent || quiet) {
-        let got: (CompiledParts & { canonicalOnly?: boolean }) | null = null, why = r?.why ?? null;
-        if (!r) {
-          got = first.finishPage(walk);
-          // (the output off the unit's objects, which are given back before anything else places the unit: the audit's)
-          if (first.placedUnit) { got = detachOutput(got); restoreUnit(first); }
-          // code it ships reads a value the second pass writes into the code (the walk compiled every read as one)
-          if (values && shipsFold(got, values)) { why = 'values folded into the code that ships'; got = null; }
-          // a page that is not quiet, which its finish found not clean: the old route did not unroll its loops; compiled so
-          else if (settles && got.diagnostics.some((d) => d.severity === 'error' && d.code !== 'SN322')) {
-            fromWalkStat('a loop unrolled on a page that is not quiet, not clean');
-            const p2 = { first: null as Compiler | null };
-            try { return withoutFromWalk(() => compileTwice(html, options, p2)); } finally { if (p2.first) restoreUnit(p2.first); }
-          }
-        }
-        fromWalkStat(why);
-        if (!got) {
-          passStat(!options.page ? 'a page of its own' : options.templates ? 'an entry compiled alone' : 'an entry, no kept templates');
-          // (as `second` compiles it: the values folded, unless a component script left in the page may change one)
-          const run = (f: Map<string, unknown> | undefined) => { const o2: CompileOptions = { ...next, ...(f ? { folds: f } : {}) }, c2 = new Compiler(o2); return unitPass(c2, () => c2.run(html), () => new Compiler(o2).run(html)); };
-          got = run(values);
-          if (values && foldsEscape(got, values)) got = run(undefined);
-        }
-        const out = withFirstErrors(errors, check ? { ...got, check } : got);
-        if (proc?.env.SN_FROM_WALK_AUDIT === '1') { restoreUnit(first); fromWalkAudit(html, options, out, why === null); }
-        return out;
-      }
-      pending = r.why;
-    } else pending = first.needsMarkup || consts ? 'constants the layout or the images read (prefold)' : loops && !quiet ? 'a loop unrolled on a page that is not quiet' : first.placedUnit && !first.checkOrder ? 'a unit placed, its check data out of order' : values && foldGain(first, values) ? 'values folded into the code' : 'nothing decided';
-    // (the old route from here, with these decisions where they are all it reads)
-    if (!quiet || first.needsMarkup || !(first.decided.size || unrolled || consts)) first.settleAgain();
-  }
   // a second pass whatever the rest of the first one does: nothing of that rest is read (its markup, its tables, its
   // diagnostics), so the first stops at its decisions. Known only when the rest cannot report an error (`quietFinish`)
   // (the type check reads the first pass's unit, below: the walk made all of it, `finishPage` adds nothing to it; with a
   // unit placed, only where the walk took the unit's check data in its order: `units.ts`)
   if (twice && first.quietFinish() && (!first.placedUnit || first.checkOrder)) {
     const got = second(isClean()), out = got && withFirstErrors(first, first.check ? { ...got, check: first.check } : got);
-    // (the first pass's unit given back first: the audit's compile places it again)
-    if (out && tryFromWalk && proc?.env.SN_FROM_WALK_AUDIT === '1') { restoreUnit(first); fromWalkAudit(html, options, out, false); }
     if (out) return out;
   }
   // a first pass that is finished (its output, or its diagnostics read): compiled again without the build's units, whose
@@ -765,7 +536,7 @@ function compileTwice(html: string, options: CompileOptions, pass: { first: Comp
   const withLate = (o: typeof out) => (o.lateDiagnostics ? { ...o, diagnostics: [...o.diagnostics, ...o.lateDiagnostics] } : o);
   if (!twice) { SHIFT_STATS.first ||= hasDefinitions(first) || proc?.env.SN_UNITS_SHIFT_AT === 'walk'; return withLate(out); }
   const next = second(isClean());
-  if (!next) { noSecond(); SHIFT_STATS.first ||= hasDefinitions(first) || proc?.env.SN_UNITS_SHIFT_AT === 'walk'; return withLate(out); }
+  if (!next) { SHIFT_STATS.first ||= hasDefinitions(first) || proc?.env.SN_UNITS_SHIFT_AT === 'walk'; return withLate(out); }
   // the type check reads the page as written: in the second pass an unrolled loop's rows have no loop variable, so a
   // component prop in one (`{ post: p }`) was SN208 "Cannot find name 'p'" in `sinter check` of a `static` page
   return withFirstErrors(first, out.check ? { ...next, check: out.check } : next);

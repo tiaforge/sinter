@@ -62,11 +62,11 @@ const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.is
 function buildOnce(name, outDir, render) {
   const r = spawnSync(process.execPath, [import.meta.filename, '--child', name, outDir], {
     cwd: REPO, encoding: 'utf8', maxBuffer: 1 << 26,
-    env: { ...process.env, [SWITCH]: render ? '1' : '0', SN_PASS_LOG: '1', SN_FROM_WALK_LOG: '1', SN_ONE_PASS_AUDIT: '', SN_DESCRIBE_AUDIT: '', SN_FROM_WALK_AUDIT: '', ...(CANON ? { SN_CANON: '1' } : {}) },
+    env: { ...process.env, [SWITCH]: render ? '1' : '0', SN_PASS_LOG: '1', SN_ONE_PASS_AUDIT: '', SN_DESCRIBE_AUDIT: '', ...(CANON ? { SN_CANON: '1' } : {}) },
   });
   if (r.status !== 0) throw new Error(`pass-audit: ${name} (${SWITCH} ${render ? 'on' : 'off'}) failed:\n${r.stderr}\n${r.stdout}`);
   const ms = JSON.parse(r.stdout.trim().split('\n').at(-1)).ms;
-  const log = [...r.stderr.matchAll(/^sinter (?:passes|descriptions|from walk): .*$/gm)].map((m) => m[0].replace(/^sinter passes: /, '')).join('\n  ');
+  const log = [...r.stderr.matchAll(/^sinter (?:passes|descriptions): .*$/gm)].map((m) => m[0].replace(/^sinter passes: /, '')).join('\n  ');
   return { ms, log };
 }
 

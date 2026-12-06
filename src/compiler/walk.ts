@@ -27,7 +27,6 @@ import { METHODS, IDENT, TRIGGER_TIME, BAD_PARAM, keptBase, KEPT_IDS, ANCHOR_COM
 import { apiTarget, metaBindable, forTemplate, selection, attrBinding, hrefBinding, objectBinding, model, action } from './bindings.js';
 import { markAxisLink, resource, sync, fileUses } from './declarations.js';
 import { collecting } from './prerender.js';
-import { fwStart, fwEnd } from './from-walk.js';
 import { aliasSites } from './aliases.js';
 import { spaceFor } from './space.js';
 
@@ -199,15 +198,12 @@ export function pathPatterns(cx: Compiler, doc: DefaultTreeAdapterMap['document'
   return prefixed;
 }
 
-/** `range`: only the children from `from` up to `to` (excluded), as they were when it began (`fromWalk`'s markup) */
-export function walkChildren(cx: Compiler, parent: P5Parent, ctx: Ctx, range?: { from: number; to: number }) {
-  if (!range) {
-    for (const chain of cx.emptyDefaults.get(parent) ?? []) fillScope(cx, chain, ctx.scope, null, instOf(cx, parent as P5Node));
-    emptyStates(cx, parent, false);
-  }
+export function walkChildren(cx: Compiler, parent: P5Parent, ctx: Ctx) {
+  for (const chain of cx.emptyDefaults.get(parent) ?? []) fillScope(cx, chain, ctx.scope, null, instOf(cx, parent as P5Node));
+  emptyStates(cx, parent, false);
   let lastIf: { node: NodeDef; binding: Binding } | null = null;
-  const kids = parent.childNodes, len0 = kids.length;
-  for (let i = range?.from ?? 0; i < (range ? range.to + kids.length - len0 : kids.length); i++) {
+  const kids = parent.childNodes;
+  for (let i = 0; i < kids.length; i++) {
     const child = kids[i]!;
     if (!isElement(child)) {
       if (child.nodeName === '#text' && (child as DefaultTreeAdapterMap['textNode']).value.trim() === '') continue;
@@ -251,11 +247,7 @@ export function walkChildren(cx: Compiler, parent: P5Parent, ctx: Ctx, range?: {
     const saved = cx.nextId;
     if (kept && /^[A-Za-z][\w-]*$/.test(kept)) cx.nextId = keptBase(kept);
     if (kept) cx.keptDepth++;
-    // (B1: a page-level branch or loop, recorded for the second pass from this walk: `fromWalk`)
-    // (and a candidate of a page-level `<sn-component use>`, §22)
-    const fw = ctx.tid < 0 && (child.tagName === 'template' || cx.choices.has(child)) && !cx.keptDepth && cx.fw ? fwStart(cx, child, ctx) : null;
     const res = element(cx, child, ctx, i, lastIf);
-    if (fw) fwEnd(cx, fw);
     if (kept) cx.keptDepth--;
     if (kept && cx.nextId !== saved) {
       cx.keptNext.set(kept, cx.nextId);
