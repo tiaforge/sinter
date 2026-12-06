@@ -19,6 +19,7 @@ import { isFileSource } from './files.js';
 import { didYouMean } from './diagnostics.js';
 import { usesEl, SECRET_AUTOCOMPLETE, FORM_CONTROLS, useDepth, DURATION, duration, nestedSchema, type Compiler, type Use, type METHODS } from './compile.js';
 import { inPageLanguage } from './finish.js';
+import { earlyOrigin } from './early-parts.js';
 
 /**
  * Whether a `<meta>`'s sinter attributes may stay: only `data-sn-attr`, on a meta with a literal
@@ -683,7 +684,7 @@ export function encodedBody(cx: Compiler, el: P5Element, attrName: string, ast: 
  */
 export function preloaded(cx: Compiler, r: ResourceDef): boolean {
   const a = cx.apiOfResource.get(r.name);
-  return !loadsLate(cx, r.name) && fixedRequest(r) && !!cx.earlyOrigin(r.src) && !a?.headers && a?.credentials !== 'omit' && (!a?.token || anonymous(cx, r.name));
+  return !loadsLate(cx, r.name) && fixedRequest(r) && !!earlyOrigin(cx, r.src) && !a?.headers && a?.credentials !== 'omit' && (!a?.token || anonymous(cx, r.name));
 }
 
 /** The spec says the answer does not depend on a token: public, or answered with cookies. */

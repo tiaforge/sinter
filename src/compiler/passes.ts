@@ -17,6 +17,7 @@ import { RENDER_STATS, Compiler, INERT_FILLS, SHARED, OWN_SCRIPTS, RENDERED_FILE
 import { hasDefinitions } from './instances.js';
 import { foldValues, foldGain } from './prerender.js';
 import { fromWalk, foldedState } from './from-walk.js';
+import { firstPrefetch } from './early-parts.js';
 
 export function compileParts(html: string, options: CompileOptions): CompiledParts {
   // `SN_UNITS_SHIFT_AUDIT=1` (redesign-notes/stage4-units.md): the page compiled again with every top-level definition of
@@ -611,7 +612,7 @@ function compileTwice(html: string, options: CompileOptions, pass: { first: Comp
   const recording = twice && fromWalkOn() && !options.dev && !options.describeOnly && !options.constants;
   if (recording) first.fw = { anchors: [], byEl: new Map() };
   let walk = first.walkPage(html);
-  if (options.prefetchLater) pass.described = first.firstPrefetch();
+  if (options.prefetchLater) pass.described = firstPrefetch(first);
   // (evaluated without writing into its markup, which the second pass from this walk compiles as it was walked: when
   // that may be its output; else as before)
   // (a unit placed: the route finishes this pass, which shares the unit's objects: each it changes is held, `touch`, and
@@ -747,12 +748,12 @@ function compileTwice(html: string, options: CompileOptions, pass: { first: Comp
       first = pass.first = new Compiler(units ? options : { ...options, units: undefined });
       if (units) first.finishedFirst = true;
       walk = first.walkPage(html);
-      if (options.prefetchLater) pass.described = first.firstPrefetch();
+      if (options.prefetchLater) pass.described = firstPrefetch(first);
       first.settle();
     };
     if (options.units && units2On() && !options.check && !options.dev) {
       const c = new Compiler(options);
-      finished = unitPass(c, () => { first = pass.first = c; c.finishedFirst = true; walk = c.walkPage(html); if (options.prefetchLater) pass.described = c.firstPrefetch(); c.settle(); return c.finishPage(walk, true); },
+      finished = unitPass(c, () => { first = pass.first = c; c.finishedFirst = true; walk = c.walkPage(html); if (options.prefetchLater) pass.described = firstPrefetch(c); c.settle(); return c.finishPage(walk, true); },
         () => { again(false); return first.finishPage(walk, true); });
     } else again(false);
   }
