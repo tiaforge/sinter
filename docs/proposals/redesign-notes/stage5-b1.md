@@ -815,21 +815,34 @@ into the first pass's own markup (prefold)`: the header's `class: active` (`acti
 elements, which the old route writes before the layout because a page with a decision keeps its constant classes
 without the dry run (`collectConstants`).
 
-What realworld's `article.html` still needs, in order (each found by letting the one before it through, not built):
+What realworld's `article.html` needed after that, in order (each found by letting the one before it through), now
+built; it takes the route, and the audit passes on its build:
 
 1. **Its constant classes outside rows** (`constants written into the first pass's own markup (prefold)`: the header's
-   `class: active`). On a page with a decision `collectConstants` keeps a constant class or style without the dry run;
-   tried: the dry run for those outside rows too (rows keep the old rule), in `decideOnly` as well (`needsMarkup` only
-   where it finds a difference), with the minifier's white space counted (`dryMinify`: the copy, taken after `minify`,
-   minified again with the constants written) and the copy put back after each run (`snapTree`). Audit clean; suite
-   429 → 430, 7 pages move on to `a layout`; realworld's article changes its output (its classes written after the walk,
-   as on a page with no decision) and moves on to (2). Not kept: an output change with no gain until (2)-(4) are built.
-2. **`twin`** (`a decided branch changes \`twin\``): the flag for an action's element with an id or bound attributes
-   (`IR.tw`), which the article's actions set inside the template walked again. A boolean the route cannot take out;
-   recording which recorded template's walk set it (`fwCounting()`) would let the route compute it from the walks it keeps.
-3. **Actions** (`a decided branch adds to \`actions\``): numbered by position (`x` in the IR), so a block walked again
-   adds them at the end. Where it adds as many as its first walk did, they could be walked in their range (the later
-   ones set aside and put back after it).
-4. **The page's layout over the template's content** (`a layout`): refused for any walked block with elements. For a
-   template that stays only the decided `if` changes its content; refusing only where that content has an image or a
-   loop the space plan reads would let it through.
+   `class: active`). On a page with a decision `collectConstants` kept a constant class or style without the dry run.
+   Now only rows' constants and kept elements' keep that rule; the others go through the dry run, in `decideOnly` as well
+   (`markupConstants`: `needsMarkup` only where an image reads one or the dry run finds a difference). The dry run counts
+   the minifier's white space (`dryMinify`: the copy, taken after `minify` wherever the minifier has a layout, minified
+   again with the constants written, its hooks mapped back to the page's nodes) and puts the copy back after each run
+   (`snapTree`/`restoreTree`).
+2. **`twin`** (`a decided branch changes \`twin\``): `action` records which recorded template's walk set the flag
+   (`fwCounting()`, null outside one: `FromWalk.twins`); where a decided branch's walk changed it, the route sets it
+   from the walks it keeps (a use outside every dropped walk, or one walked again).
+3. **Actions** (`a decided branch adds to \`actions\``): numbered by position (`x` in the IR). A block's actions are a
+   range (refused where they are not one: `a block's actions apart`); the ones after it are set aside, the block walked
+   again adds its own in the range, and must add as many as before (`a block walked again adds other actions`), then
+   the ones set aside go back. Found on the way: the walk's untraceable aliases (`page.aliases`, a stateful component
+   whose handler lets its state go) and `page.objectFields`, taken out per block by the range and keys `fwStart`
+   recorded (`FwAnchor.al`, `of`) and the new ones put where the block's were; `page.usedNs`/`usedHelpers` are not
+   taken out (the output filters them by the code that ships).
+4. **The page's layout over the template's content** (`a layout`): for a template that stays only its decided `if`s
+   change the markup, each its branch's in place of its template. `stayLayout` refuses where a decided template has an
+   image, sits at its parent's top under a minifier with a layout, or `layoutAround` refuses its kept content (as for
+   spliced rows); otherwise the elements around each decided `if` (`decidedParents`, refused where one is bound or not
+   an element) are minified again after the walk (`reminifyRows`).
+
+Suite under `SN_FROM_WALK_AUDIT=1`: 435 taken (429); `no second pass (nothing decided)` unchanged at 60; `SN_LINK_AUDIT`
+clean. The apps byte for byte as before but realworld's `article.html` (and its two scripts), which differs from
+before only in its numbering (its `<!--sn N-->` markers and ids: the route numbers where it walks), as the audit says.
+Tests for each step in `from-walk.test.ts`, each failing on the old route.
+

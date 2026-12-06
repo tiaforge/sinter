@@ -13,7 +13,7 @@ import { expansionWarning } from './prerender.js';
 import { componentFile } from './component-files.js';
 import { emptyStates, expandComponents, expandUse } from './expand.js';
 import { renderOn } from './passes.js';
-import { REWROTE, RENDERED_FILE, WRITTEN, SCOPED, mergeText, applied, outerFirst, RENDER_STATS, renderStat, type Compiler, type RenderedRows, type RowInfo, type FillChain } from './compile.js';
+import { REWROTE, RENDERED_FILE, WRITTEN, SCOPED, mergeText, applied, outerFirst, RENDER_STATS, renderStat, snapTree, restoreTree, type Compiler, type RenderedRows, type RowInfo, type FillChain } from './compile.js';
 import { styledRoots, planSpace } from './space.js';
 
 /**
@@ -22,6 +22,14 @@ import { styledRoots, planSpace } from './space.js';
  * component's scoped styles reach is left as written, as the layout does not read them.
  */
 export function minify(cx: Compiler, doc: P5Parent) {
+  const styles = minifyStyles(cx, doc);
+  const layout = styles ? new Layout(styles, doc, layoutOptions(cx)) : null;
+  if (cx.fw) cx.fw.minified = !!layout;
+  minifyMarkup(doc, { layout, ...minifyHooks(cx) });
+}
+
+/** the stylesheets the minifier judges white space by (none: the browser's own), or null: no layout, a sheet from another origin (comments only) */
+export function minifyStyles(cx: Compiler, doc: P5Parent): NonNullable<Compiler['opts']['styles']> | null {
   const styles = (typeof cx.opts.minify === 'object' ? cx.opts.minify.styles : undefined) ?? cx.opts.styles;
   let remote = false;
   const scan = (p: P5Parent) => {
@@ -32,9 +40,7 @@ export function minify(cx: Compiler, doc: P5Parent) {
     }
   };
   scan(doc);
-  const layout = styles && !remote ? new Layout(styles, doc, layoutOptions(cx)) : null;
-  if (cx.fw) cx.fw.minified = !!layout;
-  minifyMarkup(doc, { layout, ...minifyHooks(cx) });
+  return styles && !remote ? styles : null;
 }
 
 /**
@@ -45,7 +51,7 @@ export function minify(cx: Compiler, doc: P5Parent) {
  * what it was asked about the rows' parent's other children and what is in them: an image's size, a late list's space
  * (`planSpace`); and a `:has()` rule, which the rows may match from above.
  */
-export function layoutAround(cx: Compiler, tpl: P5Element, rows: RenderedRows): string | null {
+export function layoutAround(cx: Compiler, tpl: P5Element, rows: Pick<RenderedRows, 'nodes'>): string | null {
   const sheets = cx.opts.styles ?? cx.opts.images?.styles ?? [];
   if (sheets.some((x) => /:has\(/i.test(x.css))) return 'a `:has()` rule';
   if (!rows.nodes.some(isElement)) return 'no element in the rows';
@@ -292,12 +298,16 @@ export function snapshot(cx: Compiler, doc: DefaultTreeAdapterMap['document']) {
     }
   };
   scan(doc);
-  if (!bound || !feeds) return;
+  // (the minifier's white space too, where it judges it by a layout: a class may make a box block-level, `dryMinify`)
+  const minifier = cx.opts.minify ? minifyStyles(cx, doc) : null;
+  if (!bound || (!feeds && !minifier)) return;
   const copy = cloneTree(cx, doc as unknown as P5Node, null as unknown as P5Parent) as unknown as DefaultTreeAdapterMap['document'];
-  // each element's twin in the copy: the styled roots, and what a traced `reserve()` read (`planSpace`)
-  const styled = styledRoots(cx), mapped = new Set<P5Element>(), twin = new Map<P5Element, P5Element>();
+  // each element's twin in the copy: the styled roots, and what a traced `reserve()` read (`planSpace`); and each
+  // node's original, which the minifier's hooks know (`dryMinify`)
+  const styled = styledRoots(cx), mapped = new Set<P5Element>(), twin = new Map<P5Element, P5Element>(), back = new Map<P5Node, P5Node>();
   const pair = (a: P5Parent, b: P5Parent) => a.childNodes.forEach((x, i) => {
     const y = b.childNodes[i]!;
+    back.set(y, x);
     if (!isElement(x)) return;
     twin.set(x, y as P5Element);
     if (styled.has(x)) mapped.add(y as P5Element);
@@ -305,7 +315,7 @@ export function snapshot(cx: Compiler, doc: DefaultTreeAdapterMap['document']) {
     if (x.tagName === 'template') pair((x as P5Template).content, (y as P5Template).content);
   });
   pair(doc, copy);
-  cx.dry = { doc: copy, styled: mapped, imgs: '', space: '', twin, traces: new Map() };
+  cx.dry = { doc: copy, styled: mapped, imgs: '', space: '', twin, traces: new Map(), back, minifier };
 }
 
 /**
@@ -349,18 +359,35 @@ export function spaceAnswers(cx: Compiler): string {
  */
 export function dryRun(cx: Compiler, consts: Map<string, ConstantWrite[]>): boolean {
   const dry = cx.dry!, sheets = cx.opts.styles ?? cx.opts.images?.styles ?? [];
-  prefold(cx, dry.doc, consts);
-  const layout = new Layout(sheets, dry.doc, layoutOptions(cx));
+  // (the copy as it was after: a compile may ask twice, `decideOnly` and `settle`)
+  const was = snapTree(dry.doc);
   // `planSpace` writes the plan by template: the first pass's, kept aside
   const plan = new Map(cx.spacePlan);
-  cx.spacePlan.clear();
   try {
+    prefold(cx, dry.doc, consts);
+    const layout = new Layout(sheets, dry.doc, layoutOptions(cx));
+    cx.spacePlan.clear();
     planSpace(cx, dry.doc, layout, dry.styled);
-    return spaceAnswers(cx) !== dry.space || layoutAnswers(cx, dry.doc, layout) !== dry.imgs;
+    return spaceAnswers(cx) !== dry.space || layoutAnswers(cx, dry.doc, layout) !== dry.imgs || dryMinify(cx);
   } finally {
     cx.spacePlan.clear();
     for (const [k, v] of plan) cx.spacePlan.set(k, v);
+    restoreTree(was);
   }
+}
+
+/**
+ * The dry run's minifier: the copy, minified when it was taken (`snapshot` follows `minify`), minified again with the
+ * constants written. White space it takes out now is white space the second pass, which writes them before its
+ * minifier (`prefold`), takes out, and the page compiled without them keeps: a difference, as the layout's answers are.
+ */
+function dryMinify(cx: Compiler): boolean {
+  const dry = cx.dry!;
+  if (!dry.minifier) return false;
+  const hooks = minifyHooks(cx), back = <T extends P5Node>(n: T) => (dry.back.get(n) ?? n) as T;
+  const before = parse5.serialize(dry.doc);
+  minifyMarkup(dry.doc, { layout: new Layout(dry.minifier, dry.doc, layoutOptions(cx)), opaque: (el) => hooks.opaque(back(el)), removed: hooks.removed, written: (n) => hooks.written!(back(n)) });
+  return parse5.serialize(dry.doc) !== before;
 }
 
 /** An attribute where it was written, the same in both passes: its element's file, offset and component uses. */

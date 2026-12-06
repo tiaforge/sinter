@@ -168,6 +168,38 @@ describe('the second pass from the first pass\'s walk', () => {
     } finally { delete C['x-build']; }
   });
 
+  test('a constant class outside the rendered rows (`prefold`), the layout the same with it: written after the walk', () => {
+    // (§25: the dry run writes it into a copy of the minified page and finds the minifier's answers unchanged)
+    const r = both(page('<div data-sn-state="{ n: 0 }"><p data-sn-class="{ wide: true }">w</p><ul>\n<template data-sn-for="x in [1, 2]"><li data-sn-class="{ wide: x > 1 }" data-sn-text="x"></li></template>\n</ul><button data-sn-on-click="n++" data-sn-text="n"></button></div>'), { minify: true, styles: [{ file: '/p/s.css', css: '.wide { display: grid }' }] } as unknown as Partial<CompileOptions>);
+    expect(r).toMatchObject({ taken: 1, why: [] });
+    expect(r.on.html).toContain('class="wide"');
+  });
+
+  test('a form in a template that stays: its actions walked again in their range, the page\'s after them kept in order', () => {
+    const r = both(page('<div data-sn-state="{ a: true, n: 0 }"><button data-sn-on-click="n++">+</button><template data-sn-if="n"><form data-sn-state="{ body: \'\' }" data-sn-post="/c" data-sn-body="{ body }" data-sn-then="body = \'\'"><textarea name="body" data-sn-model="body"></textarea><button type="submit">p</button></form><template data-sn-if="a === true"><i>i</i></template></template><form data-sn-state="{ q: \'\' }" data-sn-post="/d" data-sn-body="{ q }"><button type="submit">d</button></form></div>'));
+    expect(r).toMatchObject({ taken: 1, why: [] });
+  });
+
+  test('an id on a form in a template that stays (`twin`): set again by the walk again, and by the page\'s own', () => {
+    for (const out of ['', '<form id="g" data-sn-state="{ q: \'\' }" data-sn-post="/d" data-sn-body="{ q }"><button type="submit">d</button></form>']) {
+      const r = both(page(`<div data-sn-state="{ a: true, n: 0 }"><button data-sn-on-click="n++">+</button><template data-sn-if="n"><form id="f" data-sn-state="{ body: '' }" data-sn-post="/c" data-sn-body="{ body }"><button type="submit">p</button></form><template data-sn-if="a === true"><i>i</i></template></template>${out}</div>`));
+      expect(r).toMatchObject({ taken: 1, why: [] });
+    }
+  });
+
+  test('a component in a template that stays, whose handler lets its state go (`page.aliases`): walked again in place', () => {
+    C['x-idbtn'] = '<template data-sn-props="{ v: string }"><div data-sn-state="{ n: 0, o: { k: 1 } }"><button id="b" data-sn-on-click="n++; window.z = o" data-sn-text="v + n + o.k"></button></div></template>';
+    try {
+      const r = both(page('<div data-sn-state="{ a: true, n: 0 }"><button data-sn-on-click="n++">+</button><template data-sn-if="n"><x-idbtn data-sn-with="{ v: \'q\' }"></x-idbtn><template data-sn-if="a === true"><i>i</i></template></template><button data-sn-on-click="n = 0">z</button></div>'));
+      expect(r).toMatchObject({ taken: 1, why: [] });
+    } finally { delete C['x-idbtn']; }
+  });
+
+  test('a template that stays, minified with a layout: the parents of its decided `if` minified again', () => {
+    const r = both(page('<div data-sn-state="{ a: true, n: 0 }"><button data-sn-on-click="n++">+</button>\n<template data-sn-if="n">\n  <section>\n    <template data-sn-if="a === true">\n      <b> y </b>\n    </template>\n    <span>z</span>\n  </section>\n</template>\n</div>'), { minify: true, styles: [{ file: '/p/s.css', css: 'section { display: flex }' }] } as unknown as Partial<CompileOptions>);
+    expect(r).toMatchObject({ taken: 1, why: [] });
+  });
+
   test('minified, with white space around the branch', () => {
     const r = both(page('<div data-sn-state="{ a: true }">\n  <span>x</span>\n  <template data-sn-if="a">\n    <b> y </b>\n  </template>\n  <span>z</span>\n</div>'), { minify: true });
     expect(r).toMatchObject({ taken: 1, why: [] });
@@ -187,10 +219,6 @@ describe('compiled again: each reason', () => {
     expect(r).toMatchObject({ taken: 0, why: ['rendered rows and a layout: a bound element around them'] });
   });
 
-  test('a constant class outside the rendered rows (`prefold`): written into the first pass\'s markup, which the route does not keep', () => {
-    const r = both(page('<div data-sn-state="{ n: 0 }"><p data-sn-class="{ wide: true }">w</p><ul>\n<template data-sn-for="x in [1, 2]"><li data-sn-class="{ wide: x > 1 }" data-sn-text="x"></li></template>\n</ul><button data-sn-on-click="n++" data-sn-text="n"></button></div>'), { minify: true, styles: [{ file: '/p/s.css', css: '.wide { display: grid }' }] } as unknown as Partial<CompileOptions>);
-    expect(r).toMatchObject({ taken: 0, why: ['constants written into the first pass\'s own markup (prefold)'] });
-  });
 
   test('rendered rows and the page\'s layout, an image beside them (its size may follow a structural rule the rows answer)', () => {
     const r = both(page('<div><template data-sn-for="x in [1, 2]"><p data-sn-text="x"></p></template><img src="/a.png"></div>'), { styles: [{ file: '/p/s.css', css: 'div { width: 300px } p + img { width: 50% }' }] } as unknown as Partial<CompileOptions>);

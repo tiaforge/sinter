@@ -38,7 +38,7 @@ import { isLayoutFile, mergeLayout, expandComponents, emptyStates, strayAndRepea
 import { slotsPlaced, finishTreeFills, defRootBindings, finishChoices, touchMark } from './instances.js';
 import { pathPatterns, declare, newTemplate, walkChildren, resolveSources, runTargets, runCycles, devBinding, sourcesOf, urlFn, repeatCalls } from './walk.js';
 import { pagesOf, pageLocale, fileUses, ownLang, contentNs } from './declarations.js';
-import { collecting, prerender, embedFolded, dropFiles, foldScriptsOut, collectConstants, constantSources, fileConstant, placeFolded, helperCalls } from './prerender.js';
+import { collecting, prerender, embedFolded, dropFiles, foldScriptsOut, collectConstants, markupConstants, constantSources, fileConstant, placeFolded, helperCalls } from './prerender.js';
 import { expandConstants, siteKey, prefold, minify, snapshot, layoutOptions, layoutAnswers, spaceAnswers, imageContext } from './second-pass.js';
 import { fileScripts, declareLayers, addPlaceholders, placeholders, markLowPriority, dropConstants, anchors, shareTemplates, signedInGuard, placeTemplates, fixedDeps, runtimeReasons, linkStyles, injectScript, urlArrays, checkUrlArrays, checkListWrites, urlReads, ownPaths, checkDroppedQuery, seesSameLink, fileJson, embedSlots } from './finish.js';
 import { fwSizes, fwSince, fwWatchUnit, fixedState, fwCounting, fwWalking, whileWalking } from './from-walk.js';
@@ -525,6 +525,8 @@ export type FwAnchor = {
   p0: number;
   /** a candidate's tag before its walk made it a template (`recursionPoint`) */
   tag?: string;
+  /** the page info's aliases its walk added (a range of `page.aliases`) and its `objectFields`: made when first needed, so no table of `fwMarks` */
+  al: [number, number]; of: string[]; of0: number;
 };
 export type FromWalk = {
   anchors: FwAnchor[]; byEl: Map<P5Element, FwAnchor>; fields?: FwField[]; read?: (c: unknown, page: unknown) => unknown[];
@@ -539,6 +541,8 @@ export type FromWalk = {
   pageAt?: Map<number, Site | null>;
   rewalkAt?: Map<number, Site | null>;
   routing?: boolean;
+  /** each time the walk set `twin`: the `uses` of the recorded template being walked then (`fwCounting`), null outside one */
+  twins?: Array<Map<number, number> | null>;
 
   /** the unit's entries of the page's tables by name that the page read after placing it, outside recorded walks */
   unitRead?: Set<string>;
@@ -606,7 +610,7 @@ export const FW_OWN = new Set(['roots']);
  */
 export const FW_REFUSED = new Set(['actions', 'resources', 'syncs', 'lazyMods']);
 /** plain fields a decided branch's walk may change */
-export const FW_CHANGES = new Set<string>([]);
+export const FW_CHANGES = new Set<string>(['twin']);
 /** at and above: a kept element's ids (`keptBase`) */
 export const KEPT_FROM = 1_000_000;
 /** `fromWalk`: the indexes a block's walk gives its roots, a range per block, before they are put in place */
@@ -1019,7 +1023,7 @@ export class Compiler {
    * The first pass: a copy of the markup the layout reads (before the layout), the layout's answers for its images
    * and lists then, and the styled roots in the copy, for the dry run of constant classes and styles (`dryRun`)
    */
-  dry: { doc: DefaultTreeAdapterMap['document']; styled: Set<P5Element>; imgs: string; space: string; twin: Map<P5Element, P5Element>; traces: Map<P5Element, ReserveTrace> } | null = null;
+  dry: { doc: DefaultTreeAdapterMap['document']; styled: Set<P5Element>; imgs: string; space: string; twin: Map<P5Element, P5Element>; traces: Map<P5Element, ReserveTrace>; back: Map<P5Node, P5Node>; minifier: NonNullable<CompileOptions['styles']> | null } | null = null;
   /** the second pass: images whose `src` or `srcset` `prefold` wrote, which resolve against the page as in the browser */
   readonly foldedUrl: WeakSet<P5Element> = new WeakSet();
   /** the page's stylesheets as a cascade (images: boxes of static and bound images) */
@@ -1384,8 +1388,8 @@ export class Compiler {
     this.buildOnlyInIfs();
     if (!this.opts.prerender) return;
     prerender(this, true);
-    this.needsMarkup = collecting(this) && constantSources(this).some(({ s }) => !s.bindings.every((b) => this.rowPaint.has(b)) && s.bindings.every((b) => this.paintValue.has(b)));
-    if (collecting(this) && !this.needsMarkup) collectConstants(this, true);
+    this.needsMarkup = collecting(this) && markupConstants(this);
+    if (collecting(this) && !this.needsMarkup) collectConstants(this);
   }
 
   /** after `decideOnly`: evaluated again, writing (`settle`), when its own output or its constants are needed after all */

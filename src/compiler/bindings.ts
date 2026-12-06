@@ -18,6 +18,7 @@ import { apiOf, shapeTemplate, type ApiDef, type OperationShape } from './apis.j
 import { isFileSource } from './files.js';
 import { didYouMean } from './diagnostics.js';
 import { usesEl, SECRET_AUTOCOMPLETE, FORM_CONTROLS, useDepth, DURATION, duration, nestedSchema, type Compiler, type Use, type METHODS } from './compile.js';
+import { fwWalking, fwCounting } from './from-walk.js';
 import { inPageLanguage } from './finish.js';
 import { earlyOrigin } from './early-parts.js';
 
@@ -405,7 +406,8 @@ export function action(cx: Compiler, el: P5Element, node: NodeDef, scope: Scope,
   };
   devAt(cx, def, [def.then, def.catch]);
   // an element with an id, or bound attributes (an id among them): the core keeps the same-id hand-over (TWIN)
-  if (attr(el, 'id') != null || attr(el, 'data-sn-attr') != null) cx.twin = true;
+  // (B1: which recorded template's walk set it, null outside one, so the route keeps it only where a walk it keeps did)
+  if (attr(el, 'id') != null || attr(el, 'data-sn-attr') != null) { cx.twin = true; const w = fwWalking(); if (w && !w.routing) (w.twins ??= []).push(fwCounting()); }
   cx.actions.push(def);
   node.b.push(devBinding(cx, { k: 'on', n: trigger, x: cx.actions.length - 1 }));
 }

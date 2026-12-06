@@ -1679,10 +1679,24 @@ export function constantSources(cx: Compiler): Array<{ s: Compiler['attrSources'
   return out;
 }
 
+/**
+ * B1 (`decideOnly`): whether a constant the layout or the images read is one the first pass would write into its own
+ * markup (`dropConstants`), which the second pass from its walk does not keep: an image's own attribute; a class or a
+ * style outside rows where the dry run, the values written, finds a difference (else `collectConstants` drops it)
+ */
+export function markupConstants(cx: Compiler): boolean {
+  const own = constantSources(cx).filter(({ s }) => !s.bindings.every((b) => cx.rowPaint.has(b)) && s.bindings.every((b) => cx.paintValue.has(b)));
+  if (!own.length) return false;
+  if (own.some((x) => !x.layoutFold)) return true;
+  return !!cx.dry && dryRun(cx, new Map(own.map((x) => [x.key, x.s.bindings.map((b) => cx.paintValue.get(b)!)])));
+}
+
 /** `kept`: on a kept template's walk (`decideFor`), which the dry run must not change: the entry is compiled the usual way instead */
 export function collectConstants(cx: Compiler, kept = false) {
   /** the keys of constant classes and styles, which the dry run decides */
   const layoutKeys = new Set<string>();
+  /** of them, those of a loop's rows (by the row's prefix), which the dry run's copy has as their template */
+  const rowKeys = new Set<string>();
   const put = (key: string, writes: ConstantWrite[], sites: PathRef[]) => {
     const was = cx.constants.get(key);
     if (was === null) return;
@@ -1697,7 +1711,7 @@ export function collectConstants(cx: Compiler, kept = false) {
     if (rows.every((r) => r !== undefined)) {
       for (const prefix of rows[0]!.keys()) {
         const writes = rows.map((r) => r!.get(prefix));
-        if (writes.every((w) => w)) put(prefix + key, writes as ConstantWrite[], deps);
+        if (writes.every((w) => w)) { put(prefix + key, writes as ConstantWrite[], deps); if (layoutFold) rowKeys.add(prefix + key); }
       }
     } else if (s.bindings.every((b) => cx.dropped.has(b) && cx.paintValue.has(b))) put(key, s.bindings.map((b) => cx.paintValue.get(b)!), deps);
     if (layoutFold) for (const k of cx.constants.keys()) if (!before.has(k)) layoutKeys.add(k);
@@ -1705,11 +1719,19 @@ export function collectConstants(cx: Compiler, kept = false) {
   for (const [k, v] of cx.constants) if (v === null) cx.constants.delete(k);
   const folds = [...layoutKeys].filter((k) => cx.constants.has(k));
   if (!folds.length) return;
-  // the page is compiled again anyway (an image's attributes, a decided template, an unrolled loop): they go with it
-  const clean = !cx.diagnostics.some((d) => d.severity === 'error' && d.code !== 'SN322');
-  if (cx.constants.size > folds.length || cx.decided.size || (cx.unrolls.size && clean)) return;
-  // else only when the dry run finds a difference (no copy: the page has no image or list for them to change)
-  if (kept) { cx.needsMarkup = true; return; }
+  // with the page compiled again anyway (an image's attributes, a decided template, an unrolled loop), they go with it
+  // on a kept template's entry (`decideFor`, whose walk the dry run must not change), and where one is a row's: the dry
+  // run's copy has a loop as its template, so it cannot tell what a row's constant changes
+  if (kept || folds.some((k) => rowKeys.has(k))) {
+    const clean = !cx.diagnostics.some((d) => d.severity === 'error' && d.code !== 'SN322');
+    if (cx.constants.size > folds.length || cx.decided.size || (cx.unrolls.size && clean)) return;
+    // (else the entry is compiled the usual way)
+    if (kept) { cx.needsMarkup = true; return; }
+  }
+  // else only when the dry run finds a difference, whatever else the page is compiled again for: one that changes
+  // nothing the layout, the images or the minifier read is written after the walk, as on a page with no other reason
+  // to be compiled again, and does not keep B1 from the second pass from its walk (`markupConstants`). No copy: the page
+  // has no image, list or minifier's layout for them to change
   if (cx.dry && dryRun(cx, new Map(folds.map((k) => [k, cx.constants.get(k)!])))) return;
   for (const k of folds) cx.constants.delete(k);
 }

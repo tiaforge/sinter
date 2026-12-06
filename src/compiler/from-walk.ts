@@ -75,6 +75,7 @@ export function fwStart(cx: Compiler, el: P5Element, ctx: Ctx): FwAnchor | null 
     el, kind, elseIf: kind === 'if' && attr(el, 'data-sn-else') !== undefined, ctx, node: null, attrs: el.attrs.map((x) => ({ ...x })),
     snap: kind === 'for' ? null : snapTree(kind === 'choice' ? { nodeName: '#document-fragment', childNodes: [el] } as unknown as P5Parent : (el as P5Template).content), marks: fwMarks(cx),
     d0: cx.diagnostics.length, d1: 0, f0: cx.fns.length, uses: new Map(), added: new Map(), changed: [], used: unused, p0: cx.paints.length,
+    al: [cx.page.aliases?.length ?? 0, 0], of: [], of0: cx.page.objectFields?.size ?? 0,
     ...(kind === 'choice' ? { tag: el.tagName } : {}),
   };
   FW_COUNTING = a.uses;
@@ -90,6 +91,8 @@ export function fwEnd(cx: Compiler, a: FwAnchor) {
   a.added = d.added;
   a.changed = d.changed;
   a.used = a.used.filter((n) => cx.page.resources.get(n)?.used);
+  a.al[1] = cx.page.aliases?.length ?? 0;
+  a.of = [...(cx.page.objectFields ?? [])].slice(a.of0);
   cx.fw!.anchors.push(a);
   cx.fw!.byEl.set(a.el, a);
 }
@@ -272,6 +275,41 @@ export function fromWalkIn(cx: Compiler, next: CompileOptions, dry: boolean): { 
     const o = j < kids.length && isElement(kids[j]!) ? fw.byEl.get(kids[j] as P5Element) ?? null : null;
     return o && o.kind === 'else' ? o : null;
   };
+  /** the parents of the `if`s decided in the templates among `ns`, at any depth (a template's content: the content) */
+  const decidedParents = (ns: P5Node[]): P5Node[] => {
+    const out: P5Node[] = [];
+    const visit = (p: P5Parent) => {
+      for (const c of p.childNodes as P5Node[]) {
+        if (!isElement(c)) continue;
+        if (c.tagName === 'template') {
+          const k = attr(c, 'data-sn-if') !== undefined ? instKey(cx, c) : null;
+          if (k && decided.has(k)) out.push(c.parentNode as P5Node);
+          visit((c as P5Template).content);
+        } else visit(c);
+      }
+    };
+    visit({ nodeName: '#document-fragment', childNodes: ns } as unknown as P5Parent);
+    return out;
+  };
+  /** an element the walk took a class, a style or a display off (as `respaceRows` asks it) */
+  const rootIds = new Map(cx.roots.flatMap((n) => (n.id !== undefined ? [[n.id, n] as const] : [])));
+  const boundEl = (e: P5Element) => { const a = attr(e, 'data-sn'); return a !== undefined && (!/^\d+$/.test(a) || !!rootIds.get(+a)?.b.some((b) => b.k !== 'on' && b.k !== 'model' && b.k !== 'text')); };
+  /** why the `if`s decided in a template that stays may change what the layout, the minifier or the images read there */
+  const stayLayout = (snap: FwSnap): string | null => {
+    for (const e of snap) {
+      const t = e.n as P5Element;
+      if (!isElement(t) || t.tagName !== 'template' || !e.attrs?.some((a) => a.name === 'data-sn-if')) continue;
+      const k = instKey(cx, t);
+      if (!k || !decided.has(k)) continue;
+      const kept = e.content ?? [];
+      if (cx.opts.images && imgs(kept)) return 'an image in a branch decided in a template';
+      // (the minifier's: its parent minified again once the branch is in place, below; one at the template's top is
+      // judged by the box the template is in, which is not walked again)
+      if (minLayout && fw.minified && !isElement(t.parentNode as P5Node)) return 'a layout: white space beside a branch decided at a template\'s top';
+      if (cx.layout) { const why = layoutAround(cx, t, { nodes: kept }); if (why) return `a layout: a branch decided in a template, ${why}`; }
+    }
+    return null;
+  };
   const imgs = (ns: P5Node[]): boolean => ns.some((n) => isElement(n) && (IMG.test(n.tagName) || imgs(n.childNodes as P5Node[]) || (n.tagName === 'template' && imgs((n as P5Template).content.childNodes as P5Node[]))));
   for (const a of fw.anchors) {
     // a page-level `<sn-component use>` the evaluation decided (§22): its candidates, each walked as a recursion point,
@@ -347,9 +385,13 @@ export function fromWalkIn(cx: Compiler, next: CompileOptions, dry: boolean): { 
     if (x.d1 > x.d0 && x.kind === 'for') return no('diagnostics in a rendered loop');
     if (x.d1 > x.d0 && proc?.env.SN_FROM_WALK_DIAGS === '0') return no('diagnostics in a decided branch');
     for (const k of x.changed) if (!FW_CHANGES.has(k)) return no(`a decided branch changes \`${k}\``);
-    for (const k of x.added.keys()) if (FW_REFUSED.has(k)) return no(`a decided branch adds to \`${k}\``);
+    // (actions: numbered by position, walked again in their range where the block adds as many again, below)
+    for (const k of x.added.keys()) if (FW_REFUSED.has(k) && k !== 'actions') return no(`a decided branch adds to \`${k}\``);
     // (a choice's candidate: its markup walked again only where its case is expanded in place)
     if (!x.snap || (x.kind === 'choice' && !ds.some((d) => (d.pick === x.el && !d.rows) || d.left?.includes(x.el)))) continue;
+    // (a template that stays, walked again: only the `if`s decided in it change its markup, each its branch's in place
+    // of its template, which the layout, the minifier and the images read as they read rows spliced there, §25)
+    if (ds.some((d) => d.stay && (d.a === x || d.other === x))) { const why = stayLayout(x.snap); if (why) return no(why); continue; }
     if (cx.layout && x.snap.some((e) => isElement(e.n))) return no('a layout');
     if (cx.opts.images && x.snap.some((e) => isElement(e.n) && IMG.test((e.n as P5Element).tagName))) return no('an image in a decided branch');
   }
@@ -406,6 +448,8 @@ export function fromWalkIn(cx: Compiler, next: CompileOptions, dry: boolean): { 
   cx.foldedFields.length = 0;
   cx.attrSources.length = 0;
   cx.diagnostics.length = cx.walked;
+  // (`twin`, which a dropped walk may have set: as the walks kept set it; the route's walks set it again)
+  if (all.some((x) => x.changed.includes('twin'))) cx.twin = (fw.twins ?? []).some((u) => u === null || !all.some((x) => x.uses === u));
   for (let i = 0; i < uses.length; i++) {
     if (uses[i] === cx.fnUses[i]) continue;
     cx.fnUses[i] = uses[i]!;
@@ -450,8 +494,10 @@ export function fromWalkIn(cx: Compiler, next: CompileOptions, dry: boolean): { 
   // what the dropped walks added to the maps and sets: their keys out, before any block is walked again or spliced, which
   // may add one of them again (a component's file that a dropped candidate's walk added first, and rows a later block
   // renders add too)
+  // (the helpers and namespace members the page's code calls: kept, the page's output lists those its live code calls,
+  // and a walk again may take a prop's code its first walk compiled, without compiling it again)
   for (const x of all) for (const [k] of x.added) {
-    if (FW_OWN.has(k)) continue;
+    if (FW_OWN.has(k) || k === 'page.usedNs' || k === 'page.usedHelpers') continue;
     const o = fwField(cx, k);
     if (o instanceof Map || o instanceof Set) for (const key of keysOf.get(k)?.get(x) ?? []) { if (k === 'defs') dropped.set(key as string, cx.defs.get(key as string)?.tid); o.delete(key); }
   }
@@ -462,9 +508,20 @@ export function fromWalkIn(cx: Compiler, next: CompileOptions, dry: boolean): { 
     const dAt = Math.min(...xs.map((x) => x.d0));
     for (const x of [...xs].sort((p, q) => q.d0 - p.d0)) if (x.d1 > x.d0) { cx.diagnostics.splice(x.d0, x.d1 - x.d0); cx.walked -= x.d1 - x.d0; }
     const dLen = cx.diagnostics.length;
+    // (the actions its walks added, one range: it and those after it set aside, the walk below adding the block's in
+    // its place, numbered as they were, the others put back after them; the blocks go last first, so those before stay)
+    const acts = xs.flatMap((x) => { const r = x.added.get('actions'); return r ? [r] : []; });
+    const A0 = acts.length ? Math.min(...acts.map((r) => r[0])) : 0, want = acts.reduce((n, r) => n + r[1] - r[0], 0);
+    if (acts.length && Math.max(...acts.map((r) => r[1])) - A0 !== want) return no('a block\'s actions apart', true);
+    if (acts.length && cx.placedUnit) touch(cx, cx.actions);
+    const held = acts.length ? cx.actions.splice(A0) : null;
+    // (the page info's aliases and object fields its walks added: out; what the walk below adds goes where they were)
+    const al = cx.page.aliases, alAt = Math.min(...xs.map((x) => x.al[0]));
+    if (al) { touch(cx, al); for (const x of [...xs].sort((p, q) => q.al[0] - p.al[0])) al.splice(x.al[0], x.al[1] - x.al[0]); }
+    if (cx.page.objectFields) { touch(cx, cx.page.objectFields); for (const x of xs) for (const k of x.of) cx.page.objectFields.delete(k); }
     // (a list's range; a map's or a set's keys went before the first block, above)
     for (const x of [...xs].reverse()) for (const [k, add] of x.added) {
-      if (FW_OWN.has(k)) continue;
+      if (FW_OWN.has(k) || k === 'actions') continue;
       const o = fwField(cx, k);
       if (Array.isArray(o)) { const [s0, s1] = add as [number, number]; o.splice(s0, s1 - s0); }
     }
@@ -510,8 +567,13 @@ export function fromWalkIn(cx: Compiler, next: CompileOptions, dry: boolean): { 
       if (kept) (kept.el as P5Template).content.childNodes = [];
       // the branches decided in it, as the second pass's expansion decides them
       const box = { nodeName: '#document-fragment', childNodes: nodes } as unknown as P5Parent;
+      // (a template that stays: the parents of the `if`s decided in it, whose white space the minifier judges again)
+      const around = d.stay && minLayout && fw.minified ? decidedParents(nodes) : [];
+      if (around.some((e) => !isElement(e))) return no('a layout: white space beside a branch decided at a template\'s top', true);
+      if (around.length) for (let e: P5Node | null = P as P5Node; e && isElement(e); e = (e as P5Element).parentNode as P5Node | null) if (boundEl(e as P5Element)) return no('a layout: white space beside a branch decided in a template, a bound element around it', true);
       for (const n of nodes) (n as { parentNode: P5Parent }).parentNode = box;
       const got = collectApplied(() => expandConstants(cx, box, '', false));
+      if (around.length) reminifyRows(cx, [...new Set(around)]);
       // (a choice's case expanded in place: as an instance, whose own decisions the expansion applies with its key)
       // (an `if` decided in a template that stays, which the second pass decides there too)
       for (const k of got) { applied(k); if (k !== 'if:page' && k !== 'if:template' && k !== 'loop rendered' && !(d.pick && (k === 'choice inlined:page' || k.endsWith(':instance')))) return no(`${k} in a decided branch`, true); }
@@ -553,7 +615,7 @@ export function fromWalkIn(cx: Compiler, next: CompileOptions, dry: boolean): { 
     let from = -1, to = -1;
     for (let k = 0; k < kids.length; k++) if (here.has(kids[k]!)) { if (from < 0) from = k; to = k + 1; }
     if (from < 0) from = to = 0;
-    const lens = fwMarks(cx), al0 = cx.page.aliases?.length ?? 0, of0 = cx.page.objectFields?.size ?? 0;
+    const lens = fwMarks(cx), al0 = cx.page.aliases?.length ?? 0;
     // (a list whose length starts at the block's base: what the walk reads of it is its length, and it pushes)
     const base = FW_BASE + bi * FW_SPAN, made: NodeDef[] = [];
     const list = { push: (...n: NodeDef[]) => made.push(...n), get length() { return base + made.length; } } as unknown as NodeDef[];
@@ -562,8 +624,8 @@ export function fromWalkIn(cx: Compiler, next: CompileOptions, dry: boolean): { 
     // bindings, below; what else they finish (sources, write-through targets, tree fills, aliases), refused
     const tail = fwDelta(cx, lens).added;
     for (const k of FW_TAIL) if (tail.has(k)) return no(`a block walked again adds to \`${k}\` (the walk's last steps)`, true);
-    // (the page info's, made when first needed)
-    if ((cx.page.aliases?.length ?? 0) > al0 || (cx.page.objectFields?.size ?? 0) > of0) return no('a block walked again adds to `page.aliases` (the walk\'s last steps)', true);
+    // (the page info's aliases, made when first needed: where its first walks added theirs)
+    if ((cx.page.aliases?.length ?? 0) > al0 && alAt < al0) { const tail = cx.page.aliases!.splice(al0); cx.page.aliases!.splice(alAt, 0, ...tail); }
     const cg = tail.get('choiceGroups'), dr = tail.get('defRoots');
     if (cg) newGroups.push(...cx.choiceGroups.slice(cg[0], cg[1]));
     if (dr) newRoots.push(...[...cx.defRoots].slice(dr[0], dr[1]));
@@ -572,11 +634,16 @@ export function fromWalkIn(cx: Compiler, next: CompileOptions, dry: boolean): { 
     for (let f = 0; f < fs.length; f++) {
       if (fs[f]!.t !== 0) continue;
       const k = fs[f]!.k, o = fwField(cx, k) as unknown[], n1 = lens[f] as number;
-      if (o.length <= n1 || FW_OWN.has(k)) continue;
+      if (o.length <= n1 || FW_OWN.has(k) || k === 'actions') continue;
       const at = d.a.marks[f] as number;
       if (at >= n1) continue;
       const tail = o.splice(n1);
       o.splice(at, 0, ...tail);
+    }
+    // (its actions: as many as its first walks added, where they were; else they would be numbered otherwise)
+    if (held) {
+      if (cx.actions.length - A0 !== want) return no('a block walked again adds other actions', true);
+      cx.actions.push(...held.slice(want));
     }
     // (what its expansion and its walk reported: where the dropped walks' diagnostics were)
     if (cx.diagnostics.length > dLen) { const got = cx.diagnostics.splice(dLen); cx.diagnostics.splice(dAt, 0, ...got); cx.walked += got.length; }
