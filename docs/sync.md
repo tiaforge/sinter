@@ -201,8 +201,11 @@ reads `'connecting'` until it is shown. A custom transport sets it through `onSt
   error sinter calls the `sessionProbe` URL from the config module through the request layer: 2xx
   reconnects, 401 follows the normal login redirect, a network error waits and probes again.
   Offline is never treated as logged out.
-- **Backoff** starts at 1 s, doubles up to 30 s with jitter, and resets after a successful
-  reconnect.
+- **Backoff.** A connection that has been open for 10 s or more reconnects at once when it drops.
+  A connection that fails before it opens, or drops sooner, waits before the next probe: 1 s,
+  doubling up to 30 s with jitter. The backoff goes back to 1 s once a connection has stayed
+  open for 10 s. A stream endpoint that keeps failing while the probe succeeds, or a server
+  that accepts and closes at once, is retried at that pace, not in a loop.
 - **Missed events are caught up.** After a reconnect, every resource fed by that stream is
   reloaded once, because events sent while disconnected are lost.
 - **Back/forward cache.** The connection closes on `pagehide` and reopens on `pageshow`, so an open

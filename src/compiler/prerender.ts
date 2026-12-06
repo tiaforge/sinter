@@ -10,7 +10,7 @@ import { schemesOf, $k } from '../runtime/security.js';
 import { deepFreeze, plainData, cloneArg, frozenPlain, pickFields, frozenCopy, DEEP_FROZEN, frozenData } from './plain-data.js';
 import { failsFirst } from './expr-queries.js';
 import { unitTable } from './units.js';
-import { caseCode } from './code-text.js';
+import { caseCode, NAME_START } from './code-text.js';
 import { nsLocal, foldsInto } from './expr.js';
 import { contentNs, pageLocale, axisEntryOf } from './declarations.js';
 import { date, isCalendarDate, bytes, number } from '../runtime/helpers.js';
@@ -239,7 +239,7 @@ export function prerender(cx: Compiler, decideOnly = false) {
   if (collecting(cx) && rowFnOn()) {
     const names = [...params.keys()], values = [...params.values()];
     const impure = names.filter((n) => !PURE_NAMES.has(n) && /^[\w$]+$/.test(n));
-    const re = new RegExp(`${impure.length ? `(?<![\\w$.])(?:${impure.map((n) => n.replace(/\$/g, '\\$')).join('|')})(?![\\w$])|` : ''}\\$\\.\\$z(?![\\w$])`);
+    const re = new RegExp(`${impure.length ? `${NAME_START}(?:${impure.map((n) => n.replace(/\$/g, '\\$')).join('|')})(?![\\w$])|` : ''}\\$\\.\\$z(?![\\w$])`);
     // (a name that is not an identifier: every code a call of its own)
     const odd = names.some((n) => !/^[\w$]+$/.test(n));
     rowFns = { names: names.join(','), pure: (code) => !odd && !re.test(code), make: (L, parts) => rowProgram(names, values, L, parts), audit: proc?.env.SN_ROW_FN_AUDIT === '1' };

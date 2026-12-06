@@ -4,7 +4,7 @@ import { ownLang } from './declarations.js';
 import { urlArrays } from './finish.js';
 import { settingsOf, loadsLate, preloaded } from './bindings.js';
 import { nsLocal } from './expr.js';
-import { memberNames, namesIn } from './code-text.js';
+import { BUILTIN_CALL, memberNames, namesIn } from './code-text.js';
 import { firstParams } from '../runtime/pages.js';
 import { fieldsOnly } from './expr-queries.js';
 import { parseExpression } from './parse.js';
@@ -25,7 +25,7 @@ import { EARLY_FORMATTERS, startOf, strs, isContentNsModule, type Compiler } fro
  */
 export function earlyParts(cx: Compiler): EarlyParts | null {
   const userHelpers = new Set(cx.opts.helpers.names);
-  const BUILTIN = /(?<![\w$.])(date|relative|number|bytes)\(/g;
+  const BUILTIN = BUILTIN_CALL();
   // for requests: no formatter (their URLs and `when`s stay as before)
   const builtin = (code: string) => [...code.matchAll(BUILTIN)].some((m) => !userHelpers.has(m[1]!));
   // for bindings and state fields: the formatters the early file carries (EARLY_FORMATTERS) give the text the page module
@@ -540,7 +540,7 @@ export function earlyParts(cx: Compiler): EarlyParts | null {
 export function predictable(cx: Compiler): Map<string, ResourceDef> {
   const out = new Map<string, ResourceDef>();
   const userHelpers = new Set(cx.opts.helpers.names);
-  const builtin = (code: string) => [...code.matchAll(/(?<![\w$.])(date|relative|number|bytes)\(/g)].some((m) => !userHelpers.has(m[1]!));
+  const builtin = (code: string) => [...code.matchAll(BUILTIN_CALL())].some((m) => !userHelpers.has(m[1]!));
   for (const def of cx.resources) {
     if (def.call || def.each || def.data != null || cx.embedded.has(def.name)) continue;
     // its URL and its `when` (and the page it starts at) over what the early file knows: then its load starts at mount
@@ -571,7 +571,7 @@ export function firstPrefetch(cx: Compiler): NonNullable<CompiledParts['firstPre
  */
 export function prefetchParts(cx: Compiler): PrefetchParts | null {
   const userHelpers = new Set(cx.opts.helpers.names);
-  const BUILTIN = /(?<![\w$.])(date|relative|number|bytes)\(/g;
+  const BUILTIN = BUILTIN_CALL();
   const builtin = (code: string) => [...code.matchAll(BUILTIN)].some((m) => !userHelpers.has(m[1]!));
   const messages = Object.entries(cx.opts.helpers.namespaces).filter(([, v]) => isContentNsModule(v.module)).map(([k]) => k);
   const fns: string[] = [], index = new Map<string, number>();

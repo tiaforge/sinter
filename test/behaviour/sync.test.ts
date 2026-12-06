@@ -144,6 +144,105 @@ test('pagehide closes the stream; pageshow probes and reconnects', async () => {
   expect(stream.connected).toBe(true);
 });
 
+/** a stream whose connects open (`ok`), fail before opening (`fail`) or open and close at once (`flap`), counted */
+function flakyStream() {
+  let mode: 'ok' | 'fail' | 'flap' = 'ok', connected = false, drop: (() => void) | null = null;
+  const s = {
+    connects: 0,
+    set mode(m: 'ok' | 'fail' | 'flap') { mode = m; },
+    get connected() { return connected; },
+    emit() {},
+    drop() { if (connected) { connected = false; drop?.(); } },
+    transport: () => ({
+      connect(_u: string, _ev: unknown, st: (s: 'open' | 'error') => void) {
+        s.connects++;
+        drop = () => st('error');
+        if (mode === 'fail') queueMicrotask(() => st('error'));
+        else queueMicrotask(() => {
+          connected = true;
+          st('open');
+          if (mode === 'flap') queueMicrotask(() => { connected = false; st('error'); });
+        });
+      },
+      close() { connected = false; drop = null; },
+    }),
+  };
+  return s;
+}
+
+/** how many connects a minute of the clock makes, a second at a time */
+async function minute(s: { connects: number }, advance: (ms: number) => Promise<void>, settle: () => Promise<void>) {
+  const before = s.connects;
+  for (let i = 0; i < 60; i++) { await advance(1000); await settle(); }
+  return s.connects - before;
+}
+
+test('a stream that fails while the probe succeeds backs off: no probe-and-reconnect loop', async () => {
+  configure({ sessionProbe: '/api/user' });
+  const requests = mockRequests({ 'GET /api/contacts': { contacts: [] }, 'GET /api/user': { id: 'me' } });
+  const stream = flakyStream();
+  const { settle, advance } = await render(PAGE, { requests, streams: { '/api/events/stream': stream as any } });
+  await settle();
+  expect(stream.connects).toBe(1);
+  // the stream endpoint breaks (a proxy's 502) while the session is fine
+  stream.mode = 'fail';
+  stream.drop();
+  await settle();
+  // the drop of a working connection reconnects at once; that connect fails, and the next waits
+  expect(stream.connects).toBe(2);
+  // waits of 1, 2, 4, 8, 16 and 30 s (±25%): a handful of tries in a minute, each after a probe
+  const tries = await minute(stream, advance, settle);
+  expect(tries).toBeGreaterThanOrEqual(4);
+  expect(tries).toBeLessThanOrEqual(7);
+  expect(requests.calls.filter((c) => c.path === '/api/user').length).toBe(stream.connects - 1);
+  // the endpoint recovers: the next try connects, and stays
+  stream.mode = 'ok';
+  await advance(31_000);
+  await settle();
+  expect(stream.connected).toBe(true);
+});
+
+test('a server that accepts and closes at once backs off too, with or without the probe', async () => {
+  for (const probe of ['/api/user', null]) {
+    configure({ sessionProbe: probe });
+    const requests = mockRequests({ 'GET /api/contacts': { contacts: [] }, 'GET /api/user': { id: 'me' } });
+    const stream = flakyStream();
+    const { settle, advance, app } = await render(PAGE, { requests, streams: { '/api/events/stream': stream as any } });
+    await settle();
+    stream.mode = 'flap';
+    stream.drop();
+    await settle();
+    const tries = await minute(stream, advance, settle);
+    expect(tries).toBeGreaterThanOrEqual(4);
+    expect(tries).toBeLessThanOrEqual(7);
+    app.destroy();
+  }
+});
+
+test('a connection that stayed open reconnects at once again when it drops, its backoff back at 1 s', async () => {
+  configure({ sessionProbe: '/api/user' });
+  const requests = mockRequests({ 'GET /api/contacts': { contacts: [] }, 'GET /api/user': { id: 'me' } });
+  const stream = flakyStream();
+  const { settle, advance } = await render(PAGE, { requests, streams: { '/api/events/stream': stream as any } });
+  await settle();
+  // a few quick failures grow the backoff
+  stream.mode = 'fail';
+  stream.drop();
+  await settle();
+  await minute(stream, advance, settle);
+  stream.mode = 'ok';
+  await advance(31_000);
+  await settle();
+  expect(stream.connected).toBe(true);
+  // open long enough to count as working
+  await advance(10_000);
+  const before = stream.connects;
+  stream.drop();
+  await settle();
+  expect(stream.connects).toBe(before + 1);
+  expect(stream.connected).toBe(true);
+});
+
 test('optimistic layers: overlapping actions and server events mid-flight', async () => {
   const requests = mockRequests({
     'GET /api/m': { m: [{ id: 1, read: false, flagged: false, subject: 'hi' }] },

@@ -26,13 +26,22 @@ export function stateReaders(fns: readonly string[]): Map<string, Set<string>> {
 }
 
 /**
- * Whether `code` names an identifier, as `(?<![\w$.])name(?![\w$])` finds it: a run of `[\w$]` not after a `.` (a
- * member's property is not the helper). The `names` to be asked are looked for in one pass, one pattern of them all
+ * What comes before a name that the code uses, as a pattern: not more of an identifier, and not a `.` that makes it a
+ * member's property (`x.pick`, `x?.pick`). A spread's `...` is not a member access: `[...pick(x)]` calls `pick`.
+ */
+export const NAME_START = String.raw`(?<![\w$])(?<!(?<!\.)\.)`;
+
+/** a call of a built-in formatter (`date(`, `number(`, …), by `NAME_START`: its name is in group 1 */
+export const BUILTIN_CALL = () => new RegExp(String.raw`${NAME_START}(date|relative|number|bytes)\(`, 'g');
+
+/**
+ * Whether `code` names an identifier, as `NAME_START` + `name(?![\w$])` finds it: a run of `[\w$]` not after more of
+ * one or a member's `.` (a member's property is not the helper). The `names` to be asked are looked for in one pass, one pattern of them all
  * (a match is a whole run, so it is the one name equal to it), where a pattern per name was a pass per name; a name
  * asked that is not among them, or not such a run, is tested as its own pattern.
  */
 export function namesIn(code: string, names: Iterable<string>): (name: string) => boolean {
-  const pattern = (n: string) => `(?<![\\w$.])${n.replace(/\$/g, '\\$')}(?![\\w$])`;
+  const pattern = (n: string) => `${NAME_START}${n.replace(/\$/g, '\\$')}(?![\\w$])`;
   const asked = new Set([...names].filter((n) => /^[\w$]+$/.test(n))), found = new Set<string>();
   if (asked.size) for (const m of code.matchAll(new RegExp(pattern(`(?:${[...asked].join('|')})`), 'g'))) found.add(m[0]);
   return (name) => (asked.has(name) ? found.has(name) : new RegExp(pattern(name)).test(code));
