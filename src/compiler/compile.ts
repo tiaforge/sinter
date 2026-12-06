@@ -10,46 +10,44 @@ import { shows } from './status-eval.js';
 import { LINK_FIELDS, UNIT_NUMBERING } from './link.js';
 import { holdUnit, holdWhole, placeUnits, touch, unitFallback, units2On, unitsOn, type BuildUnit, type UnitStore } from './units.js';
 import { parseDocument } from './head.js';
-import { prune, resourceReads } from './embed-reads.js';
 import * as parse5 from 'parse5';
 import { freeRefs, parseExpression } from './parse.js';
 import type { DefaultTreeAdapterMap } from 'parse5';
-import { type Code, type Diagnostic } from './diagnostics.js';
+import { type Diagnostic } from './diagnostics.js';
 import { type AliasSite, nsLocal, type ComponentScope, type ExprResult, type LetEntry, type PageInfo, type Read, type Scope } from './expr.js';
 import { type InlineScript, LIBRARY_LAYER, rootCss, type Member } from './components.js';
 import type * as acorn from 'acorn';
 import { ATTRIBUTES, ELEMENTS } from './vocabulary.js';
 import { checkUnitWithParts, type CheckPartRef, type CheckUnit } from './check-unit.js';
-import { signInWire, type ApiDef } from './apis.js';
+import { type ApiDef } from './apis.js';
 import { deref, type Auth, properties, walk } from './openapi.js';
 import { mapFns, templatesOf, type ActionDef, type ApplyDef, type Binding, type EarlyIR, type IR, type NodeDef, type Paginate, type PathRef, type ResourceDef, type SyncDef, type TemplateDef, type UrlTemplate } from '../ir.js';
-import { firstParams, pageParams } from '../runtime/pages.js';
+import { firstParams } from '../runtime/pages.js';
 import { eachPath } from '../paths.js';
-import { inLanguage, inPoint } from '../locales.js';
 
 /** the built-in messages' module, and a content namespace's (as compiler/index.ts names them) */
 export const isContentNsModule = (m: string) => m.startsWith('sinter:content/');
-import { pagePaths } from '../page-paths.js';
 import { proc } from './proc.js';
-import { isElement, attr, findHead, setAttr, detach, findBody, hasBase, type P5Element, type P5Node, type P5Template, type P5Parent } from './dom.js';
+import { isElement, attr, findHead, setAttr, detach, hasBase, type P5Element, type P5Node, type P5Template, type P5Parent } from './dom.js';
 import { basename, dirname, resolvePath } from './file-paths.js';
-import { preconnects, localSignIn, requestUrl } from './url-code.js';
-import { condOf, fieldsOnly, failsFirst, reads, literalLang, samePage, type HrefPrefix } from './expr-queries.js';
-import { readsParam, URL_READ, memberNames, namesIn, stateReaders, bodyOf, makeCode, findCode } from './code-text.js';
-import { jsLiteral, pickFields } from './plain-data.js';
+import { requestUrl } from './url-code.js';
+import { fieldsOnly, failsFirst, reads, literalLang, type HrefPrefix } from './expr-queries.js';
+import { memberNames, namesIn, bodyOf, makeCode, findCode } from './code-text.js';
+import { jsLiteral } from './plain-data.js';
 import { type ConstantWrite } from './first-paint.js';
 import { type RowRec, type RowLayout } from './row-program.js';
-import type { CompileLibrary, CompiledParts, CompileOptions, PageHead, RuntimeReason, EmbedSlot, EarlyParts, PrefetchParts } from './types.js';
+import type { CompileLibrary, CompiledParts, CompileOptions, PageHead, EarlyParts, PrefetchParts } from './types.js';
 import { passAuditing, renderOn, imageConstants, unitShift, UNIT_SHARED } from './passes.js';
 import { report, tag, swapScripts, loadEffects, lineColOf, pageSpec, valueOffset } from './positions.js';
 import { componentFile, rootRel } from './component-files.js';
-import { isLayoutFile, mergeLayout, expandComponents, emptyStates, strayAndRepeated, accessible, canonical, checkHead, coexistingIds, componentIds, duplicateIds, rootMarked, fillStays } from './expand.js';
+import { isLayoutFile, mergeLayout, expandComponents, emptyStates, strayAndRepeated, accessible, canonical, checkHead, coexistingIds, componentIds, duplicateIds, rootMarked } from './expand.js';
 import { slotsPlaced, finishTreeFills, defRootBindings, finishChoices, touchMark } from './instances.js';
-import { pathPatterns, declare, newTemplate, walkChildren, resolveSources, runTargets, runCycles, devBinding, sourcesOf, urlFn, repeatCalls, locOf, inline } from './walk.js';
-import { settingsOf, preloaded, loadsLate, unsizedFix, unembedded, signedOut, preloadLinks } from './bindings.js';
+import { pathPatterns, declare, newTemplate, walkChildren, resolveSources, runTargets, runCycles, devBinding, sourcesOf, urlFn, repeatCalls, inline } from './walk.js';
+import { settingsOf, preloaded, loadsLate, unsizedFix } from './bindings.js';
 import { pagesOf, pageLocale, fileUses, ownLang, contentNs } from './declarations.js';
-import { collecting, prerender, embedFolded, dropFiles, foldScriptsOut, collectConstants, constantSources, fileConstant, placeFolded, helperCalls, headStart } from './prerender.js';
+import { collecting, prerender, embedFolded, dropFiles, foldScriptsOut, collectConstants, constantSources, fileConstant, placeFolded, helperCalls } from './prerender.js';
 import { expandConstants, siteKey, prefold, minify, snapshot, layoutOptions, layoutAnswers, spaceAnswers, imageContext, instKey, choiceKey, renderedHere, layoutAround, inheritSlot, respaceRows, prefoldRows, imagesInRows, prefoldsOutside } from './second-pass.js';
+import { fileScripts, declareLayers, addPlaceholders, placeholders, markLowPriority, dropConstants, anchors, shareTemplates, signedInGuard, placeTemplates, fixedDeps, runtimeReasons, linkStyles, injectScript, urlArrays, checkUrlArrays, checkListWrites, urlReads, ownPaths, checkDroppedQuery, seesSameLink, fileJson, embedSlots, keptOf } from './finish.js';
 
 /** the compiler's IR holds paths as strings (the page module's holds node ids) */
 export const strs = (x: PathRef[] | undefined) => (x ?? []) as string[];
@@ -852,7 +850,7 @@ export class Compiler {
   /** the `<template>` of each `if`, `for`, `else` and recursion point node, which `anchors()` turns into a pair of comments */
   readonly anchorEls: Map<NodeDef, P5Element> = new Map();
   /** each anchor node's start comment, once `anchors()` placed it */
-  private readonly anchorStart = new Map<NodeDef, P5Node>();
+  readonly anchorStart: Map<NodeDef, P5Node> = new Map();
   /** the head templates `anchors()` made, by template id, placed by `placeTemplates()` */
   readonly headTemplates: Map<number, P5Template> = new Map();
   readonly defs = new Map<string, { tid: number; id: string; use: Use } | null>();
@@ -887,7 +885,7 @@ export class Compiler {
   readonly waits: Array<{ file: string; line: number; col: number; what: string; widths: string }> = [];
   private spaceN = 0;
   /** the static placeholders and their nodes, given ids after the walk (`placeholders`) */
-  private readonly pendingSpace: Array<{ el: P5Element; node: NodeDef }> = [];
+  readonly pendingSpace: Array<{ el: P5Element; node: NodeDef }> = [];
   /** the placeholders the walk inserted, settled after it (`settleSpace`) */
   private readonly spaces: Array<{ list: P5Element; names: string[]; k: string; space: Reserved; note: (why: string) => void; ph?: P5Element; node?: NodeDef; tpl?: P5Element }> = [];
   /** origins of resources that could be requested early but are not listed in `origins` */
@@ -977,15 +975,6 @@ export class Compiler {
   readonly permanentNames: string[] = [];
   /** how many kept elements the walk is inside (a kept element in another is SN346) */
   keptDepth = 0;
-  /** with swaps on, whether `n` is a kept element or inside one */
-  inKept(n: P5Node): boolean {
-    return this.keptOf(n) !== undefined;
-  }
-  /** with swaps on, the name of the kept element `n` is or is in */
-  keptOf(n: P5Node): string | undefined {
-    if (!this.opts.swap) return;
-    for (let p: P5Node | null = n; p; p = (p as P5Element).parentNode as P5Node | null) if (this.permanentEls.includes(p as P5Element)) return this.permanentNames[this.permanentEls.indexOf(p as P5Element)];
-  }
   /** each kept element's next id once its walk is done (its placeholders are numbered after the walk, in its range) */
   readonly keptNext = new Map<string, number>();
   /** the kept elements that bind (their ids from their range), and where each kept element was written */
@@ -1001,97 +990,10 @@ export class Compiler {
   /** links and what the build can see of where they go (static `href`s, the literal starts of bound ones); elements whose `href` is bound */
   readonly hrefs: Array<{ el: P5Element; prefixes: HrefPrefix[]; literal: boolean; query?: string[]; src?: string }> = [];
   readonly boundHrefs: Set<P5Element> = new Set();
-  /**
-   * Same-page links (query-links.ts): the query parameters the page reads, from the IR's dependencies
-   * (`$url.<name>`); null when it reads `$url` whole or by a computed name, or has none.
-   */
-  urlReads(ir: IR, patterns: string[]): string[] | null {
-    const fromPath = new Set(patterns.flatMap((p) => p.split('/').filter((x) => x[0] === ':').map((x) => x.slice(1))));
-    const names = new Set<string>();
-    let whole = false;
-    eachPath(ir, (p) => {
-      if (typeof p !== 'string' || (p !== '$url' && !p.startsWith('$url.'))) return;
-      const n = p.slice(5).split('.')[0] ?? '';
-      // `$url`, `$url[k]` (`*`) and the like: every parameter may be read
-      if (p === '$url' || /^[*#~{]/.test(n)) whole = true;
-      else names.add(n);
-    }, () => {});
-    const query = [...names].filter((n) => !fromPath.has(n));
-    return whole || !query.length ? null : [...names].sort();
-  }
-  /**
-   * The URLs the page is served at, and the forms of them the source may link to: `pagePaths`
-   * (`/about/`, `/about`, `/`, `/index.html`, `data-sn-path` patterns) and the page's file (`/about.html`).
-   */
-  ownPaths(patterns: string[]): string[] {
-    const rel = this.opts.file.slice(this.opts.root.length).replace(/^\/+/, ''), base = this.opts.base ?? '/';
-    return [...new Set([...pagePaths(rel, base, patterns), ...(patterns.length ? [] : [(base.replace(/\/*$/, '/')) + rel])])];
-  }
-  /** Whether a link the build can see goes to the page itself: a static `href` resolved against the page's file, or a bound one by its start. */
-  seesSameLink(paths: string[]): boolean {
-    const rel = this.opts.file.slice(this.opts.root.length).replace(/^\/+/, ''), here = 'http://x' + (this.opts.base ?? '/').replace(/\/*$/, '/') + rel;
-    return this.hrefs.some((h) => h.prefixes.some((p) => {
-      // a static relative `href` (`about.html?q=1`, `./?q=1`): resolved as the browser would, from the page's file
-      if (h.literal && p.s && !/^([a-z][a-z0-9+.-]*:|\/|\?|#)/i.test(p.s)) {
-        try { const u = new URL(p.s, here); return samePage({ s: u.pathname + (u.search || '?'), whole: true }, paths); } catch { return false; }
-      }
-      return samePage(p, paths);
-    }));
-  }
-  /**
-   * SN519: a pager link (a query-only `href` that sets a `model` (paginate) parameter: static, or a `data-sn-href`
-   * template, whose parameter names are literal) that drops query parameters the page reads. A filter or tab
-   * link that drops the page is how a list starts at page 1; a static `href` beside a bound one is its fallback.
-   */
-  checkDroppedQuery(reads: string[], patterns: string[]): void {
-    const models = new Set(this.pageModels.map((m) => m.name));
-    const fromPath = new Set(patterns.flatMap((p) => p.split('/').filter((x) => x[0] === ':').map((x) => x.slice(1))));
-    const query = reads.filter((n) => !fromPath.has(n) && !models.has(n));
-    for (const h of this.hrefs) {
-      const v = h.prefixes[0]?.s;
-      if (!h.query && (!h.literal || v?.[0] !== '?' || this.boundHrefs.has(h.el))) continue;
-      const has = new Set(h.query ?? new URLSearchParams(v!.slice(1).split('#')[0]).keys());
-      const model = [...has].find((n) => models.has(n));
-      if (model === undefined) continue;
-      const dropped = query.filter((n) => !has.has(n));
-      const name = h.query ? 'data-sn-href' : 'href', shown = h.src ?? v;
-      if (dropped.length) report(this, h.el, name, 'SN519', `\`${shown}\` keeps only its own query: ${dropped.map((n) => `\`${n}\``).join(', ')}, which this page reads, ${dropped.length > 1 ? 'are' : 'is'} dropped when it is followed`, 0,
-        `keep ${dropped.length > 1 ? 'them' : 'it'} in the link's template (\`data-sn-href="?${dropped.map((n) => `${n}={$url.${n}}&`).join('')}${model}={n}"\`: a parameter that is not set is left out), or leave ${dropped.length > 1 ? 'them' : 'it'} out on purpose`);
-    }
-  }
   /** `model` (paginate) parameters: one is never a list */
   readonly pageModels: Array<{ name: string; report: (msg: string) => void }> = [];
-  /**
-   * The checks that need every array parameter: one bound as a list and as one value (SN210), a list
-   * written to a parameter that is not one (SN210), a list tested as a condition (SN211).
-   */
-  checkUrlArrays(arrays: Set<string>) {
-    // a write to an array parameter goes through `$l` (location.ts), decided here: the runtime keeps no
-    // list of them for writes. Same length as `$u`, so source maps still line up.
-    if (arrays.size) this.fns.forEach((f, i) => {
-      if (f.includes('$.$u(')) for (const n of arrays) f = f.split(`$.$u(${JSON.stringify(n)}, `).join(`$.$l(${JSON.stringify(n)}, `);
-      this.fns[i] = f;
-    });
-    for (const p of this.pageModels) if (arrays.has(p.name)) p.report(`\`model\` (paginate) takes a URL parameter that is one value; \`$url.${p.name}\` is a list (a \`<select multiple>\` or a checkbox with a \`value\` binds it)`);
-    for (const b of this.urlBinds) if (!b.array && arrays.has(b.name)) b.report(`\`$url.${b.name}\` is a list elsewhere on the page (a \`<select multiple>\` or a checkbox with a \`value\`), and one value here; bind it as a list everywhere`);
-    for (const w of this.page.urlWrites ?? []) {
-      if (w.list && !arrays.has(w.name)) w.report('SN210', `\`$url.${w.name}\` is one value (no \`<select multiple>\` or checkbox with a \`value\` binds it), and a list is written to it; write one value`);
-      if (w.test && arrays.has(w.name)) w.report('SN211', `\`$url.${w.name}\` is a list and always truthy; use \`$url.${w.name}.length\``);
-    }
-  }
   /** resources without `key` typed as a list (`type="Comment[]"`, an OpenAPI list), with what says so */
   readonly listTyped = new Map<string, string>();
-  /** SN542: `upsert`, `patch` or `remove` of a resource without `key` that holds a list changes the whole list */
-  checkListWrites() {
-    const what: Record<string, string> = { upsert: 'replaces the whole list with the item', merge: 'merges the fields into the list', remove: 'sets the whole list to `null`' };
-    for (const w of this.page.listWrites ?? []) {
-      const why = this.listTyped.get(w.name);
-      if (why) w.report('SN542', `\`${w.fn}\` on \`${w.name}\` ${what[w.fn] ?? 'changes the whole list'}: resource \`${w.name}\` has no \`key\`, and ${why}`,
-        'add `key` with the field that identifies an item, such as `key="id"`; to replace the list, reload it with `refresh()`');
-    }
-  }
-  /** the page's array parameters (`IR.urlArrays`), sorted */
-  urlArrays(): string[] { return [...new Set(this.urlBinds.filter((b) => b.array).map((b) => b.name))].sort(); }
   /** bindings `prerender()` wrote into the HTML as constants: the early chunk leaves them out */
   readonly painted = new Set<Binding>();
   /** what `prerender()` wrote for each binding it wrote into the HTML or a template's markup */
@@ -1352,10 +1254,10 @@ export class Compiler {
       const r = this.resources.find((x) => x.name === name);
       if (r) r.data = id;
     }
-    this.fileScripts(doc);
-    this.declareLayers(doc);
-    if (this.opts.embed) this.addPlaceholders(doc);
-    this.placeholders();
+    fileScripts(this, doc);
+    declareLayers(this, doc);
+    if (this.opts.embed) addPlaceholders(this, doc);
+    placeholders(this);
     // read by what the second pass decided and took out (a branch, a list with no entries): read
     let folded: Set<string> | undefined;
     for (const n of this.renderedReads) { const info = this.page.resources.get(n); if (info) info.used = true; }
@@ -1384,7 +1286,7 @@ export class Compiler {
       }
     }
     for (const el of this.remove) detach(el);
-    this.markLowPriority();
+    markLowPriority(this);
     this.walked = this.diagnostics.length;
     return (this.walk = { doc, images, paths });
   }
@@ -1499,7 +1401,7 @@ export class Compiler {
   /** `finishPage`'s first steps: what the page writes and decides at build time (`prerender`) */
   settle() {
     this.buildOnlyInIfs();
-    if (this.opts.prerender) { prerender(this); embedFolded(this); this.dropConstants(); dropFiles(this); foldScriptsOut(this); if (collecting(this)) collectConstants(this); }
+    if (this.opts.prerender) { prerender(this); embedFolded(this); dropConstants(this); dropFiles(this); foldScriptsOut(this); if (collecting(this)) collectConstants(this); }
   }
 
   /** B1: `settle`'s evaluation, deciding only (`prerender(true)`), as `decideFor` evaluates a kept template's entry */
@@ -1570,12 +1472,12 @@ export class Compiler {
     // page's; compiled again without it, `compileTwice`)
     if (this.placedUnit?.finished && this.placedUnit.names.some((n) => !this.defsAsked.has(n))) this.unitStale ??= 'a definition of its unit it does not compile';
     if (!settled) this.settle();
-    this.anchors();
+    anchors(this);
     // (before the early file and the head templates: both number the templates that are left)
-    if (this.opts.prerender && !this.opts.dev) this.shareTemplates();
-    this.guard = this.signedInGuard();
+    if (this.opts.prerender && !this.opts.dev) shareTemplates(this);
+    this.guard = signedInGuard(this);
     let early = this.opts.early ? this.earlyParts() : undefined;
-    this.placeTemplates(doc, early);
+    placeTemplates(this, doc, early);
     placeFolded(this, doc, early);
     if (early && this.opts.sourcemap) early.sources = sourcesOf(this, early.fns, this.earlySites);
     // (after the passes that read one binding per property: the constants written at build time, the early file)
@@ -1595,9 +1497,9 @@ export class Compiler {
       if (make) t.make = this.fn(make, at && { ...at, parts });
     }
 
-    if (this.opts.prerender) this.fixedDeps();
+    if (this.opts.prerender) fixedDeps(this);
     // nothing left to run in the browser: no script at all, the stylesheets the page module imported are linked
-    const runtime = this.runtimeReasons();
+    const runtime = runtimeReasons(this);
     const isStatic = !!this.opts.prerender && !runtime.length;
     if (this.opts.static) {
       const root = this.opts.root.replace(/[\\/]+$/, '') + '/', file = this.opts.file.replace(/\\/g, '/');
@@ -1605,8 +1507,8 @@ export class Compiler {
       for (const r of runtime) this.diagnostics.push({ severity: 'error', code: 'SN322', message: `${page} must ship no JavaScript (\`sinter({ static })\`), but ${r.what} runs in the browser`, file: r.file, line: r.line, col: r.col, hint: 'make it a constant (a literal, a prop given as one, state nothing writes: those are written into the HTML at build time), remove it, or take the page out of `static` in vite.config' });
     }
     if (isStatic && early !== undefined) early = null;
-    if (isStatic) this.linkStyles(doc, images?.css ? this.opts.images?.stylesheet ?? null : null);
-    else this.injectScript(doc, early !== undefined && (early !== null || !!this.opts.early!.module) ? this.opts.early!.src ?? null : null);
+    if (isStatic) linkStyles(this, doc, images?.css ? this.opts.images?.stylesheet ?? null : null);
+    else injectScript(this, doc, early !== undefined && (early !== null || !!this.opts.early!.module) ? this.opts.early!.src ?? null : null);
     // a template whose content is one element (foreign content: inside its <svg> or <math>) is marked, so the runtime
     // clones that element alone; a later minifier can only drop whitespace, which leaves an unmarked one correct
     for (const [tid, tpl] of this.headTemplates) {
@@ -1626,16 +1528,16 @@ export class Compiler {
       ir.lm = this.lazyMods.map((m) => this.fn(lazyHelpers.includes(m) ? `() => ${m.local}()` : '() => null', null));
     }
     if (paths.length) ir.path = paths;
-    const arrays = this.urlArrays();
+    const arrays = urlArrays(this);
     if (arrays.length) ir.urlArrays = arrays;
-    this.checkUrlArrays(new Set(arrays));
+    checkUrlArrays(this, new Set(arrays));
     // each URL template as code (`urlCode`): the page module makes its URLs with none of `expand`
     for (const d of [...this.resources, ...this.syncs, ...this.actions]) {
       const t = 'url' in d ? d.url : d.src;
       // a constant (`fx`, no `src`): its URL is empty, which the runtime needs to store its embedded value at all
       if (t.length || ('fx' in d && d.fx)) d.u = this.fn(`($) => ${t.length ? urlFn(this, t) : '""'}`, null);
     }
-    this.checkListWrites();
+    checkListWrites(this);
     const builtin: string[] = [];
     const user: string[] = [];
     // a lazy module's helpers are not imported: the module loads when a let needs it
@@ -1666,14 +1568,14 @@ export class Compiler {
     // Back and Forward restore what the page showed as it was left: cache.ts with `cache`, else back.ts where a resource can
     // come back (not `for`, `call`, `method="POST"`, `file:`, embedded data, which wins, or `append`, which is not written)
     if (!this.features.has('cache') && this.resources.some((r) => !r.call && !r.each && r.body == null && !r.fx && r.data == null && r.paginate?.mode !== 'append')) this.features.add('back');
-    const reads = this.urlReads(ir, paths), own = this.ownPaths(paths);
-    if (reads) this.checkDroppedQuery(reads, paths);
+    const reads = urlReads(this, ir, paths), own = ownPaths(this, paths);
+    if (reads) checkDroppedQuery(this, reads, paths);
     // `navigate()` may go to this page with another query too: the build cannot see where, so it loads the module
     const navigates = this.fns.some((c) => c.includes('$f.navigate('));
-    if (reads && !hasBase(doc) && (navigates || this.seesSameLink(own))) { ir.urlReads = reads; this.features.add('query-links'); this.features.add('location'); }
+    if (reads && !hasBase(doc) && (navigates || seesSameLink(this, own))) { ir.urlReads = reads; this.features.add('query-links'); this.features.add('location'); }
     // dev builds: text formatted in `<html lang>`, which the dev module checks against the app's locale (warning 35)
     if (this.opts.dev && this.langFolded && ownLang(this)) ir.lf = ownLang(this);
-    this.fileJson(early);
+    fileJson(this, early);
     // builds: the last pass over the tables, after every pass that leaves a template or a function unused
     if (!this.opts.dev) this.compactTables(ir, early);
     else repeatCalls(this);
@@ -1696,7 +1598,7 @@ export class Compiler {
       ...(this.waits.length ? { waits: this.waits } : {}),
       ...(this.remoteUsed ? { remote: this.opts.remoteImages!, remoteWidths: [...this.remoteWidths].sort((a, b) => a - b) } : {}),
       prefetch: this.prefetchOff ? null : this.prefetchParts(),
-      embed: this.embedSlots(),
+      embed: embedSlots(this),
       ...(this.prefetchOff ? { prefetchOff: true as const } : {}),
       ...((effect) => (effect ? { loadEffect: effect } : {}))(loadEffects(this, ir, doc)),
       ...(this.permanentNames.length ? { permanent: [...this.permanentNames], keptSource: Object.fromEntries(this.keptSource), ...(this.keptBound.size ? { keptBound: [...this.keptBound] } : {}) } : {}),
@@ -1984,480 +1886,6 @@ export class Compiler {
   readonly earlyValues: WeakSet<P5Element> = new WeakSet();
   /** text nodes `prerender()` wrote as plain text: `dropConstants` removes their nodes */
   readonly textFolded = new Set<NodeDef>();
-
-  /**
-   * Anchors as comments (docs/proposals/component-libraries.md, section 1). Each `if`, `for`, choice and
-   * recursion point's `<template>` becomes a pair of comments in place, `<!--sn 4-->` and `<!--/sn-->` (in
-   * a row, `<!--sn-->`: it is found by its path), and its content a head template `<template id="sn-t-<id>">`
-   * (a shared definition's is already one). An `if`'s `data-sn-else` becomes its `z`, and the else's node
-   * goes. Then each template's markup is normalized as the browser will parse it, and the paths in rows
-   * are counted again from it: an anchor is its start comment.
-   */
-  anchors() {
-    const ad = parse5.defaultTreeAdapter;
-    // (a second pass's unit is anchored when it is made: its nodes, templates and head templates are left as they are)
-    const done = this.placedUnit?.finished ? this.placedUnit.own : null;
-    const listOf = new Map<NodeDef, NodeDef[]>();
-    for (const l of [this.roots, ...this.templates.map((t) => t.nodes)]) for (const n of l) listOf.set(n, l);
-    const gone = new Set<NodeDef>();
-    const head = (tid: number, el: P5Template) => {
-      if (this.headTemplates.has(tid)) return;
-      const tpl = ad.createElement('template', parse5.html.NS.HTML, [{ name: 'id', value: `sn-t-${tid}` }]) as P5Template;
-      const frag = el.content ?? ad.createDocumentFragment(), ns = el.namespaceURI;
-      // foreign content: a template's content is parsed as HTML, so a row inside `<svg>` is written inside an `<svg>`
-      // and made of that element's children (`w`)
-      if (ns === parse5.html.NS.SVG || ns === parse5.html.NS.MATHML) {
-        const wrap = ad.createElement(ns === parse5.html.NS.SVG ? 'svg' : 'math', ns, []);
-        wrap.childNodes = frag.childNodes;
-        for (const c of wrap.childNodes) c.parentNode = wrap;
-        frag.childNodes = [wrap as never];
-        wrap.parentNode = frag as never;
-        this.templates[tid]!.w = 1;
-      }
-      tpl.content = frag;
-      this.headTemplates.set(tid, tpl);
-    };
-    for (const [node, el] of this.anchorEls) {
-      if (done?.has(node)) continue;
-      const b = node.b.find((x) => x.k === 'for' || x.k === 'if' || x.k === 'ch');
-      // an else goes with its if; an element that is gone (an error) needs nothing
-      if (!b || !el.parentNode) continue;
-      if (b.k !== 'ch') head(b.x!, el as P5Template);
-      if (b.k === 'if' && b.y !== undefined) {
-        const en = listOf.get(node)![b.y]!, ee = this.anchorEls.get(en), eb = en.b.find((x) => x.k === 'else');
-        if (ee && eb) { head(eb.x!, ee as P5Template); b.z = eb.x!; detach(ee); gone.add(en); }
-        delete b.y;
-      }
-      const parent = el.parentNode as P5Parent, at = parent.childNodes.indexOf(el as never);
-      const start = ad.createCommentNode(node.id !== undefined ? `sn ${node.id}` : 'sn'), end = ad.createCommentNode('/sn');
-      start.parentNode = end.parentNode = parent as never;
-      parent.childNodes.splice(at, 1, start as never, end as never);
-      node.tag = '#';
-      this.anchorStart.set(node, start);
-    }
-    if (gone.size) this.dropNodes(gone);
-    // as the browser parses the markup: adjacent text is one node, empty text none
-    const norm = (p: P5Parent) => {
-      const out: P5Node[] = [];
-      for (const c of p.childNodes as P5Node[]) {
-        if (c.nodeName === '#text') {
-          const t = c as DefaultTreeAdapterMap['textNode'];
-          if (!t.value) continue;
-          const last = out[out.length - 1];
-          if (last?.nodeName === '#text') { (last as DefaultTreeAdapterMap['textNode']).value += t.value; continue; }
-        }
-        out.push(c);
-        if (isElement(c)) norm(c.tagName === 'template' && (c as P5Template).content ? (c as P5Template).content : c);
-      }
-      p.childNodes = out as never;
-    };
-    for (const tpl of this.headTemplates.values()) if (!done?.has(tpl)) norm(tpl.content);
-    for (const t of this.templates) {
-      const tpl = this.headTemplates.get(t.id);
-      if (!tpl || done?.has(t)) continue;
-      const root: P5Parent = t.w ? (tpl.content.childNodes[0] as P5Element) : tpl.content;
-      for (const nd of t.nodes) {
-        const target = (this.anchorStart.get(nd) ?? this.tplEls.get(nd) ?? this.textAt.get(nd)) as P5Node | undefined;
-        if (!target) continue;
-        const path: number[] = [];
-        for (let n = target as { parentNode: P5Parent | null }; n.parentNode && n !== (root as unknown); n = n.parentNode as unknown as { parentNode: P5Parent | null }) path.unshift(n.parentNode.childNodes.indexOf(n as never));
-        nd.path = path;
-      }
-      // a wrapper: its content is one `if` or choice anchor and nothing else (a row whose only content is a branch, a
-      // branch whose only content is a choice). The runtime renders it without nodes of its own: no clone, no comments,
-      // its anchor's branch stands for it (docs/proposals/flat-anchors.md)
-      const [nd] = t.nodes, b = nd?.b[0];
-      if (!t.w && t.nodes.length === 1 && nd!.b.length === 1 && (b!.k === 'if' || b!.k === 'ch') && nd!.state === undefined && !nd!.dl && !b!.e
-        && root.childNodes.length === 2 && this.anchorStart.get(nd!) === root.childNodes[0]) t.a = 1;
-      // a text run: its content is one `<template data-sn-text>` and nothing else (its mark and its place, two empty
-      // comments). The runtime renders it as a text node, bound itself: no clone, no comments
-      if (!t.w && t.nodes.length === 1 && nd!.tag === '#' && nd!.b.length === 1 && b!.k === 'text' && b!.n === '+' && nd!.state === undefined && !nd!.dl
-        && root.childNodes.length === 2 && this.textAt.get(nd!) === root.childNodes[0] && root.childNodes[1]!.nodeName === '#comment') t.tx = 1;
-    }
-  }
-
-  /** Nodes out of their lists (`roots`, a template's), the indexes after them renumbered: `p`, and the roots' resource and stream scopes. */
-  dropNodes(gone: Set<NodeDef>) {
-    const lists = [this.roots, ...this.templates.map((t) => t.nodes)];
-    for (const list of lists) {
-      if (!list.some((n) => gone.has(n))) continue;
-      const at = new Map<number, number>();
-      list.forEach((n, i) => { if (!gone.has(n)) at.set(i, at.size); });
-      const re = (i: number | undefined) => (i === undefined || i < 0 ? i : at.get(i) ?? -1);
-      const kept = list.filter((n) => !gone.has(n));
-      for (const n of kept) if (n.p !== undefined) n.p = re(n.p);
-      if (list === this.roots) {
-        for (const r of this.resources) if (r.scope !== undefined) r.scope = re(r.scope);
-        for (const x of this.syncs) if (x.scope !== undefined) x.scope = re(x.scope);
-      }
-      list.splice(0, list.length, ...kept);
-    }
-  }
-
-  /**
-   * Where each head template goes: those the early file renders last in the `<head>` (after what the browser
-   * fetches and the embedded data: the Vite plugin moves them after the tags it adds, `headTemplatesLast`),
-   * the rest at the end of the `<body>`, where nothing waits for them. In id order.
-   */
-  placeTemplates(doc: P5Parent, early: EarlyParts | null | undefined) {
-    if (!this.headTemplates.size) return;
-    const used = new Set<number>();
-    early?.ir.templates.forEach((t, i) => { if (t) used.add(i); });
-    const head = this.head ?? findHead(doc), body = findBody(doc);
-    for (const [tid, tpl] of [...this.headTemplates].sort(([a], [b]) => a - b)) {
-      // a wrapper or a text run is never cloned by the page module (docs/proposals/flat-anchors.md): its template is
-      // in the page only for the early file, which renders it as written
-      const t = this.templates[tid];
-      if ((t?.a || t?.tx) && !used.has(tid)) continue;
-      const into = used.has(tid) || !body ? head : body;
-      if (!into) continue;
-      tpl.parentNode = into as never;
-      into.childNodes.push(tpl as never);
-    }
-  }
-
-  /**
-   * Templates written alike in several shared definitions (a markdown library's loop over a node's children, in each
-   * component that has children) are kept once. Inside a definition every name a row adds is the template's own
-   * (`n$17`, `$i17`: rows chain to the caller's scope), so the same markup compiles to other names in each; two
-   * subtrees (a template and the templates under it, up to the next definition) are the same when they are equal
-   * with the names they bind numbered by position, and the props of the definition around each (`$p16`) read as
-   * that definition's: the runtime gives every definition's row its props under one more name, `$pp`, which the kept
-   * subtree's functions read instead. A subtree is a candidate only when nothing else in it names its definition or
-   * a template: no state, no handler or action, no model, no fills of its own (their case templates' ids), no
-   * dependency path through the props. The others point at the one kept, and theirs are left empty.
-   */
-  shareTemplates() {
-    const u = this.placedUnit;
-    if (!u?.finished) { this.shareRun(); return; }
-    // a second pass's unit is shared within when it is made (`units.ts`). What the page adds under its definitions (a tree
-    // fill's cases, `finishTreeFills`) is shared here against the unit's subtrees, by the forms they had then: the page's
-    // subtrees only, as the old route would find them. A page with definitions of its own beside the unit's, or with
-    // templates of its own under a unit's template that is not a definition (whose form the unit's sharing took without
-    // them), is compiled again without the unit (`compileTwice`)
-    const T = this.templates, K = u.share!.count;
-    if (T.some((t, i) => i >= K && t.item?.startsWith('$p'))) { this.unitStale = 'definitions of its own beside its unit'; return; }
-    let adds = false;
-    for (let i = 0; i < K; i++) for (const n of T[i]!.nodes) for (const b of n.b) for (const x of templatesOf(b)) {
-      if (x < K) continue;
-      if (!T[i]!.item?.startsWith('$p')) { this.unitStale = 'templates of its own inside its unit\'s rows'; return; }
-      adds = true;
-    }
-    if (adds) this.shareRun({ kept: u.share!.kept, owner: u.share!.owner, min: K });
-  }
-
-  /**
-   * `shareTemplates` over the page, or (`base`) over its templates from `min` on, against the forms `kept` already (a
-   * second pass's unit's, `units.ts`): the unit's own templates are not visited. Returns the forms kept, by form.
-   */
-  shareRun(base?: { kept: ReadonlyMap<string, number>; owner: ReadonlyMap<number, number>; min: number }): { kept: Map<string, number>; owner: Map<number, number> } {
-    const T = this.templates;
-    const isDef = (t: TemplateDef | undefined) => !!t?.item?.startsWith('$p');
-    const kids = (t: TemplateDef) => t.nodes.flatMap((n) => n.b.flatMap(templatesOf));
-    // each template's definition: the one whose markup it is in; -1 for one reached from two
-    // (`base`: the unit's templates' owners as its sharing found them, before it pointed one at another)
-    const owner = new Map<number, number>(base?.owner ?? []);
-    for (const d of T) {
-      if (!isDef(d)) continue;
-      const todo = kids(d);
-      while (todo.length) {
-        const id = todo.pop()!, t = T[id];
-        if (!t || isDef(t) || owner.get(id) === d.id || (base && id < base.min)) continue;
-        owner.set(id, owner.has(id) ? -1 : d.id);
-        todo.push(...kids(t));
-      }
-    }
-    for (const [id, o] of [...owner]) if (o === -1) { const todo = [id]; while (todo.length) { const x = todo.pop()!; if (owner.get(x) === -1 && x !== id) continue; owner.set(x, -1); for (const k of kids(T[x]!)) if (!isDef(T[k])) todo.push(k); } }
-    // a subtree's templates, in order (none past a definition)
-    const subtree = (root: number) => {
-      const out: number[] = [], seen = new Set<number>();
-      const go = (id: number) => { if (seen.has(id) || isDef(T[id])) return; seen.add(id); out.push(id); for (const k of kids(T[id]!)) go(k); };
-      go(root);
-      return out;
-    };
-    const esc = (n: string) => n.replace(/\$/g, '\\$');
-    const names = (ns: Map<string, string>) => new RegExp(`(?<![\\w$])(${[...ns.keys()].map(esc).join('|')})(?![\\w$])`, 'g');
-    const KINDS = new Set(['text', 'attr', 'class', 'style', 'show', 'prop', 'for', 'if', 'ch']);
-    // a head template's markup, serialized once: every subtree around it has it in its form
-    const htmls = new Map<number, string | null>();
-    const htmlOf = (id: number) => {
-      let h = htmls.get(id);
-      if (h === undefined) htmls.set(id, (h = this.headTemplates.has(id) ? parse5.serialize(this.headTemplates.get(id)!.content) : null));
-      return h;
-    };
-    // the subtree's form with its names numbered, or null when it is not a candidate
-    const formOf = (root: number): string | null => {
-      const d = owner.get(root);
-      if (d === undefined || d < 0) return null;
-      const ids = subtree(root), pos = new Map(ids.map((id, i) => [id, i]));
-      const ns = new Map<string, string>([[T[d]!.item!, '@D']]);
-      ids.forEach((id, i) => { const t = T[id]!; if (t.item) ns.set(t.item, `@${i}i`); if (t.index) ns.set(t.index, `@${i}x`); if (t.ii) ns.set(t.ii, `@${i}n`); });
-      const re = names(ns), own = new RegExp(`(?<![\\w$])${esc(T[d]!.item!)}(?![\\w$])`);
-      const code = (i: number | null | undefined) => (i == null ? null : this.fns[i]!.replace(re, (m) => ns.get(m)!));
-      let bad = false;
-      const path = (p: PathRef) => { if (typeof p === 'string' && own.test(p)) bad = true; return typeof p === 'string' ? p.replace(re, (m) => ns.get(m)!) : p; };
-      const ref = (x: number) => (pos.has(x) ? `T${pos.get(x)}` : `A${x}`);
-      const form = ids.map((id) => {
-        const t = T[id]!;
-        const { id: _i, nodes, item: _a, index: _b, ii: _c, key, find: _f, make: _m, ...rest } = t;
-        return {
-          ...rest, key: code(key), html: htmlOf(id),
-          nodes: nodes.map((n) => {
-            if (n.state !== undefined || n.sid !== undefined || n.persist !== undefined || n.dl) bad = true;
-            return {
-              ...n, b: n.b.map((b) => {
-                if (!KINDS.has(b.k) || b.at) bad = true;
-                if (b.f !== undefined && /"\$f": \{/.test(this.fns[b.f]!)) bad = true;
-                const { at: _t, ...o } = b;
-                return {
-                  ...o, f: code(b.f), d: b.d?.map(path), w: b.w?.map(path),
-                  ...(b.s ? { s: { ...b.s, r: code(b.s.r), o: code(b.s.o), d: b.s.d.map(path) } } : {}),
-                  ...(b.k === 'for' || b.k === 'if' ? { x: ref(b.x!), ...(b.z != null ? { z: ref(b.z) } : {}) } : {}),
-                  ...(b.k === 'ch' ? { c: b.c!.map(ref) } : {}),
-                };
-              }),
-            };
-          }),
-        };
-      });
-        return bad ? null : JSON.stringify(form);
-    };
-    // from each definition, outer subtrees first: the first of a form is kept, a later one points at it
-    const kept = new Map<string, number>(base?.kept ?? []), to = new Map<number, number>(), visited = new Set<number>(), sharedBy = new Set<number>();
-    for (const d of T) {
-      if (!isDef(d)) continue;
-      const go = (id: number) => {
-        if (visited.has(id) || isDef(T[id]) || (base && id < base.min)) return;
-        visited.add(id);
-        const f = formOf(id), k = f === null ? undefined : kept.get(f);
-        if (k !== undefined && k !== id) { to.set(id, k); sharedBy.add(k); return; }
-        if (f !== null) kept.set(f, id);
-        for (const x of kids(T[id]!)) go(x);
-      };
-      for (const x of kids(d)) go(x);
-    }
-    if (!to.size) return { kept, owner };
-    const point = (n: NodeDef) => {
-      for (const b of n.b) {
-        if ((b.k === 'for' || b.k === 'if') && to.has(b.x!)) b.x = to.get(b.x!);
-        if ((b.k === 'for' || b.k === 'if') && b.z != null && to.has(b.z)) b.z = to.get(b.z);
-        if (b.k === 'ch') b.c = b.c!.map((x) => to.get(x) ?? x);
-      }
-    };
-    // what the others held goes: their functions (unless used elsewhere), their head templates
-    const drop = (i: number | null | undefined) => {
-      if (i == null || --this.fnUses[i]! > 0) return;
-      this.fnIndex.delete(this.fns[i]!);
-      this.fns[i] = '0';
-    };
-    for (const from of to.keys()) {
-      for (const id of subtree(from)) {
-        const t = T[id]!;
-        drop(t.key);
-        for (const n of t.nodes) for (const b of n.b) { drop(b.f); drop(b.a); if (b.s) { drop(b.s.r); drop(b.s.o); } }
-        T[id] = { id, nodes: [] };
-        this.headTemplates.delete(id);
-      }
-    }
-    for (const n of this.roots) point(n);
-    for (const t of T) for (const n of t.nodes) point(n);
-    // the kept subtrees read their definition's props as `$pp`: they render inside other definitions too
-    const fresh = (code: string, at: Site | null) => {
-      const i = this.fn(code, at);
-      if (this.fns[i] !== '0') return i;
-      this.fnUses[i]!--;
-      this.fnIndex.set(code, (this.fns.push(code) - 1));
-      const j = this.fns.length - 1;
-      this.fnUses[j] = 1;
-      this.fnAt[j] = at;
-      return j;
-    };
-    for (const k of sharedBy) {
-      const own = new RegExp(`(?<![\\w$])${esc(T[owner.get(k)!]!.item!)}(?![\\w$])`, 'g');
-      const swap = (i: number | undefined) => {
-        if (i === undefined || !own.test(this.fns[i]!)) return i;
-        own.lastIndex = 0;
-        const j = fresh(this.fns[i]!.replace(own, '$pp'), this.fnAt[i] ?? null);
-        drop(i);
-        return j;
-      };
-      for (const id of subtree(k)) {
-        const t = T[id]!;
-        if (t.key != null) t.key = swap(t.key) ?? null;
-        for (const n of t.nodes) for (const b of n.b) { if (b.f !== undefined) b.f = swap(b.f); if (b.s) { b.s.r = swap(b.s.r)!; b.s.o = swap(b.s.o)!; } }
-      }
-    }
-    return { kept, owner };
-  }
-
-  /**
-   * A binding `prerender()` wrote into the HTML that reads nothing (no data, URL or language) but
-   * state nothing writes can never change: the page module leaves it out, with its function when
-   * nothing else uses it, and its node when nothing else is bound there (`data-sn` too). The roots
-   * after it are renumbered.
-   */
-  dropConstants() {
-    const written = this.writtenState();
-    // a state field no write reaches keeps its first value, which the HTML has
-    const fixed = (d: string) => {
-      // a `file:` resource's value and status never change; a helper that folded read no `$locale`
-      if (fileConstant(this, d) || (d === '$locale' && this.opts.helperFold)) return true;
-      const m = /^\$s(\d+)\.([^.]+)/.exec(d);
-      return !!m && m[2] !== '*' && m[2] !== '**' && !written.has(`$s${m[1]}`) && !written.has(`$s${m[1]}.${m[2]}`);
-    };
-    const drop = (b: Binding) => this.painted.has(b) && !b.w?.length && b.k !== 'model' && strs(b.d).every(fixed);
-    const gone = new Set<NodeDef>();
-    for (const node of this.textFolded) {
-      if (!node.b.every(drop)) continue;
-      for (const b of node.b) { if (b.f !== undefined) this.fnUses[b.f]!--; this.freeze(b.d); this.dropped.add(b); }
-      touch(this, node);
-      node.b = [];
-      gone.add(node);
-    }
-    for (const { el, node } of this.paints) {
-      // a kept element's bindings stay, constants too: the next page passes it other values (swaps, §3)
-      if (this.inKept(el)) continue;
-      const keep = node.b.filter((b) => !drop(b));
-      if (keep.length === node.b.length) continue;
-      for (const b of node.b) if (drop(b)) { if (b.f !== undefined) this.fnUses[b.f]!--; this.freeze(b.d); this.dropped.add(b); }
-      touch(this, node);
-      node.b = keep;
-      if (!keep.length && node.state === undefined && node.sid === undefined) {
-        gone.add(node);
-        touch(this, el);
-        el.attrs = el.attrs.filter((a) => a.name !== 'data-sn');
-      }
-    }
-    // in templates: what was written into the template's markup, and nodes left with nothing
-    for (const t of this.templates) {
-      const out = new Set<NodeDef>();
-      for (const node of t.nodes) {
-        if (!node.b.some((b) => this.tplPainted.has(b))) continue;
-        for (const b of node.b) if (this.tplPainted.has(b)) { if (b.f !== undefined) this.fnUses[b.f]!--; this.freeze(b.d); this.dropped.add(b); }
-        touch(this, node);
-        node.b = node.b.filter((b) => !this.tplPainted.has(b));
-        if (!node.b.length && node.state === undefined && node.sid === undefined) out.add(node);
-      }
-      if (!out.size) continue;
-      const at = new Map<number, number>();
-      t.nodes.forEach((n, i) => { if (!out.has(n)) at.set(i, at.size); });
-      const re = (i: number | undefined) => (i === undefined || i < 0 ? i : at.get(i)!);
-      touch(this, t);
-      t.nodes = t.nodes.filter((n) => !out.has(n));
-      for (const n of t.nodes) {
-        touch(this, n);
-        if (n.p !== undefined) n.p = re(n.p);
-        for (const b of n.b) if (b.y !== undefined) { touch(this, b); b.y = re(b.y); }
-      }
-    }
-    // a function nothing uses: a placeholder keeps the others' indexes
-    for (let i = 0; i < this.fns.length; i++) if (this.fnUses[i] === 0) this.fns[i] = '0';
-    if (!gone.size) return;
-    const at = new Map<number, number>();
-    this.roots.forEach((n, i) => { if (!gone.has(n)) at.set(i, at.size); });
-    const re = (i: number | undefined) => (i === undefined || i < 0 ? i : at.get(i)!);
-    const kept = this.roots.filter((n) => !gone.has(n));
-    for (const n of kept) {
-      if (n.p !== undefined) n.p = re(n.p);
-      for (const b of n.b) if (b.y !== undefined) b.y = re(b.y);
-    }
-    for (const r of this.resources) if (r.scope !== undefined) r.scope = re(r.scope);
-    for (const x of this.syncs) if (x.scope !== undefined) x.scope = re(x.scope);
-    this.roots.splice(0, this.roots.length, ...kept);
-  }
-
-  /**
-   * A dependency on a state field nothing writes never fires: it is left out of every binding's and
-   * resource's `d`/`deps`, so the runtime subscribes to nothing for it (the page module only: the early
-   * chunk, made before, decides what is known by the full list).
-   */
-  fixedDeps() {
-    const written = this.writtenState();
-    const fixed = (d: PathRef) => {
-      const m = typeof d === 'string' ? /^\$s(\d+)\.([^.]+)/.exec(d) : null;
-      return !!m && m[2] !== '*' && m[2] !== '**' && !written.has(`$s${m[1]}`) && !written.has(`$s${m[1]}.${m[2]}`);
-    };
-    // (what is left out is frozen: `fixedState`)
-    const strip = (ds: PathRef[] | undefined) => { if (!ds?.some(fixed)) return ds; this.freeze(ds.filter(fixed)); return ds.filter((d) => !fixed(d)); };
-    const nodes = [...this.roots, ...this.templates.flatMap((t) => t.nodes)];
-    for (const n of nodes) for (const b of n.b) if (b.d) b.d = strip(b.d)!;
-    for (const r of this.resources) if (r.deps) r.deps = strip(r.deps);
-    // a state field nothing writes and no function reads anymore (its readers were written into the markup): out of the state
-    // which functions read each state object whole (`$s0`, not followed by `.`) or a field of it (`$s0.k`):
-    // one scan of the functions, instead of a regular expression per field over every function
-    const readers = stateReaders(this.fns);
-    const byOther = (key: string, own: string) => { const r = readers.get(key); return !!r && (r.size > 1 || !r.has(own)); };
-    const inits = new Map(this.stateInits.map((x) => [x.sid, x] as const).reverse());
-    const emptied = new Set<NodeDef>();
-    for (const n of nodes) {
-      if (n.sid === undefined || n.state === undefined) continue;
-      const st = inits.get(n.sid);
-      if (!st || st.persist) continue;
-      const sid = n.sid, own = this.fns[n.state]!;
-      // the whole object read (`$s0[k]`, passed on): every field stays
-      if (byOther(`$s${sid}`, own)) continue;
-      const unread = (k: string) => !written.has(`$s${sid}.${k}`) && !byOther(`$s${sid}.${k}`, own);
-      const keep = st.fields.filter((x) => !unread(x.key));
-      if (keep.length === st.fields.length || !keep.every((x) => x.code.startsWith('($) => ('))) continue;
-      this.fnUses[n.state]!--;
-      if (this.fnUses[n.state] === 0) this.fns[n.state] = '0';
-      if (!keep.length) { emptied.add(n); continue; }
-      n.state = this.fn(`($) => ({ ${keep.map((x) => `${JSON.stringify(x.key)}: (${x.code.slice('($) => ('.length, -1)})`).join(', ')} })`);
-    }
-    this.dropEmptyStates(emptied);
-  }
-
-  /**
-   * A page-level `data-sn-state` none of whose fields are left (nothing writes or reads them) is no
-   * scope at all: its node goes when nothing else is bound there, with its `data-sn` id, and the nodes
-   * inside take the scope around it. A branch's or row's state stays, with no fields.
-   */
-  dropEmptyStates(emptied: Set<NodeDef>) {
-    const gone = new Set<NodeDef>();
-    for (const n of emptied) {
-      const i = this.roots.indexOf(n);
-      if (i < 0 || n.b.length) { n.state = this.fn('($) => ({})'); continue; }
-      gone.add(n);
-      for (const m of this.roots) if (m.p === i) m.p = n.p;
-      const el = this.paints.find((x) => x.node === n)?.el;
-      if (el) el.attrs = el.attrs.filter((a) => a.name !== 'data-sn');
-    }
-    if (!gone.size) return;
-    // a resource or stream declared in it: in the scope around it
-    for (const r of [...this.resources, ...this.syncs]) {
-      const s = r.scope === undefined ? undefined : this.roots[r.scope];
-      if (s && gone.has(s)) r.scope = s.p;
-    }
-    const at = new Map<number, number>();
-    this.roots.forEach((n, i) => { if (!gone.has(n)) at.set(i, at.size); });
-    const re = (i: number | undefined) => (i === undefined || i < 0 ? i : at.get(i)!);
-    const kept = this.roots.filter((n) => !gone.has(n));
-    for (const n of kept) {
-      if (n.p !== undefined) n.p = re(n.p);
-      for (const b of n.b) if (b.y !== undefined) b.y = re(b.y);
-    }
-    for (const r of this.resources) if (r.scope !== undefined) r.scope = re(r.scope);
-    for (const x of this.syncs) if (x.scope !== undefined) x.scope = re(x.scope);
-    this.roots.splice(0, this.roots.length, ...kept);
-  }
-
-  /**
-   * Every state field something can write, as `$s<sid>.<field>`, or `$s<sid>` for a write that may
-   * reach any of its fields (a computed key, `**`): handlers, models, actions' `then`/`catch`,
-   * resources' and events' `then`, component scripts (their `cmp` bindings), and the runtime's own
-   * (a form's `$error`, persisted values restored from storage).
-   */
-  /** The state fields `deps` reads, by where their `data-sn-state` was written (`file:offset#field`): the same in both passes. */
-  stateSites(deps: PathRef[] | undefined): Set<string> {
-    const out = new Set<string>();
-    for (const d of strs(deps)) {
-      const m = /^\$s(\d+)\.([^.]+)/.exec(d);
-      const at = m && m[2] !== '*' && m[2] !== '**' ? this.stateAt.get(Number(m[1])) : undefined;
-      const key = at && siteKey(this, at.site.el);
-      if (key) out.add(`${key}#${m![2]}`);
-    }
-    return out;
-  }
 
   // ---- B1: the second pass from the first pass's walk (redesign-notes/stage5-b1.md)
 
@@ -3051,7 +2479,7 @@ export class Compiler {
     }
     // (which resources load late, by what still reads them)
     for (const r of this.resources) delete r.lo;
-    this.markLowPriority();
+    markLowPriority(this);
     // the page's ids, in document order (a kept element's keep theirs)
     // a function a dropped walk or the unit made first that the page calls too: at the site the second pass gives it, the
     // page's first call (a definition's own code, `codeAt`, keeps its); the page's walk and the route's both calling it:
@@ -3983,7 +3411,7 @@ export class Compiler {
       if (g.f != null) readsUrl = true;
     }
     if ((url || readsUrl) && this.pathList.length) ir.path = this.pathList;
-    const arrays = this.urlArrays();
+    const arrays = urlArrays(this);
     if ((url || readsUrl) && arrays.length) ir.urlArrays = arrays;
     // an app that sets no locale: the page's literal `<html lang>`, for the formatters and `$locale` (`$lang`)
     const lang = ownLang(this);
@@ -4063,7 +3491,7 @@ export class Compiler {
       const used = members.filter((m) => calls(nsLocal(ns, m)));
       if (used.length) namespaces[ns] = used;
     }
-    const arrays = this.urlArrays();
+    const arrays = urlArrays(this);
     // a page that needs a session: a signed-out visitor is sent on from it, so its data is not requested ahead
     const g = this.guard ? { t: this.guard.t, ...(this.guard.f != null ? { f: fn(this.fns[this.guard.f]!) } : {}) } : null;
     return { path: this.pathList, res, fns, helpers: this.opts.helpers.names.filter(calls), namespaces, uses: [...puses].sort(), ...(arrays.length ? { a: arrays } : {}), ...(g ? { g } : {}) };
@@ -4183,7 +3611,7 @@ export class Compiler {
    * from its name and its own count, the same on every page that keeps it (the next page's rule sizes the one kept)
    */
   private spaceKey(pre: string, el: P5Element): string {
-    const kn = this.keptOf(el), rel = kn !== undefined ? `kept:${kn}` : this.opts.file.slice(this.opts.root.length).replace(/^[\\/]+/, '');
+    const kn = keptOf(this, el), rel = kn !== undefined ? `kept:${kn}` : this.opts.file.slice(this.opts.root.length).replace(/^[\\/]+/, '');
     let hash = 0x811c9dc5;
     for (const ch of rel) hash = Math.imul(hash ^ ch.charCodeAt(0), 0x01000193);
     const n = kn !== undefined ? this.keptSpaceN.get(kn) ?? 0 : this.spaceN++;
@@ -4358,43 +3786,6 @@ export class Compiler {
     }
   }
 
-  /** the placeholders' root nodes, last, with the last ids */
-  placeholders() {
-    this.settleSpace();
-    for (const { el, node } of this.pendingSpace) {
-      // in a kept element, from its range: the next page's code finds it there, where its own id would be another node's
-      const kept = this.keptOf(el), at = kept !== undefined ? this.keptNext.get(kept) : undefined;
-      if (kept !== undefined && at !== undefined) {
-        node.id = at;
-        this.keptNext.set(kept, at + 1);
-        if (at + 1 - keptBase(kept) > KEPT_IDS) report(this, el, null, 'SN346', `a kept element binds at most ${KEPT_IDS} nodes (\`${kept}\` binds ${at + 1 - keptBase(kept)})`, 0);
-        this.keptBound.add(kept);
-      } else node.id = this.nextId++;
-      setAttr(el, 'data-sn', String(node.id));
-      this.roots.push(node);
-    }
-  }
-
-  /**
-   * `embed`: a placeholder at the end of the head for each resource without one whose `src`,
-   * `when` and `model` (paginate) read only `$url`, constants and helpers (what a server knows at the
-   * page request; helpers make it a request only a resolver can make)
-   */
-  /** the values of the `file:` resources, as embedded data in the head (not placeholders: nothing for a server to fill) */
-  fileScripts(doc: DefaultTreeAdapterMap['document']) {
-    const html = doc.childNodes.find((n) => isElement(n) && n.tagName === 'html') as P5Element | undefined;
-    const head = html?.childNodes.find((n) => isElement(n) && n.tagName === 'head') as P5Element | undefined;
-    this.headEl = head ?? null;
-    if (!head || !this.fileData.size) return;
-    // the elements now, their JSON once the page is compiled and only for what is left (`fileJson`): a list that every
-    // page of a `<html data-sn-for>` template declares would otherwise be written and parsed in each, and then dropped
-    for (const d of this.fileData.values()) {
-      const el = parse5.defaultTreeAdapter.createElement('script', parse5.html.NS.HTML, [{ name: 'type', value: 'application/json' }, { name: 'data-sn', value: String(d.id) }]);
-      parse5.defaultTreeAdapter.appendChild(head, el);
-      d.el = el;
-    }
-  }
-
   /**
    * the `file:` values still in the page: a placeholder in each element, which `compileParts` fills with the value's
    * JSON once the passes are done (a first pass whose page is compiled again would write it for nothing)
@@ -4405,291 +3796,6 @@ export class Compiler {
    * wait (`late`), since the second pass may fold away what they are about, and a first pass with errors has none
    */
   readonly lateDiags: Diagnostic[] = [];
-  reportLate(el: P5Element, a: string | null, code: Code, message: string, at: number, hint?: string) {
-    const n = this.diagnostics.length;
-    report(this, el, a, code, message, at, hint);
-    if (collecting(this)) this.lateDiags.push(...this.diagnostics.splice(n));
-  }
-  /**
-   * What the browser's code reads of each `file:` value (`resourceReads` over the page module's functions and the early
-   * file's), so that only that is embedded (`prune`): a build's, where nothing can change the value or read it by a
-   * route that code does not show. Whole in dev (its modules are replaced while the page stays), with `select` (read
-   * below its path), and when the page writes one (aliases included), a store function names one by its name (`merge`,
-   * `upsert`, `remove`), or a stream feeds it.
-   */
-  embedReads(early: EarlyParts | null | undefined): Map<string, string[][]> | null {
-    if (this.opts.dev) return null;
-    const code = [...this.fns, ...(early?.fns ?? [])].filter((c) => c !== '0');
-    if (code.some((c) => /\$f\.(merge|upsert|remove)\(/.test(c))) return null;
-    for (const n of [...this.roots, ...this.templates.flatMap((t) => t.nodes)]) for (const b of n.b) if (strs(b.w).some((w) => w === '$r' || w.startsWith('$r.'))) return null;
-    for (const w of [...this.actions.map((a) => a.w), ...this.resources.map((r) => r.w), ...this.syncs.flatMap((x) => x.events.map((e) => e.w))]) if (strs(w).some((x) => x === '$r' || x.startsWith('$r.'))) return null;
-    const r = resourceReads(code);
-    return r.all ? null : r.reads;
-  }
-
-  fileJson(early?: EarlyParts | null) {
-    let reads: Map<string, string[][]> | null | undefined;
-    for (const [name, d] of this.fileData) if (d.el && !d.el.childNodes.length && d.el.parentNode) {
-      // what the browser still reads: only the fields `fields` names, of each entry; a collection's is named, always,
-      // so that what a CMS returns and no page shows does not ship (SN344)
-      if (d.content && !d.fields && d.at) this.reportLate(d.at, d.at.tagName === 'html' ? 'data-sn-for' : 'src', 'SN344', `browser code reads \`${name}\`, a collection, so it would ship to the page: name the fields it gets with \`fields="…"\`${d.at.tagName === 'html' ? ' on its list' : ''}`, 0, 'a collection holds what a loader returned, which can be more than a page shows (a CMS\'s internal fields); `fields="sku,name,price"` ships those of each entry, and nothing else');
-      parse5.defaultTreeAdapter.insertText(d.el, `\u0001sn-json:${d.id}\u0001`);
-      const value = d.fields ? pickFields(d.value, d.fields) : d.value;
-      // only what the code reads of it: an object's fields, at each depth the reads name them (a list is kept whole)
-      if (reads === undefined) reads = this.embedReads(early);
-      const def = this.resources.find((x) => x.name === name);
-      const paths = reads && !def?.select && !this.page.fed.has(name) ? reads.get(name) ?? [] : null;
-      this.jsonOut.set(d.id, paths ? prune(value, paths) : value);
-    }
-  }
-
-  addPlaceholders(doc: DefaultTreeAdapterMap['document']) {
-    const html = doc.childNodes.find((n) => isElement(n) && n.tagName === 'html') as P5Element | undefined;
-    const head = html?.childNodes.find((n) => isElement(n) && n.tagName === 'head') as P5Element | undefined;
-    if (!head) return;
-    for (const def of this.resources) {
-      if (def.data != null || def.call || def.each || (unembedded(this, def.name) && !signedOut(this, def.name)) || !def.src.length) continue;
-      if (!strs(def.deps).every((d) => d === '$url' || d.startsWith('$url.'))) continue;
-      const codes = [...def.src.filter((x): x is number => typeof x === 'number'), ...(def.when != null ? [def.when] : []), ...(def.paginate?.start != null ? [def.paginate.start] : [])].map((i) => this.fns[i]!);
-      if (codes.some((c) => /\$\.\$(?!url\b)/.test(c))) continue;
-      const id = this.nextId++;
-      def.data = id;
-      if (unembedded(this, def.name)) def.so = 1;
-      this.embedded.set(def.name, id);
-      const el = parse5.parseFragment(`<script type="application/json" data-sn="${id}"></script>`).childNodes[0] as P5Element;
-      el.parentNode = head;
-      head.childNodes.push(el as never);
-    }
-  }
-
-  /** The embedded-data placeholders a server can fill, with each resource's request where the URL alone decides it. */
-  embedSlots(): EmbedSlot[] {
-    const out: EmbedSlot[] = [], arrays = this.urlArrays();
-    for (const def of this.resources) {
-      if (def.data == null || def.fx) continue;
-      const parts = def.call || def.each ? null : def.src.map((x) => {
-        if (typeof x === 'string') return x;
-        const m = URL_READ.exec(this.fns[x]!);
-        return m ? { url: m[1]! } : null;
-      });
-      const pg = def.paginate;
-      const startUrl = pg?.start != null ? URL_READ.exec(this.fns[pg.start]!)?.[1] ?? null : undefined;
-      const described = parts && parts.length && parts.every((x) => x != null) && startUrl !== null;
-      out.push({
-        id: def.data, resource: def.name, src: described ? parts as EmbedSlot['src'] : null,
-        ...(this.apiOfResource.get(def.name)?.headers ? { headers: this.apiOfResource.get(def.name)!.headers } : {}),
-        // a `when` that reads an array parameter is the browser's to evaluate
-        ...(def.when != null ? { when: (!arrays.some((n) => readsParam(this.fns[def.when!]!, n)) && condOf(this.fns[def.when]!)) || true as const } : {}), ...(pg ? { query: Object.entries(firstParams(pg)) } : {}),
-        ...(pg && startUrl ? { start: { url: startUrl, key: pg.skipParam ?? pg.pageParam, size: pg.size, ...(pg.skipParam ? { skip: true as const } : {}), query: Object.entries(pageParams(pg, 2)) } } : {}),
-      });
-    }
-    return out.sort((a, b) => a.id - b.id);
-  }
-
-  /**
-   * A resource that only elements inside `<dialog>`s read (bindings, state, actions, their handlers)
-   * is not needed for the first paint: its requests go out with low priority (`lo`), so the
-   * visible content's requests get the bandwidth first. A read anywhere else, in another
-   * resource's `src`/`when`/`then`, or in a stream's events keeps the default priority.
-   */
-  markLowPriority() {
-    const codes: string[] = [];
-    const fn = (i: number | null | undefined) => { if (i != null) codes.push(this.fns[i]!); };
-    const action = (a: ActionDef) => { for (const x of a.url) if (typeof x === 'number') fn(x); fn(a.when); fn(a.body); fn(a.optimistic); fn(a.then); fn(a.catch); fn(a.confirm); if (a.call) { fn(a.call.args); fn(a.call.run); } };
-    const node = (n: NodeDef) => { fn(n.state); for (const b of n.b) { fn(b.f); fn(b.a); if (b.k === 'on' && b.x != null) action(this.actions[b.x]!); } };
-    for (const n of this.roots) if (!n.dl) node(n);
-    for (const t of this.templates) if (!this.dlTemplates.has(t.id)) for (const n of t.nodes) if (!n.dl) node(n);
-    for (const r of this.resources) { for (const x of r.src) if (typeof x === 'number') fn(x); fn(r.when); fn(r.then); if (r.each) fn(r.each.list); if (r.call) { fn(r.call.args); fn(r.call.run); } fn(r.paginate?.cursor); }
-    for (const y of this.syncs) { for (const x of y.src) if (typeof x === 'number') fn(x); for (const e of y.events) { fn(e.value); fn(e.when); fn(e.then); } }
-    const read = new Set<string>();
-    for (const c of codes) for (const m of c.matchAll(/\$\.\$(?:r|meta)\.([A-Za-z_$][\w$]*)/g)) read.add(m[1]!);
-    for (const r of this.resources) if (!read.has(r.name) && r.data == null) r.lo = 1;
-  }
-
-  /**
-   * Why the page needs the runtime, in document order: each element with something bound, a state or a
-   * component script (by its first sinter attribute), each resource and stream. Empty: nothing runs.
-   */
-  /** why a node's bindings (or the rows of its templates) stayed in the browser, when an app helper's call kept them there */
-  whyNotFolded(n: NodeDef, seen = new Set<number>()): string | null {
-    for (const b of n.b) {
-      const w = b.f !== undefined ? this.foldWhy.get(this.fns[b.f]!) : undefined;
-      if (w) return w;
-      if ((b.k === 'for' || b.k === 'if' || b.k === 'else') && b.x !== undefined && !seen.has(b.x)) {
-        seen.add(b.x);
-        for (const m of this.templates[b.x]?.nodes ?? []) { const r = this.whyNotFolded(m, seen); if (r) return r; }
-      }
-    }
-    if (n.state !== undefined) {
-      const st = this.stateInits.find((x) => x.sid === n.sid);
-      for (const f of st?.fields ?? []) { const w = this.foldWhy.get(f.code); if (w) return w; }
-    }
-    return null;
-  }
-
-  /**
-   * `data-sn-signed-in`, checked (SN347): the page's API with a \`token\` (one: with several, the one the page's resources
-   * use, and only one), its \`signIn\`, which must not be this page (a loop). Null without the attribute or when it is wrong.
-   */
-  signedInGuard(): NonNullable<IR['si']> | null {
-    const g = this.signedIn;
-    if (!g) return null;
-    const fail = (m: string, hint?: string) => { report(this, g.el, 'data-sn-signed-in', 'SN347', m, 0, hint); return null; };
-    const all = (this.opts.apis?.list ?? []).filter((a) => a.token);
-    if (!all.length) return fail('`data-sn-signed-in` needs an API with a `token` (`sinter({ apis: { main: { token } } })`): with none, the page cannot tell whether the visitor is signed in', 'a session cookie the browser keeps is the server\'s to check: answer the page\'s requests with a 401 and redirect there');
-    const used = new Set([...this.apiOfResource.values()].filter((a) => a.token).map((a) => a.name));
-    const cands = used.size ? all.filter((a) => used.has(a.name)) : all;
-    if (cands.length > 1) return fail(`\`data-sn-signed-in\`: ${cands.map((a) => `\`${a.name}\``).join(' and ')} have a \`token\`${used.size ? ' and the page reads both' : ''}: which session the page needs is not clear`, 'give the token to one API, or keep the page\'s resources on one of them');
-    const a = cands[0]!, to = a.token!.signIn;
-    if (!to) return fail(`\`data-sn-signed-in\`: the API \`${a.name}\` has no \`token.signIn\`, the page a signed-out visitor goes to`);
-    const path = new URL(to.to, 'http://x').pathname, segs = path.split('/').filter(Boolean);
-    const mine = this.pathList.some((p) => { const w = p.split('/').filter(Boolean); return w.length === segs.length && w.every((x, i) => x[0] === ':' || x === segs[i]); });
-    if (mine) return fail(`\`data-sn-signed-in\` on the sign-in page (\`${to.to}\`, the API \`${a.name}\`'s \`token.signIn\`): a signed-out visitor would be sent here again and again`, 'remove it from this page');
-    const t = a.token!;
-    return { a: a.name, t: { s: t.storage === 'local' ? 'l' : 's', k: t.key }, i: signInWire(localSignIn(to, this.opts.locale)), ...(g.f != null ? { f: g.f } : {}) };
-  }
-
-  /** a URL's literal start in the page's language when it names one of the site's pages (`inLanguage`); else as written */
-  inPageLanguage(start: string): string {
-    const l = this.opts.locale;
-    if (this.opts.points) {
-      for (const x of this.opts.points) { const r = inPoint(start, x.prefix, this.opts.base ?? l?.base, x.pages); if (r !== start) return r; }
-      return start;
-    }
-    return l?.list && l.pages ? inLanguage(start, l.name, { base: l.list[0]!, list: l.list, ...(l.paths ? { paths: l.paths } : {}) }, l.base, l.pages) : start;
-  }
-
-  runtimeReasons(): RuntimeReason[] {
-    const out: Array<RuntimeReason & { at: number }> = [];
-    const self = this.canonicalLink;
-    const at = (el: P5Element, attrName: string | null) => ({ ...locOf(this, el, attrName), at: el.sourceCodeLocation?.startOffset ?? 0 });
-    const BY_KIND: Record<string, string> = { text: 'data-sn-text', attr: 'data-sn-attr', class: 'data-sn-class', style: 'data-sn-style', show: 'data-sn-show', model: 'data-sn-model', if: 'data-sn-if', for: 'data-sn-for' };
-    const written = (el: P5Element) => Object.keys(el.sourceCodeLocation?.attrs ?? {});
-    const nameOf = (el: P5Element, b: Binding | undefined): string | null => {
-      const names = written(el);
-      const want = b ? (b.k === 'on' && b.n ? `data-sn-on-${b.n}` : b.k === 'attr' && b.n === 'data-sn-vt' ? 'data-sn-transition' : BY_KIND[b.k]) : 'data-sn-state';
-      if (want && names.includes(want)) return want;
-      return names.find((n) => n.startsWith('data-sn-') && !['data-sn-with', 'data-sn-component', 'data-sn-key', 'data-sn-early'].includes(n)) ?? null;
-    };
-    const elOf = new Map(this.paints.map((x) => [x.node, x.el]));
-    for (const n of this.roots) {
-      if (!n.b.length && n.state === undefined) continue;
-      // an anchor (a loop, branch, choice or recursion point left to the browser) paints nothing: its element
-      // is the template or tag it took the place of, so that it is never left out
-      const el = elOf.get(n) ?? this.tplEls.get(n) ?? this.pointOf.get(n)?.el ?? this.anchorEls.get(n);
-      if (el === self) continue;
-      // (no element to point at: still a reason, at the page, so that a page never ships code without one)
-      if (!el) { const k = n.b[0] && BY_KIND[n.b[0].k]; out.push({ what: `${k ? `\`${k}\`` : 'a binding'} (where it was written is not known)`, file: this.opts.file, line: 1, col: 1, at: 0 }); continue; }
-      const b = n.b.find((x) => x.k === 'cmp') ?? n.b[0];
-      if (b?.k === 'cmp') { out.push({ what: `the script of \`<${this.useOf.get(el)?.name ?? el.tagName}>\``, ...at(el, null) }); continue; }
-      const name = nameOf(el, b);
-      const why = this.whyNotFolded(n);
-      out.push({ what: `${name ? `\`${name}\`` : `\`<${this.points.get(el) ?? el.tagName}>\``}${why ? ` (${why})` : ''}`, ...at(el, name) });
-    }
-    // a fill of a tree placement that renders in the browser whatever its data (`fillStays`): named, with why
-    for (const F of new Set(this.caseFill.values())) {
-      const why = fillStays(this, F);
-      const el = F.nodes.find(isElement);
-      if (!why || !el) continue;
-      const tag = this.useOf.get(el)?.host ?? el;
-      out.push({ what: `the fill \`<${tag.tagName} slot="${F.k}">\` (${why}, so it renders in the browser)`, ...at(tag, null) });
-    }
-    for (const r of this.resources) {
-      const el = this.declAt.get(r);
-      out.push({ what: `resource \`${r.name}\``, ...(el ? at(el, 'name') : { file: this.opts.file, line: 1, col: 1, at: 0 }) });
-    }
-    for (const x of this.syncs) {
-      const el = this.declAt.get(x);
-      out.push({ what: '`<sn-sync>`', ...(el ? at(el, null) : { file: this.opts.file, line: 1, col: 1, at: 0 }) });
-    }
-    // the page needs a session: the early script and the page module send a signed-out visitor to sign in
-    if (this.signedIn) out.push({ what: '`data-sn-signed-in` (it sends a signed-out visitor to sign in)', ...at(this.signedIn.el, 'data-sn-signed-in') });
-    // a kept element needs the swap's code to be kept (with swaps on)
-    if (this.opts.swap) for (const el of this.permanentEls) out.push({ what: '`data-sn-permanent` (links swap the next page in around it)', ...at(el, 'data-sn-permanent') });
-    const page = (r: RuntimeReason) => (r.file === this.opts.file ? 0 : 1);
-    return out.sort((a, b) => page(a) - page(b) || (a.file === b.file ? a.at - b.at : 0)).map(({ at: _, ...r }) => r);
-  }
-
-  /**
-   * A page that uses a library's scoped styles: `@layer sinter-lib;` in a stylesheet linked before
-   * anything else in its head, so the libraries' layer comes first and the app's own layers and its
-   * unlayered CSS win. An app that declares the layer itself (`@layer reset, sinter-lib, app;`) in a
-   * stylesheet before it places it among its layers.
-   */
-  declareLayers(doc: DefaultTreeAdapterMap['document']) {
-    if (!this.opts.componentCss || ![...this.uses.keys()].some((n) => this.componentFiles.get(n)?.lib && this.componentFiles.get(n)?.css)) return;
-    const head = findHead(doc);
-    if (!head) return;
-    const link = parse5.parseFragment(`<link rel="stylesheet" href="${this.opts.componentCss(LAYERS_SHEET).replace(/[&"<>]/g, (c) => `&#${c.charCodeAt(0)};`)}">`).childNodes[0] as P5Element;
-    link.parentNode = head;
-    const first = head.childNodes.findIndex((c) => isElement(c) && (c.tagName === 'link' || c.tagName === 'style'));
-    head.childNodes.splice(first < 0 ? head.childNodes.length : first, 0, link as never);
-  }
-
-  /**
-   * A page with nothing to run: the stylesheets its module would have imported (the components' scoped
-   * styles, the images' rules) are linked in its head instead, for the bundler to build.
-   */
-  linkStyles(doc: DefaultTreeAdapterMap['document'], images: string | null) {
-    const head = findHead(doc);
-    if (!head) return;
-    const hrefs = [
-      ...(images ? [images] : []),
-      ...(this.opts.componentCss ? [...this.uses.keys()].sort().filter((n) => this.componentFiles.get(n)?.css).map((n) => this.opts.componentCss!(n)) : []),
-    ];
-    const esc = (v: string) => v.replace(/[&"<>]/g, (c) => `&#${c.charCodeAt(0)};`);
-    for (const href of hrefs) {
-      const link = parse5.parseFragment(`<link rel="stylesheet" href="${esc(href)}">`).childNodes[0] as P5Element;
-      link.parentNode = head;
-      head.childNodes.push(link as never);
-    }
-  }
-
-  injectScript(doc: DefaultTreeAdapterMap['document'], early: string | null) {
-    const html = doc.childNodes.find((n) => isElement(n) && n.tagName === 'html') as P5Element | undefined;
-    const head = html?.childNodes.find((n) => isElement(n) && n.tagName === 'head') as P5Element | undefined;
-    if (!head) return;
-    const esc = (v: string) => v.replace(/[&"<>]/g, (c) => `&#${c.charCodeAt(0)};`);
-    // first paint: the requests fixed at build time start while the head is parsed, before any script;
-    // the runtime's fetch() takes the preloaded response (same URL and credentials mode)
-    if (this.opts.early) {
-      // another origin named in a `src`: its connection (DNS, TCP, TLS) is made while the page bundle downloads,
-      // instead of when the first request leaves the runtime; anonymous, as the request layer and EventSource connect
-      const links = [...preconnects(this.resources, this.syncs).map((o) => `<link rel="preconnect" href="${esc(o)}" crossorigin>`), ...preloadLinks(this)]
-        .map((t) => parse5.parseFragment(t).childNodes[0] as P5Element);
-      for (const l of links) l.parentNode = head;
-      // after the leading <meta>s (charset first) and the values the early script reads, before stylesheets and scripts
-      head.childNodes.splice(headStart(this, head), 0, ...(links as never[]));
-    }
-    if (early) {
-      // with `observe`, a classic script (the dev server bundles it) after the leading <meta>s and the values it reads
-      // (`placeFolded`), before stylesheets (a classic script waits for those before it) and scripts: it renders as the
-      // parser goes; else a render-blocking module, before the page module
-      const observe = !!this.opts.observe;
-      const tag = parse5.parseFragment(observe ? `<script src="${esc(early)}"></script>` : `<script type="module" src="${esc(early)}" blocking="render"></script>`).childNodes[0] as P5Element;
-      tag.parentNode = head;
-      OWN_SCRIPTS.add(tag);
-      if (observe) head.childNodes.splice(headStart(this, head), 0, tag as never);
-      else head.childNodes.push(tag as never);
-    }
-    const src = this.opts.moduleSrc ?? `./${basename(this.opts.file).replace(/\.html?$/, '')}.sinter.js`;
-    const frag = parse5.parseFragment(`<script type="module" src="${esc(src)}"></script>`);
-    const script = frag.childNodes[0] as P5Element;
-    script.parentNode = head;
-    OWN_SCRIPTS.add(script);
-    head.childNodes.push(script as never);
-    // builds: where the Vite plugin writes the head scripts (`headMark`), before the first of the head's own elements
-    // that is a stylesheet, a module preload or a script (a classic script waits for the stylesheets before it, and the
-    // page module waits for the early script); the values the early script reads are no such script (`placeFolded`).
-    // Not before the charset declaration (`headStart`), even where a stylesheet or script of the page's own is
-    if (this.opts.headMark) {
-      const start = headStart(this, head);
-      const first = head.childNodes.findIndex((n, i) => i >= start && isElement(n) && (n.tagName === 'script' ? !this.earlyValues.has(n) : n.tagName === 'link' && /^(stylesheet|modulepreload)/i.test(attr(n, 'rel') ?? '')));
-      const mark = parse5.parseFragment(`<!--${this.opts.headMark}-->`).childNodes[0]!;
-      mark.parentNode = head;
-      head.childNodes.splice(first, 0, mark as never);
-    }
-  }
 }
 /** Flags for the runtime: `e` when the expression reads `$el`, `i` when it reads a loop index. */
 export const usesEl = (r: ExprResult): Pick<Binding, 'e' | 'i'> => ({ ...(r.usesEl ? { e: 1 as const } : {}), ...(r.usesIndex ? { i: 1 as const } : {}) });

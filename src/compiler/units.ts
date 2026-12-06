@@ -17,6 +17,7 @@
 import { readsHold, runUnit, UNIT_NUMBERING, type Op, type Read } from './link.js';
 import type { CheckPart } from './check-unit.js';
 import { definition, finishChoices } from './instances.js';
+import { anchors, shareRun } from './finish.js';
 
 /** a weak table of the page with a unit's beneath it: the page's entries first, the unit's where the page has none */
 export class OverlayMap<K extends object, V> extends WeakMap<K, V> {
@@ -249,8 +250,8 @@ function make(c: any, names: string[], second = false): BuildUnit | { refused: s
   // leave the unit's part alone (`finished`)
   if (second) {
     for (const el of c.remove.slice(r0)) if (el.parentNode) { const kids = el.parentNode.childNodes, i = kids.indexOf(el); if (i >= 0) kids.splice(i, 1); el.parentNode = null; }
-    c.anchors();
-    const r = c.opts.prerender && !c.opts.dev ? c.shareRun() : { kept: new Map(), owner: new Map() };
+    anchors(c);
+    const r = c.opts.prerender && !c.opts.dev ? shareRun(c) : { kept: new Map(), owner: new Map() };
     share = { kept: r.kept, owner: r.owner, count: c.templates.length };
     if (c.diagnostics.length !== d0) return { refused: 'reports a diagnostic' };
   }

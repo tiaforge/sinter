@@ -28,6 +28,7 @@ import { fillStays } from './expand.js';
 import { componentFile } from './component-files.js';
 import { mergeText, strs, newWalkMemo, isContentNsModule, unitCands, resultKey, dataKey, FOLD_MEMO, decidedEntries, CONTROL, PAINTED, STOP, SKIP, EXPANSION_LIMIT, NoRender, renderStat, LOOP_HEAD, MARKED, WRITTEN, RENDERED_FILE, realNode, SCOPED, MARKS, REWROTE, type Compiler, type FnTable, type EvalCand, type FoldMemo, type PickedCase, type BindPlan, type Decided, type WalkMemo, type RenderedRows } from './compile.js';
 import { instKey, choiceKey, constKey, dryRun } from './second-pass.js';
+import { inKept, stateSites } from './finish.js';
 
 /**
  * Writes page-level bindings whose value is a build-time constant into the HTML: they read only
@@ -78,7 +79,7 @@ export function prerender(cx: Compiler, decideOnly = false) {
   // in a kept element nothing is decided or unrolled at build time: its nodes are numbered alike on every page that
   // keeps it, whatever each page passes it, and the next page's code takes them over (swaps, §3)
   if (!reuse) {
-    for (const { el, node } of cx.paints) for (const b of node.b) { value(el, b, false); if (!cx.inKept(el)) { decide(el, b); unroll(el, b); } }
+    for (const { el, node } of cx.paints) for (const b of node.b) { value(el, b, false); if (!inKept(cx, el)) { decide(el, b); unroll(el, b); } }
     // a unit's elements come first (placed before the page's walk): its part of the candidates, read once for the build
     // (`unitCands`), each asked here only what depends on the page
     const mine = cx.placedUnit ? unitCands(cx.placedUnit, cx.tplEls, cx.fns) : null;
@@ -137,7 +138,7 @@ export function prerender(cx: Compiler, decideOnly = false) {
     ...[...cx.pointOf.values()].flatMap((p) => p.group?.cases.map(caseCode) ?? []),
     ...cx.runtimePlacements.flatMap((P) => (P.node.b[0]?.f !== undefined ? [cx.fns[P.node.b[0].f]!] : [])),
   ] : [];
-  const texts = reuse ? kept!.texts : cx.textRoots.filter((t) => !t.b.e && t.b.f !== undefined && fixed(t.b.d) && !cx.inKept(t.parent as P5Node));
+  const texts = reuse ? kept!.texts : cx.textRoots.filter((t) => !t.b.e && t.b.f !== undefined && fixed(t.b.d) && !inKept(cx, t.parent as P5Node));
   const usedCodes = (): string[] => {
     // (each code once, where it is first named: the states' fields, the candidates, the rows', the texts')
     const set = new Set<string>();
@@ -266,7 +267,7 @@ export function prerender(cx: Compiler, decideOnly = false) {
       if (cx.undecided.has(key)) continue;
       if (cx.decided.has(key) && cx.decided.get(key) !== !!v) { cx.decided.delete(key); cx.undecided.add(key); continue; }
       cx.decided.set(key, !!v);
-      cx.foldReads.set(key, cx.stateSites(c.b.d));
+      cx.foldReads.set(key, stateSites(cx, c.b.d));
       continue;
     }
     if (c.tpl && v === FAIL) continue;
@@ -910,7 +911,7 @@ export function worklist(cx: Compiler, fnOf: FnTable, known: (deps: string[]) =>
         continue;
       }
       cx.decided.set(ck, false);
-      cx.foldReads.set(ck, cx.stateSites(point.pick!.deps));
+      cx.foldReads.set(ck, stateSites(cx, point.pick!.deps));
     }
   };
   /** outside rows, in a branch decided at build time: its loops, choices and the branches decided in it, as page markup */
@@ -1023,7 +1024,7 @@ export function worklist(cx: Compiler, fnOf: FnTable, known: (deps: string[]) =>
         if (p.found.over || p.found.rows > left) { cx.overLimit.set(key, limit); expansionWarning(cx, p.el, limit, !p.pick); continue; }
         left -= p.found.rows;
         if (p.pick) cx.decided.set(key, true); else cx.unrolls.set(key, p.items);
-        cx.foldReads.set(key, cx.stateSites(p.d));
+        cx.foldReads.set(key, stateSites(cx, p.d));
         // rows rendered here (`rowRenderer`): the second pass splices them in, and reads nothing decided in them by
         // key; the state they read is the loop's, for `foldedState`
         const done = rendering && (render ??= rowRenderer(cx, handlerOnly, ROW, placementOf, memo, constSources))(key, p);
@@ -1036,7 +1037,7 @@ export function worklist(cx: Compiler, fnOf: FnTable, known: (deps: string[]) =>
             if (seen.has(d)) return;
             seen.add(d);
             let s = sitesOf.get(d);
-            if (!s) sitesOf.set(d, s = cx.stateSites(d));
+            if (!s) sitesOf.set(d, s = stateSites(cx, d));
             for (const x of s) reads.add(x);
           };
           for (const [, , , d] of p.found.unrolls) add(d);
@@ -1053,8 +1054,8 @@ export function worklist(cx: Compiler, fnOf: FnTable, known: (deps: string[]) =>
           }
           continue;
         }
-        for (const [pre, k, items, d] of p.found.unrolls) { cx.unrolls.set(pre + k, items); cx.foldReads.set(pre + k, cx.stateSites(d)); }
-        for (const [k, v, d] of decidedEntries(p.found.decided)) { cx.decided.set(k, v); cx.foldReads.set(k, cx.stateSites(d)); }
+        for (const [pre, k, items, d] of p.found.unrolls) { cx.unrolls.set(pre + k, items); cx.foldReads.set(pre + k, stateSites(cx, d)); }
+        for (const [k, v, d] of decidedEntries(p.found.decided)) { cx.decided.set(k, v); cx.foldReads.set(k, stateSites(cx, d)); }
         for (const [b, prefix, w] of paintsOf(paintsFor(p, key))) {
           let m = cx.rowPaint.get(b);
           if (!m) cx.rowPaint.set(b, m = new Map());
@@ -1265,7 +1266,7 @@ export function rowRenderer(cx: Compiler, handlerOnly: (b: Binding) => boolean, 
     if (f) return f;
     // (`rd`: whether its dependencies add anything to the rows' reads, a resource or a state's site; most of a
     // definition's read only its props, which have none)
-    const acts = n.b.flatMap((b, j) => (defAttr.has(b) || b.k === 'else' || folded.has(b) ? [] : [{ b, j, rd: strs(b.d).some((d) => /^\$(?:r|meta)\.[A-Za-z_$]/.test(d)) || cx.stateSites(b.d).size > 0, why: b.k === 'if' || b.k === 'for' ? null : handlerOnly(b) ? 'handler' : !ROW.has(b.k) ? `a binding of kind ${b.k}` : null }]));
+    const acts = n.b.flatMap((b, j) => (defAttr.has(b) || b.k === 'else' || folded.has(b) ? [] : [{ b, j, rd: strs(b.d).some((d) => /^\$(?:r|meta)\.[A-Za-z_$]/.test(d)) || stateSites(cx, b.d).size > 0, why: b.k === 'if' || b.k === 'for' ? null : handlerOnly(b) ? 'handler' : !ROW.has(b.k) ? `a binding of kind ${b.k}` : null }]));
     fillPlans.set(n, f = { acts, styles: styleBatchOn() && acts.some(({ b }) => b.k === 'style') && !acts.some(({ b }) => b.k === 'attr' && b.n?.toLowerCase() === 'style') });
     return f;
   };
@@ -1284,7 +1285,7 @@ export function rowRenderer(cx: Compiler, handlerOnly: (b: Binding) => boolean, 
       if (!r) {
         const res: string[] = [];
         for (const d of strs(ds)) { const m = /^\$(?:r|meta)\.([A-Za-z_$][\w$]*)/.exec(d); if (m) res.push(m[1]!); }
-        readsOf.set(ds, r = { res, sites: [...cx.stateSites(ds)] });
+        readsOf.set(ds, r = { res, sites: [...stateSites(cx, ds)] });
       }
       for (const x of r.res) st.reads.add(x);
       for (const x of r.sites) st.state.add(x);
@@ -1686,7 +1687,7 @@ export function collectConstants(cx: Compiler, kept = false) {
     if (was === null) return;
     if (was !== undefined && JSON.stringify(was) !== JSON.stringify(writes)) { cx.constants.set(key, null); return; }
     cx.constants.set(key, writes);
-    for (const s of cx.stateSites(sites)) cx.constantSites.add(s);
+    for (const s of stateSites(cx, sites)) cx.constantSites.add(s);
   };
   for (const { s, key, layoutFold } of constantSources(cx)) {
     const before = new Set(cx.constants.keys());

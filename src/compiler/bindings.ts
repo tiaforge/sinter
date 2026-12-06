@@ -18,6 +18,7 @@ import { apiOf, shapeTemplate, type ApiDef, type OperationShape } from './apis.j
 import { isFileSource } from './files.js';
 import { didYouMean } from './diagnostics.js';
 import { usesEl, SECRET_AUTOCOMPLETE, FORM_CONTROLS, useDepth, DURATION, duration, nestedSchema, type Compiler, type Use, type METHODS } from './compile.js';
+import { inPageLanguage } from './finish.js';
 
 /**
  * Whether a `<meta>`'s sinter attributes may stay: only `data-sn-attr`, on a meta with a literal
@@ -100,7 +101,7 @@ export function hrefBinding(cx: Compiler, el: P5Element, node: NodeDef, scope: S
   // query-only one, which replaces the whole query (SN519)
   // a page in a language: a start that names one of the site's pages is that page in the language (its values are
   // filled in the browser, after the build's links are rewritten)
-  if (vals.length && typeof tpl[0] === 'string') tpl[0] = cx.inPageLanguage(tpl[0]);
+  if (vals.length && typeof tpl[0] === 'string') tpl[0] = inPageLanguage(cx, tpl[0]);
   const first = typeof tpl[0] === 'string' ? tpl[0] : '';
   const query = first[0] === '?' ? [...lits.join('').split('#')[0]!.matchAll(/[?&]([^?&=#]+)=/g)].map((m) => m[1]!) : undefined;
   cx.hrefs.push({ el, prefixes: [{ s: first, whole: !vals.length }], literal: false, ...(query ? { query, src: attr(el, 'data-sn-href') } : {}) });
