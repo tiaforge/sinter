@@ -12,7 +12,7 @@ import { build, type AliasOptions } from 'vite';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import sinter from '../../src/vite.js';
 import { crossCheck, crossMessage, hashOf } from '../../src/fold-cross.js';
-import { resultKey } from '../../src/compiler/compile.js';
+import { resultKey } from '../../src/compiler/evaluation.js';
 
 const src = resolve(__dirname, '../../src');
 const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];

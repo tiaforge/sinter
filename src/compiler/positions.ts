@@ -8,7 +8,10 @@ import type * as acorn from 'acorn';
 import type { Scope, ExprOptions } from './expr.js';
 import { RESPONSE_PATH } from './apis.js';
 import type { IR } from '../ir.js';
-import { itemCursor, OWN_SCRIPTS, USER_EVENTS, type Compiler, type Origin, type PageSpec } from './compile.js';
+import type { Compiler, Origin, PageSpec } from './compile.js';
+import { itemCursor } from './ir-pieces.js';
+import { OWN_SCRIPTS } from './node-marks.js';
+import { USER_EVENTS } from './markup-names.js';
 import { expr, typeLast } from './walk.js';
 
 export function tag(cx: Compiler, node: P5Node | P5Parent, origin: Origin) {

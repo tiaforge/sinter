@@ -8,7 +8,7 @@
 // next; only this sees what another page's calls left behind.
 
 import { createHash } from 'node:crypto';
-import { resultKey } from './compiler/compile.js';
+import { resultKey } from './compiler/evaluation.js';
 import { type FoldArg } from './compiler/types.js';
 import { cloneArg } from './compiler/plain-data.js';
 

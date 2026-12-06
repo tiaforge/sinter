@@ -25,7 +25,10 @@ import { inLanguage, inPoint } from '../locales.js';
 import { fillStays } from './expand.js';
 import { locOf } from './walk.js';
 import { basename } from './file-paths.js';
-import { strs, keptBase, KEPT_IDS, LAYERS_SHEET, OWN_SCRIPTS, type Compiler, type Site } from './compile.js';
+import type { Compiler, Site } from './compile.js';
+import { strs, keptBase, KEPT_IDS } from './ir-pieces.js';
+import { LAYERS_SHEET } from './markup-names.js';
+import { OWN_SCRIPTS } from './node-marks.js';
 import { writtenState } from './aliases.js';
 import { settleSpace } from './space.js';
 

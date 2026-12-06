@@ -17,7 +17,10 @@ import type { CheckFrame } from './check-unit.js';
 import { apiOf, shapeTemplate, type ApiDef, type OperationShape } from './apis.js';
 import { isFileSource } from './files.js';
 import { didYouMean } from './diagnostics.js';
-import { usesEl, SECRET_AUTOCOMPLETE, FORM_CONTROLS, useDepth, DURATION, duration, nestedSchema, type Compiler, type Use, type METHODS } from './compile.js';
+import type { Compiler, Use } from './compile.js';
+import { usesEl, nestedSchema } from './ir-pieces.js';
+import { SECRET_AUTOCOMPLETE, FORM_CONTROLS, DURATION, duration, type METHODS } from './markup-names.js';
+import { useDepth } from './component-uses.js';
 import { inPageLanguage } from './finish.js';
 import { earlyOrigin } from './early-parts.js';
 

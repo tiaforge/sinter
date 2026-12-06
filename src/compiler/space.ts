@@ -10,7 +10,8 @@ import { predictable } from './early-parts.js';
 import type { NodeDef, ResourceDef, Binding } from '../ir.js';
 import { devBinding } from './walk.js';
 import { shows } from './status-eval.js';
-import { strs, type Compiler, type Ctx } from './compile.js';
+import type { Compiler, Ctx } from './compile.js';
+import { strs } from './ir-pieces.js';
 
 /**
  * The lists outside templates (and dialogs): each one's placeholder for the rows its resource brings

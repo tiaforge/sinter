@@ -1,39 +1,30 @@
-
-/** `freshState` of a component script, by its file and text */
-export const SCRIPT_STATE = new Map<string, string | null>();
 import { rewriteImages } from './images.js';
 import { type ReserveTrace, Layout, type Reserved } from './layout.js';
-import { LINK_FIELDS, UNIT_NUMBERING } from './link.js';
+import { LINK_FIELDS, UNIT_NUMBERING, UNIT_SHARED } from './link.js';
 import { holdUnit, placeUnits, unitFallback, units2On, unitsOn, type BuildUnit, type UnitStore } from './units.js';
-import { parseDocument } from './head.js';
 import * as parse5 from 'parse5';
-import { freeRefs, parseExpression } from './parse.js';
+import { parseExpression } from './parse.js';
 import type { DefaultTreeAdapterMap } from 'parse5';
 import { type Diagnostic } from './diagnostics.js';
+import { isSecondPass } from './hand-off.js';
 import { nsLocal, type ComponentScope, type ExprResult, type LetEntry, type PageInfo, type Read, type Scope } from './expr.js';
 import { type InlineScript, LIBRARY_LAYER, rootCss, type Member } from './components.js';
 import type * as acorn from 'acorn';
-import { ATTRIBUTES, ELEMENTS } from './vocabulary.js';
 import { checkUnitWithParts, type CheckPartRef, type CheckUnit } from './check-unit.js';
 import { type ApiDef } from './apis.js';
-import { deref, type Auth, properties, walk } from './openapi.js';
+import { type Auth, walk } from './openapi.js';
 import { mapFns, templatesOf, type ActionDef, type ApplyDef, type Binding, type EarlyIR, type IR, type NodeDef, type Paginate, type PathRef, type ResourceDef, type SyncDef, type TemplateDef, type UrlTemplate } from '../ir.js';
 import { eachPath } from '../paths.js';
-
-/** the built-in messages' module, and a content namespace's (as compiler/index.ts names them) */
-export const isContentNsModule = (m: string) => m.startsWith('sinter:content/');
 import { proc } from './proc.js';
 import { isElement, attr, findHead, setAttr, detach, hasBase, type P5Element, type P5Node, type P5Template, type P5Parent } from './dom.js';
 import { basename } from './file-paths.js';
-import { failsFirst, reads, literalLang, type HrefPrefix } from './expr-queries.js';
+import { reads, literalLang, type HrefPrefix } from './expr-queries.js';
 import { namesIn, bodyOf, makeCode, findCode } from './code-text.js';
 import { jsLiteral } from './plain-data.js';
 import { type ConstantWrite } from './first-paint.js';
-import { type RowRec, type RowLayout } from './row-program.js';
 import type { CompileLibrary, CompiledParts, CompileOptions, PageHead, EarlyParts } from './types.js';
-import { auditing, renderOn, unitShiftBy, UNIT_SHARED } from './passes.js';
+import { renderOn, unitShiftBy } from './route-switches.js';
 import { report, tag, swapScripts, loadEffects } from './positions.js';
-import { componentFile } from './component-files.js';
 import { isLayoutFile, mergeLayout, expandComponents, emptyStates, strayAndRepeated, accessible, canonical, checkHead, coexistingIds, componentIds, duplicateIds, rootMarked } from './expand.js';
 import { slotsPlaced, finishTreeFills, defRootBindings, finishChoices, touchMark } from './instances.js';
 import { pathPatterns, declare, newTemplate, walkChildren, resolveSources, runTargets, runCycles, devBinding, sourcesOf, urlFn, repeatCalls } from './walk.js';
@@ -44,126 +35,24 @@ import { fileScripts, declareLayers, addPlaceholders, placeholders, markLowPrior
 import { applyAliases } from './aliases.js';
 import { earlyParts, prefetchParts } from './early-parts.js';
 import { planSpace } from './space.js';
+import { EARLY_FORMATTERS, isContentNsModule } from './markup-names.js';
+import { parsedDocument } from './parse-caches.js';
+import { MARKS } from './node-marks.js';
+import { landingOf } from './component-uses.js';
+import type { EvalCand, WalkMemo } from './evaluation.js';
 
-/** the compiler's IR holds paths as strings (the page module's holds node ids) */
-export const strs = (x: PathRef[] | undefined) => (x ?? []) as string[];
-
-/**
- * The built-in formatters an early binding may call: each gives, before the first paint, the text the page module
- * writes at mount (the runtime's own functions, bundled into the page's early file beside the messages module that
- * sets their locale). Not `relative`: it reads the clock.
- */
-export const EARLY_FORMATTERS = ['date', 'number', 'bytes'];
 /** the built-in formatters, which read the locale */
 const FORMATTERS = new Set([...EARLY_FORMATTERS, 'relative']);
 
-const ATTRS = ATTRIBUTES.map((a) => a.name);
-/** the `data-sn-` attributes `element` knows (the names `declaration()` gives `data-sn-props` for the compiler; the old names are reported there) */
-export const KNOWN_SN = new Set<string>([...ATTRS.map((a) => `data-sn-${a}`), 'data-sn-component', 'data-sn-head', 'data-sn-layout']);
-/** `data-sn-${n}`, made once for each name an element's attributes are asked about (`get`, `has`) */
-const SN_NAMES = new Map<string, string>();
-export const snName = (n: string): string => { let x = SN_NAMES.get(n); if (x === undefined) SN_NAMES.set(n, x = `data-sn-${n}`); return x; };
 /** the names in what a decided branch or an empty list took out of the page (`foldedText`): a text once, however many rows wrote it */
 function foldedNames(texts: readonly string[]): Set<string> {
   const out = new Set<string>();
   for (const t of new Set(texts)) for (const m of t.match(/[A-Za-z_$][\w$]*/g) ?? []) out.add(m);
   return out;
 }
-export const METHODS = ['post', 'put', 'patch', 'delete'] as const;
-/** attributes that are gone or renamed (docs/proposals/vocabulary.md): what to write instead. Removed at 1.0, as SN316 was */
-export const RETIRED: Record<string, string> = {
-  'data-sn-data': 'is renamed to `data-sn-resource`, which names the resource the embedded JSON is for: `<script type="application/json" data-sn-resource="people">`',
-  'data-sn-prop': 'is renamed to `data-sn-with`, so passing values and declaring them (`data-sn-props`) are different words: `<contact-card data-sn-with="{ contact: c }">`',
-  'data-sn-component': 'is renamed to `data-sn-props`, the one declaration of a component\'s or a layout\'s props: `<template data-sn-props="{ article: Article }">`',
-  'data-sn-head': 'is renamed to `data-sn-props`: a component whose markup is head elements is a head component, `<template data-sn-props="{ title?: string }"><title …></template>`',
-  'data-sn-layout': 'is renamed to `data-sn-props` on the layout\'s `<html>`: `<html lang="en" data-sn-props="{ title?: string }">`',
-  'data-sn-pages': 'is renamed to `data-sn-for`, on `<html>` (or a layout\'s tag): `<html data-sn-for="post in posts" data-sn-path="/blog/:slug">` builds the page once per entry',
-  'data-sn-apply': 'is renamed to `data-sn-write-through`, the name of what it turns off: `data-sn-write-through="off"`',
-  'data-sn-listbox': 'is renamed to `data-sn-options`, which also serves menus and lists: on a text field it works as before; on the element that holds the options, that element takes the focus',
-  'data-sn-get': 'is gone: data a GET loads is a resource, `<sn-resource name="hits" src="/api/search?q={q}" when="q">`, which reloads when the values its URL reads change (latest wins); a load a click starts sets the state its `when` reads (docs/recipes/click-to-load.html), or is a `data-sn-call`',
-};
-/** how many components a use is inside: the level of its tag's handlers' `emit()` (`emitAt`) and of its root's `change` mark */
-export const useDepth = (u: { chain: string[] }) => u.chain.filter((c) => c !== '#').length;
-/**
- * a `change` emitted by markup at this use's depth or outside it (`emitAt`): the caller's, not this component's. A
- * handler on its tag, or the caller's slot content placed inside it (passed on through other slots, too)
- */
-export const callerEmit = (depth: number) => `e.snAt <= ${depth}`;
-/** `<sn-resource items>` (docs/proposals/vocabulary.md, step 20): reported on every kind of resource (fetched, `file:`, `content:`) */
-export const ITEMS_RENAMED = '`items` is renamed to `select`: the path in the response where the data is, a list or one object: `<sn-resource name="people" src="/api/people" select="people" key="id">`';
-/** an action's expressions evaluated when it triggers, so they see `$event` */
-export const TRIGGER_TIME = new Set(['data-sn-post', 'data-sn-put', 'data-sn-patch', 'data-sn-delete', 'data-sn-call', 'data-sn-body', 'data-sn-confirm', 'data-sn-optimistic', 'data-sn-when']);
-/** attributes sinter writes on the page for CSS to style (docs/attributes.md), never written in markup */
-export const SET_BY_SINTER: Record<string, string> = {
-  'data-sn-marked': 'on the option a `data-sn-options` list marks',
-  'data-sn-error': 'on the message it inserts after a field with a server error',
-  'data-sn-failed': 'on the `<body>` of a page whose server render failed',
-};
-/**
- * A duration in markup, one grammar for every attribute that takes one: a number and `ms`, `s`, `m`, `h` or `d`
- * (`300ms`, `2s`, `10m`, `1d`). `bare: 'ms'`: a number alone is milliseconds (the debounces). Null when malformed.
- */
-export function duration(v: string, bare: 'ms' | null): number | null {
-  const m = /^\s*(\d+(?:\.\d+)?)\s*(ms|s|m|h|d)?\s*$/.exec(v);
-  if (!m || (!m[2] && bare !== 'ms')) return null;
-  return Number(m[1]) * { ms: 1, s: 1e3, m: 6e4, h: 36e5, d: 864e5 }[(m[2] ?? 'ms') as 'ms'];
-}
-export const DURATION = 'a duration such as `300ms`, `2s`, `10m`, `2h` or `1d`';
-/** an old cursor (`{uid}`, `{ before: id }`, its fields bare) as the cursor of `$item`: `{ uid: $item.uid }` */
-export function itemCursor(text: string): string {
-  let ast: acorn.Expression;
-  try { ast = parseExpression(text); } catch { return text; }
-  const edits: Array<[number, number, string]> = [];
-  // the fields are its free names: not a name a function in it binds (`tags.map((id) => id)`)
-  freeRefs(ast, (id, shorthand) => {
-    if (id.name.startsWith('$')) return;
-    if (shorthand) edits.push([shorthand.start, shorthand.end, `${id.name}: $item.${id.name}`]);
-    else edits.push([id.start, id.end, `$item.${id.name}`]);
-  });
-  let out = text;
-  for (const [a, b, t] of edits.sort((x, y) => y[0] - x[0])) out = out.slice(0, a) + t + out.slice(b);
-  return out;
-}
-export const ACTION_ONLY = ['when', 'body', 'trigger', 'debounce', 'concurrency', 'optimistic', 'then', 'catch', 'confirm', 'encoding', 'write-through', 'retry'];
-export const UNSAFE_ELEMENTS = new Set(['script', 'style', 'iframe', 'object', 'embed', 'base', 'meta', 'link', 'animate', 'set', 'animatemotion', 'animatetransform']);
-export const FORM_CONTROLS = new Set(['input', 'select', 'textarea']);
-// a build-time source's own attributes (`fields`, `drafts`: BUILD_TIME_ATTRS) are SN332 on a fetched resource
-export const RESOURCE_ATTRS = ELEMENTS.find((e) => e.name === 'sn-resource')!.attrs;
-/** the attributes `paginate` replaced (docs/proposals/vocabulary.md): reported with the object they become */
-export const PAGINATE_OLD = ['page-size', 'size-param', 'cursor', 'direction-param', 'direction-values', 'page-param', 'offset-param', 'page-model'];
-export const EVENT_ATTRS = ELEMENTS.find((e) => e.name === 'sn-event')!.attrs;
-export const IDENT = /^[A-Za-z_][\w]*$/;
-export const BAD_PARAM = /^(constructor|__proto__|prototype)$/;
-export const SECRET_AUTOCOMPLETE = /^(cc-|one-time-code$|current-password$|new-password$)/;
 
 /** `use`: the uses this markup is in, by their tags' places (`file:offset<…`): two uses on one line differ; `usedAt`: in a library's file, where the app uses it */
 export interface Origin { file: string; src: string; chain: string[]; use?: string; usedAt?: string }
-
-/**
- * Build-time helper calls of the page being compiled, by the helpers module's values: a page's passes share them
- * (a let over `parse()` is evaluated in each pass and by the worklist), the next page starts again.
- */
-export const FOLD_MEMO = new WeakMap<object, FoldMemo>();
-/** one page's build-time calls: by helper and arguments; the results it handed out, by object, with their call ids */
-export interface FoldMemo { file: string; page: unknown; calls: Map<string, { v: unknown } | { what: string }>; refs: WeakMap<object, number>; n: number }
-/** a result as `foldLog` reports it: tagged, so `undefined` is a result like any other */
-export const resultKey = (v: unknown): string => (v === undefined ? 'u' : 'j' + JSON.stringify(v));
-/**
- * Plain data as a key, one to one: every value tagged by its kind and strings by their length, so `undefined`,
- * `NaN`, `-0` and the infinities stay apart and no string can pass for another value
- */
-export function dataKey(v: unknown): string {
-  if (v === undefined) return 'u';
-  if (v === null) return 'z';
-  if (typeof v === 'boolean') return v ? 't' : 'f';
-  if (typeof v === 'number') return `n${Object.is(v, -0) ? '-0' : String(v)};`;
-  if (typeof v === 'string') return `s${v.length}:${v}`;
-  if (Array.isArray(v)) return `[${v.map(dataKey).join('')}]`;
-  return `{${Object.entries(v as object).map(([k, x]) => `${k.length}:${k}${dataKey(x)}`).join('')}}`;
-}
-
-/** the stylesheet `componentCss` serves for the libraries' layer (`@layer sinter-lib;`): a name no component can have */
-export const LAYERS_SHEET = 'sn-layers';
 
 /** A row of an unrolled loop (the second pass): its template, item and index, and `inst`, the instance path of what is in it; `up`: the row it is the top of, when the loop is itself a row's top element */
 export type RowInfo = { tpl: P5Element; item: string; index: string | null; list: string; offset: number; k: number; value: unknown; inst: string; up?: RowInfo };
@@ -279,34 +168,6 @@ export type RootShape =
   /** a text fill (`<template slot data-sn-text>`) of the root `<slot>`: one text node, no element */
   | { kind: 'text'; el: P5Element; empty: false };
 
-/** The elements a root renders as: each branch's, down to the elements (a component tag is not one). */
-export function landingOf(s: RootShape): P5Element[] {
-  return s.kind === 'el' ? [s.el] : s.kind === 'chain' ? s.branches.flatMap(landingOf) : [];
-}
-
-/** Whether a root may render nothing: a chain without an else, at any depth, or a choice. A component tag's is its root's, known when it expands. */
-export function mayBeEmpty(s: RootShape): boolean {
-  return s.kind === 'chain' ? s.empty || s.branches.some(mayBeEmpty) : s.empty;
-}
-
-/** An element or text that is not whitespace. */
-export function realNode(c: P5Node): boolean {
-  return isElement(c) || (c.nodeName === '#text' && (c as DefaultTreeAdapterMap['textNode']).value.trim() !== '');
-}
-
-/**
- * The components whose markup starts at a node: `outer` first, then its own, each once (an outer one may
- * reach it twice: through the tags that pass their attributes on, and from the node it took the place of).
- */
-export function outerFirst(outer: Use[], own: Use[] | undefined): Use[] {
-  return [...outer, ...(own ?? []).filter((u) => !outer.includes(u))];
-}
-
-/** A plain element as a component root: not a template, a slot, sinter's own element or a component. */
-export function plainRoot(e: P5Node | undefined, c: Compiler): boolean {
-  return !!e && isElement(e) && e.tagName !== 'template' && e.tagName !== 'slot' && !e.tagName.startsWith('sn-') && !componentFile(c, e.tagName);
-}
-
 /**
  * The placements a fill renders in, from the one expanded first (a forwarding slot of an outer
  * component, whose fill this is) to the one where it renders (`$slot` is the last one's values,
@@ -347,32 +208,6 @@ export interface Ctx {
   form?: boolean;
 }
 
-const ONCE_NAMES = new Set(['viewport', 'description', 'robots']);
-const ONCE_PROPERTIES = new Set(['og:title', 'og:description', 'og:url', 'og:type', 'twitter:card', 'twitter:title', 'twitter:description']);
-
-/** An element a head has once (SN321): what identifies it, and how a message names it. */
-export function onceKey(el: P5Element): { id: string; label: string } | null {
-  const a = (n: string) => el.attrs.find((x) => x.name === n)?.value;
-  if (el.tagName === 'title' || el.tagName === 'base') return { id: el.tagName, label: `\`<${el.tagName}>\`` };
-  if (el.tagName === 'link' && a('rel')?.trim().toLowerCase() === 'canonical') return { id: 'canonical', label: '`<link rel="canonical">`' };
-  if (el.tagName !== 'meta' || a('media') !== undefined) return null;
-  if (a('charset') !== undefined) return { id: 'charset', label: '`<meta charset>`' };
-  const name = a('name')?.trim().toLowerCase();
-  if (name && ONCE_NAMES.has(name)) return { id: `name:${name}`, label: `\`<meta name="${name}">\`` };
-  const prop = a('property')?.trim().toLowerCase();
-  if (prop && ONCE_PROPERTIES.has(prop)) return { id: `property:${prop}`, label: `\`<meta property="${prop}">\`` };
-  return null;
-}
-
-/** the events the runtime itself sends, which bubble up the page */
-export const SINTER_EVENTS = ['sn-error', 'sn-dismiss', 'sn-navigate'];
-/** sinter's own events before they took the `sn-` prefix, as every one of them has now */
-export const UNPREFIXED: Record<string, string> = { navigate: 'sn-navigate', dismiss: 'sn-dismiss' };
-
-/** a prop's value that is a build-time constant, and those of them that are falsy */
-export const CONST_PROP = /^(true|false|null|undefined|-?\d+(\.\d+)?|'[^'\\]*'|"[^"\\]*")$/;
-export const FALSY_PROP = ['false', 'null', 'undefined', '0', "''", '""'];
-
 /** The query parameters `paginate` adds to a request, by mode (`runtime/pages.ts`), and the cursor's fields. */
 /** `paginate`, read (`pageSpec`): the cursor and the model with where they are written in the attribute */
 export interface PageSpec {
@@ -388,162 +223,6 @@ export interface PageSpec {
   /** `more: 'has_more'`: the response path that says whether there are more items */
   more: string | null;
 }
-
-export function paginateParams(p: Paginate, cursor: string | undefined): string[] {
-  const out = [p.sizeParam];
-  if (p.mode === 'numbered') out.push(p.skipParam ?? p.pageParam);
-  else {
-    out.push(p.directionParam);
-    if (p.skipParam) out.push(p.skipParam);
-    if (cursor) {
-      try {
-        const ast = parseExpression(cursor) as acorn.Expression;
-        if (ast.type === 'ObjectExpression') for (const x of ast.properties) {
-          if (x.type === 'Property' && !x.computed) out.push(x.key.type === 'Identifier' ? x.key.name : String((x.key as acorn.Literal).value));
-        }
-      } catch { /* reported where the cursor is compiled */ }
-    }
-  }
-  return out;
-}
-
-/** The props a use gives as constants (`{ label: true }`), and the optional ones it leaves out (undefined), each as truthy or not. */
-export function constantProps(src: string | undefined, props: Member[] | null): Map<string, boolean> {
-  const out = new Map<string, boolean>();
-  const given = new Set<string>();
-  if (src !== undefined && src.trim()) {
-    let ast: acorn.Expression | null = null;
-    try { ast = parseExpression(src) as acorn.Expression; } catch { ast = null; }
-    if (!ast || ast.type !== 'ObjectExpression') return out;
-    for (const p of ast.properties) {
-      if (p.type !== 'Property' || p.computed) return new Map();
-      const key = p.key.type === 'Identifier' ? p.key.name : p.key.type === 'Literal' ? String(p.key.value) : null;
-      if (key === null) continue;
-      given.add(key);
-      const code = src.slice(p.value.start, p.value.end).trim();
-      if (CONST_PROP.test(code)) out.set(key, !FALSY_PROP.includes(code));
-    }
-  }
-  for (const m of props ?? []) if (m.optional && !given.has(m.name)) out.set(m.name, false);
-  return out;
-}
-
-/** what a component's tag may not carry: these change its content, which belongs to the component */
-export const TAG_ONLY_HINT = 'a component\'s tag takes `data-sn-with`, `data-sn-model`, handlers, actions, `data-sn-class`, `-attr`, `-href`, `-style`, `-show` and `-transition`; the rest belongs inside the component';
-
-/**
- * Component files' markup, parsed once per process and shared by every compile: by text (an edited file is another
- * key), and only read (each use takes a `freshCopy`). Cleared when it holds many texts: the editor and the dev
- * server see one per edit.
- */
-const PARSED = new Map<string, DefaultTreeAdapterMap['documentFragment']>();
-export function parsedText(text: string): DefaultTreeAdapterMap['documentFragment'] {
-  let f = PARSED.get(text);
-  if (!f) {
-    if (PARSED.size >= 2000) PARSED.clear();
-    PARSED.set(text, (f = parse5.parseFragment(text, { sourceCodeLocationInfo: true })));
-    shareTree(f);
-  }
-  return f;
-}
-
-/**
- * What a compile reads and never changes, which a copy of its state shares (`copyState`): component files' parsed
- * markup (`parsedText`; each use takes a `freshCopy`), every node of it and its attributes and positions.
- */
-export const SHARED = new WeakSet<object>();
-function shareTree(n: object) {
-  SHARED.add(n);
-  const x = n as { attrs?: object[]; childNodes?: object[]; content?: object; sourceCodeLocation?: object | null };
-  if (x.sourceCodeLocation) SHARED.add(x.sourceCodeLocation);
-  for (const a of x.attrs ?? []) SHARED.add(a);
-  if (x.attrs) SHARED.add(x.attrs);
-  if (x.childNodes) { SHARED.add(x.childNodes); for (const c of x.childNodes) shareTree(c); }
-  if (x.content) shareTree(x.content);
-}
-
-/**
- * Pages' and layouts' documents (`parseDocument`), parsed once per process by text, as `parsedText` keeps
- * components': each compile takes a copy (`copyParsed`), which it may change. A template's entries, and the passes
- * and the description of one page, parse the same text.
- */
-const PARSED_DOCS = new Map<string, DefaultTreeAdapterMap['document']>();
-export function parsedDocument(html: string): DefaultTreeAdapterMap['document'] {
-  let d = PARSED_DOCS.get(html);
-  if (!d) {
-    if (PARSED_DOCS.size >= 500) PARSED_DOCS.clear();
-    PARSED_DOCS.set(html, (d = parseDocument(html)));
-  }
-  return copyParsed(d, null) as unknown as DefaultTreeAdapterMap['document'];
-}
-
-/**
- * A parsed tree as the parser gives it, again: every node and attribute a new object (the positions shared, which
- * nothing changes), each property where the parser put one (a fragment or a document has no `parentNode`).
- */
-function copyParsed(n: P5Node | P5Parent, parent: P5Parent | null): P5Node {
-  const copy = { ...n } as P5Node;
-  if ('parentNode' in n) (copy as { parentNode: P5Parent | null }).parentNode = parent;
-  if ('attrs' in n) (copy as P5Element).attrs = n.attrs.map((a) => ({ ...a }));
-  if ('childNodes' in n) (copy as P5Element).childNodes = n.childNodes.map((c) => copyParsed(c, copy as P5Parent)) as never[];
-  if ('content' in n && n.content) (copy as P5Template).content = copyParsed(n.content as never, null) as never;
-  return copy;
-}
-
-/**
- * `inertFill`'s answers, by fill (an entry of a compiler's `fillDefs`). Kept outside the compiler: a field of its own
- * would have to be one of `LINK_FIELDS`, and the linker refuses to record a definition while one is not.
- */
-export const INERT_FILLS = new WeakMap<object, boolean>();
-
-/**
- * Whether an attribute can add to a page's description (`describesNothing`): a handler (`data-sn-on-<event>`, a key
- * filter's `keydown-…` counting as `keydown`) or an action's `data-sn-trigger` of an event no visitor causes, which
- * `loadEffects` reports (an event in `USER_EVENTS` it does not); `data-sn-import`, `data-sn-ref`, `data-sn-permanent`
- * and `data-sn-signed-in`, and the attributes of their families.
- */
-export function describedAttr(name: string, value: string): boolean {
-  if (/^data-sn-(import|ref|permanent|signed-in)(-|$)/.test(name)) return true;
-  if (name.startsWith('data-sn-on-')) {
-    const event = name.slice('data-sn-on-'.length), kf = /^(key(?:down|up))-/.exec(event);
-    return !USER_EVENTS.has(kf ? kf[1]! : event);
-  }
-  if (name === 'data-sn-trigger') return !USER_EVENTS.has(value.trim());
-  return false;
-}
-
-/** An element that by itself adds nothing to a description: no `<script>`, no `sn-` element but `<sn-component>`, no attribute `describedAttr` counts. */
-export function quietElement(el: P5Element): boolean {
-  const tag = el.tagName.toLowerCase();
-  if (tag === 'script' || tag.startsWith('sn-') && tag !== 'sn-component') return false;
-  return !el.attrs.some((a) => describedAttr(a.name, a.value));
-}
-
-/**
- * A component's markup, every element of it quiet (`quietElement`, in templates' content too): the custom elements it
- * uses (each must be a component), or null when one is not quiet or it does not parse. By its text, for the process
- * (as `parsedText`): a build's descriptions ask it once per component, not once per page.
- */
-export function quietMarkup(text: string): Set<string> | null {
-  const known = QUIET_MARKUP.get(text);
-  if (known !== undefined) return known;
-  let frag: P5Parent | null;
-  try { frag = parsedText(text); } catch { frag = null; }
-  const tags = new Set<string>();
-  const walk = (n: P5Parent): boolean => n.childNodes.every((c) => {
-    if (!isElement(c)) return true;
-    if (!quietElement(c)) return false;
-    const tag = c.tagName.toLowerCase();
-    if (tag.includes('-') && tag !== 'sn-component') tags.add(tag);
-    const t = (c as P5Element & { content?: P5Parent }).content;
-    return walk(c) && (!t || walk(t));
-  });
-  const r = frag && walk(frag) ? tags : null;
-  if (QUIET_MARKUP.size >= 2000) QUIET_MARKUP.clear();
-  QUIET_MARKUP.set(text, r);
-  return r;
-}
-const QUIET_MARKUP = new Map<string, Set<string> | null>();
 
 export class Compiler {
   readonly diagnostics: Diagnostic[] = [];
@@ -1062,7 +741,7 @@ export class Compiler {
     // (the shift audit, `SN_UNITS_SHIFT_AT=walk`: the whole first pass numbered otherwise, from before its walk)
     // (`SN_UNITS_SHIFT_AT=p2`: the second pass numbered otherwise, from before its walk, which ships: the canonical
     // forms must be the same, stage5-assembly.md step 0; not in dev, which keeps every function it made, the shift's too)
-    const second = !!(this.opts.decided || this.opts.unrolled || this.opts.constants);
+    const second = isSecondPass(this.opts);
     const unitShift = unitShiftBy();
     if (unitShift && (proc?.env.SN_UNITS_SHIFT_AT === 'walk' ? !second : proc?.env.SN_UNITS_SHIFT_AT === 'p2' && second && !this.opts.dev)) {
       for (let i = 0; i < unitShift; i++) { newTemplate(this); this.fn(`() => "sn-shift ${i}"`); }
@@ -1126,6 +805,20 @@ export class Compiler {
       // the component's name on its root: in dev builds for devtools, and on pages with scoped styles,
       // which start at the roots and stop at other components' roots and at slot content (`data-sn-s`)
       const styled = [...this.uses.keys()].filter((n) => this.componentFiles.get(n)?.css);
+      // rows the first pass rendered (`rowRenderer`, a choice's case too) carry the marks its walk wrote, where every
+      // candidate of a choice was a use: on a page left with no scoped styles once the styled candidates were decided
+      // away, and no dev build, the old route marks nothing, and the spliced markup is stripped to match (only the
+      // blocks this pass spliced, `renderedAt`, that the first pass marked, `RenderedRows.marked`: a page whose first
+      // pass had no scoped styles pays one check per block)
+      if (!this.opts.dev && !styled.length && this.opts.rendered?.size) {
+        const strip = (n: P5Node) => {
+          if (!isElement(n)) return;
+          for (let i = n.attrs.length - 1; i >= 0; i--) if (MARKS.test(n.attrs[i]!.name)) n.attrs.splice(i, 1);
+          for (const c of n.childNodes as P5Node[]) strip(c);
+          if (n.tagName === 'template') for (const c of (n as P5Template).content.childNodes as P5Node[]) strip(c);
+        };
+        for (const r of this.opts.rendered.values()) if (r.marked) for (const n of r.nodes) if (isElement(n) && this.renderedAt.has(n)) strip(n);
+      }
       if (this.opts.dev || styled.length) for (const list of this.uses.values()) for (const u of list) {
         if (u.head) continue;
         // a chain root: each branch carries it; a fill that is the root is the caller's markup, and a component tag's root the inner
@@ -1637,246 +1330,14 @@ export class Compiler {
    */
   readonly lateDiags: Diagnostic[] = [];
 }
-/** Flags for the runtime: `e` when the expression reads `$el`, `i` when it reads a loop index. */
-export const usesEl = (r: ExprResult): Pick<Binding, 'e' | 'i'> => ({ ...(r.usesEl ? { e: 1 as const } : {}), ...(r.usesIndex ? { i: 1 as const } : {}) });
-
-export function binding(b: Binding): Binding {
-  const out: Binding = { k: b.k };
-  for (const key of ['f', 'd', 'n', 'q', 'm', 'x', 'a', 'y', 'z', 'c', 'w', 'p', 'e', 'i', 'ms', 's', 'g', 'r'] as const) {
-    const v = b[key];
-    if (v === undefined || (Array.isArray(v) && v.length === 0 && key !== 'd')) continue;
-    (out as unknown as Record<string, unknown>)[key] = v;
-  }
-  if (out.d && out.d.length === 0) delete out.d;
-  return out;
-}
-
-/** The item schema of a nested list: the list under `fields` of an item of `schema` (any of them), its items. */
-export function nestedSchema(doc: unknown, schema: unknown, fields: string[]): unknown {
-  for (const f of fields) {
-    const props = properties(doc, schema);
-    if (!props.has(f)) continue;
-    const list = deref(doc, props.get(f)) as { items?: unknown } | null;
-    if (list?.items) return list.items;
-  }
-  return null;
-}
-
-/** sinter's anchor comments, exactly: `sn` (in a row), `sn <id>`, `/sn`, and empty (a text separator) */
-export const ANCHOR_COMMENT = /^(?:sn(?: \d+)?|\/sn)?$/;
-
-/** `task-ring` → `TaskRing`: the class a component's script exports */
-export const pascalName = (name: string) => name.split('-').map((p) => p[0]!.toUpperCase() + p.slice(1)).join('');
-
-/** Whether two placements cannot render together: some if/else chain has them in different branches (paths of `chain:branch`). */
-export function exclusive(a: string[], b: string[]): boolean {
-  const branch = new Map(a.map((x) => x.split(':') as [string, string]));
-  return b.some((x) => { const [c, k] = x.split(':') as [string, string]; return branch.has(c) && branch.get(c) !== k; });
-}
-/** the ids of a kept element's nodes: a range of its own, from its name, past any page's own numbering */
-export const KEPT_IDS = 1000;
-export const keptBase = (name: string) => {
-  let h = 2166136261;
-  for (let i = 0; i < name.length; i++) h = Math.imul(h ^ name.charCodeAt(i), 16777619);
-  return 1_000_000 + ((h >>> 0) % 1000) * KEPT_IDS;
-};
-export const hashText = (t: string) => {
-  let h = 2166136261;
-  for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619);
-  return (h >>> 0).toString(36);
-};
-/** a component template's props type: `data-sn-props` as written, or the name the compiler gave it (`declaration()`) */
-export const propsDecl = (t: P5Element) => attr(t, 'data-sn-props') ?? attr(t, 'data-sn-component');
-
-/**
- * Merges adjacent text nodes, as parsing the serialized HTML would. A rendered row's text that a binding wrote stays
- * apart until the minifier has run: to it, it is the `<template data-sn-text>` it was, and the white space beside it
- * the markup's (`WRITTEN`).
- */
-export function mergeText(parent: P5Parent) {
-  const kids = parent.childNodes as Array<P5Node & { value?: string }>;
-  for (let i = kids.length - 1; i > 0; i--) {
-    if (kids[i]!.nodeName === '#text' && kids[i - 1]!.nodeName === '#text' && WRITTEN.get(kids[i]!) !== 'text' && WRITTEN.get(kids[i - 1]!) !== 'text') {
-      kids[i - 1]!.value += kids[i]!.value!;
-      kids.splice(i, 1);
-    }
-  }
-}
-
-/** the scripts sinter writes into a page (its early file, its page module): not the page's own (`loadEffects`) */
-export const OWN_SCRIPTS: WeakSet<P5Element> = new WeakSet();
-
-/**
- * The events only a visitor causes (`loadEffects`): a handler of any other may run while a prerendered page loads. Not
- * `focus` (`autofocus`), `load`, `error`, `toggle` (`<details open>`), `scroll`, `sn-error` or a component's own events.
- */
-export const USER_EVENTS = new Set(['click', 'dblclick', 'auxclick', 'contextmenu', 'input', 'beforeinput', 'change', 'submit', 'reset', 'invalid',
-  'keydown', 'keyup', 'keypress', 'pointerdown', 'pointerup', 'pointermove', 'pointerover', 'pointerout', 'pointerenter', 'pointerleave',
-  'pointercancel', 'mousedown', 'mouseup', 'mousemove', 'mouseover', 'mouseout', 'mouseenter', 'mouseleave', 'touchstart', 'touchend',
-  'touchmove', 'touchcancel', 'wheel', 'dragstart', 'drag', 'dragend', 'dragenter', 'dragover', 'dragleave', 'drop', 'copy', 'cut', 'paste',
-  'close', 'cancel', 'navigate', 'dismiss']);
-
-/**
- * the early file's and the next-page data's `model` (paginate) start: page n's parameters are the first page's with `k`
- * set (the page, or with `params.offset` the items to skip); `model` is for numbered lists, whose pages all send the same
- * parameters in the same order (`pageParams`)
- */
-export function startOf(cfg: Paginate, f: number): NonNullable<NonNullable<EarlyIR['res']>[number]['sp']> {
-  const k = cfg.skipParam ?? cfg.pageParam;
-  return { f, k, s: cfg.size, ...(cfg.skipParam ? { o: 1 as const } : {}) };
-}
-
-/** From this many candidates, a `<sn-component use>` choice is a lookup table rather than a chain (`finishChoices`). */
-export const CHOICE_TABLE = 8;
-
-/** a loop's head, `item in` or `(item, index) in`, as the second pass reads it to unroll the loop (`expandConstants`) */
-export const LOOP_HEAD = /^\s*(?:\(\s*([A-Za-z_][\w]*)\s*,\s*([A-Za-z_][\w]*)\s*\)|([A-Za-z_][\w]*))\s+in\s+/;
 
 /**
  * The rows of a loop the first pass rendered (`rowRenderer`), for the second: their markup, as the second pass would
  * have compiled and painted it, and what compiling them would have done besides: the `data-sn` ids their bindings
  * would have taken (dropped with them, but the numbering of what follows counts them), whether the list is compiled
  * (once, at the first row element, for its diagnostics), the conditions and empty lists it folds (SN501 reads them),
- * the component files their instances are expanded from, the resources their bindings read.
+ * the component files their instances are expanded from, the resources their bindings read; `marked`: whether a mark
+ * of scoped styles (`data-sn-c`/`-r`/`-s`) was written into the markup, which the second pass strips on a page left
+ * without scoped styles (`markScoped`).
  */
-export type RenderedRows = { nodes: P5Node[]; idAttrs: Array<{ id: string; dialog: boolean; popover: boolean }>; hrefs: Array<{ el: P5Element; prefixes: HrefPrefix[]; literal: boolean; query?: string[]; src?: string; bound: boolean; origin: Origin | undefined; loc: P5Element['sourceCodeLocation'] }>; empty: P5Node[]; shown: Array<[P5Element, P5Element['attrs']]>; ids: number; list: boolean; folded: string[]; files: string[]; reads: string[]; rootStyled: string[]; late: Array<[P5Element, P5Element['attrs']]>; state: string[]; uses: Array<{ name: string; css: string | null | undefined; rawCss: string | undefined }>; rows: number };
-
-/**
- * What rendered rows' markup stands for, for the second pass's minifier, which minifies the markup its walk compiles
- * (`minify`): a text node a binding wrote (a `<template data-sn-text>` there), an element whose content a binding
- * wrote, a component's root whose tag binds its class, style, attributes or visibility
- */
-export const WRITTEN: WeakMap<P5Node, 'text' | 'content' | 'opaque'> = new WeakMap();
-/** a rendered row's element from a component with scoped styles, which the minifier leaves as written */
-export const SCOPED: WeakSet<P5Element> = new WeakSet();
-/** the marks of scoped styles the walk writes after it */
-export const MARKS = /^data-sn-[crs]$/;
-/** a rendered row's element's marks, written after `prefold`'s writes (`rowRenderer`'s `fill`) */
-export const MARKED: WeakMap<P5Element, P5Element['attrs']> = new WeakMap();
-/** the first pass: an image in a template that the image pipeline rewrote, with its attributes before (`rowRenderer` renders the image it was) */
-export const REWROTE: WeakMap<P5Element, P5Element['attrs']> = new WeakMap();
-/** a rendered row's image: the file its `src` is relative to (its component's, or the page's for a `src` a binding wrote), for the second pass's image pipeline */
-export const RENDERED_FILE: WeakMap<P5Element, string> = new WeakMap();
-/** a choice's case in a `RowRec`: the candidate it renders, its definition's template, its props, the instance's record */
-export type PickedCase = { name: string; tid: number; props: unknown; rec?: RowRec[] };
-
-/**
- * A unit's part of `prerender`'s candidates, the same on every page that places it (`BuildUnit.evalCands`): the unit's
- * elements are the first of a page's `tplEls` (placed before its walk, in the unit's order), and of their bindings, in
- * their order, each a value candidate could be but for `fixed` (`k` 0: what `value` asks of a binding in a template,
- * but `fixed`, which reads the page's writes and resources) and each `if` (`k` 1: `decide`'s questions read the page).
- * Left out: a value candidate whose code fails at its first step (`failsFirst`: a definition's props, `$.$p<n>`, read
- * first: 2,229 of a sinter-mail page's 2,250), whose evaluation is FAIL without running it, and a value in a template
- * that is FAIL does nothing. Checked on each page against its `tplEls` (the same elements, the same order) and its codes;
- * null when it does not hold, and the page asks every binding as before (counted)
- */
-type UnitCands = { size: number; nodes: NodeDef[]; els: P5Element[]; codes: Array<string | undefined>; list: Array<{ el: P5Element; b: Binding; k: 0 | 1 }> };
-export function unitCands(u: BuildUnit, tplEls: Map<NodeDef, P5Element>, fns: string[]): UnitCands | null {
-  if (proc?.env.SN_UNIT_CANDS === '0') return null;
-  const size = u.placedEls ?? 0;
-  if (!size || tplEls.size < size) return null;
-  let c = u.evalCands as UnitCands | undefined;
-  if (c) {
-    // (the page's first elements the unit's, its codes the unit's)
-    let i = 0, k = 0, ok = c.size === size;
-    for (const [node, el] of tplEls) {
-      if (!ok || i === size) break;
-      if (node !== c.nodes[i] || el !== c.els[i]) ok = false;
-      else for (const b of node.b) if ((b.f === undefined ? undefined : fns[b.f]) !== c.codes[k++]) { ok = false; break; }
-      i++;
-    }
-    if (ok) return c;
-    unitFallback('a page whose unit\'s elements or codes are not the unit\'s (the evaluation\'s candidates asked again)');
-    return null;
-  }
-  c = { size, nodes: [], els: [], codes: [], list: [] };
-  let i = 0;
-  for (const [node, el] of tplEls) {
-    if (i++ === size) break;
-    c.nodes.push(node);
-    c.els.push(el);
-    for (const b of node.b) {
-      const code = b.f === undefined ? undefined : fns[b.f];
-      c.codes.push(code);
-      if (code === undefined) continue;
-      if (b.k === 'if') { c.list.push({ el, b, k: 1 }); continue; }
-      if (b.e) continue;
-      // (`value`'s questions of a binding in a template, but `fixed`)
-      if (!['text', 'attr', 'class', 'style', 'show'].includes(b.k) || (b.k === 'class' && !b.n) || (b.k === 'text' && el.childNodes.some(isElement)) || b.w?.length) continue;
-      if (failsFirst(code)) continue;
-      c.list.push({ el, b, k: 0 });
-    }
-  }
-  u.evalCands = c;
-  return c;
-}
-/** a binding `prerender` evaluates: `tpl`, in a template's content, written there only when it can never change; `if`, a condition decided for a second pass; `for`, a loop unrolled in it */
-export type EvalCand = { el: P5Element; b: Binding; f: number; tpl?: true; if?: true; for?: true };
-
-/** what the worklist reads of the program, by node, binding and case (`worklist`): asked once per evaluation, or per kept template */
-export type WalkMemo = { handlers: Map<Binding, boolean>; paintEls?: Map<NodeDef, P5Element>; caseKeys: Map<NodeDef, Map<string, string> | null>; els: Map<NodeDef, P5Element | undefined>; plans: Map<NodeDef, BindPlan[]>; layouts: Map<NodeDef[], RowLayout> };
-export const newWalkMemo = (): WalkMemo => ({ handlers: new Map(), caseKeys: new Map(), els: new Map(), plans: new Map(), layouts: new Map() });
-
-/** the evaluation's compiled functions, by their code */
-export type FnTable = { get(code: string): (($: unknown) => unknown) | undefined };
-
-/** the worklist's reading of a binding in a row (`bindPlan`) */
-export const SKIP = 0, STOP = 1, PAINTED = 2, CONTROL = 3;
-export type BindPlan = { b: Binding; j: number; k: typeof SKIP | typeof STOP | typeof PAINTED | typeof CONTROL; ds: string[]; kn?: boolean; code?: string; paint?: boolean; text?: boolean; key?: string | null; cst?: boolean; cstOf?: object };
-/** the candidates of a choice in a row that it does not render: each of `keys` but `picked`, decided false at `prefix` + its key */
-type NotRendered = { prefix: string; keys: Map<string, string>; picked: string | null; d: PathRef[] | undefined };
-/** a worklist's decision: its key (or its prefix and the template's key, joined where it is committed), its value, its dependencies; or a choice's candidates it does not render */
-export type Decided = [string, boolean, PathRef[] | undefined] | [string, string, boolean, PathRef[] | undefined] | NotRendered;
-/** a worklist's decisions, a choice's candidates spelled out one by one, in order */
-export function* decidedEntries(list: Decided[]): Generator<[string, boolean, PathRef[] | undefined]> {
-  for (const e of list) {
-    if (Array.isArray(e)) { yield e.length === 4 ? [e[0] + e[1], e[2], e[3]] : e; continue; }
-    for (const [name, ck] of e.keys) if (name !== e.picked) yield [e.prefix + ck, false, e.d];
-  }
-}
-
-/** why `rowRenderer` leaves rows to the second pass (thrown inside it) */
-export class NoRender { constructor(readonly why: string) {} }
-
-/** what `rowRenderer` did in this process, by reason, printed at exit with `SN_RENDER_LOG=1` */
-export const RENDER_STATS = { rendered: 0, rows: 0, spliced: 0, fallback: new Map<string, { loops: number; rows: number }>() };
-let renderLogged = false;
-export function renderStat(why: string | null, rows: number) {
-  // (the one-pass audit's compile of the old route counts nothing: `secondPass`)
-  if (auditing()) return;
-  // (`SN_RENDER_STATS=<file>`: one line per loop, `<reason or rendered>\t<rows>`, so a run of many processes, the suite's, can be summed)
-  const file = proc?.env.SN_RENDER_STATS;
-  // (under vitest, a third column: the test file and test, so a reason can be traced to its cases)
-  const w = (globalThis as { __vitest_worker__?: { filepath?: string; current?: { name?: string } } }).__vitest_worker__;
-  if (file) (proc?.getBuiltinModule?.('node:fs') as { appendFileSync(f: string, s: string): void } | undefined)?.appendFileSync(file, `${why ?? 'rendered'}\t${rows}${w?.filepath ? `\t${w.filepath.replace(/^.*\/test\//, 'test/')} > ${w.current?.name ?? ''}` : ''}\n`);
-  if (why === null) { RENDER_STATS.rendered++; RENDER_STATS.rows += rows; } else {
-    const f = RENDER_STATS.fallback.get(why) ?? { loops: 0, rows: 0 };
-    f.loops++;
-    f.rows += rows;
-    RENDER_STATS.fallback.set(why, f);
-  }
-  if (!renderLogged && proc?.env.SN_RENDER_LOG === '1') {
-    renderLogged = true;
-    proc.on?.('exit', () => console.error(`sinter render: ${RENDER_STATS.rendered} loops rendered (${RENDER_STATS.rows} rows and instances), ${RENDER_STATS.spliced} spliced; left to the second pass: ${JSON.stringify(Object.fromEntries(RENDER_STATS.fallback))}`));
-  }
-}
-
-/**
- * the most rows and component instances a page expands at build time, at every depth: compiling the expanded page
- * takes about 0.2 ms each (measured on a generic tree of paragraphs, links and images, in the build and the LSP alike,
- * which compile it on every edit), so the limit keeps a page near 1 s. A tree that would cross it stays a template,
- * with `SN536` at its use
- */
-export const EXPANSION_LIMIT = 10_000;
-
-/**
- * whether a component's script may write its root's content (SN543): a DOM-writing property or method, an
- * element made, a template cloned, or its root (`this.root`, `root`) handed to a function or a constructor, which
- * may fill it. A script that only listens, measures or sets attributes and state writes none.
- */
-export function scriptMayFill(text: string): boolean {
-  const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
-  if (/\b(?:innerHTML|outerHTML|innerText|textContent|nodeValue)\s*(?:\+?=|\?\?=)(?!=)|\.(?:append|appendChild|prepend|replaceChildren|replaceWith|insertBefore|insertAdjacentHTML|insertAdjacentElement|insertAdjacentText|setHTMLUnsafe|setHTML|attachShadow|before|after)\s*\(|\b(?:createElement|createElementNS|createTextNode|createDocumentFragment|importNode|cloneNode|createContextualFragment|parseFromString)\s*\(/.test(code)) return true;
-  // the root as an argument: `f(this.root)`, `new Chart(root, …)`, `mount(…, this.root)`
-  return /[(,]\s*(?:this\.)?root\b(?!\s*\.)/.test(code);
-}
+export type RenderedRows = { nodes: P5Node[]; idAttrs: Array<{ id: string; dialog: boolean; popover: boolean }>; hrefs: Array<{ el: P5Element; prefixes: HrefPrefix[]; literal: boolean; query?: string[]; src?: string; bound: boolean; origin: Origin | undefined; loc: P5Element['sourceCodeLocation'] }>; empty: P5Node[]; shown: Array<[P5Element, P5Element['attrs']]>; ids: number; list: boolean; folded: string[]; files: string[]; reads: string[]; rootStyled: string[]; late: Array<[P5Element, P5Element['attrs']]>; marked: boolean; state: string[]; uses: Array<{ name: string; css: string | null | undefined; rawCss: string | undefined }>; rows: number };

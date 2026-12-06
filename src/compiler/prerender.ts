@@ -4,12 +4,13 @@ import { isElement, attr, detach, findBody, setAttr, KEPT_ATTRS, type P5Element,
 import { touchEl } from './instances.js';
 import { FAIL, writeFirstPaint, firstPaintValue, paintable, StyleWrites, FOLDED, styleBatchOn, type Kind, type ConstantWrite } from './first-paint.js';
 import { proc } from './proc.js';
+import { isSecondPass, unclean } from './hand-off.js';
 import { rowProgram, PURE_NAMES, paintsOf, UNDEFINED, describeValue, sameValue, rowFnStat, ROW_PARTS, rowLayout, type RowFns, type RowRec, type RowLayout } from './row-program.js';
-import { rowFnOn, renderOn } from './passes.js';
+import { rowFnOn, renderOn } from './route-switches.js';
 import { schemesOf, $k } from '../runtime/security.js';
 import { deepFreeze, plainData, cloneArg, frozenPlain, pickFields, frozenCopy, DEEP_FROZEN, frozenData } from './plain-data.js';
 import { failsFirst } from './expr-queries.js';
-import { unitTable } from './units.js';
+import { unitTable, unitFallback, type BuildUnit } from './units.js';
 import { caseCode, NAME_START } from './code-text.js';
 import { nsLocal, foldsInto } from './expr.js';
 import { contentNs, pageLocale, axisEntryOf } from './declarations.js';
@@ -26,7 +27,12 @@ import type { DefaultTreeAdapterMap } from 'parse5';
 import { resourceReads } from './embed-reads.js';
 import { fillStays } from './expand.js';
 import { componentFile } from './component-files.js';
-import { mergeText, strs, newWalkMemo, isContentNsModule, unitCands, resultKey, dataKey, FOLD_MEMO, decidedEntries, CONTROL, PAINTED, STOP, SKIP, EXPANSION_LIMIT, NoRender, renderStat, LOOP_HEAD, MARKED, WRITTEN, RENDERED_FILE, realNode, SCOPED, MARKS, REWROTE, type Compiler, type FnTable, type EvalCand, type FoldMemo, type PickedCase, type BindPlan, type Decided, type WalkMemo, type RenderedRows } from './compile.js';
+import type { Compiler, RenderedRows } from './compile.js';
+import { mergeText, MARKED, WRITTEN, RENDERED_FILE, SCOPED, MARKS, REWROTE } from './node-marks.js';
+import { strs } from './ir-pieces.js';
+import { newWalkMemo, resultKey, dataKey, FOLD_MEMO, decidedEntries, CONTROL, PAINTED, STOP, SKIP, EXPANSION_LIMIT, NoRender, renderStat, LOOP_HEAD, type FnTable, type EvalCand, type FoldMemo, type PickedCase, type BindPlan, type Decided, type WalkMemo } from './evaluation.js';
+import { isContentNsModule } from './markup-names.js';
+import { realNode } from './component-uses.js';
 import { instKey, choiceKey, constKey, dryRun } from './second-pass.js';
 import { inKept, stateSites } from './finish.js';
 import { writtenState } from './aliases.js';
@@ -65,7 +71,7 @@ export function prerender(cx: Compiler, decideOnly = false) {
   };
   const decide = (el: P5Element, b: Binding) => {
     // an if over `$build` is a candidate whatever it reads: it may be decided as the browser will see it (below)
-    if (cx.opts.decided || b.k !== 'if' || b.f === undefined || (!fixed(b.d) && !cx.fns[b.f]!.includes('$.$build')) || !instKey(cx, el)) return;
+    if (isSecondPass(cx.opts) || b.k !== 'if' || b.f === undefined || (!fixed(b.d) && !cx.fns[b.f]!.includes('$.$build')) || !instKey(cx, el)) return;
     cands.push({ el, b, f: b.f, if: true });
   };
   // a loop over a constant list whose rows need nothing at run time: each row's bindings read only the item, its
@@ -592,7 +598,7 @@ export function expansionWarning(cx: Compiler, el: P5Element, limit: number, lis
 
 /** The first pass of a prerendered page, which may compile it again: it records what folds (`collectConstants`). */
 export function collecting(cx: Compiler): boolean {
-  return !!cx.opts.prerender && !cx.opts.decided && !cx.opts.unrolled && !cx.opts.constants;
+  return !!cx.opts.prerender && !isSecondPass(cx.opts);
 }
 
 /**
@@ -1274,7 +1280,7 @@ export function rowRenderer(cx: Compiler, handlerOnly: (b: Binding) => boolean, 
   return (key, p) => {
     const at = where(p.el);
     if (at) { cx.unrendered.set(key, { why: at, rows: p.found.rows }); return null; }
-    const st = { ids: 0, folded: [] as string[], files: new Set<string>(), reads: new Set<string>(), rootStyled: new Set<string>(), uses: new Set<string>(), state: new Set<string>() };
+    const st = { ids: 0, folded: [] as string[], files: new Set<string>(), reads: new Set<string>(), rootStyled: new Set<string>(), uses: new Set<string>(), state: new Set<string>(), marked: false };
     const no = (why: string): never => { throw new NoRender(why); };
     // (and the state fields they read: the old route's second pass freezes those of the bindings it drops, `fixedState`)
     // (a dependency list read once in these rows adds nothing the second time: each list's names once, in order)
@@ -1373,7 +1379,7 @@ export function rowRenderer(cx: Compiler, handlerOnly: (b: Binding) => boolean, 
             // (a root marked is its component's use, one whose root is a chain too: its styles go with the page)
             for (const m of marks) if (m.name === 'data-sn-c' && m.value) st.uses.add(m.value);
             // (an image with nothing left to paint: after the image pipeline's writes, in the second pass, `late`)
-            if (nodeOfEl().has(n)) MARKED.set(e, marks); else if (n.tagName === 'img') late.push([e, marks]); else e.attrs.push(...marks);
+            if (nodeOfEl().has(n)) MARKED.set(e, marks); else { st.marked = true; if (n.tagName === 'img') late.push([e, marks]); else e.attrs.push(...marks); }
           }
           if (cp.scoped) SCOPED.add(e);
         }
@@ -1558,6 +1564,7 @@ export function rowRenderer(cx: Compiler, handlerOnly: (b: Binding) => boolean, 
         if (pt) cl!.attrs.push(pt);
         // (the marks of scoped styles, after `prefold`'s writes and before the paints)
         const marks = marking ? MARKED.get(cl!) : undefined;
+        if (marks) st.marked = true;
         if (marks && cl!.tagName === 'img' && !n.b.some((b) => !defAttr.has(b) && b.k !== 'else' && !folded.has(b))) late.push([cl!, marks]);
         else if (marks) for (const m of marks) setAttr(cl!, m.name, m.value);
         const plan = fillPlan(n, folded);
@@ -1634,7 +1641,7 @@ export function rowRenderer(cx: Compiler, handlerOnly: (b: Binding) => boolean, 
       if ((st.ids || list) && !nodes.some(isElement)) no('no element');
       renderStat(null, p.found.rows);
       // (an empty text stays until the second pass has minified the rows: it was an element there, `WRITTEN`)
-      return { nodes, empty, shown: [...shownOf], ids: st.ids, list, folded: st.folded, files: [...st.files], reads: [...st.reads], rootStyled: [...st.rootStyled], late, state: [...st.state], hrefs, idAttrs: idList, uses: [...st.uses].map((n) => { const f = cx.componentFiles.get(n); return { name: n, css: f?.css, rawCss: f?.rawCss }; }), rows: p.found.rows };
+      return { nodes, empty, shown: [...shownOf], ids: st.ids, list, folded: st.folded, files: [...st.files], reads: [...st.reads], rootStyled: [...st.rootStyled], late, marked: st.marked, state: [...st.state], hrefs, idAttrs: idList, uses: [...st.uses].map((n) => { const f = cx.componentFiles.get(n); return { name: n, css: f?.css, rawCss: f?.rawCss }; }), rows: p.found.rows };
     } catch (e) {
       if (!(e instanceof NoRender)) throw e;
       cx.unrendered.set(key, { why: e.why, rows: p.found.rows });
@@ -1706,10 +1713,61 @@ export function collectConstants(cx: Compiler, kept = false) {
   const folds = [...layoutKeys].filter((k) => cx.constants.has(k));
   if (!folds.length) return;
   // the page is compiled again anyway (an image's attributes, a decided template, an unrolled loop): they go with it
-  const clean = !cx.diagnostics.some((d) => d.severity === 'error' && d.code !== 'SN322');
+  const clean = !cx.diagnostics.some(unclean);
   if (cx.constants.size > folds.length || cx.decided.size || (cx.unrolls.size && clean)) return;
   // else only when the dry run finds a difference (no copy: the page has no image or list for them to change)
   if (kept) { cx.needsMarkup = true; return; }
   if (cx.dry && dryRun(cx, new Map(folds.map((k) => [k, cx.constants.get(k)!])))) return;
   for (const k of folds) cx.constants.delete(k);
+}
+
+/**
+ * A unit's part of `prerender`'s candidates, the same on every page that places it (`BuildUnit.evalCands`): the unit's
+ * elements are the first of a page's `tplEls` (placed before its walk, in the unit's order), and of their bindings, in
+ * their order, each a value candidate could be but for `fixed` (`k` 0: what `value` asks of a binding in a template,
+ * but `fixed`, which reads the page's writes and resources) and each `if` (`k` 1: `decide`'s questions read the page).
+ * Left out: a value candidate whose code fails at its first step (`failsFirst`: a definition's props, `$.$p<n>`, read
+ * first: 2,229 of a sinter-mail page's 2,250), whose evaluation is FAIL without running it, and a value in a template
+ * that is FAIL does nothing. Checked on each page against its `tplEls` (the same elements, the same order) and its codes;
+ * null when it does not hold, and the page asks every binding as before (counted)
+ */
+type UnitCands = { size: number; nodes: NodeDef[]; els: P5Element[]; codes: Array<string | undefined>; list: Array<{ el: P5Element; b: Binding; k: 0 | 1 }> };
+export function unitCands(u: BuildUnit, tplEls: Map<NodeDef, P5Element>, fns: string[]): UnitCands | null {
+  if (proc?.env.SN_UNIT_CANDS === '0') return null;
+  const size = u.placedEls ?? 0;
+  if (!size || tplEls.size < size) return null;
+  let c = u.evalCands as UnitCands | undefined;
+  if (c) {
+    // (the page's first elements the unit's, its codes the unit's)
+    let i = 0, k = 0, ok = c.size === size;
+    for (const [node, el] of tplEls) {
+      if (!ok || i === size) break;
+      if (node !== c.nodes[i] || el !== c.els[i]) ok = false;
+      else for (const b of node.b) if ((b.f === undefined ? undefined : fns[b.f]) !== c.codes[k++]) { ok = false; break; }
+      i++;
+    }
+    if (ok) return c;
+    unitFallback('a page whose unit\'s elements or codes are not the unit\'s (the evaluation\'s candidates asked again)');
+    return null;
+  }
+  c = { size, nodes: [], els: [], codes: [], list: [] };
+  let i = 0;
+  for (const [node, el] of tplEls) {
+    if (i++ === size) break;
+    c.nodes.push(node);
+    c.els.push(el);
+    for (const b of node.b) {
+      const code = b.f === undefined ? undefined : fns[b.f];
+      c.codes.push(code);
+      if (code === undefined) continue;
+      if (b.k === 'if') { c.list.push({ el, b, k: 1 }); continue; }
+      if (b.e) continue;
+      // (`value`'s questions of a binding in a template, but `fixed`)
+      if (!['text', 'attr', 'class', 'style', 'show'].includes(b.k) || (b.k === 'class' && !b.n) || (b.k === 'text' && el.childNodes.some(isElement)) || b.w?.length) continue;
+      if (failsFirst(code)) continue;
+      c.list.push({ el, b, k: 0 });
+    }
+  }
+  u.evalCands = c;
+  return c;
 }

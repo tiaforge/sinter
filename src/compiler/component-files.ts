@@ -9,7 +9,9 @@ import { normalize } from './file-paths.js';
 import type { CompileLibrary } from './types.js';
 import { distance, suggest } from './diagnostics.js';
 import { report } from './positions.js';
-import { RETIRED, scriptMayFill, pascalName, type Compiler, type ComponentFile, type CachedComponent, type Use } from './compile.js';
+import type { Compiler, ComponentFile, CachedComponent, Use } from './compile.js';
+import { RETIRED } from './markup-names.js';
+import { scriptMayFill, pascalName } from './component-uses.js';
 import { once } from './expand.js';
 
 /**

@@ -17,7 +17,9 @@ import type { DefaultTreeAdapterMap } from 'parse5';
 import type { CompileOptions } from './types.js';
 import { deepFreeze } from './plain-data.js';
 import { normalize } from './file-paths.js';
-import { paginateParams, DURATION, duration, PAGINATE_OLD, RESOURCE_ATTRS, ITEMS_RENAMED, RETIRED, EVENT_ATTRS, type Compiler, type Ctx } from './compile.js';
+import type { Compiler, Ctx } from './compile.js';
+import { paginateParams } from './ir-pieces.js';
+import { DURATION, duration, PAGINATE_OLD, RESOURCE_ATTRS, ITEMS_RENAMED, RETIRED, EVENT_ATTRS } from './markup-names.js';
 
 export function resource(cx: Compiler, el: P5Element, ctx: Ctx) {
   cx.remove.push(el);

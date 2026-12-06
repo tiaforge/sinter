@@ -6,6 +6,7 @@ import { touch, unitCheck } from './units.js';
 import { report } from './positions.js';
 import { entryValue, stateKeys } from './expr-queries.js';
 import { didYouMean } from './diagnostics.js';
+import { isSecondPass } from './hand-off.js';
 import { typeMembers } from './components.js';
 import { attr, isElement, setAttr, detach, hasSnDeep, type P5Node, type P5Element, type P5Template, type P5Parent } from './dom.js';
 import type { NodeDef, Binding } from '../ir.js';
@@ -14,8 +15,12 @@ import { lateTag, defaultShape, shapeChildren, once, placements, expandComponent
 import type * as acorn from 'acorn';
 import { parseExpression } from './parse.js';
 import { recordChild, replay as replayUnit, type Refused, type Plan } from './link.js';
-import { unitShiftBy, SHIFT_STATS } from './passes.js';
-import { useDepth, usesEl, mergeText, realNode, exclusive, propsDecl, parsedText, describedAttr, INERT_FILLS, quietElement, quietMarkup, CHOICE_TABLE, landingOf, type Compiler, type Use, type FillChain, type Placement, type Site, type Ctx, type ChoiceGroup } from './compile.js';
+import { unitShiftBy, SHIFT_STATS } from './route-switches.js';
+import type { Compiler, Use, FillChain, Placement, Site, Ctx, ChoiceGroup } from './compile.js';
+import { useDepth, realNode, exclusive, propsDecl, CHOICE_TABLE, landingOf } from './component-uses.js';
+import { usesEl } from './ir-pieces.js';
+import { mergeText, INERT_FILLS } from './node-marks.js';
+import { parsedText, describedAttr, quietElement, quietMarkup } from './parse-caches.js';
 import { foldConstants, locOf, expr, typeLast, tagFill, checkNames, lazyLet, checkExpr, addSources, position, devBinding, newTemplate, walkChildren, bindings, devAt } from './walk.js';
 import { cloneTree } from './second-pass.js';
 import { aliasSites } from './aliases.js';
@@ -843,7 +848,7 @@ export function definition(cx: Compiler, name: string): { tid: number; id: strin
   // (and the type check's frames and expressions, which a definition's refer to by number)
   const numbered = [cx.templates.length, cx.nextSid, cx.useIds, cx.nextId, cx.fns.length, cx.actions.length,
     ...(cx.checking ? [cx.checkFrames.length, cx.checkExprs.length, cx.checkResources.length] : [])].join(',');
-  const key = [cx.opts.decided || cx.opts.unrolled || cx.opts.constants ? 2 : 1, L.chain.join(','), name, [...cx.defs.keys()].join(','), numbered].join('\u0002');
+  const key = [isSecondPass(cx.opts) ? 2 : 1, L.chain.join(','), name, [...cx.defs.keys()].join(','), numbered].join('\u0002');
   const u = cache.get(key);
   if (u && 'ops' in u) {
     if (replayUnit(cx, u, L.maps)) { L.chain.push(`${u.slot}`); if (stats) stats.hits++; return cx.defs.get(name) ?? null; }
@@ -896,7 +901,7 @@ let shiftDepth = 0;
 export function compileDefinition(cx: Compiler, name: string): { tid: number; id: string; use: Use } | null {
   const known = cx.defs.get(name);
   if (known !== undefined) return known;
-  if (!cx.opts.decided && !cx.opts.unrolled && !cx.opts.constants) {
+  if (!isSecondPass(cx.opts)) {
     SHIFT_STATS.defs++;
     // (the shift audit: a top-level definition of a first pass, numbered otherwise)
     const unitShift = unitShiftBy();

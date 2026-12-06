@@ -1,7 +1,7 @@
-import * as acorn from 'acorn';
 import { canonical, canonicalText } from './canon.js';
+import { proc, nodeFs } from './proc.js';
+import { auditText, sameText } from './audit.js';
 import { forceUnits2, UNIT_STATS } from './units.js';
-import { tsPlugin } from '@sveltejs/acorn-typescript';
 import { compileParts, pageHead } from './passes.js';
 import { type CompileOptions, type CompileResult, type CompiledParts, type EarlyParts, type FnSource, type FnSources, type HelperManifest, type HelperOrigin, type PrefetchParts, type EmbedSlot, type EmbedCond, type RuntimeReason } from './types.js';
 import { localSignIn, requestUrl } from './url-code.js';
@@ -21,6 +21,7 @@ export { Layout, evaluate, type FixedBox, type FluidPiece, type FluidSizes, type
 export { formatDiagnostic, formatWarning, applyStrict, strictPromotes, docsUrl, suggest, CODES, ENVIRONMENT_CODES, HEURISTIC_CODES } from './diagnostics.js';
 export { DIAGNOSTIC_DOCS, type DiagnosticDoc } from './diagnostic-docs.js';
 export { compileParts, pageHead };
+export { parseModule, readHelperManifest } from './helper-manifest.js';
 export type { PageHead } from './types.js';
 export { COMPLEXITY_DEFAULTS, type ComplexityLimits, type ComplexityOptions } from './complexity.js';
 
@@ -45,9 +46,9 @@ export const isContentModule = (module: string) => module.startsWith(CONTENT_NS)
 /** Compiles annotated HTML into a rewritten page and its page module. Pure and deterministic. */
 export function compile(html: string, options: CompileOptions): CompileResult {
   // (docs/proposals/compile-once.md, (5)): every compile checked against itself linked, to find what linking misses
-  if (env('SN_LINK_AUDIT') && !options.dev) return options.definitions ? auditedLink(html, options) : audited(html, options);
-  if (env('SN_UNITS_AUDIT') && !options.dev && !options.describeOnly) return auditedUnits(html, options);
-  if (env('SN_UNITS2_AUDIT') && !options.dev && !options.describeOnly) return auditedUnits2(html, options);
+  if (proc?.env.SN_LINK_AUDIT && !options.dev) return options.definitions ? auditedLink(html, options) : audited(html, options);
+  if (proc?.env.SN_UNITS_AUDIT && !options.dev && !options.describeOnly) return auditedUnits(html, options);
+  if (proc?.env.SN_UNITS2_AUDIT && !options.dev && !options.describeOnly) return auditedUnits2(html, options);
   return compileOne(html, options);
 }
 
@@ -70,16 +71,11 @@ function auditedUnits2(html: string, options: CompileOptions): CompileResult {
     const n = UNIT_STATS.made2 + UNIT_STATS.placed2;
     const through = compileParts(html, o);
     const took = UNIT_STATS.made2 + UNIT_STATS.placed2 > n;
-    const a = took ? canonicalText(plain) : partsText(plain), b = took ? canonicalText(through) : partsText(through);
-    if (a !== b) {
-      let i = 0;
-      while (a[i] === b[i]) i++;
-      throw new Error(`sinter units audit: ${options.file}: the second pass through its unit${took ? '' : ' (none placed)'}, ${round}, differs${took ? ' up to numbering' : ''} at ${i}:\n  without ${a.slice(Math.max(0, i - 160), i + 160)}\n  through ${b.slice(Math.max(0, i - 160), i + 160)}`);
-    }
+    const text = took ? canonicalText : auditText;
+    sameText(text(plain), text(through), (i) => `sinter units audit: ${options.file}: the second pass through its unit${took ? '' : ' (none placed)'}, ${round}, differs${took ? ' up to numbering' : ''} at ${i}`, ['without', 'through']);
   }
   return compileOne(html, options);
 }
-const partsText = (p: CompiledParts) => JSON.stringify(p, (_, v) => (typeof v === 'function' ? '[fn]' : v instanceof Map ? [...v] : v instanceof Set ? [...v] : v));
 
 /**
  * `SN_UNITS_AUDIT=1` (docs/proposals/redesign-notes/stage4-units.md): the page compiled without units, and through a
@@ -123,17 +119,8 @@ function auditedLink(html: string, options: CompileOptions): CompileResult {
 
 /** the first place two results differ, thrown */
 function differs(what: string, file: string, x: CompileResult, y: CompileResult) {
-  const text = (r: CompileResult) => JSON.stringify(r, (_, v) => (typeof v === 'function' ? '[fn]' : v instanceof Map ? [...v] : v instanceof Set ? [...v] : v));
-  const a = text(x), b = text(y);
-  if (a === b) return;
-  let i = 0;
-  while (a[i] === b[i]) i++;
-  throw new Error(`sinter link audit: ${file}: ${what} differs at ${i}:\n  compiled ${a.slice(Math.max(0, i - 120), i + 120)}\n  linked   ${b.slice(Math.max(0, i - 120), i + 120)}`);
+  sameText(auditText(x), auditText(y), (i) => `sinter link audit: ${file}: ${what} differs at ${i}`, ['compiled', 'linked  '], 120);
 }
-
-/** an environment variable, where there is one (the compiler has no Node imports of its own) */
-const node = (globalThis as { process?: { env: Record<string, string | undefined>; getBuiltinModule?: (m: string) => unknown } }).process;
-const env = (k: string) => node?.env[k];
 
 /**
  * `SN_LINK_AUDIT=1`: the page compiled as always, and again through a cache of shared definitions (seen, then recorded,
@@ -166,8 +153,8 @@ function audited(html: string, options: CompileOptions): CompileResult {
     }
   } finally {
     g.__snLink = was;
-    const log = env('SN_LINK_AUDIT_LOG');
-    if (log) (node?.getBuiltinModule?.('node:fs') as { appendFileSync(f: string, s: string): void } | undefined)?.appendFileSync(log, JSON.stringify({ file: options.file, linked: last.hits, recorded: st.recorded, refused: st.refused }) + '\n');
+    const log = proc?.env.SN_LINK_AUDIT_LOG;
+    if (log) nodeFs()?.appendFileSync(log, JSON.stringify({ file: options.file, linked: last.hits, recorded: st.recorded, refused: st.refused }) + '\n');
   }
   // the same page again links what it recorded: a plan that does not hold on its own page is a recording that missed
   // something (and a check that links nothing checks nothing)
@@ -205,7 +192,7 @@ function compileOne(html: string, options0: CompileOptions): CompileResult {
   const raw = compileParts(html, options0);
   // `SN_CANON=1` (redesign-notes/stage5-assembly.md, step 0): the output in its canonical numbering, to count what a
   // step that renumbers would change, and to compare two builds up to numbering (the app audits' `--canon`)
-  const parts = env('SN_CANON') === '1' && !options0.dev ? { ...canonical(raw), ...(raw.check ? { check: raw.check } : {}) } : raw;
+  const parts = proc?.env.SN_CANON === '1' && !options0.dev ? { ...canonical(raw), ...(raw.check ? { check: raw.check } : {}) } : raw;
   // a content namespace loaded per axis: its entries at the page's point, as the compile resolved them
   const options = parts.contentNs ? { ...options0, contentNs: parts.contentNs } : options0;
   // the images' rules: imported, so the bundler puts them in the page's stylesheet (no request, no inline style)
@@ -530,159 +517,4 @@ function fillFn(s: string): string {
   const parts = s.split(/\{(\w+)\}/);
   if (parts.length === 1) return `() => ${JSON.stringify(s)}`;
   return `(p = {}) => ${parts.map((x, i) => (i % 2 ? `(${JSON.stringify(x)} in p ? p[${JSON.stringify(x)}] : ${JSON.stringify(`{${x}}`)})` : JSON.stringify(x))).join(' + ')}`;
-}
-
-/**
- * Reads a helpers module's export names statically. `export * as m from './x.js'`
- * becomes a namespace whose members are read from `x.js` the same way. `export * from './y.js'`
- * re-exports (e.g. paraglide's message index) are followed, relative paths only.
- */
-export function readHelperManifest(
-  source: string,
-  options: {
-    module: string; file: string; readFile: (path: string) => string; resolve?: (spec: string, from: string) => string | null;
-    /**
-     * the specifier of a module inside a package the helpers re-export (a component library): members declared
-     * past the package's entry are imported, checked for folding and for lazy packages, from their own module
-     */
-    moduleOf?: (file: string) => string | null;
-  },
-): HelperManifest {
-  const manifest: HelperManifest = { module: options.module, names: [], namespaces: {} };
-  const resolve = options.resolve ?? ((spec: string, from: string) => (spec.startsWith('.') ? joinPath(from, spec) : null));
-  const read = (file: string): ModuleExports | null => {
-    try { return exportsOf(options.readFile(file), file); } catch { return null; }
-  };
-  /** the module's own value exports plus those of its `export *` re-exports, transitively; `origin`: name → declaring file and name */
-  const valueNames = (file: string, exports: ModuleExports, seen: Set<string>, origin?: Map<string, { file: string; name: string }>): string[] => {
-    const names = new Set(exports.names);
-    for (const n of exports.names) {
-      if (origin?.has(n)) continue;
-      const re = exports.named.get(n), at = re && re.spec.startsWith('.') ? resolve(re.spec, file) : null;
-      origin?.set(n, at ? { file: at, name: re!.name } : { file, name: n });
-    }
-    for (const spec of exports.reexports) {
-      const path = spec.startsWith('.') ? resolve(spec, file) : null;
-      if (!path || seen.has(path)) continue;
-      seen.add(path);
-      const sub = read(path);
-      if (sub) for (const n of valueNames(path, sub, seen, origin)) names.add(n);
-    }
-    return [...names].sort();
-  };
-  const top = exportsOf(source, options.file);
-  const own = new Map<string, { file: string; name: string }>();
-  manifest.names = valueNames(options.file, top, new Set([options.file]), own);
-  const fromOf = (origin: Map<string, { file: string; name: string }>, file: string, spec: string) => {
-    const from: Record<string, HelperOrigin> = {};
-    for (const [n, o] of origin) if (o.file !== file) from[n] = { module: joinPath(spec, relPath(file, o.file)), name: o.name };
-    return Object.keys(from).length ? from : null;
-  };
-  /** a package's members by their declaring modules, as `moduleOf` names them */
-  const packageFrom = (origin: Map<string, { file: string; name: string }>, file: string, moduleOf: (f: string) => string | null) => {
-    const from: Record<string, HelperOrigin> = {};
-    for (const [n, o] of origin) { const m = o.file !== file ? moduleOf(o.file) : null; if (m) from[n] = { module: m, name: o.name }; }
-    return Object.keys(from).length ? from : null;
-  };
-  const topFrom = fromOf(own, options.file, options.module);
-  if (topFrom) manifest.from = topFrom;
-  for (const [ns, spec] of top.namespaces) {
-    const path = resolve(spec, options.file);
-    const exports = path ? read(path) : null;
-    const origin = new Map<string, { file: string; name: string }>();
-    const members = path && exports ? valueNames(path, exports, new Set([path]), origin) : [];
-    const modSpec = spec.startsWith('.') ? joinPath(options.module, spec) : spec;
-    manifest.namespaces[ns] = { module: modSpec, members };
-    // members declared in a re-exported module (a barrel such as paraglide's message index makes a
-    // namespace object; importing past it keeps the early chunk to what it calls)
-    const from = !path ? null : spec.startsWith('.') ? fromOf(origin, path, modSpec) : options.moduleOf ? packageFrom(origin, path, options.moduleOf) : null;
-    if (from) manifest.namespaces[ns]!.from = from;
-  }
-  return manifest;
-}
-
-interface ModuleExports {
-  /** value exports declared or listed in the module itself */
-  names: string[];
-  /** `export * as ns from 'spec'` */
-  namespaces: Array<[string, string]>;
-  /** `export * from 'spec'` */
-  reexports: string[];
-  /** `export { name as exported } from 'spec'`, by exported name */
-  named: Map<string, { spec: string; name: string }>;
-}
-
-/** acorn extended with TypeScript syntax, for `.ts` helper and namespace modules (and the LSP's extract refactoring) */
-let tsParser: typeof acorn.Parser | null = null;
-
-export function parseModule(source: string, file: string): acorn.Program {
-  const options: acorn.Options = { ecmaVersion: 'latest', sourceType: 'module' };
-  if (!/\.[cm]?tsx?$/.test(file)) return acorn.parse(source, options);
-  tsParser ??= acorn.Parser.extend(tsPlugin() as never);
-  return tsParser.parse(source, options) as acorn.Program;
-}
-
-// the helpers and actions manifests are read for every page and hook: a module is parsed once per file and text
-const exportsCache = new Map<string, { source: string; exports: ModuleExports }>();
-
-/** Value exports only: type-only exports (`export type`, `export interface`, `export { type X }`) are skipped. */
-function exportsOf(source: string, file: string): ModuleExports {
-  const hit = exportsCache.get(file);
-  if (hit?.source === source) return hit.exports;
-  const exports = parseExports(source, file);
-  exportsCache.set(file, { source, exports });
-  return exports;
-}
-
-function parseExports(source: string, file: string): ModuleExports {
-  const ast = parseModule(source, file);
-  const names: string[] = [];
-  const namespaces: Array<[string, string]> = [];
-  const reexports: string[] = [];
-  const named = new Map<string, { spec: string; name: string }>();
-  const typeOnly = (n: unknown) => (n as { exportKind?: string }).exportKind === 'type';
-  for (const st of ast.body) {
-    if (typeOnly(st)) continue;
-    if (st.type === 'ExportNamedDeclaration') {
-      const d = st.declaration;
-      if (d?.type === 'FunctionDeclaration' && d.id) names.push(d.id.name);
-      else if (d?.type === 'ClassDeclaration' && d.id) names.push(d.id.name);
-      else if ((d?.type as string) === 'TSEnumDeclaration') names.push((d as unknown as { id: { name: string } }).id.name);
-      else if (d?.type === 'VariableDeclaration') {
-        for (const v of d.declarations) if (v.id.type === 'Identifier') names.push(v.id.name);
-      }
-      for (const s of st.specifiers) {
-        if (typeOnly(s)) continue;
-        const exported = s.exported.type === 'Identifier' ? s.exported.name : String(s.exported.value);
-        if (exported !== 'default') names.push(exported);
-        const local = s.local.type === 'Identifier' ? s.local.name : String(s.local.value);
-        if (st.source && exported !== 'default' && local !== 'default') named.set(exported, { spec: String(st.source.value), name: local });
-      }
-    } else if (st.type === 'ExportAllDeclaration' && st.exported) {
-      const ns = st.exported.type === 'Identifier' ? st.exported.name : String(st.exported.value);
-      namespaces.push([ns, String(st.source.value)]);
-    } else if (st.type === 'ExportAllDeclaration') {
-      reexports.push(String(st.source.value));
-    }
-  }
-  return { names: [...new Set(names)].sort(), namespaces, reexports, named };
-}
-
-/** `to` relative to the directory of `from` (both absolute, `/`-separated), as `./x.js` or `../y/x.js` */
-function relPath(from: string, to: string): string {
-  const a = from.split('/').slice(0, -1), b = to.split('/');
-  let i = 0;
-  while (i < a.length && i < b.length - 1 && a[i] === b[i]) i++;
-  const up = a.length - i;
-  return (up ? '../'.repeat(up) : './') + b.slice(i).join('/');
-}
-
-function joinPath(from: string, spec: string): string {
-  const dir = from.slice(0, from.lastIndexOf('/') + 1);
-  const out: string[] = [];
-  for (const seg of (dir + spec).split('/')) {
-    if (seg === '.') continue;
-    if (seg === '..') out.pop(); else out.push(seg);
-  }
-  return out.join('/');
 }

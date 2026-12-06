@@ -2,7 +2,7 @@
 import type { NodeDef, Binding } from '../ir.js';
 import { FAIL, type Kind, type ConstantWrite } from './first-paint.js';
 import { proc } from './proc.js';
-import type { WalkMemo } from './compile.js';
+import type { WalkMemo } from './evaluation.js';
 
 /**
  * What the worklist found in one row (or one instance of a definition), for `rowRenderer`, by the compiled objects it
