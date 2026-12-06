@@ -647,8 +647,10 @@ function compileTwice(html: string, options: CompileOptions, pass: { first: Comp
     // (counted: a page of its own, or a template's entry its kept walk does not serve, parses and expands again)
     passStat(!options.page ? 'a page of its own' : options.templates ? 'an entry compiled alone' : 'an entry, no kept templates');
     // (counted too: why the walk was not kept for it, or why the second pass was not taken from it)
-    // (a page that recorded no branch the build may decide: counted under what its second pass applies)
-    if (notFromWalk) fromWalkStat(constants ? 'constants the layout or the images read (prefold)' : [...first.decided.keys()].some((k) => k.includes('|use:')) ? 'a choice decided' : unrolled ? 'a loop unrolled, not rendered' : first.decided.size ? notFromWalk : 'values folded into the code');
+    // (a page that recorded no branch the build may decide, which the route does not try: counted apart from its
+    // refusals, by what its second pass applies; a branch it decided all the same is one the walk does not record, a
+    // component's own)
+    if (notFromWalk) fromWalkStat(`not tried, ${notFromWalk}: ${constants ? 'constants the layout or the images read' : [...first.decided.keys()].some((k) => k.includes('|use:')) ? 'a choice decided' : unrolled ? 'a loop unrolled' : first.decided.size ? 'a branch the walk does not record decided' : 'values folded into the code'}`);
     else if (pending) fromWalkStat(pending);
     pending = null;
     const pass = (f: Map<string, unknown> | undefined) => {
@@ -725,7 +727,8 @@ function compileTwice(html: string, options: CompileOptions, pass: { first: Comp
         return out;
       }
       pending = r.why;
-    } else pending = first.needsMarkup || consts ? 'constants the layout or the images read (prefold)' : loops && !quiet ? 'a loop unrolled on a page that is not quiet' : first.placedUnit && !first.checkOrder ? 'a unit placed, its check data out of order' : values && foldGain(first, values) ? 'values folded into the code' : 'nothing decided';
+    } else pending = first.needsMarkup ? 'constants written into the first pass\'s own markup (prefold)' : consts && !clean ? 'constants on a page that is not clean (prefold)'
+      : consts && !imageConsts ? 'a class or a style the layout reads (prefold)' : loops && !quiet ? 'a loop unrolled on a page that is not quiet' : first.placedUnit && !first.checkOrder ? 'a unit placed, its check data out of order' : values && foldGain(first, values) ? 'values folded into the code' : 'nothing decided';
     // (the old route from here, with these decisions where they are all it reads)
     if (!quiet || first.needsMarkup || !(first.decided.size || unrolled || consts)) first.settleAgain();
   }

@@ -759,3 +759,28 @@ What would let the renderer cover each, and whether it is contained:
 6. the 65 reference compiles with `SN_RENDER=0` (tests that compare the routes) go with the old route.
 Nothing of this was built in this step: each item is the renderer's (stage 2/6) or the IR's (stage 7), not contained
 in the route.
+
+## 24. The prefold refusals, split (fourth session)
+
+`prefold` counted three things under one label; `SN_FROM_WALK_STATS` now tells them apart (suite, 3,601 tests, under
+`SN_FROM_WALK_AUDIT=1`, 415 taken as before):
+
+| label | second passes | what it is |
+| --- | ---: | --- |
+| `not tried, no branch the build may decide: constants the layout or the images read` | 18 | nothing decided and no loop: the route is not tried (`fwPlausible`); the second pass only writes the constants |
+| `not tried, …: values folded into the code` (and `a loop unrolled`, `a choice decided`, `a branch the walk does not record decided`) | 7 | the same, for folds |
+| `a class or a style the layout reads (prefold)` | 22 | the route tried; a class or a style of a loop's rows |
+| `constants written into the first pass's own markup (prefold)` | 7 | `needsMarkup` |
+| `constants on a page that is not clean (prefold)` | 0 | an image's constants, which the route takes only on a clean first pass |
+
+Every one of the 22 is a constant of a loop's rows (keyed by the row's prefix). `collectConstants` keeps a class or a
+style without the dry run where the page is compiled again anyway, and that is not only a shortcut for rows: the first
+pass's markup has a loop as its `<template data-sn-for>` (the rows are spliced by the second pass or the route), so the
+dry run's copy cannot show what a row's constant changes. Running the dry run for them (tried) dropped constants that do
+change the minifier's white space in the rows, which the audit caught. Taking them in the route needs the splice to
+show the rows' constant classes and styles to the minifier, the layout and the image pipeline as written, not as
+bindings (`respaceRows`, `layoutAround`, `imagesInRows`), and their reach outside the rows checked (`layoutAround`).
+
+realworld's `article.html` is not a prefold refusal (§5, §17): the route is not tried. Its one decided branch is
+`md-doc`'s own (`$build && …` in sinter-markdown's component), which the walk does not record (page-level templates
+only, `fwStart`); its constants (`class: active`) would refuse it after that.
