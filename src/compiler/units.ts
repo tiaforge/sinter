@@ -14,6 +14,8 @@
 // it); a page holds the rest of what its passes write into the unit (its templates, nodes and bindings, its head
 // templates' elements: `holdUnit`), copies its output off them and gives them back (`restoreUnit`).
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import type { Compiler, Origin } from './compile.js';
+import type { P5Template } from './dom.js';
 import { readsHold, runUnit, UNIT_NUMBERING, type Op, type Read } from './link.js';
 import type { CheckPart } from './check-unit.js';
 import { definition, finishChoices } from './instances.js';
@@ -89,7 +91,7 @@ export type BuildUnit = {
    */
   objects?: object[];
   /** a second pass's: its head templates, by template id, finished (`anchors`, `shareTemplates`) */
-  heads?: Array<[number, unknown]>;
+  heads?: Array<[number, P5Template]>;
   /** a second pass's: what reads only its definitions is done (`anchors`, `shareTemplates`): a page's passes skip its part */
   finished?: true;
   /** a second pass's: the forms its sharing kept (`shareRun`), against which a page shares what it adds, and its template count */
@@ -116,6 +118,8 @@ export const forceUnits2 = (on: boolean | null): boolean | null => { const was =
 /** `SN_UNITS2=0` turns the second pass's units off (stage5-a1.md); `SN_UNITS=0` turns both off */
 export const units2On = () => units2Forced ?? (proc?.env.SN_UNITS2 !== '0' && unitsOn());
 
+/** the compiler's (or its page's) tables by field name: the plan's ops and numbering name fields, as `LINK_FIELDS` does */
+const byName = (o: object) => o as Record<string, any>;
 const follow = (c: any, path: Array<{ p: string } | { k: unknown } | { i: number }>) => path.reduce((o: any, s) => (o == null ? undefined : 'p' in s ? o[s.p] : 'k' in s ? o.get(s.k) : o[s.i]), c);
 function resolve(c: any, r: Ref): unknown {
   if ('path' in r) return follow(c, r.path);
@@ -126,7 +130,7 @@ function resolve(c: any, r: Ref): unknown {
 const val = (c: any, v: Val | undefined) => (v === undefined ? undefined : 'v' in v ? v.v : resolve(c, v.ref));
 
 /** whether every counter and numbered table of the page is still empty: where a unit's numbers are its own */
-function unnumbered(c: any): boolean {
+function unnumbered(c: Compiler): boolean {
   return c.templates.length === 0 && c.fns.length === 0 && c.nextSid === 0 && c.useIds === 0 && c.nextId === 0 && c.actions.length === 0;
 }
 
@@ -135,7 +139,7 @@ function unnumbered(c: any): boolean {
  * (a fallback, counted) left to the walk to compile in place. Returns the unit placed or made, whose objects the page
  * must give back as they were (`restore`).
  */
-export function placeUnits(c: any, store: UnitStore, key: string, second = false, live?: Set<string>): BuildUnit | null {
+export function placeUnits(c: Compiler, store: UnitStore, key: string, second = false, live?: Set<string>): BuildUnit | null {
   const names: string[] = [...new Set<string>(c.pointNames)].filter((n) => !live || live.has(n));
   if (!names.length) return null;
   const why = (w: string) => fallback(second ? `pass 2: ${w}` : w);
@@ -199,7 +203,7 @@ function irObjects(templates: unknown[], heads: Array<[number, unknown]>, own: W
  * `detachOutput`). Its numbers ship (the second pass is the output), the page's own after them: the unit's templates
  * and functions come first, at the same numbers on every page.
  */
-export function holdUnit(c: any) {
+export function holdUnit(c: Compiler) {
   const u: BuildUnit | null = c.placedUnit;
   if (!u?.all) return;
   for (const o of u.all) touch(c, o);
@@ -210,7 +214,7 @@ export function holdUnit(c: any) {
  * every object of it held as it is now (`touch`), so that it is given back after the page's output is copied off it
  * (`restoreUnit`). Returns false for a unit that does not list them.
  */
-export function holdWhole(c: any): boolean {
+export function holdWhole(c: Compiler): boolean {
   const u: BuildUnit | null = c.placedUnit;
   if (!u?.objects || u.finished) return false;
   for (const o of u.objects) touch(c, o);
@@ -218,7 +222,7 @@ export function holdWhole(c: any): boolean {
 }
 
 /** the unit compiled on this page (its writes applied to it, as the linker's recorder does) and kept */
-function make(c: any, names: string[], second = false): BuildUnit | { refused: string } {
+function make(c: Compiler, names: string[], second = false): BuildUnit | { refused: string } {
   const d0 = c.diagnostics.length, g0 = c.choiceGroups.length, r0 = c.remove.length;
   // (a second pass's unit is finished as far as its own markup goes, below: the page must have no head template yet)
   if (second && c.headTemplates.size) return { refused: 'head templates before its walk' };
@@ -228,7 +232,7 @@ function make(c: any, names: string[], second = false): BuildUnit | { refused: s
   // pass's), so its part copied into each page there (`unitCheck`) would be thrown away (stage5-a1.md)
   const check = c.check ? { file: c.check.file, resources: c.check.resources, frames: [] as any[], exprs: [] as any[] } : null;
   const segs = new Map<string, Seg>();
-  const run = runUnit(c, names[0]!, (child: any) => {
+  const run = runUnit(c, names[0]!, (child: Compiler) => {
     for (const n of names) {
       const f0 = check?.frames.length ?? 0, e0 = check?.exprs.length ?? 0;
       definition(child, n);
@@ -255,9 +259,9 @@ function make(c: any, names: string[], second = false): BuildUnit | { refused: s
     share = { kept: r.kept, owner: r.owner, count: c.templates.length };
     if (c.diagnostics.length !== d0) return { refused: 'reports a diagnostic' };
   }
-  const heads: Array<[number, unknown]> | undefined = second ? [...c.headTemplates] : undefined;
+  const heads: Array<[number, P5Template]> | undefined = second ? [...c.headTemplates] : undefined;
   const numbering: Record<string, unknown> = {};
-  for (const f of UNIT_NUMBERING) if (f !== 'codeAt') { const v = c[f]; numbering[f] = v instanceof Map ? new Map(v) : Array.isArray(v) ? v.slice() : v; }
+  for (const f of UNIT_NUMBERING) if (f !== 'codeAt') { const v = byName(c)[f]; numbering[f] = v instanceof Map ? new Map(v) : Array.isArray(v) ? v.slice() : v; }
   // what the unit made: what its writes and its templates reach that is not the page's
   const refs = u.refs as Map<object, Ref>;
   const own = new WeakSet<object>();
@@ -303,7 +307,7 @@ function make(c: any, names: string[], second = false): BuildUnit | { refused: s
       // (a unit's own key: its entry beneath the page's; the page's own object: the write made on each page)
       if (o.op !== 'weakDel' && o.key && typeof o.key === 'object' && !refs.has(o.key) && !(o.op === 'weak' && o.value && typeof o.value === 'object' && refs.has(o.value))) {
         let t = weak.get(o.field);
-        if (!t) weak.set(o.field, (t = c[o.field] instanceof WeakSet ? new WeakSet() : new WeakMap()));
+        if (!t) weak.set(o.field, (t = byName(c)[o.field] instanceof WeakSet ? new WeakSet() : new WeakMap()));
         if (o.op === 'weak') (t as WeakMap<object, unknown>).set(o.key, o.value); else (t as WeakSet<object>).add(o.key);
         continue;
       }
@@ -366,15 +370,15 @@ function partOf(seg: Seg, check: { frames: any[]; exprs: any[] }, file: string, 
 }
 
 /** the unit put on a page that is numbered as it was made (nothing yet), reading its page alike */
-function place(c: any, u: BuildUnit) {
+function place(c: Compiler, u: BuildUnit) {
   // (how many of the page's bound template elements are the unit's: all of them, as the page has none before its walk)
   const els0 = c.tplEls instanceof Map ? c.tplEls.size : -1;
-  for (const [f, v] of Object.entries(u.numbering)) c[f] = v instanceof Map ? new Map(v) : Array.isArray(v) ? v.slice() : v;
-  for (const [f, t] of u.weak) c[f] = t instanceof WeakSet ? new OverlaySet(c[f], t) : new OverlayMap(c[f], t as WeakMap<object, unknown>);
+  for (const [f, v] of Object.entries(u.numbering)) byName(c)[f] = v instanceof Map ? new Map(v) : Array.isArray(v) ? v.slice() : v;
+  for (const [f, t] of u.weak) byName(c)[f] = t instanceof WeakSet ? new OverlaySet(byName(c)[f], t) : new OverlayMap(byName(c)[f], t as WeakMap<object, unknown>);
   for (const o of u.ops) {
-    if (o.op === 'weak') { c[o.field].set(val(c, o.key), val(c, o.value)); continue; }
-    if (o.op === 'weakAdd') { c[o.field].add(val(c, o.key)); continue; }
-    if (o.op === 'weakDel') { c[o.field].delete(val(c, o.key)); continue; }
+    if (o.op === 'weak') { byName(c)[o.field].set(val(c, o.key), val(c, o.value)); continue; }
+    if (o.op === 'weakAdd') { byName(c)[o.field].add(val(c, o.key)); continue; }
+    if (o.op === 'weakDel') { byName(c)[o.field].delete(val(c, o.key)); continue; }
     if (o.op !== 'old') continue;
     const t: any = follow(c, o.path), key = val(c, o.key), v = val(c, o.value);
     if (o.kind === 'set') { if (!(o.ifAbsent && t.has(key))) t.set(key, v); }
@@ -383,7 +387,7 @@ function place(c: any, u: BuildUnit) {
     else if (o.kind === 'delete') t.delete(key);
     else t[key as string] = v;
   }
-  c.at = val(c, u.at);
+  c.at = val(c, u.at) as Compiler['at'];
   u.placedEls = els0 === 0 ? c.tplEls.size : 0;
   ownContainers(c, u);
   if (u.heads) for (const [tid, tpl] of u.heads) c.headTemplates.set(tid, tpl);
@@ -403,7 +407,7 @@ function place(c: any, u: BuildUnit) {
       o = Object.fromEntries(Object.entries(value).map(([k, x]) => [k, k === 'chain' && Array.isArray(x) ? x.map((y) => swap(y)) : swap(x, k)]));
       made.set(value, o);
     }
-    c.origins.set(key, o);
+    c.origins.set(key, o as Origin);
   }
 }
 
@@ -412,12 +416,12 @@ function place(c: any, u: BuildUnit) {
  * `mutated`, `listWrites`, `urlWrites`): the page's own copy of it, which the page goes on to add to; the unit's stays as
  * it was made. (Before this, every page that placed the unit added to the unit's, and the next page saw them.)
  */
-function ownContainers(c: any, u: BuildUnit) {
+function ownContainers(c: Compiler, u: BuildUnit) {
   for (const o of u.ops) {
     if (o.op !== 'old' || o.kind !== 'prop' || o.path.length !== 1 || (o.path[0] as { p?: string }).p !== 'page') continue;
-    const k = String(val(c, o.key)), v = c.page[k];
+    const k = String(val(c, o.key)), v = byName(c.page)[k];
     if (!v || typeof v !== 'object' || !u.own.has(v)) continue;
-    c.page[k] = v instanceof Map ? new Map(v) : v instanceof Set ? new Set(v) : Array.isArray(v) ? v.slice() : v;
+    byName(c.page)[k] = v instanceof Map ? new Map(v) : v instanceof Set ? new Set(v) : Array.isArray(v) ? v.slice() : v;
   }
 }
 
@@ -441,14 +445,14 @@ function print(v: object): string {
  * A unit's object that a page is about to change (a merge of the page's own uses into a definition: `finishTreeFills`,
  * `defRootBindings`, `finishChoices`, ...): as it is now, to be put back after the page's first pass (`restoreUnit`).
  */
-export function touch(c: any, o: unknown) {
+export function touch(c: Compiler, o: unknown) {
   const u: BuildUnit | null = c.placedUnit;
   if (!u || !o || typeof o !== 'object' || !u.own.has(o) || c.touched.has(o)) return;
   c.touched.set(o, o instanceof Map ? new Map(o) : o instanceof Set ? new Set(o) : Array.isArray(o) ? o.slice() : { ...o });
 }
 
 /** the unit's objects the page changed, put back as they were; with `SN_UNITS_VERIFY=1`, every one of them checked */
-export function restoreUnit(c: any) {
+export function restoreUnit(c: Compiler) {
   const u: BuildUnit | null = c.placedUnit;
   if (!u) return;
   for (const [o, b] of c.touched as Map<any, any>) {
@@ -471,7 +475,7 @@ export function restoreUnit(c: any) {
  * this one. A page whose walk takes the names in another order than the unit compiled them (the definitions nested in
  * each would be others) is compiled again without units (`unitCheckOrder`).
  */
-export function unitCheck(c: any, name: string) {
+export function unitCheck(c: Compiler, name: string) {
   const u: BuildUnit | null = c.placedUnit, k = u?.check;
   if (!k || !c.checking || c.checkDone.has(name)) return;
   const seg = k.segs.get(name);
