@@ -17,7 +17,10 @@ each swap; the new title announced; `<noscript>` left inert; the last of two cli
 `data-sn-swap="off"`, a page with it, and a 404 are page loads; each entry's scroll position on Back and
 Forward and after reloads; a link's `#hash`; a click during the transition and while the page is fetched;
 a traversal that cannot swap; Back after a swapped Back; a GET form and `rel="external"`; the transition
-with the stylesheet's rule and none under reduced motion.
+with the stylesheet's rule and none under reduced motion; another origin's module script on the next page
+(served from `localhost`, the pages from `127.0.0.1`, as a CDN injects an analytics beacon) that does not
+load, whose integrity does not match, or that runs once per document, none of which stops the swap; and a
+swap that loads its page instead (the page answers an error) still morphing its pair.
 
 ```sh
 npm ci

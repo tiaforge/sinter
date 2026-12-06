@@ -388,8 +388,17 @@ export async function prepare(s: SwapState, i: Intent, signal?: AbortSignal): Pr
   let page: PageModule | undefined;
   g[SWAPPING] = (g[SWAPPING] ?? 0) + 1;
   const pre: Element[] = [];
+  // another origin's module scripts (analytics, a widget, what a CDN injects): not the app's, so the swap neither
+  // waits for them nor fails with them (blocked by an extension, offline); they run after the commit as a load runs
+  // them, through elements, with their `integrity` and `crossorigin` (an `import()` would ignore both)
+  const foreign: HTMLScriptElement[] = [];
   try {
-    const urls = [...doc.querySelectorAll('script[type=module][src]')].filter(trusted).map((x) => new URL(x.getAttribute('src')!, final).href);
+    const urls: string[] = [];
+    for (const x of [...doc.querySelectorAll<HTMLScriptElement>('script[type=module][src]')].filter(trusted)) {
+      const u = new URL(x.getAttribute('src')!, final);
+      if (u.origin == final.origin) urls.push(u.href);
+      else foreign.push(x);
+    }
     // a helper module the page shares with its early file, which a swap does not run: the page module waits for the
     // module's own copy, so it loads beside it (docs/first-paint.md#own-copies); the page module reports a failure.
     // Fetched, not run (a module preload): the page module runs it after its dictionary file, which a message the
@@ -483,6 +492,14 @@ export async function prepare(s: SwapState, i: Intent, signal?: AbortSignal): Pr
       // Forward, for the resources that come back as they were left (cache.ts): the document's own navigation type is its first load's
       (globalThis as any)[Symbol.for('sinter.traverse')] = i.kind == 'traverse';
       booted = page!.boot?.();
+      // each run once per document, as the app's modules are (a URL the document already ran does not run again)
+      for (const x of foreign) {
+        const live = document.createElement('script');
+        for (const a of x.attributes) live.setAttribute(a.name, a.name == 'src' ? new URL(a.value, final).href : a.value);
+        // (the nonce is not always copied with the attribute: as for the stylesheets in `heads`)
+        if (x.nonce) live.nonce = x.nonce;
+        x.isConnected ? x.replaceWith(live) : document.head.append(live);
+      }
       s.bare = !page!.boot;
     };
     type VT = { updateCallbackDone: Promise<void>; ready: Promise<void>; finished: Promise<void> };

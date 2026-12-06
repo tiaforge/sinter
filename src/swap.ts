@@ -5,7 +5,7 @@
 // `navigate` event, and loads the rest (swap-run.ts) when a navigation needs it. Where the browser has no
 // Navigation API, or one without `sourceElement` (Chromium 102 to 134, links.ts), it does nothing: every navigation
 // stays a page load.
-import { RANK, api, ask, asked, chain } from './links.js';
+import { INFO, RANK, api, ask, asked, chain } from './links.js';
 import type { App, Feature, Intent } from './runtime/app.js';
 import { segments, segsMatch } from './runtime/url.js';
 
@@ -103,6 +103,14 @@ export function swap(list: SwapPage[]): Feature {
         if (i.trigger?.matches('[data-sn-swap=off]') || (i.kind == 'traverse' && u.pathname == s.shown)) return;
         // only to a page the build lists: any other URL is the browser's, requested once
         if (!pageAt(s.list, u.pathname)) return;
+        // the navigation again (a load, or the swap taking on what it fetched): with the link that started it, which
+        // the page's `pageswap` morphs from (transition.ts); `location.assign()` would hand on none
+        const go = (to: string) => {
+          const r = (nav() as unknown as { navigate(u: string, o: object): { committed?: Promise<unknown>; finished?: Promise<unknown> } })
+            .navigate(to, { history: i.kind == 'replace' ? 'replace' : 'push', info: { [INFO]: i.trigger } });
+          r.committed?.catch(() => {});
+          r.finished?.catch(() => {});
+        };
         return {
           name: 'swap',
           run: () => {
@@ -122,7 +130,7 @@ export function swap(list: SwapPage[]): Feature {
               else {
                 s.held = p && { to: i.to, c, p };
                 ask(i.to);
-                (nav() as unknown as { navigate(u: string, o: object): { finished?: Promise<unknown> } }).navigate(i.to, { history: i.kind == 'replace' ? 'replace' : 'push' }).finished?.catch(() => {});
+                go(i.to);
               }
             }));
             // a load instead, once: before the URL committed, of the URL; after, a reload (its guards were asked)
@@ -131,7 +139,7 @@ export function swap(list: SwapPage[]): Feature {
               setTimeout(() => {
                 if (location.href == u.href) return location.reload();
                 ask(u.href);
-                i.kind == 'replace' ? location.replace(u) : location.assign(u);
+                go(u.href);
               });
               throw Error('sinter: loaded instead');
             };
