@@ -28,7 +28,7 @@ const files: Record<string, string> = {
   'login.html': page('Sign in', '<form data-sn-post="/api/login"><button>Sign in</button></form>', '<html lang="en" data-sn-path="/login">'),
   '404.html': page('Not found', NAV),
   'img/logo.svg': '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>',
-  'public/_redirects': '/old-blog/*  https://blog.example.com/:splat  301\n',
+  'public/_redirects': '/old-blog/*  https://blog.example.com/:splat  301\n/guides/*  /docs/:splat  301\n/team/:name  /about/?who=:name  302\n/gone  /404.html  410\n/private/*  /404  404\n',
 };
 const input = Object.keys(files).filter((f) => f.endsWith('.html')).map((f) => join(root, f));
 
@@ -60,6 +60,10 @@ test('links name the pages\' URLs; a page that moved keeps its relative URLs poi
 
 test('_redirects: the app\'s own rules, then a 301 per old file URL and a rewrite per declared path the host does not serve anyway', () => {
   expect(read('_redirects')).toBe(`/old-blog/*  https://blog.example.com/:splat  301
+/guides/*  /docs/:splat  301
+/team/:name  /about/?who=:name  302
+/gone  /404.html  410
+/private/*  /404  404
 
 # written by sinter: the pages' URLs (docs/static-pages.md#page-urls)
 /about.html  /about/  301
@@ -154,6 +158,30 @@ test('vite preview serves the built URLs: /about/, and /about redirected to it',
     const article = await fetch(`${base}/article/hello`);
     expect(article.status).toBe(200);
     expect(await article.text()).toContain('<title>Article</title>');
+  } finally {
+    await new Promise<void>((r) => server.httpServer.close(() => r()));
+  }
+}, 60_000);
+
+test('vite preview follows the app\'s own _redirects as a host does: placeholders and splats, and a status that is no redirect', async () => {
+  const server = await preview({ root, logLevel: 'silent', resolve: { alias }, plugins: [sinter()], build: { outDir: out }, preview: { port: 0 } });
+  try {
+    const base = server.resolvedUrls!.local[0]!.replace(/\/$/, '');
+    const go = async (path: string) => { const r = await fetch(base + path, { redirect: 'manual' }); return [r.status, r.headers.get('location')]; };
+    // a splat: the rest of the path, in the target
+    expect(await go('/guides/getting-started')).toEqual([301, '/docs/getting-started']);
+    expect(await go('/guides/a/b?x=1')).toEqual([301, '/docs/a/b?x=1']);
+    // a placeholder
+    expect(await go('/team/ada')).toEqual([302, '/about/?who=ada']);
+    // another status: the target's page with it, not a redirect
+    for (const [path, status] of [['/gone', 410], ['/private/x/y', 404]] as const) {
+      const r = await fetch(base + path, { redirect: 'manual' });
+      expect([r.status, r.headers.get('location')], path).toEqual([status, null]);
+      expect(r.headers.get('content-type'), path).toContain('text/html');
+      expect(await r.text(), path).toContain('<title>Not found</title>');
+    }
+    // a rule to another site is the host's alone: preview goes on
+    expect((await go('/old-blog/post'))[1]).toBeNull();
   } finally {
     await new Promise<void>((r) => server.httpServer.close(() => r()));
   }

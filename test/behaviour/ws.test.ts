@@ -82,11 +82,12 @@ test('a close reconnects through the session probe and refetches; the old socket
   first.open();
   first.drop();
   await settle();
-  expect(requests.calls.map((c) => c.path)).toEqual(['/api/contacts', '/api/user']);
+  // (the list loaded before the socket first opened: reloaded once it did, for the events sent meanwhile)
+  expect(requests.calls.map((c) => c.path)).toEqual(['/api/contacts', '/api/user', '/api/contacts']);
   expect(FakeSocket.all).toHaveLength(2);
   last().open();
   await settle();
-  expect(requests.calls.map((c) => c.path)).toEqual(['/api/contacts', '/api/user', '/api/contacts']);
+  expect(requests.calls.map((c) => c.path)).toEqual(['/api/contacts', '/api/user', '/api/contacts', '/api/contacts']);
   first.send('contact_updated', { contact: { id: 4, name: 'Old' } });
   await flush();
   expect(names(root)).toEqual(['Ada']);
@@ -98,7 +99,8 @@ test('pagehide closes the socket without reporting an error', async () => {
   await window('pagehide');
   expect(last().closed).toBe(true);
   await settle();
-  expect(requests.calls.map((c) => c.path)).toEqual(['/api/contacts']);
+  // (the first open's reload: no error, no reconnect)
+  expect(requests.calls.map((c) => c.path)).toEqual(['/api/contacts', '/api/contacts']);
   await window('pageshow');
   await settle();
   expect(FakeSocket.all).toHaveLength(2);

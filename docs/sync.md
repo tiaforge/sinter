@@ -207,7 +207,11 @@ reads `'connecting'` until it is shown. A custom transport sets it through `onSt
   open for 10 s. A stream endpoint that keeps failing while the probe succeeds, or a server
   that accepts and closes at once, is retried at that pace, not in a loop.
 - **Missed events are caught up.** After a reconnect, every resource fed by that stream is
-  reloaded once, because events sent while disconnected are lost.
+  reloaded once, because events sent while disconnected are lost. When the stream first opens,
+  each resource it feeds that already has its data (from the page's HTML, or a load answered
+  before the stream connected) is reloaded once in the background, without a loading state,
+  because events sent before the connection opened are lost too. A load still in flight then
+  isn't asked again, and a resource that hasn't loaded isn't loaded by it.
 - **Back/forward cache.** The connection closes on `pagehide` and reopens on `pageshow`, so an open
   stream doesn't keep the page out of the cache. Reopening goes through the probe, so a page
   restored after logout is redirected to login.

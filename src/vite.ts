@@ -5,7 +5,7 @@
 // data as the parser inserts it, before the first paint, with nothing render-blocking.
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
+import { dirname, extname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -226,6 +226,25 @@ function parseRedirects(text: string): Array<{ from: string; to: string; status:
     return from && to && n ? [{ from, to, status: n }] : [];
   });
 }
+
+/**
+ * A `_redirects` rule's `from` against a path, as hosts match it (a trailing slash aside): its placeholders by name, a
+ * `:name` segment's, and `splat` for a trailing `*` (the rest of the path, perhaps none); null when it does not match
+ */
+function ruleParams(from: string, path: string): Record<string, string> | null {
+  const a = from.split('/').filter(Boolean), b = path.split('/').filter(Boolean), p: Record<string, string> = {};
+  for (let i = 0; i < a.length; i++) {
+    const s = a[i]!;
+    if (s === '*' && i === a.length - 1) { p.splat = b.slice(i).join('/'); return p; }
+    if (i >= b.length) return null;
+    if (s[0] === ':') p[s.slice(1)] = b[i]!;
+    else if (s !== b[i]) return null;
+  }
+  return a.length === b.length ? p : null;
+}
+
+/** the types of what a `_redirects` rule with another status than 200 or a redirect serves (`vite preview`) */
+const CONTENT_TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml', '.svg': 'image/svg+xml' };
 
 /** a base Vite resolves per file (`./`, ''): its URLs are relative to the page or stylesheet */
 const relativeBase = (base: string) => base === '' || base.startsWith('.');
@@ -3513,9 +3532,23 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         const q = query ? `?${query}` : '', out = resolve(root, resolved!.build.outDir);
         let rules: Array<{ from: string; to: string; status: number }> = [];
         try { rules = parseRedirects(readFileSync(join(out, '_redirects'), 'utf8')); } catch { /* none */ }
-        const rule = rules.find((r) => !/^[a-z][a-z\d+.-]*:/i.test(r.to) && matches(r.from, path) && (r.from.includes(':') || r.from.includes('*') || r.from === path || r.from.replace(/\/$/, '') === path.replace(/\/$/, '')));
-        if (rule && rule.status !== 200) { res.statusCode = rule.status; res.setHeader('Location', rule.to + q); res.end(); return; }
-        if (rule) { req.url = rule.to + q; return next(); }
+        // the first rule that matches, as a host reads them (a rule to another site is the host's alone)
+        let to: string | null = null, status = 0;
+        for (const r of rules) {
+          const p = /^[a-z][a-z\d+.-]*:/i.test(r.to) ? null : ruleParams(r.from, path);
+          // its target with the path's `:name`s and `:splat` in it
+          if (p) { to = r.to.replace(/:([A-Za-z_]\w*)/g, (m, k: string) => p[k] ?? m); status = r.status; break; }
+        }
+        if (to != null && status >= 300 && status < 400) { res.statusCode = status; res.setHeader('Location', to + q); res.end(); return; }
+        if (to != null && status === 200) { req.url = to + q; return next(); }
+        // another status (`/gone /404.html 410`): the target's file, with it
+        if (to != null) {
+          const t = to.split(/[?#]/)[0]!, file = [t, `${t.replace(/\/$/, '')}.html`, join(t, 'index.html')].map((f) => join(out, f)).find((f) => f.startsWith(out) && existsSync(f) && statSync(f).isFile());
+          res.statusCode = status;
+          if (file) res.setHeader('Content-Type', CONTENT_TYPES[extname(file)] ?? 'application/octet-stream');
+          res.end(file ? readFileSync(file) : undefined);
+          return;
+        }
         if (!/\.[a-z\d]+$/i.test(path) && !path.endsWith('/') && existsSync(join(out, path, 'index.html'))) { res.statusCode = 301; res.setHeader('Location', `${path}/${q}`); res.end(); return; }
         // `/login/` for login.html: to `/login`, as hosts do
         if (path.length > 1 && path.endsWith('/') && !existsSync(join(out, path, 'index.html')) && existsSync(join(out, `${path.slice(0, -1)}.html`))) { res.statusCode = 301; res.setHeader('Location', `${path.slice(0, -1)}${q}`); res.end(); return; }
