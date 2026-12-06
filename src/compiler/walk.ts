@@ -26,6 +26,7 @@ import { checkRaw, checkExprAt, type CheckExpr, type TypeRef, type CheckLoc } fr
 import { METHODS, IDENT, TRIGGER_TIME, BAD_PARAM, keptBase, KEPT_IDS, ANCHOR_COMMENT, usesEl, pascalName, UNSAFE_ELEMENTS, hashText, RETIRED, KNOWN_SN, SET_BY_SINTER, snName, ACTION_ONLY, duration, SINTER_EVENTS, useDepth, UNPREFIXED, DURATION, callerEmit, FALSY_PROP, CONST_PROP, mergeText, binding, nestedSchema, FORM_CONTROLS, type Compiler, type Ctx, type RowInfo, type Use, type Site } from './compile.js';
 import { apiTarget, metaBindable, forTemplate, selection, attrBinding, hrefBinding, objectBinding, model, action } from './bindings.js';
 import { markAxisLink, resource, sync, fileUses } from './declarations.js';
+import { collecting } from './prerender.js';
 
 export function declare(cx: Compiler, parent: P5Parent, inTemplate = false, inRow = false) {
   for (const child of parent.childNodes) {
@@ -694,7 +695,7 @@ export function bindings(cx: Compiler, el: P5Element, node: NodeDef, scope: Scop
   };
   // the first pass of a prerendered page: which bindings each value attribute made, for `collectConstants`
   const source = (name: string, f: () => void) => {
-    if (!cx.collecting()) { f(); return; }
+    if (!collecting(cx)) { f(); return; }
     const b0 = node.b.length, d0 = cx.diagnostics.length;
     f();
     cx.attrSources.push({ src: el, node, attr: name, bindings: node.b.slice(b0), noted: cx.diagnostics.slice(d0).some((d) => d.code !== 'SN513') });

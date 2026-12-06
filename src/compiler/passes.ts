@@ -15,6 +15,7 @@ import type { P5Parent } from './dom.js';
 import type { Diagnostic } from './diagnostics.js';
 import { RENDER_STATS, Compiler, INERT_FILLS, SHARED, OWN_SCRIPTS, RENDERED_FILE, REWROTE, MARKED, SCOPED, WRITTEN, restoreTree, snapTree, appliedLog } from './compile.js';
 import { hasDefinitions } from './instances.js';
+import { foldValues, foldGain } from './prerender.js';
 
 export function compileParts(html: string, options: CompileOptions): CompiledParts {
   // `SN_UNITS_SHIFT_AUDIT=1` (redesign-notes/stage4-units.md): the page compiled again with every top-level definition of
@@ -576,7 +577,7 @@ function fromTemplate(html: string, options: CompileOptions): CompiledParts | nu
     if (folds && c.fw && fromWalkOn() && entriesFromWalk()) fromWalkStat('values folded into the code');
     return (folds ? null : entryFromWalk(t, passOptions(), again)) ?? secondPass(html, passOptions(folds), t.expanded, again);
   };
-  const folds = c.foldValues();
+  const folds = foldValues(c);
   let out = pass(folds);
   // a component script that may change what was written into the code: the reads stay reads (`foldsEscape`)
   if (folds && foldsEscape(out, folds)) out = pass(undefined);
@@ -633,9 +634,9 @@ function compileTwice(html: string, options: CompileOptions, pass: { first: Comp
     const constants = first.constants.size && clean ? first.constants as Map<string, ConstantWrite[]> : null;
     // (not in a description: the build gives one entry's to every entry of a template, `entryDescription`, so what it
     // requests ahead must not hold the entry's values)
-    const folds = options.describeOnly ? undefined : first.foldValues();
+    const folds = options.describeOnly ? undefined : foldValues(first);
     // reads of build-time constants that the code can hold as literals are reason enough for a second pass (`foldGain`)
-    if (!first.decided.size && !unrolled && !constants && !(clean && folds && first.foldGain(folds))) return null;
+    if (!first.decided.size && !unrolled && !constants && !(clean && folds && foldGain(first, folds))) return null;
     const frozen = first.foldedState();
     if (constants) for (const s of first.constantSites) frozen.add(s);
     // (counted: a page of its own, or a template's entry its kept walk does not serve, parses and expands again)
@@ -663,7 +664,7 @@ function compileTwice(html: string, options: CompileOptions, pass: { first: Comp
     const loops = first.unrolls.size > 0, consts = first.constants.size > 0;
     // (values folded into code: the walk compiled none, so the page is finished from it and then checked: where code it
     // ships reads one (`shipsFold`), it is compiled again; the second pass is given them as before)
-    const values = first.foldValues();
+    const values = foldValues(first);
     // (a loop unrolled only in a clean first pass, which a first pass that is not quiet knows once it is finished)
     const clean = isClean(), unrolled = loops && clean;
     // (with a unit placed, only where the type check took the unit's check data in its walk's order: `units.ts`)
@@ -719,7 +720,7 @@ function compileTwice(html: string, options: CompileOptions, pass: { first: Comp
         return out;
       }
       pending = r.why;
-    } else pending = first.needsMarkup || consts ? 'constants the layout or the images read (prefold)' : loops && !quiet ? 'a loop unrolled on a page that is not quiet' : first.placedUnit && !first.checkOrder ? 'a unit placed, its check data out of order' : values && first.foldGain(values) ? 'values folded into the code' : 'nothing decided';
+    } else pending = first.needsMarkup || consts ? 'constants the layout or the images read (prefold)' : loops && !quiet ? 'a loop unrolled on a page that is not quiet' : first.placedUnit && !first.checkOrder ? 'a unit placed, its check data out of order' : values && foldGain(first, values) ? 'values folded into the code' : 'nothing decided';
     // (the old route from here, with these decisions where they are all it reads)
     if (!quiet || first.needsMarkup || !(first.decided.size || unrolled || consts)) first.settleAgain();
   }
