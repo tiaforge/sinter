@@ -9,16 +9,16 @@ import { boxSizesCss, type ReserveTrace, Layout, PLACEHOLDER_BASE, type Affine, 
 import { shows } from './status-eval.js';
 import { recordChild, replay as replayUnit, LINK_FIELDS, UNIT_NUMBERING, type Plan, type Refused } from './link.js';
 import { holdUnit, holdWhole, placeUnits, touch, unitCheck, unitFallback, units2On, unitsOn, unitTable, type BuildUnit, type UnitStore } from './units.js';
-import { declaringTemplate, HEAD_ELEMENTS, kindOfComponent, parseDocument, STRUCTURAL } from './head.js';
+import { HEAD_ELEMENTS, parseDocument, STRUCTURAL } from './head.js';
 import { minifyMarkup, type MinifyHooks } from './minify.js';
 import { prune, resourceReads } from './embed-reads.js';
 import { AUTO_FIT_HINT, AUTO_FIT_ROWS, FLUID_WIDTHS } from './images.js';
 import * as parse5 from 'parse5';
 import { freeRefs, parseExpression } from './parse.js';
 import type { DefaultTreeAdapterMap } from 'parse5';
-import { type Code, type Diagnostic, didYouMean, distance, suggest } from './diagnostics.js';
+import { type Code, type Diagnostic, didYouMean, suggest } from './diagnostics.js';
 import { type AliasSite, aliasNote, analyze, applyEdits, HELPER_MARK, elementPieces, foldsInto, nsLocal, refNames, STORE_FNS, throughField, wild, type SlotScope, type ComponentScope, type ExprOptions, type ExprResult, type LetEntry, type LoopEntry, type PageInfo, type Read, type ResourceInfo, type Scope } from './expr.js';
-import { callerAttribute, COMPONENT_NAME, componentPaths, DOM_EVENTS, inlineScriptLang, inlineScriptPath, inlineScripts, type InlineScript, isArrayType, LIBRARY_LAYER, rootCss, scopeCss, SLOT_TYPE, typeMembers, withoutSlots, type Member } from './components.js';
+import { callerAttribute, COMPONENT_NAME, DOM_EVENTS, inlineScriptLang, type InlineScript, isArrayType, LIBRARY_LAYER, rootCss, scopeCss, SLOT_TYPE, typeMembers, withoutSlots, type Member } from './components.js';
 import type { Node } from 'acorn';
 import type * as acorn from 'acorn';
 import { COMPLEXITY_DEFAULTS, COMPLEXITY_LIMITS, measure } from './complexity.js';
@@ -52,6 +52,7 @@ import { UNDEFINED, rowLayout, paintsOf, describeValue, sameValue, rowFnStat, RO
 import type { CompileLibrary, CompiledParts, CompileOptions, PageHead, RuntimeReason, EmbedSlot, EarlyParts, PrefetchParts, FoldArg, FnSource, SourcePos, FnSources } from './types.js';
 import { passAuditing, renderOn, imageConstants, rowFnOn, unitShift, SHIFT_STATS, UNIT_SHARED } from './passes.js';
 import { report, tag, swapScripts, loadEffects, lineColOf, pageSpec, valueOffset, reporter, callExpr } from './positions.js';
+import { componentFile, declaration, libOfTag, libOfFile, internalUse, asKind, closeComponentName, choicePool, rootRel, packageOf, crossesPackage } from './component-files.js';
 
 /** the compiler's IR holds paths as strings (the page module's holds node ids) */
 const strs = (x: PathRef[] | undefined) => (x ?? []) as string[];
@@ -79,7 +80,7 @@ function foldedNames(texts: readonly string[]): Set<string> {
 }
 const METHODS = ['post', 'put', 'patch', 'delete'] as const;
 /** attributes that are gone or renamed (docs/proposals/vocabulary.md): what to write instead. Removed at 1.0, as SN316 was */
-const RETIRED: Record<string, string> = {
+export const RETIRED: Record<string, string> = {
   'data-sn-data': 'is renamed to `data-sn-resource`, which names the resource the embedded JSON is for: `<script type="application/json" data-sn-resource="people">`',
   'data-sn-prop': 'is renamed to `data-sn-with`, so passing values and declaring them (`data-sn-props`) are different words: `<contact-card data-sn-with="{ contact: c }">`',
   'data-sn-component': 'is renamed to `data-sn-props`, the one declaration of a component\'s or a layout\'s props: `<template data-sn-props="{ article: Article }">`',
@@ -177,7 +178,7 @@ export const LAYERS_SHEET = 'sn-layers';
 type RowInfo = { tpl: P5Element; item: string; index: string | null; list: string; offset: number; k: number; value: unknown; inst: string; up?: RowInfo };
 
 /** One use of a component: its tag in the caller's markup (`host`), replaced by the component's root. */
-interface Use {
+export interface Use {
   name: string;
   file: string;
   host: P5Element;
@@ -220,9 +221,9 @@ interface Use {
 
 /** A component file, read once: its text, scoped styles and script. */
 /** a component file as a build keeps it for its compiles (`componentFile`): what was found (null: no file), and the tags its markup names, in order */
-interface CachedComponent { base: ComponentFile | null; names: string[] }
+export interface CachedComponent { base: ComponentFile | null; names: string[] }
 
-interface ComponentFile {
+export interface ComponentFile {
   file: string;
   text: string;
   bad?: true;
@@ -311,8 +312,8 @@ function outerFirst(outer: Use[], own: Use[] | undefined): Use[] {
 }
 
 /** A plain element as a component root: not a template, a slot, sinter's own element or a component. */
-function plainRoot(e: P5Node | undefined, c: { componentFile(tag: string): unknown }): boolean {
-  return !!e && isElement(e) && e.tagName !== 'template' && e.tagName !== 'slot' && !e.tagName.startsWith('sn-') && !c.componentFile(e.tagName);
+function plainRoot(e: P5Node | undefined, c: Compiler): boolean {
+  return !!e && isElement(e) && e.tagName !== 'template' && e.tagName !== 'slot' && !e.tagName.startsWith('sn-') && !componentFile(c, e.tagName);
 }
 
 /**
@@ -748,7 +749,7 @@ export class Compiler {
   /** `paginate` read once per element (`pageSpec`) */
   readonly pageSpecs: WeakMap<P5Element, PageSpec | null> = new WeakMap();
   /** the component files whose kind is being decided (`componentFile`), against cycles */
-  private readonly kinding = new Set<string>();
+  readonly kinding = new Set<string>();
   /** by component id (`ComponentScope.id`): the use, for the refs of its markup */
   private readonly useById = new Map<number, Use>();
   /** slot content's top-level elements and the component whose markup they are ('' for the page's) */
@@ -827,7 +828,7 @@ export class Compiler {
   private readonly srcCalls: Array<{ el: P5Element; attr: string; shift: number; fn: string; offset: number; src: string[]; text: string }> = [];
   private useIds = 0;
   /** components used inside themselves: their tags (recursion points), and the definition each compiles to */
-  private readonly points = new WeakMap<P5Element, string>();
+  readonly points: WeakMap<P5Element, string> = new WeakMap();
   /** the definitions the page's own markup has recursion points or candidates of, in the order expansion found them (`placeUnits`) */
   readonly pointNames: string[] = [];
   /** the unit this first pass placed or made (`placeUnits`): its first pass must not be its output */
@@ -864,7 +865,7 @@ export class Compiler {
   /** per definition item (`$p<tid>`): the tag attributes its uses pass (`$a` of the item), as root bindings to add after the walk */
   private readonly defAttrs = new Map<string, Map<string, Binding>>();
   /** the synthetic tag of a shared definition, whose props are the row's item `rt` */
-  private readonly defHosts = new WeakMap<P5Element, { rt: string }>();
+  readonly defHosts: WeakMap<P5Element, { rt: string }> = new WeakMap();
   /** the page's `<head>`, where shared definitions go */
   private head: P5Element | null = null;
   /** nodes of components with `data-sn-early="off"`: the early script leaves their bindings out */
@@ -1878,241 +1879,11 @@ export class Compiler {
   /** `decideFor`: a constant the layout or the images read is one the first pass writes into its own markup */
   needsMarkup = false;
 
-  // ---- components
-
-  /**
-   * A component's or a layout's `data-sn-props`, under the name the compiler reads for its kind (`data-sn-component`,
-   * `data-sn-head`, `data-sn-layout`), with its place in the source, so diagnostics point at what was written. The
-   * old names written in the file are SN101.
-   */
-  declaration(el: P5Element, as: string, retired: string[]) {
-    for (const n of retired) if (attr(el, n) !== undefined) this.once(el, n, 'SN101', `\`${n}\` ${RETIRED[n]}`, 0);
-    const a = el.attrs.find((x) => x.name === 'data-sn-props');
-    if (!a) return;
-    a.name = as;
-    const loc = el.sourceCodeLocation?.attrs;
-    if (loc?.['data-sn-props']) loc[as] = loc['data-sn-props'];
-  }
-
   /** `either` components as a head or a body component, one copy of each per file (its fields are the file's) */
-  private readonly kinds = new WeakMap<ComponentFile, { head?: ComponentFile; body?: ComponentFile }>();
-  asKind(def: ComponentFile, head: boolean): ComponentFile {
-    let k = this.kinds.get(def);
-    if (!k) this.kinds.set(def, (k = {}));
-    return (head ? k.head : k.body) ?? (k[head ? 'head' : 'body'] = Object.assign(Object.create(def) as ComponentFile, { head, either: false }));
-  }
-
-  /** The component file for a tag (null: a plain custom element, or not a valid component name). */
-  componentFile(tag: string): ComponentFile | null {
-    if (!COMPONENT_NAME.test(tag) || tag.startsWith('sn-')) return null;
-    let c = this.componentFiles.get(tag);
-    if (c !== undefined) return c;
-    // a library's prefix: its component, public or internal, and never the app's
-    const lib = this.libOfTag(tag);
-    const internal = !!lib?.internal.includes(tag);
-    const dir = lib ? `${normalize(lib.folder).replace(/\/$/, '')}/components${internal ? '/internal' : ''}` : this.opts.components ?? `${normalize(this.opts.root).replace(/\/$/, '')}/src/components`;
-    const allowed = !lib || internal || lib.public.includes(tag);
-    // read and kinded by an earlier compile of the build: a copy of what it found, the components its markup names
-    // looked up first, as kinding it looked them up (`componentFiles` is filled in the same order)
-    const cache = this.opts.componentCache as Map<string, CachedComponent> | undefined;
-    const key = cache ? [tag, dir, this.opts.root, allowed, this.librariesKey()].join('\0') : '';
-    const hit = cache?.get(key);
-    if (hit) {
-      this.kinding.add(tag);
-      for (const t of hit.names) if (!this.kinding.has(t)) this.componentFile(t);
-      this.kinding.delete(tag);
-      c = hit.base && { ...hit.base, ...(lib ? { lib } : {}) };
-      this.componentFiles.set(tag, c);
-      return c;
-    }
-    const names: string[] = [];
-    // `<tag>.html`, or `<tag>/<tag>.html` in a folder of its own (component-files.ts; both at once is SN349)
-    c = null;
-    if (allowed) for (const p of componentPaths(tag)) {
-      const file = normalize(`${dir}/${p}`);
-      try { c = { file, text: this.opts.readFile(file) }; break; } catch { /* not here */ }
-    }
-    const file = c?.file ?? '';
-    if (c && lib) { c.lib = lib; if (internal) c.internal = true; }
-    // its kind from its markup; a component's tag in it counts by its own kind (a cycle is a body component)
-    if (c) {
-      this.kinding.add(tag);
-      const kind = kindOfComponent(c.text, (t) => {
-        names.push(t);
-        // a cycle: what each component on it is depends on where the walk entered it, so none of them is kept for the build
-        if (this.kinding.has(t)) { for (const k of this.kinding) this.kindCycle.add(k); return null; }
-        const f = this.componentFile(t);
-        return !f || f.either ? null : !!f.head;
-      });
-      this.kinding.delete(tag);
-      if (kind === 'head') c.head = true;
-      else if (kind === 'either') c.either = true;
-    }
-    if (c) {
-      // its script: a top-level `<script>` in the file (served as `<tag>.html.script.ts`), or a file beside it; the component
-      // runs it per instance
-      const root = normalize(this.opts.root).replace(/\/$/, '');
-      const rel = (f: string) => (f.startsWith(root + '/') ? f.slice(root.length) : f);
-      let scriptText: string | null = null;
-      const inline = inlineScripts(c.text);
-      if (inline.length) {
-        c.inline = inline;
-        c.script = rel(inlineScriptPath(file, inlineScriptLang(inline[0]!.lang) ?? 'js'));
-        scriptText = inline[0]!.code;
-      }
-      for (const ext of ['.ts', '.js', '.mts', '.mjs']) {
-        const f = file.replace(/\.html$/, ext);
-        let text: string;
-        try { text = this.opts.readFile(f); } catch { continue; }
-        // both: reported where the component expands (its script is in one place)
-        if (inline.length) { c.scriptBeside = rel(f); break; }
-        c.script = rel(f);
-        scriptText = text;
-        break;
-      }
-      if (scriptText !== null) {
-        // the class: imported by its name, so the runtime looks nothing up
-        const pascal = pascalName(tag);
-        c.exported = new RegExp(`export\\s+(?:abstract\\s+)?class\\s+${pascal}\\b|export\\s*\\{[^}]*\\b${pascal}\\b[^}]*\\}`).test(scriptText) ? pascal
-          : /export\s+default\b|export\s*\{[^}]*\bas\s+default\b/.test(scriptText) ? 'default' : null;
-      }
-      // its styles in a file of their own: `<tag>.css` beside it, scoped as its `<style>` would be
-      {
-        const f = file.replace(/\.html$/, '.css');
-        try { c.cssText = this.opts.readFile(f); c.cssFile = f; } catch { /* none */ }
-      }
-      // its early renderer: `<tag>.early.ts` beside it, run by the early script where the use's props are known before
-      // the page module (only with a script: the instance adopts what it rendered)
-      if (c.script) for (const ext of ['.ts', '.js', '.mts', '.mjs']) {
-        const f = file.replace(/\.html$/, `.early${ext}`);
-        let text: string;
-        try { text = this.opts.readFile(f); } catch { continue; }
-        c.early = f.startsWith(root + '/') ? f.slice(root.length) : f;
-        c.earlyDefault = /export\s+default\b|export\s*\{[^}]*\bas\s+default\b/.test(text);
-        break;
-      }
-      // a root element with no content of its own (white space at most): what the component shows is its script's
-      // (SN543 where a use of it would render early). Not a `hidden` root: it shows nothing, whatever its script does
-      // (a component that only works: measures, warms a parser up, listens). Nor one whose script writes no content:
-      // no DOM-writing call, and its root passed to no function (a library's `mount(this.root)`): a resize handle that
-      // only listens is empty by design
-      if (c.script && scriptText !== null && scriptMayFill(scriptText)) {
-        const t = declaringTemplate(parse5.parseFragment(c.text).childNodes) as DefaultTreeAdapterMap['template'] | null;
-        const roots = t ? t.content.childNodes.filter((n): n is P5Element => 'tagName' in n) : [];
-        if (roots.length === 1 && roots[0]!.tagName !== 'template' && !roots[0]!.tagName.includes('-') && roots[0]!.tagName !== 'slot'
-          && !roots[0]!.attrs.some((a) => a.name === 'hidden')
-          && roots[0]!.childNodes.every((n) => n.nodeName === '#text' && !(n as DefaultTreeAdapterMap['textNode']).value.trim())) c.scriptFilled = true;
-      }
-    }
-    this.componentFiles.set(tag, c);
-    if (cache && !this.kindCycle.has(tag)) {
-      // (as found, before this compile marks it: `bad`, `css`, `dataSlots`; the library is each compile's own)
-      let base: ComponentFile | null = null;
-      if (c) { const { lib: _, ...rest } = c; base = rest; }
-      cache.set(key, { base, names });
-    }
-    return c;
-  }
-
-  /** what `componentFile`'s keys for the build's cache say of the libraries: the same tag is another file under others */
-  private librariesKey(): string {
-    return (this.librariesKeyText ??= JSON.stringify([this.opts.components ?? null, (this.opts.libraries ?? []).map((l) => [l.prefix, l.folder, l.public, l.internal])]));
-  }
-  private librariesKeyText: string | undefined;
+  readonly kinds = new WeakMap<ComponentFile, { head?: ComponentFile; body?: ComponentFile }>();
+  librariesKeyText: string | undefined;
   /** components on a cycle of tags (`componentFile`'s kinding): not kept in the build's cache */
-  private readonly kindCycle = new Set<string>();
-
-  /** the library whose prefix a tag has, or null */
-  libOfTag(tag: string): CompileLibrary | null {
-    if (!this.opts.libraries?.length) return null;
-    const p = tag.split('-')[0];
-    return this.opts.libraries.find((l) => l.prefix === p) ?? null;
-  }
-
-  /** the file whose markup an element is (its own origin, or the nearest ancestor's); undefined for markup sinter made */
-  markupFile(el: P5Element): string | undefined {
-    for (let n: P5Node | P5Parent | null = el; n; n = (n as { parentNode?: P5Parent | null }).parentNode ?? null) {
-      const o = this.origins.get(n as P5Element);
-      if (o) return o.file;
-    }
-    return undefined;
-  }
-
-  /** the package a use's component is in: its library, or null for the app's components (one package) */
-  packageOf(u: Use): CompileLibrary | null {
-    return this.componentFile(u.name)?.lib ?? null;
-  }
-
-  /** a use written in the markup of another package than its component's (rule 3): a new contract, outer fills do not reach into it */
-  crossesPackage(u: Use): boolean {
-    if (!this.opts.libraries?.length || this.defHosts.has(u.host)) return false;
-    const file = this.markupFile(u.host);
-    return file !== undefined && this.libOfFile(file) !== this.packageOf(u);
-  }
-
-  /** the library a file is in, or null: the app's */
-  libOfFile(file: string | undefined): CompileLibrary | null {
-    if (!file || !this.opts.libraries?.length) return null;
-    const f = normalize(file);
-    return this.opts.libraries.find((l) => f.startsWith(normalize(l.folder).replace(/\/$/, '') + '/')) ?? null;
-  }
-
-  /** a library file as messages name it: `@acme/ui/sinter/components/ui-card.html` */
-  libPath(file: string): string {
-    const l = this.libOfFile(file);
-    const f = normalize(file), dir = l ? normalize(l.dir).replace(/\/$/, '') : '';
-    return l && f.startsWith(dir + '/') ? `${l.name}/${f.slice(dir.length + 1)}` : this.rootRel(f);
-  }
-
-  /** a file relative to the root, as diagnostics name it */
-  rootRel(file: string): string {
-    const root = normalize(this.opts.root).replace(/\/$/, '');
-    const f = normalize(file);
-    return f.startsWith(root + '/') ? f.slice(root.length + 1) : f;
-  }
-
-  /** The components the markup of a file chooses among (`<sn-component use>`): a library's own (rule 7), or the app's and the libraries' public ones. */
-  choicePool(file: string | undefined): string[] {
-    const lib = this.libOfFile(file);
-    if (lib) return [...lib.public, ...lib.internal].filter((n) => this.componentFile(n) && !this.componentFile(n)!.head).sort();
-    return [...new Set([...(this.opts.componentNames ?? []), ...this.componentFiles.keys()])].filter((n) => this.componentFile(n) && !this.componentFile(n)!.head && !this.componentFile(n)!.internal).sort();
-  }
-
-  /**
-   * SN547: a dashed tag that is no component, so the browser keeps it as a custom element, with a name close to a
-   * component's: likely a misspelled use. A tag close to none is a web component of its own and stays silent, as does
-   * one whose first part differs from the component's by more than a letter (`<sl-button>` beside `<ui-button>`, a
-   * prefix of a library of web components). With `data-sn-with` on it and the first part the component's, it is an
-   * error: the props meant for `<text-input>` would be set as properties of a plain custom element instead.
-   */
-  closeComponentName(el: P5Element) {
-    const tag = el.tagName;
-    if (!COMPONENT_NAME.test(tag) || tag.startsWith('sn-') || this.componentFile(tag) || this.libOfTag(tag)) return;
-    const lib = this.libOfFile(this.origins.get(el)?.file);
-    const pool = new Set([...(this.opts.componentNames ?? []), ...this.componentFiles.keys(), ...(this.opts.libraries ?? []).flatMap((l) => l === lib ? [...l.public, ...l.internal] : l.public)]);
-    const near = suggest(tag, [...pool].filter((n) => n !== tag && this.componentFile(n) && (!this.componentFile(n)!.internal || this.componentFile(n)!.lib === lib)));
-    if (!near) return;
-    const first = (t: string) => t.slice(0, t.indexOf('-'));
-    const samePrefix = first(tag) === first(near);
-    if (!samePrefix && distance(tag, near) > 1) return;
-    const n = this.diagnostics.length;
-    const props = attr(el, 'data-sn-with') !== undefined && samePrefix;
-    this.once(el, null, 'SN547', `\`<${tag}>\` is not a component, so it stays a plain custom element; \`<${near}>\` is a component. Did you mean \`${near}\`?`, 0,
-      props ? `\`data-sn-with\` on it sets properties of that element, not the props of \`<${near}>\`` : `a custom element of this name, defined by a script (\`customElements.define\`), is fine: keep the name; in strict mode, keep it a warning with \`strict: { allow: { SN547: '…' } }\``);
-    if (props) for (const d of this.diagnostics.slice(n)) d.severity = 'error';
-  }
-
-  /** A library's internal component used outside its library (SN339): the error, naming the public ones. */
-  internalUse(el: P5Element, def: ComponentFile, offset = 0, attrName: string | null = null): boolean {
-    // a shared definition's host is sinter's: its uses were checked where they are written
-    if (!def.internal || this.defHosts.has(el)) return false;
-    const file = this.markupFile(el);
-    if (file === undefined || this.libOfFile(file) === def.lib) return false;
-    const pub = def.lib!.public;
-    report(this, el, attrName, 'SN339', `\`<${el.tagName === 'sn-component' ? this.points.get(el) ?? '' : el.tagName}>\` is internal to \`${def.lib!.name}\` (\`components/internal/\`): only its own components use it`, offset,
-      pub.length ? `its public components: ${pub.map((n) => `\`<${n}>\``).join(', ')}` : `\`${def.lib!.name}\` has no public components`);
-    return true;
-  }
+  readonly kindCycle = new Set<string>();
 
   // ---- layouts
 
@@ -2147,7 +1918,7 @@ export class Compiler {
     if (!html || !head || !body) return null;
     const real = (c: P5Node) => isElement(c) || (c.nodeName === '#text' && (c as DefaultTreeAdapterMap['textNode']).value.trim() !== '');
     const top = body.childNodes.filter(real);
-    const host = top.find((c): c is P5Element => isElement(c) && !this.componentFile(c.tagName) && !!this.layoutFile(c.tagName));
+    const host = top.find((c): c is P5Element => isElement(c) && !componentFile(this, c.tagName) && !!this.layoutFile(c.tagName));
     if (!host) return null;
     const name = host.tagName;
     const lf = this.layoutFile(name)!;
@@ -2175,7 +1946,7 @@ export class Compiler {
     ldoc.childNodes = ldoc.childNodes.filter((c) => c.nodeName !== '#comment');
     const lhtml = ldoc.childNodes.find((c): c is P5Element => isElement(c) && c.tagName === 'html')!;
     const lhead = lhtml.childNodes.find((c): c is P5Element => isElement(c) && c.tagName === 'head')!;
-    this.declaration(lhtml, 'data-sn-layout', ['data-sn-layout']);
+    declaration(this, lhtml, 'data-sn-layout', ['data-sn-layout']);
     // a whole document in src/layouts/ without `data-sn-props` takes no props (agents leave it out when there are
     // none: every benchmark run that did paid a failed build for it); one whose pages pass props must declare them
     const whole = !!lhtml.sourceCodeLocation?.startTag, passes = attr(host, 'data-sn-with') != null;
@@ -2300,16 +2071,16 @@ export class Compiler {
       const en = su ? this.enclosing.get(su.host) ?? null : placedBy?.length ? placedBy[placedBy.length - 1]!.use : encl;
       // (where a recursion point or a choice is: a second pass expands one the first found constant, as a use here)
       if (child.tagName === 'sn-component') { this.pointCtx.set(child, { ch, en }); this.choice(child, en); continue; }
-      const def0 = this.componentFile(child.tagName);
-      if (!def0 && COMPONENT_NAME.test(child.tagName) && this.libOfTag(child.tagName)) {
-        const lib = this.libOfTag(child.tagName)!;
-        const pool = this.libOfFile(this.origins.get(child)?.file) === lib ? [...lib.public, ...lib.internal] : lib.public;
+      const def0 = componentFile(this, child.tagName);
+      if (!def0 && COMPONENT_NAME.test(child.tagName) && libOfTag(this, child.tagName)) {
+        const lib = libOfTag(this, child.tagName)!;
+        const pool = libOfFile(this, this.origins.get(child)?.file) === lib ? [...lib.public, ...lib.internal] : lib.public;
         report(this, child, null, 'SN339', `\`<${child.tagName}>\` is not a component of \`${lib.name}\`, which owns the prefix \`${lib.prefix}-\``, 0,
           (didYouMean(child.tagName, pool).trim() || '') + (pool.length ? `${didYouMean(child.tagName, pool) ? ' ' : ''}its ${pool === lib.public ? 'public ' : ''}components: ${pool.map((n) => `\`<${n}>\``).join(', ')}` : ''));
         detach(child);
         continue;
       }
-      if (def0 && this.internalUse(child, def0)) { detach(child); continue; }
+      if (def0 && internalUse(this, child, def0)) { detach(child); continue; }
       if (!def0 && this.layoutFile(child.tagName)) {
         report(this, child, null, 'SN318', `\`<${child.tagName}>\` is a layout: it is the only tag of a page, at its top level`, 0, 'a layout cannot be inside a component, another layout or other markup');
         detach(child);
@@ -2322,7 +2093,7 @@ export class Compiler {
       }
       if (def0) {
         // a component whose markup either may hold takes the kind of where it is used
-        const def = def0.either ? this.asKind(def0, inHead) : def0;
+        const def = def0.either ? asKind(this, def0, inHead) : def0;
         const name = child.tagName;
         // a head component goes in a head, a component in a body
         if (!!def.head !== inHead) {
@@ -2367,7 +2138,7 @@ export class Compiler {
         } else if (root) this.expandComponents(root, [...ch, name], false, use ?? null);
         continue;
       }
-      if (!this.layoutFile(child.tagName)) this.closeComponentName(child);
+      if (!this.layoutFile(child.tagName)) closeComponentName(this, child);
       const head = inHead || child.tagName === 'head';
       this.expandComponents(child, ch, head, en);
       if (child.tagName === 'template') {
@@ -2407,8 +2178,8 @@ export class Compiler {
       return fail('`<sn-component>` takes `use`, an expression naming the component: ``use="`${b.type}-block`"``, `use="{ hero: \'hero-block\' }[b.type]"` or `use="blockComponent(b)"`');
     }
     // rule 7: in a library's markup, its own components; in the app's, the app's and the libraries' public ones
-    const all = this.choicePool(this.origins.get(el)?.file);
-    const lib = this.libOfFile(this.origins.get(el)?.file);
+    const all = choicePool(this, this.origins.get(el)?.file);
+    const lib = libOfFile(this, this.origins.get(el)?.file);
     // each candidate, and the value of the data that names it (convention, map), for narrowing
     // `also`: a map's other keys for the same component (one candidate per component, as the browser picks one)
     let cands: Array<{ name: string; key: string | null; at?: number; also?: string[] }>;
@@ -2426,10 +2197,10 @@ export class Compiler {
         const k = p.type === 'Property' && !p.computed ? (p.key.type === 'Identifier' ? p.key.name : p.key.type === 'Literal' ? String(p.key.value) : null) : null;
         const v = p.type === 'Property' && p.value.type === 'Literal' && typeof p.value.value === 'string' ? p.value.value : null;
         if (k === null || v === null) return fail('the map in `use` has literal keys and component names as string values: `{ hero: \'hero-block\' }[b.type]`');
-        if (!this.componentFile(v)) { report(this, el, 'use', 'SN312', `\`'${v}'\` is not a component; create \`src/components/${v}.html\``, (p as import('acorn').Property).value.start); continue; }
-        if (this.componentFile(v)!.head) { report(this, el, 'use', 'SN312', `\`'${v}'\` is a head component; \`<sn-component>\` chooses components for the body`, (p as import('acorn').Property).value.start); continue; }
+        if (!componentFile(this, v)) { report(this, el, 'use', 'SN312', `\`'${v}'\` is not a component; create \`src/components/${v}.html\``, (p as import('acorn').Property).value.start); continue; }
+        if (componentFile(this, v)!.head) { report(this, el, 'use', 'SN312', `\`'${v}'\` is a head component; \`<sn-component>\` chooses components for the body`, (p as import('acorn').Property).value.start); continue; }
         if (!all.includes(v)) {
-          const f = this.componentFile(v)!;
+          const f = componentFile(this, v)!;
           if (lib) report(this, el, 'use', 'SN339', `\`'${v}'\` is not a component of \`${lib.name}\`: \`<sn-component use>\` in a library's markup chooses among its own components`, (p as import('acorn').Property).value.start);
           else if (f.internal) report(this, el, 'use', 'SN339', `\`'${v}'\` is internal to \`${f.lib!.name}\` (\`components/internal/\`): only its own components use it`, (p as import('acorn').Property).value.start, `its public components: ${f.lib!.public.map((n) => `\`'${n}'\``).join(', ')}`);
           else { cands.push({ name: v, key: k, at: (p as import('acorn').Property).key.start }); continue; }
@@ -2605,7 +2376,7 @@ export class Compiler {
     const frag = freshCopy(parsedText(def.text), null) as DefaultTreeAdapterMap['documentFragment'];
     const loc = host.sourceCodeLocation ? lineColOf(this, hostOrigin.src, host.sourceCodeLocation.startOffset) : { line: 1, col: 1 };
     // a library's file: its diagnostics say where the app uses it, the first use from the app's markup
-    const usedAt = hostOrigin.usedAt ?? (def.lib && !this.libOfFile(hostOrigin.file) ? `${this.rootRel(hostOrigin.file)}:${loc.line}` : undefined);
+    const usedAt = hostOrigin.usedAt ?? (def.lib && !libOfFile(this, hostOrigin.file) ? `${rootRel(this, hostOrigin.file)}:${loc.line}` : undefined);
     tag(this, frag, { file: def.file, src: def.text, chain: [`${basename(hostOrigin.file)}:${loc.line}`, ...hostOrigin.chain], use: `${this.siteKey(host) ?? ''}<${hostOrigin.use ?? ''}`, ...(usedAt ? { usedAt } : {}) });
     this.files.add(def.file);
     if (def.cssFile) this.files.add(def.cssFile);
@@ -2617,7 +2388,7 @@ export class Compiler {
       return null;
     };
     const top = frag.childNodes.filter(isElement);
-    for (const t of top) if (t.tagName === 'template') this.declaration(t, def.head ? 'data-sn-head' : 'data-sn-component', ['data-sn-component', 'data-sn-head']);
+    for (const t of top) if (t.tagName === 'template') declaration(this, t, def.head ? 'data-sn-head' : 'data-sn-component', ['data-sn-component', 'data-sn-head']);
     const templates = top.filter((t) => t.tagName === 'template' && (attr(t, 'data-sn-component') !== undefined || attr(t, 'data-sn-head') !== undefined));
     const decl = def.head ? 'data-sn-head' : 'data-sn-component';
     // without `data-sn-props`, the file's only top-level `<template>` is its declaration: a component without props
@@ -2838,7 +2609,7 @@ export class Compiler {
       return `a component's root renders at most one element: a \`<template${attr(a!, 'data-sn-for') !== undefined ? ' data-sn-for' : attr(a!, 'data-sn-text') !== undefined ? ' data-sn-text' : ''}>\` cannot be the root of \`<${name}>\``;
     }
     if (a!.tagName === 'sn-component') return { kind: 'choice', el: a!, empty: true };
-    if (this.componentFile(a!.tagName)) return { kind: 'tag', el: a!, empty: false };
+    if (componentFile(this, a!.tagName)) return { kind: 'tag', el: a!, empty: false };
     // a tree placement in a shared definition: a choice, at run time, between its default and the fills passed down
     if (a!.tagName === 'slot' && this.runtimeSlots.has(a!)) return { kind: 'choice', el: a!, empty: false };
     if (a!.tagName === 'slot') return `the \`<slot>\` at the root of \`<${name}>\` was not filled`;
@@ -2948,7 +2719,7 @@ export class Compiler {
         def.bad = true; detach(host); return null;
       }
       if (!isElement(c)) continue;
-      const ok = HEAD_ELEMENTS.has(c.tagName) || c.tagName === 'slot' || this.componentFile(c.tagName)?.head || this.componentFile(c.tagName)?.either;
+      const ok = HEAD_ELEMENTS.has(c.tagName) || c.tagName === 'slot' || componentFile(this, c.tagName)?.head || componentFile(this, c.tagName)?.either;
       if (!ok) {
         report(this, c, null, 'SN320', `a head component holds head elements: \`<${c.tagName}>\` cannot be in \`<${name}>\``, 0,
           'head elements are `<title>`, `<meta>`, `<link>`, `<script>`, `<style>`, `<noscript>`, `<base>`, `<template>` and head components; a component for the body is a `<template data-sn-props>` with one root');
@@ -3094,7 +2865,7 @@ export class Compiler {
         // a slot that is itself slot content (`<slot name="seo" slot="extra">` in a component's tag): what fills it goes on into that slot
         const onward = attr(s.el, 'slot');
         const into = s.el.parentNode && isElement(s.el.parentNode as P5Node) ? (s.el.parentNode as P5Element).tagName : '';
-        const forwards = onward !== undefined && !!this.componentFile(into);
+        const forwards = onward !== undefined && !!componentFile(this, into);
         if (member) this.place({ el: s.el, use, name: k, member }, nodes, filled, forwards && this.dataSlotsOf(into).has(onward!));
         if (forwards) {
           for (const c of nodes) {
@@ -3134,15 +2905,15 @@ export class Compiler {
     const near = didYouMean(k, [...(x.slots?.keys() ?? [])]);
     if (near) this.once(el, 'name', 'SN535', `\`<slot name="${k}">\` in \`<${x.name}>\` is a tree placement, filled by the nearest root that declares \`${k}\`; \`<${x.name}>\` declares a slot of a close name.${near}`, 0);
     // within the placement's package (rule 2): a use written in another package's markup is where its package's roots end
-    const pkg = this.packageOf(x);
-    const up1 = (c: Use) => (this.crossesPackage(c) ? null : this.enclosing.get(c.host) ?? null);
+    const pkg = packageOf(this, x);
+    const up1 = (c: Use) => (crossesPackage(this, c) ? null : this.enclosing.get(c.host) ?? null);
     let u = up1(x), last: Use = x;
-    while (u && !(u.slots?.has(k) && this.packageOf(u) === pkg)) { last = u; u = up1(u); }
+    while (u && !(u.slots?.has(k) && packageOf(this, u) === pkg)) { last = u; u = up1(u); }
     // the fill: the declaring root's own, or (rule 4) an outer root's, while the roots are in their package's markup
     let from: Use | null = u;
-    while (from && !from.treeFills?.has(k) && !this.slotOf.has(from.host) && !this.crossesPackage(from)) {
+    while (from && !from.treeFills?.has(k) && !this.slotOf.has(from.host) && !crossesPackage(this, from)) {
       let up = this.enclosing.get(from.host) ?? null;
-      while (up && !(up.slots?.has(k) && this.packageOf(up) === pkg)) up = up1(up);
+      while (up && !(up.slots?.has(k) && packageOf(this, up) === pkg)) up = up1(up);
       if (!up) break;
       from = up;
     }
@@ -3198,7 +2969,7 @@ export class Compiler {
           ifSlot = c.tagName === 'template' && attr(c, 'data-sn-if') !== undefined && attr(c, 'slot') !== undefined ? attr(c, 'slot')! : null;
           if (k !== undefined && data.has(k)) fill = true;
         }
-        const inner = this.componentFile(c.tagName) ? this.dataSlotsOf(c.tagName) : null;
+        const inner = componentFile(this, c.tagName) ? this.dataSlotsOf(c.tagName) : null;
         const kids = inner?.size ? inner : null;
         if (c.tagName === 'slot') {
           walk(c, here, fill, null);
@@ -3403,7 +3174,7 @@ export class Compiler {
   }
 
   dataSlotsOf(tag: string): Set<string> {
-    const def = this.componentFile(tag);
+    const def = componentFile(this, tag);
     if (!def || def.head) return new Set();
     if (!def.dataSlots) {
       def.dataSlots = new Set();
@@ -3682,7 +3453,7 @@ export class Compiler {
     // definition takes them from its row's item, at run time
     // a root in caller markup (slot content, a fill, a page) starts a new contract (rule 3); in its own package's
     // markup, the fills of slots it also declares pass into it, and one written on its tag wins (rule 4)
-    const inherit = def ? { expr: `$.${def.rt}.$f`, own: new Map<string, number | null>() } : this.slotOf.has(use.host) || this.crossesPackage(use) ? undefined : caller.component?.fills;
+    const inherit = def ? { expr: `$.${def.rt}.$f`, own: new Map<string, number | null>() } : this.slotOf.has(use.host) || crossesPackage(this, use) ? undefined : caller.component?.fills;
     let fills = inherit;
     if (use.slots?.size) {
       const own = new Map(inherit?.own ?? []);
@@ -4221,8 +3992,8 @@ export class Compiler {
       const g = this.fileGraph(name);
       for (const [k, m] of u.slots) {
         // within its package: a component of another package places its own package's slots
-        const pkg = this.componentFile(name)?.lib ?? null;
-        if (g.places.has(k) || [...this.reach(name)].some((n) => n !== name && (this.componentFile(n)?.lib ?? null) === pkg && this.fileGraph(n).data.has(k) && !this.fileGraph(n).declares.has(k))) continue;
+        const pkg = componentFile(this, name)?.lib ?? null;
+        if (g.places.has(k) || [...this.reach(name)].some((n) => n !== name && (componentFile(this, n)?.lib ?? null) === pkg && this.fileGraph(n).data.has(k) && !this.fileGraph(n).declares.has(k))) continue;
         this.once(u.template, 'data-sn-component', 'SN331', `\`<${name}>\` declares the slot \`${k}\`, and nothing inside it places \`${k}\`: a fill for it would never render`, m.offset,
           `place it: \`<slot name="${k}" data-sn-with="{ … }">\` in \`<${name}>\` or in a component it uses, or remove it`);
       }
@@ -4245,11 +4016,11 @@ export class Compiler {
     if (known) return known;
     const out: { uses: Set<string>; declares: Set<string>; places: Set<string>; data: Set<string>; helperChoice: boolean; reach?: Set<string>; tree?: boolean } = { uses: new Set<string>(), declares: new Set<string>(), places: new Set<string>(), data: new Set<string>(), helperChoice: false };
     cache.set(name, out);
-    const f = this.componentFile(name);
+    const f = componentFile(this, name);
     if (!f || f.head) return out;
     let frag: P5Parent;
     try { frag = parsedText(f.text); } catch { return out; }
-    const all = () => [...new Set([...(this.opts.componentNames ?? []), ...this.componentFiles.keys()])].filter((n) => this.componentFile(n) && !this.componentFile(n)!.head);
+    const all = () => [...new Set([...(this.opts.componentNames ?? []), ...this.componentFiles.keys()])].filter((n) => componentFile(this, n) && !componentFile(this, n)!.head);
     const walk = (n: P5Parent) => {
       for (const c of n.childNodes) {
         if (!isElement(c)) continue;
@@ -4270,7 +4041,7 @@ export class Compiler {
           } else if (ast?.type === 'MemberExpression' && ast.object.type === 'ObjectExpression') {
             for (const p of ast.object.properties) if (p.type === 'Property' && p.value.type === 'Literal' && typeof p.value.value === 'string') out.uses.add(p.value.value);
           } else { out.helperChoice = true; for (const n2 of all()) out.uses.add(n2); }
-        } else if (this.componentFile(c.tagName)) out.uses.add(c.tagName);
+        } else if (componentFile(this, c.tagName)) out.uses.add(c.tagName);
         walk(c);
         if (c.tagName === 'template') walk((c as P5Template).content);
       }
@@ -4337,10 +4108,10 @@ export class Compiler {
   inertComponent(name: string): boolean {
     const g = this.fileGraph(name) as ReturnType<Compiler['fileGraph']> & { inert?: boolean };
     return (g.inert ??= [...this.reach(name)].every((n) => {
-      const f = this.componentFile(n);
+      const f = componentFile(this, n);
       if (!f || f.bad || f.head || f.script) return false;
       const tags = quietMarkup(f.text);
-      return !!tags && [...tags].every((t) => !!this.componentFile(t));
+      return !!tags && [...tags].every((t) => !!componentFile(this, t));
     }));
   }
 
@@ -4569,7 +4340,7 @@ export class Compiler {
   }
 
   compileDefinitionIn(name: string): { tid: number; id: string; use: Use } | null {
-    const file = this.componentFile(name);
+    const file = componentFile(this, name);
     if (!file || file.bad) { this.defs.set(name, null); return null; }
     const tid = this.newTemplate(), t = this.templates[tid]!, rt = `$p${tid}`, d0 = this.diagnostics.length;
     t.item = rt;
@@ -6096,7 +5867,7 @@ export class Compiler {
   hrefBinding(el: P5Element, node: NodeDef, scope: Scope, use?: Use) {
     const tag = use?.root.tagName ?? el.tagName;
     // (the tag of a component used inside itself or chosen by `<sn-component>`: its root is a shared definition's, read when it renders)
-    if (tag !== 'a' && tag !== 'area' && !(!use && this.componentFile(tag))) {
+    if (tag !== 'a' && tag !== 'area' && !(!use && componentFile(this, tag))) {
       report(this, el, 'data-sn-href', 'SN102', `\`data-sn-href\` is a link's URL, on \`<a>\` or \`<area>\`; \`<${tag}>\` binds its URLs with \`data-sn-attr\``, 0);
       return;
     }
@@ -8771,7 +8542,7 @@ export class Compiler {
       if (out !== undefined) return out;
       const set = new Set<string>();
       let id = false;
-      const def = this.componentFile(name);
+      const def = componentFile(this, name);
       if (def) { set.add(def.file); if (def.cssFile) set.add(def.cssFile); }
       const walk = (p: P5Parent) => {
         for (const c of p.childNodes) {
@@ -9034,7 +8805,7 @@ export class Compiler {
       const instance = (host: P5Element, name: string | undefined, tid: number, rec: RowRec | undefined, item: unknown): P5Node[] => {
         // the tag's attributes land on the root (`$a`): the second pass copies them there
         if (item && typeof item === 'object' && '$a' in item) no('tag attributes');
-        const def = name ? this.componentFile(name) : null;
+        const def = name ? componentFile(this, name) : null;
         if (!def || def.bad || def.head || !this.pointCtx.has(host)) no('not inlined');
         const files = defFiles(tid, name!);
         if (!files) no('an id');
@@ -9801,7 +9572,7 @@ export class Compiler {
         // (and their scoped styles, as the first pass's expansion scoped them: the old route's `expandUse` does it here)
         for (const x of done.uses) {
           if (this.uses.has(x.name)) continue;
-          const f = this.componentFile(x.name);
+          const f = componentFile(this, x.name);
           if (f && f.css === undefined && x.css !== undefined) { f.css = x.css; f.rawCss = x.rawCss; }
           this.uses.set(x.name, []);
         }
@@ -9908,7 +9679,7 @@ export class Compiler {
    * definition's (`Origin.use`), so the first pass's decisions inside it apply.
    */
   inlineInstance(host: P5Element, name: string): boolean {
-    const at = this.pointCtx.get(host), def = this.componentFile(name);
+    const at = this.pointCtx.get(host), def = componentFile(this, name);
     if (!at || !def || def.bad || def.head) return false;
     if (this.choices.has(host)) {
       host.tagName = host.nodeName = name;
@@ -10882,7 +10653,7 @@ export class Compiler {
         for (const n of done.rootStyled) this.rootStyled.add(n);
         for (const x of done.uses) {
           if (this.uses.has(x.name)) continue;
-          const f = this.componentFile(x.name);
+          const f = componentFile(this, x.name);
           if (f && f.css === undefined && x.css !== undefined) { f.css = x.css; f.rawCss = x.rawCss; }
           this.uses.set(x.name, []);
         }
@@ -11759,7 +11530,7 @@ export class Compiler {
       if (!early) return;
       // reported at the use's tag (the binding's site is the component's root)
       const root = this.fnAt[b.f!]?.el, host = (root && this.useOf.get(root)?.host) ?? root;
-      if (host) report(this, host, null, 'SN543', `\`<${c.name}>\` is filled by its script at mount, after the first paint, where the early script renders what is around it: its content moves what follows it`, 0, `give it an early renderer, \`${this.rootRel(c.file.file).replace(/^\/?/, '/').replace(/\.html$/, '.early.ts')}\` (\`export default (root, props) => { … }\`), which the early script runs with the same props, or reserve its space with CSS`);
+      if (host) report(this, host, null, 'SN543', `\`<${c.name}>\` is filled by its script at mount, after the first paint, where the early script renders what is around it: its content moves what follows it`, 0, `give it an early renderer, \`${rootRel(this, c.file.file).replace(/^\/?/, '/').replace(/\.html$/, '.early.ts')}\` (\`export default (root, props) => { … }\`), which the early script runs with the same props, or reserve its space with CSS`);
     };
     /**
      * A `data-sn-if` (without a `data-sn-else`) that the resources' state at mount closes, whether or not they load
@@ -12727,7 +12498,7 @@ function nestedSchema(doc: unknown, schema: unknown, fields: string[]): unknown 
 const ANCHOR_COMMENT = /^(?:sn(?: \d+)?|\/sn)?$/;
 
 /** `task-ring` → `TaskRing`: the class a component's script exports */
-const pascalName = (name: string) => name.split('-').map((p) => p[0]!.toUpperCase() + p.slice(1)).join('');
+export const pascalName = (name: string) => name.split('-').map((p) => p[0]!.toUpperCase() + p.slice(1)).join('');
 
 /** Whether two placements cannot render together: some if/else chain has them in different branches (paths of `chain:branch`). */
 function exclusive(a: string[], b: string[]): boolean {
