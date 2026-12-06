@@ -15,17 +15,17 @@ import { prune, resourceReads } from './embed-reads.js';
 import * as parse5 from 'parse5';
 import { freeRefs, parseExpression } from './parse.js';
 import type { DefaultTreeAdapterMap } from 'parse5';
-import { type Code, type Diagnostic, didYouMean, suggest } from './diagnostics.js';
-import { type AliasSite, foldsInto, nsLocal, STORE_FNS, type ComponentScope, type ExprResult, type LetEntry, type LoopEntry, type PageInfo, type Read, type Scope } from './expr.js';
-import { type InlineScript, isArrayType, LIBRARY_LAYER, rootCss, type Member } from './components.js';
+import { type Code, type Diagnostic } from './diagnostics.js';
+import { type AliasSite, foldsInto, nsLocal, type ComponentScope, type ExprResult, type LetEntry, type PageInfo, type Read, type Scope } from './expr.js';
+import { type InlineScript, LIBRARY_LAYER, rootCss, type Member } from './components.js';
 import type * as acorn from 'acorn';
 import { ATTRIBUTES, ELEMENTS } from './vocabulary.js';
-import { checkUnitWithParts, type CheckPartRef, type CheckResource, type CheckUnit, type TypeRef } from './check-unit.js';
-import { apiOf, signInWire, type ApiDef } from './apis.js';
+import { checkUnitWithParts, type CheckPartRef, type CheckUnit } from './check-unit.js';
+import { signInWire, type ApiDef } from './apis.js';
 import { foldReason } from '../fold-check.js';
-import { BUILD_TIME_ATTRS, buildTimeAttrProblem, FILE_ATTRS, FILE_ENTRY, fileAttrProblem, fileEntry, filePath, fileValue, isContentSource, isFileSource, isGlob, PAGE_ENTRY, scriptJson, setPath, sortList } from './files.js';
-import { deref, matchOperation, matchResource, type Method, type OpenApiMatch, type Auth, namedSchema, properties, propertyNames, queryNames, walk } from './openapi.js';
-import { mapFns, templatesOf, type ActionDef, type ApplyDef, type Binding, type EarlyIR, type EventDef, type IR, type NodeDef, type Paginate, type PathRef, type ResourceDef, type SyncDef, type TemplateDef, type UrlTemplate } from '../ir.js';
+import { scriptJson } from './files.js';
+import { deref, type Auth, properties, walk } from './openapi.js';
+import { mapFns, templatesOf, type ActionDef, type ApplyDef, type Binding, type EarlyIR, type IR, type NodeDef, type Paginate, type PathRef, type ResourceDef, type SyncDef, type TemplateDef, type UrlTemplate } from '../ir.js';
 import { $k, schemesOf } from '../runtime/security.js';
 import { $href, $hq, $hv } from '../runtime/url.js';
 import { firstParams, pageParams } from '../runtime/pages.js';
@@ -39,7 +39,7 @@ import { bytes, date, isCalendarDate, number } from '../runtime/helpers.js';
 import { config } from '../runtime/config.js';
 import { proc } from './proc.js';
 import { isElement, attr, findHead, setAttr, detach, findBody, KEPT_ATTRS, hasBase, type P5Element, type P5Node, type P5Template, type P5Parent } from './dom.js';
-import { basename, dirname, resolvePath, normalize } from './file-paths.js';
+import { basename, dirname, resolvePath } from './file-paths.js';
 import { preconnects, localSignIn, requestUrl } from './url-code.js';
 import { condOf, fieldsOnly, failsFirst, reads, literalLang, samePage, type HrefPrefix } from './expr-queries.js';
 import { readsParam, URL_READ, memberNames, namesIn, stateReaders, caseCode, bodyOf, makeCode, findCode } from './code-text.js';
@@ -48,12 +48,13 @@ import { writeFirstPaint, FOLDED, StyleWrites, FAIL, styleBatchOn, firstPaintVal
 import { UNDEFINED, rowLayout, paintsOf, describeValue, sameValue, rowFnStat, ROW_PARTS, rowProgram, PURE_NAMES, type RowRec, type RowLayout, type RowFns } from './row-program.js';
 import type { CompileLibrary, CompiledParts, CompileOptions, PageHead, RuntimeReason, EmbedSlot, EarlyParts, PrefetchParts, FoldArg } from './types.js';
 import { passAuditing, renderOn, imageConstants, rowFnOn, unitShift, UNIT_SHARED } from './passes.js';
-import { report, tag, swapScripts, loadEffects, lineColOf, pageSpec, valueOffset, callExpr } from './positions.js';
+import { report, tag, swapScripts, loadEffects, lineColOf, pageSpec, valueOffset } from './positions.js';
 import { componentFile, rootRel } from './component-files.js';
 import { isLayoutFile, mergeLayout, expandComponents, emptyStates, strayAndRepeated, accessible, canonical, checkHead, coexistingIds, componentIds, duplicateIds, rootMarked, fillStays, expandUse } from './expand.js';
 import { slotsPlaced, finishTreeFills, defRootBindings, finishChoices, touchMark, touchEl } from './instances.js';
-import { pathPatterns, declare, newTemplate, walkChildren, resolveSources, runTargets, runCycles, devBinding, sourcesOf, urlFn, repeatCalls, expr, typeLast, guarded, devAt, locOf, devAtOf, inline } from './walk.js';
-import { urlTemplate, apiCheck, encodedBody, scaledWidth, settingsOf, preloaded, loadsLate, unsizedFix, unembedded, signedOut, preloadLinks } from './bindings.js';
+import { pathPatterns, declare, newTemplate, walkChildren, resolveSources, runTargets, runCycles, devBinding, sourcesOf, urlFn, repeatCalls, locOf, inline } from './walk.js';
+import { scaledWidth, settingsOf, preloaded, loadsLate, unsizedFix, unembedded, signedOut, preloadLinks } from './bindings.js';
+import { pagesOf, pageLocale, fileUses, ownLang, contentNs, axisEntryOf } from './declarations.js';
 
 /** the compiler's IR holds paths as strings (the page module's holds node ids) */
 const strs = (x: PathRef[] | undefined) => (x ?? []) as string[];
@@ -100,7 +101,7 @@ export const useDepth = (u: { chain: string[] }) => u.chain.filter((c) => c !== 
  */
 export const callerEmit = (depth: number) => `e.snAt <= ${depth}`;
 /** `<sn-resource items>` (docs/proposals/vocabulary.md, step 20): reported on every kind of resource (fetched, `file:`, `content:`) */
-const ITEMS_RENAMED = '`items` is renamed to `select`: the path in the response where the data is, a list or one object: `<sn-resource name="people" src="/api/people" select="people" key="id">`';
+export const ITEMS_RENAMED = '`items` is renamed to `select`: the path in the response where the data is, a list or one object: `<sn-resource name="people" src="/api/people" select="people" key="id">`';
 /** an action's expressions evaluated when it triggers, so they see `$event` */
 export const TRIGGER_TIME = new Set(['data-sn-post', 'data-sn-put', 'data-sn-patch', 'data-sn-delete', 'data-sn-call', 'data-sn-body', 'data-sn-confirm', 'data-sn-optimistic', 'data-sn-when']);
 /** attributes sinter writes on the page for CSS to style (docs/attributes.md), never written in markup */
@@ -138,10 +139,10 @@ export const ACTION_ONLY = ['when', 'body', 'trigger', 'debounce', 'concurrency'
 export const UNSAFE_ELEMENTS = new Set(['script', 'style', 'iframe', 'object', 'embed', 'base', 'meta', 'link', 'animate', 'set', 'animatemotion', 'animatetransform']);
 export const FORM_CONTROLS = new Set(['input', 'select', 'textarea']);
 // a build-time source's own attributes (`fields`, `drafts`: BUILD_TIME_ATTRS) are SN332 on a fetched resource
-const RESOURCE_ATTRS = ELEMENTS.find((e) => e.name === 'sn-resource')!.attrs;
+export const RESOURCE_ATTRS = ELEMENTS.find((e) => e.name === 'sn-resource')!.attrs;
 /** the attributes `paginate` replaced (docs/proposals/vocabulary.md): reported with the object they become */
-const PAGINATE_OLD = ['page-size', 'size-param', 'cursor', 'direction-param', 'direction-values', 'page-param', 'offset-param', 'page-model'];
-const EVENT_ATTRS = ELEMENTS.find((e) => e.name === 'sn-event')!.attrs;
+export const PAGINATE_OLD = ['page-size', 'size-param', 'cursor', 'direction-param', 'direction-values', 'page-param', 'offset-param', 'page-model'];
+export const EVENT_ATTRS = ELEMENTS.find((e) => e.name === 'sn-event')!.attrs;
 export const IDENT = /^[A-Za-z_][\w]*$/;
 export const BAD_PARAM = /^(constructor|__proto__|prototype)$/;
 export const SECRET_AUTOCOMPLETE = /^(cc-|one-time-code$|current-password$|new-password$)/;
@@ -399,7 +400,7 @@ export interface PageSpec {
   more: string | null;
 }
 
-function paginateParams(p: Paginate, cursor: string | undefined): string[] {
+export function paginateParams(p: Paginate, cursor: string | undefined): string[] {
   const out = [p.sizeParam];
   if (p.mode === 'numbered') out.push(p.skipParam ?? p.pageParam);
   else {
@@ -966,7 +967,7 @@ export class Compiler {
   /** first paint: page-level nodes with bindings, and every state scope's fields */
   readonly paints: Array<{ el: P5Element; node: NodeDef }> = [];
   /** the element that declared each resource and stream, for `runtimeReasons` */
-  private readonly declAt = new WeakMap<object, P5Element>();
+  readonly declAt: WeakMap<object, P5Element> = new WeakMap();
   readonly stateInits: Array<{ sid: number; fields: Array<{ key: string; code: string; deps: string[] }>; persist: string | null }> = [];
   /** `<html data-sn-prefetch="off">`: other pages do not prefetch or prerender this one */
   prefetchOff = false;
@@ -1239,7 +1240,7 @@ export class Compiler {
     tag(this, doc, { file: this.opts.file, src: html, chain: [] });
     if (isLayoutFile(this, this.opts.file)) this.diagnostics.push({ severity: 'error', code: 'SN318', message: 'a layout is not a page: a page uses it by its tag. Leave `src/layouts/` out of the build\'s inputs', file: this.opts.file, line: 1, col: 1 });
     else doc = mergeLayout(this, doc) ?? doc;
-    this.pagesOf(doc);
+    pagesOf(this, doc);
     this.head = findHead(doc);
     expandComponents(this, doc, []);
     emptyStates(this, doc);
@@ -1258,7 +1259,7 @@ export class Compiler {
     const doc0 = parsedDocument(html);
     tag(this, doc0, { file: this.opts.file, src: html, chain: [] });
     const doc = isLayoutFile(this, this.opts.file) ? doc0 : mergeLayout(this, doc0) ?? doc0;
-    this.pagesOf(doc);
+    pagesOf(this, doc);
     const el = doc.childNodes.find((n): n is P5Element => isElement(n) && n.tagName === 'html');
     const off = (n: string) => !!el && attr(el, `data-sn-${n}`)?.trim() === 'off';
     return { path: pathPatterns(this, doc), prefetchOff: off('prefetch'), swapOff: off('swap') };
@@ -1333,7 +1334,7 @@ export class Compiler {
     if (this.opts.units && unitsOn() && (!ships || live?.size) && !this.opts.describeOnly && !this.opts.dev) {
       // (B1: what placing it adds to the page's tables, which the second pass from this walk takes out: `fromWalk`)
       const sizes = this.fw && this.pointNames.length ? this.fwSizes() : null;
-      this.placedUnit = placeUnits(this, this.opts.units as UnitStore, [this.keepsAttrs, this.pageLocale() ?? '', this.page.axisUrl ?? '', this.finishedFirst ? 'first' : ''].join('\u0001'), ships, live ?? undefined);
+      this.placedUnit = placeUnits(this, this.opts.units as UnitStore, [this.keepsAttrs, pageLocale(this) ?? '', this.page.axisUrl ?? '', this.finishedFirst ? 'first' : ''].join('\u0001'), ships, live ?? undefined);
       if (sizes && (this.placedUnit || this.earlyDefs)) { this.fw!.unit = { ...this.fwSince(sizes), f1: this.fns.length, fnUses: this.fnUses.slice() }; this.fwWatchUnit(); }
       if (ships) holdUnit(this);
       // (a unit refused after its definitions were compiled here: the page compiled again without one, `compileTwice`)
@@ -1348,7 +1349,7 @@ export class Compiler {
     defRootBindings(this);
     finishChoices(this);
     resolveSources(this);
-    this.fileUses();
+    fileUses(this);
     this.applyAliases(doc);
     this.markScoped();
 
@@ -1676,7 +1677,7 @@ export class Compiler {
     const navigates = this.fns.some((c) => c.includes('$f.navigate('));
     if (reads && !hasBase(doc) && (navigates || this.seesSameLink(own))) { ir.urlReads = reads; this.features.add('query-links'); this.features.add('location'); }
     // dev builds: text formatted in `<html lang>`, which the dev module checks against the app's locale (warning 35)
-    if (this.opts.dev && this.langFolded && this.ownLang()) ir.lf = this.ownLang();
+    if (this.opts.dev && this.langFolded && ownLang(this)) ir.lf = ownLang(this);
     this.fileJson(early);
     // builds: the last pass over the tables, after every pass that leaves a template or a function unused
     if (!this.opts.dev) this.compactTables(ir, early);
@@ -1691,7 +1692,7 @@ export class Compiler {
       ...(this.opts.sourcemap ? { sources: sourcesOf(this, this.fns) } : {}),
       features: [...(this.opts.dev ? ['dev'] : []), ...['sse', 'optimistic', 'paginate', 'persist', 'cache', 'back', 'versions', 'refresh', 'for', 'options', 'keys', 'write-through', 'fields', 'form', 'select', 'location', 'typing', 'query-links', 'navigate', 'call', 'debounce', 'confirm', 'models', 'transition', 'components', 'nested', 'lets', 'signed-in'].filter((f) => this.features.has(f))],
       helpers: { user, builtin }, namespaces, calls: [...this.calls].sort(),
-      diagnostics: this.diagnostics, files: [...this.files].sort(), ...(this.fileGlobs.length ? { globs: this.fileGlobs } : {}), ...(this.pagesOut ? { pages: this.pagesOut } : {}), ...(this.axesOut.length && (this.opts.axes?.length ?? 0) < this.axisDecls.length ? { axes: this.axesOut } : {}), ...(Object.values(this.opts.contentNs ?? {}).some((x) => x.export && this.opts.perCollections?.has(x.export)) ? { contentNs: this.contentNs() } : {}),
+      diagnostics: this.diagnostics, files: [...this.files].sort(), ...(this.fileGlobs.length ? { globs: this.fileGlobs } : {}), ...(this.pagesOut ? { pages: this.pagesOut } : {}), ...(this.axesOut.length && (this.opts.axes?.length ?? 0) < this.axisDecls.length ? { axes: this.axesOut } : {}), ...(Object.values(this.opts.contentNs ?? {}).some((x) => x.export && this.opts.perCollections?.has(x.export)) ? { contentNs: contentNs(this) } : {}),
       ...(this.check ? { check: this.check } : {}),
       ...(early !== undefined ? { early } : {}),
       ...(images ? { images } : {}),
@@ -1706,8 +1707,8 @@ export class Compiler {
       ...(this.permanentNames.length ? { permanent: [...this.permanentNames], keptSource: Object.fromEntries(this.keptSource), ...(this.keptBound.size ? { keptBound: [...this.keptBound] } : {}) } : {}),
       ...(this.swapOff ? { swapOff: true as const } : {}),
       // (only for a page module that reads the locale: a built-in formatter, `$locale`, a component's script)
-      ...(this.ownLang() && (builtin.some((h) => FORMATTERS.has(h)) || this.scripts.size
-        || this.fns.some((f) => f.includes('$.$locale'))) ? { lang: this.ownLang() } : {}),
+      ...(ownLang(this) && (builtin.some((h) => FORMATTERS.has(h)) || this.scripts.size
+        || this.fns.some((f) => f.includes('$.$locale'))) ? { lang: ownLang(this) } : {}),
       ...(this.unlisted.size ? { unlistedOrigins: [...this.unlisted].sort() } : {}),
       styles: [...this.uses.keys()].sort().flatMap((n) => {
         const f = this.componentFiles.get(n), css = f?.css;
@@ -1944,848 +1945,29 @@ export class Compiler {
   /** the resources whose operation needs their API's token (\`token\`, docs/apis.md#a-token): signed out, they load empty without a request */
   readonly needsToken = new Set<string>();
 
-  // ---- declaration elements
-
-  resource(el: P5Element, ctx: Ctx) {
-    this.remove.push(el);
-    const name = attr(el, 'name');
-    if (!name || !this.page.resources.has(name) || this.resourceEls.get(name) !== el) return;
-    if (ctx.tid >= 0) return;
-    if (attr(el, PAGE_ENTRY) !== undefined && el === this.pagesDecl?.entry) return this.entryResource(el, name, ctx.stateIdx);
-    const axis = this.axisDecls.findIndex((d) => d.entry === el);
-    if (axis >= 0) return this.axisResource(el, name, ctx.stateIdx, axis);
-    if (isFileSource(attr(el, 'src'))) return this.fileResource(el, name, ctx.stateIdx);
-    if (isContentSource(attr(el, 'src'))) return this.contentResource(el, name, ctx.stateIdx);
-    for (const a of el.attrs) {
-      if (a.name === 'each') report(this, el, a.name, 'SN101', '`each` is renamed to `for`, as in `data-sn-for`: `<sn-resource name="mailboxes" for="a in accounts" src="/api/mailboxes?account={a.id}">`', 0);
-      else if (BUILD_TIME_ATTRS.includes(a.name)) report(this, el, a.name, 'SN332', buildTimeAttrProblem(a.name), 0);
-      else if (a.name === 'items') report(this, el, a.name, 'SN101', ITEMS_RENAMED, 0);
-      else if (!RESOURCE_ATTRS.includes(a.name) && !PAGINATE_OLD.includes(a.name)) report(this, el, a.name, 'SN101', `\`${a.name}\` is not an attribute of \`<sn-resource>\`.${didYouMean(a.name, RESOURCE_ATTRS)}`, 0);
-    }
-    const earlyAttr = attr(el, 'early');
-    if (earlyAttr != null && earlyAttr !== 'off') report(this, el, 'early', 'SN401', '`early` takes only `off`', 0);
-    if (earlyAttr === 'off') this.noEarly.add(name);
-    const info = this.page.resources.get(name)!;
-    const hasCall = attr(el, 'call') != null;
-    if (hasCall && attr(el, 'src') != null) report(this, el, 'call', 'SN102', 'a resource loads from `src` or from `call`, not both', 0);
-    else if (!hasCall && attr(el, 'src') == null) report(this, el, null, 'SN401', `resource \`${name}\` needs a \`src\` (or a \`call\`)`, 0);
-    if (hasCall) {
-      for (const a of ['paginate', 'for', 'cache']) {
-        if (attr(el, a) != null) report(this, el, a, 'SN401', `\`${a}\` does not combine with \`call\` in v0.2`, 0);
-      }
-    }
-    const deps = new Set<string>();
-    // `when`: `src`, `call` and `body` are evaluated only where it holds (the runtime asks it first), so `sinter check`
-    // narrows them by it (`when="ref"` and `src="/t?id={ref.id}"` with a `ref` that may be null)
-    const whenText = attr(el, 'when');
-    const wScope = whenText != null && whenText.trim() ? guarded(this, ctx.scope, `(${whenText})`) : ctx.scope;
-    // `for="a in accounts"`: src is evaluated once per list item, with the item in scope
-    let each: ResourceDef['each'];
-    let srcScope = wScope;
-    const eachAttr = attr(el, 'for');
-    if (eachAttr != null) {
-      const m = /^\s*([A-Za-z_$][\w$]*)\s+in\s+/.exec(eachAttr);
-      if (!m) report(this, el, 'for', 'SN401', '`for` takes `item in list`, e.g. `a in accounts`', 0);
-      else {
-        const list = expr(this, el, 'for', ctx.scope, { mode: 'value' }, eachAttr.slice(m[0].length), m[0].length);
-        const listExpr = this.lastExpr;
-        for (const d of list.deps) deps.add(d);
-        const loop: LoopEntry = { name: m[1]!, kind: 'item', alias: null, resource: list.resource };
-        if (this.checking) {
-          this.frameOf.set(loop, this.checkFrames.length);
-          this.checkFrames.push({ kind: 'loop', item: m[1]!, index: null, init: listExpr, loc: locOf(this, el, 'for', eachAttr.indexOf(m[1]!)) });
-        }
-        srcScope = { ...wScope, loops: [...ctx.scope.loops, loop] };
-        if (list.ok) each = { item: m[1]!, list: this.fn(list.code), ...(list.resource ? { of: list.resource } : {}) };
-        this.features.add('for');
-        if (!info.key) report(this, el, 'for', 'SN401', 'a `for` resource is a collection: it needs `key`, with a field that tells the sources apart', 0);
-        for (const a of ['paginate', 'total', 'cache']) {
-          if (attr(el, a) != null) report(this, el, a, 'SN401', `\`${a}\` does not combine with \`for\`: the items come from several requests`, 0);
-        }
-      }
-    }
-    const src = hasCall ? [] : urlTemplate(this, el, 'src', srcScope, {}, deps);
-    const srcPath = this.lastPath;
-    // `method="POST"`: an endpoint that loads data with a request body (search, reports); its body is a value, reloaded when it changes
-    const methodAttr = attr(el, 'method')?.trim();
-    const post = methodAttr === 'POST';
-    if (methodAttr != null && !post) report(this, el, 'method', 'SN401', '`method` takes `POST`; a resource is loaded with GET without the attribute', 0);
-    if (attr(el, 'body') != null && !post) report(this, el, 'body', 'SN102', '`body` needs `method="POST"`: a GET request has no body', 0);
-    if (post) {
-      if (hasCall) report(this, el, 'method', 'SN102', '`method` is for a resource with `src`', 0);
-      for (const a of ['cache', 'paginate', 'for']) {
-        if (attr(el, a) != null) report(this, el, a, 'SN401', a === 'cache' ? '`cache` does not combine with `method="POST"`: a cached search or report would outlive the request that asked for it' : `\`${a}\` does not combine with \`method="POST"\``, 0);
-      }
-      // started by the page module only: not preloaded, requested early, prefetched or embedded
-      this.noEarly.add(name);
-    }
-    const call = hasCall ? callExpr(this, el, 'call', wScope, deps) : null;
-    let when: number | null = null;
-    if (attr(el, 'when') != null) {
-      const r = expr(this, el, 'when', ctx.scope, { mode: 'value', cond: true });
-      when = this.fn(r.code);
-      for (const d of r.deps) deps.add(d);
-    }
-    let paginate: Paginate | null = null;
-    const mode = attr(el, 'paginate');
-    // the old attributes: the object they become, once (on the first one written)
-    const old = PAGINATE_OLD.find((a) => attr(el, a) != null);
-    if (old && !/^\s*(keyset|offset|append)\s*$/.test(mode ?? '')) {
-      report(this, el, old, 'SN101', `\`${old}\` is a key of \`paginate\` now, one object literal: \`paginate="{ keyset: { before: $item.id }, size: 20 }"\` (docs/pagination.md)`, 0);
-    }
-    const spec = pageSpec(this, el);
-    if (spec) {
-      if (!info.key) report(this, el, 'paginate', 'SN401', 'a paginated resource needs `key`', 0);
-      // the server's names: the resource's own, over its API's, over the defaults
-      const src = attr(el, 'src')?.trim() ?? '';
-      const via = this.opts.apis && src && !isFileSource(src) && !isContentSource(src) ? apiOf(this.opts.apis, src) : null;
-      const wire = via && 'api' in via ? via.api.paginate : undefined;
-      const params = { ...wire?.params, ...spec.params }, directions = spec.directions || wire?.directions ? { ...wire?.directions, ...spec.directions } : null;
-      let cursor: number | null = null;
-      if (spec.cursor) {
-        const r = expr(this, el, 'paginate', ctx.scope, { mode: 'value', payload: true, payloadAs: '$item' }, spec.cursor.text, spec.cursor.at);
-        typeLast(this, { payload: { kind: 'item', resource: name } });
-        cursor = this.fn(r.code);
-      }
-      paginate = {
-        mode: spec.mode, size: spec.size, sizeParam: params.size ?? 'limit', cursor,
-        directionParam: params.direction ?? 'direction', pageParam: params.page ?? 'page',
-      };
-      // the items to skip, named by `params.offset`: a numbered list sends them instead of the page number with
-      // `numbered: 'offset'`, a keyset list to jump (`jump`); naming the parameter alone switches nothing
-      if (spec.skip) paginate.skipParam = params.offset ?? 'offset';
-      if (spec.jump) paginate.skipParam = params.offset ?? 'offset';
-      if (directions && spec.mode !== 'numbered') paginate.directionValues = directions;
-      const more = spec.more ?? wire?.more;
-      if (more) paginate.more = more;
-      // `model: $url.page`: the list's page lives in the URL, read at load and written back on every move
-      if (spec.model) {
-        const pm = spec.model.name;
-        const at = (m: string, code: Code = 'SN401') => report(this, el, 'paginate', code, m, spec.model!.at);
-        if (!pm || this.page.pathParams.has(pm)) {
-          at(pm ? `\`model\` takes a URL query parameter such as \`$url.page\`; \`$url.${pm}\` is a path parameter (\`data-sn-path\`)` : '`model` takes a URL parameter such as `$url.page`', 'SN203');
-        } else if ([...deps].some((d) => d === '$url' || d === `$url.${pm}` || d.startsWith(`$url.${pm}.`))) {
-          at(`\`$url.${pm}\` is this resource's page (\`model\`), and its \`src\` or \`when\` reads it too: each page would reset the list; read another parameter there`);
-        } else {
-          // the read is the compiled `$url.<name>`, where the early file, preloads and embedded data read the start page
-          paginate.start = this.fn(`($) => ($.$url.${pm})`);
-          paginate.model = pm;
-          deps.add(`$url.${pm}`);
-          this.pageModels.push({ name: pm, report: (m) => at(m, 'SN203') });
-          this.page.writesUrl = true;
-        }
-      }
-      this.features.add('paginate');
-    }
-    let cache: number | undefined;
-    const cacheAttr = attr(el, 'cache');
-    if (cacheAttr != null) {
-      const age = cacheAttr.trim() === '' ? 0 : duration(cacheAttr, null);
-      if (age === null) report(this, el, 'cache', 'SN401', `\`cache\` takes the maximum age, ${DURATION}, or no value for any age`, 0);
-      else {
-        cache = age;
-        this.features.add('cache');
-      }
-    }
-    // `refresh="30s"`: reloaded once this long has passed since its last load, of any cause
-    let refresh: number | undefined;
-    const refreshAttr = attr(el, 'refresh');
-    if (refreshAttr != null) {
-      const ms = duration(refreshAttr, null) ?? 0;
-      if (duration(refreshAttr, null) === null) report(this, el, 'refresh', 'SN401', `\`refresh\` takes the longest time between loads, ${DURATION}`, 0);
-      else if (ms < 1000) report(this, el, 'refresh', 'SN401', '`refresh` must be at least `1s`', 0);
-      else {
-        refresh = ms;
-        this.features.add('refresh');
-      }
-    }
-    // `then`: a handler run after each successful load, with what it loaded as `$result`
-    let then: { f: number; w: string[] } | null = null;
-    if (attr(el, 'then') != null) {
-      // a resource loaded for its `then` is used, whether or not the handler reads `$result`
-      this.page.resources.get(name)!.used = true;
-      const r = expr(this, el, 'then', ctx.scope, { mode: 'handler', magic: ['$result'], noElement: 'sn-resource' });
-      typeLast(this, { resultType: { kind: 'resource', resource: name } });
-      if (r.ok) then = { f: this.fn(r.code), w: r.writes };
-    }
-    const order = attr(el, 'order');
-    // `sinter({ apis })`: the operation the path calls, and what the config says it returns (said once)
-    const target = this.opts.apis && !hasCall ? apiCheck(this, el, 'src', post ? 'post' : 'get', srcPath, paginate ? paginateParams(paginate, spec?.cursor?.text) : []) : null;
-    if (target) this.apiOfResource.set(name, target.api);
-    const shape = target?.shape ?? null;
-    const shaped = (a: 'select' | 'total' | 'key' | 'type'): string | null => {
-      const v = attr(el, a)?.trim(), c = shape?.[a];
-      if (c != null && v != null) {
-        const where = `\`${target!.api.name}.${target!.match.spec === target!.api.specs[target!.api.specs.length - 1] && this.opts.openapi![target!.match.spec]!.config ? 'operations' : 'defaults'}\``;
-        if (v === c) report(this, el, a, 'SN518', `\`${a}\` of \`GET ${target!.match.path}\` is configured as \`${c}\` (${where}): remove it here`, 0);
-        else report(this, el, a, 'SN330', `\`${a}\` of \`GET ${target!.match.path}\` is \`${c}\` (${where}), not \`${v}\`: every page reads one shape from an endpoint`, 0, 'remove the attribute, or change the configured value');
-      }
-      return c ?? v ?? null;
-    };
-    const select = shaped('select'), total = shaped('total');
-    shaped('key');
-    const type = shaped('type');
-    // an operation the config declares has no schema: its type is the config's
-    const generated = target ? !!this.opts.openapi![target.match.spec]!.config : false;
-    const openapi = type || hasCall || generated ? null : this.openapi(el, src, select, total, target?.match, post ? 'post' : 'get', paginate?.more);
-    if (!post && !hasCall) {
-      const m = target?.match ?? (!this.opts.apis && this.opts.openapi?.length ? matchResource(this.opts.openapi, src) : null);
-      if (m && 'path' in m && m.auth) this.authOf.set(name, m.auth);
-    }
-    // its API's token: needed when the config's list (from the spec, or the config's own; none: every operation) names it;
-    // signed out, such a GET is not sent (a POST resource is sent all the same)
-    const tk = target?.api.token;
-    if (tk && !post && (!tk.required || tk.required.includes(`GET ${target!.match.path}`))) this.needsToken.add(name);
-    let body: number | null = null;
-    if (post && attr(el, 'body') != null) {
-      const m = target?.match ?? (!this.opts.apis && this.opts.openapi?.length ? matchOperation(this.opts.openapi, src, 'post') : null);
-      const r = expr(this, el, 'body', wScope, { mode: 'value' });
-      encodedBody(this, el, 'body', r.ast);
-      if (m && 'request' in m && m.request != null) typeLast(this, { returns: { kind: 'openapi', spec: m.spec, schema: m.request } });
-      for (const d of r.deps) deps.add(d);
-      if (r.ok) body = this.fn(r.code);
-    }
-    const sch = openapi && 'schema' in openapi ? namedSchema(this.opts.openapi![openapi.spec]!.doc, openapi.schema) : null;
-    if (openapi && 'schema' in openapi) this.itemSchema.set(name, { spec: openapi.spec, schema: sch?.array ? (openapi.schema as { items: unknown }).items : openapi.schema });
-    // a list of objects without `key` is one object holding the array: nothing can change one of its items
-    if (openapi && 'schema' in openapi && !info.key && !each) {
-      const doc = this.opts.openapi![openapi.spec]!.doc;
-      const list = deref(doc, openapi.schema);
-      const item = list?.type === 'array' ? deref(doc, list.items) : null;
-      const fields = item ? propertyNames(doc, item) : [];
-      if (item && (item.type === 'object' || fields.length)) {
-        const at = select;
-        report(this, el, attr(el, 'select') != null ? 'select' : 'name', 'SN517', `\`${openapi.label}\` returns a list${at ? ` at \`${at}\`` : ''}: resource \`${name}\` has no \`key\`, so it is one object holding the list`, 0,
-          `add \`key\` with the field that identifies an item${fields.length ? ` (its items have ${fields.map((f) => `\`${f}\``).join(', ')})` : ''}; a list that is only read can stay as it is`);
-      }
-      if (list?.type === 'array') this.listTyped.set(name, `\`${openapi.label}\` returns a list${select ? ` at \`${select}\`` : ''}`);
-    }
-    // `type="Comment[]"`: what a change to one item of it does is SN542's (`checkListWrites`)
-    const t = type?.replace(/\s*\|\s*(?:null|undefined)\b/g, '').trim();
-    if (t && !info.key && !each && (/\[\]$/.test(t) || /^(?:Readonly)?Array\s*</.test(t))) this.listTyped.set(name, `its \`type\` is \`${type!.trim()}\``);
-    if (this.checking) {
-      const r: CheckResource = { name, type, loc: locOf(this, el, type ? 'type' : null), nameLoc: locOf(this, el, 'name') };
-      if (openapi && 'schema' in openapi) r.openapi = openapi;
-      if (call) r.call = { name: call.name, select };
-      if (paginate?.mode === 'keyset' && !paginate.skipParam) r.directions = true;
-      this.checkResources.push(r);
-      // a resource fed by an action is typed by the action's result
-      if (!type && !r.openapi && !r.call) {
-        const hint = target
-          ? `\`GET ${target.match.path}\` has no JSON response type: add \`type\` for it in \`${target.api.name}.${generated ? 'operations' : 'defaults'}\``
-          : openapi && 'closest' in openapi
-          ? `no OpenAPI GET operation matches \`src\`${openapi.closest ? ` (closest path: \`${openapi.closest}\`)` : ''}; add \`type="…"\`, or \`type="any"\` to leave it unchecked`
-          : 'add `type="…"` with a type from the types module, or `type="any"` to leave it unchecked';
-        report(this, el, null, 'SN504', `resource \`${name}\` has no type: expressions using it are not checked`, 0, hint);
-      }
-    }
-    this.resources.push({
-      ...(this.opts.dev && then ? devAtOf(this, [then.f]) : {}),
-      name, src, key: info.key, select, total,
-      order: order ? order.trim() : null, when, paginate, deps: [...deps].sort(), scope: ctx.stateIdx, data: null,
-      ...(cache !== undefined ? { cache } : {}),
-      ...(refresh !== undefined ? { refresh } : {}),
-      ...(each ? { each } : {}),
-      ...(call ? { call: { args: call.args, run: call.run } } : {}),
-      ...(then ? { then: then.f, ...(then.w.length ? { w: then.w } : {}) } : {}),
-      ...(sch ? { sch: sch.name } : {}),
-      ...(body != null ? { body } : {}),
-      // no key, and a list by its type or the OpenAPI response at `select` (a list of strings has no key): empty, it is `[]`
-      ...(!info.key && !each && (type ? isArrayType(type) : !!openapi && 'schema' in openapi && deref(this.opts.openapi![openapi.spec]!.doc, openapi.schema)?.type === 'array') ? { ls: 1 as const } : {}),
-    });
-    this.declAt.set(this.resources[this.resources.length - 1]!, el);
-  }
-
   /** `file:` resources by name: their value is in the head (`data-sn` id), written there by `run()` */
   readonly fileData = new Map<string, { id: number; value: unknown; el?: P5Element; at?: P5Element; fields?: string[] | null; content?: boolean }>();
-
-  /** `fields="sku,name"`: the fields of each entry that browser code gets (`fileJson`), or null; a malformed list is SN332 */
-  fieldsOf(el: P5Element, reporting = true): string[] | null {
-    const v = attr(el, 'fields');
-    if (v === undefined) return null;
-    const list = v.split(',').map((x) => x.trim()).filter(Boolean);
-    if (reporting && (!list.length || list.some((x) => !/^[A-Za-z_$][\w$]*$/.test(x)))) report(this, el, 'fields', 'SN332', '`fields` lists the fields of each entry the browser gets, separated by commas: `fields="slug,title"`', 0);
-    return list;
-  }
   /** the folders `file:` globs listed, and what their files match: the dev server reloads the page when one is added or removed */
   readonly fileGlobs: Array<{ dir: string; match: string }> = [];
   /** `<html data-sn-for>`: the variable, its list, the pattern as written, and the internal resource that holds the entry */
-  private pagesDecl: { name: string; of: string; pattern: string; html: P5Element; entry: P5Element } | null = null;
+  pagesDecl: { name: string; of: string; pattern: string; html: P5Element; entry: P5Element } | null = null;
   /** `<html data-sn-for>`, compiled as the template: the entries and their paths */
-  private pagesOut: CompiledParts['pages'] | undefined;
+  pagesOut: CompiledParts['pages'] | undefined;
   /** the page's `<html lang>`, once the layout is merged */
-  private pageLang: string | undefined;
+  pageLang: string | undefined;
   /** the page's `<html lang>` when it is literal (`literalLang`), once the layout and its tag are merged */
-  private htmlLocale: string | undefined;
+  htmlLocale: string | undefined;
   /** a layout's tag has a `data-sn-attr` that may set `lang` (it binds the layout's `<html>`) */
   tagBindsLang = false;
   /** a built-in formatter ran at build time in the page's `<html lang>` (`IR.lf`) */
   private langFolded = false;
 
-  /**
-   * The page's one locale: its language with `localePrefix` or `languages()`; in an app that sets no locale itself
-   * (`ownLang`), its literal `<html lang>`. `$locale` and the built-in formatters read it, at build and in the browser.
-   */
-  pageLocale(): string | undefined {
-    return this.opts.locale?.name ?? this.ownLang();
-  }
-
-  /** an app without languages and without `configure({ locale })`: the page's literal `<html lang>` (`$lang`) */
-  ownLang(): string | undefined {
-    return this.opts.locale || this.opts.appLocale ? undefined : this.htmlLocale;
-  }
-
-  /**
-   * `<html data-sn-for="post in posts">` (on the page's `<html>`, or its layout's tag): the page once per entry of a
-   * build-time list the page declares, at its `data-sn-path` pattern filled from the entry. The entry is an internal
-   * resource beside the list, so it is page scope, folds and is typed as any resource. With `page` the compile writes
-   * that entry at its path; without it, the template, with the list's first entry.
-   */
-  pagesOf(doc: DefaultTreeAdapterMap['document']) {
-    const html = doc.childNodes.find((n): n is P5Element => isElement(n) && n.tagName === 'html');
-    if (html && attr(html, 'data-sn-pages') !== undefined) {
-      report(this, html, 'data-sn-pages', 'SN101', `\`data-sn-pages\` ${RETIRED['data-sn-pages']}`, 0);
-      html.attrs = html.attrs.filter((a) => a.name !== 'data-sn-pages');
-    }
-    const all = html && attr(html, 'data-sn-for');
-    if (!html || all === undefined) return;
-    html.attrs = html.attrs.filter((a) => a.name !== 'data-sn-for');
-    // outer lists first (`tenant in tenants; post in posts`): each but the page's own entries is an axis. The last is the
-    // page's entries when the page has a pattern to fill from it (`data-sn-path="/blog/:slug"`), else an axis too
-    const items = all.split(';').map((x) => x.trim()).filter(Boolean);
-    const own = /\/:/.test(attr(html, 'data-sn-path') ?? '');
-    const axisItems = own ? items.slice(0, -1) : items;
-    for (const it of axisItems) if (!this.axisOf(doc, html, it, all)) return;
-    if (!own) return;
-    const v = items.at(-1) ?? '';
-    const m = /^\s*([A-Za-z_$][\w$]*)\s+in\s+([A-Za-z_$][\w$]*)\s*$/.exec(v);
-    if (!m) { report(this, html, 'data-sn-for', 'SN340', '`data-sn-for` on `<html>` takes `<name> in <list>`, e.g. `post in posts`, where `posts` is a `file:` resource of this page', 0); return; }
-    const [, name, of] = m as unknown as [string, string, string];
-    if (STORE_FNS.includes(name) || name.startsWith('$')) { report(this, html, 'data-sn-for', 'SN340', `\`${name}\` cannot name the entry: it is ${name.startsWith('$') ? 'a magic name' : 'a store function'}`, v.indexOf(name)); return; }
-    const pattern = (attr(html, 'data-sn-path') ?? '').trim();
-    const pats = pattern.split(/\s+/).filter(Boolean);
-    if (pats.length !== 1 || !/\/:/.test(pats[0]!)) { report(this, html, 'data-sn-for', 'SN340', `\`data-sn-for\` on \`<html>\` needs \`data-sn-path\` with exactly one pattern to fill from each entry, e.g. \`data-sn-path="/blog/:slug"\`${pattern ? ` (it is \`${pattern}\`)` : ''}`, 0); return; }
-    // the list: a top-level `<sn-resource>` of the page with a `file:` glob (not inside a template or a component)
-    let list: P5Element | null = null;
-    const find = (p: P5Parent) => { for (const c of p.childNodes) { if (!isElement(c) || list) continue; if (c.tagName === 'template') continue; if (c.tagName === 'sn-resource' && attr(c, 'name') === of) { list = c; return; } find(c); } };
-    find(doc);
-    const el = list as P5Element | null;
-    if (!el) { report(this, html, 'data-sn-for', 'SN340', `\`${of}\` is not a resource of this page: \`data-sn-for\` on \`<html>\` takes a list the page declares, outside any template (\`<sn-resource name="${of}" src="file:/content/posts/*.md">\`)`, v.indexOf(of)); return; }
-    const src = attr(el, 'src') ?? '';
-    if (!isContentSource(src) && (!isFileSource(src) || !isGlob(src.trim().slice('file:'.length)))) { report(this, html, 'data-sn-for', 'SN340', `\`${of}\` is not a build-time list: \`data-sn-for\` on \`<html>\` takes a \`file:\` glob (\`file:/content/posts/*.md\`) or a collection (\`content:posts\`), whose entries the build knows`, v.indexOf(of)); return; }
-    // the entry: an internal resource right after the list, so the list is read first
-    const entry = parse5.defaultTreeAdapter.createElement('sn-resource', parse5.html.NS.HTML, [{ name: 'name', value: name }, { name: PAGE_ENTRY, value: of }]);
-    const parent = el.parentNode as P5Parent;
-    parent.childNodes.splice(parent.childNodes.indexOf(el) + 1, 0, entry);
-    (entry as { parentNode: P5Parent }).parentNode = parent;
-    const o = this.origins.get(el);
-    if (o) this.origins.set(entry, o);
-    // a page per entry is written at its own path: a fixed one, as any page with an exact `data-sn-path`
-    if (this.opts.page) setAttr(html, 'data-sn-path', this.opts.page.path);
-    this.pagesDecl = { name, of, pattern: pats[0]!, html, entry };
-  }
-
-  /**
-   * A collection loaded per axis (`per`), at this page's point: for each collection it is loaded per, the key of the
-   * page's item of the axis over it (a `content:` list), or its language for a `languages()` one; undefined for one that
-   * is not, or a point the page cannot name (no axis over a collection it is loaded per: SN342)
-   */
-  perCollection(cname: string): { key: string; value: readonly unknown[]; point: string } | undefined {
-    const pc = this.opts.perCollections?.get(cname);
-    if (!pc) return undefined;
-    const keys: string[] = [];
-    for (const n of pc.per) {
-      const d = this.axisDecls.find((x) => attr(this.resourceEls.get(x.of)!, 'src')?.trim() === `content:${n}`);
-      const item = d ? this.fileData.get(d.name)?.value as Record<string, unknown> | undefined : undefined;
-      const k = d ? this.opts.collections?.get(n)?.key : undefined;
-      if (item && k) { keys.push(String(item[k])); continue; }
-      const tags = this.opts.collections?.get(n)?.value as Array<{ tag?: unknown }> | undefined;
-      if (tags?.length && tags.every((t) => typeof t?.tag === 'string') && this.opts.locale) { keys.push(this.opts.locale.name); continue; }
-      return { key: pc.key, value: [], point: '' };
-    }
-    return { key: pc.key, value: pc.values.get(keys.join('\0')) ?? [], point: keys.join('\0') };
-  }
-
-  /** the compile's content namespaces (`contentNs`), each at the page's point */
-  contentNs(): NonNullable<CompileOptions['contentNs']> {
-    const out: NonNullable<CompileOptions['contentNs']> = { ...this.opts.contentNs };
-    // one loaded per axis (`per: [tenants]`): its entries at the page's point
-    for (const [ns, spec] of Object.entries(out)) {
-      const at = spec.export ? this.perCollection(spec.export) : undefined;
-      if (!at) continue;
-      const entries: Record<string, unknown> = {};
-      for (const e of at.value as Array<Record<string, unknown>>) entries[String(e[at.key])] = e;
-      out[ns] = { ...spec, entries };
-    }
-    return out;
-  }
-
   /** `data-sn-for` on `<html>`: the axes the page is built over, outer first (`axisOf`) */
-  private readonly axisDecls: Array<{ name: string; of: string; html: P5Element; entry: P5Element }> = [];
-  private readonly axesOut: NonNullable<CompiledParts['axes']> = [];
-
-  /**
-   * One axis of `data-sn-for` on `<html>` (`tenant in tenants`): a build-time list the page (or its layout) declares, and
-   * its item, an internal resource beside the list as a page per entry's entry is. False when it is wrong (SN340).
-   */
-  axisOf(doc: DefaultTreeAdapterMap['document'], html: P5Element, item: string, all: string): boolean {
-    const m = /^\s*([A-Za-z_$][\w$]*)\s+in\s+([A-Za-z_$][\w$]*)\s*$/.exec(item);
-    if (!m) { report(this, html, 'data-sn-for', 'SN340', `\`data-sn-for\` on \`<html>\` takes \`<name> in <list>\`, several separated by \`;\` (\`tenant in tenants; post in posts\`), where each list is a build-time resource of the page`, all.indexOf(item)); return false; }
-    const [, name, of] = m as unknown as [string, string, string];
-    if (STORE_FNS.includes(name) || name.startsWith('$')) { report(this, html, 'data-sn-for', 'SN340', `\`${name}\` cannot name an item: it is ${name.startsWith('$') ? 'a magic name' : 'a store function'}`, all.indexOf(item)); return false; }
-    let list: P5Element | null = null;
-    const find = (p: P5Parent) => { for (const c of p.childNodes) { if (!isElement(c) || list) continue; if (c.tagName === 'template') continue; if (c.tagName === 'sn-resource' && attr(c, 'name') === of) { list = c; return; } find(c); } };
-    find(doc);
-    const el = list as P5Element | null;
-    const src = el ? attr(el, 'src') ?? '' : '';
-    if (!el || (!isContentSource(src) && (!isFileSource(src) || !isGlob(src.trim().slice('file:'.length))))) {
-      report(this, html, 'data-sn-for', 'SN340', `\`${of}\` is not a build-time list of this page: an axis of \`data-sn-for\` on \`<html>\` takes a collection (\`<sn-resource name="${of}" src="content:${of}">\`) or a \`file:\` glob, declared outside any template`, all.indexOf(of));
-      return false;
-    }
-    const entry = parse5.defaultTreeAdapter.createElement('sn-resource', parse5.html.NS.HTML, [{ name: 'name', value: name }, { name: PAGE_ENTRY, value: of }]);
-    const parent = el.parentNode as P5Parent;
-    parent.childNodes.splice(parent.childNodes.indexOf(el) + 1, 0, entry);
-    (entry as { parentNode: P5Parent }).parentNode = parent;
-    const o = this.origins.get(el);
-    if (o) this.origins.set(entry, o);
-    this.axisDecls.push({ name, of, html, entry });
-    return true;
-  }
-
-  /**
-   * A link in rows of loops over axis lists (`axisLists`): `data-sinter-pt` names each list's entry (its `src` and key,
-   * the nearest row's for a list), for the build's link pass, which sends the link to that entry's page.
-   */
-  markAxisLink(el: P5Element) {
-    const at = new Map<string, string>();
-    for (let x: P5Node | null = el; x; x = (x as { parentNode: P5Node | null }).parentNode) {
-      for (let r = isElement(x) ? this.rowOf.get(x) : undefined; r; r = r.up) {
-        // the list itself, or any list whose item is one of its entries (`tenants.filter(…)`, a let over it)
-        const hit = this.axisEntryOf(r.list.trim(), r.value);
-        if (hit && !at.has(hit.src)) at.set(hit.src, hit.key);
-      }
-    }
-    if (at.size && !el.attrs.some((a) => a.name === 'data-sinter-pt')) el.attrs.push({ name: 'data-sinter-pt', value: [...at].map(([s, k]) => `${encodeURIComponent(s)} ${encodeURIComponent(k)}`).join(' ') });
-  }
+  readonly axisDecls: Array<{ name: string; of: string; html: P5Element; entry: P5Element }> = [];
+  readonly axesOut: NonNullable<CompiledParts['axes']> = [];
 
   /** the axis lists of this page (`axisLists`), each its `src`, its entries as JSON and its key fields, by resource name */
-  private axisListsOf: Map<string, { src: string; json: Set<string>; key: string[] }> | null = null;
-  /** a row's item as an entry of an axis list: that list's `src` and the entry's key; by the loop's list, else by its value */
-  axisEntryOf(list: string, value: unknown): { src: string; key: string } | null {
-    if (!this.axisListsOf) {
-      this.axisListsOf = new Map();
-      for (const [name, el] of this.resourceEls) {
-        const src = attr(el, 'src')?.trim(), v = this.fileData.get(name)?.value;
-        if (src && this.opts.axisLists!.includes(src) && Array.isArray(v)) this.axisListsOf.set(name, { src, json: new Set(v.map((e) => JSON.stringify(e))), key: this.page.resources.get(name)?.key ?? ['key'] });
-      }
-    }
-    const keyOf = (l: { key: string[] }) => l.key.map((f) => String((value as Record<string, unknown>)?.[f])).join('/');
-    const own = /^[A-Za-z_$][\w$]*$/.test(list) ? this.axisListsOf.get(list) : undefined;
-    if (own) return { src: own.src, key: keyOf(own) };
-    const j = JSON.stringify(value);
-    for (const l of this.axisListsOf.values()) if (l.json.has(j)) return { src: l.src, key: keyOf(l) };
-    return null;
-  }
-
-  /** an axis's item: this compile's value (`axes`), or its list's first entry, listing the entries for the build */
-  axisResource(el: P5Element, name: string, scope: number, i: number) {
-    const d = this.axisDecls[i]!;
-    const list = this.fileData.get(d.of)?.value;
-    const entries = Array.isArray(list) ? list : [];
-    // a compile given the outer axes' values only (the build lists an inner list at each outer value): this one's entries
-    if (!this.opts.axes?.[i]) {
-      const keyOf = this.page.resources.get(d.of)?.key ?? ['key'];
-      this.axesOut[i] = { name: d.name, of: d.of, src: attr(this.resourceEls.get(d.of)!, 'src')!.trim(), entries: entries.map((e) => ({ value: e, key: keyOf.map((f) => String((e as Record<string, unknown>)?.[f])).join('/') })) };
-    }
-    const value = this.opts.axes?.[i] ? this.opts.axes[i]!.value : entries[0] ?? null;
-    const id = this.nextId++;
-    const listEl = this.resourceEls.get(d.of);
-    this.fileData.set(name, { id, value, at: d.html, fields: listEl ? this.fieldsOf(listEl, false) : null, content: !!listEl && isContentSource(attr(listEl, 'src')) });
-    this.embedded.set(name, id);
-    this.page.resources.get(name)!.used = true;
-    const listInfo = this.page.resources.get(d.of);
-    if (listInfo) listInfo.used = true;
-    if (this.checking) this.checkResources.push({ name, type: null, loc: locOf(this, el, null), nameLoc: locOf(this, d.html, 'data-sn-for'), item: d.of });
-    this.resources.push({ name, src: [], key: null, select: null, total: null, order: null, when: null, paginate: null, deps: [], scope, data: null, fx: 1 });
-    this.declAt.set(this.resources[this.resources.length - 1]!, el);
-  }
-
-  /** a `file:` path with an axis's item in it (`file:/content/{tenant.key}/posts/*.md`): this point's value there */
-  axisPath(src: string): string {
-    if (!this.axisDecls.length) return src;
-    return src.replace(/\{\s*([A-Za-z_$][\w$]*)\.([A-Za-z_$][\w$]*)\s*\}/g, (x, n: string, f: string) => {
-      const i = this.axisDecls.findIndex((d) => d.name === n);
-      if (i < 0) return x;
-      const v = this.fileData.get(n)?.value as Record<string, unknown> | undefined;
-      const at = v?.[f];
-      return typeof at === 'string' || typeof at === 'number' ? String(at) : x;
-    });
-  }
-
-  /**
-   * `<sn-resource src="content:posts">`: a collection of the content module, a constant list as a `file:` glob is (`fx`),
-   * its key the collection's unless `key` is given, sorted by `order` here. `drafts` and `select` are the loader's
-   * business. Without collections (`sinter check`, the editor), an empty list.
-   */
-  contentResource(el: P5Element, name: string, scope: number) {
-    const info = this.page.resources.get(name)!;
-    for (const a of el.attrs) if (!FILE_ATTRS.includes(a.name) || a.name === 'drafts' || a.name === 'select') {
-      const why = a.name === 'drafts' ? '`drafts` is a `file:` glob\'s; a collection leaves its drafts out in its loader (`ctx.files(glob, { drafts })`, `ctx.command`)'
-        : a.name === 'select' ? '`select` picks a part of a value; a collection is a list already'
-        : a.name === 'items' ? ITEMS_RENAMED
-        : fileAttrProblem(a.name, FILE_ATTRS.filter((x) => x !== 'drafts' && x !== 'select')).replace(/a `file:` resource/g, 'a `content:` resource');
-      report(this, el, a.name, RESOURCE_ATTRS.includes(a.name) || a.name === 'drafts' || a.name === 'select' ? 'SN332' : 'SN101', why, 0);
-    }
-    const src = attr(el, 'src')!.trim(), cname = src.slice('content:'.length), at = attr(el, 'src')!.indexOf(cname);
-    const known = this.opts.collections;
-    const c = this.perCollection(cname) ?? known?.get(cname);
-    if (known && !c) {
-      if (this.opts.collectionsError) report(this, el, 'src', 'SN342', `\`${cname}\`: the content module did not load its collections: ${this.opts.collectionsError.split('\n')[0]}`, at);
-      else {
-        const near = suggest(cname, known.keys());
-        report(this, el, 'src', 'SN342', `\`${cname}\` is not a collection of the content module${known.size ? ` (it has ${[...known.keys()].map((k) => `\`${k}\``).join(', ')})` : ' (it exports none)'}`, at, near ? `did you mean \`content:${near}\`?` : 'export it from `src/sinter.content.ts`: `export const ' + cname + ' = collection({ key, load })`');
-      }
-    }
-    if (!info.key) info.key = [c?.key ?? (attr(el, 'key')?.trim() || 'id')];
-    // the list as this page reads it (sorted in its language): built once per build, frozen, shared by every page
-    const order = attr(el, 'order')?.trim() || null, lang = this.opts.locale?.name ?? this.pageLang;
-    const cacheKey = ['content', cname, order, lang, (c as { point?: string } | undefined)?.point ?? ''].join('\0');
-    let kept = c ? this.opts.globCache?.get(cacheKey) : undefined;
-    if (c && !kept) {
-      kept = { value: deepFreeze(order ? sortList([...c.value], order, lang) : [...c.value]), files: [], said: [] };
-      this.opts.globCache?.set(cacheKey, kept);
-    }
-    const value: unknown[] = kept?.value ?? (c ? (order ? sortList([...c.value], order, lang) : [...c.value]) : []);
-    const id = this.nextId++;
-    this.fileData.set(name, { id, value, at: el, fields: this.fieldsOf(el), content: true });
-    this.embedded.set(name, id);
-    if (this.checking) {
-      const type = attr(el, 'type')?.trim() || null;
-      const typed = !type && this.opts.contentModule ? { content: { module: this.opts.contentModule, name: cname } } : {};
-      this.checkResources.push({ name, type: type ? `(${type})[]` : null, loc: locOf(this, el, type ? 'type' : null), nameLoc: locOf(this, el, 'name'), ...typed });
-      if (!type && !this.opts.contentModule) report(this, el, null, 'SN504', `resource \`${name}\` has no type: expressions using it are not checked`, 0, 'add `type="…"`, one entry\'s type from the types module, or `type="any"` to leave it unchecked');
-    }
-    this.resources.push({ name, src: [], key: info.key, select: null, total: null, order: null, when: null, paginate: null, deps: [], scope, data: null, fx: 1, ...(info.key ? {} : { ls: 1 as const }) });
-    this.declAt.set(this.resources[this.resources.length - 1]!, el);
-  }
-
-  /** `<html data-sn-for>`: the entry, a constant (`fx`) beside its list; as the template, the list's entries and their paths */
-  entryResource(el: P5Element, name: string, scope: number) {
-    const d = this.pagesDecl!;
-    const list = this.fileData.get(d.of)?.value;
-    const entries = Array.isArray(list) ? list : [];
-    if (!this.opts.page) {
-      // each entry's path: every `:param` from the entry's field of that name, one path segment (as the sitemap encodes it)
-      const out: Array<{ value: unknown; path: string; key: string }> = [];
-      // its key: what pairs an entry with its translation in another language's list (`localePrefix`)
-      const keyOf = this.page.resources.get(d.of)?.key ?? ['slug'];
-      const seen = new Map<string, string>();
-      for (const e of entries) {
-        const rec = (e ?? {}) as Record<string, unknown>;
-        const what = typeof rec.path === 'string' ? `\`${rec.path.slice(1)}\`` : 'an entry';
-        let bad: string | null = null;
-        const path = d.pattern.replace(/:([A-Za-z_$][\w$]*)/g, (_, k: string) => {
-          const x = rec[k];
-          if (typeof x !== 'string' && typeof x !== 'number') bad ??= `has no \`${k}\` to fill \`:${k}\` (a string or a number)`;
-          const t = String(x ?? '');
-          if (!bad && (t === '' || t === '.' || t === '..' || t.includes('/'))) bad = `has \`${k}\` \`${t}\`, which is not one path segment`;
-          return encodeURIComponent(t);
-        });
-        if (bad) { report(this, d.html, 'data-sn-for', 'SN340', `${what} ${bad}: each entry fills \`${d.pattern}\``, 0); continue; }
-        const prev = seen.get(path);
-        if (prev) { report(this, d.html, 'data-sn-for', 'SN340', `${what} and ${prev} would both be \`${path}\``, 0); continue; }
-        seen.set(path, what);
-        out.push({ value: e, path, key: keyOf.map((k) => String(rec[k])).join('\u001f') });
-      }
-      this.pagesOut = { name: d.name, of: d.of, pattern: d.pattern, entries: out };
-    }
-    const value = this.opts.page ? this.opts.page.value : entries[0] ?? null;
-    const id = this.nextId++;
-    const listEl = this.resourceEls.get(d.of);
-    this.fileData.set(name, { id, value, at: d.html, fields: listEl ? this.fieldsOf(listEl, false) : null, content: !!listEl && isContentSource(attr(listEl, 'src')) });
-    this.embedded.set(name, id);
-    this.page.resources.get(name)!.used = true;
-    // the list is read: by the build, for its entries, whatever the page reads of it
-    const listInfo = this.page.resources.get(d.of);
-    if (listInfo) listInfo.used = true;
-    if (this.checking) this.checkResources.push({ name, type: null, loc: locOf(this, el, null), nameLoc: locOf(this, d.html, 'data-sn-for'), item: d.of });
-    this.resources.push({ name, src: [], key: null, select: null, total: null, order: null, when: null, paginate: null, deps: [], scope, data: null, fx: 1 });
-    this.declAt.set(this.resources[this.resources.length - 1]!, el);
-  }
-
-  /**
-   * `<sn-resource src="file:./post.md">` (files.ts): the file read at build time, or with a glob every file it matches as
-   * a list, sorted by `order` and without drafts in a build; its value embedded in the head, a resource that never loads
-   * (`fx`). Only `name`, `src`, `type`, `select`, `key`, `order` and `drafts` apply (SN332).
-   */
-  fileResource(el: P5Element, name: string, scope: number) {
-    const info = this.page.resources.get(name)!;
-    for (const a of el.attrs) if (!FILE_ATTRS.includes(a.name)) report(this, el, a.name, RESOURCE_ATTRS.includes(a.name) ? 'SN332' : 'SN101', a.name === 'items' ? ITEMS_RENAMED : fileAttrProblem(a.name), 0);
-    const written = this.axisPath(attr(el, 'src')!), at = written.indexOf('file:');
-    // `{$locale}`: each language's build reads its own folder (`localePrefix`); `sinter check` and the editor, the base one
-    const lang = /\{\s*\$locale\s*\}/;
-    if (lang.test(written) && !this.opts.locale) report(this, el, 'src', 'SN332', '`{$locale}` in a `file:` path needs `sinter({ localePrefix })`: each language\'s build reads its own folder there; without it, the language is the visitor\'s, picked in the browser', written.search(lang));
-    const src = this.opts.locale ? written.replace(new RegExp(lang.source, 'g'), this.opts.locale.name) : written;
-    const where = lang.test(src) ? { error: '' } : filePath(src, this.origins.get(el)?.file ?? this.opts.file, this.opts.root);
-    const top = normalize(this.opts.root).replace(/\/$/, '');
-    const relOf = (f: string) => f.slice(top.length + 1);
-    /** one file's text, or the problem (SN332) */
-    const read = (path: string): string | null => {
-      let text: string | null = null, outside = false;
-      // the project's readFile refuses a path whose real place (a symlink) is outside the root
-      try { text = this.opts.readFile(path); } catch (e) { outside = /outside the project root/.test(String((e as Error)?.message)); }
-      this.files.add(path);
-      if (text == null) report(this, el, 'src', 'SN332', outside ? `\`${src.trim()}\` is a link to a file outside the project root (\`${relOf(path)}\`): a \`file:\` source reads the project's own files` : `\`${src.trim()}\`: no such file in the project (\`${relOf(path)}\`)`, at);
-      return text;
-    };
-    let value: unknown = null, list = false;
-    if ('error' in where) { if (where.error) report(this, el, 'src', 'SN332', where.error, at); }
-    else if (!where.glob) {
-      const text = read(where.path);
-      if (text != null) {
-        const v = fileValue(text, where.path);
-        if ('error' in v) report(this, el, 'src', 'SN332', v.error, at);
-        else value = v.value;
-      }
-    } else {
-      list = true;
-      const { dir, match } = where.glob;
-      this.fileGlobs.push({ dir, match: match.source });
-      // the finished list (entries, drafts left out, keys checked, sorted), and what it reported: kept for the build, since
-      // every page of a `<html data-sn-for>` template reads the same list, and building it per page grew with their square
-      const drafts = attr(el, 'drafts')?.trim() || null, order = attr(el, 'order')?.trim() || null, keyAttr = attr(el, 'key')?.trim() || null;
-      const key = info.key ?? ['slug'];
-      const lang = this.opts.locale?.name ?? this.pageLang;
-      const cacheKey = [dir, match.source, drafts, order, key.join(','), keyAttr ? 1 : 0, this.opts.dev ? 1 : 0, lang, src.trim()].join('\0');
-      let kept = this.opts.globCache?.get(cacheKey);
-      if (!kept) {
-        const said: Array<{ attr: string; code: Code; message: string; at: number }> = [];
-        const say = (a: string, code: Code, message: string, o: number) => said.push({ attr: a, code, message, at: o });
-        let found: string[] = [];
-        try { found = this.opts.listFiles ? this.opts.listFiles(dir) : []; } catch { found = []; }
-        const files = found.filter((f) => f.startsWith(dir.replace(/\/$/, '') + '/') && match.test(f.slice(dir.replace(/\/$/, '').length + 1))).sort();
-        if (!this.opts.listFiles) say('src', 'SN332', 'a `file:` glob needs the project\'s files listed; this compile has none (`listFiles`)', at);
-        else if (!files.length) say('src', 'SN539', `\`${src.trim()}\` matches no file (\`${relOf(dir) || '.'}\` has none that match): the list is empty`, at);
-        let entries: Array<Record<string, unknown>> = [];
-        for (const f of files) {
-          let text: string | null = null, outside = false;
-          try { text = this.opts.readFile(f); } catch (e) { outside = /outside the project root/.test(String((e as Error)?.message)); }
-          if (text == null) { say('src', 'SN332', outside ? `\`${src.trim()}\` is a link to a file outside the project root (\`${relOf(f)}\`): a \`file:\` source reads the project's own files` : `\`${src.trim()}\`: no such file in the project (\`${relOf(f)}\`)`, at); continue; }
-          const e = fileEntry(text, f, dir, this.opts.root);
-          if ('error' in e) { say('src', 'SN332', e.error, at); continue; }
-          entries.push(e.value);
-        }
-        // drafts: an entry whose named field is `true` is left out of a build, and kept in dev (as written, by command)
-        if (drafts && !this.opts.dev) entries = entries.filter((e) => e?.[drafts] !== true);
-        // the key: a glob's entries have a `slug` each, which is unique (two entries with one key are an error)
-        const seen = new Map<string, string>();
-        for (const e of entries) {
-          const k = key.map((f) => String(e[f])).join(', ');
-          const prev = seen.get(k);
-          if (prev !== undefined) say(keyAttr ? 'key' : 'src', 'SN332', `two files have the ${keyAttr ? `key \`${k}\`` : `slug \`${k}\``}: \`${prev}\` and \`${String(e.path).slice(1)}\`${keyAttr ? '' : '; give one of them a `slug` of its own, or a `key` that tells them apart'}`, 0);
-          else seen.set(k, String(e.path).slice(1));
-        }
-        // sorted once, here: the page's language decides how strings compare, as the visitor's does for a live resource
-        kept = { value: deepFreeze(order ? sortList(entries, order, lang) : entries), files, said };
-        this.opts.globCache?.set(cacheKey, kept);
-      }
-      for (const f of kept.files) this.files.add(f);
-      for (const x of kept.said) report(this, el, x.attr, x.code, x.message, x.at);
-      value = kept.value;
-    }
-    const isMd = !('error' in where) && !where.glob && /\.(md|markdown)$/i.test(where.path);
-    // drafts: an entry whose named field is `true` is left out of a build, and kept in dev (as written, by command)
-    const drafts = attr(el, 'drafts')?.trim() || null;
-    if (drafts && !list) report(this, el, 'drafts', 'SN332', '`drafts` leaves entries out of a list; this `file:` source is one file (a glob gives a list: `file:./posts/*.md`)', 0);
-    const order = attr(el, 'order')?.trim() || null;
-    if (order && !Array.isArray(value) && value !== null && !(attr(el, 'select'))) report(this, el, 'order', 'SN332', '`order` sorts a list; this value is not one (a glob gives a list, and `select` picks one out of a JSON file)', 0);
-    if (list && attr(el, 'select')) report(this, el, 'select', 'SN332', '`select` picks a part of one JSON file; a glob is a list already', 0);
-    if (isMd && attr(el, 'select')) report(this, el, 'select', 'SN332', '`select` picks a part of one JSON file; a markdown file is one entry', 0);
-    // the key: a glob's entries have a `slug` each, which is unique (two entries with one key are an error)
-    const key = info.key ?? (list ? ['slug'] : null);
-    if (!info.key && key) info.key = key;
-    const select = attr(el, 'select')?.trim() || null;
-    if (select && typeof value === 'string') report(this, el, 'select', 'SN332', '`select` picks a part of one JSON file; this file is text', 0);
-    // sorted once, here: the page's language decides how strings compare, as the visitor's does for a live resource
-    if (order && !list && Array.isArray(value)) value = sortList(value, order, this.opts.locale?.name ?? this.pageLang);
-    else if (order && select && value && typeof value === 'object') {
-      const at = select.split('.').reduce<unknown>((o, k) => (o as Record<string, unknown> | null)?.[k], value);
-      if (Array.isArray(at)) value = setPath(value, select.split('.'), sortList(at, order, this.opts.locale?.name ?? this.pageLang));
-    }
-    const id = this.nextId++;
-    this.fileData.set(name, { id, value, at: el, fields: this.fieldsOf(el) });
-    this.embedded.set(name, id);
-    if (this.checking) {
-      const type = attr(el, 'type')?.trim() || null;
-      // a markdown file: its frontmatter's type (`type`) and the `body` sinter writes; a glob: one entry's, and the fields
-      // sinter writes beside it (`slug`, `dir`, `path`, and `body` of a markdown or text file); JSON entries need `type`
-      const bodied = list ? !/\.json\b/i.test(src) : isMd;
-      const adds = [list ? FILE_ENTRY : null, bodied ? '{ body: string }' : null].filter(Boolean).join(' & ') || null;
-      // with `type`, each file's own value must fit it: written into the check at that file (a body as `""`: its text is no type)
-      const values: Array<{ file: string; json: string }> = [];
-      const blank = (v: unknown) => (bodied && v && typeof v === 'object' && !Array.isArray(v) && 'body' in v ? { ...v, body: '' } : v);
-      if (type && list) for (const e of value as Array<Record<string, unknown>>) values.push({ file: `${top}${String(e.path)}`, json: JSON.stringify(blank(e)) });
-      else if (type && !('error' in where) && !list && value !== null && typeof value === 'object') {
-        const picked = select ? select.split('.').reduce<unknown>((o, k) => (o as Record<string, unknown> | null)?.[k], value) : value;
-        if (picked !== undefined) values.push({ file: where.path, json: JSON.stringify(blank(picked)) });
-      }
-      const fileInfo = list || isMd || values.length ? { file: { list, adds, values } } : {};
-      this.checkResources.push({ name, type: type ?? (!list && !isMd && typeof value === 'string' ? 'string' : null), loc: locOf(this, el, type ? 'type' : null), nameLoc: locOf(this, el, 'name'), ...fileInfo });
-      const md = bodied;
-      if (!type && typeof value !== 'string' && !md) report(this, el, null, 'SN504', `resource \`${name}\` has no type: expressions using it are not checked`, 0, 'add `type="…"` with a type from the types module, or `type="any"` to leave it unchecked');
-    }
-    // a JSON list without `key` (at `select`): `[]` when empty, as a loaded one
-    const listed = Array.isArray(select ? select.split('.').reduce<unknown>((o, k) => (o as Record<string, unknown> | null)?.[k], value) : value);
-    this.resources.push({ name, src: [], key: info.key, select, total: null, order: null, when: null, paginate: null, deps: [], scope, data: null, fx: 1, ...(!info.key && listed ? { ls: 1 as const } : {}) });
-    this.declAt.set(this.resources[this.resources.length - 1]!, el);
-  }
-
-  /**
-   * What would load or write a `file:` resource (SN332), once the page is compiled: a store function that names it
-   * (`refresh`, `upsert`, `page`), a change through one of its items (`patch`, `remove`: `names`), write-through, a
-   * stream event.
-   */
-  fileUses(names?: { el: P5Element; attr: string; at: number; fn: string; names: string[] }) {
-    const file = (n: string) => this.fileData.has(n.split('>')[0]!);
-    if (names) {
-      const f = names.names.find(file);
-      if (f) report(this, names.el, names.attr, 'SN332', `\`${names.fn}()\` changes \`${f}\`, a \`file:\` resource: it is a constant, read at build time`, names.at);
-      return;
-    }
-    for (const n of this.fileData.keys()) {
-      const el = this.resourceEls.get(n)!;
-      const q = n.replace(/[$]/g, '\\$');
-      const store = new RegExp(`\\$\\.\\$f\\.(refresh|upsert|page|patch|remove)\\([^)]*["']${q}["']`);
-      const m = this.fns.map((c) => store.exec(c)).find(Boolean);
-      if (m) report(this, el, 'name', 'SN332', `\`${m[1]}()\` would load or change \`${n}\`, a \`file:\` resource: it is a constant, read at build time`, 0);
-      if (this.actions.some((a) => a.ap?.tg.some((t) => t.r === n) || a.ap?.nt?.some((t) => t.r === n))) report(this, el, 'name', 'SN332', `an action's response would be written through to \`${n}\`, a \`file:\` resource, which is a constant: add \`data-sn-write-through="off"\` to the action`, 0);
-      for (const s of this.syncs) if (s.events.some((e) => e.resource === n)) report(this, el, 'name', 'SN332', `an \`<sn-event>\` changes \`${n}\`, a \`file:\` resource, which is a constant`, 0);
-    }
-  }
-
-  /** Matches a resource against the OpenAPI specs; checks `select`, `total`, paginate's `more` and query parameter names. */
-  openapi(el: P5Element, src: UrlTemplate, select: string | null, total: string | null, matched?: OpenApiMatch, method: Method = 'get', more?: string):
-    { spec: number; label: string; schema: unknown } | { closest: string | null } | null {
-    const specs = this.opts.openapi;
-    if (!specs?.length) return null;
-    const m = matched ?? (method === 'get' ? matchResource(specs, src) : matchOperation(specs, src, method));
-    if ('closest' in m) return m;
-    const doc = specs[m.spec]!.doc;
-    const label = `${method.toUpperCase()} ${m.path}`;
-    let schema = m.body;
-    if (schema == null) return { closest: m.path };
-    for (const [field, path] of [['select', select], ['total', total], ['more', more]] as const) {
-      if (!path) continue;
-      const w = walk(doc, m.body, path);
-      if ('missing' in w) {
-        report(this, el, field === 'more' ? 'paginate' : field, 'SN308', `the response of \`${label}\` has no \`${w.missing}\`.${didYouMean(w.missing, w.have)}`, 0,
-          w.have.length ? `it has ${w.have.map((h) => `\`${h}\``).join(', ')}` : undefined);
-        if (field === 'select') return { closest: m.path };
-      } else if (field === 'select') schema = w.schema;
-    }
-    const raw = attr(el, 'src') ?? '';
-    // a configured API checked the query (SN327)
-    if (!matched) for (const q of queryNames(src)) {
-      if (m.query.includes(q)) continue;
-      const at = raw.indexOf(q + '=', raw.indexOf('?'));
-      report(this, el, 'src', 'SN505', `\`${label}\` declares no query parameter \`${q}\`.${didYouMean(q, m.query)}`, Math.max(at, 0));
-    }
-    return { spec: m.spec, label, schema };
-  }
-
-  sync(el: P5Element, ctx: Ctx) {
-    this.remove.push(el);
-    if (ctx.tid >= 0) { report(this, el, null, 'SN102', '`<sn-sync>` cannot be inside a `<template>`', 0); return; }
-    for (const a of el.attrs) if (a.name !== 'src') report(this, el, a.name, 'SN101', `\`${a.name}\` is not an attribute of \`<sn-sync>\``, 0);
-    const src = urlTemplate(this, el, 'src', ctx.scope);
-    // a stream of a configured API is an operation it declares (`operations`, as specs rarely describe streams)
-    if (this.opts.apis) apiCheck(this, el, 'src', 'get', this.lastPath);
-    const events: EventDef[] = [];
-    for (const c of el.childNodes) {
-      if (!isElement(c)) {
-        if (c.nodeName === '#text' && (c as DefaultTreeAdapterMap['textNode']).value.trim()) report(this, el, null, 'SN102', '`<sn-sync>` may only contain `<sn-event>` elements', 0);
-        continue;
-      }
-      if (c.tagName !== 'sn-event') { report(this, c, null, 'SN102', '`<sn-sync>` may only contain `<sn-event>` elements', 0); continue; }
-      const ev = this.event(c, ctx);
-      if (ev) { devAt(this, ev, [ev.then]); events.push(ev); }
-    }
-    this.syncs.push({ src, events, ...(ctx.stateIdx >= 0 ? { scope: ctx.stateIdx } : {}) });
-    this.declAt.set(this.syncs[this.syncs.length - 1]!, el);
-    this.features.add('sse');
-  }
-
-  /**
-   * The payload type an untyped `<sn-event>` most likely has, for SN506's hint: \`value="incident"\` on a resource
-   * typed \`Incident[]\` is \`{ incident: Incident }\`; anything else gets the shape with a placeholder.
-   */
-  private payloadTypeHint(el: P5Element, resource: string | null): string {
-    const resEl = resource ? this.resourceEls.get(resource) : undefined;
-    const written = (resEl && attr(resEl, 'type')?.trim()) || null;
-    const itemType = written && written !== 'any' ? (/^(.+)\[\]$/.exec(written)?.[1] ?? /^(?:Readonly)?Array<(.+)>$/.exec(written)?.[1] ?? null) : null;
-    const item = attr(el, 'op')?.trim() === 'upsert' ? attr(el, 'value')?.trim() : undefined;
-    const field = item ? /^\$event\.([A-Za-z_$][\w$]*)$/.exec(item)?.[1] : undefined;
-    if (field) return `{ ${field}: ${itemType ?? '…'} }`;
-    return '{ id: number; … }';
-  }
-
-  event(el: P5Element, ctx: Ctx): EventDef | null {
-    for (const a of el.attrs) {
-      if (a.name === 'fallback') report(this, el, a.name, 'SN101', '`fallback` is gone: write the refresh as a second event of the same name, each with its `when`: `<sn-event name="person_updated" resource="people" op="upsert" value="person" when="person">` and `<sn-event name="person_updated" resource="people" op="refresh" when="!person">` (docs/recipes/partial-events.html)', 0);
-      else if (a.name === 'item' || a.name === 'set') report(this, el, a.name, 'SN101', `\`${a.name}\` is renamed to \`value\`, the value the change writes: the item for \`op="upsert"\`, the fields for \`op="merge"\``, 0);
-      else if (!EVENT_ATTRS.includes(a.name)) report(this, el, a.name, 'SN101', `\`${a.name}\` is not an attribute of \`<sn-event>\`.${didYouMean(a.name, EVENT_ATTRS)}`, 0);
-    }
-    const name = attr(el, 'name');
-    const resource = attr(el, 'resource') ?? null;
-    const op = (attr(el, 'op') ?? null) as EventDef['op'];
-    if (!name) { report(this, el, null, 'SN401', '`<sn-event>` needs `name`', 0); return null; }
-    // with `then`, an event may only run its handler
-    const only = resource === null && op === null && attr(el, 'then') != null;
-    if (!only && (!resource || !this.page.resources.has(resource))) {
-      report(this, el, 'resource', 'SN301', `resource \`${resource ?? ''}\` is not declared on this page.${didYouMean(resource ?? '', this.page.resources.keys())}`, 0);
-      return null;
-    }
-    if (!only && (!op || !['upsert', 'merge', 'remove', 'refresh'].includes(op))) {
-      const was = { patch: 'merge', refetch: 'refresh' }[op as string];
-      report(this, el, 'op', 'SN401', was ? `\`op="${op}"\` is renamed to \`op="${was}"\`` : '`op` is `upsert`, `merge`, `remove` or `refresh`', 0);
-      return null;
-    }
-    if (resource && op && op !== 'refresh' && !this.page.resources.get(resource)!.key) {
-      (this.page.listWrites ??= []).push({ name: resource, fn: op, report: (code, m, h) => report(this, el, 'op', code, m, 0, h) });
-    }
-    const scope = ctx.scope;
-    // `value` and `then` run only where `when` holds (sse.ts asks it first), so `sinter check` narrows them by it
-    const whenText = attr(el, 'when');
-    const inner = whenText != null && whenText.trim() ? guarded(this, scope, `(${whenText})`) : scope;
-    const typeAttr = attr(el, 'type')?.trim() || null;
-    const payloadType: TypeRef | null = typeAttr && typeAttr !== 'any' ? { kind: 'ts', text: typeAttr, loc: locOf(this, el, 'type') } : null;
-    if (this.checking && !typeAttr && ['value', 'when', 'then'].some((n) => attr(el, n) != null)) {
-      report(this, el, null, 'SN506', `event \`${name}\` has no type: expressions reading its payload are not checked`, 0,
-        `add \`type="${this.payloadTypeHint(el, resource)}"\`, the payload's fields (a type from the types module may be named), or \`type="any"\` to leave it unchecked`);
-    }
-    let writes: string[] = [];
-    const fnOf = (n: string, object = false) => {
-      if (attr(el, n) == null) return null;
-      const r = expr(this, el, n, n === 'when' ? scope : inner, n === 'then' ? { mode: 'handler', payload: true, payloadState: true, noElement: 'sn-event' } : { mode: 'value', payload: true, payloadState: true });
-      writes = r.writes;
-      typeLast(this, {
-        payload: payloadType,
-        ...(!resource || n !== 'value' ? {} : { returns: { kind: 'item', resource, ...(op === 'merge' ? { partial: true } : {}) } }),
-      });
-      if (object && r.ast && r.ast.type !== 'ObjectExpression') report(this, el, n, 'SN401', `\`${n}\` must be an object literal`, 0);
-      return this.fn(r.code);
-    };
-    // `value`: what the change writes, the item (`upsert`, default the whole payload) or the fields (`merge`)
-    const value = fnOf('value', op === 'merge');
-    if (value !== null && op !== 'upsert' && op !== 'merge') report(this, el, 'value', 'SN102', '`value` applies to `op="upsert"` (the item) and `op="merge"` (the fields)', 0);
-    if (op === 'merge' && value === null) report(this, el, null, 'SN401', '`op="merge"` needs `value`, the fields it merges: `value="{ flags }"`', 0);
-    const when = fnOf('when');
-    const then = fnOf('then');
-    return {
-      name, resource, op, value: op === 'upsert' || op === 'merge' ? value : null, when,
-      ...(then !== null ? { then, ...(writes.length ? { w: writes } : {}) } : {}),
-    };
-  }
+  axisListsOf: Map<string, { src: string; json: Set<string>; key: string[] }> | null = null;
 
   // ---- first paint
 
@@ -2861,7 +2043,7 @@ export class Compiler {
     // a page in one language (`localePrefix`, `languages()`, or a literal `<html lang>`): what depends only on the
     // language is written as the browser would. A calendar date (`2026-11-11`) is the same day everywhere; a moment
     // (`…T09:00Z`) is the visitor's time zone's
-    const lang = this.pageLocale();
+    const lang = pageLocale(this);
     if (lang) {
       // the browser's own formatters, with the page's language as the locale for the call
       const inLang = <T>(f: () => T): T => {
@@ -2876,7 +2058,7 @@ export class Compiler {
     }
     for (const [ns, { members, module }] of Object.entries(this.opts.helpers.namespaces)) for (const m of members) params.set(nsLocal(ns, m), isContentNsModule(module) ? stub : folding.fn(`${ns}$${m}`));
     // content namespaces (the built-in messages too): an entry in the page's language, formatted as the browser would
-    const cns = this.contentNs();
+    const cns = contentNs(this);
     for (const [ns, spec] of Object.entries(cns)) for (const m of this.opts.helpers.namespaces[ns]?.members ?? []) {
       params.set(nsLocal(ns, m), (p?: Record<string, unknown>) => {
         const t = spec.entries[m];
@@ -4094,7 +3276,7 @@ export class Compiler {
         if (this.opts.axisLists?.length) {
           const at = new Map<string, string>();
           for (let i = loops.length - 1; i >= 0; i--) {
-            const hit = this.axisEntryOf(loops[i]!.list.trim(), loops[i]!.value);
+            const hit = axisEntryOf(this, loops[i]!.list.trim(), loops[i]!.value);
             if (hit && !at.has(hit.src)) at.set(hit.src, hit.key);
           }
           if (at.size && !pre.some((a) => a.name === 'data-sinter-pt')) {
@@ -7138,7 +6320,7 @@ export class Compiler {
     const arrays = this.urlArrays();
     if ((url || readsUrl) && arrays.length) ir.urlArrays = arrays;
     // an app that sets no locale: the page's literal `<html lang>`, for the formatters and `$locale` (`$lang`)
-    const lang = this.ownLang();
+    const lang = ownLang(this);
     return { ir, fns, helpers, namespaces, ...(formatters.length ? { formatters } : {}), ...(Object.keys(renderers).length ? { renderers } : {}), ...(lang ? { lang } : {}) };
   }
 

@@ -25,6 +25,7 @@ import { parseExpression, freeRefs } from './parse.js';
 import { checkRaw, checkExprAt, type CheckExpr, type TypeRef, type CheckLoc } from './check-unit.js';
 import { METHODS, IDENT, TRIGGER_TIME, BAD_PARAM, keptBase, KEPT_IDS, ANCHOR_COMMENT, usesEl, pascalName, UNSAFE_ELEMENTS, hashText, RETIRED, KNOWN_SN, SET_BY_SINTER, snName, ACTION_ONLY, duration, SINTER_EVENTS, useDepth, UNPREFIXED, DURATION, callerEmit, FALSY_PROP, CONST_PROP, mergeText, binding, nestedSchema, FORM_CONTROLS, type Compiler, type Ctx, type RowInfo, type Use, type Site } from './compile.js';
 import { apiTarget, metaBindable, forTemplate, selection, attrBinding, hrefBinding, objectBinding, model, action } from './bindings.js';
+import { markAxisLink, resource, sync, fileUses } from './declarations.js';
 
 export function declare(cx: Compiler, parent: P5Parent, inTemplate = false, inRow = false) {
   for (const child of parent.childNodes) {
@@ -272,7 +273,7 @@ export function element(cx: Compiler, el: P5Element, ctx: Ctx, index: number, pr
   if (cx.keepsAttrs && ctx.tid >= 0 && el.attrs.some((a) => a.name.startsWith('data-sn-'))) cx.snAttrs.set(el, el.attrs.map((a) => ({ ...a })));
   // a link the build can see: same-page links (query-links.ts) are decided once the page is read
   if ((el.tagName === 'a' || el.tagName === 'area') && attr(el, 'href') != null) cx.hrefs.push({ el, prefixes: [{ s: attr(el, 'href')!.trim(), whole: true }], literal: true });
-  if ((el.tagName === 'a' || el.tagName === 'area') && cx.opts.axisLists?.length) cx.markAxisLink(el);
+  if ((el.tagName === 'a' || el.tagName === 'area') && cx.opts.axisLists?.length) markAxisLink(cx, el);
   // a row of an unrolled loop: its item and index, as derived names over the constant list, on the
   // scope of the loop's writer (before a component's root takes its props from this scope). The
   // component's own loop: before its slot content or fill switches to its caller's scope (which
@@ -355,8 +356,8 @@ export function element(cx: Compiler, el: P5Element, ctx: Ctx, index: number, pr
   if (use && !use.layout) ctx = { ...ctx, scope: use.head ? headMarkup(cx, use, base) : componentScope(cx, use, ctx.scope) };
   if (dflt && own) fillScope(cx, dflt, ctx.scope, null, instOf(cx, el));
   switch (el.tagName) {
-    case 'sn-resource': cx.resource(el, ctx); return null;
-    case 'sn-sync': cx.sync(el, ctx); return null;
+    case 'sn-resource': resource(cx, el, ctx); return null;
+    case 'sn-sync': sync(cx, el, ctx); return null;
     case 'sn-event': report(cx, el, null, 'SN102', '`<sn-event>` must be a child of `<sn-sync>`', 0); cx.remove.push(el); return null;
   }
   if (el.tagName.startsWith('sn-')) {
@@ -1228,7 +1229,7 @@ export function resolveSources(cx: Compiler) {
       continue;
     }
     for (const n of names) { const info = cx.page.resources.get(n); if (info) info.used = true; }
-    cx.fileUses({ el: c.el, attr: c.attr, at: c.shift + c.offset, fn: c.fn, names });
+    fileUses(cx, { el: c.el, attr: c.attr, at: c.shift + c.offset, fn: c.fn, names });
     resolved.set(JSON.stringify(c.src), names);
   }
   // write-through: nested targets in a list of their own (`nt`), which the nested module applies
