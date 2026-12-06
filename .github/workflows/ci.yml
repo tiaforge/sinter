@@ -86,6 +86,44 @@ jobs:
           console.log(`link audit: ${l.length} compiles, ${l.filter((x) => x.linked).length} linked ${l.reduce((a, x) => a + x.linked, 0)} definitions, ${l.filter((x) => x.refused.length).length} refused one`);
           for (const r of new Set(l.flatMap((x) => x.refused))) console.log("  refused:", r)' "$RUNNER_TEMP/link-audit.jsonl"
 
+  # B1, the second pass taken from the first pass's walk (docs/proposals/redesign-notes/stage5-b1.md): every compile in
+  # the suite that takes it is compiled the old way too, and must be the same up to numbering (SN_FROM_WALK_AUDIT); one
+  # that does not take it, the same byte for byte. The summary says how many second passes took it, and why the others
+  # did not
+  from-walk-audit:
+    runs-on: ubuntu-latest
+    # Playwright's image, as the test job's
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble
+      options: --ipc=host
+    env:
+      HOME: /root
+      # in the image, localhost is ::1 first: a dev server would listen there while fetch() connects to 127.0.0.1
+      NODE_OPTIONS: --dns-result-order=ipv4first
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      # the image has them (see the test job)
+      - run: npx playwright install chromium firefox webkit
+      # (a page B1 takes compiles twice more: the largest pages' tests need longer than the default 5 s)
+      - run: npm test -- --testTimeout=60000
+        env:
+          SN_FROM_WALK_AUDIT: '1'
+          SN_FROM_WALK_STATS: ${{ runner.temp }}/from-walk.tsv
+      - if: always()
+        run: >-
+          node -e 'const l = require("fs").readFileSync(process.argv[1], "utf8").trim().split("\n").filter(Boolean).map((x) => x.split("\t")[0]);
+          const why = new Map(); for (const x of l) if (x !== "taken") why.set(x, (why.get(x) ?? 0) + 1);
+          console.log(`from-walk audit: ${l.length} second passes, ${l.filter((x) => x === "taken").length} taken from the walk and checked`);
+          for (const [x, n] of [...why].sort((a, b) => b[1] - a[1])) console.log(`  not taken (${n}): ${x}`)' "$RUNNER_TEMP/from-walk.tsv"
+
   # the Rust middleware that fills embedded data (packages/sinter-axum)
   sinter-axum:
     runs-on: ubuntu-latest
