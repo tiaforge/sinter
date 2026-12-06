@@ -148,6 +148,18 @@ describe('the second pass from the first pass\'s walk', () => {
     expect(r2.on.html).toBe(r2.off.html);
   });
 
+  test('an image in a decided branch that only its expansion makes (a component chosen by a constant): compiled again', () => {
+    // (its markup as recorded holds no image: the second pass's expansion puts the chosen component in, and its image
+    // pipeline reads the image there; the route runs that pipeline over rendered rows only)
+    C['x-pic'] = '<template data-sn-props="{ v: string }"><figure><img src="/a.jpg" alt="p"><figcaption data-sn-text="v"></figcaption></figure></template>';
+    try {
+      const host = { info: () => ({ width: 800, height: 600, format: 'jpeg' }), url: (v: { width: number }) => `/i-${v.width}.jpg`, stylesheet: '/@img/i.css' };
+      const r = both(page('<sn-resource name="post" src="file:/content/post.json"></sn-resource><div data-sn-state="{ n: 0 }"><button data-sn-on-click="n++" data-sn-text="n"></button><template data-sn-if="!post.draft"><section><template data-sn-for="t in post.tags"><sn-component use="{ a: \'x-strong\', b: \'x-pic\' }[t]" data-sn-with="{ v: t }"></sn-component></template></section></template></div>'), { images: host } as unknown as Partial<CompileOptions>);
+      expect(r.off.html).toContain('srcset="/i-480.jpg 480w');
+      expect(r).toMatchObject({ taken: 0, why: ['an image in a decided branch'] });
+    } finally { delete C['x-pic']; }
+  });
+
   test('an embedded resource\'s id before rendered rows: numbered where its element stood', () => {
     const r = both('<!doctype html><html lang="en"><head><title>t</title></head><body><sn-resource name="cart" src="/api/cart"></sn-resource><script type="application/json" data-sn-resource="cart">{"n":1}</script><ul><template data-sn-for="x in [1, 2]"><li data-sn-text="x"></li></template></ul><p data-sn-text="cart.n"></p></body></html>');
     expect(r).toMatchObject({ taken: 1, why: [] });

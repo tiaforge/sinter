@@ -607,6 +607,9 @@ export function fromWalkIn(cx: Compiler, next: CompileOptions, dry: boolean): { 
     if (d.rows) for (const n of placed) splicedRows.add(n);
     if (d.rows && next.constants?.size) prefoldRows(cx, placed, next.constants as Map<string, ConstantWrite[]>, prefolded);
     if (d.rows && cx.opts.images && imgs(placed)) { const why = imagesInRows(cx, placed, d.rows); if (why) return no(`an image in rendered rows: ${why}`, true); }
+    // (an image the branch's expansion made, which its markup as recorded did not hold: a choice or a loop over constants
+    // in it, a markdown document's; the second pass's image pipeline reads it, and the route runs that only over rows)
+    if (!d.rows && !d.stay && cx.opts.images && imgs(placed)) return no('an image in a decided branch', true);
     // the range the branch's markup is in now (a text that met another is in that one; the parent's other texts may
     // meet too, where what the first walk took out stood)
     // (an embedded resource's element that stood right before the template: before what took its place)
