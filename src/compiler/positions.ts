@@ -9,6 +9,7 @@ import type { Scope, ExprOptions } from './expr.js';
 import { RESPONSE_PATH } from './apis.js';
 import type { IR } from '../ir.js';
 import { itemCursor, OWN_SCRIPTS, USER_EVENTS, type Compiler, type Origin, type PageSpec } from './compile.js';
+import { expr, typeLast } from './walk.js';
 
 export function tag(cx: Compiler, node: P5Node | P5Parent, origin: Origin) {
   cx.origins.set(node, origin);
@@ -101,8 +102,8 @@ export function callExpr(cx: Compiler, el: P5Element, attrName: string, scope: S
     return null;
   }
   const open = text.indexOf('(', callee.end);
-  const r = cx.expr(el, attrName, scope, { mode: 'value', ...(magic ? { magic } : {}) }, `[${text.slice(open + 1, ast.end - 1)}]`, open);
-  if (cx.checking) cx.typeLast({ returns: { kind: 'call', name, args: true } });
+  const r = expr(cx, el, attrName, scope, { mode: 'value', ...(magic ? { magic } : {}) }, `[${text.slice(open + 1, ast.end - 1)}]`, open);
+  if (cx.checking) typeLast(cx, { returns: { kind: 'call', name, args: true } });
   if (deps) for (const d of r.deps) deps.add(d);
   if (!r.ok) return null;
   cx.calls.add(name);

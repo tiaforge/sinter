@@ -16,6 +16,7 @@ import { isContentSource, isFileSource } from './files.js';
 import { HEAD_ELEMENTS, STRUCTURAL } from './head.js';
 import { RETIRED, parsedDocument, landingOf, TAG_ONLY_HINT, mayBeEmpty, realNode, constantProps, plainRoot, parsedText, onceKey, mergeText, exclusive, propsDecl, type Compiler, type Use, type ChoiceGroup, type RootShape, type ComponentFile, type Placement, type FillChain, type DefaultShape } from './compile.js';
 import { fileGraph } from './instances.js';
+import { foldIn } from './walk.js';
 
 /** where the app's layouts are */
 export function layoutDir(cx: Compiler): string {
@@ -604,7 +605,7 @@ export function expandUse(cx: Compiler, host: P5Element, def: ComponentFile, cha
   // a root that is not one plain element: decided now where a constant prop decides its condition
   const plainTop = () => { const r = content.childNodes.filter(realNode); return r.length === 1 && isElement(r[0]!) && plainRoot(r[0], cx) ? r[0] : null; };
   const folds = !plainTop();
-  if (folds) cx.foldIn(content, constantProps(attr(host, 'data-sn-with'), props), use);
+  if (folds) foldIn(cx, content, constantProps(attr(host, 'data-sn-with'), props), use);
   // decided to render nothing for this use: the tag goes, with nothing in its place
   if (folds && !content.childNodes.some(realNode)) {
     for (const u of [use, ...(cx.passOn.get(host) ?? [])]) emptyRootAttrs(cx, u, name);
@@ -873,7 +874,7 @@ export function expandHead(cx: Compiler, host: P5Element, def: ComponentFile, te
   }
   fillSlots(cx, use, fragment);
   // a prop the use gives as a constant decides a `data-sn-if` on it now, before its elements join the head
-  cx.foldIn(fragment, constantProps(attr(host, 'data-sn-with'), props), use);
+  foldIn(cx, fragment, constantProps(attr(host, 'data-sn-with'), props), use);
   expandComponents(cx, fragment, [...chain, name], true);
   const nodes = [...fragment.childNodes];
   for (const n of nodes) {

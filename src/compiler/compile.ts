@@ -17,13 +17,12 @@ import * as parse5 from 'parse5';
 import { freeRefs, parseExpression } from './parse.js';
 import type { DefaultTreeAdapterMap } from 'parse5';
 import { type Code, type Diagnostic, didYouMean, suggest } from './diagnostics.js';
-import { type AliasSite, aliasNote, analyze, applyEdits, HELPER_MARK, elementPieces, foldsInto, nsLocal, refNames, STORE_FNS, throughField, wild, type ComponentScope, type ExprOptions, type ExprResult, type LetEntry, type LoopEntry, type PageInfo, type Read, type ResourceInfo, type Scope } from './expr.js';
-import { DOM_EVENTS, type InlineScript, isArrayType, LIBRARY_LAYER, rootCss, type Member } from './components.js';
+import { type AliasSite, analyze, elementPieces, foldsInto, nsLocal, STORE_FNS, type ComponentScope, type ExprOptions, type ExprResult, type LetEntry, type LoopEntry, type PageInfo, type Read, type Scope } from './expr.js';
+import { type InlineScript, isArrayType, LIBRARY_LAYER, rootCss, type Member } from './components.js';
 import type { Node } from 'acorn';
 import type * as acorn from 'acorn';
-import { COMPLEXITY_DEFAULTS, COMPLEXITY_LIMITS, measure } from './complexity.js';
-import { ATTRIBUTES, CHAR_KEYS, ELEMENTS, KEY_ALIASES, LOOSE_SHIFT, MODIFIERS, NAMED_KEYS } from './vocabulary.js';
-import { checkExprAt, checkRaw, checkUnitWithParts, type CheckExpr, type CheckFrame, type CheckLoc, type CheckPartRef, type CheckResource, type CheckUnit, type TypeRef } from './check-unit.js';
+import { ATTRIBUTES, ELEMENTS } from './vocabulary.js';
+import { checkUnitWithParts, type CheckFrame, type CheckPartRef, type CheckResource, type CheckUnit, type TypeRef } from './check-unit.js';
 import { apiOf, shapeTemplate, signInWire, type ApiDef, type OperationShape } from './apis.js';
 import { foldReason } from '../fold-check.js';
 import { BUILD_TIME_ATTRS, buildTimeAttrProblem, FILE_ATTRS, FILE_ENTRY, fileAttrProblem, fileEntry, filePath, fileValue, isContentSource, isFileSource, isGlob, PAGE_ENTRY, scriptJson, setPath, sortList } from './files.js';
@@ -33,7 +32,7 @@ import { $k, schemesOf } from '../runtime/security.js';
 import { $href, $hq, $hv } from '../runtime/url.js';
 import { firstParams, pageParams } from '../runtime/pages.js';
 import { eachPath } from '../paths.js';
-import { inLanguage, inPoint, prefixPaths } from '../locales.js';
+import { inLanguage, inPoint } from '../locales.js';
 
 /** the built-in messages' module, and a content namespace's (as compiler/index.ts names them) */
 const isContentNsModule = (m: string) => m.startsWith('sinter:content/');
@@ -41,20 +40,21 @@ import { pagePaths } from '../page-paths.js';
 import { bytes, date, isCalendarDate, number } from '../runtime/helpers.js';
 import { config } from '../runtime/config.js';
 import { proc } from './proc.js';
-import { isElement, attr, findHead, setAttr, detach, findBody, KEPT_ATTRS, hasSnDeep, stripSn, readsFormError, hasBase, type P5Element, type P5Node, type P5Template, type P5Parent } from './dom.js';
+import { isElement, attr, findHead, setAttr, detach, findBody, KEPT_ATTRS, hasBase, type P5Element, type P5Node, type P5Template, type P5Parent } from './dom.js';
 import { basename, dirname, resolvePath, normalize } from './file-paths.js';
-import { preconnects, localSignIn, requestUrl, preloads, fixedRequest, hrefCode, urlCode } from './url-code.js';
-import { condOf, fieldsOnly, failsFirst, mentions, entryValue, hrefPrefixes, localImages, literalPrefix, stateKeys, reads, literalLang, samePage, type HrefPrefix } from './expr-queries.js';
+import { preconnects, localSignIn, requestUrl, preloads, fixedRequest, hrefCode } from './url-code.js';
+import { condOf, fieldsOnly, failsFirst, mentions, entryValue, hrefPrefixes, localImages, literalPrefix, reads, literalLang, samePage, type HrefPrefix } from './expr-queries.js';
 import { readsParam, URL_READ, memberNames, namesIn, stateReaders, caseCode, bodyOf, makeCode, findCode } from './code-text.js';
 import { DEEP_FROZEN, jsLiteral, pickFields, frozenData, plainData, frozenCopy, cloneArg, deepFreeze, frozenPlain } from './plain-data.js';
-import { writeFirstPaint, FOLDED, StyleWrites, FAIL, styleBatchOn, firstPaintValue, paintable, inElseIfChain, type ConstantWrite, type Kind } from './first-paint.js';
+import { writeFirstPaint, FOLDED, StyleWrites, FAIL, styleBatchOn, firstPaintValue, paintable, type ConstantWrite, type Kind } from './first-paint.js';
 import { UNDEFINED, rowLayout, paintsOf, describeValue, sameValue, rowFnStat, ROW_PARTS, rowProgram, PURE_NAMES, type RowRec, type RowLayout, type RowFns } from './row-program.js';
-import type { CompileLibrary, CompiledParts, CompileOptions, PageHead, RuntimeReason, EmbedSlot, EarlyParts, PrefetchParts, FoldArg, FnSource, SourcePos, FnSources } from './types.js';
+import type { CompileLibrary, CompiledParts, CompileOptions, PageHead, RuntimeReason, EmbedSlot, EarlyParts, PrefetchParts, FoldArg } from './types.js';
 import { passAuditing, renderOn, imageConstants, rowFnOn, unitShift, UNIT_SHARED } from './passes.js';
-import { report, tag, swapScripts, loadEffects, lineColOf, pageSpec, valueOffset, reporter, callExpr } from './positions.js';
+import { report, tag, swapScripts, loadEffects, lineColOf, pageSpec, valueOffset, callExpr } from './positions.js';
 import { componentFile, rootRel } from './component-files.js';
-import { isLayoutFile, mergeLayout, expandComponents, emptyStates, strayAndRepeated, accessible, canonical, checkHead, coexistingIds, componentIds, duplicateIds, rootMarked, emptyCondition, fillStays, expandUse } from './expand.js';
-import { slotsPlaced, finishTreeFills, defRootBindings, finishChoices, touchMark, fillScope, instOf, fillAt, markupOf, headMarkup, recursionPoint, textNode, runtimePlacement, componentScope, stateOf, touchEl } from './instances.js';
+import { isLayoutFile, mergeLayout, expandComponents, emptyStates, strayAndRepeated, accessible, canonical, checkHead, coexistingIds, componentIds, duplicateIds, rootMarked, fillStays, expandUse } from './expand.js';
+import { slotsPlaced, finishTreeFills, defRootBindings, finishChoices, touchMark, touchEl } from './instances.js';
+import { pathPatterns, declare, newTemplate, walkChildren, resolveSources, runTargets, runCycles, devBinding, sourcesOf, urlFn, repeatCalls, expr, typeLast, guarded, devAt, checkExpr, recordExpr, locOf, checkNames, devAtOf, inline } from './walk.js';
 
 /** the compiler's IR holds paths as strings (the page module's holds node ids) */
 const strs = (x: PathRef[] | undefined) => (x ?? []) as string[];
@@ -70,17 +70,17 @@ const FORMATTERS = new Set([...EARLY_FORMATTERS, 'relative']);
 
 const ATTRS = ATTRIBUTES.map((a) => a.name);
 /** the `data-sn-` attributes `element` knows (the names `declaration()` gives `data-sn-props` for the compiler; the old names are reported there) */
-const KNOWN_SN = new Set<string>([...ATTRS.map((a) => `data-sn-${a}`), 'data-sn-component', 'data-sn-head', 'data-sn-layout']);
+export const KNOWN_SN = new Set<string>([...ATTRS.map((a) => `data-sn-${a}`), 'data-sn-component', 'data-sn-head', 'data-sn-layout']);
 /** `data-sn-${n}`, made once for each name an element's attributes are asked about (`get`, `has`) */
 const SN_NAMES = new Map<string, string>();
-const snName = (n: string): string => { let x = SN_NAMES.get(n); if (x === undefined) SN_NAMES.set(n, x = `data-sn-${n}`); return x; };
+export const snName = (n: string): string => { let x = SN_NAMES.get(n); if (x === undefined) SN_NAMES.set(n, x = `data-sn-${n}`); return x; };
 /** the names in what a decided branch or an empty list took out of the page (`foldedText`): a text once, however many rows wrote it */
 function foldedNames(texts: readonly string[]): Set<string> {
   const out = new Set<string>();
   for (const t of new Set(texts)) for (const m of t.match(/[A-Za-z_$][\w$]*/g) ?? []) out.add(m);
   return out;
 }
-const METHODS = ['post', 'put', 'patch', 'delete'] as const;
+export const METHODS = ['post', 'put', 'patch', 'delete'] as const;
 /** attributes that are gone or renamed (docs/proposals/vocabulary.md): what to write instead. Removed at 1.0, as SN316 was */
 export const RETIRED: Record<string, string> = {
   'data-sn-data': 'is renamed to `data-sn-resource`, which names the resource the embedded JSON is for: `<script type="application/json" data-sn-resource="people">`',
@@ -99,11 +99,11 @@ export const useDepth = (u: { chain: string[] }) => u.chain.filter((c) => c !== 
  * a `change` emitted by markup at this use's depth or outside it (`emitAt`): the caller's, not this component's. A
  * handler on its tag, or the caller's slot content placed inside it (passed on through other slots, too)
  */
-const callerEmit = (depth: number) => `e.snAt <= ${depth}`;
+export const callerEmit = (depth: number) => `e.snAt <= ${depth}`;
 /** `<sn-resource items>` (docs/proposals/vocabulary.md, step 20): reported on every kind of resource (fetched, `file:`, `content:`) */
 const ITEMS_RENAMED = '`items` is renamed to `select`: the path in the response where the data is, a list or one object: `<sn-resource name="people" src="/api/people" select="people" key="id">`';
 /** an action's expressions evaluated when it triggers, so they see `$event` */
-const TRIGGER_TIME = new Set(['data-sn-post', 'data-sn-put', 'data-sn-patch', 'data-sn-delete', 'data-sn-call', 'data-sn-body', 'data-sn-confirm', 'data-sn-optimistic', 'data-sn-when']);
+export const TRIGGER_TIME = new Set(['data-sn-post', 'data-sn-put', 'data-sn-patch', 'data-sn-delete', 'data-sn-call', 'data-sn-body', 'data-sn-confirm', 'data-sn-optimistic', 'data-sn-when']);
 /** attributes sinter writes on the page for CSS to style (docs/attributes.md), never written in markup */
 export const SET_BY_SINTER: Record<string, string> = {
   'data-sn-marked': 'on the option a `data-sn-options` list marks',
@@ -119,7 +119,7 @@ export function duration(v: string, bare: 'ms' | null): number | null {
   if (!m || (!m[2] && bare !== 'ms')) return null;
   return Number(m[1]) * { ms: 1, s: 1e3, m: 6e4, h: 36e5, d: 864e5 }[(m[2] ?? 'ms') as 'ms'];
 }
-const DURATION = 'a duration such as `300ms`, `2s`, `10m`, `2h` or `1d`';
+export const DURATION = 'a duration such as `300ms`, `2s`, `10m`, `2h` or `1d`';
 /** an old cursor (`{uid}`, `{ before: id }`, its fields bare) as the cursor of `$item`: `{ uid: $item.uid }` */
 export function itemCursor(text: string): string {
   let ast: acorn.Expression;
@@ -135,16 +135,16 @@ export function itemCursor(text: string): string {
   for (const [a, b, t] of edits.sort((x, y) => y[0] - x[0])) out = out.slice(0, a) + t + out.slice(b);
   return out;
 }
-const ACTION_ONLY = ['when', 'body', 'trigger', 'debounce', 'concurrency', 'optimistic', 'then', 'catch', 'confirm', 'encoding', 'write-through', 'retry'];
-const UNSAFE_ELEMENTS = new Set(['script', 'style', 'iframe', 'object', 'embed', 'base', 'meta', 'link', 'animate', 'set', 'animatemotion', 'animatetransform']);
-const FORM_CONTROLS = new Set(['input', 'select', 'textarea']);
+export const ACTION_ONLY = ['when', 'body', 'trigger', 'debounce', 'concurrency', 'optimistic', 'then', 'catch', 'confirm', 'encoding', 'write-through', 'retry'];
+export const UNSAFE_ELEMENTS = new Set(['script', 'style', 'iframe', 'object', 'embed', 'base', 'meta', 'link', 'animate', 'set', 'animatemotion', 'animatetransform']);
+export const FORM_CONTROLS = new Set(['input', 'select', 'textarea']);
 // a build-time source's own attributes (`fields`, `drafts`: BUILD_TIME_ATTRS) are SN332 on a fetched resource
 const RESOURCE_ATTRS = ELEMENTS.find((e) => e.name === 'sn-resource')!.attrs;
 /** the attributes `paginate` replaced (docs/proposals/vocabulary.md): reported with the object they become */
 const PAGINATE_OLD = ['page-size', 'size-param', 'cursor', 'direction-param', 'direction-values', 'page-param', 'offset-param', 'page-model'];
 const EVENT_ATTRS = ELEMENTS.find((e) => e.name === 'sn-event')!.attrs;
-const IDENT = /^[A-Za-z_][\w]*$/;
-const BAD_PARAM = /^(constructor|__proto__|prototype)$/;
+export const IDENT = /^[A-Za-z_][\w]*$/;
+export const BAD_PARAM = /^(constructor|__proto__|prototype)$/;
 const SECRET_AUTOCOMPLETE = /^(cc-|one-time-code$|current-password$|new-password$)/;
 
 /** `use`: the uses this markup is in, by their tags' places (`file:offset<…`): two uses on one line differ; `usedAt`: in a library's file, where the app uses it */
@@ -177,7 +177,7 @@ export function dataKey(v: unknown): string {
 export const LAYERS_SHEET = 'sn-layers';
 
 /** A row of an unrolled loop (the second pass): its template, item and index, and `inst`, the instance path of what is in it; `up`: the row it is the top of, when the loop is itself a row's top element */
-type RowInfo = { tpl: P5Element; item: string; index: string | null; list: string; offset: number; k: number; value: unknown; inst: string; up?: RowInfo };
+export type RowInfo = { tpl: P5Element; item: string; index: string | null; list: string; offset: number; k: number; value: unknown; inst: string; up?: RowInfo };
 
 /** One use of a component: its tag in the caller's markup (`host`), replaced by the component's root. */
 export interface Use {
@@ -376,13 +376,13 @@ export function onceKey(el: P5Element): { id: string; label: string } | null {
 }
 
 /** the events the runtime itself sends, which bubble up the page */
-const SINTER_EVENTS = ['sn-error', 'sn-dismiss', 'sn-navigate'];
+export const SINTER_EVENTS = ['sn-error', 'sn-dismiss', 'sn-navigate'];
 /** sinter's own events before they took the `sn-` prefix, as every one of them has now */
-const UNPREFIXED: Record<string, string> = { navigate: 'sn-navigate', dismiss: 'sn-dismiss' };
+export const UNPREFIXED: Record<string, string> = { navigate: 'sn-navigate', dismiss: 'sn-dismiss' };
 
 /** a prop's value that is a build-time constant, and those of them that are falsy */
-const CONST_PROP = /^(true|false|null|undefined|-?\d+(\.\d+)?|'[^'\\]*'|"[^"\\]*")$/;
-const FALSY_PROP = ['false', 'null', 'undefined', '0', "''", '""'];
+export const CONST_PROP = /^(true|false|null|undefined|-?\d+(\.\d+)?|'[^'\\]*'|"[^"\\]*")$/;
+export const FALSY_PROP = ['false', 'null', 'undefined', '0', "''", '""'];
 
 /** The query parameters `paginate` adds to a request, by mode (`runtime/pages.ts`), and the cursor's fields. */
 /** `paginate`, read (`pageSpec`): the cursor and the model with where they are written in the attribute */
@@ -695,13 +695,13 @@ export class Compiler {
   /** where each function in `fns` was first written: the expression that compiled to it, else the element being compiled */
   readonly fnAt: Array<Site | null> = [];
   /** the paths each expression changes as a whole (`page.mutated`, by where it was written) */
-  private readonly mutatedAt = new WeakMap<P5Element, Map<string | null, Set<string>>>();
+  readonly mutatedAt: WeakMap<P5Element, Map<string | null, Set<string>>> = new WeakMap();
   /** the element or expression being compiled: the site of functions the compiler writes itself */
-  private at: Site | null = null;
+  at: Site | null = null;
   /** each compiled expression's site, by its code: a function made from it maps to where it was written */
-  private readonly codeAt = new Map<string, Site>();
+  readonly codeAt = new Map<string, Site>();
   /** dev builds: the site of each function's latest `fn()` call (identical code, one entry: this use's own place) */
-  private readonly callAt = new Map<number, Site | null>();
+  readonly callAt = new Map<number, Site | null>();
   /** each `data-sn-for` template's site, by template id: its row lookups map there */
   readonly templateAt = new Map<number, Site>();
   /** each state's `data-sn-state` and the site of each field, by state id: the early module's state functions */
@@ -710,7 +710,7 @@ export class Compiler {
   readonly stateAt = new Map<number, { site: Site; fields: Map<string, Site> }>();
   readonly origins = new WeakMap<object, Origin>();
   /** template nodes and their elements (in template content), for constants written into templates */
-  private readonly tplEls = new Map<NodeDef, P5Element>();
+  readonly tplEls: Map<NodeDef, P5Element> = new Map();
   /** a text node in a template: the node its path points at (its marking element, or its empty comment), so `anchors()` counts the path again */
   readonly textAt: Map<NodeDef, P5Node> = new Map();
   /** text nodes (`<template data-sn-text>`): the node that marks each, for the dry run of constant rows (never painted: the text stays a binding) */
@@ -732,7 +732,7 @@ export class Compiler {
   /** the second pass: the top-level elements of each unrolled row, with what their item and index are */
   readonly rowOf: WeakMap<P5Element, RowInfo> = new WeakMap();
   /** the second pass: unrolled loops whose list has been compiled (once, for its diagnostics) */
-  private readonly listCompiled = new WeakSet<P5Element>();
+  readonly listCompiled: WeakSet<P5Element> = new WeakSet();
   /** each recursion point and `<sn-component use>`: the components it is in and its nearest root, for expanding it as a use (`inlineInstance`) */
   readonly pointCtx: WeakMap<P5Element, { ch: string[]; en: Use | null }> = new WeakMap();
   /** the second pass: the top nodes of an expanded instance (a recursion point, a choice's case), with the instance path of what is in it */
@@ -804,7 +804,7 @@ export class Compiler {
   // (per instance too: the copies of an unrolled row share a component tag's fill, found through its use's host)
   readonly fillScopes = new WeakMap<FillChain, Map<string, { at: Scope; fill: Scope }>>();
   /** a fill that took the place of slot content it was written in (a row, a branch): the slot of that content */
-  private readonly writtenIn = new WeakMap<P5Node, Use>();
+  readonly writtenIn: WeakMap<P5Node, Use> = new WeakMap();
   /** the elements of a tree placement's case template: an instance of their own for `instOf` (first pass) */
   readonly caseInst: WeakMap<P5Element, string> = new WeakMap();
   /** a fill chain `cloneTree` copied, and the chain it was copied from */
@@ -822,11 +822,11 @@ export class Compiler {
   /** `data-sn-preload`: the lazy packages the build preloads with the page */
   readonly preloads = new Set<string>();
   /** `merge()`/`remove()` sources: what handlers assign to state paths and components emit, by reference (`@$s3.sel`, `@ev:2:select`) */
-  private readonly srcOf = new Map<string, Set<string>>();
+  readonly srcOf = new Map<string, Set<string>>();
   /** calls whose sources hold references, resolved after the walk */
   /** write-through targets whose row's source is a reference: added once it is resolved */
-  private readonly pendingTargets: Array<{ ap: () => ApplyDef | null; rd: Read; ref: string }> = [];
-  private readonly srcCalls: Array<{ el: P5Element; attr: string; shift: number; fn: string; offset: number; src: string[]; text: string }> = [];
+  readonly pendingTargets: Array<{ ap: () => ApplyDef | null; rd: Read; ref: string }> = [];
+  readonly srcCalls: Array<{ el: P5Element; attr: string; shift: number; fn: string; offset: number; src: string[]; text: string }> = [];
   useIds = 0;
   /** components used inside themselves: their tags (recursion points), and the definition each compiles to */
   readonly points: WeakMap<P5Element, string> = new WeakMap();
@@ -949,9 +949,9 @@ export class Compiler {
   /** `sinter check`: the condition a branch is checked under, when it is not its own `data-sn-if` (the `data-sn-else` of a choice); and each `if` binding's, for its `data-sn-else` */
   readonly branchGuard = new WeakMap<object, string>();
   /** an `if` binding's chain so far (its own condition, and each else-if's before it): an else-if after it is shown where none holds */
-  private readonly chainOf = new WeakMap<Binding, { inner: string; deps: string[]; src: string; elseIf: boolean }>();
+  readonly chainOf = new WeakMap<Binding, { inner: string; deps: string[]; src: string; elseIf: boolean }>();
   /** the templates of a chain with an else-if (`inElseIfChain`): not decided at build time */
-  private readonly chainEls = new WeakSet<P5Element>();
+  readonly chainEls: WeakSet<P5Element> = new WeakSet();
   /** a list's empty state (`emptyStates`): the `data-sn-else` after a `data-sn-for`, now a `data-sn-if`, and the list it is about */
   /** the second pass: the expressions of the branches it decided and the lists it unrolled to no rows, which read what they name (SN501) */
   private readonly foldedText: string[] = [];
@@ -981,7 +981,7 @@ export class Compiler {
   readonly permanentEls: P5Element[] = [];
   readonly permanentNames: string[] = [];
   /** how many kept elements the walk is inside (a kept element in another is SN346) */
-  private keptDepth = 0;
+  keptDepth = 0;
   /** with swaps on, whether `n` is a kept element or inside one */
   inKept(n: P5Node): boolean {
     return this.keptOf(n) !== undefined;
@@ -992,11 +992,11 @@ export class Compiler {
     for (let p: P5Node | null = n; p; p = (p as P5Element).parentNode as P5Node | null) if (this.permanentEls.includes(p as P5Element)) return this.permanentNames[this.permanentEls.indexOf(p as P5Element)];
   }
   /** each kept element's next id once its walk is done (its placeholders are numbered after the walk, in its range) */
-  private readonly keptNext = new Map<string, number>();
+  readonly keptNext = new Map<string, number>();
   /** the kept elements that bind (their ids from their range), and where each kept element was written */
   readonly keptBound = new Set<string>();
   readonly keptSource = new Map<string, string>();
-  private readonly keptSlot = new Set<string>();
+  readonly keptSlot = new Set<string>();
   /** `data-sn-path` patterns (for `$url` in the early file's requests) */
   pathList: string[] = [];
   /** `$s<sid>.<name>` paths a persisted model writes at mount */
@@ -1116,17 +1116,17 @@ export class Compiler {
   /** the candidates of a choice (by its first candidate's tag) whose tags were reported on: such a case it renders outside rows is not rendered (`rowRenderer`) */
   readonly choiceDiags: WeakMap<P5Element, Set<string>> = new WeakMap();
   /** a `data-sn-if` or `data-sn-for` template's attribute as written, before the walk strips it (`rowRenderer`: what the second pass folds) */
-  private readonly snSource = new WeakMap<P5Element, string>();
+  readonly snSource: WeakMap<P5Element, string> = new WeakMap();
   /**
    * The first pass, rows rendered (`rowRenderer`): a template element's attributes as the walk met them, before it
    * stripped what it compiled: what the second pass's minifier and layout read on that element in an unrolled row
    * before its bindings are painted (`RenderedRows.shown`)
    */
-  private readonly snAttrs = new WeakMap<P5Element, P5Element['attrs']>();
+  readonly snAttrs: WeakMap<P5Element, P5Element['attrs']> = new WeakMap();
   /** whether the walk records `snAttrs` (the first pass, rows rendered) */
-  private keepsAttrs = false;
+  keepsAttrs = false;
   /** the second pass: the top elements of rendered rows (`RenderedRows`), the first of each block with what the walk does for it */
-  private readonly renderedAt = new WeakMap<P5Element, { tpl: P5Element; list: string; offset: number; rows: RenderedRows } | null>();
+  readonly renderedAt: WeakMap<P5Element, { tpl: P5Element; list: string; offset: number; rows: RenderedRows } | null> = new WeakMap();
   /** the second pass: the resources the rendered rows read (`RenderedRows.reads`), read for SN501 */
   private readonly renderedReads = new Set<string>();
   /** the second pass: the rendered rows' empty texts, taken out once the markup is minified (`RenderedRows.empty`) */
@@ -1136,7 +1136,7 @@ export class Compiler {
   /** the second pass: rendered images' marks of scoped styles, written after the image pipeline (`RenderedRows.late`) */
   private readonly renderedLate: Array<[P5Element, P5Element['attrs']]> = [];
   /** the value attributes of each element, the bindings each made, and whether it was reported on (`collectConstants`) */
-  private readonly attrSources: Array<{ src: P5Element; node: NodeDef; attr: string; bindings: Binding[]; noted: boolean }> = [];
+  readonly attrSources: Array<{ src: P5Element; node: NodeDef; attr: string; bindings: Binding[]; noted: boolean }> = [];
   /** the first pass: what the second one writes before the layout (`CompileOptions.constants`), and the state fields they read */
   readonly constants = new Map<string, ConstantWrite[] | null>();
   readonly constantSites = new Set<string>();
@@ -1262,7 +1262,7 @@ export class Compiler {
     this.pagesOf(doc);
     const el = doc.childNodes.find((n): n is P5Element => isElement(n) && n.tagName === 'html');
     const off = (n: string) => !!el && attr(el, `data-sn-${n}`)?.trim() === 'off';
-    return { path: this.pathPatterns(doc), prefetchOff: off('prefetch'), swapOff: off('swap') };
+    return { path: pathPatterns(this, doc), prefetchOff: off('prefetch'), swapOff: off('swap') };
   }
 
   /** `walkPage` after `expandPage`: what the first pass decided applied, the layout, the walk */
@@ -1308,15 +1308,15 @@ export class Compiler {
     this.renderedShown.forEach(([e], i) => { e.attrs = painted[i]!; });
     // (the marks of rendered images, after the image pipeline, as the old route's walk writes them)
     for (const [e, marks] of this.renderedLate) for (const m of marks) setAttr(e, m.name, m.value);
-    this.declare(doc);
-    const paths = this.pathPatterns(doc);
+    declare(this, doc);
+    const paths = pathPatterns(this, doc);
     this.pathList = paths;
     // (the shift audit, `SN_UNITS_SHIFT_AT=walk`: the whole first pass numbered otherwise, from before its walk)
     // (`SN_UNITS_SHIFT_AT=p2`: the second pass numbered otherwise, from before its walk, which ships: the canonical
     // forms must be the same, stage5-assembly.md step 0; not in dev, which keeps every function it made, the shift's too)
     const second = !!(this.opts.decided || this.opts.unrolled || this.opts.constants);
     if (unitShift && (proc?.env.SN_UNITS_SHIFT_AT === 'walk' ? !second : proc?.env.SN_UNITS_SHIFT_AT === 'p2' && second && !this.opts.dev)) {
-      for (let i = 0; i < unitShift; i++) { this.newTemplate(); this.fn(`() => "sn-shift ${i}"`); }
+      for (let i = 0; i < unitShift; i++) { newTemplate(this); this.fn(`() => "sn-shift ${i}"`); }
       this.nextSid += unitShift;
       this.useIds += unitShift;
       this.nextId += unitShift;
@@ -1342,13 +1342,13 @@ export class Compiler {
     }
     const walking = FW_WALKING;
     FW_WALKING = this.fw;
-    try { this.walkChildren(doc, { scope: { loops: [], states: [] }, list: this.roots, tid: -1, path: [], stateIdx: -1 }); } finally { FW_WALKING = walking; }
+    try { walkChildren(this, doc, { scope: { loops: [], states: [] }, list: this.roots, tid: -1, path: [], stateIdx: -1 }); } finally { FW_WALKING = walking; }
     // (B1: the unit's entries watched in the walk only: what follows goes over every definition, `fwWatchUnit`)
     if (this.fw?.watched) for (const o of this.fw.watched.splice(0)) for (const m of ['get', 'has', 'set', 'delete', 'add']) delete (o as unknown as Record<string, unknown>)[m];
     finishTreeFills(this);
     defRootBindings(this);
     finishChoices(this);
-    this.resolveSources();
+    resolveSources(this);
     this.fileUses();
     this.applyAliases(doc);
     this.markScoped();
@@ -1370,9 +1370,9 @@ export class Compiler {
         report(this, el, 'name', 'SN501', `resource \`${info.name}\` is declared but never read`, 0);
       }
     }
-    this.runTargets();
+    runTargets(this);
     if (this.opts.swap && !this.swapOff) swapScripts(this, doc);
-    this.runCycles();
+    runCycles(this);
     // (B1: where an embedded resource's element stood, whose id is in document order: `renumberIds`)
     if (this.fw && this.embedded.size) {
       const ids = new Map([...this.embedded].flatMap(([n, id]) => { const el = this.resourceEls.get(n); return el ? [[el, id] as const] : []; }));
@@ -1475,7 +1475,7 @@ export class Compiler {
       if (g === undefined) byKey.set(key, (g = lists.push(names) - 1));
       const d = new Map<string, PathRef>();
       for (const b of st) for (const x of b.d ?? []) d.set(JSON.stringify(x), x);
-      const merged = this.binding({ k: 'style', f: this.fn(code, this.fnAt[st[0]!.f!] ?? null), g, ...(d.size ? { d: [...d.values()] } : {}), ...(st.some((b) => b.i) ? { i: 1 as const } : {}) });
+      const merged = devBinding(this, { k: 'style', f: this.fn(code, this.fnAt[st[0]!.f!] ?? null), g, ...(d.size ? { d: [...d.values()] } : {}), ...(st.some((b) => b.i) ? { i: 1 as const } : {}) });
       for (const b of st) if (--this.fnUses[b.f!]! === 0) this.fns[b.f!] = '0';
       const at = node.b.indexOf(st[0]!);
       node.b = node.b.flatMap((b, i) => (i === at ? [merged] : st.includes(b) ? [] : [b]));
@@ -1582,7 +1582,7 @@ export class Compiler {
     let early = this.opts.early ? this.earlyParts() : undefined;
     this.placeTemplates(doc, early);
     this.placeFolded(doc, early);
-    if (early && this.opts.sourcemap) early.sources = this.sourcesOf(early.fns, this.earlySites);
+    if (early && this.opts.sourcemap) early.sources = sourcesOf(this, early.fns, this.earlySites);
     // (after the passes that read one binding per property: the constants written at build time, the early file)
     const styleGroups = this.groupStyles();
     // row templates (data-sn-for) get a compiled element lookup; if/else branches render once per
@@ -1638,7 +1638,7 @@ export class Compiler {
     for (const d of [...this.resources, ...this.syncs, ...this.actions]) {
       const t = 'url' in d ? d.url : d.src;
       // a constant (`fx`, no `src`): its URL is empty, which the runtime needs to store its embedded value at all
-      if (t.length || ('fx' in d && d.fx)) d.u = this.fn(`($) => ${t.length ? this.urlFn(t) : '""'}`, null);
+      if (t.length || ('fx' in d && d.fx)) d.u = this.fn(`($) => ${t.length ? urlFn(this, t) : '""'}`, null);
     }
     this.checkListWrites();
     const builtin: string[] = [];
@@ -1681,7 +1681,7 @@ export class Compiler {
     this.fileJson(early);
     // builds: the last pass over the tables, after every pass that leaves a template or a function unused
     if (!this.opts.dev) this.compactTables(ir, early);
-    else this.repeatCalls();
+    else repeatCalls(this);
     return {
       ...(this.jsonOut.size ? { json: this.jsonOut } : {}),
       ...(this.lateDiags.length ? { lateDiagnostics: this.lateDiags } : {}),
@@ -1689,7 +1689,7 @@ export class Compiler {
       runtime, ...(isStatic ? { static: true as const } : {}), ...(isStatic && this.canonicalLink ? { canonicalOnly: true } : {}),
       ir, fns: this.fns,
       ...(this.opts.prerender ? { fixedState: this.fixedState() } : {}),
-      ...(this.opts.sourcemap ? { sources: this.sourcesOf(this.fns) } : {}),
+      ...(this.opts.sourcemap ? { sources: sourcesOf(this, this.fns) } : {}),
       features: [...(this.opts.dev ? ['dev'] : []), ...['sse', 'optimistic', 'paginate', 'persist', 'cache', 'back', 'versions', 'refresh', 'for', 'options', 'keys', 'write-through', 'fields', 'form', 'select', 'location', 'typing', 'query-links', 'navigate', 'call', 'debounce', 'confirm', 'models', 'transition', 'components', 'nested', 'lets', 'signed-in'].filter((f) => this.features.has(f))],
       helpers: { user, builtin }, namespaces, calls: [...this.calls].sort(),
       diagnostics: this.diagnostics, files: [...this.files].sort(), ...(this.fileGlobs.length ? { globs: this.fileGlobs } : {}), ...(this.pagesOut ? { pages: this.pagesOut } : {}), ...(this.axesOut.length && (this.opts.axes?.length ?? 0) < this.axisDecls.length ? { axes: this.axesOut } : {}), ...(Object.values(this.opts.contentNs ?? {}).some((x) => x.export && this.opts.perCollections?.has(x.export)) ? { contentNs: this.contentNs() } : {}),
@@ -1828,7 +1828,7 @@ export class Compiler {
     if (this.pagesDecl && this.opts.page && this.walk) {
       const html = this.pagesDecl.html, d0 = this.diagnostics.length;
       setAttr(html, 'data-sn-path', this.opts.page.path);
-      const paths = this.pathPatterns(this.walk.doc as DefaultTreeAdapterMap['document']);
+      const paths = pathPatterns(this, this.walk.doc as DefaultTreeAdapterMap['document']);
       html.attrs = html.attrs.filter((a) => a.name !== 'data-sn-path');
       if (this.diagnostics.length > d0) return false;
       this.walk.paths = paths;
@@ -1918,964 +1918,6 @@ export class Compiler {
     return { child: child as unknown as Compiler, own, shared };
   }
 
-  // ---- declarations (first pass: names only, so expressions can see every resource and dialog)
-
-  declare(parent: P5Parent, inTemplate = false, inRow = false) {
-    for (const child of parent.childNodes) {
-      if (isElement(child) && this.renderedAt.has(child)) {
-        // rows the first pass rendered: the ids their markup writes (no action: they are static), at the first
-        for (const { id, dialog, popover } of this.renderedAt.get(child)?.rows.idAttrs ?? []) {
-          if (dialog) this.page.dialogs.add(id);
-          if (popover) this.page.popovers.add(id);
-          const t = this.page.ids!.get(id) ?? { action: false, row: false, n: 0 };
-          t.n++;
-          this.page.ids!.set(id, t);
-        }
-        continue;
-      }
-      if (!isElement(child)) continue;
-      if (child.tagName === 'sn-resource') {
-        if (inTemplate) { report(this, child, null, 'SN102', '`<sn-resource>` cannot be inside a `<template>`', 0); continue; }
-        const name = attr(child, 'name');
-        if (!name || !IDENT.test(name) || name.startsWith('$')) {
-          report(this, child, 'name', 'SN401', 'resource `name` must be a valid JavaScript identifier', 0);
-          continue;
-        }
-        if (this.page.resources.has(name)) {
-          report(this, child, 'name', 'SN209', `resource \`${name}\` is declared twice`, 0);
-          continue;
-        }
-        if (STORE_FNS.includes(name)) {
-          report(this, child, 'name', 'SN209', `\`${name}\` is a store function (\`${name}()\`); a resource cannot take its name`, 0);
-          continue;
-        }
-        const key = attr(child, 'key') ?? (attr(child, 'call') == null ? this.apiTarget(child, 'src', attr(child, 'method')?.trim() === 'POST' ? 'post' : 'get')?.shape?.key : undefined);
-        const paginate = attr(child, 'paginate') != null ? pageSpec(this, child) : null;
-        const info: ResourceInfo = { name, key: key ? key.split(',').map((s) => s.trim()).filter(Boolean) : null, paginate: paginate?.mode ?? null, used: false };
-        if (paginate?.jump) info.jumps = true;
-        const rsrc = attr(child, 'src')?.trim();
-        if (rsrc && this.opts.axisUrls?.[rsrc]) info.src = rsrc;
-        this.page.resources.set(name, info);
-        this.resourceEls.set(name, child);
-        continue;
-      }
-      if (child.tagName === 'sn-event') { const fed = attr(child, 'resource'); if (fed) this.page.fed.add(fed); }
-      const id = attr(child, 'id');
-      if (id && child.tagName === 'dialog') this.page.dialogs.add(id);
-      if (id && attr(child, 'popover') != null) this.page.popovers.add(id);
-      if (id) {
-        const t = this.page.ids!.get(id) ?? { action: false, row: false, n: 0 };
-        const action = attr(child, 'data-sn-call') != null || METHODS.some((m) => attr(child, `data-sn-${m}`) != null);
-        t.n++;
-        if (action) { t.action = true; t.row ||= inRow; }
-        this.page.ids!.set(id, t);
-        if (action) this.idEls.set(id, child);
-      }
-      this.declare(child, inTemplate, inRow);
-      if (child.tagName === 'template') this.declare((child as P5Template).content, true, inRow || attr(child, 'data-sn-for') != null);
-    }
-  }
-
-  // ---- run(): targets and cycles
-
-  /**
-   * A non-form action `run()` starts gets no event: its trigger-time expressions (URL, body, call
-   * arguments, confirm) type `$event` as `RunEvent<…>`, so `sinter check` reports unguarded reads.
-   * A form is submitted (`requestSubmit()`), so its `$event` is a real `SubmitEvent`.
-   */
-  runTargets() {
-    if (!this.checking) return;
-    const ids = new Set(this.flows.flatMap((f) => f.runs.map((r) => r.id)));
-    for (const id of ids) {
-      const el = this.idEls.get(id);
-      if (!el || el.tagName === 'form') continue;
-      for (const { attr: a, i } of this.exprsOf.get(el) ?? []) {
-        if (TRIGGER_TIME.has(a) && this.checkExpr(i).event !== null) this.checkExpr(i).run = true;
-      }
-    }
-  }
-
-  /**
-   * SN509: `then`/`catch` handlers that start each other again. Nodes are
-   * action elements (by id) and resources; an edge is a `run('id')` in an action's `then`/`catch`
-   * or a resource's `then`, or a `refresh(name)` there (a load runs the resource's `then`).
-   * Each elementary cycle with at least one `run()` is reported once, at its first step.
-   */
-  runCycles() {
-    type Edge = { to: string; run: boolean; flow: Compiler['flows'][number]; offset: number };
-    const nodeOf = (el: P5Element, a: string): string | null => {
-      if (el.tagName === 'sn-resource') return a === 'then' ? `r:${attr(el, 'name')}` : null;
-      const id = attr(el, 'id');
-      return id && (a === 'data-sn-then' || a === 'data-sn-catch') && this.idEls.get(id) === el ? `#${id}` : null;
-    };
-    const edges = new Map<string, Edge[]>();
-    for (const f of this.flows) {
-      const from = nodeOf(f.el, f.attr);
-      if (!from) continue;
-      const list = edges.get(from) ?? [];
-      for (const r of f.runs) list.push({ to: `#${r.id}`, run: true, flow: f, offset: r.offset });
-      for (const r of f.refreshes) list.push({ to: `r:${r.name}`, run: false, flow: f, offset: r.offset });
-      edges.set(from, list);
-    }
-    const order = [...edges.keys()];
-    const rank = new Map(order.map((k, i) => [k, i]));
-    const where = (e: Edge) => {
-      const o = this.origins.get(e.flow.el) ?? { file: this.opts.file, src: '', chain: [] };
-      const { line } = e.flow.el.sourceCodeLocation ? lineColOf(this, o.src, valueOffset(this, e.flow.el, e.flow.attr) + e.flow.shift + e.offset) : { line: 1 };
-      const rel = o.file.startsWith(this.opts.root) ? o.file.slice(this.opts.root.length).replace(/^\//, '') : o.file;
-      return `${rel}:${line}`;
-    };
-    const label = (n: string) => (n.startsWith('#') ? `\`${n}\`` : `\`<sn-resource name="${n.slice(2)}">\``);
-    let reported = 0;
-    for (const start of order) {
-      const s = rank.get(start)!;
-      const path: Edge[] = [];
-      const onPath = new Set<string>([start]);
-      const dfs = (n: string) => {
-        for (const e of edges.get(n) ?? []) {
-          if (reported >= 20) return;
-          const r = rank.get(e.to);
-          if (r === undefined || r < s) continue;
-          path.push(e);
-          if (e.to === start) {
-            if (path.some((p) => p.run)) {
-              let from = start;
-              const steps = path.map((p) => {
-                const step = `${label(from)} \`${p.flow.attr}\` (${where(p)}) ${p.run ? 'runs' : 'refreshes'} ${p.run ? label(p.to) : `\`${p.to.slice(2)}\``}`;
-                from = p.to;
-                return step;
-              });
-              const first = path[0]!;
-              report(this, first.flow.el, first.flow.attr, 'SN509', `\`run()\` cycle: ${steps.join(', then ')}, which starts the first step again`, first.flow.shift + first.offset,
-                'each step starts the next, so the requests never stop; a step that should end needs a condition that becomes false, or one step goes. A deliberate cycle, a guarded retry, stays a warning with `strict: { allow: { SN509: \'why\' } }`', true);
-              reported++;
-            }
-          } else if (!onPath.has(e.to)) {
-            onPath.add(e.to);
-            dfs(e.to);
-            onPath.delete(e.to);
-          }
-          path.pop();
-        }
-      };
-      dfs(start);
-    }
-  }
-
-  /** `<html data-sn-path="/a /b/:id">`: the URL shapes this page is served for. */
-  pathPatterns(doc: DefaultTreeAdapterMap['document']): string[] {
-    const html = doc.childNodes.find((n) => isElement(n) && n.tagName === 'html') as P5Element | undefined;
-    const value = html && attr(html, 'data-sn-path');
-    if (value == null) return [];
-    const patterns = value.trim().split(/\s+/).filter(Boolean);
-    for (const p of patterns) {
-      const segs = p.split('/').slice(1);
-      const bad = !p.startsWith('/') || p.startsWith('//') || segs.some((s, i) =>
-        s[0] === ':' ? !IDENT.test(s.slice(1)) || BAD_PARAM.test(s.slice(1)) : (s === '' && i < segs.length - 1) || /[?#:]/.test(s));
-      if (bad) report(this, html!, 'data-sn-path', 'SN401', `\`${p}\` is not a path pattern; use literal segments and \`:name\`, e.g. \`/article/:slug\``, value.indexOf(p));
-      for (const s of segs) if (s[0] === ':') this.page.pathParams.add(s.slice(1));
-    }
-    // a page in one language: its paths under that language's prefix, after the base (`/de/article/:slug`)
-    const lp = this.opts.locale;
-    // a point's folder: its language's (`localePrefix`), then each axis's segment
-    const segs = [...(lp && lp.prefix !== false && (lp.paths?.[lp.name] ?? lp.name) ? [lp.paths?.[lp.name] ?? lp.name] : []), ...(this.opts.axes ?? []).flatMap((a) => (a.segment ? [a.segment] : []))];
-    const prefixed = segs.length ? prefixPaths(patterns, segs.join('/'), this.opts.locale?.base ?? this.opts.base) : patterns;
-    // only the URL the page has anyway: it is a directory's index without data-sn-path (docs/static-pages.md#page-urls)
-    const root = this.opts.root.replace(/[\\/]+$/, '').replace(/\\/g, '/') + '/', file = this.opts.file.replace(/\\/g, '/');
-    const rel = file.startsWith(root) ? file.slice(root.length) : null;
-    const b = (this.opts.base ?? '/').startsWith('/') ? (this.opts.base ?? '/').replace(/\/?$/, '/') : '/';
-    if (rel && /\.html?$/.test(rel) && !/(^|\/)(index|404|200)\.html?$/.test(rel) && patterns.length === 1 && patterns[0] === b + rel.replace(/\.html?$/, '/')) {
-      report(this, html!, 'data-sn-path', 'SN515', `\`data-sn-path="${patterns[0]}"\` is the URL this page has anyway, as a directory's index`, 0, 'remove it: `data-sn-path` lists the paths a page answers at besides that, such as `/article/:slug` or `/login`');
-    }
-    return prefixed;
-  }
-
-  // ---- main walk
-
-  /** `range`: only the children from `from` up to `to` (excluded), as they were when it began (`fromWalk`'s markup) */
-  walkChildren(parent: P5Parent, ctx: Ctx, range?: { from: number; to: number }) {
-    if (!range) {
-      for (const chain of this.emptyDefaults.get(parent) ?? []) fillScope(this, chain, ctx.scope, null, instOf(this, parent as P5Node));
-      emptyStates(this, parent, false);
-    }
-    let lastIf: { node: NodeDef; binding: Binding } | null = null;
-    const kids = parent.childNodes, len0 = kids.length;
-    for (let i = range?.from ?? 0; i < (range ? range.to + kids.length - len0 : kids.length); i++) {
-      const child = kids[i]!;
-      if (!isElement(child)) {
-        if (child.nodeName === '#text' && (child as DefaultTreeAdapterMap['textNode']).value.trim() === '') continue;
-        if (child.nodeName === '#comment') {
-          // the anchors of lists and branches are comments of exactly these forms: `<!--sn-->` (in a row), `<!--sn 4-->`,
-          // `<!--/sn-->`, and an empty one (a text separator); any other comment is the author's (`<!--snippet-->` too)
-          // (the compiler's own, a text node's, have no place in the source)
-          if (ANCHOR_COMMENT.test((child as DefaultTreeAdapterMap['commentNode']).data) && (child as DefaultTreeAdapterMap['commentNode']).sourceCodeLocation) {
-            report(this, child as unknown as P5Element, null, 'SN105', 'this comment is one of the forms sinter marks lists and branches with (`<!--sn-->`, `<!--sn 4-->`, `<!--/sn-->`, `<!---->`): the page would take it for one', 0, 'add a word to the comment, or remove it');
-          }
-          continue;
-        }
-        lastIf = null;
-        continue;
-      }
-      // rows the first pass rendered (`rowRenderer`): compiled there; what their walk would do is done at the first (the
-      // loop's list compiled for its diagnostics, at the first row element; the ids their bindings would have taken)
-      if (this.renderedAt.has(child)) {
-        const r = this.renderedAt.get(child);
-        if (r) {
-          if (r.rows.list && !this.listCompiled.has(r.tpl)) { this.listCompiled.add(r.tpl); this.expr(r.tpl, 'data-sn-for', ctx.scope, { mode: 'value' }, r.list, r.offset); }
-          // (what is compiled next with no site of its own is at the loop's template, where the rows were written: the
-          // old route leaves it at the last row element it compiled; without this it would stay at the element before the block)
-          this.at = { el: r.tpl, attr: null, shift: 0 };
-          this.nextId += r.rows.ids;
-          // (its links, as the walk of the rows meets them: what the build sees of where they go, where each was written)
-          for (const h of r.rows.hrefs) {
-            if (h.origin) this.origins.set(h.el, h.origin);
-            if (h.loc) h.el.sourceCodeLocation = h.loc;
-            this.hrefs.push({ el: h.el, prefixes: h.prefixes, literal: h.literal, ...(h.query ? { query: h.query, src: h.src } : {}) });
-            if (h.bound) this.boundHrefs.add(h.el);
-          }
-        }
-        lastIf = null;
-        continue;
-      }
-      const before = kids.length;
-      // a kept element's nodes are numbered in a range of their own, from its name: the same ids on every page
-      // that keeps it, so the next page's code finds them in the element the swap keeps
-      const kept = ctx.tid < 0 ? attr(child, 'data-sn-permanent')?.trim() : undefined;
-      const saved = this.nextId;
-      if (kept && /^[A-Za-z][\w-]*$/.test(kept)) this.nextId = keptBase(kept);
-      if (kept) this.keptDepth++;
-      // (B1: a page-level branch or loop, recorded for the second pass from this walk: `fromWalk`)
-      // (and a candidate of a page-level `<sn-component use>`, §22)
-      const fw = ctx.tid < 0 && (child.tagName === 'template' || this.choices.has(child)) && !this.keptDepth && this.fw ? this.fwStart(child, ctx) : null;
-      const res = this.element(child, ctx, i, lastIf);
-      if (fw) this.fwEnd(fw);
-      if (kept) this.keptDepth--;
-      if (kept && this.nextId !== saved) {
-        this.keptNext.set(kept, this.nextId);
-        if (this.nextId - keptBase(kept) > KEPT_IDS) report(this, child, 'data-sn-permanent', 'SN346', `a kept element binds at most ${KEPT_IDS} nodes (\`${kept}\` binds ${this.nextId - keptBase(kept)})`, 0);
-        if (this.nextId > keptBase(kept)) {
-          this.keptBound.add(kept);
-          if (this.keptSlot.has(kept)) report(this, child, 'data-sn-permanent', 'SN346', `a kept element that binds holds a \`<slot>\` (\`${kept}\`): each page fills it with its own content, so the next page's code would not find its nodes`, 0, 'move the slot out of the kept element, or keep only what has no bindings');
-        }
-        this.nextId = saved;
-      }
-      lastIf = res;
-      // a literal text folded into the text before it (`mergeText`): the node that followed is at `i` now
-      if (kids.length < before && kids[i] !== child) i -= before - kids.length;
-    }
-  }
-
-  element(el: P5Element, ctx: Ctx, index: number, prevIf: { node: NodeDef; binding: Binding } | null): { node: NodeDef; binding: Binding } | null {
-    this.at = { el, attr: null, shift: 0 };
-    if (this.keepsAttrs && ctx.tid >= 0 && el.attrs.some((a) => a.name.startsWith('data-sn-'))) this.snAttrs.set(el, el.attrs.map((a) => ({ ...a })));
-    // a link the build can see: same-page links (query-links.ts) are decided once the page is read
-    if ((el.tagName === 'a' || el.tagName === 'area') && attr(el, 'href') != null) this.hrefs.push({ el, prefixes: [{ s: attr(el, 'href')!.trim(), whole: true }], literal: true });
-    if ((el.tagName === 'a' || el.tagName === 'area') && this.opts.axisLists?.length) this.markAxisLink(el);
-    // a row of an unrolled loop: its item and index, as derived names over the constant list, on the
-    // scope of the loop's writer (before a component's root takes its props from this scope). The
-    // component's own loop: before its slot content or fill switches to its caller's scope (which
-    // does not see the row), so a fill's placement sees it; a loop that is itself slot content: after.
-    const row = this.rowOf.get(el);
-    const rowLets = (c: Ctx): Ctx => {
-      // a loop that is the top of an outer row: the outer rows' items first, which its list reads
-      const levels: RowInfo[] = [];
-      for (let x: RowInfo | undefined = row; x; x = x.up) levels.unshift(x);
-      for (const x of levels) {
-        // the list once per loop, for its diagnostics and types; each row's item is its value, which the first
-        // pass computed (inlining the list into every row would make the page module grow with rows × list)
-        if (!this.listCompiled.has(x.tpl)) {
-          this.listCompiled.add(x.tpl);
-          if (!this.expr(x.tpl, 'data-sn-for', c.scope, { mode: 'value' }, x.list, x.offset).ok) return c;
-        }
-        const fixed = { usesEl: false, usesIndex: false, resource: null, src: null };
-        const lets: LetEntry[] = [{ name: x.item, code: `(${jsLiteral(x.value)})`, deps: [], ...fixed }];
-        if (x.index) lets.push({ name: x.index, code: String(x.k), deps: [], ...fixed });
-        c = { ...c, scope: { ...c.scope, lets: [...(c.scope.lets ?? []), ...lets] } };
-      }
-      return c;
-    };
-    // (a loop among the children a fill's `<slot>` places: after their scope too, the component's at the placement)
-    const ownLoop = !!row && !this.slotOf.has(row.tpl) && !this.childrenOf.has(row.tpl);
-    if (row && ownLoop) ctx = rowLets(ctx);
-    // the children a fill's `<slot>` places: the component's markup, in its scope at the placement (before the
-    // components whose markup starts here take their props from it), and a row of their own loop in it
-    const placed = this.childrenOf.get(el);
-    if (placed) ctx = { ...ctx, scope: fillAt(this, placed, instOf(this, el))?.at ?? ctx.scope };
-    const placedRow = !!row && this.childrenOf.has(row.tpl);
-    if (placedRow) ctx = rowLets(ctx);
-    // a component whose root is not one plain element: its markup starts here (a chain's template, a
-    // fill), or an outer component's whose root this is: their scopes, outer first, each in its caller's
-    // (its instance: the nearest row or expanded instance it is in, for a chain's branch below a row's top too)
-    // slot content (a row or a branch of it) where another component's markup starts: its writer's scope and
-    // rows first, which that component's tag was written in, as for a plain root (not a fill that is a root:
-    // the slot's owner starts there, in the scope of its own tag)
-    const slot = this.slotOf.get(el);
-    const starts = this.scopeStart.get(el) ?? [];
-    const inSlot = !!slot && starts.length > 0 && !starts.includes(slot) && !this.fillOf.has(el);
-    if (inSlot && slot.caller) ctx = { ...ctx, scope: slot.caller };
-    // the same for a fill that is the root of a component whose tag was itself written in slot content (a slot
-    // root with a named fill, in a row or a branch of another component's slot content): that writer's scope and rows
-    // (not a component tag that is itself a fill: its caller is its placement's, `tagFill`)
-    const outerSlot = !inSlot && starts.length > 0 && !!slot && starts.includes(slot) && !this.fillOf.has(starts[0]!.host) ? starts[0]!.hostSlot ?? this.writtenIn.get(el) : undefined;
-    if (outerSlot?.caller) ctx = { ...ctx, scope: outerSlot.caller };
-    const early = inSlot || !!outerSlot?.caller;
-    if (early && row && !ownLoop && !placedRow) ctx = rowLets(ctx);
-    // (switched to the writer's scope here: each component's caller is the scope the walk has, not its tag's slot)
-    for (const u of starts) ctx = { ...ctx, scope: markupOf(this, u, ctx.scope, instOf(this, el), early) };
-    // slot content sees the scope of the caller that wrote it
-    if (slot?.head && !slot.caller) headMarkup(this, slot, ctx.scope);
-    // an unfilled placement: its `data-sn-with`, compiled for its diagnostics and types
-    const dflt = this.defaultOf.get(el);
-    // a default that is a component's root, placed in that component's own markup: in its scope, below
-    const own = dflt && this.useOf.get(el) && this.origins.get(dflt[0]!.el)?.file === this.origins.get(this.useOf.get(el)!.template)?.file;
-    if (dflt && !own) fillScope(this, dflt, ctx.scope, null, instOf(this, el));
-    // a fill of a slot that passes data: its writer's scope and `$slot`, the values its placement passes here
-    // (a component tag that is the fill: its root, whose props and the tag's attributes read `$slot`)
-    const fill = this.fillOf.get(el) ?? (this.useOf.has(el) ? this.fillOf.get(this.useOf.get(el)!.host) : undefined);
-    if (fill) ctx = { ...ctx, scope: fillScope(this, fill, ctx.scope, slot ?? null, instOf(this, el)) };
-    else if (slot?.caller && !inSlot) ctx = { ...ctx, scope: slot.caller };
-    if (row && !ownLoop && !placedRow && !early) ctx = rowLets(ctx);
-    // a fill's case template, or the children it places (tree slots): the scope they are compiled in
-    const caseScope = this.caseScopes.get(el);
-    if (caseScope) ctx = { ...ctx, scope: caseScope };
-    const base = ctx.scope;
-    // a component used inside itself: an instance of its shared definition
-    const point = this.points.get(el);
-    if (point) return recursionPoint(this, el, point, ctx, index);
-    // text without an element
-    if (el.tagName === 'template' && attr(el, 'data-sn-text') !== undefined) return textNode(this, el, ctx, index);
-    // a tree placement in a shared definition: a choice between its default and the fills passed down
-    if (el.tagName === 'slot' && this.runtimeSlots.has(el)) return runtimePlacement(this, el, ctx, index);
-
-    // a component's root: its markup sees the props only
-    const use = this.useOf.get(el);
-    const callerCtx = use ? ctx : null;
-    if (use && !use.layout) ctx = { ...ctx, scope: use.head ? headMarkup(this, use, base) : componentScope(this, use, ctx.scope) };
-    if (dflt && own) fillScope(this, dflt, ctx.scope, null, instOf(this, el));
-    switch (el.tagName) {
-      case 'sn-resource': this.resource(el, ctx); return null;
-      case 'sn-sync': this.sync(el, ctx); return null;
-      case 'sn-event': report(this, el, null, 'SN102', '`<sn-event>` must be a child of `<sn-sync>`', 0); this.remove.push(el); return null;
-    }
-    if (el.tagName.startsWith('sn-')) {
-      report(this, el, null, 'SN101', `\`<${el.tagName}>\` is not a sinter element.${didYouMean(el.tagName, ['sn-resource', 'sn-sync', 'sn-event', 'sn-component'])}`, 0);
-    }
-
-    const sn = el.attrs.filter((a) => a.name.startsWith('data-sn-'));
-    const get = (n: string) => { const name = snName(n); for (const a of sn) if (a.name === name) return a.value; return undefined; };
-    const has = (n: string) => { const name = snName(n); for (const a of sn) if (a.name === name) return true; return false; };
-
-    // unknown attributes
-    // with the names `declaration()` gives `data-sn-props` for the compiler (the old names are reported there)
-    for (const a of sn) {
-      if (KNOWN_SN.has(a.name) || a.name.startsWith('data-sn-on-') || a.name.startsWith('data-sn-debounce-')) continue;
-      const retired = RETIRED[a.name];
-      if (retired) { report(this, el, a.name, 'SN101', `\`${a.name}\` ${retired}`, 0); continue; }
-      const by = SET_BY_SINTER[a.name];
-      if (by) { report(this, el, a.name, 'SN101', `\`${a.name}\` is set by sinter (${by}): style it with \`[${a.name}]\`, do not write it`, 0); continue; }
-      report(this, el, a.name, 'SN101', `\`${a.name}\` is not a sinter attribute.${didYouMean(a.name, [...KNOWN_SN, 'data-sn-on-click'])}`, 0);
-    }
-
-    if (has('layout') && !use?.layout) report(this, el, 'data-sn-layout', 'SN101', `\`data-sn-layout\` ${RETIRED['data-sn-layout']}`, 0);
-    if (has('props') && el.tagName === 'html') report(this, el, 'data-sn-props', 'SN318', '`data-sn-props` on `<html>` belongs to a layout file (`src/layouts/<name>.html`); a page takes no props', 0);
-    for (const n of ['props', 'component', 'head', 'emits']) {
-      // the old names, written outside a component file: renamed, whatever the place
-      if ((n === 'component' || n === 'head') && has(n)) { report(this, el, `data-sn-${n}`, 'SN101', `\`data-sn-${n}\` ${RETIRED[`data-sn-${n}`]}`, 0); continue; }
-      if (has(n) && !(n === 'props' && el.tagName === 'html')) report(this, el, `data-sn-${n}`, 'SN102', `\`data-sn-${n === 'emits' ? n : 'props'}\` belongs on the \`<template>\` of a component file (\`src/components/<name>.html\`)${n === 'props' ? ', or on the `<html>` of a layout file' : ''}`, 0);
-    }
-    if (has('early') && !this.useOf.get(el)) report(this, el, 'data-sn-early', 'SN102', '`data-sn-early` goes on a component\'s tag, `<tag-cloud data-sn-early="off">`', 0);
-    if (has('path') && el.tagName !== 'html') report(this, el, 'data-sn-path', 'SN102', '`data-sn-path` belongs on `<html>`', 0);
-    // the page needs a session (src/signed-in.ts): checked against the page's APIs once they are known (`signedInGuard`)
-    if (has('signed-in')) {
-      const v = get('signed-in')!.trim();
-      if (el.tagName !== 'html') report(this, el, 'data-sn-signed-in', 'SN102', '`data-sn-signed-in` belongs on `<html>` (or a layout\'s tag on a page): it guards the whole page', 0);
-      else if (!v) this.signedIn = { el, f: null };
-      else {
-        const r = this.expr(el, 'data-sn-signed-in', ctx.scope, { mode: 'value' });
-        const other = r.deps.find((d) => d !== '$url' && !d.startsWith('$url.'));
-        if (other) report(this, el, 'data-sn-signed-in', 'SN347', `\`data-sn-signed-in\` reads only \`$url\` (the early script decides it before anything paints), not \`${other.replace(/^\$s\d+\./, '')}\``, 0);
-        else if (r.ok) this.signedIn = { el, f: this.fn(r.code) };
-      }
-    }
-    if (has('prefetch')) {
-      if (el.tagName !== 'html') report(this, el, 'data-sn-prefetch', 'SN102', '`data-sn-prefetch` belongs on `<html>`: it keeps other pages from prefetching or prerendering this one', 0);
-      else if (get('prefetch')!.trim() !== 'off') report(this, el, 'data-sn-prefetch', 'SN401', '`data-sn-prefetch` takes `off`; prefetching is on without the attribute', 0);
-      else this.prefetchOff = true;
-    }
-    // kept across a swap (docs/proposals/swap-navigation.md §3): one element of the page; its nodes are numbered
-    // from its name (the children loop), and the next page's code takes them over; the marker stays in the HTML
-    if (has('permanent')) {
-      const name = get('permanent')!.trim(), clash = this.permanentNames.find((n) => n !== name && keptBase(n) === keptBase(name));
-      if (!/^[A-Za-z][\w-]*$/.test(name)) report(this, el, 'data-sn-permanent', 'SN346', '`data-sn-permanent` takes a name (letters, digits, `-` and `_`), the same on each page that keeps the element', 0);
-      else if (ctx.tid >= 0) report(this, el, 'data-sn-permanent', 'SN346', '`data-sn-permanent` cannot be inside a `<template>`: a kept element is one element of the page', 0);
-      else if (['html', 'head', 'body'].includes(el.tagName) || (() => { for (let p: P5Node | null = el; p; p = (p as P5Element).parentNode as P5Node | null) if (isElement(p) && p.tagName === 'head') return true; return false; })()) report(this, el, 'data-sn-permanent', 'SN346', `\`data-sn-permanent\` belongs on an element of the body: \`<${el.tagName}>\` is the page's own`, 0);
-      else if (this.keptDepth > 1) report(this, el, 'data-sn-permanent', 'SN346', '`data-sn-permanent` cannot be inside another kept element: the outer one is kept with everything in it', 0);
-      else if (this.permanentNames.includes(name)) report(this, el, 'data-sn-permanent', 'SN346', `\`data-sn-permanent="${name}"\` is on two elements of this page`, 0);
-      else if (clash) report(this, el, 'data-sn-permanent', 'SN346', `\`${name}\` and \`${clash}\` get the same range of ids: rename one`, 0);
-      else {
-        this.permanentNames.push(name);
-        this.permanentEls.push(el);
-        // SN541: media inside whose playback is bound: the next page's code writes it again (a jump, a pause)
-        const media = (n: P5Element) => {
-          for (const c of [...n.childNodes, ...((n as P5Element & { content?: P5Element }).content?.childNodes ?? [])]) {
-            if (!isElement(c)) continue;
-            if (c.tagName === 'audio' || c.tagName === 'video') {
-              for (const a of c.attrs) {
-                const m = a.name === 'data-sn-attr' && /\b(currentTime|paused|volume|muted|playbackRate)\s*:/.exec(a.value);
-                if (m) report(this, c, a.name, 'SN541', `\`${m[1]}\` of a \`<${c.tagName}>\` in a kept element is bound: the next page's code sets it again when a link swaps it in, which interrupts playback`, 0, 'leave playback to the element (its controls, or a handler that calls play() and pause()); bind its src, which changes only for another track');
-              }
-            }
-            media(c);
-          }
-        };
-        media(el);
-        // its source, where it was written: one markup on every page that keeps it (checked across the pages by the build)
-        const o = this.origins.get(el), loc = el.sourceCodeLocation, text = (o?.src ?? '').slice(loc?.startOffset ?? 0, loc?.endOffset ?? 0);
-        this.keptSource.set(name, `${o?.file ?? this.opts.file}:${loc?.startOffset ?? 0}:${hashText(text)}`);
-        // a slot in it: each page fills it, so its numbering would follow the page (reported if it binds)
-        if (/<slot\b/i.test(text)) this.keptSlot.add(name);
-      }
-    }
-    if (has('wait') && get('wait')!.trim() !== 'off') report(this, el, 'data-sn-wait', 'SN401', '`data-sn-wait` takes `off`: what follows the box shows at once instead of waiting for the list\'s first rows', 0);
-    // a page or a link the swap leaves to the browser: on `<html>` the build records it, on a link it stays
-    if (has('swap')) {
-      if (el.tagName !== 'html' && el.tagName !== 'a' && el.tagName !== 'area') report(this, el, 'data-sn-swap', 'SN102', '`data-sn-swap` belongs on `<html>` (links to the page load it) or on a link (it loads its page)', 0);
-      else if (get('swap')!.trim() !== 'off') report(this, el, 'data-sn-swap', 'SN401', '`data-sn-swap` takes `off`; with `sinter({ swap: true })` links swap without the attribute', 0);
-      else if (el.tagName === 'html') this.swapOff = true;
-    }
-
-    // embedded data
-    if (has('resource')) {
-      if (el.tagName !== 'script' || attr(el, 'type') !== 'application/json') {
-        report(this, el, 'data-sn-resource', 'SN102', '`data-sn-resource` must be on a `<script type="application/json">`', 0);
-      } else {
-        const name = get('resource')!;
-        if (!this.page.resources.has(name)) {
-          report(this, el, 'data-sn-resource', 'SN301', `resource \`${name}\` is not declared on this page.${didYouMean(name, this.page.resources.keys())}`, 0);
-        } else if (ctx.tid >= 0) {
-          report(this, el, 'data-sn-resource', 'SN102', 'embedded data cannot be inside a `<template>`', 0);
-        } else {
-          const id = this.nextId++;
-          this.embedded.set(name, id);
-          setAttr(el, 'data-sn', String(id));
-          // its `<` as `<`, which JSON reads back the same (it stands only inside strings there): no text inside
-          // the data looks like a tag, `</head>` or `<script` (a text search of the page, Vite's or a server's, would take it for one)
-          for (const c of el.childNodes) if (c.nodeName === '#text') (c as { value: string }).value = (c as { value: string }).value.replace(/</g, '\\u003c');
-        }
-      }
-      stripSn(el);
-      return null;
-    }
-
-    // a `<meta name|property|itemprop>`: its `content` binds (a per-page description, `og:title`); nothing else of a meta does
-    const meta = el.tagName === 'meta' && sn.length ? this.metaBindable(el, sn) : null;
-    if (meta === false) { stripSn(el); return null; }
-    // the canonical link of a page whose path is a pattern, which the compiler adds (`canonical()`): its `href` is `$canonical`
-    if (sn.length && !meta && el !== this.canonicalLink && UNSAFE_ELEMENTS.has(el.tagName.toLowerCase())) {
-      report(this, el, sn[0]!.name, 'SN207', `\`<${el.tagName}>\` cannot carry sinter bindings`, 0);
-      stripSn(el);
-      return null;
-    }
-
-    const node: NodeDef = { tag: el.tagName, p: ctx.stateIdx, b: [] };
-    if (ctx.scope.component?.late) this.lateNodes.add(node);
-    const inDialog = ctx.dialog || el.tagName === 'dialog';
-    if (inDialog) node.dl = 1;
-    const inForm = ctx.form || el.tagName === 'form';
-    const nodeIdx = ctx.list.length;
-    // a layout's `<html>`: the page's state (on the tag) is the caller's, which its props and slot content see
-    if (use?.layout) {
-      const caller = attr(use.host, 'data-sn-state') !== undefined ? stateOf(this, use.host, node, ctx.scope) : ctx.scope;
-      ctx = { ...ctx, scope: componentScope(this, use, caller) };
-    }
-    let scope = ctx.scope;
-    let result: { node: NodeDef; binding: Binding } | null = null;
-
-    // state
-    if (has('state')) scope = stateOf(this, el, node, scope);
-
-    // a form whose markup reads `$error`: the form's last failed send, as a state field of the form
-    // (merged into its own `data-sn-state`); the runtime sets it when the send fails, null when sent again
-    if (el.tagName === 'form' && readsFormError(el, (e) => this.useOf.get(e)?.host)) {
-      this.features.add('fields');
-      let entry = node.state !== undefined ? scope.states.at(-1)! : null;
-      if (entry) {
-        const init = this.fns[node.state!]!;
-        node.state = this.fn(`($) => Object.assign((${init})($), { $error: null })`, { el, attr: 'data-sn-state', shift: 0, parts: [{ code: init, site: this.fnAt[node.state!] ?? null }] });
-        entry.names.add('$error');
-        this.stateInits.find((x) => x.sid === entry!.sid)!.fields.push({ key: '$error', code: '($) => (null)', deps: [] });
-      } else {
-        const sid = this.nextSid++;
-        node.state = this.fn('($) => ({ $error: null })', { el, attr: null, shift: 0 });
-        node.sid = sid;
-        this.stateAt.set(sid, { site: { el, attr: null, shift: 0 }, fields: new Map() });
-        entry = { sid, names: new Set(['$error']) };
-        scope = { ...scope, states: [...scope.states, entry] };
-        this.stateInits.push({ sid, fields: [{ key: '$error', code: '($) => (null)', deps: [] }], persist: null });
-      }
-      if (this.checking) {
-        // its own frame, inside the state's: typed as the error or null
-        const e2 = { sid: entry.sid, names: new Set(['$error']) };
-        this.frameOf.set(e2, this.checkFrames.length);
-        this.checkFrames.push({ kind: 'formError' });
-        scope = { ...scope, states: [...scope.states, e2] };
-      }
-    }
-
-    // a component's root: its state, where its script's refs find the instance
-    if (use && node.sid !== undefined) { touch(this, use); use.sid = node.sid; }
-    // derived names: the element and its subtree read them like state
-    if (has('let')) scope = this.lets(el, scope);
-
-    // keys move a mark through a list of options (see src/options.ts): the attribute stays, for the runtime
-    if (has('options')) {
-      const list = get('options')!.trim();
-      const type = attr(el, 'type')?.trim().toLowerCase() ?? 'text';
-      const text = el.tagName === 'textarea' || (el.tagName === 'input' && !/^(button|submit|reset|checkbox|radio|image|file|color|range|hidden)$/.test(type));
-      if (el.tagName === 'select' || (el.tagName === 'input' && !text) || el.tagName === 'template') report(this, el, 'data-sn-options', 'SN102', '`data-sn-options` belongs on a text field with suggestions, or on the element that holds the options (a menu, a list)', 0);
-      else if (list && !/^[A-Za-z][\w-]*$/.test(list)) report(this, el, 'data-sn-options', 'SN401', '`data-sn-options` takes the literal `id` of the list, or nothing: the options inside the element, else the nearest list around it', 0);
-      else {
-        if (text) {
-          setAttr(el, 'role', 'combobox');
-          setAttr(el, 'aria-autocomplete', 'list');
-        } else if (attr(el, 'tabindex') == null) setAttr(el, 'tabindex', '0');
-        if (list) setAttr(el, 'aria-controls', list);
-        this.features.add('options');
-      }
-    }
-
-    const isTemplate = el.tagName === 'template';
-    // raw text: the parser reads no elements or comments in `<textarea>` and `<title>`, so no anchor can mark a list there
-    if (el.tagName === 'textarea' || el.tagName === 'title') {
-      const text = el.childNodes.map((c) => (c as DefaultTreeAdapterMap['textNode']).value ?? '').join('');
-      const m = /<template\b[^>]*\bdata-sn-(for|if|else|text)\b|<sn-component\b/.exec(text);
-      if (m) report(this, el, null, 'SN106', `${m[1] ? `a \`<template data-sn-${m[1]}>\`` : '`<sn-component>`'} inside \`<${el.tagName}>\` is text to the HTML parser: it renders nothing`, 0, el.tagName === 'title' ? 'bind the whole title: `data-sn-text` on the `<title>`' : 'bind the whole value: `data-sn-model` or `data-sn-attr="{ value: … }"` on the `<textarea>`');
-    }
-
-    for (const n of ['for', 'if', 'else'] as const) {
-      if (has(n) && !isTemplate) report(this, el, `data-sn-${n}`, 'SN102', `\`data-sn-${n}\` must be on a \`<template>\`${n === 'for' ? ' (or on `<html>`: the page once per entry)' : ''}`, 0);
-    }
-    if (has('key') && !(isTemplate && has('for'))) report(this, el, 'data-sn-key', 'SN102', '`data-sn-key` belongs on a `<template data-sn-for>`', 0);
-
-    // a layout's `<body>`: first the handlers of the page's tag, in the page's scope
-    const page = this.layoutBody.get(el);
-    if (page?.bodyHandlers && page.caller) this.bindings(page.bodyHandlers, node, page.caller, { ...ctx, scope: page.caller }, page);
-    this.bindings(el, node, scope, ctx);
-    // a component's root: the caller's attributes on its tag, in the caller's scope
-    if (use && !use.head) this.bindings(use.host, node, use.caller!, { ...callerCtx!, scope: use.caller! }, use);
-    // a branch of a chain root, a fill that is a root, the root of a component tag that is a root: the tags' attributes too
-    for (const u of this.landing.get(el) ?? []) if (u.caller) this.bindings(u.host, node, u.caller, { ...ctx, scope: u.caller }, u);
-    // a component with a script: its object, created per instance with the live props
-    const script = use ? this.componentFiles.get(use.name)?.script : null;
-    if (use && script) {
-      const local = `$cm$${use.name.replace(/-/g, '_')}`;
-      const exported = this.componentFiles.get(use.name)!.exported;
-      if (exported === null) report(this, use.template, null, 'SN312', `the script of \`<${use.name}>\` (\`${script}\`) exports no class \`${pascalName(use.name)}\` and no default export`, 0, `\`export class ${pascalName(use.name)} extends ${pascalName(use.name)}Component { … }\``);
-      const lazy = this.opts.lazyScript?.(script) ?? [];
-      this.scripts.set(use.name, { module: script, local, name: exported ?? 'default', ...(lazy.length ? { lazy } : {}) });
-      this.features.add('components');
-      const props = (scope.lets ?? []).filter((l) => l.prop);
-
-      // what the script can write: each field of the root's state (`this.state.n = …` marks that one), its names in the order of `w`
-      const keys = node.sid !== undefined ? [...stateKeys(attr(use.root, 'data-sn-state') ?? '{}')] : [];
-      const writes = keys.map((k) => `$s${node.sid}.${k}`);
-      const code = `($) => [${local}, { ${props.map((l) => `${JSON.stringify(l.name)}: (${l.code})`).join(', ')} }, ${JSON.stringify(keys)}]`;
-      const cmp = this.binding({ k: 'cmp', f: this.fn(code, { el, attr: null, shift: 0 }), d: [...new Set(props.flatMap((l) => l.deps))].sort(), ...(writes.length ? { w: writes } : {}) });
-      node.b.push(cmp);
-      const file = this.componentFiles.get(use.name)!;
-      if (file.early && !file.earlyDefault) report(this, use.template, null, 'SN312', `the early renderer of \`<${use.name}>\` (\`${file.early}\`) has no default export`, 0, '`export default function (root: Element, props) { … }`: it fills the component\'s root before the page module loads');
-    }
-    // `data-sn-ref="name"`: an element of a component's markup, for its script (`this.refs.name`)
-    if (has('ref')) this.ref(el, scope, node);
-    // lazy packages: loaded when the element is rendered, fetched with the page
-    if (has('import')) this.lazyImport(el, node);
-    if (has('preload')) for (const spec of this.lazyNames(el, 'data-sn-preload')) this.preloads.add(spec);
-
-    // templates
-    let content: { tid: number; scope: Scope } | null = null;
-    if (isTemplate && (has('for') || has('if'))) this.snSource.set(el, get(has('for') ? 'for' : 'if')!);
-    if (isTemplate && (has('if') || has('else')) && inElseIfChain(el)) this.chainEls.add(el);
-    if (isTemplate && has('for')) content = this.forTemplate(el, node, scope, get('for')!, get('key'));
-    else if (isTemplate && has('if')) {
-      // a list's empty state: its condition is the compiler's, over what the list already reads (compiled quietly: the
-      // list reported its own problems), and no `data-sn-else` follows it
-      const empty = this.emptyOf.get(el);
-      // an else-if (`<template data-sn-else data-sn-if="q">`): a branch of its own, shown where no branch before it
-      // holds and `q` does, so a chain shows one branch at most; `q` is checked where none before it holds
-      const elseIf = !empty && has('else');
-      if (elseIf && get('else')) report(this, el, 'data-sn-else', 'SN401', '`data-sn-else` takes no value; an else-if is `<template data-sn-else data-sn-if="…">`', 0);
-      if (elseIf && !prevIf) report(this, el, 'data-sn-else', 'SN102', '`data-sn-else` must be on a `<template>` directly after a `data-sn-if` template, or after a `data-sn-for` (the list\'s empty state)', 0);
-      const prior = elseIf && prevIf ? this.chainOf.get(prevIf.binding) : undefined;
-      const r = empty ? this.emptyExpr(el, empty.list, scope) : this.expr(el, 'data-sn-if', prior ? this.guarded(scope, `!(${prior.src})`) : scope, { mode: 'value', cond: true });
-      const tid = this.newTemplate();
-      const own = prior ? { code: `($) => !(${prior.inner}) && (${r.inner})`, deps: [...new Set([...prior.deps, ...r.deps])].sort() } : r;
-      const b = this.binding({ k: 'if', f: this.fn(own.code), d: own.deps, x: tid, ...usesEl(r) });
-      if (!empty) this.chainOf.set(b, prior
-        ? { inner: `(${prior.inner}) || (${r.inner})`, deps: own.deps, src: `(${prior.src}) || (${get('if')})`, elseIf: true }
-        : { inner: r.inner, deps: r.deps, src: `(${get('if')})`, elseIf: false });
-      if (r.usesEl) report(this, el, 'data-sn-if', 'SN213', '`$el` in a `data-sn-if`: the condition is marked by comments in the page, so there is no element to read', 0, 'read the element in a binding inside the template, or move the condition onto an element with `data-sn-show`');
-      node.b.push(b);
-      if (empty) content = { tid, scope };
-      else {
-        result = { node, binding: b };
-        const cond = prior ? `!(${prior.src}) && (${get('if')})` : this.branchGuard.get(el) ?? `(${get('if')})`;
-        // (what a `data-sn-else` after it is checked under the negation of: every branch of the chain so far)
-        if (this.checking) this.branchGuard.set(b, prior ? `(${prior.src} || (${get('if')}))` : cond);
-        content = { tid, scope: this.guarded(scope, cond) };
-      }
-    } else if (isTemplate && has('else')) {
-      if (get('else')) report(this, el, 'data-sn-else', 'SN401', '`data-sn-else` takes no value; an else-if is `<template data-sn-else data-sn-if="…">`', 0);
-      if (!prevIf) report(this, el, 'data-sn-else', 'SN102', '`data-sn-else` must be on a `<template>` directly after a `data-sn-if` template, or after a `data-sn-for` (the list\'s empty state)', 0);
-      const tid = this.newTemplate();
-      // after an else-if: shown where no branch of the chain holds (the binding before it is the else-if's own)
-      const chain = prevIf ? this.chainOf.get(prevIf.binding) : undefined;
-      if (chain?.elseIf) node.b.push(this.binding({ k: 'if', f: this.fn(`($) => !(${chain.inner})`), d: chain.deps, x: tid }));
-      else {
-        node.b.push(this.binding({ k: 'else', x: tid }));
-        if (prevIf) prevIf.binding.y = nodeIdx;
-      }
-      const before = prevIf && this.branchGuard.get(prevIf.binding);
-      content = { tid, scope: before ? this.guarded(scope, `!${before}`) : scope };
-    }
-
-    const defRoot = this.defRoots.get(el);
-    if (defRoot) defRoot.node = node;
-    const hasDirectives = node.b.length > 0 || node.state !== undefined || !!defRoot;
-    if (hasDirectives) {
-      if (ctx.tid < 0) {
-        node.id = this.nextId++;
-        setAttr(el, 'data-sn', String(node.id));
-        this.paints.push({ el, node });
-      } else {
-        node.path = [...ctx.path, index];
-        this.tplEls.set(node, el);
-      }
-      if (this.opts.dev) (node as NodeDef & { src?: string }).src = this.position(el);
-      ctx.list.push(node);
-      if (content) this.anchorEls.set(node, el);
-      if (content && isTemplate && has('for')) this.spaceFor(el, node, ctx);
-    }
-    stripSn(el);
-
-    if (content) {
-      if (inDialog || this.dlTemplates.has(ctx.tid)) this.dlTemplates.add(content.tid);
-      const t = this.templates[content.tid]!, d0 = this.diagnostics.length;
-      this.walkChildren((el as P5Template).content, { scope: content.scope, list: t.nodes, tid: content.tid, path: [], stateIdx: -1, form: inForm });
-      if (this.diagnostics.length > d0) this.tplDiags.set(content.tid, this.diagnostics.length - d0);
-    } else if (isTemplate) {
-      if (hasSnDeep((el as P5Template).content)) {
-        report(this, el, null, 'SN102', 'directives inside a `<template>` need `data-sn-for` or `data-sn-if` on it', 0);
-      }
-    } else {
-      this.walkChildren(el, {
-        ...ctx, scope, dialog: inDialog, form: inForm,
-        stateIdx: node.state !== undefined && hasDirectives ? nodeIdx : ctx.stateIdx,
-        path: ctx.tid >= 0 ? [...ctx.path, index] : ctx.path,
-      });
-    }
-    return result;
-  }
-
-  /**
-   * The bindings, handlers and action of an element's attributes. For a component's root, it runs
-   * twice: for the root's own attributes in the component's scope, and for the tag's (`use`) in
-   * the caller's, onto the same node.
-   */
-  bindings(el: P5Element, node: NodeDef, scope: Scope, ctx: Ctx, use?: Use) {
-    const sn = el.attrs.filter((a) => a.name.startsWith('data-sn-'));
-    const get = (n: string) => { const name = snName(n); for (const a of sn) if (a.name === name) return a.value; return undefined; };
-    const has = (n: string) => { const name = snName(n); for (const a of sn) if (a.name === name) return true; return false; };
-    const valueB = (k: 'text' | 'show', name: string) => {
-      const r = this.expr(el, name, scope, { mode: 'value', ...(k == 'show' ? { cond: true } : {}) });
-      if (r.ok) node.b.push(this.binding({ k, f: this.fn(r.code), d: r.deps, ...usesEl(r), s: this.selection(scope, attr(el, name) ?? '', r.ast, r) }));
-    };
-    // the first pass of a prerendered page: which bindings each value attribute made, for `collectConstants`
-    const source = (name: string, f: () => void) => {
-      if (!this.collecting()) { f(); return; }
-      const b0 = node.b.length, d0 = this.diagnostics.length;
-      f();
-      this.attrSources.push({ src: el, node, attr: name, bindings: node.b.slice(b0), noted: this.diagnostics.slice(d0).some((d) => d.code !== 'SN513') });
-    };
-    if (has('text')) source('data-sn-text', () => valueB('text', 'data-sn-text'));
-    if (has('show')) source('data-sn-show', () => valueB('show', 'data-sn-show'));
-    // the morph across a navigation: the name is kept on the element, the transition feature uses it
-    if (has('transition')) {
-      const r = this.expr(el, 'data-sn-transition', scope, { mode: 'value' });
-      if (r.ok) { node.b.push(this.binding({ k: 'attr', n: 'data-sn-vt', f: this.fn(r.code), d: r.deps, ...usesEl(r) })); this.features.add('transition'); }
-    }
-    if (has('attr')) source('data-sn-attr', () => this.attrBinding(el, node, scope));
-    if (has('href')) source('data-sn-href', () => this.hrefBinding(el, node, scope, use));
-    if (has('class')) source('data-sn-class', () => this.objectBinding(el, node, scope, 'class'));
-    if (has('style')) source('data-sn-style', () => this.objectBinding(el, node, scope, 'style'));
-    if (has('with') && !use) {
-      if (!el.tagName.includes('-')) report(this, el, 'data-sn-with', 'SN102', '`data-sn-with` is for custom elements only; use `data-sn-attr`', 0);
-      else this.objectBinding(el, node, scope, 'prop');
-    }
-    if (has('model') && use) this.componentModel(use, node, scope);
-    // with `data-sn-debounce` and no action, the model writes once the field pauses (below)
-    else if (has('model')) this.model(el, node, scope, get('persist'), (duration(get('model-debounce') ?? '', 'ms') ?? 0) > 0);
-    else if (has('persist') && !has('state')) report(this, el, 'data-sn-persist', 'SN102', '`data-sn-persist` needs `data-sn-model` or `data-sn-state` on the same element', 0);
-    // a component that emits `change`, used without a model: its root marks a `change` from inside it as its own
-    // (`snOwned`), so the model of a component around it does not take it as it bubbles on. Not one a handler on
-    // this tag emits, nor the caller's slot content (`emitAt`): that is the caller's (docs/components.md, Custom inputs)
-    if (!has('model') && use && !use.layout && use.emits?.some((m) => m.name === 'change')) {
-      node.b.push(this.binding({ k: 'on', n: 'change', f: this.fn(`($) => { const e = $.$event; if (e instanceof CustomEvent && !(${callerEmit(useDepth(use))})) e.snOwned ??= $.$el; }`) }));
-    }
-
-    const methods = METHODS.filter((m) => has(m));
-    const isCall = has('call');
-    // `data-sn-debounce` delays an action's trigger; `data-sn-model-debounce` a model's write (the pause in place of
-    // the typing pause: the write is not typing, so a resource over it loads at once and a model on `$url` is one
-    // history entry); a handler waits by `data-sn-debounce-<event>`
-    if (has('model-debounce')) {
-      const ms = duration(get('model-debounce')!, 'ms'), modelB = !use ? node.b.find((b) => b.k === 'model') : undefined;
-      if (ms === null) report(this, el, 'data-sn-model-debounce', 'SN401', `\`data-sn-model-debounce\` takes ${DURATION}, or milliseconds (\`300\`)`, 0);
-      else if (use) { /* a component's tag: reported with its other attributes, `cannot be on a component's tag` */ }
-      else if (!modelB) report(this, el, 'data-sn-model-debounce', 'SN102', '`data-sn-model-debounce` needs `data-sn-model` on the same element', 0);
-      else if (ms > 0) { modelB.ms = ms; this.features.add('debounce'); }
-    }
-    if (!methods.length && !isCall && has('debounce')) {
-      const events = [...new Set(sn.filter((a) => a.name.startsWith('data-sn-on-')).map((a) => a.name.slice('data-sn-on-'.length)))];
-      const ms = get('debounce')!.trim();
-      // what each part of the element takes instead, the model's only where it has none yet
-      const parts = [
-        ...(has('model') && !has('model-debounce') ? [`the model with \`data-sn-model-debounce="${ms}"\``] : []),
-        ...(events.length ? [`${events.length > 1 ? 'the handlers' : 'the handler'} with ${events.map((e) => `\`data-sn-debounce-${e}="${ms}"\``).join(', ')}`] : []),
-      ];
-      report(this, el, 'data-sn-debounce', 'SN102', parts.length
-        ? `\`data-sn-debounce\` delays an action's trigger, and this element has none; delay ${parts.join(', and ')}`
-        : '`data-sn-debounce` needs an action on the same element: a method attribute (`data-sn-post`, `-put`, …) or `data-sn-call`; a model waits with `data-sn-model-debounce`, a handler with `data-sn-debounce-<event>`', 0);
-    }
-    // `data-sn-debounce-<event>`: only that event's handler waits
-    for (const a of sn) {
-      if (!a.name.startsWith('data-sn-debounce-')) continue;
-      const event = a.name.slice('data-sn-debounce-'.length);
-      if (duration(a.value, 'ms') === null) report(this, el, a.name, 'SN401', `\`${a.name}\` takes ${DURATION}, or milliseconds (\`300\`)`, 0);
-      if (!has(`on-${event}`)) report(this, el, a.name, 'SN102', `\`${a.name}\` needs a \`data-sn-on-${event}\` handler on the same element`, 0);
-    }
-    for (const a of sn) {
-      if (!a.name.startsWith('data-sn-on-')) continue;
-      const event = a.name.slice('data-sn-on-'.length);
-      // `keydown-<modifiers->key`: a key filter on keydown or keyup
-      const kf = /^(key(?:down|up))-(.*)$/s.exec(event);
-      const filter = kf ? this.keyFilter(el, a.name, kf[2]!) : undefined;
-      if (filter === null) continue;
-      if (filter) this.features.add('keys');
-      // sinter's events before the `sn-` prefix: a component that emits one of these names keeps it
-      if (UNPREFIXED[event] && !use?.emits?.some((m) => m.name === event)) {
-        report(this, el, a.name, 'SN101', `\`${a.name}\` is renamed to \`data-sn-on-${UNPREFIXED[event]}\`, as sinter's events are all \`sn-…\``, 0);
-        continue;
-      }
-      // `sn-navigate`: sinter's, for every navigation while the element is on the page (navigate.ts finds the
-      // element by this mark, which stays in the HTML)
-      if (event === 'sn-navigate') { this.features.add('navigate'); setAttr(el, 'data-sn-navigate', ''); }
-      if (!kf && !/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(event)) {
-        report(this, el, a.name, 'SN101', `event names are lowercase kebab-case: \`${a.name}\``, 0);
-        continue;
-      }
-      // a layout's tag: the page's `<body>` handlers, for DOM events and sinter's own
-      if (use?.layout && !kf && !DOM_EVENTS.has(event) && !SINTER_EVENTS.includes(event)) {
-        report(this, el, a.name, 'SN315', `\`${event}\` is not an event the page's \`<body>\` hears: a layout's tag takes handlers for DOM events and sinter's \`sn-error\` and \`sn-dismiss\`.${didYouMean(event, [...SINTER_EVENTS, ...DOM_EVENTS])}`, 0,
-          'a component tells the page with an event it declares: `data-sn-emits="{ \'delete-start\': Item }"` on its template, `emit(\'delete-start\', item)` in it, and the page handles it on the component\'s tag (`<item-row data-sn-on-delete-start="…">`) or an element around it, in the page\'s content');
-      } else if (use && !use.layout && !kf && use.emits && !DOM_EVENTS.has(event) && !use.emits.some((m) => m.name === event)) {
-        const names = use.emits.map((m) => m.name);
-        report(this, el, a.name, 'SN315', `\`<${use.name}>\` does not emit \`${event}\`; ${names.length ? `it declares ${names.map((x) => `\`${x}\``).join(', ')}` : 'it declares no events'}.${didYouMean(event, names)}`, 0);
-      }
-      // `$url` writes on `input` or `change`: a keystroke replaces (location.ts), but on a checkbox, radio or select it
-      // is a choice, a new history entry (4), decided here, so it holds for untrusted events too (Playwright's
-      // selectOption() dispatches them). A handler higher up hears both: there `input` replaces.
-      const choice = (event === 'input' || event === 'change') && (el.tagName === 'select' || (el.tagName === 'input' && /^(checkbox|radio)$/i.test(attr(el, 'type') ?? '')));
-      // sinter's own events (`sn-error`) carry a detail it made: none of the page's objects
-      // a DOM event's `$event` is the browser's (unless the page emits one of that name: `applyAliases`)
-      const base = kf ? kf[1]! : event;
-      const r = this.expr(el, a.name, scope, { mode: 'handler', magic: ['$event'], ...(use && !use.layout ? { onTag: useDepth(use) } : {}), ...(choice ? { urlKind: 4 } : {}), ...(SINTER_EVENTS.includes(event) ? { freshDetail: true } : {}), ...(DOM_EVENTS.has(base) ? { domEvent: base } : SINTER_EVENTS.includes(event) ? {} : { eventName: base }) });
-      const ms = duration(get(`debounce-${event}`) ?? '', 'ms') ?? 0;
-      if (ms > 0) this.features.add('debounce');
-      if (r.ok) node.b.push(this.binding({ k: 'on', n: kf ? kf[1]! : event, f: this.fn(r.code), w: r.writes, ...filter, ...(ms > 0 ? { ms } : {}) }));
-    }
-
-    if (methods.length > 1) report(this, el, `data-sn-${methods[1]}`, 'SN102', 'an element can have only one method attribute', 0);
-    if (methods.length && isCall) report(this, el, 'data-sn-call', 'SN102', 'an element has one action: a method attribute or `data-sn-call`, not both', 0);
-    if (methods.length) this.action(el, node, scope, methods[0]!, get, !!ctx.form || el.attrs.some((x) => x.name === 'form'));
-    else if (isCall) this.action(el, node, scope, 'call', get);
-    // a retired action (`data-sn-get`) has its own SN101: its options asking for an action would contradict it
-    else if (!has('get')) for (const n of ACTION_ONLY) if (has(n) && n !== 'debounce') report(this, el, `data-sn-${n}`, 'SN102', `\`data-sn-${n}\` needs an action on the same element: a method attribute (\`data-sn-post\`, \`-put\`, …) or \`data-sn-call\``, 0);
-  }
-
-  /**
-   * `data-sn-model` on a component: the `value` prop (see `componentScope`) and a handler for its
-   * `change` event that writes the detail back. Only the component's own event writes: a native
-   * `change` bubbling from a control inside it is not a `CustomEvent`, and a component's `change` from inside it
-   * is marked by that component's root first (`snOwned`); one a handler on that inner tag, or the slot content,
-   * emits is the caller's (`emitAt`).
-   */
-  componentModel(use: Use, node: NodeDef, scope: Scope) {
-    const host = use.host;
-    const src = attr(host, 'data-sn-model')!;
-    const r = analyze(src, scope, this.page, { mode: 'value', report: reporter(this, host, 'data-sn-model') });
-    if (!r.ok) return;
-    if (r.resource) { report(this, host, 'data-sn-model', 'SN205', `\`data-sn-model\` cannot write to resource \`${r.resource}\`; copy the item into state with structuredClone()`, 0); return; }
-    const url = r.path?.[0] === '$url';
-    if (!r.path || !((r.path[0]!.startsWith('$s') || url) && r.path.length >= 2)) { report(this, host, 'data-sn-model', 'SN203', '`data-sn-model` takes a state path or a URL parameter such as `q` or `$url.q`', 0); return; }
-    if (url && attr(host, 'data-sn-persist') !== undefined) report(this, host, 'data-sn-persist', 'SN102', '`data-sn-persist` on a `$url` model: the URL already keeps this value', 0);
-    else if (attr(host, 'data-sn-persist') !== undefined) {
-      report(this, host, 'data-sn-persist', 'SN102', '`data-sn-persist` on a component: persist the state the model writes instead (`data-sn-persist` on its `data-sn-state`)', 0);
-    }
-    // a component's change pushes a history entry, as a select's does
-    const h = this.expr(host, 'data-sn-model', scope, { mode: 'handler', magic: ['$event'], urlKind: 4 }, `${src} = $event.detail`);
-    if (!h.ok) return;
-    // the first component root the event reaches marks it (`snOwned`): one marked by a component inside is not this
-    // one's, nor one a handler on this tag or the caller's slot content emitted (`emitAt`: the caller's). A root that
-    // is also an inner component's tag (a thin wrapper) takes the inner's, as the mark names this element, and what a
-    // handler on that inner tag emits, as the handler's use is deeper than this one.
-    const f = this.fn(`($) => { const e = $.$event; if (e instanceof CustomEvent && !(${callerEmit(useDepth(use))}) && (!e.snOwned || e.snOwned === $.$el)) { e.snOwned = $.$el; (${h.code})($); } }`, { el: host, attr: 'data-sn-model', shift: 0 });
-    node.b.push(this.binding({ k: 'on', n: 'change', f, w: h.writes }));
-  }
-
-  /**
-   * A use whose prop is a constant (`label: true`, or left out): a `data-sn-if` on that prop in the
-   * component's markup is decided at build time. True: its content takes the template's place; false,
-   * `undefined` and other falsy constants: it is dropped (a `data-sn-else` after it, the other way
-   * round). Slot content and other components' markup are not the component's, and stay.
-   */
-  foldConstants(use: Use, lets: LetEntry[]) {
-    const value = new Map(lets.filter((l) => l.prop && CONST_PROP.test(l.code)).map((l) => [l.name, !FALSY_PROP.includes(l.code)]));
-    this.foldIn(use.root, value, use);
-  }
-
-  /** `foldConstants` in `parent`: each `data-sn-if` on a constant prop, decided. */
-  foldIn(parent: P5Parent, value: Map<string, boolean>, use: Use) {
-    // a shared definition (a component used inside itself, a candidate of `<sn-component use>`): its props are each
-    // instance's, given at run time; its tag gives none, which must not read as "left out"
-    if (!value.size || this.defHosts.has(use.host)) return;
-    // with swaps on, a kept element is numbered alike on every page that keeps it, whatever each passes it (§3): a
-    // component used in one, or one whose root is one, is not shaped by its constant props
-    if (this.opts.swap && [use.host, parent as P5Node].some((n) => { for (let p: P5Node | null = n; p; p = (p as P5Element).parentNode as P5Node | null) if (isElement(p) && attr(p, 'data-sn-permanent') !== undefined) return true; return false; })) return;
-    const real = (c: P5Node) => isElement(c) || (c.nodeName === '#text' && (c as DefaultTreeAdapterMap['textNode']).value.trim() !== '');
-    const contentOf = (t: P5Element) => (t as P5Template).content.childNodes;
-    const place = (parent: P5Parent, at: number, count: number, nodes: P5Node[]) => {
-      for (const n of nodes) (n as { parentNode: P5Parent }).parentNode = parent;
-      parent.childNodes.splice(at, count, ...(nodes as never[]));
-    };
-    const fold = (parent: P5Parent) => {
-      for (let i = 0; i < parent.childNodes.length; i++) {
-        const c = parent.childNodes[i]!;
-        // (another component's markup: its root, or where a root that is not one plain element starts)
-        if (!isElement(c) || this.slotOf.has(c) || (this.useOf.has(c) && c !== use.root) || this.points.has(c) || this.scopeStart.get(c)?.some((u) => u !== use)) continue;
-        // with swaps on, a kept element is numbered alike on every page that keeps it, whatever each passes it (§3)
-        if (this.opts.swap && attr(c, 'data-sn-permanent') !== undefined) continue;
-        const cond = c.tagName === 'template' ? attr(c, 'data-sn-if')?.trim() : undefined;
-        if (cond !== undefined && value.has(cond)) {
-          const j = parent.childNodes.findIndex((x, k) => k > i && real(x));
-          const other = j >= 0 && isElement(parent.childNodes[j]!) && (parent.childNodes[j] as P5Element).tagName === 'template' && attr(parent.childNodes[j] as P5Element, 'data-sn-else') !== undefined ? parent.childNodes[j] as P5Element : null;
-          const keep = value.get(cond) ? contentOf(c) : other ? contentOf(other) : [];
-          place(parent, i, (other ? j : i) - i + 1, [...keep]);
-          mergeText(parent);
-          i--;
-          continue;
-        }
-        fold(c);
-        if (c.tagName === 'template') fold((c as P5Template).content);
-      }
-    };
-    fold(parent);
-  }
-
-  /**
-   * `data-sn-on-keydown-ctrl-shift-k`: the part after the event, modifiers first and the key last.
-   * Returns the binding's `q` (the `KeyboardEvent.key` to match) and `m` (modifier bits), or null
-   * after reporting what is wrong.
-   */
-  keyFilter(el: P5Element, attrName: string, spec: string): { q: string; m?: number } | null {
-    const fail = (message: string) => { report(this, el, attrName, 'SN101', message, 0); return null; };
-    const tokens = spec.split('-'), key = tokens.pop()!;
-    const keyNames = [...Object.keys(NAMED_KEYS), ...Object.keys(CHAR_KEYS)];
-    const hint = (t: string, names: string[]) => (KEY_ALIASES[t] ? ` Did you mean \`${KEY_ALIASES[t]}\`?` : didYouMean(t, names));
-    const isKey = (t: string) => /^[a-z0-9]$/.test(t) || t in NAMED_KEYS || t in CHAR_KEYS;
-    if (!key || tokens.includes('')) return fail(`\`${attrName}\` is a key filter: modifiers and one key, separated by single \`-\`, e.g. \`data-sn-on-keydown-shift-n\``);
-    if (key in MODIFIERS) return fail(`\`${key}\` is a modifier: a key filter ends with the key, e.g. \`data-sn-on-keydown-${key}-k\``);
-    // HTML lowercases attribute names: `-N` arrives as `-n`, so the source spelling is checked
-    const loc = el.sourceCodeLocation?.attrs?.[attrName], src = this.origins.get(el)?.src;
-    const raw = loc && src ? src.slice(loc.startOffset, loc.startOffset + attrName.length) : attrName;
-    if (raw.toLowerCase() === attrName && raw !== attrName) {
-      const rawKey = raw.slice(raw.lastIndexOf('-') + 1);
-      return fail(/^[A-Z]$/.test(rawKey) && !tokens.includes('shift')
-        ? `HTML lowercases attribute names, so \`${raw}\` would be \`${attrName}\`: write ${rawKey} as \`${[...tokens, 'shift', key].join('-')}\``
-        : `HTML lowercases attribute names: write \`${raw}\` as \`${attrName}\``);
-    }
-    if (!isKey(key)) return fail(`\`${key}\` in \`${attrName}\` is not a key name.${hint(key, keyNames)}`);
-    let m = 0;
-    for (const t of tokens) {
-      const bit = MODIFIERS[t];
-      if (bit === undefined) {
-        if (isKey(t)) return fail(`a key filter names one key, last: \`${t}\` in \`${attrName}\` is a key, not a modifier (modifiers are \`ctrl\`, \`alt\`, \`shift\`, \`meta\`, \`mod\`)`);
-        return fail(`\`${t}\` in \`${attrName}\` is not a modifier.${hint(t, Object.keys(MODIFIERS))}`);
-      }
-      if (m & bit) return fail(`\`${t}\` appears twice in \`${attrName}\``);
-      m |= bit;
-    }
-    if (m & MODIFIERS.mod! && m & (MODIFIERS.ctrl! | MODIFIERS.meta!)) return fail(`\`mod\` is Ctrl, or Cmd on Apple platforms: \`${attrName}\` cannot also name \`ctrl\` or \`meta\``);
-    // letters: Shift is part of the filter (`n` vs `shift-n`); other characters: the character says it (`?`, `1`)
-    const q = NAMED_KEYS[key] ?? CHAR_KEYS[key] ?? key;
-    if (!(key in NAMED_KEYS) && !/^[a-z]$/.test(key)) m |= LOOSE_SHIFT;
-    return m ? { q, m } : { q };
-  }
-
-  /** SN507: an expression too complex for markup; object attributes are measured per property value */
-  complexity(el: P5Element, attrName: string, o: Omit<ExprOptions, 'report'>, ast: Node) {
-    const c = this.opts.complexity ?? {};
-    if (c.level === 'off') return;
-    const seen = this.measured.get(el) ?? new Set<string>();
-    this.measured.set(el, seen);
-    if (seen.has(attrName)) return;
-    seen.add(attrName);
-    const limits = { ...COMPLEXITY_DEFAULTS };
-    for (const k of COMPLEXITY_LIMITS) if (typeof c[k] === 'number') limits[k] = c[k]!;
-    const a = ast as Node & { type: string; properties?: any[]; body?: any[] };
-    const found: Array<[string, ReturnType<typeof measure>]> = [];
-    if (o.object && a.type === 'ObjectExpression') {
-      for (const p of a.properties!) if (p.type === 'Property') found.push([p.key.name ?? p.key.value ?? '', measure([p.value], false, limits)]);
-    } else if (a.type === 'Program') found.push(['', measure(a.body!.filter((st) => st.type === 'ExpressionStatement').map((st) => st.expression), true, limits)]);
-    else found.push(['', measure([a], false, limits)]);
-    for (const [key, x] of found) {
-      if (!x) continue;
-      const where = key ? `\`${key}\` in \`${attrName}\`` : `\`${attrName}\``;
-      report(this, el, attrName, 'SN507', `${where} is too complex for markup: ${x.message}. Move the logic into a helper (pure, \`x = fn(…)\`) or an action`, 0,
-        'markup holds filters, conditions, single assignments and short calls; limits: sinter({ complexity: { … } })');
-      if (c.level === 'error') this.diagnostics[this.diagnostics.length - 1]!.severity = 'error';
-    }
-  }
-
-  position(el: P5Element): string {
-    const o = this.origins.get(el);
-    if (!o || !el.sourceCodeLocation) return this.opts.file;
-    const { line, col } = lineColOf(this, o.src, el.sourceCodeLocation.startOffset);
-    return `${o.file}:${line}:${col}`;
-  }
-
-  newTemplate(): number {
-    const tid = this.templates.length;
-    this.templates.push({ id: tid, nodes: [] });
-    return tid;
-  }
-
-  /**
-   * A URL template's code over the page's scope `$` (`urlCode`), each value the body of its function inlined
-   * (`($) => (x)`, the shape every value has; another shape is called); `$href` (`expand`) for a template of another shape.
-   */
-  urlFn(t: UrlTemplate): string {
-    const vals: string[] = [];
-    for (const p of t) if (typeof p === 'number') vals[p] = this.inline(p);
-    const nums = t.filter((p): p is number => typeof p === 'number');
-    return urlCode(t, vals) ?? `$href(${JSON.stringify(t.map((p) => (typeof p === 'number' ? nums.indexOf(p) : p)))}, [${nums.map((p) => vals[p]).join(', ')}])`;
-  }
-
-  /** function `i` called over the scope `$`, as an expression: its body where it is `($) => (x)`, the shape every value has */
-  inline(i: number): string {
-    const c = this.fns[i]!, m = /^\(\$\) => (\(.*\))$/s.exec(c);
-    return m ? m[1]! : `(${c})($)`;
-  }
-
   /** Index of a function in the page's table; identical code shares one entry (one compile in the engine). */
   fn(code: string, site?: Site | null): number {
     let i = this.fnIndex.get(code);
@@ -2893,451 +1935,6 @@ export class Compiler {
     if (FW_COUNTING) FW_COUNTING.set(i, (FW_COUNTING.get(i) ?? 0) + 1);
     if (this.opts.dev) this.callAt.set(i, site !== undefined ? site : this.at);
     return i;
-  }
-
-  /** `binding()`; in dev builds with where its functions were written (`at`) */
-  binding(b: Binding): Binding {
-    const out = binding(b);
-    if (this.opts.dev) this.devAt(out, [out.f, out.a]);
-    return out;
-  }
-
-  /**
-   * Dev builds: `o.at`, the place in the markup of each of the functions `fs` this object uses
-   * (`"file:line:col"` by function index), so the dev runtime can say which attribute threw although
-   * identical code shares one function. Read right after the functions are made: their latest use is this one.
-   */
-  devAtOf(fs: Array<number | null | undefined>): { at?: Record<number, string> } {
-    const o: { at?: Record<number, string> } = {};
-    this.devAt(o, fs);
-    return o;
-  }
-
-  /** `file:line:col` of a place in the markup, as the dev build's messages give it */
-  placeOf(site: Site | null | undefined): string | null {
-    const o = site && this.origins.get(site.el);
-    if (!site || !o || !site.el.sourceCodeLocation) return null;
-    const { line, col } = lineColOf(this, o.src, valueOffset(this, site.el, site.attr) + site.shift);
-    return `${o.file}:${line}:${col}`;
-  }
-
-  /**
-   * A dev build: each marked helper call of the page module's functions (`HELPER_MARK`, expr.ts) goes through the dev
-   * module's count of repeated calls, `$.$hv(helper, name, where)(…)` (dev.ts, warning 38); `where` is the let it is
-   * read through, else the place of the expression. A mark that is no longer before a call (the call was folded) is
-   * left as the comment it is.
-   */
-  repeatCalls() {
-    this.fns.forEach((code, i) => {
-      if (!code.includes('/*h')) return;
-      const next = code.replace(/\/\*h(?::([^*]*))?\*\/([A-Za-z_$][\w$]*)(?=\()/g, (_, where: string | undefined, f: string) =>
-        `$.$hv(${f}, ${JSON.stringify(f.replace(/\${1,2}(?=.)/g, '.'))}, ${JSON.stringify(where ?? this.placeOf(this.fnAt[i]) ?? '')})`);
-      // (a function is found by its code, `sourcesOf`: by the code it has now)
-      if (this.fnIndex.get(code) === i) { this.fnIndex.delete(code); this.fnIndex.set(next, i); }
-      this.fns[i] = next;
-    });
-  }
-
-  devAt(o: { at?: Record<number, string> }, fs: Array<number | null | undefined>) {
-    if (!this.opts.dev) return;
-    const at: Record<number, string> = {};
-    for (const i of fs) {
-      const site = i == null ? null : this.callAt.get(i), o2 = site && this.origins.get(site.el);
-      if (!site || !o2 || !site.el.sourceCodeLocation || i! in at) continue;
-      const { line, col } = lineColOf(this, o2.src, valueOffset(this, site.el, site.attr) + site.shift);
-      at[i!] = `${o2.file}:${line}:${col}`;
-    }
-    if (Object.keys(at).length) o.at = at;
-  }
-
-  /**
-   * Where each function of a table (the page's, or one copied from it) was written, and the files' text.
-   * `sites`: the sites of functions written for that table alone (the early module's state functions).
-   */
-  sourcesOf(fns: string[], sites?: Map<string, Site>): FnSources {
-    const content: Record<string, string> = {};
-    const pos = (site: Site | null | undefined): SourcePos | null => {
-      const o = site && this.origins.get(site.el);
-      if (!site || !o || !site.el.sourceCodeLocation) return null;
-      content[o.file] ??= o.src;
-      return { file: o.file, ...lineColOf(this, o.src, valueOffset(this, site.el, site.attr) + site.shift) };
-    };
-    const at = (code: string): FnSource | null => {
-      const i = this.fnIndex.get(code), site = sites?.get(code) ?? (i === undefined ? null : this.fnAt[i]);
-      const p = pos(site);
-      if (!p || !site?.parts) return p;
-      // each inlined expression where it is in the code, in order
-      const parts: NonNullable<FnSource['parts']> = [];
-      let from = 0;
-      for (const part of site.parts) {
-        const k = code.indexOf(part.code, from), q = k < 0 ? null : pos(part.site);
-        if (k < 0) continue;
-        from = k + part.code.length;
-        if (q) parts.push({ ...q, at: k, len: part.code.length });
-      }
-      return parts.length ? { ...p, parts } : p;
-    };
-    return { fns: fns.map(at), content };
-  }
-
-  /** `kept: false`: the check keeps the expression only when it is broken (a choice's `use`, whose key it checks instead) */
-  expr(el: P5Element, attrName: string, scope: Scope, o: Omit<ExprOptions, 'report'>, value?: string, shift = 0, kept = true): ExprResult {
-    const src = value ?? attr(el, attrName) ?? '';
-    // a handler on a component's tag: its event's detail has the source of what the component emits
-    const host = this.hostUse.get(el)?.scope;
-    if (host?.id !== undefined) {
-      const ev = attrName.startsWith('data-sn-on-') ? attrName.slice('data-sn-on-'.length) : TRIGGER_TIME.has(attrName) || attrName === 'data-sn-optimistic' || attrName === 'data-sn-then' || attrName === 'data-sn-catch' ? attr(el, 'data-sn-trigger') ?? 'click' : null;
-      if (ev) o = { ...o, detailSource: `@ev:${host.id}:${ev}` };
-    }
-    const a0 = this.page.aliases?.length ?? 0, m0 = this.page.mutated;
-    this.page.mutated = new Set();
-    const r = analyze(src, scope, this.page, { ...o, report: reporter(this, el, attrName, shift) });
-    // what this expression changes as a whole (a method, `Object.assign`), for SN205 through state (`resourceWrites`)
-    const mine = this.page.mutated;
-    if (mine.size) { if (!this.mutatedAt.has(el)) this.mutatedAt.set(el, new Map()); this.mutatedAt.get(el)!.set(attrName, mine); }
-    if (m0) { for (const w of mine) m0.add(w); this.page.mutated = m0; }
-    this.aliasSites(a0, el, attrName, src, shift);
-    for (const a of r.assigns ?? []) this.addSources(`@${a.path}`, a.src);
-    for (const e of r.emits ?? []) this.page.emitted.add(e);
-    // what an `emit()` passes is the detail its event's handlers read (`@evn:<event>`), wherever on the page they are
-    const a1 = this.page.aliases?.length ?? 0;
-    for (const e of r.emitPieces ?? []) for (const p of e.pieces) (this.page.aliases ??= []).push({ t: wild([`@evn:${e.event}`, ...p.sub]), s: p.src && wild(p.src), ...aliasNote(p) });
-    this.aliasSites(a1, el, attrName, src, shift, true);
-    if (scope.component?.id !== undefined) for (const e of r.emitted ?? []) this.addSources(`@ev:${scope.component.id}:${e.event}`, e.src);
-    for (const c of r.srcRefs ?? []) this.srcCalls.push({ el, attr: attrName, shift, ...c });
-    this.at = { el, attr: attrName, shift };
-    if (r.ok && !this.codeAt.has(r.code)) this.codeAt.set(r.code, this.at);
-    if (r.ok && r.ast) this.complexity(el, attrName, o, r.ast);
-    if (r.runs || r.refreshes) this.flows.push({ el, attr: attrName, shift, runs: r.runs ?? [], refreshes: r.refreshes ?? [] });
-    this.lastExpr = null;
-    if (this.checking && (kept || !r.ok)) {
-      // resources named by value (`refresh(people)`) are checked as their names, which the store's types take
-      const i = this.recordExpr(el, attrName, scope, o, r.nameEdits ? applyEdits(src, r.nameEdits) : src, shift);
-      // a broken expression is there for editor completion only; nothing refers to it
-      if (r.ok) this.lastExpr = i;
-      else this.checkExpr(i).broken = true;
-    }
-    return r;
-  }
-
-  /** a list's empty state (`emptyCondition`), compiled quietly where the list is: what is wrong with it, the list says */
-  emptyExpr(el: P5Element, list: string, scope: Scope): ExprResult {
-    const r = analyze(emptyCondition(this, list, scope), scope, this.page, { mode: 'value', cond: true, report: () => {} });
-    this.at = { el, attr: null, shift: 0 };
-    if (r.ok) { if (!this.codeAt.has(r.code)) this.codeAt.set(r.code, this.at); return r; }
-    // a list that reads names of its own template (its `data-sn-let`), which its empty state does not have
-    if (analyze(list, scope, this.page, { mode: 'value', report: () => {} }).ok === false && this.diagnostics.every((d) => d.severity !== 'error')) {
-      report(this, el, null, 'SN102', 'this list\'s empty state cannot read the list here: it reads a name of its own `<template data-sn-for>` (a `data-sn-let` on it)', 0, 'move the `data-sn-let` onto an element around the list and its `data-sn-else`');
-    }
-    return analyze('false', scope, this.page, { mode: 'value', report: () => {} });
-  }
-
-  /**
-   * `data-sn-ref="name"` in a component's markup: a `cmp` binding on the element that gives it to its
-   * instance's `this.refs`, found through the root's state (`[state, name]`); nothing for a component
-   * without a script, which has no `this.refs`
-   */
-  ref(el: P5Element, scope: Scope, node: NodeDef) {
-    const name = attr(el, 'data-sn-ref') ?? '';
-    const use = scope.component?.id !== undefined ? this.useById.get(scope.component.id) : undefined;
-    if (!use || this.useOf.get(el) === use) {
-      report(this, el, 'data-sn-ref', 'SN102', use ? '`data-sn-ref` on a component\'s root: the script has it as `this.root`' : '`data-sn-ref` names an element of a component\'s markup for its script', 0);
-      return;
-    }
-    if (!IDENT.test(name)) { report(this, el, 'data-sn-ref', 'SN401', '`data-sn-ref` takes a name, as the script reads it: `this.refs.canvas`', 0); return; }
-    if (use.sid === undefined || !this.componentFiles.get(use.name)?.script) return;
-    // `r`: set at mount, also inside a closed dialog (the element is there already)
-    node.b.push(this.binding({ k: 'cmp', f: this.fn(`($) => [$.$s${use.sid}, ${JSON.stringify(name)}]`, { el, attr: 'data-sn-ref', shift: 0 }), r: 1 }));
-  }
-
-  /** the lazy packages an attribute names (`openpgp, marked`), each one of `sinter({ lazy })` (SN324) */
-  lazyNames(el: P5Element, name: 'data-sn-import' | 'data-sn-preload'): string[] {
-    const text = attr(el, name) ?? '', list = this.opts.lazy ?? [];
-    const out: string[] = [];
-    let at = 0;
-    for (const part of text.split(',')) {
-      const spec = part.trim(), offset = at + part.indexOf(spec);
-      at += part.length + 1;
-      if (!spec) { report(this, el, name, 'SN401', `\`${name}\` takes the lazy packages to load, separated by commas: \`${name}="openpgp"\``, 0); continue; }
-      if (list !== true && !list.some((p) => spec === p || spec.startsWith(p + '/'))) {
-        report(this, el, name, 'SN324', `\`${spec}\` is not a lazy package: \`${name}\` names packages of \`sinter({ lazy })\`${list.length ? ` (${list.map((p) => `\`${p}\``).join(', ')})` : ', which lists none'}${didYouMean(spec, [...list]) ? '.' + didYouMean(spec, [...list]) : ''}`, offset);
-        continue;
-      }
-      out.push(spec);
-    }
-    return out;
-  }
-
-  /**
-   * `data-sn-import="openpgp"`: the page module loads the package when it renders the element (at
-   * mount for an element outside templates, so never before the page has taken over). A binding whose
-   * function starts the load; a failed load is reported by the call that needs the package.
-   */
-  lazyImport(el: P5Element, node: NodeDef) {
-    const specs = this.lazyNames(el, 'data-sn-import');
-    if (!specs.length) return;
-    const locals = specs.map((spec) => {
-      let local = this.lazyLoads.get(spec);
-      if (!local) this.lazyLoads.set(spec, (local = `$l$${this.lazyLoads.size}`));
-      return local;
-    });
-    node.b.push(this.binding({ k: 'imp', f: this.fn(`() => { ${locals.map((l) => `${l}().catch(() => {});`).join(' ')} }`, { el, attr: 'data-sn-import', shift: 0 }) }));
-  }
-
-  addSources(ref: string, src: string[]) {
-    let set = this.srcOf.get(ref);
-    if (!set) this.srcOf.set(ref, (set = new Set()));
-    touch(this, set);
-    for (const x of src) set.add(x);
-  }
-
-  /**
-   * The sources of `merge()`/`remove()` items that are state (`sel`) or a component's event detail:
-   * the resources assigned to them anywhere on the page, followed through other references. A
-   * reference no assignment gives a resource is SN317.
-   */
-  resolveSources() {
-    const resolve = (ref: string, seen: Set<string>): string[] => {
-      // `@def:x:comment>replies`: what the reference resolves to, through `replies`
-      const at = ref.indexOf('>');
-      if (at > 0) return resolve(ref.slice(0, at), seen).map((n) => ref.slice(at + 1).split('>').reduce(throughField, n));
-      if (seen.has(ref)) return [];
-      seen.add(ref);
-      const out: string[] = [];
-      for (const [k, set] of this.srcOf) {
-        if (k !== ref) continue;
-        for (const x of set) out.push(...(x.startsWith('@') ? resolve(x, new Set(seen)) : [x]));
-      }
-      return out;
-    };
-    // write-through targets about a prop of a shared definition, or state that holds a row
-    for (const t of this.pendingTargets) {
-      const ap = t.ap();
-      if (!ap) continue;
-      for (const name of resolve(t.ref, new Set())) {
-        if (name.startsWith('!')) continue;
-        const [base, fields] = name.split('>') as [string, string | undefined];
-        const k = (x: ApplyDef['tg'][number]) => `${x.r}\0${x.v ?? ''}\0${(x.p ?? []).join('.')}\0${(x.n ?? []).join(',')}`;
-        const add = (x: ApplyDef['tg'][number]) => { if (!ap.tg.some((y) => k(y) === k(x))) ap.tg.push(x); };
-        const info0 = this.itemSchema.get(base), doc = info0 ? this.opts.openapi![info0.spec]!.doc : null;
-        const n = fields ? fields.split(',') : null;
-        const sch = info0 ? (n ? nestedSchema(doc, info0.schema, n) : info0.schema) : null;
-        const root = sch ? namedSchema(doc, sch) : null;
-        add({ r: base, ...(t.rd.row ? { v: t.rd.row } : {}), ...(n ? { n } : {}), ...(root ? { s: root.name } : {}) });
-        for (let i = 1; sch && i < t.rd.path.length; i++) {
-          const sn = namedAt(doc, sch, t.rd.path.slice(0, i));
-          if (sn) add({ r: base, ...(t.rd.row ? { v: t.rd.row } : {}), ...(n ? { n } : {}), p: t.rd.path.slice(0, i), s: sn });
-        }
-        if (n) this.features.add('nested');
-        this.features.add('write-through');
-      }
-    }
-    const resolved = new Map<string, string[]>();
-    for (const c of this.srcCalls) {
-      const names = [...new Set(c.src.flatMap((x) => (x.startsWith('@') ? resolve(x, new Set()) : [x])))];
-      const bad = names.find((x) => x.startsWith('!'));
-      if (!names.length || bad) {
-        const item = c.text;
-        report(this, c.el, c.attr, 'SN317', bad ? `\`${item}\` holds rows of \`${bad.slice(1)}()\`, which takes more than one resource, so they have no single source`
-          : `\`${item}\` has no source: no handler on this page assigns it an item of a resource, so \`${c.fn}()\` cannot know which resource to change`, c.shift + c.offset,
-          'assign it from a row (`sel = m` with `m in messages`), or keep the key in state and derive the row with `data-sn-let`', true);
-        resolved.set(JSON.stringify(c.src), []);
-        continue;
-      }
-      for (const n of names) { const info = this.page.resources.get(n); if (info) info.used = true; }
-      this.fileUses({ el: c.el, attr: c.attr, at: c.shift + c.offset, fn: c.fn, names });
-      resolved.set(JSON.stringify(c.src), names);
-    }
-    // write-through: nested targets in a list of their own (`nt`), which the nested module applies
-    for (const a of this.actions) {
-      const ap = a.ap;
-      if (!ap?.tg.some((t) => t.n)) continue;
-      const u = ap.u !== undefined ? ap.tg[ap.u] : undefined;
-      ap.nt = ap.tg.filter((t) => t.n);
-      ap.tg = ap.tg.filter((t) => !t.n);
-      delete ap.u;
-      if (u?.n) ap.nu = ap.nt.indexOf(u);
-      else if (u) ap.u = ap.tg.indexOf(u);
-    }
-    // a change under a row (`comments>replies`): the nested module
-    const nested = () => { if (this.fns.some((f) => /\$\.\$f\.(?:patch|remove|upsert)\(\[[^\]]*>/.test(f))) this.features.add('nested'); };
-    if (!this.srcCalls.length) return nested();
-    for (let i = 0; i < this.fns.length; i++) {
-      if (!this.fns[i]!.includes('/*src*/')) continue;
-      this.fns[i] = this.fns[i]!.replace(/\/\*src\*\/(\[.*?\])\/\*end\*\//g, (_, j: string) => JSON.stringify(resolved.get(j) ?? JSON.parse(j).filter((x: string) => !x.startsWith('@'))));
-    }
-    nested();
-  }
-
-  // ---- derived names
-
-  /**
-   * `data-sn-let="{ s: suggestions(q), n: s.length }"`: each name is a value expression, inlined
-   * where it is read; later names may use earlier ones.
-   */
-  lets(el: P5Element, scope: Scope): Scope {
-    const src = attr(el, 'data-sn-let') ?? '';
-    let obj: import('acorn').Node & { type: string; properties?: Array<import('acorn').Property | import('acorn').SpreadElement> };
-    try {
-      obj = parseExpression(src) as typeof obj;
-    } catch (e) {
-      report(this, el, 'data-sn-let', 'SN401', (e as Error).message.replace(/ \(\d+:\d+\)$/, ''), (e as { pos?: number }).pos ?? 0);
-      return scope;
-    }
-    if (obj.type !== 'ObjectExpression') {
-      report(this, el, 'data-sn-let', 'SN401', '`data-sn-let` takes an object literal: `{ name: expression, … }`', 0);
-      return scope;
-    }
-    for (const p of obj.properties!) {
-      if (p.type !== 'Property' || p.computed || p.shorthand || p.key.type !== 'Identifier' || p.kind !== 'init' || p.method) {
-        report(this, el, 'data-sn-let', 'SN401', '`data-sn-let` entries are `name: expression`', p.start);
-        continue;
-      }
-      const name = p.key.name;
-      if (name.startsWith('$')) { report(this, el, 'data-sn-let', 'SN401', 'names starting with `$` are reserved', p.key.start); continue; }
-      if (!this.checkNames(el, 'data-sn-let', scope, [name], p.key.start)) continue;
-      const v = p.value as import('acorn').Expression & { start: number; end: number };
-      const r = this.expr(el, 'data-sn-let', scope, { mode: 'value', waits: true }, src.slice(v.start, v.end), v.start);
-      const waiting = r.ok ? this.lazyLet(r.inner, r.deps) : null;
-      // (a dev build: the helper calls in it say which let they are read through, warning 38)
-      if (r.ok && r.inner.includes(HELPER_MARK)) r.inner = r.inner.split(HELPER_MARK).join(`/*h:\`${name}\` (\`data-sn-let\`, ${this.placeOf({ el, attr: 'data-sn-let', shift: p.key.start }) ?? ''})*/`);
-      const entry: LetEntry = { name, code: waiting?.code ?? r.inner, deps: waiting?.deps ?? r.deps, usesEl: r.usesEl, usesIndex: r.usesIndex, resource: r.resource, src: r.itemOf ?? null, list: r.listOf ?? null, text: src.slice(v.start, v.end), ...(r.pieces ? { pieces: r.pieces } : {}) };
-      // the resources it can be, for store calls and `$meta[…]` that take it as one: its value as their names
-      // (also when the value has an undeclared name: the use reports it as a resource, with the suggestion)
-      {
-        const lets = scope.lets ?? [], from: LetEntry[] = [];
-        const look = (n: string): 'resource' | LetEntry | null => lets.findLast((l) => l.name === n)
-          ?? (scope.loops.some((x) => x.name === n) || scope.states.some((x) => x.names.has(n)) ? null : 'resource');
-        const leaves = refNames(v, look, from);
-        if (Array.isArray(leaves)) {
-          const text = src.slice(v.start, v.end), seen = new Set<object>();
-          const nameSrc = applyEdits(text, leaves.filter((l) => !seen.has(l.node) && seen.add(l.node)).map((l) => ({ start: l.node.start - v.start, end: l.node.end - v.start, text: l.let ? `(${l.let.nameSrc})` : `'${l.name}'` })));
-          // compiled quietly: the value itself was checked above
-          const n = analyze(nameSrc, scope, this.page, { mode: 'value', report: () => {} });
-          if (n.ok) Object.assign(entry, { names: [...new Set(leaves.map((c) => c.name))], from, nameSrc, nameCode: n.inner, nameDeps: n.deps });
-        }
-      }
-      if (this.checking) {
-        this.frameOf.set(entry, this.checkFrames.length);
-        this.checkFrames.push({ kind: 'let', name, init: r.ok ? this.lastExpr : null, loc: this.locOf(el, 'data-sn-let', p.key.start), ...(waiting?.waits ? { waits: true as const } : {}) });
-      }
-      scope = { ...scope, lets: [...(scope.lets ?? []), entry] };
-    }
-    return scope;
-  }
-
-  /**
-   * A let (or a prop) that calls a helper of a module reaching a lazy package (anywhere in it): its code wrapped
-   * to wait for the module, or null for a let that stays as it is (inlined at every read, docs/spec.md, Derived
-   * names). Each such helper reads `$.$z(i, name)`, which throws while the module loads; `$.$w` makes the value
-   * `undefined` until then, and the module's arrival (`$lz.<i>`) is one more dependency. lets.ts.
-   */
-  lazyLet(code: string, deps: string[]): { code: string; deps: string[]; waits: boolean } | null {
-    const lazy = this.page.lazy;
-    if (!lazy?.size) return null;
-    let ast: acorn.Node;
-    try { ast = parseExpression(code); } catch { return null; }
-    // references to a lazy helper only: not a member's name (`post.title`), an object key (`{ title: s }`; a
-    // shorthand `{ title }` is a reference, written out), nor a name a function in the let binds (`(title) => …`)
-    const waits: Array<{ n: acorn.Identifier; key?: true }> = [];
-    freeRefs(ast, (n, shorthand) => { if (lazy.has(n.name)) waits.push(shorthand ? { n, key: true } : { n }); });
-    if (!waits.length) return null;
-    const mods = new Set<number>();
-    let out = code;
-    for (const { n: w, key } of waits.sort((x, y) => y.n.start - x.n.start)) {
-      const z = lazy.get(w.name)!;
-      mods.add(z.i);
-      out = out.slice(0, w.start) + (key ? `${w.name}: ` : '') + `$.$z(${z.i}, ${JSON.stringify(z.name)})` + out.slice(w.end);
-    }
-    return { code: `$.$w(() => (${out}))`, deps: [...new Set([...deps, ...[...mods].map((i) => `$lz.${i}`)])].sort(), waits: true };
-  }
-
-  /** A name declared here must not hide a let, or be hidden by one (SN209); false on a conflict. */
-  checkNames(el: P5Element, attrName: string, scope: Scope, names: string[], offset = 0): boolean {
-    let ok = true;
-    for (const n of names) {
-      // a component's state gives an optional prop its default
-      const isLet = (scope.lets ?? []).some((l) => l.name === n && !(l.prop && attrName === 'data-sn-state'));
-      const other = attrName === 'data-sn-let' && (scope.loops.some((l) => l.name === n) || scope.states.some((s) => s.names.has(n)));
-      if (isLet || other) {
-        report(this, el, attrName, 'SN209', `\`${n}\` is already defined here${isLet ? ' by `data-sn-let`' : ''}; use another name`, offset);
-        ok = false;
-      }
-    }
-    return ok;
-  }
-
-  // ---- check unit
-
-  /** expression `i` of the check unit, a part's made the page's first (`checkParts`) */
-  checkExpr(i: number): CheckExpr {
-    // (made in the page's list, then read from it: in a definition the linker records, through its log)
-    if (this.checkParts?.length && this.checkExprs[i] === undefined) checkExprAt(checkRaw(this.check!)!, i);
-    return this.checkExprs[i]!;
-  }
-
-  /** Adds type information to the expression `expr()` recorded last. */
-  typeLast(info: Partial<Pick<CheckExpr, 'resultType' | 'returns'>> & { payload?: TypeRef | null }) {
-    if (!this.checking || this.lastExpr === null) return;
-    const e = this.checkExpr(this.lastExpr);
-    if (info.resultType) e.resultType = info.resultType;
-    if (info.returns) e.returns = info.returns;
-    if (info.payload && e.payload) e.payload.type = info.payload;
-  }
-
-  locOf(el: P5Element, attrName: string | null, shift = 0): CheckLoc {
-    const origin = this.origins.get(el) ?? { file: this.opts.file, src: '', chain: [] };
-    const { line, col } = el.sourceCodeLocation ? lineColOf(this, origin.src, valueOffset(this, el, attrName) + shift) : { line: 1, col: 1 };
-    return { file: origin.file, line, col, chain: origin.chain };
-  }
-
-  /** The caller's scope of a component tag that is a fill of a slot that passes data: with its `$slot` (its props read it). */
-  tagFill(u: Use, scope: Scope, inst = ''): Scope {
-    const f = this.fillOf.get(u.host);
-    return f ? fillScope(this, f, scope, this.slotOf.get(u.host) ?? null, inst) : scope;
-  }
-
-  /** `sinter check`: the scope of a branch, whose expressions are checked where `cond` holds */
-  guarded(scope: Scope, cond: string): Scope {
-    if (!this.checking) return scope;
-    const g = { cond };
-    this.frameOf.set(g, this.checkFrames.length);
-    this.checkFrames.push({ kind: 'guard', cond });
-    return { ...scope, guards: [...(scope.guards ?? []), g] };
-  }
-
-  recordExpr(el: P5Element, attrName: string, scope: Scope, o: Omit<ExprOptions, 'report'>, src: string, shift: number): number {
-    const frames: number[] = [];
-    for (const f of [...(scope.component ? [scope.component] : []), ...scope.states, ...scope.loops, ...(scope.lets ?? []), ...(scope.slot ? [scope.slot] : []), ...(scope.guards ?? [])]) {
-      const i = this.frameOf.get(f);
-      if (i !== undefined && !frames.includes(i)) frames.push(i);
-    }
-    // a component's tag: the element is its root; its events have the detail `data-sn-emits` declares
-    const use = this.hostUse.get(el);
-    let event: string | null = null;
-    // a key filter's handler runs for its keydown or keyup
-    if (attrName.startsWith('data-sn-on-')) event = attrName.slice('data-sn-on-'.length).replace(/^(key(?:down|up))-.*/s, '$1');
-    // a component's model writes on its own `change`, whatever its root element
-    else if (use && attrName === 'data-sn-model') event = 'change';
-    // an element-less handler (<sn-event>, <sn-resource then>) runs for no DOM event
-    else if ((o.mode !== 'value' || o.magic?.includes('$event')) && !o.noElement) {
-      const tag = use?.root.tagName ?? el.tagName;
-      event = attr(el, 'data-sn-trigger') ?? (tag === 'form' ? 'submit' : FORM_CONTROLS.has(tag) ? 'change' : 'click');
-    }
-    const e: CheckExpr = {
-      src, mode: o.mode === 'value' ? 'value' : 'handler', loc: this.locOf(el, attrName, shift), frames, tag: use?.root.tagName ?? el.tagName, event,
-      result: attrName === 'data-sn-then' || !!o.magic?.includes('$result'), error: attrName === 'data-sn-catch',
-      ...(this.defWalk ? { def: true as const } : {}),
-    };
-    if (use && event && use.emitsText && use.emits?.some((m) => m.name === event)) {
-      e.detail = { kind: 'ts', text: `(${use.emitsText})[${JSON.stringify(event)}]`, loc: this.locOf(use.template, 'data-sn-emits') };
-    }
-    if (o.payload) e.payload = { as: o.payloadAs ?? '$event', type: null };
-    this.checkExprs.push(e);
-    const list = this.exprsOf.get(el) ?? [];
-    list.push({ attr: attrName, i: this.checkExprs.length - 1 });
-    this.exprsOf.set(el, list);
-    return this.checkExprs.length - 1;
   }
 
   // ---- bindings
@@ -3360,8 +1957,8 @@ export class Compiler {
   }
 
   attrBinding(el: P5Element, node: NodeDef, scope: Scope) {
-    const r = this.expr(el, 'data-sn-attr', scope, { mode: 'value', object: 'literal-keys' });
-    if (this.checking) this.typeLast({ returns: { kind: 'decl', name: 'Attrs' } });
+    const r = expr(this, el, 'data-sn-attr', scope, { mode: 'value', object: 'literal-keys' });
+    if (this.checking) typeLast(this, { returns: { kind: 'decl', name: 'Attrs' } });
     if (!r.entries) return;
     for (const e of r.entries) {
       const key = e.key.toLowerCase();
@@ -3396,8 +1993,8 @@ export class Compiler {
       }
       if (key === 'href' && (el.tagName === 'a' || el.tagName === 'area')) { this.hrefs.push({ el, prefixes: hrefPrefixes(entryValue(r, e)), literal: false }); this.boundHrefs.add(el); }
       const remote = key === 'src' ? this.remoteImage(el, e, r.entries.some((x) => x.key.toLowerCase() === 'srcset'), scope) : null;
-      node.b.push(this.binding({ k: 'attr', n: e.key, f: this.fn(remote ? remote.src : e.code), d: e.deps, ...usesEl(r), s: this.selection(scope, attr(el, 'data-sn-attr') ?? '', entryValue(r, e), r) }));
-      if (remote) node.b.push(this.binding({ k: 'attr', n: 'srcset', f: this.fn(remote.srcset), d: e.deps, ...usesEl(r) }));
+      node.b.push(devBinding(this, { k: 'attr', n: e.key, f: this.fn(remote ? remote.src : e.code), d: e.deps, ...usesEl(r), s: this.selection(scope, attr(el, 'data-sn-attr') ?? '', entryValue(r, e), r) }));
+      if (remote) node.b.push(devBinding(this, { k: 'attr', n: 'srcset', f: this.fn(remote.srcset), d: e.deps, ...usesEl(r) }));
     }
   }
 
@@ -3430,7 +2027,7 @@ export class Compiler {
     this.boundHrefs.add(el);
     const code = `($) => (${hrefCode(tpl, vals.map((v) => `(${v.inner})`))})`;
     const flags = usesEl({ usesEl: vals.some((v) => v.usesEl), usesIndex: vals.some((v) => v.usesIndex) } as ExprResult);
-    node.b.push(this.binding({ k: 'attr', n: 'href', f: this.fn(code), d: [...deps].sort(), ...flags }));
+    node.b.push(devBinding(this, { k: 'attr', n: 'href', f: this.fn(code), d: [...deps].sort(), ...flags }));
   }
 
   /**
@@ -3528,12 +2125,12 @@ export class Compiler {
 
   objectBinding(el: P5Element, node: NodeDef, scope: Scope, k: 'class' | 'style' | 'prop') {
     const name = k === 'prop' ? 'data-sn-with' : `data-sn-${k}`;
-    const r = this.expr(el, name, scope, { mode: 'value', object: k === 'class' ? 'any-keys' : 'literal-keys' });
+    const r = expr(this, el, name, scope, { mode: 'value', object: k === 'class' ? 'any-keys' : 'literal-keys' });
     // a custom element's properties, from the app's HTMLElementTagNameMap: each one given, with its type (so `undefined`
     // fits only one typed with it, under strictNullChecks)
     if (this.checking && k === 'prop') {
       const given = [...new Set((r.entries ?? []).map((e) => JSON.stringify(e.key)))];
-      this.typeLast({ returns: { kind: 'decl', name: `Props<${JSON.stringify(el.tagName)}, ${given.join(' | ') || 'never'}>` } });
+      typeLast(this, { returns: { kind: 'decl', name: `Props<${JSON.stringify(el.tagName)}, ${given.join(' | ') || 'never'}>` } });
     }
     if (!r.entries) return;
     for (const e of r.entries) {
@@ -3544,7 +2141,7 @@ export class Compiler {
       }
       if (k === 'style' && !key.startsWith('--')) key = key.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());
       if (k === 'class' && attr(el, 'class') != null) node.cl = 1;
-      if (r.ok) node.b.push(this.binding({ k, n: key, f: this.fn(e.code), d: e.deps, ...usesEl(r), s: this.selection(scope, attr(el, name) ?? '', entryValue(r, e), r) }));
+      if (r.ok) node.b.push(devBinding(this, { k, n: key, f: this.fn(e.code), d: e.deps, ...usesEl(r), s: this.selection(scope, attr(el, name) ?? '', entryValue(r, e), r) }));
     }
   }
 
@@ -3603,7 +2200,7 @@ export class Compiler {
         persist = undefined;
       } else this.features.add('persist');
     }
-    const r = this.expr(el, 'data-sn-model', scope, { mode: 'value' });
+    const r = expr(this, el, 'data-sn-model', scope, { mode: 'value' });
     if (!r.ok) return;
     if (r.resource) {
       report(this, el, 'data-sn-model', 'SN205', `\`data-sn-model\` cannot write to resource \`${r.resource}\`; copy the item into state with structuredClone()`, 0);
@@ -3622,13 +2219,13 @@ export class Compiler {
       // any other control pushes a history entry (location.ts: 2 typing, 3 burst, 4 push); a debounced model writes
       // after its own pause, so its write pushes, with no second pause
       const urlKind = debounced ? 4 : kind == 'text' ? 2 : kind == 'number' ? 3 : 4;
-      const h = this.expr(el, 'data-sn-model', scope, { mode: 'handler', magic: ['$event'], urlKind }, `${attr(el, 'data-sn-model')!} = $event`);
+      const h = expr(this, el, 'data-sn-model', scope, { mode: 'handler', magic: ['$event'], urlKind }, `${attr(el, 'data-sn-model')!} = $event`);
       // typing and a number field's steps wait for a pause: the typing module, only on pages with such a model
       if (urlKind == 2 || urlKind == 3) this.features.add('typing');
       if (!h.ok) return;
       setter = this.fn(`($, v) => (${h.code})(Object.assign(Object.create($), { $event: v }))`);
     } else setter = this.fn(`($, v) => { ${r.code.slice('($) => ('.length, -1)} = v; }`);
-    const b = this.binding({ k: 'model', n: kind, f: this.fn(r.code), a: setter, d: r.deps, w: [r.path.join('.')], ...usesEl(r) });
+    const b = devBinding(this, { k: 'model', n: kind, f: this.fn(r.code), a: setter, d: r.deps, w: [r.path.join('.')], ...usesEl(r) });
     // a model that binds a list writes one (a fresh array): its field holds an object
     if (kind === 'multi' || (kind === 'checkbox' && attr(el, 'value') !== undefined) || r.path.length > 2) (this.page.objectFields ??= new Set()).add(r.path.slice(0, 2).join('.'));
     if (persist !== undefined) {
@@ -3643,9 +2240,9 @@ export class Compiler {
     // the URL, the body, the question, the optimistic change) is checked where it holds (`then` and `catch` run
     // later, over state that may have changed: not narrowed)
     const whenText = get('when');
-    const when = whenText !== undefined ? this.expr(el, 'data-sn-when', scope, { mode: 'value', cond: true, magic: ['$event'] }) : null;
+    const when = whenText !== undefined ? expr(this, el, 'data-sn-when', scope, { mode: 'value', cond: true, magic: ['$event'] }) : null;
     const outer = scope;
-    if (whenText?.trim()) scope = this.guarded(scope, `(${whenText})`);
+    if (whenText?.trim()) scope = guarded(this, scope, `(${whenText})`);
     // arguments and body are taken when the trigger fires, so they see its event
     const call = method === 'call' ? callExpr(this, el, 'data-sn-call', scope, undefined, ['$event']) : null;
     if (method === 'call' && get('body') !== undefined) report(this, el, 'data-sn-body', 'SN102', '`data-sn-body` belongs to a method attribute; a call takes its arguments in `data-sn-call`', 0);
@@ -3663,10 +2260,10 @@ export class Compiler {
       report(this, el, 'data-sn-concurrency', 'SN401', '`data-sn-concurrency` is `block`, `queue` or `latest`', 0);
       concurrency = 'queue';
     }
-    const fnOf = (n: string, o: Omit<ExprOptions, 'report'>, type?: Parameters<Compiler['typeLast']>[0], sc = scope) => {
+    const fnOf = (n: string, o: Omit<ExprOptions, 'report'>, type?: Parameters<typeof typeLast>[1], sc = scope) => {
       if (get(n) === undefined) return { f: null, w: [] as string[], r: null };
-      const r = this.expr(el, `data-sn-${n}`, sc, o);
-      if (type) this.typeLast(type);
+      const r = expr(this, el, `data-sn-${n}`, sc, o);
+      if (type) typeLast(this, type);
       return { f: r.ok ? this.fn(r.code) : null, w: r.writes, r };
     };
     // with OpenAPI specs: the body must fit the request schema, `$result` gets the response's type, and write-through knows the response's entities
@@ -3724,11 +2321,11 @@ export class Compiler {
       ...(retryAttr ? { retry: retryAttr } : {}),
       ...(when?.ok ? { when: this.fn(when.code) } : {}),
     };
-    this.devAt(def, [def.then, def.catch]);
+    devAt(this, def, [def.then, def.catch]);
     // an element with an id, or bound attributes (an id among them): the core keeps the same-id hand-over (TWIN)
     if (attr(el, 'id') != null || attr(el, 'data-sn-attr') != null) this.twin = true;
     this.actions.push(def);
-    node.b.push(this.binding({ k: 'on', n: trigger, x: this.actions.length - 1 }));
+    node.b.push(devBinding(this, { k: 'on', n: trigger, x: this.actions.length - 1 }));
   }
 
   /**
@@ -3849,14 +2446,14 @@ export class Compiler {
     if (!m) {
       report(this, el, 'data-sn-for', 'SN401', '`data-sn-for` takes `item in list` or `(item, i) in list`', 0);
       // for editor completion: an empty list at the value's end, in the template's scope (the lists it could repeat over)
-      if (this.checking) this.checkExpr(this.recordExpr(el, 'data-sn-for', scope, { mode: 'value' }, '', value.length)).broken = true;
+      if (this.checking) checkExpr(this, recordExpr(this, el, 'data-sn-for', scope, { mode: 'value' }, '', value.length)).broken = true;
       return null;
     }
     const item = (m[1] ?? m[3])!;
     const index = m[2] ?? null;
-    const list = this.expr(el, 'data-sn-for', scope, { mode: 'value' }, value.slice(m[0].length), m[0].length);
+    const list = expr(this, el, 'data-sn-for', scope, { mode: 'value' }, value.slice(m[0].length), m[0].length);
     const listExpr = this.lastExpr;
-    const tid = this.newTemplate();
+    const tid = newTemplate(this);
     this.templateAt.set(tid, { el, attr: 'data-sn-for', shift: 0 });
     const t = this.templates[tid]!;
     const ii = `$i${tid}`;
@@ -3880,16 +2477,16 @@ export class Compiler {
     if (this.checking) {
       for (const l of loops.slice(scope.loops.length)) this.frameOf.set(l, this.checkFrames.length);
       const itemAt = value.indexOf(item, value.indexOf('(') >= 0 && value.indexOf('(') < m[0].length ? value.indexOf('(') : 0);
-      const frame: CheckFrame = { kind: 'loop', item, index, init: listExpr, loc: this.locOf(el, 'data-sn-for', itemAt) };
-      if (index) frame.indexLoc = this.locOf(el, 'data-sn-for', value.indexOf(index, itemAt + item.length));
+      const frame: CheckFrame = { kind: 'loop', item, index, init: listExpr, loc: locOf(this, el, 'data-sn-for', itemAt) };
+      if (index) frame.indexLoc = locOf(this, el, 'data-sn-for', value.indexOf(index, itemAt + item.length));
       this.checkFrames.push(frame);
     }
-    this.checkNames(el, 'data-sn-for', scope, index ? [item, index] : [item]);
+    checkNames(this, el, 'data-sn-for', scope, index ? [item, index] : [item]);
     const inner: Scope = { ...scope, loops };
     t.key = null;
     t.keyFields = null;
     if (keySrc !== undefined) {
-      const k = this.expr(el, 'data-sn-key', inner, { mode: 'value' });
+      const k = expr(this, el, 'data-sn-key', inner, { mode: 'value' });
       if (k.ok) t.key = this.fn(k.code);
     } else if (resInfo?.key) {
       t.keyFields = resInfo.key;
@@ -3903,7 +2500,7 @@ export class Compiler {
     // a plain list path changes the rows only through its structure or replaced elements (`#`), not element fields
     const deps = alias && list.deps.length == 1 && list.deps[0] == list.path!.join('.') ? [list.deps[0] + '.#'] : list.deps;
     if (list.usesEl) report(this, el, 'data-sn-for', 'SN213', '`$el` in a `data-sn-for`: the list is marked by comments in the page, so there is no element to read', 0, 'read the element in a binding inside a row');
-    node.b.push(this.binding({ k: 'for', f: this.fn(list.code), d: deps, x: tid, ...usesEl(list) }));
+    node.b.push(devBinding(this, { k: 'for', f: this.fn(list.code), d: deps, x: tid, ...usesEl(list) }));
     return { tid, scope: inner };
   }
 
@@ -3955,9 +2552,9 @@ export class Compiler {
       }
       if (lit) parts.push(lit);
       lit = '';
-      const r = this.expr(el, attrName, scope, { mode: 'value', ...exprOpts }, value.slice(i + 1, j), i + 1);
+      const r = expr(this, el, attrName, scope, { mode: 'value', ...exprOpts }, value.slice(i + 1, j), i + 1);
       // an array is a repeated key as a whole query value, and refused in the path
-      if (!/[?#]/.test(value.slice(0, i))) this.typeLast({ returns: { kind: 'decl', name: 'PathValue' } });
+      if (!/[?#]/.test(value.slice(0, i))) typeLast(this, { returns: { kind: 'decl', name: 'PathValue' } });
       parts.push(link ? link.push(r) - 1 : this.fn(r.code));
       if (deps) for (const d of r.deps) deps.add(d);
       reads?.push(...(r.reads ?? []));
@@ -4147,7 +2744,7 @@ export class Compiler {
     // `when`: `src`, `call` and `body` are evaluated only where it holds (the runtime asks it first), so `sinter check`
     // narrows them by it (`when="ref"` and `src="/t?id={ref.id}"` with a `ref` that may be null)
     const whenText = attr(el, 'when');
-    const wScope = whenText != null && whenText.trim() ? this.guarded(ctx.scope, `(${whenText})`) : ctx.scope;
+    const wScope = whenText != null && whenText.trim() ? guarded(this, ctx.scope, `(${whenText})`) : ctx.scope;
     // `for="a in accounts"`: src is evaluated once per list item, with the item in scope
     let each: ResourceDef['each'];
     let srcScope = wScope;
@@ -4156,13 +2753,13 @@ export class Compiler {
       const m = /^\s*([A-Za-z_$][\w$]*)\s+in\s+/.exec(eachAttr);
       if (!m) report(this, el, 'for', 'SN401', '`for` takes `item in list`, e.g. `a in accounts`', 0);
       else {
-        const list = this.expr(el, 'for', ctx.scope, { mode: 'value' }, eachAttr.slice(m[0].length), m[0].length);
+        const list = expr(this, el, 'for', ctx.scope, { mode: 'value' }, eachAttr.slice(m[0].length), m[0].length);
         const listExpr = this.lastExpr;
         for (const d of list.deps) deps.add(d);
         const loop: LoopEntry = { name: m[1]!, kind: 'item', alias: null, resource: list.resource };
         if (this.checking) {
           this.frameOf.set(loop, this.checkFrames.length);
-          this.checkFrames.push({ kind: 'loop', item: m[1]!, index: null, init: listExpr, loc: this.locOf(el, 'for', eachAttr.indexOf(m[1]!)) });
+          this.checkFrames.push({ kind: 'loop', item: m[1]!, index: null, init: listExpr, loc: locOf(this, el, 'for', eachAttr.indexOf(m[1]!)) });
         }
         srcScope = { ...wScope, loops: [...ctx.scope.loops, loop] };
         if (list.ok) each = { item: m[1]!, list: this.fn(list.code), ...(list.resource ? { of: list.resource } : {}) };
@@ -4191,7 +2788,7 @@ export class Compiler {
     const call = hasCall ? callExpr(this, el, 'call', wScope, deps) : null;
     let when: number | null = null;
     if (attr(el, 'when') != null) {
-      const r = this.expr(el, 'when', ctx.scope, { mode: 'value', cond: true });
+      const r = expr(this, el, 'when', ctx.scope, { mode: 'value', cond: true });
       when = this.fn(r.code);
       for (const d of r.deps) deps.add(d);
     }
@@ -4212,8 +2809,8 @@ export class Compiler {
       const params = { ...wire?.params, ...spec.params }, directions = spec.directions || wire?.directions ? { ...wire?.directions, ...spec.directions } : null;
       let cursor: number | null = null;
       if (spec.cursor) {
-        const r = this.expr(el, 'paginate', ctx.scope, { mode: 'value', payload: true, payloadAs: '$item' }, spec.cursor.text, spec.cursor.at);
-        this.typeLast({ payload: { kind: 'item', resource: name } });
+        const r = expr(this, el, 'paginate', ctx.scope, { mode: 'value', payload: true, payloadAs: '$item' }, spec.cursor.text, spec.cursor.at);
+        typeLast(this, { payload: { kind: 'item', resource: name } });
         cursor = this.fn(r.code);
       }
       paginate = {
@@ -4273,8 +2870,8 @@ export class Compiler {
     if (attr(el, 'then') != null) {
       // a resource loaded for its `then` is used, whether or not the handler reads `$result`
       this.page.resources.get(name)!.used = true;
-      const r = this.expr(el, 'then', ctx.scope, { mode: 'handler', magic: ['$result'], noElement: 'sn-resource' });
-      this.typeLast({ resultType: { kind: 'resource', resource: name } });
+      const r = expr(this, el, 'then', ctx.scope, { mode: 'handler', magic: ['$result'], noElement: 'sn-resource' });
+      typeLast(this, { resultType: { kind: 'resource', resource: name } });
       if (r.ok) then = { f: this.fn(r.code), w: r.writes };
     }
     const order = attr(el, 'order');
@@ -4308,9 +2905,9 @@ export class Compiler {
     let body: number | null = null;
     if (post && attr(el, 'body') != null) {
       const m = target?.match ?? (!this.opts.apis && this.opts.openapi?.length ? matchOperation(this.opts.openapi, src, 'post') : null);
-      const r = this.expr(el, 'body', wScope, { mode: 'value' });
+      const r = expr(this, el, 'body', wScope, { mode: 'value' });
       this.encodedBody(el, 'body', r.ast);
-      if (m && 'request' in m && m.request != null) this.typeLast({ returns: { kind: 'openapi', spec: m.spec, schema: m.request } });
+      if (m && 'request' in m && m.request != null) typeLast(this, { returns: { kind: 'openapi', spec: m.spec, schema: m.request } });
       for (const d of r.deps) deps.add(d);
       if (r.ok) body = this.fn(r.code);
     }
@@ -4333,7 +2930,7 @@ export class Compiler {
     const t = type?.replace(/\s*\|\s*(?:null|undefined)\b/g, '').trim();
     if (t && !info.key && !each && (/\[\]$/.test(t) || /^(?:Readonly)?Array\s*</.test(t))) this.listTyped.set(name, `its \`type\` is \`${type!.trim()}\``);
     if (this.checking) {
-      const r: CheckResource = { name, type, loc: this.locOf(el, type ? 'type' : null), nameLoc: this.locOf(el, 'name') };
+      const r: CheckResource = { name, type, loc: locOf(this, el, type ? 'type' : null), nameLoc: locOf(this, el, 'name') };
       if (openapi && 'schema' in openapi) r.openapi = openapi;
       if (call) r.call = { name: call.name, select };
       if (paginate?.mode === 'keyset' && !paginate.skipParam) r.directions = true;
@@ -4349,7 +2946,7 @@ export class Compiler {
       }
     }
     this.resources.push({
-      ...(this.opts.dev && then ? this.devAtOf([then.f]) : {}),
+      ...(this.opts.dev && then ? devAtOf(this, [then.f]) : {}),
       name, src, key: info.key, select, total,
       order: order ? order.trim() : null, when, paginate, deps: [...deps].sort(), scope: ctx.stateIdx, data: null,
       ...(cache !== undefined ? { cache } : {}),
@@ -4574,7 +3171,7 @@ export class Compiler {
     this.page.resources.get(name)!.used = true;
     const listInfo = this.page.resources.get(d.of);
     if (listInfo) listInfo.used = true;
-    if (this.checking) this.checkResources.push({ name, type: null, loc: this.locOf(el, null), nameLoc: this.locOf(d.html, 'data-sn-for'), item: d.of });
+    if (this.checking) this.checkResources.push({ name, type: null, loc: locOf(this, el, null), nameLoc: locOf(this, d.html, 'data-sn-for'), item: d.of });
     this.resources.push({ name, src: [], key: null, select: null, total: null, order: null, when: null, paginate: null, deps: [], scope, data: null, fx: 1 });
     this.declAt.set(this.resources[this.resources.length - 1]!, el);
   }
@@ -4631,7 +3228,7 @@ export class Compiler {
     if (this.checking) {
       const type = attr(el, 'type')?.trim() || null;
       const typed = !type && this.opts.contentModule ? { content: { module: this.opts.contentModule, name: cname } } : {};
-      this.checkResources.push({ name, type: type ? `(${type})[]` : null, loc: this.locOf(el, type ? 'type' : null), nameLoc: this.locOf(el, 'name'), ...typed });
+      this.checkResources.push({ name, type: type ? `(${type})[]` : null, loc: locOf(this, el, type ? 'type' : null), nameLoc: locOf(this, el, 'name'), ...typed });
       if (!type && !this.opts.contentModule) report(this, el, null, 'SN504', `resource \`${name}\` has no type: expressions using it are not checked`, 0, 'add `type="…"`, one entry\'s type from the types module, or `type="any"` to leave it unchecked');
     }
     this.resources.push({ name, src: [], key: info.key, select: null, total: null, order: null, when: null, paginate: null, deps: [], scope, data: null, fx: 1, ...(info.key ? {} : { ls: 1 as const }) });
@@ -4677,7 +3274,7 @@ export class Compiler {
     // the list is read: by the build, for its entries, whatever the page reads of it
     const listInfo = this.page.resources.get(d.of);
     if (listInfo) listInfo.used = true;
-    if (this.checking) this.checkResources.push({ name, type: null, loc: this.locOf(el, null), nameLoc: this.locOf(d.html, 'data-sn-for'), item: d.of });
+    if (this.checking) this.checkResources.push({ name, type: null, loc: locOf(this, el, null), nameLoc: locOf(this, d.html, 'data-sn-for'), item: d.of });
     this.resources.push({ name, src: [], key: null, select: null, total: null, order: null, when: null, paginate: null, deps: [], scope, data: null, fx: 1 });
     this.declAt.set(this.resources[this.resources.length - 1]!, el);
   }
@@ -4799,7 +3396,7 @@ export class Compiler {
         if (picked !== undefined) values.push({ file: where.path, json: JSON.stringify(blank(picked)) });
       }
       const fileInfo = list || isMd || values.length ? { file: { list, adds, values } } : {};
-      this.checkResources.push({ name, type: type ?? (!list && !isMd && typeof value === 'string' ? 'string' : null), loc: this.locOf(el, type ? 'type' : null), nameLoc: this.locOf(el, 'name'), ...fileInfo });
+      this.checkResources.push({ name, type: type ?? (!list && !isMd && typeof value === 'string' ? 'string' : null), loc: locOf(this, el, type ? 'type' : null), nameLoc: locOf(this, el, 'name'), ...fileInfo });
       const md = bodied;
       if (!type && typeof value !== 'string' && !md) report(this, el, null, 'SN504', `resource \`${name}\` has no type: expressions using it are not checked`, 0, 'add `type="…"` with a type from the types module, or `type="any"` to leave it unchecked');
     }
@@ -4877,7 +3474,7 @@ export class Compiler {
       }
       if (c.tagName !== 'sn-event') { report(this, c, null, 'SN102', '`<sn-sync>` may only contain `<sn-event>` elements', 0); continue; }
       const ev = this.event(c, ctx);
-      if (ev) { this.devAt(ev, [ev.then]); events.push(ev); }
+      if (ev) { devAt(this, ev, [ev.then]); events.push(ev); }
     }
     this.syncs.push({ src, events, ...(ctx.stateIdx >= 0 ? { scope: ctx.stateIdx } : {}) });
     this.declAt.set(this.syncs[this.syncs.length - 1]!, el);
@@ -4925,9 +3522,9 @@ export class Compiler {
     const scope = ctx.scope;
     // `value` and `then` run only where `when` holds (sse.ts asks it first), so `sinter check` narrows them by it
     const whenText = attr(el, 'when');
-    const inner = whenText != null && whenText.trim() ? this.guarded(scope, `(${whenText})`) : scope;
+    const inner = whenText != null && whenText.trim() ? guarded(this, scope, `(${whenText})`) : scope;
     const typeAttr = attr(el, 'type')?.trim() || null;
-    const payloadType: TypeRef | null = typeAttr && typeAttr !== 'any' ? { kind: 'ts', text: typeAttr, loc: this.locOf(el, 'type') } : null;
+    const payloadType: TypeRef | null = typeAttr && typeAttr !== 'any' ? { kind: 'ts', text: typeAttr, loc: locOf(this, el, 'type') } : null;
     if (this.checking && !typeAttr && ['value', 'when', 'then'].some((n) => attr(el, n) != null)) {
       report(this, el, null, 'SN506', `event \`${name}\` has no type: expressions reading its payload are not checked`, 0,
         `add \`type="${this.payloadTypeHint(el, resource)}"\`, the payload's fields (a type from the types module may be named), or \`type="any"\` to leave it unchecked`);
@@ -4935,9 +3532,9 @@ export class Compiler {
     let writes: string[] = [];
     const fnOf = (n: string, object = false) => {
       if (attr(el, n) == null) return null;
-      const r = this.expr(el, n, n === 'when' ? scope : inner, n === 'then' ? { mode: 'handler', payload: true, payloadState: true, noElement: 'sn-event' } : { mode: 'value', payload: true, payloadState: true });
+      const r = expr(this, el, n, n === 'when' ? scope : inner, n === 'then' ? { mode: 'handler', payload: true, payloadState: true, noElement: 'sn-event' } : { mode: 'value', payload: true, payloadState: true });
       writes = r.writes;
-      this.typeLast({
+      typeLast(this, {
         payload: payloadType,
         ...(!resource || n !== 'value' ? {} : { returns: { kind: 'item', resource, ...(op === 'merge' ? { partial: true } : {}) } }),
       });
@@ -8262,7 +6859,7 @@ export class Compiler {
       // (a list whose length starts at the block's base: what the walk reads of it is its length, and it pushes)
       const base = FW_BASE + bi * FW_SPAN, made: NodeDef[] = [];
       const list = { push: (...n: NodeDef[]) => made.push(...n), get length() { return base + made.length; } } as unknown as NodeDef[];
-      if (to > from) this.walkChildren(P, { ...d.a.ctx, list }, { from, to });
+      if (to > from) walkChildren(this, P, { ...d.a.ctx, list }, { from, to });
       // what the walk's last steps (`walkPage`) finish of what this walk added: its choices, its definitions' root
       // bindings, below; what else they finish (sources, write-through targets, tree fills, aliases), refused
       const tail = this.fwDelta(lens).added;
@@ -9366,10 +7963,10 @@ export class Compiler {
       // its URL as code over the link's `$url` (its `when` first: false, nothing is requested), the first page's
       // parameters in it as in the early file
       const vals: string[] = [];
-      for (const x of def.src) if (typeof x === 'number') vals[x] = this.inline(x);
+      for (const x of def.src) if (typeof x === 'number') vals[x] = inline(this, x);
       const sp = def.paginate?.start != null ? startOf(def.paginate, 0) : null;
-      let u = requestUrl(def.src, vals, def.paginate ? firstParams(def.paginate) : undefined, sp ? { ...sp, code: this.inline(def.paginate!.start!) } : undefined, puses);
-      if (def.when != null) u = `${this.inline(def.when)} && ${u}`;
+      let u = requestUrl(def.src, vals, def.paginate ? firstParams(def.paginate) : undefined, sp ? { ...sp, code: inline(this, def.paginate!.start!) } : undefined, puses);
+      if (def.when != null) u = `${inline(this, def.when)} && ${u}`;
       res.push({
         u: fn(`($) => ${u}`),
         ...(def.select != null ? { i: def.select } : {}), ...(def.total != null ? { t: def.total } : {}), ...(def.key ? { k: 1 as const } : {}),
@@ -9586,7 +8183,7 @@ export class Compiler {
    */
   private goneWithRows(el: P5Element, tag: string, name: string, ctx: Ctx): NodeDef {
     const r = `.${name}`;
-    return { tag, p: ctx.stateIdx, b: [this.binding({ k: 'imp', f: this.fn(`($) => ($.$r${r}?.length || !$.$meta${r}.loading) && $.$el.remove()`, { el, attr: 'data-sn-for', shift: 0 }), d: [`$r.${name}`, `$meta.${name}`], e: 1 })] };
+    return { tag, p: ctx.stateIdx, b: [devBinding(this, { k: 'imp', f: this.fn(`($) => ($.$r${r}?.length || !$.$meta${r}.loading) && $.$el.remove()`, { el, attr: 'data-sn-for', shift: 0 }), d: [`$r.${name}`, `$meta.${name}`], e: 1 })] };
   }
 
   /**
@@ -9883,7 +8480,7 @@ export class Compiler {
   runtimeReasons(): RuntimeReason[] {
     const out: Array<RuntimeReason & { at: number }> = [];
     const self = this.canonicalLink;
-    const at = (el: P5Element, attrName: string | null) => ({ ...this.locOf(el, attrName), at: el.sourceCodeLocation?.startOffset ?? 0 });
+    const at = (el: P5Element, attrName: string | null) => ({ ...locOf(this, el, attrName), at: el.sourceCodeLocation?.startOffset ?? 0 });
     const BY_KIND: Record<string, string> = { text: 'data-sn-text', attr: 'data-sn-attr', class: 'data-sn-class', style: 'data-sn-style', show: 'data-sn-show', model: 'data-sn-model', if: 'data-sn-if', for: 'data-sn-for' };
     const written = (el: P5Element) => Object.keys(el.sourceCodeLocation?.attrs ?? {});
     const nameOf = (el: P5Element, b: Binding | undefined): string | null => {
@@ -10015,7 +8612,7 @@ export class Compiler {
 /** Flags for the runtime: `e` when the expression reads `$el`, `i` when it reads a loop index. */
 export const usesEl = (r: ExprResult): Pick<Binding, 'e' | 'i'> => ({ ...(r.usesEl ? { e: 1 as const } : {}), ...(r.usesIndex ? { i: 1 as const } : {}) });
 
-function binding(b: Binding): Binding {
+export function binding(b: Binding): Binding {
   const out: Binding = { k: b.k };
   for (const key of ['f', 'd', 'n', 'q', 'm', 'x', 'a', 'y', 'z', 'c', 'w', 'p', 'e', 'i', 'ms', 's', 'g', 'r'] as const) {
     const v = b[key];
@@ -10027,7 +8624,7 @@ function binding(b: Binding): Binding {
 }
 
 /** The item schema of a nested list: the list under `fields` of an item of `schema` (any of them), its items. */
-function nestedSchema(doc: unknown, schema: unknown, fields: string[]): unknown {
+export function nestedSchema(doc: unknown, schema: unknown, fields: string[]): unknown {
   for (const f of fields) {
     const props = properties(doc, schema);
     if (!props.has(f)) continue;
@@ -10038,7 +8635,7 @@ function nestedSchema(doc: unknown, schema: unknown, fields: string[]): unknown 
 }
 
 /** sinter's anchor comments, exactly: `sn` (in a row), `sn <id>`, `/sn`, and empty (a text separator) */
-const ANCHOR_COMMENT = /^(?:sn(?: \d+)?|\/sn)?$/;
+export const ANCHOR_COMMENT = /^(?:sn(?: \d+)?|\/sn)?$/;
 
 /** `task-ring` → `TaskRing`: the class a component's script exports */
 export const pascalName = (name: string) => name.split('-').map((p) => p[0]!.toUpperCase() + p.slice(1)).join('');
@@ -10049,13 +8646,13 @@ export function exclusive(a: string[], b: string[]): boolean {
   return b.some((x) => { const [c, k] = x.split(':') as [string, string]; return branch.has(c) && branch.get(c) !== k; });
 }
 /** the ids of a kept element's nodes: a range of its own, from its name, past any page's own numbering */
-const KEPT_IDS = 1000;
+export const KEPT_IDS = 1000;
 export const keptBase = (name: string) => {
   let h = 2166136261;
   for (let i = 0; i < name.length; i++) h = Math.imul(h ^ name.charCodeAt(i), 16777619);
   return 1_000_000 + ((h >>> 0) % 1000) * KEPT_IDS;
 };
-const hashText = (t: string) => {
+export const hashText = (t: string) => {
   let h = 2166136261;
   for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619);
   return (h >>> 0).toString(36);

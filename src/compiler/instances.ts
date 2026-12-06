@@ -16,6 +16,7 @@ import { parseExpression } from './parse.js';
 import { recordChild, replay as replayUnit, type Refused, type Plan } from './link.js';
 import { unitShift, SHIFT_STATS } from './passes.js';
 import { useDepth, usesEl, mergeText, realNode, exclusive, propsDecl, parsedText, describedAttr, INERT_FILLS, quietElement, quietMarkup, CHOICE_TABLE, landingOf, type Compiler, type Use, type FillChain, type Placement, type Site, type Ctx, type ChoiceGroup } from './compile.js';
+import { foldConstants, locOf, expr, typeLast, tagFill, checkNames, lazyLet, checkExpr, addSources, position, devBinding, newTemplate, walkChildren, bindings, devAt } from './walk.js';
 
 /**
  * The scope of a component's markup: its props, each the caller's expression (inlined where it
@@ -31,7 +32,7 @@ export function componentScope(cx: Compiler, use: Use, caller: Scope): Scope {
   const { lets, passed } = def
     ? { lets: (use.props ?? []).map((m): LetEntry => ({ name: m.name, code: `$.${def.rt}.${m.name}`, deps: [], usesEl: false, usesIndex: false, resource: null, prop: true, src: [`@def:${name}:${m.name}`] })), passed: new Set(declared) }
     : propLets(cx, use, caller);
-  if (!def && !use.head && !use.shape) cx.foldConstants(use, lets);
+  if (!def && !use.head && !use.shape) foldConstants(cx, use, lets);
   const outer = new Set<string>([...(caller.lets ?? []).map((l) => l.name), ...caller.loops.map((l) => l.name), ...caller.states.flatMap((x) => [...x.names])]);
   // no `data-sn-emits`: no events; one the compiler cannot list (an alias): not checked here
   const around = caller.component?.runtime;
@@ -56,7 +57,7 @@ export function componentScope(cx: Compiler, use: Use, caller: Scope): Scope {
   cx.useById.set(cx.useIds++, use);
   if (cx.checking) {
     cx.frameOf.set(cs, cx.checkFrames.length);
-    cx.checkFrames.push({ kind: 'props', component: name, type: { kind: 'ts', text: use.propsText.trim() || '{}', loc: cx.locOf(use.template, use.layout ? 'data-sn-layout' : use.head ? 'data-sn-head' : 'data-sn-component') }, names: declared ?? [...passed], ...(!use.props && !use.layout ? { alias: true } : {}) });
+    cx.checkFrames.push({ kind: 'props', component: name, type: { kind: 'ts', text: use.propsText.trim() || '{}', loc: locOf(cx, use.template, use.layout ? 'data-sn-layout' : use.head ? 'data-sn-head' : 'data-sn-component') }, names: declared ?? [...passed], ...(!use.props && !use.layout ? { alias: true } : {}) });
   }
   return { loops: [], states: [], lets, component: cs };
 }
@@ -117,8 +118,8 @@ export function placementData(cx: Compiler, p: Placement, scope: Scope): SlotSco
   const src = attr(el, 'data-sn-with');
   const known = typeMembers(T);
   if (src !== undefined) {
-    const r = cx.expr(el, 'data-sn-with', scope, { mode: 'value', object: 'literal-keys' });
-    if (cx.checking) cx.typeLast({ returns: { kind: 'ts', text: T, loc: cx.locOf(p.use.template, 'data-sn-component', p.member.offset) } });
+    const r = expr(cx, el, 'data-sn-with', scope, { mode: 'value', object: 'literal-keys' });
+    if (cx.checking) typeLast(cx, { returns: { kind: 'ts', text: T, loc: locOf(cx, p.use.template, 'data-sn-component', p.member.offset) } });
     for (const e of r.entries ?? []) {
       if (known && !known.some((m) => m.name === e.key)) {
         const names = known.map((m) => m.name);
@@ -140,7 +141,7 @@ export function placementData(cx: Compiler, p: Placement, scope: Scope): SlotSco
   const out: SlotScope = { name: p.name, component: p.use.name, whole, members };
   if (cx.checking) {
     cx.frameOf.set(out, cx.checkFrames.length);
-    cx.checkFrames.push({ kind: 'slot', type: { kind: 'ts', text: T, loc: cx.locOf(p.use.template, 'data-sn-component', p.member.offset) }, name: p.name, component: p.use.name });
+    cx.checkFrames.push({ kind: 'slot', type: { kind: 'ts', text: T, loc: locOf(cx, p.use.template, 'data-sn-component', p.member.offset) }, name: p.name, component: p.use.name });
   }
   return out;
 }
@@ -158,7 +159,7 @@ export function instOf(cx: Compiler, el: P5Node): string {
 export function markupOf(cx: Compiler, u: Use, at: Scope, inst = '', here = false): Scope {
   // (per instance: the copies of an unrolled row, or of an expanded instance, share the use)
   // the caller's scope: the slot content's writer's, with `$slot` when the tag is a fill (`at`: where it is placed)
-  const caller = () => (cx.fillOf.has(u.host) ? cx.tagFill(u, at, inst) : (here ? undefined : u.hostSlot?.caller) ?? at);
+  const caller = () => (cx.fillOf.has(u.host) ? tagFill(cx, u, at, inst) : (here ? undefined : u.hostSlot?.caller) ?? at);
   if (!inst) return u.markup ??= componentScope(cx, u, caller());
   let byInst = cx.markups.get(u);
   if (!byInst) cx.markups.set(u, byInst = new Map());
@@ -169,7 +170,7 @@ export function markupOf(cx: Compiler, u: Use, at: Scope, inst = '', here = fals
 
 /** `data-sn-state` on `el`, compiled onto `node`: the scope its subtree sees. */
 export function stateOf(cx: Compiler, el: P5Element, node: NodeDef, scope: Scope): Scope {
-  const r = cx.expr(el, 'data-sn-state', scope, { mode: 'value', object: 'state' });
+  const r = expr(cx, el, 'data-sn-state', scope, { mode: 'value', object: 'state' });
   if (r.ok) {
     const sid = cx.nextSid++;
     node.state = cx.fn(r.code);
@@ -178,11 +179,11 @@ export function stateOf(cx: Compiler, el: P5Element, node: NodeDef, scope: Scope
     if (cx.checking) {
       cx.frameOf.set(entry, cx.checkFrames.length);
       const first = [...entry.names].map((n) => r.entries!.find((e) => e.key === n)!);
-      const locs = first.map((e) => cx.locOf(el, 'data-sn-state', e.offset));
+      const locs = first.map((e) => locOf(cx, el, 'data-sn-state', e.offset));
       const nested = first.filter((e) => e.nested).map((e) => `${JSON.stringify(e.key)}: ${e.nested}`);
       cx.checkFrames.push({ kind: 'state', names: [...entry.names], init: cx.lastExpr, locs, ...(nested.length ? { nested: `{ ${nested.join('; ')} }` } : {}) });
     }
-    cx.checkNames(el, 'data-sn-state', scope, [...entry.names]);
+    checkNames(cx, el, 'data-sn-state', scope, [...entry.names]);
     scope = { ...scope, states: [...scope.states, entry] };
     if (attr(el, 'data-sn-persist') !== undefined && attr(el, 'data-sn-model') === undefined) {
       node.persist = attr(el, 'data-sn-persist')!;
@@ -210,7 +211,7 @@ export function propLets(cx: Compiler, use: Use, caller: Scope): { lets: LetEntr
   const declared = use.props?.map((m) => m.name) ?? null;
   const src = attr(host, 'data-sn-with');
   if (src !== undefined) {
-    const r = cx.expr(host, 'data-sn-with', caller, { mode: 'value', object: 'literal-keys', waits: true });
+    const r = expr(cx, host, 'data-sn-with', caller, { mode: 'value', object: 'literal-keys', waits: true });
     // a missing prop the compiler reports itself (SN313); TypeScript checks each given one against its declared type,
     // so `undefined` fits only an optional one (`at: last?.tick` for `at: number` is an error under strictNullChecks;
     // a given undefined is passed, over a default of the root's state). (`& Partial<…>`: a key it does not declare
@@ -218,7 +219,7 @@ export function propLets(cx: Compiler, use: Use, caller: Scope): { lets: LetEntr
     if (cx.checking) {
       const given = [...new Set((r.entries ?? []).map((e) => e.key).filter((k) => declared?.includes(k)))];
       const props = use.propsText.trim() || '{}';
-      cx.typeLast({ returns: { kind: 'ts', text: use.props ? `Pick<${props}, ${given.map((k) => JSON.stringify(k)).join(' | ') || 'never'}> & Partial<${props}>` : use.propsText, loc: cx.locOf(use.template, use.layout ? 'data-sn-layout' : use.head ? 'data-sn-head' : 'data-sn-component') } });
+      typeLast(cx, { returns: { kind: 'ts', text: use.props ? `Pick<${props}, ${given.map((k) => JSON.stringify(k)).join(' | ') || 'never'}> & Partial<${props}>` : use.propsText, loc: locOf(cx, use.template, use.layout ? 'data-sn-layout' : use.head ? 'data-sn-head' : 'data-sn-component') } });
     }
     for (const e of r.entries ?? []) {
       const slot = use.slots?.get(e.key);
@@ -236,7 +237,7 @@ export function propLets(cx: Compiler, use: Use, caller: Scope): { lets: LetEntr
       const v = entryValue(r, e);
       const q = v ? analyze(src.slice(v.start, v.end), caller, cx.page, { mode: 'value', waits: true, report: () => {} }) : null;
       // a prop is a let: inlined, or waiting for a lazy helper module
-      const waiting = q?.ok ? cx.lazyLet(q.inner, q.deps) : null;
+      const waiting = q?.ok ? lazyLet(cx, q.inner, q.deps) : null;
       lets.push({ name: e.key, code: waiting?.code ?? (q?.ok ? q.inner : 'undefined'), deps: waiting?.deps ?? q?.deps ?? [], usesEl: q?.usesEl ?? false, usesIndex: q?.usesIndex ?? false, resource: q?.resource ?? null, prop: true, src: q?.itemOf ?? null, list: q?.listOf ?? null, ...(q?.pieces ? { pieces: q.pieces } : {}) });
     }
   }
@@ -282,7 +283,7 @@ export function recursionPoint(cx: Compiler, host: P5Element, name: string, ctx:
   // `<sn-component use>`: the name, checked once against `ComponentName` (the app's components)
   let pick: ExprResult | null = null;
   if (choice) {
-    if (choice.first) pick = cx.expr(host, 'use', ctx.scope, { mode: 'value' }, undefined, 0, !(cx.checking && choice.keys));
+    if (choice.first) pick = expr(cx, host, 'use', ctx.scope, { mode: 'value' }, undefined, 0, !(cx.checking && choice.keys));
     else {
       // the candidates are clones of one tag, walked in one scope: `use` reads the same there for each
       const src = attr(host, 'use')!, l = choice.group.later;
@@ -292,26 +293,26 @@ export function recursionPoint(cx: Compiler, host: P5Element, name: string, ctx:
     // With a `data-sn-else` after it, any other key renders the else: the key is checked, of any value
     if (choice.first && cx.checking && choice.keys) {
       const src = attr(host, 'use')!;
-      cx.expr(host, 'use', ctx.scope, { mode: 'value' }, choice.keySrc!, src.lastIndexOf(choice.keySrc!));
-      if (!choice.hasElse) cx.typeLast({ returns: { kind: 'ts', text: choice.keys.map((k) => JSON.stringify(k)).join(' | ') || 'never', loc: cx.locOf(host, 'use') } });
-    } else if (choice.first && cx.checking) cx.typeLast({ returns: { kind: 'ts', text: [...new Set([...(choice.pool ?? cx.opts.componentNames ?? []), ...choice.names])].sort().map((n) => JSON.stringify(n)).join(' | ') || 'never', loc: cx.locOf(host, 'use') } });
+      expr(cx, host, 'use', ctx.scope, { mode: 'value' }, choice.keySrc!, src.lastIndexOf(choice.keySrc!));
+      if (!choice.hasElse) typeLast(cx, { returns: { kind: 'ts', text: choice.keys.map((k) => JSON.stringify(k)).join(' | ') || 'never', loc: locOf(cx, host, 'use') } });
+    } else if (choice.first && cx.checking) typeLast(cx, { returns: { kind: 'ts', text: [...new Set([...(choice.pool ?? cx.opts.componentNames ?? []), ...choice.names])].sort().map((n) => JSON.stringify(n)).join(' | ') || 'never', loc: locOf(cx, host, 'use') } });
   }
   const { lets } = propLets(cx, use, ctx.scope);
   // each candidate's props, checked with the data narrowed to its value (convention, map; a helper hides the link)
   if (choice?.key != null && cx.checking && cx.lastExpr !== null && attr(host, 'data-sn-with') !== undefined) {
-    const e = cx.checkExpr(cx.lastExpr);
+    const e = checkExpr(cx, cx.lastExpr);
     // (in parentheses when there are several keys: the guard is joined with others)
     e.guard = choice.also?.length ? `(${[choice.key, ...choice.also].map((k) => `(${choice.keySrc}) === ${JSON.stringify(k)}`).join(' || ')})` : `(${choice.keySrc}) === ${JSON.stringify(choice.key)}`;
-    e.guardAt = { name: choice.name, key: choice.key, loc: cx.locOf(host, 'use', choice.keyAt ?? 0) };
+    e.guardAt = { name: choice.name, key: choice.key, loc: locOf(cx, host, 'use', choice.keyAt ?? 0) };
   }
-  for (const l of lets) if (l.src?.length) cx.addSources(`@def:${name}:${l.name}`, l.src);
+  for (const l of lets) if (l.src?.length) addSources(cx, `@def:${name}:${l.name}`, l.src);
   const tagAttrs = pointAttrs(cx, host, ctx, `$p${def.tid}`);
   // tree slots: the fills chosen here travel down the definition in its item
   const fills = reachesTree(cx, name) ? fillsCode(cx, ctx.scope) : null;
   const props = `[{ ${[...lets.map((l) => `${JSON.stringify(l.name)}: (${l.code})`), ...(tagAttrs ? [`"$a": ${tagAttrs.code}`] : []), ...(fills ? [`"$f": ${fills}`] : [])].join(', ')} }]`;
   // dev builds: a value outside the candidates, with no `data-sn-else` to show, is reported (once per value and place)
   const warn = pick && choice!.first && !choice!.hasElse && cx.opts.dev
-    ? `if (!${JSON.stringify(choice!.names)}.includes(v) && !(($.$f.$snw ??= new Set()).has(${JSON.stringify(cx.position(host))} + v))) { $.$f.$snw.add(${JSON.stringify(cx.position(host))} + v); console.warn(${JSON.stringify(`sinter: <sn-component use> at ${cx.position(host)} is `)} + JSON.stringify(v) + ${JSON.stringify(`, not one of its components (${choice!.names.join(', ')}): nothing is rendered. Add the component, or a <template data-sn-else> after the element`)}); } `
+    ? `if (!${JSON.stringify(choice!.names)}.includes(v) && !(($.$f.$snw ??= new Set()).has(${JSON.stringify(position(cx, host))} + v))) { $.$f.$snw.add(${JSON.stringify(position(cx, host))} + v); console.warn(${JSON.stringify(`sinter: <sn-component use> at ${position(cx, host)} is `)} + JSON.stringify(v) + ${JSON.stringify(`, not one of its components (${choice!.names.join(', ')}): nothing is rendered. Add the component, or a <template data-sn-else> after the element`)}); } `
     : '';
   const deps = [...new Set([...lets.flatMap((l) => l.deps), ...(pick?.deps ?? []), ...(tagAttrs?.deps ?? [])])].sort();
   if (choice) {
@@ -339,8 +340,8 @@ export function recursionPoint(cx: Compiler, host: P5Element, name: string, ctx:
   }
   const code = `($) => ${props}`;
   const node: NodeDef = { tag: 'template', p: ctx.stateIdx, b: [choice
-    ? cx.binding({ k: 'ch', d: deps, c: [] })
-    : cx.binding({ k: 'for', f: cx.fn(code, { el: host, attr: 'data-sn-with', shift: 0 }), d: deps, x: def.tid })] };
+    ? devBinding(cx, { k: 'ch', d: deps, c: [] })
+    : devBinding(cx, { k: 'for', f: cx.fn(code, { el: host, attr: 'data-sn-with', shift: 0 }), d: deps, x: def.tid })] };
   if (choice) choice.group.node = node;
   // for the first pass's decisions: which case the choice renders, from `use` alone (a recursion point: no `pick`)
   cx.pointOf.set(node, { el: host, group: choice?.group ?? null, top: ctx.tid < 0, pick: choice && pick?.ok ? { code: `($) => (${pick.inner})`, deps: pick.deps } : null });
@@ -357,7 +358,7 @@ export function recursionPoint(cx: Compiler, host: P5Element, name: string, ctx:
     node.id = cx.nextId++;
     setAttr(host, 'data-sn', String(node.id));
   } else node.path = [...ctx.path, index];
-  if (cx.opts.dev) (node as NodeDef & { src?: string }).src = cx.position(host);
+  if (cx.opts.dev) (node as NodeDef & { src?: string }).src = position(cx, host);
   ctx.list.push(node);
   return null;
 }
@@ -382,7 +383,7 @@ export function textNode(cx: Compiler, el: P5Element, ctx: Ctx, index: number): 
     /^data-sn-(if|for|else)$/.test(bad.name) ? `\`<template ${bad.name}="…"><template data-sn-text="…"></template></template>\`` : 'put it on an element around the text');
   }
   if (hasSnDeep((el as P5Template).content) || (el as P5Template).content.childNodes.some(realNode)) report(cx, el, null, 'SN333', 'a `<template data-sn-text>` renders its text and nothing else: its content is dropped', 0);
-  const r = cx.expr(el, 'data-sn-text', ctx.scope, { mode: 'value' });
+  const r = expr(cx, el, 'data-sn-text', ctx.scope, { mode: 'value' });
   if (r.usesEl) report(cx, el, 'data-sn-text', 'SN213', '`$el` in a text without an element: there is no element to read', 0, 'put the text in an element to read it');
   const at = parent.childNodes.indexOf(el as never);
   const put = (nodes: P5Node[]) => {
@@ -398,7 +399,7 @@ export function textNode(cx: Compiler, el: P5Element, ctx: Ctx, index: number): 
     return null;
   }
   const slot = ad.createCommentNode('');
-  const b = r.ok ? cx.binding({ k: 'text', n: '+', f: cx.fn(r.code), d: r.deps, ...usesEl(r) }) : null;
+  const b = r.ok ? devBinding(cx, { k: 'text', n: '+', f: cx.fn(r.code), d: r.deps, ...usesEl(r) }) : null;
   let node: NodeDef;
   if (ctx.tid < 0) {
     node = { tag: '#', id: cx.nextId++, p: ctx.stateIdx, b: b ? [b] : [] };
@@ -421,7 +422,7 @@ export function textNode(cx: Compiler, el: P5Element, ctx: Ctx, index: number): 
     }
   }
   if (ctx.scope.component?.late) cx.lateNodes.add(node);
-  if (cx.opts.dev) (node as NodeDef & { src?: string }).src = cx.position(el);
+  if (cx.opts.dev) (node as NodeDef & { src?: string }).src = position(cx, el);
   if (b) ctx.list.push(node);
   cx.textMarks.set(node, el);
   return null;
@@ -439,7 +440,7 @@ export function runtimePlacement(cx: Compiler, el: P5Element, ctx: Ctx, index: n
   const pristine = { ...el, childNodes: el.childNodes.map((c) => cx.cloneTree(c, el)) } as P5Element;
   const shape = defaultShape(cx, { el: pristine, use: cx.useById.get(ctx.scope.component?.id ?? -1) ?? ({ name: ctx.scope.component?.name ?? '' } as Use), name: k, member: { name: k, optional: false, offset: 0 } });
   // the data, in the definition's scope at the placement
-  const r = cx.expr(el, 'data-sn-with', ctx.scope, { mode: 'value', object: 'literal-keys' });
+  const r = expr(cx, el, 'data-sn-with', ctx.scope, { mode: 'value', object: 'literal-keys' });
   const src = attr(el, 'data-sn-with') ?? '{}';
   const members = new Map<string, LetEntry>();
   for (const e of r.entries ?? []) {
@@ -450,7 +451,7 @@ export function runtimePlacement(cx: Compiler, el: P5Element, ctx: Ctx, index: n
   }
   const data = `{ ${[...members].map(([key, l]) => `${JSON.stringify(key)}: (${l.code})`).join(', ')} }`;
   // case 0: the default, the component's markup
-  const tid = cx.newTemplate(), t = cx.templates[tid]!;
+  const tid = newTemplate(cx), t = cx.templates[tid]!;
   t.item = `$sl${tid}`;
   const tpl = ad.createElement('template', parse5.html.NS.HTML, [{ name: 'id', value: `sn-t-${tid}` }]) as P5Template;
   tpl.content = ad.createDocumentFragment();
@@ -458,9 +459,9 @@ export function runtimePlacement(cx: Compiler, el: P5Element, ctx: Ctx, index: n
   cx.origins.set(tpl, cx.origins.get(el)!);
   cx.headTemplates.set(tid, tpl);
   const d0 = cx.diagnostics.length;
-  cx.walkChildren(tpl.content, { scope: ctx.scope, list: t.nodes, tid, path: [], stateIdx: -1 });
+  walkChildren(cx, tpl.content, { scope: ctx.scope, list: t.nodes, tid, path: [], stateIdx: -1 });
   if (cx.diagnostics.length > d0) cx.tplDiags.set(tid, cx.diagnostics.length - d0);
-  const node: NodeDef = { tag: 'template', p: ctx.stateIdx, b: [cx.binding({ k: 'ch', d: [...new Set([...members.values()].flatMap((l) => l.deps))].sort(), c: [tid] })] };
+  const node: NodeDef = { tag: 'template', p: ctx.stateIdx, b: [devBinding(cx, { k: 'ch', d: [...new Set([...members.values()].flatMap((l) => l.deps))].sort(), c: [tid] })] };
   if (ctx.scope.component?.late) cx.lateNodes.add(node);
   // the `<slot>` becomes an empty template in place, which `anchors()` turns into the anchor's comments
   const host = el as unknown as P5Template;
@@ -491,7 +492,7 @@ export function finishTreeFills(cx: Compiler) {
       for (const F of cx.fillDefs) {
         if (F.k !== P.k || F.id in P.map || !F.use.caller || !reach(cx, F.use.name).has(owner)) continue;
         changed = true;
-        const tid = cx.newTemplate(), t = cx.templates[tid]!, rt = `$sl${tid}`;
+        const tid = newTemplate(cx), t = cx.templates[tid]!, rt = `$sl${tid}`;
         t.item = rt;
         const tpl = ad.createElement('template', parse5.html.NS.HTML, [{ name: 'id', value: `sn-t-${tid}` }]) as P5Template;
         tpl.content = ad.createDocumentFragment();
@@ -526,7 +527,7 @@ export function finishTreeFills(cx: Compiler) {
         if (cx.checking) {
           const m = F.use.slots!.get(F.k)!;
           cx.frameOf.set(slot, cx.checkFrames.length);
-          cx.checkFrames.push({ kind: 'slot', type: { kind: 'ts', text: m.slot!, loc: cx.locOf(F.use.template, 'data-sn-component', m.offset) }, name: P.k, component: F.use.name });
+          cx.checkFrames.push({ kind: 'slot', type: { kind: 'ts', text: m.slot!, loc: locOf(cx, F.use.template, 'data-sn-component', m.offset) }, name: P.k, component: F.use.name });
         }
         const scope: Scope = { ...F.use.caller, slot };
         // (a fill forwarded from further out compiles its placements' data from here, as the walk does for any fill)
@@ -534,7 +535,7 @@ export function finishTreeFills(cx: Compiler) {
         cx.headTemplates.set(tid, tpl);
         // (the fill's copy a placement in a definition renders, beside the one at the root's use: `CheckExpr.def`)
         cx.defWalk++;
-        try { cx.walkChildren(tpl.content, { scope, list: t.nodes, tid, path: [], stateIdx: -1 }); } finally { cx.defWalk--; }
+        try { walkChildren(cx, tpl.content, { scope, list: t.nodes, tid, path: [], stateIdx: -1 }); } finally { cx.defWalk--; }
         // `data-sn-early="off"` on the root's tag covers its fills
         if (F.use.late) for (const n of t.nodes) cx.lateNodes.add(n);
         touch(cx, P.cases); touch(cx, P.map);
@@ -732,12 +733,12 @@ export function pointAttrs(cx: Compiler, host: P5Element, ctx: Ctx, rt: string):
       if (a.name === 'class') {
         for (const c of a.value.split(/\s+/).filter(Boolean)) {
           entries.push(`${JSON.stringify(`c:${c}`)}: true`);
-          if (!keys.has(`c:${c}`)) keys.set(`c:${c}`, cx.binding({ k: 'class', n: c, f: read(`c:${c}`) }));
+          if (!keys.has(`c:${c}`)) keys.set(`c:${c}`, devBinding(cx, { k: 'class', n: c, f: read(`c:${c}`) }));
         }
         continue;
       }
       entries.push(`${JSON.stringify(`a:${a.name}`)}: ${JSON.stringify(a.value)}`);
-      if (!keys.has(`a:${a.name}`)) keys.set(`a:${a.name}`, cx.binding({ k: 'attr', n: a.name, f: read(`a:${a.name}`) }));
+      if (!keys.has(`a:${a.name}`)) keys.set(`a:${a.name}`, devBinding(cx, { k: 'attr', n: a.name, f: read(`a:${a.name}`) }));
     }
     // sinter's: compiled as on an element, then moved into the item
     const sn = el.attrs.filter((a) => a.name.startsWith('data-sn-') && !['data-sn-with', 'data-sn-early'].includes(a.name));
@@ -751,7 +752,7 @@ export function pointAttrs(cx: Compiler, host: P5Element, ctx: Ctx, rt: string):
     const tmp: NodeDef = { tag: el.tagName, b: [] };
     const copy: P5Element = { ...el, attrs: sn };
     cx.origins.set(copy, cx.origins.get(el)!);
-    cx.bindings(copy, tmp, scope, { ...ctx, scope });
+    bindings(cx, copy, tmp, scope, { ...ctx, scope });
     for (const b of tmp.b) {
       if (b.f === undefined) continue;
       if (b.e) { report(cx, el, null, 'SN102', '`$el` on the tag of a component used inside itself: the element is the definition\'s root, which the tag\'s scope cannot see', 0); continue; }
@@ -764,9 +765,9 @@ export function pointAttrs(cx: Compiler, host: P5Element, ctx: Ctx, rt: string):
         : `${JSON.stringify(key)}: (${code})($)`);
       const known = keys.get(key);
       if (b.k === 'on') {
-        if (!known) keys.set(key, cx.binding({ k: 'on', n: b.n!, f: cx.fn(`($) => $.${rt}.$a?.[${JSON.stringify(key)}]?.($)`), ...(b.w?.length ? { w: [...b.w] } : {}) }));
+        if (!known) keys.set(key, devBinding(cx, { k: 'on', n: b.n!, f: cx.fn(`($) => $.${rt}.$a?.[${JSON.stringify(key)}]?.($)`), ...(b.w?.length ? { w: [...b.w] } : {}) }));
         else if (b.w?.length) { touch(cx, known); known.w = [...new Set([...(known.w ?? []), ...b.w])]; }
-      } else if (!known) keys.set(key, cx.binding({ k: b.k, ...(b.n !== undefined ? { n: b.n } : {}), f: read(key) }));
+      } else if (!known) keys.set(key, devBinding(cx, { k: b.k, ...(b.n !== undefined ? { n: b.n } : {}), f: read(key) }));
     }
   }
   return entries.length ? { code: `{ ${entries.join(', ')} }`, deps } : null;
@@ -820,7 +821,7 @@ export function finishChoices(cx: Compiler, groups: ChoiceGroup[] = cx.choiceGro
     b.c = g.cases.map((c) => c.tid);
     const d = [...new Set(g.cases.flatMap((c) => c.deps))].sort();
     if (d.length) b.d = d;
-    if (cx.opts.dev) cx.devAt(b, [b.f]);
+    if (cx.opts.dev) devAt(cx, b, [b.f]);
   }
 }
 
@@ -897,7 +898,7 @@ export function compileDefinition(cx: Compiler, name: string): { tid: number; id
     SHIFT_STATS.defs++;
     // (the shift audit: a top-level definition of a first pass, numbered otherwise)
     if (unitShift && shiftDepth === 0) {
-      for (let i = 0; i < unitShift; i++) { cx.newTemplate(); cx.fn(`() => "sn-shift ${i}"`); }
+      for (let i = 0; i < unitShift; i++) { newTemplate(cx); cx.fn(`() => "sn-shift ${i}"`); }
       cx.nextSid += unitShift;
       cx.useIds += unitShift;
     }
@@ -909,7 +910,7 @@ export function compileDefinition(cx: Compiler, name: string): { tid: number; id
 export function compileDefinitionIn(cx: Compiler, name: string): { tid: number; id: string; use: Use } | null {
   const file = componentFile(cx, name);
   if (!file || file.bad) { cx.defs.set(name, null); return null; }
-  const tid = cx.newTemplate(), t = cx.templates[tid]!, rt = `$p${tid}`, d0 = cx.diagnostics.length;
+  const tid = newTemplate(cx), t = cx.templates[tid]!, rt = `$p${tid}`, d0 = cx.diagnostics.length;
   t.item = rt;
   t.index = null;
   // one row: kept across renders, its item (the props) updated
@@ -937,7 +938,7 @@ export function compileDefinitionIn(cx: Compiler, name: string): { tid: number; 
   if (cx.opts.dev) setAttr(tpl, 'data-sn-name', name);
   cx.templateAt.set(tid, { el: root, attr: null, shift: 0 });
   cx.defWalk++;
-  try { cx.walkChildren(tpl.content, { scope: { loops: [], states: [] }, list: t.nodes, tid, path: [], stateIdx: -1 }); } finally { cx.defWalk--; }
+  try { walkChildren(cx, tpl.content, { scope: { loops: [], states: [] }, list: t.nodes, tid, path: [], stateIdx: -1 }); } finally { cx.defWalk--; }
   if (cx.diagnostics.length > d0) cx.tplDiags.set(tid, cx.diagnostics.length - d0);
   return entry;
 }
