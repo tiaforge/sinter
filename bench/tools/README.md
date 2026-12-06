@@ -4,10 +4,11 @@ Plain Node scripts; nothing here is imported by sinter. A base checkout beside t
 commit, `npm run build` there) is what the A/B and byte comparisons run against.
 
 - `instr.mjs` + `hooks.mjs`: a preload. `node --import bench/tools/instr.mjs bench/astro/run-sinter.mjs <app>` wraps
-  `Compiler.prototype` methods (`SN_METHODS`, default `decideFor,settle,prerender,worklist,fileConstants,writtenState`;
-  `#1`/`#2` by pass) and `compile()` through a load hook, and prints each one's calls, sum, p25 and median at exit
+  the compiler's phases (`SN_METHODS`, default `decideFor,settle,prerender,worklist,fileConstants,writtenState`: a
+  `Compiler` method, or a stage module's exported function, which the load hook rebinds; `#1`/`#2` by pass) and
+  `compile()`, and prints each one's calls, sum, p25 and median at exit
   (`SN_PHASES=<file>`: JSON lines instead). Wall clock (`SN_CLOCK=cpu`: thread CPU, which ticks at 4 ms on some
-  kernels). `SN_COUNT=1` also rewrites a few lines of `dist/compiler/compile.js` (and `first-paint.js`) to count calls (row bindings run, proxy
+  kernels). `SN_COUNT=1` also rewrites a few lines of `dist/compiler/prerender.js` (and `first-paint.js`) to count calls (row bindings run, proxy
   reads, rows walked, templates rendered, `writeFirstPaint` by kind…); a rewrite whose text is gone throws, so update it
   with the code.
 - `ab.mjs <rounds> <appA> <appB> [phases…]`: interleaved builds of two apps (each built by the checkout it links),

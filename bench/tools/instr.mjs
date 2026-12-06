@@ -7,7 +7,9 @@ const cpu = process.env.SN_CLOCK === "cpu" ? () => { const u = process.threadCpu
 let depth = new Map();
 function wrap(name0, f) {
   return function (...a) {
-    const name = name0 === 'compile()' || name0 === 'decideFor' || typeof this?.collecting !== 'function' ? name0 : name0 + (this.collecting() ? '#1' : '#2');
+    // a method's compiler is `this`; a stage function's is its first argument
+    const cx = this?.constructor?.name === 'Compiler' ? this : a[0]?.constructor?.name === 'Compiler' ? a[0] : null;
+    const name = name0 === 'compile()' || name0 === 'decideFor' || !cx || !globalThis.__snCollecting ? name0 : name0 + (globalThis.__snCollecting(cx) ? '#1' : '#2');
     const d = depth.get(name0) ?? 0;
     if (d) return f.apply(this, a);
     depth.set(name0, 1);
@@ -19,6 +21,7 @@ function wrap(name0, f) {
   };
 }
 globalThis.__snWrap = wrap;
+/** must match hooks.mjs; a Compiler method is wrapped here, a stage module's function by the load hook */
 const METHODS = (process.env.SN_METHODS ?? 'decideFor,settle,prerender,worklist,fileConstants,writtenState').split(',');
 globalThis.__snInstr = (C) => {
   for (const m of METHODS) if (C.prototype[m]) C.prototype[m] = wrap(m, C.prototype[m]);
