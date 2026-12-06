@@ -2,7 +2,7 @@
 // token, never preloaded by a link, and not embedded; `configure({ request })` no longer makes that API late (other
 // APIs keep the rule); the page module installs the token module; nothing of the token but its storage key is written.
 import { describe, expect, test } from 'vitest';
-import { compileParts } from '../../src/compiler/compile.js';
+import { compileParts } from '../../src/compiler/passes.js';
 import { compile, type CompileOptions } from '../../src/compiler/index.js';
 import { resolveApis, type ApiOptions } from '../../src/compiler/apis.js';
 import type { OpenApiSpec } from '../../src/compiler/openapi.js';

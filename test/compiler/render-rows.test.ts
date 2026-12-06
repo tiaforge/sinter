@@ -4,7 +4,9 @@
 // the two results must be the same, every field, and the test says whether the rows took the fast route.
 import { afterEach, describe, expect, test } from 'vitest';
 import { compile, type CompileOptions, type CompileResult, type ImageHost, type ImageInfo, type ImageVariant } from '../../src/compiler/index.js';
-import { RENDER_STATS, compileParts, withoutEmptySlots, type CompiledParts } from '../../src/compiler/compile.js';
+import { RENDER_STATS } from '../../src/compiler/compile.js';
+import { compileParts, withoutEmptySlots } from '../../src/compiler/passes.js';
+import { type CompiledParts } from '../../src/compiler/types.js';
 import { mapFns, type Binding, type IR } from '../../src/ir.js';
 
 const C: Record<string, string> = {

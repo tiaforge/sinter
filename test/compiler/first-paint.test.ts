@@ -1,7 +1,7 @@
 // First paint at compile time: build-time constants written into the HTML, and what the early
 // chunk renders.
 import { expect, test } from 'vitest';
-import { compileParts } from '../../src/compiler/compile.js';
+import { compileParts } from '../../src/compiler/passes.js';
 import { compile, type CompileOptions } from '../../src/compiler/index.js';
 
 const page = (body: string, head = '') => `<!doctype html><html><head>${head}</head><body data-sn-state="{ here: '/a/', at: $now }">${body}</body></html>`;

@@ -7,7 +7,7 @@
 // "one guard each" fail when exactly that guard is taken out of the rule.
 import { afterEach, describe, expect, test } from 'vitest';
 import { firstPaint, mockRequests, render } from '../../src/testing/index.js';
-import { compileParts } from '../../src/compiler/compile.js';
+import { compileParts } from '../../src/compiler/passes.js';
 import type { CompileOptions } from '../../src/compiler/index.js';
 import type { FoldVerdict } from '../../src/fold-check.js';
 

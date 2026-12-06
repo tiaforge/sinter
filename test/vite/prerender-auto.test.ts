@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { build, createLogger } from 'vite';
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import { compileParts } from '../../src/compiler/compile.js';
+import { compileParts } from '../../src/compiler/passes.js';
 import { moduleEffect } from '../../src/prerender-build.js';
 import sinter from '../../src/vite.js';
 

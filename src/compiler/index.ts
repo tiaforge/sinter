@@ -2,7 +2,9 @@ import * as acorn from 'acorn';
 import { canonical, canonicalText } from './canon.js';
 import { forceUnits2, UNIT_STATS } from './units.js';
 import { tsPlugin } from '@sveltejs/acorn-typescript';
-import { compileParts, pageHead, localSignIn, withoutFromWalk, requestUrl, type CompileOptions, type CompileResult, type CompiledParts, type EarlyParts, type FnSource, type FnSources, type HelperManifest, type HelperOrigin, type PrefetchParts, type EmbedSlot, type EmbedCond, type RuntimeReason } from './compile.js';
+import { compileParts, pageHead, withoutFromWalk } from './passes.js';
+import { type CompileOptions, type CompileResult, type CompiledParts, type EarlyParts, type FnSource, type FnSources, type HelperManifest, type HelperOrigin, type PrefetchParts, type EmbedSlot, type EmbedCond, type RuntimeReason } from './types.js';
+import { localSignIn, requestUrl } from './url-code.js';
 import { compactIR, type EarlyIR } from '../ir.js';
 import { coreParts } from '../core-parts.js';
 import { MappedLines, type SourceMap } from './sourcemap.js';
@@ -19,7 +21,7 @@ export { Layout, evaluate, type FixedBox, type FluidPiece, type FluidSizes, type
 export { formatDiagnostic, formatWarning, applyStrict, strictPromotes, docsUrl, suggest, CODES, ENVIRONMENT_CODES, HEURISTIC_CODES } from './diagnostics.js';
 export { DIAGNOSTIC_DOCS, type DiagnosticDoc } from './diagnostic-docs.js';
 export { compileParts, pageHead };
-export type { PageHead } from './compile.js';
+export type { PageHead } from './types.js';
 export { COMPLEXITY_DEFAULTS, type ComplexityLimits, type ComplexityOptions } from './complexity.js';
 
 export const PACKAGE = '@tiaforge-ui/sinter';

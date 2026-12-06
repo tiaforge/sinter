@@ -4,7 +4,7 @@
 // and the test says which route each second pass took (`PASS_STATS`), or why it parsed the page again.
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { compile, type CompileOptions, type CompileResult } from '../../src/compiler/index.js';
-import { PASS_STATS } from '../../src/compiler/compile.js';
+import { PASS_STATS } from '../../src/compiler/passes.js';
 
 const C: Record<string, string> = {
   'x-doc': '<template data-sn-props="{ doc: any }"><div class="doc"><template data-sn-for="n in doc.children"><sn-component use="{ text: \'x-text\', link: \'x-link\' }[n.type]" data-sn-with="{ node: n }"></sn-component></template></div></template>',

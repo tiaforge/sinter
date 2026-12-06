@@ -3,7 +3,7 @@
 // lets it, and its plain-data result joins the constants; `file:` values are constants too.
 import { describe, expect, test } from 'vitest';
 import { compile, type CompileOptions } from '../../src/compiler/index.js';
-import { compileParts } from '../../src/compiler/compile.js';
+import { compileParts } from '../../src/compiler/passes.js';
 import { firstPaint, render } from '../../src/testing/index.js';
 import type { FoldVerdict } from '../../src/fold-check.js';
 

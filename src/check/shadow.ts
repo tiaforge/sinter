@@ -4,7 +4,7 @@
 // positions in the HTML.
 import { dirname, relative } from 'node:path';
 import type { CheckExpr, CheckFrame, CheckLoc, CheckUnit, TypeRef } from '../compiler/check-unit.js';
-import type { HelperManifest } from '../compiler/compile.js';
+import type { HelperManifest } from '../compiler/types.js';
 import { STORE_FNS, BUILTIN_HELPERS } from '../compiler/expr.js';
 import { schemaToTs, typeName } from './openapi-types.js';
 

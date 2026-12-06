@@ -2,7 +2,7 @@
 // each field holds. Every field is classified in `LINK_FIELDS` (src/compiler/link.ts): one this test finds unlisted, or
 // holding another kind than listed, fails it, so a new field is classified before linking can miss what it holds.
 import { expect, test } from 'vitest';
-import { compilerFields } from '../../src/compiler/compile.js';
+import { compilerFields } from '../../src/compiler/passes.js';
 import { LINK_FIELDS } from '../../src/compiler/link.js';
 
 const INL = "{ text: 'x-text', link: 'x-link' }";

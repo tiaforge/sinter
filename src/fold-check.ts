@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { version as acornVersion } from 'acorn';
 import { parseModule } from './compiler/index.js';
 import { lineCol } from './line-col.js';
-import type { HelperManifest } from './compiler/compile.js';
+import type { HelperManifest } from './compiler/types.js';
 
 /** May fold, or why not: the name or member, the file and position where it is reached, and the chain of functions to it. */
 export type FoldVerdict = { fold: true } | { fold: false; reason: string; file: string; line: number; col: number; chain: string[] };

@@ -4,7 +4,7 @@
 // page ships one branch. A component's tag attributes reach a component that is a branch of its if/else root.
 import { describe, expect, test } from 'vitest';
 import { compile } from '../../src/compiler/index.js';
-import { compileParts } from '../../src/compiler/compile.js';
+import { compileParts } from '../../src/compiler/passes.js';
 import { firstPaint, mockRequests, render } from '../../src/testing/index.js';
 
 // the template branch when the build knows `v` or a fill is passed; the other one otherwise

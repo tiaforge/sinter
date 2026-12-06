@@ -2,7 +2,7 @@
 // numbering have one canonical form; a difference in a binding, a value, an attribute or a function body stays.
 import { describe, expect, test } from 'vitest';
 import { canonical, canonicalText, renameCode, renamePath } from '../../src/compiler/canon.js';
-import type { CompiledParts } from '../../src/compiler/compile.js';
+import type { CompiledParts } from '../../src/compiler/types.js';
 import { compile } from '../../src/compiler/index.js';
 
 const names = new Map([['$s3', '$s0'], ['x$7', 'x$1'], ['$p7', '$p1'], ['$i7', '$i1']]);

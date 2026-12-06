@@ -1,10 +1,10 @@
-// A URL template compiled to code (`urlCode`, compiler/compile.ts) makes the same string as `expand` fills it with
+// A URL template compiled to code (`urlCode`, compiler/url-code.ts) makes the same string as `expand` fills it with
 // (runtime/url.ts), or throws where `expand` throws: the early file's requests are built by the one and the page
 // module's by the other, and the early file's response is handed over by URL. Random templates (literals with `?`,
 // `&`, `=`, `/`, values side by side, whole query values) over random values (null, undefined, empty, lists with
 // nulls, dot segments, unicode, `&`, `#`, `?`, `=`, spaces, numbers, booleans).
 import { expect, test } from 'vitest';
-import { urlCode } from '../src/compiler/compile.js';
+import { urlCode } from '../src/compiler/url-code.js';
 import { $hq, $hv, expand } from '../src/runtime/url.js';
 import type { UrlTemplate } from '../src/ir.js';
 

@@ -6,6 +6,10 @@
 // the same definitions before it, that reads alike everywhere the unit looked and hands out the same functions
 // (`replay`). The page's own file is the one thing a plan names that differs: a string that is it, or a place on it.
 // A plan that does not hold changes nothing, and the page compiles in place; what a unit cannot be linked for refuses it.
+import type { Compiler } from './compile.js';
+
+/** a compiler, its page info or its options, by field name: the linker's tables (`LINK_FIELDS`), views and ops name fields */
+const byName = (o: object) => o as Record<string, any>;
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 type Ref = { path: Step[] } | { at: 'el' | 'site' } | { self: 'opts' | 'page' | 'compiler' } | { prior: { u: number; i: number } };
@@ -168,7 +172,6 @@ export const LINK_FIELDS: Record<string, { kinds: string[]; how: 'table' | 'weak
   nextId: { kinds: ['number'], how: 'fixed' },
   nextSid: { kinds: ['number'], how: 'renumbered' },
   noEarly: { kinds: ['Set'], how: 'table' },
-  notUnrolled: { kinds: ['Set'], how: 'table' },
   opts: { kinds: ['object'], how: 'fixed' },
   origins: { kinds: ['WeakMap'], how: 'weak' },
   overLimit: { kinds: ['Map'], how: 'table' },
@@ -542,7 +545,7 @@ const BUILD_OPTIONS = new Set(['root', 'dev', 'sourcemap', 'helpers', 'actions',
  * cache's key says so, `Compiler.definition`), reads alike everywhere the unit looked, and hands out the same functions
  * (`replay`). A plan that names the recording page's file is not kept (another page would be named so).
  */
-export function recordChild<T>(c: any, name: string, compile: (child: any) => T, prior: Map<object, { u: number; i: number }>): { result: T; unit: Plan | Refused } {
+export function recordChild<T>(c: Compiler, name: string, compile: (child: Compiler) => T, prior: Map<object, { u: number; i: number }>): { result: T; unit: Plan | Refused } {
   for (const k of Object.keys(c)) if (!(k in LINK_FIELDS)) return { result: compile(c), unit: { refused: `\`${k}\` is not in LINK_FIELDS` } };
   const run = runUnit(c, name, compile, prior);
   // (for the tests: how many of the page's objects recording copied, which grows with what the unit touches, not the page)
@@ -559,23 +562,23 @@ export type Run = { result: unknown; unit: Unit; copied: number } | { result: un
 
 /** the unit compiled, its view of its page logging what it reads and writes; its writes applied to the page */
 /** (`own`: fields the unit gets as they are, neither logged nor applied to the page: a unit's check data, `units.ts`) */
-export function runUnit(c: any, name: string, compile: (child: any) => unknown, prior: Map<object, { u: number; i: number }>, own: Record<string, unknown> = {}): Run {
+export function runUnit(c: Compiler, name: string, compile: (child: Compiler) => unknown, prior: Map<object, { u: number; i: number }>, own: Record<string, unknown> = {}): Run {
   const rec = new Rec();
-  const u = c.unitChild(), child = u.child;
+  const u = c.unitChild(), child = byName(u.child);
   const T0 = c.templates.length, f0 = c.fns.length, u0 = c.useIds, s0 = c.nextSid, n0 = c.nextId, a0 = c.actions.length, atBefore = c.at;
   const defKeys = new Set(c.defs.keys());
   // the page's objects are those the unit is handed (`Rec.hand`), and the elements of the page it is compiled in
   rec.stop = (o) => shared(o) || o === c.opts || o === c || o === c.page;
   rec.hand(atBefore, null);
-  let top = atBefore?.el;
+  let top: any = atBefore?.el;
   while (top?.parentNode) top = top.parentNode;
   const old = rec.old, before = rec.before;
   const pageNode = (v: any) => { if (!('nodeName' in v)) return false; let r = v; while (r.parentNode) r = r.parentNode; return r === top; };
   // the unit's view of its page: its own tables, the page info and the component files log; so do its own fields
-  for (const k of u.own) child[k] = LINK_FIELDS[k]!.how === 'weak' ? new LoggedWeak(c[k], k, rec) : wrap(c[k], [{ p: k }], rec);
+  for (const k of u.own) child[k] = LINK_FIELDS[k]!.how === 'weak' ? new LoggedWeak(byName(c)[k], k, rec) : wrap(byName(c)[k], [{ p: k }], rec);
   child.componentFiles = wrap(c.componentFiles, [{ p: 'componentFiles' }], rec, true);
   const info: Record<string, unknown> = {};
-  for (const k of Object.keys(c.page)) info[k] = container(c.page[k]) ? wrap(c.page[k], [{ p: 'page' }, { p: k }], rec) : c.page[k];
+  for (const [k, v] of Object.entries(c.page)) info[k] = container(v) ? wrap(v, [{ p: 'page' }, { p: k }], rec) : v;
   // (an object of the page info, as the locale: read property by property, so what the unit does not use does not count)
   const views = new WeakMap<object, unknown>();
   const viewOf = (o: any, path: Step[]): unknown => {
@@ -598,7 +601,7 @@ export function runUnit(c: any, name: string, compile: (child: any) => unknown, 
   });
   rec.page.set(child.page, c.page);
   const optRead = new Set<string>();
-  child.opts = new Proxy(c.opts, { get(t, k) { if (typeof k === 'string') optRead.add(k); return t[k]; } });
+  child.opts = new Proxy(byName(c.opts), { get(t, k) { if (typeof k === 'string') optRead.add(k); return t[k as string]; } });
   rec.page.set(child.opts, c.opts);
   // where its functions were written, which only a source map shows: with one, the page's, read through (what it looks
   // up is a precondition), its own logged; without, its own (a page that had the code keeps its own, `ifAbsent`)
@@ -631,7 +634,7 @@ export function runUnit(c: any, name: string, compile: (child: any) => unknown, 
     return i;
   };
   let result: unknown;
-  try { result = compile(child); } finally { delete child.fn; }
+  try { result = compile(u.child); } finally { delete child.fn; }
   const ops = rec.ops;
   if (!sites) for (const [x, y] of child.codeAt) ops.push({ op: 'old', target: { path: [{ p: 'codeAt' }] }, change: { kind: 'set', key: x, value: y, ifAbsent: true } as Change });
   for (const [x, y] of child.defs) if (!defKeys.has(x)) ops.push({ op: 'old', target: { path: [{ p: 'defs' }] }, change: { kind: 'set', key: x, value: y } });
@@ -651,11 +654,11 @@ export function runUnit(c: any, name: string, compile: (child: any) => unknown, 
   // the page as compiled in place: the unit's writes applied to its objects, its numbering taken over
   const unwrap = (v: unknown) => (v && typeof v === 'object' ? rec.page.get(v) ?? v : v);
   applyOps(c, ops, unwrap);
-  for (const k of UNIT_NUMBERING) if (k in c && k !== 'codeAt') c[k] = child[k];
-  c.fnAt = fnAtOwn;
+  for (const k of UNIT_NUMBERING) if (k in c && k !== 'codeAt') byName(c)[k] = child[k];
+  byName(c).fnAt = fnAtOwn;
   c.at = child.at;
   // a check the unit left for the end of the page (a closure over its compiler): it reports to the page
-  for (const k of Object.keys(c)) Object.defineProperty(child, k, { value: c[k], writable: true, configurable: true, enumerable: true });
+  for (const [k, v] of Object.entries(c)) Object.defineProperty(child, k, { value: v, writable: true, configurable: true, enumerable: true });
   const refuse = (why: string): Run => ({ result, refused: why });
   if (rec.bad) return refuse(rec.bad);
   if (c.nextId !== n0) return refuse('`nextId` changed (node ids are not linked)');
@@ -666,7 +669,7 @@ export function runUnit(c: any, name: string, compile: (child: any) => unknown, 
     if (f === 'fillDefs' || f === 'lazyLoads') return refuse(`writes \`${f}\``);
   }
   // the options it read that are the page's: alike on a page that links it
-  for (const k of optRead) if (!BUILD_OPTIONS.has(k)) readValue(rec, [{ p: 'opts' }, { p: k }], c.opts[k]);
+  for (const k of optRead) if (!BUILD_OPTIONS.has(k)) readValue(rec, [{ p: 'opts' }, { p: k }], byName(c.opts)[k]);
   if (rec.bad) return refuse(rec.bad);
   const templates = c.templates.slice(T0);
   const uses = c.useIds - u0, sids = c.nextSid - s0;
@@ -726,11 +729,11 @@ function unwrapDeep(x: any, unwrap: (v: unknown) => unknown): any {
 const unwrapOp = (o: Op, unwrap: (v: unknown) => unknown): Op => (o.op === 'old' ? { ...o, change: unwrapDeep(o.change, unwrap) } : o.op === 'weak' ? { ...o, key: unwrap(o.key), value: unwrap(o.value) } : { ...o, key: unwrap(o.key) as object });
 
 /** writes applied to a page as they are: the objects themselves (the page that compiled them goes on with them) */
-export function applyOps(c: any, ops: Op[], unwrap: (v: unknown) => unknown = (v) => v) {
+export function applyOps(c: Compiler, ops: Op[], unwrap: (v: unknown) => unknown = (v) => v) {
   for (const o of ops) {
-    if (o.op === 'weak') c[o.field].set(unwrap(o.key), unwrap(o.value));
-    else if (o.op === 'weakAdd') c[o.field].add(unwrap(o.key));
-    else if (o.op === 'weakDel') c[o.field].delete(unwrap(o.key));
+    if (o.op === 'weak') byName(c)[o.field].set(unwrap(o.key), unwrap(o.value));
+    else if (o.op === 'weakAdd') byName(c)[o.field].add(unwrap(o.key));
+    else if (o.op === 'weakDel') byName(c)[o.field].delete(unwrap(o.key));
     else if (o.op === 'old') {
       const t: any = follow(c, (o.target as { path: Step[] }).path), ch: any = o.change;
       if (ch.kind === 'set') { if (!(ch.ifAbsent && t.has(unwrap(ch.key)))) t.set(unwrap(ch.key), unwrap(ch.value)); }
@@ -817,7 +820,7 @@ function keep(u: Unit): { plan: Plan | Refused; index: Map<object, number> } {
 type PageMaps = { outs: Map<number, unknown[]> };
 
 /** whether the page `c` reads as the recording page did, everywhere the unit looked */
-export function readsHold(c: any, reads: Read[]): boolean {
+export function readsHold(c: Compiler, reads: Read[]): boolean {
   for (const r of reads) {
     if ('value' in r) { if (shape(follow(c, r.at)) !== r.value) return false; continue; }
     if ('flat' in r) { const o = follow(c, r.at); if (!o || typeof o !== 'object' || flat(o) !== r.flat) return false; continue; }
@@ -840,7 +843,7 @@ function relOf(root: string, file: string): string | null {
   return file.startsWith(r) ? file.slice(r.length) : null;
 }
 
-export function replay(c: any, u: Plan, maps: PageMaps): boolean {
+export function replay(c: Compiler, u: Plan, maps: PageMaps): boolean {
   if (!readsHold(c, u.reads)) return false;
   const ext: unknown[] = [];
   for (const r of u.ext) {
@@ -850,7 +853,7 @@ export function replay(c: any, u: Plan, maps: PageMaps): boolean {
   }
   const targets: any[] = [];
   for (const o of u.ops) {
-    if (o.op !== 'old') { if (!c[o.field]) return false; targets.push(c[o.field]); continue; }
+    if (o.op !== 'old') { if (!byName(c)[o.field]) return false; targets.push(byName(c)[o.field]); continue; }
     const t: any = 'prior' in o.target ? maps.outs.get(o.target.prior.u)?.[o.target.prior.i] : follow(c, o.target.path);
     const ok = o.kind === 'set' ? t instanceof Map : o.kind === 'add' ? t instanceof Set : o.kind === 'push' ? Array.isArray(t) : o.kind === 'delete' ? t instanceof Map || t instanceof Set : t !== null && typeof t === 'object';
     if (!ok) return false;
@@ -874,7 +877,7 @@ export function replay(c: any, u: Plan, maps: PageMaps): boolean {
   for (const x of u.calls) {
     const n = c.fns.length, site = dec(x.site), i = c.fn(x.code, site ?? null);
     // (where the recording wrote none)
-    if (site === undefined && i === n) c.fnAt[i] = undefined;
+    if (site === undefined && i === n) (c.fnAt as unknown[])[i] = undefined;
   }
   for (let i = 0; i < u.objs.length; i++) {
     const e = u.objs[i]!, o = out[i], v = e.vals;

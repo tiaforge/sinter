@@ -29,6 +29,9 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 - A swap that loads its page instead (the page answered an error, a module failed to load) still morphs its
   `data-sn-transition` pair: the load is handed the link that started it
   ([page transitions](docs/navigation.md#page-transitions)).
+- A production build no longer prints `$pp` in place of a string that spells a component's internal props name
+  (`'$p2'`) inside a template several components write alike: the build renames the props in the code it shares
+  between them, and now leaves strings alone.
 
 ## 0.23.1 (2026-12-02)
 

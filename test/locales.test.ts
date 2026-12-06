@@ -69,7 +69,7 @@ test('inLanguage: a URL\'s start that names one of the site\'s pages, under the 
 });
 
 test('localSignIn: the API\'s sign-in page in the page\'s language, when it is one of the site\'s pages', async () => {
-  const { localSignIn } = await import('../src/compiler/compile.js');
+  const { localSignIn } = await import('../src/compiler/url-code.js');
   const l = { name: 'de', urls: null, base: '/', list: ['en', 'de'], pages: ['/login', '/login.html'] };
   expect(localSignIn({ to: '/login', returnUrl: { allow: ['/'] } }, l)).toEqual({ to: '/de/login', returnUrl: { allow: ['/'] } });
   expect(localSignIn({ to: 'https://auth.example.com/' }, l).to).toBe('https://auth.example.com/');

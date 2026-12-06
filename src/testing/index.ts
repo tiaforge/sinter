@@ -1,7 +1,7 @@
 // @tiaforge-ui/sinter/testing: compile in memory with the real compiler, mount
 // into the test DOM, and drive requests, streams and time deterministically.
 // No test-runner imports: works with Vitest or anything else, on jsdom or happy-dom.
-import { compileParts } from '../compiler/compile.js';
+import { compileParts } from '../compiler/passes.js';
 import { inlineScripts } from '../compiler/components.js';
 import { earlyPage } from '../compiler/index.js';
 import { applyStrict, formatDiagnostic, strictOf, type Strict } from '../compiler/diagnostics.js';
@@ -9,7 +9,7 @@ import { apiOrigins, defaultApiRenamed, resolveApis, runtimeApi, type ApiOptions
 import type { OpenApiSpec } from '../compiler/openapi.js';
 import type { Diagnostic } from '../compiler/diagnostics.js';
 import { compactIR } from '../ir.js';
-import type { CompileLibrary, CompiledParts, HelperManifest } from '../compiler/compile.js';
+import type { CompileLibrary, CompiledParts, HelperManifest } from '../compiler/types.js';
 import { functionVerdict, type FoldVerdict } from '../fold-check.js';
 import { functionWrites, writePlace } from '../helper-writes.js';
 import * as earlyExports from '../early.js';

@@ -1,7 +1,7 @@
 // Next-page data: a link to another page of the app requests that page's data ahead, and the
 // next page shows it at once, then revalidates.
 import { afterEach, expect, test } from 'vitest';
-import { compileParts } from '../../src/compiler/compile.js';
+import { compileParts } from '../../src/compiler/passes.js';
 import { configure, loginRedirect, onUnauthorized } from '../../src/index.js';
 import { config } from '../../src/runtime/config.js';
 import { pagePaths, prefetchModule } from '../../src/prefetch-build.js';
