@@ -31,7 +31,7 @@ import { jsLiteral } from './plain-data.js';
 import { type ConstantWrite } from './first-paint.js';
 import { type RowRec, type RowLayout } from './row-program.js';
 import type { CompileLibrary, CompiledParts, CompileOptions, PageHead, EarlyParts } from './types.js';
-import { passAuditing, renderOn, unitShift, UNIT_SHARED } from './passes.js';
+import { auditing, renderOn, unitShiftBy, UNIT_SHARED } from './passes.js';
 import { report, tag, swapScripts, loadEffects } from './positions.js';
 import { componentFile } from './component-files.js';
 import { isLayoutFile, mergeLayout, expandComponents, emptyStates, strayAndRepeated, accessible, canonical, checkHead, coexistingIds, componentIds, duplicateIds, rootMarked } from './expand.js';
@@ -41,7 +41,7 @@ import { pagesOf, pageLocale, fileUses, ownLang, contentNs } from './declaration
 import { collecting, prerender, embedFolded, dropFiles, foldScriptsOut, collectConstants, constantSources, fileConstant, placeFolded, helperCalls } from './prerender.js';
 import { expandConstants, siteKey, prefold, minify, snapshot, layoutOptions, layoutAnswers, spaceAnswers, imageContext } from './second-pass.js';
 import { fileScripts, declareLayers, addPlaceholders, placeholders, markLowPriority, dropConstants, anchors, shareTemplates, signedInGuard, placeTemplates, fixedDeps, runtimeReasons, linkStyles, injectScript, urlArrays, checkUrlArrays, checkListWrites, urlReads, ownPaths, checkDroppedQuery, seesSameLink, fileJson, embedSlots } from './finish.js';
-import { fwSizes, fwSince, fwWatchUnit, fixedState, FW_COUNTING, FW_WALKING, whileWalking } from './from-walk.js';
+import { fwSizes, fwSince, fwWatchUnit, fixedState, fwCounting, fwWalking, whileWalking } from './from-walk.js';
 import { applyAliases, writtenState } from './aliases.js';
 import { earlyParts, prefetchParts } from './early-parts.js';
 import { planSpace } from './space.js';
@@ -497,7 +497,7 @@ function copyParsed(n: P5Node | P5Parent, parent: P5Parent | null): P5Node {
  */
 export function appliedLog<T>(first: Compiler, options: CompileOptions, constants: boolean, run: () => T): T {
   const log = proc?.env.SN_APPLIED_LOG;
-  if (!log || passAuditing) return run();
+  if (!log || auditing()) return run();
   APPLIED = new Set();
   try { return run(); } finally {
     if (constants) APPLIED.add('constants (prefold)');
@@ -1188,6 +1188,7 @@ export class Compiler {
     // (`SN_UNITS_SHIFT_AT=p2`: the second pass numbered otherwise, from before its walk, which ships: the canonical
     // forms must be the same, stage5-assembly.md step 0; not in dev, which keeps every function it made, the shift's too)
     const second = !!(this.opts.decided || this.opts.unrolled || this.opts.constants);
+    const unitShift = unitShiftBy();
     if (unitShift && (proc?.env.SN_UNITS_SHIFT_AT === 'walk' ? !second : proc?.env.SN_UNITS_SHIFT_AT === 'p2' && second && !this.opts.dev)) {
       for (let i = 0; i < unitShift; i++) { newTemplate(this); this.fn(`() => "sn-shift ${i}"`); }
       this.nextSid += unitShift;
@@ -1791,19 +1792,20 @@ export class Compiler {
 
   /** Index of a function in the page's table; identical code shares one entry (one compile in the engine). */
   fn(code: string, site?: Site | null): number {
+    const walking = fwWalking(), counting = fwCounting();
     let i = this.fnIndex.get(code);
     if (i === undefined) {
       this.fnIndex.set(code, (i = this.fns.push(code) - 1));
       this.fnAt[i] = this.codeAt.get(code) ?? (site !== undefined ? site : this.at);
     }
-    else if (FW_WALKING && !FW_COUNTING) {
+    else if (walking && !counting) {
       // (B1: the page's own first call of code made before it, by a recorded branch's walk or the unit: its site, which
       // the second pass gives the function, `fromWalk`; the route's walks apart, they come in another order)
-      const m = FW_WALKING.routing ? (FW_WALKING.rewalkAt ??= new Map()) : (FW_WALKING.pageAt ??= new Map());
+      const m = walking.routing ? (walking.rewalkAt ??= new Map()) : (walking.pageAt ??= new Map());
       if (!m.has(i)) m.set(i, site !== undefined ? site : this.at);
     }
     this.fnUses[i] = (this.fnUses[i] ?? 0) + 1;
-    if (FW_COUNTING) FW_COUNTING.set(i, (FW_COUNTING.get(i) ?? 0) + 1);
+    if (counting) counting.set(i, (counting.get(i) ?? 0) + 1);
     if (this.opts.dev) this.callAt.set(i, site !== undefined ? site : this.at);
     return i;
   }
@@ -2088,7 +2090,7 @@ export const RENDER_STATS = { rendered: 0, rows: 0, spliced: 0, fallback: new Ma
 let renderLogged = false;
 export function renderStat(why: string | null, rows: number) {
   // (the one-pass audit's compile of the old route counts nothing: `secondPass`)
-  if (passAuditing) return;
+  if (auditing()) return;
   // (`SN_RENDER_STATS=<file>`: one line per loop, `<reason or rendered>\t<rows>`, so a run of many processes, the suite's, can be summed)
   const file = proc?.env.SN_RENDER_STATS;
   // (under vitest, a third column: the test file and test, so a reason can be traced to its cases)

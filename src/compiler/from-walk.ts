@@ -16,9 +16,15 @@ import { renderOn, imageConstants } from './passes.js';
 import { FW_IGNORED, fwReader, FW_READERS, snapTree, foldedNames, FW_OWN, FW_TAIL, FW_SPAN, FW_BASE, mergeText, outerFirst, collectApplied, applied, restoreTree, RENDER_STATS, LOOP_HEAD, FW_REFUSED, FW_CHANGES, KEPT_FROM, strs, type Compiler, type FwField, type FwAnchor, type Ctx, type FwSnap, type FromWalk, type RenderedRows, type ChoiceGroup } from './compile.js';
 
 /** `fn()`'s calls while a recorded template is walked (`fwStart`), by function */
-export let FW_COUNTING: Map<number, number> | null = null;
+let FW_COUNTING: Map<number, number> | null = null;
 /** the page's walk that records for B1 (`walkExpanded`), and the route's (`fromWalk`): `fn()` notes the page's sites */
-export let FW_WALKING: FromWalk | null = null;
+let FW_WALKING: FromWalk | null = null;
+/**
+ * (read by `fn()` through these, not as imported bindings: a loader that turns the modules into CommonJS, jiti's, may
+ * not keep an import of a `let` that its module assigns live across their import cycle; `test/compiler/module-state.test.ts`)
+ */
+export const fwCounting = () => FW_COUNTING;
+export const fwWalking = () => FW_WALKING;
 /** `f` with `fw` the walk that records (`walkExpanded`), as it was after */
 export function whileWalking<T>(fw: FromWalk | null, f: () => T): T {
   const was = FW_WALKING;

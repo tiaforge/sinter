@@ -126,7 +126,9 @@ function shiftAudit(html: string, options: CompileOptions): CompiledParts {
 /** the shift audit's state: definitions compiled in a first pass so far, and whether a compile's output was its first pass */
 export const SHIFT_STATS = { defs: 0, first: false, dumps: 0 };
 /** (`shiftAudit`) how many of each number a first pass hands out before each top-level definition: 0, as compiled */
-export let unitShift = 0;
+let unitShift = 0;
+/** (`unitShift` for the other modules: a function, as `fwWalking` in from-walk.ts) */
+export const unitShiftBy = () => unitShift;
 let shifting = false;
 
 function compilePartsOnce(html: string, options: CompileOptions): CompiledParts {
@@ -319,7 +321,8 @@ export function onePassOn(): boolean { return proc?.env.SN_ONE_PASS !== '0'; }
 export const PASS_STATS = { kept: 0, again: new Map<string, number>() };
 let passLogged = false;
 /** (the audit's old-route compile: not counted) */
-export let passAuditing = false;
+let passAuditing = false;
+export const auditing = () => passAuditing;
 function passStat(why: string | null) {
   if (passAuditing) return;
   // (`SN_PASS_STATS=<file>`: one line per second pass, its route; under vitest the test, as `SN_RENDER_STATS` writes)
