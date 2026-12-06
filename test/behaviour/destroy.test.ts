@@ -93,3 +93,67 @@ test('a flush scheduled before destroy() does nothing after it (a stream\'s fram
   expect(flushed).toBe(0);
   expect(r.root.querySelector('b')!.textContent).toBe('0');
 });
+
+// the old page's work after a swap: a response that arrives once the page is gone runs none of its code. A `then` that
+// navigates ("signed out: to the sign-in page") moved the visitor off the page they had just swapped to
+
+test('a load still on its way when the page goes: its response is not stored, and the resource\'s `then` does not run', async () => {
+  const requests = mockRequests({ 'GET /api/user': { name: 'Ada' } });
+  const r = await render(`<sn-resource name="user" src="/api/user" then="navigate('/elsewhere')"></sn-resource><p data-sn-text="user ? user.name : '-'"></p>`, { requests });
+  // the request is out, its response held
+  expect(requests.calls.map((c) => c.path)).toEqual(['/api/user']);
+  r.app.destroy();
+  await r.settle();
+  expect(r.navigations).toEqual([]);
+  expect(r.app.resource('user').value()).toBeNull();
+  // and a refresh afterwards (a stream event, a timer that fired meanwhile) sends nothing
+  await r.app.resource('user').refresh();
+  await r.settle();
+  expect(requests.calls).toHaveLength(1);
+});
+
+test('an action that settles after the page is gone: the write went through, its `then` does not run', async () => {
+  const requests = mockRequests({ 'POST /api/save': { ok: true } });
+  const r = await render(`<section data-sn-state="{ saved: false }"><button data-sn-post="/api/save" data-sn-then="saved = true; navigate('/done')">save</button></section>`, { requests });
+  await r.settle();
+  r.root.querySelector('button')!.click();
+  r.app.destroy();
+  await r.settle();
+  expect(requests.calls.map((c) => `${c.method} ${c.path}`)).toEqual(['POST /api/save']);
+  expect(r.navigations).toEqual([]);
+});
+
+test('an action that fails after the page is gone: no `catch`, but the failure is still reported', async () => {
+  const requests = mockRequests({ 'POST /api/save': { status: 500, body: {} } });
+  const errors: unknown[] = [];
+  const { configure } = await import('../../src/index.js');
+  configure({ onError: (e) => { errors.push(e.status); } });
+  try {
+    const r = await render(`<button data-sn-post="/api/save" data-sn-catch="navigate('/oops')">save</button>`, { requests });
+    await r.settle();
+    r.root.querySelector('button')!.click();
+    r.app.destroy();
+    await r.settle();
+    expect(r.navigations).toEqual([]);
+    expect(errors).toEqual([500]);
+  } finally {
+    configure({ onError: null });
+  }
+});
+
+test('a form that shows its errors, failing after the page is gone: reported, since nothing shows it now', async () => {
+  const requests = mockRequests({ 'POST /api/save': { status: 422, body: { message: 'no' } } });
+  const errors: unknown[] = [];
+  const { configure } = await import('../../src/index.js');
+  configure({ onError: (e) => { errors.push(e.status); } });
+  try {
+    const r = await render(`<form data-sn-post="/api/save"><input name="title"><p data-sn-text="$error ? $error.message : ''"></p><button>save</button></form>`, { requests });
+    await r.settle();
+    r.root.querySelector('form')!.requestSubmit();
+    r.app.destroy();
+    await r.settle();
+    expect(errors).toEqual([422]);
+  } finally {
+    configure({ onError: null });
+  }
+});

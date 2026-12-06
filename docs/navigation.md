@@ -335,6 +335,11 @@ link's `#hash` is scrolled to, and the new title is announced to screen readers.
 - Head elements other than the title, sinter's and the stylesheets (descriptions, Open Graph,
   canonical links) stay as the first page had them: they are for crawlers and link previews, which load
   each page.
+- The old page's work that is still on its way when the swap happens finishes without it. A resource
+  response that arrives afterwards is dropped: it is not stored and the resource's `then` does not run.
+  An action's request still completes, because writes outlive the page as they do on a load. But its
+  `then`, `catch`, write-through and sign-in redirect do not run, so a `then` that navigates can't move the
+  visitor off the page they are on now. A write that fails is still reported to `onError`.
 
 **What stays a page load:** a page that answers with an error or something other than HTML, a page with
 another CSP `<meta>`, `<base>` or language, a form's navigation, a link with `rel="external"`,

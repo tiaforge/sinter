@@ -791,7 +791,8 @@ export function mount(root: Document | Element, o: MountOptions): App {
   const app: App = {
     ir, fns, env, req, root, transport: o.transport ?? (() => undefined), ext: {},
     beforeFlush: [], afterFlush: [], onListen: [], states: [], busy: 0,
-    get isDirty() { return dirty.length > 0 || scheduled; },
+    // (a destroyed app renders nothing again: a mark made since, by a load it dropped, is nothing waiting)
+    get isDirty() { return !destroyed && (dirty.length > 0 || scheduled); },
     get ev() { return ev; },
     dev: false,
     warn() {},
@@ -1827,6 +1828,9 @@ export function mount(root: Document | Element, o: MountOptions): App {
         : await req.send(url, { method: a.method, body, ...(a.retry ? { retry: a.retry, stop: (st.r = new AbortController()).signal } : {}) });
       // a success keeps the optimistic change, under what `then` writes
       drop(true);
+      // the page is gone (a swap, a navigation): the write still went through, but its `then` and write-through
+      // belong to that page (a `then` that navigates must not move the visitor off the page they are on now)
+      if (destroyed) return;
       // write-through lands between the commit and `then`, so `then` still has the last word
       if (a.ap) app.ext.apply?.(a, s, url, body, result);
       if (a.then != null) as(u, () => handle(rb, a.then!, null, a.w, { $result: result }));
@@ -1834,10 +1838,11 @@ export function mount(root: Document | Element, o: MountOptions): App {
       drop();
       if (isAbort(err)) return;
       const error = a.call ? app.ext.call!.error(err) : toError(err);
-      // shown on the form (every message on its field, or its markup reads `$error`): handled
-      if (fs?.(error, { url, method: a.method }) && a.catch == null) return;
-      // a 401 nothing shows, from an API with a token: signed out, to its sign-in page (src/token.ts)
-      as(u, () => a.catch != null ? handle(rb, a.catch, null, a.w, { $error: error }) : (F.TOKEN && error.status == 401 && !a.call && tokens.on?.signIn(url, env)) || unhandled(error, st.el.isConnected ? st.el : up.find((x) => x.isConnected) ?? null));
+      // shown on the form (every message on its field, or its markup reads `$error`): handled (not on a page that is gone)
+      if (!destroyed && fs?.(error, { url, method: a.method }) && a.catch == null) return;
+      // a 401 nothing shows, from an API with a token: signed out, to its sign-in page (src/token.ts). The page is gone
+      // (a swap): no `catch` and no sign-in redirect, but a failed write is still reported (`onError`)
+      as(u, () => !destroyed && a.catch != null ? handle(rb, a.catch, null, a.w, { $error: error }) : (F.TOKEN && !destroyed && error.status == 401 && !a.call && tokens.on?.signIn(url, env)) || unhandled(error, st.el.isConnected ? st.el : up.find((x) => x.isConnected) ?? null));
     } finally {
       st.r = null;
       if (!--st.n) {
@@ -1989,7 +1994,8 @@ export function mount(root: Document | Element, o: MountOptions): App {
         return (again ??= Promise.resolve().then(() => { again = null; const q = !loud; loud = false; return l.load(undefined, q); }));
       },
       async load(move?: unknown, quiet?: boolean) {
-        if (url == null) return;
+        // (a refresh after the page is gone, from a stream event or a timer that fired meanwhile, sends nothing)
+        if (url == null || destroyed) return;
         c?.abort();
         const ctl = (c = new AbortController()), n = ++seq, m = l.pager && (move ?? l.pager.current());
         const req = withParams(url, m ? l.pager!.params(m) : null);
@@ -2006,7 +2012,8 @@ export function mount(root: Document | Element, o: MountOptions): App {
             : def.body != null
             ? await loadShared(url.slice(0, url.indexOf('\0')), ctl.signal, (def.lo ?? 0) | (quiet ? 2 : 0), { key: url, body: posted }).then((g) => g.body())
             : await l.get(req, ctl.signal, (def.lo ?? 0) | (quiet ? 2 : 0));
-          if (n != seq) return;
+          // (the page is gone, a swap: the response is dropped, so neither the store, the page-load cache nor `then` hear of it)
+          if (n != seq || destroyed) return;
           // UNCHANGED (the versions module): nothing to store; `then` still runs, with what that data's load stored
           loaded = body !== UNCHANGED;
           v = loaded ? store(body, req, m) : body;
@@ -2014,7 +2021,7 @@ export function mount(root: Document | Element, o: MountOptions): App {
           r.meta.error = null;
           r.meta.loadedAt = new Date(env.now());
         } catch (e) {
-          if (n != seq || isAbort(e)) return;
+          if (n != seq || destroyed || isAbort(e)) return;
           // a 401 that took the token: signed out
           if (!F.TOKEN || (e as SinterError).status != 401 || !out()) {
             fail(def.call ? app.ext.call!.error(e) : e, quiet);
