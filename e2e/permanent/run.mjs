@@ -120,8 +120,9 @@ for (const name of browsers) {
     // WebKit does not match the build's `<link rel="preload" as="fetch">` to the page's request (it requests
     // twice on a page load, swaps or not) and says so a few seconds after the load: not the swap's
     // (headed browsers also ask for /favicon.ico, which this app has not)
-    // (the other origin's scripts the steps block, or whose integrity does not match: the browser reports them, as on a load)
-    if (/Prefetch request denied|was preloaded using link preload but not used/.test(m.text()) || m.text().includes(elsewhere) || (m.location().url ?? '').startsWith(elsewhere) || ['/nope/', '/favicon.ico'].includes(new URL(m.location().url || base).pathname)) return;
+    // (the other origin's scripts the steps block, or whose integrity does not match: the browser reports them, as on a
+    // load; WebKit's integrity message names no URL)
+    if (/Prefetch request denied|was preloaded using link preload but not used|^Cannot load script due to integrity mismatch$/.test(m.text()) || m.text().includes(elsewhere) || (m.location().url ?? '').startsWith(elsewhere) || ['/nope/', '/favicon.ico'].includes(new URL(m.location().url || base).pathname)) return;
     if (['error', 'warning'].includes(m.type())) errors.push(m.text());
   });
   const steps = [];
@@ -590,7 +591,8 @@ for (const name of browsers) {
       await p5.waitForFunction(() => document.title === 'B: Beta', null, { timeout: 5000 });
       await p5.waitForTimeout(400);
       const got = await p5.evaluate(() => ({ swap: sessionStorage.getItem('swap'), reveal: sessionStorage.getItem('reveal') }));
-      if (got.reveal === 'none') steps.push('- a swap that loads instead: no transitions between documents in this browser');
+      // (Firefox has no `pagereveal`: nothing recorded)
+      if (got.reveal == null || got.reveal === 'none') steps.push('- a swap that loads instead: no transitions between documents in this browser');
       else check('a swap that loads instead still morphs from the link\'s row', { pair: /^sn-/.test(got.swap ?? '') && got.swap === got.reveal }, { pair: true });
     } catch (e) { steps.push(`✗ ${e.message.split('\n')[0]}`); failed++; }
     await p5.close();
