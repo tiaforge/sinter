@@ -28,6 +28,7 @@ import { apiTarget, metaBindable, forTemplate, selection, attrBinding, hrefBindi
 import { markAxisLink, resource, sync, fileUses } from './declarations.js';
 import { collecting } from './prerender.js';
 import { fwStart, fwEnd } from './from-walk.js';
+import { aliasSites } from './aliases.js';
 
 export function declare(cx: Compiler, parent: P5Parent, inTemplate = false, inRow = false) {
   for (const child of parent.childNodes) {
@@ -1082,13 +1083,13 @@ export function expr(cx: Compiler, el: P5Element, attrName: string, scope: Scope
   const mine = cx.page.mutated;
   if (mine.size) { if (!cx.mutatedAt.has(el)) cx.mutatedAt.set(el, new Map()); cx.mutatedAt.get(el)!.set(attrName, mine); }
   if (m0) { for (const w of mine) m0.add(w); cx.page.mutated = m0; }
-  cx.aliasSites(a0, el, attrName, src, shift);
+  aliasSites(cx, a0, el, attrName, src, shift);
   for (const a of r.assigns ?? []) addSources(cx, `@${a.path}`, a.src);
   for (const e of r.emits ?? []) cx.page.emitted.add(e);
   // what an `emit()` passes is the detail its event's handlers read (`@evn:<event>`), wherever on the page they are
   const a1 = cx.page.aliases?.length ?? 0;
   for (const e of r.emitPieces ?? []) for (const p of e.pieces) (cx.page.aliases ??= []).push({ t: wild([`@evn:${e.event}`, ...p.sub]), s: p.src && wild(p.src), ...aliasNote(p) });
-  cx.aliasSites(a1, el, attrName, src, shift, true);
+  aliasSites(cx, a1, el, attrName, src, shift, true);
   if (scope.component?.id !== undefined) for (const e of r.emitted ?? []) addSources(cx, `@ev:${scope.component.id}:${e.event}`, e.src);
   for (const c of r.srcRefs ?? []) cx.srcCalls.push({ el, attr: attrName, shift, ...c });
   cx.at = { el, attr: attrName, shift };

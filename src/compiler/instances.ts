@@ -18,6 +18,7 @@ import { unitShift, SHIFT_STATS } from './passes.js';
 import { useDepth, usesEl, mergeText, realNode, exclusive, propsDecl, parsedText, describedAttr, INERT_FILLS, quietElement, quietMarkup, CHOICE_TABLE, landingOf, type Compiler, type Use, type FillChain, type Placement, type Site, type Ctx, type ChoiceGroup } from './compile.js';
 import { foldConstants, locOf, expr, typeLast, tagFill, checkNames, lazyLet, checkExpr, addSources, position, devBinding, newTemplate, walkChildren, bindings, devAt } from './walk.js';
 import { cloneTree } from './second-pass.js';
+import { aliasSites } from './aliases.js';
 
 /**
  * The scope of a component's markup: its props, each the caller's expression (inlined where it
@@ -195,7 +196,7 @@ export function stateOf(cx: Compiler, el: P5Element, node: NodeDef, scope: Scope
     for (const e of r.entries!) {
       const a0 = cx.page.aliases?.length ?? 0;
       for (const p of e.pieces ?? []) (cx.page.aliases ??= []).push({ t: wild([`$s${sid}`, e.key, ...p.sub]), s: p.src && wild(p.src), ...aliasNote(p) });
-      cx.aliasSites(a0, el, 'data-sn-state', attr(el, 'data-sn-state') ?? '', e.offset);
+      aliasSites(cx, a0, el, 'data-sn-state', attr(el, 'data-sn-state') ?? '', e.offset);
       if (!e.prim) (cx.page.objectFields ??= new Set()).add(`$s${sid}.${e.key}`);
     }
     const site: Site = { el, attr: 'data-sn-state', shift: 0 };

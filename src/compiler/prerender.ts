@@ -29,6 +29,7 @@ import { componentFile } from './component-files.js';
 import { mergeText, strs, newWalkMemo, isContentNsModule, unitCands, resultKey, dataKey, FOLD_MEMO, decidedEntries, CONTROL, PAINTED, STOP, SKIP, EXPANSION_LIMIT, NoRender, renderStat, LOOP_HEAD, MARKED, WRITTEN, RENDERED_FILE, realNode, SCOPED, MARKS, REWROTE, type Compiler, type FnTable, type EvalCand, type FoldMemo, type PickedCase, type BindPlan, type Decided, type WalkMemo, type RenderedRows } from './compile.js';
 import { instKey, choiceKey, constKey, dryRun } from './second-pass.js';
 import { inKept, stateSites } from './finish.js';
+import { writtenState } from './aliases.js';
 
 /**
  * Writes page-level bindings whose value is a build-time constant into the HTML: they read only
@@ -44,7 +45,7 @@ export function prerender(cx: Compiler, decideOnly = false) {
   const keep = decideOnly && !cx.placedUnit, kept = keep ? cx.evalProgram : null;
   const reuse = !!kept && kept.shape === programShape(cx);
   const cands: Cand[] = reuse ? kept!.cands : [];
-  const written = reuse ? kept!.written : cx.writtenState();
+  const written = reuse ? kept!.written : writtenState(cx);
   const fixed = (ds: PathRef[] | undefined) => strs(ds).every((d) => {
     // a `file:` resource and its status: constants nothing writes
     if (fileConstant(cx, d)) return true;
@@ -620,7 +621,7 @@ export function worklist(cx: Compiler, fnOf: FnTable, known: (deps: string[]) =>
   const pending = new Map<string, { items: unknown[]; d: PathRef[] | undefined; found: Found; pick?: true; el: P5Element; tid?: number; picked?: PickedCase } | null>();
   const placementOf = new Map(cx.runtimePlacements.map((P) => [P.node, P] as const));
   // (the state written: the evaluation's, `prerender`'s)
-  const written = writtenNow ?? cx.writtenState();
+  const written = writtenNow ?? writtenState(cx);
   /**
    * Item 6: a handler a static tree keeps, which the page module adopts: it writes nothing and reads only
    * constants and its own `$el` (no data, URL, clock or state something writes)

@@ -26,6 +26,7 @@ import { locOf } from './walk.js';
 import { basename } from './file-paths.js';
 import { strs, keptBase, KEPT_IDS, LAYERS_SHEET, OWN_SCRIPTS, type Compiler, type Site } from './compile.js';
 import { freeze } from './from-walk.js';
+import { writtenState } from './aliases.js';
 
 /**
  * Anchors as comments (docs/proposals/component-libraries.md, section 1). Each `if`, `for`, choice and
@@ -339,7 +340,7 @@ export function shareRun(cx: Compiler, base?: { kept: ReadonlyMap<string, number
  * after it are renumbered.
  */
 export function dropConstants(cx: Compiler) {
-  const written = cx.writtenState();
+  const written = writtenState(cx);
   // a state field no write reaches keeps its first value, which the HTML has
   const fixed = (d: string) => {
     // a `file:` resource's value and status never change; a helper that folded read no `$locale`
@@ -414,7 +415,7 @@ export function dropConstants(cx: Compiler) {
  * chunk, made before, decides what is known by the full list).
  */
 export function fixedDeps(cx: Compiler) {
-  const written = cx.writtenState();
+  const written = writtenState(cx);
   const fixed = (d: PathRef) => {
     const m = typeof d === 'string' ? /^\$s(\d+)\.([^.]+)/.exec(d) : null;
     return !!m && m[2] !== '*' && m[2] !== '**' && !written.has(`$s${m[1]}`) && !written.has(`$s${m[1]}.${m[2]}`);
