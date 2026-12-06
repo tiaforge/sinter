@@ -1820,6 +1820,16 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     const m = server?.moduleGraph.getModuleById('\0' + id);
     if (m) server!.moduleGraph.invalidateModule(m);
   };
+  /**
+   * dev: the pages, or what they describe, changed (an HTML file, a file a page reads, the content module's collections, a
+   * `file:` glob's list): every cache of what pages there are and what they request goes, and the next-page modules are
+   * built again (dev serves the site's for every page, an origin's too: `prefetch-acme.js` and `swap-acme.js` are the
+   * build's). One place, so no watcher forgets one: the content module's left the swap module stale
+   */
+  const pagesChanged = () => {
+    described.clear(); entriesDescribed.clear(); axisListsKept = null; axisIndexKept = null; pagesCache = null;
+    invalidate(PREFETCH); invalidate(SWAP); devEarly.clear();
+  };
 
   /**
    * Lazy packages in an app module (docs/lazy.md): its imports of one point at stubs, after the uses
@@ -2021,7 +2031,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         // the helpers module, or a file it reaches: loaded again before the next page compiles
         if (helpersNow?.files.includes(file) || file === proj().helpersFile) nodeHelpers = null;
         // a page's resources may have changed: the next-page module is described again
-        if (file.endsWith('.html') || watched.has(file)) { described.clear(); entriesDescribed.clear(); axisListsKept = null; axisIndexKept = null; pagesCache = null; invalidate(PREFETCH); invalidate(SWAP); devEarly.clear(); }
+        if (file.endsWith('.html') || watched.has(file)) pagesChanged();
         if (watched.has(file)) s.ws.send({ type: 'full-reload' });
       });
       // the content module, or a file its loaders read: the collections are loaded again, and the pages reload
@@ -2033,14 +2043,14 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
           content = c;
           if (c?.error) s.config.logger.error(`sinter: ${c.error}`);
           for (const f of c?.files ?? []) s.watcher.add(f);
-          described.clear(); entriesDescribed.clear(); axisListsKept = null; axisIndexKept = null; pagesCache = null; invalidate(PREFETCH); devEarly.clear();
+          pagesChanged();
           s.ws.send({ type: 'full-reload' });
         }, (e) => s.config.logger.error(`sinter: ${(e as Error).message}`));
       });
       // a `file:` glob's list changes when a file it matches is added or removed
       for (const ev of ['add', 'unlink'] as const) s.watcher.on(ev, (file) => {
         if (!inGlob(file)) return;
-        described.clear(); entriesDescribed.clear(); axisListsKept = null; axisIndexKept = null; pagesCache = null; invalidate(PREFETCH); invalidate(SWAP); devEarly.clear();
+        pagesChanged();
         s.ws.send({ type: 'full-reload' });
       });
     },
