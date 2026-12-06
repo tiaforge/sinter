@@ -198,6 +198,17 @@ export function describedPrefetch(out: CompileResult): NonNullable<CompiledParts
   return LATER.get(out)?.described ?? null;
 }
 
+/** (the compile pool, a spike: compile-pool.ts) what `moduleWith` and `describedPrefetch` read of a result, as data a worker can send: its module with `other` written too */
+export interface LaterData { described: NonNullable<CompiledParts['firstPrefetch']>; other: string | null; alt: { module: string; map?: SourceMap } }
+export function laterData(out: CompileResult, other: string | null): LaterData | null {
+  const l = LATER.get(out);
+  return l ? { described: l.described, other, alt: l.module(other) } : null;
+}
+/** (the compile pool) the same, put back on the result as the build's thread received it */
+export function laterFrom(out: CompileResult, d: LaterData): void {
+  LATER.set(out, { described: d.described, module: (prefetch) => (prefetch === d.other ? d.alt : { module: out.module, ...(out.map ? { map: out.map } : {}) }) });
+}
+
 /** the parts of the early runtime a page's early file uses (src/runtime/early-flags.ts): `EMBEDDED`, the reader of embedded data */
 export const earlyRuntimeParts = (ir: Pick<EarlyIR, 'emb'>): string[] => (ir.emb ? ['EMBEDDED'] : []);
 

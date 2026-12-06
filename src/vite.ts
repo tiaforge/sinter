@@ -12,7 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { flagsModule } from './core-parts.js';
 import { loadEnv, type InlineConfig, type Plugin, type ResolvedConfig, type ViteDevServer } from 'vite';
 import { collectionsIn, loadContent, writeNamespaceTypes, writeSnapshot, type LoadedContent } from './content-node.js';
-import { applyStrict, CODES, compile, describedPrefetch, moduleWith, pageHead, CONTENT_NS, formatDiagnostic, formatWarning, strictPromotes, suggest, type Code, type CheckUnit, type Diagnostic, type CompileResult, type SourceMap } from './compiler/index.js';
+import { applyStrict, CODES, compile, describedPrefetch, laterData, laterFrom, moduleWith, pageHead, CONTENT_NS, formatDiagnostic, formatWarning, strictPromotes, suggest, type Code, type CheckUnit, type Diagnostic, type CompileResult, type SourceMap } from './compiler/index.js';
 import { sinterFile } from './own-files.js';
 import { buildInput, checkOptionsOf, compileOptionsOf, htmlInputs, lazyOf, lazyReachOf, project, retiredExport, retiredOptions, staticPages, strictOf, type PluginApi, type ProjectOptions } from './project.js';
 import { CHUNK_MARK, chainText, componentOfHtml, isComponentScript, LAZY, lazyPackage, type LazyScan, lineCol, loaderModule, mentions, parseLazyId, reachLazy, rewriteLazy, scanLazy, stubModule } from './lazy-build.js';
@@ -48,6 +48,9 @@ import { type FoldArg } from './compiler/types.js';
 import { didYouMean, docsUrl } from './compiler/diagnostics.js';
 import { crossCheck, crossMessage, hashOf, type FoldCall } from './fold-cross.js';
 import { crossWorker, type CrossWorker } from './fold-late.js';
+import { isMainThread } from 'node:worker_threads';
+import { serialize } from 'node:v8';
+import { compilePool, PoolDown, type CompilePool, type PoolAnswer, type PoolFold, type PoolJob, type PoolSetup } from './compile-pool.js';
 import { STEP_STAND_IN, viteStepNeeded } from './html-step.js';
 import type { CrossAnswer } from './fold-worker.js';
 import { apiOrigins } from './compiler/apis.js';
@@ -370,7 +373,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   // builds: the comment the compiler writes where a page's head scripts go (`headMark`), replaced with them once the
   // bundle names them; its text is this build's own, so no text of a page (an article about HTML in embedded data)
   // can be taken for it
-  const headMark = `sn-head-${randomBytes(8).toString('hex')}`;
+  let headMark = `sn-head-${randomBytes(8).toString('hex')}`;
   // nested options take known keys only, as markup does: a typo fails the build instead of doing nothing
   const keysOf = (name: string, v: unknown, keys: string[]) => {
     if (typeof v !== 'object' || v === null) return;
@@ -1709,10 +1712,76 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   };
   /** the core's flags module, as this build resolves it: next to this file (dist/runtime/flags.js; src/runtime/flags.ts when run from source, as the tests do) */
   const FLAGS = (() => { for (const f of ['./runtime/flags.js', './runtime/flags.ts']) try { return realpathSync(fileURLToPath(new URL(f, import.meta.url))); } catch { /* the other */ } return null; })();
-  const logFold = (page: string, key: string, args: FoldArg[], result: string, id: number) => {
+  const logFold = (page: string, key: string, args: FoldArg[], result: string, id: number) => logFolded(page, key, args, hashOf(result), id);
+  const logFolded = (page: string, key: string, args: FoldArg[], hash: string, id: number) => {
     // ids count from 0 when the page's calls start afresh: what an earlier run logged is replaced
     const calls = id === 0 || !foldCalls.has(page) ? foldCalls.set(page, []).get(page)! : foldCalls.get(page)!;
-    calls.push({ key, args, hash: hashOf(result), id });
+    calls.push({ key, args, hash, id });
+  };
+  /**
+   * A SPIKE (compile-pool.ts): `SN_COMPILE_WORKERS=<n>` compiles a build's pages in
+   * n worker threads, each with its own instance of this plugin from the app's config file (so: a build with one).
+   * `pool` is the build's thread's; a worker's instance is driven through `api.worker`.
+   */
+  let pool: CompilePool | null = null, poolUsed = false, poolWarned = false;
+  const poolSize = () => (dev || !isMainThread || process.env.SN_COMPILE_SETUP || !resolved?.configFile ? 0 : Math.max(0, Number(process.env.SN_COMPILE_WORKERS ?? 0) | 0));
+  const poolStart = () => {
+    const n = poolSize();
+    pool?.stop();
+    pool = n ? compilePool(n, { root, configFile: resolved!.configFile!, mode: resolved!.mode, base: resolved!.base, outDir: resolved!.build.outDir, sourcemap: resolved!.build.sourcemap, headMark }, process.env.SN_COMPILE_MAIN !== '0', process.env.SN_COMPILE_PROCS === '1') : null;
+    poolUsed = false;
+  };
+  const poolStop = () => {
+    if (pool && process.env.SN_COMPILE_WORKERS_LOG === '1') console.error(`sinter compile pool: ${JSON.stringify({ ...pool.stats(), buildEndAt: Math.round(performance.now()) })}`);
+    pool?.stop();
+    pool = null;
+  };
+  /** a page compiled by the pool, or null where the pool is down (the build's thread compiles it) */
+  const viaPool = async (html: string, file: string, styles?: StyleSheet[], lineHeights?: Map<string, number>, zeros?: Map<string, number | null>, minifyStyles?: StyleSheet[]): Promise<ReturnType<typeof afterCompile> | null> => {
+    const b = beforeCompile(file);
+    let a: PoolAnswer | 'here';
+    try {
+      a = await pool!.compile({ file, html, ...(styles ? { styles } : {}), ...(lineHeights ? { lineHeights } : {}), ...(zeros ? { zeros } : {}), ...(minifyStyles ? { minifyStyles } : {}), late: b.late, prefetch: b.prefetch, prefetchOther: b.prefetch === null ? prefetchId(b.group) : null });
+    } catch (e) {
+      if (!(e instanceof PoolDown)) throw e;
+      if (!poolWarned) { poolWarned = true; resolved?.logger.warn(`sinter: the compile workers are not running, the pages compile on the build's thread (${e.message.split('\n')[0]})`); }
+      return null;
+    }
+    if (a === 'here') return null;
+    // (the namespaces' functions do not cross: this instance's own, by the namespace's formatter)
+    for (const [name, x] of Object.entries(a.out.contentNs ?? {})) {
+      const d = [...(content?.namespaces.values() ?? [])].find((n) => n.name === name);
+      if (d && formatters.get(d.format)) x.formatFn = formatters.get(d.format)!;
+      if (d && inliners.get(d.format)) x.inlineFn = inliners.get(d.format)!;
+    }
+    for (const f of a.folds) logFolded(...f);
+    if (a.later) laterFrom(a.out, a.later);
+    return afterCompile(file, a.out, b);
+  };
+  /** a worker's side: the build's start for an instance that only compiles, and one page's compile */
+  const workerApi = {
+    async init(setup: PoolSetup) {
+      // (what this instance drew at random is the build's)
+      headMark = setup.headMark;
+      configPhase = false;
+      nodeHelpers = null;
+      buildProject = project(root, options);
+      await helpersReady();
+    },
+    async compile(job: PoolJob): Promise<PoolAnswer> {
+      const t = performance.now();
+      const folds: PoolFold[] = [];
+      const once = () => compileOf(job.html, job.file, null, job.styles, job.lineHeights, job.zeros, job.minifyStyles, undefined, job.late, job.prefetch, (page, key, args, result, id) => { folds.push([page, key, args, hashOf(result), id]); });
+      let out = once();
+      if (images && out.images?.pending.length) {
+        await images.analyze(out.images.pending);
+        folds.length = 0;
+        out = once();
+      }
+      const later = job.late ? laterData(out, job.prefetchOther) : null, ms = performance.now() - t;
+      if (out.contentNs) out.contentNs = Object.fromEntries(Object.entries(out.contentNs).map(([k, { formatFn: _f, inlineFn: _i, ...rest }]) => [k, rest]));
+      return { out, folds, later, ms, ...(process.env.SN_COMPILE_WORKERS_LOG === '1' ? { bytes: [serialize(out).length, serialize(folds).length] as [number, number] } : {}) };
+    },
   };
 
   /**
@@ -1763,6 +1832,11 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
 
   /** compiles one page; `earlySrc`: where the page loads its early chunk (dev), else the build injects the tag */
   const build = (html: string, file: string, earlySrc: string | null, styles?: StyleSheet[], lineHeights?: Map<string, number>, zeros?: Map<string, number | null>, minifyStyles?: StyleSheet[], url?: string): { out: CompileResult; p: ReturnType<typeof project> } => {
+    const b = beforeCompile(file);
+    return afterCompile(file, compileOf(html, file, earlySrc, styles, lineHeights, zeros, minifyStyles, url, b.late, b.prefetch), b);
+  };
+  /** (a build's compile, in three: what is decided before it, the compile, what the build keeps of it; the pool runs the middle in a worker) */
+  const beforeCompile = (file: string) => {
     const rel = relOf(file);
     const p = proj();
     const v = virtual.get(file), src = v?.source ?? file;
@@ -1786,12 +1860,19 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     // (the audit: every page described the old way where the old route describes them, before the first compile)
     if (describeAudit && !dev && !auditedDescriptions.size) for (const f of entries()) if (lateWhy(f) === null) auditedDescriptions.set(f, describeCompiled(f));
     const prefetch = !prefetchData ? null : late ? ([...lateParts].some(([f, x]) => !!x && !describe(f).off && inGroup(f, group)) ? prefetchId(group) : null) : prefetchPages(group).length ? prefetchId(group) : null;
-    const out = compile(html, {
+    return { p, rel, v, src, group, late, prefetch };
+  };
+  const compileOf = (html: string, file: string, earlySrc: string | null, styles: StyleSheet[] | undefined, lineHeights: Map<string, number> | undefined, zeros: Map<string, number | null> | undefined, minifyStyles: StyleSheet[] | undefined, url: string | undefined, late: boolean, prefetch: string | null, foldLog: typeof logFold = logFold): CompileResult => {
+    const rel = relOf(file);
+    const p = proj();
+    const v = virtual.get(file), src = v?.source ?? file;
+    const group = groupOf(rel)?.folder;
+    return compile(html, {
       ...pageOptions(p, file, url),
       sourcemap: dev || !!resolved?.build.sourcemap, moduleSrc: `${PREFIX}${rel}.js`, ...(dev ? {} : { globCache, componentCache, templates, ...(process.env.SN_NO_LINK ? {} : { definitions }), units: buildUnits }), prefetch,
       check: typecheckOn() && !dev,
       // a build: each distinct call that folds is run again at its end in a fresh copy of the module (fold-cross.ts)
-      ...(helpersNow?.module && !dev ? { foldLog: (key: string, args: FoldArg[], result: string, id: number) => logFold(v?.page ? rel : relOf(src), key, args, result, id) } : {}),
+      ...(helpersNow?.module && !dev ? { foldLog: (key: string, args: FoldArg[], result: string, id: number) => foldLog(v?.page ? rel : relOf(src), key, args, result, id) } : {}),
       ...(images ? { images: imageHost(rel, styles)! } : {}),
       ...(styles?.length ? { styles } : {}),
       ...(minifyStyles ? { minify: { styles: minifyStyles } } : {}),
@@ -1807,6 +1888,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       ...(p.swap ? { swapList: swapId(group) } : {}),
       ...(late ? { prefetchLater: true as const } : {}),
     });
+  };
+  const afterCompile = (file: string, out: CompileResult, { p, rel, v, src, group, late, prefetch }: ReturnType<typeof beforeCompile>): { out: CompileResult; p: ReturnType<typeof project> } => {
     if (late) takeParts(file, out);
     if (late) latePages.set(`${PREFIX}${rel}.js`, { out, group, prefetch }); else latePages.delete(`${PREFIX}${rel}.js`);
     if (describeAudit && !dev) auditDescription(file, out);
@@ -1881,7 +1964,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     name: 'sinter',
     enforce: 'pre',
     // `localePrefix`: a page in a language is its source (`sinter check` checks the pages as written)
-    api: { options, source: (file: string) => virtual.get(file)?.source ?? file, pageOptions: checkPageOptions },
+    api: { options, source: (file: string) => virtual.get(file)?.source ?? file, pageOptions: checkPageOptions, worker: workerApi },
 
     /**
      * No modulepreload polyfill unless the app asks for one: every browser sinter's pages rely on
@@ -2003,6 +2086,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         images = await loadImages(resolve(root, 'node_modules/.cache/sinter/images'), dev);
         if (!images) config.logger.warn(coded('SN525', 'images are not optimized, since sharp is not installed (npm install -D sharp), or sinter({ images: false }) to silence this'));
       }
+      // (the spike) the compile workers start here, beside the build's own start; a build after the first (`--watch`) starts fresh ones
+      poolStart();
     },
 
     configureServer(s) {
@@ -2105,6 +2190,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       buildProject = null;
       configPhase = false;
       if (dev) return;
+      if (isClient(this)) { if (poolUsed) poolStart(); poolUsed = true; }
       // a fresh instance each build: under `--watch`, edits to the helpers count, and nothing a helper kept from the
       // last build (or the memo, by the instance) carries over into this one (the project read first, for both)
       nodeHelpers = null;
@@ -2548,6 +2634,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     },
 
     async buildEnd(error) {
+      if (isClient(this)) poolStop();
       // a `static` pattern that matches no page: a renamed page would drop out of the check unnoticed
       const missing = !error && !dev && Array.isArray(options.static) ? staticPages(root, options.static).unmatched([...seen].map((f) => virtual.get(f)?.source ?? f)) : [];
       if (missing.length) this.error(`sinter({ static }): no page matches ${missing.map((m) => `\`${m}\``).join(', ')} (paths relative to the root, such as \`about.html\` or \`docs/**\`)`);
@@ -2598,9 +2685,10 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         await helpersReady();
         // the minifier reads every page's cascade (builds)
         const minifyStyles = options.minifyHtml !== false && !dev ? styles ?? await stylesOf(html, virtual.get(file)?.source ?? file, proj()) : undefined;
-        let { out, p } = build(html, file, earlySrc, styles, lineHeights, zeros, minifyStyles, ctx.originalUrl);
+        const pooled = pool && !dev ? await viaPool(html, file, styles, lineHeights, zeros, minifyStyles) : null;
+        let { out, p } = pooled ?? build(html, file, earlySrc, styles, lineHeights, zeros, minifyStyles, ctx.originalUrl);
         // images the compiler did not know yet: analysed, then the page is compiled again with them
-        if (images && out.images?.pending.length) {
+        if (!pooled && images && out.images?.pending.length) {
           await images.analyze(out.images.pending);
           ({ out, p } = build(html, file, earlySrc, styles, lineHeights, zeros, minifyStyles, ctx.originalUrl));
         }
