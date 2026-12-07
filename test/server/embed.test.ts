@@ -276,6 +276,8 @@ test("follows the site's rules: 301s and rewrites", async () => {
     { "file": "article.html", "paths": ["/article/:slug"], "data": [ { "id": 0, "resource": "article", "src": ["/api/articles/", { "url": "slug" }] } ] } ],
     "routes": [
       { "from": "/about.html", "to": "/about/", "status": 301 },
+      { "from": "/team.html", "to": "/team/", "status": 302 },
+      { "from": "/gone.html", "to": "/", "status": 404 },
       { "from": "/support", "to": "/help", "status": 200, "file": "help.html" },
       { "from": "/article/:slug", "to": "/article", "status": 200, "file": "article.html" } ] }`,
   { 'article.html': `${HEAD}<script type="application/json" data-sn="0"></script></head><body></body></html>` });
@@ -283,6 +285,10 @@ test("follows the site's rules: 301s and rewrites", async () => {
   const get = await app({ dir }, (req) => (new URL(req.url).pathname.startsWith('/api/') ? api(req) : new Response(`file ${new URL(req.url).pathname}${new URL(req.url).search}`)));
   const moved = await get('/about.html?x=1');
   expect([moved.status, moved.headers.get('location')]).toEqual([301, '/about/?x=1']);
+  // a redirect keeps its status; any other status that is not 200 is a 301, never a status with a Location
+  expect((await get('/team.html')).status).toBe(302);
+  const gone = await get('/gone.html');
+  expect([gone.status, gone.headers.get('location')]).toEqual([301, '/']);
   expect(await text(get('/support?q=2'))).toBe('file /help.html?q=2');
   const page = await get('/article/hello');
   expect(page.status).toBe(200);

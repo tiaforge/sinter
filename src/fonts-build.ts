@@ -163,8 +163,11 @@ const FONT_TYPES: Record<string, string> = { woff2: 'font/woff2', woff: 'font/wo
  */
 export const fontPreloadTag = (url: string, face?: FontFaceRef) => {
   const type = FONT_TYPES[/\.(\w+)(?:[?#]|$)/.exec(url)?.[1]?.toLowerCase() ?? ''];
-  return `<link rel="preload" as="font"${type ? ` type="${type}"` : ''} href="${url}" crossorigin${face ? ` data-sn-font="${`${face.family};${face.weight};${face.style}`.replace(/[&"<>]/g, (c) => `&#${c.charCodeAt(0)};`)}"` : ''}>`;
+  return `<link rel="preload" as="font"${type ? ` type="${type}"` : ''} ${hrefAttr(url)} crossorigin${face ? ` data-sn-font="${escAttr(`${face.family};${face.weight};${face.style}`)}"` : ''}>`;
 };
+const escAttr = (v: string) => v.replace(/[&"<>]/g, (c) => `&#${c.charCodeAt(0)};`);
+/** `href="…"` as a preload writes it (a font URL from CSS may hold `&` or a quote): what a page that has it already contains */
+const hrefAttr = (url: string) => `href="${escAttr(url)}"`;
 
 const afterCharset = (html: string, tags: string) =>
   !tags ? html : /<meta\s+charset[^>]*>/i.test(html) ? html.replace(/<meta\s+charset[^>]*>/i, (m) => m + tags) : html.replace(/<head[^>]*>/i, (m) => m + tags);
@@ -182,7 +185,7 @@ export function preloadLocalFonts(html: string, sheets: Array<{ href: string; cs
       const url = fontFaceUrl(s.css, f);
       if (!url) continue;
       const href = /^([a-z][\w+.-]*:|\/)/i.test(url) || !s.href ? url : posix.join(posix.dirname(s.href.split(/[?#]/)[0]!), url);
-      if (!html.includes(`href="${href}"`) && !tags.some((t) => t.includes(`href="${href}"`))) tags.push(fontPreloadTag(href));
+      if (!html.includes(hrefAttr(href)) && !tags.some((t) => t.includes(hrefAttr(href)))) tags.push(fontPreloadTag(href));
       preloaded.push(f);
       break;
     }
@@ -202,7 +205,7 @@ export async function preloadFonts(html: string, sheet: (url: string) => Promise
   const preloaded: FontFaceRef[] = [], tags: string[] = [];
   for (const f of faces) {
     const url = sheets.map((c) => fontFaceUrl(c, f)).find(Boolean);
-    if (url && !html.includes(`href="${url}"`)) { preloaded.push(f); tags.push(fontPreloadTag(url, dev ? f : undefined)); }
+    if (url && !html.includes(hrefAttr(url))) { preloaded.push(f); tags.push(fontPreloadTag(url, dev ? f : undefined)); }
   }
   return { html: afterCharset(html, tags.join('')), preloaded };
 }

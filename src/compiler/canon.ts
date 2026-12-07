@@ -35,9 +35,6 @@ const apply = (s: string, edits: Edit[]) => {
   return out;
 };
 
-/** What `canonical` could not parse (code it left as it was): the audits print it with a difference. */
-const CANON_STATS = { unparsed: 0 };
-
 /**
  * `code` with the names in `names` renamed, and `$.$d(N)` given `ids.get(N)`. Every identifier, non-computed member
  * property and non-computed object key whose name is in `names` is renamed; nothing else is touched. A shorthand
@@ -47,7 +44,7 @@ export function renameCode(code: string, names: ReadonlyMap<string, string>, ids
   if (code === '0' || (!names.size && !ids?.size)) return code;
   let ast: acorn.Node;
   try { ast = acorn.parseExpressionAt(code, 0, { ecmaVersion: 'latest' }); } catch {
-    try { ast = acorn.parse(code, { ecmaVersion: 'latest', sourceType: 'module', allowAwaitOutsideFunction: true }); } catch { CANON_STATS.unparsed++; return code; }
+    try { ast = acorn.parse(code, { ecmaVersion: 'latest', sourceType: 'module', allowAwaitOutsideFunction: true }); } catch { return code; }
   }
   const edits: Edit[] = [];
   const name = (n: acorn.Identifier) => { const to = names.get(n.name); if (to !== undefined && to !== n.name) edits.push({ start: n.start, end: n.end, text: to }); };

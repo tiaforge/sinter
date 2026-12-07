@@ -1,7 +1,6 @@
-import { canonical, canonicalText } from './canon.js';
+import { canonical } from './canon.js';
 import { proc, nodeFs } from './proc.js';
 import { auditText, sameText } from './audit.js';
-import { forceUnits2, UNIT_STATS } from './units.js';
 import { compileParts, pageHead } from './passes.js';
 import { type CompileOptions, type CompileResult, type CompiledParts, type EarlyParts, type FnSource, type FnSources, type HelperManifest, type HelperOrigin, type PrefetchParts, type EmbedSlot, type EmbedCond, type RuntimeReason } from './types.js';
 import { localSignIn, requestUrl } from './url-code.js';
@@ -47,58 +46,7 @@ export const isContentModule = (module: string) => module.startsWith(CONTENT_NS)
 export function compile(html: string, options: CompileOptions): CompileResult {
   // (docs/proposals/compile-once.md, (5)): every compile checked against itself linked, to find what linking misses
   if (proc?.env.SN_LINK_AUDIT && !options.dev) return options.definitions ? auditedLink(html, options) : audited(html, options);
-  if (proc?.env.SN_UNITS_AUDIT && !options.dev && !options.describeOnly) return auditedUnits(html, options);
-  if (proc?.env.SN_UNITS2_AUDIT && !options.dev && !options.describeOnly) return auditedUnits2(html, options);
   return compileOne(html, options);
-}
-
-/**
- * `SN_UNITS2_AUDIT=1` (docs/proposals/redesign-notes/stage5-a1.md): the page compiled without the second pass's units,
- * and through a build's units (the build's own, or a fresh store: where a unit is made, then where it is placed). Where
- * a second-pass unit was made or placed, the two must be the same up to numbering (`canonicalText`); where none was,
- * byte for byte (every field). The first difference throws. With `SN_UNITS_VERIFY=1` beside it, every unit object is
- * checked after every page (`restoreUnit`).
- */
-function auditedUnits2(html: string, options: CompileOptions): CompileResult {
-  const units = options.units ?? new Map<string, unknown>();
-  // (not the caller's kept templates: a kept walk's type check goes with its first entry's compile, which would be the
-  // audit's first; the kept route has an audit of its own, `SN_ONE_PASS_AUDIT`)
-  const o = { ...options, units, templates: undefined };
-  const was = forceUnits2(false);
-  let plain: CompiledParts;
-  try { plain = compileParts(html, o); } finally { forceUnits2(was); }
-  for (const round of options.units ? ['in its build'] : ['where made', 'where placed']) {
-    const n = UNIT_STATS.made2 + UNIT_STATS.placed2;
-    const through = compileParts(html, o);
-    const took = UNIT_STATS.made2 + UNIT_STATS.placed2 > n;
-    const text = took ? canonicalText : auditText;
-    sameText(text(plain), text(through), (i) => `sinter units audit: ${options.file}: the second pass through its unit${took ? '' : ' (none placed)'}, ${round}, differs${took ? ' up to numbering' : ''} at ${i}`, ['without', 'through']);
-  }
-  return compileOne(html, options);
-}
-
-/**
- * `SN_UNITS_AUDIT=1` (docs/proposals/redesign-notes/stage4-units.md): the page compiled without units, and through a
- * build's units: where it makes them, where it places them, and placed into the same page under another name and in
- * another folder; each must be the page compiled without them, every field. The first difference throws.
- */
-function auditedUnits(html: string, options: CompileOptions): CompileResult {
-  // (the first pass's units, byte for byte: the second pass's, whose numbers come first, off; `SN_UNITS2_AUDIT` is theirs)
-  const was = forceUnits2(false);
-  try { return auditedUnits1(html, options); } finally { forceUnits2(was); }
-}
-function auditedUnits1(html: string, options: CompileOptions): CompileResult {
-  const plain = compileOne(html, { ...options, units: undefined });
-  const units = options.units ?? new Map<string, unknown>();
-  const made = compileOne(html, { ...options, units });
-  const placed = compileOne(html, { ...options, units });
-  differs('through units, where made', options.file, plain, made);
-  differs('through units, where placed', options.file, plain, placed);
-  // (not where helpers fold, whose calls are kept per file; not a kept template's, which the caller counts)
-  if (!options.helperValues) for (const file of [options.file.replace(/([^/]*)$/, 'sn-audit-$1'), options.file.replace(/([^/]*)$/, 'sn-audit/$1')]) {
-    differs(`through units, placed into ${file}`, file, compileOne(html, { ...options, file, templates: undefined, units: undefined }), compileOne(html, { ...options, file, templates: undefined, units }));
-  }
-  return plain;
 }
 
 /** a compile that links (a build's, `definitions`): the same page compiled on its own beside it, which it must be */

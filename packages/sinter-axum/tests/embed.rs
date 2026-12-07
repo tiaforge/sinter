@@ -477,6 +477,8 @@ async fn follows_the_sites_rules_301s_and_rewrites() {
         { "id": 0, "resource": "article", "src": ["/api/articles/", { "url": "slug" }] } ] } ],
       "routes": [
         { "from": "/about.html", "to": "/about/", "status": 301 },
+        { "from": "/team.html", "to": "/team/", "status": 302 },
+        { "from": "/gone.html", "to": "/", "status": 404 },
         { "from": "/support", "to": "/help", "status": 200, "file": "help.html" },
         { "from": "/article/:slug", "to": "/article", "status": 200, "file": "article.html" } ] }"#,
         &[("article.html", &format!(r#"{HEAD}<script type="application/json" data-sn="0"></script></head><body></body></html>"#))],
@@ -489,6 +491,10 @@ async fn follows_the_sites_rules_301s_and_rewrites() {
     let (s, h, _) = text(a.clone(), get_("/about.html?x=1")).await;
     assert_eq!(s, StatusCode::MOVED_PERMANENTLY);
     assert_eq!(h[header::LOCATION], "/about/?x=1");
+    // a redirect keeps its status; any other status that is not 200 is a 301, never a status with a Location
+    assert_eq!(text(a.clone(), get_("/team.html")).await.0, StatusCode::FOUND);
+    let (s, h, _) = text(a.clone(), get_("/gone.html")).await;
+    assert_eq!((s, h[header::LOCATION].to_str().unwrap()), (StatusCode::MOVED_PERMANENTLY, "/"));
     assert_eq!(text(a.clone(), get_("/support?q=2")).await.2, "file /help.html?q=2");
     // a page with data: answered by the layer, data embedded
     let (s, _, html) = text(a.clone(), get_("/article/hello")).await;

@@ -291,14 +291,7 @@ function checkShared(o: CheckOptions, support: Support, scripts: Map<string, str
   const gaveUp = (why: string): null => { debug(`every page whole: ${why}`); return null; };
   // (`SN_CHECK_PARTS=0`: every page's shadow written whole, its functions found by text, as before parts)
   const usesParts = (process.env as Switches).SN_CHECK_PARTS !== '0';
-  let plan: Plan | string;
-  if ((process.env as Switches).SN_CHECK_PARTS_AUDIT === '1' && usesParts) {
-    // (`SN_CHECK_PARTS_AUDIT=1`: the files TypeScript is given, and where each page's functions are, the same both ways)
-    const whole = planShared(o, support, false), parted = planShared(o, support, true);
-    const why = typeof whole === 'string' || typeof parted === 'string' ? (whole === parted ? null : `${whole} / ${parted}`) : samePlan(whole, parted);
-    if (why) throw new Error(`sinter check parts audit: the shadows differ with parts: ${why}`);
-    plan = parted;
-  } else plan = planShared(o, support, usesParts);
+  const plan = planShared(o, support, usesParts);
   if (typeof plan === 'string') return gaveUp(plan);
   const { pages, real, shared } = plan;
   for (const [file, text] of plan.files) { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); }
@@ -591,25 +584,6 @@ function register(c: Ctx, text: string, deps: number[]): number {
     c.count.push(0);
   }
   return id;
-}
-
-/** where two plans differ (`SN_CHECK_PARTS_AUDIT`), or null */
-function samePlan(a: Plan, b: Plan): string | null {
-  const fa = [...a.files.keys()].sort(), fb = [...b.files.keys()].sort();
-  if (fa.join('\n') !== fb.join('\n')) return `the files: ${fa.join(', ')} / ${fb.join(', ')}`;
-  for (const f of fa) if (a.files.get(f) !== b.files.get(f)) {
-    const x = a.files.get(f)!.split('\n'), y = b.files.get(f)!.split('\n');
-    let l = 0;
-    while (x[l] === y[l]) l++;
-    return `${f}:${l + 1}: ${JSON.stringify(x[l])} / ${JSON.stringify(y[l])}`;
-  }
-  for (const [f, { virt }] of a.real) if (virt.join(',') !== b.real.get(f)!.virt.join(',')) return `${f}: its lines map otherwise`;
-  for (let k = 0; k < a.pages.length; k++) {
-    const p = a.pages[k]!, q = b.pages[k]!;
-    if (p.prelude !== q.prelude || p.block.map((x) => `${x.i}:${x.start}:${x.lines}:${x.id}`).join() !== q.block.map((x) => `${x.i}:${x.start}:${x.lines}:${x.id}`).join()) return `${p.file}: its functions are laid out otherwise`;
-    if (p.shared.join() !== q.shared.join()) return `${p.file}: other functions shared`;
-  }
-  return null;
 }
 
 /**

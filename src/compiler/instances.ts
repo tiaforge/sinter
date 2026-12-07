@@ -15,7 +15,6 @@ import { lateTag, defaultShape, shapeChildren, once, placements, expandComponent
 import type * as acorn from 'acorn';
 import { parseExpression } from './parse.js';
 import { recordChild, replay as replayUnit, type Refused, type Plan } from './link.js';
-import { unitShiftBy, SHIFT_STATS } from './route-switches.js';
 import type { Compiler, Use, FillChain, Placement, Site, Ctx, ChoiceGroup } from './compile.js';
 import { useDepth, realNode, exclusive, propsDecl, CHOICE_TABLE, landingOf } from './component-uses.js';
 import { usesEl } from './ir-pieces.js';
@@ -892,30 +891,9 @@ export function touchEl(cx: Compiler, el: P5Element) {
   for (const c of el.childNodes ?? []) touch(cx, c);
 }
 
-/** whether this page compiled a shared definition (the shift audit) */
-export function hasDefinitions(cx: Compiler): boolean { return cx.defs.size > 0; }
-
-/** (the shift audit) how deep `compileDefinition` is: only a top-level definition is numbered otherwise */
-let shiftDepth = 0;
-
 function compileDefinition(cx: Compiler, name: string): { tid: number; id: string; use: Use } | null {
   const known = cx.defs.get(name);
   if (known !== undefined) return known;
-  if (!isSecondPass(cx.opts)) {
-    SHIFT_STATS.defs++;
-    // (the shift audit: a top-level definition of a first pass, numbered otherwise)
-    const unitShift = unitShiftBy();
-    if (unitShift && shiftDepth === 0) {
-      for (let i = 0; i < unitShift; i++) { newTemplate(cx); cx.fn(`() => "sn-shift ${i}"`); }
-      cx.nextSid += unitShift;
-      cx.useIds += unitShift;
-    }
-  }
-  shiftDepth++;
-  try { return compileDefinitionIn(cx, name); } finally { shiftDepth--; }
-}
-
-function compileDefinitionIn(cx: Compiler, name: string): { tid: number; id: string; use: Use } | null {
   const file = componentFile(cx, name);
   if (!file || file.bad) { cx.defs.set(name, null); return null; }
   const tid = newTemplate(cx), t = cx.templates[tid]!, rt = `$p${tid}`, d0 = cx.diagnostics.length;

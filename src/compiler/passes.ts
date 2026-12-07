@@ -4,7 +4,6 @@ import { proc, nodeFs } from './proc.js';
 import { auditText, differingField, sameText } from './audit.js';
 import type { CompiledParts, CompileOptions, PageHead } from './types.js';
 import { mapFns, type IR } from '../ir.js';
-import { canonicalText } from './canon.js';
 import { scriptJson } from './files.js';
 import { DEEP_FROZEN, jsLiteral } from './plain-data.js';
 import type { DefaultTreeAdapterMap } from 'parse5';
@@ -16,55 +15,18 @@ import { Compiler } from './compile.js';
 import { RENDER_STATS } from './evaluation.js';
 import { INERT_FILLS, OWN_SCRIPTS, RENDERED_FILE, REWROTE, MARKED, SCOPED, WRITTEN } from './node-marks.js';
 import { SHARED } from './parse-caches.js';
-import { hasDefinitions } from './instances.js';
 import { foldValues, foldGain } from './prerender.js';
 import { firstPrefetch } from './early-parts.js';
 import { foldedState } from './second-pass.js';
 import { isSecondPass, unclean } from './hand-off.js';
-import { SHIFT_STATS, unitShiftBy, setUnitShift, auditing, setAuditing, rowFnOn, rowFnForcedNow, forceRowFn, renderOn, renderForcedNow, forceRender } from './route-switches.js';
+import { auditing, setAuditing } from './route-switches.js';
 
 export function compileParts(html: string, options: CompileOptions): CompiledParts {
-  // `SN_UNITS_SHIFT_AUDIT=1` (redesign-notes/stage4-units.md): the page compiled again with every top-level definition of
-  // its first pass numbered otherwise (`unitShift`), unlinked; whether the output is the same is logged, not thrown
-  if (proc?.env.SN_UNITS_SHIFT_AUDIT === '1' && unitShiftBy() === 0 && !shifting) {
-    shifting = true;
-    try { return shiftAudit(html, options); } finally { shifting = false; }
-  }
-  // `SN_ROW_FN_AUDIT=1` (redesign-notes/stage6-eval.md): every compile again with each row value its own call through the
-  // table (`SN_ROW_FN=0`), and the two the same, field by field (each value is compared with its own call as well, in the walk)
-  if (proc?.env.SN_ROW_FN_AUDIT === '1' && rowFnForcedNow() === null && rowFnOn()) {
-    const on = compilePartsOnce(html, options);
-    forceRowFn(false);
-    let off: CompiledParts;
-    try { off = compilePartsOnce(html, options); } finally { forceRowFn(null); }
-    const text = (r: CompiledParts) => auditText(options.templates ? { ...r, check: undefined } : r);
-    sameText(text(on), text(off), (i) => `sinter row program audit: ${options.file}: the rows' values in one call per template differ from one call per value in \`${differingField(on, off, text)}\`, at ${i}`, ['one per template', 'one per value   ']);
-    const log = proc?.env.SN_ROW_FN_AUDIT_LOG;
-    if (log) nodeFs()?.appendFileSync(log, `${options.file}\n`);
-    return on;
-  }
-  // `SN_RENDER_AUDIT=1`: a compile that spliced rendered rows in is compiled again without rendering, and must be the same
-  if (proc?.env.SN_RENDER_AUDIT === '1' && renderForcedNow() === null && renderOn()) {
-    const n = RENDER_STATS.spliced, on = compilePartsOnce(html, options);
-    if (RENDER_STATS.spliced === n) return on;
-    forceRender(false);
-    let off: CompiledParts;
-    try { off = compilePartsOnce(html, options); } finally { forceRender(null); }
-    // (a kept template's type check goes with its first entry's compile only: the one before; a dev build's tables
-    // without their empty slots, which the old route leaves for what it compiled in the rows: `withoutEmptySlots`)
-    const text = (r: CompiledParts) => auditText(options.templates ? { ...r, check: undefined } : r);
-    const [A, B] = options.dev ? [withoutEmptySlots(on), withoutEmptySlots(off)] : [on, off];
-    sameText(text(A), text(B), (i) => `sinter render audit: ${options.file}: rendered rows differ from compiled ones in \`${differingField(A, B, text)}\`, at ${i}`, ['rendered', 'compiled']);
-    // (`SN_RENDER_AUDIT_LOG=<file>`: one line per page checked, so a run can say how many it checked)
-    const log = proc?.env.SN_RENDER_AUDIT_LOG;
-    if (log) nodeFs()?.appendFileSync(log, `${options.file}\n`);
-    return on;
-  }
   return compilePartsOnce(html, options);
 }
 
 /**
- * A dev build's result as the render audit compares it: its function table without the empty slots (`'0'`), the rest
+ * A dev build's result as tests compare a compile with rendered rows and one without (`SN_RENDER=0`): its function table without the empty slots (`'0'`), the rest
  * numbered again in their order, with what holds their numbers (the IR's fields, `mapFns`; the dev `at` maps' keys, on
  * resources, stream events, bindings and actions; the source map's sites). Dev does not compact its tables
  * (`compactTables`), so the old route leaves a `'0'` for each function it compiled in the rows and dropped, and rendered
@@ -85,35 +47,6 @@ export function withoutEmptySlots(r: CompiledParts): CompiledParts {
   const keep = <T>(xs: T[]) => xs.filter((_, i) => map[i] !== -1);
   return { ...r, ir, fns: keep(r.fns), ...(r.sources ? { sources: { ...r.sources, fns: keep(r.sources.fns) } } : {}) };
 }
-
-/**
- * The shift audit (`SN_UNITS_SHIFT_AUDIT=1`): does a first-pass definition's numbering reach the output? The page is
- * compiled as usual, then with `unitShift` templates, functions, state ids and use ids handed out before each top-level
- * definition of its first pass (none in the second), with linking off, and the two are compared. One line per page that
- * compiled a definition in its first pass goes to `SN_UNITS_SHIFT_LOG`: `same` or `differs`, and whether the output was
- * the first pass's own (no second pass followed).
- */
-function shiftAudit(html: string, options: CompileOptions): CompiledParts {
-  const before = SHIFT_STATS.defs, a = compileParts(html, options);
-  const at = proc?.env.SN_UNITS_SHIFT_AT;
-  if (SHIFT_STATS.defs === before && !SHIFT_STATS.first && at !== 'walk' && at !== 'p2') return a;
-  const plain = SHIFT_STATS.first;
-  SHIFT_STATS.first = false;
-  setUnitShift(3);
-  let b: CompiledParts;
-  try { b = compileParts(html, { ...options, definitions: undefined }); } finally { setUnitShift(0); }
-  const shifted = SHIFT_STATS.first;
-  SHIFT_STATS.first = false;
-  const same = auditText(a) === auditText(b);
-  // (and up to numbering: the canonical forms, which must be the same whatever was shifted)
-  const canon = same || canonicalText(a) === canonicalText(b);
-  const log = proc?.env.SN_UNITS_SHIFT_LOG;
-  if (log) nodeFs()?.appendFileSync(log, `${same ? 'same' : 'differs'}\t${canon ? 'canonical-same' : 'canonical-differs'}\t${plain || shifted ? 'first-pass-output' : 'second-pass-output'}\t${options.check ? 'check' : '-'}\t${options.file}\n`);
-  if (!canon && proc?.env.SN_UNITS_SHIFT_DUMP) nodeFs()?.writeFileSync(`${proc.env.SN_UNITS_SHIFT_DUMP}.${(proc as { pid?: number }).pid ?? 0}.${SHIFT_STATS.dumps++}.json`, JSON.stringify({ file: options.file, a: JSON.parse(canonicalText(a)), b: JSON.parse(canonicalText(b)) }));
-  return a;
-}
-
-let shifting = false;
 
 function compilePartsOnce(html: string, options: CompileOptions): CompiledParts {
   let out = compilePasses(html, options);
@@ -414,8 +347,7 @@ function fromTemplate(html: string, options: CompileOptions): CompiledParts | nu
   const out = withFolds(pass, foldValues(c));
   // a page with errors: the usual way, which reports them as it always does
   if (out.diagnostics.some((d) => d.severity === 'error')) return null;
-  // (not the render audit's compile again, which counts what the first counted)
-  if (renderForcedNow() === null) t.hits++;
+  t.hits++;
   // the type check reads the page as written, as `compilePasses` hands it on: the kept first pass's, once per template
   // (every entry's is the same page; checking it again per entry only repeats it)
   if (options.check && !t.typed && c.check) { t.typed = true; return { ...out, check: c.check }; }
@@ -493,9 +425,9 @@ function compileTwice(html: string, options: CompileOptions, pass: { first: Comp
   const out = finished ?? first.finishPage(walk, true);
   // `data-sn-if` templates over state nothing writes: decided now, the page compiled again with their branches in place
   const withLate = (o: typeof out) => (o.lateDiagnostics ? { ...o, diagnostics: [...o.diagnostics, ...o.lateDiagnostics] } : o);
-  if (!twice) { SHIFT_STATS.first ||= hasDefinitions(first) || proc?.env.SN_UNITS_SHIFT_AT === 'walk'; return withLate(out); }
+  if (!twice) return withLate(out);
   const next = second(isClean());
-  if (!next) { SHIFT_STATS.first ||= hasDefinitions(first) || proc?.env.SN_UNITS_SHIFT_AT === 'walk'; return withLate(out); }
+  if (!next) return withLate(out);
   // the type check reads the page as written: in the second pass an unrolled loop's rows have no loop variable, so a
   // component prop in one (`{ post: p }`) was SN208 "Cannot find name 'p'" in `sinter check` of a `static` page
   return withFirstErrors(first, out.check ? { ...next, check: out.check } : next);

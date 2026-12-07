@@ -62,7 +62,7 @@ const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.is
 function buildOnce(name, outDir, render) {
   const r = spawnSync(process.execPath, [import.meta.filename, '--child', name, outDir], {
     cwd: REPO, encoding: 'utf8', maxBuffer: 1 << 26,
-    env: { ...process.env, SN_RENDER_LOG: '1', SN_RENDER_AUDIT: '', [SWITCH]: render ? '1' : '0', ...(CANON ? { SN_CANON: '1' } : {}) },
+    env: { ...process.env, SN_RENDER_LOG: '1', [SWITCH]: render ? '1' : '0', ...(CANON ? { SN_CANON: '1' } : {}) },
   });
   if (r.status !== 0) throw new Error(`render-audit: ${name} (rendering ${render ? 'on' : 'off'}) failed:\n${r.stderr}\n${r.stdout}`);
   const ms = JSON.parse(r.stdout.trim().split('\n').at(-1)).ms;

@@ -37,7 +37,7 @@ const reads = new Map<string, string[]>();
 for (const f of srcFiles) { const s = text(f); for (const m of s.matchAll(READ)) reads.set(m[1]!, [...(reads.get(m[1]!) ?? []), at(f, s, m.index!)]); }
 
 test('the registry lists each switch once, each with its doc comment', () => {
-  expect(registry.length).toBeGreaterThan(40);
+  expect(registry.length).toBeGreaterThan(30);
   expect(registry.filter((n, i) => registry.indexOf(n) !== i)).toEqual([]);
   const s = text(join(src, 'compiler/proc.ts')).split('\n');
   expect(registry.filter((n) => !/^ {2}\/\*\*.*\*\/$/.test(s[s.findIndex((l) => l === `  ${n}?: string;`) - 1] ?? ''))).toEqual([]);
