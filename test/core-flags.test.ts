@@ -27,3 +27,15 @@ test('the core reads them: with lists off, a list is not rendered again', async 
   await flush();
   expect(root.querySelector('#l')!.textContent).toBe('ab');
 });
+
+test('the suite\'s core has every flag of the shipped one, and every part', async () => {
+  // src/runtime/flags.ts by its text: vitest.config.ts aliases its imports to this file
+  const { readFileSync } = await import('node:fs');
+  const shipped = [...readFileSync(`${import.meta.dirname}/../src/runtime/flags.ts`, 'utf8').matchAll(/^export const (\w+)/gm)].map((m) => m[1]);
+  const { CORE_PARTS } = await import('../src/core-parts.js');
+  const flagNames = Object.keys(flags).filter((k) => /^[A-Z_]+$/.test(k));
+  expect(flagNames.sort()).toEqual(shipped.filter((n) => n != 'use').sort());
+  for (const p of CORE_PARTS) expect(shipped).toContain(p);
+  flags.reset(true);
+  for (const p of CORE_PARTS) expect(flags[p], p).toBe(true);
+});

@@ -3,7 +3,7 @@
 // mounts (`use`, called by `mount` with the page's IR), and every test starts with them all off again
 // (test/core-flags-setup.ts). The core reads them through its namespace import, so a change applies at once. A
 // page whose IR does not show a part it needs fails here, in the test that mounts it, not in an app.
-import { coreParts } from '../src/core-parts.js';
+import { CORE_PARTS, coreParts } from '../src/core-parts.js';
 import type { IR } from '../src/ir.js';
 
 /** not parts: decided by the build from its `apis`, its `swap` option and its early files; always on here */
@@ -11,7 +11,7 @@ export const TOKEN = true, SWAP = true, SHARED = true;
 /** not a part: decided by the build from its `apis`; on here, unless a test's core is `without('APIS')` */
 export let APIS = true;
 
-export let LIST = false, BRANCH = false, ACTION = false, DIALOG = false, EVENTS = false, MODEL = false, PROP = false, STYLE = false, RESOURCE = false, TWIN = false, POPOVER = false;
+export let LIST = false, BRANCH = false, ACTION = false, DIALOG = false, EVENTS = false, MODEL = false, PROP = false, STYLE = false, RESOURCE = false, TWIN = false, SIGNEDOUT = false, POPOVER = false;
 export let TEXTRUN = false, SHOW = false, CLASSX = false, ATTR = false, KEYED = false, ORDER = false;
 export let FN_DIALOG = false, FN_ITEMS = false, FN_REFRESH = false, FN_PAGE = false, FN_EMIT = false, FN_RUN = false, MOVES = false;
 
@@ -20,7 +20,7 @@ const on = new Set<string>();
 const left = new Set<string>();
 const apply = () => {
   LIST = on.has('LIST'); BRANCH = on.has('BRANCH'); ACTION = on.has('ACTION'); DIALOG = on.has('DIALOG'); EVENTS = on.has('EVENTS');
-  MODEL = on.has('MODEL'); PROP = on.has('PROP'); STYLE = on.has('STYLE'); RESOURCE = on.has('RESOURCE'); TWIN = on.has('TWIN'); POPOVER = on.has('POPOVER');
+  MODEL = on.has('MODEL'); PROP = on.has('PROP'); STYLE = on.has('STYLE'); RESOURCE = on.has('RESOURCE'); TWIN = on.has('TWIN'); SIGNEDOUT = on.has('SIGNEDOUT'); POPOVER = on.has('POPOVER');
   TEXTRUN = on.has('TEXTRUN'); SHOW = on.has('SHOW'); CLASSX = on.has('CLASSX'); ATTR = on.has('ATTR'); KEYED = on.has('KEYED'); ORDER = on.has('ORDER');
   APIS = !left.has('APIS');
   FN_DIALOG = on.has('FN_DIALOG'); FN_ITEMS = on.has('FN_ITEMS'); FN_REFRESH = on.has('FN_REFRESH'); FN_PAGE = on.has('FN_PAGE'); FN_EMIT = on.has('FN_EMIT'); FN_RUN = on.has('FN_RUN'); MOVES = on.has('MOVES');
@@ -36,7 +36,7 @@ export function use(ir: IR, fns: unknown[] = []): void {
 export function reset(all = false): void {
   on.clear();
   left.clear();
-  if (all) for (const p of ['LIST', 'BRANCH', 'ACTION', 'DIALOG', 'EVENTS', 'MODEL', 'PROP', 'STYLE', 'RESOURCE', 'TWIN', 'POPOVER', 'TEXTRUN', 'SHOW', 'CLASSX', 'ATTR', 'KEYED', 'ORDER', 'FN_DIALOG', 'FN_ITEMS', 'FN_REFRESH', 'FN_PAGE', 'FN_EMIT', 'FN_RUN', 'MOVES']) on.add(p);
+  if (all) for (const p of CORE_PARTS) on.add(p);
   apply();
 }
 
