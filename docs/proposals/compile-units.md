@@ -1099,3 +1099,10 @@ decision of their own (stage 7). A step that can stay byte-identical does.
   before with `SN_FROM_WALK=0`; the switches `SN_FROM_WALK`, `SN_FROM_WALK_ENTRIES`, `SN_FROM_WALK_AUDIT`,
   `SN_FROM_WALK_LOG`, `SN_FROM_WALK_STATS`, `SN_FROM_WALK_DIAGS` and the measurement `SN_APPLIED_LOG` are gone, and
   CI's `from-walk-audit` job with them. The page-file figures in "The benchmark" above were measured with the route.
+- 2026-12-07: **five audits nothing ran removed**: the shift audit (`SN_UNITS_SHIFT_AUDIT`, with `SN_UNITS_SHIFT_LOG`,
+  `SN_UNITS_SHIFT_AT` and `SN_UNITS_SHIFT_DUMP`), the row program audit (`SN_ROW_FN_AUDIT`, `SN_ROW_FN_AUDIT_LOG`), the
+  units audits (`SN_UNITS_AUDIT`, `SN_UNITS2_AUDIT`), the render audit (`SN_RENDER_AUDIT`, `SN_RENDER_AUDIT_LOG`) and
+  `sinter check`'s parts audit (`SN_CHECK_PARTS_AUDIT`). Neither CI nor a test set them, and the suite failed under
+  four of them on its own route counters, not on a difference they found. The routes they checked stay, with their
+  `=0` switches; `scripts/render-audit.mjs` still compares whole builds with a switch off and on. The link, one-pass,
+  units-verify, describe and early-shapes audits, which CI or tests run, stay.

@@ -15,7 +15,6 @@ import { type ApiDef } from './apis.js';
 import { type Auth } from './openapi.js';
 import { mapFns, templatesOf, type ActionDef, type ApplyDef, type Binding, type EarlyIR, type IR, type NodeDef, type Paginate, type PathRef, type ResourceDef, type SyncDef, type TemplateDef, type UrlTemplate } from '../ir.js';
 import { eachPath } from '../paths.js';
-import { proc } from './proc.js';
 import { isElement, attr, findHead, setAttr, detach, hasBase, type P5Element, type P5Node, type P5Template, type P5Parent } from './dom.js';
 import { basename } from './file-paths.js';
 import { literalLang, type HrefPrefix } from './expr-queries.js';
@@ -23,11 +22,11 @@ import { namesIn, bodyOf, makeCode, findCode } from './code-text.js';
 import { jsLiteral } from './plain-data.js';
 import { type ConstantWrite } from './first-paint.js';
 import type { CompileLibrary, CompiledParts, CompileOptions, PageHead, EarlyParts } from './types.js';
-import { renderOn, unitShiftBy } from './route-switches.js';
+import { renderOn } from './route-switches.js';
 import { report, tag, swapScripts, loadEffects } from './positions.js';
 import { isLayoutFile, mergeLayout, expandComponents, emptyStates, strayAndRepeated, accessible, canonical, checkHead, coexistingIds, componentIds, duplicateIds, rootMarked } from './expand.js';
 import { slotsPlaced, finishTreeFills, defRootBindings, finishChoices, touchMark } from './instances.js';
-import { pathPatterns, declare, newTemplate, walkChildren, resolveSources, runTargets, runCycles, devBinding, sourcesOf, urlFn, repeatCalls } from './walk.js';
+import { pathPatterns, declare, walkChildren, resolveSources, runTargets, runCycles, devBinding, sourcesOf, urlFn, repeatCalls } from './walk.js';
 import { pagesOf, pageLocale, fileUses, ownLang, contentNs } from './declarations.js';
 import { collecting, prerender, embedFolded, dropFiles, foldScriptsOut, collectConstants, constantSources, placeFolded, helperCalls } from './prerender.js';
 import { expandConstants, siteKey, prefold, minify, snapshot, layoutOptions, layoutAnswers, spaceAnswers, imageContext, fixedState } from './second-pass.js';
@@ -313,7 +312,7 @@ export class Compiler {
   readonly enclosing: WeakMap<P5Element, Use | null> = new WeakMap();
   /** above 0 while a shared definition expands: a tree placement there with no root in it is filled at run time */
   inDef = 0;
-  /** walking a shared definition's markup (`compileDefinitionIn`) or a fill's case of a placement in one (`finishTreeFills`): its check expressions are that copy (`CheckExpr.def`) */
+  /** walking a shared definition's markup (`compileDefinition`) or a fill's case of a placement in one (`finishTreeFills`): its check expressions are that copy (`CheckExpr.def`) */
   defWalk = 0;
   /** tree placements inside shared definitions: `<slot>`s left for the walk, which makes each a choice anchor */
   readonly runtimeSlots: WeakSet<P5Element> = new WeakSet();
@@ -738,17 +737,7 @@ export class Compiler {
     declare(this, doc);
     const paths = pathPatterns(this, doc);
     this.pathList = paths;
-    // (the shift audit, `SN_UNITS_SHIFT_AT=walk`: the whole first pass numbered otherwise, from before its walk)
-    // (`SN_UNITS_SHIFT_AT=p2`: the second pass numbered otherwise, from before its walk, which ships: the canonical
-    // forms must be the same, stage5-assembly.md step 0; not in dev, which keeps every function it made, the shift's too)
     const second = isSecondPass(this.opts);
-    const unitShift = unitShiftBy();
-    if (unitShift && (proc?.env.SN_UNITS_SHIFT_AT === 'walk' ? !second : proc?.env.SN_UNITS_SHIFT_AT === 'p2' && second && !this.opts.dev)) {
-      for (let i = 0; i < unitShift; i++) { newTemplate(this); this.fn(`() => "sn-shift ${i}"`); }
-      this.nextSid += unitShift;
-      this.useIds += unitShift;
-      this.nextId += unitShift;
-    }
     // builds: the page's definitions from the build's units, before anything is numbered (`units.ts`); in a second pass
     // (whose numbers ship) a unit of its own, held whole and given back after the page's output is copied (stage5-a1.md)
     // (a second pass's: the definitions of the points left in its tree, which its walk compiles, `livePoints`)

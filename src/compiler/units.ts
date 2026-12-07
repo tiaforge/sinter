@@ -107,7 +107,7 @@ const fallback = (why: string) => { UNIT_STATS.fallback.set(why, (UNIT_STATS.fal
 
 /** `SN_UNITS=0` turns units off */
 export const unitsOn = () => proc?.env.SN_UNITS !== '0';
-/** (the second pass's units' audit compiles a page without them: `SN_UNITS2_AUDIT`, index.ts) */
+/** (a second pass whose unit could not be used compiles again without units: `unitPass`, passes.ts) */
 let units2Forced: boolean | null = null;
 export const forceUnits2 = (on: boolean | null): boolean | null => { const was = units2Forced; units2Forced = on; return was; };
 /** `SN_UNITS2=0` turns the second pass's units off (stage5-a1.md); `SN_UNITS=0` turns both off */

@@ -5,7 +5,7 @@ import { touchEl } from './instances.js';
 import { FAIL, writeFirstPaint, firstPaintValue, paintable, StyleWrites, FOLDED, styleBatchOn, type Kind, type ConstantWrite } from './first-paint.js';
 import { proc } from './proc.js';
 import { isSecondPass, unclean } from './hand-off.js';
-import { rowProgram, PURE_NAMES, paintsOf, UNDEFINED, describeValue, sameValue, rowFnStat, ROW_PARTS, rowLayout, type RowFns, type RowRec, type RowLayout } from './row-program.js';
+import { rowProgram, PURE_NAMES, paintsOf, UNDEFINED, rowFnStat, ROW_PARTS, rowLayout, type RowFns, type RowRec, type RowLayout } from './row-program.js';
 import { rowFnOn, renderOn } from './route-switches.js';
 import { schemesOf, $k } from '../runtime/security.js';
 import { deepFreeze, plainData, cloneArg, frozenPlain, pickFields, frozenCopy, DEEP_FROZEN, frozenData } from './plain-data.js';
@@ -248,7 +248,7 @@ export function prerender(cx: Compiler, decideOnly = false) {
     const re = new RegExp(`${impure.length ? `${NAME_START}(?:${impure.map((n) => n.replace(/\$/g, '\\$')).join('|')})(?![\\w$])|` : ''}\\$\\.\\$z(?![\\w$])`);
     // (a name that is not an identifier: every code a call of its own)
     const odd = names.some((n) => !/^[\w$]+$/.test(n));
-    rowFns = { names: names.join(','), pure: (code) => !odd && !re.test(code), make: (L, parts) => rowProgram(names, values, L, parts), audit: proc?.env.SN_ROW_FN_AUDIT === '1' };
+    rowFns = { names: names.join(','), pure: (code) => !odd && !re.test(code), make: (L, parts) => rowProgram(names, values, L, parts) };
   }
   const work = worklist(cx, fnOf, known, fixed, schemes, ROW, keep ? cx.evalProgram!.walk : undefined, rowFns, written);
   for (const c of cands) {
@@ -703,17 +703,7 @@ export function worklist(cx: Compiler, fnOf: FnTable, known: (deps: string[]) =>
     L.fnOf = evaluation;
     return f;
   };
-  // (`SN_ROW_FN_AUDIT=1`: every value of a row program run again on its own, through the table, and compared)
-  const audit = rowFns?.audit ?? false;
-  const valueAt = (vals: unknown[] | undefined, at: number, sc: object, code: string): unknown => {
-    if (!vals || !(at in vals)) return run(sc, code);
-    const v = vals[at];
-    if (audit) {
-      const w = run(sc, code);
-      if (!sameValue(v, w)) throw new Error(`sinter row program audit: ${cx.opts.file}: \`${code}\` is ${describeValue(v)} from the template's function and ${describeValue(w)} on its own`);
-    }
-    return v;
-  };
+  const valueAt = (vals: unknown[] | undefined, at: number, sc: object, code: string): unknown => (!vals || !(at in vals) ? run(sc, code) : vals[at]);
   // (a row's item is shared with the data it is a part of, frozen once; a helper's result is copied, as a call takes it by value)
   const isResult = (x: object) => cx.folding?.isResult(x) ?? false;
   // (the heights of the frozen data `plainData` measured, for this evaluation, of what was frozen without them; the
@@ -855,8 +845,8 @@ export function worklist(cx: Compiler, fnOf: FnTable, known: (deps: string[]) =>
             const w = v === FAIL ? null : firstPaintValue(el, b, v, schemes);
             const pw = w === FAIL ? null : w;
             // (rendering, the record holds it: collected only when the layout or the images read it, `constB`, and read
-            // back from the records for a loop the second pass compiles, `replayPaints`; the audit collects all, to compare)
-            if (!rec || audit || constOf(p)) out.paints.push(b, prefix, pw);
+            // back from the records for a loop the second pass compiles, `replayPaints`)
+            if (!rec || constOf(p)) out.paints.push(b, prefix, pw);
             if (rec) rec[slot] = pw;
           } else if (rec && p.text && kn) { const v = valueAt(vals, slot, sc, p.code!); rec[slot] = v === undefined ? UNDEFINED : v; }
           continue;
@@ -996,15 +986,7 @@ export function worklist(cx: Compiler, fnOf: FnTable, known: (deps: string[]) =>
    */
   const paintsFor = (p: Parameters<typeof replayPaints>[0], key: string, only?: Set<Binding>): unknown[] => {
     if (!rendering) return p.found.paints;
-    const all = p.found.paints;
-    const mine = only ? (audit ? all.filter((_, i) => only.has(all[i - (i % 3)] as Binding)) : all) : null;
-    if (mine && !audit) return mine;
-    const back = replayPaints(p, key);
-    if (audit) {
-      const want = mine ?? all, got = mine ? back.filter((_, i) => only!.has(back[i - (i % 3)] as Binding)) : back;
-      if (want.length !== got.length || !want.every((x, i) => x === got[i])) throw new Error(`sinter row program audit: ${cx.opts.file}: the paints read back from the records of \`${key}\` are not those the walk made (${got.length / 3} and ${want.length / 3})`);
-    }
-    return mine ?? back;
+    return only ? p.found.paints : replayPaints(p, key);
   };
   return {
     unroll,

@@ -2,7 +2,7 @@
 // that stay recursion points) come from a unit made once per build and placed before the second pass's walk, at numbers
 // from 0. The page is what it is compiled without the unit up to numbering (its canonical form); a page that ships no
 // definition places none and is byte for byte what it was. Each fallback is counted by its reason.
-import { afterEach, expect, test as base } from 'vitest';
+import { afterEach, expect, test } from 'vitest';
 import { compile } from '../../src/compiler/index.js';
 import { UNIT_STATS } from '../../src/compiler/units.js';
 import { build, PAGES } from './units-pages.js';
@@ -16,11 +16,9 @@ const canon = <T>(f: () => T): T => { env.SN_CANON = '1'; try { return f(); } fi
 const stats = () => ({ made2: UNIT_STATS.made2, placed2: UNIT_STATS.placed2, fallback: new Map(UNIT_STATS.fallback) });
 const fellBack = (before: ReturnType<typeof stats>, why: string) => (UNIT_STATS.fallback.get(`pass 2: ${why}`) ?? 0) - (before.fallback.get(`pass 2: ${why}`) ?? 0);
 // (under an audit, which compiles each page again: a fallback counted at least as often as the pages compiled)
-const AUDITED = ['SN_LINK_AUDIT', 'SN_UNITS_AUDIT', 'SN_UNITS2_AUDIT', 'SN_RENDER_AUDIT', 'SN_ONE_PASS_AUDIT'].some((k) => env[k]);
+const AUDITED = ['SN_LINK_AUDIT', 'SN_ONE_PASS_AUDIT'].some((k) => env[k]);
 // (and what one counts: units made or placed)
 const counted = (n: number, times: number) => (AUDITED ? expect(n).toBeGreaterThanOrEqual(times) : expect(n).toBe(times));
-// (`SN_UNITS_AUDIT` audits the first pass's units byte for byte, with the second pass's off: their tests are not its)
-const test = base.skipIf(!!env.SN_UNITS_AUDIT);
 
 // (a page with a second pass: a constant tree before its live one, which the first pass decides and the second unrolls;
 // a page with live parts only has no second pass, its first is its output: A2's)

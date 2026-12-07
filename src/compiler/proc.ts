@@ -51,16 +51,6 @@ export interface Switches {
   // audits: each compiles or builds again the other way beside the route and requires the same result
   /** any value: every compile but dev's checked against itself linked through a cache of shared definitions; a difference throws (index.ts `audited`) */
   SN_LINK_AUDIT?: string;
-  /** any value: every compile but dev's and `describeOnly` checked against itself through a build's first-pass units (index.ts `auditedUnits`) */
-  SN_UNITS_AUDIT?: string;
-  /** any value: as `SN_UNITS_AUDIT`, for the second pass's units, the same up to numbering (index.ts `auditedUnits2`) */
-  SN_UNITS2_AUDIT?: string;
-  /** `1`: each page compiled again with its first-pass definitions numbered otherwise; the result logged to `SN_UNITS_SHIFT_LOG`, not thrown (passes.ts `shiftAudit`) */
-  SN_UNITS_SHIFT_AUDIT?: string;
-  /** `1`: every compile again with each row value its own call, and the two the same (passes.ts `compileParts`) */
-  SN_ROW_FN_AUDIT?: string;
-  /** `1`: a compile that spliced rendered rows in compiled again without rendering, and the two the same (passes.ts `compileParts`) */
-  SN_RENDER_AUDIT?: string;
   /** `1`: a second pass from the kept expansion compiled the old way beside it, and the two the same (passes.ts `secondPass`) */
   SN_ONE_PASS_AUDIT?: string;
   /** `1`: each unit object's own values recorded as it is made and checked after every page that places it (units.ts `restoreUnit`) */
@@ -69,18 +59,10 @@ export interface Switches {
   SN_DESCRIBE_AUDIT?: string;
   /** `1`: every early script written from a shared shape's build built from its own source too, and compared (early-opaque.ts `shareOpaque`) */
   SN_EARLY_SHAPES_AUDIT?: string;
-  /** `1`: `sinter check`'s shared plan made with parts and without, and the two the same (check/index.ts) */
-  SN_CHECK_PARTS_AUDIT?: string;
 
   // logs and stats: `1` prints counts at exit; a file path gets one line per event appended
   /** a file: one JSON line per page the link audit checked (index.ts `audited`) */
   SN_LINK_AUDIT_LOG?: string;
-  /** a file: one line per page the row program audit checked (passes.ts) */
-  SN_ROW_FN_AUDIT_LOG?: string;
-  /** a file: one line per page the render audit checked (passes.ts) */
-  SN_RENDER_AUDIT_LOG?: string;
-  /** a file: one line per page the shift audit compiled, `same` or `differs` and up to numbering (passes.ts `shiftAudit`) */
-  SN_UNITS_SHIFT_LOG?: string;
   /** a file: one line per second pass, its route, and under vitest the test (passes.ts `passStat`) */
   SN_PASS_STATS?: string;
   /** a file: one line per loop, rendered or the reason not, with its rows, and under vitest the test (evaluation.ts `renderStat`) */
@@ -107,10 +89,6 @@ export interface Switches {
   // debugging
   /** `1`: every compile's output but dev's in its canonical numbering, to compare two builds up to numbering (index.ts `compileOne`) */
   SN_CANON?: string;
-  /** with the shift audit, where the numbering is shifted: `walk`, the whole first pass from before its walk; `p2`, the second pass (not in dev); unset, before each top-level definition (compile.ts, passes.ts) */
-  SN_UNITS_SHIFT_AT?: string;
-  /** a path prefix: with the shift audit, each page whose canonical forms differ written to `<prefix>.<pid>.<n>.json` (passes.ts `shiftAudit`) */
-  SN_UNITS_SHIFT_DUMP?: string;
   /** `1`: every object a unit made frozen, so that a page changing one throws there; a property name: only the objects that have it (units.ts) */
   SN_UNITS_FREEZE?: string;
   /** any value: a kept expansion's copy refused for a value it cannot copy names the compiler field it was in (passes.ts `copyState`) */

@@ -40,7 +40,7 @@ afterEach(() => {
 
 /** the routes compiling `f` took: second passes from a kept expansion, and the reasons of those that parsed the page again */
 function routes<T>(f: () => T): { result: T; kept: number; again: Record<string, number> } {
-  const env = ['SN_LINK_AUDIT', 'SN_RENDER_AUDIT', 'SN_UNITS_SHIFT_AUDIT'].map((k) => [k, process.env[k]] as const);
+  const env = ['SN_LINK_AUDIT'].map((k) => [k, process.env[k]] as const);
   for (const [k] of env) delete process.env[k];
   try {
     const kept = PASS_STATS.kept, before = new Map(PASS_STATS.again);

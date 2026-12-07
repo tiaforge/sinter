@@ -42,10 +42,9 @@ export function* paintsOf(flat: unknown[]): Generator<[Binding, string, Constant
 /**
  * The row programs' maker for one evaluation (`rowProgram`): whether a code calls nothing but the evaluation's pure
  * names (`pure`: no app helper, no namespace member, no lazy module's `$z`), and a template's values in one function
- * (`make`), compiled from the codes' text with this evaluation's names bound. `audit`: every value checked against the
- * code's own call (`SN_ROW_FN_AUDIT=1`)
+ * (`make`), compiled from the codes' text with this evaluation's names bound
  */
-export type RowFns = { names: string; pure: (code: string) => boolean; make: (L: RowParts, parts: Array<[number, string]>) => ((sc: object) => unknown[]) | null; audit: boolean };
+export type RowFns = { names: string; pure: (code: string) => boolean; make: (L: RowParts, parts: Array<[number, string]>) => ((sc: object) => unknown[]) | null };
 /** the names of the evaluation's scope that are pure (string builders, stubs that throw, the formatters in the page's language) */
 export const PURE_NAMES = new Set(['$k', '$href', '$hq', '$hv', 'Date', 'Intl', 'Math', 'location', 'date', 'relative', 'number', 'bytes']);
 /** the factories of row programs, by the names they see and their source: the same text compiles to the same function, whichever page asks */
@@ -88,10 +87,3 @@ export function rowFnStat(why: string) {
     proc.on?.('exit', () => console.error(`sinter row programs: fallbacks ${JSON.stringify(Object.fromEntries(ROW_FN_STATS))}`));
   }
 }
-/** two of the evaluation's values the same: the same value, both FAIL, or plain data of one shape and contents */
-export function sameValue(a: unknown, b: unknown): boolean {
-  if (Object.is(a, b)) return true;
-  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
-  try { return JSON.stringify(a) === JSON.stringify(b) && Array.isArray(a) === Array.isArray(b); } catch { return false; }
-}
-export const describeValue = (v: unknown) => (v === FAIL ? 'FAIL' : (() => { try { return JSON.stringify(v) ?? String(v); } catch { return String(v); } })());
