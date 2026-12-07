@@ -66,10 +66,13 @@
     },
     {
       "name": "sn-sync",
-      "description": "one server event stream",
+      "description": "one server event stream⟪FULL⟫; `heartbeat=\"30s\"`: the server sends the `heartbeat` event that often, and twice that of silence while the page is visible reconnects and reloads what it feeds (docs/sync.md)⟪SHORT⟫⟪END⟫",
       "attributes": [
         {
           "name": "src"
+        },
+        {
+          "name": "heartbeat"
         }
       ]
     },

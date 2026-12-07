@@ -17,6 +17,11 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Added
 
+- `<sn-sync heartbeat="30s">`: the server sends the `heartbeat` event that often, and a stream that receives nothing
+  for twice that time while the page is visible is reconnected, and what it feeds reloaded. A page shown again after
+  such a silence (a phone that woke up, a laptop that slept) reconnects at once. Send `event: heartbeat` with a
+  `data:` line: SSE comments never reach the page ([sync](docs/sync.md#connection-rules)).
+
 - sinter-axum reports each placeholder whose data could not be fetched, as the Node layer's `onError` and the ASP.NET
   Core middleware's log do: `.on_error(|f: &FillError| …)` gets its page, resource, URL and reason (`status 500`,
   `not JSON`, `over 2097152 bytes`). By default it prints a warning on stderr; before, it reported nothing
@@ -24,6 +29,9 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Changed
 
+- Going online reconnects open streams and reloads what they feed, and a stream waiting out its backoff tries at
+  once. Before, the `online` event reloaded only resources no stream feeds, and those a stream feeds stayed stale
+  when the connection had died with the network without an error ([sync](docs/sync.md#connection-rules)).
 - sinter-axum sends same-origin requests to `.upstream` when both `.upstream` and `.api` are set, as
   `@tiaforge-ui/sinter/server` and Sinter.AspNetCore do. Before, it called `.api` and ignored the upstream. An app
   that sets both and wants the in-process router should drop `.upstream`.

@@ -1,5 +1,6 @@
 import { $hq, $hv } from '../../src/runtime/url.js';
 import { afterEach, expect, test } from 'vitest';
+import { compile } from '../../src/compiler/index.js';
 import { configure, loginRedirect, onUnauthorized } from '../../src/index.js';
 import { render, mockRequests, mockStream } from '../../src/testing/index.js';
 import type { Transport } from '../../src/runtime/app.js';
@@ -673,4 +674,136 @@ test('$meta.<resource>.live is connecting while the stream has not opened', asyn
   const { root, settle } = await render(LIVE, { requests, streams: { '/api/events/stream': never as any } });
   await settle();
   expect(root.querySelector('b')!.textContent).toBe('connecting,');
+});
+
+// ---- a dead connection that looks open: the heartbeat, showing the page again, going online
+
+const HB_PAGE = PAGE.replace('<sn-sync src="/api/events/stream">', '<sn-sync src="/api/events/stream" heartbeat="30s">');
+
+async function heartbeatSetup(page = HB_PAGE) {
+  configure({ sessionProbe: '/api/user' });
+  let n = 0;
+  const requests = mockRequests({ 'GET /api/contacts': () => ({ contacts: [{ id: 1, name: n++ ? 'Ada (new)' : 'Ada' }] }), 'GET /api/user': { id: 'me' } });
+  const stream = mockStream();
+  const r = await render(page, { requests, streams: { '/api/events/stream': stream } });
+  await r.settle();
+  const loads = () => requests.calls.filter((c) => c.path === '/api/contacts').length;
+  return { ...r, requests, stream, loads };
+}
+
+test('heartbeat: a stream silent for twice its heartbeat reconnects and reloads, quietly', async () => {
+  const { root, stream, settle, advance, loads, app, flush } = await heartbeatSetup();
+  // heartbeats (or any event) keep it: no reconnect in five minutes
+  for (let i = 0; i < 10; i++) { await advance(30_000); stream.emit('heartbeat', 1); await settle(); }
+  expect(loads()).toBe(1);
+  // the connection died without a word (a phone in the background, a network that changed): nothing comes
+  await advance(59_000);
+  await settle();
+  expect(loads()).toBe(1);
+  await advance(2_000);
+  await flush();
+  // the reload revalidates: no loading state over what the page shows
+  expect(app.resource('contacts').meta.loading).toBe(false);
+  await settle();
+  expect(loads()).toBe(2);
+  expect(stream.connected).toBe(true);
+  expect(names(root)).toEqual(['Ada (new)']);
+});
+
+test('heartbeat: the name is subscribed on every connect, with no <sn-event> mapping it', async () => {
+  configure({ sessionProbe: '/api/user' });
+  const connects: string[][] = [];
+  const t: Transport = { connect(_u, _ev, st, names) { connects.push([...names]); queueMicrotask(() => st('open')); }, close() {} };
+  configure({ transport: (url) => (url === '/api/events/stream' ? t : undefined) });
+  const requests = mockRequests({ 'GET /api/contacts': { contacts: [] }, 'GET /api/user': { id: 'me' } });
+  const { settle, advance } = await render(HB_PAGE, { requests });
+  await settle();
+  await advance(61_000);
+  await settle();
+  expect(connects).toHaveLength(2);
+  for (const c of connects) expect(c).toContain('heartbeat');
+  // without the attribute, nothing more is subscribed than before
+  connects.length = 0;
+  const plain = await render(PAGE, { requests });
+  await plain.settle();
+  expect(connects[0]).not.toContain('heartbeat');
+});
+
+test('heartbeat: a hidden page is not reconnected; shown again after the silence, it reconnects at once', async () => {
+  const { stream, settle, advance, loads, visibility } = await heartbeatSetup();
+  await visibility('hidden');
+  await advance(10 * 60_000);
+  await settle();
+  expect(loads()).toBe(1);
+  await visibility('visible');
+  await settle();
+  expect(loads()).toBe(2);
+  expect(stream.connected).toBe(true);
+  // shown after a short absence with heartbeats coming: nothing to do
+  await visibility('hidden');
+  await advance(20_000);
+  stream.emit('heartbeat', 1);
+  await visibility('visible');
+  await settle();
+  expect(loads()).toBe(2);
+  // the check runs on after the page was shown
+  await advance(61_000);
+  await settle();
+  expect(loads()).toBe(3);
+});
+
+test('heartbeat: a server slower than its heartbeat does not loop: forced reconnects back off', async () => {
+  const { settle, advance, loads } = await heartbeatSetup();
+  // the server never sends one: each connection is given up after 60 s, and each lasted past STABLE
+  for (let i = 0; i < 10; i++) { await advance(61_000); await settle(); }
+  expect(loads()).toBeLessThanOrEqual(11);
+  expect(loads()).toBeGreaterThanOrEqual(9);
+});
+
+test('going online reconnects an open stream and reloads what it feeds; with or without a heartbeat', async () => {
+  for (const page of [PAGE, HB_PAGE]) {
+    const { stream, settle, advance, loads, window, app, root } = await heartbeatSetup(page);
+    await advance(15_000);
+    await window('online');
+    await settle();
+    expect(loads()).toBe(2);
+    expect(stream.connected).toBe(true);
+    expect(names(root)).toEqual(['Ada (new)']);
+    // a burst of online events (a phone between networks) reconnects once, then waits as any quick drop
+    await window('online');
+    await window('online');
+    await settle();
+    expect(loads()).toBeLessThanOrEqual(3);
+    app.destroy();
+  }
+});
+
+test('going online cuts a waiting reconnect short', async () => {
+  configure({ sessionProbe: '/api/user' });
+  const requests = mockRequests({ 'GET /api/contacts': { contacts: [] }, 'GET /api/user': { id: 'me' } });
+  const stream = flakyStream();
+  const { settle, advance, window } = await render(PAGE, { requests, streams: { '/api/events/stream': stream as any } });
+  await settle();
+  stream.mode = 'fail';
+  stream.drop();
+  await settle();
+  // a few failures: the next try is many seconds away
+  await minute(stream, advance, settle);
+  const before = stream.connects;
+  stream.mode = 'ok';
+  await window('online');
+  await settle();
+  expect(stream.connects).toBe(before + 1);
+  expect(stream.connected).toBe(true);
+});
+
+test('heartbeat: the compiler checks the value', () => {
+  const opts = { file: '/x/i.html', root: '/x', dev: false, helpers: { module: null, names: [], namespaces: {} }, readFile: () => '' };
+  const page = (v: string) => `<sn-resource name="jobs" src="/api/jobs"></sn-resource><sn-sync src="/api/events" heartbeat="${v}"><sn-event name="x" resource="jobs" op="refresh"></sn-event></sn-sync><p data-sn-text="jobs"></p>`;
+  const ok = compile(page('30s'), opts);
+  expect(ok.diagnostics).toEqual([]);
+  expect(ok.module).toContain('"heartbeat":30000');
+  const errors = (v: string) => compile(page(v), opts).diagnostics.map((d) => `${d.code} ${d.message}`);
+  expect(errors('500ms')).toEqual(['SN401 `heartbeat` must be at least `1s`']);
+  for (const v of ['', 'often', '30']) expect(errors(v)).toEqual([expect.stringMatching(/^SN401 `heartbeat` takes how often the server sends/)]);
 });

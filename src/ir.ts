@@ -129,6 +129,8 @@ export interface SyncDef {
   /** `src` compiled, as a resource's `u` */
   u?: number;
   events: EventDef[];
+  /** `heartbeat="30s"`: the server sends the `heartbeat` event this often (ms); twice that of silence is a dead connection */
+  heartbeat?: number;
   /** index of the node (in `roots`) whose scope `src` and the events' expressions are evaluated in, -1 (or absent) for page scope */
   scope?: number;
 }

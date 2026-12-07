@@ -212,6 +212,20 @@ reads `'connecting'` until it is shown. A custom transport sets it through `onSt
   before the stream connected) is reloaded once in the background, without a loading state,
   because events sent before the connection opened are lost too. A load still in flight then
   isn't asked again, and a resource that hasn't loaded isn't loaded by it.
+- **A silent connection is given up.** A connection can die without a word: a phone that slept, a
+  frozen background tab, a network that changed. The browser may not notice for a long time, so the stream
+  looks open while nothing arrives. With `<sn-sync src="/api/events" heartbeat="30s">`, the server
+  promises an event at least that often; with nothing received for twice that time while the page is
+  visible, sinter closes the connection and reconnects (through the probe; what the stream feeds is
+  reloaded in the background, without a loading state). A hidden page is not reconnected: when it is shown
+  again after such a silence, it reconnects at once. Every event counts; the `heartbeat` event is the one
+  for the quiet times, subscribed on every connect without an `<sn-event>`. It is delivered like any
+  other (to `<sn-event name="heartbeat">` and `app.on`), so it should mean nothing else. The minimum is
+  `1s`; when several `<sn-sync>` share the URL, the largest `heartbeat` counts. These reconnects follow
+  the backoff rule above, so a server that sends its heartbeat more slowly than it says is not reconnected
+  in a loop.
+- **Online again.** On the browser's `online` event an open connection reconnects (it may have died with
+  the network), and one waiting out its backoff tries at once; either way, what it feeds is reloaded.
 - **Back/forward cache.** The connection closes on `pagehide` and reopens on `pageshow`, so an open
   stream doesn't keep the page out of the cache. Reopening goes through the probe, so a page
   restored after logout is redirected to login.
@@ -244,3 +258,21 @@ connection carries about 100 streams. Any TLS reverse proxy such as nginx or Cad
 WebSocket transport is not counted against that limit either.
 
 Dev builds warn once when a stream's origin was reached over HTTP/1.1.
+
+Send a heartbeat the page can see, and declare it. SSE comments (`: keep-alive`, what most servers'
+keep-alive sends) keep proxies from closing an idle stream, but `EventSource` never shows them to the page,
+so sinter can't tell a quiet stream from a dead one. Send a named event, with a `data:` line (`EventSource`
+drops an event without one), and give its interval to `<sn-sync heartbeat>`:
+
+```
+event: heartbeat
+data: 1
+
+```
+
+```html
+<sn-sync src="/api/events" heartbeat="30s">…</sn-sync>
+```
+
+A proxy that buffers the response delivers heartbeats in bursts, or late: turn buffering off for the
+stream (`X-Accel-Buffering: no` for nginx).

@@ -131,7 +131,7 @@ A named, page-wide cache of server data. Details: [resources](resources.md).
 
 ### `<sn-sync>`
 
-`src`. One server event stream.
+`src`, `heartbeat`. One server event stream⟪FULL⟫; `heartbeat="30s"`: the server sends the `heartbeat` event that often, and twice that of silence while the page is visible reconnects and reloads what it feeds (docs/sync.md)⟪SHORT⟫⟪END⟫.
 
 ### `<sn-component>`
 
