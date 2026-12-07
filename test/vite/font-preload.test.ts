@@ -36,6 +36,8 @@ test('the preload tag is a CORS font preload, typed by the file', () => {
   expect(fontPreloadTag('https://f/a.woff2')).toBe('<link rel="preload" as="font" type="font/woff2" href="https://f/a.woff2" crossorigin>');
   expect(fontPreloadTag('/a.woff?v=2')).toBe('<link rel="preload" as="font" type="font/woff" href="/a.woff?v=2" crossorigin>');
   expect(fontPreloadTag('/a')).toBe('<link rel="preload" as="font" href="/a" crossorigin>');
+  // a URL from CSS is written as an attribute value: a quote in it does not end the attribute
+  expect(fontPreloadTag('/a"b.woff2?x=1&y=2')).toBe('<link rel="preload" as="font" type="font/woff2" href="/a&#34;b.woff2?x=1&#38;y=2" crossorigin>');
 });
 
 test('a variable face spans its weights; minified unicode-range; the woff2 source of several', () => {
