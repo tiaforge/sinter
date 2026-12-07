@@ -128,7 +128,7 @@ export function pageSpec(cx: Compiler, el: P5Element): PageSpec | null {
   return spec;
 }
 
-export function readPageSpec(cx: Compiler, el: P5Element): PageSpec | null {
+function readPageSpec(cx: Compiler, el: P5Element): PageSpec | null {
   const text = attr(el, 'paginate');
   if (text == null) return null;
   const EXAMPLE = '`paginate="{ keyset: { before: $item.id }, size: 20 }"`, `{ numbered: true, size: 10 }` or `{ append: { before: $item.id }, size: 20 }`';
@@ -212,7 +212,7 @@ export function readPageSpec(cx: Compiler, el: P5Element): PageSpec | null {
 }
 
 /** the old attributes (`paginate="keyset" size="20" cursor="{…}" …`) as the object that replaces them, or null */
-export function legacyPaginate(cx: Compiler, el: P5Element): string | null {
+function legacyPaginate(cx: Compiler, el: P5Element): string | null {
   const mode = attr(el, 'paginate')?.trim();
   if (mode !== 'keyset' && mode !== 'offset' && mode !== 'append') return null;
   const parts: string[] = [];

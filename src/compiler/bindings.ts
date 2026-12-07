@@ -120,7 +120,7 @@ export function hrefBinding(cx: Compiler, el: P5Element, node: NodeDef, scope: S
  * service configured: `src` and a `srcset` through it, with widths from the box the stylesheets
  * give the image, and its `sizes`, dimensions and loading attributes (docs/images.md, step 2).
  */
-export function remoteImage(cx: Compiler, el: P5Element, e: { code: string; deps: string[] }, srcset: boolean, scope: Scope): { src: string; srcset: string } | null {
+function remoteImage(cx: Compiler, el: P5Element, e: { code: string; deps: string[] }, srcset: boolean, scope: Scope): { src: string; srcset: string } | null {
   if (!cx.opts.remoteImages || el.tagName !== 'img' || srcset || attr(el, 'srcset') !== undefined || (el.parentNode as P5Element | null)?.tagName === 'picture') return null;
   // data: a resource (or what reads one), or a row of a list (rows never render early, so `$ri` is in scope)
   const data = scope.loops.length > 0 || e.deps.some((d) => !/^\$(s\d+|locale|now|url)(\.|$)/.test(d));
@@ -417,7 +417,7 @@ export function action(cx: Compiler, el: P5Element, node: NodeDef, scope: Scope,
  * Write-through: what a mutation is about (the resources, rows and nested entities its URL and body
  * read) and what its response holds (objects of named schemas). Null when there is nothing to apply.
  */
-export function applyDef(cx: Compiler, reads: Read[], typed: { spec: number; body: unknown; request: unknown } | null): ApplyDef | null {
+function applyDef(cx: Compiler, reads: Read[], typed: { spec: number; body: unknown; request: unknown } | null): ApplyDef | null {
   const tg: ApplyDef['tg'] = [];
   const apBox: { ap: ApplyDef | null } = { ap: null };
   const apRef = () => apBox.ap!;
@@ -480,7 +480,7 @@ export function applyDef(cx: Compiler, reads: Read[], typed: { spec: number; bod
 }
 
 /** The component schema with that name. */
-export function schemaNamed(cx: Compiler, doc: unknown, name: string): unknown {
+function schemaNamed(cx: Compiler, doc: unknown, name: string): unknown {
   return { $ref: `#/components/schemas/${name.replace(/~/g, '~0').replace(/\//g, '~1')}` };
 }
 
@@ -489,7 +489,7 @@ export function schemaNamed(cx: Compiler, doc: unknown, name: string): unknown {
  * where the response's `p` is an object of `x`'s schema (an upsert also needs the action's URL to be the
  * list's URL, judged by the literal parts), and `remove(row)` on a DELETE of that row's URL.
  */
-export function redundantWrites(cx: Compiler, el: P5Element, then: ExprResult, ap: ApplyDef, url: UrlTemplate, method: string, opPath: string | null) {
+function redundantWrites(cx: Compiler, el: P5Element, then: ExprResult, ap: ApplyDef, url: UrlTemplate, method: string, opPath: string | null) {
   const lits = (t: UrlTemplate) => t.filter((x): x is string => typeof x === 'string');
   const src = (name: string) => cx.resources.find((r) => r.name === name)?.src ?? null;
   const sameUrl = (name: string) => { const s = src(name); return !!s && lits(s).join('\0') === lits(url).join('\0'); };
@@ -691,7 +691,7 @@ export function preloaded(cx: Compiler, r: ResourceDef): boolean {
 }
 
 /** The spec says the answer does not depend on a token: public, or answered with cookies. */
-export function anonymous(cx: Compiler, name: string): boolean {
+function anonymous(cx: Compiler, name: string): boolean {
   const auth = cx.authOf.get(name);
   return auth === 'public' || auth === 'browser';
 }

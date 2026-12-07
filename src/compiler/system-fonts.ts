@@ -41,7 +41,7 @@ export const SYSTEM_FONTS: Record<string, number> = {
  * Consolas on their platforms) counts as 1, below their published values. A page that names no font
  * gets the browser's default, `serif`.
  */
-export const GENERIC_FONTS: Record<string, Array<string | 1>> = {
+const GENERIC_FONTS: Record<string, Array<string | 1>> = {
   'sans-serif': ['arial', 'helvetica', 'roboto', 'dejavu sans', 'liberation sans', 'noto sans'],
   'serif': ['times new roman', 1, 'noto serif', 'dejavu serif', 'liberation serif'],
   'monospace': [1, 'courier new', 'roboto mono', 'dejavu sans mono', 'liberation mono', 'noto sans mono'],

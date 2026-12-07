@@ -44,7 +44,7 @@ export interface ApiOptions {
  * own requests; the header name and default scheme come from the spec's `securitySchemes` (`http` bearer, `apiKey`
  * in a header) when it has them.
  */
-export interface TokenOptions {
+interface TokenOptions {
   /** `'local:<key>'` (localStorage) or `'session:<key>'` (sessionStorage): read on every request */
   storage: `local:${string}` | `session:${string}`;
   /** the header the token goes in; default: the spec's scheme's, else `Authorization` */
@@ -60,7 +60,7 @@ export interface TokenOptions {
 }
 
 /** `token`, resolved. */
-export interface TokenDef {
+interface TokenDef {
   storage: 'local' | 'session';
   key: string;
   header: string;
@@ -77,7 +77,7 @@ export interface TokenDef {
  * A server's pagination parameters (docs/pagination.md): the names it reads, the values it gives the directions, and
  * the path in its response that says whether there are more items in the direction asked for.
  */
-export interface PaginateWire {
+interface PaginateWire {
   params?: { size?: string; page?: string; offset?: string; direction?: string };
   directions?: Partial<Record<'first' | 'prev' | 'next' | 'last', string>>;
   more?: string;
@@ -218,7 +218,7 @@ function tokenOf(raw: unknown, name: string, docs: unknown[], has: (method: stri
  * before the token (`'Token '`), `r` the GET paths that need it (absent: all), `f` the operations
  * whose response issues it and where in the body, `i` where an action's 401 goes. Nothing of the token itself.
  */
-export interface RuntimeToken { s: 'l' | 's'; k: string; h: string; p: string; r?: string[]; f?: Record<string, string>; i?: string | NonNullable<TokenDef['signIn']> }
+interface RuntimeToken { s: 'l' | 's'; k: string; h: string; p: string; r?: string[]; f?: Record<string, string>; i?: string | NonNullable<TokenDef['signIn']> }
 
 /** `signIn` as the page carries it: a path alone when it is the path form (its return URL allowed anywhere, stored, no parameter) */
 export function signInWire(s: NonNullable<TokenDef['signIn']>): string | NonNullable<TokenDef['signIn']> {
@@ -240,7 +240,7 @@ export const SITE = 'site';
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const;
 
 /** `GET /a/{b}` → `{ method: 'get', path: '/a/{b}' }`, or null. */
-export function parseOperationKey(key: string): { method: Lowercase<typeof METHODS[number]>; path: string } | null {
+function parseOperationKey(key: string): { method: Lowercase<typeof METHODS[number]>; path: string } | null {
   const m = /^(GET|POST|PUT|PATCH|DELETE) (\/\S*)$/.exec(key);
   return m ? { method: m[1]!.toLowerCase() as Lowercase<typeof METHODS[number]>, path: m[2]! } : null;
 }
@@ -254,7 +254,7 @@ export function validBase(b: string): boolean {
 }
 
 /** The spec's first server URL with its variables' defaults, without a trailing `/` (the default of `base`). */
-export function specBase(doc: unknown): string {
+function specBase(doc: unknown): string {
   const servers = (doc as { servers?: unknown })?.servers;
   const s = Array.isArray(servers) ? servers[0] as { url?: unknown; variables?: Record<string, { default?: unknown }> } | undefined : undefined;
   if (!s || typeof s.url !== 'string') return '';
@@ -262,7 +262,7 @@ export function specBase(doc: unknown): string {
 }
 
 /** The generated OpenAPI document of an API's `operations`: its paths, path and query parameters; no responses (the type is the config's). */
-export function operationsDoc(operations: Record<string, OperationShape>): Record<string, unknown> {
+function operationsDoc(operations: Record<string, OperationShape>): Record<string, unknown> {
   const paths: Record<string, Record<string, unknown>> = {};
   for (const [key, shape] of Object.entries(operations)) {
     const op = parseOperationKey(key);
@@ -316,9 +316,6 @@ export function shapeTemplate(value: string): UrlTemplate {
   if (lit) out.push(lit);
   return out;
 }
-
-/** Specs whose index is in `api.specs`, with their indexes. */
-export const specsOf = (all: OpenApiSpec[], api: ApiDef) => api.specs.map((i) => ({ i, spec: all[i]! })).filter((x) => x.spec);
 
 /** `sinter({ defaultApi })` and `render({ defaultApi })`: the default is a setting of the API it names */
 export const defaultApiRenamed = (fn: string, name: unknown) =>

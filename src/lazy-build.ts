@@ -4,8 +4,8 @@
 // the build side: reading a module's imports of lazy packages (and refusing uses a stub cannot serve:
 // SN324), rewriting them, the generated modules, and walking the app's imports (helpers, component
 // scripts). The runtime side is `lazy.ts`.
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { existsSync, realpathSync } from 'node:fs';
+import { join, relative, resolve, sep } from 'node:path';
 import { libraryOf, type Library } from './libraries.js';
 import { sinterFile } from './own-files.js';
 import { componentOfFile, readModuleSource } from './component-files.js';
@@ -354,14 +354,6 @@ export function lazyDiagnostics(root: string, pkgs: readonly string[], starts: A
   };
   for (const f of [...starts, ...scripts]) if (f) visit(f);
   return out;
-}
-
-/** SN324 for a helper module that reaches a lazy package */
-export function helperProblem(root: string, r: Reach, helpersFile: string): Diagnostic {
-  return {
-    severity: 'error', code: 'SN324', file: helpersFile, line: 1, col: 1,
-    message: `the helpers module reaches ${r.spec}, which \`sinter({ lazy })\` loads on first call: helpers run while a binding renders and cannot wait for a download (${chainText(root, r)}). Compute the value in an action or a \`<sn-resource call>\`, or take ${r.spec} out of \`lazy\``,
-  };
 }
 
 /**

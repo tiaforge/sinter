@@ -78,7 +78,7 @@ export function headMarkup(cx: Compiler, use: Use, base: Scope): Scope {
   return use.markup ??= componentScope(cx, use, headCaller(cx, use, base));
 }
 
-export function headCaller(cx: Compiler, use: Use, base: Scope): Scope {
+function headCaller(cx: Compiler, use: Use, base: Scope): Scope {
   const slot = cx.slotOf.get(use.host);
   if (slot) return slot.caller ?? (slot.head ? (headMarkup(cx, slot, base), slot.caller!) : base);
   if (use.head?.parent) return headMarkup(cx, use.head.parent, base);
@@ -119,7 +119,7 @@ export function fillScope(cx: Compiler, chain: FillChain, at: Scope, writer: Use
 }
 
 /** A placement's `data-sn-with`, in the component's scope at the placement: `$slot`, checked against the slot's `T`. */
-export function placementData(cx: Compiler, p: Placement, scope: Scope): SlotScope {
+function placementData(cx: Compiler, p: Placement, scope: Scope): SlotScope {
   const el = p.el, T = p.member.slot!;
   const members = new Map<string, LetEntry>();
   const src = attr(el, 'data-sn-with');
@@ -211,7 +211,7 @@ export function stateOf(cx: Compiler, el: P5Element, node: NodeDef, scope: Scope
 }
 
 /** A use's props: each the caller's expression (checked against the declaration), as `data-sn-let` names. */
-export function propLets(cx: Compiler, use: Use, caller: Scope): { lets: LetEntry[]; passed: Set<string> } {
+function propLets(cx: Compiler, use: Use, caller: Scope): { lets: LetEntry[]; passed: Set<string> } {
   const host = use.host, name = use.name;
   const lets: LetEntry[] = [];
   const passed = new Set<string>();
@@ -562,7 +562,7 @@ export function finishTreeFills(cx: Compiler) {
 }
 
 /** Copies that are walked again on their own (a fill's case template): each `<sn-component use>` in them is a choice of its own. */
-export function freshChoices(cx: Compiler, nodes: P5Node[]) {
+function freshChoices(cx: Compiler, nodes: P5Node[]) {
   const groups = new Map<ChoiceGroup, ChoiceGroup>();
   const walk = (ns: P5Node[]) => {
     for (const n of ns) {
@@ -596,7 +596,7 @@ export function slotsPlaced(cx: Compiler) {
 }
 
 /** The fill choice a scope passes into a shared definition (`$f` of its item): the definition's own, nearer roots' ids over it; null for none. */
-export function fillsCode(cx: Compiler, scope: Scope): string | null {
+function fillsCode(cx: Compiler, scope: Scope): string | null {
   const f = scope.component?.fills;
   if (!f) return null;
   if (!f.own.size) return f.expr;
@@ -646,7 +646,7 @@ export function fileGraph(cx: Compiler, name: string): { uses: Set<string>; decl
 }
 
 /** The components a component reaches, itself included: what its markup uses, at any depth. */
-export function reach(cx: Compiler, name: string): Set<string> {
+function reach(cx: Compiler, name: string): Set<string> {
   // kept on the component's graph: every graph it walks is cached once read, so the walk gives the same set each time
   // (a recursion point asks for each candidate of each `<sn-component use>`: a library's node dispatch, in every definition)
   const g = fileGraph(cx, name);
@@ -666,7 +666,7 @@ export function reach(cx: Compiler, name: string): Set<string> {
  * the point's tag is quiet; each fill passed down to it is (`inertFill`: a fill compiles where the definition places
  * it); and no helper loads a lazy package. What a description keeps of the page is then the same without the definition.
  */
-export function describesNothing(cx: Compiler, host: P5Element, name: string, ctx: Ctx): boolean {
+function describesNothing(cx: Compiler, host: P5Element, name: string, ctx: Ctx): boolean {
   // a fill passed down: compiled where the definition places it, so it must add nothing either (`inertFill`); one from
   // further out (in the item, inside a definition) is not looked at. `{ link: null }` passes none
   const fills = ctx.scope.component?.fills;
@@ -681,7 +681,7 @@ export function describesNothing(cx: Compiler, host: P5Element, name: string, ct
  * element quiet (`quietElement`), in its templates' content too, no custom element left, and each component expanded
  * in it inert.
  */
-export function inertFill(cx: Compiler, id: number): boolean {
+function inertFill(cx: Compiler, id: number): boolean {
   const fd = cx.fillDefs[id];
   if (!fd) return false;
   const known = INERT_FILLS.get(fd);
@@ -700,7 +700,7 @@ export function inertFill(cx: Compiler, id: number): boolean {
 }
 
 /** A component that, with all it reaches, adds nothing to a description (`describesNothing`); kept on its graph. */
-export function inertComponent(cx: Compiler, name: string): boolean {
+function inertComponent(cx: Compiler, name: string): boolean {
   const g = fileGraph(cx, name) as ReturnType<typeof fileGraph> & { inert?: boolean };
   return (g.inert ??= [...reach(cx, name)].every((n) => {
     const f = componentFile(cx, n);
@@ -711,7 +711,7 @@ export function inertComponent(cx: Compiler, name: string): boolean {
 }
 
 /** Whether a component, or one it reaches, has a tree placement: a placement of a name its own component does not declare. */
-export function reachesTree(cx: Compiler, name: string): boolean {
+function reachesTree(cx: Compiler, name: string): boolean {
   const g = fileGraph(cx, name);
   return (g.tree ??= [...reach(cx, name)].some((n) => { const h = fileGraph(cx, n); return [...h.data].some((k) => !h.declares.has(k)); }));
 }
@@ -723,7 +723,7 @@ export function reachesTree(cx: Compiler, name: string): boolean {
  * scope). The definition's root reads them (`$.$p<tid>.$a`): the bindings for every key its uses
  * pass are added after the walk (`defRootBindings`). Null when there are none.
  */
-export function pointAttrs(cx: Compiler, host: P5Element, ctx: Ctx, rt: string): { code: string; deps: string[] } | null {
+function pointAttrs(cx: Compiler, host: P5Element, ctx: Ctx, rt: string): { code: string; deps: string[] } | null {
   const sources: Array<{ el: P5Element; scope: Scope }> = [];
   if (!cx.choices.has(host)) sources.push({ el: host, scope: ctx.scope });
   for (const u of cx.passOn.get(host) ?? []) if (u.caller) sources.push({ el: u.host, scope: u.caller });
@@ -898,7 +898,7 @@ export function hasDefinitions(cx: Compiler): boolean { return cx.defs.size > 0;
 /** (the shift audit) how deep `compileDefinition` is: only a top-level definition is numbered otherwise */
 let shiftDepth = 0;
 
-export function compileDefinition(cx: Compiler, name: string): { tid: number; id: string; use: Use } | null {
+function compileDefinition(cx: Compiler, name: string): { tid: number; id: string; use: Use } | null {
   const known = cx.defs.get(name);
   if (known !== undefined) return known;
   if (!isSecondPass(cx.opts)) {
@@ -915,7 +915,7 @@ export function compileDefinition(cx: Compiler, name: string): { tid: number; id
   try { return compileDefinitionIn(cx, name); } finally { shiftDepth--; }
 }
 
-export function compileDefinitionIn(cx: Compiler, name: string): { tid: number; id: string; use: Use } | null {
+function compileDefinitionIn(cx: Compiler, name: string): { tid: number; id: string; use: Use } | null {
   const file = componentFile(cx, name);
   if (!file || file.bad) { cx.defs.set(name, null); return null; }
   const tid = newTemplate(cx), t = cx.templates[tid]!, rt = `$p${tid}`, d0 = cx.diagnostics.length;

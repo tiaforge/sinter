@@ -5,7 +5,6 @@
 // with no attribute binding carries no URL check). Same order and same failures as the interpreter
 // had: every scope (persisted values applied) before any write; a binding that throws is left to the
 // page module; an element that is missing is skipped.
-import type * as acorn from 'acorn';
 import { parseExpression } from './parse.js';
 import type { EarlyIR, NodeDef } from '../ir.js';
 import { URL_ATTR } from '../runtime/security.js';
@@ -49,7 +48,7 @@ export function fixedScheme(code: string): boolean {
 /** The early module's exports the renderer calls, by binding kind (`class` without a name: a `[name, on]` pair). */
 const WRITER: Record<string, string> = { text: 'text', show: 'show', style: 'style', model: 'model' };
 
-export interface EarlyRender {
+interface EarlyRender {
   /** `($) => scopes`: the root nodes' scopes over the base scope `$` (the early requests read them too) */
   scopes: string;
   /** `(d, s, $) => void`: renders over the document `d`, `s` the root scopes, `$` the base scope */

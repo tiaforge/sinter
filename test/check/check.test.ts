@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, symlinkS
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { compile, readHelperManifest } from '../../src/compiler/index.js';
+import { compile } from '../../src/compiler/index.js';
 import { check, checkPage, findTsc, typeExports } from '../../src/check/index.js';
 import { schemaToTs, specDeclarations } from '../../src/check/openapi-types.js';
 import { shadow } from '../../src/check/shadow.js';

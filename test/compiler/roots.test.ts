@@ -11,7 +11,6 @@ function run(page: string, files: Record<string, string>, o: { dev?: boolean; pr
 }
 const errors = (out: ReturnType<typeof run>) => out.diagnostics.filter((d) => d.severity === 'error').map((d) => `${d.code} ${d.message}`);
 const body = (out: ReturnType<typeof run>) => /<body>([\s\S]*)<\/body>/.exec(out.html)![1]!.replace(/\s+/g, ' ').trim();
-const head = (out: ReturnType<typeof run>) => /<head>([\s\S]*)<\/head>/.exec(out.html)![1]!.replace(/\s+/g, ' ').trim();
 
 const BUTTON = `<template data-sn-props="{ href?: string; label: string }">
   <template data-sn-if="href"><a data-sn-attr="{ href }" data-sn-text="label"></a></template>

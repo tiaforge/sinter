@@ -28,7 +28,7 @@ export const COMPLEXITY_DEFAULTS: ComplexityLimits = { statements: 4, sequences:
 /** limit names, as the config spells them */
 export const COMPLEXITY_LIMITS = Object.keys(COMPLEXITY_DEFAULTS) as Array<keyof ComplexityLimits>;
 
-export interface Excess { limit: keyof ComplexityLimits; value: number; max: number; offset: number; message: string }
+interface Excess { limit: keyof ComplexityLimits; value: number; max: number; offset: number; message: string }
 
 // nodes that are data or names, not operations: literals, identifiers, object and array literals,
 // template text, spreads, and the parentheses-free wrappers acorn adds

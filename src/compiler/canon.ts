@@ -20,7 +20,7 @@
 import * as acorn from 'acorn';
 import * as parse5 from 'parse5';
 import type { DefaultTreeAdapterMap } from 'parse5';
-import { mapFns, templatesOf, type Binding, type IR, type NodeDef, type TemplateDef } from '../ir.js';
+import { mapFns, templatesOf, type Binding, type IR, type NodeDef } from '../ir.js';
 import { eachPath } from '../paths.js';
 import type { CompiledParts } from './types.js';
 import { auditText } from './audit.js';
@@ -36,7 +36,7 @@ const apply = (s: string, edits: Edit[]) => {
 };
 
 /** What `canonical` could not parse (code it left as it was): the audits print it with a difference. */
-export const CANON_STATS = { unparsed: 0 };
+const CANON_STATS = { unparsed: 0 };
 
 /**
  * `code` with the names in `names` renamed, and `$.$d(N)` given `ids.get(N)`. Every identifier, non-computed member

@@ -307,7 +307,7 @@ export function prerender(cx: Compiler, decideOnly = false) {
 }
 
 /** the sizes of what `prerender` reads of the program (`evalProgram`) */
-export function programShape(cx: Compiler): string {
+function programShape(cx: Compiler): string {
   return [cx.fns.length, cx.templates.length, cx.paints.length, cx.tplEls.size, cx.textRoots.length, cx.stateInits.length, cx.pointOf.size, cx.runtimePlacements.length, cx.fileData.size].join(',');
 }
 
@@ -1084,7 +1084,7 @@ export function worklist(cx: Compiler, fnOf: FnTable, known: (deps: string[]) =>
  * component's tag attributes, diagnostics in its templates), and a page whose layout, images or scoped styles read
  * the rows, is left to the second pass as before: the reason is counted (`SN_RENDER_LOG=1`).
  */
-export function rowRenderer(cx: Compiler, handlerOnly: (b: Binding) => boolean, ROW: Set<string>, placementOf: Map<NodeDef, Compiler['runtimePlacements'][number]>, memo: WalkMemo = newWalkMemo(), constSources: () => ReturnType<typeof constantSources> = () => constantSources(cx)): (key: string, p: { items: unknown[]; found: { recs?: RowRec[]; rows: number }; pick?: true; tid?: number; el: P5Element; picked?: PickedCase }) => RenderedRows | null {
+function rowRenderer(cx: Compiler, handlerOnly: (b: Binding) => boolean, ROW: Set<string>, placementOf: Map<NodeDef, Compiler['runtimePlacements'][number]>, memo: WalkMemo = newWalkMemo(), constSources: () => ReturnType<typeof constantSources> = () => constantSources(cx)): (key: string, p: { items: unknown[]; found: { recs?: RowRec[]; rows: number }; pick?: true; tid?: number; el: P5Element; picked?: PickedCase }) => RenderedRows | null {
   // scoped styles: the minifier leaves their components' markup as written (`SCOPED`), and the walk marks the roots of
   // the uses it sees (`data-sn-c`/`-r`/`-s`, after the walk); in dev builds every root's `data-sn-c`, for devtools
   const scoped = new Set([...cx.componentFiles.values()].filter((f) => f?.css).map((f) => f!.file));
@@ -1732,7 +1732,7 @@ export function collectConstants(cx: Compiler, kept = false) {
  * null when it does not hold, and the page asks every binding as before (counted)
  */
 type UnitCands = { size: number; nodes: NodeDef[]; els: P5Element[]; codes: Array<string | undefined>; list: Array<{ el: P5Element; b: Binding; k: 0 | 1 }> };
-export function unitCands(u: BuildUnit, tplEls: Map<NodeDef, P5Element>, fns: string[]): UnitCands | null {
+function unitCands(u: BuildUnit, tplEls: Map<NodeDef, P5Element>, fns: string[]): UnitCands | null {
   if (proc?.env.SN_UNIT_CANDS === '0') return null;
   const size = u.placedEls ?? 0;
   if (!size || tplEls.size < size) return null;

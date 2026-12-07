@@ -125,7 +125,7 @@ function compilePartsOnce(html: string, options: CompileOptions): CompiledParts 
 }
 
 /** what a field of the compiler holds: a container's type, a class's name, or a value's type (`compilerFields`) */
-export function fieldKind(v: unknown): string {
+function fieldKind(v: unknown): string {
   if (v === null || v === undefined) return 'empty';
   if (typeof v !== 'object') return typeof v;
   const proto = Object.getPrototypeOf(v);
@@ -287,7 +287,7 @@ export function pageHead(html: string, options: CompileOptions): PageHead {
 }
 
 /** the second pass of a template's entries starts from the kept expansion unless `SN_ONE_PASS=0` */
-export function onePassOn(): boolean { return proc?.env.SN_ONE_PASS !== '0'; }
+function onePassOn(): boolean { return proc?.env.SN_ONE_PASS !== '0'; }
 
 /**
  * The routes the second passes took in this process: `kept` (from a kept expansion) or the reason it parsed and

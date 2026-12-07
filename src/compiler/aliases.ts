@@ -157,7 +157,7 @@ export function applyAliases(cx: Compiler, doc?: DefaultTreeAdapterMap['document
  * its own `<script>`s; one from another origin, or an import map, is out of the build's sight (`unknown`, an entry the
  * scan cannot find).
  */
-export function pageModules(cx: Compiler, doc?: DefaultTreeAdapterMap['document']): [string[], Array<{ name: string; text: string }>] {
+function pageModules(cx: Compiler, doc?: DefaultTreeAdapterMap['document']): [string[], Array<{ name: string; text: string }>] {
   const files: string[] = [], inline: Array<{ name: string; text: string }> = [];
   const file = (p: string) => (p.startsWith('/') && !p.startsWith(cx.opts.root) ? cx.opts.root + p : p);
   for (const name of cx.uses.keys()) {
@@ -186,7 +186,7 @@ export function pageModules(cx: Compiler, doc?: DefaultTreeAdapterMap['document'
 }
 
 /** Why the script of component `name` may keep one of the page's objects in its state (`freshState`), or null when it surely does not. */
-export function scriptState(cx: Compiler, name: string): string | null {
+function scriptState(cx: Compiler, name: string): string | null {
   const c = cx.componentFiles.get(name);
   if (!c?.script) return null;
   const inline = /\.html\.script\.[jt]s$/.test(c.script);
@@ -206,7 +206,7 @@ export function scriptState(cx: Compiler, name: string): string | null {
 }
 
 /** where a handler is, for SN548: its attribute, file and line */
-export function ownerOf(cx: Compiler, b: Binding): string {
+function ownerOf(cx: Compiler, b: Binding): string {
   const at = b.f === undefined ? null : cx.fnAt[b.f];
   if (!at) return `a \`${b.k}\` binding`;
   const o = cx.origins.get(at.el) ?? { file: cx.opts.file, src: '', chain: [] };
@@ -214,7 +214,7 @@ export function ownerOf(cx: Compiler, b: Binding): string {
   return `\`${at.attr ?? at.el.tagName}\` (${relFile(cx, o.file)}:${line})`;
 }
 
-export function relFile(cx: Compiler, f: string): string {
+function relFile(cx: Compiler, f: string): string {
   return f.startsWith(cx.opts.root) ? f.slice(cx.opts.root.length).replace(/^\//, '') : f;
 }
 
@@ -240,7 +240,7 @@ export function aliasSites(cx: Compiler, a0: number, el: P5Element, attrName: st
  * fields would be reported (`newDraft(addressbooks)`); that and an untraceable alias are left to the dev freeze.
  * Reported once per handler and field, before the write lists are extended.
  */
-export function resourceWrites(cx: Compiler, list: NonNullable<PageInfo['aliases']>, seg: (a: string, b: string) => boolean) {
+function resourceWrites(cx: Compiler, list: NonNullable<PageInfo['aliases']>, seg: (a: string, b: string) => boolean) {
   type Held = { p: string[]; r: string; by: NonNullable<PageInfo['aliases']>[number] };
   const cut = (p: string[]) => { const k = p.indexOf('**'); return k < 0 ? p : p.slice(0, k); };
   const pre = (a: string[], b: string[]) => a.length <= b.length && a.every((x, i) => seg(x, b[i]!));
@@ -288,7 +288,7 @@ export function resourceWrites(cx: Compiler, list: NonNullable<PageInfo['aliases
  * it holds, and the handlers it reaches (the first few). One alias of these marks all of a page's state from any handler
  * that writes inside an object, so the page's lists of them are short: removing each makes those handlers precise.
  */
-export function explainWrites(cx: Compiler, blamed: Map<number, string[]>, list: NonNullable<PageInfo['aliases']>) {
+function explainWrites(cx: Compiler, blamed: Map<number, string[]>, list: NonNullable<PageInfo['aliases']>) {
   for (const [i, owners] of blamed) {
     const a = i >= 0 ? list[i] : undefined;
     const n = new Set(owners).size, shown = [...new Set(owners)].slice(0, 3).join(', ') + (n > 3 ? `, and ${n - 3} more` : '');
@@ -307,7 +307,7 @@ export function explainWrites(cx: Compiler, blamed: Map<number, string[]>, list:
  * helper call and place: the state or event detail that holds the result, the handlers whose writes it adds to (those
  * inside what holds it), and the fields those writes mark besides what they would without it. It marks nothing itself.
  */
-export function explainHelpers(cx: Compiler, helped: Map<number, { owners: string[]; also: Set<string> }>, list: NonNullable<PageInfo['aliases']>) {
+function explainHelpers(cx: Compiler, helped: Map<number, { owners: string[]; also: Set<string> }>, list: NonNullable<PageInfo['aliases']>) {
   const name = (f: string) => (f.endsWith('.*') ? 'every field of a state scope' : `\`${f.replace(/^\$s\d+\./, '').replace(/^\$r\./, 'resource ')}\``);
   // one per call and place: a call's arguments are an alias each
   const sites = new Map<string, { a: NonNullable<PageInfo['aliases']>[number]; owners: Set<string>; also: Set<string> }>();

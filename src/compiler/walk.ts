@@ -268,7 +268,7 @@ export function walkChildren(cx: Compiler, parent: P5Parent, ctx: Ctx) {
   }
 }
 
-export function element(cx: Compiler, el: P5Element, ctx: Ctx, index: number, prevIf: { node: NodeDef; binding: Binding } | null): { node: NodeDef; binding: Binding } | null {
+function element(cx: Compiler, el: P5Element, ctx: Ctx, index: number, prevIf: { node: NodeDef; binding: Binding } | null): { node: NodeDef; binding: Binding } | null {
   cx.at = { el, attr: null, shift: 0 };
   if (cx.keepsAttrs && ctx.tid >= 0 && el.attrs.some((a) => a.name.startsWith('data-sn-'))) cx.snAttrs.set(el, el.attrs.map((a) => ({ ...a })));
   // a link the build can see: same-page links (query-links.ts) are decided once the page is read
@@ -812,7 +812,7 @@ export function bindings(cx: Compiler, el: P5Element, node: NodeDef, scope: Scop
  * is marked by that component's root first (`snOwned`); one a handler on that inner tag, or the slot content,
  * emits is the caller's (`emitAt`).
  */
-export function componentModel(cx: Compiler, use: Use, node: NodeDef, scope: Scope) {
+function componentModel(cx: Compiler, use: Use, node: NodeDef, scope: Scope) {
   const host = use.host;
   const src = attr(host, 'data-sn-model')!;
   const r = analyze(src, scope, cx.page, { mode: 'value', report: reporter(cx, host, 'data-sn-model') });
@@ -889,7 +889,7 @@ export function foldIn(cx: Compiler, parent: P5Parent, value: Map<string, boolea
  * Returns the binding's `q` (the `KeyboardEvent.key` to match) and `m` (modifier bits), or null
  * after reporting what is wrong.
  */
-export function keyFilter(cx: Compiler, el: P5Element, attrName: string, spec: string): { q: string; m?: number } | null {
+function keyFilter(cx: Compiler, el: P5Element, attrName: string, spec: string): { q: string; m?: number } | null {
   const fail = (message: string) => { report(cx, el, attrName, 'SN101', message, 0); return null; };
   const tokens = spec.split('-'), key = tokens.pop()!;
   const keyNames = [...Object.keys(NAMED_KEYS), ...Object.keys(CHAR_KEYS)];
@@ -925,7 +925,7 @@ export function keyFilter(cx: Compiler, el: P5Element, attrName: string, spec: s
 }
 
 /** SN507: an expression too complex for markup; object attributes are measured per property value */
-export function complexity(cx: Compiler, el: P5Element, attrName: string, o: Omit<ExprOptions, 'report'>, ast: Node) {
+function complexity(cx: Compiler, el: P5Element, attrName: string, o: Omit<ExprOptions, 'report'>, ast: Node) {
   const c = cx.opts.complexity ?? {};
   if (c.level === 'off') return;
   const seen = cx.measured.get(el) ?? new Set<string>();
@@ -998,7 +998,7 @@ export function devAtOf(cx: Compiler, fs: Array<number | null | undefined>): { a
 }
 
 /** `file:line:col` of a place in the markup, as the dev build's messages give it */
-export function placeOf(cx: Compiler, site: Site | null | undefined): string | null {
+function placeOf(cx: Compiler, site: Site | null | undefined): string | null {
   const o = site && cx.origins.get(site.el);
   if (!site || !o || !site.el.sourceCodeLocation) return null;
   const { line, col } = lineColOf(cx, o.src, valueOffset(cx, site.el, site.attr) + site.shift);
@@ -1105,7 +1105,7 @@ export function expr(cx: Compiler, el: P5Element, attrName: string, scope: Scope
 }
 
 /** a list's empty state (`emptyCondition`), compiled quietly where the list is: what is wrong with it, the list says */
-export function emptyExpr(cx: Compiler, el: P5Element, list: string, scope: Scope): ExprResult {
+function emptyExpr(cx: Compiler, el: P5Element, list: string, scope: Scope): ExprResult {
   const r = analyze(emptyCondition(cx, list, scope), scope, cx.page, { mode: 'value', cond: true, report: () => {} });
   cx.at = { el, attr: null, shift: 0 };
   if (r.ok) { if (!cx.codeAt.has(r.code)) cx.codeAt.set(r.code, cx.at); return r; }
@@ -1121,7 +1121,7 @@ export function emptyExpr(cx: Compiler, el: P5Element, list: string, scope: Scop
  * instance's `this.refs`, found through the root's state (`[state, name]`); nothing for a component
  * without a script, which has no `this.refs`
  */
-export function ref(cx: Compiler, el: P5Element, scope: Scope, node: NodeDef) {
+function ref(cx: Compiler, el: P5Element, scope: Scope, node: NodeDef) {
   const name = attr(el, 'data-sn-ref') ?? '';
   const use = scope.component?.id !== undefined ? cx.useById.get(scope.component.id) : undefined;
   if (!use || cx.useOf.get(el) === use) {
@@ -1135,7 +1135,7 @@ export function ref(cx: Compiler, el: P5Element, scope: Scope, node: NodeDef) {
 }
 
 /** the lazy packages an attribute names (`openpgp, marked`), each one of `sinter({ lazy })` (SN324) */
-export function lazyNames(cx: Compiler, el: P5Element, name: 'data-sn-import' | 'data-sn-preload'): string[] {
+function lazyNames(cx: Compiler, el: P5Element, name: 'data-sn-import' | 'data-sn-preload'): string[] {
   const text = attr(el, name) ?? '', list = cx.opts.lazy ?? [];
   const out: string[] = [];
   let at = 0;
@@ -1157,7 +1157,7 @@ export function lazyNames(cx: Compiler, el: P5Element, name: 'data-sn-import' | 
  * mount for an element outside templates, so never before the page has taken over). A binding whose
  * function starts the load; a failed load is reported by the call that needs the package.
  */
-export function lazyImport(cx: Compiler, el: P5Element, node: NodeDef) {
+function lazyImport(cx: Compiler, el: P5Element, node: NodeDef) {
   const specs = lazyNames(cx, el, 'data-sn-import');
   if (!specs.length) return;
   const locals = specs.map((spec) => {
@@ -1257,7 +1257,7 @@ export function resolveSources(cx: Compiler) {
  * `data-sn-let="{ s: suggestions(q), n: s.length }"`: each name is a value expression, inlined
  * where it is read; later names may use earlier ones.
  */
-export function lets(cx: Compiler, el: P5Element, scope: Scope): Scope {
+function lets(cx: Compiler, el: P5Element, scope: Scope): Scope {
   const src = attr(el, 'data-sn-let') ?? '';
   let obj: import('acorn').Node & { type: string; properties?: Array<import('acorn').Property | import('acorn').SpreadElement> };
   try {

@@ -1,6 +1,6 @@
 // The app's conventional files (helpers, config, early and types modules), found the same
 // way by the Vite plugin and by `sinter check`.
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { parseModule, readHelperManifest, type CompileOptions, type Diagnostic, type HelperManifest } from './compiler/index.js';

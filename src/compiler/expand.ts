@@ -24,7 +24,7 @@ import { foldIn } from './walk.js';
 import { siteKey, cloneTree } from './second-pass.js';
 
 /** where the app's layouts are */
-export function layoutDir(cx: Compiler): string {
+function layoutDir(cx: Compiler): string {
   return normalize(cx.opts.layouts ?? `${normalize(cx.opts.root).replace(/\/$/, '')}/src/layouts`).replace(/\/$/, '');
 }
 
@@ -33,7 +33,7 @@ export function isLayoutFile(cx: Compiler, file: string): boolean {
 }
 
 /** The layout file for a tag (null: no such layout). */
-export function layoutFile(cx: Compiler, tag: string): { file: string; text: string } | null {
+function layoutFile(cx: Compiler, tag: string): { file: string; text: string } | null {
   if (!COMPONENT_NAME.test(tag) || tag.startsWith('sn-')) return null;
   let l = cx.layoutFiles.get(tag);
   if (l !== undefined) return l;
@@ -166,7 +166,7 @@ export function mergeLayout(cx: Compiler, doc: DefaultTreeAdapterMap['document']
 }
 
 /** A layout's relative URLs (`./main.ts`, `styles/site.css`) are relative to its file: rewritten to root-relative ones. */
-export function rebaseUrls(cx: Compiler, doc: P5Parent, file: string) {
+function rebaseUrls(cx: Compiler, doc: P5Parent, file: string) {
   const root = normalize(cx.opts.root).replace(/\/$/, '');
   const dir = dirname(file);
   const ATTRS_OF: Record<string, string[]> = { link: ['href'], script: ['src'], img: ['src', 'srcset'], source: ['src', 'srcset'], video: ['src', 'poster'], audio: ['src'], track: ['src'], input: ['src'] };
@@ -294,7 +294,7 @@ export function expandComponents(cx: Compiler, parent: P5Parent, chain: string[]
  * It becomes one point per candidate (a shared definition each), of which only the one `use` names
  * renders; a `data-sn-else` template after it renders for a value outside the candidates.
  */
-export function choice(cx: Compiler, el: P5Element, encl: Use | null = null) {
+function choice(cx: Compiler, el: P5Element, encl: Use | null = null) {
   const use = attr(el, 'use');
   const elseAfter = () => el.parentNode?.childNodes.slice(el.parentNode.childNodes.indexOf(el as never) + 1).find((c) => isElement(c) || (c.nodeName === '#text' && (c as DefaultTreeAdapterMap['textNode']).value.trim() !== ''));
   const fail = (message: string, hint?: string) => {
@@ -716,7 +716,7 @@ export function expandUse(cx: Compiler, host: P5Element, def: ComponentFile, cha
  * What a component's root is, from the nodes at the top of its template (its slots filled): an
  * error message when it can render more than one element, or text.
  */
-export function rootShape(cx: Compiler, nodes: P5Node[], name: string): RootShape | string {
+function rootShape(cx: Compiler, nodes: P5Node[], name: string): RootShape | string {
   const real = nodes.filter(realNode);
   const text = real.find((c) => !isElement(c));
   if (text) return `a component's root renders at most one element; \`<${name}>\` has text at the top of its template${cx.slotOf.has(text) ? ' (from a fill of its root `<slot>`)' : ''}`;
@@ -753,12 +753,12 @@ export function rootShape(cx: Compiler, nodes: P5Node[], name: string): RootShap
 }
 
 /** A branch of a root chain: its content is a root itself. */
-export function branchShape(cx: Compiler, t: P5Element, name: string): RootShape | string {
+function branchShape(cx: Compiler, t: P5Element, name: string): RootShape | string {
   return rootShape(cx, (t as P5Template).content.childNodes, name);
 }
 
 /** `id`, `data-sn-model`, an action or `data-sn-transition` on the tag of a component whose root may render nothing: SN334. */
-export function emptyRootAttrs(cx: Compiler, u: Use, name: string) {
+function emptyRootAttrs(cx: Compiler, u: Use, name: string) {
   for (const a of u.host.attrs) {
     const bad = a.name === 'id' || a.name === 'data-sn-model' || a.name === 'data-sn-transition' || /^data-sn-(get|post|put|patch|delete|call)$/.test(a.name);
     if (bad) report(cx, u.host, a.name, 'SN334', `\`<${u.name}>\`'s root may render nothing${u.name !== name ? ` (through \`<${name}>\`)` : ''}, so \`${a.name}\` on its tag would point at an element that may not exist`, 0,
@@ -846,7 +846,7 @@ export function checkHead(cx: Compiler) {
  * A head component's use (`<template data-sn-props>`): its elements, any number of them, take the
  * tag's place with no wrapper. Its tag takes only `data-sn-with` and slot content.
  */
-export function expandHead(cx: Compiler, host: P5Element, def: ComponentFile, template: P5Element, chain: string[]): null {
+function expandHead(cx: Compiler, host: P5Element, def: ComponentFile, template: P5Element, chain: string[]): null {
   const name = host.tagName;
   const fragment = (template as P5Template).content;
   for (const c of fragment.childNodes) {
@@ -905,7 +905,7 @@ export function expandHead(cx: Compiler, host: P5Element, def: ComponentFile, te
 }
 
 /** Fills a use's slots, in `container` (its root, or a head component's elements), with the content of its tag, by `slot` name. */
-export function fillSlots(cx: Compiler, use: Use, container: P5Parent) {
+function fillSlots(cx: Compiler, use: Use, container: P5Parent) {
   const { host, name, chain } = use;
   const real = (c: P5Node) => isElement(c) || (c.nodeName === '#text' && (c as DefaultTreeAdapterMap['textNode']).value.trim() !== '');
   const realIn = (nodes: P5Node[] | undefined) => !!nodes?.some(real);
@@ -1036,7 +1036,7 @@ export function fillSlots(cx: Compiler, use: Use, container: P5Parent) {
  * (rule 3): `enclosing` skips from slot content and fills to the caller's side. With no root at all,
  * it is an error at the outermost use.
  */
-export function treePlacement(cx: Compiler, x: Use, el: P5Element) {
+function treePlacement(cx: Compiler, x: Use, el: P5Element) {
   const k = attr(el, 'name')!;
   const near = didYouMean(k, [...(x.slots?.keys() ?? [])]);
   if (near) once(cx, el, 'name', 'SN535', `\`<slot name="${k}">\` in \`<${x.name}>\` is a tree placement, filled by the nearest root that declares \`${k}\`; \`<${x.name}>\` declares a slot of a close name.${near}`, 0);
@@ -1122,7 +1122,7 @@ export function placements(cx: Compiler, container: P5Parent): Array<{ el: P5Ele
 }
 
 /** A fill of a slot that passes data: elements with `slot="…"`, a `<template slot>` only for an if/else chain or a text. */
-export function checkFill(cx: Compiler, nodes: P5Node[], k: string, _name: string) {
+function checkFill(cx: Compiler, nodes: P5Node[], k: string, _name: string) {
   for (const c of nodes) {
     if (!isElement(c) || c.tagName !== 'template' || ['data-sn-else', 'data-sn-if', 'data-sn-text'].some((a) => attr(c, a) !== undefined)) continue;
     report(cx, c, null, 'SN331', `a fill of \`${k}\` is elements with \`slot="${k}"\`; a \`<template slot>\` is for an if/else chain (\`<template slot="${k}" data-sn-if="…">\`) or a text (\`<template slot="${k}" data-sn-text="…">\`)`, 0,
@@ -1137,7 +1137,7 @@ export function checkFill(cx: Compiler, nodes: P5Node[], k: string, _name: strin
  * default renders. A forwarding placement (`forwards`: itself a fill of an inner component's slot
  * that passes data) leaves those for the inner placement, which gives the children.
  */
-export function place(cx: Compiler, p: Placement, nodes: P5Node[], filled: boolean, forwards: boolean) {
+function place(cx: Compiler, p: Placement, nodes: P5Node[], filled: boolean, forwards: boolean) {
   const def = defaultShape(cx, p);
   if (!filled) {
     if (forwards) return;
@@ -1262,7 +1262,7 @@ export function once(cx: Compiler, el: P5Element, a: string | null, code: Code, 
  * type literal, without `?` (every slot may be left unfilled); in a type the compiler cannot list, it
  * is an error.
  */
-export function declaredSlots(cx: Compiler, template: P5Element, members: Member[] | null, text: string): Map<string, Member> {
+function declaredSlots(cx: Compiler, template: P5Element, members: Member[] | null, text: string): Map<string, Member> {
   const out = new Map<string, Member>();
   if (!members) {
     if (SLOT_TYPE.test(text)) once(cx, template, 'data-sn-component', 'SN331', '`Slot<T>` is written in the props type literal, where the compiler sees the slot; here the props are a type it cannot list', text.search(SLOT_TYPE),
@@ -1308,7 +1308,7 @@ export function fillStays(cx: Compiler, F: { nodes: P5Node[]; use: Use; k: strin
   return walk(F.nodes);
 }
 
-export function dataSlotsOf(cx: Compiler, tag: string): Set<string> {
+function dataSlotsOf(cx: Compiler, tag: string): Set<string> {
   const def = componentFile(cx, tag);
   if (!def || def.head) return new Set();
   if (!def.dataSlots) {
@@ -1460,7 +1460,7 @@ export function rootMarked(cx: Compiler, u: Use): P5Element[] {
 }
 
 /** where an element's `id` was written: on the component tag that gave it (the outermost, when one passed it on), or on the element */
-export function idSite(cx: Compiler, el: P5Element): P5Element {
+function idSite(cx: Compiler, el: P5Element): P5Element {
   for (let t = cx.tagIds.get(el); t; t = cx.tagIds.get(t)) el = t;
   return el;
 }
@@ -1557,6 +1557,6 @@ export function componentIds(cx: Compiler, co: Map<string, P5Element[]>): Set<st
 }
 
 /** A plain element as a component root: not a template, a slot, sinter's own element or a component. */
-export function plainRoot(e: P5Node | undefined, c: Compiler): boolean {
+function plainRoot(e: P5Node | undefined, c: Compiler): boolean {
   return !!e && isElement(e) && e.tagName !== 'template' && e.tagName !== 'slot' && !e.tagName.startsWith('sn-') && !componentFile(c, e.tagName);
 }

@@ -5,7 +5,7 @@
 // app is built with the list (`SN_RULES_FOLD=0`) and folded, and every page's preload candidates in Chromium (the links
 // its rules match, `Preload.preloadingAttemptSourcesUpdated`) are compared. Nothing but the rules may differ.
 import { createServer, type Server } from 'node:http';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { build } from 'vite';

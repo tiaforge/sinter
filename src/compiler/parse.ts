@@ -53,7 +53,7 @@ export function parseProgram(src: string, options: Options = { ecmaVersion: 'lat
 }
 
 /** names a binding pattern binds (`x`, `{ a, b: [c] }`, `...rest`, `d = 1`), added to `out` */
-export function patternNames(p: any, out: Set<string> = new Set()): Set<string> {
+function patternNames(p: any, out: Set<string> = new Set()): Set<string> {
   if (!p) return out;
   if (p.type === 'Identifier') out.add(p.name);
   else if (p.type === 'ObjectPattern') for (const x of p.properties) patternNames(x.type === 'RestElement' ? x.argument : x.value, out);

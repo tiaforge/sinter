@@ -76,7 +76,7 @@ const SMALL_BOX = 300 * 300;
 const OPTIMIZED = /\.(jpe?g|png|webp|avif)$/i;
 const MIME: Record<string, string> = { avif: 'image/avif', webp: 'image/webp' };
 
-export interface RewriteContext {
+interface RewriteContext {
   host: ImageHost;
   root: string;
   /** the file an element came from (a partial's for included markup) */

@@ -553,7 +553,7 @@ test('<sn-include> is an unknown element', async () => {
 test('custom elements: props in, events out, a prop follows its state', async () => {
   class XCard extends HTMLElement { data: unknown; }
   if (!customElements.get('x-card')) customElements.define('x-card', XCard);
-  const { root, flush, state } = await render(`
+  const { root, flush } = await render(`
     <div data-sn-state="{ item: {n: 1}, got: null }">
       <x-card data-sn-with="{data: item}" data-sn-on-picked="got = $event.detail"></x-card>
       <p data-sn-text="got"></p><i data-sn-text="item.n"></i>
@@ -573,7 +573,7 @@ test('custom elements: props in, events out, a prop follows its state', async ()
 test('custom elements defined after mount: props reach the class\'s setters, with the latest values', async () => {
   // Caley: an island's module loads after sinter has mounted and assigned its props
   const seen: unknown[] = [];
-  const { root, flush, state } = await render(`
+  const { root, flush } = await render(`
     <div data-sn-state="{ msg: {id: 1}, n: 0 }">
       <late-reader data-sn-with="{message: msg, count: n}"></late-reader>
       <template data-sn-for="i in [1, 2]" data-sn-key="i"><late-reader data-sn-with="{message: {id: i}}"></late-reader></template>

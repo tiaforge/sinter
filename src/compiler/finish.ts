@@ -124,7 +124,7 @@ export function anchors(cx: Compiler) {
 }
 
 /** Nodes out of their lists (`roots`, a template's), the indexes after them renumbered: `p`, and the roots' resource and stream scopes. */
-export function dropNodes(cx: Compiler, gone: Set<NodeDef>) {
+function dropNodes(cx: Compiler, gone: Set<NodeDef>) {
   const lists = [cx.roots, ...cx.templates.map((t) => t.nodes)];
   for (const list of lists) {
     if (!list.some((n) => gone.has(n))) continue;
@@ -461,7 +461,7 @@ export function fixedDeps(cx: Compiler) {
  * scope at all: its node goes when nothing else is bound there, with its `data-sn` id, and the nodes
  * inside take the scope around it. A branch's or row's state stays, with no fields.
  */
-export function dropEmptyStates(cx: Compiler, emptied: Set<NodeDef>) {
+function dropEmptyStates(cx: Compiler, emptied: Set<NodeDef>) {
   const gone = new Set<NodeDef>();
   for (const n of emptied) {
     const i = cx.roots.indexOf(n);
@@ -545,7 +545,7 @@ export function fileScripts(cx: Compiler, doc: DefaultTreeAdapterMap['document']
   }
 }
 
-export function reportLate(cx: Compiler, el: P5Element, a: string | null, code: Code, message: string, at: number, hint?: string) {
+function reportLate(cx: Compiler, el: P5Element, a: string | null, code: Code, message: string, at: number, hint?: string) {
   const n = cx.diagnostics.length;
   report(cx, el, a, code, message, at, hint);
   if (collecting(cx)) cx.lateDiags.push(...cx.diagnostics.splice(n));
@@ -558,7 +558,7 @@ export function reportLate(cx: Compiler, el: P5Element, a: string | null, code: 
  * below its path), and when the page writes one (aliases included), a store function names one by its name (`merge`,
  * `upsert`, `remove`), or a stream feeds it.
  */
-export function embedReads(cx: Compiler, early: EarlyParts | null | undefined): Map<string, string[][]> | null {
+function embedReads(cx: Compiler, early: EarlyParts | null | undefined): Map<string, string[][]> | null {
   if (cx.opts.dev) return null;
   const code = [...cx.fns, ...(early?.fns ?? [])].filter((c) => c !== '0');
   if (code.some((c) => /\$f\.(merge|upsert|remove)\(/.test(c))) return null;
@@ -652,7 +652,7 @@ export function markLowPriority(cx: Compiler) {
  * component script (by its first sinter attribute), each resource and stream. Empty: nothing runs.
  */
 /** why a node's bindings (or the rows of its templates) stayed in the browser, when an app helper's call kept them there */
-export function whyNotFolded(cx: Compiler, n: NodeDef, seen = new Set<number>()): string | null {
+function whyNotFolded(cx: Compiler, n: NodeDef, seen = new Set<number>()): string | null {
   for (const b of n.b) {
     const w = b.f !== undefined ? cx.foldWhy.get(cx.fns[b.f]!) : undefined;
     if (w) return w;

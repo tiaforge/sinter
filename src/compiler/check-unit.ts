@@ -134,7 +134,7 @@ export interface CheckPartRef { part: CheckPart; frameBase: number; exprBase: nu
  * A page's check data with parts held by reference: the page's own frames and expressions where they are, nothing
  * (`undefined`) where a part's are, until something reads them (`frames`, `exprs`, `checkFrameAt`, `checkExprAt`).
  */
-export interface CheckRaw { frames: Array<CheckFrame | undefined>; exprs: Array<CheckExpr | undefined>; parts: CheckPartRef[]; flat: boolean }
+interface CheckRaw { frames: Array<CheckFrame | undefined>; exprs: Array<CheckExpr | undefined>; parts: CheckPartRef[]; flat: boolean }
 
 const RAW = Symbol.for('sinter.checkParts');
 

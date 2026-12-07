@@ -1,11 +1,8 @@
 // Build side of the built-in messages: reading the inlang project, the generated types, which
 // keys a module uses, the per-page language files and the picker script. Node only.
-import { existsSync, readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
 import { ancestor, base, simple } from 'acorn-walk';
 import { lineCol } from './line-col.js';
 import { parseModule } from './compiler/index.js';
-import type { Diagnostic } from './compiler/index.js';
 
 export { MESSAGES as MESSAGES_MODULE } from './compiler/index.js';
 import { MESSAGES as MESSAGES_MODULE } from './compiler/index.js';

@@ -75,7 +75,7 @@ function headRange(doc: P5Document, html: string): [number, number] | null {
 /** elements whose content the parser reads as text (raw text and escapable raw text), where `</head>` is no tag */
 const TEXT_ONLY = new Set(['script', 'style', 'title', 'textarea', 'noscript', 'xmp', 'iframe', 'noembed', 'noframes']);
 
-export function findHead(doc: P5Parent): P5Element | null {
+function findHead(doc: P5Parent): P5Element | null {
   for (const c of doc.childNodes) {
     if (!('tagName' in c)) continue;
     const el = c as P5Element;
@@ -97,7 +97,7 @@ const EITHER = new Set(['script', 'style', 'noscript']);
  * component); `either` when it holds only what both can (slots, `<script>`, `<style>`, `<noscript>`): its kind is
  * where it is used. `headTag` says whether a component's tag is a head component (null: neither, or unknown).
  */
-export function componentKind(template: P5Element, headTag?: (tag: string) => boolean | null): 'head' | 'body' | 'either' {
+function componentKind(template: P5Element, headTag?: (tag: string) => boolean | null): 'head' | 'body' | 'either' {
   let head = false, body = false;
   const walk = (p: P5Parent) => {
     for (const c of p.childNodes) {

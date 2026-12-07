@@ -20,7 +20,7 @@ export type Op =
   | { op: 'weakDel'; field: string; key: unknown }
   | { op: 'old'; target: { path: Step[] } | { prior: { u: number; i: number } }; change: Change };
 /** a unit as it was recorded: its writes, its reads, its hand-outs of functions (and where each was written), its templates */
-export type Unit = {
+type Unit = {
   name: string;
   file: string;
   root: string;

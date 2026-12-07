@@ -8,7 +8,7 @@ import { compileParts } from '../../src/compiler/passes.js';
 import * as earlyExports from '../../src/early.js';
 import { configured, requests, start } from '../../src/early.js';
 import type { EarlyIR } from '../../src/ir.js';
-import { configure, setEnv, type Middleware } from '../../src/runtime/config.js';
+import { setEnv, type Middleware } from '../../src/runtime/config.js';
 import { defaultEnv } from '../../src/runtime/env.js';
 import { memoryStorage, mockRequests, render, type MockRequests, type RecordedCall } from '../../src/testing/index.js';
 

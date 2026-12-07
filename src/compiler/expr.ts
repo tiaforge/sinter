@@ -7,7 +7,7 @@ import { type Code, didYouMean, suggest } from './diagnostics.js';
 
 type Node = acorn.AnyNode & { start: number; end: number };
 
-export type Mode = 'value' | 'handler' | 'optimistic';
+type Mode = 'value' | 'handler' | 'optimistic';
 
 export interface LoopEntry {
   name: string;
@@ -34,9 +34,9 @@ export interface LoopEntry {
  * a state path) and `@ev:<use>:<event>` (what a component emits). `!<helper>`: a helper that takes
  * more than one resource, whose rows have no single source.
  */
-export type Sources = string[];
+type Sources = string[];
 
-export interface StateEntry { sid: number; names: Set<string> }
+interface StateEntry { sid: number; names: Set<string> }
 
 /**
  * A dev build's mark before an app helper's call in a value expression: the page module's functions call it through
@@ -266,7 +266,7 @@ export interface ExprOptions {
   report: (code: Code, message: string, offset: number, hint?: string) => void;
 }
 
-export interface ObjectEntry {
+interface ObjectEntry {
   key: string; code: string; deps: string[]; offset: number; literal: boolean; pieces?: Piece[]; prim?: boolean;
   /** a state field's initial value: the object literals in it (`literalShape`), as a type literal; none when it has none */
   nested?: string;
@@ -277,7 +277,7 @@ export interface ObjectEntry {
  * `['*']` any element or key) may be the one at path `src`, or one the compiler cannot trace (null). A value
  * with no pieces holds no object of the page's (a primitive, a fresh copy).
  */
-export interface Piece {
+interface Piece {
   sub: string[];
   src: string[] | null;
   /**
@@ -346,37 +346,12 @@ export interface Read {
 }
 
 /**
- * The resource names an expression can take, each with where it is written: a string literal, `?:`
- * between such expressions (any test), `||` and `??` between them, and a `data-sn-let` name whose
- * value is one (`letOf` finds it; it is written at the name). Null when they cannot be listed.
- */
-export function literalNames(n: acorn.AnyNode, letOf: (name: string) => LetEntry | null, lets?: LetEntry[]): Array<{ name: string; at: number }> | null {
-  const both = (a: acorn.AnyNode, b: acorn.AnyNode) => {
-    const x = literalNames(a, letOf, lets), y = x && literalNames(b, letOf, lets);
-    return y && [...x!, ...y];
-  };
-  switch (n.type) {
-    case 'Literal': return typeof n.value == 'string' ? [{ name: n.value, at: n.start }] : null;
-    case 'TemplateLiteral': return n.expressions.length ? null : [{ name: n.quasis[0]!.value.cooked ?? '', at: n.start }];
-    case 'ConditionalExpression': return both(n.consequent, n.alternate);
-    case 'LogicalExpression': return n.operator == '&&' ? null : both(n.left, n.right);
-    case 'Identifier': {
-      const l = letOf(n.name);
-      if (!l?.names) return null;
-      lets?.push(l, ...(l.from ?? []));
-      return l.names.map((name) => ({ name, at: n.start }));
-    }
-    default: return null;
-  }
-}
-
-/**
  * A reference to resources, where a store function or `$meta[…]` takes one (`refresh(people)`,
  * `page(shown, 'next')`): a resource, `?:`, `||` or `??` between references, or a let that is one. Each
  * leaf is the identifier the compiler turns into the resource's name. `'string'`: a name written as a
  * string, the form before 2026-11-20. Null when the names cannot be listed.
  */
-export type NameLeaf = { name: string; at: number; node: acorn.Identifier; let?: LetEntry };
+type NameLeaf = { name: string; at: number; node: acorn.Identifier; let?: LetEntry };
 export function refNames(n: acorn.AnyNode, look: (name: string) => 'resource' | LetEntry | null, lets?: LetEntry[]): NameLeaf[] | 'string' | null {
   const both = (a: acorn.AnyNode, b: acorn.AnyNode) => {
     const x = refNames(a, look, lets);
@@ -416,7 +391,7 @@ const RETIRED_FNS: Record<string, string> = {
   reset: '`reset()` is gone: a form\'s fields follow their `data-sn-model` state, so clear the state (`data-sn-then="draft = { title: \'\' }"`); `<button type="reset">` restores the fields and their models',
 };
 export const BUILTIN_HELPERS = ['date', 'relative', 'number', 'bytes'];
-export const META_FIELDS = ['loading', 'error', 'loadedAt', 'total', 'live', 'page', 'pages', 'from', 'to', 'hasPrev', 'hasNext'];
+const META_FIELDS = ['loading', 'error', 'loadedAt', 'total', 'live', 'page', 'pages', 'from', 'to', 'hasPrev', 'hasNext'];
 const PAGE_FIELDS = ['page', 'pages', 'from', 'to', 'hasPrev', 'hasNext'];
 
 export const GLOBALS = new Set([
@@ -443,7 +418,7 @@ const FORBIDDEN_KEYS = new Set(['constructor', '__proto__', 'prototype']);
  * longer one (a post's body) is read from the embedded value instead, so that a long text read in several places is
  * not written into the module once per read.
  */
-export const FOLD_STRING = 120;
+const FOLD_STRING = 120;
 /** whether a build-time constant's value at a read is one `foldOf` pastes into the code: a primitive, a short string */
 export const foldsInto = (v: unknown): boolean => (typeof v === 'string' ? v.length <= FOLD_STRING : typeof v === 'number' ? Number.isFinite(v) : typeof v === 'boolean' || v === null);
 
@@ -493,7 +468,7 @@ const contentsOf = (ps: Piece[]): Piece[] => ps.map((p) => (p.sub.length ? p : {
  * The pieces of a member chain (`props`) read from a value with pieces `ps`: a piece of the value itself becomes the
  * object at its source's member, one under a key the member's, one at any depth (`**`) stays.
  */
-export const memberPieces = (ps: Piece[], props: string[]): Piece[] => props.reduce((acc, prop) => acc.flatMap((p): Piece[] => (!p.sub.length ? [{ ...p, src: p.src && [...p.src, prop] }]
+const memberPieces = (ps: Piece[], props: string[]): Piece[] => props.reduce((acc, prop) => acc.flatMap((p): Piece[] => (!p.sub.length ? [{ ...p, src: p.src && [...p.src, prop] }]
   : p.sub[0] === '**' ? [p] : p.sub[0] === '*' || prop === '*' || p.sub[0] === prop ? [{ ...p, sub: p.sub.slice(1) }] : [])), ps);
 /** the pieces of an element of a list whose value has pieces `ps` */
 export const elementPieces = (ps: Piece[]): Piece[] => ps.map((p) => (!p.sub.length ? { ...p, src: p.src && [...p.src, '*'] } : p.sub[0] === '**' ? p : { ...p, sub: p.sub.slice(1) }));

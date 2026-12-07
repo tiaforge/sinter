@@ -147,7 +147,7 @@ export function componentFile(cx: Compiler, tag: string): ComponentFile | null {
 }
 
 /** what `componentFile`'s keys for the build's cache say of the libraries: the same tag is another file under others */
-export function librariesKey(cx: Compiler): string {
+function librariesKey(cx: Compiler): string {
   return (cx.librariesKeyText ??= JSON.stringify([cx.opts.components ?? null, (cx.opts.libraries ?? []).map((l) => [l.prefix, l.folder, l.public, l.internal])]));
 }
 
@@ -159,7 +159,7 @@ export function libOfTag(cx: Compiler, tag: string): CompileLibrary | null {
 }
 
 /** the file whose markup an element is (its own origin, or the nearest ancestor's); undefined for markup sinter made */
-export function markupFile(cx: Compiler, el: P5Element): string | undefined {
+function markupFile(cx: Compiler, el: P5Element): string | undefined {
   for (let n: P5Node | P5Parent | null = el; n; n = (n as { parentNode?: P5Parent | null }).parentNode ?? null) {
     const o = cx.origins.get(n as P5Element);
     if (o) return o.file;
@@ -184,13 +184,6 @@ export function libOfFile(cx: Compiler, file: string | undefined): CompileLibrar
   if (!file || !cx.opts.libraries?.length) return null;
   const f = normalize(file);
   return cx.opts.libraries.find((l) => f.startsWith(normalize(l.folder).replace(/\/$/, '') + '/')) ?? null;
-}
-
-/** a library file as messages name it: `@acme/ui/sinter/components/ui-card.html` */
-export function libPath(cx: Compiler, file: string): string {
-  const l = libOfFile(cx, file);
-  const f = normalize(file), dir = l ? normalize(l.dir).replace(/\/$/, '') : '';
-  return l && f.startsWith(dir + '/') ? `${l.name}/${f.slice(dir.length + 1)}` : rootRel(cx, f);
 }
 
 /** a file relative to the root, as diagnostics name it */

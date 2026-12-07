@@ -12,13 +12,13 @@ import { type InlineScript, LIBRARY_LAYER, rootCss, type Member } from './compon
 import type * as acorn from 'acorn';
 import { checkUnitWithParts, type CheckPartRef, type CheckUnit } from './check-unit.js';
 import { type ApiDef } from './apis.js';
-import { type Auth, walk } from './openapi.js';
+import { type Auth } from './openapi.js';
 import { mapFns, templatesOf, type ActionDef, type ApplyDef, type Binding, type EarlyIR, type IR, type NodeDef, type Paginate, type PathRef, type ResourceDef, type SyncDef, type TemplateDef, type UrlTemplate } from '../ir.js';
 import { eachPath } from '../paths.js';
 import { proc } from './proc.js';
 import { isElement, attr, findHead, setAttr, detach, hasBase, type P5Element, type P5Node, type P5Template, type P5Parent } from './dom.js';
 import { basename } from './file-paths.js';
-import { reads, literalLang, type HrefPrefix } from './expr-queries.js';
+import { literalLang, type HrefPrefix } from './expr-queries.js';
 import { namesIn, bodyOf, makeCode, findCode } from './code-text.js';
 import { jsLiteral } from './plain-data.js';
 import { type ConstantWrite } from './first-paint.js';
@@ -247,9 +247,9 @@ export class Compiler {
   readonly callAt = new Map<number, Site | null>();
   /** each `data-sn-for` template's site, by template id: its row lookups map there */
   readonly templateAt = new Map<number, Site>();
-  /** each state's `data-sn-state` and the site of each field, by state id: the early module's state functions */
   /** the early module's state functions, written for its table alone, by code */
   readonly earlySites = new Map<string, Site>();
+  /** each state's `data-sn-state` and the site of each field, by state id: the early module's state functions */
   readonly stateAt = new Map<number, { site: Site; fields: Map<string, Site> }>();
   readonly origins = new WeakMap<object, Origin>();
   /** template nodes and their elements (in template content), for constants written into templates */
@@ -321,11 +321,11 @@ export class Compiler {
   readonly fillDefs: Array<{ id: number; use: Use; k: string; nodes: P5Node[] }> = [];
   /** the fill a tree placement's case template renders (`fillStays`, SN322) */
   readonly caseFill = new Map<number, { id: number; use: Use; k: string; nodes: P5Node[] }>();
-  /** component files read as a graph (`fileGraph`) */
   /** tree placements in shared definitions, made choice anchors by the walk; their fills' cases after it (`finishTreeFills`) */
   readonly runtimePlacements: Array<{ el: P5Element; node: NodeDef; k: string; at: Scope; data: string; deps: string[]; members: Map<string, LetEntry>; shape: DefaultShape | null; cases: number[]; map: Record<number, number> }> = [];
   /** the top nodes of a fill's case template and the children it places: the scope each is walked in */
   readonly caseScopes = new WeakMap<object, Scope>();
+  /** component files read as a graph (`fileGraph`) */
   graphs?: Map<string, { uses: Set<string>; declares: Set<string>; places: Set<string>; data: Set<string>; helperChoice: boolean; reach?: Set<string>; tree?: boolean }>;
   /** a component tag (or `<sn-component>`) that is another component's root: the outer uses, outer first, whose tag's attributes pass on to it */
   readonly passOn: WeakMap<P5Element, Use[]> = new WeakMap();
@@ -365,9 +365,9 @@ export class Compiler {
   readonly preloads = new Set<string>();
   /** `merge()`/`remove()` sources: what handlers assign to state paths and components emit, by reference (`@$s3.sel`, `@ev:2:select`) */
   readonly srcOf = new Map<string, Set<string>>();
-  /** calls whose sources hold references, resolved after the walk */
   /** write-through targets whose row's source is a reference: added once it is resolved */
   readonly pendingTargets: Array<{ ap: () => ApplyDef | null; rd: Read; ref: string }> = [];
+  /** calls whose sources hold references, resolved after the walk */
   readonly srcCalls: Array<{ el: P5Element; attr: string; shift: number; fn: string; offset: number; src: string[]; text: string }> = [];
   useIds = 0;
   /** components used inside themselves: their tags (recursion points), and the definition each compiles to */
@@ -478,9 +478,9 @@ export class Compiler {
   readonly chainOf = new WeakMap<Binding, { inner: string; deps: string[]; src: string; elseIf: boolean }>();
   /** the templates of a chain with an else-if (`inElseIfChain`): not decided at build time */
   readonly chainEls: WeakSet<P5Element> = new WeakSet();
-  /** a list's empty state (`emptyStates`): the `data-sn-else` after a `data-sn-for`, now a `data-sn-if`, and the list it is about */
   /** the second pass: the expressions of the branches it decided and the lists it unrolled to no rows, which read what they name (SN501) */
   readonly foldedText: string[] = [];
+  /** a list's empty state (`emptyStates`): the `data-sn-else` after a `data-sn-for`, now a `data-sn-if`, and the list it is about */
   readonly emptyOf: WeakMap<P5Element, { list: string; at: P5Element }> = new WeakMap();
   /** index in `check.exprs` of the expression `expr()` recorded last, or null */
   lastExpr: number | null = null;
