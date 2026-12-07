@@ -20,6 +20,13 @@ const STABLE = 10_000;
 
 /** A stream's state, as `$meta.<resource>.live` shows it; a resource fed by several streams shows the worst. */
 type Live = 'connecting' | 'open' | 'retrying';
+
+/**
+ * The event a server sends to say the stream is alive (`<sn-sync heartbeat="30s">`): subscribed on every connect, so a
+ * transport delivers it with no `<sn-event>` mapping it. Any event counts as a sign of life; this one is for the quiet
+ * times. (SSE comments, the usual keep-alive, never reach the page.)
+ */
+export const HEARTBEAT = 'heartbeat';
 const WORSE: Record<Live, number> = { open: 0, connecting: 1, retrying: 2 };
 
 /** JSON payloads are parsed; anything else is delivered as the raw string. */
@@ -66,6 +73,10 @@ export interface Connection {
   changed: () => void;
   /** the names the app's islands and component scripts listen to (`app.on`), the feature's since install */
   heard: Set<string>;
+  /** the server's heartbeat interval in ms, the largest of the page's `<sn-sync heartbeat>` for the URL; 0: none */
+  hb: number;
+  /** (re)starts the heartbeat check from `hb`, or stops it (no `hb`, parked, not open) */
+  arm(): void;
   // with swaps on (sse-handover.ts; never set in a build without swaps)
   /** parked: the old page's app is gone, the next page has not taken it over */
   parked?: boolean;
@@ -94,9 +105,13 @@ export function connection(app: App, url: string, changed: () => void, heard: Se
   let backoff = MIN_BACKOFF, timer: unknown = null, hidden = false, everOpen = false;
   /** when this connection opened (null: it has not, since the last connect); when a drop last reconnected at once */
   let openedAt: number | null = null, quickAt = -Infinity;
+  /** when the last event (or the open) came; the heartbeat check's timer, and the env that set it */
+  let lastAt = 0, idle: unknown = null, idleEnv: App['env'] | null = null;
+  /** the next open reloads what the stream feeds quietly: a reconnect sinter forced, not a failure the page saw */
+  let quiet = false;
   // (what a page that takes the connection over replaces is read from `c`: its `app`, `changed`, `subs`, `heard`)
   const c: Connection = {
-    t: null, closed: false, state: 'connecting', subs: [], app, url, changed, heard,
+    t: null, closed: false, state: 'connecting', subs: [], app, url, changed, heard, hb: 0,
 
     listen(name) { c.t?.listen?.(name); if (SWAP) c.names?.add(name); },
 
@@ -110,10 +125,42 @@ export function connection(app: App, url: string, changed: () => void, heard: Se
         set('connecting');
         void probe();
       }));
+      // back in view: a connection that heard nothing for twice its heartbeat is dead (a phone woke up, a laptop
+      // slept), however open it looks. Hidden, the check waits for this
+      c.app.addCleanup(env.listen('visibilitychange', () => {
+        if (env.hidden?.()) return;
+        if (silent()) lost(true);
+        else if (idle == null) c.arm();
+      }));
+      // online again: the connection may have died with the network without a word. An open one reconnects at
+      // once (rate-limited as any drop), one waiting out its backoff tries now
+      c.app.addCleanup(env.listen('online', () => {
+        if (c.closed || hidden) return;
+        if (c.state === 'open' && c.t) lost(true);
+        else if (c.state === 'retrying' && timer != null) {
+          env.clearTimeout(timer);
+          timer = null;
+          backoff = MIN_BACKOFF;
+          void probe();
+        }
+      }));
       c.app.addCleanup(() => { if (SWAP && park(c)) return; c.closed = true; stop(); });
       // taken over from the page before (a swap): open already; its state shows on this page's resources
-      if (SWAP && c.t) c.changed();
+      if (SWAP && c.t) { c.changed(); c.arm(); }
       else open();
+    },
+
+    arm() {
+      if (idle != null) { idleEnv!.clearTimeout(idle); idle = null; }
+      if (!c.hb || c.state !== 'open' || !c.t || (SWAP && c.parked)) return;
+      const env = idleEnv = c.app.env, limit = 2 * c.hb;
+      idle = env.setTimeout(() => {
+        idle = null;
+        // hidden: a page nobody sees is not reconnected; showing it again checks (visibilitychange)
+        if (env.hidden?.()) return;
+        if (silent()) lost(true);
+        else c.arm();
+      }, Math.max(0, lastAt + limit - env.now()) + 1, 'clock');
     },
 
     event(name, payload) {
@@ -136,11 +183,12 @@ export function connection(app: App, url: string, changed: () => void, heard: Se
     const t = custom ?? eventSourceTransport();
     c.t = t;
     if (SWAP) { c.via = own ? 1 : config.transport; c.names = new Set([...c.subs.map(([e]) => e.name), ...c.heard]); }
-    t.connect(url, (name, data) => c.event(name, data), (state) => {
+    t.connect(url, (name, data) => { lastAt = c.app.env.now(); c.event(name, data); }, (state) => {
       if (c.t !== t) return;
       if (state === 'open') {
-        const reconnect = everOpen;
-        openedAt = c.app.env.now();
+        const reconnect = everOpen, hush = quiet;
+        quiet = false;
+        openedAt = lastAt = c.app.env.now();
         everOpen = true;
         set('open');
         if (!custom && !(SWAP && c.parked)) c.app.streamOpened?.(url);
@@ -151,32 +199,48 @@ export function connection(app: App, url: string, changed: () => void, heard: Se
         for (const name of new Set(c.subs.map(([e]) => e.resource))) {
           if (!name) continue;
           const r = c.app.resource(name), l = r.loader as ResourceLoader | null;
-          if (reconnect) void r.refresh();
+          if (reconnect && !hush) void r.refresh();
           else if (l && r.meta.loadedAt && !r.meta.loading) void l.refresh(undefined, true);
+          else if (reconnect) void r.refresh();
         }
-      } else {
-        t.close();
-        c.t = null;
-        // parked: no app to probe with; the next page connects anew
-        if (SWAP && c.parked) { c.closed = true; forget(c); return; }
-        set('retrying');
-        // a connection that worked (open, and not just after another quick reconnect) reconnects at once; anything
-        // else waits its backoff first, which grows until a connection has stayed open STABLE ms
-        const now = c.app.env.now(), lasted = openedAt == null ? -1 : now - openedAt;
-        openedAt = null;
-        if (lasted >= STABLE) backoff = MIN_BACKOFF;
-        if (lasted >= 0 && now - quickAt >= STABLE) { quickAt = now; void probe(); }
-        else wait(config.sessionProbe ? () => void probe() : open);
-      }
-      // every connect (the first, a reconnect, after the back/forward cache) subscribes the mapped names and
-      // those `app.on` listens to, whenever its listener came
-    }, [...new Set([...c.subs.map(([e]) => e.name), ...c.heard])]);
+        c.arm();
+      } else lost(false);
+      // every connect (the first, a reconnect, after the back/forward cache) subscribes the mapped names, those
+      // `app.on` listens to, whenever its listener came, and the heartbeat
+    }, [...new Set([...c.subs.map(([e]) => e.name), ...c.heard, ...(c.hb ? [HEARTBEAT] : [])])]);
+  };
+
+  /** nothing came for twice the heartbeat: the connection is dead, whatever its transport says */
+  const silent = () => !!c.hb && c.state === 'open' && !!c.t && !(SWAP && c.parked) && c.app.env.now() - lastAt >= 2 * c.hb;
+
+  /**
+   * The connection failed (the transport said so) or is given up (`forced`: silent past its heartbeat, the network
+   * back): closed, then reconnected through the session probe, which reloads what it feeds.
+   */
+  const lost = (forced: boolean) => {
+    const t = c.t;
+    if (!t) return;
+    t.close();
+    c.t = null;
+    if (idle != null) { idleEnv!.clearTimeout(idle); idle = null; }
+    // parked: no app to probe with; the next page connects anew
+    if (SWAP && c.parked) { c.closed = true; forget(c); return; }
+    if (forced) quiet = true;
+    set('retrying');
+    // a connection that worked (open, and not just after another quick reconnect) reconnects at once; anything
+    // else waits its backoff first, which grows until a connection has stayed open STABLE ms
+    const now = c.app.env.now(), lasted = openedAt == null ? -1 : now - openedAt;
+    openedAt = null;
+    if (lasted >= STABLE) backoff = MIN_BACKOFF;
+    if (lasted >= 0 && now - quickAt >= STABLE) { quickAt = now; void probe(); }
+    else wait(config.sessionProbe ? () => void probe() : open);
   };
 
   const stop = () => {
     c.t?.close();
     c.t = null;
     openedAt = null;
+    if (idle != null) { idleEnv!.clearTimeout(idle); idle = null; }
     if (timer != null) { c.app.env.clearTimeout(timer); timer = null; }
   };
 
@@ -285,6 +349,8 @@ const sse: Feature = {
         let c = cs.get(url);
         // with swaps on, the connection the page before had open for the URL, if this page can take it over
         if (!c) cs.set(url, c = (SWAP && claim(app, url, heard, publish)) || connection(app, url, publish, heard));
+        // one connection per URL: the largest heartbeat declared for it counts
+        if (def.heartbeat && def.heartbeat > c.hb) { c.hb = def.heartbeat; c.listen(HEARTBEAT); }
         for (const e of def.events) {
           c.subs.push([e, base]);
           if (e.resource) (feeders.get(e.resource) ?? feeders.set(e.resource, new Set()).get(e.resource)!).add(c);

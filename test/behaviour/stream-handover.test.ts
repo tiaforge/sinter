@@ -496,3 +496,42 @@ test('an event the page shown applied while the HTML was fetched: a resource the
   await settle();
   expect(fetched).toEqual(['/api/other']);
 });
+
+// the heartbeat check (`<sn-sync heartbeat>`) belongs to the page: parked it stops, the next page's declaration sets it
+const HB = (s: string) => compile(`<div data-sn-state="{ got: [] }">
+  <sn-resource name="items" src="/api/items" select="items" key="id"></sn-resource>
+  <sn-sync src="/events"${s ? ` heartbeat="${s}"` : ''}><sn-event name="item" resource="items" op="upsert"></sn-event></sn-sync>
+  <p id="live" data-sn-text="$meta.items.live"></p></div>`);
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+test('heartbeat across a swap: the next page that declares it keeps the check; one that does not, stops it', async () => {
+  fetched = [];
+  const t = transports();
+  show(HB('1s'));
+  await settle();
+  t.made[0]!.open();
+  await settle();
+  expect(t.made[0]!.names.has('heartbeat')).toBe(true);
+  // taken over by a page with a heartbeat: heartbeats keep it, silence gives it up
+  await swapTo(HB('1s'));
+  await settle();
+  expect(t.made).toHaveLength(1);
+  await wait(1200);
+  t.made[0]!.emit('heartbeat', 1);
+  await wait(1200);
+  expect(t.made).toHaveLength(1);
+  await wait(1200);
+  await settle();
+  expect(t.made).toHaveLength(2);
+  expect(t.made[0]!.closed).toBe(true);
+  // the new connection opens; a page without the attribute takes it over: no check, however long it is quiet
+  t.made[1]!.open();
+  await settle();
+  await swapTo(HB(''));
+  await settle();
+  expect(t.made).toHaveLength(2);
+  await wait(2500);
+  await settle();
+  expect(t.made).toHaveLength(2);
+  expect(text('live')).toBe('open');
+}, 15_000);

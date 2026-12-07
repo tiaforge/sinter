@@ -747,7 +747,16 @@ function openapiMatch(cx: Compiler, el: P5Element, src: UrlTemplate, select: str
 export function sync(cx: Compiler, el: P5Element, ctx: Ctx) {
   cx.remove.push(el);
   if (ctx.tid >= 0) { report(cx, el, null, 'SN102', '`<sn-sync>` cannot be inside a `<template>`', 0); return; }
-  for (const a of el.attrs) if (a.name !== 'src') report(cx, el, a.name, 'SN101', `\`${a.name}\` is not an attribute of \`<sn-sync>\``, 0);
+  for (const a of el.attrs) if (a.name !== 'src' && a.name !== 'heartbeat') report(cx, el, a.name, 'SN101', `\`${a.name}\` is not an attribute of \`<sn-sync>\``, 0);
+  // `heartbeat="30s"`: how often the server sends the `heartbeat` event; twice that of silence reconnects
+  let heartbeat: number | undefined;
+  const hbAttr = attr(el, 'heartbeat');
+  if (hbAttr != null) {
+    const ms = duration(hbAttr, null);
+    if (ms === null) report(cx, el, 'heartbeat', 'SN401', `\`heartbeat\` takes how often the server sends the \`heartbeat\` event, ${DURATION}`, 0);
+    else if (ms < 1000) report(cx, el, 'heartbeat', 'SN401', '`heartbeat` must be at least `1s`', 0);
+    else heartbeat = ms;
+  }
   const src = urlTemplate(cx, el, 'src', ctx.scope);
   // a stream of a configured API is an operation it declares (`operations`, as specs rarely describe streams)
   if (cx.opts.apis) apiCheck(cx, el, 'src', 'get', cx.lastPath);
@@ -761,7 +770,7 @@ export function sync(cx: Compiler, el: P5Element, ctx: Ctx) {
     const ev = event(cx, c, ctx);
     if (ev) { devAt(cx, ev, [ev.then]); events.push(ev); }
   }
-  cx.syncs.push({ src, events, ...(ctx.stateIdx >= 0 ? { scope: ctx.stateIdx } : {}) });
+  cx.syncs.push({ src, events, ...(heartbeat ? { heartbeat } : {}), ...(ctx.stateIdx >= 0 ? { scope: ctx.stateIdx } : {}) });
   cx.declAt.set(cx.syncs[cx.syncs.length - 1]!, el);
   cx.features.add('sse');
 }

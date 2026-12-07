@@ -32,6 +32,9 @@ export function park(c: Connection): boolean {
   if (c.lossy) c.lossy = 1;
   c.subs = [];
   c.changed = () => {};
+  // no heartbeat check without an app to reconnect with: the next page's declarations set it again
+  c.hb = 0;
+  c.arm();
   w.parked.set(c.url, c);
   return true;
 }
