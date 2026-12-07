@@ -1,6 +1,7 @@
 // Build side of the `prefetch` feature: one module with every page's description, imported by
 // every page (a shared chunk in builds), that exports the installed feature.
 import type { HelperManifest, PrefetchParts } from './compiler/types.js';
+import type { Switches } from './compiler/proc.js';
 import { helperImports, PACKAGE } from './compiler/index.js';
 
 /** pages hosts look for by name: written as they are, never as a directory */
@@ -24,7 +25,7 @@ export function speculationRules(lists: { prefetch?: string[]; prerender?: strin
     // many plain paths (a page file per post): one pattern whose group matches exactly those paths, where the list,
     // in every page's head, grew with the pages (so with the square of them over a site)
     // (`SN_RULES_FOLD=0`: the list as it was, to compare the two)
-    if (plain.length < FOLD_FROM || process.env.SN_RULES_FOLD === '0') return unique.map(one);
+    if (plain.length < FOLD_FROM || (process.env as Switches).SN_RULES_FOLD === '0') return unique.map(one);
     const at = unique.findIndex(plainPath);
     return [...unique.slice(0, at).map(one), pathsPattern(plain), ...unique.slice(at).filter((p) => !plainPath(p)).map(one)];
   };

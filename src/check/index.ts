@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { checkFrameAt, checkRaw, partExpr, partFrame, type CheckExpr, type CheckPart, type CheckPartRef, type CheckUnit } from '../compiler/check-unit.js';
 import type { HelperManifest } from '../compiler/types.js';
 import type { Diagnostic } from '../compiler/diagnostics.js';
+import type { Switches } from '../compiler/proc.js';
 import { compile } from '../compiler/index.js';
 import { checkOptionsOf, compileOptionsOf, project, type ProjectOptions } from '../project.js';
 import type { OpenApiSpec } from '../compiler/openapi.js';
@@ -228,7 +229,7 @@ export function check(o: CheckOptions): CheckResult {
   };
 
   // (`SN_CHECK_SHARE=0`: every page checked whole, to compare)
-  const diagnostics = (o.share && process.env.SN_CHECK_SHARE !== '0' ? checkShared(o, support, scripts, run) : null) ?? (() => {
+  const diagnostics = (o.share && (process.env as Switches).SN_CHECK_SHARE !== '0' ? checkShared(o, support, scripts, run) : null) ?? (() => {
     const shadows = new Map<string, ShadowInfo>();
     for (const unit of o.units) {
       const file = shadowPath(support, o.root, unit.file);
@@ -286,12 +287,12 @@ const pathOrder = (a: string, b: string) => {
  */
 function checkShared(o: CheckOptions, support: Support, scripts: Map<string, string>, run: (files: string[]) => TscRecord[][]): Diagnostic[] | null {
   // (`SN_CHECK_DEBUG=1`: what was shared, or why not)
-  const debug = (s: string) => { if (process.env.SN_CHECK_DEBUG) process.stderr.write(`sinter check (shared): ${s}\n`); };
+  const debug = (s: string) => { if ((process.env as Switches).SN_CHECK_DEBUG) process.stderr.write(`sinter check (shared): ${s}\n`); };
   const gaveUp = (why: string): null => { debug(`every page whole: ${why}`); return null; };
   // (`SN_CHECK_PARTS=0`: every page's shadow written whole, its functions found by text, as before parts)
-  const usesParts = process.env.SN_CHECK_PARTS !== '0';
+  const usesParts = (process.env as Switches).SN_CHECK_PARTS !== '0';
   let plan: Plan | string;
-  if (process.env.SN_CHECK_PARTS_AUDIT === '1' && usesParts) {
+  if ((process.env as Switches).SN_CHECK_PARTS_AUDIT === '1' && usesParts) {
     // (`SN_CHECK_PARTS_AUDIT=1`: the files TypeScript is given, and where each page's functions are, the same both ways)
     const whole = planShared(o, support, false), parted = planShared(o, support, true);
     const why = typeof whole === 'string' || typeof parted === 'string' ? (whole === parted ? null : `${whole} / ${parted}`) : samePlan(whole, parted);
@@ -346,7 +347,7 @@ function checkShared(o: CheckOptions, support: Support, scripts: Map<string, str
     shadows.set(p.file, { unit: p.unit, regions: sh.regions, brokenFrom: sh.brokenFrom, blocks: sh.blocks });
   }
   const records = [...files.keys()].sort(pathOrder).flatMap((f) => files.get(f)!);
-  if (process.env.SN_CHECK_DEBUG) {
+  if ((process.env as Switches).SN_CHECK_DEBUG) {
     const all = pages.reduce((n, p) => n + p.block.length, 0), kept = pages.reduce((n, p) => n + p.shared.filter((s) => !s).length, 0);
     debug(`${pages.length} pages (${pages.filter((p) => !p.whole).length} through parts), ${all} functions: ${kept} on their pages, ${all - kept} from ${shared.size} shared module(s) of ${[...shared.values()].reduce((n, c) => n + c.starts!.filter((x) => x !== undefined).length, 0)} functions`);
   }

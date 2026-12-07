@@ -29,6 +29,7 @@ import { rewriteCssImages, type CssImageHost } from './css-images.js';
 import { resolveRemote, type RemoteImages } from './remote.js';
 import { devRemote, remoteMiddleware } from './remote-dev.js';
 import type { EmbedSlot, ImageHost, ImageVariant, PrefetchParts, RuntimeReason, StyleSheet } from './compiler/index.js';
+import type { Switches } from './compiler/proc.js';
 import { moduleEffect } from './prerender-build.js';
 import { hasCspMeta, movesToDirectory, pageFile, pagePaths, pageUrl, prefetchModule, speculationRules, withRulesHash } from './prefetch-build.js';
 import { type SwapPage, swapModule } from './swap-build.js';
@@ -256,13 +257,13 @@ const PREFIX = '/@sinter/';
 const LINK_DESCRIPTIONS = 8;
 /** `SN_DESCRIBE_AUDIT=1`: pages whose build compile gave their description, and those where it differed (`own`: a page of its own) */
 const DESCRIBE_AUDIT = { same: { own: 0, entry: 0 }, differ: { own: 0, entry: 0 }, effect: { own: 0, entry: 0 } };
-if (process.env.SN_DESCRIBE_AUDIT === '1') process.on('exit', () => console.error(`sinter describe audit: ${JSON.stringify(DESCRIBE_AUDIT)}`));
+if ((process.env as Switches).SN_DESCRIBE_AUDIT === '1') process.on('exit', () => console.error(`sinter describe audit: ${JSON.stringify(DESCRIBE_AUDIT)}`));
 /**
  * The descriptions of this process's builds (`SN_PASS_LOG=1`, with the second passes' routes): read off a page's head
  * (`head`), or compiled and why; and the page modules written again once every page had compiled (`rewritten`)
  */
 export const LATE_STATS = { head: 0, compiled: {} as Record<string, number>, late: {} as Record<string, number>, rewritten: 0, sources: 0 };
-if (process.env.SN_PASS_LOG === '1') process.on('exit', () => console.error(`sinter descriptions: ${LATE_STATS.head} read off the page's head (their parts compiled after all: ${JSON.stringify(LATE_STATS.late)}); compiled: ${JSON.stringify(LATE_STATS.compiled)}; page modules written again: ${LATE_STATS.rewritten}; source pages' paths read off their heads: ${LATE_STATS.sources}`));
+if ((process.env as Switches).SN_PASS_LOG === '1') process.on('exit', () => console.error(`sinter descriptions: ${LATE_STATS.head} read off the page's head (their parts compiled after all: ${JSON.stringify(LATE_STATS.late)}); compiled: ${JSON.stringify(LATE_STATS.compiled)}; page modules written again: ${LATE_STATS.rewritten}; source pages' paths read off their heads: ${LATE_STATS.sources}`));
 
 /**
  * Dev, strict: sends the page's runtime warnings to the dev server, which prints them in the terminal
@@ -1318,7 +1319,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
    */
   const lateWhy = (file: string): string | null => {
     if (dev) return 'dev';
-    if (process.env.SN_LATE_DESCRIBE === '0') return 'off';
+    if ((process.env as Switches).SN_LATE_DESCRIBE === '0') return 'off';
     if (virtual.get(file)?.page) return 'an entry';
     if (spec()?.mode === 'auto') return "prerender: 'auto'";
     if (options.swap) return 'swaps';
@@ -1401,7 +1402,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
    * Every page's build compile is also compared with its description, every field, and a difference printed with the
    * counts at exit (\`sinter describe audit: …\`): what a description taken from the build compile would change.
    */
-  const describeAudit = process.env.SN_DESCRIBE_AUDIT === '1';
+  const describeAudit = (process.env as Switches).SN_DESCRIBE_AUDIT === '1';
   const auditedDescriptions = new Map<string, Described>();
   const auditDescription = (file: string, out: CompileResult) => {
     const d0 = describe(file), d = auditedDescriptions.get(file) ?? d0, kind = virtual.get(file)?.page ? 'entry' : 'own';
@@ -1424,7 +1425,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       const compiled = () => { try { return compile(html, opts).path; } catch { return []; } };
       // (a build: its paths read off its head, as a page's description's are, unless `SN_LATE_DESCRIBE=0`)
       let path: string[] | null = null;
-      if (!dev && process.env.SN_LATE_DESCRIBE !== '0') try { path = pageHead(html, opts).path; LATE_STATS.sources++; } catch { /* compiled */ }
+      if (!dev && (process.env as Switches).SN_LATE_DESCRIBE !== '0') try { path = pageHead(html, opts).path; LATE_STATS.sources++; } catch { /* compiled */ }
       if (path && describeAudit) { const was = compiled(); if (JSON.stringify(was) !== JSON.stringify(path)) throw new Error(`sinter describe audit: ${relOf(source)}: its paths read off its head are ${JSON.stringify(path)}, compiled ${JSON.stringify(was)}`); }
       sourceDescribed.set(source, path ?? compiled());
     }
@@ -1671,7 +1672,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
    * as the build starts and runs the calls beside Vite's HTML step (fold-late.ts); the last plugin waits for it, and a
    * difference fails the build there, as at `buildEnd` (the same message), after Vite emptied `dist/`.
    */
-  const crossLateOn = () => (process.env.SN_CROSS_LATE ?? (process.env.VITEST ? '0' : '1')) !== '0';
+  const crossLateOn = () => ((process.env as Switches).SN_CROSS_LATE ?? (process.env.VITEST ? '0' : '1')) !== '0';
   let crossLater: CrossWorker | null = null, crossPending: Promise<CrossAnswer> | null = null;
   const helpersConfig = () => (resolved ? { configFile: resolved.configFile ?? false, mode: resolved.mode, ...(resolved.configFile ? {} : { alias: resolved.resolve.alias }) } : {});
   /** the check on this thread: a fresh copy of the helpers module, the calls again */
@@ -1788,7 +1789,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     const prefetch = !prefetchData ? null : late ? ([...lateParts].some(([f, x]) => !!x && !describe(f).off && inGroup(f, group)) ? prefetchId(group) : null) : prefetchPages(group).length ? prefetchId(group) : null;
     const out = compile(html, {
       ...pageOptions(p, file, url),
-      sourcemap: dev || !!resolved?.build.sourcemap, moduleSrc: `${PREFIX}${rel}.js`, ...(dev ? {} : { globCache, componentCache, templates, ...(process.env.SN_NO_LINK ? {} : { definitions }), units: buildUnits }), prefetch,
+      sourcemap: dev || !!resolved?.build.sourcemap, moduleSrc: `${PREFIX}${rel}.js`, ...(dev ? {} : { globCache, componentCache, templates, ...((process.env as Switches).SN_NO_LINK ? {} : { definitions }), units: buildUnits }), prefetch,
       check: typecheckOn() && !dev,
       // a build: each distinct call that folds is run again at its end in a fresh copy of the module (fold-cross.ts)
       ...(helpersNow?.module && !dev ? { foldLog: (key: string, args: FoldArg[], result: string, id: number) => logFold(v?.page ? rel : relOf(src), key, args, result, id) } : {}),
@@ -1926,11 +1927,11 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       // hook, none of what the step does to every page (a CSP nonce, one CSS file, a chunk import map, extra asset
       // sources); `SN_HTML_SKIP=0` sends every page through it
       const html = config.html as { cspNonce?: string; additionalAssetSources?: unknown } | undefined;
-      htmlSkip = !dev && process.env.SN_HTML_SKIP !== '0' && !html?.cspNonce && !html?.additionalAssetSources && config.build.cssCodeSplit !== false
+      htmlSkip = !dev && (process.env as Switches).SN_HTML_SKIP !== '0' && !html?.cspNonce && !html?.additionalAssetSources && config.build.cssCodeSplit !== false
         && !(config.environments?.client?.build as { chunkImportMap?: unknown } | undefined)?.chunkImportMap
         && !config.plugins.some((x) => x.transformIndexHtml && !SINTER_PLUGINS.has(x.name));
       htmlKept.clear();
-      const keep = process.env.SN_FOLD_CACHE ?? (process.env.VITEST ? '0' : '1');
+      const keep = (process.env as Switches).SN_FOLD_CACHE ?? (process.env.VITEST ? '0' : '1');
       foldCache.dir = keep === '0' ? null : resolve(root, 'node_modules/.cache/sinter/fold');
       foldCache.fresh = !!config.optimizeDeps?.force;
       // dev: a component library's files are served wherever they really are (a workspace link outside the root)
@@ -2557,7 +2558,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         foldCalls.clear();
         // with the worker (`SN_CROSS_LATE`): it runs them while Vite writes the pages, and the build waits for it after
         // Vite's HTML step (`crossLate`, the last plugin); else here, on this thread, as before
-        const log = process.env.SN_CROSS_LOG === '1' ? (m: string) => console.error(`sinter cross: ${m}`) : () => {};
+        const log = (process.env as Switches).SN_CROSS_LOG === '1' ? (m: string) => console.error(`sinter cross: ${m}`) : () => {};
         if (crossLater) {
           const w = crossLater;
           crossLater = null;
@@ -3696,7 +3697,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         if (!crossPending) return;
         const t0 = performance.now();
         const a = await crossPending;
-        if (process.env.SN_CROSS_LOG === '1') console.error(`sinter cross: waited ${Math.round(performance.now() - t0)} ms after Vite's HTML step`);
+        if ((process.env as Switches).SN_CROSS_LOG === '1') console.error(`sinter cross: waited ${Math.round(performance.now() - t0)} ms after Vite's HTML step`);
         crossPending = null;
         crossReport(this, a);
       },
@@ -3735,7 +3736,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     },
     // `SN_HTML_LOG=1`: how many pages Vite's step parsed, and how many it was given a stand-in for
     generateBundle() {
-      if (process.env.SN_HTML_LOG === '1') console.error(`sinter html: ${htmlCount.kept} pages kept out of Vite's HTML step, ${htmlCount.through} through it${htmlSkip ? '' : ' (off for this app)'}`);
+      if ((process.env as Switches).SN_HTML_LOG === '1') console.error(`sinter html: ${htmlCount.kept} pages kept out of Vite's HTML step, ${htmlCount.through} through it${htmlSkip ? '' : ' (off for this app)'}`);
       htmlCount.kept = htmlCount.through = 0;
     },
   };
