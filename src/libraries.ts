@@ -178,15 +178,6 @@ export function libraryOf(libs: readonly Library[], file: string): Library | nul
   return libs.find((l) => f.startsWith(l.dir + sep) || f.startsWith(l.real + sep)) ?? null;
 }
 
-/** A library file as diagnostics name it: `@acme/ui/sinter/components/x.html`. */
-export function libraryPath(libs: readonly Library[], file: string): string | null {
-  const l = libraryOf(libs, file);
-  if (!l) return null;
-  const f = normalize(file);
-  const base = f.startsWith(l.dir + sep) ? l.dir : l.real;
-  return `${l.name}/${relative(base, f).split(sep).join('/')}`;
-}
-
 // ---- version ranges (npm's syntax: `^1.2.0`, `~1.2`, `>=1.0.0 <2`, `1.x`, `1.0.0 - 2.0.0`, `a || b`)
 
 type V = [number, number, number];

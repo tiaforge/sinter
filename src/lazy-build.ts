@@ -356,14 +356,6 @@ export function lazyDiagnostics(root: string, pkgs: readonly string[], starts: A
   return out;
 }
 
-/** SN324 for a helper module that reaches a lazy package */
-export function helperProblem(root: string, r: Reach, helpersFile: string): Diagnostic {
-  return {
-    severity: 'error', code: 'SN324', file: helpersFile, line: 1, col: 1,
-    message: `the helpers module reaches ${r.spec}, which \`sinter({ lazy })\` loads on first call: helpers run while a binding renders and cannot wait for a download (${chainText(root, r)}). Compute the value in an action or a \`<sn-resource call>\`, or take ${r.spec} out of \`lazy\``,
-  };
-}
-
 /**
  * Helper modules that reach lazy packages (docs/lazy.md#helpers-that-wait). `reach`: for a module that
  * declares helpers (its specifier as the helpers manifest has it, `/src/lib/parse.ts`), the lazy packages its

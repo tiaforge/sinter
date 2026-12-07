@@ -186,13 +186,6 @@ export function libOfFile(cx: Compiler, file: string | undefined): CompileLibrar
   return cx.opts.libraries.find((l) => f.startsWith(normalize(l.folder).replace(/\/$/, '') + '/')) ?? null;
 }
 
-/** a library file as messages name it: `@acme/ui/sinter/components/ui-card.html` */
-export function libPath(cx: Compiler, file: string): string {
-  const l = libOfFile(cx, file);
-  const f = normalize(file), dir = l ? normalize(l.dir).replace(/\/$/, '') : '';
-  return l && f.startsWith(dir + '/') ? `${l.name}/${f.slice(dir.length + 1)}` : rootRel(cx, f);
-}
-
 /** a file relative to the root, as diagnostics name it */
 export function rootRel(cx: Compiler, file: string): string {
   const root = normalize(cx.opts.root).replace(/\/$/, '');

@@ -317,9 +317,6 @@ export function shapeTemplate(value: string): UrlTemplate {
   return out;
 }
 
-/** Specs whose index is in `api.specs`, with their indexes. */
-export const specsOf = (all: OpenApiSpec[], api: ApiDef) => api.specs.map((i) => ({ i, spec: all[i]! })).filter((x) => x.spec);
-
 /** `sinter({ defaultApi })` and `render({ defaultApi })`: the default is a setting of the API it names */
 export const defaultApiRenamed = (fn: string, name: unknown) =>
   `${fn}({ defaultApi }) is renamed to \`apis: { ${typeof name === 'string' && /^[A-Za-z_][\w-]*$/.test(name) ? name : 'main'}: { default: true } }\`: the default is a setting of the API, beside its \`base\` and \`openapi\``;

@@ -346,31 +346,6 @@ export interface Read {
 }
 
 /**
- * The resource names an expression can take, each with where it is written: a string literal, `?:`
- * between such expressions (any test), `||` and `??` between them, and a `data-sn-let` name whose
- * value is one (`letOf` finds it; it is written at the name). Null when they cannot be listed.
- */
-export function literalNames(n: acorn.AnyNode, letOf: (name: string) => LetEntry | null, lets?: LetEntry[]): Array<{ name: string; at: number }> | null {
-  const both = (a: acorn.AnyNode, b: acorn.AnyNode) => {
-    const x = literalNames(a, letOf, lets), y = x && literalNames(b, letOf, lets);
-    return y && [...x!, ...y];
-  };
-  switch (n.type) {
-    case 'Literal': return typeof n.value == 'string' ? [{ name: n.value, at: n.start }] : null;
-    case 'TemplateLiteral': return n.expressions.length ? null : [{ name: n.quasis[0]!.value.cooked ?? '', at: n.start }];
-    case 'ConditionalExpression': return both(n.consequent, n.alternate);
-    case 'LogicalExpression': return n.operator == '&&' ? null : both(n.left, n.right);
-    case 'Identifier': {
-      const l = letOf(n.name);
-      if (!l?.names) return null;
-      lets?.push(l, ...(l.from ?? []));
-      return l.names.map((name) => ({ name, at: n.start }));
-    }
-    default: return null;
-  }
-}
-
-/**
  * A reference to resources, where a store function or `$meta[…]` takes one (`refresh(people)`,
  * `page(shown, 'next')`): a resource, `?:`, `||` or `??` between references, or a let that is one. Each
  * leaf is the identifier the compiler turns into the resource's name. `'string'`: a name written as a
