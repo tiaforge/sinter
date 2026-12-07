@@ -35,6 +35,9 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Fixed
 
+- sinter-axum answers a route whose status is neither 200 nor a redirect with a 301 to its target, as the Node layer and
+  Sinter.AspNetCore do. Before, it sent that status itself with a `Location` header (a 404 with a `Location`)
+  ([sinter-axum](packages/sinter-axum/README.md)).
 - A page whose only styled components are `<sn-component use>` candidates the build decided against no longer
   carries `data-sn-c` on the roots of the components it does render. The page has no scoped styles, so nothing read
   the attribute; the HTML is now the same as when the build compiles those components itself

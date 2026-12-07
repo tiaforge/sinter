@@ -336,6 +336,8 @@ public sealed class EmbedTests
                 { "id": 0, "resource": "article", "src": ["/api/articles/", { "url": "slug" }] } ] } ],
               "routes": [
                 { "from": "/about.html", "to": "/about/", "status": 301 },
+                { "from": "/team.html", "to": "/team/", "status": 302 },
+                { "from": "/gone.html", "to": "/", "status": 404 },
                 { "from": "/support", "to": "/help", "status": 200, "file": "help.html" },
                 { "from": "/article/:slug", "to": "/article", "status": 200, "file": "article.html" } ] }
             """, ("article.html", Head + """<script type="application/json" data-sn="0"></script></head><body></body></html>"""));
@@ -344,6 +346,10 @@ public sealed class EmbedTests
         var (s, res, _) = await Send(a, Get("/about.html?x=1"));
         Assert.Equal(HttpStatusCode.MovedPermanently, s);
         Assert.Equal("/about/?x=1", res.Headers.Location!.OriginalString);
+        // a redirect keeps its status; any other status that is not 200 is a 301, never a status with a Location
+        Assert.Equal(HttpStatusCode.Found, (await Send(a, Get("/team.html"))).Item1);
+        var (gone, goneRes, _) = await Send(a, Get("/gone.html"));
+        Assert.Equal((HttpStatusCode.MovedPermanently, "/"), (gone, goneRes.Headers.Location!.OriginalString));
         Assert.Equal("file /help.html?q=2", await Html(a, "/support?q=2"));
         // a page with data: answered by the middleware, data embedded
         var (s2, _, html) = await Send(a, Get("/article/hello"));

@@ -500,7 +500,8 @@ where
                 Some(q) => format!("{}?{q}", r.to),
                 None => r.to.clone(),
             };
-            let status = StatusCode::from_u16(r.status).unwrap_or(StatusCode::MOVED_PERMANENTLY);
+            // a redirect's own status, else 301 (as the Node layer and Sinter.AspNetCore answer)
+            let status = StatusCode::from_u16(r.status).ok().filter(StatusCode::is_redirection).unwrap_or(StatusCode::MOVED_PERMANENTLY);
             return async move { Ok(Response::builder().status(status).header(header::LOCATION, to).body(Body::empty()).unwrap()) }.boxed();
         }
         match self.embed.page(req.uri().path()).filter(|_| read) {
