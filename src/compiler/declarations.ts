@@ -272,7 +272,7 @@ export function resource(cx: Compiler, el: P5Element, ctx: Ctx) {
 }
 
 /** `fields="sku,name"`: the fields of each entry that browser code gets (`fileJson`), or null; a malformed list is SN332 */
-export function fieldsOf(cx: Compiler, el: P5Element, reporting = true): string[] | null {
+function fieldsOf(cx: Compiler, el: P5Element, reporting = true): string[] | null {
   const v = attr(el, 'fields');
   if (v === undefined) return null;
   const list = v.split(',').map((x) => x.trim()).filter(Boolean);
@@ -348,7 +348,7 @@ export function pagesOf(cx: Compiler, doc: DefaultTreeAdapterMap['document']) {
  * page's item of the axis over it (a `content:` list), or its language for a `languages()` one; undefined for one that
  * is not, or a point the page cannot name (no axis over a collection it is loaded per: SN342)
  */
-export function perCollection(cx: Compiler, cname: string): { key: string; value: readonly unknown[]; point: string } | undefined {
+function perCollection(cx: Compiler, cname: string): { key: string; value: readonly unknown[]; point: string } | undefined {
   const pc = cx.opts.perCollections?.get(cname);
   if (!pc) return undefined;
   const keys: string[] = [];
@@ -382,7 +382,7 @@ export function contentNs(cx: Compiler): NonNullable<CompileOptions['contentNs']
  * One axis of `data-sn-for` on `<html>` (`tenant in tenants`): a build-time list the page (or its layout) declares, and
  * its item, an internal resource beside the list as a page per entry's entry is. False when it is wrong (SN340).
  */
-export function axisOf(cx: Compiler, doc: DefaultTreeAdapterMap['document'], html: P5Element, item: string, all: string): boolean {
+function axisOf(cx: Compiler, doc: DefaultTreeAdapterMap['document'], html: P5Element, item: string, all: string): boolean {
   const m = /^\s*([A-Za-z_$][\w$]*)\s+in\s+([A-Za-z_$][\w$]*)\s*$/.exec(item);
   if (!m) { report(cx, html, 'data-sn-for', 'SN340', `\`data-sn-for\` on \`<html>\` takes \`<name> in <list>\`, several separated by \`;\` (\`tenant in tenants; post in posts\`), where each list is a build-time resource of the page`, all.indexOf(item)); return false; }
   const [, name, of] = m as unknown as [string, string, string];
@@ -440,7 +440,7 @@ export function axisEntryOf(cx: Compiler, list: string, value: unknown): { src: 
 }
 
 /** an axis's item: this compile's value (`axes`), or its list's first entry, listing the entries for the build */
-export function axisResource(cx: Compiler, el: P5Element, name: string, scope: number, i: number) {
+function axisResource(cx: Compiler, el: P5Element, name: string, scope: number, i: number) {
   const d = cx.axisDecls[i]!;
   const list = cx.fileData.get(d.of)?.value;
   const entries = Array.isArray(list) ? list : [];
@@ -463,7 +463,7 @@ export function axisResource(cx: Compiler, el: P5Element, name: string, scope: n
 }
 
 /** a `file:` path with an axis's item in it (`file:/content/{tenant.key}/posts/*.md`): this point's value there */
-export function axisPath(cx: Compiler, src: string): string {
+function axisPath(cx: Compiler, src: string): string {
   if (!cx.axisDecls.length) return src;
   return src.replace(/\{\s*([A-Za-z_$][\w$]*)\.([A-Za-z_$][\w$]*)\s*\}/g, (x, n: string, f: string) => {
     const i = cx.axisDecls.findIndex((d) => d.name === n);
@@ -479,7 +479,7 @@ export function axisPath(cx: Compiler, src: string): string {
  * its key the collection's unless `key` is given, sorted by `order` here. `drafts` and `select` are the loader's
  * business. Without collections (`sinter check`, the editor), an empty list.
  */
-export function contentResource(cx: Compiler, el: P5Element, name: string, scope: number) {
+function contentResource(cx: Compiler, el: P5Element, name: string, scope: number) {
   const info = cx.page.resources.get(name)!;
   for (const a of el.attrs) if (!FILE_ATTRS.includes(a.name) || a.name === 'drafts' || a.name === 'select') {
     const why = a.name === 'drafts' ? '`drafts` is a `file:` glob\'s; a collection leaves its drafts out in its loader (`ctx.files(glob, { drafts })`, `ctx.command`)'
@@ -522,7 +522,7 @@ export function contentResource(cx: Compiler, el: P5Element, name: string, scope
 }
 
 /** `<html data-sn-for>`: the entry, a constant (`fx`) beside its list; as the template, the list's entries and their paths */
-export function entryResource(cx: Compiler, el: P5Element, name: string, scope: number) {
+function entryResource(cx: Compiler, el: P5Element, name: string, scope: number) {
   const d = cx.pagesDecl!;
   const list = cx.fileData.get(d.of)?.value;
   const entries = Array.isArray(list) ? list : [];
@@ -570,7 +570,7 @@ export function entryResource(cx: Compiler, el: P5Element, name: string, scope: 
  * a list, sorted by `order` and without drafts in a build; its value embedded in the head, a resource that never loads
  * (`fx`). Only `name`, `src`, `type`, `select`, `key`, `order` and `drafts` apply (SN332).
  */
-export function fileResource(cx: Compiler, el: P5Element, name: string, scope: number) {
+function fileResource(cx: Compiler, el: P5Element, name: string, scope: number) {
   const info = cx.page.resources.get(name)!;
   for (const a of el.attrs) if (!FILE_ATTRS.includes(a.name)) report(cx, el, a.name, RESOURCE_ATTRS.includes(a.name) ? 'SN332' : 'SN101', a.name === 'items' ? ITEMS_RENAMED : fileAttrProblem(a.name), 0);
   const written = axisPath(cx, attr(el, 'src')!), at = written.indexOf('file:');
@@ -716,7 +716,7 @@ export function fileUses(cx: Compiler, names?: { el: P5Element; attr: string; at
 }
 
 /** Matches a resource against the OpenAPI specs; checks `select`, `total`, paginate's `more` and query parameter names. */
-export function openapiMatch(cx: Compiler, el: P5Element, src: UrlTemplate, select: string | null, total: string | null, matched?: OpenApiMatch, method: Method = 'get', more?: string): { spec: number; label: string; schema: unknown } | { closest: string | null } | null {
+function openapiMatch(cx: Compiler, el: P5Element, src: UrlTemplate, select: string | null, total: string | null, matched?: OpenApiMatch, method: Method = 'get', more?: string): { spec: number; label: string; schema: unknown } | { closest: string | null } | null {
   const specs = cx.opts.openapi;
   if (!specs?.length) return null;
   const m = matched ?? (method === 'get' ? matchResource(specs, src) : matchOperation(specs, src, method));
@@ -770,7 +770,7 @@ export function sync(cx: Compiler, el: P5Element, ctx: Ctx) {
  * The payload type an untyped `<sn-event>` most likely has, for SN506's hint: \`value="incident"\` on a resource
  * typed \`Incident[]\` is \`{ incident: Incident }\`; anything else gets the shape with a placeholder.
  */
-export function payloadTypeHint(cx: Compiler, el: P5Element, resource: string | null): string {
+function payloadTypeHint(cx: Compiler, el: P5Element, resource: string | null): string {
   const resEl = resource ? cx.resourceEls.get(resource) : undefined;
   const written = (resEl && attr(resEl, 'type')?.trim()) || null;
   const itemType = written && written !== 'any' ? (/^(.+)\[\]$/.exec(written)?.[1] ?? /^(?:Readonly)?Array<(.+)>$/.exec(written)?.[1] ?? null) : null;
@@ -780,7 +780,7 @@ export function payloadTypeHint(cx: Compiler, el: P5Element, resource: string | 
   return '{ id: number; … }';
 }
 
-export function event(cx: Compiler, el: P5Element, ctx: Ctx): EventDef | null {
+function event(cx: Compiler, el: P5Element, ctx: Ctx): EventDef | null {
   for (const a of el.attrs) {
     if (a.name === 'fallback') report(cx, el, a.name, 'SN101', '`fallback` is gone: write the refresh as a second event of the same name, each with its `when`: `<sn-event name="person_updated" resource="people" op="upsert" value="person" when="person">` and `<sn-event name="person_updated" resource="people" op="refresh" when="!person">` (docs/recipes/partial-events.html)', 0);
     else if (a.name === 'item' || a.name === 'set') report(cx, el, a.name, 'SN101', `\`${a.name}\` is renamed to \`value\`, the value the change writes: the item for \`op="upsert"\`, the fields for \`op="merge"\``, 0);

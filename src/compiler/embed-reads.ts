@@ -9,7 +9,7 @@ import type { AnyNode } from 'acorn';
 import { parseExpression } from './parse.js';
 
 /** each resource's read paths (members after its name; `[]` the whole value), or `all` when any may be read whole */
-export type ResourceReads = { all: true } | { all: false; reads: Map<string, string[][]> };
+type ResourceReads = { all: true } | { all: false; reads: Map<string, string[][]> };
 
 /** the paths the functions read under `$r`, by resource (`ResourceReads`) */
 export function resourceReads(codes: Iterable<string>): ResourceReads {

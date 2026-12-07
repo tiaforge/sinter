@@ -79,7 +79,7 @@ export function rowProgram(names: string[], values: unknown[], L: Pick<RowParts,
   return f ? f(...values, FAIL) : null;
 }
 /** the row programs' fallbacks in this process, by reason, printed at exit with `SN_ROW_FN_LOG=1` */
-export const ROW_FN_STATS = new Map<string, number>();
+const ROW_FN_STATS = new Map<string, number>();
 let rowFnLogged = false;
 export function rowFnStat(why: string) {
   ROW_FN_STATS.set(why, (ROW_FN_STATS.get(why) ?? 0) + 1);

@@ -2976,7 +2976,7 @@ const DEFAULTS = [24, 12];
 /** a length at a default font size D: `a + b × D` px */
 export interface Affine { a: number; b: number }
 /** `a px + b em` as CSS (`em`: the default font size, as in `sizes` and media queries) */
-export function affineCss(x: Affine): string {
+function affineCss(x: Affine): string {
   const em = (n: number) => `${Math.round(n * 1e4) / 1e4}em`;
   if (Math.abs(x.b) < 1e-6) return `${fmt(x.a)}px`;
   if (Math.abs(x.a) < 0.01) return em(x.b);

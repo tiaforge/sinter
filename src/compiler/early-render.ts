@@ -48,7 +48,7 @@ export function fixedScheme(code: string): boolean {
 /** The early module's exports the renderer calls, by binding kind (`class` without a name: a `[name, on]` pair). */
 const WRITER: Record<string, string> = { text: 'text', show: 'show', style: 'style', model: 'model' };
 
-export interface EarlyRender {
+interface EarlyRender {
   /** `($) => scopes`: the root nodes' scopes over the base scope `$` (the early requests read them too) */
   scopes: string;
   /** `(d, s, $) => void`: renders over the document `d`, `s` the root scopes, `$` the base scope */

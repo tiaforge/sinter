@@ -126,7 +126,7 @@ export function planSpace(cx: Compiler, doc: DefaultTreeAdapterMap['document'], 
  * A placeholder's class: unique across pages, should two pages' rules end up in one stylesheet; in a kept element,
  * from its name and its own count, the same on every page that keeps it (the next page's rule sizes the one kept)
  */
-export function spaceKey(cx: Compiler, pre: string, el: P5Element): string {
+function spaceKey(cx: Compiler, pre: string, el: P5Element): string {
   const kn = keptOf(cx, el), rel = kn !== undefined ? `kept:${kn}` : cx.opts.file.slice(cx.opts.root.length).replace(/^[\\/]+/, '');
   let hash = 0x811c9dc5;
   for (const ch of rel) hash = Math.imul(hash ^ ch.charCodeAt(0), 0x01000193);
@@ -186,7 +186,7 @@ export function spaceFor(cx: Compiler, el: P5Element, node: NodeDef, ctx: Ctx) {
 }
 
 /** `markup`'s element, put right after the list's template `el` */
-export function afterList(cx: Compiler, el: P5Element, markup: string): P5Element {
+function afterList(cx: Compiler, el: P5Element, markup: string): P5Element {
   const parent = el.parentNode as P5Element, at = parent.childNodes.indexOf(el) + 1;
   const x = parse5.parseFragment(markup).childNodes[0] as P5Element;
   x.parentNode = parent;
@@ -195,7 +195,7 @@ export function afterList(cx: Compiler, el: P5Element, markup: string): P5Elemen
 }
 
 /** a `data-sn-if` template over `cond` holding `markup`, right after the list's template `el`: the walk compiles it next, as page markup */
-export function branchAfterList(cx: Compiler, el: P5Element, cond: string, markup: string): P5Element {
+function branchAfterList(cx: Compiler, el: P5Element, cond: string, markup: string): P5Element {
   const t = afterList(cx, el, `<template data-sn-if="${cond.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">${markup}</template>`);
   const origin = cx.origins.get(el);
   if (origin) tag(cx, t, origin);
@@ -206,7 +206,7 @@ export function branchAfterList(cx: Compiler, el: P5Element, cond: string, marku
  * The node of an element after the list `el` that removes itself once the resource `name` has rows or no load
  * is running: it ended (empty, failed) or never started (a `src` that cannot be built); the load starts at mount, before this runs
  */
-export function goneWithRows(cx: Compiler, el: P5Element, tag: string, name: string, ctx: Ctx): NodeDef {
+function goneWithRows(cx: Compiler, el: P5Element, tag: string, name: string, ctx: Ctx): NodeDef {
   const r = `.${name}`;
   return { tag, p: ctx.stateIdx, b: [devBinding(cx, { k: 'imp', f: cx.fn(`($) => ($.$r${r}?.length || !$.$meta${r}.loading) && $.$el.remove()`, { el, attr: 'data-sn-for', shift: 0 }), d: [`$r.${name}`, `$meta.${name}`], e: 1 })] };
 }
@@ -222,7 +222,7 @@ export function goneWithRows(cx: Compiler, el: P5Element, tag: string, name: str
  * a browser without it shows them, as before), for at most 3 s (an animation), should the page script never run.
  * Builds only; dev plans the same and reports nothing. Returns whether it did (then no SN529).
  */
-export function waitFor(cx: Compiler, el: P5Element, plan: NonNullable<ReturnType<typeof cx.spacePlan.get>>, deps: string[], starts: (n: string) => boolean, pre: Map<string, ResourceDef>, ctx: Ctx): boolean {
+function waitFor(cx: Compiler, el: P5Element, plan: NonNullable<ReturnType<typeof cx.spacePlan.get>>, deps: string[], starts: (n: string) => boolean, pre: Map<string, ResourceDef>, ctx: Ctx): boolean {
   const names = plan.names, box = plan.sized?.el;
   if (!box || !names.length || names.some((n) => cx.embedded.has(n) || !/^[A-Za-z_$][\w$]*$/.test(n))) return false;
   if (plan.waitOff) return false;

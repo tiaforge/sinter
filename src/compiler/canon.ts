@@ -36,7 +36,7 @@ const apply = (s: string, edits: Edit[]) => {
 };
 
 /** What `canonical` could not parse (code it left as it was): the audits print it with a difference. */
-export const CANON_STATS = { unparsed: 0 };
+const CANON_STATS = { unparsed: 0 };
 
 /**
  * `code` with the names in `names` renamed, and `$.$d(N)` given `ids.get(N)`. Every identifier, non-computed member

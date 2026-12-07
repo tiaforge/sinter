@@ -74,7 +74,7 @@ export function filePath(value: string, from: string, root: string): { path: str
 }
 
 /** A glob, below its fixed part, as a regular expression over the paths below it: `**` any folders, `*` within one name. */
-export function globRegExp(glob: string): RegExp {
+function globRegExp(glob: string): RegExp {
   let re = '';
   for (let i = 0; i < glob.length; i++) {
     const c = glob[i]!;

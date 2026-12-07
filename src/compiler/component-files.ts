@@ -147,7 +147,7 @@ export function componentFile(cx: Compiler, tag: string): ComponentFile | null {
 }
 
 /** what `componentFile`'s keys for the build's cache say of the libraries: the same tag is another file under others */
-export function librariesKey(cx: Compiler): string {
+function librariesKey(cx: Compiler): string {
   return (cx.librariesKeyText ??= JSON.stringify([cx.opts.components ?? null, (cx.opts.libraries ?? []).map((l) => [l.prefix, l.folder, l.public, l.internal])]));
 }
 
@@ -159,7 +159,7 @@ export function libOfTag(cx: Compiler, tag: string): CompileLibrary | null {
 }
 
 /** the file whose markup an element is (its own origin, or the nearest ancestor's); undefined for markup sinter made */
-export function markupFile(cx: Compiler, el: P5Element): string | undefined {
+function markupFile(cx: Compiler, el: P5Element): string | undefined {
   for (let n: P5Node | P5Parent | null = el; n; n = (n as { parentNode?: P5Parent | null }).parentNode ?? null) {
     const o = cx.origins.get(n as P5Element);
     if (o) return o.file;

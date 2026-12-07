@@ -1,4 +1,4 @@
-export type Severity = 'error' | 'warning';
+type Severity = 'error' | 'warning';
 
 export interface Diagnostic {
   severity: Severity;
@@ -125,7 +125,7 @@ export const CODES = {
 
 export type Code = keyof typeof CODES;
 
-export const DOCS_URL = 'https://github.com/tiaforge/sinter/blob/main/docs/diagnostics.md';
+const DOCS_URL = 'https://github.com/tiaforge/sinter/blob/main/docs/diagnostics.md';
 
 /** Link to a code's section of `docs/diagnostics.md` (GitHub's heading anchor). */
 export function docsUrl(code: string): string {

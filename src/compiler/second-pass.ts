@@ -54,7 +54,7 @@ export function imageContext(cx: Compiler, layout: Layout | null): Parameters<ty
 }
 
 /** the minifier's questions about the page's elements (`minify`) */
-export function minifyHooks(cx: Compiler): Omit<MinifyHooks, 'layout'> {
+function minifyHooks(cx: Compiler): Omit<MinifyHooks, 'layout'> {
   const scoped = new Set([...cx.componentFiles.values()].filter((f) => f?.css).map((f) => f!.file));
   return {
     opaque: (el) => {
@@ -369,7 +369,7 @@ export function expandConstants(cx: Compiler, parent: P5Parent, prefix: string, 
  * the loop is: slot content or a fill (its caller's scope, its marks), where a component's markup starts, in the
  * `<head>`; or rows with nothing to hold what their walk does (no element).
  */
-export function oldRoute(cx: Compiler, key: string, rows: number) {
+function oldRoute(cx: Compiler, key: string, rows: number) {
   const u = cx.opts.unrendered?.get(key);
   // (with rendering off, `SN_RENDER=0` or the audit's compile, every loop takes it: not counted)
   if (renderOn()) renderStat(u?.why ?? 'not rendered', u?.rows ?? rows);
@@ -387,7 +387,7 @@ function renderedHere(cx: Compiler, c: P5Element, r: RenderedRows): string | nul
  * its component where it is (instead of an instance of its shared definition): its markup's uses keyed as the
  * definition's (`Origin.use`), so the first pass's decisions inside it apply.
  */
-export function inlineInstance(cx: Compiler, host: P5Element, name: string): boolean {
+function inlineInstance(cx: Compiler, host: P5Element, name: string): boolean {
   const at = cx.pointCtx.get(host), def = componentFile(cx, name);
   if (!at || !def || def.bad || def.head) return false;
   if (cx.choices.has(host)) {

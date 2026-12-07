@@ -1,7 +1,7 @@
 // The whole attribute and element vocabulary, with one-line descriptions.
 // The compiler, llms.txt and html-custom-data.json are all built from it.
 
-export interface AttrDoc { name: string; value: string; doc: string }
+interface AttrDoc { name: string; value: string; doc: string }
 
 export const ATTRIBUTES: AttrDoc[] = [
   { name: 'state', value: 'object literal', doc: 'declares local reactive state for the element and its subtree' },
