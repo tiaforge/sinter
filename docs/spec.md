@@ -1447,7 +1447,7 @@ The dev build adds checks that need real data: duplicate keys in a response, an 
 ### Stability
 - Attribute names, function names and diagnostic codes are part of the public API.
 - Before 1.0, renames are allowed but listed in the changelog. After 1.0, a deprecated name keeps working with a warning for at least one minor version.
-- IR versions are independent of package versions; the runtime reads every IR version of its major.
+- IR versions are numbered independently of package versions. The runtime reads the one version its own package's compiler writes and refuses any other; older IR versions are not supported.
 
 ## Testing
 Apps rely on sinter as a building block, so v0.1 ships a testing module that is public, stable API under the same rules as the runtime, and sinter itself is tested through it.

@@ -2,8 +2,6 @@
 // expression is an index into the page module's function table.
 import { fixedPaths, numberPaths, pruneWrites, type Entry } from './paths.js';
 
-export const IR_VERSION = 2;
-
 /**
  * A dependency or written path. The compiler's IR holds strings (dot-separated, `*` any segment,
  * `{name}` a scope value, `#` a list's structure, `~` marked rows, `**` everything below); the page
@@ -369,6 +367,10 @@ export interface ApplyDef {
 export interface SignedIn { a: string; t: { s: 'l' | 's'; k: string }; i: string | { to: string; returnUrl?: { allow: string[]; param?: string } }; f?: number }
 
 export interface IR {
+  /**
+   * the IR's version: the one the compiler writes (`finishPage`), `validateIR` checks and the runtime mounts (`mount` refuses any
+   * other; no older version is read). This literal type is its one definition: each of the three is checked against it
+   */
   v: 2;
   /** `data-sn-signed-in`: the page needs a session */
   si?: SignedIn;
