@@ -1,7 +1,7 @@
 // Request priority: a resource that only elements inside `<dialog>`s read is marked `lo` and
 // requested with low priority; its preload link says so too.
 import { expect, test } from 'vitest';
-import { compile, compileParts, type CompileOptions } from '../../src/compiler/index.js';
+import { compileParts, type CompileOptions } from '../../src/compiler/index.js';
 
 const opts = (early = true): CompileOptions => ({ file: '/app/index.html', root: '/app', dev: false, readFile: () => '', moduleSrc: '/page.js', helpers: { module: null, names: [], namespaces: {} }, ...(early ? { prerender: true, early: { module: null } } : {}) });
 const page = (body: string) => `<!doctype html><html><head></head><body data-sn-state="{ sel: null, open: false }">${body}</body></html>`;

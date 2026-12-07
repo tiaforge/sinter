@@ -7,7 +7,7 @@ import { CODES, docsUrl, type Diagnostic } from '../compiler/index.js';
 import { check, findTsc, typeExports } from '../check/index.js';
 import { Connection } from './rpc.js';
 import { existsSync, readdirSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { join, relative } from 'node:path';
 import { componentHtml, componentPaths, findComponents } from '../component-files.js';
 import { inlineScripts } from '../compiler/components.js';
 import { componentKinds } from '../compiler/head.js';

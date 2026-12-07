@@ -4,7 +4,7 @@
 // with their headers and statuses, the rendered markup, each resource's state, history writes and warnings.
 // For coding agents: a page's data and behaviour, checked in one command, without a browser.
 import { existsSync, readFileSync } from 'node:fs';
-import { basename, dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { format } from 'node:util';
 import { formatDiagnostic } from './compiler/index.js';

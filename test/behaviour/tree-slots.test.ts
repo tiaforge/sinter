@@ -3,7 +3,6 @@
 // placements deep inside its expansion, through shared definitions, with the fill compiled in the
 // caller's scope and read through the run-time scope chain.
 import { describe, expect, test } from 'vitest';
-import { compile } from '../../src/compiler/index.js';
 import { render } from '../../src/testing/index.js';
 
 // a generic document tree: blocks and inlines by `type`, links anywhere

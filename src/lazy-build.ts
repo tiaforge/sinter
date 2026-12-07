@@ -4,8 +4,8 @@
 // the build side: reading a module's imports of lazy packages (and refusing uses a stub cannot serve:
 // SN324), rewriting them, the generated modules, and walking the app's imports (helpers, component
 // scripts). The runtime side is `lazy.ts`.
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { existsSync, realpathSync } from 'node:fs';
+import { join, relative, resolve, sep } from 'node:path';
 import { libraryOf, type Library } from './libraries.js';
 import { sinterFile } from './own-files.js';
 import { componentOfFile, readModuleSource } from './component-files.js';

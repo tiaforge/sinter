@@ -5,7 +5,6 @@
 // with no attribute binding carries no URL check). Same order and same failures as the interpreter
 // had: every scope (persisted values applied) before any write; a binding that throws is left to the
 // page module; an element that is missing is skipped.
-import type * as acorn from 'acorn';
 import { parseExpression } from './parse.js';
 import type { EarlyIR, NodeDef } from '../ir.js';
 import { URL_ATTR } from '../runtime/security.js';

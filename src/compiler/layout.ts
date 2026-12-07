@@ -556,13 +556,6 @@ export class Layout {
     return (p as P5Element) ?? null;
   }
 
-  private inTemplate(el: P5Element): boolean {
-    for (let p = el.parentNode as P5Parent | null; p; p = (isEl(p as P5Node) ? (p as P5Element).parentNode : this.hosts.get(p) ?? null) as P5Parent | null) {
-      if (this.hosts.has(p)) return true;
-    }
-    return false;
-  }
-
   /** declarations of `el` per property, matched (or maybe matched), in no particular order */
   private declsOf(el: P5Element): Map<string, Decl[]> {
     let m = this.cascades.get(el);

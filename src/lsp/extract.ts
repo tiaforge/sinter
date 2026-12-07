@@ -12,7 +12,7 @@
 // helper returning an object the handler merges back: `Object.assign(draft, draftChanges(draft))`.
 // sinter handlers have no destructuring and no local variables, so that is the only one-call form.
 import * as acorn from 'acorn';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import type { CheckExpr, CheckUnit } from '../compiler/check-unit.js';
 import type { HelperManifest } from '../compiler/types.js';
 import { ALL_MAGIC, BUILD_NAMES, BUILTIN_HELPERS, GLOBALS, MUTATORS, READ_ONLY, STORE_FNS } from '../compiler/expr.js';

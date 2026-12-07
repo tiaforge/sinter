@@ -2,7 +2,7 @@
 // pages and partials, open buffers, and the diagnostics of each file. Independent of
 // LSP itself, so tests drive it directly.
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { basename, dirname, join, resolve, sep } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import type { CheckUnit } from '../compiler/check-unit.js';
 import { compile, type Diagnostic, type HelperManifest } from '../compiler/index.js';
 import { checkPageOptionsOf, modulesDir, project, VITE_CONFIGS, viteProject, type PageOptions, type Project, type ProjectOptions } from '../project.js';

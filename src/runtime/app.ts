@@ -1,7 +1,7 @@
 // The runtime: mounts a compiled page, owns the store, the scheduler, the
 // renderer, delegated events, actions and resource loading. Written as one
 // closure so private state minifies to short local names.
-import type { ActionDef, Binding, Fn, IR, NodeDef, PathRef, ResourceDef, TemplateDef, UrlTemplate } from '../ir.js';
+import type { ActionDef, Binding, Fn, IR, NodeDef, PathRef, ResourceDef, TemplateDef } from '../ir.js';
 import { decode, level as reachLevel, passes, type Reach } from '../paths.js';
 import { config, SinterError, type Middleware } from './config.js';
 import { envOf, type Env } from './env.js';

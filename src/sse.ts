@@ -2,7 +2,7 @@
 // reconnect with the session probe, reloads after reconnects and steps aside
 // for the back/forward cache. The transport is EventSource unless
 // configure({ transport }) picks another for the stream URL.
-import type { EventDef, SyncDef } from './ir.js';
+import type { EventDef } from './ir.js';
 import { config } from './runtime/config.js';
 import type { App, Feature, ResourceLoader, Transport } from './runtime/app.js';
 import { clean } from './runtime/store.js';

@@ -42,7 +42,7 @@ import { faceName, faceOf, fontDownloader, fontFileDownloader, bundleFonts, defe
 import { componentBase } from './components-build.js';
 import { inlineScriptSource } from './component-files.js';
 import { inlineScriptHtml } from './compiler/components.js';
-import { COMPONENT_NAME, LIBRARY_LAYER } from './compiler/components.js';
+import { LIBRARY_LAYER } from './compiler/components.js';
 import { librariesOf, libraryOf, ownLibrary } from './libraries.js';
 import { LAYERS_SHEET } from './compiler/markup-names.js';
 import { type FoldArg } from './compiler/types.js';
@@ -2640,8 +2640,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         setModule(moduleSrc, out.module, out.map);
         invalidate(moduleSrc);
         invalidate(`${EARLY}${rel}.js`);
-        // dev: the picker first in the head, with every language's whole dictionary; a build adds it after bundling
-        const base = resolved?.base ?? '/', early = out.early != null;
+        const base = resolved?.base ?? '/';
         // dev: the console warns about images shown with too few pixels
         const imageChecked = dev && images ? out.html.replace('</body>', `<script type="module" src="${base}${PREFIX.slice(1)}img-check.js"></script></body>`) : out.html;
         // dev, strict: the runtime's warnings go to the terminal and the overlay

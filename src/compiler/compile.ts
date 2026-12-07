@@ -12,13 +12,13 @@ import { type InlineScript, LIBRARY_LAYER, rootCss, type Member } from './compon
 import type * as acorn from 'acorn';
 import { checkUnitWithParts, type CheckPartRef, type CheckUnit } from './check-unit.js';
 import { type ApiDef } from './apis.js';
-import { type Auth, walk } from './openapi.js';
+import { type Auth } from './openapi.js';
 import { mapFns, templatesOf, type ActionDef, type ApplyDef, type Binding, type EarlyIR, type IR, type NodeDef, type Paginate, type PathRef, type ResourceDef, type SyncDef, type TemplateDef, type UrlTemplate } from '../ir.js';
 import { eachPath } from '../paths.js';
 import { proc } from './proc.js';
 import { isElement, attr, findHead, setAttr, detach, hasBase, type P5Element, type P5Node, type P5Template, type P5Parent } from './dom.js';
 import { basename } from './file-paths.js';
-import { reads, literalLang, type HrefPrefix } from './expr-queries.js';
+import { literalLang, type HrefPrefix } from './expr-queries.js';
 import { namesIn, bodyOf, makeCode, findCode } from './code-text.js';
 import { jsLiteral } from './plain-data.js';
 import { type ConstantWrite } from './first-paint.js';

@@ -20,7 +20,7 @@
 import * as acorn from 'acorn';
 import * as parse5 from 'parse5';
 import type { DefaultTreeAdapterMap } from 'parse5';
-import { mapFns, templatesOf, type Binding, type IR, type NodeDef, type TemplateDef } from '../ir.js';
+import { mapFns, templatesOf, type Binding, type IR, type NodeDef } from '../ir.js';
 import { eachPath } from '../paths.js';
 import type { CompiledParts } from './types.js';
 import { auditText } from './audit.js';

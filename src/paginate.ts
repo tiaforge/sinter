@@ -1,6 +1,5 @@
 // Pagination: keyset, offset and append modes, driven by page() calls. With `model` (paginate) (offset
 // lists), the URL is the single source: page() writes the parameter and the pager follows it.
-import type { Paginate } from './ir.js';
 import type { App, Feature, Pager, ResourceLoader } from './runtime/app.js';
 import { SinterError } from './runtime/config.js';
 import { base, firstParams, pageParams, toPage } from './runtime/pages.js';
