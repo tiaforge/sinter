@@ -22,7 +22,8 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   waits for the package, so it was never in the first frame; when the call's arguments are embedded data and
   constants, the build now gives it a placeholder of its own, and with the result in the page the early script paints
   the let and nothing loads or parses for it. Without a result (no server layer, no worker, a time limit, data that
-  has changed since) the let waits as before. `@tiaforge-ui/sinter/server` runs the helpers itself; `sinter-axum`
+  has changed since) the let waits as before. `@tiaforge-ui/sinter/server` runs the helpers itself, in the server's own thread, on data up to
+  `computeMaxBytes` (128 kB by default; larger data is left to the browser); `sinter-axum`
   (cargo feature `compute`, `.compute(Compute::new())`) and `Sinter.AspNetCore` (`o.Compute = new SinterCompute()`)
   run them in worker processes of Node or Bun, which the server's image then needs. A listed helper that is not in a
   lazy module, or not pure, is `SN351`
