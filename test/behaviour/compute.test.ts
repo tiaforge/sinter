@@ -169,20 +169,17 @@ describe('the early script', () => {
     expect(m.loads).toEqual([]);
   });
 
-  test('an empty placeholder: the early script paints the let as `undefined`, and the page module takes over without writing, then waits as before', async () => {
+  test('an empty placeholder: what reads the let is the page module\'s, as without compute; then it waits as before', async () => {
     const m = lazyMod();
     // without compute, the waiting let is not early: its binding is the page module's
     await firstPaint(PAGE, { lazyHelpers: m.helpers });
+    const without = document.body.innerHTML;
     expect(document.querySelector('p')!.textContent).toBe('');
-    // with compute and no result: early, its let `undefined` (what the page module renders while the module loads)
+    // with compute and no result: the same first paint (the binding throws, and is left to the page module)
     await firstPaint(PAGE, { lazyHelpers: m.helpers, compute: NO_SERVER });
-    expect(document.querySelector('p')!.textContent).toBe('later');
-    const records: MutationRecord[] = [];
-    const o = new MutationObserver((rs) => { records.push(...rs); });
-    const r = await render(PAGE, { lazyHelpers: m.helpers, compute: NO_SERVER, dev: false, firstPaint: { afterEarly: () => { o.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true }); } } });
-    records.push(...o.takeRecords());
-    o.disconnect();
-    expect(records.filter((x) => x.type !== 'attributes' || !/^data-sn/.test(x.attributeName ?? ''))).toEqual([]);
+    expect(document.querySelector('p')!.textContent).toBe('');
+    expect(document.body.innerHTML).toBe(without);
+    const r = await render(PAGE, { lazyHelpers: m.helpers, compute: NO_SERVER, dev: false, firstPaint: true });
     expect(r.root.querySelector('p')!.textContent).toBe('later');
     expect(m.loads).toEqual([1]);
     m.open();

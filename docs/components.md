@@ -490,7 +490,9 @@ export class DocFast extends DocFastComponent {
   what is there instead of building it again (the page module's props come from the same data). It is `false`
   when the early script did not run it: the data was not in the page (a placeholder the server left empty, a
   visitor with a token, whose data the browser requests), a [swap](navigation.md#swaps), which runs no head
-  script, or a renderer that returned `false` or threw (reported).
+  script, or a renderer that returned `false` or threw (reported). It is `false` too when the script loads with a
+  [lazy package](lazy.md#component-scripts) and a prop changed while it was on its way: the instance starts with the
+  props of the moment it arrives, and the root holds what was built from earlier ones.
 - **Small and self-contained.** It is in the page's early file, which blocks the parse: import only what it needs
   to render (the same builder as the script, not the script, its `.html` base class or the runtime). Modules it
   shares with the script are [own copies](first-paint.md#own-copies). A copy of `attrAllowed` there has not seen

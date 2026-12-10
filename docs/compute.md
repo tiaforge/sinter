@@ -59,7 +59,7 @@ The call first looks for its result in the page, by helper and by the key of its
   takes over without writing anything new. The call does not load the lazy package. (Something else may: a script
   of a component library in `lazy` is that package and loads it when its component first renders, [lazy.md](lazy.md#component-scripts).)
 - A miss (an empty or missing placeholder, a result for other arguments) goes on as without `compute`: the early
-  script paints the let as `undefined`, and the page module loads the package and computes the let.
+  script leaves what reads the let to the page module, which loads the package and computes the let.
 
 An empty placeholder is not a failure: it is what a server without compute, a job that timed out or a result that
 could not be written leaves, and the page works as it would have without `compute`. Invalid JSON in a placeholder is

@@ -300,8 +300,8 @@ let with it and the page module takes it over; the parser leaves the early file,
 browser.
 
 An empty placeholder is not a failure. A server without compute, a job that ran out of time, or arguments that have
-changed since leave the let as it is without `compute`: `undefined` in the first frame, then computed once the
-package has loaded. Which calls qualify, and the contract for a server layer: [compute.md](compute.md).
+changed since leave the page as it is without `compute`: what reads the let is not in the first frame, and the
+page module computes it once the package has loaded. Which calls qualify, and the contract for a server layer: [compute.md](compute.md).
 
 ## Requests start early
 
