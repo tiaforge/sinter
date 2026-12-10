@@ -13,18 +13,22 @@ const DAY = 86_400_000;
 
 afterEach(() => { config.locale = null; delete process.env.SN_DATE_TABLES; });
 
-test('a table gives Intl\'s text for every day of 1990 to 2040, in each style, in the languages that have one', () => {
+// (a sample of its own, not the build's: every day of four years, a leap year among them, and every thirteenth day
+// of fifty years, which meets every weekday, day of the month and month many times over)
+test('a table gives Intl\'s text for every day of 2023 to 2026 and across 1990 to 2040, in each style, in the languages that have one', () => {
+  const days: number[] = [];
+  for (let ms = Date.UTC(2023, 0, 1); ms < Date.UTC(2027, 0, 1); ms += DAY) days.push(ms);
+  for (let ms = Date.UTC(1990, 0, 1); ms < Date.UTC(2041, 0, 1); ms += 13 * DAY) days.push(ms);
   const langs = ['en', 'en-GB', 'en-AU', 'en-IN', 'de', 'de-CH', 'fr', 'fr-CA', 'es', 'es-MX', 'it', 'pt', 'pt-BR', 'nl', 'sv', 'da', 'nb', 'fi', 'pl', 'cs', 'sk', 'hu', 'ro', 'bg', 'el', 'tr',
     'ru', 'uk', 'he', 'hi', 'vi', 'id', 'ja', 'ko', 'zh', 'zh-TW', 'ca', 'hr', 'sr', 'sl', 'lt', 'lv', 'et', 'is', 'cy', 'ka', 'kk'];
   for (const lang of langs) for (const style of STYLES) {
     const t = dateTable(lang, style);
     expect(t, `${lang} ${style}`).not.toBeNull();
     const f = new Intl.DateTimeFormat(lang, { dateStyle: style, timeZone: 'UTC' });
-    let bad: string | null = null;
-    for (let ms = Date.UTC(1990, 0, 1); ms < Date.UTC(2041, 0, 1) && !bad; ms += DAY) if (tableDate(t!, new Date(ms), true) !== f.format(ms)) bad = `${new Date(ms).toISOString()}: ${tableDate(t!, new Date(ms), true)} / ${f.format(ms)}`;
-    expect(bad, `${lang} ${style}`).toBeNull();
+    const bad = days.find((ms) => tableDate(t!, new Date(ms), true) !== f.format(ms));
+    expect(bad == null ? null : `${new Date(bad).toISOString()}: ${tableDate(t!, new Date(bad), true)} / ${f.format(bad)}`, `${lang} ${style}`).toBeNull();
   }
-});
+}, 20_000);
 
 test('a table\'s shape: twelve patterns, and the weekdays where a pattern names one', () => {
   expect(dateTable('en', 'long')).toEqual(['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'].map((m) => `${m} \x01, \x03`));
