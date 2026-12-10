@@ -8,6 +8,7 @@
 //   bun sinter-server.mjs <dist> [port] [api origin]       Bun.serve, the same handler
 // both with gzip flushed per chunk (bench/gzip.mjs: the head goes out first)
 //   FETCH=undici node sinter-server.mjs …                    the API through undici.request() instead of fetch (docs/server.md#on-node)
+//   SINTER_COMPUTE=0 node sinter-server.mjs …                without the helpers the server runs (on whenever the build has them)
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { embed } from '../../dist/server.js';
@@ -31,6 +32,7 @@ const sinter = await embed({
   fetch: apiFetch,
   origins: [api],
   timeout: 800,
+  ...(process.env.SINTER_COMPUTE == '0' ? { compute: false } : {}),
   data: {
     // ?author=… on the profile's own tab, ?favorited=… on its favorites
     'profile.html:articles': (r) => {

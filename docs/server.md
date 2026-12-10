@@ -120,6 +120,26 @@ It returns the data: any value (serialized as JSON), a JSON text (`string`), its
 `ArrayBuffer`), or a `Response` (a 2xx JSON one, such as `fetch(…)` or your API's own handler returns).
 `null` or `undefined` leaves the resource to the browser.
 
+## Helpers the server runs
+
+A build with `sinter({ compute: […] })` lists jobs for helpers of a lazy package (a markdown parser, say)
+whose arguments are made of a page's data ([first paint](first-paint.md#helpers-the-server-runs),
+[compute.md](compute.md)). With `dir`, the layer imports the build's `sinter-compute.mjs` at startup and
+runs each job once the data it needs is in, writing the result into its own placeholder, so the browser
+neither loads the package nor runs the helper before the first paint. There is nothing to configure;
+`compute: false` turns it off.
+
+`embed()` rejects at startup when the manifest names a module it can't import.
+
+A job never fails a page. When a resource it needs is left to the browser, it does not run. When the helper
+throws, its arguments or result can't be put in a page, or the result is over `maxBytes`, `onComputeError` is
+called. Either way its placeholder stays empty and the browser computes the result itself, as it does
+without the layer.
+
+The jobs run in the server's own thread, synchronously, with no time limit of their own: a slow helper
+holds that thread for as long as it takes. The page's time limit applies to the data a job needs, as
+before. Jobs of one page parse each resource's data once.
+
 ## Signed-in users
 
 The layer fetches the data before any of the page's JavaScript runs, so the API sees only what the
@@ -154,6 +174,8 @@ another.
 | `cacheControl`: the pages' `Cache-Control` | `private, no-cache` |
 | `fetch`: the fetch for `upstream` and `origins` | the global one |
 | `onError`: a placeholder's data could not be fetched | `console.warn` |
+| `compute`: `false` turns the [helpers the server runs](#helpers-the-server-runs) off; the build's `sinter-compute.mjs` as a module, for runtimes without a file system | with `dir`: imported from there when the build has one; with `manifest` and `read`: none |
+| `onComputeError`: a job had no result, `{ page, fn, reason }`; the browser computes it instead | `console.warn` |
 
 ### On Cloudflare Workers and other runtimes without a file system
 
@@ -172,6 +194,16 @@ export default { fetch: sinter.wrap((req, env, ctx) => app.fetch(req, env, ctx))
 
 Extra arguments (a Worker's `env` and `ctx`) are passed on to the handler, for the page's in-process
 requests too.
+
+The layer can't import the build's helpers module from a directory here: import it as a module too and
+pass it as `compute`. Without it, the jobs aren't run (their placeholders stay empty, and the browser
+computes the results).
+
+```ts
+import * as helpers from '../web/dist/sinter-compute.mjs';
+
+const sinter = await embed<Build>({ manifest, read: (file) => pages[file]!, compute: helpers });
+```
 
 ### On Node
 
@@ -207,7 +239,7 @@ in-process and use neither. Bun's and Deno's `fetch` are native and need nothing
   splits each page at its placeholders (the last thing in the page's `<head>`).
 - **On a GET for a page:** it sends the HTML up to the first placeholder at once, fetches every placeholder's data in
   parallel for this URL, and writes each, with `<` escaped so it can't break out of its `<script>`,
-  then the rest of the page.
+  then the rest of the page. A job's result follows as soon as the data it needs is in.
 - **When a placeholder's data can't be fetched** (an error, a non-2xx or non-JSON response, one over
   `maxBytes`, the time limit, a resolver that throws), the page ends there with the error text in a
   `<body data-sn-failed>`, so its scripts don't start. A resolver that ignores its `signal` doesn't hold
@@ -223,9 +255,9 @@ in-process and use neither. Bun's and Deno's `fetch` are native and need nothing
   Any other path on the domain, the shared assets and your API, is the site's. One server serves every domain.
 - **No data is not a failure:** a resolver's `null`, a skip, or a `when` that doesn't hold leaves the placeholder
   empty, and the browser requests that data itself.
-- **What it never does:** fetch a URL whose host comes from the page's URL, or serve `sinter-embed.json`
-  or `sinter-embed.d.ts` (it answers 404; a static host without the layer would serve them, so don't
-  deploy them there if their resource names are private).
+- **What it never does:** fetch a URL whose host comes from the page's URL, or serve `sinter-embed.json`,
+  `sinter-embed.d.ts`, `sinter-compute.mjs` or `sinter-compute-worker.mjs` (it answers 404; a static host
+  without the layer would serve them, so don't deploy them there if their resource names are private).
 
 ## Performance
 

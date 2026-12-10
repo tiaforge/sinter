@@ -114,7 +114,18 @@ interface Options<B extends BuildTypes> {
   fetch?: typeof fetch;
   /** a placeholder's data could not be fetched; default: a `console.warn` */
   onError?: (failure: { page: string; resource: string; url: string | null; reason: string }) => void;
+  /**
+   * the build's helpers the server runs (`sinter({ compute })`): `false` turns them off; the build's
+   * `sinter-compute.mjs` as a module, for runtimes without a file system (`manifest` and `read`). Default:
+   * with `dir`, imported from there at startup when the build has one; else none
+   */
+  compute?: false | ComputeModule;
+  /** a helper's result could not be put into a page (the browser computes it instead); default: a `console.warn` */
+  onComputeError?: (failure: { page: string; fn: number; reason: string }) => void;
 }
+
+/** The build's `sinter-compute.mjs`: runs job `fn` on the parsed data of the resources it needs, and returns its placeholder's JSON text, or null for none. */
+export interface ComputeModule { compute(fn: number, data: unknown[]): string | null }
 
 /** The layer: answers a request, or wraps a whole app. */
 export interface Embed {
@@ -130,12 +141,15 @@ type Part = string | { url: string };
 type Cond = { url: string; eq?: string; ne?: string } | { not: Cond } | { and: Cond[] } | { or: Cond[] };
 interface Placeholder { id: number; resource: string; src: Part[] | null; when?: true | Cond; query?: Array<[string, string]>; start?: { url: string; key: string; size: number; skip?: true; query: Array<[string, string]> }; headers?: Record<string, string> }
 interface Route { from: string; to: string; status: number; file?: string; choose?: true }
-interface Manifest { version: number; pages: Array<{ file: string; paths: string[]; arrays?: string[]; data: Placeholder[] }>; routes?: Route[]; locales?: { base: string; list: string[]; at?: string; paths?: Record<string, string>; codes?: Record<string, string[]>; domains?: Record<string, string> }; origins?: Record<string, { folder: string; top: string[] }> }
-interface Page { file: string; paths: string[]; arrays?: string[]; parts: Uint8Array[]; placeholders: Placeholder[] }
+interface Job { id: number; fn: number; needs: string[] }
+interface Manifest { version: number; compute?: { module: string; worker?: string }; pages: Array<{ file: string; paths: string[]; arrays?: string[]; data: Placeholder[]; compute?: Job[] }>; routes?: Route[]; locales?: { base: string; list: string[]; at?: string; paths?: Record<string, string>; codes?: Record<string, string[]>; domains?: Record<string, string> }; origins?: Record<string, { folder: string; top: string[] }> }
+/** a page's placeholder: one for a resource's data, or (with `job`) for a helper's result, with its needs as indexes of the page's placeholders */
+type Slot = Placeholder | { id: number; resource?: undefined; job: Job; needs: number[] };
+interface Page { file: string; paths: string[]; arrays?: string[]; parts: Uint8Array[]; placeholders: Slot[]; data: number }
 type Params = Record<string, string | string[]>;
 
 const FILE = 'sinter-embed.json';
-const enc = new TextEncoder();
+const enc = new TextEncoder(), dec = new TextDecoder();
 
 /** As JavaScript evaluates a `when` over `$url`: an absent value is `undefined`, an empty string is falsy. */
 const holds = (c: Cond, p: Params): boolean =>
@@ -170,20 +184,39 @@ export function describedUrl(s: Placeholder, p: Params): string | null {
   return query?.length ? withParams(url, Object.fromEntries(query)) : url;
 }
 
-/** Cuts the page at each placeholder, in document order; one that is missing or not empty means the HTML and the manifest are from different builds. */
-function split(file: string, html: string, placeholders: Placeholder[]): Pick<Page, 'parts' | 'placeholders'> {
-  const at = placeholders.map((s) => {
+/**
+ * Cuts the page at each placeholder, in document order; one that is missing or not empty means the HTML and
+ * the manifest are from different builds. `jobs`: the helpers' placeholders to fill too (none when no
+ * module runs them: theirs then stay empty, as in the file)
+ */
+function split(file: string, html: string, data: Placeholder[], jobs: Job[] = []): Pick<Page, 'parts' | 'placeholders' | 'data'> {
+  const slots: Array<Placeholder | Job> = jobs.length ? [...data, ...jobs] : data;
+  const at = slots.map((s) => {
+    const what = 'fn' in s ? `helper job ${s.fn}` : `\`${s.resource}\``;
     const open = `<script type="application/json" data-sn="${s.id}">`, i = html.indexOf(open);
-    if (i < 0) throw Error(`sinter: ${file}: no placeholder for \`${s.resource}\` (data-sn="${s.id}"): the page and sinter-embed.json are from different builds`);
+    if (i < 0) throw Error(`sinter: ${file}: no placeholder for ${what} (data-sn="${s.id}"): the page and sinter-embed.json are from different builds`);
     const j = i + open.length;
-    if (!html.startsWith('</script>', j)) throw Error(`sinter: ${file}: the placeholder for \`${s.resource}\` is not empty`);
+    if (!html.startsWith('</script>', j)) throw Error(`sinter: ${file}: the placeholder for ${what} is not empty`);
     return { i, j, s };
   }).sort((a, b) => a.i - b.i);
   const parts: Uint8Array[] = [];
   let from = 0;
   for (const { j } of at) { parts.push(enc.encode(html.slice(from, j))); from = j; }
   parts.push(enc.encode(html.slice(from)));
-  return { parts, placeholders: at.map((x) => x.s) };
+  if (!jobs.length) return { parts, placeholders: at.map((x) => x.s as Placeholder), data: data.length };
+  // a job's needs: the placeholders of its resources, in its order
+  const where = new Map<string, number>();
+  at.forEach((x, k) => { if (!('fn' in x.s)) where.set(x.s.resource, k); });
+  const placeholders = at.map(({ s }): Slot => {
+    if (!('fn' in s)) return s;
+    const needs = s.needs.map((r) => {
+      const k = where.get(r);
+      if (k == null) throw Error(`sinter: ${file}: helper job ${s.fn} needs \`${r}\`, which the page has no placeholder for: the page and sinter-embed.json are from different builds`);
+      return k;
+    });
+    return { id: s.id, job: s, needs };
+  });
+  return { parts, placeholders, data: data.length };
 }
 
 /** Every `<` as a JSON unicode escape, so the data cannot close its `<script>` (or open a comment): the same JSON, since in valid JSON `<` is only ever inside a string. */
@@ -284,7 +317,21 @@ export async function embed<B extends BuildTypes = BuildTypes>(options: EmbedOpt
   }
   if (problems.length) throw Error(`sinter: ${problems.length} placeholder(s) have no source:\n  ${problems.join('\n  ')}`);
 
-  const pages: Page[] = await Promise.all(m.pages.map(async (p) => ({ file: p.file, paths: p.paths, ...(p.arrays ? { arrays: p.arrays } : {}), ...split(p.file, text(await read(p.file)), p.data) })));
+  // the helpers the server runs: the module given, else the build's from `dir`; without one, their placeholders stay empty
+  let helpers: ComputeModule | null = null;
+  if (o.compute) helpers = o.compute;
+  else if (o.compute == null && dir != null && m.compute?.module) {
+    const file = m.compute.module;
+    const url = dir instanceof URL ? new URL(file, dir) : (await import('node:url')).pathToFileURL((await import('node:path')).resolve(dir, file));
+    try {
+      helpers = await import(/* @vite-ignore */ url.href);
+    } catch (e) {
+      throw Error(`sinter: ${url.href}: the build's helpers module could not be imported: ${(e as Error)?.message ?? e} (build and layer from the same build; \`compute: false\` serves the pages without it)`);
+    }
+  }
+  if (helpers && typeof helpers.compute != 'function') throw Error('sinter: `compute`: not the build\'s sinter-compute.mjs (it exports no `compute` function)');
+
+  const pages: Page[] = await Promise.all(m.pages.map(async (p) => ({ file: p.file, paths: p.paths, ...(p.arrays ? { arrays: p.arrays } : {}), ...split(p.file, text(await read(p.file)), p.data, helpers ? p.compute : undefined) })));
   const routes = m.routes ?? [];
   const locales = m.locales && { ...m.locales, at: m.locales.at ?? '/' };
   // tenants on their own domains (docs/static-pages.md#a-site-per-tenant-axes): a request on one whose first segment is
@@ -297,6 +344,7 @@ export async function embed<B extends BuildTypes = BuildTypes>(options: EmbedOpt
   const streamTail = enc.encode('</script>' + tail), errorDoc = enc.encode('<!DOCTYPE html><html><head><meta charset="utf-8">' + tail);
   const fetchFn = o.fetch ?? fetch;
   const onError = o.onError ?? ((f) => console.warn(`sinter: ${f.page}: \`${f.resource}\`: ${f.url ?? ''} ${f.reason}; the page ends with the error text`));
+  const onComputeError = o.onComputeError ?? ((f) => console.warn(`sinter: ${f.page}: helper job ${f.fn}: ${f.reason}; the browser computes it instead`));
 
   // the page for a path: the first, in the manifest's order, with a path that matches
   const pageRules = pages.flatMap((p, i) => p.paths.map((pattern) => ({ pattern, exact: false, i })));
@@ -376,6 +424,36 @@ export async function embed<B extends BuildTypes = BuildTypes>(options: EmbedOpt
     return 502;
   }
 
+  /**
+   * a helper's result, once the data it needs is in: its placeholder's JSON, or null (the browser computes
+   * it). Never a failure: a page whose data failed ends at that data. `parsed`: the page's data as values,
+   * each parsed once for all of the page's jobs
+   */
+  async function run(page: string, job: Job, needs: number[], fills: Array<Promise<Fill>>, parsed: unknown[]): Promise<Fill> {
+    const got = await Promise.all(needs.map((k) => fills[k]!));
+    const result = ((): string | Uint8Array | null => {
+      const data: unknown[] = [];
+      for (let n = 0; n < needs.length; n++) {
+        const f = got[n]!, k = needs[n]!;
+        // its data failed (the page ends there), or is left to the browser (a skip, a `when` that does not hold): nothing to report
+        if (typeof f == 'number' || f == null) return null;
+        if (!(k in parsed)) {
+          try { parsed[k] = JSON.parse(dec.decode(f)); } catch (e) { return `\`${job.needs[n]}\` is not JSON (${(e as Error).message})`; }
+        }
+        data.push(parsed[k]);
+      }
+      let out: unknown;
+      try { out = helpers!.compute(job.fn, data); } catch (e) { return `threw ${(e as Error)?.message ?? e}`; }
+      if (out == null) return 'no result (its arguments have no key, or its result is not JSON)';
+      if (typeof out != 'string') return 'the module returned no text';
+      const bytes = enc.encode(out);
+      return bytes.length > maxBytes ? `its result is over ${maxBytes} bytes` : escape(bytes);
+    })();
+    if (result == null || result instanceof Uint8Array) return result;
+    onComputeError({ page, fn: job.fn, reason: result });
+    return null;
+  }
+
   const pageHeaders = { 'content-type': 'text/html; charset=utf-8', 'cache-control': cacheControl };
 
   /** a page with its data: every placeholder fetched in parallel, the page streamed or sent whole */
@@ -392,14 +470,22 @@ export async function embed<B extends BuildTypes = BuildTypes>(options: EmbedOpt
     const left = () => stop.abort(LEFT);
     if (visitor?.aborted) stop.abort(LEFT);
     else visitor?.addEventListener('abort', left, { once: true });
-    let pending = page.placeholders.length;
+    let pending = page.data;
     // the time limit, for every placeholder together: a resolver that ignores its signal does not hold the page
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<Fill>((ok) => { timer = setTimeout(() => { stop.abort(LATE); ok(504); }, timeout); });
     // each placeholder's fill, and whether it is in yet (a promise cannot be asked)
     const got: Fill[] = new Array(page.placeholders.length), has: boolean[] = new Array(page.placeholders.length).fill(false);
     const fills = page.placeholders.map((s, k) =>
-      Promise.race([fill({ page: page.file, resource: s.resource, url: describedUrl(s, params), params, request, signal }, api, rest, s.headers).then((f) => { pending--; got[k] = f; has[k] = true; return f; }), late]));
+      s.resource == null ? (null as unknown as Promise<Fill>)
+        : Promise.race([fill({ page: page.file, resource: s.resource, url: describedUrl(s, params), params, request, signal }, api, rest, s.headers).then((f) => { pending--; got[k] = f; has[k] = true; return f; }), late]));
+    // the helpers' results, each as soon as the data it needs is in (the page's time limit applies to that data)
+    if (page.data < fills.length) {
+      const parsed: unknown[] = [];
+      page.placeholders.forEach((s, k) => {
+        if (s.resource == null) fills[k] = run(page.file, s.job, s.needs, fills, parsed).then((f) => { got[k] = f; has[k] = true; return f; });
+      });
+    }
     // the page is out (or ended early): stop whatever is still fetching
     const done = () => {
       clearTimeout(timer);
@@ -464,8 +550,8 @@ export async function embed<B extends BuildTypes = BuildTypes>(options: EmbedOpt
       request = new Request(url, request);
     }
     const path = url.pathname;
-    // the manifest and its types describe the app's requests; they are not pages
-    if (path == '/' + FILE || path == '/sinter-embed.d.ts') return new Response(null, { status: 404 });
+    // the manifest and its types describe the app's requests, the helpers' modules are the server's; they are not pages
+    if (path == '/' + FILE || path == '/sinter-embed.d.ts' || path == '/sinter-compute.mjs' || path == '/sinter-compute-worker.mjs') return new Response(null, { status: 404 });
     const route = routeOf(path);
     // an unprefixed URL of a site with languages: to the visitor's, temporary, as it differs per visitor
     if (locales && route?.choose) {

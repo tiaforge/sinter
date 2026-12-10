@@ -29,6 +29,12 @@ export async function typed() {
   // @ts-expect-error no data at all
   await embed<Build>({ dir: 'dist' });
 
+  // the helpers the server runs: off, or the module (as `import * as helpers from '…/sinter-compute.mjs'` gives it)
+  await embed<Build>({ dir: 'dist', data: { articles: 'skip' }, compute: false, onComputeError: (f) => void [f.page, f.fn, f.reason] });
+  await embed<Build>({ manifest: {}, read: () => '', data: { articles: 'skip' }, compute: { compute: (fn, data) => (data.length ? String(fn) : null) } });
+  // @ts-expect-error `true` is not an option: with `dir` it is on whenever the build has a module
+  await embed<Build>({ dir: 'dist', data: { articles: 'skip' }, compute: true });
+
   // without the build's types: any names (the startup check still applies)
   await embed({ dir: 'dist', data: { anything: 'skip' } });
 }
