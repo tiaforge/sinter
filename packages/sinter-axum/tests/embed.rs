@@ -704,7 +704,13 @@ async fn a_build_with_jobs_is_served_without_running_them() {
                 r#"{HEAD}<script type="application/json" data-sn="0">{{"article":{{"slug":"x"}}}}</script><script type="application/json" data-sn="1"></script></head><body></body></html>"#
             )
         );
-        for path in ["/sinter-compute.mjs", "/sinter-compute-worker.mjs", "/sinter%2Dcompute.mjs", "//sinter-compute.mjs", "/./Sinter-Compute-Worker.mjs"] {
+        for path in [
+            "/sinter-compute.mjs",
+            "/sinter-compute-worker.mjs",
+            "/sinter%2Dcompute.mjs",
+            "//sinter-compute.mjs",
+            "/./Sinter-Compute-Worker.mjs",
+        ] {
             assert_eq!(text(a.clone(), get_(path)).await.0, StatusCode::NOT_FOUND, "{path}");
         }
         assert_eq!(text(a.clone(), get_("/docs/sinter-compute.mjs")).await.2, "static file");

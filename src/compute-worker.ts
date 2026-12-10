@@ -9,10 +9,12 @@ export const COMPUTE_WORKER = `// Written by sinter's build next to sinter-compu
 // Requests are answered in order, one at a time. It ends when its input ends. Nothing else is written to its output.
 import process from 'node:process';
 import { Buffer } from 'node:buffer';
+import { Console } from 'node:console';
 import { compute } from './sinter-compute.mjs';
 
-// a helper's console.log must not corrupt the frames
-console.log = console.info = console.debug = console.error;
+// a helper's console.log (or dir, table, trace…) must not corrupt the frames: all of the console writes to stderr
+const toErr = new Console({ stdout: process.stderr, stderr: process.stderr });
+for (const k of Object.keys(console)) if (typeof console[k] === 'function' && typeof toErr[k] === 'function') console[k] = toErr[k].bind(toErr);
 
 // what a helper threw, as text; never throws itself (it may have thrown anything: a Symbol, an object without a prototype)
 const why = (e) => {

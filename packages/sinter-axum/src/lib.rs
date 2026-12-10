@@ -556,9 +556,7 @@ where
         // the manifest and its types describe the app's requests, the compute files run on the server; none is a page.
         // Matched as a file server would resolve the path (decoded, `//` and `.` dropped, and any letter case, for a
         // file system that ignores it), not as the request spells it
-        if read
-            && normal_path(req.uri().path()).is_some_and(|p| self.embed.0.hidden.iter().any(|h| h.eq_ignore_ascii_case(&p)))
-        {
+        if read && normal_path(req.uri().path()).is_some_and(|p| self.embed.0.hidden.iter().any(|h| h.eq_ignore_ascii_case(&p))) {
             return async { Ok(Response::builder().status(StatusCode::NOT_FOUND).body(Body::empty()).unwrap()) }.boxed();
         }
         // an unprefixed URL of a site with languages: to the visitor's (the `locale` cookie the pages set, else

@@ -160,9 +160,9 @@ internal sealed class ComputePool : IDisposable
 
     /// <summary>
     /// A job's placeholder: once its resources have data, its result from the cache or a worker, within the
-    /// time limit. Never fails: no result is <see cref="Fill.Browser"/>, and the hook is called.
+    /// time limit. Never fails: no result is <see cref="Fill.Browser"/>, and the hook is called. <c>deadline</c> is
+    /// cancelled when the page's own time limit has passed with the visitor still there (<c>ct</c> is then too).
     /// </summary>
-    /// <param name="deadline">Cancelled when the page's own time limit has passed (and the visitor is still there).</param>
     public async Task<Fill> RunAsync(string page, ManifestJob job, int[] needs, Task<Fill>[] data, CancellationToken ct, CancellationToken deadline)
     {
         byte[]? rented = null;
@@ -534,15 +534,18 @@ internal sealed class WorkerRun
     }
 }
 
-/// <summary>Results by their exact input (<c>fn</c> and the resources' bytes), least recently used evicted, bounded by inputs and results together.</summary>
+/// <summary>Results by their exact input (<c>fn</c> and the resources' bytes), least recently used evicted, bounded by inputs and results together (and a fixed cost per entry).</summary>
 internal sealed class ComputeCache(long max)
 {
     private readonly Dictionary<Key, LinkedListNode<Entry>> _map = new();
     private readonly LinkedList<Entry> _lru = new();
     private long _size;
 
+    /// <summary>What an entry costs besides its bytes (its node, record, arrays' headers, the map's slot), roughly: tiny entries are not free.</summary>
+    public const int Overhead = 128;
+
     public long Max { get; } = max;
-    /// <summary>Inputs and results kept, in bytes.</summary>
+    /// <summary>Inputs and results kept, in bytes, with <see cref="Overhead"/> for each.</summary>
     internal long Size { get { lock (_lru) return _size; } }
     internal int Count { get { lock (_lru) return _map.Count; } }
 
@@ -586,7 +589,7 @@ internal sealed class ComputeCache(long max)
     /// <summary>Keeps a result; <paramref name="a"/> is the cache's from now on.</summary>
     public void Add(byte[] a, int offset, int length, byte[] value)
     {
-        long size = length + value.Length;
+        long size = Overhead + length + value.Length;
         if (size > Max) return;
         var k = Key.Of(a, offset, length);
         lock (_lru)
@@ -596,7 +599,7 @@ internal sealed class ComputeCache(long max)
             {
                 _lru.RemoveLast();
                 _map.Remove(last.Value.Key);
-                _size -= last.Value.Key.Length + last.Value.Value.Length;
+                _size -= Overhead + last.Value.Key.Length + last.Value.Value.Length;
             }
             _map[k] = _lru.AddFirst(new Entry(k, value));
             _size += size;
