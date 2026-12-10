@@ -296,6 +296,77 @@ async fn unstreamed_the_page_is_one_piece_and_a_failure_is_its_status() {
     assert_eq!(text(app(slow), get_("/")).await.0, StatusCode::GATEWAY_TIMEOUT);
 }
 
+/// a response's body, decompressed if it is gzip
+async fn gunzip(res: axum::response::Response) -> (StatusCode, HeaderMap, Vec<Bytes>, String) {
+    use std::io::Read;
+    let (p, mut body) = res.into_parts();
+    let mut frames = Vec::new();
+    while let Some(f) = body.frame().await {
+        frames.push(f.unwrap().into_data().unwrap());
+    }
+    let all = frames.concat();
+    let text = if p.headers.get(header::CONTENT_ENCODING).is_some_and(|v| v == "gzip") {
+        let mut out = String::new();
+        flate2::read::GzDecoder::new(&all[..]).read_to_string(&mut out).unwrap();
+        out
+    } else {
+        String::from_utf8(all).unwrap()
+    };
+    (p.status, p.headers, frames, text)
+}
+
+fn gzip_get(uri: &str, accept: &str) -> Request<Body> {
+    Request::get(uri).header(header::ACCEPT_ENCODING, accept).body(Body::empty()).unwrap()
+}
+
+#[tokio::test]
+async fn gzip_sends_the_same_pages_compressed_and_streamed() {
+    let plain = app(Embed::from_dir(app_build()).api(api()).skip("feed").build().unwrap());
+    let gz = app(Embed::from_dir(app_build()).api(api()).skip("feed").gzip(true).build().unwrap());
+    // a page, and one whose second placeholder fails (the comments answer 500): the error text, compressed
+    for uri in ["/?tag=rust", "/article/x"] {
+        let (_, _, want) = text(plain.clone(), get_(uri)).await;
+        let (status, h, frames, got) = gunzip(gz.clone().oneshot(gzip_get(uri, "gzip, deflate, br")).await.unwrap()).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(h[header::CONTENT_ENCODING], "gzip");
+        assert_eq!(h[header::VARY], "Accept-Encoding");
+        assert_eq!(got, want, "{uri}");
+        // streamed: the head's first part, then the rest as the data comes in
+        assert!(frames.len() >= 2, "{uri}: {} frame(s)", frames.len());
+    }
+    // a request that does not accept gzip: the page as without the option
+    for accept in ["identity", "gzip;q=0", "br"] {
+        let (_, h, _, got) = gunzip(gz.clone().oneshot(gzip_get("/?tag=rust", accept)).await.unwrap()).await;
+        assert!(h.get(header::CONTENT_ENCODING).is_none(), "{accept}");
+        assert_eq!(h[header::VARY], "Accept-Encoding");
+        assert_eq!(got, text(plain.clone(), get_("/?tag=rust")).await.2);
+    }
+    let (_, h, _, _) = gunzip(gz.clone().oneshot(get_("/")).await.unwrap()).await;
+    assert!(h.get(header::CONTENT_ENCODING).is_none());
+    // HEAD: the headers a GET would have
+    let res = gz.oneshot(Request::head("/").header(header::ACCEPT_ENCODING, "gzip").body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(res.headers()[header::CONTENT_ENCODING], "gzip");
+    // without the option: no Vary
+    let res = plain.oneshot(gzip_get("/", "gzip")).await.unwrap();
+    assert!(res.headers().get(header::CONTENT_ENCODING).is_none() && res.headers().get(header::VARY).is_none());
+}
+
+#[tokio::test]
+async fn gzip_unstreamed_is_one_piece_and_a_failure_is_not_compressed() {
+    let embed = |gzip| Embed::from_dir(app_build()).api(api()).skip("feed").stream(false).gzip(gzip).build().unwrap();
+    let (plain, gz) = (app(embed(false)), app(embed(true)));
+    let (_, _, want) = text(plain.clone(), get_("/?tag=a")).await;
+    let (status, h, frames, got) = gunzip(gz.clone().oneshot(gzip_get("/?tag=a", "gzip")).await.unwrap()).await;
+    assert_eq!((status, &h[header::CONTENT_ENCODING]), (StatusCode::OK, &"gzip".parse().unwrap()));
+    assert_eq!(frames.len(), 1);
+    assert_eq!(got, want);
+    // a 502 with the error page, as it is
+    let (status, h, _, got) = gunzip(gz.oneshot(gzip_get("/article/x", "gzip")).await.unwrap()).await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    assert!(h.get(header::CONTENT_ENCODING).is_none());
+    assert_eq!(got, text(plain, get_("/article/x")).await.2);
+}
+
 #[tokio::test]
 async fn a_failure_redirects_to_the_error_page_when_there_is_one() {
     let embed = Embed::from_dir(app_build())

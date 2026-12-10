@@ -43,6 +43,8 @@ For each page request, the layer calls your router in-process, passing on the re
 
 `CompressionLayer` compresses with `flate2`, whose default backend is miniz_oxide. With zlib-ng (`flate2 = { version = "1", features = ["zlib-ng"] }` in your dependencies, which needs CMake to build), the same gzip took half the CPU per page in the [measurements](https://github.com/tiaforge/sinter/blob/main/docs/first-paint-comparison.md#with-the-api-in-the-same-app).
 
+With `.gzip(true)`, the layer compresses the pages itself, at a fraction of the CPU (see [Compression](#compression)); `CompressionLayer` then still compresses everything else.
+
 The page is sent head first, before the data is in, so its status is `200` from the start. If the data then can't be fetched, the rest of the page isn't sent: the response ends with an error text, or a redirect to your error page (see [What the layer does](#what-the-layer-does)).
 
 ## The compile-time check
@@ -129,6 +131,7 @@ Pages are sent with `Cache-Control: private, no-cache`, so a shared cache never 
 | `.forward([headers])`: the page request's headers passed on to `.api` and `.upstream` | `Cookie`, `Authorization`, `Accept-Language` |
 | `.max_bytes(n)`: the largest response put into a page | 2 MiB |
 | `.stream(false)`: send each page in one piece instead of head first; a failure is then a real `502` (`504` on the time limit) | head first |
+| `.gzip(true)`: gzip the pages in the layer, for requests that accept gzip: each page's HTML is compressed once at `build()`, only the data per request ([below](#compression)) | off |
 | `.error_text(text)`: sent instead of the rest of a page whose data failed | `Error, please retry later.` |
 | `.error_redirect(url)`: where the browser goes then (a `meta` refresh and `location.replace`); serve that page with an error status | none |
 | `.cache_control(value)`: the pages' `Cache-Control` header | `private, no-cache` |
@@ -146,6 +149,15 @@ Pages are sent with `Cache-Control: private, no-cache`, so a shared cache never 
 - **The site's URLs:** it follows the same rules as the build's `_redirects`, which it reads from the manifest: a permanent redirect from a page's old file URL (`/about.html` to `/about/`, with the query), and a path a page declares in `data-sn-path` (`/article/hello`) answered from that page's file, with its data written in, or passed to the inner service as that file. So the app needs no routes of its own for its pages ([page URLs](../../docs/static-pages.md#page-urls)).
 - **No data is not a failure:** a resolver's `None`, a `skip`, or a `when` that doesn't hold leaves the placeholder empty, and the browser requests that data itself.
 - **What it never does:** fetch a URL whose host comes from the page's URL, or serve `sinter-embed.json` (it answers 404).
+
+## Compression
+
+A page is mostly the same HTML on every request; only the data in its placeholders changes. With `.gzip(true)`, `build()` compresses each page's HTML between its placeholders once, and a request compresses only its data, between those stored pieces. The page is still streamed: the head's first part goes out at once, compressed, and the rest as the data comes in.
+
+- On the RealWorld example (one core, gzip, the API on another core), it served 1.6x (home) to 2.2x (article) the pages per second of `CompressionLayer`'s gzip of the whole page.
+- The response is about 7% larger: the stored pieces cannot refer back to the HTML before them.
+- It answers gzip only, to requests whose `Accept-Encoding` accepts it (a weight above zero); a browser that would also take Brotli or Zstandard gets gzip. Other requests get the page uncompressed, for `CompressionLayer` to encode, and every page response carries `Vary: Accept-Encoding`.
+- A failure without streaming (`.stream(false)`) is sent uncompressed, with its status.
 
 ## What the browser receives
 
