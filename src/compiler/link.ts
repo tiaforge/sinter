@@ -78,6 +78,7 @@ export const LINK_FIELDS: Record<string, { kinds: string[]; how: 'table' | 'weak
   choiceDiags: { kinds: ['WeakMap'], how: 'weak' },
   choices: { kinds: ['WeakMap'], how: 'weak' },
   codeAt: { kinds: ['Map'], how: 'table' },
+  computeJobs: { kinds: ['Array'], how: 'table' },
   componentFiles: { kinds: ['Map'], how: 'table' },
   constants: { kinds: ['Map'], how: 'table' },
   constantSites: { kinds: ['Set'], how: 'table' },
@@ -536,7 +537,7 @@ class LoggedWeak {
  */
 const BUILD_OPTIONS = new Set(['root', 'dev', 'sourcemap', 'helpers', 'actions', 'config', 'readFile', 'listFiles', 'globCache', 'templates', 'definitions', 'componentCache', 'collections',
   'collectionsError', 'prefetch', 'openapi', 'apis', 'complexity', 'expansionLimit', 'componentNames', 'libraries', 'lazy', 'lazyScript', 'lazyModule',
-  'helperValues', 'helperFold', 'helperWrites', 'foldLog', 'prerender', 'changesRequests', 'observe', 'headMark', 'embed', 'componentCss', 'base', 'file', 'decided', 'unrolled', 'constants', 'frozen', 'overLimit', 'rendered']);
+  'helperValues', 'helperFold', 'helperWrites', 'foldLog', 'prerender', 'changesRequests', 'observe', 'headMark', 'embed', 'compute', 'componentCss', 'base', 'file', 'decided', 'unrolled', 'constants', 'frozen', 'overLimit', 'rendered']);
 
 /**
  * A top-level definition compiled as a unit (`unitChild`) and recorded as it compiles. Its writes are applied to the page,

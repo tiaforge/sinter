@@ -187,7 +187,7 @@ export function condOf(code: string): EmbedCond | null {
   return walk(fn.body);
 }
 /** the names the build-time evaluator's scope answers (`prerender`'s `scope`), besides a state `$s<n>` */
-const SCOPE_NAMES = new Set(['$r', '$meta', '$w', '$build', '$z']);
+const SCOPE_NAMES = new Set(['$r', '$meta', '$w', '$build', '$z', '$q']);
 /** a compiled expression whose first step is a read of a name off its scope (`($) => ($.name…`) */
 const FIRST_READ = /^\(\$\) => \(\$\.([A-Za-z_$][\w$]*)/;
 /**

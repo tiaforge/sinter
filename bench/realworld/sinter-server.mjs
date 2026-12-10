@@ -8,6 +8,7 @@
 //   bun sinter-server.mjs <dist> [port] [api origin]       Bun.serve, the same handler
 // both with gzip flushed per chunk (bench/gzip.mjs: the head goes out first)
 //   FETCH=undici node sinter-server.mjs …                    the API through undici.request() instead of fetch (docs/server.md#on-node)
+//   SINTER_COMPUTE=0 node sinter-server.mjs …                without the helpers the server runs (on whenever the build has them)
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { embed } from '../../dist/server.js';
@@ -31,6 +32,7 @@ const sinter = await embed({
   fetch: apiFetch,
   origins: [api],
   timeout: 800,
+  ...(process.env.SINTER_COMPUTE == '0' ? { compute: false } : {}),
   data: {
     // ?author=… on the profile's own tab, ?favorited=… on its favorites
     'profile.html:articles': (r) => {
@@ -45,9 +47,14 @@ const sinter = await embed({
 
 // the build's other files: hashed assets cached for good, everything else revalidated
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2' };
+// the server's files, never the site's: the layer answers 404 for them on a GET or HEAD, and other methods reach this
+const hidden = new Set(['sinter-embed.json', 'sinter-embed.d.ts', 'sinter-compute.mjs', 'sinter-compute-worker.mjs']);
 async function files(req) {
-  let path = normalize(decodeURIComponent(new URL(req.url).pathname));
+  if (req.method != 'GET' && req.method != 'HEAD') return new Response(null, { status: 405 });
+  let path;
+  try { path = normalize(decodeURIComponent(new URL(req.url).pathname)); } catch { return new Response(null, { status: 400 }); }
   if (path.includes('..')) return new Response(null, { status: 400 });
+  if (hidden.has(path.replace(/\\/g, '/').replace(/\/+$/, '').split('/').pop().replace(/[. ]+$/, '').toLowerCase())) return new Response(null, { status: 404 });
   let file = join(dir, path);
   try { if ((await stat(file)).isDirectory()) file = join(file, 'index.html'); } catch { return new Response(null, { status: 404 }); }
   try {

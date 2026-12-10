@@ -78,6 +78,7 @@
     "./runtime/early": "./dist/early.js",
     "./runtime/nested": "./dist/nested.js",
     "./runtime/lets": "./dist/lets.js",
+    "./runtime/computed": "./dist/computed.js",
     "./runtime/dev": "./dist/dev.js",
     "./runtime/components": "./dist/components.js"
   },

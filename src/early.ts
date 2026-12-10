@@ -12,6 +12,7 @@ import type { Env } from './runtime/env.js';
 import { meeting, prefetched, setPrefetched, type EarlyApi, type Prefetched } from './runtime/handoff.js';
 import { schemesOf, STYLE_BAD, urlAllowed } from './runtime/security.js';
 import { readUrl } from './runtime/url.js';
+import { results, type ComputeSlots } from './compute-key.js';
 import type { lists } from './runtime/lists.js';
 
 export { lists } from './runtime/lists.js';
@@ -249,6 +250,27 @@ function embedded(emb: NonNullable<EarlyIR['emb']>): any {
       return got.get(name as string);
     },
   });
+}
+
+/**
+ * Helpers the server runs (`sinter({ compute })`, docs/compute.md), on a page whose early bindings call one: the
+ * waiting let's wrapper and its call (the page module's `$w` and `$q`, compiler/early-parts.ts writes them `$cw` and
+ * `$cq`), over the results the server wrote into the page. A hit is the value the page module finds there too. A miss
+ * (no result, a result for other arguments, a placeholder the parser has not reached) has no loader here: it throws,
+ * so what reads the let is the page module's, as it is without compute. (Painting the let `undefined` instead would
+ * let a component's early renderer fill its root for no data, which its script then kept once the let had a value.)
+ * Bundled into the early files of those pages only (vite.ts `PAGE_OWN`).
+ */
+export function cz(slots: ComputeSlots): [(f: () => unknown) => unknown, (i: number, name: string, a: () => unknown[]) => unknown] {
+  const r = results(slots, (id) => {
+    const el = document.querySelector(`head > script[data-sn="${id}"]`);
+    if (!el) throw Error('sinter: not available early');
+    return el.textContent;
+  }, () => {});
+  return [
+    (f) => f(),
+    (i, name, a) => { const h = r.has(i, name) && r.hit(i, name, a()); if (h) return h.v; throw Error('sinter: not available early'); },
+  ];
 }
 
 /** The base scope: what is not available before data throws, and the binding (or request) is left to the page module. */

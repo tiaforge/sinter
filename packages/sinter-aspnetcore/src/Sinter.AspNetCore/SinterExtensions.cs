@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Sinter.AspNetCore;
@@ -60,6 +61,12 @@ namespace Microsoft.AspNetCore.Builder
             var engine = app.ApplicationServices.GetService<SinterEngine>()
                 ?? throw new InvalidOperationException("Sinter.AspNetCore: call builder.Services.AddSinter(…) before app.UseSinter()");
             engine.Api ??= new InProcessApi(app, engine.Options.ApiMiddleware);
+            // the compute workers run with the app: started now, stopped when it stops (and when the engine is disposed)
+            if (engine.Compute is not null)
+            {
+                engine.Start();
+                app.ApplicationServices.GetService<IHostApplicationLifetime>()?.ApplicationStopping.Register(static e => ((SinterEngine)e!).Dispose(), engine);
+            }
             return app.Use(next => new SinterMiddleware(next, engine).InvokeAsync);
         }
     }

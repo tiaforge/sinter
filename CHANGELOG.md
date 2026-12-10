@@ -15,6 +15,20 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ## Unreleased
 
+### Added
+
+- `sinter({ compute: ['md.parse'] })`, with `embed: true`: a server layer runs the listed helpers and writes their
+  results into the page. A `data-sn-let` or a prop that calls a helper of a [lazy package](docs/lazy.md#helpers-that-wait)
+  waits for the package, so it was never in the first frame; when the call's arguments are embedded data and
+  constants, the build now gives it a placeholder of its own, and with the result in the page the early script paints
+  the let and nothing loads or parses for it. Without a result (no server layer, no worker, a time limit, data that
+  has changed since) the let waits as before. `@tiaforge-ui/sinter/server` runs the helpers itself, in the server's own thread, on data up to
+  `computeMaxBytes` (128 kB by default; larger data is left to the browser); `sinter-axum`
+  (cargo feature `compute`, `.compute(Compute::new())`) and `Sinter.AspNetCore` (`o.Compute = new SinterCompute()`)
+  run them in worker processes of Node or Bun, which the server's image then needs. A listed helper that is not in a
+  lazy module, or not pure, is `SN351`
+  ([first paint](docs/first-paint.md#helpers-the-server-runs), [the contract for a server layer](docs/compute.md)).
+
 ### Changed
 
 - On a page in one language, a date in a date style alone (`date(v)`, `date(v, 'long')`) is formatted from patterns the
@@ -28,6 +42,12 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   the document: the early script fills the rows first and inserts them together. A renderer that only fills the root
   from its props, as the contract asks, is not affected; one that measured the root or looked up from it finds nothing
   there.
+
+### Fixed
+
+- A component with an [early renderer](docs/components.md#early-renderers) and a script that loads with a lazy
+  package kept its early-rendered content when its props changed before the script arrived. Its script now builds
+  from the props it has.
 
 ### Performance
 

@@ -38,3 +38,18 @@ fn a_build_directory_from_another_build_is_refused() {
 fn compile_errors() {
     trybuild::TestCases::new().compile_fail("tests/ui/*.rs");
 }
+
+#[tokio::test]
+async fn a_build_with_jobs_is_accepted() {
+    // `compute` in the manifest (the helpers the server runs): the check reads the data placeholders as before
+    let embed = sinter_axum::embed!("tests/fixtures/compute-build", {});
+    let api = Router::new()
+        .route("/api/articles/{slug}", get(|| async { ([("content-type", "application/json")], r#"{"article":{"title":"t"}}"#) }));
+    let app = Router::new().layer(embed.api(api).build().unwrap());
+    let res = app.oneshot(Request::get("/article/a").body(Body::empty()).unwrap()).await.unwrap();
+    let html = String::from_utf8(res.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
+    assert!(
+        html.contains(r#"data-sn="0">{"article":{"title":"t"}}</script><script type="application/json" data-sn="1"></script>"#),
+        "{html}"
+    );
+}

@@ -218,7 +218,7 @@ export function prerender(cx: Compiler, decideOnly = false) {
       // `$build` (expr.ts): true where the build evaluates; undefined when it evaluates as the browser will
       if (k === '$build') return asBrowser ? undefined : true;
       // a waiting let's helper (its module reaches a lazy package): never at build time, and SN322 says so
-      if (k === '$z') return (_i: number, name: string) => folding.lazy(name);
+      if (k === '$z' || k === '$q') return (_i: number, name: string) => folding.lazy(name);
       throw NOT;
     },
   });
@@ -245,7 +245,7 @@ export function prerender(cx: Compiler, decideOnly = false) {
   if (collecting(cx) && rowFnOn()) {
     const names = [...params.keys()], values = [...params.values()];
     const impure = names.filter((n) => !PURE_NAMES.has(n) && /^[\w$]+$/.test(n));
-    const re = new RegExp(`${impure.length ? `${NAME_START}(?:${impure.map((n) => n.replace(/\$/g, '\\$')).join('|')})(?![\\w$])|` : ''}\\$\\.\\$z(?![\\w$])`);
+    const re = new RegExp(`${impure.length ? `${NAME_START}(?:${impure.map((n) => n.replace(/\$/g, '\\$')).join('|')})(?![\\w$])|` : ''}\\$\\.\\$[zq](?![\\w$])`);
     // (a name that is not an identifier: every code a call of its own)
     const odd = names.some((n) => !/^[\w$]+$/.test(n));
     rowFns = { names: names.join(','), pure: (code) => !odd && !re.test(code), make: (L, parts) => rowProgram(names, values, L, parts) };

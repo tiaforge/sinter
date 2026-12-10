@@ -27,8 +27,9 @@ internal sealed class SinterMiddleware(RequestDelegate next, SinterEngine engine
             if (first.Length == 0 || origin.Top.Contains(first)) req.Path = "/" + origin.Folder + p0;
         }
         var path = req.Path.Value is { Length: > 0 } v ? v : "/";
-        // the manifest and its types describe the app's requests; they are not pages
-        if (path == "/" + ManifestReader.File || path == "/" + ManifestReader.Types)
+        // the manifest and its types describe the app's requests, the compute module and its worker are the
+        // server's: they are not pages
+        if (IsHidden(path, engine.Hidden))
         {
             ctx.Response.StatusCode = StatusCodes.Status404NotFound;
             return Task.CompletedTask;
@@ -66,6 +67,27 @@ internal sealed class SinterMiddleware(RequestDelegate next, SinterEngine engine
             ctx.Request.RouteValues.Clear();
         }
         return next(ctx);
+    }
+
+    /// <summary>
+    /// A request for one of <paramref name="hidden"/> (<c>/sinter-embed.json</c>) in any folder (a build served under a
+    /// base path), as the static files would find it: they drop empty segments (<c>//sinter-embed.json</c>), and a file
+    /// system may take <c>\</c> for <c>/</c> and ignore case and a name's trailing dots and spaces (Windows). Only the
+    /// last segment counts: <c>/sinter-compute.mjs.map</c> and <c>/sinter-compute.mjs/x</c> are the app's.
+    /// </summary>
+    internal static bool IsHidden(string path, string[] hidden)
+    {
+        var p = path.AsSpan().TrimEnd("/\\");
+        // (the last segment that is not `.`)
+        while (p.EndsWith("/.") || p.EndsWith("\\.")) p = p[..^2].TrimEnd("/\\");
+        var last = p[(p.LastIndexOfAny('/', '\\') + 1)..].TrimEnd(". ");
+        if (last.Length == 0) return false;
+        foreach (var h in hidden)
+        {
+            var name = h.AsSpan();
+            if (name[(name.LastIndexOf('/') + 1)..].Equals(last, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        return false;
     }
 
     /// <summary>
@@ -132,25 +154,36 @@ internal sealed class SinterMiddleware(RequestDelegate next, SinterEngine engine
         var started = TimeProvider.System.GetTimestamp();
         var placeholders = page.Placeholders;
         var requests = new PlaceholderRequest[placeholders.Length];
-        var fills = new Task<Fill>[placeholders.Length];
+        var data = new Task<Fill>[placeholders.Length];
         for (var i = 0; i < placeholders.Length; i++)
         {
             var s = placeholders[i];
             requests[i] = new PlaceholderRequest(ctx, page.File, s.Resource, SinterEngine.DescribedUrl(s, p), p, both.Token, s.Headers);
-            fills[i] = engine.FillAsync(requests[i]);
+            data[i] = engine.FillAsync(requests[i]);
+        }
+        // the page's jobs, each once its resources are in: in document order with the data
+        var fills = data;
+        if (page.Jobs.Length > 0)
+        {
+            fills = new Task<Fill>[page.Slots.Length];
+            for (var k = 0; k < fills.Length; k++)
+            {
+                var slot = page.Slots[k];
+                fills[k] = slot >= 0 ? data[slot] : engine.RunJob(page, ~slot, data, both.Token, deadline.Token);
+            }
         }
         try
         {
-            if (o.Stream) await Stream(ctx, page, fills, started).ConfigureAwait(false);
-            else await Whole(ctx, page, fills, started).ConfigureAwait(false);
+            if (o.Stream) await Stream(ctx, page, fills, started, deadline).ConfigureAwait(false);
+            else await Whole(ctx, page, fills, started, deadline).ConfigureAwait(false);
         }
         finally
         {
             // the page is out (or ended early): stop whatever is still fetching
             await cts.CancelAsync().ConfigureAwait(false);
-            for (var i = 0; i < fills.Length; i++)
+            for (var i = 0; i < data.Length; i++)
             {
-                var fill = fills[i];
+                var fill = data[i];
                 var r = requests[i];
                 if (fill.IsCompleted) await r.DisposeAsync().ConfigureAwait(false);
                 else _ = fill.ContinueWith(static (_, x) => ((PlaceholderRequest)x!).DisposeAsync(), r, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
@@ -158,21 +191,33 @@ internal sealed class SinterMiddleware(RequestDelegate next, SinterEngine engine
         }
     }
 
-    /// <summary>A placeholder's fill, or 504 when the page's time limit passes first (a resolver that ignores its token does not hold the page).</summary>
-    private async ValueTask<Fill> Wait(Task<Fill> fill, long started)
+    /// <summary>
+    /// A placeholder's fill, or 504 when the page's time limit passes first (a resolver that ignores its token does not
+    /// hold the page); a job's placeholder is left empty then instead, as a job never fails a page.
+    /// </summary>
+    /// <remarks>
+    /// Giving up cancels <paramref name="deadline"/> before the page goes on: a job cut off is told it was the page's time
+    /// limit whichever timer fires first (this one, or the deadline's own a few ms later), not that the visitor left.
+    /// </remarks>
+    private async ValueTask<Fill> Wait(Task<Fill> fill, long started, bool job, CancellationTokenSource deadline)
     {
         if (fill.IsCompletedSuccessfully) return fill.Result;
+        var late = job ? Fill.Browser : Fill.Failed(StatusCodes.Status504GatewayTimeout);
         var left = engine.Options.Timeout - TimeProvider.System.GetElapsedTime(started);
-        if (left <= TimeSpan.Zero) return Fill.Failed(StatusCodes.Status504GatewayTimeout);
-        try { return await fill.WaitAsync(left).ConfigureAwait(false); }
-        catch (TimeoutException) { return Fill.Failed(StatusCodes.Status504GatewayTimeout); }
+        if (left > TimeSpan.Zero)
+        {
+            try { return await fill.WaitAsync(left).ConfigureAwait(false); }
+            catch (TimeoutException) { }
+        }
+        await deadline.CancelAsync().ConfigureAwait(false);
+        return late;
     }
 
     /// <summary>
     /// The head up to the first placeholder at once; the rest as the data comes in, in order. A failed
     /// placeholder ends the page there: still in the head, inside that placeholder's <c>&lt;script&gt;</c>.
     /// </summary>
-    private async Task Stream(HttpContext ctx, Page page, Task<Fill>[] fills, long started)
+    private async Task Stream(HttpContext ctx, Page page, Task<Fill>[] fills, long started, CancellationTokenSource deadline)
     {
         ctx.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
         var w = ctx.Response.BodyWriter;
@@ -182,7 +227,7 @@ internal sealed class SinterMiddleware(RequestDelegate next, SinterEngine engine
         if (fills.Length > 0 && !fills[0].IsCompleted) await w.FlushAsync(ctx.RequestAborted).ConfigureAwait(false);
         for (var i = 0; i < fills.Length; i++)
         {
-            var fill = await Wait(fills[i], started).ConfigureAwait(false);
+            var fill = await Wait(fills[i], started, page.Slots[i] < 0, deadline).ConfigureAwait(false);
             if (fill.What == Fill.Kind.Failed)
             {
                 w.Write(engine.StreamTail);
@@ -196,10 +241,10 @@ internal sealed class SinterMiddleware(RequestDelegate next, SinterEngine engine
     }
 
     /// <summary>In one piece: the response waits for the data, and a failure is its status.</summary>
-    private async Task Whole(HttpContext ctx, Page page, Task<Fill>[] fills, long started)
+    private async Task Whole(HttpContext ctx, Page page, Task<Fill>[] fills, long started, CancellationTokenSource deadline)
     {
         var done = new Fill[fills.Length];
-        for (var i = 0; i < fills.Length; i++) done[i] = await Wait(fills[i], started).ConfigureAwait(false);
+        for (var i = 0; i < fills.Length; i++) done[i] = await Wait(fills[i], started, page.Slots[i] < 0, deadline).ConfigureAwait(false);
         foreach (var f in done)
         {
             if (f.What != Fill.Kind.Failed) continue;

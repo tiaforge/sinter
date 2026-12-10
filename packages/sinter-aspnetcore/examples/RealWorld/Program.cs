@@ -3,8 +3,11 @@
 // build, on an API origin allowed here. The profile's article list picks its query parameter with a
 // ternary (`author` or `favorited`), which the build cannot describe: a resolver makes that request.
 // RealWorld keeps its token in localStorage, so this server embeds the signed-out view: it is for measuring.
+// With SINTER_COMPUTE set to a runtime's command (`node`, `bun`), the build's helper calls (the article's markdown,
+// `sinter({ compute })`) run in a worker of that runtime and their results go in the page too.
 //
 //   dotnet publish -c Release -o out && out/RealWorld <dist> [port] [api origin]
+//   SINTER_COMPUTE=node out/RealWorld <dist> [port] [api origin]
 using System.IO.Compression;
 using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.Extensions.FileProviders;
@@ -27,6 +30,8 @@ builder.Services.AddSinter(o =>
     o.AllowOrigin(api);
     o.HttpClient = http;
     o.Timeout = TimeSpan.FromMilliseconds(800);
+    if (Environment.GetEnvironmentVariable("SINTER_COMPUTE") is { Length: > 0 } runtime)
+        o.Compute = new SinterCompute { Command = runtime.Split(' ', StringSplitOptions.RemoveEmptyEntries) };
     // ?author=… on the profile's own tab, ?favorited=… on its favorites
     o.Resolve("profile.html:articles", async r =>
     {

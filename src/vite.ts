@@ -28,7 +28,7 @@ import type { RuntimeWarning } from './dev.js';
 import { rewriteCssImages, type CssImageHost } from './css-images.js';
 import { resolveRemote, type RemoteImages } from './remote.js';
 import { devRemote, remoteMiddleware } from './remote-dev.js';
-import type { EmbedSlot, ImageHost, ImageVariant, PrefetchParts, RuntimeReason, StyleSheet } from './compiler/index.js';
+import type { ComputeCall, EmbedSlot, ImageHost, ImageVariant, PrefetchParts, RuntimeReason, StyleSheet } from './compiler/index.js';
 import type { Switches } from './compiler/proc.js';
 import { moduleEffect } from './prerender-build.js';
 import { hasCspMeta, movesToDirectory, pageFile, pagePaths, pageUrl, prefetchModule, speculationRules, withRulesHash } from './prefetch-build.js';
@@ -53,7 +53,8 @@ import { STEP_STAND_IN, viteStepNeeded } from './html-step.js';
 import type { CrossAnswer } from './fold-worker.js';
 import { apiOrigins } from './compiler/apis.js';
 import { importModule, loadHelpers, loadingHelpers, unloadedMessage, type NodeHelpers } from './helpers-node.js';
-import { FoldCache, setAppAliases } from './fold-check.js';
+import { FoldCache, foldReason, foldVerdicts, setAppAliases } from './fold-check.js';
+import { COMPUTE_WORKER } from './compute-worker.js';
 
 export interface SinterOptions extends ProjectOptions {
   /** run `sinter check` at the end of `vite build` and fail it on type errors: on when the project has TypeScript; `false` turns it off */
@@ -149,6 +150,14 @@ export interface SinterOptions extends ProjectOptions {
    * `vite dev` is unaffected: there is no server there to fill them.
    */
   embed?: boolean;
+  /**
+   * With `embed`: helpers the server runs (docs/compute.md), as markup names them (`'md.parse'`, `'initials'`): each a
+   * helper of a module that reaches a package of `lazy`, and pure (it could run at build time). A waiting let's call of
+   * one whose arguments are only embedded data and constants gets a placeholder for its result, and the build writes
+   * `sinter-compute.mjs` (and `sinter-compute-worker.mjs`), which a server layer runs to fill it. With the result in the
+   * page, the let has its value before the first paint and the module does not load; without, it waits as before.
+   */
+  compute?: string[];
   /**
    * Other origins the app's resources, actions and streams may use: every page adds them to the
    * runtime's allowlist (as `configure({ origins })` would; list them here only), and their resources
@@ -299,7 +308,7 @@ const runtimeNames = (code: string) => /import \{([^}]*)\} from '@tiaforge-ui\/s
  * URL template of another shape, a component's early renderer): when not every page imports one, it is
  * bundled into the early files of the pages that do, and the shared head script, which every page loads, holds none of it.
  */
-const PAGE_OWN = new Set(['$so', 'away', 'awayVia', 'lists', 'withParams', 'toPage', '$hq', '$href', 'cr', 'fonts']);
+const PAGE_OWN = new Set(['$so', 'away', 'awayVia', 'lists', 'withParams', 'toPage', '$hq', '$href', 'cr', 'fonts', 'cz']);
 /** every part of the early runtime a build may turn off (src/runtime/early-flags.ts), which a page's compile names when its early file uses it */
 const EARLY_PARTS = ['EMBEDDED'];
 /**
@@ -341,6 +350,8 @@ const RULES_FILE = 'speculation-rules.json';
 const EMBED_FILE = 'sinter-embed.json';
 /** build: the placeholders as TypeScript types, next to the manifest, for the server layer (`@tiaforge-ui/sinter/server`) */
 const EMBED_TYPES = 'sinter-embed.d.ts';
+/** helpers the server runs (docs/compute.md): the module that runs the build's jobs, and the worker a server layer starts over it */
+const COMPUTE_FILE = 'sinter-compute.mjs', COMPUTE_WORKER_FILE = 'sinter-compute-worker.mjs';
 
 /** `sinter-embed.d.ts`: per page, each placeholder's resource and whether the build describes its request (`true`) */
 function embedTypes(pages: Array<{ file: string; data: EmbedSlot[] }>): string {
@@ -380,7 +391,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   };
   // the options themselves, as nested ones: a typo (`typechek`) fails instead of doing nothing
   retiredOptions(options);
-  const OPTIONS = ['typecheck', 'compileHints', 'firstPaint', 'minifyHtml', 'images', 'redirects', 'site', 'sitemap', 'localePrefix', 'prefetch', 'embed', 'origins', 'fonts',
+  const OPTIONS = ['typecheck', 'compileHints', 'firstPaint', 'minifyHtml', 'images', 'redirects', 'site', 'sitemap', 'localePrefix', 'prefetch', 'embed', 'compute', 'origins', 'fonts',
     'content', 'messages', 'openapi', 'apis', 'complexity', 'expansionLimit', 'explainWrites', 'static', 'swap', 'lazy', 'libraries', 'strict'];
   const unknown = Object.keys(options).find((k) => !OPTIONS.includes(k));
   if (unknown) throw new Error(`sinter({ ${unknown} }) is not an option.${didYouMean(unknown, OPTIONS)}`);
@@ -388,6 +399,9 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     throw new Error(`sinter({ fonts }): takes \`false\` or \`{ bundle, preload }\`, not ${JSON.stringify(options.fonts)}`);
   }
   keysOf('fonts', options.fonts, ['bundle', 'preload']);
+  if (options.compute != null && (!Array.isArray(options.compute) || options.compute.some((x) => typeof x !== 'string'))) {
+    throw new Error(`sinter({ compute }): takes a list of helper names as markup calls them, e.g. \`compute: ['md.parse']\`, not ${JSON.stringify(options.compute)}`);
+  }
   /** Google Fonts' stylesheets bundled as the app's CSS (builds) */
   const fontsBundled = options.fonts !== false && options.fonts?.bundle !== false;
   keysOf('images', options.images, ['widths', 'remote']);
@@ -446,6 +460,42 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     if (!b) return false;
     if (resolve(a) === resolve(b)) return true;
     try { return realpathSync(a) === realpathSync(b); } catch { return false; }
+  };
+  /** the key module (src/compute-key.ts) as the compute module's build imports it: this file's sibling, built or source */
+  const COMPUTE_KEY = (() => { for (const f of ['./compute-key.js', './compute-key.ts']) try { return realpathSync(fileURLToPath(new URL(f, import.meta.url))); } catch { /* the other */ } return null; })();
+  /**
+   * `sinter-compute.mjs`: the build's jobs (`fn`: the index), each a helper, its arguments over the job's data and how it
+   * reads each resource off its JSON, bundled into one ES module with no imports left, for a server: as a server build
+   * resolves the helpers' packages (`node` conditions, what the fold check read), every package bundled in.
+   */
+  const computeModule = async (jobs: ComputeCall[]): Promise<string> => {
+    const vite = await appVite(), r = resolved!, rolldown = 'rolldownVersion' in vite;
+    // (an id in the root: a helper's module named by a path resolves as from the app)
+    const ENTRY = resolve(root, '__sinter-compute-entry.js');
+    const imports = new Map<string, string>();
+    const local = (c: ComputeCall) => { const k = JSON.stringify([c.module, c.export]); if (!imports.has(k)) imports.set(k, `h${imports.size}`); return imports.get(k)!; };
+    const rows = jobs.map((c) => `  [${local(c)}, ${c.args}, ${JSON.stringify(c.needs.map((x) => [x.select, x.ls ? 1 : 0]))}],\n`).join('');
+    const code = `import { runJob } from ${JSON.stringify(COMPUTE_KEY)};\n`
+      + [...imports].map(([k, l]) => { const [m, e] = JSON.parse(k) as [string, string]; return `import { ${e === l ? l : `${JSON.stringify(e)} as ${l}`} } from ${JSON.stringify(m)};\n`; }).join('')
+      + `const jobs = [\n${rows}];\n`
+      + 'export function compute(fn, data) {\n  const j = jobs[fn];\n  if (!j) throw new RangeError(\'sinter-compute: no job \' + fn);\n  return runJob(j[0], j[1], j[2], data);\n}\n';
+    const out = await vite.build({
+      configFile: false, root, base: r.base, mode: r.mode, logLevel: 'silent', publicDir: false,
+      define: { ...r.define, 'process.env.NODE_ENV': JSON.stringify('production') },
+      resolve: { alias: r.resolve.alias, dedupe: r.resolve.dedupe, preserveSymlinks: r.resolve.preserveSymlinks },
+      ssr: { noExternal: true },
+      plugins: [{ name: 'sinter:compute-entry', enforce: 'pre', resolveId: (id) => (id === ENTRY ? ENTRY : null), load: (id) => (id === ENTRY ? code : null) }],
+      build: {
+        ssr: ENTRY, write: false, minify: false, sourcemap: false, copyPublicDir: false, reportCompressedSize: false, emptyOutDir: false,
+        // (Rolldown's `// <module path>` comment before each module's code is a path from the directory the build runs in:
+        // the file would differ between checkouts and name their directories. Rollup writes none)
+        [rolldown ? 'rolldownOptions' : 'rollupOptions']: { input: ENTRY, output: { format: 'es', ...(rolldown ? { codeSplitting: false } : { inlineDynamicImports: true }) }, ...(rolldown ? { experimental: { attachDebugInfo: 'none' } } : {}) },
+      },
+    } as InlineConfig);
+    const chunk = ((Array.isArray(out) ? out[0] : out) as { output: Array<{ type: string; isEntry?: boolean; code?: string }> }).output.find((c) => c.type === 'chunk' && c.isEntry);
+    if (!chunk?.code) throw new Error('sinter: the compute module was not built');
+    return '// Written by sinter\'s build: the helpers the server runs for the pages (docs/compute.md). compute(fn, data)\n'
+      + '// returns a placeholder\'s JSON text, or null for none (a helper that throws, throws); sinter-embed.json lists each page\'s jobs.\n' + chunk.code;
   };
   /**
    * the early runtime's flags module (src/runtime/early-flags.ts), as the early files' build resolves it, and the build's
@@ -687,7 +737,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   /** build: the text families of each bundled stylesheet's faces without `font-display` (`textFamilies`), by its file */
   const textOf = new Map<string, Promise<Set<string>>>();
   /** build: each page's embedded-data placeholders and the paths it answers at, by file */
-  const embedPages = new Map<string, { file: string; paths: string[]; arrays?: string[]; data: EmbedSlot[] }>();
+  const embedPages = new Map<string, { file: string; paths: string[]; arrays?: string[]; data: EmbedSlot[]; compute?: ComputeCall[] }>();
   /** origins of resources that could have been requested early, not listed in `origins` (reported once per build) */
   const unlisted = new Set<string>();
   const earlyFiles = new Map<string, { code: string; modules: Record<string, { renderedLength: number }> }>();
@@ -795,6 +845,32 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     const h = await (nodeHelpers ??= loadHelpers({ root, helpersFile: p.helpersFile, manifest: p.helpers, server: dev ? server : null, ...(resolved ? { configFile: resolved.configFile ?? false, mode: resolved.mode, ...(resolved.configFile ? {} : { alias: resolved.resolve.alias }) } : {}), cache: foldCache }));
     if (h.error && p.helpersFile && !warnedHelpers) { warnedHelpers = true; resolved?.logger.warn(coded('SN533', unloadedMessage(root, p.helpersFile, h.error))); }
     return (helpersNow = h);
+  };
+  /**
+   * SN351 (builds): each helper of `compute` is one the server can run for a waiting let: a helper of the helpers module,
+   * declared in a module that reaches a package of `lazy` (only those calls wait), pure as a helper that folds at build
+   * time is (it runs without the browser), in a build with `embed` (its placeholders are what the server fills).
+   */
+  const computeChecks = (ctx: { error: (m: string) => never }, p: ReturnType<typeof project>) => {
+    const errors: string[] = [];
+    if (!options.embed) errors.push('`sinter({ compute })` needs `embed: true`: a helper\'s result goes into a placeholder a server fills, and only a build with `embed` has them (docs/compute.md)');
+    const h = p.helpers, reach = lazyReachOf(p);
+    let verdicts: ReturnType<typeof foldVerdicts> | null = null;
+    for (const name of new Set(options.compute)) {
+      const dot = name.indexOf('.'), ns = dot < 0 ? null : name.slice(0, dot), member = dot < 0 ? name : name.slice(dot + 1);
+      const n = ns === null ? null : h.namespaces[ns];
+      const isContent = !!n && (n.module === MESSAGES_MODULE || n.module.startsWith('sinter:content/'));
+      const has = ns === null ? h.names.includes(member) : !!n && !isContent && n.members.includes(member);
+      if (!has) { errors.push(`\`${name}\` in \`sinter({ compute })\` is not a helper of the helpers module: name it as markup calls it (\`md.parse\`, \`initials\`)${didYouMean(name, [...h.names, ...Object.entries(h.namespaces).flatMap(([k, v]: [string, { members: string[] }]) => v.members.map((m) => `${k}.${m}`))])}`); continue; }
+      const o = ns === null ? h.from?.[member] : n!.from?.[member], mod = o?.module ?? (ns === null ? h.module : n!.module);
+      if (!mod || !reach.reach(mod).length) {
+        errors.push(`\`${name}\` in \`sinter({ compute })\`: its module (\`${mod ?? 'the helpers module'}\`) reaches no package of \`sinter({ lazy })\`, so its calls do not wait and there is nothing for a server to run; list its package in \`lazy\`${p.lazy.length ? '' : ' (none is listed)'}, or remove it from \`compute\``);
+        continue;
+      }
+      const v = (verdicts ??= foldVerdicts(h, root, p.helpersFile, foldCache)).get(ns === null ? member : `${ns}$${member}`);
+      if (v && !v.fold) errors.push(`\`${name}\` in \`sinter({ compute })\` cannot run on a server: ${foldReason(v, root)}`);
+    }
+    if (errors.length) ctx.error(`sinter: ${errors.map((e) => `SN351 ${e}`).join('\n')}`);
   };
   /** a page's or the options' diagnostics, with strict mode's promotions */
   const strictly = (ds: Diagnostic[]): Diagnostic[] => (strict.on ? applyStrict(ds, allowed) : ds);
@@ -1804,6 +1880,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       ...(firstPaint ? { observe: true } : {}),
       ...(dev ? {} : { headMark }),
       ...(options.embed && !dev ? { embed: true } : {}),
+      ...(options.embed && options.compute?.length && !dev ? { compute: options.compute } : {}),
       componentCss: (name) => `${COMPONENT_CSS}${name}.css`,
       ...(p.swap ? { swapList: swapId(group) } : {}),
       ...(late ? { prefetchLater: true as const } : {}),
@@ -1830,7 +1907,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       invalidate(`${COMPONENT_CSS}${x.name}.css`);
     }
     if (out.early) setModule(`${EARLY}${rel}.js`, out.early, out.earlyMap);
-    if (!dev && out.embed.length) embedPages.set(rel, { file: pageFile(rel, resolved?.base ?? '/', out.path), paths: pagePaths(rel, resolved?.base ?? '/', out.path), ...(out.urlArrays ? { arrays: out.urlArrays } : {}), data: out.embed });
+    if (!dev && out.embed.length) embedPages.set(rel, { file: pageFile(rel, resolved?.base ?? '/', out.path), paths: pagePaths(rel, resolved?.base ?? '/', out.path), ...(out.urlArrays ? { arrays: out.urlArrays } : {}), data: out.embed, ...(out.compute ? { compute: out.compute } : {}) });
     else embedPages.delete(rel);
     if (out.module.includes(`/transition';`)) holdPages.add(rel); else holdPages.delete(rel);
     if (out.contentNs) pageNs.set(rel, out.contentNs);
@@ -2111,6 +2188,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       nodeHelpers = null;
       const p = buildProject = project(root, options);
       await helpersReady();
+      if (options.compute?.length) computeChecks(this, p);
       // the cross-check's worker, loading its fresh copy of the helpers while the pages compile (a build's own: none
       // carries over under --watch); without one, or if it cannot start, the check runs on this thread at buildEnd
       crossLater?.stop();
@@ -2226,7 +2304,21 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         const b = resolved?.base ?? '/', root_ = b.startsWith('/') ? b.replace(/\/?$/, '/') : '/';
         // a page on its own domain: its paths under its folder, as the server sees a request it rewrote there (`origins`)
         const under = (rel: string, paths: string[]) => { const g = groupOf(rel); return g ? paths.map((x) => (x.startsWith(`${root_}${g.folder}/`) ? x : `${root_}${g.folder}/${x.slice(root_.length)}`)) : paths; };
-        const pages = [...embedPages].sort(([a], [b]) => a.localeCompare(b)).map(([rel, p]) => ({ file: p.file, paths: under(rel, p.paths), ...(p.arrays ? { arrays: p.arrays } : {}), data: p.data }));
+        // helpers the server runs: one job per distinct call (the same helper over the same arguments) of the whole build
+        const jobs = new Map<string, number>(), jobList: ComputeCall[] = [];
+        const fnOf = (c: ComputeCall) => {
+          const k = JSON.stringify([c.module, c.export, c.args, c.needs.map((x) => [x.select, x.ls ? 1 : 0])]);
+          let n = jobs.get(k);
+          if (n === undefined) jobs.set(k, (n = jobList.push(c) - 1));
+          return n;
+        };
+        const pages = [...embedPages].sort(([a], [b]) => a.localeCompare(b)).map(([rel, p]) => ({ file: p.file, paths: under(rel, p.paths), ...(p.arrays ? { arrays: p.arrays } : {}), data: p.data,
+          ...(p.compute?.length ? { compute: p.compute.map((c) => ({ id: c.id, fn: fnOf(c), needs: c.needs.map((x) => x.resource) })) } : {}) }));
+        if (jobList.length) {
+          for (const [rel, p] of [...embedPages].sort(([a], [b]) => a.localeCompare(b))) if (p.compute?.length) r.logger.info(`sinter: ${rel}: the server runs ${p.compute.map((c) => `${c.text} (data-sn="${c.id}")`).join(', ')} (docs/compute.md)`);
+          this.emitFile({ type: 'asset', fileName: COMPUTE_FILE, source: await computeModule(jobList) });
+          this.emitFile({ type: 'asset', fileName: COMPUTE_WORKER_FILE, source: COMPUTE_WORKER });
+        }
         // the site's URLs, which sinter-axum follows as a host follows _redirects: 301s, and rewrites to a page's file
         const routes: Array<Route & { choose?: true }> = b.startsWith('/') ? siteRoutes().map((x) => (x.file && !x.choose ? { ...x, file: pageFile(x.file, b, describe(resolve(root, x.file)).path) } : x.file ? { ...x, file: chooserFile(x.file) } : x)) : [];
         // each origin's: matched under its folder, to its domain's URL (a redirect's location), from the file in its folder
@@ -2246,7 +2338,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         }
         // a server picks the language at a fixed unprefixed URL too (`/about/`, `/`), where a host serves the chooser file
         if (locales && b.startsWith('/')) for (const s of sourceEntries()) { const u = pageUrl(relOf(s), b, describeSource(s).path); if (u) routes.push({ from: u, to: u, status: 200, file: chooserFile(relOf(s)), choose: true }); }
-        this.emitFile({ type: 'asset', fileName: EMBED_FILE, source: JSON.stringify({ version: 2, pages, ...(routes.length ? { routes } : {}), ...(locales ? { locales: manifestLocales(locales, b) } : {}), ...(Object.keys(origins).length ? { origins } : {}) }, null, 2) + '\n' });
+        this.emitFile({ type: 'asset', fileName: EMBED_FILE, source: JSON.stringify({ version: 2, ...(jobList.length ? { compute: { module: COMPUTE_FILE, worker: COMPUTE_WORKER_FILE } } : {}), pages, ...(routes.length ? { routes } : {}), ...(locales ? { locales: manifestLocales(locales, b) } : {}), ...(Object.keys(origins).length ? { origins } : {}) }, null, 2) + '\n' });
         // the same placeholders as types, for `embed<Build>()` from `@tiaforge-ui/sinter/server`: a name no placeholder has, or a
         // placeholder whose request the build cannot describe left without an entry, is a type error in the server's code
         this.emitFile({ type: 'asset', fileName: EMBED_TYPES, source: embedTypes(pages) });
@@ -2752,8 +2844,9 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         if (ctx.chunk) html = stylesheetsFirst(html, `<script type="module" crossorigin src="${base}${ctx.chunk.fileName}"`);
         // the embedded-data placeholders last in the head, after the tags Vite added (the page module, its
         // preloads, the stylesheets): a server that streams the page up to the first one sends all of those first
-        const slots = embedPages.get(rel)?.data;
-        if (slots?.length) {
+        // (and the results of the helpers the server runs after them: a job needs the data before it)
+        const slots = [...embedPages.get(rel)?.data ?? [], ...embedPages.get(rel)?.compute ?? []];
+        if (slots.length) {
           const tags: string[] = [];
           for (const d of slots) {
             const tag = `<script type="application/json" data-sn="${d.id}"></script>`;

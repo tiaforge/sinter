@@ -24,7 +24,9 @@ export class Component<P = Record<string, unknown>, E = Record<string, unknown>,
   /**
    * true when the component's early renderer (`<name>.early.ts`) filled the root before the page module loaded, from the
    * props of the data in the page: the script keeps what is there instead of building it again. False when the early
-   * script did not render it (a swap, data the early script does not have, a renderer that returned false)
+   * script did not render it (a swap, data the early script does not have, a renderer that returned false), or when its
+   * script loaded with a lazy package and a prop changed meanwhile (the let a lazy helper computes, once it has
+   * arrived): the root holds what was built from props the instance no longer has
    */
   declare readonly early: boolean;
   /** dispatches a declared event (`data-sn-emits`) from the root: bubbling and cancelable, as `emit()` in markup */
@@ -71,7 +73,8 @@ const feature: Feature = {
       // of that moment, and connects at once (the markup is rendered); one that left the page meanwhile never starts
       if (a.l) {
         const x = waiting.get(el);
-        if (x) return void (x.p = b);
+        // a prop changed while the script loads: what an early renderer built is not for the props it starts with
+        if (x) { if (Object.keys(b).some((k) => !Object.is(b[k], x.p[k]))) delete (el as any)[EARLY_CMP]; return void (x.p = b); }
         waiting.set(el, { p: b });
         a().then((cls: any) => {
           const x = waiting.get(el);

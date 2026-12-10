@@ -79,6 +79,20 @@ public sealed class SinterOptions
     public HttpClient? HttpClient { get; set; }
 
     /// <summary>
+    /// Runs the build's helper calls on the server (<c>sinter({ compute })</c>) in worker processes, and writes
+    /// their results into the page: <c>o.Compute = new SinterCompute()</c>. Off by default (null): the
+    /// placeholders stay empty, and the browser runs those calls itself.
+    /// </summary>
+    public SinterCompute? Compute { get; set; }
+
+    /// <summary>
+    /// Called when a helper call has no result (it threw, has none, ran out of time, or no worker could take it),
+    /// and when a worker could not be started or ended. Its placeholder is left empty: the page is still sent, and
+    /// the browser runs the call. Default: a warning in the log.
+    /// </summary>
+    public Action<SinterComputeFailure>? OnComputeError { get; set; }
+
+    /// <summary>
     /// An origin whose absolute URLs are fetched (<c>https://api.example.com</c>), without the page's headers:
     /// sinter's own requests to another origin carry no cookies either.
     /// </summary>
@@ -120,3 +134,28 @@ public sealed class SinterOptions
         return this;
     }
 }
+
+/// <summary>
+/// The worker processes that run the build's helper calls (<c>sinter-compute-worker.mjs</c>): a JavaScript runtime,
+/// Node or Bun, the build's directory as their working directory, and only <c>PATH</c> in their environment.
+/// </summary>
+public sealed class SinterCompute
+{
+    /// <summary>The runtime's command line, to which the worker's path is added (default <c>node</c>; <c>["bun"]</c>, <c>["node", "--permission", …]</c>).</summary>
+    public IList<string> Command { get; set; } = ["node"];
+
+    /// <summary>How many worker processes (default 1). A call goes to the one with the fewest requests waiting; at most 32 wait for each.</summary>
+    public int Workers { get; set; } = 1;
+
+    /// <summary>How long a page waits for one call once its data is in (default 50 ms); after that, its placeholder is left empty.</summary>
+    public TimeSpan Timeout { get; set; } = TimeSpan.FromMilliseconds(50);
+
+    /// <summary>The results kept by their exact input, in bytes of inputs and results together, and 128 for each (default 8 MiB; 0: none). The least recently used go first.</summary>
+    public long CacheBytes { get; set; } = 8 << 20;
+}
+
+/// <summary>A helper call without a result, or a worker that failed.</summary>
+/// <param name="Page">The page's file (<c>article.html</c>); null for a worker's own failure.</param>
+/// <param name="Fn">The call's index in the compute module; -1 for a worker's own failure.</param>
+/// <param name="Reason">Why: the helper's error message, <c>no result</c>, <c>time limit</c>, or what became of the worker.</param>
+public sealed record SinterComputeFailure(string? Page, int Fn, string Reason);

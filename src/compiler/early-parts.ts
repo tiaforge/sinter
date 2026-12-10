@@ -102,6 +102,25 @@ export function earlyParts(cx: Compiler): EarlyParts | null {
   }
   const fns: string[] = [], index = new Map<string, number>();
   /**
+   * A call of a helper the server runs, in a function of the early file: the let's wrapper and the call as the early
+   * file's own (`$cw`, `$cq`: early.ts `cz`, which the early module makes over the page's compute placeholders), where
+   * the page module reads them off its scope (`$.$w`, `$.$q`)
+   */
+  const computed = (code: string): string => {
+    if (!code.includes('$.$q(')) return code;
+    let ast: any;
+    try { ast = parseExpression(code); } catch { return code; }
+    const at: Array<[number, number, string]> = [];
+    const visit = (n: any) => {
+      if (!n || typeof n.type !== 'string') return;
+      if (n.type === 'MemberExpression' && !n.computed && n.object.type === 'Identifier' && n.object.name === '$' && (n.property.name === '$w' || n.property.name === '$q')) { at.push([n.start, n.end, n.property.name === '$w' ? '$cw' : '$cq']); return; }
+      for (const k of Object.keys(n)) { const v = n[k]; if (Array.isArray(v)) v.forEach(visit); else if (v && typeof v === 'object') visit(v); }
+    };
+    visit(ast);
+    for (const [a, b, t] of at.sort((x, y) => y[0] - x[0])) code = code.slice(0, a) + t + code.slice(b);
+    return code;
+  };
+  /**
    * `$build` as the browser has it, written into a function of the early file: undefined (the page module's scope
    * answers so for a name it does not know; the early script's throws for one, and the binding would wait for the page
    * module: an `if` over `!$build && open` painted neither branch)
@@ -120,7 +139,7 @@ export function earlyParts(cx: Compiler): EarlyParts | null {
     for (const [a, b] of at.reverse()) code = code.slice(0, a) + '(void 0)' + code.slice(b);
     return code;
   };
-  const fn = (code: string) => { code = noBuild(code); let i = index.get(code); if (i === undefined) index.set(code, (i = fns.push(code) - 1)); return i; };
+  const fn = (code: string) => { code = computed(noBuild(code)); let i = index.get(code); if (i === undefined) index.set(code, (i = fns.push(code) - 1)); return i; };
   /**
    * A binding over the resources the early file knows, with their state at mount written in: `[]` (null for one object)
    * for the data, `{ loading, error: null, loadedAt: null }` for the status, loading when the `when` holds. A resource
@@ -273,8 +292,11 @@ export function earlyParts(cx: Compiler): EarlyParts | null {
     };
     return must(ast.body);
   };
-  const value = (b: Binding) => !b.e && b.f !== undefined && statusOnly(strs(b.d)) && known(strs(b.d)) && !late(cx.fns[b.f]!) && !cx.painted.has(b) && !alwaysThrows(cx.fns[b.f]!)
-    // a let that waits for a lazy helper module is not early
+  // a let that waits for a lazy helper module is not early (its module's arrival, `$lz.<i>`, is no dependency the early
+  // file knows); one whose every call of such a helper is one the server runs is (`$.$q`, compute.ts): its result is
+  // in the page or the let is `undefined`, early as at mount
+  const deps = (b: Binding) => { const d = strs(b.d); return cx.fns[b.f!]!.includes('$.$z(') ? d : d.filter((x) => !x.startsWith('$lz.')); };
+  const value = (b: Binding) => !b.e && b.f !== undefined && statusOnly(deps(b)) && known(deps(b)) && !late(cx.fns[b.f]!) && !cx.painted.has(b) && !alwaysThrows(cx.fns[b.f]!)
     && !cx.fns[b.f]!.includes('$.$z(');
   // a component's early renderer, where the use's props are known early: it fills the root, and the instance adopts it
   const eligible = (b: Binding) => (['text', 'attr', 'class', 'style', 'show', 'model', 'if', ...(embedded.size ? ['for', 'ch'] : [])].includes(b.k)
@@ -516,6 +538,8 @@ export function earlyParts(cx: Compiler): EarlyParts | null {
     if (used.length) namespaces[ns] = used;
   }
   const ir: EarlyIR = { roots, templates };
+  // helpers the server runs, called early: the page's compute placeholders, which the early file reads
+  if (fns.some((c) => c.includes('$cq(')) && cx.computeJobs.length) ir.cp = cx.computeJobs.map((j) => [j.id, j.i, j.name]);
   if (usedEmb.size) ir.emb = Object.fromEntries([...usedEmb].map((n) => [n, { id: embedded.get(n)!.data!, select: embedded.get(n)!.select ?? null, ...(embedded.get(n)!.ls ? { ls: 1 as const } : {}), ...(embedded.get(n)!.so ? { t: settingsOf(cx, n)!.t! } : {}) }]));
   if (res.length) ir.res = res;
   if (as.length) ir.as = as;

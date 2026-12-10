@@ -52,6 +52,7 @@ export type { Root, Heading, Link, TocEntry } from '@tiaforge-ui/sinter-markdown
 | A file: `src="file:./post.md"` | at build time | the article as plain HTML, no JavaScript ([static pages](https://github.com/tiaforge/sinter/blob/main/docs/static-pages.md)) |
 | A string from an API, in a `data-sn-let` | in the browser, once per source and options (md.parse keeps its trees) | the parser with the page |
 | The same, with the parser lazy | in the browser, once the parser has loaded | the parser in a chunk of its own, loaded when a let first needs it |
+| The same, lazy, with `compute` and a server that embeds the data | on that server, which writes the tree into the page; in the browser only when the page has no tree for the source | no parser in the early file, and none loaded while the page has the tree; the body is in the first frame |
 | A tree from an API you control (`md.parse` run on the server, `<md-doc data-sn-with="{ doc: article.doc }">`) | on the server: the API sends the tree instead of the markdown | no parser ([Performance](#performance)); the parse moves to the server, or to wherever the API stores the tree |
 
 To make the parser lazy, list the package in `lazy`:
@@ -77,6 +78,21 @@ README](https://github.com/tiaforge/sinter/blob/main/examples/realworld/README.m
 Measure first: a page whose markdown is not its main content pays the early file for nothing. Markdown from an
 API is in the first frame without a parser when the API sends the tree (`md.parse` run on the server), which
 `<md-doc>` renders like any other data.
+
+With a server that writes the page's data (`embed`), that server can run `md.parse` too, so the parser stays lazy and
+the body is still in the first frame: list the package in `lazy` and the helper in `compute`
+([compute](https://github.com/tiaforge/sinter/blob/main/docs/compute.md)):
+
+```js
+sinter({ libraries: ['@tiaforge-ui/sinter-markdown'], embed: true, lazy: ['@tiaforge-ui/sinter-markdown'], compute: ['md.parse'] })
+```
+
+The call must read only the embedded resource (`md.parse(article.body)`; no options read from state). The server
+writes the tree into the page; the early script and `<md-doc>`'s early renderer paint the body from it, and nothing
+parses in the browser. `<md-view>`'s script is part of this package, so with the package in `lazy` it still loads
+the package (the parser with it) when the page module renders the body, after the first paint. A page whose placeholder the server left empty (no server layer with compute, a job that ran
+out of time) renders the body as a lazy parser does: once the parser has loaded. The RealWorld example turns it on
+with `SINTER_COMPUTE=1` beside `SINTER_EMBED=1`.
 
 ## `md.parse(source, options)`
 

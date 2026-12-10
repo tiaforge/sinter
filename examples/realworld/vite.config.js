@@ -40,6 +40,10 @@ export default defineConfig({
       // against 2,127 ms with the body rendered at mount (README.md). Without embedded data nothing of it is early
       firstPaint: { budget: 40 * 1024 },
       embed: !!process.env.SINTER_EMBED,
+      // SINTER_COMPUTE=1 with SINTER_EMBED=1: the server runs md.parse for the article (docs/compute.md). The markdown
+      // package loads lazily, so the parser leaves the article's early file; the server writes the tree into the page,
+      // and the early renderer paints the body from it. Without a server layer that runs it, the body renders at mount
+      ...(process.env.SINTER_COMPUTE ? { lazy: ['@tiaforge-ui/sinter-markdown'], compute: ['md.parse'] } : {}),
       strict: true,
       fonts: { preload: ['Source Sans Pro', { family: 'Source Sans Pro', weight: 300 }, { family: 'Source Sans Pro', weight: 600 }] },
     }),

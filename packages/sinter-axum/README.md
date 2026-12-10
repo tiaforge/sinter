@@ -79,6 +79,12 @@ With both `.upstream` and `.api` set, same-origin paths go to the upstream, as i
 sinter-axum = { version = "0.24", features = ["upstream"] }
 ```
 
+The `compute` feature runs the helpers your build lists in `sinter({ compute })` on the server ([below](#helpers-the-server-runs)):
+
+```toml
+sinter-axum = { version = "0.24", features = ["compute"] }
+```
+
 ### Resolvers: your own code for one resource
 
 A resolver is an async Rust function you register for one resource; it produces that resource's data instead of the layer making the request. It needs no HTTP client: it usually calls the same code as your API handler, such as a database query.
@@ -137,6 +143,17 @@ Pages are sent with `Cache-Control: private, no-cache`, so a shared cache never 
 | `.cache_control(value)`: the pages' `Cache-Control` header | `private, no-cache` |
 | `.on_error(f)`: called with a `FillError` (page, resource, URL and reason) for each placeholder whose data could not be fetched | a warning on stderr |
 | `.dir(path)`: where the pages are at run time | the path given to `embed!` |
+| `.compute(Compute::new())`: run the build's helper jobs in worker processes (the `compute` feature, [below](#helpers-the-server-runs)) | off |
+| `.on_compute_error(f)`: called with a `ComputeError` (page, job and reason) for each job left without a result, and for a worker that could not start or ended | a warning on stderr |
+
+`Compute`'s own options:
+
+| Option | Default |
+| --- | --- |
+| `.command(["bun"])`: the runtime's command line, before the worker's file | `["node"]` |
+| `.workers(n)`: how many worker processes | 1 |
+| `.timeout(Duration)`: how long a page waits for one job once its data is in (never past the page's `.timeout`) | 50 ms |
+| `.cache_bytes(n)`: the result cache's size in bytes, inputs and results together (0: none) | 8 MiB |
 
 ## What the layer does
 
@@ -148,7 +165,27 @@ Pages are sent with `Cache-Control: private, no-cache`, so a shared cache never 
 - **When a placeholder's data can't be fetched** (the API errors or can't be reached, a non-2xx or non-JSON response, one over `max_bytes`, the time limit), the page is not sent: the layer ends the response there with the error text in the page's body, marked so the page's scripts don't start, and with `.error_redirect(url)` sends the browser to your error page. A 404 from the API counts too, so a missing article shows the error text, not the page's own not-found state.
 - **The site's URLs:** it follows the same rules as the build's `_redirects`, which it reads from the manifest: a permanent redirect from a page's old file URL (`/about.html` to `/about/`, with the query), and a path a page declares in `data-sn-path` (`/article/hello`) answered from that page's file, with its data written in, or passed to the inner service as that file. So the app needs no routes of its own for its pages ([page URLs](../../docs/static-pages.md#page-urls)).
 - **No data is not a failure:** a resolver's `None`, a `skip`, or a `when` that doesn't hold leaves the placeholder empty, and the browser requests that data itself.
-- **What it never does:** fetch a URL whose host comes from the page's URL, or serve `sinter-embed.json` (it answers 404).
+- **What it never does:** fetch a URL whose host comes from the page's URL, or serve `sinter-embed.json`, `sinter-compute.mjs` or `sinter-compute-worker.mjs`: a request for a file of one of these names, in any folder and however the path spells it, is answered 404.
+
+## Helpers the server runs
+
+A let that calls a helper of a lazy package (a markdown parser, say) waits for that package in the browser, so it is not in the first frame. With `sinter({ compute: ['md.parse'] })`, the build gives each such call whose arguments are a resource's data an empty placeholder of its own, and writes `sinter-compute.mjs` and `sinter-compute-worker.mjs` next to the pages. With the `compute` feature, the layer runs those calls and writes their results into the page, so the let is in the first frame and the package is not loaded:
+
+```rust
+use sinter_axum::Compute;
+
+let layer = embed.api(api).compute(Compute::new()).build()?;   // `node`; `Compute::new().command(["bun"])` for Bun
+```
+
+- **What the server needs:** Node or Bun on its `PATH` (in a container image, the runtime as well as your binary), and the build's two `.mjs` files with its pages. `build()` fails when the manifest names them and they are missing.
+- **The workers:** each is `node <dist>/sinter-compute-worker.mjs`, started in the build's directory with only `PATH` in its environment, its stderr yours. They start at `build()` when it runs inside a Tokio runtime, else with the first page, and stop when the layer is dropped. A layer built in a runtime that has ended since (built in one `block_on`, served in another) starts them again with its next page, in the runtime that serves it.
+- **A job** runs once every resource it reads has its data; one whose data is left to the browser does not run (no error). It goes to the worker with the fewest requests waiting; when 32 wait on every worker, it has no result at once. Its result goes into its placeholder like data: `<` escaped, within `.max_bytes`.
+- **An empty placeholder is not a failure.** A helper that throws or has no result, the time limit, or no worker leave the placeholder empty and call `.on_compute_error` (for a job no worker could take, none running or all full, once a second at most); the page is served all the same, and the browser runs the helper itself, as without this layer.
+- **A worker** that cannot start or ends is started again after 1 s, then 2 s, 4 s, up to 30 s (1 s again once one has answered). One that has not answered a request for 1 s is killed and started again (before its first answer, not until 10 s after its start: the runtime has to start and import the module); its waiting jobs have no result.
+- **The cache** keeps results by exact input (the job and each resource's bytes), the least recently used evicted: a page whose data has not changed asks no worker.
+- A build without jobs, or without `compute` in its manifest, is served as without the feature; so is a build with jobs by a layer without `.compute(…)` (their placeholders stay empty). The layer answers 404 for `sinter-compute.mjs` and `sinter-compute-worker.mjs`, in any folder.
+
+What makes a call computable, the placeholder's format and the worker's protocol: [Helpers the server runs](https://github.com/tiaforge/sinter/blob/main/docs/first-paint.md#helpers-the-server-runs) and [docs/compute.md](https://github.com/tiaforge/sinter/blob/main/docs/compute.md).
 
 ## Compression
 
@@ -195,3 +232,5 @@ To run the RealWorld server used there (frontend built with `SINTER_EMBED=1`):
 ```sh
 cargo run --release --features upstream --example realworld -- ../../examples/realworld/dist 4370 http://localhost:4400
 ```
+
+With `SINTER_COMPUTE=node` (or `bun`) and `--features upstream,compute`, it also runs the build's helper jobs (a build made with them).

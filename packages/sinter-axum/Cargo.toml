@@ -20,6 +20,8 @@ default = ["macros"]
 macros = ["dep:sinter-axum-macros"]
 # opt-in: fetch over HTTP (reqwest, rustls): an API on another server (`Embed::upstream`) and absolute `src` URLs
 upstream = ["dep:reqwest"]
+# opt-in: run the helpers a build lists in `sinter({ compute })` (`Embed::compute`), in worker processes of Node or Bun
+compute = ["tokio/process", "tokio/io-util", "tokio/sync", "tokio/rt"]
 
 [dependencies]
 axum = { version = "0.8", default-features = false }

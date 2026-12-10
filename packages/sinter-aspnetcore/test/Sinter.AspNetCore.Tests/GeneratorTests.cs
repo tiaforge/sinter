@@ -142,6 +142,24 @@ public sealed class GeneratorTests
     }
 
     [Fact]
+    public void A_build_with_jobs_compiles_them_in()
+    {
+        const string manifest = """
+            { "version": 2, "compute": { "module": "sinter-compute.mjs", "worker": "sinter-compute-worker.mjs" },
+              "pages": [ { "file": "a.html", "paths": ["/a/:slug"], "data": [ { "id": 3, "resource": "article", "src": ["/api/a/", { "url": "slug" }] } ],
+                "compute": [ { "id": 4, "fn": 0, "needs": ["article"] }, { "id": 5, "fn": 1, "needs": [] } ] } ] }
+            """;
+        var (gen, compiled, source) = Run("""[SinterEmbed] public partial class Web { }""", manifest);
+        Assert.Empty(gen);
+        Assert.Empty(compiled);
+        Assert.Contains("compute: new global::Sinter.AspNetCore.Manifest.ManifestJob[] { new(4, 0, new string[] { \"article\" }), new(5, 1, new string[] {  }) }", source);
+        Assert.Contains("compute: new global::Sinter.AspNetCore.Manifest.ManifestCompute(\"sinter-compute.mjs\", \"sinter-compute-worker.mjs\")", source);
+        // a job that is not one: the manifest's diagnostic
+        (gen, _, _) = Run("""[SinterEmbed] public partial class Web { }""", manifest.Replace("\"fn\": 0", "\"fn\": \"x\""));
+        Assert.Equal("SINTER002", Assert.Single(gen).Id);
+    }
+
+    [Fact]
     public void A_placeholder_without_a_source_is_a_compile_error()
     {
         const string code = """[SinterEmbed, SinterSkip("user")] partial class Web { }""";

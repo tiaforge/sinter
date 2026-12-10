@@ -73,6 +73,7 @@ export const CODES = {
   SN348: 'removed-option',
   SN349: 'component-location',
   SN350: 'messages-by-name',
+  SN351: 'compute-helper',
   SN401: 'parse-error',
   SN501: 'unused-resource',
   SN502: 'non-reactive-value',

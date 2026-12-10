@@ -54,6 +54,10 @@ public sealed class EmbedTests
         // the manifest and its types are not served
         Assert.Equal(HttpStatusCode.NotFound, (await Send(a, Get("/sinter-embed.json"))).Status);
         Assert.Equal(HttpStatusCode.NotFound, (await Send(a, Get("/sinter-embed.d.ts"))).Status);
+        // nor under another spelling the static files would find them by (ComputeTests has more, over Kestrel)
+        foreach (var p in new[] { "http://localhost//sinter-embed.json", "http://localhost///sinter-embed.d.ts", "/SINTER-EMBED.JSON", "/%73inter-embed.json", "/sinter-embed.json.", "/docs/sinter-embed.json" })
+            Assert.Equal(HttpStatusCode.NotFound, (await Send(a, Get(p))).Status);
+        Assert.Equal("static file", await Html(a, "/my-sinter-embed.json"));
         // HEAD: the page's headers, no body, no requests
         var (s, res, body) = await Send(a, new Request(HttpMethod.Head, "/"));
         Assert.Equal((HttpStatusCode.OK, ""), (s, body));

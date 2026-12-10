@@ -7,7 +7,8 @@
 //   cargo run --release --features upstream --example realworld -- <dist> [port] [api origin]
 //
 // Without the arguments, the environment: `PORT` (4370), `API` (http://localhost:4400) and `HOST` (127.0.0.1; a container
-// sets 0.0.0.0: examples/realworld/Dockerfile).
+// sets 0.0.0.0: examples/realworld/Dockerfile). `SINTER_COMPUTE` (`node`, `bun`: the command, split at spaces) runs the
+// helpers the build lists in `sinter({ compute })` on the server, the article's markdown (needs `--features compute`).
 use axum::{
     Router,
     extract::State,
@@ -50,6 +51,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
     let (articles_http, base) = (http.clone(), api.clone());
+    let compute = std::env::var("SINTER_COMPUTE").ok().filter(|v| !v.trim().is_empty());
+    #[cfg(not(feature = "compute"))]
+    if compute.is_some() {
+        return Err("SINTER_COMPUTE needs the `compute` feature: cargo run --features upstream,compute --example realworld".into());
+    }
     let embed = Embed::from_dir(&dir)
         .allow_origin(api.clone())
         .timeout(Duration::from_millis(800))
@@ -71,8 +77,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 url.query_pairs_mut().append_pair(by, user).append_pair("offset", &offset.to_string()).append_pair("limit", "10");
                 get(&http, url).await
             }
-        })
-        .build()?;
+        });
+    #[cfg(feature = "compute")]
+    let embed = match compute {
+        Some(cmd) => embed.compute(sinter_axum::Compute::new().command(cmd.split_whitespace())),
+        None => embed,
+    };
+    let embed = embed.build()?;
     let app = Router::new()
         .fallback_service(ServeDir::new(&dir))
         .layer(middleware::from_fn(cache))
