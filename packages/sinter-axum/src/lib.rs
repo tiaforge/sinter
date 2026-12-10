@@ -39,6 +39,7 @@
 //! The `upstream` feature (off by default) adds the HTTP client (`reqwest`, with rustls): without
 //! it the crate fetches nothing over the network, only your router and your resolvers.
 
+mod gzip;
 mod manifest;
 mod url;
 
@@ -132,6 +133,7 @@ pub struct Embed {
     timeout: Duration,
     max_bytes: usize,
     stream: bool,
+    gzip: bool,
     cache_control: HeaderValue,
     error_text: String,
     error_redirect: Option<String>,
@@ -155,6 +157,7 @@ impl Embed {
             timeout: Duration::from_millis(500),
             max_bytes: 2 << 20,
             stream: true,
+            gzip: false,
             cache_control: HeaderValue::from_static("private, no-cache"),
             error_text: "Error, please retry later.".into(),
             error_redirect: None,
@@ -249,6 +252,16 @@ impl Embed {
         self
     }
 
+    /// Whether the layer gzips the pages itself, for requests that accept gzip (default: no). Each page's HTML
+    /// between its placeholders is compressed once, by [`Embed::build`], and only the data per request, so a page
+    /// costs a fraction of the CPU of compressing it whole (a `CompressionLayer` leaves a response that is
+    /// already encoded alone). The response is a few percent larger than gzip of the whole page, and gzip even for
+    /// a browser that would take Brotli or Zstandard. Streaming is kept: each part is sent as soon as it is ready.
+    pub fn gzip(mut self, on: bool) -> Self {
+        self.gzip = on;
+        self
+    }
+
     /// The pages' `Cache-Control` (default `private, no-cache`: the data may be the user's).
     pub fn cache_control(mut self, v: HeaderValue) -> Self {
         self.cache_control = v;
@@ -310,7 +323,9 @@ impl Embed {
         if !problems.is_empty() {
             return Err(Error(format!("{} placeholder(s) have no source:\n  {}", problems.len(), problems.join("\n  "))));
         }
+        let gzip = self.gzip.then(|| pages.iter().map(|p| gzip::Page::new(&p.parts)).collect());
         Ok(EmbedLayer(Arc::new(Inner {
+            gzip,
             pages,
             routes,
             locales,
@@ -372,6 +387,8 @@ impl Embed {
 }
 
 struct Inner {
+    /// [`Embed::gzip`]: each page's parts, compressed (by the page's index)
+    gzip: Option<Vec<gzip::Page>>,
     pages: Vec<Page>,
     /// the build's `_redirects`, as its manifest has them
     routes: Vec<manifest::Route>,
@@ -601,10 +618,18 @@ fn choose(l: &manifest::Locales, h: &HeaderMap) -> String {
 }
 
 async fn render(embed: EmbedLayer, i: usize, req: http::request::Parts, head: bool) -> Response<Body> {
-    let res = Response::builder()
+    let mut res = Response::builder()
         .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
         .header(header::CACHE_CONTROL, embed.0.cache_control.clone());
+    // the page's own gzip, if the layer makes it and the request accepts it
+    let gz = embed.0.gzip.is_some() && gzip::accepted(&req.headers);
+    if embed.0.gzip.is_some() {
+        res = res.header(header::VARY, "Accept-Encoding");
+    }
     if head {
+        if gz {
+            res = res.header(header::CONTENT_ENCODING, "gzip");
+        }
         return res.body(Body::empty()).unwrap();
     }
     let page = &embed.0.pages[i];
@@ -634,6 +659,9 @@ async fn render(embed: EmbedLayer, i: usize, req: http::request::Parts, head: bo
         })
         .collect();
     let n = fills.len().max(1);
+    if gz {
+        return render_gzip(embed, i, fills, n, res).await;
+    }
     let parts = page.parts.clone();
     if embed.0.stream {
         // the head up to the first placeholder at once; the rest as the data comes in, in order. A
@@ -672,6 +700,64 @@ async fn render(embed: EmbedLayer, i: usize, req: http::request::Parts, head: bo
         out.extend_from_slice(p);
     }
     res.status(StatusCode::OK).body(Body::from(out)).unwrap()
+}
+
+/// [`render`] with the page's own gzip ([`Embed::gzip`]): the same page, compressed, streamed or not as configured.
+async fn render_gzip(
+    embed: EmbedLayer,
+    i: usize,
+    fills: Vec<impl Future<Output = Fill> + Send + 'static>,
+    n: usize,
+    res: http::response::Builder,
+) -> Response<Body> {
+    let page = &embed.0.gzip.as_ref().expect("gzip")[i];
+    let first = page.first.clone();
+    if embed.0.stream {
+        // as without gzip: the first part at once, then each placeholder's data and the part after it as they come in
+        let e = embed.clone();
+        let last = page.len() - 1;
+        let w = gzip::Writer::new(page);
+        let rest = stream::iter(fills).buffered(n).enumerate().scan(Some(w), move |w, (k, fill)| {
+            let Some(mut gw) = w.take() else { return std::future::ready(None) };
+            let page = &e.0.gzip.as_ref().expect("gzip")[i];
+            match fill {
+                Fill::Data(j) => gw.data(&j),
+                Fill::Browser => {}
+                Fill::Failed(_) => {
+                    gw.data(format!("</script>{}", error_tail(&e.0)).as_bytes());
+                    return std::future::ready(Some(Ok::<_, Infallible>(gw.finish())));
+                }
+            }
+            gw.part(page, k + 1);
+            if k + 1 == last {
+                return std::future::ready(Some(Ok(gw.finish())));
+            }
+            let chunk = gw.take();
+            *w = Some(gw);
+            std::future::ready(Some(Ok(chunk)))
+        });
+        // a page without placeholders: its first part is all of it
+        let end = (last == 0).then(|| Ok(gzip::Writer::new(page).finish()));
+        let body = stream::once(std::future::ready(Ok(first))).chain(rest).chain(stream::iter(end));
+        return res.header(header::CONTENT_ENCODING, "gzip").status(StatusCode::OK).body(Body::from_stream(body)).unwrap();
+    }
+    // in one piece: a failure is its status, and its short page is not compressed
+    let fills = futures_util::future::join_all(fills).await;
+    if let Some(status) = fills.iter().find_map(|f| if let Fill::Failed(s) = f { Some(*s) } else { None }) {
+        let doc = format!("<!DOCTYPE html><html><head><meta charset=\"utf-8\">{}", error_tail(&embed.0));
+        return res.status(status).body(Body::from(doc)).unwrap();
+    }
+    let mut w = gzip::Writer::new(page);
+    for (k, f) in fills.iter().enumerate() {
+        if let Fill::Data(j) = f {
+            w.data(j);
+        }
+        w.part(page, k + 1);
+    }
+    let mut out = first.to_vec();
+    out.extend_from_slice(&w.take());
+    out.extend_from_slice(&w.finish());
+    res.header(header::CONTENT_ENCODING, "gzip").status(StatusCode::OK).body(Body::from(out)).unwrap()
 }
 
 /// The end of a page whose data failed, from inside its head: a redirect to the error page if there

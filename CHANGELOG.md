@@ -13,6 +13,16 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 - Implementation details and benchmark figures go in the commit or the pull request. A speed-up or a size
   change is a Performance bullet with its headline number.
 
+## Unreleased
+
+### Performance
+
+- sinter-axum can gzip the pages itself: `.gzip(true)` compresses each page's HTML between its placeholders once, at
+  `build()`, and only the data per request, still streamed head first. On the RealWorld example it served 1.6x
+  (home) to 2.2x (article) the pages per second of compressing whole pages with `CompressionLayer`, for responses
+  about 7% larger. It is off by default; a `CompressionLayer` leaves the pages it compressed alone
+  ([sinter-axum](packages/sinter-axum/README.md#options)).
+
 ## 0.24.0 (2026-12-07)
 
 ### Added
