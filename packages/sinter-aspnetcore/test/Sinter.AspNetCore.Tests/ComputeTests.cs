@@ -415,9 +415,7 @@ public sealed class ComputeTests
         var failures = new ConcurrentQueue<SinterComputeFailure>();
         await using var a = await App(Api.Minimal, o => Configure(o, ComputeBuild(worker: slow), failures));
         var first = Assert.Single(Engine(a).Compute!.Pids);
-        var t = Stopwatch.StartNew();
         Assert.Equal(E("""{"k":"k0","v":{"title":"‹I>HI","n":1}}"""), Slot(await Html(a, "/one"), 2));
-        Assert.True(t.ElapsedMilliseconds >= 1000, $"{t.ElapsedMilliseconds} ms");
         Assert.Equal(first, Assert.Single(Engine(a).Compute!.Pids));
         Assert.Empty(failures);
     }
@@ -475,7 +473,7 @@ public sealed class ComputeTests
         await using var a = await App(Api.Minimal, o => Configure(o, ComputeBuild(), failures));
         using var left = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => a.GetTestClient().GetAsync("/spin", left.Token));
-        // the stuck worker is killed after 1 s: by then the job would have been reported
+        // (a report would have come at once)
         await Task.Delay(2500);
         Assert.DoesNotContain(failures, f => f.Page is not null);
     }

@@ -355,8 +355,9 @@ function pageLines(parts: CompiledParts, options: Pick<CompileOptions, 'helpers'
   // prefixed (a helper may be named as a feature: `keys`, `form`, …), and an identifier (`query-links` is `sn$query_links`)
   const local = (f: string) => `sn$${f.replace(/-/g, '_')}`;
   for (const f of parts.features) lines.push(`import ${local(f)} from '${RUNTIME}/${f}';`);
-  // helpers the server runs: their results looked for in the page, beside the lets that wait (lets.ts `computed`)
-  if (parts.ir.cp) lines.push(`import { computed as sn$computed } from '${RUNTIME}/lets';`);
+  // helpers the server runs: their results looked for in the page, beside the lets that wait (computed.ts; a module of
+  // its own, so that the pages without such a call, whose lets wait too, load none of it)
+  if (parts.ir.cp) lines.push(`import sn$computed from '${RUNTIME}/computed';`);
   // next-page data: the app's pages, described in one module every page shares
   // swaps: the stub with the build's list, on every page that swaps (not one that opts out)
   const swaps = !!options.swap && !parts.swapOff;

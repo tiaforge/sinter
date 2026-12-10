@@ -997,7 +997,7 @@ export class Compiler {
     }
     // helpers the server runs: the placeholders of the calls still in the page (compute.ts)
     const jobs = this.computeJobs;
-    if (jobs.length) ir.cp = jobs.map((j) => [j.id, j.i, j.name]);
+    if (jobs.length) ir.cp = jobs.map((j) => [j.id, j.i, j.name, j.helper]);
     if (paths.length) ir.path = paths;
     const arrays = urlArrays(this);
     if (arrays.length) ir.urlArrays = arrays;

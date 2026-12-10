@@ -408,9 +408,10 @@ export interface IR {
   lm?: number[];
   /**
    * helpers the server runs (`sinter({ compute })`): each compute placeholder's `data-sn` id and the helper whose result
-   * it holds, as a waiting let's `$.$q` names it (the `lm` index and the export); absent for none
+   * it holds, as a waiting let's `$.$q` names it (the `lm` index and the export), and the helper as markup names it
+   * (`md.parse`, for dev warning 39: a production page module has none); absent for none
    */
-  cp?: Array<[id: number, module: number, name: string]>;
+  cp?: Array<[id: number, module: number, name: string, helper?: string]>;
   /** the property names of grouped style bindings (`Binding.g`), each distinct list once */
   sg?: string[][];
   /**
@@ -621,6 +622,8 @@ export function compactIR(full: IR, o: { names?: boolean } = {}): IR {
     templates: ir.templates.map((t) => ({ ...NULLS(noId(t)), nodes: t.nodes.map(compactNode), ...(simple(t) ? { sm: 1 } : {}), ...(reads.has(t) ? { ri: 1 } : {}) }) as TemplateDef),
     ps,
     ...(ev.length ? { ev } : {}),
+    // the helpers' markup names are for dev warnings only
+    ...(ir.cp && !o.names ? { cp: ir.cp.map(([id, m, n]) => [id, m, n] as [number, number, string]) } : {}),
   };
 }
 
