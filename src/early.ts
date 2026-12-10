@@ -72,10 +72,6 @@ const rootsIn = (top: Node, f: (id: number, n: Node) => void) => {
  * inside `<svg>` or `<math>`, whose head template holds that element: its children are the row
  */
 const tplOf = (id: number) => document.getElementById('sn-t-' + (id < 0 ? -1 - id : id)) as HTMLTemplateElement | null;
-const cloneOf = (id: number): Node[] => {
-  const t = tplOf(id)!;
-  return [...((id < 0 ? t.content.firstChild! : t.content).cloneNode(true) as ParentNode).childNodes];
-};
 /**
  * What an anchor's writer returns while one of its templates is not parsed yet: an anchor in the head comes
  * before the head templates, which are last in the head. The observer tries it again in a later pass.
@@ -163,14 +159,17 @@ export function observe(page: EarlyPage | null, req: EarlyRequests | null = null
   if (!p) { m.finish(); return; }
   const prep = p;
   /** every root seen, by id: `data-sn` elements and anchors' start comments; `fresh`: any since the last pass */
-  const roots = new Map<number, Node>();
+  const roots = new Map<number, Node>(), done: boolean[] = [];
   let fresh = false, held = 0;
-  const root = (id: number, n: Node) => { roots.set(id, n); fresh = true; };
-  const add = (n: Node) => {
-    // a node inserted with children (a parser chunk, or a branch clone): it and its roots; else it, if it is one
-    // (an element, or an anchor's start comment: the parser adds comments too, one more check per node)
-    if (n.firstChild) rootsIn(n, root);
-    else { const id = idOf(n); if (id != null) root(id, n); }
+  // the anchors: every comment once, in document order. The iterator stops where the document ends so far and goes on
+  // from there in the next pass (it follows a removal of the node it stands on), so no pass looks at a comment twice,
+  // nor at the rows and branches a pass inserted, which hold no root and are before it. The elements: the few with
+  // `data-sn`, which the browser finds without handing every element of the page to the script
+  const it = doc.createNodeIterator(doc.documentElement, 128 /* SHOW_COMMENT */);
+  const root = (n: Node) => { const id = idOf(n); if (id != null && roots.get(id) != n) { roots.set(id, n); fresh = true; } };
+  const scan = () => {
+    for (let n: Node | null; (n = it.nextNode());) root(n);
+    doc.querySelectorAll('[data-sn]').forEach(root);
   };
   const pass = (all: boolean) => {
     // every root seen so far: its attribute-like bindings are written at once (its attributes are all there when the
@@ -178,23 +177,22 @@ export function observe(page: EarlyPage | null, req: EarlyRequests | null = null
     // when roots were added or a content binding is still waiting
     if (!all && !fresh && !held) return;
     fresh = false;
-    live = { pick: roots, all, waiting: new Set() };
-    const cur = live;
+    const cur = (live = { pick: roots, all, done, i: 0, held: 0 });
     try { prep.render(doc); } catch (e) { fail(e); }
     live = null;
-    held = cur.waiting.size;
+    held = cur.held;
   };
   let ended = false;
-  const seen = (rs: MutationRecord[]) => { for (const r of rs) for (const n of r.addedNodes) add(n); };
-  const o = new MutationObserver((rs) => { if (ended) return; seen(rs); pass(false); });
-  // what is parsed already (`<html>`, the head so far: its anchors too)
-  rootsIn(doc.documentElement, root);
+  // the records are not read: the callback is the moment (the end of the parser's task), the iterator finds the nodes
+  const o = new MutationObserver(() => { if (ended) return; scan(); pass(false); });
   o.observe(doc.documentElement, { childList: true, subtree: true });
+  // what is parsed already (`<html>`, the head so far: its anchors too)
+  scan();
   pass(false);
   const end = () => {
     if (ended) return;
-    seen(o.takeRecords());
     o.disconnect();
+    scan();
     pass(true);
     ended = true;
     m.finish();
@@ -202,11 +200,13 @@ export function observe(page: EarlyPage | null, req: EarlyRequests | null = null
   if (doc.readyState != 'loading') end(); else doc.addEventListener('DOMContentLoaded', end, { once: true });
 }
 
-/** during an observing pass: the roots it renders, by id */
-let live: { pick: Map<number, Node>; all: boolean; waiting: Set<Node> } | null = null;
-/** observing: the bindings already written, by node (a root whose content waits is rendered again by later passes) */
-const wrote = new WeakMap<Node, Set<string>>();
-let fnIds = new WeakMap<Fn, number>(), fnN = 0;
+/**
+ * During an observing pass, at the page's top level: the roots it renders, by id (`pick`); `all`: the last pass;
+ * `done`: the bindings already written, by their place in the renderer's order (`i`: the next one's), which is the
+ * same in every pass; `held`: the content bindings that still wait. Null while a row or a branch is rendered: its
+ * clone is whole, and each of its bindings is written once.
+ */
+let live: { pick: Map<number, Node>; all: boolean; done: boolean[]; i: number; held: number } | null = null;
 /** a content binding (text, a control's value, an anchor) waits for the parser to close its element, or to parse the anchor's end */
 const content = (el: Node, wr: unknown) => el.nodeType == 8 || wr === text || wr === model || !!(wr as { c?: 1 }).c;
 /** the bindings skipped for a missing dictionary, tried again when it arrives */
@@ -435,8 +435,13 @@ export function pm(s: any, key: string, set: Fn): void {
 
 /** the roots by id (`data-sn` elements, anchors' start comments), in the order given */
 export function byId(doc: Document, ids: Array<number | undefined>): Array<Node | null> {
-  // observing: the roots of this pass, each once, when the parser has closed it
-  if (live) { const l = live.pick; return ids.map((i) => l.get(i!) ?? null); }
+  if (live) {
+    // observing: the roots seen so far. The last pass looks through the whole document when one is missing: a node
+    // the parser moved to before the place the iterator had reached (an element it put in front of its table)
+    const l = live.pick;
+    if (live.all && ids.some((i) => !l.has(i!))) rootsIn(doc.documentElement, (id, n) => l.set(id, n));
+    return ids.map((i) => l.get(i!) ?? null);
+  }
   const m = new Map<number, Node>();
   rootsIn(doc.documentElement, (id, n) => m.set(id, n));
   return ids.map((i) => m.get(i!) ?? null);
@@ -454,35 +459,46 @@ export function at(nodes: Node[], path: number[], tag: string): Node | null {
 
 /** one binding's first write: its value in `s` (one that throws is the page module's), written by `wr` */
 export function w(el: Node | null, f: Fn, s: any, wr: (el: any, v: any, n: string) => unknown, n = ''): void {
-  if (!el) return;
-  let done: Set<string> | null = null, key = '';
-  if (live) {
-    // observing: each binding once; a content binding of an element the parser has not closed yet waits. The text after
-    // an element (`slot`) is a binding of its own beside the element's text, even over the same function
-    let id = fnIds.get(f);
-    if (id == null) fnIds.set(f, (id = fnN++));
-    key = id + ' ' + n + ' ' + ((wr as { c?: 1 }).c ? 's' : content(el, wr) ? 'c' : 'a');
-    done = wrote.get(el) ?? new Set<string>();
-    if (done.has(key)) return;
-    if (!live.all && content(el, wr) && !ready(el)) { live.waiting.add(el); return; }
-    done.add(key);
-    wrote.set(el, done);
+  // observing: each binding once (the renderer calls `w` for the same bindings in the same order in every pass); a
+  // content binding of an element the parser has not closed yet waits
+  const l = live, i = l ? l.i++ : 0;
+  if (!el || (l && l.done[i])) return;
+  if (l) {
+    if (!l.all && content(el, wr) && !ready(el)) { l.held++; return; }
+    l.done[i] = true;
   }
   let v: any;
   try { v = f(s); } catch { return; }
   // an anchor whose template the parser has not reached yet (one in the head): the next pass tries it again
-  if (wr(el, v, n) === WAIT && live) { done!.delete(key); live.waiting.add(el); }
+  if (wr(el, v, n) === WAIT && l) { l.done[i] = false; l.held++; }
+}
+
+/**
+ * A template's clones, each rendered by `r` over its scope before it is in the document (no pass is observing
+ * meanwhile: a clone is whole), then inserted before `end` together: one insertion, whatever the number of rows.
+ * `x`: the template's id as the compiler writes it (negative: one inside `<svg>` or `<math>`, see `tplOf`).
+ */
+function clones(t: HTMLTemplateElement, x: number, end: Comment, r: Branch | 0 | undefined, scopes: any[]): Node[][] {
+  const src = x < 0 ? t.content.firstChild! : t.content, all = document.createDocumentFragment(), l = live;
+  live = null;
+  const rows = scopes.map((s) => {
+    const c = src.cloneNode(true), nodes = [...c.childNodes];
+    if (r) { r(nodes, s); fixer?.(nodes); }
+    // (a fragment gives its children; the clone of the `<svg>` or `<math>` that holds a row is left behind)
+    if (x < 0) all.append(...c.childNodes); else all.append(c);
+    return nodes;
+  });
+  live = l;
+  end.before(all);
+  return rows;
 }
 
 /** A branch at its start comment: template `tid` cloned before the end comment, left on the start for the runtime to adopt, rendered by `r` over `s`. */
 function branch(start: Comment, br: number, tid: number, r: Branch | 0 | undefined, s: any): void | typeof WAIT {
-  const end = endOf(start);
+  const end = endOf(start), t = end && tplOf(tid);
   if (!end) return;
-  if (!tplOf(tid)) return WAIT;
-  const nodes = cloneOf(tid);
-  end.before(...nodes);
-  (start as any)[EARLY] = { br, nodes, end } satisfies EarlyBranch;
-  if (r) { r(nodes, s); fixer?.(nodes); }
+  if (!t) return WAIT;
+  (start as any)[EARLY] = { br, nodes: clones(t, tid, end, r, [s])[0]!, end } satisfies EarlyBranch;
 }
 type Branch = (nodes: Node[], s: any) => void;
 
@@ -521,15 +537,16 @@ export interface EarlyRows { rows: Node[][]; end: Comment }
 export function each(start: Comment, list: unknown, x: number, r: Branch | 0, item: string, index: string | null, s: any): void | typeof WAIT {
   const end = endOf(start);
   if (!Array.isArray(list) || !list.length || !end) return;
-  if (!tplOf(x)) return WAIT;
-  const rows: Node[][] = [];
+  const t = tplOf(x);
+  if (!t) return WAIT;
+  const scopes: any[] = [];
+  // (a row without bindings needs no scope; `forEach`: a hole in the list is no row, as before)
   list.forEach((v, i) => {
-    const nodes = cloneOf(x);
-    end.before(...nodes);
-    rows.push(nodes);
-    if (r) { const sc = Object.create(s); sc[item] = v; if (item[1] == 'p' && item[0] == '$') sc.$pp = v; if (index) sc[index] = i; r(nodes, sc); fixer?.(nodes); }
+    const sc = r ? Object.create(s) : null;
+    if (sc) { sc[item] = v; if (item[1] == 'p' && item[0] == '$') sc.$pp = v; if (index) sc[index] = i; }
+    scopes.push(sc);
   });
-  (start as any)[EARLY_ROWS] = { rows, end } satisfies EarlyRows;
+  (start as any)[EARLY_ROWS] = { rows: clones(t, x, end, r, scopes), end } satisfies EarlyRows;
 }
 
 /**

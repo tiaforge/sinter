@@ -483,7 +483,8 @@ export class DocFast extends DocFastComponent {
 
 - **Only where it is used.** The early script runs it for a use whose props the early script knows, as it would
   any binding (in the page, or in a branch or row it renders), once the parser has closed the root, with the props
-  the page module will pass. The module is bundled into the early files of those pages alone; other pages, and
+  the page module will pass. In a branch or a row the root is not in the document yet: the early script fills each
+  row before it inserts them all, so the renderer cannot measure the root or look up from it. The module is bundled into the early files of those pages alone; other pages, and
   pages whose use of it waits for data, do not carry it.
 - **Adoption.** `this.early` is `true` when the early renderer filled this instance's root: the script then keeps
   what is there instead of building it again (the page module's props come from the same data). It is `false`

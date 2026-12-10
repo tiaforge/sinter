@@ -55,6 +55,30 @@ export function date(v: unknown, style: Style | null = 'medium', timeStyle?: Sty
   return fmt(Intl.DateTimeFormat, 'd', { ...o, timeZone: !timeStyle && isCalendarDate(v) ? 'UTC' : undefined }).format(d);
 }
 
+/**
+ * A date by a date style's table, which the build read off `Intl` in the page's language (compiler/date-tables.ts):
+ * its month's pattern, in which \x01 is the day, \x02 the day in two digits, \x03 the year, \x04 the year's last two
+ * digits and \x05 the weekday's name (the seven after the twelve patterns, Sunday first). `utc`: a calendar date, read
+ * in UTC; any other in the visitor's time zone, as `Intl` reads it. Null for a year the build did not check.
+ */
+export function tableDate(t: string[], d: Date, utc: boolean): string | null {
+  const get = (k: 'FullYear' | 'Month' | 'Date' | 'Day'): number => d[`get${utc ? 'UTC' : ''}${k}`](), two = (n: number) => (n < 10 ? '0' : '') + n;
+  const y = get('FullYear'), day = get('Date'), v = [day, two(day), y, two(y % 100), t[12 + get('Day')]];
+  // (an invalid date's year is no number: null too)
+  return y >= 1600 && y <= 9999 ? t[get('Month')]!.replace(/[\x01-\x05]/g, (c) => v[c.charCodeAt(0) - 1] as string) : null;
+}
+
+/**
+ * The early file's `date` on a page in one language (`lang`): a date in a style the build wrote a table for (`t`) is
+ * read off the table, without `Intl`, whose first formatter costs a document about 10 ms before the first paint
+ * (docs/first-paint.md#the-early-script). Anything else is `date`'s: a time, a style without a table, a locale the
+ * app's early module set that is not the page's, a year the tables do not serve.
+ */
+export const $dates = (lang: string, t: Partial<Record<Style, string[]>>): typeof date => (v, style = 'medium', timeStyle) => {
+  const p = timeStyle || locale() !== lang ? undefined : t[style ?? 'medium'], d = p && toDate(v);
+  return (d && tableDate(p!, d, isCalendarDate(v))) ?? date(v, style, timeStyle);
+};
+
 const UNITS: Array<[Intl.RelativeTimeFormatUnit, number]> = [
   ['year', 31536000], ['month', 2592000], ['week', 604800], ['day', 86400], ['hour', 3600], ['minute', 60], ['second', 1],
 ];

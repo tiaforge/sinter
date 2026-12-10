@@ -114,7 +114,7 @@ console, once a helper, when the repeats cost time:
 
 ### Built-in formatters
 
-Always available, no import. They read the current locale, so a locale switch updates them. Each `Intl` formatter is built once per locale and options, then reused.
+Always available, no import. They read the current locale, so a locale switch updates them. Each `Intl` formatter is built once per locale and options, then reused; a date style on a page in one language needs none ([below](#date-styles-from-the-build)).
 
 The locale, and `$locale`, is one of these, the first that applies:
 
@@ -154,6 +154,28 @@ where it was parsed, so it never shows the day before west of Greenwich. A momen
 ([`localePrefix`](static-pages.md#languages), or a literal `<html lang>` in an app that sets no locale), `number()`, `bytes()`
 and `date()` of a calendar date over constants are written into the HTML at build time; moments, times and
 `relative()` are formatted in the browser.
+
+#### Date styles from the build
+
+In such a page, a date in a date style alone (`date(v)`, `date(v, 'long')`: no time) is formatted without `Intl`. For
+each style the page's expressions name, the build reads the language's twelve month patterns (and the weekdays' names
+for `'full'`) off `Intl` in Node and writes them into the page's early script and its module, which fill in the day
+and the year: in the visitor's time zone, a calendar date in UTC, as before. The first `Intl` formatter a document
+builds costs the browser about 10 ms before anything is formatted, and about 40 ms on a phone; with the patterns, a
+page whose only formatting is date styles builds none, before the first paint or after it
+([first paint](first-paint.md#the-early-script)).
+
+- **The text is the build's.** A table is kept only if it gives exactly what `Intl` gives in the build's Node for every
+  date of a wide sample (each day of two years, and dates across the years 1600 to 9999), so the page shows what
+  `Intl` showed before, in the language data of the Node that built it and the same in every browser, as text
+  formatted at build time already was. A browser without data for the page's language (Chromium has none for Icelandic,
+  Welsh or Georgian, and formats their dates in English) now shows the language's own dates.
+- **What is still `Intl`'s, in the browser:** a date with a time or a time alone, `relative()`, `number()` and `bytes()`;
+  a style that is not written as a literal (`date(v, style)`), unless another call on the page names it; a language
+  whose dates are more than a pattern per month, which gets no table (another calendar or other digits: `th`, `fa`,
+  `ar-SA`, `bn`); a year before 1600 or after 9999; and a page whose locale is not known at build time (the app's own
+  `configure({ locale })`, or no `lang`).
+- `date()` imported from `@tiaforge-ui/sinter` in the app's own code (a helper, a component's script) is `Intl`'s, as before.
 
 ## What belongs in markup
 

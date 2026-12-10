@@ -43,6 +43,8 @@ export interface Switches {
   SN_RULES_FOLD?: string;
   /** `0`: early scripts not shared by shape, one nested build per distinct source (early-opaque.ts `shapesOn`) */
   SN_EARLY_SHAPES?: string;
+  /** `0`: no date tables in the pages' scripts, whose `date` is then `Intl`'s (date-tables.ts `dateTablesOn`) */
+  SN_DATE_TABLES?: string;
   /** `0`: `sinter check` checks every page whole, nothing shared between pages (check/index.ts) */
   SN_CHECK_SHARE?: string;
   /** `0`: `sinter check` writes each page's shadow whole and finds its functions by text, as before parts (check/index.ts) */
