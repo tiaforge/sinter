@@ -192,9 +192,12 @@ const entries = {
 // (`APIS`, 315 B minified with the pause a resource waits for after typing, which only a site with `data-sn-model` keeps):
 // the minimal page to 8.375 KB (8,565 B), with swaps to 10.375 KB (10,551 B), with a link to 9 KB (9,143 B), the
 // multilingual status page to 9.75 KB (9,894 B). The minimal page with a token keeps 9.625 KB (9,765 B: it has an API)
+// Raised on 2026-12-10, when a date style on a page in one language became the build's patterns (`$dates`, 329 B with the
+// article's `long` table: neither the early script nor the page module builds an `Intl` formatter for the article's
+// dates, about 10 ms of script before they are on screen, 40 ms on a CPU slowed 4x): the article to 57.25 KB (58,602 B)
 const BUDGET = {
   'multilingual de/status': 9.75 * 1024, 'multilingual de/status, html': 0.875 * 1024,
-  minimal: 8.375 * 1024, 'minimal, swaps': 10.375 * 1024, 'realworld article': 57 * 1024,
+  minimal: 8.375 * 1024, 'minimal, swaps': 10.375 * 1024, 'realworld article': 57.25 * 1024,
   'minimal, link': 9 * 1024, 'minimal, token': 9.625 * 1024, 'minimal, token, early': 1.875 * 1024, 'realworld early, shared': 3.375 * 1024,
 };
 let failed = false;

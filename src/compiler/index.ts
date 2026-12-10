@@ -8,6 +8,7 @@ import { compactIR, type EarlyIR } from '../ir.js';
 import { coreParts } from '../core-parts.js';
 import { MappedLines, type SourceMap } from './sourcemap.js';
 import { earlyRender } from './early-render.js';
+import { dateTablesCode } from './date-tables.js';
 import { runtimeApi } from './apis.js';
 
 export type { SourceMap };
@@ -181,7 +182,7 @@ function compileOne(html: string, options0: CompileOptions): CompileResult {
   if (parts.remoteWidths) out.remoteWidths = parts.remoteWidths;
   // a page with nothing to run gets no early script either, not even for the app's early module
   if (parts.static && parts.early !== undefined) out.early = null;
-  else if (parts.early !== undefined) setEarly(out, parts.early, options);
+  else if (parts.early !== undefined) setEarly(out, parts.early, options, parts.fns);
   if (parts.unlistedOrigins) out.unlistedOrigins = parts.unlistedOrigins;
   return out;
 }
@@ -202,8 +203,8 @@ function lazyScripts(parts: CompiledParts, options: CompileOptions): string {
     + list.map((x) => `const ${x.local} = $later(() => import(${JSON.stringify(x.module)}).then((m) => m[${JSON.stringify(x.export)}]), [${x.lazy!.map(loader).join(', ')}], ${options.dev ? 'null' : JSON.stringify(`__SN_CHUNK__${file(x.module)}__`)}, import.meta.url);\n`).join('');
 }
 
-function setEarly(out: CompileResult, early: EarlyParts | null, options: CompileOptions) {
-  const lines = earlyLines(early, options);
+function setEarly(out: CompileResult, early: EarlyParts | null, options: CompileOptions, pageFns?: readonly string[]) {
+  const lines = earlyLines(early, options, pageFns);
   out.early = lines && lines.text();
   const map = lines && options.sourcemap ? lines.map(early?.sources) : null;
   if (map) out.earlyMap = map; else delete out.earlyMap;
@@ -271,7 +272,7 @@ export function earlyPage(early: EarlyParts): { code: string; uses: string[] } {
   return { code: `{ ir: ${JSON.stringify(ir)}, fns: f, scopes: ${r.scopes}, render: ${r.render}${req ? `, req: ${req.code}` : ''}${extra.map((x) => (x == away ? `, away: (o, b) => ${x}(o, b, $so)` : ', ' + x)).join('')}${own} }`, uses };
 }
 
-function earlyLines(early: EarlyParts | null, options: Pick<CompileOptions, 'helpers' | 'early' | 'observe' | 'locale' | 'contentNs'>): MappedLines | null {
+function earlyLines(early: EarlyParts | null, options: Pick<CompileOptions, 'helpers' | 'early' | 'observe' | 'locale' | 'contentNs'>, pageFns: readonly string[] = []): MappedLines | null {
   const observe = !!options.observe;
   const app = options.early?.module ?? null;
   if (!early && !app) return null;
@@ -312,8 +313,12 @@ function earlyLines(early: EarlyParts | null, options: Pick<CompileOptions, 'hel
   // (an app that sets no locale: the page's literal `<html lang>`; `$locale` early comes from the page object, `earlyPage`)
   const lang = options.locale?.name ?? early?.lang;
   if (early?.formatters?.length) {
-    lines.push(`import { ${[...early.formatters, ...(lang ? ['$lang'] : [])].join(', ')} } from '${RUNTIME}';`);
+    // a date style in the page's language: read off a table the build writes here, without `Intl` (date-tables.ts);
+    // the styles of the page module's calls too, so both files read the same tables whatever style a call computes
+    const dates = lang && early.formatters.includes('date') ? dateTablesCode(lang, [...early.fns, ...pageFns]) : null;
+    lines.push(`import { ${[...early.formatters.filter((f) => !dates || f !== 'date'), ...(lang ? ['$lang'] : []), ...(dates ? ['$dates'] : [])].join(', ')} } from '${RUNTIME}';`);
     if (lang) lines.push(`$lang(${JSON.stringify(lang)});`);
+    if (dates) lines.push(`const date = $dates(${JSON.stringify(lang)}, ${dates});`);
   }
   lines.push('');
   if (early) {
@@ -337,9 +342,13 @@ function pageLines(parts: CompiledParts, options: Pick<CompileOptions, 'helpers'
   // a page in one language: the locale the formatters use, the app's and the page's (an app without languages: the
   // page's literal `<html lang>`; an app's `configure({ locale })` wins over it)
   const lang = options.locale?.name ?? parts.lang;
-  const core = ['mount', '$k', parts.early ? 'rendered' : 'parsed', ...parts.helpers.builtin, ...(lang ? ['$lang'] : [])];
+  // its date styles are read off the build's tables, as in the early file (date-tables.ts): the page shows one date
+  // in one way before and after it mounts, and builds no `Intl` formatter for it
+  const dates = lang && parts.helpers.builtin.includes('date') ? dateTablesCode(lang, [...parts.fns, ...(parts.early?.fns ?? [])]) : null;
+  const core = ['mount', '$k', parts.early ? 'rendered' : 'parsed', ...parts.helpers.builtin.filter((h) => !dates || h !== 'date'), ...(lang ? ['$lang'] : []), ...(dates ? ['$dates'] : [])];
   lines.push(`import { ${core.join(', ')} } from '${RUNTIME}';`);
   if (lang) lines.push(`$lang(${JSON.stringify(lang)});`);
+  if (dates) lines.push(`const date = $dates(${JSON.stringify(lang)}, ${dates});`);
   // prefixed (a helper may be named as a feature: `keys`, `form`, …), and an identifier (`query-links` is `sn$query_links`)
   const local = (f: string) => `sn$${f.replace(/-/g, '_')}`;
   for (const f of parts.features) lines.push(`import ${local(f)} from '${RUNTIME}/${f}';`);

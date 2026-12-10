@@ -94,11 +94,16 @@ flashes or resets. Early code runs once and keeps no listeners.
 The built-in formatters `date()`, `number()` and `bytes()` are early too: the early
 file carries the runtime's own, over the same locale, so a date under an article's title is in the first frame
 and the page script writes nothing new at mount. A page's early file includes only the formatters its early
-bindings call. `relative()` reads the clock and waits for the page script. The first formatter a document builds
-costs the browser 10–20 ms (its locale data, measured in Chromium; the ones after it a fraction of a millisecond),
-which the page script used to spend after the first paint and the early script now spends before it: on RealWorld's
-article page with embedded data, Lighthouse mobile's first paint is about 100 ms later (its CPU is 4× slower), and
-CLS went from 0.384 in about half the runs to 0.001 in every run.
+bindings call. `relative()` reads the clock and waits for the page script.
+
+The first `Intl` formatter a document builds costs the browser about 10 ms, and about 40 ms on a phone (its locale
+data, measured in Chromium; the ones after it a fraction of a millisecond), and the early script would spend that
+before the first paint. So a date in a date style alone (`date(v)`, `date(v, 'long')`), on a page in one language, is
+not formatted with `Intl`: the build writes the style's patterns into the page's scripts, and the early script and
+the page module fill them in ([expressions](expressions.md#date-styles-from-the-build)). On RealWorld's home page
+with embedded data, the script that runs before the first paint went from 67 ms to 31 ms on a CPU slowed 4× (the
+article page: 95 to 56 ms), and the first paint came 30 ms sooner. A date with a time, `number()` and `bytes()` still
+build a formatter, before the first paint where an early binding calls them.
 
 What waits for the page script: `$url`, `$now`, `$meta` (but a resource's status before its data, [below](#loading-branches)), `$el`, loop variables, store functions and
 `relative()`.

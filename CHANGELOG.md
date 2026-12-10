@@ -15,8 +15,30 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ## Unreleased
 
+### Changed
+
+- On a page in one language, a date in a date style alone (`date(v)`, `date(v, 'long')`) is formatted from patterns the
+  build reads off `Intl` in Node and writes into the page's scripts, not with an `Intl` formatter in the browser. The
+  build keeps a style's patterns only if they give `Intl`'s own text for every date it samples, so the dates read as
+  before, in the language data of the Node that builds the app and the same in every browser. A browser without data
+  for the page's language (Chromium for Icelandic, Welsh or Georgian, which it formats in English) now shows the
+  language's own dates. Dates with a time, `relative()`, `number()` and `bytes()` are `Intl`'s as before, and so are
+  languages with another calendar or other digits ([expressions](docs/expressions.md#date-styles-from-the-build)).
+- A component's [early renderer](docs/components.md#early-renderers) in a branch or a row runs before its root is in
+  the document: the early script fills the rows first and inserts them together. A renderer that only fills the root
+  from its props, as the contract asks, is not affected; one that measured the root or looked up from it finds nothing
+  there.
+
 ### Performance
 
+- The early script builds no `Intl` formatter for a date style on a page in one language (above). The first formatter
+  a document builds costs the browser about 10 ms, about 40 ms on a CPU slowed 4×, and it was spent before the first
+  paint: on the RealWorld example with embedded data, the script that runs before the first paint went from 67 to
+  31 ms on the home page and from 95 to 56 ms on the article page (CPU slowed 4×), and the page module builds none at
+  mount either ([first paint](docs/first-paint.md#the-early-script)).
+- The early script renders rows and branches before they are in the document and inserts each list in one step, finds
+  the page's anchors without visiting an element twice, and keeps no record per binding and element: about a tenth
+  less script before the first paint on RealWorld's home page.
 - sinter-axum can gzip the pages itself: `.gzip(true)` compresses each page's HTML between its placeholders once, at
   `build()`, and only the data per request, still streamed head first. On the RealWorld example it served 1.6x
   (home) to 2.2x (article) the pages per second of compressing whole pages with `CompressionLayer`, for responses
