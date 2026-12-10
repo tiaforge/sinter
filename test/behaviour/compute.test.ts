@@ -6,7 +6,8 @@ import { describe, expect, test } from 'vitest';
 import { firstPaint, render } from '../../src/testing/index.js';
 import { compile, type CompileOptions } from '../../src/compiler/index.js';
 import * as runtime from '../../src/runtime-entry.js';
-import lets, { computed } from '../../src/lets.js';
+import lets from '../../src/lets.js';
+import computed from '../../src/computed.js';
 import { later } from '../../src/lazy.js';
 import { owned } from '../../src/swap-run.js';
 import { callKey } from '../../src/compute-key.js';
@@ -67,7 +68,10 @@ describe('which calls the server runs', () => {
     const { calls, r } = jobs(letOf(expr));
     expect(calls).toEqual([]);
     expect(r.module).not.toContain('$.$q(');
-    expect(r.html).not.toMatch(/data-sn="\d+"><\/script>[^]*data-sn="\d+"><\/script>[^]*data-sn="\d+"><\/script>[^]*data-sn="\d+"><\/script>/);
+    // the page's placeholders are its data's alone (`post` and `tags`; `cfg` is the build's), and no job's
+    const slots = r.html.match(/<script type="application\/json" data-sn="\d+"><\/script>/g) ?? [];
+    expect(r.embed.map((d) => d.resource).sort()).toEqual(['post', 'tags']);
+    expect(slots).toHaveLength(2);
     // a page without a computable call carries none of it
     expect(r.module).not.toContain('computed');
   });
