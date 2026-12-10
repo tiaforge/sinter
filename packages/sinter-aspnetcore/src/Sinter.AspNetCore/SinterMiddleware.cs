@@ -70,32 +70,23 @@ internal sealed class SinterMiddleware(RequestDelegate next, SinterEngine engine
     }
 
     /// <summary>
-    /// A request for one of <paramref name="hidden"/> (<c>/sinter-embed.json</c>) as the static files would find it:
-    /// they drop empty segments (<c>//sinter-embed.json</c>), a file system may take <c>\</c> for <c>/</c> and ignore
-    /// case and a name's trailing dots and spaces (Windows). <c>.</c> and <c>..</c> are resolved too, in case the server
-    /// has not. A file of the same name in a folder (<c>/docs/sinter-compute.mjs</c>) is the app's.
+    /// A request for one of <paramref name="hidden"/> (<c>/sinter-embed.json</c>) in any folder (a build served under a
+    /// base path), as the static files would find it: they drop empty segments (<c>//sinter-embed.json</c>), and a file
+    /// system may take <c>\</c> for <c>/</c> and ignore case and a name's trailing dots and spaces (Windows). Only the
+    /// last segment counts: <c>/sinter-compute.mjs.map</c> and <c>/sinter-compute.mjs/x</c> are the app's.
     /// </summary>
     internal static bool IsHidden(string path, string[] hidden)
     {
-        // (most requests name none of them: nothing to normalise)
-        var named = false;
+        var p = path.AsSpan().TrimEnd("/\\");
+        // (the last segment that is not `.`)
+        while (p.EndsWith("/.") || p.EndsWith("\\.")) p = p[..^2].TrimEnd("/\\");
+        var last = p[(p.LastIndexOfAny('/', '\\') + 1)..].TrimEnd(". ");
+        if (last.Length == 0) return false;
         foreach (var h in hidden)
-            if (path.Contains(h.AsSpan(1), StringComparison.OrdinalIgnoreCase)) { named = true; break; }
-        if (!named) return false;
-        var segments = new List<string>();
-        foreach (var s in path.Split('/', '\\'))
         {
-            if (s == "..")
-            {
-                if (segments.Count > 0) segments.RemoveAt(segments.Count - 1);
-                continue;
-            }
-            var t = s.TrimEnd('.', ' ');
-            if (t.Length > 0) segments.Add(t);
+            var name = h.AsSpan();
+            if (name[(name.LastIndexOf('/') + 1)..].Equals(last, StringComparison.OrdinalIgnoreCase)) return true;
         }
-        var normal = "/" + string.Join('/', segments);
-        foreach (var h in hidden)
-            if (string.Equals(normal, h, StringComparison.OrdinalIgnoreCase)) return true;
         return false;
     }
 

@@ -93,6 +93,20 @@ test('what a result must be to go into the page: exactly what its JSON text pars
   expect(() => computeText(() => { throw new Error('boom'); }, ['a'])).toThrow('boom');
 });
 
+test('an async helper has no result, and its promise rejecting later ends nothing (no unhandled rejection)', async () => {
+  const rejected: unknown[] = [], on = (e: unknown) => { rejected.push(e); };
+  process.on('unhandledRejection', on);
+  try {
+    expect(computeText(async () => { throw new Error('later'); }, ['a'])).toBeNull();
+    expect(computeText(() => new Promise((_, no) => setTimeout(() => no(new Error('later')), 5)), ['a'])).toBeNull();
+    // a thenable that is not a promise, and one whose `then` throws
+    expect(computeText(() => ({ then: (_: unknown, no: (e: unknown) => void) => no(new Error('later')) }), ['a'])).toBeNull();
+    expect(computeText(() => ({ get then() { throw new Error('getter'); } }), ['a'])).toBeNull();
+    await new Promise((ok) => setTimeout(ok, 30));
+  } finally { process.off('unhandledRejection', on); }
+  expect(rejected).toEqual([]);
+});
+
 test('a job reads each resource as the browser does: its `select` path, `[]` for a list with none', () => {
   const f = (...a: unknown[]) => a;
   expect(JSON.parse(runJob(f, (d) => [d[0], d[1]], [['data.items', 0], [null, 1]], [{ data: { items: [1] } }, null])!).v).toEqual([[1], []]);

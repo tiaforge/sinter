@@ -426,7 +426,8 @@ fn without_a_runtime_at_build_the_workers_start_with_the_first_page() {
 async fn the_compute_files_are_not_served() {
     let dir = site("files", &["a"], &[("/", &[(0, &["a"])])], false);
     std::fs::create_dir(dir.join("docs")).unwrap();
-    std::fs::write(dir.join("docs/sinter-compute.mjs"), "// the app's").unwrap();
+    std::fs::write(dir.join("docs/sinter-compute.mjs"), "// a copy of the build in a folder").unwrap();
+    std::fs::write(dir.join("docs/sinter-compute.mjs.map"), "{}").unwrap();
     // over a file server that has them: what it would resolve to them, however spelled, is not served
     let a = Router::new().fallback_service(tower_http::services::ServeDir::new(&*dir)).layer(embed(&dir).build().unwrap());
     let status = |path: &'static str| {
@@ -446,11 +447,13 @@ async fn the_compute_files_are_not_served() {
         "/Sinter-Compute.mjs",
         "/SINTER-COMPUTE-WORKER.MJS",
         "/%2Fsinter-compute.mjs",
+        // in any folder: a build served under one
+        "/docs/sinter-compute.mjs",
     ] {
         assert_eq!(status(path).await, StatusCode::NOT_FOUND, "{path}");
     }
-    // a file of the app's of that name elsewhere is served
-    assert_eq!(status("/docs/sinter-compute.mjs").await, StatusCode::OK);
+    // another name is the app's file
+    assert_eq!(status("/docs/sinter-compute.mjs.map").await, StatusCode::OK);
 }
 
 #[tokio::test]

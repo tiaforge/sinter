@@ -28,7 +28,7 @@ const run = async (options: SinterOptions, outDir = out) => {
   const logger = createLogger('info');
   logger.info = (m) => { infos.push(m); };
   logger.warn = () => {};
-  await build({ root, logLevel: 'info', customLogger: logger, plugins: [sinter(options)], resolve: { alias }, build: { outDir, emptyOutDir: true, minify: false, rollupOptions: { input: { index: join(root, 'index.html'), plain: join(root, 'plain.html') } } } });
+  await build({ root, logLevel: 'info', customLogger: logger, plugins: [sinter(options)], resolve: { alias }, build: { outDir, emptyOutDir: true, minify: false, rollupOptions: { input: { index: join(root, 'index.html'), plain: join(root, 'plain.html'), waits: join(root, 'waits.html') } } } });
 };
 
 beforeAll(async () => {
@@ -49,6 +49,10 @@ export function stamp() { return Date.now(); }
   // a page with no computable call: none of the code, no job
   put('plain.html', `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>p</title></head><body>
 <sn-resource name="post" src="/api/post"></sn-resource><h1 data-sn-text="post.title"></h1></body></html>`);
+  // a page whose let waits for the helper, with no call the server can run: the lets' runtime, none of the lookup
+  put('waits.html', `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>w</title></head><body>
+<sn-resource name="post" src="/api/post"></sn-resource>
+<main data-sn-state="{ extra: 'x y' }" data-sn-let="{ mine: md.parse(extra) }"><p data-sn-text="mine ? mine.n : 'later'"></p><h1 data-sn-text="post.title"></h1></main></body></html>`);
   await run({ lazy: ['fakemd'], embed: true, compute: ['md.parse'] });
 }, 120_000);
 
@@ -93,6 +97,17 @@ test('the worker is the canonical text; the module answers with the browser\'s k
   expect(file('sinter-compute.mjs')).not.toContain('fakemd/index.js";');
 });
 
+test('the compute module is the same built from another directory, and names none: no module path comments', async () => {
+  const text = file('sinter-compute.mjs'), other = join(root, 'dist-cwd'), cwd = process.cwd();
+  process.chdir(mkdtempSync(join(tmpdir(), 'sinter-compute-cwd-')));
+  try { await run({ lazy: ['fakemd'], embed: true, compute: ['md.parse'] }, other); } finally { process.chdir(cwd); }
+  expect(readFileSync(join(other, 'sinter-compute.mjs'), 'utf8')).toBe(text);
+  for (const name of [root, root.split('/').pop()!, 'node_modules/', tmpdir(), cwd]) expect(text).not.toContain(name);
+  expect(text).not.toMatch(/^\s*\/\/ .*\.(?:[cm]?js|ts)$/m);
+  // readable still: the helper's code keeps its names (a stack trace from it names them)
+  expect(text).toMatch(/function parse\(s\)/);
+}, 120_000);
+
 test('the worker, run with node: frames in, frames out, in order', async () => {
   const frame = (id: number, fn: number, json: string) => {
     const body = Buffer.from(json, 'utf8'), b = Buffer.alloc(12 + body.length);
@@ -112,6 +127,34 @@ test('the worker, run with node: frames in, frames out, in order', async () => {
   expect(got[1]!.slice(0, 2)).toEqual([6, 1]);
   expect(got[1]![2]).toMatch(/no job 9/);
 }, 30_000);
+
+/** the files of the build a page loads before it runs: its module scripts and preloads, and what they import, statically */
+const loads = (html: string, dir = out): Map<string, string> => {
+  const got = new Map<string, string>(), todo = [...html.matchAll(/<(?:script type="module"[^>]*src|link rel="modulepreload"[^>]*href)="\/([^"]+\.js)"/g)].map((m) => m[1]!);
+  while (todo.length) {
+    const f = todo.pop()!;
+    if (got.has(f)) continue;
+    const text = readFileSync(join(dir, f), 'utf8');
+    got.set(f, text);
+    for (const m of text.matchAll(/(?:^|[\s;])(?:import|export)\s*(?:[\w${}*,\s]+\s*from\s*)?["'](\.\.?\/[^"']+\.js)["']/g)) todo.push(join(f, '..', m[1]!));
+  }
+  return got;
+};
+/** the lookup's code (compute-key.ts's hash and its constants, computed.ts's placeholder read) */
+const LOOKUP = /0x41c6ce57|1103547991|1597334677|head > script\[data-sn=/;
+
+test('only a page with a computable call loads the lookup; a page whose let only waits loads none of it', () => {
+  const index = loads(file('index.html')), waits = loads(file('waits/index.html'));
+  // the page whose let waits loads the lets' runtime (the let's `$z`), and no file of it holds the lookup
+  expect([...waits.values()].some((t) => t.includes('$lz.'))).toBe(true);
+  for (const [f, t] of waits) expect(LOOKUP.test(t), f).toBe(false);
+  // the page with jobs: the lookup, installed as a feature of its page, and its calls ask it (the hits themselves:
+  // test/behaviour/compute.test.ts, and the key the module writes is the browser's, above)
+  const all = [...index.values()].join('\n');
+  expect(all).toMatch(LOOKUP);
+  expect(all).toMatch(/name: "computed"/);
+  expect(all).toContain('$.$q(0, "parse", () => [');
+});
 
 test('a page without a computable call is as without compute; a build without compute writes none of it', async () => {
   const other = join(root, 'dist-plain');

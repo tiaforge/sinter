@@ -296,6 +296,10 @@ public sealed class ComputeTests
         // the server's files are not served
         Assert.Equal(HttpStatusCode.NotFound, (await Send(a, Get("/sinter-compute.mjs"))).Status);
         Assert.Equal(HttpStatusCode.NotFound, (await Send(a, Get("/sinter-compute-worker.mjs"))).Status);
+        foreach (var p in new[] { "http://localhost//sinter-compute.mjs", "http://localhost///sinter-compute-worker.mjs", "/SINTER-COMPUTE.MJS" })
+            Assert.Equal(HttpStatusCode.NotFound, (await Send(a, Get(p))).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(a, Get("/docs/sinter-compute.mjs"))).Status);
+        Assert.Equal(HttpStatusCode.OK, (await Send(a, Get("/docs/sinter-compute.mjs.map"))).Status);
     }
 
     [Fact]
@@ -347,11 +351,13 @@ public sealed class ComputeTests
             "/SINTER-COMPUTE.MJS", "/Sinter-Embed.Json", "/sinter-compute.mjs.", "/sinter-compute-worker.mjs%20",
             // dot segments, percent escapes (the path is decoded before the middleware sees it), `\`
             "/./sinter-compute.mjs", "/docs/../sinter-compute.mjs", "/%73inter-compute.mjs", "/sinter%2Dembed.json", "/%5Csinter-compute.mjs",
-            "/.//sinter-compute.mjs?x=1",
+            "/.//sinter-compute.mjs?x=1", "/sinter-compute.mjs/",
+            // in any folder: a build served under a base path
+            "/docs/sinter-compute.mjs", "//docs//sinter-embed.json", "/app/SINTER-COMPUTE-WORKER.MJS", "/a/b/sinter-embed.d.ts/.",
         })
             Assert.True((await Raw(a, p)).EndsWith(" 404 Not Found"), p);
-        // the app's own files of the same name in a folder, and other names, are served
-        foreach (var p in new[] { "/docs/sinter-compute.mjs", "//docs//sinter-embed.json", "/sinter-compute.mjsx", "/assets/app.css" })
+        // names that only contain one are the app's
+        foreach (var p in new[] { "/sinter-compute.mjsx", "/my-sinter-compute.mjs", "/sinter-compute.mjs/x", "/docs/sinter-compute.mjs.map", "/assets/app.css" })
             Assert.True((await Raw(a, p)).EndsWith(" 200 OK"), p);
     }
 
@@ -359,9 +365,9 @@ public sealed class ComputeTests
     public void Hidden_paths_are_compared_as_the_file_system_would()
     {
         string[] h = ["/sinter-embed.json", "/sinter-compute.mjs"];
-        foreach (var p in new[] { "/sinter-embed.json", "//sinter-embed.json", "\\sinter-embed.json", "/a/../SINTER-EMBED.JSON", "/./sinter-compute.mjs. ", "/../sinter-compute.mjs" })
+        foreach (var p in new[] { "/sinter-embed.json", "//sinter-embed.json", "\\sinter-embed.json", "/a/../SINTER-EMBED.JSON", "/./sinter-compute.mjs. ", "/docs/sinter-embed.json", "/a\\sinter-compute.mjs\\", "/sinter-embed.json/./" })
             Assert.True(SinterMiddleware.IsHidden(p, h), p);
-        foreach (var p in new[] { "/", "/docs/sinter-embed.json", "/sinter-embed.json/x", "/sinter-embed.jsonx", "/x-sinter-embed.json" })
+        foreach (var p in new[] { "/", "/.", "", "/sinter-embed.json/x", "/sinter-embed.jsonx", "/x-sinter-embed.json", "/sinter-compute.mjs.map", "/sinter-embed.json/.." })
             Assert.False(SinterMiddleware.IsHidden(p, h), p);
     }
 
@@ -403,6 +409,9 @@ public sealed class ComputeTests
         var before = GC.GetTotalAllocatedBytes();
         Assert.Equal("", Slot(await Html(a, "/one?t=absurd"), 2));
         Assert.InRange(GC.GetTotalAllocatedBytes() - before, 0, 1L << 30);
+        // (the worker's end is reported once it is gone, after the page)
+        var t = Stopwatch.StartNew();
+        while (!failures.Any(f => f.Page is null) && t.Elapsed < TimeSpan.FromSeconds(15)) await Task.Delay(20);
         Assert.Contains(failures, f => f.Page is null && f.Reason.Contains("it wrote an answer of 2147483387 bytes: killed"));
         Assert.True(Gone(first));
     }

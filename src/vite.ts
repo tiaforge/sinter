@@ -487,7 +487,9 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       plugins: [{ name: 'sinter:compute-entry', enforce: 'pre', resolveId: (id) => (id === ENTRY ? ENTRY : null), load: (id) => (id === ENTRY ? code : null) }],
       build: {
         ssr: ENTRY, write: false, minify: false, sourcemap: false, copyPublicDir: false, reportCompressedSize: false, emptyOutDir: false,
-        [rolldown ? 'rolldownOptions' : 'rollupOptions']: { input: ENTRY, output: { format: 'es', ...(rolldown ? { codeSplitting: false } : { inlineDynamicImports: true }) } },
+        // (Rolldown's `// <module path>` comment before each module's code is a path from the directory the build runs in:
+        // the file would differ between checkouts and name their directories. Rollup writes none)
+        [rolldown ? 'rolldownOptions' : 'rollupOptions']: { input: ENTRY, output: { format: 'es', ...(rolldown ? { codeSplitting: false } : { inlineDynamicImports: true }) }, ...(rolldown ? { experimental: { attachDebugInfo: 'none' } } : {}) },
       },
     } as InlineConfig);
     const chunk = ((Array.isArray(out) ? out[0] : out) as { output: Array<{ type: string; isEntry?: boolean; code?: string }> }).output.find((c) => c.type === 'chunk' && c.isEntry);

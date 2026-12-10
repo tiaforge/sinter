@@ -555,8 +555,8 @@ where
         }
         // the manifest and its types describe the app's requests, the compute files run on the server; none is a page.
         // Matched as a file server would resolve the path (decoded, `//` and `.` dropped, and any letter case, for a
-        // file system that ignores it), not as the request spells it
-        if read && normal_path(req.uri().path()).is_some_and(|p| self.embed.0.hidden.iter().any(|h| h.eq_ignore_ascii_case(&p))) {
+        // file system that ignores it), not as the request spells it; and in any folder, for a build served under one
+        if read && normal_path(req.uri().path()).is_some_and(|p| self.embed.0.hidden.iter().any(|h| is_file(&p, h))) {
             return async { Ok(Response::builder().status(StatusCode::NOT_FOUND).body(Body::empty()).unwrap()) }.boxed();
         }
         // an unprefixed URL of a site with languages: to the visitor's (the `locale` cookie the pages set, else
@@ -802,6 +802,13 @@ fn normal_path(path: &str) -> Option<String> {
         }
     }
     Some(segments.join("/"))
+}
+
+/// Whether a resolved path names the file `name` in some folder: its last segment, in any letter case, with the
+/// trailing dots and spaces Windows drops.
+fn is_file(path: &str, name: &str) -> bool {
+    let last = path.rsplit('/').next().unwrap_or(path);
+    last.trim_end_matches(['.', ' ']).eq_ignore_ascii_case(name)
 }
 
 /// Each cut of the page's future: its data's, or its job's, which waits for the data it reads.
@@ -1240,6 +1247,17 @@ mod shared_cases {
             ("/%FF.mjs", None),
         ] {
             assert_eq!(super::normal_path(path).as_deref(), want, "{path}");
+        }
+        for (path, want) in [
+            ("sinter-compute.mjs", true),
+            ("docs/Sinter-Compute.MJS", true),
+            ("sinter-compute.mjs. .", true),
+            ("sinter-compute.mjsx", false),
+            ("my-sinter-compute.mjs", false),
+            ("sinter-compute.mjs/x", false),
+            ("docs/sinter-compute.mjs.map", false),
+        ] {
+            assert_eq!(super::is_file(path, "sinter-compute.mjs"), want, "{path}");
         }
     }
 }

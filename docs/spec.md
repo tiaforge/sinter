@@ -1320,7 +1320,7 @@ Configuration comes only from `configure()` in JavaScript, never from the DOM, s
 
 ### Outside sinter's control
 - Custom elements, user helpers and `onError` handlers are trusted code and must not pass server data, `$error.message` included, to HTML sinks themselves.
-- Embedded JSON must be serialized with `<` escaped as `<`, so it cannot close its `<script>`.
+- Embedded JSON must be serialized with `<` escaped as `\u003c`, so it cannot close its `<script>`.
 - The server rejects state-changing requests without the CSRF header, never changes state on `GET`, and never answers credentialed CORS requests for arbitrary origins (which would defeat the header check).
 - JSON responses carry `Content-Type: application/json` and `X-Content-Type-Options: nosniff`.
 - Pages with sensitive data restored from the back/forward cache after logout are caught by the session probe, which runs on `pageshow` before any stream reconnects; a server that must never show them again sends `Cache-Control: no-store`.

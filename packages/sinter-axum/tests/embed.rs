@@ -422,8 +422,10 @@ async fn the_manifest_and_its_types_are_not_served() {
     ] {
         assert_eq!(text(app(embed.clone()), get_(path)).await.0, StatusCode::NOT_FOUND, "{path}");
     }
-    // the app's own files of the same name elsewhere, and a path that does not decode: the inner service's
-    for path in ["/docs/sinter-embed.json", "/sinter-embed.json/x", "/sinter-embed.jsonx", "/sinter-embed%FF.json"] {
+    // in any folder (a build served under one)
+    assert_eq!(text(app(embed.clone()), get_("/docs/sinter-embed.json")).await.0, StatusCode::NOT_FOUND);
+    // other names, and a path that does not decode: the inner service's
+    for path in ["/sinter-embed.json/x", "/sinter-embed.jsonx", "/my-sinter-embed.json", "/sinter-embed%FF.json"] {
         assert_eq!(text(app(embed.clone()), get_(path)).await.2, "static file", "{path}");
     }
 }
@@ -710,9 +712,10 @@ async fn a_build_with_jobs_is_served_without_running_them() {
             "/sinter%2Dcompute.mjs",
             "//sinter-compute.mjs",
             "/./Sinter-Compute-Worker.mjs",
+            "/docs/sinter-compute.mjs",
         ] {
             assert_eq!(text(a.clone(), get_(path)).await.0, StatusCode::NOT_FOUND, "{path}");
         }
-        assert_eq!(text(a.clone(), get_("/docs/sinter-compute.mjs")).await.2, "static file");
+        assert_eq!(text(a.clone(), get_("/docs/sinter-compute.mjs.map")).await.2, "static file");
     }
 }

@@ -165,7 +165,7 @@ Pages are sent with `Cache-Control: private, no-cache`, so a shared cache never 
 - **When a placeholder's data can't be fetched** (the API errors or can't be reached, a non-2xx or non-JSON response, one over `max_bytes`, the time limit), the page is not sent: the layer ends the response there with the error text in the page's body, marked so the page's scripts don't start, and with `.error_redirect(url)` sends the browser to your error page. A 404 from the API counts too, so a missing article shows the error text, not the page's own not-found state.
 - **The site's URLs:** it follows the same rules as the build's `_redirects`, which it reads from the manifest: a permanent redirect from a page's old file URL (`/about.html` to `/about/`, with the query), and a path a page declares in `data-sn-path` (`/article/hello`) answered from that page's file, with its data written in, or passed to the inner service as that file. So the app needs no routes of its own for its pages ([page URLs](../../docs/static-pages.md#page-urls)).
 - **No data is not a failure:** a resolver's `None`, a `skip`, or a `when` that doesn't hold leaves the placeholder empty, and the browser requests that data itself.
-- **What it never does:** fetch a URL whose host comes from the page's URL, or serve `sinter-embed.json` (it answers 404; `sinter-compute.mjs` and `sinter-compute-worker.mjs` too).
+- **What it never does:** fetch a URL whose host comes from the page's URL, or serve `sinter-embed.json`, `sinter-compute.mjs` or `sinter-compute-worker.mjs`: a request for a file of one of these names, in any folder and however the path spells it, is answered 404.
 
 ## Helpers the server runs
 
@@ -183,7 +183,7 @@ let layer = embed.api(api).compute(Compute::new()).build()?;   // `node`; `Compu
 - **An empty placeholder is not a failure.** A helper that throws or has no result, the time limit, or no worker leave the placeholder empty and call `.on_compute_error` (for a job no worker could take, none running or all full, once a second at most); the page is served all the same, and the browser runs the helper itself, as without this layer.
 - **A worker** that cannot start or ends is started again after 1 s, then 2 s, 4 s, up to 30 s (1 s again once one has answered). One that has not answered a request for 1 s (10 s before its first answer, which waits for the runtime to start and import the module) is killed and started again; its waiting jobs have no result.
 - **The cache** keeps results by exact input (the job and each resource's bytes), the least recently used evicted: a page whose data has not changed asks no worker.
-- A build without jobs, or without `compute` in its manifest, is served as without the feature; so is a build with jobs by a layer without `.compute(…)` (their placeholders stay empty). The layer answers 404 for `/sinter-compute.mjs` and `/sinter-compute-worker.mjs`.
+- A build without jobs, or without `compute` in its manifest, is served as without the feature; so is a build with jobs by a layer without `.compute(…)` (their placeholders stay empty). The layer answers 404 for `sinter-compute.mjs` and `sinter-compute-worker.mjs`, in any folder.
 
 What makes a call computable, the placeholder's format and the worker's protocol: [Helpers the server runs](https://github.com/tiaforge/sinter/blob/main/docs/first-paint.md#helpers-the-server-runs) and [docs/compute.md](https://github.com/tiaforge/sinter/blob/main/docs/compute.md).
 

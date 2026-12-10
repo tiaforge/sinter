@@ -51,19 +51,33 @@ For each page with computable calls, the build
 A page without a computable call is built exactly as without `compute`. `vite dev` is unaffected (it embeds no data).
 `sinter check` types the let as before: `T | undefined`.
 
+**Limits of the module's build.** `sinter-compute.mjs` comes from a build of its own, of the listed helpers alone, for
+a server. Of the app's Vite config it keeps `resolve.alias`, `resolve.dedupe`, `resolve.preserveSymlinks`, `define`,
+`base` and `mode`, and nothing else: not the app's plugins, not `resolve.conditions`.
+
+- A helper whose module needs one of the app's plugins to resolve an import (a virtual module, tsconfig `paths`)
+  stops the build: the check that the helper can run on a server cannot follow the import, and reports
+  ``SN351 `md.parse` in `sinter({ compute })` cannot run on a server: `virtual:words` cannot be resolved with production conditions``.
+  What Vite does without a plugin works (`?raw`, JSON, an alias).
+- Packages are resolved for a server (`node` conditions, not `browser`). A package that ships a different Node build
+  and browser build runs its Node build on the server: if the two give different results, the page has the server's
+  for the arguments it was given, and the browser's once they change. List only helpers whose builds agree.
+
 ## In the browser
 
 The call first looks for its result in the page, by helper and by the key of its arguments as they are now:
 
-- A hit returns the result, the same object at every read. The early script paints with it, and the page module
+- A hit returns the result, the same object at every read, frozen at every depth as `memo()` freezes a result
+  (change a copy). The early script paints with it, and the page module
   takes over without writing anything new. The call does not load the lazy package. (Something else may: a script
   of a component library in `lazy` is that package and loads it when its component first renders, [lazy.md](lazy.md#component-scripts).)
 - A miss (an empty or missing placeholder, a result for other arguments) goes on as without `compute`: the early
   script leaves what reads the let to the page module, which loads the package and computes the let.
 
 An empty placeholder is not a failure: it is what a server without compute, a job that timed out or a result that
-could not be written leaves, and the page works as it would have without `compute`. Invalid JSON in a placeholder is
-a dev warning, and no result.
+could not be written leaves, and the page works as it would have without `compute`. A placeholder that holds
+something else (not JSON, or not `{"k": …, "v": …}`) is no result either, and dev warning 39, which names the call:
+``the result the server wrote into the page for `md.parse(…)` (`sinter({ compute })`) is not usable``.
 
 A let is early when every lazy helper it calls is a computable call. A let that also calls one that is not stays out
 of the early file, as before. On a [swap](navigation.md#swaps), the incoming page's placeholders are read as its data

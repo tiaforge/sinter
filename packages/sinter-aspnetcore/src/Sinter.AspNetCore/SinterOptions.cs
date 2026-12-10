@@ -150,7 +150,7 @@ public sealed class SinterCompute
     /// <summary>How long a page waits for one call once its data is in (default 50 ms); after that, its placeholder is left empty.</summary>
     public TimeSpan Timeout { get; set; } = TimeSpan.FromMilliseconds(50);
 
-    /// <summary>The results kept by their exact input, in bytes of inputs and results together (default 8 MiB; 0: none). The least recently used go first.</summary>
+    /// <summary>The results kept by their exact input, in bytes of inputs and results together, and 128 for each (default 8 MiB; 0: none). The least recently used go first.</summary>
     public long CacheBytes { get; set; } = 8 << 20;
 }
 
