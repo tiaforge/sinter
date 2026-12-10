@@ -264,12 +264,12 @@ public sealed class ComputeTests
         await a.DisposeAsync();
     }
 
-    private static bool Gone(int pid)
+    private static bool Gone(int pid, int waitMs = 2000)
     {
         try
         {
             using var p = Process.GetProcessById(pid);
-            return p.HasExited || p.WaitForExit(2000);
+            return p.HasExited || p.WaitForExit(waitMs);
         }
         catch (ArgumentException) { return true; }
     }
@@ -430,7 +430,7 @@ public sealed class ComputeTests
     }
 
     [NodeFact]
-    public async Task A_worker_that_cannot_be_killed_does_not_hold_its_slot()
+    public async Task A_worker_that_cannot_be_killed_holds_its_slot_until_it_has_gone()
     {
         var failures = new ConcurrentQueue<SinterComputeFailure>();
         await using var a = await App(Api.Minimal, o => Configure(o, ComputeBuild(), failures, timeoutMs: 200));
@@ -439,26 +439,54 @@ public sealed class ComputeTests
         while (Slot(await Html(a, "/one"), 2) is "" && up.Elapsed < TimeSpan.FromSeconds(15)) await Task.Delay(50);
         var first = Assert.Single(pool.Pids);
         // as Process.Kill(entireProcessTree: true) does when a process of the tree cannot be ended
-        pool.KillProcess = p => { if (p.Id == first) throw new AggregateException(new System.ComponentModel.Win32Exception(1, "Operation not permitted")); p.Kill(true); };
+        pool.KillProcess = p => throw new AggregateException(new System.ComponentModel.Win32Exception(1, "Operation not permitted"));
         try
         {
-            // its worker stuck: the watchdog's kill fails, the app goes on, and the slot has a new worker that answers
+            // its worker stuck: the watchdog's kill fails, the app goes on; the slot is held while the process lives,
+            // no second one is started beside it, and the hook is told once
             Assert.Equal("", Slot(await Html(a, "/spin"), 1));
-            string? filled = null;
+            var held = $"could not be killed: pid {first} is still running";
             var t = Stopwatch.StartNew();
-            while (t.Elapsed < TimeSpan.FromSeconds(20) && filled is not { Length: > 0 })
+            while (!failures.Any(f => f.Reason == held) && t.Elapsed < TimeSpan.FromSeconds(20)) await Task.Delay(50);
+            Assert.Contains(failures, f => f.Page is null && f.Reason.Contains("did not answer a request for 1 s: killed"));
+            Assert.Contains(new SinterComputeFailure(null, -1, held), failures);
+            await Task.Delay(3500); // (past two of its kill's retries)
+            Assert.Empty(pool.Pids);
+            Assert.False(Gone(first, 0));
+            Assert.Single(failures, f => f.Reason == held);
+            Assert.Equal("", Slot(await Html(a, "/one?t=meanwhile"), 2));
+            // a later kill succeeds: the slot has a new worker that answers
+            pool.KillProcess = p => p.Kill(true);
+            string? filled = null;
+            t.Restart();
+            while (t.Elapsed < TimeSpan.FromSeconds(40) && filled is not { Length: > 0 })
             {
                 await Task.Delay(100);
                 if (pool.Pids is [var p] && p != first) filled = Slot(await Html(a, "/one?t=again"), 2);
             }
             Assert.Equal("""{"k":"k0","v":{"title":"AGAIN","n":1}}""", filled);
-            Assert.Contains(failures, f => f.Page is null && f.Reason.Contains("did not answer a request for 1 s: killed"));
+            Assert.True(Gone(first));
+            Assert.Single(failures, f => f.Reason == held);
         }
         finally
         {
             try { using var p = Process.GetProcessById(first); p.Kill(true); }
             catch (ArgumentException) { }
         }
+    }
+
+    [Fact]
+    public void A_worker_is_stuck_one_second_after_its_request_and_before_its_first_answer_not_until_ten_after_its_start()
+    {
+        var s = Stopwatch.Frequency;
+        // answered: 1 s after the request, whenever it started
+        Assert.Equal((100 * s + s, ComputePool.Stuck), ComputePool.StuckAt(100 * s, 0, answered: true));
+        // not yet: 10 s after its start, for a request written at once
+        Assert.Equal((10 * s, ComputePool.Starting), ComputePool.StuckAt(0, 0, answered: false));
+        Assert.Equal((10 * s, ComputePool.Starting), ComputePool.StuckAt(8 * s, 0, answered: false));
+        // started long ago, idle since: 1 s, as for any other
+        Assert.Equal((100 * s + s, ComputePool.Stuck), ComputePool.StuckAt(100 * s, 0, answered: false));
+        Assert.Equal((10 * s, ComputePool.Stuck), ComputePool.StuckAt(9 * s, 0, answered: false));
     }
 
     [NodeTheory, InlineData(true), InlineData(false)]

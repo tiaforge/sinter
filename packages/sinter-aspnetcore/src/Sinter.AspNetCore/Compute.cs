@@ -39,10 +39,24 @@ internal sealed class ComputePool : IDisposable
     /// <summary>A worker that has not answered a request for this long is killed and started again.</summary>
     public static readonly TimeSpan Stuck = TimeSpan.FromSeconds(1);
     /// <summary>
-    /// <see cref="Stuck"/> until a worker's first answer: that one waits for the runtime's start and the module's
-    /// import too (a cold <c>node</c> on a loaded host). A page still waits only its job's <c>Timeout</c>.
+    /// Before its first answer a worker is not stuck until this long after its process started: the runtime has to
+    /// start and import the module (a cold <c>node</c> on a loaded host). A page still waits only its job's <c>Timeout</c>.
     /// </summary>
     public static readonly TimeSpan Starting = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// When a worker whose oldest request waits since <paramref name="since"/> is stuck (<see cref="Stopwatch"/>
+    /// timestamps), and the limit that decided it: <c>since + Stuck</c>; before its first answer, not before
+    /// <c>started + Starting</c> either. (From the process's start, not the first request: one idle for a while has
+    /// started, and one that writes junk at once is replaced in 10 s.)
+    /// </summary>
+    internal static (long At, TimeSpan Limit) StuckAt(long since, long started, bool answered)
+    {
+        var at = since + (long)(Stuck.TotalSeconds * Stopwatch.Frequency);
+        if (answered) return (at, Stuck);
+        var start = started + (long)(Starting.TotalSeconds * Stopwatch.Frequency);
+        return start > at ? (start, Starting) : (at, Stuck);
+    }
     /// <summary>
     /// An answer longer than this is not one: the worker is killed rather than its length read into memory. Up to it,
     /// an answer over <c>MaxBytes</c> is read past without being kept (a result that large is never used).
@@ -57,6 +71,8 @@ internal sealed class ComputePool : IDisposable
     private readonly Action<SinterComputeFailure> _fail;
     private readonly ComputeCache? _cache;
     private readonly WorkerRun?[] _runs;
+    // a slot's process that could not be killed, while it runs
+    private readonly WorkerRun?[] _held;
     private readonly CancellationTokenSource _stop = new();
     // (the token, not the source, after Dispose: the source is disposed then)
     private readonly CancellationToken _stopped;
@@ -75,6 +91,7 @@ internal sealed class ComputePool : IDisposable
         _fail = fail;
         _cache = o.CacheBytes > 0 ? new ComputeCache(o.CacheBytes) : null;
         _runs = new WorkerRun?[o.Workers];
+        _held = new WorkerRun?[o.Workers];
         _stopped = _stop.Token;
     }
 
@@ -113,9 +130,34 @@ internal sealed class ComputePool : IDisposable
                 if (_stopped.IsCancellationRequested) run.Kill("stopped");
                 var why = await run.Exited.ConfigureAwait(false);
                 _runs[slot] = null;
-                if (_stopped.IsCancellationRequested) return;
+                if (_stopped.IsCancellationRequested)
+                {
+                    _ = run.Alive;
+                    return;
+                }
                 Fail(null, -1, why);
                 if (run.Answered) delay = TimeSpan.FromSeconds(1);
+                // a process that could not be killed keeps its slot: no second one beside it (they would pile up, and
+                // outlive the app); killed again on the backoff's schedule, until it has gone
+                if (run.Alive)
+                {
+                    _held[slot] = run;
+                    Fail(null, -1, $"could not be killed: pid {run.Pid} is still running");
+                    var again = TimeSpan.FromSeconds(1);
+                    while (run.Alive)
+                    {
+                        try { await Task.Delay(again, _stopped).ConfigureAwait(false); }
+                        catch (OperationCanceledException)
+                        {
+                            // (once more on the app's stop, should Dispose have looked before it was held)
+                            run.Kill("stopped");
+                            return;
+                        }
+                        again = again * 2 > TimeSpan.FromSeconds(30) ? TimeSpan.FromSeconds(30) : again * 2;
+                        run.Kill(null);
+                    }
+                    _held[slot] = null;
+                }
             }
             try { await Task.Delay(delay, _stopped).ConfigureAwait(false); }
             catch (OperationCanceledException) { return; }
@@ -161,7 +203,7 @@ internal sealed class ComputePool : IDisposable
     /// <summary>
     /// A job's placeholder: once its resources have data, its result from the cache or a worker, within the
     /// time limit. Never fails: no result is <see cref="Fill.Browser"/>, and the hook is called. <c>deadline</c> is
-    /// cancelled when the page's own time limit has passed with the visitor still there (<c>ct</c> is then too).
+    /// cancelled when the page's own time limit has passed (<c>ct</c> is then too; alone, the visitor left).
     /// </summary>
     public async Task<Fill> RunAsync(string page, ManifestJob job, int[] needs, Task<Fill>[] data, CancellationToken ct, CancellationToken deadline)
     {
@@ -274,8 +316,9 @@ internal sealed class ComputePool : IDisposable
         _stop.Cancel();
         _stop.Dispose();
         _watch?.Dispose();
-        foreach (var r in _runs) r?.Kill("stopped");
-        foreach (var r in _runs) r?.WaitForExit(TimeSpan.FromSeconds(2));
+        // (and once more, those that could not be killed before)
+        foreach (var r in _runs.Concat(_held)) r?.Kill("stopped");
+        foreach (var r in _runs.Concat(_held)) r?.WaitForExit(TimeSpan.FromSeconds(2));
     }
 }
 
@@ -296,15 +339,20 @@ internal sealed class WorkerRun
     private readonly TaskCompletionSource _killing = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _waiting;
     private long _lastAnswer;
+    private readonly long _startedAt;
     private uint _next;
     private string? _killed;
     private volatile bool _answered;
+    // guards the process object: let go of once it has exited, killed again meanwhile
+    private readonly object _gate = new();
+    private bool _released;
 
     private WorkerRun(ComputePool pool, Process p)
     {
         _pool = pool;
         _p = p;
         Pid = p.Id;
+        _startedAt = Stopwatch.GetTimestamp();
         _in = p.StandardInput.BaseStream;
         _out = p.StandardOutput.BaseStream;
         _ = Write();
@@ -358,7 +406,12 @@ internal sealed class WorkerRun
                 var write = false;
                 lock (_pending)
                 {
-                    if (c.Abandoned || Dead) Interlocked.Decrement(ref _waiting);
+                    if (c.Abandoned || Dead)
+                    {
+                        Interlocked.Decrement(ref _waiting);
+                        // (taken from the queue after Drain had marked it dead: its page is told now, not at its time limit)
+                        if (!c.Abandoned) c.TrySetResult(new ComputeAnswer(null, _killed ?? "the worker ended"));
+                    }
                     else
                     {
                         c.Id = ++_next;
@@ -444,8 +497,8 @@ internal sealed class WorkerRun
         {
             try { await _p.WaitForExitAsync().WaitAsync(Grace).ConfigureAwait(false); }
             catch (TimeoutException) { }
-            if (_p.HasExited) code = $" (exit code {_p.ExitCode})";
-            _p.Dispose();
+            // (still running: kept, for its slot to kill again; see Alive)
+            lock (_gate) if (_p.HasExited) code = $" (exit code {_p.ExitCode})";
         }
         catch (Exception) { }
         return $"pid {Pid}: {_killed ?? why ?? "it ended"}{code}";
@@ -508,9 +561,8 @@ internal sealed class WorkerRun
         lock (_pending)
         {
             if (Dead || _pending.Count == 0) return;
-            var since = Math.Max(_pending.Peek().WrittenAt, _lastAnswer);
-            limit = _answered ? ComputePool.Stuck : ComputePool.Starting;
-            if (Stopwatch.GetElapsedTime(since, now) < limit) return;
+            (var at, limit) = ComputePool.StuckAt(Math.Max(_pending.Peek().WrittenAt, _lastAnswer), _startedAt, _answered);
+            if (now < at) return;
         }
         Kill($"it did not answer a request for {limit.TotalSeconds:0} s: killed");
     }
@@ -520,11 +572,34 @@ internal sealed class WorkerRun
     {
         if (reason is not null) Interlocked.CompareExchange(ref _killed, reason, null);
         // (AggregateException: a process of the tree could not be ended; the slot moves on all the same)
-        try { _pool.KillProcess(_p); }
+        try
+        {
+            lock (_gate) if (!_released) _pool.KillProcess(_p);
+        }
         catch (Exception) { }
         try { _end.Cancel(); }
         catch (Exception) { }
         _killing.TrySetResult();
+    }
+
+    /// <summary>Its process is still running once it has ended for its slot (a kill failed); else it is let go of.</summary>
+    public bool Alive
+    {
+        get
+        {
+            lock (_gate)
+            {
+                if (_released) return false;
+                try
+                {
+                    if (!_p.HasExited) return true;
+                }
+                catch (Exception) { }
+                _released = true;
+                _p.Dispose();
+                return false;
+            }
+        }
     }
 
     public void WaitForExit(TimeSpan max)

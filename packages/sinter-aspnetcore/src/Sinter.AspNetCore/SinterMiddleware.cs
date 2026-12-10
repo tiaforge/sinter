@@ -174,15 +174,12 @@ internal sealed class SinterMiddleware(RequestDelegate next, SinterEngine engine
         }
         try
         {
-            if (o.Stream) await Stream(ctx, page, fills, started).ConfigureAwait(false);
-            else await Whole(ctx, page, fills, started).ConfigureAwait(false);
+            if (o.Stream) await Stream(ctx, page, fills, started, deadline).ConfigureAwait(false);
+            else await Whole(ctx, page, fills, started, deadline).ConfigureAwait(false);
         }
         finally
         {
-            // the page is out (or ended early): stop whatever is still fetching. Past its time limit, with the visitor
-            // still there, a job still running was cut off by it: the deadline first, so that the job says so
-            if (!ctx.RequestAborted.IsCancellationRequested && TimeProvider.System.GetElapsedTime(started) >= o.Timeout)
-                await deadline.CancelAsync().ConfigureAwait(false);
+            // the page is out (or ended early): stop whatever is still fetching
             await cts.CancelAsync().ConfigureAwait(false);
             for (var i = 0; i < data.Length; i++)
             {
@@ -198,21 +195,29 @@ internal sealed class SinterMiddleware(RequestDelegate next, SinterEngine engine
     /// A placeholder's fill, or 504 when the page's time limit passes first (a resolver that ignores its token does not
     /// hold the page); a job's placeholder is left empty then instead, as a job never fails a page.
     /// </summary>
-    private async ValueTask<Fill> Wait(Task<Fill> fill, long started, bool job)
+    /// <remarks>
+    /// Giving up cancels <paramref name="deadline"/> before the page goes on: a job cut off is told it was the page's time
+    /// limit whichever timer fires first (this one, or the deadline's own a few ms later), not that the visitor left.
+    /// </remarks>
+    private async ValueTask<Fill> Wait(Task<Fill> fill, long started, bool job, CancellationTokenSource deadline)
     {
         if (fill.IsCompletedSuccessfully) return fill.Result;
         var late = job ? Fill.Browser : Fill.Failed(StatusCodes.Status504GatewayTimeout);
         var left = engine.Options.Timeout - TimeProvider.System.GetElapsedTime(started);
-        if (left <= TimeSpan.Zero) return late;
-        try { return await fill.WaitAsync(left).ConfigureAwait(false); }
-        catch (TimeoutException) { return late; }
+        if (left > TimeSpan.Zero)
+        {
+            try { return await fill.WaitAsync(left).ConfigureAwait(false); }
+            catch (TimeoutException) { }
+        }
+        await deadline.CancelAsync().ConfigureAwait(false);
+        return late;
     }
 
     /// <summary>
     /// The head up to the first placeholder at once; the rest as the data comes in, in order. A failed
     /// placeholder ends the page there: still in the head, inside that placeholder's <c>&lt;script&gt;</c>.
     /// </summary>
-    private async Task Stream(HttpContext ctx, Page page, Task<Fill>[] fills, long started)
+    private async Task Stream(HttpContext ctx, Page page, Task<Fill>[] fills, long started, CancellationTokenSource deadline)
     {
         ctx.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
         var w = ctx.Response.BodyWriter;
@@ -222,7 +227,7 @@ internal sealed class SinterMiddleware(RequestDelegate next, SinterEngine engine
         if (fills.Length > 0 && !fills[0].IsCompleted) await w.FlushAsync(ctx.RequestAborted).ConfigureAwait(false);
         for (var i = 0; i < fills.Length; i++)
         {
-            var fill = await Wait(fills[i], started, page.Slots[i] < 0).ConfigureAwait(false);
+            var fill = await Wait(fills[i], started, page.Slots[i] < 0, deadline).ConfigureAwait(false);
             if (fill.What == Fill.Kind.Failed)
             {
                 w.Write(engine.StreamTail);
@@ -236,10 +241,10 @@ internal sealed class SinterMiddleware(RequestDelegate next, SinterEngine engine
     }
 
     /// <summary>In one piece: the response waits for the data, and a failure is its status.</summary>
-    private async Task Whole(HttpContext ctx, Page page, Task<Fill>[] fills, long started)
+    private async Task Whole(HttpContext ctx, Page page, Task<Fill>[] fills, long started, CancellationTokenSource deadline)
     {
         var done = new Fill[fills.Length];
-        for (var i = 0; i < fills.Length; i++) done[i] = await Wait(fills[i], started, page.Slots[i] < 0).ConfigureAwait(false);
+        for (var i = 0; i < fills.Length; i++) done[i] = await Wait(fills[i], started, page.Slots[i] < 0, deadline).ConfigureAwait(false);
         foreach (var f in done)
         {
             if (f.What != Fill.Kind.Failed) continue;
