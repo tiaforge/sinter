@@ -143,7 +143,9 @@ input is often content your users wrote (an article's body). A helper's time gro
 hostile input can take far longer than an ordinary one of the same size: with sinter-markdown's `md.parse`,
 a crafted 1 MB body took about 1.4 s, ordinary text of that size about 30 ms. So a job whose data (its
 resources' data as written into the page, summed) is over `computeMaxBytes`, 128 kB by default, is not run.
-Raise it for content you trust; set `compute: false` to leave every helper to the browser. sinter-axum and
+Each such job is reported to `onComputeError` (a warning in the log by default), so a page whose data is
+often over the limit reports on every view: raise the limit for content you trust, or set `compute: false`
+to leave every helper to the browser, with no report. sinter-axum and
 Sinter.AspNetCore run helpers in a separate process, with a time limit.
 
 The page's time limit applies to the data a job needs, as before. Jobs of one page parse each resource's

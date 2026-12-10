@@ -215,6 +215,8 @@ test('the helpers\' modules and the manifest are not served, in any spelling a s
     '/%73inter-compute-worker.mjs', '/%5Csinter-compute.mjs', '/x%2Fsinter-embed.json', '/%2e/sinter-compute.mjs',
     // a build under a base path (Vite's \`base\`) has them in that folder; the layer does not know the base, so any folder
     '/app/sinter-compute.mjs', '/app/sinter-embed.json', '/docs/sinter-compute.mjs', '/a/b/SINTER-COMPUTE-WORKER.MJS/',
+    // a `..` only decoding shows: a file server behind the layer would resolve it
+    '/sinter-compute.mjs%2fa%2f..', '/x/sinter-embed.json%2F..%2Fsinter-embed.json',
   ]) expect((await get(path)).status, path).toBe(404);
   // other names, and a path that does not decode, are the app's
   for (const path of ['/assets/app.js', '/sinter-compute.mjsx', '/docs/sinter-compute.mjs.map', '/my-sinter-compute.mjs', '/sinter-compute.mjs/x', '/%E0%A4%A/sinter-compute.mjs%'])

@@ -389,7 +389,10 @@ export async function embed<B extends BuildTypes = BuildTypes>(options: EmbedOpt
     // the common case, a path that cannot name one: no escape, no `\\`, none of the names
     if (!p.includes('%') && !p.includes('\\') && !secret.some((x) => p.includes(x))) return false;
     try { p = decodeURIComponent(path).toLowerCase(); } catch { return false; }
-    const segments = p.replace(/\\/g, '/').split('/').filter((x) => x != '' && x != '.'), last = segments[segments.length - 1];
+    // as a file server resolves it: `..` (which only a decoded `%2f..` can still hold here) goes up one
+    const segments: string[] = [];
+    for (const x of p.replace(/\\/g, '/').split('/')) { if (x == '..') segments.pop(); else if (x != '' && x != '.') segments.push(x); }
+    const last = segments[segments.length - 1];
     return last != null && secret.includes(last.replace(/::\$data$/, '').replace(/[. ]+$/, ''));
   };
 
