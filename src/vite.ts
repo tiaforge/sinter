@@ -53,7 +53,8 @@ import { STEP_STAND_IN, viteStepNeeded } from './html-step.js';
 import type { CrossAnswer } from './fold-worker.js';
 import { apiOrigins } from './compiler/apis.js';
 import { importModule, loadHelpers, loadingHelpers, unloadedMessage, type NodeHelpers } from './helpers-node.js';
-import { FoldCache, setAppAliases } from './fold-check.js';
+import { FoldCache, foldReason, foldVerdicts, setAppAliases } from './fold-check.js';
+import { COMPUTE_WORKER } from './compute-worker.js';
 
 export interface SinterOptions extends ProjectOptions {
   /** run `sinter check` at the end of `vite build` and fail it on type errors: on when the project has TypeScript; `false` turns it off */
@@ -396,6 +397,9 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     throw new Error(`sinter({ fonts }): takes \`false\` or \`{ bundle, preload }\`, not ${JSON.stringify(options.fonts)}`);
   }
   keysOf('fonts', options.fonts, ['bundle', 'preload']);
+  if (options.compute != null && (!Array.isArray(options.compute) || options.compute.some((x) => typeof x !== 'string'))) {
+    throw new Error(`sinter({ compute }): takes a list of helper names as markup calls them, e.g. \`compute: ['md.parse']\`, not ${JSON.stringify(options.compute)}`);
+  }
   /** Google Fonts' stylesheets bundled as the app's CSS (builds) */
   const fontsBundled = options.fonts !== false && options.fonts?.bundle !== false;
   keysOf('images', options.images, ['widths', 'remote']);
@@ -803,6 +807,32 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     const h = await (nodeHelpers ??= loadHelpers({ root, helpersFile: p.helpersFile, manifest: p.helpers, server: dev ? server : null, ...(resolved ? { configFile: resolved.configFile ?? false, mode: resolved.mode, ...(resolved.configFile ? {} : { alias: resolved.resolve.alias }) } : {}), cache: foldCache }));
     if (h.error && p.helpersFile && !warnedHelpers) { warnedHelpers = true; resolved?.logger.warn(coded('SN533', unloadedMessage(root, p.helpersFile, h.error))); }
     return (helpersNow = h);
+  };
+  /**
+   * SN351 (builds): each helper of `compute` is one the server can run for a waiting let: a helper of the helpers module,
+   * declared in a module that reaches a package of `lazy` (only those calls wait), pure as a helper that folds at build
+   * time is (it runs without the browser), in a build with `embed` (its placeholders are what the server fills).
+   */
+  const computeChecks = (ctx: { error: (m: string) => never }, p: ReturnType<typeof project>) => {
+    const errors: string[] = [];
+    if (!options.embed) errors.push('`sinter({ compute })` needs `embed: true`: a helper\'s result goes into a placeholder a server fills, and only a build with `embed` has them (docs/compute.md)');
+    const h = p.helpers, reach = lazyReachOf(p);
+    let verdicts: ReturnType<typeof foldVerdicts> | null = null;
+    for (const name of new Set(options.compute)) {
+      const dot = name.indexOf('.'), ns = dot < 0 ? null : name.slice(0, dot), member = dot < 0 ? name : name.slice(dot + 1);
+      const n = ns === null ? null : h.namespaces[ns];
+      const isContent = !!n && (n.module === MESSAGES_MODULE || n.module.startsWith('sinter:content/'));
+      const has = ns === null ? h.names.includes(member) : !!n && !isContent && n.members.includes(member);
+      if (!has) { errors.push(`\`${name}\` in \`sinter({ compute })\` is not a helper of the helpers module: name it as markup calls it (\`md.parse\`, \`initials\`)${didYouMean(name, [...h.names, ...Object.entries(h.namespaces).flatMap(([k, v]: [string, { members: string[] }]) => v.members.map((m) => `${k}.${m}`))])}`); continue; }
+      const o = ns === null ? h.from?.[member] : n!.from?.[member], mod = o?.module ?? (ns === null ? h.module : n!.module);
+      if (!mod || !reach.reach(mod).length) {
+        errors.push(`\`${name}\` in \`sinter({ compute })\`: its module (\`${mod ?? 'the helpers module'}\`) reaches no package of \`sinter({ lazy })\`, so its calls do not wait and there is nothing for a server to run; list its package in \`lazy\`${p.lazy.length ? '' : ' (none is listed)'}, or remove it from \`compute\``);
+        continue;
+      }
+      const v = (verdicts ??= foldVerdicts(h, root, p.helpersFile, foldCache)).get(ns === null ? member : `${ns}$${member}`);
+      if (v && !v.fold) errors.push(`\`${name}\` in \`sinter({ compute })\` cannot run on a server: ${foldReason(v, root)}`);
+    }
+    if (errors.length) ctx.error(`sinter: ${errors.map((e) => `SN351 ${e}`).join('\n')}`);
   };
   /** a page's or the options' diagnostics, with strict mode's promotions */
   const strictly = (ds: Diagnostic[]): Diagnostic[] => (strict.on ? applyStrict(ds, allowed) : ds);
@@ -2120,6 +2150,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       nodeHelpers = null;
       const p = buildProject = project(root, options);
       await helpersReady();
+      if (options.compute?.length) computeChecks(this, p);
       // the cross-check's worker, loading its fresh copy of the helpers while the pages compile (a build's own: none
       // carries over under --watch); without one, or if it cannot start, the check runs on this thread at buildEnd
       crossLater?.stop();
