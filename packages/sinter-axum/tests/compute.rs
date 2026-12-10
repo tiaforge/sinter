@@ -566,8 +566,9 @@ async fn a_worker_slow_to_start_is_not_killed() {
     // 1.5 s before it reads its input: more than a started worker may take for an answer, not a cold one
     let dir = site("cold", &["a"], &[("/", &[(0, &["a"])])], false);
     let w = std::fs::read_to_string(Path::new(FIXTURES).join("sinter-compute-worker.mjs")).unwrap();
-    let slow = w.replacen("let buf = ", "{ const t = Date.now() + 1500; while (Date.now() < t); }\nlet buf = ", 1);
-    assert_ne!(w, slow);
+    let reads = "let chunks = [], have = 0, want = 4;";
+    assert!(w.contains(reads), "the worker's text changed: this test delays it before `{reads}`");
+    let slow = w.replacen(reads, &format!("{{ const t = Date.now() + 1500; while (Date.now() < t); }}\n{reads}"), 1);
     std::fs::write(dir.join("sinter-compute-worker.mjs"), slow).unwrap();
     let (e, seen) = hook(embed(&dir).compute(slow_ok()));
     let t = Instant::now();

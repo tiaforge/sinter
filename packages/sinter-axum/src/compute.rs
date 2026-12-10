@@ -109,7 +109,7 @@ pub struct ComputeError {
     /// the job's index in the build's module (`fn` in the manifest); None for a worker's own failure
     pub job: Option<u32>,
     /// why: the helper's error, `no result`, `over 2097152 bytes`, `time limit (50 ms)`, `no worker is running`
-    /// and `32 requests are waiting on every worker` (these two once a second at most), or the worker's (`cannot start \`node\`: …`, `exited (…)`, `killed: no answer for 1 s`, 10 s before its first answer)
+    /// and `32 requests are waiting on every worker` (these two once a second at most), or the worker's (`cannot start \`node\`: …`, `exited (…)`, `killed: no answer for 1 s`, or `for 10 s` in the 10 s after its start, before its first answer)
     pub reason: String,
 }
 
@@ -205,6 +205,16 @@ struct Queue {
     /// the last answer, or the request sent while none was waiting: a worker busy past it by [`STUCK`] is stuck
     since: Instant,
     answered: bool,
+    /// when the worker was started: until its first answer it has [`STARTING`] from here, whatever it was sent when
+    spawned: Instant,
+}
+
+impl Queue {
+    /// When a worker with a request waiting counts as stuck, and the limit that says so.
+    fn stuck_at(&self) -> (Instant, Duration) {
+        let (stuck, starting) = (self.since + STUCK, self.spawned + STARTING);
+        if !self.answered && starting > stuck { (starting, STARTING) } else { (stuck, STUCK) }
+    }
 }
 
 /// A running worker: its input's frames, and the requests it has not answered.
@@ -252,7 +262,7 @@ struct Cfg {
 
 impl Cfg {
     /// The hook, the one place it is called; never with a lock held. A hook that panics (the default's `eprintln!` on a
-    /// closed stderr) is ignored: it must not take a page, or a supervisor, down with it.
+    /// closed stderr) is ignored, in a build that unwinds (not with `panic = "abort"`): it must not take a page, or a supervisor, down with it.
     fn report(&self, page: Option<&str>, job: Option<u32>, reason: String) {
         let e = ComputeError { page: page.map(str::to_string), job, reason };
         let _ = catch_unwind(AssertUnwindSafe(|| (self.on_error)(&e)));
@@ -444,7 +454,10 @@ fn launch(cfg: &Cfg, slot: &Slot) -> Result<Launched, String> {
     }
     let child = cmd.spawn().map_err(|e| format!("cannot start `{}`: {e}", cfg.command.join(" ")))?;
     let (tx, rx) = mpsc::unbounded_channel();
-    let conn = Arc::new(Conn { tx, queue: Mutex::new(Queue { waiting: VecDeque::new(), since: Instant::now(), answered: false }) });
+    let conn = Arc::new(Conn {
+        tx,
+        queue: Mutex::new(Queue { waiting: VecDeque::new(), since: Instant::now(), answered: false, spawned: Instant::now() }),
+    });
     *lock(&slot.conn) = Some(conn.clone());
     Ok(Launched { child, conn, rx })
 }
@@ -535,13 +548,14 @@ async fn serve(l: Launched, slot: &Slot, cfg: &Cfg, stop: &mut watch::Receiver<(
             let _ = w.reply.send(answer);
         }
     };
-    // the limit: longer until its first answer, which waits for the runtime's start and the module's import
+    // the limit: until its first answer, which waits for the runtime's start and the module's import, a worker has
+    // STARTING from its own start. A worker long started whose first request hangs is stuck like any other
     let watchdog = async {
         loop {
             sleep(WATCH).await;
             let q = lock(&conn.queue);
-            let limit = if q.answered { STUCK } else { STARTING };
-            if !q.waiting.is_empty() && q.since.elapsed() >= limit {
+            let (until, limit) = q.stuck_at();
+            if !q.waiting.is_empty() && Instant::now() >= until {
                 return limit;
             }
         }
@@ -605,6 +619,26 @@ mod tests {
             c.put(key(0, &k.to_string()), Bytes::from_static(b"1"));
         }
         assert!(c.map.len() <= 1000 / ENTRY, "{}", c.map.len());
+    }
+
+    #[test]
+    fn a_worker_has_its_first_ten_seconds_to_start_and_one_second_for_an_answer_after() {
+        let t = Instant::now();
+        let q = |spawned: Duration, since: Duration, answered| Queue {
+            waiting: VecDeque::new(),
+            since: t + since,
+            answered,
+            spawned: t + spawned,
+        };
+        let s = Duration::from_secs;
+        // a request sent as it starts: 10 s from its start
+        assert_eq!(q(s(0), s(0), false).stuck_at(), (t + s(10), STARTING));
+        assert_eq!(q(s(0), s(3), false).stuck_at(), (t + s(10), STARTING));
+        // long started, its first request hangs: 1 s from the request, as for any other
+        assert_eq!(q(s(0), s(20), false).stuck_at(), (t + s(21), STUCK));
+        assert_eq!(q(s(0), s(9), false).stuck_at(), (t + s(10), STUCK));
+        // once it has answered: 1 s, whenever
+        assert_eq!(q(s(0), s(2), true).stuck_at(), (t + s(3), STUCK));
     }
 
     #[test]
