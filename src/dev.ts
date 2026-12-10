@@ -42,6 +42,7 @@ const MESSAGES: Record<number, string> = {
   36: 'a write changed `%`, which nothing it marked reaches (it marked %): what reads it shows the old value until something else renders it. A write sinter cannot see changed one of the page\'s objects (a custom element or a library that changes an object it was handed, a timer), or sinter\'s write analysis missed an alias: report it.%',
   38: 'helper `%` was called % times while the page rendered, % of them with the same arguments as an earlier call of the same render, and those repeats took % ms.% A `data-sn-let` or a prop is its expression at every read, so every binding and every row that reads it calls the helper again. Keep its results with `memo()` from `@tiaforge-ui/sinter/memo`, in the module that declares it: `export const % = memo(%Impl)` (docs/expressions.md#memoized-helpers). `memo()` keys a call by arguments that are primitives, or plain objects or arrays of primitives, and calls through for any other (an array of objects): if `%` takes one, wrap the expensive function it calls instead.% A memoized result is frozen and shared: nothing may change one in place',
   37: 'helper `%` changed %, which a helper may not do: it changes none of its arguments, and the page does not show what it changed. In the handler, change the state with the method itself (`tasks.sort(cmp)`, `ys[0].n++`), or return a new value from the helper and assign it (`tasks = sorted(tasks)`).%',
+  39: 'the result the server wrote into the page for `%(…)` (`sinter({ compute })`) is not usable: not JSON, or not `{"k": …, "v": …}`; ignored, and the browser runs the helper itself (docs/compute.md)',
   22: "the page's Content-Security-Policy blocked an inline script (%): sinter's Speculation Rules are one, so the next page's HTML is not prefetched. If the policy comes from a response header, add 'inline-speculation-rules' to its script-src (a CSP in a <meta> gets their hash from the build), or set sinter({ prefetch: { html: { delivery: 'header' } } }). See docs/navigation.md",
 };
 
@@ -205,6 +206,8 @@ const dev: Feature = {
           return true;
         }
       }
+      // a compute placeholder's result that is not usable: named by its call (the helper as markup writes it, in a dev IR)
+      if (code == 39) { const c = app.ir.cp?.find((x) => x[0] == args[0]); args = [c?.[3] ?? c?.[2]]; }
       // what write-through applied is a trace, not a warning: logged at debug level each time, never reported to strict mode
       if (code == 21) { console.debug(`sinter: ${MESSAGES[21]!.replace(/%/g, () => String(args.shift()))}`); return; }
       let i = 0;
