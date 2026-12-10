@@ -131,14 +131,23 @@ neither loads the package nor runs the helper before the first paint. There is n
 
 `embed()` rejects at startup when the manifest names a module it can't import.
 
-A job never fails a page. When a resource it needs is left to the browser, it does not run. When the helper
-throws, its arguments or result can't be put in a page, or the result is over `maxBytes`, `onComputeError` is
-called. Either way its placeholder stays empty and the browser computes the result itself, as it does
-without the layer.
+A job never fails a page. When a resource it needs is left to the browser, it does not run. When its data is
+over `computeMaxBytes`, the helper throws, its arguments or result can't be put in a page, or the result is
+over `maxBytes`, `onComputeError` is called. Either way its placeholder stays empty and the browser computes
+the result itself, as it does without the layer. An `onComputeError` (or `onError`) that throws is logged
+with `console.error` and the page goes on.
 
-The jobs run in the server's own thread, synchronously, with no time limit of their own: a slow helper
-holds that thread for as long as it takes. The page's time limit applies to the data a job needs, as
-before. Jobs of one page parse each resource's data once.
+The jobs run in the server's own thread, synchronously, with no time limit of their own: while a helper
+runs, the server answers no other request. They are on by default when the build has jobs, and a job's
+input is often content your users wrote (an article's body). A helper's time grows with its input, and a
+hostile input can take far longer than an ordinary one of the same size: with sinter-markdown's `md.parse`,
+a crafted 1 MB body took about 1.4 s, ordinary text of that size about 30 ms. So a job whose data (its
+resources' data as written into the page, summed) is over `computeMaxBytes`, 128 kB by default, is not run.
+Raise it for content you trust; set `compute: false` to leave every helper to the browser. sinter-axum and
+Sinter.AspNetCore run helpers in a separate process, with a time limit.
+
+The page's time limit applies to the data a job needs, as before. Jobs of one page parse each resource's
+data once.
 
 ## Signed-in users
 
@@ -175,6 +184,7 @@ another.
 | `fetch`: the fetch for `upstream` and `origins` | the global one |
 | `onError`: a placeholder's data could not be fetched | `console.warn` |
 | `compute`: `false` turns the [helpers the server runs](#helpers-the-server-runs) off; the build's `sinter-compute.mjs` as a module, for runtimes without a file system | with `dir`: imported from there when the build has one; with `manifest` and `read`: none |
+| `computeMaxBytes`: the most data a job runs on, its resources' data summed, in bytes ([why](#helpers-the-server-runs)) | 131072 (128 kB) |
 | `onComputeError`: a job had no result, `{ page, fn, reason }`; the browser computes it instead | `console.warn` |
 
 ### On Cloudflare Workers and other runtimes without a file system
@@ -256,8 +266,11 @@ in-process and use neither. Bun's and Deno's `fetch` are native and need nothing
 - **No data is not a failure:** a resolver's `null`, a skip, or a `when` that doesn't hold leaves the placeholder
   empty, and the browser requests that data itself.
 - **What it never does:** fetch a URL whose host comes from the page's URL, or serve `sinter-embed.json`,
-  `sinter-embed.d.ts`, `sinter-compute.mjs` or `sinter-compute-worker.mjs` (it answers 404; a static host
-  without the layer would serve them, so don't deploy them there if their resource names are private).
+  `sinter-embed.d.ts`, `sinter-compute.mjs` or `sinter-compute-worker.mjs`: a GET or HEAD whose last path
+  segment is one of these names, in any folder (a build under Vite's `base` has them there) and in any
+  spelling a static handler may read as it (percent-encoded, in other case, with trailing slashes, dots or
+  spaces), is answered with a 404. A static host without the layer would serve them, so don't deploy them
+  there if their resource names are private.
 
 ## Performance
 

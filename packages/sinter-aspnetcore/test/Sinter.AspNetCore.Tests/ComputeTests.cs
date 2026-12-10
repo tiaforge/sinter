@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
 using System.Text;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using static Sinter.AspNetCore.Tests.Harness;
@@ -321,5 +322,161 @@ public sealed class ComputeTests
         Assert.Equal((4, 0, "article"), (j.Id, j.Fn, Assert.Single(j.Needs)));
         Assert.Empty(m.Pages[1].Compute);
         Assert.Null(Manifest.ManifestReader.Parse("""{ "version": 2, "pages": [] }""").Compute);
+    }
+
+    /// <summary>A request as a client sends it, past what HttpClient would tidy (`//`, `/./`): its status line.</summary>
+    private static async Task<string> Raw(Microsoft.AspNetCore.Builder.WebApplication a, string target)
+    {
+        var u = new Uri(a.Urls.First());
+        using var tcp = new System.Net.Sockets.TcpClient();
+        await tcp.ConnectAsync(u.Host, u.Port);
+        var ns = tcp.GetStream();
+        await ns.WriteAsync(Encoding.ASCII.GetBytes($"GET {target} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"));
+        return (await new StreamReader(ns).ReadToEndAsync()).Split("\r\n")[0];
+    }
+
+    [Fact]
+    public async Task The_servers_files_are_not_served_under_another_spelling()
+    {
+        // Kestrel, as in production: what it hands the middleware, not what a test client would send
+        await using var a = await App(Api.Minimal, o => { Configure(o, ComputeBuild()); o.Compute = null; }, upstreamServer: true);
+        foreach (var p in new[]
+        {
+            "/sinter-compute.mjs", "//sinter-compute.mjs", "///sinter-compute-worker.mjs", "//sinter-embed.json", "/sinter-embed.d.ts",
+            // a file system that ignores case (Windows, macOS), and trailing dots (Windows)
+            "/SINTER-COMPUTE.MJS", "/Sinter-Embed.Json", "/sinter-compute.mjs.", "/sinter-compute-worker.mjs%20",
+            // dot segments, percent escapes (the path is decoded before the middleware sees it), `\`
+            "/./sinter-compute.mjs", "/docs/../sinter-compute.mjs", "/%73inter-compute.mjs", "/sinter%2Dembed.json", "/%5Csinter-compute.mjs",
+            "/.//sinter-compute.mjs?x=1",
+        })
+            Assert.True((await Raw(a, p)).EndsWith(" 404 Not Found"), p);
+        // the app's own files of the same name in a folder, and other names, are served
+        foreach (var p in new[] { "/docs/sinter-compute.mjs", "//docs//sinter-embed.json", "/sinter-compute.mjsx", "/assets/app.css" })
+            Assert.True((await Raw(a, p)).EndsWith(" 200 OK"), p);
+    }
+
+    [Fact]
+    public void Hidden_paths_are_compared_as_the_file_system_would()
+    {
+        string[] h = ["/sinter-embed.json", "/sinter-compute.mjs"];
+        foreach (var p in new[] { "/sinter-embed.json", "//sinter-embed.json", "\\sinter-embed.json", "/a/../SINTER-EMBED.JSON", "/./sinter-compute.mjs. ", "/../sinter-compute.mjs" })
+            Assert.True(SinterMiddleware.IsHidden(p, h), p);
+        foreach (var p in new[] { "/", "/docs/sinter-embed.json", "/sinter-embed.json/x", "/sinter-embed.jsonx", "/x-sinter-embed.json" })
+            Assert.False(SinterMiddleware.IsHidden(p, h), p);
+    }
+
+    /// <summary>A worker that answers `{"k":"k0","v":<a's title>}`, or, for the title `big`, 5000 bytes, or for `absurd`, a length of almost 2 GiB and nothing more.</summary>
+    private const string Liar = """
+        import process from 'node:process';
+        import { Buffer } from 'node:buffer';
+        const answer = (id, text) => {
+          const body = Buffer.from(text), out = Buffer.alloc(9 + body.length);
+          out.writeUInt32LE(5 + body.length, 0); out.writeUInt32LE(id, 4); out.writeUInt8(0, 8); body.copy(out, 9);
+          process.stdout.write(out);
+        };
+        let buf = Buffer.alloc(0);
+        process.stdin.on('data', (chunk) => {
+          buf = Buffer.concat([buf, chunk]);
+          while (buf.length >= 4 && buf.length >= 4 + buf.readUInt32LE(0)) {
+            const n = buf.readUInt32LE(0), id = buf.readUInt32LE(4), t = JSON.parse(buf.toString('utf8', 12, 4 + n))[0].title;
+            buf = buf.subarray(4 + n);
+            if (t === 'big') answer(id, '"' + 'x'.repeat(4998) + '"');
+            else if (t === 'absurd') { const h = Buffer.alloc(4); h.writeUInt32LE(0x7FFFFF00, 0); process.stdout.write(h); }
+            else answer(id, JSON.stringify({ k: 'k0', v: t }));
+          }
+        });
+        """;
+
+    [NodeFact]
+    public async Task An_answer_longer_than_a_page_takes_is_not_kept_and_an_absurd_length_kills_the_worker()
+    {
+        var failures = new ConcurrentQueue<SinterComputeFailure>();
+        await using var a = await App(Api.Minimal, o => { Configure(o, ComputeBuild(worker: Liar), failures); o.MaxBytes = 1000; });
+        var first = Assert.Single(Engine(a).Compute!.Pids);
+        // over MaxBytes: read past, the call has no result; the worker goes on
+        Assert.Equal("", Slot(await Html(a, "/one?t=big"), 2));
+        Assert.Contains(new SinterComputeFailure("one.html", 0, "its result is over 1000 bytes"), failures);
+        Assert.Equal("""{"k":"k0","v":"ok"}""", Slot(await Html(a, "/one?t=ok"), 2));
+        Assert.Equal(first, Assert.Single(Engine(a).Compute!.Pids));
+        // 2 GiB announced: not allocated; the worker is killed and started again
+        failures.Clear();
+        var before = GC.GetTotalAllocatedBytes();
+        Assert.Equal("", Slot(await Html(a, "/one?t=absurd"), 2));
+        Assert.InRange(GC.GetTotalAllocatedBytes() - before, 0, 1L << 30);
+        Assert.Contains(failures, f => f.Page is null && f.Reason.Contains("it wrote an answer of 2147483387 bytes: killed"));
+        Assert.True(Gone(first));
+    }
+
+    [NodeFact]
+    public async Task A_worker_slow_to_start_is_not_killed_before_its_first_answer()
+    {
+        // 1.5 s before it reads anything: past the 1 s a running worker has
+        var slow = "await new Promise((r) => setTimeout(r, 1500));\nawait import('./real-worker.mjs');\n";
+        var failures = new ConcurrentQueue<SinterComputeFailure>();
+        await using var a = await App(Api.Minimal, o => Configure(o, ComputeBuild(worker: slow), failures));
+        var first = Assert.Single(Engine(a).Compute!.Pids);
+        var t = Stopwatch.StartNew();
+        Assert.Equal(E("""{"k":"k0","v":{"title":"‹I>HI","n":1}}"""), Slot(await Html(a, "/one"), 2));
+        Assert.True(t.ElapsedMilliseconds >= 1000, $"{t.ElapsedMilliseconds} ms");
+        Assert.Equal(first, Assert.Single(Engine(a).Compute!.Pids));
+        Assert.Empty(failures);
+    }
+
+    [NodeFact]
+    public async Task A_worker_that_cannot_be_killed_does_not_hold_its_slot()
+    {
+        var failures = new ConcurrentQueue<SinterComputeFailure>();
+        await using var a = await App(Api.Minimal, o => Configure(o, ComputeBuild(), failures, timeoutMs: 200));
+        var pool = Engine(a).Compute!;
+        var up = Stopwatch.StartNew();
+        while (Slot(await Html(a, "/one"), 2) is "" && up.Elapsed < TimeSpan.FromSeconds(15)) await Task.Delay(50);
+        var first = Assert.Single(pool.Pids);
+        // as Process.Kill(entireProcessTree: true) does when a process of the tree cannot be ended
+        pool.KillProcess = p => { if (p.Id == first) throw new AggregateException(new System.ComponentModel.Win32Exception(1, "Operation not permitted")); p.Kill(true); };
+        try
+        {
+            // its worker stuck: the watchdog's kill fails, the app goes on, and the slot has a new worker that answers
+            Assert.Equal("", Slot(await Html(a, "/spin"), 1));
+            string? filled = null;
+            var t = Stopwatch.StartNew();
+            while (t.Elapsed < TimeSpan.FromSeconds(20) && filled is not { Length: > 0 })
+            {
+                await Task.Delay(100);
+                if (pool.Pids is [var p] && p != first) filled = Slot(await Html(a, "/one?t=again"), 2);
+            }
+            Assert.Equal("""{"k":"k0","v":{"title":"AGAIN","n":1}}""", filled);
+            Assert.Contains(failures, f => f.Page is null && f.Reason.Contains("did not answer a request for 1 s: killed"));
+        }
+        finally
+        {
+            try { using var p = Process.GetProcessById(first); p.Kill(true); }
+            catch (ArgumentException) { }
+        }
+    }
+
+    [NodeTheory, InlineData(true), InlineData(false)]
+    public async Task A_job_the_pages_time_limit_cuts_off_is_reported(bool stream)
+    {
+        var failures = new ConcurrentQueue<SinterComputeFailure>();
+        await using var a = await App(Api.Minimal, o => { Configure(o, ComputeBuild(), failures, pageMs: 500); o.Stream = stream; });
+        // the page's limit (500 ms) before the job's (15 s)
+        var (status, _, html) = await Send(a, Get("/spin"));
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal("", Slot(html, 1));
+        var t = Stopwatch.StartNew();
+        while (!failures.Any(f => f.Page is not null) && t.Elapsed < TimeSpan.FromSeconds(10)) await Task.Delay(20);
+        Assert.Equal([new SinterComputeFailure("spin.html", 3, "time limit (page)")], failures.Where(f => f.Page is not null));
+    }
+
+    [NodeFact]
+    public async Task A_job_whose_visitor_left_is_not_reported()
+    {
+        var failures = new ConcurrentQueue<SinterComputeFailure>();
+        await using var a = await App(Api.Minimal, o => Configure(o, ComputeBuild(), failures));
+        using var left = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => a.GetTestClient().GetAsync("/spin", left.Token));
+        // the stuck worker is killed after 1 s: by then the job would have been reported
+        await Task.Delay(2500);
+        Assert.DoesNotContain(failures, f => f.Page is not null);
     }
 }
