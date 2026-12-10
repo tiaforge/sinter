@@ -99,8 +99,9 @@ test('the worker is the canonical text; the module answers with the browser\'s k
 
 test('the compute module is the same built from another directory, and names none: no module path comments', async () => {
   const text = file('sinter-compute.mjs'), other = join(root, 'dist-cwd'), cwd = process.cwd();
-  process.chdir(mkdtempSync(join(tmpdir(), 'sinter-compute-cwd-')));
-  try { await run({ lazy: ['fakemd'], embed: true, compute: ['md.parse'] }, other); } finally { process.chdir(cwd); }
+  const away = mkdtempSync(join(tmpdir(), 'sinter-compute-cwd-'));
+  process.chdir(away);
+  try { await run({ lazy: ['fakemd'], embed: true, compute: ['md.parse'] }, other); } finally { process.chdir(cwd); rmSync(away, { recursive: true, force: true }); }
   expect(readFileSync(join(other, 'sinter-compute.mjs'), 'utf8')).toBe(text);
   for (const name of [root, root.split('/').pop()!, 'node_modules/', tmpdir(), cwd]) expect(text).not.toContain(name);
   expect(text).not.toMatch(/^\s*\/\/ .*\.(?:[cm]?js|ts)$/m);
