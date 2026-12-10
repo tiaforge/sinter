@@ -1,0 +1,527 @@
+//! Helpers the server runs (`sinter({ compute })`): worker processes that run the build's `sinter-compute.mjs`
+//! (Node, Bun or Deno), a job's result written into its placeholder like data.
+//!
+//! Each worker is `<command…> <dir>/sinter-compute-worker.mjs`, in the build's directory, with an environment of only
+//! `PATH` (and `SystemRoot` on Windows). Its protocol, both directions little-endian:
+//! request `u32 n`, then n bytes: `u32 id`, `u32 fn`, the JSON text `[data, …]`; response `u32 n`, then n bytes:
+//! `u32 id`, `u8 status`, then the placeholder's JSON text (status 0) or why there is none (status 1). A worker
+//! answers its requests in order, one at a time, and ends when its input ends.
+//!
+//! A job never fails a page: no result, an error, the time limit or no worker leave its placeholder empty (the
+//! browser runs the helper itself) and call the hook.
+use bytes::{BufMut, Bytes, BytesMut};
+use futures_util::future::{Either, select};
+use std::{
+    collections::{BTreeMap, HashMap, VecDeque},
+    path::{Path, PathBuf},
+    pin::pin,
+    process::Stdio,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicU32, Ordering},
+    },
+    time::Duration,
+};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt, BufReader},
+    process::{Child, Command},
+    sync::{mpsc, oneshot, watch},
+    time::{Instant, sleep, timeout_at},
+};
+
+/// requests waiting on one worker, beyond which a job has no result at once
+const MAX_WAITING: usize = 32;
+/// a worker that has not answered a request for this long is killed and started again
+const STUCK: Duration = Duration::from_secs(1);
+/// how often a worker is checked for that
+const WATCH: Duration = Duration::from_millis(100);
+/// the wait before a worker is started again: from 1 s, doubling, at most 30 s (from 1 s again once one has answered)
+const BACKOFF_MIN: Duration = Duration::from_secs(1);
+const BACKOFF_MAX: Duration = Duration::from_secs(30);
+
+/// The helpers the server runs (`sinter({ compute })`), for [`Embed::compute`](crate::Embed::compute): worker
+/// processes of a JavaScript runtime that run the build's `sinter-compute.mjs`.
+#[derive(Clone, Debug)]
+pub struct Compute {
+    pub(crate) command: Vec<String>,
+    pub(crate) workers: usize,
+    pub(crate) timeout: Duration,
+    pub(crate) cache_bytes: usize,
+}
+
+impl Default for Compute {
+    fn default() -> Self {
+        Self { command: vec!["node".into()], workers: 1, timeout: Duration::from_millis(50), cache_bytes: 8 << 20 }
+    }
+}
+
+impl Compute {
+    /// One `node` worker, 50 ms per job, an 8 MiB result cache.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The runtime's command line, before the worker's file (default `["node"]`; `["bun"]`, `["deno", "run",
+    /// "--allow-read"]`, or `["node", "--permission", "--allow-fs-read=/srv/dist/*"]`).
+    pub fn command<I, S>(mut self, command: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        self.command = command.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// How many worker processes (default 1, at least 1).
+    pub fn workers(mut self, n: usize) -> Self {
+        self.workers = n.max(1);
+        self
+    }
+
+    /// How long a page waits for one job once its data is in (default 50 ms), and never past the page's own
+    /// [`timeout`](crate::Embed::timeout). After it, the placeholder is left empty.
+    pub fn timeout(mut self, t: Duration) -> Self {
+        self.timeout = t;
+        self
+    }
+
+    /// The result cache's size in bytes, inputs and results together (default 8 MiB; 0: no cache). A job whose
+    /// exact input (its index and each resource's bytes) was answered before asks no worker; the least recently
+    /// used results are evicted.
+    pub fn cache_bytes(mut self, n: usize) -> Self {
+        self.cache_bytes = n;
+        self
+    }
+}
+
+/// A job without a result, or a worker that could not start or ended, for
+/// [`Embed::on_compute_error`](crate::Embed::on_compute_error). The page is served all the same, that placeholder
+/// empty: the browser runs the helper itself.
+#[derive(Clone, Debug)]
+pub struct ComputeError {
+    /// the page's file in the build (`article.html`); None for a worker's own failure
+    pub page: Option<String>,
+    /// the job's index in the build's module (`fn` in the manifest); None for a worker's own failure
+    pub job: Option<u32>,
+    /// why: the helper's error, `no result`, `over 2097152 bytes`, `time limit (50 ms)`, `no worker is running`,
+    /// or the worker's (`cannot start \`node\`: …`, `exited (…)`, `killed: no answer for 1 s`)
+    pub reason: String,
+}
+
+pub(crate) type OnComputeError = Arc<dyn Fn(&ComputeError) + Send + Sync>;
+
+pub(crate) fn default_hook() -> OnComputeError {
+    Arc::new(|e: &ComputeError| match (&e.page, e.job) {
+        (Some(p), Some(j)) => eprintln!("sinter: {p}: compute job {j}: {}; its placeholder is left empty", e.reason),
+        _ => eprintln!("sinter: compute worker: {}", e.reason),
+    })
+}
+
+/// A job's exact input.
+#[derive(PartialEq, Eq, Hash)]
+pub(crate) struct Key {
+    job: u32,
+    inputs: Vec<Bytes>,
+}
+
+impl Key {
+    fn size(&self) -> usize {
+        4 + self.inputs.iter().map(Bytes::len).sum::<usize>()
+    }
+}
+
+/// Results by exact input, the least recently used evicted beyond `cap` bytes (inputs and results).
+struct Cache {
+    cap: usize,
+    used: usize,
+    tick: u64,
+    map: HashMap<Arc<Key>, (Bytes, u64)>,
+    order: BTreeMap<u64, Arc<Key>>,
+}
+
+impl Cache {
+    fn new(cap: usize) -> Self {
+        Self { cap, used: 0, tick: 0, map: HashMap::new(), order: BTreeMap::new() }
+    }
+
+    fn get(&mut self, k: &Key) -> Option<Bytes> {
+        self.tick += 1;
+        let tick = self.tick;
+        let (v, t) = self.map.get_mut(k)?;
+        let key = self.order.remove(t).expect("in order");
+        *t = tick;
+        self.order.insert(tick, key);
+        Some(v.clone())
+    }
+
+    fn put(&mut self, k: Arc<Key>, v: Bytes) {
+        let size = k.size() + v.len();
+        if size > self.cap {
+            return;
+        }
+        if let Some((old, t)) = self.map.remove(&k) {
+            self.order.remove(&t);
+            self.used -= k.size() + old.len();
+        }
+        self.tick += 1;
+        self.order.insert(self.tick, k.clone());
+        self.map.insert(k, (v, self.tick));
+        self.used += size;
+        while self.used > self.cap {
+            let Some((_, old)) = self.order.pop_first() else { break };
+            if let Some((v, _)) = self.map.remove(&old) {
+                self.used -= old.size() + v.len();
+            }
+        }
+    }
+}
+
+type Answer = Result<Bytes, String>;
+
+/// A request sent to a worker and not answered yet.
+struct Waiting {
+    id: u32,
+    /// for the cache, when there is one: a result that comes after its page gave up is kept too
+    key: Option<Arc<Key>>,
+    reply: oneshot::Sender<Answer>,
+}
+
+struct Queue {
+    waiting: VecDeque<Waiting>,
+    /// the last answer, or the request sent while none was waiting: a worker busy past it by [`STUCK`] is stuck
+    since: Instant,
+    answered: bool,
+}
+
+/// A running worker: its input's frames, and the requests it has not answered.
+struct Conn {
+    tx: mpsc::UnboundedSender<Bytes>,
+    queue: Mutex<Queue>,
+}
+
+/// One worker's place: the running worker, if any.
+#[derive(Default)]
+struct Slot {
+    conn: Mutex<Option<Arc<Conn>>>,
+}
+
+/// What the supervisors share with the pool (never the pool itself: dropping the layer stops them).
+struct Cfg {
+    command: Vec<String>,
+    dir: PathBuf,
+    worker: PathBuf,
+    on_error: OnComputeError,
+    cache: Option<Mutex<Cache>>,
+}
+
+impl Cfg {
+    fn report(&self, page: Option<&str>, job: Option<u32>, reason: String) {
+        (self.on_error)(&ComputeError { page: page.map(str::to_string), job, reason });
+    }
+}
+
+/// The workers of one layer, started once ([`Pool::start`]) and stopped when it is dropped.
+pub(crate) struct Pool {
+    cfg: Arc<Cfg>,
+    slots: Vec<Arc<Slot>>,
+    timeout: Duration,
+    started: AtomicBool,
+    next_id: AtomicU32,
+    /// dropped with the pool: the supervisors then stop their workers
+    _stop: watch::Sender<()>,
+    stopped: watch::Receiver<()>,
+}
+
+impl Pool {
+    /// A build's workers, not started; an error when the build's files are missing.
+    pub fn new(c: Compute, dir: &Path, module: &str, worker: &str, on_error: OnComputeError) -> Result<Self, String> {
+        if c.command.is_empty() {
+            return Err("compute: the command is empty (Compute::new().command([\"node\"]))".into());
+        }
+        let dir = std::fs::canonicalize(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        for f in [module, worker] {
+            let at = dir.join(f);
+            if !at.is_file() {
+                return Err(format!(
+                    "{}: missing: the manifest names the helpers the server runs, and their files are not in the build (copy all of the build's output)",
+                    at.display()
+                ));
+            }
+        }
+        let (stop, stopped) = watch::channel(());
+        Ok(Pool {
+            cfg: Arc::new(Cfg {
+                command: c.command,
+                worker: dir.join(worker),
+                dir,
+                on_error,
+                cache: (c.cache_bytes > 0).then(|| Mutex::new(Cache::new(c.cache_bytes))),
+            }),
+            slots: (0..c.workers).map(|_| Arc::default()).collect(),
+            timeout: c.timeout,
+            started: AtomicBool::new(false),
+            next_id: AtomicU32::new(0),
+            _stop: stop,
+            stopped,
+        })
+    }
+
+    /// Starts the workers, once; needs a Tokio runtime.
+    pub fn start(&self) {
+        if self.started.load(Ordering::Acquire) || self.started.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        for slot in &self.slots {
+            // the first one at once, so a page right after this finds it running
+            let first = launch(&self.cfg, slot);
+            tokio::spawn(supervise(slot.clone(), self.cfg.clone(), first, self.stopped.clone()));
+        }
+    }
+
+    /// A job's result for a page, `<` escaped, within `max_bytes`; None (and the hook called) when there is none.
+    pub async fn run(&self, page: &str, job: u32, inputs: Vec<Bytes>, deadline: Instant, max_bytes: usize) -> Option<Bytes> {
+        let fail = |reason: String| {
+            self.cfg.report(Some(page), Some(job), reason);
+            None
+        };
+        let key = Key { job, inputs };
+        if let Some(c) = &self.cfg.cache {
+            if let Some(hit) = c.lock().unwrap().get(&key) {
+                return within(hit, max_bytes).or_else(|| fail(format!("over {max_bytes} bytes")));
+            }
+        }
+        let frame = frame(self.next_id.fetch_add(1, Ordering::Relaxed), job, &key.inputs);
+        let key = self.cfg.cache.is_some().then(|| Arc::new(key));
+        let rx = match self.submit(frame, key) {
+            Ok(rx) => rx,
+            Err(reason) => return fail(reason),
+        };
+        let now = Instant::now();
+        let until = deadline.min(now + self.timeout);
+        match timeout_at(until, rx).await {
+            Ok(Ok(Ok(out))) => within(crate::escape(out), max_bytes).or_else(|| fail(format!("over {max_bytes} bytes"))),
+            Ok(Ok(Err(reason))) => fail(reason),
+            Ok(Err(_)) => fail("the worker ended".into()),
+            Err(_) => fail(format!("time limit ({} ms)", until.saturating_duration_since(now).as_millis())),
+        }
+    }
+
+    /// Sends a request to the running worker with the fewest waiting.
+    fn submit(&self, frame: Bytes, key: Option<Arc<Key>>) -> Result<oneshot::Receiver<Answer>, String> {
+        let conn = self
+            .slots
+            .iter()
+            .filter_map(|s| s.conn.lock().unwrap().clone())
+            .min_by_key(|c| c.queue.lock().unwrap().waiting.len())
+            .ok_or("no worker is running")?;
+        let mut q = conn.queue.lock().unwrap();
+        if q.waiting.len() >= MAX_WAITING {
+            return Err(format!("{MAX_WAITING} requests are waiting on every worker"));
+        }
+        let id = u32::from_le_bytes(frame[4..8].try_into().unwrap());
+        let (reply, rx) = oneshot::channel();
+        if q.waiting.is_empty() {
+            q.since = Instant::now();
+        }
+        // sent under the queue's lock: the frames go out in the queue's order
+        conn.tx.send(frame).map_err(|_| "the worker ended".to_string())?;
+        q.waiting.push_back(Waiting { id, key, reply });
+        Ok(rx)
+    }
+}
+
+/// a result within `max_bytes`
+fn within(b: Bytes, max_bytes: usize) -> Option<Bytes> {
+    (b.len() <= max_bytes).then_some(b)
+}
+
+/// A request: `u32 n`, `u32 id`, `u32 fn`, then `[` + the resources' bytes joined by `,` + `]`, not parsed.
+fn frame(id: u32, job: u32, inputs: &[Bytes]) -> Bytes {
+    let json = 2 + inputs.iter().map(Bytes::len).sum::<usize>() + inputs.len().saturating_sub(1);
+    let mut b = BytesMut::with_capacity(12 + json);
+    b.put_u32_le((8 + json) as u32);
+    b.put_u32_le(id);
+    b.put_u32_le(job);
+    b.put_u8(b'[');
+    for (k, x) in inputs.iter().enumerate() {
+        if k > 0 {
+            b.put_u8(b',');
+        }
+        b.put_slice(x);
+    }
+    b.put_u8(b']');
+    b.freeze()
+}
+
+/// A started worker, its pipes not yet served.
+struct Launched {
+    child: Child,
+    conn: Arc<Conn>,
+    rx: mpsc::UnboundedReceiver<Bytes>,
+}
+
+/// Starts a worker and makes it the slot's.
+fn launch(cfg: &Cfg, slot: &Slot) -> Result<Launched, String> {
+    let mut cmd = Command::new(&cfg.command[0]);
+    cmd.args(&cfg.command[1..])
+        .arg(&cfg.worker)
+        .current_dir(&cfg.dir)
+        .env_clear()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .kill_on_drop(true);
+    let names: &[&str] = if cfg!(windows) { &["PATH", "SystemRoot"] } else { &["PATH"] };
+    for &name in names {
+        if let Some(v) = std::env::var_os(name) {
+            cmd.env(name, v);
+        }
+    }
+    let child = cmd.spawn().map_err(|e| format!("cannot start `{}`: {e}", cfg.command.join(" ")))?;
+    let (tx, rx) = mpsc::unbounded_channel();
+    let conn = Arc::new(Conn { tx, queue: Mutex::new(Queue { waiting: VecDeque::new(), since: Instant::now(), answered: false }) });
+    *slot.conn.lock().unwrap() = Some(conn.clone());
+    Ok(Launched { child, conn, rx })
+}
+
+/// Keeps a slot's worker running until the pool is dropped: started again after it fails or ends, with a backoff.
+async fn supervise(slot: Arc<Slot>, cfg: Arc<Cfg>, first: Result<Launched, String>, mut stop: watch::Receiver<()>) {
+    let mut backoff = BACKOFF_MIN;
+    let mut next = Some(first);
+    loop {
+        match next.take().unwrap_or_else(|| launch(&cfg, &slot)) {
+            Err(reason) => cfg.report(None, None, reason),
+            Ok(l) => {
+                let (end, answered) = serve(l, &slot, &cfg, &mut stop).await;
+                let Some(reason) = end else { return };
+                cfg.report(None, None, reason);
+                if answered {
+                    backoff = BACKOFF_MIN;
+                }
+            }
+        }
+        let wait = pin!(sleep(backoff));
+        if let Either::Right(_) = select(wait, pin!(stop.changed())).await {
+            return;
+        }
+        backoff = (backoff * 2).min(BACKOFF_MAX);
+    }
+}
+
+/// Serves a worker until it ends, is stuck, or the pool is dropped (None); whether it answered.
+async fn serve(l: Launched, slot: &Slot, cfg: &Cfg, stop: &mut watch::Receiver<()>) -> (Option<String>, bool) {
+    let Launched { mut child, conn, mut rx } = l;
+    let mut stdin = child.stdin.take().expect("piped");
+    let stdout = child.stdout.take().expect("piped");
+    let writer = tokio::spawn(async move {
+        while let Some(f) = rx.recv().await {
+            if stdin.write_all(&f).await.is_err() {
+                break;
+            }
+        }
+    });
+    let read = async {
+        let mut out = BufReader::new(stdout);
+        loop {
+            let Ok(n) = out.read_u32_le().await else { return None };
+            let mut buf = vec![0; n as usize];
+            if n < 5 || out.read_exact(&mut buf).await.is_err() {
+                return Some("an answer that is not a frame".to_string());
+            }
+            let id = u32::from_le_bytes(buf[0..4].try_into().unwrap());
+            let (status, text) = (buf[4], Bytes::from(buf).slice(5..));
+            let w = {
+                let mut q = conn.queue.lock().unwrap();
+                q.since = Instant::now();
+                q.answered = true;
+                let at = q.waiting.iter().position(|w| w.id == id);
+                at.and_then(|i| q.waiting.remove(i))
+            };
+            let Some(w) = w else { continue };
+            let answer = if status == 0 {
+                let out = crate::escape(text);
+                if let (Some(c), Some(k)) = (&cfg.cache, w.key) {
+                    c.lock().unwrap().put(k, out.clone());
+                }
+                // escaped already: escaping it again changes nothing
+                Ok(out)
+            } else {
+                Err(String::from_utf8_lossy(&text).into_owned())
+            };
+            let _ = w.reply.send(answer);
+        }
+    };
+    let watchdog = async {
+        loop {
+            sleep(WATCH).await;
+            let q = conn.queue.lock().unwrap();
+            if !q.waiting.is_empty() && q.since.elapsed() >= STUCK {
+                return;
+            }
+        }
+    };
+    let (read, watchdog, stopped) = (pin!(read), pin!(watchdog), pin!(stop.changed()));
+    let end = match select(select(read, watchdog), stopped).await {
+        Either::Left((Either::Left((why, _)), _)) => Some(why),
+        Either::Left((Either::Right(_), _)) => Some(Some("killed: no answer for 1 s".to_string())),
+        Either::Right(_) => None,
+    };
+    // no more requests to it; those waiting have no result
+    *slot.conn.lock().unwrap() = None;
+    writer.abort();
+    let _ = child.start_kill();
+    let status = child.wait().await;
+    let reason = end.map(|why| {
+        why.unwrap_or_else(|| match status {
+            Ok(s) => format!("exited ({s})"),
+            Err(e) => format!("exited ({e})"),
+        })
+    });
+    let mut q = conn.queue.lock().unwrap();
+    for w in q.waiting.drain(..) {
+        let _ = w.reply.send(Err(reason.clone().map_or("the layer stopped".into(), |r| format!("the worker ended: {r}"))));
+    }
+    (reason, q.answered)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key(job: u32, s: &str) -> Arc<Key> {
+        Arc::new(Key { job, inputs: vec![Bytes::from(s.to_string())] })
+    }
+
+    #[test]
+    fn the_cache_evicts_the_least_recently_used() {
+        // each entry: 4 + 10 bytes of key, 10 of value
+        let mut c = Cache::new(24 * 3);
+        for k in ["aaaaaaaaaa", "bbbbbbbbbb", "cccccccccc"] {
+            c.put(key(0, k), Bytes::from_static(b"0123456789"));
+        }
+        assert_eq!(c.used, 72);
+        // `a` used: `b` is the least recent
+        assert!(c.get(&key(0, "aaaaaaaaaa")).is_some());
+        c.put(key(0, "dddddddddd"), Bytes::from_static(b"0123456789"));
+        assert!(c.get(&key(0, "bbbbbbbbbb")).is_none());
+        assert!(c.get(&key(0, "aaaaaaaaaa")).is_some() && c.get(&key(0, "cccccccccc")).is_some());
+        assert!(c.get(&key(1, "aaaaaaaaaa")).is_none());
+        assert_eq!(c.used, 72);
+        // larger than the whole cache: not kept, nothing evicted
+        c.put(key(0, "e"), Bytes::from(vec![b'x'; 100]));
+        assert_eq!((c.map.len(), c.used), (3, 72));
+        // the same key again: replaced
+        c.put(key(0, "aaaaaaaaaa"), Bytes::from_static(b"01234"));
+        assert_eq!((c.map.len(), c.used), (3, 67));
+    }
+
+    #[test]
+    fn a_request_joins_the_resources_bytes() {
+        let f = frame(7, 2, &[Bytes::from_static(b"{\"a\":1}"), Bytes::from_static(b"[2]")]);
+        let json = b"[{\"a\":1},[2]]";
+        assert_eq!(u32::from_le_bytes(f[0..4].try_into().unwrap()) as usize, 8 + json.len());
+        assert_eq!(&f[4..12], &[7, 0, 0, 0, 2, 0, 0, 0]);
+        assert_eq!(&f[12..], json);
+        assert_eq!(&frame(1, 0, &[])[12..], b"[]");
+    }
+}

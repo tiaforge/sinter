@@ -9,6 +9,9 @@ internal static class ManifestReader
     public const string File = "sinter-embed.json";
     /// <summary>The manifest's types, which the build writes next to it.</summary>
     public const string Types = "sinter-embed.d.ts";
+    /// <summary>The build's compute module and its worker (<c>sinter({ compute })</c>).</summary>
+    public const string ComputeModule = "sinter-compute.mjs";
+    public const string ComputeWorker = "sinter-compute-worker.mjs";
 
     public static SinterManifest Parse(string text)
     {
@@ -29,7 +32,11 @@ internal static class ManifestReader
         var origins = root.TryGetProperty("origins", out var os) && os.ValueKind == JsonValueKind.Object
             ? os.EnumerateObject().ToDictionary(x => x.Name, x => new ManifestOrigin(Str(x.Value, "folder"), Array(x.Value, "top", true).Select(y => y.GetString()!).ToArray()))
             : null;
-        return new SinterManifest(pages, routes, locales, origins);
+        // `compute`: the module and its worker, when some page has jobs
+        var compute = root.TryGetProperty("compute", out var cm) && cm.ValueKind == JsonValueKind.Object
+            ? new ManifestCompute(Str(cm, "module"), Str(cm, "worker"))
+            : null;
+        return new SinterManifest(pages, routes, locales, origins, compute);
     }
 
     /// <summary>
@@ -49,7 +56,10 @@ internal static class ManifestReader
 
     private static ManifestPage Page(JsonElement p) =>
         new(Str(p, "file"), Array(p, "paths", true).Select(x => x.GetString()!).ToArray(), Array(p, "data", true).Select(Placeholder).ToArray(),
-            Array(p, "arrays", false).Select(x => x.GetString()!).ToArray());
+            Array(p, "arrays", false).Select(x => x.GetString()!).ToArray(), Array(p, "compute", false).Select(Job).ToArray());
+
+    private static ManifestJob Job(JsonElement j) =>
+        new(j.GetProperty("id").GetInt32(), j.GetProperty("fn").GetInt32(), Array(j, "needs", true).Select(x => x.GetString()!).ToArray());
 
     private static ManifestPlaceholder Placeholder(JsonElement d)
     {

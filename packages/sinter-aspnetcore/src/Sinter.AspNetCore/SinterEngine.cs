@@ -7,14 +7,22 @@ using Sinter.AspNetCore.Manifest;
 
 namespace Sinter.AspNetCore;
 
-/// <summary>A page cut at its placeholders: <c>Parts[i]</c> comes before <c>Placeholders[i]</c>, the last part after them all.</summary>
-internal sealed class Page(string file, string[] paths, byte[][] parts, ManifestPlaceholder[] placeholders, string[] arrays)
+/// <summary>
+/// A page cut at its placeholders: <c>Parts[i]</c> comes before the placeholder <c>Slots[i]</c>, the last part
+/// after them all. A slot is a data placeholder's index in <c>Placeholders</c>, or <c>~j</c> for the job <c>Jobs[j]</c>.
+/// </summary>
+internal sealed class Page(string file, string[] paths, byte[][] parts, ManifestPlaceholder[] placeholders, string[] arrays, int[] slots, ManifestJob[] jobs, int[][] needs)
 {
     public string File { get; } = file;
     public string[] Paths { get; } = paths;
     public string[] Arrays { get; } = arrays;
     public byte[][] Parts { get; } = parts;
     public ManifestPlaceholder[] Placeholders { get; } = placeholders;
+    public int[] Slots { get; } = slots;
+    /// <summary>Its helper calls the server runs (none when compute is off).</summary>
+    public ManifestJob[] Jobs { get; } = jobs;
+    /// <summary>For each job, the indexes in <c>Placeholders</c> of the resources it reads, in order.</summary>
+    public int[][] Needs { get; } = needs;
     public int Length { get; } = parts.Sum(p => p.Length);
 }
 
@@ -34,7 +42,7 @@ internal readonly struct Fill
 }
 
 /// <summary>A configuration checked against its build: everything a request needs, computed once.</summary>
-internal sealed partial class SinterEngine
+internal sealed partial class SinterEngine : IDisposable
 {
     public Page[] Pages { get; }
     public ManifestRoute[] Routes { get; }
@@ -47,6 +55,10 @@ internal sealed partial class SinterEngine
     /// <summary>The whole document sent instead of an unstreamed page whose data failed.</summary>
     public byte[] ErrorDocument { get; }
     public InProcessApi? Api { get; set; }
+    /// <summary>The workers that run the build's helper calls, when compute is on and the build has some.</summary>
+    public ComputePool? Compute { get; }
+    /// <summary>Paths that are the build's files for servers, not pages: 404.</summary>
+    public string[] Hidden { get; }
 
     private readonly PathTable _pages = new();
     private readonly PathTable _routes = new();
@@ -63,13 +75,16 @@ internal sealed partial class SinterEngine
         dir = Path.GetFullPath(Path.Combine(contentRoot, dir));
         var manifest = Load(dir, options.Compiled);
         Check(manifest);
+        // the build's helper calls: only when compute is on and the build has a compute module; otherwise its
+        // job placeholders are left as they are, empty, as in a build without them
+        var compute = options.Compute is { } c && manifest.Compute is { } mc ? Workers(c, mc, dir) : null;
         Pages = manifest.Pages.Select(p =>
         {
             var file = Path.Combine(dir, p.File);
             byte[] html;
             try { html = File.ReadAllBytes(file); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new SinterException($"{file}: {e.Message}"); }
-            try { return Split(html, p); }
+            try { return Split(html, p, jobs: compute is not null); }
             catch (SinterException e) { throw new SinterException($"{file}: {e.Detail}"); }
         }).ToArray();
         for (var i = 0; i < Pages.Length; i++)
@@ -87,7 +102,49 @@ internal sealed partial class SinterEngine
         var tail = ErrorTail(options);
         StreamTail = Encoding.UTF8.GetBytes("</script>" + tail);
         ErrorDocument = Encoding.UTF8.GetBytes("<!DOCTYPE html><html><head><meta charset=\"utf-8\">" + tail);
+        Hidden = new[] { ManifestReader.File, ManifestReader.Types, ManifestReader.ComputeModule, ManifestReader.ComputeWorker, manifest.Compute?.Module, manifest.Compute?.Worker }
+            .Where(f => f is not null).Select(f => "/" + f).Distinct(StringComparer.Ordinal).ToArray();
+        if (compute is not null)
+            Compute = new ComputePool(compute.Value.Options, dir, compute.Value.Worker, options.MaxBytes, ComputeFailed);
     }
+
+    /// <summary>Compute's options checked, and its files there: a build without them is a startup error.</summary>
+    private static (SinterCompute Options, string Worker)? Workers(SinterCompute c, ManifestCompute mc, string dir)
+    {
+        var problems = new List<string>();
+        if (c.Command is not { Count: > 0 } || string.IsNullOrEmpty(c.Command[0])) problems.Add("Compute.Command is empty (`node`, `bun`)");
+        if (c.Workers < 1) problems.Add($"Compute.Workers is {c.Workers}: at least 1");
+        if (c.Timeout <= TimeSpan.Zero) problems.Add($"Compute.Timeout is {c.Timeout}: more than 0");
+        if (c.CacheBytes < 0) problems.Add($"Compute.CacheBytes is {c.CacheBytes}: 0 (none) or more");
+        foreach (var f in new[] { mc.Module, mc.Worker })
+            if (!File.Exists(Path.Combine(dir, f))) problems.Add($"{Path.Combine(dir, f)}: not found (the build's manifest names it: deploy it with the pages)");
+        if (problems.Count > 0) throw new SinterException($"compute: {string.Join("; ", problems)}");
+        return (c, Path.Combine(dir, mc.Worker));
+    }
+
+    /// <summary>Starts what runs with the app: the compute workers.</summary>
+    public void Start() => Compute?.Start();
+
+    /// <summary>Stops the compute workers.</summary>
+    public void Dispose() => Compute?.Dispose();
+
+    /// <summary>A job without a result, or a worker that failed: the app's hook, else a warning.</summary>
+    private void ComputeFailed(SinterComputeFailure f)
+    {
+        if (Options.OnComputeError is { } hook)
+        {
+            try { hook(f); }
+            catch (Exception e) { Log.HookThrew(_log, e); }
+        }
+        else if (f.Page is null) Log.WorkerFailed(_log, f.Reason);
+        else Log.ComputeFailed(_log, f.Page, f.Fn, f.Reason);
+    }
+
+    /// <summary>A job's placeholder for this request (never fails).</summary>
+    public Task<Fill> RunJob(Page page, int job, Task<Fill>[] data, CancellationToken ct) =>
+        Compute is { } c ? c.RunAsync(page.File, page.Jobs[job], page.Needs[job], data, ct) : BrowserFill;
+
+    private static readonly Task<Fill> BrowserFill = Task.FromResult(Fill.Browser);
 
     /// <summary>The page for a path: the first, in the manifest's order, with a path that matches.</summary>
     public int Page(string path) => _pages.Find(path);
@@ -160,20 +217,26 @@ internal sealed partial class SinterEngine
         return false;
     }
 
-    /// <summary>Cuts the page at each placeholder, in document order; one that is missing or not empty means the HTML and the manifest are from different builds.</summary>
-    internal static Page Split(byte[] html, ManifestPage p)
+    /// <summary>
+    /// Cuts the page at each placeholder, in document order (with <paramref name="jobs"/>, its jobs' too); one that is
+    /// missing or not empty means the HTML and the manifest are from different builds.
+    /// </summary>
+    internal static Page Split(byte[] html, ManifestPage p, bool jobs = false)
     {
-        var at = new List<(int Start, int End, ManifestPlaceholder Placeholder)>();
-        foreach (var s in p.Data)
+        var at = new List<(int Start, int End, ManifestPlaceholder? Data, ManifestJob? Job)>();
+        void Find(int id, string what, ManifestPlaceholder? s, ManifestJob? job)
         {
-            var open = Encoding.UTF8.GetBytes($"<script type=\"application/json\" data-sn=\"{s.Id}\">");
+            var open = Encoding.UTF8.GetBytes($"<script type=\"application/json\" data-sn=\"{id}\">");
             var i = html.AsSpan().IndexOf(open);
             if (i < 0)
-                throw new SinterException($"no placeholder for `{s.Resource}` (data-sn=\"{s.Id}\"): the page and sinter-embed.json are from different builds");
+                throw new SinterException($"no placeholder for {what} (data-sn=\"{id}\"): the page and sinter-embed.json are from different builds");
             var j = i + open.Length;
-            if (!html.AsSpan(j).StartsWith("</script>"u8)) throw new SinterException($"the placeholder for `{s.Resource}` is not empty");
-            at.Add((i, j, s));
+            if (!html.AsSpan(j).StartsWith("</script>"u8)) throw new SinterException($"the placeholder for {what} is not empty");
+            at.Add((i, j, s, job));
         }
+        foreach (var s in p.Data) Find(s.Id, $"`{s.Resource}`", s, null);
+        if (jobs)
+            foreach (var job in p.Compute) Find(job.Id, $"compute job {job.Fn}", null, job);
         at.Sort((a, b) => a.Start.CompareTo(b.Start));
         var parts = new byte[at.Count + 1][];
         var from = 0;
@@ -183,7 +246,13 @@ internal sealed partial class SinterEngine
             from = at[k].End;
         }
         parts[^1] = html[from..];
-        return new Page(p.File, p.Paths, parts, at.Select(x => x.Placeholder).ToArray(), p.Arrays);
+        var data = at.Where(x => x.Data is not null).Select(x => x.Data!).ToArray();
+        var found = at.Where(x => x.Job is not null).Select(x => x.Job!).ToArray();
+        var slots = new int[at.Count];
+        for (int k = 0, d = 0, j = 0; k < at.Count; k++) slots[k] = at[k].Data is not null ? d++ : ~j++;
+        var needs = found.Select(job => job.Needs.Select(n => System.Array.FindIndex(data, s => s.Resource == n) is var i and >= 0 ? i
+            : throw new SinterException($"compute job {job.Fn} (data-sn=\"{job.Id}\") reads `{n}`, which the page has no placeholder for: the page and sinter-embed.json are from different builds")).ToArray()).ToArray();
+        return new Page(p.File, p.Paths, parts, data, p.Arrays, slots, found, needs);
     }
 
     /// <summary>The end of a page whose data failed, from inside its head: a redirect to the error page if there is one, then a body with the text.</summary>
@@ -295,6 +364,15 @@ internal sealed partial class SinterEngine
 
         [LoggerMessage(2, LogLevel.Error, "sinter: {Page}: `{Resource}`: the resolver threw; the page ends with the error text")]
         public static partial void Threw(ILogger log, string page, string resource, Exception e);
+
+        [LoggerMessage(3, LogLevel.Warning, "sinter: {Page}: compute job {Fn}: {Reason}; its placeholder is left empty")]
+        public static partial void ComputeFailed(ILogger log, string page, int fn, string reason);
+
+        [LoggerMessage(4, LogLevel.Warning, "sinter: a compute worker: {Reason}")]
+        public static partial void WorkerFailed(ILogger log, string reason);
+
+        [LoggerMessage(5, LogLevel.Error, "sinter: OnComputeError threw")]
+        public static partial void HookThrew(ILogger log, Exception e);
     }
 }
 

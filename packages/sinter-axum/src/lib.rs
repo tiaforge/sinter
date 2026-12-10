@@ -38,11 +38,19 @@
 //!
 //! The `upstream` feature (off by default) adds the HTTP client (`reqwest`, with rustls): without
 //! it the crate fetches nothing over the network, only your router and your resolvers.
+//!
+//! The `compute` feature (off by default) runs the helpers a build lists in `sinter({ compute })` on the
+//! server, in worker processes of a JavaScript runtime (Node or Bun): [`Embed::compute`]. A job's result goes
+//! into its placeholder like data; a job without one leaves it empty, and the browser runs the helper itself.
 
+#[cfg(feature = "compute")]
+mod compute;
 mod gzip;
 mod manifest;
 mod url;
 
+#[cfg(feature = "compute")]
+pub use compute::{Compute, ComputeError};
 pub use manifest::{Error, Part};
 pub use url::{Param, expand, to_page, url_params, with_params};
 
@@ -70,6 +78,8 @@ use bytes::Bytes;
 use futures_util::{FutureExt, StreamExt, future::BoxFuture, stream};
 use http::{HeaderMap, HeaderName, HeaderValue, Method, Request, Response, StatusCode, header};
 use http_body_util::{BodyExt, Limited};
+#[cfg(feature = "compute")]
+use manifest::Slot;
 use manifest::{Page, PlaceholderDesc, When};
 use std::{
     collections::{HashMap, HashSet},
@@ -138,6 +148,10 @@ pub struct Embed {
     error_text: String,
     error_redirect: Option<String>,
     on_error: OnError,
+    #[cfg(feature = "compute")]
+    compute: Option<Compute>,
+    #[cfg(feature = "compute")]
+    on_compute_error: compute::OnComputeError,
 }
 
 impl Embed {
@@ -164,6 +178,10 @@ impl Embed {
             on_error: Arc::new(|f: &FillError| {
                 eprintln!("sinter: {}: `{}`: {} {}; the page ends with the error text", f.page, f.resource, f.url, f.reason)
             }),
+            #[cfg(feature = "compute")]
+            compute: None,
+            #[cfg(feature = "compute")]
+            on_compute_error: compute::default_hook(),
         }
     }
 
@@ -290,12 +308,41 @@ impl Embed {
         self
     }
 
+    /// Runs the helpers the build lists in `sinter({ compute })` (its `sinter-compute.mjs`) for each page, in
+    /// worker processes: `<command…> <dir>/sinter-compute-worker.mjs`, in the build's directory, with only `PATH`
+    /// in their environment. They start at [`Embed::build`] when it runs inside a Tokio runtime, else at the first
+    /// page, and stop when the layer is dropped. A job runs once the resources it reads are filled; its result goes
+    /// into its placeholder like data (`<` escaped, within [`Embed::max_bytes`]). A job never fails a page: no
+    /// result, a helper's error, the time limit or no worker leave its placeholder empty (the browser runs the
+    /// helper itself) and call [`Embed::on_compute_error`]. A build without jobs is served as without this.
+    #[cfg(feature = "compute")]
+    pub fn compute(mut self, c: Compute) -> Self {
+        self.compute = Some(c);
+        self
+    }
+
+    /// Called for each job left without a result (the helper threw, had no result or one over
+    /// [`Embed::max_bytes`], the time limit, no worker), and for a worker that could not start or ended.
+    /// Default: a warning on stderr.
+    #[cfg(feature = "compute")]
+    pub fn on_compute_error(mut self, f: impl Fn(&ComputeError) + Send + Sync + 'static) -> Self {
+        self.on_compute_error = Arc::new(f);
+        self
+    }
+
     /// Reads the build and checks that every placeholder has a source: a resolver, a skip, or a
     /// request the build describes and this configuration can make (a same-origin path needs
     /// [`Embed::api`] or `Embed::upstream`, an absolute URL its origin allowed). Every problem
     /// is in the error, one line each.
     pub fn build(self) -> Result<EmbedLayer, Error> {
-        let (pages, routes, locales, hosts) = manifest::load(&self.dir, self.compiled)?;
+        let manifest::Build {
+            pages,
+            routes,
+            locales,
+            hosts,
+            #[cfg(feature = "compute")]
+                compute: files,
+        } = manifest::load(&self.dir, self.compiled)?;
         let mut problems = Vec::new();
         let names: HashSet<String> = pages
             .iter()
@@ -324,7 +371,21 @@ impl Embed {
             return Err(Error(format!("{} placeholder(s) have no source:\n  {}", problems.len(), problems.join("\n  "))));
         }
         let gzip = self.gzip.then(|| pages.iter().map(|p| gzip::Page::new(&p.parts)).collect());
+        // the build's helpers: only when it has jobs and they are asked for; their files missing is an error
+        #[cfg(feature = "compute")]
+        let compute = match (self.compute, files) {
+            (Some(c), Some(f)) if pages.iter().any(|p| !p.jobs.is_empty()) => {
+                let pool = compute::Pool::new(c, &self.dir, &f.module, &f.worker, self.on_compute_error).map_err(Error)?;
+                if tokio::runtime::Handle::try_current().is_ok() {
+                    pool.start();
+                }
+                Some(pool)
+            }
+            _ => None,
+        };
         Ok(EmbedLayer(Arc::new(Inner {
+            #[cfg(feature = "compute")]
+            compute,
             gzip,
             pages,
             routes,
@@ -387,6 +448,9 @@ impl Embed {
 }
 
 struct Inner {
+    /// [`Embed::compute`]: the workers, for a build with jobs
+    #[cfg(feature = "compute")]
+    compute: Option<compute::Pool>,
     /// [`Embed::gzip`]: each page's parts, compressed (by the page's index)
     gzip: Option<Vec<gzip::Page>>,
     pages: Vec<Page>,
@@ -480,7 +544,7 @@ where
             }
         }
         // the manifest and its types describe the app's requests; they are not pages
-        if read && matches!(req.uri().path().strip_prefix('/'), Some(manifest::FILE | manifest::TYPES)) {
+        if read && matches!(req.uri().path().strip_prefix('/'), Some(manifest::FILE | manifest::TYPES | manifest::COMPUTE_MODULE | manifest::COMPUTE_WORKER)) {
             return async { Ok(Response::builder().status(StatusCode::NOT_FOUND).body(Body::empty()).unwrap()) }.boxed();
         }
         // an unprefixed URL of a site with languages: to the visitor's (the `locale` cookie the pages set, else
@@ -560,7 +624,8 @@ fn described_url(s: &PlaceholderDesc, params: &HashMap<String, Param>) -> Option
     Some(with_params(&url, &query))
 }
 
-/// What became of one placeholder's data.
+/// What became of one placeholder's data (or a job's result).
+#[derive(Clone)]
 enum Fill {
     Data(Bytes),
     /// none from the server: a resolver's `None`, a skip, a `when` that does not hold; the browser requests it
@@ -618,6 +683,11 @@ fn choose(l: &manifest::Locales, h: &HeaderMap) -> String {
 }
 
 async fn render(embed: EmbedLayer, i: usize, req: http::request::Parts, head: bool) -> Response<Body> {
+    // no Tokio runtime at build(): the workers start with the first page
+    #[cfg(feature = "compute")]
+    if let Some(pool) = &embed.0.compute {
+        pool.start();
+    }
     let mut res = Response::builder()
         .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
         .header(header::CACHE_CONTROL, embed.0.cache_control.clone());
@@ -636,7 +706,7 @@ async fn render(embed: EmbedLayer, i: usize, req: http::request::Parts, head: bo
     let params = Arc::new(url_params(req.uri.path(), req.uri.query(), &page.paths, &page.arrays));
     let headers = Arc::new(req.headers);
     let deadline = Instant::now() + embed.0.timeout;
-    let fills: Vec<_> = page
+    let data: Vec<BoxFuture<'static, Fill>> = page
         .placeholders
         .iter()
         .map(|s| {
@@ -656,8 +726,10 @@ async fn render(embed: EmbedLayer, i: usize, req: http::request::Parts, head: bo
                     Err(_) => Fill::Failed(StatusCode::GATEWAY_TIMEOUT),
                 }
             }
+            .boxed()
         })
         .collect();
+    let fills = slots(&embed, i, data, deadline);
     let n = fills.len().max(1);
     if gz {
         return render_gzip(embed, i, fills, n, res).await;
@@ -702,11 +774,53 @@ async fn render(embed: EmbedLayer, i: usize, req: http::request::Parts, head: bo
     res.status(StatusCode::OK).body(Body::from(out)).unwrap()
 }
 
+/// Each cut of the page's future: its data's, or its job's, which waits for the data it reads.
+#[cfg(not(feature = "compute"))]
+fn slots(_: &EmbedLayer, _: usize, data: Vec<BoxFuture<'static, Fill>>, _: Instant) -> Vec<BoxFuture<'static, Fill>> {
+    // without jobs, the cuts are the data placeholders, in order
+    data
+}
+
+/// Each cut of the page's future: its data's, or its job's, which waits for the data it reads.
+#[cfg(feature = "compute")]
+fn slots(embed: &EmbedLayer, i: usize, data: Vec<BoxFuture<'static, Fill>>, deadline: Instant) -> Vec<BoxFuture<'static, Fill>> {
+    let page = &embed.0.pages[i];
+    if page.jobs.is_empty() {
+        return data;
+    }
+    let shared: Vec<_> = data.into_iter().map(FutureExt::shared).collect();
+    page.slots
+        .iter()
+        .map(|s| match *s {
+            Slot::Data(k) => shared[k].clone().boxed(),
+            Slot::Job(j) => {
+                let job = &page.jobs[j];
+                let needs: Vec<_> = job.needs.iter().map(|&k| shared[k].clone()).collect();
+                let (e, n) = (embed.clone(), job.job);
+                async move {
+                    // a job runs when each resource it reads was filled; else (left to the browser, or failed) it does
+                    // not, and that is no error
+                    let mut inputs = Vec::with_capacity(needs.len());
+                    for f in futures_util::future::join_all(needs).await {
+                        match f {
+                            Fill::Data(b) => inputs.push(b),
+                            _ => return Fill::Browser,
+                        }
+                    }
+                    let (Some(pool), page) = (&e.0.compute, &e.0.pages[i]) else { return Fill::Browser };
+                    pool.run(&page.file, n, inputs, deadline, e.0.max_bytes).await.map_or(Fill::Browser, Fill::Data)
+                }
+                .boxed()
+            }
+        })
+        .collect()
+}
+
 /// [`render`] with the page's own gzip ([`Embed::gzip`]): the same page, compressed, streamed or not as configured.
 async fn render_gzip(
     embed: EmbedLayer,
     i: usize,
-    fills: Vec<impl Future<Output = Fill> + Send + 'static>,
+    fills: Vec<BoxFuture<'static, Fill>>,
     n: usize,
     res: http::response::Builder,
 ) -> Response<Body> {

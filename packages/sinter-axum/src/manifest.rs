@@ -21,6 +21,20 @@ pub(crate) struct Manifest {
     /// top-level entries
     #[serde(default)]
     pub origins: std::collections::HashMap<String, Origin>,
+    /// helpers the server runs (`sinter({ compute })`): the build's module and its worker, when some page has jobs
+    #[cfg(feature = "compute")]
+    #[serde(default)]
+    pub compute: Option<ComputeFiles>,
+}
+
+/// `compute` in the manifest: the files the build wrote for the helpers the server runs.
+#[cfg(feature = "compute")]
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct ComputeFiles {
+    /// `sinter-compute.mjs`
+    pub module: String,
+    /// `sinter-compute-worker.mjs`
+    pub worker: String,
 }
 
 /// A tenant's domain: its folder, and the first segments of the paths that are that folder's (`de`, `about`).
@@ -100,6 +114,29 @@ pub(crate) struct PageDesc {
     #[serde(default)]
     pub arrays: Vec<String>,
     pub data: Vec<PlaceholderDesc>,
+    /// the page's jobs: helper calls the server runs over its data
+    #[cfg(feature = "compute")]
+    #[serde(default)]
+    pub compute: Vec<JobDesc>,
+}
+
+/// One job: `<script type="application/json" data-sn="{id}"></script>`, filled with the result of the module's job `fn`
+/// over the page's resources `needs`, in that order.
+#[cfg(feature = "compute")]
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct JobDesc {
+    pub id: u32,
+    #[serde(rename = "fn")]
+    pub job: u32,
+    pub needs: Vec<String>,
+}
+
+/// A job as a page runs it: its resources as indices into the page's placeholders.
+#[cfg(feature = "compute")]
+#[derive(Debug, Clone)]
+pub(crate) struct Job {
+    pub job: u32,
+    pub needs: Vec<usize>,
 }
 
 /// One placeholder: `<script type="application/json" data-sn="{id}"></script>` in the page's head.
@@ -206,7 +243,17 @@ pub enum Part {
     Url { url: String },
 }
 
-/// A page cut at its placeholders: `parts[i]` comes before `placeholders[i]`, the last part after them all.
+/// What fills one cut of a page: a placeholder's data, or a job's result (by index into the page's `placeholders`, `jobs`).
+#[derive(Debug, Clone, Copy)]
+#[cfg_attr(not(feature = "compute"), allow(dead_code))]
+pub(crate) enum Slot {
+    Data(usize),
+    #[cfg(feature = "compute")]
+    Job(usize),
+}
+
+/// A page cut at its placeholders: `parts[i]` comes before `slots[i]`, the last part after them all. Its data
+/// placeholders are in document order.
 #[derive(Debug)]
 pub(crate) struct Page {
     pub file: String,
@@ -214,6 +261,10 @@ pub(crate) struct Page {
     pub arrays: Vec<String>,
     pub parts: Vec<Bytes>,
     pub placeholders: Vec<PlaceholderDesc>,
+    #[cfg_attr(not(feature = "compute"), allow(dead_code))]
+    pub slots: Vec<Slot>,
+    #[cfg(feature = "compute")]
+    pub jobs: Vec<Job>,
 }
 
 /// A build the middleware cannot use.
@@ -230,6 +281,9 @@ impl std::error::Error for Error {}
 pub(crate) const FILE: &str = "sinter-embed.json";
 /// the manifest's types, which the build writes next to it
 pub(crate) const TYPES: &str = "sinter-embed.d.ts";
+/// the helpers the server runs, and the worker that runs them for a server that is not JavaScript: not pages either
+pub(crate) const COMPUTE_MODULE: &str = "sinter-compute.mjs";
+pub(crate) const COMPUTE_WORKER: &str = "sinter-compute-worker.mjs";
 
 pub(crate) fn parse(text: &str) -> Result<Manifest, Error> {
     let m: Manifest = serde_json::from_str(text).map_err(|e| Error(e.to_string()))?;
@@ -242,11 +296,19 @@ pub(crate) fn parse(text: &str) -> Result<Manifest, Error> {
     Ok(m)
 }
 
+/// A build as the layer uses it: its pages, its routes, its languages and its tenants' domains (and, with the
+/// `compute` feature, its helpers' files).
+pub(crate) struct Build {
+    pub pages: Vec<Page>,
+    pub routes: Vec<Route>,
+    pub locales: Option<Locales>,
+    pub hosts: Hosts,
+    #[cfg(feature = "compute")]
+    pub compute: Option<ComputeFiles>,
+}
+
 /// Reads the manifest of a build; with `compiled`, the one the binary was compiled against (`embed!`),
 /// which the build must still have.
-/// A build as the layer uses it: its pages, its routes and its languages.
-pub(crate) type Build = (Vec<Page>, Vec<Route>, Option<Locales>, Hosts);
-
 pub(crate) fn load(dir: &Path, compiled: Option<&str>) -> Result<Build, Error> {
     let at = dir.join(FILE);
     let text = std::fs::read_to_string(&at).map_err(|e| {
@@ -268,39 +330,109 @@ pub(crate) fn load(dir: &Path, compiled: Option<&str>) -> Result<Build, Error> {
         .map(|p| {
             let file = dir.join(&p.file);
             let html = std::fs::read_to_string(&file).map_err(|e| Error(format!("{}: {e}", file.display())))?;
-            split(&html, p.paths, p.data)
+            #[cfg(feature = "compute")]
+            let jobs = p.compute;
+            #[cfg(not(feature = "compute"))]
+            let jobs = Vec::new();
+            split(&html, p.paths, p.data, jobs)
                 .map(|pg| Page { file: p.file.clone(), arrays: p.arrays.clone(), ..pg })
                 .map_err(|e| Error(format!("{}: {}", file.display(), e.0)))
         })
         .collect::<Result<Vec<_>, _>>()?;
-    Ok((pages, m.routes, m.locales, Hosts { origins: m.origins }))
+    Ok(Build {
+        pages,
+        routes: m.routes,
+        locales: m.locales,
+        hosts: Hosts { origins: m.origins },
+        #[cfg(feature = "compute")]
+        compute: m.compute,
+    })
 }
 
-/// Cuts the page at each placeholder, in document order; a placeholder that is missing or already
-/// has content means the HTML and the manifest are from different builds.
-pub(crate) fn split(html: &str, paths: Vec<String>, mut placeholders: Vec<PlaceholderDesc>) -> Result<Page, Error> {
-    let mut at: Vec<(usize, usize, PlaceholderDesc)> = Vec::new();
-    for s in placeholders.drain(..) {
-        let open = format!(r#"<script type="application/json" data-sn="{}">"#, s.id);
+/// A job's placeholder; without the `compute` feature there are none (a build's job placeholders stay in the
+/// page's parts, empty, as the browser reads no result).
+#[cfg(feature = "compute")]
+pub(crate) type JobDescs = Vec<JobDesc>;
+#[cfg(not(feature = "compute"))]
+pub(crate) type JobDescs = Vec<std::convert::Infallible>;
+
+/// Cuts the page at each placeholder (data, then with the `compute` feature, jobs), in document order; a
+/// placeholder that is missing or already has content means the HTML and the manifest are from different builds.
+pub(crate) fn split(html: &str, paths: Vec<String>, mut placeholders: Vec<PlaceholderDesc>, jobs: JobDescs) -> Result<Page, Error> {
+    let find = |id: u32, what: &dyn Fn() -> String| -> Result<(usize, usize), Error> {
+        let open = format!(r#"<script type="application/json" data-sn="{id}">"#);
         let i = html.find(&open).ok_or_else(|| {
-            Error(format!(
-                "no placeholder for `{}` (data-sn=\"{}\"): the page and sinter-embed.json are from different builds",
-                s.resource, s.id
-            ))
+            Error(format!("no placeholder for {} (data-sn=\"{id}\"): the page and sinter-embed.json are from different builds", what()))
         })?;
         let j = i + open.len();
         if !html[j..].starts_with("</script>") {
-            return Err(Error(format!("the placeholder for `{}` is not empty", s.resource)));
+            return Err(Error(format!("the placeholder for {} is not empty", what())));
         }
-        at.push((i, j, s));
+        Ok((i, j))
+    };
+    /// what is at a cut: a placeholder (from the manifest) or a job
+    enum At {
+        Data(PlaceholderDesc),
+        #[cfg(feature = "compute")]
+        Job(JobDesc),
     }
+    let mut at: Vec<(usize, usize, At)> = Vec::new();
+    for s in placeholders.drain(..) {
+        let (i, j) = find(s.id, &|| format!("`{}`", s.resource))?;
+        at.push((i, j, At::Data(s)));
+    }
+    #[cfg(feature = "compute")]
+    for x in jobs {
+        let (i, j) = find(x.id, &|| format!("job {}", x.job))?;
+        at.push((i, j, At::Job(x)));
+    }
+    #[cfg(not(feature = "compute"))]
+    let _ = jobs;
     at.sort_by_key(|x| x.0);
-    let (mut parts, mut out, mut from) = (Vec::new(), Vec::new(), 0);
+    let (mut parts, mut out, mut slots, mut from) = (Vec::new(), Vec::new(), Vec::new(), 0);
+    #[cfg(feature = "compute")]
+    let mut descs = Vec::new();
     for (_, j, s) in at {
         parts.push(Bytes::copy_from_slice(&html.as_bytes()[from..j]));
         from = j;
-        out.push(s);
+        match s {
+            At::Data(s) => {
+                slots.push(Slot::Data(out.len()));
+                out.push(s);
+            }
+            #[cfg(feature = "compute")]
+            At::Job(x) => {
+                slots.push(Slot::Job(descs.len()));
+                descs.push(x);
+            }
+        }
     }
     parts.push(Bytes::copy_from_slice(&html.as_bytes()[from..]));
-    Ok(Page { file: String::new(), paths, arrays: Vec::new(), parts, placeholders: out })
+    // a job's resources, by their place among the page's placeholders
+    #[cfg(feature = "compute")]
+    let jobs = descs
+        .into_iter()
+        .map(|x| {
+            let needs = x
+                .needs
+                .iter()
+                .map(|n| {
+                    out.iter().position(|s| &s.resource == n).ok_or_else(|| {
+                        Error(format!("job {} (data-sn=\"{}\") needs `{n}`, which the page has no placeholder for", x.job, x.id))
+                    })
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(Job { job: x.job, needs })
+        })
+        .collect::<Result<Vec<_>, Error>>()?;
+    Ok(Page {
+        file: String::new(),
+        paths,
+        arrays: Vec::new(),
+        parts,
+        placeholders: out,
+        slots,
+        #[cfg(feature = "compute")]
+        jobs,
+    })
 }

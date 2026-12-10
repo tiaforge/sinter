@@ -263,10 +263,16 @@ public sealed class SinterGenerator : IIncrementalGenerator
     {
         var root = (Dictionary<string, object?>)m!;
         if (!root.TryGetValue("version", out var v) || v is not double d || d != 2) throw new InvalidCastException();
+        if (root.TryGetValue("compute", out var c) && c is not null)
+            _ = ((string)((Dictionary<string, object?>)c)["module"]!, (string)((Dictionary<string, object?>)c)["worker"]!);
         var o = new List<Placeholder>();
         foreach (var p in Objs(root["pages"]!))
         {
             var page = (string)p["file"]!;
+            // its jobs (`compute`): read here, where a manifest that is not one is a diagnostic, not a crash
+            if (p.TryGetValue("compute", out var jobs) && jobs is not null)
+                foreach (var j in Objs(jobs))
+                    _ = ((double)j["id"]!, (double)j["fn"]!, ((List<object?>)j["needs"]!).Select(x => (string)x!).ToList());
             foreach (var s in Objs(p["data"]!))
             {
                 string? why = null;
@@ -325,6 +331,10 @@ public sealed class SinterGenerator : IIncrementalGenerator
             foreach (var s in Objs(p["data"])) b.Append("\n                ").Append(PlaceholderExpr(s)).Append(',');
             b.Append(" }");
             if (p.TryGetValue("arrays", out var arr) && arr is List<object?> al && al.Count > 0) b.Append(", ").Append(Strs(al));
+            // `compute`: the page's helper calls a server runs
+            if (p.TryGetValue("compute", out var jobs) && jobs is List<object?> jl && jl.Count > 0)
+                b.Append(", compute: new " + M + "ManifestJob[] { ").Append(string.Join(", ", Objs(jl).Select(j =>
+                    $"new({Convert.ToInt32((double)j["id"]!, CultureInfo.InvariantCulture)}, {Convert.ToInt32((double)j["fn"]!, CultureInfo.InvariantCulture)}, {Strs((List<object?>)j["needs"]!)})"))).Append(" }");
             b.Append("),");
         }
         b.AppendLine(" },");
@@ -339,8 +349,8 @@ public sealed class SinterGenerator : IIncrementalGenerator
         if (root.TryGetValue("locales", out var l) && l is Dictionary<string, object?> ld)
             b.Append("        new " + M + "ManifestLocales(").Append(Lit((string)ld["base"]!)).Append(", ").Append(Strs((List<object?>)ld["list"]!)).Append(", ")
                 .Append(Lit(ld.TryGetValue("at", out var a) && a is string s2 ? s2 : "/"))
-                .Append(LocalesExtra(ld)).Append(")").Append(HostsExtra(root)).AppendLine(");");
-        else b.Append("        null").Append(HostsExtra(root)).AppendLine(");");
+                .Append(LocalesExtra(ld)).Append(")").Append(HostsExtra(root)).Append(ComputeExtra(root)).AppendLine(");");
+        else b.Append("        null").Append(HostsExtra(root)).Append(ComputeExtra(root)).AppendLine(");");
         b.AppendLine("}");
         foreach (var _ in c.Containers.Items) b.AppendLine("}");
         return b.ToString();
@@ -406,6 +416,12 @@ public sealed class SinterGenerator : IIncrementalGenerator
             return "[" + Lit(kv.Key) + "] = new " + M + "ManifestOrigin(" + Lit((string)v["folder"]!) + ", " + Strs((List<object?>)v["top"]!) + ")";
         })) + " }";
     }
+
+    /// <summary>The build's compute module and worker, when the manifest names them: a named argument.</summary>
+    private static string ComputeExtra(Dictionary<string, object?> root) =>
+        root.TryGetValue("compute", out var c) && c is Dictionary<string, object?> cd
+            ? ", compute: new " + M + "ManifestCompute(" + Lit((string)cd["module"]!) + ", " + Lit((string)cd["worker"]!) + ")"
+            : "";
 
     private static string Strs(List<object?> l) => "new string[] { " + string.Join(", ", l.Select(x => Lit((string)x!))) + " }";
 

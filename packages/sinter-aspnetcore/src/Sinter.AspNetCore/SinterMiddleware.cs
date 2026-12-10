@@ -27,12 +27,14 @@ internal sealed class SinterMiddleware(RequestDelegate next, SinterEngine engine
             if (first.Length == 0 || origin.Top.Contains(first)) req.Path = "/" + origin.Folder + p0;
         }
         var path = req.Path.Value is { Length: > 0 } v ? v : "/";
-        // the manifest and its types describe the app's requests; they are not pages
-        if (path == "/" + ManifestReader.File || path == "/" + ManifestReader.Types)
-        {
-            ctx.Response.StatusCode = StatusCodes.Status404NotFound;
-            return Task.CompletedTask;
-        }
+        // the manifest and its types describe the app's requests, the compute module and its worker are the
+        // server's: they are not pages
+        foreach (var hidden in engine.Hidden)
+            if (path == hidden)
+            {
+                ctx.Response.StatusCode = StatusCodes.Status404NotFound;
+                return Task.CompletedTask;
+            }
         var route = engine.Route(path);
         // an unprefixed URL of a site with languages: to the visitor's (the `locale` cookie the pages set, else
         // Accept-Language, else the base), the page's path under its prefix (a fixed rule's target: `/about.html`
@@ -132,12 +134,23 @@ internal sealed class SinterMiddleware(RequestDelegate next, SinterEngine engine
         var started = TimeProvider.System.GetTimestamp();
         var placeholders = page.Placeholders;
         var requests = new PlaceholderRequest[placeholders.Length];
-        var fills = new Task<Fill>[placeholders.Length];
+        var data = new Task<Fill>[placeholders.Length];
         for (var i = 0; i < placeholders.Length; i++)
         {
             var s = placeholders[i];
             requests[i] = new PlaceholderRequest(ctx, page.File, s.Resource, SinterEngine.DescribedUrl(s, p), p, both.Token, s.Headers);
-            fills[i] = engine.FillAsync(requests[i]);
+            data[i] = engine.FillAsync(requests[i]);
+        }
+        // the page's jobs, each once its resources are in: in document order with the data
+        var fills = data;
+        if (page.Jobs.Length > 0)
+        {
+            fills = new Task<Fill>[page.Slots.Length];
+            for (var k = 0; k < fills.Length; k++)
+            {
+                var slot = page.Slots[k];
+                fills[k] = slot >= 0 ? data[slot] : engine.RunJob(page, ~slot, data, both.Token);
+            }
         }
         try
         {
@@ -148,9 +161,9 @@ internal sealed class SinterMiddleware(RequestDelegate next, SinterEngine engine
         {
             // the page is out (or ended early): stop whatever is still fetching
             await cts.CancelAsync().ConfigureAwait(false);
-            for (var i = 0; i < fills.Length; i++)
+            for (var i = 0; i < data.Length; i++)
             {
-                var fill = fills[i];
+                var fill = data[i];
                 var r = requests[i];
                 if (fill.IsCompleted) await r.DisposeAsync().ConfigureAwait(false);
                 else _ = fill.ContinueWith(static (_, x) => ((PlaceholderRequest)x!).DisposeAsync(), r, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
@@ -158,14 +171,18 @@ internal sealed class SinterMiddleware(RequestDelegate next, SinterEngine engine
         }
     }
 
-    /// <summary>A placeholder's fill, or 504 when the page's time limit passes first (a resolver that ignores its token does not hold the page).</summary>
-    private async ValueTask<Fill> Wait(Task<Fill> fill, long started)
+    /// <summary>
+    /// A placeholder's fill, or 504 when the page's time limit passes first (a resolver that ignores its token does not
+    /// hold the page); a job's placeholder is left empty then instead, as a job never fails a page.
+    /// </summary>
+    private async ValueTask<Fill> Wait(Task<Fill> fill, long started, bool job)
     {
         if (fill.IsCompletedSuccessfully) return fill.Result;
+        var late = job ? Fill.Browser : Fill.Failed(StatusCodes.Status504GatewayTimeout);
         var left = engine.Options.Timeout - TimeProvider.System.GetElapsedTime(started);
-        if (left <= TimeSpan.Zero) return Fill.Failed(StatusCodes.Status504GatewayTimeout);
+        if (left <= TimeSpan.Zero) return late;
         try { return await fill.WaitAsync(left).ConfigureAwait(false); }
-        catch (TimeoutException) { return Fill.Failed(StatusCodes.Status504GatewayTimeout); }
+        catch (TimeoutException) { return late; }
     }
 
     /// <summary>
@@ -182,7 +199,7 @@ internal sealed class SinterMiddleware(RequestDelegate next, SinterEngine engine
         if (fills.Length > 0 && !fills[0].IsCompleted) await w.FlushAsync(ctx.RequestAborted).ConfigureAwait(false);
         for (var i = 0; i < fills.Length; i++)
         {
-            var fill = await Wait(fills[i], started).ConfigureAwait(false);
+            var fill = await Wait(fills[i], started, page.Slots[i] < 0).ConfigureAwait(false);
             if (fill.What == Fill.Kind.Failed)
             {
                 w.Write(engine.StreamTail);
@@ -199,7 +216,7 @@ internal sealed class SinterMiddleware(RequestDelegate next, SinterEngine engine
     private async Task Whole(HttpContext ctx, Page page, Task<Fill>[] fills, long started)
     {
         var done = new Fill[fills.Length];
-        for (var i = 0; i < fills.Length; i++) done[i] = await Wait(fills[i], started).ConfigureAwait(false);
+        for (var i = 0; i < fills.Length; i++) done[i] = await Wait(fills[i], started, page.Slots[i] < 0).ConfigureAwait(false);
         foreach (var f in done)
         {
             if (f.What != Fill.Kind.Failed) continue;

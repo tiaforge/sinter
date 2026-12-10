@@ -7,7 +7,7 @@ namespace Sinter.AspNetCore.Manifest;
 
 /// <summary>A build's <c>sinter-embed.json</c> (version 2).</summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
-public sealed class SinterManifest(ManifestPage[] pages, ManifestRoute[] routes, ManifestLocales? locales, IReadOnlyDictionary<string, ManifestOrigin>? origins = null)
+public sealed class SinterManifest(ManifestPage[] pages, ManifestRoute[] routes, ManifestLocales? locales, IReadOnlyDictionary<string, ManifestOrigin>? origins = null, ManifestCompute? compute = null)
 {
     /// <summary>The pages that have placeholders.</summary>
     public ManifestPage[] Pages { get; } = pages;
@@ -17,6 +17,30 @@ public sealed class SinterManifest(ManifestPage[] pages, ManifestRoute[] routes,
     public ManifestLocales? Locales { get; } = locales;
     /// <summary>Tenants on their own domains: each domain (<c>acme-shop.com</c>), its folder, and the folder's top-level entries.</summary>
     public IReadOnlyDictionary<string, ManifestOrigin> Origins { get; } = origins ?? new Dictionary<string, ManifestOrigin>();
+    /// <summary>The build's compute module and its worker (<c>sinter({ compute })</c>), when some page has jobs.</summary>
+    public ManifestCompute? Compute { get; } = compute;
+}
+
+/// <summary>The files a server runs the build's helper calls with: <c>sinter-compute.mjs</c> and <c>sinter-compute-worker.mjs</c>, relative to the build's output.</summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
+public sealed class ManifestCompute(string module, string worker)
+{
+    /// <summary>The module: <c>compute(fn, data)</c>.</summary>
+    public string Module { get; } = module;
+    /// <summary>The worker a runtime runs it in (<c>node sinter-compute-worker.mjs</c>).</summary>
+    public string Worker { get; } = worker;
+}
+
+/// <summary>One helper call a server runs for a page: its result goes in the placeholder <c>data-sn="{id}"</c>.</summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
+public sealed class ManifestJob(int id, int fn, string[] needs)
+{
+    /// <summary>Its placeholder's <c>data-sn</c> id.</summary>
+    public int Id { get; } = id;
+    /// <summary>The job's index in the compute module.</summary>
+    public int Fn { get; } = fn;
+    /// <summary>The page's resources it reads, in order: their data are its input.</summary>
+    public string[] Needs { get; } = needs;
 }
 
 /// <summary>A tenant's domain: its folder, and the first segments of the paths that are that folder's (<c>de</c>, <c>about</c>).</summary>
@@ -31,7 +55,7 @@ public sealed class ManifestOrigin(string folder, string[] top)
 
 /// <summary>A page: its HTML file relative to the build's output, the paths it answers at, its placeholders.</summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
-public sealed class ManifestPage(string file, string[] paths, ManifestPlaceholder[] data, string[]? arrays = null)
+public sealed class ManifestPage(string file, string[] paths, ManifestPlaceholder[] data, string[]? arrays = null, ManifestJob[]? compute = null)
 {
     /// <summary>Its array parameters: <c>$url</c> values read as lists (repeated keys).</summary>
     public string[] Arrays { get; } = arrays ?? [];
@@ -41,6 +65,8 @@ public sealed class ManifestPage(string file, string[] paths, ManifestPlaceholde
     public string[] Paths { get; } = paths;
     /// <summary>Its placeholders.</summary>
     public ManifestPlaceholder[] Data { get; } = data;
+    /// <summary>Its helper calls a server runs, each with a placeholder of its own.</summary>
+    public ManifestJob[] Compute { get; } = compute ?? [];
 }
 
 /// <summary>One placeholder: <c>&lt;script type="application/json" data-sn="{id}"&gt;&lt;/script&gt;</c> in the page's head.</summary>
