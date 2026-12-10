@@ -145,12 +145,31 @@ describe('the page module', () => {
     expect(await run(true)).toEqual(['later', 1, '3', ['a b c']]);
   });
 
-  test('invalid JSON in a placeholder is a dev warning, and no result', async () => {
+  test.each([
+    ['not JSON', '{"k": nope'],
+    ['JSON without `v`', '{"k":"1"}'],
+    ['JSON that is no object', '[1]'],
+  ])('a result that is not usable (%s) is dev warning 39, naming the call, and no result', async (_, text) => {
     const m = lazyMod();
-    const r = await render(PAGE, { lazyHelpers: m.helpers, compute: { helpers: ['crunch.parse'], run: { 'crunch.parse': () => 'unused' } }, strict: false, dev: true, firstPaint: { afterEarly: () => { document.head.querySelector('script[data-sn]:last-of-type')!.textContent = '{"k": nope'; } } });
+    const r = await render(PAGE, { lazyHelpers: m.helpers, compute: { helpers: ['crunch.parse'], run: { 'crunch.parse': () => 'unused' } }, strict: false, dev: true, firstPaint: { afterEarly: () => { document.head.querySelector('script[data-sn]:last-of-type')!.textContent = text; } } });
     await r.flush();
-    expect(r.warnings().some((w) => w.code === 5 && w.message.includes('`parse`'))).toBe(true);
+    const w = r.warnings().filter((x) => x.code === 39);
+    expect(w).toHaveLength(1);
+    expect(w[0]!.message).toContain('the result the server wrote into the page for `crunch.parse(…)`');
+    expect(w[0]!.message).toContain('the browser runs the helper itself');
+    expect(r.warnings().some((x) => x.code === 5)).toBe(false);
     expect(r.root.querySelector('p')!.textContent).toBe('later');
+  });
+
+  test('a result is frozen at every depth, as memo() freezes the helper\'s own: a component cannot change it for later reads', async () => {
+    const m = lazyMod();
+    const seen: Array<{ words: string[] }> = [];
+    const r = await render(withData(`<main data-sn-let="{ doc: crunch.parse(post.body) }"><p data-sn-text="keep(doc)"></p></main>`), { lazyHelpers: m.helpers, compute: COMPUTE, helpers: { keep: (d: { words: string[] }) => { seen.push(d); return 'x'; } }, dev: false });
+    await r.settle();
+    const doc = seen.find((x) => x !== undefined)!;
+    expect(doc.words).toEqual(['a', 'b', 'c']);
+    expect(Object.isFrozen(doc) && Object.isFrozen(doc.words)).toBe(true);
+    expect(() => { 'use strict'; doc.words.push('d'); }).toThrow(TypeError);
   });
 });
 

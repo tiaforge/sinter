@@ -12,14 +12,22 @@ import { embed, type ComputeModule, type EmbedOptions, type Handler } from '../.
 const E = (s: string) => s.replace(/‹/g, '\\u003c');
 
 // the stand-in: job 0 upper-cases data[0].title; 1 throws; 2 has no result; 4 joins two resources' titles in
-// `needs` order; 5 returns a `<`; 6 a result of 200 bytes
-const MODULE = `export function compute(fn, data) {
+// `needs` order; 5 returns a `<`; 6 a result of 200 bytes; 10, 11, 12 throw what is not an Error (an object without
+// a prototype, a Symbol, an object whose \`message\` throws); 13 returns a promise that rejects; 14 tells whether
+// it has seen its data's object before
+const MODULE = `const seen = new WeakSet();
+export function compute(fn, data) {
   if (fn === 0) return JSON.stringify({ k: 'k0', v: { title: String(data[0].title).toUpperCase(), n: data.length } });
   if (fn === 1) throw new Error('boom');
   if (fn === 2) return null;
   if (fn === 4) return JSON.stringify({ k: 'k4', v: data.map((d) => d.title).join('+') });
   if (fn === 5) return JSON.stringify({ k: 'k5', v: '</script><b>' + data[0].title });
   if (fn === 6) return JSON.stringify({ k: 'k6', v: 'x'.repeat(200) });
+  if (fn === 10) throw Object.create(null);
+  if (fn === 11) throw Symbol('s');
+  if (fn === 12) throw { get message() { throw new Error('getter'); }, toString() { throw new Error('toString'); } };
+  if (fn === 13) return Promise.reject(new Error('later'));
+  if (fn === 14) { const v = seen.has(data[0]); seen.add(data[0]); return JSON.stringify({ k: 'k14', v }); }
   throw new Error('no job ' + fn);
 }
 `;
@@ -71,6 +79,18 @@ const text = async (r: Response | Promise<Response>) => (await r).text();
 const at = (html: string, id: number) => new RegExp(`data-sn="${id}">([^<]*)</script>`).exec(html)?.[1];
 
 afterEach(() => vi.restoreAllMocks());
+
+/** runs `f`, then lets a moment pass: no promise of the layer's may reject with nobody to hear it (Node would end the process) */
+async function quiet(f: () => Promise<void>) {
+  const rejected: unknown[] = [], on = (e: unknown) => { rejected.push(e); };
+  process.on('unhandledRejection', on);
+  try {
+    await f();
+    await new Promise((ok) => setTimeout(ok, 30));
+  } finally { process.off('unhandledRejection', on); }
+  expect(rejected).toEqual([]);
+}
+const page = (n: number) => `${HEAD}${Array.from({ length: n }, (_, i) => ph(i)).join('')}</head><body></body></html>`;
 
 test("a job's result is written into its placeholder, streamed and unstreamed", async () => {
   const dir = appBuild();
@@ -186,11 +206,19 @@ test('startup: a module the manifest names that cannot be imported is refused', 
   await expect(embed({ dir: missing })).rejects.toThrow('no placeholder for helper job 0 (data-sn="9")');
 });
 
-test('the helpers\' modules are not served', async () => {
-  const get = await app({ dir: appBuild() });
-  expect((await get('/sinter-compute.mjs')).status).toBe(404);
-  expect((await get('/sinter-compute-worker.mjs')).status).toBe(404);
-  expect(await text(get('/assets/app.js'))).toBe('static file');
+test('the helpers\' modules and the manifest are not served, in any spelling a static handler may read as them, in any folder', async () => {
+  const get = await app({ dir: appBuild() }, (req) => new Response('next ' + new URL(req.url).pathname));
+  for (const path of [
+    '/sinter-compute.mjs', '/sinter-compute-worker.mjs', '/sinter-embed.json', '/sinter-embed.d.ts', '/sinter-compute.mjs?x=1',
+    '/SINTER-COMPUTE.MJS', '/Sinter-Embed.JSON', '/sinter%2Dcompute.mjs', '//sinter-compute.mjs', '/sinter-compute.mjs.', '/sinter-compute.mjs/',
+    '/sinter-compute.mjs%20', '/sinter-compute.mjs.%20.', '/sinter-compute.mjs::$DATA', '/./sinter-compute.mjs', '/a/../sinter-compute.mjs',
+    '/%73inter-compute-worker.mjs', '/%5Csinter-compute.mjs', '/x%2Fsinter-embed.json', '/%2e/sinter-compute.mjs',
+    // a build under a base path (Vite's \`base\`) has them in that folder; the layer does not know the base, so any folder
+    '/app/sinter-compute.mjs', '/app/sinter-embed.json', '/docs/sinter-compute.mjs', '/a/b/SINTER-COMPUTE-WORKER.MJS/',
+  ]) expect((await get(path)).status, path).toBe(404);
+  // other names, and a path that does not decode, are the app's
+  for (const path of ['/assets/app.js', '/sinter-compute.mjsx', '/docs/sinter-compute.mjs.map', '/my-sinter-compute.mjs', '/sinter-compute.mjs/x', '/%E0%A4%A/sinter-compute.mjs%'])
+    expect(await text(get(path)), path).toBe('next ' + new URL('http://x' + path).pathname);
 });
 
 test('a build without `compute` in its manifest works as before', async () => {
@@ -202,4 +230,118 @@ test('a build without `compute` in its manifest works as before', async () => {
   const html = await text(get('/article/x'));
   expect(html).toBe(`${HEAD}<script type="application/json" data-sn="0">{"title":"x"}</script><script type="application/json" data-sn="1">{"title":"ann"}</script>${ph(2)}</head><body></body></html>`);
   expect(get.failures).toEqual([]);
+});
+
+test('a helper that throws what is not an Error: the page is served, the reason is text, nothing rejects', async () => {
+  const dir = build(manifest([{ id: 2, fn: 10, needs: ['article'] }, { id: 3, fn: 11, needs: ['article'] }, { id: 4, fn: 12, needs: ['article'] }, { id: 5, fn: 13, needs: ['author'] }]), { 'article.html': PAGE });
+  await quiet(async () => {
+    for (const stream of [true, false]) {
+      const get = await app({ dir, stream });
+      const res = await get('/article/x');
+      expect(res.status).toBe(200);
+      const html = await res.text();
+      expect(at(html, 0)).toBe('{"title":"x"}');
+      for (const id of [2, 3, 4, 5]) expect(at(html, id)).toBe('');
+      expect(html.endsWith('</head><body><main></main></body></html>')).toBe(true);
+      expect(get.failures).toEqual([
+        { page: 'article.html', fn: 10, reason: 'threw a value that is not an Error' },
+        { page: 'article.html', fn: 11, reason: 'threw Symbol(s)' },
+        { page: 'article.html', fn: 12, reason: 'threw a value that is not an Error' },
+        // a module that returns a promise (the build's never does): no result, and its rejection is heard
+        { page: 'article.html', fn: 13, reason: 'the module returned no text' },
+      ]);
+    }
+  });
+});
+
+test('an `onComputeError` or `onError` that throws is logged, not passed on: the page is served as without it', async () => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const dir = build(manifest([{ id: 2, fn: 11, needs: ['article'] }, { id: 3, fn: 0, needs: ['article'] }]), { 'article.html': page(4) });
+  await quiet(async () => {
+    for (const stream of [true, false]) {
+      const e = await embed({ dir, stream, onComputeError: () => { throw Symbol('hook'); } });
+      const res = await e.wrap(api)(new Request('http://app.test/article/x'));
+      expect(res.status).toBe(200);
+      const html = await res.text();
+      expect(at(html, 2)).toBe('');
+      expect(at(html, 3)).toBe('{"k":"k0","v":{"title":"X","n":1}}');
+    }
+    expect(error.mock.calls).toEqual([['sinter: `onComputeError` threw Symbol(hook)'], ['sinter: `onComputeError` threw Symbol(hook)']]);
+    error.mockClear();
+    // data that fails, with an onError that throws: the page ends at that data, as with any onError
+    const broken = { author: () => json('no', 500) }, onError = () => { throw new Error('hook'); };
+    const streamed = await embed({ dir, data: broken, onError });
+    expect(await text(streamed.wrap(api)(new Request('http://app.test/article/x')))).toMatch(/data-sn="1"><\/script><\/head><body data-sn-failed>/);
+    const whole = await embed({ dir, data: broken, onError, stream: false });
+    expect((await whole.wrap(api)(new Request('http://app.test/article/x'))).status).toBe(502);
+    expect(error.mock.calls).toEqual([['sinter: `onError` threw hook'], ['sinter: `onError` threw hook']]);
+  });
+});
+
+test('`computeMaxBytes`: a job whose data, summed over its needs, is over it is not run; at it, it is', async () => {
+  // the article at /article/hello is `{"title":"hello"}` (17 bytes), the author `{"title":"ann"}` (15)
+  const dir = build(manifest([{ id: 2, fn: 0, needs: ['article'] }, { id: 3, fn: 4, needs: ['author', 'article'] }]), { 'article.html': page(4) });
+  const run = async (computeMaxBytes: number) => {
+    const get = await app({ dir, computeMaxBytes });
+    const html = await text(get('/article/hello'));
+    expect(at(html, 0)).toBe('{"title":"hello"}');
+    return [at(html, 2), at(html, 3), get.failures.map((f) => [f.fn, f.reason])];
+  };
+  expect(await run(32)).toEqual(['{"k":"k0","v":{"title":"HELLO","n":1}}', '{"k":"k4","v":"ann+hello"}', []]);
+  expect(await run(31)).toEqual(['{"k":"k0","v":{"title":"HELLO","n":1}}', '', [[4, 'its data is over 31 bytes']]]);
+  expect(await run(17)).toEqual(['{"k":"k0","v":{"title":"HELLO","n":1}}', '', [[4, 'its data is over 17 bytes']]]);
+  expect(await run(16)).toEqual(['', '', [[0, 'its data is over 16 bytes'], [4, 'its data is over 16 bytes']]]);
+  // the default, 128 kB: an article of 200 kB is the browser's
+  const big = await app({ dir }, (req) => new URL(req.url).pathname == '/api/author' ? json('{"title":"ann"}') : json(JSON.stringify({ title: 'x'.repeat(200_000) })));
+  const html = await text(big('/article/a'));
+  expect(at(html, 2)).toBe('');
+  expect(big.failures.map((f) => f.reason)).toEqual(['its data is over 131072 bytes', 'its data is over 131072 bytes']);
+  // checked at startup
+  for (const bad of [-1, Number.NaN, '1']) await expect(embed({ dir, computeMaxBytes: bad as number })).rejects.toThrow('`computeMaxBytes`');
+});
+
+test("jobs of one page parse each resource's data once; each page its own", async () => {
+  const dir = build(manifest([{ id: 2, fn: 14, needs: ['article'] }, { id: 3, fn: 14, needs: ['article'] }, { id: 4, fn: 14, needs: ['author', 'article'] }]), { 'article.html': page(5) });
+  for (const stream of [true, false]) {
+    const get = await app({ dir, stream });
+    for (let k = 0; k < 2; k++) {
+      const html = await text(get('/article/x'));
+      // the second job sees the very object the first saw; the third's first need is another resource's
+      expect([2, 3, 4].map((id) => at(html, id))).toEqual(['{"k":"k14","v":false}', '{"k":"k14","v":true}', '{"k":"k14","v":false}']);
+    }
+  }
+});
+
+test('a need that reaches the time limit while streaming: the page ends there, as with data alone; the job is quiet', async () => {
+  const dir = build(manifest([{ id: 2, fn: 0, needs: ['author'] }, { id: 3, fn: 1, needs: ['article'] }]), { 'article.html': page(4) });
+  await quiet(async () => {
+    const get = await app({ dir, timeout: 50, data: { author: () => new Promise(() => {}) } });
+    const html = await text(get('/article/x'));
+    expect(html).toBe(`${HEAD}${ph(0).replace('></', '>{"title":"x"}</')}<script type="application/json" data-sn="1"></script></head><body data-sn-failed><p>Error, please retry later.</p></body></html>`);
+    // the job of the article ran (its placeholder is after the end), the author's did not
+    expect(get.failures).toEqual([{ page: 'article.html', fn: 1, reason: 'threw boom' }]);
+  });
+});
+
+test('the visitor goes away before a job\'s placeholder is reached, or while it waits: nothing rejects', async () => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const dir = build(manifest([{ id: 2, fn: 11, needs: ['article'] }, { id: 3, fn: 10, needs: ['author'] }]), { 'article.html': page(4) });
+  await quiet(async () => {
+    let release!: (v: unknown) => void;
+    const author = new Promise((ok) => (release = ok));
+    const ran: number[] = [];
+    // a hostile setup: the helpers throw Symbols and objects, the hook throws too
+    const e = await embed({ dir, timeout: 5000, data: { author: () => author }, onComputeError: (f) => { ran.push(f.fn); throw Object.create(null); } });
+    const res = await e.wrap(api)(new Request('http://app.test/article/x'));
+    const reader = res.body!.getReader();
+    await reader.read();
+    // the article's job has run (its result never sent), the author's waits for its data
+    await new Promise((ok) => setTimeout(ok, 10));
+    expect(ran).toEqual([11]);
+    await reader.cancel();
+    release({ title: 'late' });
+    await new Promise((ok) => setTimeout(ok, 10));
+    expect(ran).toEqual([11, 10]);
+  });
+  expect(error.mock.calls).toEqual([['sinter: `onComputeError` threw a value that is not an Error'], ['sinter: `onComputeError` threw a value that is not an Error']]);
 });
