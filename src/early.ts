@@ -255,20 +255,21 @@ function embedded(emb: NonNullable<EarlyIR['emb']>): any {
 /**
  * Helpers the server runs (`sinter({ compute })`, docs/compute.md), on a page whose early bindings call one: the
  * waiting let's wrapper and its call (the page module's `$w` and `$q`, compiler/early-parts.ts writes them `$cw` and
- * `$cq`), over the results the server wrote into the page. No loader: a miss leaves the let `undefined`, as the page
- * module has it at mount, and a hit is the value it finds there too. A placeholder the parser has not reached: the
- * binding is the page module's. Bundled into the early files of those pages only (vite.ts `PAGE_OWN`).
+ * `$cq`), over the results the server wrote into the page. A hit is the value the page module finds there too. A miss
+ * (no result, a result for other arguments, a placeholder the parser has not reached) has no loader here: it throws,
+ * so what reads the let is the page module's, as it is without compute. (Painting the let `undefined` instead would
+ * let a component's early renderer fill its root for no data, which its script then kept once the let had a value.)
+ * Bundled into the early files of those pages only (vite.ts `PAGE_OWN`).
  */
 export function cz(slots: ComputeSlots): [(f: () => unknown) => unknown, (i: number, name: string, a: () => unknown[]) => unknown] {
-  const wait = {};
   const r = results(slots, (id) => {
     const el = document.querySelector(`head > script[data-sn="${id}"]`);
     if (!el) throw Error('sinter: not available early');
     return el.textContent;
   }, () => {});
   return [
-    (f) => { try { return f(); } catch (e) { if (e !== wait) throw e; return undefined; } },
-    (i, name, a) => { const h = r.has(i, name) && r.hit(i, name, a()); if (h) return h.v; throw wait; },
+    (f) => f(),
+    (i, name, a) => { const h = r.has(i, name) && r.hit(i, name, a()); if (h) return h.v; throw Error('sinter: not available early'); },
   ];
 }
 

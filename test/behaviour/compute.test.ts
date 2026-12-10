@@ -242,3 +242,51 @@ test('a swap: the incoming page\'s placeholders are read, as its data is', async
   second.destroy();
   expect(loads).toBe(0);
 });
+
+// A component with an early renderer whose script loads with a lazy package (as `<md-view>` in sinter-markdown with the
+// package in `lazy`): it starts with the props of the moment its script arrives. Whatever the order in which the helper's
+// module, the script and the mount come, the page must end as the same app without compute (a miss) does, and an
+// early-rendered root must not be kept for props that changed before `connected()` (a hit).
+describe('an early-rendered component whose script loads lazily', () => {
+  const VIEW = '<template data-sn-props="{ doc?: { words: string[] } | null; n?: number }"><div class="v"></div></template>';
+  const draw = (root: Element, p: { doc?: { words: string[] } | null; n?: number }) => { root.textContent = p.doc ? `${p.doc.words.join('+')}/${p.n ?? 0}` : ''; };
+  /** md-view's way: an early root is kept, as built from the props it has at `connected()` */
+  class XView {
+    declare early: boolean; declare root: HTMLElement; declare props: { doc?: { words: string[] } | null; n?: number };
+    connected() { if (!this.early) draw(this.root, this.props); }
+    propsChanged() { draw(this.root, this.props); }
+  }
+  /** the script's loader (lazy.ts `later`'s shape): it resolves when the test opens it */
+  const lazyScript = () => {
+    let open!: () => void;
+    const gate = new Promise<void>((ok) => { open = ok; });
+    return { open, load: Object.assign(() => gate.then(() => XView), { l: 1 as const }) };
+  };
+  const page = withData(`<main data-sn-state="{ n: 0 }" data-sn-let="{ doc: crunch.parse(post.body) }"><x-view data-sn-with="{ doc, n }"></x-view><button data-sn-on-click="n++"></button></main>`);
+  const run = async (order: Array<'module' | 'script' | 'click'>, compute?: typeof COMPUTE | typeof NO_SERVER) => {
+    const m = lazyMod(), s = lazyScript();
+    let painted = '';
+    const r = await render(page, { lazyHelpers: m.helpers, ...(compute ? { compute } : {}), dev: false, components: { 'x-view': VIEW }, scripts: { 'x-view': s.load }, earlyRenderers: { 'x-view': draw },
+      firstPaint: { afterEarly: () => { painted = document.querySelector('.v')!.textContent!; } } });
+    for (const step of order) {
+      if (step === 'module') m.open(); else if (step === 'script') s.open(); else (r.root.querySelector('button') as HTMLButtonElement).click();
+      // (the other one may still be on its way: no settle until both have come)
+      for (let i = 0; i < 5; i++) await r.flush();
+    }
+    await r.settle();
+    return { painted, end: r.root.querySelector('.v')!.textContent };
+  };
+  const orders: Array<Array<'module' | 'script'>> = [['module', 'script'], ['script', 'module']];
+
+  test.each(orders)('an empty placeholder ends as without compute: %s first', async (...order) => {
+    const lazy = await run(order);
+    const miss = await run(order, NO_SERVER);
+    expect(lazy).toEqual({ painted: '', end: 'a+b+c/0' });
+    expect(miss).toEqual(lazy);
+  });
+
+  test.each(orders)('a result in the page: painted early and kept; a prop changed before the script connects is built: %s first', async (...order) => {
+    expect(await run(order, COMPUTE)).toEqual({ painted: 'a+b+c/0', end: 'a+b+c/0' });
+    expect(await run(['click', ...order], COMPUTE)).toEqual({ painted: 'a+b+c/0', end: 'a+b+c/1' });
+  });
+});

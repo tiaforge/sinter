@@ -816,6 +816,8 @@ export async function render(html: string, options: RenderOptions = {}): Promise
   for (const x of parts.scripts) {
     const m = options.scripts?.[x.name];
     names.push(x.local);
+    // @internal a script that loads with lazy packages: a loader marked `l` (lazy.ts `later`), resolving to the class
+    if (typeof m === 'function' && (m as { l?: unknown }).l) { values.push(m); continue; }
     // the class: given itself, or the module's export the compiler found (testing's files are empty, so: the module's one class)
     const mod = m as Record<string, unknown> | undefined;
     const cls = typeof m === 'function' ? m : mod?.[x.export] ?? mod?.default ?? Object.values(mod ?? {}).find((v) => typeof v === 'function');
