@@ -36,6 +36,8 @@ const STUCK: Duration = Duration::from_secs(1);
 /// how often a worker is checked for that
 const WATCH: Duration = Duration::from_millis(100);
 /// the wait before a worker is started again: from 1 s, doubling, at most 30 s (from 1 s again once one has answered)
+/// what the workers cannot take (none running, all full) is reported once in this time, not for each page
+const REPEAT: Duration = Duration::from_secs(1);
 const BACKOFF_MIN: Duration = Duration::from_secs(1);
 const BACKOFF_MAX: Duration = Duration::from_secs(30);
 
@@ -103,8 +105,8 @@ pub struct ComputeError {
     pub page: Option<String>,
     /// the job's index in the build's module (`fn` in the manifest); None for a worker's own failure
     pub job: Option<u32>,
-    /// why: the helper's error, `no result`, `over 2097152 bytes`, `time limit (50 ms)`, `no worker is running`,
-    /// or the worker's (`cannot start \`node\`: …`, `exited (…)`, `killed: no answer for 1 s`)
+    /// why: the helper's error, `no result`, `over 2097152 bytes`, `time limit (50 ms)`, `no worker is running`
+    /// and `32 requests are waiting on every worker` (these two once a second at most), or the worker's (`cannot start \`node\`: …`, `exited (…)`, `killed: no answer for 1 s`)
     pub reason: String,
 }
 
@@ -229,6 +231,8 @@ pub(crate) struct Pool {
     timeout: Duration,
     started: AtomicBool,
     next_id: AtomicU32,
+    /// when a job the workers could not take was last reported
+    refused: Mutex<Option<Instant>>,
     /// dropped with the pool: the supervisors then stop their workers
     _stop: watch::Sender<()>,
     stopped: watch::Receiver<()>,
@@ -264,6 +268,7 @@ impl Pool {
             timeout: c.timeout,
             started: AtomicBool::new(false),
             next_id: AtomicU32::new(0),
+            refused: Mutex::new(None),
             _stop: stop,
             stopped,
         })
@@ -282,6 +287,7 @@ impl Pool {
     }
 
     /// A job's result for a page, `<` escaped, within `max_bytes`; None (and the hook called) when there is none.
+    /// A job no worker could take (none running, all full) calls the hook once a second at most.
     pub async fn run(&self, page: &str, job: u32, inputs: Vec<Bytes>, deadline: Instant, max_bytes: usize) -> Option<Bytes> {
         let fail = |reason: String| {
             self.cfg.report(Some(page), Some(job), reason);
@@ -295,11 +301,20 @@ impl Pool {
         }
         let frame = frame(self.next_id.fetch_add(1, Ordering::Relaxed), job, &key.inputs);
         let key = self.cfg.cache.is_some().then(|| Arc::new(key));
+        let now = Instant::now();
         let rx = match self.submit(frame, key) {
             Ok(rx) => rx,
-            Err(reason) => return fail(reason),
+            Err(reason) => {
+                // the workers' state, not this job's: under load every page would say the same
+                let mut last = self.refused.lock().unwrap();
+                if last.is_some_and(|t| now < t + REPEAT) {
+                    return None;
+                }
+                *last = Some(now);
+                drop(last);
+                return fail(reason);
+            }
         };
-        let now = Instant::now();
         let until = deadline.min(now + self.timeout);
         match timeout_at(until, rx).await {
             // escaped by the reader, as the cache keeps it

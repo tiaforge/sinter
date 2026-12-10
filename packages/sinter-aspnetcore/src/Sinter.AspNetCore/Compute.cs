@@ -50,6 +50,7 @@ internal sealed class ComputePool : IDisposable
     private readonly CancellationTokenSource _stop = new();
     private Timer? _watch;
     private int _started;
+    private long _refused;
 
     public ComputePool(SinterCompute o, string dir, string worker, int maxBytes, Action<SinterComputeFailure> fail)
     {
@@ -108,6 +109,18 @@ internal sealed class ComputePool : IDisposable
 
     internal void Fail(string? page, int fn, string reason) => _fail(new SinterComputeFailure(page, fn, reason));
 
+    /// <summary>
+    /// A call no worker could take (none running, all full): the workers' state, not the call's, and under load
+    /// every page would say the same, so it is reported once a second at most.
+    /// </summary>
+    private void Refused(string page, int fn, string reason)
+    {
+        var now = Environment.TickCount64;
+        var last = Interlocked.Read(ref _refused);
+        if (last != 0 && now - last < 1000) return;
+        if (Interlocked.CompareExchange(ref _refused, now == 0 ? 1 : now, last) == last) Fail(page, fn, reason);
+    }
+
     internal void Cache(ComputeCall c, byte[] result)
     {
         if (_cache is not null && !c.Pooled && result.Length <= _maxBytes) _cache.Add(c.Frame, 8, c.Length - 8, result);
@@ -151,7 +164,7 @@ internal sealed class ComputePool : IDisposable
             var run = Least();
             if (run is null)
             {
-                Fail(page, job.Fn, "no worker is running");
+                Refused(page, job.Fn, "no worker is running");
                 return Fill.Browser;
             }
             ComputeCall call;
@@ -166,7 +179,7 @@ internal sealed class ComputePool : IDisposable
             if (!run.TryPost(call))
             {
                 if (call.Pooled) ArrayPool<byte>.Shared.Return(call.Frame);
-                Fail(page, job.Fn, $"{MaxWaiting} requests are waiting for each worker");
+                Refused(page, job.Fn, $"{MaxWaiting} requests are waiting for each worker");
                 return Fill.Browser;
             }
             ComputeAnswer a;

@@ -299,6 +299,14 @@ the server layer runs once it has the article's data. With the result in the pag
 let with it and the page module takes it over; the parser leaves the early file, and the call parses nothing in the
 browser.
 
+On RealWorld's article page, against the parser in the early file (the first row of [sinter-markdown's
+table](../packages/sinter-markdown/docs/markdown.md#three-places-one-function)): the page's early script went from
+26.8 kB to 4.7 kB gzip, the script that runs before the first paint from 54 ms to 31 ms on a CPU slowed 4×, and the
+first paint, with the article in it both times, came 24 ms sooner (167 to 143 ms), and 300 ms sooner on a slow
+connection (1,007 to 706 ms; 150 ms per request, 1.6 Mbit/s; Chromium, `@tiaforge-ui/sinter/server` on Node,
+2026-12-10). With the package lazy and no result in the page, the first paint is as early but the article follows
+later (at 325 ms, and at 1,423 ms on the slow connection).
+
 An empty placeholder is not a failure. A server without compute, a job that ran out of time, or arguments that have
 changed since leave the page as it is without `compute`: what reads the let is not in the first frame, and the
 page module computes it once the package has loaded. Which calls qualify, and the contract for a server layer: [compute.md](compute.md).

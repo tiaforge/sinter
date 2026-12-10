@@ -156,3 +156,10 @@ test('the real md.parse (sinter-markdown): the module\'s result is the helper\'s
     }
   } finally { rmSync(app, { recursive: true, force: true }); }
 }, 120_000);
+
+// the Rust and .NET layers test against a copy of the worker: the copies are the build's own text
+test('the server layers\' worker fixtures are the worker the build writes', () => {
+  for (const copy of ['packages/sinter-axum/tests/fixtures/sinter-compute-worker.mjs', 'packages/sinter-aspnetcore/test/Sinter.AspNetCore.Tests/compute/sinter-compute-worker.mjs']) {
+    expect(readFileSync(resolve(__dirname, '../..', copy), 'utf8'), copy).toBe(COMPUTE_WORKER);
+  }
+});

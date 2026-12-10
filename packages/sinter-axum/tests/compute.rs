@@ -343,7 +343,8 @@ async fn many_jobs_at_once_go_to_the_worker_with_the_fewest_waiting() {
     .await;
     let filled = pages.iter().filter(|h| pid(h).is_some()).count();
     let full = seen.lock().unwrap().iter().filter(|s| s.2 == "32 requests are waiting on every worker").count();
-    assert!(full >= 1 && filled + full == 40, "{filled} filled, {full} refused: {:?}", seen.lock().unwrap());
+    // reported once a second at most, not for each of them
+    assert!(full == 1 && (32..40).contains(&filled), "{filled} filled, {full} reported: {:?}", seen.lock().unwrap());
 }
 
 #[cfg(target_os = "linux")]

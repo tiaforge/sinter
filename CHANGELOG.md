@@ -6,7 +6,13 @@ Attribute names, function names and diagnostic codes are public API. Before
 How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 - Put it under `## Unreleased`, in one of these subsections, in this order: `### Breaking`, `### Added`,
-  `### Changed`, `### Fixed`, `### Performance`. Leave out the ones a release does not need.
+  `### Changed`, `### Fixed`, `### Fixed
+
+- A component with an [early renderer](docs/components.md#early-renderers) and a script that loads with a lazy
+  package kept its early-rendered content when its props changed before the script arrived. Its script now builds
+  from the props it has.
+
+### Performance`. Leave out the ones a release does not need.
 - One bullet per change, for someone upgrading: a sentence or two on what changed and what to do, with the
   option, attribute, default or diagnostic code it concerns, and a link to the doc that has the details.
 - A Breaking bullet says how to migrate (`npx sinter migrate --write` where it writes the change).
@@ -14,6 +20,19 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   change is a Performance bullet with its headline number.
 
 ## Unreleased
+
+### Added
+
+- `sinter({ compute: ['md.parse'] })`, with `embed: true`: a server layer runs the listed helpers and writes their
+  results into the page. A `data-sn-let` or a prop that calls a helper of a [lazy package](docs/lazy.md#helpers-that-wait)
+  waits for the package, so it was never in the first frame; when the call's arguments are embedded data and
+  constants, the build now gives it a placeholder of its own, and with the result in the page the early script paints
+  the let and nothing loads or parses for it. Without a result (no server layer, no worker, a time limit, data that
+  has changed since) the let waits as before. `@tiaforge-ui/sinter/server` runs the helpers itself; `sinter-axum`
+  (cargo feature `compute`, `.compute(Compute::new())`) and `Sinter.AspNetCore` (`o.Compute = new SinterCompute()`)
+  run them in worker processes of Node or Bun, which the server's image then needs. A listed helper that is not in a
+  lazy module, or not pure, is `SN351`
+  ([first paint](docs/first-paint.md#helpers-the-server-runs), [the contract for a server layer](docs/compute.md)).
 
 ### Changed
 

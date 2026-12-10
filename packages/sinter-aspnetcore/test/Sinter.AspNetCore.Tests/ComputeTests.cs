@@ -159,7 +159,7 @@ public sealed class ComputeTests
         Assert.Equal("", Slot(html, 3));
         Assert.EndsWith("</head><body></body></html>", html);
         Assert.Contains(failures, f => f.Page is null && f.Reason.Contains("`sinter-no-such-runtime` could not be started"));
-        Assert.Contains(new SinterComputeFailure("one.html", 0, "no worker is running"), failures);
+        Assert.Contains(failures, f => f.Page == "one.html" && f.Reason == "no worker is running");
         // and without a hook: a warning in the log, no exception out of the middleware
         await using var b = await App(Api.Minimal, o => { Configure(o, ComputeBuild()); o.Compute!.Command = ["sinter-no-such-runtime"]; o.Stream = false; });
         Assert.Equal(HttpStatusCode.OK, (await Send(b, Get("/one"))).Status);
@@ -191,7 +191,7 @@ public sealed class ComputeTests
         Assert.Equal(want, Slot(html, 2));
         Assert.Equal(E("""{"k":"k0","v":{"title":"‹I>HI","n":2}}"""), Slot(html, 3));
         Assert.Equal("", Slot(await Html(a, "/one?t=new"), 2));
-        Assert.Contains(new SinterComputeFailure("one.html", 0, "no worker is running"), failures);
+        Assert.Contains(failures, f => f.Page == "one.html" && f.Reason == "no worker is running");
     }
 
     [Fact]
