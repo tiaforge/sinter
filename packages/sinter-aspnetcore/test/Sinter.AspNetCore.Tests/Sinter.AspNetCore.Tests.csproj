@@ -17,6 +17,11 @@
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
     <PackageReference Include="Microsoft.AspNetCore.TestHost" Version="10.0.0" />
   </ItemGroup>
+  <!-- the worker the build emits (byte for byte) and a stand-in for the build's compute module: job 0 answers, 1 throws,
+       2 has no result, 3 never returns -->
+  <ItemGroup>
+    <None Include="compute/*.mjs" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Sinter.AspNetCore/Sinter.AspNetCore.csproj" />
     <ProjectReference Include="../../src/Sinter.AspNetCore.Generator/Sinter.AspNetCore.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="true" />

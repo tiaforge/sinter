@@ -177,6 +177,11 @@ internal sealed class ComputePool : IDisposable
                 Fail(page, job.Fn, $"time limit ({_timeout.TotalMilliseconds} ms)");
                 return Fill.Browser;
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                call.Abandoned = true;
+                return Fill.Browser;
+            }
             if (a.Result is not { } r)
             {
                 Fail(page, job.Fn, a.Reason ?? "no result");
@@ -232,7 +237,7 @@ internal sealed class WorkerRun
     private readonly Process _p;
     private readonly Stream _in;
     private readonly Stream _out;
-    private readonly Channel<ComputeCall> _queue = Channel.CreateUnbounded<ComputeCall>(new UnboundedChannelOptions { SingleReader = true });
+    private readonly Channel<ComputeCall> _queue = Channel.CreateUnbounded<ComputeCall>();
     private readonly Queue<ComputeCall> _pending = new();
     private int _waiting;
     private long _lastAnswer;
@@ -323,10 +328,10 @@ internal sealed class WorkerRun
                 else if (c.Pooled) ArrayPool<byte>.Shared.Return(c.Frame);
             }
         }
-        catch (Exception)
+        catch (Exception e)
         {
             // its input is closed: it has ended, or is about to
-            Kill(null);
+            Kill($"its input: {e.Message}");
         }
         Drain("the worker ended");
     }

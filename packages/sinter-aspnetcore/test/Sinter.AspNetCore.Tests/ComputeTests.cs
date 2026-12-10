@@ -1,0 +1,305 @@
+// Helpers the server runs (`sinter({ compute })`): real worker processes of `node`, over the canonical worker
+// (compute/sinter-compute-worker.mjs, byte for byte what the build emits) and a stand-in for the build's module
+// (compute/sinter-compute.mjs: job 0 answers, 1 throws, 2 has no result, 3 never returns).
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Net;
+using System.Text;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+using static Sinter.AspNetCore.Tests.Harness;
+
+namespace Sinter.AspNetCore.Tests;
+
+/// <summary>A test that runs `node`: skipped, with the reason, where it is not on PATH.</summary>
+public sealed class NodeFactAttribute : FactAttribute
+{
+    public NodeFactAttribute()
+    {
+        if (!Node.Found) Skip = "`node` is not on PATH: the compute tests run the worker in it";
+    }
+}
+
+public sealed class NodeTheoryAttribute : TheoryAttribute
+{
+    public NodeTheoryAttribute()
+    {
+        if (!Node.Found) Skip = "`node` is not on PATH: the compute tests run the worker in it";
+    }
+}
+
+internal static class Node
+{
+    public static readonly bool Found = (Environment.GetEnvironmentVariable("PATH") ?? "")
+        .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+        .Any(d => File.Exists(Path.Combine(d, "node")) || File.Exists(Path.Combine(d, "node.exe")));
+}
+
+public sealed class ComputeTests
+{
+    private static string E(string s) => s.Replace("‹", "\\u003c");
+
+    private const string Files = """ "compute": { "module": "sinter-compute.mjs", "worker": "sinter-compute-worker.mjs" }, """;
+
+    /// <summary>
+    /// `/one`: `a` and `b` from resolvers, `c` left to the browser; job 0 over `a` (id 2), over `a` and `b` (id 3), over
+    /// `c` (id 4). `/fail`: job 1 (throws, id 1) and job 2 (no result, id 2). `/spin`: job 3 (never returns, id 1).
+    /// </summary>
+    private static string ComputeBuild(bool files = true, bool compute = true)
+    {
+        var dir = Build("compute", $$"""
+            { "version": 2, {{(compute ? Files : "")}} "pages": [
+              { "file": "one.html", "paths": ["/one"], "data": [
+                { "id": 0, "resource": "a", "src": null }, { "id": 1, "resource": "b", "src": null }, { "id": 5, "resource": "c", "src": null } ],
+                "compute": [ { "id": 2, "fn": 0, "needs": ["a"] }, { "id": 3, "fn": 0, "needs": ["a", "b"] }, { "id": 4, "fn": 0, "needs": ["c"] } ] },
+              { "file": "fail.html", "paths": ["/fail"], "data": [ { "id": 0, "resource": "a", "src": null } ],
+                "compute": [ { "id": 1, "fn": 1, "needs": ["a"] }, { "id": 2, "fn": 2, "needs": ["a"] } ] },
+              { "file": "spin.html", "paths": ["/spin"], "data": [ { "id": 0, "resource": "a", "src": null } ],
+                "compute": [ { "id": 1, "fn": 3, "needs": ["a"] } ] } ] }
+            """,
+            ("one.html", Head + """<script type="application/json" data-sn="0"></script><script type="application/json" data-sn="1"></script><script type="application/json" data-sn="5"></script><script type="application/json" data-sn="2"></script><script type="application/json" data-sn="3"></script><script type="application/json" data-sn="4"></script></head><body></body></html>"""),
+            ("fail.html", Head + """<script type="application/json" data-sn="0"></script><script type="application/json" data-sn="1"></script><script type="application/json" data-sn="2"></script></head><body></body></html>"""),
+            ("spin.html", Head + """<script type="application/json" data-sn="0"></script><script type="application/json" data-sn="1"></script></head><body></body></html>"""));
+        if (files)
+            foreach (var f in new[] { "sinter-compute.mjs", "sinter-compute-worker.mjs" })
+                File.Copy(Path.Combine(AppContext.BaseDirectory, "compute", f), Path.Combine(dir, f));
+        return dir;
+    }
+
+    /// <summary>The options of a build with jobs: `a`'s title from `?t=` (default `<i>hi`), `b` an object, `c` the browser's.</summary>
+    private static void Configure(SinterOptions o, string dir, ConcurrentQueue<SinterComputeFailure>? failures = null, int workers = 1, int timeoutMs = 3000)
+    {
+        o.Dir = dir;
+        o.Timeout = TimeSpan.FromSeconds(5);
+        o.Compute = new SinterCompute { Workers = workers, Timeout = TimeSpan.FromMilliseconds(timeoutMs) };
+        if (failures is not null) o.OnComputeError = failures.Enqueue;
+        o.Resolve("a", r => ValueTask.FromResult(PlaceholderData.From($$"""{"title":"{{r.Param("t") ?? "<i>hi"}}"}""")));
+        o.Resolve("b", _ => ValueTask.FromResult(PlaceholderData.From("""{"x":1}""")));
+        o.Skip("c");
+    }
+
+    private static string Slot(string html, int id) =>
+        html.Split($"<script type=\"application/json\" data-sn=\"{id}\">")[1].Split("</script>")[0];
+
+    private static SinterEngine Engine(Microsoft.AspNetCore.Builder.WebApplication a) => a.Services.GetRequiredService<SinterEngine>();
+
+    [NodeTheory, InlineData(true), InlineData(false)]
+    public async Task A_job_is_filled_streamed_and_unstreamed(bool stream)
+    {
+        var failures = new ConcurrentQueue<SinterComputeFailure>();
+        await using var a = await App(Api.Minimal, o => { Configure(o, ComputeBuild(), failures); o.Stream = stream; });
+        var (status, res, html) = await Send(a, Get("/one"));
+        Assert.Equal(HttpStatusCode.OK, status);
+        if (!stream) Assert.Equal(Encoding.UTF8.GetByteCount(html), res.Content.Headers.ContentLength);
+        // its result, `<` escaped as data is
+        Assert.Equal(E("""{"k":"k0","v":{"title":"‹I>HI","n":1}}"""), Slot(html, 2));
+        // two needs, in order: the worker got `[a,b]`
+        Assert.Equal(E("""{"k":"k0","v":{"title":"‹I>HI","n":2}}"""), Slot(html, 3));
+        // a need left to the browser: the job does not run, and that is no failure
+        Assert.Equal("", Slot(html, 4));
+        Assert.Equal(E("""{"title":"‹i>hi"}"""), Slot(html, 0));
+        Assert.EndsWith("</head><body></body></html>", html);
+        Assert.Empty(failures);
+    }
+
+    [NodeFact]
+    public async Task A_job_that_throws_or_has_no_result_leaves_its_placeholder_empty_and_calls_the_hook()
+    {
+        var failures = new ConcurrentQueue<SinterComputeFailure>();
+        await using var a = await App(Api.Minimal, o => Configure(o, ComputeBuild(), failures));
+        var (status, _, html) = await Send(a, Get("/fail"));
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal("", Slot(html, 1));
+        Assert.Equal("", Slot(html, 2));
+        Assert.EndsWith("</head><body></body></html>", html);
+        Assert.Equal([new("fail.html", 1, "boom"), new("fail.html", 2, "no result")], failures.OrderBy(f => f.Fn));
+    }
+
+    [NodeFact]
+    public async Task A_job_past_its_time_limit_does_not_hold_the_page_and_its_stuck_worker_is_replaced()
+    {
+        var failures = new ConcurrentQueue<SinterComputeFailure>();
+        await using var a = await App(Api.Minimal, o => Configure(o, ComputeBuild(), failures, timeoutMs: 200));
+        // the worker is up (its first answer can wait for the runtime's start)
+        var up = Stopwatch.StartNew();
+        while (Slot(await Html(a, "/one"), 2) is "" && up.Elapsed < TimeSpan.FromSeconds(15)) await Task.Delay(50);
+        Assert.Equal(E("""{"k":"k0","v":{"title":"‹I>HI","n":1}}"""), Slot(await Html(a, "/one"), 2));
+        failures.Clear();
+        var first = Assert.Single(Engine(a).Compute!.Pids);
+        var t = Stopwatch.StartNew();
+        var html = await Html(a, "/spin");
+        Assert.InRange(t.ElapsedMilliseconds, 150, 900);
+        Assert.Equal("", Slot(html, 1));
+        Assert.EndsWith("</head><body></body></html>", html);
+        Assert.Contains(new SinterComputeFailure("spin.html", 3, "time limit (200 ms)"), failures);
+        // killed once it has not answered for 1 s, and started again: a later job is answered by the new one
+        string? filled = null;
+        while (t.Elapsed < TimeSpan.FromSeconds(15) && filled is not { Length: > 0 })
+        {
+            await Task.Delay(100);
+            if (Engine(a).Compute!.Pids is [var p] && p != first) filled = Slot(await Html(a, "/one?t=again"), 2);
+        }
+        Assert.Equal("""{"k":"k0","v":{"title":"AGAIN","n":1}}""", filled);
+        Assert.Contains(failures, f => f.Page is null && f.Fn == -1 && f.Reason.Contains("did not answer a request for 1 s: killed"));
+        Assert.True(Gone(first));
+    }
+
+    [Fact]
+    public async Task A_runtime_that_does_not_exist_leaves_the_pages_as_they_are()
+    {
+        var failures = new ConcurrentQueue<SinterComputeFailure>();
+        await using var a = await App(Api.Minimal, o =>
+        {
+            Configure(o, ComputeBuild(), failures);
+            o.Compute!.Command = ["sinter-no-such-runtime"];
+        });
+        var (status, _, html) = await Send(a, Get("/one"));
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal("", Slot(html, 2));
+        Assert.Equal("", Slot(html, 3));
+        Assert.EndsWith("</head><body></body></html>", html);
+        Assert.Contains(failures, f => f.Page is null && f.Reason.Contains("`sinter-no-such-runtime` could not be started"));
+        Assert.Contains(new SinterComputeFailure("one.html", 0, "no worker is running"), failures);
+        // and without a hook: a warning in the log, no exception out of the middleware
+        await using var b = await App(Api.Minimal, o => { Configure(o, ComputeBuild()); o.Compute!.Command = ["sinter-no-such-runtime"]; o.Stream = false; });
+        Assert.Equal(HttpStatusCode.OK, (await Send(b, Get("/one"))).Status);
+    }
+
+    [Fact]
+    public async Task Compute_on_for_a_build_without_its_files_is_a_startup_error()
+    {
+        var dir = ComputeBuild(files: false);
+        var err = (await Assert.ThrowsAsync<SinterException>(() => App(Api.Minimal, o => Configure(o, dir)))).Message;
+        Assert.Contains($"{Path.Combine(dir, "sinter-compute.mjs")}: not found", err);
+        Assert.Contains($"{Path.Combine(dir, "sinter-compute-worker.mjs")}: not found", err);
+        // off, it is the build it always was
+        await using var off = await App(Api.Minimal, o => { Configure(o, dir); o.Compute = null; });
+        Assert.Equal(HttpStatusCode.OK, (await Send(off, Get("/one"))).Status);
+    }
+
+    [NodeFact]
+    public async Task A_repeated_input_asks_no_worker()
+    {
+        var failures = new ConcurrentQueue<SinterComputeFailure>();
+        await using var a = await App(Api.Minimal, o => Configure(o, ComputeBuild(), failures));
+        var want = E("""{"k":"k0","v":{"title":"‹I>HI","n":1}}""");
+        Assert.Equal(want, Slot(await Html(a, "/one"), 2));
+        // no worker now: the same input is still answered, from the cache; another is not
+        foreach (var pid in Engine(a).Compute!.Pids) Process.GetProcessById(pid).Kill();
+        while (Engine(a).Compute!.Pids.Length > 0) await Task.Delay(20);
+        var html = await Html(a, "/one");
+        Assert.Equal(want, Slot(html, 2));
+        Assert.Equal(E("""{"k":"k0","v":{"title":"‹I>HI","n":2}}"""), Slot(html, 3));
+        Assert.Equal("", Slot(await Html(a, "/one?t=new"), 2));
+        Assert.Contains(new SinterComputeFailure("one.html", 0, "no worker is running"), failures);
+    }
+
+    [Fact]
+    public void The_cache_evicts_the_least_recently_used_within_its_bytes()
+    {
+        var c = new ComputeCache(100);
+        byte[] K(string s) => Encoding.UTF8.GetBytes("xx" + s);
+        var v = new byte[20];
+        c.Add(K("aaaaaaaaaaaaaaaaaaaa"), 2, 20, v); // 40 bytes
+        c.Add(K("bbbbbbbbbbbbbbbbbbbb"), 2, 20, v); // 80
+        // a lookup by the same bytes elsewhere: `a` is now the most recent
+        Assert.True(c.TryGet(Encoding.UTF8.GetBytes("aaaaaaaaaaaaaaaaaaaa"), 0, 20, out var got));
+        Assert.Same(v, got);
+        c.Add(K("cccccccccccccccccccc"), 2, 20, v); // 120: `b` goes
+        Assert.False(c.TryGet(K("bbbbbbbbbbbbbbbbbbbb"), 2, 20, out _));
+        Assert.True(c.TryGet(K("aaaaaaaaaaaaaaaaaaaa"), 2, 20, out _));
+        Assert.True(c.TryGet(K("cccccccccccccccccccc"), 2, 20, out _));
+        Assert.Equal((2, 80L), (c.Count, c.Size));
+        // larger than the whole cache: not kept
+        c.Add(new byte[90], 0, 90, new byte[20]);
+        Assert.Equal((2, 80L), (c.Count, c.Size));
+        Assert.False(c.TryGet(K("aaaaaaaaaaaaaaaaaaab"), 2, 20, out _));
+    }
+
+    [NodeFact]
+    public async Task Many_jobs_at_once_across_two_workers()
+    {
+        var failures = new ConcurrentQueue<SinterComputeFailure>();
+        await using var a = await App(Api.Minimal, o => { Configure(o, ComputeBuild(), failures, workers: 2, timeoutMs: 5000); o.Compute!.CacheBytes = 0; });
+        Assert.Equal(2, Engine(a).Compute!.Pids.Distinct().Count());
+        var pages = await Task.WhenAll(Enumerable.Range(0, 24).Select(i => Html(a, $"/one?t=p{i}")));
+        for (var i = 0; i < pages.Length; i++)
+        {
+            Assert.Equal($$$"""{"k":"k0","v":{"title":"P{{{i}}}","n":1}}""", Slot(pages[i], 2));
+            Assert.Equal($$$"""{"k":"k0","v":{"title":"P{{{i}}}","n":2}}""", Slot(pages[i], 3));
+        }
+        Assert.Empty(failures);
+    }
+
+    [NodeFact]
+    public async Task Stopping_the_app_ends_the_workers()
+    {
+        var a = await App(Api.Minimal, o => Configure(o, ComputeBuild(), workers: 2));
+        var pids = Engine(a).Compute!.Pids;
+        Assert.Equal(2, pids.Length);
+        Assert.All(pids, p => Assert.False(Gone(p)));
+        await a.StopAsync();
+        Assert.All(pids, p => Assert.True(Gone(p)));
+        await a.DisposeAsync();
+    }
+
+    private static bool Gone(int pid)
+    {
+        try
+        {
+            using var p = Process.GetProcessById(pid);
+            return p.HasExited || p.WaitForExit(2000);
+        }
+        catch (ArgumentException) { return true; }
+    }
+
+    [Fact]
+    public async Task Compute_on_with_a_build_without_compute_changes_nothing()
+    {
+        await using var a = await App(Api.Minimal, o => { o.Dir = AppBuild(); o.Skip("feed"); o.Compute = new SinterCompute(); });
+        Assert.Null(Engine(a).Compute);
+        Assert.Contains("""<script type="application/json" data-sn="4">{"tags":["a"]}</script>""", await Html(a, "/"));
+    }
+
+    [Fact]
+    public async Task Compute_off_serves_a_build_with_jobs_as_one_without()
+    {
+        var failures = new ConcurrentQueue<SinterComputeFailure>();
+        await using var a = await App(Api.Minimal, o => { Configure(o, ComputeBuild(), failures); o.Compute = null; });
+        Assert.Null(Engine(a).Compute);
+        var html = await Html(a, "/one");
+        Assert.Equal(E("""{"title":"‹i>hi"}"""), Slot(html, 0));
+        foreach (var id in new[] { 2, 3, 4 }) Assert.Equal("", Slot(html, id));
+        Assert.Equal("", Slot(await Html(a, "/spin"), 1));
+        Assert.Empty(failures);
+        // the server's files are not served
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(a, Get("/sinter-compute.mjs"))).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(a, Get("/sinter-compute-worker.mjs"))).Status);
+    }
+
+    [Fact]
+    public async Task A_job_needing_a_resource_the_page_has_not_is_a_build_mismatch()
+    {
+        var dir = Build("compute-stale", "{ \"version\": 2, " + Files + """
+             "pages": [ { "file": "index.html", "paths": ["/"], "data": [ { "id": 0, "resource": "a", "src": null } ],
+              "compute": [ { "id": 1, "fn": 0, "needs": ["z"] } ] } ] }
+            """, ("index.html", """<head><script type="application/json" data-sn="0"></script><script type="application/json" data-sn="1"></script></head>"""));
+        foreach (var f in new[] { "sinter-compute.mjs", "sinter-compute-worker.mjs" }) File.WriteAllText(Path.Combine(dir, f), "");
+        var err = (await Assert.ThrowsAsync<SinterException>(() => App(Api.Minimal, o => { o.Dir = dir; o.Skip("a"); o.Compute = new SinterCompute(); }))).Message;
+        Assert.Contains("compute job 0 (data-sn=\"1\") reads `z`", err);
+    }
+
+    [Fact]
+    public void The_manifest_reads_the_jobs()
+    {
+        var m = Manifest.ManifestReader.Parse("{ \"version\": 2, " + Files + """
+             "pages": [ { "file": "a.html", "paths": ["/a"], "data": [ { "id": 3, "resource": "article", "src": null } ],
+              "compute": [ { "id": 4, "fn": 0, "needs": ["article"] } ] }, { "file": "b.html", "paths": ["/b"], "data": [] } ] }
+            """);
+        Assert.Equal(("sinter-compute.mjs", "sinter-compute-worker.mjs"), (m.Compute!.Module, m.Compute.Worker));
+        var j = Assert.Single(m.Pages[0].Compute);
+        Assert.Equal((4, 0, "article"), (j.Id, j.Fn, Assert.Single(j.Needs)));
+        Assert.Empty(m.Pages[1].Compute);
+        Assert.Null(Manifest.ManifestReader.Parse("""{ "version": 2, "pages": [] }""").Compute);
+    }
+}

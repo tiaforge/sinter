@@ -147,6 +147,30 @@ Which case are you in?
 
 Pages are sent with `Cache-Control: private, no-cache`, so a shared cache never gives one user's page to another.
 
+## Helpers the server runs
+
+A helper of a lazy package (a markdown parser, say) normally runs in the browser once its module has loaded, so a value that calls it isn't in the first frame. With `sinter({ compute: ['md.parse'] })`, the build gives each such call whose arguments are only the page's data an empty placeholder of its own, and writes `sinter-compute.mjs` and `sinter-compute-worker.mjs` next to the pages ([how it works](https://github.com/tiaforge/sinter/blob/main/docs/first-paint.md#helpers-the-server-runs), [the full story](https://github.com/tiaforge/sinter/blob/main/docs/compute.md)). Turn it on, and the middleware runs those calls in worker processes and writes their results into the page:
+
+```csharp
+builder.Services.AddSinter(Web.Build, o => o.Compute = new SinterCompute());              // node
+builder.Services.AddSinter(Web.Build, o => o.Compute = new SinterCompute { Command = ["bun"], Workers = 2 });
+```
+
+- **The image needs a JavaScript runtime:** Node (the default command, `node`) or Bun, on `PATH`. A worker is `<Command…> <dir>/sinter-compute-worker.mjs`, run in the build's directory with only `PATH` in its environment (and `SystemRoot` on Windows); its stderr is the app's.
+- **The workers start with the app** (in `UseSinter()`) and are stopped, their process trees killed, when it stops. Turning compute on for a build whose manifest names a compute module that isn't there is a startup error. A worker that can't be started, or ends, is started again after 1 s, then 2 s, … at most 30 s (back to 1 s once one has answered).
+- **A call runs once the page's data it reads is in,** on the worker with the fewest requests waiting (at most 32 wait on each). A page waits `Timeout` for it; a worker that hasn't answered a request for 1 s is killed and started again.
+- **Results are cached** by their exact input (the call and the bytes of the data it reads), least recently used first out, up to `CacheBytes` of inputs and results together: the same input asks no worker.
+- **An empty placeholder is not a failure.** A call never fails a page: without a result (the helper threw or had none, the time limit, no worker), its placeholder stays empty, the page is sent as it would be, and the browser runs the call itself. `o.OnComputeError` is told why (by default, a warning in the log). A call whose data is left to the browser simply doesn't run, and isn't reported.
+
+Without `o.Compute` (the default), a build with such calls is served as one without: their placeholders stay empty. `sinter-compute.mjs` and `sinter-compute-worker.mjs` are never served (404), as for `sinter-embed.json`.
+
+| `SinterCompute` | Default |
+| --- | --- |
+| `Command`: the runtime's command line; the worker's path is added | `["node"]` |
+| `Workers`: worker processes | 1 |
+| `Timeout`: how long a page waits for one call | 50 ms |
+| `CacheBytes`: the results cache's size, inputs and results (0: none) | 8 MiB |
+
 ## Options
 
 | Option | Default |
@@ -162,6 +186,8 @@ Pages are sent with `Cache-Control: private, no-cache`, so a shared cache never 
 | `o.InProcess = false`: no in-process calls (with `Upstream` for same-origin paths) | in-process |
 | `o.HttpClient`: the client for `Upstream` and allowed origins | one of its own |
 | `o.ConfigureApi(…)`: middleware for in-process calls, before the endpoint | none |
+| `o.Compute`: run the build's helper calls in worker processes ([Helpers the server runs](#helpers-the-server-runs)) | off |
+| `o.OnComputeError`: told when a call has no result, or a worker fails (`SinterComputeFailure`: page, call, reason) | a warning in the log |
 
 ## What the middleware does
 
@@ -173,13 +199,13 @@ Pages are sent with `Cache-Control: private, no-cache`, so a shared cache never 
 - **When a placeholder's data can't be fetched** (the API errors or can't be reached, a non-2xx or non-JSON response, one over `MaxBytes`, the time limit, a resolver that throws), the page is not sent: the middleware ends the response there with the error text in the page's body, marked so the page's scripts don't start, and with `o.ErrorRedirect` sends the browser to your error page. It logs a warning with the page, the resource and why. A 404 from the API counts too, so a missing article shows the error text, not the page's own not-found state. A resolver that ignores its `CancellationToken` doesn't hold the page past the time limit.
 - **The site's URLs:** it follows the same rules as the build's `_redirects`, which it reads from the manifest: a permanent redirect from a page's old file URL (`/about.html` to `/about/`, with the query); a path a page declares in `data-sn-path` (`/article/hello`) answered from that page's file, with its data written in, or passed on as that file to the next middleware (the static files); and, on a site with languages, a `302` from an unprefixed URL to the visitor's language (the `locale` cookie, else `Accept-Language`, else the base). So the app needs no routes of its own for its pages ([page URLs](../../docs/static-pages.md#page-urls)).
 - **No data is not a failure:** a resolver's `null`, a skip, or a `when` that doesn't hold leaves the placeholder empty, and the browser requests that data itself.
-- **What it never does:** fetch a URL whose host comes from the page's URL, or serve `sinter-embed.json` (it answers 404).
+- **What it never does:** fetch a URL whose host comes from the page's URL, or serve `sinter-embed.json`, `sinter-compute.mjs` or `sinter-compute-worker.mjs` (it answers 404).
 
 Put `UseSinter()` before the static files. It can come before or after `UseRouting()`, `UseAuthentication()` and `UseAuthorization()`: its in-process calls have routing and authentication of their own. With endpoint-based static files (`MapStaticAssets`), call `UseRouting()` after `UseSinter()`, so that a rewritten path is routed to its file.
 
 ## NativeAOT
 
-The package is trimming- and AOT-safe (`IsAotCompatible`). Nothing in it uses reflection: the manifest is generated code or read with `JsonDocument`, resolvers are bound by the generator, and values are serialized through `JsonTypeInfo`. The repository's CI publishes a NativeAOT app with trim and AOT warnings as errors and checks its pages (`test/AotSmoke`). MVC controllers don't support NativeAOT (an ASP.NET Core limit); the middleware serves them in apps that don't publish with it.
+The package is trimming- and AOT-safe (`IsAotCompatible`). Nothing in it uses reflection: the manifest is generated code or read with `JsonDocument`, resolvers are bound by the generator, and values are serialized through `JsonTypeInfo`. Compute's workers are plain processes, so a NativeAOT app runs them as any other (the runtime they need is in the image, not in the app). The repository's CI publishes a NativeAOT app with trim and AOT warnings as errors and checks its pages (`test/AotSmoke`). MVC controllers don't support NativeAOT (an ASP.NET Core limit); the middleware serves them in apps that don't publish with it.
 
 ## What the browser receives
 
@@ -215,7 +241,7 @@ With the API in the same app, one core serves 22,562 RealWorld home pages per se
 ## Development
 
 ```sh
-dotnet test                 # net8.0 and net10.0: the middleware (minimal APIs and MVC) and the generator
+dotnet test                 # net8.0 and net10.0: the middleware (minimal APIs and MVC) and the generator; compute's tests run `node` (skipped without it)
 test/AotSmoke/run.sh        # a NativeAOT publish, warnings as errors, and its pages checked
 ```
 
@@ -224,4 +250,5 @@ To run the RealWorld server used in the measurements (frontend built with `SINTE
 ```sh
 dotnet publish -c Release -o out examples/RealWorld
 out/RealWorld ../../examples/realworld/dist 4370 http://localhost:4400
+SINTER_COMPUTE=node out/RealWorld ../../examples/realworld/dist 4370 http://localhost:4400   # with its helper calls run on the server
 ```
