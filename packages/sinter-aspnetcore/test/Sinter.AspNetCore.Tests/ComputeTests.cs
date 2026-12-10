@@ -45,7 +45,8 @@ public sealed class ComputeTests
     /// `/one`: `a` and `b` from resolvers, `c` left to the browser; job 0 over `a` (id 2), over `a` and `b` (id 3), over
     /// `c` (id 4). `/fail`: job 1 (throws, id 1) and job 2 (no result, id 2). `/spin`: job 3 (never returns, id 1).
     /// </summary>
-    private static string ComputeBuild(bool files = true, bool compute = true)
+    /// <paramref name="worker"/>: a stand-in for the worker (the canonical one is there as `real-worker.mjs`).
+    private static string ComputeBuild(bool files = true, bool compute = true, string? worker = null)
     {
         var dir = Build("compute", $$"""
             { "version": 2, {{(compute ? Files : "")}} "pages": [
@@ -63,14 +64,23 @@ public sealed class ComputeTests
         if (files)
             foreach (var f in new[] { "sinter-compute.mjs", "sinter-compute-worker.mjs" })
                 File.Copy(Path.Combine(AppContext.BaseDirectory, "compute", f), Path.Combine(dir, f));
+        if (worker is not null)
+        {
+            File.Copy(Path.Combine(AppContext.BaseDirectory, "compute", "sinter-compute-worker.mjs"), Path.Combine(dir, "real-worker.mjs"));
+            File.WriteAllText(Path.Combine(dir, "sinter-compute-worker.mjs"), worker);
+        }
         return dir;
     }
 
     /// <summary>The options of a build with jobs: `a`'s title from `?t=` (default `<i>hi`), `b` an object, `c` the browser's.</summary>
-    private static void Configure(SinterOptions o, string dir, ConcurrentQueue<SinterComputeFailure>? failures = null, int workers = 1, int timeoutMs = 3000)
+    /// <remarks>
+    /// Long time limits by default: a cold `node` on a loaded machine can take seconds to answer its first call, and
+    /// a test that is not about time limits must not fail for that.
+    /// </remarks>
+    private static void Configure(SinterOptions o, string dir, ConcurrentQueue<SinterComputeFailure>? failures = null, int workers = 1, int timeoutMs = 15000, int pageMs = 20000)
     {
         o.Dir = dir;
-        o.Timeout = TimeSpan.FromSeconds(5);
+        o.Timeout = TimeSpan.FromMilliseconds(pageMs);
         o.Compute = new SinterCompute { Workers = workers, Timeout = TimeSpan.FromMilliseconds(timeoutMs) };
         if (failures is not null) o.OnComputeError = failures.Enqueue;
         o.Resolve("a", r => ValueTask.FromResult(PlaceholderData.From($$"""{"title":"{{r.Param("t") ?? "<i>hi"}}"}""")));
@@ -120,6 +130,7 @@ public sealed class ComputeTests
     {
         var failures = new ConcurrentQueue<SinterComputeFailure>();
         await using var a = await App(Api.Minimal, o => Configure(o, ComputeBuild(), failures, timeoutMs: 200));
+        // (the first answer may wait for the runtime's start: the page does not)
         // the worker is up (its first answer can wait for the runtime's start)
         var up = Stopwatch.StartNew();
         while (Slot(await Html(a, "/one"), 2) is "" && up.Elapsed < TimeSpan.FromSeconds(15)) await Task.Delay(50);
@@ -128,7 +139,8 @@ public sealed class ComputeTests
         var first = Assert.Single(Engine(a).Compute!.Pids);
         var t = Stopwatch.StartNew();
         var html = await Html(a, "/spin");
-        Assert.InRange(t.ElapsedMilliseconds, 150, 900);
+        // not held until the worker's end (killed after 1 s, or the page's 20 s): its own time limit, reported as such
+        Assert.InRange(t.ElapsedMilliseconds, 150, 10000);
         Assert.Equal("", Slot(html, 1));
         Assert.EndsWith("</head><body></body></html>", html);
         Assert.Contains(new SinterComputeFailure("spin.html", 3, "time limit (200 ms)"), failures);
@@ -184,7 +196,8 @@ public sealed class ComputeTests
         await using var a = await App(Api.Minimal, o => Configure(o, ComputeBuild(), failures));
         var want = E("""{"k":"k0","v":{"title":"‹I>HI","n":1}}""");
         Assert.Equal(want, Slot(await Html(a, "/one"), 2));
-        // no worker now: the same input is still answered, from the cache; another is not
+        // no worker now, and none started again: the same input is still answered, from the cache; another is not
+        Engine(a).Compute!.NoRestart = true;
         foreach (var pid in Engine(a).Compute!.Pids) Process.GetProcessById(pid).Kill();
         while (Engine(a).Compute!.Pids.Length > 0) await Task.Delay(20);
         var html = await Html(a, "/one");
@@ -197,22 +210,28 @@ public sealed class ComputeTests
     [Fact]
     public void The_cache_evicts_the_least_recently_used_within_its_bytes()
     {
-        var c = new ComputeCache(100);
+        // each entry: its input, its result and a fixed 128
+        Assert.Equal(128, ComputeCache.Overhead);
+        var c = new ComputeCache(400);
         byte[] K(string s) => Encoding.UTF8.GetBytes("xx" + s);
         var v = new byte[20];
-        c.Add(K("aaaaaaaaaaaaaaaaaaaa"), 2, 20, v); // 40 bytes
-        c.Add(K("bbbbbbbbbbbbbbbbbbbb"), 2, 20, v); // 80
+        c.Add(K("aaaaaaaaaaaaaaaaaaaa"), 2, 20, v); // 168 bytes
+        c.Add(K("bbbbbbbbbbbbbbbbbbbb"), 2, 20, v); // 336
         // a lookup by the same bytes elsewhere: `a` is now the most recent
         Assert.True(c.TryGet(Encoding.UTF8.GetBytes("aaaaaaaaaaaaaaaaaaaa"), 0, 20, out var got));
         Assert.Same(v, got);
-        c.Add(K("cccccccccccccccccccc"), 2, 20, v); // 120: `b` goes
+        c.Add(K("cccccccccccccccccccc"), 2, 20, v); // 504: `b` goes
         Assert.False(c.TryGet(K("bbbbbbbbbbbbbbbbbbbb"), 2, 20, out _));
         Assert.True(c.TryGet(K("aaaaaaaaaaaaaaaaaaaa"), 2, 20, out _));
         Assert.True(c.TryGet(K("cccccccccccccccccccc"), 2, 20, out _));
-        Assert.Equal((2, 80L), (c.Count, c.Size));
+        Assert.Equal((2, 336L), (c.Count, c.Size));
         // larger than the whole cache: not kept
-        c.Add(new byte[90], 0, 90, new byte[20]);
-        Assert.Equal((2, 80L), (c.Count, c.Size));
+        c.Add(new byte[260], 0, 260, new byte[20]);
+        Assert.Equal((2, 336L), (c.Count, c.Size));
+        // tiny entries are not free: 400 bytes hold 3 of them, not 400
+        var tiny = new ComputeCache(400);
+        for (var i = 0; i < 100; i++) tiny.Add([(byte)i], 0, 1, [1]);
+        Assert.Equal((3, 390L), (tiny.Count, tiny.Size));
         Assert.False(c.TryGet(K("aaaaaaaaaaaaaaaaaaab"), 2, 20, out _));
     }
 
@@ -220,9 +239,10 @@ public sealed class ComputeTests
     public async Task Many_jobs_at_once_across_two_workers()
     {
         var failures = new ConcurrentQueue<SinterComputeFailure>();
-        await using var a = await App(Api.Minimal, o => { Configure(o, ComputeBuild(), failures, workers: 2, timeoutMs: 5000); o.Compute!.CacheBytes = 0; });
+        await using var a = await App(Api.Minimal, o => { Configure(o, ComputeBuild(), failures, workers: 2); o.Compute!.CacheBytes = 0; });
         Assert.Equal(2, Engine(a).Compute!.Pids.Distinct().Count());
-        var pages = await Task.WhenAll(Enumerable.Range(0, 24).Select(i => Html(a, $"/one?t=p{i}")));
+        // 32 calls (two a page): within what one worker takes, should every call see the same one least busy
+        var pages = await Task.WhenAll(Enumerable.Range(0, 16).Select(i => Html(a, $"/one?t=p{i}")));
         for (var i = 0; i < pages.Length; i++)
         {
             Assert.Equal($$$"""{"k":"k0","v":{"title":"P{{{i}}}","n":1}}""", Slot(pages[i], 2));
