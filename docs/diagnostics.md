@@ -602,6 +602,16 @@ App code calls the built-in messages as `m.key()`, `m` imported from `@tiaforge-
 
 **Fix:** Import `m` from `@tiaforge-ui/sinter/messages` in each module that calls a message, and call each by its name: `m.mail_send()`, a nested id as `m.inbox.title()`. For a message chosen at run time, choose between calls: `kind === 'mail' ? m.nav_mail() : m.nav_calendar()`, or a map of functions, `{ mail: () => m.nav_mail(), calendar: () => m.nav_calendar() }[kind]()`. `getLocale()`, `install()` and the types may be imported too.
 
+## SN351 compute-helper
+
+Error, for example:
+
+> `md.parse` in `sinter({ compute })`: its module does not reach a package of `lazy`, so its calls do not wait and there is nothing for a server to run
+
+`sinter({ compute })` lists helpers a server runs for the page ([compute](compute.md)): the server writes the result of a waiting let's call into the page, so the let has its value before the first paint. Each name must be a helper of the app's helpers module as markup writes it (`md.parse`, `initials`); its declaring module must reach a package of `sinter({ lazy })` (only those calls wait, docs/lazy.md#helpers-that-wait); it must be pure, as a helper that runs at build time is (the reason names what it reaches outside JavaScript's own deterministic globals, where, and through which functions), since the server runs it without the browser; and the build must have `embed: true`, which gives the placeholders the server fills.
+
+**Fix:** Write the name as markup calls it; list the helper's package in `lazy`, or remove the name; keep what reads the clock, the locale or the browser out of the helper; set `embed: true` (a build for a server that fills embedded data), or remove `compute`.
+
 ## SN401 parse-error
 
 Error, for example:

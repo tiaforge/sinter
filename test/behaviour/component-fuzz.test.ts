@@ -4,7 +4,9 @@
 // loops, branches and texts, over one list, and branches over a flag of the page's state (`g`: a branch its initial value
 // closes is not in the early file, docs/first-paint.md): after a state change the page must equal a fresh render of the new
 // state, the build over constants, the early script's first paint taken over by the page module, and the first
-// paint over the list as embedded data (which the early script renders), before and after the takeover.
+// paint over the list as embedded data (which the early script renders), before and after the takeover; and the list
+// as the result of a waiting let over a lazy helper that the server runs (`sinter({ compute })`, docs/compute.md), from
+// the embedded data's text: with the result in the page, painted early and taken over; without, once the module loads.
 import { expect, test } from 'vitest';
 import { render } from '../../src/testing/index.js';
 import { reset as resetCore } from '../core-flags.js';
@@ -132,6 +134,11 @@ test('random nested components: a state change renders what a fresh render, the 
     const page = (init: unknown, writes: boolean, g = gb) => `<div data-sn-state="{ d: ${lit(init)}, g: ${g} }">${writes ? `<button id="w" data-sn-on-click="d = ${lit(b)}; g = ${gb}">w</button>` : ''}<main>${top}${tpl}</main></div>`;
     const embedded = (init: unknown) => `<!doctype html><html><head><script type="application/json" data-sn-resource="d">${JSON.stringify(init)}</script></head><body>`
       + `<div data-sn-state="{ g: ${gb} }"><button data-sn-on-click="g = !g">g</button><sn-resource name="d" src="/api/d"></sn-resource><main>${top}${tpl}</main></div></body></html>`;
+    // the list made by a helper the server runs, from the embedded data's text (as md.parse makes a tree from a body)
+    const computed = (init: unknown) => `<!doctype html><html><head><script type="application/json" data-sn-resource="s">${JSON.stringify({ text: JSON.stringify(init) })}</script></head><body>`
+      + `<div data-sn-state="{ g: ${gb} }"><button data-sn-on-click="g = !g">g</button><sn-resource name="s" src="/api/s"></sn-resource><main data-sn-let="{ e: crunch.unpack(s.text) }">${top}${tpl.replace('x in d', 'x in e ?? []')}</main></div></body></html>`;
+    const unpack = (t: string) => JSON.parse(t) as unknown;
+    const LAZY = { crunch: { members: ['unpack'], load: async () => ({ unpack }) } };
     const seen = (root: Element) => shape(root.querySelector('main')!);
     try {
       const updated = await render(page(a, true, ga), { components: COMPONENTS });
@@ -155,7 +162,16 @@ test('random nested components: a state change renders what a fresh render, the 
       (build.root.querySelector('#w') as HTMLButtonElement).click();
       await build.settle();
       const inBuild = seen(build.root);
-      for (const [what, got] of [['after a change', after], ['over constants', built], ['early, taken over', took], ['first paint over embedded data', painted], ['embedded, taken over', embTook], ['in a build, after a change', inBuild]] as const) {
+      // the server's result in the page: painted early, and taken over; an empty placeholder: once the module has loaded
+      let cPainted = '';
+      const comp = await render(computed(b), { components: COMPONENTS, dev: false, lazyHelpers: LAZY, compute: { helpers: ['crunch.unpack'], run: { 'crunch.unpack': unpack } }, firstPaint: { afterEarly: () => { cPainted = seen(document.body); } } });
+      await comp.settle();
+      const cTook = seen(comp.root);
+      const waited = await render(computed(b), { components: COMPONENTS, dev: false, lazyHelpers: LAZY, compute: { helpers: ['crunch.unpack'] }, firstPaint: true });
+      await waited.settle();
+      const cWaited = seen(waited.root);
+      for (const [what, got] of [['after a change', after], ['over constants', built], ['early, taken over', took], ['first paint over embedded data', painted], ['embedded, taken over', embTook], ['in a build, after a change', inBuild],
+        ['first paint over a computed result', cPainted], ['computed, taken over', cTook], ['computed without a result, once loaded', cWaited]] as const) {
         if (got !== fresh) failures.push(`seed ${seed} ${what}: ${tpl}\n  data ${lit(b)}\n  got   ${got}\n  fresh ${fresh}`);
       }
     } catch (e) {

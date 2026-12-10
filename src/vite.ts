@@ -350,6 +350,8 @@ const RULES_FILE = 'speculation-rules.json';
 const EMBED_FILE = 'sinter-embed.json';
 /** build: the placeholders as TypeScript types, next to the manifest, for the server layer (`@tiaforge-ui/sinter/server`) */
 const EMBED_TYPES = 'sinter-embed.d.ts';
+/** helpers the server runs (docs/compute.md): the module that runs the build's jobs, and the worker a server layer starts over it */
+const COMPUTE_FILE = 'sinter-compute.mjs', COMPUTE_WORKER_FILE = 'sinter-compute-worker.mjs';
 
 /** `sinter-embed.d.ts`: per page, each placeholder's resource and whether the build describes its request (`true`) */
 function embedTypes(pages: Array<{ file: string; data: EmbedSlot[] }>): string {
@@ -458,6 +460,40 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     if (!b) return false;
     if (resolve(a) === resolve(b)) return true;
     try { return realpathSync(a) === realpathSync(b); } catch { return false; }
+  };
+  /** the key module (src/compute-key.ts) as the compute module's build imports it: this file's sibling, built or source */
+  const COMPUTE_KEY = (() => { for (const f of ['./compute-key.js', './compute-key.ts']) try { return realpathSync(fileURLToPath(new URL(f, import.meta.url))); } catch { /* the other */ } return null; })();
+  /**
+   * `sinter-compute.mjs`: the build's jobs (`fn`: the index), each a helper, its arguments over the job's data and how it
+   * reads each resource off its JSON, bundled into one ES module with no imports left, for a server: as a server build
+   * resolves the helpers' packages (`node` conditions, what the fold check read), every package bundled in.
+   */
+  const computeModule = async (jobs: ComputeCall[]): Promise<string> => {
+    const vite = await appVite(), r = resolved!, rolldown = 'rolldownVersion' in vite;
+    // (an id in the root: a helper's module named by a path resolves as from the app)
+    const ENTRY = resolve(root, '__sinter-compute-entry.js');
+    const imports = new Map<string, string>();
+    const local = (c: ComputeCall) => { const k = JSON.stringify([c.module, c.export]); if (!imports.has(k)) imports.set(k, `h${imports.size}`); return imports.get(k)!; };
+    const rows = jobs.map((c) => `  [${local(c)}, ${c.args}, ${JSON.stringify(c.needs.map((x) => [x.select, x.ls ? 1 : 0]))}],\n`).join('');
+    const code = `import { runJob } from ${JSON.stringify(COMPUTE_KEY)};\n`
+      + [...imports].map(([k, l]) => { const [m, e] = JSON.parse(k) as [string, string]; return `import { ${e === l ? l : `${JSON.stringify(e)} as ${l}`} } from ${JSON.stringify(m)};\n`; }).join('')
+      + `const jobs = [\n${rows}];\n`
+      + 'export function compute(fn, data) {\n  const j = jobs[fn];\n  if (!j) throw new RangeError(\'sinter-compute: no job \' + fn);\n  return runJob(j[0], j[1], j[2], data);\n}\n';
+    const out = await vite.build({
+      configFile: false, root, base: r.base, mode: r.mode, logLevel: 'silent', publicDir: false,
+      define: { ...r.define, 'process.env.NODE_ENV': JSON.stringify('production') },
+      resolve: { alias: r.resolve.alias, dedupe: r.resolve.dedupe, preserveSymlinks: r.resolve.preserveSymlinks },
+      ssr: { noExternal: true },
+      plugins: [{ name: 'sinter:compute-entry', enforce: 'pre', resolveId: (id) => (id === ENTRY ? ENTRY : null), load: (id) => (id === ENTRY ? code : null) }],
+      build: {
+        ssr: ENTRY, write: false, minify: false, sourcemap: false, copyPublicDir: false, reportCompressedSize: false, emptyOutDir: false,
+        [rolldown ? 'rolldownOptions' : 'rollupOptions']: { input: ENTRY, output: { format: 'es', ...(rolldown ? { codeSplitting: false } : { inlineDynamicImports: true }) } },
+      },
+    } as InlineConfig);
+    const chunk = ((Array.isArray(out) ? out[0] : out) as { output: Array<{ type: string; isEntry?: boolean; code?: string }> }).output.find((c) => c.type === 'chunk' && c.isEntry);
+    if (!chunk?.code) throw new Error('sinter: the compute module was not built');
+    return '// Written by sinter\'s build: the helpers the server runs for the pages (docs/compute.md). compute(fn, data)\n'
+      + '// returns a placeholder\'s JSON text, or null for none (a helper that throws, throws); sinter-embed.json lists each page\'s jobs.\n' + chunk.code;
   };
   /**
    * the early runtime's flags module (src/runtime/early-flags.ts), as the early files' build resolves it, and the build's
@@ -2266,7 +2302,21 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         const b = resolved?.base ?? '/', root_ = b.startsWith('/') ? b.replace(/\/?$/, '/') : '/';
         // a page on its own domain: its paths under its folder, as the server sees a request it rewrote there (`origins`)
         const under = (rel: string, paths: string[]) => { const g = groupOf(rel); return g ? paths.map((x) => (x.startsWith(`${root_}${g.folder}/`) ? x : `${root_}${g.folder}/${x.slice(root_.length)}`)) : paths; };
-        const pages = [...embedPages].sort(([a], [b]) => a.localeCompare(b)).map(([rel, p]) => ({ file: p.file, paths: under(rel, p.paths), ...(p.arrays ? { arrays: p.arrays } : {}), data: p.data }));
+        // helpers the server runs: one job per distinct call (the same helper over the same arguments) of the whole build
+        const jobs = new Map<string, number>(), jobList: ComputeCall[] = [];
+        const fnOf = (c: ComputeCall) => {
+          const k = JSON.stringify([c.module, c.export, c.args, c.needs.map((x) => [x.select, x.ls ? 1 : 0])]);
+          let n = jobs.get(k);
+          if (n === undefined) jobs.set(k, (n = jobList.push(c) - 1));
+          return n;
+        };
+        const pages = [...embedPages].sort(([a], [b]) => a.localeCompare(b)).map(([rel, p]) => ({ file: p.file, paths: under(rel, p.paths), ...(p.arrays ? { arrays: p.arrays } : {}), data: p.data,
+          ...(p.compute?.length ? { compute: p.compute.map((c) => ({ id: c.id, fn: fnOf(c), needs: c.needs.map((x) => x.resource) })) } : {}) }));
+        if (jobList.length) {
+          for (const [rel, p] of [...embedPages].sort(([a], [b]) => a.localeCompare(b))) if (p.compute?.length) r.logger.info(`sinter: ${rel}: the server runs ${p.compute.map((c) => `${c.text} (data-sn="${c.id}")`).join(', ')} (docs/compute.md)`);
+          this.emitFile({ type: 'asset', fileName: COMPUTE_FILE, source: await computeModule(jobList) });
+          this.emitFile({ type: 'asset', fileName: COMPUTE_WORKER_FILE, source: COMPUTE_WORKER });
+        }
         // the site's URLs, which sinter-axum follows as a host follows _redirects: 301s, and rewrites to a page's file
         const routes: Array<Route & { choose?: true }> = b.startsWith('/') ? siteRoutes().map((x) => (x.file && !x.choose ? { ...x, file: pageFile(x.file, b, describe(resolve(root, x.file)).path) } : x.file ? { ...x, file: chooserFile(x.file) } : x)) : [];
         // each origin's: matched under its folder, to its domain's URL (a redirect's location), from the file in its folder
@@ -2286,7 +2336,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         }
         // a server picks the language at a fixed unprefixed URL too (`/about/`, `/`), where a host serves the chooser file
         if (locales && b.startsWith('/')) for (const s of sourceEntries()) { const u = pageUrl(relOf(s), b, describeSource(s).path); if (u) routes.push({ from: u, to: u, status: 200, file: chooserFile(relOf(s)), choose: true }); }
-        this.emitFile({ type: 'asset', fileName: EMBED_FILE, source: JSON.stringify({ version: 2, pages, ...(routes.length ? { routes } : {}), ...(locales ? { locales: manifestLocales(locales, b) } : {}), ...(Object.keys(origins).length ? { origins } : {}) }, null, 2) + '\n' });
+        this.emitFile({ type: 'asset', fileName: EMBED_FILE, source: JSON.stringify({ version: 2, ...(jobList.length ? { compute: { module: COMPUTE_FILE, worker: COMPUTE_WORKER_FILE } } : {}), pages, ...(routes.length ? { routes } : {}), ...(locales ? { locales: manifestLocales(locales, b) } : {}), ...(Object.keys(origins).length ? { origins } : {}) }, null, 2) + '\n' });
         // the same placeholders as types, for `embed<Build>()` from `@tiaforge-ui/sinter/server`: a name no placeholder has, or a
         // placeholder whose request the build cannot describe left without an entry, is a type error in the server's code
         this.emitFile({ type: 'asset', fileName: EMBED_TYPES, source: embedTypes(pages) });

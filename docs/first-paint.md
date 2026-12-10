@@ -279,6 +279,30 @@ Two things to know:
 For the browser-side cache that works without a server, see `cache` on a resource in
 docs/resources.md.
 
+### Helpers the server runs
+
+A let that calls a helper of a [lazy package](lazy.md#helpers-that-wait) waits for the package, so it is not in the
+first frame. When the call's arguments are only embedded data and constants, the server can run it and write the
+result into the page:
+
+```js
+// vite.config.js
+sinter({ embed: true, lazy: ['@tiaforge-ui/sinter-markdown'], compute: ['md.parse'] })
+```
+
+```html
+<md-doc data-sn-with="{ doc: md.parse(article.body) }"></md-doc>
+```
+
+The page gets one more placeholder, after its data placeholders, and the build writes `sinter-compute.mjs`, which
+the server layer runs once it has the article's data. With the result in the page, the early script paints the
+let with it and the page module takes it over; the parser leaves the early file, and the call parses nothing in the
+browser.
+
+An empty placeholder is not a failure. A server without compute, a job that ran out of time, or arguments that have
+changed since leave the let as it is without `compute`: `undefined` in the first frame, then computed once the
+package has loaded. Which calls qualify, and the contract for a server layer: [compute.md](compute.md).
+
 ## Requests start early
 
 Without embedded data, a resource's request still leaves before the page script is running:

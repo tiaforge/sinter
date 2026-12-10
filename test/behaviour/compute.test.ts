@@ -1,0 +1,244 @@
+// Helpers the server runs (`sinter({ compute })`, docs/compute.md): a waiting let's call of a listed helper whose
+// arguments are only embedded data and constants gets a placeholder; with the server's result in it, the page module
+// and the early script return that result, and nothing loads; without (empty, missing, other arguments), the let waits
+// exactly as it does without compute. Which calls are computable (each rule), the early file, the takeover, a swap.
+import { describe, expect, test } from 'vitest';
+import { firstPaint, render } from '../../src/testing/index.js';
+import { compile, type CompileOptions } from '../../src/compiler/index.js';
+import * as runtime from '../../src/runtime-entry.js';
+import lets, { computed } from '../../src/lets.js';
+import { later } from '../../src/lazy.js';
+import { owned } from '../../src/swap-run.js';
+import { callKey } from '../../src/compute-key.js';
+import { instance } from '../../src/index.js';
+import type * as sinter from '../../src/index.js';
+
+const parse = (s: string) => ({ words: String(s).split(' ').filter(Boolean) });
+/** the lazy helper module: it arrives when the test opens it; `calls` are the browser's own calls of it */
+const lazyMod = () => {
+  let open!: () => void;
+  const gate = new Promise<void>((ok) => { open = ok; });
+  const calls: string[] = [], loads: number[] = [];
+  return { calls, loads, open, helpers: { crunch: { members: ['parse', 'other'], load: async () => { loads.push(1); await gate; return { parse: (s: string) => { calls.push(s); return parse(s); }, other: (s: string) => s.length }; } } } };
+};
+/** a page with the post's data embedded, as a server writes it */
+const withData = (body: string, post: unknown = { body: 'a b c' }) => `<!doctype html><html><head><script type="application/json" data-sn-resource="post">${JSON.stringify(post)}</script></head><body><sn-resource name="post" src="/api/post"></sn-resource>
+${body}</body></html>`;
+const PAGE = withData(`<main data-sn-state="{ n: 0 }" data-sn-let="{ doc: crunch.parse(post.body) }"><p data-sn-text="doc ? doc.words.length : 'later'"></p><b data-sn-text="n"></b><button data-sn-on-click="n++"></button></main>`);
+const COMPUTE = { helpers: ['crunch.parse'], run: { 'crunch.parse': parse } };
+const NO_SERVER = { helpers: ['crunch.parse'] };
+
+/** the page compiled as a build with `embed` and `compute` compiles it */
+const opts = (extra: Partial<CompileOptions> = {}): CompileOptions => ({
+  file: '/p/a.html', root: '/p', dev: false, readFile: () => '', moduleSrc: '/m.js', embed: true, compute: ['crunch.parse'], lazyModule: (m) => (m === '/lazy.js' ? ['pkg'] : []),
+  helpers: { module: '/h.js', names: ['plain'], namespaces: { crunch: { module: '/lazy.js', members: ['parse', 'other'] } } }, ...extra,
+});
+const jobs = (body: string, extra: Partial<CompileOptions> = {}, head = '') => {
+  const r = compile(`<!doctype html><html><head>${head}</head><body><sn-resource name="post" src="/api/post"></sn-resource><sn-resource name="tags" src="/api/tags"></sn-resource><sn-resource name="cfg" src="file:cfg.json"></sn-resource>${body}</body></html>`, opts(extra));
+  return { r, calls: (r.compute ?? []).map((c) => c.text) };
+};
+const letOf = (expr: string) => `<main data-sn-state="{ s: 'x' }" data-sn-let="{ v: ${expr} }"><p data-sn-text="v ?? 'later'"></p></main>`;
+
+describe('which calls the server runs', () => {
+  test.each([
+    ['a member chain from a filled resource', 'crunch.parse(post.body)', 'crunch.parse(post.body)'],
+    ['optional chaining and fixed keys', `crunch.parse(post?.meta?.['lead'][0])`, `crunch.parse(post?.meta?.['lead'][0])`],
+    ['the resource itself', 'crunch.parse(tags)', 'crunch.parse(tags)'],
+    ['literals, a template without expressions, objects and lists of them, a negative number', 'crunch.parse(post.body, `t`, { a: [1, -2, null, true], \'b\': \'x\' })', 'crunch.parse(post.body, `t`, { a: [1, -2, null, true], \'b\': \'x\' })'],
+    ['two resources', 'crunch.parse(post.body, tags[0])', 'crunch.parse(post.body, tags[0])'],
+  ])('computable: %s', (_, expr, text) => {
+    const { calls, r } = jobs(letOf(expr));
+    expect(calls).toEqual([text]);
+    expect(r.module).toContain('$.$q(0, "parse", () => [');
+    expect(r.module).not.toContain('$.$z(0, "parse")');
+  });
+  test.each([
+    ['state', 'crunch.parse(s)'],
+    ['an operator', `crunch.parse(post.body + '!')`],
+    ['a template with an expression', 'crunch.parse(`${post.body}`)'],
+    ['another call', 'crunch.parse(post.body.trim())'],
+    ['$url', 'crunch.parse($url.q)'],
+    ['a key that is not fixed', 'crunch.parse(post[s])'],
+    ['a build-time resource (file:)', 'crunch.parse(cfg.body)'],
+    ['a helper not listed', 'crunch.other(post.body)'],
+    ['unary other than - on a number', 'crunch.parse(!post.body)'],
+    ['a shorthand property', 'crunch.parse({ s })'],
+  ])('not computable: %s', (_, expr) => {
+    const { calls, r } = jobs(letOf(expr));
+    expect(calls).toEqual([]);
+    expect(r.module).not.toContain('$.$q(');
+    expect(r.html).not.toMatch(/data-sn="\d+"><\/script>[^]*data-sn="\d+"><\/script>[^]*data-sn="\d+"><\/script>[^]*data-sn="\d+"><\/script>/);
+    // a page without a computable call carries none of it
+    expect(r.module).not.toContain('computed');
+  });
+  test('a loop variable is not computable', () => {
+    const { calls } = jobs(`<ul><template data-sn-for="t in tags"><li data-sn-let="{ v: crunch.parse(t) }" data-sn-text="v ?? ''"></li></template></ul>`);
+    expect(calls).toEqual([]);
+  });
+  test('a prop that waits; the same call twice shares one placeholder; one placeholder per job, last in the head', () => {
+    const { r } = jobs(`${letOf('crunch.parse(post.body)')}<section data-sn-let="{ w: crunch.parse(post.body), z: crunch.parse(tags) }"><i data-sn-text="w ?? z ?? ''"></i></section>`);
+    expect(r.compute!.map((c) => c.text)).toEqual(['crunch.parse(post.body)', 'crunch.parse(tags)']);
+    const head = /<head>([^]*)<\/head>/.exec(r.html)![1]!;
+    const ids = [...head.matchAll(/<script type="application\/json" data-sn="(\d+)"><\/script>/g)].map((m) => Number(m[1]));
+    const data = r.embed.map((d) => d.id), cp = r.compute!.map((c) => c.id);
+    expect(ids).toEqual([...data, ...cp]);
+    expect(r.compute![0]).toMatchObject({ helper: 'crunch.parse', module: '/lazy.js', export: 'parse', needs: [{ resource: 'post', select: null }], args: '(d) => [d[0].body]' });
+  });
+  test('only with embed and compute: otherwise the call waits as before', () => {
+    for (const extra of [{ embed: false }, { compute: [] }, { compute: ['crunch.other'] }] as Array<Partial<CompileOptions>>) {
+      const { calls, r } = jobs(letOf('crunch.parse(post.body)'), extra);
+      expect(calls).toEqual([]);
+      expect(r.module).toContain('$.$z(0, "parse")');
+    }
+  });
+});
+
+describe('the page module', () => {
+  test('a result in the page: the let has it, the same object at every read, and the module does not load', async () => {
+    const m = lazyMod();
+    const r = await render(PAGE, { lazyHelpers: m.helpers, compute: COMPUTE, dev: false });
+    const slot = document.head.querySelector('script[data-sn]:last-of-type')!;
+    expect(JSON.parse(slot.textContent!)).toEqual({ k: callKey(['a b c']), v: parse('a b c') });
+    expect(r.root.querySelector('p')!.textContent).toBe('3');
+    r.root.querySelector('button')!.click();
+    await r.settle();
+    expect(r.root.querySelector('b')!.textContent).toBe('1');
+    expect(m.loads).toEqual([]);
+    expect(m.calls).toEqual([]);
+  });
+
+  test('the same object at every read', async () => {
+    const m = lazyMod();
+    const seen: unknown[] = [];
+    const r = await render(withData(`<main data-sn-let="{ doc: crunch.parse(post.body) }"><p data-sn-text="keep(doc)"></p><i data-sn-text="keep(doc)"></i></main>`), { lazyHelpers: m.helpers, compute: COMPUTE, helpers: { keep: (d: unknown) => { seen.push(d); return 'x'; } }, dev: false });
+    await r.settle();
+    expect(seen.length).toBeGreaterThan(1);
+    expect(seen.every((x) => x === seen[0] && x !== undefined)).toBe(true);
+  });
+
+  test('a result for other arguments than the call has now: the module loads and the call is the browser\'s', async () => {
+    const m = lazyMod();
+    // the server's answer for other data than the page has now (an older article)
+    const r = await render(PAGE, { lazyHelpers: m.helpers, compute: NO_SERVER, dev: false, firstPaint: { afterEarly: () => { document.head.querySelector('script[data-sn]:last-of-type')!.textContent = JSON.stringify({ k: callKey(['other text']), v: parse('x y') }); } } });
+    expect(r.root.querySelector('p')!.textContent).toBe('later');
+    expect(m.loads).toEqual([1]);
+    m.open();
+    await r.settle();
+    expect(r.root.querySelector('p')!.textContent).toBe('3');
+    expect([...new Set(m.calls)]).toEqual(['a b c']);
+  });
+
+  test('an empty placeholder: exactly the waiting let without compute', async () => {
+    const run = async (compute: boolean) => {
+      const m = lazyMod();
+      const r = await render(PAGE, { lazyHelpers: m.helpers, ...(compute ? { compute: NO_SERVER } : {}), dev: false });
+      const before = [r.root.querySelector('p')!.textContent, m.loads.length];
+      m.open();
+      await r.settle();
+      return [...before, r.root.querySelector('p')!.textContent, [...new Set(m.calls)]];
+    };
+    expect(await run(true)).toEqual(await run(false));
+    expect(await run(true)).toEqual(['later', 1, '3', ['a b c']]);
+  });
+
+  test('invalid JSON in a placeholder is a dev warning, and no result', async () => {
+    const m = lazyMod();
+    const r = await render(PAGE, { lazyHelpers: m.helpers, compute: { helpers: ['crunch.parse'], run: { 'crunch.parse': () => 'unused' } }, strict: false, dev: true, firstPaint: { afterEarly: () => { document.head.querySelector('script[data-sn]:last-of-type')!.textContent = '{"k": nope'; } } });
+    await r.flush();
+    expect(r.warnings().some((w) => w.code === 5 && w.message.includes('`parse`'))).toBe(true);
+    expect(r.root.querySelector('p')!.textContent).toBe('later');
+  });
+});
+
+describe('the early script', () => {
+  test('a result in the page: the let is early, painted before the page module, which takes over without writing', async () => {
+    const m = lazyMod();
+    await firstPaint(PAGE, { lazyHelpers: m.helpers, compute: COMPUTE });
+    expect(document.querySelector('p')!.textContent).toBe('3');
+    expect(m.loads).toEqual([]);
+
+    const records: MutationRecord[] = [];
+    let painted = '';
+    const o = new MutationObserver((rs) => { records.push(...rs); });
+    const r = await render(PAGE, { lazyHelpers: m.helpers, compute: COMPUTE, dev: false, firstPaint: { afterEarly: () => { painted = document.body.innerHTML; o.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true }); } } });
+    await r.settle();
+    records.push(...o.takeRecords());
+    o.disconnect();
+    expect(painted).toContain('>3</p>');
+    expect(records.filter((x) => x.type !== 'attributes' || !/^data-sn/.test(x.attributeName ?? ''))).toEqual([]);
+    expect(m.loads).toEqual([]);
+  });
+
+  test('an empty placeholder: the early script paints the let as `undefined`, and the page module takes over without writing, then waits as before', async () => {
+    const m = lazyMod();
+    // without compute, the waiting let is not early: its binding is the page module's
+    await firstPaint(PAGE, { lazyHelpers: m.helpers });
+    expect(document.querySelector('p')!.textContent).toBe('');
+    // with compute and no result: early, its let `undefined` (what the page module renders while the module loads)
+    await firstPaint(PAGE, { lazyHelpers: m.helpers, compute: NO_SERVER });
+    expect(document.querySelector('p')!.textContent).toBe('later');
+    const records: MutationRecord[] = [];
+    const o = new MutationObserver((rs) => { records.push(...rs); });
+    const r = await render(PAGE, { lazyHelpers: m.helpers, compute: NO_SERVER, dev: false, firstPaint: { afterEarly: () => { o.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true }); } } });
+    records.push(...o.takeRecords());
+    o.disconnect();
+    expect(records.filter((x) => x.type !== 'attributes' || !/^data-sn/.test(x.attributeName ?? ''))).toEqual([]);
+    expect(r.root.querySelector('p')!.textContent).toBe('later');
+    expect(m.loads).toEqual([1]);
+    m.open();
+    await r.settle();
+    expect(r.root.querySelector('p')!.textContent).toBe('3');
+  });
+
+  test('a let that also calls a helper that is not computable stays out of the early file', () => {
+    const one = compile(withData(letOf('crunch.parse(post.body)')), { ...opts(), early: { module: null }, prerender: true });
+    const both = compile(withData(letOf('crunch.parse(post.body) ?? crunch.parse(s)')), { ...opts(), early: { module: null }, prerender: true });
+    expect(one.early ?? '').toContain('cz(');
+    expect(both.early ?? '').not.toContain('$cq(');
+    // a page with no computable call has no lookup in its early file
+    const none = compile(withData(letOf('crunch.parse(s)')), { ...opts(), early: { module: null }, prerender: true });
+    expect(none.early ?? '').not.toContain('cz');
+  });
+});
+
+test('a swap: the incoming page\'s placeholders are read, as its data is', async () => {
+  // (the page the last test rendered is gone, as a swap's is)
+  try { instance(document).destroy(); } catch { /* none */ }
+  const r = compile(PAGE, { ...opts(), swap: true });
+  const imports = [...r.module.matchAll(/^import (.*) from (['"])(.*)\2;$/gm)];
+  let loads = 0;
+  const scope: Record<string, unknown> = { $laterH: later, $lp$0: () => new Promise(() => {}), $load: () => { loads++; return new Promise(() => {}); }, sn$lets: lets, sn$computed: computed };
+  for (const [, what] of imports) {
+    const named = /^\{ (.*) \}$/.exec(what!)?.[1];
+    if (named) for (const n of named.split(', ')) if (!n.includes(' as ')) scope[n] = (runtime as Record<string, unknown>)[n];
+  }
+  const body = r.module.replace(/^import .*$/gm, '').replace(/import\("\/lazy\.js"\)/, '$load()').replaceAll('import.meta.url', '$url');
+  const SWAPPING = Symbol.for('sinter.swapping'), PAGES = Symbol.for('sinter.pages');
+  const head = (text: string, post: string) => r.html.replace(/^[^]*<head>([^]*)<\/head>[^]*$/, '$1')
+    .replace(new RegExp(`<script type="application/json" data-sn="${r.embed[0]!.id}">[^<]*</script>`), `<script type="application/json" data-sn="${r.embed[0]!.id}">${JSON.stringify({ body: post })}</script>`)
+    .replace(/<script type="application\/json" data-sn="(\d+)"><\/script>(?![^]*data-sn="\d+")/, `<script type="application/json" data-sn="$1">${text}</script>`);
+  const visit = (text: string, post: string) => {
+    document.head.innerHTML = head(text, post);
+    document.body.innerHTML = /<body>([^]*)<\/body>/.exec(r.html)![1]!;
+  };
+  visit(JSON.stringify({ k: callKey(['a b c']), v: { words: [1, 2, 3, 4, 5] } }), 'a b c');
+  (globalThis as Record<symbol, unknown>)[SWAPPING] = true;
+  try {
+    const fn = new Function(...Object.keys(scope), '$url', `return (async () => { ${body} })();`);
+    await fn(...Object.values(scope), 'http://localhost/assets/a.js');
+  } finally { delete (globalThis as Record<symbol, unknown>)[SWAPPING]; }
+  const page = (globalThis as unknown as Record<symbol, Record<string, { boot: () => sinter.App }>>)[PAGES]!['http://localhost/assets/a.js']!;
+  // the compute placeholder is one of the head nodes a swap brings in with the page
+  expect(owned(document.head).some((n) => (n as Element).getAttribute?.('data-sn') === String(r.compute![0]!.id))).toBe(true);
+  const first = page.boot();
+  await new Promise((ok) => setTimeout(ok, 0));
+  expect(document.querySelector('p')!.textContent).toBe('5');
+  first.destroy();
+  // the next visit (another article): its own data and result
+  visit(JSON.stringify({ k: callKey(['d e']), v: { words: [1, 2] } }), 'd e');
+  const second = page.boot();
+  await new Promise((ok) => setTimeout(ok, 0));
+  expect(document.querySelector('p')!.textContent).toBe('2');
+  second.destroy();
+  expect(loads).toBe(0);
+});

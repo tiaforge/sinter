@@ -174,7 +174,9 @@ export * as toc from './lib/toc.ts';    // reads a parsed tree, imports no parse
 - A failed load leaves the let `undefined` and takes the unhandled-error path (`sn-error`, `onError`),
   once.
 - A let that waits is not early. The rest of the page (the item's author, its date) still renders in the
-  first frame.
+  first frame. With a server that writes embedded data, the server can run the call instead and write its result
+  into the page (`sinter({ compute })`, [compute.md](compute.md)): the let is then in the first frame, and the
+  call does not load the package.
 - Only the app's `lazy` option makes a package lazy. A helper module that reaches none is an ordinary
   helper: loaded with the page, early with embedded data, and in the early file too. For a parser, measure:
   with a 35 kB gzip parser that took 160 ms to parse an article (micromark), the early file was four times the

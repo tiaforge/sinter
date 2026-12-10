@@ -197,10 +197,12 @@ const LOCATION_ONLY = ['SN349'];
 const EXPLAIN_ONLY = ['SN548'];
 /** App modules' uses of the built-in messages, read by the Vite plugin's build: SN350 in test/vite/messages-reach.test.ts. */
 const MESSAGES_ONLY = ['SN350'];
+/** `sinter({ compute })`, checked by the Vite plugin's build against the helpers and `lazy`: SN351 in test/vite/compute.test.ts. */
+const COMPUTE_ONLY = ['SN351'];
 
 describe('every diagnostic code has a failing fixture', () => {
   test('all codes covered', () => {
-    expect(new Set([...cases.map((c) => c[0]), ...CHECK_ONLY, ...IMAGES_ONLY, ...STATIC_ONLY, ...LAZY_ONLY, ...APIS_ONLY, ...BUILD_ONLY, ...STYLES_ONLY, ...PRERENDER_ONLY, ...LIBRARY_ONLY, ...SWAP_ONLY, ...OPTIONS_ONLY, ...LOCATION_ONLY, ...EXPLAIN_ONLY, ...HELPER_WRITES_ONLY, ...MESSAGES_ONLY])).toEqual(new Set(Object.keys(CODES)));
+    expect(new Set([...cases.map((c) => c[0]), ...CHECK_ONLY, ...IMAGES_ONLY, ...STATIC_ONLY, ...LAZY_ONLY, ...APIS_ONLY, ...BUILD_ONLY, ...STYLES_ONLY, ...PRERENDER_ONLY, ...LIBRARY_ONLY, ...SWAP_ONLY, ...OPTIONS_ONLY, ...LOCATION_ONLY, ...EXPLAIN_ONLY, ...HELPER_WRITES_ONLY, ...MESSAGES_ONLY, ...COMPUTE_ONLY])).toEqual(new Set(Object.keys(CODES)));
   });
   for (const [code, html, message, check] of cases) {
     test(code, () => {
