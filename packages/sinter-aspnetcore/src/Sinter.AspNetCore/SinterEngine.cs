@@ -141,8 +141,8 @@ internal sealed partial class SinterEngine : IDisposable
     }
 
     /// <summary>A job's placeholder for this request (never fails).</summary>
-    public Task<Fill> RunJob(Page page, int job, Task<Fill>[] data, CancellationToken ct) =>
-        Compute is { } c ? c.RunAsync(page.File, page.Jobs[job], page.Needs[job], data, ct) : BrowserFill;
+    public Task<Fill> RunJob(Page page, int job, Task<Fill>[] data, CancellationToken ct, CancellationToken deadline) =>
+        Compute is { } c ? c.RunAsync(page.File, page.Jobs[job], page.Needs[job], data, ct, deadline) : BrowserFill;
 
     private static readonly Task<Fill> BrowserFill = Task.FromResult(Fill.Browser);
 

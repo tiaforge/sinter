@@ -16,8 +16,9 @@ use std::{
     path::{Path, PathBuf},
     pin::pin,
     process::Stdio,
+    panic::{AssertUnwindSafe, catch_unwind},
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, AtomicU32, Ordering},
     },
     time::Duration,
@@ -33,11 +34,13 @@ use tokio::{
 const MAX_WAITING: usize = 32;
 /// a worker that has not answered a request for this long is killed and started again
 const STUCK: Duration = Duration::from_secs(1);
+/// the same before its first answer: a cold runtime's start and the module's import on a slow host are no hang
+const STARTING: Duration = Duration::from_secs(10);
 /// how often a worker is checked for that
 const WATCH: Duration = Duration::from_millis(100);
-/// the wait before a worker is started again: from 1 s, doubling, at most 30 s (from 1 s again once one has answered)
 /// what the workers cannot take (none running, all full) is reported once in this time, not for each page
 const REPEAT: Duration = Duration::from_secs(1);
+/// the wait before a worker is started again: from 1 s, doubling, at most 30 s (from 1 s again once one has answered)
 const BACKOFF_MIN: Duration = Duration::from_secs(1);
 const BACKOFF_MAX: Duration = Duration::from_secs(30);
 
@@ -106,7 +109,7 @@ pub struct ComputeError {
     /// the job's index in the build's module (`fn` in the manifest); None for a worker's own failure
     pub job: Option<u32>,
     /// why: the helper's error, `no result`, `over 2097152 bytes`, `time limit (50 ms)`, `no worker is running`
-    /// and `32 requests are waiting on every worker` (these two once a second at most), or the worker's (`cannot start \`node\`: …`, `exited (…)`, `killed: no answer for 1 s`)
+    /// and `32 requests are waiting on every worker` (these two once a second at most), or the worker's (`cannot start \`node\`: …`, `exited (…)`, `killed: no answer for 1 s`, 10 s before its first answer)
     pub reason: String,
 }
 
@@ -126,10 +129,19 @@ pub(crate) struct Key {
     inputs: Vec<Bytes>,
 }
 
+/// an entry's own memory beyond its bytes (the key's and result's headers, the map's and order's nodes), an estimate:
+/// without it, many tiny entries would take several times the cache's size
+const ENTRY: usize = 128;
+
 impl Key {
     fn size(&self) -> usize {
-        4 + self.inputs.iter().map(Bytes::len).sum::<usize>()
+        ENTRY + 4 + self.inputs.iter().map(Bytes::len).sum::<usize>()
     }
+}
+
+/// A lock whose holder panicked: none of these guards an invariant a panic could break halfway
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Results by exact input, the least recently used evicted beyond `cap` bytes (inputs and results).
@@ -205,6 +217,24 @@ struct Conn {
 #[derive(Default)]
 struct Slot {
     conn: Mutex<Option<Arc<Conn>>>,
+    /// a supervisor task is running for it (set by [`Pool::start`], cleared by [`Alive`])
+    supervised: AtomicBool,
+}
+
+/// Held by a slot's supervisor task: when the task ends or is dropped with its runtime (a layer built in a runtime
+/// that has ended since), the slot has no worker and [`Pool::start`] starts a supervisor again.
+struct Alive {
+    slot: Arc<Slot>,
+    cfg: Arc<Cfg>,
+}
+
+impl Drop for Alive {
+    fn drop(&mut self) {
+        // its worker's writer went with the task
+        *lock(&self.slot.conn) = None;
+        self.slot.supervised.store(false, Ordering::Release);
+        self.cfg.unsupervised.store(true, Ordering::Release);
+    }
 }
 
 /// What the supervisors share with the pool (never the pool itself: dropping the layer stops them).
@@ -216,20 +246,25 @@ struct Cfg {
     cache: Option<Mutex<Cache>>,
     /// the largest result a page takes ([`Embed::max_bytes`](crate::Embed::max_bytes))
     max_bytes: usize,
+    /// some slot has no supervisor: not started yet, or its task ended (one atomic load per page otherwise)
+    unsupervised: AtomicBool,
 }
 
 impl Cfg {
+    /// The hook, the one place it is called; never with a lock held. A hook that panics (the default's `eprintln!` on a
+    /// closed stderr) is ignored: it must not take a page, or a supervisor, down with it.
     fn report(&self, page: Option<&str>, job: Option<u32>, reason: String) {
-        (self.on_error)(&ComputeError { page: page.map(str::to_string), job, reason });
+        let e = ComputeError { page: page.map(str::to_string), job, reason };
+        let _ = catch_unwind(AssertUnwindSafe(|| (self.on_error)(&e)));
     }
 }
 
-/// The workers of one layer, started once ([`Pool::start`]) and stopped when it is dropped.
+/// The workers of one layer, started by [`Pool::start`] (again for a slot whose supervisor's runtime has ended) and
+/// stopped when it is dropped.
 pub(crate) struct Pool {
     cfg: Arc<Cfg>,
     slots: Vec<Arc<Slot>>,
     timeout: Duration,
-    started: AtomicBool,
     next_id: AtomicU32,
     /// when a job the workers could not take was last reported
     refused: Mutex<Option<Instant>>,
@@ -263,10 +298,10 @@ impl Pool {
                 on_error,
                 max_bytes,
                 cache: (c.cache_bytes > 0).then(|| Mutex::new(Cache::new(c.cache_bytes))),
+                unsupervised: AtomicBool::new(true),
             }),
             slots: (0..c.workers).map(|_| Arc::default()).collect(),
             timeout: c.timeout,
-            started: AtomicBool::new(false),
             next_id: AtomicU32::new(0),
             refused: Mutex::new(None),
             _stop: stop,
@@ -274,15 +309,22 @@ impl Pool {
         })
     }
 
-    /// Starts the workers, once; needs a Tokio runtime.
+    /// Starts the workers' supervisors where there are none: at first, and after a supervisor's task ended (its
+    /// runtime dropped); needs a Tokio runtime, and spawns on the current one.
     pub fn start(&self) {
-        if self.started.load(Ordering::Acquire) || self.started.swap(true, Ordering::AcqRel) {
+        let cfg = &self.cfg;
+        if !cfg.unsupervised.load(Ordering::Acquire) || !cfg.unsupervised.swap(false, Ordering::AcqRel) {
             return;
         }
         for slot in &self.slots {
+            // one supervisor per slot, however many pages race here
+            if slot.supervised.swap(true, Ordering::AcqRel) {
+                continue;
+            }
+            let alive = Alive { slot: slot.clone(), cfg: cfg.clone() };
             // the first one at once, so a page right after this finds it running
-            let first = launch(&self.cfg, slot).map_err(|reason| self.cfg.report(None, None, reason)).ok();
-            tokio::spawn(supervise(slot.clone(), self.cfg.clone(), first, self.stopped.clone()));
+            let first = launch(cfg, slot).map_err(|reason| cfg.report(None, None, reason)).ok();
+            tokio::spawn(supervise(alive, first, self.stopped.clone()));
         }
     }
 
@@ -294,19 +336,24 @@ impl Pool {
             None
         };
         let key = Key { job, inputs };
-        if let Some(c) = &self.cfg.cache {
-            if let Some(hit) = c.lock().unwrap().get(&key) {
-                return within(hit, max_bytes).or_else(|| fail(format!("over {max_bytes} bytes")));
-            }
+        // the hit taken out first: the hook is never called with the cache locked
+        let hit = self.cfg.cache.as_ref().and_then(|c| lock(c).get(&key));
+        if let Some(hit) = hit {
+            return within(hit, max_bytes).or_else(|| fail(format!("over {max_bytes} bytes")));
+        }
+        let now = Instant::now();
+        let until = deadline.min(now + self.timeout);
+        // the page is out of time already, for reasons of its own: no request, and no failure of this job
+        if until <= now {
+            return None;
         }
         let frame = frame(self.next_id.fetch_add(1, Ordering::Relaxed), job, &key.inputs);
         let key = self.cfg.cache.is_some().then(|| Arc::new(key));
-        let now = Instant::now();
         let rx = match self.submit(frame, key) {
             Ok(rx) => rx,
             Err(reason) => {
                 // the workers' state, not this job's: under load every page would say the same
-                let mut last = self.refused.lock().unwrap();
+                let mut last = lock(&self.refused);
                 if last.is_some_and(|t| now < t + REPEAT) {
                     return None;
                 }
@@ -315,7 +362,6 @@ impl Pool {
                 return fail(reason);
             }
         };
-        let until = deadline.min(now + self.timeout);
         match timeout_at(until, rx).await {
             // escaped by the reader, as the cache keeps it
             Ok(Ok(Ok(out))) => within(out, max_bytes).or_else(|| fail(format!("over {max_bytes} bytes"))),
@@ -330,10 +376,10 @@ impl Pool {
         let conn = self
             .slots
             .iter()
-            .filter_map(|s| s.conn.lock().unwrap().clone())
-            .min_by_key(|c| c.queue.lock().unwrap().waiting.len())
+            .filter_map(|s| lock(&s.conn).clone())
+            .min_by_key(|c| lock(&c.queue).waiting.len())
             .ok_or("no worker is running")?;
-        let mut q = conn.queue.lock().unwrap();
+        let mut q = lock(&conn.queue);
         if q.waiting.len() >= MAX_WAITING {
             return Err(format!("{MAX_WAITING} requests are waiting on every worker"));
         }
@@ -399,20 +445,21 @@ fn launch(cfg: &Cfg, slot: &Slot) -> Result<Launched, String> {
     let child = cmd.spawn().map_err(|e| format!("cannot start `{}`: {e}", cfg.command.join(" ")))?;
     let (tx, rx) = mpsc::unbounded_channel();
     let conn = Arc::new(Conn { tx, queue: Mutex::new(Queue { waiting: VecDeque::new(), since: Instant::now(), answered: false }) });
-    *slot.conn.lock().unwrap() = Some(conn.clone());
+    *lock(&slot.conn) = Some(conn.clone());
     Ok(Launched { child, conn, rx })
 }
 
 /// Keeps a slot's worker running until the pool is dropped: started again after it fails or ends, with a backoff.
 /// `first`: the worker [`Pool::start`] started, None when it could not (and said so).
-async fn supervise(slot: Arc<Slot>, cfg: Arc<Cfg>, first: Option<Launched>, mut stop: watch::Receiver<()>) {
+async fn supervise(alive: Alive, first: Option<Launched>, mut stop: watch::Receiver<()>) {
+    let (slot, cfg) = (&alive.slot, &alive.cfg);
     let mut backoff = BACKOFF_MIN;
     let mut next = Some(first.ok_or(()));
     loop {
-        match next.take().unwrap_or_else(|| launch(&cfg, &slot).map_err(|reason| cfg.report(None, None, reason))) {
+        match next.take().unwrap_or_else(|| launch(cfg, slot).map_err(|reason| cfg.report(None, None, reason))) {
             Err(()) => {}
             Ok(l) => {
-                let (end, answered) = serve(l, &slot, &cfg, &mut stop).await;
+                let (end, answered) = serve(l, slot, cfg, &mut stop).await;
                 let Some(reason) = end else { return };
                 cfg.report(None, None, reason);
                 if answered {
@@ -464,7 +511,7 @@ async fn serve(l: Launched, slot: &Slot, cfg: &Cfg, stop: &mut watch::Receiver<(
                 (status, Bytes::from(buf))
             };
             let w = {
-                let mut q = conn.queue.lock().unwrap();
+                let mut q = lock(&conn.queue);
                 q.since = Instant::now();
                 q.answered = true;
                 let at = q.waiting.iter().position(|w| w.id == id);
@@ -473,33 +520,40 @@ async fn serve(l: Launched, slot: &Slot, cfg: &Cfg, stop: &mut watch::Receiver<(
             let Some(w) = w else { continue };
             let answer = if status == 0 {
                 let out = crate::escape(text);
-                if let (Some(c), Some(k)) = (&cfg.cache, w.key) {
-                    c.lock().unwrap().put(k, out.clone());
+                // `<` escaped it can be past the limit: neither kept nor delivered, as `run` would say
+                if out.len() > cfg.max_bytes {
+                    Err(format!("over {} bytes", cfg.max_bytes))
+                } else {
+                    if let (Some(c), Some(k)) = (&cfg.cache, w.key) {
+                        lock(c).put(k, out.clone());
+                    }
+                    Ok(out)
                 }
-                Ok(out)
             } else {
                 Err(String::from_utf8_lossy(&text).into_owned())
             };
             let _ = w.reply.send(answer);
         }
     };
+    // the limit: longer until its first answer, which waits for the runtime's start and the module's import
     let watchdog = async {
         loop {
             sleep(WATCH).await;
-            let q = conn.queue.lock().unwrap();
-            if !q.waiting.is_empty() && q.since.elapsed() >= STUCK {
-                return;
+            let q = lock(&conn.queue);
+            let limit = if q.answered { STUCK } else { STARTING };
+            if !q.waiting.is_empty() && q.since.elapsed() >= limit {
+                return limit;
             }
         }
     };
     let (read, watchdog, stopped) = (pin!(read), pin!(watchdog), pin!(stop.changed()));
     let end = match select(select(read, watchdog), stopped).await {
         Either::Left((Either::Left((why, _)), _)) => Some(why),
-        Either::Left((Either::Right(_), _)) => Some(Some("killed: no answer for 1 s".to_string())),
+        Either::Left((Either::Right((limit, _)), _)) => Some(Some(format!("killed: no answer for {} s", limit.as_secs()))),
         Either::Right(_) => None,
     };
     // no more requests to it; those waiting have no result
-    *slot.conn.lock().unwrap() = None;
+    *lock(&slot.conn) = None;
     writer.abort();
     let _ = child.start_kill();
     let status = child.wait().await;
@@ -509,7 +563,7 @@ async fn serve(l: Launched, slot: &Slot, cfg: &Cfg, stop: &mut watch::Receiver<(
             Err(e) => format!("exited ({e})"),
         })
     });
-    let mut q = conn.queue.lock().unwrap();
+    let mut q = lock(&conn.queue);
     for w in q.waiting.drain(..) {
         let _ = w.reply.send(Err(reason.clone().map_or("the layer stopped".into(), |r| format!("the worker ended: {r}"))));
     }
@@ -526,25 +580,46 @@ mod tests {
 
     #[test]
     fn the_cache_evicts_the_least_recently_used() {
-        // each entry: 4 + 10 bytes of key, 10 of value
-        let mut c = Cache::new(24 * 3);
+        // each entry: 128 of its own, 4 + 10 bytes of key, 10 of value
+        let mut c = Cache::new(152 * 3);
         for k in ["aaaaaaaaaa", "bbbbbbbbbb", "cccccccccc"] {
             c.put(key(0, k), Bytes::from_static(b"0123456789"));
         }
-        assert_eq!(c.used, 72);
+        assert_eq!(c.used, 456);
         // `a` used: `b` is the least recent
         assert!(c.get(&key(0, "aaaaaaaaaa")).is_some());
         c.put(key(0, "dddddddddd"), Bytes::from_static(b"0123456789"));
         assert!(c.get(&key(0, "bbbbbbbbbb")).is_none());
         assert!(c.get(&key(0, "aaaaaaaaaa")).is_some() && c.get(&key(0, "cccccccccc")).is_some());
         assert!(c.get(&key(1, "aaaaaaaaaa")).is_none());
-        assert_eq!(c.used, 72);
+        assert_eq!(c.used, 456);
         // larger than the whole cache: not kept, nothing evicted
-        c.put(key(0, "e"), Bytes::from(vec![b'x'; 100]));
-        assert_eq!((c.map.len(), c.used), (3, 72));
+        c.put(key(0, "e"), Bytes::from(vec![b'x'; 400]));
+        assert_eq!((c.map.len(), c.used), (3, 456));
         // the same key again: replaced
         c.put(key(0, "aaaaaaaaaa"), Bytes::from_static(b"01234"));
-        assert_eq!((c.map.len(), c.used), (3, 67));
+        assert_eq!((c.map.len(), c.used), (3, 451));
+        // tiny entries: their own memory counted
+        let mut c = Cache::new(1000);
+        for k in 0..100 {
+            c.put(key(0, &k.to_string()), Bytes::from_static(b"1"));
+        }
+        assert!(c.map.len() <= 1000 / ENTRY, "{}", c.map.len());
+    }
+
+    #[test]
+    fn a_lock_whose_holder_panicked_is_used_again() {
+        let m = Mutex::new(Cache::new(1000));
+        let _ = std::thread::scope(|s| {
+            s.spawn(|| {
+                let _g = m.lock().unwrap();
+                panic!("a panic with the lock held")
+            })
+            .join()
+        });
+        assert!(m.is_poisoned());
+        lock(&m).put(key(0, "a"), Bytes::from_static(b"1"));
+        assert!(lock(&m).get(&key(0, "a")).is_some());
     }
 
     #[test]

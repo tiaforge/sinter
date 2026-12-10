@@ -14,6 +14,18 @@ import { compute } from './sinter-compute.mjs';
 // a helper's console.log must not corrupt the frames
 console.log = console.info = console.debug = console.error;
 
+// what a helper threw, as text; never throws itself (it may have thrown anything: a Symbol, an object without a prototype)
+const why = (e) => {
+  try { return String(e?.message ?? e); } catch {}
+  try { return String(e); } catch {}
+  return 'threw a value that is not an Error';
+};
+const report = (what, e) => { try { console.error(\`sinter-compute-worker: \${what}: \${why(e)}\`); } catch {} };
+// a stray error (a helper's promise that rejects later, a timer that throws) is reported, and the worker goes on
+process.on('unhandledRejection', (e) => report('a promise rejected', e));
+process.on('uncaughtException', (e) => report('an error', e));
+process.stderr.on?.('error', () => {});
+
 const answer = (id, status, text) => {
   const body = Buffer.from(text, 'utf8'), out = Buffer.allocUnsafe(9 + body.length);
   out.writeUInt32LE(5 + body.length, 0);
@@ -23,22 +35,39 @@ const answer = (id, status, text) => {
   process.stdout.write(out);
 };
 
-let buf = Buffer.alloc(0);
-process.stdin.on('data', (chunk) => {
-  buf = buf.length ? Buffer.concat([buf, chunk]) : chunk;
-  for (;;) {
-    if (buf.length < 4) return;
-    const n = buf.readUInt32LE(0);
-    if (buf.length < 4 + n) return;
-    const id = buf.readUInt32LE(4), fn = buf.readUInt32LE(8), text = buf.toString('utf8', 12, 4 + n);
-    buf = buf.subarray(4 + n);
-    try {
-      const out = compute(fn, JSON.parse(text));
-      if (typeof out === 'string') answer(id, 0, out); else answer(id, 1, 'no result');
-    } catch (e) {
-      answer(id, 1, String(e?.message ?? e));
-    }
+// one request's n bytes: its answer
+const run = (req) => {
+  // shorter than its header: no id to answer (the layers never send one); skipped, the next frame is in sync
+  if (req.length < 4) return report('skipped a request', \`\${req.length} bytes, shorter than its id\`);
+  const id = req.readUInt32LE(0);
+  if (req.length < 8) return answer(id, 1, \`a request of \${req.length} bytes, shorter than its header\`);
+  let status = 1, text;
+  try {
+    const out = compute(req.readUInt32LE(4), JSON.parse(req.toString('utf8', 8)));
+    if (typeof out === 'string') { status = 0; text = out; }
+    else if (out != null && typeof out.then === 'function') { text = 'no result (the helper returned a promise)'; Promise.resolve(out).catch(() => {}); }
+    else text = 'no result';
+  } catch (e) {
+    status = 1; text = why(e);
   }
+  answer(id, status, text);
+};
+
+// the input as it comes, joined once a whole frame is in (joining at each chunk would copy a large one many times)
+let chunks = [], have = 0, want = 4;
+process.stdin.on('data', (chunk) => {
+  chunks.push(chunk); have += chunk.length;
+  if (have < want) return;
+  let buf = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, have);
+  for (;;) {
+    if (buf.length < 4) { want = 4; break; }
+    const n = buf.readUInt32LE(0);
+    if (buf.length < 4 + n) { want = 4 + n; break; }
+    const req = buf.subarray(4, 4 + n);
+    buf = buf.subarray(4 + n);
+    try { run(req); } catch (e) { report('a request', e); }
+  }
+  chunks = buf.length ? [buf] : []; have = buf.length;
 });
 // no exit() when the input ends: the process ends by itself once the answers still queued are written
 `;

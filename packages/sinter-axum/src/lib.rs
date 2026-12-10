@@ -371,6 +371,13 @@ impl Embed {
             return Err(Error(format!("{} placeholder(s) have no source:\n  {}", problems.len(), problems.join("\n  "))));
         }
         let gzip = self.gzip.then(|| pages.iter().map(|p| gzip::Page::new(&p.parts)).collect());
+        #[allow(unused_mut)]
+        let mut hidden: Vec<String> =
+            [manifest::FILE, manifest::TYPES, manifest::COMPUTE_MODULE, manifest::COMPUTE_WORKER].map(String::from).into();
+        #[cfg(feature = "compute")]
+        if let Some(f) = &files {
+            hidden.extend([&f.module, &f.worker].map(|n| normal_path(n).unwrap_or_default()).into_iter().filter(|n| !n.is_empty()));
+        }
         // the build's helpers: only when it has jobs and they are asked for; their files missing is an error
         #[cfg(feature = "compute")]
         let compute = match (self.compute, files) {
@@ -386,6 +393,7 @@ impl Embed {
         Ok(EmbedLayer(Arc::new(Inner {
             #[cfg(feature = "compute")]
             compute,
+            hidden,
             gzip,
             pages,
             routes,
@@ -451,6 +459,8 @@ struct Inner {
     /// [`Embed::compute`]: the workers, for a build with jobs
     #[cfg(feature = "compute")]
     compute: Option<compute::Pool>,
+    /// the build's files that are not pages and not the app's (the manifest, its types, the compute files): 404
+    hidden: Vec<String>,
     /// [`Embed::gzip`]: each page's parts, compressed (by the page's index)
     gzip: Option<Vec<gzip::Page>>,
     pages: Vec<Page>,
@@ -543,12 +553,11 @@ where
                 }
             }
         }
-        // the manifest and its types describe the app's requests; they are not pages
+        // the manifest and its types describe the app's requests, the compute files run on the server; none is a page.
+        // Matched as a file server would resolve the path (decoded, `//` and `.` dropped, and any letter case, for a
+        // file system that ignores it), not as the request spells it
         if read
-            && matches!(
-                req.uri().path().strip_prefix('/'),
-                Some(manifest::FILE | manifest::TYPES | manifest::COMPUTE_MODULE | manifest::COMPUTE_WORKER)
-            )
+            && normal_path(req.uri().path()).is_some_and(|p| self.embed.0.hidden.iter().any(|h| h.eq_ignore_ascii_case(&p)))
         {
             return async { Ok(Response::builder().status(StatusCode::NOT_FOUND).body(Body::empty()).unwrap()) }.boxed();
         }
@@ -777,6 +786,24 @@ async fn render(embed: EmbedLayer, i: usize, req: http::request::Parts, head: bo
         out.extend_from_slice(p);
     }
     res.status(StatusCode::OK).body(Body::from(out)).unwrap()
+}
+
+/// A request's path as a file server resolves it: percent-decoded, empty and `.` segments dropped, `..` going up, its
+/// segments joined by `/` without a leading one (`/./a%2Db//c` is `a-b/c`); None when it does not decode (the inner
+/// service answers it).
+fn normal_path(path: &str) -> Option<String> {
+    let decoded = percent_encoding::percent_decode_str(path).decode_utf8().ok()?;
+    let mut segments = Vec::new();
+    for s in decoded.split(['/', '\\']) {
+        match s {
+            "" | "." => {}
+            ".." => {
+                segments.pop();
+            }
+            s => segments.push(s),
+        }
+    }
+    Some(segments.join("/"))
 }
 
 /// Each cut of the page's future: its data's, or its job's, which waits for the data it reads.
@@ -1200,6 +1227,21 @@ mod shared_cases {
     fn escape_writes_lt_as_a_json_escape() {
         for c in cases().escape {
             assert_eq!(super::escape(bytes::Bytes::from(c.json.clone())), c.want.as_bytes(), "{}", c.json);
+        }
+    }
+    #[test]
+    fn a_path_as_a_file_server_resolves_it() {
+        for (path, want) in [
+            ("/sinter-compute.mjs", Some("sinter-compute.mjs")),
+            ("/sinter%2Dcompute.mjs", Some("sinter-compute.mjs")),
+            ("//./sinter-embed%2Ejson", Some("sinter-embed.json")),
+            ("/docs/sinter-compute.mjs", Some("docs/sinter-compute.mjs")),
+            ("/docs/../sinter-compute.mjs", Some("sinter-compute.mjs")),
+            ("/a%2Fb/", Some("a/b")),
+            ("/", Some("")),
+            ("/%FF.mjs", None),
+        ] {
+            assert_eq!(super::normal_path(path).as_deref(), want, "{path}");
         }
     }
 }

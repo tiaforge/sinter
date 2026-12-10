@@ -406,8 +406,25 @@ async fn a_failure_is_reported_with_its_reason() {
 #[tokio::test]
 async fn the_manifest_and_its_types_are_not_served() {
     let embed = Embed::from_dir(app_build()).api(api()).skip("feed").build().unwrap();
-    for path in ["/sinter-embed.json", "/sinter-embed.d.ts"] {
+    // as a file server resolves the path: decoded, `//` and `.` dropped, in any letter case
+    for path in [
+        "/sinter-embed.json",
+        "/sinter-embed.d.ts",
+        "/sinter%2Dembed.json",
+        "/sinter-embed%2Ejson",
+        "/sinter%2dembed%2ed.ts",
+        "//sinter-embed.json",
+        "/./sinter-embed.json",
+        "/.//./sinter-embed.d.ts",
+        "/assets/../sinter-embed.json",
+        "/Sinter-Embed.JSON",
+        "/SINTER-EMBED.D.TS",
+    ] {
         assert_eq!(text(app(embed.clone()), get_(path)).await.0, StatusCode::NOT_FOUND, "{path}");
+    }
+    // the app's own files of the same name elsewhere, and a path that does not decode: the inner service's
+    for path in ["/docs/sinter-embed.json", "/sinter-embed.json/x", "/sinter-embed.jsonx", "/sinter-embed%FF.json"] {
+        assert_eq!(text(app(embed.clone()), get_(path)).await.2, "static file", "{path}");
     }
 }
 
@@ -687,8 +704,9 @@ async fn a_build_with_jobs_is_served_without_running_them() {
                 r#"{HEAD}<script type="application/json" data-sn="0">{{"article":{{"slug":"x"}}}}</script><script type="application/json" data-sn="1"></script></head><body></body></html>"#
             )
         );
-        for path in ["/sinter-compute.mjs", "/sinter-compute-worker.mjs"] {
+        for path in ["/sinter-compute.mjs", "/sinter-compute-worker.mjs", "/sinter%2Dcompute.mjs", "//sinter-compute.mjs", "/./Sinter-Compute-Worker.mjs"] {
             assert_eq!(text(a.clone(), get_(path)).await.0, StatusCode::NOT_FOUND, "{path}");
         }
+        assert_eq!(text(a.clone(), get_("/docs/sinter-compute.mjs")).await.2, "static file");
     }
 }

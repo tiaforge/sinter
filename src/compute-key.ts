@@ -98,6 +98,12 @@ export function computeText(f: (...args: unknown[]) => unknown, args: unknown[])
   const k = callKey(args);
   if (k === null) return null;
   const v = f(...args);
+  // an async helper: no result, and its promise's rejection, later, must not end the server's process
+  if (v != null && (typeof v == 'object' || typeof v == 'function')) {
+    let then: unknown;
+    try { then = (v as PromiseLike<unknown>).then; } catch { return null; }
+    if (typeof then == 'function') { try { Promise.resolve(v).catch(() => {}); } catch { /* nothing to do */ } return null; }
+  }
   return plainJson(v) ? JSON.stringify({ k, v }) : null;
 }
 

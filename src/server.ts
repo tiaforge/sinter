@@ -120,6 +120,12 @@ interface Options<B extends BuildTypes> {
    * with `dir`, imported from there at startup when the build has one; else none
    */
   compute?: false | ComputeModule;
+  /**
+   * the most data a job runs on, in bytes: its resources' data as written into the page, summed (default
+   * 128 kB). A job over it is not run (the browser computes it): the helper runs in the server's thread, and
+   * its input is often what your users wrote
+   */
+  computeMaxBytes?: number;
   /** a helper's result could not be put into a page (the browser computes it instead); default: a `console.warn` */
   onComputeError?: (failure: { page: string; fn: number; reason: string }) => void;
 }
@@ -273,6 +279,20 @@ type Fill = Uint8Array | null | number;
 // why a page's requests were aborted: made once, as an abort without a reason makes a DOMException each time
 const LATE = new Error('sinter: the page\'s time limit passed'), LEFT = new Error('sinter: the visitor went away'), ENDED = new Error('sinter: the page ended');
 
+/** what a resolver or a helper threw, as text; never throws itself (a thrown value may be anything: a Symbol, an object without a prototype, one whose `message` throws) */
+function threw(e: unknown): string {
+  try { return `threw ${(e as Error)?.message ?? e}`; } catch { /* below */ }
+  try { return `threw ${String(e)}`; } catch { /* below */ }
+  return 'threw a value that is not an Error';
+}
+
+/** calls a hook of the app's; one that throws is reported, not passed on (it would fail the page, or end the process from a promise nobody awaits) */
+function hook<F>(name: string, f: (failure: F) => void, failure: F) {
+  try { f(failure); } catch (e) {
+    try { console.error(`sinter: \`${name}\` ${threw(e)}`); } catch { /* nothing more to do */ }
+  }
+}
+
 /**
  * The layer for a build: reads its manifest and pages, and checks that every placeholder has a source (an
  * entry in `data`, or a request the build describes that this configuration can make); every problem is in
@@ -330,6 +350,8 @@ export async function embed<B extends BuildTypes = BuildTypes>(options: EmbedOpt
     }
   }
   if (helpers && typeof helpers.compute != 'function') throw Error('sinter: `compute`: not the build\'s sinter-compute.mjs (it exports no `compute` function)');
+  const computeMaxBytes = o.computeMaxBytes ?? 131072;
+  if (typeof computeMaxBytes != 'number' || !(computeMaxBytes >= 0)) throw Error(`sinter: \`computeMaxBytes\`: ${String(computeMaxBytes)} is not a number of bytes (0 or more; the default is 131072)`);
 
   const pages: Page[] = await Promise.all(m.pages.map(async (p) => ({ file: p.file, paths: p.paths, ...(p.arrays ? { arrays: p.arrays } : {}), ...split(p.file, text(await read(p.file)), p.data, helpers ? p.compute : undefined) })));
   const routes = m.routes ?? [];
@@ -343,8 +365,10 @@ export async function embed<B extends BuildTypes = BuildTypes>(options: EmbedOpt
   const tail = errorTail(o.errorText ?? 'Error, please retry later.', o.errorRedirect);
   const streamTail = enc.encode('</script>' + tail), errorDoc = enc.encode('<!DOCTYPE html><html><head><meta charset="utf-8">' + tail);
   const fetchFn = o.fetch ?? fetch;
-  const onError = o.onError ?? ((f) => console.warn(`sinter: ${f.page}: \`${f.resource}\`: ${f.url ?? ''} ${f.reason}; the page ends with the error text`));
-  const onComputeError = o.onComputeError ?? ((f) => console.warn(`sinter: ${f.page}: helper job ${f.fn}: ${f.reason}; the browser computes it instead`));
+  const onError_ = o.onError ?? ((f) => console.warn(`sinter: ${f.page}: \`${f.resource}\`: ${f.url ?? ''} ${f.reason}; the page ends with the error text`));
+  const onComputeError_ = o.onComputeError ?? ((f) => console.warn(`sinter: ${f.page}: helper job ${f.fn}: ${f.reason}; the browser computes it instead`));
+  const onError = (f: Parameters<typeof onError_>[0]) => hook('onError', onError_, f);
+  const onComputeError = (f: Parameters<typeof onComputeError_>[0]) => hook('onComputeError', onComputeError_, f);
 
   // the page for a path: the first, in the manifest's order, with a path that matches
   const pageRules = pages.flatMap((p, i) => p.paths.map((pattern) => ({ pattern, exact: false, i })));
@@ -353,6 +377,21 @@ export async function embed<B extends BuildTypes = BuildTypes>(options: EmbedOpt
   // the rule for a path: a redirect for exactly its `from`, a rewrite for a path its pattern matches; the first in order
   const routeAt = table(routes.map((r) => ({ pattern: r.from, exact: r.status != 200 })));
   const routeOf = (path: string) => { const k = routeAt(path); return k == Infinity ? undefined : routes[k]; };
+
+  // the build's files that are the server's, not the site's: never served, under any spelling a static handler behind
+  // the layer may read as one of them (percent-encoded, in other case, with `\\`, doubled or trailing slashes, `.`
+  // segments, trailing dots or spaces or `::$DATA`, which Windows ignores), in any folder: the layer has no notion of a
+  // base path, and a build under one (Vite's `base`) has them in that folder
+  const secret = [...new Set([FILE, 'sinter-embed.d.ts', 'sinter-compute.mjs', 'sinter-compute-worker.mjs', m.compute?.module, m.compute?.worker]
+    .filter((x): x is string => typeof x == 'string' && x != '').map((x) => x.slice(x.lastIndexOf('/') + 1).toLowerCase()))];
+  const hidden = (path: string) => {
+    let p = path.toLowerCase();
+    // the common case, a path that cannot name one: no escape, no `\\`, none of the names
+    if (!p.includes('%') && !p.includes('\\') && !secret.some((x) => p.includes(x))) return false;
+    try { p = decodeURIComponent(path).toLowerCase(); } catch { return false; }
+    const segments = p.replace(/\\/g, '/').split('/').filter((x) => x != '' && x != '.'), last = segments[segments.length - 1];
+    return last != null && secret.includes(last.replace(/::\$data$/, '').replace(/[. ]+$/, ''));
+  };
 
   /** a response's body, if it is a 2xx JSON one within maxBytes; else why not */
   async function body(res: Response, own = false): Promise<Uint8Array | string> {
@@ -417,7 +456,7 @@ export async function embed<B extends BuildTypes = BuildTypes>(options: EmbedOpt
       else return null;
     } catch (e) {
       if (req.signal.aborted) return 504;
-      got = `threw ${(e as Error)?.message ?? e}`;
+      got = threw(e);
     }
     if (got == null || got instanceof Uint8Array) return got && escape(got);
     onError({ page: req.page, resource: req.resource, url: req.url, reason: got });
@@ -430,27 +469,42 @@ export async function embed<B extends BuildTypes = BuildTypes>(options: EmbedOpt
    * each parsed once for all of the page's jobs
    */
   async function run(page: string, job: Job, needs: number[], fills: Array<Promise<Fill>>, parsed: unknown[]): Promise<Fill> {
-    const got = await Promise.all(needs.map((k) => fills[k]!));
-    const result = ((): string | Uint8Array | null => {
-      const data: unknown[] = [];
-      for (let n = 0; n < needs.length; n++) {
-        const f = got[n]!, k = needs[n]!;
-        // its data failed (the page ends there), or is left to the browser (a skip, a `when` that does not hold): nothing to report
-        if (typeof f == 'number' || f == null) return null;
-        if (!(k in parsed)) {
-          try { parsed[k] = JSON.parse(dec.decode(f)); } catch (e) { return `\`${job.needs[n]}\` is not JSON (${(e as Error).message})`; }
+    // never rejects: its promise is made at once and awaited only when the page reaches its placeholder, if ever
+    try {
+      const got = await Promise.all(needs.map((k) => fills[k]!));
+      const result = ((): string | Uint8Array | null => {
+        let size = 0;
+        for (const f of got) {
+          // its data failed (the page ends there), or is left to the browser (a skip, a `when` that does not hold): nothing to report
+          if (typeof f == 'number' || f == null) return null;
+          size += f.length;
         }
-        data.push(parsed[k]);
-      }
-      let out: unknown;
-      try { out = helpers!.compute(job.fn, data); } catch (e) { return `threw ${(e as Error)?.message ?? e}`; }
-      if (out == null) return 'no result (its arguments have no key, or its result is not JSON)';
-      if (typeof out != 'string') return 'the module returned no text';
-      const bytes = enc.encode(out);
-      return bytes.length > maxBytes ? `its result is over ${maxBytes} bytes` : escape(bytes);
-    })();
-    if (result == null || result instanceof Uint8Array) return result;
-    onComputeError({ page, fn: job.fn, reason: result });
+        // the helper runs in this thread: a large input (often what the site's users wrote) could hold it for long
+        if (size > computeMaxBytes) return `its data is over ${computeMaxBytes} bytes`;
+        const data: unknown[] = [];
+        for (let n = 0; n < needs.length; n++) {
+          const f = got[n] as Uint8Array, k = needs[n]!;
+          if (!(k in parsed)) {
+            try { parsed[k] = JSON.parse(dec.decode(f)); } catch (e) { return `\`${job.needs[n]}\` is not JSON (${(e as Error).message})`; }
+          }
+          data.push(parsed[k]);
+        }
+        let out: unknown;
+        try { out = helpers!.compute(job.fn, data); } catch (e) { return threw(e); }
+        if (out == null) return 'no result (its arguments have no key, or its result is not JSON)';
+        if (typeof out != 'string') {
+          // a module that returned a promise: its rejection, later, must not end the process
+          try { if (typeof (out as PromiseLike<unknown>)?.then == 'function') Promise.resolve(out).catch(() => {}); } catch { /* not a thenable */ }
+          return 'the module returned no text';
+        }
+        const bytes = enc.encode(out);
+        return bytes.length > maxBytes ? `its result is over ${maxBytes} bytes` : escape(bytes);
+      })();
+      if (result == null || result instanceof Uint8Array) return result;
+      onComputeError({ page, fn: job.fn, reason: result });
+    } catch (e) {
+      try { console.error(`sinter: ${page}: helper job ${job.fn}: ${threw(e)}`); } catch { /* nothing more to do */ }
+    }
     return null;
   }
 
@@ -478,12 +532,13 @@ export async function embed<B extends BuildTypes = BuildTypes>(options: EmbedOpt
     const got: Fill[] = new Array(page.placeholders.length), has: boolean[] = new Array(page.placeholders.length).fill(false);
     const fills = page.placeholders.map((s, k) =>
       s.resource == null ? (null as unknown as Promise<Fill>)
-        : Promise.race([fill({ page: page.file, resource: s.resource, url: describedUrl(s, params), params, request, signal }, api, rest, s.headers).then((f) => { pending--; got[k] = f; has[k] = true; return f; }), late]));
+        : Promise.race([fill({ page: page.file, resource: s.resource, url: describedUrl(s, params), params, request, signal }, api, rest, s.headers).catch(() => 502 as Fill).then((f) => { pending--; got[k] = f; has[k] = true; return f; }), late]));
     // the helpers' results, each as soon as the data it needs is in (the page's time limit applies to that data)
     if (page.data < fills.length) {
       const parsed: unknown[] = [];
       page.placeholders.forEach((s, k) => {
-        if (s.resource == null) fills[k] = run(page.file, s.job, s.needs, fills, parsed).then((f) => { got[k] = f; has[k] = true; return f; });
+        // (run never rejects; the catch is a backstop, as the promise may never be awaited)
+        if (s.resource == null) fills[k] = run(page.file, s.job, s.needs, fills, parsed).catch(() => null).then((f) => { got[k] = f; has[k] = true; return f; });
       });
     }
     // the page is out (or ended early): stop whatever is still fetching
@@ -551,7 +606,7 @@ export async function embed<B extends BuildTypes = BuildTypes>(options: EmbedOpt
     }
     const path = url.pathname;
     // the manifest and its types describe the app's requests, the helpers' modules are the server's; they are not pages
-    if (path == '/' + FILE || path == '/sinter-embed.d.ts' || path == '/sinter-compute.mjs' || path == '/sinter-compute-worker.mjs') return new Response(null, { status: 404 });
+    if (hidden(path)) return new Response(null, { status: 404 });
     const route = routeOf(path);
     // an unprefixed URL of a site with languages: to the visitor's, temporary, as it differs per visitor
     if (locales && route?.choose) {

@@ -6,13 +6,7 @@ Attribute names, function names and diagnostic codes are public API. Before
 How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 - Put it under `## Unreleased`, in one of these subsections, in this order: `### Breaking`, `### Added`,
-  `### Changed`, `### Fixed`, `### Fixed
-
-- A component with an [early renderer](docs/components.md#early-renderers) and a script that loads with a lazy
-  package kept its early-rendered content when its props changed before the script arrived. Its script now builds
-  from the props it has.
-
-### Performance`. Leave out the ones a release does not need.
+  `### Changed`, `### Fixed`, `### Performance`. Leave out the ones a release does not need.
 - One bullet per change, for someone upgrading: a sentence or two on what changed and what to do, with the
   option, attribute, default or diagnostic code it concerns, and a link to the doc that has the details.
 - A Breaking bullet says how to migrate (`npx sinter migrate --write` where it writes the change).
@@ -47,6 +41,12 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   the document: the early script fills the rows first and inserts them together. A renderer that only fills the root
   from its props, as the contract asks, is not affected; one that measured the root or looked up from it finds nothing
   there.
+
+### Fixed
+
+- A component with an [early renderer](docs/components.md#early-renderers) and a script that loads with a lazy
+  package kept its early-rendered content when its props changed before the script arrived. Its script now builds
+  from the props it has.
 
 ### Performance
 

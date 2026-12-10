@@ -29,12 +29,11 @@ internal sealed class SinterMiddleware(RequestDelegate next, SinterEngine engine
         var path = req.Path.Value is { Length: > 0 } v ? v : "/";
         // the manifest and its types describe the app's requests, the compute module and its worker are the
         // server's: they are not pages
-        foreach (var hidden in engine.Hidden)
-            if (path == hidden)
-            {
-                ctx.Response.StatusCode = StatusCodes.Status404NotFound;
-                return Task.CompletedTask;
-            }
+        if (IsHidden(path, engine.Hidden))
+        {
+            ctx.Response.StatusCode = StatusCodes.Status404NotFound;
+            return Task.CompletedTask;
+        }
         var route = engine.Route(path);
         // an unprefixed URL of a site with languages: to the visitor's (the `locale` cookie the pages set, else
         // Accept-Language, else the base), the page's path under its prefix (a fixed rule's target: `/about.html`
@@ -68,6 +67,36 @@ internal sealed class SinterMiddleware(RequestDelegate next, SinterEngine engine
             ctx.Request.RouteValues.Clear();
         }
         return next(ctx);
+    }
+
+    /// <summary>
+    /// A request for one of <paramref name="hidden"/> (<c>/sinter-embed.json</c>) as the static files would find it:
+    /// they drop empty segments (<c>//sinter-embed.json</c>), a file system may take <c>\</c> for <c>/</c> and ignore
+    /// case and a name's trailing dots and spaces (Windows). <c>.</c> and <c>..</c> are resolved too, in case the server
+    /// has not. A file of the same name in a folder (<c>/docs/sinter-compute.mjs</c>) is the app's.
+    /// </summary>
+    internal static bool IsHidden(string path, string[] hidden)
+    {
+        // (most requests name none of them: nothing to normalise)
+        var named = false;
+        foreach (var h in hidden)
+            if (path.Contains(h.AsSpan(1), StringComparison.OrdinalIgnoreCase)) { named = true; break; }
+        if (!named) return false;
+        var segments = new List<string>();
+        foreach (var s in path.Split('/', '\\'))
+        {
+            if (s == "..")
+            {
+                if (segments.Count > 0) segments.RemoveAt(segments.Count - 1);
+                continue;
+            }
+            var t = s.TrimEnd('.', ' ');
+            if (t.Length > 0) segments.Add(t);
+        }
+        var normal = "/" + string.Join('/', segments);
+        foreach (var h in hidden)
+            if (string.Equals(normal, h, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
     }
 
     /// <summary>
@@ -149,7 +178,7 @@ internal sealed class SinterMiddleware(RequestDelegate next, SinterEngine engine
             for (var k = 0; k < fills.Length; k++)
             {
                 var slot = page.Slots[k];
-                fills[k] = slot >= 0 ? data[slot] : engine.RunJob(page, ~slot, data, both.Token);
+                fills[k] = slot >= 0 ? data[slot] : engine.RunJob(page, ~slot, data, both.Token, deadline.Token);
             }
         }
         try
@@ -159,7 +188,10 @@ internal sealed class SinterMiddleware(RequestDelegate next, SinterEngine engine
         }
         finally
         {
-            // the page is out (or ended early): stop whatever is still fetching
+            // the page is out (or ended early): stop whatever is still fetching. Past its time limit, with the visitor
+            // still there, a job still running was cut off by it: the deadline first, so that the job says so
+            if (!ctx.RequestAborted.IsCancellationRequested && TimeProvider.System.GetElapsedTime(started) >= o.Timeout)
+                await deadline.CancelAsync().ConfigureAwait(false);
             await cts.CancelAsync().ConfigureAwait(false);
             for (var i = 0; i < data.Length; i++)
             {

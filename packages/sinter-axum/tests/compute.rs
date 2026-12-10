@@ -33,11 +33,13 @@ fn node() -> bool {
     ok
 }
 
-/// More jobs over the stand-in: 4 counts its calls, 5 answers the worker's process id, 6 takes 20 ms and answers it too.
+/// More jobs over the stand-in: 4 counts its calls, 5 answers the worker's process id, 6 takes 20 ms and answers it too,
+/// 7 counts its calls too, its first answer 10 `<` longer.
 const MORE: &str = r#"import { compute as stand } from './stand-in.mjs';
 let n = 0;
 export function compute(fn, data) {
   if (fn === 4) return JSON.stringify({ k: 'c', v: ++n });
+  if (fn === 7) { ++n; return JSON.stringify({ k: 'c', v: (n === 1 ? '<'.repeat(10) : '') + n }); }
   if (fn === 5) return JSON.stringify({ k: 'p', v: globalThis.process.pid });
   if (fn === 6) { const t = Date.now() + 20; while (Date.now() < t); return JSON.stringify({ k: 's', v: globalThis.process.pid }); }
   return stand(fn, data);
@@ -47,13 +49,27 @@ export function compute(fn, data) {
 /// a page: its path, and its jobs (`fn`, `needs`)
 type PageJobs<'a> = (&'a str, &'a [(u32, &'a [&'a str])]);
 
+/// A build's directory, removed when the test ends.
+struct Dir(PathBuf);
+
+impl std::ops::Deref for Dir {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 /// A build whose pages (`(path, jobs)`, each job `(fn, needs)`) have the data `a` (`/api/a?x=…`), `b` (`/api/b`), `c`
 /// (left to the browser), `bad` (fails) as `data` lists them, and their jobs' placeholders after the data's; `more`: the
 /// module with jobs 4-6.
-fn site(name: &str, data: &[&str], pages: &[PageJobs], more: bool) -> PathBuf {
-    static N: AtomicUsize = AtomicUsize::new(0);
-    let dir = std::env::temp_dir().join(format!("sinter-axum-compute-{}-{name}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
-    std::fs::create_dir_all(&dir).unwrap();
+fn site(name: &str, data: &[&str], pages: &[PageJobs], more: bool) -> Dir {
+    let dir = empty(name);
     std::fs::copy(Path::new(FIXTURES).join("sinter-compute-worker.mjs"), dir.join("sinter-compute-worker.mjs")).unwrap();
     if more {
         std::fs::copy(Path::new(FIXTURES).join("sinter-compute.mjs"), dir.join("stand-in.mjs")).unwrap();
@@ -91,6 +107,14 @@ fn site(name: &str, data: &[&str], pages: &[PageJobs], more: bool) -> PathBuf {
     );
     std::fs::write(dir.join("sinter-embed.json"), manifest).unwrap();
     dir
+}
+
+/// a new empty directory
+fn empty(name: &str) -> Dir {
+    static N: AtomicUsize = AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!("sinter-axum-compute-{}-{name}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+    std::fs::create_dir_all(&dir).unwrap();
+    Dir(dir)
 }
 
 fn json(v: String) -> impl IntoResponse {
@@ -305,8 +329,8 @@ async fn a_repeated_input_asks_no_worker_and_the_cache_evicts_the_least_recent()
     assert_eq!(v(page(&a, "/?x=1").await.1), r#"{"k":"c","v":1}"#);
     assert_eq!(v(page(&a, "/?x=2").await.1), r#"{"k":"c","v":2}"#);
     assert_eq!(v(page(&a, "/?x=1").await.1), r#"{"k":"c","v":1}"#);
-    // room for one entry (4 + 24 bytes of input, 15 of result): `x=1` evicted by `x=2`
-    let a = app(embed(&dir).compute(slow_ok().cache_bytes(60)).build().unwrap());
+    // room for one entry (128 of its own, 4 + 24 bytes of input, 15 of result): `x=1` evicted by `x=2`
+    let a = app(embed(&dir).compute(slow_ok().cache_bytes(250)).build().unwrap());
     for (x, want) in [(1, 1), (1, 1), (2, 2), (2, 2), (1, 3)] {
         assert_eq!(v(page(&a, &format!("/?x={x}")).await.1), format!(r#"{{"k":"c","v":{want}}}"#), "x={x}");
     }
@@ -372,8 +396,7 @@ async fn dropping_the_layer_ends_its_workers() {
 
 #[tokio::test]
 async fn a_build_without_compute_is_served_as_before() {
-    let dir = std::env::temp_dir().join(format!("sinter-axum-compute-{}-old", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = empty("old");
     std::fs::write(
         dir.join("sinter-embed.json"),
         r#"{ "version": 2, "pages": [ { "file": "index.html", "paths": ["/"], "data": [ { "id": 0, "resource": "b", "src": ["/api/b"] } ] } ] }"#,
@@ -402,9 +425,151 @@ fn without_a_runtime_at_build_the_workers_start_with_the_first_page() {
 #[tokio::test]
 async fn the_compute_files_are_not_served() {
     let dir = site("files", &["a"], &[("/", &[(0, &["a"])])], false);
-    let a = app(embed(&dir).build().unwrap());
-    for path in ["/sinter-compute.mjs", "/sinter-compute-worker.mjs"] {
-        let res = a.clone().oneshot(Request::get(path).body(Body::empty()).unwrap()).await.unwrap();
-        assert_eq!(res.status(), StatusCode::NOT_FOUND, "{path}");
+    std::fs::create_dir(dir.join("docs")).unwrap();
+    std::fs::write(dir.join("docs/sinter-compute.mjs"), "// the app's").unwrap();
+    // over a file server that has them: what it would resolve to them, however spelled, is not served
+    let a = Router::new().fallback_service(tower_http::services::ServeDir::new(&*dir)).layer(embed(&dir).build().unwrap());
+    let status = |path: &'static str| {
+        let a = a.clone();
+        async move { a.oneshot(Request::get(path).body(Body::empty()).unwrap()).await.unwrap().status() }
+    };
+    for path in [
+        "/sinter-compute.mjs",
+        "/sinter-compute-worker.mjs",
+        "/sinter-embed.json",
+        "/sinter%2Dcompute.mjs",
+        "/sinter%2dcompute-worker%2Emjs",
+        "/sinter-embed%2Ejson",
+        "//sinter-compute.mjs",
+        "/./sinter-compute-worker.mjs",
+        "/docs/../sinter-compute.mjs",
+        "/Sinter-Compute.mjs",
+        "/SINTER-COMPUTE-WORKER.MJS",
+        "/%2Fsinter-compute.mjs",
+    ] {
+        assert_eq!(status(path).await, StatusCode::NOT_FOUND, "{path}");
     }
+    // a file of the app's of that name elsewhere is served
+    assert_eq!(status("/docs/sinter-compute.mjs").await, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_hook_that_panics_takes_nothing_down() {
+    if !node() {
+        return;
+    }
+    // job 1 throws: the hook is called, and panics, at every page; job 0 is answered, then from the cache
+    let dir = site("panics", &["a"], &[("/", &[(1, &["a"]), (0, &["a"])])], false);
+    let calls = Arc::new(AtomicUsize::new(0));
+    let c = calls.clone();
+    let a = app(embed(&dir)
+        .compute(slow_ok())
+        .on_compute_error(move |e: &ComputeError| {
+            c.fetch_add(1, Ordering::SeqCst);
+            panic!("a hook that panics: {}", e.reason)
+        })
+        .build()
+        .unwrap());
+    for x in ["1", "1", "2", "1"] {
+        let a = a.clone();
+        let (status, html) = tokio::spawn(async move { page(&a, &format!("/?x={x}")).await }).await.expect("no panic");
+        assert_eq!((status, slot(&html, 1), slot(&html, 2).starts_with(r#"{"k":"k0""#)), (StatusCode::OK, "", true), "{html}");
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 4);
+    // nor a supervisor: a runtime that cannot start is reported again after its backoff
+    let calls = Arc::new(AtomicUsize::new(0));
+    let c = calls.clone();
+    let layer = embed(&dir)
+        .compute(Compute::new().command(["sinter-no-such-runtime"]))
+        .on_compute_error(move |e: &ComputeError| {
+            if e.page.is_none() {
+                c.fetch_add(1, Ordering::SeqCst);
+            }
+            panic!("a hook that panics")
+        })
+        .build()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while calls.load(Ordering::SeqCst) < 2 {
+        assert!(Instant::now() < deadline, "the supervisor stopped");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    drop(layer);
+}
+
+#[tokio::test]
+async fn a_result_over_max_bytes_once_escaped_is_neither_delivered_nor_kept() {
+    if !node() {
+        return;
+    }
+    // job 7's first answer: 28 bytes, 78 with its `<` escaped; its second, 17
+    let dir = site("escaped", &["a"], &[("/", &[(7, &["a"])])], true);
+    let (e, seen) = hook(embed(&dir).compute(slow_ok()).max_bytes(40));
+    let a = app(e.build().unwrap());
+    assert_eq!(slot(&page(&a, "/").await.1, 1), "");
+    assert_eq!(*seen.lock().unwrap(), [(Some("p0.html".into()), Some(7), "over 40 bytes".into())]);
+    // the same input asks the worker again: the first answer was not kept
+    assert_eq!(slot(&page(&a, "/").await.1, 1), r#"{"k":"c","v":"2"}"#);
+    assert_eq!(seen.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn a_layer_built_in_a_runtime_that_has_ended_runs_jobs_in_the_next() {
+    if !node() {
+        return;
+    }
+    // job 5: the worker's process id
+    let dir = site("runtimes", &["a"], &[("/", &[(5, &["a"])])], true);
+    let (e, seen) = hook(embed(&dir).compute(slow_ok().cache_bytes(0)));
+    let layer = tokio::runtime::Runtime::new().unwrap().block_on(async { e.build().unwrap() });
+    let pid = |html: &str| slot(html, 1).strip_prefix(r#"{"k":"p","v":"#).and_then(|r| r.strip_suffix('}')).map(str::to_string);
+    for _ in 0..2 {
+        // its supervisor went with that runtime: started again in this one, once, however many pages race to it
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(4).enable_all().build().unwrap();
+        let pages = rt.block_on(futures_util::future::join_all((0..8).map(|i| {
+            let a = app(layer.clone());
+            async move { page(&a, &format!("/?x={i}")).await.1 }
+        })));
+        let pids: std::collections::HashSet<_> = pages.iter().map(|h| pid(h)).collect();
+        assert_eq!(pids.len(), 1, "{pids:?} {:?}", seen.lock().unwrap());
+        assert!(pids.iter().all(Option::is_some), "{pages:?} {:?}", seen.lock().unwrap());
+    }
+    assert!(seen.lock().unwrap().iter().all(|s| s.0.is_none()), "{:?}", seen.lock().unwrap());
+}
+
+#[tokio::test]
+async fn a_page_already_out_of_time_sends_no_job_and_reports_none() {
+    // (no node needed: the job is not sent) `a` comes in past the page's time limit, the resolver blocking
+    let dir = site("late", &["a"], &[("/", &[(0, &["a"])])], false);
+    let (e, seen) = hook(
+        Embed::from_dir(&*dir)
+            .timeout(Duration::from_millis(100))
+            .resolve("a", |_| async {
+                std::thread::sleep(Duration::from_millis(200));
+                Some(bytes::Bytes::from_static(br#"{"title":"a"}"#))
+            })
+            .compute(Compute::new().command(["sinter-no-such-runtime"])),
+    );
+    let (status, html) = page(&app(e.build().unwrap()), "/").await;
+    assert_eq!((status, slot(&html, 0), slot(&html, 1)), (StatusCode::OK, r#"{"title":"a"}"#, ""));
+    assert!(seen.lock().unwrap().iter().all(|s| s.0.is_none()), "{:?}", seen.lock().unwrap());
+}
+
+#[tokio::test]
+async fn a_worker_slow_to_start_is_not_killed() {
+    if !node() {
+        return;
+    }
+    // 1.5 s before it reads its input: more than a started worker may take for an answer, not a cold one
+    let dir = site("cold", &["a"], &[("/", &[(0, &["a"])])], false);
+    let w = std::fs::read_to_string(Path::new(FIXTURES).join("sinter-compute-worker.mjs")).unwrap();
+    let slow = w.replacen("let buf = ", "{ const t = Date.now() + 1500; while (Date.now() < t); }\nlet buf = ", 1);
+    assert_ne!(w, slow);
+    std::fs::write(dir.join("sinter-compute-worker.mjs"), slow).unwrap();
+    let (e, seen) = hook(embed(&dir).compute(slow_ok()));
+    let t = Instant::now();
+    let (_, html) = page(&app(e.build().unwrap()), "/").await;
+    assert_eq!(slot(&html, 1), A, "{:?}", seen.lock().unwrap());
+    assert!(t.elapsed() >= Duration::from_millis(1500));
+    assert!(seen.lock().unwrap().is_empty(), "{:?}", seen.lock().unwrap());
 }

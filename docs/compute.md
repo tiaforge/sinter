@@ -104,7 +104,7 @@ A manifest without `compute` is a build without it: a layer works unchanged.
 ```
 
 The same form and number space as the data placeholders, after all of them. Filled, it holds the module's answer,
-`{"k":"<key>","v":<result>}`, written like data: `<` escaped as `<`, within the layer's size limit. Run a job
+`{"k":"<key>","v":<result>}`, written like data: `<` escaped as `\u003c`, within the layer's size limit. Run a job
 only when every resource in `needs` was filled with data; otherwise leave the placeholder empty. A resource left to
 the browser (a `when` that does not hold, a skip) is the normal case of that, not an error.
 
