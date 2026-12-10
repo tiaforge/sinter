@@ -36,4 +36,3 @@ const feature: Feature = {
   },
 };
 export default feature;
-
