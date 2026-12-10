@@ -212,6 +212,8 @@ struct Cfg {
     worker: PathBuf,
     on_error: OnComputeError,
     cache: Option<Mutex<Cache>>,
+    /// the largest result a page takes ([`Embed::max_bytes`](crate::Embed::max_bytes))
+    max_bytes: usize,
 }
 
 impl Cfg {
@@ -234,7 +236,7 @@ pub(crate) struct Pool {
 
 impl Pool {
     /// A build's workers, not started; an error when the build's files are missing.
-    pub fn new(c: Compute, dir: &Path, module: &str, worker: &str, on_error: OnComputeError) -> Result<Self, String> {
+    pub fn new(c: Compute, dir: &Path, module: &str, worker: &str, on_error: OnComputeError, max_bytes: usize) -> Result<Self, String> {
         if c.command.is_empty() {
             return Err("compute: the command is empty (Compute::new().command([\"node\"]))".into());
         }
@@ -255,6 +257,7 @@ impl Pool {
                 worker: dir.join(worker),
                 dir,
                 on_error,
+                max_bytes,
                 cache: (c.cache_bytes > 0).then(|| Mutex::new(Cache::new(c.cache_bytes))),
             }),
             slots: (0..c.workers).map(|_| Arc::default()).collect(),
@@ -273,7 +276,7 @@ impl Pool {
         }
         for slot in &self.slots {
             // the first one at once, so a page right after this finds it running
-            let first = launch(&self.cfg, slot);
+            let first = launch(&self.cfg, slot).map_err(|reason| self.cfg.report(None, None, reason)).ok();
             tokio::spawn(supervise(slot.clone(), self.cfg.clone(), first, self.stopped.clone()));
         }
     }
@@ -299,7 +302,8 @@ impl Pool {
         let now = Instant::now();
         let until = deadline.min(now + self.timeout);
         match timeout_at(until, rx).await {
-            Ok(Ok(Ok(out))) => within(crate::escape(out), max_bytes).or_else(|| fail(format!("over {max_bytes} bytes"))),
+            // escaped by the reader, as the cache keeps it
+            Ok(Ok(Ok(out))) => within(out, max_bytes).or_else(|| fail(format!("over {max_bytes} bytes"))),
             Ok(Ok(Err(reason))) => fail(reason),
             Ok(Err(_)) => fail("the worker ended".into()),
             Err(_) => fail(format!("time limit ({} ms)", until.saturating_duration_since(now).as_millis())),
@@ -385,12 +389,13 @@ fn launch(cfg: &Cfg, slot: &Slot) -> Result<Launched, String> {
 }
 
 /// Keeps a slot's worker running until the pool is dropped: started again after it fails or ends, with a backoff.
-async fn supervise(slot: Arc<Slot>, cfg: Arc<Cfg>, first: Result<Launched, String>, mut stop: watch::Receiver<()>) {
+/// `first`: the worker [`Pool::start`] started, None when it could not (and said so).
+async fn supervise(slot: Arc<Slot>, cfg: Arc<Cfg>, first: Option<Launched>, mut stop: watch::Receiver<()>) {
     let mut backoff = BACKOFF_MIN;
-    let mut next = Some(first);
+    let mut next = Some(first.ok_or(()));
     loop {
-        match next.take().unwrap_or_else(|| launch(&cfg, &slot)) {
-            Err(reason) => cfg.report(None, None, reason),
+        match next.take().unwrap_or_else(|| launch(&cfg, &slot).map_err(|reason| cfg.report(None, None, reason))) {
+            Err(()) => {}
             Ok(l) => {
                 let (end, answered) = serve(l, &slot, &cfg, &mut stop).await;
                 let Some(reason) = end else { return };
@@ -424,12 +429,25 @@ async fn serve(l: Launched, slot: &Slot, cfg: &Cfg, stop: &mut watch::Receiver<(
         let mut out = BufReader::new(stdout);
         loop {
             let Ok(n) = out.read_u32_le().await else { return None };
-            let mut buf = vec![0; n as usize];
-            if n < 5 || out.read_exact(&mut buf).await.is_err() {
+            if n < 5 {
                 return Some("an answer that is not a frame".to_string());
             }
-            let id = u32::from_le_bytes(buf[0..4].try_into().unwrap());
-            let (status, text) = (buf[4], Bytes::from(buf).slice(5..));
+            let Ok(id) = out.read_u32_le().await else { return None };
+            let Ok(status) = out.read_u8().await else { return None };
+            let len = n as usize - 5;
+            // larger than a page takes: not read into memory (nor is a length that is not one)
+            let (status, text) = if len > cfg.max_bytes {
+                match tokio::io::copy(&mut (&mut out).take(len as u64), &mut tokio::io::sink()).await {
+                    Ok(k) if k == len as u64 => (1, Bytes::from(format!("over {} bytes", cfg.max_bytes))),
+                    _ => return None,
+                }
+            } else {
+                let mut buf = vec![0; len];
+                if out.read_exact(&mut buf).await.is_err() {
+                    return None;
+                }
+                (status, Bytes::from(buf))
+            };
             let w = {
                 let mut q = conn.queue.lock().unwrap();
                 q.since = Instant::now();
@@ -443,7 +461,6 @@ async fn serve(l: Launched, slot: &Slot, cfg: &Cfg, stop: &mut watch::Receiver<(
                 if let (Some(c), Some(k)) = (&cfg.cache, w.key) {
                     c.lock().unwrap().put(k, out.clone());
                 }
-                // escaped already: escaping it again changes nothing
                 Ok(out)
             } else {
                 Err(String::from_utf8_lossy(&text).into_owned())

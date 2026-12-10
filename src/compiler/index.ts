@@ -2,7 +2,7 @@ import { canonical } from './canon.js';
 import { proc, nodeFs } from './proc.js';
 import { auditText, sameText } from './audit.js';
 import { compileParts, pageHead } from './passes.js';
-import { type CompileOptions, type CompileResult, type CompiledParts, type EarlyParts, type FnSource, type FnSources, type HelperManifest, type HelperOrigin, type PrefetchParts, type EmbedSlot, type EmbedCond, type RuntimeReason } from './types.js';
+import { type CompileOptions, type CompileResult, type CompiledParts, type EarlyParts, type FnSource, type FnSources, type HelperManifest, type HelperOrigin, type PrefetchParts, type EmbedSlot, type EmbedCond, type RuntimeReason, type ComputeCall } from './types.js';
 import { localSignIn, requestUrl } from './url-code.js';
 import { compactIR, type EarlyIR } from '../ir.js';
 import { coreParts } from '../core-parts.js';
@@ -12,7 +12,7 @@ import { dateTablesCode } from './date-tables.js';
 import { runtimeApi } from './apis.js';
 
 export type { SourceMap };
-export type { CompileOptions, CompileResult, CompiledParts, EarlyParts, FnSource, FnSources, HelperManifest, HelperOrigin, PrefetchParts, EmbedSlot, EmbedCond, RuntimeReason };
+export type { CompileOptions, CompileResult, CompiledParts, EarlyParts, FnSource, FnSources, HelperManifest, HelperOrigin, PrefetchParts, EmbedSlot, EmbedCond, RuntimeReason, ComputeCall };
 export type { Code, Diagnostic } from './diagnostics.js';
 export type { CheckUnit } from './check-unit.js';
 export type { ImageFormat, ImageHost, ImageInfo, ImageKind, ImageResult, ImageVariant } from './images.js';
@@ -155,7 +155,7 @@ function compileOne(html: string, options0: CompileOptions): CompileResult {
   const page = pageLines(parts, options);
   const out: CompileResult = {
     html: parts.html, module: css + page.text(), runtime: parts.runtime, preload: parts.preload, ...(parts.static ? { static: true as const } : {}),
-    diagnostics: parts.diagnostics, files: parts.files, ...(parts.globs ? { globs: parts.globs } : {}), ...(parts.pages ? { pages: parts.pages } : {}), ...(parts.axes ? { axes: parts.axes } : {}), ...(options.contentNs ? { contentNs: options.contentNs } : {}), styles: parts.styles, prefetch: parts.prefetch, embed: parts.embed, path: parts.ir.path ?? [], ...(parts.ir.urlArrays ? { urlArrays: parts.ir.urlArrays } : {}), ...(parts.prefetchOff ? { prefetchOff: true as const } : {}), ...(parts.loadEffect ? { loadEffect: parts.loadEffect } : {}), ...(parts.permanent ? { permanent: parts.permanent, ...(parts.keptSource ? { keptSource: parts.keptSource } : {}), ...(parts.keptBound ? { keptBound: parts.keptBound } : {}) } : {}), ...(parts.swapOff ? { swapOff: true as const } : {}),
+    diagnostics: parts.diagnostics, files: parts.files, ...(parts.globs ? { globs: parts.globs } : {}), ...(parts.pages ? { pages: parts.pages } : {}), ...(parts.axes ? { axes: parts.axes } : {}), ...(options.contentNs ? { contentNs: options.contentNs } : {}), styles: parts.styles, prefetch: parts.prefetch, embed: parts.embed, ...(parts.compute ? { compute: parts.compute } : {}), path: parts.ir.path ?? [], ...(parts.ir.urlArrays ? { urlArrays: parts.ir.urlArrays } : {}), ...(parts.prefetchOff ? { prefetchOff: true as const } : {}), ...(parts.loadEffect ? { loadEffect: parts.loadEffect } : {}), ...(parts.permanent ? { permanent: parts.permanent, ...(parts.keptSource ? { keptSource: parts.keptSource } : {}), ...(parts.keptBound ? { keptBound: parts.keptBound } : {}) } : {}), ...(parts.swapOff ? { swapOff: true as const } : {}),
     ...(parts.ir.urlReads ? { sameLinks: true as const } : {}),
     // the parts of the core the page module uses (a site's core keeps their union: src/core-parts.ts)
     ...(parts.static ? {} : { core: coreParts(parts.ir, parts.fns) }),
@@ -267,7 +267,8 @@ export function earlyPage(early: EarlyParts): { code: string; uses: string[] } {
   // a resource that needs its API's token: its early status reads whether one is stored
   // (and the guard, which the page passes it)
   const so = away || early.fns.some((x) => x.includes('$so(')) ? ['$so'] : [];
-  const more = [...extra, ...hr, ...so, ...(req?.uses ?? [])];
+  // helpers the server runs, called early: the lookup over the page's placeholders (`cz`, its `$cw` and `$cq`, earlyLines)
+  const more = [...extra, ...hr, ...so, ...(early.ir.cp ? ['cz'] : []), ...(req?.uses ?? [])];
   const uses = more.length ? [...new Set([...r.uses, ...more])].sort() : r.uses;
   return { code: `{ ir: ${JSON.stringify(ir)}, fns: f, scopes: ${r.scopes}, render: ${r.render}${req ? `, req: ${req.code}` : ''}${extra.map((x) => (x == away ? `, away: (o, b) => ${x}(o, b, $so)` : ', ' + x)).join('')}${own} }`, uses };
 }
@@ -321,6 +322,8 @@ function earlyLines(early: EarlyParts | null, options: Pick<CompileOptions, 'hel
     if (dates) lines.push(`const date = $dates(${JSON.stringify(lang)}, ${dates});`);
   }
   lines.push('');
+  // helpers the server runs, called early: their results in the page (early.ts `cz`)
+  if (early?.ir.cp) lines.push(`const [$cw, $cq] = cz(${JSON.stringify(early.ir.cp)});`);
   if (early) {
     lines.push('const page = () => {', '  const f = [');
     early.fns.forEach((f, i) => lines.fn('    ', f, ',', early.sources?.fns[i]));
@@ -352,10 +355,12 @@ function pageLines(parts: CompiledParts, options: Pick<CompileOptions, 'helpers'
   // prefixed (a helper may be named as a feature: `keys`, `form`, …), and an identifier (`query-links` is `sn$query_links`)
   const local = (f: string) => `sn$${f.replace(/-/g, '_')}`;
   for (const f of parts.features) lines.push(`import ${local(f)} from '${RUNTIME}/${f}';`);
+  // helpers the server runs: their results looked for in the page, beside the lets that wait (lets.ts `computed`)
+  if (parts.ir.cp) lines.push(`import { computed as sn$computed } from '${RUNTIME}/lets';`);
   // next-page data: the app's pages, described in one module every page shares
   // swaps: the stub with the build's list, on every page that swaps (not one that opts out)
   const swaps = !!options.swap && !parts.swapOff;
-  const features = [...parts.features.map(local), ...(options.prefetch ? ['$prefetch'] : []), ...(swaps && options.swapList ? ['$swap'] : [])];
+  const features = [...parts.features.map(local), ...(parts.ir.cp ? ['sn$computed'] : []), ...(options.prefetch ? ['$prefetch'] : []), ...(swaps && options.swapList ? ['$swap'] : [])];
   if (options.prefetch) lines.push(`import $prefetch from ${JSON.stringify(options.prefetch)};`);
   if (swaps && options.swapList) lines.push(`import $swap from ${JSON.stringify(options.swapList)};`);
   // each helper from the module that declares it, as the early file imports them: past the helpers module and

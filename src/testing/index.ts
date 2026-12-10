@@ -55,7 +55,8 @@ import call from '../call.js';
 import debounce from '../debounce.js';
 import components from '../components.js';
 import nested from '../nested.js';
-import lets from '../lets.js';
+import lets, { computed } from '../lets.js';
+import { runJob, type JobNeed } from '../compute-key.js';
 import confirm from '../confirm.js';
 import models from '../models.js';
 import sse from '../sse.js';
@@ -294,6 +295,13 @@ export interface RenderOptions {
    */
   firstPaint?: true | FirstPaintTestOptions;
   /**
+   * @internal helpers the server runs (`sinter({ compute })`, docs/compute.md): the page compiles as a build with
+   * embedded data and `helpers` listed (`'crunch.parse'`); `run` stands for the server, by helper, the function it runs
+   * (the job over the page's embedded data, as the build's compute module runs it), its answer written into the
+   * placeholder; a helper without one leaves its placeholders empty, as a server without compute does
+   */
+  compute?: { helpers: string[]; run?: Record<string, (...args: any[]) => unknown> };
+  /**
    * the app's other pages, by file (`'article.html'`), for next-page data: links to them request their
    * data ahead, as in a build. A page answers at its `data-sn-path` patterns, else at its file's paths
    */
@@ -417,13 +425,13 @@ const PAGE = '/test/page.html';
  * constants, written into the document, and its early chunk run over it. Nothing is mounted:
  * bindings that wait for data are as the HTML has them.
  */
-export async function firstPaint(html: string, options: Pick<RenderOptions, 'helpers' | 'files' | 'components' | 'scripts' | 'earlyRenderers' | 'storage' | 'messages' | 'locale' | 'lazyHelpers'> & FirstPaintTestOptions = {}): Promise<{ root: HTMLElement; html: string }> {
+export async function firstPaint(html: string, options: Pick<RenderOptions, 'helpers' | 'files' | 'components' | 'scripts' | 'earlyRenderers' | 'storage' | 'messages' | 'locale' | 'lazyHelpers' | 'compute'> & FirstPaintTestOptions = {}): Promise<{ root: HTMLElement; html: string }> {
   if (current) { current.destroy(); current = null; }
   releaseLocale();
   const { files, components, scripts, earlyRenderers } = options;
   const helpers = withMessages(options);
-  const { parts } = compilePage(html, { helpers, ...(files ? { files } : {}), ...(components ? { components } : {}), ...(scripts ? { scripts } : {}), ...(earlyRenderers ? { earlyRenderers } : {}), ...(options.lazyHelpers ? { lazyHelpers: options.lazyHelpers } : {}), ...(options.messages || options.locale !== undefined ? { ...(options.messages ? { messages: options.messages } : {}), ...(options.locale !== undefined ? { locale: options.locale } : {}) } : {}), firstPaint: true });
-  writePage(parts.html, options.messages);
+  const { parts } = compilePage(html, { helpers, ...(files ? { files } : {}), ...(components ? { components } : {}), ...(scripts ? { scripts } : {}), ...(earlyRenderers ? { earlyRenderers } : {}), ...(options.lazyHelpers ? { lazyHelpers: options.lazyHelpers } : {}), ...(options.compute ? { compute: options.compute } : {}), ...(options.messages || options.locale !== undefined ? { ...(options.messages ? { messages: options.messages } : {}), ...(options.locale !== undefined ? { locale: options.locale } : {}) } : {}), firstPaint: true });
+  writePage(computedPage(parts, options.compute), options.messages);
   const env = config.env;
   config.env = { ...env, storage: () => options.storage ?? null };
   if (options.messages) messagesLocale(options);
@@ -517,6 +525,8 @@ async function paint(parts: CompiledParts, helpers: Record<string, unknown>, app
   // the compiled renderer, as the early file has it, with the early module's exports it calls
   const page = earlyPage(parts.early);
   for (const u of page.uses) { names.push(u); values.push((earlyExports as Record<string, unknown>)[u]); }
+  // helpers the server runs, called early: the early file's lookup over the page's placeholders
+  if (parts.early.ir.cp) { names.push('$cw', '$cq'); values.push(...earlyExports.cz(parts.early.ir.cp)); }
   // eslint-disable-next-line no-new-func -- tests only; pages load a compiled module
   const made = new Function(...names, `"use strict"; const f = [\n${parts.early.fns.join(',\n')}\n]; return ${page.code};`)(...values);
   await parse(() => { configured(); observe(() => made, requests(configured)); });
@@ -587,6 +597,8 @@ function compilePage(html: string, options: RenderOptions, strict: Strict = { on
     else if (v && typeof v === 'object') manifest.namespaces[k] = { module: k, members: Object.keys(v) };
   }
   for (const [k, v] of Object.entries(options.lazyHelpers ?? {})) manifest.namespaces[k] = { module: `lazy:${k}`, members: v.members };
+  // helpers the server runs: compiled as a build with embedded data compiles them
+  const compute = options.compute ? { embed: true, compute: options.compute.helpers } : {};
   // the messages are the content namespace `m`, as `inlang()` gives a build: not a namespace of the app's
   if (options.messages && manifest.namespaces.m) manifest.namespaces.m.module = 'sinter:content/m';
   // `sinter render`: where each helper is declared, so the helper modules that reach a lazy package are known (not the built-in messages)
@@ -652,7 +664,7 @@ function compilePage(html: string, options: RenderOptions, strict: Strict = { on
       return all.filter((f) => f.startsWith(d));
     }),
     // compiled as a build does (both passes: build-time constants, decided branches, unrolled loops); `firstPaint` runs the early chunk
-    prerender: true, ...(options.firstPaint ? { early: { module: null } } : {}),
+    prerender: true, ...(options.firstPaint ? { early: { module: null } } : {}), ...compute,
     ...(apis ? { openapi: apis.specs, ...(apis.apis ? { apis: apis.apis } : {}) } : options.openapi ? { openapi: [{ file: 'openapi.yml', doc: options.openapi }] } : {}),
     ...(options.images?.remote ? { remoteImages: resolveRemote(options.images.remote) } : {}),
     // static images stay as written in tests (no files to encode); the stylesheets size bound ones
@@ -710,6 +722,27 @@ function testApis(options: RenderOptions): { specs: OpenApiSpec[]; apis: ApisDef
     (doc) => { specs.push({ file: 'openapi.yml', doc }); return specs.length - 1; }, specs, 'vite.config.js');
   if (r.diagnostics.length) throw new Error(`sinter: ${r.diagnostics.map(formatDiagnostic).join('\n')}`);
   return { specs, apis: r.apis };
+}
+
+/**
+ * The page as a server with compute writes it (`RenderOptions.compute`): each job run over the page's embedded data, as
+ * the build's compute module runs it (`runJob`), by the test's function for its helper, its answer in its placeholder
+ * (`<` escaped, as data is); a job whose helper the test does not run, a resource left empty, or no answer: empty.
+ */
+function computedPage(parts: CompiledParts, compute: RenderOptions['compute']): string {
+  let html = parts.html;
+  for (const j of parts.compute ?? []) {
+    const f = compute?.run?.[j.helper];
+    if (!f) continue;
+    const text = (id: number | null | undefined) => (id == null ? '' : new RegExp(`<script type="application/json" data-sn="${id}">([^<]*)</script>`).exec(html)?.[1] ?? '');
+    const data = j.needs.map((n) => text(parts.ir.resources.find((r) => r.name === n.resource)?.data));
+    if (data.some((t) => !t.trim())) continue;
+    // eslint-disable-next-line no-new-func -- tests only: the job's arguments, as the build writes them into the compute module
+    const args = new Function(`return ${j.args};`)() as (d: unknown[]) => unknown[];
+    const out = runJob(f, args, j.needs.map((n): JobNeed => [n.select, n.ls ? 1 : 0]), data.map((t) => JSON.parse(t)));
+    if (out != null) html = html.replace(`<script type="application/json" data-sn="${j.id}"></script>`, `<script type="application/json" data-sn="${j.id}">${out.replace(/</g, '\\u003c')}</script>`);
+  }
+  return html;
 }
 
 /** The compiled page into the test document; the `<html>` element's own attributes as the browser has them. */
@@ -795,7 +828,7 @@ export async function render(html: string, options: RenderOptions = {}): Promise
 
   // the page
   const doc = document;
-  writePage(parts.html, options.messages);
+  writePage(computedPage(parts, options.compute), options.messages);
 
   // environment: fake clock, recorded navigation, in-memory storage
   let now = options.now instanceof Date ? options.now.getTime() : options.now ?? Date.parse('2026-01-01T09:00:00Z');
@@ -870,7 +903,7 @@ export async function render(html: string, options: RenderOptions = {}): Promise
     // the IR as the page module carries it
     ir: compactIR(parts.ir, { names: options.dev ?? true }), fns, env,
     // as in a build, where every page has the app's prefetch feature
-    features: [...parts.features.map((f) => FEATURES[f]!), prefetch(ahead, ahead.some((p) => p.a) ? lists : undefined)],
+    features: [...parts.features.map((f) => FEATURES[f]!), ...(parts.ir.cp ? [computed] : []), prefetch(ahead, ahead.some((p) => p.a) ? lists : undefined)],
     request: [...config.request, ...(requests ? [requests] : [])],
     transport: (url) => {
       const path = new URL(url, href).pathname;

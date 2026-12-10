@@ -30,6 +30,7 @@ import { pathPatterns, declare, walkChildren, resolveSources, runTargets, runCyc
 import { pagesOf, pageLocale, fileUses, ownLang, contentNs } from './declarations.js';
 import { collecting, prerender, embedFolded, dropFiles, foldScriptsOut, collectConstants, constantSources, placeFolded, helperCalls } from './prerender.js';
 import { expandConstants, siteKey, prefold, minify, snapshot, layoutOptions, layoutAnswers, spaceAnswers, imageContext, fixedState } from './second-pass.js';
+import { computeCalls, liveJobs, type ComputeJob } from './compute.js';
 import { fileScripts, declareLayers, addPlaceholders, placeholders, markLowPriority, dropConstants, anchors, shareTemplates, signedInGuard, placeTemplates, fixedDeps, runtimeReasons, linkStyles, injectScript, urlArrays, checkUrlArrays, checkListWrites, urlReads, ownPaths, checkDroppedQuery, seesSameLink, fileJson, embedSlots } from './finish.js';
 import { applyAliases } from './aliases.js';
 import { earlyParts, prefetchParts } from './early-parts.js';
@@ -641,6 +642,8 @@ export class Compiler {
 
   /** the helper modules that reach lazy packages (`page.lazy` indexes them) */
   readonly lazyMods: Array<{ module: string; local: string; lazy: string[] }> = [];
+  /** helpers the server runs (`compute`): the page's jobs (compute.ts) */
+  readonly computeJobs: ComputeJob[] = [];
 
   run(html: string): CompiledParts & { canonicalOnly?: boolean } {
     return this.finishPage(this.walkPage(html));
@@ -770,6 +773,8 @@ export class Compiler {
     fileScripts(this, doc);
     declareLayers(this, doc);
     if (this.opts.embed) addPlaceholders(this, doc);
+    // helpers the server runs: their calls over the data placeholders just made, each with a placeholder of its own
+    if (this.opts.compute?.length) computeCalls(this, doc);
     placeholders(this);
     // read by what the second pass decided and took out (a branch, a list with no entries): read
     let folded: Set<string> | undefined;
@@ -932,6 +937,8 @@ export class Compiler {
     // page's; compiled again without it, `compileTwice`)
     if (this.placedUnit?.finished && this.placedUnit.names.some((n) => !this.defsAsked.has(n))) this.unitStale ??= 'a definition of its unit it does not compile';
     if (!settled) this.settle();
+    // helpers the server runs: only the calls the evaluation left in the page keep their placeholders (compute.ts)
+    if (this.computeJobs.length) liveJobs(this);
     anchors(this);
     // (before the early file and the head templates: both number the templates that are left)
     if (this.opts.prerender && !this.opts.dev) shareTemplates(this);
@@ -982,11 +989,15 @@ export class Compiler {
     if (this.twin) ir.tw = 1;
     if (this.page.popover) ir.po = 1;
     // lets that wait for a lazy helper module (lets.ts), each module loaded by a function of the table
-    const lazyHelpers = this.lazyMods.filter((_, i) => this.fns.some((c) => c.includes(`$.$z(${i}, `)));
+    // (a call the server may run, `$.$q`, loads the module too when its result is not in the page)
+    const lazyHelpers = this.lazyMods.filter((_, i) => this.fns.some((c) => c.includes(`$.$z(${i}, `) || c.includes(`$.$q(${i}, `)));
     if (lazyHelpers.length) {
       this.features.add('lets');
       ir.lm = this.lazyMods.map((m) => this.fn(lazyHelpers.includes(m) ? `() => ${m.local}()` : '() => null', null));
     }
+    // helpers the server runs: the placeholders of the calls still in the page (compute.ts)
+    const jobs = this.computeJobs;
+    if (jobs.length) ir.cp = jobs.map((j) => [j.id, j.i, j.name]);
     if (paths.length) ir.path = paths;
     const arrays = urlArrays(this);
     if (arrays.length) ir.urlArrays = arrays;
@@ -1059,6 +1070,7 @@ export class Compiler {
       ...(this.remoteUsed ? { remote: this.opts.remoteImages!, remoteWidths: [...this.remoteWidths].sort((a, b) => a - b) } : {}),
       prefetch: this.prefetchOff ? null : prefetchParts(this),
       embed: embedSlots(this),
+      ...(jobs.length ? { compute: jobs.map(({ id, helper, module, export: e, needs, args, text }) => ({ id, helper, module, export: e, needs, args, text })) } : {}),
       ...(this.prefetchOff ? { prefetchOff: true as const } : {}),
       ...((effect) => (effect ? { loadEffect: effect } : {}))(loadEffects(this, ir, doc)),
       ...(this.permanentNames.length ? { permanent: [...this.permanentNames], keptSource: Object.fromEntries(this.keptSource), ...(this.keptBound.size ? { keptBound: [...this.keptBound] } : {}) } : {}),

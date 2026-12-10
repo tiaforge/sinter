@@ -248,6 +248,8 @@ export interface EarlyIR {
   path?: string[];
   /** the page's array parameters (`IR.urlArrays`), when something early reads `$url` */
   urlArrays?: string[];
+  /** helpers the server runs (`IR.cp`), when an early binding calls one: the early script reads their results */
+  cp?: Array<[id: number, module: number, name: string]>;
 }
 
 export interface TemplateDef {
@@ -404,6 +406,11 @@ export interface IR {
    * loads each one (its arrival is the path `$lz.<index>`); absent for none
    */
   lm?: number[];
+  /**
+   * helpers the server runs (`sinter({ compute })`): each compute placeholder's `data-sn` id and the helper whose result
+   * it holds, as a waiting let's `$.$q` names it (the `lm` index and the export); absent for none
+   */
+  cp?: Array<[id: number, module: number, name: string]>;
   /** the property names of grouped style bindings (`Binding.g`), each distinct list once */
   sg?: string[][];
   /**

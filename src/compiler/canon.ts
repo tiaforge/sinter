@@ -290,6 +290,8 @@ export function canonical(parts: CompiledParts): CompiledParts {
   for (const r of ir.resources) if (typeof r.data === 'number' && nmap.has(r.data)) r.data = nmap.get(r.data)!;
   for (const n of allNodes()) if (n.id != null && nmap.has(n.id)) n.id = nmap.get(n.id)!;
   if (early?.ir.emb) for (const e of Object.values(early.ir.emb)) if (nmap.has(e.id)) e.id = nmap.get(e.id)!;
+  // the compute placeholders' (helpers the server runs), in the page and its early file
+  for (const c of [...ir.cp ?? [], ...early?.ir.cp ?? []]) if (nmap.has(c[0])) c[0] = nmap.get(c[0])!;
   const html = apply(parts.html, markup.edits(nmap, tmap));
 
   // functions
@@ -319,6 +321,7 @@ export function canonical(parts: CompiledParts): CompiledParts {
   delete out.check;
   if (parts.json) out.json = new Map([...parts.json].map(([k, v]) => [nmap.get(k) ?? k, v] as [number, unknown]).sort((a, b) => a[0] - b[0]));
   if (parts.embed) out.embed = parts.embed.map((e) => ({ ...e, id: nmap.get(e.id) ?? e.id }));
+  if (parts.compute) out.compute = parts.compute.map((e) => ({ ...e, id: nmap.get(e.id) ?? e.id }));
   if (parts.fixedState) out.fixedState = parts.fixedState.map((p) => renamePath(p, names)).sort();
   if (parts.sources) out.sources = { ...parts.sources, fns: forder.map((i) => parts.sources!.fns[i] ?? null) };
   return out;

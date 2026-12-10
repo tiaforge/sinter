@@ -54,8 +54,11 @@ const own = (o: object, k: PropertyKey): unknown => {
   return d && 'value' in d && d.enumerable ? d.value : NONE;
 };
 
-/** an argument's key, one to one, or null for one that calls through uncached */
-function keyOf(v: unknown): string | null {
+/**
+ * an argument's key, one to one, or null for one that calls through uncached. Internal: also the key of a helper
+ * call the server runs (compute-key.ts), so that it keys exactly what memo() keys
+ */
+export function keyOf(v: unknown): string | null {
   const p = prim(v);
   if (p !== null || v === null || typeof v !== 'object') return p;
   const proto = Object.getPrototypeOf(v);

@@ -375,7 +375,7 @@ impl Embed {
         #[cfg(feature = "compute")]
         let compute = match (self.compute, files) {
             (Some(c), Some(f)) if pages.iter().any(|p| !p.jobs.is_empty()) => {
-                let pool = compute::Pool::new(c, &self.dir, &f.module, &f.worker, self.on_compute_error).map_err(Error)?;
+                let pool = compute::Pool::new(c, &self.dir, &f.module, &f.worker, self.on_compute_error, self.max_bytes).map_err(Error)?;
                 if tokio::runtime::Handle::try_current().is_ok() {
                     pool.start();
                 }
@@ -544,7 +544,12 @@ where
             }
         }
         // the manifest and its types describe the app's requests; they are not pages
-        if read && matches!(req.uri().path().strip_prefix('/'), Some(manifest::FILE | manifest::TYPES | manifest::COMPUTE_MODULE | manifest::COMPUTE_WORKER)) {
+        if read
+            && matches!(
+                req.uri().path().strip_prefix('/'),
+                Some(manifest::FILE | manifest::TYPES | manifest::COMPUTE_MODULE | manifest::COMPUTE_WORKER)
+            )
+        {
             return async { Ok(Response::builder().status(StatusCode::NOT_FOUND).body(Body::empty()).unwrap()) }.boxed();
         }
         // an unprefixed URL of a site with languages: to the visitor's (the `locale` cookie the pages set, else

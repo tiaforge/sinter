@@ -28,7 +28,7 @@ import type { RuntimeWarning } from './dev.js';
 import { rewriteCssImages, type CssImageHost } from './css-images.js';
 import { resolveRemote, type RemoteImages } from './remote.js';
 import { devRemote, remoteMiddleware } from './remote-dev.js';
-import type { EmbedSlot, ImageHost, ImageVariant, PrefetchParts, RuntimeReason, StyleSheet } from './compiler/index.js';
+import type { ComputeCall, EmbedSlot, ImageHost, ImageVariant, PrefetchParts, RuntimeReason, StyleSheet } from './compiler/index.js';
 import type { Switches } from './compiler/proc.js';
 import { moduleEffect } from './prerender-build.js';
 import { hasCspMeta, movesToDirectory, pageFile, pagePaths, pageUrl, prefetchModule, speculationRules, withRulesHash } from './prefetch-build.js';
@@ -149,6 +149,14 @@ export interface SinterOptions extends ProjectOptions {
    * `vite dev` is unaffected: there is no server there to fill them.
    */
   embed?: boolean;
+  /**
+   * With `embed`: helpers the server runs (docs/compute.md), as markup names them (`'md.parse'`, `'initials'`): each a
+   * helper of a module that reaches a package of `lazy`, and pure (it could run at build time). A waiting let's call of
+   * one whose arguments are only embedded data and constants gets a placeholder for its result, and the build writes
+   * `sinter-compute.mjs` (and `sinter-compute-worker.mjs`), which a server layer runs to fill it. With the result in the
+   * page, the let has its value before the first paint and the module does not load; without, it waits as before.
+   */
+  compute?: string[];
   /**
    * Other origins the app's resources, actions and streams may use: every page adds them to the
    * runtime's allowlist (as `configure({ origins })` would; list them here only), and their resources
@@ -299,7 +307,7 @@ const runtimeNames = (code: string) => /import \{([^}]*)\} from '@tiaforge-ui\/s
  * URL template of another shape, a component's early renderer): when not every page imports one, it is
  * bundled into the early files of the pages that do, and the shared head script, which every page loads, holds none of it.
  */
-const PAGE_OWN = new Set(['$so', 'away', 'awayVia', 'lists', 'withParams', 'toPage', '$hq', '$href', 'cr', 'fonts']);
+const PAGE_OWN = new Set(['$so', 'away', 'awayVia', 'lists', 'withParams', 'toPage', '$hq', '$href', 'cr', 'fonts', 'cz']);
 /** every part of the early runtime a build may turn off (src/runtime/early-flags.ts), which a page's compile names when its early file uses it */
 const EARLY_PARTS = ['EMBEDDED'];
 /**
@@ -380,7 +388,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   };
   // the options themselves, as nested ones: a typo (`typechek`) fails instead of doing nothing
   retiredOptions(options);
-  const OPTIONS = ['typecheck', 'compileHints', 'firstPaint', 'minifyHtml', 'images', 'redirects', 'site', 'sitemap', 'localePrefix', 'prefetch', 'embed', 'origins', 'fonts',
+  const OPTIONS = ['typecheck', 'compileHints', 'firstPaint', 'minifyHtml', 'images', 'redirects', 'site', 'sitemap', 'localePrefix', 'prefetch', 'embed', 'compute', 'origins', 'fonts',
     'content', 'messages', 'openapi', 'apis', 'complexity', 'expansionLimit', 'explainWrites', 'static', 'swap', 'lazy', 'libraries', 'strict'];
   const unknown = Object.keys(options).find((k) => !OPTIONS.includes(k));
   if (unknown) throw new Error(`sinter({ ${unknown} }) is not an option.${didYouMean(unknown, OPTIONS)}`);
@@ -687,7 +695,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   /** build: the text families of each bundled stylesheet's faces without `font-display` (`textFamilies`), by its file */
   const textOf = new Map<string, Promise<Set<string>>>();
   /** build: each page's embedded-data placeholders and the paths it answers at, by file */
-  const embedPages = new Map<string, { file: string; paths: string[]; arrays?: string[]; data: EmbedSlot[] }>();
+  const embedPages = new Map<string, { file: string; paths: string[]; arrays?: string[]; data: EmbedSlot[]; compute?: ComputeCall[] }>();
   /** origins of resources that could have been requested early, not listed in `origins` (reported once per build) */
   const unlisted = new Set<string>();
   const earlyFiles = new Map<string, { code: string; modules: Record<string, { renderedLength: number }> }>();
@@ -1804,6 +1812,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       ...(firstPaint ? { observe: true } : {}),
       ...(dev ? {} : { headMark }),
       ...(options.embed && !dev ? { embed: true } : {}),
+      ...(options.embed && options.compute?.length && !dev ? { compute: options.compute } : {}),
       componentCss: (name) => `${COMPONENT_CSS}${name}.css`,
       ...(p.swap ? { swapList: swapId(group) } : {}),
       ...(late ? { prefetchLater: true as const } : {}),
@@ -1830,7 +1839,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       invalidate(`${COMPONENT_CSS}${x.name}.css`);
     }
     if (out.early) setModule(`${EARLY}${rel}.js`, out.early, out.earlyMap);
-    if (!dev && out.embed.length) embedPages.set(rel, { file: pageFile(rel, resolved?.base ?? '/', out.path), paths: pagePaths(rel, resolved?.base ?? '/', out.path), ...(out.urlArrays ? { arrays: out.urlArrays } : {}), data: out.embed });
+    if (!dev && out.embed.length) embedPages.set(rel, { file: pageFile(rel, resolved?.base ?? '/', out.path), paths: pagePaths(rel, resolved?.base ?? '/', out.path), ...(out.urlArrays ? { arrays: out.urlArrays } : {}), data: out.embed, ...(out.compute ? { compute: out.compute } : {}) });
     else embedPages.delete(rel);
     if (out.module.includes(`/transition';`)) holdPages.add(rel); else holdPages.delete(rel);
     if (out.contentNs) pageNs.set(rel, out.contentNs);
@@ -2752,8 +2761,9 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         if (ctx.chunk) html = stylesheetsFirst(html, `<script type="module" crossorigin src="${base}${ctx.chunk.fileName}"`);
         // the embedded-data placeholders last in the head, after the tags Vite added (the page module, its
         // preloads, the stylesheets): a server that streams the page up to the first one sends all of those first
-        const slots = embedPages.get(rel)?.data;
-        if (slots?.length) {
+        // (and the results of the helpers the server runs after them: a job needs the data before it)
+        const slots = [...embedPages.get(rel)?.data ?? [], ...embedPages.get(rel)?.compute ?? []];
+        if (slots.length) {
           const tags: string[] = [];
           for (const d of slots) {
             const tag = `<script type="application/json" data-sn="${d.id}"></script>`;

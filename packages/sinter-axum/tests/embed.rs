@@ -658,3 +658,37 @@ async fn serves_a_tenants_domain_from_its_folder() {
     assert_eq!(text(a.clone(), on("acme-shop.com", "/api/tags")).await.2, r#"{"tags":["a"]}"#);
     assert_eq!(text(a, on("example.com", "/de/about/")).await.2, "file /de/about/");
 }
+
+/// A build with helpers the server runs (`sinter({ compute })`), served without them (no `compute` feature, or no
+/// `.compute(…)`): exactly as a build without; the jobs' placeholders stay empty, and their files are not served.
+#[tokio::test]
+async fn a_build_with_jobs_is_served_without_running_them() {
+    let dir = build(
+        "jobs",
+        r#"{ "version": 2, "compute": { "module": "sinter-compute.mjs", "worker": "sinter-compute-worker.mjs" },
+      "pages": [ { "file": "article.html", "paths": ["/article/:slug"],
+        "data": [ { "id": 0, "resource": "article", "src": ["/api/articles/", { "url": "slug" }] } ],
+        "compute": [ { "id": 1, "fn": 0, "needs": ["article"] } ] } ] }"#,
+        &[(
+            "article.html",
+            &format!(
+                r#"{HEAD}<script type="application/json" data-sn="0"></script><script type="application/json" data-sn="1"></script></head><body></body></html>"#
+            ),
+        )],
+    );
+    for (stream, gzip) in [(true, false), (false, false), (true, true)] {
+        let a = app(Embed::from_dir(&dir).api(api()).stream(stream).gzip(gzip).build().unwrap());
+        let res = a.clone().oneshot(gzip_get("/article/x", "gzip")).await.unwrap();
+        let (status, _, _, html) = gunzip(res).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            html,
+            format!(
+                r#"{HEAD}<script type="application/json" data-sn="0">{{"article":{{"slug":"x"}}}}</script><script type="application/json" data-sn="1"></script></head><body></body></html>"#
+            )
+        );
+        for path in ["/sinter-compute.mjs", "/sinter-compute-worker.mjs"] {
+            assert_eq!(text(a.clone(), get_(path)).await.0, StatusCode::NOT_FOUND, "{path}");
+        }
+    }
+}

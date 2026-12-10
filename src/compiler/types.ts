@@ -203,6 +203,11 @@ export interface CompileOptions {
    * requested early; not `call`, `each`, or `early="off"` (a request a middleware changes)
    */
   embed?: boolean;
+  /**
+   * with `embed`: helpers a server runs (`sinter({ compute })`, docs/compute.md), as markup names them (`'md.parse'`,
+   * `'initials'`): a waiting let's call of one over embedded data and constants gets a placeholder for its result
+   */
+  compute?: readonly string[];
   /** internal: false when a page whose path is a pattern has nothing else to run, so it gets no canonical link (`compileParts`) */
   canonicalLink?: false;
   /** the module whose default export is the app's `prefetch` feature (every page's description), added to the page's features */
@@ -400,6 +405,8 @@ export interface CompileResult {
   prefetch: PrefetchParts | null;
   /** the page's embedded-data placeholders, for a server that fills them (`sinter-embed.json`) */
   embed: EmbedSlot[];
+  /** helpers the server runs (`compute`): the page's jobs, each with its placeholder, last in the head */
+  compute?: ComputeCall[];
   /** the page's `data-sn-path` patterns */
   path: string[];
   /** the page's array parameters (`IR.urlArrays`): the server reads them as lists */
@@ -477,6 +484,25 @@ export interface PrefetchParts {
  * to a string (`eq`, `ne`; an absent value equals nothing), and `not`, `and`, `or` over those.
  */
 export type EmbedCond = { url: string; eq?: string; ne?: string } | { not: EmbedCond } | { and: EmbedCond[] } | { or: EmbedCond[] };
+
+/**
+ * A call of a helper the server runs (`sinter({ compute })`, docs/compute.md): its placeholder's `data-sn` id, the
+ * helper, and how its arguments are made from the data of the page's resources.
+ */
+export interface ComputeCall {
+  id: number;
+  /** the helper as markup names it (`md.parse`) */
+  helper: string;
+  /** the module that declares it, as the helpers manifest names it, and its export */
+  module: string;
+  export: string;
+  /** the resources it reads, in the order it reads them: each one's name, and how its value is read off its JSON (`select`; `ls`: `[]` for none) */
+  needs: Array<{ resource: string; select: string | null; ls?: 1 }>;
+  /** its arguments, as an arrow function over `d`, the values of `needs` in that order: `(d) => [d[0].body]` */
+  args: string;
+  /** the call as markup writes it, for the build's log: `md.parse(article.body)` */
+  text: string;
+}
 
 export interface EmbedSlot {
   id: number;
@@ -565,6 +591,8 @@ export interface CompiledParts {
   prefetch: PrefetchParts | null;
   /** the page's embedded-data placeholders, in document order */
   embed: EmbedSlot[];
+  /** helpers the server runs (`compute`): the page's jobs, each with its placeholder */
+  compute?: ComputeCall[];
   /** `<html data-sn-prefetch="off">` */
   prefetchOff?: true;
   /**

@@ -370,7 +370,8 @@ pub(crate) fn split(html: &str, paths: Vec<String>, mut placeholders: Vec<Placeh
         }
         Ok((i, j))
     };
-    /// what is at a cut: a placeholder (from the manifest) or a job
+    /// what is at a cut: a placeholder (from the manifest) or a job (short-lived: their sizes may differ)
+    #[allow(clippy::large_enum_variant)]
     enum At {
         Data(PlaceholderDesc),
         #[cfg(feature = "compute")]

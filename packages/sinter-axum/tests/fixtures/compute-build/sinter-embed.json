@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "compute": { "module": "sinter-compute.mjs", "worker": "sinter-compute-worker.mjs" },
+  "pages": [
+    {
+      "file": "article.html",
+      "paths": ["/article/:slug"],
+      "data": [{ "id": 0, "resource": "article", "src": ["/api/articles/", { "url": "slug" }] }],
+      "compute": [{ "id": 1, "fn": 0, "needs": ["article"] }]
+    }
+  ]
+}
