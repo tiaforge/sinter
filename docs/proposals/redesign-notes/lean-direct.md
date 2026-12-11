@@ -1,0 +1,185 @@
+# A third of the JavaScript: compiled pages, one renderer, pay per use
+
+Redesign note (2026-12-11). Question: how could sinter ship drastically less JavaScript without server rendering,
+given that Solid ships less than half of sinter's bytes for the same apps? Should the direct back end
+(`bench/direct` on `claude/tender-sagan-2yomjr`, write-up in its `direct-code.md`) become the only one? There are
+no users to keep compatible, so a rewrite is allowed if the numbers justify it.
+
+**Measured** marks a number from a run here; **estimate** marks one derived from other numbers. Base: main `f4832e5`;
+direct at `e1036a1` (verified-2). Bytes are first-load JS, gzip -9, each file on its own (`bench/bytes/attr.mjs`).
+
+## 1. Answer
+
+- **Yes, Solid ships about a third of sinter's bytes for the same apps.** On the weather benchmark, Solid's JS is
+  about 5 KB and sinter's 18.7 KB. On RealWorld, Solid's client-side app loads 11.0 KB on the home page and
+  sinter 36.3 KB. RealWorld was measured here; the weather figure is the published one, less its shared stylesheet.
+- **The gap is in how sinter is built, not in what it does.** Code generated for the weather page against a small
+  runtime was 5.7 KB, and the same page written by hand 4.3 KB (both measured by the benchmark session).
+- **Direct alone cannot close the gap.** The interpreter it replaces is about a third of a page's bytes. Direct at
+  parity saves 11–23%, which is too little to justify a rewrite, as the benchmark session concluded.
+- **A rewrite can close the gap if direct is the base and four other things change with it** (§4). The budget is
+  about 10 KB for RealWorld's home page and 5 KB for the weather page (estimates), level with Solid.
+- **Recommendation: go all in, but as a budgeted rewrite with a gate early on, not as a port of today's runtime**
+  (§6, §7).
+
+## 2. Where the bytes are (measured)
+
+RealWorld home, first-load JS by source (KB gzip):
+
+| cost centre | shipped | direct (parity) | direct, no swap/prefetch/early script |
+| --- | ---: | ---: | ---: |
+| renderer and its rules: the interpreter (`app`, `store`) / direct's `rt.js` | 12.5 | 8.5 | 8.6 |
+| head scripts: a second renderer for the first paint (`sinter-head`, `<page>-head`) | 5.2 | 5.2 | 0.3 |
+| navigation: links, swap, prefetch, transition, Back cache (`cache`, `back`) | 5.0 | 5.0 | 3.0 |
+| data features: pager, token, write-through, location, query-links, signed-in | 4.4 | 1.6 | 1.5 |
+| request layer and its support: request, config, env, url, security, helpers, pages, handoff, form | 3.6 | 3.5 | 3.3 |
+| the app: page code, components, config, helpers | 3.5 | 2.5 | 2.3 |
+| bundler glue (code in shared chunks no source map covers) | 1.9 | 1.8 | 0.1 |
+| **total** (with items under 0.05 KB) | **36.3** | **28.1** | **19.4** |
+
+Where direct's `rt.js` goes on that page (`bench/bytes/sections.mjs`): render core (effects, store, bindings,
+branches and lists, finding nodes) 3.2 KB; actions 1.7; resources over sinter's request layer 1.6; `$url`, history
+and the sign-in guard 1.0; nested lists 0.5; components and the rest 0.6.
+
+Weather page (one page, `firstPaint: false`): shipped 18.7 KB, of which the interpreter is 10.4; direct 11.9 KB, of
+which `rt.js` is 6.5. The page's own code (generated page code, helpers, config, actions) is 2.9 KB in direct.
+
+## 3. Solid, side by side (measured)
+
+| app | sinter shipped | direct (parity) | Solid |
+| --- | ---: | ---: | ---: |
+| weather, JS | 18.7 | 11.9 | ≈5.3 (9.2 JS + CSS, published; the shared stylesheet is ≈3.9) |
+| RealWorld home, JS | 36.3 | 28.1 | 11.0 (solid-realworld.netlify.app: `index.js` 8.9 + `Home` 0.9 + `ArticleList` 1.2) |
+
+Solid does not do all that sinter does. Its RealWorld is a client-rendered SPA: an empty root until the script runs,
+no early paint, no prefetch or view transitions. It also fails the official e2e suite
+([realworld-comparison.md](../../realworld-comparison.md)), while sinter passes 140 of 140 with Lighthouse 100. None of
+those features costs 25 KB, though. The gap comes from three ways sinter is built:
+
+1. **An interpreter carries every rule for every page.** The core holds the rules of every action, write-through,
+   history and pagination mode, whether the page uses them or not. Build flags (`core-parts`) removed only what
+   could be cut whole; the benchmark session's finer flags on the weather page saved 0.7 KB.
+2. **Two renderers.** The head script paints the first frame, then the module renders the page again and adopts
+   what was painted. The URL, request and DOM-writing code ships twice, and the head script is 5.2 KB.
+3. **Client-side navigation and a general request layer on every page.** Swap, prefetch, transitions and the Back
+   cache are 5 KB on the home page. Middleware, retries, timeouts, origin checks, error shapes and API resolution
+   ship whole wherever a page fetches anything.
+
+## 4. The redesign
+
+Direct removes cause 1 for the renderer only. Its parity port kept 2 and 3 by reusing sinter's modules through an
+adapter, which is why it stopped at 28.1 KB. The redesign changes all three:
+
+1. **Compile pages to code (direct), with no IR at run time.** Each page imports only the runtime functions it
+   calls, and the compiler emits each behaviour specialized to its use: which resources a write updates, the pager
+   mode, the history kind of each `$url` write, the request of each resource. Removes the interpreter, the core
+   flags and the generic rules. Proven by the direct port: same suites passing, mount time level, page modules 8–17%
+   smaller than the IR they replace.
+2. **One renderer: the page's code is its head script.** The generated page code and the render runtime load as
+   classic scripts in the head and render each root as the parser passes it. This is sinter's current early-script
+   method (spec, "The early script renders as the parser goes"), with the full renderer in place of a subset, and the
+   same code stays mounted as the live page. This removes the second renderer, adoption (`EARLY`, `EARLY_ROWS`), the
+   handoff of early requests, the compiler's early-eligibility analysis (`early-parts`, `early-render`, `first-paint`)
+   and the 5 KB head bundle. A page that gains nothing from an early paint, such as the weather page, loads the same
+   code `async` instead: this is a build choice, not a second code path. The spec explains why a render-blocking
+   module was dropped (Chromium painted the unrendered page on 61–90% of loads), so this has to be the parse-time
+   classic script, not a module.
+3. **Load code for interactions after the first render.** Actions, forms, write-through, optimistic changes,
+   server events and swap move to a chunk imported once the page has rendered, preloaded when idle. Clicks that come
+   earlier wait for it. The head script then holds only rendering and loading.
+4. **Platform navigation by default.** Full page loads with speculation rules (already emitted) and cross-document
+   view transitions (`@view-transition`, CSS only), plus the bfcache. This ships no JavaScript. Swap becomes an
+   opt-in lazy module, loaded on the first navigation, for apps that need state to survive one: Caley's
+   server-event stream, and RealWorld's SPA-mode e2e tests, which read `localStorage` right after the URL changes
+   and fail when the document is replaced (5 of 140).
+5. **A small request core, extended per use.** About 1 KB for fetch, JSON, the token header, aborts, middleware and
+   the error shape. Retries, refresh, dedupe, versions and the Back cache are emitted only for the resources that
+   ask for them.
+
+## 5. Budget (estimate)
+
+RealWorld home, KB gzip:
+
+| part | direct, no swap/early (measured) | target |
+| --- | ---: | ---: |
+| render core | 3.2 | 2.5 (no early adoption, no anchor counting) |
+| behaviour rules (actions, resources, `$url`, nested) | 5.4 | 2.5–3 (specialized; nested not used here) |
+| pager | 0.6 | 0.5 |
+| request layer, token, config, env, url, form | 4.2 | 1.5 |
+| navigation leftovers (links, transition, Back cache, head hold) | 3.3 | 0 |
+| the app and glue | 2.4 | 2.4 |
+| **first load** | **19.4** | **≈10** (Solid: 11.0) |
+| on the critical path (in the head) | – | ≈7–8 (the rest is the interaction chunk) |
+
+Weather: ≈5 KB (generated code against a mini runtime measured 5.7, by hand 4.3; Solid ≈5.3).
+
+Caley gains less in proportion, because its own code and libraries are most of its bytes. Direct-opt is already
+72.8 KB against 93.9 shipped on calendar. A lean back end takes the runtime part further, but not the app's code.
+
+## 6. Going all in: the trade
+
+For:
+
+- **It closes the gap to Solid.** Each of §4's changes is worth 3–8 KB on the home page, and §4.1–4.3 only work with
+  generated code: an interpreter cannot run in the head (its core alone is 16 KB), and it cannot specialize rules or
+  split off interaction code per page.
+- **Less to maintain, not more.** The runtime (`app.ts` 2,094 lines plus about 40 feature modules), the early
+  script (`early.ts`), the early analysis in the compiler and the core flags are replaced by one generator and a small
+  runtime. Build-time prerendering could run the generated code against a DOM shim instead of evaluating the IR again
+  in `prerender.ts`.
+- **No second implementation to keep in step.** That was the benchmark session's main argument against direct.
+  Without users, the interpreter is deleted when the new back end passes, not kept beside it.
+- **The behaviour is already specified as tests.** About 1,100 behaviour tests drive pages through
+  `@tiaforge-ui/sinter/testing` (`render()`), not through the interpreter's internals. Once that harness mounts
+  generated code, they become the parity check, alongside RealWorld's 140 e2e tests and the benchmark session's Caley
+  checks.
+- **The front end stays.** Parsing, expansion, type checking and diagnostics are unchanged. The direct generator
+  (`plugin.mjs`, 276 lines) already turns their output into running pages for three apps.
+
+Against:
+
+- **It is a rewrite of the runtime's behaviour.** Action queueing, write-through rules, history and typing commits,
+  and server-event reconnection all have to be rebuilt specialized and match the tests. The benchmark session found
+  bugs at each round of checks (history kinds, frozen objects, `$f.run`).
+- **Platform navigation has gaps.** Cross-document view transitions are not in every browser, and speculation
+  rules are Chromium only. Elsewhere a navigation is a plain page load, which is fast now that the cached script is
+  small. Apps that need state to survive a navigation opt into swap.
+- **The head script gets bigger.** About 7–8 KB parser-blocking instead of 5.2 KB, though the 28 KB module behind it
+  goes away. This must be measured (gate 0): on Lighthouse's slow 4G, the weather page's two head scripts cost
+  160 ms of first paint.
+- **Speed is level, not better, apart from bytes.** Mount and settle times were level in the direct port. What
+  improves is time spent downloading: the weather spike's first paint moved from 1,203 to 904 ms on Lighthouse
+  mobile, because the stylesheet arrives sooner.
+
+What not to do: SSR or resumability (excluded, and resumability needs SSR); sharing code between the head script and
+the core (about 1 KB, measured by the size session, made moot by §4.2); property renaming in the interpreter (about
+1 KB); delegated listeners (about 0, measured by the benchmark session); more parity-port optimisation (the measured
+ceiling is 11–23%).
+
+## 7. Plan, with a gate
+
+- **Gate 0, the decision point.** A lean runtime and generator, written fresh rather than grown from `rt.js`, for
+  the weather page and RealWorld's home, login and article: one renderer in the head, the interaction chunk,
+  platform navigation, the small request core. Pass if:
+  - weather ≤ 6 KB, 22 of 22 tests passing, Lighthouse 100;
+  - RealWorld home ≤ 13 KB, its e2e passing apart from the swap-only tests, CLS 0, Lighthouse level with shipped or
+    better.
+
+  **Kill criterion:** if RealWorld home cannot get under about 18 KB with its first paint intact, stop, and take the
+  cheap wins in the current design instead (platform navigation by default, about −5 KB).
+- **Gate 1.** The testing harness mounts generated code. The behaviour tests run against it, and failures are fixed
+  or the behaviour is dropped on purpose. RealWorld 140/140 with swap on, all pages.
+- **Gate 2.** Caley: server events, typing, nested lists, versions and dialogs, using the benchmark session's
+  checks. Then delete the interpreter, `early.ts`, the early analysis and `core-parts`, and update the docs.
+
+## 8. How this was measured
+
+- Builds: `examples/realworld` as shipped; the same with `bench/direct`'s plugin (`WITH_DIRECT=1` copies);
+  the same with `swap: false, prefetch: false, firstPaint: false`; `examples/weather` as shipped and with the plugin.
+  All with `--sourcemap`, API pointed at a local URL, Vite 8.
+- `node bench/bytes/attr.mjs <dist> index.html`: per-source split of what the page loads (head scripts, module,
+  static imports, modulepreloads; gzip -9 per file, shared by source map coverage).
+- `node bench/bytes/sections.mjs <chunk.js> /rt.js`: `rt.js`'s share by its `// ----` sections.
+- Solid RealWorld: the files of https://solid-realworld.netlify.app/ as served on 2026-12-11, gzip -9 each.
+- Weather Solid and the 5.7 / 4.3 KB figures: from the benchmark session's write-up (`docs/weather-comparison.md`
+  and `docs/proposals/redesign-notes/direct-code.md` §3, §7 on `claude/tender-sagan-2yomjr`).
