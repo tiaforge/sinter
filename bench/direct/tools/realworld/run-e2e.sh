@@ -2,21 +2,21 @@
 # The official RealWorld e2e suite against a copy of examples/realworld (make-copy.sh), as e2e-local.sh runs it:
 # the copy is copied again to a work dir, the public API URL is replaced there by the local API's (pages, apis.js,
 # openapi.yml, and the three specs that mock it), `vite build`, `vite preview`, `playwright test`.
-#   rw/run-e2e.sh <app-dir> [playwright args…]
+#   tools/realworld/run-e2e.sh <app-dir> [playwright args…]
 # Env: PORT (preview, 4174), API_PORT (8000), CHROME (/opt/pw-browsers/chromium), KEEP=1 keeps the work dir,
 #      FRESH_API=1 restarts the API even if one is already up.
-# The API (rw/api.mjs: the official Nitro backend, backend/setup.mjs, Bun, SQLite) is started on API_PORT if nothing
+# The API (tools/realworld/api.mjs: the official Nitro backend, backend/setup.mjs, Bun, SQLite) is started on API_PORT if nothing
 # answers there, with a fresh database, and stopped at exit; one already running is reused and left running.
 # Results: <app-dir>/test-results/ (results.json, failure screenshots); the build: <work>/dist when KEEP=1.
 set -euo pipefail
-rw=$(cd "$(dirname "$0")" && pwd)
+rw=$(cd "$(dirname "$0")" && pwd); . "$rw/../env.sh"
 app=$(cd "${1:?usage: run-e2e.sh <app-dir> [playwright args…]}" && pwd); shift
 PORT=${PORT:-4174}; API_PORT=${API_PORT:-8000}
 API="http://127.0.0.1:$API_PORT/api"
 export CHROME=${CHROME:-/opt/pw-browsers/chromium}
 export NO_PROXY="localhost,127.0.0.1,::1${NO_PROXY:+,$NO_PROXY}" no_proxy="localhost,127.0.0.1,::1${no_proxy:+,$no_proxy}"
-mkdir -p "$rw/runs"
-work=$(mktemp -d "$rw/runs/$(basename "$app").XXXX")
+mkdir -p "$WORK/runs"
+work=$(mktemp -d "$WORK/runs/$(basename "$app").XXXX")
 api_pid=
 cleanup() {
   [ -n "${preview_pid:-}" ] && kill "$preview_pid" 2>/dev/null || true

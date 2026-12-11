@@ -3,7 +3,7 @@
 # it is copied to a temp dir first. API=local (default) replaces the public API URL with http://127.0.0.1:$API_PORT/api
 # exactly as run-e2e.sh / e2e-local.sh do; API=prod keeps it. SOURCEMAP=1 adds `--sourcemap` (bytes.mjs then splits
 # chunks by source; the code is the same, plus a sourceMappingURL comment that bytes.mjs does not count).
-#   rw/build.sh <app-dir> <out-dir>
+#   tools/realworld/build.sh <app-dir> <out-dir>
 set -euo pipefail
 app=$(cd "${1:?usage: build.sh <app-dir> <out-dir>}" && pwd); out=$(mkdir -p "${2:?out-dir}" && cd "$2" && pwd)
 API_PORT=${API_PORT:-8000}; API_URL="http://127.0.0.1:$API_PORT/api"

@@ -1,9 +1,12 @@
+// Caley with the direct back end, written into caley/frontend by tools/caley/install-config.sh (which fills in
+// the paths to bench/direct and its .work folder). Build: ./node_modules/.bin/vite build -c vite.direct.config.ts --outDir <dist>
 import base from './vite.config.ts';
 import sinter from '@tiaforge-ui/sinter/vite';
-import direct from '../../direct/plugin.mjs';
-import dumpraw from '../../direct/dumpraw.mjs';
+import direct from '__DIRECT__/plugin.mjs';
+import dumpraw from '__DIRECT__/dumpraw.mjs';
 import { apis } from './apis.ts';
-const D = '/tmp/claude-0/s/685324023975/scratchpad/caleydump';
+// page modules before rewriting (dumpraw) and after (direct), for usage.mjs and irsum.mjs
+const D = '__WORK__/caleydump';
 // Caley's config, with sinter's early scripts off (the direct runtime renders from scratch) and the direct back end after it
 const plugins = base.plugins.flat().filter((p: any) => !String(p?.name ?? '').startsWith('sinter'));
 export default {

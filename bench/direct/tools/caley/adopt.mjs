@@ -1,8 +1,8 @@
 // per page: errors, visible text length, and what direct took over from the early script (window.__snAdopt)
 import { createRequire } from 'node:module';
-const { chromium } = createRequire('/home/user/sinter/package.json')('playwright');
+const { chromium } = createRequire(import.meta.url)('playwright');
 const [base, ...paths] = process.argv.slice(2);
-const b = await chromium.launch({ executablePath: '/usr/bin/chromium', args: ['--no-sandbox'] });
+const b = await chromium.launch({ args: ['--no-sandbox'] });
 const c0 = await b.newContext(), p0 = await c0.newPage();
 await p0.goto(base + '/en/'); await p0.getByRole('button', { name: 'Enter the demo' }).click(); await p0.waitForURL(/calendar/);
 const st = await c0.storageState();

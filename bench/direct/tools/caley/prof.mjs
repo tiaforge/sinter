@@ -1,9 +1,9 @@
 // CPU profile of one Caley page load (4x CPU, signed in): self time by script and the top functions
 // usage: node prof.mjs <base> <path> [top]
 import { createRequire } from 'node:module';
-const { chromium } = createRequire('/home/user/sinter/package.json')('playwright');
+const { chromium } = createRequire(import.meta.url)('playwright');
 const [base, path, top = 25] = process.argv.slice(2);
-const b = await chromium.launch({ executablePath: '/usr/bin/chromium', args: ['--no-sandbox'] });
+const b = await chromium.launch({ args: ['--no-sandbox'] });
 const c0 = await b.newContext(), p0 = await c0.newPage();
 await p0.goto(base + '/en/');
 await p0.getByRole('button', { name: 'Enter the demo' }).click();

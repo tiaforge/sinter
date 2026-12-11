@@ -1,5 +1,5 @@
 // The direct runtime's server events (`<sn-sync>`): imported only by pages that have a stream.
-import { config } from '/home/user/sinter/dist/runtime/config.js';
+import { config } from '../../dist/runtime/config.js';
 import { http, streams, hears, hear, sub, pageNow, defs, loaders, upsert, remove, mergeInto, keyOf, raw, listen, onEnd } from './rt.js';
 
 const MIN_BACKOFF = 1000, STABLE = 10_000, WORSE = { open: 0, connecting: 1, retrying: 2 };

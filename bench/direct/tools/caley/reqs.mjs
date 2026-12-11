@@ -1,8 +1,8 @@
 // requests a Caley page makes after load, per build, with their start times: node reqs.mjs <path> <name=base>...
 import { createRequire } from 'node:module';
-const { chromium } = createRequire('/home/user/sinter/package.json')('playwright');
+const { chromium } = createRequire(import.meta.url)('playwright');
 const [path, ...vs] = process.argv.slice(2);
-const b = await chromium.launch({ executablePath: '/usr/bin/chromium', args: ['--no-sandbox'] });
+const b = await chromium.launch({ args: ['--no-sandbox'] });
 for (const v of vs) {
   const [name, base] = v.split('=');
   const ctx = await b.newContext();

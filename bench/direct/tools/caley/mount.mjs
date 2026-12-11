@@ -4,11 +4,11 @@
 // usage: node mount.mjs <runs> <out.json> <name=base>... -- <path>...
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
-const { chromium } = createRequire('/home/user/sinter/package.json')('playwright');
+const { chromium } = createRequire(import.meta.url)('playwright');
 const args = process.argv.slice(2), sep = args.indexOf('--');
 const [runs, out, ...vs] = args.slice(0, sep), paths = args.slice(sep + 1);
 const variants = vs.map((v) => v.split('='));
-const b = await chromium.launch({ executablePath: '/usr/bin/chromium', args: ['--no-sandbox'] });
+const b = await chromium.launch({ args: ['--no-sandbox'] });
 const states = {};
 for (const [name, base] of variants) {
   const ctx = await b.newContext();

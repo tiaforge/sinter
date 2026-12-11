@@ -1,8 +1,8 @@
 // The direct runtime's pagination (sinter's paginate.ts): imported only by pages with a paginated resource, whose
 // resource options carry it as `pager`.
 import { pick, sub, untrack } from './rt.js';
-import { withParams } from '/home/user/sinter/dist/runtime/url.js';
-import { base as pageBase, pageParams, toPage } from '/home/user/sinter/dist/runtime/pages.js';
+import { withParams } from '../../dist/runtime/url.js';
+import { base as pageBase, pageParams, toPage } from '../../dist/runtime/pages.js';
 
 export const pager = {
   toPage,

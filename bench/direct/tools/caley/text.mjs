@@ -1,9 +1,9 @@
 // the visible text of Caley pages after load, signed in to the demo: node text.mjs <base> <out> <path>...
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
-const { chromium } = createRequire('/home/user/sinter/package.json')('playwright');
+const { chromium } = createRequire(import.meta.url)('playwright');
 const [base, out, ...paths] = process.argv.slice(2);
-const b = await chromium.launch({ executablePath: '/usr/bin/chromium', args: ['--no-sandbox'] });
+const b = await chromium.launch({ args: ['--no-sandbox'] });
 const ctx = await b.newContext();
 const p0 = await ctx.newPage();
 await p0.goto(base + '/en/');

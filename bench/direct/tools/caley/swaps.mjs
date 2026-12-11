@@ -1,8 +1,8 @@
 // clicks through Caley's navigation (swaps), then Back: per step the URL, same document or not, text length, errors
 import { createRequire } from 'node:module';
-const { chromium } = createRequire('/home/user/sinter/package.json')('playwright');
+const { chromium } = createRequire(import.meta.url)('playwright');
 const [base] = process.argv.slice(2);
-const b = await chromium.launch({ executablePath: '/usr/bin/chromium', args: ['--no-sandbox'] });
+const b = await chromium.launch({ args: ['--no-sandbox'] });
 const ctx = await b.newContext(), p0 = await ctx.newPage();
 await p0.goto(base + '/en/'); await p0.getByRole('button', { name: 'Enter the demo' }).click(); await p0.waitForURL(/calendar/);
 const pg = await ctx.newPage(), errs = [];

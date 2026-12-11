@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
 # Lighthouse (the framework-benchmarks command: lighthouse 12.8.2, simulated throttling, desktop form factor,
 # performance only) on a build's home page and an article page, N runs each, medians.
-#   rw/lh.sh <dist-dir> [runs=5]          (a build for the local API: rw/build.sh <app> <dist>)
-# Env: PORT (static server, 4190), API_PORT (8000), OUT (JSON reports dir, default rw/lh-out/<name>-<FORM>),
+#   tools/realworld/lh.sh <dist-dir> [runs=5]          (a build for the local API: tools/realworld/build.sh <app> <dist>)
+# Env: PORT (static server, 4190), API_PORT (8000), OUT (JSON reports dir, default $WORK/lh-out/<name>-<FORM>),
 #      FORM=bench (default): the benchmark's exact flags. Its `--emulated-form-factor desktop` is not a Lighthouse 12 flag
 #        and is ignored, so these runs are Lighthouse's default MOBILE (Moto G Power screen, 150 ms RTT / 1.6 Mbps, 4x CPU)
 #      FORM=desktop: `--preset desktop` (desktop screen, 40 ms RTT / 10 Mbps, no CPU slowdown)
-# Starts the API (rw/api.mjs) if nothing answers on API_PORT and serves <dist-dir> with rw/serve.mjs (gzip, _redirects);
+# Starts the API (tools/realworld/api.mjs) if nothing answers on API_PORT and serves <dist-dir> with tools/realworld/serve.mjs (gzip, _redirects);
 # stops whatever it started. The article is the first in the global feed (a seeded one with a Markdown body).
 set -euo pipefail
-rw=$(cd "$(dirname "$0")" && pwd)
+rw=$(cd "$(dirname "$0")" && pwd); . "$rw/../env.sh"
 dist=$(cd "${1:?usage: lh.sh <dist-dir> [runs]}" && pwd); n=${2:-5}
 PORT=${PORT:-4190}; API_PORT=${API_PORT:-8000}; API="http://127.0.0.1:$API_PORT/api"; FORM=${FORM:-bench}
-LH=${LH:-/tmp/claude-0/s/685324023975/scratchpad/ext/framework-benchmarks/node_modules/.bin/lighthouse}
+LH=${LH:-lighthouse}   # lighthouse 12.8.2 on PATH, or LH=<path>
 export CHROME_PATH=${CHROME_PATH:-/opt/pw-browsers/chromium}
-OUT=${OUT:-$rw/lh-out/$(basename "$dist")-$FORM}; mkdir -p "$OUT"
+OUT=${OUT:-$WORK/lh-out/$(basename "$dist")-$FORM}; mkdir -p "$OUT"
 pids=(); trap 'for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; done' EXIT
 up() { curl -sf --noproxy '*' -o /dev/null "$API/tags"; }
 if ! up; then

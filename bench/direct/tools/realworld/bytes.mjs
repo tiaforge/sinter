@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Bytes each page of a built sinter app loads on first load, by kind. Knows nothing of sinter's chunk names.
-//   node rw/bytes.mjs <dist-dir> [--json] [--chunks]
+//   node tools/realworld/bytes.mjs <dist-dir> [--json] [--chunks]
 //
 // Per page (every *.html at the top of <dist-dir>):
 //   head   classic <script src> and inline <script> in the HTML (sinter's early/head scripts)
@@ -10,7 +10,7 @@
 //   JS     head + entry + static; raw and gzip (zlib level 9, each file compressed on its own)
 //   CSS    <link rel=stylesheet> outside <noscript> (gzip); `fonts` = stylesheets inside <noscript> (loaded later by JS)
 //   HTML   the page itself
-// By source (only if the build has *.js.map, e.g. rw/build.sh with SOURCEMAP=1): each JS chunk's characters are
+// By source (only if the build has *.js.map, e.g. tools/realworld/build.sh with SOURCEMAP=1): each JS chunk's characters are
 // attributed to the source of their sourcemap segment, then scaled to the chunk's raw and gzip size:
 //   runtime  sinter itself (…/sinter/dist|src/…, @tiaforge-ui/sinter) other than packages/
 //   page     the app's .html sources (page, components, layouts: the compiled ir, fns, templates)

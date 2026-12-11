@@ -1,8 +1,8 @@
 // typing into mail's search (a text field bound to $url.q): history entries and URL after each step, and requests
 import { createRequire } from 'node:module';
-const { chromium } = createRequire('/home/user/sinter/package.json')('playwright');
+const { chromium } = createRequire(import.meta.url)('playwright');
 const [base] = process.argv.slice(2);
-const b = await chromium.launch({ executablePath: '/usr/bin/chromium', args: ['--no-sandbox'] });
+const b = await chromium.launch({ args: ['--no-sandbox'] });
 const ctx = await b.newContext(), a = await ctx.newPage();
 await a.goto(base + '/en/'); await a.getByRole('button', { name: 'Enter the demo' }).click(); await a.waitForURL(/calendar/); await a.close();
 const pg = await ctx.newPage(), errs = [], reqs = [];

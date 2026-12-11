@@ -2,7 +2,7 @@
 // options carry it. A reload whose `ETag` (or `Last-Modified`) is the shown data's, while nothing changed the data
 // since (`snap`, its JSON then and now), stores nothing.
 import { http } from './rt.js';
-import { readBody } from '/home/user/sinter/dist/runtime/request.js';
+import { readBody } from '../../dist/runtime/request.js';
 
 export const versions = (snap) => {
   let version = null, got = null;

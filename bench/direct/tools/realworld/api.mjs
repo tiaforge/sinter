@@ -1,14 +1,14 @@
-// The RealWorld API alone (no pages): the official Nitro backend built by backend/setup.mjs (a copy of
-// examples/realworld/backend), run in-process under Bun.serve on its own port, with CORS added so a page served
+// The RealWorld API alone (no pages): the official Nitro backend built by examples/realworld/backend/setup.mjs
+// (BACKEND overrides the build's .output dir), run in-process under Bun.serve on its own port, with CORS added so a page served
 // from another origin (vite preview) can call it. Same database prep as backend/server.mjs (fresh file, seed authors).
 //   PORT=8000 HOST=127.0.0.1 CONDUIT_ISOLATE=0 DATA=/path/conduit.db bun api.mjs
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { prepare } from './backend/seed.mjs';
+import { prepare } from '../../../../examples/realworld/backend/seed.mjs';
 
 const here = import.meta.dirname;
-const backend = join(here, 'backend', 'nitro', '.output');
+const backend = process.env.BACKEND ?? join(here, '../../../../examples/realworld/backend/nitro/.output');
 const data = process.env.DATA ?? join(tmpdir(), `conduit-api-${process.pid}.db`);
 process.env.CONDUIT_ISOLATE ??= '0';
 prepare(data, join(backend, 'schema.sql'));

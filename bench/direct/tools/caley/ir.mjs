@@ -6,7 +6,7 @@
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { parseAst } from '/tmp/claude-0/s/685324023975/scratchpad/caley/frontend/node_modules/vite/dist/node/index.js';
+import { parseAst } from 'vite';
 
 const [UNMIN, MIN, LANG = 'en'] = process.argv.slice(2);
 const jsonOut = process.argv.includes('--json') ? process.argv[process.argv.indexOf('--json') + 1] : null;

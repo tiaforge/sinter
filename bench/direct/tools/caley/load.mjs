@@ -1,7 +1,7 @@
 // Load Caley pages in Chromium and report what shows, console errors and failed/blocked requests.
 // usage: node load.mjs <base url> <path>... [--shots dir]
 import { createRequire } from 'node:module';
-const require = createRequire('/home/user/sinter/package.json');
+const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 
 const args = process.argv.slice(2);
@@ -10,7 +10,7 @@ const shots = shotsAt >= 0 ? args.splice(shotsAt, 2)[1] : null;
 const demoAt = args.indexOf('--demo');
 const demo = demoAt >= 0 && args.splice(demoAt, 1);
 const [base, ...paths] = args;
-const browser = await chromium.launch({ executablePath: '/usr/bin/chromium', args: ['--no-sandbox'] });
+const browser = await chromium.launch({ args: ['--no-sandbox'] });
 const ctx = await browser.newContext();
 if (demo) {
   // the demo's sign-in (DEMO_MODE backend): the login page's one button

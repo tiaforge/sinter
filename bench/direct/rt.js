@@ -433,18 +433,18 @@ export function state(o, key) {
 // ---- data: sinter's own request layer, config and token modules, unchanged (middleware, APIs, tokens, timeouts,
 // origin checks, SinterError); what follows calls them
 
-import { config, configure, $apis, $origins, SinterError, apiFor } from '/home/user/sinter/dist/runtime/config.js';
-import { createRequestLayer, tokens, toError, isAbort } from '/home/user/sinter/dist/runtime/request.js';
-import { envOf } from '/home/user/sinter/dist/runtime/env.js';
-import { readUrl } from '/home/user/sinter/dist/runtime/url.js';
-import { read as readToken, signInOf } from '/home/user/sinter/dist/token.js';
-import { formBody, serialize } from '/home/user/sinter/dist/form.js';
+import { config, configure, $apis, $origins, SinterError, apiFor } from '../../dist/runtime/config.js';
+import { createRequestLayer, tokens, toError, isAbort } from '../../dist/runtime/request.js';
+import { envOf } from '../../dist/runtime/env.js';
+import { readUrl } from '../../dist/runtime/url.js';
+import { read as readToken, signInOf } from '../../dist/token.js';
+import { formBody, serialize } from '../../dist/form.js';
 export { configure, $apis, $origins, SinterError };
-export { $tokens } from '/home/user/sinter/dist/token.js';
-export { $lang, $dates, date } from '/home/user/sinter/dist/runtime/helpers.js';
-export { apiOf, header, onUnauthorized, loginRedirect, takeReturnUrl, clearStored } from '/home/user/sinter/dist/runtime/config.js';
-export { attrAllowed, styleAllowed } from '/home/user/sinter/dist/runtime/safe.js';
-export { $hv } from '/home/user/sinter/dist/runtime/url.js';
+export { $tokens } from '../../dist/token.js';
+export { $lang, $dates, date } from '../../dist/runtime/helpers.js';
+export { apiOf, header, onUnauthorized, loginRedirect, takeReturnUrl, clearStored } from '../../dist/runtime/config.js';
+export { attrAllowed, styleAllowed } from '../../dist/runtime/safe.js';
+export { $hv } from '../../dist/runtime/url.js';
 
 let layer;
 const env = () => envOf(config);

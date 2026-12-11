@@ -1,9 +1,9 @@
 // when a Caley page's DOM changes during load (4x CPU, signed in): mutation batches by time, with a sample of what changed
 // usage: node timeline.mjs <base> <path>
 import { createRequire } from 'node:module';
-const { chromium } = createRequire('/home/user/sinter/package.json')('playwright');
+const { chromium } = createRequire(import.meta.url)('playwright');
 const [base, path] = process.argv.slice(2);
-const b = await chromium.launch({ executablePath: '/usr/bin/chromium', args: ['--no-sandbox'] });
+const b = await chromium.launch({ args: ['--no-sandbox'] });
 const c0 = await b.newContext(), p0 = await c0.newPage();
 await p0.goto(base + '/en/');
 await p0.getByRole('button', { name: 'Enter the demo' }).click();
