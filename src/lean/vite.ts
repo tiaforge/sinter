@@ -22,6 +22,7 @@ const LATER = 'sn-direct-later/';
 
 export default function lean(options = {}) {
   options = { later: false, ...options };
+  const sharedMode = () => options.shared ?? (APP.swap ? 'core' : null);
   /** each page's later module: its code, by id */
   const later = new Map();
   const report = options.report ?? ((file, r) => console.log(`direct: ${file}: ${r.unsupported.length ? 'UNSUPPORTED ' + r.unsupported.join(', ') : 'all supported'}`));
@@ -57,6 +58,8 @@ export default function lean(options = {}) {
         // (sinter's page modules install the APIs and tokens sinter({ apis }) declares)
         if (code.includes('$tokens')) APP.tokens = true;
         if (code.includes('$apis')) APP.apis = true;
+        // (a page that swaps: sinter's swap module is its import)
+        if (code.includes('/@sinter/swap.js')) APP.swap = true;
         const key = LATER + id.replace(/^.*@sinter\//, '').replace(/\.html\.js$/, '').replace(/\W+/g, '_') + '.js';
         const out = generate(code, this.parse(code), options.later === false ? null : { key }, { rt: RT, opt: OPT });
         if (out.later) later.set(key, out.later);
@@ -72,10 +75,12 @@ export default function lean(options = {}) {
       name: 'sinter-lean:classic',
       apply: 'build',
       enforce: 'post',
-      // `shared`: the runtime in one chunk of its own, which becomes one classic script every page loads (cached
+      // `shared` (false, 'core', 'all'): the runtime in one chunk of its own, which becomes one classic script every page loads (cached
       // across pages); 'core' (or true): the core and what it imports, the optional parts staying in each page's script;
       // 'all': every module of the package
-      config: () => ({ build: { modulePreload: false, ...(options.shared && { rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'sn-rt', test: (id) => inShared(id, options.shared) }] } } } }) } }),
+      // (by default: per page, and 'core' for an app with swaps on (sinter({ swap })), whose runtime stays across pages;
+      // the group's test runs after the pages compiled, so it knows)
+      config: () => ({ build: { modulePreload: false, ...(options.shared !== false && { rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'sn-rt', test: (id) => !!sharedMode() && inShared(id, sharedMode()) }] } } } }) } }),
       async writeBundle(out, bundle) {
         if (options.classic === false) return;
         const dir = out.dir, req = createRequire(path.join(process.cwd(), 'package.json'));
@@ -85,7 +90,7 @@ export default function lean(options = {}) {
         // the shared runtime: its chunk as a classic script that puts its exports on `__snrt` (the flags every page
         // has: what no page uses stays out of it too)
         let shared = null, sharedTag = '';
-        const rtChunk = options.shared && Object.values(bundle).find((c) => c.type == 'chunk' && c.name == 'sn-rt');
+        const rtChunk = sharedMode() && Object.values(bundle).find((c) => c.type == 'chunk' && c.name == 'sn-rt');
         if (rtChunk) {
           const all = [...FLAGS.values()], define = { 'import.meta.url': 'document.baseURI', 'globalThis.__snNo_env': 'true' };
           for (const k of ['tokens', 'apis', 'retry']) if (!APP[k]) define['globalThis.__snNo_' + k] = 'true';
@@ -145,7 +150,7 @@ const inShared = (id, mode) => id.startsWith(DIST + path.sep) && (mode == 'all' 
 /** per page (`index.html`): the runtime flags it turns off */
 const FLAGS = new Map();
 /** app-wide: what the app's own modules turn on */
-const APP = { tokens: false, apis: false, retry: false };
+const APP = { tokens: false, apis: false, retry: false, swap: false };
 
 /** src/early.ts `fonts`, written small: the page's deferred faces after `load`, or 2 s after the first paint, or at once when cached */
 const FONTS = `(()=>{let d=document,n=d.querySelector("noscript[data-sn-fonts]"),h=n&&n.getAttribute("data-sn-fonts"),k=0,a=()=>{if(k++)return;let l=d.createElement("link");l.rel="stylesheet";n.hasAttribute("crossorigin")&&(l.crossOrigin="");l.href=h;l.onload=()=>setTimeout(()=>d.fonts.ready.then(()=>{try{localStorage["sn-fonts"]=h}catch{}}),100);n.after(l)};if(!h)return;try{if(localStorage["sn-fonts"]==h)return a()}catch{}addEventListener("load",a);try{new PerformanceObserver((_,o)=>{o.disconnect();setTimeout(a,2e3)}).observe({type:"paint",buffered:!0})}catch{}})();`;
