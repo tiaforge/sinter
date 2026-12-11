@@ -97,7 +97,18 @@ export function generate(code, ast, lz, paths) {
  * runtime), `dropped` (the feature modules it imported), `declared` (the names `other` declares), `kept`.
  */
 export function generatePage(p, lz, paths) {
-  const { imports = [], runtimeNames = new Set(), other = [], ir, fns, dropped = [], declared = [] } = p;
+  const { imports = [], runtimeNames = new Set(), other = [], ir, dropped = [], declared = [] } = p;
+  // a binding the compiler found depends on `$now` or `$locale` without reading it (`relative()`, a formatter, a helper
+  // of the app's that reads the locale itself): its expression reads it, so that it follows it (`$locale`: on a page
+  // that sets it)
+  const loc = p.fns.some((f) => /\$locale\s*=(?!=)/.test(f)), x = ir.ps?.x ?? {}, reads = new Map();
+  for (const nd of [...ir.roots, ...ir.templates.flatMap((t) => t.nodes)]) for (const b of nd.b) if (b.f != null && b.k != 'on' && b.d) {
+    const r = [...(b.d.includes(x.$now) ? ['$.$now'] : []), ...(loc && b.d.includes(x.$locale) ? ['$.$locale'] : [])];
+    if (r.length) reads.set(b.f, r);
+  }
+  // the page formats (a binding depends on the locale) or reads `$locale`
+  const locale = loc || p.fns.some((f) => /\$locale\b/.test(f)) || [...ir.roots, ...ir.templates.flatMap((t) => t.nodes)].some((nd) => nd.b.some((b) => b.d?.includes(x.$locale)));
+  const fns = p.fns.map((f, i) => (reads.has(i) ? `((f) => ($) => (${reads.get(i).join(', ')}, f($)))(${f})` : f));
   const RT = paths.rt, OPT = paths.opt;
   const unsupported = new Set();
   const no = (what) => unsupported.add(what);
@@ -118,6 +129,7 @@ export function generatePage(p, lz, paths) {
   const M = (file, name) => { const o = late ? optL : opt; if (!o.has(file)) o.set(file, new Set()); if (name) o.get(file).add(name); return name; };
   const lines = [];
   let versioned = false;
+  const feats = new Set(dropped.map((d) => d.replace(/^.*\/runtime\//, '')));
   for (const d of dropped) {
     { const f = d.replace(/^.*\/runtime\//, ''); if (f == 'versions') versioned = true; else if (!FEATURES_OK.has(f)) no('feature ' + f); }
   }
@@ -312,18 +324,21 @@ export function generatePage(p, lz, paths) {
     // (`scope`: a root node's, which adds its state; every root's state is on `$` too, `$.$s<sid>`)
   }
 
+  const rs = ir.resources;
   // typing: a write to `$url` the compiler marks as typed (2) or a number field's burst (3)
   const typed = fns.some((f) => /\$u\("[^"]*",[^;]*?,\s*[23]\)/.test(f));
   // nested lists: write-through into them, or a handler naming one (`comments>replies`)
   if ((ir.actions ?? []).some((a) => a.ap?.nt) || fns.some((f) => /\$f\.(merge|remove|upsert)\(\[[^\]]*>/.test(f))) M('rt-nested.js');
   // a page that writes `$url` from its handlers: the event types it binds (whose outermost one says push or replace)
-  const urlWrites = fns.some((f) => /\$u\(/.test(f));
+  const urlWrites = fns.some((f) => /\$[ul]\(/.test(f));
   // the `$f` functions its expressions name, `$url` history where it writes `$url` or reads links' parameters, lazy lets
   const fnNames = [...new Set(fns.flatMap((f) => [...f.matchAll(/\$f\.([A-Za-z]\w*)/g)].map((m) => m[1])))].sort();
   const fnObj = `{ ${fnNames.map((n) => `${n}: ${R('F_' + n)}`).join(', ')} }`;
-  // (a pager whose page is in the URL writes it too)
-  const hist = urlWrites || ir.urlReads || ir.resources.some((r) => r.paginate?.model) ? `${R('history')}(${ir.urlReads ? J(ir.urlReads) : 'null'}, ${typed ? M('rt-typing.js', 'typing') : 'null'}, ${urlWrites && ir.ev?.length ? J(ir.ev) : 'null'})` : '';
+  const hist = urlWrites || ir.urlReads || rs.some((r) => r.paginate?.model) ? `${R('history')}(${typed ? M('rt-typing.js', 'typing') : 'null'}${urlWrites && ir.ev?.length ? ', ' + J(ir.ev) : ''})` : '';
   const lzy = ir.lm?.length ? `${R('lazy')}([${ir.lm.map((i) => F(i)).join(', ')}])` : '';
+  // sinter's modules that decide on navigations, installed unchanged (rt-app.js)
+  const navs = [['query-links', 'rt-ql.js', 'ql'], ['navigate', 'rt-nav.js', 'nav'], ['transition', 'rt-vt.js', 'vt']].filter(([f]) => feats.has(f));
+  if (navs.length) lines.unshift(`${M('rt-app.js', 'install')}(${J({ urlReads: ir.urlReads, path: ir.path })}, ${navs.map(([, f, n]) => M(f, n)).join(', ')});`);
   const pageLine = `const $ = page(${J(ir.path ?? [])}, ${J(ir.urlArrays ?? [])}, ${fnObj}${hist || lzy ? ', ' + (hist || 'null') : ''}${lzy ? ', ' + lzy : ''});`;
   const names = [...rt].sort();
   const body = [
@@ -372,15 +387,18 @@ export function generatePage(p, lz, paths) {
 
   ].join('\n');
   // the runtime's optional paths no part of this page uses: true in its classic script (`globalThis.__snNo_<flag>`)
-  const rs = ir.resources, has = (k) => rs.some((r) => r[k] != null && r[k] !== false);
+  // (what a model writes reaches the nodes `ps.r` gives for it: those of a resource's `deps`, the resource follows it)
+  const rdeps = new Set(rs.flatMap((r) => r.deps ?? [])), soft = rdeps.size > 0 && [...ir.roots, ...ir.templates.flatMap((t) => t.nodes)].some((nd) => nd.b.some((b) =>
+    b.k == 'model' && !/^(checkbox|radio|select|select-multiple|number|range)$/.test(b.n) && (b.w ?? []).some((w) => (ir.ps?.r?.[w] || []).some((e) => rdeps.has(Array.isArray(e) ? e[0] : e)))));
+  const has = (k) => rs.some((r) => r[k] != null && r[k] !== false);
   const ts = ir.templates;
   const on = { syn: ts.some((t) => t.a || t.tx), tslot: ts.some((t) => t.nodes.some((nd) => nd.tag == '#' && nd.b.some((b) => b.k == 'text'))),
     pp: ts.some((t) => t.item?.[0] == '$' && t.item[1] == 'p'), refresh: has('refresh'), when: has('when'), call: has('call'), select: has('select'), then: has('then'), list: rs.some((r) => r.key || r.ls),
     order: has('order'), pager: has('paginate'), emb: has('data'), so: has('so'), each: has('each'),
-    ver: !!versioned && rs.some((r) => !r.call && !r.each), typing: typed,
+    ver: !!versioned && rs.some((r) => !r.call && !r.each), typing: typed || soft,
     keys: use.has('keys'), debounce: use.has('debounce'), layers: use.has('layers'), dialog: use.has('dialog'), body: has('body'), cache: cached, total: has('total'), lcache: dropped.some((d) => /\/cache$/.test(d)), fields: fielded,
     url: !!(hist || rs.some((r) => r.paginate?.model) || fns.some((f) => /\$url\b/.test(f))),
-    now: fns.some((f) => /\$now\b/.test(f)), d: fns.some((f) => /\$d\(/.test(f)) };
+    now: fns.some((f) => /\$now\b/.test(f)), d: fns.some((f) => /\$d\(/.test(f)), loc, locale };
   // a model's input type: text-like ones need none of the checkbox, select and number paths (an unknown one needs them all)
   const kinds = [...use].filter((u) => u.startsWith('m:')).map((u) => u.slice(2)), odd = kinds.some((k) => !/^(text|textarea|search|email|password|url|tel|checkbox|radio|select|select-multiple|number|range)$/.test(k));
   on.mcheck = odd || kinds.some((k) => k == 'checkbox' || k == 'radio');

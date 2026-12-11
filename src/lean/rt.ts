@@ -327,7 +327,8 @@ export const style = (el, S, name, f) => effect(() => setStyle(el, name, f(S)));
 /** a two-way field: `get` its value, `set(v)` on input; `key` keeps it in localStorage */
 export function model(el, S, kind, get0, set0, key, ms) {
   const get = () => get0(S), set = (v) => set0(S, v);
-  const C = !globalThis.__snNo_mcheck, L = !globalThis.__snNo_mselect, check = C && (el.type == 'checkbox' || el.type == 'radio');
+  const C = !globalThis.__snNo_mcheck, L = !globalThis.__snNo_mselect, check = C && (el.type == 'checkbox' || el.type == 'radio'),
+    num = !globalThis.__snNo_mnum && (el.type == 'number' || el.type == 'range');
   if (key) {
     const v = load(key);
     if (v !== undefined) set(v);
@@ -339,15 +340,19 @@ export function model(el, S, kind, get0, set0, key, ms) {
     if (C && el.type == 'checkbox') el.checked = Array.isArray(v) ? v.includes(el.value) : !!v;
     else if (C && el.type == 'radio') el.checked = v == el.value;
     else if (L && el.multiple) for (const o of el.options) o.selected = [v].flat().includes(o.value);
-    else if (el.value !== str(v)) el.value = str(v);
+    // (a number field keeps what was typed for the same number: `1.0`)
+    else if (num ? (v == null || v === '' ? el.value !== '' : el.value === '' || +el.value != +v) : el.value !== str(v)) el.value = str(v);
   };
   effect(() => { last = get(); put(); });
   // a select whose options render later (a list): its value again once they are there
   if (L && el.localName == 'select') new MutationObserver(put).observe(el, { childList: true, subtree: true });
-  const type = check || L && el.localName == 'select' ? 'change' : 'input';
+  // a text field writes on `input`, other controls on `change`
+  const type = check || num || L && el.localName == 'select' ? 'change' : 'input';
   const write = () => set(
     C && el.type == 'checkbox' ? (Array.isArray(raw(last)) ? (el.checked ? [...raw(last), el.value] : raw(last).filter((x) => x != el.value)) : el.checked)
-      : L && el.multiple ? [...el.selectedOptions].map((o) => o.value) : !globalThis.__snNo_mnum && (el.type == 'number' || el.type == 'range') ? (el.value === '' ? null : +el.value) : el.value);
+      : L && el.multiple ? [...el.selectedOptions].map((o) => o.value) : num ? (el.value === '' ? null : +el.value) : el.value);
+  // a keystroke in a text field (not a component's): what it changes loads once the typing pauses
+  if (!globalThis.__snNo_typing && type == 'input' && !ms && !el.localName.includes('-')) return void el.addEventListener(type, () => { SOFT = true; write(); queueMicrotask(() => { SOFT = false; }); });
   if (globalThis.__snNo_debounce || !ms) return void el.addEventListener(type, write);
   // `data-sn-model-debounce`: it writes once the field pauses, with the value it has then (not typing: the pause is
   // over); a text field's `change` (Enter, leaving it) ends the pause
@@ -529,7 +534,9 @@ import { readToken, signInOf, signOutAll, tokens, clearStored } from './net-toke
 export { $tokens } from './net-token.js';
 import { readUrl } from '../runtime/url.js';
 import { STYLE_BAD } from '../runtime/security.js';
-import { clean as safe } from '../runtime/store.js';
+import { clean as safe, collator } from '../runtime/store.js';
+import { config as rconfig } from '../runtime/config.js';
+import { loadError } from '../lazy.js';
 export { configure, $apis, $origins, SinterError, clearStored };
 export { $lang, $dates, date } from '../runtime/helpers.js';
 export { styleAllowed } from '../runtime/safe.js';
@@ -581,8 +588,12 @@ export const hear = (s, l) => {
 
 export const sorted = (list, order) => {
   if (!order || !Array.isArray(list)) return list;
-  const desc = order[0] == '-', f = desc ? order.slice(1) : order;
-  return [...list].sort((a, b) => (a?.[f] < b?.[f] ? -1 : a?.[f] > b?.[f] ? 1 : 0) * (desc ? -1 : 1));
+  // (sinter's store: strings by the locale's collation, none last)
+  const desc = order[0] == '-', f = desc ? order.slice(1) : order, c = collator(rconfig.locale?.get());
+  return [...list].sort((a, b) => {
+    const x = a?.[f], y = b?.[f];
+    return x == null || y == null ? +(x == null) - +(y == null) : (typeof x == 'string' && typeof y == 'string' ? c.compare(x, y) : +(x > y) - +(x < y)) * (desc ? -1 : 1);
+  });
 };
 
 /** a page's embedded data for a resource (`<script type="application/json" data-sn>` in the head, filled by a server), or undefined */
@@ -749,10 +760,19 @@ function resource($, o, versions, pager) {
     // `model` (paginate): the page the URL names
     const n = !globalThis.__snNo_pager && pg?.model ? pager.toPage($.$url[pg.model]) : 0;
     const id = ident();
+    // typing: any change ends a pause (what it changed loads once it pauses, if it still differs then)
+    if (!globalThis.__snNo_typing) { sys.clearTimeout(lag); lag = null; }
     // a fan-out over no items: loaded once its list is (an empty list is an answer, a pending one is not)
     const none = !globalThis.__snNo_each && each && id == '[]';
     if (none && meta.loadedAt == null && (!each.of || $.$meta[each.of]?.loadedAt != null)) untrack(() => { $.$r[name] = []; meta.loadedAt = new Date(sys.now()); });
-    if (id === last) return void (!globalThis.__snNo_pager && untrack(() => P?.follow(n)));
+    if (id === last) {
+      // the page in the URL changed: the pager follows it (once a typing run pauses)
+      if (globalThis.__snNo_pager || !P) return;
+      if (!globalThis.__snNo_typing && SOFT) lag = sys.setTimeout(() => { lag = null; untrack(() => P.follow(n)); }, TYPING, 'debounce');
+      else untrack(() => P.follow(n));
+      return;
+    }
+    const prev = last;
     last = id;
     if (none) { c?.abort(); if (raw($.$r[name])?.length) $.$r[name] = []; meta.loading = false; return; }
     // `when` falsy: emptied, and not loaded, as before the first load (a list's empty state waits for one)
@@ -784,8 +804,8 @@ function resource($, o, versions, pager) {
       if (!globalThis.__snNo_pager) P?.reset(first ? 0 : 2);
       first = false;
       // typing: once it pauses (sinter's `changed(soft)`); anything else loads now
-      if (!globalThis.__snNo_typing) { sys.clearTimeout(lag); lag = null; }
-      if (!globalThis.__snNo_typing && SOFT) lag = sys.setTimeout(() => { lag = null; load(id, call && JSON.parse(id)); }, TYPING, 'debounce');
+      // (not loaded yet: a change back to what it shows during the pause loads nothing)
+      if (!globalThis.__snNo_typing && SOFT) { last = prev; lag = sys.setTimeout(() => { lag = null; last = id; load(id, call && JSON.parse(id)); }, TYPING, 'debounce'); }
       else load(id, call && JSON.parse(id));
     });
   });
@@ -890,7 +910,11 @@ export const F_upsert = () => (name, v, field, x) => (Array.isArray(name) ? X.up
 export const F_remove = () => (name, v) => (Array.isArray(name) ? byItem('remove', name, v) : remove(name, v));
 export const F_refresh = () => (...names) => { for (const n of names) loaders[n]?.load(); };
 export const F_page = () => (name, target) => loaders[name]?.page(target);
-export const F_navigate = () => (u, o) => X.inPage?.(u, o?.replace) || (o?.replace ? sys.replace(u) : sys.navigate(u));
+// (the navigation chain where the page has a feature that decides on navigations, rt-app.js; else the page loads)
+export const F_navigate = (el) => (u, o) => {
+  const to = new URL(u, sys.href()).href;
+  X.app?.go ? X.app.go({ to, kind: o?.replace ? 'replace' : 'push', source: 'call', trigger: el }) : o?.replace ? sys.replace(to) : sys.navigate(to);
+};
 export const F_signOut = () => () => { signOutAll(); for (const k in loaders) loaders[k].load(); };
 export const F_openDialog = () => (id) => { const d = byId(id); if (d && !d.open) { d.showModal(); opened(d); } };
 export const F_closeDialog = (el) => (id) => (id ? byId(id) : el?.closest('dialog'))?.close();
@@ -899,10 +923,9 @@ export const F_emitAt = (el) => (k) => (n, detail) => el?.dispatchEvent(Object.a
 export const F_run = () => (id) => {
   const t = byId(id);
   if (!t || t.matches(':disabled') || t.closest('[inert]')) return;
-  if (t.localName != 'form') return t.click();
-  // (the submit this causes is no user's event, though the browser trusts it: sinter's `synth`)
+  // (the click or submit this causes is no user's event, though the browser trusts it: sinter's `synth`)
   SYNTH = true;
-  try { t.requestSubmit(); } finally { SYNTH = false; }
+  try { t.localName != 'form' ? t.click() : t.requestSubmit(); } finally { SYNTH = false; }
 };
 let FNS = {};
 const fnsOf = (el) => { const o = {}; for (const k in FNS) o[k] = FNS[k](el); return o; };
@@ -1071,7 +1094,7 @@ export function action(el, S, type, a) {
       if (!gone() && a.catch) return void as(u, () => a.catch(sub($, { $error: error })));
       if (!gone() && holder) return void (holder.$error = error);
       if (error.status == 401 && !a.call && tok.signIn?.(url)) return;
-      unhandled(error, el.isConnected ? el : up.find((x) => x.isConnected) ?? null);
+      as(u, () => unhandled(error, el.isConnected ? el : up.find((x) => x.isConnected) ?? null));
     } finally {
       st.r = null;
       if (!globalThis.__snNo_env) BUSY--;
@@ -1164,6 +1187,9 @@ export const $test = globalThis.__snNo_env ? null : {
   /** resource loads, action runs and requests not settled */
   busy: () => BUSY + inflight(),
   page: () => PAGE,
+  /** the testing module's app (`app.warn`) */
+  app: null,
+  warn: (...a) => $test.app?.warn?.(...a),
   destroy: () => { KEEP = true; try { if (ROOT) dispose(ROOT); } finally { KEEP = false; } ROOT = null; },
   /** what a page left in this module: gone before the next one mounts */
   reset() {
@@ -1212,8 +1238,8 @@ const WAIT = Symbol('wait');
  */
 export function page(path, arrays, fns, hist, lazy) {
   FNS = fns;
-  const urlNow = () => {
-    const u = readUrl(sys.href(), path), q = new URL(sys.href()).searchParams;
+  const urlNow = (h = sys.href()) => {
+    const u = readUrl(h, path), q = new URL(h).searchParams;
     for (const k of arrays) u[k] = q.getAll(k);
     return u;
   };
@@ -1224,12 +1250,39 @@ export function page(path, arrays, fns, hist, lazy) {
     // (a resource's `then` has the handlers' `$f` too: `run`, the dialogs)
     $r: reactive({}), $meta: reactive({}), $url, $f: fnsOf(null),
     get $now() { return clock?.now; },
-    $locale: document.documentElement.lang || 'en',
     // a write through a callback (`$.$m(row, …)`): the interpreter marks the row; the store sees the write itself
     $m: (el, v) => v,
     $d: globalThis.__snNo_d ? null : (id) => { try { return JSON.parse(R(id).textContent); } catch { return undefined; } },
   };
-  if (!globalThis.__snNo_url) hist?.(PAGE, $url, urlNow, path);
+  // the app's locale source (sinter's `configure({ locale })`, `<html lang>`), for a page that reads `$locale`
+  if (!globalThis.__snNo_locale) Object.defineProperty(PAGE, '$locale', {
+    get: () => rconfig.locale?.get(),
+    set(v) {
+      rconfig.locale?.set(v);
+      if (globalThis.__snNo_loc) return;
+      loc.v++;
+      // ordered lists sort strings by locale
+      for (const d of DEFS_ALL) if (d.order) PAGE.$r[d.name] = sorted(raw(PAGE.$r[d.name]), d.order);
+    },
+  });
+  // a page that sets `$locale`: what reads the locale (the formatters, `$locale`) follows it, until the page goes
+  const loc = !globalThis.__snNo_loc && reactive({ v: 0 }), src = !globalThis.__snNo_loc && rconfig.locale;
+  if (src) {
+    const w = (rconfig.locale = { get: () => (loc.v, src.get()), set: (v) => src.set(v) });
+    // (unless the app put another source since)
+    onEnd(() => { if (rconfig.locale === w) rconfig.locale = src; });
+  }
+  if (!globalThis.__snNo_url) {
+    /** `$url` read again from `h` */
+    const read = (h) => {
+      const n = urlNow(h);
+      for (const k of Object.keys(raw($url))) if (!(k in n)) delete $url[k];
+      Object.assign($url, n);
+    };
+    // Back, Forward: a handler of the navigation chain may take it (rt-app.js); else `$url` is read again
+    onEnd(sys.listen('popstate', () => X.app?.go?.({ to: sys.href(), kind: 'traverse', source: 'popstate' }) || (X.pop ?? read)(sys.href())));
+    hist?.(PAGE, $url, read, path);
+  }
   lazy?.(PAGE);
   return PAGE;
 }
@@ -1244,80 +1297,96 @@ export const lazy = (lm) => ($) => {
     if (m && typeof m == 'object') return m[name];
     if (m == null) {
       mods[i] = 1;
-      Promise.resolve().then(() => lm[i](null)).then((v) => { mods[i] = v ?? {}; arrived[i] = 1; }, (e) => { mods[i] = 2; console.error(e); });
+      // a failed load takes the unhandled-error path, once (sinter's lets.ts)
+      hold(Promise.resolve().then(() => lm[i](null)).then((v) => { mods[i] = v ?? {}; arrived[i] = 1; }, async (e) => { mods[i] = 2; unhandled(await loadError(e, null), null); }));
     }
     throw WAIT;
   };
 };
 
 /**
- * `$url` writes (`$u`) and Back within the page; `reads`: the `$url` parameters the page reads, so a link that changes
- * only those changes `$url` instead of loading the page (sinter's query-links). History as sinter's location.ts and
- * typing.ts write it: a turn's writes commit once, after the effects ran, as the strongest kind asked (the
- * compiler's, else a push for a user's event that is not `input`, a replace for anything else)
+ * `$url` writes (`$u`, `$l` for a list parameter) and Back within the page: sinter's location.ts and typing.ts. A
+ * turn's writes commit once, after the effects ran, as the strongest kind asked (the compiler's, else a push for a
+ * user's event that is not `input`, a replace for anything else); only the parameters written change, in their
+ * places. What other modules read of it (the pager, same-page links: `X.loc`) is location.ts's `app.ext.location`
  */
-export const history = (reads, typing, evs) => ($, $url, urlNow, path) => {
+export const history = (typing, evs) => ($, $url, reread, path) => {
   // the outermost event being dispatched, of the types the page binds (`evs`, the IR's): sinter's `app.ev`
   if (evs) for (const t of evs) listen(document, t, (e) => { if (!OUT?.eventPhase) { OUT = e; if (SYNTH) NOUSER.add(e); } }, true);
-  const pathParams = new Set(path.flatMap((p) => p.split('/').filter((s) => s[0] == ':').map((s) => s.slice(1))));
+  // the parameters the path patterns carry (`:slug`) stay in the path
+  const segs = path.flatMap((p) => p.split('/')), changed = new Set();
+  /** the strongest kind asked since the last commit; whether the changes follow Back (or a same-page link); that link's URL */
+  let kind = 0, due = false, back = false, at = '';
+  /** the page's URL: a same-page navigation's until the address bar shows it */
+  const href = () => { const h = sys.href(); return at && h != at ? at : (at = '', h); };
+  /** a value as the URL holds it: a string, or null for none (`false`, `null`, `''`, an object) */
+  const one = (v) => (Object(v) === v || v == null || v === false || v === '' ? null : v === true ? '1' : '' + v);
   const write = (k) => {
-    const u = new URL(sys.href()), q = new URLSearchParams();
-    for (const [n, v] of Object.entries(raw($url))) if (!pathParams.has(n)) for (const x of [v].flat()) if (x != null) q.append(n, x);
-    u.search = q.toString();
-    if (u.href == sys.href()) return false;
-    k == PUSH ? sys.pushState(u) : sys.replaceState(u);
+    const u = new URL(href()), q = new URLSearchParams();
+    // a parameter's values (none, one, a list), unless they are there: where its first key was, else at the end
+    const put = (n) => { if (!q.has(n)) for (const x of [raw($url)[n] ?? []].flat()) q.append(n, x); };
+    for (const [n, v] of u.searchParams) changed.has(n) ? put(n) : q.append(n, v);
+    changed.forEach(put);
+    changed.clear();
+    if ('' + q == '' + u.searchParams) return false;
+    u.search = '' + q;
+    const to = u.pathname + u.search + u.hash;
+    // browsers refuse history calls made too often (Safari throws): `$url` keeps the value
+    try { k == PUSH ? sys.pushState(to) : sys.replaceState(to); } catch (e) { globalThis.__snNo_env || $test.warn(26, to, e); }
     return true;
   };
-  let kind = 0, due = false;
   const ty = typing?.(write, () => kind);
+  const later = () => { if (!due) { due = true; queueMicrotask(settle); } };
   const settle = () => {
     const k = kind;
-    due = SOFT = false;
+    due = SOFT = back = false;
     kind = 0;
     if (k == PUSH) { ty?.stop(); write(PUSH); }
     else if (k == TYPED || k == BURST) ty ? ty.flush(k) : write(REPLACE);
     else if (k == REPLACE && !ty?.waits()) write(REPLACE);
   };
-  const note = (k) => {
+  const note = (name, k) => {
+    if (!segs.includes(':' + name)) changed.add(name);
     const e = cause();
-    kind = Math.max(kind, k || (sys.trusted(e) && e.type != 'input' && !NOUSER.has(e) ? PUSH : REPLACE));
-    if (ty && (k == TYPED || k == BURST)) { SOFT = true; ty.typed(window.event?.target); }
-    if (!due) { due = true; queueMicrotask(settle); }
+    kind = Math.max(kind, k || (e && sys.trusted(e) && e.type != 'input' && !NOUSER.has(e) ? PUSH : REPLACE));
+    // (a text field's `change` ends its typing run: typing.ts)
+    if (ty && (k == TYPED || k == BURST)) { SOFT = true; k == TYPED && ty.typed(e?.target); }
+    later();
   };
-  const pop = () => {
-    ty?.stop();
+  /** `$url` read again from `h` (Back, a same-page link): nothing it causes is written */
+  const read = (h) => {
+    changed.clear();
     kind = 0;
-    const n = urlNow();
-    // (a pager whose page is in the URL loads the page the entry names: rt-pager.js)
-    if (!globalThis.__snNo_pager) { X.back = 1; queueMicrotask(() => { X.back = 0; }); }
-    for (const k of Object.keys(raw($url))) if (!(k in n)) delete $url[k];
-    Object.assign($url, n);
+    back = true;
+    reread(h);
+    later();
   };
-  onEnd(sys.listen('popstate', pop));
-  // a link or `navigate()` to this page that changes only parameters the page reads: a history entry (`replace`: the
-  // current one) and `$url` read again, as after Back; no navigation. False: not one
-  X.inPage = (href, replace) => {
-    if (!reads) return false;
-    const to = new URL(href, sys.href()), now = new URL(sys.href());
-    if (to.origin != now.origin || to.pathname != now.pathname) return false;
-    const keys = new Set([...to.searchParams.keys(), ...now.searchParams.keys()]);
-    if ([...keys].some((k) => to.searchParams.getAll(k).join() != now.searchParams.getAll(k).join() && !reads.includes(k))) return false;
-    replace ? sys.replaceState(to) : sys.pushState(to);
-    pop();
-    return true;
+  X.pop = (h) => { ty?.stop(); at = ''; read(h); };
+  X.loc = {
+    get back() { return back; },
+    get kind() { return kind; },
+    commit: write,
+    href,
+    push: (u) => sys.pushState(u),
+    arrive: (h) => read((at = h)),
+    set: (name, v, k) => { v == null ? delete $url[name] : ($url[name] = v); note(name, k); },
   };
-  if (reads) listen(document, 'click', (e) => {
-    const a = e.target.closest?.('a[href]');
-    if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || (a.target && a.target != '_self')) return;
-    if (X.inPage(a.href)) e.preventDefault();
-  });
-  $.$u = (name, v, kind) => {
-    if (v == null || v === '' || (Array.isArray(v) && !v.length)) delete $url[name];
-    else $url[name] = Array.isArray(v) ? v.map(String) : String(v);
-    note(kind);
+  X.ty = ty;
+  // `$url` in memory is what a reload reads: strings, none for an empty value; a list written to one value keeps its last item
+  $.$u = (name, v, k) => {
+    const x = one([$url[name]].flat().pop());
+    x == null ? delete $url[name] : ($url[name] = x);
+    note(name, k);
+    return v;
+  };
+  // a list parameter: always a list, one value written to it wrapped
+  $.$l = (name, v, k) => {
+    $url[name] = [$url[name]].flat().map(one).filter((y) => y != null);
+    note(name, k);
     return v;
   };
 };
+
 
 // ---- what the expression functions call
 
@@ -1325,7 +1394,7 @@ export const history = (reads, typing, evs) => ($, $url, urlNow, path) => {
 export const parsed = () => document.readyState == 'loading' && new Promise((r) => document.addEventListener('DOMContentLoaded', r, { once: true }));
 export const rendered = parsed;
 /** `navigate(url)`: to another page. With the Navigation API this is a `navigate` event, which the swap (if the page has it) intercepts */
-export const navigate = (u) => X.inPage?.(u) || sys.navigate(u);
+export const navigate = (u, o) => F_navigate(null)(u, o);
 
 // ---- components with a script
 

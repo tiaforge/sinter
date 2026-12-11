@@ -10,8 +10,9 @@ export const config = { request: [], onError: null, confirm: null, fieldErrors: 
 
 export function configure(o) {
   Object.assign(config, o);
-  // sinter's modules this runtime reuses (retry, fields) read sinter's configuration
+  // sinter's modules this runtime reuses (retry, fields) read sinter's configuration; its formatters, the locale
   if (!globalThis.__snNo_retry || !globalThis.__snNo_fields) Object.assign(sinterConfig, o);
+  else if (!globalThis.__snNo_locale && 'locale' in o) sinterConfig.locale = o.locale;
 }
 export const $origins = (l) => { config.origins = [...new Set([...config.origins, ...l])]; };
 export const $apis = (l) => { config.apis = l; };

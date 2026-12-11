@@ -18,7 +18,7 @@ export const pager = {
     let requested = 1, failed = false;
     const param = () => toPage(l.$.$url[cfg.model]);
     const at = (n) => ({ dir: 'page', page: n, params: pageParams(cfg, n), from: null, to: null });
-    const write = (n, kind) => l.$.$u(cfg.model, n > 1 ? '' + n : null, kind);
+    const write = (n, kind) => X.loc.set(cfg.model, n > 1 ? '' + n : null, kind);
     const pageOf = (target, from, pages) => {
       if (target == 'last' && pages == null) { globalThis.__snNo_env || console.warn(`sinter: page(${l.o.name}, 'last') needs a known total`); return null; }
       return Math.max(1, Math.floor(typeof target == 'number' ? target : target == 'first' ? 1 : target == 'prev' ? from - 1 : target == 'next' ? from + 1 : pages));
@@ -43,7 +43,7 @@ export const pager = {
         }
         // the first URL after mount restores the URL's page, Back and Forward load it; any other change of the
         // resource's URL (a filter) starts at page 1, a replace
-        const fresh = why == 2 && !X.back;
+        const fresh = why == 2 && !X.loc?.back;
         if (fresh && param() > 1) write(1, 1);
         move = at(fresh ? 1 : param());
       },

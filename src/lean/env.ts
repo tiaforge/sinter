@@ -27,3 +27,5 @@ export const random = () => (ON && ENV ? ENV.random() : Math.random());
 export const hidden = () => (ON && ENV ? !!ENV.hidden?.() : g.document.visibilityState == 'hidden');
 /** the page is reached by Back or Forward (a load the back/forward cache did not serve) */
 export const traversal = () => (ON && ENV?.traversal ? !!ENV.traversal() : g.performance?.getEntriesByType?.('navigation')[0]?.type == 'back_forward');
+/** the interpreter's `Env`, for sinter's own feature modules (rt-app.js): the testing module's, else the browser's, as above */
+export const appEnv = () => (ON && ENV) || { now, setTimeout, clearTimeout, storage, session, href, navigate, replace, pushState, replaceState, trusted, listen, random, hidden, traversal };

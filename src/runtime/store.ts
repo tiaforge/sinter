@@ -104,7 +104,7 @@ const NONE: readonly never[] = Object.freeze([]);
 
 /** One collator per locale: constructing one is costly in some engines. */
 const collators = new Map<string, Intl.Collator>();
-const collator = (l = '') => collators.get(l) ?? (collators.set(l, new Intl.Collator(l || undefined, { numeric: true })), collators.get(l)!);
+export const collator = (l = '') => collators.get(l) ?? (collators.set(l, new Intl.Collator(l || undefined, { numeric: true })), collators.get(l)!);
 
 export function createResource<T extends object = any>(name: string, o: ResourceOptions): Resource<T> {
   const meta: Meta = { loading: false, error: null, loadedAt: null, total: null, live: null };
