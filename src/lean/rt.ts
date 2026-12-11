@@ -508,7 +508,7 @@ import { readToken, signInOf, signOutAll, tokens, clearStored } from './net-toke
 export { $tokens } from './net-token.js';
 import { readUrl } from '../runtime/url.js';
 import { schemesOf, urlAllowed, STYLE_BAD } from '../runtime/security.js';
-import { clean } from '../runtime/store.js';
+import { clean as safe } from '../runtime/store.js';
 export { configure, $apis, $origins, SinterError, clearStored };
 export { $lang, $dates, date } from '../runtime/helpers.js';
 export { attrAllowed, styleAllowed } from '../runtime/safe.js';
@@ -752,7 +752,7 @@ export function remove(name, v) {
 export function mergeInto(name, v, fields) {
   const $ = PAGE, d = defs[name], cur = $.$r[name];
   if (!cur) return;
-  fields = clean(fields);
+  fields = safe(fields);
   if (!d?.list) return void Object.assign(cur, fields);
   const k = keyOf(d, v), x = cur.find((y) => keyOf(d, y) === k);
   if (!x) return;
@@ -804,7 +804,7 @@ export const F_merge = () => (names, obj, fields) => {
   if (!obj) return;
   // an object of the store: changed where it is, wherever it shows (a row, a nested list, another resource)
   if (raw(obj) !== obj) {
-    Object.assign(obj, clean(fields));
+    Object.assign(obj, safe(fields));
     // an ordered list that holds it stays in order
     if (!globalThis.__snNo_order) for (const n of [names].flat()) { const d = defs[n], cur = raw(PAGE.$r[n]); if (d?.order && cur?.includes?.(raw(obj))) PAGE.$r[n] = sorted(cur, d.order); }
     return;
