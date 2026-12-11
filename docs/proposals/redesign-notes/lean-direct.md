@@ -239,6 +239,62 @@ Open for gate 1:
   runtime file against one script per page, on a navigation.
 - **The flags are a prototype's mechanism.** In the real back end the generator emits only what the page uses.
 
+## 8b. Gate 1: status (2026-12-11)
+
+The back end moved to `src/lean`; `render(html, { backend: 'lean' })` (or `SINTER_BACKEND=lean`) mounts its
+generated code in the testing harness, and the behaviour tests run against it: 1,185 pass, none fail, 106 are skipped
+on purpose (`test/lean-skips.ts`, each with why: 54 the separate early script, which lean does not have; 15 platform
+navigation, no Back cache or hover prefetch; 34 dev warnings, to port before the interpreter goes; 3 the
+interpreter's internals). RealWorld with swap on: run pending (gate 0: 135/140).
+
+**Reactivity is the compiler's model.** Gate 0's runtime tracked reads through proxies. That cost 2–3× main on row
+creation and a third more memory, and it threw away what the compiler already knows: the path table (`ps`) says what
+each binding reads and each write changes. Now:
+
+- each effect subscribes once, at creation, to the path nodes the build found for it; a re-run changes nothing;
+- a handler, a model, an action's and a resource's `then`, and a server event mark the paths the build found they
+  write; the runtime marks the fixed paths it writes itself (`$r.<name>`, `$meta.<name>`, `$url`, `$now`, ...);
+- the flush spreads the marks through the table's reach entries, with the checks the build left (a row's index, the
+  rows a callback marked), as main's interpreter does, but to the subscribers of each reached node instead of a walk
+  of every binding;
+- resource data is copy-on-write, so a change is a new object along its path and a kept row compares by identity;
+- a simple row (value bindings and handlers only) makes no effects: one watcher per list, subscribed to the union of
+  the template's dependencies, picks the rows a mark reaches (by index, by marked item, else each row's checks) and
+  runs just those bindings;
+- handlers are one function per binding, kept on the element with their scope, not a closure per row.
+
+js-framework-benchmark (`self.mjs`, 8 loads × 10 reps, script ms; the same container, main in each run):
+
+| | main | lean, proxies (before) | lean now |
+| --- | ---: | ---: | ---: |
+| create 1,000 rows | 3.9 | 8.6 | 6.0 |
+| replace 1,000 | 7.3 | 15.3 | 9.3 |
+| update every 10th | 1.2 | 1.1 | 0.7 |
+| select | 0.6 | 1.7 | 0.6 |
+| swap | 0.5 | 0.9 | 0.7 |
+| remove | 0.7 | 1.7 | 0.8 |
+| append 1,000 | 3.2 | 14.0 | 4.5 |
+| clear | 4.0 | 5.6 | 4.2 |
+| create 10,000 | 30.8 | 105.9 | 52.2 |
+| heap with 1,000 rows (MB) | 2.38 | 4.00 | 2.84 |
+
+Updates are at main or better; creation is still slower in script time (in total time, with layout and paint,
+within about 10%): what is left is a closure per value binding and a scope object per row. A compile-time
+prototype (generated make functions per template, `bench/lean/ct-prototype`) reached main's numbers, so that is the
+next step if creation matters. The page ships 5.9 KB gzip (runtime 5.0, page 0.9) against main's 11.1.
+
+Done since gate 0 besides: the runtime is shared and cached between pages (`lean({ shared })`), what a page imports
+dynamically is a classic script of its own (RealWorld's article never loads its Markdown parser with `compute`),
+the swap's code loads on the first swap, and server events render with the next frame (a burst renders once).
+
+Open before gate 2:
+
+- **Data prefetch on hover.** Lean navigates as the platform does; sinter's prefetch of a link's data (10 tests)
+  is not in it. Speculation rules prerender the page, which covers it in Chromium; whether to port it for the rest
+  is a decision, not a gap.
+- **Dev warnings** (34 tests): lean has no dev module. Gate 2 ports them before the interpreter goes. The write
+  check (warning 36, a change no mark reaches) needs a new mechanism there, since nothing is tracked at run time.
+
 ## 9. How this was measured
 
 - Builds: `examples/realworld` as shipped; the same with `bench/direct`'s plugin (`WITH_DIRECT=1` copies);

@@ -1,4 +1,4 @@
-# bench/lean: the gate 0 prototype
+# bench/lean: the lean back end's tools
 
 A back end that renders each page from classic scripts in the head, with platform navigation: by default a shared
 runtime core every page loads (cached across pages) and a script of the page's own with its code and the optional
@@ -6,7 +6,8 @@ runtime paths it uses; with `lean({ shared: false })`, one script per page with 
 results). What a page imports dynamically (a lazy package's helpers, a component's script) is a classic script of its
 own, loaded when the page asks: with `sinter({ compute })` and a server that runs the helper, RealWorld's article
 never loads its Markdown parser (article script 30.5 to 7.3 KB gzip). A swap's code (src/lean/swap-run.ts) loads on
-the first swap. It is grown from bench/direct (the direct port), trimmed: a prototype, not the real back end.
+the first swap. It was grown from bench/direct (the direct port) at gate 0; gate 1 moved it to `src/lean` and gave it the
+compiler's reactivity (lean-direct.md §8b).
 
 ## Files
 
@@ -18,8 +19,8 @@ The back end itself is in `src/lean` (gate 1 moved it there); this directory kee
   and sinter's head scripts. It also adds `@view-transition { navigation: auto }`. Per page it defines the runtime
   paths the page does not use (`globalThis.__snNo_<flag>`) so the minifier drops them.
 - `src/lean/generate.ts`: a page's IR and expression functions as binding tables and resource definitions.
-- `src/lean/rt.ts`: the runtime (effects, proxy store, node finding, bindings, structure, resources, actions, `$url`
-  history, the page). `net.ts`: the request core. `net-token.ts`: tokens, installed by `$tokens()`. `env.ts`: the
+- `src/lean/rt.ts`: the runtime (effects subscribed to the compiler's dependency paths, marks and the flush, node
+  finding, bindings, structure, resources, actions, `$url` history, the page). `net.ts`: the request core. `net-token.ts`: tokens, installed by `$tokens()`. `env.ts`: the
   outside world, which the testing module replaces (folded away in a built page). `rt-*.ts`: optional parts a
   page imports where its IR needs them (pager, nested lists, forms, typing, versions, server events).
 - `src/testing/lean.ts`: `render(html, { backend: 'lean' })`, or `SINTER_BACKEND=lean` for every render.
@@ -50,6 +51,11 @@ LH=$LH bench/lean/tools/weather-lh.sh $PWD/bench/lean/.work/w-lean 3
 #   import base from './vite.config.js'; import lean from '/abs/bench/lean/plugin.mjs';
 #   export default { ...base, plugins: [...[base.plugins].flat(), lean({ head: 'async', viewTransitions: false })] };
 MODE=preview bench/lean/tools/weather-e2e.sh <copy> vite.lean.config.js
+
+# js-framework-benchmark: main against lean, in the same page loads
+npm run build && cd bench/js-framework-benchmark
+npx vite build --outDir dist && npx vite build -c vite.lean.config.js --outDir dist-lean
+CHROME=/opt/pw-browsers/chromium-1243/chrome-linux64/chrome node self.mjs dist dist-lean --loads 8 --reps 10
 
 # where the bytes are
 node bench/bytes/stmt.mjs <classic script> 40          # gzip cost of each top-level statement
