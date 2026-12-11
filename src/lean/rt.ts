@@ -122,7 +122,8 @@ const handler = {
   set(t, k, v, r) {
     v = raw(v);
     const had = Object.hasOwn(t, k), old = t[k], len = Array.isArray(t) && t.length;
-    Reflect.set(t, k, v, r);
+    // (on the object itself: with the proxy as receiver, the write would read its own field through it, a tracked read)
+    Reflect.set(t, k, v);
     if (!had || !Object.is(old, v)) {
       trigger(t, k);
       if (!had) trigger(t, KEYS);
@@ -137,6 +138,8 @@ const handler = {
     return true;
   },
   has(t, k) { track(t, k); return k in t; },
+  // (what reads an own field's descriptor, as memo() keys its arguments, reads that field)
+  getOwnPropertyDescriptor(t, k) { track(t, k); return Reflect.getOwnPropertyDescriptor(t, k); },
   ownKeys(t) { track(t, Array.isArray(t) ? 'length' : KEYS); return Reflect.ownKeys(t); },
 };
 
@@ -218,7 +221,10 @@ const bound = (el, S, n, i) => {
 /** template `id` of `ts` rendered in scope `S` (its own, where it has state): a clone, or the early nodes `pre`, bound */
 function tp(ts, id, S) {
   // a template the page has no element of (a wrapper: one anchor; a text run: one text node) starts with its markup
-  const t = ts[id], h = !globalThis.__snNo_syn && typeof t[0] == 'string', f = T(id, h && t[0]).cloneNode(true), k = h + (t[+h] === 1), els = [];
+  // (a leading 0: foreign content, the rows are the children of the `<svg>` or `<math>` the head template holds)
+  const t = ts[id], w = !globalThis.__snNo_svg && t[0] === 0, h = !globalThis.__snNo_syn && typeof t[+w] == 'string', k = w + h + (t[w + h] === 1), els = [];
+  let f = T(id, h && t[+w]).cloneNode(true);
+  if (w) { const g = document.createDocumentFragment(); g.append(...f.firstChild.childNodes); f = g; }
   if (k) S = sub(S, {});
   // every node found before anything renders into the clone (a branch would move the paths after it)
   for (let i = k; i < t.length; i++) els.push(P(f, t[i][0], t[i][1] === 1));
@@ -250,8 +256,8 @@ export const st = (el, S, sid, f, key) => {
   S['$s' + sid] = state(f(S), key);
   if (!globalThis.__snNo_env && el) stateOf.set(el, [sid, S['$s' + sid]]);
 };
-/** binding: an import the page runs */
-export const imp = (el, S, f) => untrack(() => f(S));
+/** binding: an import the page runs, or what a list's placeholder does (it goes once its rows are there): again on a change */
+export const imp = (el, S, f) => effect(() => f(S));
 /** a binding whose expression reads its element (`$el`) */
 export const E = (el, S, b, ...a) => b(el, sub(S, { $el: el }), ...a);
 /** a head template's content */
@@ -260,19 +266,27 @@ const frag = (h) => { const t = document.createElement('template'); t.innerHTML 
 
 // ---- bindings
 
-const str = (v) => (v == null || v === false ? '' : String(v));
-export const text = (el, S, f) => {
+// (null and undefined are empty; false is "false", as sinter writes it)
+const str = (v) => (v == null ? '' : String(v));
+export const text = (el, S, f, after) => {
   // `<template data-sn-text>`: a text node after it
   // (the early script's text there, else in place of the empty comment that holds its place)
   // (in a clone: an empty comment, its mark, then another, its place)
-  if (el.localName == 'template' || !globalThis.__snNo_tslot && el.nodeType == 8) {
-    const n = el.nextSibling;
+  let m;
+  // (a text run's own node, `" "` in its template, is written itself)
+  if (el.nodeType != 3 && (after || el.localName == 'template' || !globalThis.__snNo_tslot && el.nodeType == 8)) {
+    const n = (m = el).nextSibling;
     if (n?.nodeType == 3) el = n;
     else { const t = new Text(); n?.nodeType == 8 && !n.data ? n.replaceWith(t) : el.after(t); el = t; }
   }
   // a value the server already rendered is not written again (no mutation, no style or layout work)
   // (as sinter's: `false` reads as such, null and undefined as nothing)
-  return effect(() => { const v = '' + (f(S) ?? ''); if (el.nodeType == 3) { if (el.data !== v) el.data = v; } else if (el.textContent !== v) el.textContent = v; });
+  return effect(() => {
+    const v = '' + (f(S) ?? '');
+    // a text node something else replaced (a translation extension): the text after the mark now
+    if (m && el.parentNode !== m.parentNode) { const n = m.nextSibling; n?.nodeType == 3 ? (el = n) : m.after((el = new Text())); }
+    if (el.nodeType == 3) { if (el.data !== v) el.data = v; } else if (el.textContent !== v) el.textContent = v;
+  });
 };
 export const attr = (el, S, name, f) => effect(() => {
   const v = f(S);
@@ -321,16 +335,19 @@ export const clsx = (el, S, f) => { let was; effect(() => { const v = f(S); if (
 export const show = (el, S, f) => effect(() => { const h = !f(S); if (el.hidden != h) el.hidden = h; });
 export const prop = (el, S, name, f) => effect(() => {
   const v = f(S);
-  if (el[name] !== v) el[name] = v;
-  // a custom element not defined (or upgraded) yet: once it is, the latest values again, through its class's setters
-  let m = early.get(el);
-  if (!m && el.localName.includes('-') && !(el instanceof (customElements.get(el.localName) ?? Boolean))) {
-    early.set(el, (m = new Map()));
-    customElements.whenDefined(el.localName).then(() => { early.delete(el); for (const [k, x] of m) { delete el[k]; el[k] = x; } });
-  }
-  m?.set(name, v);
+  // (a custom element's setter runs code of its own: what it reads is no read of this binding)
+  untrack(() => {
+    if (el[name] !== v) el[name] = v;
+    // a custom element not defined yet, or defined but not upgraded yet (a row cloned from a template): set again,
+    // through its class, once it is
+    if (el.localName.includes('-') && (late.has(el) || !(el instanceof (customElements.get(el.localName) ?? Boolean)))) {
+      let m = late.get(el);
+      if (!m) late.set(el, (m = new Map())), customElements.whenDefined(el.localName).then(() => { late.delete(el); for (const [k, x] of m) { delete el[k]; el[k] = x; } });
+      m.set(name, v);
+    }
+  });
 });
-const early = new WeakMap();
+const late = new WeakMap();
 const setStyle = (el, n, v) => {
   // a value that could load a URL is not written (sinter's check)
   if (v == null || v === false || STYLE_BAD.test(v)) { if (el.style.getPropertyValue(n) !== '') el.style.removeProperty(n); }
@@ -374,6 +391,8 @@ export function model(el, S, kind, get0, set0, key, ms) {
   // a form's reset: the model takes the value it restored (the event comes before the browser restores it)
   if (el.form) hand(el.form, 'reset', (e) => (sys.setTimeout(() => e.defaultPrevented || (C && el.type == 'radio' && !el.checked) || write(), 0, 'task'), 0));
   // a keystroke in a text field: the resources it changes load once the typing pauses (sinter's `changed(soft)`)
+  // (a field's `change` too: a value set without `input`, as a number field's spinner may)
+  if ((globalThis.__snNo_debounce || !ms) && type == 'input') ev('change', write);
   if (globalThis.__snNo_debounce || !ms) return void ev(type, () => { write(); if (!globalThis.__snNo_typing && kind == 'text' && !el.localName.includes('-')) { SOFT = true; queueMicrotask(() => { SOFT = false; }); } });
   // `data-sn-model-debounce`: it writes once the field pauses, with the value it has then (not typing: the pause is
   // over); a text field's `change` (Enter, leaving it) ends the pause
@@ -387,7 +406,9 @@ export function model(el, S, kind, get0, set0, key, ms) {
 /** a handler: `f(event)`; `q`/`m` a key filter (sinter's keys.ts), `ms` a debounce */
 export function on(el, S, type, f0, q, m = 0, ms) {
   let t;
-  const f = (e) => f0(hs(S, el, e));
+  // (untracked: an event dispatched while an effect runs, a prop's setter firing one, is no read of that effect)
+  // (one that throws is reported, as sinter's: the event goes on)
+  const f = (e) => untrack(() => { try { f0(hs(S, el, e)); } catch (err) { console.error(err); } });
   hand(el, type, (e) => {
     if (!globalThis.__snNo_keys && q != null && !keyMatch(q, m, el, e, MAC ??= isMac())) return 0;
     // (a debounced handler runs in the context of the event that caused it, as sinter's does; it counts as handled)
@@ -450,6 +471,8 @@ export function when(at, S, cond, a, b) {
     if (v === on) return;
     on = v;
     untrack(() => {
+      // same id, same control: the focused element of the old branch goes with it, its twin in the new one takes focus
+      const fe = document.activeElement;
       if (s) { dispose(s); drop(range(first, last)); first = last = s = null; }
       const r = v ? a : b;
       if (r != null) s = scope(() => {
@@ -457,6 +480,7 @@ export function when(at, S, cond, a, b) {
         [first, last] = [f.firstChild, f.lastChild];
         at.before(f);
       }, parent);
+      if (fe?.id && !fe.isConnected) document.getElementById(fe.id)?.focus();
     });
   });
   onEnd(() => { s && dispose(s); drop(range(first, last)); });
@@ -850,7 +874,9 @@ function resource($, o, versions, pager, fan) {
   /** the request: a URL (without a pager's parameters), a call's arguments, a POST's URL and body; null for none */
   const ident = () => {
     if (!when ? false : !when($)) return null;
-    if (call) return JSON.stringify(call.args($));
+    // (its identity is its arguments' JSON; what changes it is what the arguments' expression reads, as sinter tracks
+    // it, not every field under them: a change to an object it passes, made through a resource's row, loads nothing)
+    if (call) { const a = call.args($); return untrack(() => JSON.stringify(a)); }
     if (body) return url($) + '\u0000' + JSON.stringify(body($) ?? null);
     return url($);
   };
@@ -977,6 +1003,8 @@ export function byItem(op, names, item, set) {
   const row = () => names.some((n) => {
     if (n.includes('>')) return false;
     const d = defs[n], cur = raw(PAGE.$r[n]);
+    // `remove(list)`: the resource itself, which goes whole (a list's empty value, `[]`)
+    if (op == 'remove' && cur != null && raw(item) === cur) return (PAGE.$r[n] = d?.list ? [] : null), true;
     if (d?.list && !(item && d.key?.every((f) => item[f] !== undefined) && cur?.some((x) => keyOf(d, x) === keyOf(d, item)))) return false;
     op == 'merge' ? mergeInto(n, item, set) : remove(n, item);
     return true;
@@ -1017,9 +1045,12 @@ export const F_closeDialog = (el) => (id) => (id ? byId(id) : el?.closest('dialo
 export const F_closePopover = (el) => (id) => (id ? byId(id) : el?.closest('[popover]'))?.hidePopover();
 export const F_emitAt = (el) => (k) => (n, detail) => el?.dispatchEvent(Object.assign(new CustomEvent(n, { detail, bubbles: true, cancelable: true }), { snAt: k }));
 export const F_run = () => (id) => {
-  const t = byId(id);
-  if (!t || t.matches(':disabled') || t.closest('[inert]')) return;
-  // (the click or submit this causes is no user's event, though the browser trusts it: sinter's `synth`)
+  const t = byId(id), d = t?.closest('dialog');
+  // (an action in a closed dialog is bound now: it runs as one shown would)
+  if (!globalThis.__snNo_dialog && d) opened(d);
+  if (!t || !ACT.has(t) || t.matches(':disabled') || t.closest('[inert]')) return;
+  if (t.localName != 'form') return void ACT.get(t)(null);
+  // (the submit this causes is no user's event, though the browser trusts it: sinter's `synth`)
   SYNTH = true;
   try { t.localName != 'form' ? t.click() : t.requestSubmit(); } finally { SYNTH = false; }
 };
@@ -1175,7 +1206,7 @@ export function action(el, S, type, a) {
     try {
       const o = a.retry ? { retry: a.retry, stop: (st.r = new AbortController()).signal } : {};
       const result = a.call
-        ? await a.call.run(body, { signal: st.r?.signal ?? new AbortController().signal, request: (u, i) => http().send(u, { ...o, ...i }), el })
+        ? await a.call.run(body, { signal: st.r?.signal ?? hideSignal(), request: (u, i) => http().send(u, { ...o, ...i }), el })
         : await http().send(url, { method: a.method, body, ...o });
       drop(true);
       // the page is gone (a swap): the write went through, but write-through and `then` belong to that page
@@ -1203,17 +1234,31 @@ export function action(el, S, type, a) {
       }
     }
   };
+  // `data-sn-debounce`: one run, that long after the last trigger, in the context of the event that caused it
+  const trig = (e) => {
+    if (globalThis.__snNo_debounce || !a.debounce) return untrack(() => fire(e));
+    const u = cause();
+    sys.clearTimeout(st.d);
+    st.d = sys.setTimeout(() => as(u, () => untrack(() => fire(e))), a.debounce, 'debounce');
+  };
+  // `run(id)`: the action as if its trigger fired, with no event (`$event` null)
+  ACT.set(el, trig);
   hand(el, type, (e) => {
     // an action prevents only native defaults: a submit, a link, a form's button
     if (!(e instanceof CustomEvent) && (e.type == 'submit' || el.localName == 'a' || (e.type == 'click' && /^(button|input)$/.test(el.localName) && el.closest('form')))) e.preventDefault();
-    // `data-sn-debounce`: one run, that long after the last trigger, in the context of the event that caused it
-    if (!globalThis.__snNo_debounce && a.debounce) { const u = cause(); sys.clearTimeout(st.d); st.d = sys.setTimeout(() => as(u, () => fire(e)), a.debounce, 'debounce'); }
-    else fire(e);
+    trig(e);
     return 3;
   });
   let dt;
   if (!globalThis.__snNo_debounce && a.debounce) onEnd(() => sys.clearTimeout(dt));
 }
+const ACT = new WeakMap();
+/** what a called function's `ctx.signal` is: aborted when the page is hidden (pagehide), as sinter's */
+let HIDE = null;
+const hideSignal = () => {
+  if (!HIDE) { const c = (HIDE = new AbortController()), off = sys.listen('pagehide', () => { off(); if (HIDE == c) HIDE = null; c.abort(); }); }
+  return HIDE.signal;
+};
 
 /** a call's failure: SinterErrors as they are, anything else with status null (sinter's call.ts) */
 const callError = (e) => {
@@ -1324,7 +1369,7 @@ export const $test = globalThis.__snNo_env ? null : {
     hears.clear(); streams.clear(); waiting.clear(); sharing.clear(); closing.clear(); held.clear(); DL = null; guards.length = 0;
     for (const t of types) document.removeEventListener(t, dispatch, true);
     types.clear(); HS = new WeakMap(); MAC = null;
-    EV = OUT = schemes = null; SYNTH = SOFT = false;
+    EV = OUT = schemes = HIDE = null; SYNTH = SOFT = false;
     resetNet();
   },
 };

@@ -154,7 +154,8 @@ export function generatePage(p, lz, paths) {
     // an expression that reads its element (`$el`): the binder through `E`, which adds it to the scope
     const w = (name, ...args) => `[${b.e ? R('E') + ', ' : ''}${R(name)}, ${args.join(', ')}]`;
     switch (b.k) {
-      case 'text': return w('text', F(b.f));
+      // (`n`: the text after the element, a run of text in a row: `<i>…</i>{x.t}`)
+      case 'text': return b.n ? w('text', F(b.f), '1') : w('text', F(b.f));
       case 'attr': {
         // a URL attribute: sinter's scheme check where the build cannot tell its value is safe; a form control's state
         const url = /^(href|src|action|formaction|poster|cite|data|ping|xlink:href)$/i.test(b.n) ? urlKind(fns[b.f]) : /srcset$/i.test(b.n) ? 0 : 3;
@@ -256,10 +257,10 @@ export function generatePage(p, lz, paths) {
 
   // templates: each its nodes (after a 1 where it has state: its scope is its own)
   const tpl = ir.templates.map((t, id) => {
-    if (t.w) no('svg template');
+
     late = split && lateT.has(id);
     const ns = t.nodes.map((nd, i) => node(nd, J(nd.path), near(t.nodes, i, tplOuter[id] ?? null)));
-    const syn = t.a ? ['"<!--sn--><!--/sn-->"'] : t.tx ? ['" "'] : [];
+    const syn = [...(t.w ? ['0'] : []), ...(t.a ? ['"<!--sn--><!--/sn-->"'] : t.tx ? ['" "'] : [])];
     const src = `[${[...syn, ...(t.nodes.some((nd) => nd.state != null) ? ['1'] : []), ...ns].join(',\n    ')}],`;
     if (!late) return '  ' + src;
     late = false;
@@ -404,13 +405,13 @@ export function generatePage(p, lz, paths) {
   const on = { syn: ts.some((t) => t.a || t.tx), tslot: ts.some((t) => t.nodes.some((nd) => nd.tag == '#' && nd.b.some((b) => b.k == 'text'))),
     pp: ts.some((t) => t.item?.[0] == '$' && t.item[1] == 'p'), refresh: has('refresh'), when: has('when'), call: has('call'), select: has('select'), then: has('then'), list: rs.some((r) => r.key || r.ls),
     order: has('order'), pager: has('paginate'), emb: has('data'), so: has('so'), each: has('each'),
-    ver: !!versioned && rs.some((r) => !r.call && !r.each), typing: typed || soft || rs.some((r) => [r.u, r.when, r.call?.args, r.each?.list].some((f) => f != null && [...typedState].some((p) => new RegExp(p.replace(/\$/g, '\\$') + '(?![\\w$])').test(fns[f])))),
+    ver: !!versioned && rs.some((r) => !r.call && !r.each), typing: typed || soft || (rs.length > 0 && [...use].some((u) => /^m:(?!checkbox|radio|select|number|range)/.test(u))) || rs.some((r) => [r.u, r.when, r.call?.args, r.each?.list].some((f) => f != null && [...typedState].some((p) => new RegExp(p.replace(/\$/g, '\\$') + '(?![\\w$])').test(fns[f])))),
     share: rs.filter((r) => !r.call && !r.each).length > 1,
     keys: use.has('keys'), debounce: use.has('debounce'), layers: use.has('layers'), dialog: use.has('dialog'), body: has('body'), cache: cached, total: has('total'), fields: fielded,
     url: !!(hist || rs.some((r) => r.paginate?.model) || fns.some((f) => /\$url\b/.test(f))),
     now: fns.some((f) => /\$now\b|\brelative\(/.test(f)), d: fns.some((f) => /\$d\(/.test(f)),
     // (both: the page sets `$locale` (rt-app's locale source), or reads it)
-    loc: loc || fns.some((f) => /\$locale\b/.test(f)), locale };
+    loc: loc || fns.some((f) => /\$locale\b/.test(f)), locale, svg: ir.templates.some((t) => t?.w) };
   // a model's input type: text-like ones need none of the checkbox, select and number paths (an unknown one needs them all)
   const kinds = [...use].filter((u) => u.startsWith('m:')).map((u) => u.slice(2)), odd = kinds.some((k) => !/^(text|checkbox|radio|select|multi|number)$/.test(k));
   on.mcheck = odd || kinds.some((k) => k == 'checkbox' || k == 'radio');
