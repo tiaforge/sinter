@@ -32,7 +32,7 @@ function flush() {
 }
 
 function node(fn) {
-  const n = { id: ids++, fn, deps: [], kids: [], ends: [], dead: false, d: DL ?? owner?.d };
+  const n = { id: ids++, fn, deps: [], kids: [], ends: [], dead: false, d: globalThis.__snNo_dialog ? null : DL ?? owner?.d };
   owner?.kids.push(n);
   return n;
 }
@@ -208,11 +208,14 @@ const tpls = [];
 let TS = [];
 /** a node's bindings: `[binder, argument...]` each, or a function of the node and the scope */
 const bind = (el, S, n, i = n[1] === 1 ? 2 : 1) => {
+  if (globalThis.__snNo_dialog) return bound(el, S, n, i);
   // (the dialog its effects are in: `DL`)
   const was = DL;
-  if (!globalThis.__snNo_dialog) DL = (el.nodeType == 1 ? el : el.parentElement)?.closest('dialog');
-  try { for (; i < n.length; i++) { const b = n[i]; typeof b == 'function' ? b(el, S) : b[0](el, S, b[1], b[2], b[3], b[4], b[5], b[6]); } }
-  finally { DL = was; }
+  DL = (el.nodeType == 1 ? el : el.parentElement)?.closest('dialog');
+  try { bound(el, S, n, i); } finally { DL = was; }
+};
+const bound = (el, S, n, i) => {
+  for (; i < n.length; i++) { const b = n[i]; typeof b == 'function' ? b(el, S) : b[0](el, S, b[1], b[2], b[3], b[4], b[5], b[6]); }
 };
 /** template `id` of `ts` rendered in scope `S` (its own, where it has state): a clone, or the early nodes `pre`, bound */
 function tp(ts, id, S) {
@@ -346,11 +349,7 @@ export function model(el, S, kind, get0, set0, key, ms) {
       : L && el.multiple ? [...el.selectedOptions].map((o) => o.value) : !globalThis.__snNo_mnum && (el.type == 'number' || el.type == 'range') ? (el.value === '' ? null : +el.value) : el.value);
   const ev = (t, f) => hand(el, t, (e) => (e.target == el && f(), 0), 1);
   // a form's reset: the model takes the value it restored (the event comes before the browser restores it)
-  resets.set(el, () => (C && el.type == 'radio' && !el.checked) || write());
-  if (!resets.on) {
-    resets.on = 1;
-    document.addEventListener('reset', (e) => sys.setTimeout(() => { if (!e.defaultPrevented) for (const c of e.target.elements ?? []) resets.get(c)?.(); }, 0, 'task'), true);
-  }
+  if (el.form) hand(el.form, 'reset', (e) => (sys.setTimeout(() => e.defaultPrevented || (C && el.type == 'radio' && !el.checked) || write(), 0, 'task'), 0));
   // a keystroke in a text field: the resources it changes load once the typing pauses (sinter's `changed(soft)`)
   if (globalThis.__snNo_debounce || !ms) return void ev(type, () => { write(); if (!globalThis.__snNo_typing && kind == 'text' && !el.localName.includes('-')) { SOFT = true; queueMicrotask(() => { SOFT = false; }); } });
   // `data-sn-model-debounce`: it writes once the field pauses, with the value it has then (not typing: the pause is
@@ -361,8 +360,6 @@ export function model(el, S, kind, get0, set0, key, ms) {
   ev('change', () => { if (type != 'input') return later(ms); sys.clearTimeout(t); write(); });
   if (type == 'input') ev('input', () => later(ms));
 }
-
-const resets = new WeakMap();
 
 /** a handler: `f(event)`; `q`/`m` a key filter (sinter's keys.ts), `ms` a debounce */
 export function on(el, S, type, f0, q, m = 0, ms) {
@@ -484,7 +481,7 @@ export function list(at, S, items, x, k, item, index, ii) {
     // (every item read here: a change of any of them is the list's)
     const all = [...(items(S) ?? [])];
     untrack(() => {
-      const next = new Map(), seen = new Map(), old = [...rows.values()];
+      const next = new Map(), seen = new Map();
       for (let i = 0; i < all.length; i++) {
         const item = all[i];
         // a value or object that is there more than once: its occurrence is in its key
@@ -494,22 +491,23 @@ export function list(at, S, items, x, k, item, index, ii) {
         let r = rows.get(k);
         if (r) { rows.delete(k); r.it.v = item; r.ix.v = i; }
         else {
-          r = { it: box(item), ix: box(i), k };
+          r = { it: box(item), ix: box(i) };
           r.s = scope(() => { const f = render(r.it.get, r.ix.get); [r.first, r.last] = [f.firstChild, f.lastChild]; r.f = f; }, parent);
         }
+        r.o = i;
         next.set(k, r);
       }
-      // the focus in a row that goes (sinter's): where the row was among the rows that stay, and which of its
-      // focusable elements had it
-      const f = rows.size && document.activeElement;
-      let lost = -1, fat = 0, g = 0;
-      if (f) old.some((r, o) => {
-        if (!rows.has(r.k)) return;
+      // the rows that go (in their order); the focus in one (sinter's): where it was among the rows that stay, and which
+      // of its focusable elements had it
+      const f = document.activeElement;
+      let lost = -1, fat, g = 0;
+      for (const r of rows.values()) {
         const ns = range(r.first, r.last);
-        if (ns.some((x) => x.contains(f))) return (lost = o - g), (fat = focusables(ns).indexOf(f)), 1;
+        if (lost < 0 && ns.some((x) => x.contains(f))) (lost = r.o - g), (fat = focusables(ns).indexOf(f));
         g++;
-      });
-      for (const r of rows.values()) { dispose(r.s); drop(range(r.first, r.last)); }
+        dispose(r.s);
+        drop(ns);
+      }
       // in order, from the end: a row already in place is not moved (a moved element loses focus)
       let ref = at;
       for (const r of [...next.values()].reverse()) {
@@ -521,7 +519,7 @@ export function list(at, S, items, x, k, item, index, ii) {
       // never left on <body>: the same control of the row now where it was (the next one), else of the last row; else
       // that row's first; else the list's parent, given `tabindex="-1"` when it takes no focus itself
       if (lost >= 0 && !f.isConnected) {
-        const rs = [...next.values()], i = Math.min(lost, rs.length - 1), fs = i < 0 ? [] : focusables(range(rs[i].first, rs[i].last)), box = at.parentNode;
+        const rs = [...next.values()], r = rs[Math.min(lost, rs.length - 1)], fs = r ? focusables(range(r.first, r.last)) : [], box = at.parentNode;
         (fs[fat] ?? fs[0] ?? (box.matches(FOCUSABLE) || (box.tabIndex = -1), box)).focus();
       }
     });
@@ -644,7 +642,7 @@ export const hear = (s, l) => {
 /** `order`: by a field (`-field` descending), strings by the locale's collation (sinter's store); nulls last */
 const colls = {};
 const sorted = (list, order) => {
-  if (!order || !Array.isArray(list)) return list;
+  if (globalThis.__snNo_order || !order || !Array.isArray(list)) return list;
   const d = order[0] == '-' ? -1 : 1, f = d < 0 ? order.slice(1) : order, l = appConfig.locale?.get() ?? '';
   const c = (colls[l] ??= new Intl.Collator(l || undefined, { numeric: true }));
   return [...list].sort((a, b) => {

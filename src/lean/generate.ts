@@ -90,6 +90,7 @@ export function generatePage(p, lz, paths) {
   const opt = new Map(), optL = new Map();
   const M = (file, name) => { const o = late ? optL : opt; if (!o.has(file)) o.set(file, new Set()); if (name) o.get(file).add(name); return name; };
   const lines = [];
+  const typedState = new Set();
   let versioned = false;
   for (const d of dropped) {
     { const f = d.replace(/^.*\/runtime\//, ''); if (f == 'versions') versioned = true; else if (!FEATURES_OK.has(f)) no('feature ' + f); }
@@ -124,6 +125,8 @@ export function generatePage(p, lz, paths) {
         return w('style', J(b.n), F(b.f));
       case 'model':
         use.add('m:' + b.n);
+        // a text field's keystrokes: the state they write (`$s1.q`), for the resources that wait for a pause
+        if (b.n == 'text') for (const m of fns[b.a].matchAll(/\$\.(\$s\d+\.[\w$]+)\s*=/g)) typedState.add(m[1]);
         if (b.ms) use.add('debounce');
         return `[${R('model')}, ${J(b.n)}, ${F(b.f)}, ${F(b.a)}${b.p || b.ms ? ', ' + J(b.p ?? 0) : ''}${b.ms ? ', ' + b.ms : ''}]`;
       case 'on': {
@@ -335,7 +338,7 @@ export function generatePage(p, lz, paths) {
   const rs = ir.resources, has = (k) => rs.some((r) => r[k] != null && r[k] !== false);
   const on = { refresh: has('refresh'), when: has('when'), call: has('call'), select: has('select'), then: has('then'), list: rs.some((r) => r.key || r.ls),
     order: has('order'), total: rs.some((r) => r.total && !r.paginate), pager: has('paginate'), emb: has('data'), so: has('so'), each: has('each'),
-    ver: !!versioned && rs.some((r) => !r.call && !r.each), typing: typed || (rs.length && use.has('m:text')),
+    ver: !!versioned && rs.some((r) => !r.call && !r.each), typing: typed || rs.some((r) => [r.u, r.when, r.call?.args, r.each?.list].some((f) => f != null && [...typedState].some((p) => new RegExp(p.replace(/\$/g, '\\$') + '(?![\\w$])').test(fns[f])))),
     share: rs.filter((r) => !r.call && !r.each).length > 1,
     keys: use.has('keys'), debounce: use.has('debounce'), undo: use.has('undo'), dialog: use.has('dialog'),
     url: !!(hist || rs.some((r) => r.paginate?.model) || fns.some((f) => /\$url\b/.test(f))),
