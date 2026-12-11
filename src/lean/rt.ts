@@ -212,7 +212,7 @@ const bind = (el, S, n, i = n[1] === 1 ? 2 : 1) => {
 /** template `id` of `ts` rendered in scope `S` (its own, where it has state): a clone, or the early nodes `pre`, bound */
 function tp(ts, id, S) {
   // a template the page has no element of (a wrapper: one anchor; a text run: one text node) starts with its markup
-  const t = ts[id], h = typeof t[0] == 'string', f = T(id, h && t[0]).cloneNode(true), k = h + (t[+h] === 1), els = [];
+  const t = ts[id], h = !globalThis.__snNo_syn && typeof t[0] == 'string', f = T(id, h && t[0]).cloneNode(true), k = h + (t[+h] === 1), els = [];
   if (k) S = sub(S, {});
   // every node found before anything renders into the clone (a branch would move the paths after it)
   for (let i = k; i < t.length; i++) els.push(P(f, t[i][0], t[i][1] === 1));
@@ -249,7 +249,7 @@ export const imp = (el, S, f) => untrack(() => f(S));
 /** a binding whose expression reads its element (`$el`) */
 export const E = (el, S, b, ...a) => b(el, sub(S, { $el: el }), ...a);
 /** a head template's content */
-export const T = (id, h) => (tpls[id] ??= h ? frag(h) : document.getElementById('sn-t-' + id).content);
+export const T = (id, h) => (tpls[id] ??= !globalThis.__snNo_syn && h ? frag(h) : document.getElementById('sn-t-' + id).content);
 const frag = (h) => { const t = document.createElement('template'); t.innerHTML = h; return t.content; };
 
 // ---- bindings
@@ -259,7 +259,7 @@ export const text = (el, S, f) => {
   // `<template data-sn-text>`: a text node after it
   // (the early script's text there, else in place of the empty comment that holds its place)
   // (in a clone: an empty comment, its mark, then another, its place)
-  if (el.localName == 'template' || el.nodeType == 8) {
+  if (el.localName == 'template' || !globalThis.__snNo_tslot && el.nodeType == 8) {
     const n = el.nextSibling;
     if (n?.nodeType == 3) el = n;
     else { const t = new Text(); n?.nodeType == 8 && !n.data ? n.replaceWith(t) : el.after(t); el = t; }
@@ -273,18 +273,40 @@ export const attr = (el, S, name, f) => effect(() => {
   else { const s = v === true ? '' : String(v); if (el.getAttribute(name) !== s) el.setAttribute(name, s); }
 });
 /**
- * an attribute the build cannot judge (`attrx`): a URL one (href, src, ...) takes an allowed scheme only (sinter's
- * check: never javascript:, vbscript: or data:); a form control's checked, selected, indeterminate or value sets its
- * state too (the attribute is only its default once the user has changed it)
+ * a URL attribute (href, src, ...) whose value the build cannot judge (`attrx`): an allowed scheme only (sinter's
+ * check: never javascript:, vbscript: or data:)
  */
 let schemes;
+/** the scheme a URL parser gives `v`, without `:` (sinter's schemeOf), else undefined: relative */
+const schemeOf = (v) => /^[\0- ]*([a-z][a-z\d+.-]*):/i.exec(v.replace(/[\t\n\r]/g, ''))?.[1].toLowerCase();
+/** sinter's urlAllowed for one value: its scheme (a relative one the base's) allowed; data: and blob: only as media's src */
+const urlOk = (el, n, v) => {
+  const p = schemeOf(v) ?? schemeOf(document.baseURI);
+  schemes ??= new Set(['http', 'https', 'mailto', 'tel', ...(config.urlSchemes ?? []).map((s) => s.toLowerCase().replace(/:$/, ''))]);
+  return !!p && ((schemes.has(p) && !/^(javascript|vbscript|data)$/.test(p)) || (/^(data|blob)$/.test(p) && n == 'src' && /^(img|video|audio|source)$/.test(el.localName)));
+};
+/** sinter's `attrAllowed` (a component script's check of what it writes itself), on this runtime's own check */
+export const attrAllowed = (el, name, v) => !/^(href|src|action|formaction|poster|cite|data|ping|xlink:href)$|srcset$/.test((name = name.toLowerCase())) || urlsOk(el, name, v);
+/** a URL attribute's value (a srcset's each candidate) allowed */
+const urlsOk = (el, name, v) => (name.endsWith('srcset') ? v.split(',').every((c) => urlOk(el, 'src', c.trim().split(/\s+/)[0])) : urlOk(el, name, v));
 export const attrx = (el, S, name, f) => effect(() => {
   let v = f(S);
-  if (/^(checked|selected|indeterminate|value)$/.test(name) && name in el) el[name] = name == 'value' ? (v == null || v === false || v === true ? '' : v) : v != null && v !== false;
   if (v == null || v === false) return el.removeAttribute(name);
   v = v === true ? '' : String(v);
-  if (!urlAllowed(el, name, v, document.baseURI, (schemes ??= schemesOf(config.urlSchemes ?? [])))) return el.removeAttribute(name);
+  if (!urlsOk(el, name.toLowerCase(), v)) return el.removeAttribute(name);
   if (el.getAttribute(name) !== v) el.setAttribute(name, v);
+});
+/**
+ * a URL attribute whose value the build proved relative (it starts with `/`, `#`, `?` or `.`, so it has no scheme of
+ * its own): it takes the document's base's, allowed where that is http(s); under another base (`<base href="ftp:…">`)
+ * it is refused, as sinter's check refuses it (a scheme a page allows besides those does not reach such a value)
+ */
+export const rattr = (el, S, name, f) => attr(el, S, name, /^https?:/i.test(document.baseURI) ? f : () => null);
+/** a form control's checked, selected, indeterminate or value: its state too (the attribute is only its default once the user has changed it) */
+export const fattr = (el, S, name, f) => attr(el, S, name, (S) => {
+  const v = f(S);
+  if (name in el) el[name] = name == 'value' ? (v == null || v === false || v === true ? '' : v) : v != null && v !== false;
+  return v;
 });
 export const cls = (el, S, c, f) => effect(() => { const on = !!f(S); if (el.classList.contains(c) != on) el.classList.toggle(c, on); });
 /** `data-sn-class` whose class name is a value too (`[name, on]`): the last name goes when it changes */
@@ -474,7 +496,7 @@ export function row(s, item, it, ix, index, ii) {
   const r = Object.create(s);
   Object.defineProperty(r, item, { get: it });
   // a shared definition's row: its props by one more name, which a template it shares with others reads
-  if (item[0] == '$' && item[1] == 'p') Object.defineProperty(r, '$pp', { get: it });
+  if (!globalThis.__snNo_pp && item[0] == '$' && item[1] == 'p') Object.defineProperty(r, '$pp', { get: it });
   if (index) Object.defineProperty(r, index, { get: ix });
   if (ii) Object.defineProperty(r, ii, { get: ix });
   return r;
@@ -507,11 +529,11 @@ import { config, configure, $apis, $origins, SinterError, apiFor, tok, toError, 
 import { readToken, signInOf, signOutAll, tokens, clearStored } from './net-token.js';
 export { $tokens } from './net-token.js';
 import { readUrl } from '../runtime/url.js';
-import { schemesOf, urlAllowed, STYLE_BAD } from '../runtime/security.js';
+import { STYLE_BAD } from '../runtime/security.js';
 import { clean as safe } from '../runtime/store.js';
 export { configure, $apis, $origins, SinterError, clearStored };
 export { $lang, $dates, date } from '../runtime/helpers.js';
-export { attrAllowed, styleAllowed } from '../runtime/safe.js';
+export { styleAllowed } from '../runtime/safe.js';
 // what the expression functions call: sinter's own
 export { $hv, $hq } from '../runtime/url.js';
 export { $k } from '../runtime/keys.js';
@@ -650,7 +672,7 @@ function resource($, o, versions, pager) {
     c?.abort();
     const ac = (c = new AbortController());
     if (!quiet) meta.loading = true;
-    hold(untrack(async () => {
+    hold(untrack(globalThis.__snNo_refresh ? get : async () => {
       flying++;
       try { await get(); } finally { flying--; if (!ac.signal.aborted) settled?.(meta.error == null); }
     }));

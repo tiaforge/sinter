@@ -2,6 +2,8 @@
 // The lean back end's generator: a page's IR and expression functions, as sinter's compiler made them, become one
 // module of binding tables and resource definitions against the lean runtime (./rt.ts).
 
+import * as acorn from 'acorn';
+
 const PKG = '@tiaforge-ui/sinter';
 
 /**
@@ -56,6 +58,31 @@ const FEATURES_OK = new Set(['computed', 'refresh', 'fields', 'cache', 'back', '
 
 /** sinter's feature modules installed unchanged on the adapter (what they need of an app, it has) */
 const REUSE = new Set(['fields', 'cache', 'back', 'options', 'navigate', 'transition']);
+
+/**
+ * What the build can tell of a URL attribute's value, from its expression function's source: 2 it never has a scheme
+ * a link could run (it starts with `http://`, `https://`, `mailto:` or `tel:`, or is null/false/undefined: no
+ * attribute), 1 it has no scheme of its own (it starts with `/`, `#`, `?` or `.`: relative, the base's scheme),
+ * 0 unknown (sinter's check at run time). Only a string's start fixes its scheme: a literal, a template's first
+ * part, the left end of a `+` chain; a conditional is as safe as its worse branch.
+ */
+export function urlKind(src) {
+  let e;
+  try { e = acorn.parseExpressionAt(src, 0, { ecmaVersion: 'latest' }); } catch { return 0; }
+  if (e.type != 'ArrowFunctionExpression' || e.body.type == 'BlockStatement') return 0;
+  const of = (q) => (/^(https?:\/\/|mailto:|tel:)/i.test(q) ? 2 : /^[/#?.]/.test(q) ? 1 : 0);
+  // the string an expression starts with, where its value is a string that starts so
+  const start = (n) => (n.type == 'Literal' && typeof n.value == 'string' ? n.value
+    : n.type == 'TemplateLiteral' ? n.quasis[0].value.cooked ?? ''
+      : n.type == 'BinaryExpression' && n.operator == '+' ? start(n.left) : null);
+  const kind = (n) => {
+    if ((n.type == 'Literal' && (n.value === null || n.value === false)) || (n.type == 'Identifier' && n.name == 'undefined')) return 2;
+    if (n.type == 'ConditionalExpression') return Math.min(kind(n.consequent), kind(n.alternate));
+    const q = start(n);
+    return q == null ? 0 : of(q);
+  };
+  return kind(e.body);
+}
 
 const RUNTIME_OK = new Set(['mount', 'parsed', 'rendered', '$hq', '$hv', '$k', '$origins', '$apis', '$tokens', '$lang', '$dates', 'date']);
 
@@ -115,7 +142,11 @@ export function generatePage(p, lz, paths) {
     const w = (name, ...args) => `[${b.e ? R('E') + ', ' : ''}${R(name)}, ${args.join(', ')}]`;
     switch (b.k) {
       case 'text': return w('text', F(b.f));
-      case 'attr': return w(/^(href|src|action|formaction|poster|cite|data|ping|xlink:href|checked|selected|indeterminate|value)$|srcset$/i.test(b.n) ? 'attrx' : 'attr', J(b.n), F(b.f));
+      case 'attr': {
+        // a URL attribute: sinter's scheme check where the build cannot tell its value is safe; a form control's state
+        const url = /^(href|src|action|formaction|poster|cite|data|ping|xlink:href)$/i.test(b.n) ? urlKind(fns[b.f]) : /srcset$/i.test(b.n) ? 0 : 3;
+        return w(/^(checked|selected|indeterminate|value)$/i.test(b.n) ? 'fattr' : url == 0 ? 'attrx' : url == 1 ? 'rattr' : 'attr', J(b.n), F(b.f));
+      }
       case 'class': return !b.n ? w('clsx', F(b.f)) : w('cls', J(b.n), F(b.f));
       case 'show': return w('show', F(b.f));
       case 'prop': return w('prop', J(b.n), F(b.f));
@@ -331,7 +362,9 @@ export function generatePage(p, lz, paths) {
   ].join('\n');
   // the runtime's optional paths no part of this page uses: true in its classic script (`globalThis.__snNo_<flag>`)
   const rs = ir.resources, has = (k) => rs.some((r) => r[k] != null && r[k] !== false);
-  const on = { refresh: has('refresh'), when: has('when'), call: has('call'), select: has('select'), then: has('then'), list: rs.some((r) => r.key || r.ls),
+  const ts = ir.templates;
+  const on = { syn: ts.some((t) => t.a || t.tx), tslot: ts.some((t) => t.nodes.some((nd) => nd.tag == '#' && nd.b.some((b) => b.k == 'text'))),
+    pp: ts.some((t) => t.item?.[0] == '$' && t.item[1] == 'p'), refresh: has('refresh'), when: has('when'), call: has('call'), select: has('select'), then: has('then'), list: rs.some((r) => r.key || r.ls),
     order: has('order'), pager: has('paginate'), emb: has('data'), so: has('so'), each: has('each'),
     ver: !!versioned && rs.some((r) => !r.call && !r.each), typing: typed,
     keys: use.has('keys'), debounce: use.has('debounce'), undo: use.has('undo'), dialog: use.has('dialog'),
