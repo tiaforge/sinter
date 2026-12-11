@@ -3125,9 +3125,17 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
    * Builds, `data-sn-preload`: a modulepreload link for each lazy package's chunk and the chunks it
    * imports, at the end of the head (the browser fetches and compiles them; the first call runs them).
    */
+  /** builds: a bundle's chunks by their facade module, as the bundler has it and by its real path (read once per bundle) */
+  const facades = new WeakMap<object, Map<string, { type: string; fileName: string; imports?: string[] }>>();
   function withPreloads(html: string, rel: string, specs: string[], bundle: Record<string, unknown>, base: string): string {
     type C = { type: string; fileName: string; facadeModuleId?: string | null; imports?: string[] };
-    const chunks = Object.values(bundle) as C[];
+    let byFacade = facades.get(bundle);
+    if (!byFacade) {
+      facades.set(bundle, (byFacade = new Map()));
+      const chunks = (Object.values(bundle) as C[]).filter((x) => x.type === 'chunk' && !!x.facadeModuleId);
+      for (const x of chunks) { const real = realOf(x.facadeModuleId!); if (!byFacade.has(real)) byFacade.set(real, x); }
+      for (const x of chunks) byFacade.set(x.facadeModuleId!, x);
+    }
     const files: string[] = [];
     // the packages, and the page's component scripts that load with them (a lazy library's scripts are that library's)
     // a package and the subpaths imported from it (`@tiaforge-ui/sinter-markdown` is `…/parser`), as `lazy` names them
@@ -3140,7 +3148,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     // (a linked library's script: the bundler has it by its real path)
     for (const x of scripts) ids.push({ spec: x.module, id: realOf(resolve(root, '.' + x.module)) });
     for (const { spec, id } of ids) {
-      const c = id ? chunks.find((x) => x.type === 'chunk' && !!x.facadeModuleId && (x.facadeModuleId === id || realOf(x.facadeModuleId) === id)) : undefined;
+      const c = id ? byFacade.get(id) : undefined;
       if (!c) { warnOnce(coded('SN520', `${rel} preloads ${spec} (data-sn-preload), but no module of the app imports it: there is nothing to preload`)); continue; }
       const todo = [c.fileName];
       while (todo.length) {
