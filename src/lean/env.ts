@@ -31,3 +31,5 @@ export const traversal = () => (ON && ENV?.traversal ? !!ENV.traversal() : g.per
 export const appEnv = () => (ON && ENV) || { now, setTimeout, clearTimeout, storage, session, href, navigate, replace, pushState, replaceState, trusted, listen, random, hidden, traversal };
 /** a fragment navigation in the current entry (`:target`, scroll, focus) */
 export const fragment = (h) => (ON && ENV?.fragment ? ENV.fragment(h) : g.location.replace(h));
+/** less motion asked for (a test's environment may say) */
+export const reducedMotion = () => (ON && ENV?.reducedMotion ? ENV.reducedMotion() : !!g.matchMedia?.('(prefers-reduced-motion: reduce)').matches);

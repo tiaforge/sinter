@@ -24,7 +24,7 @@ export const pager = {
       return Math.max(1, Math.floor(typeof target == 'number' ? target : target == 'first' ? 1 : target == 'prev' ? from - 1 : target == 'next' ? from + 1 : pages));
     };
     const toUrl = (target) => {
-      if (l.url() == null) return;
+      if (globalThis.__snNo_pgmodel || l.url() == null) return;
       const from = failed ? m.page ?? 1 : requested, pages = m.pages ?? null;
       if (target == 'prev' ? from <= 1 : target == 'next' && (pages != null ? from >= pages : l.busy() || !m.hasNext)) return;
       let n = pageOf(target, from, pages);
@@ -37,7 +37,7 @@ export const pager = {
       /** after each load: whether it failed */
       settled(ok) { failed = !ok; },
       reset(why = 2) {
-        if (!cfg.model) {
+        if (globalThis.__snNo_pgmodel || !cfg.model) {
           move = cfg.mode === 'numbered' ? at(1) : { dir: 'first', page: 1, params: firstParams(cfg), from: null, to: null };
           return;
         }
@@ -51,8 +51,8 @@ export const pager = {
         if (cfg.model && l.url() != null && n != requested) l.load(at(n));
       },
       current() {
-        if (cfg.model) return at(param());
-        if (cfg.mode === 'append' && move.dir !== 'first') {
+        if (!globalThis.__snNo_pgmodel && cfg.model) return at(param());
+        if (!globalThis.__snNo_pgappend && cfg.mode === 'append' && move.dir !== 'first') {
           // a reload reloads everything loaded so far in one request
           return { dir: 'all', page: 1, params: base(cfg, 'first', Math.max(cfg.size, l.all().length)), from: null, to: null };
         }
@@ -63,7 +63,7 @@ export const pager = {
         if (cfg.model) requested = mv.page;
         return withParams(u, mv.params);
       },
-      appends: (mv) => cfg.mode === 'append' && mv?.dir === 'next',
+      appends: (mv) => !globalThis.__snNo_pgappend && cfg.mode === 'append' && mv?.dir === 'next',
       go(target) {
         const why = typeof target == 'number'
           ? cfg.mode != 'numbered' && !cfg.skipParam && 'keyset pagination cannot jump to a page number; add `jump: true` to paginate'
@@ -73,7 +73,8 @@ export const pager = {
           console.warn('sinter: ' + e.message);
           return l.failed(e);
         }
-        if (cfg.model) return toUrl(target);
+        // (a page whose pagers all follow the URL: only that)
+        if (globalThis.__snNo_pgfree || cfg.model) return toUrl(target);
         if (target == 'prev' ? !m.hasPrev : target == 'next' && !m.hasNext) return;
         const items = l.all();
         const cursor = (item) => {
@@ -113,7 +114,7 @@ export const pager = {
           hasPrev = mo.page > 1;
           hasNext = more ?? (pages != null ? mo.page < pages : full);
           m.page = mo.page;
-        } else if (mo.dir == 'first') { from = n ? 1 : 0; to = n; hasNext = full; }
+        } else if (globalThis.__snNo_pgkey) ; else if (mo.dir == 'first') { from = n ? 1 : 0; to = n; hasNext = full; }
         else if (mo.dir == 'all') { from = n ? 1 : 0; to = n; hasNext = more ?? m.hasNext ?? full; }
         else if (mo.dir == 'next') {
           if (cfg.mode === 'append') { const all = l.all().length; from = all ? 1 : 0; to = all; hasNext = full; }
@@ -127,7 +128,7 @@ export const pager = {
           else hasPrev = full;
         }
         // keyset with jumps: the page that holds the last item shown
-        if (cfg.skipParam && mo.dir !== 'page') m.page = to != null ? Math.max(1, Math.ceil(to / size)) : null;
+        if (!globalThis.__snNo_pgkey && cfg.skipParam && mo.dir !== 'page') m.page = to != null ? Math.max(1, Math.ceil(to / size)) : null;
         Object.assign(m, { pages, from, to, hasPrev, hasNext });
       },
     };

@@ -6,7 +6,7 @@
 // the element a `navigate()` ran from (rt.js sets `X.trig`). Pages with `sn-navigate` guards keep sinter's module
 // (rt-vt.js), which asks the chain. Page loads get sinter's transition types (vt-types.js).
 import { X, onEnd } from './rt.js';
-import { appEnv } from './env.js';
+import * as env from './env.js';
 import { vtTypes } from '../vt-types.js';
 
 /** sessionStorage: the name pending for the next page, with the time (transition.ts's, so the two read each other's) */
@@ -32,8 +32,7 @@ const ofRow = (a, els) => {
 const none = () => {};
 
 export function morph() {
-  const env = appEnv(), N = globalThis.navigation;
-  const still = () => (env.reducedMotion ? env.reducedMotion() : !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+  const N = globalThis.navigation, still = env.reducedMotion;
   const named = () => [...document.querySelectorAll(`[${ATTR}]`)];
   // the class lets the app's CSS style every morph (`::view-transition-group(.sn-transition)`): the names are hashes
   const name = (el, v, vt) => {

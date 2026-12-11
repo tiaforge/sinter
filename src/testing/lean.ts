@@ -30,6 +30,8 @@ import type { CompiledParts } from '../compiler/types.js';
 
 const PKG = '@tiaforge-ui/sinter';
 /** where the generated module imports from: these names, resolved here */
+/** the flags the mounted page has on (`globalThis.__snNo_<flag>`) */
+const FLAGS = new Set<string>();
 const MODULES: Record<string, unknown> = {
   'sn:rt': rt, 'sn:rt-pager.js': pager, 'sn:rt-nested.js': nested, 'sn:rt-form.js': form,
   'sn:rt-typing.js': typing, 'sn:rt-versions.js': versions, 'sn:rt-sse.js': sse, 'sn:rt-computed.js': computed, 'sn:rt-each.js': each,
@@ -94,6 +96,13 @@ export function mountLean(o: { parts: CompiledParts; names: string[]; values: un
   const ir = compactIR(parts.ir, { names: false });
   const out = (generatePage as any)({ ir, fns: parts.fns, dropped: parts.features.filter((f) => f != 'dev').map((f) => `${PKG}/runtime/${f}`) }, null, { rt: 'sn:rt', opt: (f: string) => `sn:${f}` });
   if (out.unsupported.length) throw new Error(`sinter lean back end: this page uses what it does not support yet: ${out.unsupported.join(', ')}`);
+  // the runtime paths a built page of this one leaves out (generate.ts `no`): off here too, while it is mounted
+  // (LEAN_FLAGS=0: all on, as before the build's flags were checked)
+  for (const k of FLAGS) delete (globalThis as any)['__snNo_' + k];
+  FLAGS.clear();
+  // (LEAN_KEEP=a,b: those stay on, to find a flag a page needs)
+  const keep = (process.env.LEAN_KEEP ?? '').split(',');
+  if (process.env.LEAN_FLAGS !== '0') for (const k of out.no as string[]) { if (keep.includes(k)) continue; FLAGS.add(k); (globalThis as any)['__snNo_' + k] = true; }
   // a module imported for its hooks: they are there again, for this page
   if ((out.code as string).includes('"sn:rt-nested.js"')) Object.assign((rt as any).X, HOOKS);
   // the module's imports, as bindings of what MODULES holds; a name render() puts in scope itself (`$k`, helpers) is its
@@ -119,7 +128,7 @@ export function mountLean(o: { parts: CompiledParts; names: string[]; values: un
     busy: 0,
     // (the store is a proxy: a write through `state(el)` notifies on its own)
     mark: () => {},
-    destroy: () => { for (const f of base.cl.splice(0)) f(); t.destroy(); setEnv(null); },
+    destroy: () => { for (const f of base.cl.splice(0)) f(); t.destroy(); setEnv(null); for (const k of FLAGS) delete (globalThis as any)['__snNo_' + k]; FLAGS.clear(); },
     resource: (name: string) => rt.instance().resource(name),
     // what an island calls (the interpreter's `App`): a request through the app's middleware, server events, optimistic layers
     request: (url: string, init?: object) => net.send(url, init),

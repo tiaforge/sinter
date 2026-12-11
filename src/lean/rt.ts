@@ -1109,13 +1109,13 @@ function writeThrough($, a, url, body, result, all) {
     if (diff) assignAt(x, t.p ?? [], diff);
   };
   // the item a request's body describes (a PUT, a PATCH): its fields
-  if ((m == 'PUT' || m == 'PATCH') && isObj(body)) {
+  if (!globalThis.__snNo_wtpatch && (m == 'PUT' || m == 'PATCH') && isObj(body)) {
     const b = unwrap(body);
     if (ap.u != null) patchAt(ap.tg[ap.u], b);
     else if (!ap.t && isObj(b)) for (const t of ap.tg) { const item = itemOf(t); if (!t.p && isObj(item) && Object.keys(b).every((k) => k in item)) patchAt(t, b); }
   }
   // objects of a named schema in the response: into the items the request was about, and the rows of that schema
-  for (const e of ap.rs ?? []) {
+  if (!globalThis.__snNo_wtrs) for (const e of ap.rs ?? []) {
     const v = at(result, e.p);
     for (const o of e.a ? (Array.isArray(v) ? v : []) : [v]) {
       if (!isObj(o)) continue;
@@ -1128,7 +1128,7 @@ function writeThrough($, a, url, body, result, all) {
     }
   }
   // a POST to a keyed list's own URL (from a spec): what it made goes into the list, else the list loads again
-  if (m == 'POST' && ap.t) for (const d of all) {
+  if (!globalThis.__snNo_wtpost && m == 'POST' && ap.t) for (const d of all) {
     if (!d.key || loaders[d.name]?.url() !== url) continue;
     const e = ap.rs?.find((x) => x.s == d.sch);
     if (e) {
@@ -1141,13 +1141,13 @@ function writeThrough($, a, url, body, result, all) {
     else loaders[d.name]?.load();
   }
   // a DELETE of a row's URL (its list's, and one more segment): the row goes
-  if (m == 'DELETE') for (const t of ap.tg) {
+  if (!globalThis.__snNo_wtdel && m == 'DELETE') for (const t of ap.tg) {
     if (!t.v || t.p?.length) continue;
     const d = def(t.r), lu = loaders[t.r]?.url(), i = url.lastIndexOf('/'), row = itemOf(t);
     if (d?.list && lu != null && i > 0 && url.slice(0, i) == lu && isObj(row) && held(t.r, row)) remove(t.r, row);
   }
   // items in nested lists under a resource's items (rt-nested.js)
-  if (ap.nt) X.through?.($, ap, m, url, body, result, itemOf, unwrap, at);
+  if (!globalThis.__snNo_wtnest && ap.nt) X.through?.($, ap, m, url, body, result, itemOf, unwrap, at);
 }
 
 /**
@@ -1168,7 +1168,7 @@ export function action(el, S, type, a) {
     let url, body;
     try {
       if (a.when && !a.when($)) return;
-      if (a.call) body = a.call.args($);
+      if (!globalThis.__snNo_acall && a.call) body = a.call.args($);
       else {
         url = a.url($);
         // (`fm`: rt-form.js, which the page imports for the actions that read a form or encode a body)
@@ -1176,17 +1176,17 @@ export function action(el, S, type, a) {
         if (a.enc) body = a.fm.formBody(body);
       }
     } catch (err) { return unhandled(toError(err), el); }
-    const q = a.confirm && a.confirm($);
+    const q = !globalThis.__snNo_confirm && a.confirm && a.confirm($);
     if (q && !(await (config.confirm ?? ((x) => window.confirm(x)))(q))) return;
     if (a.concurrency == 'block' && st.n) return;
     // an optimistic change: layers over the resources it changes (rt-layers.js), committed or rolled back as the request settles
     let settle = null, bad = null;
-    if (a.optimistic) try { settle = X.rec(() => a.optimistic($)); } catch (err) { bad = err; }
+    if (!globalThis.__snNo_layers && a.optimistic) try { settle = X.rec(() => a.optimistic($)); } catch (err) { bad = err; }
     const drop = (ok) => { settle?.(ok); settle = null; };
     if (bad) { drop(); return unhandled(toError(bad), el); }
     const run = () => void send($, url, body, drop, u);
     if (!st.n) run();
-    else if (a.concurrency == 'latest') { st.w?.drop(); st.w = { run, drop }; st.r?.abort(); }
+    else if (!globalThis.__snNo_alatest && a.concurrency == 'latest') { st.w?.drop(); st.w = { run, drop }; st.r?.abort(); }
     else st.q.push(run);
   };
   const send = async ($, url, body, drop, u) => {
@@ -1196,18 +1196,18 @@ export function action(el, S, type, a) {
     st.n++;
     if (!globalThis.__snNo_env) BUSY++;
     // server errors on the form: sinter's fields module where the page loads it, else the nearest state's `$error`
-    const own = a.call ? null : a.form ? el : el.form;
+    const own = !globalThis.__snNo_acall && a.call ? null : a.form ? el : el.form;
     if (own && a.err && '$error' in S[a.err]) own[STATE] ??= [a.err, S[a.err]];
-    const fs = !globalThis.__snNo_fields && X.fs?.sent(el, a), holder = a.err && '$error' in S[a.err] ? S[a.err] : null;
+    const fs = globalThis.__snNo_fields ? null : X.fs?.sent(el, a), holder = a.err && '$error' in S[a.err] ? S[a.err] : null;
     if (holder) holder.$error = null;
     el.setAttribute('aria-busy', 'true');
-    if (a.form && a.concurrency == 'block' && !st.off) {
+    if (!globalThis.__snNo_ablock && a.form && a.concurrency == 'block' && !st.off) {
       st.off = [...el.elements].filter((x) => !x.disabled);
       for (const x of st.off) x.disabled = true;
     }
     try {
-      const o = a.retry ? { retry: a.retry, stop: (st.r = new AbortController()).signal } : {};
-      const result = a.call
+      const o = !globalThis.__snNo_aretry && a.retry ? { retry: a.retry, stop: (st.r = new AbortController()).signal } : {};
+      const result = !globalThis.__snNo_acall && a.call
         ? await a.call.run(body, { signal: st.r?.signal ?? hideSignal(), request: (u, i) => http().send(u, { ...o, ...i }), el })
         : await http().send(url, { method: a.method, body, ...o });
       drop(true);
@@ -1218,11 +1218,11 @@ export function action(el, S, type, a) {
     } catch (err) {
       drop();
       if (isAbort(err)) return;
-      const error = a.call ? callError(err) : toError(err);
+      const error = !globalThis.__snNo_acall && a.call ? callError(err) : toError(err);
       if (!gone() && fs?.(error, { url, method: a.method }) && a.catch == null) return;
       if (!gone() && a.catch) return void as(u, () => a.catch(sub($, { $error: error })));
       if (!gone() && holder) return void (holder.$error = error);
-      if (error.status == 401 && !a.call && tok.signIn?.(url)) return;
+      if (error.status == 401 && (globalThis.__snNo_acall || !a.call) && tok.signIn?.(url)) return;
       as(u, () => unhandled(error, el.isConnected ? el : up.find((x) => x.isConnected) ?? null));
     } finally {
       st.r = null;
@@ -1560,14 +1560,14 @@ export const history = (typing, evs) => ($, $url, reread, path) => {
   };
   X.ty = ty;
   // `$url` in memory is what a reload reads: strings, none for an empty value; a list written to one value keeps its last item
-  $.$u = (name, v, k) => {
+  if (!globalThis.__snNo_uw) $.$u = (name, v, k) => {
     const x = one([$url[name]].flat().pop());
     x == null ? delete $url[name] : ($url[name] = x);
     note(name, k);
     return v;
   };
   // a list parameter: always a list, one value written to it wrapped
-  $.$l = (name, v, k) => {
+  if (!globalThis.__snNo_ul) $.$l = (name, v, k) => {
     $url[name] = [$url[name]].flat().map(one).filter((y) => y != null);
     note(name, k);
     return v;

@@ -187,6 +187,20 @@ export function generatePage(p, lz, paths) {
           // (`queue`, the default: what the runtime does for any other value)
           if (a.concurrency != 'queue') o.push(`concurrency: ${J(a.concurrency)}`);
           if (a.ap) o.push(`ap: ${J(a.ap)}`);
+          // (the runtime's parts this action needs: the rest is dropped from a page whose actions none need)
+          if (a.call) use.add('acall');
+          if (a.confirm != null) use.add('confirm');
+          if (a.retry) use.add('aretry');
+          if (a.concurrency == 'block' && a.form) use.add('ablock');
+          if (a.concurrency == 'latest') use.add('alatest');
+          if (a.ap) {
+            const m = a.method;
+            if (m == 'PUT' || m == 'PATCH') use.add('wtpatch');
+            if (m == 'POST' && a.ap.t) use.add('wtpost');
+            if (m == 'DELETE') use.add('wtdel');
+            if (a.ap.rs?.length) use.add('wtrs');
+            if (a.ap.nt) use.add('wtnest');
+          }
           if (err) o.push(`err: ${J(err)}`);
           if (a.debounce != null) { o.push(`debounce: ${a.debounce}`); use.add('debounce'); }
           if (b.q != null) no('action with key filter');
@@ -413,7 +427,14 @@ export function generatePage(p, lz, paths) {
     url: !!(hist || rs.some((r) => r.paginate?.model) || fns.some((f) => /\$url\b/.test(f))),
     now: fns.some((f) => /\$now\b|\brelative\(/.test(f)), d: fns.some((f) => /\$d\(/.test(f)),
     // (both: the page sets `$locale` (rt-app's locale source), or reads it)
-    loc: loc || fns.some((f) => /\$locale\b/.test(f)), locale, svg: ir.templates.some((t) => t?.w) };
+    loc: loc || fns.some((f) => /\$locale\b/.test(f)), locale, svg: ir.templates.some((t) => t?.w),
+    // pagination: by the URL (`model`), or not; numbered or keyset (append is keyset too)
+    pgmodel: rs.some((r) => r.paginate?.model), pgfree: rs.some((r) => r.paginate && !r.paginate.model),
+    pgkey: rs.some((r) => r.paginate && r.paginate.mode !== 'numbered'), pgappend: rs.some((r) => r.paginate?.mode === 'append'),
+    // `$url` writes by the page's own expressions (`$u`, a list parameter's `$l`), not only by a pager
+    uw: fns.some((f) => /\$u\(/.test(f)), ul: fns.some((f) => /\$l\(/.test(f)),
+    acall: use.has('acall'), confirm: use.has('confirm'), aretry: use.has('aretry'), ablock: use.has('ablock'), alatest: use.has('alatest'),
+    wtpatch: use.has('wtpatch'), wtpost: use.has('wtpost') && rs.some((r) => r.key), wtdel: use.has('wtdel'), wtrs: use.has('wtrs'), wtnest: use.has('wtnest') };
   // a model's input type: text-like ones need none of the checkbox, select and number paths (an unknown one needs them all)
   const kinds = [...use].filter((u) => u.startsWith('m:')).map((u) => u.slice(2)), odd = kinds.some((k) => !/^(text|checkbox|radio|select|multi|number)$/.test(k));
   on.mcheck = odd || kinds.some((k) => k == 'checkbox' || k == 'radio');

@@ -92,12 +92,14 @@ export default function lean(options = {}) {
           for (const k of ['tokens', 'apis', 'retry']) if (!APP[k]) define['globalThis.__snNo_' + k] = 'true';
           for (const k of FLAGS.get(f) ?? []) define['globalThis.__snNo_' + k] = 'true';
           const b = await rolldown({ input: entry, logLevel: 'silent', transform: { define } });
-          const { output } = await b.generate({ format: 'iife', codeSplitting: false, minify: true });
+          // (LEAN_MAP=1, with `vite build --sourcemap`: a map of the page's script, for bench/bytes)
+          const { output } = await b.generate({ format: 'iife', codeSplitting: false, minify: true, sourcemap: !!process.env.LEAN_MAP });
           await b.close();
           // web fonts after `load` (fonts.afterLoad: the build moved the page's swap faces to `<noscript data-sn-fonts>`)
           const code = (html.includes('data-sn-fonts') ? FONTS : '') + output[0].code;
           const name = path.basename(entry).replace(/-[\w-]{8}\.js$/, '') + '-c-' + crypto.createHash('sha256').update(code).digest('base64url').slice(0, 8) + '.js';
           fs.writeFileSync(path.join(dir, 'assets', name), code);
+          if (output[0].map) fs.writeFileSync(path.join(dir, 'assets', name + '.map'), JSON.stringify(output[0].map));
           const tag = `<script src="${src.replace(/[^/]+$/, name)}"${options.head == 'async' ? ' async' : ''}></script>`;
           html = html.replace(m[0], '').replace(/<link rel="modulepreload"[^>]*>\s*/g, '')
           // sinter's own head scripts (the view-transition hold of the swap): the page's script renders, nothing to hold

@@ -22,7 +22,8 @@ const head = [];
 for (const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)) {
   const src = /src="([^"]+)"/.exec(m[1])?.[1];
   const mod = /type="module"/.test(m[1]);
-  if (src) { const p = join(dist, src); if (mod) add(p); else head.push(p); }
+  // (a classic script with a map, the lean back end's per page (LEAN_MAP=1, compose.mjs): by its sources too)
+  if (src) { const p = join(dist, src); if (mod || existsSync(p + '.map')) add(p); else head.push(p); }
   else if (m[2].trim() && !/importmap|application\/json|speculationrules/.test(m[1])) head.push({ inline: m[2] });
 }
 for (const m of html.matchAll(/<link\b[^>]*rel="modulepreload"[^>]*href="([^"]+)"/g)) add(join(dist, m[1]));
