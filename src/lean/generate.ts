@@ -303,7 +303,8 @@ export function generatePage(p, lz, paths) {
   // `data-sn-options` (rt-options.js): sinter's options module
   if (dropped.some((d) => /\/options$/.test(d))) lines.push(`${M('rt-options.js', 'options')}();`);
   // the page-load cache and Back (rt-cache.js): sinter's `cache` feature, or its smaller `back`
-  const cached = dropped.some((d) => /\/(cache|back)$/.test(d));
+  // (not `back`: with platform navigation the browser's back/forward cache restores a page)
+  const cached = dropped.some((d) => /\/cache$/.test(d));
   if (cached) lines.push(`${M('rt-cache.js', 'cache')}();`);
   if (ir.resources.length) {
     const a = trim([opt.get('rt-versions.js') ? 'versions' : '0', opt.get('rt-pager.js') ? 'pager' : '0']);
@@ -396,7 +397,7 @@ export function generatePage(p, lz, paths) {
     pp: ts.some((t) => t.item?.[0] == '$' && t.item[1] == 'p'), refresh: has('refresh'), when: has('when'), call: has('call'), select: has('select'), then: has('then'), list: rs.some((r) => r.key || r.ls),
     order: has('order'), pager: has('paginate'), emb: has('data'), so: has('so'), each: has('each'),
     ver: !!versioned && rs.some((r) => !r.call && !r.each), typing: typed || soft,
-    keys: use.has('keys'), debounce: use.has('debounce'), layers: use.has('layers'), dialog: use.has('dialog'), body: has('body'), cache: cached, total: has('total'), lcache: dropped.some((d) => /\/cache$/.test(d)), fields: fielded,
+    keys: use.has('keys'), debounce: use.has('debounce'), layers: use.has('layers'), dialog: use.has('dialog'), body: has('body'), cache: cached, total: has('total'), fields: fielded,
     url: !!(hist || rs.some((r) => r.paginate?.model) || fns.some((f) => /\$url\b/.test(f))),
     now: fns.some((f) => /\$now\b/.test(f)), d: fns.some((f) => /\$d\(/.test(f)), loc, locale };
   // a model's input type: text-like ones need none of the checkbox, select and number paths (an unknown one needs them all)
