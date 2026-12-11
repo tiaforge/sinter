@@ -330,6 +330,8 @@ export function model(el, S, kind, get0, set0, key, ms) {
   const write = () => set(
     C && el.type == 'checkbox' ? (Array.isArray(raw(last)) ? (el.checked ? [...raw(last), el.value] : raw(last).filter((x) => x != el.value)) : el.checked)
       : L && el.multiple ? [...el.selectedOptions].map((o) => o.value) : num ? (el.value === '' ? null : +el.value) : el.value);
+  // a keystroke in a text field (not a component's): what it changes loads once the typing pauses
+  if (!globalThis.__snNo_typing && type == 'input' && !ms && !el.localName.includes('-')) return void el.addEventListener(type, () => { SOFT = true; write(); queueMicrotask(() => { SOFT = false; }); });
   if (globalThis.__snNo_debounce || !ms) return void el.addEventListener(type, write);
   // `data-sn-model-debounce`: it writes once the field pauses, with the value it has then (not typing: the pause is
   // over); a text field's `change` (Enter, leaving it) ends the pause
@@ -731,7 +733,11 @@ function resource($, o, versions, pager) {
       was = u;
     }
     const id = ident(page, null, u);
+    // typing: what it changes loads once it pauses, if it still differs then (sinter's `changed(soft)`); any other
+    // change ends the pause
+    if (!globalThis.__snNo_typing) { sys.clearTimeout(lag); lag = null; }
     if (id === last) return;
+    if (!globalThis.__snNo_typing && SOFT && id != null && !first) return void (lag = sys.setTimeout(() => { lag = null; last = id; load(id, call && JSON.parse(id), page); }, TYPING, 'debounce'));
     last = id;
     if (id == null) { c?.abort(); meta.loading = false; return; }
     // the server put the data in the page: used once, at mount (a signed-out answer only while no token is stored)
@@ -741,10 +747,7 @@ function resource($, o, versions, pager) {
       if (!(a?.t && tok.read?.(a.t) != null)) { first = false; return untrack(() => store(v, v, page, undefined, false, id)); }
     }
     first = false;
-    // typing: once it pauses (sinter's `changed(soft)`); anything else loads now
-    if (!globalThis.__snNo_typing) { sys.clearTimeout(lag); lag = null; }
-    if (!globalThis.__snNo_typing && SOFT) lag = sys.setTimeout(() => { lag = null; load(id, call && JSON.parse(id), page); }, TYPING, 'debounce');
-    else load(id, call && JSON.parse(id), page);
+    load(id, call && JSON.parse(id), page);
   });
   loaders[name] = {
     /** the URL it loads from (without a page's parameters), null when it loads from none */

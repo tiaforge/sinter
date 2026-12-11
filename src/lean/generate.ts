@@ -346,10 +346,15 @@ export function generatePage(p, lz, paths) {
 
   ].join('\n');
   // the runtime's optional paths no part of this page uses: true in its classic script (`globalThis.__snNo_<flag>`)
+  // (what a model writes reaches the nodes `ps.r` gives for it: those of a resource's `deps`, the resource follows it)
+  const rdeps = new Set(rs.flatMap((r) => r.deps ?? [])), soft = rdeps.size > 0 && [...ir.roots, ...ir.templates.flatMap((t) => t.nodes)].some((nd) => nd.b.some((b) =>
+    b.k == 'model' && !/^(checkbox|radio|select|select-multiple|number|range)$/.test(b.n) && (b.w ?? []).some((w) => (ir.ps?.r?.[w] || []).some((e) => rdeps.has(Array.isArray(e) ? e[0] : e)))));
   const has = (k) => rs.some((r) => r[k] != null && r[k] !== false);
   const on = { refresh: has('refresh'), when: has('when'), call: has('call'), select: has('select'), then: has('then'), list: rs.some((r) => r.key || r.ls),
     order: has('order'), pager: has('paginate'), emb: has('data'), so: has('so'), each: has('each'),
-    ver: !!versioned && rs.some((r) => !r.call && !r.each), typing: typed,
+    ver: !!versioned && rs.some((r) => !r.call && !r.each),
+    // typing: a `$url` write the compiler marks as typed, or a text field's model that a resource's URL or `when` reads
+    typing: typed || soft,
     keys: use.has('keys'), debounce: use.has('debounce'), undo: use.has('undo'), dialog: use.has('dialog'),
     url: !!(hist || rs.some((r) => r.paginate?.model) || fns.some((f) => /\$url\b/.test(f))),
     now: fns.some((f) => /\$now\b/.test(f)), d: fns.some((f) => /\$d\(/.test(f)), loc, locale };
