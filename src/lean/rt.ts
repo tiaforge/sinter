@@ -106,8 +106,6 @@ export function scope(fn, parent = owner) {
   return s;
 }
 
-/** (nothing is tracked: what `fn` reads is no dependency anyway) */
-export const untrack = (fn) => fn();
 
 /** runs when the current effect runs again or its scope ends */
 export const onEnd = (f) => owner && (owner.ends ??= []).push(f);
@@ -187,9 +185,6 @@ const plain = (v) => {
   const p = Object.getPrototypeOf(v);
   return p === Object.prototype || p === Array.prototype || p === null;
 };
-/** (values are what they are: no proxies) */
-export const raw = (v) => v;
-export const reactive = (v) => v;
 
 /**
  * `f(copy)` on a copy of `obj` where it is in resource `n`'s data, and copies of what holds it up to the resource:
@@ -398,7 +393,7 @@ export const prop = (el, S, d, name, f) => { let was = prop; effect(() => {
   // written when its value changed, as sinter's (a custom element's setter runs code of its own, which may send events)
   if (Object.is(v, was)) return;
   was = v;
-  untrack(() => {
+  (() => {
     if (el[name] !== v) el[name] = v;
     // a custom element not defined yet, or defined but not upgraded yet (a row cloned from a template): set again,
     // through its class, once it is
@@ -407,7 +402,7 @@ export const prop = (el, S, d, name, f) => { let was = prop; effect(() => {
       if (!m) late.set(el, (m = new Map())), customElements.whenDefined(el.localName).then(() => { late.delete(el); for (const [k, x] of m) { delete el[k]; el[k] = x; } });
       m.set(name, v);
     }
-  });
+  })();
 }, d, S); };
 const late = new WeakMap();
 const setStyle = (el, n, v) => {
@@ -448,7 +443,7 @@ export function model(el, S, d, w, kind, get0, set0, key, ms) {
   // a text field writes on `input`, other controls on `change`
   const type = kind == 'text' ? 'input' : 'change';
   const write = () => set(
-    C && el.type == 'checkbox' ? (Array.isArray(raw(last)) ? (el.checked ? [...raw(last), el.value] : raw(last).filter((x) => x != el.value)) : el.checked)
+    C && el.type == 'checkbox' ? (Array.isArray(last) ? (el.checked ? [...last, el.value] : last.filter((x) => x != el.value)) : el.checked)
       : L && el.multiple ? [...el.selectedOptions].map((o) => o.value) : num ? (el.value === '' ? null : +el.value) : el.value);
   const ev = (t, f) => hand(el, t, (e) => (e.target == el && f(), 0), 1);
   // a form's reset: the model takes the value it restored (the event comes before the browser restores it)
@@ -468,23 +463,24 @@ export function model(el, S, d, w, kind, get0, set0, key, ms) {
 
 /** a handler: `f(event)`; `q`/`m` a key filter (sinter's keys.ts), `ms` a debounce */
 export function on(el, S, w, type, f0, q, m = 0, ms) {
-  // (one handler for every element of the binding, which gets the element and its scope; a debounced one has a timer)
-  if (!ms) return hand(el, type, (SH.get(f0) ?? (SH.set(f0, (e, el, S) => {
+  // one handler for every element of the binding, which gets the element and its scope; a debounced one's timers are
+  // the element's (`$t`, by handler)
+  let h = SH.get(f0);
+  if (!h) SH.set(f0, (h = (e, el, S) => {
     if (!globalThis.__snNo_keys && q != null && !keyMatch(q, m, el, e, MAC ??= isMac())) return 0;
-    try { f0(hs(S, el, e)); } catch (err) { console.error(err); }
-    marks(w, S);
-    return 1;
-  }), SH.get(f0))), 0, S);
-  let t;
-  // (one that throws is reported, as sinter's: the event goes on; what it wrote before is marked)
-  const f = (e) => { try { f0(hs(S, el, e)); } catch (err) { console.error(err); } marks(w, S); };
-  hand(el, type, (e) => {
-    if (!globalThis.__snNo_keys && q != null && !keyMatch(q, m, el, e, MAC ??= isMac())) return 0;
+    // (one that throws is reported, as sinter's: the event goes on; what it wrote before is marked)
+    const f = () => { try { f0(hs(S, el, e)); } catch (err) { console.error(err); } marks(w, S); };
     // (a debounced handler runs in the context of the event that caused it, as sinter's does; it counts as handled)
-    if (!globalThis.__snNo_debounce && ms) { const u = cause(); sys.clearTimeout(t); t = sys.setTimeout(() => el.isConnected && as(u, () => f(e)), ms, 'debounce'); return 3; }
-    f(e);
+    if (!globalThis.__snNo_debounce && ms) {
+      const u = cause(), t = (el.$t ??= new Map());
+      sys.clearTimeout(t.get(h));
+      t.set(h, sys.setTimeout(() => el.isConnected && as(u, f), ms, 'debounce'));
+      return 3;
+    }
+    f();
     return 1;
-  });
+  }));
+  hand(el, type, h, 0, S);
 }
 let MAC;
 const SH = new WeakMap();
@@ -826,13 +822,13 @@ export const instance = () => ({
   resource(name) {
     const $ = PAGE;
     if (!$ || !(name in $.$meta)) throw Error(`no resource ${name}`);
-    const h = { meta: raw($.$meta[name]), value: () => raw($.$r[name]), refresh: () => loaders[name]?.load() };
+    const h = { meta: ($.$meta[name]), value: () => ($.$r[name]), refresh: () => loaders[name]?.load() };
     // the testing module's handle: the interpreter's store calls, as this runtime has them (no layers: what it holds is its base)
     if (!globalThis.__snNo_env) Object.assign(h, {
-      name, get meta() { return raw($.$meta[name]); }, key: defs[name]?.key ?? null, isCollection: !!defs[name]?.list,
-      all: () => raw($.$r[name]) ?? [], get: (k) => (raw($.$r[name]) ?? []).find((x) => x === k || keyOf(defs[name], x) === (typeof k == 'object' ? keyOf(defs[name], k) : k)),
+      name, get meta() { return ($.$meta[name]); }, key: defs[name]?.key ?? null, isCollection: !!defs[name]?.list,
+      all: () => ($.$r[name]) ?? [], get: (k) => (($.$r[name]) ?? []).find((x) => x === k || keyOf(defs[name], x) === (typeof k == 'object' ? keyOf(defs[name], k) : k)),
       replace: (v) => { $.$r[name] = v; }, upsert: (v) => upsert(name, v), merge: (k, f) => mergeInto(name, typeof k == 'object' ? k : h.get(k), f), remove: (k) => remove(name, typeof k == 'object' ? k : h.get(k)),
-      waiting: () => X.wait?.(name) ?? 0, base: () => { const [items, total] = X.base?.(name) ?? [raw($.$r[name]), raw($.$meta[name])?.total ?? null]; return { items, total }; },
+      waiting: () => X.wait?.(name) ?? 0, base: () => { const [items, total] = X.base?.(name) ?? [($.$r[name]), ($.$meta[name])?.total ?? null]; return { items, total }; },
       refresh: async () => { await loaders[name]?.load(); },
     });
     return h;
@@ -953,10 +949,10 @@ function resource($, o, versions, pager, fan) {
   if (!globalThis.__snNo_typing) onEnd(() => sys.clearTimeout(lag));
   // the page gone (a swap): its load on the way is not stored, and it loads nothing more
   onEnd(() => { off = true; c?.abort(); });
-  const ver = globalThis.__snNo_ver || call || body || !versions ? null : versions(() => JSON.stringify(raw($.$r[name])));
+  const ver = globalThis.__snNo_ver || call || body || !versions ? null : versions(() => JSON.stringify(($.$r[name])));
   let last, c, emb = data != null ? embedded(data) : undefined;
   // the pager (rt-pager.js): the page shown, and where `page()` goes
-  const P = pg ? pager.make({ $, o, meta, all: () => raw($.$r[name]) ?? [], load: (m) => last != null && load(last, null, m), url: () => last, busy: () => flying > 0, failed: (e) => fail(e) }) : null;
+  const P = pg ? pager.make({ $, o, meta, all: () => ($.$r[name]) ?? [], load: (m) => last != null && load(last, null, m), url: () => last, busy: () => flying > 0, failed: (e) => fail(e) }) : null;
   /** the data into `$r` (a list sorted), its total into `$meta`, positions into the pager's state; `m` the pager's move */
   const fill = (v, t, m, more) => {
     if (list) v = Array.isArray(v) ? v : [];
@@ -999,7 +995,7 @@ function resource($, o, versions, pager, fan) {
     if (!globalThis.__snNo_pager && P) m ??= P.current();
     const req = !globalThis.__snNo_pager && P ? P.request(id, m) : id;
     if (!quiet) meta.loading = true;
-    hold(untrack(async () => {
+    hold((async () => {
       flying++;
       // writes made while it runs (server events, settled optimistic changes) are replayed on its response (rt-layers.js)
       const mark = !globalThis.__snNo_layers && X.sl?.(name);
@@ -1010,7 +1006,7 @@ function resource($, o, versions, pager, fan) {
         if (!ac.signal.aborted) { settled?.(meta.error == null); P?.settled(meta.error == null); }
       }
       if (r) done(r[0]);
-    }));
+    })());
     async function get() {
       let v;
       try {
@@ -1043,7 +1039,7 @@ function resource($, o, versions, pager, fan) {
         return [null];
       }
       const out = store(v, m, req);
-      ver?.stored(req, raw($.$r[name]));
+      ver?.stored(req, ($.$r[name]));
       return [out];
     }
   };
@@ -1052,7 +1048,7 @@ function resource($, o, versions, pager, fan) {
     if (!when ? false : !when($)) return null;
     // (its identity is its arguments' JSON; what changes it is what the arguments' expression reads, as sinter tracks
     // it, not every field under them: a change to an object it passes, made through a resource's row, loads nothing)
-    if (call) { const a = call.args($); return untrack(() => JSON.stringify(a)); }
+    if (call) { const a = call.args($); return JSON.stringify(a); }
     if (body) return url($) + '\u0000' + JSON.stringify(body($) ?? null);
     return url($);
   };
@@ -1065,8 +1061,8 @@ function resource($, o, versions, pager, fan) {
     if (id === last) {
       // the page in the URL changed: the pager follows it (once a typing run pauses)
       if (globalThis.__snNo_pager || !P) return;
-      if (!globalThis.__snNo_typing && SOFT) lag = sys.setTimeout(() => { lag = null; untrack(() => P.follow(n)); }, TYPING, 'debounce');
-      else untrack(() => P.follow(n));
+      if (!globalThis.__snNo_typing && SOFT) lag = sys.setTimeout(() => { lag = null; P.follow(n); }, TYPING, 'debounce');
+      else P.follow(n);
       return;
     }
     const prev = last;
@@ -1074,12 +1070,12 @@ function resource($, o, versions, pager, fan) {
     // `when` falsy: emptied, and not loaded, as before the first load (a list's empty state waits for one)
     if (id == null) {
       c?.abort();
-      untrack(() => { if (meta.loadedAt || meta.error) { $.$r[name] = list ? [] : null; meta.loadedAt = meta.error = null; } });
+      if (meta.loadedAt || meta.error) { $.$r[name] = list ? [] : null; meta.loadedAt = meta.error = null; }
       if (lc) lc.cleared(o);
       meta.loading = false;
       return;
     }
-    untrack(() => {
+    (() => {
       // the server put the data in the page: used once, at mount (a signed-out answer only while no token is stored)
       if (!globalThis.__snNo_emb && emb !== undefined) {
         const v = emb, a = so && apiFor(id);
@@ -1103,11 +1099,11 @@ function resource($, o, versions, pager, fan) {
       // (not loaded yet: a change back to what it shows during the pause loads nothing)
       if (!globalThis.__snNo_typing && SOFT) { last = prev; lag = sys.setTimeout(() => { lag = null; last = id; load(id, call && JSON.parse(id)); }, TYPING, 'debounce'); }
       else load(id, call && JSON.parse(id));
-    });
+    })();
   }, deps($, o), $);
   loaders[name] = {
     /** the URL it loads from (without a page's parameters), null when it loads from none */
-    url: () => (last == null || call || body ? null : untrack(() => url($))),
+    url: () => (last == null || call || body ? null : url($)),
     /** `quiet`: in the background, `loading` unchanged; several in one task share one request (quiet only if every one was) */
     load(quiet) {
       if (!quiet) loud = true;
@@ -1123,20 +1119,20 @@ function resource($, o, versions, pager, fan) {
 /** inserts or replaces `v` in a keyed list resource by its key; a single resource takes it whole */
 export function upsert(name, v) {
   const $ = PAGE, d = defs[name], cur = $.$r[name];
-  if (!globalThis.__snNo_layers && X.w?.(name, { o: 'u', k: keyOf(d, v), v: raw(v) })) return;
+  if (!globalThis.__snNo_layers && X.w?.(name, { o: 'u', k: keyOf(d, v), v: (v) })) return;
   if (!d?.list) return void ($.$r[name] = v);
-  const k = keyOf(d, v), i = raw(cur).findIndex((x) => keyOf(d, x) === k);
-  // (a new list: its rows read their items untracked, and the item's place in the order may change)
-  const next = [...raw(cur)];
-  i >= 0 ? (next[i] = raw(v)) : next.push(raw(v));
+  const k = keyOf(d, v), i = (cur).findIndex((x) => keyOf(d, x) === k);
+  // (a new list: the item's place in the order may change)
+  const next = [...cur];
+  i >= 0 ? (next[i] = (v)) : next.push((v));
   $.$r[name] = sorted(next, d.order);
 }
 /** removes the item with `v`'s key (or `v` itself) from a list resource; a single resource goes to null */
 export function remove(name, v) {
-  const $ = PAGE, d = defs[name], cur = raw($.$r[name]);
-  if (!globalThis.__snNo_layers && X.w?.(name, { o: 'r', k: keyOf(d, v), x: raw(v) })) return;
+  const $ = PAGE, d = defs[name], cur = ($.$r[name]);
+  if (!globalThis.__snNo_layers && X.w?.(name, { o: 'r', k: keyOf(d, v), x: (v) })) return;
   if (!d?.list) return void ($.$r[name] = null);
-  const k = keyOf(d, v), r = raw(v);
+  const k = keyOf(d, v), r = (v);
   $.$r[name] = cur.filter((x) => !(x === r || (k != null && keyOf(d, x) === k)));
 }
 /** merges `fields` into the item of a list resource with `v`'s key, or into a single resource */
@@ -1144,7 +1140,7 @@ export function mergeInto(name, v, fields) {
   const $ = PAGE, d = defs[name], cur = $.$r[name];
   if (!cur) return;
   fields = safe(fields);
-  if (!globalThis.__snNo_layers && X.w?.(name, { o: 'm', k: keyOf(d, v), x: raw(v), v: fields })) return;
+  if (!globalThis.__snNo_layers && X.w?.(name, { o: 'm', k: keyOf(d, v), x: (v), v: fields })) return;
   if (!d?.list) return void ($.$r[name] = { ...cur, ...fields });
   const k = keyOf(d, v), i = cur.findIndex((y) => keyOf(d, y) === k);
   if (i < 0) return;
@@ -1177,9 +1173,9 @@ const as = (u, fn) => { const was = EV; EV = u; try { return fn(); } finally { E
 export function byItem(op, names, item, set) {
   const row = () => names.some((n) => {
     if (n.includes('>')) return false;
-    const d = defs[n], cur = raw(PAGE.$r[n]);
+    const d = defs[n], cur = (PAGE.$r[n]);
     // `remove(list)`: the resource itself, which goes whole (a list's empty value, `[]`)
-    if (op == 'remove' && cur != null && raw(item) === cur) return (PAGE.$r[n] = d?.list ? [] : null), true;
+    if (op == 'remove' && cur != null && (item) === cur) return (PAGE.$r[n] = d?.list ? [] : null), true;
     if (d?.list && !(item && d.key?.every((f) => item[f] !== undefined) && cur?.some((x) => keyOf(d, x) === keyOf(d, item)))) return false;
     op == 'merge' ? mergeInto(n, item, set) : remove(n, item);
     return true;
@@ -1275,8 +1271,8 @@ function writeThrough($, a, url, body, result, all) {
   const held = (n, item) => {
     const d = def(n), cur = $.$r[n];
     if (!d?.list) return cur;
-    if (!Array.isArray(raw(cur))) return null;
-    return d.key ? cur.find((x) => keyOf(d, x) === keyOf(d, item)) : cur.find((x) => raw(x) === raw(item));
+    if (!Array.isArray((cur))) return null;
+    return d.key ? cur.find((x) => keyOf(d, x) === keyOf(d, item)) : cur.find((x) => (x) === (item));
   };
   const patchAt = (t, fields) => {
     const item = itemOf(t), x = isObj(item) && isObj(fields) ? held(t.r, item) : null;
@@ -1428,10 +1424,10 @@ export function action(el, S, type, a) {
   };
   // `data-sn-debounce`: one run, that long after the last trigger, in the context of the event that caused it
   const trig = (e) => {
-    if (globalThis.__snNo_debounce || !a.debounce) return untrack(() => fire(e));
+    if (globalThis.__snNo_debounce || !a.debounce) return fire(e);
     const u = cause();
     sys.clearTimeout(st.d);
-    st.d = sys.setTimeout(() => as(u, () => untrack(() => fire(e))), a.debounce, 'debounce');
+    st.d = sys.setTimeout(() => as(u, () => fire(e)), a.debounce, 'debounce');
   };
   // `run(id)`: the action as if its trigger fired, with no event (`$event` null)
   ACT.set(el, trig);

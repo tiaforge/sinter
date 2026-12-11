@@ -5,7 +5,7 @@ import * as sys from './env.js';
 // once and revalidates; written after each load, and as the page is left (its confirmed data, when it changed), in
 // sessionStorage under `sn:c:`. Not sinter's Back and Forward restoring (back.ts): with platform navigation the
 // browser's back/forward cache restores the page itself.
-import { X, pageNow, raw, onEnd } from './rt.js';
+import { X, pageNow, onEnd } from './rt.js';
 import { keyOf, MAX_ENTRY, never, readEntry, writeEntry } from '../back.js';
 import { CACHE_PREFIX } from '../runtime/config.js';
 
@@ -37,7 +37,7 @@ function write(d, url, items, total) {
 }
 
 /** what the server last confirmed of resource `n`: its data and total */
-const base = (n) => X.base?.(n) ?? [raw(pageNow().$r[n]), pageNow().$meta[n]?.total ?? null];
+const base = (n) => X.base?.(n) ?? [(pageNow().$r[n]), pageNow().$meta[n]?.total ?? null];
 
 export function cache() {
   const tracked = new Map();

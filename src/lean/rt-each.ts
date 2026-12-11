@@ -2,7 +2,7 @@
 import * as sys from './env.js';
 // The lean runtime's fan-out resources (sinter's for.ts): `<sn-resource for="a in accounts">` loads one request per
 // list item into one collection. Imported only by pages with one; the resource options carry it as `fan`.
-import { http, pick, sub, raw, keyOf, effect, untrack, loaders, deps, marks } from './rt.js';
+import { http, pick, sub, keyOf, effect, loaders, deps, marks } from './rt.js';
 import { isAbort } from './net.js';
 
 /**
@@ -19,7 +19,7 @@ export function fan($, o, meta, k) {
   /** the items minus those of source `u`, plus `items` */
   const swap = (u, s, items) => {
     const mine = (x) => s.keys.has(keyOf(o, x)) || urlOf(x) === u;
-    $.$r[name] = k.sorted([...(raw($.$r[name]) ?? []).filter((x) => !mine(x)), ...items], o.order);
+    $.$r[name] = k.sorted([...(($.$r[name]) ?? []).filter((x) => !mine(x)), ...items], o.order);
   };
   /** `quiet`: a background reload, `$meta.loading` unchanged */
   async function load(u, quiet) {
@@ -57,14 +57,14 @@ export function fan($, o, meta, k) {
     for (const it of list) { const u = urlOf(it); if (u != null) want.add(u); }
     // nothing to load: loaded once the list itself is (an empty list is an answer, a pending one is not)
     const of = !each.of || $.$meta[each.of]?.loadedAt != null;
-    untrack(() => {
+    (() => {
       for (const [u, s] of sources) if (!want.has(u)) { s.seq++; s.c?.abort(); sources.delete(u); swap(u, s, []); }
       for (const u of want) if (!sources.has(u)) { sources.set(u, { c: null, seq: 0, keys: new Set(), answered: false }); k.hold(load(u)); }
       // `when` falsy: not loaded, as before the first load
       if (!on) meta.loadedAt = meta.error = null;
       else if (!sources.size && meta.loadedAt == null && of) meta.loadedAt = new Date(sys.now());
       meta.loading = pending > 0;
-    });
+    })();
     // (what its list and `when` read, and the list's own resource's state)
   }, [...deps($, o), ...(each.of ? [k.at('$meta.' + each.of)] : [])], $);
   // a hint (an event's payload) that resolves to one source's URL reloads only that source; several reloads in one

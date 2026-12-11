@@ -5,7 +5,7 @@
 //   over what the server last confirmed (the base); a success commits the layer into the base once the older ones
 //   settled, a failure drops it. A server write goes into the base, the layers are applied again over it.
 // - a load replays the writes made while it ran on its (older) response.
-import { X, defs, keyOf, raw, pageNow, sorted } from './rt.js';
+import { X, defs, keyOf, pageNow, sorted } from './rt.js';
 
 /** per resource: `b` the base while there are layers, `l` the layers, `t` the confirmed total, `j` the journal while loads run */
 let S = new Map(), REC = null, ids = 0;
@@ -91,7 +91,7 @@ export function layers() {
     if (!--s.n) s.j = null;
     if (!ok || !ops.length) return;
     if (s.l.length) { for (const op of ops) s.b = apply(d, s.b, op); view(n); }
-    else pageNow().$r[n] = ops.reduce((v, op) => apply(d, v, op), raw(pageNow().$r[n]));
+    else pageNow().$r[n] = ops.reduce((v, op) => apply(d, v, op), (pageNow().$r[n]));
   };
   /** records `change` as layers; the function returned settles them: committed when `ok`, else rolled back */
   X.rec = (change) => {
@@ -101,7 +101,7 @@ export function layers() {
     const made = [];
     for (const n of new Set(rec.map(([n]) => n))) {
       const s = of(n), id = ++ids;
-      if (!s.l.length) s.b = raw(pageNow().$r[n]);
+      if (!s.l.length) s.b = (pageNow().$r[n]);
       s.l.push({ id, ops: rec.filter(([m]) => m == n).map(([, op]) => op) });
       made.push([n, id]);
       view(n);
@@ -118,5 +118,5 @@ export function layers() {
   /** the layers whose request has not settled (the testing module's `waiting()`) */
   if (!globalThis.__snNo_env) X.wait = (n) => S.get(n)?.l.filter((l) => !l.ok).length ?? 0;
   /** what the server last confirmed: the data and the total */
-  X.base = (n) => { const s = S.get(n); return s?.l.length ? [s.b, s.t] : [raw(pageNow().$r[n]), s?.t ?? pageNow().$meta[n]?.total ?? null]; };
+  X.base = (n) => { const s = S.get(n); return s?.l.length ? [s.b, s.t] : [(pageNow().$r[n]), s?.t ?? pageNow().$meta[n]?.total ?? null]; };
 }

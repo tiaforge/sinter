@@ -1,12 +1,12 @@
 // @ts-nocheck -- the lean runtime, ported from bench/lean (docs/proposals/redesign-notes/lean-direct.md); typed in a later pass
 // The direct runtime's nested lists (sinter's nested module, `comments>replies`): imported only by pages whose
 // handlers or write-through name one. It fills in the core's hooks (`X`).
-import { X, defs, keyOf, raw, pageNow, loaders, isObj, changedFields, assignAt, byItem, rewrite } from './rt.js';
+import { X, defs, keyOf, pageNow, loaders, isObj, changedFields, assignAt, byItem, rewrite } from './rt.js';
 
 /** where `item` is in a list under resource `r`'s items (its fields `fs`, at any depth): `[owner, field, index]` */
 function findNested(r, fs, item, byId) {
-  const d = defs[r], ri = raw(item), k = d?.key && ri && typeof ri == 'object' ? keyOf(d, ri) : null;
-  const same = (x) => raw(x) === ri || (!byId && k != null && x && typeof x == 'object' && keyOf(d, x) === k);
+  const d = defs[r], ri = (item), k = d?.key && ri && typeof ri == 'object' ? keyOf(d, ri) : null;
+  const same = (x) => (x) === ri || (!byId && k != null && x && typeof x == 'object' && keyOf(d, x) === k);
   const under = (x) => {
     for (const f of fs) {
       const l = x?.[f];
@@ -38,7 +38,7 @@ X.nested = (op, names, item, set, byId) => names.some((n) => {
 /** `upsert(['comments>replies'], c, 'replies', x)`: the item that holds the list gets it, by the resource's key */
 X.upsert = (name, v, field, x) => {
   if (!v || typeof v != 'object') return;
-  const d = defs[name[0].split('>')[0]], l = Array.isArray(v[field]) ? raw(v[field]) : [];
+  const d = defs[name[0].split('>')[0]], l = Array.isArray(v[field]) ? (v[field]) : [];
   const i = d?.key && x && typeof x == 'object' ? l.findIndex((y) => y && keyOf(d, y) === keyOf(d, x)) : -1;
   const next = i < 0 ? [...l, x] : l.with(i, x);
   if (!name.some((n) => rewrite(n.split('>')[0], v, (c) => { c[field] = next; }))) v[field] = next;

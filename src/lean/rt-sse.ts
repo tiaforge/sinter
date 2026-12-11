@@ -3,7 +3,7 @@ import * as sys from './env.js';
 // The direct runtime's server events (`<sn-sync>`): imported only by pages that have a stream.
 import { config } from './net.js';
 import { doubled, jittered } from '../backoff.js';
-import { http, streams, hears, hear, sub, pageNow, defs, loaders, upsert, remove, mergeInto, keyOf, raw, listen, onEnd, marks } from './rt.js';
+import { http, streams, hears, hear, sub, pageNow, defs, loaders, upsert, remove, mergeInto, keyOf, listen, onEnd, marks } from './rt.js';
 
 const MIN_BACKOFF = 1000, STABLE = 10_000, WORSE = { open: 0, connecting: 1, retrying: 2 };
 /** the default transport (sinter's sse.ts): one EventSource */
@@ -65,7 +65,7 @@ function change(ev, S, p) {
     const item = ev.value ? ev.value(S) : p;
     if (!item || typeof item != 'object') return false;
     // a paginated list that does not show the item: loaded again (where it goes is the server's to say)
-    if (d?.paginate && d.key && !raw($.$r[n])?.some((x) => keyOf(d, x) === keyOf(d, item))) loaders[n]?.load();
+    if (d?.paginate && d.key && !($.$r[n])?.some((x) => keyOf(d, x) === keyOf(d, item))) loaders[n]?.load();
     else upsert(n, item);
   } else if (ev.op == 'merge') {
     if (d?.list && !hasKey()) return false;
