@@ -1,7 +1,7 @@
 // @ts-nocheck -- the lean runtime, ported from bench/lean (docs/proposals/redesign-notes/lean-direct.md); typed in a later pass
 // The direct runtime's pagination (sinter's paginate.ts): imported only by pages with a paginated resource, whose
 // resource options carry it as `pager`.
-import { pick, sub, untrack } from './rt.js';
+import { pick, sub, untrack, X } from './rt.js';
 import { withParams } from '../runtime/url.js';
 import { base as pageBase, pageParams, toPage } from '../runtime/pages.js';
 
@@ -30,11 +30,23 @@ export const pager = {
     return [v?.[0] ?? null, v?.[n - 1] ?? null];
   },
   /** `page(name, target)`: a page number, or first, prev, next, last */
-  turn(target, { $, o, meta, pg, ends, ident, go }) {
+  turn(target, { $, o, meta, pg, ends, ident, pm, on, busy, go }) {
+    const pages = meta.pages ?? null;
+    if (pg.model) {
+      // `model` (paginate): page() loads nothing; it writes the page it moves to (a push) and the pager follows. prev
+      // and next count from the page last requested (after a failure, the page shown); past the ends, and `next`
+      // while a page loads with no total known, they do nothing; `when` false: no list to move
+      const from = pm.bad ? meta.page ?? 1 : pm.n;
+      if (!on || (target == 'prev' ? from <= 1 : target == 'next' && (pages != null ? from >= pages : busy || !meta.hasNext)) || (target == 'last' && pages == null)) return;
+      let n = Math.max(1, Math.floor(typeof target == 'number' ? target : target == 'first' ? 1 : target == 'prev' ? from - 1 : target == 'next' ? from + 1 : pages));
+      if (pages != null) n = Math.min(n, pages);
+      // the page asked for already: loaded again only after a failure (the URL does not change)
+      if (n == pm.n && n == toPage($.$url[pg.model])) return void (pm.bad && go(ident(n, null), n, 'page'));
+      return X.loc.set(pg.model, n > 1 ? '' + n : null, 4);
+    }
     const cur = meta.page ?? 1;
-    const n = typeof target == 'number' ? target : target == 'first' ? 1 : target == 'prev' ? cur - 1 : target == 'next' ? cur + 1 : meta.pages ?? cur;
-    if (n < 1 || (meta.pages != null && n > meta.pages)) return;
-    if (pg.model) return void $.$u(pg.model, n == 1 ? null : String(n));
+    const n = typeof target == 'number' ? target : target == 'first' ? 1 : target == 'prev' ? cur - 1 : target == 'next' ? cur + 1 : pages ?? cur;
+    if (n < 1 || (pages != null && n > pages)) return;
     let q;
     if (pg.mode == 'numbered' || typeof target == 'number' || target == 'first') q = pg.mode == 'numbered' ? null : pageBase(pg, 'first');
     else {

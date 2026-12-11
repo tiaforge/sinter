@@ -25,3 +25,5 @@ export const trusted = (e) => (ON && ENV?.trusted ? ENV.trusted(e) : !!e?.isTrus
 export const listen = (type, fn) => (ON && ENV ? ENV.listen(type, fn) : (g.addEventListener(type, fn), () => g.removeEventListener(type, fn)));
 export const random = () => (ON && ENV ? ENV.random() : Math.random());
 export const hidden = () => (ON && ENV ? !!ENV.hidden?.() : g.document.visibilityState == 'hidden');
+/** the interpreter's `Env`, for sinter's own feature modules (rt-app.js): the testing module's, else the browser's, as above */
+export const appEnv = () => (ON && ENV) || { now, setTimeout, clearTimeout, storage, session, href, navigate, replace, pushState, replaceState, trusted, listen, random, hidden };

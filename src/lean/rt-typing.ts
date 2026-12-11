@@ -21,6 +21,7 @@ export function typing(write, pending) {
   listen(document, 'change', (e) => { if (typed.has(e.target)) pending() == TYPED ? (fin = true) : finish(); }, true);
   return {
     stop,
+    finish,
     waits,
     typed: (t) => t && typed.add(t),
     flush(k) {

@@ -8,12 +8,13 @@ import * as sys from './env.js';
 
 export const config = { request: [], onError: null, confirm: null, fieldErrors: null, origins: [], apis: [] };
 
-export function configure(o) { Object.assign(config, o); }
+// (the locale: sinter's own config, which its formatters read, on a page that formats or reads `$locale`)
+export function configure(o) { Object.assign(config, o); if (!globalThis.__snNo_locale && 'locale' in o) rconfig.locale = o.locale; }
 export const $origins = (l) => { config.origins = [...new Set([...config.origins, ...l])]; };
 export const $apis = (l) => { config.apis = l; };
 
 // sinter's own class: `instanceof SinterError` holds for the package's export, in pages and in tests
-import { SinterError } from '../runtime/config.js';
+import { SinterError, config as rconfig } from '../runtime/config.js';
 export { SinterError };
 export const isAbort = (e) => e?.name == 'AbortError';
 export const toError = (e) => (e instanceof SinterError ? e : new SinterError(0, null, e?.message || 'network error'));

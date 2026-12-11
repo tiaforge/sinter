@@ -11,6 +11,10 @@ import * as typing from '../lean/rt-typing.js';
 import * as versions from '../lean/rt-versions.js';
 import * as sse from '../lean/rt-sse.js';
 import * as computed from '../lean/rt-computed.js';
+import * as app from '../lean/rt-app.js';
+import * as ql from '../lean/rt-ql.js';
+import * as nav from '../lean/rt-nav.js';
+import * as vt from '../lean/rt-vt.js';
 import { setEnv } from '../lean/env.js';
 import { compactIR } from '../ir.js';
 import { config, type Middleware } from '../runtime/config.js';
@@ -22,6 +26,7 @@ const PKG = '@tiaforge-ui/sinter';
 const MODULES: Record<string, unknown> = {
   'sn:rt': rt, 'sn:rt-pager.js': pager, 'sn:rt-nested.js': nested, 'sn:rt-form.js': form,
   'sn:rt-typing.js': typing, 'sn:rt-versions.js': versions, 'sn:rt-sse.js': sse, 'sn:rt-computed.js': computed,
+  'sn:rt-app.js': app, 'sn:rt-ql.js': ql, 'sn:rt-nav.js': nav, 'sn:rt-vt.js': vt,
 };
 
 /** a page that failed to mount leaves nothing behind */
@@ -48,6 +53,11 @@ export interface LeanApp {
   readonly ir: unknown;
   readonly fns: readonly unknown[];
   readonly backend: 'lean';
+  readonly env: Env;
+  readonly root: Document;
+  readonly ext: Record<string, unknown>;
+  addCleanup(f: () => void): void;
+  warn(code: number | string, ...args: unknown[]): unknown;
 }
 
 /**
@@ -79,15 +89,19 @@ export function mountLean(o: { parts: CompiledParts; names: string[]; values: un
   // eslint-disable-next-line no-new-func -- tests only; a build bundles the generated module
   new Function('__m', ...o.names, `"use strict";\n${code}`)(MODULES, ...o.values);
   const stateOf = (rt as any).stateOf as WeakMap<object, [number, any]>;
-  return {
+  // what sinter's feature modules read of an app (a test's `chain(app)`): the page's own, where it installed some (rt-app.js)
+  const base = (app as any).appOf({}), own = {
     backend: 'lean',
+    // the environment the page runs in (a test may change it), and the warnings the runtime has for a test
+    env: o.env,
+    warn: () => {},
     get isDirty() { return t.dirty(); },
     flush: () => t.flush(),
     req: { get inflight() { return t.busy(); }, waiting: 0 },
     busy: 0,
     // (the store is a proxy: a write through `state(el)` notifies on its own)
     mark: () => {},
-    destroy: () => { t.destroy(); setEnv(null); },
+    destroy: () => { for (const f of base.cl.splice(0)) f(); t.destroy(); setEnv(null); },
     resource: (name: string) => rt.instance().resource(name),
     get page() { return t.page(); },
     ir, fns: parts.fns,
@@ -95,5 +109,7 @@ export function mountLean(o: { parts: CompiledParts; names: string[]; values: un
       for (let n: Node | null = el; n; n = n.parentNode) { const s = stateOf.get(n); if (s) return s; }
       return null;
     },
-  };
+  } satisfies Omit<LeanApp, 'root' | 'ext' | 'addCleanup'>;
+  // (one object: a test's navigation chain on it is the one the page's `navigate()` and Back ask)
+  return (t.app = Object.defineProperties(base, Object.getOwnPropertyDescriptors(own)) as LeanApp);
 }
