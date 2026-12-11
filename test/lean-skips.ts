@@ -10,10 +10,8 @@
 //   warning is missing (to port before the interpreter goes, gate 2). Also what only a dev build writes (`data-sn-c`).
 // - `internals`: how the interpreter does it (its marks on elements, its anchor comments, how often it evaluates a
 //   row): lean's result is the same.
-// - `todo`: a known gap, to close: server events render in a microtask, not with the next frame (a burst renders
-//   once per message).
 
-export type Why = 'early' | 'platform' | 'dev' | 'internals' | 'todo';
+export type Why = 'early' | 'platform' | 'dev' | 'internals';
 
 /** by test file (its name without `.test.ts`): each test by its full name (its describe blocks and its own, space-joined), and why */
 export const LEAN_SKIPS: Record<string, Array<[string, Why]>> = {
@@ -202,9 +200,6 @@ export const LEAN_SKIPS: Record<string, Array<[string, Why]>> = {
   'strict': [
     ["a runtime warning rejects the call that ran it; warnings() has it either way", 'dev'],
     ["SINTER_STRICT turns it on, and `strict: false` off again", 'dev'],
-  ],
-  'sync': [
-    ["server events render with the next frame: a burst renders once; a handler still renders at once", 'todo'],
   ],
   'text-null': [
     ["null and undefined are empty text: early, at takeover and over constants", 'early'],

@@ -22,7 +22,16 @@ function schedule(e) {
   queue.add(e);
   want();
 }
-const want = () => { if (!queued) { queued = true; queueMicrotask(flush); } };
+const want = () => {
+  if (queued) return;
+  // (a server event's changes: with the next frame, so a burst renders once; a flush before it takes them along)
+  if (streaming && !sys.hidden() && (framed || sys.frame(() => { framed = false; if (!queued && (DIRTY.length || queue.size)) { queued = true; flush(); } }))) return void (framed = true);
+  queued = true;
+  queueMicrotask(flush);
+};
+let streaming = 0, framed = false;
+/** runs `f`, a server event's changes, which render with the next frame (sinter's `streamed`) */
+export const streamed = (f) => { streaming++; try { f(); } finally { streaming--; } };
 
 /**
  * the marked paths spread to the effects they reach, which run, outer before inner (by creation), so a branch closes
@@ -1555,7 +1564,7 @@ function clear() {
   for (const o of [X, loaders, defs]) for (const k of Object.keys(o)) delete o[k];
   hears.clear(); streams.clear(); waiting.clear(); sharing.clear(); closing.clear(); held.clear(); DL = null; guards.length = 0;
   for (const t of types) document.removeEventListener(t, dispatch, true);
-  types.clear(); MAC = null; AF.length = 0; TWINS.clear();
+  types.clear(); MAC = null; framed = false; streaming = 0; AF.length = 0; TWINS.clear();
   EV = OUT = schemes = HIDE = null; SYNTH = SOFT = false;
 }
 

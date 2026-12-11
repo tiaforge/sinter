@@ -3,7 +3,7 @@ import * as sys from './env.js';
 // The direct runtime's server events (`<sn-sync>`): imported only by pages that have a stream.
 import { config } from './net.js';
 import { doubled, jittered } from '../backoff.js';
-import { http, streams, hears, hear, sub, pageNow, defs, loaders, upsert, remove, mergeInto, keyOf, listen, onEnd, marks } from './rt.js';
+import { http, streams, hears, hear, sub, pageNow, defs, loaders, upsert, remove, mergeInto, keyOf, listen, onEnd, marks, streamed } from './rt.js';
 
 const MIN_BACKOFF = 1000, STABLE = 10_000, WORSE = { open: 0, connecting: 1, retrying: 2 };
 /** the default transport (sinter's sse.ts): one EventSource */
@@ -45,14 +45,14 @@ export function sync($, url, events, hb = 0) {
   if (!s) s = connect($, u, hb);
   for (const ev of events) {
     if (ev.resource) { s.fed.add(ev.resource); s.show(); }
-    s.on(ev.name, (p) => {
+    s.on(ev.name, (p) => streamed(() => {
       const S = sub($, { $p: p && typeof p == 'object' ? p : {} });
       try {
         if (ev.when && !ev.when(S)) return;
         if (ev.resource && !change(ev, S, p)) return;
         if (ev.then) { ev.then(S); marks(ev.w, S); }
       } catch (e) { console.warn(`sinter: event ${ev.name}:`, e); }
-    });
+    }));
   }
 }
 /** an event's change; false when the payload lacks what it needs (sinter's sse.ts `change`) */
