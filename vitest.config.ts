@@ -28,6 +28,6 @@ export default defineConfig({
     // many tests are about warnings: a SINTER_STRICT set for an app's agent or CI must not fail this suite
     // (the strict-mode tests set it themselves)
     env: { SINTER_STRICT: '' },
-    setupFiles: ['test/core-flags-setup.ts'],
+    setupFiles: ['test/core-flags-setup.ts', 'test/lean-skips-setup.ts'],
   },
 });

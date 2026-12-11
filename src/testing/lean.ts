@@ -25,6 +25,7 @@ import * as each from '../lean/rt-each.js';
 import { setEnv } from '../lean/env.js';
 import { compactIR } from '../ir.js';
 import { config, type Middleware } from '../runtime/config.js';
+import { leanApp } from '../runtime/app.js';
 import type { Env } from '../runtime/env.js';
 import type { CompiledParts } from '../compiler/types.js';
 
@@ -117,6 +118,8 @@ export function mountLean(o: { parts: CompiledParts; names: string[]; values: un
   new Function("__m", ...o.names, `"use strict";\n${code}`)(MODULES, ...o.values);
   const stateOf = (rt as any).stateOf as WeakMap<object, [number, any]>;
   // what sinter's feature modules read of an app (a test's `chain(app)`): the page's own, where it installed some (rt-app.js)
+  // (the package's `navigate()` and `signOut()`, which a lean build resolves to this runtime's)
+  leanApp.navigate = (rt as any).navigate; leanApp.signOut = (rt as any).signOut;
   const base = (app as any).appOf({}), own = {
     backend: 'lean',
     // the environment the page runs in (a test may change it), and the warnings the runtime has for a test
@@ -128,7 +131,7 @@ export function mountLean(o: { parts: CompiledParts; names: string[]; values: un
     busy: 0,
     // (the store is a proxy: a write through `state(el)` notifies on its own)
     mark: () => {},
-    destroy: () => { for (const f of base.cl.splice(0)) f(); t.destroy(); setEnv(null); for (const k of FLAGS) delete (globalThis as any)['__snNo_' + k]; FLAGS.clear(); },
+    destroy: () => { delete leanApp.navigate; delete leanApp.signOut; for (const f of base.cl.splice(0)) f(); t.destroy(); setEnv(null); for (const k of FLAGS) delete (globalThis as any)['__snNo_' + k]; FLAGS.clear(); },
     resource: (name: string) => rt.instance().resource(name),
     // what an island calls (the interpreter's `App`): a request through the app's middleware, server events, optimistic layers
     request: (url: string, init?: object) => net.send(url, init),

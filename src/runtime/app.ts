@@ -499,9 +499,13 @@ const focusables = (ns: Node[]) => ns.flatMap((n) => (n.nodeType == 1 ? [n as El
  * Goes to `url` as `navigate(url)` in a handler does, for app code (a redirect after a form, an island): the
  * page's navigation handlers first (a same-page link, a swap), else the page loads. Nothing mounted: it loads.
  */
+/** the testing module's lean back end, while a page of it is mounted: its `navigate` and `signOut` (src/testing/lean.ts) */
+export const leanApp: { navigate?: (url: string, o?: { replace?: boolean }) => void; signOut?: () => void } = {};
+
 export function navigate(url: string, o?: { replace?: boolean }): void {
   const app = instances.get(document);
   if (app) app.storeFns(null).navigate(url, o);
+  else if (leanApp.navigate) leanApp.navigate(url, o);
   else if (o?.replace) location.replace(url); else location.assign(url);
 }
 
@@ -509,6 +513,7 @@ export function navigate(url: string, o?: { replace?: boolean }): void {
 export function signOut(): void {
   const app = instances.get(document);
   if (app) app.storeFns(null).signOut();
+  else if (leanApp.signOut) leanApp.signOut();
   else tokens.on?.signOut(envOf(config));
 }
 

@@ -146,6 +146,27 @@ const handler = {
   ownKeys(t) { track(t, Array.isArray(t) ? 'length' : KEYS); return Reflect.ownKeys(t); },
 };
 
+/**
+ * `structuredClone()` of the page's values (a handler's `structuredClone(draft)`, a helper's, a component script's): a
+ * proxy cannot be cloned, so where the platform refuses, the value is copied through its proxies first (its reads
+ * tracked, as a let's must be). What holds none clones as it did
+ */
+const clone0 = globalThis.structuredClone;
+if (clone0 && !clone0.sn) {
+  const copy = (v, seen) => {
+    const t = raw(v);
+    if (!plain(t)) return t;
+    if (seen.has(t)) return seen.get(t);
+    const o = Array.isArray(t) ? [] : {};
+    seen.set(t, o);
+    for (const k of Object.keys(v)) o[k] = copy(v[k], seen);
+    return o;
+  };
+  const sc = (v, o) => { try { return clone0(v, o); } catch (e) { if (e?.name != 'DataCloneError') throw e; return clone0(copy(v, new Map()), o); } };
+  sc.sn = 1;
+  globalThis.structuredClone = sc;
+}
+
 /** a plain object or array, read and written through a proxy that tracks and notifies, at any depth */
 export function reactive(v) {
   if (!plain(v)) return v;
@@ -705,7 +726,9 @@ const shared = (id, signal) => {
   let e = sharing.get(id);
   if (!e) {
     const ac = new AbortController();
-    sharing.set(id, (e = { n: 0, ac, p: http().send(id, { signal: ac.signal }).finally(() => sharing.get(id) == e && sharing.delete(id)) }));
+    // (a POST resource's id: its URL, NUL, its body as JSON)
+    const i = id.indexOf('\u0000');
+    sharing.set(id, (e = { n: 0, ac, p: http().send(i < 0 ? id : id.slice(0, i), { ...(i >= 0 && { method: 'POST', body: JSON.parse(id.slice(i + 1)) }), signal: ac.signal }).finally(() => sharing.get(id) == e && sharing.delete(id)) }));
   }
   e.n++;
   signal.addEventListener('abort', () => { if (!--e.n) { e.ac.abort(); sharing.get(id) == e && sharing.delete(id); } });
@@ -843,6 +866,7 @@ function resource($, o, versions, pager, fan) {
       let v;
       try {
         if (call) v = await call.run(args, { signal: ac.signal, request: (u, i) => http().send(u, { ...i, signal: ac.signal }), el: null });
+        else if (body && !(globalThis.__snNo_share || quiet)) v = await shared(req, ac.signal);
         else if (body) v = await http().send(req.slice(0, req.indexOf('\u0000')), { method: 'POST', body: JSON.parse(req.slice(req.indexOf('\u0000') + 1)), signal: ac.signal });
         else if (ver) {
           // unchanged since the data shown (rt-versions.js): nothing stored, `then` runs with what that load stored
@@ -1610,6 +1634,8 @@ export const parsed = () => document.readyState == 'loading' && new Promise((r) 
 export const rendered = parsed;
 /** `navigate(url)`: to another page. With the Navigation API this is a `navigate` event, which the swap (if the page has it) intercepts */
 export const navigate = (u, o) => F_navigate(null)(u, o);
+/** signs out as `signOut()` in a handler does, for app code (an island) */
+export const signOut = () => F_signOut()();
 
 // ---- components with a script
 
@@ -1631,7 +1657,9 @@ export function component(el, S, f, err) {
   effect(() => {
     const v = f(S);
     if (v.length < 3 || !v[2]) return void (refs(raw(v[0]))[v[1]] = el);
-    const [C, props] = v;
+    // (the page's values as they are, not their proxies: a script may `structuredClone()` one, as the interpreter's may)
+    const C = v[0], props = {};
+    for (const k in v[1]) props[k] = raw(v[1][k]);
     if (!o) {
       p = props;
       o = {};

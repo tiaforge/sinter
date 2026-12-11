@@ -64,7 +64,8 @@ export async function raw(url, init = {}) {
   const once = async () => {
     const res = await run(new Request(target, { method, headers, body: body ?? null, credentials: a?.c ?? 'same-origin', signal: init.signal ?? null, keepalive: method != 'GET' && (body == null || body.length < 60000) }));
     // any 401: the page-load cache goes (rt-cache.js)
-    if (!globalThis.__snNo_cache && res.status == 401) removeKeys(sys.session(), CACHE_PREFIX);
+    // (whether or not this page caches: another page's entries are the signed-in visitor's)
+    if (res.status == 401) removeKeys(sys.session(), CACHE_PREFIX);
     return res;
   };
   const go = () => (r ? r(once) : once());

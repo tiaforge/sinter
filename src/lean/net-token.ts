@@ -10,7 +10,10 @@ export const readToken = (t) => { try { return store(t)?.getItem(t.k) || null; }
 /** what the page kept for the visitor (persisted state, `sn:` keys) goes when the token comes or goes */
 export function clearStored() {
   for (const s of [sys.storage(), sys.session()]) try {
-    for (const k of Object.keys(s)) if (k.startsWith('sn:') && k != 'sn:return') s.removeItem(k);
+    // (by index: a Storage the app's environment gives may keep its entries elsewhere than its own fields)
+    const ks = [];
+    for (let i = 0; i < s.length; i++) ks.push(s.key(i));
+    for (const k of ks) if (k?.startsWith('sn:') && k != 'sn:return') s.removeItem(k);
   } catch { /* storage refused */ }
 }
 function writeToken(t, v) {
