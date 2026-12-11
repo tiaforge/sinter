@@ -182,11 +182,13 @@ export function generatePage(p, lz, paths) {
   function node(nd, where, err, root) {
     const now = [], later = [];
     if (nd.state != null) now.push(`[${R('st')}, ${nd.sid}, ${F(nd.state)}${nd.persist ? ', ' + J(nd.persist) : ''}]`);
-    for (const b of nd.b) if (!(nd.dl && !b.r)) now.push(binding(b, err));
+    // (a ref and a model's write are bound at once: a script reaches the ref, a change before the dialog opens is the state's)
+    const waits = (b) => nd.dl && !b.r && b.k != 'model';
+    for (const b of nd.b) if (!waits(b)) now.push(binding(b, err));
     // a root in a closed dialog, where the page has a later module: its bindings are there, here their number
     const was = late;
     if (root && split) late = true;
-    for (const b of nd.b) if (nd.dl && !b.r) later.push(binding(b, err));
+    for (const b of nd.b) if (waits(b)) later.push(binding(b, err));
     late = was;
     if (later.length) use.add('dialog');
     if (later.length && root && split) now.push(`[${R('dlg')}, ${lateRoots.push(`[${later.join(', ')}]`) - 1}]`);
@@ -204,7 +206,7 @@ export function generatePage(p, lz, paths) {
   };
   const eagerT = reach(ir.roots.flatMap((nd) => nd.b.filter((b) => !(nd.dl && !b.r))), new Set());
   const lateT = new Set([...reach(ir.roots.flatMap((nd) => nd.b.filter((b) => nd.dl && !b.r)), new Set())].filter((x) => !eagerT.has(x)));
-  const split = !!lz && ir.roots.some((nd) => nd.dl && nd.b.some((b) => !b.r));
+  const split = !!lz && ir.roots.some((nd) => nd.dl && nd.b.some((b) => !b.r && b.k != 'model'));
   const lateRoots = [], lateTpl = [];
 
   // templates: each its nodes (after a 1 where it has state: its scope is its own)
@@ -247,13 +249,13 @@ export function generatePage(p, lz, paths) {
     if (r.so) put('so', 1);
     if (r.fed) put('fed', 1);
     if (r.cache != null) put('cache', J(r.cache));
-    if (r.each) put('each', `{ item: ${J(r.each.item)}, list: ${F(r.each.list)} }`);
+    if (r.each) { put('each', `{ item: ${J(r.each.item)}, list: ${F(r.each.list)}${r.each.of ? ', of: ' + J(r.each.of) : ''} }`); M('rt-each.js', 'fan'); }
     if (r.refresh != null) put('refresh', r.refresh);
     for (const k of ['body', 'fx']) if (r[k] != null) no('resource.' + k);
     return `  { ${o.join(', ')} },`;
   });
   if (ir.resources.length) {
-    const a = trim([opt.get('rt-versions.js') ? 'versions' : '0', opt.get('rt-pager.js') ? 'pager' : '0']);
+    const a = trim([opt.get('rt-versions.js') ? 'versions' : '0', opt.get('rt-pager.js') ? 'pager' : '0', opt.get('rt-each.js') ? 'fan' : '0']);
     lines.push(`${R('resources')}($${a.map((x) => ', ' + x).join('')});`);
   }
   const rootNodes = [], needs = [];

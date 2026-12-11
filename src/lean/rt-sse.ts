@@ -57,7 +57,8 @@ export function sync($, url, events, hb = 0) {
 function change(ev, S, p) {
   const n = ev.resource, d = defs[n], $ = pageNow();
   const hasKey = () => { const miss = (d?.key ?? []).filter((f) => S.$p[f] === undefined); if (miss.length) console.warn(`sinter: event ${ev.name} lacks ${miss.join(', ')}`); return !miss.length; };
-  if (ev.op == 'refresh') loaders[n]?.load();
+  // (the payload: a fan-out resource reloads only the source it names, rt-each.js)
+  if (ev.op == 'refresh') loaders[n]?.load(false, p);
   else if (ev.op == 'upsert') {
     const item = ev.value ? ev.value(S) : p;
     if (!item || typeof item != 'object') return false;
