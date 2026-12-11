@@ -54,6 +54,10 @@ thread_local! {
 /// the compressors a thread keeps
 const POOL_MAX: usize = 16;
 
+/// The level for a response's own data, deflated per request: level 2 costs a few percent more bytes than the default
+/// (6) and leaves the CPU for more pages; the fixed parts, deflated once, keep the best level.
+const DATA_LEVEL: u32 = 2;
+
 /// One response's deflate after its first chunk ([`Page::first`]).
 pub(crate) struct Writer {
     c: Option<Compress>,
@@ -66,7 +70,7 @@ pub(crate) struct Writer {
 
 impl Writer {
     pub fn new(page: &Page) -> Self {
-        let c = POOL.with(|p| p.borrow_mut().pop()).unwrap_or_else(|| Compress::new(Compression::default(), false));
+        let c = POOL.with(|p| p.borrow_mut().pop()).unwrap_or_else(|| Compress::new(Compression::new(DATA_LEVEL), false));
         let mut crc = crc32fast::Hasher::new();
         crc.update(&page.parts[0].raw);
         Writer { c: Some(c), out: Vec::new(), crc, len: page.parts[0].raw.len() as u32, dirty: false }
