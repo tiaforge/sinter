@@ -5,7 +5,7 @@
 // data as the parser inserts it, before the first paint, with nothing render-blocking.
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { dirname, extname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
+import { dirname, extname, isAbsolute, join, normalize, posix, relative, resolve, sep } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -43,7 +43,7 @@ import { componentBase } from './components-build.js';
 import { inlineScriptSource } from './component-files.js';
 import { inlineScriptHtml } from './compiler/components.js';
 import { LIBRARY_LAYER } from './compiler/components.js';
-import { librariesOf, libraryOf, ownLibrary } from './libraries.js';
+import { librariesOf, libraryOf, ownLibrary, type Library } from './libraries.js';
 import { LAYERS_SHEET } from './compiler/markup-names.js';
 import { type FoldArg } from './compiler/types.js';
 import { didYouMean, docsUrl } from './compiler/diagnostics.js';
@@ -53,7 +53,7 @@ import { STEP_STAND_IN, viteStepNeeded } from './html-step.js';
 import type { CrossAnswer } from './fold-worker.js';
 import { apiOrigins } from './compiler/apis.js';
 import { importModule, loadHelpers, loadingHelpers, unloadedMessage, type NodeHelpers } from './helpers-node.js';
-import { FoldCache, foldReason, foldVerdicts, setAppAliases } from './fold-check.js';
+import { FoldCache, foldReason, foldVerdicts, resolveImport, setAppAliases } from './fold-check.js';
 import { COMPUTE_WORKER } from './compute-worker.js';
 
 export interface SinterOptions extends ProjectOptions {
@@ -3077,9 +3077,78 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     return out;
   }
 
-  /** whether a module id is (in) a lazy package, as Rolldown resolved it */
-  const isLazyModule = (id: string) => lazyPkgs.some((p) => id.includes(`/node_modules/${p}/`));
-  const lazyName = (id: string) => lazyPkgs.find((p) => id.includes(`/node_modules/${p}/`)) ?? id;
+  /**
+   * The component libraries in `lazy`, and each one's entry points by their real paths: what an import of the package
+   * by its name resolves to (its `exports`, or its main module), whether or not anything of the app loads it
+   */
+  const lazyLibraries = new WeakMap<ReturnType<typeof project>, { libs: Library[]; entries: Map<string, string> }>();
+  const lazyLibs = () => {
+    const p = proj();
+    let x = lazyLibraries.get(p);
+    if (x) return x;
+    lazyLibraries.set(p, (x = { libs: options.libraries?.length ? p.libraries.filter((l) => lazyPackage(l.name, lazyPkgs)) : [], entries: new Map() }));
+    for (const l of x.libs) {
+      let pkg: { exports?: unknown } = {};
+      try { pkg = JSON.parse(readFileSync(join(l.dir, 'package.json'), 'utf8')) as { exports?: unknown }; } catch { /* its main module then */ }
+      const e = pkg.exports;
+      // subpaths (`./parser`), not patterns; a string, an array or conditions alone are the entry's
+      const keys = e && typeof e === 'object' && !Array.isArray(e) && Object.keys(e).some((k) => k.startsWith('.')) ? Object.keys(e).filter((k) => k.startsWith('.') && !k.includes('*')) : ['.'];
+      for (const k of keys) {
+        const spec = l.name + k.slice(1);
+        // (its stylesheets and assets are none of its code: lazy.md)
+        if (!lazyPackage(spec, lazyPkgs) || /\.json$/.test(k)) continue;
+        let f: string | null = null;
+        // as the page's bundle resolves it: the browser's conditions, not Node's
+        const conditions = [...new Set([...(resolved?.resolve.conditions ?? []).map((c) => (c === 'development|production' ? 'production' : c)), 'browser', 'module', 'import', 'production', 'default'])];
+        try { f = resolveImport(spec, join(root, 'package.json'), root, undefined, conditions); } catch { /* not a module */ }
+        if (f && /\.[cm]?[jt]sx?$/.test(f)) x.entries.set(realOf(f), l.name);
+      }
+    }
+    return x;
+  };
+  /** the lazy component library a file is source of: in its folder, and not in a package installed under it */
+  const lazyLibraryOf = (file: string): Library | null => {
+    const l = libraryOf(lazyLibs().libs, file);
+    if (!l) return null;
+    const under = normalize(file).slice((normalize(file).startsWith(l.real + sep) ? l.real : l.dir).length);
+    return under.includes(`${sep}node_modules${sep}`) ? null : l;
+  };
+  /** (a loader's target by its real path, read once) */
+  const realTargets = new Map<string, string>();
+  /**
+   * The lazy package a module id is of, as Rolldown resolved it, or null. A package: any module in its folder. A
+   * component library in `lazy` is source the app compiles, linked or installed: what is lazy of it is what an import
+   * by the package's name loads (its entry points, and what a loader of the build imports: `@acme/doc/parser`). Its
+   * other modules (a helper that reaches none of those, an early renderer, a component script) are not.
+   */
+  const lazyOfModule = (id: string): string | null => {
+    const { libs, entries } = lazyLibs();
+    const pkg = lazyPkgs.find((p) => !libs.some((l) => l.name === p) && id.includes(`/node_modules/${p}/`));
+    if (pkg || !libs.length) return pkg ?? null;
+    const file = id.replace(/^\0/, '').replace(/[?#].*$/, '');
+    const lib = isAbsolute(file) ? lazyLibraryOf(file) : null;
+    if (!lib) return null;
+    const real = realOf(file);
+    if (entries.get(real) === lib.name) return lib.name;
+    for (const [spec, target] of lazyIds) {
+      if (spec !== lib.name && !spec.startsWith(lib.name + '/')) continue;
+      let t = realTargets.get(target);
+      if (t === undefined) realTargets.set(target, (t = realOf(target.replace(/[?#].*$/, ''))));
+      if (t === real) return lib.name;
+    }
+    return null;
+  };
+  const isLazyModule = (id: string) => lazyOfModule(id) !== null;
+  const lazyName = (id: string) => lazyOfModule(id) ?? id;
+  /** a module of the app's own source: not a package's, except a component library's, which the app compiles */
+  const appSource = (id: string) => {
+    if (id.startsWith('\0') || sinterFile(id)) return false;
+    if (!id.includes('/node_modules/')) return true;
+    if (!options.libraries?.length) return false;
+    const file = id.replace(/[?#].*$/, ''), l = libraryOf(proj().libraries, file);
+    // (a package installed under the library's folder is a package)
+    return !!l && !normalize(file).slice((normalize(file).startsWith(l.real + sep) ? l.real : l.dir).length).includes(`${sep}node_modules${sep}`);
+  };
 
   /**
    * SN325 (builds): a page's static graph (what its bundle loads with it) contains a lazy package after
@@ -3110,10 +3179,12 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
           const pkg = lazyName(id);
           if (hit.has(pkg)) continue;
           hit.add(pkg);
-          errors.push(`SN325 ${name(page)}: the page bundle contains ${pkg}, which \`sinter({ lazy })\` loads lazily: ${shown(chain(id))}. A package imports it: add that package to \`lazy\` too, or load it with \`import()\``);
+          // a component library's entry reached by its path, from the page or the app's source: a helper the entry itself declares
+          const by = prev.get(id), own = !!by && (by === page || appSource(by)) && lazyLibs().libs.some((l) => l.name === pkg);
+          errors.push(`SN325 ${name(page)}: the page bundle contains ${pkg}, which \`sinter({ lazy })\` loads lazily: ${shown(chain(id))}. ${own ? `${name(by!)} imports a module that is an entry point of ${pkg}: a helper or a module the page needs at once belongs in a module of the library that is none` : 'A package imports it: add that package to `lazy` too, or load it with `import()`'}`);
           continue;
         }
-        if (id.startsWith('\0') || id.includes('/node_modules/') || sinterFile(id)) continue;
+        if (!appSource(id)) continue;
         const by = infoOf(id)?.dynamicImporters.find((d) => prev.has(d));
         if (by) errors.push(`SN325 ${name(page)}: ${name(id)} is loaded with \`import()\` by ${name(by)}, and imported statically by the page too (${shown(chain(id))}), so the split does nothing for it. Import it only with \`import()\`, or not lazily at all`);
       }
