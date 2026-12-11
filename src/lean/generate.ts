@@ -101,7 +101,8 @@ export function generate(code, ast, lz, paths) {
  * runtime), `dropped` (the feature modules it imported), `declared` (the names `other` declares), `kept`.
  */
 export function generatePage(p, lz, paths) {
-  const { imports = [], runtimeNames = new Set(), other = [], ir, dropped = [], declared = [] } = p;
+  const { imports: imports0 = [], runtimeNames = new Set(), other = [], ir, dropped = [], declared = [] } = p;
+  const imports = [...imports0]; // (its own: a swap page adds sinter's stub)
   // a binding the compiler found depends on `$now` or `$locale` without reading it (`relative()`, a formatter, a helper
   // of the app's that reads the locale itself): its expression reads it, so that it follows it (`$locale`: on a page
   // that sets it)
@@ -363,13 +364,16 @@ export function generatePage(p, lz, paths) {
   const lzy = ir.lm?.length ? `${R('lazy')}([${ir.lm.map((i) => F(i)).join(', ')}])` : '';
   // sinter's modules that decide on navigations, installed unchanged (rt-app.js)
   // same-page links: this runtime's own (rt-qlink.js), or sinter's where `sn-navigate` guards must be asked (its chain)
-  // (a page that swaps: sinter's chain decides on its navigations, its same-page links and morphs are sinter's too)
-  const guarded = feats.has('navigate') || !!p.swap;
+  // a page that swaps: with guards, sinter's chain decides on its navigations and installs sinter's swap stub;
+  // without, this runtime's (rt-swap.js) listens itself (the build's list: the default export of sinter's swap module)
+  const guarded = feats.has('navigate');
+  if (p.swap && !guarded) lines.unshift(`${M('rt-swap.js', 'swaps')}(${p.swap});`);
+  if (p.swap && guarded) imports.push("import { swap as sn$swap } from '@tiaforge-ui/sinter/runtime/swap';");
   if (feats.has('query-links') && !guarded) lines.unshift(`${M('rt-qlink.js', 'qlinks')}(${J(ir.urlReads ?? [])});`);
   // `data-sn-transition`: this runtime's morph (rt-morph.js), or sinter's where the chain decides on navigations
   if (feats.has('transition') && !guarded) lines.unshift(`${M('rt-morph.js', 'morph')}();`);
   const navs = [['query-links', 'rt-ql.js', 'ql'], ['navigate', 'rt-nav.js', 'nav'], ['transition', 'rt-vt.js', 'vt']].filter(([f]) => feats.has(f) && (f == 'navigate' || guarded));
-  if (navs.length || p.swap) lines.unshift(`${M('rt-app.js', 'install')}(${J({ urlReads: ir.urlReads, path: ir.path })}, ${[...navs.map(([, f, n]) => M(f, n)), ...(p.swap ? [p.swap] : [])].join(', ')});`);
+  if (navs.length || (p.swap && guarded)) lines.unshift(`${M('rt-app.js', 'install')}(${J({ urlReads: ir.urlReads, path: ir.path })}, ${[...navs.map(([, f, n]) => M(f, n)), ...(p.swap && guarded ? [`sn$swap(${p.swap})`] : [])].join(', ')});`);
   const pageLine = `const $ = page(${J(ir.path ?? [])}, ${J(ir.urlArrays ?? [])}, ${fnObj}${hist || lzy ? ', ' + (hist || 'null') : ''}${lzy ? ', ' + lzy : ''});`;
   const names = [...rt].sort();
   const body = [

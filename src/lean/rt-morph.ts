@@ -49,7 +49,8 @@ export function morph() {
   const click = (e) => { X.trig = e.target; };
   document.addEventListener('click', click, true);
   onEnd(() => document.removeEventListener('click', click, true));
-  onEnd(env.listen('pageswap', (e) => {
+  // (a swap's moments too: `sn-pageswap`, `sn-pagereveal`, swap-run.js)
+  const swap = (e) => {
     const a0 = e.activation;
     types(e, a0 && { navigationType: a0.navigationType, entry: a0.entry, from: N?.currentEntry });
     const vt = e.viewTransition;
@@ -63,8 +64,8 @@ export function morph() {
     const v = still() ? null : el?.getAttribute(ATTR);
     try { v ? env.session()?.setItem(KEY, JSON.stringify({ v, t: env.now() })) : env.session()?.removeItem(KEY); } catch { /* ignored */ }
     if (el && v) name(el, v, vt);
-  }));
-  onEnd(env.listen('pagereveal', (e) => {
+  };
+  const reveal = (e) => {
     types(e, N?.activation);
     let v = null;
     try {
@@ -75,5 +76,6 @@ export function morph() {
     // one element only: two with one name would end the transition
     const el = v && !still() ? named().find((x) => x.getAttribute(ATTR) == v) : null;
     if (e.viewTransition && el) name(el, v, e.viewTransition);
-  }));
+  };
+  for (const p of ['', 'sn-']) { onEnd(env.listen(p + 'pageswap', swap)); onEnd(env.listen(p + 'pagereveal', reveal)); }
 }

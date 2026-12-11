@@ -84,7 +84,10 @@ export function layers() {
   };
   /** a load ends (`ok`: it stored its response): the writes made meanwhile, again over it */
   X.el = (n, mark, ok) => {
-    const s = of(n), ops = s.j.slice(mark), d = defs[n];
+    // (a load a swap's unmount left behind: its count went with it)
+    const s = of(n);
+    if (!s.n) return;
+    const ops = s.j.slice(mark), d = defs[n];
     if (!--s.n) s.j = null;
     if (!ok || !ops.length) return;
     if (s.l.length) { for (const op of ops) s.b = apply(d, s.b, op); view(n); }

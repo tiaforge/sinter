@@ -64,7 +64,7 @@ export const pageAt = (list: SwapPage[], path: string) => { const h = segments(p
 /** a traversal that loads its page (a reload of the entry): marked for the page that loads (cache.ts reads it once) */
 export const back = () => { try { sessionStorage.setItem('sn:back', location.href); } catch { /* no storage: a plain load */ } };
 
-function state(list: SwapPage[]): SwapState {
+export function state(list: SwapPage[]): SwapState {
   const g = globalThis as Record<symbol, SwapState | undefined>;
   if (g[STATE]) return g[STATE]!;
   const s: SwapState = (g[STATE] = {

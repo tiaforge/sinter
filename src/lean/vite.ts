@@ -54,6 +54,9 @@ export default function lean(options = {}) {
           if (code.includes('$apis')) APP.apis = true;
           if (code.includes('sinter/retry')) APP.retry = true;
         }
+        // sinter's swap module (swap-build.ts): only the build's list, which a page hands to its swap stub, this
+        // runtime's or sinter's (generate.ts)
+        if (/^\0\/@sinter\/swap(-[\w-]+)?\.js$/.test(id)) return { code: code.replace(/^import .*\n/m, '').replace('export default swap(', 'export default ('), map: null };
         if (!/@sinter\/.*\.html\.js$/.test(id) || !code.includes('const ir = ')) return;
         // (sinter's page modules install the APIs and tokens sinter({ apis }) declares)
         if (code.includes('$tokens')) APP.tokens = true;
@@ -94,7 +97,21 @@ export default function lean(options = {}) {
           for (const k of ['tokens', 'apis', 'retry']) if (!APP[k]) define['globalThis.__snNo_' + k] = 'true';
           for (const k of all[0] ?? []) if (all.every((f) => f.includes(k))) define['globalThis.__snNo_' + k] = 'true';
           shared = path.join(dir, rtChunk.fileName);
-          const b = await rolldown({ input: shared, logLevel: 'silent', transform: { define } });
+          // sinter's swap-run (what a swap does, past its stub): a classic script of its own, loaded on the first
+          // navigation that swaps, as sinter's own build loads it then; the shared script's import of it loads it
+          const swapChunk = Object.values(bundle).find((c) => c.type == 'chunk' && /[\\/]dist[\\/]swap-run\.js$/.test(c.facadeModuleId ?? ''));
+          let lazy = null;
+          if (swapChunk) {
+            const b = await rolldown({ input: path.join(dir, swapChunk.fileName), logLevel: 'silent', transform: { define }, external: (id) => path.resolve(id) == shared });
+            const { output } = await b.generate({ format: 'iife', name: '__snswap', codeSplitting: false, minify: true, globals: () => '__snrt' });
+            await b.close();
+            const name = 'sn-swap-c-' + crypto.createHash('sha256').update(output[0].code).digest('base64url').slice(0, 8) + '.js';
+            fs.writeFileSync(path.join(dir, 'assets', name), output[0].code);
+            const g = 'globalThis.__snswapP';
+            lazy = { from: path.basename(swapChunk.fileName), code: `(${g} ??= new Promise((ok, no) => { const s = document.createElement('script'), n = document.querySelector('meta[name=csp-nonce]')?.content; s.src = '/assets/${name}'; if (n) s.nonce = n; s.onload = () => ok(globalThis.__snswap); s.onerror = () => { ${g} = null; no(Error('sinter: swap did not load')); }; document.head.append(s); }))` };
+          }
+          const plugins = lazy ? [{ name: 'sn-lazy-swap', transform(code, id) { if (path.resolve(id) == shared) return code.replace(new RegExp(`import\\((["'\\x60])\\./${lazy.from.replace(/[.$]/g, '\\$&')}\\1\\)`, 'g'), lazy.code); } }] : [];
+          const b = await rolldown({ input: shared, logLevel: 'silent', transform: { define }, plugins });
           const { output } = await b.generate({ format: 'iife', name: '__snrt', codeSplitting: false, minify: true });
           await b.close();
           const name = 'sn-rt-c-' + crypto.createHash('sha256').update(output[0].code).digest('base64url').slice(0, 8) + '.js';
@@ -146,8 +163,8 @@ const DIST = path.dirname(path.dirname(RT));
 // (with the core: sinter's navigation modules, which a page with swaps or `sn-navigate` guards runs, and which stay
 // across a swap; the build has them only where a page uses them)
 const inShared = (id, mode) => id.startsWith(DIST + path.sep) && (mode == 'all'
-  || /[\\/]lean[\\/](rt|env|net|net-token|rt-app|rt-nav|rt-ql|rt-vt)\.js$/.test(id)
-  || /[\\/]dist[\\/](swap|swap-run|links|transition|vt-types|query-links|navigate)\.js$/.test(id));
+  || /[\\/]lean[\\/](rt|env|net|net-token|rt-app|rt-nav|rt-ql|rt-vt|rt-swap)\.js$/.test(id)
+  || /[\\/]dist[\\/](swap|links|transition|vt-types|query-links|navigate)\.js$/.test(id));
 
 /** per page (`index.html`): the runtime flags it turns off */
 const FLAGS = new Map();
