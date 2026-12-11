@@ -25,3 +25,5 @@ export const trusted = (e) => (ON && ENV?.trusted ? ENV.trusted(e) : !!e?.isTrus
 export const listen = (type, fn) => (ON && ENV ? ENV.listen(type, fn) : (g.addEventListener(type, fn), () => g.removeEventListener(type, fn)));
 export const random = () => (ON && ENV ? ENV.random() : Math.random());
 export const hidden = () => (ON && ENV ? !!ENV.hidden?.() : g.document.visibilityState == 'hidden');
+/** the page is reached by Back or Forward (a load the back/forward cache did not serve) */
+export const traversal = () => (ON && ENV?.traversal ? !!ENV.traversal() : g.performance?.getEntriesByType?.('navigation')[0]?.type == 'back_forward');

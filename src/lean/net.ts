@@ -8,12 +8,16 @@ import * as sys from './env.js';
 
 export const config = { request: [], onError: null, confirm: null, fieldErrors: null, origins: [], apis: [] };
 
-export function configure(o) { Object.assign(config, o); }
+export function configure(o) {
+  Object.assign(config, o);
+  // sinter's retry module reads the session probe from sinter's configuration
+  if (!globalThis.__snNo_retry && o.sessionProbe !== undefined) sinterConfig.sessionProbe = o.sessionProbe;
+}
 export const $origins = (l) => { config.origins = [...new Set([...config.origins, ...l])]; };
 export const $apis = (l) => { config.apis = l; };
 
 // sinter's own class: `instanceof SinterError` holds for the package's export, in pages and in tests
-import { SinterError } from '../runtime/config.js';
+import { SinterError, removeKeys, CACHE_PREFIX, config as sinterConfig } from '../runtime/config.js';
 export { SinterError };
 export const isAbort = (e) => e?.name == 'AbortError';
 export const toError = (e) => (e instanceof SinterError ? e : new SinterError(0, null, e?.message || 'network error'));
@@ -40,7 +44,7 @@ let run = null, flying = 0;
 /** requests not settled (the testing module's `settle()`) */
 export const inflight = () => flying;
 /** the middleware chain is made again from `config.request` (the testing module, between pages) */
-export const resetNet = () => { run = null; flying = 0; };
+export const resetNet = () => { run = null; flying = 0; layer.waiting = 0; };
 
 /** the response of a request through the app's middleware, with its API's token */
 export async function raw(url, init = {}) {
@@ -54,7 +58,15 @@ export async function raw(url, init = {}) {
   headers.has('Accept') || headers.set('Accept', 'application/json');
   const a = !globalThis.__snNo_apis && config.apis.length ? apiFor(target.href) : null;
   if (a?.h) for (const k in a.h) headers.has(k) || headers.set(k, a.h[k]);
-  const go = () => run(new Request(target, { method, headers, body: body ?? null, credentials: a?.c ?? 'same-origin', signal: init.signal ?? null, keepalive: method != 'GET' && (body == null || body.length < 60000) }));
+  // a retry policy (`configure({ retry })`, sinter's retry module): the tries it sends, with a write's idempotency key
+  const r = !globalThis.__snNo_retry && init.retry !== false && config.retry ? config.retry.wrap(method, url, init, headers, layer, sys) : null;
+  const once = async () => {
+    const res = await run(new Request(target, { method, headers, body: body ?? null, credentials: a?.c ?? 'same-origin', signal: init.signal ?? null, keepalive: method != 'GET' && (body == null || body.length < 60000) }));
+    // any 401: the page-load cache goes (rt-cache.js)
+    if (!globalThis.__snNo_cache && res.status == 401) removeKeys(sys.session(), CACHE_PREFIX);
+    return res;
+  };
+  const go = () => (r ? r(once) : once());
   return !globalThis.__snNo_tokens && a?.t && tok.send ? tok.send(a, method, target.href, headers, go) : go();
 }
 
@@ -80,3 +92,6 @@ async function sent(url, init) {
   }
   return body;
 }
+
+/** the request layer (what sinter's retry module is given: `raw` for its session probe, `waiting` its count) */
+export const layer = { send, raw, waiting: 0 };

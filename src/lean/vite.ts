@@ -51,6 +51,7 @@ export default function lean(options = {}) {
         if (id.startsWith(process.cwd() + path.sep) && !id.includes('node_modules') && /\.[cm]?[jt]s$/.test(id)) {
           if (code.includes('$tokens')) APP.tokens = true;
           if (code.includes('$apis')) APP.apis = true;
+          if (code.includes('sinter/retry')) APP.retry = true;
         }
         if (!/@sinter\/.*\.html\.js$/.test(id) || !code.includes('const ir = ')) return;
         // (sinter's page modules install the APIs and tokens sinter({ apis }) declares)
@@ -88,7 +89,7 @@ export default function lean(options = {}) {
           if (process.env.LEAN_DEBUG) console.log("flags", f, [...FLAGS.keys()]);
           // (the testing module's environment: never in a built page)
           define['globalThis.__snNo_env'] = 'true';
-          for (const k of ['tokens', 'apis']) if (!APP[k]) define['globalThis.__snNo_' + k] = 'true';
+          for (const k of ['tokens', 'apis', 'retry']) if (!APP[k]) define['globalThis.__snNo_' + k] = 'true';
           for (const k of FLAGS.get(f) ?? []) define['globalThis.__snNo_' + k] = 'true';
           const b = await rolldown({ input: entry, logLevel: 'silent', transform: { define } });
           const { output } = await b.generate({ format: 'iife', codeSplitting: false, minify: true });
@@ -119,7 +120,7 @@ export default function lean(options = {}) {
 /** per page (`index.html`): the runtime flags it turns off */
 const FLAGS = new Map();
 /** app-wide: what the app's own modules turn on */
-const APP = { tokens: false, apis: false };
+const APP = { tokens: false, apis: false, retry: false };
 
 /** src/early.ts `fonts`, written small: the page's deferred faces after `load`, or 2 s after the first paint, or at once when cached */
 const FONTS = `(()=>{let d=document,n=d.querySelector("noscript[data-sn-fonts]"),h=n&&n.getAttribute("data-sn-fonts"),k=0,a=()=>{if(k++)return;let l=d.createElement("link");l.rel="stylesheet";n.hasAttribute("crossorigin")&&(l.crossOrigin="");l.href=h;l.onload=()=>setTimeout(()=>d.fonts.ready.then(()=>{try{localStorage["sn-fonts"]=h}catch{}}),100);n.after(l)};if(!h)return;try{if(localStorage["sn-fonts"]==h)return a()}catch{}addEventListener("load",a);try{new PerformanceObserver((_,o)=>{o.disconnect();setTimeout(a,2e3)}).observe({type:"paint",buffered:!0})}catch{}})();`;

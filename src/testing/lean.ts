@@ -11,6 +11,8 @@ import * as typing from '../lean/rt-typing.js';
 import * as versions from '../lean/rt-versions.js';
 import * as sse from '../lean/rt-sse.js';
 import * as computed from '../lean/rt-computed.js';
+import * as layers from '../lean/rt-layers.js';
+import * as cache from '../lean/rt-cache.js';
 import { setEnv } from '../lean/env.js';
 import { compactIR } from '../ir.js';
 import { config, type Middleware } from '../runtime/config.js';
@@ -22,6 +24,7 @@ const PKG = '@tiaforge-ui/sinter';
 const MODULES: Record<string, unknown> = {
   'sn:rt': rt, 'sn:rt-pager.js': pager, 'sn:rt-nested.js': nested, 'sn:rt-form.js': form,
   'sn:rt-typing.js': typing, 'sn:rt-versions.js': versions, 'sn:rt-sse.js': sse, 'sn:rt-computed.js': computed,
+  'sn:rt-layers.js': layers, 'sn:rt-cache.js': cache,
 };
 
 /** a page that failed to mount leaves nothing behind */
@@ -34,6 +37,7 @@ export const leanOn = (backend: string | undefined): boolean => (backend ?? proc
 export interface LeanApp {
   readonly isDirty: boolean;
   flush(): void;
+  /** (a request waiting between retries: what runs now waits for the clock, as the interpreter's settle() has it) */
   readonly req: { readonly inflight: number; readonly waiting: number };
   readonly busy: number;
   mark(path: string): void;
@@ -42,6 +46,9 @@ export interface LeanApp {
   stateOf(el: Element): [number, any] | null;
   /** a resource's handle: what the lean store has of the interpreter's `Resource` */
   resource(name: string): any;
+  request(url: string, init?: object): Promise<unknown>;
+  on(name: string, fn: (p: unknown) => void): () => void;
+  optimistic<T>(change: () => void, run: () => Promise<T>): Promise<T>;
   /** the page's scope (`$meta`, `$r`, ...) */
   readonly page: any;
   /** what the page was generated from: its IR and expression functions (sources) */
@@ -59,10 +66,11 @@ export function mountLean(o: { parts: CompiledParts; names: string[]; values: un
   t.reset();
   setEnv(o.env);
   // the app's configuration, as the page's script sees it: configure()'s, the APIs and origins the page module sets
-  Object.assign(net.config, {
-    request: o.request, onError: config.onError, confirm: config.confirm, fieldErrors: config.fieldErrors,
-    origins: [...config.origins], apis: config.apis, transport: o.transport, sessionProbe: config.sessionProbe, urlSchemes: config.urlSchemes,
-  });
+  Object.assign(net.config, { request: o.request, origins: [...config.origins], apis: config.apis, transport: o.transport });
+  // what a test may configure() after the mount: read from sinter's configuration as it is then
+  for (const k of ['onError', 'confirm', 'fieldErrors', 'sessionProbe', 'urlSchemes', 'retry'] as const) {
+    Object.defineProperty(net.config, k, { configurable: true, enumerable: true, get: () => (config as any)[k], set: (v) => { (config as any)[k] = v; } });
+  }
   if (config.apis.some((a) => (a as { t?: unknown }).t)) (rt as any).$tokens();
   const { parts } = o;
   const ir = compactIR(parts.ir, { names: false });
@@ -83,12 +91,27 @@ export function mountLean(o: { parts: CompiledParts; names: string[]; values: un
     backend: 'lean',
     get isDirty() { return t.dirty(); },
     flush: () => t.flush(),
-    req: { get inflight() { return t.busy(); }, waiting: 0 },
+    req: { get inflight() { return t.busy(); }, get waiting() { return net.layer.waiting ? t.busy() : 0; } },
     busy: 0,
     // (the store is a proxy: a write through `state(el)` notifies on its own)
     mark: () => {},
     destroy: () => { t.destroy(); setEnv(null); },
     resource: (name: string) => rt.instance().resource(name),
+    // what an island calls (the interpreter's `App`): a request through the app's middleware, server events, optimistic layers
+    request: (url: string, init?: object) => net.send(url, init),
+    on(name: string, fn: (p: unknown) => void) {
+      const l: any = { name, fn };
+      (rt as any).hears.add(l);
+      for (const s of (rt as any).streams.values()) (rt as any).hear(s, l);
+      return () => { (rt as any).hears.delete(l); l.off?.(); };
+    },
+    async optimistic<T>(change: () => void, run: () => Promise<T>): Promise<T> {
+      const X = (rt as any).X;
+      if (!X.rec) layers.layers();
+      const settle = X.rec(change);
+      let ok = false;
+      try { const v = await run(); ok = true; return v; } finally { settle(ok); }
+    },
     get page() { return t.page(); },
     ir, fns: parts.fns,
     stateOf: (el) => {
