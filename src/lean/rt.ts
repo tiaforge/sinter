@@ -824,7 +824,7 @@ function resource($, o, versions, pager, fan) {
     if (!globalThis.__snNo_pager && P) m ??= P.current();
     const req = !globalThis.__snNo_pager && P ? P.request(id, m) : id;
     if (!quiet) meta.loading = true;
-    hold(untrack(globalThis.__snNo_refresh ? get : async () => {
+    hold(untrack(async () => {
       flying++;
       // writes made while it runs (server events, settled optimistic changes) are replayed on its response (rt-layers.js)
       const mark = !globalThis.__snNo_layers && X.sl?.(name);

@@ -140,6 +140,8 @@ export function mountLean(o: { parts: CompiledParts; names: string[]; values: un
     },
     async optimistic<T>(change: () => void, run: () => Promise<T>): Promise<T> {
       const X = (rt as any).X;
+      // (no part of the page used layers: its build would leave them out; here an island asks for them)
+      if (FLAGS.delete('layers')) delete (globalThis as any).__snNo_layers;
       if (!X.rec) layers.layers();
       const settle = X.rec(change);
       let ok = false;
