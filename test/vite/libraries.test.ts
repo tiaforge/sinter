@@ -314,22 +314,24 @@ test('the library in `lazy`, installed or linked: SN325 when another package bri
   // what an import of the library by its name loads must stay out of the page, whether or not the app loads it lazily
   // somewhere (`stub`: an action that calls the library through its stubs, which gives it a loader)
   const cases = [
-    { name: 'entry', wrap: "import { outline } from '@fixture/ui';\nexport const labels = (items) => outline(items);\n", stub: false, subpath: false, early: false },
-    { name: 'entry-stub', wrap: "import { outline } from '@fixture/ui';\nexport const labels = (items) => outline(items);\n", stub: true, subpath: false, early: false },
-    { name: 'subpath', wrap: "import { outline } from '@fixture/ui/outline';\nexport const labels = (items) => outline(items);\n", stub: false, subpath: true, early: false },
-    { name: 'early', wrap: "import { outline } from '@fixture/ui';\nexport const labels = (items) => outline(items);\n", stub: false, subpath: false, early: true },
+    { name: 'entry', wrap: "import { outline } from '@fixture/ui';\nexport const labels = (items) => outline(items);\n", stub: false, exports: null, early: false },
+    { name: 'entry-stub', wrap: "import { outline } from '@fixture/ui';\nexport const labels = (items) => outline(items);\n", stub: true, exports: null, early: false },
+    { name: 'subpath', wrap: "import { outline } from '@fixture/ui/outline';\nexport const labels = (items) => outline(items);\n", stub: false, exports: { '.': './sinter/index.ts', './outline': './sinter/outline.ts' }, early: false },
+    // the entry as a browser build resolves it, not as Node would
+    { name: 'conditions', wrap: "import { outline } from '@fixture/ui';\nexport const labels = (items) => outline(items);\n", stub: false, exports: { '.': { node: './sinter/sinter.types.ts', default: './sinter/index.ts' } }, early: false },
+    { name: 'early', wrap: "import { outline } from '@fixture/ui';\nexport const labels = (items) => outline(items);\n", stub: false, exports: null, early: true },
   ];
   for (const how of ['linked', 'installed'] as const) for (const c of cases) {
-    // (an entry point of its own is written into the copy's package.json: the linked fixture has the entry alone)
-    if (c.subpath && how === 'linked') continue;
+    // (other `exports` are written into the copy's package.json: the linked fixture has its own)
+    if (c.exports && how === 'linked') continue;
     const lroot = join(root, `lazy-325-${how}-${c.name}-app`), at = `${how} ${c.name}`;
     cpSync(resolve(__dirname, '../fixtures/ui-app'), lroot, { recursive: true });
     mkdirSync(join(lroot, 'node_modules/@fixture'), { recursive: true });
     if (how === 'linked') symlinkSync(UI, join(lroot, 'node_modules/@fixture/ui'), 'dir');
     else installed(lroot, (lib) => {
-      if (!c.subpath) return;
-      const pkg = JSON.parse(readFileSync(join(lib, 'package.json'), 'utf8')) as { exports: Record<string, string> };
-      pkg.exports['./outline'] = './sinter/outline.ts';
+      if (!c.exports) return;
+      const pkg = JSON.parse(readFileSync(join(lib, 'package.json'), 'utf8')) as { exports: unknown };
+      pkg.exports = c.exports;
       writeFileSync(join(lib, 'package.json'), JSON.stringify(pkg));
     })();
     mkdirSync(join(lroot, 'node_modules/wrap'), { recursive: true });

@@ -3098,7 +3098,9 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         // (its stylesheets and assets are none of its code: lazy.md)
         if (!lazyPackage(spec, lazyPkgs) || /\.json$/.test(k)) continue;
         let f: string | null = null;
-        try { f = resolveImport(spec, join(root, 'package.json'), root); } catch { /* not a module */ }
+        // as the page's bundle resolves it: the browser's conditions, not Node's
+        const conditions = [...new Set([...(resolved?.resolve.conditions ?? []).map((c) => (c === 'development|production' ? 'production' : c)), 'browser', 'module', 'import', 'production', 'default'])];
+        try { f = resolveImport(spec, join(root, 'package.json'), root, undefined, conditions); } catch { /* not a module */ }
         if (f && /\.[cm]?[jt]sx?$/.test(f)) x.entries.set(realOf(f), l.name);
       }
     }

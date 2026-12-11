@@ -59,8 +59,9 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   file. `SN325` now tests what an import by the library's name loads (its entry and its other entry points), for an
   installed and a linked library alike. A linked library's entry points are recognised: they are an `SN325` in a
   page's bundle, where they were let through, and the page's log line counts them
-  (`; lazy: @tiaforge-ui/sinter-markdown 20.0 kB gzip`). A linked library whose entry itself declares a helper that
-  pages call at once now fails with `SN325`, as an installed one did: declare the helper in a module of its own.
+  (`; lazy: @tiaforge-ui/sinter-markdown 20.0 kB gzip`). A linked library that declares a helper pages call at once in its entry, or in
+  any other module its `exports` list, now fails with `SN325`, as an installed one did: declare the helper in a
+  module that is no entry point, and re-export it from the entry.
 - A component with an [early renderer](docs/components.md#early-renderers) and a script that loads with a lazy
   package kept its early-rendered content when its props changed before the script arrived. Its script now builds
   from the props it has.
