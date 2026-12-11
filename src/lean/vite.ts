@@ -72,13 +72,32 @@ export default function lean(options = {}) {
       name: 'sinter-lean:classic',
       apply: 'build',
       enforce: 'post',
-      config: () => ({ build: { modulePreload: false } }),
+      // `shared`: the runtime in one chunk of its own, which becomes one classic script every page loads (cached
+      // across pages); 'core' (or true): the core and what it imports, the optional parts staying in each page's script;
+      // 'all': every module of the package
+      config: () => ({ build: { modulePreload: false, ...(options.shared && { rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'sn-rt', test: (id) => inShared(id, options.shared) }] } } } }) } }),
       async writeBundle(out, bundle) {
         if (options.classic === false) return;
         const dir = out.dir, req = createRequire(path.join(process.cwd(), 'package.json'));
         const { rolldown } = await import(req.resolve('rolldown'));
         const crypto = await import('node:crypto');
         const used = new Set();
+        // the shared runtime: its chunk as a classic script that puts its exports on `__snrt` (the flags every page
+        // has: what no page uses stays out of it too)
+        let shared = null, sharedTag = '';
+        const rtChunk = options.shared && Object.values(bundle).find((c) => c.type == 'chunk' && c.name == 'sn-rt');
+        if (rtChunk) {
+          const all = [...FLAGS.values()], define = { 'import.meta.url': 'document.baseURI', 'globalThis.__snNo_env': 'true' };
+          for (const k of ['tokens', 'apis', 'retry']) if (!APP[k]) define['globalThis.__snNo_' + k] = 'true';
+          for (const k of all[0] ?? []) if (all.every((f) => f.includes(k))) define['globalThis.__snNo_' + k] = 'true';
+          shared = path.join(dir, rtChunk.fileName);
+          const b = await rolldown({ input: shared, logLevel: 'silent', transform: { define } });
+          const { output } = await b.generate({ format: 'iife', name: '__snrt', codeSplitting: false, minify: true });
+          await b.close();
+          const name = 'sn-rt-c-' + crypto.createHash('sha256').update(output[0].code).digest('base64url').slice(0, 8) + '.js';
+          fs.writeFileSync(path.join(dir, 'assets', name), output[0].code);
+          sharedTag = `<script src="/assets/${name}"></script>`;
+        }
         for (const f of Object.keys(bundle).filter((f) => f.endsWith('.html'))) {
           const file = path.join(dir, f);
           let html = fs.readFileSync(file, 'utf8');
@@ -91,16 +110,16 @@ export default function lean(options = {}) {
           define['globalThis.__snNo_env'] = 'true';
           for (const k of ['tokens', 'apis', 'retry']) if (!APP[k]) define['globalThis.__snNo_' + k] = 'true';
           for (const k of FLAGS.get(f) ?? []) define['globalThis.__snNo_' + k] = 'true';
-          const b = await rolldown({ input: entry, logLevel: 'silent', transform: { define } });
+          const b = await rolldown({ input: entry, logLevel: 'silent', transform: { define }, ...(shared && { external: (id) => path.resolve(id) == shared }) });
           // (LEAN_MAP=1, with `vite build --sourcemap`: a map of the page's script, for bench/bytes)
-          const { output } = await b.generate({ format: 'iife', codeSplitting: false, minify: true, sourcemap: !!process.env.LEAN_MAP });
+          const { output } = await b.generate({ format: 'iife', codeSplitting: false, minify: true, sourcemap: !!process.env.LEAN_MAP, ...(shared && { globals: () => '__snrt' }) });
           await b.close();
           // web fonts after `load` (fonts.afterLoad: the build moved the page's swap faces to `<noscript data-sn-fonts>`)
           const code = (html.includes('data-sn-fonts') ? FONTS : '') + output[0].code;
           const name = path.basename(entry).replace(/-[\w-]{8}\.js$/, '') + '-c-' + crypto.createHash('sha256').update(code).digest('base64url').slice(0, 8) + '.js';
           fs.writeFileSync(path.join(dir, 'assets', name), code);
           if (output[0].map) fs.writeFileSync(path.join(dir, 'assets', name + '.map'), JSON.stringify(output[0].map));
-          const tag = `<script src="${src.replace(/[^/]+$/, name)}"${options.head == 'async' ? ' async' : ''}></script>`;
+          const tag = sharedTag + `<script src="${src.replace(/[^/]+$/, name)}"${options.head == 'async' ? ' async' : ''}></script>`;
           html = html.replace(m[0], '').replace(/<link rel="modulepreload"[^>]*>\s*/g, '')
           // sinter's own head scripts (the view-transition hold of the swap): the page's script renders, nothing to hold
           html = html.replace(/<script src="[^"]*-head-[\w-]{8}\.js"><\/script>\s*/g, '');
@@ -118,6 +137,10 @@ export default function lean(options = {}) {
     },
   ];
 }
+
+/** the package's modules the shared runtime holds: 'all' of them, else the core (its imports come along) */
+const DIST = path.dirname(path.dirname(RT));
+const inShared = (id, mode) => id.startsWith(DIST + path.sep) && (mode == 'all' || /[\\/]lean[\\/](rt|env|net|net-token)\.js$/.test(id));
 
 /** per page (`index.html`): the runtime flags it turns off */
 const FLAGS = new Map();
