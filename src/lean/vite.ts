@@ -163,7 +163,7 @@ const DIST = path.dirname(path.dirname(RT));
 // (with the core: sinter's navigation modules, which a page with swaps or `sn-navigate` guards runs, and which stay
 // across a swap; the build has them only where a page uses them)
 const inShared = (id, mode) => id.startsWith(DIST + path.sep) && (mode == 'all'
-  || /[\\/]lean[\\/](rt|env|net|net-token|rt-app|rt-nav|rt-ql|rt-vt|rt-swap)\.js$/.test(id)
+  || /[\\/]lean[\\/](rt|env|net|net-token|rt-app|rt-nav|rt-ql|rt-vt|rt-swap|rt-morph|rt-qlink)\.js$/.test(id)
   || /[\\/]dist[\\/](swap|links|transition|vt-types|query-links|navigate)\.js$/.test(id));
 
 /** per page (`index.html`): the runtime flags it turns off */
