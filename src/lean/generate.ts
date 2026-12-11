@@ -52,7 +52,7 @@ export function parts(code, ast) {
 }
 
 /** sinter's feature modules this runtime does itself (`select` is a speed-up it has no need of); any other is reported */
-const FEATURES_OK = new Set(['fields', 'cache', 'back', 'transition', 'options', 'navigate', 'call', 'typing', 'nested', 'sse', 'components', 'confirm', 'debounce', 'for', 'form', 'keys', 'lets', 'location', 'models', 'optimistic', 'paginate', 'persist', 'query-links', 'select', 'signed-in', 'write-through']);
+const FEATURES_OK = new Set(['computed', 'refresh', 'fields', 'cache', 'back', 'transition', 'options', 'navigate', 'call', 'typing', 'nested', 'sse', 'components', 'confirm', 'debounce', 'for', 'form', 'keys', 'lets', 'location', 'models', 'optimistic', 'paginate', 'persist', 'query-links', 'select', 'signed-in', 'write-through']);
 
 /** sinter's feature modules installed unchanged on the adapter (what they need of an app, it has) */
 const REUSE = new Set(['fields', 'cache', 'back', 'options', 'navigate', 'transition']);
@@ -75,7 +75,6 @@ export function generatePage(p, lz, paths) {
   const unsupported = new Set();
   const no = (what) => unsupported.add(what);
   for (const n of runtimeNames) if (!RUNTIME_OK.has(n)) no('runtime:' + n);
-  for (const k of ['cp']) if (ir[k] && (!Array.isArray(ir[k]) || ir[k].length)) no('ir.' + k);
 
   const rt = new Set(['page', 'boot']), rtL = new Set();
   // what is generated now goes to the page's later module (its closed dialogs' bindings and templates)
@@ -114,11 +113,10 @@ export function generatePage(p, lz, paths) {
   function binding(b, err) {
     // an expression that reads its element (`$el`): the binder through `E`, which adds it to the scope
     const w = (name, ...args) => `[${b.e ? R('E') + ', ' : ''}${R(name)}, ${args.join(', ')}]`;
-    if (b.ms && b.k != 'on') no('debounced model');
     switch (b.k) {
       case 'text': return w('text', F(b.f));
-      case 'attr': return w('attr', J(b.n), F(b.f));
-      case 'class': return w('cls', J(b.n), F(b.f));
+      case 'attr': return w(/^(href|src|action|formaction|poster|cite|data|ping|xlink:href|checked|selected|indeterminate|value)$|srcset$/i.test(b.n) ? 'attrx' : 'attr', J(b.n), F(b.f));
+      case 'class': return !b.n ? w('clsx', F(b.f)) : w('cls', J(b.n), F(b.f));
       case 'show': return w('show', F(b.f));
       case 'prop': return w('prop', J(b.n), F(b.f));
       case 'style':
@@ -126,7 +124,8 @@ export function generatePage(p, lz, paths) {
         return w('style', J(b.n), F(b.f));
       case 'model':
         use.add('m:' + b.n);
-        return `[${R('model')}, ${J(b.n)}, ${F(b.f)}, ${F(b.a)}${b.p ? ', ' + J(b.p) : ''}]`;
+        if (b.ms) use.add('debounce');
+        return `[${R('model')}, ${J(b.n)}, ${F(b.f)}, ${F(b.a)}${b.p || b.ms ? ', ' + J(b.p ?? 0) : ''}${b.ms ? ', ' + b.ms : ''}]`;
       case 'on': {
         if (b.x != null) {
           const a = ir.actions[b.x], o = [`method: ${J(a.method)}`];
@@ -164,6 +163,11 @@ export function generatePage(p, lz, paths) {
         if (b.e) return `(el, S) => ${R('list')}(el, S, (S) => ${F(b.f)}(${R('sub')}(S, { $el: el })), ${rest})`;
         return `[${R('list')}, ${F(b.f)}, ${rest}]`;
       }
+      case 'ch': {
+        const rest = `${J(b.c)}, ${J(b.c.map((x) => ir.templates[x]?.item ?? 'item'))}`;
+        if (b.e) return `(el, S) => ${R('choose')}(el, S, (S) => ${F(b.f)}(${R('sub')}(S, { $el: el })), ${rest})`;
+        return `[${R('choose')}, ${F(b.f)}, ${rest}]`;
+      }
       case 'cmp':
         return w('component', F(b.f) + (err ? `, ${J(err)}` : ''));
       case 'imp':
@@ -187,7 +191,9 @@ export function generatePage(p, lz, paths) {
     if (later.length) use.add('dialog');
     if (later.length && root && split) now.push(`[${R('dlg')}, ${lateRoots.push(`[${later.join(', ')}]`) - 1}]`);
     else if (later.length) now.push(`[${R('dlg')}, [${later.join(', ')}]]`);
-    return `[${[where, ...(nd.tag == '#' ? ['1'] : []), ...now].join(', ')}]`;
+    // (`#`: an anchor, or a text's two empty comments in a template, its mark and its place)
+    const anchor = nd.tag == '#' && nd.b.some((b) => b.k == 'for' || b.k == 'if' || b.k == 'ch');
+    return `[${[where, ...(anchor ? ['1'] : []), ...now].join(', ')}]`;
   }
 
   // the later module: the bindings of the roots in closed dialogs, and the templates only those reach. The page loads
@@ -206,7 +212,8 @@ export function generatePage(p, lz, paths) {
     if (t.w) no('svg template');
     late = split && lateT.has(id);
     const ns = t.nodes.map((nd, i) => node(nd, J(nd.path), near(t.nodes, i, tplOuter[id] ?? null)));
-    const src = `[${[...(t.nodes.some((nd) => nd.state != null) ? ['1'] : []), ...ns].join(',\n    ')}],`;
+    const syn = t.a ? ['"<!--sn--><!--/sn-->"'] : t.tx ? ['" "'] : [];
+    const src = `[${[...syn, ...(t.nodes.some((nd) => nd.state != null) ? ['1'] : []), ...ns].join(',\n    ')}],`;
     if (!late) return '  ' + src;
     late = false;
     lateTpl.push(`  ${id}: ${src}`);
@@ -214,6 +221,7 @@ export function generatePage(p, lz, paths) {
   });
 
   // the page: state, resources, then the roots' bindings
+  if (ir.cp?.length) lines.push(`${M('rt-computed.js', 'computed')}($, ${J(ir.cp)});`);
   if (ir.si) lines.push(`${R('signedIn')}($, ${J(ir.si)}${ir.si.f != null ? ', ' + F(ir.si.f) : ''});`);
   const states = ir.roots.filter((nd) => nd.state != null).map((nd) => `[${R('st')}, ${nd.sid}, ${F(nd.state)}${nd.persist ? ', ' + J(nd.persist) : ''}]`);
   if (states.length) lines.push(`${R('roots')}($, [[-1, ${states.join(', ')}]]);`);
@@ -240,7 +248,8 @@ export function generatePage(p, lz, paths) {
     if (r.fed) put('fed', 1);
     if (r.cache != null) put('cache', J(r.cache));
     if (r.each) put('each', `{ item: ${J(r.each.item)}, list: ${F(r.each.list)} }`);
-    for (const k of ['refresh', 'body', 'fx']) if (r[k] != null) no('resource.' + k);
+    if (r.refresh != null) put('refresh', r.refresh);
+    for (const k of ['body', 'fx']) if (r[k] != null) no('resource.' + k);
     return `  { ${o.join(', ')} },`;
   });
   if (ir.resources.length) {
@@ -252,7 +261,7 @@ export function generatePage(p, lz, paths) {
     if (!nd.b.length) return;
     // (a root's state is made before the resources, above)
     rootNodes.push(node({ ...nd, state: null }, nd.id, near(ir.roots, i, null), true));
-    needs.push([...reach(nd.b, new Set())]);
+    needs.push([...reach(nd.b, new Set())].filter((x) => !ir.templates[x].a && !ir.templates[x].tx));
   });
   if (rootNodes.length) lines.push(`${R('roots')}($, [\n    ${rootNodes.join(',\n    ')},\n  ]${needs.some((n) => n.length) ? ', ' + J(needs) : ''});`);
   // streams
@@ -322,7 +331,7 @@ export function generatePage(p, lz, paths) {
   ].join('\n');
   // the runtime's optional paths no part of this page uses: true in its classic script (`globalThis.__snNo_<flag>`)
   const rs = ir.resources, has = (k) => rs.some((r) => r[k] != null && r[k] !== false);
-  const on = { when: has('when'), call: has('call'), select: has('select'), then: has('then'), list: rs.some((r) => r.key || r.ls),
+  const on = { refresh: has('refresh'), when: has('when'), call: has('call'), select: has('select'), then: has('then'), list: rs.some((r) => r.key || r.ls),
     order: has('order'), pager: has('paginate'), emb: has('data'), so: has('so'), each: has('each'),
     ver: !!versioned && rs.some((r) => !r.call && !r.each), typing: typed,
     keys: use.has('keys'), debounce: use.has('debounce'), undo: use.has('undo'), dialog: use.has('dialog'),

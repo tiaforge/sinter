@@ -649,7 +649,7 @@ function compilePage(html: string, options: RenderOptions, strict: Strict = { on
       locale: { name: lang, urls: null, base: '/', prefix: false as const },
       contentNs: { m: { entries: messageEntries(options), format: '@tiaforge-ui/sinter/messages/format', formatFn: formatMessage as never, inlineFn: inlineMessage, module: '@tiaforge-ui/sinter/messages' } },
     } : {}),
-    file: proj?.file ?? PAGE, root: proj?.root ?? '/test', dev: options.dev ?? true, helpers: manifest,
+    file: proj?.file ?? PAGE, root: proj?.root ?? '/test', dev: options.dev ?? !leanOn(options.backend), helpers: manifest,
     ...(options.events ? { eventSenders: () => options.events! } : {}),
     ...(proj?.lazyModule ? { lazyModule: proj.lazyModule } : {}), actions: actionManifest, moduleSrc: 'about:blank', componentNames: proj?.componentNames ?? Object.keys(options.components ?? {}), ...(proj?.libraries?.length ? { libraries: proj.libraries } : {}),
     // lazy packages: any name, loaded by nothing (a test calls the app's functions, which import what they need)

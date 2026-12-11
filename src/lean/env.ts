@@ -23,3 +23,5 @@ export const replaceState = (u) => (ON && ENV ? ENV.replaceState(String(u)) : g.
 export const trusted = (e) => (ON && ENV?.trusted ? ENV.trusted(e) : !!e?.isTrusted);
 /** a window listener; the remover */
 export const listen = (type, fn) => (ON && ENV ? ENV.listen(type, fn) : (g.addEventListener(type, fn), () => g.removeEventListener(type, fn)));
+export const random = () => (ON && ENV ? ENV.random() : Math.random());
+export const hidden = () => (ON && ENV ? !!ENV.hidden?.() : g.document.visibilityState == 'hidden');

@@ -10,6 +10,7 @@ import * as form from '../lean/rt-form.js';
 import * as typing from '../lean/rt-typing.js';
 import * as versions from '../lean/rt-versions.js';
 import * as sse from '../lean/rt-sse.js';
+import * as computed from '../lean/rt-computed.js';
 import { setEnv } from '../lean/env.js';
 import { compactIR } from '../ir.js';
 import { config, type Middleware } from '../runtime/config.js';
@@ -20,7 +21,7 @@ const PKG = '@tiaforge-ui/sinter';
 /** where the generated module imports from: these names, resolved here */
 const MODULES: Record<string, unknown> = {
   'sn:rt': rt, 'sn:rt-pager.js': pager, 'sn:rt-nested.js': nested, 'sn:rt-form.js': form,
-  'sn:rt-typing.js': typing, 'sn:rt-versions.js': versions, 'sn:rt-sse.js': sse,
+  'sn:rt-typing.js': typing, 'sn:rt-versions.js': versions, 'sn:rt-sse.js': sse, 'sn:rt-computed.js': computed,
 };
 
 /** a page that failed to mount leaves nothing behind */
@@ -39,6 +40,13 @@ export interface LeanApp {
   destroy(): void;
   /** the state an element holds (`data-sn-state`), or the nearest one above it */
   stateOf(el: Element): [number, any] | null;
+  /** a resource's handle: what the lean store has of the interpreter's `Resource` */
+  resource(name: string): any;
+  /** the page's scope (`$meta`, `$r`, ...) */
+  readonly page: any;
+  /** what the page was generated from: its IR and expression functions (sources) */
+  readonly ir: unknown;
+  readonly fns: readonly unknown[];
   readonly backend: 'lean';
 }
 
@@ -53,11 +61,12 @@ export function mountLean(o: { parts: CompiledParts; names: string[]; values: un
   // the app's configuration, as the page's script sees it: configure()'s, the APIs and origins the page module sets
   Object.assign(net.config, {
     request: o.request, onError: config.onError, confirm: config.confirm, fieldErrors: config.fieldErrors,
-    origins: [...config.origins], apis: config.apis, transport: o.transport, sessionProbe: config.sessionProbe,
+    origins: [...config.origins], apis: config.apis, transport: o.transport, sessionProbe: config.sessionProbe, urlSchemes: config.urlSchemes,
   });
   if (config.apis.some((a) => (a as { t?: unknown }).t)) (rt as any).$tokens();
   const { parts } = o;
-  const out = (generatePage as any)({ ir: compactIR(parts.ir, { names: false }), fns: parts.fns, dropped: parts.features.filter((f) => f != 'dev').map((f) => `${PKG}/runtime/${f}`) }, null, { rt: 'sn:rt', opt: (f: string) => `sn:${f}` });
+  const ir = compactIR(parts.ir, { names: false });
+  const out = (generatePage as any)({ ir, fns: parts.fns, dropped: parts.features.filter((f) => f != 'dev').map((f) => `${PKG}/runtime/${f}`) }, null, { rt: 'sn:rt', opt: (f: string) => `sn:${f}` });
   if (out.unsupported.length) throw new Error(`sinter lean back end: this page uses what it does not support yet: ${out.unsupported.join(', ')}`);
   // the module's imports, as bindings of what MODULES holds; a name render() puts in scope itself (`$k`, helpers) is its
   const taken = new Set(o.names);
@@ -79,6 +88,9 @@ export function mountLean(o: { parts: CompiledParts; names: string[]; values: un
     // (the store is a proxy: a write through `state(el)` notifies on its own)
     mark: () => {},
     destroy: () => { t.destroy(); setEnv(null); },
+    resource: (name: string) => rt.instance().resource(name),
+    get page() { return t.page(); },
+    ir, fns: parts.fns,
     stateOf: (el) => {
       for (let n: Node | null = el; n; n = n.parentNode) { const s = stateOf.get(n); if (s) return s; }
       return null;

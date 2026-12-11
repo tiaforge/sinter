@@ -159,8 +159,8 @@ const index = () => {
   found = new Map();
   const w = document.createTreeWalker(document, 129);
   for (let n; (n = w.nextNode());) {
-    if (n.nodeType == 1) { const id = n.getAttribute('data-sn'); if (id != null && !found.has(+id)) found.set(+id, n); }
-    else if (n.data.startsWith('sn ')) found.set(+n.data.slice(3), n);
+    if (n.nodeType == 1) { const id = n.getAttribute('data-sn'); if (id != null) found.set(+id, found.has(+id) ? null : n); }
+    else if (n.data.startsWith('sn ')) { const id = +n.data.slice(3); found.set(id, found.has(id) ? null : n); }
   }
   return found;
 };
@@ -211,7 +211,8 @@ const bind = (el, S, n, i = n[1] === 1 ? 2 : 1) => {
 };
 /** template `id` of `ts` rendered in scope `S` (its own, where it has state): a clone, or the early nodes `pre`, bound */
 function tp(ts, id, S) {
-  const t = ts[id], f = T(id).cloneNode(true), k = t[0] === 1 ? 1 : 0, els = [];
+  // a template the page has no element of (a wrapper: one anchor; a text run: one text node) starts with its markup
+  const t = ts[id], h = typeof t[0] == 'string', f = T(id, h && t[0]).cloneNode(true), k = h + (t[+h] === 1), els = [];
   if (k) S = sub(S, {});
   // every node found before anything renders into the clone (a branch would move the paths after it)
   for (let i = k; i < t.length; i++) els.push(P(f, t[i][0], t[i][1] === 1));
@@ -248,7 +249,8 @@ export const imp = (el, S, f) => untrack(() => f(S));
 /** a binding whose expression reads its element (`$el`) */
 export const E = (el, S, b, ...a) => b(el, sub(S, { $el: el }), ...a);
 /** a head template's content */
-export const T = (id) => (tpls[id] ??= document.getElementById('sn-t-' + id).content);
+export const T = (id, h) => (tpls[id] ??= h ? frag(h) : document.getElementById('sn-t-' + id).content);
+const frag = (h) => { const t = document.createElement('template'); t.innerHTML = h; return t.content; };
 
 // ---- bindings
 
@@ -256,7 +258,8 @@ const str = (v) => (v == null || v === false ? '' : String(v));
 export const text = (el, S, f) => {
   // `<template data-sn-text>`: a text node after it
   // (the early script's text there, else in place of the empty comment that holds its place)
-  if (el.localName == 'template') {
+  // (in a clone: an empty comment, its mark, then another, its place)
+  if (el.localName == 'template' || el.nodeType == 8) {
     const n = el.nextSibling;
     if (n?.nodeType == 3) el = n;
     else { const t = new Text(); n?.nodeType == 8 && !n.data ? n.replaceWith(t) : el.after(t); el = t; }
@@ -269,11 +272,28 @@ export const attr = (el, S, name, f) => effect(() => {
   if (v == null || v === false) el.removeAttribute(name);
   else { const s = v === true ? '' : String(v); if (el.getAttribute(name) !== s) el.setAttribute(name, s); }
 });
+/**
+ * an attribute the build cannot judge (`attrx`): a URL one (href, src, ...) takes an allowed scheme only (sinter's
+ * check: never javascript:, vbscript: or data:); a form control's checked, selected, indeterminate or value sets its
+ * state too (the attribute is only its default once the user has changed it)
+ */
+let schemes;
+export const attrx = (el, S, name, f) => effect(() => {
+  let v = f(S);
+  if (/^(checked|selected|indeterminate|value)$/.test(name) && name in el) el[name] = name == 'value' ? (v == null || v === false || v === true ? '' : v) : v != null && v !== false;
+  if (v == null || v === false) return el.removeAttribute(name);
+  v = v === true ? '' : String(v);
+  if (!urlAllowed(el, name, v, document.baseURI, (schemes ??= schemesOf(config.urlSchemes ?? [])))) return el.removeAttribute(name);
+  if (el.getAttribute(name) !== v) el.setAttribute(name, v);
+});
 export const cls = (el, S, c, f) => effect(() => { const on = !!f(S); if (el.classList.contains(c) != on) el.classList.toggle(c, on); });
+/** `data-sn-class` whose class name is a value too (`[name, on]`): the last name goes when it changes */
+export const clsx = (el, S, f) => { let was; effect(() => { const v = f(S); if (was?.[0] && was[0] != v?.[0]) el.classList.remove(was[0]); if (v?.[0]) el.classList.toggle(v[0], !!v[1]); was = v; }); };
 export const show = (el, S, f) => effect(() => { const h = !f(S); if (el.hidden != h) el.hidden = h; });
 export const prop = (el, S, name, f) => effect(() => { const v = f(S); if (el[name] !== v) el[name] = v; });
 const setStyle = (el, n, v) => {
-  if (v == null || v === false) { if (el.style.getPropertyValue(n) !== '') el.style.removeProperty(n); }
+  // a value that could load a URL is not written (sinter's check)
+  if (v == null || v === false || STYLE_BAD.test(v)) { if (el.style.getPropertyValue(n) !== '') el.style.removeProperty(n); }
   else if (el.style.getPropertyValue(n) !== String(v)) el.style.setProperty(n, v);
 };
 /** a group of style properties: `f()` gives their values in the order of `names` */
@@ -284,7 +304,7 @@ export const styles = (el, S, names, f) => effect(() => {
 export const style = (el, S, name, f) => effect(() => setStyle(el, name, f(S)));
 
 /** a two-way field: `get` its value, `set(v)` on input; `key` keeps it in localStorage */
-export function model(el, S, kind, get0, set0, key) {
+export function model(el, S, kind, get0, set0, key, ms) {
   const get = () => get0(S), set = (v) => set0(S, v);
   const C = !globalThis.__snNo_mcheck, L = !globalThis.__snNo_mselect, check = C && (el.type == 'checkbox' || el.type == 'radio');
   if (key) {
@@ -303,9 +323,18 @@ export function model(el, S, kind, get0, set0, key) {
   effect(() => { last = get(); put(); });
   // a select whose options render later (a list): its value again once they are there
   if (L && el.localName == 'select') new MutationObserver(put).observe(el, { childList: true, subtree: true });
-  el.addEventListener(check || L && el.localName == 'select' ? 'change' : 'input', () => set(
+  const type = check || L && el.localName == 'select' ? 'change' : 'input';
+  const write = () => set(
     C && el.type == 'checkbox' ? (Array.isArray(raw(last)) ? (el.checked ? [...raw(last), el.value] : raw(last).filter((x) => x != el.value)) : el.checked)
-      : L && el.multiple ? [...el.selectedOptions].map((o) => o.value) : !globalThis.__snNo_mnum && (el.type == 'number' || el.type == 'range') ? (el.value === '' ? null : +el.value) : el.value));
+      : L && el.multiple ? [...el.selectedOptions].map((o) => o.value) : !globalThis.__snNo_mnum && (el.type == 'number' || el.type == 'range') ? (el.value === '' ? null : +el.value) : el.value);
+  if (globalThis.__snNo_debounce || !ms) return void el.addEventListener(type, write);
+  // `data-sn-model-debounce`: it writes once the field pauses, with the value it has then (not typing: the pause is
+  // over); a text field's `change` (Enter, leaving it) ends the pause
+  let t;
+  const later = (wait) => { const u = cause(); sys.clearTimeout(t); t = sys.setTimeout(() => el.isConnected && as(u, write), wait, 'debounce'); };
+  onEnd(() => sys.clearTimeout(t));
+  el.addEventListener('change', () => { if (type != 'input') return later(ms); sys.clearTimeout(t); write(); });
+  if (type == 'input') el.addEventListener('input', () => later(ms));
 }
 
 /** a handler: `f(event)`; `q`/`m` a key filter (sinter's rules, simplified), `ms` a debounce */
@@ -360,6 +389,31 @@ export function when(at, S, cond, a, b) {
 }
 
 /**
+ * `<sn-component use>`: the case `v` names (`[case, props]`, or null for none) renders the clone of its template,
+ * its props under the case's item name; the same case again takes the new props in place
+ */
+export function choose(at, S, v, cases, items) {
+  const parent = owner, ts = TS;
+  let on = -1, first = null, last = null, s = null, props = null;
+  effect(() => {
+    const c = v(S), k = c ? c[0] : -1;
+    if (k === on) { if (props) props.v = c[1]; return; }
+    on = k;
+    untrack(() => {
+      if (s) { dispose(s); drop(range(first, last)); first = last = s = props = null; }
+      if (k < 0) return;
+      props = box(c[1]);
+      s = scope(() => {
+        const f = tp(ts, cases[k], row(S, items[k], props.get));
+        [first, last] = [f.firstChild, f.lastChild];
+        at.before(f);
+      }, parent);
+    });
+  });
+  onEnd(() => { s && dispose(s); drop(range(first, last)); });
+}
+
+/**
  * `for`: a keyed list. `render(item, index, pre)` returns a row's fragment, reading the item and index through the
  * functions it is given; rows are kept, updated, moved and removed by `key(item, index)`. The rows the early script
  * rendered are taken over when there are as many as items (sinter's rule), else removed
@@ -403,7 +457,8 @@ export function list(at, S, items, x, k, item, index, ii) {
   onEnd(() => { for (const r of rows.values()) { dispose(r.s); drop(range(r.first, r.last)); } });
 }
 
-const drop = (nodes) => { for (const n of nodes) n.remove(); };
+// (a test's app destroyed: its effects end, what it rendered stays, as the interpreter's)
+const drop = (nodes) => { if (globalThis.__snNo_env || !KEEP) for (const n of nodes) n.remove(); };
 
 /** a value a row reads through `get`, tracked, set through `v` */
 function box(v) {
@@ -418,6 +473,8 @@ export const sub = (s, o) => Object.assign(Object.create(s), o);
 export function row(s, item, it, ix, index, ii) {
   const r = Object.create(s);
   Object.defineProperty(r, item, { get: it });
+  // a shared definition's row: its props by one more name, which a template it shares with others reads
+  if (item[0] == '$' && item[1] == 'p') Object.defineProperty(r, '$pp', { get: it });
   if (index) Object.defineProperty(r, index, { get: ix });
   if (ii) Object.defineProperty(r, ii, { get: ix });
   return r;
@@ -450,6 +507,8 @@ import { config, configure, $apis, $origins, SinterError, apiFor, tok, toError, 
 import { readToken, signInOf, signOutAll, tokens, clearStored } from './net-token.js';
 export { $tokens } from './net-token.js';
 import { readUrl } from '../runtime/url.js';
+import { schemesOf, urlAllowed, STYLE_BAD } from '../runtime/security.js';
+import { clean } from '../runtime/store.js';
 export { configure, $apis, $origins, SinterError, clearStored };
 export { $lang, $dates, date } from '../runtime/helpers.js';
 export { attrAllowed, styleAllowed } from '../runtime/safe.js';
@@ -482,7 +541,16 @@ export const instance = () => ({
   resource(name) {
     const $ = PAGE;
     if (!$ || !(name in $.$meta)) throw Error(`no resource ${name}`);
-    return { meta: raw($.$meta[name]), value: () => raw($.$r[name]), refresh: () => loaders[name]?.load() };
+    const h = { meta: raw($.$meta[name]), value: () => raw($.$r[name]), refresh: () => loaders[name]?.load() };
+    // the testing module's handle: the interpreter's store calls, as this runtime has them (no layers: what it holds is its base)
+    if (!globalThis.__snNo_env) Object.assign(h, {
+      name, get meta() { return raw($.$meta[name]); }, key: defs[name]?.key ?? null, isCollection: !!defs[name]?.list,
+      all: () => raw($.$r[name]) ?? [], get: (k) => (raw($.$r[name]) ?? []).find((x) => x === k || keyOf(defs[name], x) === (typeof k == 'object' ? keyOf(defs[name], k) : k)),
+      replace: (v) => { $.$r[name] = v; }, upsert: (v) => upsert(name, v), merge: (k, f) => mergeInto(name, typeof k == 'object' ? k : h.get(k), f), remove: (k) => remove(name, typeof k == 'object' ? k : h.get(k)),
+      waiting: () => 0, base: () => ({ items: raw($.$r[name]), total: raw($.$meta[name])?.total ?? null }),
+      refresh: async () => { await loaders[name]?.load(); },
+    });
+    return h;
   },
 });
 export const hears = new Set();
@@ -500,7 +568,7 @@ const sorted = (list, order) => {
 /** a page's embedded data for a resource (`<script type="application/json" data-sn>` in the head, filled by a server), or undefined */
 function embedded(id) {
   const el = R(id);
-  const t = el?.localName == 'script' && el.textContent.trim();
+  const t = el?.localName == 'script' && el.parentNode == document.head && el.textContent.trim();
   if (t) try { return JSON.parse(t); } catch { /* unreadable: requested */ }
 }
 
@@ -557,12 +625,36 @@ function resource($, o, versions, pager) {
     meta.loading = false;
     if (then) then(sub($, { $result: v }));
   };
+  // `refresh`: reloaded in the background once that long has passed since the last load, whatever caused it; paused
+  // while the page is hidden (one that fell due then runs when it shows); a failure waits twice as long, up to 30 s
+  const every = !globalThis.__snNo_refresh && o.refresh;
+  let rt = null, wait = every, due = false, flying = 0;
+  const fire = () => {
+    rt = null;
+    if (sys.hidden()) return void (due = true);
+    // a load running settles and starts the clock again; with `when` falsy there is nothing to load
+    if (flying || last == null) return;
+    load(last, call && JSON.parse(last), meta.page ?? 1, undefined, true);
+  };
+  const settled = every ? (ok) => {
+    wait = ok ? every : Math.min(wait * 2, Math.max(every, 30_000));
+    sys.clearTimeout(rt);
+    rt = sys.setTimeout(fire, Math.round(wait * (0.9 + sys.random() * 0.2)), 'clock');
+  } : null;
+  if (every) {
+    onEnd(sys.listen('visibilitychange', () => { if (due && !sys.hidden()) { due = false; fire(); } }));
+    onEnd(() => sys.clearTimeout(rt));
+  }
   let first = true;
   const load = (id, args, page, dir, quiet) => {
     c?.abort();
     const ac = (c = new AbortController());
     if (!quiet) meta.loading = true;
     hold(untrack(async () => {
+      flying++;
+      try { await get(); } finally { flying--; if (!ac.signal.aborted) settled?.(meta.error == null); }
+    }));
+    async function get() {
       let v;
       try {
         if (call) v = await call.run(args, { signal: ac.signal, request: (u, i) => http().send(u, { ...i, signal: ac.signal }), el: null });
@@ -600,7 +692,7 @@ function resource($, o, versions, pager) {
       }
       store(v, v, page, dir, false, id);
       ver?.stored(id, raw($.$r[name]));
-    }));
+    }
   };
   /** the request of page `page` (`q`: a keyset page's own parameters) */
   const ident = (page, q) => {
@@ -660,9 +752,13 @@ export function remove(name, v) {
 export function mergeInto(name, v, fields) {
   const $ = PAGE, d = defs[name], cur = $.$r[name];
   if (!cur) return;
+  fields = clean(fields);
   if (!d?.list) return void Object.assign(cur, fields);
   const k = keyOf(d, v), x = cur.find((y) => keyOf(d, y) === k);
-  if (x) Object.assign(x, fields);
+  if (!x) return;
+  Object.assign(x, fields);
+  // an ordered list stays in order (the field it orders by may have changed); an optimistic change's undo puts the old list back
+  if (d.order) $.$r[name] = sorted(raw(cur), d.order);
 }
 
 const resolve = ($, v) => {
@@ -707,7 +803,12 @@ const byId = (id) => document.getElementById(id);
 export const F_merge = () => (names, obj, fields) => {
   if (!obj) return;
   // an object of the store: changed where it is, wherever it shows (a row, a nested list, another resource)
-  if (raw(obj) !== obj) return void Object.assign(obj, fields);
+  if (raw(obj) !== obj) {
+    Object.assign(obj, clean(fields));
+    // an ordered list that holds it stays in order
+    if (!globalThis.__snNo_order) for (const n of [names].flat()) { const d = defs[n], cur = raw(PAGE.$r[n]); if (d?.order && cur?.includes?.(raw(obj))) PAGE.$r[n] = sorted(cur, d.order); }
+    return;
+  }
   byItem('merge', [names].flat(), obj, fields);
 };
 // `upsert(['comments>replies'], c, 'replies', x)`: the item that holds the list gets it, by the resource's key
@@ -969,7 +1070,7 @@ export function boot(all, ts, run) {
 
 // ---- the testing module's hooks (src/testing): none of it in a built page (`__snNo_env`)
 
-let ROOT = null, BUSY = 0;
+let ROOT = null, BUSY = 0, KEEP = false;
 /** a promise the page is busy with until it settles (a resource's load) */
 const hold = (p) => {
   if (globalThis.__snNo_env) return p;
@@ -983,7 +1084,8 @@ export const $test = globalThis.__snNo_env ? null : {
   flush,
   /** resource loads, action runs and requests not settled */
   busy: () => BUSY + inflight(),
-  destroy: () => { if (ROOT) dispose(ROOT); ROOT = null; },
+  page: () => PAGE,
+  destroy: () => { KEEP = true; try { if (ROOT) dispose(ROOT); } finally { KEEP = false; } ROOT = null; },
   /** what a page left in this module: gone before the next one mounts */
   reset() {
     $test.destroy();
@@ -991,7 +1093,7 @@ export const $test = globalThis.__snNo_env ? null : {
     tpls.length = 0; TS = []; found = null; DEFS_ALL = []; PAGE = null; FNS = {};
     for (const o of [X, loaders, defs]) for (const k of Object.keys(o)) delete o[k];
     hears.clear(); streams.clear(); waiting.clear(); guards.length = 0;
-    EV = OUT = undo = null; SYNTH = SOFT = false;
+    EV = OUT = undo = schemes = null; SYNTH = SOFT = false;
     resetNet();
   },
 };
@@ -1041,6 +1143,8 @@ export function page(path, arrays, fns, hist, lazy) {
     $r: reactive({}), $meta: reactive({}), $url, $f: fnsOf(null),
     get $now() { return clock?.now; },
     $locale: document.documentElement.lang || 'en',
+    // a write through a callback (`$.$m(row, …)`): the interpreter marks the row; the store sees the write itself
+    $m: (el, v) => v,
     $d: globalThis.__snNo_d ? null : (id) => { try { return JSON.parse(R(id).textContent); } catch { return undefined; } },
   };
   if (!globalThis.__snNo_url) hist?.(PAGE, $url, urlNow, path);
