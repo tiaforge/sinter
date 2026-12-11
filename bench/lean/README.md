@@ -1,7 +1,8 @@
 # bench/lean: the gate 0 prototype
 
-A back end that renders each page from one classic script of its own, in the head, with platform navigation and
-the runtime paths the page uses. See docs/proposals/redesign-notes/lean-direct.md (§4 for the design, §8 for the
+A back end that renders each page from classic scripts in the head, with platform navigation: by default a shared
+runtime core every page loads (cached across pages) and a script of the page's own with its code and the optional
+runtime paths it uses; with `lean({ shared: false })`, one script per page with only the paths that page uses. See docs/proposals/redesign-notes/lean-direct.md (§4 for the design, §8 for the
 results). It is grown from bench/direct (the direct port), trimmed: a prototype, not the real back end.
 
 ## Files
