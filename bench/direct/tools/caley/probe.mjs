@@ -1,0 +1,10 @@
+import { createRequire } from 'node:module';
+const { chromium } = createRequire(import.meta.url)('playwright');
+const [base] = process.argv.slice(2);
+const b = await chromium.launch({ args: ['--no-sandbox'] });
+const ctx = await b.newContext(), a = await ctx.newPage();
+await a.goto(base + '/en/'); await a.getByRole('button', { name: 'Enter the demo' }).click(); await a.waitForURL(/calendar/); await a.close();
+const pg = await ctx.newPage();
+await pg.goto(base + '/en/mail/'); await pg.waitForTimeout(2500);
+console.log(await pg.evaluate(() => [...document.querySelectorAll('button,input,[role=search],[role=button]')].filter((e) => /search|find/i.test(e.outerHTML)).map((e) => (e.offsetParent ? 'VIS ' : 'hid ') + e.outerHTML.slice(0, 140)).join('\n')));
+await b.close();
