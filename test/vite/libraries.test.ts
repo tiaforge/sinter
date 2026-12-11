@@ -159,41 +159,82 @@ test.skipIf(!chromium)('the library itself in `lazy`, and a page that calls anot
   }
 }, 120_000);
 
-test.skipIf(!chromium)('the library in `lazy`: its component scripts load with it, not with the page (they are the package, whatever they import)', async () => {
-  // sinter-mail's case: `<mail-width>`'s script imports only its own HTML, and was in the page bundle, so the
-  // package was too (SN325)
-  const lroot = join(root, 'lazy-script-app');
+/** a build of an app with the library in `lazy`, and a tab on it that records the script files it requests */
+async function lazyLibrary(lroot: string, lib: () => void, page: string, run: (x: { tab: import('playwright').Page; requested: () => string[]; holds: (file: string, text: string) => boolean; entry: string; logged: string }) => Promise<void>) {
   cpSync(resolve(__dirname, '../fixtures/ui-app'), lroot, { recursive: true });
   mkdirSync(join(lroot, 'node_modules/@fixture'), { recursive: true });
-  symlinkSync(UI, join(lroot, 'node_modules/@fixture/ui'), 'dir');
-  writeFileSync(join(lroot, 'src/sinter.helpers.ts'), 'export const shout = (s: string): string => s.toUpperCase();\n');
-  writeFileSync(join(lroot, 'index.html'), `<!doctype html><html><head><title>card</title></head><body>
-<div data-sn-state="{ who: 'Ada' }"><ui-card data-sn-with="{ title: who }"><p>body</p></ui-card></div></body></html>`);
+  lib();
+  writeFileSync(join(lroot, 'index.html'), page);
   const lout = join(lroot, 'dist');
   const logged: string[] = [];
   const logger = { info: (m: string) => logged.push(m), warn: () => {}, warnOnce: () => {}, error: () => {}, clearScreen: () => {}, hasErrorLogged: () => false, hasWarned: false };
-  await build({ root: lroot, logLevel: 'silent', customLogger: logger as never, plugins: [sinter({ libraries: ['@fixture/ui'], lazy: ['@fixture/ui'] })], resolve: { alias }, build: { outDir: lout, emptyOutDir: true, minify: false } });
-  expect(logged.join('\n')).toMatch(/ui-card\.ts loads with @fixture\/ui, when its component first renders/);
+  await build({ root: lroot, logLevel: 'silent', customLogger: logger as never, plugins: [sinter({ libraries: ['@fixture/ui'], lazy: ['@fixture/ui', '@fixture/heavy'] })], resolve: { alias }, build: { outDir: lout, emptyOutDir: true, minify: false } });
   const html = readFileSync(join(lout, 'index.html'), 'utf8');
-  const entry = html.match(/<script type="module"[^>]*src="([^"]+)"/)![1]!;
-  // the card's script is a chunk of its own, not in the page module
-  expect(readFileSync(join(lout, entry), 'utf8')).not.toContain('dataset.ready');
+  const entry = readFileSync(join(lout, html.match(/<script type="module"[^>]*src="([^"]+)"/)![1]!), 'utf8');
   const browser = await chromium!.launch();
   let server: PreviewServer | null = null;
   try {
     server = await preview({ root: lroot, logLevel: 'silent', build: { outDir: lout }, preview: { port: 0 } });
     const tab = await browser.newPage();
-    const errors: string[] = [];
+    const errors: string[] = [], files: string[] = [];
     tab.on('pageerror', (e) => errors.push(e.message));
+    tab.on('request', (r) => { const f = new URL(r.url()).pathname; if (f.endsWith('.js')) files.push(f); });
     await tab.goto(server.resolvedUrls!.local[0]!);
-    // the markup is there at once; the script connects once it has loaded
-    expect(await tab.textContent('.card h2')).toBe('Ada');
-    await tab.waitForSelector('.card[data-ready="Ada"]');
+    await run({ tab, requested: () => [...files], holds: (f, text) => readFileSync(join(lout, f), 'utf8').includes(text), entry, logged: logged.join('\n') });
     expect(errors).toEqual([]);
   } finally {
     await browser.close();
     await new Promise<void>((r) => (server ? server.httpServer.close(() => r()) : r()));
   }
+}
+
+test.skipIf(!chromium)('the library in `lazy`: a component script is a chunk of its own, not in the page (it is the package, whatever it imports), and loads none of the library it does not import', async () => {
+  // sinter-mail's case: `<mail-width>`'s script imports only its own HTML, and was in the page bundle, so the
+  // package was too (SN325). sinter-markdown's: `<md-view>`'s script imports no parser, and must not load the
+  // library's helpers (the parser) when it starts: a server may have run them (`sinter({ compute })`)
+  const lroot = join(root, 'lazy-script-app');
+  await lazyLibrary(lroot, () => symlinkSync(UI, join(lroot, 'node_modules/@fixture/ui'), 'dir'), `<!doctype html><html><head><title>card</title></head><body>
+<div data-sn-state="{ who: 'Ada', s: 'one two three', open: false }"><ui-card data-sn-with="{ title: who }"><p>body</p></ui-card>
+<button data-sn-on-click="open = true">words</button>
+<template data-sn-if="open"><p id="w" data-sn-let="{ w: ui.words(s) }" data-sn-text="w ? w.length : 'waiting'"></p></template></div></body></html>`, async ({ tab, requested, holds, entry, logged }) => {
+    expect(logged).toMatch(/ui-card\.ts loads when its component first renders, apart from the page: it is a script of @fixture\/ui, which is in `lazy`/);
+    // the card's script is a chunk of its own, not in the page module
+    expect(entry).not.toContain('dataset.ready');
+    // the markup is there at once; the script connects once it has loaded
+    expect(await tab.textContent('.card h2')).toBe('Ada');
+    await tab.waitForSelector('.card[data-ready="Ada"]');
+    await tab.waitForLoadState('networkidle');
+    // what the card's start loaded: its script, and neither the library's helper module nor the package that reaches
+    const before = requested();
+    expect(before.some((f) => holds(f, 'dataset.ready'))).toBe(true);
+    expect(before.filter((f) => holds(f, 'FIXTURE_HEAVY_BODY') || holds(f, 'tokens(s)'))).toEqual([]);
+    // the helper's module still loads when a let first needs it
+    await tab.click('button');
+    await tab.waitForFunction(() => document.querySelector('#w')?.textContent === '3');
+    expect(requested().filter((f) => holds(f, 'FIXTURE_HEAVY_BODY')).length).toBe(1);
+  });
+}, 120_000);
+
+test.skipIf(!chromium)('the library in `lazy`: a component script that imports the library by its name loads with it', async () => {
+  const lroot = join(root, 'lazy-named-app');
+  await lazyLibrary(lroot, () => {
+    // a copy of the library with one more component, whose script calls a helper of the package's entry
+    const lib = join(lroot, 'node_modules/@fixture/ui');
+    cpSync(UI, lib, { recursive: true });
+    writeFileSync(join(lib, 'sinter/components/ui-words.html'), '<template data-sn-props="{ text: string }"><b class="words"></b></template>\n');
+    writeFileSync(join(lib, 'sinter/components/ui-words.ts'), `import { words } from '@fixture/ui';
+import { UiWordsComponent } from './ui-words.html';
+export class UiWords extends UiWordsComponent {
+  connected() { this.root.textContent = String(words(this.props.text).length); }
+}
+`);
+  }, `<!doctype html><html><head><title>words</title></head><body>
+<div data-sn-state="{ s: 'one two three' }"><ui-words data-sn-with="{ text: s }"></ui-words></div></body></html>`, async ({ tab, requested, holds, entry, logged }) => {
+    expect(logged).toMatch(/ui-words\.ts loads with @fixture\/ui, when its component first renders: .*ui-words\.ts → @fixture\/ui/);
+    expect(entry).not.toContain('this.props.text');
+    await tab.waitForFunction(() => document.querySelector('.words')?.textContent === '3');
+    expect(requested().filter((f) => holds(f, 'FIXTURE_HEAVY_BODY')).length).toBe(1);
+  });
 }, 120_000);
 
 test('dev: the library is left out of dependency pre-bundling, served through the link and watched', async () => {

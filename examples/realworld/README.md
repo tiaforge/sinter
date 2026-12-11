@@ -76,8 +76,8 @@ At mount, what follows the body needed CSS to hold it back (CLS 0.452 without); 
 `SINTER_COMPUTE=1` beside `SINTER_EMBED=1` builds the article with the parser lazy and `md.parse` in `compute`
 ([helpers the server runs](../../docs/compute.md)): a server layer that runs `sinter-compute.mjs` writes the article's
 tree into the page, so the body is in the first frame without the parser in the early file (4.7 kB gzip with
-it, 26.8 kB without `SINTER_COMPUTE`, plus the 3.8 kB shared script, as the build reports them). `<md-view>`'s script is
-part of the lazy package, so the parser still downloads when the page module renders the body; nothing parses. Without
+it, 26.8 kB without `SINTER_COMPUTE`, plus the 3.8 kB shared script, as the build reports them). The parser is not
+downloaded on such a page: `<md-view>`'s script is a small chunk of its own that imports the builder only. Without
 a server that runs it, the body renders once the parser has loaded, as with the parser lazy. Not measured with
 Lighthouse yet.
 The library is linked from `packages/` (`file:`), so `resolve.dedupe` in `vite.config.js` points its imports

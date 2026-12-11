@@ -358,7 +358,7 @@ export class Compiler {
   /** every use, by component name */
   readonly uses = new Map<string, Use[]>();
   /** the scripts of the components the page uses: module and local name in the page module */
-  readonly scripts = new Map<string, { module: string; local: string; name: string; lazy?: string[] }>();
+  readonly scripts = new Map<string, { module: string; local: string; name: string; lazy?: string[]; of?: string }>();
   /** `data-sn-import`: each lazy package's loader, by package, with its local name in the page module */
   readonly lazyLoads = new Map<string, string>();
   /** `data-sn-preload`: the lazy packages the build preloads with the page */
@@ -1086,7 +1086,7 @@ export class Compiler {
         const root = plain && f!.lib ? `@layer ${LIBRARY_LAYER} {\n${plain}\n}\n` : plain;
         return css ? [{ name: n, css: root ? css + root : css }] : [];
       }),
-      scripts: [...this.scripts].sort(([a], [b]) => a.localeCompare(b)).map(([name, x]) => ({ name, module: x.module, local: x.local, export: x.name, ...(x.lazy ? { lazy: x.lazy } : {}) })),
+      scripts: [...this.scripts].sort(([a], [b]) => a.localeCompare(b)).map(([name, x]) => ({ name, module: x.module, local: x.local, export: x.name, ...(x.lazy ? { lazy: x.lazy } : {}), ...(x.of ? { of: x.of } : {}) })),
       lazy: [...this.lazyLoads].map(([spec, local]) => ({ spec, local })),
       lazyHelpers,
       preload: [...this.preloads].sort(),
