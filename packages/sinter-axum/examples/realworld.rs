@@ -83,7 +83,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(cmd) => embed.compute(sinter_axum::Compute::new().command(cmd.split_whitespace())),
         None => embed,
     };
-    let embed = embed.build()?;
+    // the pages gzipped by the layer: their HTML compressed once, only the data per request (CompressionLayer leaves them
+    // alone and compresses the rest)
+    let embed = embed.gzip(true).build()?;
     let app = Router::new()
         .fallback_service(ServeDir::new(&dir))
         .layer(middleware::from_fn(cache))
