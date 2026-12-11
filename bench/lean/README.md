@@ -52,6 +52,10 @@ LH=$LH bench/lean/tools/weather-lh.sh $PWD/bench/lean/.work/w-lean 3
 #   export default { ...base, plugins: [...[base.plugins].flat(), lean({ head: 'async', viewTransitions: false })] };
 MODE=preview bench/lean/tools/weather-e2e.sh <copy> vite.lean.config.js
 
+# a page with an sn-navigate guard, swap on: links and navigate() refused while dirty, swaps, Back (Chromium)
+cd bench/lean/guard-check && ln -sfn ../../../examples/realworld/node_modules node_modules
+npx vite build && (npx vite preview --port 4719 --strictPort &) && node check.mjs; cd -
+
 # js-framework-benchmark: main against lean, in the same page loads
 npm run build && cd bench/js-framework-benchmark
 npx vite build --outDir dist && npx vite build -c vite.lean.config.js --outDir dist-lean
