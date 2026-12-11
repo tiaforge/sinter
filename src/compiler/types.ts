@@ -121,10 +121,11 @@ export interface CompileOptions {
   /** `sinter({ lazy })`: the packages `data-sn-import` and `data-sn-preload` may name (`true`: any, for testing) */
   lazy?: readonly string[] | true;
   /**
-   * the lazy packages a component's script reaches through its imports (by its module, `/src/components/x.ts`),
-   * or none: a script that reaches one loads with it, apart from the page bundle (docs/lazy.md)
+   * how a component's script (by its module, `/src/components/x.ts`) loads apart from the page bundle, or null when
+   * it is in it (docs/lazy.md). `lazy`: the lazy packages it reaches through its imports, which it loads with. `of`:
+   * the component library in `lazy` it is a script of, which keeps it out of the page bundle whatever it imports
    */
-  lazyScript?: (module: string) => string[];
+  lazyScript?: (module: string) => { lazy: string[]; of?: string } | null;
   /**
    * the lazy packages a module that declares helpers reaches through its imports (by the module's specifier as
    * the manifest has it), or none: its helpers wait for it, in a `data-sn-let` (docs/lazy.md#helpers-that-wait)
@@ -359,8 +360,8 @@ export interface CompileResult {
   styles: Array<{ name: string; css: string }>;
   /** lazy packages the page fetches with itself (`data-sn-preload`): the build writes their modulepreload links */
   preload: string[];
-  /** component scripts that load with lazy packages: the module and the packages */
-  lazyScripts?: Array<{ module: string; lazy: string[] }>;
+  /** component scripts that load apart from the page: the module, the lazy packages it loads with, and the lazy library it is a script of */
+  lazyScripts?: Array<{ module: string; lazy: string[]; of?: string }>;
   /** with `sourcemap`: the page module's source map, from each function back to the markup (null-free; absent when nothing maps) */
   map?: SourceMap;
   /** with `sourcemap`: the early module's source map */
@@ -614,7 +615,7 @@ export interface CompiledParts {
   /** the scoped styles of the components the page uses, by component */
   styles: Array<{ name: string; css: string }>;
   /** the scripts of the components the page uses: the module, its class `export` imported as `local`; `lazy`: the packages it loads with */
-  scripts: Array<{ name: string; module: string; local: string; export: string; lazy?: string[] }>;
+  scripts: Array<{ name: string; module: string; local: string; export: string; lazy?: string[]; of?: string }>;
   /** lazy packages the page module loads itself (`data-sn-import`): the package, and its loader's local name */
   lazy: Array<{ spec: string; local: string }>;
   /**

@@ -89,9 +89,11 @@ sinter({ libraries: ['@tiaforge-ui/sinter-markdown'], embed: true, lazy: ['@tiaf
 
 The call must read only the embedded resource (`md.parse(article.body)`; no options read from state). The server
 writes the tree into the page; the early script and `<md-doc>`'s early renderer paint the body from it, and nothing
-parses in the browser. `<md-view>`'s script is part of this package, so with the package in `lazy` it still loads
-the package (the parser with it) when the page module renders the body, after the first paint. A page whose placeholder the server left empty (no server layer with compute, a job that ran
-out of time) renders the body as a lazy parser does: once the parser has loaded. The RealWorld example turns it on
+parses in the browser. The parser is not downloaded either: `<md-view>`'s script, a chunk of 1.2 kB (gzip) that loads
+after the first paint, imports the builder and not the parser. The parser loads when the page needs a tree it does not
+have: the source changed after the page was written (an edit, a refresh with new data), or the server left the
+placeholder empty (no server layer with compute, a job that ran out of time). Such a page renders the body as a lazy
+parser does: once the parser has loaded. The RealWorld example turns it on
 with `SINTER_COMPUTE=1` beside `SINTER_EMBED=1`.
 
 ## `md.parse(source, options)`

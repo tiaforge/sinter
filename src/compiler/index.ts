@@ -164,7 +164,7 @@ function compileOne(html: string, options0: CompileOptions): CompileResult {
   };
   if (parts.check) out.check = parts.check;
   const lazy = parts.scripts.filter((x) => x.lazy);
-  if (lazy.length) out.lazyScripts = lazy.map((x) => ({ module: x.module, lazy: x.lazy! }));
+  if (lazy.length) out.lazyScripts = lazy.map((x) => ({ module: x.module, lazy: x.lazy!, ...(x.of ? { of: x.of } : {}) }));
   const map = options.sourcemap ? page.map(parts.sources, css.split('\n').length - 1) : null;
   if (map) out.map = map;
   if (options.prefetchLater) LATER.set(out, {
@@ -188,9 +188,10 @@ function compileOne(html: string, options0: CompileOptions): CompileResult {
 }
 
 /**
- * Component scripts that reach lazy packages: imported when an instance is first rendered, with the
- * packages, apart from the page bundle (`later`: the module and the packages' loaders at once, and the
- * script chunk's URL for the stale check, which the build writes in place of the mark).
+ * Component scripts that load apart from the page bundle: imported when an instance is first rendered, with the
+ * lazy packages they reach (`later`: the module and the packages' loaders at once, and the script chunk's URL for
+ * the stale check, which the build writes in place of the mark). A script of a component library in `lazy` that
+ * reaches none of it by name has no loader to wait for: its chunk brings what it imports.
  */
 function lazyScripts(parts: CompiledParts, options: CompileOptions): string {
   const list = parts.scripts.filter((x) => x.lazy);

@@ -672,28 +672,36 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   /** `lazy`: the packages loaded on first call (checked before Vite starts), and each one's resolved id (its chunk's facade) */
   const lazyPkgs = lazyOf(options.lazy);
   const lazyIds = new Map<string, string>();
-  /** each page's `data-sn-preload` packages, and its component scripts that load with lazy packages, by its path relative to the root */
+  /** each page's `data-sn-preload` packages, and its component scripts that load apart from it, by its path relative to the root */
   const preloadOf = new Map<string, string[]>();
-  const lazyScriptsOf = new Map<string, Array<{ module: string; lazy: string[] }>>();
+  const lazyScriptsOf = new Map<string, Array<{ module: string; lazy: string[]; of?: string }>>();
   /** builds: the component scripts that load with lazy packages, logged once each with the chain that made them lazy */
   const loggedScripts = new Set<string>();
-  /** the lazy packages a component script reaches (`/src/components/x.ts`); a build logs why it loads with them */
+  /**
+   * how a component script (`/src/components/x.ts`) loads apart from the page, or null when it is in the page's bundle:
+   * the lazy packages it reaches, and the lazy library it is a script of; a build logs why
+   */
   const lazyScans = new WeakMap<ReturnType<typeof project>, Map<string, LazyScan | null>>();
-  const lazyScript = (module: string): string[] => {
+  const lazyScript = (module: string): { lazy: string[]; of?: string } | null => {
     const file = resolve(root, '.' + module);
     // (the modules' scans kept with the project: a build reads each once for all its component scripts, dev again after a change)
     const p = proj();
     let scans = lazyScans.get(p);
     if (!scans) lazyScans.set(p, (scans = new Map()));
-    // a script of a component library in `lazy` is that package: it loads with it, whatever it imports
+    // a script of a component library in `lazy` is a module of that package: a chunk of its own whatever it imports.
+    // It waits only for what it reaches by a package's name (the library's own too: `@acme/ui/parser`); the modules
+    // it imports by path are in its chunk, so a script that needs none of the library's heavy code loads none
     const lib = libraryOf(p.libraries, file);
-    const own = lib && lazyPackage(lib.name, lazyPkgs) ? [{ spec: lib.name, chain: [file] }] : [];
-    const r = own.length ? own : reachLazy(file, lazyPkgs, root, scans, undefined, false, p.libraries);
-    if (r.length && !dev && !loggedScripts.has(module)) {
+    const of = lib && lazyPackage(lib.name, lazyPkgs) ? lib.name : undefined;
+    const r = reachLazy(file, lazyPkgs, root, scans, undefined, false, p.libraries);
+    if (!r.length && !of) return null;
+    if (!dev && !loggedScripts.has(module)) {
       loggedScripts.add(module);
-      resolved?.logger.info(`sinter: ${relOf(file)} loads with ${r.map((x) => x.spec).join(', ')}, when its component first renders: ${r.map((x) => chainText(root, x)).join('; ')}`);
+      resolved?.logger.info(r.length
+        ? `sinter: ${relOf(file)} loads with ${r.map((x) => x.spec).join(', ')}, when its component first renders: ${r.map((x) => chainText(root, x)).join('; ')}`
+        : `sinter: ${relOf(file)} loads when its component first renders, apart from the page: it is a script of ${of}, which is in \`lazy\``);
     }
-    return r.map((x) => x.spec);
+    return { lazy: r.map((x) => x.spec), ...(of ? { of } : {}) };
   };
   /** `site`: the origin, checked (no path, no query) */
   const siteOrigin = (() => {
@@ -3117,19 +3125,30 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
    * Builds, `data-sn-preload`: a modulepreload link for each lazy package's chunk and the chunks it
    * imports, at the end of the head (the browser fetches and compiles them; the first call runs them).
    */
+  /** builds: a bundle's chunks by their facade module, as the bundler has it and by its real path (read once per bundle) */
+  const facades = new WeakMap<object, Map<string, { type: string; fileName: string; imports?: string[] }>>();
   function withPreloads(html: string, rel: string, specs: string[], bundle: Record<string, unknown>, base: string): string {
     type C = { type: string; fileName: string; facadeModuleId?: string | null; imports?: string[] };
-    const chunks = Object.values(bundle) as C[];
+    let byFacade = facades.get(bundle);
+    if (!byFacade) {
+      facades.set(bundle, (byFacade = new Map()));
+      const chunks = (Object.values(bundle) as C[]).filter((x) => x.type === 'chunk' && !!x.facadeModuleId);
+      for (const x of chunks) { const real = realOf(x.facadeModuleId!); if (!byFacade.has(real)) byFacade.set(real, x); }
+      for (const x of chunks) byFacade.set(x.facadeModuleId!, x);
+    }
     const files: string[] = [];
-    // the packages, and the page's component scripts that load with them
+    // the packages, and the page's component scripts that load with them (a lazy library's scripts are that library's)
     // a package and the subpaths imported from it (`@tiaforge-ui/sinter-markdown` is `…/parser`), as `lazy` names them
+    const scripts = (lazyScriptsOf.get(rel) ?? []).filter((x) => x.lazy.some((s) => specs.includes(s)) || (x.of !== undefined && specs.includes(x.of)));
     const ids = specs.flatMap((spec) => {
       const hits = [...lazyIds].filter(([s]) => s === spec || s.startsWith(spec + '/')).map(([, id]) => ({ spec, id: id as string | undefined }));
-      return hits.length ? hits : [{ spec, id: undefined as string | undefined }];
+      // a lazy library no script or helper of the page imports by name: its component scripts on the page are what there is to preload
+      return hits.length ? hits : scripts.some((x) => x.of === spec) ? [] : [{ spec, id: undefined as string | undefined }];
     });
-    for (const x of lazyScriptsOf.get(rel) ?? []) if (x.lazy.some((s) => specs.includes(s))) ids.push({ spec: x.module, id: resolve(root, '.' + x.module) });
+    // (a linked library's script: the bundler has it by its real path)
+    for (const x of scripts) ids.push({ spec: x.module, id: realOf(resolve(root, '.' + x.module)) });
     for (const { spec, id } of ids) {
-      const c = id ? chunks.find((x) => x.type === 'chunk' && x.facadeModuleId === id) : undefined;
+      const c = id ? byFacade.get(id) : undefined;
       if (!c) { warnOnce(coded('SN520', `${rel} preloads ${spec} (data-sn-preload), but no module of the app imports it: there is nothing to preload`)); continue; }
       const todo = [c.fileName];
       while (todo.length) {
@@ -3186,7 +3205,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       c.code = c.code.replace(mark, (_, _q: string, raw: string) => {
         let id = raw;
         try { id = JSON.parse(`"${raw}"`) as string; } catch { /* as written */ }
-        const target = byFacade.get(id);
+        // (a linked library's script is named by its path under node_modules, and bundled by its real one)
+        const target = byFacade.get(id) ?? byFacade.get(realOf(id));
         if (!target) return 'null';
         const rel = posix.relative(posix.dirname(c.fileName), target);
         return JSON.stringify(rel.startsWith('.') ? rel : `./${rel}`);
@@ -3229,7 +3249,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   function lazySizes(rel: string, chunk: { fileName: string; code: string; imports: string[] } | undefined, statics: Set<string>, bundle: Record<string, unknown> | undefined): string {
     if (!lazyPkgs.length || !chunk || !bundle) return '';
     type C = { type?: string; code?: string; imports?: string[]; dynamicImports?: string[]; facadeModuleId?: string | null };
-    const own = new Set([chunk.fileName, ...statics]), scripts = new Set((lazyScriptsOf.get(rel) ?? []).map((x) => resolve(root, '.' + x.module)));
+    const own = new Set([chunk.fileName, ...statics]), scripts = new Map((lazyScriptsOf.get(rel) ?? []).flatMap((x) => { const f = resolve(root, '.' + x.module); return [[f, relOf(f)], [realOf(f), relOf(f)]] as Array<[string, string]>; }));
+    // (a linked library's script: bundled by its real path, named as the app has it)
     const out: string[] = [], counted = new Set<string>();
     // the packages first: a chunk both a package and a script load counts as the package's
     const found = new Map<string, { label: string; pkg: boolean }>();
@@ -3237,7 +3258,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       for (const d of (bundle[f] as C | undefined)?.dynamicImports ?? []) {
         const facade = (bundle[d] as C | undefined)?.facadeModuleId ?? '';
         if (isLazyModule(facade)) found.set(d, { label: lazyName(facade), pkg: true });
-        else if (scripts.has(facade)) found.set(d, { label: relOf(facade), pkg: false });
+        else if (scripts.has(facade)) found.set(d, { label: scripts.get(facade)!, pkg: false });
       }
     }
     for (const [d, { label }] of [...found].sort((a, b) => Number(b[1].pkg) - Number(a[1].pkg))) {

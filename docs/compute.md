@@ -69,8 +69,9 @@ The call first looks for its result in the page, by helper and by the key of its
 
 - A hit returns the result, the same object at every read, frozen at every depth as `memo()` freezes a result
   (change a copy). The early script paints with it, and the page module
-  takes over without writing anything new. The call does not load the lazy package. (Something else may: a script
-  of a component library in `lazy` is that package and loads it when its component first renders, [lazy.md](lazy.md#component-scripts).)
+  takes over without writing anything new. The call does not load the lazy package, and neither does a component
+  that only renders the result: a script of a component library in `lazy` loads what it imports, not the library's
+  helpers ([lazy.md](lazy.md#component-scripts)).
 - A miss (an empty or missing placeholder, a result for other arguments) goes on as without `compute`: the early
   script leaves what reads the let to the page module, which loads the package and computes the let.
 

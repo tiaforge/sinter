@@ -43,6 +43,14 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   from its props, as the contract asks, is not affected; one that measured the root or looked up from it finds nothing
   there.
 
+- A component script of a [component library in `lazy`](docs/lazy.md#component-scripts) no longer waits for the
+  library's entry module. It is still a chunk of its own, loaded when its component first renders, and it brings
+  what it imports; it waits for the library's entry only when it imports it by the package's name. With
+  `@tiaforge-ui/sinter-markdown` in `lazy` and `md.parse` in `compute`, a page whose tree the server wrote no longer
+  downloads the parser (20 kB gzip) after the first paint. A linked library's component scripts are now preloaded by
+  `data-sn-preload` of the library, and their loaders know their chunk for the [stale check](docs/lazy.md#a-stale-page). A library whose component script relied on the entry module
+  having run imports it.
+
 ### Fixed
 
 - A component with an [early renderer](docs/components.md#early-renderers) and a script that loads with a lazy

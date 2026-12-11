@@ -574,8 +574,8 @@ function element(cx: Compiler, el: P5Element, ctx: Ctx, index: number, prevIf: {
     const local = `$cm$${use.name.replace(/-/g, '_')}`;
     const exported = cx.componentFiles.get(use.name)!.exported;
     if (exported === null) report(cx, use.template, null, 'SN312', `the script of \`<${use.name}>\` (\`${script}\`) exports no class \`${pascalName(use.name)}\` and no default export`, 0, `\`export class ${pascalName(use.name)} extends ${pascalName(use.name)}Component { … }\``);
-    const lazy = cx.opts.lazyScript?.(script) ?? [];
-    cx.scripts.set(use.name, { module: script, local, name: exported ?? 'default', ...(lazy.length ? { lazy } : {}) });
+    const lz = cx.opts.lazyScript?.(script) ?? null;
+    cx.scripts.set(use.name, { module: script, local, name: exported ?? 'default', ...(lz ? { lazy: lz.lazy } : {}), ...(lz?.of ? { of: lz.of } : {}) });
     cx.features.add('components');
     const props = (scope.lets ?? []).filter((l) => l.prop);
 

@@ -296,8 +296,8 @@ sinter({ embed: true, lazy: ['@tiaforge-ui/sinter-markdown'], compute: ['md.pars
 
 The page gets one more placeholder, after its data placeholders, and the build writes `sinter-compute.mjs`, which
 the server layer runs once it has the article's data. With the result in the page, the early script paints the
-let with it and the page module takes it over; the parser leaves the early file, and the call parses nothing in the
-browser.
+let with it and the page module takes it over; the parser leaves the early file, the call parses nothing in the
+browser, and while the page has the result the parser is not downloaded at all.
 
 On RealWorld's article page, against the parser in the early file (the first row of [sinter-markdown's
 table](../packages/sinter-markdown/docs/markdown.md#three-places-one-function)): the page's early script went from

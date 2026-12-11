@@ -124,15 +124,20 @@ export class TaskRing extends TaskRingComponent {
   components that use chart.js download it once, and a page with one of them does not download the
   others' scripts. The build lists the package's chunk as a dependency of the script's, so both
   downloads start together.
-- `data-sn-preload="chart.js"` preloads the package and the page's component scripts that load with it.
+- `data-sn-preload="chart.js"` preloads the package and the page's component scripts that load with it
+  (for a component library in `lazy`: its component scripts on the page).
 - The build log names each lazy script and the import chain that made it lazy (`src/components/x.ts loads
   with chart.js, when its component first renders: src/components/x.ts → src/lib/chart.ts → chart.js`),
   so an innocent import that makes a component wait does not go unnoticed. A script that should run at
   once reaches the package only through `await import()`.
 - Custom elements (custom elements your app defines and imports) are your modules: they get the stubs.
-- A [component library](libraries.md) in `lazy` is the package: its component scripts load with it, when
-  their component first renders, whatever they import (`lazy: ['@tiavision/sinter-mail']`, and
-  `<mail-width>`'s script waits with the library's code).
+- A [component library](libraries.md) in `lazy` is the package: each of its component scripts is a chunk of
+  its own, loaded when its component first renders, whatever it imports (`lazy: ['@tiavision/sinter-mail']`,
+  and `<mail-width>`'s script is not in the page's bundle). The chunk brings the library's modules the
+  script imports by path. The script waits for the library's entry, or for another of its entry points, only
+  when it reaches that by the package's name (`import { parse } from '@acme/doc'`, in the script or in a
+  module it imports); a script that reaches none loads none, so a component that only renders a parsed tree
+  does not download the library's parser.
 
 ## Helpers that wait
 
