@@ -37,6 +37,8 @@ export default function lean(options = {}) {
         // sinter's swap (swap-run.js) finds the page's app through the core's `instance`: this runtime's adapter instead
         // and the feature modules it reuses (fields.js) its `STATE`
         if (id === './runtime/app.js' && importer && /[\\/]dist[\\/](swap-run|fields)\.js$/.test(importer)) return RT;
+        // and sinter's swap stub (pages with guards) runs this runtime's swap
+        if (id === './swap-run.js' && importer && /[\\/]dist[\\/]swap\.js$/.test(importer)) return OPT('swap-run.js');
         // a page's later module (what its closed dialogs need)
         if (id.startsWith(LATER)) return '\0' + id;
       },
@@ -99,7 +101,7 @@ export default function lean(options = {}) {
           shared = path.join(dir, rtChunk.fileName);
           // sinter's swap-run (what a swap does, past its stub): a classic script of its own, loaded on the first
           // navigation that swaps, as sinter's own build loads it then; the shared script's import of it loads it
-          const swapChunk = Object.values(bundle).find((c) => c.type == 'chunk' && /[\\/]dist[\\/]swap-run\.js$/.test(c.facadeModuleId ?? ''));
+          const swapChunk = Object.values(bundle).find((c) => c.type == 'chunk' && /[\\/]dist[\\/](lean[\\/])?swap-run\.js$/.test(c.facadeModuleId ?? ''));
           let lazy = null;
           if (swapChunk) {
             const b = await rolldown({ input: path.join(dir, swapChunk.fileName), logLevel: 'silent', transform: { define }, external: (id) => path.resolve(id) == shared });

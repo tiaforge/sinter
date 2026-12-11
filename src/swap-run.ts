@@ -299,7 +299,7 @@ export function heads(s: SwapState, doc: Document, base: URL): { ready: Promise<
  * `navigation: auto` whose `@media` conditions hold, as a load would. Where the rule cannot be read (Firefox,
  * which runs no transitions between documents either) or a sheet is another origin's: no.
  */
-function wanted(held: CSSStyleSheet[]): boolean {
+export function wanted(held: CSSStyleSheet[]): boolean {
   const walk = (rules: CSSRuleList): boolean => {
     for (const r of rules) {
       if ((r as { navigation?: string }).navigation === 'auto' && r.constructor.name == 'CSSViewTransitionRule') return true;
@@ -317,7 +317,7 @@ function wanted(held: CSSStyleSheet[]): boolean {
 }
 
 /** moves the kept element `o` to where `n` is, keeping what a move would reset (without `moveBefore`: scroll, focus, selection) */
-function keepAt(o: Element, n: Element) {
+export function keepAt(o: Element, n: Element) {
   const p = n.parentNode as Element & { moveBefore?: (a: Node, b: Node | null) => void };
   if (p.moveBefore && p.isConnected && o.isConnected) {
     p.moveBefore(o, n);
@@ -344,7 +344,7 @@ function keepAt(o: Element, n: Element) {
  * A lean page's classic script, run: it registers its mount (src/lean rt.ts `boot`). The app's modules in it run
  * again (each page's script carries its own copy): a custom element its first run defined is not defined twice
  */
-function classic(src: string, nonce?: string): Promise<void> {
+export function classic(src: string, nonce?: string): Promise<void> {
   const CE = customElements, define = CE.define;
   CE.define = function (this: CustomElementRegistry, n: string, ...a: unknown[]) { if (!CE.get(n)) (define as (...x: unknown[]) => void).call(CE, n, ...a); } as typeof define;
   return new Promise<void>((ok, bad) => {

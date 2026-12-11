@@ -31,8 +31,8 @@ function flush() {
   // what the swap waits on (a view transition's morph, swap-run.ts): after each flush
   if (!globalThis.__snNo_swap) for (const f of AF.slice()) f();
 }
-/** what runs after each flush (swap-run.ts's `app.afterFlush`) */
-const AF = [];
+/** what runs after each flush (swap-run.js's wait for a morph's element) */
+export const AF = [];
 
 function node(fn) {
   const n = { id: ids++, fn, deps: [], kids: [], ends: [], dead: false, d: globalThis.__snNo_dialog ? null : DL ?? owner?.d };
@@ -668,8 +668,6 @@ let DEFS_ALL = [];
 export const STATE = Symbol('sinter.state');
 /** what an island reads of the page (`instance(document).resource(name)`): its state and data */
 export const instance = () => ({
-  // (sinter's swap, swap-run.ts: the page shown, which it destroys; no early rows to hand over)
-  ...(!globalThis.__snNo_swap && { rbs: [], destroy: unmount }),
   resource(name) {
     const $ = PAGE;
     if (!$ || !(name in $.$meta)) throw Error(`no resource ${name}`);
@@ -1345,9 +1343,7 @@ export function boot(all, ts, run, kept) {
     DEFS_ALL = all;
     TS = ts;
     ROOT = scope(run, null);
-    // what sinter's swap reads of the page it mounted (swap-run.ts): its resources, the flushes, the environment
-    if (globalThis.__snNo_swap) return;
-    return { root: document, env: sys.appEnv(), afterFlush: AF, ir: { resources: all }, resource: (n) => ({ get meta() { return PAGE.$meta[n]; } }) };
+    return 1; // (mounted: swap-run.js)
   };
   // a swap loading this page's script (swap-run.ts): the page registers, and mounts when the swap commits
   const g = globalThis;
@@ -1362,7 +1358,7 @@ export function boot(all, ts, run, kept) {
  * the page shown goes (a swap brings in the next): its bindings, listeners, timers and loads end; what it left in
  * this module goes too. The DOM it rendered goes with its bindings; the swap replaces the rest
  */
-function unmount() {
+export function unmount() {
   if (ROOT) dispose(ROOT);
   ROOT = null;
   clear();

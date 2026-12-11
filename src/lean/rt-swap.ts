@@ -2,7 +2,7 @@
 // Swaps without sinter's navigation chain (swap.ts does the same through links.ts): a page without `sn-navigate`
 // guards has nothing else to ask about a navigation, so this listens to the Navigation API's `navigate` event itself
 // and decides as swap.ts's stub does: a link or a call to another page of the build's list swaps; anything else is
-// the browser's. What a swap does past this (fetch, plan, commit) is sinter's swap-run.js, loaded on the first one.
+// the browser's. What a swap does past this (fetch, plan, commit) is swap-run.js, loaded on the first one.
 // Pages with guards install sinter's stub instead (rt-app.js).
 import { onEnd } from './rt.js';
 import { state, pageAt, track, KEPT } from '../swap.js';
@@ -62,7 +62,7 @@ export function swaps(list) {
       setTimeout(() => (location.href == u.href ? location.reload() : go(u.href, i)));
       throw Error('sinter: loaded instead');
     };
-    const ready = () => (p ??= import('../swap-run.js').then((m) => m.prepare(s, i, c.signal)).catch(() => (c.signal.aborted ? null : false)));
+    const ready = () => (p ??= import('./swap-run.js').then((m) => m.prepare(s, i, c.signal)).catch(() => (c.signal.aborted ? null : false)));
     e.intercept({
       scroll: 'manual',
       // focus in a kept element stays there; else the browser resets it, as after a load
