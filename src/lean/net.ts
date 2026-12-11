@@ -10,8 +10,8 @@ export const config = { request: [], onError: null, confirm: null, fieldErrors: 
 
 export function configure(o) {
   Object.assign(config, o);
-  // sinter's retry module reads the session probe from sinter's configuration
-  if (!globalThis.__snNo_retry && o.sessionProbe !== undefined) sinterConfig.sessionProbe = o.sessionProbe;
+  // sinter's modules this runtime reuses (retry, fields) read sinter's configuration
+  if (!globalThis.__snNo_retry || !globalThis.__snNo_fields) Object.assign(sinterConfig, o);
 }
 export const $origins = (l) => { config.origins = [...new Set([...config.origins, ...l])]; };
 export const $apis = (l) => { config.apis = l; };

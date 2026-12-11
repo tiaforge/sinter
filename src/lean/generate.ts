@@ -141,7 +141,7 @@ export function generatePage(p, lz, paths) {
           if (a.concurrency != 'queue') o.push(`concurrency: ${J(a.concurrency)}`);
           if (a.ap) o.push(`ap: ${J(a.ap)}`);
           if (err) o.push(`err: ${J(err)}`);
-          if (a.debounce != null) no('action.debounce');
+          if (a.debounce != null) { o.push(`debounce: ${a.debounce}`); use.add('debounce'); }
           if (b.q != null) no('action with key filter');
           return `[${R('action')}, ${J(b.n)}, { ${o.join(', ')} }]`;
         }
@@ -254,6 +254,11 @@ export function generatePage(p, lz, paths) {
   });
   // the store's layers (rt-layers.js): optimistic changes, and the writes a load replays on its response
   if ((ir.actions ?? []).some((a) => a.optimistic != null) || ir.syncs?.length) { use.add('layers'); lines.push(`${M('rt-layers.js', 'layers')}();`); }
+  // server errors on a form's fields (rt-fields.js): sinter's fields module
+  const fielded = dropped.some((d) => /\/fields$/.test(d));
+  if (fielded) lines.push(`${M('rt-fields.js', 'fields')}();`);
+  // `data-sn-options` (rt-options.js): sinter's options module
+  if (dropped.some((d) => /\/options$/.test(d))) lines.push(`${M('rt-options.js', 'options')}();`);
   // the page-load cache and Back (rt-cache.js): sinter's `cache` feature, or its smaller `back`
   const cached = dropped.some((d) => /\/(cache|back)$/.test(d));
   if (cached) lines.push(`${M('rt-cache.js', 'cache')}();`);
@@ -340,7 +345,7 @@ export function generatePage(p, lz, paths) {
   const on = { refresh: has('refresh'), when: has('when'), call: has('call'), select: has('select'), then: has('then'), list: rs.some((r) => r.key || r.ls),
     order: has('order'), pager: has('paginate'), emb: has('data'), so: has('so'), each: has('each'),
     ver: !!versioned && rs.some((r) => !r.call && !r.each), typing: typed,
-    keys: use.has('keys'), debounce: use.has('debounce'), layers: use.has('layers'), dialog: use.has('dialog'), body: has('body'), cache: cached,
+    keys: use.has('keys'), debounce: use.has('debounce'), layers: use.has('layers'), dialog: use.has('dialog'), body: has('body'), cache: cached, fields: fielded,
     url: !!(hist || rs.some((r) => r.paginate?.model) || fns.some((f) => /\$url\b/.test(f))),
     now: fns.some((f) => /\$now\b/.test(f)), d: fns.some((f) => /\$d\(/.test(f)) };
   // a model's input type: text-like ones need none of the checkbox, select and number paths (an unknown one needs them all)

@@ -13,6 +13,8 @@ import * as sse from '../lean/rt-sse.js';
 import * as computed from '../lean/rt-computed.js';
 import * as layers from '../lean/rt-layers.js';
 import * as cache from '../lean/rt-cache.js';
+import * as fields from '../lean/rt-fields.js';
+import * as options from '../lean/rt-options.js';
 import { setEnv } from '../lean/env.js';
 import { compactIR } from '../ir.js';
 import { config, type Middleware } from '../runtime/config.js';
@@ -24,7 +26,7 @@ const PKG = '@tiaforge-ui/sinter';
 const MODULES: Record<string, unknown> = {
   'sn:rt': rt, 'sn:rt-pager.js': pager, 'sn:rt-nested.js': nested, 'sn:rt-form.js': form,
   'sn:rt-typing.js': typing, 'sn:rt-versions.js': versions, 'sn:rt-sse.js': sse, 'sn:rt-computed.js': computed,
-  'sn:rt-layers.js': layers, 'sn:rt-cache.js': cache,
+  'sn:rt-layers.js': layers, 'sn:rt-cache.js': cache, 'sn:rt-fields.js': fields, 'sn:rt-options.js': options,
 };
 
 /** a page that failed to mount leaves nothing behind */

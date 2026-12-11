@@ -348,7 +348,7 @@ export function on(el, S, type, f0, q, m = 0, ms) {
       e.preventDefault();
     }
     // (a debounced handler runs in the context of the event that caused it, as sinter's does)
-    if (!globalThis.__snNo_debounce && ms) { const u = cause(); sys.clearTimeout(t); t = sys.setTimeout(() => as(u, () => f(e)), ms, 'debounce'); } else f(e);
+    if (!globalThis.__snNo_debounce && ms) { const u = cause(); sys.clearTimeout(t); t = sys.setTimeout(() => el.isConnected && as(u, () => f(e)), ms, 'debounce'); } else f(e);
   });
 }
 
@@ -1024,7 +1024,7 @@ export function action(el, S, type, a) {
     // server errors on the form: sinter's fields module where the page loads it, else the nearest state's `$error`
     const own = a.call ? null : a.form ? el : el.form;
     if (own && a.err && '$error' in S[a.err]) own[STATE] ??= [a.err, S[a.err]];
-    const fs = null, holder = a.err && '$error' in S[a.err] ? S[a.err] : null;
+    const fs = !globalThis.__snNo_fields && X.fs?.sent(el, a), holder = a.err && '$error' in S[a.err] ? S[a.err] : null;
     if (holder) holder.$error = null;
     el.setAttribute('aria-busy', 'true');
     if (a.form && a.concurrency == 'block' && !st.off) {
@@ -1065,8 +1065,12 @@ export function action(el, S, type, a) {
   el.addEventListener(type, (e) => {
     // an action prevents only native defaults: a submit, a link, a form's button
     if (!(e instanceof CustomEvent) && (e.type == 'submit' || el.localName == 'a' || (e.type == 'click' && /^(button|input)$/.test(el.localName) && el.closest('form')))) e.preventDefault();
-    fire(e);
+    // `data-sn-debounce`: one run, that long after the last trigger, in the context of the event that caused it
+    if (!globalThis.__snNo_debounce && a.debounce) { const u = cause(); sys.clearTimeout(dt); dt = sys.setTimeout(() => as(u, () => fire(e)), a.debounce, 'debounce'); }
+    else fire(e);
   });
+  let dt;
+  if (!globalThis.__snNo_debounce && a.debounce) onEnd(() => sys.clearTimeout(dt));
 }
 
 /** a call's failure: SinterErrors as they are, anything else with status null (sinter's call.ts) */
