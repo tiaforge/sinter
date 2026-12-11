@@ -94,8 +94,8 @@ A second compiler back end turns each page's IR into plain DOM code. It matches 
 RealWorld and Caley and saves 11–23% of first-load JavaScript. Mount time does not change measurably, so a full
 migration is not worth it now. The code and its tools are in [bench/direct](../../../bench/direct/).
 
-The numbers below are for the latest build. It is still going through the full checks (the dialog check below is
-new); the git history of `bench/direct` has the earlier stages.
+The numbers below are for the current build, measured from the repository. The git history of `bench/direct` has
+the earlier stages.
 
 ### What it is
 
@@ -132,36 +132,37 @@ modules) replaces sinter's core on the page.
 | Check | Result |
 | --- | --- |
 | RealWorld e2e (official suite) | 140/140 |
-| Caley text, 7 pages | the same as stock (mail differs in demo timestamps; tasks in the tasks earlier checks left on the backend) |
+| Caley text, 7 pages | the same as stock, on fresh demo data for both backends |
 | Caley swaps and Backs | the same document, text and requests as stock at every step, no errors |
 | Caley early render | the same nodes removed during the load as stock: everything adopted |
-| Caley dialogs | every dialog opened: the same text, elements and field values as stock |
+| Caley dialogs | every dialog opened, after a load and after a swap: the same text, elements and field values as stock |
 | Caley history | a `then` after a click pushes, opening a mail pushes: the same history length as stock |
 | Caley server events | a task made in another tab reloads the open page's data, as stock |
-| Caley reconnect | backend restarted under an open page: the same requests as stock |
+| Caley reconnect | backend restarted under an open page: the same requests as stock, only timings differ |
 | Caley typing into search | first pause pushes, later typing replaces, Back clears it: as stock |
 
 ### Bytes (measured, first-load JS, gzip KB)
 
 Caley's numbers leave out the OpenPGP library both mail pages load (128.8 KB). The closed-dialog chunks (7–11 KB per
-Caley page) load later and are not counted.
+Caley page: 1.5–9.1 KB) load later and are not counted. The later chunk makes the bundler regroup shared chunks,
+which costs 0.5–0.8 KB of static imports a page; that is why tasks gains nothing from it.
 
 | Page | sinter as shipped | direct | direct vs sinter |
 | --- | --- | --- | --- |
-| RealWorld home | 36.3 | 27.9 | −23% |
-| RealWorld article | 58.6 | 52.1 | −11% |
-| RealWorld editor | 31.5 | 24.7 | −22% |
-| RealWorld login | 29.9 | 24.2 | −19% |
-| RealWorld profile | 35.4 | 27.3 | −23% |
-| RealWorld register | 29.9 | 24.2 | −19% |
-| RealWorld settings | 30.6 | 24.5 | −20% |
+| RealWorld home | 36.3 | 28.1 | −23% |
+| RealWorld article | 58.6 | 52.2 | −11% |
+| RealWorld editor | 31.5 | 24.9 | −21% |
+| RealWorld login | 29.9 | 24.3 | −19% |
+| RealWorld profile | 35.4 | 27.5 | −22% |
+| RealWorld register | 29.9 | 24.3 | −19% |
+| RealWorld settings | 30.6 | 24.7 | −19% |
 | Caley calendar | 93.9 | 72.8 | −22% |
 | Caley mail | 143.3 | 111.3 | −22% |
 | Caley mail view | 107.3 | 85.6 | −20% |
 | Caley tasks | 81.8 | 67.0 | −18% |
-| Caley contacts | 61.9 | 48.1 | −22% |
-| Caley search | 75.2 | 58.6 | −22% |
-| Caley settings | 80.7 | 66.7 | −17% |
+| Caley contacts | 61.9 | 48.2 | −22% |
+| Caley search | 75.2 | 58.7 | −22% |
+| Caley settings | 80.7 | 65.8 | −18% |
 
 What saved bytes, measured on Caley mail and calendar unless noted:
 
@@ -190,7 +191,8 @@ sinter's own modules that every page needs: links, the request layer, swap, toke
 ### Mount time on Caley (measured)
 
 4× CPU slowdown, a fresh browser context per load (cold cache), signed in to the demo backend, the two builds
-interleaved, 6 runs, medians. "Settled" is the time of the last DOM change within 5 s.
+interleaved, 6 runs, medians, measured before the closed-dialog chunk (a 4-run check after it: calendar 618 → 538,
+mail 718 → 793, mail view 233 → 223). "Settled" is the time of the last DOM change within 5 s.
 
 | Page | sinter, settled ms | direct, settled ms |
 | --- | --- | --- |
@@ -211,10 +213,17 @@ risk (40 → 90 ms in the earlier experiment) did not show up.
 - The server-event connection is not handed over across a swap (each page connects anew).
 - Not done: resources with `refresh`, `body` or `file:`; debounced or key-filtered actions; dev-build diagnostics.
   Neither app uses the first ones, and the build reports them.
+- Risks not covered by the checks:
+  - A dialog opened before its later chunk arrives is bound when the chunk arrives, so on a slow network it shows
+    unbound content briefly. If the chunk fails to load, that dialog stays unbound until the next open retries.
+  - The later chunk uses a virtual module and was tested only in builds, not on the dev server.
+  - An object frozen after the store first read it still throws.
+  - `$f.run` on an element that is not a form clicks it; sinter runs only its action.
+  - The dialog checks cover rendering on open, not typing or submitting inside a dialog.
 
 ### Bugs the latest checks found
 
-All fixed in the build under checks:
+All fixed:
 
 - Bindings inside a closed dialog failed when it first opened. No check opened a dialog until the dialog check was
   added.
