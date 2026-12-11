@@ -207,6 +207,12 @@ SN325 mail.html: the page bundle contains openpgp, which `sinter({ lazy })` load
 - **A module the page loads with `import()` is also imported statically by the page.** The split does
   nothing for that page (Vite warns about this; for pages, sinter makes it an error).
 
+A [component library](libraries.md) in `lazy` is source your app compiles, so its folder is not the test: what
+must stay out of a page's bundle is what the build loads by the library's name (its entry, an entry point such
+as `@acme/doc/parser`). Its other modules may be in the page, as your own are: a helper that reaches none of
+those, an [early renderer](components.md#early-renderers) and the builder it imports. The rule is the same
+for a library installed from npm and for one linked from a workspace.
+
 Each page's log line in the build shows what it defers next to what it ships:
 
 ```

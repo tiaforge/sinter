@@ -254,6 +254,80 @@ export class UiWords extends UiWordsComponent {
   });
 }, 120_000);
 
+// A library in `lazy` is source the app compiles wherever its folder is: linked into node_modules (a workspace, as
+// this repository's examples have theirs) or installed there (from npm). What is lazy of it is what the build loads by
+// its name; a plain helper, an early renderer and a component script are not "the package in the page".
+const installed = (lroot: string, more?: (lib: string) => void) => () => {
+  const lib = join(lroot, 'node_modules/@fixture/ui');
+  cpSync(UI, lib, { recursive: true });
+  more?.(lib);
+};
+
+test.skipIf(!chromium)('the library in `lazy`, installed or linked: a plain helper of it in the page is no SN325, and the log names the same parts', async () => {
+  const page = `<!doctype html><html><head><title>both</title></head><body>
+<div data-sn-state="{ items: [{ id: 1, label: 'root', children: [{ id: 2, label: 'leaf' }] }], s: 'one two three', who: 'Ada' }">
+  <p id="o" data-sn-text="ui.outline(items).join(', ')"></p>
+  <p id="w" data-sn-let="{ w: ui.words(s) }" data-sn-text="w ? w.length : 'waiting'"></p>
+  <ui-card data-sn-with="{ title: who }"><p>body</p></ui-card>
+</div></body></html>`;
+  const lines: string[] = [];
+  for (const how of ['linked', 'installed'] as const) {
+    const lroot = join(root, `lazy-${how}-app`);
+    await lazyLibrary(lroot, how === 'linked' ? () => symlinkSync(UI, join(lroot, 'node_modules/@fixture/ui'), 'dir') : installed(lroot), page, async ({ tab, entry, logged }) => {
+      // the plain helper runs with the page (below); the heavy package and the card's script are not in its module
+      expect(entry).not.toContain('FIXTURE_HEAVY_BODY');
+      expect(entry).not.toContain('dataset.ready');
+      await tab.waitForFunction(() => document.querySelector('#w')?.textContent === '3');
+      expect(await tab.textContent('#o')).toBe('root, leaf');
+      await tab.waitForSelector('.card[data-ready="Ada"]');
+      lines.push(/^sinter: index\.html: JavaScript .*?(; lazy: .*)$/m.exec(logged)?.[1] ?? '');
+    });
+  }
+  // what the page defers: the package the helper's module reaches, and the card's script by the path the app has it at
+  expect(lines[0]).toMatch(/^; lazy: @fixture\/heavy \d+\.\d kB gzip, node_modules\/@fixture\/ui\/sinter\/components\/ui-card\.ts \d+\.\d kB gzip$/);
+  // (the sizes differ by the paths the unminified chunks print)
+  const parts = (l: string) => l.replace(/ \d+\.\d kB gzip/g, '');
+  expect(parts(lines[1]!)).toBe(parts(lines[0]!));
+}, 120_000);
+
+test.skipIf(!chromium)('the library in `lazy`, installed: its early renderer in a page\'s early file is no SN325', async () => {
+  // sinter-markdown's `<md-view>` with `sinter({ compute })`: the early file has the renderer and its builder, which are
+  // modules of the lazy library and none of what its loaders import
+  const lroot = join(root, 'lazy-early-app');
+  await lazyLibrary(lroot, installed(lroot, (lib) => {
+    writeFileSync(join(lib, 'sinter/components/ui-early.html'), '<template data-sn-props="{ title: string }"><b class="early"></b></template>\n');
+    writeFileSync(join(lib, 'sinter/components/ui-early.ts'), `import { UiEarlyComponent } from './ui-early.html';
+export class UiEarly extends UiEarlyComponent {
+  connected() { if (!this.early) this.root.textContent = 'late'; }
+}
+`);
+    writeFileSync(join(lib, 'sinter/components/ui-early.early.ts'), `export default function (root: Element, props: { title: string }) { root.textContent = props.title + ', FIXTURE_EARLY'; }\n`);
+  }), `<!doctype html><html><head><title>early</title></head><body>
+<div data-sn-state="{ who: 'Ada' }"><ui-early data-sn-with="{ title: who }"></ui-early></div></body></html>`, async ({ tab, html, holds }) => {
+    const heads = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map((m) => m[1]!).filter((f) => holds(f, 'FIXTURE_EARLY'));
+    expect(heads.length).toBe(1);
+    expect(await tab.textContent('.early')).toBe('Ada, FIXTURE_EARLY');
+  });
+}, 120_000);
+
+test('the library in `lazy`, installed or linked: SN325 when the page\'s bundle contains what the build loads lazily of it, through a package that imports it', async () => {
+  for (const how of ['linked', 'installed'] as const) {
+    const lroot = join(root, `lazy-325-${how}-app`);
+    cpSync(resolve(__dirname, '../fixtures/ui-app'), lroot, { recursive: true });
+    mkdirSync(join(lroot, 'node_modules/@fixture'), { recursive: true });
+    if (how === 'linked') symlinkSync(UI, join(lroot, 'node_modules/@fixture/ui'), 'dir'); else installed(lroot)();
+    // a package that imports the library's entry, and an action that calls both: the library through its stubs
+    mkdirSync(join(lroot, 'node_modules/wrap'), { recursive: true });
+    writeFileSync(join(lroot, 'node_modules/wrap/package.json'), JSON.stringify({ name: 'wrap', type: 'module', main: 'index.js' }));
+    writeFileSync(join(lroot, 'node_modules/wrap/index.js'), "import { outline } from '@fixture/ui';\nexport const labels = (items) => outline(items);\n");
+    writeFileSync(join(lroot, 'src/sinter.helpers.ts'), 'export const shout = (s: string): string => s.toUpperCase();\n');
+    writeFileSync(join(lroot, 'src/sinter.actions.ts'), "import { initials } from '@fixture/ui';\nimport { labels } from 'wrap';\nexport async function go() { return (await initials('Ada Lovelace')) + labels([]).length; }\n");
+    writeFileSync(join(lroot, 'index.html'), '<!doctype html><html><head><title>x</title></head><body><button data-sn-call="go()">x</button></body></html>');
+    const err = await build({ root: lroot, logLevel: 'silent', plugins: [sinter({ libraries: ['@fixture/ui'], lazy: ['@fixture/ui'] })], resolve: { alias }, build: { outDir: join(lroot, 'dist'), emptyOutDir: true } }).then(() => null, (e: Error) => e.message);
+    expect(err, how).toContain('SN325 index.html: the page bundle contains @fixture/ui, which `sinter({ lazy })` loads lazily: index.html → src/sinter.actions.ts → node_modules/wrap/index.js → @fixture/ui');
+  }
+}, 120_000);
+
 test('dev: the library is left out of dependency pre-bundling, served through the link and watched', async () => {
   const server = await createServer({ root, logLevel: 'silent', plugins: plugins(), resolve: { alias }, server: { port: 0, hmr: false }, optimizeDeps: { noDiscovery: true } });
   try {

@@ -3077,9 +3077,27 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     return out;
   }
 
-  /** whether a module id is (in) a lazy package, as Rolldown resolved it */
-  const isLazyModule = (id: string) => lazyPkgs.some((p) => id.includes(`/node_modules/${p}/`));
-  const lazyName = (id: string) => lazyPkgs.find((p) => id.includes(`/node_modules/${p}/`)) ?? id;
+  /**
+   * The lazy package a module id is of, as Rolldown resolved it, or null. A package: any module in its folder. A
+   * component library in `lazy` is source the app compiles, linked or installed: what is lazy of it is what the build
+   * loads by the package's name (the modules its loaders import: its entry, `@acme/doc/parser`). Its other modules
+   * (a helper that reaches none of those, an early renderer, a component script) are not, wherever its folder is.
+   */
+  const lazyOfModule = (id: string): string | null => {
+    const libs = options.libraries?.length ? proj().libraries.filter((l) => lazyPackage(l.name, lazyPkgs)) : [];
+    const pkg = lazyPkgs.find((p) => !libs.some((l) => l.name === p) && id.includes(`/node_modules/${p}/`));
+    if (pkg || !libs.length) return pkg ?? null;
+    const file = id.replace(/^\0/, '').replace(/[?#].*$/, '');
+    const lib = isAbsolute(file) ? libraryOf(libs, file) : null;
+    if (!lib) return null;
+    const real = realOf(file);
+    for (const [spec, target] of lazyIds) if ((spec === lib.name || spec.startsWith(lib.name + '/')) && realOf(target.replace(/[?#].*$/, '')) === real) return lib.name;
+    return null;
+  };
+  const isLazyModule = (id: string) => lazyOfModule(id) !== null;
+  const lazyName = (id: string) => lazyOfModule(id) ?? id;
+  /** a module of the app's own source: not a package's, except a component library's, which the app compiles */
+  const appSource = (id: string) => !id.startsWith('\0') && !sinterFile(id) && (!id.includes('/node_modules/') || (!!options.libraries?.length && !!libraryOf(proj().libraries, id.replace(/[?#].*$/, ''))));
 
   /**
    * SN325 (builds): a page's static graph (what its bundle loads with it) contains a lazy package after
@@ -3113,7 +3131,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
           errors.push(`SN325 ${name(page)}: the page bundle contains ${pkg}, which \`sinter({ lazy })\` loads lazily: ${shown(chain(id))}. A package imports it: add that package to \`lazy\` too, or load it with \`import()\``);
           continue;
         }
-        if (id.startsWith('\0') || id.includes('/node_modules/') || sinterFile(id)) continue;
+        if (!appSource(id)) continue;
         const by = infoOf(id)?.dynamicImporters.find((d) => prev.has(d));
         if (by) errors.push(`SN325 ${name(page)}: ${name(id)} is loaded with \`import()\` by ${name(by)}, and imported statically by the page too (${shown(chain(id))}), so the split does nothing for it. Import it only with \`import()\`, or not lazily at all`);
       }
