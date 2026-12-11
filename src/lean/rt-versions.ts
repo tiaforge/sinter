@@ -11,7 +11,7 @@ export const versions = (snap) => {
     /** `{ same }` (what the unchanged load stored) or `{ v }` (the body) */
     async get(id, signal, quiet) {
       // (a background load: no retry policy, `refresh` tries again)
-      const r = await http().raw(id, { signal, ...(quiet && { retry: false }) });
+      const r = await http().raw(id, { signal, ...(!globalThis.__snNo_retry && quiet && { retry: false }) });
       got = r.ok || r.status == 304 ? r.headers.get('ETag') ?? r.headers.get('Last-Modified') : null;
       if (version && version.req == id && (r.status == 304 || got == version.v) && snap() == version.s) return { same: version.out };
       return { v: await readBody(r) };

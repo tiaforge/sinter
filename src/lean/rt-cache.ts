@@ -8,7 +8,7 @@ import * as sys from './env.js';
 //   page showed as it was left, at any age, and revalidates; one without `cache` is written as the page is left.
 import { X, pageNow, raw, onEnd } from './rt.js';
 import { keyOf, MAX_ENTRY, never, readEntry, writeEntry } from '../back.js';
-import { CACHE_PREFIX } from '../runtime/config.js';
+import { CACHE_PREFIX, removeKeys } from '../runtime/config.js';
 
 /** drops the older half of the cache entries; false when there was nothing to drop */
 function evict(s, keep) {
@@ -26,33 +26,38 @@ function evict(s, keep) {
   return true;
 }
 
-/** an entry: written, or (full) the older half of the others go and it is written once more */
+/** what sinter's entries read of the environment */
+const env = { session: sys.session, now: sys.now };
+
+/** an entry: written, or (full) the older half of the others go (without `cache`: all of them) and it is written once more */
 function write(d, url, items, total) {
-  const key = keyOf(d, url), text = writeEntry(sys, key, items, total), s = sys.session();
+  const key = keyOf(d, url), text = writeEntry(env, key, items, total), s = sys.session();
   if (!text) return;
   if (text.length > MAX_ENTRY) return void (globalThis.__snNo_env || console.warn(`sinter: resource \`${d.name}\`: ${Math.round(text.length / 1024)} KB of data is over the page-load cache limit of 256 KB per entry; not cached`));
-  if (evict(s, key)) try { s.setItem(key, text); } catch { evict(s, key); }
+  if (globalThis.__snNo_lcache) { removeKeys(s, CACHE_PREFIX); try { s.setItem(key, text); } catch { /* too large for the storage */ } }
+  else if (evict(s, key)) try { s.setItem(key, text); } catch { evict(s, key); }
 }
 
 /** what the server last confirmed of resource `n`: its data and total */
 const base = (n) => X.base?.(n) ?? [raw(pageNow().$r[n]), pageNow().$meta[n]?.total ?? null];
 
+/** `globalThis.__snNo_lcache`: no resource of the page has `cache` (sinter's smaller `back` module) */
 export function cache() {
   const back = sys.traversal(), tracked = new Map();
   X.c = {
     /** the entry of request `url`, or null */
     read(d, url) {
       // without `cache`: only coming back
-      if (d.cache == null && (!back || never(d))) return null;
-      const e = readEntry(sys, keyOf(d, url));
-      return e && !(!back && d.cache && sys.now() - e.t > d.cache) ? e : null;
+      if ((globalThis.__snNo_lcache || d.cache == null) && (!back || never(d))) return null;
+      const e = readEntry(env, keyOf(d, url));
+      return globalThis.__snNo_lcache || !e || back || !d.cache || sys.now() - e.t <= d.cache ? e : null;
     },
     /** loaded from `url`; `appended`: a page added to an `append` list, which would read as its first */
     loaded(d, url, appended) {
       if (never(d)) return;
-      const t = tracked.get(d.name) ?? { d, s: null };
+      const t = tracked.get(d.name) ?? { d };
       tracked.set(d.name, Object.assign(t, { url, appended, off: false }));
-      if (d.cache == null || appended) return;
+      if (globalThis.__snNo_lcache || d.cache == null || appended) return;
       const [items, total] = base(d.name);
       write(d, url, items, total);
       t.s = JSON.stringify([items, total]);
@@ -64,8 +69,8 @@ export function cache() {
   const flush = () => {
     for (const t of tracked.values()) {
       if (t.off || t.appended || t.d.paginate?.mode == 'append') continue;
-      const [items, total] = base(t.d.name), s = JSON.stringify([items, total]);
-      if (t.d.cache != null && s == t.s) continue;
+      const [items, total] = base(t.d.name), s = !globalThis.__snNo_lcache && t.d.cache != null && JSON.stringify([items, total]);
+      if (s && s == t.s) continue;
       write(t.d, t.url, items, total);
       t.s = s;
     }

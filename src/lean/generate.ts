@@ -345,7 +345,7 @@ export function generatePage(p, lz, paths) {
   const on = { refresh: has('refresh'), when: has('when'), call: has('call'), select: has('select'), then: has('then'), list: rs.some((r) => r.key || r.ls),
     order: has('order'), pager: has('paginate'), emb: has('data'), so: has('so'), each: has('each'),
     ver: !!versioned && rs.some((r) => !r.call && !r.each), typing: typed,
-    keys: use.has('keys'), debounce: use.has('debounce'), layers: use.has('layers'), dialog: use.has('dialog'), body: has('body'), cache: cached, fields: fielded,
+    keys: use.has('keys'), debounce: use.has('debounce'), layers: use.has('layers'), dialog: use.has('dialog'), body: has('body'), cache: cached, total: has('total'), lcache: dropped.some((d) => /\/cache$/.test(d)), fields: fielded,
     url: !!(hist || rs.some((r) => r.paginate?.model) || fns.some((f) => /\$url\b/.test(f))),
     now: fns.some((f) => /\$now\b/.test(f)), d: fns.some((f) => /\$d\(/.test(f)) };
   // a model's input type: text-like ones need none of the checkbox, select and number paths (an unknown one needs them all)

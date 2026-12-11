@@ -594,7 +594,7 @@ export function resources($, ver, pager) {
 
 function resource($, o, versions, pager) {
   // per page, the build drops what no resource of the page uses (`globalThis.__snNo_<feature>`, plugin.mjs `FLAGS`)
-  const { name, url, total } = o, when = !globalThis.__snNo_when && o.when, call = !globalThis.__snNo_call && o.call,
+  const { name, url } = o, total = !globalThis.__snNo_total && o.total, when = !globalThis.__snNo_when && o.when, call = !globalThis.__snNo_call && o.call,
     select = !globalThis.__snNo_select && o.select, then = !globalThis.__snNo_then && o.then, list = !globalThis.__snNo_list && o.list,
     order = !globalThis.__snNo_order && o.order, pg = !globalThis.__snNo_pager && o.paginate, data = globalThis.__snNo_emb ? null : o.data,
     so = !globalThis.__snNo_so && o.so, each = !globalThis.__snNo_each && o.each, body = !globalThis.__snNo_body && o.body,
@@ -682,7 +682,7 @@ function resource($, o, versions, pager) {
       let v;
       try {
         if (call) v = await call.run(args, { signal: ac.signal, request: (u, i) => http().send(u, { ...i, signal: ac.signal }), el: null });
-        else if (each) v = { [select ?? '']: (await Promise.all(JSON.parse(id).map((u) => http().send(u, { signal: ac.signal, ...(quiet && { retry: false }) })))).flatMap((b) => pick(b, select) ?? []) };
+        else if (each) v = { [select ?? '']: (await Promise.all(JSON.parse(id).map((u) => http().send(u, { signal: ac.signal, ...(!globalThis.__snNo_retry && quiet && { retry: false }) })))).flatMap((b) => pick(b, select) ?? []) };
         else if (body) v = await http().send(req.slice(0, req.indexOf('\u0000')), { method: 'POST', body: JSON.parse(req.slice(req.indexOf('\u0000') + 1)), signal: ac.signal });
         else if (ver) {
           // unchanged since the data shown (rt-versions.js): nothing stored, `then` runs with what that load stored
@@ -694,7 +694,7 @@ function resource($, o, versions, pager) {
           }
           v = r.v;
         }
-        else v = await http().send(req, { signal: ac.signal, ...(quiet && { retry: false }) });
+        else v = await http().send(req, { signal: ac.signal, ...(!globalThis.__snNo_retry && quiet && { retry: false }) });
         if (ac.signal.aborted) return;
         if (each && !select) v = v[''];
       } catch (e) {
