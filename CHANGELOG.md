@@ -56,9 +56,11 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 - A [component library in `lazy`](docs/lazy.md#the-checks) installed in `node_modules` (from npm, not linked from a
   workspace) failed the build with `SN325` as soon as one of its modules was in a page: with
   `@tiaforge-ui/sinter-markdown` in `lazy` and `md.parse` in `compute`, `<md-view>`'s early renderer in the early
-  file. `SN325` now tests what the build loads by the library's name, for an installed and a linked library alike,
-  and a linked library's lazy modules are recognised: they are an `SN325` in a page's bundle, and the page's log
-  line counts them (`; lazy: @tiaforge-ui/sinter-markdown 20.0 kB gzip`).
+  file. `SN325` now tests what an import by the library's name loads (its entry and its other entry points), for an
+  installed and a linked library alike. A linked library's entry points are recognised: they are an `SN325` in a
+  page's bundle, where they were let through, and the page's log line counts them
+  (`; lazy: @tiaforge-ui/sinter-markdown 20.0 kB gzip`). A linked library whose entry itself declares a helper that
+  pages call at once now fails with `SN325`, as an installed one did: declare the helper in a module of its own.
 - A component with an [early renderer](docs/components.md#early-renderers) and a script that loads with a lazy
   package kept its early-rendered content when its props changed before the script arrived. Its script now builds
   from the props it has.

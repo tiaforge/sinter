@@ -310,23 +310,52 @@ export class UiEarly extends UiEarlyComponent {
   });
 }, 120_000);
 
-test('the library in `lazy`, installed or linked: SN325 when the page\'s bundle contains what the build loads lazily of it, through a package that imports it', async () => {
-  for (const how of ['linked', 'installed'] as const) {
-    const lroot = join(root, `lazy-325-${how}-app`);
+test('the library in `lazy`, installed or linked: SN325 when another package brings one of its entry points into a page\'s bundle or early file', async () => {
+  // what an import of the library by its name loads must stay out of the page, whether or not the app loads it lazily
+  // somewhere (`stub`: an action that calls the library through its stubs, which gives it a loader)
+  const cases = [
+    { name: 'entry', wrap: "import { outline } from '@fixture/ui';\nexport const labels = (items) => outline(items);\n", stub: false, subpath: false, early: false },
+    { name: 'entry-stub', wrap: "import { outline } from '@fixture/ui';\nexport const labels = (items) => outline(items);\n", stub: true, subpath: false, early: false },
+    { name: 'subpath', wrap: "import { outline } from '@fixture/ui/outline';\nexport const labels = (items) => outline(items);\n", stub: false, subpath: true, early: false },
+    { name: 'early', wrap: "import { outline } from '@fixture/ui';\nexport const labels = (items) => outline(items);\n", stub: false, subpath: false, early: true },
+  ];
+  for (const how of ['linked', 'installed'] as const) for (const c of cases) {
+    // (an entry point of its own is written into the copy's package.json: the linked fixture has the entry alone)
+    if (c.subpath && how === 'linked') continue;
+    const lroot = join(root, `lazy-325-${how}-${c.name}-app`), at = `${how} ${c.name}`;
     cpSync(resolve(__dirname, '../fixtures/ui-app'), lroot, { recursive: true });
     mkdirSync(join(lroot, 'node_modules/@fixture'), { recursive: true });
-    if (how === 'linked') symlinkSync(UI, join(lroot, 'node_modules/@fixture/ui'), 'dir'); else installed(lroot)();
-    // a package that imports the library's entry, and an action that calls both: the library through its stubs
+    if (how === 'linked') symlinkSync(UI, join(lroot, 'node_modules/@fixture/ui'), 'dir');
+    else installed(lroot, (lib) => {
+      if (!c.subpath) return;
+      const pkg = JSON.parse(readFileSync(join(lib, 'package.json'), 'utf8')) as { exports: Record<string, string> };
+      pkg.exports['./outline'] = './sinter/outline.ts';
+      writeFileSync(join(lib, 'package.json'), JSON.stringify(pkg));
+    })();
     mkdirSync(join(lroot, 'node_modules/wrap'), { recursive: true });
     writeFileSync(join(lroot, 'node_modules/wrap/package.json'), JSON.stringify({ name: 'wrap', type: 'module', main: 'index.js' }));
-    writeFileSync(join(lroot, 'node_modules/wrap/index.js'), "import { outline } from '@fixture/ui';\nexport const labels = (items) => outline(items);\n");
+    writeFileSync(join(lroot, 'node_modules/wrap/index.js'), c.wrap);
     writeFileSync(join(lroot, 'src/sinter.helpers.ts'), 'export const shout = (s: string): string => s.toUpperCase();\n');
-    writeFileSync(join(lroot, 'src/sinter.actions.ts'), "import { initials } from '@fixture/ui';\nimport { labels } from 'wrap';\nexport async function go() { return (await initials('Ada Lovelace')) + labels([]).length; }\n");
+    writeFileSync(join(lroot, 'src/sinter.actions.ts'), c.early
+      ? 'export async function go() { return 1; }\n'
+      : `${c.stub ? "import { initials } from '@fixture/ui';\n" : ''}import { labels } from 'wrap';\nexport async function go() { return ${c.stub ? "(await initials('Ada Lovelace')) + " : ''}labels([]).length; }\n`);
+    if (c.early) writeFileSync(join(lroot, 'src/sinter.early.ts'), "import { labels } from 'wrap';\n(globalThis as { __n?: number }).__n = labels([]).length;\n");
     writeFileSync(join(lroot, 'index.html'), '<!doctype html><html><head><title>x</title></head><body><button data-sn-call="go()">x</button></body></html>');
     const err = await build({ root: lroot, logLevel: 'silent', plugins: [sinter({ libraries: ['@fixture/ui'], lazy: ['@fixture/ui'] })], resolve: { alias }, build: { outDir: join(lroot, 'dist'), emptyOutDir: true } }).then(() => null, (e: Error) => e.message);
-    expect(err, how).toContain('SN325 index.html: the page bundle contains @fixture/ui, which `sinter({ lazy })` loads lazily: index.html → src/sinter.actions.ts → node_modules/wrap/index.js → @fixture/ui');
+    if (c.early) expect(err, at).toContain('SN325 index.html: the early script contains @fixture/ui, which `sinter({ lazy })` loads lazily');
+    else expect(err, at).toContain('SN325 index.html: the page bundle contains @fixture/ui, which `sinter({ lazy })` loads lazily: index.html → src/sinter.actions.ts → node_modules/wrap/index.js → @fixture/ui. A package imports it');
   }
-}, 120_000);
+}, 240_000);
+
+test('the library in `lazy`: a helper the page calls that the library\'s entry itself declares is SN325, with what to do', async () => {
+  const lroot = join(root, 'lazy-325-own-app');
+  cpSync(resolve(__dirname, '../fixtures/ui-app'), lroot, { recursive: true });
+  mkdirSync(join(lroot, 'node_modules/@fixture'), { recursive: true });
+  installed(lroot, (lib) => writeFileSync(join(lib, 'sinter/index.ts'), readFileSync(join(lib, 'sinter/index.ts'), 'utf8') + '\nexport const hi = (s: string): string => `hi ${s}`;\n'))();
+  writeFileSync(join(lroot, 'index.html'), '<!doctype html><html><head><title>x</title></head><body><div data-sn-state="{ who: \'Ada\' }"><p data-sn-text="ui.hi(who)"></p><button data-sn-on-click="who = \'Bob\'">x</button></div></body></html>');
+  const err = await build({ root: lroot, logLevel: 'silent', plugins: [sinter({ libraries: ['@fixture/ui'], lazy: ['@fixture/ui'] })], resolve: { alias }, build: { outDir: join(lroot, 'dist'), emptyOutDir: true } }).then(() => null, (e: Error) => e.message);
+  expect(err).toContain('SN325 index.html: the page bundle contains @fixture/ui, which `sinter({ lazy })` loads lazily: index.html → @fixture/ui. index.html imports a module that is an entry point of @fixture/ui: a helper or a module the page needs at once belongs in a module of the library that is none');
+}, 60_000);
 
 test('dev: the library is left out of dependency pre-bundling, served through the link and watched', async () => {
   const server = await createServer({ root, logLevel: 'silent', plugins: plugins(), resolve: { alias }, server: { port: 0, hmr: false }, optimizeDeps: { noDiscovery: true } });
