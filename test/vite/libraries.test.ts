@@ -160,14 +160,14 @@ test.skipIf(!chromium)('the library itself in `lazy`, and a page that calls anot
 }, 120_000);
 
 /** a build of an app with the library in `lazy`, and a tab on it that records the script files it requests */
-async function lazyLibrary(lroot: string, lib: () => void, page: string, run: (x: { tab: import('playwright').Page; requested: () => string[]; holds: (file: string, text: string) => boolean; entry: string; logged: string }) => Promise<void>) {
+async function lazyLibrary(lroot: string, lib: () => void, page: string, run: (x: { tab: import('playwright').Page; requested: () => string[]; holds: (file: string, text: string) => boolean; entry: string; html: string; logged: string; warned: string }) => Promise<void>) {
   cpSync(resolve(__dirname, '../fixtures/ui-app'), lroot, { recursive: true });
   mkdirSync(join(lroot, 'node_modules/@fixture'), { recursive: true });
   lib();
   writeFileSync(join(lroot, 'index.html'), page);
   const lout = join(lroot, 'dist');
-  const logged: string[] = [];
-  const logger = { info: (m: string) => logged.push(m), warn: () => {}, warnOnce: () => {}, error: () => {}, clearScreen: () => {}, hasErrorLogged: () => false, hasWarned: false };
+  const logged: string[] = [], warned: string[] = [];
+  const logger = { info: (m: string) => logged.push(m), warn: (m: string) => warned.push(m), warnOnce: (m: string) => warned.push(m), error: () => {}, clearScreen: () => {}, hasErrorLogged: () => false, hasWarned: false };
   await build({ root: lroot, logLevel: 'silent', customLogger: logger as never, plugins: [sinter({ libraries: ['@fixture/ui'], lazy: ['@fixture/ui', '@fixture/heavy'] })], resolve: { alias }, build: { outDir: lout, emptyOutDir: true, minify: false } });
   const html = readFileSync(join(lout, 'index.html'), 'utf8');
   const entry = readFileSync(join(lout, html.match(/<script type="module"[^>]*src="([^"]+)"/)![1]!), 'utf8');
@@ -180,7 +180,7 @@ async function lazyLibrary(lroot: string, lib: () => void, page: string, run: (x
     tab.on('pageerror', (e) => errors.push(e.message));
     tab.on('request', (r) => { const f = new URL(r.url()).pathname; if (f.endsWith('.js')) files.push(f); });
     await tab.goto(server.resolvedUrls!.local[0]!);
-    await run({ tab, requested: () => [...files], holds: (f, text) => readFileSync(join(lout, f), 'utf8').includes(text), entry, logged: logged.join('\n') });
+    await run({ tab, requested: () => [...files], holds: (f, text) => readFileSync(join(lout, f), 'utf8').includes(text), entry, html, logged: logged.join('\n'), warned: warned.join('\n') });
     expect(errors).toEqual([]);
   } finally {
     await browser.close();
@@ -212,6 +212,23 @@ test.skipIf(!chromium)('the library in `lazy`: a component script is a chunk of 
     await tab.click('button');
     await tab.waitForFunction(() => document.querySelector('#w')?.textContent === '3');
     expect(requested().filter((f) => holds(f, 'FIXTURE_HEAVY_BODY')).length).toBe(1);
+  });
+}, 120_000);
+
+test.skipIf(!chromium)('the library in `lazy`, preloaded by a page: its component scripts on the page are preloaded, without a warning that nothing imports it', async () => {
+  // no script or helper of the page imports the library by name, so it has no chunk of its own to preload: the
+  // card's script is what there is. The library is linked, so the bundler has the script by its real path
+  const lroot = join(root, 'lazy-preload-app');
+  await lazyLibrary(lroot, () => symlinkSync(UI, join(lroot, 'node_modules/@fixture/ui'), 'dir'), `<!doctype html><html><head><title>card</title></head><body data-sn-preload="@fixture/ui">
+<div data-sn-state="{ who: 'Ada' }"><ui-card data-sn-with="{ title: who }"><p>body</p></ui-card></div></body></html>`, async ({ tab, holds, entry, html, logged, warned }) => {
+    expect(warned).not.toContain('SN520');
+    const preloads = [...html.matchAll(/<link rel="modulepreload"[^>]*href="([^"]+)"/g)].map((m) => m[1]!);
+    expect(preloads.filter((f) => holds(f, 'dataset.ready')).length).toBe(1);
+    // the page's loader knows the script's chunk (a failed load asks the server whether it is still there)
+    expect(entry).toMatch(/\$cm\$ui_card = later\(.*, \[\], "\.\/ui-card-[\w-]+\.js", import\.meta\.url\);/);
+    // and the page's log line counts it, by the path the app has it at
+    expect(logged).toMatch(/index\.html: JavaScript .*; lazy: node_modules\/@fixture\/ui\/sinter\/components\/ui-card\.ts \d+\.\d kB gzip/);
+    await tab.waitForSelector('.card[data-ready="Ada"]');
   });
 }, 120_000);
 

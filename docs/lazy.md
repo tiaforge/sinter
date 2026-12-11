@@ -135,8 +135,9 @@ export class TaskRing extends TaskRingComponent {
   its own, loaded when its component first renders, whatever it imports (`lazy: ['@tiavision/sinter-mail']`,
   and `<mail-width>`'s script is not in the page's bundle). The chunk brings the library's modules the
   script imports by path. The script waits for the library's entry, or for another of its entry points, only
-  when it imports that by the package's name (`import { parse } from '@acme/doc'`); a script that imports
-  none loads none, so a component that only renders a parsed tree does not download the library's parser.
+  when it reaches that by the package's name (`import { parse } from '@acme/doc'`, in the script or in a
+  module it imports); a script that reaches none loads none, so a component that only renders a parsed tree
+  does not download the library's parser.
 
 ## Helpers that wait
 

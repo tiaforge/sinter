@@ -3131,13 +3131,16 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     const files: string[] = [];
     // the packages, and the page's component scripts that load with them (a lazy library's scripts are that library's)
     // a package and the subpaths imported from it (`@tiaforge-ui/sinter-markdown` is `…/parser`), as `lazy` names them
+    const scripts = (lazyScriptsOf.get(rel) ?? []).filter((x) => x.lazy.some((s) => specs.includes(s)) || (x.of !== undefined && specs.includes(x.of)));
     const ids = specs.flatMap((spec) => {
       const hits = [...lazyIds].filter(([s]) => s === spec || s.startsWith(spec + '/')).map(([, id]) => ({ spec, id: id as string | undefined }));
-      return hits.length ? hits : [{ spec, id: undefined as string | undefined }];
+      // a lazy library no script or helper of the page imports by name: its component scripts on the page are what there is to preload
+      return hits.length ? hits : scripts.some((x) => x.of === spec) ? [] : [{ spec, id: undefined as string | undefined }];
     });
-    for (const x of lazyScriptsOf.get(rel) ?? []) if (x.lazy.some((s) => specs.includes(s)) || (x.of !== undefined && specs.includes(x.of))) ids.push({ spec: x.module, id: resolve(root, '.' + x.module) });
+    // (a linked library's script: the bundler has it by its real path)
+    for (const x of scripts) ids.push({ spec: x.module, id: realOf(resolve(root, '.' + x.module)) });
     for (const { spec, id } of ids) {
-      const c = id ? chunks.find((x) => x.type === 'chunk' && x.facadeModuleId === id) : undefined;
+      const c = id ? chunks.find((x) => x.type === 'chunk' && !!x.facadeModuleId && (x.facadeModuleId === id || realOf(x.facadeModuleId) === id)) : undefined;
       if (!c) { warnOnce(coded('SN520', `${rel} preloads ${spec} (data-sn-preload), but no module of the app imports it: there is nothing to preload`)); continue; }
       const todo = [c.fileName];
       while (todo.length) {
@@ -3194,7 +3197,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       c.code = c.code.replace(mark, (_, _q: string, raw: string) => {
         let id = raw;
         try { id = JSON.parse(`"${raw}"`) as string; } catch { /* as written */ }
-        const target = byFacade.get(id);
+        // (a linked library's script is named by its path under node_modules, and bundled by its real one)
+        const target = byFacade.get(id) ?? byFacade.get(realOf(id));
         if (!target) return 'null';
         const rel = posix.relative(posix.dirname(c.fileName), target);
         return JSON.stringify(rel.startsWith('.') ? rel : `./${rel}`);
@@ -3237,7 +3241,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   function lazySizes(rel: string, chunk: { fileName: string; code: string; imports: string[] } | undefined, statics: Set<string>, bundle: Record<string, unknown> | undefined): string {
     if (!lazyPkgs.length || !chunk || !bundle) return '';
     type C = { type?: string; code?: string; imports?: string[]; dynamicImports?: string[]; facadeModuleId?: string | null };
-    const own = new Set([chunk.fileName, ...statics]), scripts = new Set((lazyScriptsOf.get(rel) ?? []).map((x) => resolve(root, '.' + x.module)));
+    const own = new Set([chunk.fileName, ...statics]), scripts = new Map((lazyScriptsOf.get(rel) ?? []).flatMap((x) => { const f = resolve(root, '.' + x.module); return [[f, relOf(f)], [realOf(f), relOf(f)]] as Array<[string, string]>; }));
+    // (a linked library's script: bundled by its real path, named as the app has it)
     const out: string[] = [], counted = new Set<string>();
     // the packages first: a chunk both a package and a script load counts as the package's
     const found = new Map<string, { label: string; pkg: boolean }>();
@@ -3245,7 +3250,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       for (const d of (bundle[f] as C | undefined)?.dynamicImports ?? []) {
         const facade = (bundle[d] as C | undefined)?.facadeModuleId ?? '';
         if (isLazyModule(facade)) found.set(d, { label: lazyName(facade), pkg: true });
-        else if (scripts.has(facade)) found.set(d, { label: relOf(facade), pkg: false });
+        else if (scripts.has(facade)) found.set(d, { label: scripts.get(facade)!, pkg: false });
       }
     }
     for (const [d, { label }] of [...found].sort((a, b) => Number(b[1].pkg) - Number(a[1].pkg))) {
