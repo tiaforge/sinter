@@ -94,9 +94,12 @@ function generate(code, ast) {
   for (const n of runtimeNames) if (!RUNTIME_OK.has(n)) no('runtime:' + n);
   for (const k of ['cp']) if (ir[k] && (!Array.isArray(ir[k]) || ir[k].length)) no('ir.' + k);
 
-  const used = new Set(), rt = new Set(['page', 'parsed', 'boot']);
-  const F = (i) => { used.add(i); return 'f' + i; };
+  const rt = new Set(['page', 'parsed', 'boot']);
+  // an expression function's place in the generated code: a mark, replaced at the end by its source where it is used
+  // once (no name ships), by its name where it is used more than once
+  const F = (i) => `\u0001${i}\u0002`;
   const R = (name) => { rt.add(name); return name; };
+  const J = JSON.stringify;
   // the optional modules this page needs: file -> names it takes from it (an empty set: imported for its hooks)
   const opt = new Map();
   const M = (file, name) => { if (!opt.has(file)) opt.set(file, new Set()); if (name) opt.get(file).add(name); return name; };
@@ -105,8 +108,6 @@ function generate(code, ast) {
   for (const d of dropped) {
     { const f = d.replace(/^.*\/runtime\//, ''); if (f == 'versions') versioned = true; else if (!FEATURES_OK.has(f)) no('feature ' + f); }
   }
-  let v = 0;
-  const fresh = (p) => p + v++;
 
   // the nearest state of each node (its `$s<sid>`): an action's failure shows in that state's `$error`
   const near = (nodes, i, outer) => {
@@ -119,125 +120,126 @@ function generate(code, ast) {
   });
   anchors(ir.roots, null);
   ir.templates.forEach((t, id) => anchors(t.nodes, tplOuter[id] ?? null));
-  const DEFS = `DEFS`;
+  /** arguments without the trailing ones that say nothing (`0`) */
+  const trim = (a) => { while (a.length && a.at(-1) === '0') a.pop(); return a; };
 
-  /** the code of one binding of element (or anchor end) `el`, in scope `S`; `err` the state its actions report to */
-  function binding(b, el, S, err) {
-    const at = b.e ? `${R('sub')}(${S}, { $el: ${el} })` : S;
-    const val = () => `() => ${F(b.f)}(${at})`;
+  /** one binding as the runtime's table has it: `[binder, argument...]`; `err` the state its actions report to */
+  function binding(b, err) {
+    // an expression that reads its element (`$el`): the binder through `E`, which adds it to the scope
+    const w = (name, ...args) => `[${b.e ? R('E') + ', ' : ''}${R(name)}, ${args.join(', ')}]`;
     if (b.ms && b.k != 'on') no('debounced model');
     switch (b.k) {
-      case 'text': return `${R('text')}(${el}, ${val()});`;
-      case 'attr': return `${R('attr')}(${el}, ${JSON.stringify(b.n)}, ${val()});`;
-      case 'class': return `${R('cls')}(${el}, ${JSON.stringify(b.n)}, ${val()});`;
-      case 'show': return `${R('show')}(${el}, ${val()});`;
-      case 'prop': return `${R('prop')}(${el}, ${JSON.stringify(b.n)}, ${val()});`;
+      case 'text': return w('text', F(b.f));
+      case 'attr': return w('attr', J(b.n), F(b.f));
+      case 'class': return w('cls', J(b.n), F(b.f));
+      case 'show': return w('show', F(b.f));
+      case 'prop': return w('prop', J(b.n), F(b.f));
       case 'style':
-        if (b.g != null) return `${R('styles')}(${el}, ${JSON.stringify(ir.sg[b.g])}, ${val()});`;
-        return `${R('style')}(${el}, ${JSON.stringify(b.n)}, ${val()});`;
+        if (b.g != null) return w('styles', J(ir.sg[b.g]), F(b.f));
+        return w('style', J(b.n), F(b.f));
       case 'model':
-        return `${R('model')}(${el}, ${JSON.stringify(b.n)}, () => ${F(b.f)}(${S}), (v) => ${F(b.a)}(${S}, v)${b.p ? ', ' + JSON.stringify(b.p) : ''});`;
+        return `[${R('model')}, ${J(b.n)}, ${F(b.f)}, ${F(b.a)}${b.p ? ', ' + J(b.p) : ''}]`;
       case 'on': {
         if (b.x != null) {
-          const a = ir.actions[b.x], o = [`method: ${JSON.stringify(a.method)}`];
+          const a = ir.actions[b.x], o = [`method: ${J(a.method)}`];
           if (a.call) o.push(`call: { args: ${F(a.call.args)}, run: ${F(a.call.run)} }`);
           else if (a.u != null) o.push(`url: ${F(a.u)}`); else no('action without compiled url');
           for (const k of ['body', 'then', 'catch', 'optimistic', 'confirm', 'when']) if (a[k] != null) o.push(`${k}: ${F(a[k])}`);
           if (a.enc) o.push('enc: 1');
-          if (a.retry) o.push(`retry: ${JSON.stringify(a.retry)}`);
+          if (a.retry) o.push(`retry: ${J(a.retry)}`);
           if (a.form) o.push('form: 1');
-          o.push(`concurrency: ${JSON.stringify(a.concurrency)}`);
-          if (a.ap) o.push(`ap: ${JSON.stringify(a.ap)}`);
-          if (err) o.push(`err: ${JSON.stringify(err)}`);
+          o.push(`concurrency: ${J(a.concurrency)}`);
+          if (a.ap) o.push(`ap: ${J(a.ap)}`);
+          if (err) o.push(`err: ${J(err)}`);
           if (a.debounce != null) no('action.debounce');
           if (b.q != null) no('action with key filter');
-          return `${R('action')}(${el}, ${JSON.stringify(b.n)}, ${S}, { ${o.join(', ')} }, ${DEFS});`;
+          return `[${R('action')}, ${J(b.n)}, { ${o.join(', ')} }]`;
         }
-        const h = `(e) => ${F(b.f)}(${R('hs')}(${S}, ${el}, e))`;
-        const extra = b.q != null || b.ms ? `, ${JSON.stringify(b.q ?? null)}, ${b.m ?? 0}${b.ms ? ', ' + b.ms : ''}` : '';
-        return `${R('on')}(${el}, ${JSON.stringify(b.n)}, ${h}${extra});`;
+        const extra = b.q != null || b.ms ? `, ${J(b.q ?? null)}, ${b.m ?? 0}${b.ms ? ', ' + b.ms : ''}` : '';
+        return `[${R('on')}, ${J(b.n)}, ${F(b.f)}${extra}]`;
       }
-      case 'if':
-        return `${R('when')}(${el}, ${val()}, (pre) => t${b.x}(${S}, pre)${b.z != null ? `, (pre) => t${b.z}(${S}, pre)` : ''});`;
+      case 'if': {
+        const rest = `${b.x}${b.z != null ? ', ' + b.z : ''}`;
+        if (b.e) return `(el, S) => ${R('when')}(el, S, (S) => ${F(b.f)}(${R('sub')}(S, { $el: el })), ${rest})`;
+        return `[${R('when')}, ${F(b.f)}, ${rest}]`;
+      }
       case 'for': {
         const t = ir.templates[b.x];
-        const rs = (it, ix) => `${R('row')}(${S}, ${JSON.stringify(t.item)}, ${it}, ${ix}, ${JSON.stringify(t.index ?? null)}, ${JSON.stringify(t.ii ?? null)})`;
-        let key;
-        if (t.key != null) key = `(it, i) => ${F(t.key)}(${R('sub')}(${S}, { ${JSON.stringify(t.item)}: it${t.index ? `, ${JSON.stringify(t.index)}: i` : ''}${t.ii ? `, ${JSON.stringify(t.ii)}: i` : ''} }))`;
-        else if (t.keyFields?.length) key = `(it) => ${t.keyFields.map((k) => `it[${JSON.stringify(k)}]`).join(" + '|' + ")}`;
-        else key = `(it, i) => (it && typeof it == 'object' ? ${R('raw')}(it) : i)`;
-        return `${R('list')}(${el}, ${val()}, ${key}, (it, ix, pre) => t${b.x}(${rs('() => it()', '() => ix()')}, pre));`;
+        const key = t.key != null ? F(t.key) : t.keyFields?.length ? J(t.keyFields) : '0';
+        const rest = trim([String(b.x), key, J(t.item), t.index ? J(t.index) : '0', t.ii ? J(t.ii) : '0']).join(', ');
+        if (b.e) return `(el, S) => ${R('list')}(el, S, (S) => ${F(b.f)}(${R('sub')}(S, { $el: el })), ${rest})`;
+        return `[${R('list')}, ${F(b.f)}, ${rest}]`;
       }
       case 'cmp':
-        return `${R('component')}(${el}, ${val()}${err ? `, ${S}.${err}` : ''});`;
+        return w('component', F(b.f) + (err ? `, ${J(err)}` : ''));
       case 'imp':
-        return `${R('untrack')}(() => ${F(b.f)}(${at}));`;
+        return w('imp', F(b.f));
       default:
         no('binding:' + b.k);
-        return '';
+        return '0';
     }
   }
 
-  /** a node's bindings; in a closed dialog (`dl`), made when it first opens (refs at once) */
-  function bindings(nd, el, S, err) {
+  /** a node as the table has it: `[where, (1: an anchor,) its state, binding...]`; in a closed dialog (`dl`), the bindings are made when it first opens (refs at once) */
+  function node(nd, where, err) {
     const now = [], later = [];
-    for (const b of nd.b) (nd.dl && !b.r ? later : now).push(binding(b, el, S, err));
-    if (later.length) now.push(`${R('dlg')}(${el}, () => {\n    ${later.join('\n    ')}\n  });`);
-    return now;
+    if (nd.state != null) now.push(`[${R('st')}, ${nd.sid}, ${F(nd.state)}${nd.persist ? ', ' + J(nd.persist) : ''}]`);
+    for (const b of nd.b) (nd.dl && !b.r ? later : now).push(binding(b, err));
+    if (later.length) now.push(`[${R('dlg')}, [${later.join(', ')}]]`);
+    return `[${[where, ...(nd.tag == '#' ? ['1'] : []), ...now].join(', ')}]`;
   }
 
-  // templates: a function that clones one and binds its nodes in the scope it is given (its own, where it has state)
-  const tpl = [];
-  ir.templates.forEach((t, id) => {
-    const body = [`const f = pre ? { first: pre[0] } : ${R('T')}(${id}).cloneNode(true);`];
+  // templates: each its nodes (after a 1 where it has state: its scope is its own)
+  const tpl = ir.templates.map((t, id) => {
     if (t.w) no('svg template');
-    if (t.nodes.some((nd) => nd.state != null)) body.push(`S = ${R('sub')}(S, {});`);
-    // every node found before anything renders into the clone (a branch would move the paths after it)
-    t.nodes.forEach((nd, i) => body.push(`const n${i} = ${R('P')}(f, ${JSON.stringify(nd.path)}${nd.tag == '#' ? ', 1' : ''});`));
-    t.nodes.forEach((nd, i) => {
-      const el = 'n' + i;
-      if (nd.state != null) body.push(`S.$s${nd.sid} = ${R('state')}(${F(nd.state)}(S)${nd.persist ? ', ' + JSON.stringify(nd.persist) : ''});`);
-      body.push(...bindings(nd, el, 'S', near(t.nodes, i, tplOuter[id] ?? null)));
-    });
-    body.push('return f;');
-    tpl.push(`function t${id}(S, pre) {\n  ${body.join('\n  ')}\n}`);
+    const ns = t.nodes.map((nd, i) => node(nd, J(nd.path), near(t.nodes, i, tplOuter[id] ?? null)));
+    return `  [${[...(t.nodes.some((nd) => nd.state != null) ? ['1'] : []), ...ns].join(',\n    ')}],`;
   });
 
   // the page: state, resources, then the roots' bindings
-  if (ir.si) lines.push(`${R('signedIn')}($, ${JSON.stringify(ir.si)}${ir.si.f != null ? ', ' + F(ir.si.f) : ''});`);
-  for (const nd of ir.roots) if (nd.state != null) lines.push(`$.$s${nd.sid} = ${R('state')}(${F(nd.state)}($)${nd.persist ? ', ' + JSON.stringify(nd.persist) : ''});`);
-  if (ir.resources.length) lines.push(`${R('declare')}($, DEFS);`);
-  for (const r of ir.resources) {
-    const o = [];
-    if (r.u != null) o.push(`url: ${F(r.u)}`);
+  if (ir.si) lines.push(`${R('signedIn')}($, ${J(ir.si)}${ir.si.f != null ? ', ' + F(ir.si.f) : ''});`);
+  const states = ir.roots.filter((nd) => nd.state != null).map((nd) => `[${R('st')}, ${nd.sid}, ${F(nd.state)}${nd.persist ? ', ' + J(nd.persist) : ''}]`);
+  if (states.length) lines.push(`${R('roots')}($, [[-1, ${states.join(', ')}]]);`);
+  // the resources: what sinter's own modules read of a def (the IR's), and what this runtime loads them with
+  const defs = ir.resources.map((r) => {
+    const o = [`name: ${J(r.name)}`];
+    const put = (k, v) => o.push(`${k}: ${v}`);
+    if (r.sch) put('sch', J(r.sch));
+    if (r.u != null) put('url', F(r.u));
     else if (!r.call) no('resource without compiled src');
-    if (r.when != null) o.push(`when: ${F(r.when)}`);
-    if (r.call) o.push(`call: { args: ${F(r.call.args)}, run: ${F(r.call.run)} }`);
-    if (r.select) o.push(`select: ${JSON.stringify(r.select)}`);
-    if (r.then != null) o.push(`then: ${F(r.then)}`);
-    if (r.key || r.ls) o.push('list: 1');
-    if (r.key) o.push(`key: ${JSON.stringify(r.key)}`);
-    if (r.order) o.push(`order: ${JSON.stringify(r.order)}`);
-    if (r.total) o.push(`total: ${JSON.stringify(r.total)}`);
-    if (r.paginate) o.push(`paginate: ${JSON.stringify(r.paginate)}`, `pager: ${M('rt-pager.js', 'pager')}`);
-    if (versioned && !r.call && !r.each) o.push(`versions: ${M('rt-versions.js', 'versions')}`);
-    if (r.paginate?.cursor != null) o.push(`cursor: ${F(r.paginate.cursor)}`);
-    if (r.data != null) o.push(`data: ${r.data}`);
-    if (r.so) o.push('so: 1');
-    if (r.fed) o.push('fed: 1');
-    if (r.each) o.push(`each: { item: ${JSON.stringify(r.each.item)}, list: ${F(r.each.list)} }`);
+    if (r.when != null) put('when', F(r.when));
+    if (r.call) put('call', `{ args: ${F(r.call.args)}, run: ${F(r.call.run)} }`);
+    if (r.select) put('select', J(r.select));
+    if (r.then != null) put('then', F(r.then));
+    if (r.key || r.ls) put('list', 1);
+    if (r.key) put('key', J(r.key));
+    if (r.order) put('order', J(r.order));
+    if (r.total) put('total', J(r.total));
+    if (r.paginate) { put('paginate', J(r.paginate)); M('rt-pager.js', 'pager'); }
+    if (versioned && !r.call && !r.each) M('rt-versions.js', 'versions');
+    if (r.paginate?.cursor != null) put('cursor', F(r.paginate.cursor));
+    if (r.data != null) put('data', r.data);
+    if (r.so) put('so', 1);
+    if (r.fed) put('fed', 1);
+    if (r.cache != null) put('cache', J(r.cache));
+    if (r.each) put('each', `{ item: ${J(r.each.item)}, list: ${F(r.each.list)} }`);
     for (const k of ['refresh', 'body', 'fx']) if (r[k] != null) no('resource.' + k);
-    lines.push(`${R('resource')}($, ${JSON.stringify(r.name)}, { ${o.join(', ')} });`);
+    return `  { ${o.join(', ')} },`;
+  });
+  if (ir.resources.length) {
+    const a = trim([opt.get('rt-versions.js') ? 'versions' : '0', opt.get('rt-pager.js') ? 'pager' : '0']);
+    lines.push(`${R('resources')}($${a.map((x) => ', ' + x).join('')});`);
   }
+  const rootNodes = [];
   ir.roots.forEach((nd, i) => {
     if (!nd.b.length) return;
-    const el = fresh('e');
-    lines.push(`const ${el} = ${nd.tag == '#' ? R('A') : R('R')}(${nd.id});`);
-    lines.push(...bindings(nd, el, '$', near(ir.roots, i, null)));
+    // (a root's state is made before the resources, above)
+    rootNodes.push(node({ ...nd, state: null }, nd.id, near(ir.roots, i, null)));
   });
+  if (rootNodes.length) lines.push(`${R('roots')}($, [\n    ${rootNodes.join(',\n    ')},\n  ]);`);
   // streams
   for (const sy of ir.syncs ?? []) {
-    const evs = sy.events.map((e) => `{ ${[`name: ${JSON.stringify(e.name)}`, e.resource ? `resource: ${JSON.stringify(e.resource)}, op: ${JSON.stringify(e.op)}` : '', ...['value', 'when', 'then'].filter((k) => e[k] != null).map((k) => `${k}: ${F(e[k])}`)].filter(Boolean).join(', ')} }`);
+    const evs = sy.events.map((e) => `{ ${[`name: ${J(e.name)}`, e.resource ? `resource: ${J(e.resource)}, op: ${J(e.op)}` : '', ...['value', 'when', 'then'].filter((k) => e[k] != null).map((k) => `${k}: ${F(e[k])}`)].filter(Boolean).join(', ')} }`);
     lines.push(`${M('rt-sse.js', 'sync')}($, ${F(sy.u)}, [${evs.join(', ')}]${sy.heartbeat ? ', ' + sy.heartbeat : ''});`);
     // (`scope`: a root node's, which adds its state; every root's state is on `$` too, `$.$s<sid>`)
   }
@@ -246,24 +248,26 @@ function generate(code, ast) {
   const typed = fns.some((f) => /\$u\("[^"]*",[^;]*?,\s*[23]\)/.test(f));
   // nested lists: write-through into them, or a handler naming one (`comments>replies`)
   if ((ir.actions ?? []).some((a) => a.ap?.nt) || fns.some((f) => /\$f\.(merge|remove|upsert)\(\[[^\]]*>/.test(f))) M('rt-nested.js');
-  const pageLine = `const $ = page(${JSON.stringify(ir.path ?? [])}, ${JSON.stringify(ir.urlArrays ?? [])}, [${(ir.lm ?? []).map((i) => F(i)).join(', ')}], ${ir.urlReads ? JSON.stringify(ir.urlReads) : 'null'}${typed ? ', ' + M('rt-typing.js', 'typing') : ''});`;
-  const fnSrc = [...used].sort((a, b) => a - b).map((i) => `const f${i} = ${fns[i]};`);
+  const pageLine = `const $ = page(${J(ir.path ?? [])}, ${J(ir.urlArrays ?? [])}, [${(ir.lm ?? []).map((i) => F(i)).join(', ')}], ${ir.urlReads ? J(ir.urlReads) : 'null'}${typed ? ', ' + M('rt-typing.js', 'typing') : ''});`;
   const names = [...rt].sort();
   const runtimeImports = [...runtimeNames].filter((n) => RUNTIME_OK.has(n) && (n.startsWith('$') || n == 'date'));
-  const defs = ir.resources.map((r) => ({ name: r.name, ...(r.sch ? { sch: r.sch } : {}), ...(r.key ? { key: r.key } : {}), ...(r.order ? { order: r.order } : {}), ...(r.key || r.ls ? { list: 1 } : {}), ...(r.paginate ? { pg: 1 } : {}), ...(r.fed ? { fed: 1 } : {}),
-    // what sinter's cache and back modules read of a def (`keyOf`, `never`, the age, an appending pager)
-    ...(r.select ? { select: r.select } : {}), ...(r.total ? { total: r.total } : {}), ...(r.paginate ? { paginate: { mode: r.paginate.mode } } : {}),
-    ...(r.cache != null ? { cache: r.cache } : {}), ...(r.call ? { call: 1 } : {}), ...(r.each ? { each: 1 } : {}) }));
+  const body = [
+    `const DEFS = [\n${defs.join('\n')}\n];`,
+    `const TS = [\n${tpl.join('\n')}\n];`,
+    // the page mounts at `boot`: at once on a load, or when a swap brings it in (sinter's own contract, swap-run.ts)
+    `const $boot = () => boot(DEFS, TS, [${features.join(', ')}], () => {\n${[pageLine, ...lines].map((l) => '  ' + l).join('\n')}\n});`,
+  ].join('\n');
+  // the expression functions: one used once goes where it is used, the others keep a name
+  const uses = new Map();
+  for (const m of body.matchAll(/\u0001(\d+)\u0002/g)) uses.set(+m[1], (uses.get(+m[1]) ?? 0) + 1);
+  const fnSrc = [...uses].filter(([, n]) => n > 1).map(([i]) => i).sort((a, b) => a - b).map((i) => `const f${i} = ${fns[i]};`);
   const out = [
     ...imports,
-    `import { ${[...new Set([...names, ...runtimeImports])].join(', ')} } from ${JSON.stringify(RT)};`,
-    ...[...opt].map(([f, n]) => (n.size ? `import { ${[...n].join(', ')} } from ${JSON.stringify(OPT(f))};` : `import ${JSON.stringify(OPT(f))};`)),
+    `import { ${[...new Set([...names, ...runtimeImports])].join(', ')} } from ${J(RT)};`,
+    ...[...opt].map(([f, n]) => (n.size ? `import { ${[...n].join(', ')} } from ${J(OPT(f))};` : `import ${J(OPT(f))};`)),
     ...other,
     ...fnSrc,
-    `const DEFS = ${JSON.stringify(defs)};`,
-    ...tpl,
-    // the page mounts at `boot`: at once on a load, or when a swap brings it in (sinter's own contract, swap-run.ts)
-    `const $boot = () => boot(DEFS, [${features.join(', ')}], () => {\n${[pageLine, ...lines].map((l) => '  ' + l).join('\n')}\n});`,
+    body.replace(/\u0001(\d+)\u0002/g, (_, i) => (uses.get(+i) > 1 ? 'f' + i : fns[+i])),
     `(globalThis[Symbol.for('sinter.pages')] ??= {})[import.meta.url] = { boot: $boot, kept: ${kept} };`,
     `if (!globalThis[Symbol.for('sinter.swapping')]) { await parsed(); $boot(); }`,
   ].join('\n');

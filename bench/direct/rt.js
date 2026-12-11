@@ -199,13 +199,36 @@ export function P(f, path, anchor) {
 }
 
 const tpls = [];
+/** the page's templates: each its nodes `[path, (1: an anchor,) binding...]`, after a leading 1 where it has state of its own */
+let TS = [];
+/** a node's bindings: `[binder, argument...]` each, or a function of the node and the scope */
+const bind = (el, S, n, i = n[1] === 1 ? 2 : 1) => {
+  for (; i < n.length; i++) { const b = n[i]; typeof b == 'function' ? b(el, S) : b[0](el, S, b[1], b[2], b[3], b[4], b[5], b[6]); }
+};
+/** template `id` of `ts` rendered in scope `S` (its own, where it has state): a clone, or the early nodes `pre`, bound */
+function tp(ts, id, S, pre) {
+  const t = ts[id], f = pre ? { first: pre[0] } : T(id).cloneNode(true), k = t[0] === 1 ? 1 : 0, els = [];
+  if (k) S = sub(S, {});
+  // every node found before anything renders into the clone (a branch would move the paths after it)
+  for (let i = k; i < t.length; i++) els.push(P(f, t[i][0], t[i][1] === 1));
+  for (let i = k; i < t.length; i++) bind(els[i - k], S, t[i]);
+  return f;
+}
+/** the page's roots `[data-sn id, (1: an anchor,) binding...]`, bound in the page scope */
+export const roots = ($, ns) => { for (const n of ns) bind(n[1] === 1 ? A(n[0]) : R(n[0]), $, n); };
+/** binding: the node's state `$s<sid>` */
+export const st = (el, S, sid, f, key) => { S['$s' + sid] = state(f(S), key); };
+/** binding: an import the page runs */
+export const imp = (el, S, f) => untrack(() => f(S));
+/** a binding whose expression reads its element (`$el`) */
+export const E = (el, S, b, ...a) => b(el, sub(S, { $el: el }), ...a);
 /** a head template's content */
 export const T = (id) => (tpls[id] ??= document.getElementById('sn-t-' + id).content);
 
 // ---- bindings
 
 const str = (v) => (v == null || v === false ? '' : String(v));
-export const text = (el, f) => {
+export const text = (el, S, f) => {
   // `<template data-sn-text>`: a text node after it
   // (the early script's text there, else in place of the empty comment that holds its place)
   if (el.localName == 'template') {
@@ -214,29 +237,30 @@ export const text = (el, f) => {
     else { const t = new Text(); n?.nodeType == 8 && !n.data ? n.replaceWith(t) : el.after(t); el = t; }
   }
   // a value the server already rendered is not written again (no mutation, no style or layout work)
-  return effect(() => { const v = str(f()); if (el.nodeType == 3) { if (el.data !== v) el.data = v; } else if (el.textContent !== v) el.textContent = v; });
+  return effect(() => { const v = str(f(S)); if (el.nodeType == 3) { if (el.data !== v) el.data = v; } else if (el.textContent !== v) el.textContent = v; });
 };
-export const attr = (el, name, f) => effect(() => {
-  const v = f();
+export const attr = (el, S, name, f) => effect(() => {
+  const v = f(S);
   if (v == null || v === false) el.removeAttribute(name);
   else { const s = v === true ? '' : String(v); if (el.getAttribute(name) !== s) el.setAttribute(name, s); }
 });
-export const cls = (el, c, f) => effect(() => { const on = !!f(); if (el.classList.contains(c) != on) el.classList.toggle(c, on); });
-export const show = (el, f) => effect(() => { const h = !f(); if (el.hidden != h) el.hidden = h; });
-export const prop = (el, name, f) => effect(() => { const v = f(); if (el[name] !== v) el[name] = v; });
+export const cls = (el, S, c, f) => effect(() => { const on = !!f(S); if (el.classList.contains(c) != on) el.classList.toggle(c, on); });
+export const show = (el, S, f) => effect(() => { const h = !f(S); if (el.hidden != h) el.hidden = h; });
+export const prop = (el, S, name, f) => effect(() => { const v = f(S); if (el[name] !== v) el[name] = v; });
 const setStyle = (el, n, v) => {
   if (v == null || v === false) { if (el.style.getPropertyValue(n) !== '') el.style.removeProperty(n); }
   else if (el.style.getPropertyValue(n) !== String(v)) el.style.setProperty(n, v);
 };
 /** a group of style properties: `f()` gives their values in the order of `names` */
-export const styles = (el, names, f) => effect(() => {
-  const v = f() ?? [];
+export const styles = (el, S, names, f) => effect(() => {
+  const v = f(S) ?? [];
   names.forEach((n, i) => setStyle(el, n, v[i]));
 });
-export const style = (el, name, f) => effect(() => setStyle(el, name, f()));
+export const style = (el, S, name, f) => effect(() => setStyle(el, name, f(S)));
 
 /** a two-way field: `get` its value, `set(v)` on input; `key` keeps it in localStorage */
-export function model(el, kind, get, set, key) {
+export function model(el, S, kind, get0, set0, key) {
+  const get = () => get0(S), set = (v) => set0(S, v);
   const check = el.type == 'checkbox' || el.type == 'radio';
   if (key) {
     const v = load(key);
@@ -260,8 +284,9 @@ export function model(el, kind, get, set, key) {
 }
 
 /** a handler: `f(event)`; `q`/`m` a key filter (sinter's rules, simplified), `ms` a debounce */
-export function on(el, type, f, q, m = 0, ms) {
+export function on(el, S, type, f0, q, m = 0, ms) {
   let t;
+  const f = (e) => f0(hs(S, el, e));
   el.addEventListener(type, (e) => {
     if (q != null) {
       if (e.isComposing || e.key.toLowerCase() != q.toLowerCase() && !(q.length == 1 && e.key == q)) return;
@@ -295,20 +320,20 @@ const early = (at, k) => { const st = at.$s, e = st?.[k]; if (e) delete st[k]; r
  * `if`: branch `a` while `cond` holds, else `b` (either may be absent); each renders a clone of its template. The
  * branch the early script rendered is taken over when it is the one to show (bound in place, not rendered again)
  */
-export function when(at, cond, a, b) {
-  const parent = owner;
+export function when(at, S, cond, a, b) {
+  const parent = owner, ts = TS;
   let on, first = null, last = null, s = null, pre = early(at, EARLY), fresh = true;
   effect(() => {
-    const v = !!cond();
+    const v = !!cond(S);
     if (v === on) return;
     on = v;
     untrack(() => {
       if (s) { dispose(s); drop(range(first, last)); first = last = s = null; }
-      const r = v ? a : b, take = fresh && pre && r && pre.br == (v ? 1 : 2) ? pre.nodes : null;
+      const r = v ? a : b, take = fresh && pre && r != null && pre.br == (v ? 1 : 2) ? pre.nodes : null;
       if (fresh && !take && at.$s) cut(at);
       fresh = false;
-      if (r) s = scope(() => {
-        const f = r(take);
+      if (r != null) s = scope(() => {
+        const f = tp(ts, r, S, take);
         [first, last] = ends(f, take);
         if (!take) at.before(f);
       }, parent);
@@ -322,11 +347,16 @@ export function when(at, cond, a, b) {
  * functions it is given; rows are kept, updated, moved and removed by `key(item, index)`. The rows the early script
  * rendered are taken over when there are as many as items (sinter's rule), else removed
  */
-export function list(at, items, key, render) {
-  const parent = owner;
+export function list(at, S, items, x, k, item, index, ii) {
+  const parent = owner, ts = TS;
+  // a row's key: the template's key expression, its key fields, else the item itself (an object) or its index
+  const key = typeof k == 'function' ? (it, i) => k(sub(S, { [item]: it, ...(index && { [index]: i }), ...(ii && { [ii]: i }) }))
+    : k ? (it) => k.reduce((a, f, i) => (i ? a + '|' + it[f] : it[f]), 0)
+      : (it, i) => (it && typeof it == 'object' ? raw(it) : i);
+  const render = (it, ix, pre) => tp(ts, x, row(S, item, it, ix, index, ii), pre);
   let rows = new Map(), pre = early(at, EARLY_ROWS), fresh = true;
   effect(() => {
-    const all = items() ?? [];
+    const all = items(S) ?? [];
     const n = all.length;
     untrack(() => {
       const take = fresh && pre && pre.rows.length == n ? pre.rows : null;
@@ -451,7 +481,8 @@ function adapter(all) {
     root: document, env: env(), ext: {}, rbs: [], afterFlush: [],
     /** the core marks what a feature module changed; here the store's writes are seen as they happen */
     mark() {},
-    ir: { resources: all.map((d) => ({ name: d.name })) },
+    /** the resources' defs, as sinter's IR has them (its prefetch, swap and token modules read them) */
+    ir: { resources: all },
     resource(name) {
       const $ = PAGE;
       if (!$ || !(name in $.$meta)) throw Error(`no resource ${name}`);
@@ -509,22 +540,28 @@ export const keyOf = (d, x) => (d?.key ? d.key.map((k) => x?.[k]).join('\u0000')
  * Embedded data (`data`) is used at mount instead of a request
  */
 /** every resource's `$r` and `$meta` entries, before any of them runs (one's `when` may read another's state) */
-export function declare($, all) {
+function declare($, all) {
   for (const d of all) {
-    $.$meta[d.name] = { loading: false, error: null, loadedAt: null, ...(d.pg ? { page: 1, pages: null, total: null, from: null, to: null, hasNext: false, hasPrev: false } : {}), ...(d.fed ? { live: null } : {}) };
+    $.$meta[d.name] = { loading: false, error: null, loadedAt: null, ...(d.paginate ? { page: 1, pages: null, total: null, from: null, to: null, hasNext: false, hasPrev: false } : {}), ...(d.fed ? { live: null } : {}) };
     $.$r[d.name] = d.list ? [] : null;
   }
 }
 
-export function resource($, name, o) {
-  const { url, when, call, select, then, list, order, total, paginate: pg, data, so, each, fed } = o;
+/** the page's resources, in the order of their defs; `ver` and `pager`: rt-versions.js and rt-pager.js, where the page needs them */
+export function resources($, ver, pager) {
+  declare($, DEFS_ALL);
+  for (const d of DEFS_ALL) resource($, d, ver, pager);
+}
+
+function resource($, o, versions, pager) {
+  const { name, url, when, call, select, then, list, order, total, paginate: pg, data, so, each } = o;
   defs[name] = o;
   const meta = $.$meta[name], home = owner;
   let lag = null;
   onEnd(() => clearTimeout(lag));
-  const ver = call || each ? null : o.versions?.(() => JSON.stringify(raw($.$r[name])));
+  const ver = call || each || !versions ? null : versions(() => JSON.stringify(raw($.$r[name])));
   // the resource as sinter's cache and back modules see it (`ext.cache`): its IR def, what it holds, its changes
-  const def = DEFS_ALL.find((d) => d.name == name) ?? { name };
+  const def = o;
   const res = {
     base: () => ({ items: raw($.$r[name]), total: meta.total ?? null }),
     /** `fn` after each change of the data, at any depth (the page's effects end it) */
@@ -539,7 +576,7 @@ export function resource($, name, o) {
   const store = (v, body, page, dir, picked, req) => {
     if (!picked) v = pick(v, select);
     $.$r[name] = list ? sorted(Array.isArray(v) ? v : [], order) : v ?? null;
-    if (pg) ends = o.pager.received(meta, v, body, page, dir, pg, total, picked);
+    if (pg) ends = pager.received(meta, v, body, page, dir, pg, total, picked);
     meta.error = null;
     // what the previous page prefetched (`picked`): shown, not loaded (`loadedAt` stays null, as in sinter: a guard
     // such as `$meta.user.loadedAt && !user` must not act on it); the request follows
@@ -603,11 +640,11 @@ export function resource($, name, o) {
     if (call) return JSON.stringify(call.args($));
     if (each) return JSON.stringify((each.list($) ?? []).map((it) => url(sub($, { [each.item]: it }))));
     let u = url($);
-    if (pg) u = o.pager.request(u, pg, page, q);
+    if (pg) u = pager.request(u, pg, page, q);
     return u;
   };
   effect(() => {
-    const page = pg?.model ? o.pager.toPage($.$url[pg.model]) : 1;
+    const page = pg?.model ? pager.toPage($.$url[pg.model]) : 1;
     const id = ident(page, null);
     if (id === last) return;
     last = id;
@@ -638,7 +675,7 @@ export function resource($, name, o) {
     /** `quiet`: in the background, `loading` unchanged */
     load: (quiet) => last != null && load(last, call && JSON.parse(last), meta.page ?? 1, undefined, quiet),
     /** `page(name, target)`: a page number, or first, prev, next, last (rt-pager.js) */
-    page: (target) => pg && o.pager.turn(target, { $, o, meta, pg, ends, ident, go: (id, n, dir) => { last = id; load(id, null, n, dir); } }),
+    page: (target) => pg && pager.turn(target, { $, o, meta, pg, ends, ident, go: (id, n, dir) => { last = id; load(id, null, n, dir); } }),
   };
 }
 
@@ -822,7 +859,8 @@ function writeThrough($, a, url, body, result, all) {
  * an action on an element: `url` (or `call`), `body` and the handlers are the page's functions, `err` the state
  * whose `$error` shows its failure (else `sn-error` from the element, which a handler reads as `$error`)
  */
-export function action(el, type, S, a, all) {
+export function action(el, S, type, a) {
+  const all = DEFS_ALL;
   // sinter's trigger/fire/send (runtime/app.ts): one run at a time per element; `block` drops a trigger while it
   // runs, `latest` keeps only the newest waiting one, otherwise they queue
   const app = APP, st = { n: 0, q: [], w: null, r: null, off: null }, gone = () => APP !== app;
@@ -930,7 +968,8 @@ const opened = (d) => {
 if (typeof document != 'undefined') document.addEventListener('toggle', (e) => e.target.localName == 'dialog' && e.target.open && opened(e.target), true);
 
 /** the bindings `fn` creates for `el`, made now, or (`el` in a closed dialog) when that dialog first opens */
-export function dlg(el, fn) {
+export function dlg(el, S, ...bs) {
+  const fn = () => bind(el, S, bs, 0);
   const d = (el.nodeType == 1 ? el : el.parentElement)?.closest('dialog');
   if (!d || d.open) return fn();
   const parent = owner;
@@ -948,7 +987,7 @@ export const listen = (t, type, f, o) => { t.addEventListener(type, f, o); onEnd
  * mounts the page: `run` creates its scope, resources and bindings in the page's root scope (what `destroy` ends);
  * `features` (the swap) install on its app adapter. What the previous page left in this module goes first
  */
-export function boot(all, features, run) {
+export function boot(all, ts, features, run) {
   DEFS_ALL = all;
   APP?.destroy();
   found = null;
@@ -960,6 +999,7 @@ export function boot(all, features, run) {
   hears.clear();
   waiting.clear();
   // the features first (sinter's order): the page's first loads read what they set up (prefetched data)
+  TS = ts;
   const a = (APP = adapter(all));
   for (const f of features) f.install(a);
   a.s = scope(run, null);
@@ -1129,10 +1169,11 @@ const refs = (st) => refsOf.get(st) ?? (refsOf.set(st, {}), refsOf.get(st));
  * `cmp`: `f()` gives `[class, props, state keys]`: the script's object for the root `el`, with its state `st`; it
  * hears `connected`, `propsChanged`, `disconnected`. A ref gives `[the root's state, name]`: `el` is that ref
  */
-export function component(el, f, st) {
+export function component(el, S, f, err) {
   let o, p;
+  const st = err ? S[err] : undefined;
   effect(() => {
-    const v = f();
+    const v = f(S);
     if (v.length < 3 || !v[2]) return void (refs(raw(v[0]))[v[1]] = el);
     const [C, props] = v;
     if (!o) {
