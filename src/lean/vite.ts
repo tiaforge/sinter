@@ -1,0 +1,127 @@
+// @ts-nocheck -- ported from bench/lean/plugin.mjs (docs/proposals/redesign-notes/lean-direct.md); typed in a later pass
+// Lean back end (gate 0 prototype), forked from bench/direct/plugin.mjs. Differences: sinter's own modules (swap,
+// prefetch, cache, fields, transition) are not installed (platform navigation); a root lists the templates it renders,
+// so it binds as soon as the parser has passed it and them; after the build each page's modules become one classic
+// script, put in the head before the stylesheets (`head: 'block'`, the page renders as it is parsed) or loaded `async`.
+// Prototype: a second back end for sinter. sinter's Vite plugin compiles each page as always (markup rewritten,
+// IR, expression functions); this plugin then replaces the page module, which handed the IR to the core to interpret,
+// with direct DOM code for each root, template, binding and resource, against ./rt.js.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import { generate } from './generate.js';
+
+const RT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'rt.js');
+/** the runtime's optional parts: a page imports those its IR uses, so the bundler keeps the rest out of its chunks */
+const OPT = (f) => path.join(path.dirname(RT), f);
+const PKG = '@tiaforge-ui/sinter';
+
+/** the id of a page's later module */
+const LATER = 'sn-direct-later/';
+
+export default function lean(options = {}) {
+  options = { later: false, ...options };
+  /** each page's later module: its code, by id */
+  const later = new Map();
+  const report = options.report ?? ((file, r) => console.log(`direct: ${file}: ${r.unsupported.length ? 'UNSUPPORTED ' + r.unsupported.join(', ') : 'all supported'}`));
+  return [
+    {
+      // the app's own imports of the package (its config module's `configure`) get the direct runtime
+      name: 'sinter-direct:resolve',
+      enforce: 'pre',
+      resolveId(id, importer) {
+        if (id === PKG && importer && !importer.includes('/@sinter/')) return RT;
+        if (id === PKG + '/runtime/components') return RT;
+        // sinter's swap (swap-run.js) finds the page's app through the core's `instance`: this runtime's adapter instead
+        // and the feature modules it reuses (fields.js) its `STATE`
+        if (id === './runtime/app.js' && importer && /[\\/]dist[\\/](swap-run|fields)\.js$/.test(importer)) return RT;
+        // a page's later module (what its closed dialogs need)
+        if (id.startsWith(LATER)) return '\0' + id;
+      },
+      load(id) {
+        if (id.startsWith('\0' + LATER)) return later.get(id.slice(1));
+      },
+    },
+    {
+      name: 'sinter-direct',
+      enforce: 'post',
+      transform(code, id) {
+        // the app's own modules: whether they install token handling or declare APIs (app-wide flags)
+        if (id.startsWith(process.cwd() + path.sep) && !id.includes('node_modules') && /\.[cm]?[jt]s$/.test(id)) {
+          if (code.includes('$tokens')) APP.tokens = true;
+          if (code.includes('$apis')) APP.apis = true;
+        }
+        if (!/@sinter\/.*\.html\.js$/.test(id) || !code.includes('const ir = ')) return;
+        // (sinter's page modules install the APIs and tokens sinter({ apis }) declares)
+        if (code.includes('$tokens')) APP.tokens = true;
+        if (code.includes('$apis')) APP.apis = true;
+        const key = LATER + id.replace(/^.*@sinter\//, '').replace(/\.html\.js$/, '').replace(/\W+/g, '_') + '.js';
+        const out = generate(code, this.parse(code), options.later === false ? null : { key }, { rt: RT, opt: OPT });
+        if (out.later) later.set(key, out.later);
+        if (options.dump && out.later) fs.writeFileSync(path.join(options.dump, id.replace(/^.*@sinter\//, '').replace(/\W+/g, '_') + '.later.js'), out.later);
+        report(id.replace(/^.*@sinter\//, ''), out);
+        FLAGS.set(id.replace(/^.*@sinter\//, '').replace(/\.js$/, ''), out.no);
+        if (options.dump) fs.writeFileSync(path.join(options.dump, id.replace(/^.*@sinter\//, '').replace(/\W+/g, '_') + '.js'), out.code);
+        return { code: out.code, map: null };
+      },
+    },
+    {
+      // each page's entry and what it imports statically or dynamically: one classic script (IIFE) per page
+      name: 'sinter-lean:classic',
+      apply: 'build',
+      enforce: 'post',
+      config: () => ({ build: { modulePreload: false } }),
+      async writeBundle(out, bundle) {
+        if (options.classic === false) return;
+        const dir = out.dir, req = createRequire(path.join(process.cwd(), 'package.json'));
+        const { rolldown } = await import(req.resolve('rolldown'));
+        const crypto = await import('node:crypto');
+        const used = new Set();
+        for (const f of Object.keys(bundle).filter((f) => f.endsWith('.html'))) {
+          const file = path.join(dir, f);
+          let html = fs.readFileSync(file, 'utf8');
+          const m = /<script type="module"[^>]*src="([^"]+)"[^>]*><\/script>\s*/.exec(html);
+          if (!m) continue;
+          const src = m[1], entry = path.join(dir, src.replace(/^(\.\/|\/)/, '').replace(/^.*?assets\//, 'assets/'));
+          const define = { 'import.meta.url': 'document.baseURI' };
+          if (process.env.LEAN_DEBUG) console.log("flags", f, [...FLAGS.keys()]);
+          // (the testing module's environment: never in a built page)
+          define['globalThis.__snNo_env'] = 'true';
+          for (const k of ['tokens', 'apis']) if (!APP[k]) define['globalThis.__snNo_' + k] = 'true';
+          for (const k of FLAGS.get(f) ?? []) define['globalThis.__snNo_' + k] = 'true';
+          const b = await rolldown({ input: entry, logLevel: 'silent', transform: { define } });
+          const { output } = await b.generate({ format: 'iife', codeSplitting: false, minify: true });
+          await b.close();
+          // web fonts after `load` (fonts.afterLoad: the build moved the page's swap faces to `<noscript data-sn-fonts>`)
+          const code = (html.includes('data-sn-fonts') ? FONTS : '') + output[0].code;
+          const name = path.basename(entry).replace(/-[\w-]{8}\.js$/, '') + '-c-' + crypto.createHash('sha256').update(code).digest('base64url').slice(0, 8) + '.js';
+          fs.writeFileSync(path.join(dir, 'assets', name), code);
+          const tag = `<script src="${src.replace(/[^/]+$/, name)}"${options.head == 'async' ? ' async' : ''}></script>`;
+          html = html.replace(m[0], '').replace(/<link rel="modulepreload"[^>]*>\s*/g, '')
+          // sinter's own head scripts (the view-transition hold of the swap): the page's script renders, nothing to hold
+          html = html.replace(/<script src="[^"]*-head-[\w-]{8}\.js"><\/script>\s*/g, '');
+          // before the stylesheets: its requests start at once, and a stylesheet before it would hold it
+          // (not one in a `<noscript>`: the fonts' stylesheet for a visitor without scripts)
+          const at = options.head == 'async' ? -1 : html.replace(/<noscript\b[\s\S]*?<\/noscript>/gi, (m) => ' '.repeat(m.length)).search(/<link rel="stylesheet"/);
+          html = at >= 0 && at < html.indexOf('</head>') ? html.slice(0, at) + tag + html.slice(at) : html.replace('</head>', tag + '</head>');
+          if (options.viewTransitions !== false) html = html.replace('</head>', '<style>@view-transition{navigation:auto}</style></head>');
+          fs.writeFileSync(file, html);
+          used.add(entry);
+        }
+        // the ES chunks the pages were made of are not loaded any more
+        if (options.keepModules !== true) for (const [f, c] of Object.entries(bundle)) if (c.type == 'chunk') { fs.rmSync(path.join(dir, f), { force: true }); fs.rmSync(path.join(dir, f + '.map'), { force: true }); }
+      },
+    },
+  ];
+}
+
+/** per page (`index.html`): the runtime flags it turns off */
+const FLAGS = new Map();
+/** app-wide: what the app's own modules turn on */
+const APP = { tokens: false, apis: false };
+
+/** src/early.ts `fonts`, written small: the page's deferred faces after `load`, or 2 s after the first paint, or at once when cached */
+const FONTS = `(()=>{let d=document,n=d.querySelector("noscript[data-sn-fonts]"),h=n&&n.getAttribute("data-sn-fonts"),k=0,a=()=>{if(k++)return;let l=d.createElement("link");l.rel="stylesheet";n.hasAttribute("crossorigin")&&(l.crossOrigin="");l.href=h;l.onload=()=>setTimeout(()=>d.fonts.ready.then(()=>{try{localStorage["sn-fonts"]=h}catch{}}),100);n.after(l)};if(!h)return;try{if(localStorage["sn-fonts"]==h)return a()}catch{}addEventListener("load",a);try{new PerformanceObserver((_,o)=>{o.disconnect();setTimeout(a,2e3)}).observe({type:"paint",buffered:!0})}catch{}})();`;
+
+/** the page module's parts: its imports, the IR, the expression functions' sources */

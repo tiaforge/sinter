@@ -1,3 +1,5 @@
+// @ts-nocheck -- the lean runtime, ported from bench/lean (docs/proposals/redesign-notes/lean-direct.md); typed in a later pass
+import * as sys from './env.js';
 // Lean back end (gate 0 prototype), forked from bench/direct/rt.js: no adapter for sinter's modules, no early-script
 // adoption, sinter's request layer replaced by ./net.js, roots bound as the parser passes them (the page's code is its
 // head script). The runtime a sinter page compiled to direct code imports. One export per thing markup can say; the
@@ -237,7 +239,10 @@ export const roots = ($, ns, need) => {
 };
 const past = (n) => { for (; n && n !== document; n = n.parentNode) if (n.nextSibling) return true; return false; };
 /** binding: the node's state `$s<sid>` */
-export const st = (el, S, sid, f, key) => { S['$s' + sid] = state(f(S), key); };
+export const st = (el, S, sid, f, key) => {
+  S['$s' + sid] = state(f(S), key);
+  if (!globalThis.__snNo_env && el) stateOf.set(el, [sid, S['$s' + sid]]);
+};
 /** binding: an import the page runs */
 export const imp = (el, S, f) => untrack(() => f(S));
 /** a binding whose expression reads its element (`$el`) */
@@ -315,7 +320,7 @@ export function on(el, S, type, f0, q, m = 0, ms) {
       e.preventDefault();
     }
     // (a debounced handler runs in the context of the event that caused it, as sinter's does)
-    if (!globalThis.__snNo_debounce && ms) { const u = cause(); clearTimeout(t); t = setTimeout(() => as(u, () => f(e)), ms); } else f(e);
+    if (!globalThis.__snNo_debounce && ms) { const u = cause(); sys.clearTimeout(t); t = sys.setTimeout(() => as(u, () => f(e)), ms, 'debounce'); } else f(e);
   });
 }
 
@@ -421,10 +426,10 @@ export function row(s, item, it, ix, index, ii) {
 // ---- state
 
 const load = (key) => {
-  try { const v = localStorage.getItem('sn:' + key); return v == null ? undefined : JSON.parse(v); } catch { return undefined; }
+  try { const v = sys.storage().getItem('sn:' + key); return v == null ? undefined : JSON.parse(v); } catch { return undefined; }
 };
 const save = (key, v) => {
-  try { localStorage.setItem('sn:' + key, JSON.stringify(v)); } catch { /* ignored */ }
+  try { sys.storage().setItem('sn:' + key, JSON.stringify(v)); } catch { /* ignored */ }
 };
 
 /** a state object; `key` keeps it in localStorage (its own fields only) */
@@ -441,16 +446,16 @@ export function state(o, key) {
 // ---- data: sinter's own request layer, config and token modules, unchanged (middleware, APIs, tokens, timeouts,
 // origin checks, SinterError); what follows calls them
 
-import { config, configure, $apis, $origins, SinterError, apiFor, tok, toError, isAbort, send, raw as rawReq } from './net.js';
+import { config, configure, $apis, $origins, SinterError, apiFor, tok, toError, isAbort, send, raw as rawReq, inflight, resetNet } from './net.js';
 import { readToken, signInOf, signOutAll, tokens, clearStored } from './net-token.js';
 export { $tokens } from './net-token.js';
-import { readUrl } from '../../dist/runtime/url.js';
+import { readUrl } from '../runtime/url.js';
 export { configure, $apis, $origins, SinterError, clearStored };
-export { $lang, $dates, date } from '../../dist/runtime/helpers.js';
-export { attrAllowed, styleAllowed } from '../../dist/runtime/safe.js';
+export { $lang, $dates, date } from '../runtime/helpers.js';
+export { attrAllowed, styleAllowed } from '../runtime/safe.js';
 // what the expression functions call: sinter's own
-export { $hv, $hq } from '../../dist/runtime/url.js';
-export { $k } from '../../dist/runtime/keys.js';
+export { $hv, $hq } from '../runtime/url.js';
+export { $k } from '../runtime/keys.js';
 
 /** the request layer: ./net.js */
 const layer = { send, raw: rawReq };
@@ -531,7 +536,7 @@ function resource($, o, versions, pager) {
   defs[name] = o;
   const meta = $.$meta[name];
   let lag = null;
-  if (!globalThis.__snNo_typing) onEnd(() => clearTimeout(lag));
+  if (!globalThis.__snNo_typing) onEnd(() => sys.clearTimeout(lag));
   const ver = globalThis.__snNo_ver || call || each || !versions ? null : versions(() => JSON.stringify(raw($.$r[name])));
   let last, c, emb = data != null ? embedded(data) : undefined;
   // keyset pages: the parameters of the page shown, and its first and last item (where `prev` and `next` start)
@@ -548,7 +553,7 @@ function resource($, o, versions, pager) {
   };
   /** loaded: `then` runs with what the load stored */
   const done = (v) => {
-    meta.loadedAt = new Date();
+    meta.loadedAt = new Date(sys.now());
     meta.loading = false;
     if (then) then(sub($, { $result: v }));
   };
@@ -557,7 +562,7 @@ function resource($, o, versions, pager) {
     c?.abort();
     const ac = (c = new AbortController());
     if (!quiet) meta.loading = true;
-    untrack(async () => {
+    hold(untrack(async () => {
       let v;
       try {
         if (call) v = await call.run(args, { signal: ac.signal, request: (u, i) => http().send(u, { ...i, signal: ac.signal }), el: null });
@@ -595,7 +600,7 @@ function resource($, o, versions, pager) {
       }
       store(v, v, page, dir, false, id);
       ver?.stored(id, raw($.$r[name]));
-    });
+    }));
   };
   /** the request of page `page` (`q`: a keyset page's own parameters) */
   const ident = (page, q) => {
@@ -620,8 +625,8 @@ function resource($, o, versions, pager) {
     }
     first = false;
     // typing: once it pauses (sinter's `changed(soft)`); anything else loads now
-    if (!globalThis.__snNo_typing) { clearTimeout(lag); lag = null; }
-    if (!globalThis.__snNo_typing && SOFT) lag = setTimeout(() => { lag = null; load(id, call && JSON.parse(id), page); }, TYPING);
+    if (!globalThis.__snNo_typing) { sys.clearTimeout(lag); lag = null; }
+    if (!globalThis.__snNo_typing && SOFT) lag = sys.setTimeout(() => { lag = null; load(id, call && JSON.parse(id), page); }, TYPING, 'debounce');
     else load(id, call && JSON.parse(id), page);
   });
   loaders[name] = {
@@ -710,7 +715,7 @@ export const F_upsert = () => (name, v, field, x) => (Array.isArray(name) ? X.up
 export const F_remove = () => (name, v) => (Array.isArray(name) ? byItem('remove', name, v) : remove(name, v));
 export const F_refresh = () => (...names) => { for (const n of names) loaders[n]?.load(); };
 export const F_page = () => (name, target) => loaders[name]?.page(target);
-export const F_navigate = () => (u, o) => X.inPage?.(u, o?.replace) || (o?.replace ? location.replace(u) : location.assign(u));
+export const F_navigate = () => (u, o) => X.inPage?.(u, o?.replace) || (o?.replace ? sys.replace(u) : sys.navigate(u));
 export const F_signOut = () => () => { signOutAll(); for (const k in loaders) loaders[k].load(); };
 export const F_openDialog = () => (id) => { const d = byId(id); if (d && !d.open) { d.showModal(); opened(d); } };
 export const F_closeDialog = (el) => (id) => (id ? byId(id) : el?.closest('dialog'))?.close();
@@ -861,6 +866,7 @@ export function action(el, S, type, a) {
     const up = [];
     for (let x = el.parentElement; x; x = x.parentElement) up.push(x);
     st.n++;
+    if (!globalThis.__snNo_env) BUSY++;
     // server errors on the form: sinter's fields module where the page loads it, else the nearest state's `$error`
     const own = a.call ? null : a.form ? el : el.form;
     if (own && a.err && '$error' in S[a.err]) own[STATE] ??= [a.err, S[a.err]];
@@ -892,6 +898,7 @@ export function action(el, S, type, a) {
       unhandled(error, el.isConnected ? el : up.find((x) => x.isConnected) ?? null);
     } finally {
       st.r = null;
+      if (!globalThis.__snNo_env) BUSY--;
       if (!--st.n) {
         for (const x of st.off ?? []) x.disabled = false;
         st.off = null;
@@ -957,8 +964,37 @@ export const listen = (t, type, f, o) => { t.addEventListener(type, f, o); onEnd
 export function boot(all, ts, run) {
   DEFS_ALL = all;
   TS = ts;
-  return scope(run, null);
+  return (ROOT = scope(run, null));
 }
+
+// ---- the testing module's hooks (src/testing): none of it in a built page (`__snNo_env`)
+
+let ROOT = null, BUSY = 0;
+/** a promise the page is busy with until it settles (a resource's load) */
+const hold = (p) => {
+  if (globalThis.__snNo_env) return p;
+  BUSY++;
+  return p.finally(() => BUSY--);
+};
+/** each state's element: what `state(el)` finds, `[sid, state]` */
+export const stateOf = new WeakMap();
+export const $test = globalThis.__snNo_env ? null : {
+  dirty: () => queue.size > 0,
+  flush,
+  /** resource loads, action runs and requests not settled */
+  busy: () => BUSY + inflight(),
+  destroy: () => { if (ROOT) dispose(ROOT); ROOT = null; },
+  /** what a page left in this module: gone before the next one mounts */
+  reset() {
+    $test.destroy();
+    queue.clear(); queued = false; observer = owner = null; BUSY = 0;
+    tpls.length = 0; TS = []; found = null; DEFS_ALL = []; PAGE = null; FNS = {};
+    for (const o of [X, loaders, defs]) for (const k of Object.keys(o)) delete o[k];
+    hears.clear(); streams.clear(); waiting.clear(); guards.length = 0;
+    EV = OUT = undo = null; SYNTH = SOFT = false;
+    resetNet();
+  },
+};
 
 // ---- the page
 
@@ -973,7 +1009,7 @@ export function signedIn($, si, cond) {
     if (gone || tokens.out || readToken(t) != null) return;
     if (cond && !cond($)) return;
     gone = true;
-    location.replace(signInOf(si.i));
+    sys.replace(signInOf(si.i));
   };
   effect(check);
   guards.push(() => untrack(check));
@@ -993,13 +1029,13 @@ const WAIT = Symbol('wait');
 export function page(path, arrays, fns, hist, lazy) {
   FNS = fns;
   const urlNow = () => {
-    const u = readUrl(location.href, path), q = new URL(location.href).searchParams;
+    const u = readUrl(sys.href(), path), q = new URL(sys.href()).searchParams;
     for (const k of arrays) u[k] = q.getAll(k);
     return u;
   };
   const $url = reactive(globalThis.__snNo_url ? {} : urlNow());
-  const clock = globalThis.__snNo_now ? null : reactive({ now: new Date() });
-  if (clock) { const tick = setInterval(() => { clock.now = new Date(); }, 60_000); onEnd(() => clearInterval(tick)); }
+  const clock = globalThis.__snNo_now ? null : reactive({ now: new Date(sys.now()) });
+  if (clock) { let h; const tick = () => { h = sys.setTimeout(() => { clock.now = new Date(sys.now()); tick(); }, 60_000, 'clock'); }; tick(); onEnd(() => sys.clearTimeout(h)); }
   PAGE = {
     // (a resource's `then` has the handlers' `$f` too: `run`, the dialogs)
     $r: reactive({}), $meta: reactive({}), $url, $f: fnsOf(null),
@@ -1039,11 +1075,11 @@ export const history = (reads, typing, evs) => ($, $url, urlNow, path) => {
   if (evs) for (const t of evs) listen(document, t, (e) => { if (!OUT?.eventPhase) { OUT = e; if (SYNTH) NOUSER.add(e); } }, true);
   const pathParams = new Set(path.flatMap((p) => p.split('/').filter((s) => s[0] == ':').map((s) => s.slice(1))));
   const write = (k) => {
-    const u = new URL(location.href), q = new URLSearchParams();
+    const u = new URL(sys.href()), q = new URLSearchParams();
     for (const [n, v] of Object.entries(raw($url))) if (!pathParams.has(n)) for (const x of [v].flat()) if (x != null) q.append(n, x);
     u.search = q.toString();
-    if (u.href == location.href) return false;
-    window.history[k == PUSH ? 'pushState' : 'replaceState'](null, '', u);
+    if (u.href == sys.href()) return false;
+    k == PUSH ? sys.pushState(u) : sys.replaceState(u);
     return true;
   };
   let kind = 0, due = false;
@@ -1058,27 +1094,28 @@ export const history = (reads, typing, evs) => ($, $url, urlNow, path) => {
   };
   const note = (k) => {
     const e = cause();
-    kind = Math.max(kind, k || (e?.isTrusted && e.type != 'input' && !NOUSER.has(e) ? PUSH : REPLACE));
+    kind = Math.max(kind, k || (sys.trusted(e) && e.type != 'input' && !NOUSER.has(e) ? PUSH : REPLACE));
     if (ty && (k == TYPED || k == BURST)) { SOFT = true; ty.typed(window.event?.target); }
     if (!due) { due = true; queueMicrotask(settle); }
   };
-  listen(window, 'popstate', () => {
+  const pop = () => {
     ty?.stop();
     kind = 0;
     const n = urlNow();
     for (const k of Object.keys(raw($url))) if (!(k in n)) delete $url[k];
     Object.assign($url, n);
-  });
+  };
+  onEnd(sys.listen('popstate', pop));
   // a link or `navigate()` to this page that changes only parameters the page reads: a history entry (`replace`: the
   // current one) and `$url` read again, as after Back; no navigation. False: not one
   X.inPage = (href, replace) => {
     if (!reads) return false;
-    const to = new URL(href, location.href), now = new URL(location.href);
+    const to = new URL(href, sys.href()), now = new URL(sys.href());
     if (to.origin != now.origin || to.pathname != now.pathname) return false;
     const keys = new Set([...to.searchParams.keys(), ...now.searchParams.keys()]);
     if ([...keys].some((k) => to.searchParams.getAll(k).join() != now.searchParams.getAll(k).join() && !reads.includes(k))) return false;
-    window.history[replace ? 'replaceState' : 'pushState'](null, '', to);
-    dispatchEvent(new PopStateEvent('popstate'));
+    replace ? sys.replaceState(to) : sys.pushState(to);
+    pop();
     return true;
   };
   if (reads) listen(document, 'click', (e) => {
@@ -1100,7 +1137,7 @@ export const history = (reads, typing, evs) => ($, $url, urlNow, path) => {
 export const parsed = () => document.readyState == 'loading' && new Promise((r) => document.addEventListener('DOMContentLoaded', r, { once: true }));
 export const rendered = parsed;
 /** `navigate(url)`: to another page. With the Navigation API this is a `navigate` event, which the swap (if the page has it) intercepts */
-export const navigate = (u) => X.inPage?.(u) || location.assign(u);
+export const navigate = (u) => X.inPage?.(u) || sys.navigate(u);
 
 // ---- components with a script
 

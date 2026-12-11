@@ -1,0 +1,25 @@
+// @ts-nocheck -- the lean runtime, typed in a later pass
+// The lean runtime's outside world: the interpreter's `Env` (src/runtime/env.ts), which the testing module sets
+// (`setEnv`) to drive time, storage and history. A page's classic script defines `globalThis.__snNo_env`, so each
+// of these folds to a one-line wrapper of the browser's own call there. Imported as a namespace: `sys.now()`.
+let ENV = null;
+/** the testing module's environment; null: the browser's */
+export const setEnv = (e) => { ENV = e; };
+const ON = !globalThis.__snNo_env;
+const g = globalThis;
+const tryGet = (f) => { try { return f(); } catch { return null; } };
+
+export const now = () => (ON && ENV ? ENV.now() : Date.now());
+/** `kind`: what the testing module's `settle()` runs (`debounce`), or leaves to `advance()` */
+export const setTimeout = (fn, ms, kind) => (ON && ENV ? ENV.setTimeout(fn, ms, kind) : g.setTimeout(fn, ms));
+export const clearTimeout = (h) => (ON && ENV ? ENV.clearTimeout(h) : g.clearTimeout(h));
+export const storage = () => (ON && ENV ? ENV.storage() : tryGet(() => g.localStorage));
+export const session = () => (ON && ENV ? ENV.session() : tryGet(() => g.sessionStorage));
+export const href = () => (ON && ENV ? ENV.href() : g.location.href);
+export const navigate = (u) => (ON && ENV ? ENV.navigate(String(u)) : g.location.assign(u));
+export const replace = (u) => (ON && ENV ? ENV.replace(String(u)) : g.location.replace(u));
+export const pushState = (u) => (ON && ENV?.pushState ? ENV.pushState(String(u)) : g.history.pushState(null, '', u));
+export const replaceState = (u) => (ON && ENV ? ENV.replaceState(String(u)) : g.history.replaceState(null, '', u));
+export const trusted = (e) => (ON && ENV?.trusted ? ENV.trusted(e) : !!e?.isTrusted);
+/** a window listener; the remover */
+export const listen = (type, fn) => (ON && ENV ? ENV.listen(type, fn) : (g.addEventListener(type, fn), () => g.removeEventListener(type, fn)));

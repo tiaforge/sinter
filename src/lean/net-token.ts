@@ -1,12 +1,14 @@
+// @ts-nocheck -- the lean runtime, ported from bench/lean (docs/proposals/redesign-notes/lean-direct.md); typed in a later pass
+import * as sys from './env.js';
 // Lean back end: the token of an API (sinter's token.ts): sent to that API's requests where needed, stored from the
 // responses the build names, cleared by a 401. A page whose APIs have a token calls `$tokens()`; others carry none of it.
 import { config, apiFor, tok, base, SinterError } from './net.js';
 
-const store = (t) => { try { return t.s == 's' ? sessionStorage : localStorage; } catch { return null; } };
+const store = (t) => { try { return t.s == 's' ? sys.session() : sys.storage(); } catch { return null; } };
 export const readToken = (t) => { try { return store(t)?.getItem(t.k) || null; } catch { return null; } };
 /** what the page kept for the visitor (persisted state, `sn:` keys) goes when the token comes or goes */
 export function clearStored() {
-  for (const s of [localStorage, sessionStorage]) try {
+  for (const s of [sys.storage(), sys.session()]) try {
     for (const k of Object.keys(s)) if (k.startsWith('sn:') && k != 'sn:return') s.removeItem(k);
   } catch { /* storage refused */ }
 }
@@ -28,7 +30,7 @@ const pick = (p, v) => { for (const k of p.split('.')) v = v?.[k]; return v; };
 
 /** where the sign-in page is, the return URL kept (sinter's signInOf) */
 export function signInOf(i) {
-  try { sessionStorage.setItem('sn:return', location.pathname + location.search + location.hash); } catch { /* ignored */ }
+  try { const h = new URL(sys.href()); sys.session().setItem('sn:return', h.pathname + h.search + h.hash); } catch { /* ignored */ }
   return i;
 }
 /** `signOut()` ran on this page: its sign-in guard leaves the visitor to the handler */
@@ -45,7 +47,7 @@ export function signIn(url) {
   if (!t?.i) return false;
   const u = signInOf(t.i);
   clearStored();
-  location.assign(u);
+  sys.navigate(u);
   return true;
 }
 

@@ -1,3 +1,4 @@
+// @ts-nocheck -- the lean runtime, ported from bench/lean (docs/proposals/redesign-notes/lean-direct.md); typed in a later pass
 // The direct runtime's nested lists (sinter's nested module, `comments>replies`): imported only by pages whose
 // handlers or write-through name one. It fills in the core's hooks (`X`).
 import { X, defs, keyOf, raw, pageNow, loaders, isObj, changedFields, assignAt, byItem } from './rt.js';

@@ -1,3 +1,5 @@
+// @ts-nocheck -- the lean runtime, ported from bench/lean (docs/proposals/redesign-notes/lean-direct.md); typed in a later pass
+import * as sys from './env.js';
 // Lean back end (gate 0 prototype): the request core. What sinter's request layer, config and token modules do that
 // RealWorld and the weather page use, in one module: the APIs and origins the build gives, `configure` (middleware,
 // onError, confirm), the token of an API (sent where needed, stored from the responses the build names, cleared by a
@@ -10,19 +12,16 @@ export function configure(o) { Object.assign(config, o); }
 export const $origins = (l) => { config.origins = [...new Set([...config.origins, ...l])]; };
 export const $apis = (l) => { config.apis = l; };
 
-export class SinterError extends Error {
-  constructor(status, body, message, detail = null, stale = false) {
-    super(message);
-    Object.assign(this, { status, body, detail, stale, name: 'SinterError' });
-  }
-}
+// sinter's own class: `instanceof SinterError` holds for the package's export, in pages and in tests
+import { SinterError } from '../runtime/config.js';
+export { SinterError };
 export const isAbort = (e) => e?.name == 'AbortError';
 export const toError = (e) => (e instanceof SinterError ? e : new SinterError(0, null, e?.message || 'network error'));
 
-export const base = (a) => new URL(a.b || '/', location.href).href.replace(/\/$/, '');
+export const base = (a) => new URL(a.b || '/', sys.href()).href.replace(/\/$/, '');
 /** the API a URL belongs to: the one with the longest base it starts with */
 export function apiFor(url) {
-  url = new URL(url, location.href).href;
+  url = new URL(url, sys.href()).href;
   let best = null, n = -1;
   for (const a of config.apis) {
     const b = base(a), c = url[b.length];
@@ -37,12 +36,16 @@ export const tok = {};
 // ---- requests
 
 const terminal = (req) => fetch(req);
-let run = null;
+let run = null, flying = 0;
+/** requests not settled (the testing module's `settle()`) */
+export const inflight = () => flying;
+/** the middleware chain is made again from `config.request` (the testing module, between pages) */
+export const resetNet = () => { run = null; flying = 0; };
 
 /** the response of a request through the app's middleware, with its API's token */
 export async function raw(url, init = {}) {
-  const target = new URL(url, location.href);
-  if (target.origin != location.origin && !config.origins.some((o) => new URL(o).origin == target.origin)) throw new SinterError(0, null, `request to ${target.origin} refused: origin not allowed`);
+  const target = new URL(url, sys.href());
+  if (target.origin != new URL(sys.href()).origin && !config.origins.some((o) => new URL(o).origin == target.origin)) throw new SinterError(0, null, `request to ${target.origin} refused: origin not allowed`);
   run ??= config.request.reduceRight((next, mw) => (r) => mw(r, next), terminal);
   const method = (init.method ?? 'GET').toUpperCase(), headers = new Headers(init.headers);
   let body = method == 'GET' ? undefined : init.body;
@@ -57,6 +60,11 @@ export async function raw(url, init = {}) {
 
 /** the parsed body of a request; rejects with SinterError unless 2xx */
 export async function send(url, init) {
+  if (!globalThis.__snNo_env) flying++;
+  try { return await sent(url, init); } finally { if (!globalThis.__snNo_env) flying--; }
+}
+
+async function sent(url, init) {
   let res;
   try { res = await raw(url, init); } catch (e) { throw isAbort(e) ? e : toError(e); }
   const text = res.status == 204 ? '' : await res.text();

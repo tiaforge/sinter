@@ -1,3 +1,5 @@
+// @ts-nocheck -- the lean runtime, ported from bench/lean (docs/proposals/redesign-notes/lean-direct.md); typed in a later pass
+import * as sys from './env.js';
 // The direct runtime's typing (sinter's typing.ts): imported only by pages with a text field bound to `$url`. Typing
 // commits history at its pauses (250 ms: the run's first commit pushes, later ones replace), a number field's burst
 // pushes once at its pause, and a typed field's `change` commits at once.
@@ -10,8 +12,8 @@ export function typing(write, pending) {
   let run = false, fin = false, timer = null;
   const typed = new WeakSet();
   const waits = () => timer != null;
-  const halt = () => { clearTimeout(timer); timer = null; };
-  const pause = (f) => { halt(); timer = setTimeout(() => { timer = null; f(); }, TYPING); };
+  const halt = () => { sys.clearTimeout(timer); timer = null; };
+  const pause = (f) => { halt(); timer = sys.setTimeout(() => { timer = null; f(); }, TYPING, 'debounce'); };
   const commit = () => { if (write(run ? REPLACE : PUSH)) run = true; };
   const finish = () => { if (waits()) { halt(); commit(); } run = false; };
   const stop = () => { halt(); run = fin = false; };

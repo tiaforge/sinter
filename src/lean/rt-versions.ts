@@ -1,8 +1,9 @@
+// @ts-nocheck -- the lean runtime, ported from bench/lean (docs/proposals/redesign-notes/lean-direct.md); typed in a later pass
 // The direct runtime's versions (sinter's versions module): imported only by pages that load it; each resource's
 // options carry it. A reload whose `ETag` (or `Last-Modified`) is the shown data's, while nothing changed the data
 // since (`snap`, its JSON then and now), stores nothing.
 import { http } from './rt.js';
-import { readBody } from '../../dist/runtime/request.js';
+import { readBody } from '../runtime/request.js';
 
 export const versions = (snap) => {
   let version = null, got = null;

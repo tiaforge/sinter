@@ -6,15 +6,19 @@ results). It is grown from bench/direct (the direct port), trimmed: a prototype,
 
 ## Files
 
-- `plugin.mjs`: the Vite plugin. It turns each page module's IR into binding tables against `rt.js` (as
-  bench/direct does). After the build it re-bundles each page's ES chunks into one IIFE (`assets/<page>-c-<hash>.js`),
-  puts it in the head before the stylesheets, and removes the modules, modulepreloads and sinter's head scripts. It
-  also adds `@view-transition { navigation: auto }`. Per page it defines the runtime paths the page does not use
-  (`globalThis.__snNo_<flag>`, `FLAGS`) so the minifier drops them.
-- `rt.js`: the runtime (effects, proxy store, node finding, bindings, structure, resources, actions, `$url`
-  history, the page). `net.js`: the request core. `net-token.js`: tokens, installed by `$tokens()`.
-  `rt-*.js`: optional parts a page imports where its IR needs them (pager, nested lists, forms, typing, versions,
-  server events).
+The back end itself is in `src/lean` (gate 1 moved it there); this directory keeps the configs and tools.
+
+- `src/lean/vite.ts` (`bench/lean/plugin.mjs` re-exports its build): the Vite plugin. It turns each page module into
+  the generator's output, and after the build re-bundles each page's ES chunks into one IIFE
+  (`assets/<page>-c-<hash>.js`), puts it in the head before the stylesheets, and removes the modules, modulepreloads
+  and sinter's head scripts. It also adds `@view-transition { navigation: auto }`. Per page it defines the runtime
+  paths the page does not use (`globalThis.__snNo_<flag>`) so the minifier drops them.
+- `src/lean/generate.ts`: a page's IR and expression functions as binding tables and resource definitions.
+- `src/lean/rt.ts`: the runtime (effects, proxy store, node finding, bindings, structure, resources, actions, `$url`
+  history, the page). `net.ts`: the request core. `net-token.ts`: tokens, installed by `$tokens()`. `env.ts`: the
+  outside world, which the testing module replaces (folded away in a built page). `rt-*.ts`: optional parts a
+  page imports where its IR needs them (pager, nested lists, forms, typing, versions, server events).
+- `src/testing/lean.ts`: `render(html, { backend: 'lean' })`, or `SINTER_BACKEND=lean` for every render.
 - `configs/`: Vite configs that add the plugin to RealWorld and weather. `make-rw.sh <dest>`: a RealWorld copy
   with `swap: false, prefetch: false, firstPaint: false, lean: true` and the lean config.
 - `sinter({ lean: true })` (src/vite.ts, prototype option): with `firstPaint: false`, still builds font deferral,

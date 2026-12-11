@@ -1,5 +1,7 @@
+// @ts-nocheck -- the lean runtime, ported from bench/lean (docs/proposals/redesign-notes/lean-direct.md); typed in a later pass
+import * as sys from './env.js';
 // The direct runtime's server events (`<sn-sync>`): imported only by pages that have a stream.
-import { config } from '../../dist/runtime/config.js';
+import { config } from './net.js';
 import { http, streams, hears, hear, sub, pageNow, defs, loaders, upsert, remove, mergeInto, keyOf, raw, listen, onEnd } from './rt.js';
 
 const MIN_BACKOFF = 1000, STABLE = 10_000, WORSE = { open: 0, connecting: 1, retrying: 2 };
@@ -36,7 +38,7 @@ function eventSource() {
  * connection) reconnect at once. `configure({ transport })` picks another transport for a URL
  */
 export function sync($, url, events, hb = 0) {
-  const u = new URL(url($), location.href).href;
+  const u = new URL(url($), sys.href()).href;
   let s = streams.get(u);
   if (!s) s = connect($, u, hb);
   for (const ev of events) {
@@ -96,22 +98,22 @@ function connect($, u, hb) {
   streams.set(u, s);
   for (const l of hears) hear(s, l);
   const set = (v) => { if (state !== v) { state = v; s.show(); } };
-  const disarm = () => { clearTimeout(idle); idle = null; };
-  const silent = () => !!hb && state == 'open' && !!t && Date.now() - lastAt >= 2 * hb;
+  const disarm = () => { sys.clearTimeout(idle); idle = null; };
+  const silent = () => !!hb && state == 'open' && !!t && sys.now() - lastAt >= 2 * hb;
   const arm = () => {
     disarm();
     if (!hb || state != 'open' || !t) return;
-    idle = setTimeout(() => { idle = null; if (document.hidden) return; silent() ? lost(true) : arm(); }, Math.max(0, lastAt + 2 * hb - Date.now()) + 1);
+    idle = sys.setTimeout(() => { idle = null; if (document.hidden) return; silent() ? lost(true) : arm(); }, Math.max(0, lastAt + 2 * hb - sys.now()) + 1);
   };
   const open = () => {
     if (closed && !hidden) return;
     const own = config.transport?.(u), tr = (t = own ?? eventSource());
-    tr.connect(u, (name, p) => { lastAt = Date.now(); for (const f of handlers.get(name) ?? []) f(p); }, (st) => {
+    tr.connect(u, (name, p) => { lastAt = sys.now(); for (const f of handlers.get(name) ?? []) f(p); }, (st) => {
       if (t !== tr) return;
       if (st != 'open') return lost(false);
       const reconnect = everOpen, hush = quiet;
       quiet = false;
-      openedAt = lastAt = Date.now();
+      openedAt = lastAt = sys.now();
       everOpen = true;
       set('open');
       // what it feeds loads again: after a reconnect (events were lost), and at the first open what loaded before
@@ -128,7 +130,7 @@ function connect($, u, hb) {
   const wait = (fn) => {
     const delay = backoff * (1 + (Math.random() * 2 - 1) * 0.25);
     backoff = Math.min(backoff * 2, 30_000);
-    timer = setTimeout(() => { timer = null; fn(); }, delay);
+    timer = sys.setTimeout(() => { timer = null; fn(); }, delay, 'backoff');
   };
   /** the session probe gates every reconnect: 2xx reconnects, 401 leads to sign-in (the request layer), anything else waits */
   const probe = async () => {
@@ -147,20 +149,20 @@ function connect($, u, hb) {
     if (forced) quiet = true;
     set('retrying');
     // one that worked (and was not just reconnected at once) reconnects at once; anything else waits its backoff
-    const now = Date.now(), lasted = openedAt == null ? -1 : now - openedAt;
+    const now = sys.now(), lasted = openedAt == null ? -1 : now - openedAt;
     openedAt = null;
     if (lasted >= STABLE) backoff = MIN_BACKOFF;
     if (lasted >= 0 && now - quickAt >= STABLE) { quickAt = now; probe(); }
     else wait(config.sessionProbe ? probe : open);
   };
-  const stop = () => { t?.close(); t = null; openedAt = null; disarm(); clearTimeout(timer); timer = null; };
+  const stop = () => { t?.close(); t = null; openedAt = null; disarm(); sys.clearTimeout(timer); timer = null; };
   listen(window, 'pagehide', () => { hidden = true; stop(); });
   listen(window, 'pageshow', () => { if (!hidden) return; hidden = false; closed = false; set('connecting'); probe(); });
   listen(document, 'visibilitychange', () => { if (document.hidden) return; silent() ? lost(true) : idle == null && arm(); });
   listen(window, 'online', () => {
     if (closed || hidden) return;
     if (state == 'open' && t) lost(true);
-    else if (state == 'retrying' && timer != null) { clearTimeout(timer); timer = null; backoff = MIN_BACKOFF; probe(); }
+    else if (state == 'retrying' && timer != null) { sys.clearTimeout(timer); timer = null; backoff = MIN_BACKOFF; probe(); }
   });
   onEnd(() => { closed = true; stop(); streams.delete(u); });
   queueMicrotask(open);

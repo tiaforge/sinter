@@ -19,6 +19,7 @@ import { format as formatMessage, inline as inlineMessage } from '../messages/fo
 import { flatten as flattenMessages } from '../messages/parse.js';
 import { nsLocal } from '../compiler/expr.js';
 import { instance, mount, scopeState, type App, type Feature, type Transport } from '../runtime/app.js';
+import { leanOn, mountLean, resetLean, type LeanApp } from './lean.js';
 import { config, type Middleware } from '../runtime/config.js';
 import type { Env } from '../runtime/env.js';
 import { tokens } from '../runtime/request.js';
@@ -232,6 +233,11 @@ export function mockStream(): MockStream {
 // ---- render
 
 export interface RenderOptions {
+  /**
+   * The back end that runs the page: the interpreter (default), or `'lean'`, the generated code of
+   * docs/proposals/redesign-notes/lean-direct.md (SINTER_BACKEND=lean sets it for every render).
+   */
+  backend?: 'interpreter' | 'lean';
   /**
    * What the events the page's code can make carry (`eventSenders(files, root)` of this module over the test's modules,
    * or a summary the test states): with it a handler's `$event` is followed, as in a build; without it, as in
@@ -878,7 +884,7 @@ export async function render(html: string, options: RenderOptions = {}): Promise
   };
   config.env = env;
   if (!options.messages) pageLocale(parts, options.locale);
-  if (options.firstPaint) {
+  if (options.firstPaint && !leanOn(options.backend)) {
     const fp = options.firstPaint === true ? {} : options.firstPaint;
     if (options.messages) messagesLocale(options);
     const n = navigations.length;
@@ -899,8 +905,24 @@ export async function render(html: string, options: RenderOptions = {}): Promise
     ahead.push({ m: pagePaths(rel, '/', other.path), r: other.res, f, ...(other.a ? { a: other.a } : {}), ...(other.g ? { g: other.g } : {}) });
   }
 
+  // server events: the test's mock streams, else a transport from configure()
+  const transport = (url: string): Transport => {
+    const path = new URL(url, href).pathname;
+    const stream = options.streams?.[url] ?? options.streams?.[path];
+    if (stream) return stream.transport();
+    // a transport from configure() (e.g. a WebSocket or SignalR adapter over a fake connection)
+    const configured = config.transport?.(url);
+    if (configured) return configured;
+    throw new Error(`no mock stream for ${url}; pass \`streams: { '${url}': mockStream() }\``);
+  };
   const requests = options.requests;
   let app: App;
+  // the lean back end (src/lean): the generated page against the lean runtime, in this environment
+  const lean = leanOn(options.backend);
+  if (lean) {
+    try { app = mountLean({ parts, names, values, env, request: [...config.request, ...(requests ? [requests] : [])], transport }) as unknown as App; }
+    catch (e) { resetLean(); throw e; }
+  } else
   // a page that fails to mount leaves nothing behind: the next render starts afresh
   try { app = mount(doc, {
     // the IR as the page module carries it
@@ -908,15 +930,7 @@ export async function render(html: string, options: RenderOptions = {}): Promise
     // as in a build, where every page has the app's prefetch feature
     features: [...parts.features.map((f) => FEATURES[f]!), ...(parts.ir.cp ? [computed] : []), prefetch(ahead, ahead.some((p) => p.a) ? lists : undefined)],
     request: [...config.request, ...(requests ? [requests] : [])],
-    transport: (url) => {
-      const path = new URL(url, href).pathname;
-      const stream = options.streams?.[url] ?? options.streams?.[path];
-      if (stream) return stream.transport();
-      // a transport from configure() (e.g. a WebSocket or SignalR adapter over a fake connection)
-      const configured = config.transport?.(url);
-      if (configured) return configured;
-      throw new Error(`no mock stream for ${url}; pass \`streams: { '${url}': mockStream() }\``);
-    },
+    transport,
   }); } catch (e) { try { instance(doc).destroy(); } catch { /* not registered */ } throw e; }
   current = app;
 
@@ -976,7 +990,7 @@ export async function render(html: string, options: RenderOptions = {}): Promise
   const fixed = new Set(parts.fixedState ?? []);
   const snap = (v: unknown) => { try { return JSON.stringify(v); } catch { return v; } };
   const state = (el: Element): StateHandle => {
-    const s = scopeState(el);
+    const s = lean ? (app as unknown as LeanApp).stateOf(el) : scopeState(el);
     // (a state nothing on the page writes, and nothing reads at run time, is left out of the build)
     if (!s) throw Error('sinter: no data-sn-state scope: the element has none, or nothing on the page writes or reads it at run time, so the build left it out');
     const [sid, obj] = s;

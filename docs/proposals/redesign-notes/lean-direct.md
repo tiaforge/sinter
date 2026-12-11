@@ -189,6 +189,11 @@ tests and Lighthouse but misses its size target: 7.4 KB, not 6. The prototype is
 | weather tests | 22/22 | 22/22 | 22/22 |
 | weather Lighthouse, median of 3 (score, FCP, LCP, TBT) | 100, 1258, 1558, 17 | **100, 902, 1353, 0** | 100 |
 
+The scores are this container's: Lighthouse 12.8.2 (mobile, simulated throttling, as PageSpeed) on a CPU whose
+benchmark index ran 874–1674 between runs. Shipped's 91 is its startup tasks crossing 50 ms under the 4× slowdown
+(TBT 323–346 ms); on PageSpeed's faster machines they stay under it and shipped scores 100. The steadier comparison
+is main-thread work under throttling: shipped 1.2–1.7 s, lean 0.5–0.65 s.
+
 The 5 e2e failures, the same in two full runs: four settings tests read the save's response body after the page
 has navigated away, which needs a swap (the app's config says so). The fifth, the tag filter test, passes on its
 own (9/9 for its file) and fails only in the full run, in its fallback branch: when the article's new tag is not
