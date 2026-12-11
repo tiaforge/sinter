@@ -3,6 +3,7 @@ import * as sys from './env.js';
 // Lean back end: the token of an API (sinter's token.ts): sent to that API's requests where needed, stored from the
 // responses the build names, cleared by a 401. A page whose APIs have a token calls `$tokens()`; others carry none of it.
 import { config, apiFor, tok, base, SinterError } from './net.js';
+import { signInTarget } from '../runtime/config.js';
 
 const store = (t) => { try { return t.s == 's' ? sys.session() : sys.storage(); } catch { return null; } };
 export const readToken = (t) => { try { return store(t)?.getItem(t.k) || null; } catch { return null; } };
@@ -28,11 +29,8 @@ const pathOf = (a, url) => url.slice(base(a).length).split(/[?#]/)[0] || '/';
 const needs = (t, method, path) => method == 'GET' && (!t.r || !!match(t.r.map((p) => 'GET ' + p), method, path));
 const pick = (p, v) => { for (const k of p.split('.')) v = v?.[k]; return v; };
 
-/** where the sign-in page is, the return URL kept (sinter's signInOf) */
-export function signInOf(i) {
-  try { const h = new URL(sys.href()); sys.session().setItem('sn:return', h.pathname + h.search + h.hash); } catch { /* ignored */ }
-  return i;
-}
+/** where the sign-in page is, the return URL kept (sinter's signInTarget: a path, or loginRedirect's options) */
+export const signInOf = (i) => signInTarget(i, sys.href(), sys.session());
 /** `signOut()` ran on this page: its sign-in guard leaves the visitor to the handler */
 export const tokens = { out: false };
 export function signOutAll() {

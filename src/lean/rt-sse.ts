@@ -2,6 +2,7 @@
 import * as sys from './env.js';
 // The direct runtime's server events (`<sn-sync>`): imported only by pages that have a stream.
 import { config } from './net.js';
+import { doubled, jittered } from '../backoff.js';
 import { http, streams, hears, hear, sub, pageNow, defs, loaders, upsert, remove, mergeInto, keyOf, raw, listen, onEnd } from './rt.js';
 
 const MIN_BACKOFF = 1000, STABLE = 10_000, WORSE = { open: 0, connecting: 1, retrying: 2 };
@@ -38,7 +39,8 @@ function eventSource() {
  * connection) reconnect at once. `configure({ transport })` picks another transport for a URL
  */
 export function sync($, url, events, hb = 0) {
-  const u = new URL(url($), sys.href()).href;
+  // (keyed, and given to the transport, as written: sinter's)
+  const u = url($);
   let s = streams.get(u);
   if (!s) s = connect($, u, hb);
   for (const ev of events) {
@@ -62,7 +64,7 @@ function change(ev, S, p) {
     const item = ev.value ? ev.value(S) : p;
     if (!item || typeof item != 'object') return false;
     // a paginated list that does not show the item: loaded again (where it goes is the server's to say)
-    if (d?.pg && d.key && !raw($.$r[n])?.some((x) => keyOf(d, x) === keyOf(d, item))) loaders[n]?.load();
+    if (d?.paginate && d.key && !raw($.$r[n])?.some((x) => keyOf(d, x) === keyOf(d, item))) loaders[n]?.load();
     else upsert(n, item);
   } else if (ev.op == 'merge') {
     if (d?.list && !hasKey()) return false;
@@ -103,7 +105,7 @@ function connect($, u, hb) {
   const arm = () => {
     disarm();
     if (!hb || state != 'open' || !t) return;
-    idle = sys.setTimeout(() => { idle = null; if (document.hidden) return; silent() ? lost(true) : arm(); }, Math.max(0, lastAt + 2 * hb - sys.now()) + 1);
+    idle = sys.setTimeout(() => { idle = null; if (sys.hidden()) return; silent() ? lost(true) : arm(); }, Math.max(0, lastAt + 2 * hb - sys.now()) + 1, 'clock');
   };
   const open = () => {
     if (closed && !hidden) return;
@@ -128,14 +130,15 @@ function connect($, u, hb) {
     }, [...new Set([...handlers.keys(), ...(hb ? ['heartbeat'] : [])])]);
   };
   const wait = (fn) => {
-    const delay = backoff * (1 + (Math.random() * 2 - 1) * 0.25);
-    backoff = Math.min(backoff * 2, 30_000);
+    const delay = jittered(backoff, sys.random, 0.25);
+    backoff = doubled(backoff);
     timer = sys.setTimeout(() => { timer = null; fn(); }, delay, 'backoff');
   };
   /** the session probe gates every reconnect: 2xx reconnects, 401 leads to sign-in (the request layer), anything else waits */
   const probe = async () => {
     if (closed || hidden) return;
     if (!config.sessionProbe) return void wait(open);
+    // (sinter's probe, against this runtime's configuration)
     const status = await http().raw(config.sessionProbe, { retry: false }).then((r) => r.status, (e) => e?.status ?? 0);
     if (closed || hidden) return;
     if (status >= 200 && status < 300) open();
@@ -156,14 +159,14 @@ function connect($, u, hb) {
     else wait(config.sessionProbe ? probe : open);
   };
   const stop = () => { t?.close(); t = null; openedAt = null; disarm(); sys.clearTimeout(timer); timer = null; };
-  listen(window, 'pagehide', () => { hidden = true; stop(); });
-  listen(window, 'pageshow', () => { if (!hidden) return; hidden = false; closed = false; set('connecting'); probe(); });
-  listen(document, 'visibilitychange', () => { if (document.hidden) return; silent() ? lost(true) : idle == null && arm(); });
-  listen(window, 'online', () => {
+  onEnd(sys.listen('pagehide', () => { hidden = true; stop(); }));
+  onEnd(sys.listen('pageshow', () => { if (!hidden) return; hidden = false; closed = false; set('connecting'); probe(); }));
+  onEnd(sys.listen('visibilitychange', () => { if (sys.hidden()) return; silent() ? lost(true) : idle == null && arm(); }));
+  onEnd(sys.listen('online', () => {
     if (closed || hidden) return;
     if (state == 'open' && t) lost(true);
     else if (state == 'retrying' && timer != null) { sys.clearTimeout(timer); timer = null; backoff = MIN_BACKOFF; probe(); }
-  });
+  }));
   onEnd(() => { closed = true; stop(); streams.delete(u); });
   queueMicrotask(open);
   return s;

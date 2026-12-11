@@ -9,8 +9,9 @@ export const versions = (snap) => {
   let version = null, got = null;
   return {
     /** `{ same }` (what the unchanged load stored) or `{ v }` (the body) */
-    async get(id, signal) {
-      const r = await http().raw(id, { signal });
+    async get(id, signal, quiet) {
+      // (a background load: no retry policy, `refresh` tries again)
+      const r = await http().raw(id, { signal, ...(!globalThis.__snNo_retry && quiet && { retry: false }) });
       got = r.ok || r.status == 304 ? r.headers.get('ETag') ?? r.headers.get('Last-Modified') : null;
       if (version && version.req == id && (r.status == 304 || got == version.v) && snap() == version.s) return { same: version.out };
       return { v: await readBody(r) };

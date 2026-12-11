@@ -121,7 +121,6 @@ const handler = {
   set(t, k, v, r) {
     v = raw(v);
     const had = Object.hasOwn(t, k), old = t[k], len = Array.isArray(t) && t.length;
-    globalThis.__snNo_undo || undo?.push([t, k, had, old]);
     Reflect.set(t, k, v, r);
     if (!had || !Object.is(old, v)) {
       trigger(t, k);
@@ -132,7 +131,6 @@ const handler = {
   },
   deleteProperty(t, k) {
     const had = Object.hasOwn(t, k);
-    if (had && !globalThis.__snNo_undo) undo?.push([t, k, true, t[k]]);
     delete t[k];
     if (had) { trigger(t, k); trigger(t, KEYS); }
     return true;
@@ -265,7 +263,8 @@ export const text = (el, S, f) => {
     else { const t = new Text(); n?.nodeType == 8 && !n.data ? n.replaceWith(t) : el.after(t); el = t; }
   }
   // a value the server already rendered is not written again (no mutation, no style or layout work)
-  return effect(() => { const v = str(f(S)); if (el.nodeType == 3) { if (el.data !== v) el.data = v; } else if (el.textContent !== v) el.textContent = v; });
+  // (as sinter's: `false` reads as such, null and undefined as nothing)
+  return effect(() => { const v = '' + (f(S) ?? ''); if (el.nodeType == 3) { if (el.data !== v) el.data = v; } else if (el.textContent !== v) el.textContent = v; });
 };
 export const attr = (el, S, name, f) => effect(() => {
   const v = f(S);
@@ -371,7 +370,7 @@ export function on(el, S, type, f0, q, m = 0, ms) {
       e.preventDefault();
     }
     // (a debounced handler runs in the context of the event that caused it, as sinter's does)
-    if (!globalThis.__snNo_debounce && ms) { const u = cause(); sys.clearTimeout(t); t = sys.setTimeout(() => as(u, () => f(e)), ms, 'debounce'); } else f(e);
+    if (!globalThis.__snNo_debounce && ms) { const u = cause(); sys.clearTimeout(t); t = sys.setTimeout(() => el.isConnected && as(u, () => f(e)), ms, 'debounce'); } else f(e);
   });
 }
 
@@ -525,7 +524,7 @@ export function state(o, key) {
 // ---- data: sinter's own request layer, config and token modules, unchanged (middleware, APIs, tokens, timeouts,
 // origin checks, SinterError); what follows calls them
 
-import { config, configure, $apis, $origins, SinterError, apiFor, tok, toError, isAbort, send, raw as rawReq, inflight, resetNet } from './net.js';
+import { config, configure, $apis, $origins, SinterError, apiFor, tok, toError, isAbort, layer, inflight, resetNet } from './net.js';
 import { readToken, signInOf, signOutAll, tokens, clearStored } from './net-token.js';
 export { $tokens } from './net-token.js';
 import { readUrl } from '../runtime/url.js';
@@ -539,7 +538,6 @@ export { $hv, $hq } from '../runtime/url.js';
 export { $k } from '../runtime/keys.js';
 
 /** the request layer: ./net.js */
-const layer = { send, raw: rawReq };
 export const http = () => layer;
 
 export const pick = (v, path) => {
@@ -569,7 +567,7 @@ export const instance = () => ({
       name, get meta() { return raw($.$meta[name]); }, key: defs[name]?.key ?? null, isCollection: !!defs[name]?.list,
       all: () => raw($.$r[name]) ?? [], get: (k) => (raw($.$r[name]) ?? []).find((x) => x === k || keyOf(defs[name], x) === (typeof k == 'object' ? keyOf(defs[name], k) : k)),
       replace: (v) => { $.$r[name] = v; }, upsert: (v) => upsert(name, v), merge: (k, f) => mergeInto(name, typeof k == 'object' ? k : h.get(k), f), remove: (k) => remove(name, typeof k == 'object' ? k : h.get(k)),
-      waiting: () => 0, base: () => ({ items: raw($.$r[name]), total: raw($.$meta[name])?.total ?? null }),
+      waiting: () => X.wait?.(name) ?? 0, base: () => { const [items, total] = X.base?.(name) ?? [raw($.$r[name]), raw($.$meta[name])?.total ?? null]; return { items, total }; },
       refresh: async () => { await loaders[name]?.load(); },
     });
     return h;
@@ -581,7 +579,7 @@ export const hear = (s, l) => {
   l.off = () => { prev?.(); off(); };
 };
 
-const sorted = (list, order) => {
+export const sorted = (list, order) => {
   if (!order || !Array.isArray(list)) return list;
   const desc = order[0] == '-', f = desc ? order.slice(1) : order;
   return [...list].sort((a, b) => (a?.[f] < b?.[f] ? -1 : a?.[f] > b?.[f] ? 1 : 0) * (desc ? -1 : 1));
@@ -605,7 +603,7 @@ export const keyOf = (d, x) => (d?.key ? d.key.map((k) => x?.[k]).join('\u0000')
 /** every resource's `$r` and `$meta` entries, before any of them runs (one's `when` may read another's state) */
 function declare($, all) {
   for (const d of all) {
-    $.$meta[d.name] = { loading: false, error: null, loadedAt: null, ...(d.paginate ? { page: 1, pages: null, total: null, from: null, to: null, hasNext: false, hasPrev: false } : {}), ...(d.fed ? { live: null } : {}) };
+    $.$meta[d.name] = { loading: false, error: null, loadedAt: null, ...(d.total || d.paginate ? { total: null } : {}), ...(d.paginate ? { page: 1, pages: null, from: null, to: null, hasNext: false, hasPrev: false } : {}), ...(d.fed ? { live: null } : {}) };
     $.$r[d.name] = d.list ? [] : null;
   }
 }
@@ -618,34 +616,49 @@ export function resources($, ver, pager) {
 
 function resource($, o, versions, pager) {
   // per page, the build drops what no resource of the page uses (`globalThis.__snNo_<feature>`, plugin.mjs `FLAGS`)
-  const { name, url, total } = o, when = !globalThis.__snNo_when && o.when, call = !globalThis.__snNo_call && o.call,
+  const { name, url } = o, total = !globalThis.__snNo_total && o.total, when = !globalThis.__snNo_when && o.when, call = !globalThis.__snNo_call && o.call,
     select = !globalThis.__snNo_select && o.select, then = !globalThis.__snNo_then && o.then, list = !globalThis.__snNo_list && o.list,
     order = !globalThis.__snNo_order && o.order, pg = !globalThis.__snNo_pager && o.paginate, data = globalThis.__snNo_emb ? null : o.data,
-    so = !globalThis.__snNo_so && o.so, each = !globalThis.__snNo_each && o.each;
+    so = !globalThis.__snNo_so && o.so, each = !globalThis.__snNo_each && o.each, body = !globalThis.__snNo_body && o.body,
+    lc = !globalThis.__snNo_cache && X.c;
   if (globalThis.__snNo_ver) versions = null;
   defs[name] = o;
   const meta = $.$meta[name];
   let lag = null;
   if (!globalThis.__snNo_typing) onEnd(() => sys.clearTimeout(lag));
-  const ver = globalThis.__snNo_ver || call || each || !versions ? null : versions(() => JSON.stringify(raw($.$r[name])));
+  const ver = globalThis.__snNo_ver || call || each || body || !versions ? null : versions(() => JSON.stringify(raw($.$r[name])));
   let last, c, emb = data != null ? embedded(data) : undefined;
-  // keyset pages: the parameters of the page shown, and its first and last item (where `prev` and `next` start)
-  let ends = [null, null];
-  const store = (v, body, page, dir, picked, req) => {
-    if (!picked) v = pick(v, select);
-    $.$r[name] = list ? sorted(Array.isArray(v) ? v : [], order) : v ?? null;
-    if (pg) ends = pager.received(meta, v, body, page, dir, pg, total, picked);
+  // the pager (rt-pager.js): the page shown, and where `page()` goes
+  const P = pg ? pager.make({ $, o, meta, all: () => raw($.$r[name]) ?? [], load: (m) => last != null && load(last, null, m), url: () => last, busy: () => flying > 0, failed: (e) => fail(e) }) : null;
+  /** the data into `$r` (a list sorted), its total into `$meta`, positions into the pager's state; `m` the pager's move */
+  const fill = (v, t, m, more) => {
+    if (list) v = Array.isArray(v) ? v : [];
+    if (!globalThis.__snNo_pager && P?.appends(m) && list) for (const x of v) upsert(name, x);
+    else if (globalThis.__snNo_layers || !X.st?.(name, list ? sorted(v, order) : v ?? null, t)) {
+      $.$r[name] = list ? sorted(v, order) : v ?? null;
+      if (total || pg) meta.total = t;
+    }
+    if (!globalThis.__snNo_pager && P) P.received(Array.isArray(v) ? v : [], t, m, more);
+  };
+  /** a response stored (`req` its URL, for the page-load cache); what `then` gets */
+  const store = (b, m, req) => {
+    const v = pick(b, select), t = total ? pick(b, total) : null, more = pg?.more;
+    fill(v, t == null ? null : +t, m, more ? !!pick(b, more) : null);
     meta.error = null;
-    // what the previous page prefetched (`picked`): shown, not loaded (`loadedAt` stays null, as in sinter: a guard
-    // such as `$meta.user.loadedAt && !user` must not act on it); the request follows
-    if (picked) return;
-    done(v);
+    if (lc) lc.loaded(o, req, !globalThis.__snNo_pager && P?.appends(m));
+    return v;
   };
   /** loaded: `then` runs with what the load stored */
   const done = (v) => {
     meta.loadedAt = new Date(sys.now());
     meta.loading = false;
     if (then) then(sub($, { $result: v }));
+  };
+  const fail = (e, known) => {
+    meta.error = e;
+    meta.loading = false;
+    for (const g of guards) g();
+    if (!known) unhandled(e, null, name);
   };
   // `refresh`: reloaded in the background once that long has passed since the last load, whatever caused it; paused
   // while the page is hidden (one that fell due then runs when it shows); a failure waits twice as long, up to 30 s
@@ -656,7 +669,7 @@ function resource($, o, versions, pager) {
     if (sys.hidden()) return void (due = true);
     // a load running settles and starts the clock again; with `when` falsy there is nothing to load
     if (flying || last == null) return;
-    load(last, call && JSON.parse(last), meta.page ?? 1, undefined, true);
+    load(last, call && JSON.parse(last), undefined, true);
   };
   const settled = every ? (ok) => {
     wait = ok ? every : Math.min(wait * 2, Math.max(every, 30_000));
@@ -667,31 +680,43 @@ function resource($, o, versions, pager) {
     onEnd(sys.listen('visibilitychange', () => { if (due && !sys.hidden()) { due = false; fire(); } }));
     onEnd(() => sys.clearTimeout(rt));
   }
-  let first = true;
-  const load = (id, args, page, dir, quiet) => {
+  let first = true, again = null, loud = false;
+  /** loads `id` (a URL, a call's arguments as JSON, an `each`'s URLs as JSON); `m`: the pager's move, its current one by default */
+  const load = (id, args, m, quiet) => {
     c?.abort();
     const ac = (c = new AbortController());
+    if (!globalThis.__snNo_pager && P) m ??= P.current();
+    const req = !globalThis.__snNo_pager && P ? P.request(id, m) : id;
     if (!quiet) meta.loading = true;
     hold(untrack(globalThis.__snNo_refresh ? get : async () => {
       flying++;
-      try { await get(); } finally { flying--; if (!ac.signal.aborted) settled?.(meta.error == null); }
+      // writes made while it runs (server events, settled optimistic changes) are replayed on its response (rt-layers.js)
+      const mark = !globalThis.__snNo_layers && X.sl?.(name);
+      let r;
+      try { r = await get(); } finally {
+        flying--;
+        if (!globalThis.__snNo_layers) X.el?.(name, mark, !!r);
+        if (!ac.signal.aborted) { settled?.(meta.error == null); P?.settled(meta.error == null); }
+      }
+      if (r) done(r[0]);
     }));
     async function get() {
       let v;
       try {
         if (call) v = await call.run(args, { signal: ac.signal, request: (u, i) => http().send(u, { ...i, signal: ac.signal }), el: null });
-        else if (each) v = { [select ?? '']: (await Promise.all(JSON.parse(id).map((u) => http().send(u, { signal: ac.signal })))).flatMap((b) => pick(b, select) ?? []) };
+        else if (each) v = { [select ?? '']: (await Promise.all(JSON.parse(id).map((u) => http().send(u, { signal: ac.signal, ...(!globalThis.__snNo_retry && quiet && { retry: false }) })))).flatMap((b) => pick(b, select) ?? []) };
+        else if (body) v = await http().send(req.slice(0, req.indexOf('\u0000')), { method: 'POST', body: JSON.parse(req.slice(req.indexOf('\u0000') + 1)), signal: ac.signal });
         else if (ver) {
           // unchanged since the data shown (rt-versions.js): nothing stored, `then` runs with what that load stored
-          const r = await ver.get(id, ac.signal);
+          const r = await ver.get(req, ac.signal, quiet);
           if (ac.signal.aborted) return;
           if ('same' in r) {
             meta.error = null;
-            return done(r.same);
+            return [r.same];
           }
           v = r.v;
         }
-        else v = await http().send(id, { signal: ac.signal });
+        else v = await http().send(req, { signal: ac.signal, ...(!globalThis.__snNo_retry && quiet && { retry: false }) });
         if (ac.signal.aborted) return;
         if (each && !select) v = v[''];
       } catch (e) {
@@ -700,56 +725,80 @@ function resource($, o, versions, pager) {
         const a = !globalThis.__snNo_tokens && !call && !each && e instanceof SinterError && e.status == 401 && apiFor(id);
         if (globalThis.__snNo_tokens || !(a?.t && tok.read?.(a.t) == null)) {
           // reported (`sn-error`, `onError`) once: a reload that fails while it is failing already reports nothing new
-          const known = meta.error != null, error = call ? callError(e) : toError(e);
-          meta.error = error;
-          meta.loading = false;
-          for (const g of guards) g();
-          if (!known) unhandled(error, null, name);
+          fail(call ? callError(e) : toError(e), quiet && meta.error != null);
           return;
         }
-        v = null;
-        store(v, v, page, dir);
+        fill(null, null, m, null);
         for (const g of guards) g();
-        return;
+        return [null];
       }
-      store(v, v, page, dir, false, id);
-      ver?.stored(id, raw($.$r[name]));
+      const out = store(v, m, req);
+      ver?.stored(req, raw($.$r[name]));
+      return [out];
     }
   };
-  /** the request of page `page` (`q`: a keyset page's own parameters) */
-  const ident = (page, q) => {
+  /** the request: a URL (without a pager's parameters), a call's arguments, an `each`'s URLs, a POST's URL and body; null for none */
+  const ident = () => {
     if (!when ? false : !when($)) return null;
     if (call) return JSON.stringify(call.args($));
     if (each) return JSON.stringify((each.list($) ?? []).map((it) => url(sub($, { [each.item]: it }))));
-    let u = url($);
-    if (pg) u = pager.request(u, pg, page, q);
-    return u;
+    if (body) return url($) + '\u0000' + JSON.stringify(body($) ?? null);
+    return url($);
   };
   effect(() => {
-    const page = !globalThis.__snNo_pager && pg?.model ? pager.toPage($.$url[pg.model]) : 1;
-    const id = ident(page, null);
-    if (id === last) return;
+    // `model` (paginate): the page the URL names
+    const n = !globalThis.__snNo_pager && pg?.model ? pager.toPage($.$url[pg.model]) : 0;
+    const id = ident();
+    // a fan-out over no items: loaded once its list is (an empty list is an answer, a pending one is not)
+    const none = !globalThis.__snNo_each && each && id == '[]';
+    if (none && meta.loadedAt == null && (!each.of || $.$meta[each.of]?.loadedAt != null)) untrack(() => { $.$r[name] = []; meta.loadedAt = new Date(sys.now()); });
+    if (id === last) return void (!globalThis.__snNo_pager && untrack(() => P?.follow(n)));
     last = id;
-    if (id == null) { c?.abort(); meta.loading = false; return; }
-    // the server put the data in the page: used once, at mount (a signed-out answer only while no token is stored)
-    if (!globalThis.__snNo_emb && emb !== undefined) {
-      const v = emb, a = so && apiFor(id);
-      emb = undefined;
-      if (!(a?.t && tok.read?.(a.t) != null)) { first = false; return untrack(() => store(v, v, page, undefined, false, id)); }
+    if (none) { c?.abort(); if (raw($.$r[name])?.length) $.$r[name] = []; meta.loading = false; return; }
+    // `when` falsy: emptied, and not loaded, as before the first load (a list's empty state waits for one)
+    if (id == null) {
+      c?.abort();
+      untrack(() => { if (meta.loadedAt || meta.error) { $.$r[name] = list ? [] : null; meta.loadedAt = meta.error = null; } });
+      if (lc) lc.cleared(o);
+      meta.loading = false;
+      return;
     }
-    first = false;
-    // typing: once it pauses (sinter's `changed(soft)`); anything else loads now
-    if (!globalThis.__snNo_typing) { sys.clearTimeout(lag); lag = null; }
-    if (!globalThis.__snNo_typing && SOFT) lag = sys.setTimeout(() => { lag = null; load(id, call && JSON.parse(id), page); }, TYPING, 'debounce');
-    else load(id, call && JSON.parse(id), page);
+    untrack(() => {
+      // the server put the data in the page: used once, at mount (a signed-out answer only while no token is stored)
+      if (!globalThis.__snNo_emb && emb !== undefined) {
+        const v = emb, a = so && apiFor(id);
+        emb = undefined;
+        if (!(a?.t && tok.read?.(a.t) != null)) {
+          first = false;
+          P?.reset(0);
+          const m = P?.current();
+          return done(store(v, m, P ? P.request(id, m) : id));
+        }
+      }
+      // the page-load cache (rt-cache.js): what this request showed before, shown now and revalidated
+      if (lc && first) {
+        P?.reset(0);
+        const m = P?.current(), hit = lc.read(o, P ? P.request(id, m) : id);
+        if (hit) fill(hit.items, hit.total, m, null);
+      }
+      if (!globalThis.__snNo_pager) P?.reset(first ? 0 : 2);
+      first = false;
+      // typing: once it pauses (sinter's `changed(soft)`); anything else loads now
+      if (!globalThis.__snNo_typing) { sys.clearTimeout(lag); lag = null; }
+      if (!globalThis.__snNo_typing && SOFT) lag = sys.setTimeout(() => { lag = null; load(id, call && JSON.parse(id)); }, TYPING, 'debounce');
+      else load(id, call && JSON.parse(id));
+    });
   });
   loaders[name] = {
     /** the URL it loads from (without a page's parameters), null when it loads from none */
-    url: () => (last == null || call || each ? null : untrack(() => url($))),
-    /** `quiet`: in the background, `loading` unchanged */
-    load: (quiet) => last != null && load(last, call && JSON.parse(last), meta.page ?? 1, undefined, quiet),
+    url: () => (last == null || call || each || body ? null : untrack(() => url($))),
+    /** `quiet`: in the background, `loading` unchanged; several in one task share one request (quiet only if every one was) */
+    load(quiet) {
+      if (!quiet) loud = true;
+      return (again ??= Promise.resolve().then(() => { again = null; const q = !loud; loud = false; last != null && load(last, call && JSON.parse(last), undefined, q); }));
+    },
     /** `page(name, target)`: a page number, or first, prev, next, last (rt-pager.js) */
-    page: (target) => !globalThis.__snNo_pager && pg && pager.turn(target, { $, o, meta, pg, ends, ident, go: (id, n, dir) => { last = id; load(id, null, n, dir); } }),
+    page: (target) => !globalThis.__snNo_pager && P?.go(target),
   };
 }
 
@@ -758,14 +807,18 @@ function resource($, o, versions, pager) {
 /** inserts or replaces `v` in a keyed list resource by its key; a single resource takes it whole */
 export function upsert(name, v) {
   const $ = PAGE, d = defs[name], cur = $.$r[name];
+  if (!globalThis.__snNo_layers && X.w?.(name, { o: 'u', k: keyOf(d, v), v: raw(v) })) return;
   if (!d?.list) return void ($.$r[name] = v);
   const k = keyOf(d, v), i = raw(cur).findIndex((x) => keyOf(d, x) === k);
-  if (i >= 0) cur[i] = v;
-  else $.$r[name] = sorted([...raw(cur), v], d.order);
+  // (a new list: its rows read their items untracked, and the item's place in the order may change)
+  const next = [...raw(cur)];
+  i >= 0 ? (next[i] = raw(v)) : next.push(raw(v));
+  $.$r[name] = sorted(next, d.order);
 }
 /** removes the item with `v`'s key (or `v` itself) from a list resource; a single resource goes to null */
 export function remove(name, v) {
   const $ = PAGE, d = defs[name], cur = raw($.$r[name]);
+  if (!globalThis.__snNo_layers && X.w?.(name, { o: 'r', k: keyOf(d, v), x: raw(v) })) return;
   if (!d?.list) return void ($.$r[name] = null);
   const k = keyOf(d, v), r = raw(v);
   $.$r[name] = cur.filter((x) => !(x === r || (k != null && keyOf(d, x) === k)));
@@ -775,6 +828,7 @@ export function mergeInto(name, v, fields) {
   const $ = PAGE, d = defs[name], cur = $.$r[name];
   if (!cur) return;
   fields = safe(fields);
+  if (!globalThis.__snNo_layers && X.w?.(name, { o: 'm', k: keyOf(d, v), x: raw(v), v: fields })) return;
   if (!d?.list) return void Object.assign(cur, fields);
   const k = keyOf(d, v), x = cur.find((y) => keyOf(d, y) === k);
   if (!x) return;
@@ -801,9 +855,6 @@ const NOUSER = new WeakSet();
 const cause = () => EV ?? (OUT?.eventPhase ? OUT : window.event);
 const as = (u, fn) => { const was = EV; EV = u; try { return fn(); } finally { EV = was; } };
 
-/** an optimistic change being made now: each write it makes (`[object, key, had, old]`), undone if the request fails */
-let undo = null;
-const revert = (list) => { for (const [o, k, had, v] of list.reverse()) had ? (reactive(o)[k] = v) : delete reactive(o)[k]; };
 
 // ---- nested lists (sinter's nested module): a source `comments>replies` names lists under a resource's items
 
@@ -824,8 +875,9 @@ export function byItem(op, names, item, set) {
 const byId = (id) => document.getElementById(id);
 export const F_merge = () => (names, obj, fields) => {
   if (!obj) return;
-  // an object of the store: changed where it is, wherever it shows (a row, a nested list, another resource)
-  if (raw(obj) !== obj) {
+  // an object of the store: changed where it is, wherever it shows (a row, a nested list, another resource); with
+  // layers (rt-layers.js), a keyed resource's item by its key
+  if (raw(obj) !== obj && (globalThis.__snNo_layers || !X.w || ![names].flat().some((n) => defs[n]?.key))) {
     Object.assign(obj, safe(fields));
     // an ordered list that holds it stays in order
     if (!globalThis.__snNo_order) for (const n of [names].flat()) { const d = defs[n], cur = raw(PAGE.$r[n]); if (d?.order && cur?.includes?.(raw(obj))) PAGE.$r[n] = sorted(cur, d.order); }
@@ -975,9 +1027,10 @@ export function action(el, S, type, a) {
     const q = a.confirm && a.confirm($);
     if (q && !(await (config.confirm ?? ((x) => window.confirm(x)))(q))) return;
     if (a.concurrency == 'block' && st.n) return;
-    let undone = null, bad = null;
-    if (a.optimistic) { undo = []; try { a.optimistic($); } catch (err) { bad = err; } undone = undo; undo = null; }
-    const drop = (ok) => { if (!ok && undone) revert(undone); undone = null; };
+    // an optimistic change: layers over the resources it changes (rt-layers.js), committed or rolled back as the request settles
+    let settle = null, bad = null;
+    if (a.optimistic) try { settle = X.rec(() => a.optimistic($)); } catch (err) { bad = err; }
+    const drop = (ok) => { settle?.(ok); settle = null; };
     if (bad) { drop(); return unhandled(toError(bad), el); }
     const run = () => void send($, url, body, drop, u);
     if (!st.n) run();
@@ -993,7 +1046,7 @@ export function action(el, S, type, a) {
     // server errors on the form: sinter's fields module where the page loads it, else the nearest state's `$error`
     const own = a.call ? null : a.form ? el : el.form;
     if (own && a.err && '$error' in S[a.err]) own[STATE] ??= [a.err, S[a.err]];
-    const fs = null, holder = a.err && '$error' in S[a.err] ? S[a.err] : null;
+    const fs = !globalThis.__snNo_fields && X.fs?.sent(el, a), holder = a.err && '$error' in S[a.err] ? S[a.err] : null;
     if (holder) holder.$error = null;
     el.setAttribute('aria-busy', 'true');
     if (a.form && a.concurrency == 'block' && !st.off) {
@@ -1034,8 +1087,12 @@ export function action(el, S, type, a) {
   el.addEventListener(type, (e) => {
     // an action prevents only native defaults: a submit, a link, a form's button
     if (!(e instanceof CustomEvent) && (e.type == 'submit' || el.localName == 'a' || (e.type == 'click' && /^(button|input)$/.test(el.localName) && el.closest('form')))) e.preventDefault();
-    fire(e);
+    // `data-sn-debounce`: one run, that long after the last trigger, in the context of the event that caused it
+    if (!globalThis.__snNo_debounce && a.debounce) { const u = cause(); sys.clearTimeout(dt); dt = sys.setTimeout(() => as(u, () => fire(e)), a.debounce, 'debounce'); }
+    else fire(e);
   });
+  let dt;
+  if (!globalThis.__snNo_debounce && a.debounce) onEnd(() => sys.clearTimeout(dt));
 }
 
 /** a call's failure: SinterErrors as they are, anything else with status null (sinter's call.ts) */
@@ -1115,7 +1172,7 @@ export const $test = globalThis.__snNo_env ? null : {
     tpls.length = 0; TS = []; found = null; DEFS_ALL = []; PAGE = null; FNS = {};
     for (const o of [X, loaders, defs]) for (const k of Object.keys(o)) delete o[k];
     hears.clear(); streams.clear(); waiting.clear(); guards.length = 0;
-    EV = OUT = undo = schemes = null; SYNTH = SOFT = false;
+    EV = OUT = schemes = null; SYNTH = SOFT = false;
     resetNet();
   },
 };
@@ -1128,14 +1185,17 @@ const guards = [];
 export function signedIn($, si, cond) {
   let gone = false;
   tokens.out = false;
+  // (a change's check goes after the turn's `$url` writes are in the address: the return URL has them)
+  let now = true;
   const check = () => {
     const t = config.apis.find((a) => a.n == si.a)?.t ?? si.t;
     if (gone || tokens.out || readToken(t) != null) return;
     if (cond && !cond($)) return;
     gone = true;
-    sys.replace(signInOf(si.i));
+    now ? sys.replace(signInOf(si.i)) : queueMicrotask(() => sys.replace(signInOf(si.i)));
   };
   effect(check);
+  now = false;
   guards.push(() => untrack(check));
 }
 
@@ -1228,6 +1288,8 @@ export const history = (reads, typing, evs) => ($, $url, urlNow, path) => {
     ty?.stop();
     kind = 0;
     const n = urlNow();
+    // (a pager whose page is in the URL loads the page the entry names: rt-pager.js)
+    if (!globalThis.__snNo_pager) { X.back = 1; queueMicrotask(() => { X.back = 0; }); }
     for (const k of Object.keys(raw($url))) if (!(k in n)) delete $url[k];
     Object.assign($url, n);
   };

@@ -163,7 +163,6 @@ export function generatePage(p, lz, paths) {
           if (a.call) o.push(`call: { args: ${F(a.call.args)}, run: ${F(a.call.run)} }`);
           else if (a.u != null) o.push(`url: ${F(a.u)}`); else no('action without compiled url');
           for (const k of ['body', 'then', 'catch', 'optimistic', 'confirm', 'when']) if (a[k] != null) o.push(`${k}: ${F(a[k])}`);
-          if (a.optimistic != null) use.add('undo');
           if (a.enc) o.push('enc: 1');
           if (a.retry) o.push(`retry: ${J(a.retry)}`);
           if (a.form) o.push('form: 1');
@@ -173,7 +172,7 @@ export function generatePage(p, lz, paths) {
           if (a.concurrency != 'queue') o.push(`concurrency: ${J(a.concurrency)}`);
           if (a.ap) o.push(`ap: ${J(a.ap)}`);
           if (err) o.push(`err: ${J(err)}`);
-          if (a.debounce != null) no('action.debounce');
+          if (a.debounce != null) { o.push(`debounce: ${a.debounce}`); use.add('debounce'); }
           if (b.q != null) no('action with key filter');
           return `[${R('action')}, ${J(b.n)}, { ${o.join(', ')} }]`;
         }
@@ -278,11 +277,22 @@ export function generatePage(p, lz, paths) {
     if (r.so) put('so', 1);
     if (r.fed) put('fed', 1);
     if (r.cache != null) put('cache', J(r.cache));
-    if (r.each) put('each', `{ item: ${J(r.each.item)}, list: ${F(r.each.list)} }`);
+    if (r.each) put('each', `{ item: ${J(r.each.item)}, list: ${F(r.each.list)}${r.each.of ? ', of: ' + J(r.each.of) : ''} }`);
     if (r.refresh != null) put('refresh', r.refresh);
-    for (const k of ['body', 'fx']) if (r[k] != null) no('resource.' + k);
+    if (r.body != null) put('body', F(r.body));
+    if (r.fx != null) no('resource.fx');
     return `  { ${o.join(', ')} },`;
   });
+  // the store's layers (rt-layers.js): optimistic changes, and the writes a load replays on its response
+  if ((ir.actions ?? []).some((a) => a.optimistic != null) || ir.syncs?.length) { use.add('layers'); lines.push(`${M('rt-layers.js', 'layers')}();`); }
+  // server errors on a form's fields (rt-fields.js): sinter's fields module
+  const fielded = dropped.some((d) => /\/fields$/.test(d));
+  if (fielded) lines.push(`${M('rt-fields.js', 'fields')}();`);
+  // `data-sn-options` (rt-options.js): sinter's options module
+  if (dropped.some((d) => /\/options$/.test(d))) lines.push(`${M('rt-options.js', 'options')}();`);
+  // the page-load cache and Back (rt-cache.js): sinter's `cache` feature, or its smaller `back`
+  const cached = dropped.some((d) => /\/(cache|back)$/.test(d));
+  if (cached) lines.push(`${M('rt-cache.js', 'cache')}();`);
   if (ir.resources.length) {
     const a = trim([opt.get('rt-versions.js') ? 'versions' : '0', opt.get('rt-pager.js') ? 'pager' : '0']);
     lines.push(`${R('resources')}($${a.map((x) => ', ' + x).join('')});`);
@@ -311,7 +321,8 @@ export function generatePage(p, lz, paths) {
   // the `$f` functions its expressions name, `$url` history where it writes `$url` or reads links' parameters, lazy lets
   const fnNames = [...new Set(fns.flatMap((f) => [...f.matchAll(/\$f\.([A-Za-z]\w*)/g)].map((m) => m[1])))].sort();
   const fnObj = `{ ${fnNames.map((n) => `${n}: ${R('F_' + n)}`).join(', ')} }`;
-  const hist = urlWrites || ir.urlReads ? `${R('history')}(${ir.urlReads ? J(ir.urlReads) : 'null'}, ${typed ? M('rt-typing.js', 'typing') : 'null'}, ${urlWrites && ir.ev?.length ? J(ir.ev) : 'null'})` : '';
+  // (a pager whose page is in the URL writes it too)
+  const hist = urlWrites || ir.urlReads || ir.resources.some((r) => r.paginate?.model) ? `${R('history')}(${ir.urlReads ? J(ir.urlReads) : 'null'}, ${typed ? M('rt-typing.js', 'typing') : 'null'}, ${urlWrites && ir.ev?.length ? J(ir.ev) : 'null'})` : '';
   const lzy = ir.lm?.length ? `${R('lazy')}([${ir.lm.map((i) => F(i)).join(', ')}])` : '';
   const pageLine = `const $ = page(${J(ir.path ?? [])}, ${J(ir.urlArrays ?? [])}, ${fnObj}${hist || lzy ? ', ' + (hist || 'null') : ''}${lzy ? ', ' + lzy : ''});`;
   const names = [...rt].sort();
@@ -367,7 +378,7 @@ export function generatePage(p, lz, paths) {
     pp: ts.some((t) => t.item?.[0] == '$' && t.item[1] == 'p'), refresh: has('refresh'), when: has('when'), call: has('call'), select: has('select'), then: has('then'), list: rs.some((r) => r.key || r.ls),
     order: has('order'), pager: has('paginate'), emb: has('data'), so: has('so'), each: has('each'),
     ver: !!versioned && rs.some((r) => !r.call && !r.each), typing: typed,
-    keys: use.has('keys'), debounce: use.has('debounce'), undo: use.has('undo'), dialog: use.has('dialog'),
+    keys: use.has('keys'), debounce: use.has('debounce'), layers: use.has('layers'), dialog: use.has('dialog'), body: has('body'), cache: cached, total: has('total'), lcache: dropped.some((d) => /\/cache$/.test(d)), fields: fielded,
     url: !!(hist || rs.some((r) => r.paginate?.model) || fns.some((f) => /\$url\b/.test(f))),
     now: fns.some((f) => /\$now\b/.test(f)), d: fns.some((f) => /\$d\(/.test(f)) };
   // a model's input type: text-like ones need none of the checkbox, select and number paths (an unknown one needs them all)

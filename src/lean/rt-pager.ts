@@ -1,47 +1,135 @@
 // @ts-nocheck -- the lean runtime, ported from bench/lean (docs/proposals/redesign-notes/lean-direct.md); typed in a later pass
-// The direct runtime's pagination (sinter's paginate.ts): imported only by pages with a paginated resource, whose
-// resource options carry it as `pager`.
-import { pick, sub, untrack } from './rt.js';
+// The direct runtime's pagination (sinter's paginate.ts, its pager as it is): imported only by pages with a paginated
+// resource, whose resource options carry it as `pager`. Keyset, numbered and append lists, moved by `page()`; with
+// `model` the URL is the single source: `page()` writes the parameter and the pager follows it.
+import { sub, X, SinterError } from './rt.js';
 import { withParams } from '../runtime/url.js';
-import { base as pageBase, pageParams, toPage } from '../runtime/pages.js';
+import { base, firstParams, pageParams, toPage } from '../runtime/pages.js';
 
 export const pager = {
   toPage,
-  /** the request URL of page `page` (`q`: a keyset page's own parameters) */
-  request: (u, pg, page, q) => withParams(u, pg.mode == 'numbered' ? pageParams(pg, page) : q ?? pageBase(pg, 'first')),
-  /** sinter's `received`: the items' positions and whether there is more either way, into `meta`; the first and last item */
-  received(meta, v, body, page, dir, pg, total, picked) {
-    const t = total ? (picked ? body : pick(body, total)) : null, n = Array.isArray(v) ? v.length : 0;
-    const more = pg.more ? pick(body, pg.more) : undefined, full = more ?? n >= pg.size;
-    const pages = t != null ? Math.max(1, Math.ceil(t / pg.size)) : null;
-    let from, to, hasPrev, hasNext;
-    if (pg.mode == 'numbered' || dir == 'page') {
-      from = n ? (page - 1) * pg.size + 1 : 0; to = n ? from + n - 1 : 0;
-      hasPrev = page > 1; hasNext = more ?? (pages != null ? page < pages : full);
-    } else if (dir == 'next') {
-      from = n && meta.to != null ? meta.to + 1 : n ? null : 0; to = n ? (from != null ? from + n - 1 : null) : 0;
-      hasPrev = true; hasNext = full;
-    } else if (dir == 'prev') {
-      hasNext = true;
-      if (!full) { from = n ? 1 : 0; to = n; hasPrev = false; }
-      else { to = meta.from != null ? meta.from - 1 : null; from = to != null ? to - n + 1 : null; hasPrev = more ?? (from == null || from > 1); }
-    } else { from = n ? 1 : 0; to = n; hasPrev = false; hasNext = full; }
-    Object.assign(meta, { page, pages, total: t ?? null, from, to, hasPrev, hasNext });
-    return [v?.[0] ?? null, v?.[n - 1] ?? null];
-  },
-  /** `page(name, target)`: a page number, or first, prev, next, last */
-  turn(target, { $, o, meta, pg, ends, ident, go }) {
-    const cur = meta.page ?? 1;
-    const n = typeof target == 'number' ? target : target == 'first' ? 1 : target == 'prev' ? cur - 1 : target == 'next' ? cur + 1 : meta.pages ?? cur;
-    if (n < 1 || (meta.pages != null && n > meta.pages)) return;
-    if (pg.model) return void $.$u(pg.model, n == 1 ? null : String(n));
-    let q;
-    if (pg.mode == 'numbered' || typeof target == 'number' || target == 'first') q = pg.mode == 'numbered' ? null : pageBase(pg, 'first');
-    else {
-      const item = target == 'prev' ? ends[0] : ends[1];
-      q = { ...(pg.cursor != null ? o.cursor(sub($, { $p: item })) : {}), ...pageBase(pg, target == 'prev' ? 'prev' : 'next') };
-    }
-    const id = untrack(() => ident(n, q));
-    if (id != null) go(id, n, typeof target == 'number' ? 'page' : target);
+  /**
+   * one resource's pager. `l`: what it needs of the resource: `$`, `o` (its def), `meta`, `all()` (its items),
+   * `load(move)`, `url()` (null while `when` is false), `busy()` (a load running), `failed(error)`
+   */
+  make(l) {
+    const cfg = l.o.paginate, m = l.meta;
+    let move = { dir: cfg.mode === 'numbered' ? 'page' : 'first', page: 1, params: firstParams(cfg), from: null, to: null };
+    let requested = 1, failed = false;
+    const param = () => toPage(l.$.$url[cfg.model]);
+    const at = (n) => ({ dir: 'page', page: n, params: pageParams(cfg, n), from: null, to: null });
+    const write = (n, kind) => l.$.$u(cfg.model, n > 1 ? '' + n : null, kind);
+    const pageOf = (target, from, pages) => {
+      if (target == 'last' && pages == null) { globalThis.__snNo_env || console.warn(`sinter: page(${l.o.name}, 'last') needs a known total`); return null; }
+      return Math.max(1, Math.floor(typeof target == 'number' ? target : target == 'first' ? 1 : target == 'prev' ? from - 1 : target == 'next' ? from + 1 : pages));
+    };
+    const toUrl = (target) => {
+      if (l.url() == null) return;
+      const from = failed ? m.page ?? 1 : requested, pages = m.pages ?? null;
+      if (target == 'prev' ? from <= 1 : target == 'next' && (pages != null ? from >= pages : l.busy() || !m.hasNext)) return;
+      let n = pageOf(target, from, pages);
+      if (n == null) return;
+      if (pages != null) n = Math.min(n, pages);
+      if (n == requested && n == param()) { if (failed) l.load(at(n)); return; }
+      write(n, 4);
+    };
+    return {
+      /** after each load: whether it failed */
+      settled(ok) { failed = !ok; },
+      reset(why = 2) {
+        if (!cfg.model) {
+          move = cfg.mode === 'numbered' ? at(1) : { dir: 'first', page: 1, params: firstParams(cfg), from: null, to: null };
+          return;
+        }
+        // the first URL after mount restores the URL's page, Back and Forward load it; any other change of the
+        // resource's URL (a filter) starts at page 1, a replace
+        const fresh = why == 2 && !X.back;
+        if (fresh && param() > 1) write(1, 1);
+        move = at(fresh ? 1 : param());
+      },
+      follow(n) {
+        if (cfg.model && l.url() != null && n != requested) l.load(at(n));
+      },
+      current() {
+        if (cfg.model) return at(param());
+        if (cfg.mode === 'append' && move.dir !== 'first') {
+          // a reload reloads everything loaded so far in one request
+          return { dir: 'all', page: 1, params: base(cfg, 'first', Math.max(cfg.size, l.all().length)), from: null, to: null };
+        }
+        return move;
+      },
+      /** the request URL of move `mv` */
+      request(u, mv) {
+        if (cfg.model) requested = mv.page;
+        return withParams(u, mv.params);
+      },
+      appends: (mv) => cfg.mode === 'append' && mv?.dir === 'next',
+      go(target) {
+        const why = typeof target == 'number'
+          ? cfg.mode != 'numbered' && !cfg.skipParam && 'keyset pagination cannot jump to a page number; add `jump: true` to paginate'
+          : !['first', 'prev', 'next', 'last'].includes(target) && 'not a direction';
+        if (why) {
+          const e = new SinterError(null, target, `page(${l.o.name}, ${JSON.stringify(target)}): ${why}`);
+          console.warn('sinter: ' + e.message);
+          return l.failed(e);
+        }
+        if (cfg.model) return toUrl(target);
+        if (target == 'prev' ? !m.hasPrev : target == 'next' && !m.hasNext) return;
+        const items = l.all();
+        const cursor = (item) => {
+          if (l.o.cursor == null || item === undefined) return {};
+          const out = {}, c = l.o.cursor(sub(l.$, { $p: item }));
+          // like a URL template's query parameters: null and undefined fields are left out
+          for (const [k, v] of Object.entries(c ?? {})) if (v != null) out[k] = String(v);
+          return out;
+        };
+        const from = m.from ?? null, to = m.to ?? null;
+        let mv;
+        if (cfg.mode === 'numbered') {
+          const n = pageOf(target, m.page ?? 1, m.pages ?? null);
+          if (n == null) return;
+          mv = { dir: 'page', page: n, params: pageParams(cfg, n), from, to };
+        } else if (typeof target === 'number') {
+          // the server skips (n - 1) pages; prev and next continue by cursor from there
+          let n = pageOf(target, 1, null);
+          if (m.pages != null) n = Math.min(n, m.pages);
+          mv = { dir: 'page', page: n, params: pageParams(cfg, n), from, to };
+        } else {
+          if (cfg.mode === 'append' && target !== 'next') return;
+          const c = target === 'next' ? cursor(items[items.length - 1]) : target === 'prev' ? cursor(items[0]) : {};
+          mv = { dir: target, page: 1, params: { ...c, ...base(cfg, target) }, from, to };
+        }
+        l.load(mv);
+      },
+      /** sinter's `received`: the items' positions and whether there is more either way, into `meta` */
+      received(items, total, mo, more) {
+        if (mo.dir !== 'all') move = mo;
+        const n = items.length, size = cfg.size, full = more ?? n >= size;
+        const pages = total != null ? Math.max(1, Math.ceil(total / size)) : null;
+        let from = null, to = null, hasPrev = false, hasNext = false;
+        if (mo.dir == 'page') {
+          from = n ? (mo.page - 1) * size + 1 : 0;
+          to = n ? from + n - 1 : 0;
+          hasPrev = mo.page > 1;
+          hasNext = more ?? (pages != null ? mo.page < pages : full);
+          m.page = mo.page;
+        } else if (mo.dir == 'first') { from = n ? 1 : 0; to = n; hasNext = full; }
+        else if (mo.dir == 'all') { from = n ? 1 : 0; to = n; hasNext = more ?? m.hasNext ?? full; }
+        else if (mo.dir == 'next') {
+          if (cfg.mode === 'append') { const all = l.all().length; from = all ? 1 : 0; to = all; hasNext = full; }
+          else { from = n && mo.to != null ? mo.to + 1 : n ? null : 0; to = n ? (from != null ? from + n - 1 : null) : 0; hasPrev = true; hasNext = full; }
+        } else if (mo.dir == 'prev') {
+          hasNext = true;
+          if (!full) { from = n ? 1 : 0; to = n; }
+          else { to = mo.from != null ? mo.from - 1 : null; from = to != null ? to - n + 1 : null; hasPrev = more ?? (from == null || from > 1); }
+        } else {
+          if (total != null) { to = total; from = total - n + 1; hasPrev = from > 1; }
+          else hasPrev = full;
+        }
+        // keyset with jumps: the page that holds the last item shown
+        if (cfg.skipParam && mo.dir !== 'page') m.page = to != null ? Math.max(1, Math.ceil(to / size)) : null;
+        Object.assign(m, { pages, from, to, hasPrev, hasNext });
+      },
+    };
   },
 };
