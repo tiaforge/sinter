@@ -128,6 +128,7 @@ export function generatePage(p, lz, paths) {
   const opt = new Map(), optL = new Map();
   const M = (file, name) => { const o = late ? optL : opt; if (!o.has(file)) o.set(file, new Set()); if (name) o.get(file).add(name); return name; };
   const lines = [];
+  const typedState = new Set();
   let versioned = false;
   const feats = new Set(dropped.map((d) => d.replace(/^.*\/runtime\//, '')));
   for (const d of dropped) {
@@ -167,6 +168,8 @@ export function generatePage(p, lz, paths) {
         return w('style', J(b.n), F(b.f));
       case 'model':
         use.add('m:' + b.n);
+        // a text field's keystrokes: the state they write (`$s1.q`), for the resources that wait for a pause
+        if (b.n == 'text') for (const m of fns[b.a].matchAll(/\$\.(\$s\d+\.[\w$]+)\s*=/g)) typedState.add(m[1]);
         if (b.ms) use.add('debounce');
         return `[${R('model')}, ${J(b.n)}, ${F(b.f)}, ${F(b.a)}${b.p || b.ms ? ', ' + J(b.p ?? 0) : ''}${b.ms ? ', ' + b.ms : ''}]`;
       case 'on': {
@@ -224,11 +227,13 @@ export function generatePage(p, lz, paths) {
   function node(nd, where, err, root) {
     const now = [], later = [];
     if (nd.state != null) now.push(`[${R('st')}, ${nd.sid}, ${F(nd.state)}${nd.persist ? ', ' + J(nd.persist) : ''}]`);
-    for (const b of nd.b) if (!(nd.dl && !b.r)) now.push(binding(b, err));
+    // (a ref and a model's write are bound at once: a script reaches the ref, a change before the dialog opens is the state's)
+    const waits = (b) => nd.dl && !b.r && b.k != 'model';
+    for (const b of nd.b) if (!waits(b)) now.push(binding(b, err));
     // a root in a closed dialog, where the page has a later module: its bindings are there, here their number
     const was = late;
     if (root && split) late = true;
-    for (const b of nd.b) if (nd.dl && !b.r) later.push(binding(b, err));
+    for (const b of nd.b) if (waits(b)) later.push(binding(b, err));
     late = was;
     if (later.length) use.add('dialog');
     if (later.length && root && split) now.push(`[${R('dlg')}, ${lateRoots.push(`[${later.join(', ')}]`) - 1}]`);
@@ -246,7 +251,7 @@ export function generatePage(p, lz, paths) {
   };
   const eagerT = reach(ir.roots.flatMap((nd) => nd.b.filter((b) => !(nd.dl && !b.r))), new Set());
   const lateT = new Set([...reach(ir.roots.flatMap((nd) => nd.b.filter((b) => nd.dl && !b.r)), new Set())].filter((x) => !eagerT.has(x)));
-  const split = !!lz && ir.roots.some((nd) => nd.dl && nd.b.some((b) => !b.r));
+  const split = !!lz && ir.roots.some((nd) => nd.dl && nd.b.some((b) => !b.r && b.k != 'model'));
   const lateRoots = [], lateTpl = [];
 
   // templates: each its nodes (after a 1 where it has state: its scope is its own)
@@ -289,7 +294,7 @@ export function generatePage(p, lz, paths) {
     if (r.so) put('so', 1);
     if (r.fed) put('fed', 1);
     if (r.cache != null) put('cache', J(r.cache));
-    if (r.each) put('each', `{ item: ${J(r.each.item)}, list: ${F(r.each.list)}${r.each.of ? ', of: ' + J(r.each.of) : ''} }`);
+    if (r.each) { put('each', `{ item: ${J(r.each.item)}, list: ${F(r.each.list)}${r.each.of ? ', of: ' + J(r.each.of) : ''} }`); M('rt-each.js', 'fan'); }
     if (r.refresh != null) put('refresh', r.refresh);
     if (r.body != null) put('body', F(r.body));
     if (r.fx != null) no('resource.fx');
@@ -307,7 +312,7 @@ export function generatePage(p, lz, paths) {
   const cached = dropped.some((d) => /\/cache$/.test(d));
   if (cached) lines.push(`${M('rt-cache.js', 'cache')}();`);
   if (ir.resources.length) {
-    const a = trim([opt.get('rt-versions.js') ? 'versions' : '0', opt.get('rt-pager.js') ? 'pager' : '0']);
+    const a = trim([opt.get('rt-versions.js') ? 'versions' : '0', opt.get('rt-pager.js') ? 'pager' : '0', opt.get('rt-each.js') ? 'fan' : '0']);
     lines.push(`${R('resources')}($${a.map((x) => ', ' + x).join('')});`);
   }
   const rootNodes = [], needs = [];
@@ -399,15 +404,18 @@ export function generatePage(p, lz, paths) {
   const on = { syn: ts.some((t) => t.a || t.tx), tslot: ts.some((t) => t.nodes.some((nd) => nd.tag == '#' && nd.b.some((b) => b.k == 'text'))),
     pp: ts.some((t) => t.item?.[0] == '$' && t.item[1] == 'p'), refresh: has('refresh'), when: has('when'), call: has('call'), select: has('select'), then: has('then'), list: rs.some((r) => r.key || r.ls),
     order: has('order'), pager: has('paginate'), emb: has('data'), so: has('so'), each: has('each'),
-    ver: !!versioned && rs.some((r) => !r.call && !r.each), typing: typed || soft,
+    ver: !!versioned && rs.some((r) => !r.call && !r.each), typing: typed || soft || rs.some((r) => [r.u, r.when, r.call?.args, r.each?.list].some((f) => f != null && [...typedState].some((p) => new RegExp(p.replace(/\$/g, '\\$') + '(?![\\w$])').test(fns[f])))),
+    share: rs.filter((r) => !r.call && !r.each).length > 1,
     keys: use.has('keys'), debounce: use.has('debounce'), layers: use.has('layers'), dialog: use.has('dialog'), body: has('body'), cache: cached, total: has('total'), fields: fielded,
     url: !!(hist || rs.some((r) => r.paginate?.model) || fns.some((f) => /\$url\b/.test(f))),
-    now: fns.some((f) => /\$now\b/.test(f)), d: fns.some((f) => /\$d\(/.test(f)), loc, locale };
+    now: fns.some((f) => /\$now\b|\brelative\(/.test(f)), d: fns.some((f) => /\$d\(/.test(f)),
+    // (both: the page sets `$locale` (rt-app's locale source), or reads it)
+    loc: loc || fns.some((f) => /\$locale\b/.test(f)), locale };
   // a model's input type: text-like ones need none of the checkbox, select and number paths (an unknown one needs them all)
-  const kinds = [...use].filter((u) => u.startsWith('m:')).map((u) => u.slice(2)), odd = kinds.some((k) => !/^(text|textarea|search|email|password|url|tel|checkbox|radio|select|select-multiple|number|range)$/.test(k));
+  const kinds = [...use].filter((u) => u.startsWith('m:')).map((u) => u.slice(2)), odd = kinds.some((k) => !/^(text|checkbox|radio|select|multi|number)$/.test(k));
   on.mcheck = odd || kinds.some((k) => k == 'checkbox' || k == 'radio');
-  on.mselect = odd || kinds.some((k) => k.startsWith('select'));
-  on.mnum = odd || kinds.some((k) => k == 'number' || k == 'range');
+  on.mselect = odd || kinds.some((k) => k == 'select' || k == 'multi');
+  on.mnum = odd || kinds.includes('number');
   const off = Object.keys(on).filter((k) => !on[k]);
   return { code: out + '\n', later, unsupported: [...unsupported], no: off };
 }
