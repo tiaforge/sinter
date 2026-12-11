@@ -35,16 +35,19 @@ function flush() {
 export const AF = [];
 
 function node(fn) {
-  const n = { id: ids++, fn, deps: [], kids: [], ends: [], dead: false, d: globalThis.__snNo_dialog ? null : DL ?? owner?.d };
-  owner?.kids.push(n);
+  // (`kids` and `ends` made when first needed: most effects own nothing, a row's dozen allocate less)
+  const n = { id: ids++, fn, deps: [], kids: null, ends: null, dead: false, d: globalThis.__snNo_dialog ? null : DL ?? owner?.d };
+  if (owner) (owner.kids ??= []).push(n);
   return n;
 }
 
 function clean(e) {
   for (const s of e.deps) s.delete(e);
   e.deps = [];
-  for (const k of e.kids.splice(0)) dispose(k);
-  for (const f of e.ends.splice(0)) f();
+  const ks = e.kids, fs = e.ends;
+  e.kids = e.ends = null;
+  if (ks) for (const k of ks) dispose(k);
+  if (fs) for (const f of fs) f();
 }
 
 function run(e) {
@@ -85,7 +88,7 @@ export function untrack(fn) {
 }
 
 /** runs when the current effect runs again or its scope ends */
-export const onEnd = (f) => owner?.ends.push(f);
+export const onEnd = (f) => owner && (owner.ends ??= []).push(f);
 
 // ---- the store
 
@@ -529,7 +532,7 @@ export function choose(at, S, v, cases, items) {
       if (k < 0) return;
       props = box(c[1]);
       s = scope(() => {
-        const f = tp(ts, cases[k], row(S, items[k], props.get));
+        const f = tp(ts, cases[k], row(S, items[k], () => props.get()));
         [first, last] = [f.firstChild, f.lastChild];
         at.before(f);
       }, parent);
@@ -569,7 +572,9 @@ export function list(at, S, items, x, k, item, index, ii) {
   const key = typeof k == 'function' ? (it, i) => k(sub(S, { [item]: it, ...(index && { [index]: i }), ...(ii && { [ii]: i }) }))
     : k ? (it) => k.reduce((a, f, i) => (i ? a + '|' + it[f] : it[f]), 0)
       : (it) => (it && typeof it == 'object' ? raw(it) : typeof it + it);
-  const render = (it, ix) => tp(ts, x, row(S, item, it, ix, index, ii));
+  // (the rows' scopes: one prototype for the list, with the getters, each row an object with its two boxes)
+  const proto = rows0(S, item, index, ii);
+  const IT = proto[KI], IX = proto[KX], render = (r) => { const o = Object.create(proto); o[IT] = r.it; o[IX] = r.ix; return tp(ts, x, o); };
   // (a definition's rows, a component's props: a new object of the same values keeps the row as it is)
   const pp = item[0] == '$' && item[1] == 'p';
   let rows = new Map();
@@ -591,7 +596,7 @@ export function list(at, S, items, x, k, item, index, ii) {
         if (r) { rows.delete(k); r.was = r.o; if (!(store && r.it.raw === item) && !(pp && sameProps(r.it.raw, raw(item)))) r.it.v = item; if (r.ix.raw !== i) r.ix.v = i; }
         else {
           r = { it: box(item), ix: box(i) };
-          r.s = scope(() => { const f = render(r.it.get, r.ix.get); [r.first, r.last] = [f.firstChild, f.lastChild]; r.f = f; }, parent);
+          r.s = scope(() => { const f = render(r); r.first = f.firstChild; r.last = f.lastChild; r.f = f; }, parent);
         }
         r.o = i;
         next.set(k, r);
@@ -645,10 +650,14 @@ let oids = 0;
 
 /** a value a row reads through `get`, tracked, set through `v`: set again, what reads it runs again (sinter's rows
  * render again at each evaluation of their list, also for the object they had: a helper may have changed it) */
-function box(v) {
-  const o = { v };
-  return { get: () => (track(o, 'v'), reactive(o.v)), get raw() { return o.v; }, set v(x) { o.v = raw(x); trigger(o, 'v'); } };
+/** a row's item or index, a case's props: read as a tracked value, written whole (`raw`: as it is) */
+class Box {
+  constructor(v) { this.x = v; }
+  get() { track(this, 'v'); return reactive(this.x); }
+  get raw() { return this.x; }
+  set v(x) { this.x = raw(x); trigger(this, 'v'); }
 }
+const box = (v) => new Box(v);
 
 /** the same fields with the same values (raw); props: a `$` entry (what the compiler builds) by its own entries */
 const sameEntries = (a, b, eq = Object.is) => { let n = 0; for (const k in a) { if (!(k in b) || !eq(raw(a[k]), raw(b[k]), k)) return false; n++; } for (const _ in b) n--; return !n; };
@@ -659,6 +668,20 @@ const sameProps = (a, b) => !!a && !!b && typeof a == 'object' && typeof b == 'o
 // (own fields: a name the outer scope has as a row's getter is shadowed, not written)
 export const sub = (s, o) => Object.create(s, Object.getOwnPropertyDescriptors(o));
 
+/**
+ * a list's rows' prototype: `item` and `index` (and the internal index name) read the row's boxes, under the list's own
+ * keys `p.it` and `p.ix` (a nested list's row reads its outer row's through the same chain)
+ */
+function rows0(s, item, index, ii) {
+  const p = Object.create(s), IT = Symbol(), IX = Symbol(), it = { get() { return this[IT].get(); } }, ix = { get() { return this[IX].get(); } };
+  p[KI] = IT; p[KX] = IX;
+  Object.defineProperty(p, item, it);
+  if (!globalThis.__snNo_pp && item[0] == '$' && item[1] == 'p') Object.defineProperty(p, '$pp', it);
+  if (index) Object.defineProperty(p, index, ix);
+  if (ii) Object.defineProperty(p, ii, ix);
+  return p;
+}
+const KI = Symbol(), KX = Symbol();
 /** a row's scope: `item` and `index` (and the internal index name) read the row's current values */
 export function row(s, item, it, ix, index, ii) {
   const r = Object.create(s);
