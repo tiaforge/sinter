@@ -53,7 +53,7 @@ export function cache() {
       if (d.cache == null || never(d)) return;
       const t = tracked.get(d.name) ?? { d };
       tracked.set(d.name, Object.assign(t, { url, appended, off: false }));
-      if (appended) return;
+      if (!globalThis.__snNo_pgappend && appended) return;
       const [items, total] = base(d.name);
       write(d, url, items, total);
       t.s = JSON.stringify([items, total]);
@@ -64,7 +64,7 @@ export function cache() {
   // as the page is left: what changed since the last write
   const flush = () => {
     for (const t of tracked.values()) {
-      if (t.off || t.appended || t.d.paginate?.mode == 'append') continue;
+      if (t.off || !globalThis.__snNo_pgappend && (t.appended || t.d.paginate?.mode == 'append')) continue;
       const [items, total] = base(t.d.name), s = JSON.stringify([items, total]);
       if (s == t.s) continue;
       write(t.d, t.url, items, total);

@@ -31,11 +31,11 @@ function view(n) {
   let v = s.b, gone = 0;
   for (const l of s.l) for (const op of l.ops) {
     const w = apply(d, v, op);
-    if (op.o == 'r' && (d?.list ? w.length < v.length : v != null)) gone++;
+    if (!globalThis.__snNo_total && op.o == 'r' && (d?.list ? w.length < v.length : v != null)) gone++;
     v = w;
   }
   $.$r[n] = v;
-  if (s.t != null || gone) $.$meta[n].total = s.t == null ? null : Math.max(0, s.t - gone);
+  if (!globalThis.__snNo_total && (s.t != null || gone)) $.$meta[n].total = s.t == null ? null : Math.max(0, s.t - gone);
   if (!s.l.length) s.b = undefined;
 }
 
@@ -45,7 +45,7 @@ function fold(n) {
   while (s.l[0]?.ok) for (const op of s.l.shift().ops) {
     s.j?.push(op);
     // an item the server confirms gone leaves the total too, as the layer counted it
-    if (op.o == 'r' && s.t != null && apply(d, s.b, op) !== s.b) s.t--;
+    if (!globalThis.__snNo_total && op.o == 'r' && s.t != null && apply(d, s.b, op) !== s.b) s.t--;
     s.b = apply(d, s.b, op);
   }
   view(n);
@@ -113,7 +113,7 @@ export function layers() {
     };
   };
   /** the layers whose request has not settled (the testing module's `waiting()`) */
-  X.wait = (n) => S.get(n)?.l.filter((l) => !l.ok).length ?? 0;
+  if (!globalThis.__snNo_env) X.wait = (n) => S.get(n)?.l.filter((l) => !l.ok).length ?? 0;
   /** what the server last confirmed: the data and the total */
   X.base = (n) => { const s = S.get(n); return s?.l.length ? [s.b, s.t] : [raw(pageNow().$r[n]), s?.t ?? pageNow().$meta[n]?.total ?? null]; };
 }
