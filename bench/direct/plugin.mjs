@@ -148,7 +148,8 @@ function generate(code, ast) {
           if (a.enc) o.push('enc: 1');
           if (a.retry) o.push(`retry: ${J(a.retry)}`);
           if (a.form) o.push('form: 1');
-          o.push(`concurrency: ${J(a.concurrency)}`);
+          // (`queue`, the default: what the runtime does for any other value)
+          if (a.concurrency != 'queue') o.push(`concurrency: ${J(a.concurrency)}`);
           if (a.ap) o.push(`ap: ${J(a.ap)}`);
           if (err) o.push(`err: ${J(err)}`);
           if (a.debounce != null) no('action.debounce');

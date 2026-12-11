@@ -444,7 +444,9 @@ export { $tokens } from '../../dist/token.js';
 export { $lang, $dates, date } from '../../dist/runtime/helpers.js';
 export { apiOf, header, onUnauthorized, loginRedirect, takeReturnUrl, clearStored } from '../../dist/runtime/config.js';
 export { attrAllowed, styleAllowed } from '../../dist/runtime/safe.js';
-export { $hv } from '../../dist/runtime/url.js';
+// what the expression functions call: sinter's own
+export { $hv, $hq } from '../../dist/runtime/url.js';
+export { $k } from '../../dist/runtime/keys.js';
 
 let layer;
 const env = () => envOf(config);
@@ -582,6 +584,10 @@ function resource($, o, versions, pager) {
     // such as `$meta.user.loadedAt && !user` must not act on it); the request follows
     if (picked) return;
     if (req != null) APP?.ext.cache?.loaded(def, res, req, raw($.$r[name]), meta.total ?? null, false);
+    done(v);
+  };
+  /** loaded: `then` runs with what the load stored */
+  const done = (v) => {
     meta.loadedAt = new Date();
     meta.loading = false;
     if (then) then(sub($, { $result: v }));
@@ -602,10 +608,7 @@ function resource($, o, versions, pager) {
           if (ac.signal.aborted) return;
           if ('same' in r) {
             meta.error = null;
-            meta.loadedAt = new Date();
-            meta.loading = false;
-            if (then) then(sub($, { $result: r.same }));
-            return;
+            return done(r.same);
           }
           v = r.v;
         }
@@ -1131,22 +1134,6 @@ export function page(path = [], arrays = [], lm = [], reads = null, typing = nul
 }
 
 // ---- what the expression functions call
-
-const seg = (v) => encodeURIComponent(String(v ?? '')).replace(/^\.\.?$/, (d) => d.replace(/\./g, '%2E'));
-/** a query string from literal parts and `[name, value]` pairs; an array repeats the key, null leaves it out */
-export const $hq = (parts) => {
-  const o = [];
-  for (const p of parts) {
-    if (typeof p == 'string') o.push(p);
-    else for (const x of Array.isArray(p[1]) ? p[1] : [p[1]]) if (x != null) o.push(p[0] + '=' + seg(x));
-  }
-  return o.length ? '?' + o.join('&') : '';
-};
-/** computed member access: `obj[$k(k)]` */
-export const $k = (k) => {
-  if (/^(constructor|__proto__|prototype)$/.test(k)) throw TypeError(`sinter: [${String(k)}] is not allowed`);
-  return k;
-};
 
 /** after the document is parsed */
 export const parsed = () => document.readyState == 'loading' && new Promise((r) => document.addEventListener('DOMContentLoaded', r, { once: true }));
