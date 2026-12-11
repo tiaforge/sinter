@@ -1,0 +1,46 @@
+// The direct runtime's pagination (sinter's paginate.ts): imported only by pages with a paginated resource, whose
+// resource options carry it as `pager`.
+import { pick, sub, untrack } from './rt.js';
+import { withParams } from '/home/user/sinter/dist/runtime/url.js';
+import { base as pageBase, pageParams, toPage } from '/home/user/sinter/dist/runtime/pages.js';
+
+export const pager = {
+  toPage,
+  /** the request URL of page `page` (`q`: a keyset page's own parameters) */
+  request: (u, pg, page, q) => withParams(u, pg.mode == 'numbered' ? pageParams(pg, page) : q ?? pageBase(pg, 'first')),
+  /** sinter's `received`: the items' positions and whether there is more either way, into `meta`; the first and last item */
+  received(meta, v, body, page, dir, pg, total, picked) {
+    const t = total ? (picked ? body : pick(body, total)) : null, n = Array.isArray(v) ? v.length : 0;
+    const more = pg.more ? pick(body, pg.more) : undefined, full = more ?? n >= pg.size;
+    const pages = t != null ? Math.max(1, Math.ceil(t / pg.size)) : null;
+    let from, to, hasPrev, hasNext;
+    if (pg.mode == 'numbered' || dir == 'page') {
+      from = n ? (page - 1) * pg.size + 1 : 0; to = n ? from + n - 1 : 0;
+      hasPrev = page > 1; hasNext = more ?? (pages != null ? page < pages : full);
+    } else if (dir == 'next') {
+      from = n && meta.to != null ? meta.to + 1 : n ? null : 0; to = n ? (from != null ? from + n - 1 : null) : 0;
+      hasPrev = true; hasNext = full;
+    } else if (dir == 'prev') {
+      hasNext = true;
+      if (!full) { from = n ? 1 : 0; to = n; hasPrev = false; }
+      else { to = meta.from != null ? meta.from - 1 : null; from = to != null ? to - n + 1 : null; hasPrev = more ?? (from == null || from > 1); }
+    } else { from = n ? 1 : 0; to = n; hasPrev = false; hasNext = full; }
+    Object.assign(meta, { page, pages, total: t ?? null, from, to, hasPrev, hasNext });
+    return [v?.[0] ?? null, v?.[n - 1] ?? null];
+  },
+  /** `page(name, target)`: a page number, or first, prev, next, last */
+  turn(target, { $, o, meta, pg, ends, ident, go }) {
+    const cur = meta.page ?? 1;
+    const n = typeof target == 'number' ? target : target == 'first' ? 1 : target == 'prev' ? cur - 1 : target == 'next' ? cur + 1 : meta.pages ?? cur;
+    if (n < 1 || (meta.pages != null && n > meta.pages)) return;
+    if (pg.model) return void $.$u(pg.model, n == 1 ? null : String(n));
+    let q;
+    if (pg.mode == 'numbered' || typeof target == 'number' || target == 'first') q = pg.mode == 'numbered' ? null : pageBase(pg, 'first');
+    else {
+      const item = target == 'prev' ? ends[0] : ends[1];
+      q = { ...(pg.cursor != null ? o.cursor(sub($, { $p: item })) : {}), ...pageBase(pg, target == 'prev' ? 'prev' : 'next') };
+    }
+    const id = untrack(() => ident(n, q));
+    if (id != null) go(id, n, typeof target == 'number' ? 'page' : target);
+  },
+};
