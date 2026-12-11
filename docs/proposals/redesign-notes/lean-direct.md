@@ -245,7 +245,7 @@ The back end moved to `src/lean`; `render(html, { backend: 'lean' })` (or `SINTE
 generated code in the testing harness, and the behaviour tests run against it: 1,185 pass, none fail, 106 are skipped
 on purpose (`test/lean-skips.ts`, each with why: 54 the separate early script, which lean does not have; 15 platform
 navigation, no Back cache or hover prefetch; 34 dev warnings, to port before the interpreter goes; 3 the
-interpreter's internals). RealWorld with swap on: run pending (gate 0: 135/140).
+interpreter's internals). RealWorld with swap on, token auth: 140/140 (`examples/realworld/backend/e2e.sh token`).
 
 **Reactivity is the compiler's model.** Gate 0's runtime tracked reads through proxies. That cost 2–3× main on row
 creation and a third more memory, and it threw away what the compiler already knows: the path table (`ps`) says what
