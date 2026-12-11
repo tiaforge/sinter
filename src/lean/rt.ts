@@ -250,7 +250,8 @@ const step = (n) => { const e = extent(n); return e !== n ? e : n.nextSibling; }
  * clone, or `{ first }` for nodes the early script rendered: those may hold their nested anchors' branches and rows
  * already, which the walk steps over
  */
-export function P(f, path, anchor) {
+export function P(f, path, anchor, fresh?) {
+  if (fresh && !anchor) { let n = f.firstChild; for (let x = 0; ; n = n.firstChild) { for (let c = path[x]; c--;) n = n.nextSibling; if (++x == path.length) return n; } }
   let n = f.firstChild;
   for (let c = path[0]; c-- && n;) n = step(n);
   for (let x = 1; x < path.length && n; x++) { n = n.firstChild; for (let c = path[x]; c-- && n;) n = step(n); }
@@ -276,17 +277,19 @@ const bound = (el, S, n, i) => {
   for (; i < n.length; i++) { const b = n[i]; typeof b == 'function' ? b(el, S) : b[0](el, S, b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9]); }
 };
 /** template `id` of `ts` rendered in scope `S` (its own, where it has state): a clone, or the early nodes `pre`, bound */
-function tp(ts, id, S) {
+function tp(ts, id, S, one?) {
   // a template the page has no element of (a wrapper: one anchor; a text run: one text node) starts with its markup
   // (a leading 0: foreign content, the rows are the children of the `<svg>` or `<math>` the head template holds)
   const t = ts[id], w = !globalThis.__snNo_svg && t[0] === 0, h = !globalThis.__snNo_syn && typeof t[+w] == 'string', k = w + h + (t[w + h] === 1), els = [];
-  let f = T(id, h && t[+w]).cloneNode(true);
+  const c = T(id, h && t[+w]);
+  // (a row of one node: that node, without a fragment)
+  let f = one && !w && c.firstChild === c.lastChild && c.firstChild.nodeType == 1 && c.firstChild.localName != 'template' ? { firstChild: c.firstChild.cloneNode(true) } : c.cloneNode(true);
   if (w) { const g = document.createDocumentFragment(); g.append(...f.firstChild.childNodes); f = g; }
   if (k) S = sub(S, {});
   // every node found before anything renders into the clone (a branch would move the paths after it)
-  for (let i = k; i < t.length; i++) els.push(P(f, t[i][0], t[i][1] === 1));
+  for (let i = k; i < t.length; i++) els.push(P(f, t[i][0], t[i][1] === 1, 1));
   for (let i = k; i < t.length; i++) bind(els[i - k], S, t[i]);
-  return f;
+  return f.nodeType ? f : f.firstChild;
 }
 /** the page's roots `[data-sn id, (1: an anchor,) binding...]`, bound in the page scope */
 export const roots = ($, ns, need) => {
@@ -465,6 +468,13 @@ export function model(el, S, d, w, kind, get0, set0, key, ms) {
 
 /** a handler: `f(event)`; `q`/`m` a key filter (sinter's keys.ts), `ms` a debounce */
 export function on(el, S, w, type, f0, q, m = 0, ms) {
+  // (one handler for every element of the binding, which gets the element and its scope; a debounced one has a timer)
+  if (!ms) return hand(el, type, (SH.get(f0) ?? (SH.set(f0, (e, el, S) => {
+    if (!globalThis.__snNo_keys && q != null && !keyMatch(q, m, el, e, MAC ??= isMac())) return 0;
+    try { f0(hs(S, el, e)); } catch (err) { console.error(err); }
+    marks(w, S);
+    return 1;
+  }), SH.get(f0))), 0, S);
   let t;
   // (one that throws is reported, as sinter's: the event goes on; what it wrote before is marked)
   const f = (e) => { try { f0(hs(S, el, e)); } catch (err) { console.error(err); } marks(w, S); };
@@ -477,19 +487,19 @@ export function on(el, S, w, type, f0, q, m = 0, ms) {
   });
 }
 let MAC;
+const SH = new WeakMap();
 
 // ---- events (sinter's dispatch): one capture listener per type at the document, which walks from the target up; the
 // nearest element with a handler for it handles it. A bubbling custom event is a notification: it goes on up until a
 // handler prevents it. A key goes on up unless a filter matched, an action or a debounced handler ran, or a handler
 // prevented it. A model's write comes before the other handlers on its element
 
-let HS = new WeakMap();
 const types = new Set();
-/** `f(e)`: 0 it did not handle it (a key filter that did not match, a model), 1 it did, 3 it did and keeps a key */
-export const hand = (el, type, f, first) => {
-  let l = HS.get(el);
-  if (!l) HS.set(el, (l = []));
-  first ? l.unshift([type, f]) : l.push([type, f]);
+/** `f(e)`: 0 it did not handle it (a key filter that did not match, a model), 1 it did, 3 it did and keeps a key; an
+ * element's handlers are its `$h`: type, function and its argument (`f(e, el, a)`) in turn */
+export const hand = (el, type, f, first, a?) => {
+  const l = (el.$h ??= []);
+  first ? l.unshift(type, f, a) : l.push(type, f, a);
   if (!types.has(type)) { types.add(type); document.addEventListener(type, dispatch, true); }
 };
 function dispatch(e) {
@@ -502,7 +512,8 @@ function dispatch(e) {
   }
   for (; el; el = el.parentElement) {
     let r = 0;
-    for (const [t, f] of HS.get(el) ?? []) if (t == e.type) r |= f(e);
+    const l = el.$h;
+    if (l) for (let i = 0; i < l.length; i += 3) if (l[i] == e.type) r |= l[i + 1](e, el, l[i + 2]);
     if (r && (e instanceof CustomEvent && e.bubbles ? e.defaultPrevented : !/^key/.test(e.type) || e.defaultPrevented || r & 2)) return;
   }
 }
@@ -611,14 +622,18 @@ export function list(at, S, d, items, x, k, item, index, ii, fl = 0, sd) {
   let rows = new Map(), order = [], due = [];
   effect(() => {
     const v = items(S), all = v == null ? [] : Array.isArray(v) ? v : [...v];
-    const next = new Map(), seen = new Map(), fresh = !rows.size;
+    const next = new Map(), fresh = !rows.size;
+    let seen;
     for (let i = 0; i < all.length; i++) {
       const it = all[i];
       // a value or object that is there more than once: its occurrence is in its key
-      let k = key(it, i), c = seen.get(k) ?? 0;
-      seen.set(k, c + 1);
-      if (c) k = (typeof k == 'object' ? (oid.get(k) ?? (oid.set(k, ++oids), oids)) : k) + '\u0000' + c;
-      let r = rows.get(k);
+      let k = key(it, i);
+      if (next.has(k)) {
+        const c = (seen ??= new Map()).get(k) ?? 1;
+        seen.set(k, c + 1);
+        k = (typeof k == 'object' ? (oid.get(k) ?? (oid.set(k, ++oids), oids)) : k) + '\u0000' + c;
+      }
+      let r = fresh ? null : rows.get(k);
       if (r) {
         rows.delete(k);
         r.was = r.o;
@@ -638,18 +653,28 @@ export function list(at, S, d, items, x, k, item, index, ii, fl = 0, sd) {
         if (simple) {
           // (no scope, no effects: its updaters, which this list runs when what they depend on reaches the row)
           ROW = r.fx = [];
-          try { const f = tp(ts, x, o); r.first = f.firstChild; r.last = f.lastChild; r.f = f; } finally { ROW = null; }
+          try { const f = tp(ts, x, o, 1); r.f = f; f.nodeType == 11 ? ((r.first = f.firstChild), (r.last = f.lastChild)) : (r.first = r.last = f); } finally { ROW = null; }
         } else {
-          r.s = scope(() => { const f = tp(ts, x, o); r.first = f.firstChild; r.last = f.lastChild; r.f = f; }, parent);
+          r.s = scope(() => { const f = tp(ts, x, o, 1); r.f = f; f.nodeType == 11 ? ((r.first = f.firstChild), (r.last = f.lastChild)) : (r.first = r.last = f); }, parent);
           r.s.b = 1;
         }
       }
       r.o = i;
       next.set(k, r);
     }
+    const f = document.activeElement, box = at.parentNode;
+    // every row goes, and the list is all its parent holds: at once (the focus in one goes to the parent)
+    if (!next.size && rows.size && (globalThis.__snNo_env || !KEEP) && at.$s && box.firstChild === at.$s && box.lastChild === at) {
+      const had = f !== box && box.contains(f);
+      for (const r of rows.values()) r.s ? dispose(r.s) : (r.fx = null);
+      box.replaceChildren(at.$s, at);
+      rows = next;
+      order = [];
+      if (had) (box.matches(FOCUSABLE) || (box.tabIndex = -1), box).focus();
+      return;
+    }
     // the rows that go (in their order); the focus in one (sinter's): where it was among the rows that stay, and which
     // of its focusable elements had it
-    const f = document.activeElement;
     let lost = -1, fat, g = 0;
     for (const r of rows.values()) {
       const ns = range(r.first, r.last);
@@ -678,7 +703,7 @@ export function list(at, S, d, items, x, k, item, index, ii, fl = 0, sd) {
     // never left on <body>: the same control of the row now where it was (the next one), else of the last row; else
     // that row's first; else the list's parent, given `tabindex="-1"` when it takes no focus itself
     if (lost >= 0 && !f.isConnected) {
-      const rs = [...next.values()], r = rs[Math.min(lost, rs.length - 1)], fs = r ? focusables(range(r.first, r.last)) : [], box = at.parentNode;
+      const rs = [...next.values()], r = rs[Math.min(lost, rs.length - 1)], fs = r ? focusables(range(r.first, r.last)) : [];
       (fs[fat] ?? fs[0] ?? (box.matches(FOCUSABLE) || (box.tabIndex = -1), box)).focus();
     }
   }, d, S);
@@ -1534,7 +1559,7 @@ function clear() {
   for (const o of [X, loaders, defs]) for (const k of Object.keys(o)) delete o[k];
   hears.clear(); streams.clear(); waiting.clear(); sharing.clear(); closing.clear(); held.clear(); DL = null; guards.length = 0;
   for (const t of types) document.removeEventListener(t, dispatch, true);
-  types.clear(); HS = new WeakMap(); MAC = null; AF.length = 0; TWINS.clear();
+  types.clear(); MAC = null; AF.length = 0; TWINS.clear();
   EV = OUT = schemes = HIDE = null; SYNTH = SOFT = false;
 }
 
