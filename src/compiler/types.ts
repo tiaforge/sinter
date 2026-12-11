@@ -179,6 +179,8 @@ export interface CompileOptions {
    * entry from, injected before the page module (the Vite plugin injects it itself in builds)
    */
   early?: { module: string | null; src?: string | null };
+  /** prototype (bench/lean): no early file, but the head's preconnect and preload links for the page's fixed requests */
+  lean?: boolean;
   /** static `<img>` become `<picture>` with optimized variants (docs/images.md); the adapter encodes them */
   images?: ImageHost;
   /** images from the API: an `<img>` whose `src` is bound to data gets a `srcset` of the resizing service's URLs (docs/images.md, step 2) */

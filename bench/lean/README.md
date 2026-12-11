@@ -1,0 +1,64 @@
+# bench/lean: the gate 0 prototype
+
+A back end that renders each page from one classic script of its own, in the head, with platform navigation and
+the runtime paths the page uses. See docs/proposals/redesign-notes/lean-direct.md (§4 for the design, §8 for the
+results). It is grown from bench/direct (the direct port), trimmed: a prototype, not the real back end.
+
+## Files
+
+- `plugin.mjs`: the Vite plugin. It turns each page module's IR into binding tables against `rt.js` (as
+  bench/direct does). After the build it re-bundles each page's ES chunks into one IIFE (`assets/<page>-c-<hash>.js`),
+  puts it in the head before the stylesheets, and removes the modules, modulepreloads and sinter's head scripts. It
+  also adds `@view-transition { navigation: auto }`. Per page it defines the runtime paths the page does not use
+  (`globalThis.__snNo_<flag>`, `FLAGS`) so the minifier drops them.
+- `rt.js`: the runtime (effects, proxy store, node finding, bindings, structure, resources, actions, `$url`
+  history, the page). `net.js`: the request core. `net-token.js`: tokens, installed by `$tokens()`.
+  `rt-*.js`: optional parts a page imports where its IR needs them (pager, nested lists, forms, typing, versions,
+  server events).
+- `configs/`: Vite configs that add the plugin to RealWorld and weather. `make-rw.sh <dest>`: a RealWorld copy
+  with `swap: false, prefetch: false, firstPaint: false, lean: true` and the lean config.
+- `sinter({ lean: true })` (src/vite.ts, prototype option): with `firstPaint: false`, still builds font deferral,
+  the lists' space and wait rules, and the head's preconnect/preload links.
+
+## Commands
+
+The API: `export PATH=$PATH:/root/.bun/bin` (tools/realworld uses `bun`). Lighthouse 12.8.2 installed in some
+directory: `LH=<dir>/node_modules/.bin/lighthouse`. tools/INFRA.md has the setup and the stock baselines.
+
+```sh
+# RealWorld
+bench/lean/make-rw.sh bench/lean/.work/rw-lean
+cd bench/direct
+tools/realworld/build.sh ../lean/.work/rw-lean ../lean/.work/rw-lean-dist          # API on :8000 (API_PORT)
+for f in ../lean/.work/rw-lean-dist/assets/*-c-*.js; do gzip -9c $f | wc -c; done   # bytes per page
+tools/realworld/run-e2e.sh ../lean/.work/rw-lean --reporter=line                    # 140 tests, ~3.5 min
+PAGES=home LH=$LH tools/realworld/lh.sh ../lean/.work/rw-lean-dist 3               # Lighthouse, median of 3
+node bench/lean/tools/smoke.mjs <dist> [port] [paths...]                            # errors, CLS, text
+
+# weather
+bench/lean/tools/weather.sh bench/lean/.work/w-lean     # classic build, ES twin with maps, bytes by source/section
+LH=$LH bench/lean/tools/weather-lh.sh $PWD/bench/lean/.work/w-lean 3
+# the 22 tests: a copy of examples/weather with a config that adds the plugin by absolute path, e.g.
+#   import base from './vite.config.js'; import lean from '/abs/bench/lean/plugin.mjs';
+#   export default { ...base, plugins: [...[base.plugins].flat(), lean({ head: 'async', viewTransitions: false })] };
+MODE=preview bench/lean/tools/weather-e2e.sh <copy> vite.lean.config.js
+
+# where the bytes are
+node bench/bytes/stmt.mjs <classic script> 40          # gzip cost of each top-level statement
+DECL=1 node bench/bytes/sections.mjs <es chunk> /rt.js  # by declaration (sections without DECL)
+```
+
+## Results (2026-12-11, this container)
+
+| | shipped | lean |
+| --- | ---: | ---: |
+| RealWorld home JS, KB gzip (1000 B) | 36.3 | 12.4 |
+| RealWorld e2e | 140/140 | 135/140 |
+| RealWorld home Lighthouse (score, FCP, LCP, TBT, CLS) | 91, 1530, 1969, 323, 0 | 99, 1213, 1805, 13, 0 |
+| weather JS, KB gzip | 18.7 | 7.4 |
+| weather tests | 22/22 | 22/22 |
+| weather Lighthouse (score, FCP, LCP, TBT) | 100, 1258, 1558, 17 | 100, 902, 1353, 0 |
+
+The e2e failures (two full runs, the same five): four settings tests read the save's response after the page has
+navigated away (they need a swap), and the tag filter test, which passes on its own but in the full run takes its
+fallback branch, where its locator also matches the `testuser…` link (lean-direct.md §8).

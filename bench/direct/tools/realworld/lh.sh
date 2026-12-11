@@ -3,6 +3,7 @@
 # performance only) on a build's home page and an article page, N runs each, medians.
 #   tools/realworld/lh.sh <dist-dir> [runs=5]          (a build for the local API: tools/realworld/build.sh <app> <dist>)
 # Env: PORT (static server, 4190), API_PORT (8000), OUT (JSON reports dir, default $WORK/lh-out/<name>-<FORM>),
+#      PAGES ("home article", default; "home" for the home page only)
 #      FORM=bench (default): the benchmark's exact flags. Its `--emulated-form-factor desktop` is not a Lighthouse 12 flag
 #        and is ignored, so these runs are Lighthouse's default MOBILE (Moto G Power screen, 150 ms RTT / 1.6 Mbps, 4x CPU)
 #      FORM=desktop: `--preset desktop` (desktop screen, 40 ms RTT / 10 Mbps, no CPU slowdown)
@@ -25,7 +26,7 @@ node "$rw/serve.mjs" "$dist" "$PORT" > "$OUT/serve.log" 2>&1 & pids+=($!)
 for _ in $(seq 50); do curl -sf --noproxy '*' -o /dev/null "http://127.0.0.1:$PORT/" && break; sleep 0.2; done
 slug=$(curl -s --noproxy '*' "$API/articles?limit=1" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).articles[0].slug))')
 flags=(--throttling-method simulate); [ "$FORM" = bench ] && flags+=(--emulated-form-factor desktop); [ "$FORM" = desktop ] && flags+=(--preset desktop)
-for page in home article; do
+for page in ${PAGES:-home article}; do
   path=/; [ $page = article ] && path=/article/$slug
   for i in $(seq 1 "$n"); do
     "$LH" "http://localhost:$PORT$path?_cb=$RANDOM$i" --output json --output-path "$OUT/$page-$i.json" --quiet "${flags[@]}" \

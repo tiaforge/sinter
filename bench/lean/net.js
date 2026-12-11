@@ -1,0 +1,74 @@
+// Lean back end (gate 0 prototype): the request core. What sinter's request layer, config and token modules do that
+// RealWorld and the weather page use, in one module: the APIs and origins the build gives, `configure` (middleware,
+// onError, confirm), the token of an API (sent where needed, stored from the responses the build names, cleared by a
+// 401), the error shape (`SinterError`). Retries, timeouts per request, prefetch and the page-load cache are not here:
+// a page that needs them would import them on its own.
+
+export const config = { request: [], onError: null, confirm: null, fieldErrors: null, origins: [], apis: [] };
+
+export function configure(o) { Object.assign(config, o); }
+export const $origins = (l) => { config.origins = [...new Set([...config.origins, ...l])]; };
+export const $apis = (l) => { config.apis = l; };
+
+export class SinterError extends Error {
+  constructor(status, body, message, detail = null, stale = false) {
+    super(message);
+    Object.assign(this, { status, body, detail, stale, name: 'SinterError' });
+  }
+}
+export const isAbort = (e) => e?.name == 'AbortError';
+export const toError = (e) => (e instanceof SinterError ? e : new SinterError(0, null, e?.message || 'network error'));
+
+export const base = (a) => new URL(a.b || '/', location.href).href.replace(/\/$/, '');
+/** the API a URL belongs to: the one with the longest base it starts with */
+export function apiFor(url) {
+  url = new URL(url, location.href).href;
+  let best = null, n = -1;
+  for (const a of config.apis) {
+    const b = base(a), c = url[b.length];
+    if (url.startsWith(b) && (c == null || c == '/' || c == '?' || c == '#') && b.length > n) { best = a; n = b.length; }
+  }
+  return best;
+}
+
+/** the token hooks: set by `$tokens()` (./net-token.js), which a page of an API with a token calls */
+export const tok = {};
+
+// ---- requests
+
+const terminal = (req) => fetch(req);
+let run = null;
+
+/** the response of a request through the app's middleware, with its API's token */
+export async function raw(url, init = {}) {
+  const target = new URL(url, location.href);
+  if (target.origin != location.origin && !config.origins.some((o) => new URL(o).origin == target.origin)) throw new SinterError(0, null, `request to ${target.origin} refused: origin not allowed`);
+  run ??= config.request.reduceRight((next, mw) => (r) => mw(r, next), terminal);
+  const method = (init.method ?? 'GET').toUpperCase(), headers = new Headers(init.headers);
+  let body = method == 'GET' ? undefined : init.body;
+  if (body instanceof URLSearchParams) { body = String(body); headers.set('Content-Type', 'application/x-www-form-urlencoded;charset=UTF-8'); }
+  else if (body != null && !(body instanceof FormData)) { body = JSON.stringify(body); headers.set('Content-Type', 'application/json'); }
+  headers.has('Accept') || headers.set('Accept', 'application/json');
+  const a = !globalThis.__snNo_apis && config.apis.length ? apiFor(target.href) : null;
+  if (a?.h) for (const k in a.h) headers.has(k) || headers.set(k, a.h[k]);
+  const go = () => run(new Request(target, { method, headers, body: body ?? null, credentials: a?.c ?? 'same-origin', signal: init.signal ?? null, keepalive: method != 'GET' && (body == null || body.length < 60000) }));
+  return !globalThis.__snNo_tokens && a?.t && tok.send ? tok.send(a, method, target.href, headers, go) : go();
+}
+
+/** the parsed body of a request; rejects with SinterError unless 2xx */
+export async function send(url, init) {
+  let res;
+  try { res = await raw(url, init); } catch (e) { throw isAbort(e) ? e : toError(e); }
+  const text = res.status == 204 ? '' : await res.text();
+  let body = null;
+  if (text) {
+    if (!/[/+]json\b/i.test(res.headers.get('Content-Type') ?? '')) body = text;
+    else try { body = JSON.parse(text); } catch { throw new SinterError(res.status, text, 'invalid JSON'); }
+  }
+  if (!res.ok) {
+    const m = typeof body == 'string' ? body.length < 200 && body.trim() : body?.message ?? body?.error;
+    const d = typeof m == 'string' && m ? m : null;
+    throw new SinterError(res.status, body, d ?? `${res.status} ${res.statusText}`.trim(), d);
+  }
+  return body;
+}

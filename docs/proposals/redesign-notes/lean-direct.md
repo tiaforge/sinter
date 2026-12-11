@@ -172,7 +172,69 @@ ceiling is 11–23%).
 - **Gate 2.** Caley: server events, typing, nested lists, versions and dialogs, using the benchmark session's
   checks. Then delete the interpreter, `early.ts`, the early analysis and `core-parts`, and update the docs.
 
-## 8. How this was measured
+## 8. Gate 0: result (2026-12-11)
+
+**Verdict: go.** RealWorld passes with margin, and the kill criterion (about 18 KB) is far off. Weather passes on
+tests and Lighthouse but misses its size target: 7.4 KB, not 6. The prototype is in `bench/lean` (README there).
+
+| | shipped | lean | target |
+| --- | ---: | ---: | ---: |
+| RealWorld home, first-load JS (KB gzip, 1 KB = 1000 B as above) | 36.3 | **12.4** | ≤ 13 |
+| RealWorld login, register, settings, editor | login 29.9 | 9.0–9.7 | – |
+| RealWorld profile | – | 12.3 | – |
+| RealWorld article (most of it the markdown helper) | 58.6 | 35.6 | – |
+| RealWorld e2e | 140/140 | 135/140 | all but swap-only |
+| RealWorld home Lighthouse, median of 3 (score, FCP, LCP, TBT, CLS) | 91, 1530, 1969, 323, 0 | **99, 1213, 1805, 13, 0** | level or better, CLS 0 |
+| weather, first-load JS (KB gzip) | 18.7 | **7.4** | ≤ 6 |
+| weather tests | 22/22 | 22/22 | 22/22 |
+| weather Lighthouse, median of 3 (score, FCP, LCP, TBT) | 100, 1258, 1558, 17 | **100, 902, 1353, 0** | 100 |
+
+The 5 e2e failures, the same in two full runs: four settings tests read the save's response body after the page
+has navigated away, which needs a swap (the app's config says so). The fifth, the tag filter test, passes on its
+own (9/9 for its file) and fails only in the full run, in its fallback branch: when the article's new tag is not
+among the 10 popular tags, it clicks the first one, `test`, and `.nav-link:has-text("test")` also matches the
+signed-in `testuser…` link. Both builds render the tags before `load`, so it is the tag ranking at that point of
+the run, not timing; shipped's run takes the other branch. Not resolved: it needs a full run of each with the tags
+logged.
+
+What the prototype is:
+
+- **One classic script per page, in the head, before the stylesheets** (`plugin.mjs`, `sinter-lean:classic`): the
+  page's ES chunks re-bundled into an IIFE after the build. It binds each root as the parser passes it, once the
+  templates it renders exist (a MutationObserver, as `early.ts` does). No early script, no module, no
+  modulepreloads; there is one renderer.
+- **Platform navigation**: `swap: false, prefetch: false`, and `@view-transition { navigation: auto }`.
+- **A small request core** (`net.js`, 74 lines); token handling (`net-token.js`) is installed only by pages that
+  use tokens.
+- **Pay per use, decided per page at build time.** The generator records which optional paths a page's IR uses
+  (call, each, select, versions, pager, embedded data, typing, key filters, debounce, undo, dialogs, `$url`,
+  `$now`, `$d`, the input types of models), and the page's script defines the others as unused
+  (`globalThis.__snNo_<flag>`), so the minifier drops them. That took weather from 8.8 to 7.4 KB.
+
+What it took that the plan did not foresee:
+
+- **The first paint's build features were tied to the early script.** Font deferral (fonts after `load`, fitted
+  fallbacks), the lists' wait/space rules and the head's preconnect/preload links are all only built when an early
+  script exists. Without them, the home page had CLS 0.12 (the logo's font) and then 0.04 (the sidebar under the
+  article list on mobile), and the tag test raced `load`. A prototype option, `sinter({ lean: true })`, keeps all
+  three without an early script; the page's script runs the small `fonts()`.
+- **The runtime was grown from `rt.js`, not written fresh.** It is the direct port, forked and trimmed (1,142
+  lines). That kept the behaviour, but rewriting it fresh is still the way to the weather target.
+
+What is left for weather's 6 KB: about 2.9 KB of it is the app (the page's bindings and expressions 1.1, its
+helpers, the benchmark's mock middleware); the runtime is about 4.5. The largest runtime parts are the resource
+loader (0.5), the request core (0.35), keyed lists (0.35) and the root binder (0.23). Getting 1.4 KB more is
+structural: generated DOM code instead of binding tables walked by a generic path finder, and resource code
+generated for its features instead of one loader with flags.
+
+Open for gate 1:
+
+- **The runtime is not shared between pages.** Each page's script carries its own copy (about 6 KB of the 12.4),
+  which is the right call for the first load, but a second page pays for it again. Measure a shared, cached
+  runtime file against one script per page, on a navigation.
+- **The flags are a prototype's mechanism.** In the real back end the generator emits only what the page uses.
+
+## 9. How this was measured
 
 - Builds: `examples/realworld` as shipped; the same with `bench/direct`'s plugin (`WITH_DIRECT=1` copies);
   the same with `swap: false, prefetch: false, firstPaint: false`; `examples/weather` as shipped and with the plugin.
@@ -183,3 +245,4 @@ ceiling is 11–23%).
 - Solid RealWorld: the files of https://solid-realworld.netlify.app/ as served on 2026-12-11, gzip -9 each.
 - Weather Solid and the 5.7 / 4.3 KB figures: from the benchmark session's write-up (`docs/weather-comparison.md`
   and `docs/proposals/redesign-notes/direct-code.md` §3, §7 on `claude/tender-sagan-2yomjr`).
+- Gate 0: `bench/lean/README.md` (builds, e2e, Lighthouse and byte tools, with their commands).

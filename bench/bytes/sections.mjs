@@ -1,4 +1,4 @@
-// One source file's share of a built chunk, split by the file's `// ---- <section>` comments: minified characters
+// One source file's share (DECL=1: per top-level declaration) of a built chunk, split by the file's `// ---- <section>` comments: minified characters
 // and gzip (the chunk's gzip size shared in proportion to characters, as attr.mjs does). Needs the chunk's .map.
 //   node bench/bytes/sections.mjs <chunk.js> <source-path-suffix>
 import { readFileSync } from 'node:fs';
@@ -11,7 +11,8 @@ const map = JSON.parse(readFileSync(chunk + '.map', 'utf8'));
 const c = new SourceMapConsumer(map);
 const si = map.sources.findIndex((s) => s.endsWith(suffix));
 const src = (map.sourcesContent[si] ?? '').split('\n');
-const secs = []; src.forEach((l, i) => { const m = /^\/\/ ---- (.*)/.exec(l); if (m) secs.push([i + 1, m[1]]); });
+// DECL=1: by top-level declaration instead of section
+const secs = []; src.forEach((l, i) => { const m = process.env.DECL ? /^(?:export )?(?:async )?(?:const|let|function\*?|class) (\w+)/.exec(l) : /^\/\/ ---- (.*)/.exec(l); if (m) secs.push([i + 1, m[1]]); });
 const secOf = (line) => { let s = '(top)'; for (const [l, n] of secs) if (l <= line) s = n; return s; };
 const g = gzipSync(js, { level: 9 }).length;
 const lines = js.split('\n'); const ms = []; c.eachMapping((m) => ms.push(m));

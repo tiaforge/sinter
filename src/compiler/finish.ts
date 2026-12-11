@@ -793,7 +793,7 @@ export function injectScript(cx: Compiler, doc: DefaultTreeAdapterMap['document'
   const esc = (v: string) => v.replace(/[&"<>]/g, (c) => `&#${c.charCodeAt(0)};`);
   // first paint: the requests fixed at build time start while the head is parsed, before any script;
   // the runtime's fetch() takes the preloaded response (same URL and credentials mode)
-  if (cx.opts.early) {
+  if (cx.opts.early || cx.opts.lean) {
     // another origin named in a `src`: its connection (DNS, TCP, TLS) is made while the page bundle downloads,
     // instead of when the first request leaves the runtime; anonymous, as the request layer and EventSource connect
     const links = [...preconnects(cx.resources, cx.syncs).map((o) => `<link rel="preconnect" href="${esc(o)}" crossorigin>`), ...preloadLinks(cx)]
