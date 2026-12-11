@@ -92,7 +92,14 @@ export function mountLean(o: { parts: CompiledParts; names: string[]; values: un
     get page() { return t.page(); },
     ir, fns: parts.fns,
     stateOf: (el) => {
-      for (let n: Node | null = el; n; n = n.parentNode) { const s = stateOf.get(n); if (s) return s; }
+      // a root's state is made before the parser reaches its element (resources read it): found by the root's `data-sn` id
+      const roots = new Map<string, number>((ir as any).roots.filter((nd: any) => nd.state != null).map((nd: any) => [String(nd.id), nd.sid]));
+      for (let n: Node | null = el; n && n !== el.ownerDocument; n = n.parentNode) {
+        const s = stateOf.get(n);
+        if (s) return s;
+        const sid = n.nodeType === 1 ? roots.get((n as Element).getAttribute('data-sn') ?? '') : undefined;
+        if (sid != null) return [sid, t.page()['$s' + sid]];
+      }
       return null;
     },
   };

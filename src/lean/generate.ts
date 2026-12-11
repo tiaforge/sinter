@@ -142,7 +142,7 @@ export function generatePage(p, lz, paths) {
           if (a.concurrency != 'queue') o.push(`concurrency: ${J(a.concurrency)}`);
           if (a.ap) o.push(`ap: ${J(a.ap)}`);
           if (err) o.push(`err: ${J(err)}`);
-          if (a.debounce != null) no('action.debounce');
+          if (a.debounce != null) { o.push(`debounce: ${a.debounce}`); use.add('debounce'); }
           if (b.q != null) no('action with key filter');
           return `[${R('action')}, ${J(b.n)}, { ${o.join(', ')} }]`;
         }
@@ -209,10 +209,10 @@ export function generatePage(p, lz, paths) {
 
   // templates: each its nodes (after a 1 where it has state: its scope is its own)
   const tpl = ir.templates.map((t, id) => {
-    if (t.w) no('svg template');
+
     late = split && lateT.has(id);
     const ns = t.nodes.map((nd, i) => node(nd, J(nd.path), near(t.nodes, i, tplOuter[id] ?? null)));
-    const syn = t.a ? ['"<!--sn--><!--/sn-->"'] : t.tx ? ['" "'] : [];
+    const syn = [...(t.w ? ['0'] : []), ...(t.a ? ['"<!--sn--><!--/sn-->"'] : t.tx ? ['" "'] : [])];
     const src = `[${[...syn, ...(t.nodes.some((nd) => nd.state != null) ? ['1'] : []), ...ns].join(',\n    ')}],`;
     if (!late) return '  ' + src;
     late = false;
@@ -336,7 +336,7 @@ export function generatePage(p, lz, paths) {
     ver: !!versioned && rs.some((r) => !r.call && !r.each), typing: typed,
     keys: use.has('keys'), debounce: use.has('debounce'), undo: use.has('undo'), dialog: use.has('dialog'),
     url: !!(hist || rs.some((r) => r.paginate?.model) || fns.some((f) => /\$url\b/.test(f))),
-    now: fns.some((f) => /\$now\b/.test(f)), d: fns.some((f) => /\$d\(/.test(f)) };
+    now: fns.some((f) => /\$now\b/.test(f)), d: fns.some((f) => /\$d\(/.test(f)), svg: ir.templates.some((t) => t?.w) };
   // a model's input type: text-like ones need none of the checkbox, select and number paths (an unknown one needs them all)
   const kinds = [...use].filter((u) => u.startsWith('m:')).map((u) => u.slice(2)), odd = kinds.some((k) => !/^(text|textarea|search|email|password|url|tel|checkbox|radio|select|select-multiple|number|range)$/.test(k));
   on.mcheck = odd || kinds.some((k) => k == 'checkbox' || k == 'radio');
