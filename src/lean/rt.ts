@@ -262,12 +262,13 @@ const frag = (h) => { const t = document.createElement('template'); t.innerHTML 
 
 // (null and undefined are empty; false is "false", as sinter writes it)
 const str = (v) => (v == null ? '' : String(v));
-export const text = (el, S, f) => {
+export const text = (el, S, f, after) => {
   // `<template data-sn-text>`: a text node after it
   // (the early script's text there, else in place of the empty comment that holds its place)
   // (in a clone: an empty comment, its mark, then another, its place)
   let m;
-  if (el.localName == 'template' || el.nodeType == 8) {
+  // (a text run's own node, `" "` in its template, is written itself)
+  if (el.nodeType != 3 && (after || el.localName == 'template' || el.nodeType == 8)) {
     const n = (m = el).nextSibling;
     if (n?.nodeType == 3) el = n;
     else { const t = new Text(); n?.nodeType == 8 && !n.data ? n.replaceWith(t) : el.after(t); el = t; }
@@ -354,7 +355,15 @@ export function model(el, S, kind, get0, set0, key, ms) {
   const write = () => set(
     C && el.type == 'checkbox' ? (Array.isArray(raw(last)) ? (el.checked ? [...raw(last), el.value] : raw(last).filter((x) => x != el.value)) : el.checked)
       : L && el.multiple ? [...el.selectedOptions].map((o) => o.value) : !globalThis.__snNo_mnum && (el.type == 'number' || el.type == 'range') ? (el.value === '' ? null : +el.value) : el.value);
-  if (globalThis.__snNo_debounce || !ms) return void el.addEventListener(type, write);
+  // typing into a text field (not a debounced one: its pause is over when it writes): a resource whose request
+  // that changes waits for a pause (sinter's typing), for the flush this write causes
+  const typed = !globalThis.__snNo_typing && type == 'input' && el.type != 'number' && el.type != 'range';
+  if (globalThis.__snNo_debounce || !ms) {
+    el.addEventListener(type, () => { if (typed) SOFT = true; write(); if (typed) queueMicrotask(() => (SOFT = false)); });
+    // (a field's `change` too: a value set without `input`, as a number field's spinner may)
+    if (type == 'input') el.addEventListener('change', write);
+    return;
+  }
   // `data-sn-model-debounce`: it writes once the field pauses, with the value it has then (not typing: the pause is
   // over); a text field's `change` (Enter, leaving it) ends the pause
   let t;
@@ -690,7 +699,9 @@ function resource($, o, versions, pager) {
     onEnd(() => sys.clearTimeout(rt));
   }
   let first = true;
+  let made;
   const load = (id, args, page, dir, quiet) => {
+    made = id;
     c?.abort();
     const ac = (c = new AbortController());
     if (!quiet) meta.loading = true;
@@ -764,7 +775,8 @@ function resource($, o, versions, pager) {
     first = false;
     // typing: once it pauses (sinter's `changed(soft)`); anything else loads now
     if (!globalThis.__snNo_typing) { sys.clearTimeout(lag); lag = null; }
-    if (!globalThis.__snNo_typing && SOFT) lag = sys.setTimeout(() => { lag = null; load(id, call && JSON.parse(id), page); }, TYPING, 'debounce');
+    // (typed back to the request already made within the pause: nothing to load)
+    if (!globalThis.__snNo_typing && SOFT) lag = sys.setTimeout(() => { lag = null; id !== made && load(id, call && JSON.parse(id), page); }, TYPING, 'debounce');
     else load(id, call && JSON.parse(id), page);
   });
   loaders[name] = {

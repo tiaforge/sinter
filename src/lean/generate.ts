@@ -114,7 +114,8 @@ export function generatePage(p, lz, paths) {
     // an expression that reads its element (`$el`): the binder through `E`, which adds it to the scope
     const w = (name, ...args) => `[${b.e ? R('E') + ', ' : ''}${R(name)}, ${args.join(', ')}]`;
     switch (b.k) {
-      case 'text': return w('text', F(b.f));
+      // (`n`: the text after the element, a run of text in a row: `<i>…</i>{x.t}`)
+      case 'text': return b.n ? w('text', F(b.f), '1') : w('text', F(b.f));
       case 'attr': return w(/^(href|src|action|formaction|poster|cite|data|ping|xlink:href|checked|selected|indeterminate|value)$|srcset$/i.test(b.n) ? 'attrx' : 'attr', J(b.n), F(b.f));
       case 'class': return !b.n ? w('clsx', F(b.f)) : w('cls', J(b.n), F(b.f));
       case 'show': return w('show', F(b.f));
@@ -333,7 +334,7 @@ export function generatePage(p, lz, paths) {
   const rs = ir.resources, has = (k) => rs.some((r) => r[k] != null && r[k] !== false);
   const on = { refresh: has('refresh'), when: has('when'), call: has('call'), select: has('select'), then: has('then'), list: rs.some((r) => r.key || r.ls),
     order: has('order'), pager: has('paginate'), emb: has('data'), so: has('so'), each: has('each'),
-    ver: !!versioned && rs.some((r) => !r.call && !r.each), typing: typed,
+    ver: !!versioned && rs.some((r) => !r.call && !r.each), typing: typed || (rs.length > 0 && [...use].some((u) => /^m:(?!checkbox|radio|select|number|range)/.test(u))),
     keys: use.has('keys'), debounce: use.has('debounce'), undo: use.has('undo'), dialog: use.has('dialog'),
     url: !!(hist || rs.some((r) => r.paginate?.model) || fns.some((f) => /\$url\b/.test(f))),
     now: fns.some((f) => /\$now\b/.test(f)), d: fns.some((f) => /\$d\(/.test(f)), svg: ir.templates.some((t) => t?.w) };
