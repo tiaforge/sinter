@@ -142,7 +142,7 @@ export function generatePage(p, lz, paths) {
           if (a.concurrency != 'queue') o.push(`concurrency: ${J(a.concurrency)}`);
           if (a.ap) o.push(`ap: ${J(a.ap)}`);
           if (err) o.push(`err: ${J(err)}`);
-          if (a.debounce != null) no('action.debounce');
+          if (a.debounce != null) { o.push(`debounce: ${a.debounce}`); use.add('debounce'); }
           if (b.q != null) no('action with key filter');
           return `[${R('action')}, ${J(b.n)}, { ${o.join(', ')} }]`;
         }
@@ -332,16 +332,17 @@ export function generatePage(p, lz, paths) {
   // the runtime's optional paths no part of this page uses: true in its classic script (`globalThis.__snNo_<flag>`)
   const rs = ir.resources, has = (k) => rs.some((r) => r[k] != null && r[k] !== false);
   const on = { refresh: has('refresh'), when: has('when'), call: has('call'), select: has('select'), then: has('then'), list: rs.some((r) => r.key || r.ls),
-    order: has('order'), pager: has('paginate'), emb: has('data'), so: has('so'), each: has('each'),
-    ver: !!versioned && rs.some((r) => !r.call && !r.each), typing: typed,
+    order: has('order'), total: rs.some((r) => r.total && !r.paginate), pager: has('paginate'), emb: has('data'), so: has('so'), each: has('each'),
+    ver: !!versioned && rs.some((r) => !r.call && !r.each), typing: typed || (rs.length && use.has('m:text')),
+    share: rs.filter((r) => !r.call && !r.each).length > 1,
     keys: use.has('keys'), debounce: use.has('debounce'), undo: use.has('undo'), dialog: use.has('dialog'),
     url: !!(hist || rs.some((r) => r.paginate?.model) || fns.some((f) => /\$url\b/.test(f))),
-    now: fns.some((f) => /\$now\b/.test(f)), d: fns.some((f) => /\$d\(/.test(f)) };
+    now: fns.some((f) => /\$now\b|\brelative\(/.test(f)), loc: fns.some((f) => /\$locale\b/.test(f)), d: fns.some((f) => /\$d\(/.test(f)) };
   // a model's input type: text-like ones need none of the checkbox, select and number paths (an unknown one needs them all)
-  const kinds = [...use].filter((u) => u.startsWith('m:')).map((u) => u.slice(2)), odd = kinds.some((k) => !/^(text|textarea|search|email|password|url|tel|checkbox|radio|select|select-multiple|number|range)$/.test(k));
+  const kinds = [...use].filter((u) => u.startsWith('m:')).map((u) => u.slice(2)), odd = kinds.some((k) => !/^(text|checkbox|radio|select|multi|number)$/.test(k));
   on.mcheck = odd || kinds.some((k) => k == 'checkbox' || k == 'radio');
-  on.mselect = odd || kinds.some((k) => k.startsWith('select'));
-  on.mnum = odd || kinds.some((k) => k == 'number' || k == 'range');
+  on.mselect = odd || kinds.some((k) => k == 'select' || k == 'multi');
+  on.mnum = odd || kinds.includes('number');
   const off = Object.keys(on).filter((k) => !on[k]);
   return { code: out + '\n', later, unsupported: [...unsupported], no: off };
 }

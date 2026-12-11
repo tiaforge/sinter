@@ -48,6 +48,8 @@ export interface LeanApp {
   readonly ir: unknown;
   readonly fns: readonly unknown[];
   readonly backend: 'lean';
+  /** the environment the page runs in (the test's) */
+  readonly env: Env;
 }
 
 /**
@@ -81,6 +83,7 @@ export function mountLean(o: { parts: CompiledParts; names: string[]; values: un
   const stateOf = (rt as any).stateOf as WeakMap<object, [number, any]>;
   return {
     backend: 'lean',
+    env: o.env,
     get isDirty() { return t.dirty(); },
     flush: () => t.flush(),
     req: { get inflight() { return t.busy(); }, waiting: 0 },
