@@ -7,6 +7,7 @@ A prototype compiler back end. It is not part of sinter's build or tests. The wr
 (`const ir`, `const fns`) and replaces it with generated code against `rt.js`:
 
 - **`rt.js`, the core runtime:**
+  - a small loop that walks each page's binding tables (element path, binder, arguments);
   - a reactive proxy store, and effects flushed in a microtask;
   - actions, write-through, optimistic undo, history and typing, errors (`sn-error`);
   - adoption of the early render;
@@ -17,17 +18,18 @@ A prototype compiler back end. It is not part of sinter's build or tests. The wr
   - `rt-nested.js`: nested write-through and merges;
   - `rt-pager.js`: pagination;
   - `rt-versions.js`: ETag / Last-Modified;
-  - `rt-typing.js`: typing runs in the URL.
+  - `rt-typing.js`: typing runs in the URL;
+  - `rt-form.js`: form serialization, for pages whose actions send a form.
+- **A later chunk per page** (Caley): the bindings of closed dialogs, and templates only they use, load at the first
+  pointer or key event or when a dialog opens. `direct({ later: false })` turns it off.
 - **Analysis helpers:**
   - `dumpraw.mjs`: dumps the page modules before rewriting;
   - `irsum.mjs` and `usage.mjs`: which IR features and runtime names each page uses;
   - `regions.mjs`: the gzip cost of each module in an unminified chunk.
 
-The first commit of this folder is the "per-page split" state measured in direct-code.md. Later commits each pass the same
-checks; their messages give the measurements. The split state:
-- RealWorld e2e passes 140/140.
-- On Caley, text, swaps, removed nodes, server events, typing and reconnect behave the same as stock sinter.
-- First-load JS is 10–21% smaller than stock sinter.
+The current state passes RealWorld's e2e suite (140/140) and every Caley check below the same as stock sinter, with
+11–23% less first-load JavaScript and the same mount time. Snapshots 1 and 2 in the git history (table-driven
+bindings, runtime dedupes) throw when a closed dialog first opens; don't use them.
 
 ## Using it
 
@@ -56,20 +58,25 @@ tools/caley/install-config.sh <caley>/frontend               # writes vite.direc
 (cd <caley>/frontend && ./node_modules/.bin/vite build -c vite.direct.config.ts --outDir "$PWD/.work/caley-dist" --emptyOutDir)
 tools/caley/flat.sh .work/caley-dist .work/caley-flat && node tools/realworld/bytes.mjs .work/caley-flat
 tools/caley/serve.sh 3005=<caley>/frontend/dist 3006=.work/caley-dist   # stock and direct, demo mode
-node tools/caley/text.mjs http://localhost:3006 .work/text-direct.json /en/calendar/ /en/mail/   # and the others below
+tools/caley/gates.sh 3005 <caley>/frontend/dist .work/g-stock && tools/caley/gates.sh 3006 "$PWD/.work/caley-dist" .work/g-direct
+node tools/caley/tdiff.mjs .work/g-stock/text.json .work/g-direct/text.json        # ddiff.mjs for dialogs-*.json, diff for the rest
 node tools/caley/mount.mjs 9 .work/mount.json stock=http://localhost:3005 direct=http://localhost:3006 -- /en/calendar/ /en/mail/
 ```
 
 Mail and mail view load OpenPGP statically. Subtract its 128.8 kB gzip from their numbers when comparing with the
 tables in direct-code.md.
 
-Correctness checks: run each against both servers and compare the results.
+Correctness checks: `gates.sh` runs them all against one server, so run it for both and compare. Start both backends
+from fresh data (a new `WORK` run dir), since the checks post tasks and archive mail.
 - `text.mjs`: visible text;
 - `swaps.mjs`: swap navigation and Back;
 - `removed.mjs`: nodes removed during load, which shows an early render that was cut instead of adopted;
-- `ssecheck.mjs`: server events across tabs;
+- `dialogs.mjs`, `dialogs-swap.mjs`: every dialog opened (after a load, and after a swap), its text, elements and fields;
+- `thenpush.mjs`: history after a click whose action's `then` writes the URL;
 - `typing.mjs`: search typing and history;
+- `ssecheck.mjs`: server events across tabs;
 - `reconnect.mjs <port> <dist>`: a backend restart.
 
-Timing: `mount.mjs` runs interleaved cold loads at 4× CPU slowdown. Don't run it while builds or tests run.
+Timing: `mount.mjs` runs interleaved cold loads at 4× CPU slowdown (`med.mjs` takes medians over its output files).
+Don't run it while builds or tests run.
 Each script's header gives its arguments.

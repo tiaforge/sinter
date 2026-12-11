@@ -10,7 +10,12 @@ const RT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'rt.js');
 const OPT = (f) => path.join(path.dirname(RT), f);
 const PKG = '@tiaforge-ui/sinter';
 
+/** the id of a page's later module */
+const LATER = 'sn-direct-later/';
+
 export default function direct(options = {}) {
+  /** each page's later module: its code, by id */
+  const later = new Map();
   const report = options.report ?? ((file, r) => console.log(`direct: ${file}: ${r.unsupported.length ? 'UNSUPPORTED ' + r.unsupported.join(', ') : 'all supported'}`));
   return [
     {
@@ -23,6 +28,11 @@ export default function direct(options = {}) {
         // sinter's swap (swap-run.js) finds the page's app through the core's `instance`: this runtime's adapter instead
         // and the feature modules it reuses (fields.js) its `STATE`
         if (id === './runtime/app.js' && importer && /[\\/]dist[\\/](swap-run|fields)\.js$/.test(importer)) return RT;
+        // a page's later module (what its closed dialogs need)
+        if (id.startsWith(LATER)) return '\0' + id;
+      },
+      load(id) {
+        if (id.startsWith('\0' + LATER)) return later.get(id.slice(1));
       },
     },
     {
@@ -30,7 +40,10 @@ export default function direct(options = {}) {
       enforce: 'post',
       transform(code, id) {
         if (!/@sinter\/.*\.html\.js$/.test(id) || !code.includes('const ir = ')) return;
-        const out = generate(code, this.parse(code));
+        const key = LATER + id.replace(/^.*@sinter\//, '').replace(/\.html\.js$/, '').replace(/\W+/g, '_') + '.js';
+        const out = generate(code, this.parse(code), options.later === false ? null : { key });
+        if (out.later) later.set(key, out.later);
+        if (options.dump && out.later) fs.writeFileSync(path.join(options.dump, id.replace(/^.*@sinter\//, '').replace(/\W+/g, '_') + '.later.js'), out.later);
         report(id.replace(/^.*@sinter\//, ''), out);
         if (options.dump) fs.writeFileSync(path.join(options.dump, id.replace(/^.*@sinter\//, '').replace(/\W+/g, '_') + '.js'), out.code);
         return { code: out.code, map: null };
@@ -41,7 +54,7 @@ export default function direct(options = {}) {
 
 /** the page module's parts: its imports, the IR, the expression functions' sources */
 function parts(code, ast) {
-  const imports = [], runtimeNames = new Set(), other = [], dropped = [], features = [];
+  const imports = [], runtimeNames = new Set(), other = [], dropped = [], features = [], declared = [];
   let ir, fns, kept = '[]';
   for (const st of ast.body) {
     const src = code.slice(st.start, st.end);
@@ -74,9 +87,16 @@ function parts(code, ast) {
       // the core's start: replaced (the names the page keeps across swaps, `data-sn-permanent`, are read from it)
       const k = /kept: (\[[^\]]*\])/.exec(src);
       if (k) kept = k[1];
-    } else other.push(src);
+    } else {
+      other.push(src);
+      // the names it declares at the top: the page's later module imports those it uses
+      const ids = (p) => (!p ? [] : p.type == 'Identifier' ? [p.name] : p.type == 'ObjectPattern' ? p.properties.flatMap((q) => ids(q.value ?? q.argument))
+        : p.type == 'ArrayPattern' ? p.elements.flatMap(ids) : p.type == 'AssignmentPattern' ? ids(p.left) : p.type == 'RestElement' ? ids(p.argument) : []);
+      if (st.type == 'VariableDeclaration') for (const d of st.declarations) declared.push(...ids(d.id));
+      else if ((st.type == 'FunctionDeclaration' || st.type == 'ClassDeclaration') && st.id) declared.push(st.id.name);
+    }
   }
-  return { imports, runtimeNames, other, ir, fns, dropped, features, kept };
+  return { imports, runtimeNames, other, ir, fns, dropped, features, kept, declared };
 }
 
 /** sinter's feature modules this runtime does itself (`select` is a speed-up it has no need of); any other is reported */
@@ -87,22 +107,24 @@ const REUSE = new Set(['fields', 'cache', 'back', 'options', 'navigate', 'transi
 
 const RUNTIME_OK = new Set(['mount', 'parsed', 'rendered', '$hq', '$hv', '$k', '$origins', '$apis', '$tokens', '$lang', '$dates', 'date']);
 
-function generate(code, ast) {
-  const { imports, runtimeNames, other, ir, fns, dropped, features, kept } = parts(code, ast);
+function generate(code, ast, lz) {
+  const { imports, runtimeNames, other, ir, fns, dropped, features, kept, declared } = parts(code, ast);
   const unsupported = new Set();
   const no = (what) => unsupported.add(what);
   for (const n of runtimeNames) if (!RUNTIME_OK.has(n)) no('runtime:' + n);
   for (const k of ['cp']) if (ir[k] && (!Array.isArray(ir[k]) || ir[k].length)) no('ir.' + k);
 
-  const rt = new Set(['page', 'parsed', 'boot']);
+  const rt = new Set(['page', 'parsed', 'boot']), rtL = new Set();
+  // what is generated now goes to the page's later module (its closed dialogs' bindings and templates)
+  let late = false;
   // an expression function's place in the generated code: a mark, replaced at the end by its source where it is used
   // once (no name ships), by its name where it is used more than once
   const F = (i) => `\u0001${i}\u0002`;
-  const R = (name) => { rt.add(name); return name; };
+  const R = (name) => { (late ? rtL : rt).add(name); return name; };
   const J = JSON.stringify;
   // the optional modules this page needs: file -> names it takes from it (an empty set: imported for its hooks)
-  const opt = new Map();
-  const M = (file, name) => { if (!opt.has(file)) opt.set(file, new Set()); if (name) opt.get(file).add(name); return name; };
+  const opt = new Map(), optL = new Map();
+  const M = (file, name) => { const o = late ? optL : opt; if (!o.has(file)) o.set(file, new Set()); if (name) o.get(file).add(name); return name; };
   const lines = [];
   let versioned = false;
   for (const d of dropped) {
@@ -148,6 +170,8 @@ function generate(code, ast) {
           if (a.enc) o.push('enc: 1');
           if (a.retry) o.push(`retry: ${J(a.retry)}`);
           if (a.form) o.push('form: 1');
+          // sinter's form module, for the actions that serialize their form or encode their body
+          if (!a.call && (a.enc || (a.form && a.body == null && a.method != 'DELETE'))) o.push(`fm: ${M('rt-form.js', 'forms')}`);
           // (`queue`, the default: what the runtime does for any other value)
           if (a.concurrency != 'queue') o.push(`concurrency: ${J(a.concurrency)}`);
           if (a.ap) o.push(`ap: ${J(a.ap)}`);
@@ -182,19 +206,41 @@ function generate(code, ast) {
   }
 
   /** a node as the table has it: `[where, (1: an anchor,) its state, binding...]`; in a closed dialog (`dl`), the bindings are made when it first opens (refs at once) */
-  function node(nd, where, err) {
+  function node(nd, where, err, root) {
     const now = [], later = [];
     if (nd.state != null) now.push(`[${R('st')}, ${nd.sid}, ${F(nd.state)}${nd.persist ? ', ' + J(nd.persist) : ''}]`);
-    for (const b of nd.b) (nd.dl && !b.r ? later : now).push(binding(b, err));
-    if (later.length) now.push(`[${R('dlg')}, [${later.join(', ')}]]`);
+    for (const b of nd.b) if (!(nd.dl && !b.r)) now.push(binding(b, err));
+    // a root in a closed dialog, where the page has a later module: its bindings are there, here their number
+    const was = late;
+    if (root && split) late = true;
+    for (const b of nd.b) if (nd.dl && !b.r) later.push(binding(b, err));
+    late = was;
+    if (later.length && root && split) now.push(`[${R('dlg')}, ${lateRoots.push(`[${later.join(', ')}]`) - 1}]`);
+    else if (later.length) now.push(`[${R('dlg')}, [${later.join(', ')}]]`);
     return `[${[where, ...(nd.tag == '#' ? ['1'] : []), ...now].join(', ')}]`;
   }
+
+  // the later module: the bindings of the roots in closed dialogs, and the templates only those reach. The page loads
+  // it at the user's first sign (or when such a dialog opens), so a page that is only looked at never does
+  const reach = (bs, seen) => {
+    for (const b of bs) for (const x of b.k == 'on' ? [] : [b.x, b.z]) if (x != null && !seen.has(x)) { seen.add(x); for (const nd of ir.templates[x].nodes) reach(nd.b, seen); }
+    return seen;
+  };
+  const eagerT = reach(ir.roots.flatMap((nd) => nd.b.filter((b) => !(nd.dl && !b.r))), new Set());
+  const lateT = new Set([...reach(ir.roots.flatMap((nd) => nd.b.filter((b) => nd.dl && !b.r)), new Set())].filter((x) => !eagerT.has(x)));
+  const split = !!lz && ir.roots.some((nd) => nd.dl && nd.b.some((b) => !b.r));
+  const lateRoots = [], lateTpl = [];
 
   // templates: each its nodes (after a 1 where it has state: its scope is its own)
   const tpl = ir.templates.map((t, id) => {
     if (t.w) no('svg template');
+    late = split && lateT.has(id);
     const ns = t.nodes.map((nd, i) => node(nd, J(nd.path), near(t.nodes, i, tplOuter[id] ?? null)));
-    return `  [${[...(t.nodes.some((nd) => nd.state != null) ? ['1'] : []), ...ns].join(',\n    ')}],`;
+    const src = `[${[...(t.nodes.some((nd) => nd.state != null) ? ['1'] : []), ...ns].join(',\n    ')}],`;
+    if (!late) return '  ' + src;
+    late = false;
+    lateTpl.push(`  ${id}: ${src}`);
+    return '  0,';
   });
 
   // the page: state, resources, then the roots' bindings
@@ -235,7 +281,7 @@ function generate(code, ast) {
   ir.roots.forEach((nd, i) => {
     if (!nd.b.length) return;
     // (a root's state is made before the resources, above)
-    rootNodes.push(node({ ...nd, state: null }, nd.id, near(ir.roots, i, null)));
+    rootNodes.push(node({ ...nd, state: null }, nd.id, near(ir.roots, i, null), true));
   });
   if (rootNodes.length) lines.push(`${R('roots')}($, [\n    ${rootNodes.join(',\n    ')},\n  ]);`);
   // streams
@@ -249,28 +295,55 @@ function generate(code, ast) {
   const typed = fns.some((f) => /\$u\("[^"]*",[^;]*?,\s*[23]\)/.test(f));
   // nested lists: write-through into them, or a handler naming one (`comments>replies`)
   if ((ir.actions ?? []).some((a) => a.ap?.nt) || fns.some((f) => /\$f\.(merge|remove|upsert)\(\[[^\]]*>/.test(f))) M('rt-nested.js');
-  const pageLine = `const $ = page(${J(ir.path ?? [])}, ${J(ir.urlArrays ?? [])}, [${(ir.lm ?? []).map((i) => F(i)).join(', ')}], ${ir.urlReads ? J(ir.urlReads) : 'null'}${typed ? ', ' + M('rt-typing.js', 'typing') : ''});`;
+  // a page that writes `$url` from its handlers: the event types it binds (whose outermost one says push or replace)
+  const urlWrites = fns.some((f) => /\$u\(/.test(f));
+  const pageLine = `const $ = page(${J(ir.path ?? [])}, ${J(ir.urlArrays ?? [])}, [${(ir.lm ?? []).map((i) => F(i)).join(', ')}], ${ir.urlReads ? J(ir.urlReads) : 'null'}${trim([typed ? M('rt-typing.js', 'typing') : '0', urlWrites && ir.ev?.length ? J(ir.ev) : '0']).map((x) => ', ' + (x === '0' ? 'null' : x)).join('')});`;
   const names = [...rt].sort();
-  const runtimeImports = [...runtimeNames].filter((n) => RUNTIME_OK.has(n) && (n.startsWith('$') || n == 'date'));
   const body = [
     `const DEFS = [\n${defs.join('\n')}\n];`,
     `const TS = [\n${tpl.join('\n')}\n];`,
     // the page mounts at `boot`: at once on a load, or when a swap brings it in (sinter's own contract, swap-run.ts)
-    `const $boot = () => boot(DEFS, TS, [${features.join(', ')}], () => {\n${[pageLine, ...lines].map((l) => '  ' + l).join('\n')}\n});`,
+    `const $boot = () => boot(DEFS, TS, [${features.join(', ')}], () => {\n${[pageLine, ...lines].map((l) => '  ' + l).join('\n')}\n}${split ? `, () => import(${J(lz.key)}).then((m) => m.default())` : ''});`,
   ].join('\n');
+  const lateBody = split ? `  t: {\n${lateTpl.join('\n')}\n  },\n  r: [\n  ${lateRoots.join(',\n  ')},\n  ],` : '';
+  const runtimeImports = [...runtimeNames].filter((n) => RUNTIME_OK.has(n) && (n.startsWith('$') || n == 'date'));
   // the expression functions: one used once goes where it is used, the others keep a name
-  const uses = new Map();
-  for (const m of body.matchAll(/\u0001(\d+)\u0002/g)) uses.set(+m[1], (uses.get(+m[1]) ?? 0) + 1);
-  const fnSrc = [...uses].filter(([, n]) => n > 1).map(([i]) => i).sort((a, b) => a - b).map((i) => `const f${i} = ${fns[i]};`);
+  // (one both modules use is the page's, which exports it)
+  const count = (s) => { const u = new Map(); for (const m of s.matchAll(/\u0001(\d+)\u0002/g)) u.set(+m[1], (u.get(+m[1]) ?? 0) + 1); return u; };
+  const uses = count(body), usesL = count(lateBody);
+  for (const i of usesL.keys()) if (uses.has(i)) { uses.set(i, 2); usesL.set(i, 2); }
+  const named = (u, own) => [...u].filter(([i, n]) => n > 1 && own(i)).map(([i]) => i).sort((a, b) => a - b).map((i) => `const f${i} = ${fns[i]};`);
+  const fill = (s, u) => s.replace(/\u0001(\d+)\u0002/g, (_, i) => (u.get(+i) > 1 ? 'f' + i : fns[+i]));
+  const fnSrc = named(uses, () => true);
+  let later = null;
+  const shared = [];
+  if (split) {
+    const code = fill(lateBody, usesL), fnL = named(usesL, (i) => !uses.has(i));
+    const all = fnL.join('\n') + code;
+    // of the page module, handed over by it (an import of it from here would make the page's entry a shared chunk):
+    // the expression functions both use, and the names it declares that this one reads
+    shared.push(...[...usesL.keys()].filter((i) => uses.has(i)).sort((a, b) => a - b).map((i) => 'f' + i));
+    for (const n of new Set(declared)) if (new RegExp('(?<![\\w$])' + n.replace(/\$/g, '\\$') + '(?![\\w$])').test(all)) shared.push(n);
+    later = [
+      // the page's imports (not those for their effects alone): the bundler drops what this module does not use
+      ...imports.filter((s) => !/^import\s*["']/.test(s)),
+      // (with what the expression functions call of the runtime: `$k`, `$hv`)
+      `import { ${[...new Set([...[...rtL].sort(), ...runtimeImports])].join(', ')} } from ${J(RT)};`,
+      ...[...optL].filter(([, n]) => n.size).map(([f, n]) => `import { ${[...n].join(', ')} } from ${J(OPT(f))};`),
+      `export default (${shared.join(', ')}) => {`,
+      ...fnL,
+      `return {\n${code}\n};\n};`,
+    ].join('\n') + '\n';
+  }
   const out = [
     ...imports,
     `import { ${[...new Set([...names, ...runtimeImports])].join(', ')} } from ${J(RT)};`,
     ...[...opt].map(([f, n]) => (n.size ? `import { ${[...n].join(', ')} } from ${J(OPT(f))};` : `import ${J(OPT(f))};`)),
     ...other,
     ...fnSrc,
-    body.replace(/\u0001(\d+)\u0002/g, (_, i) => (uses.get(+i) > 1 ? 'f' + i : fns[+i])),
+    fill(body, uses).replace('\u0003', shared.join(', ')),
     `(globalThis[Symbol.for('sinter.pages')] ??= {})[import.meta.url] = { boot: $boot, kept: ${kept} };`,
     `if (!globalThis[Symbol.for('sinter.swapping')]) { await parsed(); $boot(); }`,
   ].join('\n');
-  return { code: out + '\n', unsupported: [...unsupported] };
+  return { code: out + '\n', later, unsupported: [...unsupported] };
 }

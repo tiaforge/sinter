@@ -142,7 +142,8 @@ const handler = {
 export function reactive(v) {
   if (!plain(v)) return v;
   let p = proxies.get(v);
-  if (!p) proxies.set(v, (p = new Proxy(v, handler)));
+  // (a frozen object is read as it is: nothing in it changes, and a proxy may not answer for its fields with another value)
+  if (!p) { if (Object.isFrozen(v)) return v; proxies.set(v, (p = new Proxy(v, handler))); }
   return p;
 }
 
@@ -294,7 +295,8 @@ export function on(el, S, type, f0, q, m = 0, ms) {
       if ((m & 15) != have) return;
       e.preventDefault();
     }
-    if (ms) { clearTimeout(t); t = setTimeout(() => f(e), ms); } else f(e);
+    // (a debounced handler runs in the context of the event that caused it, as sinter's does)
+    if (ms) { const u = cause(); clearTimeout(t); t = setTimeout(() => as(u, () => f(e)), ms); } else f(e);
   });
 }
 
@@ -438,7 +440,6 @@ import { createRequestLayer, tokens, toError, isAbort } from '../../dist/runtime
 import { envOf } from '../../dist/runtime/env.js';
 import { readUrl } from '../../dist/runtime/url.js';
 import { read as readToken, signInOf } from '../../dist/token.js';
-import { formBody, serialize } from '../../dist/form.js';
 export { configure, $apis, $origins, SinterError };
 export { $tokens } from '../../dist/token.js';
 export { $lang, $dates, date } from '../../dist/runtime/helpers.js';
@@ -715,6 +716,17 @@ const resolve = ($, v) => {
   return o;
 };
 
+/** the event that caused what runs now, where it is no longer the one being dispatched (`window.event`): an action's `then` */
+let EV = null;
+/**
+ * the outermost event being dispatched (a library's custom event inside a user's click counts as that click, as in
+ * sinter, whose root listener sees the click first); `NOUSER`: one a `run()` caused
+ */
+let OUT = null, SYNTH = false;
+const NOUSER = new WeakSet();
+const cause = () => EV ?? (OUT?.eventPhase ? OUT : window.event);
+const as = (u, fn) => { const was = EV; EV = u; try { return fn(); } finally { EV = was; } };
+
 /** an optimistic change being made now: each write it makes (`[object, key, had, old]`), undone if the request fails */
 let undo = null;
 const revert = (list) => { for (const [o, k, had, v] of list.reverse()) had ? (reactive(o)[k] = v) : delete reactive(o)[k]; };
@@ -763,7 +775,10 @@ const fnsOf = (el) => ({
   run(id) {
     const t = byId(id);
     if (!t || t.matches(':disabled') || t.closest('[inert]')) return;
-    t.localName == 'form' ? t.requestSubmit() : t.click();
+    if (t.localName != 'form') return t.click();
+    // (the submit this causes is no user's event, though the browser trusts it: sinter's `synth`)
+    SYNTH = true;
+    try { t.requestSubmit(); } finally { SYNTH = false; }
   },
 });
 
@@ -868,6 +883,9 @@ export function action(el, S, type, a) {
   // runs, `latest` keeps only the newest waiting one, otherwise they queue
   const app = APP, st = { n: 0, q: [], w: null, r: null, off: null }, gone = () => APP !== app;
   const fire = async (e) => {
+    // `then` and `catch` run in the context of what triggered the action (a user's event, or not), as in sinter: a
+    // `$url` write there is a push after a user's click, though the response came later
+    const u = cause();
     if (a.concurrency == 'block' && st.n) return;
     const $ = hs(S, el, e);
     let url, body;
@@ -876,8 +894,9 @@ export function action(el, S, type, a) {
       if (a.call) body = a.call.args($);
       else {
         url = a.url($);
-        body = a.body ? a.body($) : a.form && a.method != 'DELETE' ? (a.enc ? new FormData(el) : serialize(el)) : undefined;
-        if (a.enc) body = formBody(body);
+        // (`fm`: rt-form.js, which the page imports for the actions that read a form or encode a body)
+        body = a.body ? a.body($) : a.form && a.method != 'DELETE' ? (a.enc ? new FormData(el) : a.fm.serialize(el)) : undefined;
+        if (a.enc) body = a.fm.formBody(body);
       }
     } catch (err) { return unhandled(toError(err), el); }
     const q = a.confirm && a.confirm($);
@@ -887,12 +906,12 @@ export function action(el, S, type, a) {
     if (a.optimistic) { undo = []; try { a.optimistic($); } catch (err) { bad = err; } undone = undo; undo = null; }
     const drop = (ok) => { if (!ok && undone) revert(undone); undone = null; };
     if (bad) { drop(); return unhandled(toError(bad), el); }
-    const run = () => void send($, url, body, drop);
+    const run = () => void send($, url, body, drop, u);
     if (!st.n) run();
     else if (a.concurrency == 'latest') { st.w?.drop(); st.w = { run, drop }; st.r?.abort(); }
     else st.q.push(run);
   };
-  const send = async ($, url, body, drop) => {
+  const send = async ($, url, body, drop, u) => {
     // where the element is now: an optimistic remove may take its row away before an error reports
     const up = [];
     for (let x = el.parentElement; x; x = x.parentElement) up.push(x);
@@ -916,13 +935,13 @@ export function action(el, S, type, a) {
       // the page is gone (a swap): the write went through, but write-through and `then` belong to that page
       if (gone()) return;
       if (a.ap) writeThrough($, a, url, body, result, all);
-      if (a.then) a.then(sub($, { $result: result }));
+      if (a.then) as(u, () => a.then(sub($, { $result: result })));
     } catch (err) {
       drop();
       if (isAbort(err)) return;
       const error = a.call ? callError(err) : toError(err);
       if (!gone() && fs?.(error, { url, method: a.method }) && a.catch == null) return;
-      if (!gone() && a.catch) return void a.catch(sub($, { $error: error }));
+      if (!gone() && a.catch) return void as(u, () => a.catch(sub($, { $error: error })));
       if (!gone() && holder) return void (holder.$error = error);
       if (!gone() && error.status == 401 && !a.call && tokens.on?.signIn(url, env())) return;
       unhandled(error, el.isConnected ? el : up.find((x) => x.isConnected) ?? null);
@@ -971,11 +990,14 @@ const opened = (d) => {
 if (typeof document != 'undefined') document.addEventListener('toggle', (e) => e.target.localName == 'dialog' && e.target.open && opened(e.target), true);
 
 /** the bindings `fn` creates for `el`, made now, or (`el` in a closed dialog) when that dialog first opens */
-export function dlg(el, S, ...bs) {
-  const fn = () => bind(el, S, bs, 0);
+export function dlg(el, S, bs) {
+  const parent = owner, app = APP;
+  // `bs` a number: the bindings are in the page's later module (its `r`), made once it is here, while the page is
+  const fn = typeof bs == 'number'
+    ? () => void LATER().then((m) => { if (m && APP === app) scope(() => bind(el, S, m.r[bs], 0), parent); })
+    : () => bind(el, S, bs, 0);
   const d = (el.nodeType == 1 ? el : el.parentElement)?.closest('dialog');
   if (!d || d.open) return fn();
-  const parent = owner;
   let w = waiting.get(d);
   if (!w) waiting.set(d, (w = []));
   w.push(() => scope(fn, parent));
@@ -990,7 +1012,12 @@ export const listen = (t, type, f, o) => { t.addEventListener(type, f, o); onEnd
  * mounts the page: `run` creates its scope, resources and bindings in the page's root scope (what `destroy` ends);
  * `features` (the swap) install on its app adapter. What the previous page left in this module goes first
  */
-export function boot(all, ts, features, run) {
+/** the page's later module (the bindings and templates of its closed dialogs), loaded once; its templates join the page's */
+let LATER = null;
+/** what a user does first: the later module loads then, before a dialog is likely to open */
+const SIGNS = ['pointermove', 'pointerdown', 'keydown', 'touchstart'];
+
+export function boot(all, ts, features, run, later) {
   DEFS_ALL = all;
   APP?.destroy();
   found = null;
@@ -1005,6 +1032,13 @@ export function boot(all, ts, features, run) {
   TS = ts;
   const a = (APP = adapter(all));
   for (const f of features) f.install(a);
+  if (later) {
+    let p;
+    LATER = () => (p ??= later().then((m) => { for (const k in m.t) ts[k] = m.t[k]; return m; }, (e) => { p = null; console.error(e); }));
+    const go = () => { off(); LATER(); }, off = () => SIGNS.forEach((t) => removeEventListener(t, go, true));
+    SIGNS.forEach((t) => addEventListener(t, go, { capture: true, passive: true }));
+    a.addCleanup(off);
+  }
   a.s = scope(run, null);
   return a;
 }
@@ -1056,7 +1090,9 @@ const WAIT = Symbol('wait');
  * `$d`, a state field the build embedded; `$u`, a write to `$url`. `reads`: the `$url` parameters the page reads,
  * so a link that changes only those changes `$url` instead of loading the page
  */
-export function page(path = [], arrays = [], lm = [], reads = null, typing = null) {
+export function page(path = [], arrays = [], lm = [], reads = null, typing = null, evs) {
+  // the outermost event being dispatched, of the types the page binds (`evs`, the IR's): sinter's `app.ev`
+  if (evs) for (const t of evs) listen(document, t, (e) => { if (!OUT?.eventPhase) { OUT = e; if (SYNTH) NOUSER.add(e); } }, true);
   const urlNow = () => {
     const u = readUrl(location.href, path), q = new URL(location.href).searchParams;
     for (const k of arrays) u[k] = q.getAll(k);
@@ -1090,9 +1126,9 @@ export function page(path = [], arrays = [], lm = [], reads = null, typing = nul
     else if (k == REPLACE && !ty?.waits()) write(REPLACE);
   };
   const note = (k) => {
-    const e = window.event;
-    kind = Math.max(kind, k || (e?.isTrusted && e.type != 'input' ? PUSH : REPLACE));
-    if (ty && (k == TYPED || k == BURST)) { SOFT = true; ty.typed(e?.target); }
+    const e = cause();
+    kind = Math.max(kind, k || (e?.isTrusted && e.type != 'input' && !NOUSER.has(e) ? PUSH : REPLACE));
+    if (ty && (k == TYPED || k == BURST)) { SOFT = true; ty.typed(window.event?.target); }
     if (!due) { due = true; queueMicrotask(settle); }
   };
   listen(window, 'popstate', () => {
@@ -1109,7 +1145,8 @@ export function page(path = [], arrays = [], lm = [], reads = null, typing = nul
     if (inPage(a.href)) e.preventDefault();
   });
   return (PAGE = {
-    $r: reactive({}), $meta: reactive({}), $url, $f,
+    // (a resource's `then` has the handlers' `$f` too: `run`, the dialogs)
+    $r: reactive({}), $meta: reactive({}), $url, $f: fnsOf(null),
     get $now() { return clock.now; },
     $locale: document.documentElement.lang || 'en',
     $u(name, v, kind) {
