@@ -913,6 +913,8 @@ export const F_page = () => (name, target) => loaders[name]?.page(target);
 // (the navigation chain where the page has a feature that decides on navigations, rt-app.js; else the page loads)
 export const F_navigate = (el) => (u, o) => {
   const to = new URL(u, sys.href()).href;
+  // (this page with only parameters it reads changed: rt-qlink.js, in the page)
+  if (X.ql?.(new URL(to), o?.replace, el)) return;
   X.app?.go ? X.app.go({ to, kind: o?.replace ? 'replace' : 'push', source: 'call', trigger: el }) : o?.replace ? sys.replace(to) : sys.navigate(to);
 };
 export const F_signOut = () => () => { signOutAll(); for (const k in loaders) loaders[k].load(); };

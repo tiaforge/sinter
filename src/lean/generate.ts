@@ -338,7 +338,10 @@ export function generatePage(p, lz, paths) {
   const hist = urlWrites || ir.urlReads || rs.some((r) => r.paginate?.model) ? `${R('history')}(${typed ? M('rt-typing.js', 'typing') : 'null'}${urlWrites && ir.ev?.length ? ', ' + J(ir.ev) : ''})` : '';
   const lzy = ir.lm?.length ? `${R('lazy')}([${ir.lm.map((i) => F(i)).join(', ')}])` : '';
   // sinter's modules that decide on navigations, installed unchanged (rt-app.js)
-  const navs = [['query-links', 'rt-ql.js', 'ql'], ['navigate', 'rt-nav.js', 'nav'], ['transition', 'rt-vt.js', 'vt']].filter(([f]) => feats.has(f));
+  // same-page links: this runtime's own (rt-qlink.js), or sinter's where `sn-navigate` guards must be asked (its chain)
+  const guarded = feats.has('navigate');
+  if (feats.has('query-links') && !guarded) lines.unshift(`${M('rt-qlink.js', 'qlinks')}(${J(ir.urlReads ?? [])});`);
+  const navs = [['query-links', 'rt-ql.js', 'ql'], ['navigate', 'rt-nav.js', 'nav'], ['transition', 'rt-vt.js', 'vt']].filter(([f]) => feats.has(f) && (f != 'query-links' || guarded));
   if (navs.length) lines.unshift(`${M('rt-app.js', 'install')}(${J({ urlReads: ir.urlReads, path: ir.path })}, ${navs.map(([, f, n]) => M(f, n)).join(', ')});`);
   const pageLine = `const $ = page(${J(ir.path ?? [])}, ${J(ir.urlArrays ?? [])}, ${fnObj}${hist || lzy ? ', ' + (hist || 'null') : ''}${lzy ? ', ' + lzy : ''});`;
   const names = [...rt].sort();

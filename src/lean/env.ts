@@ -29,3 +29,5 @@ export const hidden = () => (ON && ENV ? !!ENV.hidden?.() : g.document.visibilit
 export const traversal = () => (ON && ENV?.traversal ? !!ENV.traversal() : g.performance?.getEntriesByType?.('navigation')[0]?.type == 'back_forward');
 /** the interpreter's `Env`, for sinter's own feature modules (rt-app.js): the testing module's, else the browser's, as above */
 export const appEnv = () => (ON && ENV) || { now, setTimeout, clearTimeout, storage, session, href, navigate, replace, pushState, replaceState, trusted, listen, random, hidden, traversal };
+/** a fragment navigation in the current entry (`:target`, scroll, focus) */
+export const fragment = (h) => (ON && ENV?.fragment ? ENV.fragment(h) : g.location.replace(h));

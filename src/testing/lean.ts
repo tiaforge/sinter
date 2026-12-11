@@ -19,6 +19,7 @@ import * as app from '../lean/rt-app.js';
 import * as ql from '../lean/rt-ql.js';
 import * as nav from '../lean/rt-nav.js';
 import * as vt from '../lean/rt-vt.js';
+import * as qlink from '../lean/rt-qlink.js';
 import { setEnv } from '../lean/env.js';
 import { compactIR } from '../ir.js';
 import { config, type Middleware } from '../runtime/config.js';
@@ -31,7 +32,7 @@ const MODULES: Record<string, unknown> = {
   'sn:rt': rt, 'sn:rt-pager.js': pager, 'sn:rt-nested.js': nested, 'sn:rt-form.js': form,
   'sn:rt-typing.js': typing, 'sn:rt-versions.js': versions, 'sn:rt-sse.js': sse, 'sn:rt-computed.js': computed,
   'sn:rt-layers.js': layers, 'sn:rt-cache.js': cache, 'sn:rt-fields.js': fields, 'sn:rt-options.js': options,
-  'sn:rt-app.js': app, 'sn:rt-ql.js': ql, 'sn:rt-nav.js': nav, 'sn:rt-vt.js': vt,
+  'sn:rt-app.js': app, 'sn:rt-ql.js': ql, 'sn:rt-nav.js': nav, 'sn:rt-vt.js': vt, 'sn:rt-qlink.js': qlink,
 };
 
 /** a page that failed to mount leaves nothing behind */
