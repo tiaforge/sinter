@@ -56,6 +56,8 @@ export interface LeanApp {
   /** (a request waiting between retries: what runs now waits for the clock, as the interpreter's settle() has it) */
   readonly req: { readonly inflight: number; readonly waiting: number };
   readonly busy: number;
+  /** what runs after each flush (sinter's `app.afterFlush`: the swap's reveal waits on it) */
+  readonly afterFlush: (() => void)[];
   mark(path: string): void;
   destroy(): void;
   /** the state an element holds (`data-sn-state`), or the nearest one above it */
@@ -129,9 +131,13 @@ export function mountLean(o: { parts: CompiledParts; names: string[]; values: un
     flush: () => t.flush(),
     req: { get inflight() { return t.busy(); }, get waiting() { return net.layer.waiting ? t.busy() : 0; } },
     busy: 0,
+    // (the flushes' hook: sinter's `app.afterFlush`, what the swap's reveal waits on)
+    // (a page without swaps leaves out the hook's call: a test that asks for it has it)
+    get afterFlush() { if (FLAGS.delete('swap')) delete (globalThis as any).__snNo_swap; return (rt as any).AF; },
     // (the store is a proxy: a write through `state(el)` notifies on its own)
     mark: () => {},
-    destroy: () => { delete leanApp.navigate; delete leanApp.signOut; for (const f of base.cl.splice(0)) f(); t.destroy(); setEnv(null); for (const k of FLAGS) delete (globalThis as any)['__snNo_' + k]; FLAGS.clear(); },
+    // (the environment stays: what the old page's code still does, a navigation, reaches the test's record)
+    destroy: () => { delete leanApp.navigate; delete leanApp.signOut; for (const f of base.cl.splice(0)) f(); t.destroy(); (rt as any).AF.length = 0; for (const k of FLAGS) delete (globalThis as any)['__snNo_' + k]; FLAGS.clear(); },
     resource: (name: string) => rt.instance().resource(name),
     // what an island calls (the interpreter's `App`): a request through the app's middleware, server events, optimistic layers
     request: (url: string, init?: object) => net.send(url, init),

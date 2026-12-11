@@ -62,7 +62,7 @@ export async function raw(url, init = {}) {
   // a retry policy (`configure({ retry })`, sinter's retry module): the tries it sends, with a write's idempotency key
   const r = !globalThis.__snNo_retry && init.retry !== false && config.retry ? config.retry.wrap(method, url, init, headers, layer, { setTimeout: sys.setTimeout, clearTimeout: sys.clearTimeout, listen: sys.listen, random: sys.random, now: sys.now }) : null;
   const once = async () => {
-    const res = await run(new Request(target, { method, headers, body: body ?? null, credentials: a?.c ?? 'same-origin', signal: init.signal ?? null, keepalive: method != 'GET' && (body == null || body.length < 60000) }));
+    const res = await run(new Request(target, { method, headers, body: body ?? null, credentials: a?.c ?? 'same-origin', signal: init.signal ?? null, keepalive: method != 'GET' && (body == null || body.length < 60000), ...(init.priority && { priority: init.priority }) }));
     // any 401: the page-load cache goes (rt-cache.js)
     // (whether or not this page caches: another page's entries are the signed-in visitor's)
     if (res.status == 401) removeKeys(sys.session(), CACHE_PREFIX);

@@ -169,7 +169,9 @@ function connect($, u, hb) {
     else if (state == 'retrying' && timer != null) { sys.clearTimeout(timer); timer = null; backoff = MIN_BACKOFF; probe(); }
   }));
   onEnd(() => { closed = true; stop(); streams.delete(u); });
-  queueMicrotask(open);
+  // prerendered (Speculation Rules): it connects once the page is shown
+  if (document.prerendering) { const on = () => { if (document.prerendering) return; document.removeEventListener('prerenderingchange', on); open(); }; document.addEventListener('prerenderingchange', on); onEnd(() => document.removeEventListener('prerenderingchange', on)); }
+  else queueMicrotask(open);
   return s;
 }
 

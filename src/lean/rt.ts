@@ -169,7 +169,8 @@ if (clone0 && !clone0.sn) {
 
 /** a plain object or array, read and written through a proxy that tracks and notifies, at any depth */
 export function reactive(v) {
-  if (!plain(v)) return v;
+  // (a proxy as it is: a value read out of the store and put into a new object is not wrapped twice)
+  if (!plain(v) || v[RAW]) return v;
   let p = proxies.get(v);
   // (a frozen object is read as it is: nothing in it changes, and a proxy may not answer for its fields with another value)
   if (!p) { if (Object.isFrozen(v)) return v; proxies.set(v, (p = new Proxy(v, handler))); }
@@ -519,7 +520,8 @@ export function choose(at, S, v, cases, items) {
   let on = -1, first = null, last = null, s = null, props = null;
   effect(() => {
     const c = v(S), k = c ? c[0] : -1;
-    if (k === on) { if (props) props.v = c[1]; return; }
+    // (the same case with props of the same values: nothing renders again, as sinter's `sameProps`)
+    if (k === on) { if (props && !sameProps(props.raw, raw(c[1]))) props.v = c[1]; return; }
     on = k;
     untrack(() => {
       if (s) { dispose(s); drop(range(first, last)); first = last = s = props = null; }
@@ -547,12 +549,14 @@ export function list(at, S, items, x, k, item, index, ii) {
     : k ? (it) => k.reduce((a, f, i) => (i ? a + '|' + it[f] : it[f]), 0)
       : (it) => (it && typeof it == 'object' ? raw(it) : typeof it + it);
   const render = (it, ix) => tp(ts, x, row(S, item, it, ix, index, ii));
+  // (a definition's rows, a component's props: a new object of the same values keeps the row as it is)
+  const pp = item[0] == '$' && item[1] == 'p';
   let rows = new Map();
   effect(() => {
     // (every item read here: a change of any of them is the list's)
     const all = [...(items(S) ?? [])];
     untrack(() => {
-      const next = new Map(), seen = new Map();
+      const next = new Map(), seen = new Map(), fresh = !rows.size;
       for (let i = 0; i < all.length; i++) {
         const item = all[i];
         // a value or object that is there more than once: its occurrence is in its key
@@ -560,7 +564,7 @@ export function list(at, S, items, x, k, item, index, ii) {
         seen.set(k, c + 1);
         if (c) k = (typeof k == 'object' ? (oid.get(k) ?? (oid.set(k, ++oids), oids)) : k) + '\u0000' + c;
         let r = rows.get(k);
-        if (r) { rows.delete(k); r.it.v = item; r.ix.v = i; }
+        if (r) { rows.delete(k); if (!(pp && sameProps(r.it.raw, raw(item)))) r.it.v = item; if (r.ix.raw !== i) r.ix.v = i; }
         else {
           r = { it: box(item), ix: box(i) };
           r.s = scope(() => { const f = render(r.it.get, r.ix.get); [r.first, r.last] = [f.firstChild, f.lastChild]; r.f = f; }, parent);
@@ -580,8 +584,10 @@ export function list(at, S, items, x, k, item, index, ii) {
         drop(ns);
       }
       // in order, from the end: a row already in place is not moved (a moved element loses focus)
+      // (the first render: every row at once, in order, as the parser would put them: an `<option selected>` selects)
       let ref = at;
-      for (const r of [...next.values()].reverse()) {
+      if (fresh) { const g = document.createDocumentFragment(); for (const r of next.values()) { g.append(r.f); r.f = null; } at.before(g); }
+      else for (const r of [...next.values()].reverse()) {
         if (r.f) { ref.before(r.f); r.f = null; }
         else if (r.first && extent(r.last).nextSibling !== ref) ref.before(...range(r.first, r.last));
         ref = r.first ?? ref;
@@ -611,8 +617,13 @@ let oids = 0;
  * render again at each evaluation of their list, also for the object they had: a helper may have changed it) */
 function box(v) {
   const o = { v };
-  return { get: () => (track(o, 'v'), reactive(o.v)), set v(x) { o.v = raw(x); trigger(o, 'v'); } };
+  return { get: () => (track(o, 'v'), reactive(o.v)), get raw() { return o.v; }, set v(x) { o.v = raw(x); trigger(o, 'v'); } };
 }
+
+/** the same fields with the same values (raw); props: a `$` entry (what the compiler builds) by its own entries */
+const sameEntries = (a, b, eq = Object.is) => { let n = 0; for (const k in a) { if (!(k in b) || !eq(raw(a[k]), raw(b[k]), k)) return false; n++; } for (const _ in b) n--; return !n; };
+const sameProps = (a, b) => !!a && !!b && typeof a == 'object' && typeof b == 'object'
+  && sameEntries(a, b, (x, y, k) => Object.is(x, y) || (k[0] == '$' && x && y && typeof x == 'object' && typeof y == 'object' && sameEntries(x, y)));
 
 /** a row's or a branch's scope: the outer one with these names on top */
 // (own fields: a name the outer scope has as a row's getter is shadowed, not written)
@@ -722,13 +733,13 @@ export const sorted = (list, order) => {
 
 /** resources that load the same URL at once share one request: it is aborted when all of them are */
 const sharing = new Map();
-const shared = (id, signal) => {
+const shared = (id, signal, lo) => {
   let e = sharing.get(id);
   if (!e) {
     const ac = new AbortController();
     // (a POST resource's id: its URL, NUL, its body as JSON)
     const i = id.indexOf('\u0000');
-    sharing.set(id, (e = { n: 0, ac, p: http().send(i < 0 ? id : id.slice(0, i), { ...(i >= 0 && { method: 'POST', body: JSON.parse(id.slice(i + 1)) }), signal: ac.signal }).finally(() => sharing.get(id) == e && sharing.delete(id)) }));
+    sharing.set(id, (e = { n: 0, ac, p: http().send(i < 0 ? id : id.slice(0, i), { ...(i >= 0 && { method: 'POST', body: JSON.parse(id.slice(i + 1)) }), ...(lo && { priority: 'low' }), signal: ac.signal }).finally(() => sharing.get(id) == e && sharing.delete(id)) }));
   }
   e.n++;
   signal.addEventListener('abort', () => { if (!--e.n) { e.ac.abort(); sharing.get(id) == e && sharing.delete(id); } });
@@ -762,6 +773,12 @@ function declare($, all) {
 export function resources($, ver, pager, fan) {
   declare($, DEFS_ALL);
   for (const d of DEFS_ALL) resource($, d, ver, pager, fan);
+  // back from the bfcache, or online again: the data may have changed meanwhile (a stream's resources: its reconnect reloads them)
+  const again = () => { for (const d of DEFS_ALL) if (!d.fed) loaders[d.name]?.load(); };
+  onEnd(sys.listen('pageshow', (e) => e?.persisted && again()));
+  onEnd(sys.listen('online', again));
+  // prerendered (Speculation Rules): loaded while nobody saw it, maybe minutes ago; shown, everything loads again
+  if (document.prerendering) { const on = () => { if (document.prerendering) return; document.removeEventListener('prerenderingchange', on); for (const d of DEFS_ALL) loaders[d.name]?.load(); }; listen(document, 'prerenderingchange', on); }
 }
 
 /**
@@ -803,8 +820,10 @@ function resource($, o, versions, pager, fan) {
   if (globalThis.__snNo_ver) versions = null;
   defs[name] = o;
   const meta = $.$meta[name];
-  let lag = null;
+  let lag = null, off = false;
   if (!globalThis.__snNo_typing) onEnd(() => sys.clearTimeout(lag));
+  // the page gone (a swap): its load on the way is not stored, and it loads nothing more
+  onEnd(() => { off = true; c?.abort(); });
   const ver = globalThis.__snNo_ver || call || body || !versions ? null : versions(() => JSON.stringify(raw($.$r[name])));
   let last, c, emb = data != null ? embedded(data) : undefined;
   // the pager (rt-pager.js): the page shown, and where `page()` goes
@@ -845,6 +864,7 @@ function resource($, o, versions, pager, fan) {
   let first = true, again = null, loud = false;
   /** loads `id` (a URL, a call's arguments as JSON); `m`: the pager's move, its current one by default */
   const load = (id, args, m, quiet) => {
+    if (off) return;
     c?.abort();
     const ac = (c = new AbortController());
     if (!globalThis.__snNo_pager && P) m ??= P.current();
@@ -866,7 +886,7 @@ function resource($, o, versions, pager, fan) {
       let v;
       try {
         if (call) v = await call.run(args, { signal: ac.signal, request: (u, i) => http().send(u, { ...i, signal: ac.signal }), el: null });
-        else if (body && !(globalThis.__snNo_share || quiet)) v = await shared(req, ac.signal);
+        else if (body && !(globalThis.__snNo_share || quiet)) v = await shared(req, ac.signal, o.lo);
         else if (body) v = await http().send(req.slice(0, req.indexOf('\u0000')), { method: 'POST', body: JSON.parse(req.slice(req.indexOf('\u0000') + 1)), signal: ac.signal });
         else if (ver) {
           // unchanged since the data shown (rt-versions.js): nothing stored, `then` runs with what that load stored
@@ -878,7 +898,7 @@ function resource($, o, versions, pager, fan) {
           }
           v = r.v;
         }
-        else v = await (globalThis.__snNo_share || quiet ? http().send(req, { signal: ac.signal, ...(!globalThis.__snNo_retry && quiet && { retry: false }) }) : shared(req, ac.signal));
+        else v = await (globalThis.__snNo_share || quiet ? http().send(req, { signal: ac.signal, ...(o.lo && { priority: 'low' }), ...(!globalThis.__snNo_retry && quiet && { retry: false }) }) : shared(req, ac.signal, o.lo));
         if (ac.signal.aborted) return;
       } catch (e) {
         if (ac.signal.aborted) return;
@@ -1185,7 +1205,16 @@ export function action(el, S, type, a) {
   const all = DEFS_ALL;
   // sinter's trigger/fire/send (runtime/app.ts): one run at a time per element; `block` drops a trigger while it
   // runs, `latest` keeps only the newest waiting one, otherwise they queue
-  const st = { n: 0, q: [], w: null, r: null, off: null }, gone = () => false;
+  const g0 = GEN, gone = () => g0 != GEN;
+  let st = { n: 0, q: [], w: null, r: null, off: null, el };
+  // same id, same control (sinter's twin): an action still running on an element of a branch that went goes on as
+  // this one's, which a branch swap put in its place (a toggle's second click queues behind the first)
+  const o = !globalThis.__snNo_twin && el.id && TWINS.get(el.id);
+  if (o && o.n && !o.el.isConnected) {
+    st = o; o.el = el;
+    el.setAttribute('aria-busy', 'true');
+    if (o.off) for (const x of (o.off = el.elements ? [...el.elements].filter((x) => !x.disabled) : [])) x.disabled = true;
+  }
   const fire = async (e) => {
     // `then` and `catch` run in the context of what triggered the action (a user's event, or not), as in sinter: a
     // `$url` write there is a push after a user's click, though the response came later
@@ -1217,6 +1246,9 @@ export function action(el, S, type, a) {
     else st.q.push(run);
   };
   const send = async ($, url, body, drop, u) => {
+    // the element that holds the action now (a twin's, for a run queued on the element it replaced)
+    const el = st.el;
+    if (!globalThis.__snNo_twin && el.id) TWINS.set(el.id, st);
     // where the element is now: an optimistic remove may take its row away before an error reports
     const up = [];
     for (let x = el.parentElement; x; x = x.parentElement) up.push(x);
@@ -1249,7 +1281,7 @@ export function action(el, S, type, a) {
       if (!gone() && fs?.(error, { url, method: a.method }) && a.catch == null) return;
       if (!gone() && a.catch) return void as(u, () => a.catch(sub($, { $error: error })));
       if (!gone() && holder) return void (holder.$error = error);
-      if (error.status == 401 && (globalThis.__snNo_acall || !a.call) && tok.signIn?.(url)) return;
+      if (!gone() && error.status == 401 && (globalThis.__snNo_acall || !a.call) && tok.signIn?.(url)) return;
       as(u, () => unhandled(error, el.isConnected ? el : up.find((x) => x.isConnected) ?? null));
     } finally {
       st.r = null;
@@ -1259,7 +1291,7 @@ export function action(el, S, type, a) {
         st.off = null;
         const next = st.q.shift() ?? st.w?.run;
         if (next && next == st.w?.run) st.w = null;
-        if (next) next(); else el.removeAttribute('aria-busy');
+        if (next) next(); else { st.el.removeAttribute('aria-busy'); if (!globalThis.__snNo_twin && TWINS.get(st.el.id) == st) TWINS.delete(st.el.id); }
       }
     }
   };
@@ -1383,6 +1415,7 @@ export function boot(all, ts, run, kept) {
  * this module goes too. The DOM it rendered goes with its bindings; the swap replaces the rest
  */
 export function unmount() {
+  GEN++;
   if (ROOT) dispose(ROOT);
   ROOT = null;
   clear();
@@ -1394,13 +1427,15 @@ function clear() {
   for (const o of [X, loaders, defs]) for (const k of Object.keys(o)) delete o[k];
   hears.clear(); streams.clear(); waiting.clear(); sharing.clear(); closing.clear(); held.clear(); DL = null; guards.length = 0;
   for (const t of types) document.removeEventListener(t, dispatch, true);
-  types.clear(); HS = new WeakMap(); MAC = null; AF.length = 0;
+  types.clear(); HS = new WeakMap(); MAC = null; AF.length = 0; TWINS.clear();
   EV = OUT = schemes = HIDE = null; SYNTH = SOFT = false;
 }
 
 // ---- the testing module's hooks (src/testing): none of it in a built page (`__snNo_env`)
 
-let ROOT = null, BUSY = 0, KEEP = false;
+let ROOT = null, BUSY = 0, KEEP = false, GEN = 0;
+/** the action state of each running control by its id (a twin takes it over) */
+const TWINS = new Map();
 /** a promise the page is busy with until it settles (a resource's load) */
 const hold = (p) => {
   if (globalThis.__snNo_env) return p;
@@ -1418,7 +1453,7 @@ export const $test = globalThis.__snNo_env ? null : {
   /** the testing module's app (`app.warn`) */
   app: null,
   warn: (...a) => $test.app?.warn?.(...a),
-  destroy: () => { KEEP = true; try { if (ROOT) dispose(ROOT); } finally { KEEP = false; } ROOT = null; },
+  destroy: () => { GEN++; KEEP = true; try { if (ROOT) dispose(ROOT); } finally { KEEP = false; } ROOT = null; },
   /** what a page left in this module: gone before the next one mounts */
   reset() {
     $test.destroy();

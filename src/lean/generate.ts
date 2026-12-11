@@ -248,7 +248,8 @@ export function generatePage(p, lz, paths) {
     const now = [], later = [];
     if (nd.state != null) now.push(`[${R('st')}, ${nd.sid}, ${F(nd.state)}${nd.persist ? ', ' + J(nd.persist) : ''}]`);
     // (a ref and a model's write are bound at once: a script reaches the ref, a change before the dialog opens is the state's)
-    const waits = (b) => nd.dl && !b.r && b.k != 'model';
+    // (handlers are bound at once: an event a script sends into the closed dialog, its own `beforetoggle`, is heard)
+    const waits = (b) => nd.dl && !b.r && b.k != 'model' && b.k != 'on';
     for (const b of nd.b) if (!waits(b)) now.push(binding(b, err));
     // a root in a closed dialog, where the page has a later module: its bindings are there, here their number
     const was = late;
@@ -312,6 +313,8 @@ export function generatePage(p, lz, paths) {
     if (r.paginate?.cursor != null) put('cursor', F(r.paginate.cursor));
     if (r.data != null) put('data', r.data);
     if (r.so) put('so', 1);
+    // (read only inside a closed dialog: requested with low priority)
+    if (r.lo) put('lo', 1);
     if (r.fed) put('fed', 1);
     if (r.cache != null) put('cache', J(r.cache));
     if (r.each) { put('each', `{ item: ${J(r.each.item)}, list: ${F(r.each.list)}${r.each.of ? ', of: ' + J(r.each.of) : ''} }`); M('rt-each.js', 'fan'); }
@@ -443,6 +446,8 @@ export function generatePage(p, lz, paths) {
     // `$url` writes by the page's own expressions (`$u`, a list parameter's `$l`), not only by a pager
     uw: fns.some((f) => /\$u\(/.test(f)), ul: fns.some((f) => /\$l\(/.test(f)),
     swap: !!p.swap,
+    // (an action's state handed to the same id's control that a branch swap puts in its place: pages with actions)
+    twin: (ir.actions?.length ?? 0) > 0,
     acall: use.has('acall'), confirm: use.has('confirm'), aretry: use.has('aretry'), ablock: use.has('ablock'), alatest: use.has('alatest'),
     wtpatch: use.has('wtpatch'), wtpost: use.has('wtpost') && rs.some((r) => r.key), wtdel: use.has('wtdel'), wtrs: use.has('wtrs'), wtnest: use.has('wtnest') };
   // a model's input type: text-like ones need none of the checkbox, select and number paths (an unknown one needs them all)
