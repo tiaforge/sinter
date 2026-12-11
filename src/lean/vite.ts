@@ -94,8 +94,9 @@ export default function lean(options = {}) {
         // has: what no page uses stays out of it too)
         let shared = null, sharedTag = '';
         const rtChunk = sharedMode() && Object.values(bundle).find((c) => c.type == 'chunk' && c.name == 'sn-rt');
+        let sharedDefine = { 'import.meta.url': 'document.baseURI', 'globalThis.__snNo_env': 'true' };
         if (rtChunk) {
-          const all = [...FLAGS.values()], define = { 'import.meta.url': 'document.baseURI', 'globalThis.__snNo_env': 'true' };
+          const all = [...FLAGS.values()], define = sharedDefine;
           for (const k of ['tokens', 'apis', 'retry']) if (!APP[k]) define['globalThis.__snNo_' + k] = 'true';
           for (const k of all[0] ?? []) if (all.every((f) => f.includes(k))) define['globalThis.__snNo_' + k] = 'true';
           shared = path.join(dir, rtChunk.fileName);
@@ -120,6 +121,10 @@ export default function lean(options = {}) {
           fs.writeFileSync(path.join(dir, 'assets', name), output[0].code);
           sharedTag = `<script src="/assets/${name}" data-sn-rt></script>`;
         }
+        // what the pages import dynamically (a lazy package's helpers, a component's script): a classic script each,
+        // loaded when the page asks (`import()` becomes a script element: `__snLd`), not in the page's script. It
+        // reads what it imports of the page's chunk from the page's global (`__snp…`), the runtime from `__snrt`
+        const lazy = await lazyScripts(bundle, dir, rolldown, crypto, shared, sharedDefine);
         for (const f of Object.keys(bundle).filter((f) => f.endsWith('.html'))) {
           const file = path.join(dir, f);
           let html = fs.readFileSync(file, 'utf8');
@@ -132,12 +137,14 @@ export default function lean(options = {}) {
           define['globalThis.__snNo_env'] = 'true';
           for (const k of ['tokens', 'apis', 'retry']) if (!APP[k]) define['globalThis.__snNo_' + k] = 'true';
           for (const k of FLAGS.get(f) ?? []) define['globalThis.__snNo_' + k] = 'true';
-          const b = await rolldown({ input: entry, logLevel: 'silent', transform: { define }, ...(shared && { external: (id) => path.resolve(id) == shared }) });
+          const b = await rolldown({ input: entry, logLevel: 'silent', transform: { define }, plugins: [lazy.plugin], ...(shared && { external: (id) => path.resolve(id) == shared }) });
           // (LEAN_MAP=1, with `vite build --sourcemap`: a map of the page's script, for bench/bytes)
-          const { output } = await b.generate({ format: 'iife', codeSplitting: false, minify: true, sourcemap: !!process.env.LEAN_MAP, ...(shared && { globals: () => '__snrt' }) });
+          // (named when a lazy script reads its exports)
+          const pg = lazy.pages.get(path.resolve(entry));
+          const { output } = await b.generate({ format: 'iife', ...(pg && { name: pg }), codeSplitting: false, minify: true, sourcemap: !!process.env.LEAN_MAP, ...(shared && { globals: () => '__snrt' }) });
           await b.close();
           // web fonts after `load` (fonts.afterLoad: the build moved the page's swap faces to `<noscript data-sn-fonts>`)
-          const code = (html.includes('data-sn-fonts') ? FONTS : '') + output[0].code;
+          const code = (html.includes('data-sn-fonts') ? FONTS : '') + (lazy.used(output[0].code) ? LOADER : '') + output[0].code;
           const name = path.basename(entry).replace(/-[\w-]{8}\.js$/, '') + '-c-' + crypto.createHash('sha256').update(code).digest('base64url').slice(0, 8) + '.js';
           fs.writeFileSync(path.join(dir, 'assets', name), code);
           if (output[0].map) fs.writeFileSync(path.join(dir, 'assets', name + '.map'), JSON.stringify(output[0].map));
@@ -158,6 +165,63 @@ export default function lean(options = {}) {
       },
     },
   ];
+}
+
+/**
+ * loads a lazy script once (and first the lazy scripts it imports): its global's value. `x`: [src, global, deps]
+ * (under a nonce policy, with the document's nonce)
+ */
+const LOADER = "var __snLd=globalThis.__snLd??=function(x){var c=__snLd.c??={};return c[x[0]]??=Promise.all(x[2].map(__snLd)).then(function(){return new Promise(function(ok,no){var s=document.createElement('script'),n=document.querySelector('meta[name=csp-nonce]');s.src=x[0];if(n)s.nonce=n.content;s.onload=function(){ok(globalThis[x[1]])};s.onerror=function(){delete c[x[0]];no(Error('sinter: '+x[0]+' did not load'))};document.head.append(s)})})};\n";
+
+/**
+ * The chunks the pages import dynamically, each built as a classic script (leaves first). One whose static imports
+ * are not all the shared runtime, other such chunks or the one page chunk that imports it stays in the page's script.
+ * Returns the plugin that turns their `import()`s into loads, which page chunks expose a global, and whether code loads one.
+ */
+async function lazyScripts(bundle, dir, rolldown, crypto, shared, define) {
+  const chunks = Object.values(bundle).filter((c) => c.type == 'chunk');
+  const by = new Map(chunks.map((c) => [c.fileName, c]));
+  const isShared = (f) => shared && path.join(dir, f) == shared;
+  const swapRun = (c) => /[\\/]dist[\\/](lean[\\/])?swap-run\.js$/.test(c.facadeModuleId ?? '');
+  const importers = (f) => chunks.filter((c) => c.dynamicImports.includes(f) || c.imports.includes(f));
+  const cand = new Set(chunks.filter((c) => !swapRun(c) && !isShared(c.fileName) && chunks.some((p) => p.dynamicImports.includes(c.fileName))).map((c) => c.fileName));
+  const pageOf = new Map(); // lazy chunk: the page chunk it reads
+  // (dropped until stable: an import that is none of the three; a page chunk that is no page's entry; two pages' chunks)
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const f of cand) {
+      const c = by.get(f), pages = new Set();
+      let ok = true;
+      for (const i of c.imports) {
+        if (isShared(i) || cand.has(i)) continue;
+        if (by.get(i)?.isEntry) pages.add(i); else ok = false;
+      }
+      for (const i of c.imports) if (cand.has(i) && pageOf.get(i)) pages.add(pageOf.get(i));
+      if (!ok || pages.size > 1) { cand.delete(f); changed = true; continue; }
+      if (pages.size) pageOf.set(f, [...pages][0]);
+    }
+  }
+  const glob = (f) => '__snl_' + path.basename(f, '.js').replace(/\W/g, '_');
+  const pageGlob = (f) => '__snp_' + path.basename(f, '.js').replace(/\W/g, '_');
+  const order = [], seen = new Set();
+  const visit = (f) => { if (seen.has(f)) return; seen.add(f); for (const i of [...by.get(f).imports, ...by.get(f).dynamicImports]) if (cand.has(i)) visit(i); order.push(f); };
+  for (const f of cand) visit(f);
+  const out = new Map();
+  const rewrite = (code) => code.replace(/import\((["'`])\.\/([\w.-]+\.js)\1\)/g, (m, q, f) => (out.has('assets/' + f) ? `__snLd(${out.get('assets/' + f)})` : m));
+  const plugin = { name: 'sn-lazy-scripts', transform(code) { if (out.size && code.includes('import(')) { const c = rewrite(code); if (c != code) return { code: c, map: null }; } } };
+  for (const f of order) {
+    const c = by.get(f), page = pageOf.get(f), deps = c.imports.filter((i) => cand.has(i));
+    const ext = (id) => { const r = path.resolve(id); return (shared && r == shared) || (page && r == path.join(dir, page)) || deps.some((d) => r == path.join(dir, d)); };
+    const g = (id) => { const r = path.resolve(id); return shared && r == shared ? '__snrt' : page && r == path.join(dir, page) ? pageGlob(page) : glob(path.relative(dir, r)); };
+    const b = await rolldown({ input: path.join(dir, f), logLevel: 'silent', transform: { define }, plugins: [plugin], external: ext });
+    const { output } = await b.generate({ format: 'iife', name: glob(f), codeSplitting: false, minify: true, globals: g });
+    await b.close();
+    const name = path.basename(f).replace(/-[\w-]{8}\.js$/, '') + '-c-' + crypto.createHash('sha256').update(output[0].code).digest('base64url').slice(0, 8) + '.js';
+    fs.writeFileSync(path.join(dir, 'assets', name), output[0].code);
+    out.set(f, `[${JSON.stringify('/assets/' + name)},${JSON.stringify(glob(f))},[${deps.map((d) => out.get(d)).join(',')}]]`);
+  }
+  const pages = new Map([...new Set(pageOf.values())].map((p) => [path.join(dir, p), pageGlob(p)]));
+  return { plugin, pages, used: (code) => code.includes('__snLd(') };
 }
 
 /** the package's modules the shared runtime holds: 'all' of them, else the core (its imports come along) */

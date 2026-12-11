@@ -3,7 +3,10 @@
 A back end that renders each page from classic scripts in the head, with platform navigation: by default a shared
 runtime core every page loads (cached across pages) and a script of the page's own with its code and the optional
 runtime paths it uses; with `lean({ shared: false })`, one script per page with only the paths that page uses. See docs/proposals/redesign-notes/lean-direct.md (§4 for the design, §8 for the
-results). It is grown from bench/direct (the direct port), trimmed: a prototype, not the real back end.
+results). What a page imports dynamically (a lazy package's helpers, a component's script) is a classic script of its
+own, loaded when the page asks: with `sinter({ compute })` and a server that runs the helper, RealWorld's article
+never loads its Markdown parser (article script 30.5 to 7.3 KB gzip). A swap's code (src/lean/swap-run.ts) loads on
+the first swap. It is grown from bench/direct (the direct port), trimmed: a prototype, not the real back end.
 
 ## Files
 
