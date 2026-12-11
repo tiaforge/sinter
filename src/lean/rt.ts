@@ -1037,6 +1037,8 @@ export const F_navigate = (el) => (u, o) => {
   const to = new URL(u, sys.href()).href;
   // (this page with only parameters it reads changed: rt-qlink.js, in the page)
   if (X.ql?.(new URL(to), o?.replace, el)) return;
+  // (what started it, for a morph across the load: rt-morph.js)
+  X.trig = el;
   X.app?.go ? X.app.go({ to, kind: o?.replace ? 'replace' : 'push', source: 'call', trigger: el }) : o?.replace ? sys.replace(to) : sys.navigate(to);
 };
 export const F_signOut = () => () => { signOutAll(); for (const k in loaders) loaders[k].load(); };

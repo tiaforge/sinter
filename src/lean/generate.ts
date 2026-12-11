@@ -347,7 +347,9 @@ export function generatePage(p, lz, paths) {
   // same-page links: this runtime's own (rt-qlink.js), or sinter's where `sn-navigate` guards must be asked (its chain)
   const guarded = feats.has('navigate');
   if (feats.has('query-links') && !guarded) lines.unshift(`${M('rt-qlink.js', 'qlinks')}(${J(ir.urlReads ?? [])});`);
-  const navs = [['query-links', 'rt-ql.js', 'ql'], ['navigate', 'rt-nav.js', 'nav'], ['transition', 'rt-vt.js', 'vt']].filter(([f]) => feats.has(f) && (f != 'query-links' || guarded));
+  // `data-sn-transition`: this runtime's morph (rt-morph.js), or sinter's where the chain decides on navigations
+  if (feats.has('transition') && !guarded) lines.unshift(`${M('rt-morph.js', 'morph')}();`);
+  const navs = [['query-links', 'rt-ql.js', 'ql'], ['navigate', 'rt-nav.js', 'nav'], ['transition', 'rt-vt.js', 'vt']].filter(([f]) => feats.has(f) && (f == 'navigate' || guarded));
   if (navs.length) lines.unshift(`${M('rt-app.js', 'install')}(${J({ urlReads: ir.urlReads, path: ir.path })}, ${navs.map(([, f, n]) => M(f, n)).join(', ')});`);
   const pageLine = `const $ = page(${J(ir.path ?? [])}, ${J(ir.urlArrays ?? [])}, ${fnObj}${hist || lzy ? ', ' + (hist || 'null') : ''}${lzy ? ', ' + lzy : ''});`;
   const names = [...rt].sort();

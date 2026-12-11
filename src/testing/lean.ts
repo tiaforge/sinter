@@ -19,6 +19,7 @@ import * as app from '../lean/rt-app.js';
 import * as ql from '../lean/rt-ql.js';
 import * as nav from '../lean/rt-nav.js';
 import * as vt from '../lean/rt-vt.js';
+import * as morph from '../lean/rt-morph.js';
 import * as qlink from '../lean/rt-qlink.js';
 import * as each from '../lean/rt-each.js';
 import { setEnv } from '../lean/env.js';
@@ -33,7 +34,7 @@ const MODULES: Record<string, unknown> = {
   'sn:rt': rt, 'sn:rt-pager.js': pager, 'sn:rt-nested.js': nested, 'sn:rt-form.js': form,
   'sn:rt-typing.js': typing, 'sn:rt-versions.js': versions, 'sn:rt-sse.js': sse, 'sn:rt-computed.js': computed, 'sn:rt-each.js': each,
   'sn:rt-layers.js': layers, 'sn:rt-cache.js': cache, 'sn:rt-fields.js': fields, 'sn:rt-options.js': options,
-  'sn:rt-app.js': app, 'sn:rt-ql.js': ql, 'sn:rt-nav.js': nav, 'sn:rt-vt.js': vt, 'sn:rt-qlink.js': qlink,
+  'sn:rt-app.js': app, 'sn:rt-ql.js': ql, 'sn:rt-nav.js': nav, 'sn:rt-vt.js': vt, 'sn:rt-morph.js': morph, 'sn:rt-qlink.js': qlink,
 };
 
 /** the hooks the optional modules put on the runtime when they were imported (rt-nested.js's): a reset clears them */
