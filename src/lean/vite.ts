@@ -106,20 +106,21 @@ export default function lean(options = {}) {
           let lazy = null;
           if (swapChunk) {
             const b = await rolldown({ input: path.join(dir, swapChunk.fileName), logLevel: 'silent', transform: { define }, external: (id) => path.resolve(id) == shared });
-            const { output } = await b.generate({ format: 'iife', name: '__snswap', codeSplitting: false, minify: true, globals: () => '__snrt' });
+            const { output } = await b.generate({ format: 'iife', name: '__snswap', codeSplitting: false, minify: !process.env.LEAN_NOMIN, globals: () => '__snrt' });
             await b.close();
             const name = 'sn-swap-c-' + crypto.createHash('sha256').update(output[0].code).digest('base64url').slice(0, 8) + '.js';
             fs.writeFileSync(path.join(dir, 'assets', name), output[0].code);
             const g = 'globalThis.__snswapP';
-            lazy = { from: path.basename(swapChunk.fileName), code: `(${g} ??= new Promise((ok, no) => { const s = document.createElement('script'), n = document.querySelector('meta[name=csp-nonce]')?.content; s.src = '/assets/${name}'; if (n) s.nonce = n; s.onload = () => ok(globalThis.__snswap); s.onerror = () => { ${g} = null; no(Error('sinter: swap did not load')); }; document.head.append(s); }))` };
+            lazy = { from: path.basename(swapChunk.fileName), code: `(${g} ??= new Promise((ok, no) => { const s = document.createElement('script'), n = document.querySelector('meta[name=csp-nonce]')?.content; s.src = new URL('${name}', document.querySelector('script[data-sn-rt]').src); if (n) s.nonce = n; s.onload = () => ok(globalThis.__snswap); s.onerror = () => { ${g} = null; no(Error('sinter: swap did not load')); }; document.head.append(s); }))` };
           }
           const plugins = lazy ? [{ name: 'sn-lazy-swap', transform(code, id) { if (path.resolve(id) == shared) return code.replace(new RegExp(`import\\((["'\\x60])\\./${lazy.from.replace(/[.$]/g, '\\$&')}\\1\\)`, 'g'), lazy.code); } }] : [];
           const b = await rolldown({ input: shared, logLevel: 'silent', transform: { define }, plugins });
-          const { output } = await b.generate({ format: 'iife', name: '__snrt', codeSplitting: false, minify: true });
+          const { output } = await b.generate({ format: 'iife', name: '__snrt', codeSplitting: false, minify: !process.env.LEAN_NOMIN });
           await b.close();
           const name = 'sn-rt-c-' + crypto.createHash('sha256').update(output[0].code).digest('base64url').slice(0, 8) + '.js';
           fs.writeFileSync(path.join(dir, 'assets', name), output[0].code);
-          sharedTag = `<script src="/assets/${name}" data-sn-rt></script>`;
+          // (its tag next to the page's script: the build's `base`, whatever it is)
+          sharedTag = name;
         }
         // what the pages import dynamically (a lazy package's helpers, a component's script): a classic script each,
         // loaded when the page asks (`import()` becomes a script element: `__snLd`), not in the page's script. It
@@ -141,14 +142,14 @@ export default function lean(options = {}) {
           // (LEAN_MAP=1, with `vite build --sourcemap`: a map of the page's script, for bench/bytes)
           // (named when a lazy script reads its exports)
           const pg = lazy.pages.get(path.resolve(entry));
-          const { output } = await b.generate({ format: 'iife', ...(pg && { name: pg }), codeSplitting: false, minify: true, sourcemap: !!process.env.LEAN_MAP, ...(shared && { globals: () => '__snrt' }) });
+          const { output } = await b.generate({ format: 'iife', ...(pg && { name: pg }), codeSplitting: false, minify: !process.env.LEAN_NOMIN, sourcemap: !!process.env.LEAN_MAP, ...(shared && { globals: () => '__snrt' }) });
           await b.close();
           // web fonts after `load` (fonts.afterLoad: the build moved the page's swap faces to `<noscript data-sn-fonts>`)
           const code = (html.includes('data-sn-fonts') ? FONTS : '') + (lazy.used(output[0].code) ? LOADER : '') + output[0].code;
           const name = path.basename(entry).replace(/-[\w-]{8}\.js$/, '') + '-c-' + crypto.createHash('sha256').update(code).digest('base64url').slice(0, 8) + '.js';
           fs.writeFileSync(path.join(dir, 'assets', name), code);
           if (output[0].map) fs.writeFileSync(path.join(dir, 'assets', name + '.map'), JSON.stringify(output[0].map));
-          const tag = sharedTag + `<script src="${src.replace(/[^/]+$/, name)}"${options.head == 'async' ? ' async' : ''}${sharedTag ? ' data-sn-page' : ''}></script>`;
+          const tag = (sharedTag && `<script src="${src.replace(/[^/]+$/, sharedTag)}" data-sn-rt></script>`) + `<script src="${src.replace(/[^/]+$/, name)}"${options.head == 'async' ? ' async' : ''}${sharedTag ? ' data-sn-page' : ''}></script>`;
           html = html.replace(m[0], '').replace(/<link rel="modulepreload"[^>]*>\s*/g, '')
           // sinter's own head scripts (the view-transition hold of the swap): the page's script renders, nothing to hold
           html = html.replace(/<script src="[^"]*-head-[\w-]{8}\.js"><\/script>\s*/g, '');
@@ -168,10 +169,11 @@ export default function lean(options = {}) {
 }
 
 /**
- * loads a lazy script once (and first the lazy scripts it imports): its global's value. `x`: [src, global, deps]
+ * loads a lazy script once (and first the lazy scripts it imports): its global's value. `x`: [file, global, deps], the file
+ * next to the script that defined the loader (the first page script)
  * (under a nonce policy, with the document's nonce)
  */
-const LOADER = "var __snLd=globalThis.__snLd??=function(x){var c=__snLd.c??={};return c[x[0]]??=Promise.all(x[2].map(__snLd)).then(function(){return new Promise(function(ok,no){var s=document.createElement('script'),n=document.querySelector('meta[name=csp-nonce]');s.src=x[0];if(n)s.nonce=n.content;s.onload=function(){ok(globalThis[x[1]])};s.onerror=function(){delete c[x[0]];no(Error('sinter: '+x[0]+' did not load'))};document.head.append(s)})})};\n";
+const LOADER = "globalThis.__snLd||(globalThis.__snLdB=document.currentScript.src);var __snLd=globalThis.__snLd??=function(x){var c=__snLd.c??={},b=globalThis.__snLdB;return c[x[0]]??=Promise.all(x[2].map(__snLd)).then(function(){return new Promise(function(ok,no){var s=document.createElement('script'),n=document.querySelector('meta[name=csp-nonce]');s.src=new URL(x[0],b);if(n)s.nonce=n.content;s.onload=function(){ok(globalThis[x[1]])};s.onerror=function(){delete c[x[0]];no(Error('sinter: '+x[0]+' did not load'))};document.head.append(s)})})};\n";
 
 /**
  * The chunks the pages import dynamically, each built as a classic script (leaves first). One whose static imports
@@ -214,11 +216,11 @@ async function lazyScripts(bundle, dir, rolldown, crypto, shared, define) {
     const ext = (id) => { const r = path.resolve(id); return (shared && r == shared) || (page && r == path.join(dir, page)) || deps.some((d) => r == path.join(dir, d)); };
     const g = (id) => { const r = path.resolve(id); return shared && r == shared ? '__snrt' : page && r == path.join(dir, page) ? pageGlob(page) : glob(path.relative(dir, r)); };
     const b = await rolldown({ input: path.join(dir, f), logLevel: 'silent', transform: { define }, plugins: [plugin], external: ext });
-    const { output } = await b.generate({ format: 'iife', name: glob(f), codeSplitting: false, minify: true, globals: g });
+    const { output } = await b.generate({ format: 'iife', name: glob(f), codeSplitting: false, minify: !process.env.LEAN_NOMIN, globals: g });
     await b.close();
     const name = path.basename(f).replace(/-[\w-]{8}\.js$/, '') + '-c-' + crypto.createHash('sha256').update(output[0].code).digest('base64url').slice(0, 8) + '.js';
     fs.writeFileSync(path.join(dir, 'assets', name), output[0].code);
-    out.set(f, `[${JSON.stringify('/assets/' + name)},${JSON.stringify(glob(f))},[${deps.map((d) => out.get(d)).join(',')}]]`);
+    out.set(f, `[${JSON.stringify(name)},${JSON.stringify(glob(f))},[${deps.map((d) => out.get(d)).join(',')}]]`);
   }
   const pages = new Map([...new Set(pageOf.values())].map((p) => [path.join(dir, p), pageGlob(p)]));
   return { plugin, pages, used: (code) => code.includes('__snLd(') };

@@ -89,7 +89,8 @@ export const onEnd = (f) => owner?.ends.push(f);
 
 // ---- the store
 
-const RAW = Symbol(), KEYS = Symbol();
+// (ITEMS: an array's contents, any index or its length: what a list reads of it, one dependency for every item)
+const RAW = Symbol(), KEYS = Symbol(), ITEMS = Symbol();
 const proxies = new WeakMap(), subs = new WeakMap();
 
 function track(t, k) {
@@ -130,14 +131,14 @@ const handler = {
     if (!had || !Object.is(old, v)) {
       trigger(t, k);
       if (!had) trigger(t, KEYS);
-      if (len !== false && t.length !== len) trigger(t, 'length');
+      if (len !== false) { trigger(t, ITEMS); if (t.length !== len) trigger(t, 'length'); }
     }
     return true;
   },
   deleteProperty(t, k) {
     const had = Object.hasOwn(t, k);
     delete t[k];
-    if (had) { trigger(t, k); trigger(t, KEYS); }
+    if (had) { trigger(t, k); trigger(t, KEYS); if (Array.isArray(t)) trigger(t, ITEMS); }
     return true;
   },
   has(t, k) { track(t, k); return k in t; },
@@ -542,6 +543,26 @@ export function choose(at, S, v, cases, items) {
  * functions it is given; rows are kept, updated, moved and removed by `key(item, index)`. The rows the early script
  * rendered are taken over when there are as many as items (sinter's rule), else removed
  */
+/** the kept rows (`was`: their place before) that form the longest run in their old order: they need no move */
+function inOrder(rs) {
+  // (the usual case, nothing moved: rows added or removed, or none)
+  let last = -1, sorted = true;
+  for (const r of rs) if (!r.f && r.was != null) { if (r.was < last) { sorted = false; break; } last = r.was; }
+  if (sorted) { const stay = new Set(); for (const r of rs) { if (!r.f && r.was != null) stay.add(r); r.was = null; } return stay; }
+  const tails = [], prev = new Map();
+  for (const r of rs) {
+    if (r.f || r.was == null) continue;
+    let lo = 0, hi = tails.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (tails[m].was < r.was) lo = m + 1; else hi = m; }
+    prev.set(r, lo ? tails[lo - 1] : null);
+    tails[lo] = r;
+  }
+  const stay = new Set();
+  for (let r = tails[tails.length - 1]; r; r = prev.get(r)) stay.add(r);
+  for (const r of rs) r.was = null;
+  return stay;
+}
+
 export function list(at, S, items, x, k, item, index, ii) {
   const parent = owner, ts = TS;
   // a row's key: the template's key expression, its key fields, else the item itself (an object) or its index
@@ -554,7 +575,10 @@ export function list(at, S, items, x, k, item, index, ii) {
   let rows = new Map();
   effect(() => {
     // (every item read here: a change of any of them is the list's)
-    const all = [...(items(S) ?? [])];
+    // (an array of the store: its contents as one dependency, its items read as they are; the rows read them through it)
+    const v = items(S), t = raw(v);
+    if (t !== v && Array.isArray(t)) track(t, ITEMS);
+    const all = [...(t ?? [])], store = t !== v;
     untrack(() => {
       const next = new Map(), seen = new Map(), fresh = !rows.size;
       for (let i = 0; i < all.length; i++) {
@@ -564,7 +588,7 @@ export function list(at, S, items, x, k, item, index, ii) {
         seen.set(k, c + 1);
         if (c) k = (typeof k == 'object' ? (oid.get(k) ?? (oid.set(k, ++oids), oids)) : k) + '\u0000' + c;
         let r = rows.get(k);
-        if (r) { rows.delete(k); if (!(pp && sameProps(r.it.raw, raw(item)))) r.it.v = item; if (r.ix.raw !== i) r.ix.v = i; }
+        if (r) { rows.delete(k); r.was = r.o; if (!(store && r.it.raw === item) && !(pp && sameProps(r.it.raw, raw(item)))) r.it.v = item; if (r.ix.raw !== i) r.ix.v = i; }
         else {
           r = { it: box(item), ix: box(i) };
           r.s = scope(() => { const f = render(r.it.get, r.ix.get); [r.first, r.last] = [f.firstChild, f.lastChild]; r.f = f; }, parent);
@@ -587,10 +611,16 @@ export function list(at, S, items, x, k, item, index, ii) {
       // (the first render: every row at once, in order, as the parser would put them: an `<option selected>` selects)
       let ref = at;
       if (fresh) { const g = document.createDocumentFragment(); for (const r of next.values()) { g.append(r.f); r.f = null; } at.before(g); }
-      else for (const r of [...next.values()].reverse()) {
-        if (r.f) { ref.before(r.f); r.f = null; }
-        else if (r.first && extent(r.last).nextSibling !== ref) ref.before(...range(r.first, r.last));
-        ref = r.first ?? ref;
+      else {
+        // the rows that stay where they are: the longest run of kept rows already in their order (the rest move: two
+        // rows swapped are two moves, not every row between them)
+        const rs = [...next.values()], stay = inOrder(rs);
+        for (let j = rs.length - 1; j >= 0; j--) {
+          const r = rs[j];
+          if (r.f) { ref.before(r.f); r.f = null; }
+          else if (r.first && !stay.has(r) && extent(r.last).nextSibling !== ref) ref.before(...range(r.first, r.last));
+          ref = r.first ?? ref;
+        }
       }
       rows = next;
       // never left on <body>: the same control of the row now where it was (the next one), else of the last row; else
