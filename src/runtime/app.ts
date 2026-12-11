@@ -465,7 +465,7 @@ const HANDLERS = Symbol('sinter.on');
 /** a control's model binding, on the element (location.ts reads it) */
 export const MODEL = Symbol('sinter.model');
 /** an element's own `data-sn-state`: `[sid, state object]` (for feature modules: a form's `$error`) */
-export const STATE = Symbol('sinter.state');
+export const STATE = Symbol.for('sinter.state');
 
 /** The nearest `data-sn-state` scope of `el`: its state id and object (testing's `state(el)`). */
 export function scopeState(el: Element): [number, any] | null {

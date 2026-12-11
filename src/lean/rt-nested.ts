@@ -1,7 +1,7 @@
 // @ts-nocheck -- the lean runtime, ported from bench/lean (docs/proposals/redesign-notes/lean-direct.md); typed in a later pass
 // The direct runtime's nested lists (sinter's nested module, `comments>replies`): imported only by pages whose
 // handlers or write-through name one. It fills in the core's hooks (`X`).
-import { X, defs, keyOf, raw, pageNow, loaders, isObj, changedFields, assignAt, byItem } from './rt.js';
+import { X, defs, keyOf, raw, pageNow, loaders, isObj, changedFields, assignAt, byItem, rewrite } from './rt.js';
 
 /** where `item` is in a list under resource `r`'s items (its fields `fs`, at any depth): `[owner, field, index]` */
 function findNested(r, fs, item, byId) {
@@ -30,8 +30,8 @@ X.nested = (op, names, item, set, byId) => names.some((n) => {
   const c = f != null && findNested(r, f.split(','), item, byId);
   if (!c) return false;
   const [o, fl, i] = c;
-  if (op == 'remove') o[fl] = raw(o[fl]).filter((_, j) => j != i);
-  else Object.assign(o[fl][i], set);
+  // (copies: the rows that show what changed render again)
+  rewrite(r, o, (x) => { x[fl] = op == 'remove' ? x[fl].filter((_, j) => j != i) : x[fl].with(i, { ...x[fl][i], ...set }); });
   return true;
 });
 
@@ -40,7 +40,8 @@ X.upsert = (name, v, field, x) => {
   if (!v || typeof v != 'object') return;
   const d = defs[name[0].split('>')[0]], l = Array.isArray(v[field]) ? raw(v[field]) : [];
   const i = d?.key && x && typeof x == 'object' ? l.findIndex((y) => y && keyOf(d, y) === keyOf(d, x)) : -1;
-  v[field] = i < 0 ? [...l, x] : l.with(i, x);
+  const next = i < 0 ? [...l, x] : l.with(i, x);
+  if (!name.some((n) => rewrite(n.split('>')[0], v, (c) => { c[field] = next; }))) v[field] = next;
 };
 
 /** write-through into nested lists (`ap.nt`): sinter's nested module's rules */
@@ -54,9 +55,11 @@ X.through = ($, ap, m, url, body, result, itemOf, unwrap, at) => {
     if (!isObj(fields)) return;
     const p = t.p ?? [], diff = changedFields(item, p, fields);
     if (!diff) return;
-    // the store's object: changed where it is; a copy: its nested item, by key
-    if (raw(item) !== item) assignAt(item, p, diff);
-    else { const c = findNested(t.r, t.n, item, false); if (c) assignAt(c[0][c[1]][c[2]], p, diff); }
+    // the store's object, where it is; else its nested item, by key (copies: the rows that show it render again)
+    if (!rewrite(t.r, item, (x) => assignAt(x, p, diff))) {
+      const c = findNested(t.r, t.n, item, false);
+      if (c) rewrite(t.r, c[0][c[1]][c[2]], (x) => assignAt(x, p, diff));
+    }
   };
   if ((m == 'PUT' || m == 'PATCH') && isObj(body)) {
     const b = unwrap(body);

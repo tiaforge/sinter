@@ -98,6 +98,8 @@ export function mountLean(o: { parts: CompiledParts; names: string[]; values: un
   const { parts } = o;
   const ir = compactIR(parts.ir, { names: false });
   const out = (generatePage as any)({ ir, fns: parts.fns, dropped: parts.features.filter((f) => f != 'dev').map((f) => `${PKG}/runtime/${f}`) }, null, { rt: 'sn:rt', opt: (f: string) => `sn:${f}` });
+  // (LEAN_DUMP=1: the generated module, to read what the generator made of a test's page)
+  if (process.env.LEAN_DUMP) console.log(out.code);
   if (out.unsupported.length) throw new Error(`sinter lean back end: this page uses what it does not support yet: ${out.unsupported.join(', ')}`);
   // the runtime paths a built page of this one leaves out (generate.ts `no`): off here too, while it is mounted
   // (LEAN_FLAGS=0: all on, as before the build's flags were checked)
@@ -134,8 +136,8 @@ export function mountLean(o: { parts: CompiledParts; names: string[]; values: un
     // (the flushes' hook: sinter's `app.afterFlush`, what the swap's reveal waits on)
     // (a page without swaps leaves out the hook's call: a test that asks for it has it)
     get afterFlush() { if (FLAGS.delete('swap')) delete (globalThis as any).__snNo_swap; return (rt as any).AF; },
-    // (the store is a proxy: a write through `state(el)` notifies on its own)
-    mark: () => {},
+    // a path by name (`state(el).update`: `$s<sid>.**`)
+    mark: (p: string) => t.mark(p),
     // (the environment stays: what the old page's code still does, a navigation, reaches the test's record)
     destroy: () => { delete leanApp.navigate; delete leanApp.signOut; for (const f of base.cl.splice(0)) f(); t.destroy(); (rt as any).AF.length = 0; for (const k of FLAGS) delete (globalThis as any)['__snNo_' + k]; FLAGS.clear(); },
     resource: (name: string) => rt.instance().resource(name),

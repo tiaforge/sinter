@@ -3,7 +3,7 @@ import * as sys from './env.js';
 // The direct runtime's server events (`<sn-sync>`): imported only by pages that have a stream.
 import { config } from './net.js';
 import { doubled, jittered } from '../backoff.js';
-import { http, streams, hears, hear, sub, pageNow, defs, loaders, upsert, remove, mergeInto, keyOf, raw, listen, onEnd } from './rt.js';
+import { http, streams, hears, hear, sub, pageNow, defs, loaders, upsert, remove, mergeInto, keyOf, raw, listen, onEnd, marks } from './rt.js';
 
 const MIN_BACKOFF = 1000, STABLE = 10_000, WORSE = { open: 0, connecting: 1, retrying: 2 };
 /** the default transport (sinter's sse.ts): one EventSource */
@@ -50,7 +50,7 @@ export function sync($, url, events, hb = 0) {
       try {
         if (ev.when && !ev.when(S)) return;
         if (ev.resource && !change(ev, S, p)) return;
-        if (ev.then) ev.then(S);
+        if (ev.then) { ev.then(S); marks(ev.w, S); }
       } catch (e) { console.warn(`sinter: event ${ev.name}:`, e); }
     });
   }

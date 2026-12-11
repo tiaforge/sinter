@@ -1,12 +1,15 @@
 // @ts-nocheck -- the lean runtime, ported from bench/lean (docs/proposals/redesign-notes/lean-direct.md); typed in a later pass
 import * as sys from './env.js';
-// Lean back end (gate 0 prototype), forked from bench/direct/rt.js: no adapter for sinter's modules, no early-script
-// adoption, sinter's request layer replaced by ./net.js, roots bound as the parser passes them (the page's code is its
-// head script). The runtime a sinter page compiled to direct code imports. One export per thing markup can say; the
-// generated page module imports only what its IR uses, so the bundler drops the rest. Reactivity is a proxy store:
-// an expression tracks what it reads, a handler's writes (deep ones included) notify, no dependency lists ship.
+// Lean back end: the runtime a sinter page compiled to direct code imports. One export per thing markup can say; the
+// generated page module imports only what its IR uses, so the bundler drops the rest.
+//
+// Reactivity is the compiler's: each effect has the dependency paths the compiler found for it (node ids of the page's
+// path table, `ps`), and each write marks the paths the compiler found it writes (a handler's, a model's, an action's
+// `w`), or the runtime marks the fixed paths it writes itself (`$r.<name>`, `$meta.<name>`, `$url`, `$now`, ...).
+// A flush runs the effects the marked paths reach, by the table's reach entries (`ps.r`), with the checks the build
+// left (a row's index, a row a callback marked). State is plain objects: no proxies, nothing tracked at run time.
+import { decode, passes, level } from '../paths.js';
 
-let observer = null; // the effect reading now
 let owner = null; // the scope what is created now belongs to
 let ids = 0;
 const queue = new Set();
@@ -15,170 +18,195 @@ let queued = false;
 // ---- effects
 
 function schedule(e) {
+  if (e.dead) return;
   queue.add(e);
-  if (!queued) { queued = true; queueMicrotask(flush); }
+  want();
 }
+const want = () => { if (!queued) { queued = true; queueMicrotask(flush); } };
 
-// effects run after the writes of a turn, outer before inner (by creation), so a branch closes before its insides run
+/**
+ * the marked paths spread to the effects they reach, which run, outer before inner (by creation), so a branch closes
+ * before its insides run; what they mark in turn spreads in the next pass
+ */
 function flush() {
-  while (queue.size) {
+  for (let pass = 0; pass < 100 && (DIRTY.length || queue.size); pass++) {
+    if (DIRTY.length) spread();
     const list = [...queue].sort((a, b) => a.id - b.id);
     queue.clear();
     // (an effect of a dialog an event is closing waits: it runs if the dialog stays open, or when it opens again)
-    for (const e of list) !globalThis.__snNo_dialog && closing.has(e.d) ? held.add(e) : run(e);
+    for (const e of list) !globalThis.__snNo_dialog && closing.has(e.dl) ? held.add(e) : run(e);
   }
+  MARKED.clear();
   queued = false;
+  for (const f of AFTER) f();
   // what the swap waits on (a view transition's morph, swap-run.ts): after each flush
   if (!globalThis.__snNo_swap) for (const f of AF.slice()) f();
 }
 /** what runs after each flush (swap-run.js's wait for a morph's element) */
 export const AF = [];
+/** the runtime's own checks after each flush (`data-sn-signed-in`) */
+const AFTER = [];
 
-function node(fn) {
-  // (`kids` and `ends` made when first needed: most effects own nothing, a row's dozen allocate less)
-  const n = { id: ids++, fn, deps: [], kids: null, ends: null, dead: false, d: globalThis.__snNo_dialog ? null : DL ?? owner?.d };
+/** `d`: its dependency nodes (0 for none), `S` the scope its checks read (a row's index), `t` a state scope's top node */
+function node(fn, d, S, t) {
+  // (`kids` and `ends` made when first needed: most effects own nothing)
+  const n = { id: ids++, fn, d: d || null, S, t, in: 0, kids: null, ends: null, dead: false, dl: globalThis.__snNo_dialog ? null : DL ?? owner?.dl };
   if (owner) (owner.kids ??= []).push(n);
+  if (n.d) for (const x of n.d) (SUBS[x] ??= new Set()).add(n);
+  if (t != null) (TOPS[t] ??= new Set()).add(n);
   return n;
 }
 
 function clean(e) {
-  for (const s of e.deps) s.delete(e);
-  e.deps = [];
   const ks = e.kids, fs = e.ends;
   e.kids = e.ends = null;
   if (ks) for (const k of ks) dispose(k);
   if (fs) for (const f of fs) f();
 }
 
+/** the effect running now was reached from inside a value it reads (a write below its dependency, or a `**` at or above it) */
+let INSIDE = 0;
 function run(e) {
   if (e.dead) return;
   clean(e);
-  const po = observer, pw = owner;
-  observer = e; owner = e;
-  try { e.fn(); } catch (err) { console.error(err); } finally { observer = po; owner = pw; }
+  const pw = owner, pi = INSIDE;
+  owner = e;
+  INSIDE = e.in;
+  e.in = 0;
+  try { e.fn(); } catch (err) { console.error(err); } finally { owner = pw; INSIDE = pi; }
 }
 
 export function dispose(n) {
   if (n.dead) return;
   n.dead = true;
+  queue.delete(n);
+  if (n.d) for (const x of n.d) SUBS[x].delete(n);
+  if (n.t != null) TOPS[n.t].delete(n);
   clean(n);
 }
 
-/** runs `fn` now and again whenever something it read changes */
-export function effect(fn) {
-  const e = node(fn);
+/** runs `fn` now and again whenever a path of `d` it depends on is marked (its checks read `S`) */
+export function effect(fn, d, S) {
+  // a simple row's binding: one of its row's updaters, which its list runs (no effect of its own)
+  if (ROW) { ROW.push(fn); fn(); return; }
+  const e = node(fn, d, S);
   run(e);
   return e;
 }
+/** the updaters of the simple row being made */
+let ROW = null;
 
-/** an owned scope for what `fn` creates, untracked */
+/** an owned scope for what `fn` creates */
 export function scope(fn, parent = owner) {
-  const pw = owner, po = observer;
+  const pw = owner;
   owner = parent;
   const s = node(null);
-  owner = s; observer = null;
-  try { fn(); } finally { owner = pw; observer = po; }
+  owner = s;
+  try { fn(); } finally { owner = pw; }
   return s;
 }
 
-export function untrack(fn) {
-  const po = observer;
-  observer = null;
-  try { return fn(); } finally { observer = po; }
-}
+/** (nothing is tracked: what `fn` reads is no dependency anyway) */
+export const untrack = (fn) => fn();
 
 /** runs when the current effect runs again or its scope ends */
 export const onEnd = (f) => owner && (owner.ends ??= []).push(f);
 
-// ---- the store
+/**
+ * the effects of scope `n` run again (a row's item changed: what reads it has no path the change marked), and those of
+ * its branches; not those of its nested rows and cases (`b`), whose own list or choice decides whether they changed
+ */
+// (`ins`: a change from inside a value carries down: the lists and choices below look at their rows and cases again too)
+const rerun = (n, ins) => {
+  if (n?.kids) for (const k of n.kids) if (!k.dead) k.fn ? (ins && (k.in = 1), schedule(k)) : k.b || rerun(k, ins);
+};
 
-// (ITEMS: an array's contents, any index or its length: what a list reads of it, one dependency for every item)
-const RAW = Symbol(), KEYS = Symbol(), ITEMS = Symbol();
-const proxies = new WeakMap(), subs = new WeakMap();
+// ---- dependency paths: the compiler numbered them and decided which written path reaches which dependency
 
-function track(t, k) {
-  if (!observer) return;
-  let m = subs.get(t);
-  if (!m) subs.set(t, (m = new Map()));
-  let s = m.get(k);
-  if (!s) m.set(k, (s = new Set()));
-  if (!s.has(observer)) { s.add(observer); observer.deps.push(s); }
+/** the page's path table (`p` parents, `k` kinds, `r` reach, `x` fixed paths by name); the templates' item names */
+let PS = null, ITEMS = [];
+let DIRTY = [];
+/** by dependency node, the effects that depend on it; by a state's top node, those that follow anything under it */
+let SUBS = [], TOPS = [];
+/** the row items written through a callback (`$.$m(row, …)`) since the last flush */
+const MARKED = new Set();
+let entriesOf = [], slotsOf = [], topOf = [];
+const entries = (w) => (entriesOf[w] ??= (PS.r[w] || []).map(decode));
+/** the scope names of a written node's `{name}` segments, top-down */
+const slots = (w) => {
+  let s = slotsOf[w];
+  if (!s) { s = slotsOf[w] = []; for (let n = w; n >= 0; n = PS.p[n]) { const k = PS.k?.[n]; if (k?.[0] == '{') s.unshift(k.slice(1, -1)); } }
+  return s;
+};
+let depthOf = [];
+const depth = (n) => {
+  let k = depthOf[n];
+  if (k == null) { k = 0; for (let m = n; m >= 0; m = PS.p[m]) k++; depthOf[n] = k; }
+  return k;
+};
+const top = (w) => {
+  let t = topOf[w];
+  if (t == null) { for (t = w; PS.p[t] >= 0; t = PS.p[t]); topOf[w] = t; }
+  return t;
+};
+/** a write of path node `w`, its `{name}` segments as the writer's scope `S` has them: what it reaches runs at the flush */
+export function mark(w, S) {
+  if (w == null || w < 0 || !PS) return;
+  DIRTY.push([w, slots(w).map((n) => (S ? '' + S[n] : '{' + n + '}'))]);
+  want();
+}
+/** each path of a write list */
+export const marks = (ws, S) => { if (ws) for (const w of ws) mark(w, S); };
+/** a fixed path (`$r.todos`, `$url`), by name */
+export const markAt = (p) => PS && mark(PS.x[p] ?? -1);
+const isMarked = (t, s) => MARKED.has(s[ITEMS[t]]);
+function spread() {
+  const ds = DIRTY;
+  DIRTY = [];
+  for (const [w, v] of ds) {
+    for (const e of entries(w)) {
+      if (!passes(e, v)) continue;
+      const s = SUBS[e.d];
+      if (!s) continue;
+      const ins = PS.k?.[w] == '**' ? depth(w) - 1 <= depth(e.d) : depth(w) > depth(e.d);
+      for (const f of s) if (f.L ? f.L(e, v) : !e.conds.length || level(e, v, f.S, isMarked)) { if (ins) f.in = 1; schedule(f); }
+    }
+    // (what the runtime itself follows of a fixed path, `$meta.<name>`, that no binding of the page reads: the table
+    // has no entry of it for itself)
+    const o = SUBS[w];
+    if (o && !entries(w).some((e) => e.d === w)) for (const f of o) schedule(f);
+    const t = TOPS[top(w)];
+    if (t) for (const f of t) schedule(f);
+  }
 }
 
-function trigger(t, k) {
-  const s = subs.get(t)?.get(k);
-  if (s) for (const e of s) schedule(e);
-}
+// ---- values
 
 const plain = (v) => {
   if (v === null || typeof v != 'object') return false;
   const p = Object.getPrototypeOf(v);
   return p === Object.prototype || p === Array.prototype || p === null;
 };
-
-export const raw = (v) => (v && v[RAW]) || v;
-
-const handler = {
-  get(t, k, r) {
-    if (k === RAW) return t;
-    const v = Reflect.get(t, k, r);
-    if (typeof k == 'symbol') return v;
-    track(t, k);
-    return reactive(v);
-  },
-  set(t, k, v, r) {
-    v = raw(v);
-    const had = Object.hasOwn(t, k), old = t[k], len = Array.isArray(t) && t.length;
-    // (on the object itself: with the proxy as receiver, the write would read its own field through it, a tracked read)
-    Reflect.set(t, k, v);
-    if (!had || !Object.is(old, v)) {
-      trigger(t, k);
-      if (!had) trigger(t, KEYS);
-      if (len !== false) { trigger(t, ITEMS); if (t.length !== len) trigger(t, 'length'); }
-    }
-    return true;
-  },
-  deleteProperty(t, k) {
-    const had = Object.hasOwn(t, k);
-    delete t[k];
-    if (had) { trigger(t, k); trigger(t, KEYS); if (Array.isArray(t)) trigger(t, ITEMS); }
-    return true;
-  },
-  has(t, k) { track(t, k); return k in t; },
-  // (what reads an own field's descriptor, as memo() keys its arguments, reads that field)
-  getOwnPropertyDescriptor(t, k) { track(t, k); return Reflect.getOwnPropertyDescriptor(t, k); },
-  ownKeys(t) { track(t, Array.isArray(t) ? 'length' : KEYS); return Reflect.ownKeys(t); },
-};
+/** (values are what they are: no proxies) */
+export const raw = (v) => v;
+export const reactive = (v) => v;
 
 /**
- * `structuredClone()` of the page's values (a handler's `structuredClone(draft)`, a helper's, a component script's): a
- * proxy cannot be cloned, so where the platform refuses, the value is copied through its proxies first (its reads
- * tracked, as a let's must be). What holds none clones as it did
+ * `f(copy)` on a copy of `obj` where it is in resource `n`'s data, and copies of what holds it up to the resource:
+ * the store's objects are not changed in place, so a list sees a new item and renders its row again. False where the
+ * resource does not hold it
  */
-const clone0 = globalThis.structuredClone;
-if (clone0 && !clone0.sn) {
-  const copy = (v, seen) => {
-    const t = raw(v);
-    if (!plain(t)) return t;
-    if (seen.has(t)) return seen.get(t);
-    const o = Array.isArray(t) ? [] : {};
-    seen.set(t, o);
-    for (const k of Object.keys(v)) o[k] = copy(v[k], seen);
-    return o;
+export function rewrite(n, obj, f) {
+  const $ = PAGE;
+  const walk = (x) => {
+    if (x === obj) { const c = Array.isArray(x) ? [...x] : { ...x }; f(c); return c; }
+    if (!plain(x)) return;
+    if (Array.isArray(x)) { for (let i = 0; i < x.length; i++) { const c = walk(x[i]); if (c) { const a = [...x]; a[i] = c; return a; } } }
+    else for (const k in x) { const c = walk(x[k]); if (c) return { ...x, [k]: c }; }
   };
-  const sc = (v, o) => { try { return clone0(v, o); } catch (e) { if (e?.name != 'DataCloneError') throw e; return clone0(copy(v, new Map()), o); } };
-  sc.sn = 1;
-  globalThis.structuredClone = sc;
-}
-
-/** a plain object or array, read and written through a proxy that tracks and notifies, at any depth */
-export function reactive(v) {
-  // (a proxy as it is: a value read out of the store and put into a new object is not wrapped twice)
-  if (!plain(v) || v[RAW]) return v;
-  let p = proxies.get(v);
-  // (a frozen object is read as it is: nothing in it changes, and a proxy may not answer for its fields with another value)
-  if (!p) { if (Object.isFrozen(v)) return v; proxies.set(v, (p = new Proxy(v, handler))); }
-  return p;
+  const c = $ && walk($.$r[n]);
+  if (c) $.$r[n] = c;
+  return !!c;
 }
 
 // ---- finding nodes
@@ -245,7 +273,7 @@ const bind = (el, S, n, i = n[1] === 1 ? 2 : 1) => {
   try { bound(el, S, n, i); } finally { DL = was; }
 };
 const bound = (el, S, n, i) => {
-  for (; i < n.length; i++) { const b = n[i]; typeof b == 'function' ? b(el, S) : b[0](el, S, b[1], b[2], b[3], b[4], b[5], b[6]); }
+  for (; i < n.length; i++) { const b = n[i]; typeof b == 'function' ? b(el, S) : b[0](el, S, b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9]); }
 };
 /** template `id` of `ts` rendered in scope `S` (its own, where it has state): a clone, or the early nodes `pre`, bound */
 function tp(ts, id, S) {
@@ -282,11 +310,11 @@ export const roots = ($, ns, need) => {
 const past = (n) => { for (; n && n !== document; n = n.parentNode) if (n.nextSibling) return true; return false; };
 /** binding: the node's state `$s<sid>` */
 export const st = (el, S, sid, f, key) => {
-  S['$s' + sid] = state(f(S), key);
+  S['$s' + sid] = state(f(S), key, sid);
   if (!globalThis.__snNo_env && el) stateOf.set(el, [sid, S['$s' + sid]]);
 };
 /** binding: an import the page runs, or what a list's placeholder does (it goes once its rows are there): again on a change */
-export const imp = (el, S, f) => effect(() => f(S));
+export const imp = (el, S, d, f) => effect(() => f(S), d, S);
 /** a binding whose expression reads its element (`$el`) */
 export const E = (el, S, b, ...a) => b(el, sub(S, { $el: el }), ...a);
 /** a head template's content */
@@ -297,7 +325,7 @@ const frag = (h) => { const t = document.createElement('template'); t.innerHTML 
 
 // (null and undefined are empty; false is "false", as sinter writes it)
 const str = (v) => (v == null ? '' : String(v));
-export const text = (el, S, f, after) => {
+export const text = (el, S, d, f, after) => {
   // `<template data-sn-text>`: a text node after it
   // (the early script's text there, else in place of the empty comment that holds its place)
   // (in a clone: an empty comment, its mark, then another, its place)
@@ -315,13 +343,13 @@ export const text = (el, S, f, after) => {
     // a text node something else replaced (a translation extension): the text after the mark now
     if (m && el.parentNode !== m.parentNode) { const n = m.nextSibling; n?.nodeType == 3 ? (el = n) : m.after((el = new Text())); }
     if (el.nodeType == 3) { if (el.data !== v) el.data = v; } else if (el.textContent !== v) el.textContent = v;
-  });
+  }, d, S);
 };
-export const attr = (el, S, name, f) => effect(() => {
+export const attr = (el, S, d, name, f) => effect(() => {
   const v = f(S);
   if (v == null || v === false) el.removeAttribute(name);
   else { const s = v === true ? '' : String(v); if (el.getAttribute(name) !== s) el.setAttribute(name, s); }
-});
+}, d, S);
 /**
  * a URL attribute (href, src, ...) whose value the build cannot judge (`attrx`): an allowed scheme only (sinter's
  * check: never javascript:, vbscript: or data:)
@@ -339,32 +367,34 @@ const urlOk = (el, n, v) => {
 export const attrAllowed = (el, name, v) => !/^(href|src|action|formaction|poster|cite|data|ping|xlink:href)$|srcset$/.test((name = name.toLowerCase())) || urlsOk(el, name, v);
 /** a URL attribute's value (a srcset's each candidate) allowed */
 const urlsOk = (el, name, v) => (name.endsWith('srcset') ? v.split(',').every((c) => urlOk(el, 'src', c.trim().split(/\s+/)[0])) : urlOk(el, name, v));
-export const attrx = (el, S, name, f) => effect(() => {
+export const attrx = (el, S, d, name, f) => effect(() => {
   let v = f(S);
   if (v == null || v === false) return el.removeAttribute(name);
   v = v === true ? '' : String(v);
   if (!urlsOk(el, name.toLowerCase(), v)) return el.removeAttribute(name);
   if (el.getAttribute(name) !== v) el.setAttribute(name, v);
-});
+}, d, S);
 /**
  * a URL attribute whose value the build proved relative (it starts with `/`, `#`, `?` or `.`, so it has no scheme of
  * its own): it takes the document's base's, allowed where that is http(s); under another base (`<base href="ftp:…">`)
  * it is refused, as sinter's check refuses it (a scheme a page allows besides those does not reach such a value)
  */
-export const rattr = (el, S, name, f) => attr(el, S, name, /^https?:/i.test(document.baseURI) ? f : () => null);
+export const rattr = (el, S, d, name, f) => attr(el, S, d, name, /^https?:/i.test(document.baseURI) ? f : () => null);
 /** a form control's checked, selected, indeterminate or value: its state too (the attribute is only its default once the user has changed it) */
-export const fattr = (el, S, name, f) => attr(el, S, name, (S) => {
+export const fattr = (el, S, d, name, f) => attr(el, S, d, name, (S) => {
   const v = f(S);
   if (name in el) el[name] = name == 'value' ? (v == null || v === false || v === true ? '' : v) : v != null && v !== false;
   return v;
 });
-export const cls = (el, S, c, f) => effect(() => { const on = !!f(S); if (el.classList.contains(c) != on) el.classList.toggle(c, on); });
+export const cls = (el, S, d, c, f) => effect(() => { const on = !!f(S); if (el.classList.contains(c) != on) el.classList.toggle(c, on); }, d, S);
 /** `data-sn-class` whose class name is a value too (`[name, on]`): the last name goes when it changes */
-export const clsx = (el, S, f) => { let was; effect(() => { const v = f(S); if (was?.[0] && was[0] != v?.[0]) el.classList.remove(was[0]); if (v?.[0]) el.classList.toggle(v[0], !!v[1]); was = v; }); };
-export const show = (el, S, f) => effect(() => { const h = !f(S); if (el.hidden != h) el.hidden = h; });
-export const prop = (el, S, name, f) => effect(() => {
+export const clsx = (el, S, d, f) => { let was; effect(() => { const v = f(S); if (was?.[0] && was[0] != v?.[0]) el.classList.remove(was[0]); if (v?.[0]) el.classList.toggle(v[0], !!v[1]); was = v; }, d, S); };
+export const show = (el, S, d, f) => effect(() => { const h = !f(S); if (el.hidden != h) el.hidden = h; }, d, S);
+export const prop = (el, S, d, name, f) => { let was = prop; effect(() => {
   const v = f(S);
-  // (a custom element's setter runs code of its own: what it reads is no read of this binding)
+  // written when its value changed, as sinter's (a custom element's setter runs code of its own, which may send events)
+  if (Object.is(v, was)) return;
+  was = v;
   untrack(() => {
     if (el[name] !== v) el[name] = v;
     // a custom element not defined yet, or defined but not upgraded yet (a row cloned from a template): set again,
@@ -375,7 +405,7 @@ export const prop = (el, S, name, f) => effect(() => {
       m.set(name, v);
     }
   });
-});
+}, d, S); };
 const late = new WeakMap();
 const setStyle = (el, n, v) => {
   // a value that could load a URL is not written (sinter's check)
@@ -383,21 +413,22 @@ const setStyle = (el, n, v) => {
   else if (el.style.getPropertyValue(n) !== String(v)) el.style.setProperty(n, v);
 };
 /** a group of style properties: `f()` gives their values in the order of `names` */
-export const styles = (el, S, names, f) => effect(() => {
+export const styles = (el, S, d, names, f) => effect(() => {
   const v = f(S) ?? [];
   names.forEach((n, i) => setStyle(el, n, v[i]));
-});
-export const style = (el, S, name, f) => effect(() => setStyle(el, name, f(S)));
+}, d, S);
+export const style = (el, S, d, name, f) => effect(() => setStyle(el, name, f(S)), d, S);
 
 /** a two-way field: `get` its value, `set(v)` on input; `key` keeps it in localStorage */
-export function model(el, S, kind, get0, set0, key, ms) {
-  const get = () => get0(S), set = (v) => set0(S, v);
+/** `d` what it shows depends on, `w` what its write changes */
+export function model(el, S, d, w, kind, get0, set0, key, ms) {
+  const get = () => get0(S), set = (v) => { set0(S, v); marks(w, S); };
   const C = !globalThis.__snNo_mcheck, L = !globalThis.__snNo_mselect, check = C && (el.type == 'checkbox' || el.type == 'radio'),
     num = !globalThis.__snNo_mnum && (el.type == 'number' || el.type == 'range');
   if (key) {
     const v = load(key);
     if (v !== undefined) set(v);
-    effect(() => save(key, get()));
+    effect(() => save(key, get()), w, S);
   }
   let last;
   const put = () => {
@@ -408,7 +439,7 @@ export function model(el, S, kind, get0, set0, key, ms) {
     // (a number field keeps what was typed for the same number: `1.0`)
     else if (num ? (v == null || v === '' ? el.value !== '' : el.value === '' || +el.value != +v) : el.value !== str(v)) el.value = str(v);
   };
-  effect(() => { last = get(); put(); });
+  effect(() => { last = get(); put(); }, d, S);
   // a select whose options render later (a list): its value again once they are there
   if (L && el.localName == 'select') new MutationObserver(put).observe(el, { childList: true, subtree: true });
   // a text field writes on `input`, other controls on `change`
@@ -433,11 +464,10 @@ export function model(el, S, kind, get0, set0, key, ms) {
 }
 
 /** a handler: `f(event)`; `q`/`m` a key filter (sinter's keys.ts), `ms` a debounce */
-export function on(el, S, type, f0, q, m = 0, ms) {
+export function on(el, S, w, type, f0, q, m = 0, ms) {
   let t;
-  // (untracked: an event dispatched while an effect runs, a prop's setter firing one, is no read of that effect)
-  // (one that throws is reported, as sinter's: the event goes on)
-  const f = (e) => untrack(() => { try { f0(hs(S, el, e)); } catch (err) { console.error(err); } });
+  // (one that throws is reported, as sinter's: the event goes on; what it wrote before is marked)
+  const f = (e) => { try { f0(hs(S, el, e)); } catch (err) { console.error(err); } marks(w, S); };
   hand(el, type, (e) => {
     if (!globalThis.__snNo_keys && q != null && !keyMatch(q, m, el, e, MAC ??= isMac())) return 0;
     // (a debounced handler runs in the context of the event that caused it, as sinter's does; it counts as handled)
@@ -492,26 +522,24 @@ const range = (first, last) => {
  * `if`: branch `a` while `cond` holds, else `b` (either may be absent); each renders a clone of its template. The
  * branch the early script rendered is taken over when it is the one to show (bound in place, not rendered again)
  */
-export function when(at, S, cond, a, b) {
+export function when(at, S, d, cond, a, b) {
   const parent = owner, ts = TS;
   let on, first = null, last = null, s = null;
   effect(() => {
     const v = !!cond(S);
     if (v === on) return;
     on = v;
-    untrack(() => {
-      // same id, same control: the focused element of the old branch goes with it, its twin in the new one takes focus
-      const fe = document.activeElement;
-      if (s) { dispose(s); drop(range(first, last)); first = last = s = null; }
-      const r = v ? a : b;
-      if (r != null) s = scope(() => {
-        const f = tp(ts, r, S);
-        [first, last] = [f.firstChild, f.lastChild];
-        at.before(f);
-      }, parent);
-      if (fe?.id && !fe.isConnected) document.getElementById(fe.id)?.focus();
-    });
-  });
+    // same id, same control: the focused element of the old branch goes with it, its twin in the new one takes focus
+    const fe = document.activeElement;
+    if (s) { dispose(s); drop(range(first, last)); first = last = s = null; }
+    const r = v ? a : b;
+    if (r != null) s = scope(() => {
+      const f = tp(ts, r, S);
+      [first, last] = [f.firstChild, f.lastChild];
+      at.before(f);
+    }, parent);
+    if (fe?.id && !fe.isConnected) document.getElementById(fe.id)?.focus();
+  }, d, S);
   onEnd(() => { s && dispose(s); drop(range(first, last)); });
 }
 
@@ -519,25 +547,26 @@ export function when(at, S, cond, a, b) {
  * `<sn-component use>`: the case `v` names (`[case, props]`, or null for none) renders the clone of its template,
  * its props under the case's item name; the same case again takes the new props in place
  */
-export function choose(at, S, v, cases, items) {
+export function choose(at, S, d, v, cases, items) {
   const parent = owner, ts = TS;
-  let on = -1, first = null, last = null, s = null, props = null;
+  let on = -1, first = null, last = null, s = null, o = null;
   effect(() => {
     const c = v(S), k = c ? c[0] : -1;
-    // (the same case with props of the same values: nothing renders again, as sinter's `sameProps`)
-    if (k === on) { if (props && !sameProps(props.raw, raw(c[1]))) props.v = c[1]; return; }
+    // the same case: the new props in place, what reads them runs again (not when they are the same values, as
+    // sinter's `sameProps`)
+    if (k === on) { if (o && (INSIDE || !sameProps(o[items[k]], c[1]))) { put(o, items[k], c[1]); rerun(s, INSIDE); } return; }
     on = k;
-    untrack(() => {
-      if (s) { dispose(s); drop(range(first, last)); first = last = s = props = null; }
-      if (k < 0) return;
-      props = box(c[1]);
-      s = scope(() => {
-        const f = tp(ts, cases[k], row(S, items[k], () => props.get()));
-        [first, last] = [f.firstChild, f.lastChild];
-        at.before(f);
-      }, parent);
-    });
-  });
+    if (s) { dispose(s); drop(range(first, last)); first = last = s = o = null; }
+    if (k < 0) return;
+    o = Object.create(S);
+    put(o, items[k], c[1]);
+    s = scope(() => {
+      const f = tp(ts, cases[k], o);
+      [first, last] = [f.firstChild, f.lastChild];
+      at.before(f);
+    }, parent);
+    s.b = 1;
+  }, d, S);
   onEnd(() => { s && dispose(s); drop(range(first, last)); });
 }
 
@@ -566,77 +595,126 @@ function inOrder(rs) {
   return stay;
 }
 
-export function list(at, S, items, x, k, item, index, ii) {
-  const parent = owner, ts = TS;
+/**
+ * `ri`: a binding in its rows reads the loop index (a row that moved renders again); `dv`: the list is computed, its
+ * rows render again at each evaluation (an item may have changed in place, which no path of the row's says)
+ */
+/** `sd`: a simple template's (value bindings and handlers only) dependencies, by its value bindings in order */
+export function list(at, S, d, items, x, k, item, index, ii, fl = 0, sd) {
+  const parent = owner, ts = TS, ri = fl & 1, dv = fl & 2, simple = !!sd;
   // a row's key: the template's key expression, its key fields, else the item itself (an object) or its index
   const key = typeof k == 'function' ? (it, i) => k(sub(S, { [item]: it, ...(index && { [index]: i }), ...(ii && { [ii]: i }) }))
     : k ? (it) => k.reduce((a, f, i) => (i ? a + '|' + it[f] : it[f]), 0)
-      : (it) => (it && typeof it == 'object' ? raw(it) : typeof it + it);
-  // (the rows' scopes: one prototype for the list, with the getters, each row an object with its two boxes)
-  const proto = rows0(S, item, index, ii);
-  const IT = proto[KI], IX = proto[KX], render = (r) => { const o = Object.create(proto); o[IT] = r.it; o[IX] = r.ix; return tp(ts, x, o); };
+      : (it) => (it && typeof it == 'object' ? it : typeof it + it);
   // (a definition's rows, a component's props: a new object of the same values keeps the row as it is)
   const pp = item[0] == '$' && item[1] == 'p';
-  let rows = new Map();
+  let rows = new Map(), order = [], due = [];
   effect(() => {
-    // (every item read here: a change of any of them is the list's)
-    // (an array of the store: its contents as one dependency, its items read as they are; the rows read them through it)
-    const v = items(S), t = raw(v);
-    if (t !== v && Array.isArray(t)) track(t, ITEMS);
-    const all = [...(t ?? [])], store = t !== v;
-    untrack(() => {
-      const next = new Map(), seen = new Map(), fresh = !rows.size;
-      for (let i = 0; i < all.length; i++) {
-        const item = all[i];
-        // a value or object that is there more than once: its occurrence is in its key
-        let k = key(item, i), c = seen.get(k) ?? 0;
-        seen.set(k, c + 1);
-        if (c) k = (typeof k == 'object' ? (oid.get(k) ?? (oid.set(k, ++oids), oids)) : k) + '\u0000' + c;
-        let r = rows.get(k);
-        if (r) { rows.delete(k); r.was = r.o; if (!(store && r.it.raw === item) && !(pp && sameProps(r.it.raw, raw(item)))) r.it.v = item; if (r.ix.raw !== i) r.ix.v = i; }
-        else {
-          r = { it: box(item), ix: box(i) };
-          r.s = scope(() => { const f = render(r); r.first = f.firstChild; r.last = f.lastChild; r.f = f; }, parent);
-        }
-        r.o = i;
-        next.set(k, r);
-      }
-      // the rows that go (in their order); the focus in one (sinter's): where it was among the rows that stay, and which
-      // of its focusable elements had it
-      const f = document.activeElement;
-      let lost = -1, fat, g = 0;
-      for (const r of rows.values()) {
-        const ns = range(r.first, r.last);
-        if (lost < 0 && ns.some((x) => x.contains(f))) (lost = r.o - g), (fat = focusables(ns).indexOf(f));
-        g++;
-        dispose(r.s);
-        drop(ns);
-      }
-      // in order, from the end: a row already in place is not moved (a moved element loses focus)
-      // (the first render: every row at once, in order, as the parser would put them: an `<option selected>` selects)
-      let ref = at;
-      if (fresh) { const g = document.createDocumentFragment(); for (const r of next.values()) { g.append(r.f); r.f = null; } at.before(g); }
-      else {
-        // the rows that stay where they are: the longest run of kept rows already in their order (the rest move: two
-        // rows swapped are two moves, not every row between them)
-        const rs = [...next.values()], stay = inOrder(rs);
-        for (let j = rs.length - 1; j >= 0; j--) {
-          const r = rs[j];
-          if (r.f) { ref.before(r.f); r.f = null; }
-          else if (r.first && !stay.has(r) && extent(r.last).nextSibling !== ref) ref.before(...range(r.first, r.last));
-          ref = r.first ?? ref;
+    const v = items(S), all = v == null ? [] : Array.isArray(v) ? v : [...v];
+    const next = new Map(), seen = new Map(), fresh = !rows.size;
+    for (let i = 0; i < all.length; i++) {
+      const it = all[i];
+      // a value or object that is there more than once: its occurrence is in its key
+      let k = key(it, i), c = seen.get(k) ?? 0;
+      seen.set(k, c + 1);
+      if (c) k = (typeof k == 'object' ? (oid.get(k) ?? (oid.set(k, ++oids), oids)) : k) + '\u0000' + c;
+      let r = rows.get(k);
+      if (r) {
+        rows.delete(k);
+        r.was = r.o;
+        // the row's scope: its item and index (and the internal index, which marks read) as they are now; what reads
+        // them runs again where they changed
+        const o = r.sc, moved = o[ii || index] !== i;
+        let again = dv || INSIDE;
+        if (o[item] !== it && !(pp && !INSIDE && sameProps(o[item], it))) { put(o, item, it); again = 1; }
+        if (moved) { if (index) o[index] = i; if (ii) o[ii] = i; if (ri) again = 1; }
+        if (again) r.fx ? r.fx.forEach(call) : rerun(r.s, INSIDE);
+      } else {
+        const o = Object.create(S);
+        put(o, item, it);
+        if (index) o[index] = i;
+        if (ii) o[ii] = i;
+        r = { sc: o };
+        if (simple) {
+          // (no scope, no effects: its updaters, which this list runs when what they depend on reaches the row)
+          ROW = r.fx = [];
+          try { const f = tp(ts, x, o); r.first = f.firstChild; r.last = f.lastChild; r.f = f; } finally { ROW = null; }
+        } else {
+          r.s = scope(() => { const f = tp(ts, x, o); r.first = f.firstChild; r.last = f.lastChild; r.f = f; }, parent);
+          r.s.b = 1;
         }
       }
-      rows = next;
-      // never left on <body>: the same control of the row now where it was (the next one), else of the last row; else
-      // that row's first; else the list's parent, given `tabindex="-1"` when it takes no focus itself
-      if (lost >= 0 && !f.isConnected) {
-        const rs = [...next.values()], r = rs[Math.min(lost, rs.length - 1)], fs = r ? focusables(range(r.first, r.last)) : [], box = at.parentNode;
-        (fs[fat] ?? fs[0] ?? (box.matches(FOCUSABLE) || (box.tabIndex = -1), box)).focus();
+      r.o = i;
+      next.set(k, r);
+    }
+    // the rows that go (in their order); the focus in one (sinter's): where it was among the rows that stay, and which
+    // of its focusable elements had it
+    const f = document.activeElement;
+    let lost = -1, fat, g = 0;
+    for (const r of rows.values()) {
+      const ns = range(r.first, r.last);
+      if (lost < 0 && ns.some((x) => x.contains(f))) (lost = r.o - g), (fat = focusables(ns).indexOf(f));
+      g++;
+      r.s ? dispose(r.s) : (r.fx = null);
+      drop(ns);
+    }
+    // in order, from the end: a row already in place is not moved (a moved element loses focus)
+    // (the first render: every row at once, in order, as the parser would put them: an `<option selected>` selects)
+    let ref = at;
+    if (fresh) { const g = document.createDocumentFragment(); for (const r of next.values()) { g.append(r.f); r.f = null; } at.before(g); }
+    else {
+      // the rows that stay where they are: the longest run of kept rows already in their order (the rest move: two
+      // rows swapped are two moves, not every row between them)
+      const rs = [...next.values()], stay = inOrder(rs);
+      for (let j = rs.length - 1; j >= 0; j--) {
+        const r = rs[j];
+        if (r.f) { ref.before(r.f); r.f = null; }
+        else if (r.first && !stay.has(r) && extent(r.last).nextSibling !== ref) ref.before(...range(r.first, r.last));
+        ref = r.first ?? ref;
       }
-    });
-  });
-  onEnd(() => { for (const r of rows.values()) { dispose(r.s); drop(range(r.first, r.last)); } });
+    }
+    rows = next;
+    if (simple) order = [...next.values()];
+    // never left on <body>: the same control of the row now where it was (the next one), else of the last row; else
+    // that row's first; else the list's parent, given `tabindex="-1"` when it takes no focus itself
+    if (lost >= 0 && !f.isConnected) {
+      const rs = [...next.values()], r = rs[Math.min(lost, rs.length - 1)], fs = r ? focusables(range(r.first, r.last)) : [], box = at.parentNode;
+      (fs[fat] ?? fs[0] ?? (box.matches(FOCUSABLE) || (box.tabIndex = -1), box)).focus();
+    }
+  }, d, S);
+  // a simple template's rows: one subscriber for all of them, by the dependencies of the template's bindings; a mark
+  // that reaches one picks the rows by the reach entry's checks (a row's index, the rows a callback marked), else
+  // every row, and the bindings it reaches run there
+  if (simple) {
+    const t = TD[x] ??= tdeps(sd), w = node(() => {
+      const q = due;
+      due = [];
+      for (const [rs, bs] of q) for (const r of rs ?? order) if (r.fx) for (const b of bs) r.fx[b]();
+    }, t.all, S);
+    w.L = (e, v) => {
+      const bs = t.by[e.d];
+      if (!bs) return false;
+      let rs = null;
+      if (e.conds.length) {
+        const c = e.conds.find((c) => (c[0] == 1 || c[0] == 2) && c[1] == ii), m = e.conds.some((c) => c[0] == 3 && c[1] == x);
+        // by its index; the rows of the items a callback marked; else each row's checks
+        rs = c ? [order[+(c[0] == 1 ? v[c[2]] : c[2])]].filter(Boolean) : m && typeof k != 'function' ? [...MARKED].map((it) => rows.get(key(it))).filter(Boolean) : order;
+        rs = rs.filter((r) => level(e, v, r.sc, isMarked));
+        if (!rs.length) return false;
+      }
+      due.push([rs, bs]);
+      return true;
+    };
+  }
+  onEnd(() => { for (const r of rows.values()) { r.s ? dispose(r.s) : (r.fx = null); drop(range(r.first, r.last)); } });
+}
+const call = (f) => f();
+/** a simple template's value bindings (its rows' updaters): by dependency node, their places; all their nodes */
+let TD = [];
+function tdeps(sd) {
+  const by = [], all = new Set();
+  sd.forEach((ds, n) => { for (const x of ds) { (by[x] ??= []).push(n); all.add(x); } });
+  return { by, all: [...all] };
 }
 
 // (a test's app destroyed: its effects end, what it rendered stays, as the interpreter's)
@@ -648,19 +726,8 @@ const focusables = (ns) => ns.flatMap((n) => (n.nodeType == 1 ? [n, ...n.querySe
 const oid = new WeakMap();
 let oids = 0;
 
-/** a value a row reads through `get`, tracked, set through `v`: set again, what reads it runs again (sinter's rows
- * render again at each evaluation of their list, also for the object they had: a helper may have changed it) */
-/** a row's item or index, a case's props: read as a tracked value, written whole (`raw`: as it is) */
-class Box {
-  constructor(v) { this.x = v; }
-  get() { track(this, 'v'); return reactive(this.x); }
-  get raw() { return this.x; }
-  set v(x) { this.x = raw(x); trigger(this, 'v'); }
-}
-const box = (v) => new Box(v);
-
 /** the same fields with the same values (raw); props: a `$` entry (what the compiler builds) by its own entries */
-const sameEntries = (a, b, eq = Object.is) => { let n = 0; for (const k in a) { if (!(k in b) || !eq(raw(a[k]), raw(b[k]), k)) return false; n++; } for (const _ in b) n--; return !n; };
+const sameEntries = (a, b, eq = Object.is) => { let n = 0; for (const k in a) { if (!(k in b) || !eq(a[k], b[k], k)) return false; n++; } for (const _ in b) n--; return !n; };
 const sameProps = (a, b) => !!a && !!b && typeof a == 'object' && typeof b == 'object'
   && sameEntries(a, b, (x, y, k) => Object.is(x, y) || (k[0] == '$' && x && y && typeof x == 'object' && typeof y == 'object' && sameEntries(x, y)));
 
@@ -668,30 +735,8 @@ const sameProps = (a, b) => !!a && !!b && typeof a == 'object' && typeof b == 'o
 // (own fields: a name the outer scope has as a row's getter is shadowed, not written)
 export const sub = (s, o) => Object.create(s, Object.getOwnPropertyDescriptors(o));
 
-/**
- * a list's rows' prototype: `item` and `index` (and the internal index name) read the row's boxes, under the list's own
- * keys `p.it` and `p.ix` (a nested list's row reads its outer row's through the same chain)
- */
-function rows0(s, item, index, ii) {
-  const p = Object.create(s), IT = Symbol(), IX = Symbol(), it = { get() { return this[IT].get(); } }, ix = { get() { return this[IX].get(); } };
-  p[KI] = IT; p[KX] = IX;
-  Object.defineProperty(p, item, it);
-  if (!globalThis.__snNo_pp && item[0] == '$' && item[1] == 'p') Object.defineProperty(p, '$pp', it);
-  if (index) Object.defineProperty(p, index, ix);
-  if (ii) Object.defineProperty(p, ii, ix);
-  return p;
-}
-const KI = Symbol(), KX = Symbol();
-/** a row's scope: `item` and `index` (and the internal index name) read the row's current values */
-export function row(s, item, it, ix, index, ii) {
-  const r = Object.create(s);
-  Object.defineProperty(r, item, { get: it });
-  // a shared definition's row: its props by one more name, which a template it shares with others reads
-  if (!globalThis.__snNo_pp && item[0] == '$' && item[1] == 'p') Object.defineProperty(r, '$pp', { get: it });
-  if (index) Object.defineProperty(r, index, { get: ix });
-  if (ii) Object.defineProperty(r, ii, { get: ix });
-  return r;
-}
+/** a row's or a case's item (a shared definition's row: its props by one more name, which a template it shares with others reads) */
+const put = (o, item, v) => { o[item] = v; if (!globalThis.__snNo_pp && item[0] == '$' && item[1] == 'p') o.$pp = v; };
 
 // ---- state
 
@@ -703,14 +748,14 @@ const save = (key, v) => {
 };
 
 /** a state object; `key` keeps it in localStorage (its own fields only) */
-export function state(o, key) {
-  const s = reactive(o);
+export function state(o, key, sid) {
   if (key) {
     const v = load(key);
-    if (v && typeof v == 'object') for (const k of Object.keys(o)) if (Object.hasOwn(v, k)) s[k] = v[k];
-    effect(() => save(key, JSON.parse(JSON.stringify(s))));
+    if (v && typeof v == 'object') for (const k of Object.keys(o)) if (Object.hasOwn(v, k)) o[k] = v[k];
+    // saved again after any change under it
+    run(node(() => save(key, JSON.parse(JSON.stringify(o))), 0, null, top(PS.x[`$s${sid}.**`])));
   }
-  return s;
+  return o;
 }
 
 // ---- data: sinter's own request layer, config and token modules, unchanged (middleware, APIs, tokens, timeouts,
@@ -750,7 +795,7 @@ export const loaders = {}, defs = {};
 
 let DEFS_ALL = [];
 /** where a form's state is (`[id, state]`) */
-export const STATE = Symbol('sinter.state');
+export const STATE = Symbol.for('sinter.state');
 /** what an island reads of the page (`instance(document).resource(name)`): its state and data */
 export const instance = () => ({
   resource(name) {
@@ -814,13 +859,19 @@ export const keyOf = (d, x) => (d?.key ? d.key.map((k) => x?.[k]).join('\u0000')
  * `loading`, `error`, `loadedAt`, with a pager `page`, `pages`, `hasNext`, `hasPrev`, fed by a stream `live`.
  * Embedded data (`data`) is used at mount instead of a request
  */
+/** what a resource's request depends on: the paths its `src`, `when`, arguments and body read; its pager's page in the URL */
+export const deps = ($, o) => [...(o.deps ?? []), ...(o.paginate?.model ? [PS.x['$url.' + o.paginate.model] ?? PS.x.$url] : [])];
 /** every resource's `$r` and `$meta` entries, before any of them runs (one's `when` may read another's state) */
 function declare($, all) {
   for (const d of all) {
-    $.$meta[d.name] = { loading: false, error: null, loadedAt: null, ...(d.total || d.paginate ? { total: null } : {}), ...(d.paginate ? { page: 1, pages: null, from: null, to: null, hasNext: false, hasPrev: false } : {}), ...(d.fed ? { live: null } : {}) };
-    $.$r[d.name] = d.list ? [] : null;
+    const m = {}, o = { loading: false, error: null, loadedAt: null, ...(d.total || d.paginate ? { total: null } : {}), ...(d.paginate ? { page: 1, pages: null, from: null, to: null, hasNext: false, hasPrev: false } : {}), ...(d.fed ? { live: null } : {}) };
+    for (const k in o) cell(m, k, '$meta.' + d.name, o[k]);
+    $.$meta[d.name] = m;
+    cell($.$r, d.name, '$r.' + d.name, d.list ? [] : null);
   }
 }
+/** a field whose write (of another value) marks the fixed path `p` */
+const cell = (o, k, p, v) => Object.defineProperty(o, k, { enumerable: true, configurable: true, get: () => v, set: (x) => { if (x !== v) { v = x; markAt(p); } } });
 
 /** the page's resources, in the order of their defs; `ver` and `pager`: rt-versions.js and rt-pager.js, where the page needs them */
 export function resources($, ver, pager, fan) {
@@ -862,7 +913,7 @@ function resource($, o, versions, pager, fan) {
   if (!globalThis.__snNo_each && o.each) {
     defs[o.name] = o;
     const meta = $.$meta[o.name];
-    return fan($, o, meta, { sorted, hold, clock, failed: (e) => { const known = meta.error != null; meta.error = toError(e); if (!known) unhandled(meta.error, null, o.name); } });
+    return fan($, o, meta, { sorted, hold, clock, at: (p) => PS.x[p] ?? -1, failed: (e) => { const known = meta.error != null; meta.error = toError(e); if (!known) unhandled(meta.error, null, o.name); } });
   }
   // per page, the build drops what no resource of the page uses (`globalThis.__snNo_<feature>`, plugin.mjs `FLAGS`)
   const { name, url } = o, total = !globalThis.__snNo_total && o.total, when = !globalThis.__snNo_when && o.when, call = !globalThis.__snNo_call && o.call,
@@ -903,7 +954,7 @@ function resource($, o, versions, pager, fan) {
   const done = (v) => {
     meta.loadedAt = new Date(sys.now());
     meta.loading = false;
-    if (then) then(sub($, { $result: v }));
+    if (then) { then(sub($, { $result: v })); marks(o.w, $); }
   };
   const fail = (e, known) => {
     meta.error = e;
@@ -1028,7 +1079,7 @@ function resource($, o, versions, pager, fan) {
       if (!globalThis.__snNo_typing && SOFT) { last = prev; lag = sys.setTimeout(() => { lag = null; last = id; load(id, call && JSON.parse(id)); }, TYPING, 'debounce'); }
       else load(id, call && JSON.parse(id));
     });
-  });
+  }, deps($, o), $);
   loaders[name] = {
     /** the URL it loads from (without a page's parameters), null when it loads from none */
     url: () => (last == null || call || body ? null : untrack(() => url($))),
@@ -1069,12 +1120,11 @@ export function mergeInto(name, v, fields) {
   if (!cur) return;
   fields = safe(fields);
   if (!globalThis.__snNo_layers && X.w?.(name, { o: 'm', k: keyOf(d, v), x: raw(v), v: fields })) return;
-  if (!d?.list) return void Object.assign(cur, fields);
-  const k = keyOf(d, v), x = cur.find((y) => keyOf(d, y) === k);
-  if (!x) return;
-  Object.assign(x, fields);
-  // an ordered list stays in order (the field it orders by may have changed); an optimistic change's undo puts the old list back
-  if (d.order) $.$r[name] = sorted(raw(cur), d.order);
+  if (!d?.list) return void ($.$r[name] = { ...cur, ...fields });
+  const k = keyOf(d, v), i = cur.findIndex((y) => keyOf(d, y) === k);
+  if (i < 0) return;
+  // (a new object: its row renders again) an ordered list stays in order (the field it orders by may have changed)
+  $.$r[name] = sorted(cur.with(i, { ...cur[i], ...fields }), d.order);
 }
 
 const resolve = ($, v) => {
@@ -1119,13 +1169,13 @@ export const F_merge = () => (names, obj, fields) => {
   if (!obj) return;
   // an object of the store: changed where it is, wherever it shows (a row, a nested list, another resource); with
   // layers (rt-layers.js), a keyed resource's item by its key
-  if (raw(obj) !== obj && (globalThis.__snNo_layers || !X.w || ![names].flat().some((n) => defs[n]?.key))) {
-    Object.assign(obj, safe(fields));
+  const ns = [names].flat(), f = safe(fields);
+  if ((globalThis.__snNo_layers || !X.w || !ns.some((n) => defs[n]?.key)) && ns.some((n) => !n.includes('>') && rewrite(n, obj, (c) => Object.assign(c, f)))) {
     // an ordered list that holds it stays in order
-    if (!globalThis.__snNo_order) for (const n of [names].flat()) { const d = defs[n], cur = raw(PAGE.$r[n]); if (d?.order && cur?.includes?.(raw(obj))) PAGE.$r[n] = sorted(cur, d.order); }
+    if (!globalThis.__snNo_order) for (const n of ns) { const d = defs[n]; if (d?.order && Array.isArray(PAGE.$r[n])) PAGE.$r[n] = sorted(PAGE.$r[n], d.order); }
     return;
   }
-  byItem('merge', [names].flat(), obj, fields);
+  byItem('merge', ns, obj, fields);
 };
 // `upsert(['comments>replies'], c, 'replies', x)`: the item that holds the list gets it, by the resource's key
 export const F_upsert = () => (name, v, field, x) => (Array.isArray(name) ? X.upsert?.(name, v, field, x) : upsert(name, v));
@@ -1185,8 +1235,9 @@ export const changedFields = (cur, p, fields) => {
   for (const k of Object.keys(fields)) if (!isObj(c) || !(k in c) || JSON.stringify(c[k]) !== JSON.stringify(fields[k])) (out ??= {})[k] = fields[k];
   return out;
 };
+/** `diff` into `x` at path `p`, the objects on the way copied (what else holds them keeps them as they were) */
 export const assignAt = (x, p, diff) => {
-  for (const k of p) { if (!isObj(x[k])) x[k] = {}; x = x[k]; }
+  for (const k of p) x = x[k] = isObj(x[k]) ? { ...x[k] } : {};
   Object.assign(x, diff);
 };
 function writeThrough($, a, url, body, result, all) {
@@ -1206,7 +1257,7 @@ function writeThrough($, a, url, body, result, all) {
     const item = itemOf(t), x = isObj(item) && isObj(fields) ? held(t.r, item) : null;
     if (!isObj(x)) return;
     const diff = changedFields(x, t.p ?? [], fields);
-    if (diff) assignAt(x, t.p ?? [], diff);
+    if (diff) rewrite(t.r, x, (c) => assignAt(c, t.p ?? [], diff));
   };
   // the item a request's body describes (a PUT, a PATCH): its fields
   if (!globalThis.__snNo_wtpatch && (m == 'PUT' || m == 'PATCH') && isObj(body)) {
@@ -1223,7 +1274,7 @@ function writeThrough($, a, url, body, result, all) {
       for (const d of all) {
         if (d.sch != e.s || !d.key?.every((k) => k in o)) continue;
         const x = held(d.name, o), diff = x && changedFields(x, [], o);
-        if (diff) Object.assign(x, diff);
+        if (diff) rewrite(d.name, x, (c) => Object.assign(c, diff));
       }
     }
   }
@@ -1309,9 +1360,10 @@ export function action(el, S, type, a) {
     if (!globalThis.__snNo_env) BUSY++;
     // server errors on the form: sinter's fields module where the page loads it, else the nearest state's `$error`
     const own = !globalThis.__snNo_acall && a.call ? null : a.form ? el : el.form;
-    if (own && a.err && '$error' in S[a.err]) own[STATE] ??= [a.err, S[a.err]];
+    if (own && a.err && '$error' in S[a.err]) own[STATE] ??= [+a.err.slice(2), S[a.err]];
     const fs = globalThis.__snNo_fields ? null : X.fs?.sent(el, a), holder = a.err && '$error' in S[a.err] ? S[a.err] : null;
-    if (holder) holder.$error = null;
+    const err = (v) => { if (holder.$error !== v) { holder.$error = v; markAt(a.err + '.$error'); } };
+    if (holder) err(null);
     el.setAttribute('aria-busy', 'true');
     if (!globalThis.__snNo_ablock && a.form && a.concurrency == 'block' && !st.off) {
       st.off = [...el.elements].filter((x) => !x.disabled);
@@ -1327,13 +1379,14 @@ export function action(el, S, type, a) {
       if (gone()) return;
       if (a.ap) writeThrough($, a, url, body, result, all);
       if (a.then) as(u, () => a.then(sub($, { $result: result })));
+      marks(a.w, $);
     } catch (err) {
       drop();
       if (isAbort(err)) return;
       const error = !globalThis.__snNo_acall && a.call ? callError(err) : toError(err);
       if (!gone() && fs?.(error, { url, method: a.method }) && a.catch == null) return;
-      if (!gone() && a.catch) return void as(u, () => a.catch(sub($, { $error: error })));
-      if (!gone() && holder) return void (holder.$error = error);
+      if (!gone() && a.catch) return void (as(u, () => a.catch(sub($, { $error: error }))), marks(a.w, $));
+      if (!gone() && holder) return void err(error);
       if (!gone() && error.status == 401 && (globalThis.__snNo_acall || !a.call) && tok.signIn?.(url)) return;
       as(u, () => unhandled(error, el.isConnected ? el : up.find((x) => x.isConnected) ?? null));
     } finally {
@@ -1403,7 +1456,7 @@ if (!globalThis.__snNo_dialog && typeof document != 'undefined') document.addEve
 /** the dialogs an event is closing, and the effects in them that wait */
 let DL = null;
 const closing = new Set(), held = new Set();
-const release = (d) => { for (const e of held) if (e.d == d) { held.delete(e); schedule(e); } };
+const release = (d) => { for (const e of held) if (e.dl == d) { held.delete(e); schedule(e); } };
 /**
  * the open dialog the default action of `e` closes, before the handlers run (sinter's): a `close` or `request-close`
  * command button, a submit of a `method="dialog"` form, Escape in a dialog that closes on it
@@ -1475,8 +1528,9 @@ export function unmount() {
 }
 /** what a page left in this module (its definitions, hooks, listeners), before the next one mounts */
 function clear() {
-  queue.clear(); queued = false; observer = owner = null;
-  tpls.length = 0; TS = []; found = null; DEFS_ALL = []; PAGE = null; FNS = {};
+  queue.clear(); queued = false; owner = null;
+  DIRTY = []; SUBS = []; TOPS = []; MARKED.clear(); AFTER.length = 0; PS = null; ITEMS = [];
+  tpls.length = 0; TS = []; TD = []; found = null; DEFS_ALL = []; PAGE = null; FNS = {};
   for (const o of [X, loaders, defs]) for (const k of Object.keys(o)) delete o[k];
   hears.clear(); streams.clear(); waiting.clear(); sharing.clear(); closing.clear(); held.clear(); DL = null; guards.length = 0;
   for (const t of types) document.removeEventListener(t, dispatch, true);
@@ -1498,7 +1552,9 @@ const hold = (p) => {
 /** each state's element: what `state(el)` finds, `[sid, state]` */
 export const stateOf = new WeakMap();
 export const $test = globalThis.__snNo_env ? null : {
-  dirty: () => queue.size > 0,
+  dirty: () => queue.size > 0 || DIRTY.length > 0,
+  /** a path marked by name (a test's `state(el).update`: `$s<sid>.**`) */
+  mark: (p) => markAt(p),
   flush,
   /** resource loads, action runs and requests not settled */
   busy: () => BUSY + inflight(),
@@ -1533,9 +1589,12 @@ export function signedIn($, si, cond) {
     gone = true;
     now ? sys.replace(signInOf(si.i)) : queueMicrotask(() => sys.replace(signInOf(si.i)));
   };
-  effect(check);
+  check();
   now = false;
-  guards.push(() => untrack(check));
+  // (what its condition reads has no list of paths: checked after each flush)
+  AFTER.push(check);
+  onEnd(() => AFTER.splice(AFTER.indexOf(check) >>> 0, 1));
+  guards.push(check);
 }
 
 const REPLACE = 1, TYPED = 2, BURST = 3, PUSH = 4, TYPING = 250;
@@ -1549,36 +1608,42 @@ const WAIT = Symbol('wait');
  * writes and Back within the page: `history()` below, with `reads`, `typing`, `evs`), `lazy` (lets that wait for a
  * lazy helper module: `lazy()` below, with `lm`)
  */
-export function page(path, arrays, fns, hist, lazy) {
+export function page(ps, items, path, arrays, fns, hist, lazy) {
   FNS = fns;
+  PS = ps;
+  ITEMS = items;
+  entriesOf = []; slotsOf = []; topOf = []; depthOf = [];
   const urlNow = (h = sys.href()) => {
     const u = readUrl(h, path), q = new URL(h).searchParams;
     for (const k of arrays) u[k] = q.getAll(k);
     return u;
   };
-  const $url = reactive(globalThis.__snNo_url ? {} : urlNow());
-  const clock = globalThis.__snNo_now ? null : reactive({ now: new Date(sys.now()) });
-  if (clock) {
+  const $url = globalThis.__snNo_url ? {} : urlNow();
+  let now = globalThis.__snNo_now ? null : new Date(sys.now());
+  if (now) {
     let h;
-    const tick = () => { h = sys.setTimeout(() => { clock.now = new Date(sys.now()); tick(); }, 60_000, 'clock'); }, was = appConfig.env;
+    const tick = () => { h = sys.setTimeout(() => { now = new Date(sys.now()); markAt('$now'); tick(); }, 60_000, 'clock'); };
     tick();
-    // `relative(v)` reads the clock of sinter's helpers: what reads it follows `$now`
-    appConfig.env = { ...was, now: () => (clock.now, sys.now()) };
-    onEnd(() => { sys.clearTimeout(h); appConfig.env = was; });
+    onEnd(() => sys.clearTimeout(h));
   }
-  // `$locale` written: what the formatters wrote follows (they read it through the app's locale source), and the
-  // ordered resources sort again
+  // `$locale` written (by the page, or the app's locale source): what the formatters wrote follows, and the ordered
+  // resources sort again
   const L = appConfig.locale;
   if (!globalThis.__snNo_loc && L && !L.$sn) {
-    const { get, set } = L, o = {};
-    Object.assign(L, { $sn: 1, get: () => (track(o, 0), get()), set: (v) => { set(v); trigger(o, 0); } });
+    const { set } = L;
+    Object.assign(L, { $sn: 1, set: (v) => { set(v); relocale(); } });
   }
+  const relocale = () => {
+    markAt('$locale');
+    // ordered lists sort strings by locale
+    for (const d of DEFS_ALL) if (d.order && Array.isArray(PAGE?.$r[d.name])) PAGE.$r[d.name] = sorted(PAGE.$r[d.name], d.order);
+  };
   PAGE = {
     // (a resource's `then` has the handlers' `$f` too: `run`, the dialogs)
-    $r: reactive({}), $meta: reactive({}), $url, $f: fnsOf(null),
-    get $now() { return clock?.now; },
-    // a write through a callback (`$.$m(row, …)`): the interpreter marks the row; the store sees the write itself
-    $m: (el, v) => v,
+    $r: {}, $meta: {}, $url, $f: fnsOf(null),
+    get $now() { return now; },
+    // a write through a callback (`$.$m(row, …)`): the row's item is marked, which the reach checks of its rows ask
+    $m: (el, v) => (MARKED.add(el), v),
     $d: globalThis.__snNo_d ? null : (id) => { try { return JSON.parse(R(id).textContent); } catch { return undefined; } },
   };
   // the app's locale source (sinter's `configure({ locale })`, `<html lang>`), for a page that reads `$locale`
@@ -1586,25 +1651,17 @@ export function page(path, arrays, fns, hist, lazy) {
     get: () => appConfig.locale?.get(),
     set(v) {
       appConfig.locale?.set(v);
-      if (globalThis.__snNo_loc) return;
-      loc.v++;
-      // ordered lists sort strings by locale
-      for (const d of DEFS_ALL) if (d.order) PAGE.$r[d.name] = sorted(raw(PAGE.$r[d.name]), d.order);
+      if (globalThis.__snNo_loc || appConfig.locale?.$sn) return;
+      relocale();
     },
   });
-  // a page that sets `$locale`: what reads the locale (the formatters, `$locale`) follows it, until the page goes
-  const loc = !globalThis.__snNo_loc && reactive({ v: 0 }), src = !globalThis.__snNo_loc && appConfig.locale;
-  if (src) {
-    const w = (appConfig.locale = { get: () => (loc.v, src.get()), set: (v) => src.set(v) });
-    // (unless the app put another source since)
-    onEnd(() => { if (appConfig.locale === w) appConfig.locale = src; });
-  }
   if (!globalThis.__snNo_url) {
     /** `$url` read again from `h` */
     const read = (h) => {
       const n = urlNow(h);
-      for (const k of Object.keys(raw($url))) if (!(k in n)) delete $url[k];
+      for (const k of Object.keys($url)) if (!(k in n)) delete $url[k];
       Object.assign($url, n);
+      markAt('$url');
     };
     // Back, Forward: a handler of the navigation chain may take it (rt-app.js); else `$url` is read again
     onEnd(sys.listen('popstate', () => X.app?.go?.({ to: sys.href(), kind: 'traverse', source: 'popstate' }) || (X.pop ?? read)(sys.href())));
@@ -1616,16 +1673,15 @@ export function page(path, arrays, fns, hist, lazy) {
 
 /** a page's lets that wait for a lazy helper module: `$w`, `$z`; `lm` the functions that load each */
 export const lazy = (lm) => ($) => {
-  const mods = [], arrived = reactive({});
+  const mods = [];
   $.$w = (f) => { try { return f(); } catch (e) { if (e !== WAIT) throw e; } };
   $.$z = (i, name) => {
-    arrived[i];
     const m = mods[i];
     if (m && typeof m == 'object') return m[name];
     if (m == null) {
       mods[i] = 1;
       // a failed load takes the unhandled-error path, once (sinter's lets.ts)
-      hold(Promise.resolve().then(() => lm[i](null)).then((v) => { mods[i] = v ?? {}; arrived[i] = 1; }, async (e) => { mods[i] = 2; unhandled(await loadError(e, null), null); }));
+      hold(Promise.resolve().then(() => lm[i](null)).then((v) => { mods[i] = v ?? {}; markAt('$lz.' + i); }, async (e) => { mods[i] = 2; unhandled(await loadError(e, null), null); }));
     }
     throw WAIT;
   };
@@ -1651,7 +1707,7 @@ export const history = (typing, evs) => ($, $url, reread, path) => {
   const write = (k) => {
     const u = new URL(href()), q = new URLSearchParams();
     // a parameter's values (none, one, a list), unless they are there: where its first key was, else at the end
-    const put = (n) => { if (!q.has(n)) for (const x of [raw($url)[n] ?? []].flat()) q.append(n, x); };
+    const put = (n) => { if (!q.has(n)) for (const x of [$url[n] ?? []].flat()) q.append(n, x); };
     for (const [n, v] of u.searchParams) changed.has(n) ? put(n) : q.append(n, v);
     changed.forEach(put);
     changed.clear();
@@ -1673,6 +1729,9 @@ export const history = (typing, evs) => ($, $url, reread, path) => {
     else if (k == REPLACE && !ty?.waits()) write(REPLACE);
   };
   const note = (name, k) => {
+    // (marked here, before the commit is queued: the flush that loads what it changes runs first, while the turn's
+    // typing is known)
+    mark(PS.x['$url.' + name] ?? PS.x.$url);
     if (!segs.includes(':' + name)) changed.add(name);
     const e = cause();
     kind = Math.max(kind, k || (e && sys.trusted(e) && e.type != 'input' && !NOUSER.has(e) ? PUSH : REPLACE));
@@ -1739,21 +1798,22 @@ const refs = (st) => refsOf.get(st) ?? (refsOf.set(st, {}), refsOf.get(st));
  * `cmp`: `f()` gives `[class, props, state keys]`: the script's object for the root `el`, with its state `st`; it
  * hears `connected`, `propsChanged`, `disconnected`. A ref gives `[the root's state, name]`: `el` is that ref
  */
-export function component(el, S, f, err) {
+export function component(el, S, d, f, err, w) {
   let o, p;
   const st = err ? S[err] : undefined;
   effect(() => {
     const v = f(S);
-    if (v.length < 3 || !v[2]) return void (refs(raw(v[0]))[v[1]] = el);
-    // (the page's values as they are, not their proxies: a script may `structuredClone()` one, as the interpreter's may)
-    const C = v[0], props = {};
-    for (const k in v[1]) props[k] = raw(v[1][k]);
+    if (v.length < 3 || !v[2]) return void (refs(v[0])[v[1]] = el);
+    const C = v[0], props = { ...v[1] };
     if (!o) {
       p = props;
       o = {};
+      // the root's state, each field written through: an assignment marks that field (`w`: its path, by the order of the keys)
+      const state = {}, obj = st ?? {};
+      v[2].forEach((k, j) => Object.defineProperty(state, k, { enumerable: true, get: () => obj[k], set: (x) => { obj[k] = x; mark(w?.[j]); } }));
       const start = (K) => {
         o = new K();
-        Object.defineProperties(o, { props: { get: () => p }, root: { value: el }, early: { value: false }, state: { value: st ?? reactive({}) }, refs: { value: refs(raw(st ?? {})) } });
+        Object.defineProperties(o, { props: { get: () => p }, root: { value: el }, early: { value: false }, state: { value: state }, refs: { value: refs(obj) } });
         // (a script that throws: the error to the console, the rest of the page renders)
         queueMicrotask(() => { try { o.connected?.(); } catch (e) { console.error(e); } });
       };
@@ -1763,6 +1823,6 @@ export function component(el, S, f, err) {
       p = props;
       queueMicrotask(() => { try { o.propsChanged?.(); } catch (e) { console.error(e); } });
     }
-  });
+  }, d, S);
   onEnd(() => o?.disconnected?.());
 }

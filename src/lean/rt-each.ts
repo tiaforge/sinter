@@ -2,7 +2,7 @@
 import * as sys from './env.js';
 // The lean runtime's fan-out resources (sinter's for.ts): `<sn-resource for="a in accounts">` loads one request per
 // list item into one collection. Imported only by pages with one; the resource options carry it as `fan`.
-import { http, pick, sub, raw, keyOf, effect, untrack, loaders } from './rt.js';
+import { http, pick, sub, raw, keyOf, effect, untrack, loaders, deps, marks } from './rt.js';
 import { isAbort } from './net.js';
 
 /**
@@ -49,7 +49,7 @@ export function fan($, o, meta, k) {
       if (!quiet) meta.loading = --pending > 0;
     }
     // once per source that answered: `$result` is its items
-    if (ok && o.then) o.then(sub($, { $result: items }));
+    if (ok && o.then) { o.then(sub($, { $result: items })); marks(o.w, $); }
     if (s.answered) settled?.(ok);
   }
   effect(() => {
@@ -65,7 +65,8 @@ export function fan($, o, meta, k) {
       else if (!sources.size && meta.loadedAt == null && of) meta.loadedAt = new Date(sys.now());
       meta.loading = pending > 0;
     });
-  });
+    // (what its list and `when` read, and the list's own resource's state)
+  }, [...deps($, o), ...(each.of ? [k.at('$meta.' + each.of)] : [])], $);
   // a hint (an event's payload) that resolves to one source's URL reloads only that source; several reloads in one
   // task share one round of requests
   const refresh = (hint, quiet) => {

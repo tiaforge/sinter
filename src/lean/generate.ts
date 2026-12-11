@@ -88,6 +88,9 @@ export function urlKind(src) {
   return kind(e.body);
 }
 
+/** the binding kinds that are one updater each in a row */
+const VALUE = new Set(['text', 'attr', 'class', 'show', 'prop', 'style']);
+
 const RUNTIME_OK = new Set(['mount', 'parsed', 'rendered', '$hq', '$hv', '$k', '$origins', '$apis', '$tokens', '$lang', '$dates', 'date']);
 
 /** the page module `code` (parsed: `ast`) as a lean module; `lz`: its later module's key, or null for none */
@@ -156,8 +159,10 @@ export function generatePage(p, lz, paths) {
 
   /** one binding as the runtime's table has it: `[binder, argument...]`; `err` the state its actions report to */
   function binding(b, err) {
+    // its dependency paths and the paths it writes (node ids of the page's path table), `0` for none
+    const D = b.d?.length ? J(b.d) : '0', W = b.w?.length ? J(b.w) : '0';
     // an expression that reads its element (`$el`): the binder through `E`, which adds it to the scope
-    const w = (name, ...args) => `[${b.e ? R('E') + ', ' : ''}${R(name)}, ${args.join(', ')}]`;
+    const w = (name, ...args) => `[${b.e ? R('E') + ', ' : ''}${R(name)}, ${[D, ...args].join(', ')}]`;
     switch (b.k) {
       // (`n`: the text after the element, a run of text in a row: `<i>…</i>{x.t}`)
       case 'text': return b.n ? w('text', F(b.f), '1') : w('text', F(b.f));
@@ -177,7 +182,7 @@ export function generatePage(p, lz, paths) {
         // a text field's keystrokes: the state they write (`$s1.q`), for the resources that wait for a pause
         if (b.n == 'text') for (const m of fns[b.a].matchAll(/\$\.(\$s\d+\.[\w$]+)\s*=/g)) typedState.add(m[1]);
         if (b.ms) use.add('debounce');
-        return `[${R('model')}, ${J(b.n)}, ${F(b.f)}, ${F(b.a)}${b.p || b.ms ? ', ' + J(b.p ?? 0) : ''}${b.ms ? ', ' + b.ms : ''}]`;
+        return `[${R('model')}, ${D}, ${W}, ${J(b.n)}, ${F(b.f)}, ${F(b.a)}${b.p || b.ms ? ', ' + J(b.p ?? 0) : ''}${b.ms ? ', ' + b.ms : ''}]`;
       case 'on': {
         if (b.x != null) {
           const a = ir.actions[b.x], o = [`method: ${J(a.method)}`];
@@ -207,6 +212,7 @@ export function generatePage(p, lz, paths) {
             if (a.ap.nt) use.add('wtnest');
           }
           if (err) o.push(`err: ${J(err)}`);
+          if (a.w?.length) o.push(`w: ${J(a.w)}`);
           if (a.debounce != null) { o.push(`debounce: ${a.debounce}`); use.add('debounce'); }
           if (b.q != null) no('action with key filter');
           return `[${R('action')}, ${J(b.n)}, { ${o.join(', ')} }]`;
@@ -214,27 +220,31 @@ export function generatePage(p, lz, paths) {
         if (b.q != null) use.add('keys');
         if (b.ms) use.add('debounce');
         const extra = b.q != null || b.ms ? `, ${J(b.q ?? null)}, ${b.m ?? 0}${b.ms ? ', ' + b.ms : ''}` : '';
-        return `[${R('on')}, ${J(b.n)}, ${F(b.f)}${extra}]`;
+        return `[${R('on')}, ${W}, ${J(b.n)}, ${F(b.f)}${extra}]`;
       }
       case 'if': {
         const rest = `${b.x}${b.z != null ? ', ' + b.z : ''}`;
-        if (b.e) return `(el, S) => ${R('when')}(el, S, (S) => ${F(b.f)}(${R('sub')}(S, { $el: el })), ${rest})`;
-        return `[${R('when')}, ${F(b.f)}, ${rest}]`;
+        if (b.e) return `(el, S) => ${R('when')}(el, S, ${D}, (S) => ${F(b.f)}(${R('sub')}(S, { $el: el })), ${rest})`;
+        return `[${R('when')}, ${D}, ${F(b.f)}, ${rest}]`;
       }
       case 'for': {
         const t = ir.templates[b.x];
         const key = t.key != null ? F(t.key) : t.keyFields?.length ? J(t.keyFields) : '0';
-        const rest = trim([String(b.x), key, J(t.item), t.index ? J(t.index) : '0', t.ii ? J(t.ii) : '0']).join(', ');
-        if (b.e) return `(el, S) => ${R('list')}(el, S, (S) => ${F(b.f)}(${R('sub')}(S, { $el: el })), ${rest})`;
-        return `[${R('list')}, ${F(b.f)}, ${rest}]`;
+        // (`ri`: its rows read the loop index; `dv`: the list is computed, its rows render again at each evaluation)
+        // a simple template (value bindings and handlers only): its rows make no effects; the list runs their bindings,
+        // by these dependencies (one list per value binding, in order)
+        const sd = t.sm ? J(t.nodes.flatMap((nd) => nd.b.filter((b) => VALUE.has(b.k)).map((b) => b.d ?? []))) : '0';
+        const rest = trim([String(b.x), key, J(t.item), t.index ? J(t.index) : '0', t.ii ? J(t.ii) : '0', String((t.ri ? 1 : 0) | (t.dv ? 2 : 0)), sd]).join(', ');
+        if (b.e) return `(el, S) => ${R('list')}(el, S, ${D}, (S) => ${F(b.f)}(${R('sub')}(S, { $el: el })), ${rest})`;
+        return `[${R('list')}, ${D}, ${F(b.f)}, ${rest}]`;
       }
       case 'ch': {
         const rest = `${J(b.c)}, ${J(b.c.map((x) => ir.templates[x]?.item ?? 'item'))}`;
-        if (b.e) return `(el, S) => ${R('choose')}(el, S, (S) => ${F(b.f)}(${R('sub')}(S, { $el: el })), ${rest})`;
-        return `[${R('choose')}, ${F(b.f)}, ${rest}]`;
+        if (b.e) return `(el, S) => ${R('choose')}(el, S, ${D}, (S) => ${F(b.f)}(${R('sub')}(S, { $el: el })), ${rest})`;
+        return `[${R('choose')}, ${D}, ${F(b.f)}, ${rest}]`;
       }
       case 'cmp':
-        return w('component', F(b.f) + (err ? `, ${J(err)}` : ''));
+        return w('component', F(b.f) + (err || b.w?.length ? `, ${J(err ?? 0)}` : '') + (b.w?.length ? `, ${W}` : ''));
       case 'imp':
         return w('imp', F(b.f));
       default:
@@ -301,6 +311,9 @@ export function generatePage(p, lz, paths) {
     if (r.u != null) put('url', F(r.u));
     else if (!r.call) no('resource without compiled src');
     if (r.when != null) put('when', F(r.when));
+    // what its request depends on, what its `then` writes
+    if (r.deps?.length) put('deps', J(r.deps));
+    if (r.w?.length) put('w', J(r.w));
     if (r.call) put('call', `{ args: ${F(r.call.args)}, run: ${F(r.call.run)} }`);
     if (r.select) put('select', J(r.select));
     if (r.then != null) put('then', F(r.then));
@@ -348,7 +361,7 @@ export function generatePage(p, lz, paths) {
   if (rootNodes.length) lines.push(`${R('roots')}($, [\n    ${rootNodes.join(',\n    ')},\n  ]${needs.some((n) => n.length) ? ', ' + J(needs) : ''});`);
   // streams
   for (const sy of ir.syncs ?? []) {
-    const evs = sy.events.map((e) => `{ ${[`name: ${J(e.name)}`, e.resource ? `resource: ${J(e.resource)}, op: ${J(e.op)}` : '', ...['value', 'when', 'then'].filter((k) => e[k] != null).map((k) => `${k}: ${F(e[k])}`)].filter(Boolean).join(', ')} }`);
+    const evs = sy.events.map((e) => `{ ${[`name: ${J(e.name)}`, e.resource ? `resource: ${J(e.resource)}, op: ${J(e.op)}` : '', ...['value', 'when', 'then'].filter((k) => e[k] != null).map((k) => `${k}: ${F(e[k])}`), e.w?.length ? `w: ${J(e.w)}` : ''].filter(Boolean).join(', ')} }`);
     lines.push(`${M('rt-sse.js', 'sync')}($, ${F(sy.u)}, [${evs.join(', ')}]${sy.heartbeat ? ', ' + sy.heartbeat : ''});`);
     // (`scope`: a root node's, which adds its state; every root's state is on `$` too, `$.$s<sid>`)
   }
@@ -377,7 +390,9 @@ export function generatePage(p, lz, paths) {
   if (feats.has('transition') && !guarded) lines.unshift(`${M('rt-morph.js', 'morph')}();`);
   const navs = [['query-links', 'rt-ql.js', 'ql'], ['navigate', 'rt-nav.js', 'nav'], ['transition', 'rt-vt.js', 'vt']].filter(([f]) => feats.has(f) && (f == 'navigate' || guarded));
   if (navs.length || (p.swap && guarded)) lines.unshift(`${M('rt-app.js', 'install')}(${J({ urlReads: ir.urlReads, path: ir.path })}, ${[...navs.map(([, f, n]) => M(f, n)), ...(p.swap && guarded ? [`sn$swap(${p.swap})`] : [])].join(', ')});`);
-  const pageLine = `const $ = page(${J(ir.path ?? [])}, ${J(ir.urlArrays ?? [])}, ${fnObj}${hist || lzy ? ', ' + (hist || 'null') : ''}${lzy ? ', ' + lzy : ''});`;
+  // the path table the runtime spreads marks by (its names left out), and each template's item name (a marked row's)
+  const { n: _names, ...ps } = ir.ps ?? { p: [], r: [], x: {} };
+  const pageLine = `const $ = page(${J(ps)}, ${J(ir.templates.map((t) => t.item ?? 0))}, ${J(ir.path ?? [])}, ${J(ir.urlArrays ?? [])}, ${fnObj}${hist || lzy ? ', ' + (hist || 'null') : ''}${lzy ? ', ' + lzy : ''});`;
   const names = [...rt].sort();
   const body = [
     `const DEFS = [\n${defs.join('\n')}\n];`,
