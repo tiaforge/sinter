@@ -15,7 +15,7 @@ export interface Paths { rt: string; opt: (file: string) => string }
 /** a page module's parts, read from its code (`ast`: the bundler's parse of it) */
 export function parts(code, ast) {
   const imports = [], runtimeNames = new Set(), other = [], dropped = [], features = [], declared = [];
-  let ir, fns, kept = '[]';
+  let ir, fns, kept = '[]', swap = null;
   for (const st of ast.body) {
     const src = code.slice(st.start, st.end);
     if (st.type == 'ImportDeclaration') {
@@ -29,8 +29,12 @@ export function parts(code, ast) {
         else dropped.push(from);
       } else if (from === PKG || from.startsWith(PKG + '/')) {
         imports.push(src); // another entry of the package: kept as it is
-      } else if (from == '/@sinter/swap.js' || from == '/@sinter/prefetch.js') {
-        // platform navigation: no swap, no data prefetch
+      } else if (/^\/@sinter\/swap(-[\w-]+)?\.js$/.test(from)) {
+        // swaps on: sinter's swap stub with the build's list of pages, installed on this runtime (rt-app.js)
+        imports.push(src);
+        swap = st.specifiers[0]?.local.name ?? null;
+      } else if (from == '/@sinter/prefetch.js') {
+        // no data prefetch
       } else imports.push(src);
     } else if (st.type == 'VariableDeclaration' && st.declarations[0].id.name == 'ir') {
       const init = st.declarations[0].init;
@@ -50,7 +54,7 @@ export function parts(code, ast) {
       else if ((st.type == 'FunctionDeclaration' || st.type == 'ClassDeclaration') && st.id) declared.push(st.id.name);
     }
   }
-  return { imports, runtimeNames, other, ir, fns, dropped, features, kept, declared };
+  return { imports, runtimeNames, other, ir, fns, dropped, features, kept, declared, swap };
 }
 
 /** sinter's feature modules this runtime does itself (`select` is a speed-up it has no need of); any other is reported */
@@ -359,19 +363,20 @@ export function generatePage(p, lz, paths) {
   const lzy = ir.lm?.length ? `${R('lazy')}([${ir.lm.map((i) => F(i)).join(', ')}])` : '';
   // sinter's modules that decide on navigations, installed unchanged (rt-app.js)
   // same-page links: this runtime's own (rt-qlink.js), or sinter's where `sn-navigate` guards must be asked (its chain)
-  const guarded = feats.has('navigate');
+  // (a page that swaps: sinter's chain decides on its navigations, its same-page links and morphs are sinter's too)
+  const guarded = feats.has('navigate') || !!p.swap;
   if (feats.has('query-links') && !guarded) lines.unshift(`${M('rt-qlink.js', 'qlinks')}(${J(ir.urlReads ?? [])});`);
   // `data-sn-transition`: this runtime's morph (rt-morph.js), or sinter's where the chain decides on navigations
   if (feats.has('transition') && !guarded) lines.unshift(`${M('rt-morph.js', 'morph')}();`);
   const navs = [['query-links', 'rt-ql.js', 'ql'], ['navigate', 'rt-nav.js', 'nav'], ['transition', 'rt-vt.js', 'vt']].filter(([f]) => feats.has(f) && (f == 'navigate' || guarded));
-  if (navs.length) lines.unshift(`${M('rt-app.js', 'install')}(${J({ urlReads: ir.urlReads, path: ir.path })}, ${navs.map(([, f, n]) => M(f, n)).join(', ')});`);
+  if (navs.length || p.swap) lines.unshift(`${M('rt-app.js', 'install')}(${J({ urlReads: ir.urlReads, path: ir.path })}, ${[...navs.map(([, f, n]) => M(f, n)), ...(p.swap ? [p.swap] : [])].join(', ')});`);
   const pageLine = `const $ = page(${J(ir.path ?? [])}, ${J(ir.urlArrays ?? [])}, ${fnObj}${hist || lzy ? ', ' + (hist || 'null') : ''}${lzy ? ', ' + lzy : ''});`;
   const names = [...rt].sort();
   const body = [
     `const DEFS = [\n${defs.join('\n')}\n];`,
     `const TS = [\n${tpl.join('\n')}\n];`,
     // the page mounts at `boot`: at once on a load, or when a swap brings it in (sinter's own contract, swap-run.ts)
-    `boot(DEFS, TS, () => {\n${[pageLine, ...lines].map((l) => '  ' + l).join('\n')}\n});`,
+    `boot(DEFS, TS, () => {\n${[pageLine, ...lines].map((l) => '  ' + l).join('\n')}\n}${p.swap ? ', ' + (p.kept ?? '[]') : ''});`,
   ].join('\n');
   const lateBody = split ? `  t: {\n${lateTpl.join('\n')}\n  },\n  r: [\n  ${lateRoots.join(',\n  ')},\n  ],` : '';
   const runtimeImports = [...runtimeNames].filter((n) => RUNTIME_OK.has(n) && (n.startsWith('$') || n == 'date'));
@@ -433,6 +438,7 @@ export function generatePage(p, lz, paths) {
     pgkey: rs.some((r) => r.paginate && r.paginate.mode !== 'numbered'), pgappend: rs.some((r) => r.paginate?.mode === 'append'),
     // `$url` writes by the page's own expressions (`$u`, a list parameter's `$l`), not only by a pager
     uw: fns.some((f) => /\$u\(/.test(f)), ul: fns.some((f) => /\$l\(/.test(f)),
+    swap: !!p.swap,
     acall: use.has('acall'), confirm: use.has('confirm'), aretry: use.has('aretry'), ablock: use.has('ablock'), alatest: use.has('alatest'),
     wtpatch: use.has('wtpatch'), wtpost: use.has('wtpost') && rs.some((r) => r.key), wtdel: use.has('wtdel'), wtrs: use.has('wtrs'), wtnest: use.has('wtnest') };
   // a model's input type: text-like ones need none of the checkbox, select and number paths (an unknown one needs them all)

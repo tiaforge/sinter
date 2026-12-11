@@ -99,7 +99,7 @@ export default function lean(options = {}) {
           await b.close();
           const name = 'sn-rt-c-' + crypto.createHash('sha256').update(output[0].code).digest('base64url').slice(0, 8) + '.js';
           fs.writeFileSync(path.join(dir, 'assets', name), output[0].code);
-          sharedTag = `<script src="/assets/${name}"></script>`;
+          sharedTag = `<script src="/assets/${name}" data-sn-rt></script>`;
         }
         for (const f of Object.keys(bundle).filter((f) => f.endsWith('.html'))) {
           const file = path.join(dir, f);
@@ -122,7 +122,7 @@ export default function lean(options = {}) {
           const name = path.basename(entry).replace(/-[\w-]{8}\.js$/, '') + '-c-' + crypto.createHash('sha256').update(code).digest('base64url').slice(0, 8) + '.js';
           fs.writeFileSync(path.join(dir, 'assets', name), code);
           if (output[0].map) fs.writeFileSync(path.join(dir, 'assets', name + '.map'), JSON.stringify(output[0].map));
-          const tag = sharedTag + `<script src="${src.replace(/[^/]+$/, name)}"${options.head == 'async' ? ' async' : ''}></script>`;
+          const tag = sharedTag + `<script src="${src.replace(/[^/]+$/, name)}"${options.head == 'async' ? ' async' : ''}${sharedTag ? ' data-sn-page' : ''}></script>`;
           html = html.replace(m[0], '').replace(/<link rel="modulepreload"[^>]*>\s*/g, '')
           // sinter's own head scripts (the view-transition hold of the swap): the page's script renders, nothing to hold
           html = html.replace(/<script src="[^"]*-head-[\w-]{8}\.js"><\/script>\s*/g, '');
@@ -143,7 +143,11 @@ export default function lean(options = {}) {
 
 /** the package's modules the shared runtime holds: 'all' of them, else the core (its imports come along) */
 const DIST = path.dirname(path.dirname(RT));
-const inShared = (id, mode) => id.startsWith(DIST + path.sep) && (mode == 'all' || /[\\/]lean[\\/](rt|env|net|net-token)\.js$/.test(id));
+// (with the core: sinter's navigation modules, which a page with swaps or `sn-navigate` guards runs, and which stay
+// across a swap; the build has them only where a page uses them)
+const inShared = (id, mode) => id.startsWith(DIST + path.sep) && (mode == 'all'
+  || /[\\/]lean[\\/](rt|env|net|net-token|rt-app|rt-nav|rt-ql|rt-vt)\.js$/.test(id)
+  || /[\\/]dist[\\/](swap|swap-run|links|transition|vt-types|query-links|navigate)\.js$/.test(id));
 
 /** per page (`index.html`): the runtime flags it turns off */
 const FLAGS = new Map();

@@ -340,6 +340,22 @@ function keepAt(o: Element, n: Element) {
   n.remove();
 }
 
+/**
+ * A lean page's classic script, run: it registers its mount (src/lean rt.ts `boot`). The app's modules in it run
+ * again (each page's script carries its own copy): a custom element its first run defined is not defined twice
+ */
+function classic(src: string, nonce?: string): Promise<void> {
+  const CE = customElements, define = CE.define;
+  CE.define = function (this: CustomElementRegistry, n: string, ...a: unknown[]) { if (!CE.get(n)) (define as (...x: unknown[]) => void).call(CE, n, ...a); } as typeof define;
+  return new Promise<void>((ok, bad) => {
+    const x = Object.assign(document.createElement('script'), { src }, nonce ? { nonce } : {});
+    const end = (f: () => void) => () => { CE.define = define; x.remove(); f(); };
+    x.onload = end(ok);
+    x.onerror = end(() => bad(Error(`sinter: ${src} did not load`)));
+    document.head.append(x);
+  });
+}
+
 /** fetch, plan, prepare (§5): the commit, which needs no network, or false (a load instead) or null (aborted) */
 export async function prepare(s: SwapState, i: Intent, signal?: AbortSignal): Promise<Prepared> {
   const url = new URL(i.to);
@@ -407,11 +423,19 @@ export async function prepare(s: SwapState, i: Intent, signal?: AbortSignal): Pr
       const u = new URL(l.getAttribute('href')!, final);
       if (u.origin == location.origin) document.head.append(pre[pre.length] = Object.assign(document.createElement('link'), { rel: 'modulepreload', href: u.href }, nonce ? { nonce } : {}));
     }
-    await Promise.all(urls.map((u) => import(/* @vite-ignore */ u)));
+    // the lean back end's pages (src/lean): classic scripts, the shared runtime (`data-sn-rt`) and the page's own
+    // (`data-sn-page`). The runtime must be the one the page shown runs (another build's: a load); the page's script
+    // runs, and while this swaps it registers its mount instead of mounting
+    const own = [...doc.querySelectorAll<HTMLScriptElement>('script[data-sn-page][src]')].filter(trusted).map((x) => new URL(x.getAttribute('src')!, final).href);
+    if (own.length) {
+      const rt = doc.querySelector('script[data-sn-rt][src]'), have = document.querySelector<HTMLScriptElement>('script[data-sn-rt][src]');
+      if (!rt || !have || new URL(rt.getAttribute('src')!, final).href != have.src) return no();
+    }
+    await Promise.all([...urls.map((u) => import(/* @vite-ignore */ u)), ...own.map((u) => classic(u, nonce))]);
     const pages = (globalThis as unknown as Record<symbol, Record<string, PageModule> | undefined>)[PAGES] ?? {};
     // a page with no module script ships no JavaScript (a page of constants): swapped in with nothing to mount, so
     // it is requested once; links from it are page loads
-    page = urls.length ? urls.map((u) => pages[u]).find(Boolean) : { kept: [] };
+    page = urls.length || own.length ? [...urls, ...own].map((u) => pages[u]).find(Boolean) : { kept: [] };
   } catch { return no(); }
   // (the preloads go once the page module has loaded: what it needs of them it has; the head is left as it was)
   finally { g[SWAPPING]--; for (const l of pre) l.remove(); }

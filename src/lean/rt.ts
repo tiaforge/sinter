@@ -29,7 +29,10 @@ function flush() {
   }
   queued = false;
   // what the swap waits on (a view transition's morph, swap-run.ts): after each flush
+  if (!globalThis.__snNo_swap) for (const f of AF.slice()) f();
 }
+/** what runs after each flush (swap-run.ts's `app.afterFlush`) */
+const AF = [];
 
 function node(fn) {
   const n = { id: ids++, fn, deps: [], kids: [], ends: [], dead: false, d: globalThis.__snNo_dialog ? null : DL ?? owner?.d };
@@ -665,6 +668,8 @@ let DEFS_ALL = [];
 export const STATE = Symbol('sinter.state');
 /** what an island reads of the page (`instance(document).resource(name)`): its state and data */
 export const instance = () => ({
+  // (sinter's swap, swap-run.ts: the page shown, which it destroys; no early rows to hand over)
+  ...(!globalThis.__snNo_swap && { rbs: [], destroy: unmount }),
   resource(name) {
     const $ = PAGE;
     if (!$ || !(name in $.$meta)) throw Error(`no resource ${name}`);
@@ -1335,10 +1340,42 @@ export const listen = (t, type, f, o) => { t.addEventListener(type, f, o); onEnd
  * `features` (the swap) install on its app adapter. What the previous page left in this module goes first
  */
 /** mounts the page: `run` creates its scope, resources and bindings (roots bind as the parser passes them) */
-export function boot(all, ts, run) {
-  DEFS_ALL = all;
-  TS = ts;
-  return (ROOT = scope(run, null));
+export function boot(all, ts, run, kept) {
+  const mount = () => {
+    DEFS_ALL = all;
+    TS = ts;
+    ROOT = scope(run, null);
+    // what sinter's swap reads of the page it mounted (swap-run.ts): its resources, the flushes, the environment
+    if (globalThis.__snNo_swap) return;
+    return { root: document, env: sys.appEnv(), afterFlush: AF, ir: { resources: all }, resource: (n) => ({ get meta() { return PAGE.$meta[n]; } }) };
+  };
+  // a swap loading this page's script (swap-run.ts): the page registers, and mounts when the swap commits
+  const g = globalThis;
+  if (!globalThis.__snNo_swap && g[Symbol.for('sinter.swapping')]) {
+    (g[Symbol.for('sinter.pages')] ??= {})[document.currentScript?.src] = { boot: mount, kept: kept ?? [] };
+    return;
+  }
+  return mount();
+}
+
+/**
+ * the page shown goes (a swap brings in the next): its bindings, listeners, timers and loads end; what it left in
+ * this module goes too. The DOM it rendered goes with its bindings; the swap replaces the rest
+ */
+function unmount() {
+  if (ROOT) dispose(ROOT);
+  ROOT = null;
+  clear();
+}
+/** what a page left in this module (its definitions, hooks, listeners), before the next one mounts */
+function clear() {
+  queue.clear(); queued = false; observer = owner = null;
+  tpls.length = 0; TS = []; found = null; DEFS_ALL = []; PAGE = null; FNS = {};
+  for (const o of [X, loaders, defs]) for (const k of Object.keys(o)) delete o[k];
+  hears.clear(); streams.clear(); waiting.clear(); sharing.clear(); closing.clear(); held.clear(); DL = null; guards.length = 0;
+  for (const t of types) document.removeEventListener(t, dispatch, true);
+  types.clear(); HS = new WeakMap(); MAC = null; AF.length = 0;
+  EV = OUT = schemes = HIDE = null; SYNTH = SOFT = false;
 }
 
 // ---- the testing module's hooks (src/testing): none of it in a built page (`__snNo_env`)
@@ -1365,13 +1402,8 @@ export const $test = globalThis.__snNo_env ? null : {
   /** what a page left in this module: gone before the next one mounts */
   reset() {
     $test.destroy();
-    queue.clear(); queued = false; observer = owner = null; BUSY = 0;
-    tpls.length = 0; TS = []; found = null; DEFS_ALL = []; PAGE = null; FNS = {};
-    for (const o of [X, loaders, defs]) for (const k of Object.keys(o)) delete o[k];
-    hears.clear(); streams.clear(); waiting.clear(); sharing.clear(); closing.clear(); held.clear(); DL = null; guards.length = 0;
-    for (const t of types) document.removeEventListener(t, dispatch, true);
-    types.clear(); HS = new WeakMap(); MAC = null;
-    EV = OUT = schemes = HIDE = null; SYNTH = SOFT = false;
+    clear();
+    BUSY = 0;
     resetNet();
   },
 };
