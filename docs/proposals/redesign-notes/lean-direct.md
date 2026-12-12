@@ -287,11 +287,11 @@ Done since gate 0 besides: the runtime is shared and cached between pages (`lean
 dynamically is a classic script of its own (RealWorld's article never loads its Markdown parser with `compute`),
 the swap's code loads on the first swap, and server events render with the next frame (a burst renders once).
 
-Open before gate 2:
+Open at the end of gate 1:
 
-- **Data prefetch on hover.** Lean navigates as the platform does; sinter's prefetch of a link's data (10 tests)
-  is not in it. Speculation rules prerender the page, which covers it in Chromium; whether to port it for the rest
-  is a decision, not a gap.
+- **Data prefetch on hover: left out** (decided 2026-12-12). Lean navigates as the platform does; the speculation
+  rules sinter emits prerender the next page in Chromium, and other browsers load it on the click. Its 10 tests stay
+  skipped as `platform`.
 - **Dev warnings** (34 tests): lean has no dev module. Gate 2 ports them before the interpreter goes. The write
   check (warning 36, a change no mark reaches) needs a new mechanism there, since nothing is tracked at run time.
 

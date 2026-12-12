@@ -801,7 +801,11 @@ import { config as appConfig } from '../runtime/config.js';
 import { loadError } from '../lazy.js';
 import { keyMatch, isMac } from '../keys.js';
 export { configure, $apis, $origins, SinterError, clearStored };
-export { $lang, $dates, date } from '../runtime/helpers.js';
+export { $lang, $dates, date, relative, number, bytes } from '../runtime/helpers.js';
+// (the package's own middleware and sign-in helpers, as they are: what an app's config module imports)
+export { header, onUnauthorized, loginRedirect, takeReturnUrl } from '../runtime/config.js';
+/** the name of the API a URL belongs to (sinter's `apiOf`), by this page's APIs */
+export const apiOf = (url) => apiFor(url)?.n ?? null;
 export { styleAllowed } from '../runtime/safe.js';
 // what the expression functions call: sinter's own
 export { $hv, $hq } from '../runtime/url.js';
