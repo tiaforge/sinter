@@ -570,8 +570,13 @@ of it is about 50 ms. What it holds, gzip shared by source (bench/bytes, LEAN_MA
 
 Compose, the account dialogs and calendar's dialogs, 23.7 KB, are closed `<dialog>`s at load; with the reader, 33 KB
 is code for what the first render does not show (about 120–165 ms). They are in the page's script because their
-elements are in the page outside any `data-sn-if`, so sinter cannot tell they are not needed yet. Separately, the
-app asks for mailboxes twice at once and repeats its first nine requests after the first render.
+elements are in the page outside any `data-sn-if`, so sinter cannot tell they are not needed yet.
+
+Measured: a copy of Caley with those five components reduced to their declarations, their dialogs' ids and their
+slot (an upper bound) takes mail's page script from 79.2 to 61.0 KB and its text from 1,629 to 1,507 ms (7 runs,
+medians, the same conditions). The two mailboxes requests are one per account (`for="a in accounts"`), not a
+duplicate. The second wave is sinter's: when the stream opens, what it feeds and had loaded before loads again (it may
+have missed events meanwhile, rt-sse.ts), after the first render.
 
 ## 9. How this was measured
 
