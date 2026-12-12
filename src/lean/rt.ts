@@ -87,7 +87,8 @@ function run(e) {
   owner = e;
   INSIDE = e.in;
   e.in = 0;
-  try { e.fn(); } catch (err) { console.error(err); } finally { owner = pw; INSIDE = pi; }
+  // (a throw: nothing shown, as sinter's; a dev build's bindings warn 6, other effects to the console)
+  try { e.fn(); } catch (err) { if (!globalThis.__snNo_dev && DEV) console.error(err); } finally { owner = pw; INSIDE = pi; }
 }
 
 export function dispose(n) {
@@ -342,7 +343,8 @@ export const imp = (el, S, d, f) => effect(() => f(S), d, S);
 export const E = (el, S, b, ...a) => b(el, sub(S, { $el: el }), ...a);
 /** a head template's content */
 export const T = (id, h) => (tpls[id] ??= !globalThis.__snNo_syn && h ? frag(h) : document.getElementById('sn-t-' + id).content);
-const frag = (h) => { const t = document.createElement('template'); t.innerHTML = h; return t.content; };
+// (built, not parsed: no innerHTML under Trusted Types; the generator's two shapes, a space or an empty range)
+const frag = (h) => { const f = document.createDocumentFragment(); h == ' ' ? f.append(' ') : f.append(new Comment('sn'), new Comment('/sn')); return f; };
 
 // ---- bindings
 

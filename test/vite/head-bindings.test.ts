@@ -1,8 +1,8 @@
 // @vitest-environment node
 // Bindings in the head (docs/proposals/layouts.md, Head bindings): `<title>` text and a
-// `<meta name|property>`'s `content`, and `data-sn-if` templates over head elements. What the early
-// script knows (helpers; with embedded data, `$url` and the data) renders as the head is parsed,
-// without the page module; other data when it arrives.
+// `<meta name|property>`'s `content`, and `data-sn-if` templates over head elements. The page's
+// script, in the head, renders what needs no request (helpers, embedded data, `$url`) before the
+// body is parsed; other data when it arrives.
 import { createServer as http, type Server } from 'node:http';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -40,7 +40,7 @@ beforeAll(async () => {
 </body>
 </html>
 `);
-  // no embedded data, no early request: the early script renders the URL on its own
+  // no embedded data, no request: the URL alone
   writeFileSync(join(root, 'plain.html'), `<!doctype html>
 <html lang="en" data-sn-path="/tag/:tag">
 <head><meta charset="utf-8"><title data-sn-text="'Tag ' + $url.tag + ($url.q ? ' ' + $url.q : '')">Tags</title></head>
@@ -49,28 +49,27 @@ beforeAll(async () => {
 `);
   await build({ root, logLevel: 'silent', resolve: { alias }, plugins: [sinter()], build: { outDir: out, emptyOutDir: true, minify: false, rollupOptions: { input: { index: join(root, 'index.html'), plain: join(root, 'plain.html') } } } });
 }, 60_000);
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+afterAll(() => { if (!process.env.KEEP) rmSync(dir, { recursive: true, force: true }); else console.log(dir); });
 
 test('the build: bindings on <title> and <meta content>, the literal content kept for scrapers', () => {
   const html = readFileSync(join(out, 'index.html'), 'utf8');
   expect(html).toMatch(/<title data-sn="\d+">Blog<\/title>/);
   expect(html).toMatch(/<meta name="description" content="Notes" data-sn="\d+">/);
   expect(html).toMatch(/<meta property="og:title" content="Blog" data-sn="\d+">/);
-  expect(html).toMatch(/<script src="\/assets\/index-head-[\w-]+\.js"><\/script>/);
+  // the runtime and the page's script, last in the head
+  expect(html).toMatch(/<script src="\/assets\/sn-rt-c-[\w-]{8}\.js" data-sn-rt><\/script><script src="\/assets\/index-c-[\w-]{8}\.js" data-sn-page><\/script>(<style>[^<]*<\/style>)?<\/head>/);
   // the page's embedded data: no preload of it
   expect(html).not.toContain('href="/api/post"');
 });
 
-test('in every engine: the early script renders the head (helpers, embedded data, $url) without the page module; other data when it arrives', async () => {
-  const html = readFileSync(join(out, 'index.html'), 'utf8');
-  const page = /src="(\/assets\/index-[\w-]+\.js)" async/.exec(html)![1]!;
-  const plainHtml = readFileSync(join(out, 'plain.html'), 'utf8');
-  const plainPage = /src="(\/assets\/plain-[\w-]+\.js)" async/.exec(plainHtml)![1]!;
+test('in every engine: the page script renders the head (helpers, embedded data, $url) with no request; other data when it arrives', async () => {
   let block = false;
   const site = http((req, res) => {
     const path = (req.url ?? '/').split('?')[0]!;
-    if (path === '/api/other') { res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify({ other: { text: 'From the API' } })); }
-    if (block && (path === page || path === plainPage)) { res.statusCode = 404; return res.end(); }
+    if (path === '/api/other') {
+      if (block) { res.statusCode = 404; return res.end(); }
+      res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify({ other: { text: 'From the API' } }));
+    }
     try {
       const body = readFileSync(join(out, path === '/' ? 'index.html' : path.startsWith('/tag/') ? 'plain.html' : path));
       res.setHeader('Content-Type', path.endsWith('.js') ? 'text/javascript' : 'text/html');
@@ -84,7 +83,7 @@ test('in every engine: the early script renders the head (helpers, embedded data
       try {
         const tab = await browser.newPage();
         const meta = (sel: string) => tab.$eval(sel, (m) => m.getAttribute('content')).catch(() => null);
-        // without the page module: the early script alone renders what needs no request
+        // without the API: what needs no request
         block = true;
         await tab.goto(`http://127.0.0.1:${port}/?q=now`, { waitUntil: 'load' });
         expect(await tab.title(), engine.name).toBe('Docs · Blog');
@@ -93,7 +92,7 @@ test('in every engine: the early script renders the head (helpers, embedded data
         expect(await meta('meta[property="og:title"]'), engine.name).toBe('Embedded now');
         expect(await meta('meta[property="og:description"]'), engine.name).toBe('Blog');
         expect(await tab.$$eval('head title', (x) => x.length)).toBe(1);
-        // the URL, on a page with no embedded data and no early request
+        // the URL, on a page with no embedded data and no request
         await tab.goto(`http://127.0.0.1:${port}/tag/css?q=grid`, { waitUntil: 'load' });
         expect(await tab.title(), engine.name).toBe('Tag css grid');
         expect(await tab.textContent('#here'), engine.name).toBe('css');

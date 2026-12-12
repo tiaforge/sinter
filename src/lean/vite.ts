@@ -180,7 +180,7 @@ export default function lean(options = {}) {
           const { output } = await b.generate({ format: 'iife', ...(pg && { name: pg }), codeSplitting: false, minify: !process.env.LEAN_NOMIN, sourcemap: !!process.env.LEAN_MAP, ...(shared && { globals: () => '__snrt' }) });
           await b.close();
           // web fonts after `load` (fonts.afterLoad: the build moved the page's swap faces to `<noscript data-sn-fonts>`)
-          const code = hint + (html.includes('data-sn-fonts') ? FONTS : '') + (lazy.used(output[0].code) ? LOADER : '') + output[0].code;
+          const code = hint + VT + (html.includes('data-sn-fonts') ? FONTS : '') + (lazy.used(output[0].code) ? LOADER : '') + output[0].code;
           const name = path.basename(entry).replace(/-[\w-]{8}\.js$/, '') + '-c-' + crypto.createHash('sha256').update(code).digest('base64url').slice(0, 8) + '.js';
           fs.writeFileSync(path.join(dir, 'assets', name), code);
           if (output[0].map) fs.writeFileSync(path.join(dir, 'assets', name + '.map'), JSON.stringify(output[0].map));
@@ -188,7 +188,9 @@ export default function lean(options = {}) {
           // before the page's script, which makes its states with them before the parser reaches the body
           const ids = new Set([...code.matchAll(/\$d\((\d+)\)/g)].map((x) => x[1]));
           let data = '';
-          if (ids.size) html = html.replace(/<script type="application\/json" data-sn="(\d+)">[\s\S]*?<\/script>/g, (t, id) => (ids.has(id) ? ((data += t), '') : t));
+          // (and the head's, the data a server fills and computed values: there before the page's script reads them)
+          const headEnd = html.indexOf('</head>');
+          html = html.replace(/<script type="application\/json" data-sn="(\d+)">[\s\S]*?<\/script>/g, (t, id, at) => (ids.has(id) || at < headEnd ? ((data += t), '') : t));
           // (the scripts are in `assets/` itself, a page in a folder's as well: `src` up to it)
           const at0 = src.replace(/^((?:.*?\/)?assets\/).*$/, '$1'), to = at0 == src ? src.replace(/[^/]+$/, '') : at0;
           const tag = data + (sharedTag && `<script src="${to + sharedTag}" data-sn-rt></script>`) + `<script src="${to + name}"${options.head == 'async' ? ' async' : ''}${sharedTag ? ' data-sn-page' : ''}></script>`;
@@ -208,7 +210,6 @@ export default function lean(options = {}) {
           // (not one in a `<noscript>`: the fonts' stylesheet for a visitor without scripts)
           const at = options.head == 'async' ? -1 : html.replace(/<noscript\b[\s\S]*?<\/noscript>/gi, (m) => ' '.repeat(m.length)).search(/<link rel="stylesheet"/);
           html = at >= 0 && at < html.indexOf('</head>') ? html.slice(0, at) + tag + html.slice(at) : html.replace('</head>', tag + '</head>');
-          if (options.viewTransitions !== false) html = html.replace('</head>', '<style>@view-transition{navigation:auto}</style></head>');
           fs.writeFileSync(file, html);
           used.add(entry);
         }
@@ -224,6 +225,8 @@ export default function lean(options = {}) {
  * next to the script that defined the loader (the first page script)
  * (under a nonce policy, with the document's nonce)
  */
+/** cross-document view transitions between the site's pages: a constructed sheet (a `style-src` policy allows it, an inline `<style>` not) */
+const VT = "try{var __snVt=new CSSStyleSheet;__snVt.replaceSync('@view-transition{navigation:auto}');document.adoptedStyleSheets=[...document.adoptedStyleSheets,__snVt]}catch(e){}\n";
 const LOADER = "globalThis.__snLd||(globalThis.__snLdB=document.currentScript.src);var __snLd=globalThis.__snLd??=function(x){var c=__snLd.c??={},b=globalThis.__snLdB;return c[x[0]]??=Promise.all(x[2].map(__snLd)).then(function(){return new Promise(function(ok,no){var s=document.createElement('script'),n=document.querySelector('meta[name=csp-nonce]');s.src=new URL(x[0],b);if(n)s.nonce=n.content;s.onload=function(){ok(globalThis[x[1]])};s.onerror=function(){delete c[x[0]];no(Object.assign(Error('sinter: '+x[0]+' did not load'),{url:s.src}))};document.head.append(s)})})};\n";
 
 /**

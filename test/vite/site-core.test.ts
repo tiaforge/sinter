@@ -15,7 +15,7 @@ import { chromium } from '../browser.js';
 const src = resolve(__dirname, '../../src');
 const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
 const root = mkdtempSync(join(tmpdir(), 'sinter-site-core-'));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+afterAll(() => { if (!process.env.KEEP) rmSync(root, { recursive: true, force: true }); else console.log(root); });
 const put = (f: string, s: string) => { mkdirSync(join(root, f, '..'), { recursive: true }); writeFileSync(join(root, f), s); };
 
 const parts = (html: string) => compile(`<html><body>${html}</body></html>`, {
@@ -76,13 +76,13 @@ describe("a site's core", () => {
 
   test('the parts no page uses are compiled away, those one page uses are kept', () => {
     const a = js(trimmed), b = js(full);
-    // dialogs (waits()), actions (aria-busy while sent), props (customElements.whenDefined): with the page that uses them only
-    for (const mark of ['dialog:not([open])', 'aria-busy', 'whenDefined']) {
+    // dialogs (a binding's dialog), actions (aria-busy while sent), props (customElements.whenDefined): with the page that uses them only
+    for (const mark of ['closest(`dialog`)', 'aria-busy', 'whenDefined']) {
       expect(b, mark).toContain(mark);
       expect(a, mark).not.toContain(mark);
     }
-    // the list's early rows and the event delegation: kept
-    expect(a).toContain('sinter.early.rows');
+    // the resource's request: kept
+    expect(a).toContain('fetch(');
     expect(a.length).toBeLessThan(b.length);
   });
 

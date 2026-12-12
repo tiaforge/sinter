@@ -1,7 +1,7 @@
 // @vitest-environment node
-// Web fonts after `load` (docs/first-paint.md#fonts-after-the-load): in a build, a page with an early file loads its
+// Web fonts after `load` (docs/first-paint.md#fonts-after-the-load): in a build, a page with a script loads its
 // bundled stylesheets' `font-display: swap` faces from a stylesheet of their own, linked in `<noscript data-sn-fonts>`,
-// which its early file adds after the window's `load`. Faces that hold text for the font, faces `fonts.preload` names
+// which its script adds after the window's `load`. Faces that hold text for the font, faces `fonts.preload` names
 // and faces in a conditional rule stay; a page with no script links the same stylesheet and the faces' file as is.
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -65,7 +65,7 @@ const REAL_CSS = [
   "h1 { font: 700 2rem/1.2 'Text Sans', sans-serif; } .i { font-family: 'App Icons'; } :root { --ui: Text Sans, sans-serif; }",
 ].join('\n');
 
-/** pages: an early one (a text from the URL, rendered by its early file) and, with `staticPage`, one with nothing to run, both linking app.css */
+/** pages: one with a script (a text from the URL, rendered by it) and, with `staticPage`, one with nothing to run, both linking app.css */
 async function site(opts: { real?: boolean; preload?: Parameters<typeof sinter>[0] extends infer O ? O extends { fonts?: infer F } ? F extends { preload?: infer P } ? P : never : never : never; staticPage?: boolean; base?: string; body?: string } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'sinter-fonts-defer-'));
   dirs.push(root);
@@ -95,10 +95,10 @@ async function site(opts: { real?: boolean; preload?: Parameters<typeof sinter>[
 const linksOf = (html: string) => ({
   sheets: [...html.replace(/<noscript[\s\S]*?<\/noscript>/g, '').matchAll(/<link rel="stylesheet"[^>]*href="[^"]*?(assets\/[^"]+\.css)"/g)].map((m) => m[1]!),
   fonts: /<noscript data-sn-fonts="[^"]*"[^>]*><link rel="stylesheet"[^>]*href="[^"]*?(assets\/fonts-[\w-]+\.css)"><\/noscript>/.exec(html)?.[1] ?? null,
-  scripts: [...html.matchAll(/<script src="[^"]*?(assets\/[^"]+\.js)"><\/script>/g)].map((m) => m[1]!),
+  scripts: [...html.matchAll(/<script src="[^"]*?(assets\/[^"]+\.js)"[^>]*><\/script>/g)].map((m) => m[1]!),
 });
 
-test('a page with an early file: its swap faces move to a stylesheet in <noscript>, the others stay render-blocking', async () => {
+test('a page with a script: its swap faces move to a stylesheet in <noscript>, the others stay render-blocking', async () => {
   const { read, assets } = await site();
   const html = read('index.html'), l = linksOf(html);
   expect(l.sheets).toHaveLength(1);
@@ -113,14 +113,15 @@ test('a page with an early file: its swap faces move to a stylesheet in <noscrip
   // kept: block, optional, none, and the face in @media; the other rules
   for (const f of ['block-400', 'optional-400', 'plain-400', 'media-400']) expect(sheet).toMatch(new RegExp(`${f}-[\\w-]+\\.woff2`));
   expect(sheet).toMatch(/body\s*\{\s*font-family:/);
-  // the noscript at the start of the head, before the early file that reads it; the original stylesheet, which no page links, is gone
+  // the noscript at the start of the head, before the scripts, the page's of which reads it; the original stylesheet, which no page links, is gone
   expect(html.indexOf('<noscript data-sn-fonts=')).toBeGreaterThan(-1);
   expect(html.indexOf('<noscript data-sn-fonts=')).toBeLessThan(html.indexOf(l.scripts[0]!));
   expect(assets.filter((a) => a.endsWith('.css'))).toHaveLength(2);
-  // the early file has the loader: it reads the noscript after `load`
-  const early = l.scripts.map(read).join('\n');
-  expect(early).toContain('noscript[data-sn-fonts]');
-  expect(early).toMatch(/addEventListener\(\s*["'`]load["'`]/);
+  // the page's script has the loader: it reads the noscript after `load`
+  expect(l.scripts).toHaveLength(2);
+  const code = read(l.scripts[1]!);
+  expect(code).toContain('noscript[data-sn-fonts]');
+  expect(code).toMatch(/addEventListener\(\s*["'`]load["'`]/);
   // no inline script or style, no event handler attribute (a `script-src 'self'; style-src 'self'` policy)
   expect(html).not.toMatch(/<script(?![^>]*\bsrc=)(?![^>]*type="(?:application\/json|speculationrules)")[^>]*>/);
   expect(html).not.toMatch(/<style\b|\son\w+=/);
@@ -134,17 +135,17 @@ test('faces fonts.preload names stay in the render-blocking stylesheet', async (
   expect(fonts).toMatch(/swap-400-[\w-]+\.woff2/);
 });
 
-test('a page with nothing to run gets no script, and the same stylesheet as the early page, with the faces in a plain link before it', async () => {
+test('a page with nothing to run gets no script, and the same stylesheet as the page with one, with the faces in a plain link before it', async () => {
   const { read, assets } = await site({ staticPage: true });
   const about = read('about/index.html'), index = read('index.html');
   // (the Speculation Rules, as on any page, are no script that runs)
   expect(about).not.toMatch(/<script(?! type="speculationrules")/);
   expect(about).not.toContain('<noscript');
-  const early = linksOf(index), plain = linksOf(about);
+  const runs = linksOf(index), plain = linksOf(about);
   // the faces' file first (render-blocking, as the faces were), then the stylesheet both pages share
-  expect(plain.sheets).toEqual([early.fonts, early.sheets[0]]);
-  expect(read(early.sheets[0]!)).not.toMatch(/swap-400/);
-  expect(read(early.fonts!)).toMatch(/swap-400-[\w-]+\.woff2/);
+  expect(plain.sheets).toEqual([runs.fonts, runs.sheets[0]]);
+  expect(read(runs.sheets[0]!)).not.toMatch(/swap-400/);
+  expect(read(runs.fonts!)).toMatch(/swap-400-[\w-]+\.woff2/);
   // the original, which no page links, is gone: the copy and the faces' file
   expect(assets.filter((a) => a.endsWith('.css'))).toHaveLength(2);
 });
@@ -254,29 +255,15 @@ test('withFallbackFamilies: the fitted family after the web font in font lists, 
   expect(withFallbackFamilies(css, [])).toBe(css);
 });
 
-test('a page whose early work the build left out (a branch its state closes at first) keeps its early file, and its fonts after the load', async () => {
+test('a page whose script renders nothing at first (a branch its state closes) still loads its fonts after the load', async () => {
   const { read } = await site({ body: '<main data-sn-state="{ open: false }"><button data-sn-on-click="open = !open">menu</button><template data-sn-if="open"><nav>menu</nav></template></main>' });
   const html = read('index.html'), l = linksOf(html);
-  // the faces are deferred as on any page with an early file: the stylesheet in <noscript>, before the head scripts
+  // the faces are deferred as on any page with a script: the stylesheet in <noscript>, before the scripts
   expect(l.fonts).not.toBeNull();
   expect(l.scripts).toHaveLength(2);
   expect(html.indexOf('<noscript data-sn-fonts=')).toBeLessThan(html.indexOf(l.scripts[0]!));
   expect(read(l.sheets[0]!)).not.toMatch(/swap-400-[\w-]+\.woff2/);
-  // its own early file: the call of the loader (the head script's here, where every page has it), and nothing of the
-  // branch (no anchor rendered, no state made)
-  const own = read(l.scripts.find((x) => !/sinter-head-/.test(x))!);
-  expect(l.scripts.map(read).join('')).toContain('sn-fonts');
-  expect(own).toMatch(/fonts:\w+/);
-  expect(own).not.toContain('.open');
-  expect(own).toMatch(/scopes:\(\)=>\[\],render:\(\)=>\{\}/);
+  expect(read(l.scripts[1]!)).toContain('noscript[data-sn-fonts]');
   // the branch's markup is at the end of the body, not in the head
   expect(html.slice(0, html.indexOf('</head>'))).not.toContain('<nav>menu</nav>');
-});
-
-test('a page that never had anything to run early has no head script, as before: its faces stay in its stylesheet', async () => {
-  const { read } = await site({ body: '<main data-sn-state="{ n: 0 }"><button data-sn-on-click="n++">+</button><p data-sn-text="n"></p></main>' });
-  const l = linksOf(read('index.html'));
-  expect(l.scripts).toEqual([]);
-  expect(l.fonts).toBeNull();
-  expect(read(l.sheets[0]!)).toMatch(/swap-400-[\w-]+\.woff2/);
 });

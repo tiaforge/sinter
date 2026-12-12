@@ -2393,6 +2393,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
           const id = o.type === 'chunk' && o.isEntry ? o.facadeModuleId?.replace(/[?#].*$/, '') : null;
           if (!id || !/\.html?$/i.test(id)) continue;
           const rel = relOf(id);
+          // (a page with nothing to run: no script to load its faces after `load`)
+          if (runtimeOf.get(rel)?.length === 0) continue;
           for (const f of pageCss(bundle, rel)) {
             const a = bundle[f];
             if (a?.type === 'asset' && deferredFaces(String(a.source), preloads, await textFamiliesOf(bundle as never, f))) { fontPages.add(rel); break; }

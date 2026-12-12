@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Axes with origins (docs/proposals/axes.md §6, step 6.2): a tenant whose entry has an `origin` is written under its
 // key's folder, and every URL in its pages is that domain's: links, the canonical link, `hreflang`, the sitemap (one
-// per origin, at its folder's root), the next-page data; a tenant without one is a path segment on `site`.
+// per origin, at its folder's root); a tenant without one is a path segment on `site`.
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -35,7 +35,6 @@ export const tenants = collection({ key: 'key', load: () => [
 </html>`,
   'index.html': `<shop-layout data-sn-with="{ title: 'Home' }"><h1 data-sn-text="tenant.name"></h1><p data-sn-text="$canonical"></p></shop-layout>`,
   'about.html': `<shop-layout data-sn-with="{ title: 'About' }"><p data-sn-text="'About ' + tenant.name"></p></shop-layout>`,
-  // a page that runs: its next-page data names its origin's pages
   // pages outside the tenant axis: a portal that links to each tenant's page from a loop over them, and a shared FAQ
   'portal.html': `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Shops</title></head><body>
 <sn-resource name="tenants" src="content:tenants"></sn-resource>
@@ -81,15 +80,6 @@ describe('a tenant on its own domain, and one on the site', () => {
     const site = read('sitemap.xml');
     expect(site).toContain('<loc>https://example.com/de/demo/about/</loc>');
     expect(site).not.toContain('acme');
-  });
-
-  test('next-page data per origin: the domain\'s pages name its paths, the site\'s theirs', () => {
-    const js = walk(join(out, 'assets')).filter((f) => f.endsWith('.js')).map((f) => readFileSync(join(out, 'assets', f), 'utf8'));
-    const lists = js.filter((c) => c.includes('/de/cart') || c.includes('/de/demo/cart'));
-    // one list for the domain (no folder in its paths), one for the site
-    expect(lists.some((c) => /["`']\/de\/cart\//.test(c) && !c.includes('/acme/'))).toBe(true);
-    expect(lists.some((c) => c.includes('/de/demo/cart/'))).toBe(true);
-    expect(lists.every((c) => !(c.includes('/de/demo/cart/') && /["`']\/de\/cart\//.test(c)))).toBe(true);
   });
 
   test('links across points: a loop over the tenants names each one\'s page, absolute on its domain; a tenant\'s link to a shared page, absolute on the site', () => {
