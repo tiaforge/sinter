@@ -680,6 +680,40 @@ certificate is self-signed, and Chromium keeps no HTTP cache for such a site: me
 again in full, about 5 KB.) Avoiding the requests themselves needs the server: an event id the responses reflect and
 the stream can resume from (`Last-Event-ID`, or a query parameter on the first connection).
 
+## 8l. Against main again (2026-12-12)
+
+The branch at 326842c against `origin/main` (f4832e5: the interpreter and the early script), each app as written on
+its branch, built the same way. HTTP/2 through the local proxy, 4× CPU, 150 ms, 1.6 Mbps; 9 interleaved runs,
+medians; text timed after the frame's paint (§8j). FCP / text in the first painted frame / 98% of the text, ms:
+
+| Caley | main | branch |
+| --- | --- | --- |
+| mail | 1,560 / 5% / 2,146 | 960 / 4% / 1,540 |
+| calendar | 1,380 / 3% / 1,486 | 916 / 1% / 1,251 |
+| contacts | 1,092 / 100% / 1,083 | 808 / 100% / 924 |
+| tasks | 1,276 / 100% / 1,267 | 872 / 17% / 1,121 |
+| settings | 1,244 / 100% / 1,241 | 868 / 17% / 952 |
+
+| RealWorld | main | branch (`block`, its config) | branch, `head: 'async'` |
+| --- | --- | --- | --- |
+| home | 784 / 24% / 942 | 824 / 24% / 963 | 764 / 16% / 987 |
+| login | 736 / 100% / 728 | 788 / 100% / 787 | 748 / 90% / 784 |
+| article | 756 / 14% / 1,045 | 916 / 14% / 1,109 | 796 / 12% / 1,114 |
+
+(A first run of main against `block`: home 796 / 936 against 832 / 977, login 732 / 728 against 776 / 778, article
+764 / 1,048 against 912 / 1,123.) First-load JS, gzip: RealWorld home 36.5 to 23.0 KB, login 30.1 to 21.3.
+
+Caley is ahead on every page, its text 160–600 ms sooner. RealWorld is behind, its text 20–70 ms later in either
+mode, and with `block` its first paint 40–160 ms later. The article shows why: on main, what blocks the first paint
+is the early script (`sinter-head` 3.5 KB, `article-head` 1.1 KB), which sends the article's request at 528 ms; its
+28 KB bundle loads beside it. On the branch the shared runtime (17.8 KB) and the article's script (30 KB) block, and
+the request leaves when the script has arrived, at 865. Caley's pages wait for their data either way (§8g); RealWorld's
+are small and fast, so the early script's head start on the request is what they lack. The inline early script of §8g
+(needs the page's hash or a nonce in the CSP) is the lever that measured ahead of this, on calendar.
+
+Checks on the branch: RealWorld's e2e 140/140 (swaps on), weather 22/22 on the build, sinter-markdown 48/48, the
+test suite 3,324 (4 skipped).
+
 ## 9. How this was measured
 
 - Builds: `examples/realworld` as shipped; the same with `bench/direct`'s plugin (`WITH_DIRECT=1` copies);
