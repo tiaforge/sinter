@@ -20,6 +20,14 @@ const PKG = '@tiaforge-ui/sinter';
 /** the id of a page's later module */
 const LATER = 'sn-direct-later/';
 
+/**
+ * the re-bundles' inputs are the build's own chunks: a `package.json` above the output directory (`sideEffects: false`)
+ * says nothing about them, and would drop what runs for its effect alone (a page's dictionary file). (A function:
+ * rolldown takes `true` as the default, which the `package.json` overrides)
+ */
+const KEEP_EFFECTS = { moduleSideEffects: () => true };
+const HINT = '//# allFunctionsCalledOnLoad\n';
+
 export default function lean(options = {}) {
   options = { later: false, ...options };
   const sharedMode = () => options.shared ?? 'core';
@@ -93,6 +101,9 @@ export default function lean(options = {}) {
         // the shared runtime: its chunk as a classic script that puts its exports on `__snrt` (the flags every page
         // has: what no page uses stays out of it too)
         let shared = null, sharedTag = '';
+        // sinter's `compileHints`: its entry chunks start with the hint that their functions run on load (compiled at
+        // once, not when first called); the scripts made of them keep it (not the lazy ones, loaded when asked for)
+        const hint = Object.values(bundle).some((c) => c.type == 'chunk' && c.isEntry && c.code.startsWith(HINT)) ? HINT : '';
         const rtChunk = sharedMode() && Object.values(bundle).find((c) => c.type == 'chunk' && c.name == 'sn-rt');
         let sharedDefine = { 'import.meta.url': 'document.baseURI', 'globalThis.__snNo_env': 'true' };
         if (rtChunk) {
@@ -105,7 +116,7 @@ export default function lean(options = {}) {
           const swapChunk = Object.values(bundle).find((c) => c.type == 'chunk' && /[\\/]dist[\\/](lean[\\/])?swap-run\.js$/.test(c.facadeModuleId ?? ''));
           let lazy = null;
           if (swapChunk) {
-            const b = await rolldown({ input: path.join(dir, swapChunk.fileName), logLevel: 'silent', transform: { define }, external: (id) => path.resolve(id) == shared });
+            const b = await rolldown({ input: path.join(dir, swapChunk.fileName), logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define }, external: (id) => path.resolve(id) == shared });
             const { output } = await b.generate({ format: 'iife', name: '__snswap', codeSplitting: false, minify: !process.env.LEAN_NOMIN, globals: () => '__snrt' });
             await b.close();
             const name = 'sn-swap-c-' + crypto.createHash('sha256').update(output[0].code).digest('base64url').slice(0, 8) + '.js';
@@ -114,11 +125,12 @@ export default function lean(options = {}) {
             lazy = { from: path.basename(swapChunk.fileName), code: `(${g} ??= new Promise((ok, no) => { const s = document.createElement('script'), n = document.querySelector('meta[name=csp-nonce]')?.content; s.src = new URL('${name}', document.querySelector('script[data-sn-rt]').src); if (n) s.nonce = n; s.onload = () => ok(globalThis.__snswap); s.onerror = () => { ${g} = null; no(Error('sinter: swap did not load')); }; document.head.append(s); }))` };
           }
           const plugins = lazy ? [{ name: 'sn-lazy-swap', transform(code, id) { if (path.resolve(id) == shared) return code.replace(new RegExp(`import\\((["'\\x60])\\./${lazy.from.replace(/[.$]/g, '\\$&')}\\1\\)`, 'g'), lazy.code); } }] : [];
-          const b = await rolldown({ input: shared, logLevel: 'silent', transform: { define }, plugins });
+          const b = await rolldown({ input: shared, logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define }, plugins });
           const { output } = await b.generate({ format: 'iife', name: '__snrt', codeSplitting: false, minify: !process.env.LEAN_NOMIN });
           await b.close();
-          const name = 'sn-rt-c-' + crypto.createHash('sha256').update(output[0].code).digest('base64url').slice(0, 8) + '.js';
-          fs.writeFileSync(path.join(dir, 'assets', name), output[0].code);
+          const rtCode = hint + output[0].code;
+          const name = 'sn-rt-c-' + crypto.createHash('sha256').update(rtCode).digest('base64url').slice(0, 8) + '.js';
+          fs.writeFileSync(path.join(dir, 'assets', name), rtCode);
           // (its tag next to the page's script: the build's `base`, whatever it is)
           sharedTag = name;
         }
@@ -138,18 +150,23 @@ export default function lean(options = {}) {
           define['globalThis.__snNo_env'] = 'true';
           for (const k of ['tokens', 'apis', 'retry']) if (!APP[k]) define['globalThis.__snNo_' + k] = 'true';
           for (const k of FLAGS.get(f) ?? []) define['globalThis.__snNo_' + k] = 'true';
-          const b = await rolldown({ input: entry, logLevel: 'silent', transform: { define }, plugins: [lazy.plugin], ...(shared && { external: (id) => path.resolve(id) == shared }) });
+          const b = await rolldown({ input: entry, logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define }, plugins: [lazy.plugin], ...(shared && { external: (id) => path.resolve(id) == shared }) });
           // (LEAN_MAP=1, with `vite build --sourcemap`: a map of the page's script, for bench/bytes)
           // (named when a lazy script reads its exports)
           const pg = lazy.pages.get(path.resolve(entry));
           const { output } = await b.generate({ format: 'iife', ...(pg && { name: pg }), codeSplitting: false, minify: !process.env.LEAN_NOMIN, sourcemap: !!process.env.LEAN_MAP, ...(shared && { globals: () => '__snrt' }) });
           await b.close();
           // web fonts after `load` (fonts.afterLoad: the build moved the page's swap faces to `<noscript data-sn-fonts>`)
-          const code = (html.includes('data-sn-fonts') ? FONTS : '') + (lazy.used(output[0].code) ? LOADER : '') + output[0].code;
+          const code = hint + (html.includes('data-sn-fonts') ? FONTS : '') + (lazy.used(output[0].code) ? LOADER : '') + output[0].code;
           const name = path.basename(entry).replace(/-[\w-]{8}\.js$/, '') + '-c-' + crypto.createHash('sha256').update(code).digest('base64url').slice(0, 8) + '.js';
           fs.writeFileSync(path.join(dir, 'assets', name), code);
           if (output[0].map) fs.writeFileSync(path.join(dir, 'assets', name + '.map'), JSON.stringify(output[0].map));
-          const tag = (sharedTag && `<script src="${src.replace(/[^/]+$/, sharedTag)}" data-sn-rt></script>`) + `<script src="${src.replace(/[^/]+$/, name)}"${options.head == 'async' ? ' async' : ''}${sharedTag ? ' data-sn-page' : ''}></script>`;
+          // the values the build worked out that the page's code reads (`$d(n)`, in the body's end as sinter writes them):
+          // before the page's script, which makes its states with them before the parser reaches the body
+          const ids = new Set([...code.matchAll(/\$d\((\d+)\)/g)].map((x) => x[1]));
+          let data = '';
+          if (ids.size) html = html.replace(/<script type="application\/json" data-sn="(\d+)">[\s\S]*?<\/script>/g, (t, id) => (ids.has(id) ? ((data += t), '') : t));
+          const tag = data + (sharedTag && `<script src="${src.replace(/[^/]+$/, sharedTag)}" data-sn-rt></script>`) + `<script src="${src.replace(/[^/]+$/, name)}"${options.head == 'async' ? ' async' : ''}${sharedTag ? ' data-sn-page' : ''}></script>`;
           html = html.replace(m[0], '').replace(/<link rel="modulepreload"[^>]*>\s*/g, '')
           // sinter's own head scripts (the view-transition hold of the swap): the page's script renders, nothing to hold
           html = html.replace(/<script src="[^"]*-head-[\w-]{8}\.js"><\/script>\s*/g, '');
@@ -215,7 +232,7 @@ async function lazyScripts(bundle, dir, rolldown, crypto, shared, define) {
     const c = by.get(f), page = pageOf.get(f), deps = c.imports.filter((i) => cand.has(i));
     const ext = (id) => { const r = path.resolve(id); return (shared && r == shared) || (page && r == path.join(dir, page)) || deps.some((d) => r == path.join(dir, d)); };
     const g = (id) => { const r = path.resolve(id); return shared && r == shared ? '__snrt' : page && r == path.join(dir, page) ? pageGlob(page) : glob(path.relative(dir, r)); };
-    const b = await rolldown({ input: path.join(dir, f), logLevel: 'silent', transform: { define }, plugins: [plugin], external: ext });
+    const b = await rolldown({ input: path.join(dir, f), logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define }, plugins: [plugin], external: ext });
     const { output } = await b.generate({ format: 'iife', name: glob(f), codeSplitting: false, minify: !process.env.LEAN_NOMIN, globals: g });
     await b.close();
     const name = path.basename(f).replace(/-[\w-]{8}\.js$/, '') + '-c-' + crypto.createHash('sha256').update(output[0].code).digest('base64url').slice(0, 8) + '.js';

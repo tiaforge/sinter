@@ -52,6 +52,17 @@ LH=$LH bench/lean/tools/weather-lh.sh $PWD/bench/lean/.work/w-lean 3
 #   export default { ...base, plugins: [...[base.plugins].flat(), lean({ head: 'async', viewTransitions: false })] };
 MODE=preview bench/lean/tools/weather-e2e.sh <copy> vite.lean.config.js
 
+# Caley (gate 2): a checkout of tiavision/caley; its backend needs Rust 1.98+ (rustup toolchain install stable)
+(cd <caley>/backend && cargo +stable build); (cd <caley>/frontend && npm ci)
+bench/lean/tools/caley-config.sh <caley>/frontend      # vite.lean.config.ts, and its sinter linked to this repo
+(cd <caley>/frontend && ./node_modules/.bin/vite build --outDir $PWD/bench/lean/.work/caley-stock --emptyOutDir \
+  && ./node_modules/.bin/vite build -c vite.lean.config.ts --outDir $PWD/bench/lean/.work/caley-lean --emptyOutDir)
+cd bench/direct; export CALEY_BIN=<caley>/backend/target/debug/caley WORK=$PWD/../lean/.work
+tools/caley/serve.sh 3005=$WORK/caley-stock 3006=$WORK/caley-lean      # fresh run dirs: rm -rf $WORK/caley-run-*
+tools/caley/gates.sh 3005 $WORK/caley-stock $WORK/g-stock; tools/caley/gates.sh 3006 $WORK/caley-lean $WORK/g-lean
+node tools/caley/tdiff.mjs $WORK/g-stock/text.json $WORK/g-lean/text.json   # bench/direct/README.md: the other checks
+tools/caley/flat.sh $WORK/caley-lean $WORK/caley-lean-flat && node tools/realworld/bytes.mjs $WORK/caley-lean-flat; cd -
+
 # a page with an sn-navigate guard, swap on: links and navigate() refused while dirty, swaps, Back (Chromium)
 cd bench/lean/guard-check && ln -sfn ../../../examples/realworld/node_modules node_modules
 npx vite build && (npx vite preview --port 4719 --strictPort &) && node check.mjs; cd -

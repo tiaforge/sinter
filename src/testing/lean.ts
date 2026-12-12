@@ -143,12 +143,7 @@ export function mountLean(o: { parts: CompiledParts; names: string[]; values: un
     resource: (name: string) => rt.instance().resource(name),
     // what an island calls (the interpreter's `App`): a request through the app's middleware, server events, optimistic layers
     request: (url: string, init?: object) => net.send(url, init),
-    on(name: string, fn: (p: unknown) => void) {
-      const l: any = { name, fn };
-      (rt as any).hears.add(l);
-      for (const s of (rt as any).streams.values()) (rt as any).hear(s, l);
-      return () => { (rt as any).hears.delete(l); l.off?.(); };
-    },
+    on: (name: string, fn: (p: unknown) => void) => (rt as any).instance().on(name, fn),
     async optimistic<T>(change: () => void, run: () => Promise<T>): Promise<T> {
       const X = (rt as any).X;
       // (no part of the page used layers: its build would leave them out; here an island asks for them)

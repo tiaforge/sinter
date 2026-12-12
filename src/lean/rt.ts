@@ -846,6 +846,13 @@ export const instance = () => ({
     });
     return h;
   },
+  /** a server event, from every stream of the page, open or opened later (sinter's `app.on`); the remover */
+  on(name, fn) {
+    const l = { name, fn, off: null };
+    hears.add(l);
+    for (const s of streams.values()) hear(s, l);
+    return () => { hears.delete(l); l.off?.(); };
+  },
 });
 export const hears = new Set();
 export const hear = (s, l) => {
