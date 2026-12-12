@@ -64,7 +64,6 @@ export class TaskRing extends TaskRingComponent {
   components and of slot content are not refs.
 - **`this.root`** is the instance's root element; `this.emit(name, detail)` dispatches a declared event
   from it (bubbling, cancelable). `this` is not an element: it is an object sinter creates per instance.
-- **`this.early`** is always `false` (it was for a renderer that ran before the script; there is none now).
 - **`this.state`** is the root's `data-sn-state` (a component with a script always has one). Assigning
   a field renders, as a handler does: `this.state.loaded = true`.
 - **Lifecycle, driven by sinter:**
@@ -254,11 +253,9 @@ import { instance } from '@tiaforge-ui/sinter';
 const app = instance(document);              // the page's instance
 
 const messages = app.resource('messages');
-messages.subscribe(change => { /* ... */ });
 messages.merge(msg, { is_read: true });
 
-app.request('/api/email/raw?id=7');          // fetch through the request layer
-app.optimistic(() => messages.remove(msg), () => app.request(url, { method: 'DELETE' }));
+const raw = await app.request('/api/email/raw?id=7');  // through the request layer: the parsed body
 
 app.on('new_email', payload => notify(payload));  // any server event, mapped or not
 ```
@@ -267,13 +264,12 @@ app.on('new_email', payload => notify(payload));  // any server event, mapped or
 | --- | --- |
 | `instance(root)` | The page's instance. |
 | `resource(name)` | The store handle of a declared [resource](resources.md). |
-| `request(url, init)` | `fetch` through the request layer, with the same 401 handling as actions. `init.body` is encoded as JSON: pass the object, not `JSON.stringify(…)`. |
-| `optimistic(change, run)` | Applies `change` as a layer and settles it with the promise from `run`: kept when it resolves, rolled back when it rejects. |
+| `request(url, init)` | `fetch` through the request layer, with the same 401 handling as actions. `init.body` is encoded as JSON: pass the object, not `JSON.stringify(…)`. Resolves to the parsed body. |
 | `on(event, fn)` | Subscribes to a server event by name (see [sync.md](sync.md)). Returns the unsubscribe function. |
 
 The store handle (type `Resource<T>`) reads the data (`all()`, `get(key)`, `has(key)`, `value()`, `meta`),
-writes the base (`replace`, `upsert`, `merge`, `remove`), reloads (`refresh()`) and reports changes
-(`subscribe(fn)`), with `name`, `key`, `isCollection` and `keyOf(item)`. It does not describe the
+writes it (`replace`, `upsert`, `merge`, `remove`) and reloads (`refresh()`), with `name`, `key`,
+`isCollection` and `keyOf(item)`. Its writes render as a server event's do. It does not describe the
 declaration (its URL, its `order`): an element that changes the data emits an event, and the page
 saves it with an action on the element's tag, which has the request layer's optimistic change,
 `confirm` and errors ([components](components.md#events), [actions](actions.md#optimistic-updates)).
@@ -285,7 +281,7 @@ all mappings have run.
 
 - Custom elements never write to nodes sinter manages. Markup written inside a custom element in the page is bound like the
   rest of the page, so a custom element that replaces its children (as `<mail-reader>` does) should be written empty.
-- Store writes from a custom element go to the base data, like server events. For a change the server
-  hasn't confirmed, use `app.optimistic()`, so it rolls back on failure and stays consistent with
-  incoming events.
+- Store writes from a custom element go to the data, like server events, and are not rolled back. For a
+  change the server hasn't confirmed, emit an event and save it with an action on the element's tag, whose
+  `data-sn-optimistic` rolls back on failure.
 - A page has one instance; pass its document to `instance()`.

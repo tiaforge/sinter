@@ -702,7 +702,7 @@ export function runtimeReasons(cx: Compiler): RuntimeReason[] {
     const names = written(el);
     const want = b ? (b.k === 'on' && b.n ? `data-sn-on-${b.n}` : b.k === 'attr' && b.n === 'data-sn-vt' ? 'data-sn-transition' : BY_KIND[b.k]) : 'data-sn-state';
     if (want && names.includes(want)) return want;
-    return names.find((n) => n.startsWith('data-sn-') && !['data-sn-with', 'data-sn-component', 'data-sn-key', 'data-sn-early'].includes(n)) ?? null;
+    return names.find((n) => n.startsWith('data-sn-') && !['data-sn-with', 'data-sn-component', 'data-sn-key'].includes(n)) ?? null;
   };
   const elOf = new Map(cx.paints.map((x) => [x.node, x.el]));
   for (const n of cx.roots) {

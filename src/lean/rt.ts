@@ -862,17 +862,23 @@ export const instance = () => ({
   resource(name) {
     const $ = PAGE;
     if (!$ || !(name in $.$meta)) throw Error(`no resource ${name}`);
-    const h = { meta: ($.$meta[name]), value: () => ($.$r[name]), refresh: () => loaders[name]?.load() };
-    // the testing module's handle: the interpreter's store calls, as this runtime has them (no layers: what it holds is its base)
-    if (!globalThis.__snNo_env) Object.assign(h, {
-      name, get meta() { return ($.$meta[name]); }, key: defs[name]?.key ?? null, isCollection: !!defs[name]?.list,
-      all: () => ($.$r[name]) ?? [], get: (k) => (($.$r[name]) ?? []).find((x) => x === k || keyOf(defs[name], x) === (typeof k == 'object' ? keyOf(defs[name], k) : k)),
-      replace: (v) => { $.$r[name] = v; }, upsert: (v) => upsert(name, v), merge: (k, f) => mergeInto(name, typeof k == 'object' ? k : h.get(k), f), remove: (k) => remove(name, typeof k == 'object' ? k : h.get(k)),
-      waiting: () => X.wait?.(name) ?? 0, base: () => { const [items, total] = X.base?.(name) ?? [($.$r[name]), ($.$meta[name])?.total ?? null]; return { items, total }; },
+    const d = defs[name], all = () => $.$r[name] ?? [], key = (k) => (typeof k == 'object' ? keyOf(d, k) : String(k));
+    const get = (k) => all().find?.((x) => x === k || (d?.key && keyOf(d, x) === key(k)));
+    // the store handle (`Resource`): reads, writes to the data (no layers: what this runtime holds is its base), a reload
+    const h = {
+      name, key: d?.key ?? null, isCollection: !!d?.list, keyOf: (x) => keyOf(d, x),
+      get meta() { return $.$meta[name]; }, value: () => $.$r[name], all, get, has: (k) => get(k) !== undefined,
+      replace: (v) => { $.$r[name] = v; }, upsert: (v) => upsert(name, v), merge: (k, f) => mergeInto(name, get(k), f), remove: (k) => remove(name, get(k)),
       refresh: async () => { await loaders[name]?.load(); },
+    };
+    // the testing module's: what a test waits for
+    if (!globalThis.__snNo_env) Object.assign(h, {
+      waiting: () => X.wait?.(name) ?? 0, base: () => { const [items, total] = X.base?.(name) ?? [($.$r[name]), ($.$meta[name])?.total ?? null]; return { items, total }; },
     });
     return h;
   },
+  /** a request through the app's middleware chain (401 handling, origins, timeout); the parsed body */
+  request: (url, init) => layer.send(url, init),
   /** a server event, from every stream of the page, open or opened later (sinter's `app.on`); the remover */
   on(name, fn) {
     const l = { name, fn, off: null };
@@ -1780,7 +1786,7 @@ export const signOut = () => F_signOut()();
 
 // ---- components with a script
 
-/** the base of a component's script (sinter's `Component`): `props`, `state`, `refs`, `root`, `early`, `emit` */
+/** the base of a component's script (sinter's `Component`): `props`, `state`, `refs`, `root`, `emit` */
 export class Component {
   emit(name, detail) { return this.root.dispatchEvent(new CustomEvent(name, { detail, bubbles: true, cancelable: true })); }
 }
@@ -1807,7 +1813,7 @@ export function component(el, S, d, f, err, w) {
       v[2].forEach((k, j) => Object.defineProperty(state, k, { enumerable: true, get: () => obj[k], set: (x) => { obj[k] = x; mark(w?.[j]); } }));
       const start = (K) => {
         o = new K();
-        Object.defineProperties(o, { props: { get: () => p }, root: { value: el }, early: { value: false }, state: { value: state }, refs: { value: refs(obj) } });
+        Object.defineProperties(o, { props: { get: () => p }, root: { value: el }, state: { value: state }, refs: { value: refs(obj) } });
         // (a script that throws: the error to the console, the rest of the page renders)
         queueMicrotask(() => { try { o.connected?.(); } catch (e) { console.error(e); } });
       };

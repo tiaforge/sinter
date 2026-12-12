@@ -76,8 +76,6 @@ export interface Use {
   emitsText: string | null;
   /** the components it is inside, outer first, `#` for a `data-sn-for` or `data-sn-if` template between */
   chain: string[];
-  /** `data-sn-early="off"` on its tag: this use is left out of the early script */
-  late?: boolean;
   /** the root's state id: a script's refs reach their instance through it */
   sid?: number;
   /** what the component's markup sees of it */
@@ -402,8 +400,6 @@ export class Compiler {
   readonly defHosts: WeakMap<P5Element, { rt: string }> = new WeakMap();
   /** the page's `<head>`, where shared definitions go */
   head: P5Element | null = null;
-  /** nodes of components with `data-sn-early="off"`: the early script leaves their bindings out */
-  readonly lateNodes = new WeakSet<NodeDef>();
   /** attributes SN507 has measured, so an expression analysed twice is reported once */
   readonly measured: WeakMap<P5Element, Set<string>> = new WeakMap();
   readonly lineStarts = new Map<string, number[]>();

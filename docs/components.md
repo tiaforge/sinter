@@ -437,9 +437,8 @@ per instance, on the instance's root, with `connected()`, `propsChanged()` and `
 
 A script runs as its root renders, in the page's script, so what it builds from props the page has (constants,
 the URL, [embedded data](first-paint.md#embedded-data)) is in the first frame: a document renderer or a highlighted
-code block needs nothing else. `this.early` is always `false`. A script that loads with a
-[lazy package](lazy.md#component-scripts) starts once the package has arrived. `data-sn-early="off"` on a
-component's tag is still accepted and has no effect. `<md-doc>` of
+code block needs nothing else. A script that loads with a
+[lazy package](lazy.md#component-scripts) starts once the package has arrived. `<md-doc>` of
 [sinter-markdown](../packages/sinter-markdown/docs/markdown.md) renders an embedded document this way.
 
 ## Choosing how it renders, per use: `$build` and `$slots`

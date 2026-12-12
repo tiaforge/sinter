@@ -333,7 +333,20 @@ export function signOut(): void {
   else tokens.on?.signOut(envOf(config));
 }
 
+/** A resource as an island sees it (`instance(document).resource(name)`): its data and status, writes to it, a reload */
+export type IslandResource<T extends object = any> = Pick<Resource<T>, 'name' | 'meta' | 'key' | 'isCollection' | 'get' | 'has' | 'all' | 'value'
+  | 'replace' | 'upsert' | 'merge' | 'remove' | 'refresh' | 'keyOf'>;
+
+/** What an island reaches of the page (docs/islands.md#instance-api). */
+export interface Instance {
+  resource<T extends object = any>(name: string): IslandResource<T>;
+  /** a request through the app's middleware chain (401 handling, origins, timeout): the parsed body */
+  request(url: string, init?: SendInit): Promise<unknown>;
+  /** a server event by name, mapped or not; returns the unsubscribe function */
+  on(event: string, fn: (payload: any) => void): () => void;
+}
+
 /** The page mounted on `root`; throws if none (a build's is the lean runtime's, src/lean/rt.ts). */
-export function instance(_root: Document | Element): App {
+export function instance(_root: Document | Element): Instance {
   throw Error('sinter: not mounted');
 }

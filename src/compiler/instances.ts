@@ -11,7 +11,7 @@ import { typeMembers } from './components.js';
 import { attr, isElement, setAttr, detach, hasSnDeep, type P5Node, type P5Element, type P5Template, type P5Parent } from './dom.js';
 import type { NodeDef, Binding } from '../ir.js';
 import * as parse5 from 'parse5';
-import { lateTag, defaultShape, shapeChildren, once, placements, expandComponents } from './expand.js';
+import { defaultShape, shapeChildren, once, placements, expandComponents } from './expand.js';
 import type * as acorn from 'acorn';
 import { parseExpression } from './parse.js';
 import { recordChild, replay as replayUnit, type Refused, type Plan } from './link.js';
@@ -58,7 +58,7 @@ export function componentScope(cx: Compiler, use: Use, caller: Scope): Scope {
     }
     fills = { expr: inherit?.expr ?? null, own };
   }
-  const cs: ComponentScope = { name, outer, runtime, id: cx.useIds, ...(use.layout ? {} : { level: useDepth(use) + 1 }), ...(fills ? { fills } : {}), ...(use.late || caller.component?.late ? { late: true } : {}), ...(use.emitsText === null ? { emits: null } : use.emits ? { emits: use.emits.map((m) => m.name) } : {}) };
+  const cs: ComponentScope = { name, outer, runtime, id: cx.useIds, ...(use.layout ? {} : { level: useDepth(use) + 1 }), ...(fills ? { fills } : {}), ...(use.emitsText === null ? { emits: null } : use.emits ? { emits: use.emits.map((m) => m.name) } : {}) };
   use.scope = cs;
   cx.useById.set(cx.useIds++, use);
   if (cx.checking) {
@@ -351,7 +351,6 @@ export function recursionPoint(cx: Compiler, host: P5Element, name: string, ctx:
   if (choice) choice.group.node = node;
   // for the first pass's decisions: which case the choice renders, from `use` alone (a recursion point: no `pick`)
   cx.pointOf.set(node, { el: host, group: choice?.group ?? null, top: ctx.tid < 0, pick: choice && pick?.ok ? { code: `($) => (${pick.inner})`, deps: pick.deps } : null });
-  if (ctx.scope.component?.late || lateTag(cx, host)) cx.lateNodes.add(node);
   // the tag becomes an empty template in place, which `anchors()` turns into the anchor's comments:
   // the anchor instantiates the definition's head template
   const t = host as unknown as P5Template;
@@ -427,7 +426,6 @@ export function textNode(cx: Compiler, el: P5Element, ctx: Ctx, index: number): 
       cx.textAt.set(node, own);
     }
   }
-  if (ctx.scope.component?.late) cx.lateNodes.add(node);
   if (cx.opts.dev) (node as NodeDef & { src?: string }).src = position(cx, el);
   if (b) ctx.list.push(node);
   cx.textMarks.set(node, el);
@@ -468,7 +466,6 @@ export function runtimePlacement(cx: Compiler, el: P5Element, ctx: Ctx, index: n
   walkChildren(cx, tpl.content, { scope: ctx.scope, list: t.nodes, tid, path: [], stateIdx: -1 });
   if (cx.diagnostics.length > d0) cx.tplDiags.set(tid, cx.diagnostics.length - d0);
   const node: NodeDef = { tag: 'template', p: ctx.stateIdx, b: [devBinding(cx, { k: 'ch', d: [...new Set([...members.values()].flatMap((l) => l.deps))].sort(), c: [tid] })] };
-  if (ctx.scope.component?.late) cx.lateNodes.add(node);
   // the `<slot>` becomes an empty template in place, which `anchors()` turns into the anchor's comments
   const host = el as unknown as P5Template;
   el.tagName = el.nodeName = 'template';
@@ -542,8 +539,6 @@ export function finishTreeFills(cx: Compiler) {
         // (the fill's copy a placement in a definition renders, beside the one at the root's use: `CheckExpr.def`)
         cx.defWalk++;
         try { walkChildren(cx, tpl.content, { scope, list: t.nodes, tid, path: [], stateIdx: -1 }); } finally { cx.defWalk--; }
-        // `data-sn-early="off"` on the root's tag covers its fills
-        if (F.use.late) for (const n of t.nodes) cx.lateNodes.add(n);
         touch(cx, P.cases); touch(cx, P.map);
         P.cases.push(tid);
         P.map[F.id] = P.cases.length - 1;
@@ -747,7 +742,7 @@ function pointAttrs(cx: Compiler, host: P5Element, ctx: Ctx, rt: string): { code
       if (!keys.has(`a:${a.name}`)) keys.set(`a:${a.name}`, devBinding(cx, { k: 'attr', n: a.name, f: read(`a:${a.name}`) }));
     }
     // sinter's: compiled as on an element, then moved into the item
-    const sn = el.attrs.filter((a) => a.name.startsWith('data-sn-') && !['data-sn-with', 'data-sn-early'].includes(a.name));
+    const sn = el.attrs.filter((a) => a.name.startsWith('data-sn-') && a.name !== 'data-sn-with');
     if (!sn.length) continue;
     const bad = sn.find((a) => !/^data-sn-(class|attr|href|style|show|on-.+)$/.test(a.name));
     if (bad) {

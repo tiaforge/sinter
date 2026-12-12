@@ -103,7 +103,7 @@ A file `src/components/<name>.html` (the name contains a `-`) is the component `
 - A literal `id` in the markup of a component used more than once on a page is `SN209`.
 - Styles: the file's `<style>` is scoped and imported by the page module (`componentCss(name)` names the module; the Vite plugin serves it), so the bundler puts it in the page's stylesheet. It is wrapped in `@scope ([data-sn-c="<name>"], [data-sn-s="<name>"]) to ([data-sn-c], [data-sn-s])`: the component's root is the scope root, and nested component roots and slot content are the limits. Slot content passed on by a component is a scope root of its own for that component's styles (`data-sn-s="<name>"`; the page's is `data-sn-s=""`). In `@scope`, a selector without `:scope` or `&` matches only below the scope root, so each such selector of a style rule (also inside `@media` and `@supports`; not rules nested in rules) gets a copy whose first compound may be the root: `.compact p` becomes `.compact p, :where(:scope):is(.compact) p` (a pseudo-element follows the `:is()`, a selector whose first combinator is `+` or `~` gets none), with the same specificity. `:scope` as written is the component's root only, not slot content it passes on: in a style rule's selectors (not rules nested in rules) it becomes `:scope:where([data-sn-c="<name>"])` and `&` becomes `:where(:scope:where([data-sn-c="<name>"]))`, before the copies are added (theirs stay `:where(:scope)`, which slot content passed on may be). Each instance is its own scope: a sibling instance is outside it. `@keyframes`, `@font-face`, `@import`, `@property`, `@counter-style`, `@page` and `@layer` statements stay outside. On a page that uses a component with styles, every component root carries `data-sn-c` and top-level slot content elements `data-sn-s`; in dev builds roots always carry `data-sn-c`.
 - Scripts: a component with a script beside its HTML (`<name>.ts`, `.js`, `.mts` or `.mjs`) gets a `cmp` binding on its root, whose function returns `[the class, its props, the root state's field names]` with those fields' paths as the binding's `w`; the page module imports the class the script exports, named after the component in PascalCase (`TaskRing` for `task-ring`), else its default export (neither is `SN312`), and the `components` feature (`@tiaforge-ui/sinter/runtime/components`) creates its object once per instance with `props` (live), `state` (one accessor per field of the root's state: an assignment marks that field's path; a root without `data-sn-state` gets `{}`), `refs` and `root`. Each `data-sn-ref` element of the markup gets a `cmp` binding too, returning `[the root's state, the ref's name]`, which gives the element to that instance's `refs` (a ref whose element left the page is removed after the render); and runs `connected()` after the render that created it, `propsChanged()` after a render that changed a prop, and `disconnected()` after the render that removed its root (or on destroy). `import { XComponent } from './x.html'` in the script resolves, through the Vite plugin, to a base class extending `Component`; `src/sinter.components.d.ts` types it from the HTML (props, emits, refs by tag, state from its initial values), written with the project, and by `sinter lsp` when a component's HTML changes. `data-sn-ref` outside a component's markup, or on its root, is `SN102`.
-- `data-sn-early="off"` on a component's tag (or `<sn-component>`) is accepted and has no effect (since 2026-12-11). Any other value is `SN401`; on a component's template or a plain element it is `SN102`.
+- `data-sn-early` is retired (2026-12-12): every page renders from one script, so there is no early script to leave a use out of; anywhere it is `SN101`. `this.early` is gone from a component's script.
 - Diagnostics point to the line in the component, followed by where it is used.
 - `<sn-include>` is gone (0.14; its migration errors went 2026-11-19 and 2026-11-20): it is an unknown element (`SN101`).
 - Slot forwarding: a `<slot>` that carries `slot="<name>"` and is a child of a component's tag forwards what fills it (or its fallback) into that component's slot `<name>`: the elements get `slot="<name>"`, text keeps the name aside. Slot content keeps the use it was first given to (its caller's scope and its `data-sn-s` marker) through any number of components.
@@ -181,7 +181,7 @@ Everything a page shows that needs no response is in its first frame: build-time
 - **It renders as the parser goes.** It runs in the head, before any of the body exists: it starts the page's requests (after the config module, so they go through `configure({ request })`), then watches the parse with a `MutationObserver` and binds each root once the parser has moved past it (it, or an ancestor, has a following node) and the templates it renders are there; `<html>` and the document at once. The observer's callback is a microtask at the end of the parser's task, so it runs before the browser can paint that element, in every browser, with no `blocking` attribute and no hold. At DOMContentLoaded a last pass binds what is left. A binding renders once, and that render is what the page keeps: there is no second renderer and no adoption. So messages, persisted values, state (helpers and `$locale` included), `$url`, branches and loops over them, each resource's status before its data (below), embedded data, and what a component's script builds from them, are in the first frame. On slow networks the browser may paint the top of a page whose rest has not arrived yet: what is shown is rendered, what is not parsed yet is not shown. The script holds the parse while it runs, as any parser-blocking script does.
 - **Later code.** What only interactions need (the action runtime, `rt-act.ts`, and what the generator defers: same-page links, server-event streams, a closed dialog's parts) loads as scripts of its own once the page has rendered (`later` in rt.ts: after DOMContentLoaded and a task); a trigger before then waits for it.
 - **`sinter({ head })`.** `'block'` (default): as above. `'async'`: the page's script carries `async` and goes after the stylesheets, which keep their order: it does not hold the parser, so the first paint may come before it has run, and what it renders follows in a later frame. A page with module scripts of its own (`<script type="module">` in the page or its layout) gets its script `defer`: the app's code runs once the document is parsed, as a module script does, and the page renders with it.
-- `sinter({ firstPaint })`, `earlyBudget` and `lean` are gone (an error names the change). `data-sn-early="off"` on a component's tag is still accepted and has no effect.
+- `sinter({ firstPaint })`, `earlyBudget` and `lean` are gone (an error names the change). `data-sn-early` is `SN101`.
 
 **Data requests.** A page's resources are requested by its script, which runs in the head; a preload link can start one before:
 - Every origin a literal `src` of a resource or a stream names (`https://api.example.com/…`) gets `<link rel="preconnect" href="https://api.example.com" crossorigin>` in the head, before the preloads: DNS, TCP and TLS are done while the scripts download instead of when the first request leaves. `crossorigin` (anonymous), because the request layer sends cross-origin requests with `credentials: 'same-origin'` and `EventSource` connects without credentials. Such a `src` gets a preload (below) only when its origin is listed in `sinter({ origins: [...] })`. Every page adds that list to the runtime's allowlist (after the app's config module, which may still call `configure({ origins })`: an origin listed only there is allowed but not preloaded), so an app lists its API origins once and nothing the runtime would refuse is preloaded. The build names, once, the origins it left to the page's script.
@@ -611,7 +611,6 @@ interface Resource<T> {
   merge(key: string | T, fields: Partial<T>): void;
   remove(key: string | T): void;
   refresh(): Promise<void>;
-  subscribe(fn: (change: Change<T>) => void): () => void;
 }
 ```
 
@@ -1328,11 +1327,9 @@ import { instance } from '@tiaforge-ui/sinter';
 const app = instance(document);            // the page's instance
 
 const messages = app.resource('messages'); // Resource<T>, see Resources and store
-messages.subscribe(change => { /* … */ });
 messages.merge(msg, { is_read: true });
 
-app.request('/api/email/raw?…');           // fetch through the request layer
-app.optimistic(() => messages.remove(msg), () => app.request(url, { method: 'DELETE' }));
+const raw = await app.request('/api/email/raw?…');  // through the request layer: the parsed body
 
 app.on('new_email', payload => notify(payload));  // any server event, mapped or not
 ```
@@ -1342,13 +1339,14 @@ app.on('new_email', payload => notify(payload));  // any server event, mapped or
 | `instance(root)` | the page's instance |
 | `resource(name)` | the store handle of a declared resource |
 | `request(url, init)` | fetch through the middleware chain; same 401 handling |
-| `optimistic(change, run)` | apply `change` as a layer, settle it with the promise from `run`: committed when it resolves, rolled back when it rejects |
 | `on(event, fn)` | subscribe to a server event by name; returns unsubscribe |
 
+(Until 2026-12-12 the instance also had `optimistic(change, run)`, and the handle `subscribe(fn)`: the lean back end
+has no store layers outside a page that declares them, nor a change feed; nothing used them.)
 
 ### Rules
 - Components with a script never write to sinter-managed nodes; neither do custom elements (plain custom elements). Markup written inside a custom element in the page is bound like the rest of the page.
-- Direct store writes from custom elements go to the base, like server events; unconfirmed changes use `app.optimistic()`. Both follow the base/layer model, so SSE and optimistic updates stay consistent.
+- Direct store writes from custom elements go to the data, like server events; an unconfirmed change is an event the page saves with an action (`data-sn-optimistic`).
 - A page has one instance.
 
 ## Developer experience

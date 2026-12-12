@@ -7,10 +7,7 @@ import { MdViewComponent } from './md-view.html';
 
 export class MdView extends MdViewComponent {
   #of: Root | null | undefined = undefined;
-  connected() {
-    if (this.early) this.#of = this.props.doc ?? null;
-    else this.#render();
-  }
+  connected() { this.#render(); }
   propsChanged() { this.#render(); }
   #render() {
     const d = this.props.doc ?? null;

@@ -57,7 +57,10 @@ export function parts(code, ast) {
   return { imports, runtimeNames, other, ir, fns, dropped, features, kept, declared, swap };
 }
 
-/** sinter's feature modules this runtime does itself (`select` is a speed-up it has no need of); any other is reported */
+/**
+ * the features a compiled page names (`import … from '@tiaforge-ui/sinter/runtime/<feature>'`, compiler/index.ts): markers
+ * of what the page uses, which this runtime does itself (no such modules exist); any other name is reported
+ */
 const FEATURES_OK = new Set(['computed', 'refresh', 'fields', 'cache', 'back', 'transition', 'options', 'navigate', 'call', 'typing', 'nested', 'sse', 'components', 'confirm', 'debounce', 'for', 'form', 'keys', 'lets', 'location', 'models', 'optimistic', 'paginate', 'persist', 'query-links', 'select', 'signed-in', 'write-through']);
 
 /** sinter's feature modules installed unchanged on the adapter (what they need of an app, it has) */
