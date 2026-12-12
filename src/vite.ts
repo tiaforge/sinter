@@ -800,6 +800,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   };
   /** the app's early module (`src/sinter.early.ts`), which the shared head script runs */
   let appEarly: string | null = null;
+  /** the app's config module (`src/sinter.config.ts`), which every page's script imports: run once per document */
+  let appConfig: string | null = null;
   const budget = earlyBudget;
   /**
    * build: each script's gzip size, by its text, for the per-page log lines: the chunks pages share (and on a blog every
@@ -2227,6 +2229,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       pagesDone = new Promise((ok) => { pagesReady = ok; });
       if (!helperFiles.size || !entries().length) pagesReady();
       appEarly = p.early;
+      appConfig = p.config;
       // a content namespace loaded per language: an entry missing in a language, through its chain, is the base's (SN522)
       if (content && locales) for (const [exp, d] of content.namespaces) {
         const lists = (l: string) => (content!.perLocale.get(l)?.get(exp)?.value ?? []) as Array<Record<string, unknown>>;
@@ -3305,6 +3308,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
    * One line per page: no JavaScript, or the page's module and the chunks it imports (gzip), and why it
    * needs them (the first few things that run in the browser, where they were written).
    */
+  /** a page's size line, by its entry chunk: printed with its script's text and the shared runtime's (lean's build) */
+  const sizeLines = new Map<string, (page: string, rt: string | null) => void>();
   function reportRuntime(rel: string, chunk: { fileName: string; code: string; imports: string[] } | undefined, bundle: Record<string, unknown> | undefined) {
     const reasons = runtimeOf.get(rel);
     // (nothing to measure for a line nobody sees)
@@ -3312,7 +3317,6 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     const logger = resolved?.logger;
     if (!reasons.length) { logger?.info(`sinter: ${rel}: no JavaScript`); return; }
     const kb = (n: number) => `${(n / 1000).toFixed(1)} kB`;
-    let shared = 0;
     const done = new Set<string>(), todo = [...(chunk?.imports ?? [])];
     while (todo.length) {
       const f = todo.pop()!;
@@ -3320,13 +3324,14 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       done.add(f);
       const c = bundle?.[f] as { type?: string; code?: string; imports?: string[] } | undefined;
       if (c?.type !== 'chunk' || c.code === undefined) continue;
-      shared += gzipSize(c.code);
       todo.push(...(c.imports ?? []));
     }
-    const size = chunk ? `${kb(gzipSize(chunk.code))} gzip${shared ? ` + ${kb(shared)} gzip shared` : ''}` : 'runtime';
     const where = (r: RuntimeReason) => `${r.what} (${relative(root, r.file).split(sep).join('/') || r.file}:${r.line})`;
     const list = reasons.slice(0, 3).map(where).join(', ') + (reasons.length > 3 ? `, and ${reasons.length - 3} more` : '');
-    logger?.info(`sinter: ${rel}: JavaScript ${size}: ${list}${lazySizes(rel, chunk, done, bundle)}`);
+    const line = (size: string) => logger?.info(`sinter: ${rel}: JavaScript ${size}: ${list}${lazySizes(rel, chunk, done, bundle)}`);
+    // (the scripts the build writes are made of these chunks after it: measured once they are written, `sized`)
+    if (chunk) sizeLines.set(chunk.fileName, (page, rt) => line(`${kb(gzipSize(page))} gzip${rt ? ` + ${kb(gzipSize(rt))} gzip shared` : ''}`));
+    else line('runtime');
   }
 
   /**
@@ -3940,7 +3945,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       htmlCount.kept = htmlCount.through = 0;
     },
   };
-  return [main, htmlOut, post, cssImages, fonts, htmlIn, fontCheck, pages, compileHints, crossLate, ...(lean({ head: options.head ?? 'block' }) as Plugin[])];
+  return [main, htmlOut, post, cssImages, fonts, htmlIn, fontCheck, pages, compileHints, crossLate, ...(lean({ head: options.head ?? 'block', app: () => ({ root, config: appConfig, early: appEarly }), sized: (chunk: string, page: string, rt: string | null) => { sizeLines.get(chunk)?.(page, rt); sizeLines.delete(chunk); } }) as Plugin[])];
 }
 
 /**

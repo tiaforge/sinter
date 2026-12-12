@@ -330,7 +330,7 @@ test('classic scripts: the page\'s over a runtime every page shares, nothing imp
   expect(h.ownCode).toContain('toUpperCase');
   expect(h.sharedCode).not.toContain('People');
   // the app's early module (src/sinter.early.js) runs before anything renders
-  expect(h.sharedCode + h.ownCode).toMatch(/dataset\.early = ["'`]yes["'`]/);
+  expect(h.sharedCode + h.ownCode).toMatch(/dataset\.early\s*=\s*["'`]yes["'`]/);
   // `head: 'async'`: the page's script does not hold the parser
   await build({ root, logLevel: 'silent', resolve: { alias }, build: { outDir: join(dir, 'async'), emptyOutDir: true, minify: false }, plugins: [sinter({ head: 'async' })] });
   expect(scripts(readFileSync(join(dir, 'async', 'index.html'), 'utf8'), join(dir, 'async')).own![2]).toBe(' async');

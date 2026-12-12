@@ -79,8 +79,9 @@ test('the merged head is what the build sees: the layout\'s script and styleshee
   expect(head).not.toContain('main.ts');
   expect(head).not.toContain('site.css');
   expect(head).toMatch(/<link rel="stylesheet" crossorigin href="\/assets\/[\w-]+\.css">/);
-  // the page's classic scripts first, before the stylesheets
-  expect(head).toMatch(/<script src="\/assets\/sn-rt-c-[\w-]+\.js" data-sn-rt><\/script><script src="\/assets\/post-c-[\w-]+\.js" data-sn-page><\/script>\s*<link rel="stylesheet"/);
+  // the page's classic scripts first, before the stylesheets (deferred: the layout's own module script is in it, which
+  // runs once the document is parsed, as a module script does)
+  expect(head).toMatch(/<script src="\/assets\/sn-rt-c-[\w-]+\.js" data-sn-rt><\/script><script src="\/assets\/post-c-[\w-]+\.js" defer data-sn-page><\/script>\s*<link rel="stylesheet"/);
   const js = readdirSync(join(out, 'assets')).filter((f) => f.endsWith('.js')).map((f) => readFileSync(join(out, 'assets', f), 'utf8')).join('\n');
   // (minified)
   expect(js).toMatch(/document\.documentElement\.dataset\.main ?= ?["'`]yes["'`]/);

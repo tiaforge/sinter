@@ -75,6 +75,9 @@ export default function lean(options = {}) {
         // sinter's swap module (swap-build.ts): only the build's list, which a page hands to its swap stub, this
         // runtime's or sinter's (generate.ts)
         if (/^\0\/@sinter\/swap(-[\w-]+)?\.js$/.test(id)) return { code: code.replace(/^import .*\n/m, '').replace('export default swap(', 'export default ('), map: null };
+        // the app's config and early modules: once per document (a swap runs the next page's script, which has them too)
+        const app = options.app?.(), file = (u) => u && path.resolve(app.root, u.replace(/^\//, ''));
+        if (app && [file(app.config), file(app.early)].includes(id.replace(/[?#].*$/, ''))) return once(code, this.parse(code), '__snApp' + (file(app.config) == id.replace(/[?#].*$/, '') ? 'C' : 'E'));
         if (!/@sinter\/.*\.html\.js$/.test(id) || !code.includes('const ir = ')) return;
         // (sinter's page modules install the APIs and tokens sinter({ apis }) declares)
         if (code.includes('$tokens')) APP.tokens = true;
@@ -86,7 +89,8 @@ export default function lean(options = {}) {
         report(id.replace(/^.*@sinter\//, ''), out);
         FLAGS.set(id.replace(/^.*@sinter\//, '').replace(/\.js$/, ''), out.no);
         if (options.dump) fs.writeFileSync(path.join(options.dump, id.replace(/^.*@sinter\//, '').replace(/\W+/g, '_') + '.js'), out.code);
-        return { code: out.code, map: null };
+        // (the app's early module first: what it does is there before the page renders)
+        return { code: (app?.early ? `import ${JSON.stringify(app.early)};\n` : '') + out.code, map: null };
       },
     },
     {
@@ -100,6 +104,8 @@ export default function lean(options = {}) {
       // (by default 'core': a visitor's later pages load only their own code; false: one script per page, the smallest
       // first load)
       config: () => ({ build: { modulePreload: false, ...(options.shared !== false && { rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'sn-rt', test: (id) => !!sharedMode() && inShared(id, sharedMode()) }] } } } }) } }),
+      // (`build.sourcemap`: the scripts' maps)
+      configResolved(c) { MAPS = !!c.build.sourcemap; },
       async writeBundle(out, bundle) {
         if (options.classic === false) return;
         const dir = out.dir, req = createRequire(path.join(process.cwd(), 'package.json'));
@@ -113,7 +119,7 @@ export default function lean(options = {}) {
         const used = new Set();
         // the shared runtime: its chunk as a classic script that puts its exports on `__snrt` (the flags every page
         // has: what no page uses stays out of it too)
-        let shared = null, sharedTag = '';
+        let shared = null, sharedTag = '', rtCode = null;
         // sinter's `compileHints`: its entry chunks start with the hint that their functions run on load (compiled at
         // once, not when first called); the scripts made of them keep it (not the lazy ones, loaded when asked for)
         const hint = Object.values(bundle).some((c) => c.type == 'chunk' && c.isEntry && c.code.startsWith(HINT)) ? HINT : '';
@@ -147,25 +153,31 @@ export default function lean(options = {}) {
             swapLazy = { from: path.basename(swapChunk.fileName), code: `(${g} ??= new Promise((ok, no) => { const s = document.createElement('script'), n = document.querySelector('meta[name=csp-nonce]')?.content; s.src = new URL('${name}', document.querySelector('script[data-sn-rt]').src); if (n) s.nonce = n; s.onload = () => ok(globalThis.__snswap); s.onerror = () => { ${g} = null; no(Error('sinter: swap did not load')); }; document.head.append(s); }))` };
           }
           const plugins = [lazy.plugin, ...(swapLazy ? [{ name: 'sn-lazy-swap', transform(code, id) { if (path.resolve(id) == shared) return code.replace(new RegExp(`import\\((["'\\x60])\\./${swapLazy.from.replace(/[.$]/g, '\\$&')}\\1\\)`, 'g'), swapLazy.code); } }] : [])];
-          const b = await rolldown({ input: shared, logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define }, plugins });
-          const { output } = await b.generate({ format: 'iife', name: '__snrt', codeSplitting: false, minify: !process.env.LEAN_NOMIN, sourcemap: !!process.env.LEAN_MAP });
+          const b = await rolldown({ input: shared, logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define }, plugins: [...plugins, ...(MAPS ? [INPUT_MAPS] : [])] });
+          const { output } = await b.generate({ format: 'iife', name: '__snrt', codeSplitting: false, minify: !process.env.LEAN_NOMIN, sourcemap: MAPS || !!process.env.LEAN_MAP });
           await b.close();
-          const rtCode = hint + (lazy.used(output[0].code) ? LOADER : '') + output[0].code;
+          rtCode = hint + (lazy.used(output[0].code) ? LOADER : '') + output[0].code;
           const name = 'sn-rt-c-' + crypto.createHash('sha256').update(rtCode).digest('base64url').slice(0, 8) + '.js';
-          fs.writeFileSync(path.join(dir, 'assets', name), rtCode);
-          if (output[0].map) fs.writeFileSync(path.join(dir, 'assets', name + '.map'), JSON.stringify(output[0].map));
+          writeScript(dir, name, rtCode, output[0]);
           // (its tag next to the page's script: the build's `base`, whatever it is)
           sharedTag = name;
         }
         // what the pages import dynamically (a lazy package's helpers, a component's script): a classic script each,
         // loaded when the page asks (`import()` becomes a script element: `__snLd`), not in the page's script. It
         // reads what it imports of the page's chunk from the page's global (`__snp…`), the runtime from `__snrt`
+        const keep = new Set();
         for (const f of Object.keys(bundle).filter((f) => f.endsWith('.html'))) {
           const file = path.join(dir, f);
           let html = fs.readFileSync(file, 'utf8');
           const m = /<script type="module"[^>]*src="([^"]+)"[^>]*><\/script>\s*/.exec(html);
           if (!m) continue;
           const src = m[1], entry = path.join(dir, src.replace(/^(\.\/|\/)/, '').replace(/^.*?assets\//, 'assets/'));
+          // the page's module scripts: sinter's page module, the app's own (`<script type="module">` in the page)
+          const ch = Object.values(bundle).find((c) => c.type == 'chunk' && c.isEntry && path.join(dir, c.fileName) == entry);
+          const scripts = ch?.facadeModuleId ? this.getModuleInfo(ch.facadeModuleId)?.importedIds ?? [] : [];
+          const ours = scripts.some((i) => /@sinter\/.*\.html\.js$/.test(i)), theirs = scripts.some((i) => !/@sinter\//.test(i) && /\.[cm]?[jt]sx?$|html-proxy/.test(i.replace(/\?(?!html-proxy).*$/, '')));
+          // (only the app's: its module, as it is, and what it imports)
+          if (ch && !ours) { const k = (f) => { if (!keep.has(f)) { keep.add(f); for (const i of [...bundle[f]?.imports ?? [], ...bundle[f]?.dynamicImports ?? []]) k(i); } }; k(ch.fileName); continue; }
           const define = { 'import.meta.url': 'document.baseURI' };
           if (process.env.LEAN_DEBUG) console.log("flags", f, [...FLAGS.keys()]);
           // (the testing module's environment: never in a built page)
@@ -173,17 +185,17 @@ export default function lean(options = {}) {
           for (const k of ['tokens', 'apis', 'retry']) if (!APP[k]) define['globalThis.__snNo_' + k] = 'true';
           for (const k of FLAGS.get(f) ?? []) define['globalThis.__snNo_' + k] = 'true';
           const lz = await lazy.forPage(entry, define);
-          const b = await rolldown({ input: entry, logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define }, plugins: lz.plugins, ...(shared && { external: (id) => path.resolve(id) == shared }) });
+          const b = await rolldown({ input: entry, logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define }, plugins: [...lz.plugins, ...(MAPS ? [INPUT_MAPS] : [])], ...(shared && { external: (id) => path.resolve(id) == shared }) });
           // (LEAN_MAP=1, with `vite build --sourcemap`: a map of the page's script, for bench/bytes)
           // (named when a lazy script reads its exports)
           const pg = lazy.pages.get(path.resolve(entry));
-          const { output } = await b.generate({ format: 'iife', ...(pg && { name: pg }), codeSplitting: false, minify: !process.env.LEAN_NOMIN, sourcemap: !!process.env.LEAN_MAP, ...(shared && { globals: () => '__snrt' }) });
+          const { output } = await b.generate({ format: 'iife', ...(pg && { name: pg }), codeSplitting: false, minify: !process.env.LEAN_NOMIN, sourcemap: MAPS || !!process.env.LEAN_MAP, ...(shared && { globals: () => '__snrt' }) });
           await b.close();
           // web fonts after `load` (fonts.afterLoad: the build moved the page's swap faces to `<noscript data-sn-fonts>`)
           const code = hint + VT + (html.includes('data-sn-fonts') ? FONTS : '') + (lazy.used(output[0].code) ? LOADER : '') + output[0].code;
           const name = path.basename(entry).replace(/-[\w-]{8}\.js$/, '') + '-c-' + crypto.createHash('sha256').update(code).digest('base64url').slice(0, 8) + '.js';
-          fs.writeFileSync(path.join(dir, 'assets', name), code);
-          if (output[0].map) fs.writeFileSync(path.join(dir, 'assets', name + '.map'), JSON.stringify(output[0].map));
+          writeScript(dir, name, code, output[0]);
+          if (ch) options.sized?.(ch.fileName, code, rtCode);
           // the values the build worked out that the page's code reads (`$d(n)`, in the body's end as sinter writes them):
           // before the page's script, which makes its states with them before the parser reaches the body
           const ids = new Set([...code.matchAll(/\$d\((\d+)\)/g)].map((x) => x[1]));
@@ -193,7 +205,7 @@ export default function lean(options = {}) {
           html = html.replace(/<script type="application\/json" data-sn="(\d+)">[\s\S]*?<\/script>/g, (t, id, at) => (ids.has(id) || at < headEnd ? ((data += t), '') : t));
           // (the scripts are in `assets/` itself, a page in a folder's as well: `src` up to it)
           const at0 = src.replace(/^((?:.*?\/)?assets\/).*$/, '$1'), to = at0 == src ? src.replace(/[^/]+$/, '') : at0;
-          const tag = data + (sharedTag && `<script src="${to + sharedTag}" data-sn-rt></script>`) + `<script src="${to + name}"${options.head == 'async' ? ' async' : ''}${sharedTag ? ' data-sn-page' : ''}></script>`;
+          const tag = data + (sharedTag && `<script src="${to + sharedTag}" data-sn-rt></script>`) + `<script src="${to + name}"${theirs ? ' defer' : options.head == 'async' ? ' async' : ''}${sharedTag ? ' data-sn-page' : ''}></script>`;
           // `data-sn-preload`: a lazy chunk's preload, its classic script's and those it loads first
           const pre = new Set();
           html = html.replace(/<link rel="modulepreload"[^>]*\shref="([^"]+)"[^>]*>(\s*)/g, (t, h, ws) => {
@@ -205,7 +217,7 @@ export default function lean(options = {}) {
           });
           html = html.replace(m[0], '').replace(/<link rel="modulepreload"[^>]*>\s*/g, '')
           // sinter's own head scripts (the view-transition hold of the swap): the page's script renders, nothing to hold
-          html = html.replace(/<script src="[^"]*-head-[\w-]{8}\.js"><\/script>\s*/g, '');
+          html = html.replace(/<script src="([^"]*-head-[\w-]{8}\.js)"><\/script>\s*/g, (t, h) => (fs.rmSync(path.join(dir, 'assets', path.basename(h)), { force: true }), ''));
           // before the stylesheets: its requests start at once, and a stylesheet before it would hold it
           // (not one in a `<noscript>`: the fonts' stylesheet for a visitor without scripts)
           const at = options.head == 'async' ? -1 : html.replace(/<noscript\b[\s\S]*?<\/noscript>/gi, (m) => ' '.repeat(m.length)).search(/<link rel="stylesheet"/);
@@ -214,19 +226,30 @@ export default function lean(options = {}) {
           used.add(entry);
         }
         // the ES chunks the pages were made of are not loaded any more
-        if (options.keepModules !== true && !process.env.LEAN_MAP) for (const [f, c] of Object.entries(bundle)) if (c.type == 'chunk') { fs.rmSync(path.join(dir, f), { force: true }); fs.rmSync(path.join(dir, f + '.map'), { force: true }); }
+        if (options.keepModules !== true && !process.env.LEAN_MAP) for (const [f, c] of Object.entries(bundle)) if (c.type == 'chunk' && !keep.has(f)) { fs.rmSync(path.join(dir, f), { force: true }); fs.rmSync(path.join(dir, f + '.map'), { force: true }); }
       },
     },
   ];
 }
 
 /**
+ * a module run once per document (`key`, a global): its imports as they are, the rest only where the global is not set;
+ * not one that exports (what it exports would be gone)
+ */
+function once(code, ast, key) {
+  if (ast.body.some((st) => /^Export/.test(st.type))) return;
+  let head = '', body = '';
+  for (const st of ast.body) (st.type == 'ImportDeclaration' ? (head += code.slice(st.start, st.end) + '\n') : (body += code.slice(st.start, st.end) + '\n'));
+  return { code: `${head}if (!globalThis.${key}) {\nglobalThis.${key} = 1;\n${body}}\n`, map: null };
+}
+
+/** cross-document view transitions between the site's pages: a constructed sheet (a `style-src` policy allows it, an inline `<style>` not) */
+const VT = "try{var __snVt=new CSSStyleSheet;__snVt.replaceSync('@view-transition{navigation:auto}');document.adoptedStyleSheets=[...document.adoptedStyleSheets,__snVt]}catch(e){}\n";
+/**
  * loads a lazy script once (and first the lazy scripts it imports): its global's value. `x`: [file, global, deps], the file
  * next to the script that defined the loader (the first page script)
  * (under a nonce policy, with the document's nonce)
  */
-/** cross-document view transitions between the site's pages: a constructed sheet (a `style-src` policy allows it, an inline `<style>` not) */
-const VT = "try{var __snVt=new CSSStyleSheet;__snVt.replaceSync('@view-transition{navigation:auto}');document.adoptedStyleSheets=[...document.adoptedStyleSheets,__snVt]}catch(e){}\n";
 const LOADER = "globalThis.__snLd||(globalThis.__snLdB=document.currentScript.src);var __snLd=globalThis.__snLd??=function(x){var c=__snLd.c??={},b=globalThis.__snLdB;return c[x[0]]??=Promise.all(x[2].map(__snLd)).then(function(){return new Promise(function(ok,no){var s=document.createElement('script'),n=document.querySelector('meta[name=csp-nonce]');s.src=new URL(x[0],b);if(n)s.nonce=n.content;s.onload=function(){ok(globalThis[x[1]])};s.onerror=function(){delete c[x[0]];no(Object.assign(Error('sinter: '+x[0]+' did not load'),{url:s.src}))};document.head.append(s)})})};\n";
 
 /**
@@ -347,6 +370,16 @@ const inShared = (id, mode) => id.startsWith(DIST + path.sep) && (mode == 'all'
   || /[\\/]lean[\\/](rt|env|net|net-token|rt-app|rt-nav|rt-ql|rt-vt|rt-swap|rt-morph)\.[jt]s$/.test(id)
   || /[\\/](dist|src)[\\/](swap|links|transition|vt-types|query-links|navigate)\.[jt]s$/.test(id));
 
+let MAPS = false;
+/** `build.sourcemap`: the chunks' own maps, which the scripts' maps go through (to the page's HTML, the app's sources) */
+const INPUT_MAPS = { name: 'sn-input-maps', load(id) { const f = id.replace(/[?#].*$/, ''); if (/\.js$/.test(f) && fs.existsSync(f + '.map')) return { code: fs.readFileSync(f, 'utf8').replace(/\n\/\/# sourceMappingURL=.*\s*$/, '\n'), map: fs.readFileSync(f + '.map', 'utf8') }; } };
+/** a script into assets/, with its map (moved by the lines put before the bundle's code) */
+function writeScript(dir, name, code, out) {
+  if (!out.map) return fs.writeFileSync(path.join(dir, 'assets', name), code);
+  const map = { ...out.map, mappings: ';'.repeat(code.slice(0, code.length - out.code.length).split('\n').length - 1) + out.map.mappings };
+  fs.writeFileSync(path.join(dir, 'assets', name), code.replace(/\n\/\/# sourceMappingURL=.*\s*$/, '') + `\n//# sourceMappingURL=${name}.map\n`);
+  fs.writeFileSync(path.join(dir, 'assets', name + '.map'), JSON.stringify(map));
+}
 /** per page (`index.html`): the runtime flags it turns off */
 const FLAGS = new Map();
 /** app-wide: what the app's own modules turn on */
