@@ -103,10 +103,10 @@ test('the package is a script of its own, which the page\'s script loads on dema
   // nor in the page's head
   expect(h).not.toContain(pkg);
   expect(h).not.toMatch(/type="module"|modulepreload/);
-  // the loader knows the script's URL, for the stale check: a file the build wrote
+  // every script the page names is a file the build wrote
   const code = assets().map(read).join('\n');
   expect(code).not.toMatch(/["']__SN_CHUNK__[/\\]/);
-  for (const m of page.matchAll(/["'`]\.\/([\w.-]+\.js)["'`]/g)) expect(assets()).toContain(m[1]);
+  for (const m of page.matchAll(/["'`]([\w.-]+-c-[\w-]{8}\.js)["'`]/g)) expect(assets()).toContain(m[1]);
 });
 
 test.skipIf(!chromium)('the first call loads the package; a removed script is a stale page', async () => {

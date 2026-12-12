@@ -1,5 +1,7 @@
 # Rendering benchmarks
 
+> Measured with the previous back end (an early script in the head, then a page module run by the interpreter), since replaced by one script per page ([first paint](first-paint.md#the-pages-script)): the numbers and the design described below are that back end's.
+
 **How fast is sinter's runtime at rendering and updating lists?** On the standard
 [js-framework-benchmark](https://github.com/krausest/js-framework-benchmark) operations, level with
 ivi, ahead of Solid and Svelte 5 on CPU and behind Solid on memory. Against the official Chrome 156 results

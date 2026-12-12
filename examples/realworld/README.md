@@ -47,39 +47,30 @@ so nothing after the body moves when it comes in. Raw HTML in a body shows as te
 `html: 'text'`), and sinter refuses a link's or an image's `javascript:` URL (it renders without it): the XSS
 suite's payloads stay inert. Until 2026-11-17 the body was marked and DOMPurify in an island,
 `<conduit-markdown>`; the comparison is in the [markdown library's docs](../../packages/sinter-markdown/docs/markdown.md#performance).
-The parser loads with the article page. `<md-doc>` builds the body with its script renderer (`<md-view>`), and with embedded
-data its early renderer (`md-view.early.ts`, [early renderers](../../docs/components.md#early-renderers)) builds it in the first
-paint with the rest of the article; the page module's instance keeps those elements. Without the early renderer the body came
-in at mount and moved the comments below it (Lighthouse mobile through sinter-axum, 2026-11-22: CLS 0.444 and a score of 79;
-with it CLS 0.001, 100, and LCP the first paint, as the components' `templates: true` had). The API has a `token`, so what sinter-axum embeds is the signed-out answer:
+The parser loads with the article page: `<md-doc>` builds the body with `<md-view>` as the article renders, in the
+page's script, so with embedded data (`SINTER_EMBED`) the body is in the first paint with the rest of the article,
+and nothing below it moves. The API has a `token`, so what sinter-axum embeds is the signed-out answer:
 `openapi.yml` marks the article, comments, list and profile reads as optional (`security: [{}, { Token: [] }]`) and the tags
-public, and a visitor with a token stored gets those from the API, with it (until 2026-11-22 the spec said neither, and
-nothing was embedded). With embedded data (`SINTER_EMBED`), the body renders in the early script
-like the rest of the article, so the parser is in the article's early file (30.7 kB gzip with the shared script, `firstPaint.budget` raised to
-40 KB in `vite.config.js`), and the page module takes that instance instead of a copy of its own
-([own copies](../../docs/first-paint.md#own-copies)). Measured on the article page (Lighthouse mobile, a local
-API, median of 5):
+public, and a visitor with a token stored gets those from the API, with it.
+
+Measured before the page's script replaced the early script and the page module (2026-12), on the article page
+(Lighthouse mobile, a local API, median of 5); the numbers are history, the shape still holds:
 
 | | static | sinter-axum: first paint / LCP |
 | --- | ---: | ---: |
 | marked + DOMPurify, before | 2,412 ms | 1,410 / 2,129 ms |
-| sinter-markdown, the body in the early script | 2,389 ms | 1,359 / **1,359** ms |
-| sinter-markdown, the body at mount (`<md-doc data-sn-early="off">`) | | 1,354 / 2,127 ms |
+| sinter-markdown, the body in the first paint | 2,389 ms | 1,359 / **1,359** ms |
+| sinter-markdown, the body at mount | | 1,354 / 2,127 ms |
 | sinter-markdown, the parser lazy | 2,566 ms | 1,440 / 2,266 ms |
 
-Until the page module shared the early file's parser (2026-11-17), the body in the first frame cost the parser twice:
-91.8 kB of scripts transferred (brotli); now 67.2 kB, with 49 ms of blocking time instead of 70 and the same LCP
-(Lighthouse mobile through sinter-axum, median of 9; a swap into the article, which runs no early file, loads the
-parser's own chunk beside the page module: 857 ms from the click to the body instead of 958 on slow 4G).
 At mount, what follows the body needed CSS to hold it back (CLS 0.452 without); in the first frame it needs none.
 
 `SINTER_COMPUTE=1` beside `SINTER_EMBED=1` builds the article with the parser lazy and `md.parse` in `compute`
 ([helpers the server runs](../../docs/compute.md)): a server layer that runs `sinter-compute.mjs` writes the article's
-tree into the page, so the body is in the first frame without the parser in the early file (4.7 kB gzip with
-it, 26.8 kB without `SINTER_COMPUTE`, plus the 3.8 kB shared script, as the build reports them). The parser is not
-downloaded on such a page: `<md-view>`'s script is a small chunk of its own that imports the builder only. Without
-a server that runs it, the body renders once the parser has loaded, as with the parser lazy. Not measured with
-Lighthouse yet.
+tree into the page, so the body is in the first frame without the parser in the page's script. `<md-view>`'s script
+is then a small chunk of its own that imports the builder only. Without a server that runs it, the body renders once
+the parser has loaded, as with the parser lazy.
+
 The library is linked from `packages/` (`file:`), so `resolve.dedupe` in `vite.config.js` points its imports
 of sinter at the app's.
 

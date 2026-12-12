@@ -1,5 +1,7 @@
 # Weather Front: sinter compared with 12 frameworks
 
+> Measured with the previous back end (an early script in the head, then a page module run by the interpreter), since replaced by one script per page ([first paint](first-paint.md#the-pages-script)): the numbers and the design described below are that back end's.
+
 [lissy93/framework-benchmarks](https://github.com/lissy93/framework-benchmarks) builds one weather app in 16+
 frontend frameworks against one spec, one shared Playwright suite, one set of stylesheets and one mock data file,
 and measures each with the same scripts. sinter's version is [`examples/weather`](../examples/weather/README.md). It

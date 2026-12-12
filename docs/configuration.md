@@ -43,7 +43,7 @@ fixture pages, in `fixtures/` ([docs/libraries.md](libraries.md)).
 | `src/sinter.helpers.js` | functions and namespaces for expressions, [below](expressions.md#helpers) |
 | `src/sinter.actions.js` | functions for `data-sn-call` and `<sn-resource call>` ([docs/actions.md](actions.md)) |
 | `src/sinter.config.js` | the module that calls `configure()`, [below](#the-config-module) |
-| `src/sinter.early.js` | code that runs before the first paint ([docs/first-paint.md](first-paint.md)) |
+| `src/sinter.early.js` | code that runs first in every page's script, before the config module ([docs/first-paint.md](first-paint.md#your-own-early-code)) |
 | `src/sinter.types.ts` (or `.d.ts`, `.js`) | the types `type="..."` may name ([docs/type-checking.md](type-checking.md)) |
 | `src/sinter.content.ts` | collections for `src="content:…"` ([docs/resources.md](resources.md)); `sinter({ content: false })` turns it off |
 
@@ -58,7 +58,7 @@ fixture pages, in `fixtures/` ([docs/libraries.md](libraries.md)).
 | Option | Default | Purpose |
 | --- | --- | --- |
 | `typecheck` | on with TypeScript | run `sinter check` at the end of `vite build` and fail the build on type errors; `false` turns it off |
-| `compileHints` | `false` | each page module starts with V8's `//# allFunctionsCalledOnLoad`, so Chromium compiles it as the page loads instead of each function at its first call: worth it where a first render runs much of the code at once (a large parse in the browser); a large page module compiles longer up front. The file with sinter's core gets it too, as nearly all of it runs at every load. Other browsers ignore the comment |
+| `compileHints` | `false` | each page's script starts with V8's `//# allFunctionsCalledOnLoad`, so Chromium compiles it as the page loads instead of each function at its first call: worth it where a first render runs much of the code at once (a large parse in the browser); a large script compiles longer up front. The shared runtime gets it too, as nearly all of it runs at every load. Other browsers ignore the comment |
 | `complexity` | warnings | `SN507`, expressions that outgrew markup ([below](expressions.md#what-belongs-in-markup)): `{ level: 'error' }` fails the build, `false` turns it off |
 | `explainWrites` | `false` | `SN548` at each alias whose value the compiler cannot follow, which makes the handlers it reaches mark every state scope and resource (each re-renders everything that reads state): where it was made, what it holds, the handlers; and at each helper call whose result, held in state, makes the handlers that write inside that state also mark the state the helper was given (`draft = newDraft(item, today)`): the call, the handlers, the fields ([docs/diagnostics.md](diagnostics.md#sn548-untraceable-writes)). A warning, also in strict mode |
 | `expansionLimit` | `10000` | the most rows and component instances a page expands at build time; past it the list or tree renders in the browser, with `SN536` ([docs/static-pages.md](static-pages.md#what-is-static)) |
@@ -80,15 +80,13 @@ What the build writes for the site as a whole: page URLs, languages, and pages w
 
 | Option | Default | Purpose |
 | --- | --- | --- |
-| `firstPaint` | `true` | write build-time values into the HTML and render what needs no data as the page loads. `false` waits for the page module ([docs/first-paint.md](first-paint.md)) |
-| `firstPaint.budget` | `10000` | an early script above this many gzipped bytes is a build warning: `firstPaint: { budget: 20000 }` |
+| `head` | `'block'` | where the page's script goes: `'block'` first in the head, before the stylesheets, so the page renders as it is parsed; `'async'` after the stylesheets, `async`, so the first paint does not wait for it ([docs/first-paint.md](first-paint.md#head-block-or-async)) |
 | `minifyHtml` | `true` | builds: remove your comments, and the white space your stylesheets show to render nothing, from every page's HTML. Dev never minifies ([docs/minify.md](minify.md)) |
-| `embed` | `false` | for a server that writes each page's data into the HTML: pages get placeholders instead of early requests, and the build writes `sinter-embed.json` listing them. `vite dev` is unaffected |
+| `embed` | `false` | for a server that writes each page's data into the HTML: pages get placeholders instead of requests from the browser, and the build writes `sinter-embed.json` listing them. `vite dev` is unaffected |
 | `compute` | `[]` | with `embed`: helpers of lazy packages the server runs for a waiting let (`['md.parse']`): the page gets a placeholder for the result, and the build writes `sinter-compute.mjs` for the server. With the result in the page the let is in the first frame and the call loads nothing; without, it waits as before ([docs/compute.md](compute.md)) |
 | `lazy` | `[]` | packages loaded on first call instead of with the page (`['openpgp']`): your imports of one become stubs that share one `import()`, so it is a chunk of its own. Only awaited calls of its exports work (`SN324`); `data-sn-import` and `data-sn-preload` load it sooner ([docs/lazy.md](lazy.md)) |
 | `origins` | `[]` | other origins your resources, actions and streams may call. Added to every page's allowlist and preloaded like same-origin requests, without credentials. The origins of `apis` are added for you; list here only origins that are no API (an image host). Put them here, not in `configure({ origins })` |
-| `prefetch.data` | `true` | request the next page's data when a link is about to be followed ([docs/navigation.md](navigation.md)). `prefetch: false` turns off this and `prefetch.html`, as `<html data-sn-prefetch="off">` does for one page |
-| `prefetch.html` | `true` | Speculation Rules for links between pages (Chromium): `true` (the next page's HTML), `false`, or `{ prerender, delivery }` (`prerender: true`: the whole page; `prerender: 'auto'`: the pages the build can show do nothing on load but read, the rest prefetched, [docs/navigation.md](navigation.md#prerendering-chosen-per-page)) |
+| `prefetch.html` | `true` | Speculation Rules for links between pages (Chromium; `prefetch: false` is the same as `false` here, as `<html data-sn-prefetch="off">` is for one page): `true` (the next page's HTML), `false`, or `{ prerender, delivery }` (`prerender: true`: the whole page; `prerender: 'auto'`: the pages the build can show do nothing on load but read, the rest prefetched, [docs/navigation.md](navigation.md#prerendering-chosen-per-page)) |
 | `swap` | `false` | links and `navigate()` to another page of the app swap it in instead of loading it, keeping `data-sn-permanent` elements (an audio player plays on). Read what changes first ([docs/navigation.md](navigation.md#swaps)) |
 
 `prefetch.html` is delivered as an inline script in every page, so it needs no server setup. A CSP declared in a `<meta>` gets the script's hash from the build. A CSP sent as a response header needs `'inline-speculation-rules'` in `script-src`, or `delivery: 'header'`: the build then writes `speculation-rules.json` at the site root, and your server sends it as `application/speculationrules+json` in a `Speculation-Rules` header on every page (`vite dev` and `vite preview` do both). Details in [docs/navigation.md](navigation.md).
@@ -115,7 +113,7 @@ sinter({ fonts: { preload: ['Inter', { family: 'Inter', weight: 700 }] } })
 
 The build fails when a page preloads a face of a family its stylesheets never use, or when no page has the face at all. In dev, sinter warns when a page did not render with the face in its first frames: a preload competes with what the first paint needs.
 
-Whatever this option says, on pages with an early script a build loads these faces of the page's bundled CSS (Google Fonts, self-hosted or your own `@font-face`), other than those in `preload`, after the window's `load` event (or 2 s after the first contentful paint): faces with `font-display: swap`, and faces of text fonts without a `font-display`, which become `swap` (icon fonts, told apart by their files, stay as they are). They move into a stylesheet of their own, which the page links in `<noscript>` and its early script adds, so they do not compete with the first paint's files; the text painted before them is in a fitted fallback family (a system font with the web font's metrics, named after the web font in the stylesheets' font lists). Builds only; there is no option. See [first paint](first-paint.md#fonts-after-the-load).
+Whatever this option says, on pages with a script a build loads these faces of the page's bundled CSS (Google Fonts, self-hosted or your own `@font-face`), other than those in `preload`, after the window's `load` event (or 2 s after the first contentful paint): faces with `font-display: swap`, and faces of text fonts without a `font-display`, which become `swap` (icon fonts, told apart by their files, stay as they are). They move into a stylesheet of their own, which the page links in `<noscript>` and its script adds, so they do not compete with the first paint's files; the text painted before them is in a fitted fallback family (a system font with the web font's metrics, named after the web font in the stylesheets' font lists). Builds only; there is no option. See [first paint](first-paint.md#fonts-after-the-load).
 
 To self-host fonts (no requests to Google, `font-src 'self'`), use a local package such as Fontsource instead of the Google Fonts link; `preload` finds its faces in the bundled CSS. See [first paint](first-paint.md#self-hosted-fonts).
 
@@ -131,7 +129,7 @@ To self-host fonts (no requests to Google, `font-src 'self'`), use a local packa
 
 ## The config module
 
-`src/sinter.config.js` is imported before the page mounts. It calls `configure()` once. It runs on the
+`src/sinter.config.js` runs in the page's script before anything is rendered or requested (after `src/sinter.early.js`). It calls `configure()` once. It runs on the
 pages that run sinter: a page with nothing to run ships no JavaScript, this module included
 ([docs/static-pages.md](static-pages.md)), so code meant for every page goes in a script the layout includes.
 
@@ -153,9 +151,9 @@ configure({
 
 `configure()` takes only the keys you pass and leaves the rest as they were.
 
-Requests whose URL is known before the page script are sent early, before this module runs
-([first paint](first-paint.md#requests-start-early)). `header()`, or a `request` middleware that may change the request,
-turns that off for APIs without a `token`; `onUnauthorized()` and a middleware that passes the request it was given to
+The page's requests start after this module has run, so they go through its middleware; only preload links
+leave before it ([first paint](first-paint.md#requests-start-early)). `header()`, or a `request` middleware that may change the request,
+turns those off for APIs without a `token`; `onUnauthorized()` and a middleware that passes the request it was given to
 `next` untouched do not. The build reads which is which from this module's code
 ([first paint](first-paint.md#request-middleware-and-sign-in)).
 
@@ -205,7 +203,7 @@ Built in:
 | `onUnauthorized(handler)` | calls `handler(request, response)` on a 401 |
 | `loginRedirect({ to, returnUrl })` | stores the current URL (same-origin and under an allowed prefix only), clears persisted state, goes to `to`. It never resolves, so `then` and `catch` do not run |
 | `takeReturnUrl(allow)` | on the login page: the stored URL if it is same-origin and under an allowed prefix, else `null`; removes it |
-| `clearStored()` | removes what sinter stored in the browser: `data-sn-persist` values, the page-load cache and next-page data. Call it on sign-in and sign-out (an API's `token` does it itself, and `signOut()` with it) |
+| `clearStored()` | removes what sinter stored in the browser: `data-sn-persist` values and the page-load cache. Call it on sign-in and sign-out (an API's `token` does it itself, and `signOut()` with it) |
 
 Requests time out after 30 seconds, and nothing is sent twice unless a [retry policy](retry.md) says so.
 

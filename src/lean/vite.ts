@@ -147,7 +147,7 @@ export default function lean(options = {}) {
             const name = 'sn-swap-c-' + crypto.createHash('sha256').update(output[0].code).digest('base64url').slice(0, 8) + '.js';
             fs.writeFileSync(path.join(dir, 'assets', name), output[0].code);
             const g = 'globalThis.__snswapP';
-            swapLazy = { from: path.basename(swapChunk.fileName), code: `(${g} ??= new Promise((ok, no) => { const s = document.createElement('script'), n = document.querySelector('meta[name=csp-nonce]')?.content; s.src = new URL('${name}', document.querySelector('script[data-sn-rt]').src); if (n) s.nonce = n; s.onload = () => ok(globalThis.__snswap); s.onerror = () => { ${g} = null; no(Error('sinter: swap did not load')); }; document.head.append(s); }))` };
+            swapLazy = { from: path.basename(swapChunk.fileName), code: `(${g} ??= new Promise((ok, no) => { const s = document.createElement('script'), n = document.querySelector('meta[name=csp-nonce]')?.content; s.src = (${TT})(new URL('${name}', document.querySelector('script[data-sn-rt]').src).href); if (n) s.nonce = n; s.onload = () => ok(globalThis.__snswap); s.onerror = () => { ${g} = null; no(Error('sinter: swap did not load')); }; document.head.append(s); }))` };
           }
           const plugins = [lazy.plugin, ...(swapLazy ? [{ name: 'sn-lazy-swap', transform(code, id) { if (path.resolve(id) == shared) return code.replace(new RegExp(`import\\((["'\\x60])\\./${swapLazy.from.replace(/[.$]/g, '\\$&')}\\1\\)`, 'g'), swapLazy.code); } }] : [])];
           const b = await rolldown({ input: shared, logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define }, plugins: [...plugins, ...(MAPS ? [INPUT_MAPS] : [])] });
@@ -238,6 +238,13 @@ function once(code, ast, key) {
   return { code: `${head}if (!globalThis.${key}) {\nglobalThis.${key} = 1;\n${body}}\n`, map: null };
 }
 
+/**
+ * a script's URL as a Trusted Types sink takes it (`require-trusted-types-for 'script'`): through the policy `sinter`,
+ * which takes only URLs under the directory of sinter's scripts (the scripts the build wrote); a plain string where the
+ * browser has no Trusted Types. A `trusted-types` directive lists `sinter` (docs/security.md)
+ */
+const TT = "(function(u){var t=globalThis.trustedTypes;if(!t)return u;var b=new URL('.',document.querySelector('script[data-sn-rt],script[data-sn-page]').src).href;var p=globalThis.__snTT??=t.createPolicy('sinter',{createScriptURL:function(v){if(v.indexOf(b))throw Error('sinter: not a script of this build: '+v);return v}});return p.createScriptURL(u)})";
+
 /** cross-document view transitions between the site's pages: a constructed sheet (a `style-src` policy allows it, an inline `<style>` not) */
 const VT = "try{var __snVt=new CSSStyleSheet;__snVt.replaceSync('@view-transition{navigation:auto}');document.adoptedStyleSheets=[...document.adoptedStyleSheets,__snVt]}catch(e){}\n";
 /**
@@ -245,7 +252,7 @@ const VT = "try{var __snVt=new CSSStyleSheet;__snVt.replaceSync('@view-transitio
  * next to the script that defined the loader (the first page script)
  * (under a nonce policy, with the document's nonce)
  */
-const LOADER = "globalThis.__snLd||(globalThis.__snLdB=document.currentScript.src);var __snLd=globalThis.__snLd??=function(x){var c=__snLd.c??={},b=globalThis.__snLdB;return c[x[0]]??=Promise.all(x[2].map(__snLd)).then(function(){return new Promise(function(ok,no){var s=document.createElement('script'),n=document.querySelector('meta[name=csp-nonce]');s.src=new URL(x[0],b);if(n)s.nonce=n.content;s.onload=function(){ok(globalThis[x[1]])};s.onerror=function(){delete c[x[0]];no(Object.assign(Error('sinter: '+x[0]+' did not load'),{url:s.src}))};document.head.append(s)})})};\n";
+const LOADER = "globalThis.__snLd||(globalThis.__snLdB=document.currentScript.src);var __snLd=globalThis.__snLd??=function(x){var c=__snLd.c??={},b=globalThis.__snLdB;return c[x[0]]??=Promise.all(x[2].map(__snLd)).then(function(){return new Promise(function(ok,no){var s=document.createElement('script'),n=document.querySelector('meta[name=csp-nonce]');s.src=__snLd.u(new URL(x[0],b).href);if(n)s.nonce=n.content;s.onload=function(){ok(globalThis[x[1]])};s.onerror=function(){delete c[x[0]];no(Object.assign(Error('sinter: '+x[0]+' did not load'),{url:s.src}))};document.head.append(s)})})};__snLd.u??=" + TT + ";\n";
 
 /**
  * The chunks the pages import dynamically, each built as a classic script (leaves first). One whose static imports
@@ -304,9 +311,10 @@ async function lazyScripts(bundle, dir, rolldown, crypto, shared, define) {
   for (const f of cand) visit(f);
   // what each lazy chunk loads as: `[file, global, deps]` (`pg`: a page's own builds, over the others)
   const out = new Map();
-  // (and the chunk's name where the loader names its file, for a failed load: the classic script's)
+  // (and the chunk's name where the loader names its file: the classic script's, without `./`, which `lazy` takes for no
+  // URL: a failed load names its own, `__snLd`'s, and a script that threw is not a stale page)
   const rewriter = (map) => (code) => code.replace(/import\((["'`])\.\/([\w.-]+\.js)\1\)/g, (m, q, f) => (map.has('assets/' + f) ? `__snLd(${map.get('assets/' + f)})` : m))
-    .replace(/(["'`])\.\/([\w.-]+\.js)\1/g, (m, q, f) => (map.has('assets/' + f) ? q + './' + JSON.parse(map.get('assets/' + f))[0] + q : m));
+    .replace(/(["'`])\.\/([\w.-]+\.js)\1/g, (m, q, f) => (map.has('assets/' + f) ? q + JSON.parse(map.get('assets/' + f))[0] + q : m));
   const lazyPlugin = (map) => ({ name: 'sn-lazy-scripts', transform(code) { const c = map.size && code.includes('import(') ? rewriter(map)(code) : code; if (c != code) return { code: c, map: null }; } });
   const plugin = lazyPlugin(out);
   /** builds lazy chunk `f` as a classic script; `pg`: for that page (its define, its builds of the others); the names it reads of each shared chunk */

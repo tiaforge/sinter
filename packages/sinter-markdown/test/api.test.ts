@@ -114,16 +114,16 @@ describe.each((['eager', 'lazy'] as const))('the parser %s', (kind) => {
   });
 });
 
-/** the page module of a build, and the other chunks */
+/** the page's script of a build, and the other scripts */
 const chunks = (dir: string) => {
-  const entry = /<script type="module"[^>]*src="\/([^"]+)"/.exec(readFileSync(join(dir, 'index.html'), 'utf8'))![1]!;
+  const entry = /<script src="\/([^"]+)"[^>]*data-sn-page/.exec(readFileSync(join(dir, 'index.html'), 'utf8'))![1]!;
   const all = readdirSync(join(dir, 'assets')).filter((f) => f.endsWith('.js')).map((f) => `assets/${f}`);
   return { entry: readFileSync(join(dir, entry), 'utf8'), others: all.filter((f) => f !== entry).map((f) => readFileSync(join(dir, f), 'utf8')) };
 };
 // the entity table is the parser's largest part: where it is, the parser is
 const PARSER = /AElig/;
 
-test('with the parser lazy, the page module holds no parser; it loads in a chunk of its own', () => {
+test('with the parser lazy, the page\'s script holds no parser; it loads in a script of its own', () => {
   const lazy = chunks(builds.lazy), eager = chunks(builds.eager);
   expect(lazy.entry).not.toMatch(PARSER);
   expect(lazy.others.filter((c) => PARSER.test(c))).toHaveLength(1);

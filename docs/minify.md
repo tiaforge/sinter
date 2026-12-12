@@ -7,7 +7,7 @@ nothing. The page looks the same at every viewport width; it is smaller. Dev nev
 sinter({ minifyHtml: false }) // keep the HTML as written
 ```
 
-The JavaScript is minified by Vite as usual (`build.minify`, which sinter's early files follow too). Neither
+The JavaScript is minified by Vite as usual (`build.minify`, which the page scripts sinter writes follow too). Neither
 the HTML nor the JavaScript is compressed by the build: gzip or brotli is the server's or the host's job.
 
 ## What it saves

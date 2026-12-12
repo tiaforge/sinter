@@ -202,10 +202,10 @@ const textFn = (text: string): string => {
 };
 
 /**
- * Step 1 of a page's dictionary (docs/messages.md#messages-in-the-early-script): in a module of a page's early script, each
+ * Step 1 of a page's dictionary (docs/messages.md#the-pages-dictionary): in a module of a page's script, each
  * use of a message whose entry in the page's language is a plain text (`textOf(key)` is a string: what the messages
  * module would read from the page's dictionary) is replaced by what the messages module would make of it, so the
- * early script needs neither the entry nor the module. Exact by construction, for every shape:
+ * page's script needs neither the entry nor the module. Exact by construction, for every shape:
  * - `m.key()`, and a call whose arguments do not reach a placeholder of the text (it has none, or there are no
  *   arguments): the text, after the arguments are evaluated (`(a, b, "text")`);
  * - any other call (`m.key({ n: x })`, `m.key(params)`, a spread): the same call of a

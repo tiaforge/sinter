@@ -69,9 +69,9 @@ export function tableDate(t: string[], d: Date, utc: boolean): string | null {
 }
 
 /**
- * The early file's `date` on a page in one language (`lang`): a date in a style the build wrote a table for (`t`) is
+ * The page script's `date` on a page in one language (`lang`): a date in a style the build wrote a table for (`t`) is
  * read off the table, without `Intl`, whose first formatter costs a document about 10 ms before the first paint
- * (docs/first-paint.md#the-early-script). Anything else is `date`'s: a time, a style without a table, a locale the
+ * (docs/first-paint.md#the-pages-script). Anything else is `date`'s: a time, a style without a table, a locale the
  * app's early module set that is not the page's, a year the tables do not serve.
  */
 export const $dates = (lang: string, t: Partial<Record<Style, string[]>>): typeof date => (v, style = 'medium', timeStyle) => {

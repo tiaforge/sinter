@@ -25,12 +25,12 @@ tools/realworld/run-e2e.sh .work/<name>
 - Starts the API (bun api.mjs, fresh SQLite DB) on :8000 if nothing answers there and stops it at exit; seeds 2 users.
 - It copies the app again into `.work/runs/<name>.XXXX`, swaps the public API URL for the local one, `vite build`
   (whatever `vite.config.js` the copy has), `vite preview --port 4174`, playwright (1 worker).
-- **Another plugin (e.g. bench/lean/plugin.mjs):** make a stock copy, then replace the copy's `vite.config.js` with
+- **Another plugin (e.g. bench/direct's plugin.mjs):** make a stock copy, then replace the copy's `vite.config.js` with
   any ordinary config, e.g. rename the original to `vite.config.base.js` and write
   ```js
   import base from './vite.config.base.js';
-  import lean from '/home/user/sinter/bench/lean/plugin.mjs';   // ABSOLUTE path: the copy is re-copied to .work/runs/…
-  export default { ...base, plugins: [...base.plugins, lean()] };
+  import direct from '/home/user/sinter/bench/direct/plugin.mjs';   // ABSOLUTE path: the copy is re-copied to .work/runs/…
+  export default { ...base, plugins: [...base.plugins, direct()] };
   ```
   (that's exactly what `WITH_DIRECT=1 make-copy.sh` does with bench/direct/configs/realworld.vite.config.js).
   Relative imports outside the copy break because run-e2e.sh/build.sh build from a temp copy.

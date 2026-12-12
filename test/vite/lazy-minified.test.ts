@@ -60,9 +60,9 @@ test('every script of a minified build parses, and no mark is left in it', () =>
     expect(() => parse(code, { ecmaVersion: 'latest', sourceType: 'script' }), f).not.toThrow();
     expect(code, f).not.toContain('__SN_CHUNK__');
   }
-  // the package is a script of its own, and the loader knows its URL (for the stale check): a file the build wrote
+  // the package is a script of its own, and every script the code names is a file the build wrote
   expect(chunks().filter((f) => read(f).includes('SLOWPKG_BODY'))).toHaveLength(1);
-  const urls = [...chunks().map(read).join('\n').matchAll(/["'`]\.\/([\w.-]+\.js)["'`],/g)].map((m) => m[1]);
+  const urls = [...chunks().map(read).join('\n').matchAll(/["'`]([\w.-]+-c-[\w-]{8}\.js)["'`]/g)].map((m) => m[1]);
   expect(urls.length).toBeGreaterThan(0);
   for (const u of urls) expect(chunks()).toContain(u);
 });

@@ -312,6 +312,8 @@ function tp(ts, id, S, one?) {
 export const roots = ($, ns, need) => {
   const parent = owner, todo = ns.map((n, i) => [n, need?.[i] ?? []]);
   const pass = (last) => {
+    // (a page a server ended with its error text, `<body data-sn-failed>`: nothing rendered over it)
+    if (document.body?.hasAttribute('data-sn-failed')) return !(todo.length = 0);
     found = null;
     for (let i = 0; i < todo.length;) {
       const [n, ts] = todo[i], at = n[0] < 0 ? document : index().get(n[0]);

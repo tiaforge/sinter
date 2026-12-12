@@ -225,9 +225,9 @@ test.skipIf(!chromium)('the library in `lazy`, preloaded by a page: its componen
     expect(warned).not.toContain('SN520');
     const preloads = [...html.matchAll(/<link rel="preload" as="script"[^>]*href="([^"]+)"/g)].map((m) => m[1]!);
     expect(preloads.filter((f) => holds(f, 'dataset.ready')).length).toBe(1);
-    // the page's loader loads the script, and knows its file (a failed load asks the server whether it is still there)
+    // the page's loader loads the script, and every script it names is a file the build wrote
     expect(holds('/assets/' + /__snLd\(\[["'`](ui-card-c-[\w-]+\.js)["'`],["'`]\w+["'`],\[\]\]/.exec(entry)![1]!, 'dataset.ready')).toBe(true);
-    for (const m of entry.matchAll(/["'`]\.\/([\w.-]+\.js)["'`],/g)) expect(() => holds('/assets/' + m[1], ''), m[1]).not.toThrow();
+    for (const m of entry.matchAll(/["'`]([\w.-]+-c-[\w-]{8}\.js)["'`]/g)) expect(() => holds('/assets/' + m[1], ''), m[1]).not.toThrow();
     // and the page's log line counts it, by the path the app has it at
     expect(logged).toMatch(/index\.html: JavaScript .*; lazy: node_modules\/@fixture\/ui\/sinter\/components\/ui-card\.ts \d+\.\d kB gzip/);
     await tab.waitForSelector('.card[data-ready="Ada"]');

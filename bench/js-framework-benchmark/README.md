@@ -37,6 +37,5 @@ npx vite build -c vite.ivi.config.js            # dist-ivi
 CHROME=/path/to/chrome node self.mjs dist-a dist-b dist-ivi [--loads 6] [--reps 10]
 ```
 
-The lean back end (src/lean): `npx vite build -c vite.lean.config.js --outDir <dir outside this folder>`, copied to
-`dist-lean` here for the run and removed after (a build here would read it as pages), then `self.mjs dist dist-lean`.
-`LEAN_NOMIN=1` (with `--minify false`) keeps its scripts readable for a profile.
+Since gate 2 (2026-12) every build is the lean back end's (src/lean): to compare with the interpreter, build `dist-a`
+with a checkout from before it.

@@ -81,7 +81,7 @@ In a component file in `src/components/`, and on a component's tag (`early`). De
 | --- | --- | --- |
 | `data-sn-props` | props type | the props a component or a layout takes, a TypeScript type literal, { article: Article; compact?: boolean }. On the &lt;template&gt; of a component file (src/components/&lt;name&gt;.html, or a component library's components/): a member cell: Slot&lt;{ row: Row }&gt; is a slot that passes data to its fill; its root renders at most one element (one element, a data-sn-if/data-sn-else chain of them, a component, &lt;sn-component use&gt; or a &lt;slot&gt;), or, a head component, any number of head elements (&lt;title&gt;, &lt;meta&gt;, &lt;link&gt;, …), inlined at its use in a head. On the &lt;html&gt; of a layout file (src/layouts/&lt;name&gt;.html): a page that is only the layout's tag fills its slots, in the head and the body. Either leaves it out when it takes no props |
 | `data-sn-emits` | events type | on the &lt;template data-sn-props&gt;: the events emit() sends and their detail types, e.g. { select: Article } |
-| `data-sn-early` | off | on a component's tag (a use): this use is left out of the early script and renders when the page module runs (build-time constants stay in the HTML); keeps the early script small |
+| `data-sn-early` | off | on a component's tag (a use): accepted, and has no effect (every page renders from one script) |
 | `data-sn-ref` | name | in a component's markup: the element its script reads as this.refs.&lt;name&gt;, typed by its tag |
 
 ## Pages and navigation
@@ -106,7 +106,7 @@ When a package of `sinter({ lazy })` loads, on any element of a page, a layout o
 | Attribute | Value | Meaning |
 | --- | --- | --- |
 | `data-sn-import` | lazy packages, comma-separated | loads packages of sinter({ lazy }) when the element is rendered (at takeover outside templates, when its branch or row first renders inside one), instead of on first call |
-| `data-sn-preload` | lazy packages, comma-separated | the build preloads packages of sinter({ lazy }) with the page (&lt;link rel="modulepreload" fetchpriority="low"&gt;): fetched with the page bundle, after what the page needs to start, run on first call or by data-sn-import |
+| `data-sn-preload` | lazy packages, comma-separated | the build preloads packages of sinter({ lazy }) with the page (&lt;link rel="preload" as="script" fetchpriority="low"&gt;): fetched with the page, after what the page needs to start, run on first call or by data-sn-import |
 
 ## Set by sinter
 
@@ -135,7 +135,7 @@ A named, page-wide cache of server data. Details: [resources](resources.md).
 
 ### `<sn-component>`
 
-`use`, `data-sn-with`, `data-sn-early`. A component chosen by data at runtime; `use` names it: ``use="`${b.type}-block`"`` (convention), `use="{ hero: 'hero-block' }[b.type]"` (map) or `use="blockComponent(b)"` (helper); it must fit `ComponentName`, every candidate must exist, props are checked per candidate (narrowed for convention and map); a value outside the candidates renders nothing, or the `data-sn-else` template after it; `data-sn-early="off"` leaves it out of the early script.
+`use`, `data-sn-with`, `data-sn-early`. A component chosen by data at runtime; `use` names it: ``use="`${b.type}-block`"`` (convention), `use="{ hero: 'hero-block' }[b.type]"` (map) or `use="blockComponent(b)"` (helper); it must fit `ComponentName`, every candidate must exist, props are checked per candidate (narrowed for convention and map); a value outside the candidates renders nothing, or the `data-sn-else` template after it; `data-sn-early="off"` is accepted and has no effect.
 
 ### `<sn-event>`
 

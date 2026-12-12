@@ -1,6 +1,6 @@
-// The date styles' tables of a page's language, for the early file's `date` (runtime/helpers.ts `$dates`). The first
+// The date styles' tables of a page's language, for the page script's `date` (runtime/helpers.ts `$dates`). The first
 // `Intl` formatter a document builds costs the browser about 10 ms (40 ms on a phone) before anything else it does
-// with it, and the early file runs before the first paint; a date style is twelve patterns, which the build reads off
+// with it, and the page's script runs before the first paint; a date style is twelve patterns, which the build reads off
 // `Intl` here and the early file fills in without it. A table is used only when it gives, for every date of a wide
 // sample, exactly what `Intl` gives in the build's Node: a language or a style whose dates are more than a pattern per
 // month (another calendar, other digits, an era) has no table, and its dates are `Intl`'s in the browser as before.
@@ -118,7 +118,7 @@ export function dateStyles(fns: readonly string[]): DateStyle[] {
 }
 
 /**
- * The tables of the styles the early functions use in `lang`, as the source of `$dates`' second argument; null when
+ * The tables of the styles the page's functions use in `lang`, as the source of `$dates`' second argument; null when
  * there is none to write
  */
 export function dateTablesCode(lang: string, fns: readonly string[]): string | null {

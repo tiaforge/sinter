@@ -41,8 +41,8 @@ and its content fills the layout's slots, in the head and in the body.
 </site-layout>
 ```
 
-The build merges the two into one ordinary document before anything else reads the page. The early
-scripts, the fetch preloads, embedded data, the Google Fonts rewrite and Vite's bundling of the
+The build merges the two into one ordinary document before anything else reads the page. The page's
+script, the fetch preloads, embedded data, the Google Fonts rewrite and Vite's bundling of the
 layout's script and stylesheets all work on the merged document as they do on a page written by
 hand. Nothing of the layout is left at run time.
 
@@ -134,8 +134,8 @@ second one in the merged head is `SN321`. Templates count: the two branches of o
 ### What a crawler sees
 
 A constant (`title: 'About'`) is written into the HTML at build time: every crawler and link preview
-sees it. What the early script knows (helpers, messages, persisted values, embedded data) renders
-as the head is parsed. A value from a request renders when the response arrives. Google renders
+sees it. What the page's script knows without a request (helpers, messages, persisted values, embedded
+data) renders as the head is parsed. A value from a request renders when the response arrives. Google renders
 JavaScript and sees it; scrapers that run no script (most link previews: Slack, iMessage, X,
 Facebook) see the element's literal content, so write a good fallback into it:
 `<title data-sn-text="…">My Blog</title>`.
