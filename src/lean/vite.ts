@@ -55,7 +55,7 @@ export default function lean(options = {}) {
       load(id) {
         if (id.startsWith('\0' + LATER)) return later.get(id.slice(1));
         // Vite's module preload helper: the scripts load no modules, what an `import()` brings is a classic script
-        // (lazyScripts), so the helper only calls it
+        // (lazyScripts), so the helper only calls the function it wraps
         if (id == PRELOAD) return 'export const __vitePreload = (f) => f();';
       },
     },
@@ -264,7 +264,7 @@ async function lazyScripts(bundle, dir, rolldown, crypto, shared, define) {
   // what each lazy chunk loads as: `[file, global, deps]` (`pg`: a page's own builds, over the others)
   const out = new Map();
   const rewriter = (map) => (code) => code.replace(/import\((["'`])\.\/([\w.-]+\.js)\1\)/g, (m, q, f) => (map.has('assets/' + f) ? `__snLd(${map.get('assets/' + f)})` : m));
-  const lazyPlugin = (map) => ({ name: 'sn-lazy-scripts', transform(code0) { const code = unpreload(code0); const c = map.size && code.includes('import(') ? rewriter(map)(code) : code; if (c != code0) return { code: c, map: null }; } });
+  const lazyPlugin = (map) => ({ name: 'sn-lazy-scripts', transform(code) { const c = map.size && code.includes('import(') ? rewriter(map)(code) : code; if (c != code) return { code: c, map: null }; } });
   const plugin = lazyPlugin(out);
   /** builds lazy chunk `f` as a classic script; `pg`: for that page (its define, its builds of the others); the names it reads of each shared chunk */
   const build = async (f, map, def, pg) => {
@@ -313,33 +313,6 @@ async function lazyScripts(bundle, dir, rolldown, crypto, shared, define) {
   };
   return { plugin, pages, forPage, used: (code) => code.includes('__snLd(') };
 }
-
-/**
- * Vite's module preload helper around each `import()` (`h(() => import('./x.js').then(...), [])`), which a classic
- * script has no use for: the call becomes its function's body, and the helper, unused, goes
- */
-function unpreload(code) {
-  if (!code.includes('import(')) return code;
-  let ast;
-  try { ast = acorn.parse(code, { ecmaVersion: 'latest', sourceType: 'module' }); } catch { return code; }
-  const cuts = [];
-  const has = (n) => { let f = false; walk(n, (x) => { if (x.type == 'ImportExpression') f = true; }); return f; };
-  walk(ast, (n) => {
-    const [f, deps] = n.type == 'CallExpression' ? n.arguments : [];
-    if (f?.type == 'ArrowFunctionExpression' && !f.params.length && f.body.type != 'BlockStatement' && depList(deps) && n.callee.type == 'Identifier' && has(f.body)) cuts.push([n.start, n.end, '(' + code.slice(f.body.start, f.body.end) + ')']);
-  });
-  // (outermost first: an inner one is in the text its outer keeps)
-  let out = code;
-  for (const [a, b, t] of cuts.filter(([a, b]) => !cuts.some(([c, d]) => (c < a && b <= d) || (c <= a && b < d))).sort((x, y) => y[0] - x[0])) out = out.slice(0, a) + t + out.slice(b);
-  return out == code ? code : unpreload(out);
-}
-/** the helper's second argument: the dependencies' list (`[]`, `__vite__mapDeps([…])`, `void 0`), not a function */
-const depList = (d) => d && (d.type == 'ArrayExpression' || (d.type == 'CallExpression' && d.arguments[0]?.type == 'ArrayExpression') || (d.type == 'UnaryExpression' && d.operator == 'void'));
-const walk = (n, f) => {
-  if (!n || typeof n.type != 'string') return;
-  f(n);
-  for (const k in n) { const v = n[k]; if (Array.isArray(v)) for (const x of v) walk(x, f); else if (v && typeof v.type == 'string') walk(v, f); }
-};
 
 /** the package's modules the shared runtime holds: 'all' of them, else the core (its imports come along) */
 const DIST = path.dirname(path.dirname(RT));

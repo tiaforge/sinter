@@ -6,7 +6,8 @@ runtime paths it uses; with `lean({ shared: false })`, one script per page with 
 results). What a page imports dynamically (a lazy package's helpers, a component's script) is a classic script of its
 own, loaded when the page asks: with `sinter({ compute })` and a server that runs the helper, RealWorld's article
 never loads its Markdown parser (article script 30.5 to 7.3 KB gzip). A swap's code (src/lean/swap-run.ts) loads on
-the first swap. It was grown from bench/direct (the direct port) at gate 0; gate 1 moved it to `src/lean` and gave it the
+the first swap. Actions (src/lean/rt-act.ts), optimistic-only layers, same-page links and server-event streams
+load after the first render (lean-direct.md §8d). It was grown from bench/direct (the direct port) at gate 0; gate 1 moved it to `src/lean` and gave it the
 compiler's reactivity (lean-direct.md §8b).
 
 ## Files

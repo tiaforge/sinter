@@ -350,6 +350,61 @@ What it took:
 Left for gate 2: port the dev warnings (34 tests, §8b), then delete the interpreter, `early.ts`, the early analysis
 and `core-parts`, and update the docs.
 
+## 8d. Interaction code after the first render (2026-12-12)
+
+§4.3, done: what only interactions need loads once the page has rendered (after `DOMContentLoaded` and the tasks it
+queued), as classic scripts of its own, not in the scripts that hold the first paint.
+
+- **Actions** (`src/lean/rt-act.ts`: running them, concurrency, write-through, `then`/`catch`). The runtime keeps
+  a binder: it prevents a native default at once, reads what the action sends at the trigger (`args`: `when`, URL,
+  body, a call's arguments), and hands that to the action code once it is there. A page with actions loads it after
+  its first render; a trigger before then waits for it. `test/lean-late.test.ts` covers the wait;
+  `LEAN_LATE=1` runs every behaviour test that way (1,186 pass).
+- **Optimistic-only layers** (`rt-layers`), **same-page links** (`rt-qlink`) and **server-event streams**
+  (`rt-sse`): the generator calls them through `later(() => import(...), (m) => m.f(...))`. A page with a stream
+  keeps its layers at once, so a load that runs before the stream connects replays what the stream writes. A click on
+  a same-page link before its script is there loads the page.
+- **Build.** The shared runtime loads lazy scripts too. Vite's module preload helper becomes `(f) => f()`. With
+  `shared: false`, a lazy chunk that reads the runtime's chunk is built for each page with that page's flags
+  (`rt-act-<page>-c-*.js`), and the page's script puts what it reads on a global (`__snc…`).
+
+First-load (blocking) JS, KB gzip:
+
+| page | before | after | after, loaded later |
+| --- | ---: | ---: | ---: |
+| RealWorld home, shared runtime | 21.6 | 20.4 | 3.7 |
+| RealWorld home, `shared: false` | 19.0 | 17.7 | 3.6 |
+| RealWorld login, `shared: false` | 14.0 | 13.8 | 1.6 |
+| RealWorld profile, `shared: false` | 18.8 | 17.5 | 3.6 |
+| Caley calendar | 59.9 | 57.5 | |
+| Caley contacts | 35.6 | 33.2 | |
+| Caley mail | 181.2 | 178.6 | |
+
+Pages with form actions gain least: their binder needs `args` and the form serializer at the trigger.
+
+Checks: lean behaviour tests 1,188 pass (with the late-load test); RealWorld e2e 140/140 (swap on, token auth);
+Caley's checks as in §8c, the same against shipped. With `shared: false` and swaps on, RealWorld fails the same 11
+of auth and articles' 19 tests before and after: swaps need the shared runtime.
+
+**First paint does not move.** The probe (4× CPU, 150 ms round trip, 1.6 Mbps; 9 runs, medians):
+
+| RealWorld | FCP (ms) | text in the first painted frame | 98% of text at (ms) |
+| --- | ---: | ---: | ---: |
+| home, shipped | 692–700 | 24% | 946–950 |
+| home, lean `block`, before | 804 | 24% | 921 |
+| home, lean `block`, after | 796–812 | 24% | 917–919 |
+| home, lean `async`, after | 656 | 16% | 915 |
+| login, shipped | 644–660 | 100% | 611 |
+| login, lean `block`, after | 748–756 | 100% | 733–736 |
+| login, lean `async`, after | 640 | 90% | 700 |
+
+With `block` the first painted frame holds what shipped's does, about 100 ms later, before and after this cut: 1.3 KB
+less is within the noise. `async` paints before shipped but without all of its content. The blocking script holds the
+runtime's render core (structure, bindings, finding nodes, effects, about 4.5 KB), the data layer (about 3 KB with
+`net`), the page's code and the parts its first render needs; what is left to defer is small (morph's outgoing half,
+key filters, `$f` functions), so the gap to shipped's first paint stays unless the render core gets smaller (§4.1:
+generated DOM code instead of tables and the generic finder).
+
 ## 9. How this was measured
 
 - Builds: `examples/realworld` as shipped; the same with `bench/direct`'s plugin (`WITH_DIRECT=1` copies);
