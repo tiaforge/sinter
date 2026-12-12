@@ -215,9 +215,10 @@ Without embedded data, a resource's request still leaves before the body is pars
   embedded gets `<link rel="preload" as="fetch" crossorigin>` in the head. The request starts while
   the head is parsed. A paginated resource is preloaded at its first page.
 - **The early-requests script.** A resource whose URL only the page's URL decides (`src="/articles/{$url.slug}"`),
-  with no `when` and not paginated, `for`, `call` or embedded, is requested by a small external script first in the
+  whose `when`, if any, reads only `$url` too, and that is not `for`, `call` or embedded, is requested by a small external script first in the
   head, `article-er-….js`, while the page's own scripts download. So is a resource with a literal `src` that a preload
-  link cannot request, because its API sends a [token](#request-middleware-and-sign-in). The script sends each request
+  link cannot request, because its API sends a [token](#request-middleware-and-sign-in). A paginated list is requested
+  at the page it starts at: its first page, or the page its `model` parameter names (`?page=3`). The script sends each request
   as the page's would (`Accept`, its API's credentials, static headers and token), and the page's request takes the
   response. A page with none of these has no such script. It is an external script, not an inline one, so a
   `script-src 'self'` CSP needs no change.

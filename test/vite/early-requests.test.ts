@@ -22,6 +22,12 @@ const api: Plugin = {
   name: 'api',
   configurePreviewServer(s) {
     s.middlewares.use((req, res, next) => {
+      if (req.url?.startsWith('/open/list')) {
+        log.push({ url: req.url, auth: null, at: Date.now() });
+        const q = new URL(req.url, 'http://x').searchParams, from = +(q.get('offset') ?? 0);
+        res.setHeader('Content-Type', 'application/json');
+        return res.end(JSON.stringify([0, 1].map((i) => ({ id: from + i, name: 'row ' + (from + i) + (q.get('tag') ? ' ' + q.get('tag') : '') }))));
+      }
       const m = /^\/(?:api|open)\/items\/([^/?]+)/.exec(req.url ?? '');
       if (!m) return next();
       log.push({ url: req.url!, auth: (req.headers.authorization as string) ?? null, at: Date.now() });
@@ -36,16 +42,23 @@ const page = (api: string) => `<!doctype html><html><head>${api == 'open' ? '<ti
 <p id="name" data-sn-text="item.name"></p><p id="auth" data-sn-text="item.auth"></p>
 </body></html>`;
 
+// a paginated list: its page and its `when` from the URL
+const list = `<!doctype html><html><head><meta charset="utf-8"><title>l</title></head><body>
+<sn-resource name="rows" key="id" src="open:/list?tag={$url.tag}" when="$url.hide != '1'" paginate="{ numbered: 'offset', size: 10, model: $url.page }"></sn-resource>
+<ul><template data-sn-for="r in rows" data-sn-key="r.id"><li data-sn-text="r.name"></li></template></ul>
+</body></html>`;
+
 test.skipIf(!chromium)('a request only the URL decides leaves before the page script, with the token, and is taken once', async () => {
   writeFileSync(join(root, 'index.html'), page('main'));
   writeFileSync(join(root, 'open.html'), page('open'));
+  writeFileSync(join(root, 'list.html'), list);
   const out = join(root, 'dist');
   const apis = {
     main: { base: '/api', operations: { 'GET /items/{id}': {} }, token: { storage: 'local:tk', scheme: 'Bearer' } },
-    open: { base: '/open', operations: { 'GET /items/{id}': {} } },
+    open: { base: '/open', operations: { 'GET /items/{id}': {}, 'GET /list': { query: ['tag', 'offset', 'limit'] } } },
   };
-  await build({ root, logLevel: 'silent', plugins: [sinter({ apis } as never), api], resolve: { alias }, build: { outDir: out, emptyOutDir: true, rollupOptions: { input: { index: join(root, 'index.html'), open: join(root, 'open.html') } } } });
-  for (const [f, name] of [['index.html', 'index'], ['open/index.html', 'open']]) {
+  await build({ root, logLevel: 'silent', plugins: [sinter({ apis } as never), api], resolve: { alias }, build: { outDir: out, emptyOutDir: true, rollupOptions: { input: { index: join(root, 'index.html'), open: join(root, 'open.html'), list: join(root, 'list.html') } } } });
+  for (const [f, name] of [['index.html', 'index'], ['open/index.html', 'open'], ['list/index.html', 'list']]) {
     const html = readFileSync(join(out, f), 'utf8');
     // first in the head, after the charset: an external script, before the runtime's and the page's
     const m = new RegExp(`<head>${name == 'open' ? '<title>t</title>' : ''}<meta charset="utf-8"><script src="/assets/(${name}-er-[\\w-]+\\.js)"></script>`).exec(html);
@@ -66,7 +79,7 @@ test.skipIf(!chromium)('a request only the URL decides leaves before the page sc
       if (token) await tab.addInitScript((t) => localStorage.setItem('tk', t), token);
       // the page's script held: the request has left before it arrives
       const page = { at: 0 };
-      await tab.route(/\/assets\/(index|open)-c-[\w-]+\.js$/, async (r) => { await new Promise((ok) => setTimeout(ok, 400)); page.at = Date.now(); await r.continue(); });
+      await tab.route(/\/assets\/(index|open|list)-c-[\w-]+\.js$/, async (r) => { await new Promise((ok) => setTimeout(ok, 400)); page.at = Date.now(); await r.continue(); });
       return { tab, errors, page };
     };
     // with the token (the API's), and on an API with none
@@ -80,6 +93,17 @@ test.skipIf(!chromium)('a request only the URL decides leaves before the page sc
       // one request: the early one, which the page's request took
       expect(log.map((l) => [l.url, l.auth])).toEqual([[path.startsWith('open') ? '/open/items/7' : '/api/items/7', auth]]);
       expect(log[0]!.at).toBeLessThan(page.at);
+      expect(errors).toEqual([]);
+      await tab.close();
+    }
+    // a paginated list: the page the URL names, with its other parameters; nothing while its `when` is false
+    for (const [path, want, rows] of [['list/', '/open/list?offset=0&limit=10', 'row 0,row 1'], ['list/?page=2&tag=x', '/open/list?tag=x&offset=10&limit=10', 'row 10 x,row 11 x'], ['list/?hide=1', null, '']] as const) {
+      const { tab, errors, page } = await open(null);
+      await tab.goto(url + path, { waitUntil: 'load' });
+      await tab.waitForFunction((w) => [...document.querySelectorAll('li')].map((l) => l.textContent).join() === w, rows);
+      await tab.waitForTimeout(100);
+      expect(log.map((l) => l.url)).toEqual(want ? [want] : []);
+      if (want) expect(log[0]!.at).toBeLessThan(page.at);
       expect(errors).toEqual([]);
       await tab.close();
     }

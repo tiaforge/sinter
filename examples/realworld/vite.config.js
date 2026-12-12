@@ -35,6 +35,10 @@ export default defineConfig({
       // after saving (docs/navigation.md#swaps)
       swap: true,
       embed: !!process.env.SINTER_EMBED,
+      // the page's script async (fetchpriority high), after the stylesheets: the first paint does not wait for it, and the
+      // early-requests script has the article's, the profile's and the list's requests out before it arrives
+      // (docs/first-paint.md#requests-start-early; lean-direct §8m–8n: article text 1,105 -> 964 ms with both)
+      head: 'async',
       // SINTER_COMPUTE=1 with SINTER_EMBED=1: the server runs md.parse for the article (docs/compute.md). The markdown
       // package loads lazily and the server writes the tree into the page. Without a server layer that runs it, the
       // body renders at mount

@@ -11,6 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { generate } from './generate.js';
+import { firstParams, base as pageBase } from '../runtime/pages.js';
 import * as acorn from 'acorn';
 
 /** `.js` in the package, `.ts` run from source (the tests) */
@@ -458,11 +459,25 @@ const EARLY = new Map();
  * headers and token). The request layer takes each response once (`__snER`), when its request is the same at the end
  * of the app's middleware; what is not taken by `load` is aborted.
  */
+/** a pager's parameters for the page it starts at, as code of `$` (runtime/pages.ts `firstParams`, `pageParams`) */
+function pagerParams(cfg) {
+  const J = JSON.stringify;
+  if (!cfg.model) return `()=>(${J(firstParams(cfg))})`;
+  // (page n by number: the keys in pageParams' order)
+  const rest = (dir) => J(pageBase(cfg, dir)).slice(1, -1), n = `N($.$url[${J(cfg.model)}])`;
+  const first = cfg.mode == 'numbered' && !cfg.skipParam ? `${J(cfg.pageParam)}:String(${n})` : `${J(cfg.skipParam)}:String((${n}-1)*${cfg.size})`;
+  return `$=>({${first},${rest(cfg.mode == 'numbered' ? null : 'first')}})`;
+}
 function earlyScript(e) {
   // (of each API, what the request needs: its base, credentials, static headers, token)
   const apis = e.apis.map(({ b, c, h, t }) => ({ b, ...(c && { c }), ...(h && { h }), ...(t && { t: { s: t.s, k: t.k, h: t.h, p: t.p, ...(t.r && { r: t.r }) } }) }));
-  const fns = e.reqs.join(',');
+  // each request: [URL, when, the pager's parameters of the page it starts at] as the runtime has them (rt.ts `ident`,
+  // rt-pager.js `reset(0)` and `current()`: with `model` the page the URL names, else the first page)
+  const fns = e.reqs.map((r) => `[${r.u},${r.w ?? 0},${r.pg ? pagerParams(r.pg) : 0}]`).join(',');
   return `(()=>{let L=location.href,U=new URL(L),u={},s=U.pathname.split("/").filter(Boolean),E=encodeURIComponent,S=globalThis.__snER=new Map,`
+    // (runtime/url.ts `withParams`, runtime/pages.ts `toPage`)
+    + (e.reqs.some((r) => r.pg) ? `W=(x,p)=>{let[a,h]=x.split("#"),i=a.indexOf("?"),q=new URLSearchParams(i<0?"":a.slice(i+1));for(let k in p)q.set(k,p[k]);return(i<0?a:a.slice(0,i))+"?"+q+(h?"#"+h:"")},` : '')
+    + (e.reqs.some((r) => r.pg?.model) ? `N=v=>{let n=typeof v=="number"?Math.floor(v):parseInt(String(v??""),10);return isFinite(n)&&n>=1?n:1},` : '')
     + `es=v=>E(String(v??"")).replace(/^\\.\\.?$/,d=>d.replace(/\\./g,"%2E")),`
     + `$hv=(v,q)=>{if(!q&&(v=="."||v==".."||Array.isArray(v)))throw 0;return es(v)},`
     + (fns.includes('$hq') ? `$hq=p=>{let o=[];for(let x of p)if(typeof x=="string")o.push(x);else for(let y of Array.isArray(x[1])?x[1]:[x[1]])y!=null&&o.push(x[0]+"="+es(y));return o.length?"?"+o.join("&"):""},` : '')
@@ -470,12 +485,12 @@ function earlyScript(e) {
     + `for(let[k,v]of U.searchParams)/^(constructor|__proto__|prototype)$/.test(k)||(u[k]=v);`
     + (e.path.length ? `for(let p of ${JSON.stringify(e.path)}){let w=p.split("/").filter(Boolean);if(w.length!=s.length||w.some((x,i)=>x[0]!=":"&&x!=s[i]))continue;w.forEach((x,i)=>{if(x[0]==":")try{u[x.slice(1)]=decodeURIComponent(s[i])}catch{u[x.slice(1)]=s[i]}});break}` : '')
     + (e.arrays.length ? `for(let k of ${JSON.stringify(e.arrays)})u[k]=U.searchParams.getAll(k);` : '')
-    + `for(let f of[${fns}])try{let x=new URL(f({$url:u}),L).href,a=null,b="";`
+    + `for(let[f,w,g]of[${fns}])try{let $={$url:u};if(w&&!w($))continue;let x=new URL(g?W(f($),g($)):f($),L).href,a=null,b="";`
     + `for(let p of ${JSON.stringify(apis)}){let o=B(p),c=x[o.length];x.startsWith(o)&&(c==null||"/?#".includes(c))&&o.length>b.length&&(a=p,b=o)}`
     + `let h=new Headers({Accept:"application/json"}),t=a?.t,v=null,c=new AbortController,cr=a?.c||"same-origin";for(let k in a?.h)h.has(k)||h.set(k,a.h[k]);`
     // (signed out, a request the token is needed for is not sent: the request layer refuses it, net-token.ts `needs`)
-    + `if(t){try{v=(t.s=="s"?sessionStorage:localStorage).getItem(t.k)||null}catch{}let g=(x.slice(b.length).split(/[?#]/)[0]||"/").split("/");`
-    + `if(v==null&&(!t.r||t.r.some(r=>(r=r.split("/")).length==g.length&&r.every((w,i)=>w[0]=="{"||w==g[i]))))continue;v!=null&&h.set(t.h,t.p+v)}`
+    + `if(t){try{v=(t.s=="s"?sessionStorage:localStorage).getItem(t.k)||null}catch{}let y=(x.slice(b.length).split(/[?#]/)[0]||"/").split("/");`
+    + `if(v==null&&(!t.r||t.r.some(r=>(r=r.split("/")).length==y.length&&r.every((z,i)=>z[0]=="{"||z==y[i]))))continue;v!=null&&h.set(t.h,t.p+v)}`
     + `if(S.has(x))continue;let r=fetch(x,{headers:h,credentials:cr,signal:c.signal});r.catch(()=>{});S.set(x,{r,c,cr,h})}catch{}`
     + `addEventListener("load",()=>{for(let e of S.values())e.c.abort();S.clear()})})();\n`;
 }

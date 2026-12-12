@@ -682,12 +682,15 @@ export function preloaded(cx: Compiler, r: ResourceDef): boolean {
 
 /**
  * A resource the page's early-requests script requests (`er`), before the page's script arrives: its URL depends on
- * `$url` alone (one fixed at build time: where a preload link cannot request it, a token), it is requested early (\`late\`), and its request is
+ * `$url` alone (one fixed at build time: where a preload link cannot request it, a token), as its `when` and its first
+ * page do (a paginated one: the page `model` names), it is requested early (\`late\`), and its request is
  * one the script can make as the request layer does (its API's credentials, static headers and token).
  */
 export function earlyRequest(cx: Compiler, r: ResourceDef): boolean {
-  if (loadsLate(cx, r.name) || preloaded(cx, r) || r.lo || r.call || r.each || r.data != null || r.when != null || r.paginate || !r.src.length || !preloadOrigin(cx, r.src)) return false;
-  return strs(r.deps).every((d) => d === '$url' || d.startsWith('$url.')) && !r.src.some((x) => typeof x === 'number' && /\$\.\$(?!url\b)/.test(cx.fns[x]!));
+  if (loadsLate(cx, r.name) || preloaded(cx, r) || r.lo || r.call || r.each || r.data != null || !r.src.length || !preloadOrigin(cx, r.src)) return false;
+  // (a paginated one: its first page, or with `model` the page the URL names; its `when` and that page read `$url` too)
+  const codes = [...r.src.filter((x): x is number => typeof x === 'number'), ...(r.when != null ? [r.when] : []), ...(r.paginate?.start != null ? [r.paginate.start] : [])];
+  return strs(r.deps).every((d) => d === '$url' || d.startsWith('$url.')) && !codes.some((x) => /\$\.\$(?!url\b)/.test(cx.fns[x]!));
 }
 
 /** The spec says the answer does not depend on a token: public, or answered with cookies. */

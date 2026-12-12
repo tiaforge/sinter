@@ -751,6 +751,31 @@ preloads) and its pages are unchanged. Kept. RealWorld's e2e 140/140, the test s
 requests) are keyed by the source file, `open.html`, and the bundle names it `open/index.html`. A page
 the build moves into a folder had kept all of the runtime's optional paths.
 
+## 8n. Paginated lists, and RealWorld on `head: 'async'` (2026-12-12)
+
+§8m left home behind main: its articles are a paginated list, which the early-requests script skipped, with a `when`
+(`$url.feed != 'following'`). Both now qualify when they read only `$url`. The script requests a list at the page the
+runtime starts it at: `firstParams`, or with `model` `pageParams` of the URL's page, put on the URL by `withParams` as
+the pager does, so the strings match. Checked by hand, one request per URL: `/`, `/?page=2`, `/tag/dragons`, the
+signed-out feed (none), a profile with `?tab=favorites&page=2`. RealWorld's config is now `head: 'async'`.
+
+A correction to §8m: `/profile/eve` is not a user of the seeded API, so its profile row timed the 404 page on every
+build. Below, `/profile/ada`. The same settings (9 runs, medians), FCP / text in the first painted frame / 98% of the
+text, ms:
+
+| RealWorld | main | §8m (`async`, early requests) | lists too |
+| --- | --- | --- | --- |
+| home | 796 / 24% / 936 | 776 / 16% / 997 | 784 / 16% / 880 |
+| login | 724 / 100% / 718 | 752 / 90% / 790 | 752 / 90% / 784 |
+| article | 740 / 14% / 1,031 | 824 / 12% / 968 | 828 / 12% / 961 |
+| profile | 740 / 24% / 886 | 760 / 20% / 960 | 768 / 20% / 843 |
+
+Home's text comes 117 ms sooner, 56 ms ahead of main. The profile's comes 117 ms sooner, 43 ms ahead. Kept.
+RealWorld now trails main only on login (+66 ms text, no data to request) and in first paint (+20–90 ms, the
+stylesheets and the early script against main's one early file). Checks: RealWorld's e2e 140/140 on `async`, the
+test suite 3,324 (4 skipped), a paginated case in `test/vite/early-requests.test.ts` that fails when the script's page
+offset is wrong.
+
 ## 9. How this was measured
 
 - Builds: `examples/realworld` as shipped; the same with `bench/direct`'s plugin (`WITH_DIRECT=1` copies);
