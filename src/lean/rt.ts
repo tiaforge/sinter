@@ -495,8 +495,10 @@ export function model(el, S, d, w, kind, get0, set0, key, ms) {
 export function on(el, S, w, type, f0, q, m = 0, ms) {
   // one handler for every element of the binding, which gets the element and its scope; a debounced one's timers are
   // the element's (`$t`, by handler)
-  let h = SH.get(f0);
-  if (!h) SH.set(f0, (h = (e, el, S) => {
+  // (by its key filter and wait too: a minified build may give two bindings one function, `click` and `keydown-enter`)
+  const hs0 = SH.get(f0) ?? (SH.set(f0, new Map()), SH.get(f0)), k = q == null && !ms ? '' : q + '\0' + m + '\0' + ms;
+  let h = hs0.get(k);
+  if (!h) hs0.set(k, (h = (e, el, S) => {
     if (!globalThis.__snNo_keys && q != null && !keyMatch(q, m, el, e, MAC ??= isMac())) return 0;
     // (one that throws is reported, as sinter's: the event goes on; what it wrote before is marked)
     const f = () => { try { f0(hs(S, el, e)); } catch (err) { console.error(err); } marks(w, S); };
