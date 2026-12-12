@@ -85,6 +85,7 @@ export default function lean(options = {}) {
         if (options.dump && out.later) fs.writeFileSync(path.join(options.dump, id.replace(/^.*@sinter\//, '').replace(/\W+/g, '_') + '.later.js'), out.later);
         report(id.replace(/^.*@sinter\//, ''), out);
         FLAGS.set(id.replace(/^.*@sinter\//, '').replace(/\.js$/, ''), out.no);
+        EARLY.set(id.replace(/^.*@sinter\//, '').replace(/\.js$/, ''), out.early);
         if (options.dump) fs.writeFileSync(path.join(options.dump, id.replace(/^.*@sinter\//, '').replace(/\W+/g, '_') + '.js'), out.code);
         // (the app's early module first: what it does is there before the page renders)
         return { code: (app?.early ? `import ${JSON.stringify(app.early)};\n` : '') + out.code, map: null };
@@ -183,7 +184,7 @@ export default function lean(options = {}) {
           // (the testing module's environment: never in a built page)
           define['globalThis.__snNo_env'] = 'true';
           for (const k of ['tokens', 'apis', 'retry']) if (!APP[k]) define['globalThis.__snNo_' + k] = 'true';
-          for (const k of FLAGS.get(f) ?? []) define['globalThis.__snNo_' + k] = 'true';
+          for (const k of ofPage(FLAGS, f) ?? []) define['globalThis.__snNo_' + k] = 'true';
           const lz = await lazy.forPage(entry, define);
           const b = await rolldown({ input: entry, logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define }, plugins: [...lz.plugins, ...(MAPS ? [INPUT_MAPS] : [])], ...(shared && { external: (id) => path.resolve(id) == shared }) });
           // (LEAN_MAP=1, with `vite build --sourcemap`: a map of the page's script, for bench/bytes)
@@ -224,6 +225,18 @@ export default function lean(options = {}) {
           // (not one in a `<noscript>`: the fonts' stylesheet for a visitor without scripts)
           const at = options.head == 'async' ? -1 : html.replace(/<noscript\b[\s\S]*?<\/noscript>/gi, (m) => ' '.repeat(m.length)).search(/<link rel="stylesheet"/);
           html = at >= 0 && at < html.indexOf('</head>') ? html.slice(0, at) + tag + html.slice(at) : html.replace('</head>', tag + '</head>');
+          // the early-requests script: first in the head (after its `<meta charset>`), so its requests leave while the
+          // page's scripts download
+          const early = ofPage(EARLY, f);
+          if (early) {
+            const ec = earlyScript(early), en = path.basename(entry).replace(/-[\w-]{8}\.js$/, '') + '-er-' + crypto.createHash('sha256').update(ec).digest('base64url').slice(0, 8) + '.js';
+            fs.writeFileSync(path.join(dir, 'assets', en), ec);
+            // (nothing before the charset declaration, wherever it is in the head: a browser looks for it in the first 1,024 bytes)
+            const h0 = /<head\b[^>]*>/i.exec(html), end = html.indexOf('</head>');
+            const cs = h0 && /<meta\s[^>]*(charset|http-equiv\s*=\s*["']?content-type)[^>]*>/i.exec(html.slice(h0.index, end));
+            const ea = h0 ? (cs ? h0.index + cs.index + cs[0].length : h0.index + h0[0].length) : -1;
+            if (ea >= 0) html = html.slice(0, ea) + `<script src="${to + en}"></script>` + html.slice(ea);
+          }
           fs.writeFileSync(file, html);
           used.add(entry);
         }
@@ -434,6 +447,38 @@ function writeScript(dir, name, code, out) {
 }
 /** per page (`index.html`): the runtime flags it turns off */
 const FLAGS = new Map();
+/** what a page's HTML file (`f`, as the bundle has it: `open/index.html` for the source's `open.html`) has in a per-page map */
+const ofPage = (m, f) => m.get(f) ?? m.get(f.replace(/\/index\.html$/, '.html'));
+/** per page: what its early-requests script requests (generate.ts `early`), or null */
+const EARLY = new Map();
+/**
+ * A page's early-requests script: a classic script first in the head, an external one (no inline script: the page's
+ * CSP stays as it is), that requests the resources only the URL decides (compiler/bindings.ts `earlyRequest`) while the
+ * page's own scripts download, as the request layer would (lean/net.ts `raw`: Accept, its API's credentials, static
+ * headers and token). The request layer takes each response once (`__snER`), when its request is the same at the end
+ * of the app's middleware; what is not taken by `load` is aborted.
+ */
+function earlyScript(e) {
+  // (of each API, what the request needs: its base, credentials, static headers, token)
+  const apis = e.apis.map(({ b, c, h, t }) => ({ b, ...(c && { c }), ...(h && { h }), ...(t && { t: { s: t.s, k: t.k, h: t.h, p: t.p, ...(t.r && { r: t.r }) } }) }));
+  const fns = e.reqs.join(',');
+  return `(()=>{let L=location.href,U=new URL(L),u={},s=U.pathname.split("/").filter(Boolean),E=encodeURIComponent,S=globalThis.__snER=new Map,`
+    + `es=v=>E(String(v??"")).replace(/^\\.\\.?$/,d=>d.replace(/\\./g,"%2E")),`
+    + `$hv=(v,q)=>{if(!q&&(v=="."||v==".."||Array.isArray(v)))throw 0;return es(v)},`
+    + (fns.includes('$hq') ? `$hq=p=>{let o=[];for(let x of p)if(typeof x=="string")o.push(x);else for(let y of Array.isArray(x[1])?x[1]:[x[1]])y!=null&&o.push(x[0]+"="+es(y));return o.length?"?"+o.join("&"):""},` : '')
+    + `B=a=>new URL(a.b||"/",L).href.replace(/\\/$/,"");`
+    + `for(let[k,v]of U.searchParams)/^(constructor|__proto__|prototype)$/.test(k)||(u[k]=v);`
+    + (e.path.length ? `for(let p of ${JSON.stringify(e.path)}){let w=p.split("/").filter(Boolean);if(w.length!=s.length||w.some((x,i)=>x[0]!=":"&&x!=s[i]))continue;w.forEach((x,i)=>{if(x[0]==":")try{u[x.slice(1)]=decodeURIComponent(s[i])}catch{u[x.slice(1)]=s[i]}});break}` : '')
+    + (e.arrays.length ? `for(let k of ${JSON.stringify(e.arrays)})u[k]=U.searchParams.getAll(k);` : '')
+    + `for(let f of[${fns}])try{let x=new URL(f({$url:u}),L).href,a=null,b="";`
+    + `for(let p of ${JSON.stringify(apis)}){let o=B(p),c=x[o.length];x.startsWith(o)&&(c==null||"/?#".includes(c))&&o.length>b.length&&(a=p,b=o)}`
+    + `let h=new Headers({Accept:"application/json"}),t=a?.t,v=null,c=new AbortController,cr=a?.c||"same-origin";for(let k in a?.h)h.has(k)||h.set(k,a.h[k]);`
+    // (signed out, a request the token is needed for is not sent: the request layer refuses it, net-token.ts `needs`)
+    + `if(t){try{v=(t.s=="s"?sessionStorage:localStorage).getItem(t.k)||null}catch{}let g=(x.slice(b.length).split(/[?#]/)[0]||"/").split("/");`
+    + `if(v==null&&(!t.r||t.r.some(r=>(r=r.split("/")).length==g.length&&r.every((w,i)=>w[0]=="{"||w==g[i]))))continue;v!=null&&h.set(t.h,t.p+v)}`
+    + `if(S.has(x))continue;let r=fetch(x,{headers:h,credentials:cr,signal:c.signal});r.catch(()=>{});S.set(x,{r,c,cr,h})}catch{}`
+    + `addEventListener("load",()=>{for(let e of S.values())e.c.abort();S.clear()})})();\n`;
+}
 /** app-wide: what the app's own modules turn on */
 const APP = { tokens: false, apis: false, retry: false };
 

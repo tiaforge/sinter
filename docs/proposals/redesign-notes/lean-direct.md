@@ -714,6 +714,43 @@ are small and fast, so the early script's head start on the request is what they
 Checks on the branch: RealWorld's e2e 140/140 (swaps on), weather 22/22 on the build, sinter-markdown 48/48, the
 test suite 3,324 (4 skipped).
 
+## 8m. The early-requests script (2026-12-12)
+
+§8l left RealWorld's article behind main: its requests left when the page's script had arrived. The inline early script
+of §8g would fix that but needs the page's hash or a nonce in the CSP. An external one needs neither. A go/no-go first,
+by hand: `<script src="/assets/early-article.js">` right after `<head>`, adding two `<link rel="preload" as="fetch">`
+for the article's URLs (258 B gzip). Article text 1,111 → 978 ms with `head: 'async'`, FCP +25 ms. That FCP cost is
+bandwidth, not blocking: the script is small and arrives with the stylesheets.
+
+Built: the compiler marks `er` on what the script may request (`earlyRequest`: the URL only `$url` and literals decide,
+requested early by the preload rules, no `when`, not paginated, `for`, `call`, embedded or dialog-only, not already
+preloaded). A literal URL of an API with a `token` counts: a link cannot send the token. The generator hands each
+page's URL functions, `$url` patterns and API table to the plugin, which writes `<page>-er-<hash>.js` (about 1 KB gzip)
+right after the head's charset. The script reads `$url`, sends each request as `net.ts` would (`Accept`, credentials,
+static headers, the stored token, nothing the token is needed for when signed out), and keeps it in `__snER`. The
+request layer's last step takes it when the request is the same at the end of the middleware chain (URL, GET,
+credentials, headers), else sends its own. `load` aborts what nothing took. A fetch, not a preload link, so the token
+goes with it, as main's early file did.
+
+The same settings as §8l (9 runs, medians). FCP / text in the first painted frame / 98% of the text, ms:
+
+| RealWorld | main | `async` | `async` + early requests | `block` + early requests |
+| --- | --- | --- | --- | --- |
+| home | 788 / 24% / 931 | 768 / 16% / 980 | 768 / 16% / 992 | 820 / 24% / 961 |
+| login | 728 / 100% / 726 | 748 / 90% / 785 | 752 / 90% / 795 | 784 / 100% / 787 |
+| article | 752 / 14% / 1,031 | 796 / 12% / 1,105 | 828 / 12% / 964 | 984 / 100% / 979 |
+| profile | 748 / 87% / 848 | 748 / 75% / 934 | 760 / 75% / 801 | 800 / 100% / 797 |
+
+The article's text comes 141 ms sooner, 67 ms ahead of main, and the profile's 133 ms sooner, 47 ms ahead. Home and
+login have an early script too, for the signed-in visitor's `/user`. Signed out it requests nothing, and they are
+within noise (+10 ms; the same build ran home at 980 and 987). Home's articles are paginated and stay with the
+page's script. With `block`, the article's data is back before its script has run, so its first frame has all of its
+text, but that frame comes at 984. Caley: its config changes requests, so none of its resources qualify (as with
+preloads) and its pages are unchanged. Kept. RealWorld's e2e 140/140, the test suite 3,324 (4 skipped),
+`test/vite/early-requests.test.ts`. One fix on the way: the build's per-page maps (the runtime flags, the early
+requests) are keyed by the source file, `open.html`, and the bundle names it `open/index.html`. A page
+the build moves into a folder had kept all of the runtime's optional paths.
+
 ## 9. How this was measured
 
 - Builds: `examples/realworld` as shipped; the same with `bench/direct`'s plugin (`WITH_DIRECT=1` copies);

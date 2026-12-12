@@ -214,18 +214,27 @@ Without embedded data, a resource's request still leaves before the body is pars
 - **Preload.** A resource with a literal same-origin `src`, no `when` and not `for`, `call` or
   embedded gets `<link rel="preload" as="fetch" crossorigin>` in the head. The request starts while
   the head is parsed. A paginated resource is preloaded at its first page.
+- **The early-requests script.** A resource whose URL only the page's URL decides (`src="/articles/{$url.slug}"`),
+  with no `when` and not paginated, `for`, `call` or embedded, is requested by a small external script first in the
+  head, `article-er-….js`, while the page's own scripts download. So is a resource with a literal `src` that a preload
+  link cannot request, because its API sends a [token](#request-middleware-and-sign-in). The script sends each request
+  as the page's would (`Accept`, its API's credentials, static headers and token), and the page's request takes the
+  response. A page with none of these has no such script. It is an external script, not an inline one, so a
+  `script-src 'self'` CSP needs no change.
 - **The page's script.** Every other resource whose `when` holds is requested as soon as the page's script runs, in
   the head: its URL may read state, persisted values, `$now`, `$url` or helpers.
 - **Preconnect.** Every origin a literal `src` of a resource or stream names gets
   `<link rel="preconnect" crossorigin>`.
 
 The page's script runs `src/sinter.config.ts` first, so its requests go through your request middleware. The
-resource takes a preload's response when it loads, so there is one request.
+resource takes a preload's or the early-requests script's response when it loads, so there is one request. An early
+response nothing took by the `load` event is cancelled.
 
 ### Request middleware and sign-in
 
 A preload link cannot carry what your middleware adds. When the config module may change requests
-(`configure({ request })`, `header()`), the build preloads nothing of an API without a `token`: the browser gives
+(`configure({ request })`, `header()`), the build preloads nothing of an API without a `token`, and requests none of it
+early: the browser gives
 a preload's response to the page's request whatever headers that adds, so a token added by a middleware would never
 be sent. With an OpenAPI spec, operations whose `security` is public or answered with cookies are still preloaded
 ([apis](apis.md#requests)).
@@ -253,8 +262,8 @@ factory call), or a `request` anywhere else in the module count as changing requ
 middleware, nothing breaks: a request the chain changed does not take the preload's response and is sent again, once.
 
 A token the page keeps goes on its API instead, `sinter({ apis: { main: { token: { storage: 'local:jwt' } } } })`
-([apis](apis.md#a-token)): the page's script reads it from the same storage and sends it with the API's requests;
-never by a preload link, which cannot carry it. With none stored, a resource that needs it is not requested at all
+([apis](apis.md#a-token)): the early-requests script and the page's script read it from the same storage and send it
+with the API's requests; never a preload link, which cannot carry it. With none stored, a resource that needs it is not requested at all
 and is empty, which the first frame shows: `$meta.user.loadedAt && !user` is the signed-out branch. A page that needs a
 session (`data-sn-signed-in`) sends a signed-out visitor to sign in before anything paints.
 
@@ -278,8 +287,9 @@ left to the page's script. Cross-origin preloads are sent without credentials.
 
 ### Keeping a resource out
 
-`<sn-resource early="off">` keeps a resource out of the preload and out of the server layer's embedding. Use it
-when a request middleware answers the request itself (a mock, its own cache): the preload would go unused. A
+`<sn-resource early="off">` keeps a resource out of the preload, the early-requests script and the server layer's
+embedding. Use it
+when a request middleware answers the request itself (a mock, its own cache): the early request would go unused. A
 middleware that changes the request, for example adds an `Authorization` header, needs nothing: with such a config
 nothing of its API is preloaded (see above).
 

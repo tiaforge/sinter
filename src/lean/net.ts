@@ -40,7 +40,18 @@ export const tok = {};
 
 // ---- requests
 
-const terminal = (req) => fetch(req);
+// a response the page's early-requests script started (lean/vite.ts `earlyScript`), taken once by the same request
+const terminal = (req) => {
+  const E = globalThis.__snER, e = E?.get(req.url);
+  if (!e) return fetch(req);
+  E.delete(req.url);
+  const h = [...req.headers];
+  // a middleware that changed the request (a header, credentials): a request of its own
+  if (req.method != 'GET' || req.credentials != e.cr || h.length != [...e.h].length || h.some(([k, v]) => e.h.get(k) !== v)) return fetch(req);
+  const abort = () => e.c.abort(req.signal.reason);
+  req.signal.aborted ? abort() : req.signal.addEventListener('abort', abort, { once: true });
+  return e.r;
+};
 let run = null, flying = 0;
 /** requests not settled (the testing module's `settle()`) */
 export const inflight = () => flying;

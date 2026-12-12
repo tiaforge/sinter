@@ -96,6 +96,8 @@ export interface ResourceDef {
   w?: PathRef[];
   /** only elements inside `<dialog>`s read it: requested with low priority */
   lo?: 1;
+  /** the page's early-requests script requests it (compiler/bindings.ts `earlyRequest`) */
+  er?: 1;
   /** the named OpenAPI schema of its items (`Article`): write-through matches response objects by it */
   sch?: string;
   /** `method="POST"`: loaded with a POST whose JSON body is this function's value (the identity of a load is its URL and body) */

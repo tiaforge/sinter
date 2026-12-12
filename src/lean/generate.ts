@@ -544,5 +544,9 @@ export function generatePage(p, lz, paths) {
   on.mselect = odd || kinds.some((k) => k == 'select' || k == 'multi');
   on.mnum = odd || kinds.includes('number');
   const off = Object.keys(on).filter((k) => !on[k]);
-  return { code: out + '\n', later, unsupported: [...unsupported], no: off };
+  // the page's early-requests script (vite.ts `earlyScript`): each resource's URL function; the `$url` the page reads (its path patterns, its array parameters); its APIs (the `$apis` table)
+  const er = ir.resources.filter((r) => r.er && r.u != null);
+  const apis = other.map((x) => /^\s*\$apis\((\[[\s\S]*\])\);?\s*$/.exec(x)?.[1]).find(Boolean);
+  const early = er.length ? { reqs: er.map((r) => p.fns[r.u]), path: ir.path ?? [], arrays: ir.urlArrays ?? [], apis: apis ? JSON.parse(apis) : [] } : null;
+  return { code: out + '\n', later, unsupported: [...unsupported], no: off, early };
 }

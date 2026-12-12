@@ -17,7 +17,7 @@ import { siteKey, freeze } from './second-pass.js';
 import type { Code } from './diagnostics.js';
 import { resourceReads, prune } from './embed-reads.js';
 import { pickFields } from './plain-data.js';
-import { unembedded, signedOut, preloadLinks } from './bindings.js';
+import { unembedded, signedOut, preloadLinks, earlyRequest } from './bindings.js';
 import { pageParams, firstParams } from '../runtime/pages.js';
 import { localSignIn, preconnects } from './url-code.js';
 import { signInWire } from './apis.js';
@@ -793,6 +793,8 @@ export function injectScript(cx: Compiler, doc: DefaultTreeAdapterMap['document'
     for (const l of links) l.parentNode = head;
     // after the leading <meta>s (charset first), before stylesheets and scripts
     head.childNodes.splice(headStart(cx, head), 0, ...(links as never[]));
+    // what only the URL decides: the page's early-requests script requests it (the build writes it: lean/vite.ts)
+    for (const r of cx.resources) if (earlyRequest(cx, r)) r.er = 1;
   }
   const src = cx.opts.moduleSrc ?? `./${basename(cx.opts.file).replace(/\.html?$/, '')}.sinter.js`;
   const frag = parse5.parseFragment(`<script type="module" src="${esc(src)}"></script>`);

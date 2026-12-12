@@ -18,7 +18,7 @@ import { apiOf, shapeTemplate, type ApiDef, type OperationShape } from './apis.j
 import { isFileSource } from './files.js';
 import { didYouMean } from './diagnostics.js';
 import type { Compiler, Use } from './compile.js';
-import { usesEl, nestedSchema } from './ir-pieces.js';
+import { usesEl, nestedSchema, strs } from './ir-pieces.js';
 import { SECRET_AUTOCOMPLETE, FORM_CONTROLS, DURATION, duration, type METHODS } from './markup-names.js';
 import { useDepth } from './component-uses.js';
 import { inPageLanguage } from './finish.js';
@@ -678,6 +678,16 @@ export function encodedBody(cx: Compiler, el: P5Element, attrName: string, ast: 
 export function preloaded(cx: Compiler, r: ResourceDef): boolean {
   const a = cx.apiOfResource.get(r.name);
   return !loadsLate(cx, r.name) && fixedRequest(r) && !!preloadOrigin(cx, r.src) && !a?.headers && a?.credentials !== 'omit' && (!a?.token || anonymous(cx, r.name));
+}
+
+/**
+ * A resource the page's early-requests script requests (`er`), before the page's script arrives: its URL depends on
+ * `$url` alone (one fixed at build time: where a preload link cannot request it, a token), it is requested early (\`late\`), and its request is
+ * one the script can make as the request layer does (its API's credentials, static headers and token).
+ */
+export function earlyRequest(cx: Compiler, r: ResourceDef): boolean {
+  if (loadsLate(cx, r.name) || preloaded(cx, r) || r.lo || r.call || r.each || r.data != null || r.when != null || r.paginate || !r.src.length || !preloadOrigin(cx, r.src)) return false;
+  return strs(r.deps).every((d) => d === '$url' || d.startsWith('$url.')) && !r.src.some((x) => typeof x === 'number' && /\$\.\$(?!url\b)/.test(cx.fns[x]!));
 }
 
 /** The spec says the answer does not depend on a token: public, or answered with cookies. */
