@@ -5,7 +5,7 @@ import * as sys from './env.js';
 // once and revalidates; written after each load, and as the page is left (its confirmed data, when it changed), in
 // sessionStorage under `sn:c:`. Not sinter's Back and Forward restoring (back.ts): with platform navigation the
 // browser's back/forward cache restores the page itself.
-import { X, pageNow, onEnd } from './rt.js';
+import { X, pageNow, onEnd, tell } from './rt.js';
 import { keyOf, MAX_ENTRY, never, readEntry, writeEntry } from '../back.js';
 import { CACHE_PREFIX } from '../runtime/config.js';
 
@@ -32,7 +32,7 @@ const env = { session: sys.session, now: sys.now };
 function write(d, url, items, total) {
   const key = keyOf(d, url), text = writeEntry(env, key, items, total), s = sys.session();
   if (!text) return;
-  if (text.length > MAX_ENTRY) return void (globalThis.__snNo_env || console.warn(`sinter: resource \`${d.name}\`: ${Math.round(text.length / 1024)} KB of data is over the page-load cache limit of 256 KB per entry; not cached`));
+  if (text.length > MAX_ENTRY) return void tell(19, [d.name, Math.round(text.length / 1024)], () => globalThis.__snNo_env || console.warn(`sinter: resource \`${d.name}\`: ${Math.round(text.length / 1024)} KB of data is over the page-load cache limit of 256 KB per entry; not cached`));
   if (evict(s, key)) try { s.setItem(key, text); } catch { evict(s, key); }
 }
 

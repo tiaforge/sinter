@@ -39,11 +39,15 @@ export const streamed = (f) => { streaming++; try { f(); } finally { streaming--
  */
 function flush() {
   for (let pass = 0; pass < 100 && (DIRTY.length || queue.size); pass++) {
+    // (a dev build's checks: around each pass that spreads marks, rt-dev.js)
+    const dv = !globalThis.__snNo_dev && DEV && DIRTY.length > 0;
+    if (dv) DEV.before(DIRTY);
     if (DIRTY.length) spread();
     const list = [...queue].sort((a, b) => a.id - b.id);
     queue.clear();
     // (an effect of a dialog an event is closing waits: it runs if the dialog stays open, or when it opens again)
     for (const e of list) !globalThis.__snNo_dialog && closing.has(e.dl) ? held.add(e) : run(e);
+    if (dv) DEV.after();
   }
   MARKED.clear();
   queued = false;
@@ -230,7 +234,14 @@ const index = () => {
 /** a root by its `data-sn` id */
 export const R = (id) => index().get(id);
 /** the end comment of the anchor `<!--sn id-->`, where its rows and branches go (it knows its start: `$s`) */
-export const A = (id) => { const c = index().get(id), e = end(c); e.$s = c; return e; };
+export const A = (id) => {
+  const c = index().get(id);
+  let e = end(c);
+  // (no end: a minifier stripped it; one goes after the start, with a dev warning)
+  if (!e) { globalThis.__snNo_dev || warn(31, c.data); c.after((e = new Comment('/sn'))); }
+  e.$s = c;
+  return e;
+};
 
 /** an anchor's start comment: `<!--sn 4-->` at the top level, `<!--sn-->` in a row */
 const isStart = (n) => n.nodeType == 8 && (n.data == 'sn' || n.data.startsWith('sn '));
@@ -306,6 +317,8 @@ export const roots = ($, ns, need) => {
       if (!last && n[0] >= 0 && (!at || !past(at) || ts.some((t) => !document.getElementById('sn-t-' + t)))) { i++; continue; }
       todo.splice(i, 1);
       if (at) scope(() => bind(n[1] === 1 ? A(n[0]) : at, $, n), parent);
+      // (a dev build: a node twice (warning 1) or missing (2), as a comment-stripping minifier leaves an anchor)
+      else if (!globalThis.__snNo_dev && DEV) warn(index().has(n[0]) ? 1 : 2, n[0]);
     }
     return !todo.length;
   };
@@ -319,6 +332,8 @@ const past = (n) => { for (; n && n !== document; n = n.parentNode) if (n.nextSi
 export const st = (el, S, sid, f, key) => {
   S['$s' + sid] = state(f(S), key, sid);
   if (!globalThis.__snNo_env && el) stateOf.set(el, [sid, S['$s' + sid]]);
+  // (a page root's: what a dev build's checks look at)
+  if (!globalThis.__snNo_dev && DEV && el == document) DEV.state(sid, S['$s' + sid]);
 };
 /** binding: an import the page runs, or what a list's placeholder does (it goes once its rows are there): again on a change */
 export const imp = (el, S, d, f) => effect(() => f(S), d, S);
@@ -446,7 +461,10 @@ export function model(el, S, d, w, kind, get0, set0, key, ms) {
     // (a number field keeps what was typed for the same number: `1.0`)
     else if (num ? (v == null || v === '' ? el.value !== '' : el.value === '' || +el.value != +v) : el.value !== str(v)) el.value = str(v);
   };
-  effect(() => { last = get(); put(); }, d, S);
+  const show = () => effect(() => { last = get(); put(); }, d, S);
+  // (in a closed dialog: read once it opens, as its other bindings; its write is bound at once)
+  if (!globalThis.__snNo_dialog && DL && !DL.open) { const parent = owner; let q = waiting.get(DL); if (!q) waiting.set(DL, (q = [])); q.push(() => scope(show, parent)); }
+  else show();
   // a select whose options render later (a list): its value again once they are there
   if (L && el.localName == 'select') new MutationObserver(put).observe(el, { childList: true, subtree: true });
   // a text field writes on `input`, other controls on `change`
@@ -617,7 +635,7 @@ function inOrder(rs) {
  */
 /** `sd`: a simple template's (value bindings and handlers only) dependencies, by its value bindings in order */
 export function list(at, S, d, items, x, k, item, index, ii, fl = 0, sd) {
-  const parent = owner, ts = TS, ri = fl & 1, dv = fl & 2, simple = !!sd;
+  const parent = owner, ts = TS, ri = fl & 1, dv = fl & 2, simple = !!sd, k0 = !!k;
   // a row's key: the template's key expression, its key fields, else the item itself (an object) or its index
   const key = typeof k == 'function' ? (it, i) => k(sub(S, { [item]: it, ...(index && { [index]: i }), ...(ii && { [ii]: i }) }))
     : k ? (it) => k.reduce((a, f, i) => (i ? a + '|' + it[f] : it[f]), 0)
@@ -634,6 +652,8 @@ export function list(at, S, d, items, x, k, item, index, ii, fl = 0, sd) {
       // a value or object that is there more than once: its occurrence is in its key
       let k = key(it, i);
       if (next.has(k)) {
+        // (a dev build: two rows with one key the page gave them, warning 11)
+        if (!globalThis.__snNo_dev && DEV && k0) warn(11, typeof k == 'object' && k ? 'the same object twice' : String(k));
         const c = (seen ??= new Map()).get(k) ?? 1;
         seen.set(k, c + 1);
         k = (typeof k == 'object' ? (oid.get(k) ?? (oid.set(k, ++oids), oids)) : k) + '\u0000' + c;
@@ -886,10 +906,12 @@ const shared = (id, signal, lo) => {
 };
 
 /** a page's embedded data for a resource (`<script type="application/json" data-sn>` in the head, filled by a server), or undefined */
-function embedded(id) {
+function embedded(id, name) {
   const el = R(id);
-  const t = el?.localName == 'script' && el.parentNode == document.head && el.textContent.trim();
-  if (t) try { return JSON.parse(t); } catch { /* unreadable: requested */ }
+  // (a dev build: data that is no script in the head (warning 4), or no JSON (5))
+  if (el && !(el.localName == 'script' && el.parentNode == document.head)) return void (globalThis.__snNo_dev || warn(4, name));
+  const t = el?.textContent.trim();
+  if (t) try { return JSON.parse(t); } catch { globalThis.__snNo_dev || warn(5, name); /* unreadable: requested */ }
 }
 
 export const keyOf = (d, x) => (d?.key ? d.key.map((k) => x?.[k]).join('\u0000') : null);
@@ -970,12 +992,14 @@ function resource($, o, versions, pager, fan) {
   // the page gone (a swap): its load on the way is not stored, and it loads nothing more
   onEnd(() => { off = true; c?.abort(); });
   const ver = globalThis.__snNo_ver || call || body || !versions ? null : versions(() => JSON.stringify(($.$r[name])));
-  let last, c, emb = data != null ? embedded(data) : undefined;
+  let last, c, emb = data != null ? embedded(data, name) : undefined;
   // the pager (rt-pager.js): the page shown, and where `page()` goes
   const P = pg ? pager.make({ $, o, meta, all: () => ($.$r[name]) ?? [], load: (m) => last != null && load(last, null, m), url: () => last, busy: () => flying > 0, failed: (e) => fail(e) }) : null;
   /** the data into `$r` (a list sorted), its total into `$meta`, positions into the pager's state; `m` the pager's move */
   const fill = (v, t, m, more) => {
     if (list) v = Array.isArray(v) ? v : [];
+    // (a dev build: its items' keys checked, its data frozen)
+    if (!globalThis.__snNo_dev && DEV) v = DEV.data(name, list && o.key, v);
     if (!globalThis.__snNo_pager && P?.appends(m) && list) for (const x of v) upsert(name, x);
     else if (globalThis.__snNo_layers || !X.st?.(name, list ? sorted(v, order) : v ?? null, t)) {
       $.$r[name] = list ? sorted(v, order) : v ?? null;
@@ -1069,8 +1093,11 @@ function resource($, o, versions, pager, fan) {
     // (its identity is its arguments' JSON; what changes it is what the arguments' expression reads, as sinter tracks
     // it, not every field under them: a change to an object it passes, made through a resource's row, loads nothing)
     if (call) { const a = call.args($); return JSON.stringify(a); }
-    if (body) return url($) + '\u0000' + JSON.stringify(body($) ?? null);
-    return url($);
+    // (a src that cannot be resolved, a refused path value: nothing loads, warning 17 in a dev build)
+    try { return body ? url($) + '\u0000' + JSON.stringify(body($) ?? null) : url($); } catch (e) {
+      tell(17, [name, e?.message ?? e], () => console.error(e));
+      return null;
+    }
   };
   effect(() => {
     // `model` (paginate): the page the URL names
@@ -1139,6 +1166,8 @@ function resource($, o, versions, pager, fan) {
 /** inserts or replaces `v` in a keyed list resource by its key; a single resource takes it whole */
 export function upsert(name, v) {
   const $ = PAGE, d = defs[name], cur = $.$r[name];
+  // (a dev build: one item into a resource without `key` that holds a list replaces the list, warning 33)
+  if (!globalThis.__snNo_dev && DEV) { if (!d?.key && !d?.each && Array.isArray(cur) && !Array.isArray(v)) warn(33, 'upsert', name); v = DEV.prep(v); }
   if (!globalThis.__snNo_layers && X.w?.(name, { o: 'u', k: keyOf(d, v), v: (v) })) return;
   if (!d?.list) return void ($.$r[name] = v);
   const k = keyOf(d, v), i = (cur).findIndex((x) => keyOf(d, x) === k);
@@ -1159,7 +1188,9 @@ export function remove(name, v) {
 export function mergeInto(name, v, fields) {
   const $ = PAGE, d = defs[name], cur = $.$r[name];
   if (!cur) return;
+  if (!globalThis.__snNo_dev && DEV && !d?.key && !d?.each && Array.isArray(cur)) warn(33, 'merge', name);
   fields = safe(fields);
+  if (!globalThis.__snNo_dev && DEV) fields = DEV.prep(fields);
   if (!globalThis.__snNo_layers && X.w?.(name, { o: 'm', k: keyOf(d, v), x: (v), v: fields })) return;
   if (!d?.list) return void ($.$r[name] = { ...cur, ...fields });
   const k = keyOf(d, v), i = cur.findIndex((y) => keyOf(d, y) === k);
@@ -1241,7 +1272,8 @@ export const F_run = () => (id) => {
   const t = byId(id), d = t?.closest('dialog');
   // (an action in a closed dialog is bound now: it runs as one shown would)
   if (!globalThis.__snNo_dialog && d) opened(d);
-  if (!t || !ACT.has(t) || t.matches(':disabled') || t.closest('[inert]')) return;
+  if (!t || !ACT.has(t)) return void (globalThis.__snNo_dev || warn(20, id));
+  if (t.matches(':disabled') || t.closest('[inert]')) return;
   if (t.localName != 'form') return void ACT.get(t)(null);
   // (the submit this causes is no user's event, though the browser trusts it: sinter's `synth`)
   SYNTH = true;
@@ -1436,6 +1468,7 @@ export function boot(all, ts, run, kept) {
     DEFS_ALL = all;
     TS = ts;
     ROOT = scope(run, null);
+    if (!globalThis.__snNo_dev && DEV) DEV.after();
     return 1; // (mounted: swap-run.js)
   };
   // a swap loading this page's script (swap-run.ts): the page registers, and mounts when the swap commits
@@ -1466,8 +1499,20 @@ function clear() {
   hears.clear(); streams.clear(); waiting.clear(); sharing.clear(); closing.clear(); held.clear(); DL = null; guards.length = 0;
   for (const t of types) document.removeEventListener(t, dispatch, true);
   types.clear(); MAC = null; framed = false; streaming = 0; AF.length = 0; TWINS.clear();
-  EV = OUT = schemes = HIDE = null; SYNTH = SOFT = false;
+  EV = OUT = schemes = HIDE = null; SYNTH = SOFT = false; DEV = null;
 }
+
+// ---- dev builds (rt-dev.js): its hooks, none of them in a production build (`__snNo_dev`)
+
+/** what rt-dev.js installed for the page: its warnings and checks */
+let DEV = null;
+export const setDev = (d) => { DEV = d; };
+/** hook `k` of the dev module, in a dev build (an optional module's: rt-sse.js's stream check) */
+export const devHook = (k, ...a) => globalThis.__snNo_dev || DEV?.[k]?.(...a);
+/** a dev warning (rt-dev.js's message `code`), in a dev build */
+export const warn = (...a) => globalThis.__snNo_dev || DEV?.warn(...a);
+/** dev warning `code` with `args` in a dev build; else what `short` says (a production build's shorter console line) */
+export const tell = (code, args, short) => (!globalThis.__snNo_dev && DEV ? DEV.warn(code, ...args) : short?.());
 
 // ---- the testing module's hooks (src/testing): none of it in a built page (`__snNo_env`)
 
@@ -1490,9 +1535,6 @@ export const $test = globalThis.__snNo_env ? null : {
   /** resource loads, action runs and requests not settled */
   busy: () => BUSY + inflight(),
   page: () => PAGE,
-  /** the testing module's app (`app.warn`) */
-  app: null,
-  warn: (...a) => $test.app?.warn?.(...a),
   destroy: () => { GEN++; KEEP = true; try { if (ROOT) dispose(ROOT); } finally { KEEP = false; } ROOT = null; },
   /** rt-act.js, which a test has at once (the behaviour tests' triggers run as they fire; a test of the wait clears it) */
   acts: (m) => { ACTS = m; AP = m && Promise.resolve(m); },
@@ -1648,7 +1690,7 @@ export const history = (typing, evs) => ($, $url, reread, path) => {
     u.search = '' + q;
     const to = u.pathname + u.search + u.hash;
     // browsers refuse history calls made too often (Safari throws): `$url` keeps the value
-    try { k == PUSH ? sys.pushState(to) : sys.replaceState(to); } catch (e) { globalThis.__snNo_env || $test.warn(26, to, e); }
+    try { k == PUSH ? sys.pushState(to) : sys.replaceState(to); } catch (e) { globalThis.__snNo_dev || warn(26, to, e); }
     return true;
   };
   const ty = typing?.(write, () => kind);

@@ -6,27 +6,16 @@
 // - `platform`: lean navigates as the platform does (full loads, the bfcache, speculation rules, cross-document view
 //   transitions; a swap where the app turns it on): no Back cache, no data prefetch on a link's hover, no late commit
 //   of a handler's same-page navigation.
-// - `dev`: a dev build's warning or check. Lean has no dev module yet: the behaviour these tests check is right, the
-//   warning is missing (to port before the interpreter goes, gate 2). Also what only a dev build writes (`data-sn-c`).
 // - `internals`: how the interpreter does it (its marks on elements, its anchor comments, how often it evaluates a
 //   row): lean's result is the same.
 
-export type Why = 'early' | 'platform' | 'dev' | 'internals';
+export type Why = 'early' | 'platform' | 'internals';
 
 /** by test file (its name without `.test.ts`): each test by its full name (its describe blocks and its own, space-joined), and why */
 export const LEAN_SKIPS: Record<string, Array<[string, Why]>> = {
-  'alias-event-detail': [
-    ["forced traced, against what the page's code does the dev module's write check fires (warning 36): the claim is what it rests on", 'dev'],
-  ],
-  'alias-resource': [
-    ["a write through state that holds a resource's item, or a value made from one a write into the item through a value the build cannot follow throws in a dev build (what is left to the freeze)", 'dev'],
-  ],
-  'alias-script-state': [
-    ["a component script's state forced traced (a stand-in that is not the script): the dev module's check fires", 'dev'],
-  ],
   'anchors': [
+    ["first paint and takeover an early render that failed (nodes between the comments, no mark on the start) is cleared, not doubled", 'early'],
     ["first paint and takeover the early script renders the rows between the comments, and the page module adopts them: the same nodes", 'early'],
-    ["first paint and takeover a stripped, duplicated or unpaired anchor is a dev warning", 'dev'],
     ["the runtime a branch and its else, rows whose content renders nothing", 'internals'],
   ],
   'branch-text-loop': [
@@ -41,36 +30,20 @@ export const LEAN_SKIPS: Record<string, Array<[string, Why]>> = {
   'component-fuzz': [
     ["random nested components: a state change renders what a fresh render, the constant build and the early takeover render", 'early'],
   ],
-  'components': [
-    ["markup-only components props, slots in the caller's scope, fallback content, the root replaces the tag", 'dev'],
-  ],
   'compute': [
     ["the early script a result in the page: the let is early, painted before the page module, which takes over without writing", 'early'],
     ["an early-rendered component whose script loads lazily a result in the page: painted early and kept; a prop changed before the script connects is built: module first", 'early'],
     ["an early-rendered component whose script loads lazily a result in the page: painted early and kept; a prop changed before the script connects is built: script first", 'early'],
-    ["the page module a result that is not usable (not JSON) is dev warning 39, naming the call, and no result", 'dev'],
-    ["the page module a result that is not usable (JSON without `v`) is dev warning 39, naming the call, and no result", 'dev'],
-    ["the page module a result that is not usable (JSON that is no object) is dev warning 39, naming the call, and no result", 'dev'],
   ],
   'destroy': [
     ["its handlers go with it: a click changes nothing (the marks on elements that stay are the swap's to clear)", 'internals'],
   ],
-  'details': [
-    ["dev builds warn when state changes outside sinter", 'dev'],
-    ["dev builds warn about duplicate keys and missing key fields", 'dev'],
-  ],
-  'dev-errors': [
-    ["a binding that throws names its attribute, each use of shared code its own", 'dev'],
-    ["a model that cannot be set names its attribute", 'dev'],
-    ["a handler that throws names its attribute, each time it throws", 'dev'],
-    ["an action's `then` and a resource's `then` that throw name their attribute", 'dev'],
-    ["a stream event that cannot be applied and `page(…, 'last')` without a total warn by code, with the same text", 'dev'],
-    ["an upsert or merge of a resource without `key` that holds a list warns: it changes the whole list", 'dev'],
-  ],
-  'dev-writes': [
-    ["warning 36: a change no mark reaches a custom element that changes a page object it was given: named, with what was marked and what ran", 'dev'],
-  ],
   'early-closed': [
+    ["a field its state literal names more than once is not known to start as written `{ open: false, keep: false, open: true }`: the branch is in the first paint and the takeover writes nothing", 'early'],
+    ["a persisted model writes the field the branch reads: kept, and the stored value opens it in the first paint", 'early'],
+    ["a value the build computed counts as what its JSON gives back Infinity (an unlimited plan): `!limit` is false over the number, true over the embedded null", 'early'],
+    ["a value the build computed counts as what its JSON gives back NaN (the mean of no values): `mean == null` over the embedded value", 'early'],
+    ["in a row over embedded data: the branch over state is left out of the row, the one over the item is painted", 'early'],
     ["a branch the initial state opens stays early, and is taken over", 'early'],
     ["an else: kept, the else is in the first paint and taken over; an else-if chain: each branch an if of its own, the open one painted", 'early'],
     ["a field that reads another state's field is not known to start as written: kept, and a stored value reaches it in the first paint", 'early'],
@@ -133,9 +106,6 @@ export const LEAN_SKIPS: Record<string, Array<[string, Why]>> = {
   'fold': [
     ["a folded value the browser still reads is written once, as embedded data the early script reads the value: its state is made with every field, a stored model shows it and a branch over another field is as its initial value says", 'early'],
   ],
-  'href': [
-    ["the URL a path value that is a dot segment is refused, as in an action's URL: the link has no href, and a warning says why", 'dev'],
-  ],
   'keyless-list': [
     ["the empty value before the page module embedded data that is `null`: `[]` early and in the page module", 'early'],
   ],
@@ -149,9 +119,6 @@ export const LEAN_SKIPS: Record<string, Array<[string, Why]>> = {
   'navigate-commit': [
     ["before the URL is committed, a `$url` write builds on the URL navigated to, and a navigation back is not dropped", 'platform'],
   ],
-  'page-lang': [
-    ["dev warning 35: text formatted in <html lang> at build while the app's locale source says another", 'dev'],
-  ],
   'prefetch': [
     ["resting on a link requests the page's data; the page shows it at once, then revalidates", 'platform'],
     ["a touch waits as a hover does; a scroll that starts on a link (pointercancel) requests nothing", 'platform'],
@@ -164,45 +131,18 @@ export const LEAN_SKIPS: Record<string, Array<[string, Why]>> = {
     ["a paginated resource is prefetched at the page the link names, and the next page shows it, then revalidates", 'platform'],
     ["keyset and append lists are prefetched at their first page only", 'platform'],
   ],
-  'pure-helpers': [
-    ["dev warning 37: a helper called in a handler changed an argument names the helper and each path it changed, once, with the hint; no warning 36 or 15 for the same change", 'dev'],
-  ],
-  'recursion': [
-    ["<sn-component use>: dev builds warn about a value outside the candidates, once per value; not with data-sn-else", 'dev'],
-  ],
-  'rendering': [
-    ["an empty placeholder (the server that fills it did not) is no data: the page requests it, with no warning; invalid JSON still warns", 'dev'],
-    ["an array as a URL path value is refused", 'dev'],
-  ],
-  'repeat-helpers': [
-    ["warning 38: a helper called with the same arguments again and again while the page renders a let of the page read by every row: the helper, its calls, the time of the repeats, the let and memo()", 'dev'],
-    ["warning 38: a helper called with the same arguments again and again while the page renders an argument memo() cannot key (an array of objects): the message names it", 'dev'],
-    ["warning 38: a helper called with the same arguments again and again while the page renders once a helper, however often it happens again; another helper has its own", 'dev'],
-    ["warning 38: a helper called with the same arguments again and again while the page renders cheap repeats, and a few slow ones, stay under the limits; the limits are the test's to set", 'dev'],
-    ["warning 38: a helper called with the same arguments again and again while the page renders many repeats of a helper that costs less than memo() would: nothing", 'dev'],
-    ["warning 38: a helper called with the same arguments again and again while the page renders the renders that follow each other add up; renders further apart than the gap do not", 'dev'],
-  ],
-  'run': [
-    ["run(): starting an action from a handler a target in a data-sn-if branch that does not render: nothing, with a dev warning", 'dev'],
-  ],
   'selection': [
     ["a selection change re-evaluates only the rows it concerns; the result is the same as evaluating every row", 'internals'],
-  ],
-  'shared-templates': [
-    ["templates shared by several definitions the copies are kept once, and read their definition's props as `$pp`", 'dev'],
   ],
   'signed-in': [
     ["next-page data a guarded page's data is not requested ahead while signed out", 'platform'],
   ],
-  'speculation': [
-    ["dev builds warn when the CSP blocked the inline rules (a report from before mount)", 'dev'],
-  ],
-  'strict': [
-    ["a runtime warning rejects the call that ran it; warnings() has it either way", 'dev'],
-    ["SINTER_STRICT turns it on, and `strict: false` off again", 'dev'],
-  ],
   'text-null': [
     ["null and undefined are empty text: early, at takeover and over constants", 'early'],
+  ],
+  'token': [
+    ["the first paint signed out is known before the page module: the early script renders the signed-out branch, and the page module keeps it", 'early'],
+    ["the first paint with a token stored: loading, not signed out", 'early'],
   ],
   'url-history': [
     ["first paint: a model on $url is filled before the page module", 'early'],

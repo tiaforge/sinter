@@ -142,7 +142,7 @@ export function generatePage(p, lz, paths) {
   let versioned = false;
   const feats = new Set(dropped.map((d) => d.replace(/^.*\/runtime\//, '')));
   for (const d of dropped) {
-    { const f = d.replace(/^.*\/runtime\//, ''); if (f == 'versions') versioned = true; else if (!FEATURES_OK.has(f)) no('feature ' + f); }
+    { const f = d.replace(/^.*\/runtime\//, ''); if (f == 'versions') versioned = true; else if (f != 'dev' && !FEATURES_OK.has(f)) no('feature ' + f); }
   }
 
   // the nearest state of each node (its `$s<sid>`): an action's failure shows in that state's `$error`
@@ -190,7 +190,7 @@ export function generatePage(p, lz, paths) {
           const a = ir.actions[b.x], o = [`method: ${J(a.method)}`];
           if (a.call) o.push(`call: { args: ${F(a.call.args)}, run: ${F(a.call.run)} }`);
           else if (a.u != null) o.push(`url: ${F(a.u)}`); else no('action without compiled url');
-          for (const k of ['body', 'then', 'catch', 'optimistic', 'confirm', 'when']) if (a[k] != null) o.push(`${k}: ${F(a[k])}`);
+          for (const k of ['body', 'then', 'catch', 'optimistic', 'confirm', 'when']) if (a[k] != null) o.push(`${k}: ${k == 'then' || k == 'catch' ? H(a[k], a) : F(a[k])}`);
           if (a.enc) o.push('enc: 1');
           if (a.retry) o.push(`retry: ${J(a.retry)}`);
           if (a.form) o.push('form: 1');
@@ -255,6 +255,20 @@ export function generatePage(p, lz, paths) {
     }
   }
 
+  // a dev build (rt-dev.js): a binding's expressions that throw name the binding and where they were written (its `at`)
+  // (a built page module imports sinter's dev module in a dev build; the testing module says so itself)
+  const DEV = !!(p.dev ?? feats.has('dev'));
+  const ats = (o, ...fs) => fs.map((f) => (f != null && o.at?.[f]) || '');
+  /** a function the runtime calls as a handler (`then`, `catch`): in a dev build, one that names its place when it throws */
+  const H = (f, o) => (DEV ? `${M('rt-dev.js', 'dh')}(${F(f)}, ${J(ats(o, f)[0])})` : F(f));
+  const devB = (b, src) => {
+    if (!DEV || src[0] != '[') return src;
+    const at = b.k == 'model' ? ats(b, b.f, b.a) : b.k == 'on' && b.x != null ? null : ats(b, b.f);
+    if (!at) return src;
+    // (the binder, wrapped: a table entry's arguments are as many as without)
+    const i = src.startsWith('[E, ') ? 4 : 1, j = src.indexOf(',', i);
+    return `${src.slice(0, i)}${M('rt-dev.js', 'dv')}(${src.slice(i, j)}, ${J(b.k)}, ${J(at)})${src.slice(j)}`;
+  };
   /** a node as the table has it: `[where, (1: an anchor,) its state, binding...]`; in a closed dialog (`dl`), the bindings are made when it first opens (refs at once) */
   function node(nd, where, err, root) {
     const now = [], later = [];
@@ -262,13 +276,13 @@ export function generatePage(p, lz, paths) {
     // (a ref and a model's write are bound at once: a script reaches the ref, a change before the dialog opens is the state's)
     // (handlers are bound at once: an event a script sends into the closed dialog, its own `beforetoggle`, is heard)
     const waits = (b) => nd.dl && !b.r && b.k != 'model' && b.k != 'on';
-    for (const b of nd.b) if (!waits(b)) now.push(binding(b, err));
+    for (const b of nd.b) if (!waits(b)) now.push(devB(b, binding(b, err)));
     // a root in a closed dialog, where the page has a later module: its bindings are there, here their number
     const was = late;
     if (root && split) late = true;
-    for (const b of nd.b) if (waits(b)) later.push(binding(b, err));
+    for (const b of nd.b) if (waits(b)) later.push(devB(b, binding(b, err)));
     late = was;
-    if (later.length) use.add('dialog');
+    if (later.length || (nd.dl && nd.b.some((b) => b.k == 'model'))) use.add('dialog');
     if (later.length && root && split) now.push(`[${R('dlg')}, ${lateRoots.push(`[${later.join(', ')}]`) - 1}]`);
     else if (later.length) now.push(`[${R('dlg')}, [${later.join(', ')}]]`);
     // (`#`: an anchor, or a text's two empty comments in a template, its mark and its place)
@@ -318,7 +332,7 @@ export function generatePage(p, lz, paths) {
     if (r.w?.length) put('w', J(r.w));
     if (r.call) put('call', `{ args: ${F(r.call.args)}, run: ${F(r.call.run)} }`);
     if (r.select) put('select', J(r.select));
-    if (r.then != null) put('then', F(r.then));
+    if (r.then != null) put('then', H(r.then, r));
     if (r.key || r.ls) put('list', 1);
     if (r.key) put('key', J(r.key));
     if (r.order) put('order', J(r.order));
@@ -366,7 +380,7 @@ export function generatePage(p, lz, paths) {
   if (rootNodes.length) lines.push(`${R('roots')}($, [\n    ${rootNodes.join(',\n    ')},\n  ]${needs.some((n) => n.length) ? ', ' + J(needs) : ''});`);
   // streams
   for (const sy of ir.syncs ?? []) {
-    const evs = sy.events.map((e) => `{ ${[`name: ${J(e.name)}`, e.resource ? `resource: ${J(e.resource)}, op: ${J(e.op)}` : '', ...['value', 'when', 'then'].filter((k) => e[k] != null).map((k) => `${k}: ${F(e[k])}`), e.w?.length ? `w: ${J(e.w)}` : ''].filter(Boolean).join(', ')} }`);
+    const evs = sy.events.map((e) => `{ ${[`name: ${J(e.name)}`, e.resource ? `resource: ${J(e.resource)}, op: ${J(e.op)}` : '', ...['value', 'when', 'then'].filter((k) => e[k] != null).map((k) => `${k}: ${k == 'then' ? H(e[k], e) : F(e[k])}`), e.w?.length ? `w: ${J(e.w)}` : ''].filter(Boolean).join(', ')} }`);
     // (connected once the page has rendered; its layers are there from the start, so a load that runs meanwhile
     // replays what the stream writes)
     lines.push(lazily('rt-sse.js', `sync($, ${F(sy.u)}, [${evs.join(', ')}]${sy.heartbeat ? ', ' + sy.heartbeat : ''})`));
@@ -400,6 +414,7 @@ export function generatePage(p, lz, paths) {
   if (navs.length || (p.swap && guarded)) lines.unshift(`${M('rt-app.js', 'install')}(${J({ urlReads: ir.urlReads, path: ir.path })}, ${[...navs.map(([, f, n]) => M(f, n)), ...(p.swap && guarded ? [`sn$swap(${p.swap})`] : [])].join(', ')});`);
   // the path table the runtime spreads marks by (its names left out), and each template's item name (a marked row's)
   const { n: _names, ...ps } = ir.ps ?? { p: [], r: [], x: {} };
+  if (DEV) lines.unshift(`${M('rt-dev.js', 'dev')}($, ${J({ ps: ir.ps ?? null, n: ir.ps?.n ?? null, retry: [...new Set((ir.actions ?? []).map((a) => a.retry).filter(Boolean))], cp: ir.cp ?? [], lf: ir.lf ?? null })});`);
   const pageLine = `const $ = page(${J(ps)}, ${J(ir.templates.map((t) => t.item ?? 0))}, ${J(ir.path ?? [])}, ${J(ir.urlArrays ?? [])}, ${fnObj}${hist || lzy ? ', ' + (hist || 'null') : ''}${lzy ? ', ' + lzy : ''});`;
   const names = [...rt].sort();
   const body = [
@@ -468,7 +483,7 @@ export function generatePage(p, lz, paths) {
     pgkey: rs.some((r) => r.paginate && r.paginate.mode !== 'numbered'), pgappend: rs.some((r) => r.paginate?.mode === 'append'),
     // `$url` writes by the page's own expressions (`$u`, a list parameter's `$l`), not only by a pager
     uw: fns.some((f) => /\$u\(/.test(f)), ul: fns.some((f) => /\$l\(/.test(f)),
-    swap: !!p.swap,
+    swap: !!p.swap, dev: DEV,
     // (an action's state handed to the same id's control that a branch swap puts in its place: pages with actions)
     twin: (ir.actions?.length ?? 0) > 0,
     acall: use.has('acall'), confirm: use.has('confirm'), aretry: use.has('aretry'), ablock: use.has('ablock'), alatest: use.has('alatest'),

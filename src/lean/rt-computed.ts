@@ -3,6 +3,7 @@
 // its arguments, frozen; a miss is `$z`'s, as without a server. sinter's computed module, for the lean runtime: only
 // pages with such a call load it.
 import { results } from '../compute-key.js';
+import { tell } from './rt.js';
 
 /** a parsed JSON value, frozen at every depth (without recursion) */
 function freeze(v) {
@@ -15,7 +16,9 @@ function freeze(v) {
 }
 
 export function computed($, cp) {
-  const r = results(cp, (i) => document.querySelector(`head > script[data-sn="${i}"]`)?.textContent, () => {});
+  // (the placeholder read last: the one a bad result is in, which dev warning 39 names by its call)
+  let id = 0;
+  const r = results(cp, (i) => document.querySelector(`head > script[data-sn="${(id = i)}"]`)?.textContent, () => tell(39, [id]));
   $.$q = (i, name, a) => {
     if (!r.has(i, name)) return $.$z(i, name)(...a());
     let args;

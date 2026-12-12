@@ -2,7 +2,7 @@
 // The direct runtime's pagination (sinter's paginate.ts, its pager as it is): imported only by pages with a paginated
 // resource, whose resource options carry it as `pager`. Keyset, numbered and append lists, moved by `page()`; with
 // `model` the URL is the single source: `page()` writes the parameter and the pager follows it.
-import { sub, X, SinterError } from './rt.js';
+import { sub, X, SinterError, tell } from './rt.js';
 import { withParams } from '../runtime/url.js';
 import { base, firstParams, pageParams, toPage } from '../runtime/pages.js';
 
@@ -20,7 +20,7 @@ export const pager = {
     const at = (n) => ({ dir: 'page', page: n, params: pageParams(cfg, n), from: null, to: null });
     const write = (n, kind) => X.loc.set(cfg.model, n > 1 ? '' + n : null, kind);
     const pageOf = (target, from, pages) => {
-      if (target == 'last' && pages == null) { globalThis.__snNo_env || console.warn(`sinter: page(${l.o.name}, 'last') needs a known total`); return null; }
+      if (target == 'last' && pages == null) { tell(30, [l.o.name], () => globalThis.__snNo_env || console.warn(`sinter: page(${l.o.name}, 'last') needs a known total`)); return null; }
       return Math.max(1, Math.floor(typeof target == 'number' ? target : target == 'first' ? 1 : target == 'prev' ? from - 1 : target == 'next' ? from + 1 : pages));
     };
     const toUrl = (target) => {

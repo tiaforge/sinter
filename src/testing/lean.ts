@@ -23,6 +23,7 @@ import * as morph from '../lean/rt-morph.js';
 import * as qlink from '../lean/rt-qlink.js';
 import * as each from '../lean/rt-each.js';
 import * as acts from '../lean/rt-act.js';
+import * as devm from '../lean/rt-dev.js';
 import { setEnv } from '../lean/env.js';
 import { compactIR } from '../ir.js';
 import { config, type Middleware } from '../runtime/config.js';
@@ -38,7 +39,7 @@ const MODULES: Record<string, unknown> = {
   'sn:rt': rt, 'sn:rt-pager.js': pager, 'sn:rt-nested.js': nested, 'sn:rt-form.js': form,
   'sn:rt-typing.js': typing, 'sn:rt-versions.js': versions, 'sn:rt-sse.js': sse, 'sn:rt-computed.js': computed, 'sn:rt-each.js': each,
   'sn:rt-layers.js': layers, 'sn:rt-cache.js': cache, 'sn:rt-fields.js': fields, 'sn:rt-options.js': options,
-  'sn:rt-app.js': app, 'sn:rt-ql.js': ql, 'sn:rt-nav.js': nav, 'sn:rt-vt.js': vt, 'sn:rt-morph.js': morph, 'sn:rt-qlink.js': qlink,
+  'sn:rt-app.js': app, 'sn:rt-ql.js': ql, 'sn:rt-nav.js': nav, 'sn:rt-vt.js': vt, 'sn:rt-morph.js': morph, 'sn:rt-qlink.js': qlink, 'sn:rt-dev.js': devm,
 };
 
 /** the hooks the optional modules put on the runtime when they were imported (rt-nested.js's): a reset clears them */
@@ -99,8 +100,10 @@ export function mountLean(o: { parts: CompiledParts; names: string[]; values: un
   }
   if (config.apis.some((a) => (a as { t?: unknown }).t)) (rt as any).$tokens();
   const { parts } = o;
-  const ir = compactIR(parts.ir, { names: false });
-  const out = (generatePage as any)({ ir, fns: parts.fns, dropped: parts.features.filter((f) => f != 'dev').map((f) => `${PKG}/runtime/${f}`) }, null, { rt: 'sn:rt', opt: (f: string) => `sn:${f}` });
+  // (a dev build: the path table keeps its names, for the dev module's write check)
+  const dev = parts.features.includes('dev');
+  const ir = compactIR(parts.ir, { names: dev });
+  const out = (generatePage as any)({ ir, dev, fns: parts.fns, dropped: parts.features.filter((f) => f != 'dev').map((f) => `${PKG}/runtime/${f}`) }, null, { rt: 'sn:rt', opt: (f: string) => `sn:${f}` });
   // (LEAN_DUMP=1: the generated module, to read what the generator made of a test's page)
   if (process.env.LEAN_DUMP) console.log(out.code);
   if (out.unsupported.length) throw new Error(`sinter lean back end: this page uses what it does not support yet: ${out.unsupported.join(', ')}`);

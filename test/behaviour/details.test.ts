@@ -91,7 +91,7 @@ test('dev builds warn when state changes outside sinter', async () => {
   await flush();
   expect(warn.mock.calls.some((c) => String(c[0]).includes('changed outside sinter: write it from a handler'))).toBe(false);
   (state(root.querySelector('p')!).get() as { n: number }).n = 9;
-  app.mark('$r.none');
+  app.mark('$url');
   await flush();
   expect(warn.mock.calls.some((c) => String(c[0]).includes('state `n` changed outside sinter: write it from a handler'))).toBe(true);
 });

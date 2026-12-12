@@ -103,12 +103,10 @@ test('an object written to $url removes the parameter, with a dev warning', asyn
 });
 
 test('a history call the browser refuses: a warning, $url keeps the value', async () => {
-  const { root, flush, app, url } = await render(`<p data-sn-text="$url.tab"></p><button data-sn-on-click="$url.tab = 'a'">a</button>`);
-  const warned: unknown[] = [];
-  app.warn = (code) => { warned.push(code); };
+  const { root, flush, app, url, warnings } = await render(`<p data-sn-text="$url.tab"></p><button data-sn-on-click="$url.tab = 'a'">a</button>`);
   (app.env as { pushState(u: string): void }).pushState = () => { throw new Error('SecurityError'); };
   click(root, 'button'); await flush();
-  expect(warned).toEqual([26]);
+  expect(warnings().map((w) => w.code)).toEqual([26]);
   expect(url()).toBe('http://localhost/');
   expect(root.querySelector('p')!.textContent).toBe('a');
 });

@@ -3,7 +3,7 @@ import * as sys from './env.js';
 // The direct runtime's server events (`<sn-sync>`): imported only by pages that have a stream.
 import { config } from './net.js';
 import { doubled, jittered } from '../backoff.js';
-import { http, streams, hears, hear, sub, pageNow, defs, loaders, upsert, remove, mergeInto, keyOf, listen, onEnd, marks, streamed } from './rt.js';
+import { http, streams, hears, hear, sub, pageNow, defs, loaders, upsert, remove, mergeInto, keyOf, listen, onEnd, marks, streamed, tell, devHook } from './rt.js';
 
 const MIN_BACKOFF = 1000, STABLE = 10_000, WORSE = { open: 0, connecting: 1, retrying: 2 };
 /** the default transport (sinter's sse.ts): one EventSource */
@@ -19,7 +19,8 @@ function eventSource() {
     connect(u, onEvent, onState, initial) {
       deliver = onEvent;
       es = new EventSource(u, { withCredentials: true });
-      es.onopen = () => onState('open');
+      // (a dev build: a stream over HTTP/1.1 is warning 18, rt-dev.js)
+      es.onopen = () => { onState('open'); devHook('streamOpened', u); };
       es.onerror = () => onState('error');
       names.clear();
       for (const n of initial) add(n);
@@ -51,14 +52,14 @@ export function sync($, url, events, hb = 0) {
         if (ev.when && !ev.when(S)) return;
         if (ev.resource && !change(ev, S, p)) return;
         if (ev.then) { ev.then(S); marks(ev.w, S); }
-      } catch (e) { console.warn(`sinter: event ${ev.name}:`, e); }
+      } catch (e) { tell(28, [ev.name, e?.message ?? e, p], () => console.warn(`sinter: event ${ev.name}:`, e)); }
     }));
   }
 }
 /** an event's change; false when the payload lacks what it needs (sinter's sse.ts `change`) */
 function change(ev, S, p) {
   const n = ev.resource, d = defs[n], $ = pageNow();
-  const hasKey = () => { const miss = (d?.key ?? []).filter((f) => S.$p[f] === undefined); if (miss.length) console.warn(`sinter: event ${ev.name} lacks ${miss.join(', ')}`); return !miss.length; };
+  const hasKey = () => { const miss = (d?.key ?? []).filter((f) => S.$p[f] === undefined); if (miss.length) tell(29, [ev.name, miss.join(', '), n, S.$p], () => console.warn(`sinter: event ${ev.name} lacks ${miss.join(', ')}`)); return !miss.length; };
   // (the payload: a fan-out resource reloads only the source it names, rt-each.js)
   if (ev.op == 'refresh') loaders[n]?.load(false, p);
   else if (ev.op == 'upsert') {
