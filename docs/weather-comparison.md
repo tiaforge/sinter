@@ -16,6 +16,22 @@ less than Vue, jQuery, Svelte, Angular, React and Qwik. Its first paint (1.22 s)
 vanilla, 1.21 s) and its largest paint (1.52 s) second only to VanJS's (1.38 s). That takes `firstPaint: false`: with
 sinter's early script on, the app scored 99 ([below](#where-sinters-time-goes)).
 
+## Again, with the current back end (2026-12-12)
+
+The same repository scripts at the same commit (e58f6f6), `main.py lighthouse -e 5` (the runner's averages of 5
+Lighthouse runs, simulated throttling), sinter at 3f8d379, beside Solid and VanJS rebuilt and measured again:
+
+| framework | perf | a11y / best pr. / SEO | FCP (ms) | LCP (ms) | JS gzip (kB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| **sinter** (runtime 8.9 + page 3.2) | 100 | 100 / 100 / 100 | **1174** (1055–1206) | 1507 (1505–1509) | 12.1 |
+| Solid | 100 | 100 / 100 / 90 | 1362 (1353–1384) | 1542 (1533–1556) | 9.3 |
+| VanJS | 100 | 100 / 96 / 90 | 1206 (1204–1208) | **1384** (1378–1391) | 5.8 |
+
+sinter paints first (190 ms before Solid) and its largest paint is 35 ms before Solid's, 120 ms after VanJS's. Its JS
+is 2.8 kB more than Solid's (each app also has the shared stylesheet, 3.9 kB, which sinter bundles). Against the
+previous back end the first paint is 40 ms sooner and the largest the same: the largest paint waits for the
+forecast, which waits for the page's script. The tables below are the previous back end's.
+
 ## The numbers
 
 The other frameworks' numbers are the published ones ([`results/summary.tsv`](https://github.com/lissy93/framework-benchmarks/blob/e58f6f68494f2ffce5ae6d50f271324592b4e316/results/summary.tsv),

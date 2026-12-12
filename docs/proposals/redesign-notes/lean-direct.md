@@ -540,6 +540,39 @@ Mail's text is 136 ms sooner (a first run, with tests running beside it: 1,772 a
 pages are byte for byte the same in both builds, so their 10–16 ms is the noise between the two servers. OpenPGP is
 ready later; Caley's mail needs it only to open an encrypted message.
 
+## 8i. What mail waits for (2026-12-12)
+
+Mail after §8h, one load over HTTP/2 as in §8f (ms from navigation start):
+
+| ms | |
+| --- | --- |
+| 244 → 869 | shared runtime (20.5 KB gzip) |
+| 246 → 1,176 | mail's page script (79.2 KB gzip) |
+| 1,250 → 1,424 | the first API requests (mailboxes twice, messages) |
+| 1,280 → 1,581 | lazy scripts, 1–5 KB each (tags, tree, rt-act, rt-sse) |
+| ~1,644 | 98% of the text |
+| 1,819 → 2,032 | the same API requests again, nine of them, then the 34 KB engine and OpenPGP |
+
+Everything waits for the page script, and asking for the data sooner does not help (§8g). At 1.6 Mbps each 10 KB
+of it is about 50 ms. What it holds, gzip shared by source (bench/bytes, LEAN_MAP=1):
+
+| part | KB |
+| --- | ---: |
+| the page's markup and bindings (mail/index.html) | 14.8 |
+| mail's logic (lib/mail, actions/mail, checks, utils) | 11.4 |
+| the reader (email-reader and the components only it uses) | 9.3 |
+| compose and its OpenPGP glue (email-compose, lib/pgp) | 9.3 |
+| calendar and tasks reached from mail (event-detail, import-dialog, calendar-task, alloy-calendar, lib/tasks) | 8.4 |
+| the account and identity dialogs (email-account) | 6.0 |
+| sinter's runtime parts in the page (pager, memo, retry, layers, each, cache …) | 5.2 |
+| drag, drop and split panes (sinter-alloy) | 4.7 |
+| the rest (messages, format, folders, nav …) | 9.7 |
+
+Compose, the account dialogs and calendar's dialogs, 23.7 KB, are closed `<dialog>`s at load; with the reader, 33 KB
+is code for what the first render does not show (about 120–165 ms). They are in the page's script because their
+elements are in the page outside any `data-sn-if`, so sinter cannot tell they are not needed yet. Separately, the
+app asks for mailboxes twice at once and repeats its first nine requests after the first render.
+
 ## 9. How this was measured
 
 - Builds: `examples/realworld` as shipped; the same with `bench/direct`'s plugin (`WITH_DIRECT=1` copies);
