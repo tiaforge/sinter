@@ -36,7 +36,8 @@ const resolved = async (plugins: unknown[]) => {
 test("a linked library's import of sinter resolves to the app's copy", async () => {
   // without the plugin, the library's own copy (the bug)
   expect(await resolved([])).toBe(join(lib, 'node_modules/@tiaforge-ui/sinter/index.js'));
-  expect(await resolved([sinter()])).toBe(join(app, 'node_modules/@tiaforge-ui/sinter/index.js'));
+  // (with the plugin: the lean runtime of the app's sinter, the copy the plugin is: here the source)
+  expect(await resolved([sinter()])).toBe(join(__dirname, '../../src/lean/rt.ts'));
 });
 
 test("the app's own dedupe list is kept", async () => {

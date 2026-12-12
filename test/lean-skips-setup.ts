@@ -2,7 +2,7 @@
 import { beforeEach } from 'vitest';
 import { LEAN_SKIPS } from './lean-skips.js';
 
-if (process.env.SINTER_BACKEND === 'lean' && process.env.LEAN_SKIPS !== '0') {
+if ((process.env.SINTER_BACKEND ?? 'lean') === 'lean' && process.env.LEAN_SKIPS !== '0') {
   beforeEach((ctx) => {
     const file = ctx.task.file?.name.replace(/^.*[\\/]/, '').replace(/\.test\.ts$/, '') ?? '';
     const list = LEAN_SKIPS[file];

@@ -162,11 +162,5 @@ test.runIf(!!chromium)('in Chromium: the rows arrive in the space held for them,
       await t2.close();
     }
 
-    // what the early file alone renders: the page module is not loaded
-    const early = await browser.newPage();
-    await early.route(/\/assets\/early-(?!head-)[\w-]+\.js$/, (r) => r.abort());
-    await early.goto(`http://127.0.0.1:${port}/early/?q=abc`, { waitUntil: 'load' });
-    expect(await early.evaluate(() => ({ q: document.getElementById('q')!.textContent, held: document.querySelector('.sn-reserve')!.textContent, loading: !!document.getElementById('loading') })))
-      .toEqual({ q: 'Query: abc', held: '', loading: true });
   } finally { await browser.close(); site.close(); }
 }, 60_000);

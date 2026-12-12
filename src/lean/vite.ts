@@ -13,9 +13,11 @@ import { createRequire } from 'node:module';
 import { generate } from './generate.js';
 import * as acorn from 'acorn';
 
-const RT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'rt.js');
+/** `.js` in the package, `.ts` run from source (the tests) */
+const EXT = path.extname(fileURLToPath(import.meta.url));
+const RT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'rt' + EXT);
 /** the runtime's optional parts: a page imports those its IR uses, so the bundler keeps the rest out of its chunks */
-const OPT = (f) => path.join(path.dirname(RT), f);
+const OPT = (f) => path.join(path.dirname(RT), f.replace(/\.js$/, EXT));
 const PKG = '@tiaforge-ui/sinter';
 
 /** the id of a page's later module */
@@ -35,7 +37,8 @@ export default function lean(options = {}) {
   const sharedMode = () => options.shared ?? 'core';
   /** each page's later module: its code, by id */
   const later = new Map();
-  const report = options.report ?? ((file, r) => console.log(`direct: ${file}: ${r.unsupported.length ? 'UNSUPPORTED ' + r.unsupported.join(', ') : 'all supported'}`));
+  // (what a page uses that the generator does not support fails its build)
+  const report = options.report ?? ((file, r) => { if (r.unsupported.length) throw new Error(`sinter: ${file} uses what the build does not support: ${r.unsupported.join(', ')}`); });
   return [
     {
       // the app's own imports of the package (its config module's `configure`) get the direct runtime
@@ -46,9 +49,9 @@ export default function lean(options = {}) {
         if (id === PKG + '/runtime/components') return RT;
         // sinter's swap (swap-run.js) finds the page's app through the core's `instance`: this runtime's adapter instead
         // and the feature modules it reuses (fields.js) its `STATE`
-        if (id === './runtime/app.js' && importer && /[\\/]dist[\\/](swap-run|fields)\.js$/.test(importer)) return RT;
+        if (id === './runtime/app.js' && importer && /[\\/](dist|src)[\\/](swap-run|fields)\.[jt]s$/.test(importer)) return RT;
         // and sinter's swap stub (pages with guards) runs this runtime's swap
-        if (id === './swap-run.js' && importer && /[\\/]dist[\\/]swap\.js$/.test(importer)) return OPT('swap-run.js');
+        if (id === './swap-run.js' && importer && /[\\/](dist|src)[\\/]swap\.[jt]s$/.test(importer)) return OPT('swap-run.js');
         // a page's later module (what its closed dialogs need)
         if (id.startsWith(LATER)) return '\0' + id;
       },
@@ -100,7 +103,12 @@ export default function lean(options = {}) {
       async writeBundle(out, bundle) {
         if (options.classic === false) return;
         const dir = out.dir, req = createRequire(path.join(process.cwd(), 'package.json'));
-        const { rolldown } = await import(req.resolve('rolldown'));
+        // (the app's rolldown, else the one its Vite brings, else sinter's)
+        const from = (r, id) => { try { return r.resolve(id); } catch { return null; } };
+        const viteAt = from(req, 'vite/package.json');
+        const at = from(req, 'rolldown') ?? (viteAt && from(createRequire(viteAt), 'rolldown'));
+        // (a literal specifier: a Vite config that bundles this file resolves it from here)
+        const { rolldown } = at ? await import(at) : await import('rolldown');
         const crypto = await import('node:crypto');
         const used = new Set();
         // the shared runtime: its chunk as a classic script that puts its exports on `__snrt` (the flags every page
@@ -127,7 +135,7 @@ export default function lean(options = {}) {
           const define = sharedDefine;
           // sinter's swap-run (what a swap does, past its stub): a classic script of its own, loaded on the first
           // navigation that swaps, as sinter's own build loads it then; the shared script's import of it loads it
-          const swapChunk = Object.values(bundle).find((c) => c.type == 'chunk' && /[\\/]dist[\\/](lean[\\/])?swap-run\.js$/.test(c.facadeModuleId ?? ''));
+          const swapChunk = Object.values(bundle).find((c) => c.type == 'chunk' && /[\\/](dist|src)[\\/](lean[\\/])?swap-run\.[jt]s$/.test(c.facadeModuleId ?? ''));
           let swapLazy = null;
           if (swapChunk) {
             const b = await rolldown({ input: path.join(dir, swapChunk.fileName), logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define }, external: (id) => path.resolve(id) == shared });
@@ -215,7 +223,7 @@ async function lazyScripts(bundle, dir, rolldown, crypto, shared, define) {
   const chunks = Object.values(bundle).filter((c) => c.type == 'chunk');
   const by = new Map(chunks.map((c) => [c.fileName, c]));
   const isShared = (f) => shared && path.join(dir, f) == shared;
-  const swapRun = (c) => /[\\/]dist[\\/](lean[\\/])?swap-run\.js$/.test(c.facadeModuleId ?? '');
+  const swapRun = (c) => /[\\/](dist|src)[\\/](lean[\\/])?swap-run\.[jt]s$/.test(c.facadeModuleId ?? '');
   const importers = (f) => chunks.filter((c) => c.dynamicImports.includes(f) || c.imports.includes(f));
   const cand = new Set(chunks.filter((c) => !swapRun(c) && !isShared(c.fileName) && chunks.some((p) => p.dynamicImports.includes(c.fileName))).map((c) => c.fileName));
   const pageOf = new Map(); // lazy chunk: the page chunk it reads
@@ -319,8 +327,8 @@ const DIST = path.dirname(path.dirname(RT));
 // (with the core: sinter's navigation modules, which a page with swaps or `sn-navigate` guards runs, and which stay
 // across a swap; the build has them only where a page uses them)
 const inShared = (id, mode) => id.startsWith(DIST + path.sep) && (mode == 'all'
-  || /[\\/]lean[\\/](rt|env|net|net-token|rt-app|rt-nav|rt-ql|rt-vt|rt-swap|rt-morph)\.js$/.test(id)
-  || /[\\/]dist[\\/](swap|links|transition|vt-types|query-links|navigate)\.js$/.test(id));
+  || /[\\/]lean[\\/](rt|env|net|net-token|rt-app|rt-nav|rt-ql|rt-vt|rt-swap|rt-morph)\.[jt]s$/.test(id)
+  || /[\\/](dist|src)[\\/](swap|links|transition|vt-types|query-links|navigate)\.[jt]s$/.test(id));
 
 /** per page (`index.html`): the runtime flags it turns off */
 const FLAGS = new Map();

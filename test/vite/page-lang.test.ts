@@ -1,7 +1,6 @@
 // @vitest-environment node
 // `<html lang>` as the page's locale in a real build (an app that sets no locale): the HTML has build-time constants in
-// the language, the page's head scripts (the shared early runtime and the page's own) write the first paint in it with
-// the page module held back, and the page module writes the same. An app whose config module calls
+// the language, and the page's script writes in it. An app whose config module calls
 // `configure({ locale })` uses its own source, not the attribute, at build and in the browser.
 import { createServer as http, type Server } from 'node:http';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -82,12 +81,8 @@ async function texts(out: string, early: boolean) {
 }
 const long = (l: string) => new Intl.DateTimeFormat(l, { dateStyle: 'long' }).format(new Date('2026-01-26T10:00:00Z'));
 
-test.skipIf(!chromium)('the head scripts\' first paint and the page module write German; $locale is "de"', async () => {
-  const want = { c: '11. November 2026', d: long('de'), n: '1.234,5', l: 'de' };
-  const first = await texts(plain, true);
-  expect(first.heads).toBeGreaterThan(0);
-  expect(first.got).toEqual(want);
-  expect((await texts(plain, false)).got).toEqual(want);
+test.skipIf(!chromium)('the page\'s script writes German; $locale is "de"', async () => {
+  expect((await texts(plain, false)).got).toEqual({ c: '11. November 2026', d: long('de'), n: '1.234,5', l: 'de' });
 }, 60_000);
 
 test.skipIf(!chromium)('configure({ locale }) in the config module: its locale, not the attribute', async () => {

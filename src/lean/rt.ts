@@ -46,7 +46,8 @@ function flush() {
     const list = [...queue].sort((a, b) => a.id - b.id);
     queue.clear();
     // (an effect of a dialog an event is closing waits: it runs if the dialog stays open, or when it opens again)
-    for (const e of list) !globalThis.__snNo_dialog && closing.has(e.dl) ? held.add(e) : run(e);
+    // (and one of a closed dialog: it runs when the dialog opens again)
+    for (const e of list) !globalThis.__snNo_dialog && e.dl && (closing.has(e.dl) || !isOpen(e.dl)) ? held.add(e) : run(e);
     if (dv) DEV.after();
   }
   MARKED.clear();
@@ -463,7 +464,7 @@ export function model(el, S, d, w, kind, get0, set0, key, ms) {
   };
   const show = () => effect(() => { last = get(); put(); }, d, S);
   // (in a closed dialog: read once it opens, as its other bindings; its write is bound at once)
-  if (!globalThis.__snNo_dialog && DL && !DL.open) { const parent = owner; let q = waiting.get(DL); if (!q) waiting.set(DL, (q = [])); q.push(() => scope(show, parent)); }
+  if (!globalThis.__snNo_dialog && DL && !isOpen(DL)) { const parent = owner; let q = waiting.get(DL); if (!q) waiting.set(DL, (q = [])); q.push(() => scope(show, parent)); }
   else show();
   // a select whose options render later (a list): its value again once they are there
   if (L && el.localName == 'select') new MutationObserver(put).observe(el, { childList: true, subtree: true });
@@ -531,7 +532,7 @@ function dispatch(e) {
   if (d && !closing.has(d)) {
     closing.add(d);
     // the close runs after this event's handlers, in the same task; if it did not (prevented), what waits runs now
-    sys.setTimeout(() => { closing.delete(d); if (d.hasAttribute('open')) release(d); }, 0, 'task');
+    sys.setTimeout(() => { closing.delete(d); if (isOpen(d)) release(d); }, 0, 'task');
   }
   for (; el; el = el.parentElement) {
     let r = 0;
@@ -1029,8 +1030,8 @@ function resource($, o, versions, pager, fan) {
   };
   let flying = 0;
   // `refresh` (clock): a load running settles and starts the clock again; with `when` falsy there is nothing to load
-  const settled = clock(o, () => !flying && last != null && load(last, call && JSON.parse(last), undefined, true));
-  let first = true, again = null, loud = false;
+  const settled = clock(o, () => !flying && last != null && load(last, call && cargs, undefined, true));
+  let first = true, again = null, loud = false, cargs;
   /** loads `id` (a URL, a call's arguments as JSON); `m`: the pager's move, its current one by default */
   const load = (id, args, m, quiet) => {
     if (off) return;
@@ -1092,7 +1093,8 @@ function resource($, o, versions, pager, fan) {
     if (!when ? false : !when($)) return null;
     // (its identity is its arguments' JSON; what changes it is what the arguments' expression reads, as sinter tracks
     // it, not every field under them: a change to an object it passes, made through a resource's row, loads nothing)
-    if (call) { const a = call.args($); return JSON.stringify(a); }
+    // (the arguments themselves go to the call: a File, a Blob are no JSON)
+    if (call) { const a = (cargs = call.args($)); return JSON.stringify(a); }
     // (a src that cannot be resolved, a refused path value: nothing loads, warning 17 in a dev build)
     try { return body ? url($) + '\u0000' + JSON.stringify(body($) ?? null) : url($); } catch (e) {
       tell(17, [name, e?.message ?? e], () => console.error(e));
@@ -1144,8 +1146,8 @@ function resource($, o, versions, pager, fan) {
       first = false;
       // typing: once it pauses (sinter's `changed(soft)`); anything else loads now
       // (not loaded yet: a change back to what it shows during the pause loads nothing)
-      if (!globalThis.__snNo_typing && SOFT) { last = prev; lag = sys.setTimeout(() => { lag = null; last = id; load(id, call && JSON.parse(id)); }, TYPING, 'debounce'); }
-      else load(id, call && JSON.parse(id));
+      if (!globalThis.__snNo_typing && SOFT) { last = prev; lag = sys.setTimeout(() => { lag = null; last = id; load(id, call && cargs); }, TYPING, 'debounce'); }
+      else load(id, call && cargs);
     })();
   }, deps($, o), $);
   loaders[name] = {
@@ -1154,7 +1156,7 @@ function resource($, o, versions, pager, fan) {
     /** `quiet`: in the background, `loading` unchanged; several in one task share one request (quiet only if every one was) */
     load(quiet) {
       if (!quiet) loud = true;
-      return (again ??= Promise.resolve().then(() => { again = null; const q = !loud; loud = false; last != null && load(last, call && JSON.parse(last), undefined, q); }));
+      return (again ??= Promise.resolve().then(() => { again = null; const q = !loud; loud = false; last != null && load(last, call && cargs, undefined, q); }));
     },
     /** `page(name, target)`: a page number, or first, prev, next, last (rt-pager.js) */
     page: (target) => !globalThis.__snNo_pager && P?.go(target),
@@ -1376,13 +1378,18 @@ export function unhandled(error, el, resource) {
 // ---- dialogs: what is inside a closed `<dialog>` renders when it first opens
 
 const waiting = new Map();
+/** a dialog open as a dialog (`open`) or as a popover (`showPopover()`, a `popovertarget` button: no `open`) */
+const isOpen = (d) => {
+  if (d.open) return true;
+  try { return d.matches(':popover-open'); } catch { return false; }
+};
 const opened = (d) => {
   const w = waiting.get(d);
   if (!w) return;
   waiting.delete(d);
   for (const f of w) f();
 };
-if (!globalThis.__snNo_dialog && typeof document != 'undefined') document.addEventListener('toggle', (e) => e.target.localName == 'dialog' && e.target.open && (opened(e.target), release(e.target)), true);
+if (!globalThis.__snNo_dialog && typeof document != 'undefined') document.addEventListener('toggle', (e) => e.target.localName == 'dialog' && isOpen(e.target) && (opened(e.target), release(e.target)), true);
 
 /** the dialogs an event is closing, and the effects in them that wait */
 let DL = null;
@@ -1415,7 +1422,7 @@ function closes(e, el) {
 export function dlg(el, S, bs) {
   const parent = owner, fn = () => bind(el, S, bs, 0);
   const d = (el.nodeType == 1 ? el : el.parentElement)?.closest('dialog');
-  if (!d || d.open) return fn();
+  if (!d || isOpen(d)) return fn();
   let w = waiting.get(d);
   if (!w) waiting.set(d, (w = []));
   w.push(() => scope(fn, parent));

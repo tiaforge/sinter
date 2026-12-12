@@ -14,6 +14,7 @@ import { loadEnv, type InlineConfig, type Plugin, type ResolvedConfig, type Vite
 import { collectionsIn, loadContent, writeNamespaceTypes, writeSnapshot, type LoadedContent } from './content-node.js';
 import { applyStrict, CODES, compile, describedPrefetch, moduleWith, pageHead, CONTENT_NS, formatDiagnostic, formatWarning, strictPromotes, suggest, type Code, type CheckUnit, type Diagnostic, type CompileResult, type SourceMap } from './compiler/index.js';
 import { sinterFile } from './own-files.js';
+import lean from './lean/vite.js';
 import { buildInput, checkOptionsOf, compileOptionsOf, htmlInputs, lazyOf, lazyReachOf, project, retiredExport, retiredOptions, staticPages, strictOf, type PluginApi, type ProjectOptions } from './project.js';
 import { CHUNK_MARK, chainText, componentOfHtml, isComponentScript, LAZY, lazyPackage, type LazyScan, lineCol, loaderModule, mentions, parseLazyId, reachLazy, rewriteLazy, scanLazy, stubModule } from './lazy-build.js';
 import { inlineTexts, keysWhy, MESSAGES_MODULE, moduleKeys, READS_BY_KEY, sourcesOf, statementReach } from './i18n-build.js';
@@ -68,19 +69,12 @@ export interface SinterOptions extends ProjectOptions {
    */
   compileHints?: boolean;
   /**
-   * first paint (default true): each page gets an early script (the app's `src/sinter.early.ts`, then
-   * the bindings that need no data): classic scripts first in the head, which render each element as
-   * the parser inserts it (`observe` in early.ts), and paginated lists hold their rows' space. `false`:
-   * those wait for the page module. Build-time constants (and the base language's messages) are written
-   * into the HTML either way, and a page with nothing to run ships no JavaScript either way.
+   * how each page's script loads (default `'block'`): a classic script in the head, before the stylesheets, which
+   * renders each element as the parser passes it (the first paint is the page's content); `'async'`: it loads
+   * without holding the parser, and renders once it has arrived (a page whose script is large, its first paint its
+   * frame). docs/first-paint.md
    */
-  firstPaint?: boolean | { budget?: number };
-  /**
-   * Prototype (bench/lean): the lean back end renders each page from one classic script of its own, without an early
-   * file. With `firstPaint: false`, keeps what the first paint gets from the build without one: web fonts after
-   * `load` (the page's script calls `fonts`) and the space or wait rules of lists (docs/first-paint.md#reserved-space).
-   */
-  lean?: boolean;
+  head?: 'block' | 'async';
   /**
    * builds: minify each page's HTML (default true; never in dev): the author's comments out, and the
    * white space the page's stylesheets show to render nothing (docs/minify.md). Before the page is compiled, so
@@ -212,7 +206,7 @@ export interface SinterOptions extends ProjectOptions {
 type SinterApi = { options: SinterOptions; source(file: string): string; pageOptions?: PluginApi['pageOptions'] };
 /** the plugins' names (an HTML hook of any other plugin keeps every page in Vite's HTML step) */
 const SINTER_PLUGINS = new Set(['sinter', 'sinter:early', 'sinter:css-images', 'sinter:fonts', 'sinter:font-check', 'sinter:pages', 'sinter:compile-hints', 'sinter:html-in', 'sinter:html-out']);
-type SinterPlugins = [Plugin & { api: SinterApi }, Plugin, Plugin, Plugin, Plugin, Plugin, Plugin, Plugin, Plugin, Plugin];
+type SinterPlugins = [Plugin & { api: SinterApi }, Plugin, Plugin, Plugin, Plugin, Plugin, Plugin, Plugin, Plugin, Plugin, ...Plugin[]];
 
 /** dev: the pages under the root (not in node_modules, the output, `public/`, hidden folders, or the components' and layouts' folders) */
 function htmlPages(root: string, config: ResolvedConfig | null): string[] {
@@ -397,7 +391,10 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   };
   // the options themselves, as nested ones: a typo (`typechek`) fails instead of doing nothing
   retiredOptions(options);
-  const OPTIONS = ['typecheck', 'compileHints', 'firstPaint', 'lean', 'minifyHtml', 'images', 'redirects', 'site', 'sitemap', 'localePrefix', 'prefetch', 'embed', 'compute', 'origins', 'fonts',
+  // (one back end since gate 2 of docs/proposals/redesign-notes/lean-direct.md: each page renders from its own script as the parser goes)
+  for (const k of ['firstPaint', 'lean']) if ((options as Record<string, unknown>)[k] !== undefined) throw new Error(`sinter({ ${k} }) is gone: each page renders from one script of its own, in the head, as the parser passes its elements (no separate early script); \`head: 'async'\` loads it without holding the parser`);
+  if (options.head !== undefined && options.head !== 'block' && options.head !== 'async') throw new Error(`sinter({ head }): takes \`'block'\` or \`'async'\`, not ${JSON.stringify(options.head)}`);
+  const OPTIONS = ['typecheck', 'compileHints', 'head', 'minifyHtml', 'images', 'redirects', 'site', 'sitemap', 'localePrefix', 'prefetch', 'embed', 'compute', 'origins', 'fonts',
     'content', 'messages', 'openapi', 'apis', 'complexity', 'expansionLimit', 'explainWrites', 'static', 'swap', 'lazy', 'libraries', 'strict'];
   const unknown = Object.keys(options).find((k) => !OPTIONS.includes(k));
   if (unknown) throw new Error(`sinter({ ${unknown} }) is not an option.${didYouMean(unknown, OPTIONS)}`);
@@ -412,7 +409,6 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   const fontsBundled = options.fonts !== false && options.fonts?.bundle !== false;
   keysOf('images', options.images, ['widths', 'remote']);
   keysOf('prefetch', options.prefetch, ['data', 'html']);
-  keysOf('firstPaint', options.firstPaint, ['budget']);
   // `prefetch.html` was `'prefetch'` or `{ mode, delivery }`, a value that repeated the option's name, and `'prerender'`,
   // a second spelling of `{ prerender: true }`
   const html0 = typeof options.prefetch === 'object' ? (options.prefetch.html as unknown) : undefined;
@@ -673,8 +669,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   })());
   const watched = new Set<string>();
   const units = new Map<string, CheckUnit>();
-  const firstPaint = options.firstPaint !== false;
-  const earlyBudget = typeof options.firstPaint === 'object' ? options.firstPaint.budget ?? 10_000 : 10_000;
+  const firstPaint = false as boolean;
+  const earlyBudget = 10_000;
   /** `lazy`: the packages loaded on first call (checked before Vite starts), and each one's resolved id (its chunk's facade) */
   const lazyPkgs = lazyOf(options.lazy);
   const lazyIds = new Map<string, string>();
@@ -1888,11 +1884,11 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       ...(minifyStyles ? { minify: { styles: minifyStyles } } : {}),
       ...(lineHeights?.size ? { normalLineHeight: (f: string) => lineHeights.get(f) ?? null } : {}),
       ...(zeros?.size ? { zeroWidth: (f: string) => zeros.get(f) ?? null } : {}),
-      ...((firstPaint || options.lean) && !dev ? { paintCss: `${PAINT_CSS}${rel}.css` } : {}),
+      ...((firstPaint || true) && !dev ? { paintCss: `${PAINT_CSS}${rel}.css` } : {}),
       ...(remoteConfig ? { remoteImages: dev ? devRemote(remoteConfig, resolved?.base ?? '/') : remoteConfig } : {}),
       ...(firstPaint ? { early: { module: p.early, src: earlySrc } } : {}),
       ...(firstPaint ? { observe: true } : {}),
-      ...(options.lean && !firstPaint ? { lean: true } : {}),
+      ...(true && !firstPaint ? { lean: true } : {}),
       ...(dev ? {} : { headMark }),
       ...(options.embed && !dev ? { embed: true } : {}),
       ...(options.embed && options.compute?.length && !dev ? { compute: options.compute } : {}),
@@ -2392,7 +2388,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         return v;
       };
       fontPages.clear();
-      if (!earlyPages.size && options.lean && options.fonts !== false) {
+      if (!earlyPages.size && true && options.fonts !== false) {
         for (const o of Object.values(bundle) as Array<{ type: string; isEntry?: boolean; facadeModuleId?: string | null }>) {
           const id = o.type === 'chunk' && o.isEntry ? o.facadeModuleId?.replace(/[?#].*$/, '') : null;
           if (!id || !/\.html?$/i.test(id)) continue;
@@ -2709,9 +2705,9 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         // dev: the tag goes in with the page; a build adds it after bundling (see the post plugin)
         const earlySrc = dev ? `${resolved?.base ?? '/'}${EARLY.slice(1)}${rel}.js` : null;
         // the cascade, for images and for the space of lists (in the page or in its components)
-        const styles = (images && /<img\b|<[a-z][a-z0-9]*-/i.test(html)) || ((firstPaint || options.lean) && /data-sn-for|<[a-z][a-z0-9]*-/i.test(html)) ? await stylesOf(html, virtual.get(file)?.source ?? file, proj()) : undefined;
+        const styles = (images && /<img\b|<[a-z][a-z0-9]*-/i.test(html)) || ((firstPaint || true) && /data-sn-for|<[a-z][a-z0-9]*-/i.test(html)) ? await stylesOf(html, virtual.get(file)?.source ?? file, proj()) : undefined;
         // the fonts' `line-height: normal`, for the space of lists (builds)
-        const lineHeights = styles?.length && (firstPaint || options.lean) && !dev && /data-sn-for|<[a-z][a-z0-9]*-/i.test(html) ? await lineHeightsOf(styles) : undefined;
+        const lineHeights = styles?.length && (firstPaint || true) && !dev && /data-sn-for|<[a-z][a-z0-9]*-/i.test(html) ? await lineHeightsOf(styles) : undefined;
         // the fonts' `0`, for images in a box sized in ch
         const zeros = images && styles?.some((s) => /\dch\b/i.test(s.css)) && styles.some((s) => /@font-face/i.test(s.css)) ? await zeroWidthsOf(styles) : undefined;
         await helpersReady();
@@ -3942,7 +3938,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       htmlCount.kept = htmlCount.through = 0;
     },
   };
-  return [main, htmlOut, post, cssImages, fonts, htmlIn, fontCheck, pages, compileHints, crossLate];
+  return [main, htmlOut, post, cssImages, fonts, htmlIn, fontCheck, pages, compileHints, crossLate, ...(lean({ head: options.head ?? 'block' }) as Plugin[])];
 }
 
 /**

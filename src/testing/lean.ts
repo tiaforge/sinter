@@ -49,7 +49,7 @@ const HOOKS = { ...(rt as any).X };
 export const resetLean = (): void => { (rt as any).$test.reset(); setEnv(null); };
 
 /** whether this render uses the lean back end */
-export const leanOn = (backend: string | undefined): boolean => (backend ?? process.env.SINTER_BACKEND) === 'lean';
+export const leanOn = (backend: string | undefined): boolean => (backend ?? process.env.SINTER_BACKEND ?? 'lean') === 'lean';
 
 /** what render() asks of a mounted page: the interpreter's `App`, as far as the lean runtime has it */
 export interface LeanApp {

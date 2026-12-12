@@ -91,7 +91,9 @@ export function urlKind(src) {
 /** the binding kinds that are one updater each in a row */
 const VALUE = new Set(['text', 'attr', 'class', 'show', 'prop', 'style']);
 
-const RUNTIME_OK = new Set(['mount', 'parsed', 'rendered', '$hq', '$hv', '$k', '$origins', '$apis', '$tokens', '$lang', '$dates', 'date']);
+/** sinter's formatters, which the expression functions call by name */
+const FORMATTERS = new Set(['date', 'number', 'relative', 'bytes']);
+const RUNTIME_OK = new Set(['mount', 'parsed', 'rendered', '$hq', '$hv', '$k', '$origins', '$apis', '$tokens', '$lang', '$dates', ...FORMATTERS]);
 
 /** the page module `code` (parsed: `ast`) as a lean module; `lz`: its later module's key, or null for none */
 export function generate(code, ast, lz, paths) {
@@ -424,7 +426,7 @@ export function generatePage(p, lz, paths) {
     `boot(DEFS, TS, () => {\n${[pageLine, ...lines].map((l) => '  ' + l).join('\n')}\n}${p.swap ? ', ' + (p.kept ?? '[]') : ''});`,
   ].join('\n');
   const lateBody = split ? `  t: {\n${lateTpl.join('\n')}\n  },\n  r: [\n  ${lateRoots.join(',\n  ')},\n  ],` : '';
-  const runtimeImports = [...runtimeNames].filter((n) => RUNTIME_OK.has(n) && (n.startsWith('$') || n == 'date'));
+  const runtimeImports = [...runtimeNames].filter((n) => RUNTIME_OK.has(n) && (n.startsWith('$') || FORMATTERS.has(n)));
   // the expression functions: one used once goes where it is used, the others keep a name
   // (one both modules use is the page's, which exports it)
   const count = (s) => { const u = new Map(); for (const m of s.matchAll(/\u0001(\d+)\u0002/g)) u.set(+m[1], (u.get(+m[1]) ?? 0) + 1); return u; };
