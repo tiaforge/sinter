@@ -188,7 +188,9 @@ export default function lean(options = {}) {
           const ids = new Set([...code.matchAll(/\$d\((\d+)\)/g)].map((x) => x[1]));
           let data = '';
           if (ids.size) html = html.replace(/<script type="application\/json" data-sn="(\d+)">[\s\S]*?<\/script>/g, (t, id) => (ids.has(id) ? ((data += t), '') : t));
-          const tag = data + (sharedTag && `<script src="${src.replace(/[^/]+$/, sharedTag)}" data-sn-rt></script>`) + `<script src="${src.replace(/[^/]+$/, name)}"${options.head == 'async' ? ' async' : ''}${sharedTag ? ' data-sn-page' : ''}></script>`;
+          // (the scripts are in `assets/` itself, a page in a folder's as well: `src` up to it)
+          const at0 = src.replace(/^((?:.*?\/)?assets\/).*$/, '$1'), to = at0 == src ? src.replace(/[^/]+$/, '') : at0;
+          const tag = data + (sharedTag && `<script src="${to + sharedTag}" data-sn-rt></script>`) + `<script src="${to + name}"${options.head == 'async' ? ' async' : ''}${sharedTag ? ' data-sn-page' : ''}></script>`;
           html = html.replace(m[0], '').replace(/<link rel="modulepreload"[^>]*>\s*/g, '')
           // sinter's own head scripts (the view-transition hold of the swap): the page's script renders, nothing to hold
           html = html.replace(/<script src="[^"]*-head-[\w-]{8}\.js"><\/script>\s*/g, '');

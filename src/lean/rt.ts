@@ -1018,7 +1018,8 @@ function resource($, o, versions, pager, fan) {
   };
   /** loaded: `then` runs with what the load stored */
   const done = (v) => {
-    meta.loadedAt = new Date(sys.now());
+    // (a constant, `fx`: read at build time, never loaded, `loadedAt` stays null)
+    if (!o.fx) meta.loadedAt = new Date(sys.now());
     meta.loading = false;
     if (then) { then(sub($, { $result: v })); marks(o.w, $); }
   };
@@ -1142,6 +1143,8 @@ function resource($, o, versions, pager, fan) {
         const m = P?.current(), hit = lc.read(o, P ? P.request(id, m) : id);
         if (hit) fill(hit.items, hit.total, m, null);
       }
+      // (a constant loads nothing: its value is the one embedded)
+      if (o.fx) return;
       if (!globalThis.__snNo_pager) P?.reset(first ? 0 : 2);
       first = false;
       // typing: once it pauses (sinter's `changed(soft)`); anything else loads now
@@ -1155,6 +1158,7 @@ function resource($, o, versions, pager, fan) {
     url: () => (last == null || call || body ? null : url($)),
     /** `quiet`: in the background, `loading` unchanged; several in one task share one request (quiet only if every one was) */
     load(quiet) {
+      if (o.fx) return Promise.resolve();
       if (!quiet) loud = true;
       return (again ??= Promise.resolve().then(() => { again = null; const q = !loud; loud = false; last != null && load(last, call && cargs, undefined, q); }));
     },

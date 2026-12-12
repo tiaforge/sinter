@@ -351,7 +351,8 @@ export function generatePage(p, lz, paths) {
     if (r.each) { put('each', `{ item: ${J(r.each.item)}, list: ${F(r.each.list)}${r.each.of ? ', of: ' + J(r.each.of) : ''} }`); M('rt-each.js', 'fan'); }
     if (r.refresh != null) put('refresh', r.refresh);
     if (r.body != null) put('body', F(r.body));
-    if (r.fx != null) no('resource.fx');
+    // a constant (a `file:` glob, content): its embedded value, never loaded
+    if (r.fx != null) put('fx', 1);
     return `  { ${o.join(', ')} },`;
   });
   // the store's layers (rt-layers.js): optimistic changes, and the writes a load replays on its response
