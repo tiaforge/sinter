@@ -1,6 +1,6 @@
 // @vitest-environment node
-// Lazy packages through the Vite plugin (docs/lazy.md): the package is a chunk of its own that no
-// page imports statically, loaded on the first call; a removed chunk is a stale page (`$error.stale`).
+// Lazy packages through the Vite plugin (docs/lazy.md): the package is a classic script of its own that
+// no page's script holds, loaded on the first call; a removed script is a stale page (`$error.stale`).
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -13,7 +13,7 @@ const src = resolve(__dirname, '../../src');
 const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
 const root = mkdtempSync(join(tmpdir(), 'sinter-lazy-app-'));
 const out = join(root, 'dist');
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+afterAll(() => { if (!process.env.KEEP) rmSync(root, { recursive: true, force: true }); else console.log(root); });
 
 const put = (f: string, s: string) => { mkdirSync(join(root, f, '..'), { recursive: true }); writeFileSync(join(root, f), s); };
 /** the package's own code: a marker that shows where it was bundled */
@@ -86,42 +86,36 @@ export async function heavy() { const m = await import('../lib/heavy.ts'); retur
 
 const assets = () => readdirSync(join(out, 'assets')).filter((f) => f.endsWith('.js'));
 const read = (f: string) => readFileSync(join(out, 'assets', f), 'utf8');
-/** the chunk the loader imports (and asks the server about when a load fails), and the one with the package's code */
-const lazyChunks = () => {
-  const code = assets().map(read).join('\n');
-  const target = /lazy\(\(\) => __vitePreload\(\(\) => import\("\.\/([^"]+)"\)/.exec(code)![1]!;
-  return { target, body: assets().find((f) => read(f).includes(MARK))! };
-};
+const html = (f: string) => readFileSync(join(out, f), 'utf8');
+const esc = (s: string) => s.replace(/[.$]/g, '\\$&');
+/** a page's own classic script (`data-sn-page`) */
+const pageScript = (h: string) => /<script src="\/assets\/([^"]+)" data-sn-page>/.exec(h)![1]!;
+/** the lazy scripts a script loads (`__snLd([file, global, deps])`) */
+const loads = (code: string) => [...code.matchAll(/__snLd\(\[["'`]([^"'`]+)["'`]/g)].map((m) => m[1]!);
+/** the package's script */
+const pkgScript = () => assets().find((f) => read(f).includes(MARK))!;
 
-test('the package is a chunk of its own, which the page bundle does not import statically', () => {
-  const html = readFileSync(join(out, 'index.html'), 'utf8');
-  const entry = /<script type="module" crossorigin src="\/assets\/([^"]+)"/.exec(html)![1]!;
-  const statics = new Set<string>(), todo = [entry];
-  while (todo.length) {
-    const f = todo.pop()!;
-    if (statics.has(f)) continue;
-    statics.add(f);
-    for (const m of read(f).matchAll(/^import\s[^'"]*["']\.\/([^"']+)["']/gm)) todo.push(m[1]!);
-  }
+test('the package is a script of its own, which the page\'s script loads on demand', () => {
+  const h = html('index.html'), page = read(pageScript(h)), pkg = pkgScript();
   expect(assets().filter((f) => read(f).includes(MARK))).toHaveLength(1);
-  const { target, body } = lazyChunks();
-  expect(statics.has(target) || statics.has(body)).toBe(false);
-  // nor a modulepreload of it
-  expect(html).not.toContain(target);
-  expect(html).not.toContain(body);
-  // the loader knows the chunk's URL, for the stale check
+  expect(page).not.toContain(MARK);
+  expect(loads(page)).toContain(pkg);
+  // nor in the page's head
+  expect(h).not.toContain(pkg);
+  expect(h).not.toMatch(/type="module"|modulepreload/);
+  // the loader knows the script's URL, for the stale check: a file the build wrote
   const code = assets().map(read).join('\n');
   expect(code).not.toMatch(/["']__SN_CHUNK__[/\\]/);
-  expect(code).toMatch(new RegExp(`lazy\\(\\(\\) => [\\s\\S]{0,200}"\\./${target.replace(/[.]/g, '\\.')}", import\\.meta\\.url\\)`));
+  for (const m of page.matchAll(/["'`]\.\/([\w.-]+\.js)["'`]/g)) expect(assets()).toContain(m[1]);
 });
 
-test.skipIf(!chromium)('the first call loads the package; a removed chunk is a stale page', async () => {
+test.skipIf(!chromium)('the first call loads the package; a removed script is a stale page', async () => {
   let server: PreviewServer | null = null;
   const browser = await chromium!.launch();
   try {
     server = await preview({ root, logLevel: 'silent', preview: { port: 0 }, build: { outDir: out } });
     const url = server.resolvedUrls!.local[0]!;
-    const { target: pkg, body } = lazyChunks();
+    const pkg = pkgScript();
     const tab = await browser.newPage();
     const requested: string[] = [];
     tab.on('request', (r) => requested.push(r.url()));
@@ -134,9 +128,9 @@ test.skipIf(!chromium)('the first call loads the package; a removed chunk is a s
     expect(await tab.textContent('#out')).toBe(`enc(hi):parse(hi)${'FAKEPGP_BODY'.length * 200}`);
     expect(requested.some((u) => u.endsWith(pkg))).toBe(true);
 
-    // a deploy removed the chunk: a fresh tab of the old page fails with `stale`
-    const kept = [pkg, body].map((f) => [f, read(f)] as const);
-    for (const [f] of kept) unlinkSync(join(out, 'assets', f));
+    // a deploy removed the script: a fresh tab of the old page fails with `stale`
+    const kept = read(pkg);
+    unlinkSync(join(out, 'assets', pkg));
     try {
       const tab2 = await browser.newPage();
       await tab2.goto(url);
@@ -145,7 +139,7 @@ test.skipIf(!chromium)('the first call loads the package; a removed chunk is a s
       await tab2.waitForFunction(() => document.querySelector('#err')?.textContent !== '');
       expect(await tab2.textContent('#err')).toBe('stale: this page is out of date: reload it');
     } finally {
-      for (const [f, text] of kept) writeFileSync(join(out, 'assets', f), text);
+      writeFileSync(join(out, 'assets', pkg), kept);
     }
   } finally {
     await browser.close();
@@ -153,23 +147,20 @@ test.skipIf(!chromium)('the first call loads the package; a removed chunk is a s
   }
 }, 60_000);
 
-test('data-sn-preload: a modulepreload link for the package\'s chunk, in the page\'s head', () => {
-  const { target: pkg, body } = lazyChunks();
-  const html = readFileSync(join(out, 'preload/index.html'), 'utf8');
-  // the chunk the loader imports, then the chunks it imports, at the end of the head
-  // with low priority: code for later, after what the page needs to start
-  expect(html).toMatch(new RegExp(`<link rel="modulepreload" crossorigin fetchpriority="low" href="/assets/${pkg.replace(/[.]/g, '\\.')}">\\s*<link rel="modulepreload" crossorigin fetchpriority="low" href="/assets/${body.replace(/[.]/g, '\\.')}">\\s*</head>`));
-  // the page's own module and its chunks keep the default priority
-  expect(html).not.toMatch(/<script type="module"[^>]*fetchpriority/);
-  expect(html).not.toContain('data-sn-preload');
-  expect(readFileSync(join(out, 'import/index.html'), 'utf8')).not.toContain(pkg);
+test('data-sn-preload: a low-priority preload of the package\'s script, in the page\'s head', () => {
+  const pkg = pkgScript(), h = html('preload/index.html');
+  // code for later, after what the page needs to start
+  expect(h).toMatch(new RegExp(`<link rel="preload" as="script" fetchpriority="low" href="/assets/${esc(pkg)}">[\\s\\S]*</head>`));
+  expect(h).not.toContain('modulepreload');
+  expect(h).not.toContain('data-sn-preload');
+  expect(html('import/index.html')).not.toContain(pkg);
 });
 
 test.skipIf(!chromium)('data-sn-import: the package loads once the page has taken over, with no call', async () => {
   const server = await preview({ root, logLevel: 'silent', preview: { port: 0 }, build: { outDir: out } });
   const browser = await chromium!.launch();
   try {
-    const { target: pkg } = lazyChunks();
+    const pkg = pkgScript();
     const tab = await browser.newPage();
     const requested: string[] = [];
     tab.on('request', (r) => requested.push(r.url()));
@@ -182,16 +173,17 @@ test.skipIf(!chromium)('data-sn-import: the package loads once the page has take
   }
 }, 60_000);
 
-test('a component script that imports a lazy package is a chunk of its own, beside the package\'s', () => {
-  const html = readFileSync(join(out, 'comp/index.html'), 'utf8');
-  const entry = /<script type="module" crossorigin src="\/assets\/([^"]+)"/.exec(html)![1]!;
+test('a component script that imports a lazy package is a script of its own, loaded after the package\'s', () => {
+  const h = html('comp/index.html'), page = read(pageScript(h)), pkg = pkgScript();
   const script = assets().find((f) => f.startsWith('x-ring-'))!;
   expect(script).toBeDefined();
   expect(read(script)).not.toContain(MARK);
+  expect(page).not.toContain('__conn');
+  // the package is the script's dependency
+  expect(page).toMatch(new RegExp(`__snLd\\(\\[["'\`]${esc(script)}["'\`],["'\`]\\w+["'\`],\\[\\[["'\`]${esc(pkg)}["'\`]`));
   // data-sn-preload: the package, and the page's component scripts that load with it
-  expect(html).toContain(`<link rel="modulepreload" crossorigin fetchpriority="low" href="/assets/${script}">`);
-  expect(html).toContain(`<link rel="modulepreload" crossorigin fetchpriority="low" href="/assets/${lazyChunks().body}">`);
-  expect(read(entry)).toMatch(new RegExp(`later\\(\\(\\) => __vitePreload\\(\\(\\) => import\\("\\./${script.replace(/[.]/g, '\\.')}"[\\s\\S]{0,200}"\\./${script.replace(/[.]/g, '\\.')}", import\\.meta\\.url\\)`));
+  expect(h).toContain(`<link rel="preload" as="script" fetchpriority="low" href="/assets/${script}">`);
+  expect(h).toContain(`<link rel="preload" as="script" fetchpriority="low" href="/assets/${pkg}">`);
 });
 
 test.skipIf(!chromium)('a lazy component script: the instance starts once it and the package have loaded, with the latest props; one removed meanwhile never does', async () => {
@@ -201,9 +193,9 @@ test.skipIf(!chromium)('a lazy component script: the instance starts once it and
     const tab = await browser.newPage();
     let release!: () => void;
     const held = new Promise<void>((r) => { release = r; });
-    const pkg = assets().find((f) => read(f).includes(MARK))!;
-    await tab.route(`**/assets/${pkg}`, async (route) => { await held; await route.continue(); });
-    await tab.goto(server.resolvedUrls!.local[0]! + 'comp/');
+    await tab.route(`**/assets/${pkgScript()}`, async (route) => { await held; await route.continue(); });
+    // (a script element the page adds holds its `load` event)
+    await tab.goto(server.resolvedUrls!.local[0]! + 'comp/', { waitUntil: 'domcontentloaded' });
     await tab.waitForTimeout(200);
     await tab.click('#inc');
     await tab.click('#hide');
@@ -220,10 +212,10 @@ test.skipIf(!chromium)('a lazy component script: the instance starts once it and
   }
 }, 60_000);
 
-test.skipIf(!chromium)('the app\'s own import() in an action: a removed chunk is a stale page too', async () => {
+test.skipIf(!chromium)('the app\'s own import() in an action: a removed script is a stale page too', async () => {
   const server = await preview({ root, logLevel: 'silent', preview: { port: 0 }, build: { outDir: out } });
   const browser = await chromium!.launch();
-  const chunk = assets().find((f) => read(f).includes('HEAVY_BODY'))!;
+  const chunk = loads(read(pageScript(html('heavy/index.html')))).find((f) => f.startsWith('heavy-'))!;
   const kept = read(chunk);
   try {
     const url = server.resolvedUrls!.local[0]! + 'heavy/';
@@ -247,24 +239,19 @@ test.skipIf(!chromium)('the app\'s own import() in an action: a removed chunk is
   }
 }, 60_000);
 
-test('a helper module that reaches the package: a chunk the page loads with import(), with the package; the page imports the others\' members from their modules', () => {
-  const html = readFileSync(join(out, 'crunch/index.html'), 'utf8');
-  const entry = /<script type="module" crossorigin src="\/assets\/([^"]+)"/.exec(html)![1]!;
-  const statics = new Set<string>(), todo = [entry];
-  while (todo.length) {
-    const f = todo.pop()!;
-    if (statics.has(f)) continue;
-    statics.add(f);
-    for (const m of read(f).matchAll(/^import\s[^'"]*["']\.\/([^"']+)["']/gm)) todo.push(m[1]!);
-  }
-  const page = [...statics].map(read).join('\n');
+/** the crunch page's script, and the helper module's, which it loads */
+const crunch = () => { const page = read(pageScript(html('crunch/index.html'))); return { page, chunk: loads(page).find((f) => f.startsWith('crunch-'))! }; };
+
+test('a helper module that reaches the package: a script the page loads with the package; the others\' members are in the page', () => {
+  const { page, chunk } = crunch(), pkg = pkgScript();
   expect(page).not.toContain(MARK);
-  expect(page).not.toContain('return parse(s)');
-  // the module's chunk: its call of the package is the package's own function (no stub)
-  const chunk = assets().find((f) => read(f).includes('return parse(s)'))!;
-  expect(statics.has(chunk)).toBe(false);
+  expect(page).not.toContain('parse');
+  // the module's script: its call of the package is the package's own function (no stub), which loads first
+  expect(read(chunk)).toContain('parse');
   expect(read(chunk)).not.toContain('/@sinter/lazy/');
-  expect(page).toMatch(/later\(\(\) => __vitePreload\(\(\) => import\("\.\/crunch-/);
+  expect(page).toMatch(new RegExp(`__snLd\\(\\[["'\`]${esc(chunk)}["'\`],["'\`]\\w+["'\`],\\[\\[["'\`]${esc(pkg)}["'\`]`));
+  // toc.len, in the page
+  expect(page).toMatch(/return \w+\.length/);
 });
 
 test.skipIf(!chromium)('a let that waits for a helper module: undefined until it arrives, then rendered, and computed again when its source changes', async () => {
@@ -274,9 +261,8 @@ test.skipIf(!chromium)('a let that waits for a helper module: undefined until it
     const tab = await browser.newPage();
     let release!: () => void;
     const held = new Promise<void>((r) => { release = r; });
-    const chunk = assets().find((f) => read(f).includes('return parse(s)'))!;
-    await tab.route(`**/assets/${chunk}`, async (route) => { await held; await route.continue(); });
-    await tab.goto(server.resolvedUrls!.local[0]! + 'crunch/');
+    await tab.route(`**/assets/${crunch().chunk}`, async (route) => { await held; await route.continue(); });
+    await tab.goto(server.resolvedUrls!.local[0]! + 'crunch/', { waitUntil: 'domcontentloaded' });
     await tab.waitForFunction(() => document.querySelector('#toc')?.textContent === '2');
     expect(await tab.textContent('#crunched')).toBe('waiting');
     release();

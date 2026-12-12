@@ -51,11 +51,12 @@ const code = () => readdirSync(join(out, 'assets')).filter((f) => f.endsWith('.j
 
 test('the build: no member, key or parameter rewritten', () => {
   const js = code();
-  expect(js).not.toMatch(/\.\$\.\$z\(/);
-  expect(js).not.toMatch(/\{ ?\$\.\$z\(/);
-  expect(js).not.toMatch(/\(\$\.\$z\(\d+, "title"\)\) =>/);
+  // (minified: the scope is any name, strings in backticks)
+  expect(js).not.toMatch(/\.\w+\.\$z\(/);
+  expect(js).not.toMatch(/\{ ?\w+\.\$z\(/);
+  expect(js).not.toMatch(/\(\w+\.\$z\(\d+, ?["'`]title["'`]\)\) ?=>/);
   // the member-only page waits for nothing
-  expect(js).toContain('$.$z(0, "title")');
+  expect(js).toMatch(/\w+\.\$z\(0, ?["'`]title["'`]\)/);
 });
 
 test.skipIf(!chromium)('in the browser: each page shows its value once the module has arrived', async () => {

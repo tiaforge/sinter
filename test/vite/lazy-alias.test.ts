@@ -44,17 +44,21 @@ beforeAll(async () => {
 const assets = () => readdirSync(join(out, 'assets')).filter((f) => f.endsWith('.js'));
 const read = (f: string) => readFileSync(join(out, 'assets', f), 'utf8');
 
+/** a page's own classic script (`data-sn-page`) */
+const pageScript = (f: string) => read(/<script src="\/assets\/([^"]+)" data-sn-page>/.exec(readFileSync(join(out, f), 'utf8'))![1]!);
+/** the lazy scripts a script loads (`__snLd([file, global, deps])`) */
+const loads = (code: string) => [...code.matchAll(/__snLd\(\[["'`]([^"'`]+)["'`]/g)].map((m) => m[1]!);
+
 test('helper modules that reach the package through an alias or a .mts file load whole with it, as through a relative import', () => {
-  const html = readFileSync(join(out, 'index.html'), 'utf8');
-  const entry = /<script type="module" crossorigin src="\/assets\/([^"]+)"/.exec(html)![1]!;
-  const page = read(entry);
-  expect(page).toMatch(/later\(\(\) => __vitePreload\(\(\) => import\("\.\/via-alias-/);
-  expect(page).toMatch(/later\(\(\) => __vitePreload\(\(\) => import\("\.\/via-mts-/);
-  // their calls of the package are its own functions, no stubs
-  for (const tag of ['ALIAS_', 'MTS_']) {
-    const chunk = assets().find((f) => read(f).includes(tag))!;
+  const page = pageScript('index.html'), pkg = assets().find((f) => read(f).includes(MARK))!;
+  expect(page).not.toContain(MARK);
+  // their scripts load after the package's; their calls of the package are its own functions, no stubs
+  for (const [name, tag] of [['via-alias-', 'ALIAS_'], ['via-mts-', 'MTS_']]) {
+    const chunk = loads(page).find((f) => f.startsWith(name))!;
     expect(chunk).toBeDefined();
+    expect(read(chunk)).toContain(tag);
     expect(read(chunk)).not.toContain('/@sinter/lazy/');
+    expect(page).toMatch(new RegExp(`__snLd\\(\\[["'\`]${chunk.replace(/[.$]/g, '\\$&')}["'\`],["'\`]\\w+["'\`],\\[\\[["'\`]${pkg.replace(/[.$]/g, '\\$&')}["'\`]`));
   }
 });
 
@@ -63,5 +67,6 @@ test('a component script that reaches the package through an alias loads with it
   const script = assets().find((f) => f.startsWith('x-ring-'))!;
   expect(script).toBeDefined();
   expect(read(script)).not.toContain(MARK);
-  expect(html).toContain(`<link rel="modulepreload" crossorigin fetchpriority="low" href="/assets/${script}">`);
+  expect(loads(pageScript('comp/index.html'))).toContain(script);
+  expect(html).toContain(`<link rel="preload" as="script" fetchpriority="low" href="/assets/${script}">`);
 });

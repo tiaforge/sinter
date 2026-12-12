@@ -67,10 +67,6 @@ test('pages of their own: described off their heads, the same files as with a de
   const { off, on } = await both(app('plain', pages));
   expect(off).toMatchObject({ head: 0, compiled: { off: 4 } });
   expect(on).toMatchObject({ head: 4, compiled: {} });
-  // the page modules import the prefetch module (a page has data to request ahead), and it lists that page
-  const prefetch = Object.entries(on.files).find(([f]) => /^assets\/prefetch-.*\.js$/.test(f));
-  expect(prefetch?.[1]).toContain('/api/a/');
-  expect(Object.entries(on.files).filter(([f, t]) => /^assets\/(index|about)-.*\.js$/.test(f) && t.includes('prefetch-')).length).toBe(2);
 });
 
 test('no page with data to request ahead: no prefetch import and no prefetch module', async () => {

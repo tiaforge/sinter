@@ -1,7 +1,7 @@
 // @vitest-environment node
 // `data-sn-preload` names a lazy package the app imports through a subpath (`sinter({ lazy: ['subpkg'] })`,
 // `import … from 'subpkg/parser'`), as an app preloads @tiaforge-ui/sinter-markdown, whose md.parse imports
-// `@tiaforge-ui/sinter-markdown/parser`: the subpath's chunk is preloaded, and there is no SN520.
+// `@tiaforge-ui/sinter-markdown/parser`: the subpath's script is preloaded, and there is no SN520.
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -15,7 +15,7 @@ const root = mkdtempSync(join(tmpdir(), 'sinter-lazy-subpath-'));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 const put = (f: string, s: string) => { mkdirSync(join(root, f, '..'), { recursive: true }); writeFileSync(join(root, f), s); };
 
-test('a lazy package imported through a subpath: data-sn-preload with its name preloads the subpath\'s chunk', async () => {
+test('a lazy package imported through a subpath: data-sn-preload with its name preloads the subpath\'s script', async () => {
   put('node_modules/subpkg/package.json', JSON.stringify({ name: 'subpkg', version: '1.0.0', type: 'module', exports: { '.': './index.js', './parser': './parser.js' } }));
   put('node_modules/subpkg/index.js', 'export const name = "subpkg";\n');
   put('node_modules/subpkg/parser.js', `export function tokenize(s) { return ['SUBPKG_PARSER', s]; }\n`);
@@ -33,6 +33,6 @@ test('a lazy package imported through a subpath: data-sn-preload with its name p
   const parser = assets.find((f) => readFileSync(join(root, 'dist/assets', f), 'utf8').includes('SUBPKG_PARSER'));
   expect(parser).toBeTruthy();
   const html = readFileSync(join(root, 'dist/index.html'), 'utf8');
-  expect(html).toContain(`<link rel="modulepreload" crossorigin fetchpriority="low" href="/assets/${parser}">`);
+  expect(html).toContain(`<link rel="preload" as="script" fetchpriority="low" href="/assets/${parser}">`);
   expect(warnings.join('\n')).not.toContain('SN520');
 }, 60_000);

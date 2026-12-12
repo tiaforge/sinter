@@ -1077,7 +1077,7 @@ function resource($, o, versions, pager, fan) {
         const a = !globalThis.__snNo_tokens && !call && e instanceof SinterError && e.status == 401 && apiFor(id);
         if (globalThis.__snNo_tokens || !(a?.t && tok.read?.(a.t) == null)) {
           // reported (`sn-error`, `onError`) once: a reload that fails while it is failing already reports nothing new
-          fail(call ? callError(e) : toError(e), quiet && meta.error != null);
+          fail(call ? await callError(e) : toError(e), quiet && meta.error != null);
           return;
         }
         fill(null, null, m, null);
@@ -1367,6 +1367,8 @@ export const hideSignal = () => {
 /** a call's failure: SinterErrors as they are, anything else with status null (sinter's call.ts) */
 export const callError = (e) => {
   if (e instanceof SinterError) return e;
+  // a lazy script that did not load (`__snLd`): stale, the network, or what it threw (sinter's loadError), a promise
+  if (e?.url) return loadError(e, e.url);
   const detail = (e instanceof Error ? e.message : typeof e == 'string' ? e : '') || null;
   return new SinterError(null, e, detail ?? String(e), detail);
 };

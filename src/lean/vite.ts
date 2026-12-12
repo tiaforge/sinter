@@ -172,7 +172,8 @@ export default function lean(options = {}) {
           define['globalThis.__snNo_env'] = 'true';
           for (const k of ['tokens', 'apis', 'retry']) if (!APP[k]) define['globalThis.__snNo_' + k] = 'true';
           for (const k of FLAGS.get(f) ?? []) define['globalThis.__snNo_' + k] = 'true';
-          const b = await rolldown({ input: entry, logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define }, plugins: await lazy.forPage(entry, define), ...(shared && { external: (id) => path.resolve(id) == shared }) });
+          const lz = await lazy.forPage(entry, define);
+          const b = await rolldown({ input: entry, logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define }, plugins: lz.plugins, ...(shared && { external: (id) => path.resolve(id) == shared }) });
           // (LEAN_MAP=1, with `vite build --sourcemap`: a map of the page's script, for bench/bytes)
           // (named when a lazy script reads its exports)
           const pg = lazy.pages.get(path.resolve(entry));
@@ -191,6 +192,15 @@ export default function lean(options = {}) {
           // (the scripts are in `assets/` itself, a page in a folder's as well: `src` up to it)
           const at0 = src.replace(/^((?:.*?\/)?assets\/).*$/, '$1'), to = at0 == src ? src.replace(/[^/]+$/, '') : at0;
           const tag = data + (sharedTag && `<script src="${to + sharedTag}" data-sn-rt></script>`) + `<script src="${to + name}"${options.head == 'async' ? ' async' : ''}${sharedTag ? ' data-sn-page' : ''}></script>`;
+          // `data-sn-preload`: a lazy chunk's preload, its classic script's and those it loads first
+          const pre = new Set();
+          html = html.replace(/<link rel="modulepreload"[^>]*\shref="([^"]+)"[^>]*>(\s*)/g, (t, h, ws) => {
+            const v = lz.map.get('assets/' + path.basename(h));
+            if (!v) return t;
+            const names = [], walk = (x) => { x[2].forEach(walk); if (!pre.has(x[0])) { pre.add(x[0]); names.push(x[0]); } };
+            walk(JSON.parse(v));
+            return names.map((n) => `<link rel="preload" as="script"${/\sfetchpriority="low"/.test(t) ? ' fetchpriority="low"' : ''}${/\snonce="[^"]*"/.exec(t)?.[0] ?? ''} href="${to + n}">`).join('') + (names.length ? ws : '');
+          });
           html = html.replace(m[0], '').replace(/<link rel="modulepreload"[^>]*>\s*/g, '')
           // sinter's own head scripts (the view-transition hold of the swap): the page's script renders, nothing to hold
           html = html.replace(/<script src="[^"]*-head-[\w-]{8}\.js"><\/script>\s*/g, '');
@@ -214,7 +224,7 @@ export default function lean(options = {}) {
  * next to the script that defined the loader (the first page script)
  * (under a nonce policy, with the document's nonce)
  */
-const LOADER = "globalThis.__snLd||(globalThis.__snLdB=document.currentScript.src);var __snLd=globalThis.__snLd??=function(x){var c=__snLd.c??={},b=globalThis.__snLdB;return c[x[0]]??=Promise.all(x[2].map(__snLd)).then(function(){return new Promise(function(ok,no){var s=document.createElement('script'),n=document.querySelector('meta[name=csp-nonce]');s.src=new URL(x[0],b);if(n)s.nonce=n.content;s.onload=function(){ok(globalThis[x[1]])};s.onerror=function(){delete c[x[0]];no(Error('sinter: '+x[0]+' did not load'))};document.head.append(s)})})};\n";
+const LOADER = "globalThis.__snLd||(globalThis.__snLdB=document.currentScript.src);var __snLd=globalThis.__snLd??=function(x){var c=__snLd.c??={},b=globalThis.__snLdB;return c[x[0]]??=Promise.all(x[2].map(__snLd)).then(function(){return new Promise(function(ok,no){var s=document.createElement('script'),n=document.querySelector('meta[name=csp-nonce]');s.src=new URL(x[0],b);if(n)s.nonce=n.content;s.onload=function(){ok(globalThis[x[1]])};s.onerror=function(){delete c[x[0]];no(Object.assign(Error('sinter: '+x[0]+' did not load'),{url:s.src}))};document.head.append(s)})})};\n";
 
 /**
  * The chunks the pages import dynamically, each built as a classic script (leaves first). One whose static imports
@@ -273,7 +283,9 @@ async function lazyScripts(bundle, dir, rolldown, crypto, shared, define) {
   for (const f of cand) visit(f);
   // what each lazy chunk loads as: `[file, global, deps]` (`pg`: a page's own builds, over the others)
   const out = new Map();
-  const rewriter = (map) => (code) => code.replace(/import\((["'`])\.\/([\w.-]+\.js)\1\)/g, (m, q, f) => (map.has('assets/' + f) ? `__snLd(${map.get('assets/' + f)})` : m));
+  // (and the chunk's name where the loader names its file, for a failed load: the classic script's)
+  const rewriter = (map) => (code) => code.replace(/import\((["'`])\.\/([\w.-]+\.js)\1\)/g, (m, q, f) => (map.has('assets/' + f) ? `__snLd(${map.get('assets/' + f)})` : m))
+    .replace(/(["'`])\.\/([\w.-]+\.js)\1/g, (m, q, f) => (map.has('assets/' + f) ? q + './' + JSON.parse(map.get('assets/' + f))[0] + q : m));
   const lazyPlugin = (map) => ({ name: 'sn-lazy-scripts', transform(code) { const c = map.size && code.includes('import(') ? rewriter(map)(code) : code; if (c != code) return { code: c, map: null }; } });
   const plugin = lazyPlugin(out);
   /** builds lazy chunk `f` as a classic script; `pg`: for that page (its define, its builds of the others); the names it reads of each shared chunk */
@@ -307,7 +319,7 @@ async function lazyScripts(bundle, dir, rolldown, crypto, shared, define) {
    * the plugins its build takes: the loads of its lazy chunks, and what they read put on the shared chunks' globals
    */
   const forPage = async (entry, def) => {
-    if (!perPage.size) return [plugin];
+    if (!perPage.size) return { plugins: [plugin], map: out };
     const has = closure(path.relative(dir, entry)), map = new Map(out), reads = new Map();
     for (const f of order) if (perPage.has(f) && importers(f).some((p) => has.has(p.fileName))) {
       for (const [c, ns] of await build(f, map, def, entry)) { if (!reads.has(c)) reads.set(c, new Set()); for (const n of ns) reads.get(c).add(n); }
@@ -319,7 +331,7 @@ async function lazyScripts(bundle, dir, rolldown, crypto, shared, define) {
       lines.push(`import { ${as.map(([n, a]) => `${JSON.stringify(n)} as ${a}`).join(', ')} } from ${JSON.stringify('./' + path.basename(c))};`, `globalThis.${commonGlob(c)} = { ${as.map(([n, a]) => `${JSON.stringify(n)}: ${a}`).join(', ')} };`);
     }
     const expose = lines.length && { name: 'sn-lazy-expose', transform(code, id) { if (path.resolve(id) == path.resolve(entry)) return { code: code + '\n' + lines.join('\n'), map: null }; } };
-    return [lazyPlugin(map), ...(expose ? [expose] : [])];
+    return { plugins: [lazyPlugin(map), ...(expose ? [expose] : [])], map };
   };
   return { plugin, pages, forPage, used: (code) => code.includes('__snLd(') };
 }

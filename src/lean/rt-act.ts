@@ -160,7 +160,7 @@ function make(el, S, a, g0) {
     } catch (err) {
       drop();
       if (isAbort(err)) return;
-      const error = !globalThis.__snNo_acall && a.call ? callError(err) : toError(err);
+      const error = !globalThis.__snNo_acall && a.call ? await callError(err) : toError(err);
       if (!gone() && fs?.(error, { url, method: a.method }) && a.catch == null) return;
       if (!gone() && a.catch) return void (as(u, () => a.catch(sub($, { $error: error }))), marks(a.w, $));
       if (!gone() && holder) return void err(error);
