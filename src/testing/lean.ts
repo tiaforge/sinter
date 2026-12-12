@@ -22,6 +22,7 @@ import * as vt from '../lean/rt-vt.js';
 import * as morph from '../lean/rt-morph.js';
 import * as qlink from '../lean/rt-qlink.js';
 import * as each from '../lean/rt-each.js';
+import * as acts from '../lean/rt-act.js';
 import { setEnv } from '../lean/env.js';
 import { compactIR } from '../ir.js';
 import { config, type Middleware } from '../runtime/config.js';
@@ -87,6 +88,8 @@ export interface LeanApp {
 export function mountLean(o: { parts: CompiledParts; names: string[]; values: unknown[]; env: Env; request: Middleware[]; transport: (url: string) => unknown }): LeanApp {
   const t = (rt as any).$test;
   t.reset();
+  // (rt-act.js: loaded after the first render in a browser, here at once; LEAN_LATE=1: as a browser has it)
+  t.acts(process.env.LEAN_LATE ? null : acts);
   setEnv(o.env);
   // the app's configuration, as the page's script sees it: configure()'s, the APIs and origins the page module sets
   Object.assign(net.config, { request: o.request, origins: [...config.origins], apis: config.apis, transport: o.transport });
@@ -117,7 +120,9 @@ export function mountLean(o: { parts: CompiledParts; names: string[]; values: un
       const specs = list.split(',').map((s) => s.trim()).filter(Boolean).map((s) => { const [a, b] = s.split(/\s+as\s+/) as [string, string?]; return [a, b ?? a] as const; }).filter(([, l]) => !taken.has(l));
       return specs.length ? `const { ${specs.map(([a, l]) => (a === l ? a : `${a}: ${l}`)).join(', ')} } = __m[${JSON.stringify(from)}];` : '';
     })
-    .replace(/^import\s*"[^"]+";$/gm, '');
+    .replace(/^import\s*"[^"]+";$/gm, '')
+    // (what the page loads after its first render: here at once)
+    .replace(/\bimport\(("sn:[^"]+")\)/g, '__m[$1]');
   // eslint-disable-next-line no-new-func -- tests only; a build bundles the generated module
   new Function("__m", ...o.names, `"use strict";\n${code}`)(MODULES, ...o.values);
   const stateOf = (rt as any).stateOf as WeakMap<object, [number, any]>;

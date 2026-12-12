@@ -136,6 +136,8 @@ export function generatePage(p, lz, paths) {
   const opt = new Map(), optL = new Map();
   const M = (file, name) => { const o = late ? optL : opt; if (!o.has(file)) o.set(file, new Set()); if (name) o.get(file).add(name); return name; };
   const lines = [];
+  /** a call of an optional module's export once the page has rendered: the module is loaded then (a script of its own) */
+  const lazily = (file, call) => `${R('later')}(() => import(${J(OPT(file))}), (m) => m.${call});`;
   const typedState = new Set();
   let versioned = false;
   const feats = new Set(dropped.map((d) => d.replace(/^.*\/runtime\//, '')));
@@ -337,7 +339,9 @@ export function generatePage(p, lz, paths) {
     return `  { ${o.join(', ')} },`;
   });
   // the store's layers (rt-layers.js): optimistic changes, and the writes a load replays on its response
-  if ((ir.actions ?? []).some((a) => a.optimistic != null) || ir.syncs?.length) { use.add('layers'); lines.push(`${M('rt-layers.js', 'layers')}();`); }
+  // (only optimistic changes: loaded after the first render, as the actions that make them are)
+  if (ir.syncs?.length) { use.add('layers'); lines.push(`${M('rt-layers.js', 'layers')}();`); }
+  else if ((ir.actions ?? []).some((a) => a.optimistic != null)) { use.add('layers'); lines.push(lazily('rt-layers.js', 'layers()')); }
   // server errors on a form's fields (rt-fields.js): sinter's fields module
   const fielded = dropped.some((d) => /\/fields$/.test(d));
   if (fielded) lines.push(`${M('rt-fields.js', 'fields')}();`);
@@ -347,6 +351,7 @@ export function generatePage(p, lz, paths) {
   // (not `back`: with platform navigation the browser's back/forward cache restores a page)
   const cached = dropped.some((d) => /\/cache$/.test(d));
   if (cached) lines.push(`${M('rt-cache.js', 'cache')}();`);
+  if (ir.actions?.length) lines.push(`${R('acting')}();`);
   if (ir.resources.length) {
     const a = trim([opt.get('rt-versions.js') ? 'versions' : '0', opt.get('rt-pager.js') ? 'pager' : '0', opt.get('rt-each.js') ? 'fan' : '0']);
     lines.push(`${R('resources')}($${a.map((x) => ', ' + x).join('')});`);
@@ -362,7 +367,9 @@ export function generatePage(p, lz, paths) {
   // streams
   for (const sy of ir.syncs ?? []) {
     const evs = sy.events.map((e) => `{ ${[`name: ${J(e.name)}`, e.resource ? `resource: ${J(e.resource)}, op: ${J(e.op)}` : '', ...['value', 'when', 'then'].filter((k) => e[k] != null).map((k) => `${k}: ${F(e[k])}`), e.w?.length ? `w: ${J(e.w)}` : ''].filter(Boolean).join(', ')} }`);
-    lines.push(`${M('rt-sse.js', 'sync')}($, ${F(sy.u)}, [${evs.join(', ')}]${sy.heartbeat ? ', ' + sy.heartbeat : ''});`);
+    // (connected once the page has rendered; its layers are there from the start, so a load that runs meanwhile
+    // replays what the stream writes)
+    lines.push(lazily('rt-sse.js', `sync($, ${F(sy.u)}, [${evs.join(', ')}]${sy.heartbeat ? ', ' + sy.heartbeat : ''})`));
     // (`scope`: a root node's, which adds its state; every root's state is on `$` too, `$.$s<sid>`)
   }
 
@@ -385,7 +392,8 @@ export function generatePage(p, lz, paths) {
   const guarded = feats.has('navigate');
   if (p.swap && !guarded) lines.unshift(`${M('rt-swap.js', 'swaps')}(${p.swap});`);
   if (p.swap && guarded) imports.push("import { swap as sn$swap } from '@tiaforge-ui/sinter/runtime/swap';");
-  if (feats.has('query-links') && !guarded) lines.unshift(`${M('rt-qlink.js', 'qlinks')}(${J(ir.urlReads ?? [])});`);
+  // (after the first render: a click on such a link before then loads the page)
+  if (feats.has('query-links') && !guarded) lines.unshift(lazily('rt-qlink.js', `qlinks(${J(ir.urlReads ?? [])})`));
   // `data-sn-transition`: this runtime's morph (rt-morph.js), or sinter's where the chain decides on navigations
   if (feats.has('transition') && !guarded) lines.unshift(`${M('rt-morph.js', 'morph')}();`);
   const navs = [['query-links', 'rt-ql.js', 'ql'], ['navigate', 'rt-nav.js', 'nav'], ['transition', 'rt-vt.js', 'vt']].filter(([f]) => feats.has(f) && (f == 'navigate' || guarded));

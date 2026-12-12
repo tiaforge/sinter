@@ -11,6 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { generate } from './generate.js';
+import * as acorn from 'acorn';
 
 const RT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'rt.js');
 /** the runtime's optional parts: a page imports those its IR uses, so the bundler keeps the rest out of its chunks */
@@ -27,6 +28,7 @@ const LATER = 'sn-direct-later/';
  */
 const KEEP_EFFECTS = { moduleSideEffects: () => true };
 const HINT = '//# allFunctionsCalledOnLoad\n';
+const PRELOAD = '\0vite/preload-helper.js';
 
 export default function lean(options = {}) {
   options = { later: false, ...options };
@@ -52,6 +54,9 @@ export default function lean(options = {}) {
       },
       load(id) {
         if (id.startsWith('\0' + LATER)) return later.get(id.slice(1));
+        // Vite's module preload helper: the scripts load no modules, what an `import()` brings is a classic script
+        // (lazyScripts), so the helper only calls it
+        if (id == PRELOAD) return 'export const __vitePreload = (f) => f();';
       },
     },
     {
@@ -105,16 +110,25 @@ export default function lean(options = {}) {
         // once, not when first called); the scripts made of them keep it (not the lazy ones, loaded when asked for)
         const hint = Object.values(bundle).some((c) => c.type == 'chunk' && c.isEntry && c.code.startsWith(HINT)) ? HINT : '';
         const rtChunk = sharedMode() && Object.values(bundle).find((c) => c.type == 'chunk' && c.name == 'sn-rt');
-        let sharedDefine = { 'import.meta.url': 'document.baseURI', 'globalThis.__snNo_env': 'true' };
+        const sharedDefine = { 'import.meta.url': 'document.baseURI', 'globalThis.__snNo_env': 'true' };
         if (rtChunk) {
-          const all = [...FLAGS.values()], define = sharedDefine;
-          for (const k of ['tokens', 'apis', 'retry']) if (!APP[k]) define['globalThis.__snNo_' + k] = 'true';
-          for (const k of all[0] ?? []) if (all.every((f) => f.includes(k))) define['globalThis.__snNo_' + k] = 'true';
+          // (the flags every page has: what no page uses stays out of the shared scripts too)
+          const all = [...FLAGS.values()];
           shared = path.join(dir, rtChunk.fileName);
+          for (const k of ['tokens', 'apis', 'retry']) if (!APP[k]) sharedDefine['globalThis.__snNo_' + k] = 'true';
+          for (const k of all[0] ?? []) if (all.every((f) => f.includes(k))) sharedDefine['globalThis.__snNo_' + k] = 'true';
+        }
+        // what the pages and the shared runtime import dynamically (a lazy package's helpers, a component's script,
+        // rt-act.js): a classic script each, loaded when asked for (`import()` becomes a script element: `__snLd`),
+        // not in the script that asks. It reads what it imports of the page's chunk from the page's global (`__snp…`),
+        // the runtime from `__snrt`
+        const lazy = await lazyScripts(bundle, dir, rolldown, crypto, shared, sharedDefine);
+        if (rtChunk) {
+          const define = sharedDefine;
           // sinter's swap-run (what a swap does, past its stub): a classic script of its own, loaded on the first
           // navigation that swaps, as sinter's own build loads it then; the shared script's import of it loads it
           const swapChunk = Object.values(bundle).find((c) => c.type == 'chunk' && /[\\/]dist[\\/](lean[\\/])?swap-run\.js$/.test(c.facadeModuleId ?? ''));
-          let lazy = null;
+          let swapLazy = null;
           if (swapChunk) {
             const b = await rolldown({ input: path.join(dir, swapChunk.fileName), logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define }, external: (id) => path.resolve(id) == shared });
             const { output } = await b.generate({ format: 'iife', name: '__snswap', codeSplitting: false, minify: !process.env.LEAN_NOMIN, globals: () => '__snrt' });
@@ -122,22 +136,22 @@ export default function lean(options = {}) {
             const name = 'sn-swap-c-' + crypto.createHash('sha256').update(output[0].code).digest('base64url').slice(0, 8) + '.js';
             fs.writeFileSync(path.join(dir, 'assets', name), output[0].code);
             const g = 'globalThis.__snswapP';
-            lazy = { from: path.basename(swapChunk.fileName), code: `(${g} ??= new Promise((ok, no) => { const s = document.createElement('script'), n = document.querySelector('meta[name=csp-nonce]')?.content; s.src = new URL('${name}', document.querySelector('script[data-sn-rt]').src); if (n) s.nonce = n; s.onload = () => ok(globalThis.__snswap); s.onerror = () => { ${g} = null; no(Error('sinter: swap did not load')); }; document.head.append(s); }))` };
+            swapLazy = { from: path.basename(swapChunk.fileName), code: `(${g} ??= new Promise((ok, no) => { const s = document.createElement('script'), n = document.querySelector('meta[name=csp-nonce]')?.content; s.src = new URL('${name}', document.querySelector('script[data-sn-rt]').src); if (n) s.nonce = n; s.onload = () => ok(globalThis.__snswap); s.onerror = () => { ${g} = null; no(Error('sinter: swap did not load')); }; document.head.append(s); }))` };
           }
-          const plugins = lazy ? [{ name: 'sn-lazy-swap', transform(code, id) { if (path.resolve(id) == shared) return code.replace(new RegExp(`import\\((["'\\x60])\\./${lazy.from.replace(/[.$]/g, '\\$&')}\\1\\)`, 'g'), lazy.code); } }] : [];
+          const plugins = [lazy.plugin, ...(swapLazy ? [{ name: 'sn-lazy-swap', transform(code, id) { if (path.resolve(id) == shared) return code.replace(new RegExp(`import\\((["'\\x60])\\./${swapLazy.from.replace(/[.$]/g, '\\$&')}\\1\\)`, 'g'), swapLazy.code); } }] : [])];
           const b = await rolldown({ input: shared, logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define }, plugins });
-          const { output } = await b.generate({ format: 'iife', name: '__snrt', codeSplitting: false, minify: !process.env.LEAN_NOMIN });
+          const { output } = await b.generate({ format: 'iife', name: '__snrt', codeSplitting: false, minify: !process.env.LEAN_NOMIN, sourcemap: !!process.env.LEAN_MAP });
           await b.close();
-          const rtCode = hint + output[0].code;
+          const rtCode = hint + (lazy.used(output[0].code) ? LOADER : '') + output[0].code;
           const name = 'sn-rt-c-' + crypto.createHash('sha256').update(rtCode).digest('base64url').slice(0, 8) + '.js';
           fs.writeFileSync(path.join(dir, 'assets', name), rtCode);
+          if (output[0].map) fs.writeFileSync(path.join(dir, 'assets', name + '.map'), JSON.stringify(output[0].map));
           // (its tag next to the page's script: the build's `base`, whatever it is)
           sharedTag = name;
         }
         // what the pages import dynamically (a lazy package's helpers, a component's script): a classic script each,
         // loaded when the page asks (`import()` becomes a script element: `__snLd`), not in the page's script. It
         // reads what it imports of the page's chunk from the page's global (`__snp…`), the runtime from `__snrt`
-        const lazy = await lazyScripts(bundle, dir, rolldown, crypto, shared, sharedDefine);
         for (const f of Object.keys(bundle).filter((f) => f.endsWith('.html'))) {
           const file = path.join(dir, f);
           let html = fs.readFileSync(file, 'utf8');
@@ -150,7 +164,7 @@ export default function lean(options = {}) {
           define['globalThis.__snNo_env'] = 'true';
           for (const k of ['tokens', 'apis', 'retry']) if (!APP[k]) define['globalThis.__snNo_' + k] = 'true';
           for (const k of FLAGS.get(f) ?? []) define['globalThis.__snNo_' + k] = 'true';
-          const b = await rolldown({ input: entry, logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define }, plugins: [lazy.plugin], ...(shared && { external: (id) => path.resolve(id) == shared }) });
+          const b = await rolldown({ input: entry, logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define }, plugins: await lazy.forPage(entry, define), ...(shared && { external: (id) => path.resolve(id) == shared }) });
           // (LEAN_MAP=1, with `vite build --sourcemap`: a map of the page's script, for bench/bytes)
           // (named when a lazy script reads its exports)
           const pg = lazy.pages.get(path.resolve(entry));
@@ -179,7 +193,7 @@ export default function lean(options = {}) {
           used.add(entry);
         }
         // the ES chunks the pages were made of are not loaded any more
-        if (options.keepModules !== true) for (const [f, c] of Object.entries(bundle)) if (c.type == 'chunk') { fs.rmSync(path.join(dir, f), { force: true }); fs.rmSync(path.join(dir, f + '.map'), { force: true }); }
+        if (options.keepModules !== true && !process.env.LEAN_MAP) for (const [f, c] of Object.entries(bundle)) if (c.type == 'chunk') { fs.rmSync(path.join(dir, f), { force: true }); fs.rmSync(path.join(dir, f + '.map'), { force: true }); }
       },
     },
   ];
@@ -205,7 +219,19 @@ async function lazyScripts(bundle, dir, rolldown, crypto, shared, define) {
   const importers = (f) => chunks.filter((c) => c.dynamicImports.includes(f) || c.imports.includes(f));
   const cand = new Set(chunks.filter((c) => !swapRun(c) && !isShared(c.fileName) && chunks.some((p) => p.dynamicImports.includes(c.fileName))).map((c) => c.fileName));
   const pageOf = new Map(); // lazy chunk: the page chunk it reads
-  // (dropped until stable: an import that is none of the three; a page chunk that is no page's entry; two pages' chunks)
+  // a chunk the pages share (with `shared: false`, the runtime): each page's script that holds it puts what the lazy
+  // chunks import of it on a global (`__snc…`); a lazy chunk may read one that each of its importers holds
+  const closure = (f, seen = new Set()) => { if (!seen.has(f)) { seen.add(f); for (const i of by.get(f)?.imports ?? []) closure(i, seen); } return seen; };
+  const names = (c, i) => {
+    let ast;
+    try { ast = acorn.parse(c.code, { ecmaVersion: 'latest', sourceType: 'module' }); } catch { return null; }
+    const out = [];
+    for (const st of ast.body) if (st.type == 'ImportDeclaration' && path.basename(st.source.value) == path.basename(i)) {
+      for (const sp of st.specifiers) { if (sp.type != 'ImportSpecifier') return null; out.push(sp.imported.name ?? sp.imported.value); }
+    }
+    return out;
+  };
+  // (dropped until stable: an import that is none of these; a page chunk that is no page's entry; two pages' chunks)
   for (let changed = true; changed;) {
     changed = false;
     for (const f of cand) {
@@ -213,42 +239,114 @@ async function lazyScripts(bundle, dir, rolldown, crypto, shared, define) {
       let ok = true;
       for (const i of c.imports) {
         if (isShared(i) || cand.has(i)) continue;
-        if (by.get(i)?.isEntry) pages.add(i); else ok = false;
+        if (by.get(i)?.isEntry) pages.add(i);
+        else if (!(importers(f).every((p) => cand.has(p.fileName) || closure(p.fileName).has(i)) && names(c, i))) ok = false;
       }
       for (const i of c.imports) if (cand.has(i) && pageOf.get(i)) pages.add(pageOf.get(i));
       if (!ok || pages.size > 1) { cand.delete(f); changed = true; continue; }
       if (pages.size) pageOf.set(f, [...pages][0]);
     }
   }
-  const glob = (f) => '__snl_' + path.basename(f, '.js').replace(/\W/g, '_');
+  const isCommon = (i) => !isShared(i) && !cand.has(i) && !by.get(i)?.isEntry;
+  // a lazy chunk that reads a shared chunk, or a lazy one that does: built for each page, with its flags (what that
+  // page's script holds of the shared chunk is what this page's build of it reads)
+  const perPage = new Set();
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const f of cand) if (!perPage.has(f) && by.get(f).imports.some((i) => isCommon(i) || perPage.has(i))) { perPage.add(f); changed = true; }
+  }
+  const commonGlob = (f) => '__snc_' + path.basename(f, '.js').replace(/\W/g, '_');
+  const glob = (f, pg = '') => '__snl_' + (pg && path.basename(pg, '.js').replace(/\W/g, '_') + '_') + path.basename(f, '.js').replace(/\W/g, '_');
   const pageGlob = (f) => '__snp_' + path.basename(f, '.js').replace(/\W/g, '_');
   const order = [], seen = new Set();
   const visit = (f) => { if (seen.has(f)) return; seen.add(f); for (const i of [...by.get(f).imports, ...by.get(f).dynamicImports]) if (cand.has(i)) visit(i); order.push(f); };
   for (const f of cand) visit(f);
+  // what each lazy chunk loads as: `[file, global, deps]` (`pg`: a page's own builds, over the others)
   const out = new Map();
-  const rewrite = (code) => code.replace(/import\((["'`])\.\/([\w.-]+\.js)\1\)/g, (m, q, f) => (out.has('assets/' + f) ? `__snLd(${out.get('assets/' + f)})` : m));
-  const plugin = { name: 'sn-lazy-scripts', transform(code) { if (out.size && code.includes('import(')) { const c = rewrite(code); if (c != code) return { code: c, map: null }; } } };
-  for (const f of order) {
+  const rewriter = (map) => (code) => code.replace(/import\((["'`])\.\/([\w.-]+\.js)\1\)/g, (m, q, f) => (map.has('assets/' + f) ? `__snLd(${map.get('assets/' + f)})` : m));
+  const lazyPlugin = (map) => ({ name: 'sn-lazy-scripts', transform(code0) { const code = unpreload(code0); const c = map.size && code.includes('import(') ? rewriter(map)(code) : code; if (c != code0) return { code: c, map: null }; } });
+  const plugin = lazyPlugin(out);
+  /** builds lazy chunk `f` as a classic script; `pg`: for that page (its define, its builds of the others); the names it reads of each shared chunk */
+  const build = async (f, map, def, pg) => {
     const c = by.get(f), page = pageOf.get(f), deps = c.imports.filter((i) => cand.has(i));
-    const ext = (id) => { const r = path.resolve(id); return (shared && r == shared) || (page && r == path.join(dir, page)) || deps.some((d) => r == path.join(dir, d)); };
-    const g = (id) => { const r = path.resolve(id); return shared && r == shared ? '__snrt' : page && r == path.join(dir, page) ? pageGlob(page) : glob(path.relative(dir, r)); };
-    const b = await rolldown({ input: path.join(dir, f), logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define }, plugins: [plugin], external: ext });
-    const { output } = await b.generate({ format: 'iife', name: glob(f), codeSplitting: false, minify: !process.env.LEAN_NOMIN, globals: g });
+    const common = (r) => isCommon(path.relative(dir, r));
+    const ext = (id) => { const r = path.resolve(id); return (shared && r == shared) || (page && r == path.join(dir, page)) || deps.some((d) => r == path.join(dir, d)) || common(r); };
+    const g = (id) => { const r = path.resolve(id), rel = path.relative(dir, r); return shared && r == shared ? '__snrt' : page && r == path.join(dir, page) ? pageGlob(page) : common(r) ? commonGlob(rel) : glob(rel, perPage.has(rel) ? pg : ''); };
+    const b = await rolldown({ input: path.join(dir, f), logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define: def }, plugins: [lazyPlugin(map)], external: ext });
+    // (its imports of the shared chunks, after the define: what the page's script puts on their globals)
+    const reads = new Map();
+    if (pg) {
+      const { output: es } = await b.generate({ format: 'es', codeSplitting: false });
+      for (const st of acorn.parse(es[0].code, { ecmaVersion: 'latest', sourceType: 'module' }).body) {
+        if (st.type != 'ImportDeclaration') continue;
+        const rel = path.relative(dir, path.resolve(path.dirname(path.join(dir, f)), st.source.value));
+        if (isCommon(rel)) for (const sp of st.specifiers) (reads.get(rel) ?? reads.set(rel, new Set()).get(rel)).add(sp.imported.name ?? sp.imported.value);
+      }
+    }
+    const { output } = await b.generate({ format: 'iife', name: glob(f, pg), codeSplitting: false, minify: !process.env.LEAN_NOMIN, globals: g });
     await b.close();
-    const name = path.basename(f).replace(/-[\w-]{8}\.js$/, '') + '-c-' + crypto.createHash('sha256').update(output[0].code).digest('base64url').slice(0, 8) + '.js';
+    const name = path.basename(f).replace(/-[\w-]{8}\.js$/, '') + (pg ? '-' + path.basename(pg, '.js').replace(/-[\w-]{8}$/, '') : '') + '-c-' + crypto.createHash('sha256').update(output[0].code).digest('base64url').slice(0, 8) + '.js';
     fs.writeFileSync(path.join(dir, 'assets', name), output[0].code);
-    out.set(f, `[${JSON.stringify(name)},${JSON.stringify(glob(f))},[${deps.map((d) => out.get(d)).join(',')}]]`);
-  }
+    map.set(f, `[${JSON.stringify(name)},${JSON.stringify(glob(f, pg))},[${deps.map((d) => map.get(d)).join(',')}]]`);
+    return reads;
+  };
+  for (const f of order) if (!perPage.has(f)) await build(f, out, define);
   const pages = new Map([...new Set(pageOf.values())].map((p) => [path.join(dir, p), pageGlob(p)]));
-  return { plugin, pages, used: (code) => code.includes('__snLd(') };
+  /**
+   * a page's script (`entry`, its `define`): its builds of the lazy chunks that read the shared chunks it holds, and
+   * the plugins its build takes: the loads of its lazy chunks, and what they read put on the shared chunks' globals
+   */
+  const forPage = async (entry, def) => {
+    if (!perPage.size) return [plugin];
+    const has = closure(path.relative(dir, entry)), map = new Map(out), reads = new Map();
+    for (const f of order) if (perPage.has(f) && importers(f).some((p) => has.has(p.fileName))) {
+      for (const [c, ns] of await build(f, map, def, entry)) { if (!reads.has(c)) reads.set(c, new Set()); for (const n of ns) reads.get(c).add(n); }
+    }
+    const lines = [];
+    let k = 0;
+    for (const [c, ns] of reads) if (has.has(c) && ns.size) {
+      const as = [...ns].map((n) => [n, '__snc' + k++]);
+      lines.push(`import { ${as.map(([n, a]) => `${JSON.stringify(n)} as ${a}`).join(', ')} } from ${JSON.stringify('./' + path.basename(c))};`, `globalThis.${commonGlob(c)} = { ${as.map(([n, a]) => `${JSON.stringify(n)}: ${a}`).join(', ')} };`);
+    }
+    const expose = lines.length && { name: 'sn-lazy-expose', transform(code, id) { if (path.resolve(id) == path.resolve(entry)) return { code: code + '\n' + lines.join('\n'), map: null }; } };
+    return [lazyPlugin(map), ...(expose ? [expose] : [])];
+  };
+  return { plugin, pages, forPage, used: (code) => code.includes('__snLd(') };
 }
+
+/**
+ * Vite's module preload helper around each `import()` (`h(() => import('./x.js').then(...), [])`), which a classic
+ * script has no use for: the call becomes its function's body, and the helper, unused, goes
+ */
+function unpreload(code) {
+  if (!code.includes('import(')) return code;
+  let ast;
+  try { ast = acorn.parse(code, { ecmaVersion: 'latest', sourceType: 'module' }); } catch { return code; }
+  const cuts = [];
+  const has = (n) => { let f = false; walk(n, (x) => { if (x.type == 'ImportExpression') f = true; }); return f; };
+  walk(ast, (n) => {
+    const [f, deps] = n.type == 'CallExpression' ? n.arguments : [];
+    if (f?.type == 'ArrowFunctionExpression' && !f.params.length && f.body.type != 'BlockStatement' && depList(deps) && n.callee.type == 'Identifier' && has(f.body)) cuts.push([n.start, n.end, '(' + code.slice(f.body.start, f.body.end) + ')']);
+  });
+  // (outermost first: an inner one is in the text its outer keeps)
+  let out = code;
+  for (const [a, b, t] of cuts.filter(([a, b]) => !cuts.some(([c, d]) => (c < a && b <= d) || (c <= a && b < d))).sort((x, y) => y[0] - x[0])) out = out.slice(0, a) + t + out.slice(b);
+  return out == code ? code : unpreload(out);
+}
+/** the helper's second argument: the dependencies' list (`[]`, `__vite__mapDeps([…])`, `void 0`), not a function */
+const depList = (d) => d && (d.type == 'ArrayExpression' || (d.type == 'CallExpression' && d.arguments[0]?.type == 'ArrayExpression') || (d.type == 'UnaryExpression' && d.operator == 'void'));
+const walk = (n, f) => {
+  if (!n || typeof n.type != 'string') return;
+  f(n);
+  for (const k in n) { const v = n[k]; if (Array.isArray(v)) for (const x of v) walk(x, f); else if (v && typeof v.type == 'string') walk(v, f); }
+};
 
 /** the package's modules the shared runtime holds: 'all' of them, else the core (its imports come along) */
 const DIST = path.dirname(path.dirname(RT));
 // (with the core: sinter's navigation modules, which a page with swaps or `sn-navigate` guards runs, and which stay
 // across a swap; the build has them only where a page uses them)
 const inShared = (id, mode) => id.startsWith(DIST + path.sep) && (mode == 'all'
-  || /[\\/]lean[\\/](rt|env|net|net-token|rt-app|rt-nav|rt-ql|rt-vt|rt-swap|rt-morph|rt-qlink)\.js$/.test(id)
+  || /[\\/]lean[\\/](rt|env|net|net-token|rt-app|rt-nav|rt-ql|rt-vt|rt-swap|rt-morph)\.js$/.test(id)
   || /[\\/]dist[\\/](swap|links|transition|vt-types|query-links|navigate)\.js$/.test(id));
 
 /** per page (`index.html`): the runtime flags it turns off */

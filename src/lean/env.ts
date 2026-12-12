@@ -35,3 +35,5 @@ export const frame = (f) => (ON && ENV ? !!ENV.frame && (ENV.frame(f), true) : (
 export const fragment = (h) => (ON && ENV?.fragment ? ENV.fragment(h) : g.location.replace(h));
 /** less motion asked for (a test's environment may say) */
 export const reducedMotion = () => (ON && ENV?.reducedMotion ? ENV.reducedMotion() : !!g.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+/** a test's environment drives this page (what waits for the first render runs at once) */
+export const testing = () => ON && !!ENV;

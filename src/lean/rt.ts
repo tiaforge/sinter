@@ -1168,7 +1168,7 @@ export function mergeInto(name, v, fields) {
   $.$r[name] = sorted(cur.with(i, { ...cur[i], ...fields }), d.order);
 }
 
-const resolve = ($, v) => {
+export const resolve = ($, v) => {
   // a scope path (`$r.article`, `a`) to the object it names
   let o = $;
   for (const k of v.split('.')) o = o?.[k];
@@ -1183,8 +1183,8 @@ let EV = null;
  */
 let OUT = null, SYNTH = false;
 const NOUSER = new WeakSet();
-const cause = () => EV ?? (OUT?.eventPhase ? OUT : window.event);
-const as = (u, fn) => { const was = EV; EV = u; try { return fn(); } finally { EV = was; } };
+export const cause = () => EV ?? (OUT?.eventPhase ? OUT : window.event);
+export const as = (u, fn) => { const was = EV; EV = u; try { return fn(); } finally { EV = was; } };
 
 
 // ---- nested lists (sinter's nested module): a source `comments>replies` names lists under a resource's items
@@ -1281,195 +1281,53 @@ export const assignAt = (x, p, diff) => {
   for (const k of p) x = x[k] = isObj(x[k]) ? { ...x[k] } : {};
   Object.assign(x, diff);
 };
-function writeThrough($, a, url, body, result, all) {
-  const ap = a.ap, m = a.method, def = (n) => all.find((d) => d.name == n);
-  url ??= "";
-  const unwrap = (b) => (ap.rq && isObj(b) ? b[ap.rq] : b);
-  const at = (v, p) => (p ? pick(v, p) : v);
-  const itemOf = (t) => (t.v ? resolve($, t.v) : $.$r[t.r]);
-  // the store's object for `item` in resource `n`: its row (by key, else itself) in a list, the resource otherwise
-  const held = (n, item) => {
-    const d = def(n), cur = $.$r[n];
-    if (!d?.list) return cur;
-    if (!Array.isArray((cur))) return null;
-    return d.key ? cur.find((x) => keyOf(d, x) === keyOf(d, item)) : cur.find((x) => (x) === (item));
-  };
-  const patchAt = (t, fields) => {
-    const item = itemOf(t), x = isObj(item) && isObj(fields) ? held(t.r, item) : null;
-    if (!isObj(x)) return;
-    const diff = changedFields(x, t.p ?? [], fields);
-    if (diff) rewrite(t.r, x, (c) => assignAt(c, t.p ?? [], diff));
-  };
-  // the item a request's body describes (a PUT, a PATCH): its fields
-  if (!globalThis.__snNo_wtpatch && (m == 'PUT' || m == 'PATCH') && isObj(body)) {
-    const b = unwrap(body);
-    if (ap.u != null) patchAt(ap.tg[ap.u], b);
-    else if (!ap.t && isObj(b)) for (const t of ap.tg) { const item = itemOf(t); if (!t.p && isObj(item) && Object.keys(b).every((k) => k in item)) patchAt(t, b); }
-  }
-  // objects of a named schema in the response: into the items the request was about, and the rows of that schema
-  if (!globalThis.__snNo_wtrs) for (const e of ap.rs ?? []) {
-    const v = at(result, e.p);
-    for (const o of e.a ? (Array.isArray(v) ? v : []) : [v]) {
-      if (!isObj(o)) continue;
-      for (const t of ap.tg) if (t.s == e.s) patchAt(t, o);
-      for (const d of all) {
-        if (d.sch != e.s || !d.key?.every((k) => k in o)) continue;
-        const x = held(d.name, o), diff = x && changedFields(x, [], o);
-        if (diff) rewrite(d.name, x, (c) => Object.assign(c, diff));
-      }
-    }
-  }
-  // a POST to a keyed list's own URL (from a spec): what it made goes into the list, else the list loads again
-  if (!globalThis.__snNo_wtpost && m == 'POST' && ap.t) for (const d of all) {
-    if (!d.key || loaders[d.name]?.url() !== url) continue;
-    const e = ap.rs?.find((x) => x.s == d.sch);
-    if (e) {
-      const v = at(result, e.p);
-      for (const o of e.a ? (Array.isArray(v) ? v : []) : [v]) if (isObj(o)) upsert(d.name, o);
-      continue;
-    }
-    const b = unwrap(body), key = [result, ...(isObj(result) ? Object.values(result) : [])].find((c) => isObj(c) && d.key.every((k) => k in c));
-    if (key && isObj(b)) upsert(d.name, { ...b, ...key });
-    else loaders[d.name]?.load();
-  }
-  // a DELETE of a row's URL (its list's, and one more segment): the row goes
-  if (!globalThis.__snNo_wtdel && m == 'DELETE') for (const t of ap.tg) {
-    if (!t.v || t.p?.length) continue;
-    const d = def(t.r), lu = loaders[t.r]?.url(), i = url.lastIndexOf('/'), row = itemOf(t);
-    if (d?.list && lu != null && i > 0 && url.slice(0, i) == lu && isObj(row) && held(t.r, row)) remove(t.r, row);
-  }
-  // items in nested lists under a resource's items (rt-nested.js)
-  if (!globalThis.__snNo_wtnest && ap.nt) X.through?.($, ap, m, url, body, result, itemOf, unwrap, at);
-}
-
 /**
  * an action on an element: `url` (or `call`), `body` and the handlers are the page's functions, `err` the state
- * whose `$error` shows its failure (else `sn-error` from the element, which a handler reads as `$error`)
+ * whose `$error` shows its failure (else `sn-error` from the element, which a handler reads as `$error`). What runs it
+ * is rt-act.js, which loads after the first render: a trigger before then waits for it (a native default prevented now)
  */
 export function action(el, S, type, a) {
-  const all = DEFS_ALL;
-  // sinter's trigger/fire/send (runtime/app.ts): one run at a time per element; `block` drops a trigger while it
-  // runs, `latest` keeps only the newest waiting one, otherwise they queue
-  const g0 = GEN, gone = () => g0 != GEN;
-  let st = { n: 0, q: [], w: null, r: null, off: null, el };
-  // same id, same control (sinter's twin): an action still running on an element of a branch that went goes on as
-  // this one's, which a branch swap put in its place (a toggle's second click queues behind the first)
-  const o = !globalThis.__snNo_twin && el.id && TWINS.get(el.id);
-  if (o && o.n && !o.el.isConnected) {
-    st = o; o.el = el;
-    el.setAttribute('aria-busy', 'true');
-    if (o.off) for (const x of (o.off = el.elements ? [...el.elements].filter((x) => !x.disabled) : [])) x.disabled = true;
-  }
-  const fire = async (e) => {
-    // `then` and `catch` run in the context of what triggered the action (a user's event, or not), as in sinter: a
-    // `$url` write there is a push after a user's click, though the response came later
-    const u = cause();
-    if (a.concurrency == 'block' && st.n) return;
-    const $ = hs(S, el, e);
-    let url, body;
-    try {
-      if (a.when && !a.when($)) return;
-      if (!globalThis.__snNo_acall && a.call) body = a.call.args($);
-      else {
-        url = a.url($);
-        // (`fm`: rt-form.js, which the page imports for the actions that read a form or encode a body)
-        body = a.body ? a.body($) : a.form && a.method != 'DELETE' ? (a.enc ? new FormData(el) : a.fm.serialize(el)) : undefined;
-        if (a.enc) body = a.fm.formBody(body);
-      }
-    } catch (err) { return unhandled(toError(err), el); }
-    const q = !globalThis.__snNo_confirm && a.confirm && a.confirm($);
-    if (q && !(await (config.confirm ?? ((x) => window.confirm(x)))(q))) return;
-    if (a.concurrency == 'block' && st.n) return;
-    // an optimistic change: layers over the resources it changes (rt-layers.js), committed or rolled back as the request settles
-    let settle = null, bad = null;
-    if (!globalThis.__snNo_layers && a.optimistic) try { settle = X.rec(() => a.optimistic($)); } catch (err) { bad = err; }
-    const drop = (ok) => { settle?.(ok); settle = null; };
-    if (bad) { drop(); return unhandled(toError(bad), el); }
-    const run = () => void send($, url, body, drop, u);
-    if (!st.n) run();
-    else if (!globalThis.__snNo_alatest && a.concurrency == 'latest') { st.w?.drop(); st.w = { run, drop }; st.r?.abort(); }
-    else st.q.push(run);
+  if (ACTS && !LATE.size) return ACTS.action(el, S, type, a);
+  const g = GEN;
+  const go = (e) => {
+    if (ACTS && !LATE.size) return ACTS.trigger(el, S, a, g)(e);
+    // (what it sends is read now, as it would have been: a debounced one reads it when it runs)
+    const u = cause(), $ = hs(S, el, e), pre = { $ };
+    if (globalThis.__snNo_debounce || !a.debounce) try { pre.r = args(a, $, el); } catch (x) { pre.x = x; }
+    hold(Promise.all([acts(), ...LATE]).then(([m]) => { if (g == GEN) as(u, () => m.trigger(el, S, a, g)(e, a.debounce ? undefined : pre)); }, (err) => unhandled(toError(err), el)));
   };
-  const send = async ($, url, body, drop, u) => {
-    // the element that holds the action now (a twin's, for a run queued on the element it replaced)
-    const el = st.el;
-    if (!globalThis.__snNo_twin && el.id) TWINS.set(el.id, st);
-    // where the element is now: an optimistic remove may take its row away before an error reports
-    const up = [];
-    for (let x = el.parentElement; x; x = x.parentElement) up.push(x);
-    st.n++;
-    if (!globalThis.__snNo_env) BUSY++;
-    // server errors on the form: sinter's fields module where the page loads it, else the nearest state's `$error`
-    const own = !globalThis.__snNo_acall && a.call ? null : a.form ? el : el.form;
-    if (own && a.err && '$error' in S[a.err]) own[STATE] ??= [+a.err.slice(2), S[a.err]];
-    const fs = globalThis.__snNo_fields ? null : X.fs?.sent(el, a), holder = a.err && '$error' in S[a.err] ? S[a.err] : null;
-    const err = (v) => { if (holder.$error !== v) { holder.$error = v; markAt(a.err + '.$error'); } };
-    if (holder) err(null);
-    el.setAttribute('aria-busy', 'true');
-    if (!globalThis.__snNo_ablock && a.form && a.concurrency == 'block' && !st.off) {
-      st.off = [...el.elements].filter((x) => !x.disabled);
-      for (const x of st.off) x.disabled = true;
-    }
-    try {
-      const o = !globalThis.__snNo_aretry && a.retry ? { retry: a.retry, stop: (st.r = new AbortController()).signal } : {};
-      const result = !globalThis.__snNo_acall && a.call
-        ? await a.call.run(body, { signal: st.r?.signal ?? hideSignal(), request: (u, i) => http().send(u, { ...o, ...i }), el })
-        : await http().send(url, { method: a.method, body, ...o });
-      drop(true);
-      // the page is gone (a swap): the write went through, but write-through and `then` belong to that page
-      if (gone()) return;
-      if (a.ap) writeThrough($, a, url, body, result, all);
-      if (a.then) as(u, () => a.then(sub($, { $result: result })));
-      marks(a.w, $);
-    } catch (err) {
-      drop();
-      if (isAbort(err)) return;
-      const error = !globalThis.__snNo_acall && a.call ? callError(err) : toError(err);
-      if (!gone() && fs?.(error, { url, method: a.method }) && a.catch == null) return;
-      if (!gone() && a.catch) return void (as(u, () => a.catch(sub($, { $error: error }))), marks(a.w, $));
-      if (!gone() && holder) return void err(error);
-      if (!gone() && error.status == 401 && (globalThis.__snNo_acall || !a.call) && tok.signIn?.(url)) return;
-      as(u, () => unhandled(error, el.isConnected ? el : up.find((x) => x.isConnected) ?? null));
-    } finally {
-      st.r = null;
-      if (!globalThis.__snNo_env) BUSY--;
-      if (!--st.n) {
-        for (const x of st.off ?? []) x.disabled = false;
-        st.off = null;
-        const next = st.q.shift() ?? st.w?.run;
-        if (next && next == st.w?.run) st.w = null;
-        if (next) next(); else { st.el.removeAttribute('aria-busy'); if (!globalThis.__snNo_twin && TWINS.get(st.el.id) == st) TWINS.delete(st.el.id); }
-      }
-    }
-  };
-  // `data-sn-debounce`: one run, that long after the last trigger, in the context of the event that caused it
-  const trig = (e) => {
-    if (globalThis.__snNo_debounce || !a.debounce) return fire(e);
-    const u = cause();
-    sys.clearTimeout(st.d);
-    st.d = sys.setTimeout(() => as(u, () => fire(e)), a.debounce, 'debounce');
-  };
-  // `run(id)`: the action as if its trigger fired, with no event (`$event` null)
-  ACT.set(el, trig);
-  hand(el, type, (e) => {
-    // an action prevents only native defaults: a submit, a link, a form's button
-    if (!(e instanceof CustomEvent) && (e.type == 'submit' || el.localName == 'a' || (e.type == 'click' && /^(button|input)$/.test(el.localName) && el.closest('form')))) e.preventDefault();
-    trig(e);
-    return 3;
-  });
-  let dt;
-  if (!globalThis.__snNo_debounce && a.debounce) onEnd(() => sys.clearTimeout(dt));
+  ACT.set(el, go);
+  hand(el, type, (e) => { prevent(e, el); go(e); return 3; });
 }
-const ACT = new WeakMap();
+/** a page with actions: rt-act.js loads once it has rendered */
+export const acting = () => { if (!ACTS) later(acts, () => {}); };
+/**
+ * what an action sends, read at its trigger: `[url, body]` (a call's: its arguments as the body), null where its
+ * `when` says no. (`fm`: rt-form.js, which the page imports for the actions that read a form or encode a body)
+ */
+export const args = (a, $, el) => {
+  if (a.when && !a.when($)) return null;
+  if (!globalThis.__snNo_acall && a.call) return [undefined, a.call.args($)];
+  const url = a.url($), body = a.body ? a.body($) : a.form && a.method != 'DELETE' ? (a.enc ? new FormData(el) : a.fm.serialize(el)) : undefined;
+  return [url, a.enc ? a.fm.formBody(body) : body];
+};
+/** an action prevents only native defaults: a submit, a link, a form's button */
+export const prevent = (e, el) => {
+  if (!(e instanceof CustomEvent) && (e.type == 'submit' || el.localName == 'a' || (e.type == 'click' && /^(button|input)$/.test(el.localName) && el.closest('form')))) e.preventDefault();
+};
+/** rt-act.js, once loaded */
+let ACTS = null, AP = null;
+const acts = () => (AP ??= import('./rt-act.js').then((m) => (ACTS = m), (e) => { AP = null; throw e; }));
+export const ACT = new WeakMap();
 /** what a called function's `ctx.signal` is: aborted when the page is hidden (pagehide), as sinter's */
 let HIDE = null;
-const hideSignal = () => {
+export const hideSignal = () => {
   if (!HIDE) { const c = (HIDE = new AbortController()), off = sys.listen('pagehide', () => { off(); if (HIDE == c) HIDE = null; c.abort(); }); }
   return HIDE.signal;
 };
 
 /** a call's failure: SinterErrors as they are, anything else with status null (sinter's call.ts) */
-const callError = (e) => {
+export const callError = (e) => {
   if (e instanceof SinterError) return e;
   const detail = (e instanceof Error ? e.message : typeof e == 'string' ? e : '') || null;
   return new SinterError(null, e, detail ?? String(e), detail);
@@ -1531,6 +1389,38 @@ export function dlg(el, S, bs) {
   w.push(() => scope(fn, parent));
 }
 
+// ---- later: code a page needs only for interactions (rt-act.js, and what the generator defers) loads once the page
+// has rendered, so the scripts that block the first paint hold only rendering and loading
+
+/** settles once the page has rendered: the parser done and what it queued run (at once in a test) */
+let SHOWN = null;
+const shown = () => (SHOWN ??= new Promise((ok) => {
+  if (!globalThis.__snNo_env && sys.testing()) return ok();
+  const go = () => setTimeout(ok, 0);
+  document.readyState == 'loading' ? document.addEventListener('DOMContentLoaded', go, { once: true }) : go();
+}));
+/** the page's later loads not settled yet: an action's trigger waits for them too (an optimistic change's layers) */
+const LATE = new Set();
+/** `f(module)` once `load()` gave the module, after the first render, in the scope that asked (not for a page gone) */
+export const later = (load, f) => {
+  const o = owner, g = GEN;
+  const run = (m) => {
+    if (g != GEN) return;
+    const w = owner;
+    owner = o;
+    try { f(m); } finally { owner = w; }
+  };
+  // (a test's module is there at once: it runs now)
+  if (!globalThis.__snNo_env && sys.testing()) { const m = load(); if (!m?.then) return run(m); }
+  const p = shown().then(load).then(run, () => {});
+  LATE.add(p);
+  hold(p.finally(() => LATE.delete(p)));
+};
+/** for rt-act.js: the page's generation (a swap ends one), its resources' definitions, what it is busy with */
+export const gen = () => GEN;
+export const defsAll = () => DEFS_ALL;
+export const busy = (n) => { if (!globalThis.__snNo_env) BUSY += n; };
+
 // ---- mounting: once on a load, at each swap that brings a page in
 
 /** a listener on the document or window, removed when the page goes */
@@ -1583,7 +1473,7 @@ function clear() {
 
 let ROOT = null, BUSY = 0, KEEP = false, GEN = 0;
 /** the action state of each running control by its id (a twin takes it over) */
-const TWINS = new Map();
+export const TWINS = new Map();
 /** a promise the page is busy with until it settles (a resource's load) */
 const hold = (p) => {
   if (globalThis.__snNo_env) return p;
@@ -1604,6 +1494,8 @@ export const $test = globalThis.__snNo_env ? null : {
   app: null,
   warn: (...a) => $test.app?.warn?.(...a),
   destroy: () => { GEN++; KEEP = true; try { if (ROOT) dispose(ROOT); } finally { KEEP = false; } ROOT = null; },
+  /** rt-act.js, which a test has at once (the behaviour tests' triggers run as they fire; a test of the wait clears it) */
+  acts: (m) => { ACTS = m; AP = m && Promise.resolve(m); },
   /** what a page left in this module: gone before the next one mounts */
   reset() {
     $test.destroy();
