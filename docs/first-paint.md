@@ -372,7 +372,7 @@ Nothing changes in dev (`vite dev`), where the fonts load with the stylesheets. 
 A package only some interactions need (crypto, charts, a PDF renderer) does not have to be on the
 first paint's path: `sinter({ lazy: ['openpgp'] })` loads it on first call. Per page, in the markup,
 `data-sn-import="openpgp"` loads it once its element has rendered, and `data-sn-preload="openpgp"`
-fetches it with the page, for pages whose first content needs it. A `data-sn-let` over a helper module
+fetches it once the page has loaded (its `load` event), so it takes no bandwidth from what the first paint needs. A `data-sn-let` over a helper module
 that reaches such a package waits for it and is not in the first frame; the rest of the page is. See
 [lazy packages](lazy.md#helpers-that-wait).
 

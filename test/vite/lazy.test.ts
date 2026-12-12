@@ -147,14 +147,38 @@ test.skipIf(!chromium)('the first call loads the package; a removed script is a 
   }
 }, 60_000);
 
-test('data-sn-preload: a low-priority preload of the package\'s script, in the page\'s head', () => {
+test('data-sn-preload: the page\'s script preloads the package\'s script once the page has loaded, none in the head', () => {
   const pkg = pkgScript(), h = html('preload/index.html');
-  // code for later, after what the page needs to start
-  expect(h).toMatch(new RegExp(`<link rel="preload" as="script" fetchpriority="low" href="/assets/${esc(pkg)}">[\\s\\S]*</head>`));
-  expect(h).not.toContain('modulepreload');
+  // code for later: in the head it would take bandwidth from what the page needs to start
+  expect(h).not.toContain(pkg);
+  expect(h).not.toMatch(/modulepreload|rel="preload" as="script"/);
   expect(h).not.toContain('data-sn-preload');
-  expect(html('import/index.html')).not.toContain(pkg);
+  expect(read(pageScript(h))).toContain(`[${JSON.stringify(pkg)}],document.currentScript.src`);
+  expect(read(pageScript(html('import/index.html')))).not.toContain(pkg + '"],document');
 });
+
+test.skipIf(!chromium)('data-sn-preload: the package\'s script is fetched at low priority after the page\'s load event, and runs only on the call', async () => {
+  const server = await preview({ root, logLevel: 'silent', preview: { port: 0 }, build: { outDir: out } });
+  const browser = await chromium!.launch();
+  try {
+    const pkg = pkgScript();
+    const tab = await browser.newPage();
+    await tab.goto(server.resolvedUrls!.local[0]! + 'preload/');
+    const t = await tab.waitForFunction((p) => {
+      const r = performance.getEntriesByType('resource').find((e) => e.name.endsWith(p)), n = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming;
+      return r && n.loadEventStart > 0 && { start: r.startTime, load: n.loadEventStart, link: !!document.querySelector(`link[rel=preload][as=script][href$="${p}"]`) };
+    }, pkg);
+    const v = await t.jsonValue() as { start: number; load: number; link: boolean };
+    expect(v.start).toBeGreaterThanOrEqual(v.load);
+    expect(v.link).toBe(true);
+    expect(await tab.evaluate(() => Object.keys(window).some((k) => /fakepgp/i.test(k)))).toBe(false);
+    await tab.click('#go');
+    await tab.waitForFunction(() => document.querySelector('#out')?.textContent?.startsWith('enc(hi)'));
+  } finally {
+    await browser.close();
+    await new Promise((r) => server.httpServer.close(r));
+  }
+}, 60_000);
 
 test.skipIf(!chromium)('data-sn-import: the package loads once the page has taken over, with no call', async () => {
   const server = await preview({ root, logLevel: 'silent', preview: { port: 0 }, build: { outDir: out } });
@@ -181,9 +205,9 @@ test('a component script that imports a lazy package is a script of its own, loa
   expect(page).not.toContain('__conn');
   // the package is the script's dependency
   expect(page).toMatch(new RegExp(`__snLd\\(\\[["'\`]${esc(script)}["'\`],["'\`]\\w+["'\`],\\[\\[["'\`]${esc(pkg)}["'\`]`));
-  // data-sn-preload: the package, and the page's component scripts that load with it
-  expect(h).toContain(`<link rel="preload" as="script" fetchpriority="low" href="/assets/${script}">`);
-  expect(h).toContain(`<link rel="preload" as="script" fetchpriority="low" href="/assets/${pkg}">`);
+  // data-sn-preload: the package, then the page's component scripts that load with it, after the page's load event
+  expect(page).toContain(`[${JSON.stringify(pkg)},${JSON.stringify(script)}],document.currentScript.src`);
+  expect(h).not.toContain(script);
 });
 
 test.skipIf(!chromium)('a lazy component script: the instance starts once it and the package have loaded, with the latest props; one removed meanwhile never does', async () => {

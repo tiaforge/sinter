@@ -525,6 +525,21 @@ build) or a nonce per response; deferring the page's script costs mail 265 ms. S
 Kept: sinter's `memo` is marked free of side effects (`/* @__NO_SIDE_EFFECTS__ */`), so a bundle drops a `memo(f)` it
 does not use.
 
+## 8h. `data-sn-preload` after the page's `load` (2026-12-12)
+
+From §8g: the lazy scripts' low-priority preload links in the head take bandwidth from the page's script. Now the page's
+script adds them once the window's `load` event has fired (at once if it already has), in the same order, with the
+page's CSP nonce; the head has none. Caley, measured as in §8f (5 runs, medians; FCP / first frame / 30% / 98% text, ms):
+
+| page | preloads in the head | after `load` |
+| --- | --- | --- |
+| mail (OpenPGP, 130 KB gzip) | 976 / 4% / 1,780 / 1,780 | 964 / 4% / 1,644 / 1,644 |
+| calendar, contacts (no preload; the same files) | 920 / 1% / 1,043 / 1,257; 816 / 100% / 916 | 924 / 1% / 1,052 / 1,273; 828 / 100% / 931 |
+
+Mail's text is 136 ms sooner (a first run, with tests running beside it: 1,772 against 1,634). Calendar's and contacts'
+pages are byte for byte the same in both builds, so their 10–16 ms is the noise between the two servers. OpenPGP is
+ready later; Caley's mail needs it only to open an encrypted message.
+
 ## 9. How this was measured
 
 - Builds: `examples/realworld` as shipped; the same with `bench/direct`'s plugin (`WITH_DIRECT=1` copies);

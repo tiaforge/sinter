@@ -68,5 +68,7 @@ test('a component script that reaches the package through an alias loads with it
   expect(script).toBeDefined();
   expect(read(script)).not.toContain(MARK);
   expect(loads(pageScript('comp/index.html'))).toContain(script);
-  expect(html).toContain(`<link rel="preload" as="script" fetchpriority="low" href="/assets/${script}">`);
+  // (the page's script preloads it once the page has loaded)
+  expect(html).not.toContain(script);
+  expect(JSON.parse(/\(\(s,b\)=>[\s\S]*?\}\)\((\[[^\]]*\]),document\.currentScript\.src\)/.exec(pageScript('comp/index.html'))![1]!)).toContain(script);
 });

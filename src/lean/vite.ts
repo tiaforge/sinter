@@ -191,8 +191,19 @@ export default function lean(options = {}) {
           const pg = lazy.pages.get(path.resolve(entry));
           const { output } = await b.generate({ format: 'iife', ...(pg && { name: pg }), codeSplitting: false, minify: !process.env.LEAN_NOMIN, sourcemap: MAPS || !!process.env.LEAN_MAP, ...(shared && { globals: () => '__snrt' }) });
           await b.close();
+          // `data-sn-preload`: a lazy chunk's classic script and those it loads first, leaves first; preloaded by the page's
+          // script once the page has loaded (in the head they took bandwidth from the page's script: measured on Caley mail
+          // over HTTP/2, OpenPGP's 130 KB held the page's text ~170 ms)
+          const pre = [];
+          html = html.replace(/<link rel="modulepreload"[^>]*\shref="([^"]+)"[^>]*>\s*/g, (t, h) => {
+            const v = lz.map.get('assets/' + path.basename(h));
+            if (!v) return t;
+            const walk = (x) => { x[2].forEach(walk); if (!pre.includes(x[0])) pre.push(x[0]); };
+            walk(JSON.parse(v));
+            return '';
+          });
           // web fonts after `load` (fonts.afterLoad: the build moved the page's swap faces to `<noscript data-sn-fonts>`)
-          const code = hint + VT + (html.includes('data-sn-fonts') ? FONTS : '') + (lazy.used(output[0].code) ? LOADER : '') + output[0].code;
+          const code = hint + VT + (html.includes('data-sn-fonts') ? FONTS : '') + (pre.length ? AFTER_LOAD.replace('[]', () => JSON.stringify(pre)) : '') + (lazy.used(output[0].code) ? LOADER : '') + output[0].code;
           const name = path.basename(entry).replace(/-[\w-]{8}\.js$/, '') + '-c-' + crypto.createHash('sha256').update(code).digest('base64url').slice(0, 8) + '.js';
           writeScript(dir, name, code, output[0]);
           if (ch) options.sized?.(ch.fileName, code, rtCode);
@@ -208,15 +219,6 @@ export default function lean(options = {}) {
           // (`async` alone is a low-priority fetch, behind the page's images: measured on Caley over HTTP/2, high saves
           // 100-400 ms until the page's text is shown)
           const tag = data + (sharedTag && `<script src="${to + sharedTag}" data-sn-rt></script>`) + `<script src="${to + name}"${theirs ? ' defer' : options.head == 'async' ? ' async fetchpriority="high"' : ''}${sharedTag ? ' data-sn-page' : ''}></script>`;
-          // `data-sn-preload`: a lazy chunk's preload, its classic script's and those it loads first
-          const pre = new Set();
-          html = html.replace(/<link rel="modulepreload"[^>]*\shref="([^"]+)"[^>]*>(\s*)/g, (t, h, ws) => {
-            const v = lz.map.get('assets/' + path.basename(h));
-            if (!v) return t;
-            const names = [], walk = (x) => { x[2].forEach(walk); if (!pre.has(x[0])) { pre.add(x[0]); names.push(x[0]); } };
-            walk(JSON.parse(v));
-            return names.map((n) => `<link rel="preload" as="script"${/\sfetchpriority="low"/.test(t) ? ' fetchpriority="low"' : ''}${/\snonce="[^"]*"/.exec(t)?.[0] ?? ''} href="${to + n}">`).join('') + (names.length ? ws : '');
-          });
           html = html.replace(m[0], '').replace(/<link rel="modulepreload"[^>]*>\s*/g, '')
           // before the stylesheets: its requests start at once, and a stylesheet before it would hold it
           // (not one in a `<noscript>`: the fonts' stylesheet for a visitor without scripts)
@@ -430,6 +432,11 @@ const FLAGS = new Map();
 const APP = { tokens: false, apis: false, retry: false };
 
 /** src/early.ts `fonts`, written small: the page's deferred faces after `load`, or 2 s after the first paint, or at once when cached */
+/**
+ * `data-sn-preload`: low-priority preloads of the lazy scripts in `[]` (next to the page's script) once the page has loaded,
+ * with the page's CSP nonce
+ */
+const AFTER_LOAD = `((s,b)=>{let d=document,a=()=>{let n=d.querySelector("meta[name=csp-nonce]");for(let f of s){let l=d.createElement("link");l.rel="preload";l.as="script";l.fetchPriority="low";n&&(l.nonce=n.content);l.href=new URL(f,b).href;d.head.append(l)}};d.readyState=="complete"?a():addEventListener("load",a)})([],document.currentScript.src);\n`;
 const FONTS = `(()=>{let d=document,n=d.querySelector("noscript[data-sn-fonts]"),h=n&&n.getAttribute("data-sn-fonts"),k=0,a=()=>{if(k++)return;let l=d.createElement("link");l.rel="stylesheet";n.hasAttribute("crossorigin")&&(l.crossOrigin="");l.href=h;l.onload=()=>setTimeout(()=>d.fonts.ready.then(()=>{try{localStorage["sn-fonts"]=h}catch{}}),100);n.after(l)};if(!h)return;try{if(localStorage["sn-fonts"]==h)return a()}catch{}addEventListener("load",a);try{new PerformanceObserver((_,o)=>{o.disconnect();setTimeout(a,2e3)}).observe({type:"paint",buffered:!0})}catch{}})();`;
 
 /** the page module's parts: its imports, the IR, the expression functions' sources */

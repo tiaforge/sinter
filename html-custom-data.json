@@ -194,7 +194,7 @@
     },
     {
       "name": "data-sn-preload",
-      "description": "the build preloads packages of sinter({ lazy }) with the page (<link rel=\"preload\" as=\"script\" fetchpriority=\"low\">): fetched with the page, after what the page needs to start, run on first call or by data-sn-import (lazy packages, comma-separated)"
+      "description": "the page script preloads packages of sinter({ lazy }) once the page has loaded (<link rel=\"preload\" as=\"script\" fetchpriority=\"low\">, after the load event): no bandwidth taken from the page start, run on first call or by data-sn-import (lazy packages, comma-separated)"
     },
     {
       "name": "data-sn-ref",

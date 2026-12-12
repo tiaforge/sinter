@@ -223,7 +223,8 @@ test.skipIf(!chromium)('the library in `lazy`, preloaded by a page: its componen
   await lazyLibrary(lroot, () => symlinkSync(UI, join(lroot, 'node_modules/@fixture/ui'), 'dir'), `<!doctype html><html><head><title>card</title></head><body data-sn-preload="@fixture/ui">
 <div data-sn-state="{ who: 'Ada' }"><ui-card data-sn-with="{ title: who }"><p>body</p></ui-card></div></body></html>`, async ({ tab, holds, entry, html, logged, warned }) => {
     expect(warned).not.toContain('SN520');
-    const preloads = [...html.matchAll(/<link rel="preload" as="script"[^>]*href="([^"]+)"/g)].map((m) => m[1]!);
+    // (the page's script preloads them once the page has loaded)
+    const preloads = (JSON.parse(/\(\(s,b\)=>[\s\S]*?\}\)\((\[[^\]]*\]),document\.currentScript\.src\)/.exec(entry)![1]!) as string[]).map((f) => '/assets/' + f);
     expect(preloads.filter((f) => holds(f, 'dataset.ready')).length).toBe(1);
     // the page's loader loads the script, and every script it names is a file the build wrote
     expect(holds('/assets/' + /__snLd\(\[["'`](ui-card-c-[\w-]+\.js)["'`],["'`]\w+["'`],\[\]\]/.exec(entry)![1]!, 'dataset.ready')).toBe(true);

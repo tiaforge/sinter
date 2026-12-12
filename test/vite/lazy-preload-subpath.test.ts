@@ -33,6 +33,8 @@ test('a lazy package imported through a subpath: data-sn-preload with its name p
   const parser = assets.find((f) => readFileSync(join(root, 'dist/assets', f), 'utf8').includes('SUBPKG_PARSER'));
   expect(parser).toBeTruthy();
   const html = readFileSync(join(root, 'dist/index.html'), 'utf8');
-  expect(html).toContain(`<link rel="preload" as="script" fetchpriority="low" href="/assets/${parser}">`);
+  // (the page's script preloads it once the page has loaded)
+  const page = readFileSync(join(root, 'dist', /<script src="([^"]+)" data-sn-page>/.exec(html)![1]!), 'utf8');
+  expect(JSON.parse(/\(\(s,b\)=>[\s\S]*?\}\)\((\[[^\]]*\]),document\.currentScript\.src\)/.exec(page)![1]!)).toContain(parser);
   expect(warnings.join('\n')).not.toContain('SN520');
 }, 60_000);

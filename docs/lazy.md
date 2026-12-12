@@ -74,7 +74,7 @@ otherwise for the pages that need it sooner:
 | --- | --- | --- |
 | on first call | nothing | the first stub called loads the package |
 | when an element is rendered | `data-sn-import="openpgp"` | the page's script loads it when it renders the element: as the parser passes it for an element outside templates, when its `data-sn-if` branch or row first renders otherwise |
-| with the page | `data-sn-preload="openpgp"` | the build puts `<link rel="preload" as="script" fetchpriority="low">` for the package's scripts into the page's head: fetched in parallel with the page's script, after what the page needs to start, run on first call or by a `data-sn-import` |
+| once the page has loaded | `data-sn-preload="openpgp"` | the page's script adds `<link rel="preload" as="script" fetchpriority="low">` for the package's scripts after the window's `load` event (with the page's CSP nonce): fetched while the visitor reads the page, run on first call or by a `data-sn-import` |
 
 ```html
 <!-- src/components/mail-reader.html: every page with a reader loads openpgp as the reader renders -->
@@ -90,15 +90,12 @@ otherwise for the pages that need it sooner:
   that uses the component; in a layout, to every page of the layout. A page that does not write its own
   head can still ask for it.
 - A load `data-sn-import` starts that fails is silent; the call that needs the package reports it.
-- On a slow network a big preload competes with the page's script and the page's data: measure before
-  preloading. The links have low priority, since the code is for later: a browser or server that orders by
-  priority sends what the page needs to start first. Most servers send in the order they are asked, and the preload
-  links come last in the head, so with them the low priority changes little (no gain measured with nginx's defaults). The two attributes are apart for that reason. `vite dev` writes no preload links.
-  Measured in Caley's mail page (openpgp, 129.6 kB gzip; 150 ms, 1.6 Mbit/s, 4x CPU, 3 cold loads,
-  2026-11-11): `data-sn-import` had openpgp ready at 2295–2364 ms, as the component that imported it
-  before; with `data-sn-preload` as well, 2180–2218 ms, the list and the message body no later, but the
-  `load` event about 60 ms later (it waits for the preloaded module). These were measured with the previous
-  back end, where the package was a module and `data-sn-import` waited for the page module.
+- The preloads wait for the page's `load` event so they take no bandwidth from the page's script and
+  the page's data; the head has no link for them. `vite dev` preloads nothing.
+  Measured in Caley's mail page (openpgp, 130 kB gzip; HTTP/2, 150 ms, 1.6 Mbit/s, 4x CPU, 5 cold loads,
+  2026-12-12): with the links in the head, the list's text was in at 1,780 ms; with them after `load`, at 1,644 ms
+  ([lean-direct.md §8h](proposals/redesign-notes/lean-direct.md)). A page whose first content needs the package
+  wants `data-sn-import` on that content instead.
 
 ## Component scripts
 
