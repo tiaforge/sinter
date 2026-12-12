@@ -172,7 +172,10 @@ export default function lean(options = {}) {
           // the page's module scripts: sinter's page module, the app's own (`<script type="module">` in the page)
           const ch = Object.values(bundle).find((c) => c.type == 'chunk' && c.isEntry && path.join(dir, c.fileName) == entry);
           const scripts = ch?.facadeModuleId ? this.getModuleInfo(ch.facadeModuleId)?.importedIds ?? [] : [];
-          const ours = scripts.some((i) => /@sinter\/.*\.html\.js$/.test(i)), theirs = scripts.some((i) => !/@sinter\//.test(i) && /\.[cm]?[jt]sx?$|html-proxy/.test(i.replace(/\?(?!html-proxy).*$/, '')));
+          const ours = scripts.some((i) => /@sinter\/.*\.html\.js$/.test(i));
+          // the app's own scripts hold code that may read the document (a module script runs once it is parsed): the page's
+          // script is `defer`. Scripts that only import stylesheets (Vite takes the CSS out) leave none, and do not count
+          const theirs = ownCode.call(this, bundle, scripts.filter((i) => !/@sinter\//.test(i) && /\.[cm]?[jt]sx?$|html-proxy/.test(i.replace(/\?(?!html-proxy).*$/, ''))), scripts.filter((i) => /@sinter\//.test(i)));
           // (only the app's: its module, as it is, and what it imports)
           if (ch && !ours) { const k = (f) => { if (!keep.has(f)) { keep.add(f); for (const i of [...bundle[f]?.imports ?? [], ...bundle[f]?.dynamicImports ?? []]) k(i); } }; k(ch.fileName); continue; }
           const define = { 'import.meta.url': 'document.baseURI' };
@@ -259,6 +262,24 @@ const LOADER = "globalThis.__snLd||(globalThis.__snLdB=document.currentScript.sr
  * are not all the shared runtime, other such chunks or the one page chunk that imports it stays in the page's script.
  * Returns the plugin that turns their `import()`s into loads, which page chunks expose a global, and whether code loads one.
  */
+/**
+ * whether the modules the app's own page scripts (`ids`) reach, and the page module (`page`) does not, leave code in
+ * the bundle: a module whose rendered code is empty (a stylesheet's import, a module of CSS imports) has none
+ */
+function ownCode(bundle, ids, page) {
+  if (!ids.length) return false;
+  const reach = (from) => {
+    const seen = new Set();
+    const go = (id) => { if (seen.has(id)) return; seen.add(id); for (const i of this.getModuleInfo(id)?.importedIds ?? []) go(i); };
+    for (const id of from) go(id);
+    return seen;
+  };
+  const sinters = reach(page), size = new Map();
+  for (const c of Object.values(bundle)) if (c.type == 'chunk') for (const [id, m] of Object.entries(c.modules ?? {})) size.set(id, (size.get(id) ?? 0) + (m.renderedLength ?? 0));
+  for (const id of reach(ids)) if (!sinters.has(id) && !/\.(css|scss|sass|less|styl)(\?|$)/.test(id) && (size.get(id) ?? 0) > 0) return true;
+  return false;
+}
+
 async function lazyScripts(bundle, dir, rolldown, crypto, shared, define) {
   const chunks = Object.values(bundle).filter((c) => c.type == 'chunk');
   const by = new Map(chunks.map((c) => [c.fileName, c]));
@@ -279,19 +300,37 @@ async function lazyScripts(bundle, dir, rolldown, crypto, shared, define) {
     }
     return out;
   };
-  // (dropped until stable: an import that is none of these; a page chunk that is no page's entry; two pages' chunks)
+  // whether every page's script that holds chunk `p` holds chunk `i` too (`p` a page's own chunk, or one pages share)
+  const closures = new Map(chunks.filter((c) => c.isEntry).map((c) => [c.fileName, closure(c.fileName)]));
+  const holdsToo = (p, i) => { let any = false; for (const h of closures.values()) if (h.has(p)) { any = true; if (!h.has(i)) return false; } return any; };
+  // a chunk only lazy chunks import, which no page's script holds (what two of them share, Vite splits out): a lazy
+  // script too, loaded before the ones that import it (their `deps`)
+  const held = new Set(chunks.filter((c) => c.isEntry).flatMap((c) => [...closure(c.fileName)]));
+  const dynamic = (f) => chunks.some((p) => p.dynamicImports.includes(f));
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const c of chunks) {
+      const f = c.fileName, imp = importers(f);
+      if (cand.has(f) || c.isEntry || isShared(f) || swapRun(c) || held.has(f) || !imp.length || !imp.every((p) => cand.has(p.fileName))) continue;
+      cand.add(f);
+      changed = true;
+    }
+  }
+  // (dropped until stable: an import that is none of these; a page chunk that is no page's entry; two pages' chunks; a
+  // chunk only lazy chunks import, once one of them is dropped: that one's page holds it)
   for (let changed = true; changed;) {
     changed = false;
     for (const f of cand) {
+      if (!dynamic(f) && !importers(f).every((p) => cand.has(p.fileName))) { cand.delete(f); changed = true; continue; }
       const c = by.get(f), pages = new Set();
       let ok = true;
       for (const i of c.imports) {
         if (isShared(i) || cand.has(i)) continue;
         if (by.get(i)?.isEntry) pages.add(i);
-        else if (!(importers(f).every((p) => cand.has(p.fileName) || closure(p.fileName).has(i)) && names(c, i))) ok = false;
+        else if (!(importers(f).every((p) => cand.has(p.fileName) || holdsToo(p.fileName, i)) && names(c, i))) ok = false;
       }
       for (const i of c.imports) if (cand.has(i) && pageOf.get(i)) pages.add(pageOf.get(i));
-      if (!ok || pages.size > 1) { cand.delete(f); changed = true; continue; }
+      if (!ok || pages.size > 1) { if (process.env.LEAN_DEBUG) console.log('lazy dropped', f, ok ? 'pages ' + [...pages] : 'an import'); cand.delete(f); changed = true; continue; }
       if (pages.size) pageOf.set(f, [...pages][0]);
     }
   }
