@@ -295,6 +295,61 @@ Open at the end of gate 1:
 - **Dev warnings** (34 tests): lean has no dev module. Gate 2 ports them before the interpreter goes. The write
   check (warning 36, a change no mark reaches) needs a new mechanism there, since nothing is tracked at run time.
 
+## 8c. Gate 2: Caley (2026-12-12)
+
+Caley (`tiavision/caley`: calendar, mail, tasks, contacts, search, settings; server events, typing, nested lists,
+versions, dialogs) built with the lean back end and its own options (`swap: true`, `embed: true`, `compileHints`),
+checked against the same app built by sinter as it ships, with `bench/direct`'s Caley tools (bench/lean/README.md has
+the commands). Every one of its 16 pages compiles with nothing unsupported.
+
+First-load JS, KB gzip (mail and mail view include OpenPGP's 128.8, loaded statically by both):
+
+| page | shipped | lean |
+| --- | ---: | ---: |
+| calendar | 94.0 | 59.8 |
+| contacts | 62.0 | 35.5 |
+| tasks | 81.7 | 45.5 |
+| search | 75.2 | 46.5 |
+| settings | 80.7 | 49.2 |
+| mail | 272.1 | 181.2 |
+| mail view | 236.2 | 152.0 |
+
+Checks, lean against shipped, both from fresh demo data (`gates.sh`), all the same: the visible text of the seven
+pages; every dialog opened after a load and after a swap (its text, elements and fields) with no errors; swaps and
+Back; history after an action's `then` writes the URL; search typing and its history; server events across tabs;
+a backend restart (the same requests in the same order); nodes removed during load (within one).
+
+Load at 4× CPU slowdown (`mount.mjs`, 9 interleaved cold loads each, medians; settled is the last DOM change):
+
+| page | shipped: script, settled, LCP (ms) | lean |
+| --- | --- | --- |
+| calendar | 112, 421, 460 | 109, 325, 384 |
+| mail | 745, 605, 732 | 712, 483, 608 |
+| contacts | 74, 308, 260 | 69, 193, 260 |
+
+What it took:
+
+- **Exports.** An app's own modules import `@tiaforge-ui/sinter`, which a lean build resolves to the lean runtime; it
+  lacked `onUnauthorized` and others. It now has every value the package exports (`test/lean-exports.test.ts`).
+- **Values the build worked out** (`$d(n)`: a state's `noSelection()`) are written at the end of the body. The lean
+  page makes its root states before the body is parsed, so they were undefined; the plugin moves the ones the page
+  reads into the head, before its script.
+- **Islands' server events**: `instance(document).on(name, fn)` (Caley's mail notifier).
+- **A dictionary file dropped.** The plugin re-bundles the build's chunks into classic scripts; under a
+  `package.json` with `sideEffects: false` (sinter's own, for a build inside this repository) a module that runs for
+  its effect alone, the page's message dictionary, was tree-shaken. The re-bundles now keep every module's effects.
+- **Compile hints** (`compileHints`, Chrome's `//# allFunctionsCalledOnLoad`) carry over to the classic scripts:
+  without them the runtime and page were compiled lazily, at a cost of 25–90 ms of script per load.
+- **`async` page scripts for an app.** With the scripts holding the parser (`head: 'block'`), mail, whose script
+  includes OpenPGP, settled 130 ms later than shipped; `async` settles 120 ms sooner. The Caley config uses
+  `async`; `block` stays the choice for pages whose first paint is their content (RealWorld).
+- **Loading states.** With `block`, lean renders while the page parses, so a list's placeholders paint before its
+  data arrives (contacts: 34 placeholder nodes replaced at about 70 ms); shipped mounts after parsing and, on a fast
+  local server, has the data by then. With `async` the two match.
+
+Left for gate 2: port the dev warnings (34 tests, §8b), then delete the interpreter, `early.ts`, the early analysis
+and `core-parts`, and update the docs.
+
 ## 9. How this was measured
 
 - Builds: `examples/realworld` as shipped; the same with `bench/direct`'s plugin (`WITH_DIRECT=1` copies);
