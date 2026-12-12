@@ -632,6 +632,54 @@ the callback's time, which reads a frame early where the text arrives in a task 
 Caley's gates (dialogs, swaps, typing, sse, reconnect) gave the same pages and no errors. The text diffs were the
 demo data's (unread and task counts that change between runs).
 
+## 8k. Mail's remaining levers, and the stream's reload (2026-12-12)
+
+What is left of mail's first render after §8j, measured as there (HTTP/2, 4× CPU, 150 ms, 1.6 Mbps; 9 runs,
+medians, text timed after the frame's paint). One load, ms from navigation start:
+
+| ms | |
+| --- | --- |
+| 1,139 | the page's script has arrived; it runs 183 ms (trace), with 57 ms of rendering |
+| 1,203 | its first requests leave (mailboxes for each account, messages) |
+| 1,229 | `tags` and `tree`, the sinter-mail package's first dependencies (the reader's root has `data-sn-import`) |
+| ~1,370 | the data is back; `tags` and `tree` at ~1,417 |
+| ~1,580 | 98% of the text |
+
+- **The reader out of the page's script: dropped.** It shows only when a message is open (an `if` on the message
+  and its body). A copy with the reader reduced to its root (its `data-sn-import` kept) took mail's script from 70.4 to
+  60.6 KB gzip, and the text only 35 ms sooner (1,595 to 1,560; the same build varies by about 30 ms between runs): the
+  text waits for the data, not the script. A real split would cost a deep link (`/mail/?uid=…`) a fetch, or need an
+  attribute.
+- **Data to text: mostly the app's CSS.** About 35 ms of sinter's rendering, then about 130 ms of style, layout and
+  paint, most of it recalculating the style of 800 elements against Caley's UI library (95 KB, 38 `:has()`, 583
+  `:where()`): 227 elements take 51 ms before the page's script has arrived. Whether the three responses render in one frame or two
+  is timing; in two, the first frame adds no text.
+- **The lazy scripts: no.** `tags` and `tree` do not hold the text back (the package they come before arrives at
+  ~2,460). Preloading them from the head made the page's script arrive 32 ms later and the text 28 ms later.
+- **The collator: fixed** (`order`). Mail's three cached resources ordered by a number made an `Intl.Collator` before
+  sorting, the document's first Intl object: 22 ms of locale data (4× CPU) before the page's requests left. It is now
+  made once two strings are compared. The requests leave 46–50 ms after the script arrives instead of 64; the text
+  12 ms sooner (1,597 to 1,585), calendar 14 (1,273 to 1,259).
+
+**The stream's reload.** At its first opening a stream loads again what it feeds and had loaded before (the events sent
+meanwhile were missed). On mail that is nine requests, because rt-sse loads after the first render and the stream
+opens at ~1,850 ms, after all the data. The prototype (bench/lean/experiments/early-stream.patch) opened the
+`EventSource` from the page's script, before `resources()`, kept its events until rt-sse took it over, and reloaded
+only what had loaded before the connection opened. It works where the data is slower than the stream's response (its
+test: data after 300 ms, no reload, early events applied in order). On Caley it changed nothing:
+
+- Chromium sends an `EventSource`'s request when the current task ends: the page's script is one long task, so the
+  stream's request left at 1,358 ms, after the data's at 1,183, and its response (a session check) took 250 ms.
+  The data arrives first, so it is reloaded all the same, at 1,559 instead of 1,792.
+- Reloading by the order the page asked for things instead is not safe: the network does not keep that order.
+- Mail's text was 25 ms later with it (1,598 against 1,573; calendar the same). Not kept.
+
+What the reload costs: Caley's API sends `ETag` with `Cache-Control: private, no-cache`, so with a trusted certificate
+the browser asks again conditionally and unchanged data comes back as 304s without bodies. (The local h2 proxy's
+certificate is self-signed, and Chromium keeps no HTTP cache for such a site: measured here, the nine responses came
+again in full, about 5 KB.) Avoiding the requests themselves needs the server: an event id the responses reflect and
+the stream can resume from (`Last-Event-ID`, or a query parameter on the first connection).
+
 ## 9. How this was measured
 
 - Builds: `examples/realworld` as shipped; the same with `bench/direct`'s plugin (`WITH_DIRECT=1` copies);
