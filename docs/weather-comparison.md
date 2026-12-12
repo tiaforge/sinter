@@ -18,19 +18,33 @@ sinter's early script on, the app scored 99 ([below](#where-sinters-time-goes)).
 
 ## Again, with the current back end (2026-12-12)
 
-The same repository scripts at the same commit (e58f6f6), `main.py lighthouse -e 5` (the runner's averages of 5
-Lighthouse runs, simulated throttling), sinter at 3f8d379, beside Solid and VanJS rebuilt and measured again:
+The same repository scripts at the same commit (e58f6f6), after its `generate_mocks.py` and `sync_assets.py` (without
+them the other apps' mock data is a 404 and they measure their error screen), `main.py lighthouse -e 5` (the runner's
+averages of 5 Lighthouse runs, simulated throttling), sinter at 3f8d379, beside Solid and VanJS rebuilt and measured
+again:
 
 | framework | perf | a11y / best pr. / SEO | FCP (ms) | LCP (ms) | JS gzip (kB) |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| **sinter** (runtime 8.9 + page 3.2) | 100 | 100 / 100 / 100 | **1174** (1055–1206) | 1507 (1505–1509) | 12.1 |
-| Solid | 100 | 100 / 100 / 90 | 1362 (1353–1384) | 1542 (1533–1556) | 9.3 |
-| VanJS | 100 | 100 / 96 / 90 | 1206 (1204–1208) | **1384** (1378–1391) | 5.8 |
+| **sinter** (runtime 8.9 + page 3.2) | 100 | 100 / 100 / 100 | **1205** (1204–1206) | 1508 (1507–1509) | 12.1 |
+| Solid | 100 | 100 / 100 / 90 | 1357 (1353–1362) | 1545 (1536–1562) | 9.3 |
+| VanJS | 100 | 100 / 96 / 90 | 1220 (1205–1248) | **1424** (1385–1539) | 5.8 |
 
-sinter paints first (190 ms before Solid) and its largest paint is 35 ms before Solid's, 120 ms after VanJS's. Its JS
-is 2.8 kB more than Solid's (each app also has the shared stylesheet, 3.9 kB, which sinter bundles). Against the
-previous back end the first paint is 40 ms sooner and the largest the same: the largest paint waits for the
-forecast, which waits for the page's script. The tables below are the previous back end's.
+In a real browser it is the other way round. The same builds and server, Chromium with DevTools throttling (4× CPU,
+150 ms, 1.6 Mbit/s), 5 loads each, medians (FCP / LCP, ms):
+
+| | HTTP/1.1 (`serve.py`) | HTTP/2 (a TLS proxy in front of it) |
+| --- | --- | --- |
+| **sinter** | 688 / **908** | 680–688 / **912** |
+| one script (runtime and page together) | 672 / 940 | 668–672 / 932–936 |
+| VanJS | 628 / 1068 | 640 / 1088 |
+| Solid | – | 684 / 1200 |
+
+Lighthouse does not load the page throttled: it loads it at full speed and simulates the throttled load from the
+requests it saw. That model charges sinter's second parser-blocking script about 150 ms: with the runtime and the page
+in one script (the build's `shared: false`) the same app scores FCP 1054, LCP 1355 (3 runs), ahead of VanJS, while in
+the browser that script is 20–30 ms slower, since the runtime no longer runs while the page's script downloads. A tiny
+extra blocking script in front of the one script puts the 150 ms back on Lighthouse's FCP. The tables below are the
+previous back end's.
 
 ## The numbers
 
