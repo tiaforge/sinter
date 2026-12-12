@@ -3,4 +3,4 @@
 import base from '../../../examples/weather/vite.config.js';
 import lean from '../plugin.mjs';
 
-export default { ...base, plugins: [...[base.plugins].flat(), lean({ head: process.env.LEAN_HEAD || 'async', viewTransitions: false, classic: process.env.LEAN_ESM ? false : undefined })] };
+export default { ...base, plugins: [...[base.plugins].flat(), lean({ head: process.env.LEAN_HEAD || 'async', viewTransitions: false, shared: process.env.LEAN_SHARED === '0' ? false : undefined, classic: process.env.LEAN_ESM ? false : undefined })] };
