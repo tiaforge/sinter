@@ -703,7 +703,7 @@ medians; text timed after the frame's paint (§8j). FCP / text in the first pain
 (A first run of main against `block`: home 796 / 936 against 832 / 977, login 732 / 728 against 776 / 778, article
 764 / 1,048 against 912 / 1,123.) First-load JS, gzip: RealWorld home 36.5 to 23.0 KB, login 30.1 to 21.3.
 
-Caley is ahead on every page, its text 160–600 ms sooner. RealWorld is behind, its text 20–70 ms later in either
+Caley is ahead on every page, its text 145–600 ms sooner. RealWorld is behind, its text 20–70 ms later in either
 mode, and with `block` its first paint 40–160 ms later. The article shows why: on main, what blocks the first paint
 is the early script (`sinter-head` 3.5 KB, `article-head` 1.1 KB), which sends the article's request at 528 ms; its
 28 KB bundle loads beside it. On the branch the shared runtime (17.8 KB) and the article's script (30 KB) block, and
