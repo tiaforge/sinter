@@ -80,6 +80,13 @@ There is one renderer: what the first frame shows is what the page keeps, with n
 What only interactions need (running actions, same-page links, server-event streams) is loaded as scripts of their
 own once the page has rendered; a trigger before then waits for it.
 
+What only a closed `<dialog>` renders is not in the page's script either: the bindings inside each `<dialog>` without
+`open`, and the templates, components and helper modules only they use, are the page's later script, fetched after
+the window's `load` event. Until a dialog opens, the build's markup is all it needs. One opened before the later
+script is there renders when it arrives. If the fetch fails, `sn-error` reports it once, and the dialog asks again the
+next time it opens. Nothing to configure: a page with dialogs for compose, settings or an account form gets a smaller
+script (Caley's mail page: 79 → 70 KB gzip, its text 70 ms sooner on a throttled phone).
+
 The first `Intl` formatter a document builds costs the browser about 10 ms, and about 40 ms on a phone (its locale
 data, measured in Chromium; the ones after it a fraction of a millisecond). So a date in a date style alone (`date(v)`,
 `date(v, 'long')`), on a page in one language, is not formatted with `Intl`: the build writes the style's patterns

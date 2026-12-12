@@ -1436,14 +1436,53 @@ function closes(e, el) {
   return d?.localName == 'dialog' && d.hasAttribute('open') ? d : null;
 }
 
-/** the bindings `fn` creates for `el`, made now, or (`el` in a closed dialog) when that dialog first opens */
+/**
+ * The page's later module (generate.ts: the bindings of the roots in its closed dialogs, and the templates only they
+ * render): `load` gives it. Fetched once the page has loaded (the window's `load` event), so it takes nothing from
+ * the first render; sooner where such a dialog opens first.
+ */
+let LATER = null;
+export function lateMod(load) {
+  const g = GEN, at = { load, p: null, r: null, told: null };
+  LATER = at;
+  const go = () => g == GEN && lateGet(at).catch(() => {});
+  if (document.readyState == 'complete') sys.setTimeout(go, 0, 'task');
+  else listen(window, 'load', go, { once: true });
+}
+/** the later module, loading (again, after a failure) or loaded: its templates are the page's from then on */
+const lateGet = (at) => (at.p ??= Promise.resolve(at.load()).then((m) => {
+  if (LATER != at) return;
+  for (const id of Object.keys(m.t)) TS[id] = m.t[id];
+  at.r = m.r;
+}, (e) => { at.p = null; throw e; }));
+
+/**
+ * the bindings `bs` creates for `el`, made now, or (`el` in a closed dialog) when that dialog first opens; a number:
+ * the later module's roots `bs`, once it is there (the dialog's markup is the server's meanwhile)
+ */
 export function dlg(el, S, bs) {
-  const parent = owner, fn = () => bind(el, S, bs, 0);
+  const parent = owner, at = LATER, g = GEN;
   const d = (el.nodeType == 1 ? el : el.parentElement)?.closest('dialog');
+  const wait = () => {
+    let w = waiting.get(d);
+    if (!w) waiting.set(d, (w = []));
+    w.push(() => scope(fn, parent));
+  };
+  const fn = () => {
+    if (typeof bs != 'number') return bind(el, S, bs, 0);
+    if (at.r) return bind(el, S, at.r[bs], 0);
+    // (not there: it loads now; one that fails is reported, once for all the roots waiting for it, and asked for
+    // again at the dialog's next opening)
+    const p = lateGet(at);
+    p.then(() => g == GEN && at.r && scope(() => bind(el, S, at.r[bs], 0), parent), (e) => {
+      if (g != GEN) return;
+      if (at.told != p) unhandled(callError(e), el);
+      at.told = p;
+      if (d) wait();
+    });
+  };
   if (!d || isOpen(d)) return fn();
-  let w = waiting.get(d);
-  if (!w) waiting.set(d, (w = []));
-  w.push(() => scope(fn, parent));
+  wait();
 }
 
 // ---- later: code a page needs only for interactions (rt-act.js, and what the generator defers) loads once the page

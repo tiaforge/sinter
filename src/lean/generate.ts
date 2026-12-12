@@ -14,8 +14,10 @@ export interface Paths { rt: string; opt: (file: string) => string }
 
 /** a page module's parts, read from its code (`ast`: the bundler's parse of it) */
 export function parts(code, ast) {
-  const imports = [], runtimeNames = new Set(), other = [], dropped = [], features = [], declared = [];
+  const imports = [], runtimeNames = new Set(), other = [], dropped = [], features = [], declared = [], movable = [];
   let ir, fns, kept = '[]', swap = null;
+  // (a value made without running anything: a function, a literal, a template without expressions)
+  const pure = (e) => !!e && (e.type == 'ArrowFunctionExpression' || e.type == 'FunctionExpression' || e.type == 'Literal' || (e.type == 'TemplateLiteral' && !e.expressions.length));
   for (const st of ast.body) {
     const src = code.slice(st.start, st.end);
     if (st.type == 'ImportDeclaration') {
@@ -45,6 +47,10 @@ export function parts(code, ast) {
       // the core's start: replaced (the names the page keeps across swaps, `data-sn-permanent`, are read from it)
       const k = /kept: (\[[^\]]*\])/.exec(src);
       if (k) kept = k[1];
+    } else if (st.type == 'VariableDeclaration' && st.kind == 'const' && st.declarations.every((d) => d.id.type == 'Identifier' && pure(d.init))) {
+      // a constant of functions or plain values (the page's messages, `m$...`): one statement each, which the later
+      // module takes where only it uses the name (generatePage)
+      for (const d of st.declarations) { other.push(`const ${code.slice(d.start, d.end)};`); movable[other.length - 1] = d.id.name; declared.push(d.id.name); }
     } else {
       other.push(src);
       // the names it declares at the top: the page's later module imports those it uses
@@ -54,7 +60,7 @@ export function parts(code, ast) {
       else if ((st.type == 'FunctionDeclaration' || st.type == 'ClassDeclaration') && st.id) declared.push(st.id.name);
     }
   }
-  return { imports, runtimeNames, other, ir, fns, dropped, features, kept, declared, swap };
+  return { imports, runtimeNames, other, ir, fns, dropped, features, kept, declared, swap, movable };
 }
 
 /**
@@ -296,7 +302,8 @@ export function generatePage(p, lz, paths) {
   }
 
   // the later module: the bindings of the roots in closed dialogs, and the templates only those reach. The page loads
-  // it at the user's first sign (or when such a dialog opens), so a page that is only looked at never does
+  // it once it has loaded (its `load` event), or when such a dialog opens first: none of it is in the first render's
+  // script (Caley mail: its page script 79 -> 70 KB gzip, its text 70 ms sooner over HTTP/2, lean-direct.md §8j)
   const reach = (bs, seen) => {
     for (const b of bs) for (const x of b.k == 'on' ? [] : [b.x, b.z]) if (x != null && !seen.has(x)) { seen.add(x); for (const nd of ir.templates[x].nodes) reach(nd.b, seen); }
     return seen;
@@ -384,6 +391,8 @@ export function generatePage(p, lz, paths) {
     needs.push([...reach(nd.b, new Set())].filter((x) => !ir.templates[x].a && !ir.templates[x].tx));
   });
   if (rootNodes.length) lines.push(`${R('roots')}($, [\n    ${rootNodes.join(',\n    ')},\n  ]${needs.some((n) => n.length) ? ', ' + J(needs) : ''});`);
+  // (before the roots bind: their dialogs' bindings wait for it; `\u0003`, what the page hands it, filled in below)
+  if (split) lines.splice(lines.length - (rootNodes.length ? 1 : 0), 0, `${R('lateMod')}(() => import(${J(lz.key)}).then((m) => m.late(\u0003)));`);
   // streams
   for (const sy of ir.syncs ?? []) {
     const evs = sy.events.map((e) => `{ ${[`name: ${J(e.name)}`, e.resource ? `resource: ${J(e.resource)}, op: ${J(e.op)}` : '', ...['value', 'when', 'then'].filter((k) => e[k] != null).map((k) => `${k}: ${k == 'then' ? H(e[k], e) : F(e[k])}`), e.w?.length ? `w: ${J(e.w)}` : ''].filter(Boolean).join(', ')} }`);
@@ -441,29 +450,64 @@ export function generatePage(p, lz, paths) {
   const fnSrc = named(uses, () => true);
   let later = null;
   const shared = [];
+  // the page module's statements: those the later module takes (`moved`) are not the page's; its imports, those it reads
+  const moved = new Set();
+  let pageImports = imports;
   if (split) {
     const code = fill(lateBody, usesL), fnL = named(usesL, (i) => !uses.has(i));
-    const all = fnL.join('\n') + code;
+    // a constant only the later module reads (its closed dialogs' messages): its, not handed over, until none is left
+    // (counted by name: a name the page has anywhere else, even as a property, stays the page's)
+    const counts = (t) => { const c = new Map(); for (const m of t.matchAll(/[\w$]+/g)) c.set(m[0], (c.get(m[0]) ?? 0) + 1); return c; };
+    const movable = p.movable ?? [], pageBody = fill(body, uses) + fnSrc.join('\n');
+    for (let changed = true; changed;) {
+      changed = false;
+      const kept = other.filter((_, i) => !moved.has(i)), inPage = counts(pageBody + kept.join('\n'));
+      const inLate = counts(fnL.join('\n') + code + [...moved].map((i) => other[i]).join('\n'));
+      movable.forEach((n, i) => {
+        if (n == null || moved.has(i) || !inLate.get(n)) return;
+        if ((inPage.get(n) ?? 0) - (counts(other[i]).get(n) ?? 0) > 0) return;
+        moved.add(i);
+        changed = true;
+      });
+    }
+    const own = [...moved].sort((a, b) => a - b).map((i) => other[i]);
+    // the page's imports: of the names they bring, those the page reads (the bundle keeps a module it imports, for its
+    // effects: one only the closed dialogs use is the later module's). An import for its effects alone stays
+    const inPage = counts(pageBody + other.filter((_, i) => !moved.has(i)).join('\n'));
+    pageImports = imports.map((src) => {
+      let st;
+      try { st = acorn.parse(src, { ecmaVersion: 'latest', sourceType: 'module' }).body[0]; } catch { return src; }
+      if (st?.type != 'ImportDeclaration' || !st.specifiers.length) return src;
+      const keep = st.specifiers.filter((sp) => inPage.get(sp.local.name));
+      if (keep.length == st.specifiers.length) return src;
+      if (!keep.length) return null;
+      const def = keep.find((sp) => sp.type == 'ImportDefaultSpecifier'), ns = keep.find((sp) => sp.type == 'ImportNamespaceSpecifier'), named = keep.filter((sp) => sp.type == 'ImportSpecifier');
+      const parts = [...(def ? [def.local.name] : []), ...(ns ? ['* as ' + ns.local.name] : []), ...(named.length ? [`{ ${named.map((sp) => src.slice(sp.start, sp.end)).join(', ')} }`] : [])];
+      // (a namespace import beside named ones: two statements)
+      return ns && named.length ? `import ${parts.slice(0, -1).join(', ')} from ${src.slice(st.source.start, st.source.end)};\nimport ${parts.at(-1)} from ${src.slice(st.source.start, st.source.end)};` : `import ${parts.join(', ')} from ${src.slice(st.source.start, st.source.end)};`;
+    }).filter((x) => x != null);
+    const all = fnL.join('\n') + code + own.join('\n'), mine = new Set([...moved].map((i) => movable[i]));
     // of the page module, handed over by it (an import of it from here would make the page's entry a shared chunk):
     // the expression functions both use, and the names it declares that this one reads
     shared.push(...[...usesL.keys()].filter((i) => uses.has(i)).sort((a, b) => a - b).map((i) => 'f' + i));
-    for (const n of new Set(declared)) if (new RegExp('(?<![\\w$])' + n.replace(/\$/g, '\\$') + '(?![\\w$])').test(all)) shared.push(n);
+    for (const n of new Set(declared)) if (!mine.has(n) && new RegExp('(?<![\\w$])' + n.replace(/\$/g, '\\$') + '(?![\\w$])').test(all)) shared.push(n);
     later = [
       // the page's imports (not those for their effects alone): the bundler drops what this module does not use
       ...imports.filter((s) => !/^import\s*["']/.test(s)),
       // (with what the expression functions call of the runtime: `$k`, `$hv`)
       `import { ${[...new Set([...[...rtL].sort(), ...runtimeImports])].join(', ')} } from ${J(RT)};`,
       ...[...optL].filter(([, n]) => n.size).map(([f, n]) => `import { ${[...n].join(', ')} } from ${J(OPT(f))};`),
-      `export default (${shared.join(', ')}) => {`,
+      `export const late = (${shared.join(', ')}) => {`,
+      ...own,
       ...fnL,
       `return {\n${code}\n};\n};`,
     ].join('\n') + '\n';
   }
   const out = [
-    ...imports,
+    ...pageImports,
     `import { ${[...new Set([...names, ...runtimeImports])].join(', ')} } from ${J(RT)};`,
     ...[...opt].map(([f, n]) => (n.size ? `import { ${[...n].join(', ')} } from ${J(OPT(f))};` : `import ${J(OPT(f))};`)),
-    ...other,
+    ...other.filter((_, i) => !moved.has(i)),
     ...fnSrc,
     fill(body, uses).replace('\u0003', shared.join(', ')),
 

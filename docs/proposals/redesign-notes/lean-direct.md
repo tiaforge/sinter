@@ -578,6 +578,60 @@ medians, the same conditions). The two mailboxes requests are one per account (`
 duplicate. The second wave is sinter's: when the stream opens, what it feeds and had loaded before loads again (it may
 have missed events meanwhile, rt-sse.ts), after the first render.
 
+## 8j. Closed dialogs after the page (2026-12-12)
+
+§8i's lever, done without app changes: what only a page's closed `<dialog>`s render (the bindings of the roots in
+them, and the templates only those reach) is the page's later module, a classic script of its own. The generator
+had it (`later`, off since the port to classic scripts lost its loader). Now:
+
+- The page's script calls `lateMod(load)` before its roots bind. The runtime fetches the later script at the window's
+  `load` event. A root in a closed dialog is `[dlg, n]`: the later module's root `n`, bound when the dialog opens. A
+  dialog that opens first fetches it at once and binds when it arrives (its markup is the build's meanwhile). A failed
+  fetch is reported once (`sn-error`) and asked for again at the dialog's next opening.
+- The later module's templates replace the page's placeholders (`0` in `TS`). Lists and ifs keep the same array.
+- Constants only the later module reads (arrows, functions, literals) move into it, and the page's imports are
+  trimmed to what it still reads, so a component or helper only a dialog uses leaves the page's script.
+- lazyScripts: a later script may import a chunk the pages share that its own page's script does not hold. Before,
+  such a lazy script was refused and its code stayed in the page. Now that page's build of it includes the chunk (a
+  copy). A per-page lazy dependency reached only through a dynamic import is built too.
+  (test/vite/dialog-later.test.ts)
+
+Fetching on the visitor's first sign (a pointer, a key) or 4 s after `load` measured the same as at `load`, so it
+loads at `load`.
+
+Page scripts, gzip bytes (Caley):
+
+| page | before | after | later script |
+| --- | ---: | ---: | ---: |
+| mail | 79,188 | 70,379 | 10,735 |
+| mail/view | 50,153 | 43,915 | |
+| calendar | 37,816 | 33,494 | |
+| settings | 26,969 | 24,224 | |
+| search | 24,301 | 20,834 | |
+| tasks | 23,303 | 22,489 | |
+| contacts | 13,507 | 12,315 | |
+
+The stub copy's upper bound (§8i) was 61.0 KB for mail. The rest is what the page shares with its later module
+(functions, constants, chunks), which stays in the page.
+
+First render over HTTP/2 as in §8f. 98% of the text, ms, 9 runs, medians, timed after the frame's paint:
+
+| page | before | after |
+| --- | ---: | ---: |
+| mail | 1,654 | 1,582 |
+| calendar | 1,281 | 1,251 |
+| contacts | 937 | 925 |
+| settings | 993 / 987 | 984 / 985 |
+
+Settings' first measurement said +45 ms. It sampled the text in `requestAnimationFrame`, which runs before that
+frame's layout and paint. In one build the text was in the DOM at that callback, in the other only a task later; both
+painted in the same frame. The page script arrived 15 ms sooner, and a trace showed the same paints. Timing each
+frame after its paint (a message posted from the callback) showed no difference. Earlier tables in this note use
+the callback's time, which reads a frame early where the text arrives in a task of its own.
+
+Caley's gates (dialogs, swaps, typing, sse, reconnect) gave the same pages and no errors. The text diffs were the
+demo data's (unread and task counts that change between runs).
+
 ## 9. How this was measured
 
 - Builds: `examples/realworld` as shipped; the same with `bench/direct`'s plugin (`WITH_DIRECT=1` copies);

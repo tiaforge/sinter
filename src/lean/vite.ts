@@ -33,7 +33,7 @@ const HINT = '//# allFunctionsCalledOnLoad\n';
 const PRELOAD = '\0vite/preload-helper.js';
 
 export default function lean(options = {}) {
-  options = { later: false, ...options };
+  options = { later: true, ...options };
   const sharedMode = () => options.shared ?? 'core';
   /** each page's later module: its code, by id */
   const later = new Map();
@@ -304,9 +304,6 @@ async function lazyScripts(bundle, dir, rolldown, crypto, shared, define) {
     }
     return out;
   };
-  // whether every page's script that holds chunk `p` holds chunk `i` too (`p` a page's own chunk, or one pages share)
-  const closures = new Map(chunks.filter((c) => c.isEntry).map((c) => [c.fileName, closure(c.fileName)]));
-  const holdsToo = (p, i) => { let any = false; for (const h of closures.values()) if (h.has(p)) { any = true; if (!h.has(i)) return false; } return any; };
   // a chunk only lazy chunks import, which no page's script holds (what two of them share, Vite splits out): a lazy
   // script too, loaded before the ones that import it (their `deps`)
   const held = new Set(chunks.filter((c) => c.isEntry).flatMap((c) => [...closure(c.fileName)]));
@@ -331,7 +328,8 @@ async function lazyScripts(bundle, dir, rolldown, crypto, shared, define) {
       for (const i of c.imports) {
         if (isShared(i) || cand.has(i)) continue;
         if (by.get(i)?.isEntry) pages.add(i);
-        else if (!(importers(f).every((p) => cand.has(p.fileName) || holdsToo(p.fileName, i)) && names(c, i))) ok = false;
+        // (a chunk pages share that a page's script does not hold: that page's build of this one includes it, below)
+        else if (!names(c, i)) ok = false;
       }
       for (const i of c.imports) if (cand.has(i) && pageOf.get(i)) pages.add(pageOf.get(i));
       if (!ok || pages.size > 1) { if (process.env.LEAN_DEBUG) console.log('lazy dropped', f, ok ? 'pages ' + [...pages] : 'an import'); cand.delete(f); changed = true; continue; }
@@ -363,7 +361,11 @@ async function lazyScripts(bundle, dir, rolldown, crypto, shared, define) {
   /** builds lazy chunk `f` as a classic script; `pg`: for that page (its define, its builds of the others); the names it reads of each shared chunk */
   const build = async (f, map, def, pg) => {
     const c = by.get(f), page = pageOf.get(f), deps = c.imports.filter((i) => cand.has(i));
-    const common = (r) => isCommon(path.relative(dir, r));
+    // a chunk the pages share, which this page's script holds: read from the global it puts it on; one it does not
+    // hold is part of this build (a page whose closed dialogs alone use a module of another page's: its later module).
+    // (Two lazy scripts of one page that both include it have a copy each)
+    const holds = pg ? closure(path.relative(dir, pg)) : null;
+    const common = (r) => { const rel = path.relative(dir, r); return isCommon(rel) && (!holds || holds.has(rel)); };
     const ext = (id) => { const r = path.resolve(id); return (shared && r == shared) || (page && r == path.join(dir, page)) || deps.some((d) => r == path.join(dir, d)) || common(r); };
     const g = (id) => { const r = path.resolve(id), rel = path.relative(dir, r); return shared && r == shared ? '__snrt' : page && r == path.join(dir, page) ? pageGlob(page) : common(r) ? commonGlob(rel) : glob(rel, perPage.has(rel) ? pg : ''); };
     const b = await rolldown({ input: path.join(dir, f), logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define: def }, plugins: [lazyPlugin(map)], external: ext });
@@ -393,7 +395,11 @@ async function lazyScripts(bundle, dir, rolldown, crypto, shared, define) {
   const forPage = async (entry, def) => {
     if (!perPage.size) return { plugins: [plugin], map: out };
     const has = closure(path.relative(dir, entry)), map = new Map(out), reads = new Map();
-    for (const f of order) if (perPage.has(f) && importers(f).some((p) => has.has(p.fileName))) {
+    // the lazy chunks this page can load: what its chunks import dynamically, and what those load in turn
+    const reach = new Set();
+    const add = (f) => { for (const i of [...by.get(f).imports, ...by.get(f).dynamicImports]) if (cand.has(i) && !reach.has(i)) { reach.add(i); add(i); } };
+    for (const f of has) add(f);
+    for (const f of order) if (perPage.has(f) && reach.has(f)) {
       for (const [c, ns] of await build(f, map, def, entry)) { if (!reads.has(c)) reads.set(c, new Set()); for (const n of ns) reads.get(c).add(n); }
     }
     const lines = [];
