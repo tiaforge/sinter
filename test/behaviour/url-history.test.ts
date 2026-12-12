@@ -206,12 +206,6 @@ test('a component model on $url pushes, even when its change is not from a user 
   expect(root.querySelector('b')!.textContent).toBe('a');
 });
 
-test('first paint: a model on $url is filled before the page module', async () => {
-  let early = '';
-  await render('<input type="search" data-sn-model="$url.q">', { url: 'http://localhost/?q=hi', firstPaint: { afterEarly: () => { early = document.querySelector('input')!.value; } } });
-  expect(early).toBe('hi');
-});
-
 describe('array parameters', () => {
   test('a <select multiple> or a checkbox group: a list, written as repeated keys, absent as []', async () => {
     const requests = mockRequests({ 'GET /api/a': { items: [] } });

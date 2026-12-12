@@ -3,7 +3,7 @@
 // table with custom cells and a list with custom rows. Tables run on jsdom: happy-dom mis-parses
 // `<tr>` and `<td>` inside a template.
 import { describe, expect, test } from 'vitest';
-import { firstPaint, mockRequests, render } from '../../src/testing/index.js';
+import { mockRequests, render } from '../../src/testing/index.js';
 
 const TABLE = `<template data-sn-props="{ rows: Row[]; columns: string[]; cell: Slot<{ row: Row; column: string }> }">
   <table><tbody>
@@ -82,24 +82,5 @@ describe('a list with custom rows', () => {
       </todo-list>`, { requests, components: { 'todo-list': ITEM } });
     await settle();
     expect([...root.querySelectorAll('li')].map((li) => li.outerHTML)).toEqual(['<li><span class="t">one</span> (open)</li>', '<li class="done"><s><span class="t">two</span></s></li>']);
-  });
-});
-
-describe('first paint', () => {
-  test('the early script renders fills in rows over state, and the takeover changes nothing', async () => {
-    const page = `<div data-sn-state="{ todos: [{ id: 1, title: 'one', done: false }, { id: 2, title: 'two', done: true }] }"><todo-list data-sn-with="{ items: todos }">
-      <li slot="row" data-sn-class="{ done: $slot.item.done }" data-sn-text="$slot.item.title + ($slot.first ? '*' : '')"></li>
-    </todo-list></div>`;
-    const html = (root: ParentNode) => [...root.querySelectorAll('li')].map((li) => `${li.textContent}:${li.className}`);
-    const early = await firstPaint(page, { components: { 'todo-list': LIST } });
-    expect(html(early.root)).toEqual(['one*:', 'two:done']);
-    const { root } = await render(page, { components: { 'todo-list': LIST } });
-    expect(html(root)).toEqual(html(early.root));
-  });
-
-  test('plain slot content at the top of a component\'s unrolled row builds: the row\'s item is on the component\'s scope', async () => {
-    const L = '<template data-sn-props="{ items: string[] }"><ul><template data-sn-for="it in items"><slot name="row"><li data-sn-text="it"></li></slot></template></ul></template>';
-    const early = await firstPaint('<div data-sn-state="{ t: [\'a\', \'b\'] }"><x-l data-sn-with="{ items: t }"><li slot="row">x</li></x-l></div>', { components: { 'x-l': L } });
-    expect([...early.root.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['x', 'x']);
   });
 });

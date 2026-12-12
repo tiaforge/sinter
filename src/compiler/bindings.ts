@@ -5,7 +5,7 @@ import { attr, setAttr, type P5Element } from './dom.js';
 import { devBinding, typeLast, expr, devAt, guarded, checkNames, locOf, newTemplate, recordExpr, checkExpr } from './walk.js';
 import { entryValue, hrefPrefixes, localImages, literalPrefix, mentions } from './expr-queries.js';
 import { analyze, elementPieces, type Scope, type ExprResult, type ExprOptions, type Read, type LoopEntry } from './expr.js';
-import type { NodeDef, Binding, ActionDef, ApplyDef, UrlTemplate, EarlyIR, ResourceDef } from '../ir.js';
+import type { NodeDef, Binding, ActionDef, ApplyDef, UrlTemplate, ResourceDef } from '../ir.js';
 import { hrefCode, fixedRequest, preloads } from './url-code.js';
 import { componentFile } from './component-files.js';
 import { boxSizesCss, type Affine, type Layout } from './layout.js';
@@ -22,7 +22,6 @@ import { usesEl, nestedSchema } from './ir-pieces.js';
 import { SECRET_AUTOCOMPLETE, FORM_CONTROLS, DURATION, duration, type METHODS } from './markup-names.js';
 import { useDepth } from './component-uses.js';
 import { inPageLanguage } from './finish.js';
-import { earlyOrigin } from './early-parts.js';
 
 /**
  * Whether a `<meta>`'s sinter attributes may stay: only `data-sn-attr`, on a meta with a literal
@@ -660,15 +659,6 @@ export function urlTemplate(cx: Compiler, el: P5Element, attrName: string, scope
   return parts;
 }
 
-/** a resource's API's credentials, static headers and token (where it is stored, how it is sent), as the early file sends them; null for the defaults */
-export function settingsOf(cx: Compiler, name: string): NonNullable<EarlyIR['as']>[number] | null {
-  const a = cx.apiOfResource.get(name), t = a?.token;
-  return a && (a.credentials || a.headers || t) ? {
-    ...(a.credentials ? { c: a.credentials } : {}), ...(a.headers ? { h: a.headers } : {}),
-    ...(t ? { t: { s: t.storage === 'local' ? 'l' as const : 's' as const, k: t.key, h: t.header, p: t.scheme ? t.scheme + ' ' : '' } } : {}),
-  } : null;
-}
-
 /**
  * SN531: a body that is already JSON text (\`JSON.stringify(…)\`). sinter encodes the body itself, so the server
  * gets a JSON string, which a JSON body parser reads as a string, not an object: its fields are missing.
@@ -687,7 +677,7 @@ export function encodedBody(cx: Compiler, el: P5Element, attrName: string, ast: 
  */
 export function preloaded(cx: Compiler, r: ResourceDef): boolean {
   const a = cx.apiOfResource.get(r.name);
-  return !loadsLate(cx, r.name) && fixedRequest(r) && !!earlyOrigin(cx, r.src) && !a?.headers && a?.credentials !== 'omit' && (!a?.token || anonymous(cx, r.name));
+  return !loadsLate(cx, r.name) && fixedRequest(r) && !!preloadOrigin(cx, r.src) && !a?.headers && a?.credentials !== 'omit' && (!a?.token || anonymous(cx, r.name));
 }
 
 /** The spec says the answer does not depend on a token: public, or answered with cookies. */
@@ -703,7 +693,7 @@ function anonymous(cx: Compiler, name: string): boolean {
  * middleware runs would only be refused (a 401, a console error) and sent again with what the middleware adds. An API's
  * own \`token\` is sent by the early file too.
  */
-export function loadsLate(cx: Compiler, name: string): boolean {
+function loadsLate(cx: Compiler, name: string): boolean {
   if (cx.apiOfResource.get(name)?.token) return cx.noEarly.has(name);
   return unembedded(cx, name) || (!!cx.opts.changesRequests && !anonymous(cx, name));
 }
@@ -785,4 +775,21 @@ export function apiCheck(cx: Compiler, el: P5Element, attrName: string, method: 
   const missing = m.required.filter((r) => !given.has(r));
   if (missing.length) report(cx, el, attrName, 'SN327', `${label(m.path)} of the API \`${t.api.name}\` needs the query parameter${missing.length > 1 ? 's' : ''} ${missing.map((x) => `\`${x}\``).join(', ')}`, 0);
   return { api: t.api, match: m, shape: t.shape };
+}
+
+/**
+ * whether a resource's literal `src` may be requested before the page module (a preload link): same-origin, or a
+ * listed origin. The head requests it with no check of its origin at runtime: its literal start fixes it (a value is encoded, so
+ * it cannot start another `/` or `\`, nor go on with the host), as URL parsers read it (tabs and newlines dropped)
+ */
+export function preloadOrigin(cx: Compiler, src: ResourceDef['src']): 'same' | 'listed' | null {
+  const head = typeof src[0] === 'string' ? src[0].replace(/[\t\n\r]/g, '') : '';
+  // (`/` alone before a value is not enough: an empty value and a `/` after it would make `//host`)
+  if (src.length === 1 ? /^\/(?![/\\])/.test(head) : /^\/[^/\\]/.test(head)) return 'same';
+  const m = /^https?:\/\/[^/?#\\]+(?=[/?#\\])/i.exec(head);
+  if (!m) return null;
+  const origin = new URL(m[0]).origin;
+  if ((cx.opts.origins ?? []).some((o) => { try { return new URL(o).origin === origin; } catch { return false; } })) return 'listed';
+  cx.unlisted.add(origin);
+  return null;
 }

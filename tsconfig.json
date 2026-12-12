@@ -21,7 +21,6 @@
       "@tiaforge-ui/sinter/messages": ["./src/messages.ts"],
       "@tiaforge-ui/sinter/messages/*": ["./src/messages/*.ts"],
       "@tiaforge-ui/sinter/content": ["./src/content.ts"],
-      "@tiaforge-ui/sinter/runtime": ["./src/runtime-entry.ts"],
       "@tiaforge-ui/sinter/runtime/*": ["./src/*.ts"],
       "@tiaforge-ui/sinter/retry": ["./src/retry.ts"],
       "@tiaforge-ui/sinter/memo": ["./src/memo.ts"],

@@ -585,8 +585,6 @@ function element(cx: Compiler, el: P5Element, ctx: Ctx, index: number, prevIf: {
     const code = `($) => [${local}, { ${props.map((l) => `${JSON.stringify(l.name)}: (${l.code})`).join(', ')} }, ${JSON.stringify(keys)}]`;
     const cmp = devBinding(cx, { k: 'cmp', f: cx.fn(code, { el, attr: null, shift: 0 }), d: [...new Set(props.flatMap((l) => l.deps))].sort(), ...(writes.length ? { w: writes } : {}) });
     node.b.push(cmp);
-    const file = cx.componentFiles.get(use.name)!;
-    if (file.early && !file.earlyDefault) report(cx, use.template, null, 'SN312', `the early renderer of \`<${use.name}>\` (\`${file.early}\`) has no default export`, 0, '`export default function (root: Element, props) { … }`: it fills the component\'s root before the page module loads');
   }
   // `data-sn-ref="name"`: an element of a component's markup, for its script (`this.refs.name`)
   if (has('ref')) ref(cx, el, scope, node);

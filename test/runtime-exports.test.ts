@@ -1,6 +1,7 @@
 // @vitest-environment node
-// Every module a compiled page imports is exported under `@tiaforge-ui/sinter/runtime`: a feature the compiler adds
-// without an export fails an app's build ("not exported"), which the source-aliased tests would not see.
+// Every module a built page imports is exported under `@tiaforge-ui/sinter/runtime/`: a module the build names without
+// an export fails an app's build ("not exported"), which the source-aliased tests would not see. The feature modules
+// the compiler adds by default import are left out of the built page (the lean runtime does them itself).
 import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test } from 'vitest';
@@ -8,13 +9,14 @@ import { expect, test } from 'vitest';
 const repo = resolve(__dirname, '..');
 const pkg = JSON.parse(readFileSync(resolve(repo, 'package.json'), 'utf8')) as { exports: Record<string, string> };
 
-test('each feature the compiler adds, and each module compiled pages import, is a runtime/ export', () => {
-  const dir = resolve(repo, 'src/compiler');
-  const src = readdirSync(dir).filter((f) => f.endsWith('.ts')).map((f) => readFileSync(resolve(dir, f), 'utf8')).join('\n');
-  const features = [...src.matchAll(/features\.add\('([a-z-]+)'\)/g)].map((m) => m[1]!);
-  expect(features.length).toBeGreaterThan(20);
-  for (const f of [...new Set(features), 'early', 'lazy', 'swap', 'prefetch', 'remote', 'dev']) expect(pkg.exports, f).toHaveProperty([`./runtime/${f}`]);
-  expect(pkg.exports['./runtime']).toBe('./dist/runtime-entry.js');
+test('each runtime module the build names is a runtime/ export', () => {
+  const files = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(resolve(d, e.name)) : e.name.endsWith('.ts') ? [resolve(d, e.name)] : []));
+  const src = files(resolve(repo, 'src')).map((f) => readFileSync(f, 'utf8')).join('\n');
+  const named = [...src.matchAll(/sinter\/runtime\/([a-z-]+)/g)].map((m) => m[1]!);
+  expect(named.length).toBeGreaterThan(0);
+  for (const f of [...new Set(named), 'lazy', 'swap', 'remote', 'dev']) expect(pkg.exports, f).toHaveProperty([`./runtime/${f}`]);
+  // the interpreter's core is gone
+  expect(pkg.exports['./runtime']).toBeUndefined();
   // one name per module: the components feature (and the `Component` class its generated bases extend) is only under runtime/
   expect(Object.values(pkg.exports).filter((f) => f === './dist/components.js')).toEqual(['./dist/components.js']);
   expect(Object.keys(pkg.exports).filter((k, i, all) => all.findIndex((j) => pkg.exports[j] === pkg.exports[k]) !== i)).toEqual([]);

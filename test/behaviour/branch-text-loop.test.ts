@@ -36,9 +36,6 @@ test('without the outer for', async () => {
   await settle();
   expect(root.querySelector('.l')!.textContent).toBe('-ab');
 });
-test('early, then the page module', async () => {
-  expect(await text(outer(SEP + LOOP), { early: true })).toEqual(['ab c', 'ab c']);
-});
 test('over constants', async () => {
   expect(await text(outer(SEP + LOOP), { constant: true })).toBe('ab c');
 });
@@ -54,16 +51,3 @@ test('any node after a nested anchor in a branch is found: a bound element after
   expect(root.querySelector('.l')!.textContent).toBe('-2');
 });
 
-test('an early branch with a nested if and a loop, adopted, then refreshed', async () => {
-  const c = `<template data-sn-props="{ doc?: any }"><span class="l"><template data-sn-if="doc.on"><template data-sn-if="doc.sep"><b>-</b></template><template data-sn-for="n in doc.children"><i data-sn-text="n"></i></template></template><button id="r" data-sn-on-click="refresh(d)">r</button></span></template>`;
-  const data = { on: true, sep: true, children: ['a', 'b'] };
-  let early = '';
-  const { root, settle } = await render(`<!doctype html><html><head><script type="application/json" data-sn-resource="d">${JSON.stringify(data)}</script></head><body><sn-resource name="d" src="/api/d"></sn-resource><x-l data-sn-with="{ doc: d }"></x-l></body></html>`,
-    { components: { 'x-l': c }, requests: mockRequests({ 'GET /api/d': { on: true, sep: false, children: ['c'] } }), firstPaint: { afterEarly: () => { early = document.querySelector('.l')!.textContent!; } } });
-  await settle();
-  expect(early).toBe('-abr');
-  expect(root.querySelector('.l')!.textContent).toBe('-abr');
-  (root.querySelector('#r') as HTMLButtonElement).click();
-  await settle();
-  expect(root.querySelector('.l')!.textContent).toBe('cr');
-});

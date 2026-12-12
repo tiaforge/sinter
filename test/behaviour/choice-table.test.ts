@@ -4,7 +4,7 @@
 // outside the names (an inherited key like `toString` included, and anything not a string),
 // and follow a change of the value. A map's choice is one table keyed by the map's own keys.
 import { describe, expect, test } from 'vitest';
-import { firstPaint, render } from '../../src/testing/index.js';
+import { render } from '../../src/testing/index.js';
 
 const N = 10;
 const names = Array.from({ length: N }, (_, i) => `c${i}`);
@@ -44,19 +44,4 @@ describe('a choice among many candidates', () => {
     expect(shape(root)).toEqual(['9:x', '2:y']);
   });
 
-  test('a component under two keys renders once at build time too', async () => {
-    const html = page(`[{ type: 'again', text: 'a' }, { type: 'c0', text: 'b' }]`, false);
-    const early = await firstPaint(html, { components });
-    expect(shape(early.root)).toEqual(['0:a', '0:b']);
-  });
-
-  test('the first paint renders what the page module renders', async () => {
-    // state nothing writes: a constant, written into the HTML at build time
-    const html = page(`[{ type: 'c4', text: 'a' }, { type: 'nope', text: 'b' }, { type: 'c9', text: 'c' }]`, false);
-    const early = await firstPaint(html, { components });
-    const { root, flush } = await render(html, { components });
-    await flush();
-    expect(shape(early.root)).toEqual(['4:a', '-:b', '9:c']);
-    expect(shape(root)).toEqual(shape(early.root));
-  });
 });

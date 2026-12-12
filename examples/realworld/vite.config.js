@@ -34,15 +34,10 @@ export default defineConfig({
       // links and navigate() swap the next page in: the e2e suite's settings tests keep reading the page
       // after saving (docs/navigation.md#swaps)
       swap: true,
-      // with embedded data (SINTER_EMBED), the article's body renders in the early script, its parser in the article's
-      // early file (30.7 kB gzip with the shared script), its body through <md-view>'s early renderer, and the page module takes that instance (docs/first-paint.md#own-copies): its LCP is its
-      // first paint, 1,359 ms on Lighthouse mobile through sinter-axum,
-      // against 2,127 ms with the body rendered at mount (README.md). Without embedded data nothing of it is early
-      firstPaint: { budget: 40 * 1024 },
       embed: !!process.env.SINTER_EMBED,
       // SINTER_COMPUTE=1 with SINTER_EMBED=1: the server runs md.parse for the article (docs/compute.md). The markdown
-      // package loads lazily, so the parser leaves the article's early file; the server writes the tree into the page,
-      // and the early renderer paints the body from it. Without a server layer that runs it, the body renders at mount
+      // package loads lazily and the server writes the tree into the page. Without a server layer that runs it, the
+      // body renders at mount
       ...(process.env.SINTER_COMPUTE ? { lazy: ['@tiaforge-ui/sinter-markdown'], compute: ['md.parse'] } : {}),
       strict: true,
       fonts: { preload: ['Source Sans Pro', { family: 'Source Sans Pro', weight: 300 }, { family: 'Source Sans Pro', weight: 600 }] },

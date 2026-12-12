@@ -16,7 +16,7 @@ const out = mkdtempSync(join(tmpdir(), 'sinter-hints-'));
 const root = join(out, 'app');
 cpSync(resolve(__dirname, '../fixtures/vite-app'), root, { recursive: true, filter: (p) => !p.includes('node_modules') });
 afterAll(() => { if (!process.env.KEEP) rmSync(out, { recursive: true, force: true }); else console.log(out); });
-const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?([\w-]+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
+const alias = [{ find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?([\w-]+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
 const HINT = '//# allFunctionsCalledOnLoad\n';
 
 /** a written script, by its name without the hash; `head`: a tag of the page loads it */

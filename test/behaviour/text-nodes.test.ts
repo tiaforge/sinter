@@ -3,7 +3,7 @@
 // outside rows.
 import { describe, expect, test } from 'vitest';
 import { compile, compileParts } from '../../src/compiler/index.js';
-import { firstPaint, render } from '../../src/testing/index.js';
+import { render } from '../../src/testing/index.js';
 
 const out = (html: string) => compile(html, { file: '/p/index.html', root: '/p', dev: false, helpers: { module: null, names: [], namespaces: {} }, readFile: () => { throw new Error('missing'); } });
 
@@ -40,7 +40,7 @@ const HIGHLIGHT = `<div data-sn-state="{ q: 'an', title: 'banana band' }">
 </div>`;
 
 describe('folded at build time', () => {
-  const build = (html: string) => compileParts(html, { file: '/p/index.html', root: '/p', dev: false, prerender: true, early: { module: null }, helpers: { module: null, names: [], namespaces: {} }, readFile: () => { throw new Error('missing'); } } as never);
+  const build = (html: string) => compileParts(html, { file: '/p/index.html', root: '/p', dev: false, prerender: true, preloads: true, helpers: { module: null, names: [], namespaces: {} }, readFile: () => { throw new Error('missing'); } } as never);
   test('an unrolled constant list of text runs is plain text, with no script', () => {
     const out = build(`<div data-sn-state="{ runs: [{ t: 'a ', em: false }, { t: 'b', em: true }, { t: ' c', em: false }], who: 'you' }"><p><template data-sn-for="r in runs"><template data-sn-if="r.em"><em data-sn-text="r.t"></em></template><template data-sn-else><template data-sn-text="r.t"></template></template></template></p><p>hi <template data-sn-text="who"></template>!</p></div>`);
     expect(out.diagnostics).toEqual([]);
@@ -91,13 +91,4 @@ describe('in the browser', () => {
     void state;
   });
 
-  test('first paint and takeover: text side by side, empty, and in rows; the takeover changes nothing', async () => {
-    const page = `<div data-sn-state="{ a: 'x', e: '', xs: ['p', 'q'] }"><p id="pair"><template data-sn-text="a"></template><template data-sn-text="a + a"></template><template data-sn-text="e"></template>.</p>
-      <ul><template data-sn-for="x in xs"><li><template data-sn-text="x"></template>-<template data-sn-text="x + '!'"></template></li></template></ul></div>`;
-    const text = (r: ParentNode) => [r.querySelector('#pair')!.textContent, ...[...r.querySelectorAll('li')].map((li) => li.textContent)];
-    const early = await firstPaint(page);
-    expect(text(early.root)).toEqual(['xxx.', 'p-p!', 'q-q!']);
-    const { root } = await render(page);
-    expect(text(root)).toEqual(text(early.root));
-  });
 });

@@ -47,11 +47,8 @@ export default function lean(options = {}) {
       resolveId(id, importer) {
         if (id === PKG && importer && !importer.includes('/@sinter/')) return RT;
         if (id === PKG + '/runtime/components') return RT;
-        // sinter's swap (swap-run.js) finds the page's app through the core's `instance`: this runtime's adapter instead
-        // and the feature modules it reuses (fields.js) its `STATE`
-        if (id === './runtime/app.js' && importer && /[\\/](dist|src)[\\/](swap-run|fields)\.[jt]s$/.test(importer)) return RT;
-        // and sinter's swap stub (pages with guards) runs this runtime's swap
-        if (id === './swap-run.js' && importer && /[\\/](dist|src)[\\/]swap\.[jt]s$/.test(importer)) return OPT('swap-run.js');
+        // the feature modules it reuses (fields.js): this runtime's `STATE`
+        if (id === './runtime/app.js' && importer && /[\\/](dist|src)[\\/]fields\.[jt]s$/.test(importer)) return RT;
         // a page's later module (what its closed dialogs need)
         if (id.startsWith(LATER)) return '\0' + id;
       },
@@ -216,8 +213,6 @@ export default function lean(options = {}) {
             return names.map((n) => `<link rel="preload" as="script"${/\sfetchpriority="low"/.test(t) ? ' fetchpriority="low"' : ''}${/\snonce="[^"]*"/.exec(t)?.[0] ?? ''} href="${to + n}">`).join('') + (names.length ? ws : '');
           });
           html = html.replace(m[0], '').replace(/<link rel="modulepreload"[^>]*>\s*/g, '')
-          // sinter's own head scripts (the view-transition hold of the swap): the page's script renders, nothing to hold
-          html = html.replace(/<script src="([^"]*-head-[\w-]{8}\.js)"><\/script>\s*/g, (t, h) => (fs.rmSync(path.join(dir, 'assets', path.basename(h)), { force: true }), ''));
           // before the stylesheets: its requests start at once, and a stylesheet before it would hold it
           // (not one in a `<noscript>`: the fonts' stylesheet for a visitor without scripts)
           const at = options.head == 'async' ? -1 : html.replace(/<noscript\b[\s\S]*?<\/noscript>/gi, (m) => ' '.repeat(m.length)).search(/<link rel="stylesheet"/);

@@ -5,7 +5,6 @@
 // repeats alone took time, names the helper and `memo()`. The limits and the clock are `REPEATS` (dev.ts): the tests
 // set them, and each helper here moves the clock by what a call of it costs.
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { compile } from '../../src/compiler/index.js';
 import { REPEATS } from '../../src/dev.js';
 import { memo } from '../../src/memo.js';
 import { render } from '../../src/testing/index.js';
@@ -125,17 +124,4 @@ describe('warning 38: a helper called with the same arguments again and again wh
     expect(r.root.querySelector('i')!.textContent).toBe('3');
   });
 
-  test('a production build has none of it; a dev build\'s early file reads the helper as written', () => {
-    const html = `<!doctype html><html><head><script type="application/json" data-sn-resource="post">{"body":"a"}</script></head><body><sn-resource name="post" src="/api/post"></sn-resource>
-      <main data-sn-let="{ a: fmt(post ? post.body : ''), b: crunch.parse(a) }"><i data-sn-text="a"></i><b data-sn-text="b + fmt('x')"></b></main></body></html>`;
-    const helpers = { module: '/src/sinter.helpers.ts', names: ['fmt'], namespaces: { crunch: { module: '/src/crunch.ts', members: ['parse'] } } };
-    const out = (dev: boolean) => compile(html, { file: '/p/index.html', root: '/p', dev, early: { module: null }, helpers, readFile: () => { throw new Error('none'); } });
-    const prod = out(false), dev = out(true);
-    expect(prod.module + JSON.stringify(prod.early ?? '')).not.toMatch(/\$hv|\/\*h/);
-    expect(dev.module).toContain('$.$hv(fmt, "fmt", "`a` (`data-sn-let`, /p/index.html:');
-    expect(dev.module).toContain('$.$hv(crunch$parse, "crunch.parse", "`b` (`data-sn-let`, /p/index.html:');
-    // a call outside a let: the place of its expression
-    expect(dev.module).toMatch(/\$\.\$hv\(fmt, "fmt", "\/p\/index\.html:\d+:\d+"\)\('x'\)/);
-    expect(JSON.stringify(dev.early ?? '')).not.toContain('$hv');
-  });
 });

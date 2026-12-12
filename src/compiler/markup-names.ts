@@ -8,12 +8,6 @@ import type { P5Element } from './dom.js';
 /** the built-in messages' module, and a content namespace's (as compiler/index.ts names them) */
 export const isContentNsModule = (m: string) => m.startsWith('sinter:content/');
 
-/**
- * The built-in formatters an early binding may call: each gives, before the first paint, the text the page module
- * writes at mount (the runtime's own functions, bundled into the page's early file beside the messages module that
- * sets their locale). Not `relative`: it reads the clock.
- */
-export const EARLY_FORMATTERS = ['date', 'number', 'bytes'];
 
 const ATTRS = ATTRIBUTES.map((a) => a.name);
 /** the `data-sn-` attributes `element` knows (the names `declaration()` gives `data-sn-props` for the compiler; the old names are reported there) */

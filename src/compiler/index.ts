@@ -2,17 +2,15 @@ import { canonical } from './canon.js';
 import { proc, nodeFs } from './proc.js';
 import { auditText, sameText } from './audit.js';
 import { compileParts, pageHead } from './passes.js';
-import { type CompileOptions, type CompileResult, type CompiledParts, type EarlyParts, type FnSource, type FnSources, type HelperManifest, type HelperOrigin, type PrefetchParts, type EmbedSlot, type EmbedCond, type RuntimeReason, type ComputeCall } from './types.js';
-import { localSignIn, requestUrl } from './url-code.js';
-import { compactIR, type EarlyIR } from '../ir.js';
-import { coreParts } from '../core-parts.js';
+import { type CompileOptions, type CompileResult, type CompiledParts, type FnSource, type FnSources, type HelperManifest, type HelperOrigin, type EmbedSlot, type EmbedCond, type RuntimeReason, type ComputeCall } from './types.js';
+import { localSignIn } from './url-code.js';
+import { compactIR } from '../ir.js';
 import { MappedLines, type SourceMap } from './sourcemap.js';
-import { earlyRender } from './early-render.js';
 import { dateTablesCode } from './date-tables.js';
 import { runtimeApi } from './apis.js';
 
 export type { SourceMap };
-export type { CompileOptions, CompileResult, CompiledParts, EarlyParts, FnSource, FnSources, HelperManifest, HelperOrigin, PrefetchParts, EmbedSlot, EmbedCond, RuntimeReason, ComputeCall };
+export type { CompileOptions, CompileResult, CompiledParts, FnSource, FnSources, HelperManifest, HelperOrigin, EmbedSlot, EmbedCond, RuntimeReason, ComputeCall };
 export type { Code, Diagnostic } from './diagnostics.js';
 export type { CheckUnit } from './check-unit.js';
 export type { ImageFormat, ImageHost, ImageInfo, ImageKind, ImageResult, ImageVariant } from './images.js';
@@ -32,7 +30,6 @@ export const RUNTIME = `${PACKAGE}/runtime`;
 const LAZY_PREFIX = '/@sinter/lazy/';
 /** the built-in messages: a helper namespace with this module is sinter's `m` */
 import { nsLocal } from './expr.js';
-import { NAME_START } from './code-text.js';
 export const MESSAGES = `${PACKAGE}/messages`;
 /**
  * The module a content namespace (`namespace()` in the content module, docs/proposals/messages.md §1) is registered
@@ -58,9 +55,7 @@ function auditedLink(html: string, options: CompileOptions): CompileResult {
   if (options.templates && options.check) {
     differs('linked in its build', options.file, { ...alone, check: undefined }, { ...linked, check: undefined });
     if (!(alone.check && !linked.check)) return linked;
-    const out = { ...linked, check: alone.check }, later = LATER.get(linked);
-    if (later) LATER.set(out, later);
-    return out;
+    return { ...linked, check: alone.check };
   }
   differs('linked in its build', options.file, alone, linked);
   return linked;
@@ -113,30 +108,6 @@ function audited(html: string, options: CompileOptions): CompileResult {
   return plain;
 }
 
-/** (`prefetchLater`) each result's page module written with another `prefetch`, and its description's `prefetch` */
-const LATER = new WeakMap<CompileResult, { module: (prefetch: string | null) => { module: string; map?: SourceMap }; described: NonNullable<CompiledParts['firstPrefetch']> }>();
-
-/**
- * A build's page compiled with `prefetchLater`: its page module (and source map) as `compile` writes it with this
- * `prefetch` instead of the one it was given (everything else of the page is the same), or null for a result that
- * was not (`moduleWith(out, options.prefetch)` is `out`'s own module).
- */
-export function moduleWith(out: CompileResult, prefetch: string | null): { module: string; map?: SourceMap } | null {
-  return LATER.get(out)?.module(prefetch) ?? null;
-}
-
-/**
- * A build's page compiled with `prefetchLater`: what another page can request ahead for it as its description
- * (`describeOnly`) gives it, read off its first pass; `{ why }` where that is not known there; null for a result that
- * was not compiled with `prefetchLater`.
- */
-export function describedPrefetch(out: CompileResult): NonNullable<CompiledParts['firstPrefetch']> | null {
-  return LATER.get(out)?.described ?? null;
-}
-
-/** the parts of the early runtime a page's early file uses (src/runtime/early-flags.ts): `EMBEDDED`, the reader of embedded data */
-export const earlyRuntimeParts = (ir: Pick<EarlyIR, 'emb'>): string[] => (ir.emb ? ['EMBEDDED'] : []);
-
 function compileOne(html: string, options0: CompileOptions): CompileResult {
   const raw = compileParts(html, options0);
   // `SN_CANON=1` (redesign-notes/stage5-assembly.md, step 0): the output in its canonical numbering, to count what a
@@ -155,34 +126,19 @@ function compileOne(html: string, options0: CompileOptions): CompileResult {
   const page = pageLines(parts, options);
   const out: CompileResult = {
     html: parts.html, module: css + page.text(), runtime: parts.runtime, preload: parts.preload, ...(parts.static ? { static: true as const } : {}),
-    diagnostics: parts.diagnostics, files: parts.files, ...(parts.globs ? { globs: parts.globs } : {}), ...(parts.pages ? { pages: parts.pages } : {}), ...(parts.axes ? { axes: parts.axes } : {}), ...(options.contentNs ? { contentNs: options.contentNs } : {}), styles: parts.styles, prefetch: parts.prefetch, embed: parts.embed, ...(parts.compute ? { compute: parts.compute } : {}), path: parts.ir.path ?? [], ...(parts.ir.urlArrays ? { urlArrays: parts.ir.urlArrays } : {}), ...(parts.prefetchOff ? { prefetchOff: true as const } : {}), ...(parts.loadEffect ? { loadEffect: parts.loadEffect } : {}), ...(parts.permanent ? { permanent: parts.permanent, ...(parts.keptSource ? { keptSource: parts.keptSource } : {}), ...(parts.keptBound ? { keptBound: parts.keptBound } : {}) } : {}), ...(parts.swapOff ? { swapOff: true as const } : {}),
+    diagnostics: parts.diagnostics, files: parts.files, ...(parts.globs ? { globs: parts.globs } : {}), ...(parts.pages ? { pages: parts.pages } : {}), ...(parts.axes ? { axes: parts.axes } : {}), ...(options.contentNs ? { contentNs: options.contentNs } : {}), styles: parts.styles, embed: parts.embed, ...(parts.compute ? { compute: parts.compute } : {}), path: parts.ir.path ?? [], ...(parts.ir.urlArrays ? { urlArrays: parts.ir.urlArrays } : {}), ...(parts.prefetchOff ? { prefetchOff: true as const } : {}), ...(parts.loadEffect ? { loadEffect: parts.loadEffect } : {}), ...(parts.permanent ? { permanent: parts.permanent, ...(parts.keptSource ? { keptSource: parts.keptSource } : {}), ...(parts.keptBound ? { keptBound: parts.keptBound } : {}) } : {}), ...(parts.swapOff ? { swapOff: true as const } : {}),
     ...(parts.ir.urlReads ? { sameLinks: true as const } : {}),
-    // the parts of the core the page module uses (a site's core keeps their union: src/core-parts.ts)
-    ...(parts.static ? {} : { core: coreParts(parts.ir, parts.fns) }),
-    // and of the early runtime, which its early file uses (the site's head script keeps their union: src/runtime/early-flags.ts)
-    ...(parts.early !== undefined && !parts.static ? { earlyRuntime: parts.early ? earlyRuntimeParts(parts.early.ir) : [] } : {}),
   };
   if (parts.check) out.check = parts.check;
   const lazy = parts.scripts.filter((x) => x.lazy);
   if (lazy.length) out.lazyScripts = lazy.map((x) => ({ module: x.module, lazy: x.lazy!, ...(x.of ? { of: x.of } : {}) }));
   const map = options.sourcemap ? page.map(parts.sources, css.split('\n').length - 1) : null;
   if (map) out.map = map;
-  if (options.prefetchLater) LATER.set(out, {
-    module: (prefetch) => {
-      const again = pageLines(parts, { ...options, prefetch });
-      const m = options.sourcemap ? again.map(parts.sources, css.split('\n').length - 1) : null;
-      return { module: css + again.text(), ...(m ? { map: m } : {}) };
-    },
-    described: parts.firstPrefetch ?? { why: 'no first pass' },
-  });
   if (parts.images) out.images = parts.images;
   if (parts.paint !== undefined) out.paint = parts.paint;
   if (parts.unheld) out.unheld = parts.unheld;
   if (parts.waits) out.waits = parts.waits;
   if (parts.remoteWidths) out.remoteWidths = parts.remoteWidths;
-  // a page with nothing to run gets no early script either, not even for the app's early module
-  if (parts.static && parts.early !== undefined) out.early = null;
-  else if (parts.early !== undefined) setEarly(out, parts.early, options, parts.fns);
   if (parts.unlistedOrigins) out.unlistedOrigins = parts.unlistedOrigins;
   return out;
 }
@@ -204,152 +160,19 @@ function lazyScripts(parts: CompiledParts, options: CompileOptions): string {
     + list.map((x) => `const ${x.local} = $later(() => import(${JSON.stringify(x.module)}).then((m) => m[${JSON.stringify(x.export)}]), [${x.lazy!.map(loader).join(', ')}], ${options.dev ? 'null' : JSON.stringify(`__SN_CHUNK__${file(x.module)}__`)}, import.meta.url);\n`).join('');
 }
 
-function setEarly(out: CompileResult, early: EarlyParts | null, options: CompileOptions, pageFns?: readonly string[]) {
-  const lines = earlyLines(early, options, pageFns);
-  out.early = lines && lines.text();
-  const map = lines && options.sourcemap ? lines.map(early?.sources) : null;
-  if (map) out.earlyMap = map; else delete out.earlyMap;
-}
-
-/**
- * The page's early module: the app's early module first (it runs before any binding, e.g. to pick
- * the language), then the early bindings with only the helpers they call, started by `start()`
- * (with the built-in messages' locale source and wait, if the app has them). Null when there is
- * neither.
- */
-export function earlyModule(early: EarlyParts | null, options: Pick<CompileOptions, 'helpers' | 'early' | 'observe'>): string | null {
-  return earlyLines(early, options)?.text() ?? null;
-}
-
-/**
- * The early requests as code (early.ts `Requests`): per request, its URL as the page module's request layer will have
- * it, written out (`urlCode`: the literals, each value encoded; `$href` for a template of another shape), its `when`
- * before it, a paginated list's first-page parameters after it (literal text, a numbered list's page from the URL as an
- * expression; `withParams` when the template has a query of its own, which the pager's parameters are merged into),
- * and its API's settings. `uses`: the early module's exports it calls.
- */
-export function earlyRequests(res: NonNullable<EarlyIR['res']>, as: EarlyIR['as']): { code: string; uses: string[] } {
-  const uses = new Set<string>();
-  const lines = res.map((r) => {
-    const s = r.scope < 0 ? 'b' : `n[${r.scope}]`;
-    const vals: string[] = [];
-    for (const p of r.src) if (typeof p === 'number') vals[p] = `f[${p}](${s})`;
-    let u = requestUrl(r.src, vals, r.q, r.sp ? { ...r.sp, code: `f[${r.sp.f}](${s})` } : undefined, uses);
-    if (r.when != null) u = `f[${r.when}](${s}) && ${u}`;
-    const args = [`() => ${u}`, r.a != null ? `a[${r.a}]` : '', r.r ? '1' : '', r.lo ? '1' : ''];
-    while (args.at(-1) === '') args.pop();
-    return `q(${args.map((x) => x || '0').join(', ')})`;
-  });
-  return { code: `(q, n, b${as?.length ? `, a = ${JSON.stringify(as)}` : ''}) => { ${lines.join('; ')}; }`, uses: [...uses] };
-}
-
-/**
- * The early page object's source, over the early table `f`: the early requests (`ir`), the table,
- * and the compiled renderer (early-render.ts); `uses`: the early module's exports it calls.
- */
-export function earlyPage(early: EarlyParts): { code: string; uses: string[] } {
-  const r = earlyRender(early.ir, early.fns);
-  // a request's scope by the root whose state it is (the renderer keeps a scope only for nodes that open one)
-  const res = early.ir.res?.map((x) => ({ ...x, scope: x.scope < 0 ? -1 : r.owner[x.scope]! }));
-  const req = res ? earlyRequests(res, early.ir.as) : null;
-  const ir = { ...(early.ir.path ? { path: early.ir.path } : {}), ...(early.ir.urlArrays ? { urlArrays: early.ir.urlArrays } : {}), ...(early.ir.emb ? { emb: early.ir.emb } : {}), ...(early.ir.si ? { si: early.ir.si } : {}) };
-  // `$locale` read early: the page passes the configured locale source (else the early file carries no config)
-  const lc = early.fns.some((x) => /\$\.\$locale\b/.test(x)), ls = !!early.ir.urlArrays;
-  // a link's URL template (`data-sn-href`) rendered early: the early module fills it as the page module does
-  const hr = ['$href', '$hq', '$hv'].filter((h) => early.fns.some((x) => x.includes(`${h}(`)));
-  // array parameters: the page passes `lists` (else the early file carries none of it)
-  // `data-sn-signed-in`: the page passes the guard (else the early file carries none of it); `signIn` a path, the one
-  // without loginRedirect's options
-  const away = early.ir.si ? (typeof early.ir.si.i == 'string' ? 'away' : 'awayVia') : null;
-  // (an app that sets no locale: the page's `<html lang>`, which the page object carries; the head script's runtime is
-  // shared, so a `$lang` in this file would not reach it)
-  const extra = [...(lc && !early.lang ? ['locale'] : []), ...(ls ? ['lists'] : []), ...(away ? [away] : [])];
-  const own = lc && early.lang ? `, locale: () => ({ get: () => ${JSON.stringify(early.lang)} })` : '';
-  // a resource that needs its API's token: its early status reads whether one is stored
-  // (and the guard, which the page passes it)
-  const so = away || early.fns.some((x) => x.includes('$so(')) ? ['$so'] : [];
-  // helpers the server runs, called early: the lookup over the page's placeholders (`cz`, its `$cw` and `$cq`, earlyLines)
-  const more = [...extra, ...hr, ...so, ...(early.ir.cp ? ['cz'] : []), ...(req?.uses ?? [])];
-  const uses = more.length ? [...new Set([...r.uses, ...more])].sort() : r.uses;
-  return { code: `{ ir: ${JSON.stringify(ir)}, fns: f, scopes: ${r.scopes}, render: ${r.render}${req ? `, req: ${req.code}` : ''}${extra.map((x) => (x == away ? `, away: (o, b) => ${x}(o, b, $so)` : ', ' + x)).join('')}${own} }`, uses };
-}
-
-function earlyLines(early: EarlyParts | null, options: Pick<CompileOptions, 'helpers' | 'early' | 'observe' | 'locale' | 'contentNs'>, pageFns: readonly string[] = []): MappedLines | null {
-  const observe = !!options.observe;
-  const app = options.early?.module ?? null;
-  if (!early && !app) return null;
-  const lines = new MappedLines();
-  if (app) lines.push(`import ${JSON.stringify(app)};`);
-  const req = !!early?.ir.res?.length;
-  const page = early ? earlyPage(early) : null;
-  // a page with nothing to wait for (no requests): `run`, one step
-  const simple = !!early && !observe && !req;
-  // the computed keys' guard, where an early function has one (`a[$k(b)]`)
-  const keys = !!early && early.fns.some((x) => new RegExp(String.raw`${NAME_START}\$k\(`).test(x));
-  lines.push(`import { ${[observe ? 'observe' : simple ? 'run' : 'start', ...(keys ? ['$k'] : []), ...(early ? page!.uses : []), ...(req ? ['requests', ...(app ? ['configured'] : [])] : [])].join(', ')} } from '${RUNTIME}/early';`);
-  const byModule = new Map<string, string[]>();
-  if (early) {
-    // each from the module that declares it: past the helpers module and barrels, whose other
-    // exports (a namespace object of every message) would otherwise load before the first paint
-    const add = (mod: string, spec: string) => byModule.set(mod, [...(byModule.get(mod) ?? []), spec]);
-    const as = (o: HelperOrigin, local: string) => (o.name === local ? local : `${o.name} as ${local}`);
-    if (options.helpers.module) for (const h of early.helpers) {
-      const o = options.helpers.from?.[h];
-      add(o?.module ?? options.helpers.module, o ? as(o, h) : h);
-    }
-    for (const [ns, members] of Object.entries(early.namespaces)) {
-      const info = options.helpers.namespaces[ns]!;
-      if (isContentModule(info.module)) { lines.push(contentLines(ns, members, options)); continue; }
-      for (const m of members) {
-        const o = info.from?.[m];
-        add(o?.module ?? info.module, `${o?.name ?? m} as ${ns}$${m}`);
-      }
-    }
-  }
-  for (const [mod, specs] of byModule) lines.push(`import { ${specs.join(', ')} } from ${JSON.stringify(mod)};`);
-  // the early renderers of the components whose uses render early (docs/components.md#early-renderers): only this page's
-  for (const [local, mod] of Object.entries(early?.renderers ?? {})) lines.push(`import ${local} from ${JSON.stringify(mod)};`);
-  // the built-in formatters the early bindings call, from the package (not the early runtime, which the build shares
-  // between pages): each early file bundles only those it calls, beside the messages module that sets its locale
-  // (in the page's language, when it has one: `$lang`)
-  // (an app that sets no locale: the page's literal `<html lang>`; `$locale` early comes from the page object, `earlyPage`)
-  const lang = options.locale?.name ?? early?.lang;
-  if (early?.formatters?.length) {
-    // a date style in the page's language: read off a table the build writes here, without `Intl` (date-tables.ts);
-    // the styles of the page module's calls too, so both files read the same tables whatever style a call computes
-    const dates = lang && early.formatters.includes('date') ? dateTablesCode(lang, [...early.fns, ...pageFns]) : null;
-    lines.push(`import { ${[...early.formatters.filter((f) => !dates || f !== 'date'), ...(lang ? ['$lang'] : []), ...(dates ? ['$dates'] : [])].join(', ')} } from '${RUNTIME}';`);
-    if (lang) lines.push(`$lang(${JSON.stringify(lang)});`);
-    if (dates) lines.push(`const date = $dates(${JSON.stringify(lang)}, ${dates});`);
-  }
-  lines.push('');
-  // helpers the server runs, called early: their results in the page (early.ts `cz`)
-  if (early?.ir.cp) lines.push(`const [$cw, $cq] = cz(${JSON.stringify(early.ir.cp)});`);
-  if (early) {
-    lines.push('const page = () => {', '  const f = [');
-    early.fns.forEach((f, i) => lines.fn('    ', f, ',', early.sources?.fns[i]));
-    lines.push('  ];', `  return ${page!.code};`, '};');
-  }
-  const args = `${early ? 'page' : 'null'}${req ? `, requests(${app ? 'configured' : ''})` : ''}`;
-  // observe (builds): a classic head script, which starts the requests at once and renders as the parser goes
-  lines.push(observe ? `observe(${args});` : simple ? 'run(page);' : `start(${args});`);
-  return lines;
-}
-
-export function pageModule(parts: CompiledParts, options: Pick<CompileOptions, 'helpers' | 'dev' | 'config' | 'actions' | 'prefetch' | 'origins' | 'locale' | 'apis' | 'swap' | 'swapList'> & Partial<Pick<CompileOptions, 'root'>>): string {
+export function pageModule(parts: CompiledParts, options: Pick<CompileOptions, 'helpers' | 'dev' | 'config' | 'actions' | 'origins' | 'locale' | 'apis' | 'swap' | 'swapList'> & Partial<Pick<CompileOptions, 'root'>>): string {
   return pageLines(parts, options).text();
 }
 
-function pageLines(parts: CompiledParts, options: Pick<CompileOptions, 'helpers' | 'dev' | 'config' | 'actions' | 'prefetch' | 'origins' | 'locale' | 'apis' | 'swap' | 'swapList'> & Partial<Pick<CompileOptions, 'root'>>): MappedLines {
+function pageLines(parts: CompiledParts, options: Pick<CompileOptions, 'helpers' | 'dev' | 'config' | 'actions' | 'origins' | 'locale' | 'apis' | 'swap' | 'swapList'> & Partial<Pick<CompileOptions, 'root'>>): MappedLines {
   const lines = new MappedLines();
-  // the page module is `async`: it waits for the parse, and for the early file if the page has one
+  // the page module is `async`: it waits for the parse
   // a page in one language: the locale the formatters use, the app's and the page's (an app without languages: the
   // page's literal `<html lang>`; an app's `configure({ locale })` wins over it)
   const lang = options.locale?.name ?? parts.lang;
-  // its date styles are read off the build's tables, as in the early file (date-tables.ts): the page shows one date
-  // in one way before and after it mounts, and builds no `Intl` formatter for it
-  const dates = lang && parts.helpers.builtin.includes('date') ? dateTablesCode(lang, [...parts.fns, ...(parts.early?.fns ?? [])]) : null;
-  const core = ['mount', '$k', parts.early ? 'rendered' : 'parsed', ...parts.helpers.builtin.filter((h) => !dates || h !== 'date'), ...(lang ? ['$lang'] : []), ...(dates ? ['$dates'] : [])];
+  // its date styles are read off the build's tables (date-tables.ts): the page builds no `Intl` formatter for them
+  const dates = lang && parts.helpers.builtin.includes('date') ? dateTablesCode(lang, parts.fns) : null;
+  const core = ['mount', '$k', 'parsed', ...parts.helpers.builtin.filter((h) => !dates || h !== 'date'), ...(lang ? ['$lang'] : []), ...(dates ? ['$dates'] : [])];
   lines.push(`import { ${core.join(', ')} } from '${RUNTIME}';`);
   if (lang) lines.push(`$lang(${JSON.stringify(lang)});`);
   if (dates) lines.push(`const date = $dates(${JSON.stringify(lang)}, ${dates});`);
@@ -359,13 +182,11 @@ function pageLines(parts: CompiledParts, options: Pick<CompileOptions, 'helpers'
   // helpers the server runs: their results looked for in the page, beside the lets that wait (computed.ts; a module of
   // its own, so that the pages without such a call, whose lets wait too, load none of it)
   if (parts.ir.cp) lines.push(`import sn$computed from '${RUNTIME}/computed';`);
-  // next-page data: the app's pages, described in one module every page shares
   // swaps: the stub with the build's list, on every page that swaps (not one that opts out)
   const swaps = !!options.swap && !parts.swapOff;
-  const features = [...parts.features.map(local), ...(parts.ir.cp ? ['sn$computed'] : []), ...(options.prefetch ? ['$prefetch'] : []), ...(swaps && options.swapList ? ['$swap'] : [])];
-  if (options.prefetch) lines.push(`import $prefetch from ${JSON.stringify(options.prefetch)};`);
+  const features = [...parts.features.map(local), ...(parts.ir.cp ? ['sn$computed'] : []), ...(swaps && options.swapList ? ['$swap'] : [])];
   if (swaps && options.swapList) lines.push(`import $swap from ${JSON.stringify(options.swapList)};`);
-  // each helper from the module that declares it, as the early file imports them: past the helpers module and
+  // each helper from the module that declares it: past the helpers module and
   // barrels, so a module that reaches a lazy package loads only when a let needs it (docs/lazy.md)
   for (const [ns, members] of Object.entries(parts.namespaces)) if (isContentModule(options.helpers.namespaces[ns]!.module)) lines.push(contentLines(ns, members, options));
   lines.push(...helperImports(parts.helpers.user, parts.namespaces, options.helpers));
@@ -419,8 +240,7 @@ function pageLines(parts: CompiledParts, options: Pick<CompileOptions, 'helpers'
   // a page in one language records it: a language chooser at an unprefixed URL, or a server, sends the visitor back to it
   const cookie = options.locale && options.locale.prefix !== false ? `document.cookie = ${JSON.stringify(`locale=${encodeURIComponent(options.locale.name)}; Path=/; Max-Age=31536000; SameSite=Lax`)};` : null;
   const opts = `{ ir, fns, features: [${features.join(', ')}] }`;
-  // the early file renders part of this page: mount once it has (they meet through a global)
-  const wait = parts.early ? 'await rendered();' : 'await parsed();';
+  const wait = 'await parsed();';
   if (swaps) {
     // swaps on (docs/proposals/swap-navigation.md §6): the mount is registered under the module's URL (an app
     // build keeps no exports of a page's entry), for the swap to call when it swaps this page in (the module

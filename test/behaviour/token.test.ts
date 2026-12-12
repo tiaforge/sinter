@@ -1,16 +1,12 @@
 // `sinter({ apis: { <name>: { token } } })` at runtime (docs/apis.md#a-token): the token goes to that API's requests
-// only, read from its storage on each request; signed out, a resource that needs it loads empty without a request
-// (in the early script too); a 401 clears it; an action's 401 goes to the sign-in page; a response the config names
+// only, read from its storage on each request; signed out, a resource that needs it loads empty without a request;
+// a 401 clears it; an action's 401 goes to the sign-in page; a response the config names
 // stores it, and a change between none and one drops what the page kept.
 import { afterEach, describe, expect, test } from 'vitest';
-import { configured, requests as earlyRequests, start } from '../../src/early.js';
-import { earlyPageOf } from '../early-page.js';
 import { config, configure, setEnv } from '../../src/runtime/config.js';
 import { defaultEnv } from '../../src/runtime/env.js';
-import { createRequestLayer, tokens } from '../../src/runtime/request.js';
-import { $tokens } from '../../src/token.js';
+import { tokens } from '../../src/runtime/request.js';
 import { memoryStorage, mockRequests, render } from '../../src/testing/index.js';
-import type { EarlyIR } from '../../src/ir.js';
 import { TOKEN_SPEC } from '../fixtures/token-spec.js';
 
 
@@ -225,72 +221,5 @@ describe('the token on requests', () => {
     r.root.querySelector('button')!.click();
     await r.settle();
     expect([r.root.querySelector('#who')!.textContent, r.root.querySelector('li')!.textContent]).toEqual(['guest', 'anon']);
-  });
-});
-
-describe('the early script', () => {
-  test('sends the token as the request layer does, so the page\'s request takes its response; signed out, nothing that needs it', async () => {
-    const sent: Request[] = [];
-    const fetch = async (r: Request) => { sent.push(r); return Response.json({ user: { username: 'ada' } }); };
-    const storage = withToken('t1');
-    setEnv({ ...defaultEnv, fetch, storage: () => storage });
-    config.apis = [{ n: 'main', b: '/api', t: { s: 'l', k: 'jwt', h: 'Authorization', p: 'Token ', r: ['GET /user'] } }];
-    $tokens();
-    const t = { s: 'l' as const, k: 'jwt', h: 'Authorization', p: 'Token ' };
-    const ir: Pick<EarlyIR, 'res' | 'as'> = { res: [{ src: ['/api/user'], scope: 0, a: 0, r: 1 }, { src: ['/api/articles'], scope: 0, a: 0 }], as: [{ t }] };
-    const f = [() => ({})];
-    const go = () => start(earlyPageOf(ir, f), earlyRequests(configured));
-    go();
-    expect(sent.map((r) => [new URL(r.url).pathname, r.headers.get('Authorization')])).toEqual([['/api/user', 'Token t1'], ['/api/articles', 'Token t1']]);
-    const layer = createRequestLayer({ ...defaultEnv, fetch, storage: () => storage }, []);
-    await layer.send('/api/user');
-    await layer.send('/api/articles');
-    expect(sent).toHaveLength(2);
-    // signed out: the operation that needs it is not requested
-    sent.length = 0;
-    delete (globalThis as any)[Symbol.for('sinter.prefetched')];
-    storage.removeItem('jwt');
-    go();
-    expect(sent.map((r) => [new URL(r.url).pathname, r.headers.get('Authorization')])).toEqual([['/api/articles', null]]);
-  });
-
-  test('a middleware that changes a request the early script sent: sent again, and a dev warning says why', async () => {
-    const sent: Request[] = [];
-    const fetch = async (r: Request) => { sent.push(r); return Response.json({}); };
-    setEnv({ ...defaultEnv, fetch });
-    config.apis = [{ n: 'main', b: '/api' }];
-    const ir: Pick<EarlyIR, 'res'> = { res: [{ src: ['/api/x'], scope: 0 }] };
-    const f = [() => ({})];
-    start(earlyPageOf(ir, f), earlyRequests(configured));
-    const layer = createRequestLayer({ ...defaultEnv, fetch }, [(req, next) => { const h = new Headers(req.headers); h.set('X-Extra', '1'); return next(new Request(req, { headers: h })); }]);
-    const seen: string[] = [];
-    layer.resent = (u) => seen.push(u);
-    await layer.send('/api/x');
-    expect(sent).toHaveLength(2);
-    expect(seen).toEqual([new URL('/api/x', location.href).href]);
-  });
-});
-
-describe('the first paint', () => {
-  const header = `<sn-resource name="user" src="/user"></sn-resource>
-    <template data-sn-if="$meta.user.loadedAt && !user"><a id="in" href="/login">Sign in</a></template>
-    <template data-sn-if="$meta.user.loading"><span id="wait">…</span></template>`;
-
-  test('signed out is known before the page module: the early script renders the signed-out branch, and the page module keeps it', async () => {
-    const requests = mockRequests({});
-    const { root, settle } = await render(header, { requests, apis: api(), storage: withToken(null), firstPaint: { afterEarly: () => {
-      expect([!!document.querySelector('#in'), !!document.querySelector('#wait')]).toEqual([true, false]);
-    } } });
-    await settle();
-    expect([!!root.querySelector('#in'), !!root.querySelector('#wait'), requests.calls.length]).toEqual([true, false, 0]);
-  });
-
-  test('with a token stored: loading, not signed out', async () => {
-    const requests = mockRequests({ 'GET /api/user': { user: { username: 'ada' } } });
-    const { root, settle } = await render(header, { requests, apis: api(), storage: withToken('t'), firstPaint: { afterEarly: () => {
-      expect([!!document.querySelector('#in'), !!document.querySelector('#wait')]).toEqual([false, true]);
-    } } });
-    await settle();
-    expect([!!root.querySelector('#in'), !!root.querySelector('#wait')]).toEqual([false, false]);
   });
 });

@@ -1,4 +1,3 @@
-import { $hq, $hv } from '../../src/runtime/url.js';
 import { afterEach, expect, test } from 'vitest';
 import { compile } from '../../src/compiler/index.js';
 import { configure, loginRedirect, onUnauthorized } from '../../src/index.js';
@@ -405,30 +404,6 @@ test('<sn-event> reads data-sn-let names around the sync in when and then, besid
   stream.emit('named', { open: { uid: 9 } });
   await settle();
   expect(text()).toBe('2 222');
-});
-
-test('an app destroyed before its streams connect opens none', async () => {
-  const { mount } = await import('../../src/runtime/app.js');
-  const { defaultEnv } = await import('../../src/runtime/env.js');
-  const sse = (await import('../../src/sse.js')).default;
-  const { compileParts } = await import('../../src/compiler/index.js');
-  const parts = compileParts(`<html><head></head><body>${PAGE}</body></html>`, {
-    file: '/p/x.html', root: '/p', dev: false, readFile: () => '', helpers: { module: null, names: [], namespaces: {} },
-  });
-  const fns = new Function('$k', '$hv', '$hq', `return [${parts.fns.join(',')}]`)((x: unknown) => x, $hv, $hq);
-  // its own root: the previous test's page is still mounted on the document
-  const host = document.createElement('div');
-  host.innerHTML = /<body>([\s\S]*)<\/body>/i.exec(parts.html)![1]!;
-  let open = 0;
-  const env = { ...defaultEnv, href: () => 'http://localhost/', fetch: async () => new Response('{"contacts":[]}', { headers: { 'Content-Type': 'application/json' } }) };
-  const { compactIR } = await import('../../src/ir.js');
-  const app = mount(host, { ir: compactIR(parts.ir), fns, env, features: [sse], transport: () => ({ connect() { open++; }, close() { open--; } }) });
-  app.destroy();
-  await new Promise((r) => setTimeout(r, 10));
-  expect(open).toBe(0);
-  let ran = false;
-  app.addCleanup(() => { ran = true; });   // after destroy(): runs at once
-  expect(ran).toBe(true);
 });
 
 test('<sn-sync>s that share a stream URL share one connection, and all their events apply', async () => {

@@ -1,9 +1,9 @@
 // A list's empty state: `<template data-sn-else>` directly after a `<template data-sn-for>` (docs/proposals/empty-state.md).
 // It renders while the list is empty and every resource the list may come from has loaded, is not loading and has
 // no error; over a list that is no resource's, while the list is empty.
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { compile } from '../../src/compiler/index.js';
-import { firstPaint, mockRequests, render, type RecordedCall } from '../../src/testing/index.js';
+import { mockRequests, render, type RecordedCall } from '../../src/testing/index.js';
 import type { CallContext } from '../../src/index.js';
 
 const LIST = (res: string, list = 'c', around = '') => `
@@ -255,39 +255,5 @@ describe('at build time', () => {
       readFile: (f) => { if (f.endsWith('components/x-l.html')) return '<template data-sn-props="{}"><template data-sn-for="x in [1]"><b></b></template><template data-sn-else><i></i></template></template>'; throw new Error(f); },
     });
     expect(out.diagnostics.map((d) => `${d.code} ${d.message}`)).toEqual([expect.stringMatching(/^SN312 .*`<template data-sn-for>` and its `data-sn-else` cannot be the root/)]);
-  });
-});
-
-describe('first paint', () => {
-  // the early requests: never answered here
-  beforeEach(() => { vi.stubGlobal('fetch', () => new Promise(() => {})); });
-  afterEach(() => { vi.unstubAllGlobals(); });
-
-  test('never while data is on its way: the early file paints the loading branch, not the empty state', async () => {
-    const page = `<!doctype html><html><head></head><body>
-      <sn-resource name="c" src="/api/c" select="c" key="id"></sn-resource>
-      <template data-sn-if="$meta.c.loading && !c.length"><p id="loading">Loading…</p></template>
-      <ul><template data-sn-for="x in c"><li data-sn-text="x.name"></li></template><template data-sn-else><li id="none">None</li></template></ul></body></html>`;
-    await firstPaint(page);
-    expect(document.getElementById('loading')).not.toBeNull();
-    expect(document.getElementById('none')).toBeNull();
-    const r = await render(page, { requests: mockRequests({ 'GET /api/c': { c: [] } }), firstPaint: true });
-    await r.settle();
-    expect(document.getElementById('loading')).toBeNull();
-    expect(none(r.root)).toBe(true);
-  });
-
-  test('over state the early file knows: painted early, and adopted', async () => {
-    const page = `<!doctype html><html><head></head><body data-sn-state="{ xs: [] }"><button data-sn-on-click="xs = [{ n: 'a' }]"></button>
-      <ul><template data-sn-for="x in xs"><li data-sn-text="x.n"></li></template><template data-sn-else><li id="none">None</li></template></ul></body></html>`;
-    await firstPaint(page);
-    expect(document.getElementById('none')).not.toBeNull();
-    let early: Element | null = null;
-    const r = await render(page, { firstPaint: { afterEarly: () => { early = document.getElementById('none'); } } });
-    expect(early).not.toBeNull();
-    expect(document.getElementById('none')).toBe(early);
-    r.root.querySelector('button')!.click();
-    await r.flush();
-    expect(none(r.root)).toBe(false);
   });
 });

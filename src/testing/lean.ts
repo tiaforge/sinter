@@ -1,6 +1,5 @@
-// The testing module's lean back end (docs/proposals/redesign-notes/lean-direct.md, gate 1): `render()` mounts the page
-// as a build of the lean back end runs it, from code the generator writes, against the lean runtime, in the testing
-// module's environment. `render(html, { backend: 'lean' })`, or every render with SINTER_BACKEND=lean.
+// How the testing module mounts a page (docs/proposals/redesign-notes/lean-direct.md): `render()` runs it as a build
+// does, from code the generator writes, against the runtime (src/lean), in the testing module's environment.
 import { generatePage } from '../lean/generate.js';
 import * as rt from '../lean/rt.js';
 import * as net from '../lean/net.js';
@@ -30,6 +29,7 @@ import { config, type Middleware } from '../runtime/config.js';
 import { leanApp } from '../runtime/app.js';
 import type { Env } from '../runtime/env.js';
 import type { CompiledParts } from '../compiler/types.js';
+import type { IR } from '../ir.js';
 
 const PKG = '@tiaforge-ui/sinter';
 /** where the generated module imports from: these names, resolved here */
@@ -48,14 +48,11 @@ const HOOKS = { ...(rt as any).X };
 /** a page that failed to mount leaves nothing behind */
 export const resetLean = (): void => { (rt as any).$test.reset(); setEnv(null); };
 
-/** whether this render uses the lean back end */
-export const leanOn = (backend: string | undefined): boolean => (backend ?? process.env.SINTER_BACKEND ?? 'lean') === 'lean';
-
-/** what render() asks of a mounted page: the interpreter's `App`, as far as the lean runtime has it */
+/** what render() asks of a mounted page: sinter's `App`, as far as the runtime has it */
 export interface LeanApp {
   readonly isDirty: boolean;
   flush(): void;
-  /** (a request waiting between retries: what runs now waits for the clock, as the interpreter's settle() has it) */
+  /** (a request waiting between retries: what runs now waits for the clock, for settle()) */
   readonly req: { readonly inflight: number; readonly waiting: number };
   readonly busy: number;
   /** what runs after each flush (sinter's `app.afterFlush`: the swap's reveal waits on it) */
@@ -64,7 +61,7 @@ export interface LeanApp {
   destroy(): void;
   /** the state an element holds (`data-sn-state`), or the nearest one above it */
   stateOf(el: Element): [number, any] | null;
-  /** a resource's handle: what the lean store has of the interpreter's `Resource` */
+  /** a resource's handle: what the store has of sinter's `Resource` */
   resource(name: string): any;
   request(url: string, init?: object): Promise<unknown>;
   on(name: string, fn: (p: unknown) => void): () => void;
@@ -72,9 +69,8 @@ export interface LeanApp {
   /** the page's scope (`$meta`, `$r`, ...) */
   readonly page: any;
   /** what the page was generated from: its IR and expression functions (sources) */
-  readonly ir: unknown;
+  readonly ir: IR;
   readonly fns: readonly unknown[];
-  readonly backend: 'lean';
   readonly env: Env;
   readonly root: Document;
   readonly ext: Record<string, unknown>;
@@ -84,7 +80,7 @@ export interface LeanApp {
 
 /**
  * Mounts the compiled page (already written into the document) with the lean back end. `names`/`values`: what the
- * expression functions call (helpers, actions, ...), as render() puts them in scope for the interpreter's `fns`.
+ * expression functions call (helpers, actions, ...), as render() puts them in scope.
  */
 export function mountLean(o: { parts: CompiledParts; names: string[]; values: unknown[]; env: Env; request: Middleware[]; transport: (url: string) => unknown }): LeanApp {
   const t = (rt as any).$test;
@@ -133,7 +129,6 @@ export function mountLean(o: { parts: CompiledParts; names: string[]; values: un
   // (the package's `navigate()` and `signOut()`, which a lean build resolves to this runtime's)
   leanApp.navigate = (rt as any).navigate; leanApp.signOut = (rt as any).signOut;
   const base = (app as any).appOf({}), own = {
-    backend: 'lean',
     // the environment the page runs in (a test may change it), and the warnings the runtime has for a test
     env: o.env,
     warn: () => {},
@@ -149,7 +144,7 @@ export function mountLean(o: { parts: CompiledParts; names: string[]; values: un
     // (the environment stays: what the old page's code still does, a navigation, reaches the test's record)
     destroy: () => { delete leanApp.navigate; delete leanApp.signOut; for (const f of base.cl.splice(0)) f(); t.destroy(); (rt as any).AF.length = 0; for (const k of FLAGS) delete (globalThis as any)['__snNo_' + k]; FLAGS.clear(); },
     resource: (name: string) => rt.instance().resource(name),
-    // what an island calls (the interpreter's `App`): a request through the app's middleware, server events, optimistic layers
+    // what an island calls (sinter's `App`): a request through the app's middleware, server events, optimistic layers
     request: (url: string, init?: object) => net.send(url, init),
     on: (name: string, fn: (p: unknown) => void) => (rt as any).instance().on(name, fn),
     async optimistic<T>(change: () => void, run: () => Promise<T>): Promise<T> {

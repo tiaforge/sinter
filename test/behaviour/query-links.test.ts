@@ -139,21 +139,6 @@ test('typing waits to commit, then a link: the typed query gets its own entry fi
   expect(field.value).toBe('');
 });
 
-test('hovering a same-page link prefetches nothing: the click stays in the page', async () => {
-  const { HOVER } = await import('../../src/prefetch.js');
-  const { memoryStorage } = await import('../../src/testing/index.js');
-  const requests = mockRequests({ 'GET /api/s': { items: [] } });
-  const html = `<sn-resource name="s" src="/api/s?tag={$url.tag}" select="items"></sn-resource><a href="?tag=go">go</a>`;
-  // next-page data knows this page as `/`: without the module it would request `?tag=go`'s data
-  const r = await render(html, { requests, session: memoryStorage(), pages: { 'index.html': html } });
-  await r.settle();
-  const before = requests.calls.length;
-  r.root.querySelector('a')!.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }));
-  await r.advance(HOVER);
-  await r.settle();
-  expect(requests.calls.length).toBe(before);
-});
-
 test('pending typing is committed before the link is compared: `?` clears the search, the typed URL is no duplicate', async () => {
   const requests = mockRequests({ 'GET /api/s': { items: [] } });
   const page = `<sn-resource name="s" src="/api/s?q={$url.q}" select="items"></sn-resource><input data-sn-model="$url.q"><a id="all" href="?">all</a><a id="sin" href="?q=sin">sin</a>`;

@@ -9,7 +9,7 @@ import { samePage, condOf } from './expr-queries.js';
 import { report } from './positions.js';
 import * as parse5 from 'parse5';
 import type { DefaultTreeAdapterMap } from 'parse5';
-import type { EarlyParts, EmbedSlot, RuntimeReason } from './types.js';
+import type { EmbedSlot, RuntimeReason } from './types.js';
 import { touch } from './units.js';
 import { fileConstant, collecting, headStart } from './prerender.js';
 import { stateReaders, readsParam, URL_READ } from './code-text.js';
@@ -141,22 +141,15 @@ function dropNodes(cx: Compiler, gone: Set<NodeDef>) {
   }
 }
 
-/**
- * Where each head template goes: those the early file renders last in the `<head>` (after what the browser
- * fetches and the embedded data: the Vite plugin moves them after the tags it adds, `headTemplatesLast`),
- * the rest at the end of the `<body>`, where nothing waits for them. In id order.
- */
-export function placeTemplates(cx: Compiler, doc: P5Parent, early: EarlyParts | null | undefined) {
+/** Where each head template goes: at the end of the `<body>`, where nothing waits for them. In id order. */
+export function placeTemplates(cx: Compiler, doc: P5Parent) {
   if (!cx.headTemplates.size) return;
-  const used = new Set<number>();
-  early?.ir.templates.forEach((t, i) => { if (t) used.add(i); });
   const head = cx.head ?? findHead(doc), body = findBody(doc);
   for (const [tid, tpl] of [...cx.headTemplates].sort(([a], [b]) => a - b)) {
-    // a wrapper or a text run is never cloned by the page module (docs/proposals/flat-anchors.md): its template is
-    // in the page only for the early file, which renders it as written
+    // a wrapper or a text run is never cloned by the page module (docs/proposals/flat-anchors.md)
     const t = cx.templates[tid];
-    if ((t?.a || t?.tx) && !used.has(tid)) continue;
-    const into = used.has(tid) || !body ? head : body;
+    if (t?.a || t?.tx) continue;
+    const into = body ?? head;
     if (!into) continue;
     tpl.parentNode = into as never;
     into.childNodes.push(tpl as never);
@@ -552,15 +545,14 @@ function reportLate(cx: Compiler, el: P5Element, a: string | null, code: Code, m
 }
 
 /**
- * What the browser's code reads of each `file:` value (`resourceReads` over the page module's functions and the early
- * file's), so that only that is embedded (`prune`): a build's, where nothing can change the value or read it by a
+ * What the browser's code reads of each `file:` value (`resourceReads` over the page module's functions), so that only that is embedded (`prune`): a build's, where nothing can change the value or read it by a
  * route that code does not show. Whole in dev (its modules are replaced while the page stays), with `select` (read
  * below its path), and when the page writes one (aliases included), a store function names one by its name (`merge`,
  * `upsert`, `remove`), or a stream feeds it.
  */
-function embedReads(cx: Compiler, early: EarlyParts | null | undefined): Map<string, string[][]> | null {
+function embedReads(cx: Compiler): Map<string, string[][]> | null {
   if (cx.opts.dev) return null;
-  const code = [...cx.fns, ...(early?.fns ?? [])].filter((c) => c !== '0');
+  const code = cx.fns.filter((c) => c !== '0');
   if (code.some((c) => /\$f\.(merge|upsert|remove)\(/.test(c))) return null;
   for (const n of [...cx.roots, ...cx.templates.flatMap((t) => t.nodes)]) for (const b of n.b) if (strs(b.w).some((w) => w === '$r' || w.startsWith('$r.'))) return null;
   for (const w of [...cx.actions.map((a) => a.w), ...cx.resources.map((r) => r.w), ...cx.syncs.flatMap((x) => x.events.map((e) => e.w))]) if (strs(w).some((x) => x === '$r' || x.startsWith('$r.'))) return null;
@@ -568,7 +560,7 @@ function embedReads(cx: Compiler, early: EarlyParts | null | undefined): Map<str
   return r.all ? null : r.reads;
 }
 
-export function fileJson(cx: Compiler, early?: EarlyParts | null) {
+export function fileJson(cx: Compiler) {
   let reads: Map<string, string[][]> | null | undefined;
   for (const [name, d] of cx.fileData) if (d.el && !d.el.childNodes.length && d.el.parentNode) {
     // what the browser still reads: only the fields `fields` names, of each entry; a collection's is named, always,
@@ -577,7 +569,7 @@ export function fileJson(cx: Compiler, early?: EarlyParts | null) {
     parse5.defaultTreeAdapter.insertText(d.el, `\u0001sn-json:${d.id}\u0001`);
     const value = d.fields ? pickFields(d.value, d.fields) : d.value;
     // only what the code reads of it: an object's fields, at each depth the reads name them (a list is kept whole)
-    if (reads === undefined) reads = embedReads(cx, early);
+    if (reads === undefined) reads = embedReads(cx);
     const def = cx.resources.find((x) => x.name === name);
     const paths = reads && !def?.select && !cx.page.fed.has(name) ? reads.get(name) ?? [] : null;
     cx.jsonOut.set(d.id, paths ? prune(value, paths) : value);
@@ -786,32 +778,21 @@ export function linkStyles(cx: Compiler, doc: DefaultTreeAdapterMap['document'],
   }
 }
 
-export function injectScript(cx: Compiler, doc: DefaultTreeAdapterMap['document'], early: string | null) {
+export function injectScript(cx: Compiler, doc: DefaultTreeAdapterMap['document']) {
   const html = doc.childNodes.find((n) => isElement(n) && n.tagName === 'html') as P5Element | undefined;
   const head = html?.childNodes.find((n) => isElement(n) && n.tagName === 'head') as P5Element | undefined;
   if (!head) return;
   const esc = (v: string) => v.replace(/[&"<>]/g, (c) => `&#${c.charCodeAt(0)};`);
   // first paint: the requests fixed at build time start while the head is parsed, before any script;
   // the runtime's fetch() takes the preloaded response (same URL and credentials mode)
-  if (cx.opts.early || cx.opts.lean) {
+  if (cx.opts.preloads) {
     // another origin named in a `src`: its connection (DNS, TCP, TLS) is made while the page bundle downloads,
     // instead of when the first request leaves the runtime; anonymous, as the request layer and EventSource connect
     const links = [...preconnects(cx.resources, cx.syncs).map((o) => `<link rel="preconnect" href="${esc(o)}" crossorigin>`), ...preloadLinks(cx)]
       .map((t) => parse5.parseFragment(t).childNodes[0] as P5Element);
     for (const l of links) l.parentNode = head;
-    // after the leading <meta>s (charset first) and the values the early script reads, before stylesheets and scripts
+    // after the leading <meta>s (charset first), before stylesheets and scripts
     head.childNodes.splice(headStart(cx, head), 0, ...(links as never[]));
-  }
-  if (early) {
-    // with `observe`, a classic script (the dev server bundles it) after the leading <meta>s and the values it reads
-    // (`placeFolded`), before stylesheets (a classic script waits for those before it) and scripts: it renders as the
-    // parser goes; else a render-blocking module, before the page module
-    const observe = !!cx.opts.observe;
-    const tag = parse5.parseFragment(observe ? `<script src="${esc(early)}"></script>` : `<script type="module" src="${esc(early)}" blocking="render"></script>`).childNodes[0] as P5Element;
-    tag.parentNode = head;
-    OWN_SCRIPTS.add(tag);
-    if (observe) head.childNodes.splice(headStart(cx, head), 0, tag as never);
-    else head.childNodes.push(tag as never);
   }
   const src = cx.opts.moduleSrc ?? `./${basename(cx.opts.file).replace(/\.html?$/, '')}.sinter.js`;
   const frag = parse5.parseFragment(`<script type="module" src="${esc(src)}"></script>`);
@@ -820,12 +801,11 @@ export function injectScript(cx: Compiler, doc: DefaultTreeAdapterMap['document'
   OWN_SCRIPTS.add(script);
   head.childNodes.push(script as never);
   // builds: where the Vite plugin writes the head scripts (`headMark`), before the first of the head's own elements
-  // that is a stylesheet, a module preload or a script (a classic script waits for the stylesheets before it, and the
-  // page module waits for the early script); the values the early script reads are no such script (`placeFolded`).
+  // that is a stylesheet, a module preload or a script (a classic script waits for the stylesheets before it).
   // Not before the charset declaration (`headStart`), even where a stylesheet or script of the page's own is
   if (cx.opts.headMark) {
     const start = headStart(cx, head);
-    const first = head.childNodes.findIndex((n, i) => i >= start && isElement(n) && (n.tagName === 'script' ? !cx.earlyValues.has(n) : n.tagName === 'link' && /^(stylesheet|modulepreload)/i.test(attr(n, 'rel') ?? '')));
+    const first = head.childNodes.findIndex((n, i) => i >= start && isElement(n) && (n.tagName === 'script' || n.tagName === 'link' && /^(stylesheet|modulepreload)/i.test(attr(n, 'rel') ?? '')));
     const mark = parse5.parseFragment(`<!--${cx.opts.headMark}-->`).childNodes[0]!;
     mark.parentNode = head;
     head.childNodes.splice(first, 0, mark as never);

@@ -5,9 +5,8 @@
 // render; a let may wait for a helper module that reaches a lazy package.
 import { describe, expect, test } from 'vitest';
 import { compile } from '../../src/compiler/index.js';
-import { firstPaint, mockRequests, mockStream, render } from '../../src/testing/index.js';
+import { mockRequests, mockStream, render } from '../../src/testing/index.js';
 import { configure } from '../../src/index.js';
-import { memo } from '../../src/memo.js';
 
 /** a helper that records its calls and returns new objects each time, as a parser does */
 const counting = () => {
@@ -251,64 +250,6 @@ describe('a let over a helper: its expression, at every read', () => {
   });
 });
 
-describe('first paint and takeover', () => {
-  const page = (let_: string) => `<!doctype html><html><head><script type="application/json" data-sn-resource="post">${JSON.stringify({ body: 'a b c', tags: ['x'] })}</script></head><body>
-    <sn-resource name="post" src="/api/post"></sn-resource>
-    <main data-sn-state="{ rev: 0 }" data-sn-let="{ doc: ${let_} }"><button data-sn-on-click="rev++"></button><ul><template data-sn-for="x in doc.words"><li data-sn-text="x.w"></li></template></ul><p data-sn-text="doc.words.length"></p></main></body></html>`;
-
-  test('the early script renders a let over a helper', async () => {
-    const { parse } = counting();
-    await firstPaint(page("parse(post ? post.body : '')"), { helpers: { parse } });
-    expect([...document.querySelectorAll('li')].map((x) => x.textContent)).toEqual(['a', 'b', 'c']);
-    expect(document.querySelector('p')!.textContent).toBe('3');
-  });
-
-  test('early, then a handler after the takeover that changes its input and reads it sees the new value', async () => {
-    const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
-    const html = `<!doctype html><html><head></head><body><main data-sn-state="{ xs: [1, 2], seen: 0 }" data-sn-let="{ total: sum(xs) }">
-      <p data-sn-text="total"></p><i data-sn-text="total + 1"></i><b data-sn-text="seen"></b><button data-sn-on-click="xs.push(10); seen = total"></button></main></body></html>`;
-    await firstPaint(html, { helpers: { sum } });
-    expect(document.querySelector('p')!.textContent).toBe('3');
-    expect(document.querySelector('i')!.textContent).toBe('4');
-    const r = await render(html, { helpers: { sum }, firstPaint: {} });
-    document.querySelector('button')!.click();
-    await r.flush();
-    expect(document.querySelector('b')!.textContent).toBe('13');
-    expect(document.querySelector('p')!.textContent).toBe('13');
-  });
-
-  for (const [what, expr] of [
-    ['primitive arguments', "parse(post ? post.body : '', { rev })"],
-    // new objects at every call: adopted rows matched by position
-    ['an object argument, new objects at every call: rows adopted by position', "parse(post ? post.body : '', { rev }, post)"],
-  ] as const) {
-    test(`the takeover changes nothing (${what})`, async () => {
-      const { parse } = counting();
-      const changes: string[] = [];
-      let early: Element[] = [];
-      const watch = new MutationObserver((records) => {
-        for (const x of records) {
-          if (x.type === 'childList' && [...x.removedNodes, ...x.addedNodes].some((n) => n.nodeType === 1)) changes.push(`children of ${(x.target as Element).localName}`);
-          if (x.type === 'characterData' && x.target.textContent !== x.oldValue) changes.push(`text ${x.oldValue} → ${x.target.textContent}`);
-        }
-      });
-      const r = await render(page(expr), {
-        helpers: { parse }, requests: mockRequests({ 'GET /api/post': { body: 'a b c', tags: ['x'] } }),
-        firstPaint: { afterEarly: () => { early = [...document.querySelectorAll('li')]; watch.observe(document.body, { subtree: true, childList: true, characterData: true, characterDataOldValue: true }); } },
-      });
-      await r.settle();
-      watch.disconnect();
-      expect(early.length).toBe(3);
-      expect(changes).toEqual([]);
-      const now = [...document.querySelectorAll('li')];
-      expect(now.every((x, i) => x === early[i])).toBe(true);
-      document.querySelector('button')!.click();
-      await r.flush();
-      expect([...document.querySelectorAll('li')].map((x) => x.textContent)).toEqual(['a', 'b', 'c']);
-    });
-  }
-});
-
 describe('a let may wait for a lazy helper module', () => {
   const lazyMod = (load?: () => Promise<Record<string, unknown>>) => {
     let open!: (m: Record<string, unknown>) => void, fail!: (e: unknown) => void;
@@ -353,14 +294,6 @@ describe('a let may wait for a lazy helper module', () => {
     } finally { document.removeEventListener('sn-error', on); }
   });
 
-  test('a waiting let is not early; the rest renders early', async () => {
-    const m = lazyMod();
-    await firstPaint(`<main data-sn-state="{ src: 'a b' }" data-sn-let="{ doc: crunch.parse(src) }"><h1 data-sn-text="src"></h1><p data-sn-text="doc ? doc.words.length : 'later'"></p></main>`, { lazyHelpers: m.helpers });
-    expect(document.querySelector('h1')!.textContent).toBe('a b');
-    expect(document.querySelector('p')!.textContent).toBe('');
-    expect(m.calls).toEqual([]);
-  });
-
   test('SN324 per module: anywhere but a let or a prop, with the hint; the module is not imported by the page', async () => {
     const m = lazyMod();
     await expect(render('<main data-sn-state="{ src: \'a\' }"><p data-sn-text="crunch.parse(src).words.length"></p></main>', { lazyHelpers: m.helpers }))
@@ -401,17 +334,6 @@ describe('the locale, and results that are their arguments', () => {
   const PAGE = `<!doctype html><html><head></head><body><main data-sn-state="{ n: 3 }" data-sn-let="{ title: m.inbox_title(), count: m.items_count({ count: n }), T: upper(m.inbox_title()) }">
     <p data-sn-text="title + ' | ' + count + ' | ' + T"></p><button id="de" data-sn-on-click="$locale = 'de'"></button><button id="n" data-sn-on-click="n = n + 1"></button></main></body></html>`;
 
-  test('a locale that changes between the early file and the takeover', async () => {
-    const helpers = setup();
-    try {
-      const text = () => document.querySelector('p')!.textContent;
-      const r = await render(PAGE, { helpers, firstPaint: { afterEarly: () => helpers.switchTo('de') } });
-      await r.flush();
-      document.querySelector<HTMLElement>('#n')!.click();
-      await r.flush();
-      expect(text()).toBe('Posteingang | 4 Einträge | POSTEINGANG');
-    } finally { configure({ locale: null }); }
-  });
 
   test('a let over a namespace helper that reads the locale itself: the new language', async () => {
     const helpers = setup();
@@ -428,22 +350,6 @@ describe('the locale, and results that are their arguments', () => {
     } finally { configure({ locale: null }); }
   });
 
-  test('the same, early and after the takeover', async () => {
-    const helpers = setup();
-    try {
-      const text = () => document.querySelector('p')!.textContent;
-      let early = '';
-      const r = await render(PAGE, { helpers, firstPaint: { afterEarly: () => { early = text()!; } } });
-      expect(early).toBe('Inbox | 3 items | INBOX');
-      expect(text()).toBe('Inbox | 3 items | INBOX');
-      document.querySelector<HTMLElement>('#de')!.click();
-      await r.flush();
-      expect(text()).toBe('Posteingang | 3 Einträge | POSTEINGANG');
-      document.querySelector<HTMLElement>('#n')!.click();
-      await r.flush();
-      expect(text()).toBe('Posteingang | 4 Einträge | POSTEINGANG');
-    } finally { configure({ locale: null }); }
-  });
 
   test('the built-in messages in a let: in the page\'s language, as a build compiles it', async () => {
     const page = '<main data-sn-let="{ K: fmt.plain(1) + m.hi() }"><p data-sn-text="K"></p></main>';
@@ -469,25 +375,5 @@ describe('the locale, and results that are their arguments', () => {
     r.root.querySelector('button')!.click();
     await r.flush();
     expect(r.root.querySelector('p')!.textContent).toBe('a,b1');
-  });
-});
-
-describe('memo(): the app\'s way to keep an expensive helper\'s result', () => {
-  test('a memoized helper in a let: parsed once for each body, early and after the takeover; its result frozen and shared', async () => {
-    const calls: string[] = [];
-    const parse = memo((s: string) => { calls.push(s); return { words: s.split(' ').map((w) => ({ w })) }; });
-    const html = `<!doctype html><html><head></head><body><main data-sn-state="{ src: 'a b', n: 0, frozen: null }" data-sn-let="{ doc: parse(src) }">
-      <p data-sn-text="doc.words.length"></p><ul><template data-sn-for="x in doc.words"><li data-sn-text="x.w"></li></template></ul>
-      <button id="n" data-sn-on-click="n++; frozen = Object.isFrozen(doc.words)"></button><button id="s" data-sn-on-click="src = 'c d e'"></button><b data-sn-text="n + ' ' + frozen"></b></main></body></html>`;
-    let early = '';
-    const r = await render(html, { helpers: { parse }, firstPaint: { afterEarly: () => { early = document.querySelector('p')!.textContent!; } } });
-    expect(early).toBe('2');
-    document.querySelector<HTMLElement>('#n')!.click();
-    await r.flush();
-    expect(document.querySelector('b')!.textContent).toBe('1 true');
-    document.querySelector<HTMLElement>('#s')!.click();
-    await r.flush();
-    expect([...document.querySelectorAll('li')].map((x) => x.textContent)).toEqual(['c', 'd', 'e']);
-    expect(calls).toEqual(['a b', 'c d e']);
   });
 });

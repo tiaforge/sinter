@@ -105,24 +105,20 @@ test('$dates: a date style from its table without an Intl formatter; a time, ano
 
 const html = (lang: string, body: string) => `<!doctype html><html${lang ? ` lang="${lang}"` : ''}><head></head><body data-sn-state="{ d: '2026-01-26T00:00:00Z', at: $now }">${body}</body></html>`;
 function build(page: string, extra: Partial<CompileOptions> = {}) {
-  const opts: CompileOptions = { file: '/app/index.html', root: '/app', dev: false, readFile: () => '', moduleSrc: '/page.js', helpers: { module: '/h.js', names: [], namespaces: {} }, prerender: true, early: { module: null }, ...extra };
+  const opts: CompileOptions = { file: '/app/index.html', root: '/app', dev: false, readFile: () => '', moduleSrc: '/page.js', helpers: { module: '/h.js', names: [], namespaces: {} }, prerender: true, ...extra };
   const out = compile(page, opts);
   expect(out.diagnostics.filter((x) => x.severity === 'error')).toEqual([]);
   return out;
 }
 
-test('a page in one language: the early file and the page module read the same tables, and neither imports date()', () => {
+test('a page in one language: the page module reads the tables, and does not import date()', () => {
   const out = build(html('en', '<span data-sn-text="date(d, \'long\')"></span><span data-sn-text="date(at)"></span><button data-sn-on-click="d = \'2026-02-01T00:00:00Z\'">x</button>'));
-  const tables = /const date = \$dates\("en", (\{.*\})\);/;
-  // the early file renders only the first (the clock waits for the page module), and still carries both styles
-  expect(out.early).toMatch(/import \{ \$lang, \$dates \} from '@tiaforge-ui\/sinter\/runtime';\n\$lang\("en"\);\nconst date = \$dates\("en", \{ long: \[.*\], medium: \[.*\] \}\);/);
-  expect(out.module).toMatch(/import \{ mount, \$k, rendered, \$lang, \$dates \} from '@tiaforge-ui\/sinter\/runtime';\n\$lang\("en"\);\nconst date = \$dates\("en", \{ long: \[.*\], medium: \[.*\] \}\);/);
-  expect(tables.exec(out.early!)![1]).toBe(tables.exec(out.module)![1]);
+  expect(out.module).toMatch(/import \{[^}]*\$lang, \$dates \} from '@tiaforge-ui\/sinter\/runtime';\n\$lang\("en"\);\nconst date = \$dates\("en", \{ long: \[.*\], medium: \[.*\] \}\);/);
 });
 
 test('no tables: a page without a language, a language without one, a call with a time, SN_DATE_TABLES=0', () => {
   const body = '<span data-sn-text="date(d, \'long\')"></span><button data-sn-on-click="d = \'2026-02-01T00:00:00Z\'">x</button>';
-  const plain = (out: ReturnType<typeof build>) => { expect(out.early).not.toContain('$dates'); expect(out.module).not.toContain('$dates'); expect(out.early).toMatch(/import \{ date\b/); expect(out.module).toMatch(/\bdate\b.* \} from '@tiaforge-ui\/sinter\/runtime'/); };
+  const plain = (out: ReturnType<typeof build>) => { expect(out.module).not.toContain('$dates'); expect(out.module).toMatch(/\bdate\b.* \} from '@tiaforge-ui\/sinter\/runtime'/); };
   plain(build(html('', body)));
   plain(build(html('th', body)));
   plain(build(html('en', body.replace("'long'", "'long', 'short'"))));

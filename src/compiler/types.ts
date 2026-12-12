@@ -11,7 +11,7 @@ import type { OpenApiSpec } from './openapi.js';
 import type { Code, Diagnostic } from './diagnostics.js';
 import type { CheckUnit } from './check-unit.js';
 import type { SourceMap } from './sourcemap.js';
-import type { EarlyIR, IR } from '../ir.js';
+import type { IR } from '../ir.js';
 import type { RenderedRows } from './compile.js';
 
 export interface HelperOrigin { module: string; name: string }
@@ -20,7 +20,7 @@ export interface HelperManifest {
   /** import specifier of the helpers module, or null */
   module: string | null;
   names: string[];
-  /** where a re-exported helper is declared (`export { x } from './lib.js'`, `export * from`): the early chunk imports it from there */
+  /** where a re-exported helper is declared (`export { x } from './lib.js'`, `export * from`): a module imports it from there */
   from?: Record<string, HelperOrigin>;
   namespaces: Record<string, { module: string; members: string[]; from?: Record<string, HelperOrigin>; type?: string }>;
 }
@@ -172,15 +172,8 @@ export interface CompileOptions {
    * reads (the built-in messages'). The namespace is in the helpers manifest with its entries' ids as its members.
    */
   contentNs?: Record<string, { entries: Record<string, unknown>; format: string | null; formatFn?: (entry: unknown, args: unknown, locale: string | null) => unknown; runtime?: string; export?: string; module?: string; inlineFn?: (entry: unknown) => string | null }>;
-  /**
-   * the early chunk: a second, render-blocking page entry that runs the app's early module and
-   * the bindings outside templates whose inputs exist before any data has loaded. `module`: the
-   * app's early module (`/src/sinter.early.ts`) or null; `src`: where the page loads the early
-   * entry from, injected before the page module (the Vite plugin injects it itself in builds)
-   */
-  early?: { module: string | null; src?: string | null };
-  /** prototype (bench/lean): no early file, but the head's preconnect and preload links for the page's fixed requests */
-  lean?: boolean;
+  /** builds: the head's preconnect and preload links for the page's fixed requests */
+  preloads?: boolean;
   /** static `<img>` become `<picture>` with optimized variants (docs/images.md); the adapter encodes them */
   images?: ImageHost;
   /** images from the API: an `<img>` whose `src` is bound to data gets a `srcset` of the resizing service's URLs (docs/images.md, step 2) */
@@ -191,13 +184,10 @@ export interface CompileOptions {
    * credentials, as the request layer sends cross-origin requests
    */
   origins?: string[];
-  /** the early module runs as a classic script in the head, started by `observe` (see `@tiaforge-ui/sinter/runtime/early`); with `early.src`, its tag is classic */
-  observe?: boolean;
   /**
-   * builds: the text of a comment (`<!--headMark-->`) the compiler writes in the head where the head scripts go,
-   * which the Vite plugin replaces with them (src/vite.ts) once the bundle names them: after the leading `<meta>`s,
-   * the values the early script reads and the preconnect and preload links, before the first stylesheet, module
-   * preload or script (`injectScript`). Taken from the page's tree, so no text inside an element can be the place.
+   * builds: the text of a comment (`<!--headMark-->`) the compiler writes in the head where the page's messages go,
+   * which the Vite plugin replaces with them (src/vite.ts): after the leading `<meta>`s, the build-computed values and
+   * the preconnect and preload links, before the first stylesheet, module preload or script (`injectScript`). Taken from the page's tree, so no text inside an element can be the place.
    */
   headMark?: string;
   /**
@@ -213,13 +203,6 @@ export interface CompileOptions {
   compute?: readonly string[];
   /** internal: false when a page whose path is a pattern has nothing else to run, so it gets no canonical link (`compileParts`) */
   canonicalLink?: false;
-  /** the module whose default export is the app's `prefetch` feature (every page's description), added to the page's features */
-  prefetch?: string | null;
-  /**
-   * internal (a build that decides `prefetch` once every page has compiled): the result can be given its page module
-   * again with another `prefetch` (`moduleWith`)
-   */
-  prefetchLater?: true;
   /** also return where each function in `fns` was written (`CompiledParts.sources`), for the page module's source map */
   sourcemap?: boolean;
   /** where the app's components are (default `<root>/src/components`): `<name>.html` is the component `<name>` */
@@ -346,10 +329,6 @@ export interface FnSources { fns: Array<FnSource | null>; content: Record<string
 
 export interface CompileResult {
   html: string;
-  /** the parts of the core its page module uses (`coreParts`, src/core-parts.ts); absent for a static page */
-  core?: string[];
-  /** the parts of the early runtime its early file uses (`earlyRuntimeParts`, src/runtime/early-flags.ts); absent without an early file */
-  earlyRuntime?: string[];
   /** the page loads query-links: its Speculation Rules leave out its own URLs with another query */
   sameLinks?: true;
   /** the page module; with `static`, the HTML does not load it */
@@ -366,8 +345,6 @@ export interface CompileResult {
   lazyScripts?: Array<{ module: string; lazy: string[]; of?: string }>;
   /** with `sourcemap`: the page module's source map, from each function back to the markup (null-free; absent when nothing maps) */
   map?: SourceMap;
-  /** with `sourcemap`: the early module's source map */
-  earlyMap?: SourceMap;
   diagnostics: Diagnostic[];
   files: string[];
   /**
@@ -390,8 +367,6 @@ export interface CompileResult {
   globs?: Array<{ dir: string; match: string }>;
   /** with `check: true` */
   check?: CheckUnit;
-  /** with `early`: the page's early module, or null when the page has nothing to run early */
-  early?: string | null;
   /** the built-in message keys the page calls (markup only; modules are collected by the adapter); absent without built-in messages */
   messages?: string[];
   /** with `images` */
@@ -404,8 +379,6 @@ export interface CompileResult {
   waits?: Array<{ file: string; line: number; col: number; what: string; widths: string }>;
   /** every width the page asks the resizing service for (`remoteImages`) */
   remoteWidths?: number[];
-  /** what another page needs to request this page's data ahead (null: nothing) */
-  prefetch: PrefetchParts | null;
   /** the page's embedded-data placeholders, for a server that fills them (`sinter-embed.json`) */
   embed: EmbedSlot[];
   /** helpers the server runs (`compute`): the page's jobs, each with its placeholder, last in the head */
@@ -428,47 +401,6 @@ export interface CompileResult {
   keptBound?: string[];
   /** `<html data-sn-swap="off">`: links to this page load it */
   swapOff?: true;
-}
-
-/** What the early chunk runs: the bindings that can render before data, and what they import. */
-export interface EarlyParts {
-  ir: EarlyIR;
-  fns: string[];
-  /** with `sourcemap` */
-  sources?: FnSources;
-  /** helper names and namespace members the early bindings call */
-  helpers: string[];
-  namespaces: Record<string, string[]>;
-  /** the built-in formatters the early bindings call (EARLY_FORMATTERS), imported from the package */
-  formatters?: string[];
-  /** the early renderers of the components whose uses render early (their `cmp` bindings): by local name, the module */
-  renderers?: Record<string, string>;
-  /** an app without languages: the page's literal `<html lang>`, the locale of the formatters and `$locale` (`$lang`) */
-  lang?: string;
-}
-
-/**
- * What another page needs to request this page's data ahead (the `prefetch` feature): its
- * `data-sn-path` patterns and the resources whose request only `$url` decides. Function indexes
- * point into `fns`.
- */
-export interface PrefetchParts {
-  path: string[];
-  /**
-   * a paginated resource's first page: `q` its parameters (`firstParams`), and with `model` (paginate) `sp`, the page the
-   * link's URL names, as the early file reads it (`startOf`): from page 2 on, `q` with `k` set to the page (`o`: the items to skip)
-   */
-  res: Array<{ u: number; i?: string; t?: string; k?: 1; q?: Record<string, string>; sp?: { k: string; s: number; o?: 1 } }>;
-  fns: string[];
-  /** the URL helpers its functions call (`$hv`, `$hq`, `$href`, `withParams`, `toPage`), from the prefetch module */
-  uses: string[];
-  /** helper names and namespace members the functions call */
-  helpers: string[];
-  namespaces: Record<string, string[]>;
-  /** the page's array parameters (`IR.urlArrays`) */
-  a?: string[];
-  /** `data-sn-signed-in`: where its API's token is stored, and the condition (index into `fns`): signed out, nothing is requested ahead */
-  g?: { t: { s: 'l' | 's'; k: string }; f?: number };
 }
 
 /**
@@ -525,18 +457,11 @@ export interface RuntimeReason { what: string; file: string; line: number; col: 
 export interface CompiledParts {
   html: string;
   /**
-   * internal (`prefetchLater`): what another page can request ahead for this one as its description gives it
-   * (`describeOnly`: `prefetch`), read off the first pass's walk, which compiles a branch as a template as a
-   * description does (the result's `prefetch` comes from the pass whose decided branches are page markup); or why it
-   * is not read there
-   */
-  firstPrefetch?: { parts: PrefetchParts | null } | { why: string };
-  /**
    * why the page needs the runtime, in document order; empty when nothing on it runs in the browser (with
    * `prerender`: then the page gets no script, and its stylesheets are linked: see `static`)
    */
   runtime: RuntimeReason[];
-  /** with `prerender`, nothing on the page runs in the browser: no page module, no early script */
+  /** with `prerender`, nothing on the page runs in the browser: no page module */
   static?: true;
   ir: IR;
   fns: string[];
@@ -576,8 +501,6 @@ export interface CompiledParts {
   globs?: Array<{ dir: string; match: string }>;
   /** with `check: true` */
   check?: CheckUnit;
-  /** with `early`: the early chunk's bindings, or null when none can run early */
-  early?: EarlyParts | null;
   /** with `images` */
   images?: ImageResult;
   /** with `paintCss`: the rules of the page's reserved space, empty when none */
@@ -590,8 +513,6 @@ export interface CompiledParts {
   remote?: RemoteConfig;
   /** every width the page asks the service for */
   remoteWidths?: number[];
-  /** what another page needs to request this page's data ahead; null when no request is decided by the URL alone */
-  prefetch: PrefetchParts | null;
   /** the page's embedded-data placeholders, in document order */
   embed: EmbedSlot[];
   /** helpers the server runs (`compute`): the page's jobs, each with its placeholder */

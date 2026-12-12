@@ -15,7 +15,7 @@ test('a click before the action code is here waits for it, and sends the state o
       <form data-sn-post="/api/save" data-sn-body="{ n: n }" data-sn-then="done = true"><button>save</button></form>
       <button class="inc" type="button" data-sn-on-click="n = n + 1">+</button>
       <p data-sn-text="done ? 'saved' : ''"></p>
-    </div>`, { requests, backend: 'lean' });
+    </div>`, { requests });
   const form = root.querySelector('form')!;
   const submit = new Event('submit', { bubbles: true, cancelable: true });
   form.dispatchEvent(submit);

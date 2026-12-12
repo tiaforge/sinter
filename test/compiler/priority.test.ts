@@ -3,7 +3,7 @@
 import { expect, test } from 'vitest';
 import { compileParts, type CompileOptions } from '../../src/compiler/index.js';
 
-const opts = (early = true): CompileOptions => ({ file: '/app/index.html', root: '/app', dev: false, readFile: () => '', moduleSrc: '/page.js', helpers: { module: null, names: [], namespaces: {} }, ...(early ? { prerender: true, early: { module: null } } : {}) });
+const opts = (early = true): CompileOptions => ({ file: '/app/index.html', root: '/app', dev: false, readFile: () => '', moduleSrc: '/page.js', helpers: { module: null, names: [], namespaces: {} }, ...(early ? { prerender: true, preloads: true } : {}) });
 const page = (body: string) => `<!doctype html><html><head></head><body data-sn-state="{ sel: null, open: false }">${body}</body></html>`;
 const lo = (html: string) => {
   const out = compileParts(page(html), opts());
@@ -46,20 +46,6 @@ test('`then` on a resource and `when` are reads', () => {
     <sn-resource name="c" src="/api/c"></sn-resource>
     <sn-resource name="d" src="/api/d" then="sel = c.id"></sn-resource>
     <p data-sn-text="b.x + d.x"></p>`).names).toEqual([]);
-});
-
-test('the preload link of a low-priority resource carries fetchpriority="low", the early request `lo`; embedded data is never marked', () => {
-  const { out } = lo(`
-    <sn-resource name="user" src="/api/user"></sn-resource>
-    <sn-resource name="tags" src="/api/tags"></sn-resource>
-    <sn-resource name="detail" src="/api/d/{sel.id}" when="sel || $url.d"></sn-resource>
-    <sn-resource name="emb" src="/api/emb"></sn-resource>
-    <p data-sn-text="user.name"></p>
-    <dialog><p data-sn-text="tags.length + detail.x + emb.y"></p></dialog>`);
-  const head = out.html.slice(0, out.html.indexOf('<body'));
-  expect(head).toContain('<link rel="preload" as="fetch" crossorigin="" href="/api/user">');
-  expect(head).toContain('<link rel="preload" as="fetch" crossorigin="" href="/api/tags" fetchpriority="low">');
-  expect(out.early!.ir.res).toEqual([expect.objectContaining({ src: ['/api/d/', 0], lo: 1 })]);
 });
 
 test('embedded data: no request, so no mark', () => {

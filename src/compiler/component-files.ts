@@ -1,9 +1,7 @@
 // Component files: reading and kinding a component's file (its template, script and styles), the libraries a tag
 // comes from, and the paths and packages they are written relative to.
 import { attr, type P5Element, type P5Parent, type P5Node } from './dom.js';
-import * as parse5 from 'parse5';
-import type { DefaultTreeAdapterMap } from 'parse5';
-import { declaringTemplate, kindOfComponent } from './head.js';
+import { kindOfComponent } from './head.js';
 import { inlineScriptLang, inlineScriptPath, inlineScripts, componentPaths, COMPONENT_NAME } from './components.js';
 import { normalize } from './file-paths.js';
 import type { CompileLibrary } from './types.js';
@@ -11,7 +9,7 @@ import { distance, suggest } from './diagnostics.js';
 import { report } from './positions.js';
 import type { Compiler, ComponentFile, CachedComponent, Use } from './compile.js';
 import { RETIRED } from './markup-names.js';
-import { scriptMayFill, pascalName } from './component-uses.js';
+import { pascalName } from './component-uses.js';
 import { once } from './expand.js';
 
 /**
@@ -112,28 +110,6 @@ export function componentFile(cx: Compiler, tag: string): ComponentFile | null {
     {
       const f = file.replace(/\.html$/, '.css');
       try { c.cssText = cx.opts.readFile(f); c.cssFile = f; } catch { /* none */ }
-    }
-    // its early renderer: `<tag>.early.ts` beside it, run by the early script where the use's props are known before
-    // the page module (only with a script: the instance adopts what it rendered)
-    if (c.script) for (const ext of ['.ts', '.js', '.mts', '.mjs']) {
-      const f = file.replace(/\.html$/, `.early${ext}`);
-      let text: string;
-      try { text = cx.opts.readFile(f); } catch { continue; }
-      c.early = f.startsWith(root + '/') ? f.slice(root.length) : f;
-      c.earlyDefault = /export\s+default\b|export\s*\{[^}]*\bas\s+default\b/.test(text);
-      break;
-    }
-    // a root element with no content of its own (white space at most): what the component shows is its script's
-    // (SN543 where a use of it would render early). Not a `hidden` root: it shows nothing, whatever its script does
-    // (a component that only works: measures, warms a parser up, listens). Nor one whose script writes no content:
-    // no DOM-writing call, and its root passed to no function (a library's `mount(this.root)`): a resize handle that
-    // only listens is empty by design
-    if (c.script && scriptText !== null && scriptMayFill(scriptText)) {
-      const t = declaringTemplate(parse5.parseFragment(c.text).childNodes) as DefaultTreeAdapterMap['template'] | null;
-      const roots = t ? t.content.childNodes.filter((n): n is P5Element => 'tagName' in n) : [];
-      if (roots.length === 1 && roots[0]!.tagName !== 'template' && !roots[0]!.tagName.includes('-') && roots[0]!.tagName !== 'slot'
-        && !roots[0]!.attrs.some((a) => a.name === 'hidden')
-        && roots[0]!.childNodes.every((n) => n.nodeName === '#text' && !(n as DefaultTreeAdapterMap['textNode']).value.trim())) c.scriptFilled = true;
     }
   }
   cx.componentFiles.set(tag, c);

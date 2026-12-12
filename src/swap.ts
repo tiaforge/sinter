@@ -2,7 +2,7 @@
 // app fetches that page's HTML (the request a load sends; nothing changes on the server) and swaps its body
 // in, keeping the elements both pages name with `data-sn-permanent`; the new page's code mounts in the
 // same step. This is the stub every page that swaps carries: it decides, intercepts the browser's
-// `navigate` event, and loads the rest (swap-run.ts) when a navigation needs it. Where the browser has no
+// `navigate` event, and loads the rest (lean/swap-run.ts) when a navigation needs it. Where the browser has no
 // Navigation API, or one without `sourceElement` (Chromium 102 to 134, links.ts), it does nothing: every navigation
 // stays a page load.
 import { INFO, RANK, api, ask, asked, chain } from './links.js';
@@ -145,7 +145,7 @@ export function swap(list: SwapPage[]): Feature {
             };
             // the fetch and the plan before the URL changes where the browser waits (a second click before the page
             // is ready replaces this navigation, as with loads); else in the handler, after it changed
-            const ready = () => (p ??= import('./swap-run.js').then((m) => m.prepare(s, i, c.signal)).catch(() => (c.signal.aborted ? null : false)));
+            const ready = () => (p ??= import('./lean/swap-run.js').then((m) => m.prepare(s, i, c.signal)).catch(() => (c.signal.aborted ? null : false)));
             // false: a load instead; null: a newer navigation has the page
             e.intercept({
               scroll: 'manual',

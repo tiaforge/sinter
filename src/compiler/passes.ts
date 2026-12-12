@@ -16,7 +16,6 @@ import { RENDER_STATS } from './evaluation.js';
 import { INERT_FILLS, OWN_SCRIPTS, RENDERED_FILE, REWROTE, MARKED, SCOPED, WRITTEN } from './node-marks.js';
 import { SHARED } from './parse-caches.js';
 import { foldValues, foldGain } from './prerender.js';
-import { firstPrefetch } from './early-parts.js';
 import { foldedState } from './second-pass.js';
 import { isSecondPass, unclean } from './hand-off.js';
 import { auditing, setAuditing } from './route-switches.js';
@@ -358,21 +357,19 @@ function fromTemplate(html: string, options: CompileOptions): CompiledParts | nu
 function compilePasses(html: string, options: CompileOptions): CompiledParts & { canonicalOnly?: boolean } {
   const kept = fromTemplate(html, options);
   if (kept) return kept;
-  const pass = { first: null as Compiler | null, described: undefined as CompiledParts['firstPrefetch'] };
+  const pass = { first: null as Compiler | null };
   // (what the first pass changed of the build's unit, put back once its decisions are taken: `units.ts`)
   try {
-    const out = compileTwice(html, options, pass);
-    return pass.described ? { ...out, firstPrefetch: pass.described } : out;
+    return compileTwice(html, options, pass);
   } finally { if (pass.first) restoreUnit(pass.first); }
 }
 
-function compileTwice(html: string, options: CompileOptions, pass: { first: Compiler | null; described?: CompiledParts['firstPrefetch'] }): CompiledParts & { canonicalOnly?: boolean } {
-  // a first pass on `c`: walked up to its decisions, its prefetch described as the walk left it (`prefetchLater`), settled
+function compileTwice(html: string, options: CompileOptions, pass: { first: Compiler | null }): CompiledParts & { canonicalOnly?: boolean } {
+  // a first pass on `c`: walked up to its decisions, settled
   const walkFirst = (c: Compiler, finished: boolean) => {
     pass.first = c;
     if (finished) c.finishedFirst = true;
     const w = c.walkPage(html);
-    if (options.prefetchLater) pass.described = firstPrefetch(c);
     c.settle();
     return w;
   };
@@ -515,8 +512,8 @@ function unitPass(c: Compiler, run: () => CompiledParts, again: () => CompiledPa
 
 /**
  * A second pass's output, off the objects of the unit it placed (`units.ts`, `holdUnit`), which are given back as they
- * were after it: its IR and the early file's, copied (what else it returns is the page's own, or text).
+ * were after it: its IR, copied (what else it returns is the page's own, or text).
  */
 function detachOutput<T extends CompiledParts>(o: T): T {
-  return { ...o, ir: structuredClone(o.ir), fns: o.fns.slice(), ...(o.early ? { early: structuredClone(o.early) } : {}), ...(o.sources ? { sources: structuredClone(o.sources) } : {}) };
+  return { ...o, ir: structuredClone(o.ir), fns: o.fns.slice(), ...(o.sources ? { sources: structuredClone(o.sources) } : {}) };
 }

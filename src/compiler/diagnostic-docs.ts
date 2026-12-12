@@ -431,11 +431,6 @@ export const DIAGNOSTIC_DOCS: Record<Code, DiagnosticDoc> = {
     means: 'The inlang project has messages without a text in one of its languages, so pages in that language show the base language\'s text. Reported by the build.',
     fix: 'Add the translations to the language\'s message file.',
   },
-  SN523: {
-    example: 'early script of index.html: assets/index-head.js 12.4 kB gzip, over the first-paint budget of 10.0 kB',
-    means: 'The script that renders before the first paint is larger than the budget (`sinter({ firstPaint: { budget } })`, 10 kB gzip by default). It blocks the first frame, so its size is paid on every visit. The message names the largest modules. Reported by the build.',
-    fix: 'Keep heavy imports out of `src/sinter.early.ts` and of the helpers that early bindings call, or raise the budget.',
-  },
   SN524: {
     example: '_redirects has 2400 fixed rules and 12 with patterns; Cloudflare Pages reads at most 2,000 and 100 (Netlify has no such limit)',
     means: 'The `_redirects` file the build writes has more rules than Cloudflare Pages reads; the rest would be ignored there. Reported by the build.',
@@ -529,11 +524,6 @@ export const DIAGNOSTIC_DOCS: Record<Code, DiagnosticDoc> = {
     example: '`upsert(comments, …)` replaces the whole list: resource `comments` has no `key`, and its `type` is `Comment[]`',
     means: 'Without `key` a resource is one object, here one holding a list. A change aimed at one item changes the whole value: `upsert` replaces the list with the item, `merge` merges fields into the list and `remove` sets it to `null`. Reported where `upsert`, `merge` or `remove` (in a handler, or an `<sn-event op>` in a `<sn-sync>`) targets a resource without `key` whose `type` is a list (`Comment[]`, `Array<Comment>`) or whose OpenAPI response is a list (that declaration is also `SN517`). Dev builds also warn at runtime when an `upsert` or `merge` reaches a resource without `key` that holds a list, typed or not.',
     fix: 'Add `key` with the field that identifies an item, such as `key="id"`: the resource becomes a list of items, and each change applies to one. To replace the whole list on purpose, reload it with `refresh(name)` or `op="refresh"`.',
-  },
-  SN543: {
-    example: '`<doc-view>` is filled by its script at mount, after the first paint, where the early script renders what is around it: its content moves what follows it',
-    means: 'A component whose root has no content of its own is shown by its script, which runs in the page module, after the first paint. Where the early script renders the page around the use (its props are known before the page module: constants, the URL, [embedded data](first-paint.md#embedded-data)), the page is painted with the root empty, and the script\'s content then pushes down what follows it (layout shift, CLS). Reported for a use whose props the early script knows, in a page root or in a branch or row it renders, of a component with a script and no early renderer, by the build (`sinter check` does not compile the early script). Not for a component whose root is `hidden`: it shows nothing, whatever its script does. Nor for one whose script writes no content: no DOM-writing call (`innerHTML`, `textContent`, `append`, `replaceChildren`, `createElement`, `cloneNode`, …) and its root passed to no function, such as a resize handle that only listens.',
-    fix: 'Give the component an early renderer, `<name>.early.ts` beside its script, whose default export fills the root from the props (`export default (root, props) => { … }`): the early script runs it on the pages that use it this way, and the instance sees `this.early` and keeps what it rendered ([docs/components.md](components.md#early-renderers)). Or reserve the root\'s space with CSS. A component whose content may appear late can stay: this is a warning.',
   },
   SN544: {
     example: '`<li>` has a `data-sn-on-click` handler, but takes no focus: a keyboard or screen reader user cannot reach it',

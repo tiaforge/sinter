@@ -18,7 +18,7 @@ import { date, isCalendarDate, bytes, number } from '../runtime/helpers.js';
 import { config } from '../runtime/config.js';
 import { $hv, $hq, $href } from '../runtime/url.js';
 import type { Binding, PathRef, TemplateDef, NodeDef } from '../ir.js';
-import type { FoldArg, EarlyParts } from './types.js';
+import type { FoldArg } from './types.js';
 import { report } from './positions.js';
 import { foldReason } from '../fold-check.js';
 import { scriptJson } from './files.js';
@@ -461,30 +461,21 @@ export function foldScriptsOut(cx: Compiler) {
 export function headStart(cx: Compiler, head: P5Element): number {
   const charset = head.childNodes.findIndex((n) => isElement(n) && n.tagName === 'meta' && (attr(n, 'charset') !== undefined || (attr(n, 'http-equiv') ?? '').toLowerCase() === 'content-type'));
   let at = charset + 1;
-  for (let i = at; i < head.childNodes.length; i++) { const n = head.childNodes[i]!; if (isElement(n) && n.tagName !== 'meta' && !cx.earlyValues.has(n)) break; if (isElement(n)) at = i + 1; }
+  for (let i = at; i < head.childNodes.length; i++) { const n = head.childNodes[i]!; if (isElement(n) && n.tagName !== 'meta') break; if (isElement(n)) at = i + 1; }
   return at;
 }
 
 /**
- * Where a value `foldScriptsOut` wrote goes. One that an early function reads (`$.$d(id)`): after the head's leading
- * `<meta>`s, before the early script wherever it comes from (the dev server's tag, `injectScript`; a build's head
- * scripts, src/vite.ts), which makes the page's states as it starts and reads each value from the head parsed so
- * far. One that no early function reads: at the end of the `<body>`, where nothing waits for it (the page module
+ * Where a value `foldScriptsOut` wrote goes: at the end of the `<body>`, where nothing waits for it (the page module
  * finds any by its id when it mounts).
  */
-export function placeFolded(cx: Compiler, doc: P5Parent, early: EarlyParts | null | undefined) {
+export function placeFolded(cx: Compiler, doc: P5Parent) {
   const body = findBody(doc);
   if (!body || !cx.headEl) return;
   for (const el of cx.headEl.childNodes.filter(isElement)) {
     const id = el.tagName === 'script' ? Number(attr(el, 'data-sn') ?? NaN) : NaN;
     if (!cx.foldScripts.has(id)) continue;
     detach(el);
-    if (early?.fns.some((c) => c.includes(`$.$d(${id})`))) {
-      el.parentNode = cx.headEl;
-      cx.headEl.childNodes.splice(headStart(cx, cx.headEl), 0, el as never);
-      cx.earlyValues.add(el);
-      continue;
-    }
     el.parentNode = body as never;
     body.childNodes.push(el as never);
   }

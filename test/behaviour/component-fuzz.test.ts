@@ -1,15 +1,13 @@
 // @vitest-environment jsdom
 // Random nested components (plain, if/else, component-tag, slot and choice roots, with fills and slot content; one
 // without props, declared by its bare `<template>`; lists with an empty state: in a root, a fill, slot content, rows),
-// loops, branches and texts, over one list, and branches over a flag of the page's state (`g`: a branch its initial value
-// closes is not in the early file, docs/first-paint.md): after a state change the page must equal a fresh render of the new
-// state, the build over constants, the early script's first paint taken over by the page module, and the first
-// paint over the list as embedded data (which the early script renders), before and after the takeover; and the list
-// as the result of a waiting let over a lazy helper that the server runs (`sinter({ compute })`, docs/compute.md), from
-// the embedded data's text: with the result in the page, painted early and taken over; without, once the module loads.
+// loops, branches and texts, over one list, and branches over a flag of the page's state: after a state change the
+// page must equal a fresh render of the new state, the build over constants, the page as a build heads it (`firstPaint`), the list as
+// embedded data, and the list as the result of a waiting let over a lazy helper that the server runs (`sinter({
+// compute })`, docs/compute.md), from the embedded data's text: with the result in the page, and without, once the
+// module loads.
 import { expect, test } from 'vitest';
 import { render } from '../../src/testing/index.js';
-import { reset as resetCore } from '../core-flags.js';
 
 /** a small seeded PRNG, so a failure names its case */
 function rng(seed: number) {
@@ -120,11 +118,9 @@ function shape(n: Node): string {
 const lit = (x: unknown) => JSON.stringify(x).replace(/"/g, "'");
 const SEEDS = Number(process.env.SN_FUZZ_SEEDS ?? 300), DEPTH = Number(process.env.SN_FUZZ_DEPTH ?? 2);
 
-test('random nested components: a state change renders what a fresh render, the constant build and the early takeover render', async () => {
+test('random nested components: a state change renders what a fresh render, the constant build, embedded data and a computed result render', async () => {
   const failures: string[] = [];
   for (let seed = 1; seed <= SEEDS; seed++) {
-    // each seed on the smallest core for its page (test/core-flags.ts)
-    resetCore();
     const r = rng(seed);
     const body = markup(r, 'x', DEPTH);
     const tpl = `<template data-sn-for="x in d">${body}</template>`;
@@ -150,28 +146,24 @@ test('random nested components: a state change renders what a fresh render, the 
       const early = await render(page(b, true), { components: COMPONENTS, firstPaint: true });
       await early.settle();
       const took = seen(early.root);
-      // the list as a resource's embedded data, which the early script renders: its first paint, and that taken over
-      let painted = '';
-      const emb = await render(embedded(b), { components: COMPONENTS, firstPaint: { afterEarly: () => { painted = seen(document.body); } } });
+      // the list as a resource's embedded data
+      const emb = await render(embedded(b), { components: COMPONENTS, firstPaint: true });
       await emb.settle();
       const embTook = seen(emb.root);
-      // (an empty state whose list the compiler follows to the resource, `c-empty`'s through its prop or a fill's over `$slot`,
-      // is in it too: the early file knows an embedded resource's status at mount, docs/spec.md "Resource status early")
-      // as a build compiles it (shared templates kept once, the tables compacted), early and after a change
+      // as a build compiles it (shared templates kept once, the tables compacted), after a change
       const build = await render(page(a, true, ga), { components: COMPONENTS, dev: false, firstPaint: true });
       (build.root.querySelector('#w') as HTMLButtonElement).click();
       await build.settle();
       const inBuild = seen(build.root);
-      // the server's result in the page: painted early, and taken over; an empty placeholder: once the module has loaded
-      let cPainted = '';
-      const comp = await render(computed(b), { components: COMPONENTS, dev: false, lazyHelpers: LAZY, compute: { helpers: ['crunch.unpack'], run: { 'crunch.unpack': unpack } }, firstPaint: { afterEarly: () => { cPainted = seen(document.body); } } });
+      // the server's result in the page; an empty placeholder: once the module has loaded
+      const comp = await render(computed(b), { components: COMPONENTS, dev: false, lazyHelpers: LAZY, compute: { helpers: ['crunch.unpack'], run: { 'crunch.unpack': unpack } }, firstPaint: true });
       await comp.settle();
       const cTook = seen(comp.root);
       const waited = await render(computed(b), { components: COMPONENTS, dev: false, lazyHelpers: LAZY, compute: { helpers: ['crunch.unpack'] }, firstPaint: true });
       await waited.settle();
       const cWaited = seen(waited.root);
-      for (const [what, got] of [['after a change', after], ['over constants', built], ['early, taken over', took], ['first paint over embedded data', painted], ['embedded, taken over', embTook], ['in a build, after a change', inBuild],
-        ['first paint over a computed result', cPainted], ['computed, taken over', cTook], ['computed without a result, once loaded', cWaited]] as const) {
+      for (const [what, got] of [['after a change', after], ['over constants', built], ['with firstPaint', took], ['over embedded data', embTook], ['in a build, after a change', inBuild],
+        ['over a computed result', cTook], ['computed without a result, once loaded', cWaited]] as const) {
         if (got !== fresh) failures.push(`seed ${seed} ${what}: ${tpl}\n  data ${lit(b)}\n  got   ${got}\n  fresh ${fresh}`);
       }
     } catch (e) {

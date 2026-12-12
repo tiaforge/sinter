@@ -24,7 +24,7 @@ const PAGE = `<html><head></head><body><div data-sn-state="{ doc: ${DOC}, rows: 
 </div></body></html>`;
 
 const build = (dev: boolean) => compile(PAGE, {
-  file: '/test/index.html', root: '/test', dev, prerender: true, early: { module: null }, moduleSrc: '/m.js',
+  file: '/test/index.html', root: '/test', dev, prerender: true, preloads: true, moduleSrc: '/m.js',
   helpers: { module: null, names: [], namespaces: {} }, componentNames: Object.keys(COMPONENTS),
   readFile: (p) => { const n = /components\/([\w-]+)\.html$/.exec(p)?.[1]; if (n && COMPONENTS[n]) return COMPONENTS[n]; throw new Error(`no such file: ${p}`); },
 });
@@ -54,11 +54,9 @@ describe('the page module\'s tables, compacted', () => {
     const heads = [...out.html.matchAll(/<template id="sn-t-(\d+)"/g)].map((m) => +m[1]!);
     expect(heads.length).toBeGreaterThan(0);
     for (const h of heads) expect(h).toBeLessThan(ir.templates.length);
-    // the early file renders the branch from its head template: the one the page module's anchor names
-    expect(out.early).toBeTruthy();
+    // the branch's head template is the one the page module's anchor names
     const branch = +/<template id="sn-t-(\d+)"><i>open<\/i><\/template>/.exec(out.html)![1]!;
     expect(ir.roots.flatMap((n: { b: unknown[] }) => n.b).find((b: { k: string }) => b.k === 'if').x).toBe(branch);
-    expect(out.early).toContain(`, ${branch}, null,`);
     // (after the templates that went: numbered again)
     expect(branch).toBeLessThan(+/<template id="sn-t-(\d+)"><i>open<\/i><\/template>/.exec(dev.html)![1]!);
     // a loop's index name is its template's index

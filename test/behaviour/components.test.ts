@@ -2,7 +2,7 @@
 // read-only, slots in the caller's scope, events out through emit(), the tag replaced by
 // the component's single root.
 import { describe, expect, test } from 'vitest';
-import { firstPaint, mockRequests, render } from '../../src/testing/index.js';
+import { mockRequests, render } from '../../src/testing/index.js';
 import { compile } from '../../src/compiler/index.js';
 
 const PREVIEW = `<template data-sn-props="{ article: { slug: string; title: string; description: string }; compact?: boolean }" data-sn-emits="{ select: string }">
@@ -219,11 +219,6 @@ describe('markup-only components', () => {
     });
   });
 
-  test('first paint: a component over embedded data and state renders before the page module', async () => {
-    const { root } = await firstPaint(`<div data-sn-state="{ now: '--:--' }"><live-clock data-sn-with="{ time: now }"></live-clock></div>`,
-      { components: { 'live-clock': '<template data-sn-props="{ time: string }"><time data-sn-text="time"></time></template>' } });
-    expect(root.querySelector('time')!.textContent).toBe('--:--');
-  });
 });
 
 describe('an action on a component\'s tag, triggered by its event', () => {
@@ -332,33 +327,6 @@ describe('component diagnostics', () => {
     expect(codes('<table><tbody><x-row></x-row></tbody></table>', { 'x-row': '<template data-sn-props=""><tr><td>1</td></tr></template>' }))
       .toEqual([expect.stringMatching(/^SN102 `<x-row>` is written in a table/)]);
     expect(codes('<table><tbody><template data-sn-for="r in [1]" data-sn-key="r"><x-row></x-row></template></tbody></table>', { 'x-row': '<template data-sn-props=""><tr><td>1</td></tr></template>' })).toEqual([]);
-  });
-});
-
-describe('data-sn-early="off"', () => {
-  const CLOCK = '<template data-sn-props="{ time: string }"><time data-sn-text="time"></time></template>';
-  // a helper: not a build-time constant, so only the early script renders it before the page module
-  const PAGE = (early: string) => `<div data-sn-state="{ now: label() }"><live-clock data-sn-with="{ time: now }"${early}></live-clock><b data-sn-text="now"></b></div>`;
-  // a label only the browser knows (a helper over what it closes over does not run at build time)
-  const clockText = '--:--';
-  const helpers = { label: () => clockText };
-
-  test('a use with it is left out of the early script and renders when the page module runs; another use is not', async () => {
-    const both = `${PAGE(' data-sn-early="off"')}${PAGE('')}`;
-    const early = await firstPaint(both, { helpers, components: { 'live-clock': CLOCK } });
-    expect([...early.root.querySelectorAll('time')].map((t) => t.textContent)).toEqual(['', '--:--']);
-    // the page's own binding still renders early
-    expect(early.root.querySelector('b')!.textContent).toBe('--:--');
-    const { root } = await render(both, { helpers, components: { 'live-clock': CLOCK } });
-    expect([...root.querySelectorAll('time')].map((t) => t.textContent)).toEqual(['--:--', '--:--']);
-  });
-
-  test('the early module holds less; the attribute belongs on the tag', () => {
-    const out = (page: string, c = CLOCK) => compile(page, { file: '/p/index.html', root: '/p', dev: false, helpers: { module: '/h.js', names: ['label'], namespaces: {} }, early: { module: null },
-      readFile: (p) => { if (p === '/p/src/components/live-clock.html') return c; throw new Error('missing'); } });
-    expect((out(PAGE(' data-sn-early="off"')).early ?? '').length).toBeLessThan((out(PAGE('')).early ?? '').length);
-    expect(out(PAGE(' data-sn-early="later"')).diagnostics.map((d) => d.code)).toEqual(['SN401']);
-    expect(out(PAGE(''), CLOCK.replace('<template ', '<template data-sn-early="off" ')).diagnostics.map((d) => d.code)).toEqual(['SN102']);
   });
 });
 

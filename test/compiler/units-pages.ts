@@ -30,6 +30,6 @@ export function build(name: string, body: string, units?: Map<string, unknown>, 
     helpers: { module: null, names: [], namespaces: {} }, readFile: (p) => { if (p in files) return files[p]!; throw new Error(p); },
     ...(units ? { units } : {}), ...(check ? { check: true } : {}),
   });
-  return { html: out.html, module: out.module, early: out.early, runtime: out.runtime, diagnostics: out.diagnostics, check: out.check };
+  return { html: out.html, module: out.module, runtime: out.runtime, diagnostics: out.diagnostics, check: out.check };
 }
 

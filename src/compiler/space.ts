@@ -6,7 +6,7 @@ import * as parse5 from 'parse5';
 import type { DefaultTreeAdapterMap } from 'parse5';
 import { keptOf } from './finish.js';
 import { unsizedFix } from './bindings.js';
-import { predictable } from './early-parts.js';
+import { BUILTIN_CALL } from './code-text.js';
 import type { NodeDef, ResourceDef, Binding } from '../ir.js';
 import { devBinding } from './walk.js';
 import { shows } from './status-eval.js';
@@ -150,9 +150,9 @@ export function spaceFor(cx: Compiler, el: P5Element, node: NodeDef, ctx: Ctx) {
   const late = strs(b.d).map((d) => /^\$r\.([^.]+)/.exec(d)?.[1]).filter((n): n is string => !!n && !cx.embedded.has(n));
   const names = plan.resources, deps = strs(b.d);
   const reads = (d: string) => names.some((n) => d === `$r.${n}` || d.startsWith(`$r.${n}.`));
-  // the static form: the list's only dependency is its resource; the if form: the resources and what the early file knows
+  // the static form: the list's only dependency is its resource; the if form: the resources and what the first paint knows
   // every resource's load starts at mount: else the space would go at mount and come back. The static form needs no more
-  // (a `src` over state starts from its first values); the if form is the early file's, so its resources must be `predictable`
+  // (a `src` over state starts from its first values); the if form needs its resources `predictable`
   const pre = predictable(cx);
   const starts = (n: string) => { const def = cx.resources.find((r) => r.name === n); return !!def && !def.src.some((x) => typeof x === 'number' && /\$(r|meta|el)\b/.test(cx.fns[x]!)); };
   const held = !!plan.space && names.length > 0 && !names.some((n) => cx.embedded.has(n)) && names.every((n) => /^[A-Za-z_$][\w$]*$/.test(n))
@@ -299,4 +299,26 @@ export function settleSpace(cx: Compiler) {
       for (const p of sp.space.pieces) cx.paintRules.push(media(p.from, `.${k}b:not(#_) { box-sizing:border-box !important;min-height:${p.height} !important;margin-top:${p.mt} !important;margin-bottom:${p.mb} !important }`));
     }
   }
+}
+
+/**
+ * The resources whose state when the page module mounts the build can tell: no data, loading
+ * if their `when` holds. Not embedded, `each` or `call`; a `when` only over what the first paint
+ * knows (`$url`, `$now`, `$locale`, helpers but the built-in formatters; not state).
+ */
+export function predictable(cx: Compiler): Map<string, ResourceDef> {
+  const out = new Map<string, ResourceDef>();
+  const userHelpers = new Set(cx.opts.helpers.names);
+  const builtin = (code: string) => [...code.matchAll(BUILTIN_CALL())].some((m) => !userHelpers.has(m[1]!));
+  for (const def of cx.resources) {
+    if (def.call || def.each || def.data != null || cx.embedded.has(def.name)) continue;
+    // its URL and its `when` (and the page it starts at) over what the first paint knows: then its load starts at mount
+    // exactly when the `when` holds. Not state (its fields at mount may differ from their first values), nor another
+    // resource (its data is not there at mount: the load waits for it)
+    const codes = [...def.src.filter((x): x is number => typeof x === 'number'), ...(def.when != null ? [def.when] : []), ...(def.paginate?.start != null ? [def.paginate.start] : [])].map((i) => cx.fns[i]!);
+    if (codes.some((c) => builtin(c) || /\$(r|meta|el)\b/.test(c))) continue;
+    if (!strs(def.deps).every((d) => d === '$now' || d === '$locale' || d === '$url' || d.startsWith('$url.'))) continue;
+    out.set(def.name, def);
+  }
+  return out;
 }

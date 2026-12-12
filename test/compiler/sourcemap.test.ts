@@ -87,15 +87,6 @@ describe('source maps', () => {
     expect(origin(r.module, r.map!, '({ $error: null })')).toEqual({ file: '/p/page.html', line: 3, col: 1 });
   });
 
-  test('the early module gets a map too', () => {
-    // a helper keeps the binding out of the prerendered HTML: the early module renders it
-    const page = '<div data-sn-state="{ n: 2 }">\n  <p data-sn-text="twice(n)"></p></div>';
-    const early = compile(page, opts({ prerender: true, early: { module: null, src: '/early.js' }, helpers: { module: '/h.js', names: ['twice'], namespaces: {} } }));
-    expect(early.early).toContain('twice(');
-    expect(origin(early.early!, early.earlyMap!, 'twice(')).toEqual({ file: '/p/page.html', line: 2, col: 20 });
-    // the early module writes its own state function: each field maps to its place in `data-sn-state`
-    expect(origin(early.early!, early.earlyMap!, '"n": (', '"n": (')).toEqual({ file: '/p/page.html', line: 1, col: 23 });
-  });
 });
 
 describe('places for the dev runtime', () => {
