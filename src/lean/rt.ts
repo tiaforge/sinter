@@ -895,11 +895,13 @@ export const hear = (s, l) => {
 
 export const sorted = (list, order) => {
   if (globalThis.__snNo_order || !order || !Array.isArray(list)) return list;
-  // (sinter's store: strings by the locale's collation, none last)
-  const desc = order[0] == '-', f = desc ? order.slice(1) : order, c = collator(appConfig.locale?.get());
+  // (sinter's store: strings by the locale's collation, none last. The collator only once two strings are compared:
+  // a document's first Intl object loads its locale data, ~20 ms on a phone, which numbers do not need)
+  const desc = order[0] == '-', f = desc ? order.slice(1) : order;
+  let c = null;
   return [...list].sort((a, b) => {
     const x = a?.[f], y = b?.[f];
-    return x == null || y == null ? +(x == null) - +(y == null) : (typeof x == 'string' && typeof y == 'string' ? c.compare(x, y) : +(x > y) - +(x < y)) * (desc ? -1 : 1);
+    return x == null || y == null ? +(x == null) - +(y == null) : (typeof x == 'string' && typeof y == 'string' ? (c ??= collator(appConfig.locale?.get())).compare(x, y) : +(x > y) - +(x < y)) * (desc ? -1 : 1);
   });
 };
 
