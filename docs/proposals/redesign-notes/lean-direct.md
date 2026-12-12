@@ -405,6 +405,44 @@ runtime's render core (structure, bindings, finding nodes, effects, about 4.5 KB
 key filters, `$f` functions), so the gap to shipped's first paint stays unless the render core gets smaller (§4.1:
 generated DOM code instead of tables and the generic finder).
 
+## 8e. Gate 2: done (2026-12-12)
+
+The lean back end is sinter's only one. `sinter()` builds every page as classic scripts (`sn-rt-c-<hash>.js` shared,
+`<page>-c-<hash>.js` per page; its `head` option places them: `'block'` before the stylesheets, `'async'` after), and
+`render()` in src/testing mounts the same output. The interpreter, the early script (`early.ts`, the early
+analysis, `core-parts`, the early renderers) and their tests are deleted: 227 files, +499 / -13,732 lines; src from
+61,071 to 53,207 lines, test from 48,889 to 43,554. The compile options `early`, `observe`, `lean`, `prefetch` and
+`prefetchLater` gave way to `preloads`; `firstPaint` and `lean` on `sinter()` are errors that say so; the
+`./runtime` and `./runtime/early` exports are gone. docs/first-paint.md describes the page's script; the other guides
+lost their early-script passages.
+
+Before the deletion, the dev builds got the interpreter's warnings (src/lean/rt-dev.ts, folded away in a build), and
+moving the test suite and the examples over found these, now fixed:
+
+- a resource with `fx` (a constant) was refused; a page in a folder (`blog/post.html`) pointed at the wrong script;
+- a lazy chunk that failed to load did not read as a stale build (its URL now rides on the error), and its
+  modulepreload link was dropped (it is a `<link rel="preload" as="script">` now);
+- Trusted Types: the runtime's comment markers used `innerHTML` (a fragment now), and a lazy script's `src` is set
+  through a policy named `sinter` that accepts only scripts beside the page's (docs/security.md); the
+  `@view-transition` style was inline (a constructed sheet now, for a strict `style-src`);
+- embedded data placeholders after the scripts were not seen by a `block` script; binding errors reached the console
+  of a production build;
+- the app's config and early modules ran again on every swap; the early module was not shipped; an app's own module
+  scripts ran in the head (the page's script is `defer` when the page has its own); source maps and the build's size
+  lines described deleted files;
+- two key filters that compiled to the same handler shared one (Enter toggled twice: weather's keyboard test);
+- a page a server ended with `<body data-sn-failed>` was rendered over.
+
+Checks, on the final tree: 3,315 tests pass (4 skipped), tsc clean, the size budgets hold; RealWorld's e2e 140/140
+(swaps on); weather 22/22 in the dev server and on the build; sinter-markdown's 48/48. Weather ships 12.0 KB gzip
+(runtime 8.9, page 3.2), 0.4 KB more than at cut 1 (§8d), for the Trusted Types loader, the constructed sheet and
+the fixes above; the 7.4 KB of gate 0 was one script per page, before the shared runtime and gate 1's features.
+
+Caley, built with the final tree (35 page scripts, `head: 'async'`, swaps on) against its stock build, through
+bench/direct's gates: text identical on all 7 pages, swaps identical, dialogs identical (the first two rounds and
+after a swap, no errors), the push-after-then, typing and server-event checks identical, the reconnect the same
+requests in the same order, and nodes removed during load within one, as at §8c.
+
 ## 9. How this was measured
 
 - Builds: `examples/realworld` as shipped; the same with `bench/direct`'s plugin (`WITH_DIRECT=1` copies);
