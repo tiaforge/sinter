@@ -1,0 +1,499 @@
+Early render, shelved (docs/proposals/redesign-notes/lean-direct.md §8g). A blocking script at the end of the body of
+a `head: 'async'` page renders, once, what its first render shows before data (src/lean/early.ts); the generator
+writes its tables (generate.ts `earlyModule`); the plugin bundles it per page under a gzip cap (`sinter({ earlyRender })`,
+default 2048; LEAN_EARLY=<bytes>|off, LEAN_EARLY_MODE=defer to try a deferred tag); the runtime's `boot` removes what
+it rendered. Apply from the repository root: git apply bench/lean/experiments/early-render.patch
+
+diff --git a/src/lean/early.ts b/src/lean/early.ts
+new file mode 100644
+index 0000000..2dc06fa
+--- /dev/null
++++ b/src/lean/early.ts
+@@ -0,0 +1,120 @@
++// @ts-nocheck -- the lean runtime's style (./rt.ts); typed in a later pass
++// The early render (docs/proposals/redesign-notes/lean-direct.md §8g): a small blocking script at the end of the body
++// of a page whose own script loads `async` (or `defer`). It renders, once, what the page's first render shows before any
++// data: its states (with the values kept in storage), the branches and rows of its anchors and the bindings of its
++// roots, from tables the generator writes (generate.ts `earlyModule`) in the runtime's shape, with the expression
++// functions that read only what is known here (no handlers, components, `$url`, `$f`, embedded data). Resources are
++// not loaded: `$r` empty, `$meta` loading. No reactivity, nothing of the runtime: the page's script, when it runs,
++// removes what this rendered (`__snPre`) and renders the page itself, in one task (no frame in between). A page whose
++// script ran first (`__snPage`) is left as it is.
++
++/** an anchor's start comment: `<!--sn 4-->` at the top level, `<!--sn-->` in a row */
++const isStart = (n) => n.nodeType == 8 && (n.data == 'sn' || n.data.startsWith('sn '));
++/** the `<!--/sn-->` that closes the anchor starting at `c` */
++const end = (c) => {
++  let d = 0;
++  for (let n = c.nextSibling; n; n = n.nextSibling) if (n.nodeType == 8) { if (n.data == '/sn') { if (!d--) return n; } else if (isStart(n)) d++; }
++};
++const sub = (s, o) => Object.create(s, Object.getOwnPropertyDescriptors(o));
++/** a row's or a case's item (a shared definition's: its props by one more name) */
++const put = (o, item, v) => { o[item] = v; if (item[0] == '$' && item[1] == 'p') o.$pp = v; };
++/** a value kept in storage (`data-sn-persist`), as the runtime keeps it */
++const load = (k) => { try { const v = localStorage.getItem('sn:' + k); return v == null ? undefined : JSON.parse(v); } catch { return undefined; } };
++let TS;
++
++/** a node's bindings: `[binder, argument...]` each, after its path (and a 1 for an anchor) */
++const bind = (el, S, n) => { for (let i = n[1] === 1 ? 2 : 1; i < n.length; i++) { const b = n[i]; b[0](el, S, b[1], b[2], b[3], b[4], b[5]); } };
++
++/** template `id` rendered in scope `S`: a clone, every node found before anything renders into it */
++const tp = (id, S) => {
++  const t = TS[id], w = t[0] === 0, h = typeof t[+w] == 'string', k = w + h + (t[w + h] === 1), els = [];
++  let f;
++  if (h) { f = document.createDocumentFragment(); t[+w] == ' ' ? f.append(' ') : f.append(new Comment('sn'), new Comment('/sn')); }
++  else f = document.getElementById('sn-t-' + id).content.cloneNode(true);
++  if (w) { const g = document.createDocumentFragment(); g.append(...f.firstChild.childNodes); f = g; }
++  if (k) S = sub(S, {});
++  for (let i = k; i < t.length; i++) {
++    let n = f;
++    for (const c of t[i][0]) { n = n.firstChild; for (let x = c; x--;) n = n.nextSibling; }
++    els.push(t[i][1] === 1 ? end(n) : n);
++  }
++  for (let i = k; i < t.length; i++) bind(els[i - k], S, t[i]);
++  return f;
++};
++
++// ---- bindings (the runtime's, once, without what they depend on)
++
++export const text = (el, S, f, after) => {
++  // `<template data-sn-text>` or a text slot: a text node after it, as the runtime writes it (and takes over)
++  if (el.nodeType != 3 && (after || el.localName == 'template' || el.nodeType == 8)) {
++    const n = el.nextSibling;
++    if (n?.nodeType == 3) el = n;
++    else { const t = new Text(); n?.nodeType == 8 && !n.data ? n.replaceWith(t) : el.after(t); el = t; }
++  }
++  const v = '' + (f(S) ?? '');
++  el.nodeType == 3 ? (el.data = v) : (el.textContent = v);
++};
++export const attr = (el, S, name, f) => { const v = f(S); v == null || v === false ? el.removeAttribute(name) : el.setAttribute(name, v === true ? '' : '' + v); };
++export const cls = (el, S, c, f) => el.classList.toggle(c, !!f(S));
++export const clsx = (el, S, f) => { const v = f(S); if (v?.[0]) el.classList.toggle(v[0], !!v[1]); };
++export const show = (el, S, f) => { el.hidden = !f(S); };
++/** a node's state `$s<sid>`, with what storage keeps of it (its own fields) */
++export const st = (el, S, sid, f, key) => {
++  const o = f(S), v = key && load(key);
++  if (v && typeof v == 'object') for (const k of Object.keys(o)) if (Object.hasOwn(v, k)) o[k] = v[k];
++  S['$s' + sid] = o;
++};
++export const when = (at, S, f, a, b) => { const r = f(S) ? a : b; if (r != null) at.before(tp(r, S)); };
++export const list = (at, S, f, x, item, index, ii) => {
++  const v = f(S);
++  (v == null ? [] : Array.isArray(v) ? v : [...v]).forEach((it, i) => {
++    const o = Object.create(S);
++    put(o, item, it);
++    if (index) o[index] = i;
++    if (ii) o[ii] = i;
++    at.before(tp(x, o));
++  });
++};
++export const choose = (at, S, f, cases, items) => {
++  const c = f(S);
++  if (!c) return;
++  const o = Object.create(S);
++  put(o, items[c[0]], c[1]);
++  at.before(tp(cases[c[0]], o));
++};
++
++/**
++ * The page's early render: `defs` its resources (`[name, list, waits]`: `waits`, it has a `when`), `states` its root
++ * states (`[sid, f, key]`), `models` the controls that keep their value in storage (`[set, key]`), `roots` its roots
++ * (`[id, (1: an anchor,) binding...]`), `ts` its templates (0: one it does not render)
++ */
++export function early(defs, states, models, roots, ts) {
++  if (globalThis.__snPage) return;
++  TS = ts;
++  const $ = { $r: {}, $meta: {}, $now: new Date(), get $locale() { return document.documentElement.lang; } }, pre = [];
++  for (const [name, l, w] of defs) { $.$r[name] = l ? [] : null; $.$meta[name] = { loading: !w, error: null, loadedAt: null, total: null, page: 1, pages: null, hasNext: false, hasPrev: false, live: null }; }
++  // the page's `data-sn` elements and anchors, in one walk
++  const at = new Map(), w = document.createTreeWalker(document.body, 129);
++  for (let n; (n = w.nextNode());) {
++    const id = n.nodeType == 1 ? n.getAttribute('data-sn') : n.data.startsWith('sn ') ? n.data.slice(3) : null;
++    if (id != null) at.set(+id, at.has(+id) ? null : n);
++  }
++  try {
++    for (const [sid, f, key] of states) st(null, $, sid, f, key);
++    for (const [set, key] of models) { const v = load(key); if (v !== undefined) set($, v); }
++    for (const n of roots) {
++      const el = at.get(n[0]);
++      if (!el) continue;
++      if (n[1] !== 1) { bind(el, $, n); continue; }
++      const e = end(el);
++      if (!e) continue;
++      // (what it rendered between the anchor's comments: the page's script removes it)
++      try { bind(e, $, n); } finally { for (let x = el.nextSibling; x && x !== e; x = x.nextSibling) pre.push(x); }
++    }
++  } catch {
++    // (an expression that threw: nothing of this render is kept)
++    for (const x of pre) x.remove();
++    pre.length = 0;
++  }
++  globalThis.__snPre = pre;
++}
+diff --git a/src/lean/generate.ts b/src/lean/generate.ts
+index 7c1870c..702de04 100644
+--- a/src/lean/generate.ts
++++ b/src/lean/generate.ts
+@@ -10,7 +10,7 @@ const PKG = '@tiaforge-ui/sinter';
+  * Where the generated module imports the runtime from: `rt` the runtime, `opt(file)` one of its optional parts
+  * (`rt-pager.js`, ...). The Vite plugin gives files on disk; the testing harness, names it resolves itself.
+  */
+-export interface Paths { rt: string; opt: (file: string) => string }
++export interface Paths { rt: string; opt: (file: string) => string; early?: string }
+ 
+ /** a page module's parts, read from its code (`ast`: the bundler's parse of it) */
+ export function parts(code, ast) {
+@@ -500,5 +500,193 @@ export function generatePage(p, lz, paths) {
+   on.mselect = odd || kinds.some((k) => k == 'select' || k == 'multi');
+   on.mnum = odd || kinds.includes('number');
+   const off = Object.keys(on).filter((k) => !on[k]);
+-  return { code: out + '\n', later, unsupported: [...unsupported], no: off };
++  // the page's early render (./early.ts), where the generator is given its path and the page has one
++  const early = paths.early ? earlyModule({ ir, fns: p.fns, imports: imports0, other, runtimeNames }, paths.early) : null;
++  return { code: out + '\n', later, unsupported: [...unsupported], no: off, early };
++}
++
++/**
++ * The page's early render (./early.ts, lean-direct.md §8g): a module of the same tables as the page's, of what its
++ * first render shows before any data, or null where it has none. Kept: its root states (and the values its controls
++ * keep in storage), its anchors' branches, rows and cases, and its value bindings (text, attributes, classes,
++ * `data-sn-show`), whose expressions read only what is known before the page's script runs: state, `$now`, `$locale`,
++ * rows' items, `$r` and `$meta` not loaded, the app's helpers and messages. Left out: handlers, models' writes,
++ * components, URLs it cannot check, closed dialogs, `$url`, `$f`, `$el`, embedded data, the runtime's calls; a root's
++ * binding with no dependency (the build wrote its value). `early` the path of ./early.ts.
++ */
++export function earlyModule(p, early) {
++  const { ir, fns, imports = [], other = [], runtimeNames = new Set() } = p;
++  const J = JSON.stringify;
++  // the states that cannot be made early: what reads them is left out
++  const rtNames = [...runtimeNames].filter((n) => RUNTIME_OK.has(n));
++  const esc = (s) => s.replace(/\$/g, '\\$');
++  const withData = new Set(ir.resources.filter((r) => r.data != null || r.fx != null).map((r) => r.name));
++  const bad = new Set();
++  const badRe = () => new RegExp([
++    // a scope name the early render has no value for
++    '\\$\\.\\$(?!(?:s\\d+|r|meta|now|locale|i\\d+|p\\w*)(?![\\w$]))',
++    // the runtime's own functions, actions, component classes
++    ...(rtNames.length ? [`(?<![\\w$.])(?:${rtNames.map(esc).join('|')})(?![\\w$])`] : []),
++    '\\$a\\$|\\$cm\\$|sn\\$',
++    ...(bad.size ? [`\\$\\.\\$s(?:${[...bad].join('|')})(?![\\w$])`] : []),
++    ...(withData.size ? [`\\$\\.\\$r\\.(?:${[...withData].map(esc).join('|')})(?![\\w$])`] : []),
++  ].join('|'));
++  let BAD = badRe();
++  const ok = (i) => i != null && !BAD.test(fns[i]);
++  // (root states first: one that reads what cannot be known early leaves out what reads it)
++  for (let again = true; again;) {
++    again = false;
++    for (const nd of ir.roots) if (nd.state != null && !bad.has(nd.sid) && !ok(nd.state)) { bad.add(nd.sid); again = true; }
++    BAD = badRe();
++  }
++  // the states' fields whose first value is a literal (`view: 'week'`): what decides a branch at the first render, which
++  // the build can tell (a kept value may differ: the other branch is not rendered early then)
++  const lit = new Map();
++  const literal = (n) => {
++    if (n.type == 'Literal') return { v: n.value };
++    if (n.type == 'TemplateLiteral' && !n.expressions.length) return { v: n.quasis[0].value.cooked };
++    if (n.type == 'UnaryExpression' && n.operator == '-' && n.argument.type == 'Literal' && typeof n.argument.value == 'number') return { v: -n.argument.value };
++    if (n.type == 'ArrayExpression' && !n.elements.length) return { v: [] };
++    return null;
++  };
++  const parse = (src) => { try { return acorn.parseExpressionAt(src, 0, { ecmaVersion: 'latest' }); } catch { return null; } };
++  for (const nd of [...ir.roots, ...ir.templates.flatMap((t) => t.nodes)]) if (nd.state != null) {
++    const e = parse(fns[nd.state]), o = e?.type == 'ArrowFunctionExpression' && e.body.type == 'ObjectExpression' ? e.body : null;
++    const m = new Map();
++    for (const pr of o?.properties ?? []) if (pr.type == 'Property' && !pr.computed && pr.key.type == 'Identifier') { const v = literal(pr.value); if (v) m.set(pr.key.name, v.v); }
++    lit.set(nd.sid, m);
++  }
++  const NO = Symbol();
++  /** an expression's value at the first render, where only such fields and literals decide it; else NO */
++  const value = (n) => {
++    const l = literal(n);
++    if (l) return l.v;
++    switch (n.type) {
++      case 'MemberExpression': {
++        // `$.$s0.view`
++        if (n.computed || n.object.type != 'MemberExpression' || n.object.computed || n.object.object.type != 'Identifier' || n.object.object.name != '$') return NO;
++        const s = /^\$s(\d+)$/.exec(n.object.property.name), m = s && lit.get(+s[1]);
++        return m && m.has(n.property.name) ? m.get(n.property.name) : NO;
++      }
++      case 'UnaryExpression': { if (n.operator != '!') return NO; const v = value(n.argument); return v === NO ? NO : !v; }
++      case 'BinaryExpression': {
++        const a = value(n.left), b = value(n.right);
++        if (a === NO || b === NO) return NO;
++        switch (n.operator) { case '===': return a === b; case '!==': return a !== b; case '==': return a == b; case '!=': return a != b; default: return NO; }
++      }
++      case 'LogicalExpression': {
++        const a = value(n.left);
++        if (a === NO) return NO;
++        if (n.operator == '&&') return a ? value(n.right) : a;
++        if (n.operator == '||') return a ? a : value(n.right);
++        return NO;
++      }
++      case 'ConditionalExpression': { const c = value(n.test); return c === NO ? NO : value(c ? n.consequent : n.alternate); }
++      default: return NO;
++    }
++  };
++  /** a condition's value at the first render (`data-sn-if`), or NO where the build cannot tell */
++  const decided = (i) => { const e = parse(fns[i]); return e?.type == 'ArrowFunctionExpression' && e.body.type != 'BlockStatement' ? value(e.body) : NO; };
++  const used = new Map();
++  const F = (i) => { used.set(i, (used.get(i) ?? 0) + 1); return `\u0001${i}\u0002`; };
++  const tpls = new Map();
++  /** template `id` as the early render has it, or null where it cannot render it (a state it cannot make) */
++  const tpl = (id) => {
++    if (tpls.has(id)) return tpls.get(id);
++    tpls.set(id, null); // (a template reached again while it is made: not rendered there)
++    const t = ir.templates[id];
++    if (t.nodes.some((nd) => nd.state != null && !ok(nd.state))) return null;
++    const ns = [];
++    for (const nd of t.nodes) {
++      const bs = [...(nd.state != null ? [`[e$st, ${nd.sid}, ${F(nd.state)}${nd.persist ? ', ' + J(nd.persist) : ''}]`] : []), ...nd.b.map((b) => eb(b, false)).filter(Boolean)];
++      if (bs.length) ns.push(`[${[J(nd.path), ...(anchor(nd) ? ['1'] : []), ...bs].join(', ')}]`);
++    }
++    const syn = [...(t.w ? ['0'] : []), ...(t.a ? ['"<!--sn--><!--/sn-->"'] : t.tx ? ['" "'] : [])];
++    const src = `[${[...syn, ...(t.nodes.some((nd) => nd.state != null) ? ['1'] : []), ...ns].join(', ')}]`;
++    tpls.set(id, src);
++    return src;
++  };
++  const anchor = (nd) => nd.tag == '#' && nd.b.some((b) => b.k == 'for' || b.k == 'if' || b.k == 'ch');
++  const URL_ATTR = /^(href|src|action|formaction|poster|cite|data|ping|xlink:href)$|srcset$/i;
++  /** one binding of the early render's, or null: one it leaves out (`root`: a root's, whose constant the build wrote) */
++  function eb(b, root) {
++    if (b.e || b.k == 'on' || !ok(b.f)) return null;
++    if (root && VALUE.has(b.k) && !b.d?.length) return null;
++    switch (b.k) {
++      case 'text': return `[e$text, ${F(b.f)}${b.n ? ', 1' : ''}]`;
++      case 'attr':
++        // (what does not paint: the page's script writes it a moment later)
++        if (/^(aria-|title$|tabindex$|role$)/i.test(b.n)) return null;
++        if (/^(checked|selected|indeterminate|value)$/i.test(b.n) || (URL_ATTR.test(b.n) && (/srcset$/i.test(b.n) || !urlKind(fns[b.f])))) return null;
++        return `[e$attr, ${J(b.n)}, ${F(b.f)}]`;
++      case 'class': return b.n ? `[e$cls, ${J(b.n)}, ${F(b.f)}]` : `[e$clsx, ${F(b.f)}]`;
++      case 'show': return `[e$show, ${F(b.f)}]`;
++      case 'if': {
++        // (a branch the first render does not take, by the build's reading: left out)
++        const d = decided(b.f), x = d !== NO && !d ? null : b.x, z = d !== NO && d ? null : b.z;
++        const a = x != null && tpl(x) != null ? x : null, c = z != null && tpl(z) != null ? z : null;
++        if (a == null && c == null) return null;
++        return `[e$when, ${F(b.f)}, ${a ?? 'null'}${c != null ? ', ' + c : ''}]`;
++      }
++      case 'for': {
++        const t = ir.templates[b.x];
++        // (rows of data: none before it is loaded, as good as none here; their templates stay out of the script)
++        if (/\$\.\$(r|meta)(?![\w$])/.test(fns[b.f]) || tpl(b.x) == null) return null;
++        return `[e$list, ${F(b.f)}, ${b.x}, ${J(t.item)}${t.index || t.ii ? `, ${J(t.index ?? 0)}, ${J(t.ii ?? 0)}` : ''}]`;
++      }
++      case 'ch':
++        if (b.c.some((x) => tpl(x) == null)) return null;
++        return `[e$choose, ${F(b.f)}, ${J(b.c)}, ${J(b.c.map((x) => ir.templates[x]?.item ?? 'item'))}]`;
++      default: return null;
++    }
++  }
++  const roots = [], models = [];
++  for (const nd of ir.roots) {
++    for (const b of nd.b) if (b.k == 'model' && b.p && ok(b.a)) models.push(`[${F(b.a)}, ${J(b.p)}]`);
++    if (nd.dl) continue;
++    const bs = nd.b.map((b) => eb(b, true)).filter(Boolean);
++    if (bs.length) roots.push(`[${[nd.id, ...(anchor(nd) ? ['1'] : []), ...bs].join(', ')}]`);
++  }
++  if (!roots.length) return null;
++  const states = ir.roots.filter((nd) => nd.state != null && !bad.has(nd.sid)).map((nd) => `[${nd.sid}, ${F(nd.state)}${nd.persist ? ', ' + J(nd.persist) : ''}]`);
++  const defs = ir.resources.map((r) => `[${J(r.name)}, ${r.key || r.ls ? 1 : 0}${r.when != null ? ', 1' : ''}]`);
++  const ts = ir.templates.map((_, id) => tpls.get(id) ?? '0');
++  const fill = (s) => s.replace(/\u0001(\d+)\u0002/g, (_, i) => (used.get(+i) > 1 ? 'e$f' + i : fns[+i]));
++  const named = [...used].filter(([, n]) => n > 1).map(([i]) => `const e$f${i} = ${fns[i]};`);
++  const call = fill(`${named.join('\n')}\ne$early([${defs.join(', ')}], [${states.join(', ')}], [${models.join(', ')}], [\n${roots.join(',\n')}\n], [\n${ts.join(',\n')}\n]);`);
++  // what it reads of the page module's: the app's imports (the names it uses), the declarations it uses (messages)
++  const refs = (s, n) => new RegExp(`(?<![\\w$.])${esc(n)}(?![\\w$])`).test(s);
++  const decls = [];
++  for (const src of other) {
++    let st;
++    try { st = acorn.parse(src, { ecmaVersion: 'latest', sourceType: 'module' }).body[0]; } catch { continue; }
++    const names = st?.type == 'VariableDeclaration' ? st.declarations.map((d) => d.id.name).filter(Boolean) : (st?.type == 'FunctionDeclaration' || st?.type == 'ClassDeclaration') && st.id ? [st.id.name] : [];
++    if (names.length) decls.push({ src, names });
++  }
++  let body = call;
++  const kept = new Set();
++  for (let again = true; again;) {
++    again = false;
++    for (const d of decls) if (!kept.has(d) && d.names.some((n) => refs(body, n))) { kept.add(d); body = d.src + '\n' + body; again = true; }
++  }
++  const imps = [];
++  for (const src of imports) {
++    let st;
++    try { st = acorn.parse(src, { ecmaVersion: 'latest', sourceType: 'module' }).body[0]; } catch { continue; }
++    const from = st.source.value;
++    if (from === PKG || from.startsWith(PKG + '/') || from.startsWith('/@sinter/') || path0(from)) continue;
++    const sp = st.specifiers.filter((s) => refs(body, s.local.name));
++    if (!sp.length) continue;
++    const def = sp.find((s) => s.type == 'ImportDefaultSpecifier'), ns = sp.find((s) => s.type == 'ImportNamespaceSpecifier'), named = sp.filter((s) => s.type == 'ImportSpecifier');
++    const list = named.map((s) => ((s.imported.name ?? s.imported.value) == s.local.name ? s.local.name : `${s.imported.name ?? J(s.imported.value)} as ${s.local.name}`));
++    if (def || named.length) imps.push(`import ${[...(def ? [def.local.name] : []), ...(named.length ? [`{ ${list.join(', ')} }`] : [])].join(', ')} from ${J(from)};`);
++    if (ns) imps.push(`import * as ${ns.local.name} from ${J(from)};`);
++  }
++  // (the runtime's own files: absolute paths the generator was given)
++  function path0(from) { return /[\\/](dist|src)[\\/]lean[\\/][\w-]+\.[jt]s$/.test(from); }
++  return [
++    ...imps,
++    `import { early as e$early, text as e$text, attr as e$attr, cls as e$cls, clsx as e$clsx, show as e$show, st as e$st, when as e$when, list as e$list, choose as e$choose } from ${J(early)};`,
++    body,
++  ].join('\n') + '\n';
+ }
+diff --git a/src/lean/rt.ts b/src/lean/rt.ts
+index 423371e..2790c52 100644
+--- a/src/lean/rt.ts
++++ b/src/lean/rt.ts
+@@ -1489,7 +1489,11 @@ export const listen = (t, type, f, o) => { t.addEventListener(type, f, o); onEnd
+  */
+ /** mounts the page: `run` creates its scope, resources and bindings (roots bind as the parser passes them) */
+ export function boot(all, ts, run, kept) {
++  // the page's early render (early.ts): it runs only before this, and what it rendered goes as the page renders, in
++  // the same task (no frame without either)
++  globalThis.__snPage = 1;
+   const mount = () => {
++    if (globalThis.__snPre) { for (const n of globalThis.__snPre) n.remove(); globalThis.__snPre = null; }
+     DEFS_ALL = all;
+     TS = ts;
+     ROOT = scope(run, null);
+diff --git a/src/lean/vite.ts b/src/lean/vite.ts
+index e39a6b5..2fbe398 100644
+--- a/src/lean/vite.ts
++++ b/src/lean/vite.ts
+@@ -22,6 +22,12 @@ const PKG = '@tiaforge-ui/sinter';
+ 
+ /** the id of a page's later module */
+ const LATER = 'sn-direct-later/';
++/** the id of a page's early render (early.ts) */
++const EARLY = 'sn-early/';
++/** an early render's chunk: not a page's */
++const isEarly = (c) => !!c.facadeModuleId?.startsWith('\0' + EARLY);
++/** the early render's default cap: its script's gzip bytes (more: left out, the page renders when its script runs) */
++const EARLY_MAX = 2048;
+ 
+ /**
+  * the re-bundles' inputs are the build's own chunks: a `package.json` above the output directory (`sideEffects: false`)
+@@ -33,10 +39,14 @@ const HINT = '//# allFunctionsCalledOnLoad\n';
+ const PRELOAD = '\0vite/preload-helper.js';
+ 
+ export default function lean(options = {}) {
+-  options = { later: false, ...options };
++  options = { later: false, dump: process.env.LEAN_DUMP, ...options, ...(process.env.LEAN_EARLY && { early: process.env.LEAN_EARLY == 'off' ? false : +process.env.LEAN_EARLY }) };
+   const sharedMode = () => options.shared ?? 'core';
+   /** each page's later module: its code, by id */
+   const later = new Map();
++  /** each page's early render (early.ts): its module's code by id, and the id by the page module's */
++  const earlyCode = new Map(), earlyOf = new Map();
++  /** a build (not the dev server): the early render is a chunk of its own */
++  let BUILD = false;
+   // (what a page uses that the generator does not support fails its build)
+   const report = options.report ?? ((file, r) => { if (r.unsupported.length) throw new Error(`sinter: ${file} uses what the build does not support: ${r.unsupported.join(', ')}`); });
+   return [
+@@ -51,9 +61,11 @@ export default function lean(options = {}) {
+         if (id === './runtime/app.js' && importer && /[\\/](dist|src)[\\/]fields\.[jt]s$/.test(importer)) return RT;
+         // a page's later module (what its closed dialogs need)
+         if (id.startsWith(LATER)) return '\0' + id;
++        if (id.startsWith(EARLY)) return '\0' + id;
+       },
+       load(id) {
+         if (id.startsWith('\0' + LATER)) return later.get(id.slice(1));
++        if (id.startsWith('\0' + EARLY)) return earlyCode.get(id.slice(1));
+         // Vite's module preload helper: the scripts load no modules, what an `import()` brings is a classic script
+         // (lazyScripts), so the helper only calls the function it wraps
+         if (id == PRELOAD) return 'export const __vitePreload = (f) => f();';
+@@ -80,7 +92,16 @@ export default function lean(options = {}) {
+         if (code.includes('$tokens')) APP.tokens = true;
+         if (code.includes('$apis')) APP.apis = true;
+         const key = LATER + id.replace(/^.*@sinter\//, '').replace(/\.html\.js$/, '').replace(/\W+/g, '_') + '.js';
+-        const out = generate(code, this.parse(code), options.later === false ? null : { key }, { rt: RT, opt: OPT });
++        // (the early render: for pages whose script does not hold the parser, under the size cap)
++        const wantEarly = BUILD && options.head == 'async' && options.early !== false;
++        const out = generate(code, this.parse(code), options.later === false ? null : { key }, { rt: RT, opt: OPT, ...(wantEarly && { early: path.join(path.dirname(RT), 'early' + EXT) }) });
++        if (out.early) {
++          const e = EARLY + id.replace(/^.*@sinter\//, '').replace(/\.html\.js$/, '').replace(/\W+/g, '_') + '.js';
++          earlyCode.set(e, out.early);
++          earlyOf.set(id, '\0' + e);
++          this.emitFile({ type: 'chunk', id: e, name: 'sn-early-' + path.basename(e, '.js') });
++          if (options.dump) fs.writeFileSync(path.join(options.dump, id.replace(/^.*@sinter\//, '').replace(/\W+/g, '_') + '.early.js'), out.early);
++        }
+         if (out.later) later.set(key, out.later);
+         if (options.dump && out.later) fs.writeFileSync(path.join(options.dump, id.replace(/^.*@sinter\//, '').replace(/\W+/g, '_') + '.later.js'), out.later);
+         report(id.replace(/^.*@sinter\//, ''), out);
+@@ -102,7 +123,7 @@ export default function lean(options = {}) {
+       // first load)
+       config: () => ({ build: { modulePreload: false, ...(options.shared !== false && { rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'sn-rt', test: (id) => !!sharedMode() && inShared(id, sharedMode()) }] } } } }) } }),
+       // (`build.sourcemap`: the scripts' maps)
+-      configResolved(c) { MAPS = !!c.build.sourcemap; },
++      configResolved(c) { MAPS = !!c.build.sourcemap; BUILD = c.command == 'build'; },
+       async writeBundle(out, bundle) {
+         if (options.classic === false) return;
+         const dir = out.dir, req = createRequire(path.join(process.cwd(), 'package.json'));
+@@ -222,6 +243,25 @@ export default function lean(options = {}) {
+           // (not one in a `<noscript>`: the fonts' stylesheet for a visitor without scripts)
+           const at = options.head == 'async' ? -1 : html.replace(/<noscript\b[\s\S]*?<\/noscript>/gi, (m) => ' '.repeat(m.length)).search(/<link rel="stylesheet"/);
+           html = at >= 0 && at < html.indexOf('</head>') ? html.slice(0, at) + tag + html.slice(at) : html.replace('</head>', tag + '</head>');
++          // the page's early render (early.ts): a blocking script at the end of the body, past the templates it clones,
++          // where its gzip size is within the cap (`early`, bytes: larger, the page renders when its script runs)
++          const eid = earlyOf.get(scripts.find((i) => /@sinter\/.*\.html\.js$/.test(i)));
++          const ech = eid && Object.values(bundle).find((c) => c.type == 'chunk' && c.facadeModuleId == eid);
++          if (ech) {
++            const eb = await rolldown({ input: path.join(dir, ech.fileName), logLevel: 'silent' });
++            const { output: eo } = await eb.generate({ format: 'iife', codeSplitting: false, minify: !process.env.LEAN_NOMIN });
++            await eb.close();
++            const size = (await import('node:zlib')).gzipSync(eo[0].code).length, max = typeof options.early == 'number' ? options.early : EARLY_MAX;
++            if (process.env.LEAN_DEBUG) console.log('early', f, size, size <= max ? 'kept' : 'over the cap ' + max);
++            if (options.dump) fs.writeFileSync(path.join(options.dump, f.replace(/\W+/g, '_') + '.early.iife.js'), eo[0].code);
++            if (size <= max) {
++              const en = path.basename(entry).replace(/-[\w-]{8}\.js$/, '') + '-e-' + crypto.createHash('sha256').update(eo[0].code).digest('base64url').slice(0, 8) + '.js';
++              fs.writeFileSync(path.join(dir, 'assets', en), eo[0].code);
++              const b = html.lastIndexOf('</body>');
++              const et = `<script src="${to + en}"${process.env.LEAN_EARLY_MODE ? ' ' + process.env.LEAN_EARLY_MODE : ''}></script>`;
++              html = b >= 0 ? html.slice(0, b) + et + html.slice(b) : html + et;
++            }
++          }
+           fs.writeFileSync(file, html);
+           used.add(entry);
+         }
+@@ -283,7 +323,7 @@ function ownCode(bundle, ids, page) {
+ }
+ 
+ async function lazyScripts(bundle, dir, rolldown, crypto, shared, define) {
+-  const chunks = Object.values(bundle).filter((c) => c.type == 'chunk');
++  const chunks = Object.values(bundle).filter((c) => c.type == 'chunk' && !isEarly(c));
+   const by = new Map(chunks.map((c) => [c.fileName, c]));
+   const isShared = (f) => shared && path.join(dir, f) == shared;
+   const swapRun = (c) => /[\\/](dist|src)[\\/](lean[\\/])?swap-run\.[jt]s$/.test(c.facadeModuleId ?? '');
+@@ -411,7 +451,7 @@ const DIST = path.dirname(path.dirname(RT));
+ // (with the core: sinter's navigation modules, which a page with swaps or `sn-navigate` guards runs, and which stay
+ // across a swap; the build has them only where a page uses them)
+ const inShared = (id, mode) => id.startsWith(DIST + path.sep) && (mode == 'all'
+-  || /[\\/]lean[\\/](rt|env|net|net-token|rt-app|rt-nav|rt-ql|rt-vt|rt-swap|rt-morph)\.[jt]s$/.test(id)
++  && !/[\\/]lean[\\/]early\.[jt]s$/.test(id) || /[\\/]lean[\\/](rt|env|net|net-token|rt-app|rt-nav|rt-ql|rt-vt|rt-swap|rt-morph)\.[jt]s$/.test(id)
+   || /[\\/](dist|src)[\\/](swap|links|transition|vt-types|query-links|navigate)\.[jt]s$/.test(id));
+ 
+ let MAPS = false;
+diff --git a/src/vite.ts b/src/vite.ts
+index aa64161..17e4677 100644
+--- a/src/vite.ts
++++ b/src/vite.ts
+@@ -69,6 +69,13 @@ export interface SinterOptions extends ProjectOptions {
+    * frame). docs/first-paint.md
+    */
+   head?: 'block' | 'async';
++  /**
++   * with `head: 'async'`: each page gets a small blocking script at the end of its body that renders, once, what its
++   * first render shows before any data (state, the clock, kept values; branches and rows), so the first paint has it
++   * before the page's own script arrives; that script takes over. The number is its cap, gzip bytes (default 2048): a
++   * page whose early script would be larger gets none. `false`: no early scripts. docs/first-paint.md
++   */
++  earlyRender?: false | number;
+   /**
+    * builds: minify each page's HTML (default true; never in dev): the author's comments out, and the
+    * white space the page's stylesheets show to render nothing (docs/minify.md). Before the page is compiled, so
+@@ -3309,7 +3316,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
+       htmlCount.kept = htmlCount.through = 0;
+     },
+   };
+-  return [main, htmlOut, post, cssImages, fonts, htmlIn, fontCheck, pages, compileHints, crossLate, ...(lean({ head: options.head ?? 'block', app: () => ({ root, config: appConfig, early: appEarly }), sized: (chunk: string, page: string, rt: string | null) => { sizeLines.get(chunk)?.(page, rt); sizeLines.delete(chunk); } }) as Plugin[])];
++  return [main, htmlOut, post, cssImages, fonts, htmlIn, fontCheck, pages, compileHints, crossLate, ...(lean({ head: options.head ?? 'block', early: options.earlyRender, app: () => ({ root, config: appConfig, early: appEarly }), sized: (chunk: string, page: string, rt: string | null) => { sizeLines.get(chunk)?.(page, rt); sizeLines.delete(chunk); } }) as Plugin[])];
+ }
+ 
+ /**

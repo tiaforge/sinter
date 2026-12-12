@@ -484,6 +484,47 @@ gives calendar a third of its text in the first frame, at the cost of a later fi
 So no early script: with the page's script fetched at high priority, Caley's pages show their text sooner than
 shipped's, early script and all. Mail's remaining 1.7 s is its data: its requests leave when the page's script runs.
 
+## 8g. An early script again: a go/no-go (2026-12-12)
+
+The early script sinter had before gate 2 started a page's requests and rendered what needs no data before the page's
+own code arrived. Two prototypes on Caley, measured as in §8f (HTTP/2, 4× CPU, 150 ms, 1.6 Mbps; 5–7 runs, medians;
+FCP / text in the first painted frame / 30% of the text in the DOM / 98% of the text, ms).
+
+**Early requests: no.** A hand-made early script sent mail's nine first requests at parse time and the runtime took
+their responses: the data was there at 570 ms instead of 1,600, and the text was not sooner (1,817 against 1,796; with
+the lazy scripts preloaded as well, 2,147). Mail waits on its page script's bytes and on a chain of lazy scripts, not
+on its data. What did help: without OpenPGP's low-priority preload, which takes the link while the page script loads,
+mail's text came 180 ms sooner (1,616).
+
+**Early render: no, as a script of its own.** A pass that renders, once, what the first render shows before data
+(states with their kept values, the anchors' branches and rows, value bindings), from the page's own tables and
+expression functions, in a standalone script at the end of the body; the page's script removes it and renders, in
+one task. It was built (bench/lean/experiments/early-render.patch) and renders calendar's week (range, day headings,
+placeholders) with the finished page the same. Its scripts, gzip: calendar 4.7 KB (6.9 with the data rows' templates,
+5.5 with the branches the defaults rule out), contacts 1.4, tasks 1.5, mail 2.4, search 2.1, settings 2.7. Most of
+calendar's is the app's own helpers (its messages, date formatting, `memo`), not the tables. Calendar:
+
+| build | FCP | first frame | 30% text | 98% text |
+| --- | ---: | ---: | ---: | ---: |
+| lean `async` | 912–924 | 1% | 1,033–1,046 | 1,243–1,268 |
+| + early, blocking, at the body's end | 1,028 | 33% | 939 | 1,273 |
+| + early, `defer` | 920 | 1% | 1,040 | 1,262 |
+| runtime and page `defer` | 876 | 1% | 1,071 | 1,239 |
+| runtime and page `defer`, + early (blocking) | 988 | 33% | 892 | 1,240 |
+| lean `async`, + early inline | 992 | 33% | 914 | 1,217 |
+| runtime and page `defer`, + early inline | 940 | 33% | 842 | 1,176 |
+
+(A hand-written early script, 1.35 KB: FCP 980, 33%, 98% at 1,267.) The first frame has the week, but no sooner than
+the page's script would draw it: under `async` the shared runtime still holds the parser until about 870 ms, and the
+page's script, fetched at high priority, follows about 150 ms later; an early script of its own needs its own round trip
+and holds the first paint 60–110 ms for a week that shows 60–80 ms sooner. Only an inline early script with the
+runtime deferred is ahead (the week 110–140 ms sooner, FCP +20–60 ms, the text 67 ms sooner), and that needs the
+server's CSP to carry each page's hash (Caley's sends `script-src 'self'`: a backend change, kept in step with every
+build) or a nonce per response; deferring the page's script costs mail 265 ms. Shelved.
+
+Kept: sinter's `memo` is marked free of side effects (`/* @__NO_SIDE_EFFECTS__ */`), so a bundle drops a `memo(f)` it
+does not use.
+
 ## 9. How this was measured
 
 - Builds: `examples/realworld` as shipped; the same with `bench/direct`'s plugin (`WITH_DIRECT=1` copies);
