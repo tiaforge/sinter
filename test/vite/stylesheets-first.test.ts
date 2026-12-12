@@ -92,7 +92,7 @@ describe('in a build', () => {
 
   test('head async: the page script is async, after the stylesheets, which keep their order', () => {
     const h = head('async');
-    const pg = at(h, /<script src="\/assets\/index-c-[\w-]{8}\.js" async data-sn-page><\/script>/);
+    const pg = at(h, /<script src="\/assets\/index-c-[\w-]{8}\.js" async fetchpriority="high" data-sn-page><\/script>/);
     expect(pg).toBeGreaterThan(0);
     const css = at(h, /<link rel="stylesheet" crossorigin href="\/assets\/[^"]+\.css">/);
     expect(at(h, /href="https:\/\/cdn\.example\/hand\.css"/)).toBeLessThan(css);

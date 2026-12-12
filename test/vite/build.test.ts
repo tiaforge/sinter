@@ -17,7 +17,7 @@ const alias = [{ find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?([\w-]+)$/, replace
 /** the page's classic scripts, in the head: the runtime every page shares (`sn-rt-c-…`) and the page's own (`<page>-c-…`) */
 function scripts(html: string, dir: string, page = 'index') {
   const shared = /<script src="\/assets\/(sn-rt-c-[\w-]{8}\.js)" data-sn-rt><\/script>/.exec(html);
-  const own = new RegExp(`<script src="/assets/(${page}-c-[\\w-]{8}\\.js)"( async)? data-sn-page></script>`).exec(html);
+  const own = new RegExp(`<script src="/assets/(${page}-c-[\\w-]{8}\\.js)"( async fetchpriority="high")? data-sn-page></script>`).exec(html);
   const read = (m: RegExpExecArray | null) => (m ? readFileSync(join(dir, 'assets', m[1]!), 'utf8') : '');
   return { shared, own, sharedCode: read(shared), ownCode: read(own) };
 }
@@ -333,7 +333,7 @@ test('classic scripts: the page\'s over a runtime every page shares, nothing imp
   expect(h.sharedCode + h.ownCode).toMatch(/dataset\.early\s*=\s*["'`]yes["'`]/);
   // `head: 'async'`: the page's script does not hold the parser
   await build({ root, logLevel: 'silent', resolve: { alias }, build: { outDir: join(dir, 'async'), emptyOutDir: true, minify: false }, plugins: [sinter({ head: 'async' })] });
-  expect(scripts(readFileSync(join(dir, 'async', 'index.html'), 'utf8'), join(dir, 'async')).own![2]).toBe(' async');
+  expect(scripts(readFileSync(join(dir, 'async', 'index.html'), 'utf8'), join(dir, 'async')).own![2]).toBe(' async fetchpriority="high"');
 });
 
 test('a binding that checks a URL: the check is in the shared runtime once, not in the page\'s script', async () => {

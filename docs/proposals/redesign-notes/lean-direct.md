@@ -302,7 +302,9 @@ versions, dialogs) built with the lean back end and its own options (`swap: true
 checked against the same app built by sinter as it ships, with `bench/direct`'s Caley tools (bench/lean/README.md has
 the commands). Every one of its 16 pages compiles with nothing unsupported.
 
-First-load JS, KB gzip (mail and mail view include OpenPGP's 128.8, loaded statically by both):
+First-load JS, KB gzip (shipped's mail and mail view include OpenPGP's 128.8, a static import; lean's do not: it is a
+script of its own, preloaded at low priority. Without it lean's mail was larger than shipped's, 181 against 143: §8f
+found why and fixed it):
 
 | page | shipped | lean |
 | --- | ---: | ---: |
@@ -442,6 +444,45 @@ Caley, built with the final tree (35 page scripts, `head: 'async'`, swaps on) ag
 bench/direct's gates: text identical on all 7 pages, swaps identical, dialogs identical (the first two rounds and
 after a swap, no errors), the push-after-then, typing and server-event checks identical, the reconnect the same
 requests in the same order, and nodes removed during load within one, as at §8c.
+
+## 8f. Caley's page scripts, and HTTP/2 (2026-12-12)
+
+Two faults in how the plugin placed scripts, found by looking at why Caley's mail page loaded slowly:
+
+- **`defer` for stylesheet imports.** A page with its own module scripts gets its script `defer`, so the app's code
+  runs after parsing. Caley's own scripts (`src/main/*.ts`) only import stylesheets, yet made every page script
+  `defer`, whatever `head` said. Now only scripts that leave code count.
+- **Lazy code inlined.** A chunk that only lazy chunks import (sinter-mail's parser, tree and engine, shared by its
+  lazy components) was not a candidate for a lazy script, so its importers were inlined into the page's script with
+  it; and a lazy chunk was dropped when the chunk importing it held one of its imports, where the pages holding that
+  importer are what counts. Both are fixed (`test/vite/lean-chunks.test.ts`).
+
+First-load JS after the fixes, KB gzip, without OpenPGP in either column (shipped's figures from §8c less its 128.8):
+
+| page | shipped | lean before | lean |
+| --- | ---: | ---: | ---: |
+| mail | 143.3 | 178.6 | 99.8 |
+| mail view | 107.4 | 149.5 | 70.7 |
+| calendar | 94.0 | 59.8 | 58.5 |
+| contacts | 62.0 | 35.5 | 34.0 |
+
+First frame over HTTP/2 (Chrome speaks it only over TLS: a local h2 proxy in front of each build, the same handshake
+for all), 4× CPU, 150 ms round trip, 1.6 Mbps, 5 runs, medians; FCP / text in the first painted frame / 98% of the
+text at, ms:
+
+| page | shipped | lean `async` | lean `async`, `fetchpriority="high"` | lean `block` |
+| --- | --- | --- | --- | --- |
+| mail | 1572 / 5% / 2141 | 860 / 4% / 2182 | 960 / 4% / 1766 | 1668 / 6% / 1898 |
+| calendar | 1328 / 3% / 1456 | 812 / 1% / 1349 | 908 / 1% / 1253 | 1124 / 33% / 1203 |
+| contacts | 1104 / 100% / 1074 | 736 / 100% / 946 | 820 / 100% / 908 | 924 / 100% / 908 |
+
+An `async` script is fetched at low priority, behind the page's images; with `fetchpriority="high"` lean's text is
+there 165–375 ms before shipped's on all three pages, and its first paint 280–610 ms sooner. The page's script now
+carries it under `head: 'async'`. Without compile hints the numbers are the same (956 / 4% / 1777 for mail). `block`
+gives calendar a third of its text in the first frame, at the cost of a later first paint on mail.
+
+So no early script: with the page's script fetched at high priority, Caley's pages show their text sooner than
+shipped's, early script and all. Mail's remaining 1.7 s is its data: its requests leave when the page's script runs.
 
 ## 9. How this was measured
 

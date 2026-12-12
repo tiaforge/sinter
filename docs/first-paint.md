@@ -108,12 +108,14 @@ By default (`sinter({ head: 'block' })`) the scripts come first in the head, bef
 start at once, and a stylesheet before them would hold them. The parser waits for them, and the page renders as it is
 parsed.
 
-`sinter({ head: 'async' })` makes the page's script `async` and puts it after the stylesheets, which keep their
-order. It does not hold the parser: the first paint can come sooner, but without what the script renders, which follows
+`sinter({ head: 'async' })` makes the page's script `async` with `fetchpriority="high"` (an `async` script is
+otherwise fetched at low priority, after the images) and puts it after the stylesheets, which keep their order. It
+does not hold the parser: the first paint can come sooner, but without what the script renders, which follows
 in a later frame. Use it for an app whose script is large (a mail client with a crypto library) and whose first frame
 matters less than the time until it settles; keep `block` for pages whose first paint is their content.
 
-A page with module scripts of its own (`<script type="module">` in the page or its layout) gets its script `defer`:
+A page with module scripts of its own (`<script type="module">` in the page or its layout) that leave code to run
+gets its script `defer` (scripts that only import stylesheets do not count):
 the app's code runs once the document is parsed, as a module script does, and the page renders with it.
 
 ## Embedded data

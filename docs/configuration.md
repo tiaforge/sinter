@@ -80,7 +80,7 @@ What the build writes for the site as a whole: page URLs, languages, and pages w
 
 | Option | Default | Purpose |
 | --- | --- | --- |
-| `head` | `'block'` | where the page's script goes: `'block'` first in the head, before the stylesheets, so the page renders as it is parsed; `'async'` after the stylesheets, `async`, so the first paint does not wait for it ([docs/first-paint.md](first-paint.md#head-block-or-async)) |
+| `head` | `'block'` | where the page's script goes: `'block'` first in the head, before the stylesheets, so the page renders as it is parsed; `'async'` after the stylesheets, `async` with `fetchpriority="high"`, so the first paint does not wait for it ([docs/first-paint.md](first-paint.md#head-block-or-async)) |
 | `minifyHtml` | `true` | builds: remove your comments, and the white space your stylesheets show to render nothing, from every page's HTML. Dev never minifies ([docs/minify.md](minify.md)) |
 | `embed` | `false` | for a server that writes each page's data into the HTML: pages get placeholders instead of requests from the browser, and the build writes `sinter-embed.json` listing them. `vite dev` is unaffected |
 | `compute` | `[]` | with `embed`: helpers of lazy packages the server runs for a waiting let (`['md.parse']`): the page gets a placeholder for the result, and the build writes `sinter-compute.mjs` for the server. With the result in the page the let is in the first frame and the call loads nothing; without, it waits as before ([docs/compute.md](compute.md)) |

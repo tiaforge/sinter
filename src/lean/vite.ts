@@ -205,7 +205,9 @@ export default function lean(options = {}) {
           html = html.replace(/<script type="application\/json" data-sn="(\d+)">[\s\S]*?<\/script>/g, (t, id, at) => (ids.has(id) || at < headEnd ? ((data += t), '') : t));
           // (the scripts are in `assets/` itself, a page in a folder's as well: `src` up to it)
           const at0 = src.replace(/^((?:.*?\/)?assets\/).*$/, '$1'), to = at0 == src ? src.replace(/[^/]+$/, '') : at0;
-          const tag = data + (sharedTag && `<script src="${to + sharedTag}" data-sn-rt></script>`) + `<script src="${to + name}"${theirs ? ' defer' : options.head == 'async' ? ' async' : ''}${sharedTag ? ' data-sn-page' : ''}></script>`;
+          // (`async` alone is a low-priority fetch, behind the page's images: measured on Caley over HTTP/2, high saves
+          // 100-400 ms until the page's text is shown)
+          const tag = data + (sharedTag && `<script src="${to + sharedTag}" data-sn-rt></script>`) + `<script src="${to + name}"${theirs ? ' defer' : options.head == 'async' ? ' async fetchpriority="high"' : ''}${sharedTag ? ' data-sn-page' : ''}></script>`;
           // `data-sn-preload`: a lazy chunk's preload, its classic script's and those it loads first
           const pre = new Set();
           html = html.replace(/<link rel="modulepreload"[^>]*\shref="([^"]+)"[^>]*>(\s*)/g, (t, h, ws) => {
