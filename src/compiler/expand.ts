@@ -137,6 +137,7 @@ export function mergeLayout(cx: Compiler, doc: DefaultTreeAdapterMap['document']
     if (a.name === 'data-sn-for') { const own = attr(lhtml, 'data-sn-for'); setAttr(lhtml, a.name, own ? `${own}; ${a.value}` : a.value); continue; }
     if (a.name === 'data-sn-path' || a.name === 'data-sn-prefetch' || a.name === 'data-sn-swap' || a.name === 'data-sn-signed-in') { setAttr(lhtml, a.name, a.value); continue; }
     if (a.name === 'data-sn-pages') { report(cx, host, a.name, 'SN101', `\`data-sn-pages\` ${RETIRED['data-sn-pages']}`, 0); continue; }
+    if (a.name === 'data-sn-early') { report(cx, host, a.name, 'SN318', '`data-sn-early` cannot be on a layout\'s tag: the layout is the whole page', 0); continue; }
     if (a.name.startsWith('data-sn-')) {
       if (RETIRED[a.name]) report(cx, host, a.name, 'SN101', `\`${a.name}\` ${RETIRED[a.name]}`, 0);
       else if (!callerAttribute(a.name) || a.name === 'data-sn-model' || a.name === 'data-sn-persist') report(cx, host, a.name, 'SN102', `\`${a.name}\` cannot be on a layout's tag`, 0, 'a layout\'s tag takes `data-sn-with`, `data-sn-state`, handlers, `data-sn-class`, `-attr` and `-style`, `data-sn-path`, `data-sn-for` (a page per entry), `data-sn-prefetch` and `data-sn-swap`, and the attributes of `<html>`');
@@ -305,7 +306,7 @@ function choice(cx: Compiler, el: P5Element, encl: Use | null = null) {
   };
   for (const a of el.attrs) {
     if (RETIRED[a.name]) report(cx, el, a.name, 'SN101', `\`${a.name}\` ${RETIRED[a.name]}`, 0);
-    else if (a.name !== 'use' && a.name !== 'data-sn-with') report(cx, el, a.name, 'SN101', `\`${a.name}\` is not an attribute of \`<sn-component>\`; it takes \`use\` and \`data-sn-with\``, 0);
+    else if (a.name !== 'use' && a.name !== 'data-sn-with' && a.name !== 'data-sn-early') report(cx, el, a.name, 'SN101', `\`${a.name}\` is not an attribute of \`<sn-component>\`; it takes \`use\`, \`data-sn-with\` and \`data-sn-early\``, 0);
   }
   let ast: acorn.Expression | null = null;
   try { ast = use ? parseExpression(use) : null; } catch { ast = null; }
@@ -577,7 +578,8 @@ export function expandUse(cx: Compiler, host: P5Element, def: ComponentFile, cha
     }
   }
   for (const a of template.attrs) {
-    if (a.name !== decl && a.name !== 'data-sn-emits') report(cx, template, a.name, 'SN101', `\`${a.name}\` is not an attribute of \`<template data-sn-props>\`; it takes \`data-sn-props\` and \`data-sn-emits\``, 0);
+    if (a.name === 'data-sn-early') report(cx, template, a.name, 'SN102', '`data-sn-early` goes on a use of the component, its tag: `<' + name + ' data-sn-early="off">`', 0);
+    else if (a.name !== decl && a.name !== 'data-sn-emits') report(cx, template, a.name, 'SN101', `\`${a.name}\` is not an attribute of \`<template data-sn-props>\`; it takes \`data-sn-props\` and \`data-sn-emits\``, 0);
   }
   if (def.head) return expandHead(cx, host, def, template, chain);
   const content = (template as P5Template).content;
@@ -595,6 +597,7 @@ export function expandUse(cx: Compiler, host: P5Element, def: ComponentFile, cha
   if (snEvent) report(cx, template, 'data-sn-emits', 'SN209', `\`${snEvent.name}\`: names starting with \`sn-\` are sinter's events (\`sn-navigate\`, \`sn-dismiss\`, \`sn-error\`, \`sn-page\`); name the component's event otherwise`, 0);
   // a root is known once its slots are filled: a `<slot>` at the top is its fill, or its default
   const first = content.childNodes.find(isElement) ?? template;
+  earlyTag(cx, host);
   const use: Use = { name, file: def.file, host, root: first, template, props, propsText, emits, emitsText, chain, ...(slots.size ? { slots } : {}) };
 
   // the table rule: a tag the parser moved out of its table
@@ -645,7 +648,7 @@ export function expandUse(cx: Compiler, host: P5Element, def: ComponentFile, cha
   if (mayBeEmpty(shape)) for (const u of all) emptyRootAttrs(cx, u, name);
   // a text root has no element: an attribute of the tag (or of an outer one passing on to it) has nowhere to land
   if (shape.kind === 'text') for (const u of all) for (const a of u.host.attrs) {
-    if (a.name === 'slot' || a.name === 'data-sn-with') continue;
+    if (a.name === 'slot' || a.name === 'data-sn-with' || a.name === 'data-sn-early') continue;
     report(cx, u.host, a.name, 'SN334', `\`<${u.name}>\`'s root is a text here (a text fill of the \`<slot>\` at the root${u.name !== name ? ` of \`<${name}>\`` : ''}), so \`${a.name}\` on its tag has no element to land on`, 0,
       'wrap the tag in an element that carries it, or give a fill that is an element');
   }
@@ -1319,6 +1322,12 @@ function dataSlotsOf(cx: Compiler, tag: string): Set<string> {
     } catch { /* reported where the component is expanded */ }
   }
   return def.dataSlots;
+}
+
+/** `data-sn-early` on a component's tag: accepted, and has no effect (every page renders from one script); only `off` */
+function earlyTag(cx: Compiler, host: P5Element): void {
+  const v = attr(host, 'data-sn-early');
+  if (v !== undefined && v.trim() !== 'off') report(cx, host, 'data-sn-early', 'SN401', '`data-sn-early` takes `off`', 0);
 }
 
 /**

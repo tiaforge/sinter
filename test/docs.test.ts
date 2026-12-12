@@ -323,7 +323,7 @@ const ATTRIBUTE_GROUPS: Array<[string, string, string[]]> = [
   ['Send changes', 'Turn an element into a request. Details: [actions](actions.md).', ['post', 'put', 'patch', 'delete', 'call', 'when', 'body', 'trigger', 'debounce', 'encoding', 'concurrency', 'confirm', 'retry', 'write-through']],
   ['After a request', 'What happens on screen around a response. Details: [optimistic updates](actions.md#optimistic-updates).', ['optimistic', 'then', 'catch']],
   ['React to events', 'Handlers without a request. Details: [events](actions.md), [key filters](actions.md).', ['on-<event>', 'debounce-<event>', 'options']],
-  ['Components', 'In a component file in `src/components/`. Details: [components](components.md).', ['props', 'emits', 'ref']],
+  ['Components', 'In a component file in `src/components/`, and on a component\'s tag (`early`). Details: [components](components.md).', ['props', 'emits', 'early', 'ref']],
   ['Pages and navigation', 'Set on `<html>` or on shared elements; `wait` on a box around a list. Details: [navigation](navigation.md), [first paint](first-paint.md).', ['path', 'prefetch', 'swap', 'signed-in', 'permanent', 'transition', 'resource', 'wait']],
   ['Lazy packages', 'When a package of `sinter({ lazy })` loads, on any element of a page, a layout or a component. Without either, on first call. Details: [lazy packages](lazy.md).', ['import', 'preload']],
 ];

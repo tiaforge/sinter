@@ -386,6 +386,7 @@ function element(cx: Compiler, el: P5Element, ctx: Ctx, index: number, prevIf: {
     if ((n === 'component' || n === 'head') && has(n)) { report(cx, el, `data-sn-${n}`, 'SN101', `\`data-sn-${n}\` ${RETIRED[`data-sn-${n}`]}`, 0); continue; }
     if (has(n) && !(n === 'props' && el.tagName === 'html')) report(cx, el, `data-sn-${n}`, 'SN102', `\`data-sn-${n === 'emits' ? n : 'props'}\` belongs on the \`<template>\` of a component file (\`src/components/<name>.html\`)${n === 'props' ? ', or on the `<html>` of a layout file' : ''}`, 0);
   }
+  if (has('early') && !cx.useOf.get(el)) report(cx, el, 'data-sn-early', 'SN102', '`data-sn-early` goes on a component\'s tag, `<tag-cloud data-sn-early="off">`', 0);
   if (has('path') && el.tagName !== 'html') report(cx, el, 'data-sn-path', 'SN102', '`data-sn-path` belongs on `<html>`', 0);
   // the page needs a session (src/signed-in.ts): checked against the page's APIs once they are known (`signedInGuard`)
   if (has('signed-in')) {

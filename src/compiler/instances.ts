@@ -742,7 +742,7 @@ function pointAttrs(cx: Compiler, host: P5Element, ctx: Ctx, rt: string): { code
       if (!keys.has(`a:${a.name}`)) keys.set(`a:${a.name}`, devBinding(cx, { k: 'attr', n: a.name, f: read(`a:${a.name}`) }));
     }
     // sinter's: compiled as on an element, then moved into the item
-    const sn = el.attrs.filter((a) => a.name.startsWith('data-sn-') && a.name !== 'data-sn-with');
+    const sn = el.attrs.filter((a) => a.name.startsWith('data-sn-') && !['data-sn-with', 'data-sn-early'].includes(a.name));
     if (!sn.length) continue;
     const bad = sn.find((a) => !/^data-sn-(class|attr|href|style|show|on-.+)$/.test(a.name));
     if (bad) {
