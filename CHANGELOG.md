@@ -17,6 +17,11 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Added
 
+- With `head: 'async'`, a page whose first render needs no request its script makes (its data embedded with
+  `sinter({ embed: true })`, no data, or only early requests) gets a small first-frame script that draws that render
+  before the shared runtime and the page's script, which are then `defer` at low priority; clicks, submits and link
+  clicks before them are held and run once after. Automatic, no option; other pages and `head: 'block'` builds are
+  unchanged. See [the spec's lean section](docs/spec.md) ("The first frame").
 - `sinter({ compute: ['md.parse'] })`, with `embed: true`: a server layer runs the listed helpers and writes their
   results into the page. A `data-sn-let` or a prop that calls a helper of a [lazy package](docs/lazy.md#helpers-that-wait)
   waits for the package, so it was never in the first frame; when the call's arguments are embedded data and

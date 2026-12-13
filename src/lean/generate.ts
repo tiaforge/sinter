@@ -10,7 +10,7 @@ const PKG = '@tiaforge-ui/sinter';
  * Where the generated module imports the runtime from: `rt` the runtime, `opt(file)` one of its optional parts
  * (`rt-pager.js`, ...). The Vite plugin gives files on disk; the testing harness, names it resolves itself.
  */
-export interface Paths { rt: string; opt: (file: string) => string }
+export interface Paths { rt: string; opt: (file: string) => string; ff?: string }
 
 /** a page module's parts, read from its code (`ast`: the bundler's parse of it) */
 export function parts(code, ast) {
@@ -551,6 +551,8 @@ export function generatePage(p, lz, paths) {
     // `$url` writes by the page's own expressions (`$u`, a list parameter's `$l`), not only by a pager
     uw: fns.some((f) => /\$u\(/.test(f)), ul: fns.some((f) => /\$l\(/.test(f)),
     swap: !!p.swap, dev: DEV, nav: navOn,
+    // (the first frame's hand-over, rt.ts: on for the pages the build gives one, vite.ts)
+    ff: false,
     // (a click or submit handler in the page's markup: what holds one that comes before the page's script, rt.ts `early`)
     early: ir.roots.some((nd) => nd.b.some((b) => b.k == 'on' && (b.n == 'click' || b.n == 'submit'))),
     // (an action's state handed to the same id's control that a branch swap puts in its place: pages with actions)
@@ -567,5 +569,224 @@ export function generatePage(p, lz, paths) {
   const er = ir.resources.filter((r) => r.er && r.u != null);
   const apis = other.map((x) => /^\s*\$apis\((\[[\s\S]*\])\);?\s*$/.exec(x)?.[1]).find(Boolean);
   const early = er.length ? { reqs: er.map((r) => ({ u: p.fns[r.u], ...(r.when != null && { w: p.fns[r.when] }), ...(r.paginate && { pg: r.paginate }) })), path: ir.path ?? [], arrays: ir.urlArrays ?? [], apis: apis ? JSON.parse(apis) : [] } : null;
-  return { code: out + '\n', later, unsupported: [...unsupported], no: off, early };
+  // the page's first-frame module (./ff.ts), where the build asks for one (vite.ts: `head: 'async'`), or why it has none
+  const lang = other.map((x) => /^\s*\$lang\(("[^"]*"|'[^']*')\);?\s*$/.exec(x)?.[1]).find(Boolean);
+  const ff = paths.ff ? ffModule({ ir, fns: p.fns, imports: imports0, other, runtimeNames, nav: navOn || !!p.swap, lang: lang ? JSON.parse(lang.replace(/^'(.*)'$/, '"$1"')) : null, cached, early }, paths.ff) : null;
+  return { code: out + '\n', later, unsupported: [...unsupported], no: off, early, ff };
+}
+
+
+/**
+ * The page's first-frame module (./ff.ts; docs/spec.md, "The first frame"): tables of what the page's first render
+ * shows, drawn before its script runs, or `{ why }` where the page gets none. A page gets none where its script must
+ * request data for its first render (a resource with a URL, not embedded, not a constant, not `lo`, not sent by the
+ * page's early-requests script, whose `when` the build cannot tell is false at the first render), where data a server embedded runs a `then`
+ * (it writes state as the page mounts), or where nothing would be drawn (no text, no branch or row). Drawn: root states
+ * (with the values kept in storage), each resource as it is at the first render, the branches, rows and cases of the
+ * anchors and the value bindings of the roots, whose expressions read only what is known before the page's script runs
+ * (state, `$url`, `$now`, `$locale`, `$d`, rows' items, `$r` and `$meta`, the app's helpers and messages). A template
+ * is drawn whole or not at all (a binding it cannot draw: a formatter, `$el`, `$f`, a resource it cannot know...), but for
+ * components' scripts and the page's imports, which do not run (the element shows its markup, as before the page's
+ * script); a root's binding it cannot draw is left to the page's script. Not drawn: closed dialogs, resources it cannot know at
+ * the first render (paginated, fanned out, a signed-out answer, one the page-load cache may fill), handlers.
+ */
+export function ffModule(p, ffPath) {
+  const { ir, fns, imports = [], other = [], runtimeNames = new Set(), nav = false, lang = null, cached = false, early = null } = p;
+  const J = JSON.stringify;
+  const parse = (src) => { try { return acorn.parseExpressionAt(src, 0, { ecmaVersion: 'latest' }); } catch { return null; } };
+  // the states' fields whose first value is a literal (`open: false`): what decides a `when` at the first render (not a
+  // state kept in storage, whose value may be another)
+  const lit = new Map();
+  const literal = (n) => {
+    if (n.type == 'Literal') return { v: n.value };
+    if (n.type == 'Identifier' && n.name == 'undefined') return { v: undefined };
+    if (n.type == 'TemplateLiteral' && !n.expressions.length) return { v: n.quasis[0].value.cooked };
+    if (n.type == 'UnaryExpression' && n.operator == '-' && n.argument.type == 'Literal' && typeof n.argument.value == 'number') return { v: -n.argument.value };
+    return null;
+  };
+  for (const nd of ir.roots) if (nd.state != null && !nd.persist) {
+    const e = parse(fns[nd.state]), o = e?.type == 'ArrowFunctionExpression' && e.body.type == 'ObjectExpression' ? e.body : null, m = new Map();
+    for (const pr of o?.properties ?? []) if (pr.type == 'Property' && !pr.computed && pr.key.type == 'Identifier') { const v = literal(pr.value); if (v) m.set(pr.key.name, v.v); }
+    lit.set(nd.sid, m);
+  }
+  const NO = Symbol();
+  const value = (n) => {
+    const l = literal(n);
+    if (l) return l.v;
+    switch (n.type) {
+      case 'MemberExpression': {
+        if (n.computed || n.object.type != 'MemberExpression' || n.object.computed || n.object.object.type != 'Identifier' || n.object.object.name != '$') return NO;
+        const s = /^\$s(\d+)$/.exec(n.object.property.name), m = s && lit.get(+s[1]);
+        return m && m.has(n.property.name) ? m.get(n.property.name) : NO;
+      }
+      case 'UnaryExpression': { if (n.operator != '!') return NO; const v = value(n.argument); return v === NO ? NO : !v; }
+      case 'BinaryExpression': {
+        const a = value(n.left), b = value(n.right);
+        if (a === NO || b === NO) return NO;
+        return n.operator == '===' ? a === b : n.operator == '!==' ? a !== b : n.operator == '==' ? a == b : n.operator == '!=' ? a != b : NO;
+      }
+      case 'LogicalExpression': {
+        const a = value(n.left);
+        if (a === NO) return NO;
+        return n.operator == '&&' ? (a ? value(n.right) : a) : n.operator == '||' ? (a ? a : value(n.right)) : NO;
+      }
+      case 'ConditionalExpression': { const c = value(n.test); return c === NO ? NO : value(c ? n.consequent : n.alternate); }
+      default: return NO;
+    }
+  };
+  /** a resource's `when` is false at the first render, as the build reads it */
+  const off = (r) => { if (r.when == null) return false; const e = parse(fns[r.when]); return e?.type == 'ArrowFunctionExpression' && e.body.type != 'BlockStatement' && !value(e.body) && value(e.body) !== NO; };
+  // (its script requests data for the first render: drawing first would hold those requests; not one the page's
+  // early-requests script sends, which leaves before any script has run, lean-direct.md §8r)
+  const req = ir.resources.find((r) => (r.u != null || r.each) && !r.call && r.data == null && !r.fx && !r.lo && !(r.er && early) && !off(r));
+  if (req) return { why: `requests ${req.name}` };
+  const then = ir.resources.find((r) => r.data != null && r.then != null && !off(r));
+  if (then) return { why: `then of ${then.name}` };
+
+  // what an expression may read: the runtime's names (formatters...), what the page imports of the package or sinter's
+  // modules, the declarations that use those, a state that reads them, a resource the first render cannot know
+  const esc = (s) => s.replace(/\$/g, '\\$');
+  const pkg = (from) => from === PKG || from.startsWith(PKG + '/') || from.startsWith('/@sinter/') || /[\\/](dist|src)[\\/]lean[\\/][\w-]+\.[jt]s$/.test(from);
+  const badNames = new Set([...runtimeNames].filter((n) => n != '$hq' && n != '$hv' && n != '$k'));
+  for (const src of imports) {
+    let st;
+    try { st = acorn.parse(src, { ecmaVersion: 'latest', sourceType: 'module' }).body[0]; } catch { continue; }
+    if (st?.type == 'ImportDeclaration' && pkg(st.source.value)) for (const sp of st.specifiers) badNames.add(sp.local.name);
+  }
+  const decls = [];
+  for (const src of other) {
+    let st;
+    try { st = acorn.parse(src, { ecmaVersion: 'latest', sourceType: 'module' }).body[0]; } catch { continue; }
+    const names = st?.type == 'VariableDeclaration' ? st.declarations.map((x) => x.id.name).filter(Boolean) : (st?.type == 'FunctionDeclaration' || st?.type == 'ClassDeclaration') && st.id ? [st.id.name] : [];
+    if (names.length) decls.push({ src, names });
+  }
+  const refs = (s, n) => new RegExp(`(?<![\\w$.])${esc(n)}(?![\\w$])`).test(s);
+  const badStates = new Set(), unknown = new Set(ir.resources.filter((r) => r.paginate || r.so || r.each || (cached && r.data == null && !r.call && !r.fx)).map((r) => r.name));
+  let BAD;
+  const badRe = () => new RegExp([
+    '\\$\\.\\$(?!(?:s\\d+|r|meta|now|locale|d|url|i\\d+|p\\w*)(?![\\w$]))',
+    '\\$a\\$|\\$cm\\$|sn\\$',
+    ...(badNames.size ? [`(?<![\\w$.])(?:${[...badNames].map(esc).join('|')})(?![\\w$])`] : []),
+    ...(badStates.size ? [`\\$\\.\\$s(?:${[...badStates].join('|')})(?![\\w$])`] : []),
+    ...(unknown.size ? [`\\$\\.\\$(?:r|meta)(?:\\.(?:${[...unknown].map(esc).join('|')})(?![\\w$])|\\[)`] : []),
+  ].join('|'));
+  const ok = (i) => i != null && !BAD.test(fns[i]);
+  for (let again = true; again;) {
+    again = false;
+    BAD = badRe();
+    for (const x of decls) if (!x.names.every((n) => badNames.has(n)) && BAD.test(x.src)) { for (const n of x.names) badNames.add(n); again = true; }
+    for (const nd of ir.roots) if (nd.state != null && !badStates.has(nd.sid) && !ok(nd.state)) { badStates.add(nd.sid); again = true; }
+    for (const r of ir.resources) if (!unknown.has(r.name) && r.when != null && !ok(r.when)) { unknown.add(r.name); again = true; }
+  }
+  BAD = badRe();
+
+  const used = new Map();
+  const F = (i) => { used.set(i, (used.get(i) ?? 0) + 1); return `\u0001${i}\u0002`; };
+  const anchor = (nd) => nd.tag == '#' && nd.b.some((b) => b.k == 'for' || b.k == 'if' || b.k == 'ch');
+  // (what a template's element is held for before the page's script: 1 a click (a control's too: it is drawn again), 2 a submit)
+  const mask = (nd) => nd.b.reduce((m, b) => m | (b.k == 'model' ? 1 : b.k != 'on' ? 0 : b.n == 'submit' ? 2 : 1), 0);
+  const tpls = new Map(), whyT = new Map();
+  /** template `id` as the first frame draws it, or null: one it cannot draw whole */
+  const tpl = (id) => {
+    if (tpls.has(id)) return tpls.get(id);
+    tpls.set(id, null);
+    const t = ir.templates[id];
+    if (t.nodes.some((nd) => nd.state != null && !ok(nd.state))) return null;
+    const ns = [];
+    for (const nd of t.nodes) {
+      const bs = nd.state != null ? [`[e$st, ${nd.sid}, ${F(nd.state)}${nd.persist ? ', ' + J(nd.persist) : ''}]`] : [];
+      // (a component's script, an import the page runs: not run, the element shows its markup, as before the page's
+      // script; any other binding it cannot draw would leave a hole the page's script fills: the template is not drawn)
+      for (const b of nd.b) {
+        if (b.k == 'on' || b.k == 'cmp' || b.k == 'imp') continue;
+        const x = eb(b, false);
+        if (!x) { if (process.env.LEAN_DEBUG && !whyT.has(id)) whyT.set(id, `${b.k} ${b.k == 'cmp' || b.f == null ? '' : fns[b.f]?.slice(0, 120)}`); return null; }
+        bs.push(x);
+      }
+      const m = mask(nd);
+      if (m) bs.push(`[e$h, ${m}]`);
+      if (bs.length) ns.push(`[${[J(nd.path), ...(anchor(nd) ? ['1'] : []), ...bs].join(', ')}]`);
+    }
+    const syn = [...(t.w ? ['0'] : []), ...(t.a ? ['"<!--sn--><!--/sn-->"'] : t.tx ? ['" "'] : [])];
+    const src = `[${[...syn, ...(t.nodes.some((nd) => nd.state != null) ? ['1'] : []), ...ns].join(', ')}]`;
+    tpls.set(id, src);
+    return src;
+  };
+  let draws = 0;
+  /** a binding as the first frame draws it, or null (`root`: a root's, whose branch it may leave to the page's script) */
+  function eb(b, root) {
+    if (b.e || !ok(b.f)) return null;
+    if (root && VALUE.has(b.k) && !b.d?.length) return null;
+    switch (b.k) {
+      case 'text': return `[e$text, ${F(b.f)}${b.n ? ', 1' : ''}]`;
+      case 'attr': {
+        const url = /^(href|src|action|formaction|poster|cite|data|ping|xlink:href)$/i.test(b.n) ? urlKind(fns[b.f]) : /srcset$/i.test(b.n) ? 0 : 3;
+        return `[${/^(checked|selected|indeterminate|value)$/i.test(b.n) ? 'e$fattr' : url == 0 ? 'e$attrx' : url == 1 ? 'e$rattr' : 'e$attr'}, ${J(b.n)}, ${F(b.f)}]`;
+      }
+      case 'class': return b.n ? `[e$cls, ${J(b.n)}, ${F(b.f)}]` : `[e$clsx, ${F(b.f)}]`;
+      case 'show': return `[e$show, ${F(b.f)}]`;
+      case 'prop': return `[e$prop, ${J(b.n)}, ${F(b.f)}]`;
+      case 'model': return `[e$model, ${J(b.n)}, ${F(b.f)}]`;
+      case 'style': return b.g != null ? `[e$styles, ${J(ir.sg[b.g])}, ${F(b.f)}]` : `[e$style, ${J(b.n)}, ${F(b.f)}]`;
+      case 'if': {
+        const a = b.x != null ? tpl(b.x) : null, c = b.z != null ? tpl(b.z) : null;
+        if (!root && ((b.x != null && a == null) || (b.z != null && c == null))) return null;
+        if (a == null && c == null) return null;
+        return `[e$when, ${F(b.f)}, ${a != null ? b.x : 'null'}${c != null ? ', ' + b.z : ''}]`;
+      }
+      case 'for': {
+        const t = ir.templates[b.x];
+        if (tpl(b.x) == null) return null;
+        return `[e$list, ${F(b.f)}, ${b.x}, ${J(t.item)}${t.index || t.ii ? `, ${J(t.index ?? 0)}, ${J(t.ii ?? 0)}` : ''}]`;
+      }
+      case 'ch':
+        if (b.c.some((x) => tpl(x) == null)) return null;
+        return `[e$choose, ${F(b.f)}, ${J(b.c)}, ${J(b.c.map((x) => ir.templates[x]?.item ?? 'item'))}]`;
+      default: return null;
+    }
+  }
+  const roots = [], models = [];
+  for (const nd of ir.roots) {
+    for (const b of nd.b) if (b.k == 'model' && b.p && ok(b.a)) models.push(`[${F(b.a)}, ${J(b.p)}]`);
+    if (nd.dl) continue;
+    const bs = nd.b.filter((b) => b.k != 'on').map((b) => eb(b, true)).filter(Boolean);
+    draws += bs.filter((x) => /^\[e\$(text|when|list|choose),/.test(x)).length;
+    if (bs.length) roots.push(`[${[nd.id, ...(anchor(nd) ? ['1'] : []), ...bs].join(', ')}]`);
+  }
+  if (process.env.LEAN_DEBUG && whyT.size) console.log('first frame: templates not drawn', [...whyT].map(([i, w]) => i + ': ' + w).join('\n  '));
+  if (!draws) return { why: 'nothing to draw' };
+  const states = ir.roots.filter((nd) => nd.state != null && !badStates.has(nd.sid)).map((nd) => `[${nd.sid}, ${F(nd.state)}${nd.persist ? ', ' + J(nd.persist) : ''}]`);
+  // (a resource it cannot know: not on `$r` at all, what reads it is not drawn)
+  const defs = ir.resources.filter((r) => !unknown.has(r.name)).map((r) => `[${[J(r.name), r.key || r.ls ? 1 : 0, r.when != null ? F(r.when) : 0, r.data ?? 'null', J(r.select ?? 0), J(r.order ?? 0), J(r.total ?? 0), r.fx ? 1 : 0].join(', ')}]`);
+  const ts = ir.templates.map((_, id) => tpls.get(id) ?? '0');
+  const fill = (s) => s.replace(/\u0001(\d+)\u0002/g, (_, i) => (used.get(+i) > 1 ? 'e$f' + i : fns[+i]));
+  const named = [...used].filter(([, n]) => n > 1).map(([i]) => `const e$f${i} = ${fns[i]};`);
+  let body = fill(`${named.join('\n')}\ne$ff([${defs.join(', ')}], [${states.join(', ')}], [${models.join(', ')}], [\n${roots.join(',\n')}\n], [\n${ts.join(',\n')}\n], ${J(ir.path ?? [])}, ${J(ir.urlArrays ?? [])}, ${nav ? 1 : 0}, ${J(lang)});`);
+  // the page module's declarations it reads (the app's messages, helpers), and its imports of them
+  const kept = new Set();
+  for (let again = true; again;) {
+    again = false;
+    for (const x of decls) if (!kept.has(x) && x.names.some((n) => refs(body, n))) { kept.add(x); body = x.src + '\n' + body; again = true; }
+  }
+  const imps = [];
+  for (const src of imports) {
+    let st;
+    try { st = acorn.parse(src, { ecmaVersion: 'latest', sourceType: 'module' }).body[0]; } catch { continue; }
+    if (st?.type != 'ImportDeclaration' || pkg(st.source.value)) continue;
+    const sp = st.specifiers.filter((s) => refs(body, s.local.name));
+    if (!sp.length) continue;
+    const def = sp.find((s) => s.type == 'ImportDefaultSpecifier'), ns = sp.find((s) => s.type == 'ImportNamespaceSpecifier'), nm = sp.filter((s) => s.type == 'ImportSpecifier');
+    const list = nm.map((s) => ((s.imported.name ?? s.imported.value) == s.local.name ? s.local.name : `${s.imported.name ?? J(s.imported.value)} as ${s.local.name}`));
+    if (def || nm.length) imps.push(`import ${[...(def ? [def.local.name] : []), ...(nm.length ? [`{ ${list.join(', ')} }`] : [])].join(', ')} from ${J(st.source.value)};`);
+    if (ns) imps.push(`import * as ${ns.local.name} from ${J(st.source.value)};`);
+  }
+  const binders = ['text', 'attr', 'attrx', 'rattr', 'fattr', 'cls', 'clsx', 'show', 'prop', 'style', 'styles', 'model', 'h', 'st', 'when', 'list', 'choose'].filter((n) => body.includes('e$' + n));
+  return {
+    code: [
+      ...imps,
+      `import { ff as e$ff, $hq, $hv, $k${binders.map((n) => `, ${n} as e$${n}`).join('')} } from ${J(ffPath)};`,
+      body,
+    ].join('\n') + '\n',
+    draws,
+  };
 }

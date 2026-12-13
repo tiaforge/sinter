@@ -23,6 +23,20 @@ const PKG = '@tiaforge-ui/sinter';
 
 /** the id of a page's later module */
 const LATER = 'sn-direct-later/';
+/** the id of a page's first-frame module (./ff.ts tables), whether a chunk is one, and the first-frame script's source */
+const FF = 'sn-ff/';
+const isFF = (c) => !!c.facadeModuleId?.startsWith('\0' + FF);
+const FFRT = path.join(path.dirname(RT), 'ff' + EXT);
+/**
+ * a page's first-frame tables (gzip) are worth a request before the stylesheets where they are at most this share of
+ * the scripts they take off the first paint's path (the shared runtime and the page's script, gzip); lean-direct.md §8r
+ */
+const FF_CAP = 0.25;
+/**
+ * the shared runtime and the page's script on a first-frame page: `defer` at low priority (the first frame, the
+ * stylesheets and the images come first; high delays the first paint by about 250 ms, auto is the same as low: §8r)
+ */
+const FF_LATE = ' defer fetchpriority="low"';
 
 /**
  * the re-bundles' inputs are the build's own chunks: a `package.json` above the output directory (`sideEffects: false`)
@@ -42,6 +56,14 @@ export default function lean(options = {}) {
   const lateNav = () => BUILD && options.classic !== false && !!sharedMode() && sharedMode() != 'all';
   /** each page's later module: its code, by id */
   const later = new Map();
+  /**
+   * the first frame (ff.ts, docs/spec.md "The first frame"): a build whose pages' scripts do not hold the parser
+   * (`head: 'async'`), with the shared runtime; each page's first-frame module, its code by id, and by page its id or
+   * why it has none
+   */
+  const ffOn = () => BUILD && options.head == 'async' && options.classic !== false && !!sharedMode();
+  const ffCode = new Map(), ffOf = new Map();
+  let ffEntry = false;
   // (what a page uses that the generator does not support fails its build)
   const report = options.report ?? ((file, r) => { if (r.unsupported.length) throw new Error(`sinter: ${file} uses what the build does not support: ${r.unsupported.join(', ')}`); });
   return [
@@ -55,10 +77,11 @@ export default function lean(options = {}) {
         // the feature modules it reuses (fields.js): this runtime's `STATE`
         if (id === './runtime/app.js' && importer && /[\\/](dist|src)[\\/]fields\.[jt]s$/.test(importer)) return RT;
         // a page's later module (what its closed dialogs need)
-        if (id.startsWith(LATER)) return '\0' + id;
+        if (id.startsWith(LATER) || id.startsWith(FF)) return '\0' + id;
       },
       load(id) {
         if (id.startsWith('\0' + LATER)) return later.get(id.slice(1));
+        if (id.startsWith('\0' + FF)) return ffCode.get(id.slice(1));
         // Vite's module preload helper: the scripts load no modules, what an `import()` brings is a classic script
         // (lazyScripts), so the helper only calls the function it wraps
         if (id == PRELOAD) return 'export const __vitePreload = (f) => f();';
@@ -68,6 +91,7 @@ export default function lean(options = {}) {
       name: 'sinter-direct',
       enforce: 'post',
       configResolved(c) { BUILD = c.command == 'build'; },
+      buildStart() { ffEntry = false; },
       transform(code, id) {
         // the app's own modules: whether they install token handling or declare APIs (app-wide flags)
         if (id.startsWith(process.cwd() + path.sep) && !id.includes('node_modules') && /\.[cm]?[jt]s$/.test(id)) {
@@ -87,7 +111,19 @@ export default function lean(options = {}) {
         if (code.includes('$apis')) APP.apis = true;
         const key = LATER + id.replace(/^.*@sinter\//, '').replace(/\.html\.js$/, '').replace(/\W+/g, '_') + '.js';
         // (with the shared runtime, in a build: the navigation modules are a script of their own, after the first render)
-        const out = generate(code, this.parse(code), options.later === false ? null : { key }, { rt: RT, opt: OPT, nav: lateNav() });
+        const out = generate(code, this.parse(code), options.later === false ? null : { key }, { rt: RT, opt: OPT, nav: lateNav(), ...(ffOn() && { ff: FFRT }) });
+        // (its first-frame module: a chunk of its own, made a classic script after the build)
+        const pf = id.replace(/^.*@sinter\//, '').replace(/\.js$/, '');
+        if (out.ff?.code) {
+          const e = FF + pf.replace(/\.html$/, '').replace(/\W+/g, '_') + '.js';
+          ffCode.set(e, out.ff.code);
+          ffOf.set(pf, { id: '\0' + e });
+          this.emitFile({ type: 'chunk', id: e, name: 'sn-ff-' + path.basename(e, '.js') });
+          // (the first-frame script an entry of its own: the tables read its exports by their names, on `__snff`; the
+          // script itself is made of its source, firstFrames, as what it imports is in the runtime's chunk)
+          if (!ffEntry) { ffEntry = true; this.emitFile({ type: 'chunk', id: FFRT, name: 'sn-ff' }); }
+          if (options.dump) fs.writeFileSync(path.join(options.dump, pf.replace(/\W+/g, '_') + '.ff.js'), out.ff.code);
+        } else if (out.ff) ffOf.set(pf, { why: out.ff.why });
         if (out.later) later.set(key, out.later);
         if (options.dump && out.later) fs.writeFileSync(path.join(options.dump, id.replace(/^.*@sinter\//, '').replace(/\W+/g, '_') + '.later.js'), out.later);
         report(id.replace(/^.*@sinter\//, ''), out);
@@ -126,6 +162,29 @@ export default function lean(options = {}) {
         const { rolldown } = at ? await import(at) : await import('rolldown');
         const crypto = await import('node:crypto');
         const used = new Set();
+        const chunks = Object.values(bundle).filter((c) => c.type == 'chunk');
+        /**
+         * a page (`f`, its HTML file): its HTML, its module script tag (`m`, its `src`), its entry chunk (`ch`, its file
+         * `entry`), the module scripts it loads (`scripts`), whether sinter's page module is one (`ours`), whether the
+         * app's own leave code to run (`theirs`)
+         */
+        const pageOf = (f) => {
+          const html = fs.readFileSync(path.join(dir, f), 'utf8');
+          const m = /<script type="module"[^>]*src="([^"]+)"[^>]*><\/script>\s*/.exec(html);
+          if (!m) return { html };
+          const src = m[1], entry = path.join(dir, src.replace(/^(\.\/|\/)/, '').replace(/^.*?assets\//, 'assets/'));
+          // the page's module scripts: sinter's page module, the app's own (`<script type="module">` in the page)
+          const ch = chunks.find((c) => c.isEntry && path.join(dir, c.fileName) == entry);
+          const scripts = ch?.facadeModuleId ? this.getModuleInfo(ch.facadeModuleId)?.importedIds ?? [] : [];
+          const ours = scripts.some((i) => /@sinter\/.*\.html\.js$/.test(i));
+          // the app's own scripts hold code that may read the document (a module script runs once it is parsed): the page's
+          // script is `defer`. Scripts that only import stylesheets (Vite takes the CSS out) leave none, and do not count
+          const theirs = ownCode.call(this, bundle, scripts.filter((i) => !/@sinter\//.test(i) && /\.[cm]?[jt]sx?$|html-proxy/.test(i.replace(/\?(?!html-proxy).*$/, ''))), scripts.filter((i) => /@sinter\//.test(i)));
+          return { html, m, src, entry, ch, scripts, ours, theirs };
+        };
+        // the first frame (ff.ts): decided first, the runtime's flags follow (a page with one keeps the hand-over and the
+        // early-click hold)
+        const ffs = ffOn() ? await firstFrames.call(this, { bundle, chunks, dir, rolldown, crypto, ffOf, pageOf }) : new Map();
         // the shared runtime: its chunk as a classic script that puts its exports on `__snrt` (the flags every page
         // has: what no page uses stays out of it too)
         let shared = null, sharedTag = '', rtCode = null;
@@ -195,17 +254,10 @@ export default function lean(options = {}) {
         const keep = new Set();
         for (const f of Object.keys(bundle).filter((f) => f.endsWith('.html'))) {
           const file = path.join(dir, f);
-          let html = fs.readFileSync(file, 'utf8');
-          const m = /<script type="module"[^>]*src="([^"]+)"[^>]*><\/script>\s*/.exec(html);
+          let { html, m, src, entry, ch, ours, theirs } = pageOf(f);
           if (!m) continue;
-          const src = m[1], entry = path.join(dir, src.replace(/^(\.\/|\/)/, '').replace(/^.*?assets\//, 'assets/'));
-          // the page's module scripts: sinter's page module, the app's own (`<script type="module">` in the page)
-          const ch = Object.values(bundle).find((c) => c.type == 'chunk' && c.isEntry && path.join(dir, c.fileName) == entry);
-          const scripts = ch?.facadeModuleId ? this.getModuleInfo(ch.facadeModuleId)?.importedIds ?? [] : [];
-          const ours = scripts.some((i) => /@sinter\/.*\.html\.js$/.test(i));
-          // the app's own scripts hold code that may read the document (a module script runs once it is parsed): the page's
-          // script is `defer`. Scripts that only import stylesheets (Vite takes the CSS out) leave none, and do not count
-          const theirs = ownCode.call(this, bundle, scripts.filter((i) => !/@sinter\//.test(i) && /\.[cm]?[jt]sx?$|html-proxy/.test(i.replace(/\?(?!html-proxy).*$/, ''))), scripts.filter((i) => /@sinter\//.test(i)));
+          const ff = ffs.get(f);
+          if (ff?.dict) keep.add(path.relative(dir, ff.dict).split(path.sep).join('/'));
           // (only the app's: its module, as it is, and what it imports)
           if (ch && !ours) { const k = (f) => { if (!keep.has(f)) { keep.add(f); for (const i of [...bundle[f]?.imports ?? [], ...bundle[f]?.dynamicImports ?? []]) k(i); } }; k(ch.fileName); continue; }
           const define = { 'import.meta.url': 'document.baseURI' };
@@ -215,7 +267,8 @@ export default function lean(options = {}) {
           for (const k of ['tokens', 'apis', 'retry']) if (!APP[k]) define['globalThis.__snNo_' + k] = 'true';
           for (const k of ofPage(FLAGS, f) ?? []) define['globalThis.__snNo_' + k] = 'true';
           const lz = await lazy.forPage(entry, define);
-          const b = await rolldown({ input: entry, logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define }, plugins: [...lz.plugins, ...(MAPS ? [INPUT_MAPS] : [])], ...(shared && { external: (id) => path.resolve(id) == shared }) });
+          // (with a first frame that loads the page's dictionary file: that file, not a copy in the page's script)
+          const b = await rolldown({ input: entry, logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define }, plugins: [...lz.plugins, ...(MAPS ? [INPUT_MAPS] : [])], ...((shared || ff?.dict) && { external: (id) => path.resolve(id) == shared || path.resolve(id) == ff?.dict }) });
           // (LEAN_MAP=1, with `vite build --sourcemap`: a map of the page's script, for bench/bytes)
           // (named when a lazy script reads its exports)
           const pg = lazy.pages.get(path.resolve(entry));
@@ -248,12 +301,19 @@ export default function lean(options = {}) {
           const at0 = src.replace(/^((?:.*?\/)?assets\/).*$/, '$1'), to = at0 == src ? src.replace(/[^/]+$/, '') : at0;
           // (`async` alone is a low-priority fetch, behind the page's images: measured on Caley over HTTP/2, high saves
           // 100-400 ms until the page's text is shown)
-          const tag = data + (sharedTag && `<script src="${to + sharedTag}" data-sn-rt></script>`) + `<script src="${to + name}"${theirs ? ' defer' : options.head == 'async' ? ' async fetchpriority="high"' : ''}${sharedTag ? ' data-sn-page' : ''}></script>`;
+          // (a first-frame page: both `defer`, the first frame drawn before them)
+          const late = ff ? FF_LATE : '';
+          const tag = data + (sharedTag && `<script src="${to + sharedTag}"${late} data-sn-rt></script>`) + `<script src="${to + name}"${ff ? late : theirs ? ' defer' : options.head == 'async' ? ' async fetchpriority="high"' : ''}${sharedTag ? ' data-sn-page' : ''}></script>`;
           html = html.replace(m[0], '').replace(/<link rel="modulepreload"[^>]*>\s*/g, '')
           // before the stylesheets: its requests start at once, and a stylesheet before it would hold it
           // (not one in a `<noscript>`: the fonts' stylesheet for a visitor without scripts)
           const at = options.head == 'async' ? -1 : html.replace(/<noscript\b[\s\S]*?<\/noscript>/gi, (m) => ' '.repeat(m.length)).search(/<link rel="stylesheet"/);
           html = at >= 0 && at < html.indexOf('</head>') ? html.slice(0, at) + tag + html.slice(at) : html.replace('</head>', tag + '</head>');
+          // the first-frame scripts: before the stylesheets (a script after one waits for it), holding the parser
+          if (ff) {
+            const tags = ff.files.map((n) => `<script src="${to + n}"></script>`).join(''), css = html.replace(/<noscript\b[\s\S]*?<\/noscript>/gi, (x) => ' '.repeat(x.length)).search(/<link rel="stylesheet"/);
+            html = css >= 0 && css < html.indexOf('</head>') ? html.slice(0, css) + tags + html.slice(css) : html.replace(tag, tags + tag);
+          }
           // the early-requests script: first in the head (after its `<meta charset>`), so its requests leave while the
           // page's scripts download
           const early = ofPage(EARLY, f);
@@ -326,8 +386,68 @@ function ownCode(bundle, ids, page) {
   return false;
 }
 
+/**
+ * The first frame (ff.ts; docs/spec.md, "The first frame"): which pages get a first-frame script, and its files. A
+ * page gets one where its generator made it a first-frame module (generate.ts `ffModule`: no data its script must
+ * request for the first render, something to draw), it has no module script of its own that leaves code to run, its
+ * tables do not read the shared runtime (an app module of its helpers importing it), and its tables are worth it: at
+ * most FF_CAP of the scripts they take off the first paint's path (gzip). Writes the shared first-frame script once
+ * (`sn-ff-c-<hash>.js`, `__snff`, made of its source: its chunk imports what the runtime's holds) and each such page's
+ * tables (`<page>-ff-<hash>.js`, after the page's dictionary file where the tables read messages and the page has
+ * one, which its script then does not copy); the page's runtime flags keep the hand-over and the early-click hold.
+ * By page (its HTML file): `{ files, dict }`
+ */
+async function firstFrames({ bundle, chunks, dir, rolldown, crypto, ffOf, pageOf }) {
+  const out = new Map();
+  const ffChunk = chunks.find((c) => c.name == 'sn-ff'), rtc = chunks.find((c) => c.name == 'sn-rt');
+  if (!ffChunk) return out;
+  const ffFile = path.join(dir, ffChunk.fileName), { gzipSync } = await import('node:zlib');
+  const gz = (s) => gzipSync(s, { level: 9 }).length;
+  const by = new Map(chunks.map((c) => [c.fileName, c]));
+  // (what a chunk imports, down to the first-frame script's chunk: that is the shared first-frame script)
+  const closure = (f, seen = new Set()) => { if (!seen.has(f) && f != ffChunk.fileName) { seen.add(f); for (const i of by.get(f)?.imports ?? []) closure(i, seen); } return seen; };
+  const rtSize = rtc ? gz(rtc.code) : 0;
+  let shared = null;
+  for (const f of Object.keys(bundle).filter((f) => f.endsWith('.html'))) {
+    const { ch, scripts = [], ours, theirs } = pageOf(f);
+    if (!ch || !ours) continue;
+    const pf = scripts.find((i) => /@sinter\/.*\.html\.js$/.test(i))?.replace(/^.*@sinter\//, '').replace(/\.js$/, '');
+    const o = pf && ffOf.get(pf), fch = o?.id && chunks.find((c) => c.facadeModuleId == o.id);
+    const none = (why) => process.env.LEAN_DEBUG && console.log('first frame', f, 'none:', why);
+    if (!fch) { none(o?.why ?? 'no first-frame module'); continue; }
+    if (theirs) { none('module scripts of its own'); continue; }
+    if (rtc && closure(fch.fileName).has(rtc.fileName)) { none('its tables read the runtime'); continue; }
+    const b = await rolldown({ input: path.join(dir, fch.fileName), logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define: { 'import.meta.url': 'document.baseURI' } }, external: (id) => path.resolve(id) == ffFile });
+    const { output } = await b.generate({ format: 'iife', codeSplitting: false, minify: !process.env.LEAN_NOMIN, globals: () => '__snff' });
+    await b.close();
+    // (the page's dictionary file, the first import of its entry chunk, a block of code alone: the messages its helpers call)
+    const dm = output[0].code.includes('sinter.i18n') && /import\s*["']\.\/([^"']*-m-[\w-]{8}\.js)["']/.exec(ch.code);
+    const dict = dm ? path.join(path.dirname(path.join(dir, ch.fileName)), dm[1]) : null;
+    if (dict && !/^\s*\{[\s\S]*\}\s*(\/\/# sourceMappingURL=\S*\s*)?$/.test(fs.readFileSync(dict, 'utf8'))) { none('its dictionary file is not a script'); continue; }
+    // worth it: the tables (and the dictionary, which the page's script then does not hold) against what they take off
+    // the first paint's path, the shared runtime and the page's own chunks
+    const own = [...closure(ch.fileName)].filter((i) => i != rtc?.fileName && by.get(i)?.name != 'sn-nav' && path.join(dir, i) != dict);
+    const tables = gz(output[0].code), page = own.reduce((n, i) => n + gz(by.get(i).code), 0);
+    if (tables > FF_CAP * (rtSize + page)) { none(`its tables ${tables} B gzip, over ${FF_CAP} of ${rtSize + page}`); continue; }
+    if (!shared) {
+      const s = await rolldown({ input: FFRT, logLevel: 'silent', treeshake: KEEP_EFFECTS });
+      const { output: so } = await s.generate({ format: 'iife', name: '__snff', codeSplitting: false, minify: !process.env.LEAN_NOMIN });
+      await s.close();
+      shared = 'sn-ff-c-' + crypto.createHash('sha256').update(so[0].code).digest('base64url').slice(0, 8) + '.js';
+      fs.writeFileSync(path.join(dir, 'assets', shared), so[0].code);
+    }
+    const name = path.basename(ch.fileName).replace(/-[\w-]{8}\.js$/, '') + '-ff-' + crypto.createHash('sha256').update(output[0].code).digest('base64url').slice(0, 8) + '.js';
+    fs.writeFileSync(path.join(dir, 'assets', name), output[0].code);
+    const at = (p) => path.relative(path.join(dir, 'assets'), p).split(path.sep).join('/');
+    out.set(f, { files: [shared, ...(dict ? [at(dict)] : []), name], dict });
+    FLAGS.set(pf, (FLAGS.get(pf) ?? []).filter((k) => k != 'ff' && k != 'early'));
+    if (process.env.LEAN_DEBUG) console.log('first frame', f, name, tables, 'B gzip, of', rtSize + page, dict ? 'with ' + at(dict) : '');
+  }
+  return out;
+}
+
 async function lazyScripts(bundle, dir, rolldown, crypto, shared, define, nav) {
-  const chunks = Object.values(bundle).filter((c) => c.type == 'chunk');
+  const chunks = Object.values(bundle).filter((c) => c.type == 'chunk' && !isFF(c) && c.name != 'sn-ff');
   const by = new Map(chunks.map((c) => [c.fileName, c]));
   // (the navigation script, `nav`: built already, read from its global as the shared runtime is)
   const isNav = (f) => !!nav && path.join(dir, f) == nav.file;

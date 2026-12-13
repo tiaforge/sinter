@@ -1,0 +1,235 @@
+// @ts-nocheck -- the lean runtime's style (./rt.ts)
+// The first-frame script (docs/spec.md, "The first frame"; lean-direct.md §8q, §8r). A small classic script in the
+// head, shared by the pages that have one (`sn-ff-c-*.js`, global `__snff`), and each such page's tables
+// (`<page>-ff-*.js`), both parser-blocking and before the stylesheets; the shared runtime and the page's script are
+// `defer` on such a page. When the parser is done (`readystatechange` to `interactive`, before deferred scripts run)
+// it renders, once, what the page's first render shows: its root states (with the values kept in storage), each
+// resource as it is at the first render (the data a server embedded, `<script type="application/json" data-sn>`,
+// with its `select` and `order`; loading, or not, by its `when`), its anchors' branches and rows and its roots' value
+// bindings, from tables the generator writes (generate.ts `ffModule`). No reactivity, no handlers. From the start it
+// holds clicks and submits on what the page's script will handle (the runtime's rule, ./share.ts `heldFor`; the
+// elements it draws that get a handler are marked, `$ff`), and on a page that navigates by script, a plain link click
+// (`plainLink`). The page's script, when it mounts, asks it to step down (`__snFF`, rt.ts `boot`): what it rendered
+// goes, the page renders in the same task, and what was held, the focus and a typed value move to the same place in
+// what the page rendered (the same rows, as the same data and templates make them), where the runtime replays them.
+// If the runtime never mounts, at the window's `load` the held interactions go on as the browser would have done them.
+import { readUrl, sortBy, heldFor, plainLink, urlsOk, SCHEMES, STYLE_BAD, $hq as hq, $hv as hv } from './share.js';
+import { $k as kk } from '../runtime/keys.js';
+
+// (what the tables' expressions call: this script's own exports, so that the tables import nothing else of sinter's)
+export const $hq = (p) => hq(p), $hv = (v, q) => hv(v, q), $k = (k) => kk(k);
+
+const g = globalThis, d = document;
+const isStart = (n) => n.nodeType == 8 && (n.data == 'sn' || n.data.startsWith('sn '));
+const end = (c) => {
+  let k = 0;
+  for (let n = c.nextSibling; n; n = n.nextSibling) if (n.nodeType == 8) { if (n.data == '/sn') { if (!k--) return n; } else if (isStart(n)) k++; }
+};
+const sub = (s, o) => Object.create(s, Object.getOwnPropertyDescriptors(o));
+const put = (o, item, v) => { o[item] = v; if (item[0] == '$' && item[1] == 'p') o.$pp = v; };
+const load = (k) => { try { const v = localStorage.getItem('sn:' + k); return v == null ? undefined : JSON.parse(v); } catch { return undefined; } };
+const json = (id) => { try { const t = d.querySelector(`script[data-sn="${id}"]`)?.textContent.trim(); return t ? JSON.parse(t) : undefined; } catch { return undefined; } };
+const pick = (v, p) => { if (p) for (const k of p.split('.')) v = v?.[k]; return v; };
+const schemes = new Set(SCHEMES);
+let TS, LATE;
+
+// ---- interactions before the runtime: held, then handed over (rt.ts takes `__snHeld` as its own list when it runs)
+const H0 = (g.__snHeld = []);
+let NAV = 0;
+const hold = (e) => {
+  const m = heldFor(e, (n) => n.$ff);
+  if (!m) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  g.__snHeld.push([m, e.type, e.target, e, e.submitter]);
+};
+const link = (e) => { const a = NAV && plainLink(e, location.href); if (a) { e.preventDefault(); g.__snFFLink = a; } };
+const listen = (f) => { for (const t of ['click', 'submit']) d[f](t, hold, true); d[f]('click', link); };
+listen('addEventListener');
+// (the page's script never mounted: what was held goes on as the browser would have done it; held by the runtime, its
+// own `load` replays it)
+addEventListener('load', () => {
+  if (!g.__snFF) return;
+  g.__snFF = null;
+  listen('removeEventListener');
+  if (g.__snHeld == H0) for (const [, type, t, e, s] of H0.splice(0)) type == 'submit' ? t.requestSubmit(s) : t.dispatchEvent(new e.constructor(type, e));
+  g.__snFFLink?.click();
+}, { once: true });
+
+const bind = (el, S, n) => { for (let i = n[1] === 1 ? 2 : 1; i < n.length; i++) { const b = n[i]; b[0](el, S, b[1], b[2], b[3], b[4], b[5]); } };
+/** template `id` rendered in scope `S` (rt.ts `tp`, without effects) */
+const tp = (id, S) => {
+  const t = TS[id], w = t[0] === 0, h = typeof t[+w] == 'string', k = w + h + (t[w + h] === 1), els = [];
+  let f;
+  if (h) { f = d.createDocumentFragment(); t[+w] == ' ' ? f.append(' ') : f.append(new Comment('sn'), new Comment('/sn')); }
+  else f = d.getElementById('sn-t-' + id).content.cloneNode(true);
+  if (w) { const x = d.createDocumentFragment(); x.append(...f.firstChild.childNodes); f = x; }
+  if (k) S = sub(S, {});
+  for (let i = k; i < t.length; i++) {
+    let n = f;
+    for (const c of t[i][0]) { n = n.firstChild; for (let x = c; x--;) n = n.nextSibling; }
+    els.push(t[i][1] === 1 ? end(n) : n);
+  }
+  for (let i = k; i < t.length; i++) bind(els[i - k], S, t[i]);
+  return f;
+};
+
+// ---- bindings (the runtime's, once)
+export const text = (el, S, f, after) => {
+  if (el.nodeType != 3 && (after || el.localName == 'template' || el.nodeType == 8)) {
+    const n = el.nextSibling;
+    if (n?.nodeType == 3) el = n;
+    else { const t = new Text(); n?.nodeType == 8 && !n.data ? n.replaceWith(t) : el.after(t); el = t; }
+  }
+  const v = '' + (f(S) ?? '');
+  el.nodeType == 3 ? el.data !== v && (el.data = v) : el.textContent !== v && (el.textContent = v);
+};
+const set = (el, name, v) => (v == null || v === false ? el.removeAttribute(name) : el.setAttribute(name, v === true ? '' : '' + v));
+export const attr = (el, S, name, f) => set(el, name, f(S));
+/** a URL attribute the build could not judge: written where its scheme is allowed (rt.ts `attrx`) */
+export const attrx = (el, S, name, f) => { const v = f(S); set(el, name, v == null || v === false || urlsOk(el, name.toLowerCase(), v === true ? '' : '' + v, schemes) ? v : null); };
+/** a URL attribute the build proved relative: under an http(s) base (rt.ts `rattr`) */
+export const rattr = (el, S, name, f) => set(el, name, /^https?:/i.test(d.baseURI) ? f(S) : null);
+/** a form control's state (`checked`, `selected`, `indeterminate`, `value`): its attribute and property (rt.ts `fattr`) */
+export const fattr = (el, S, name, f) => {
+  const v = f(S);
+  if (name in el) el[name] = name == 'value' ? (v == null || v === false || v === true ? '' : v) : v != null && v !== false;
+  set(el, name, v);
+};
+export const cls = (el, S, c, f) => el.classList.toggle(c, !!f(S));
+export const clsx = (el, S, f) => { const v = f(S); if (v?.[0]) el.classList.toggle(v[0], !!v[1]); };
+export const show = (el, S, f) => { el.hidden = !f(S); };
+export const prop = (el, S, name, f) => { el[name] = f(S); };
+const css = (el, n, v) => (v == null || v === false || STYLE_BAD.test(v) ? el.style.removeProperty(n) : el.style.setProperty(n, v));
+export const style = (el, S, name, f) => css(el, name, f(S));
+export const styles = (el, S, names, f) => { const v = f(S) ?? []; names.forEach((n, i) => css(el, n, v[i])); };
+/** a two-way field's value, once the roots have rendered (a select's options first); what it wrote, for the runtime (`$ffv`) */
+export const model = (el, S, kind, f) => LATE.push(() => {
+  // (changed already, typed or filled in by the browser: the runtime gives the state that value)
+  if (el.localName != 'select' && (el.type == 'checkbox' || el.type == 'radio' ? el.checked != el.defaultChecked : el.value != el.defaultValue)) return;
+  const v = f(S);
+  if (kind == 'checkbox') el.checked = Array.isArray(v) ? v.includes(el.value) : !!v;
+  else if (kind == 'radio') el.checked = el.value == v;
+  else if (el.multiple) for (const o of el.options) o.selected = [v].flat().includes(o.value);
+  else el.value = v ?? '';
+  el.$ffv = el.value;
+  el.$ffc = el.checked;
+});
+/** an element the page's script gives a handler (1: a click's, or a control's; 2: a submit's): held as a marked one */
+export const h = (el, S, m) => { el.$ff = m; };
+export const st = (el, S, sid, f, key) => {
+  const o = f(S), v = key && load(key);
+  if (v && typeof v == 'object') for (const k of Object.keys(o)) if (Object.hasOwn(v, k)) o[k] = v[k];
+  S['$s' + sid] = o;
+};
+export const when = (at, S, f, a, b) => { const r = f(S) ? a : b; if (r != null) at.before(tp(r, S)); };
+export const list = (at, S, f, x, item, index, ii) => {
+  const v = f(S);
+  (v == null ? [] : Array.isArray(v) ? v : [...v]).forEach((it, i) => {
+    const o = Object.create(S);
+    put(o, item, it);
+    if (index) o[index] = i;
+    if (ii) o[ii] = i;
+    at.before(tp(x, o));
+  });
+};
+export const choose = (at, S, f, cases, items) => {
+  const c = f(S);
+  if (!c) return;
+  const o = Object.create(S);
+  put(o, items[c[0]], c[1]);
+  at.before(tp(cases[c[0]], o));
+};
+
+/**
+ * The page's first frame: `defs` its resources (`[name, list, when, data id, select, order, total, constant]`),
+ * `states` its root states (`[sid, f, key]`), `models` the root controls that keep their value in storage (`[set,
+ * key]`), `roots` its roots (`[id, (1: an anchor,) binding...]`), `ts` its templates (0: one it does not render), `path`
+ * and `arrays` its `$url`, `nav` whether a link waits for its navigation script, `loc` its language (`$lang`)
+ */
+export function ff(defs, states, models, roots, ts, path, arrays, nav, loc) {
+  NAV = nav;
+  const go = () => {
+    TS = ts;
+    LATE = [];
+    const $url = readUrl(location.href, path), q = new URL(location.href).searchParams;
+    for (const k of arrays) $url[k] = q.getAll(k);
+    const now = new Date(), R = [];
+    const $ = { $r: {}, $meta: {}, $now: now, $url, $d: json, $locale: loc };
+    let coll;
+    try {
+      for (const [sid, f, key] of states) st(null, $, sid, f, key);
+      for (const [set, key] of models) { const v = load(key); if (v !== undefined) set($, v); }
+      // each resource as the runtime has it at its first render (rt.ts `resource`): not loaded where its `when` does not
+      // hold, its embedded data where there is some (a constant's never loads), loading otherwise
+      for (const [name, l, w, id, sel, ord, tot, fx] of defs) {
+        const on = !w || w($), e = on && id != null ? json(id) : undefined;
+        let v = e === undefined ? undefined : pick(e, sel);
+        if (l && e !== undefined) { v = Array.isArray(v) ? v : []; if (ord) v = sortBy(v, ord, () => (coll ??= new Intl.Collator(loc, { numeric: true }))); }
+        $.$r[name] = e === undefined ? (l ? [] : null) : v ?? null;
+        $.$meta[name] = { loading: on && e === undefined && !fx, error: null, loadedAt: e === undefined || fx ? null : now, ...(tot !== 0 && { total: e !== undefined && tot ? +pick(e, tot) : null }) };
+      }
+      const at = new Map(), wk = d.createTreeWalker(d.body, 129);
+      for (let n; (n = wk.nextNode());) {
+        const id = n.nodeType == 1 ? n.getAttribute('data-sn') : n.data.startsWith('sn ') ? n.data.slice(3) : null;
+        if (id != null) at.set(+id, at.has(+id) ? null : n);
+      }
+      for (const n of roots) {
+        const el = at.get(n[0]);
+        if (!el) continue;
+        if (n[1] !== 1) { bind(el, $, n); continue; }
+        const e = end(el);
+        if (!e) continue;
+        R.push([el, e]);
+        bind(e, $, n);
+      }
+      for (const f of LATE) f();
+    } catch (err) {
+      // (what it could not render: nothing of it shows, the page's script renders it all)
+      for (const [s, e] of R) while (s.nextSibling && s.nextSibling != e) s.nextSibling.remove();
+      R.length = 0;
+      if (g.__snFFDebug) console.error('sinter first frame', err);
+    }
+    g.__snFF = () => handOver(R);
+  };
+  if (d.readyState != 'loading') go();
+  else d.addEventListener('readystatechange', go, { once: true });
+}
+
+/**
+ * the runtime mounts (rt.ts `boot`): the listeners go, and where each node an interaction, the focus or a link names
+ * sits in what this rendered is noted (the anchor's start, its place after it, its path below), the nodes go; what it
+ * returns, called once the page has rendered, finds each place again in what the page rendered there
+ */
+function handOver(R) {
+  g.__snFF = null;
+  listen('removeEventListener');
+  const tops = new Map();
+  for (const [s, e] of R) for (let x = s.nextSibling, i = 1; x && x != e; x = x.nextSibling, i++) tops.set(x, [s, i]);
+  const where = (n) => {
+    const p = [];
+    for (; n && !tops.has(n); n = n.parentNode) p.unshift(n.parentNode ? [].indexOf.call(n.parentNode.childNodes, n) : -1);
+    return n && [...tops.get(n), p];
+  };
+  const H = g.__snHeld, A = d.activeElement, L = g.__snFFLink, at = new Map();
+  // (a field typed into: its value goes over too)
+  const typed = [];
+  for (const x of tops.keys()) for (const el of x.nodeType == 1 ? [x, ...x.querySelectorAll('input,textarea')] : []) if (/^(input|textarea)$/.test(el.localName) && !/^(checkbox|radio)$/.test(el.type) && el.value != (el.$ffv ?? el.defaultValue)) typed.push(el);
+  for (const n of [...H.flatMap((x) => [x[0], x[2], x[4]]), A, L, ...typed]) if (n && !at.has(n)) { const w = where(n); if (w) at.set(n, w); }
+  for (const [s, e] of R) while (s.nextSibling && s.nextSibling != e) s.nextSibling.remove();
+  return () => {
+    const to = (n) => {
+      const w = at.get(n);
+      if (!w) return n;
+      let x = w[0];
+      for (let i = w[1]; i-- && x;) x = x.nextSibling;
+      for (const i of w[2]) x = x?.childNodes[i];
+      return x?.nodeName == n.nodeName ? x : n;
+    };
+    // (held on what this rendered: bound now, replayed at once; one not found again stays on its old node, gone)
+    for (const x of H) if (at.has(x[0]) || at.has(x[2])) { x[0] = to(x[0]); x[2] = to(x[2]); if (x[4]) x[4] = to(x[4]); x[5] = 1; }
+    if (L) g.__snFFLink = to(L);
+    for (const el of typed) { const n = to(el); if (n != el) { n.value = el.value; n.dispatchEvent(new Event('input', { bubbles: true })); } }
+    if (at.has(A)) to(A).focus?.({ preventScroll: true });
+  };
+}

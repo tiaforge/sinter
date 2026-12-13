@@ -862,6 +862,127 @@ drew, or on a link, before the runtime does nothing or loads natively; formatter
 closed dialogs are not drawn early. CLS 0, no text change at the hand-over, early clicks on markup buttons held
 (0 lost, 0 doubled). Estimated 1.5–2.5 weeks to make production-grade. Not merged.
 
+## 8r. The first frame, built in (2026-12-13)
+
+§8q's spike as a feature: automatic, no option, no environment variable. Code: `src/lean/ff.ts` (the shared script),
+`src/lean/share.ts` (what it and the runtime share), `ffModule` in generate.ts (the tables and the rule's page half),
+`firstFrames` in vite.ts (the files, the tags, the rule's build half); spec: docs/spec.md, "The first frame".
+
+**The rule.** A page gets a first frame when all of these hold: the build is `head: 'async'` with classic scripts and
+the shared runtime; no resource with a URL that the page's script requests at mount (one that is not embedded, not a
+constant, not `lo`, not sent by the early-requests script, and whose `when` the build cannot read as false from the
+states' literal fields); no embedded resource with a `then`; something to draw (a root's text, branch, row or case);
+no module script of the page's own that leaves code to run; the tables do not import the runtime; and the tables'
+gzip is at most a quarter of the shared runtime's and the page's own chunks' gzip (`FF_CAP`). No size cap beyond that
+was needed: the largest tables are 7 KB gzip (Caley tasks, patched) against 53 KB.
+Two changes from the rule as first written: a page whose resources the early-requests script sends qualifies
+(RealWorld's login and register drew sooner, below), and a page with no data qualifies.
+
+**Changes from the spike.**
+- One shared `sn-ff-c-*.js`, built from `ff.ts` and imported by the tables as an IIFE global (`__snff`); the tables
+  import only it (the URL helpers and `$k` are its own wrappers, so the tables never reach the runtime's chunk); the
+  page's dictionary file is loaded before the tables where they call messages, and the page's script then does not
+  copy it.
+- The page flag: `__snNo_ff` is defined on every page without a first frame, so the runtime's hand-over code is
+  dropped from a build where no page has one, as for the other per-page flags. `head: 'block'` builds carry none
+  of it (test).
+- `share.ts`: `readUrl`, `sortBy` (the runtime's `sorted`), the URL scheme check (`urlsOk`), `heldFor` (the
+  early-click rule: what the runtime holds before it mounts) and `plainLink` (the navigation script's link rule).
+  The first frame and the runtime use the same code.
+- No `LEAN_FF_PAGES` list, no `__snPage`. The tables are strict: a template is drawn whole or not at all (a
+  formatter, `$el`, `$f`, a paginated or fanned-out resource, a cached resource that is not embedded); a component's
+  script and the page's imports are skipped (their markup shows, as before the runtime); a root binding it cannot
+  draw is left alone; closed dialogs are not drawn.
+
+**The gaps, and how each was closed.**
+- Clicks before the runtime: from the start the script holds clicks and submits by the runtime's own rule
+  (`heldFor`). Elements it draws that the page's script gives a handler are marked (`$ff`: 1 click or control, 2
+  submit). On a page that swaps or has guards, a plain link click is held too. At the hand-over each held event, the
+  focus, a value typed into a drawn field and the held link are mapped to their place in what the runtime rendered
+  (anchor, offset, child path), then replayed exactly once (the runtime's `HELD`, with `x[5]` marking a re-targeted
+  entry; the link through the navigation script). If the runtime never mounts, the window's `load` replays what was
+  held natively. The test covers a button, a row's button, a row's form submit and a row link (a swap after
+  release, then back).
+- Formatters: skipped (the template becomes the page script's). Supporting them would put `Intl` formatting code in
+  the shared script. Caley's pages that qualify have none on their drawn parts.
+- Image flash in re-rendered rows: none. The runtime's new `<img>` finds the image in the memory cache and is
+  complete in the same task (test: no image requested twice, all complete at the hand-over; Caley contacts: 0
+  incomplete).
+- `sorted`, `readUrl`, the click rule: shared (`share.ts`).
+- The rt.ts hand-over: behind `__snNo_ff`.
+
+**Fetch priority of the runtime and the page's script** (`defer` on a first-frame page; 7 runs, 4x CPU, slow 4G,
+h2):
+
+| FCP / 98% text, ms | low | auto | high |
+| --- | --- | --- | --- |
+| contacts | 728 / 709 | 744 / 726 | 988 / 970 |
+| settings | 788 / 786 | 788 / 778 | 976 / 1,011 |
+| search | 740 / 994 | 760 / 980 | 912 / 1,021 |
+
+First click as soon as the target shows, absolute times (visible + click → effect, 5 runs): contacts row 898 / 891 /
+1,077 ms, settings tab 941 / 957 / 1,029 ms. High lets the runtime compete with the stylesheets and delays the
+first paint by about 250 ms. Low and auto are the same, so it is low.
+
+**Results** (9 runs, 4x CPU, slow 4G, h2; main = main with the levers, HEAD = this branch before, new = with the
+first frame):
+
+| FCP / 98% text, ms | main | HEAD | new |
+| --- | --- | --- | --- |
+| contacts | 812 / 819 | 840 / 971 | 756 / 736 |
+| settings | 928 / 1,307 | 888 / 1,023 | 788 / 786 |
+| search | 892 / 879 | 920 / 1,020 | 760 / 995 |
+| tasks (no first frame: requests `tasks`) | 796 / 1,373 | 876 / 1,186 | 880 / 1,177 |
+| mail (requests `mailTasks`) | 976 / 2,357 | 968 / 1,704 | 944 / 1,713 |
+| calendar (requests `weekDays`) | 884 / 1,474 | 920 / 1,385 | 924 / 1,325 |
+
+The page's script finishes 45–90 ms later on the three pages (contacts 645 → 735 ms). Search's remaining text is
+`<alloy-range>`'s, a component whose script draws it. Pages without a first frame are unchanged. Their runtime
+carries the hand-over code (+225 B gzip in Caley's shared runtime, 18,067 → 18,292 B; +67 B of that is `share.ts`
+alone).
+
+**Bytes before the first paint** (gzip; HEAD's are the runtime and the page's script): contacts 30.6 → 6.2 KB
+(`sn-ff-c` 4,035 + tables 2,141), settings 42.5 → 8.5 KB (+ dictionary 1,393 + tables 3,078), search 39.1 → 8.3 KB
+(+ dictionary 1,641 + tables 2,602). The shared script is 4.0 KB gzip (the spike's was 2.7 KB): the hold and
+hand-over, the URL scheme and style checks, `model`, `fattr`, choose/when/list.
+
+**First clicks** (5 runs, the click when the target shows; failed means no effect):
+
+| visible + click → effect, ms | main | HEAD | new |
+| --- | --- | --- | --- |
+| contacts row (opens the detail) | lost 5/5 | 1,073 + 65 | 771 + 125 |
+| settings tab | lost 5/5 | 904 + 86 | 883 + 115 |
+
+0 lost, 0 doubled with the first frame (main's prerendered markup does not hold a click on a row). A click 2 s after
+`load` is no slower than on HEAD (contacts 88 → 59 ms, settings 15 → 21 ms).
+
+**Caley tasks, made embeddable** (bench/lean/experiments/caley-tasks-embed.patch, its backend): with the tasks
+data embedded the page qualifies once the tables may call `$k` (a computed member access, now the shared script's
+own). Tables 7.1 KB gzip of 52.9 KB, the first frame equal to the runtime's render node for node on Today,
+Scheduled and a list. 7 runs, the same build with and without the first frame:
+
+| FCP / 98% text, ms | without | with |
+| --- | --- | --- |
+| tasks (Today) | 892 / 1,079 | 788 / 769 |
+| tasks, Scheduled | 872 / 1,089 | 884 / 875 |
+
+First clicks: a task's title 1,099 + 59 → 857 + 225 ms. A sidebar link clicked early loads the page natively 3 times
+in 5 without the first frame (the navigation script is not there yet), and swaps 5 in 5 with it.
+
+**RealWorld** (`head: 'async'` copy; 9 runs; without vs with): login FCP 780 → 672 ms, 98% text 830 → 827;
+register 804 → 680, 887 → 834; home has no first frame (it requests `tags`), 828 → 828. Tables 376–470 B gzip on six
+pages. e2e 140/140.
+
+**Risks.**
+- The page's script runs later on a first-frame page, so the first effect of an early click comes later than with
+  HEAD (settings: about the same absolute time; contacts: 240 ms sooner, because the row shows sooner).
+- The hand-over maps nodes by position. It relies on the runtime rendering the same nodes from the same data and
+  templates. If they differ, a held click stays on its old, removed node and is lost, never doubled.
+- A first frame is drawn from embedded data. A server that leaves a placeholder empty makes the resource show as
+  loading, as the runtime would.
+- 4 KB of parser-blocking script in the head on every such page. It is cached across pages, but it is paid on the
+  first visit.
+
 ## 9. How this was measured
 
 - Builds: `examples/realworld` as shipped; the same with `bench/direct`'s plugin (`WITH_DIRECT=1` copies);

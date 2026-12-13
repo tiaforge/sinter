@@ -90,12 +90,17 @@ describe('in a build', () => {
     expect(h).not.toMatch(/<script type="module"|<link rel="modulepreload"/);
   });
 
-  test('head async: the page script is async, after the stylesheets, which keep their order', () => {
+  test('head async: the page script after the stylesheets, which keep their order; the first frame before them', () => {
+    // (a page with no data gets a first frame, test/vite/first-frame.test.ts: its scripts before every stylesheet, the
+    // page's script `defer`; a page whose script makes a request keeps it `async fetchpriority="high"`, as there)
     const h = head('async');
-    const pg = at(h, /<script src="\/assets\/index-c-[\w-]{8}\.js" async fetchpriority="high" data-sn-page><\/script>/);
+    const pg = at(h, /<script src="\/assets\/index-c-[\w-]{8}\.js" defer fetchpriority="low" data-sn-page><\/script>/);
     expect(pg).toBeGreaterThan(0);
-    const css = at(h, /<link rel="stylesheet" crossorigin href="\/assets\/[^"]+\.css">/);
-    expect(at(h, /href="https:\/\/cdn\.example\/hand\.css"/)).toBeLessThan(css);
+    const css = at(h, /<link rel="stylesheet" crossorigin href="\/assets\/[^"]+\.css">/), hand = at(h, /href="https:\/\/cdn\.example\/hand\.css"/);
+    expect(hand).toBeLessThan(css);
     expect(css).toBeLessThan(pg);
+    const ff = at(h, /<script src="\/assets\/index-ff-[\w-]{8}\.js"><\/script>/);
+    expect(ff).toBeGreaterThan(0);
+    expect(ff).toBeLessThan(hand);
   });
 });

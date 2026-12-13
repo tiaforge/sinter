@@ -387,18 +387,10 @@ export const attr = (el, S, d, name, f) => effect(() => {
  * check: never javascript:, vbscript: or data:)
  */
 let schemes;
-/** the scheme a URL parser gives `v`, without `:` (sinter's schemeOf), else undefined: relative */
-const schemeOf = (v) => /^[\0- ]*([a-z][a-z\d+.-]*):/i.exec(v.replace(/[\t\n\r]/g, ''))?.[1].toLowerCase();
-/** sinter's urlAllowed for one value: its scheme (a relative one the base's) allowed; data: and blob: only as media's src */
-const urlOk = (el, n, v) => {
-  const p = schemeOf(v) ?? schemeOf(document.baseURI);
-  schemes ??= new Set(['http', 'https', 'mailto', 'tel', ...(config.urlSchemes ?? []).map((s) => s.toLowerCase().replace(/:$/, ''))]);
-  return !!p && ((schemes.has(p) && !/^(javascript|vbscript|data)$/.test(p)) || (/^(data|blob)$/.test(p) && n == 'src' && /^(img|video|audio|source)$/.test(el.localName)));
-};
 /** sinter's `attrAllowed` (a component script's check of what it writes itself), on this runtime's own check */
 export const attrAllowed = (el, name, v) => !/^(href|src|action|formaction|poster|cite|data|ping|xlink:href)$|srcset$/.test((name = name.toLowerCase())) || urlsOk(el, name, v);
-/** a URL attribute's value (a srcset's each candidate) allowed */
-const urlsOk = (el, name, v) => (name.endsWith('srcset') ? v.split(',').every((c) => urlOk(el, 'src', c.trim().split(/\s+/)[0])) : urlOk(el, name, v));
+/** a URL attribute's value (a srcset's each candidate) allowed (./share.ts: sinter's urlAllowed), with the schemes the config adds */
+const urlsOk = (el, name, v) => urlsIn(el, name, v, (schemes ??= new Set([...SCHEMES, ...(config.urlSchemes ?? []).map((s) => s.toLowerCase().replace(/:$/, ''))])));
 export const attrx = (el, S, d, name, f) => effect(() => {
   let v = f(S);
   if (v == null || v === false) return el.removeAttribute(name);
@@ -477,7 +469,7 @@ export function model(el, S, d, w, kind, get0, set0, key, ms) {
       : L && el.multiple ? [...el.selectedOptions].map((o) => o.value) : num ? (el.value === '' ? null : +el.value) : el.value);
   // a field changed before the page's script bound it, as the page loads (typed while the build's markup showed, filled in
   // by the browser): what it holds is the state's, not overwritten by it
-  if (document.readyState != 'complete' && (el.localName == 'input' || el.localName == 'textarea') && (check ? el.checked != el.defaultChecked && (el.type == 'checkbox' || el.checked) : el.value != el.defaultValue)) { last = get(); write(); }
+  if (document.readyState != 'complete' && (el.localName == 'input' || el.localName == 'textarea') && (check ? el.checked != (globalThis.__snNo_ff ? el.defaultChecked : el.$ffc ?? el.defaultChecked) && (el.type == 'checkbox' || el.checked) : el.value != (globalThis.__snNo_ff ? el.defaultValue : el.$ffv ?? el.defaultValue))) { last = get(); write(); }
   // (in a closed dialog: read once it opens, as its other bindings; its write is bound at once)
   if (!globalThis.__snNo_dialog && DL && !isOpen(DL)) { const parent = owner; let q = waiting.get(DL); if (!q) waiting.set(DL, (q = [])); q.push(() => scope(show, parent)); }
   else show();
@@ -553,10 +545,10 @@ export const hand = (el, type, f, first, a?) => {
 const HELD = [];
 let replaying = false;
 const boundTo = (m, type) => !!m.$h?.includes(type);
-const OWN = '[data-sn-click],a[href],input,select,textarea,label,[commandfor]';
+// (held on what the first-frame script drew, `[5]`: bound once the page has rendered in its place, ff.ts)
 function replay(all) {
   replaying = false;
-  while (HELD.length && (all === 1 || boundTo(HELD[0][0], HELD[0][1]))) {
+  while (HELD.length && (all === 1 || (!globalThis.__snNo_ff && HELD[0][5]) || boundTo(HELD[0][0], HELD[0][1]))) {
     const [, type, t, e, s] = HELD.shift();
     if (!t.isConnected) continue;
     if (type == 'submit') { try { t.requestSubmit(s); } catch { t.requestSubmit(); } }
@@ -565,14 +557,16 @@ function replay(all) {
   }
 }
 function early(e) {
-  const t = e.target, sub = e.type == 'submit', m = t.nodeType == 1 && (sub ? t.closest('[data-sn-submit]') : t.closest(OWN));
-  if (!m || !m.hasAttribute(sub ? 'data-sn-submit' : 'data-sn-click') || boundTo(m, e.type)) return;
+  const m = heldFor(e);
+  if (!m || boundTo(m, e.type)) return;
   e.preventDefault();
   e.stopImmediatePropagation();
-  HELD.push([m, e.type, t, e, e.submitter]);
+  HELD.push([m, e.type, e.target, e, e.submitter]);
 }
 if (!globalThis.__snNo_early && typeof document != 'undefined' && document.readyState != 'complete') {
   for (const t of ['click', 'submit']) document.addEventListener(t, early, true);
+  // (what the first-frame script held, ff.ts: this list's now, which it goes on adding to until the page mounts)
+  if (!globalThis.__snNo_ff && globalThis.__snHeld) { HELD.push(...globalThis.__snHeld); globalThis.__snHeld = HELD; }
   addEventListener('load', () => { for (const t of ['click', 'submit']) document.removeEventListener(t, early, true); replay(1); }, { once: true });
 }
 function dispatch(e) {
@@ -865,8 +859,7 @@ export function state(o, key, sid) {
 import { config, configure, $apis, $origins, SinterError, apiFor, tok, toError, isAbort, layer, inflight, resetNet } from './net.js';
 import { readToken, signInOf, signOutAll, tokens, clearStored } from './net-token.js';
 export { $tokens } from './net-token.js';
-import { readUrl } from '../runtime/url.js';
-import { STYLE_BAD } from '../runtime/security.js';
+import { readUrl, STYLE_BAD, sortBy, SCHEMES, urlsOk as urlsIn, heldFor, plainLink } from './share.js';
 import { clean as safe, collator } from '../runtime/store.js';
 import { config as appConfig } from '../runtime/config.js';
 import { loadError } from '../lazy.js';
@@ -937,17 +930,9 @@ export const hear = (s, l) => {
   l.off = () => { prev?.(); off(); };
 };
 
-export const sorted = (list, order) => {
-  if (globalThis.__snNo_order || !order || !Array.isArray(list)) return list;
-  // (sinter's store: strings by the locale's collation, none last. The collator only once two strings are compared:
-  // a document's first Intl object loads its locale data, ~20 ms on a phone, which numbers do not need)
-  const desc = order[0] == '-', f = desc ? order.slice(1) : order;
-  let c = null;
-  return [...list].sort((a, b) => {
-    const x = a?.[f], y = b?.[f];
-    return x == null || y == null ? +(x == null) - +(y == null) : (typeof x == 'string' && typeof y == 'string' ? (c ??= collator(appConfig.locale?.get())).compare(x, y) : +(x > y) - +(x < y)) * (desc ? -1 : 1);
-  });
-};
+// (sinter's store: strings by the locale's collation, none last, ./share.ts. The collator only once two strings are
+// compared: a document's first Intl object loads its locale data, ~20 ms on a phone, which numbers do not need)
+export const sorted = (list, order) => (globalThis.__snNo_order || !order || !Array.isArray(list) ? list : sortBy(list, order, () => collator(appConfig.locale?.get())));
 
 /** resources that load the same URL at once share one request: it is aborted when all of them are */
 const sharing = new Map();
@@ -1574,16 +1559,14 @@ export const later = (load, f) => {
 export const navs = (load, f) => {
   let last = null;
   const hold = (e) => {
-    const a = e.target?.closest?.('a[href],area[href]');
-    if (!a || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || a.matches('[download],[target]:not([target=_self])')) return;
-    let u;
-    try { u = new URL(a.getAttribute('href'), sys.href()); } catch { return; }
-    const h = new URL(sys.href());
-    if (u.hash && u.origin + u.pathname + u.search == h.origin + h.pathname + h.search) return;
+    const a = plainLink(e, sys.href());
+    if (!a) return;
     e.preventDefault();
     last = a;
     Promise.resolve(load()).catch(() => {});
   };
+  // (a link clicked before the runtime had run, held by the first-frame script, ff.ts: asked for at once too)
+  if (!globalThis.__snNo_ff && globalThis.__snFFLink) Promise.resolve(load()).catch(() => {});
   const off = () => document.removeEventListener('click', hold);
   document.addEventListener('click', hold);
   onEnd(off);
@@ -1592,10 +1575,12 @@ export const navs = (load, f) => {
   const end = () => {
     off();
     if (X.navP == mine) X.navP = null;
-    const a = last;
+    let a = last, ff = 0;
     last = null;
+    // (one the first-frame script held: no handler of the page's has run for it, sinter's dispatch runs them now)
+    if (!globalThis.__snNo_ff) { if (!a && (a = globalThis.__snFFLink)) ff = 1; globalThis.__snFFLink = null; }
     // (sinter's dispatch leaves the click alone: the page's own handlers ran at the first one)
-    if (g == GEN && a?.isConnected) { NAVR = true; try { a.click(); } finally { NAVR = false; } }
+    if (g == GEN && a?.isConnected) { NAVR = !ff; try { a.click(); } finally { NAVR = false; } }
   };
   const p = later(load, f);
   if (p?.then) mine = X.navP = p.then(end);
@@ -1620,9 +1605,14 @@ export const listen = (t, type, f, o) => { t.addEventListener(type, f, o); onEnd
 /** mounts the page: `run` creates its scope, resources and bindings (roots bind as the parser passes them) */
 export function boot(all, ts, run, kept) {
   const mount = () => {
+    // what the first-frame script drew (ff.ts) goes as the page renders, in the same task; what was held on it, the
+    // focus and a link clicked move to the same place in what the page rendered (`k`). A link held on a page whose
+    // navigation code is not later code (`navs`) is clicked now
+    const k = !globalThis.__snNo_ff && globalThis.__snFF?.();
     DEFS_ALL = all;
     TS = ts;
     ROOT = scope(run, null);
+    if (!globalThis.__snNo_ff && k) { k(); const a = globalThis.__snFFLink; if (a && !X.navP) { globalThis.__snFFLink = null; a.click(); } }
     if (!globalThis.__snNo_dev && DEV) DEV.after();
     return 1; // (mounted: swap-run.js)
   };
