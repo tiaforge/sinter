@@ -146,7 +146,7 @@ const needsChecks = (ir) => ir.templates.some((t) => t.sm) || (ir.ps?.r ?? []).s
  * the IR's path lists with what each is read as: `dep` a dependency list, `write` a write list (../paths.ts `eachPath`
  * visits the same fields); `byPlace`: a component's, whose entries the runtime reads by position (rt.ts `component`)
  */
-function eachList(ir, dep, write) {
+export function eachList(ir, dep, write) {
   const list = (o, key, f) => { if (o[key]) f(o[key]); };
   const nodes = (ns) => { for (const n of ns) for (const b of n.b) { list(b, 'd', dep); if (b.s) list(b.s, 'd', dep); list(b, 'w', (v) => write(v, b.k == 'cmp')); } };
   nodes(ir.roots);
@@ -167,6 +167,7 @@ function eachList(ir, dep, write) {
  * - What the runtime's own effects follow has a dependency by name in `y`: a persisted state's top (`$s<sid>`: any
  *   write under it), the URL parameter a pager reads, the `$meta` a fan-out resource follows.
  * - `$s<sid>.**` keeps its name only for the testing module (`marks`), which marks it by name.
+ * - Where something runs after every flush (`all` below), a write that reaches nothing keeps its number.
  * `wm`: the IR's node of each write, for the dev module's write check. With a persisted model (its write list is what
  * its saving follows, rt.ts `model`), or a list the IR reads both ways, the numbers stay the IR's.
  */
@@ -197,17 +198,21 @@ export function wire(ir0, marks, dev) {
   for (const b of kept) for (const w of b.w ?? []) D.add(w);
   const written = new Set();
   for (const v of wls.keys()) for (const w of v) written.add(w);
+  // a mark that reaches nothing still starts a flush, and something may run after every flush: a dev build's write
+  // check, the sign-in guard (rt.ts `AFTER`), what a test waits for. There every write and fixed path keeps a number
+  const all = marks || dev || !!ir.si;
   // (`$s<sid>.$error`: an action's failure, rt-act.ts)
-  const named = Object.entries(x).filter(([name]) => (marks || !/^\$s\d+\.\*\*$/.test(name)) && (ir.actions.length > 0 || !/^\$s\d+\.\$error$/.test(name)));
+  const named = Object.entries(x).filter(([name]) => all || (!/^\$s\d+\.\*\*$/.test(name) && (ir.actions.length > 0 || !/^\$s\d+\.\$error$/.test(name))));
   for (const [, w] of named) written.add(w);
   // each write's row, in the IR's numbers
   const rows = new Map();
   for (const w of written) {
     const es = r[w] || [], out = [];
     for (const d of es) if (D.has(d)) out.push((k[w] == '**' ? depth(w) - 1 <= depth(d) : depth(w) > depth(d)) ? ~d : d);
-    if (own.has(w) && !es.includes(w)) out.push(w);
+    // (an effect that follows the written node itself, where the table has no entry of it for itself)
+    if (D.has(w) && !es.includes(w)) out.push(w);
     if (tops.has(top(w)) && !out.includes(top(w))) out.push(top(w));
-    if (out.length) rows.set(w, out);
+    if (out.length || all) rows.set(w, out);
   }
   // dependencies the same writes reach the same way: one number
   const sig = new Map();
@@ -221,11 +226,14 @@ export function wire(ir0, marks, dev) {
   const row = (out) => [...new Set(out.map((e) => (e < 0 ? ~dn.get(~e) : dn.get(e))))];
   // every write reaches one dependency, from outside: a write has its dependency's number, and the table no rows
   // (not in a dev build, whose write check wants each write's own node, `wm`)
-  const flat = !same && !dev && [...rows.values()].every((out) => row(out).length == 1 && row(out)[0] >= 0);
-  for (const w of [...rows.keys()].sort((a, b) => a - b)) wn.set(w, same ? w : flat ? row(rows.get(w))[0] : wn.size);
+  // (a write that reaches nothing, kept for its flush: a number no dependency has)
+  const flat = !same && !dev && [...rows.values()].every((out) => !out.length || (row(out).length == 1 && row(out)[0] >= 0));
+  let free = classes.size;
+  for (const w of [...rows.keys()].sort((a, b) => a - b)) wn.set(w, same ? w : flat ? (rows.get(w).length ? row(rows.get(w))[0] : free++) : wn.size);
   const table = [];
-  for (const [w, out] of rows) table[wn.get(w)] = row(out);
+  for (const [w, out] of rows) table[wn.get(w)] = out.length ? row(out) : 0;
   for (let i = 0; i < table.length; i++) table[i] ??= 0;
+  while (table.length && table[table.length - 1] === 0) table.pop();
   const renumber = (v, to) => { const out = [...new Set(v.map((a) => to.get(a)).filter((a) => a != null))]; v.splice(0, v.length, ...out); };
   if (!same) {
     for (const v of dls) renumber(v, dn);
