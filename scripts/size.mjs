@@ -39,7 +39,8 @@ const entries = {
   swap: `export { swap } from '${dist}/swap.js';`,
   'swap, the rest': `export { prepare } from '${dist}/lean/swap-run.js';`,
   transition: `export { default } from '${dist}/transition.js';`,
-  components: `export { default, Component } from '${dist}/components.js';`,
+  // the base class of a component's script (its run-time half is in the lean runtime, src/lean/rt.ts)
+  components: `export { Component } from '${dist}/components.js';`,
   memo: `export { memo } from '${dist}/memo.js';`,
   remote: `export { remote } from '${dist}/remote.js';`,
   dev: `export { default } from '${dist}/dev.js';`,
