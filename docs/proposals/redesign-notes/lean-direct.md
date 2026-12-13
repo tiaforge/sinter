@@ -1380,6 +1380,7 @@ Bytes (gzip -9; a two-page build like the test's, a sorted list and a token reso
 (+188: the identity check at the hand-over, the shared `received`/`inR`, the locale rule, the `then` flag, the class
 check, the head-only embedded data), shared runtime 9,715 -> 9,763 (+48); the tables unchanged (`part` only in a check
 build).
+
 ## 8w. Why the repeat visit paints later (2026-12-13)
 
 §8u's repeat visit, taken apart: Chrome traces of the second load (`devtools.timeline`, `v8`,
