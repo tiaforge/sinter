@@ -66,7 +66,7 @@ const REAL_CSS = [
 ].join('\n');
 
 /** pages: one with a script (a text from the URL, rendered by it) and, with `staticPage`, one with nothing to run, both linking app.css */
-async function site(opts: { real?: boolean; preload?: Parameters<typeof sinter>[0] extends infer O ? O extends { fonts?: infer F } ? F extends { preload?: infer P } ? P : never : never : never; staticPage?: boolean; base?: string; body?: string } = {}) {
+async function site(opts: { real?: boolean; preload?: Parameters<typeof sinter>[0] extends infer O ? O extends { fonts?: infer F } ? F extends { preload?: infer P } ? P : never : never : never; staticPage?: boolean; base?: string; body?: string; apis?: object } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'sinter-fonts-defer-'));
   dirs.push(root);
   mkdirSync(join(root, 'files'));
@@ -82,7 +82,7 @@ async function site(opts: { real?: boolean; preload?: Parameters<typeof sinter>[
     input.push(join(root, 'about.html'));
   }
   await build({
-    root, logLevel: 'silent', base: opts.base, plugins: [sinter({ redirects: false, fonts: opts.preload ? { preload: opts.preload } : undefined })], resolve: { alias },
+    root, logLevel: 'silent', base: opts.base, plugins: [sinter({ redirects: false, fonts: opts.preload ? { preload: opts.preload } : undefined, ...(opts.apis && { apis: opts.apis }) } as never)], resolve: { alias },
     build: { outDir: join(root, 'dist'), emptyOutDir: true, rollupOptions: { input } },
   });
   const out = join(root, 'dist');
@@ -125,6 +125,20 @@ test('a page with a script: its swap faces move to a stylesheet in <noscript>, t
   // no inline script or style, no event handler attribute (a `script-src 'self'; style-src 'self'` policy)
   expect(html).not.toMatch(/<script(?![^>]*\bsrc=)(?![^>]*type="(?:application\/json|speculationrules)")[^>]*>/);
   expect(html).not.toMatch(/<style\b|\son\w+=/);
+});
+
+test('a page with an early-requests script: the fonts\' loader is in it, with the stylesheet\'s URL, not in the page\'s script', async () => {
+  const apis = { main: { base: '/api', operations: { 'GET /items/{id}': {} } } };
+  const { read } = await site({ apis, body: '<sn-resource name="item" src="main:/items/{$url.id}"></sn-resource><p data-sn-text="item.name"></p>' });
+  const html = read('index.html'), l = linksOf(html);
+  const er = l.scripts.find((s) => /-er-/.test(s))!, page = l.scripts.find((s) => /-c-/.test(s))!;
+  expect(er).toBeTruthy();
+  // (first in the head: before the parser reaches the noscript, so the stylesheet's URL is the build's)
+  expect(html.indexOf(er)).toBeLessThan(html.indexOf('<noscript data-sn-fonts='));
+  const ec = read(er);
+  expect(ec).toContain(`h="/${l.fonts}"`);
+  expect(ec).toMatch(/addEventListener\(\s*["'`]load["'`],a\)/);
+  expect(read(page)).not.toContain('sn-fonts');
 });
 
 test('faces fonts.preload names stay in the render-blocking stylesheet', async () => {
