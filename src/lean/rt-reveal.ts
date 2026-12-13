@@ -39,7 +39,9 @@ export const types = (e, a) => { quiet(e.viewTransition); const t = e.viewTransi
 export function reveal(load) {
   const N = globalThis.navigation, still = env.reducedMotion;
   const on = (e) => {
-    types(e, N?.activation);
+    // a page load's types (`navigation.activation`); a swap's moment has them already, from the swap's own transition
+    // (the activation is the document's first load's, not the swap's: `sn-push` on a Back)
+    types(e, e.type == 'pagereveal' ? N?.activation : null);
     let v = null;
     try {
       const s = env.session(), p = JSON.parse(s?.getItem(KEY) ?? 'null');
