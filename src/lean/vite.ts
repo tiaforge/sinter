@@ -107,7 +107,9 @@ export default function lean(options = {}) {
       buildEnd() {
         const ids = [...this.getModuleIds()], pages = ids.filter((i) => /@sinter\/.*\.html\.js$/.test(i)).map((i) => i.replace(/^.*@sinter\//, '').replace(/\.js$/, ''));
         const no = FLAGS.get(pages[0]) ?? [], own = path.dirname(RT) + path.sep;
-        ONE = BUILD && pages.length == 1 && !ffEntry && ['nav', 'swap', 'twin'].every((k) => no.includes(k)) && ids.every((i) => i.startsWith(own) || !this.getModuleInfo(i)?.dynamicallyImportedIds?.length);
+        // (not with `head: 'async'`: there the runtime, a script of its own that runs before the body, is what holds a
+        // click made before the page's script has come, rt.ts `early`)
+        ONE = BUILD && options.head != 'async' && pages.length == 1 && !ffEntry && ['nav', 'swap', 'twin'].every((k) => no.includes(k)) && ids.every((i) => i.startsWith(own) || !this.getModuleInfo(i)?.dynamicallyImportedIds?.length);
       },
       transform(code, id) {
         // the app's own modules: whether they install token handling or declare APIs (app-wide flags)

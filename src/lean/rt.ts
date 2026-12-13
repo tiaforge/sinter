@@ -750,9 +750,10 @@ function inOrder(rs) {
 export function list(at, S, d, items, x, k, item, index, ii, fl = 0, sd) {
   const parent = owner, ts = TS, ri = fl & 1, dv = fl & 2, simple = !globalThis.__snNo_rows && !!sd, k0 = !!k;
   // a row's key: the template's key expression, its key fields, else the item itself (an object) or its index
-  const key = typeof k == 'function' ? (it, i) => k(sub(S, { [item]: it, ...(index && { [index]: i }), ...(ii && { [ii]: i }) }))
-    : k ? (it) => k.reduce((a, f, i) => (i ? a + '|' + it[f] : it[f]), 0)
-      : (it) => (it && typeof it == 'object' ? it : typeof it + it);
+  // (per page, the build keeps the kinds of key its lists have: `kfn`, `kfl`, `kid`)
+  const key = !globalThis.__snNo_kfn && typeof k == 'function' ? (it, i) => k(sub(S, { [item]: it, ...(index && { [index]: i }), ...(ii && { [ii]: i }) }))
+    : !globalThis.__snNo_kfl && k ? (it) => k.reduce((a, f, i) => (i ? a + '|' + it[f] : it[f]), 0)
+      : globalThis.__snNo_kid ? null : (it) => (it && typeof it == 'object' ? it : typeof it + it);
   // (a definition's rows, a component's props: a new object of the same values keeps the row as it is)
   const pp = !globalThis.__snNo_pp && item[0] == '$' && item[1] == 'p';
   let rows = new Map(), order = [], due = [], pre = adoptable(at);
