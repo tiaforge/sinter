@@ -10,15 +10,19 @@ direct at `e1036a1` (verified-2). Bytes are first-load JS, gzip -9, each file on
 
 ## 1. Answer
 
-- **Yes, Solid ships about a third of sinter's bytes for the same apps.** On the weather benchmark, Solid's JS is
-  about 5 KB and sinter's 18.7 KB. On RealWorld, Solid's client-side app loads 11.0 KB on the home page and
-  sinter 36.3 KB. RealWorld was measured here; the weather figure is the published one, less its shared stylesheet.
+- **Yes, Solid ships a third to a half of sinter's bytes for the same apps.** On the weather benchmark, Solid's JS is
+  9.3 KB (9,261 B: its runtime ≈3.9 and the app ≈5.3) and sinter's 18.7 KB. On RealWorld, Solid's client-side app
+  loads 11.0 KB on the home page and sinter 36.3 KB. Both measured; an earlier weather figure of ≈5 KB for Solid
+  subtracted a stylesheet the benchmark never counted (§8z).
 - **The gap is in how sinter is built, not in what it does.** Code generated for the weather page against a small
   runtime was 5.7 KB, and the same page written by hand 4.3 KB (both measured by the benchmark session).
 - **Direct alone cannot close the gap.** The interpreter it replaces is about a third of a page's bytes. Direct at
   parity saves 11–23%, which is too little to justify a rewrite, as the benchmark session concluded.
 - **A rewrite can close the gap if direct is the base and four other things change with it** (§4). The budget is
-  about 10 KB for RealWorld's home page and 5 KB for the weather page (estimates), level with Solid.
+  about 10 KB for RealWorld's home page and 5 KB for the weather page (estimates), level with Solid on RealWorld and
+  below it on weather.
+- **The byte goal, restated: about a third less JavaScript than main on the weather page.** Reached and passed: 9.7
+  KB against main's 18.7 (−48%) with a blocking head, 10.1 KB (−46%) with `head: 'async'` (§8z).
 - **Recommendation: go all in, but as a budgeted rewrite with a gate early on, not as a port of today's runtime**
   (§6, §7).
 
@@ -48,7 +52,7 @@ which `rt.js` is 6.5. The page's own code (generated page code, helpers, config,
 
 | app | sinter shipped | direct (parity) | Solid |
 | --- | ---: | ---: | ---: |
-| weather, JS | 18.7 | 11.9 | ≈5.3 (9.2 JS + CSS, published; the shared stylesheet is ≈3.9) |
+| weather, JS | 18.7 | 11.9 | 9.3 (9,261 B: runtime ≈3.9 + app ≈5.3; §8z) |
 | RealWorld home, JS | 36.3 | 28.1 | 11.0 (solid-realworld.netlify.app: `index.js` 8.9 + `Home` 0.9 + `ArticleList` 1.2) |
 
 Solid does not do all that sinter does. Its RealWorld is a client-rendered SPA: an empty root until the script runs,
@@ -111,7 +115,7 @@ RealWorld home, KB gzip:
 | **first load** | **19.4** | **≈10** (Solid: 11.0) |
 | on the critical path (in the head) | – | ≈7–8 (the rest is the interaction chunk) |
 
-Weather: ≈5 KB (generated code against a mini runtime measured 5.7, by hand 4.3; Solid ≈5.3).
+Weather: ≈5 KB (generated code against a mini runtime measured 5.7, by hand 4.3; Solid 9.3).
 
 Caley gains less in proportion, because its own code and libraries are most of its bytes. Direct-opt is already
 72.8 KB against 93.9 shipped on calendar. A lean back end takes the runtime part further, but not the app's code.
@@ -1460,6 +1464,46 @@ first, as main does, and move its text and LCP later by at least a frame's style
 rejects. Scripts: scratchpad `rep-trace.mjs` (trace of the timed load; `WARM=n`), `rep-sum.mjs` (self time to FCP),
 `rep-ana.mjs` (timeline), `ff6.mjs`.
 
+## 8z. Byte work, and Solid's weather figure corrected (2026-12-13)
+
+Another session's byte work (branch `claude/dazzling-faraday-50ytwy`), merged here and checked:
+- **Guards the minifier could not fold, gone:** the `$now` clock, the model's debounce tail, `pp` in `list()`.
+- **More per-page flags** in generate.ts's `on` table: simple rows (`rows`), lazy modules (`lz`), early requests
+  (`er`), key filters (`kmod`, `klet`), reach checks (`conds`), persisted models (`mp`), `$f` (`f`), the sign-in guard
+  (`si`), streams (`sse`, `fed`), constants (`fx`), low priority (`lo`), text marks (`tmark`), morph roots (`vt`) and
+  key kinds (`kfn`, `kfl`, `kid`); `share` exact (`mayShare`: resources whose URLs start with literals that cannot
+  begin the same string share no request); the refresh clock and the pager's and `total`'s `$meta` fields behind
+  their flags; `acache` (a 401 clears the page-load cache) only where a page caches.
+- **`typing` narrowed:** the clause "a resource and any text model" went; what is left (a typed `$url` write, a text
+  model whose written path is a resource's dependency or reaches one through the path table, a resource whose code
+  reads a typed state field) is the runtime's own condition for a resource to reload in a keystroke's flush (`spread`:
+  a reach entry or the written node itself; a resource reached only through another resource's `$r` reloads after
+  that one's response, past the keystroke's microtask). Kept as is.
+- **One flight:** a page whose built HTML is at most 14,000 B binds its roots at DOMContentLoaded, without the
+  parser-watching code (`prog`). Checked here and narrowed: not on a page whose `data-sn-transition` names come from
+  bindings (the reveal binds those roots while the document may still be parsing, `morphNow`), nor on one with a
+  parser-blocking `<script src>` of the app's in the body. Clicks and submits before the bind are held as before.
+- **One script** for a build of exactly one page with a blocking head and nothing loaded later (`ONE`), no
+  `@view-transition` prelude in a one-page build, `generatedCode: { symbols: false }` on the runtime.
+- Found while checking: `lz` was off on a page whose only lazy load is its closed dialogs' later module, so a deploy
+  that removed that script was reported as "did not load", not stale; and that report's `detail.error` was a promise
+  (`callError` unawaited in `late`). Both fixed, with a Chromium test.
+
+Weather, gzip -9 of `dist/assets/*.js` (the copy of the benchmark's app, its own config and the same with `head: 'async'`):
+
+| build | blocking head | `head: 'async'` |
+| --- | ---: | ---: |
+| main (§8u, `firstPaint: false`, not re-measured) | 18,693 B | – |
+| this branch before the merge (ac11466) | 12,693 B (two scripts) | 12,693 B |
+| merged | 9,743 B (one script) | 10,061 B (runtime + page) |
+| Solid / Preact / VanJS (the benchmark's builds, JS only) | 9,261 / 10,106 / 5,767 B | |
+
+Against main: −48% with a blocking head, −46% with `async`, past the goal of about a third (§1). RealWorld's shared
+runtime went from 17,557 to 16,409 B (the other session's figure). Solid's figure: the benchmark session's write-up
+gave "Solid ≈5.3 KB" as 9.2 KB of JS and CSS less a 3.9 KB shared stylesheet, but the benchmark counts no stylesheet:
+the 9.2 KB is Solid's JS, its runtime ≈3.9 KB and the app ≈5.3 KB. §1, §3 and §5 now say 9.3 KB. RealWorld e2e 140/140
+with the first-frame check (175 frames, none differ); the weather suite 22/22 in both head modes.
+
 ## 9. How this was measured
 
 - Builds: `examples/realworld` as shipped; the same with `bench/direct`'s plugin (`WITH_DIRECT=1` copies);
@@ -1469,6 +1513,7 @@ rejects. Scripts: scratchpad `rep-trace.mjs` (trace of the timed load; `WARM=n`)
   static imports, modulepreloads; gzip -9 per file, shared by source map coverage).
 - `node bench/bytes/sections.mjs <chunk.js> /rt.js`: `rt.js`'s share by its `// ----` sections.
 - Solid RealWorld: the files of https://solid-realworld.netlify.app/ as served on 2026-12-11, gzip -9 each.
-- Weather Solid and the 5.7 / 4.3 KB figures: from the benchmark session's write-up (`docs/weather-comparison.md`
-  and `docs/proposals/redesign-notes/direct-code.md` §3, §7 on `claude/tender-sagan-2yomjr`).
+- The 5.7 / 4.3 KB figures: from the benchmark session's write-up (`docs/weather-comparison.md` and
+  `docs/proposals/redesign-notes/direct-code.md` §3, §7 on `claude/tender-sagan-2yomjr`). Weather Solid, Preact and
+  VanJS: the benchmark's own builds of each app, gzip -9 of their JS (§8z).
 - Gate 0: `bench/lean/README.md` (builds, e2e, Lighthouse and byte tools, with their commands).

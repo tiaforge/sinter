@@ -220,8 +220,9 @@ export default function lean(options = {}) {
           for (const k of all[0] ?? []) if (all.every((f) => f.includes(k))) sharedDefine['globalThis.__snNo_' + k] = 'true';
           // (a 401 clears the page-load cache: off only where no page of the build caches)
           if (all.length && all.every((f) => f.includes('cache'))) sharedDefine['globalThis.__snNo_acache'] = 'true';
-          // (every page's document comes in one flight: none binds its roots as the parser passes them, rt.ts `roots`)
-          if (Object.keys(bundle).filter((f) => f.endsWith('.html')).every((f) => oneFlight(path.join(dir, f)))) sharedDefine['globalThis.__snNo_prog'] = 'true';
+          // (every page's document comes in one flight: none binds its roots as the parser passes them, rt.ts `roots`;
+          // not where a page names a morph's roots, bound at the reveal while the document may still be parsing)
+          if (all.every((f) => f.includes('vt')) && Object.keys(bundle).filter((f) => f.endsWith('.html')).every((f) => oneFlight(path.join(dir, f)))) sharedDefine['globalThis.__snNo_prog'] = 'true';
         }
         // (the rest false: on, and not read at run time)
         flags(sharedDefine);
@@ -292,7 +293,7 @@ export default function lean(options = {}) {
           for (const k of ['tokens', 'apis', 'retry']) if (!APP[k]) define['globalThis.__snNo_' + k] = 'true';
           for (const k of ofPage(FLAGS, f) ?? []) define['globalThis.__snNo_' + k] = 'true';
           if ([...FLAGS.values()].every((k) => k.includes('cache'))) define['globalThis.__snNo_acache'] = 'true';
-          if (oneFlight(file)) define['globalThis.__snNo_prog'] = 'true';
+          if (oneFlight(file) && (ofPage(FLAGS, f) ?? []).includes('vt')) define['globalThis.__snNo_prog'] = 'true';
           flags(define);
           const lz = await lazy.forPage(entry, define);
           // (with a first frame that loads the page's dictionary file: that file, not a copy in the page's script)
@@ -698,7 +699,15 @@ const APP = { tokens: false, apis: false, retry: false };
  * them (rt.ts `roots`; what that takes stays out of its script)
  */
 const FLIGHT = 14_000;
-const oneFlight = (file) => { try { return fs.statSync(file).size <= FLIGHT; } catch { return false; } };
+/** a parser-blocking script of the app's in the body (classic, with a `src`, neither `async` nor `defer`): it holds the
+ * parse, and DOMContentLoaded, for as long as it loads, while what is above it can paint */
+const BLOCKING = /<script\b(?![^>]*\b(?:async|defer)\b)(?![^>]*\btype=["']?module\b)[^>]*\bsrc=/i;
+const oneFlight = (file) => {
+  try {
+    const html = fs.readFileSync(file, 'utf8'), body = html.search(/<body[\s>]/i);
+    return Buffer.byteLength(html) <= FLIGHT && !(body >= 0 && BLOCKING.test(html.slice(body)));
+  } catch { return false; }
+};
 
 /** src/early.ts `fonts`, written small: the page's deferred faces after `load`, or 2 s after the first paint, or at once when cached */
 /**

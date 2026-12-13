@@ -1607,7 +1607,8 @@ export function dlg(el, S, bs) {
     const p = lateGet(at);
     p.then(() => g == GEN && at.r && scope(() => bind(el, S, at.r[bs], 0), parent), (e) => {
       if (g != GEN) return;
-      if (at.told != p) unhandled(callError(e), el);
+      // (`callError` of a lazy script's failure is a promise: its fetch tells a stale page)
+      if (at.told != p) Promise.resolve(callError(e)).then((x) => g == GEN && unhandled(x, el));
       at.told = p;
       if (d) wait();
     });
