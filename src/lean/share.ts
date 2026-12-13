@@ -57,3 +57,17 @@ export const plainLink = (e, here) => {
   const h = new URL(here);
   return u.hash && u.origin + u.pathname + u.search == h.origin + h.pathname + h.search ? null : a;
 };
+
+// ---- an API's token (net.ts `apiFor`, net-token.ts): which API a URL is of, and whether a GET of it is signed out
+
+/** an API's base URL, without a trailing slash (`here`: the page's URL) */
+export const apiBase = (a, here) => new URL(a.b || '/', here).href.replace(/\/$/, '');
+/** the API the absolute `url` belongs to: of `apis`, the one with the longest base it starts with; else null */
+export const apiIn = (apis, url, here) => {
+  let best = null, n = -1;
+  for (const a of apis) {
+    const b = apiBase(a, here), c = url[b.length];
+    if (url.startsWith(b) && (c == null || c == '/' || c == '?' || c == '#') && b.length > n) { best = a; n = b.length; }
+  }
+  return best;
+};

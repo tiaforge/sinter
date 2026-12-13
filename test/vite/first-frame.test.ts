@@ -50,15 +50,40 @@ const FILES: Record<string, string> = {
   // no data at all
   'none.html': page(`<body data-sn-state="{ n: 1 }"><p id="none" data-sn-text="'n ' + n"></p><button data-sn-on-click="n++">+</button><a href="/">home</a></body>`),
   'other.html': page(`<body data-sn-state="{ k: 0 }"><h1 id="other" data-sn-text="'other ' + ($url.id ?? '')"></h1><button id="k" data-sn-on-click="k++" data-sn-text="'k ' + k"></button><a id="home" href="/">home</a></body>`),
+  // a component with a script (it adds a handler and sets its state when it connects); formatters: one a root's binding
+  // and one a template's do not reach without `?d=`, `?n=`; one a template reaches is left to the page's script
+  'src/components/x-range.html': `<template data-sn-props="{ start?: string | null; label: string }">
+  <div class="x-range" data-sn-state="{ today: '', picks: 0 }">
+    <button type="button" class="xr-b" data-sn-ref="trigger" data-sn-attr="{ 'aria-label': label + ': ' + (start ? date(start, 'medium') : 'Any time') }" data-sn-text="start ? date(start, 'medium') : 'Any time'"></button>
+    <template data-sn-if="today"><span class="xr-today" data-sn-text="'today ' + today + ' ' + picks"></span></template>
+  </div>
+</template>
+`,
+  'src/components/x-range.ts': `import { XRangeComponent } from './x-range.html';
+export class XRange extends XRangeComponent {
+  connected() { this.state.today = 'set'; this.refs.trigger.addEventListener('click', () => { this.state.picks++; }); }
+}
+`,
+  'fmt.html': page(`<body data-sn-state="{ k: 0 }"><div id="xr"><x-range data-sn-with="{ start: $url.start, label: 'Period' }"></x-range></div>
+<p id="root-fmt" data-sn-text="$url.d ? date($url.d, 'medium') : 'no date'"></p>
+<div id="t-no"><template data-sn-if="k == 0"><p data-sn-text="$url.n ? number(+$url.n) : 'plain'"></p></template></div>
+<div id="t-yes"><template data-sn-if="k == 0"><p data-sn-text="number(1234.5 + k)"></p></template></div>
+<button id="k" data-sn-on-click="k++" data-sn-text="'k ' + k"></button></body>`),
+  // a resource of an API with a token (`auth`), the page-load cache's: with no token stored it is signed out, loaded and
+  // empty at once, with no request; with one, loading, or what the page-load cache kept of it
+  'tok.html': page(`<body data-sn-state="{ n: 0 }"><sn-resource cache name="me" src="auth:/me" type="any"></sn-resource>
+<nav id="nav"><a href="/">home</a><template data-sn-if="me"><a id="me" href="/other" data-sn-text="me.name"></a></template><template data-sn-if="!me && !$meta.me.loadedAt && !$meta.me.error"><span id="wait">checking</span></template><template data-sn-if="$meta.me.loadedAt && !me"><a id="signin" href="/other">Sign in</a></template></nav>
+<button id="tn" data-sn-on-click="n++" data-sn-text="'n ' + n"></button></body>`),
 };
+const APIS = { api: { base: '', default: true, operations: { 'GET /api/items': {}, 'GET /api/more': {}, 'GET /api/x': {} } }, auth: { base: '/auth', operations: { 'GET /me': {} }, token: { storage: 'local:tk', scheme: 'Bearer' } } };
 
 const sites: Record<'async' | 'block', string> = { async: '', block: '' };
 beforeAll(async () => {
   for (const head of ['async', 'block'] as const) {
     const root = join(tmp, head), out = join(root, 'dist');
     for (const [f, s] of Object.entries(FILES)) { mkdirSync(join(root, f, '..'), { recursive: true }); writeFileSync(join(root, f), s); }
-    const input = Object.fromEntries(Object.keys(FILES).filter((f) => f.endsWith('.html')).map((f) => [f.replace(/\.html$/, ''), join(root, f)]));
-    await build({ root, logLevel: 'silent', resolve: { alias }, plugins: [sinter({ head, embed: true, swap: true, typecheck: false })], build: { outDir: out, emptyOutDir: true, rollupOptions: { input } } });
+    const input = Object.fromEntries(Object.keys(FILES).filter((f) => f.endsWith('.html') && !f.startsWith('src/')).map((f) => [f.replace(/\.html$/, ''), join(root, f)]));
+    await build({ root, logLevel: 'silent', resolve: { alias }, plugins: [sinter({ head, embed: true, swap: true, typecheck: false, apis: APIS } as never)], build: { outDir: out, emptyOutDir: true, rollupOptions: { input } } });
     sites[head] = out;
   }
 }, 180_000);
@@ -110,6 +135,7 @@ async function serve(dir: string) {
   server = http((req, res) => {
     const u = new URL(req.url!, 'http://x');
     if (u.pathname.startsWith('/img/')) { imgLoads++; res.setHeader('Content-Type', 'image/png'); return res.end(PNG); }
+    if (u.pathname == '/auth/me') { posts.push(u.pathname + ' ' + (req.headers.authorization ?? '')); res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify({ name: 'Ada' })); }
     if (u.pathname.startsWith('/api/')) { posts.push(u.pathname); res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify(u.pathname == '/api/items' ? ITEMS : { a: 'x' })); }
     let f = join(dir, u.pathname);
     if (existsSync(f) && statSync(f).isDirectory()) f = join(f, 'index.html');
@@ -138,7 +164,7 @@ async function tab(browser: Browser, hold: boolean) {
   p.on('load', () => loads.push(p.url()));
   let release = () => {};
   const held = new Promise<void>((r) => (release = r));
-  await p.route(/\/assets\/(sn-rt-c|index-c|none-c)-[\w-]+\.js$/, async (r) => { if (hold) await held; await r.continue(); });
+  await p.route(/\/assets\/(sn-rt-c|index-c|none-c|fmt-c|tok-c)-[\w-]+\.js$/, async (r) => { if (hold) await held; await r.continue(); });
   await p.addInitScript(() => {
     const w = window as any;
     let f: unknown = null;
@@ -251,6 +277,99 @@ test.skipIf(!chromium)('in Chromium: the first frame is the first render; held i
       await p.goto(base + '/', { waitUntil: 'commit' });
       await p.waitForFunction(() => document.querySelectorAll('#rows li').length == 3);
       await Promise.all([p.waitForURL(/\/other\/?$/, { timeout: 5000 }), p.click('#away')]);
+      await p.close();
+    }
+  } finally {
+    await browser.close();
+  }
+}, 90_000);
+
+test.skipIf(!chromium)('in Chromium: a component with a script, formatters not reached and reached, a resource signed out, signed in, from the page-load cache', async () => {
+  if (!server) await serve(sites.async);
+  const browser = await chromium!.launch();
+  const html = (p: Page, sel: string) => p.evaluate((s) => document.querySelector(s)?.outerHTML ?? null, sel);
+  const at = (w: 'first' | 'then', sel: string) => (p: Page) => p.evaluate(([w, s]) => { const d = document.createElement('div'); d.innerHTML = (window as any)['__' + w]; return d.querySelector(s!)?.outerHTML ?? null; }, [w, sel]);
+  try {
+    // the component (its script not run yet) and the formatters it does not reach: drawn, as the page renders them
+    {
+      const { p, errors, release } = await tab(browser, true);
+      await p.goto(base + '/fmt', { waitUntil: 'commit' });
+      await text(p, '#xr .xr-b', 'Any time');
+      expect(await p.getAttribute('#xr .xr-b', 'aria-label')).toBe('Period: Any time');
+      expect(await p.textContent('#root-fmt')).toBe('no date');
+      expect(await p.textContent('#t-no p')).toBe('plain');
+      // a formatter reached: that template is the page script's
+      expect(await p.$('#t-yes p')).toBeNull();
+      expect(await p.evaluate(() => typeof (window as any).__snrt)).toBe('undefined');
+      release();
+      await p.waitForFunction(() => (window as any).__then != null);
+      // node for node what the page renders in the same task (the component's script connects after it)
+      for (const sel of ['#xr', '#root-fmt', '#t-no', '#k']) expect(await at('then', sel)(p), sel).toBe(await at('first', sel)(p));
+      expect(await at('first', '#t-yes')(p)).not.toContain('<p>');
+      expect(await at('then', '#t-yes')(p)).toContain('<p>1,234.5</p>');
+      // then the script runs: its state and its handler
+      await text(p, '#xr .xr-today', 'today set 0');
+      await p.click('#xr .xr-b');
+      await text(p, '#xr .xr-today', 'today set 1');
+      expect(errors).toEqual([]);
+      await p.close();
+    }
+    // with a date in the URL: the root's binding and the component's button meet the formatter, left to the page's script
+    {
+      const { p, errors, release } = await tab(browser, true);
+      await p.goto(base + '/fmt?d=2026-01-02&start=2026-03-04', { waitUntil: 'commit' });
+      await text(p, '#t-no p', 'plain');
+      expect(await p.textContent('#root-fmt')).toBe('');
+      expect(await p.textContent('#xr .xr-b')).toBe('');
+      release();
+      await text(p, '#root-fmt', 'Jan 2, 2026');
+      await text(p, '#xr .xr-b', 'Mar 4, 2026');
+      expect(await p.getAttribute('#xr .xr-b', 'aria-label')).toBe('Period: Mar 4, 2026');
+      expect(await at('then', '#t-no')(p)).toBe(await at('first', '#t-no')(p));
+      expect(errors).toEqual([]);
+      await p.close();
+    }
+    // signed out (no token stored): the resource is loaded and empty at once; the first frame is the page's render, and
+    // nothing is requested
+    {
+      posts.length = 0;
+      const { p, errors, release } = await tab(browser, true);
+      await p.goto(base + '/tok', { waitUntil: 'commit' });
+      await p.waitForSelector('#signin');
+      expect(await p.$('#wait')).toBeNull();
+      release();
+      await p.waitForFunction(() => (window as any).__then != null);
+      expect(await p.evaluate(() => (window as any).__then === (window as any).__first)).toBe(true);
+      await p.waitForLoadState('load');
+      await p.waitForTimeout(150);
+      expect(await html(p, '#nav')).toContain('id="signin"');
+      expect(posts).toEqual([]);
+      expect(errors).toEqual([]);
+      await p.close();
+    }
+    // a token stored: the request goes; the first frame draws it loading (the page-load cache has no entry yet), then,
+    // loaded once, from the entry the runtime kept (sessionStorage) on the next load: both the page's own first render
+    {
+      posts.length = 0;
+      const { p, errors, release } = await tab(browser, false);
+      await p.addInitScript(() => localStorage.setItem('tk', 'abc'));
+      await p.goto(base + '/tok', { waitUntil: 'commit' });
+      await p.waitForFunction(() => (window as any).__then != null);
+      expect(await at('first', '#wait')(p)).not.toBeNull();
+      expect(await p.evaluate(() => (window as any).__then === (window as any).__first)).toBe(true);
+      await text(p, '#me', 'Ada');
+      await p.waitForLoadState('load');
+      await p.evaluate(() => { (window as any).__then = null; });
+      await p.reload({ waitUntil: 'commit' });
+      await p.waitForFunction(() => (window as any).__then != null);
+      expect(await at('first', '#me')(p)).toMatch(/^<a id="me" href="\/other\/?">Ada<\/a>$/);
+      expect(await p.evaluate(() => (window as any).__then === (window as any).__first)).toBe(true);
+      await p.waitForLoadState('load');
+      await p.waitForTimeout(150);
+      expect(await p.textContent('#me')).toBe('Ada');
+      expect(posts).toEqual(['/auth/me Bearer abc', '/auth/me Bearer abc']);
+      release();
+      expect(errors).toEqual([]);
       await p.close();
     }
   } finally {

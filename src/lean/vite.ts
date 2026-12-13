@@ -430,7 +430,11 @@ async function firstFrames({ bundle, chunks, dir, rolldown, crypto, ffOf, pageOf
     const tables = gz(output[0].code), page = own.reduce((n, i) => n + gz(by.get(i).code), 0);
     if (tables > FF_CAP * (rtSize + page)) { none(`its tables ${tables} B gzip, over ${FF_CAP} of ${rtSize + page}`); continue; }
     if (!shared) {
-      const s = await rolldown({ input: FFRT, logLevel: 'silent', treeshake: KEEP_EFFECTS });
+      // (what no page of the build has stays out of it: a token's check, the page-load cache's entry)
+      const all = [...FLAGS.values()], define = {};
+      if (!APP.tokens) define['globalThis.__snNo_tokens'] = 'true';
+      if (all.length && all.every((k) => k.includes('cache'))) define['globalThis.__snNo_cache'] = 'true';
+      const s = await rolldown({ input: FFRT, logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define } });
       const { output: so } = await s.generate({ format: 'iife', name: '__snff', codeSplitting: false, minify: !process.env.LEAN_NOMIN });
       await s.close();
       shared = 'sn-ff-c-' + crypto.createHash('sha256').update(so[0].code).digest('base64url').slice(0, 8) + '.js';

@@ -585,10 +585,16 @@ export function generatePage(p, lz, paths) {
  * (with the values kept in storage), each resource as it is at the first render, the branches, rows and cases of the
  * anchors and the value bindings of the roots, whose expressions read only what is known before the page's script runs
  * (state, `$url`, `$now`, `$locale`, `$d`, rows' items, `$r` and `$meta`, the app's helpers and messages). A template
- * is drawn whole or not at all (a binding it cannot draw: a formatter, `$el`, `$f`, a resource it cannot know...), but for
+ * is drawn whole or not at all (a binding it cannot draw: `$el`, `$f`, a resource it cannot know...), but for
  * components' scripts and the page's imports, which do not run (the element shows its markup, as before the page's
- * script); a root's binding it cannot draw is left to the page's script. Not drawn: closed dialogs, resources it cannot know at
- * the first render (paginated, fanned out, a signed-out answer, one the page-load cache may fill), handlers.
+ * script: a component's script is constructed at the first render and runs only after it, `connected` in a microtask,
+ * rt.ts `component`); a root's binding it cannot draw is left to the page's script. Decided as it draws (ff.ts `$x`, the
+ * shared script's `NO`): a formatter (`date`, `number`, `relative`, `bytes`, a page's `$dates` one) is bound to a function
+ * that throws, so a template or a root's binding that calls one is the page script's then, and one whose call is not
+ * reached is drawn; a resource of an API with a token whose request is signed out (no token stored, ./share-token.ts) is
+ * loaded and empty, as the runtime has it; one of the page-load cache shows the entry the cache kept for its request
+ * (rt-cache.ts), as it loads. Not drawn: closed dialogs, resources it cannot know at the first render (paginated, fanned
+ * out, a signed-out answer, a `when` or URL it cannot read), handlers.
  */
 export function ffModule(p, ffPath) {
   const { ir, fns, imports = [], other = [], runtimeNames = new Set(), nav = false, lang = null, cached = false, early = null } = p;
@@ -609,6 +615,8 @@ export function ffModule(p, ffPath) {
     for (const pr of o?.properties ?? []) if (pr.type == 'Property' && !pr.computed && pr.key.type == 'Identifier') { const v = literal(pr.value); if (v) m.set(pr.key.name, v.v); }
     lit.set(nd.sid, m);
   }
+  // (a field a control writes from storage, `data-sn-persist`, is no literal at the first render)
+  for (const nd of ir.roots) for (const b of nd.b) if (b.k == 'model' && b.p && b.a != null) for (const [, sid, f] of fns[b.a].matchAll(/\$\.\$s(\d+)\.([\w$]+)\s*=(?!=)/g)) lit.get(+sid)?.delete(f);
   const NO = Symbol();
   const value = (n) => {
     const l = literal(n);
@@ -647,22 +655,44 @@ export function ffModule(p, ffPath) {
   // modules, the declarations that use those, a state that reads them, a resource the first render cannot know
   const esc = (s) => s.replace(/\$/g, '\\$');
   const pkg = (from) => from === PKG || from.startsWith(PKG + '/') || from.startsWith('/@sinter/') || /[\\/](dist|src)[\\/]lean[\\/][\w-]+\.[jt]s$/.test(from);
-  const badNames = new Set([...runtimeNames].filter((n) => n != '$hq' && n != '$hv' && n != '$k'));
+  // (a formatter is no bad name: the tables bind it to the shared script's `$x`, which throws as it is called, and what
+  // calls it is left to the page's script then (ff.ts); what runs before any is drawn (a root state, a model's write,
+  // a declaration that is not a function) must not call one)
+  const fmts = [...runtimeNames].filter((n) => FORMATTERS.has(n));
+  const badNames = new Set([...runtimeNames].filter((n) => n != '$hq' && n != '$hv' && n != '$k' && !FORMATTERS.has(n)));
   for (const src of imports) {
     let st;
     try { st = acorn.parse(src, { ecmaVersion: 'latest', sourceType: 'module' }).body[0]; } catch { continue; }
-    if (st?.type == 'ImportDeclaration' && pkg(st.source.value)) for (const sp of st.specifiers) badNames.add(sp.local.name);
+    if (st?.type == 'ImportDeclaration' && pkg(st.source.value)) for (const sp of st.specifiers) {
+      if (sp.type == 'ImportSpecifier' && FORMATTERS.has(sp.imported.name ?? sp.imported.value)) fmts.push(sp.local.name);
+      else badNames.add(sp.local.name);
+    }
   }
   const decls = [];
   for (const src of other) {
     let st;
     try { st = acorn.parse(src, { ecmaVersion: 'latest', sourceType: 'module' }).body[0]; } catch { continue; }
     const names = st?.type == 'VariableDeclaration' ? st.declarations.map((x) => x.id.name).filter(Boolean) : (st?.type == 'FunctionDeclaration' || st?.type == 'ClassDeclaration') && st.id ? [st.id.name] : [];
-    if (names.length) decls.push({ src, names });
+    // (a formatter the build made for the page's language, `const date = $dates(...)`: a formatter as the runtime's are)
+    if (st?.type == 'VariableDeclaration' && st.declarations.length == 1 && st.declarations[0].init?.type == 'CallExpression' && st.declarations[0].init.callee.type == 'Identifier' && st.declarations[0].init.callee.name == '$dates' && runtimeNames.has('$dates')) { fmts.push(...names); continue; }
+    // (`fn`: it runs nothing as it is declared, a function)
+    const fn = st?.type == 'FunctionDeclaration' || (st?.type == 'VariableDeclaration' && st.declarations.every((x) => /^(Arrow)?FunctionExpression$/.test(x.init?.type ?? '')));
+    if (names.length) decls.push({ src, names, fn });
   }
   const refs = (s, n) => new RegExp(`(?<![\\w$.])${esc(n)}(?![\\w$])`).test(s);
-  const badStates = new Set(), unknown = new Set(ir.resources.filter((r) => r.paginate || r.so || r.each || (cached && r.data == null && !r.call && !r.fx)).map((r) => r.name));
-  let BAD;
+  // the page's APIs (`$apis`): where one has a token, a resource's request may be signed out (no token stored for a
+  // request that needs one), which the first frame decides as the runtime does (./share-token.ts `signedOut`): it reads the
+  // URL of each resource with one
+  const apisSrc = other.map((x) => /^\s*\$apis\((\[[\s\S]*\])\);?\s*$/.exec(x)?.[1]).find(Boolean);
+  const apis0 = early?.apis ?? (apisSrc ? (() => { try { return JSON.parse(apisSrc); } catch { return null; } })() : null);
+  const apis = apis0?.some((a) => a.t) ? apis0.map(({ b, t }) => ({ b, ...(t && { t: { s: t.s, k: t.k, ...(t.r && { r: t.r }) } }) })) : null;
+  // a resource of the page-load cache (rt-cache.ts, `cache`): its entry for the request is what the first render shows,
+  // read by the first frame as by the runtime; with a pager, its request is the pager's (unknown)
+  const lc = (r) => cached && r.cache != null && r.u != null && !r.call && !r.each && r.body == null && !r.fx && !r.paginate && !r.so;
+  // (`urled`: the first frame reads its URL, for its token or its cache entry)
+  const urled = (r) => (!!apis && r.u != null && !r.call && r.body == null && !r.fx) || lc(r);
+  const badStates = new Set(), unknown = new Set(ir.resources.filter((r) => r.paginate || r.so || r.each).map((r) => r.name));
+  let BAD, STRICT;
   const badRe = () => new RegExp([
     '\\$\\.\\$(?!(?:s\\d+|r|meta|now|locale|d|url|i\\d+|p\\w*)(?![\\w$]))',
     '\\$a\\$|\\$cm\\$|sn\\$',
@@ -670,15 +700,20 @@ export function ffModule(p, ffPath) {
     ...(badStates.size ? [`\\$\\.\\$s(?:${[...badStates].join('|')})(?![\\w$])`] : []),
     ...(unknown.size ? [`\\$\\.\\$(?:r|meta)(?:\\.(?:${[...unknown].map(esc).join('|')})(?![\\w$])|\\[)`] : []),
   ].join('|'));
-  const ok = (i) => i != null && !BAD.test(fns[i]);
+  // (`strict`: what runs before anything is drawn, outside a template or a root's binding: no formatter)
+  const strictRe = () => new RegExp([BAD.source, ...(fmts.length ? [`(?<![\\w$.])(?:${fmts.map(esc).join('|')})(?![\\w$])`] : [])].join('|'));
+  const ok = (i) => i != null && !BAD.test(fns[i]), strict = (i) => i != null && !STRICT.test(fns[i]);
   for (let again = true; again;) {
     again = false;
     BAD = badRe();
-    for (const x of decls) if (!x.names.every((n) => badNames.has(n)) && BAD.test(x.src)) { for (const n of x.names) badNames.add(n); again = true; }
-    for (const nd of ir.roots) if (nd.state != null && !badStates.has(nd.sid) && !ok(nd.state)) { badStates.add(nd.sid); again = true; }
-    for (const r of ir.resources) if (!unknown.has(r.name) && r.when != null && !ok(r.when)) { unknown.add(r.name); again = true; }
+    STRICT = strictRe();
+    for (const x of decls) if (!x.names.every((n) => badNames.has(n)) && (x.fn ? BAD : STRICT).test(x.src)) { for (const n of x.names) badNames.add(n); again = true; }
+    for (const nd of ir.roots) if (nd.state != null && !badStates.has(nd.sid) && !strict(nd.state)) { badStates.add(nd.sid); again = true; }
+    // (a `when` or URL it cannot read: unknown; one that meets a formatter as it runs: unknown then, ff.ts)
+    for (const r of ir.resources) if (!unknown.has(r.name) && ((r.when != null && !ok(r.when)) || (urled(r) && !ok(r.u)))) { unknown.add(r.name); again = true; }
   }
   BAD = badRe();
+  STRICT = strictRe();
 
   const used = new Map();
   const F = (i) => { used.set(i, (used.get(i) ?? 0) + 1); return `\u0001${i}\u0002`; };
@@ -729,9 +764,12 @@ export function ffModule(p, ffPath) {
       case 'model': return `[e$model, ${J(b.n)}, ${F(b.f)}]`;
       case 'style': return b.g != null ? `[e$styles, ${J(ir.sg[b.g])}, ${F(b.f)}]` : `[e$style, ${J(b.n)}, ${F(b.f)}]`;
       case 'if': {
-        const a = b.x != null ? tpl(b.x) : null, c = b.z != null ? tpl(b.z) : null;
-        if (!root && ((b.x != null && a == null) || (b.z != null && c == null))) return null;
-        if (a == null && c == null) return null;
+        // (a branch the first render cannot take, as the states' literal fields decide it: not in the tables)
+        const e = parse(fns[b.f]), v = e?.type == 'ArrowFunctionExpression' && e.body.type != 'BlockStatement' ? value(e.body) : NO;
+        const nx = v !== NO && !v, nz = v !== NO && !!v;
+        const a = b.x != null && !nx ? tpl(b.x) : null, c = b.z != null && !nz ? tpl(b.z) : null;
+        if (!root && ((b.x != null && !nx && a == null) || (b.z != null && !nz && c == null))) return null;
+        if (root && a == null && c == null) return null;
         return `[e$when, ${F(b.f)}, ${a != null ? b.x : 'null'}${c != null ? ', ' + b.z : ''}]`;
       }
       case 'for': {
@@ -747,7 +785,7 @@ export function ffModule(p, ffPath) {
   }
   const roots = [], models = [];
   for (const nd of ir.roots) {
-    for (const b of nd.b) if (b.k == 'model' && b.p && ok(b.a)) models.push(`[${F(b.a)}, ${J(b.p)}]`);
+    for (const b of nd.b) if (b.k == 'model' && b.p && strict(b.a)) models.push(`[${F(b.a)}, ${J(b.p)}]`);
     if (nd.dl) continue;
     const bs = nd.b.filter((b) => b.k != 'on').map((b) => eb(b, true)).filter(Boolean);
     draws += bs.filter((x) => /^\[e\$(text|when|list|choose),/.test(x)).length;
@@ -757,11 +795,11 @@ export function ffModule(p, ffPath) {
   if (!draws) return { why: 'nothing to draw' };
   const states = ir.roots.filter((nd) => nd.state != null && !badStates.has(nd.sid)).map((nd) => `[${nd.sid}, ${F(nd.state)}${nd.persist ? ', ' + J(nd.persist) : ''}]`);
   // (a resource it cannot know: not on `$r` at all, what reads it is not drawn)
-  const defs = ir.resources.filter((r) => !unknown.has(r.name)).map((r) => `[${[J(r.name), r.key || r.ls ? 1 : 0, r.when != null ? F(r.when) : 0, r.data ?? 'null', J(r.select ?? 0), J(r.order ?? 0), J(r.total ?? 0), r.fx ? 1 : 0].join(', ')}]`);
+  const defs = ir.resources.filter((r) => !unknown.has(r.name)).map((r) => `[${[J(r.name), r.key || r.ls ? 1 : 0, r.when != null ? F(r.when) : 0, r.data ?? 'null', J(r.select ?? 0), J(r.order ?? 0), J(r.total ?? 0), r.fx ? 1 : 0, ...(urled(r) ? [F(r.u), lc(r) ? J(r.cache) : 'null'] : [])].join(', ')}]`);
   const ts = ir.templates.map((_, id) => tpls.get(id) ?? '0');
   const fill = (s) => s.replace(/\u0001(\d+)\u0002/g, (_, i) => (used.get(+i) > 1 ? 'e$f' + i : fns[+i]));
   const named = [...used].filter(([, n]) => n > 1).map(([i]) => `const e$f${i} = ${fns[i]};`);
-  let body = fill(`${named.join('\n')}\ne$ff([${defs.join(', ')}], [${states.join(', ')}], [${models.join(', ')}], [\n${roots.join(',\n')}\n], [\n${ts.join(',\n')}\n], ${J(ir.path ?? [])}, ${J(ir.urlArrays ?? [])}, ${nav ? 1 : 0}, ${J(lang)});`);
+  let body = fill(`${named.join('\n')}\ne$ff([${defs.join(', ')}], [${states.join(', ')}], [${models.join(', ')}], [\n${roots.join(',\n')}\n], [\n${ts.join(',\n')}\n], ${J(ir.path ?? [])}, ${J(ir.urlArrays ?? [])}, ${nav ? 1 : 0}, ${J(lang)}${apis ? ', ' + J(apis) : ''});`);
   // the page module's declarations it reads (the app's messages, helpers), and its imports of them
   const kept = new Set();
   for (let again = true; again;) {
@@ -780,11 +818,13 @@ export function ffModule(p, ffPath) {
     if (def || nm.length) imps.push(`import ${[...(def ? [def.local.name] : []), ...(nm.length ? [`{ ${list.join(', ')} }`] : [])].join(', ')} from ${J(st.source.value)};`);
     if (ns) imps.push(`import * as ${ns.local.name} from ${J(st.source.value)};`);
   }
+  // (the formatters it calls: the shared script's `$x`, which leaves what calls one to the page's script)
+  const stubs = fmts.filter((n) => refs(body, n));
   const binders = ['text', 'attr', 'attrx', 'rattr', 'fattr', 'cls', 'clsx', 'show', 'prop', 'style', 'styles', 'model', 'h', 'st', 'when', 'list', 'choose'].filter((n) => body.includes('e$' + n));
   return {
     code: [
       ...imps,
-      `import { ff as e$ff, $hq, $hv, $k${binders.map((n) => `, ${n} as e$${n}`).join('')} } from ${J(ffPath)};`,
+      `import { ff as e$ff, $hq, $hv, $k${binders.map((n) => `, ${n} as e$${n}`).join('')}${stubs.map((n) => `, $x as ${n}`).join('')} } from ${J(ffPath)};`,
       body,
     ].join('\n') + '\n',
     draws,

@@ -2,11 +2,12 @@
 import * as sys from './env.js';
 // Lean back end: the token of an API (sinter's token.ts): sent to that API's requests where needed, stored from the
 // responses the build names, cleared by a 401. A page whose APIs have a token calls `$tokens()`; others carry none of it.
-import { config, apiFor, tok, base, SinterError } from './net.js';
+import { config, apiFor, tok, SinterError } from './net.js';
 import { signInTarget } from '../runtime/config.js';
+import { apiPath, matchPath, needsToken, storedToken, signedOut } from './share-token.js';
 
-const store = (t) => { try { return t.s == 's' ? sys.session() : sys.storage(); } catch { return null; } };
-export const readToken = (t) => { try { return store(t)?.getItem(t.k) || null; } catch { return null; } };
+const store = (s) => (s ? sys.session() : sys.storage());
+export const readToken = (t) => storedToken(t, store);
 /** what the page kept for the visitor (persisted state, `sn:` keys) goes when the token comes or goes */
 export function clearStored() {
   for (const s of [sys.storage(), sys.session()]) try {
@@ -18,18 +19,10 @@ export function clearStored() {
 }
 function writeToken(t, v) {
   const had = readToken(t) != null;
-  try { v == null ? store(t)?.removeItem(t.k) : store(t)?.setItem(t.k, v); } catch { /* refused */ }
+  try { const s = store(t.s == 's'); v == null ? s?.removeItem(t.k) : s?.setItem(t.k, v); } catch { /* refused */ }
   if (had != (v != null)) clearStored();
 }
-const match = (keys, method, path) => {
-  const segs = path.split('/');
-  return keys.find((k) => {
-    const i = k.indexOf(' '), want = k.slice(i + 1).split('/');
-    return k.slice(0, i) == method && want.length == segs.length && want.every((w, j) => w[0] == '{' || w == segs[j]);
-  });
-};
-const pathOf = (a, url) => url.slice(base(a).length).split(/[?#]/)[0] || '/';
-const needs = (t, method, path) => method == 'GET' && (!t.r || !!match(t.r.map((p) => 'GET ' + p), method, path));
+const pathOf = (a, url) => apiPath(a, url, sys.href());
 const pick = (p, v) => { for (const k of p.split('.')) v = v?.[k]; return v; };
 
 /** where the sign-in page is, the return URL kept (sinter's signInTarget: a path, or loginRedirect's options) */
@@ -54,7 +47,7 @@ export function signIn(url) {
 
 
 const send = async (a, method, href, headers, go) => {
-  const t = a.t, path = pathOf(a, href), need = needs(t, method, path);
+  const t = a.t, path = pathOf(a, href), need = needsToken(t, method, path);
   let sent = readToken(t);
   if (sent == null && need) throw new SinterError(401, null, 'signed out: no token is stored');
   const own = sent != null && !headers.has(t.h);
@@ -66,11 +59,13 @@ const send = async (a, method, href, headers, go) => {
     if (readToken(t) == sent) writeToken(t, null);
     if (!need && method == 'GET' && readToken(t) == null) { headers.delete(t.h); res = await go(); }
   } else if (res.ok && t.f) {
-    const at = t.f[match(Object.keys(t.f), method, path) ?? ''];
+    const at = t.f[matchPath(Object.keys(t.f), method, path) ?? ''];
     let x;
     if (at) try { x = pick(at, await res.clone().json()); } catch { /* no JSON */ }
     if (typeof x == 'string' && x) writeToken(t, x);
   }
   return res;
 };
-export const $tokens = () => Object.assign(tok, { send, read: readToken, signIn });
+/** a GET of `url` that is signed out (./share-token.ts `signedOut`): the resource reads as loaded and empty, nothing is sent */
+const out = (url) => { try { return signedOut(config.apis, new URL(url, sys.href()).href, sys.href(), store); } catch { return false; } };
+export const $tokens = () => Object.assign(tok, { send, read: readToken, signIn, out });

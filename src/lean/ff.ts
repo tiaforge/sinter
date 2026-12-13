@@ -5,19 +5,28 @@
 // `defer` on such a page. When the parser is done (`readystatechange` to `interactive`, before deferred scripts run)
 // it renders, once, what the page's first render shows: its root states (with the values kept in storage), each
 // resource as it is at the first render (the data a server embedded, `<script type="application/json" data-sn>`,
-// with its `select` and `order`; loading, or not, by its `when`), its anchors' branches and rows and its roots' value
-// bindings, from tables the generator writes (generate.ts `ffModule`). No reactivity, no handlers. From the start it
+// with its `select` and `order`; signed out, loaded and empty, where no token is stored for a request that needs one,
+// ./share-token.ts; loading, or not, by its `when`), its anchors' branches and rows and its roots' value bindings, from
+// tables the generator writes (generate.ts `ffModule`); a template or a root's binding that calls a formatter, or reads
+// a resource it cannot know, as it draws is left to the page's script (`NO`). No reactivity, no handlers. From the start it
 // holds clicks and submits on what the page's script will handle (the runtime's rule, ./share.ts `heldFor`; the
 // elements it draws that get a handler are marked, `$ff`), and on a page that navigates by script, a plain link click
 // (`plainLink`). The page's script, when it mounts, asks it to step down (`__snFF`, rt.ts `boot`): what it rendered
 // goes, the page renders in the same task, and what was held, the focus and a typed value move to the same place in
 // what the page rendered (the same rows, as the same data and templates make them), where the runtime replays them.
 // If the runtime never mounts, at the window's `load` the held interactions go on as the browser would have done them.
+import { signedOut } from './share-token.js';
 import { readUrl, sortBy, heldFor, plainLink, urlsOk, SCHEMES, STYLE_BAD, $hq as hq, $hv as hv } from './share.js';
 import { $k as kk } from '../runtime/keys.js';
 
 // (what the tables' expressions call: this script's own exports, so that the tables import nothing else of sinter's)
 export const $hq = (p) => hq(p), $hv = (v, q) => hv(v, q), $k = (k) => kk(k);
+// (what this script does not draw, met as it draws: a formatter (`date`, `number`...: no Intl formatting code here), a
+// resource it cannot know now (`$r`, `$meta`). The template or the root's binding that meets it is the page script's)
+const NO = {};
+const no = () => { throw NO; };
+export const $x = no;
+const not = (e) => { if (e !== NO) throw e; };
 
 const g = globalThis, d = document;
 const isStart = (n) => n.nodeType == 8 && (n.data == 'sn' || n.data.startsWith('sn '));
@@ -76,12 +85,12 @@ const tp = (id, S) => {
 
 // ---- bindings (the runtime's, once)
 export const text = (el, S, f, after) => {
+  const v = '' + (f(S) ?? '');
   if (el.nodeType != 3 && (after || el.localName == 'template' || el.nodeType == 8)) {
     const n = el.nextSibling;
     if (n?.nodeType == 3) el = n;
     else { const t = new Text(); n?.nodeType == 8 && !n.data ? n.replaceWith(t) : el.after(t); el = t; }
   }
-  const v = '' + (f(S) ?? '');
   el.nodeType == 3 ? el.data !== v && (el.data = v) : el.textContent !== v && (el.textContent = v);
 };
 const set = (el, name, v) => (v == null || v === false ? el.removeAttribute(name) : el.setAttribute(name, v === true ? '' : '' + v));
@@ -142,17 +151,19 @@ export const choose = (at, S, f, cases, items) => {
 };
 
 /**
- * The page's first frame: `defs` its resources (`[name, list, when, data id, select, order, total, constant]`),
- * `states` its root states (`[sid, f, key]`), `models` the root controls that keep their value in storage (`[set,
- * key]`), `roots` its roots (`[id, (1: an anchor,) binding...]`), `ts` its templates (0: one it does not render), `path`
- * and `arrays` its `$url`, `nav` whether a link waits for its navigation script, `loc` its language (`$lang`)
+ * The page's first frame: `defs` its resources (`[name, list, when, data id, select, order, total, constant, URL,
+ * cache]`: the URL where the page's APIs have a token or the page-load cache keeps it, then its `cache`), `states` its root
+ * states (`[sid, f, key]`), `models` the root controls that keep their value in storage (`[set, key]`), `roots` its
+ * roots (`[id, (1: an anchor,) binding...]`), `ts` its templates (0: one it does not render), `path` and `arrays` its
+ * `$url`, `nav` whether a link waits for its navigation script, `loc` its language (`$lang`), `apis` its APIs (`[{ b,
+ * t: { s, k, r } }]`, where one has a token)
  */
-export function ff(defs, states, models, roots, ts, path, arrays, nav, loc) {
+export function ff(defs, states, models, roots, ts, path, arrays, nav, loc, apis) {
   NAV = nav;
   const go = () => {
     TS = ts;
     LATE = [];
-    const $url = readUrl(location.href, path), q = new URL(location.href).searchParams;
+    const here = location.href, $url = readUrl(here, path), q = new URL(here).searchParams;
     for (const k of arrays) $url[k] = q.getAll(k);
     const now = new Date(), R = [];
     const $ = { $r: {}, $meta: {}, $now: now, $url, $d: json, $locale: loc };
@@ -161,13 +172,28 @@ export function ff(defs, states, models, roots, ts, path, arrays, nav, loc) {
       for (const [sid, f, key] of states) st(null, $, sid, f, key);
       for (const [set, key] of models) { const v = load(key); if (v !== undefined) set($, v); }
       // each resource as the runtime has it at its first render (rt.ts `resource`): not loaded where its `when` does not
-      // hold, its embedded data where there is some (a constant's never loads), loading otherwise
-      for (const [name, l, w, id, sel, ord, tot, fx] of defs) {
-        const on = !w || w($), e = on && id != null ? json(id) : undefined;
-        let v = e === undefined ? undefined : pick(e, sel);
-        if (l && e !== undefined) { v = Array.isArray(v) ? v : []; if (ord) v = sortBy(v, ord, () => (coll ??= new Intl.Collator(loc, { numeric: true }))); }
-        $.$r[name] = e === undefined ? (l ? [] : null) : v ?? null;
-        $.$meta[name] = { loading: on && e === undefined && !fx, error: null, loadedAt: e === undefined || fx ? null : now, ...(tot !== 0 && { total: e !== undefined && tot ? +pick(e, tot) : null }) };
+      // hold, its embedded data where there is some (a constant's never loads), signed out where no token is stored for a
+      // request that needs one (loaded and empty, rt.ts `load`), else loading, with what the page-load cache kept of the
+      // request (rt-cache.ts `read`); one whose `when` or URL meets what this does not draw, unknown (what reads it is
+      // the page script's)
+      for (const [name, l, w, id, sel, ord, tot, fx, u, c] of defs) {
+        try {
+          let on = !w || w($), out = false, hit = null, x;
+          // (a URL that cannot be made: nothing loads, rt.ts `ident`)
+          if ((!globalThis.__snNo_tokens || !globalThis.__snNo_cache) && on && u) try { x = u($); } catch (err) { not(err); on = false; }
+          const e = on && id != null ? json(id) : undefined, ld = on && e === undefined && !fx;
+          if ((!globalThis.__snNo_tokens || !globalThis.__snNo_cache) && ld && u) {
+            if (!globalThis.__snNo_tokens) try { out = signedOut(apis, new URL(x, here).href, here, (s) => (s ? sessionStorage : localStorage)); } catch { /* no URL */ }
+            if (!globalThis.__snNo_cache && !out && c != null) try { const h = JSON.parse(sessionStorage.getItem('sn:c:' + JSON.stringify([x, sel || null, tot || null]))); if (h && (!c || Date.now() - h.t <= c)) hit = h; } catch { /* none */ }
+          }
+          let v = hit ? hit.items : e === undefined ? undefined : pick(e, sel);
+          if (l && (hit || e !== undefined)) { v = Array.isArray(v) ? v : []; if (ord) v = sortBy(v, ord, () => (coll ??= new Intl.Collator(loc, { numeric: true }))); }
+          $.$r[name] = hit || e !== undefined ? v ?? null : l ? [] : null;
+          $.$meta[name] = { loading: ld && !out, error: null, loadedAt: (e !== undefined && !fx) || out ? now : null, ...(tot !== 0 && { total: hit ? hit.total : e !== undefined && tot ? +pick(e, tot) : null }) };
+        } catch (err) {
+          not(err);
+          for (const o of [$.$r, $.$meta]) Object.defineProperty(o, name, { get: no });
+        }
       }
       const at = new Map(), wk = d.createTreeWalker(d.body, 129);
       for (let n; (n = wk.nextNode());) {
@@ -177,13 +203,14 @@ export function ff(defs, states, models, roots, ts, path, arrays, nav, loc) {
       for (const n of roots) {
         const el = at.get(n[0]);
         if (!el) continue;
-        if (n[1] !== 1) { bind(el, $, n); continue; }
+        // (a root's binding that meets what this does not draw is left as it is; an anchor, emptied)
+        if (n[1] !== 1) { for (let i = 1; i < n.length; i++) try { bind(el, $, [0, n[i]]); } catch (err) { not(err); } continue; }
         const e = end(el);
         if (!e) continue;
         R.push([el, e]);
-        bind(e, $, n);
+        try { bind(e, $, n); } catch (err) { not(err); R.pop(); while (el.nextSibling != e) el.nextSibling.remove(); }
       }
-      for (const f of LATE) f();
+      for (const f of LATE) try { f(); } catch (err) { not(err); }
     } catch (err) {
       // (what it could not render: nothing of it shows, the page's script renders it all)
       for (const [s, e] of R) while (s.nextSibling && s.nextSibling != e) s.nextSibling.remove();

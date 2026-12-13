@@ -1012,6 +1012,86 @@ its text is `<alloy-range>`'s, a component the first frame does not draw. RealWo
 first frame draws 90% of their text, the rest (the signed-out nav links, under the user resource's branch) waits for
 the runtime, where main's early renderer drew all of it.
 
+## 8t. The first frame's two gaps: signed out, formatters (2026-12-13)
+
+§8s left login, register (RealWorld) and search (Caley) behind main. Both causes, as found:
+
+- **Signed out.** The layout's `<sn-resource cache name="user" src="/user">` is of an API with a `token`. The first frame
+  did not draw what reads it at all: the page uses the page-load cache, so every resource not embedded was "unknown"
+  and the navbar's four anchors were left to the runtime. The runtime itself read a signed-out resource as loaded and
+  empty only after the request layer refused it (a 401 from net-token.ts `send`, settled in microtasks), so its
+  synchronous first render showed "token being checked" and the guest links came a few microtasks later.
+- **Search.** `<alloy-range>`'s button label is a root binding (the component is expanded into the page's roots) that
+  calls `date`, the page's `$dates` formatter: a bad name, so the binding was not drawn. The component's script was
+  never the obstacle: a component's script is constructed at the first render and its `connected` runs in a microtask
+  after it (rt.ts `component`), and the tables already skipped `cmp` bindings. The old check also matched the string
+  `'date'` in alloy-calendar's template, a false positive.
+
+**Fixes and rules.**
+- The runtime decides signed out at once: `load` asks `tok.out(id)` (net-token.ts), and where no token is stored for a
+  request that needs one it fills the resource empty, runs the guards, marks it loaded (with `then`) and sends nothing,
+  in the same task. The decision is `signedOut` in `src/lean/share-token.ts` (the API of a URL, `needsToken`,
+  `storedToken`), shared by net-token.ts, net.ts (`apiBase`, `apiIn` in share.ts) and the first frame. The tables get
+  the page's APIs (`b`, `t: { s, k, r }`) and each such resource's URL function.
+- The page-load cache is read by the first frame as by the runtime (rt-cache.ts `read`: key `sn:c:` + `[url, select,
+  total]`, the resource's `cache` age): signed out wins, else the entry's data shows, loading. A resource without
+  `cache` on a caching page is no longer unknown (the runtime never reads an entry for it).
+- Formatters are drawn until called: `date`, `number`, `relative`, `bytes` (imported, or a page's `const date =
+  $dates(...)`) are bound in the tables to the shared script's `$x`, which throws a sentinel. A root's binding that
+  throws it is left as it is; an anchor whose branch or row throws it is emptied and left to the runtime (not in the
+  hand-over's list). A resource whose `when` or URL throws it reads as unknown (`$r`, `$meta` getters that throw).
+  What runs before anything is drawn stays strict: root states, a persisted control's write, a declaration that is not
+  a function.
+- A branch whose condition the states' literal fields decide against at the first render is left out of the tables
+  (alloy-range's `today: ''` calendar; error lists under `error: null`); a persisted control's field is no literal.
+- The shared script carries the token check only in a build with a token API (`__snNo_tokens`), the cache read only
+  in one where a page uses the cache (`__snNo_cache`).
+- Still not drawn: a formatter that is reached (Caley search with `?start=`, RealWorld's article dates), root value
+  bindings without dependencies (alloy-range's preset labels, in a closed popover: the only difference left between
+  search's first frame and its first render, outside any drawn anchor), paginated, fanned-out and signed-out-answer
+  resources.
+
+**Bytes** (gzip): `sn-ff-c` Caley 4,035 → 4,268 (no token code), RealWorld 4,038 → 4,601 (token check about 260 B, the
+cache read and the sentinel the rest). Shared runtime: Caley 18,292 → 18,319, RealWorld 17,036 → 17,199. Tables: Caley
+search 2,602 → 2,712, contacts 2,141 → 2,150, settings 3,078 → 3,052; RealWorld login 474 → 464, register 491 → 480,
+profile 445 → 580, article 417 → 1,294, editor 404 → 941, settings 398 → 814.
+
+**Results** (9 runs, 4× CPU, slow 4G, h2; FCP / 98% text, ms, in brackets the text in the first painted frame; a
+benchmark of another session ran on the machine at the same time):
+
+| Caley | main + levers | HEAD | new |
+| --- | --- | --- | --- |
+| search | 876 / 874 | 760 / 1,012 (64%) | 756 / 751 (100%) |
+| contacts | 824 / 824 | 744 / 729 | 716 / 708 |
+| settings | 892 / 1,310 | 808 / 805 | 856 / 824 |
+
+| RealWorld | main | HEAD | new |
+| --- | --- | --- | --- |
+| login | 732 / 726 | 660 / 825 (90%) | 668 / 662 (100%) |
+| register | 744 / 741 | 664 / 798 (90%) | 672 / 659 (100%) |
+| home (no first frame) | 804 / 983 | 812 / 949 | 820 / 953 |
+| article | 784 / 1,070 | 640 / 1,034 | 672 / 1,037 |
+| profile/ada | 772 / 915 | 648 / 881 | 680 / 870 |
+
+An earlier 9-run pass of a build before the literal-branch pruning gave the same picture (search 1,027 → 759, login
+818 → 683, register 815 → 683; settings 815 → 817, article 1,055 → 1,074, profile 941 → 906): settings' and
+article's FCP differences are within the runs' spread.
+
+Signed in (a token stored, 412 px): the first frame now draws the navbar's placeholder, the runtime renders the same,
+then the user's items: CLS 0 on login and profile, where HEAD drew nothing there and shifted by 0.23 when the
+placeholder came (main: 0). A stored token the API rejects still shifts when the guest links replace the placeholder
+(0.08), as without a first frame. First frame equal to the runtime's first render node for node: RealWorld login,
+register, article, profile signed out and in; Caley contacts, settings; search but for the preset labels above.
+First clicks (Caley, 5 runs, head / new): none lost or doubled; early click → effect contacts row 137 → 170 ms,
+settings tab 87 → 131 ms (an earlier pass: 144 → 147, 123 → 148), the page's script ending about 20 ms later.
+Tests: test/vite/first-frame.test.ts (a component with a script, formatters not reached and reached, a resource
+signed out, signed in, and from the page-load cache); suite 346 files; RealWorld e2e 140/140.
+
+**Risks.** The runtime's signed-out answer is synchronous now: `then` and the guards run in the mount's task, where
+they ran a few microtasks later. The page-load cache is read in two places from one key format (rt-cache.ts and
+ff.ts). A formatter's call that is reached costs the whole anchor, as before. The early click's effect comes a little
+later on Caley (the page's script runs later: more of the first-frame script to run first).
+
 ## 9. How this was measured
 
 - Builds: `examples/realworld` as shipped; the same with `bench/direct`'s plugin (`WITH_DIRECT=1` copies);

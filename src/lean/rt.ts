@@ -1082,6 +1082,17 @@ function resource($, o, versions, pager, fan) {
   const load = (id, args, m, quiet) => {
     if (off) return;
     c?.abort();
+    // signed out (no token stored, and the request needs one, ./share-token.ts `signedOut`): the request layer would refuse it
+    // (a 401, below); read as signed out at once, empty and loaded, as the first frame draws it (ff.ts)
+    if (!globalThis.__snNo_tokens && !call && !body && tok.out?.(id)) {
+      if (!globalThis.__snNo_pager && P) m ??= P.current();
+      fill(null, null, m, null);
+      for (const g of guards) g();
+      done(null);
+      settled?.(meta.error == null);
+      P?.settled(meta.error == null);
+      return;
+    }
     const ac = (c = new AbortController());
     if (!globalThis.__snNo_pager && P) m ??= P.current();
     const req = !globalThis.__snNo_pager && P ? P.request(id, m) : id;

@@ -20,20 +20,13 @@ export const $apis = (l) => { config.apis = l; };
 // sinter's own class: `instanceof SinterError` holds for the package's export, in pages and in tests
 import { SinterError, removeKeys, CACHE_PREFIX, config as sinterConfig } from '../runtime/config.js';
 export { SinterError };
+import { apiBase, apiIn } from './share.js';
 export const isAbort = (e) => e?.name == 'AbortError';
 export const toError = (e) => (e instanceof SinterError ? e : new SinterError(0, null, e?.message || 'network error'));
 
-export const base = (a) => new URL(a.b || '/', sys.href()).href.replace(/\/$/, '');
-/** the API a URL belongs to: the one with the longest base it starts with */
-export function apiFor(url) {
-  url = new URL(url, sys.href()).href;
-  let best = null, n = -1;
-  for (const a of config.apis) {
-    const b = base(a), c = url[b.length];
-    if (url.startsWith(b) && (c == null || c == '/' || c == '?' || c == '#') && b.length > n) { best = a; n = b.length; }
-  }
-  return best;
-}
+export const base = (a) => apiBase(a, sys.href());
+/** the API a URL belongs to: the one with the longest base it starts with (./share.ts) */
+export const apiFor = (url) => apiIn(config.apis, new URL(url, sys.href()).href, sys.href());
 
 /** the token hooks: set by `$tokens()` (./net-token.js), which a page of an API with a token calls */
 export const tok = {};
