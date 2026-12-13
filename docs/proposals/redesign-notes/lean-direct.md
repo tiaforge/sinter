@@ -1380,6 +1380,84 @@ Bytes (gzip -9; a two-page build like the test's, a sorted list and a token reso
 (+188: the identity check at the hand-over, the shared `received`/`inR`, the locale rule, the `then` flag, the class
 check, the head-only embedded data), shared runtime 9,715 -> 9,763 (+48); the tables unchanged (`part` only in a check
 build).
+## 8w. Why the repeat visit paints later (2026-12-13)
+
+§8u's repeat visit, taken apart: Chrome traces of the second load (`devtools.timeline`, `v8`,
+`disabled-by-default-v8.compile`; 4× CPU, 150 ms, 1.6 Mbps, HTTP/1.1, 5 loads per build and page, main-thread self
+time from the start of the HTML's parse to FCP, medians). Builds: this branch at bc097a7 and main + levers (`cm-l3`).
+
+| ms before FCP | branch | main + levers | where the branch's extra time goes |
+| --- | ---: | ---: | --- |
+| contacts (first frame) | 151 | 119 | code cache written 16 (main 3), first frame drawn 10, runtime 4 |
+| calendar | 186 | 69 | page renders 48 (its script 20, bindings 28), code cache 22 (main 4), style + layout 34 (main 16) |
+| tasks | 144 | 80 | code cache 24 (main 4), page script and bindings 24, style 19 (main 15) |
+| mail | 319 | 127 | style 46 (main 22), page renders 67, layout 12, code cache 7 |
+| RealWorld login (first frame) | 63 | 58 | the same within noise (FCP 260 against 269 in the traces) |
+
+Three causes, in order of size:
+- **The second visit compiles and writes the code cache before the paint.** Chrome writes a script's V8 code cache
+  on its second run and reads it from the third. A classic script's cache is written right after it runs, in the same
+  task (`v8.produceCache`: the shared runtime's 196 KB cache 2–15 ms, contacts' page script 145 KB 2–11 ms, the
+  first-frame script and tables 3–5 ms), so on the branch it is before the first paint. Main's module scripts write
+  theirs (`produceModuleCache`: 25 ms for the page module, 16 for vendor) after their first frame. On the third visit
+  every script reads its cache (the runtime runs in 0.4–2.3 ms) and the cost goes.
+- **On a page without a first frame, the page renders before the first paint.** The page's `async` script is cached,
+  so it runs during the parse and binds each root as the parser passes it (spec, "It renders as the parser goes"),
+  and the first paint comes after the whole render, with its style and layout: calendar's week, mail's list. Main
+  paints its shell first (3–5% of the text) and renders afterwards. This is why the branch's first frame holds
+  91–100% of the text. It is the design, not a stall.
+- **On a first-frame page the first frame's own cost.** The parser-blocking script and tables, the draw (10 ms) and
+  the runtime's evaluation (deferred, it runs in the parse's last task) come before the first paint. The page's
+  script does not hold the paint: Chrome yields to rendering between deferred scripts, and in the traces the first
+  frame's picture is painted between the runtime and the page's script.
+
+**The trade, measured** (ff6.mjs = ff5.mjs plus CLS and LCP observers and `REPEAT=n` warm-up loads; 7 runs; FCP /
+text in the first painted frame / 98% text / LCP / CLS (worst run), ms):
+
+| second visit | branch | main + levers |
+| --- | --- | --- |
+| mail | 468 / 6% / 799 / 512 / 0.046 | 396 / 5% / 841 / 624 / 0.001 |
+| calendar | 400 / 100% / 392 / 400 / 0 | 312 / 3% / 507 / 508 / 0 |
+| contacts | 344 / 100% / 316 / 384 / 0 | 316 / 100% / 314 / 316 / 0 |
+| tasks | 320 / 21% / 448 / 448 / 0.039 | 280 / 21% / 410 / 416 / 0.039 |
+| settings | 324 / 100% / 348 / 376 / 0 | 284 / 17% / 382 / 392 / 0 |
+| search | 316 / 100% / 372 / 316 / 0.001 | 292 / 100% / 292 / 292 / 0 |
+
+(load 1.4 at start, 1.8 at end)
+
+| third visit (code cache read) | branch | main + levers |
+| --- | --- | --- |
+| mail | 284 / 4% / 601 / 460 | 344 / 5% / 717 / 616 |
+| calendar | 328 / 100% / 334 / 344 | 308 / 3% / 396 / 404 |
+| contacts | 344 / 100% / 340 / 344 | 364 / 100% / 360 / 364 |
+| tasks | 300 / 21% / 436 / 444 | 280 / 21% / 415 / 424 |
+| settings | 316 / 100% / 318 / 328 | 272 / 17% / 325 / 340 |
+| search | 316 / 100% / 328 / 316 | 308 / 100% / 345 / 308 |
+
+(load 1.8 at start, 12.6 at end: another session's run began during the last pages. Traces of the third visit, 5
+loads: contacts 88 ms before FCP on the branch against 122 on main, FCP 329 against 379)
+
+Verdict: where the branch's first paint is later, it is mostly a paint of a different thing. On calendar and
+settings main's earlier paint is its shell (3–17% of the text), and the branch's LCP and full text come 7–115 ms
+sooner on both visits, CLS 0 on both builds. Mail: full text and LCP sooner on the branch (by 42 and 112 ms). The real losses are small:
+contacts and search, where both paint all the text, by 24–80 ms on the second visit, level or ahead on the third;
+tasks, by 20–40 ms on both visits (runtime and page script, no first frame). Tasks' CLS (0.039) is main's; mail's
+0.046 (main 0.001) was not looked into.
+
+**Tried: the page mounts after the first frame's paint** (branch `repeat-yield-experiment`, ef29c51..39bb62c, not
+kept). Where the first frame drew all of the first render and had not been painted when the page's script ran, the
+runtime mounted after the next animation frame (`__snFFWait`), held interactions and early-request responses waiting
+for it. Second visit, 13 runs: contacts 348 → 344, settings 332 → 324, search 316 → 336 (an earlier 7-run pass: 360
+→ 312, 312 → 308, 324 → 328); RealWorld, 11 runs: login 260 → 268, register 276 → 264. Cold (h2, 11–13 runs):
+contacts 744 → 736, settings 808 → 800, login 672 → 672, register 672 → 668. Within noise both ways: the traces
+show why, the paint already comes before the page's script in most loads (above). Suite and test passed with it
+(346 files; a test that the mount comes a frame after the draw failed without it).
+
+Not tried, and why: writing the code cache on the first visit needs a service worker (Chrome writes the cache of
+scripts a worker caches at install); yielding before a page without a first frame renders would paint its shell
+first, as main does, and move its text and LCP later by at least a frame's style and layout, the trade the design
+rejects. Scripts: scratchpad `rep-trace.mjs` (trace of the timed load; `WARM=n`), `rep-sum.mjs` (self time to FCP),
+`rep-ana.mjs` (timeline), `ff6.mjs`.
 
 ## 9. How this was measured
 
