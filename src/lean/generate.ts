@@ -97,6 +97,28 @@ export function urlKind(src) {
   return kind(e.body);
 }
 
+/**
+ * Whether two of these resources (those that load a URL) can ask for the same URL at once, and so share a request:
+ * not when each URL starts with a literal that fixes its origin and path start (`https://…`, `/…`) and no two of those
+ * literals can begin the same string (neither is the other's prefix). Anything else (a computed start, an API prefix,
+ * a POST's body in its identity) may.
+ */
+export function mayShare(rs, fns) {
+  if (rs.length < 2) return false;
+  const starts = rs.map((r) => {
+    if (r.u == null || r.body != null) return null;
+    let e;
+    try { e = acorn.parseExpressionAt(fns[r.u], 0, { ecmaVersion: 'latest' }); } catch { return null; }
+    if (e.type != 'ArrowFunctionExpression' || e.body.type == 'BlockStatement') return null;
+    const start = (n) => (n.type == 'Literal' && typeof n.value == 'string' ? n.value : n.type == 'TemplateLiteral' ? n.quasis[0].value.cooked ?? ''
+      : n.type == 'BinaryExpression' && n.operator == '+' ? start(n.left) : null);
+    const q = start(e.body);
+    return q != null && /^(https?:\/\/[^/]+\/|\/(?!\/))/i.test(q) ? q : null;
+  });
+  if (starts.includes(null)) return true;
+  return starts.some((a, i) => starts.some((b, j) => i < j && (a.startsWith(b) || b.startsWith(a))));
+}
+
 /** the binding kinds that are one updater each in a row */
 const VALUE = new Set(['text', 'attr', 'class', 'show', 'prop', 'style']);
 
@@ -109,7 +131,7 @@ const VALUE = new Set(['text', 'attr', 'class', 'show', 'prop', 'style']);
 export const FLAG_NAMES = ['syn', 'tslot', 'pp', 'refresh', 'when', 'call', 'select', 'then', 'list', 'order', 'pager', 'emb', 'so', 'each', 'ver', 'typing', 'share',
   'keys', 'debounce', 'layers', 'dialog', 'body', 'cache', 'total', 'fields', 'url', 'now', 'd', 'loc', 'locale', 'svg', 'pgmodel', 'pgfree', 'pgkey', 'pgappend',
   'uw', 'ul', 'swap', 'dev', 'nav', 'ff', 'early', 'twin', 'acall', 'confirm', 'aretry', 'ablock', 'alatest', 'wtpatch', 'wtpost', 'wtdel', 'wtrs', 'wtnest',
-  'mcheck', 'mselect', 'mnum', 'env', 'tokens', 'apis', 'retry'];
+  'mcheck', 'mselect', 'mnum', 'rows', 'lz', 'er', 'kmod', 'klet', 'conds', 'env', 'tokens', 'apis', 'retry'];
 const FORMATTERS = new Set(['date', 'number', 'relative', 'bytes']);
 const RUNTIME_OK = new Set(['mount', 'parsed', 'rendered', '$hq', '$hv', '$k', '$origins', '$apis', '$tokens', '$lang', '$dates', ...FORMATTERS]);
 
@@ -239,7 +261,7 @@ export function generatePage(p, lz, paths) {
           if (b.q != null) no('action with key filter');
           return `[${R('action')}, ${J(b.n)}, { ${o.join(', ')} }]`;
         }
-        if (b.q != null) use.add('keys');
+        if (b.q != null) { use.add('keys'); if (b.m) use.add('kmod'); if (/^[a-z]$/.test(b.q)) use.add('klet'); }
         if (b.ms) use.add('debounce');
         const extra = b.q != null || b.ms ? `, ${J(b.q ?? null)}, ${b.m ?? 0}${b.ms ? ', ' + b.ms : ''}` : '';
         return `[${R('on')}, ${W}, ${J(b.n)}, ${F(b.f)}${extra}]`;
@@ -548,8 +570,12 @@ export function generatePage(p, lz, paths) {
     pp: ts.some((t) => t.item?.[0] == '$' && t.item[1] == 'p'), refresh: has('refresh'), when: has('when'), call: has('call'), select: has('select'), then: has('then'), list: rs.some((r) => r.key || r.ls),
     order: has('order'), pager: has('paginate'), emb: has('data'), so: has('so'), each: has('each'),
     ver: !!versioned && rs.some((r) => !r.call && !r.each), typing: typed || soft || (rs.length > 0 && [...use].some((u) => /^m:(?!checkbox|radio|select|number|range)/.test(u))) || rs.some((r) => [r.u, r.when, r.call?.args, r.each?.list].some((f) => f != null && [...typedState].some((p) => new RegExp(p.replace(/\$/g, '\\$') + '(?![\\w$])').test(fns[f])))),
-    share: rs.filter((r) => !r.call && !r.each).length > 1,
-    keys: use.has('keys'), debounce: use.has('debounce'), layers: use.has('layers'), dialog: use.has('dialog'), body: has('body'), cache: cached, total: has('total'), fields: fielded,
+    share: mayShare(rs.filter((r) => !r.call && !r.each), p.fns),
+    // (simple rows: a template of value bindings and handlers only; lazy modules; requests the early script may send)
+    // (a reach entry with checks left to the run time, or simple rows, whose list picks rows by an entry's checks)
+    conds: ts.some((t) => t.sm) || (ir.ps?.r ?? []).some((es) => (es || []).some((e) => typeof e != 'number')),
+    rows: ts.some((t) => t.sm), lz: !!ir.lm?.length, er: rs.some((r) => r.er && r.u != null),
+    keys: use.has('keys'), kmod: use.has('kmod'), klet: use.has('klet'), debounce: use.has('debounce'), layers: use.has('layers'), dialog: use.has('dialog'), body: has('body'), cache: cached, total: has('total'), fields: fielded,
     url: !!(hist || rs.some((r) => r.paginate?.model) || fns.some((f) => /\$url\b/.test(f))),
     now: fns.some((f) => /\$now\b|\brelative\(/.test(f)), d: fns.some((f) => /\$d\(/.test(f)),
     // (both: the page sets `$locale` (rt-app's locale source), or reads it)

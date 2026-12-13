@@ -35,6 +35,7 @@ export const tok = {};
 
 // a response the page's early-requests script started (lean/vite.ts `earlyScript`), taken once by the same request
 const terminal = (req) => {
+  if (globalThis.__snNo_er) return fetch(req);
   const E = handed().er, e = E instanceof Map && E.get(req.url);
   if (!e) return fetch(req);
   E.delete(req.url);

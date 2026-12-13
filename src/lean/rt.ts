@@ -103,7 +103,7 @@ export function dispose(n) {
 /** runs `fn` now and again whenever a path of `d` it depends on is marked (its checks read `S`) */
 export function effect(fn, d, S) {
   // a simple row's binding: one of its row's updaters, which its list runs (no effect of its own)
-  if (ROW) { ROW.push(fn); fn(); return; }
+  if (!globalThis.__snNo_rows && ROW) { ROW.push(fn); fn(); return; }
   const e = node(fn, d, S);
   run(e);
   return e;
@@ -165,7 +165,8 @@ const top = (w) => {
 /** a write of path node `w`, its `{name}` segments as the writer's scope `S` has them: what it reaches runs at the flush */
 export function mark(w, S) {
   if (w == null || w < 0 || !PS) return;
-  DIRTY.push([w, slots(w).map((n) => (S ? '' + S[n] : '{' + n + '}'))]);
+  // (a build whose tables leave no check to the run time, `__snNo_conds`: the node alone)
+  DIRTY.push([w, globalThis.__snNo_conds ? 0 : slots(w).map((n) => (S ? '' + S[n] : '{' + n + '}'))]);
   want();
 }
 /** each path of a write list */
@@ -177,17 +178,20 @@ function spread() {
   const ds = DIRTY;
   DIRTY = [];
   for (const [w, v] of ds) {
-    for (const e of entries(w)) {
-      if (!passes(e, v)) continue;
-      const s = SUBS[e.d];
+    // (`__snNo_conds`: every reach entry of the build's pages is a node reached without checks, and no list has simple
+    // rows: the entries as the table has them, their numbers)
+    const es = globalThis.__snNo_conds ? PS.r[w] || [] : entries(w);
+    for (const e of es) {
+      if (!globalThis.__snNo_conds && !passes(e, v)) continue;
+      const d = globalThis.__snNo_conds ? e : e.d, s = SUBS[d];
       if (!s) continue;
-      const ins = PS.k?.[w] == '**' ? depth(w) - 1 <= depth(e.d) : depth(w) > depth(e.d);
-      for (const f of s) if (f.L ? f.L(e, v) : !e.conds.length || level(e, v, f.S, isMarked)) { if (ins) f.in = 1; schedule(f); }
+      const ins = PS.k?.[w] == '**' ? depth(w) - 1 <= depth(d) : depth(w) > depth(d);
+      for (const f of s) if (globalThis.__snNo_conds || (f.L ? f.L(e, v) : !e.conds.length || level(e, v, f.S, isMarked))) { if (ins) f.in = 1; schedule(f); }
     }
     // (what the runtime itself follows of a fixed path, `$meta.<name>`, that no binding of the page reads: the table
     // has no entry of it for itself)
     const o = SUBS[w];
-    if (o && !entries(w).some((e) => e.d === w)) for (const f of o) schedule(f);
+    if (o && !es.some((e) => (globalThis.__snNo_conds ? e : e.d) === w)) for (const f of o) schedule(f);
     const t = TOPS[top(w)];
     if (t) for (const f of t) schedule(f);
   }
@@ -534,15 +538,18 @@ export function model(el, S, d, w, kind, get0, set0, key, ms) {
   if (el.form) hand(el.form, 'reset', (e) => (sys.setTimeout(() => e.defaultPrevented || (C && el.type == 'radio' && !el.checked) || write(), 0, 'task'), 0));
   // a keystroke in a text field: the resources it changes load once the typing pauses (sinter's `changed(soft)`)
   // (a field's `change` too: a value set without `input`, as a number field's spinner may)
-  if ((globalThis.__snNo_debounce || !ms) && type == 'input') ev('change', write);
-  if (globalThis.__snNo_debounce || !ms) return void ev(type, () => { write(); if (!globalThis.__snNo_typing && kind == 'text' && !el.localName.includes('-')) { SOFT = true; queueMicrotask(() => { SOFT = false; }); } });
-  // `data-sn-model-debounce`: it writes once the field pauses, with the value it has then (not typing: the pause is
-  // over); a text field's `change` (Enter, leaving it) ends the pause
-  let t;
-  const later = (wait) => { const u = cause(); sys.clearTimeout(t); t = sys.setTimeout(() => el.isConnected && as(u, write), wait, 'debounce'); };
-  onEnd(() => sys.clearTimeout(t));
-  ev('change', () => { if (type != 'input') return later(ms); sys.clearTimeout(t); write(); });
-  if (type == 'input') ev('input', () => later(ms));
+  if (globalThis.__snNo_debounce || !ms) {
+    if (type == 'input') ev('change', write);
+    ev(type, () => { write(); if (!globalThis.__snNo_typing && kind == 'text' && !el.localName.includes('-')) { SOFT = true; queueMicrotask(() => { SOFT = false; }); } });
+  } else {
+    // `data-sn-model-debounce`: it writes once the field pauses, with the value it has then (not typing: the pause is
+    // over); a text field's `change` (Enter, leaving it) ends the pause
+    let t;
+    const later = (wait) => { const u = cause(); sys.clearTimeout(t); t = sys.setTimeout(() => el.isConnected && as(u, write), wait, 'debounce'); };
+    onEnd(() => sys.clearTimeout(t));
+    ev('change', () => { if (type != 'input') return later(ms); sys.clearTimeout(t); write(); });
+    if (type == 'input') ev('input', () => later(ms));
+  }
 }
 
 /** a handler: `f(event)`; `q`/`m` a key filter (sinter's keys.ts), `ms` a debounce */
@@ -553,7 +560,7 @@ export function on(el, S, w, type, f0, q, m = 0, ms) {
   const hs0 = SH.get(f0) ?? (SH.set(f0, new Map()), SH.get(f0)), k = q == null && !ms ? '' : q + '\0' + m + '\0' + ms;
   let h = hs0.get(k);
   if (!h) hs0.set(k, (h = (e, el, S) => {
-    if (!globalThis.__snNo_keys && q != null && !keyMatch(q, m, el, e, MAC ??= isMac())) return 0;
+    if (!globalThis.__snNo_keys && q != null && !keyMatch(q, m, el, e, globalThis.__snNo_kmod ? false : (MAC ??= isMac()))) return 0;
     // (one that throws is reported, as sinter's: the event goes on; what it wrote before is marked)
     const f = () => { try { f0(hs(S, el, e)); } catch (err) { console.error(err); } marks(w, S); };
     // (a debounced handler runs in the context of the event that caused it, as sinter's does; it counts as handled)
@@ -739,13 +746,13 @@ function inOrder(rs) {
  */
 /** `sd`: a simple template's (value bindings and handlers only) dependencies, by its value bindings in order */
 export function list(at, S, d, items, x, k, item, index, ii, fl = 0, sd) {
-  const parent = owner, ts = TS, ri = fl & 1, dv = fl & 2, simple = !!sd, k0 = !!k;
+  const parent = owner, ts = TS, ri = fl & 1, dv = fl & 2, simple = !globalThis.__snNo_rows && !!sd, k0 = !!k;
   // a row's key: the template's key expression, its key fields, else the item itself (an object) or its index
   const key = typeof k == 'function' ? (it, i) => k(sub(S, { [item]: it, ...(index && { [index]: i }), ...(ii && { [ii]: i }) }))
     : k ? (it) => k.reduce((a, f, i) => (i ? a + '|' + it[f] : it[f]), 0)
       : (it) => (it && typeof it == 'object' ? it : typeof it + it);
   // (a definition's rows, a component's props: a new object of the same values keeps the row as it is)
-  const pp = item[0] == '$' && item[1] == 'p';
+  const pp = !globalThis.__snNo_pp && item[0] == '$' && item[1] == 'p';
   let rows = new Map(), order = [], due = [], pre = adoptable(at);
   effect(() => {
     const v = items(S), all = v == null ? [] : Array.isArray(v) ? v : [...v];
@@ -1500,7 +1507,7 @@ export const hideSignal = () => {
 export const callError = (e) => {
   if (e instanceof SinterError) return e;
   // a lazy script that did not load (`__snLd`): stale, the network, or what it threw (sinter's loadError), a promise
-  if (e?.url) return loadError(e, e.url);
+  if (!globalThis.__snNo_lz && e?.url) return loadError(e, e.url);
   const detail = (e instanceof Error ? e.message : typeof e == 'string' ? e : '') || null;
   return new SinterError(null, e, detail ?? String(e), detail);
 };
@@ -1827,8 +1834,9 @@ export function page(ps, items, path, arrays, fns, hist, lazy) {
     return u;
   };
   const $url = globalThis.__snNo_url ? {} : urlNow();
-  let now = globalThis.__snNo_now ? null : new Date(sys.now());
-  if (now) {
+  let now = null;
+  if (!globalThis.__snNo_now) {
+    now = new Date(sys.now());
     let h;
     const tick = () => { h = sys.setTimeout(() => { now = new Date(sys.now()); markAt('$now'); tick(); }, 60_000, 'clock'); };
     tick();
