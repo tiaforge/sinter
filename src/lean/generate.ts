@@ -132,7 +132,7 @@ const VALUE = new Set(['text', 'attr', 'class', 'show', 'prop', 'style']);
 export const FLAG_NAMES = ['syn', 'tslot', 'pp', 'refresh', 'when', 'call', 'select', 'then', 'list', 'order', 'pager', 'emb', 'so', 'each', 'ver', 'typing', 'share',
   'keys', 'debounce', 'layers', 'dialog', 'body', 'cache', 'total', 'fields', 'url', 'now', 'd', 'loc', 'locale', 'svg', 'pgmodel', 'pgfree', 'pgkey', 'pgappend',
   'uw', 'ul', 'swap', 'dev', 'nav', 'ff', 'early', 'twin', 'acall', 'confirm', 'aretry', 'ablock', 'alatest', 'wtpatch', 'wtpost', 'wtdel', 'wtrs', 'wtnest',
-  'mcheck', 'mselect', 'mnum', 'mp', 'f', 'si', 'ownhold', 'kfn', 'kfl', 'kid', 'tmark', 'vt', 'sse', 'fed', 'fx', 'lo', 'acache', 'rows', 'lz', 'er', 'kmod', 'klet', 'conds', 'ins', 'wired', 'env', 'tokens', 'apis', 'retry'];
+  'mcheck', 'mselect', 'mnum', 'mp', 'f', 'si', 'ownhold', 'kfn', 'kfl', 'kid', 'tmark', 'vt', 'sse', 'fed', 'fx', 'lo', 'acache', 'rows', 'lz', 'er', 'kmod', 'klet', 'conds', 'ins', 'wired', 'cm', 'env', 'tokens', 'apis', 'retry'];
 const FORMATTERS = new Set(['date', 'number', 'relative', 'bytes']);
 const RUNTIME_OK = new Set(['mount', 'parsed', 'rendered', '$hq', '$hv', '$k', '$origins', '$apis', '$tokens', '$lang', '$dates', ...FORMATTERS]);
 
@@ -711,6 +711,8 @@ export function generatePage(p, lz, paths) {
     keys: use.has('keys'), kmod: use.has('kmod'), klet: use.has('klet'), debounce: use.has('debounce'), layers: use.has('layers'), dialog: use.has('dialog'), body: has('body'), cache: cached, total: has('total'), fields: fielded,
     url: !!(hist || rs.some((r) => r.paginate?.model) || fns.some((f) => /\$url\b/.test(f))),
     now: fns.some((f) => /\$now\b|\brelative\(/.test(f)), d: fns.some((f) => /\$d\(/.test(f)),
+    // (a write through a callback: the compiler's `$.$m(row, …)`, ../compiler/expr.ts)
+    cm: fns.some((f) => /\$m\(/.test(f)),
     // (both: the page sets `$locale` (rt-app's locale source), or reads it)
     loc: loc || fns.some((f) => /\$locale\b/.test(f)), locale, svg: ir.templates.some((t) => t?.w),
     // pagination: by the URL (`model`), or not; numbered or keyset (append is keyset too)

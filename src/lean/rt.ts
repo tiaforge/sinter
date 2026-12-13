@@ -1041,7 +1041,7 @@ const shared = (id, signal, lo, quiet?) => {
     const ac = new AbortController();
     // (a POST resource's id: its URL, NUL, its body as JSON)
     const i = id.indexOf('\u0000');
-    sharing.set(k, (e = { n: 0, ac, p: http().send(i < 0 ? id : id.slice(0, i), { ...(i >= 0 && { method: 'POST', body: JSON.parse(id.slice(i + 1)) }), ...(lo && { priority: 'low' }), ...(!globalThis.__snNo_retry && quiet && { retry: false }), signal: ac.signal }).finally(() => sharing.get(k) == e && sharing.delete(k)) }));
+    sharing.set(k, (e = { n: 0, ac, p: layer.send(i < 0 ? id : id.slice(0, i), { ...(i >= 0 && { method: 'POST', body: JSON.parse(id.slice(i + 1)) }), ...(lo && { priority: 'low' }), ...(!globalThis.__snNo_retry && quiet && { retry: false }), signal: ac.signal }).finally(() => sharing.get(k) == e && sharing.delete(k)) }));
   }
   e.n++;
   signal.addEventListener('abort', () => { if (!--e.n) { e.ac.abort(); sharing.get(k) == e && sharing.delete(k); } });
@@ -1066,7 +1066,7 @@ export const keyOf = (d, x) => (d?.key ? d.key.map((k) => x?.[k]).join('\u0000')
  * Embedded data (`data`) is used at mount instead of a request
  */
 /** what a resource's request depends on: the paths its `src`, `when`, arguments and body read; its pager's page in the URL */
-export const deps = ($, o) => [...(o.deps ?? []), ...(!globalThis.__snNo_pgmodel && o.paginate?.model ? [named('$url.' + o.paginate.model) ?? named('$url')] : [])];
+export const deps = ($, o) => (globalThis.__snNo_pgmodel ? o.deps : [...(o.deps ?? []), ...(o.paginate?.model ? [named('$url.' + o.paginate.model) ?? named('$url')] : [])]);
 /** every resource's `$r` and `$meta` entries, before any of them runs (one's `when` may read another's state) */
 function declare($, all) {
   for (const d of all) {
@@ -1087,11 +1087,12 @@ export function resources($, ver, pager, fan) {
   declare($, DEFS_ALL);
   for (const d of DEFS_ALL) resource($, d, ver, pager, fan);
   // back from the bfcache, or online again: the data may have changed meanwhile (a stream's resources: its reconnect reloads them)
-  const again = () => { for (const d of DEFS_ALL) if (globalThis.__snNo_fed || !d.fed) loaders[d.name]?.load(); };
+  // (`all` 1: a stream's too)
+  const again = (all) => { for (const d of DEFS_ALL) if (globalThis.__snNo_fed || all === 1 || !d.fed) loaders[d.name]?.load(); };
   onEnd(sys.listen('pageshow', (e) => e?.persisted && again()));
   onEnd(sys.listen('online', again));
   // prerendered (Speculation Rules): loaded while nobody saw it, maybe minutes ago; shown, everything loads again
-  if (document.prerendering) { const on = () => { if (document.prerendering) return; document.removeEventListener('prerenderingchange', on); for (const d of DEFS_ALL) loaders[d.name]?.load(); }; listen(document, 'prerenderingchange', on); }
+  if (document.prerendering) { const on = () => { if (document.prerendering) return; document.removeEventListener('prerenderingchange', on); again(1); }; listen(document, 'prerenderingchange', on); }
 }
 
 /**
@@ -1130,7 +1131,6 @@ function resource($, o, versions, pager, fan) {
     order = !globalThis.__snNo_order && o.order, pg = !globalThis.__snNo_pager && o.paginate, data = globalThis.__snNo_emb ? null : o.data,
     so = !globalThis.__snNo_so && o.so, body = !globalThis.__snNo_body && o.body,
     lc = !globalThis.__snNo_cache && X.c;
-  if (globalThis.__snNo_ver) versions = null;
   defs[name] = o;
   const meta = $.$meta[name];
   let lag = null, off = false;
@@ -1173,7 +1173,7 @@ function resource($, o, versions, pager, fan) {
     meta.error = e;
     meta.loading = false;
     if (!globalThis.__snNo_si) for (const g of guards) g();
-    if (!known) unhandled(e, null, name);
+    if ((globalThis.__snNo_refresh && globalThis.__snNo_sse) || !known) unhandled(e, null, name);
   };
   let flying = 0;
   // `refresh` (clock): a load running settles and starts the clock again; with `when` falsy there is nothing to load
@@ -1197,8 +1197,9 @@ function resource($, o, versions, pager, fan) {
     const ac = (c = new AbortController());
     if (!globalThis.__snNo_pager && P) m ??= P.current();
     const req = !globalThis.__snNo_pager && P ? P.request(id, m) : id;
-    if (!quiet) meta.loading = true;
-    hold((async () => {
+    if ((globalThis.__snNo_refresh && globalThis.__snNo_sse) || !quiet) meta.loading = true;
+    // (nothing to settle after it: no clock, no pager, no layers)
+    hold((globalThis.__snNo_refresh && globalThis.__snNo_pager && globalThis.__snNo_layers) ? get().then((r) => r && done(r[0])) : (async () => {
       if (!globalThis.__snNo_refresh || !globalThis.__snNo_pager) flying++;
       // writes made while it runs (server events, settled optimistic changes) are replayed on its response (rt-layers.js)
       const mark = !globalThis.__snNo_layers && X.sl?.(name);
@@ -1213,9 +1214,9 @@ function resource($, o, versions, pager, fan) {
     async function get() {
       let v;
       try {
-        if (call) v = await call.run(args, { signal: ac.signal, request: (u, i) => http().send(u, { ...i, signal: ac.signal }), el: null });
+        if (call) v = await call.run(args, { signal: ac.signal, request: (u, i) => layer.send(u, { ...i, signal: ac.signal }), el: null });
         else if (body && !(globalThis.__snNo_share || quiet)) v = await shared(req, ac.signal, o.lo);
-        else if (body) v = await http().send(req.slice(0, req.indexOf('\u0000')), { method: 'POST', body: JSON.parse(req.slice(req.indexOf('\u0000') + 1)), signal: ac.signal });
+        else if (body) v = await layer.send(req.slice(0, req.indexOf('\u0000')), { method: 'POST', body: JSON.parse(req.slice(req.indexOf('\u0000') + 1)), signal: ac.signal });
         else if (ver) {
           // unchanged since the data shown (rt-versions.js): nothing stored, `then` runs with what that load stored
           const r = await ver.get(req, ac.signal, quiet);
@@ -1226,7 +1227,7 @@ function resource($, o, versions, pager, fan) {
           }
           v = r.v;
         }
-        else v = await (globalThis.__snNo_share ? http().send(req, { signal: ac.signal, ...(!globalThis.__snNo_lo && o.lo && { priority: 'low' }), ...(!globalThis.__snNo_retry && quiet && { retry: false }) }) : shared(req, ac.signal, o.lo, quiet));
+        else v = await (globalThis.__snNo_share ? layer.send(req, { signal: ac.signal, ...(!globalThis.__snNo_lo && o.lo && { priority: 'low' }), ...(!globalThis.__snNo_retry && quiet && { retry: false }) }) : shared(req, ac.signal, o.lo, quiet));
         if (ac.signal.aborted) return;
       } catch (e) {
         if (ac.signal.aborted) return;
@@ -1234,7 +1235,7 @@ function resource($, o, versions, pager, fan) {
         const a = !globalThis.__snNo_tokens && !call && e instanceof SinterError && e.status == 401 && apiFor(id);
         if (globalThis.__snNo_tokens || !(a?.t && tok.read?.(a.t) == null)) {
           // reported (`sn-error`, `onError`) once: a reload that fails while it is failing already reports nothing new
-          fail(call ? await callError(e) : toError(e), quiet && meta.error != null);
+          fail(call ? await callError(e) : toError(e), !(globalThis.__snNo_refresh && globalThis.__snNo_sse) && quiet && meta.error != null);
           return;
         }
         fill(null, null, m, null);
@@ -1255,7 +1256,7 @@ function resource($, o, versions, pager, fan) {
     if (call) { const a = (cargs = call.args($)); return JSON.stringify(a); }
     // (a src that cannot be resolved, a refused path value: nothing loads, warning 17 in a dev build)
     try { return body ? url($) + '\u0000' + JSON.stringify(body($) ?? null) : url($); } catch (e) {
-      tell(17, [name, e?.message ?? e], () => console.error(e));
+      globalThis.__snNo_dev ? console.error(e) : tell(17, [name, e?.message ?? e], () => console.error(e));
       return null;
     }
   };
@@ -1310,18 +1311,20 @@ function resource($, o, versions, pager, fan) {
       else load(id, call && cargs);
     })();
   }, deps($, o), $);
-  loaders[name] = {
-    /** the URL it loads from (without a page's parameters), null when it loads from none */
-    url: () => (last == null || call || body ? null : url($)),
+  const L = (loaders[name] = {
     /** `quiet`: in the background, `loading` unchanged; several in one task share one request (quiet only if every one was) */
     load(quiet) {
       if (!globalThis.__snNo_fx && o.fx) return Promise.resolve();
+      // (quiet: a clock's or a stream's reload; a page with neither asks for none)
+      if ((globalThis.__snNo_refresh && globalThis.__snNo_sse)) return (again ??= Promise.resolve().then(() => { again = null; last != null && load(last, call && cargs); }));
       if (!quiet) loud = true;
       return (again ??= Promise.resolve().then(() => { again = null; const q = !loud; loud = false; last != null && load(last, call && cargs, undefined, q); }));
     },
-    /** `page(name, target)`: a page number, or first, prev, next, last (rt-pager.js) */
-    page: (target) => !globalThis.__snNo_pager && P?.go(target),
-  };
+  });
+  // the URL it loads from (without a page's parameters), null when it loads from none: read by write-through (rt-act.ts, rt-nested.ts)
+  if (!(globalThis.__snNo_wtpost && globalThis.__snNo_wtdel && globalThis.__snNo_wtnest)) L.url = () => (last == null || call || body ? null : url($));
+  // `page(name, target)`: a page number, or first, prev, next, last (rt-pager.js)
+  if (!globalThis.__snNo_pager) L.page = (target) => P?.go(target);
 }
 
 // ---- changes to a resource's data: by handlers (`$f`), by server events, by responses (write-through)
@@ -1416,7 +1419,7 @@ export const F_merge = () => (names, obj, fields) => {
 export const F_upsert = () => (name, v, field, x) => (Array.isArray(name) ? X.upsert?.(name, v, field, x) : upsert(name, v));
 export const F_remove = () => (name, v) => (Array.isArray(name) ? byItem('remove', name, v) : remove(name, v));
 export const F_refresh = () => (...names) => { for (const n of names) loaders[n]?.load(); };
-export const F_page = () => (name, target) => loaders[name]?.page(target);
+export const F_page = () => (name, target) => loaders[name]?.page?.(target);
 // (the navigation chain where the page has a feature that decides on navigations, rt-app.js; else the page loads)
 export const F_navigate = (el) => function go(u, o) {
   // (the navigation script not run yet: once it has, rt.js `navs`)
@@ -1725,8 +1728,11 @@ export function boot(all, ts, run, kept) {
     const f = !globalThis.__snNo_ff && handed().ff, k = typeof f == 'function' && f();
     DEFS_ALL = all;
     TS = ts;
-    if (!globalThis.__snNo_swap) KEPT = keep?.length ? keep : null;
-    try { ROOT = scope(run, null); } finally { if (!globalThis.__snNo_swap) KEPT = null; }
+    if (globalThis.__snNo_swap) ROOT = scope(run, null);
+    else {
+      KEPT = keep?.length ? keep : null;
+      try { ROOT = scope(run, null); } finally { KEPT = null; }
+    }
     if (!globalThis.__snNo_ff && k) { k(); const sn = handed(), a = sn.link; if (a && !X.navP) { sn.link = null; a.click(); } }
     if (!globalThis.__snNo_dev && DEV) DEV.after();
     return 1; // (mounted: swap-run.js)
@@ -1875,14 +1881,14 @@ export function page(ps, items, path, arrays, fns, hist, lazy) {
     // ordered lists sort strings by locale
     for (const d of DEFS_ALL) if (d.order && Array.isArray(PAGE?.$r[d.name])) PAGE.$r[d.name] = sorted(PAGE.$r[d.name], d.order);
   };
-  PAGE = {
-    // (a resource's `then` has the handlers' `$f` too: `run`, the dialogs)
-    $r: {}, $meta: {}, $url, $f: fnsOf(null),
-    get $now() { return now; },
-    // a write through a callback (`$.$m(row, …)`): the row's item is marked, which the reach checks of its rows ask
-    $m: (el, v) => (globalThis.__snNo_conds || MARKED.add(el), v),
-    $d: globalThis.__snNo_d ? null : (id) => { try { return JSON.parse(R(id).textContent); } catch { return undefined; } },
-  };
+  // (the fields no expression of the page reads are left out: generate.ts' flags `url`, `f`, `now`, `cm`, `d`)
+  PAGE = globalThis.__snNo_now ? { $r: {}, $meta: {} } : { $r: {}, $meta: {}, get $now() { return now; } };
+  if (!globalThis.__snNo_url) PAGE.$url = $url;
+  // (a resource's `then` has the handlers' `$f` too: `run`, the dialogs)
+  if (!globalThis.__snNo_f) PAGE.$f = fnsOf(null);
+  // a write through a callback (`$.$m(row, …)`): the row's item is marked, which the reach checks of its rows ask
+  if (!globalThis.__snNo_cm) PAGE.$m = (el, v) => (globalThis.__snNo_conds || MARKED.add(el), v);
+  if (!globalThis.__snNo_d) PAGE.$d = (id) => { try { return JSON.parse(R(id).textContent); } catch { return undefined; } };
   // the app's locale source (sinter's `configure({ locale })`, `<html lang>`), for a page that reads `$locale`
   if (!globalThis.__snNo_locale) Object.defineProperty(PAGE, '$locale', {
     get: () => appConfig.locale?.get(),
