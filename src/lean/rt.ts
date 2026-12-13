@@ -243,9 +243,10 @@ export const R = (id) => index(id).get(id);
 /** the end comment of the anchor `<!--sn id-->`, where its rows and branches go (it knows its start: `$s`) */
 export const A = (id) => {
   const c = index(id).get(id);
-  let e = end(c);
+  // (a page nothing rendered into before this script, neither a first frame nor a page swapped from: its ranges are empty)
+  let e = globalThis.__snNo_ff && globalThis.__snNo_swap ? c.nextSibling : end(c);
   // (no end: a minifier stripped it; one goes after the start, with a dev warning)
-  if (!e) { globalThis.__snNo_dev || warn(31, c.data); c.after((e = new Comment('/sn'))); }
+  if (e?.data != '/sn') { globalThis.__snNo_dev || warn(31, c.data); c.after((e = new Comment('/sn'))); }
   e.$s = c;
   return e;
 };
@@ -283,7 +284,8 @@ export function P(f, path, anchor, fresh?) {
     if (!n) throw Error(`sinter direct: no node at ${path} in ${f.firstElementChild?.outerHTML?.slice(0, 120)}`);
   }
   if (!anchor) return n;
-  const e = end(n);
+  // (its end: the next node in a clone, where nothing is rendered yet)
+  const e = globalThis.__snNo_swap || fresh ? n.nextSibling : end(n);
   e.$s = n;
   return e;
 }
@@ -652,12 +654,11 @@ function dispatch(e) {
 
 // ---- structure
 
-/** a row's or a branch's nodes, `first` to `last` and what its nested anchors rendered after `last` */
+/** a row's or a branch's nodes, `first` to `last` (an anchor among them ends with its end comment, so what it rendered is between the two) */
 const range = (first, last) => {
   const out = [];
   if (!first) return out;
-  const stop = extent(last);
-  for (let n = first; n; n = n.nextSibling) { out.push(n); if (n === stop) break; }
+  for (let n = first; n; n = n.nextSibling) { out.push(n); if (n === last) break; }
   return out;
 };
 
@@ -850,7 +851,7 @@ export function list(at, S, d, items, x, k, item, index, ii, fl = 0, sd) {
       for (let j = rs.length - 1; j >= 0; j--) {
         const r = rs[j];
         if (r.f) { ref.before(r.f); r.f = null; }
-        else if (r.first && !stay.has(r) && extent(r.last).nextSibling !== ref) ref.before(...range(r.first, r.last));
+        else if (r.first && !stay.has(r) && r.last.nextSibling !== ref) ref.before(...range(r.first, r.last));
         ref = r.first ?? ref;
       }
     }
