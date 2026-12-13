@@ -983,6 +983,35 @@ pages. e2e 140/140.
 - 4 KB of parser-blocking script in the head on every such page. It is cached across pages, but it is paid on the
   first visit.
 
+## 8s. Every page against main, with the first frame (2026-12-13)
+
+HEAD (1edb3cf) against main as shipped and main with the two levers (`main-caley-levers.patch`), fresh builds, 9 runs,
+HTTP/2, 4× CPU, 150 ms, 1.6 Mbps, cold. FCP / 98% text, ms (in brackets: text in the first painted frame).
+
+| Caley | main | main + levers | branch |
+| --- | --- | --- | --- |
+| mail | 1,604 / 2,347 | 972 / 2,411 | 952 / 1,777 |
+| calendar | 1,376 / 1,552 | 876 / 1,492 | 908 / 1,266 |
+| contacts | 1,160 / 1,154 | 840 / 838 | 708 / 697 (first frame) |
+| tasks | 1,376 / 1,373 | 780 / 1,347 | 868 / 1,164 |
+| settings | 1,316 / 1,308 | 920 / 1,330 | 792 / 782 (first frame) |
+| search | 1,328 / 1,325 | 904 / 894 | 776 / 1,026 (first frame, 64%) |
+
+| RealWorld | main | branch |
+| --- | --- | --- |
+| home | 832 / 991 | 828 / 972 |
+| login | 776 / 772 (100%) | 680 / 840 (first frame, 90%) |
+| register | 748 / 744 (100%) | 684 / 811 (first frame, 90%) |
+| article | 796 / 1,110 | 676 / 1,105 |
+| profile/ada | 772 / 960 | 664 / 909 |
+
+The branch's text comes first on every Caley page but search, against both mains (mail 634 ms ahead of main with
+levers, calendar 226, tasks 183, settings 548, contacts 141); search trails main with levers by 132 ms: the rest of
+its text is `<alloy-range>`'s, a component the first frame does not draw. RealWorld: first paint sooner on four pages
+(64–120 ms), text level on home and article, sooner on profile (51 ms), later on login and register (68 ms): the
+first frame draws 90% of their text, the rest (the signed-out nav links, under the user resource's branch) waits for
+the runtime, where main's early renderer drew all of it.
+
 ## 9. How this was measured
 
 - Builds: `examples/realworld` as shipped; the same with `bench/direct`'s plugin (`WITH_DIRECT=1` copies);
