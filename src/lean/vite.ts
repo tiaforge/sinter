@@ -203,6 +203,8 @@ export default function lean(options = {}) {
           shared = path.join(dir, rtChunk.fileName);
           for (const k of ['tokens', 'apis', 'retry']) if (!APP[k]) sharedDefine['globalThis.__snNo_' + k] = 'true';
           for (const k of all[0] ?? []) if (all.every((f) => f.includes(k))) sharedDefine['globalThis.__snNo_' + k] = 'true';
+          // (a 401 clears the page-load cache: off only where no page of the build caches)
+          if (all.length && all.every((f) => f.includes('cache'))) sharedDefine['globalThis.__snNo_acache'] = 'true';
         }
         // (the rest false: on, and not read at run time)
         flags(sharedDefine);
@@ -272,6 +274,7 @@ export default function lean(options = {}) {
           define['globalThis.__snNo_env'] = 'true';
           for (const k of ['tokens', 'apis', 'retry']) if (!APP[k]) define['globalThis.__snNo_' + k] = 'true';
           for (const k of ofPage(FLAGS, f) ?? []) define['globalThis.__snNo_' + k] = 'true';
+          if ([...FLAGS.values()].every((k) => k.includes('cache'))) define['globalThis.__snNo_acache'] = 'true';
           flags(define);
           const lz = await lazy.forPage(entry, define);
           // (with a first frame that loads the page's dictionary file: that file, not a copy in the page's script)

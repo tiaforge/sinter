@@ -25,7 +25,7 @@ function schedule(e) {
 const want = () => {
   if (queued) return;
   // (a server event's changes: with the next frame, so a burst renders once; a flush before it takes them along)
-  if (streaming && !sys.hidden() && (framed || sys.frame(() => { framed = false; if (!queued && (DIRTY.length || queue.size)) { queued = true; flush(); } }))) return void (framed = true);
+  if (!globalThis.__snNo_sse && streaming && !sys.hidden() && (framed || sys.frame(() => { framed = false; if (!queued && (DIRTY.length || queue.size)) { queued = true; flush(); } }))) return void (framed = true);
   queued = true;
   queueMicrotask(flush);
 };
@@ -50,9 +50,9 @@ function flush() {
     for (const e of list) !globalThis.__snNo_dialog && e.dl && (closing.has(e.dl) || !isOpen(e.dl)) ? held.add(e) : run(e);
     if (dv) DEV.after();
   }
-  MARKED.clear();
+  if (!globalThis.__snNo_conds) MARKED.clear();
   queued = false;
-  for (const f of AFTER) f();
+  if (!globalThis.__snNo_si) for (const f of AFTER) f();
   // what the swap waits on (a view transition's morph, swap-run.ts): after each flush
   if (!globalThis.__snNo_swap) for (const f of AF.slice()) f();
 }
@@ -505,7 +505,7 @@ export function model(el, S, d, w, kind, get0, set0, key, ms) {
   const get = () => get0(S), set = (v) => { set0(S, v); marks(w, S); };
   const C = !globalThis.__snNo_mcheck, L = !globalThis.__snNo_mselect, check = C && (el.type == 'checkbox' || el.type == 'radio'),
     num = !globalThis.__snNo_mnum && (el.type == 'number' || el.type == 'range');
-  if (key) {
+  if (!globalThis.__snNo_mp && key) {
     const v = load(key);
     if (v !== undefined) set(v);
     effect(() => save(key, get()), w, S);
@@ -787,7 +787,7 @@ export function list(at, S, d, items, x, k, item, index, ii, fl = 0, sd) {
         let again = dv || INSIDE;
         if (o[item] !== it && !(pp && !INSIDE && sameProps(o[item], it))) { put(o, item, it); again = 1; }
         if (moved) { if (index) o[index] = i; if (ii) o[ii] = i; if (ri) again = 1; }
-        if (again) r.fx ? r.fx.forEach(call) : rerun(r.s, INSIDE);
+        if (again) !globalThis.__snNo_rows && r.fx ? r.fx.forEach(call) : rerun(r.s, INSIDE);
       } else {
         const o = Object.create(S);
         put(o, item, it);
@@ -816,7 +816,7 @@ export function list(at, S, d, items, x, k, item, index, ii, fl = 0, sd) {
     // every row goes, and the list is all its parent holds: at once (the focus in one goes to the parent)
     if (!next.size && rows.size && (globalThis.__snNo_env || !KEEP) && at.$s && box.firstChild === at.$s && box.lastChild === at) {
       const had = f !== box && box.contains(f);
-      for (const r of rows.values()) r.s ? dispose(r.s) : (r.fx = null);
+      for (const r of rows.values()) globalThis.__snNo_rows || r.s ? dispose(r.s) : (r.fx = null);
       box.replaceChildren(at.$s, at);
       rows = next;
       order = [];
@@ -830,7 +830,7 @@ export function list(at, S, d, items, x, k, item, index, ii, fl = 0, sd) {
       const ns = range(r.first, r.last);
       if (lost < 0 && ns.some((x) => x.contains(f))) (lost = r.o - g), (fat = focusables(ns).indexOf(f));
       g++;
-      r.s ? dispose(r.s) : (r.fx = null);
+      globalThis.__snNo_rows || r.s ? dispose(r.s) : (r.fx = null);
       drop(ns);
     }
     // in order, from the end: a row already in place is not moved (a moved element loses focus)
@@ -881,7 +881,7 @@ export function list(at, S, d, items, x, k, item, index, ii, fl = 0, sd) {
       return true;
     };
   }
-  onEnd(() => { for (const r of rows.values()) { r.s ? dispose(r.s) : (r.fx = null); drop(range(r.first, r.last)); } });
+  onEnd(() => { for (const r of rows.values()) { globalThis.__snNo_rows || r.s ? dispose(r.s) : (r.fx = null); drop(range(r.first, r.last)); } });
 }
 const call = (f) => f();
 /** a simple template's value bindings (its rows' updaters): by dependency node, their places; all their nodes */
@@ -1050,14 +1050,17 @@ export const keyOf = (d, x) => (d?.key ? d.key.map((k) => x?.[k]).join('\u0000')
  * Embedded data (`data`) is used at mount instead of a request
  */
 /** what a resource's request depends on: the paths its `src`, `when`, arguments and body read; its pager's page in the URL */
-export const deps = ($, o) => [...(o.deps ?? []), ...(o.paginate?.model ? [PS.x['$url.' + o.paginate.model] ?? PS.x.$url] : [])];
+export const deps = ($, o) => [...(o.deps ?? []), ...(!globalThis.__snNo_pgmodel && o.paginate?.model ? [PS.x['$url.' + o.paginate.model] ?? PS.x.$url] : [])];
 /** every resource's `$r` and `$meta` entries, before any of them runs (one's `when` may read another's state) */
 function declare($, all) {
   for (const d of all) {
-    const m = {}, o = { loading: false, error: null, loadedAt: null, ...(d.total || d.paginate ? { total: null } : {}), ...(d.paginate ? { page: 1, pages: null, from: null, to: null, hasNext: false, hasPrev: false } : {}), ...(d.fed ? { live: null } : {}) };
+    const m = {}, o = { loading: false, error: null, loadedAt: null };
+    if ((!globalThis.__snNo_total || !globalThis.__snNo_pager) && (d.total || d.paginate)) o.total = null;
+    if (!globalThis.__snNo_pager && d.paginate) Object.assign(o, { page: 1, pages: null, from: null, to: null, hasNext: false, hasPrev: false });
+    if (!globalThis.__snNo_fed && d.fed) o.live = null;
     for (const k in o) cell(m, k, '$meta.' + d.name, o[k]);
     $.$meta[d.name] = m;
-    cell($.$r, d.name, '$r.' + d.name, d.list ? [] : null);
+    cell($.$r, d.name, '$r.' + d.name, !globalThis.__snNo_list && d.list ? [] : null);
   }
 }
 /** a field whose write (of another value) marks the fixed path `p` */
@@ -1068,7 +1071,7 @@ export function resources($, ver, pager, fan) {
   declare($, DEFS_ALL);
   for (const d of DEFS_ALL) resource($, d, ver, pager, fan);
   // back from the bfcache, or online again: the data may have changed meanwhile (a stream's resources: its reconnect reloads them)
-  const again = () => { for (const d of DEFS_ALL) if (!d.fed) loaders[d.name]?.load(); };
+  const again = () => { for (const d of DEFS_ALL) if (globalThis.__snNo_fed || !d.fed) loaders[d.name]?.load(); };
   onEnd(sys.listen('pageshow', (e) => e?.persisted && again()));
   onEnd(sys.listen('online', again));
   // prerendered (Speculation Rules): loaded while nobody saw it, maybe minutes ago; shown, everything loads again
@@ -1136,7 +1139,7 @@ function resource($, o, versions, pager, fan) {
   };
   /** a response stored (`req` its URL, for the page-load cache); what `then` gets */
   const store = (b, m, req) => {
-    const v = pick(b, select), t = total ? pick(b, total) : null, more = pg?.more;
+    const v = pick(b, select), t = total ? pick(b, total) : null, more = pg ? pg.more : null;
     fill(v, t == null ? null : +t, m, more ? !!pick(b, more) : null);
     meta.error = null;
     if (lc) lc.loaded(o, req, !globalThis.__snNo_pager && P?.appends(m));
@@ -1145,19 +1148,19 @@ function resource($, o, versions, pager, fan) {
   /** loaded: `then` runs with what the load stored */
   const done = (v) => {
     // (a constant, `fx`: read at build time, never loaded, `loadedAt` stays null)
-    if (!o.fx) meta.loadedAt = new Date(sys.now());
+    if (globalThis.__snNo_fx || !o.fx) meta.loadedAt = new Date(sys.now());
     meta.loading = false;
     if (then) { then(sub($, { $result: v })); marks(o.w, $); }
   };
   const fail = (e, known) => {
     meta.error = e;
     meta.loading = false;
-    for (const g of guards) g();
+    if (!globalThis.__snNo_si) for (const g of guards) g();
     if (!known) unhandled(e, null, name);
   };
   let flying = 0;
   // `refresh` (clock): a load running settles and starts the clock again; with `when` falsy there is nothing to load
-  const settled = clock(o, () => !flying && last != null && load(last, call && cargs, undefined, true));
+  const settled = globalThis.__snNo_refresh ? null : clock(o, () => !flying && last != null && load(last, call && cargs, undefined, true));
   let first = true, again = null, loud = false, cargs;
   /** loads `id` (a URL, a call's arguments as JSON); `m`: the pager's move, its current one by default */
   const load = (id, args, m, quiet) => {
@@ -1168,7 +1171,7 @@ function resource($, o, versions, pager, fan) {
     if (!globalThis.__snNo_tokens && !call && !body && tok.out?.(id)) {
       if (!globalThis.__snNo_pager && P) m ??= P.current();
       fill(null, null, m, null);
-      for (const g of guards) g();
+      if (!globalThis.__snNo_si) for (const g of guards) g();
       done(null);
       settled?.(meta.error == null);
       P?.settled(meta.error == null);
@@ -1179,12 +1182,12 @@ function resource($, o, versions, pager, fan) {
     const req = !globalThis.__snNo_pager && P ? P.request(id, m) : id;
     if (!quiet) meta.loading = true;
     hold((async () => {
-      flying++;
+      if (!globalThis.__snNo_refresh || !globalThis.__snNo_pager) flying++;
       // writes made while it runs (server events, settled optimistic changes) are replayed on its response (rt-layers.js)
       const mark = !globalThis.__snNo_layers && X.sl?.(name);
       let r;
       try { r = await get(); } finally {
-        flying--;
+        if (!globalThis.__snNo_refresh || !globalThis.__snNo_pager) flying--;
         if (!globalThis.__snNo_layers) X.el?.(name, mark, !!r);
         if (!ac.signal.aborted) { settled?.(meta.error == null); P?.settled(meta.error == null); }
       }
@@ -1206,7 +1209,7 @@ function resource($, o, versions, pager, fan) {
           }
           v = r.v;
         }
-        else v = await (globalThis.__snNo_share ? http().send(req, { signal: ac.signal, ...(o.lo && { priority: 'low' }), ...(!globalThis.__snNo_retry && quiet && { retry: false }) }) : shared(req, ac.signal, o.lo, quiet));
+        else v = await (globalThis.__snNo_share ? http().send(req, { signal: ac.signal, ...(!globalThis.__snNo_lo && o.lo && { priority: 'low' }), ...(!globalThis.__snNo_retry && quiet && { retry: false }) }) : shared(req, ac.signal, o.lo, quiet));
         if (ac.signal.aborted) return;
       } catch (e) {
         if (ac.signal.aborted) return;
@@ -1218,7 +1221,7 @@ function resource($, o, versions, pager, fan) {
           return;
         }
         fill(null, null, m, null);
-        for (const g of guards) g();
+        if (!globalThis.__snNo_si) for (const g of guards) g();
         return [null];
       }
       const out = store(v, m, req);
@@ -1281,7 +1284,7 @@ function resource($, o, versions, pager, fan) {
         if (hit) fill(hit.items, hit.total, m, null);
       }
       // (a constant loads nothing: its value is the one embedded)
-      if (o.fx) return;
+      if (!globalThis.__snNo_fx && o.fx) return;
       if (!globalThis.__snNo_pager) P?.reset(first ? 0 : 2);
       first = false;
       // typing: once it pauses (sinter's `changed(soft)`); anything else loads now
@@ -1295,7 +1298,7 @@ function resource($, o, versions, pager, fan) {
     url: () => (last == null || call || body ? null : url($)),
     /** `quiet`: in the background, `loading` unchanged; several in one task share one request (quiet only if every one was) */
     load(quiet) {
-      if (o.fx) return Promise.resolve();
+      if (!globalThis.__snNo_fx && o.fx) return Promise.resolve();
       if (!quiet) loud = true;
       return (again ??= Promise.resolve().then(() => { again = null; const q = !loud; loud = false; last != null && load(last, call && cargs, undefined, q); }));
     },
@@ -1425,10 +1428,10 @@ export const F_run = () => (id) => {
   try { t.localName != 'form' ? t.click() : t.requestSubmit(); } finally { SYNTH = false; }
 };
 let FNS = {};
-const fnsOf = (el) => { const o = {}; for (const k in FNS) o[k] = FNS[k](el); return o; };
+const fnsOf = (el) => { const o = {}; if (!globalThis.__snNo_f) for (const k in FNS) o[k] = FNS[k](el); return o; };
 
 /** a handler's scope: the event, the element, its `$f`, and what else the handler reads (`$error`) */
-export const hs = (S, el, e, extra) => Object.assign(Object.create(S), { $event: e, $el: el, $f: fnsOf(el) }, extra);
+export const hs = (S, el, e, extra) => Object.assign(Object.create(S), globalThis.__snNo_f ? { $event: e, $el: el } : { $event: e, $el: el, $f: fnsOf(el) }, extra);
 
 // ---- server events
 
@@ -1844,7 +1847,7 @@ export function page(ps, items, path, arrays, fns, hist, lazy) {
   }
   // `$locale` written (by the page, or the app's locale source): what the formatters wrote follows, and the ordered
   // resources sort again
-  const L = appConfig.locale;
+  const L = globalThis.__snNo_loc ? null : appConfig.locale;
   if (!globalThis.__snNo_loc && L && !L.$sn) {
     const { set } = L;
     Object.assign(L, { $sn: 1, set: (v) => { set(v); relocale(); } });
@@ -1859,7 +1862,7 @@ export function page(ps, items, path, arrays, fns, hist, lazy) {
     $r: {}, $meta: {}, $url, $f: fnsOf(null),
     get $now() { return now; },
     // a write through a callback (`$.$m(row, …)`): the row's item is marked, which the reach checks of its rows ask
-    $m: (el, v) => (MARKED.add(el), v),
+    $m: (el, v) => (globalThis.__snNo_conds || MARKED.add(el), v),
     $d: globalThis.__snNo_d ? null : (id) => { try { return JSON.parse(R(id).textContent); } catch { return undefined; } },
   };
   // the app's locale source (sinter's `configure({ locale })`, `<html lang>`), for a page that reads `$locale`

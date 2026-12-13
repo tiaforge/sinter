@@ -131,7 +131,7 @@ const VALUE = new Set(['text', 'attr', 'class', 'show', 'prop', 'style']);
 export const FLAG_NAMES = ['syn', 'tslot', 'pp', 'refresh', 'when', 'call', 'select', 'then', 'list', 'order', 'pager', 'emb', 'so', 'each', 'ver', 'typing', 'share',
   'keys', 'debounce', 'layers', 'dialog', 'body', 'cache', 'total', 'fields', 'url', 'now', 'd', 'loc', 'locale', 'svg', 'pgmodel', 'pgfree', 'pgkey', 'pgappend',
   'uw', 'ul', 'swap', 'dev', 'nav', 'ff', 'early', 'twin', 'acall', 'confirm', 'aretry', 'ablock', 'alatest', 'wtpatch', 'wtpost', 'wtdel', 'wtrs', 'wtnest',
-  'mcheck', 'mselect', 'mnum', 'rows', 'lz', 'er', 'kmod', 'klet', 'conds', 'env', 'tokens', 'apis', 'retry'];
+  'mcheck', 'mselect', 'mnum', 'mp', 'f', 'si', 'sse', 'fed', 'fx', 'lo', 'acache', 'rows', 'lz', 'er', 'kmod', 'klet', 'conds', 'env', 'tokens', 'apis', 'retry'];
 const FORMATTERS = new Set(['date', 'number', 'relative', 'bytes']);
 const RUNTIME_OK = new Set(['mount', 'parsed', 'rendered', '$hq', '$hv', '$k', '$origins', '$apis', '$tokens', '$lang', '$dates', ...FORMATTERS]);
 
@@ -226,6 +226,7 @@ export function generatePage(p, lz, paths) {
         // a text field's keystrokes: the state they write (`$s1.q`), for the resources that wait for a pause
         if (b.n == 'text') for (const m of fns[b.a].matchAll(/\$\.(\$s\d+\.[\w$]+)\s*=/g)) typedState.add(m[1]);
         if (b.ms) use.add('debounce');
+        if (b.p) use.add('mp');
         return `[${R('model')}, ${D}, ${W}, ${J(b.n)}, ${F(b.f)}, ${F(b.a)}${b.p || b.ms ? ', ' + J(b.p ?? 0) : ''}${b.ms ? ', ' + b.ms : ''}]`;
       case 'on': {
         if (b.x != null) {
@@ -563,18 +564,23 @@ export function generatePage(p, lz, paths) {
   // the runtime's optional paths no part of this page uses: true in its classic script (`globalThis.__snNo_<flag>`)
   // (what a model writes reaches the nodes `ps.r` gives for it: those of a resource's `deps`, the resource follows it)
   const rdeps = new Set(rs.flatMap((r) => r.deps ?? [])), soft = rdeps.size > 0 && [...ir.roots, ...ir.templates.flatMap((t) => t.nodes)].some((nd) => nd.b.some((b) =>
-    b.k == 'model' && !/^(checkbox|radio|select|select-multiple|number|range)$/.test(b.n) && (b.w ?? []).some((w) => (ir.ps?.r?.[w] || []).some((e) => rdeps.has(Array.isArray(e) ? e[0] : e)))));
+    b.k == 'model' && !/^(checkbox|radio|select|select-multiple|number|range)$/.test(b.n) && (b.w ?? []).some((w) => rdeps.has(w) || (ir.ps?.r?.[w] || []).some((e) => rdeps.has(Array.isArray(e) ? e[0] : e)))));
   const has = (k) => rs.some((r) => r[k] != null && r[k] !== false);
   const ts = ir.templates;
   const on = { syn: ts.some((t) => t.a || t.tx), tslot: ts.some((t) => t.nodes.some((nd) => nd.tag == '#' && nd.b.some((b) => b.k == 'text'))),
     pp: ts.some((t) => t.item?.[0] == '$' && t.item[1] == 'p'), refresh: has('refresh'), when: has('when'), call: has('call'), select: has('select'), then: has('then'), list: rs.some((r) => r.key || r.ls),
     order: has('order'), pager: has('paginate'), emb: has('data'), so: has('so'), each: has('each'),
-    ver: !!versioned && rs.some((r) => !r.call && !r.each), typing: typed || soft || (rs.length > 0 && [...use].some((u) => /^m:(?!checkbox|radio|select|number|range)/.test(u))) || rs.some((r) => [r.u, r.when, r.call?.args, r.each?.list].some((f) => f != null && [...typedState].some((p) => new RegExp(p.replace(/\$/g, '\\$') + '(?![\\w$])').test(fns[f])))),
+    ver: !!versioned && rs.some((r) => !r.call && !r.each), typing: typed || soft || rs.some((r) => [r.u, r.when, r.call?.args, r.each?.list].some((f) => f != null && [...typedState].some((p) => new RegExp(p.replace(/\$/g, '\\$') + '(?![\\w$])').test(fns[f])))),
     share: mayShare(rs.filter((r) => !r.call && !r.each), p.fns),
     // (simple rows: a template of value bindings and handlers only; lazy modules; requests the early script may send)
     // (a reach entry with checks left to the run time, or simple rows, whose list picks rows by an entry's checks)
     conds: ts.some((t) => t.sm) || (ir.ps?.r ?? []).some((es) => (es || []).some((e) => typeof e != 'number')),
     rows: ts.some((t) => t.sm), lz: !!ir.lm?.length, er: rs.some((r) => r.er && r.u != null),
+    // (a model kept in localStorage; `$f` named by an expression; `data-sn-signed-in`; a stream, a resource one feeds; a
+    // constant resource; a low-priority one)
+    mp: use.has('mp'), f: fnNames.length > 0 || fns.some((f) => /\$f\b/.test(f)), si: !!ir.si, sse: (ir.syncs?.length ?? 0) > 0, fed: has('fed'), fx: rs.some((r) => r.fx != null), lo: has('lo'),
+    // (the page-load cache's entries go at a 401: on wherever a page of the build caches, lean/vite.ts)
+    acache: true,
     keys: use.has('keys'), kmod: use.has('kmod'), klet: use.has('klet'), debounce: use.has('debounce'), layers: use.has('layers'), dialog: use.has('dialog'), body: has('body'), cache: cached, total: has('total'), fields: fielded,
     url: !!(hist || rs.some((r) => r.paginate?.model) || fns.some((f) => /\$url\b/.test(f))),
     now: fns.some((f) => /\$now\b|\brelative\(/.test(f)), d: fns.some((f) => /\$d\(/.test(f)),
