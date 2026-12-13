@@ -419,14 +419,31 @@ export function generatePage(p, lz, paths) {
   // a page that swaps: with guards, sinter's chain decides on its navigations and installs sinter's swap stub;
   // without, this runtime's (rt-swap.js) listens itself (the build's list: the default export of sinter's swap module)
   const guarded = feats.has('navigate');
-  if (p.swap && !guarded) lines.unshift(`${M('rt-swap.js', 'swaps')}(${p.swap});`);
-  if (p.swap && guarded) imports.push("import { swap as sn$swap } from '@tiaforge-ui/sinter/runtime/swap';");
+  // (in a build with the shared runtime: those modules are the navigation script, loaded once the page has rendered
+  // (rt.js `navs`, vite.ts); the new page's side of a morph listens from the first render, rt-reveal.js)
+  const lateNav = !!paths.nav;
+  let navOn = false;
+  const navCalls = [];
+  if (p.swap && !guarded) navCalls.push(['rt-swap.js', 'swaps', `(${p.swap})`]);
+  if (p.swap && guarded && !lateNav) imports.push("import { swap as sn$swap } from '@tiaforge-ui/sinter/runtime/swap';");
   // (after the first render: a click on such a link before then loads the page)
   if (feats.has('query-links') && !guarded) lines.unshift(lazily('rt-qlink.js', `qlinks(${J(ir.urlReads ?? [])})`));
   // `data-sn-transition`: this runtime's morph (rt-morph.js), or sinter's where the chain decides on navigations
-  if (feats.has('transition') && !guarded) lines.unshift(`${M('rt-morph.js', 'morph')}();`);
+  if (feats.has('transition') && !guarded) navCalls.unshift(['rt-morph.js', 'morph', '()']);
   const navs = [['query-links', 'rt-ql.js', 'ql'], ['navigate', 'rt-nav.js', 'nav'], ['transition', 'rt-vt.js', 'vt']].filter(([f]) => feats.has(f) && (f == 'navigate' || guarded));
-  if (navs.length || (p.swap && guarded)) lines.unshift(`${M('rt-app.js', 'install')}(${J({ urlReads: ir.urlReads, path: ir.path })}, ${[...navs.map(([, f, n]) => M(f, n)), ...(p.swap && guarded ? [`sn$swap(${p.swap})`] : [])].join(', ')});`);
+  if (navs.length || (p.swap && guarded)) {
+    const fs = [...navs.map(([, f, n]) => (lateNav ? 'm.' + n : M(f, n))), ...(p.swap && guarded ? [lateNav ? `m.swap(${p.swap})` : `sn$swap(${p.swap})`] : [])];
+    navCalls.unshift(['rt-app.js', 'install', `(${J({ urlReads: ir.urlReads, path: ir.path })}, ${fs.join(', ')})`]);
+  }
+  navOn = lateNav && navCalls.length > 0;
+  // (the names it takes in the import's own callback: the bundler keeps only what some page takes of the script)
+  const navNames = [...new Set(navCalls.flatMap(([, n, a]) => [n, ...[...a.matchAll(/\bm\.(\w+)/g)].map((x) => x[1])]))].join(', ');
+  if (navOn) lines.unshift(`${R('navs')}(() => import(${J(OPT('rt-navs.js'))}).then(({ ${navNames} }) => ({ ${navNames} })), (m) => { ${navCalls.map(([, n, a]) => `m.${n}${a};`).join(' ')} });`);
+  else for (const [f, n, a] of navCalls.reverse()) lines.unshift(`${M(f, n)}${a};`);
+  if (feats.has('transition')) {
+    if (!guarded) lines.unshift(`${M('rt-reveal.js', 'reveal')}();`);
+    else if (lateNav) lines.unshift(`${M('rt-reveal.js', 'reveal')}(1);`);
+  }
   // the path table the runtime spreads marks by (its names left out), and each template's item name (a marked row's)
   const { n: _names, ...ps } = ir.ps ?? { p: [], r: [], x: {} };
   if (DEV) lines.unshift(`${M('rt-dev.js', 'dev')}($, ${J({ ps: ir.ps ?? null, n: ir.ps?.n ?? null, retry: [...new Set((ir.actions ?? []).map((a) => a.retry).filter(Boolean))], cp: ir.cp ?? [], lf: ir.lf ?? null })});`);
@@ -533,7 +550,7 @@ export function generatePage(p, lz, paths) {
     pgkey: rs.some((r) => r.paginate && r.paginate.mode !== 'numbered'), pgappend: rs.some((r) => r.paginate?.mode === 'append'),
     // `$url` writes by the page's own expressions (`$u`, a list parameter's `$l`), not only by a pager
     uw: fns.some((f) => /\$u\(/.test(f)), ul: fns.some((f) => /\$l\(/.test(f)),
-    swap: !!p.swap, dev: DEV,
+    swap: !!p.swap, dev: DEV, nav: navOn,
     // (a click or submit handler in the page's markup: what holds one that comes before the page's script, rt.ts `early`)
     early: ir.roots.some((nd) => nd.b.some((b) => b.k == 'on' && (b.n == 'click' || b.n == 'submit'))),
     // (an action's state handed to the same id's control that a branch swap puts in its place: pages with actions)

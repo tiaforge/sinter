@@ -36,6 +36,10 @@ const PRELOAD = '\0vite/preload-helper.js';
 export default function lean(options = {}) {
   options = { later: true, ...options };
   const sharedMode = () => options.shared ?? 'core';
+  /** the navigation script (rt-navs.js): a build whose shared runtime is the core */
+  // (`vite build`, not the dev server, whose modules are the browser's)
+  let BUILD = false;
+  const lateNav = () => BUILD && options.classic !== false && !!sharedMode() && sharedMode() != 'all';
   /** each page's later module: its code, by id */
   const later = new Map();
   // (what a page uses that the generator does not support fails its build)
@@ -63,6 +67,7 @@ export default function lean(options = {}) {
     {
       name: 'sinter-direct',
       enforce: 'post',
+      configResolved(c) { BUILD = c.command == 'build'; },
       transform(code, id) {
         // the app's own modules: whether they install token handling or declare APIs (app-wide flags)
         if (id.startsWith(process.cwd() + path.sep) && !id.includes('node_modules') && /\.[cm]?[jt]s$/.test(id)) {
@@ -81,7 +86,8 @@ export default function lean(options = {}) {
         if (code.includes('$tokens')) APP.tokens = true;
         if (code.includes('$apis')) APP.apis = true;
         const key = LATER + id.replace(/^.*@sinter\//, '').replace(/\.html\.js$/, '').replace(/\W+/g, '_') + '.js';
-        const out = generate(code, this.parse(code), options.later === false ? null : { key }, { rt: RT, opt: OPT });
+        // (with the shared runtime, in a build: the navigation modules are a script of their own, after the first render)
+        const out = generate(code, this.parse(code), options.later === false ? null : { key }, { rt: RT, opt: OPT, nav: lateNav() });
         if (out.later) later.set(key, out.later);
         if (options.dump && out.later) fs.writeFileSync(path.join(options.dump, id.replace(/^.*@sinter\//, '').replace(/\W+/g, '_') + '.later.js'), out.later);
         report(id.replace(/^.*@sinter\//, ''), out);
@@ -102,7 +108,11 @@ export default function lean(options = {}) {
       // 'all': every module of the package
       // (by default 'core': a visitor's later pages load only their own code; false: one script per page, the smallest
       // first load)
-      config: () => ({ build: { modulePreload: false, ...(options.shared !== false && { rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'sn-rt', test: (id) => !!sharedMode() && inShared(id, sharedMode()) }] } } } }) } }),
+      // (and with the core, the navigation modules: one chunk of their own, `sn-nav`, which becomes the navigation script)
+      config: () => ({ build: { modulePreload: false, ...(options.shared !== false && { rolldownOptions: { output: { codeSplitting: { groups: [
+        { name: 'sn-rt', priority: 2, test: (id) => !!sharedMode() && inShared(id, sharedMode()) },
+        { name: 'sn-nav', priority: 1, test: (id) => lateNav() && inNav(id) },
+      ] } } } }) } }),
       // (`build.sourcemap`: the scripts' maps)
       configResolved(c) { MAPS = !!c.build.sourcemap; },
       async writeBundle(out, bundle) {
@@ -131,27 +141,45 @@ export default function lean(options = {}) {
           for (const k of ['tokens', 'apis', 'retry']) if (!APP[k]) sharedDefine['globalThis.__snNo_' + k] = 'true';
           for (const k of all[0] ?? []) if (all.every((f) => f.includes(k))) sharedDefine['globalThis.__snNo_' + k] = 'true';
         }
-        // what the pages and the shared runtime import dynamically (a lazy package's helpers, a component's script,
-        // rt-act.js): a classic script each, loaded when asked for (`import()` becomes a script element: `__snLd`),
-        // not in the script that asks. It reads what it imports of the page's chunk from the page's global (`__snp…`),
-        // the runtime from `__snrt`
-        const lazy = await lazyScripts(bundle, dir, rolldown, crypto, shared, sharedDefine);
+        // the navigation script (rt-navs.js and what only it imports): the `sn-nav` chunk as a classic script of its own
+        // that puts its exports on `__snnav`, which a page loads with `__snLd` once it has rendered (rt.js `navs`)
+        const navChunk = rtChunk && Object.values(bundle).find((c) => c.type == 'chunk' && c.name == 'sn-nav');
+        const navFile = navChunk && path.join(dir, navChunk.fileName);
+        // sinter's swap-run (what a swap does, past its stub): a classic script of its own, loaded on the first
+        // navigation that swaps, as sinter's own build loads it then; the script that imports it (the navigation
+        // script, else the shared one) loads it
+        let swapLazy = null;
         if (rtChunk) {
-          const define = sharedDefine;
-          // sinter's swap-run (what a swap does, past its stub): a classic script of its own, loaded on the first
-          // navigation that swaps, as sinter's own build loads it then; the shared script's import of it loads it
           const swapChunk = Object.values(bundle).find((c) => c.type == 'chunk' && /[\\/](dist|src)[\\/](lean[\\/])?swap-run\.[jt]s$/.test(c.facadeModuleId ?? ''));
-          let swapLazy = null;
           if (swapChunk) {
-            const b = await rolldown({ input: path.join(dir, swapChunk.fileName), logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define }, external: (id) => path.resolve(id) == shared });
-            const { output } = await b.generate({ format: 'iife', name: '__snswap', codeSplitting: false, minify: !process.env.LEAN_NOMIN, globals: () => '__snrt' });
+            const g = (id) => (path.resolve(id) == shared ? '__snrt' : '__snnav');
+            const b = await rolldown({ input: path.join(dir, swapChunk.fileName), logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define: sharedDefine }, external: (id) => path.resolve(id) == shared || (navFile && path.resolve(id) == navFile) });
+            const { output } = await b.generate({ format: 'iife', name: '__snswap', codeSplitting: false, minify: !process.env.LEAN_NOMIN, globals: g });
             await b.close();
             const name = 'sn-swap-c-' + crypto.createHash('sha256').update(output[0].code).digest('base64url').slice(0, 8) + '.js';
             fs.writeFileSync(path.join(dir, 'assets', name), output[0].code);
-            const g = 'globalThis.__snswapP';
-            swapLazy = { from: path.basename(swapChunk.fileName), code: `(${g} ??= new Promise((ok, no) => { const s = document.createElement('script'), n = document.querySelector('meta[name=csp-nonce]')?.content; s.src = (${TT})(new URL('${name}', document.querySelector('script[data-sn-rt]').src).href); if (n) s.nonce = n; s.onload = () => ok(globalThis.__snswap); s.onerror = () => { ${g} = null; no(Error('sinter: swap did not load')); }; document.head.append(s); }))` };
+            const gp = 'globalThis.__snswapP';
+            swapLazy = { from: path.basename(swapChunk.fileName), code: `(${gp} ??= new Promise((ok, no) => { const s = document.createElement('script'), n = document.querySelector('meta[name=csp-nonce]')?.content; s.src = (${TT})(new URL('${name}', document.querySelector('script[data-sn-rt]').src).href); if (n) s.nonce = n; s.onload = () => ok(globalThis.__snswap); s.onerror = () => { ${gp} = null; no(Error('sinter: swap did not load')); }; document.head.append(s); }))` };
           }
-          const plugins = [lazy.plugin, ...(swapLazy ? [{ name: 'sn-lazy-swap', transform(code, id) { if (path.resolve(id) == shared) return code.replace(new RegExp(`import\\((["'\\x60])\\./${swapLazy.from.replace(/[.$]/g, '\\$&')}\\1\\)`, 'g'), swapLazy.code); } }] : [])];
+        }
+        const swapPlugin = (file) => (swapLazy ? [{ name: 'sn-lazy-swap', transform(code, id) { if (path.resolve(id) == file) return code.replace(new RegExp(`import\\((["'\\x60])\\./${swapLazy.from.replace(/[.$]/g, '\\$&')}\\1\\)`, 'g'), swapLazy.code); } }] : []);
+        let nav = null;
+        if (navChunk) {
+          const b = await rolldown({ input: navFile, logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define: sharedDefine }, external: (id) => path.resolve(id) == shared, plugins: [...swapPlugin(navFile), ...(MAPS ? [INPUT_MAPS] : [])] });
+          const { output } = await b.generate({ format: 'iife', name: '__snnav', codeSplitting: false, minify: !process.env.LEAN_NOMIN, globals: () => '__snrt', sourcemap: MAPS || !!process.env.LEAN_MAP });
+          await b.close();
+          const name = 'sn-nav-c-' + crypto.createHash('sha256').update(output[0].code).digest('base64url').slice(0, 8) + '.js';
+          writeScript(dir, name, output[0].code, output[0]);
+          nav = { file: navFile, load: `[${JSON.stringify(name)},"__snnav",[]]` };
+        }
+        // what the pages and the shared runtime import dynamically (a lazy package's helpers, a component's script,
+        // rt-act.js): a classic script each, loaded when asked for (`import()` becomes a script element: `__snLd`),
+        // not in the script that asks. It reads what it imports of the page's chunk from the page's global (`__snp…`),
+        // the runtime from `__snrt`, the navigation script from `__snnav`
+        const lazy = await lazyScripts(bundle, dir, rolldown, crypto, shared, sharedDefine, nav);
+        if (rtChunk) {
+          const define = sharedDefine;
+          const plugins = [lazy.plugin, ...swapPlugin(shared)];
           const b = await rolldown({ input: shared, logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define }, plugins: [...plugins, ...(MAPS ? [INPUT_MAPS] : [])] });
           const { output } = await b.generate({ format: 'iife', name: '__snrt', codeSplitting: false, minify: !process.env.LEAN_NOMIN, sourcemap: MAPS || !!process.env.LEAN_MAP });
           await b.close();
@@ -298,10 +326,12 @@ function ownCode(bundle, ids, page) {
   return false;
 }
 
-async function lazyScripts(bundle, dir, rolldown, crypto, shared, define) {
+async function lazyScripts(bundle, dir, rolldown, crypto, shared, define, nav) {
   const chunks = Object.values(bundle).filter((c) => c.type == 'chunk');
   const by = new Map(chunks.map((c) => [c.fileName, c]));
-  const isShared = (f) => shared && path.join(dir, f) == shared;
+  // (the navigation script, `nav`: built already, read from its global as the shared runtime is)
+  const isNav = (f) => !!nav && path.join(dir, f) == nav.file;
+  const isShared = (f) => (shared && path.join(dir, f) == shared) || isNav(f);
   const swapRun = (c) => /[\\/](dist|src)[\\/](lean[\\/])?swap-run\.[jt]s$/.test(c.facadeModuleId ?? '');
   const importers = (f) => chunks.filter((c) => c.dynamicImports.includes(f) || c.imports.includes(f));
   const cand = new Set(chunks.filter((c) => !swapRun(c) && !isShared(c.fileName) && chunks.some((p) => p.dynamicImports.includes(c.fileName))).map((c) => c.fileName));
@@ -365,7 +395,7 @@ async function lazyScripts(bundle, dir, rolldown, crypto, shared, define) {
   const visit = (f) => { if (seen.has(f)) return; seen.add(f); for (const i of [...by.get(f).imports, ...by.get(f).dynamicImports]) if (cand.has(i)) visit(i); order.push(f); };
   for (const f of cand) visit(f);
   // what each lazy chunk loads as: `[file, global, deps]` (`pg`: a page's own builds, over the others)
-  const out = new Map();
+  const out = new Map(nav ? [[path.relative(dir, nav.file).split(path.sep).join('/'), nav.load]] : []);
   // (and the chunk's name where the loader names its file: the classic script's, without `./`, which `lazy` takes for no
   // URL: a failed load names its own, `__snLd`'s, and a script that threw is not a stale page)
   const rewriter = (map) => (code) => code.replace(/import\((["'`])\.\/([\w.-]+\.js)\1\)/g, (m, q, f) => (map.has('assets/' + f) ? `__snLd(${map.get('assets/' + f)})` : m))
@@ -380,8 +410,8 @@ async function lazyScripts(bundle, dir, rolldown, crypto, shared, define) {
     // (Two lazy scripts of one page that both include it have a copy each)
     const holds = pg ? closure(path.relative(dir, pg)) : null;
     const common = (r) => { const rel = path.relative(dir, r); return isCommon(rel) && (!holds || holds.has(rel)); };
-    const ext = (id) => { const r = path.resolve(id); return (shared && r == shared) || (page && r == path.join(dir, page)) || deps.some((d) => r == path.join(dir, d)) || common(r); };
-    const g = (id) => { const r = path.resolve(id), rel = path.relative(dir, r); return shared && r == shared ? '__snrt' : page && r == path.join(dir, page) ? pageGlob(page) : common(r) ? commonGlob(rel) : glob(rel, perPage.has(rel) ? pg : ''); };
+    const ext = (id) => { const r = path.resolve(id); return (shared && r == shared) || (nav && r == nav.file) || (page && r == path.join(dir, page)) || deps.some((d) => r == path.join(dir, d)) || common(r); };
+    const g = (id) => { const r = path.resolve(id), rel = path.relative(dir, r); return shared && r == shared ? '__snrt' : nav && r == nav.file ? '__snnav' : page && r == path.join(dir, page) ? pageGlob(page) : common(r) ? commonGlob(rel) : glob(rel, perPage.has(rel) ? pg : ''); };
     const b = await rolldown({ input: path.join(dir, f), logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define: def }, plugins: [lazyPlugin(map)], external: ext });
     // (its imports of the shared chunks, after the define: what the page's script puts on their globals)
     const reads = new Map();
@@ -430,11 +460,19 @@ async function lazyScripts(bundle, dir, rolldown, crypto, shared, define) {
 
 /** the package's modules the shared runtime holds: 'all' of them, else the core (its imports come along) */
 const DIST = path.dirname(path.dirname(RT));
-// (with the core: sinter's navigation modules, which a page with swaps or `sn-navigate` guards runs, and which stay
-// across a swap; the build has them only where a page uses them)
+// (with the core, the new page's side of a morph, which listens from the first render; the navigation modules are a
+// group of their own, `inNav`)
 const inShared = (id, mode) => id.startsWith(DIST + path.sep) && (mode == 'all'
-  || /[\\/]lean[\\/](rt|env|net|net-token|rt-app|rt-nav|rt-ql|rt-vt|rt-swap|rt-morph)\.[jt]s$/.test(id)
-  || /[\\/](dist|src)[\\/](swap|links|transition|vt-types|query-links|navigate)\.[jt]s$/.test(id));
+  || /[\\/]lean[\\/](rt|env|net|net-token|rt-reveal)\.[jt]s$/.test(id)
+  || /[\\/](dist|src)[\\/]vt-types\.[jt]s$/.test(id));
+/**
+ * the navigation script's modules (with the core): sinter's navigation modules, which a page with swaps or `sn-navigate`
+ * guards runs once it has rendered (rt.js `navs`) and which stay across a swap; the build has them only where a page
+ * uses them
+ */
+const inNav = (id) => id.startsWith(DIST + path.sep)
+  && (/[\\/]lean[\\/](rt-navs|rt-app|rt-nav|rt-ql|rt-vt|rt-swap|rt-morph)\.[jt]s$/.test(id)
+  || /[\\/](dist|src)[\\/](swap|links|transition|query-links|navigate)\.[jt]s$/.test(id));
 
 let MAPS = false;
 /** `build.sourcemap`: the chunks' own maps, which the scripts' maps go through (to the page's HTML, the app's sources) */

@@ -19,6 +19,8 @@ import * as ql from '../lean/rt-ql.js';
 import * as nav from '../lean/rt-nav.js';
 import * as vt from '../lean/rt-vt.js';
 import * as morph from '../lean/rt-morph.js';
+import * as reveal from '../lean/rt-reveal.js';
+import * as navsMod from '../lean/rt-navs.js';
 import * as qlink from '../lean/rt-qlink.js';
 import * as each from '../lean/rt-each.js';
 import * as acts from '../lean/rt-act.js';
@@ -39,7 +41,7 @@ const MODULES: Record<string, unknown> = {
   'sn:rt': rt, 'sn:rt-pager.js': pager, 'sn:rt-nested.js': nested, 'sn:rt-form.js': form,
   'sn:rt-typing.js': typing, 'sn:rt-versions.js': versions, 'sn:rt-sse.js': sse, 'sn:rt-computed.js': computed, 'sn:rt-each.js': each,
   'sn:rt-layers.js': layers, 'sn:rt-cache.js': cache, 'sn:rt-fields.js': fields, 'sn:rt-options.js': options,
-  'sn:rt-app.js': app, 'sn:rt-ql.js': ql, 'sn:rt-nav.js': nav, 'sn:rt-vt.js': vt, 'sn:rt-morph.js': morph, 'sn:rt-qlink.js': qlink, 'sn:rt-dev.js': devm,
+  'sn:rt-app.js': app, 'sn:rt-ql.js': ql, 'sn:rt-nav.js': nav, 'sn:rt-vt.js': vt, 'sn:rt-morph.js': morph, 'sn:rt-reveal.js': reveal, 'sn:rt-navs.js': navsMod, 'sn:rt-qlink.js': qlink, 'sn:rt-dev.js': devm,
 };
 
 /** the hooks the optional modules put on the runtime when they were imported (rt-nested.js's): a reset clears them */
@@ -99,7 +101,8 @@ export function mountLean(o: { parts: CompiledParts; names: string[]; values: un
   // (a dev build: the path table keeps its names, for the dev module's write check)
   const dev = parts.features.includes('dev');
   const ir = compactIR(parts.ir, { names: dev });
-  const out = (generatePage as any)({ ir, dev, fns: parts.fns, dropped: parts.features.filter((f) => f != 'dev').map((f) => `${PKG}/runtime/${f}`) }, null, { rt: 'sn:rt', opt: (f: string) => `sn:${f}` });
+  // (the navigation modules as a build has them: one script, loaded after the first render, rt.js `navs`)
+  const out = (generatePage as any)({ ir, dev, fns: parts.fns, dropped: parts.features.filter((f) => f != 'dev').map((f) => `${PKG}/runtime/${f}`) }, null, { rt: 'sn:rt', opt: (f: string) => `sn:${f}`, nav: true });
   // (LEAN_DUMP=1: the generated module, to read what the generator made of a test's page)
   if (process.env.LEAN_DUMP) console.log(out.code);
   if (out.unsupported.length) throw new Error(`sinter lean back end: this page uses what it does not support yet: ${out.unsupported.join(', ')}`);
@@ -120,10 +123,14 @@ export function mountLean(o: { parts: CompiledParts; names: string[]; values: un
       return specs.length ? `const { ${specs.map(([a, l]) => (a === l ? a : `${a}: ${l}`)).join(', ')} } = __m[${JSON.stringify(from)}];` : '';
     })
     .replace(/^import\s*"[^"]+";$/gm, '')
-    // (what the page loads after its first render: here at once)
-    .replace(/\bimport\(("sn:[^"]+")\)/g, '__m[$1]');
+    // (what the page loads after its first render: here at once; LEAN_LATE=1: the navigation script a task later, as a
+    // browser has it after the first render)
+    .replace(/\bimport\(("sn:[^"]+")\)/g, '__i($1)');
+  // (at once: a thenable that calls back now, for the generated code's `.then`)
+  const late = (k: string) => (process.env.LEAN_LATE && k == 'sn:rt-navs.js' ? new Promise((ok) => setTimeout(() => ok(MODULES[k]), 0))
+    : k == 'sn:rt-navs.js' ? { then: (f: (m: unknown) => unknown) => f(MODULES[k]) } : MODULES[k]);
   // eslint-disable-next-line no-new-func -- tests only; a build bundles the generated module
-  new Function("__m", ...o.names, `"use strict";\n${code}`)(MODULES, ...o.values);
+  new Function("__m", "__i", ...o.names, `"use strict";\n${code}`)(MODULES, late, ...o.values);
   const stateOf = (rt as any).stateOf as WeakMap<object, [number, any]>;
   // what sinter's feature modules read of an app (a test's `chain(app)`): the page's own, where it installed some (rt-app.js)
   // (the package's `navigate()` and `signOut()`, which a lean build resolves to this runtime's)

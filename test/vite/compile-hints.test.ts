@@ -1,6 +1,7 @@
 // @vitest-environment node
 // `sinter({ compileHints: true })`: each page's classic script and the shared runtime start with V8's
-// `//# allFunctionsCalledOnLoad` (they run at every page load); the scripts loaded when asked for (the swap's) do not;
+// `//# allFunctionsCalledOnLoad` (they run at every page load); the scripts loaded when asked for (the navigation
+// script, the swap's) do not;
 // without the option, nothing changes.
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -48,11 +49,15 @@ test('the page script and the shared runtime start with the hint once; builds wi
 });
 
 test('a hinted script that loads others starts with the hint too (V8 reads it on the first line only); the script it loads has none', async () => {
-  // swaps on: the runtime loads the rest of the swap when a navigation needs it, a classic script of its own
+  // swaps on: the page loads the navigation script once it has rendered, which loads the rest of the swap when a
+  // navigation needs it, classic scripts of their own
   const off = await scripts(false, true), on = await scripts(true, true);
-  const rt = on.find((c) => c.name === 'sn-rt')!;
-  expect(rt.code).toContain('sn-swap-c-');
+  const rt = on.find((c) => c.name === 'sn-rt')!, page = on.find((c) => c.name === 'index')!, nav = on.find((c) => c.name === 'sn-nav')!;
+  expect(page.code).toContain('sn-nav-c-');
+  expect(nav.code).toContain('sn-swap-c-');
   expect(rt.code.split('\n')[0]).toBe(HINT.trim());
+  expect(page.code.split('\n')[0]).toBe(HINT.trim());
+  expect(nav.head).toBe(false);
   expect(on.find((c) => c.name === 'sn-swap')?.head).toBe(false);
   compare(off, on);
 });

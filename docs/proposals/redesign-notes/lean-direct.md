@@ -810,6 +810,37 @@ cache responses from the proxy's self-signed certificate, so the sign-in pass wa
 Checks: the suite 3,325 passed (4 skipped); a test in `test/behaviour/refresh.test.ts` that fails without the shared
 versioned request.
 
+## 8p. The navigation script (2026-12-13)
+
+§8o's lever: the navigation modules out of the shared runtime. With `shared: 'core'` they are now a chunk of their own,
+`sn-nav`, written as `sn-nav-c-<hash>.js` (`__snnav`), which a page with swaps or `sn-navigate` guards loads as later
+code (rt.ts `navs`, after DOMContentLoaded and a task); a page with neither never loads it. One file, cached across pages,
+loaded once per document (a swap's next page finds it in `__snLd`'s cache); sinter's swap-run script reads it. What
+stays in the core: `vt-types` and the new page's side of a morph (`rt-reveal.ts`, `pagereveal` fires at the first
+render). The page takes the names it uses in the import's own callback (`import(…).then(({ swaps, … }) => …)`), so the
+bundler keeps only what some page uses (a namespace would keep guards, transitions and same-page links in a swap-only
+app). Before the script has run, a plain link click is held (default prevented, the script asked for at once) and the
+last one clicked again once it has run (rt.ts `NAVR`: sinter's dispatch does not run the link's handlers twice); a
+`navigate()` call waits; Back and Forward are the browser's. The early-click hold (`early()`) comes first: a marked link
+held there is replayed into this one.
+
+Caley (gzip -9): shared runtime 21,235 → 18,067 B, the navigation script 4,133 B (swaps, guards, sinter's chain), contacts'
+script 12,445 → 12,517, the swap script 4,180 → 4,187. Before the first render: 33,680 → 30,584 B (−3.1 KB, about
+28 ms at §8o's 9 ms per KB). The same settings as §8o. FCP / 98% of the text, ms, medians:
+
+| Caley | base, 5 runs | nav, 5 runs | base, 9 runs | nav, 9 runs | base, 9 runs (again) | nav, 9 runs (again) |
+| --- | --- | --- | --- | --- | --- | --- |
+| contacts | 840 / 986 | 852 / 1,018 | 836 / 1,003 | 840 / 949 | 844 / 1,003 | 824 / 993 |
+| mail | 976 / 1,813 | 972 / 1,807 | 1,008 / 1,729 | 968 / 1,725 | | |
+| calendar | 932 / 1,313 | 944 / 1,362 | 972 / 1,395 | 964 / 1,405 | | |
+| tasks | 924 / 1,247 | 888 / 1,206 | | | | |
+| settings | 928 / 1,066 | 876 / 1,010 | | | 916 / 1,098 | 904 / 999 |
+
+Contacts' text 10–54 ms sooner in the two 9-run sets (32 later in the 5-run one), settings 56–99, tasks 41; mail and
+calendar wait for their data and are within noise. A small gain, as the bytes predicted. Clicked from contacts to
+calendar in the rail right after the first paint (before the script had run) and 2 s after `load`: both swap, no load,
+no errors. Kept.
+
 ## 9. How this was measured
 
 - Builds: `examples/realworld` as shipped; the same with `bench/direct`'s plugin (`WITH_DIRECT=1` copies);

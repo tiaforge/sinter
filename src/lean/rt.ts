@@ -576,6 +576,7 @@ if (!globalThis.__snNo_early && typeof document != 'undefined' && document.ready
   addEventListener('load', () => { for (const t of ['click', 'submit']) document.removeEventListener(t, early, true); replay(1); }, { once: true });
 }
 function dispatch(e) {
+  if (!globalThis.__snNo_nav && NAVR && e.type == 'click') return;
   let el = e.target.nodeType == 1 ? e.target : e.target.parentElement;
   const d = !globalThis.__snNo_dialog && el && closes(e, el);
   if (d && !closing.has(d)) {
@@ -1320,7 +1321,9 @@ export const F_remove = () => (name, v) => (Array.isArray(name) ? byItem('remove
 export const F_refresh = () => (...names) => { for (const n of names) loaders[n]?.load(); };
 export const F_page = () => (name, target) => loaders[name]?.page(target);
 // (the navigation chain where the page has a feature that decides on navigations, rt-app.js; else the page loads)
-export const F_navigate = (el) => (u, o) => {
+export const F_navigate = (el) => function go(u, o) {
+  // (the navigation script not run yet: once it has, rt.js `navs`)
+  if (!globalThis.__snNo_nav && X.navP) { const g = GEN; return void X.navP.then(() => g == GEN && go(u, o)); }
   const to = new URL(u, sys.href()).href;
   // (this page with only parameters it reads changed: rt-qlink.js, in the page)
   if (X.ql?.(new URL(to), o?.replace, el)) return;
@@ -1558,7 +1561,48 @@ export const later = (load, f) => {
   const p = shown().then(load).then(run, () => {});
   LATE.add(p);
   hold(p.finally(() => LATE.delete(p)));
+  return p;
 };
+
+/**
+ * the page's navigation code (rt-navs.js: its swaps, guards, the old page's side of a morph; one script all pages share,
+ * vite.ts), as `later` loads it: `f(module)` installs it. A link clicked before then (a plain click its handlers left
+ * alone, not to a fragment of this page) waits for it: its default prevented, the script asked for at once, and the
+ * last such link clicked again once it has run (or failed: the browser's then), so its navigation swaps, asks the
+ * guards and morphs as any other. A `navigate()` call waits too (`X.navP`); an action waits for every later load already
+ */
+export const navs = (load, f) => {
+  let last = null;
+  const hold = (e) => {
+    const a = e.target?.closest?.('a[href],area[href]');
+    if (!a || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || a.matches('[download],[target]:not([target=_self])')) return;
+    let u;
+    try { u = new URL(a.getAttribute('href'), sys.href()); } catch { return; }
+    const h = new URL(sys.href());
+    if (u.hash && u.origin + u.pathname + u.search == h.origin + h.pathname + h.search) return;
+    e.preventDefault();
+    last = a;
+    Promise.resolve(load()).catch(() => {});
+  };
+  const off = () => document.removeEventListener('click', hold);
+  document.addEventListener('click', hold);
+  onEnd(off);
+  const g = GEN;
+  let mine = null;
+  const end = () => {
+    off();
+    if (X.navP == mine) X.navP = null;
+    const a = last;
+    last = null;
+    // (sinter's dispatch leaves the click alone: the page's own handlers ran at the first one)
+    if (g == GEN && a?.isConnected) { NAVR = true; try { a.click(); } finally { NAVR = false; } }
+  };
+  const p = later(load, f);
+  if (p?.then) mine = X.navP = p.then(end);
+  else end();
+};
+/** a held link clicked again (`navs`) */
+let NAVR = false;
 /** for rt-act.js: the page's generation (a swap ends one), its resources' definitions, what it is busy with */
 export const gen = () => GEN;
 export const defsAll = () => DEFS_ALL;
