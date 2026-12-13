@@ -314,8 +314,12 @@ export default function lean(options = {}) {
             return '';
           });
           // web fonts after `load` (fonts.afterLoad: the build moved the page's swap faces to `<noscript data-sn-fonts>`)
+          // (in the early-requests script where the page has one: what links the fonts' stylesheet then comes from a small
+          // script at the head's start, not the page's script, as on main's head script; it still waits for `load`. A
+          // simulated load (Lighthouse's Lantern) chained the stylesheet and its faces behind the whole deferred page script)
+          const early = ofPage(EARLY, f), fonts = html.includes('data-sn-fonts') ? fontsCode(html) : '';
           // (transitions between the build's pages: a build of one page has none to go to)
-          const code = hint + (Object.keys(bundle).filter((f) => f.endsWith('.html')).length > 1 ? VT : '') + (html.includes('data-sn-fonts') ? FONTS : '') + (pre.length ? AFTER_LOAD.replace('[]', () => JSON.stringify(pre)) : '') + (lazy.used(output[0].code) ? LOADER : '') + output[0].code;
+          const code = hint + (Object.keys(bundle).filter((f) => f.endsWith('.html')).length > 1 ? VT : '') + (early ? '' : fonts) + (pre.length ? AFTER_LOAD.replace('[]', () => JSON.stringify(pre)) : '') + (lazy.used(output[0].code) ? LOADER : '') + output[0].code;
           const name = path.basename(entry).replace(/-[\w-]{8}\.js$/, '') + '-c-' + crypto.createHash('sha256').update(code).digest('base64url').slice(0, 8) + '.js';
           writeScript(dir, name, code, output[0]);
           if (ch) options.sized?.(ch.fileName, code, rtCode);
@@ -345,9 +349,8 @@ export default function lean(options = {}) {
           }
           // the early-requests script: first in the head (after its `<meta charset>`), so its requests leave while the
           // page's scripts download
-          const early = ofPage(EARLY, f);
           if (early) {
-            const ec = earlyScript(early), en = path.basename(entry).replace(/-[\w-]{8}\.js$/, '') + '-er-' + crypto.createHash('sha256').update(ec).digest('base64url').slice(0, 8) + '.js';
+            const ec = earlyScript(early) + fonts, en = path.basename(entry).replace(/-[\w-]{8}\.js$/, '') + '-er-' + crypto.createHash('sha256').update(ec).digest('base64url').slice(0, 8) + '.js';
             fs.writeFileSync(path.join(dir, 'assets', en), ec);
             // (nothing before the charset declaration, wherever it is in the head: a browser looks for it in the first 1,024 bytes)
             const h0 = /<head\b[^>]*>/i.exec(html), end = html.indexOf('</head>');
@@ -703,6 +706,11 @@ const oneFlight = (file) => { try { return fs.statSync(file).size <= FLIGHT; } c
  * with the page's CSP nonce
  */
 const AFTER_LOAD = `((s,b)=>{let d=document,a=()=>{let n=d.querySelector("meta[name=csp-nonce]");for(let f of s){let l=d.createElement("link");l.rel="preload";l.as="script";l.fetchPriority="low";n&&(l.nonce=n.content);l.href=new URL(f,b).href;d.head.append(l)}};d.readyState=="complete"?a():addEventListener("load",a)})([],document.currentScript.src);\n`;
-const FONTS = `(()=>{let d=document,n=d.querySelector("noscript[data-sn-fonts]"),h=n&&n.getAttribute("data-sn-fonts"),k=0,a=()=>{if(k++)return;let l=d.createElement("link");l.rel="stylesheet";n.hasAttribute("crossorigin")&&(l.crossOrigin="");l.href=h;l.onload=()=>setTimeout(()=>d.fonts.ready.then(()=>{try{localStorage["sn-fonts"]=h}catch{}}),100);n.after(l)};if(!h)return;try{if(localStorage["sn-fonts"]==h)return a()}catch{}addEventListener("load",a);try{new PerformanceObserver((_,o)=>{o.disconnect();setTimeout(a,2e3)}).observe({type:"paint",buffered:!0})}catch{}})();`;
+const FONTS = `(()=>{let d=document,h="@H",k=0,a=()=>{if(k++)return;let n=d.querySelector("noscript[data-sn-fonts]"),l=d.createElement("link");l.rel="stylesheet";@C&&(l.crossOrigin="");l.href=h;l.onload=()=>setTimeout(()=>d.fonts.ready.then(()=>{try{localStorage["sn-fonts"]=h}catch{}}),100);n?n.after(l):d.head.append(l)};if(!h)return;try{if(localStorage["sn-fonts"]==h)return a()}catch{}addEventListener("load",a);try{new PerformanceObserver((_,o)=>{o.disconnect();setTimeout(a,2e3)}).observe({type:"paint",buffered:!0})}catch{}})();`;
+/** FONTS for a page: the stylesheet's URL and CORS mode of its `<noscript data-sn-fonts>` (src/vite.ts writes it) */
+function fontsCode(html) {
+  const m = /<noscript data-sn-fonts="([^"]+)"( crossorigin)?/.exec(html);
+  return m ? FONTS.replace('@H', () => m[1].replace(/["\\]/g, '')).replace('@C', m[2] ? '1' : '0') : '';
+}
 
 /** the page module's parts: its imports, the IR, the expression functions' sources */
