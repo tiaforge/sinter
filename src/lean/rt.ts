@@ -1130,8 +1130,7 @@ function resource($, o, versions, pager, fan) {
     // (a dev build: its items' keys checked, its data frozen)
     if (!globalThis.__snNo_dev && DEV) v = DEV.data(name, list && o.key, v);
     if (!globalThis.__snNo_pager && P?.appends(m) && list) for (const x of v) upsert(name, x);
-    // (what `$r` holds of it, as the first frame has it too: ./share.ts `inR`)
-    // (written with the build's constants so a page without lists or `order` ships no sort: `sorted` is `sortBy` by `LOC`)
+    // (what `$r` holds of it, as the first frame has it too, ./share.ts `inR`: written with `sorted`, so that a page with no ordered list ships no sort)
     else if ((s = list ? sorted(v, order) : v ?? null), globalThis.__snNo_layers || !X.st?.(name, s, t)) {
       $.$r[name] = s;
       if (total || pg) meta.total = t;
@@ -1607,7 +1606,8 @@ export function dlg(el, S, bs) {
     const p = lateGet(at);
     p.then(() => g == GEN && at.r && scope(() => bind(el, S, at.r[bs], 0), parent), (e) => {
       if (g != GEN) return;
-      if (at.told != p) unhandled(callError(e), el);
+      // (`callError` of a lazy script's failure is a promise: its fetch tells a stale page)
+      if (at.told != p) Promise.resolve(callError(e)).then((x) => g == GEN && unhandled(x, el));
       at.told = p;
       if (d) wait();
     });

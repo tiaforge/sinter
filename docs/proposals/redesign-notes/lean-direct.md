@@ -10,15 +10,19 @@ direct at `e1036a1` (verified-2). Bytes are first-load JS, gzip -9, each file on
 
 ## 1. Answer
 
-- **Yes, Solid ships about a third of sinter's bytes for the same apps.** On the weather benchmark, Solid's JS is
-  about 5 KB and sinter's 18.7 KB. On RealWorld, Solid's client-side app loads 11.0 KB on the home page and
-  sinter 36.3 KB. RealWorld was measured here; the weather figure is the published one, less its shared stylesheet.
+- **Yes, Solid ships a third to a half of sinter's bytes for the same apps.** On the weather benchmark, Solid's JS is
+  9.3 KB (9,261 B: its runtime ≈3.9 and the app ≈5.3) and sinter's 18.7 KB. On RealWorld, Solid's client-side app
+  loads 11.0 KB on the home page and sinter 36.3 KB. Both measured; an earlier weather figure of ≈5 KB for Solid
+  subtracted a stylesheet the benchmark never counted (§8z).
 - **The gap is in how sinter is built, not in what it does.** Code generated for the weather page against a small
   runtime was 5.7 KB, and the same page written by hand 4.3 KB (both measured by the benchmark session).
 - **Direct alone cannot close the gap.** The interpreter it replaces is about a third of a page's bytes. Direct at
   parity saves 11–23%, which is too little to justify a rewrite, as the benchmark session concluded.
 - **A rewrite can close the gap if direct is the base and four other things change with it** (§4). The budget is
-  about 10 KB for RealWorld's home page and 5 KB for the weather page (estimates), level with Solid.
+  about 10 KB for RealWorld's home page and 5 KB for the weather page (estimates), level with Solid on RealWorld and
+  below it on weather.
+- **The byte goal, restated: about a third less JavaScript than main on the weather page.** Reached and passed: 9.7
+  KB against main's 18.7 (−48%) with a blocking head, 10.1 KB (−46%) with `head: 'async'` (§8z).
 - **Recommendation: go all in, but as a budgeted rewrite with a gate early on, not as a port of today's runtime**
   (§6, §7).
 
@@ -48,7 +52,7 @@ which `rt.js` is 6.5. The page's own code (generated page code, helpers, config,
 
 | app | sinter shipped | direct (parity) | Solid |
 | --- | ---: | ---: | ---: |
-| weather, JS | 18.7 | 11.9 | ≈5.3 (9.2 JS + CSS, published; the shared stylesheet is ≈3.9) |
+| weather, JS | 18.7 | 11.9 | 9.3 (9,261 B: runtime ≈3.9 + app ≈5.3; §8z) |
 | RealWorld home, JS | 36.3 | 28.1 | 11.0 (solid-realworld.netlify.app: `index.js` 8.9 + `Home` 0.9 + `ArticleList` 1.2) |
 
 Solid does not do all that sinter does. Its RealWorld is a client-rendered SPA: an empty root until the script runs,
@@ -111,7 +115,7 @@ RealWorld home, KB gzip:
 | **first load** | **19.4** | **≈10** (Solid: 11.0) |
 | on the critical path (in the head) | – | ≈7–8 (the rest is the interaction chunk) |
 
-Weather: ≈5 KB (generated code against a mini runtime measured 5.7, by hand 4.3; Solid ≈5.3).
+Weather: ≈5 KB (generated code against a mini runtime measured 5.7, by hand 4.3; Solid 9.3).
 
 Caley gains less in proportion, because its own code and libraries are most of its bytes. Direct-opt is already
 72.8 KB against 93.9 shipped on calendar. A lean back end takes the runtime part further, but not the app's code.
@@ -1381,6 +1385,125 @@ Bytes (gzip -9; a two-page build like the test's, a sorted list and a token reso
 check, the head-only embedded data), shared runtime 9,715 -> 9,763 (+48); the tables unchanged (`part` only in a check
 build).
 
+## 8w. Why the repeat visit paints later (2026-12-13)
+
+§8u's repeat visit, taken apart: Chrome traces of the second load (`devtools.timeline`, `v8`,
+`disabled-by-default-v8.compile`; 4× CPU, 150 ms, 1.6 Mbps, HTTP/1.1, 5 loads per build and page, main-thread self
+time from the start of the HTML's parse to FCP, medians). Builds: this branch at bc097a7 and main + levers (`cm-l3`).
+
+| ms before FCP | branch | main + levers | where the branch's extra time goes |
+| --- | ---: | ---: | --- |
+| contacts (first frame) | 151 | 119 | code cache written 16 (main 3), first frame drawn 10, runtime 4 |
+| calendar | 186 | 69 | page renders 48 (its script 20, bindings 28), code cache 22 (main 4), style + layout 34 (main 16) |
+| tasks | 144 | 80 | code cache 24 (main 4), page script and bindings 24, style 19 (main 15) |
+| mail | 319 | 127 | style 46 (main 22), page renders 67, layout 12, code cache 7 |
+| RealWorld login (first frame) | 63 | 58 | the same within noise (FCP 260 against 269 in the traces) |
+
+Three causes, in order of size:
+- **The second visit compiles and writes the code cache before the paint.** Chrome writes a script's V8 code cache
+  on its second run and reads it from the third. A classic script's cache is written right after it runs, in the same
+  task (`v8.produceCache`: the shared runtime's 196 KB cache 2–15 ms, contacts' page script 145 KB 2–11 ms, the
+  first-frame script and tables 3–5 ms), so on the branch it is before the first paint. Main's module scripts write
+  theirs (`produceModuleCache`: 25 ms for the page module, 16 for vendor) after their first frame. On the third visit
+  every script reads its cache (the runtime runs in 0.4–2.3 ms) and the cost goes.
+- **On a page without a first frame, the page renders before the first paint.** The page's `async` script is cached,
+  so it runs during the parse and binds each root as the parser passes it (spec, "It renders as the parser goes"),
+  and the first paint comes after the whole render, with its style and layout: calendar's week, mail's list. Main
+  paints its shell first (3–5% of the text) and renders afterwards. This is why the branch's first frame holds
+  91–100% of the text. It is the design, not a stall.
+- **On a first-frame page the first frame's own cost.** The parser-blocking script and tables, the draw (10 ms) and
+  the runtime's evaluation (deferred, it runs in the parse's last task) come before the first paint. The page's
+  script does not hold the paint: Chrome yields to rendering between deferred scripts, and in the traces the first
+  frame's picture is painted between the runtime and the page's script.
+
+**The trade, measured** (ff6.mjs = ff5.mjs plus CLS and LCP observers and `REPEAT=n` warm-up loads; 7 runs; FCP /
+text in the first painted frame / 98% text / LCP / CLS (worst run), ms):
+
+| second visit | branch | main + levers |
+| --- | --- | --- |
+| mail | 468 / 6% / 799 / 512 / 0.046 | 396 / 5% / 841 / 624 / 0.001 |
+| calendar | 400 / 100% / 392 / 400 / 0 | 312 / 3% / 507 / 508 / 0 |
+| contacts | 344 / 100% / 316 / 384 / 0 | 316 / 100% / 314 / 316 / 0 |
+| tasks | 320 / 21% / 448 / 448 / 0.039 | 280 / 21% / 410 / 416 / 0.039 |
+| settings | 324 / 100% / 348 / 376 / 0 | 284 / 17% / 382 / 392 / 0 |
+| search | 316 / 100% / 372 / 316 / 0.001 | 292 / 100% / 292 / 292 / 0 |
+
+(load 1.4 at start, 1.8 at end)
+
+| third visit (code cache read) | branch | main + levers |
+| --- | --- | --- |
+| mail | 284 / 4% / 601 / 460 | 344 / 5% / 717 / 616 |
+| calendar | 328 / 100% / 334 / 344 | 308 / 3% / 396 / 404 |
+| contacts | 344 / 100% / 340 / 344 | 364 / 100% / 360 / 364 |
+| tasks | 300 / 21% / 436 / 444 | 280 / 21% / 415 / 424 |
+| settings | 316 / 100% / 318 / 328 | 272 / 17% / 325 / 340 |
+| search | 316 / 100% / 328 / 316 | 308 / 100% / 345 / 308 |
+
+(load 1.8 at start, 12.6 at end: another session's run began during the last pages. Traces of the third visit, 5
+loads: contacts 88 ms before FCP on the branch against 122 on main, FCP 329 against 379)
+
+Verdict: where the branch's first paint is later, it is mostly a paint of a different thing. On calendar and
+settings main's earlier paint is its shell (3–17% of the text), and the branch's LCP and full text come 7–115 ms
+sooner on both visits, CLS 0 on both builds. Mail: full text and LCP sooner on the branch (by 42 and 112 ms). The real losses are small:
+contacts and search, where both paint all the text, by 24–80 ms on the second visit, level or ahead on the third;
+tasks, by 20–40 ms on both visits (runtime and page script, no first frame). Tasks' CLS (0.039) is main's; mail's
+0.046 (main 0.001) was not looked into.
+
+**Tried: the page mounts after the first frame's paint** (branch `repeat-yield-experiment`, ef29c51..39bb62c, not
+kept). Where the first frame drew all of the first render and had not been painted when the page's script ran, the
+runtime mounted after the next animation frame (`__snFFWait`), held interactions and early-request responses waiting
+for it. Second visit, 13 runs: contacts 348 → 344, settings 332 → 324, search 316 → 336 (an earlier 7-run pass: 360
+→ 312, 312 → 308, 324 → 328); RealWorld, 11 runs: login 260 → 268, register 276 → 264. Cold (h2, 11–13 runs):
+contacts 744 → 736, settings 808 → 800, login 672 → 672, register 672 → 668. Within noise both ways: the traces
+show why, the paint already comes before the page's script in most loads (above). Suite and test passed with it
+(346 files; a test that the mount comes a frame after the draw failed without it).
+
+Not tried, and why: writing the code cache on the first visit needs a service worker (Chrome writes the cache of
+scripts a worker caches at install); yielding before a page without a first frame renders would paint its shell
+first, as main does, and move its text and LCP later by at least a frame's style and layout, the trade the design
+rejects. Scripts: scratchpad `rep-trace.mjs` (trace of the timed load; `WARM=n`), `rep-sum.mjs` (self time to FCP),
+`rep-ana.mjs` (timeline), `ff6.mjs`.
+
+## 8z. Byte work, and Solid's weather figure corrected (2026-12-13)
+
+Another session's byte work (branch `claude/dazzling-faraday-50ytwy`), merged here and checked:
+- **Guards the minifier could not fold, gone:** the `$now` clock, the model's debounce tail, `pp` in `list()`.
+- **More per-page flags** in generate.ts's `on` table: simple rows (`rows`), lazy modules (`lz`), early requests
+  (`er`), key filters (`kmod`, `klet`), reach checks (`conds`), persisted models (`mp`), `$f` (`f`), the sign-in guard
+  (`si`), streams (`sse`, `fed`), constants (`fx`), low priority (`lo`), text marks (`tmark`), morph roots (`vt`) and
+  key kinds (`kfn`, `kfl`, `kid`); `share` exact (`mayShare`: resources whose URLs start with literals that cannot
+  begin the same string share no request); the refresh clock and the pager's and `total`'s `$meta` fields behind
+  their flags; `acache` (a 401 clears the page-load cache) only where a page caches.
+- **`typing` narrowed:** the clause "a resource and any text model" went; what is left (a typed `$url` write, a text
+  model whose written path is a resource's dependency or reaches one through the path table, a resource whose code
+  reads a typed state field) is the runtime's own condition for a resource to reload in a keystroke's flush (`spread`:
+  a reach entry or the written node itself; a resource reached only through another resource's `$r` reloads after
+  that one's response, past the keystroke's microtask). Kept as is.
+- **One flight, tried and removed:** binding a small page's roots at DOMContentLoaded instead of as the parser passes
+  them (`prog`) saved about 100 B but shifted the layout under CPU load (test/vite/reserve.test.ts failed 1 run in 8
+  with it, 0 in 28 without): the roots are bound as the parser goes on every page.
+- **One script** for a build of exactly one page with nothing loaded later (`ONE`): the runtime in the page's script.
+  With `head: 'async'` a 453 B parser-blocking script (src/lean/hold.ts) holds clicks and submits until that script
+  runs. No `@view-transition` prelude in a one-page build, `generatedCode: { symbols: false }` on the runtime.
+- Found while checking: `lz` was off on a page whose only lazy load is its closed dialogs' later module, so a deploy
+  that removed that script was reported as "did not load", not stale; and that report's `detail.error` was a promise
+  (`callError` unawaited in `late`). Both fixed, with a Chromium test.
+
+Weather, gzip -9 of `dist/assets/*.js` (the copy of the benchmark's app, its own config and the same with `head: 'async'`):
+
+| build | blocking head | `head: 'async'` |
+| --- | ---: | ---: |
+| main (§8u, `firstPaint: false`, not re-measured) | 18,693 B | – |
+| this branch before the merge (ac11466) | 12,693 B (two scripts) | 12,693 B |
+| merged | 9,849 B (one script) | 10,140 B (page 9,687 + hold 453) |
+| Solid / Preact / VanJS (the benchmark's builds, JS only) | 9,261 / 10,106 / 5,767 B | |
+
+Against main: −48% with a blocking head, −46% with `async`, past the goal of about a third (§1). RealWorld's shared
+runtime went from 17,557 to 16,409 B (the other session's figure). Solid's figure: the benchmark session's write-up
+gave "Solid ≈5.3 KB" as 9.2 KB of JS and CSS less a 3.9 KB shared stylesheet, but the benchmark counts no stylesheet:
+the 9.2 KB is Solid's JS, its runtime ≈3.9 KB and the app ≈5.3 KB. §1, §3 and §5 now say 9.3 KB. RealWorld e2e 140/140
+with the first-frame check (175 frames, none differ); the weather suite 22/22 in both head modes.
+
 ## 9. How this was measured
 
 - Builds: `examples/realworld` as shipped; the same with `bench/direct`'s plugin (`WITH_DIRECT=1` copies);
@@ -1390,6 +1513,7 @@ build).
   static imports, modulepreloads; gzip -9 per file, shared by source map coverage).
 - `node bench/bytes/sections.mjs <chunk.js> /rt.js`: `rt.js`'s share by its `// ----` sections.
 - Solid RealWorld: the files of https://solid-realworld.netlify.app/ as served on 2026-12-11, gzip -9 each.
-- Weather Solid and the 5.7 / 4.3 KB figures: from the benchmark session's write-up (`docs/weather-comparison.md`
-  and `docs/proposals/redesign-notes/direct-code.md` §3, §7 on `claude/tender-sagan-2yomjr`).
+- The 5.7 / 4.3 KB figures: from the benchmark session's write-up (`docs/weather-comparison.md` and
+  `docs/proposals/redesign-notes/direct-code.md` §3, §7 on `claude/tender-sagan-2yomjr`). Weather Solid, Preact and
+  VanJS: the benchmark's own builds of each app, gzip -9 of their JS (§8z).
 - Gate 0: `bench/lean/README.md` (builds, e2e, Lighthouse and byte tools, with their commands).

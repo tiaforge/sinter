@@ -573,10 +573,11 @@ export function generatePage(p, lz, paths) {
     order: has('order'), pager: has('paginate'), emb: has('data'), so: has('so'), each: has('each'),
     ver: !!versioned && rs.some((r) => !r.call && !r.each), typing: typed || soft || rs.some((r) => [r.u, r.when, r.call?.args, r.each?.list].some((f) => f != null && [...typedState].some((p) => new RegExp(p.replace(/\$/g, '\\$') + '(?![\\w$])').test(fns[f])))),
     share: mayShare(rs.filter((r) => !r.call && !r.each), p.fns),
-    // (simple rows: a template of value bindings and handlers only; lazy modules; requests the early script may send)
+    // (simple rows: a template of value bindings and handlers only; lazy modules, or a later module, whose failed load
+    // `callError` tells a stale page from; requests the early script may send)
     // (a reach entry with checks left to the run time, or simple rows, whose list picks rows by an entry's checks)
     conds: ts.some((t) => t.sm) || (ir.ps?.r ?? []).some((es) => (es || []).some((e) => typeof e != 'number')),
-    rows: ts.some((t) => t.sm), lz: !!ir.lm?.length, er: rs.some((r) => r.er && r.u != null),
+    rows: ts.some((t) => t.sm), lz: !!ir.lm?.length || split, er: rs.some((r) => r.er && r.u != null),
     // (a model kept in localStorage; `$f` named by an expression; `data-sn-signed-in`; a stream, a resource one feeds; a
     // constant resource; a low-priority one)
     kfn: use.has('kfn'), kfl: use.has('kfl'), kid: use.has('kid'),

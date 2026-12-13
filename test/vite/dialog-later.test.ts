@@ -40,7 +40,7 @@ test.skipIf(!chromium)('closed dialogs render from a later script: waited for wh
   try {
     server = await preview({ root, logLevel: 'silent', build: { outDir: out }, preview: { port: 0 } });
     const url = server.resolvedUrls!.local[0]!;
-    const open = async (fail: number | 'hold') => {
+    const open = async (fail: number | 'hold' | 'gone') => {
       const tab = await browser.newPage();
       const errors: string[] = [], reported: string[] = [];
       tab.on('pageerror', (e) => errors.push(e.message));
@@ -49,6 +49,8 @@ test.skipIf(!chromium)('closed dialogs render from a later script: waited for wh
       let release = () => {}, asked = 0;
       const held = new Promise<void>((r) => (release = r));
       await tab.route(`**/${later[0]}`, async (r) => {
+        // (a deploy removed it: its load and the report's fetch both 404)
+        if (fail == 'gone') return r.fulfill({ status: 404, body: '' });
         // (a failure's report fetches the URL too, to tell a stale page: not a load)
         if (r.request().resourceType() != 'script') return r.continue();
         asked++;
@@ -107,6 +109,18 @@ test.skipIf(!chromium)('closed dialogs render from a later script: waited for wh
       await tab.evaluate(() => { const d = document.querySelector('#d') as HTMLDialogElement; d.close(); d.showModal(); });
       await has(tab, '#d li:last-child', 'later-row b 1');
       expect(asked()).toBe(3);
+      expect(errors).toEqual([]);
+      await tab.close();
+    }
+    // a deploy removed it: reported as a stale page (sinter's loadError), on a page with no lazy lets of its own
+    {
+      const { tab, errors, reported } = await open('gone');
+      await tab.goto(url);
+      await tab.waitForFunction(() => document.querySelector('#n')?.textContent === 'count 1');
+      await tab.waitForTimeout(100);
+      await tab.evaluate(() => (document.querySelector('#d') as HTMLDialogElement).showModal());
+      await expect.poll(() => reported.length).toBe(1);
+      expect(reported).toEqual(['this page is out of date: reload it']);
       expect(errors).toEqual([]);
       await tab.close();
     }
