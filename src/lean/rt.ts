@@ -273,11 +273,15 @@ const step = (n) => { const e = extent(n); return e !== n ? e : n.nextSibling; }
  * already, which the walk steps over
  */
 export function P(f, path, anchor, fresh?) {
-  if (fresh && !anchor) { let n = f.firstChild; for (let x = 0; ; n = n.firstChild) { for (let c = path[x]; c--;) n = n.nextSibling; if (++x == path.length) return n; } }
   let n = f.firstChild;
-  for (let c = path[0]; c-- && n;) n = step(n);
-  for (let x = 1; x < path.length && n; x++) { n = n.firstChild; for (let c = path[x]; c-- && n;) n = step(n); }
-  if (!n) throw Error(`sinter direct: no node at ${path} in ${f.firstElementChild?.outerHTML?.slice(0, 120)}`);
+  // (a clone: nothing is rendered in it yet, so the compiler's counts are child indices; only nodes a page rendered,
+  // which a swap hands over, need the walk that steps over what their anchors hold)
+  if (globalThis.__snNo_swap || fresh) for (let x = 0; ; n = n.firstChild) { for (let c = path[x]; c--;) n = n.nextSibling; if (++x == path.length) break; }
+  else {
+    for (let c = path[0]; c-- && n;) n = step(n);
+    for (let x = 1; x < path.length && n; x++) { n = n.firstChild; for (let c = path[x]; c-- && n;) n = step(n); }
+    if (!n) throw Error(`sinter direct: no node at ${path} in ${f.firstElementChild?.outerHTML?.slice(0, 120)}`);
+  }
   if (!anchor) return n;
   const e = end(n);
   e.$s = n;
