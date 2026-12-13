@@ -70,7 +70,9 @@ test.skipIf(!chromium)('a click or submit before the page script is held and rep
         posts.length = 0;
         const tab = await browser.newPage();
         const errors: string[] = [], navs: string[] = [];
-        tab.on('pageerror', (e) => errors.push(e.message));
+        // (not Chrome's own rejection of a cross-document view transition it aborted under load: it comes with no stack,
+        // on the page with no script, where nothing could catch it)
+        tab.on('pageerror', (e) => { if (!(/^Transition was aborted/.test(e.message) && !e.stack?.includes(' at '))) errors.push(e.message); });
         tab.on('framenavigated', (f) => f === tab.mainFrame() && navs.push(f.url()));
         let release = () => {};
         const held = new Promise<void>((r) => (release = r));
