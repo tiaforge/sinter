@@ -25,7 +25,7 @@ function schedule(e) {
 const want = () => {
   if (queued) return;
   // (a server event's changes: with the next frame, so a burst renders once; a flush before it takes them along)
-  if (streaming && !sys.hidden() && (framed || sys.frame(() => { framed = false; if (!queued && (DIRTY.length || queue.size)) { queued = true; flush(); } }))) return void (framed = true);
+  if (!globalThis.__snNo_sse && streaming && !sys.hidden() && (framed || sys.frame(() => { framed = false; if (!queued && (DIRTY.length || queue.size)) { queued = true; flush(); } }))) return void (framed = true);
   queued = true;
   queueMicrotask(flush);
 };
@@ -50,9 +50,9 @@ function flush() {
     for (const e of list) !globalThis.__snNo_dialog && e.dl && (closing.has(e.dl) || !isOpen(e.dl)) ? held.add(e) : run(e);
     if (dv) DEV.after();
   }
-  MARKED.clear();
+  if (!globalThis.__snNo_conds) MARKED.clear();
   queued = false;
-  for (const f of AFTER) f();
+  if (!globalThis.__snNo_si) for (const f of AFTER) f();
   // what the swap waits on (a view transition's morph, swap-run.ts): after each flush
   if (!globalThis.__snNo_swap) for (const f of AF.slice()) f();
 }
@@ -103,7 +103,7 @@ export function dispose(n) {
 /** runs `fn` now and again whenever a path of `d` it depends on is marked (its checks read `S`) */
 export function effect(fn, d, S) {
   // a simple row's binding: one of its row's updaters, which its list runs (no effect of its own)
-  if (ROW) { ROW.push(fn); fn(); return; }
+  if (!globalThis.__snNo_rows && ROW) { ROW.push(fn); fn(); return; }
   const e = node(fn, d, S);
   run(e);
   return e;
@@ -165,7 +165,8 @@ const top = (w) => {
 /** a write of path node `w`, its `{name}` segments as the writer's scope `S` has them: what it reaches runs at the flush */
 export function mark(w, S) {
   if (w == null || w < 0 || !PS) return;
-  DIRTY.push([w, slots(w).map((n) => (S ? '' + S[n] : '{' + n + '}'))]);
+  // (a build whose tables leave no check to the run time, `__snNo_conds`: the node alone)
+  DIRTY.push([w, globalThis.__snNo_conds ? 0 : slots(w).map((n) => (S ? '' + S[n] : '{' + n + '}'))]);
   want();
 }
 /** each path of a write list */
@@ -177,17 +178,20 @@ function spread() {
   const ds = DIRTY;
   DIRTY = [];
   for (const [w, v] of ds) {
-    for (const e of entries(w)) {
-      if (!passes(e, v)) continue;
-      const s = SUBS[e.d];
+    // (`__snNo_conds`: every reach entry of the build's pages is a node reached without checks, and no list has simple
+    // rows: the entries as the table has them, their numbers)
+    const es = globalThis.__snNo_conds ? PS.r[w] || [] : entries(w);
+    for (const e of es) {
+      if (!globalThis.__snNo_conds && !passes(e, v)) continue;
+      const d = globalThis.__snNo_conds ? e : e.d, s = SUBS[d];
       if (!s) continue;
-      const ins = PS.k?.[w] == '**' ? depth(w) - 1 <= depth(e.d) : depth(w) > depth(e.d);
-      for (const f of s) if (f.L ? f.L(e, v) : !e.conds.length || level(e, v, f.S, isMarked)) { if (ins) f.in = 1; schedule(f); }
+      const ins = PS.k?.[w] == '**' ? depth(w) - 1 <= depth(d) : depth(w) > depth(d);
+      for (const f of s) if (globalThis.__snNo_conds || (f.L ? f.L(e, v) : !e.conds.length || level(e, v, f.S, isMarked))) { if (ins) f.in = 1; schedule(f); }
     }
     // (what the runtime itself follows of a fixed path, `$meta.<name>`, that no binding of the page reads: the table
     // has no entry of it for itself)
     const o = SUBS[w];
-    if (o && !entries(w).some((e) => e.d === w)) for (const f of o) schedule(f);
+    if (o && !es.some((e) => (globalThis.__snNo_conds ? e : e.d) === w)) for (const f of o) schedule(f);
     const t = TOPS[top(w)];
     if (t) for (const f of t) schedule(f);
   }
@@ -363,7 +367,8 @@ export const roots = ($, ns, need) => {
       // (a root a binding of this pass replaced: found again)
       if (at && !at.isConnected) { found = null; at = (m = index()).get(n[0]); }
       // bound once the parser is past it (it or an ancestor has a following node) and the templates it renders are there
-      if (!last && n[0] >= 0 && (!at || !(vt ? n[1] !== 1 && n.some(isVt) : past(at)) || ts.some((t) => !document.getElementById('sn-t-' + t)))) { i++; continue; }
+      // (a document that comes in one flight, lean/vite.ts `FLIGHT`: its nodes once it is parsed, nothing before)
+      if (!last && n[0] >= 0 && (globalThis.__snNo_prog || !at || !(!globalThis.__snNo_vt && vt ? n[1] !== 1 && n.some(isVt) : past(at)) || ts.some((t) => !document.getElementById('sn-t-' + t)))) { i++; continue; }
       todo.splice(i, 1);
       if (at) scope(() => bind(n[1] === 1 ? A(n[0]) : at, $, n), parent);
       // (a dev build: a node twice (warning 1) or missing (2), as a comment-stripping minifier leaves an anchor)
@@ -372,11 +377,12 @@ export const roots = ($, ns, need) => {
     return !todo.length;
   };
   if (pass(document.readyState != 'loading')) return;
+  if (globalThis.__snNo_prog) return void document.addEventListener('DOMContentLoaded', () => pass(true), { once: true });
   const hurry = () => pass(false, 1);
-  const done = () => { mo.disconnect(); HURRY.delete(hurry); };
+  const done = () => { mo.disconnect(); if (!globalThis.__snNo_vt) HURRY.delete(hurry); };
   const mo = new MutationObserver(() => pass() && done());
   mo.observe(document, { childList: true, subtree: true });
-  HURRY.add(hurry);
+  if (!globalThis.__snNo_vt) HURRY.add(hurry);
   document.addEventListener('DOMContentLoaded', () => { done(); pass(true); }, { once: true });
 };
 const past = (n) => { for (; n && n !== document; n = n.parentNode) if (n.nextSibling) return true; return false; };
@@ -415,7 +421,7 @@ export const text = (el, S, d, f, after) => {
   // (in a clone: an empty comment, its mark, then another, its place)
   let m;
   // (a text run's own node, `" "` in its template, is written itself)
-  if (el.nodeType != 3 && (after || el.localName == 'template' || !globalThis.__snNo_tslot && el.nodeType == 8)) {
+  if (!globalThis.__snNo_tmark && el.nodeType != 3 && (after || el.localName == 'template' || !globalThis.__snNo_tslot && el.nodeType == 8)) {
     const n = (m = el).nextSibling;
     if (n?.nodeType == 3) el = n;
     else { const t = new Text(); n?.nodeType == 8 && !n.data ? n.replaceWith(t) : el.after(t); el = t; }
@@ -425,7 +431,7 @@ export const text = (el, S, d, f, after) => {
   return effect(() => {
     const v = '' + (f(S) ?? '');
     // a text node something else replaced (a translation extension): the text after the mark now
-    if (m && el.parentNode !== m.parentNode) { const n = m.nextSibling; n?.nodeType == 3 ? (el = n) : m.after((el = new Text())); }
+    if (!globalThis.__snNo_tmark && m && el.parentNode !== m.parentNode) { const n = m.nextSibling; n?.nodeType == 3 ? (el = n) : m.after((el = new Text())); }
     if (el.nodeType == 3) { if (el.data !== v) el.data = v; } else if (el.textContent !== v) el.textContent = v;
   }, d, S);
 };
@@ -501,7 +507,7 @@ export function model(el, S, d, w, kind, get0, set0, key, ms) {
   const get = () => get0(S), set = (v) => { set0(S, v); marks(w, S); };
   const C = !globalThis.__snNo_mcheck, L = !globalThis.__snNo_mselect, check = C && (el.type == 'checkbox' || el.type == 'radio'),
     num = !globalThis.__snNo_mnum && (el.type == 'number' || el.type == 'range');
-  if (key) {
+  if (!globalThis.__snNo_mp && key) {
     const v = load(key);
     if (v !== undefined) set(v);
     effect(() => save(key, get()), w, S);
@@ -534,15 +540,18 @@ export function model(el, S, d, w, kind, get0, set0, key, ms) {
   if (el.form) hand(el.form, 'reset', (e) => (sys.setTimeout(() => e.defaultPrevented || (C && el.type == 'radio' && !el.checked) || write(), 0, 'task'), 0));
   // a keystroke in a text field: the resources it changes load once the typing pauses (sinter's `changed(soft)`)
   // (a field's `change` too: a value set without `input`, as a number field's spinner may)
-  if ((globalThis.__snNo_debounce || !ms) && type == 'input') ev('change', write);
-  if (globalThis.__snNo_debounce || !ms) return void ev(type, () => { write(); if (!globalThis.__snNo_typing && kind == 'text' && !el.localName.includes('-')) { SOFT = true; queueMicrotask(() => { SOFT = false; }); } });
-  // `data-sn-model-debounce`: it writes once the field pauses, with the value it has then (not typing: the pause is
-  // over); a text field's `change` (Enter, leaving it) ends the pause
-  let t;
-  const later = (wait) => { const u = cause(); sys.clearTimeout(t); t = sys.setTimeout(() => el.isConnected && as(u, write), wait, 'debounce'); };
-  onEnd(() => sys.clearTimeout(t));
-  ev('change', () => { if (type != 'input') return later(ms); sys.clearTimeout(t); write(); });
-  if (type == 'input') ev('input', () => later(ms));
+  if (globalThis.__snNo_debounce || !ms) {
+    if (type == 'input') ev('change', write);
+    ev(type, () => { write(); if (!globalThis.__snNo_typing && kind == 'text' && !el.localName.includes('-')) { SOFT = true; queueMicrotask(() => { SOFT = false; }); } });
+  } else {
+    // `data-sn-model-debounce`: it writes once the field pauses, with the value it has then (not typing: the pause is
+    // over); a text field's `change` (Enter, leaving it) ends the pause
+    let t;
+    const later = (wait) => { const u = cause(); sys.clearTimeout(t); t = sys.setTimeout(() => el.isConnected && as(u, write), wait, 'debounce'); };
+    onEnd(() => sys.clearTimeout(t));
+    ev('change', () => { if (type != 'input') return later(ms); sys.clearTimeout(t); write(); });
+    if (type == 'input') ev('input', () => later(ms));
+  }
 }
 
 /** a handler: `f(event)`; `q`/`m` a key filter (sinter's keys.ts), `ms` a debounce */
@@ -553,7 +562,7 @@ export function on(el, S, w, type, f0, q, m = 0, ms) {
   const hs0 = SH.get(f0) ?? (SH.set(f0, new Map()), SH.get(f0)), k = q == null && !ms ? '' : q + '\0' + m + '\0' + ms;
   let h = hs0.get(k);
   if (!h) hs0.set(k, (h = (e, el, S) => {
-    if (!globalThis.__snNo_keys && q != null && !keyMatch(q, m, el, e, MAC ??= isMac())) return 0;
+    if (!globalThis.__snNo_keys && q != null && !keyMatch(q, m, el, e, globalThis.__snNo_kmod ? false : (MAC ??= isMac()))) return 0;
     // (one that throws is reported, as sinter's: the event goes on; what it wrote before is marked)
     const f = () => { try { f0(hs(S, el, e)); } catch (err) { console.error(err); } marks(w, S); };
     // (a debounced handler runs in the context of the event that caused it, as sinter's does; it counts as handled)
@@ -739,13 +748,14 @@ function inOrder(rs) {
  */
 /** `sd`: a simple template's (value bindings and handlers only) dependencies, by its value bindings in order */
 export function list(at, S, d, items, x, k, item, index, ii, fl = 0, sd) {
-  const parent = owner, ts = TS, ri = fl & 1, dv = fl & 2, simple = !!sd, k0 = !!k;
+  const parent = owner, ts = TS, ri = fl & 1, dv = fl & 2, simple = !globalThis.__snNo_rows && !!sd, k0 = !!k;
   // a row's key: the template's key expression, its key fields, else the item itself (an object) or its index
-  const key = typeof k == 'function' ? (it, i) => k(sub(S, { [item]: it, ...(index && { [index]: i }), ...(ii && { [ii]: i }) }))
-    : k ? (it) => k.reduce((a, f, i) => (i ? a + '|' + it[f] : it[f]), 0)
-      : (it) => (it && typeof it == 'object' ? it : typeof it + it);
+  // (per page, the build keeps the kinds of key its lists have: `kfn`, `kfl`, `kid`)
+  const key = !globalThis.__snNo_kfn && typeof k == 'function' ? (it, i) => k(sub(S, { [item]: it, ...(index && { [index]: i }), ...(ii && { [ii]: i }) }))
+    : !globalThis.__snNo_kfl && k ? (it) => k.reduce((a, f, i) => (i ? a + '|' + it[f] : it[f]), 0)
+      : globalThis.__snNo_kid ? null : (it) => (it && typeof it == 'object' ? it : typeof it + it);
   // (a definition's rows, a component's props: a new object of the same values keeps the row as it is)
-  const pp = item[0] == '$' && item[1] == 'p';
+  const pp = !globalThis.__snNo_pp && item[0] == '$' && item[1] == 'p';
   let rows = new Map(), order = [], due = [], pre = adoptable(at);
   effect(() => {
     const v = items(S), all = v == null ? [] : Array.isArray(v) ? v : [...v];
@@ -780,7 +790,7 @@ export function list(at, S, d, items, x, k, item, index, ii, fl = 0, sd) {
         let again = dv || INSIDE;
         if (o[item] !== it && !(pp && !INSIDE && sameProps(o[item], it))) { put(o, item, it); again = 1; }
         if (moved) { if (index) o[index] = i; if (ii) o[ii] = i; if (ri) again = 1; }
-        if (again) r.fx ? r.fx.forEach(call) : rerun(r.s, INSIDE);
+        if (again) !globalThis.__snNo_rows && r.fx ? r.fx.forEach(call) : rerun(r.s, INSIDE);
       } else {
         const o = Object.create(S);
         put(o, item, it);
@@ -809,7 +819,7 @@ export function list(at, S, d, items, x, k, item, index, ii, fl = 0, sd) {
     // every row goes, and the list is all its parent holds: at once (the focus in one goes to the parent)
     if (!next.size && rows.size && (globalThis.__snNo_env || !KEEP) && at.$s && box.firstChild === at.$s && box.lastChild === at) {
       const had = f !== box && box.contains(f);
-      for (const r of rows.values()) r.s ? dispose(r.s) : (r.fx = null);
+      for (const r of rows.values()) globalThis.__snNo_rows || r.s ? dispose(r.s) : (r.fx = null);
       box.replaceChildren(at.$s, at);
       rows = next;
       order = [];
@@ -823,7 +833,7 @@ export function list(at, S, d, items, x, k, item, index, ii, fl = 0, sd) {
       const ns = range(r.first, r.last);
       if (lost < 0 && ns.some((x) => x.contains(f))) (lost = r.o - g), (fat = focusables(ns).indexOf(f));
       g++;
-      r.s ? dispose(r.s) : (r.fx = null);
+      globalThis.__snNo_rows || r.s ? dispose(r.s) : (r.fx = null);
       drop(ns);
     }
     // in order, from the end: a row already in place is not moved (a moved element loses focus)
@@ -874,7 +884,7 @@ export function list(at, S, d, items, x, k, item, index, ii, fl = 0, sd) {
       return true;
     };
   }
-  onEnd(() => { for (const r of rows.values()) { r.s ? dispose(r.s) : (r.fx = null); drop(range(r.first, r.last)); } });
+  onEnd(() => { for (const r of rows.values()) { globalThis.__snNo_rows || r.s ? dispose(r.s) : (r.fx = null); drop(range(r.first, r.last)); } });
 }
 const call = (f) => f();
 /** a simple template's value bindings (its rows' updaters): by dependency node, their places; all their nodes */
@@ -1040,14 +1050,17 @@ export const keyOf = (d, x) => (d?.key ? d.key.map((k) => x?.[k]).join('\u0000')
  * Embedded data (`data`) is used at mount instead of a request
  */
 /** what a resource's request depends on: the paths its `src`, `when`, arguments and body read; its pager's page in the URL */
-export const deps = ($, o) => [...(o.deps ?? []), ...(o.paginate?.model ? [PS.x['$url.' + o.paginate.model] ?? PS.x.$url] : [])];
+export const deps = ($, o) => [...(o.deps ?? []), ...(!globalThis.__snNo_pgmodel && o.paginate?.model ? [PS.x['$url.' + o.paginate.model] ?? PS.x.$url] : [])];
 /** every resource's `$r` and `$meta` entries, before any of them runs (one's `when` may read another's state) */
 function declare($, all) {
   for (const d of all) {
-    const m = {}, o = { loading: false, error: null, loadedAt: null, ...(d.total || d.paginate ? { total: null } : {}), ...(d.paginate ? { page: 1, pages: null, from: null, to: null, hasNext: false, hasPrev: false } : {}), ...(d.fed ? { live: null } : {}) };
+    const m = {}, o = { loading: false, error: null, loadedAt: null };
+    if ((!globalThis.__snNo_total || !globalThis.__snNo_pager) && (d.total || d.paginate)) o.total = null;
+    if (!globalThis.__snNo_pager && d.paginate) Object.assign(o, { page: 1, pages: null, from: null, to: null, hasNext: false, hasPrev: false });
+    if (!globalThis.__snNo_fed && d.fed) o.live = null;
     for (const k in o) cell(m, k, '$meta.' + d.name, o[k]);
     $.$meta[d.name] = m;
-    cell($.$r, d.name, '$r.' + d.name, d.list ? [] : null);
+    cell($.$r, d.name, '$r.' + d.name, !globalThis.__snNo_list && d.list ? [] : null);
   }
 }
 /** a field whose write (of another value) marks the fixed path `p` */
@@ -1058,7 +1071,7 @@ export function resources($, ver, pager, fan) {
   declare($, DEFS_ALL);
   for (const d of DEFS_ALL) resource($, d, ver, pager, fan);
   // back from the bfcache, or online again: the data may have changed meanwhile (a stream's resources: its reconnect reloads them)
-  const again = () => { for (const d of DEFS_ALL) if (!d.fed) loaders[d.name]?.load(); };
+  const again = () => { for (const d of DEFS_ALL) if (globalThis.__snNo_fed || !d.fed) loaders[d.name]?.load(); };
   onEnd(sys.listen('pageshow', (e) => e?.persisted && again()));
   onEnd(sys.listen('online', again));
   // prerendered (Speculation Rules): loaded while nobody saw it, maybe minutes ago; shown, everything loads again
@@ -1127,7 +1140,7 @@ function resource($, o, versions, pager, fan) {
   };
   /** a response stored (`req` its URL, for the page-load cache); what `then` gets */
   const store = (b, m, req) => {
-    const [v, t] = received(b, select, total), more = pg?.more;
+    const [v, t] = received(b, select, total), more = pg ? pg.more : null;
     fill(v, t, m, more ? !!pick(b, more) : null);
     meta.error = null;
     if (lc) lc.loaded(o, req, !globalThis.__snNo_pager && P?.appends(m));
@@ -1136,19 +1149,19 @@ function resource($, o, versions, pager, fan) {
   /** loaded: `then` runs with what the load stored */
   const done = (v) => {
     // (a constant, `fx`: read at build time, never loaded, `loadedAt` stays null)
-    if (!o.fx) meta.loadedAt = new Date(sys.now());
+    if (globalThis.__snNo_fx || !o.fx) meta.loadedAt = new Date(sys.now());
     meta.loading = false;
     if (then) { then(sub($, { $result: v })); marks(o.w, $); }
   };
   const fail = (e, known) => {
     meta.error = e;
     meta.loading = false;
-    for (const g of guards) g();
+    if (!globalThis.__snNo_si) for (const g of guards) g();
     if (!known) unhandled(e, null, name);
   };
   let flying = 0;
   // `refresh` (clock): a load running settles and starts the clock again; with `when` falsy there is nothing to load
-  const settled = clock(o, () => !flying && last != null && load(last, call && cargs, undefined, true));
+  const settled = globalThis.__snNo_refresh ? null : clock(o, () => !flying && last != null && load(last, call && cargs, undefined, true));
   let first = true, again = null, loud = false, cargs;
   /** loads `id` (a URL, a call's arguments as JSON); `m`: the pager's move, its current one by default */
   const load = (id, args, m, quiet) => {
@@ -1159,7 +1172,7 @@ function resource($, o, versions, pager, fan) {
     if (!globalThis.__snNo_tokens && !call && !body && tok.out?.(id)) {
       if (!globalThis.__snNo_pager && P) m ??= P.current();
       fill(null, null, m, null);
-      for (const g of guards) g();
+      if (!globalThis.__snNo_si) for (const g of guards) g();
       done(null);
       settled?.(meta.error == null);
       P?.settled(meta.error == null);
@@ -1170,12 +1183,12 @@ function resource($, o, versions, pager, fan) {
     const req = !globalThis.__snNo_pager && P ? P.request(id, m) : id;
     if (!quiet) meta.loading = true;
     hold((async () => {
-      flying++;
+      if (!globalThis.__snNo_refresh || !globalThis.__snNo_pager) flying++;
       // writes made while it runs (server events, settled optimistic changes) are replayed on its response (rt-layers.js)
       const mark = !globalThis.__snNo_layers && X.sl?.(name);
       let r;
       try { r = await get(); } finally {
-        flying--;
+        if (!globalThis.__snNo_refresh || !globalThis.__snNo_pager) flying--;
         if (!globalThis.__snNo_layers) X.el?.(name, mark, !!r);
         if (!ac.signal.aborted) { settled?.(meta.error == null); P?.settled(meta.error == null); }
       }
@@ -1197,7 +1210,7 @@ function resource($, o, versions, pager, fan) {
           }
           v = r.v;
         }
-        else v = await (globalThis.__snNo_share ? http().send(req, { signal: ac.signal, ...(o.lo && { priority: 'low' }), ...(!globalThis.__snNo_retry && quiet && { retry: false }) }) : shared(req, ac.signal, o.lo, quiet));
+        else v = await (globalThis.__snNo_share ? http().send(req, { signal: ac.signal, ...(!globalThis.__snNo_lo && o.lo && { priority: 'low' }), ...(!globalThis.__snNo_retry && quiet && { retry: false }) }) : shared(req, ac.signal, o.lo, quiet));
         if (ac.signal.aborted) return;
       } catch (e) {
         if (ac.signal.aborted) return;
@@ -1209,7 +1222,7 @@ function resource($, o, versions, pager, fan) {
           return;
         }
         fill(null, null, m, null);
-        for (const g of guards) g();
+        if (!globalThis.__snNo_si) for (const g of guards) g();
         return [null];
       }
       const out = store(v, m, req);
@@ -1272,7 +1285,7 @@ function resource($, o, versions, pager, fan) {
         if (hit) fill(hit.items, hit.total, m, null);
       }
       // (a constant loads nothing: its value is the one embedded)
-      if (o.fx) return;
+      if (!globalThis.__snNo_fx && o.fx) return;
       if (!globalThis.__snNo_pager) P?.reset(first ? 0 : 2);
       first = false;
       // typing: once it pauses (sinter's `changed(soft)`); anything else loads now
@@ -1286,7 +1299,7 @@ function resource($, o, versions, pager, fan) {
     url: () => (last == null || call || body ? null : url($)),
     /** `quiet`: in the background, `loading` unchanged; several in one task share one request (quiet only if every one was) */
     load(quiet) {
-      if (o.fx) return Promise.resolve();
+      if (!globalThis.__snNo_fx && o.fx) return Promise.resolve();
       if (!quiet) loud = true;
       return (again ??= Promise.resolve().then(() => { again = null; const q = !loud; loud = false; last != null && load(last, call && cargs, undefined, q); }));
     },
@@ -1416,10 +1429,10 @@ export const F_run = () => (id) => {
   try { t.localName != 'form' ? t.click() : t.requestSubmit(); } finally { SYNTH = false; }
 };
 let FNS = {};
-const fnsOf = (el) => { const o = {}; for (const k in FNS) o[k] = FNS[k](el); return o; };
+const fnsOf = (el) => { const o = {}; if (!globalThis.__snNo_f) for (const k in FNS) o[k] = FNS[k](el); return o; };
 
 /** a handler's scope: the event, the element, its `$f`, and what else the handler reads (`$error`) */
-export const hs = (S, el, e, extra) => Object.assign(Object.create(S), { $event: e, $el: el, $f: fnsOf(el) }, extra);
+export const hs = (S, el, e, extra) => Object.assign(Object.create(S), globalThis.__snNo_f ? { $event: e, $el: el } : { $event: e, $el: el, $f: fnsOf(el) }, extra);
 
 // ---- server events
 
@@ -1498,7 +1511,7 @@ export const hideSignal = () => {
 export const callError = (e) => {
   if (e instanceof SinterError) return e;
   // a lazy script that did not load (`__snLd`): stale, the network, or what it threw (sinter's loadError), a promise
-  if (e?.url) return loadError(e, e.url);
+  if (!globalThis.__snNo_lz && e?.url) return loadError(e, e.url);
   const detail = (e instanceof Error ? e.message : typeof e == 'string' ? e : '') || null;
   return new SinterError(null, e, detail ?? String(e), detail);
 };
@@ -1825,8 +1838,9 @@ export function page(ps, items, path, arrays, fns, hist, lazy) {
     return u;
   };
   const $url = globalThis.__snNo_url ? {} : urlNow();
-  let now = globalThis.__snNo_now ? null : new Date(sys.now());
-  if (now) {
+  let now = null;
+  if (!globalThis.__snNo_now) {
+    now = new Date(sys.now());
     let h;
     const tick = () => { h = sys.setTimeout(() => { now = new Date(sys.now()); markAt('$now'); tick(); }, 60_000, 'clock'); };
     tick();
@@ -1834,7 +1848,7 @@ export function page(ps, items, path, arrays, fns, hist, lazy) {
   }
   // `$locale` written (by the page, or the app's locale source): what the formatters wrote follows, and the ordered
   // resources sort again
-  const L = appConfig.locale;
+  const L = globalThis.__snNo_loc ? null : appConfig.locale;
   if (!globalThis.__snNo_loc && L && !L.$sn) {
     const { set } = L;
     Object.assign(L, { $sn: 1, set: (v) => { set(v); relocale(); } });
@@ -1849,7 +1863,7 @@ export function page(ps, items, path, arrays, fns, hist, lazy) {
     $r: {}, $meta: {}, $url, $f: fnsOf(null),
     get $now() { return now; },
     // a write through a callback (`$.$m(row, …)`): the row's item is marked, which the reach checks of its rows ask
-    $m: (el, v) => (MARKED.add(el), v),
+    $m: (el, v) => (globalThis.__snNo_conds || MARKED.add(el), v),
     $d: globalThis.__snNo_d ? null : (id) => { try { return JSON.parse(R(id).textContent); } catch { return undefined; } },
   };
   // the app's locale source (sinter's `configure({ locale })`, `<html lang>`), for a page that reads `$locale`

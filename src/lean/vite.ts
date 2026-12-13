@@ -53,7 +53,13 @@ const PRELOAD = '\0vite/preload-helper.js';
 
 export default function lean(options = {}) {
   options = { later: true, ...options };
-  const sharedMode = () => options.shared ?? 'core';
+  /**
+   * the shared runtime: the core, in a script of its own that every page loads (cached from page to page). A build of
+   * one page that loads no script later (`ONE`, known once all the build's modules are loaded: before that, as a build
+   * of several) has nothing to share it with: its runtime is in the page's script (one request, one compression stream)
+   */
+  let ONE = false;
+  const sharedMode = () => options.shared ?? (ONE ? false : 'core');
   /** the navigation script (rt-navs.js): a build whose shared runtime is the core */
   // (`vite build`, not the dev server, whose modules are the browser's)
   let BUILD = false;
@@ -95,7 +101,16 @@ export default function lean(options = {}) {
       name: 'sinter-direct',
       enforce: 'post',
       configResolved(c) { BUILD = c.command == 'build'; },
-      buildStart() { ffEntry = false; },
+      buildStart() { ffEntry = false; ONE = false; },
+      // (one page, with no first frame, navigation script or actions, the runtime's own later scripts, and no module of
+      // the page or the app that imports another dynamically)
+      buildEnd() {
+        const ids = [...this.getModuleIds()], pages = ids.filter((i) => /@sinter\/.*\.html\.js$/.test(i)).map((i) => i.replace(/^.*@sinter\//, '').replace(/\.js$/, ''));
+        const no = FLAGS.get(pages[0]) ?? [], own = path.dirname(RT) + path.sep;
+        // (not with `head: 'async'`: there the runtime, a script of its own that runs before the body, is what holds a
+        // click made before the page's script has come, rt.ts `early`)
+        ONE = BUILD && options.head != 'async' && pages.length == 1 && !ffEntry && ['nav', 'swap', 'twin'].every((k) => no.includes(k)) && ids.every((i) => i.startsWith(own) || !this.getModuleInfo(i)?.dynamicallyImportedIds?.length);
+      },
       transform(code, id) {
         // the app's own modules: whether they install token handling or declare APIs (app-wide flags)
         if (id.startsWith(process.cwd() + path.sep) && !id.includes('node_modules') && /\.[cm]?[jt]s$/.test(id)) {
@@ -203,6 +218,10 @@ export default function lean(options = {}) {
           shared = path.join(dir, rtChunk.fileName);
           for (const k of ['tokens', 'apis', 'retry']) if (!APP[k]) sharedDefine['globalThis.__snNo_' + k] = 'true';
           for (const k of all[0] ?? []) if (all.every((f) => f.includes(k))) sharedDefine['globalThis.__snNo_' + k] = 'true';
+          // (a 401 clears the page-load cache: off only where no page of the build caches)
+          if (all.length && all.every((f) => f.includes('cache'))) sharedDefine['globalThis.__snNo_acache'] = 'true';
+          // (every page's document comes in one flight: none binds its roots as the parser passes them, rt.ts `roots`)
+          if (Object.keys(bundle).filter((f) => f.endsWith('.html')).every((f) => oneFlight(path.join(dir, f)))) sharedDefine['globalThis.__snNo_prog'] = 'true';
         }
         // (the rest false: on, and not read at run time)
         flags(sharedDefine);
@@ -246,7 +265,7 @@ export default function lean(options = {}) {
           const define = sharedDefine;
           const plugins = [lazy.plugin, ...swapPlugin(shared)];
           const b = await rolldown({ input: shared, logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define }, plugins: [...plugins, ...(MAPS ? [INPUT_MAPS] : [])] });
-          const { output } = await b.generate({ format: 'iife', name: '__snrt', codeSplitting: false, minify: !process.env.LEAN_NOMIN, sourcemap: MAPS || !!process.env.LEAN_MAP });
+          const { output } = await b.generate({ format: 'iife', name: '__snrt', generatedCode: { symbols: false }, codeSplitting: false, minify: !process.env.LEAN_NOMIN, sourcemap: MAPS || !!process.env.LEAN_MAP });
           await b.close();
           rtCode = hint + (lazy.used(output[0].code) ? LOADER : '') + output[0].code;
           const name = 'sn-rt-c-' + crypto.createHash('sha256').update(rtCode).digest('base64url').slice(0, 8) + '.js';
@@ -272,6 +291,8 @@ export default function lean(options = {}) {
           define['globalThis.__snNo_env'] = 'true';
           for (const k of ['tokens', 'apis', 'retry']) if (!APP[k]) define['globalThis.__snNo_' + k] = 'true';
           for (const k of ofPage(FLAGS, f) ?? []) define['globalThis.__snNo_' + k] = 'true';
+          if ([...FLAGS.values()].every((k) => k.includes('cache'))) define['globalThis.__snNo_acache'] = 'true';
+          if (oneFlight(file)) define['globalThis.__snNo_prog'] = 'true';
           flags(define);
           const lz = await lazy.forPage(entry, define);
           // (with a first frame that loads the page's dictionary file: that file, not a copy in the page's script)
@@ -297,7 +318,8 @@ export default function lean(options = {}) {
           // script at the head's start, not the page's script, as on main's head script; it still waits for `load`. A
           // simulated load (Lighthouse's Lantern) chained the stylesheet and its faces behind the whole deferred page script)
           const early = ofPage(EARLY, f), fonts = html.includes('data-sn-fonts') ? fontsCode(html) : '';
-          const code = hint + VT + (early ? '' : fonts) + (pre.length ? AFTER_LOAD.replace('[]', () => JSON.stringify(pre)) : '') + (lazy.used(output[0].code) ? LOADER : '') + output[0].code;
+          // (transitions between the build's pages: a build of one page has none to go to)
+          const code = hint + (Object.keys(bundle).filter((f) => f.endsWith('.html')).length > 1 ? VT : '') + (early ? '' : fonts) + (pre.length ? AFTER_LOAD.replace('[]', () => JSON.stringify(pre)) : '') + (lazy.used(output[0].code) ? LOADER : '') + output[0].code;
           const name = path.basename(entry).replace(/-[\w-]{8}\.js$/, '') + '-c-' + crypto.createHash('sha256').update(code).digest('base64url').slice(0, 8) + '.js';
           writeScript(dir, name, code, output[0]);
           if (ch) options.sized?.(ch.fileName, code, rtCode);
@@ -314,7 +336,7 @@ export default function lean(options = {}) {
           // 100-400 ms until the page's text is shown)
           // (a first-frame page: both `defer`, the first frame drawn before them)
           const late = ff ? FF_LATE : '';
-          const tag = data + (sharedTag && `<script src="${to + sharedTag}"${late} data-sn-rt></script>`) + `<script src="${to + name}"${ff ? late : theirs ? ' defer' : options.head == 'async' ? ' async fetchpriority="high"' : ''}${sharedTag ? ' data-sn-page' : ''}></script>`;
+          const tag = data + (sharedTag && `<script src="${to + sharedTag}"${late} data-sn-rt></script>`) + `<script src="${to + name}"${ff ? late : theirs ? ' defer' : options.head == 'async' ? ' async fetchpriority="high"' : ''} data-sn-page></script>`;
           html = html.replace(m[0], '').replace(/<link rel="modulepreload"[^>]*>\s*/g, '')
           // before the stylesheets: its requests start at once, and a stylesheet before it would hold it
           // (not one in a `<noscript>`: the fonts' stylesheet for a visitor without scripts)
@@ -670,6 +692,13 @@ function earlyScript(e) {
 }
 /** app-wide: what the app's own modules turn on */
 const APP = { tokens: false, apis: false, retry: false };
+/**
+ * A document a server sends in its first flight whatever its compression (ten segments, about 14 kB): the browser has
+ * all of it at once and parses it in one go, so its page binds its roots when it is parsed, not as the parser passes
+ * them (rt.ts `roots`; what that takes stays out of its script)
+ */
+const FLIGHT = 14_000;
+const oneFlight = (file) => { try { return fs.statSync(file).size <= FLIGHT; } catch { return false; } };
 
 /** src/early.ts `fonts`, written small: the page's deferred faces after `load`, or 2 s after the first paint, or at once when cached */
 /**

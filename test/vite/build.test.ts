@@ -338,7 +338,7 @@ test('classic scripts: the page\'s over a runtime every page shares, nothing imp
   expect(scripts(readFileSync(join(dir, 'async', 'index.html'), 'utf8'), join(dir, 'async')).own![2]).toBe(' async fetchpriority="high"');
 });
 
-test('a binding that checks a URL: the check is in the shared runtime once, not in the page\'s script', async () => {
+test('a binding that checks a URL: the check is in the page\'s scripts once (a build of one page: one script)', async () => {
   const file = join(root, 'shared.html');
   writeFileSync(file, '<!doctype html><html><head><title>x</title></head><body data-sn-state="{ to: \'/a\' }" data-sn-persist="nav"><a data-sn-attr="{href: to}">a</a><sn-resource name="people" src="/api/people" key="id"></sn-resource><p data-sn-text="people.length"></p></body></html>');
   const dir = join(out, 'url-check');
@@ -348,8 +348,7 @@ test('a binding that checks a URL: the check is in the shared runtime once, not 
   // a page with a fixed path is a directory's index (shared.html at /shared/)
   const h = scripts(readFileSync(join(dir, 'shared/index.html'), 'utf8'), dir, 'shared');
   const check = '(javascript|vbscript|data)';
-  expect(h.sharedCode.split(check)).toHaveLength(2);
-  expect(h.ownCode).not.toContain(check);
+  expect((h.sharedCode + h.ownCode).split(check)).toHaveLength(2);
 });
 
 test('a dynamic import in the app\'s modules: a classic script loaded when asked for, without a deprecated-option warning', async () => {

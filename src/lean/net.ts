@@ -35,6 +35,7 @@ export const tok = {};
 
 // a response the page's early-requests script started (lean/vite.ts `earlyScript`), taken once by the same request
 const terminal = (req) => {
+  if (globalThis.__snNo_er) return fetch(req);
   const E = handed().er, e = E instanceof Map && E.get(req.url);
   if (!e) return fetch(req);
   E.delete(req.url);
@@ -69,7 +70,7 @@ export async function raw(url, init = {}) {
     const res = await run(new Request(target, { method, headers, body: body ?? null, credentials: a?.c ?? 'same-origin', signal: init.signal ?? null, keepalive: method != 'GET' && (body == null || body.length < 60000), ...(init.priority && { priority: init.priority }) }));
     // any 401: the page-load cache goes (rt-cache.js)
     // (whether or not this page caches: another page's entries are the signed-in visitor's)
-    if (res.status == 401) removeKeys(sys.session(), CACHE_PREFIX);
+    if (!globalThis.__snNo_acache && res.status == 401) removeKeys(sys.session(), CACHE_PREFIX);
     return res;
   };
   const go = () => (r ? r(once) : once());
@@ -78,8 +79,9 @@ export async function raw(url, init = {}) {
 
 /** the parsed body of a request; rejects with SinterError unless 2xx */
 export async function send(url, init) {
-  if (!globalThis.__snNo_env) flying++;
-  try { return await sent(url, init); } finally { if (!globalThis.__snNo_env) flying--; }
+  if (globalThis.__snNo_env) return sent(url, init);
+  flying++;
+  try { return await sent(url, init); } finally { flying--; }
 }
 
 async function sent(url, init) {
