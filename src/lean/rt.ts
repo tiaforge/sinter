@@ -933,7 +933,7 @@ export function state(o, key, sid) {
 import { config, configure, $apis, $origins, SinterError, apiFor, tok, toError, isAbort, layer, inflight, resetNet } from './net.js';
 import { readToken, signInOf, signOutAll, tokens, clearStored } from './net-token.js';
 export { $tokens } from './net-token.js';
-import { readUrl, STYLE_BAD, sortBy, received, inR, pick, SCHEMES, urlsOk as urlsIn, heldFor, plainLink, handed } from './share.js';
+import { readUrl, STYLE_BAD, sortBy, received, pick, SCHEMES, urlsOk as urlsIn, heldFor, plainLink, handed } from './share.js';
 import { clean as safe, collator } from '../runtime/store.js';
 import { config as appConfig } from '../runtime/config.js';
 import { loadError } from '../lazy.js';
@@ -1118,8 +1118,8 @@ function resource($, o, versions, pager, fan) {
     // (a dev build: its items' keys checked, its data frozen)
     if (!globalThis.__snNo_dev && DEV) v = DEV.data(name, list && o.key, v);
     if (!globalThis.__snNo_pager && P?.appends(m) && list) for (const x of v) upsert(name, x);
-    // (what `$r` holds of it, as the first frame has it too: ./share.ts `inR`)
-    else if ((s = inR(v, list, order, LOC, collator)), globalThis.__snNo_layers || !X.st?.(name, s, t)) {
+    // (what `$r` holds of it, as the first frame has it too, ./share.ts `inR`: written with `sorted`, so that a page with no ordered list ships no sort)
+    else if ((s = list ? sorted(v, order) : v ?? null), globalThis.__snNo_layers || !X.st?.(name, s, t)) {
       $.$r[name] = s;
       if (total || pg) meta.total = t;
     }
