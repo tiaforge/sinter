@@ -168,8 +168,6 @@ test('a page that uses data-sn-transition gets the morph in its scripts; others 
   const original = readFileSync(page, 'utf8');
   await run(out);
   expect(allJs(out)).not.toContain('sn:vt');
-  // (a document of one flight: its roots bound once it is parsed, no observer of the parser, lean/vite.ts `FLIGHT`)
-  expect(allJs(out)).not.toContain('MutationObserver');
   writeFileSync(page, original.replace('<input data-sn-model="q">', '<input data-sn-model="q"><h2 data-sn-transition="\'people\'">People</h2>'));
   try {
     const dir = join(out, 'hold');
@@ -178,24 +176,8 @@ test('a page that uses data-sn-transition gets the morph in its scripts; others 
     // the page's script renders as the parser goes: nothing to hold, no script of sinter's but the two
     const h = scripts(html, dir);
     expect(h.sharedCode + h.ownCode).toContain('sn:vt');
-    // (a name the markup holds: nothing to bind before the reveal, still no observer)
-    expect(h.sharedCode + h.ownCode).not.toContain('MutationObserver');
     expect(html.match(/<script src=/g)).toHaveLength(2);
     expect(readdirSync(join(dir, 'assets')).filter((f) => /-head-|^sinter-(hold|paint)-/.test(f))).toEqual([]);
-    // a name a binding writes: that root is bound at the reveal, while the document may still be parsing (rt.ts
-    // `morphNow`), so its roots are bound as the parser passes them however small the document
-    writeFileSync(page, original.replace('<input data-sn-model="q">', '<input data-sn-model="q"><h2 data-sn-transition="\'people-\' + q">People</h2>'));
-    const named = join(out, 'named');
-    await build({ root, logLevel: 'silent', plugins: [sinter()], resolve: { alias }, build: { outDir: named, emptyOutDir: true, minify: false } });
-    const n = scripts(readFileSync(join(named, 'index.html'), 'utf8'), named);
-    expect(n.sharedCode + n.ownCode).toContain('MutationObserver');
-    // a parser-blocking script of the app's in the body holds the parse (and DOMContentLoaded) while what is above it
-    // can paint: bound as the parser passes it too
-    writeFileSync(page, original.replace('</body>', '<script src="/blocking.js"></script>\n</body>'));
-    const held = join(out, 'held');
-    await build({ root, logLevel: 'silent', plugins: [sinter()], resolve: { alias }, build: { outDir: held, emptyOutDir: true, minify: false } });
-    const b = scripts(readFileSync(join(held, 'index.html'), 'utf8'), held);
-    expect(b.sharedCode + b.ownCode).toContain('MutationObserver');
   } finally {
     writeFileSync(page, original);
   }

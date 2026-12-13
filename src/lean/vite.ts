@@ -31,6 +31,8 @@ const LATER = 'sn-direct-later/';
 const FF = 'sn-ff/';
 const isFF = (c) => !!c.facadeModuleId?.startsWith('\0' + FF);
 const FFRT = path.join(path.dirname(RT), 'ff' + EXT);
+/** the hold of early clicks as a script of its own (./hold.ts) */
+const HOLD = path.join(path.dirname(RT), 'hold' + EXT);
 /**
  * a page's first-frame tables (gzip) are worth a request before the stylesheets where they are at most this share of
  * the scripts they take off the first paint's path (the shared runtime and the page's script, gzip); lean-direct.md §8r
@@ -107,9 +109,9 @@ export default function lean(options = {}) {
       buildEnd() {
         const ids = [...this.getModuleIds()], pages = ids.filter((i) => /@sinter\/.*\.html\.js$/.test(i)).map((i) => i.replace(/^.*@sinter\//, '').replace(/\.js$/, ''));
         const no = FLAGS.get(pages[0]) ?? [], own = path.dirname(RT) + path.sep;
-        // (not with `head: 'async'`: there the runtime, a script of its own that runs before the body, is what holds a
-        // click made before the page's script has come, rt.ts `early`)
-        ONE = BUILD && options.head != 'async' && pages.length == 1 && !ffEntry && ['nav', 'swap', 'twin'].every((k) => no.includes(k)) && ids.every((i) => i.startsWith(own) || !this.getModuleInfo(i)?.dynamicallyImportedIds?.length);
+        // (with `head: 'async'` what holds a click made before the page's script has come is a small script of its own
+        // before the body, ./hold.ts, where the page has such a handler)
+        ONE = BUILD && pages.length == 1 && !ffEntry && ['nav', 'swap', 'twin'].every((k) => no.includes(k)) && ids.every((i) => i.startsWith(own) || !this.getModuleInfo(i)?.dynamicallyImportedIds?.length);
       },
       transform(code, id) {
         // the app's own modules: whether they install token handling or declare APIs (app-wide flags)
@@ -220,9 +222,6 @@ export default function lean(options = {}) {
           for (const k of all[0] ?? []) if (all.every((f) => f.includes(k))) sharedDefine['globalThis.__snNo_' + k] = 'true';
           // (a 401 clears the page-load cache: off only where no page of the build caches)
           if (all.length && all.every((f) => f.includes('cache'))) sharedDefine['globalThis.__snNo_acache'] = 'true';
-          // (every page's document comes in one flight: none binds its roots as the parser passes them, rt.ts `roots`;
-          // not where a page names a morph's roots, bound at the reveal while the document may still be parsing)
-          if (all.every((f) => f.includes('vt')) && Object.keys(bundle).filter((f) => f.endsWith('.html')).every((f) => oneFlight(path.join(dir, f)))) sharedDefine['globalThis.__snNo_prog'] = 'true';
         }
         // (the rest false: on, and not read at run time)
         flags(sharedDefine);
@@ -278,6 +277,7 @@ export default function lean(options = {}) {
         // loaded when the page asks (`import()` becomes a script element: `__snLd`), not in the page's script. It
         // reads what it imports of the page's chunk from the page's global (`__snp…`), the runtime from `__snrt`
         const keep = new Set();
+        let holdTag = '';
         for (const f of Object.keys(bundle).filter((f) => f.endsWith('.html'))) {
           const file = path.join(dir, f);
           let { html, m, src, entry, ch, ours, theirs } = pageOf(f);
@@ -293,7 +293,20 @@ export default function lean(options = {}) {
           for (const k of ['tokens', 'apis', 'retry']) if (!APP[k]) define['globalThis.__snNo_' + k] = 'true';
           for (const k of ofPage(FLAGS, f) ?? []) define['globalThis.__snNo_' + k] = 'true';
           if ([...FLAGS.values()].every((k) => k.includes('cache'))) define['globalThis.__snNo_acache'] = 'true';
-          if (oneFlight(file) && (ofPage(FLAGS, f) ?? []).includes('vt')) define['globalThis.__snNo_prog'] = 'true';
+          // the page's script holds the runtime and comes after the markup has painted: the hold of early clicks and
+          // submits is a script of its own before the body (./hold.ts), which the runtime takes over from
+          // (`theirs`: the page's script is `defer`, behind the app's own, whatever the head)
+          const holds = !shared && !ff && (theirs || options.head == 'async') && !(ofPage(FLAGS, f) ?? []).includes('early');
+          if (holds) {
+            define['globalThis.__snNo_ownhold'] = 'true';
+            if (!holdTag) {
+              const hb = await rolldown({ input: HOLD, logLevel: 'silent' });
+              const { output: ho } = await hb.generate({ format: 'iife', codeSplitting: false, minify: !process.env.LEAN_NOMIN });
+              await hb.close();
+              holdTag = 'sn-hold-c-' + crypto.createHash('sha256').update(ho[0].code).digest('base64url').slice(0, 8) + '.js';
+              fs.writeFileSync(path.join(dir, 'assets', holdTag), ho[0].code);
+            }
+          }
           flags(define);
           const lz = await lazy.forPage(entry, define);
           // (with a first frame that loads the page's dictionary file: that file, not a copy in the page's script)
@@ -337,7 +350,7 @@ export default function lean(options = {}) {
           // 100-400 ms until the page's text is shown)
           // (a first-frame page: both `defer`, the first frame drawn before them)
           const late = ff ? FF_LATE : '';
-          const tag = data + (sharedTag && `<script src="${to + sharedTag}"${late} data-sn-rt></script>`) + `<script src="${to + name}"${ff ? late : theirs ? ' defer' : options.head == 'async' ? ' async fetchpriority="high"' : ''} data-sn-page></script>`;
+          const tag = data + (sharedTag && `<script src="${to + sharedTag}"${late} data-sn-rt></script>`) + (holds ? `<script src="${to + holdTag}" data-sn-hold></script>` : '') + `<script src="${to + name}"${ff ? late : theirs ? ' defer' : options.head == 'async' ? ' async fetchpriority="high"' : ''} data-sn-page></script>`;
           html = html.replace(m[0], '').replace(/<link rel="modulepreload"[^>]*>\s*/g, '')
           // before the stylesheets: its requests start at once, and a stylesheet before it would hold it
           // (not one in a `<noscript>`: the fonts' stylesheet for a visitor without scripts)
@@ -693,21 +706,6 @@ function earlyScript(e) {
 }
 /** app-wide: what the app's own modules turn on */
 const APP = { tokens: false, apis: false, retry: false };
-/**
- * A document a server sends in its first flight whatever its compression (ten segments, about 14 kB): the browser has
- * all of it at once and parses it in one go, so its page binds its roots when it is parsed, not as the parser passes
- * them (rt.ts `roots`; what that takes stays out of its script)
- */
-const FLIGHT = 14_000;
-/** a parser-blocking script of the app's in the body (classic, with a `src`, neither `async` nor `defer`): it holds the
- * parse, and DOMContentLoaded, for as long as it loads, while what is above it can paint */
-const BLOCKING = /<script\b(?![^>]*\b(?:async|defer)\b)(?![^>]*\btype=["']?module\b)[^>]*\bsrc=/i;
-const oneFlight = (file) => {
-  try {
-    const html = fs.readFileSync(file, 'utf8'), body = html.search(/<body[\s>]/i);
-    return Buffer.byteLength(html) <= FLIGHT && !(body >= 0 && BLOCKING.test(html.slice(body)));
-  } catch { return false; }
-};
 
 /** src/early.ts `fonts`, written small: the page's deferred faces after `load`, or 2 s after the first paint, or at once when cached */
 /**

@@ -1479,10 +1479,7 @@ Another session's byte work (branch `claude/dazzling-faraday-50ytwy`), merged he
   reads a typed state field) is the runtime's own condition for a resource to reload in a keystroke's flush (`spread`:
   a reach entry or the written node itself; a resource reached only through another resource's `$r` reloads after
   that one's response, past the keystroke's microtask). Kept as is.
-- **One flight:** a page whose built HTML is at most 14,000 B binds its roots at DOMContentLoaded, without the
-  parser-watching code (`prog`). Checked here and narrowed: not on a page whose `data-sn-transition` names come from
-  bindings (the reveal binds those roots while the document may still be parsing, `morphNow`), nor on one with a
-  parser-blocking `<script src>` of the app's in the body. Clicks and submits before the bind are held as before.
+- **One flight (`prog`), merged and then removed:** binding a small document's roots at DOMContentLoaded instead of as the parser passes them lets a paint come between parsing and binding; test/vite/reserve.test.ts failed 1 in 8 under CPU load with it, 0 in 28 without (the reviewing session, e745166). The progressive pass stays.
 - **One script** for a build of exactly one page with a blocking head and nothing loaded later (`ONE`), no
   `@view-transition` prelude in a one-page build, `generatedCode: { symbols: false }` on the runtime.
 - Found while checking: `lz` was off on a page whose only lazy load is its closed dialogs' later module, so a deploy
@@ -1496,6 +1493,7 @@ Weather, gzip -9 of `dist/assets/*.js` (the copy of the benchmark's app, its own
 | main (§8u, `firstPaint: false`, not re-measured) | 18,693 B | – |
 | this branch before the merge (ac11466) | 12,693 B (two scripts) | 12,693 B |
 | merged | 9,743 B (one script) | 10,061 B (runtime + page) |
+| with e745166 (no `prog`; hold script for async) | 9,849 B (one script) | 10,140 B (453 B hold + 9,687 B async page) |
 | Solid / Preact / VanJS (the benchmark's builds, JS only) | 9,261 / 10,106 / 5,767 B | |
 
 Against main: −48% with a blocking head, −46% with `async`, past the goal of about a third (§1). RealWorld's shared
