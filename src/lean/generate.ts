@@ -581,7 +581,7 @@ export function generatePage(p, lz, paths) {
   const early = er.length ? { reqs: er.map((r) => ({ u: p.fns[r.u], ...(r.when != null && { w: p.fns[r.when] }), ...(r.paginate && { pg: r.paginate }) })), path: ir.path ?? [], arrays: ir.urlArrays ?? [], apis: apis ? JSON.parse(apis) : [] } : null;
   // the page's first-frame module (./ff.ts), where the build asks for one (vite.ts: `head: 'async'`), or why it has none
   const lang = other.map((x) => /^\s*\$lang\(("[^"]*"|'[^']*')\);?\s*$/.exec(x)?.[1]).find(Boolean);
-  const ff = paths.ff ? ffModule({ ir, fns: p.fns, imports: imports0, other, runtimeNames, nav: navOn || !!p.swap, lang: lang ? JSON.parse(lang.replace(/^'(.*)'$/, '"$1"')) : null, cached, early }, paths.ff) : null;
+  const ff = paths.ff ? ffModule({ ir, fns: p.fns, imports: imports0, other, runtimeNames, nav: navOn || !!p.swap, check: !!paths.ffCheck, lang: paths.appLocale ? 1 : 'lang' in paths ? paths.lang : lang ? JSON.parse(lang.replace(/^'(.*)'$/, '"$1"')) : null, cached, early }, paths.ff) : null;
   return { code: out + '\n', later, unsupported: [...unsupported], no: off, early, ff };
 }
 
@@ -602,12 +602,13 @@ export function generatePage(p, lz, paths) {
  * shared script's `NO`): a formatter (`date`, `number`, `relative`, `bytes`, a page's `$dates` one) is bound to a function
  * that throws, so a template or a root's binding that calls one is the page script's then, and one whose call is not
  * reached is drawn; a resource of an API with a token whose request is signed out (no token stored, ./share-token.ts) is
- * loaded and empty, as the runtime has it; one of the page-load cache shows the entry the cache kept for its request
+ * loaded and empty, as the runtime has it (one with a `then`, which then runs as the page mounts: the first frame draws nothing,
+ * ff.ts); one of the page-load cache shows the entry the cache kept for its request
  * (rt-cache.ts), as it loads. Not drawn: closed dialogs, resources it cannot know at the first render (paginated, fanned
  * out, a signed-out answer, a `when` or URL it cannot read), handlers.
  */
 export function ffModule(p, ffPath) {
-  const { ir, fns, imports = [], other = [], runtimeNames = new Set(), nav = false, lang = null, cached = false, early = null } = p;
+  const { ir, fns, imports = [], other = [], runtimeNames = new Set(), nav = false, lang = null, cached = false, early = null, check = false } = p;
   const J = JSON.stringify;
   const parse = (src) => { try { return acorn.parseExpressionAt(src, 0, { ecmaVersion: 'latest' }); } catch { return null; } };
   // the states' fields whose first value is a literal (`open: false`): what decides a `when` at the first render (not a
@@ -744,6 +745,8 @@ export function ffModule(p, ffPath) {
       // script; any other binding it cannot draw would leave a hole the page's script fills: the template is not drawn)
       for (const b of nd.b) {
         if (b.k == 'on' || b.k == 'cmp' || b.k == 'imp') continue;
+        // (in a closed dialog: bound when it first opens, rt.ts; not in the first render)
+        if (nd.dl && !b.r && b.k != 'model') continue;
         const x = eb(b, false);
         if (!x) { if (process.env.LEAN_DEBUG && !whyT.has(id)) whyT.set(id, `${b.k} ${b.k == 'cmp' || b.f == null ? '' : fns[b.f]?.slice(0, 120)}`); return null; }
         bs.push(x);
@@ -793,11 +796,14 @@ export function ffModule(p, ffPath) {
       default: return null;
     }
   }
-  const roots = [], models = [];
+  const roots = [], models = [], part = [];
   for (const nd of ir.roots) {
     for (const b of nd.b) if (b.k == 'model' && b.p && strict(b.a)) models.push(`[${F(b.a)}, ${J(b.p)}]`);
+    // (a root element with a binding the tables leave to the page's script: `part`, for the check of the first frame, ./ff-check.ts)
+    const xs = nd.b.filter((b) => b.k != 'on').map((b) => [b, nd.dl ? null : eb(b, true)]);
+    if (!anchor(nd) && xs.some(([b, x]) => !x && !b.r)) part.push(nd.id);
     if (nd.dl) continue;
-    const bs = nd.b.filter((b) => b.k != 'on').map((b) => eb(b, true)).filter(Boolean);
+    const bs = xs.map(([, x]) => x).filter(Boolean);
     draws += bs.filter((x) => /^\[e\$(text|when|list|choose),/.test(x)).length;
     if (bs.length) roots.push(`[${[nd.id, ...(anchor(nd) ? ['1'] : []), ...bs].join(', ')}]`);
   }
@@ -805,11 +811,11 @@ export function ffModule(p, ffPath) {
   if (!draws) return { why: 'nothing to draw' };
   const states = ir.roots.filter((nd) => nd.state != null && !badStates.has(nd.sid)).map((nd) => `[${nd.sid}, ${F(nd.state)}${nd.persist ? ', ' + J(nd.persist) : ''}]`);
   // (a resource it cannot know: not on `$r` at all, what reads it is not drawn)
-  const defs = ir.resources.filter((r) => !unknown.has(r.name)).map((r) => `[${[J(r.name), r.key || r.ls ? 1 : 0, r.when != null ? F(r.when) : 0, r.data ?? 'null', J(r.select ?? 0), J(r.order ?? 0), J(r.total ?? 0), r.fx ? 1 : 0, ...(urled(r) ? [F(r.u), lc(r) ? J(r.cache) : 'null'] : [])].join(', ')}]`);
+  const defs = ir.resources.filter((r) => !unknown.has(r.name)).map((r) => `[${[J(r.name), r.key || r.ls ? 1 : 0, r.when != null ? F(r.when) : 0, r.data ?? 'null', J(r.select ?? 0), J(r.order ?? 0), J(r.total ?? 0), (r.fx ? 1 : 0) | (r.then != null ? 2 : 0), ...(urled(r) ? [F(r.u), lc(r) ? J(r.cache) : 'null'] : [])].join(', ')}]`);
   const ts = ir.templates.map((_, id) => tpls.get(id) ?? '0');
   const fill = (s) => s.replace(/\u0001(\d+)\u0002/g, (_, i) => (used.get(+i) > 1 ? 'e$f' + i : fns[+i]));
   const named = [...used].filter(([, n]) => n > 1).map(([i]) => `const e$f${i} = ${fns[i]};`);
-  let body = fill(`${named.join('\n')}\ne$ff([${defs.join(', ')}], [${states.join(', ')}], [${models.join(', ')}], [\n${roots.join(',\n')}\n], [\n${ts.join(',\n')}\n], ${J(ir.path ?? [])}, ${J(ir.urlArrays ?? [])}, ${nav ? 1 : 0}, ${J(lang)}${apis ? ', ' + J(apis) : ''});`);
+  let body = fill(`${named.join('\n')}\ne$ff([${defs.join(', ')}], [${states.join(', ')}], [${models.join(', ')}], [\n${roots.join(',\n')}\n], [\n${ts.join(',\n')}\n], ${J(ir.path ?? [])}, ${J(ir.urlArrays ?? [])}, ${nav ? 1 : 0}, ${J(lang)}${apis || (check && part.length) ? ', ' + (apis ? J(apis) : 0) : ''}${check && part.length ? ', ' + J(part) : ''});`);
   // the page module's declarations it reads (the app's messages, helpers), and its imports of them
   const kept = new Set();
   for (let again = true; again;) {

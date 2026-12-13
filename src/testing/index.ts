@@ -252,6 +252,15 @@ export interface RenderOptions {
    */
   firstPaint?: true | FirstPaintTestOptions;
   /**
+   * @internal the first frame (docs/spec.md, "The first frame"; src/lean/ff.ts): where a build with `head: 'async'`
+   * would give the page one, its first-frame module is generated and run before the page mounts, and the body it drew
+   * must be the body of the page's first render, on all the first frame drew (src/lean/ff-check.ts; else render()
+   * rejects, naming the first difference). `SINTER_FF=1` turns it on for every render (this repository's behaviour
+   * suite has it on, test/lean-skips-setup.ts; `SINTER_FF=0` off); `SINTER_FF=log:<file>` notes each page that has one
+   * (and a difference) in that file instead of rejecting
+   */
+  firstFrame?: boolean;
+  /**
    * @internal helpers the server runs (`sinter({ compute })`, docs/compute.md): the page compiles as a build with
    * embedded data and `helpers` listed (`'crunch.parse'`); `run` stands for the server, by helper, the function it runs
    * (the job over the page's embedded data, as the build's compute module runs it), its answer written into the
@@ -722,6 +731,8 @@ export async function render(html: string, options: RenderOptions = {}): Promise
     },
   };
   config.env = env;
+  // (the first frame's locale: the app's own source, which it cannot know, else the page's)
+  const appLocale = !options.messages && (options.locale !== undefined || testLocale());
   if (!options.messages) pageLocale(parts, options.locale);
   if (options.firstPaint && typeof options.firstPaint == 'object') { options.firstPaint.early?.(); options.firstPaint.afterEarly?.(); }
   if (options.messages) messagesLocale(options);
@@ -739,7 +750,9 @@ export async function render(html: string, options: RenderOptions = {}): Promise
   const requests = options.requests;
   // the page as a build of it runs: the generated script against the runtime, in this environment
   let app: LeanApp;
-  try { app = mountLean({ parts, names, values, env, request: [...config.request, ...(requests ? [requests] : [])], transport }); }
+  const ffMode = options.firstFrame ?? (!!process.env.SINTER_FF && process.env.SINTER_FF !== '0');
+  const ff = ffMode ? { mod: await import('../lean/ff.js'), lang: appLocale ? 1 as const : config.locale?.get() ?? null, log: /^log:/.test(process.env.SINTER_FF ?? '') ? process.env.SINTER_FF!.slice(4) : null } : undefined;
+  try { app = mountLean({ parts, names, values, env, request: [...config.request, ...(requests ? [requests] : [])], transport, ff }); }
   // a page that fails to mount leaves nothing behind: the next render starts afresh
   catch (e) { resetLean(); throw e; }
   current = app;

@@ -933,7 +933,7 @@ export function state(o, key, sid) {
 import { config, configure, $apis, $origins, SinterError, apiFor, tok, toError, isAbort, layer, inflight, resetNet } from './net.js';
 import { readToken, signInOf, signOutAll, tokens, clearStored } from './net-token.js';
 export { $tokens } from './net-token.js';
-import { readUrl, STYLE_BAD, sortBy, SCHEMES, urlsOk as urlsIn, heldFor, plainLink, handed } from './share.js';
+import { readUrl, STYLE_BAD, sortBy, received, inR, pick, SCHEMES, urlsOk as urlsIn, heldFor, plainLink, handed } from './share.js';
 import { clean as safe, collator } from '../runtime/store.js';
 import { config as appConfig } from '../runtime/config.js';
 import { loadError } from '../lazy.js';
@@ -952,10 +952,7 @@ export { $k } from '../runtime/keys.js';
 /** the request layer: ./net.js */
 export const http = () => layer;
 
-export const pick = (v, path) => {
-  if (path) for (const k of path.split('.')) v = v?.[k];
-  return v;
-};
+export { pick };
 
 /** the page scope, and each resource's loader (`load`, `page`) and definition */
 let PAGE;
@@ -1004,9 +1001,9 @@ export const hear = (s, l) => {
   l.off = () => { prev?.(); off(); };
 };
 
-// (sinter's store: strings by the locale's collation, none last, ./share.ts. The collator only once two strings are
-// compared: a document's first Intl object loads its locale data, ~20 ms on a phone, which numbers do not need)
-export const sorted = (list, order) => (globalThis.__snNo_order || !order || !Array.isArray(list) ? list : sortBy(list, order, () => collator(appConfig.locale?.get())));
+// (sinter's store: strings by the locale's collation, the app's locale source's, none last, ./share.ts)
+const LOC = () => appConfig.locale?.get();
+export const sorted = (list, order) => (globalThis.__snNo_order || !order || !Array.isArray(list) ? list : sortBy(list, order, LOC, collator));
 
 /** resources that load the same URL at once share one request: it is aborted when all of them are */
 const sharing = new Map();
@@ -1116,21 +1113,22 @@ function resource($, o, versions, pager, fan) {
   // the pager (rt-pager.js): the page shown, and where `page()` goes
   const P = pg ? pager.make({ $, o, meta, all: () => ($.$r[name]) ?? [], load: (m) => last != null && load(last, null, m), url: () => last, busy: () => flying > 0, failed: (e) => fail(e) }) : null;
   /** the data into `$r` (a list sorted), its total into `$meta`, positions into the pager's state; `m` the pager's move */
-  const fill = (v, t, m, more) => {
+  const fill = (v, t, m, more, s) => {
     if (list) v = Array.isArray(v) ? v : [];
     // (a dev build: its items' keys checked, its data frozen)
     if (!globalThis.__snNo_dev && DEV) v = DEV.data(name, list && o.key, v);
     if (!globalThis.__snNo_pager && P?.appends(m) && list) for (const x of v) upsert(name, x);
-    else if (globalThis.__snNo_layers || !X.st?.(name, list ? sorted(v, order) : v ?? null, t)) {
-      $.$r[name] = list ? sorted(v, order) : v ?? null;
+    // (what `$r` holds of it, as the first frame has it too: ./share.ts `inR`)
+    else if ((s = inR(v, list, order, LOC, collator)), globalThis.__snNo_layers || !X.st?.(name, s, t)) {
+      $.$r[name] = s;
       if (total || pg) meta.total = t;
     }
     if (!globalThis.__snNo_pager && P) P.received(Array.isArray(v) ? v : [], t, m, more);
   };
   /** a response stored (`req` its URL, for the page-load cache); what `then` gets */
   const store = (b, m, req) => {
-    const v = pick(b, select), t = total ? pick(b, total) : null, more = pg?.more;
-    fill(v, t == null ? null : +t, m, more ? !!pick(b, more) : null);
+    const [v, t] = received(b, select, total), more = pg?.more;
+    fill(v, t, m, more ? !!pick(b, more) : null);
     meta.error = null;
     if (lc) lc.loaded(o, req, !globalThis.__snNo_pager && P?.appends(m));
     return v;

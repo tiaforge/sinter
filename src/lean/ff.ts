@@ -16,7 +16,7 @@
 // what the page rendered (the same rows, as the same data and templates make them), where the runtime replays them.
 // If the runtime never mounts, at the window's `load` the held interactions go on as the browser would have done them.
 import { signedOut } from './share-token.js';
-import { readUrl, sortBy, heldFor, plainLink, urlsOk, SCHEMES, STYLE_BAD, $hq as hq, $hv as hv, handed } from './share.js';
+import { readUrl, received, inR, heldFor, plainLink, urlsOk, SCHEMES, STYLE_BAD, $hq as hq, $hv as hv, handed } from './share.js';
 import { $k as kk } from '../runtime/keys.js';
 
 // (what the tables' expressions call: this script's own exports, so that the tables import nothing else of sinter's)
@@ -37,8 +37,8 @@ const end = (c) => {
 const sub = (s, o) => Object.create(s, Object.getOwnPropertyDescriptors(o));
 const put = (o, item, v) => { o[item] = v; if (item[0] == '$' && item[1] == 'p') o.$pp = v; };
 const load = (k) => { try { const v = localStorage.getItem('sn:' + k); return v == null ? undefined : JSON.parse(v); } catch { return undefined; } };
-const json = (id) => { try { const t = d.querySelector(`script[data-sn="${id}"]`)?.textContent.trim(); return t ? JSON.parse(t) : undefined; } catch { return undefined; } };
-const pick = (v, p) => { if (p) for (const k of p.split('.')) v = v?.[k]; return v; };
+// (a resource's: a script in the head only, as the runtime reads it, rt.ts `embedded`)
+const json = (id, h = d) => { try { const t = h.querySelector(`script[data-sn="${id}"]`)?.textContent.trim(); return t ? JSON.parse(t) : undefined; } catch { return undefined; } };
 const schemes = new Set(SCHEMES);
 let TS, LATE;
 
@@ -105,7 +105,7 @@ export const fattr = (el, S, name, f) => {
   if (name in el) el[name] = name == 'value' ? (v == null || v === false || v === true ? '' : v) : v != null && v !== false;
   set(el, name, v);
 };
-export const cls = (el, S, c, f) => el.classList.toggle(c, !!f(S));
+export const cls = (el, S, c, f) => { const on = !!f(S); el.classList.contains(c) != on && el.classList.toggle(c, on); };
 export const clsx = (el, S, f) => { const v = f(S); if (v?.[0]) el.classList.toggle(v[0], !!v[1]); };
 export const show = (el, S, f) => { el.hidden = !f(S); };
 export const prop = (el, S, name, f) => { el[name] = f(S); };
@@ -151,45 +151,52 @@ export const choose = (at, S, f, cases, items) => {
 };
 
 /**
- * The page's first frame: `defs` its resources (`[name, list, when, data id, select, order, total, constant, URL,
- * cache]`: the URL where the page's APIs have a token or the page-load cache keeps it, then its `cache`), `states` its root
+ * The page's first frame: `defs` its resources (`[name, list, when, data id, select, order, total, flags (1: a constant,
+ * 2: a `then`), URL, cache]`: the URL where the page's APIs have a token or the page-load cache keeps it, then its `cache`), `states` its root
  * states (`[sid, f, key]`), `models` the root controls that keep their value in storage (`[set, key]`), `roots` its
  * roots (`[id, (1: an anchor,) binding...]`), `ts` its templates (0: one it does not render), `path` and `arrays` its
- * `$url`, `nav` whether a link waits for its navigation script, `loc` its language (`$lang`), `apis` its APIs (`[{ b,
- * t: { s, k, r } }]`, where one has a token)
+ * `$url`, `nav` whether a link waits for its navigation script, `loc` its locale (`$lang`; null: none, the browser's;
+ * 1: the app's own source, `configure({ locale })`, unknown before the app's config runs), `apis` its APIs (`[{ b,
+ * t: { s, k, r } }]`, where one has a token; 0: none), `part` the roots with a binding the tables leave to the page's
+ * script (in a build for the check, `drew` below)
  */
-export function ff(defs, states, models, roots, ts, path, arrays, nav, loc, apis) {
+export function ff(defs, states, models, roots, ts, path, arrays, nav, loc, apis, part) {
   NAV = nav;
   const go = () => {
     TS = ts;
     LATE = [];
     const here = location.href, $url = readUrl(here, path), q = new URL(here).searchParams;
     for (const k of arrays) $url[k] = q.getAll(k);
-    const now = new Date(), R = [];
-    const $ = { $r: {}, $meta: {}, $now: now, $url, $d: json, $locale: loc };
-    let coll;
+    const now = new Date(), R = [], left = [];
+    // (the locale, as the runtime's is: the app's own source is not known yet, what reads it or sorts strings by it is
+    // the page script's)
+    const L = () => (loc === 1 ? no() : loc ?? undefined);
+    const $ = { $r: {}, $meta: {}, $now: now, $url, $d: json, get $locale() { return L(); } };
     try {
       for (const [sid, f, key] of states) st(null, $, sid, f, key);
       for (const [set, key] of models) { const v = load(key); if (v !== undefined) set($, v); }
       // each resource as the runtime has it at its first render (rt.ts `resource`): not loaded where its `when` does not
       // hold, its embedded data where there is some (a constant's never loads), signed out where no token is stored for a
       // request that needs one (loaded and empty, rt.ts `load`), else loading, with what the page-load cache kept of the
-      // request (rt-cache.ts `read`); one whose `when` or URL meets what this does not draw, unknown (what reads it is
-      // the page script's)
-      for (const [name, l, w, id, sel, ord, tot, fx, u, c] of defs) {
+      // request (rt-cache.ts `read`); one whose `when` or URL meets what this does not draw, or a list whose order needs
+      // a locale it does not know, unknown (what reads it is the page script's). Its data and total as the runtime's
+      // (./share.ts `received`, `inR`). Signed out with a `then`, which the runtime runs as it mounts (it may write
+      // state): none of the page is drawn
+      for (const [name, l, w, id, sel, ord, tot, k, u, c] of defs) {
         try {
-          let on = !w || w($), out = false, hit = null, x;
+          let on = !w || w($), out = false, hit = null, x, r = [];
+          const fx = k & 1;
           // (a URL that cannot be made: nothing loads, rt.ts `ident`)
           if ((!globalThis.__snNo_tokens || !globalThis.__snNo_cache) && on && u) try { x = u($); } catch (err) { not(err); on = false; }
-          const e = on && id != null ? json(id) : undefined, ld = on && e === undefined && !fx;
+          const e = on && id != null ? json(id, d.head) : undefined, ld = on && e === undefined && !fx;
           if ((!globalThis.__snNo_tokens || !globalThis.__snNo_cache) && ld && u) {
             if (!globalThis.__snNo_tokens) try { out = signedOut(apis, new URL(x, here).href, here, (s) => (s ? sessionStorage : localStorage)); } catch { /* no URL */ }
             if (!globalThis.__snNo_cache && !out && c != null) try { const h = JSON.parse(sessionStorage.getItem('sn:c:' + JSON.stringify([x, sel || null, tot || null]))); if (h && (!c || Date.now() - h.t <= c)) hit = h; } catch { /* none */ }
           }
-          let v = hit ? hit.items : e === undefined ? undefined : pick(e, sel);
-          if (l && (hit || e !== undefined)) { v = Array.isArray(v) ? v : []; if (ord) v = sortBy(v, ord, () => (coll ??= new Intl.Collator(loc, { numeric: true }))); }
-          $.$r[name] = hit || e !== undefined ? v ?? null : l ? [] : null;
-          $.$meta[name] = { loading: ld && !out, error: null, loadedAt: (e !== undefined && !fx) || out ? now : null, ...(tot !== 0 && { total: hit ? hit.total : e !== undefined && tot ? +pick(e, tot) : null }) };
+          if (out && k & 2) throw 'then';
+          if (e !== undefined) r = received(e, sel, tot);
+          $.$r[name] = inR(hit ? hit.items : r[0], l, ord, L);
+          $.$meta[name] = { loading: ld && !out, error: null, loadedAt: (e !== undefined && !fx) || out ? now : null, ...(tot !== 0 && { total: hit ? hit.total : r[1] ?? null }) };
         } catch (err) {
           not(err);
           for (const o of [$.$r, $.$meta]) Object.defineProperty(o, name, { get: no });
@@ -204,7 +211,7 @@ export function ff(defs, states, models, roots, ts, path, arrays, nav, loc, apis
         const el = at.get(n[0]);
         if (!el) continue;
         // (a root's binding that meets what this does not draw is left as it is; an anchor, emptied)
-        if (n[1] !== 1) { for (let i = 1; i < n.length; i++) try { bind(el, $, [0, n[i]]); } catch (err) { not(err); } continue; }
+        if (n[1] !== 1) { for (let i = 1; i < n.length; i++) try { bind(el, $, [0, n[i]]); } catch (err) { not(err); globalThis.__snFFCheck && left.push(n[0]); } continue; }
         const e = end(el);
         if (!e) continue;
         R.push([el, e]);
@@ -215,8 +222,13 @@ export function ff(defs, states, models, roots, ts, path, arrays, nav, loc, apis
       // (what it could not render: nothing of it shows, the page's script renders it all)
       for (const [s, e] of R) while (s.nextSibling && s.nextSibling != e) s.nextSibling.remove();
       R.length = 0;
+      globalThis.__snFFCheck && left.push(-1);
       if (g.__snFFDebug === true) console.error('sinter first frame', err);
     }
+    // (what it drew, for a check against the page's first render, ./ff-check.ts, in a build for it (`SINTER_FF_CHECK=1`,
+    // vite.ts) and render()'s first-frame mode: the roots' anchors, and the roots whose bindings it left (-1: all of
+    // it) or the tables do not have, `part`)
+    if (globalThis.__snFFCheck) sn.drew = { a: R.map(([s]) => +s.data.slice(3)), no: [...left, ...(part || [])] };
     sn.ff = () => handOver(R);
   };
   if (d.readyState != 'loading') go();
@@ -226,13 +238,15 @@ export function ff(defs, states, models, roots, ts, path, arrays, nav, loc, apis
 /**
  * the runtime mounts (rt.ts `boot`): the listeners go, and where each node an interaction, the focus or a link names
  * sits in what this rendered is noted (the anchor's start, its place after it, its path below), the nodes go; what it
- * returns, called once the page has rendered, finds each place again in what the page rendered there
+ * returns, called once the page has rendered, finds each place again in what the page rendered there. Only in an
+ * anchor the page rendered as this did (its nodes equal, `isEqualNode`: the same rows, in the same order): elsewhere
+ * the same place may hold another item, and what was held there is dropped (its node is gone), not run on that one
  */
 function handOver(R) {
   sn.ff = null;
   listen('removeEventListener');
-  const tops = new Map();
-  for (const [s, e] of R) for (let x = s.nextSibling, i = 1; x && x != e; x = x.nextSibling, i++) tops.set(x, [s, i]);
+  const tops = new Map(), was = new Map();
+  for (const [s, e] of R) { const l = []; for (let x = s.nextSibling, i = 1; x && x != e; x = x.nextSibling, i++) { tops.set(x, [s, i]); l.push(x); } was.set(s, l); }
   const where = (n) => {
     const p = [];
     for (; n && !tops.has(n); n = n.parentNode) p.unshift(n.parentNode ? [].indexOf.call(n.parentNode.childNodes, n) : -1);
@@ -245,9 +259,15 @@ function handOver(R) {
   for (const n of [...H.flatMap((x) => [x[0], x[2], x[4]]), A, L, ...typed]) if (n && !at.has(n)) { const w = where(n); if (w) at.set(n, w); }
   for (const [s, e] of R) while (s.nextSibling && s.nextSibling != e) s.nextSibling.remove();
   return () => {
+    const like = (s) => {
+      let x = s;
+      const ok = was.get(s).every((n) => (x = x?.nextSibling) && n.isEqualNode(x)) && (x = x?.nextSibling)?.nodeType == 8 && x.data == '/sn';
+      if (!ok && g.__snFFDebug === true) console.warn('sinter first frame: dropped what was held', s);
+      return ok;
+    };
     const to = (n) => {
       const w = at.get(n);
-      if (!w) return n;
+      if (!w || !like(w[0])) return n;
       let x = w[0];
       for (let i = w[1]; i-- && x;) x = x.nextSibling;
       for (const i of w[2]) x = x?.childNodes[i];

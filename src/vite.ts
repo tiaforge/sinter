@@ -546,6 +546,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   let appEarly: string | null = null;
   /** the app's config module (`src/sinter.config.ts`), which every page's script imports: run once per document */
   let appConfig: string | null = null;
+  /** the app sets a locale source itself (`configure({ locale })`, project.ts `configuresLocale`) */
+  let appLocale = false;
   /**
    * build: each script's gzip size, by its text, for the per-page log lines: the chunks pages share are gzipped once,
    * not once per page
@@ -1859,6 +1861,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       }
       appEarly = p.early;
       appConfig = p.config;
+      appLocale = !!p.configuresLocale;
       // a content namespace loaded per language: an entry missing in a language, through its chain, is the base's (SN522)
       if (content && locales) for (const [exp, d] of content.namespaces) {
         const lists = (l: string) => (content!.perLocale.get(l)?.get(exp)?.value ?? []) as Array<Record<string, unknown>>;
@@ -3309,7 +3312,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       htmlCount.kept = htmlCount.through = 0;
     },
   };
-  return [main, htmlOut, post, cssImages, fonts, htmlIn, fontCheck, pages, compileHints, crossLate, ...(lean({ head: options.head ?? 'block', app: () => ({ root, config: appConfig, early: appEarly }), sized: (chunk: string, page: string, rt: string | null) => { sizeLines.get(chunk)?.(page, rt); sizeLines.delete(chunk); } }) as Plugin[])];
+  return [main, htmlOut, post, cssImages, fonts, htmlIn, fontCheck, pages, compileHints, crossLate, ...(lean({ head: options.head ?? 'block', app: () => ({ root, config: appConfig, early: appEarly, locale: appLocale }), sized: (chunk: string, page: string, rt: string | null) => { sizeLines.get(chunk)?.(page, rt); sizeLines.delete(chunk); } }) as Plugin[])];
 }
 
 /**
