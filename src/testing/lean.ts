@@ -103,7 +103,7 @@ export function mountLean(o: { parts: CompiledParts; names: string[]; values: un
   const dev = parts.features.includes('dev');
   const ir = compactIR(parts.ir, { names: dev });
   // (the navigation modules as a build has them: one script, loaded after the first render, rt.js `navs`)
-  const out = (generatePage as any)({ ir, dev, fns: parts.fns, dropped: parts.features.filter((f) => f != 'dev').map((f) => `${PKG}/runtime/${f}`) }, null, { rt: 'sn:rt', opt: (f: string) => `sn:${f}`, nav: true, ...(o.ff && { ff: 'sn:ff', lang: o.ff.lang, ffCheck: true }) });
+  const out = (generatePage as any)({ ir, dev, fns: parts.fns, dropped: parts.features.filter((f) => f != 'dev').map((f) => `${PKG}/runtime/${f}`) }, null, { rt: 'sn:rt', opt: (f: string) => `sn:${f}`, nav: true, marks: true, ...(o.ff && { ff: 'sn:ff', lang: o.ff.lang, ffCheck: true }) });
   // (the first frame's module, where the page has one: run before the page mounts, its hand-over on, as a build has it)
   const ffCode: string | null = o.ff && out.ff?.code ? out.ff.code : null;
   // (the script holds clicks from when it loads, until a page's hand-over: here a test's clicks are its own at once)

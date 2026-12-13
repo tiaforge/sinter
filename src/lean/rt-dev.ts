@@ -62,7 +62,7 @@ export function dev($, o = {}) {
       return deepFreeze(v);
     },
     /** a flush starts, with the marks it spreads (`[w, slot values]`) */
-    before: (dirty) => { for (const f of before) f(dirty); },
+    before: (dirty) => { const ds = o.wm ? dirty.map(([w, v]) => [o.wm[w], v]) : dirty; for (const f of before) f(ds); },
     /** a render ended (the mount, a flush) */
     after: () => { for (const f of after) f(); },
     dupes: (keys) => {

@@ -143,25 +143,100 @@ const RUNTIME_OK = new Set(['mount', 'parsed', 'rendered', '$hq', '$hv', '$k', '
 const needsChecks = (ir) => ir.templates.some((t) => t.sm) || (ir.ps?.r ?? []).some((es) => (es || []).some((e) => typeof e != 'number'));
 
 /**
- * the path table of a page without such checks, wired: `r[w]` is everything a mark of node `w` runs, so the runtime
- * needs neither the nodes' parents nor their kinds (rt.ts `spread`). A dependency reached from inside the value it
- * reads (a write below it, or a `**` at or above it: the runtime's `INSIDE`) is `~node`; a fixed path the runtime
- * marks reaches its own node, which the runtime's own effects follow (`$url`, `$meta.<name>`); and a write under a
- * persisted state reaches that state's top node (`x['$s<sid>']`), which its saving follows
+ * the IR's path lists with what each is read as: `dep` a dependency list, `write` a write list (../paths.ts `eachPath`
+ * visits the same fields); `byPlace`: a component's, whose entries the runtime reads by position (rt.ts `component`)
  */
-function wire(ir, { p, k = {}, r, x }) {
+function eachList(ir, dep, write) {
+  const list = (o, key, f) => { if (o[key]) f(o[key]); };
+  const nodes = (ns) => { for (const n of ns) for (const b of n.b) { list(b, 'd', dep); if (b.s) list(b.s, 'd', dep); list(b, 'w', (v) => write(v, b.k == 'cmp')); } };
+  nodes(ir.roots);
+  for (const t of ir.templates) nodes(t.nodes);
+  for (const r of ir.resources) { list(r, 'deps', dep); list(r, 'w', write); }
+  for (const s of ir.syncs ?? []) for (const e of s.events) list(e, 'w', write);
+  for (const a of ir.actions) list(a, 'w', write);
+}
+
+/**
+ * The path table of a page without such checks, wired, and the page's IR numbered for it (a copy). The runtime needs
+ * neither the nodes' parents nor their kinds (rt.ts `spread`): `r[w]` is everything a mark of write `w` runs.
+ * - A dependency reached from inside the value it reads (a write below it, or a `**` at or above it: the runtime's
+ *   `INSIDE`) is `~dependency` in the row.
+ * - Dependencies that the same writes reach the same way are one: the lists name it once. One no write reaches is in
+ *   no list; a write that reaches nothing is in none either, and a fixed path (`x`) that reaches nothing has no name.
+ *   Where every write reaches one dependency, the write has that dependency's number and the table has no `r`.
+ * - What the runtime's own effects follow has a dependency by name in `y`: a persisted state's top (`$s<sid>`: any
+ *   write under it), the URL parameter a pager reads, the `$meta` a fan-out resource follows.
+ * - `$s<sid>.**` keeps its name only for the testing module (`marks`), which marks it by name.
+ * `wm`: the IR's node of each write, for the dev module's write check. With a persisted model (its write list is what
+ * its saving follows, rt.ts `model`), or a list the IR reads both ways, the numbers stay the IR's.
+ */
+export function wire(ir0, marks, dev) {
+  const { p, k = {}, r, x } = ir0.ps, ir = structuredClone(ir0);
   const depth = (n) => { let d = 0; for (; n >= 0; n = p[n]) d++; return d; }, top = (n) => { while (p[n] >= 0) n = p[n]; return n; };
-  const own = new Set(Object.values(x)), written = new Set(own), kept = new Map(), xs = { ...x };
-  eachPath(ir, () => {}, (w) => { if (typeof w == 'number') written.add(w); });
-  for (const nd of [...ir.roots, ...ir.templates.flatMap((t) => t.nodes)]) if (nd.state != null && nd.persist && x[`$s${nd.sid}.**`] != null) { const t = p[x[`$s${nd.sid}.**`]]; kept.set(t, nd.sid); xs['$s' + nd.sid] = t; }
-  const rows = p.map((_, w) => {
-    const es = r[w] || [], out = es.map((d) => ((k[w] == '**' ? depth(w) - 1 <= depth(d) : depth(w) > depth(d)) ? ~d : d));
+  const dls = new Set(), wls = new Map();
+  eachList(ir, (v) => dls.add(v), (v, byPlace) => wls.set(v, byPlace || wls.get(v)));
+  // (a guard for a field `eachPath` learns and `eachList` does not: a build error, not a mark that reaches nothing)
+  let n = 0, m = 0;
+  eachPath(ir0, () => n++, () => n++);
+  eachList(ir0, (v) => (m += v.length), (v) => (m += v.length));
+  const nodes = [...ir.roots, ...ir.templates.flatMap((t) => t.nodes)], kept = nodes.flatMap((nd) => nd.b).filter((b) => b.k == 'model' && b.p != null);
+  if (n - kept.reduce((a, b) => a + (b.w?.length ?? 0), 0) != m) throw new Error('sinter lean: a path list the wiring does not know');
+  const same = kept.length > 0 || [...dls].some((v) => wls.has(v));
+  // what the runtime follows by name
+  const y0 = {};
+  for (const nd of nodes) if (nd.state != null && nd.persist && x[`$s${nd.sid}.**`] != null) y0['$s' + nd.sid] = p[x[`$s${nd.sid}.**`]];
+  const tops = new Set(Object.values(y0));
+  for (const res of ir.resources) {
+    if (res.paginate?.model) for (const name of ['$url', '$url.' + res.paginate.model]) if (x[name] != null) y0[name] = x[name];
+    if (res.each?.of && x['$meta.' + res.each.of] != null) y0['$meta.' + res.each.of] = x['$meta.' + res.each.of];
+  }
+  const own = new Set(Object.values(y0).filter((d) => !tops.has(d)));
+  const D = new Set([...Object.values(y0)]);
+  for (const v of dls) for (const d of v) D.add(d);
+  // (a persisted model's saving follows its own writes)
+  for (const b of kept) for (const w of b.w ?? []) D.add(w);
+  const written = new Set();
+  for (const v of wls.keys()) for (const w of v) written.add(w);
+  // (`$s<sid>.$error`: an action's failure, rt-act.ts)
+  const named = Object.entries(x).filter(([name]) => (marks || !/^\$s\d+\.\*\*$/.test(name)) && (ir.actions.length > 0 || !/^\$s\d+\.\$error$/.test(name)));
+  for (const [, w] of named) written.add(w);
+  // each write's row, in the IR's numbers
+  const rows = new Map();
+  for (const w of written) {
+    const es = r[w] || [], out = [];
+    for (const d of es) if (D.has(d)) out.push((k[w] == '**' ? depth(w) - 1 <= depth(d) : depth(w) > depth(d)) ? ~d : d);
     if (own.has(w) && !es.includes(w)) out.push(w);
-    if (written.has(w) && kept.has(top(w))) out.push(top(w));
-    return out.length ? out : 0;
-  });
-  while (rows.length && rows[rows.length - 1] === 0) rows.pop();
-  return { r: rows, x: xs };
+    if (tops.has(top(w)) && !out.includes(top(w))) out.push(top(w));
+    if (out.length) rows.set(w, out);
+  }
+  // dependencies the same writes reach the same way: one number
+  const sig = new Map();
+  for (const [w, out] of [...rows].sort((a, b) => a[0] - b[0])) for (const e of out) { const d = e < 0 ? ~e : e; sig.set(d, (sig.get(d) ?? '') + (e < 0 ? '~' : '') + w + ','); }
+  const dn = new Map(), wn = new Map(), classes = new Map();
+  for (const d of [...sig.keys()].sort((a, b) => a - b)) {
+    if (same) { dn.set(d, d); continue; }
+    if (!classes.has(sig.get(d))) classes.set(sig.get(d), classes.size);
+    dn.set(d, classes.get(sig.get(d)));
+  }
+  const row = (out) => [...new Set(out.map((e) => (e < 0 ? ~dn.get(~e) : dn.get(e))))];
+  // every write reaches one dependency, from outside: a write has its dependency's number, and the table no rows
+  // (not in a dev build, whose write check wants each write's own node, `wm`)
+  const flat = !same && !dev && [...rows.values()].every((out) => row(out).length == 1 && row(out)[0] >= 0);
+  for (const w of [...rows.keys()].sort((a, b) => a - b)) wn.set(w, same ? w : flat ? row(rows.get(w))[0] : wn.size);
+  const table = [];
+  for (const [w, out] of rows) table[wn.get(w)] = row(out);
+  for (let i = 0; i < table.length; i++) table[i] ??= 0;
+  const renumber = (v, to) => { const out = [...new Set(v.map((a) => to.get(a)).filter((a) => a != null))]; v.splice(0, v.length, ...out); };
+  if (!same) {
+    for (const v of dls) renumber(v, dn);
+    for (const [v, byPlace] of wls) byPlace ? v.splice(0, v.length, ...v.map((a) => wn.get(a) ?? -1)) : renumber(v, wn);
+  }
+  const xs = {}, ys = {};
+  for (const [name, w] of named) if (wn.has(w)) xs[name] = wn.get(w);
+  for (const [name, d] of Object.entries(y0)) if (dn.has(d)) ys[name] = dn.get(d);
+  const wm = [];
+  for (const [w, i] of wn) wm[i] = w;
+  return { ir, ps: { ...(flat ? {} : { r: table }), x: xs, ...(Object.keys(ys).length ? { y: ys } : {}) }, wm: same || flat ? null : wm };
 }
 
 /** the page module `code` (parsed: `ast`) as a lean module; `lz`: its later module's key, or null for none */
@@ -175,18 +250,21 @@ export function generate(code, ast, lz, paths) {
  * runtime), `dropped` (the feature modules it imported), `declared` (the names `other` declares), `kept`.
  */
 export function generatePage(p, lz, paths) {
-  const { imports: imports0 = [], runtimeNames = new Set(), other = [], ir, dropped = [], declared = [] } = p;
+  const { imports: imports0 = [], runtimeNames = new Set(), other = [], ir: ir0, dropped = [], declared = [] } = p;
+  // (a page whose reach leaves no check to the run time: its table wired and its lists numbered for it, `wire`; `ir0`
+  // keeps the compiler's numbers, which what is decided from the table below reads)
+  const wired = ir0.ps && !needsChecks(ir0) ? wire(ir0, paths.marks, !!(p.dev ?? dropped.some((d) => /\/runtime\/dev$/.test(d)))) : null, ir = wired ? wired.ir : ir0;
   const imports = [...imports0]; // (its own: a swap page adds sinter's stub)
   // a binding the compiler found depends on `$now` or `$locale` without reading it (`relative()`, a formatter, a helper
   // of the app's that reads the locale itself): its expression reads it, so that it follows it (`$locale`: on a page
   // that sets it)
-  const loc = p.fns.some((f) => /\$locale\s*=(?!=)/.test(f)), x = ir.ps?.x ?? {}, reads = new Map();
-  for (const nd of [...ir.roots, ...ir.templates.flatMap((t) => t.nodes)]) for (const b of nd.b) if (b.f != null && b.k != 'on' && b.d) {
+  const loc = p.fns.some((f) => /\$locale\s*=(?!=)/.test(f)), x = ir0.ps?.x ?? {}, reads = new Map();
+  for (const nd of [...ir0.roots, ...ir0.templates.flatMap((t) => t.nodes)]) for (const b of nd.b) if (b.f != null && b.k != 'on' && b.d) {
     const r = [...(b.d.includes(x.$now) ? ['$.$now'] : []), ...(loc && b.d.includes(x.$locale) ? ['$.$locale'] : [])];
     if (r.length) reads.set(b.f, r);
   }
   // the page formats (a binding depends on the locale) or reads `$locale`
-  const locale = loc || p.fns.some((f) => /\$locale\b/.test(f)) || [...ir.roots, ...ir.templates.flatMap((t) => t.nodes)].some((nd) => nd.b.some((b) => b.d?.includes(x.$locale)));
+  const locale = loc || p.fns.some((f) => /\$locale\b/.test(f)) || [...ir0.roots, ...ir0.templates.flatMap((t) => t.nodes)].some((nd) => nd.b.some((b) => b.d?.includes(x.$locale)));
   const fns = p.fns.map((f, i) => (reads.has(i) ? `((f) => ($) => (${reads.get(i).join(', ')}, f($)))(${f})` : f));
   const RT = paths.rt, OPT = paths.opt;
   const unsupported = new Set();
@@ -507,10 +585,9 @@ export function generatePage(p, lz, paths) {
     else if (lateNav) lines.unshift(`${M('rt-reveal.js', 'reveal')}(1);`);
   }
   // the path table the runtime spreads marks by (its names left out), and each template's item name (a marked row's)
-  const { n: _names, ...table } = ir.ps ?? { p: [], r: [], x: {} };
-  // (a page whose reach leaves no check to the run time: the table wired here, what each write reaches in full)
-  const ps = needsChecks(ir) ? table : wire(ir, table);
-  if (DEV) lines.unshift(`${M('rt-dev.js', 'dev')}($, ${J({ ps: ir.ps ?? null, n: ir.ps?.n ?? null, retry: [...new Set((ir.actions ?? []).map((a) => a.retry).filter(Boolean))], cp: ir.cp ?? [], lf: ir.lf ?? null })});`);
+  const { n: _names, ...table } = ir0.ps ?? { p: [], r: [], x: {} };
+  const ps = wired ? wired.ps : table;
+  if (DEV) lines.unshift(`${M('rt-dev.js', 'dev')}($, ${J({ ps: ir0.ps ?? null, n: ir0.ps?.n ?? null, ...(wired?.wm && { wm: wired.wm }), retry: [...new Set((ir.actions ?? []).map((a) => a.retry).filter(Boolean))], cp: ir.cp ?? [], lf: ir.lf ?? null })});`);
   const pageLine = `const $ = page(${J(ps)}, ${J(ir.templates.map((t) => t.item ?? 0))}, ${J(ir.path ?? [])}, ${J(ir.urlArrays ?? [])}, ${fnObj}${hist || lzy ? ', ' + (hist || 'null') : ''}${lzy ? ', ' + lzy : ''});`;
   const names = [...rt].sort();
   const body = [
@@ -595,8 +672,8 @@ export function generatePage(p, lz, paths) {
   ].join('\n');
   // the runtime's optional paths no part of this page uses: true in its classic script (`globalThis.__snNo_<flag>`)
   // (what a model writes reaches the nodes `ps.r` gives for it: those of a resource's `deps`, the resource follows it)
-  const rdeps = new Set(rs.flatMap((r) => r.deps ?? [])), soft = rdeps.size > 0 && [...ir.roots, ...ir.templates.flatMap((t) => t.nodes)].some((nd) => nd.b.some((b) =>
-    b.k == 'model' && !/^(checkbox|radio|select|select-multiple|number|range)$/.test(b.n) && (b.w ?? []).some((w) => rdeps.has(w) || (ir.ps?.r?.[w] || []).some((e) => rdeps.has(Array.isArray(e) ? e[0] : e)))));
+  const rdeps = new Set(ir0.resources.flatMap((r) => r.deps ?? [])), soft = rdeps.size > 0 && [...ir0.roots, ...ir0.templates.flatMap((t) => t.nodes)].some((nd) => nd.b.some((b) =>
+    b.k == 'model' && !/^(checkbox|radio|select|select-multiple|number|range)$/.test(b.n) && (b.w ?? []).some((w) => rdeps.has(w) || (ir0.ps?.r?.[w] || []).some((e) => rdeps.has(Array.isArray(e) ? e[0] : e)))));
   const has = (k) => rs.some((r) => r[k] != null && r[k] !== false);
   const ts = ir.templates;
   const on = { syn: ts.some((t) => t.a || t.tx), tslot: ts.some((t) => t.nodes.some((nd) => nd.tag == '#' && nd.b.some((b) => b.k == 'text'))),
@@ -607,9 +684,9 @@ export function generatePage(p, lz, paths) {
     // (simple rows: a template of value bindings and handlers only; lazy modules, or a later module, whose failed load
     // `callError` tells a stale page from; requests the early script may send)
     // (a reach entry with checks left to the run time, or simple rows, whose list picks rows by an entry's checks)
-    conds: needsChecks(ir),
+    conds: !wired,
     // (a wired table with no `~node`: nothing is reached from inside a value, rt.ts `INSIDE`)
-    ins: !!ps.p || ps.r.some((es) => es && es.some((x) => x < 0)),
+    ins: !wired || !!ps.r?.some((es) => es && es.some((x) => x < 0)),
     rows: ts.some((t) => t.sm), lz: !!ir.lm?.length || split, er: rs.some((r) => r.er && r.u != null),
     // (a model kept in localStorage; `$f` named by an expression; `data-sn-signed-in`; a stream, a resource one feeds; a
     // constant resource; a low-priority one)

@@ -162,6 +162,8 @@ const top = (w) => {
   if (t == null) { for (t = w; PS.p[t] >= 0; t = PS.p[t]); topOf[w] = t; }
   return t;
 };
+/** the dependency of a fixed path that the runtime's own effects follow, by name (a wired table: its `y`) */
+const named = (p) => (globalThis.__snNo_conds || !PS.p ? PS.y?.[p] : PS.x[p]);
 /** a write of path node `w`, its `{name}` segments as the writer's scope `S` has them: what it reaches runs at the flush */
 export function mark(w, S) {
   if (w == null || w < 0 || !PS) return;
@@ -178,9 +180,10 @@ function spread() {
   const ds = DIRTY;
   DIRTY = [];
   // a table the build wired (a page whose reach leaves no check to the run time, `__snNo_conds` where no page of the
-  // build has one): each written node's row is what it runs, `~node` an effect reached from inside the value it reads
+  // build has one): each write's row is what it runs, `~dependency` an effect reached from inside the value it reads;
+  // without rows, a write has the number of the one dependency it reaches
   if (globalThis.__snNo_conds || !PS.p) {
-    for (const w of ds) for (const x of PS.r[w] || []) {
+    for (const w of ds) for (const x of PS.r ? PS.r[w] || [] : [w]) {
       const s = SUBS[globalThis.__snNo_ins || x >= 0 ? x : ~x];
       if (s) for (const f of s) { if (!globalThis.__snNo_ins && x < 0) f.in = 1; schedule(f); }
     }
@@ -944,7 +947,7 @@ export function state(o, key, sid) {
     // saved again after any change under it
     // (a wired table: any write under it reaches its top node)
     const fn = () => save(key, JSON.parse(JSON.stringify(o)));
-    run(globalThis.__snNo_conds || !PS.p ? node(fn, [PS.x['$s' + sid]]) : node(fn, 0, null, top(PS.x[`$s${sid}.**`])));
+    run(globalThis.__snNo_conds || !PS.p ? node(fn, [named('$s' + sid)]) : node(fn, 0, null, top(PS.x[`$s${sid}.**`])));
   }
   return o;
 }
@@ -1062,7 +1065,7 @@ export const keyOf = (d, x) => (d?.key ? d.key.map((k) => x?.[k]).join('\u0000')
  * Embedded data (`data`) is used at mount instead of a request
  */
 /** what a resource's request depends on: the paths its `src`, `when`, arguments and body read; its pager's page in the URL */
-export const deps = ($, o) => [...(o.deps ?? []), ...(!globalThis.__snNo_pgmodel && o.paginate?.model ? [PS.x['$url.' + o.paginate.model] ?? PS.x.$url] : [])];
+export const deps = ($, o) => [...(o.deps ?? []), ...(!globalThis.__snNo_pgmodel && o.paginate?.model ? [named('$url.' + o.paginate.model) ?? named('$url')] : [])];
 /** every resource's `$r` and `$meta` entries, before any of them runs (one's `when` may read another's state) */
 function declare($, all) {
   for (const d of all) {
@@ -1118,7 +1121,7 @@ function resource($, o, versions, pager, fan) {
   if (!globalThis.__snNo_each && o.each) {
     defs[o.name] = o;
     const meta = $.$meta[o.name];
-    return fan($, o, meta, { sorted, hold, clock, at: (p) => PS.x[p] ?? -1, failed: (e) => { const known = meta.error != null; meta.error = toError(e); if (!known) unhandled(meta.error, null, o.name); } });
+    return fan($, o, meta, { sorted, hold, clock, at: (p) => named(p) ?? -1, failed: (e) => { const known = meta.error != null; meta.error = toError(e); if (!known) unhandled(meta.error, null, o.name); } });
   }
   // per page, the build drops what no resource of the page uses (`globalThis.__snNo_<feature>`, plugin.mjs `FLAGS`)
   const { name, url } = o, total = !globalThis.__snNo_total && o.total, when = !globalThis.__snNo_when && o.when, call = !globalThis.__snNo_call && o.call,
