@@ -111,12 +111,14 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 - A page's script ships only the runtime paths the page uses, decided per page by more of the build's flags (simple
   rows, lazy modules, key kinds, key filters, persisted models, streams, the refresh clock, the pager's `$meta` fields
   and others), and resources that cannot ask for the same URL share no request machinery. On the weather example the
-  page's gzip JavaScript went from 12,653 to 9,849 bytes; RealWorld's shared runtime from 17,557 to 16,409 bytes.
-- A build of exactly one page with no first frame and nothing loaded later is one script: the runtime goes in the
-  page's script instead of a shared `sn-rt-c-…` file, and the page gets no `@view-transition` prelude. With
-  `head: 'async'` a page with click or submit handlers gets a script of about 450 bytes before it, which holds
-  those events until the page's script runs. Builds of several pages are unchanged ([the spec's lean
-  section](docs/spec.md), "One script for a one-page build").
+  page's gzip JavaScript went from 12,653 to 9,743 bytes; RealWorld's shared runtime from 17,557 to 16,409 bytes.
+- A build of exactly one page with `head: 'block'` (the default), no first frame and nothing loaded later is one
+  script: the runtime goes in the page's script instead of a shared `sn-rt-c-…` file, and the page gets no
+  `@view-transition` prelude. With `head: 'async'` it is one async script as well, plus a hold script of about 450 B
+  before the body where the page has a click or submit handler, which holds what is clicked or submitted before the
+  page's script has come: on the weather example, parser-holding JavaScript went from 6,952 to 453 bytes at the same
+  total. Builds of several pages are unchanged ([the spec's lean section](docs/spec.md), "One script for a one-page
+  build").
 - sinter-axum can gzip the pages itself: `.gzip(true)` compresses each page's HTML between its placeholders once, at
   `build()`, and only the data per request, still streamed head first. On the RealWorld example it served 1.6x
   (home) to 2.2x (article) the pages per second of compressing whole pages with `CompressionLayer`, for responses
