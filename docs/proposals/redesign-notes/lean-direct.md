@@ -1534,8 +1534,21 @@ editable and modifier checks 201, progressive binding 160, reloads on pageshow/o
 | Solid / VanJS | 9,261 / 5,767 B | |
 
 RealWorld gets nothing from the wired table: each of its seven pages has a list with simple rows, so none is wired
-and its shared runtime is the same size (16,482 before, 16,481 B after). Not started from the spike: the resource
-loader, the list, events and model, and the unused scope fields as further switches.
+and its shared runtime is the same size (16,482 before, 16,481 B after).
+
+**The spike's other steps, as switches.** The spike's figures for the resource loader (255 B), the list (241),
+events and model (307) and the scope fields (178) were mostly hand work that no page fact decides: helpers with one
+caller left inlined, the list rewritten for this page's one list (its item name, its key, rows as arrays). What a fact
+does decide is in: a quiet reload only with a clock or a stream; a loader's `url` and `page` only where write-through
+or a pager reads them; a load with nothing to settle after it as one promise; the page scope's `$url`, `$f`, `$now`,
+`$m`, `$d` only where an expression reads them (flag `cm` for `$m`); the request core without retry, tokens and cache
+clearing. Weather 9,258 -> 9,110 B (async head 9,556 -> 9,401 B), RealWorld's shared runtime 16,481 -> 16,430 B.
+
+**A second minifier over the built script (measured, not built in).** The bundler's minifier does not inline a
+function with one caller or drop an unused parameter; others do. On the built weather script (9,110 B): swc
+(`compress: { passes: 3 }`) 8,756 B, uglify-js 8,800 B, terser 8,864 B (node's gzip, level 9). On RealWorld: shared
+runtime 16,481 -> 15,933 B and the index page's script 5,259 -> 5,194 B with swc. The benchmark's 22 tests pass on
+the swc output. It would be a new dependency or a hook for the app to pass one.
 
 ## 9. How this was measured
 

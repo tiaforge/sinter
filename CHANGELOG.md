@@ -111,7 +111,7 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 - A page's script ships only the runtime paths the page uses, decided per page by more of the build's flags (simple
   rows, lazy modules, key kinds, key filters, persisted models, streams, the refresh clock, the pager's `$meta` fields
   and others), and resources that cannot ask for the same URL share no request machinery. On the weather example the
-  page's gzip JavaScript went from 12,653 to 9,258 bytes; RealWorld's shared runtime from 17,557 to 16,481 bytes.
+  page's gzip JavaScript went from 12,653 to 9,110 bytes; RealWorld's shared runtime from 17,557 to 16,430 bytes.
 - A page whose updates need no check at run time (no list with simple rows, no dependency on a row's index) has its
   dependency table resolved at build: what each write runs is listed in full, dependencies that the same writes
   reach are one number, and the page's script leaves out the code that walked the table. Pages that need the checks,
