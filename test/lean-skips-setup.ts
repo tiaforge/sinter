@@ -2,6 +2,13 @@
 import { beforeEach } from 'vitest';
 import { LEAN_SKIPS } from './lean-skips.js';
 
+// the behaviour suite runs each page as a `head: 'async'` build does where it gets a first frame (src/lean/ff.ts): the
+// first frame is run before the page mounts and must draw what its first render draws (render()'s `firstFrame`,
+// src/testing/lean.ts); SINTER_FF=0 turns it off, SINTER_FF=log:<file> notes the pages instead
+beforeEach((ctx) => {
+  if (process.env.SINTER_FF === undefined && /[\\/]test[\\/]behaviour[\\/]/.test(ctx.task.file?.filepath ?? '')) process.env.SINTER_FF = '1';
+});
+
 if (process.env.LEAN_SKIPS !== '0') {
   beforeEach((ctx) => {
     const file = ctx.task.file?.name.replace(/^.*[\\/]/, '').replace(/\.test\.ts$/, '') ?? '';

@@ -26,6 +26,7 @@ import * as each from '../lean/rt-each.js';
 import * as acts from '../lean/rt-act.js';
 import * as devm from '../lean/rt-dev.js';
 import { setEnv } from '../lean/env.js';
+import { ffDiff } from '../lean/ff-check.js';
 import { compactIR } from '../ir.js';
 import { config, type Middleware } from '../runtime/config.js';
 import { leanApp } from '../runtime/app.js';
@@ -84,7 +85,7 @@ export interface LeanApp {
  * Mounts the compiled page (already written into the document) with the lean back end. `names`/`values`: what the
  * expression functions call (helpers, actions, ...), as render() puts them in scope.
  */
-export function mountLean(o: { parts: CompiledParts; names: string[]; values: unknown[]; env: Env; request: Middleware[]; transport: (url: string) => unknown }): LeanApp {
+export function mountLean(o: { parts: CompiledParts; names: string[]; values: unknown[]; env: Env; request: Middleware[]; transport: (url: string) => unknown; ff?: FirstFrameMode }): LeanApp {
   const t = (rt as any).$test;
   t.reset();
   // (rt-act.js: loaded after the first render in a browser, here at once; LEAN_LATE=1: as a browser has it)
@@ -102,7 +103,12 @@ export function mountLean(o: { parts: CompiledParts; names: string[]; values: un
   const dev = parts.features.includes('dev');
   const ir = compactIR(parts.ir, { names: dev });
   // (the navigation modules as a build has them: one script, loaded after the first render, rt.js `navs`)
-  const out = (generatePage as any)({ ir, dev, fns: parts.fns, dropped: parts.features.filter((f) => f != 'dev').map((f) => `${PKG}/runtime/${f}`) }, null, { rt: 'sn:rt', opt: (f: string) => `sn:${f}`, nav: true });
+  const out = (generatePage as any)({ ir, dev, fns: parts.fns, dropped: parts.features.filter((f) => f != 'dev').map((f) => `${PKG}/runtime/${f}`) }, null, { rt: 'sn:rt', opt: (f: string) => `sn:${f}`, nav: true, ...(o.ff && { ff: 'sn:ff', lang: o.ff.lang, ffCheck: true }) });
+  // (the first frame's module, where the page has one: run before the page mounts, its hand-over on, as a build has it)
+  const ffCode: string | null = o.ff && out.ff?.code ? out.ff.code : null;
+  // (the script holds clicks from when it loads, until a page's hand-over: here a test's clicks are its own at once)
+  if (o.ff && !ffQuiet) { ffQuiet = true; o.ff.mod.ff([], [], [], [], [], [], [], 0, null); const sn = (globalThis as any)[Symbol.for('sinter')]; sn?.ff?.(); if (sn) sn.ff = null; }
+  if (process.env.LEAN_DUMP && ffCode) console.log(ffCode);
   // (LEAN_DUMP=1: the generated module, to read what the generator made of a test's page)
   if (process.env.LEAN_DUMP) console.log(out.code);
   if (out.unsupported.length) throw new Error(`sinter lean back end: this page uses what it does not support yet: ${out.unsupported.join(', ')}`);
@@ -112,17 +118,20 @@ export function mountLean(o: { parts: CompiledParts; names: string[]; values: un
   FLAGS.clear();
   // (LEAN_KEEP=a,b: those stay on, to find a flag a page needs)
   const keep = (process.env.LEAN_KEEP ?? '').split(',');
-  if (process.env.LEAN_FLAGS !== '0') for (const k of out.no as string[]) { if (keep.includes(k)) continue; FLAGS.add(k); (globalThis as any)['__snNo_' + k] = true; }
+  if (process.env.LEAN_FLAGS !== '0') for (const k of out.no as string[]) { if (keep.includes(k) || (ffCode && (k == 'ff' || k == 'early'))) continue; FLAGS.add(k); (globalThis as any)['__snNo_' + k] = true; }
   // a module imported for its hooks: they are there again, for this page
   if ((out.code as string).includes('"sn:rt-nested.js"')) Object.assign((rt as any).X, HOOKS);
   // the module's imports, as bindings of what MODULES holds; a name render() puts in scope itself (`$k`, helpers) is its
   const taken = new Set(o.names);
-  const code = (out.code as string)
+  // (the first frame's own names, its formatters that throw (`$x as date`), are its, over render()'s)
+  const imports = (src: string) => src
     .replace(/^import\s*\{([^}]*)\}\s*from\s*"([^"]+)";$/gm, (_, list: string, from: string) => {
-      const specs = list.split(',').map((s) => s.trim()).filter(Boolean).map((s) => { const [a, b] = s.split(/\s+as\s+/) as [string, string?]; return [a, b ?? a] as const; }).filter(([, l]) => !taken.has(l));
+      const specs = list.split(',').map((s) => s.trim()).filter(Boolean).map((s) => { const [a, b] = s.split(/\s+as\s+/) as [string, string?]; return [a, b ?? a] as const; }).filter(([, l]) => from == 'sn:ff' || !taken.has(l));
       return specs.length ? `const { ${specs.map(([a, l]) => (a === l ? a : `${a}: ${l}`)).join(', ')} } = __m[${JSON.stringify(from)}];` : '';
     })
-    .replace(/^import\s*"[^"]+";$/gm, '')
+    .replace(/^import\s*"[^"]+";$/gm, '');
+  const check = ffCode ? firstFrame(o.ff!, imports(ffCode), o) : null;
+  const code = imports(out.code as string)
     // (what the page loads after its first render: here at once; LEAN_LATE=1: the navigation script a task later, as a
     // browser has it after the first render)
     .replace(/\bimport\(("sn:[^"]+")\)/g, '__i($1)');
@@ -131,6 +140,7 @@ export function mountLean(o: { parts: CompiledParts; names: string[]; values: un
     : k == 'sn:rt-navs.js' ? { then: (f: (m: unknown) => unknown) => f(MODULES[k]) } : MODULES[k]);
   // eslint-disable-next-line no-new-func -- tests only; a build bundles the generated module
   new Function("__m", "__i", ...o.names, `"use strict";\n${code}`)(MODULES, late, ...o.values);
+  check?.();
   const stateOf = (rt as any).stateOf as WeakMap<object, [number, any]>;
   // what sinter's feature modules read of an app (a test's `chain(app)`): the page's own, where it installed some (rt-app.js)
   // (the package's `navigate()` and `signOut()`, which a lean build resolves to this runtime's)
@@ -179,4 +189,52 @@ export function mountLean(o: { parts: CompiledParts; names: string[]; values: un
   } satisfies Omit<LeanApp, 'root' | 'ext' | 'addCleanup'>;
   // (one object: a test's navigation chain on it is the one the page's `navigate()` and Back ask)
   return (t.app = Object.defineProperties(base, Object.getOwnPropertyDescriptors(own)) as LeanApp);
+}
+
+/** render()'s first-frame mode (`firstFrame`, `SINTER_FF`): the first-frame script's module (src/lean/ff.ts), the locale its tables get, the file it notes pages in */
+export interface FirstFrameMode { mod: any; lang: string | 1 | null; log: string | null }
+let ffQuiet = false;
+/**
+ * The page's first-frame module run now, as the browser runs it before the page's script (in the page's environment:
+ * its URL, storage and clock); what it returns, called once the page has mounted, compares the body it drew with the
+ * body of the page's first render (rt.ts `boot` calls the hand-over, `ff` on share.ts `handed()`, around it)
+ */
+function firstFrame(m: FirstFrameMode, code: string, o: { names: string[]; values: unknown[]; env: Env }): () => void {
+  const g = globalThis as any, doc = document, sn = (g[Symbol.for('sinter')] ??= {});
+  sn.held = [];
+  const href = o.env.href();
+  if (location.href != href) (g.happyDOM ?? (window as any).happyDOM)?.setURL?.(href);
+  const keep = ['localStorage', 'sessionStorage', 'Date'].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)] as const), D = Date, now = o.env.now();
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, get: () => o.env.storage() });
+  Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, get: () => o.env.session() });
+  g.Date = class extends D { constructor(...a: unknown[]) { super(...((a.length ? a : [now]) as [])); } static override now() { return now; } };
+  let first: string | null = null, then: string | null = null;
+  const dbg = g.__snFFDebug;
+  g.__snFFDebug = g.__snFFCheck = true;
+  try {
+    // eslint-disable-next-line no-new-func -- tests only
+    new Function('__m', ...o.names, `"use strict";\n{\n${code}\n}`)({ ...MODULES, 'sn:ff': m.mod }, ...o.values);
+  } finally {
+    for (const [k, d] of keep) d ? Object.defineProperty(globalThis, k, d) : delete g[k];
+    g.__snFFDebug = dbg;
+    g.__snFFCheck = false;
+  }
+  const drew = sn.drew;
+  sn.drew = null;
+  const v = sn.ff;
+  if (typeof v == 'function') {
+    first = doc.body.innerHTML;
+    sn.ff = () => { const k = v(); return () => { k(); then = doc.body.innerHTML; }; };
+  }
+  return () => {
+    sn.ff = null;
+    if (first == null) return;
+    const why = then == null ? 'the page did not hand over' : ffDiff(first, then, drew), ok = !why;
+    if (m.log) {
+      const test = new Error().stack?.split('\n').find((l) => /\.test\.ts:/.test(l))?.trim() ?? '';
+      (process as any).getBuiltinModule('node:fs').appendFileSync(m.log, JSON.stringify({ test, ok, drawn: !!drew && !drew.no.includes(-1), ...(!ok && { why }) }) + '\n');
+      return;
+    }
+    if (!ok) throw new Error(`sinter testing: the first frame differs from the page's first render (docs/spec.md, "The first frame"):\n${why}`);
+  };
 }

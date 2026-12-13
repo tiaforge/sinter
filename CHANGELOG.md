@@ -58,6 +58,14 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Fixed
 
+- The first frame (`head: 'async'`) now draws exactly what the page's first render draws: a list ordered by strings
+  is sorted by the runtime's locale rule (the app's `configure({ locale })`, else the page's language, else the
+  browser's; with an app's own locale source it is left to the page's script) instead of the page's language, and a
+  page that sets no locale no longer loses its whole first frame (`new Intl.Collator(null)` threw); a `total` the
+  embedded data lacks is null, not NaN; a signed-out resource with a `then` leaves the page to its script; a closed
+  dialog inside a template, data embedded outside the head and a class toggled off are drawn as the runtime has them.
+  A click held before the page's script runs is no longer moved to another item when the page's rows differ from the
+  first frame's: it is dropped. See [the spec](docs/spec.md) ("The first frame").
 - Two resources with the same `src` and `refresh` (each its own `select`) sent one request each on their first load
   and on every background reload; they now share one, as resources without `refresh` already did, and each still
   checks its own version.

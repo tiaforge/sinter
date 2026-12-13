@@ -1312,6 +1312,67 @@ Bytes (gzip -9, the scripts a page loads), before -> after: RealWorld home 24,65
 1,363 -> 1,378, shared runtime 17,767 -> 17,523, page 5,524 -> 5,531); weather 12,692 -> 12,653 (runtime 9,513 ->
 9,454, page 3,179 -> 3,199). The flags that were read at run time now fold away.
 
+## 8x. The first frame is the first render, checked (2026-12-13)
+
+A review reproduced four ways in which the first frame (§8r, §8t) drew something the runtime's first render did not
+(Chromium, built as test/vite/first-frame.test.ts builds, body HTML at the first frame against after the runtime's
+first render), and one in which the hand-over then ran a held click on another item. Each is now a failing-first test
+in test/vite/first-frame-equal.test.ts:
+
+- Sort locale. With `configure({ locale: { get: () => 'sv' } })` and messages (`$lang` 'en'), a list `order="name"`
+  of Zeta, Äpple, Alpha: the first frame sorted with `$lang` (Alpha, Äpple, Zeta), the runtime with the app's source
+  (Alpha, Zeta, Äpple); a click held on row 2 then ran on Zeta. Now one sort, `share.ts` `sortBy`, with one locale
+  rule: `loc()` the app's locale source, else `$lang`, else the browser's (`l || undefined`). The runtime passes
+  `appConfig.locale?.get()`; the first frame its build's knowledge: the page's `$lang`, or, where the app sets its own
+  source (project.ts `configuresLocale`, passed to the generator as `appLocale`, table value 1), a locale it cannot know
+  before the app's config runs: comparing two strings then throws `NO`, so that resource is unknown and what reads it
+  is the page script's (as is `$locale`). A list of numbers, or of one item, is still drawn.
+- `new Intl.Collator(null)`. A page without messages that sorts strings has `lang` null in its tables; the constructor
+  threw a TypeError and the outer catch emptied the whole first frame (RealWorld's article comments on a page-load
+  cache hit with two or more). The same rule maps null to undefined.
+- A signed-out resource's `then`. The runtime runs it in the first render's task (rt.ts `load`, signed out); the first
+  frame did not, and literal-field pruning had removed the branch the `then` opens. The tables now flag a resource's
+  `then` (`flags & 2`); signed out with one, the first frame draws nothing of the page (signed in, it is drawn as
+  before, the `then` running after the response, after the first render).
+- `total` missing from embedded data: NaN (`+pick(e, tot)`) against the runtime's null. Both now store a response
+  through `share.ts` `received` (data by `select`, total as a number or null) and `inR` (a list an array, ordered),
+  the runtime in `store`/`fill`, the first frame for embedded data, the cache's entry and signed out.
+
+The hand-over (ff.ts `handOver`) mapped a held node by position and checked only `nodeName`. It now moves a held
+click, the focus, a typed value or the held link only within an anchor the page rendered node for node as the first
+frame drew it (`isEqualNode` over the anchor's nodes and its end); elsewhere the held node stays the old, detached
+one, which the runtime's replay skips (`isConnected`): dropped, logged with `__snFFDebug` (set by the dev module).
+Test: the embedded data changed under the held runtime, row 2 holds another item; the click is dropped, a later
+click works.
+
+Machine-checked equivalence:
+
+- `src/lean/ff-check.ts` `ffDiff(first, then, drew)`: the two bodies agree on all the first frame drew. What it drew
+  comes from the first frame itself in a build for the check (`globalThis.__snFFCheck`, defined by vite.ts from
+  `SINTER_FF_CHECK=1`; false otherwise, the code folds away): `drew = { a: root anchors drawn, no: root elements whose
+  binding it left (-1: all) }`, plus the generator's `part` (root elements with a binding the tables leave out). Anchors
+  it did not draw and those roots' own attributes and text are not compared.
+- render()'s first-frame mode (`firstFrame`, `SINTER_FF=1`, `SINTER_FF=log:<file>`; src/testing/lean.ts): generates
+  the page's first-frame module, runs it in the page's environment (URL, storage, clock) before the page mounts, and
+  rejects where `ffDiff` finds a difference. On for all of test/behaviour (test/lean-skips-setup.ts). Of the
+  behaviour suite, recipes and test/testing, 3,227 renders (from 261 call sites in 67 files) have a first frame; 3,225
+  draw something. Before the fixes below, 9 differed: a class toggled off wrote `class=""` (4 in
+  constant-differential, components, selection; the runtime checks `contains` first, the first frame now too), a
+  closed dialog inside a template was drawn (rendering, component-scripts: its bindings wait for it to open, so the
+  generator now leaves them out), data embedded outside the head was drawn (security: the runtime reads only a
+  script in the head, the first frame now too); and one test counted the first frame's `removeProperty` calls
+  (style-groups; that test opts out). Now 0.
+- RealWorld e2e (`tools/realworld/run-e2e.sh`, `FF_CHECK=1` by default): builds with `SINTER_FF_CHECK=1`, puts a
+  hook first in each first-frame page's head (`ff-check.mjs inject`: `__snFFDebug`, the `ff` setter on the handed
+  object wrapped, `ffDiff` at the hand-over and again after a microtask), reports each page load to a collector on
+  `FF_PORT` (4175) by `sendBeacon`, and `ff-check.mjs report` fails the run on any difference or on no report.
+  140/140, `FIRST FRAME checked=175 drawn=175 pages=41 differ=0`.
+
+Bytes (gzip -9; a two-page build like the test's, a sorted list and a token resource): `sn-ff-c` 4,550 -> 4,738
+(+188: the identity check at the hand-over, the shared `received`/`inR`, the locale rule, the `then` flag, the class
+check, the head-only embedded data), shared runtime 9,715 -> 9,763 (+48); the tables unchanged (`part` only in a check
+build).
+
 ## 9. How this was measured
 
 - Builds: `examples/realworld` as shipped; the same with `bench/direct`'s plugin (`WITH_DIRECT=1` copies);

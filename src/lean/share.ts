@@ -17,15 +17,32 @@ export { STYLE_BAD } from '../runtime/security.js';
  */
 export const handed = () => (globalThis[Symbol.for('sinter')] ??= {});
 
-/** sinter's order (its store's): strings by the locale's collation (`coll()`, asked for only once two strings are compared), none last */
-export const sortBy = (list, order, coll) => {
+/**
+ * sinter's order (its store's): strings by the locale's collation, none last. `loc()` gives the locale, asked for only
+ * once two strings are compared (a document's first Intl object loads its locale data, ~20 ms on a phone, which
+ * numbers do not need): the runtime's is the app's locale source (`configure({ locale })`, else the page's language,
+ * `$lang`), the first frame's the same as the build knows it (ff.ts); none (null, '') is the browser's own. `make`: the
+ * collator for a locale (the runtime's keeps one per locale, ../runtime/store.ts `collator`, the same rule)
+ */
+export const sortBy = (list, order, loc, make = (l) => new Intl.Collator(l || undefined, { numeric: true })) => {
   const desc = order[0] == '-', f = desc ? order.slice(1) : order;
   let c = null;
   return [...list].sort((a, b) => {
     const x = a?.[f], y = b?.[f];
-    return x == null || y == null ? +(x == null) - +(y == null) : (typeof x == 'string' && typeof y == 'string' ? (c ??= coll()).compare(x, y) : +(x > y) - +(x < y)) * (desc ? -1 : 1);
+    return x == null || y == null ? +(x == null) - +(y == null) : (typeof x == 'string' && typeof y == 'string' ? (c ??= make(loc())).compare(x, y) : +(x > y) - +(x < y)) * (desc ? -1 : 1);
   });
 };
+
+/** a dotted path's value (`select`, `total`); the value itself for none */
+export const pick = (v, p) => { if (p) for (const k of p.split('.')) v = v?.[k]; return v; };
+/**
+ * A resource's state as a response, the data a server embedded or the page-load cache's entry leaves it, the same in
+ * the runtime (rt.ts `store`, `fill`) and the first frame (ff.ts), so that what the first frame draws is the first
+ * render: `b` the response, `[data, total]` (its `select`, its `total` as a number, else null); `inR`: what `$r`
+ * holds of `v` (a list: an array, ordered by `order` in `loc()`'s locale, `sortBy`; else the value or null)
+ */
+export const received = (b, select, total) => { const t = total ? pick(b, total) : null; return [pick(b, select), t == null ? null : +t]; };
+export const inR = (v, list, order, loc, make) => (list ? (order ? sortBy : (l) => l)(Array.isArray(v) ? v : [], order, loc, make) : v ?? null);
 
 /** the scheme a URL parser gives `v`, without `:` (sinter's schemeOf), else undefined: relative */
 export const schemeOf = (v) => /^[\0- ]*([a-z][a-z\d+.-]*):/i.exec(v.replace(/[\t\n\r]/g, ''))?.[1].toLowerCase();

@@ -115,7 +115,7 @@ export default function lean(options = {}) {
         if (code.includes('$apis')) APP.apis = true;
         const key = LATER + id.replace(/^.*@sinter\//, '').replace(/\.html\.js$/, '').replace(/\W+/g, '_') + '.js';
         // (with the shared runtime, in a build: the navigation modules are a script of their own, after the first render)
-        const out = generate(code, this.parse(code), options.later === false ? null : { key }, { rt: RT, opt: OPT, nav: lateNav(), ...(ffOn() && { ff: FFRT }) });
+        const out = generate(code, this.parse(code), options.later === false ? null : { key }, { rt: RT, opt: OPT, nav: lateNav(), ...(ffOn() && { ff: FFRT, appLocale: !!options.app?.()?.locale, ffCheck: !!process.env.SINTER_FF_CHECK }) });
         // (its first-frame module: a chunk of its own, made a classic script after the build)
         const pf = id.replace(/^.*@sinter\//, '').replace(/\.js$/, '');
         if (out.ff?.code) {
@@ -444,6 +444,8 @@ async function firstFrames({ bundle, chunks, dir, rolldown, crypto, ffOf, pageOf
       const all = [...FLAGS.values()], define = {};
       if (!APP.tokens) define['globalThis.__snNo_tokens'] = 'true';
       if (all.length && all.every((k) => k.includes('cache'))) define['globalThis.__snNo_cache'] = 'true';
+      // (what it drew, for the check against the page's first render, ff-check.ts: only in a build for it)
+      define['globalThis.__snFFCheck'] = process.env.SINTER_FF_CHECK ? 'true' : 'false';
       const s = await rolldown({ input: FFRT, logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define: flags(define) } });
       const { output: so } = await s.generate({ format: 'iife', name: '__snff', codeSplitting: false, minify: !process.env.LEAN_NOMIN });
       await s.close();

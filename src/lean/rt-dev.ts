@@ -9,6 +9,9 @@ import { setDev, warn as warnNow, onEnd } from './rt.js';
 import { config } from './net.js';
 import { config as appConfig } from '../runtime/config.js';
 
+// (the first frame's own log, ff.ts: what it could not draw, a held interaction it dropped at the hand-over)
+globalThis.__snFFDebug ??= true;
+
 /** what ran since the last flush (handlers, `then`s): where each was written, for warnings 36 and 37 */
 const ran = [];
 const said = (e) => e?.message ?? String(e);
