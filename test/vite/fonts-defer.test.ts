@@ -117,9 +117,9 @@ test('a page with a script: its swap faces move to a stylesheet in <noscript>, t
   expect(html.indexOf('<noscript data-sn-fonts=')).toBeGreaterThan(-1);
   expect(html.indexOf('<noscript data-sn-fonts=')).toBeLessThan(html.indexOf(l.scripts[0]!));
   expect(assets.filter((a) => a.endsWith('.css'))).toHaveLength(2);
-  // the page's script has the loader: it reads the noscript after `load`
-  expect(l.scripts).toHaveLength(2);
-  const code = read(l.scripts[1]!);
+  // the page's script (a build of one page: its only script) has the loader: it reads the noscript after `load`
+  expect(l.scripts).toHaveLength(1);
+  const code = read(l.scripts[0]!);
   expect(code).toContain('noscript[data-sn-fonts]');
   expect(code).toMatch(/addEventListener\(\s*["'`]load["'`]/);
   // no inline script or style, no event handler attribute (a `script-src 'self'; style-src 'self'` policy)
@@ -260,10 +260,10 @@ test('a page whose script renders nothing at first (a branch its state closes) s
   const html = read('index.html'), l = linksOf(html);
   // the faces are deferred as on any page with a script: the stylesheet in <noscript>, before the scripts
   expect(l.fonts).not.toBeNull();
-  expect(l.scripts).toHaveLength(2);
+  expect(l.scripts).toHaveLength(1);
   expect(html.indexOf('<noscript data-sn-fonts=')).toBeLessThan(html.indexOf(l.scripts[0]!));
   expect(read(l.sheets[0]!)).not.toMatch(/swap-400-[\w-]+\.woff2/);
-  expect(read(l.scripts[1]!)).toContain('noscript[data-sn-fonts]');
+  expect(read(l.scripts[0]!)).toContain('noscript[data-sn-fonts]');
   // the branch's markup is at the end of the body, not in the head
   expect(html.slice(0, html.indexOf('</head>'))).not.toContain('<nav>menu</nav>');
 });

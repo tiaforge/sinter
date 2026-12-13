@@ -93,7 +93,9 @@ test('a mixed site: the page with data keeps its scripts, the static page has no
 <div data-sn-state="{ n: 0 }"><button data-sn-on-click="n++">+</button><b data-sn-text="n"></b></div>
 </body></html>`,
   });
-  expect(read('app/index.html')).toMatch(/<script src="\/assets\/sn-rt-c-[\w-]{8}\.js" data-sn-rt><\/script><script src="\/assets\/app-c-[\w-]{8}\.js" data-sn-page><\/script>/);
+  // (the only page with a script: its runtime is in that script)
+  expect(read('app/index.html')).toMatch(/<script src="\/assets\/app-c-[\w-]{8}\.js"[^>]*><\/script>/);
+  expect(read('app/index.html')).not.toContain('sn-rt-c-');
   expect(read('index.html')).not.toMatch(/<script(?! type="speculationrules")/);
 });
 

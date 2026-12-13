@@ -367,7 +367,8 @@ export const roots = ($, ns, need) => {
       // (a root a binding of this pass replaced: found again)
       if (at && !at.isConnected) { found = null; at = (m = index()).get(n[0]); }
       // bound once the parser is past it (it or an ancestor has a following node) and the templates it renders are there
-      if (!last && n[0] >= 0 && (!at || !(vt ? n[1] !== 1 && n.some(isVt) : past(at)) || ts.some((t) => !document.getElementById('sn-t-' + t)))) { i++; continue; }
+      // (a document that comes in one flight, lean/vite.ts `FLIGHT`: its nodes once it is parsed, nothing before)
+      if (!last && n[0] >= 0 && (globalThis.__snNo_prog || !at || !(!globalThis.__snNo_vt && vt ? n[1] !== 1 && n.some(isVt) : past(at)) || ts.some((t) => !document.getElementById('sn-t-' + t)))) { i++; continue; }
       todo.splice(i, 1);
       if (at) scope(() => bind(n[1] === 1 ? A(n[0]) : at, $, n), parent);
       // (a dev build: a node twice (warning 1) or missing (2), as a comment-stripping minifier leaves an anchor)
@@ -376,11 +377,12 @@ export const roots = ($, ns, need) => {
     return !todo.length;
   };
   if (pass(document.readyState != 'loading')) return;
+  if (globalThis.__snNo_prog) return void document.addEventListener('DOMContentLoaded', () => pass(true), { once: true });
   const hurry = () => pass(false, 1);
-  const done = () => { mo.disconnect(); HURRY.delete(hurry); };
+  const done = () => { mo.disconnect(); if (!globalThis.__snNo_vt) HURRY.delete(hurry); };
   const mo = new MutationObserver(() => pass() && done());
   mo.observe(document, { childList: true, subtree: true });
-  HURRY.add(hurry);
+  if (!globalThis.__snNo_vt) HURRY.add(hurry);
   document.addEventListener('DOMContentLoaded', () => { done(); pass(true); }, { once: true });
 };
 const past = (n) => { for (; n && n !== document; n = n.parentNode) if (n.nextSibling) return true; return false; };
@@ -419,7 +421,7 @@ export const text = (el, S, d, f, after) => {
   // (in a clone: an empty comment, its mark, then another, its place)
   let m;
   // (a text run's own node, `" "` in its template, is written itself)
-  if (el.nodeType != 3 && (after || el.localName == 'template' || !globalThis.__snNo_tslot && el.nodeType == 8)) {
+  if (!globalThis.__snNo_tmark && el.nodeType != 3 && (after || el.localName == 'template' || !globalThis.__snNo_tslot && el.nodeType == 8)) {
     const n = (m = el).nextSibling;
     if (n?.nodeType == 3) el = n;
     else { const t = new Text(); n?.nodeType == 8 && !n.data ? n.replaceWith(t) : el.after(t); el = t; }
@@ -429,7 +431,7 @@ export const text = (el, S, d, f, after) => {
   return effect(() => {
     const v = '' + (f(S) ?? '');
     // a text node something else replaced (a translation extension): the text after the mark now
-    if (m && el.parentNode !== m.parentNode) { const n = m.nextSibling; n?.nodeType == 3 ? (el = n) : m.after((el = new Text())); }
+    if (!globalThis.__snNo_tmark && m && el.parentNode !== m.parentNode) { const n = m.nextSibling; n?.nodeType == 3 ? (el = n) : m.after((el = new Text())); }
     if (el.nodeType == 3) { if (el.data !== v) el.data = v; } else if (el.textContent !== v) el.textContent = v;
   }, d, S);
 };
@@ -940,7 +942,7 @@ export function state(o, key, sid) {
 import { config, configure, $apis, $origins, SinterError, apiFor, tok, toError, isAbort, layer, inflight, resetNet } from './net.js';
 import { readToken, signInOf, signOutAll, tokens, clearStored } from './net-token.js';
 export { $tokens } from './net-token.js';
-import { readUrl, STYLE_BAD, sortBy, received, inR, pick, SCHEMES, urlsOk as urlsIn, heldFor, plainLink, handed } from './share.js';
+import { readUrl, STYLE_BAD, sortBy, received, pick, SCHEMES, urlsOk as urlsIn, heldFor, plainLink, handed } from './share.js';
 import { clean as safe, collator } from '../runtime/store.js';
 import { config as appConfig } from '../runtime/config.js';
 import { loadError } from '../lazy.js';
@@ -1129,7 +1131,8 @@ function resource($, o, versions, pager, fan) {
     if (!globalThis.__snNo_dev && DEV) v = DEV.data(name, list && o.key, v);
     if (!globalThis.__snNo_pager && P?.appends(m) && list) for (const x of v) upsert(name, x);
     // (what `$r` holds of it, as the first frame has it too: ./share.ts `inR`)
-    else if ((s = inR(v, list, order, LOC, collator)), globalThis.__snNo_layers || !X.st?.(name, s, t)) {
+    // (written with the build's constants so a page without lists or `order` ships no sort: `sorted` is `sortBy` by `LOC`)
+    else if ((s = list ? sorted(v, order) : v ?? null), globalThis.__snNo_layers || !X.st?.(name, s, t)) {
       $.$r[name] = s;
       if (total || pg) meta.total = t;
     }

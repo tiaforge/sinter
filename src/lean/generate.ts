@@ -131,7 +131,7 @@ const VALUE = new Set(['text', 'attr', 'class', 'show', 'prop', 'style']);
 export const FLAG_NAMES = ['syn', 'tslot', 'pp', 'refresh', 'when', 'call', 'select', 'then', 'list', 'order', 'pager', 'emb', 'so', 'each', 'ver', 'typing', 'share',
   'keys', 'debounce', 'layers', 'dialog', 'body', 'cache', 'total', 'fields', 'url', 'now', 'd', 'loc', 'locale', 'svg', 'pgmodel', 'pgfree', 'pgkey', 'pgappend',
   'uw', 'ul', 'swap', 'dev', 'nav', 'ff', 'early', 'twin', 'acall', 'confirm', 'aretry', 'ablock', 'alatest', 'wtpatch', 'wtpost', 'wtdel', 'wtrs', 'wtnest',
-  'mcheck', 'mselect', 'mnum', 'mp', 'f', 'si', 'sse', 'fed', 'fx', 'lo', 'acache', 'rows', 'lz', 'er', 'kmod', 'klet', 'conds', 'env', 'tokens', 'apis', 'retry'];
+  'mcheck', 'mselect', 'mnum', 'mp', 'f', 'si', 'tmark', 'vt', 'prog', 'sse', 'fed', 'fx', 'lo', 'acache', 'rows', 'lz', 'er', 'kmod', 'klet', 'conds', 'env', 'tokens', 'apis', 'retry'];
 const FORMATTERS = new Set(['date', 'number', 'relative', 'bytes']);
 const RUNTIME_OK = new Set(['mount', 'parsed', 'rendered', '$hq', '$hv', '$k', '$origins', '$apis', '$tokens', '$lang', '$dates', ...FORMATTERS]);
 
@@ -579,6 +579,12 @@ export function generatePage(p, lz, paths) {
     // (a model kept in localStorage; `$f` named by an expression; `data-sn-signed-in`; a stream, a resource one feeds; a
     // constant resource; a low-priority one)
     mp: use.has('mp'), f: fnNames.length > 0 || fns.some((f) => /\$f\b/.test(f)), si: !!ir.si, sse: (ir.syncs?.length ?? 0) > 0, fed: has('fed'), fx: rs.some((r) => r.fx != null), lo: has('lo'),
+    // (a text binding that writes a text node of its own: after an element, at a `<template data-sn-text>` or a comment)
+    tmark: [...ir.roots, ...ts.flatMap((t) => t.nodes)].some((nd) => nd.b.some((b) => b.k == 'text' && (b.n || nd.tag == 'template' || nd.tag == '#'))),
+    // (a root a morph names, `data-sn-transition`: bound when the page is revealed, rt.ts `morphNow`)
+    vt: ir.roots.some((nd) => nd.b.some((b) => b.n == 'data-sn-vt')),
+    // (roots bound as the parser passes them: off for a document that comes in one flight, lean/vite.ts)
+    prog: true,
     // (the page-load cache's entries go at a 401: on wherever a page of the build caches, lean/vite.ts)
     acache: true,
     keys: use.has('keys'), kmod: use.has('kmod'), klet: use.has('klet'), debounce: use.has('debounce'), layers: use.has('layers'), dialog: use.has('dialog'), body: has('body'), cache: cached, total: has('total'), fields: fielded,
