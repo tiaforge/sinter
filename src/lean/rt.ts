@@ -367,8 +367,7 @@ export const roots = ($, ns, need) => {
       // (a root a binding of this pass replaced: found again)
       if (at && !at.isConnected) { found = null; at = (m = index()).get(n[0]); }
       // bound once the parser is past it (it or an ancestor has a following node) and the templates it renders are there
-      // (a document that comes in one flight, lean/vite.ts `FLIGHT`: its nodes once it is parsed, nothing before)
-      if (!last && n[0] >= 0 && (globalThis.__snNo_prog || !at || !(!globalThis.__snNo_vt && vt ? n[1] !== 1 && n.some(isVt) : past(at)) || ts.some((t) => !document.getElementById('sn-t-' + t)))) { i++; continue; }
+      if (!last && n[0] >= 0 && (!at || !(!globalThis.__snNo_vt && vt ? n[1] !== 1 && n.some(isVt) : past(at)) || ts.some((t) => !document.getElementById('sn-t-' + t)))) { i++; continue; }
       todo.splice(i, 1);
       if (at) scope(() => bind(n[1] === 1 ? A(n[0]) : at, $, n), parent);
       // (a dev build: a node twice (warning 1) or missing (2), as a comment-stripping minifier leaves an anchor)
@@ -377,7 +376,6 @@ export const roots = ($, ns, need) => {
     return !todo.length;
   };
   if (pass(document.readyState != 'loading')) return;
-  if (globalThis.__snNo_prog) return void document.addEventListener('DOMContentLoaded', () => pass(true), { once: true });
   const hurry = () => pass(false, 1);
   const done = () => { mo.disconnect(); if (!globalThis.__snNo_vt) HURRY.delete(hurry); };
   const mo = new MutationObserver(() => pass() && done());
@@ -625,10 +623,11 @@ function early(e) {
   HELD.push([m, e.type, e.target, e, e.submitter]);
 }
 if (!globalThis.__snNo_early && typeof document != 'undefined' && document.readyState != 'complete') {
-  for (const t of ['click', 'submit']) document.addEventListener(t, early, true);
-  // (what the first-frame script held, ff.ts: this list's now, which it goes on adding to until the page mounts)
-  if (!globalThis.__snNo_ff) { const sn = handed(); if (Array.isArray(sn.held)) { HELD.push(...sn.held); sn.held = HELD; } }
-  addEventListener('load', () => { for (const t of ['click', 'submit']) document.removeEventListener(t, early, true); replay(1); }, { once: true });
+  // (`ownhold` off: a script before this one holds them, ./hold.ts, in a build whose runtime comes with the page's script)
+  if (!globalThis.__snNo_ownhold) for (const t of ['click', 'submit']) document.addEventListener(t, early, true);
+  // (what the first-frame script held, ff.ts, or that script: this list's now, which it goes on adding to)
+  if (!globalThis.__snNo_ff || globalThis.__snNo_ownhold) { const sn = handed(); if (Array.isArray(sn.held)) { HELD.push(...sn.held); sn.held = HELD; } }
+  addEventListener('load', () => { if (!globalThis.__snNo_ownhold) for (const t of ['click', 'submit']) document.removeEventListener(t, early, true); replay(1); }, { once: true });
 }
 function dispatch(e) {
   if (!globalThis.__snNo_nav && NAVR && e.type == 'click') return;
