@@ -351,7 +351,8 @@ function bindFit(ts, id, S, { els, k }) {
 /** the page's roots `[data-sn id, (1: an anchor,) binding...]`, bound in the page scope */
 export const roots = ($, ns, need) => {
   const parent = owner, todo = ns.map((n, i) => [n, need?.[i] ?? []]);
-  const pass = (last) => {
+  // `vt`: only the parsed nodes a morph names (`data-sn-transition`), past or not (`morphNow`)
+  const pass = (last, vt) => {
     // (a page a server ended with its error text, `<body data-sn-failed>`: nothing rendered over it)
     if (document.body?.hasAttribute('data-sn-failed')) return !(todo.length = 0);
     found = null;
@@ -362,7 +363,7 @@ export const roots = ($, ns, need) => {
       // (a root a binding of this pass replaced: found again)
       if (at && !at.isConnected) { found = null; at = (m = index()).get(n[0]); }
       // bound once the parser is past it (it or an ancestor has a following node) and the templates it renders are there
-      if (!last && n[0] >= 0 && (!at || !past(at) || ts.some((t) => !document.getElementById('sn-t-' + t)))) { i++; continue; }
+      if (!last && n[0] >= 0 && (!at || !(vt ? n[1] !== 1 && n.some(isVt) : past(at)) || ts.some((t) => !document.getElementById('sn-t-' + t)))) { i++; continue; }
       todo.splice(i, 1);
       if (at) scope(() => bind(n[1] === 1 ? A(n[0]) : at, $, n), parent);
       // (a dev build: a node twice (warning 1) or missing (2), as a comment-stripping minifier leaves an anchor)
@@ -371,11 +372,23 @@ export const roots = ($, ns, need) => {
     return !todo.length;
   };
   if (pass(document.readyState != 'loading')) return;
-  const mo = new MutationObserver(() => pass() && mo.disconnect());
+  const hurry = () => pass(false, 1);
+  const done = () => { mo.disconnect(); HURRY.delete(hurry); };
+  const mo = new MutationObserver(() => pass() && done());
   mo.observe(document, { childList: true, subtree: true });
-  document.addEventListener('DOMContentLoaded', () => { mo.disconnect(); pass(true); }, { once: true });
+  HURRY.add(hurry);
+  document.addEventListener('DOMContentLoaded', () => { done(); pass(true); }, { once: true });
 };
 const past = (n) => { for (; n && n !== document; n = n.parentNode) if (n.nextSibling) return true; return false; };
+/** a node's `data-sn-transition` binding (an attribute binding of `data-sn-vt`) */
+const isVt = (b) => Array.isArray(b) && b[2] === 'data-sn-vt';
+/** the roots still waiting for the parser */
+const HURRY = new Set();
+/**
+ * the nodes a morph names, bound now: a page load's `pagereveal` can come while the parser is still in the page (before
+ * the last element is past), and the browser takes the new page's snapshot right after it (rt-reveal.js)
+ */
+export const morphNow = () => { for (const f of [...HURRY]) f(); };
 /** binding: the node's state `$s<sid>` */
 export const st = (el, S, sid, f, key) => {
   S['$s' + sid] = state(f(S), key, sid);
@@ -1705,7 +1718,7 @@ function clear() {
   DIRTY = []; SUBS = []; TOPS = []; MARKED.clear(); AFTER.length = 0; PS = null; ITEMS = [];
   tpls.length = 0; TS = []; TD = []; found = null; DEFS_ALL = []; PAGE = null; FNS = {};
   for (const o of [X, loaders, defs]) for (const k of Object.keys(o)) delete o[k];
-  hears.clear(); streams.clear(); waiting.clear(); sharing.clear(); closing.clear(); held.clear(); DL = null; guards.length = 0;
+  HURRY.clear(); hears.clear(); streams.clear(); waiting.clear(); sharing.clear(); closing.clear(); held.clear(); DL = null; guards.length = 0;
   for (const t of types) document.removeEventListener(t, dispatch, true);
   types.clear(); MAC = null; framed = false; streaming = 0; AF.length = 0; TWINS.clear();
   EV = OUT = schemes = HIDE = null; SYNTH = SOFT = false; DEV = null;
