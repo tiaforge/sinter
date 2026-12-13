@@ -80,6 +80,15 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 - A component with an [early renderer](docs/components.md#early-renderers) and a script that loads with a lazy
   package kept its early-rendered content when its props changed before the script arrived. Its script now builds
   from the props it has.
+- Security: the browser makes every element with an `id` (and a form's, an image's or an embed's `name`) a property
+  of `window`, and the built scripts read some of their own state there. Page content with such an element (user
+  content or Markdown that keeps `id`s, a component that binds `id` from data) could stand in for it: on a page with
+  a first frame, `<a id="__snFFLink" href="…">` was clicked by itself once the page's script ran; on a page without
+  an early-requests script, `<div id="__snER">` made every request fail; an element named after a feature flag
+  (`__snNo_ff`, `__snNo_early`…) turned that part of the runtime off, and one named `__snAppC` kept the app's config
+  module from running. The build now writes every feature flag into each script as `true` or `false`, and the
+  scripts hand state to each other on one object under `Symbol.for('sinter')`, which no element reaches. Nothing to
+  change in an app ([spec](docs/spec.md)).
 
 ### Performance
 

@@ -101,6 +101,15 @@ export function urlKind(src) {
 const VALUE = new Set(['text', 'attr', 'class', 'show', 'prop', 'style']);
 
 /** sinter's formatters, which the expression functions call by name */
+/**
+ * every runtime flag (`globalThis.__snNo_<flag>`): a page's (`on` below), and the app-wide and build-wide ones
+ * (vite.ts). The build defines each in every script it writes, true where that script leaves the path out, else
+ * false: none is read from `window` at run time, where an element's id or name could set it (named access)
+ */
+export const FLAG_NAMES = ['syn', 'tslot', 'pp', 'refresh', 'when', 'call', 'select', 'then', 'list', 'order', 'pager', 'emb', 'so', 'each', 'ver', 'typing', 'share',
+  'keys', 'debounce', 'layers', 'dialog', 'body', 'cache', 'total', 'fields', 'url', 'now', 'd', 'loc', 'locale', 'svg', 'pgmodel', 'pgfree', 'pgkey', 'pgappend',
+  'uw', 'ul', 'swap', 'dev', 'nav', 'ff', 'early', 'twin', 'acall', 'confirm', 'aretry', 'ablock', 'alatest', 'wtpatch', 'wtpost', 'wtdel', 'wtrs', 'wtnest',
+  'mcheck', 'mselect', 'mnum', 'env', 'tokens', 'apis', 'retry'];
 const FORMATTERS = new Set(['date', 'number', 'relative', 'bytes']);
 const RUNTIME_OK = new Set(['mount', 'parsed', 'rendered', '$hq', '$hv', '$k', '$origins', '$apis', '$tokens', '$lang', '$dates', ...FORMATTERS]);
 
@@ -565,6 +574,7 @@ export function generatePage(p, lz, paths) {
   on.mselect = odd || kinds.some((k) => k == 'select' || k == 'multi');
   on.mnum = odd || kinds.includes('number');
   const off = Object.keys(on).filter((k) => !on[k]);
+  for (const k of Object.keys(on)) if (!FLAG_NAMES.includes(k)) throw new Error(`sinter: runtime flag ${k} is not in FLAG_NAMES`);
   // the page's early-requests script (vite.ts `earlyScript`): each resource's URL function, its `when`, its pager; the `$url` the page reads (its path patterns, its array parameters); its APIs (the `$apis` table)
   const er = ir.resources.filter((r) => r.er && r.u != null);
   const apis = other.map((x) => /^\s*\$apis\((\[[\s\S]*\])\);?\s*$/.exec(x)?.[1]).find(Boolean);

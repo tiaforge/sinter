@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { generate } from './generate.js';
+import { generate, FLAG_NAMES } from './generate.js';
 import { firstParams, base as pageBase } from '../runtime/pages.js';
 import * as acorn from 'acorn';
 
@@ -20,6 +20,10 @@ const RT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'rt' + EXT);
 /** the runtime's optional parts: a page imports those its IR uses, so the bundler keeps the rest out of its chunks */
 const OPT = (f) => path.join(path.dirname(RT), f.replace(/\.js$/, EXT));
 const PKG = '@tiaforge-ui/sinter';
+/** the object sinter's scripts hand each other state on, as code (./share.ts `handed`): not reached by named access */
+const SN = '(globalThis[Symbol.for("sinter")]??={})';
+/** `define` with every runtime flag it does not set true set false (generate.ts `FLAG_NAMES`): no flag is read at run time */
+const flags = (define) => { for (const k of FLAG_NAMES) define['globalThis.__snNo_' + k] ??= 'false'; return define; };
 
 /** the id of a page's later module */
 const LATER = 'sn-direct-later/';
@@ -104,7 +108,7 @@ export default function lean(options = {}) {
         if (/^\0\/@sinter\/swap(-[\w-]+)?\.js$/.test(id)) return { code: code.replace(/^import .*\n/m, '').replace('export default swap(', 'export default ('), map: null };
         // the app's config and early modules: once per document (a swap runs the next page's script, which has them too)
         const app = options.app?.(), file = (u) => u && path.resolve(app.root, u.replace(/^\//, ''));
-        if (app && [file(app.config), file(app.early)].includes(id.replace(/[?#].*$/, ''))) return once(code, this.parse(code), '__snApp' + (file(app.config) == id.replace(/[?#].*$/, '') ? 'C' : 'E'));
+        if (app && [file(app.config), file(app.early)].includes(id.replace(/[?#].*$/, ''))) return once(code, this.parse(code), 'app' + (file(app.config) == id.replace(/[?#].*$/, '') ? 'C' : 'E'));
         if (!/@sinter\/.*\.html\.js$/.test(id) || !code.includes('const ir = ')) return;
         // (sinter's page modules install the APIs and tokens sinter({ apis }) declares)
         if (code.includes('$tokens')) APP.tokens = true;
@@ -200,6 +204,8 @@ export default function lean(options = {}) {
           for (const k of ['tokens', 'apis', 'retry']) if (!APP[k]) sharedDefine['globalThis.__snNo_' + k] = 'true';
           for (const k of all[0] ?? []) if (all.every((f) => f.includes(k))) sharedDefine['globalThis.__snNo_' + k] = 'true';
         }
+        // (the rest false: on, and not read at run time)
+        flags(sharedDefine);
         // the navigation script (rt-navs.js and what only it imports): the `sn-nav` chunk as a classic script of its own
         // that puts its exports on `__snnav`, which a page loads with `__snLd` once it has rendered (rt.js `navs`)
         const navChunk = rtChunk && Object.values(bundle).find((c) => c.type == 'chunk' && c.name == 'sn-nav');
@@ -217,7 +223,7 @@ export default function lean(options = {}) {
             await b.close();
             const name = 'sn-swap-c-' + crypto.createHash('sha256').update(output[0].code).digest('base64url').slice(0, 8) + '.js';
             fs.writeFileSync(path.join(dir, 'assets', name), output[0].code);
-            const gp = 'globalThis.__snswapP';
+            const gp = SN + '.swap';
             swapLazy = { from: path.basename(swapChunk.fileName), code: `(${gp} ??= new Promise((ok, no) => { const s = document.createElement('script'), n = document.querySelector('meta[name=csp-nonce]')?.content; s.src = (${TT})(new URL('${name}', document.querySelector('script[data-sn-rt]').src).href); if (n) s.nonce = n; s.onload = () => ok(globalThis.__snswap); s.onerror = () => { ${gp} = null; no(Error('sinter: swap did not load')); }; document.head.append(s); }))` };
           }
         }
@@ -266,6 +272,7 @@ export default function lean(options = {}) {
           define['globalThis.__snNo_env'] = 'true';
           for (const k of ['tokens', 'apis', 'retry']) if (!APP[k]) define['globalThis.__snNo_' + k] = 'true';
           for (const k of ofPage(FLAGS, f) ?? []) define['globalThis.__snNo_' + k] = 'true';
+          flags(define);
           const lz = await lazy.forPage(entry, define);
           // (with a first frame that loads the page's dictionary file: that file, not a copy in the page's script)
           const b = await rolldown({ input: entry, logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define }, plugins: [...lz.plugins, ...(MAPS ? [INPUT_MAPS] : [])], ...((shared || ff?.dict) && { external: (id) => path.resolve(id) == shared || path.resolve(id) == ff?.dict }) });
@@ -337,14 +344,14 @@ export default function lean(options = {}) {
 }
 
 /**
- * a module run once per document (`key`, a global): its imports as they are, the rest only where the global is not set;
- * not one that exports (what it exports would be gone)
+ * a module run once per document (`key`, a mark on `SN`): its imports as they are, the rest only where the mark is not
+ * set; not one that exports (what it exports would be gone)
  */
 function once(code, ast, key) {
   if (ast.body.some((st) => /^Export/.test(st.type))) return;
   let head = '', body = '';
   for (const st of ast.body) (st.type == 'ImportDeclaration' ? (head += code.slice(st.start, st.end) + '\n') : (body += code.slice(st.start, st.end) + '\n'));
-  return { code: `${head}if (!globalThis.${key}) {\nglobalThis.${key} = 1;\n${body}}\n`, map: null };
+  return { code: `${head}if (!${SN}.${key}) {\n${SN}.${key} = 1;\n${body}}\n`, map: null };
 }
 
 /**
@@ -352,7 +359,7 @@ function once(code, ast, key) {
  * which takes only URLs under the directory of sinter's scripts (the scripts the build wrote); a plain string where the
  * browser has no Trusted Types. A `trusted-types` directive lists `sinter` (docs/security.md)
  */
-const TT = "(function(u){var t=globalThis.trustedTypes;if(!t)return u;var b=new URL('.',document.querySelector('script[data-sn-rt],script[data-sn-page]').src).href;var p=globalThis.__snTT??=t.createPolicy('sinter',{createScriptURL:function(v){if(v.indexOf(b))throw Error('sinter: not a script of this build: '+v);return v}});return p.createScriptURL(u)})";
+const TT = "(function(u){var t=globalThis.trustedTypes;if(typeof t?.createPolicy!='function')return u;var b=new URL('.',document.querySelector('script[data-sn-rt],script[data-sn-page]').src).href;var p=" + SN + ".tt??=t.createPolicy('sinter',{createScriptURL:function(v){if(v.indexOf(b))throw Error('sinter: not a script of this build: '+v);return v}});return p.createScriptURL(u)})";
 
 /** cross-document view transitions between the site's pages: a constructed sheet (a `style-src` policy allows it, an inline `<style>` not) */
 const VT = "try{var __snVt=new CSSStyleSheet;__snVt.replaceSync('@view-transition{navigation:auto}');document.adoptedStyleSheets=[...document.adoptedStyleSheets,__snVt]}catch(e){}\n";
@@ -417,7 +424,7 @@ async function firstFrames({ bundle, chunks, dir, rolldown, crypto, ffOf, pageOf
     if (!fch) { none(o?.why ?? 'no first-frame module'); continue; }
     if (theirs) { none('module scripts of its own'); continue; }
     if (rtc && closure(fch.fileName).has(rtc.fileName)) { none('its tables read the runtime'); continue; }
-    const b = await rolldown({ input: path.join(dir, fch.fileName), logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define: { 'import.meta.url': 'document.baseURI' } }, external: (id) => path.resolve(id) == ffFile });
+    const b = await rolldown({ input: path.join(dir, fch.fileName), logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define: flags({ 'import.meta.url': 'document.baseURI' }) }, external: (id) => path.resolve(id) == ffFile });
     const { output } = await b.generate({ format: 'iife', codeSplitting: false, minify: !process.env.LEAN_NOMIN, globals: () => '__snff' });
     await b.close();
     // (the page's dictionary file, the first import of its entry chunk, a block of code alone: the messages its helpers call)
@@ -434,7 +441,7 @@ async function firstFrames({ bundle, chunks, dir, rolldown, crypto, ffOf, pageOf
       const all = [...FLAGS.values()], define = {};
       if (!APP.tokens) define['globalThis.__snNo_tokens'] = 'true';
       if (all.length && all.every((k) => k.includes('cache'))) define['globalThis.__snNo_cache'] = 'true';
-      const s = await rolldown({ input: FFRT, logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define } });
+      const s = await rolldown({ input: FFRT, logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define: flags(define) } });
       const { output: so } = await s.generate({ format: 'iife', name: '__snff', codeSplitting: false, minify: !process.env.LEAN_NOMIN });
       await s.close();
       shared = 'sn-ff-c-' + crypto.createHash('sha256').update(so[0].code).digest('base64url').slice(0, 8) + '.js';
@@ -618,7 +625,7 @@ const EARLY = new Map();
  * A page's early-requests script: a classic script first in the head, an external one (no inline script: the page's
  * CSP stays as it is), that requests the resources only the URL decides (compiler/bindings.ts `earlyRequest`) while the
  * page's own scripts download, as the request layer would (lean/net.ts `raw`: Accept, its API's credentials, static
- * headers and token). The request layer takes each response once (`__snER`), when its request is the same at the end
+ * headers and token). The request layer takes each response once (`er` on `SN`), when its request is the same at the end
  * of the app's middleware; what is not taken by `load` is aborted.
  */
 /** a pager's parameters for the page it starts at, as code of `$` (runtime/pages.ts `firstParams`, `pageParams`) */
@@ -636,7 +643,7 @@ function earlyScript(e) {
   // each request: [URL, when, the pager's parameters of the page it starts at] as the runtime has them (rt.ts `ident`,
   // rt-pager.js `reset(0)` and `current()`: with `model` the page the URL names, else the first page)
   const fns = e.reqs.map((r) => `[${r.u},${r.w ?? 0},${r.pg ? pagerParams(r.pg) : 0}]`).join(',');
-  return `(()=>{let L=location.href,U=new URL(L),u={},s=U.pathname.split("/").filter(Boolean),E=encodeURIComponent,S=globalThis.__snER=new Map,`
+  return `(()=>{let L=location.href,U=new URL(L),u={},s=U.pathname.split("/").filter(Boolean),E=encodeURIComponent,S=${SN}.er=new Map,`
     // (runtime/url.ts `withParams`, runtime/pages.ts `toPage`)
     + (e.reqs.some((r) => r.pg) ? `W=(x,p)=>{let[a,h]=x.split("#"),i=a.indexOf("?"),q=new URLSearchParams(i<0?"":a.slice(i+1));for(let k in p)q.set(k,p[k]);return(i<0?a:a.slice(0,i))+"?"+q+(h?"#"+h:"")},` : '')
     + (e.reqs.some((r) => r.pg?.model) ? `N=v=>{let n=typeof v=="number"?Math.floor(v):parseInt(String(v??""),10);return isFinite(n)&&n>=1?n:1},` : '')

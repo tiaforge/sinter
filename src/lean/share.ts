@@ -7,6 +7,16 @@
 export { readUrl, $hq, $hv } from '../runtime/url.js';
 export { STYLE_BAD } from '../runtime/security.js';
 
+/**
+ * what sinter's scripts in a page hand each other (the early-requests script's responses `er`, the first frame's
+ * step-down `ff`, the interactions it holds `held` and the link `link`, the app modules' once-per-document marks, the
+ * Trusted Types policy `tt`, the swap script's load `swap`): one object under a Symbol. Not a global by name: the
+ * browser gives `window` a property for each element with an `id` (or a form's, an image's `name`), which page content
+ * could set (named access); no element reaches a Symbol-keyed property. The build writes the same expression in its
+ * own scripts (vite.ts `SN`)
+ */
+export const handed = () => (globalThis[Symbol.for('sinter')] ??= {});
+
 /** sinter's order (its store's): strings by the locale's collation (`coll()`, asked for only once two strings are compared), none last */
 export const sortBy = (list, order, coll) => {
   const desc = order[0] == '-', f = desc ? order.slice(1) : order;

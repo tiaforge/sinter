@@ -20,7 +20,7 @@ export const $apis = (l) => { config.apis = l; };
 // sinter's own class: `instanceof SinterError` holds for the package's export, in pages and in tests
 import { SinterError, removeKeys, CACHE_PREFIX, config as sinterConfig } from '../runtime/config.js';
 export { SinterError };
-import { apiBase, apiIn } from './share.js';
+import { apiBase, apiIn, handed } from './share.js';
 export const isAbort = (e) => e?.name == 'AbortError';
 export const toError = (e) => (e instanceof SinterError ? e : new SinterError(0, null, e?.message || 'network error'));
 
@@ -35,7 +35,7 @@ export const tok = {};
 
 // a response the page's early-requests script started (lean/vite.ts `earlyScript`), taken once by the same request
 const terminal = (req) => {
-  const E = globalThis.__snER, e = E?.get(req.url);
+  const E = handed().er, e = E instanceof Map && E.get(req.url);
   if (!e) return fetch(req);
   E.delete(req.url);
   const h = [...req.headers];

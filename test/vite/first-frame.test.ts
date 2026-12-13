@@ -114,14 +114,14 @@ test('which pages get a first frame, and their tags: before the stylesheets, the
   expect(req[1]![1]).toContain('async fetchpriority="high"');
   expect(scripts(html('async', 'none/index.html')).map(([f]) => f.replace(/-[\w-]{8}\.js$/, ''))).toEqual(['sn-ff-c', 'none-ff', 'sn-rt-c', 'none-c']);
   // the hand-over is in the shared runtime of this build
-  expect(asset('async', s[3]![0])).toContain('__snFF');
+  expect(asset('async', s[3]![0])).toMatch(/\.ff\b/);
 });
 
 test("head: 'block' is unaffected: no first frame, and none of its code in the runtime", () => {
   expect(assets('block').some((f) => /-ff-|^sn-ff/.test(f))).toBe(false);
   for (const f of ['index.html', 'req/index.html', 'none/index.html']) expect(html('block', f)).not.toMatch(/-ff-|defer/);
   const rt = assets('block').find((f) => /^sn-rt-c-/.test(f))!;
-  expect(asset('block', rt)).not.toMatch(/__snFF|__snHeld|__snFFLink/);
+  expect(asset('block', rt)).not.toMatch(/\.(ff|held|link)\b/);
 });
 
 // ---- in Chromium
@@ -168,7 +168,8 @@ async function tab(browser: Browser, hold: boolean) {
   await p.addInitScript(() => {
     const w = window as any;
     let f: unknown = null;
-    Object.defineProperty(globalThis, '__snFF', { configurable: true, get: () => f, set(v) {
+    // (the first frame's step-down, on the object sinter's scripts hand state on: ./share.ts `handed`)
+    Object.defineProperty((globalThis as any)[Symbol.for('sinter')] ??= {}, 'ff', { configurable: true, get: () => f, set(v) {
       if (typeof v != 'function') { f = v; return; }
       w.__first = document.body.innerHTML;
       f = () => { const k = v(); return () => { k(); w.__then = document.body.innerHTML; w.__imgs = [...document.querySelectorAll('#rows img')].map((i: any) => i.complete && i.naturalWidth > 0); }; };

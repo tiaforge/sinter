@@ -11,12 +11,12 @@
 // a resource it cannot know, as it draws is left to the page's script (`NO`). No reactivity, no handlers. From the start it
 // holds clicks and submits on what the page's script will handle (the runtime's rule, ./share.ts `heldFor`; the
 // elements it draws that get a handler are marked, `$ff`), and on a page that navigates by script, a plain link click
-// (`plainLink`). The page's script, when it mounts, asks it to step down (`__snFF`, rt.ts `boot`): what it rendered
+// (`plainLink`). The page's script, when it mounts, asks it to step down (`ff` on ./share.ts `handed()`, rt.ts `boot`): what it rendered
 // goes, the page renders in the same task, and what was held, the focus and a typed value move to the same place in
 // what the page rendered (the same rows, as the same data and templates make them), where the runtime replays them.
 // If the runtime never mounts, at the window's `load` the held interactions go on as the browser would have done them.
 import { signedOut } from './share-token.js';
-import { readUrl, sortBy, heldFor, plainLink, urlsOk, SCHEMES, STYLE_BAD, $hq as hq, $hv as hv } from './share.js';
+import { readUrl, sortBy, heldFor, plainLink, urlsOk, SCHEMES, STYLE_BAD, $hq as hq, $hv as hv, handed } from './share.js';
 import { $k as kk } from '../runtime/keys.js';
 
 // (what the tables' expressions call: this script's own exports, so that the tables import nothing else of sinter's)
@@ -28,7 +28,7 @@ const no = () => { throw NO; };
 export const $x = no;
 const not = (e) => { if (e !== NO) throw e; };
 
-const g = globalThis, d = document;
+const g = globalThis, d = document, sn = handed();
 const isStart = (n) => n.nodeType == 8 && (n.data == 'sn' || n.data.startsWith('sn '));
 const end = (c) => {
   let k = 0;
@@ -42,27 +42,27 @@ const pick = (v, p) => { if (p) for (const k of p.split('.')) v = v?.[k]; return
 const schemes = new Set(SCHEMES);
 let TS, LATE;
 
-// ---- interactions before the runtime: held, then handed over (rt.ts takes `__snHeld` as its own list when it runs)
-const H0 = (g.__snHeld = []);
+// ---- interactions before the runtime: held, then handed over (rt.ts takes `held` as its own list when it runs)
+const H0 = (sn.held = []);
 let NAV = 0;
 const hold = (e) => {
   const m = heldFor(e, (n) => n.$ff);
   if (!m) return;
   e.preventDefault();
   e.stopImmediatePropagation();
-  g.__snHeld.push([m, e.type, e.target, e, e.submitter]);
+  sn.held.push([m, e.type, e.target, e, e.submitter]);
 };
-const link = (e) => { const a = NAV && plainLink(e, location.href); if (a) { e.preventDefault(); g.__snFFLink = a; } };
+const link = (e) => { const a = NAV && plainLink(e, location.href); if (a) { e.preventDefault(); sn.link = a; } };
 const listen = (f) => { for (const t of ['click', 'submit']) d[f](t, hold, true); d[f]('click', link); };
 listen('addEventListener');
 // (the page's script never mounted: what was held goes on as the browser would have done it; held by the runtime, its
 // own `load` replays it)
 addEventListener('load', () => {
-  if (!g.__snFF) return;
-  g.__snFF = null;
+  if (!sn.ff) return;
+  sn.ff = null;
   listen('removeEventListener');
-  if (g.__snHeld == H0) for (const [, type, t, e, s] of H0.splice(0)) type == 'submit' ? t.requestSubmit(s) : t.dispatchEvent(new e.constructor(type, e));
-  g.__snFFLink?.click();
+  if (sn.held == H0) for (const [, type, t, e, s] of H0.splice(0)) type == 'submit' ? t.requestSubmit(s) : t.dispatchEvent(new e.constructor(type, e));
+  sn.link?.click();
 }, { once: true });
 
 const bind = (el, S, n) => { for (let i = n[1] === 1 ? 2 : 1; i < n.length; i++) { const b = n[i]; b[0](el, S, b[1], b[2], b[3], b[4], b[5]); } };
@@ -215,9 +215,9 @@ export function ff(defs, states, models, roots, ts, path, arrays, nav, loc, apis
       // (what it could not render: nothing of it shows, the page's script renders it all)
       for (const [s, e] of R) while (s.nextSibling && s.nextSibling != e) s.nextSibling.remove();
       R.length = 0;
-      if (g.__snFFDebug) console.error('sinter first frame', err);
+      if (g.__snFFDebug === true) console.error('sinter first frame', err);
     }
-    g.__snFF = () => handOver(R);
+    sn.ff = () => handOver(R);
   };
   if (d.readyState != 'loading') go();
   else d.addEventListener('readystatechange', go, { once: true });
@@ -229,7 +229,7 @@ export function ff(defs, states, models, roots, ts, path, arrays, nav, loc, apis
  * returns, called once the page has rendered, finds each place again in what the page rendered there
  */
 function handOver(R) {
-  g.__snFF = null;
+  sn.ff = null;
   listen('removeEventListener');
   const tops = new Map();
   for (const [s, e] of R) for (let x = s.nextSibling, i = 1; x && x != e; x = x.nextSibling, i++) tops.set(x, [s, i]);
@@ -238,7 +238,7 @@ function handOver(R) {
     for (; n && !tops.has(n); n = n.parentNode) p.unshift(n.parentNode ? [].indexOf.call(n.parentNode.childNodes, n) : -1);
     return n && [...tops.get(n), p];
   };
-  const H = g.__snHeld, A = d.activeElement, L = g.__snFFLink, at = new Map();
+  const H = sn.held, A = d.activeElement, L = sn.link, at = new Map();
   // (a field typed into: its value goes over too)
   const typed = [];
   for (const x of tops.keys()) for (const el of x.nodeType == 1 ? [x, ...x.querySelectorAll('input,textarea')] : []) if (/^(input|textarea)$/.test(el.localName) && !/^(checkbox|radio)$/.test(el.type) && el.value != (el.$ffv ?? el.defaultValue)) typed.push(el);
@@ -255,7 +255,7 @@ function handOver(R) {
     };
     // (held on what this rendered: bound now, replayed at once; one not found again stays on its old node, gone)
     for (const x of H) if (at.has(x[0]) || at.has(x[2])) { x[0] = to(x[0]); x[2] = to(x[2]); if (x[4]) x[4] = to(x[4]); x[5] = 1; }
-    if (L) g.__snFFLink = to(L);
+    if (L) sn.link = to(L);
     for (const el of typed) { const n = to(el); if (n != el) { n.value = el.value; n.dispatchEvent(new Event('input', { bubbles: true })); } }
     if (at.has(A)) to(A).focus?.({ preventScroll: true });
   };

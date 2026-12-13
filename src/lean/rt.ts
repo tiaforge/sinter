@@ -618,7 +618,7 @@ function early(e) {
 if (!globalThis.__snNo_early && typeof document != 'undefined' && document.readyState != 'complete') {
   for (const t of ['click', 'submit']) document.addEventListener(t, early, true);
   // (what the first-frame script held, ff.ts: this list's now, which it goes on adding to until the page mounts)
-  if (!globalThis.__snNo_ff && globalThis.__snHeld) { HELD.push(...globalThis.__snHeld); globalThis.__snHeld = HELD; }
+  if (!globalThis.__snNo_ff) { const sn = handed(); if (Array.isArray(sn.held)) { HELD.push(...sn.held); sn.held = HELD; } }
   addEventListener('load', () => { for (const t of ['click', 'submit']) document.removeEventListener(t, early, true); replay(1); }, { once: true });
 }
 function dispatch(e) {
@@ -933,7 +933,7 @@ export function state(o, key, sid) {
 import { config, configure, $apis, $origins, SinterError, apiFor, tok, toError, isAbort, layer, inflight, resetNet } from './net.js';
 import { readToken, signInOf, signOutAll, tokens, clearStored } from './net-token.js';
 export { $tokens } from './net-token.js';
-import { readUrl, STYLE_BAD, sortBy, SCHEMES, urlsOk as urlsIn, heldFor, plainLink } from './share.js';
+import { readUrl, STYLE_BAD, sortBy, SCHEMES, urlsOk as urlsIn, heldFor, plainLink, handed } from './share.js';
 import { clean as safe, collator } from '../runtime/store.js';
 import { config as appConfig } from '../runtime/config.js';
 import { loadError } from '../lazy.js';
@@ -1651,7 +1651,7 @@ export const navs = (load, f) => {
     Promise.resolve(load()).catch(() => {});
   };
   // (a link clicked before the runtime had run, held by the first-frame script, ff.ts: asked for at once too)
-  if (!globalThis.__snNo_ff && globalThis.__snFFLink) Promise.resolve(load()).catch(() => {});
+  if (!globalThis.__snNo_ff && handed().link) Promise.resolve(load()).catch(() => {});
   const off = () => document.removeEventListener('click', hold);
   document.addEventListener('click', hold);
   onEnd(off);
@@ -1663,7 +1663,7 @@ export const navs = (load, f) => {
     let a = last, ff = 0;
     last = null;
     // (one the first-frame script held: no handler of the page's has run for it, sinter's dispatch runs them now)
-    if (!globalThis.__snNo_ff) { if (!a && (a = globalThis.__snFFLink)) ff = 1; globalThis.__snFFLink = null; }
+    if (!globalThis.__snNo_ff) { const sn = handed(); if (!a && (a = sn.link)) ff = 1; sn.link = null; }
     // (sinter's dispatch leaves the click alone: the page's own handlers ran at the first one)
     if (g == GEN && a?.isConnected) { NAVR = !ff; try { a.click(); } finally { NAVR = false; } }
   };
@@ -1694,12 +1694,12 @@ export function boot(all, ts, run, kept) {
     // what the first-frame script drew (ff.ts) goes as the page renders, in the same task; what was held on it, the
     // focus and a link clicked move to the same place in what the page rendered (`k`). A link held on a page whose
     // navigation code is not later code (`navs`) is clicked now
-    const k = !globalThis.__snNo_ff && globalThis.__snFF?.();
+    const f = !globalThis.__snNo_ff && handed().ff, k = typeof f == 'function' && f();
     DEFS_ALL = all;
     TS = ts;
     if (!globalThis.__snNo_swap) KEPT = keep?.length ? keep : null;
     try { ROOT = scope(run, null); } finally { if (!globalThis.__snNo_swap) KEPT = null; }
-    if (!globalThis.__snNo_ff && k) { k(); const a = globalThis.__snFFLink; if (a && !X.navP) { globalThis.__snFFLink = null; a.click(); } }
+    if (!globalThis.__snNo_ff && k) { k(); const sn = handed(), a = sn.link; if (a && !X.navP) { sn.link = null; a.click(); } }
     if (!globalThis.__snNo_dev && DEV) DEV.after();
     return 1; // (mounted: swap-run.js)
   };
