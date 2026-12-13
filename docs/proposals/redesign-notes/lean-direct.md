@@ -776,6 +776,40 @@ stylesheets and the early script against main's one early file). Checks: RealWor
 test suite 3,324 (4 skipped), a paginated case in `test/vite/early-requests.test.ts` that fails when the script's page
 offset is wrong.
 
+## 8o. Why Caley's contacts trails main with the levers (2026-12-13)
+
+Main with low-priority modulepreloads and a vendor chunk (`bench/lean/experiments/main-caley-levers.patch`) drew
+contacts' text at 873 ms against the branch's 1,053 (§8l's main comparison). Every run is a cold load: Chrome does not
+cache responses from the proxy's self-signed certificate, so the sign-in pass warms nothing.
+
+- **The bytes before the first render.** Main draws contacts with its early renderer and the page's head file, 5.6 KB
+  gzip, in by about 450 ms; it renders while the stylesheets (19.5 KB) and the font (20 KB) still download, and the
+  text shows as soon as they are in. On the branch the shared runtime (21.2 KB) and the page's script (12.3 KB) share
+  that bandwidth; the runtime is in at about 750 ms, after the stylesheet, and the page's ~270 ms of rendering
+  (4× CPU) comes after it. Contacts is the page where main's early renderer draws everything from stored data; on the
+  others main's text waits for its full bundle, which is why the branch leads there.
+- **Sensitivity.** The same build with 5.9 KB of incompressible padding in the shared runtime: text 989 → 1,043 ms
+  (9 runs), about 9 ms per KB. The navigation modules the runtime carries (swap, links, transition, morph, about
+  7 KB) would be about 60 ms if they loaded later; closing the whole gap would take the runtime off the critical path.
+  Not done.
+- **Fixed: the `data-sn` index.** `roots` cleared it at each pass and, while the document loaded, every lookup
+  walked the whole document again: one walk per waiting root per pass (21 ms of contacts' profile). Now one walk per
+  pass, and `R`/`A` walk again only for an id not found yet (5 ms).
+- **Fixed: one request for two resources.** `contacts` and `addressbooks` both load `/api/contacts` (each its own
+  `select`) with `refresh`, so through `rt-versions`, which called the request layer itself and sent one request
+  each. It now shares concurrent loads of one URL as `shared` does (each reads a clone of the response, and so checks
+  its own version); background reloads (`quiet`) share among themselves in both paths. The spec already said one
+  request.
+
+| contacts, 9 runs | FCP | 98% text |
+| --- | --- | --- |
+| main + levers | 800 | 803 |
+| branch before | 856 | 1,053 |
+| with both fixes | 824–880 | 989–1,020 |
+
+Checks: the suite 3,325 passed (4 skipped); a test in `test/behaviour/refresh.test.ts` that fails without the shared
+versioned request.
+
 ## 9. How this was measured
 
 - Builds: `examples/realworld` as shipped; the same with `bench/direct`'s plugin (`WITH_DIRECT=1` copies);

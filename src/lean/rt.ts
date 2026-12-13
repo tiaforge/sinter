@@ -223,8 +223,9 @@ export function rewrite(n, obj, f) {
 
 let found;
 /** the page's `data-sn` elements and anchors (`<!--sn id-->`), found in one walk */
-const index = () => {
-  if (found && document.readyState != 'loading') return found;
+// (while the document loads, walked again only for an id it has not found: once per pass of `roots` otherwise)
+const index = (id?) => {
+  if (found && (id === undefined || found.has(id) || document.readyState != 'loading')) return found;
   found = new Map();
   const w = document.createTreeWalker(document, 129);
   for (let n; (n = w.nextNode());) {
@@ -234,10 +235,10 @@ const index = () => {
   return found;
 };
 /** a root by its `data-sn` id */
-export const R = (id) => index().get(id);
+export const R = (id) => index(id).get(id);
 /** the end comment of the anchor `<!--sn id-->`, where its rows and branches go (it knows its start: `$s`) */
 export const A = (id) => {
-  const c = index().get(id);
+  const c = index(id).get(id);
   let e = end(c);
   // (no end: a minifier stripped it; one goes after the start, with a dev warning)
   if (!e) { globalThis.__snNo_dev || warn(31, c.data); c.after((e = new Comment('/sn'))); }
@@ -315,14 +316,18 @@ export const roots = ($, ns, need) => {
     // (a page a server ended with its error text, `<body data-sn-failed>`: nothing rendered over it)
     if (document.body?.hasAttribute('data-sn-failed')) return !(todo.length = 0);
     found = null;
+    let m = index();
     for (let i = 0; i < todo.length;) {
-      const [n, ts] = todo[i], at = n[0] < 0 ? document : index().get(n[0]);
+      const [n, ts] = todo[i];
+      let at = n[0] < 0 ? document : m.get(n[0]);
+      // (a root a binding of this pass replaced: found again)
+      if (at && !at.isConnected) { found = null; at = (m = index()).get(n[0]); }
       // bound once the parser is past it (it or an ancestor has a following node) and the templates it renders are there
       if (!last && n[0] >= 0 && (!at || !past(at) || ts.some((t) => !document.getElementById('sn-t-' + t)))) { i++; continue; }
       todo.splice(i, 1);
       if (at) scope(() => bind(n[1] === 1 ? A(n[0]) : at, $, n), parent);
       // (a dev build: a node twice (warning 1) or missing (2), as a comment-stripping minifier leaves an anchor)
-      else if (!globalThis.__snNo_dev && DEV) warn(index().has(n[0]) ? 1 : 2, n[0]);
+      else if (!globalThis.__snNo_dev && DEV) warn(m.has(n[0]) ? 1 : 2, n[0]);
     }
     return !todo.length;
   };
@@ -945,16 +950,18 @@ export const sorted = (list, order) => {
 
 /** resources that load the same URL at once share one request: it is aborted when all of them are */
 const sharing = new Map();
-const shared = (id, signal, lo) => {
-  let e = sharing.get(id);
+// (`quiet`: background reloads, not retried, share among themselves)
+const shared = (id, signal, lo, quiet?) => {
+  const k = quiet ? '\u0001' + id : id;
+  let e = sharing.get(k);
   if (!e) {
     const ac = new AbortController();
     // (a POST resource's id: its URL, NUL, its body as JSON)
     const i = id.indexOf('\u0000');
-    sharing.set(id, (e = { n: 0, ac, p: http().send(i < 0 ? id : id.slice(0, i), { ...(i >= 0 && { method: 'POST', body: JSON.parse(id.slice(i + 1)) }), ...(lo && { priority: 'low' }), signal: ac.signal }).finally(() => sharing.get(id) == e && sharing.delete(id)) }));
+    sharing.set(k, (e = { n: 0, ac, p: http().send(i < 0 ? id : id.slice(0, i), { ...(i >= 0 && { method: 'POST', body: JSON.parse(id.slice(i + 1)) }), ...(lo && { priority: 'low' }), ...(!globalThis.__snNo_retry && quiet && { retry: false }), signal: ac.signal }).finally(() => sharing.get(k) == e && sharing.delete(k)) }));
   }
   e.n++;
-  signal.addEventListener('abort', () => { if (!--e.n) { e.ac.abort(); sharing.get(id) == e && sharing.delete(id); } });
+  signal.addEventListener('abort', () => { if (!--e.n) { e.ac.abort(); sharing.get(k) == e && sharing.delete(k); } });
   return e.p;
 };
 
@@ -1121,7 +1128,7 @@ function resource($, o, versions, pager, fan) {
           }
           v = r.v;
         }
-        else v = await (globalThis.__snNo_share || quiet ? http().send(req, { signal: ac.signal, ...(o.lo && { priority: 'low' }), ...(!globalThis.__snNo_retry && quiet && { retry: false }) }) : shared(req, ac.signal, o.lo));
+        else v = await (globalThis.__snNo_share ? http().send(req, { signal: ac.signal, ...(o.lo && { priority: 'low' }), ...(!globalThis.__snNo_retry && quiet && { retry: false }) }) : shared(req, ac.signal, o.lo, quiet));
         if (ac.signal.aborted) return;
       } catch (e) {
         if (ac.signal.aborted) return;

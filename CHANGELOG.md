@@ -53,6 +53,9 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Fixed
 
+- Two resources with the same `src` and `refresh` (each its own `select`) sent one request each on their first load
+  and on every background reload; they now share one, as resources without `refresh` already did, and each still
+  checks its own version.
 - With `sinter({ head: 'async' })` the build's markup can paint before the page's script has run: a click on a button
   with a `data-sn-on-click` handler or a click action, or a submit of a form with a submit handler or action, at that
   moment was lost (a form was submitted by the browser). The shared runtime now holds it and replays it once the page has
