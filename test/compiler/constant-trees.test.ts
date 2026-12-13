@@ -69,7 +69,7 @@ describe('a constant tree is plain HTML', () => {
   test('a copy button on the code block: the page ships only its handler, the tree around it is plain HTML', () => {
     const out = build(PAGE(), { more: { 'x-code': COPY }, helpers: { module: '/h.js', names: ['copy'], namespaces: {} } });
     expect(errors(out)).toEqual([]);
-    expect(bodyOf(out.html)).toMatch(new RegExp(`^\\n${ARTICLE.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}<img src="img/photo.jpg" alt="A photo"><pre><code>npm install</code><button type="button" data-sn="\\d+">Copy</button></pre></article>$`));
+    expect(bodyOf(out.html)).toMatch(new RegExp(`^\\n${ARTICLE.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}<img src="img/photo.jpg" alt="A photo"><pre><code>npm install</code><button type="button" data-sn="\\d+" data-sn-click="">Copy</button></pre></article>$`));
     const ir = JSON.parse(/const ir = (\{.*\});/.exec(out.module)![1]!);
     expect(ir.templates).toEqual([]);
     expect(ir.roots).toEqual([{ tag: 'button', b: [{ k: 'on', f: expect.any(Number), n: 'click' }], id: expect.any(Number) }]);

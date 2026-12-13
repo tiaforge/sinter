@@ -534,6 +534,8 @@ export function generatePage(p, lz, paths) {
     // `$url` writes by the page's own expressions (`$u`, a list parameter's `$l`), not only by a pager
     uw: fns.some((f) => /\$u\(/.test(f)), ul: fns.some((f) => /\$l\(/.test(f)),
     swap: !!p.swap, dev: DEV,
+    // (a click or submit handler in the page's markup: what holds one that comes before the page's script, rt.ts `early`)
+    early: ir.roots.some((nd) => nd.b.some((b) => b.k == 'on' && (b.n == 'click' || b.n == 'submit'))),
     // (an action's state handed to the same id's control that a branch swap puts in its place: pages with actions)
     twin: (ir.actions?.length ?? 0) > 0,
     acall: use.has('acall'), confirm: use.has('confirm'), aretry: use.has('aretry'), ablock: use.has('ablock'), alatest: use.has('alatest'),

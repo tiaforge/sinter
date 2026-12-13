@@ -656,6 +656,10 @@ function element(cx: Compiler, el: P5Element, ctx: Ctx, index: number, prevIf: {
     if (content && isTemplate && has('for')) spaceFor(cx, el, node, ctx);
   }
   stripSn(el);
+  // an element of the page's markup with a click or submit handler (an action's trigger too): a click or submit on it
+  // before the page's script has bound it (`head: 'async'` paints the markup first) is held by the runtime and replayed
+  // once it is bound (lean/rt.ts `early`)
+  if (hasDirectives && ctx.tid < 0) for (const t of ['click', 'submit']) if (node.b.some((b) => b.k === 'on' && b.n === t)) setAttr(el, 'data-sn-' + t, '');
 
   if (content) {
     if (inDialog || cx.dlTemplates.has(ctx.tid)) cx.dlTemplates.add(content.tid);

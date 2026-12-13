@@ -467,6 +467,12 @@ export function model(el, S, d, w, kind, get0, set0, key, ms) {
     else if (num ? (v == null || v === '' ? el.value !== '' : el.value === '' || +el.value != +v) : el.value !== str(v)) el.value = str(v);
   };
   const show = () => effect(() => { last = get(); put(); }, d, S);
+  const write = () => set(
+    C && el.type == 'checkbox' ? (Array.isArray(last) ? (el.checked ? [...last, el.value] : last.filter((x) => x != el.value)) : el.checked)
+      : L && el.multiple ? [...el.selectedOptions].map((o) => o.value) : num ? (el.value === '' ? null : +el.value) : el.value);
+  // a field changed before the page's script bound it, as the page loads (typed while the build's markup showed, filled in
+  // by the browser): what it holds is the state's, not overwritten by it
+  if (document.readyState != 'complete' && (el.localName == 'input' || el.localName == 'textarea') && (check ? el.checked != el.defaultChecked && (el.type == 'checkbox' || el.checked) : el.value != el.defaultValue)) { last = get(); write(); }
   // (in a closed dialog: read once it opens, as its other bindings; its write is bound at once)
   if (!globalThis.__snNo_dialog && DL && !isOpen(DL)) { const parent = owner; let q = waiting.get(DL); if (!q) waiting.set(DL, (q = [])); q.push(() => scope(show, parent)); }
   else show();
@@ -474,9 +480,6 @@ export function model(el, S, d, w, kind, get0, set0, key, ms) {
   if (L && el.localName == 'select') new MutationObserver(put).observe(el, { childList: true, subtree: true });
   // a text field writes on `input`, other controls on `change`
   const type = kind == 'text' ? 'input' : 'change';
-  const write = () => set(
-    C && el.type == 'checkbox' ? (Array.isArray(last) ? (el.checked ? [...last, el.value] : last.filter((x) => x != el.value)) : el.checked)
-      : L && el.multiple ? [...el.selectedOptions].map((o) => o.value) : num ? (el.value === '' ? null : +el.value) : el.value);
   const ev = (t, f) => hand(el, t, (e) => (e.target == el && f(), 0), 1);
   // a form's reset: the model takes the value it restored (the event comes before the browser restores it)
   if (el.form) hand(el.form, 'reset', (e) => (sys.setTimeout(() => e.defaultPrevented || (C && el.type == 'radio' && !el.checked) || write(), 0, 'task'), 0));
@@ -531,7 +534,42 @@ export const hand = (el, type, f, first, a?) => {
   const l = (el.$h ??= []);
   first ? l.unshift(type, f, a) : l.push(type, f, a);
   if (!types.has(type)) { types.add(type); document.addEventListener(type, dispatch, true); }
+  // (an interaction held for an element: replayed once the binding it is part of is done)
+  if (!globalThis.__snNo_early && HELD.length && !replaying) { replaying = true; queueMicrotask(replay); }
 };
+
+// ---- early interactions: the build marks the elements of the page's markup that its script gives a click or submit
+// handler (`data-sn-click`, `data-sn-submit`). Where the markup paints before that script has run (`head: 'async'`), a
+// click or submit on one not bound yet is held (its default prevented, sinter's dispatch not reached) and replayed once
+// it is bound, in order: its handler runs once. A link, a form control or a `commandfor` button with no handler of its
+// own keeps its native behaviour; a form without a submit handler submits. Installed when this script first runs (the
+// shared runtime, in the head before the body); at the window's `load` it ends, and what is still held is replayed as
+// it is (a page whose script did not run: what the browser would have done)
+const HELD = [];
+let replaying = false;
+const boundTo = (m, type) => !!m.$h?.includes(type);
+const OWN = '[data-sn-click],a[href],input,select,textarea,label,[commandfor]';
+function replay(all) {
+  replaying = false;
+  while (HELD.length && (all === 1 || boundTo(HELD[0][0], HELD[0][1]))) {
+    const [, type, t, e, s] = HELD.shift();
+    if (!t.isConnected) continue;
+    if (type == 'submit') { try { t.requestSubmit(s); } catch { t.requestSubmit(); } }
+    // (the same kind of event, with its modifiers and position: a synthetic click has the element's activation too)
+    else t.dispatchEvent(new e.constructor(type, e));
+  }
+}
+function early(e) {
+  const t = e.target, sub = e.type == 'submit', m = t.nodeType == 1 && (sub ? t.closest('[data-sn-submit]') : t.closest(OWN));
+  if (!m || !m.hasAttribute(sub ? 'data-sn-submit' : 'data-sn-click') || boundTo(m, e.type)) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  HELD.push([m, e.type, t, e, e.submitter]);
+}
+if (!globalThis.__snNo_early && typeof document != 'undefined' && document.readyState != 'complete') {
+  for (const t of ['click', 'submit']) document.addEventListener(t, early, true);
+  addEventListener('load', () => { for (const t of ['click', 'submit']) document.removeEventListener(t, early, true); replay(1); }, { once: true });
+}
 function dispatch(e) {
   let el = e.target.nodeType == 1 ? e.target : e.target.parentElement;
   const d = !globalThis.__snNo_dialog && el && closes(e, el);

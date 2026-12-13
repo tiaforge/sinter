@@ -40,12 +40,12 @@ export function morph() {
     el.style.setProperty('view-transition-class', 'sn-transition');
     const off = () => { el.style.viewTransitionName = ''; el.style.removeProperty('view-transition-class'); };
     vt.finished.then(off, off);
-    // (a transition skipped or aborted rejects these too: unhandled, once a script holds the transition)
-    vt.ready?.catch(none);
-    vt.updateCallbackDone?.catch(none);
   };
+  // (a transition skipped or aborted rejects its promises: unhandled once a script has read it, which `types` does on
+  // every pageswap and pagereveal, named element or not; Chromium aborts one when the new page has not opted in yet)
+  const quiet = (vt) => { if (vt) for (const k of ['finished', 'ready', 'updateCallbackDone']) vt[k]?.catch(none); };
   /** sinter's transition types for `:active-view-transition-type()` */
-  const types = (e, a) => { const t = e.viewTransition?.types; if (t && a) for (const x of vtTypes(a.navigationType, a.from?.index, a.entry?.index)) t.add(x); };
+  const types = (e, a) => { quiet(e.viewTransition); const t = e.viewTransition?.types; if (t && a) for (const x of vtTypes(a.navigationType, a.from?.index, a.entry?.index)) t.add(x); };
   const click = (e) => { X.trig = e.target; };
   document.addEventListener('click', click, true);
   onEnd(() => document.removeEventListener('click', click, true));

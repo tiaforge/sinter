@@ -53,6 +53,13 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Fixed
 
+- With `sinter({ head: 'async' })` the build's markup can paint before the page's script has run: a click on a button
+  with a `data-sn-on-click` handler or a click action, or a submit of a form with a submit handler or action, at that
+  moment was lost (a form was submitted by the browser). The shared runtime now holds it and replays it once the page has
+  bound the element, so its handler runs once; the build marks those elements (`data-sn-click`, `data-sn-submit`). A
+  link, form control or `commandfor` button without a handler keeps its native behaviour. A value typed into a
+  `data-sn-model` field before then is now the state's instead of being overwritten
+  ([spec](docs/spec.md)).
 - A [component library in `lazy`](docs/lazy.md#the-checks) installed in `node_modules` (from npm, not linked from a
   workspace) failed the build with `SN325` as soon as one of its modules was in a page: with
   `@tiaforge-ui/sinter-markdown` in `lazy` and `md.parse` in `compute`, `<md-view>`'s early renderer in the early

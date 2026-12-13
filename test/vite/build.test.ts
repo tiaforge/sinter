@@ -39,7 +39,9 @@ test('builds a page: rewritten HTML, page module, helpers, namespace members and
   expect(h.shared!.index).toBeLessThan(h.own!.index);
   expect(h.own!.index).toBeLessThan(html.indexOf('</head>'));
   expect(html).not.toMatch(/<script type="module"|<link rel="modulepreload"/);
-  expect(html.replace(/ data-sn-(rt|page)>/g, '>')).not.toContain('data-sn-');
+  // (what stays: the scripts' marks, and the mark of an element with a click handler, which the runtime holds a click on until it is bound)
+  expect(html).toContain('<button data-sn="3" data-sn-click="">Greet</button>');
+  expect(html.replace(/ data-sn-(rt|page)>/g, '>').replace(/ data-sn-click=""/g, '')).not.toContain('data-sn-');
   expect(html).not.toContain('blocking=');
   expect(html).not.toContain('sn-resource');
   // `head: 'block'` (the default): the page's script holds the parser, the body renders as it is parsed

@@ -351,7 +351,7 @@ describe('rendered rows: the same page as compiled rows, without compiling them'
     const r = both('<template data-sn-for="x in [1, 2]"><i data-sn-text="x"></i><template data-sn-text="x"></template></template><div data-sn-state="{ n: 0 }"><button data-sn-on-click="n++" data-sn-text="n"></button></div>');
     expect(r.spliced).toBe(1);
     // (the resource is 0; each row's `<i>` and text node took one, dropped with their bindings)
-    expect(r.body).toContain('<div data-sn="5"><button data-sn="6">0</button></div>');
+    expect(r.body).toContain('<div data-sn="5"><button data-sn="6" data-sn-click="">0</button></div>');
   });
 
   test('a page per entry (`<html data-sn-for>`, a kept first pass): rendered per entry, each its own tree', () => {
