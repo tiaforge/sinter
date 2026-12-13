@@ -1,0 +1,489 @@
+diff --git a/src/lean/ff.ts b/src/lean/ff.ts
+new file mode 100644
+index 0000000..2e9b4df
+--- /dev/null
++++ b/src/lean/ff.ts
+@@ -0,0 +1,179 @@
++// @ts-nocheck -- the lean runtime's style (./rt.ts); a spike (LEAN_FF=1), typed if it stays
++// The first-frame renderer (spike: lean-direct.md §8q). A small classic script in the head, shared by the pages that
++// have one (`sn-ff-c-*.js`, global `__snff`), and each such page's tables (`<page>-ff-*.js`), both before the shared
++// runtime and the page's script, which are `defer` then. When the parser is done (`readystatechange` to `interactive`,
++// before deferred scripts run) it renders, once, what the page's first render shows: its root states (with the values
++// kept in storage), the data a server embedded in the page (`<script type="application/json" data-sn>`, with the
++// resource's `select` and `order`), the branches and rows of its anchors and the value bindings of its roots, from
++// tables the generator writes (generate.ts `ffModule`). No reactivity, no handlers: the page's script, when it runs,
++// removes what this rendered (`__snPre`) and renders the page itself in the same task (rt.ts `boot`). Clicks and
++// submits on the marked elements are held from here on (as rt.ts `early`), and the runtime takes them over.
++// Reused from the shelved early render (bench/lean/experiments/early-render.patch).
++
++// (runtime/url.ts's, copied: the shared runtime's chunk has them, which this script does not load)
++const es = (v) => encodeURIComponent(String(v ?? '')).replace(/^\.\.?$/, (d) => d.replace(/\./g, '%2E'));
++export const $hv = (v, q) => { if (!q && (v == '.' || v == '..' || Array.isArray(v))) throw Error('refused'); return es(v); };
++export const $hq = (parts) => { const o = []; for (const p of parts) { if (typeof p == 'string') o.push(p); else for (const x of Array.isArray(p[1]) ? p[1] : [p[1]]) if (x != null) o.push(p[0] + '=' + es(x)); } return o.length ? '?' + o.join('&') : ''; };
++function readUrl(href, patterns) {
++  const out = Object.create(null), u = new URL(href);
++  for (const [k, v] of u.searchParams) if (!/^(constructor|__proto__|prototype)$/.test(k)) out[k] = v;
++  const segs = u.pathname.split('/').filter(Boolean);
++  for (const p of patterns) {
++    const want = p.split('/').filter(Boolean);
++    if (want.length != segs.length || want.some((w, i) => w[0] != ':' && w != segs[i])) continue;
++    want.forEach((w, i) => { if (w[0] == ':') try { out[w.slice(1)] = decodeURIComponent(segs[i]); } catch { out[w.slice(1)] = segs[i]; } });
++    break;
++  }
++  return out;
++}
++
++const isStart = (n) => n.nodeType == 8 && (n.data == 'sn' || n.data.startsWith('sn '));
++const end = (c) => {
++  let d = 0;
++  for (let n = c.nextSibling; n; n = n.nextSibling) if (n.nodeType == 8) { if (n.data == '/sn') { if (!d--) return n; } else if (isStart(n)) d++; }
++};
++const sub = (s, o) => Object.create(s, Object.getOwnPropertyDescriptors(o));
++const put = (o, item, v) => { o[item] = v; if (item[0] == '$' && item[1] == 'p') o.$pp = v; };
++const load = (k) => { try { const v = localStorage.getItem('sn:' + k); return v == null ? undefined : JSON.parse(v); } catch { return undefined; } };
++const json = (id) => { try { const t = document.querySelector(`script[data-sn="${id}"]`)?.textContent.trim(); return t ? JSON.parse(t) : undefined; } catch { return undefined; } };
++let TS, LATE;
++
++// ---- early clicks: held from the first frame until the runtime takes them over (rt.ts `early`, the same rule)
++const HELD = (globalThis.__snHeld = []);
++const OWN = '[data-sn-click],a[href],input,select,textarea,label,[commandfor]';
++function hold(e) {
++  const t = e.target, s = e.type == 'submit', m = t.nodeType == 1 && (s ? t.closest('[data-sn-submit]') : t.closest(OWN));
++  if (!m || !m.hasAttribute(s ? 'data-sn-submit' : 'data-sn-click')) return;
++  e.preventDefault();
++  e.stopImmediatePropagation();
++  HELD.push([m, e.type, t, e, e.submitter]);
++}
++for (const t of ['click', 'submit']) document.addEventListener(t, hold, true);
++globalThis.__snHeldStop = () => { for (const t of ['click', 'submit']) document.removeEventListener(t, hold, true); };
++
++const bind = (el, S, n) => { for (let i = n[1] === 1 ? 2 : 1; i < n.length; i++) { const b = n[i]; b[0](el, S, b[1], b[2], b[3], b[4], b[5]); } };
++const tp = (id, S) => {
++  const t = TS[id], w = t[0] === 0, h = typeof t[+w] == 'string', k = w + h + (t[w + h] === 1), els = [];
++  let f;
++  if (h) { f = document.createDocumentFragment(); t[+w] == ' ' ? f.append(' ') : f.append(new Comment('sn'), new Comment('/sn')); }
++  else f = document.getElementById('sn-t-' + id).content.cloneNode(true);
++  if (w) { const g = document.createDocumentFragment(); g.append(...f.firstChild.childNodes); f = g; }
++  if (k) S = sub(S, {});
++  for (let i = k; i < t.length; i++) {
++    let n = f;
++    for (const c of t[i][0]) { n = n.firstChild; for (let x = c; x--;) n = n.nextSibling; }
++    els.push(t[i][1] === 1 ? end(n) : n);
++  }
++  for (let i = k; i < t.length; i++) bind(els[i - k], S, t[i]);
++  return f;
++};
++
++// ---- bindings (the runtime's, once)
++export const text = (el, S, f, after) => {
++  if (el.nodeType != 3 && (after || el.localName == 'template' || el.nodeType == 8)) {
++    const n = el.nextSibling;
++    if (n?.nodeType == 3) el = n;
++    else { const t = new Text(); n?.nodeType == 8 && !n.data ? n.replaceWith(t) : el.after(t); el = t; }
++  }
++  const v = '' + (f(S) ?? '');
++  el.nodeType == 3 ? el.data !== v && (el.data = v) : el.textContent !== v && (el.textContent = v);
++};
++export const attr = (el, S, name, f) => { const v = f(S); v == null || v === false ? el.removeAttribute(name) : el.setAttribute(name, v === true ? '' : '' + v); };
++export const cls = (el, S, c, f) => el.classList.toggle(c, !!f(S));
++export const clsx = (el, S, f) => { const v = f(S); if (v?.[0]) el.classList.toggle(v[0], !!v[1]); };
++/** a form control's state (`checked`, `selected`, `value`): the property */
++export const fattr = (el, S, name, f) => { const v = f(S); if (name == 'value') el.value = v ?? ''; else { el.toggleAttribute(name, !!v); el[name] = !!v; } };
++/** a two-way field's value, once the roots have rendered (a select's options first) */
++export const model = (el, S, kind, f) => LATE.push(() => {
++  const v = f(S);
++  if (kind == 'checkbox') el.checked = Array.isArray(v) ? v.includes(el.value) : !!v;
++  else if (kind == 'radio') el.checked = el.value == v;
++  else if (el.multiple) for (const o of el.options) o.selected = [v].flat().includes(o.value);
++  else el.value = v ?? '';
++});
++export const show = (el, S, f) => { el.hidden = !f(S); };
++export const style = (el, S, name, f) => { const v = f(S); v == null || v === false ? el.style.removeProperty(name) : el.style.setProperty(name, '' + v); };
++export const st = (el, S, sid, f, key) => {
++  const o = f(S), v = key && load(key);
++  if (v && typeof v == 'object') for (const k of Object.keys(o)) if (Object.hasOwn(v, k)) o[k] = v[k];
++  S['$s' + sid] = o;
++};
++export const when = (at, S, f, a, b) => { const r = f(S) ? a : b; if (r != null) at.before(tp(r, S)); };
++export const list = (at, S, f, x, item, index, ii) => {
++  const v = f(S);
++  (v == null ? [] : Array.isArray(v) ? v : [...v]).forEach((it, i) => {
++    const o = Object.create(S);
++    put(o, item, it);
++    if (index) o[index] = i;
++    if (ii) o[ii] = i;
++    at.before(tp(x, o));
++  });
++};
++export const choose = (at, S, f, cases, items) => {
++  const c = f(S);
++  if (!c) return;
++  const o = Object.create(S);
++  put(o, items[c[0]], c[1]);
++  at.before(tp(cases[c[0]], o));
++};
++
++/** sinter's order (rt.ts `sorted`): strings by the collation, none last */
++const sorted = (list, order) => {
++  if (!order || !Array.isArray(list)) return list;
++  const desc = order[0] == '-', f = desc ? order.slice(1) : order, c = new Intl.Collator(undefined, { numeric: true });
++  return [...list].sort((a, b) => {
++    const x = a?.[f], y = b?.[f];
++    return x == null || y == null ? +(x == null) - +(y == null) : (typeof x == 'string' && typeof y == 'string' ? c.compare(x, y) : +(x > y) - +(x < y)) * (desc ? -1 : 1);
++  });
++};
++const pick = (v, p) => { if (p) for (const k of p.split('.')) v = v?.[k]; return v; };
++
++/**
++ * The page's first frame: `defs` its resources (`[name, list, waits, data id, select, order, total]`), `states` its
++ * root states (`[sid, f, key]`), `models` the controls that keep their value in storage (`[set, key]`), `roots` its
++ * roots (`[id, (1: an anchor,) binding...]`), `ts` its templates (0: one it does not render)
++ */
++export function ff(defs, states, models, roots, ts, path, arrays) {
++  const go = () => {
++    if (globalThis.__snPage) return;
++    TS = ts;
++    LATE = [];
++    const $url = readUrl(location.href, path ?? []), q = new URL(location.href).searchParams;
++    for (const k of arrays ?? []) $url[k] = q.getAll(k);
++    const now = new Date(), $ = { $r: {}, $meta: {}, $now: now, $url, $d: json, get $locale() { return document.documentElement.lang; } }, pre = [];
++    for (const [name, l, w, id, sel, ord, tot] of defs) {
++      const e = id != null ? json(id) : undefined;
++      let v = e === undefined ? undefined : pick(e, sel);
++      if (l && e !== undefined) v = sorted(Array.isArray(v) ? v : [], ord);
++      $.$r[name] = e === undefined ? (l ? [] : null) : v ?? null;
++      $.$meta[name] = { loading: e === undefined && !w, error: null, loadedAt: e === undefined ? null : now, total: tot && e !== undefined ? +pick(e, tot) : null, page: 1, pages: null, hasNext: false, hasPrev: false, live: null };
++    }
++    const at = new Map(), wk = document.createTreeWalker(document.body, 129);
++    for (let n; (n = wk.nextNode());) {
++      const id = n.nodeType == 1 ? n.getAttribute('data-sn') : n.data.startsWith('sn ') ? n.data.slice(3) : null;
++      if (id != null) at.set(+id, at.has(+id) ? null : n);
++    }
++    try {
++      for (const [sid, f, key] of states) st(null, $, sid, f, key);
++      for (const [set, key] of models) { const v = load(key); if (v !== undefined) set($, v); }
++      for (const n of roots) {
++        const el = at.get(n[0]);
++        if (!el) continue;
++        if (n[1] !== 1) { bind(el, $, n); continue; }
++        const e = end(el);
++        if (!e) continue;
++        try { bind(e, $, n); } finally { for (let x = el.nextSibling; x && x !== e; x = x.nextSibling) pre.push(x); }
++      }
++      for (const f of LATE) f();
++    } catch (err) {
++      for (const x of pre) x.remove();
++      pre.length = 0;
++      if (globalThis.__snFFDebug) console.error('sinter ff', err);
++    }
++    globalThis.__snPre = pre;
++  };
++  if (document.readyState != 'loading') go();
++  else document.addEventListener('readystatechange', go, { once: true });
++}
++/** a URL attribute the build could not check: written where its scheme is one a link cannot run (sinter's check, roughly) */
++export const urlattr = (el, S, name, f) => { const v = f(S); if (v == null || v === false) el.removeAttribute(name); else if (/^(https?:|mailto:|tel:|blob:|data:image\/|[/#?.]|[^:]*$)/i.test('' + v)) el.setAttribute(name, '' + v); };
+diff --git a/src/lean/generate.ts b/src/lean/generate.ts
+index 1898416..5c8b0d4 100644
+--- a/src/lean/generate.ts
++++ b/src/lean/generate.ts
+@@ -10,7 +10,7 @@ const PKG = '@tiaforge-ui/sinter';
+  * Where the generated module imports the runtime from: `rt` the runtime, `opt(file)` one of its optional parts
+  * (`rt-pager.js`, ...). The Vite plugin gives files on disk; the testing harness, names it resolves itself.
+  */
+-export interface Paths { rt: string; opt: (file: string) => string }
++export interface Paths { rt: string; opt: (file: string) => string; ff?: string }
+ 
+ /** a page module's parts, read from its code (`ast`: the bundler's parse of it) */
+ export function parts(code, ast) {
+@@ -567,5 +567,139 @@ export function generatePage(p, lz, paths) {
+   const er = ir.resources.filter((r) => r.er && r.u != null);
+   const apis = other.map((x) => /^\s*\$apis\((\[[\s\S]*\])\);?\s*$/.exec(x)?.[1]).find(Boolean);
+   const early = er.length ? { reqs: er.map((r) => ({ u: p.fns[r.u], ...(r.when != null && { w: p.fns[r.when] }), ...(r.paginate && { pg: r.paginate }) })), path: ir.path ?? [], arrays: ir.urlArrays ?? [], apis: apis ? JSON.parse(apis) : [] } : null;
+-  return { code: out + '\n', later, unsupported: [...unsupported], no: off, early };
++  // (spike, LEAN_FF: the page's first-frame module, ./ff.ts)
++  const ff = paths.ff ? ffModule({ ir, fns: p.fns, imports: imports0, other, runtimeNames }, paths.ff) : null;
++  return { code: out + '\n', later, unsupported: [...unsupported], no: off, early, ff };
++}
++
++/**
++ * Spike (LEAN_FF): the page's first-frame module (./ff.ts), from the shelved early render's `earlyModule`
++ * (bench/lean/experiments/early-render.patch), with the data a server embeds in the page: a module of tables of what
++ * the page's first render shows, or null where it has none. Kept: its root states (and the values its controls keep in
++ * storage), its anchors' branches, rows and cases, and its value bindings (text, attributes, classes, styles,
++ * `data-sn-show`), whose expressions read only what is known before the page's script runs: state, `$now`,
++ * `$locale`, `$d`, rows' items, `$r` and `$meta` (embedded data loaded, other resources not), the app's helpers and
++ * messages. Left out: handlers, components, `$url`, `$f`, `$el`, constants (`fx`), the runtime's calls, closed dialogs.
++ */
++export function ffModule(p, ffPath) {
++  const { ir, fns, imports = [], other = [], runtimeNames = new Set() } = p;
++  const J = JSON.stringify;
++  const rtNames = [...runtimeNames].filter((n) => RUNTIME_OK.has(n) && n != '$hq' && n != '$hv');
++  const esc = (s) => s.replace(/\$/g, '\\$');
++  const withFx = new Set(ir.resources.filter((r) => r.fx != null).map((r) => r.name));
++  const bad = new Set();
++  const badRe = () => new RegExp([
++    '\\$\\.\\$(?!(?:s\\d+|r|meta|now|locale|d|url|i\\d+|p\\w*)(?![\\w$]))',
++    ...(rtNames.length ? [`(?<![\\w$.])(?:${rtNames.map(esc).join('|')})(?![\\w$])`] : []),
++    '\\$a\\$|\\$cm\\$|sn\\$',
++    ...(bad.size ? [`\\$\\.\\$s(?:${[...bad].join('|')})(?![\\w$])`] : []),
++    ...(withFx.size ? [`\\$\\.\\$r\\.(?:${[...withFx].map(esc).join('|')})(?![\\w$])`] : []),
++  ].join('|'));
++  let BAD = badRe();
++  const ok = (i) => i != null && !BAD.test(fns[i]);
++  for (let again = true; again;) {
++    again = false;
++    for (const nd of ir.roots) if (nd.state != null && !bad.has(nd.sid) && !ok(nd.state)) { bad.add(nd.sid); again = true; }
++    BAD = badRe();
++  }
++  const used = new Map();
++  const F = (i) => { used.set(i, (used.get(i) ?? 0) + 1); return `\u0001${i}\u0002`; };
++  const tpls = new Map();
++  const tpl = (id) => {
++    if (tpls.has(id)) return tpls.get(id);
++    tpls.set(id, null);
++    const t = ir.templates[id];
++    if (t.nodes.some((nd) => nd.state != null && !ok(nd.state))) return null;
++    const ns = [];
++    for (const nd of t.nodes) {
++      const bs = [...(nd.state != null ? [`[e$st, ${nd.sid}, ${F(nd.state)}${nd.persist ? ', ' + J(nd.persist) : ''}]`] : []), ...nd.b.map((b) => eb(b, false)).filter(Boolean)];
++      if (bs.length) ns.push(`[${[J(nd.path), ...(anchor(nd) ? ['1'] : []), ...bs].join(', ')}]`);
++    }
++    const syn = [...(t.w ? ['0'] : []), ...(t.a ? ['"<!--sn--><!--/sn-->"'] : t.tx ? ['" "'] : [])];
++    const src = `[${[...syn, ...(t.nodes.some((nd) => nd.state != null) ? ['1'] : []), ...ns].join(', ')}]`;
++    tpls.set(id, src);
++    return src;
++  };
++  const anchor = (nd) => nd.tag == '#' && nd.b.some((b) => b.k == 'for' || b.k == 'if' || b.k == 'ch');
++  const URL_ATTR = /^(href|src|action|formaction|poster|cite|data|ping|xlink:href)$|srcset$/i;
++  function eb(b, root) {
++    if (b.e || b.k == 'on' || !ok(b.f)) return null;
++    if (root && VALUE.has(b.k) && !b.d?.length) return null;
++    switch (b.k) {
++      case 'text': return `[e$text, ${F(b.f)}${b.n ? ', 1' : ''}]`;
++      case 'attr':
++        if (/^(aria-|title$|tabindex$|role$)/i.test(b.n)) return null;
++        if (/^(checked|selected|indeterminate|value)$/i.test(b.n)) return `[e$fattr, ${J(b.n)}, ${F(b.f)}]`;
++        if (/srcset$/i.test(b.n)) return null;
++        // (a URL the build cannot tell is safe: written where it has a scheme a link cannot run, ff.ts `url`)
++        if (URL_ATTR.test(b.n) && !urlKind(fns[b.f])) return `[e$urlattr, ${J(b.n)}, ${F(b.f)}]`;
++        return `[e$attr, ${J(b.n)}, ${F(b.f)}]`;
++      case 'class': return b.n ? `[e$cls, ${J(b.n)}, ${F(b.f)}]` : `[e$clsx, ${F(b.f)}]`;
++      case 'show': return `[e$show, ${F(b.f)}]`;
++      case 'model': return `[e$model, ${J(b.n)}, ${F(b.f)}]`;
++      case 'style': return b.g != null ? null : `[e$style, ${J(b.n)}, ${F(b.f)}]`;
++      case 'if': {
++        const a = b.x != null && tpl(b.x) != null ? b.x : null, c = b.z != null && tpl(b.z) != null ? b.z : null;
++        if (a == null && c == null) return null;
++        return `[e$when, ${F(b.f)}, ${a ?? 'null'}${c != null ? ', ' + c : ''}]`;
++      }
++      case 'for': {
++        const t = ir.templates[b.x];
++        if (tpl(b.x) == null) return null;
++        return `[e$list, ${F(b.f)}, ${b.x}, ${J(t.item)}${t.index || t.ii ? `, ${J(t.index ?? 0)}, ${J(t.ii ?? 0)}` : ''}]`;
++      }
++      case 'ch':
++        if (b.c.some((x) => tpl(x) == null)) return null;
++        return `[e$choose, ${F(b.f)}, ${J(b.c)}, ${J(b.c.map((x) => ir.templates[x]?.item ?? 'item'))}]`;
++      default: return null;
++    }
++  }
++  const roots = [], models = [];
++  for (const nd of ir.roots) {
++    for (const b of nd.b) if (b.k == 'model' && b.p && ok(b.a)) models.push(`[${F(b.a)}, ${J(b.p)}]`);
++    if (nd.dl) continue;
++    const bs = nd.b.map((b) => eb(b, true)).filter(Boolean);
++    if (bs.length) roots.push(`[${[nd.id, ...(anchor(nd) ? ['1'] : []), ...bs].join(', ')}]`);
++  }
++  if (!roots.length) return null;
++  const states = ir.roots.filter((nd) => nd.state != null && !bad.has(nd.sid)).map((nd) => `[${nd.sid}, ${F(nd.state)}${nd.persist ? ', ' + J(nd.persist) : ''}]`);
++  const defs = ir.resources.map((r) => `[${J(r.name)}, ${r.key || r.ls ? 1 : 0}, ${r.when != null ? 1 : 0}, ${r.data ?? 'null'}, ${J(r.select ?? 0)}, ${J(r.order ?? 0)}, ${J(r.total ?? 0)}]`);
++  const urlArgs = `, ${J(ir.path ?? [])}, ${J(ir.urlArrays ?? [])}`;
++  const ts = ir.templates.map((_, id) => tpls.get(id) ?? '0');
++  const fill = (s) => s.replace(/\u0001(\d+)\u0002/g, (_, i) => (used.get(+i) > 1 ? 'e$f' + i : fns[+i]));
++  const named = [...used].filter(([, n]) => n > 1).map(([i]) => `const e$f${i} = ${fns[i]};`);
++  const call = fill(`${named.join('\n')}\ne$ff([${defs.join(', ')}], [${states.join(', ')}], [${models.join(', ')}], [\n${roots.join(',\n')}\n], [\n${ts.join(',\n')}\n]${urlArgs});`);
++  const refs = (s, n) => new RegExp(`(?<![\\w$.])${esc(n)}(?![\\w$])`).test(s);
++  const decls = [];
++  for (const src of other) {
++    let st;
++    try { st = acorn.parse(src, { ecmaVersion: 'latest', sourceType: 'module' }).body[0]; } catch { continue; }
++    const names = st?.type == 'VariableDeclaration' ? st.declarations.map((d) => d.id.name).filter(Boolean) : (st?.type == 'FunctionDeclaration' || st?.type == 'ClassDeclaration') && st.id ? [st.id.name] : [];
++    if (names.length) decls.push({ src, names });
++  }
++  let body = call;
++  const kept = new Set();
++  for (let again = true; again;) {
++    again = false;
++    for (const d of decls) if (!kept.has(d) && d.names.some((n) => refs(body, n))) { kept.add(d); body = d.src + '\n' + body; again = true; }
++  }
++  const imps = [];
++  const path0 = (from) => /[\\/](dist|src)[\\/]lean[\\/][\w-]+\.[jt]s$/.test(from);
++  for (const src of imports) {
++    let st;
++    try { st = acorn.parse(src, { ecmaVersion: 'latest', sourceType: 'module' }).body[0]; } catch { continue; }
++    const from = st.source.value;
++    if (from === PKG || from.startsWith(PKG + '/') || from.startsWith('/@sinter/') || path0(from)) continue;
++    const sp = st.specifiers.filter((s) => refs(body, s.local.name));
++    if (!sp.length) continue;
++    const def = sp.find((s) => s.type == 'ImportDefaultSpecifier'), ns = sp.find((s) => s.type == 'ImportNamespaceSpecifier'), nm = sp.filter((s) => s.type == 'ImportSpecifier');
++    const list = nm.map((s) => ((s.imported.name ?? s.imported.value) == s.local.name ? s.local.name : `${s.imported.name ?? J(s.imported.value)} as ${s.local.name}`));
++    if (def || nm.length) imps.push(`import ${[...(def ? [def.local.name] : []), ...(nm.length ? [`{ ${list.join(', ')} }`] : [])].join(', ')} from ${J(from)};`);
++    if (ns) imps.push(`import * as ${ns.local.name} from ${J(from)};`);
++  }
++  return [
++    ...imps,
++    `import { ff as e$ff, $hq, $hv, fattr as e$fattr, model as e$model, text as e$text, attr as e$attr, urlattr as e$urlattr, cls as e$cls, clsx as e$clsx, show as e$show, style as e$style, st as e$st, when as e$when, list as e$list, choose as e$choose } from ${J(ffPath)};`,
++    body,
++  ].join('\n') + '\n';
+ }
+diff --git a/src/lean/rt.ts b/src/lean/rt.ts
+index d5366b3..8cc25c8 100644
+--- a/src/lean/rt.ts
++++ b/src/lean/rt.ts
+@@ -573,6 +573,8 @@ function early(e) {
+ }
+ if (!globalThis.__snNo_early && typeof document != 'undefined' && document.readyState != 'complete') {
+   for (const t of ['click', 'submit']) document.addEventListener(t, early, true);
++  // (spike, LEAN_FF: what the first-frame script held, ff.ts, is held here now)
++  if (globalThis.__snHeld) { globalThis.__snHeldStop(); HELD.push(...globalThis.__snHeld); globalThis.__snHeld = HELD; }
+   addEventListener('load', () => { for (const t of ['click', 'submit']) document.removeEventListener(t, early, true); replay(1); }, { once: true });
+ }
+ function dispatch(e) {
+@@ -1619,7 +1621,10 @@ export const listen = (t, type, f, o) => { t.addEventListener(type, f, o); onEnd
+  */
+ /** mounts the page: `run` creates its scope, resources and bindings (roots bind as the parser passes them) */
+ export function boot(all, ts, run, kept) {
++  // (spike, LEAN_FF: what the first-frame script rendered, ff.ts, goes as the page renders, in the same task)
++  globalThis.__snPage = 1;
+   const mount = () => {
++    if (globalThis.__snPre) { for (const n of globalThis.__snPre) n.remove(); globalThis.__snPre = null; }
+     DEFS_ALL = all;
+     TS = ts;
+     ROOT = scope(run, null);
+diff --git a/src/lean/vite.ts b/src/lean/vite.ts
+index 58d408b..c8c2c1d 100644
+--- a/src/lean/vite.ts
++++ b/src/lean/vite.ts
+@@ -23,6 +23,10 @@ const PKG = '@tiaforge-ui/sinter';
+ 
+ /** the id of a page's later module */
+ const LATER = 'sn-direct-later/';
++/** spike (LEAN_FF=1, lean-direct.md §8q): the id of a page's first-frame module (ff.ts), and whether a chunk is one */
++const FF = 'sn-ff/';
++const isFF = (c) => !!c.facadeModuleId?.startsWith('\0' + FF);
++const FFRT = path.join(path.dirname(RT), 'ff' + EXT);
+ 
+ /**
+  * the re-bundles' inputs are the build's own chunks: a `package.json` above the output directory (`sideEffects: false`)
+@@ -34,7 +38,7 @@ const HINT = '//# allFunctionsCalledOnLoad\n';
+ const PRELOAD = '\0vite/preload-helper.js';
+ 
+ export default function lean(options = {}) {
+-  options = { later: true, ...options };
++  options = { later: true, dump: process.env.LEAN_DUMP, ...options };
+   const sharedMode = () => options.shared ?? 'core';
+   /** the navigation script (rt-navs.js): a build whose shared runtime is the core */
+   // (`vite build`, not the dev server, whose modules are the browser's)
+@@ -42,6 +46,9 @@ export default function lean(options = {}) {
+   const lateNav = () => BUILD && options.classic !== false && !!sharedMode() && sharedMode() != 'all';
+   /** each page's later module: its code, by id */
+   const later = new Map();
++  /** spike: each page's first-frame module (its code by id, the id by the page's file); LEAN_FF_PAGES a pattern of the pages that get one */
++  const ffOn = () => BUILD && !!process.env.LEAN_FF && options.head == 'async' && options.classic !== false && !!sharedMode();
++  const ffCode = new Map(), ffOf = new Map();
+   // (what a page uses that the generator does not support fails its build)
+   const report = options.report ?? ((file, r) => { if (r.unsupported.length) throw new Error(`sinter: ${file} uses what the build does not support: ${r.unsupported.join(', ')}`); });
+   return [
+@@ -56,9 +63,11 @@ export default function lean(options = {}) {
+         if (id === './runtime/app.js' && importer && /[\\/](dist|src)[\\/]fields\.[jt]s$/.test(importer)) return RT;
+         // a page's later module (what its closed dialogs need)
+         if (id.startsWith(LATER)) return '\0' + id;
++        if (id.startsWith(FF)) return '\0' + id;
+       },
+       load(id) {
+         if (id.startsWith('\0' + LATER)) return later.get(id.slice(1));
++        if (id.startsWith('\0' + FF)) return ffCode.get(id.slice(1));
+         // Vite's module preload helper: the scripts load no modules, what an `import()` brings is a classic script
+         // (lazyScripts), so the helper only calls the function it wraps
+         if (id == PRELOAD) return 'export const __vitePreload = (f) => f();';
+@@ -87,7 +96,16 @@ export default function lean(options = {}) {
+         if (code.includes('$apis')) APP.apis = true;
+         const key = LATER + id.replace(/^.*@sinter\//, '').replace(/\.html\.js$/, '').replace(/\W+/g, '_') + '.js';
+         // (with the shared runtime, in a build: the navigation modules are a script of their own, after the first render)
+-        const out = generate(code, this.parse(code), options.later === false ? null : { key }, { rt: RT, opt: OPT, nav: lateNav() });
++        const pf = id.replace(/^.*@sinter\//, '').replace(/\.js$/, '');
++        const wantFF = ffOn() && (!process.env.LEAN_FF_PAGES || new RegExp(process.env.LEAN_FF_PAGES).test(pf));
++        const out = generate(code, this.parse(code), options.later === false ? null : { key }, { rt: RT, opt: OPT, nav: lateNav(), ...(wantFF && { ff: FFRT }) });
++        if (out.ff) {
++          const e = FF + pf.replace(/\.html$/, '').replace(/\W+/g, '_') + '.js';
++          ffCode.set(e, out.ff);
++          ffOf.set(pf, '\0' + e);
++          this.emitFile({ type: 'chunk', id: e, name: 'sn-ff-' + path.basename(e, '.js') });
++          if (options.dump) fs.writeFileSync(path.join(options.dump, pf.replace(/\W+/g, '_') + '.ff.js'), out.ff);
++        }
+         if (out.later) later.set(key, out.later);
+         if (options.dump && out.later) fs.writeFileSync(path.join(options.dump, id.replace(/^.*@sinter\//, '').replace(/\W+/g, '_') + '.later.js'), out.later);
+         report(id.replace(/^.*@sinter\//, ''), out);
+@@ -112,6 +130,7 @@ export default function lean(options = {}) {
+       config: () => ({ build: { modulePreload: false, ...(options.shared !== false && { rolldownOptions: { output: { codeSplitting: { groups: [
+         { name: 'sn-rt', priority: 2, test: (id) => !!sharedMode() && inShared(id, sharedMode()) },
+         { name: 'sn-nav', priority: 1, test: (id) => lateNav() && inNav(id) },
++        { name: 'sn-ff', priority: 3, test: (id) => ffOn() && id == FFRT },
+       ] } } } }) } }),
+       // (`build.sourcemap`: the scripts' maps)
+       configResolved(c) { MAPS = !!c.build.sourcemap; },
+@@ -193,6 +212,17 @@ export default function lean(options = {}) {
+         // loaded when the page asks (`import()` becomes a script element: `__snLd`), not in the page's script. It
+         // reads what it imports of the page's chunk from the page's global (`__snp…`), the runtime from `__snrt`
+         const keep = new Set();
++        // spike (LEAN_FF): the shared first-frame renderer (ff.ts) as a classic script on `__snff`
++        const ffChunk = ffOn() && Object.values(bundle).find((c) => c.type == 'chunk' && c.name == 'sn-ff');
++        const ffFile = ffChunk && path.join(dir, ffChunk.fileName);
++        let ffTag = '';
++        if (ffChunk) {
++          const b = await rolldown({ input: ffFile, logLevel: 'silent', treeshake: KEEP_EFFECTS });
++          const { output } = await b.generate({ format: 'iife', name: '__snff', codeSplitting: false, minify: !process.env.LEAN_NOMIN });
++          await b.close();
++          ffTag = 'sn-ff-c-' + crypto.createHash('sha256').update(output[0].code).digest('base64url').slice(0, 8) + '.js';
++          fs.writeFileSync(path.join(dir, 'assets', ffTag), output[0].code);
++        }
+         for (const f of Object.keys(bundle).filter((f) => f.endsWith('.html'))) {
+           const file = path.join(dir, f);
+           let html = fs.readFileSync(file, 'utf8');
+@@ -248,7 +278,25 @@ export default function lean(options = {}) {
+           const at0 = src.replace(/^((?:.*?\/)?assets\/).*$/, '$1'), to = at0 == src ? src.replace(/[^/]+$/, '') : at0;
+           // (`async` alone is a low-priority fetch, behind the page's images: measured on Caley over HTTP/2, high saves
+           // 100-400 ms until the page's text is shown)
+-          const tag = data + (sharedTag && `<script src="${to + sharedTag}" data-sn-rt></script>`) + `<script src="${to + name}"${theirs ? ' defer' : options.head == 'async' ? ' async fetchpriority="high"' : ''}${sharedTag ? ' data-sn-page' : ''}></script>`;
++          // spike (LEAN_FF): the page's first-frame script (its tables, the shared renderer on `__snff`); with it, the
++          // shared runtime and the page's script are `defer` (LEAN_FF_PRIO: their fetch priority, default low)
++          let ffTags = '';
++          const fid = ffFile && ofPage(ffOf, scripts.find((i) => /@sinter\/.*\.html\.js$/.test(i))?.replace(/^.*@sinter\//, '').replace(/\.js$/, '') ?? '');
++          const fch = fid && Object.values(bundle).find((c) => c.type == 'chunk' && c.facadeModuleId == fid);
++          if (fch) {
++            const fb = await rolldown({ input: path.join(dir, fch.fileName), logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define: { 'import.meta.url': 'document.baseURI' } }, external: (id) => path.resolve(id) == ffFile });
++            const { output: fo } = await fb.generate({ format: 'iife', codeSplitting: false, minify: !process.env.LEAN_NOMIN, globals: () => '__snff' });
++            await fb.close();
++            // (the page's dictionary file, the first import of its entry chunk: the messages the app's helpers call)
++            const dm = fo[0].code.includes('sinter.i18n') && ch && /import\s*["']\.\/([^"']*-m-[\w-]{8}\.js)["']/.exec(ch.code);
++            const fcode = (dm ? fs.readFileSync(path.join(path.dirname(path.join(dir, ch.fileName)), dm[1]), 'utf8') : '') + fo[0].code;
++            const fn = path.basename(entry).replace(/-[\w-]{8}\.js$/, '') + '-ff-' + crypto.createHash('sha256').update(fcode).digest('base64url').slice(0, 8) + '.js';
++            fs.writeFileSync(path.join(dir, 'assets', fn), fcode);
++            if (process.env.LEAN_DEBUG) console.log('ff', f, fn, (await import('node:zlib')).gzipSync(fcode, { level: 9 }).length, dm ? 'with ' + dm[1] : '');
++            ffTags = `<script src="${to + ffTag}"></script><script src="${to + fn}"></script>`;
++          }
++          const prio = fch ? ` defer${process.env.LEAN_FF_PRIO == 'auto' ? '' : ` fetchpriority="${process.env.LEAN_FF_PRIO || 'low'}"`}` : '';
++          const tag = ffTags + data + (sharedTag && `<script src="${to + sharedTag}"${prio} data-sn-rt></script>`) + `<script src="${to + name}"${fch ? prio : theirs ? ' defer' : options.head == 'async' ? ' async fetchpriority="high"' : ''}${sharedTag ? ' data-sn-page' : ''}></script>`;
+           html = html.replace(m[0], '').replace(/<link rel="modulepreload"[^>]*>\s*/g, '')
+           // before the stylesheets: its requests start at once, and a stylesheet before it would hold it
+           // (not one in a `<noscript>`: the fonts' stylesheet for a visitor without scripts)
+@@ -327,7 +375,7 @@ function ownCode(bundle, ids, page) {
+ }
+ 
+ async function lazyScripts(bundle, dir, rolldown, crypto, shared, define, nav) {
+-  const chunks = Object.values(bundle).filter((c) => c.type == 'chunk');
++  const chunks = Object.values(bundle).filter((c) => c.type == 'chunk' && !isFF(c) && c.name != 'sn-ff');
+   const by = new Map(chunks.map((c) => [c.fileName, c]));
+   // (the navigation script, `nav`: built already, read from its global as the shared runtime is)
+   const isNav = (f) => !!nav && path.join(dir, f) == nav.file;

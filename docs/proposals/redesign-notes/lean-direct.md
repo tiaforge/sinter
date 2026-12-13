@@ -841,6 +841,27 @@ calendar wait for their data and are within noise. A small gain, as the bytes pr
 calendar in the rail right after the first paint (before the script had run) and 2 s after `load`: both swap, no load,
 no errors. Kept.
 
+## 8q. A first-frame renderer, spiked (2026-12-13)
+
+`bench/lean/experiments/first-frame.patch` (opt-in `LEAN_FF=1`, `head: 'async'`, pages by `LEAN_FF_PAGES`): a shared
+first-frame script (`ff.ts`, 2.7 KB gzip) and a per-page table file in the head, which draw the first frame once at
+`interactive` (no reactivity, no handlers) from state defaults, `$url`, messages and the page's embedded data; the
+shared runtime and page script go `defer fetchpriority="low"`, and the runtime throws the early nodes away and renders
+in the same task. Contacts' first-frame data is the data the server embeds (`embed: true`), not the stored cache
+(sessionStorage, empty in a fresh tab).
+
+| 9 runs, FCP / 98% text | main + levers | HEAD | first frame |
+| --- | --- | --- | --- |
+| contacts | 840 / 821 | 836 / 961 | 760 / 786 |
+| settings | 944 / 1,312 | 872 / 987 | 740 / 805 |
+
+Critical path: contacts 30.6 → 4.6 KB, settings 42.5 → 6.5 KB. Tasks (5 runs) was 119 ms slower: its data needs the
+page script's requests, which the low-priority defer delays; mail and calendar have nothing to draw early. Costs: the
+page is interactive 60–100 ms later (the deferred runtime runs about 240 ms later); a click on a row the first frame
+drew, or on a link, before the runtime does nothing or loads natively; formatters, components, `call` resources and
+closed dialogs are not drawn early. CLS 0, no text change at the hand-over, early clicks on markup buttons held
+(0 lost, 0 doubled). Estimated 1.5–2.5 weeks to make production-grade. Not merged.
+
 ## 9. How this was measured
 
 - Builds: `examples/realworld` as shipped; the same with `bench/direct`'s plugin (`WITH_DIRECT=1` copies);
