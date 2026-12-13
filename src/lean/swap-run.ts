@@ -97,7 +97,8 @@ export async function prepare(s, i, signal) {
     };
     const swap = () => {
       if (final.href != location.href) history.replaceState(history.state, '', final.href);
-      unmount();
+      // (what it rendered in the kept elements stays: the next page's code takes it over)
+      unmount(kept.map(([o]) => o));
       // what the old page set on the elements that stay: gone with it
       for (const el of [document.documentElement, document.body, ...kept.flatMap(([o]) => [o, ...o.querySelectorAll('*')])]) {
         for (const k of Object.getOwnPropertySymbols(el)) if (k.description?.startsWith('sinter.')) delete el[k];
@@ -127,7 +128,7 @@ export async function prepare(s, i, signal) {
       live.textContent = '';
       body.append(live);
       setTimeout(() => { live.textContent = document.title; }, 100);
-      app = page.boot ? page.boot() ?? 1 : 1;
+      app = page.boot ? page.boot(kept.map(([o]) => o)) ?? 1 : 1;
       for (const x of foreign) {
         const n = document.createElement('script');
         for (const a of x.attributes) n.setAttribute(a.name, a.name == 'src' ? new URL(a.value, final).href : a.value);

@@ -309,10 +309,50 @@ function tp(ts, id, S, one?) {
   for (let i = k; i < t.length; i++) bind(els[i - k], S, t[i]);
   return f.nodeType ? f : f.firstChild;
 }
+
+// ---- kept elements (`data-sn-permanent`): the next page's code takes over the rows and branches the old one rendered
+
+/** the kept elements a swap brought over: while the next page mounts (`KEPT`, swap-run.js), while the old one unmounts (`STAY`) */
+let KEPT = null, STAY = null;
+const inside = (ks, n) => !!ks && ks.some((k) => k.contains(n));
+/** what the old page rendered at anchor `at` in a kept element (its first node, or null: nothing to take over) */
+const adoptable = (at) => (!globalThis.__snNo_swap && at.$s && inside(KEPT, at) && at.$s.nextSibling !== at ? at.$s.nextSibling : null);
+/**
+ * template `id` on the nodes from `first` on, which a page rendered from it: their nodes to bind (as `tp` finds them in
+ * a clone) and the last one, or null where they are not that template's (a load's checks: same nodes, same types)
+ */
+function fit(ts, id, first, stop) {
+  const t = ts[id], w = !globalThis.__snNo_svg && t[0] === 0, h = !globalThis.__snNo_syn && typeof t[+w] == 'string', k = w + h + (t[w + h] === 1), els = [];
+  if (w) return null;
+  const c = T(id, h && t[+w]), f = { firstChild: first };
+  let last = null, n = first;
+  for (let x = c.firstChild; x; x = step(x)) {
+    if (!n || n === stop || n.nodeType != x.nodeType || n.nodeName != x.nodeName) return null;
+    last = n;
+    n = step(n);
+  }
+  if (!last) return null;
+  const cl = c.cloneNode(true);
+  for (let i = k; i < t.length; i++) {
+    const a = t[i][1] === 1;
+    let m, o;
+    try { m = P(f, t[i][0], a); o = P(cl, t[i][0], a, 1); } catch { return null; }
+    if (m.nodeType != o.nodeType || m.nodeName != o.nodeName || !range(first, last).some((x) => x.contains(m))) return null;
+    els.push(m);
+  }
+  return { els, k, last };
+}
+/** a fitted template's nodes bound in place, in scope `S` (its own, where it has state), as `tp` binds a clone's */
+function bindFit(ts, id, S, { els, k }) {
+  const t = ts[id];
+  if (k) S = sub(S, {});
+  for (let i = k; i < t.length; i++) bind(els[i - k], S, t[i]);
+}
 /** the page's roots `[data-sn id, (1: an anchor,) binding...]`, bound in the page scope */
 export const roots = ($, ns, need) => {
   const parent = owner, todo = ns.map((n, i) => [n, need?.[i] ?? []]);
-  const pass = (last) => {
+  // `vt`: only the parsed nodes a morph names (`data-sn-transition`), past or not (`morphNow`)
+  const pass = (last, vt) => {
     // (a page a server ended with its error text, `<body data-sn-failed>`: nothing rendered over it)
     if (document.body?.hasAttribute('data-sn-failed')) return !(todo.length = 0);
     found = null;
@@ -323,7 +363,7 @@ export const roots = ($, ns, need) => {
       // (a root a binding of this pass replaced: found again)
       if (at && !at.isConnected) { found = null; at = (m = index()).get(n[0]); }
       // bound once the parser is past it (it or an ancestor has a following node) and the templates it renders are there
-      if (!last && n[0] >= 0 && (!at || !past(at) || ts.some((t) => !document.getElementById('sn-t-' + t)))) { i++; continue; }
+      if (!last && n[0] >= 0 && (!at || !(vt ? n[1] !== 1 && n.some(isVt) : past(at)) || ts.some((t) => !document.getElementById('sn-t-' + t)))) { i++; continue; }
       todo.splice(i, 1);
       if (at) scope(() => bind(n[1] === 1 ? A(n[0]) : at, $, n), parent);
       // (a dev build: a node twice (warning 1) or missing (2), as a comment-stripping minifier leaves an anchor)
@@ -332,11 +372,23 @@ export const roots = ($, ns, need) => {
     return !todo.length;
   };
   if (pass(document.readyState != 'loading')) return;
-  const mo = new MutationObserver(() => pass() && mo.disconnect());
+  const hurry = () => pass(false, 1);
+  const done = () => { mo.disconnect(); HURRY.delete(hurry); };
+  const mo = new MutationObserver(() => pass() && done());
   mo.observe(document, { childList: true, subtree: true });
-  document.addEventListener('DOMContentLoaded', () => { mo.disconnect(); pass(true); }, { once: true });
+  HURRY.add(hurry);
+  document.addEventListener('DOMContentLoaded', () => { done(); pass(true); }, { once: true });
 };
 const past = (n) => { for (; n && n !== document; n = n.parentNode) if (n.nextSibling) return true; return false; };
+/** a node's `data-sn-transition` binding (an attribute binding of `data-sn-vt`) */
+const isVt = (b) => Array.isArray(b) && b[2] === 'data-sn-vt';
+/** the roots still waiting for the parser */
+const HURRY = new Set();
+/**
+ * the nodes a morph names, bound now: a page load's `pagereveal` can come while the parser is still in the page (before
+ * the last element is past), and the browser takes the new page's snapshot right after it (rt-reveal.js)
+ */
+export const morphNow = () => { for (const f of [...HURRY]) f(); };
 /** binding: the node's state `$s<sid>` */
 export const st = (el, S, sid, f, key) => {
   S['$s' + sid] = state(f(S), key, sid);
@@ -603,11 +655,18 @@ const range = (first, last) => {
  */
 export function when(at, S, d, cond, a, b) {
   const parent = owner, ts = TS;
-  let on, first = null, last = null, s = null;
+  let on, first = null, last = null, s = null, pre = adoptable(at);
   effect(() => {
     const v = !!cond(S);
     if (v === on) return;
     on = v;
+    // the branch the old page rendered in a kept element: bound in place when it is the one to show, else removed
+    if (!globalThis.__snNo_swap && pre) {
+      const r = v ? a : b, p = pre, g = r != null && fit(ts, r, p, at);
+      pre = null;
+      if (g && g.last.nextSibling === at) { s = scope(() => { bindFit(ts, r, S, g); [first, last] = [p, g.last]; }, parent); return; }
+      drop(range(p, at.previousSibling));
+    }
     // same id, same control: the focused element of the old branch goes with it, its twin in the new one takes focus
     const fe = document.activeElement;
     if (s) { dispose(s); drop(range(first, last)); first = last = s = null; }
@@ -687,11 +746,19 @@ export function list(at, S, d, items, x, k, item, index, ii, fl = 0, sd) {
       : (it) => (it && typeof it == 'object' ? it : typeof it + it);
   // (a definition's rows, a component's props: a new object of the same values keeps the row as it is)
   const pp = item[0] == '$' && item[1] == 'p';
-  let rows = new Map(), order = [], due = [];
+  let rows = new Map(), order = [], due = [], pre = adoptable(at);
   effect(() => {
     const v = items(S), all = v == null ? [] : Array.isArray(v) ? v : [...v];
     const next = new Map(), fresh = !rows.size;
-    let seen;
+    let seen, got = null;
+    // the rows the old page rendered in a kept element: taken over when there are as many as items, else removed
+    if (!globalThis.__snNo_swap && pre) {
+      const p = pre;
+      pre = null;
+      got = [];
+      for (let n = p; n && n !== at;) { const g = fit(ts, x, n, at); if (!g) { got = null; break; } got.push([n, g]); n = g.last.nextSibling; }
+      if (got?.length != all.length) { got = null; drop(range(p, at.previousSibling)); }
+    }
     for (let i = 0; i < all.length; i++) {
       const it = all[i];
       // a value or object that is there more than once: its occurrence is in its key
@@ -720,7 +787,13 @@ export function list(at, S, d, items, x, k, item, index, ii, fl = 0, sd) {
         if (index) o[index] = i;
         if (ii) o[ii] = i;
         r = { sc: o };
-        if (simple) {
+        if (!globalThis.__snNo_swap && got) {
+          // (in place: no fragment to insert)
+          const [n, g] = got[i];
+          if (simple) { ROW = r.fx = []; try { bindFit(ts, x, o, g); } finally { ROW = null; } }
+          else { r.s = scope(() => bindFit(ts, x, o, g), parent); r.s.b = 1; }
+          r.first = n; r.last = g.last;
+        } else if (simple) {
           // (no scope, no effects: its updaters, which this list runs when what they depend on reaches the row)
           ROW = r.fx = [];
           try { const f = tp(ts, x, o, 1); r.f = f; f.nodeType == 11 ? ((r.first = f.firstChild), (r.last = f.lastChild)) : (r.first = r.last = f); } finally { ROW = null; }
@@ -756,7 +829,7 @@ export function list(at, S, d, items, x, k, item, index, ii, fl = 0, sd) {
     // in order, from the end: a row already in place is not moved (a moved element loses focus)
     // (the first render: every row at once, in order, as the parser would put them: an `<option selected>` selects)
     let ref = at;
-    if (fresh) { const g = document.createDocumentFragment(); for (const r of next.values()) { g.append(r.f); r.f = null; } at.before(g); }
+    if (fresh) { const g = document.createDocumentFragment(); for (const r of next.values()) { if (r.f) g.append(r.f); r.f = null; } at.before(g); }
     else {
       // the rows that stay where they are: the longest run of kept rows already in their order (the rest move: two
       // rows swapped are two moves, not every row between them)
@@ -813,7 +886,8 @@ function tdeps(sd) {
 }
 
 // (a test's app destroyed: its effects end, what it rendered stays, as the interpreter's)
-const drop = (nodes) => { if (globalThis.__snNo_env || !KEEP) for (const n of nodes) n.remove(); };
+// (a swap's unmount: what the old page rendered in a kept element stays, for the next page's code: `STAY`)
+const drop = (nodes) => { if (globalThis.__snNo_env || !KEEP) for (const n of nodes) if (globalThis.__snNo_swap || !inside(STAY, n)) n.remove(); };
 
 /** what takes the focus by itself; a row's nodes' elements that can take it now, in order (sinter's) */
 const FOCUSABLE = 'a[href],button,input,select,textarea,summary,[tabindex],[contenteditable]';
@@ -1615,14 +1689,16 @@ export const listen = (t, type, f, o) => { t.addEventListener(type, f, o); onEnd
  */
 /** mounts the page: `run` creates its scope, resources and bindings (roots bind as the parser passes them) */
 export function boot(all, ts, run, kept) {
-  const mount = () => {
+  // `keep`: the kept elements a swap brought over, whose rows and branches this page takes over
+  const mount = (keep) => {
     // what the first-frame script drew (ff.ts) goes as the page renders, in the same task; what was held on it, the
     // focus and a link clicked move to the same place in what the page rendered (`k`). A link held on a page whose
     // navigation code is not later code (`navs`) is clicked now
     const k = !globalThis.__snNo_ff && globalThis.__snFF?.();
     DEFS_ALL = all;
     TS = ts;
-    ROOT = scope(run, null);
+    if (!globalThis.__snNo_swap) KEPT = keep?.length ? keep : null;
+    try { ROOT = scope(run, null); } finally { if (!globalThis.__snNo_swap) KEPT = null; }
     if (!globalThis.__snNo_ff && k) { k(); const a = globalThis.__snFFLink; if (a && !X.navP) { globalThis.__snFFLink = null; a.click(); } }
     if (!globalThis.__snNo_dev && DEV) DEV.after();
     return 1; // (mounted: swap-run.js)
@@ -1640,9 +1716,10 @@ export function boot(all, ts, run, kept) {
  * the page shown goes (a swap brings in the next): its bindings, listeners, timers and loads end; what it left in
  * this module goes too. The DOM it rendered goes with its bindings; the swap replaces the rest
  */
-export function unmount() {
+export function unmount(keep) {
   GEN++;
-  if (ROOT) dispose(ROOT);
+  STAY = keep?.length ? keep : null;
+  try { if (ROOT) dispose(ROOT); } finally { STAY = null; }
   ROOT = null;
   clear();
 }
@@ -1652,7 +1729,7 @@ function clear() {
   DIRTY = []; SUBS = []; TOPS = []; MARKED.clear(); AFTER.length = 0; PS = null; ITEMS = [];
   tpls.length = 0; TS = []; TD = []; found = null; DEFS_ALL = []; PAGE = null; FNS = {};
   for (const o of [X, loaders, defs]) for (const k of Object.keys(o)) delete o[k];
-  hears.clear(); streams.clear(); waiting.clear(); sharing.clear(); closing.clear(); held.clear(); DL = null; guards.length = 0;
+  HURRY.clear(); hears.clear(); streams.clear(); waiting.clear(); sharing.clear(); closing.clear(); held.clear(); DL = null; guards.length = 0;
   for (const t of types) document.removeEventListener(t, dispatch, true);
   types.clear(); MAC = null; framed = false; streaming = 0; AF.length = 0; TWINS.clear();
   EV = OUT = schemes = HIDE = null; SYNTH = SOFT = false; DEV = null;

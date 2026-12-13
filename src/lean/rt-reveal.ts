@@ -5,7 +5,7 @@
 // render): this one must listen before the page's first render. A swap's moment (`sn-pagereveal`, swap-run.js) too.
 import * as env from './env.js';
 import { vtTypes } from '../vt-types.js';
-import { onEnd } from './rt.js';
+import { onEnd, morphNow } from './rt.js';
 
 /** sessionStorage: the name pending for the next page, with the time (transition.ts's, so the two read each other's) */
 export const KEY = 'sn:vt', MAX = 10_000, ATTR = 'data-sn-vt';
@@ -39,13 +39,17 @@ export const types = (e, a) => { quiet(e.viewTransition); const t = e.viewTransi
 export function reveal(load) {
   const N = globalThis.navigation, still = env.reducedMotion;
   const on = (e) => {
-    types(e, N?.activation);
+    // a page load's types (`navigation.activation`); a swap's moment has them already, from the swap's own transition
+    // (the activation is the document's first load's, not the swap's: `sn-push` on a Back)
+    types(e, e.type == 'pagereveal' ? N?.activation : null);
     let v = null;
     try {
       const s = env.session(), p = JSON.parse(s?.getItem(KEY) ?? 'null');
       s?.removeItem(KEY);
       if (p && env.now() - p.t <= MAX) v = p.v;
     } catch { /* ignored */ }
+    // (a page load's moment can come before the parser is past the element: bound now)
+    if (v && e.type == 'pagereveal' && document.readyState == 'loading') morphNow();
     // one element only: two with one name would end the transition
     const el = v && !still() ? named().find((x) => x.getAttribute(ATTR) == v) : null;
     if (e.viewTransition && el) name(el, v, e.viewTransition);
