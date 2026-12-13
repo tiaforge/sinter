@@ -1092,6 +1092,175 @@ they ran a few microtasks later. The page-load cache is read in two places from 
 ff.ts). A formatter's call that is reached costs the whole anchor, as before. The early click's effect comes a little
 later on Caley (the page's script runs later: more of the first-frame script to run first).
 
+## 8u. Unthrottled, repeat visit, Lighthouse, and the weather app (2026-12-13)
+
+(Measured at 1e4167d, before §8t closed the search and RealWorld login/register gaps; those rows predate it.)
+
+HEAD (1e4167d) against main. "main" is `origin/main` = f4832e5, the main of §8l/§8s. The local `main` ref is stale
+(3023261). Builds: Caley `caley-m1` (branch), `caley-main`, `cm-l3` (main + levers); RealWorld `rw-m1-dist` (branch,
+`head: 'async'`), `rw-main-dist`. Weather was built fresh from clean worktrees (see below). Cold, **no throttling**
+(`FAST=1`: no CPU or network emulation), HTTP/2 through the local proxy, 9 interleaved runs, medians.
+FCP / text in first painted frame / 98% text, ms.
+
+| Caley, unthrottled | main | main + levers | branch |
+| --- | --- | --- | --- |
+| mail | 156 / 5% / 298 | 164 / 5% / 288 | 108 / 4% / 211 |
+| calendar | 144 / 3% / 192 | 136 / 3% / 198 | 76 / 2% / 148 |
+| contacts | 124 / 100% / 102 | 88 / 100% / 83 | 100 / 100% / 92 |
+| tasks | 124 / 21% / 148 | 88 / 21% / 135 | 72 / 15% / 111 |
+| settings | 104 / 17% / 117 | 88 / 17% / 123 | 80 / 17% / 96 |
+| search | 112 / 100% / 100 | 120 / 100% / 111 | 88 / 64% / 96 |
+
+(load 1.8 at start, 1.2 at end)
+
+| RealWorld, unthrottled | main | branch |
+| --- | --- | --- |
+| home | 88 / 13% / 118 | 88 / 13% / 106 |
+| login | 76 / 100% / 71 | 72 / 100% / 73 |
+| register | 68 / 100% / 70 | 68 / 90% / 78 |
+| article | 72 / 14% / 112 | 76 / 12% / 125 |
+| profile/ada | 72 / 24% / 109 | 64 / 20% / 103 |
+
+(load 2.0 at start, 1.8 at end)
+
+| Weather `/?mock=true`, unthrottled | FCP / first frame / 98% text |
+| --- | --- |
+| main (app as at a4c60d2: `firstPaint: false`) | 60 / 24% / 92 |
+| main, early script on (default `firstPaint`) | 76 / 24% / 107 |
+| branch, own config (`head: 'block'`) | 84 / 24% / 106 |
+| branch, `head: 'async'` (bench/lean/configs/weather.vite.config.js) | 76 / 24% / 94 |
+
+(the re-run, at load 1.2–1.6. The first batch, at load 3.0–7.3, gave 112 / 143, 128 / 166, 144 / 164 and 92 / 136, in
+the order above)
+
+Weather JS, gzip -9, what index.html loads:
+
+| build | scripts | JS gzip | HTML gzip | CSS gzip |
+| --- | --- | ---: | ---: | ---: |
+| main (`firstPaint: false`) | module `index-*.js` 46.1 KB raw | 18,693 B | 1,604 | 3,896 |
+| main, early script on | module 46.5 KB + `sinter-head` 3.8 KB + `index-head` 0.3 KB | 21,050 B | 1,671 | 3,896 |
+| branch (block or async) | classic `sn-rt-c-*.js` 22.2 KB raw (9,427 gz) + `index-c-*.js` 8.2 KB raw (3,179 gz) | 12,606 B | 1,665 | 3,896 |
+
+Verdict, unthrottled cold: Caley's win holds. Text comes 40–90 ms sooner on mail, calendar, tasks and settings
+against both mains. Contacts trails main + levers by 9 ms. Search is level. RealWorld is level within about ±13 ms,
+which is 1–2 frames: home and profile are sooner, register and article later, as in §8s. Weather: main wins by a
+frame or two. Main without the early script paints at 60 ms with its text at 92. The branch paints at 76–84 ms, with
+its text at 94 with `async` and 106 with `block`. The branch still loads 33% less JS (12.6 against 18.7 KB gzip).
+
+### Repeat visit (warm HTTP cache)
+
+`REPEAT=1 node ff5.mjs`: a first load, then 2.5 s, `about:blank`, and the timed second load in the same context.
+Throttled (4× CPU, 150 ms, 1.6 Mbps), as ff5.mjs does without `FAST`. **Plain HTTP/1.1 straight to the backends
+(Caley 3301–3303, serve.mjs 3311–3324), not through the h2 proxy**: Chrome does not cache responses from the
+self-signed proxy. Hashed assets are `max-age=31536000, immutable` on both servers, and the pages are `no-cache`
+(Caley also sends an etag). Runs: weather 9, RealWorld and Caley 7. FCP / first frame / 98% text, ms.
+
+| Caley, repeat | main | main + levers | branch |
+| --- | --- | --- | --- |
+| mail | 348 / 5% / 706 | 384 / 5% / 689 | 456 / 91% / 667 |
+| calendar | 308 / 3% / 427 | 296 / 3% / 435 | 364 / 100% / 360 |
+| contacts | 308 / 100% / 297 | 312 / 100% / 313 | 348 / 100% / 328 |
+| tasks | 288 / 21% / 418 | 276 / 21% / 425 | 304 / 21% / 434 |
+| settings | 300 / 17% / 386 | 256 / 17% / 333 | 336 / 100% / 325 |
+| search | 300 / 100% / 296 | 284 / 100% / 283 | 324 / 100% / 341 |
+
+(load 2.0 at start, 2.2 at end)
+
+| RealWorld, repeat | main | branch |
+| --- | --- | --- |
+| home | 328 / 24% / 387 | 348 / 100% / 342 |
+| login | 292 / 100% / 284 | 280 / 100% / 277 |
+| register | 268 / 100% / 256 | 276 / 100% / 272 |
+| article | 300 / 14% / 370 | 312 / 100% / 352 |
+| profile/ada | 296 / 24% / 340 | 312 / 100% / 354 |
+
+(load 1.9 at start, 7.2 at end: noisy)
+
+| Weather, repeat | FCP / first frame / 98% text |
+| --- | --- |
+| main | 252 / 24% / 495 |
+| main, early script on | 264 / 24% / 471 |
+| branch, `block` | 264 / 24% / 439 |
+| branch, `async` | 248 / 24% / 437 |
+
+(load 1.6–3.0)
+
+Verdict, repeat visit: the race changes. On a warm cache the branch's first paint comes later than main's on every
+Caley page (28–108 ms later than the better main) and on most RealWorld pages. That paint, though, often holds all the text (91–100% on
+mail, calendar, settings, search, and RealWorld home, article and profile), while main's first paint holds a frame
+with 3–24% of it. Text completes sooner on the branch on Caley mail, calendar and settings (by 8–67 ms against the
+better main), on RealWorld home, article and login, and on weather (by 34–58 ms). Main wins Caley contacts (by 31 ms), tasks
+(by 16) and search (by 45–58), and register (by 16) and profile (by 14) on RealWorld. Margins are at most
+67 ms, smaller than cold, and the RealWorld batch was noisy.
+
+### Lighthouse 12.8.2
+
+Mobile default (simulated slow 4G, 4× CPU; `--emulated-form-factor desktop` is ignored), performance only, 3 runs
+interleaved by build, medians, all runs at load ≤ 1.6. Plain HTTP. RealWorld uses serve.mjs (gzip). Weather uses
+weather-lh.sh (uncompressed, Flask-like). Caley is served by the backends on 3301–3303, signed in by
+`--extra-headers '{"Cookie":"<demo session>"}'`: each run reached `/en/mail/?account_id=demo-work&mailbox=INBOX` with
+no 4xx. Columns: score (each run) / FCP / LCP / TBT / CLS / SI, ms.
+
+| RealWorld | main | branch |
+| --- | --- | --- |
+| home | 99 (99,99,100) / 1,399 / 1,599 / 10 / 0 / 1,399 | 99 (99,99,99) / 1,508 / 1,959 / 2 / 0 / 1,508 |
+| article | 99 / 1,505 / 2,107 / 6 / 0 / 1,505 | 99 (98,99,99) / 987 / 2,262 / 0 / 0.003 / 987 |
+| login | 100 / 1,353 / 1,504 / 0 / 0 / 1,353 | 100 (100,100,99) / 1,052 / 1,698 / 0 / 0 / 1,052 |
+| profile | 99 / 1,353 / 1,907 / 6 / 0 / 1,353 | 99 / 1,503 / 2,106 / 0 / 0 / 1,503 |
+
+| Weather | score / FCP / LCP / TBT / CLS / SI |
+| --- | --- |
+| main | 100 / 1,202 / 1,502 / 0 / 0 / 1,202 |
+| main, early script on | 100 / 1,352 / 1,654 / 0 / 0 / 1,352 |
+| branch, `block` | 100 / 1,203 / 1,504 / 0 / 0 / 1,203 |
+| branch, `async` | 100 / 1,201 / 1,502 / 0 / 0 / 1,201 |
+
+| Caley | main | main + levers | branch |
+| --- | --- | --- | --- |
+| mail | 72 (70,72,74) / 2,899 / 5,151 / 209 / 0.046 / 2,899 | 78 / 1,970 / 5,055 / 176 / 0.046 / 1,970 | 86 (82,86,86) / 2,291 / 3,359 / 201 / 0.046 / 2,291 |
+| calendar | 72 / 2,279 / 2,665 / 78 / 0.567 / 2,279 | 73 / 1,517 / 2,888 / 17 / 0.567 / 1,517 | 74 / 1,776 / 2,471 / 59 / 0.569 / 1,776 |
+| contacts | 99 / 1,714 / 1,864 / 7 / 0 / 1,714 | 99 / 1,175 / 2,116 / 27 / 0 / 1,175 | 100 / 1,055 / 1,714 / 1 / 0 / 1,055 |
+| tasks | 95 / 1,970 / 2,645 / 36 / 0.039 / 1,970 | 97 / 1,256 / 2,495 / 10 / 0.039 / 1,256 | 99 / 1,419 / 2,077 / 8 / 0.039 / 1,419 |
+| settings | 96 / 2,120 / 2,347 / 5 / 0 / 2,120 | 97 / 1,361 / 2,414 / 0 / 0 / 1,361 | 99 / 1,356 / 2,163 / 0 / 0 / 1,356 |
+| search | 97 / 1,974 / 2,270 / 51 / 0 / 1,974 | 98 / 1,401 / 2,266 / 13 / 0 / 1,401 | 100 / 1,358 / 1,788 / 0 / 0 / 1,358 |
+
+Verdict, Lighthouse: Caley has the best score on every page against both mains (mail 86 against 72 and 78; tasks 99
+against 95 and 97), with the lowest LCP on every page (mail 3.4 s against 5.2 and 5.1). Main + levers has the lower
+FCP on mail (1,970 against 2,291), calendar (1,517 against 1,776) and tasks (1,256 against 1,419). Calendar's CLS
+of 0.57 is the same on all three builds: the app's, not the branch's. RealWorld scores are level (99–100). The
+branch has the lower FCP on article (−518 ms) and login (−301), but higher FCP on home (+109) and profile (+150), and
+higher LCP on all four (+155 to +360 ms). Lantern's estimate puts its two blocking scripts (runtime + page) ahead of
+the paint, where main's early script is small. Weather is a tie at 100: FCP 1,201–1,203 ms on the branch and on main
+without the early script, and 1,352 with it.
+
+### Builds and commands
+- Weather worktrees: `git worktree add --detach .work/wt-head 1e4167d` and `.work/wt-main origin/main` (f4832e5).
+  Main has no `examples/weather`, so `git archive a4c60d2 examples/weather | tar -x -C wt-main` put the app into
+  wt-main as first written, with `firstPaint: false`. Both worktrees got `node_modules` -> repo symlinks and passed
+  `npm run build`. Then `cp -a examples/weather/node_modules`: its `@tiaforge-ui/sinter -> ../../../..` symlink
+  resolves to the worktree root. Build:
+  `SINTER_STRICT=1 vite build [-c cfg] --outDir .work/<d> --emptyOutDir` into `wx-head` (own config), `wx-head-async`
+  (`-c ../../bench/lean/configs/weather.vite.config.js`), `wx-main`, and `wx-main-fp` (`vite.fp.config.js`: the same
+  config without `firstPaint: false`). Both worktrees were removed afterwards and the dists kept.
+- Serving: Caley `tools/caley/serve.sh 3301=caley-m1 3302=caley-main 3303=cm-l3`. Static
+  `tools/realworld/serve.mjs` on 3311/3312 (RealWorld) and 3321–3324 (weather). `h2proxy.mjs` on 43xx -> 33xx.
+  API `bun api.mjs` on 8000.
+- `FAST=1 [CALEY=1] node ff5.mjs 9 name=https://localhost:43xx ... -- <paths>`, through `$S/bm-batch.sh`, which
+  waits for load < 2 (at most 10 min). Results: `$S/bm-fast-{wx,rw,caley}.txt`.
+- Repeat visit: `$S/bm-chain3.sh`, which is
+  `REPEAT=1 [CALEY=1] node ff5.mjs 7|9 name=http://localhost:33xx ... -- <paths>` per app, plus the weather re-run.
+  Results: `$S/bm-fast-wx2.txt`, `$S/bm-rep-{wx,rw,caley}.txt`.
+- Lighthouse: `N=3 $S/bm-chain2.sh`, interleaved per run, with a load check before every run. RealWorld uses
+  `.work/lh-rw.sh` (a copy of lh.sh with `login` -> /login and `profile` -> /profile/ada; PORT=3313). Weather uses
+  `weather-lh.sh` with PORT=3325 and CDP=4325. Caley runs
+  `lighthouse http://localhost:330x/en/<page>/ --throttling-method simulate --emulated-form-factor desktop
+  --extra-headers '{"Cookie":"id=..."}' --only-categories performance`, with the cookie from `$S/bm-cookie.mjs` (it
+  clicks "Enter the demo" in Playwright). Medians come from `$S/bm-lhagg.mjs`. Reports are in `$S/bm-lh/`; the table
+  is in `$S/bm-lh-table.txt`.
+  A first pass was discarded: the load-wait loop overwrote the run counter, so runs overwrote one another.
+  It is kept in `$S/bm-lh-bad/`.
+- `$S` = /tmp/claude-0/s/733874447259/scratchpad.
+
 ## 9. How this was measured
 
 - Builds: `examples/realworld` as shipped; the same with `bench/direct`'s plugin (`WITH_DIRECT=1` copies);
