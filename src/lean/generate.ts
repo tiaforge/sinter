@@ -132,7 +132,7 @@ const VALUE = new Set(['text', 'attr', 'class', 'show', 'prop', 'style']);
 export const FLAG_NAMES = ['syn', 'tslot', 'pp', 'refresh', 'when', 'call', 'select', 'then', 'list', 'order', 'pager', 'emb', 'so', 'each', 'ver', 'typing', 'share',
   'keys', 'debounce', 'layers', 'dialog', 'body', 'cache', 'total', 'fields', 'url', 'now', 'd', 'loc', 'locale', 'svg', 'pgmodel', 'pgfree', 'pgkey', 'pgappend',
   'uw', 'ul', 'swap', 'dev', 'nav', 'ff', 'early', 'twin', 'acall', 'confirm', 'aretry', 'ablock', 'alatest', 'wtpatch', 'wtpost', 'wtdel', 'wtrs', 'wtnest',
-  'mcheck', 'mselect', 'mnum', 'mp', 'f', 'si', 'ownhold', 'kfn', 'kfl', 'kid', 'tmark', 'vt', 'sse', 'fed', 'fx', 'lo', 'acache', 'rows', 'lz', 'er', 'kmod', 'klet', 'conds', 'ins', 'env', 'tokens', 'apis', 'retry'];
+  'mcheck', 'mselect', 'mnum', 'mp', 'f', 'si', 'ownhold', 'kfn', 'kfl', 'kid', 'tmark', 'vt', 'sse', 'fed', 'fx', 'lo', 'acache', 'rows', 'lz', 'er', 'kmod', 'klet', 'conds', 'ins', 'wired', 'env', 'tokens', 'apis', 'retry'];
 const FORMATTERS = new Set(['date', 'number', 'relative', 'bytes']);
 const RUNTIME_OK = new Set(['mount', 'parsed', 'rendered', '$hq', '$hv', '$k', '$origins', '$apis', '$tokens', '$lang', '$dates', ...FORMATTERS]);
 
@@ -692,7 +692,7 @@ export function generatePage(p, lz, paths) {
     // (simple rows: a template of value bindings and handlers only; lazy modules, or a later module, whose failed load
     // `callError` tells a stale page from; requests the early script may send)
     // (a reach entry with checks left to the run time, or simple rows, whose list picks rows by an entry's checks)
-    conds: !wired,
+    conds: !wired, wired: !!wired,
     // (a wired table with no `~node`: nothing is reached from inside a value, rt.ts `INSIDE`)
     ins: !wired || !!ps.r?.some((es) => es && es.some((x) => x < 0)),
     rows: ts.some((t) => t.sm), lz: !!ir.lm?.length || split, er: rs.some((r) => r.er && r.u != null),

@@ -41,7 +41,7 @@ function flush() {
   for (let pass = 0; pass < 100 && (DIRTY.length || queue.size); pass++) {
     // (a dev build's checks: around each pass that spreads marks, rt-dev.js)
     const dv = !globalThis.__snNo_dev && DEV && DIRTY.length > 0;
-    if (dv) DEV.before(globalThis.__snNo_conds || !PS.p ? DIRTY.map((w) => [w, []]) : DIRTY);
+    if (dv) DEV.before(globalThis.__snNo_conds || (!globalThis.__snNo_wired && !PS.p) ? DIRTY.map((w) => [w, []]) : DIRTY);
     if (DIRTY.length) spread();
     const list = [...queue].sort((a, b) => a.id - b.id);
     queue.clear();
@@ -162,13 +162,14 @@ const top = (w) => {
   if (t == null) { for (t = w; PS.p[t] >= 0; t = PS.p[t]); topOf[w] = t; }
   return t;
 };
+// (`__snNo_wired`: no page of the build has a wired table; `__snNo_conds`: every page has one)
 /** the dependency of a fixed path that the runtime's own effects follow, by name (a wired table: its `y`) */
-const named = (p) => (globalThis.__snNo_conds || !PS.p ? PS.y?.[p] : PS.x[p]);
+const named = (p) => (globalThis.__snNo_conds || (!globalThis.__snNo_wired && !PS.p) ? PS.y?.[p] : PS.x[p]);
 /** a write of path node `w`, its `{name}` segments as the writer's scope `S` has them: what it reaches runs at the flush */
 export function mark(w, S) {
   if (w == null || w < 0 || !PS) return;
   // (a table the build wired, generate.ts `wire`: the node alone)
-  DIRTY.push(globalThis.__snNo_conds || !PS.p ? w : [w, slots(w).map((n) => (S ? '' + S[n] : '{' + n + '}'))]);
+  DIRTY.push(globalThis.__snNo_conds || (!globalThis.__snNo_wired && !PS.p) ? w : [w, slots(w).map((n) => (S ? '' + S[n] : '{' + n + '}'))]);
   want();
 }
 /** each path of a write list */
@@ -182,7 +183,7 @@ function spread() {
   // a table the build wired (a page whose reach leaves no check to the run time, `__snNo_conds` where no page of the
   // build has one): each write's row is what it runs, `~dependency` an effect reached from inside the value it reads;
   // without rows, a write has the number of the one dependency it reaches
-  if (globalThis.__snNo_conds || !PS.p) {
+  if (globalThis.__snNo_conds || (!globalThis.__snNo_wired && !PS.p)) {
     for (const w of ds) for (const x of PS.r ? PS.r[w] || [] : [w]) {
       const s = SUBS[globalThis.__snNo_ins || x >= 0 ? x : ~x];
       if (s) for (const f of s) { if (!globalThis.__snNo_ins && x < 0) f.in = 1; schedule(f); }
@@ -947,7 +948,7 @@ export function state(o, key, sid) {
     // saved again after any change under it
     // (a wired table: any write under it reaches its top node)
     const fn = () => save(key, JSON.parse(JSON.stringify(o)));
-    run(globalThis.__snNo_conds || !PS.p ? node(fn, [named('$s' + sid)]) : node(fn, 0, null, top(PS.x[`$s${sid}.**`])));
+    run(globalThis.__snNo_conds || (!globalThis.__snNo_wired && !PS.p) ? node(fn, [named('$s' + sid)]) : node(fn, 0, null, top(PS.x[`$s${sid}.**`])));
   }
   return o;
 }

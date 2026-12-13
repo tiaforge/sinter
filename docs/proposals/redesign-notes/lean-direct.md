@@ -1502,6 +1502,41 @@ gave "Solid ≈5.3 KB" as 9.2 KB of JS and CSS less a 3.9 KB shared stylesheet, 
 the 9.2 KB is Solid's JS, its runtime ≈3.9 KB and the app ≈5.3 KB. §1, §3 and §5 now say 9.3 KB. RealWorld e2e 140/140
 with the first-frame check (175 frames, none differ); the weather suite 22/22 in both head modes.
 
+## 8za. Direct code measured; the path table wired at build (2026-12-13)
+
+**Direct code instead of binding tables does not pay.** Two hand-edited spikes on the weather page (blocking head,
+9,849 B at the time, every behaviour kept, the benchmark's 22 tests plus behaviour probes): bindings as generated
+code with the runtime's primitives unchanged came to 9,567 B, of which 133 B was the path finder's slow walk (now
+gone for every page, `P` in rt.ts); direct code by itself about 150 B (1.5%). The interpreter it removes is about
+195 B gzip and the page part grows. Not done.
+
+**What pays is leaving out runtime paths by page facts.** The second spike went on to 7,594 B with every behaviour
+kept: static effect wiring (566 B), events/hold/model (307), resource loader (255), list (241), unused scope fields
+(178), empty marker ranges (132), smaller steps. With behaviours dropped it reached 5,672 B and still passed the
+benchmark's 22 tests (list moves and focus 540 B, the request core's checks 400, the early-submit hold 204, the
+editable and modifier checks 201, progressive binding 160, reloads on pageshow/online 153, abort and `sn-error`
+126): that suite cannot tell 9.8 KB from 5.7 KB, so `test/vite/weather-behaviour.test.ts` now asks for them.
+
+**Done from it:**
+- Marker ranges: an anchor's end is the next node in a clone, and on a page with neither a first frame nor a swap
+  (`A`, `P`); a row's or branch's range ends at its last node.
+- The wired path table (the spec's lean section, "A wired path table"): `wire` in generate.ts, the wired way of
+  `mark`/`spread`/`state` in rt.ts, flags `ins` (no write inside a value an effect reads) and `wired`. Tests:
+  `test/lean-wire.test.ts` (every write list against every dependency list, as the compiler's table gives it),
+  `test/vite/wired-mixed.test.ts` (a wired page and one with the compiler's table in one build, with and without
+  swap), and the behaviour suite, which runs the wired way on every page that qualifies.
+
+| weather, gzip -9 | blocking head | `head: 'async'` |
+| --- | ---: | ---: |
+| before (4cd9ceb) | 9,718 B | 10,013 B |
+| marker ranges | 9,636 B | 9,936 B |
+| wired table | 9,258 B | 9,556 B (9,103 + 453 hold) |
+| Solid / VanJS | 9,261 / 5,767 B | |
+
+RealWorld gets nothing from the wired table: each of its seven pages has a list with simple rows, so none is wired
+and its shared runtime is the same size (16,482 before, 16,481 B after). Not started from the spike: the resource
+loader, the list, events and model, and the unused scope fields as further switches.
+
 ## 9. How this was measured
 
 - Builds: `examples/realworld` as shipped; the same with `bench/direct`'s plugin (`WITH_DIRECT=1` copies);
