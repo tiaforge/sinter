@@ -3,6 +3,7 @@
 // module of binding tables and resource definitions against the lean runtime (./rt.ts).
 
 import * as acorn from 'acorn';
+import { eachPath } from '../paths.js';
 
 const PKG = '@tiaforge-ui/sinter';
 
@@ -131,9 +132,37 @@ const VALUE = new Set(['text', 'attr', 'class', 'show', 'prop', 'style']);
 export const FLAG_NAMES = ['syn', 'tslot', 'pp', 'refresh', 'when', 'call', 'select', 'then', 'list', 'order', 'pager', 'emb', 'so', 'each', 'ver', 'typing', 'share',
   'keys', 'debounce', 'layers', 'dialog', 'body', 'cache', 'total', 'fields', 'url', 'now', 'd', 'loc', 'locale', 'svg', 'pgmodel', 'pgfree', 'pgkey', 'pgappend',
   'uw', 'ul', 'swap', 'dev', 'nav', 'ff', 'early', 'twin', 'acall', 'confirm', 'aretry', 'ablock', 'alatest', 'wtpatch', 'wtpost', 'wtdel', 'wtrs', 'wtnest',
-  'mcheck', 'mselect', 'mnum', 'mp', 'f', 'si', 'ownhold', 'kfn', 'kfl', 'kid', 'tmark', 'vt', 'sse', 'fed', 'fx', 'lo', 'acache', 'rows', 'lz', 'er', 'kmod', 'klet', 'conds', 'env', 'tokens', 'apis', 'retry'];
+  'mcheck', 'mselect', 'mnum', 'mp', 'f', 'si', 'ownhold', 'kfn', 'kfl', 'kid', 'tmark', 'vt', 'sse', 'fed', 'fx', 'lo', 'acache', 'rows', 'lz', 'er', 'kmod', 'klet', 'conds', 'ins', 'env', 'tokens', 'apis', 'retry'];
 const FORMATTERS = new Set(['date', 'number', 'relative', 'bytes']);
 const RUNTIME_OK = new Set(['mount', 'parsed', 'rendered', '$hq', '$hv', '$k', '$origins', '$apis', '$tokens', '$lang', '$dates', ...FORMATTERS]);
+
+/**
+ * whether the run time has checks to make when a mark spreads: a reach entry with conditions (a row's index, a marked
+ * row), or simple rows, whose list picks rows by an entry's checks
+ */
+const needsChecks = (ir) => ir.templates.some((t) => t.sm) || (ir.ps?.r ?? []).some((es) => (es || []).some((e) => typeof e != 'number'));
+
+/**
+ * the path table of a page without such checks, wired: `r[w]` is everything a mark of node `w` runs, so the runtime
+ * needs neither the nodes' parents nor their kinds (rt.ts `spread`). A dependency reached from inside the value it
+ * reads (a write below it, or a `**` at or above it: the runtime's `INSIDE`) is `~node`; a fixed path the runtime
+ * marks reaches its own node, which the runtime's own effects follow (`$url`, `$meta.<name>`); and a write under a
+ * persisted state reaches that state's top node (`x['$s<sid>']`), which its saving follows
+ */
+function wire(ir, { p, k = {}, r, x }) {
+  const depth = (n) => { let d = 0; for (; n >= 0; n = p[n]) d++; return d; }, top = (n) => { while (p[n] >= 0) n = p[n]; return n; };
+  const own = new Set(Object.values(x)), written = new Set(own), kept = new Map(), xs = { ...x };
+  eachPath(ir, () => {}, (w) => { if (typeof w == 'number') written.add(w); });
+  for (const nd of [...ir.roots, ...ir.templates.flatMap((t) => t.nodes)]) if (nd.state != null && nd.persist && x[`$s${nd.sid}.**`] != null) { const t = p[x[`$s${nd.sid}.**`]]; kept.set(t, nd.sid); xs['$s' + nd.sid] = t; }
+  const rows = p.map((_, w) => {
+    const es = r[w] || [], out = es.map((d) => ((k[w] == '**' ? depth(w) - 1 <= depth(d) : depth(w) > depth(d)) ? ~d : d));
+    if (own.has(w) && !es.includes(w)) out.push(w);
+    if (written.has(w) && kept.has(top(w))) out.push(top(w));
+    return out.length ? out : 0;
+  });
+  while (rows.length && rows[rows.length - 1] === 0) rows.pop();
+  return { r: rows, x: xs };
+}
 
 /** the page module `code` (parsed: `ast`) as a lean module; `lz`: its later module's key, or null for none */
 export function generate(code, ast, lz, paths) {
@@ -478,7 +507,9 @@ export function generatePage(p, lz, paths) {
     else if (lateNav) lines.unshift(`${M('rt-reveal.js', 'reveal')}(1);`);
   }
   // the path table the runtime spreads marks by (its names left out), and each template's item name (a marked row's)
-  const { n: _names, ...ps } = ir.ps ?? { p: [], r: [], x: {} };
+  const { n: _names, ...table } = ir.ps ?? { p: [], r: [], x: {} };
+  // (a page whose reach leaves no check to the run time: the table wired here, what each write reaches in full)
+  const ps = needsChecks(ir) ? table : wire(ir, table);
   if (DEV) lines.unshift(`${M('rt-dev.js', 'dev')}($, ${J({ ps: ir.ps ?? null, n: ir.ps?.n ?? null, retry: [...new Set((ir.actions ?? []).map((a) => a.retry).filter(Boolean))], cp: ir.cp ?? [], lf: ir.lf ?? null })});`);
   const pageLine = `const $ = page(${J(ps)}, ${J(ir.templates.map((t) => t.item ?? 0))}, ${J(ir.path ?? [])}, ${J(ir.urlArrays ?? [])}, ${fnObj}${hist || lzy ? ', ' + (hist || 'null') : ''}${lzy ? ', ' + lzy : ''});`;
   const names = [...rt].sort();
@@ -576,7 +607,9 @@ export function generatePage(p, lz, paths) {
     // (simple rows: a template of value bindings and handlers only; lazy modules, or a later module, whose failed load
     // `callError` tells a stale page from; requests the early script may send)
     // (a reach entry with checks left to the run time, or simple rows, whose list picks rows by an entry's checks)
-    conds: ts.some((t) => t.sm) || (ir.ps?.r ?? []).some((es) => (es || []).some((e) => typeof e != 'number')),
+    conds: needsChecks(ir),
+    // (a wired table with no `~node`: nothing is reached from inside a value, rt.ts `INSIDE`)
+    ins: !!ps.p || ps.r.some((es) => es && es.some((x) => x < 0)),
     rows: ts.some((t) => t.sm), lz: !!ir.lm?.length || split, er: rs.some((r) => r.er && r.u != null),
     // (a model kept in localStorage; `$f` named by an expression; `data-sn-signed-in`; a stream, a resource one feeds; a
     // constant resource; a low-priority one)

@@ -41,7 +41,7 @@ function flush() {
   for (let pass = 0; pass < 100 && (DIRTY.length || queue.size); pass++) {
     // (a dev build's checks: around each pass that spreads marks, rt-dev.js)
     const dv = !globalThis.__snNo_dev && DEV && DIRTY.length > 0;
-    if (dv) DEV.before(DIRTY);
+    if (dv) DEV.before(globalThis.__snNo_conds || !PS.p ? DIRTY.map((w) => [w, []]) : DIRTY);
     if (DIRTY.length) spread();
     const list = [...queue].sort((a, b) => a.id - b.id);
     queue.clear();
@@ -67,7 +67,7 @@ function node(fn, d, S, t) {
   const n = { id: ids++, fn, d: d || null, S, t, in: 0, kids: null, ends: null, dead: false, dl: globalThis.__snNo_dialog ? null : DL ?? owner?.dl };
   if (owner) (owner.kids ??= []).push(n);
   if (n.d) for (const x of n.d) (SUBS[x] ??= new Set()).add(n);
-  if (t != null) (TOPS[t] ??= new Set()).add(n);
+  if (!globalThis.__snNo_conds && t != null) (TOPS[t] ??= new Set()).add(n);
   return n;
 }
 
@@ -85,10 +85,10 @@ function run(e) {
   clean(e);
   const pw = owner, pi = INSIDE;
   owner = e;
-  INSIDE = e.in;
-  e.in = 0;
+  // (`__snNo_ins`: no write of the build's pages is inside a value an effect reads)
+  if (!globalThis.__snNo_ins) { INSIDE = e.in; e.in = 0; }
   // (a throw: nothing shown, as sinter's; a dev build's bindings warn 6, other effects to the console)
-  try { e.fn(); } catch (err) { if (!globalThis.__snNo_dev && DEV) console.error(err); } finally { owner = pw; INSIDE = pi; }
+  try { e.fn(); } catch (err) { if (!globalThis.__snNo_dev && DEV) console.error(err); } finally { owner = pw; if (!globalThis.__snNo_ins) INSIDE = pi; }
 }
 
 export function dispose(n) {
@@ -96,7 +96,7 @@ export function dispose(n) {
   n.dead = true;
   queue.delete(n);
   if (n.d) for (const x of n.d) SUBS[x].delete(n);
-  if (n.t != null) TOPS[n.t].delete(n);
+  if (!globalThis.__snNo_conds && n.t != null) TOPS[n.t].delete(n);
   clean(n);
 }
 
@@ -131,7 +131,7 @@ export const onEnd = (f) => owner && (owner.ends ??= []).push(f);
  */
 // (`ins`: a change from inside a value carries down: the lists and choices below look at their rows and cases again too)
 const rerun = (n, ins) => {
-  if (n?.kids) for (const k of n.kids) if (!k.dead) k.fn ? (ins && (k.in = 1), schedule(k)) : k.b || rerun(k, ins);
+  if (n?.kids) for (const k of n.kids) if (!k.dead) k.fn ? (!globalThis.__snNo_ins && ins && (k.in = 1), schedule(k)) : k.b || rerun(k, ins);
 };
 
 // ---- dependency paths: the compiler numbered them and decided which written path reaches which dependency
@@ -165,8 +165,8 @@ const top = (w) => {
 /** a write of path node `w`, its `{name}` segments as the writer's scope `S` has them: what it reaches runs at the flush */
 export function mark(w, S) {
   if (w == null || w < 0 || !PS) return;
-  // (a build whose tables leave no check to the run time, `__snNo_conds`: the node alone)
-  DIRTY.push([w, globalThis.__snNo_conds ? 0 : slots(w).map((n) => (S ? '' + S[n] : '{' + n + '}'))]);
+  // (a table the build wired, generate.ts `wire`: the node alone)
+  DIRTY.push(globalThis.__snNo_conds || !PS.p ? w : [w, slots(w).map((n) => (S ? '' + S[n] : '{' + n + '}'))]);
   want();
 }
 /** each path of a write list */
@@ -177,21 +177,27 @@ const isMarked = (t, s) => MARKED.has(s[ITEMS[t]]);
 function spread() {
   const ds = DIRTY;
   DIRTY = [];
+  // a table the build wired (a page whose reach leaves no check to the run time, `__snNo_conds` where no page of the
+  // build has one): each written node's row is what it runs, `~node` an effect reached from inside the value it reads
+  if (globalThis.__snNo_conds || !PS.p) {
+    for (const w of ds) for (const x of PS.r[w] || []) {
+      const s = SUBS[globalThis.__snNo_ins || x >= 0 ? x : ~x];
+      if (s) for (const f of s) { if (!globalThis.__snNo_ins && x < 0) f.in = 1; schedule(f); }
+    }
+    return;
+  }
   for (const [w, v] of ds) {
-    // (`__snNo_conds`: every reach entry of the build's pages is a node reached without checks, and no list has simple
-    // rows: the entries as the table has them, their numbers)
-    const es = globalThis.__snNo_conds ? PS.r[w] || [] : entries(w);
-    for (const e of es) {
-      if (!globalThis.__snNo_conds && !passes(e, v)) continue;
-      const d = globalThis.__snNo_conds ? e : e.d, s = SUBS[d];
+    for (const e of entries(w)) {
+      if (!passes(e, v)) continue;
+      const s = SUBS[e.d];
       if (!s) continue;
-      const ins = PS.k?.[w] == '**' ? depth(w) - 1 <= depth(d) : depth(w) > depth(d);
-      for (const f of s) if (globalThis.__snNo_conds || (f.L ? f.L(e, v) : !e.conds.length || level(e, v, f.S, isMarked))) { if (ins) f.in = 1; schedule(f); }
+      const ins = PS.k?.[w] == '**' ? depth(w) - 1 <= depth(e.d) : depth(w) > depth(e.d);
+      for (const f of s) if (f.L ? f.L(e, v) : !e.conds.length || level(e, v, f.S, isMarked)) { if (ins) f.in = 1; schedule(f); }
     }
     // (what the runtime itself follows of a fixed path, `$meta.<name>`, that no binding of the page reads: the table
     // has no entry of it for itself)
     const o = SUBS[w];
-    if (o && !es.some((e) => (globalThis.__snNo_conds ? e : e.d) === w)) for (const f of o) schedule(f);
+    if (o && !entries(w).some((e) => e.d === w)) for (const f of o) schedule(f);
     const t = TOPS[top(w)];
     if (t) for (const f of t) schedule(f);
   }
@@ -705,7 +711,7 @@ export function choose(at, S, d, v, cases, items) {
     const c = v(S), k = c ? c[0] : -1;
     // the same case: the new props in place, what reads them runs again (not when they are the same values, as
     // sinter's `sameProps`)
-    if (k === on) { if (o && (INSIDE || !sameProps(o[items[k]], c[1]))) { put(o, items[k], c[1]); rerun(s, INSIDE); } return; }
+    if (k === on) { if (o && ((!globalThis.__snNo_ins && INSIDE) || !sameProps(o[items[k]], c[1]))) { put(o, items[k], c[1]); rerun(s, !globalThis.__snNo_ins && INSIDE); } return; }
     on = k;
     if (s) { dispose(s); drop(range(first, last)); first = last = s = o = null; }
     if (k < 0) return;
@@ -791,10 +797,10 @@ export function list(at, S, d, items, x, k, item, index, ii, fl = 0, sd) {
         // the row's scope: its item and index (and the internal index, which marks read) as they are now; what reads
         // them runs again where they changed
         const o = r.sc, moved = o[ii || index] !== i;
-        let again = dv || INSIDE;
-        if (o[item] !== it && !(pp && !INSIDE && sameProps(o[item], it))) { put(o, item, it); again = 1; }
+        let again = dv || (!globalThis.__snNo_ins && INSIDE);
+        if (o[item] !== it && !(pp && !(!globalThis.__snNo_ins && INSIDE) && sameProps(o[item], it))) { put(o, item, it); again = 1; }
         if (moved) { if (index) o[index] = i; if (ii) o[ii] = i; if (ri) again = 1; }
-        if (again) !globalThis.__snNo_rows && r.fx ? r.fx.forEach(call) : rerun(r.s, INSIDE);
+        if (again) !globalThis.__snNo_rows && r.fx ? r.fx.forEach(call) : rerun(r.s, !globalThis.__snNo_ins && INSIDE);
       } else {
         const o = Object.create(S);
         put(o, item, it);
@@ -936,7 +942,9 @@ export function state(o, key, sid) {
     const v = load(key);
     if (v && typeof v == 'object') for (const k of Object.keys(o)) if (Object.hasOwn(v, k)) o[k] = v[k];
     // saved again after any change under it
-    run(node(() => save(key, JSON.parse(JSON.stringify(o))), 0, null, top(PS.x[`$s${sid}.**`])));
+    // (a wired table: any write under it reaches its top node)
+    const fn = () => save(key, JSON.parse(JSON.stringify(o)));
+    run(globalThis.__snNo_conds || !PS.p ? node(fn, [PS.x['$s' + sid]]) : node(fn, 0, null, top(PS.x[`$s${sid}.**`])));
   }
   return o;
 }
