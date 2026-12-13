@@ -1261,6 +1261,57 @@ without the early script, and 1,352 with it.
   It is kept in `$S/bm-lh-bad/`.
 - `$S` = /tmp/claude-0/s/733874447259/scratchpad.
 
+## 8y. Named access: no state read from `window` by name (2026-12-13)
+
+A browser gives `window` a property for each element with an `id` (and a `<form>`, `<img>`, `<embed>`… `name`), on
+the prototype chain below `Window.prototype`: a global that is not an own property of `window` reads the element.
+The scripts read several such globals that were only defined in some builds or at some moments, and page content can
+hold elements with any `id` (user content, Markdown that keeps `id`, a binding of `id` to data). Confirmed in
+Chromium: on a first-frame page `<a id="__snFFLink" href="/x">` was clicked at mount (rt.ts `boot`) and at `load`
+(ff.ts), and `<div id="__snER">` made `terminal` throw on every request of a page without an early-requests script.
+
+Inventory (src/lean and the code vite.ts writes):
+
+- Build-time flags, `globalThis.__snNo_<flag>` (61: generate.ts `on`, and `env`, `tokens`, `apis`, `retry`): defined
+  only where true, so the shared runtime, the navigation, swap and lazy scripts and the first-frame script read the
+  rest at run time (RealWorld: 21 names in sn-rt-c alone; an `<img name="__snNo_ff">` dropped the hand-over).
+- Hand-over state between scripts: `__snER` (early-requests script to net.ts), `__snFF`, `__snHeld`, `__snFFLink`
+  (ff.ts to rt.ts), `__snAppC`/`__snAppE` (vite.ts `once`: an element kept the app's config module from running),
+  `__snTT` (the Trusted Types policy, `??=`: an element stood in for it and every lazy load threw), `__snswapP` (the
+  swap script's load, `??=`). No `__snPage` exists.
+- Safe as they are: `__snLd` (a top-level `var` in each script that has the loader: hoisted, an own property before
+  anything reads it; `__snLdB` is written by that script before any read), `__snVt` (`var`), and the IIFE globals
+  `__snrt`, `__snnav`, `__snff`, `__snswap`, `__snp_*`, `__snc_*`, `__snl_*` (`var` at the top of their script, read
+  after it ran). `__snFFDebug` is a console switch: now read as `=== true`.
+- Browser objects that are absent in some browsers: `trustedTypes` (the loader now checks `createPolicy` is a
+  function); `navigation` and `NavigateEvent` (rt-swap.ts also requires `NavigateEvent.prototype.sourceElement`;
+  rt-morph/rt-reveal only read optional fields; left as they are).
+- Test hooks: src/testing/lean.ts sets the flags as globals while a page is mounted (vitest, from source); the dev
+  server serves the runtime from source with no defines, so there the flags are still read (undefined: all on).
+  Neither is production output.
+
+Fixes: `flags(define)` (vite.ts) sets every name of `FLAG_NAMES` (generate.ts; generate throws on a flag of `on` not
+in it) to `'false'` where the script's define does not make it `'true'`, in every re-bundle (page scripts, shared
+runtime, navigation, swap, lazy, first-frame script and tables). False is what an undefined global meant, so behaviour
+is unchanged and the minifier folds the checks. The hand-over state is one object at `globalThis[Symbol.for('sinter')]`
+(share.ts `handed()`, vite.ts `SN` in the written code): `er`, `ff`, `held`, `link`, `appC`, `appE`, `tt`, `swap`,
+next to the existing `Symbol.for('sinter.swapping')`/`('sinter.pages')`. A Symbol key is out of named access's
+reach and needs no ordering between scripts (unlike a `var`, which only shields what the declaring script runs before).
+Readers check types anyway: `er instanceof Map`, `typeof ff == 'function'`, `Array.isArray(held)`.
+
+Checked in test/vite/clobber.test.ts: no `__snNo_` and none of the old names in any built script, and in Chromium,
+pages whose content has an element named after each of them (and after every flag) behave as without: a first-frame
+page (no click by itself, its handlers and branch once, the app modules once), a page without an early-requests
+script (its request sent, its data shown), and swaps between them. It failed before (the first-frame page navigated
+to `/x`; the other page never showed its data).
+
+`fit`/`bindFit` with `__snNo_swap` (the review's ~0.6 KB on weather): already gone. Weather's shared runtime has no
+swap path (`LEAN_NOMIN=1`: no `fit`, `bindFit`, `adoptable` or `KEPT` in any script); nothing to gate.
+
+Bytes (gzip -9, the scripts a page loads), before -> after: RealWorld home 24,654 -> 24,432 (early-requests script
+1,363 -> 1,378, shared runtime 17,767 -> 17,523, page 5,524 -> 5,531); weather 12,692 -> 12,653 (runtime 9,513 ->
+9,454, page 3,179 -> 3,199). The flags that were read at run time now fold away.
+
 ## 9. How this was measured
 
 - Builds: `examples/realworld` as shipped; the same with `bench/direct`'s plugin (`WITH_DIRECT=1` copies);
