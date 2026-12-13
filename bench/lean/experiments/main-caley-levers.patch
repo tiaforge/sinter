@@ -1,0 +1,33 @@
+diff --git a/src/vite.ts b/src/vite.ts
+index 459e1f7..7589d9f 100644
+--- a/src/vite.ts
++++ b/src/vite.ts
+@@ -1996,7 +1996,17 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
+       const polyfill = mp === false || (typeof mp === 'object' && mp.polyfill !== undefined) ? {} : { modulePreload: { polyfill: false } };
+       // one sinter for the app and its libraries: a library linked from outside the root (`file:`, `npm link`) would
+       // import its own copy, whose `instance()` knows none of the app's mounts (Vite merges this with the app's list)
+-      return { ...deps, ...mpa, build: { ...mpa.build, ...polyfill }, resolve: { dedupe: [SELF] } };
++      // builds: the packages' modules a page imports statically (node_modules, sinter's own runtime) in one shared chunk,
++      // not one chunk per set of pages that share each: fewer files for a page's first load. Not the lazy packages
++      // (their own chunks, loaded on first use) nor the early runtime; not when the config splits chunks itself
++      const out = (b as { rollupOptions?: { output?: Record<string, unknown> }; rolldownOptions?: { output?: Record<string, unknown> } } | undefined);
++      const o = { ...out?.rollupOptions?.output, ...out?.rolldownOptions?.output };
++      const selfDist = dirname(fileURLToPath(import.meta.url)) + sep;
++      const lazyRe = new RegExp(`[\\\\/]node_modules[\\\\/](${lazyPkgs.map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') || '(?!)'})[\\\\/]|[\\\\/]early`);
++      const vendor = env.command === 'build' && !('codeSplitting' in o || 'manualChunks' in o || 'advancedChunks' in o)
++        ? { rollupOptions: { ...mpa.build?.rollupOptions, output: { codeSplitting: { groups: [{ name: 'vendor', test: (id: string) => !id.startsWith('\0') && (/[\\/]node_modules[\\/]/.test(id) || id.startsWith(selfDist)) && !lazyRe.test(id) }] } } } }
++        : {};
++      return { ...deps, ...mpa, build: { ...mpa.build, ...vendor, ...polyfill }, resolve: { dedupe: [SELF] } };
+     },
+ 
+     async configResolved(config) {
+@@ -2875,6 +2885,9 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
+         // the entry is asked for (`crossorigin`, a nonce)
+         const dict = dictFiles.get(rel);
+         if (dict && ctx.chunk) html = html.replace(new RegExp(`<script type="module"[^>]*\\ssrc="${(base + ctx.chunk.fileName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"[^>]*></script>`), (t) => `${t}\n  <link rel="modulepreload"${/\scrossorigin\b/.test(t) ? ' crossorigin' : ''}${/\snonce="[^"]*"/.exec(t)?.[0] ?? ''} href="${attr(base + dict.fileName)}">`);
++        // a page whose head scripts paint first: its bundle's modulepreloads at low priority, so the render-blocking
++        // stylesheets and head scripts do not share the connection with them (HTTP/2 servers send by priority)
++        if (early) html = html.replace(/<link rel="modulepreload" crossorigin href=/g, '<link rel="modulepreload" crossorigin fetchpriority="low" href=');
+         // a dictionary tag with nothing left in it says only the page's language, which `<html lang>` says when it is the same
+         const htmlLang = /<html\b[^>]*?\slang="([^"]*)"/i.exec(html)?.[1];
+         const inline = pageMessages.get(rel)?.replace(/<script type="application\/json" data-sn-ns="[^"]*"(?: lang="([^"]*)")?>\{\}<\/script>/g, (t, l?: string) => (l === undefined || l === htmlLang ? '' : t));
