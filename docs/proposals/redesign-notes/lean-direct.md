@@ -1861,3 +1861,25 @@ Plain `$r` and `$meta` on a page where only a resource's own loads write them (a
 own, not in this series. Its first version did not ask whether app code can reach the store handle
 (`instance(document).resource(name)`, whose writes must mark); its second asked a scan of the module graph, which a
 `require` beside an import got past. The independent checks caught both.
+
+## 8zg. Build state that outlived a build (2026-12-14)
+
+`FLAGS` (per page, the flags it turns off) and `APP` (whether a module of the app installs tokens, declares APIs or
+imports the retry module) in src/lean/vite.ts are module-level, and the build-wide decisions read every entry: the
+shared runtime's flags, the page-load cache's, the shared first-frame script's. So the second build of a process kept
+in its shared runtime what the first one's pages needed. `npm run size` builds RealWorld, then the multilingual
+example: the status page's runtime was 5,634 B gzip where the same build on its own gives 3,253 B (the page's line
+5,853 against 3,486 B). A test file that builds several apps and a script that builds several sites had the same. A
+single build in a fresh process never did: weather, RealWorld and the multilingual example built alone are
+byte-identical before and after.
+
+The decisions are now taken over the modules of the build at hand, which `buildEnd` has: the flags of its pages
+(`flagsOfBuild`), and the app's facts kept per module and folded over them (`appOfBuild`). Not a reset in
+`buildStart`: a watch build (Vite 8.3.5, rolldown 1.2.16) transforms every page module again on each rebuild, but not
+an unchanged module of the app, whose facts a reset would lose. In every case measured the bytes came from `FLAGS`;
+`APP` leaked without costing any there.
+
+Ten test files had built with an earlier build's entries (62 run lean builds). In two the decision changed with the
+fix: dialog-later (rows, rg, clear and kit are now off in its second build) and lazy (locale, lz). None fails, so
+the leak hid no defect there. Left as it is: two builds that run at the same time in one process still share a
+`FLAGS` entry for pages of the same name.

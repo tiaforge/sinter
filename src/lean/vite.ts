@@ -95,6 +95,13 @@ export default function lean(options = {}) {
   const ffOn = () => BUILD && options.head == 'async' && !ONE;
   const ffCode = new Map(), ffOf = new Map();
   let ffEntry = false;
+  /**
+   * this build's pages and the app-wide facts of its modules (buildEnd): what the build-wide decisions read of FLAGS and
+   * APP_OF, which keep what earlier builds in the process saw (another app's pages, a page since removed); null: every entry
+   */
+  let cur = null;
+  const flagsOfBuild = () => (cur ? [...cur.pages].flatMap((p) => (FLAGS.has(p) ? [FLAGS.get(p)] : [])) : [...FLAGS.values()]);
+  const appOfBuild = (k) => (cur ? cur.app[k] : [...APP_OF.values()].some((a) => a[k]));
   // (what a page uses that the generator does not support fails its build)
   const report = options.report ?? ((file, r) => { if (r.unsupported.length) throw new Error(`sinter: ${file} uses what the build does not support: ${r.unsupported.join(', ')}`); });
   return [
@@ -128,17 +135,17 @@ export default function lean(options = {}) {
       buildEnd() {
         const ids = [...this.getModuleIds()], pages = ids.filter((i) => /@sinter\/.*\.html\.js$/.test(i)).map((i) => i.replace(/^.*@sinter\//, '').replace(/\.js$/, ''));
         const no = FLAGS.get(pages[0]) ?? [], own = path.dirname(RT) + path.sep;
+        // (an unchanged module a watch build does not transform again keeps its entries: decided over this build's modules)
+        cur = { pages: new Set(pages), app: Object.fromEntries(['tokens', 'apis', 'retry'].map((k) => [k, ids.some((i) => APP_OF.get(i)?.[k])])) };
         // (with `head: 'async'` what holds a click made before the page's script has come is a small script of its own
         // before the body, ./hold.ts, where the page has such a handler)
         ONE = BUILD && pages.length == 1 && !ffEntry && ['nav', 'swap', 'twin'].every((k) => no.includes(k)) && ids.every((i) => i.startsWith(own) || !this.getModuleInfo(i)?.dynamicallyImportedIds?.length);
       },
       transform(code, id) {
         // the app's own modules: whether they install token handling or declare APIs (app-wide flags)
-        if (id.startsWith(process.cwd() + path.sep) && !id.includes('node_modules') && /\.[cm]?[jt]s$/.test(id)) {
-          if (code.includes('$tokens')) APP.tokens = true;
-          if (code.includes('$apis')) APP.apis = true;
-          if (code.includes('sinter/retry')) APP.retry = true;
-        }
+        // (sinter's page modules install the APIs and tokens sinter({ apis }) declares: theirs too, below)
+        const own = id.startsWith(process.cwd() + path.sep) && !id.includes('node_modules') && /\.[cm]?[jt]s$/.test(id);
+        if (own || (/@sinter\/.*\.html\.js$/.test(id) && code.includes('const ir = '))) APP_OF.set(id, { tokens: code.includes('$tokens'), apis: code.includes('$apis'), retry: own && code.includes('sinter/retry') });
         // sinter's swap module (swap-build.ts): only the build's list, which a page hands to its swap stub, this
         // runtime's or sinter's (generate.ts)
         if (/^\0\/@sinter\/swap(-[\w-]+)?\.js$/.test(id)) return { code: code.replace(/^import .*\n/m, '').replace('export default swap(', 'export default ('), map: null };
@@ -146,9 +153,6 @@ export default function lean(options = {}) {
         const app = options.app?.(), file = (u) => u && path.resolve(app.root, u.replace(/^\//, ''));
         if (app && [file(app.config), file(app.early)].includes(id.replace(/[?#].*$/, ''))) return once(code, this.parse(code), 'app' + (file(app.config) == id.replace(/[?#].*$/, '') ? 'C' : 'E'));
         if (!/@sinter\/.*\.html\.js$/.test(id) || !code.includes('const ir = ')) return;
-        // (sinter's page modules install the APIs and tokens sinter({ apis }) declares)
-        if (code.includes('$tokens')) APP.tokens = true;
-        if (code.includes('$apis')) APP.apis = true;
         const key = LATER + id.replace(/^.*@sinter\//, '').replace(/\.html\.js$/, '').replace(/\W+/g, '_') + '.js';
         // (with the shared runtime, in a build: the navigation modules are a script of their own, after the first render)
         const out = generate(code, this.parse(code), options.later === false ? null : { key }, { rt: RT, opt: OPT, nav: lateNav(), ...(ffOn() && { ff: FFRT, appLocale: !!options.app?.()?.locale, ffCheck: !!process.env.SINTER_FF_CHECK }) });
@@ -221,7 +225,7 @@ export default function lean(options = {}) {
         };
         // the first frame (ff.ts): decided first, the runtime's flags follow (a page with one keeps the hand-over and the
         // early-click hold)
-        const ffs = ffOn() ? await firstFrames.call(this, { bundle, chunks, dir, rolldown, crypto, ffOf, pageOf }) : new Map();
+        const ffs = ffOn() ? await firstFrames.call(this, { bundle, chunks, dir, rolldown, crypto, ffOf, pageOf, flagsOfBuild, appOfBuild }) : new Map();
         // the shared runtime: its chunk as a classic script that puts its exports on `__snrt` (the flags every page
         // has: what no page uses stays out of it too)
         let shared = null, sharedTag = '', rtCode = null;
@@ -232,9 +236,9 @@ export default function lean(options = {}) {
         const sharedDefine = { 'import.meta.url': 'document.baseURI', 'globalThis.__snNo_env': 'true' };
         if (rtChunk) {
           // (the flags every page has: what no page uses stays out of the shared scripts too)
-          const all = [...FLAGS.values()];
+          const all = flagsOfBuild();
           shared = path.join(dir, rtChunk.fileName);
-          for (const k of ['tokens', 'apis', 'retry']) if (!APP[k]) sharedDefine['globalThis.__snNo_' + k] = 'true';
+          for (const k of ['tokens', 'apis', 'retry']) if (!appOfBuild(k)) sharedDefine['globalThis.__snNo_' + k] = 'true';
           for (const k of all[0] ?? []) if (all.every((f) => f.includes(k))) sharedDefine['globalThis.__snNo_' + k] = 'true';
           // (a 401 clears the page-load cache: off only where no page of the build caches)
           if (all.length && all.every((f) => f.includes('cache'))) sharedDefine['globalThis.__snNo_acache'] = 'true';
@@ -305,9 +309,9 @@ export default function lean(options = {}) {
           if (process.env.LEAN_DEBUG) console.log("flags", f, [...FLAGS.keys()]);
           // (the testing module's environment: never in a built page)
           define['globalThis.__snNo_env'] = 'true';
-          for (const k of ['tokens', 'apis', 'retry']) if (!APP[k]) define['globalThis.__snNo_' + k] = 'true';
+          for (const k of ['tokens', 'apis', 'retry']) if (!appOfBuild(k)) define['globalThis.__snNo_' + k] = 'true';
           for (const k of ofPage(FLAGS, f) ?? []) define['globalThis.__snNo_' + k] = 'true';
-          if ([...FLAGS.values()].every((k) => k.includes('cache'))) define['globalThis.__snNo_acache'] = 'true';
+          if (flagsOfBuild().every((k) => k.includes('cache'))) define['globalThis.__snNo_acache'] = 'true';
           // (no shared runtime: no swap, which runs the next page's script in the document, swap-run.ts; the app's config and
           // early modules run once without their guard, `once`)
           if (!shared) define['globalThis.__snNo_again'] = 'true';
@@ -532,7 +536,7 @@ function ownCode(bundle, ids, page) {
  * one, which its script then does not copy); the page's runtime flags keep the hand-over and the early-click hold.
  * By page (its HTML file): `{ files, dict }`
  */
-async function firstFrames({ bundle, chunks, dir, rolldown, crypto, ffOf, pageOf }) {
+async function firstFrames({ bundle, chunks, dir, rolldown, crypto, ffOf, pageOf, flagsOfBuild, appOfBuild }) {
   const out = new Map();
   const ffChunk = chunks.find((c) => c.name == 'sn-ff'), rtc = chunks.find((c) => c.name == 'sn-rt');
   if (!ffChunk) return out;
@@ -584,8 +588,8 @@ async function firstFrames({ bundle, chunks, dir, rolldown, crypto, ffOf, pageOf
   // the shared first-frame script, once the tables are made
   if (out.size) {
     // (what no page of the build has stays out of it: a token's check, the page-load cache's entry)
-    const all = [...FLAGS.values()], define = {};
-    if (!APP.tokens) define['globalThis.__snNo_tokens'] = 'true';
+    const all = flagsOfBuild(), define = {};
+    if (!appOfBuild('tokens')) define['globalThis.__snNo_tokens'] = 'true';
     if (all.length && all.every((k) => k.includes('cache'))) define['globalThis.__snNo_cache'] = 'true';
     // (what it drew, for the check against the page's first render, ff-check.ts: only in a build for it)
     define['globalThis.__snFFCheck'] = process.env.SINTER_FF_CHECK ? 'true' : 'false';
@@ -957,8 +961,8 @@ function earlyScript(e) {
     + `if(S.has(x))continue;let r=fetch(x,{headers:h,credentials:cr,signal:c.signal});r.catch(()=>{});S.set(x,{r,c,cr,h})}catch{}`
     + `addEventListener("load",()=>{for(let e of S.values())e.c.abort();S.clear()})})();\n`;
 }
-/** app-wide: what the app's own modules turn on */
-const APP = { tokens: false, apis: false, retry: false };
+/** app-wide: what each of the app's own modules and sinter's page modules turns on, by module id (folded over a build's modules) */
+const APP_OF = new Map();
 
 /** src/early.ts `fonts`, written small: the page's deferred faces after `load`, or 2 s after the first paint, or at once when cached */
 /**
