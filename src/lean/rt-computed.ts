@@ -18,7 +18,7 @@ function freeze(v) {
 export function computed($, cp) {
   // (the placeholder read last: the one a bad result is in, which dev warning 39 names by its call)
   let id = 0;
-  const r = results(cp, (i) => document.querySelector(`head > script[data-sn="${(id = i)}"]`)?.textContent, () => tell(39, [id]));
+  const r = results(cp, (i) => document.querySelector(`head > script[data-sn="${(id = i)}"]`)?.textContent, () => globalThis.__snNo_dev && globalThis.__snNo_env || tell(39, [id]));
   $.$q = (i, name, a) => {
     if (!r.has(i, name)) return $.$z(i, name)(...a());
     let args;

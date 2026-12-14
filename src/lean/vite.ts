@@ -22,8 +22,11 @@ const OPT = (f) => path.join(path.dirname(RT), f.replace(/\.js$/, EXT));
 const PKG = '@tiaforge-ui/sinter';
 /** the object sinter's scripts hand each other state on, as code (./share.ts `handed`): not reached by named access */
 const SN = '(globalThis[Symbol.for("sinter")]??={})';
-/** `define` with every runtime flag it does not set true set false (generate.ts `FLAG_NAMES`): no flag is read at run time */
-const flags = (define) => { for (const k of FLAG_NAMES) define['globalThis.__snNo_' + k] ??= 'false'; return define; };
+/**
+ * `define` with every runtime flag it does not set true set false (generate.ts `FLAG_NAMES`): no flag is read at run time;
+ * and `__snDom` true: a built script runs in a page (rt.ts's `typeof document` checks are for node, the tests' imports)
+ */
+const flags = (define) => { for (const k of FLAG_NAMES) define['globalThis.__snNo_' + k] ??= 'false'; define['globalThis.__snDom'] = 'true'; return define; };
 
 /** the id of a page's later module */
 const LATER = 'sn-direct-later/';

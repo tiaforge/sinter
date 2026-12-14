@@ -32,7 +32,8 @@ const env = { session: sys.session, now: sys.now };
 function write(d, url, items, total) {
   const key = keyOf(d, url), text = writeEntry(env, key, items, total), s = sys.session();
   if (!text) return;
-  if (text.length > MAX_ENTRY) return void tell(19, [d.name, Math.round(text.length / 1024)], () => globalThis.__snNo_env || console.warn(`sinter: resource \`${d.name}\`: ${Math.round(text.length / 1024)} KB of data is over the page-load cache limit of 256 KB per entry; not cached`));
+  // (`tell` warns only in a dev build or a test: nothing of it in a production page)
+  if (text.length > MAX_ENTRY) return void (globalThis.__snNo_dev && globalThis.__snNo_env || tell(19, [d.name, Math.round(text.length / 1024)], () => globalThis.__snNo_env || console.warn(`sinter: resource \`${d.name}\`: ${Math.round(text.length / 1024)} KB of data is over the page-load cache limit of 256 KB per entry; not cached`)));
   if (evict(s, key)) try { s.setItem(key, text); } catch { evict(s, key); }
 }
 

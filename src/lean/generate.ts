@@ -137,6 +137,17 @@ const FORMATTERS = new Set(['date', 'number', 'relative', 'bytes']);
 const RUNTIME_OK = new Set(['mount', 'parsed', 'rendered', '$hq', '$hv', '$k', '$origins', '$apis', '$tokens', '$lang', '$dates', ...FORMATTERS]);
 
 /**
+ * a resource's `paginate` as the lean runtime reads it (rt-pager.ts, runtime/pages.ts): without `cursor` (its function
+ * is the resource's own `cursor`) and `start` (the early script's, vite.ts), and without the parameters its mode never
+ * sends: a direction only in keyset and append lists, the page number only in a numbered list without `skipParam`
+ */
+const pagerCfg = ({ cursor, start, ...p }) => {
+  if (p.mode == 'numbered') { delete p.directionParam; delete p.directionValues; }
+  if (p.mode != 'numbered' || p.skipParam != null) delete p.pageParam;
+  return p;
+};
+
+/**
  * whether the run time has checks to make when a mark spreads: a reach entry with conditions (a row's index, a marked
  * row), or simple rows, whose list picks rows by an entry's checks
  */
@@ -246,6 +257,9 @@ export function wire(ir0, marks, dev) {
   for (const [w, i] of wn) wm[i] = w;
   return { ir, ps: { ...(flat ? {} : { r: table }), x: xs, ...(Object.keys(ys).length ? { y: ys } : {}) }, wm: same || flat ? null : wm };
 }
+
+/** a list of lists with a hole for each empty one, none after the last full one (`[,,[0,1]]`: rt.ts `roots` reads `need?.[i] ?? []`) */
+const holes = (ls) => `[${ls.slice(0, ls.findLastIndex((l) => l.length) + 1).map((l) => (l.length ? JSON.stringify(l) : '')).join(',')}]`;
 
 /** the page module `code` (parsed: `ast`) as a lean module; `lz`: its later module's key, or null for none */
 export function generate(code, ast, lz, paths) {
@@ -497,7 +511,7 @@ export function generatePage(p, lz, paths) {
     if (r.key) put('key', J(r.key));
     if (r.order) put('order', J(r.order));
     if (r.total) put('total', J(r.total));
-    if (r.paginate) { put('paginate', J(r.paginate)); M('rt-pager.js', 'pager'); }
+    if (r.paginate) { put('paginate', J(pagerCfg(r.paginate))); M('rt-pager.js', 'pager'); }
     if (versioned && !r.call && !r.each) M('rt-versions.js', 'versions');
     if (r.paginate?.cursor != null) put('cursor', F(r.paginate.cursor));
     if (r.data != null) put('data', r.data);
@@ -538,7 +552,7 @@ export function generatePage(p, lz, paths) {
     rootNodes.push(node({ ...nd, state: null }, nd.id, near(ir.roots, i, null), true));
     needs.push([...reach(nd.b, new Set())].filter((x) => !ir.templates[x].a && !ir.templates[x].tx));
   });
-  if (rootNodes.length) lines.push(`${R('roots')}($, [\n    ${rootNodes.join(',\n    ')},\n  ]${needs.some((n) => n.length) ? ', ' + J(needs) : ''});`);
+  if (rootNodes.length) lines.push(`${R('roots')}($, [\n    ${rootNodes.join(',\n    ')},\n  ]${needs.some((n) => n.length) ? ', ' + holes(needs) : ''});`);
   // (before the roots bind: their dialogs' bindings wait for it; `\u0003`, what the page hands it, filled in below)
   if (split) lines.splice(lines.length - (rootNodes.length ? 1 : 0), 0, `${R('lateMod')}(() => import(${J(lz.key)}).then((m) => m.late(\u0003)));`);
   // streams
@@ -748,6 +762,13 @@ export function generatePage(p, lz, paths) {
 
 
 /**
+ * a template node's child path in the first frame's tables: its indices as one string of digits where each is under 10
+ * (`"0102"`, not `[0,1,0,2]`: ff.ts `tp` reads a path by `for...of`, and a digit counts down as its number). The page
+ * script's tables keep the array: there the string did not shrink gzip
+ */
+const digits = (p) => (p.every((x) => x < 10) ? `"${p.join('')}"` : JSON.stringify(p));
+
+/**
  * The page's first-frame module (./ff.ts; docs/spec.md, "The first frame"): tables of what the page's first render
  * shows, drawn before its script runs, or `{ why }` where the page gets none. A page gets none where its script must
  * request data for its first render (a resource with a URL, not embedded, not a constant, not `lo`, not sent by the
@@ -914,7 +935,7 @@ export function ffModule(p, ffPath) {
       }
       const m = mask(nd);
       if (m) bs.push(`[e$h, ${m}]`);
-      if (bs.length) ns.push(`[${[J(nd.path), ...(anchor(nd) ? ['1'] : []), ...bs].join(', ')}]`);
+      if (bs.length) ns.push(`[${[digits(nd.path), ...(anchor(nd) ? ['1'] : []), ...bs].join(', ')}]`);
     }
     const syn = [...(t.w ? ['0'] : []), ...(t.a ? ['"<!--sn--><!--/sn-->"'] : t.tx ? ['" "'] : [])];
     const src = `[${[...syn, ...(t.nodes.some((nd) => nd.state != null) ? ['1'] : []), ...ns].join(', ')}]`;

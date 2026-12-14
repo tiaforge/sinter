@@ -14,13 +14,14 @@ export const pager = {
    */
   make(l) {
     const cfg = l.o.paginate, m = l.meta;
-    let move = { dir: cfg.mode === 'numbered' ? 'page' : 'first', page: 1, params: firstParams(cfg), from: null, to: null };
+    // (`pgfree` on: every pager of the page follows the URL, `model`, and none moves by itself: no `move`, nothing of it)
+    let move = globalThis.__snNo_pgfree ? null : { dir: cfg.mode === 'numbered' ? 'page' : 'first', page: 1, params: firstParams(cfg), from: null, to: null };
     let requested = 1, failed = false;
     const param = () => toPage(l.$.$url[cfg.model]);
     const at = (n) => ({ dir: 'page', page: n, params: pageParams(cfg, n), from: null, to: null });
     const write = (n, kind) => X.loc.set(cfg.model, n > 1 ? '' + n : null, kind);
     const pageOf = (target, from, pages) => {
-      if (target == 'last' && pages == null) { tell(30, [l.o.name], () => globalThis.__snNo_env || console.warn(`sinter: page(${l.o.name}, 'last') needs a known total`)); return null; }
+      if (target == 'last' && pages == null) { globalThis.__snNo_dev && globalThis.__snNo_env || tell(30, [l.o.name], () => globalThis.__snNo_env || console.warn(`sinter: page(${l.o.name}, 'last') needs a known total`)); return null; }
       return Math.max(1, Math.floor(typeof target == 'number' ? target : target == 'first' ? 1 : target == 'prev' ? from - 1 : target == 'next' ? from + 1 : pages));
     };
     const toUrl = (target) => {
@@ -37,7 +38,7 @@ export const pager = {
       /** after each load: whether it failed */
       settled(ok) { failed = !ok; },
       reset(why = 2) {
-        if (globalThis.__snNo_pgmodel || !cfg.model) {
+        if (globalThis.__snNo_pgmodel || (!globalThis.__snNo_pgfree && !cfg.model)) {
           move = cfg.mode === 'numbered' ? at(1) : { dir: 'first', page: 1, params: firstParams(cfg), from: null, to: null };
           return;
         }
@@ -48,10 +49,10 @@ export const pager = {
         move = at(fresh ? 1 : param());
       },
       follow(n) {
-        if (cfg.model && l.url() != null && n != requested) l.load(at(n));
+        if ((globalThis.__snNo_pgfree || cfg.model) && l.url() != null && n != requested) l.load(at(n));
       },
       current() {
-        if (!globalThis.__snNo_pgmodel && cfg.model) return at(param());
+        if (!globalThis.__snNo_pgmodel && (globalThis.__snNo_pgfree || cfg.model)) return at(param());
         if (!globalThis.__snNo_pgappend && cfg.mode === 'append' && move.dir !== 'first') {
           // a reload reloads everything loaded so far in one request
           return { dir: 'all', page: 1, params: base(cfg, 'first', Math.max(cfg.size, l.all().length)), from: null, to: null };
@@ -60,13 +61,13 @@ export const pager = {
       },
       /** the request URL of move `mv` */
       request(u, mv) {
-        if (cfg.model) requested = mv.page;
+        if (globalThis.__snNo_pgfree || cfg.model) requested = mv.page;
         return withParams(u, mv.params);
       },
       appends: (mv) => !globalThis.__snNo_pgappend && cfg.mode === 'append' && mv?.dir === 'next',
       go(target) {
         const why = typeof target == 'number'
-          ? cfg.mode != 'numbered' && !cfg.skipParam && 'keyset pagination cannot jump to a page number; add `jump: true` to paginate'
+          ? !globalThis.__snNo_pgkey && cfg.mode != 'numbered' && !cfg.skipParam && 'keyset pagination cannot jump to a page number; add `jump: true` to paginate'
           : !['first', 'prev', 'next', 'last'].includes(target) && 'not a direction';
         if (why) {
           const e = new SinterError(null, target, `page(${l.o.name}, ${JSON.stringify(target)}): ${why}`);
@@ -104,7 +105,7 @@ export const pager = {
       },
       /** sinter's `received`: the items' positions and whether there is more either way, into `meta` */
       received(items, total, mo, more) {
-        if (mo.dir !== 'all') move = mo;
+        if (!globalThis.__snNo_pgfree && mo.dir !== 'all') move = mo;
         const n = items.length, size = cfg.size, full = more ?? n >= size;
         const pages = total != null ? Math.max(1, Math.ceil(total / size)) : null;
         let from = null, to = null, hasPrev = false, hasNext = false;

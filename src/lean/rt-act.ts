@@ -134,7 +134,7 @@ function make(el, S, a, g0) {
     const up = [];
     for (let x = el.parentElement; x; x = x.parentElement) up.push(x);
     st.n++;
-    busy(1);
+    if (!globalThis.__snNo_env) busy(1);
     // server errors on the form: sinter's fields module where the page loads it, else the nearest state's `$error`
     const own = !globalThis.__snNo_acall && a.call ? null : a.form ? el : el.form;
     if (own && a.err && '$error' in S[a.err]) own[STATE] ??= [+a.err.slice(2), S[a.err]];
@@ -168,7 +168,7 @@ function make(el, S, a, g0) {
       as(u, () => unhandled(error, el.isConnected ? el : up.find((x) => x.isConnected) ?? null));
     } finally {
       st.r = null;
-      busy(-1);
+      if (!globalThis.__snNo_env) busy(-1);
       if (!--st.n) {
         for (const x of st.off ?? []) x.disabled = false;
         st.off = null;

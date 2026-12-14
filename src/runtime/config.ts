@@ -102,8 +102,17 @@ export class SinterError extends Error {
    * @param stale the page is out of date: code it loads lazily is gone from the server (a deploy
    *   replaced it), so only a reload helps (docs/lazy.md)
    */
-  constructor(readonly status: number | null, readonly body: unknown, message: string, readonly detail: string | null = null, readonly stale: boolean = false) {
+  // (declared, not class fields: a field would be emitted as a declaration besides the constructor's assignment)
+  declare readonly status: number | null;
+  declare readonly body: unknown;
+  declare readonly detail: string | null;
+  declare readonly stale: boolean;
+  constructor(status: number | null, body: unknown, message: string, detail: string | null = null, stale: boolean = false) {
     super(message);
+    this.status = status;
+    this.body = body;
+    this.detail = detail;
+    this.stale = stale;
     this.name = 'SinterError';
   }
 }

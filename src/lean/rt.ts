@@ -64,7 +64,8 @@ const AFTER = [];
 /** `d`: its dependency nodes (0 for none), `S` the scope its checks read (a row's index), `t` a state scope's top node */
 function node(fn, d, S, t) {
   // (`kids` and `ends` made when first needed: most effects own nothing)
-  const n = { id: ids++, fn, d: d || null, S, t, in: 0, kids: null, ends: null, dead: false, dl: globalThis.__snNo_dialog ? null : DL ?? owner?.dl };
+  // (only the fields the build reads: `S`, `t` a page with conditional reach's, `in` one with whole-item writes', `dl` one with dialogs')
+  const n = { id: ids++, fn, d: d || null, ...(!globalThis.__snNo_conds && { S, t }), ...(!globalThis.__snNo_ins && { in: 0 }), kids: null, ends: null, dead: false, ...(!globalThis.__snNo_dialog && { dl: DL ?? owner?.dl }) };
   if (owner) (owner.kids ??= []).push(n);
   if (n.d) for (const x of n.d) (SUBS[x] ??= new Set()).add(n);
   if (!globalThis.__snNo_conds && t != null) (TOPS[t] ??= new Set()).add(n);
@@ -638,7 +639,7 @@ function early(e) {
   e.stopImmediatePropagation();
   HELD.push([m, e.type, e.target, e, e.submitter]);
 }
-if (!globalThis.__snNo_early && typeof document != 'undefined' && document.readyState != 'complete') {
+if (!globalThis.__snNo_early && (globalThis.__snDom || typeof document != 'undefined') && document.readyState != 'complete') {
   // (`ownhold` off: a script before this one holds them, ./hold.ts, in a build whose runtime comes with the page's script)
   if (!globalThis.__snNo_ownhold) for (const t of ['click', 'submit']) document.addEventListener(t, early, true);
   // (what the first-frame script held, ff.ts, or that script: this list's now, which it goes on adding to)
@@ -933,11 +934,13 @@ const put = (o, item, v) => { o[item] = v; if (!globalThis.__snNo_pp && item[0] 
 
 // ---- state
 
+// (in a try: where nothing else reads local storage, a page without tokens, the one that can throw, without a wrapper of its own)
+const store = () => (globalThis.__snNo_tokens ? sys.local() : sys.storage());
 const load = (key) => {
-  try { const v = sys.storage().getItem('sn:' + key); return v == null ? undefined : JSON.parse(v); } catch { return undefined; }
+  try { const v = store().getItem('sn:' + key); return v == null ? undefined : JSON.parse(v); } catch { return undefined; }
 };
 const save = (key, v) => {
-  try { sys.storage().setItem('sn:' + key, JSON.stringify(v)); } catch { /* ignored */ }
+  try { store().setItem('sn:' + key, JSON.stringify(v)); } catch { /* ignored */ }
 };
 
 /** a state object; `key` keeps it in localStorage (its own fields only) */
@@ -1557,7 +1560,7 @@ const opened = (d) => {
   waiting.delete(d);
   for (const f of w) f();
 };
-if (!globalThis.__snNo_dialog && typeof document != 'undefined') document.addEventListener('toggle', (e) => e.target.localName == 'dialog' && isOpen(e.target) && (opened(e.target), release(e.target)), true);
+if (!globalThis.__snNo_dialog && (globalThis.__snDom || typeof document != 'undefined')) document.addEventListener('toggle', (e) => e.target.localName == 'dialog' && isOpen(e.target) && (opened(e.target), release(e.target)), true);
 
 /** the dialogs an event is closing, and the effects in them that wait */
 let DL = null;

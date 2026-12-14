@@ -14,6 +14,8 @@ export const now = () => (ON && ENV ? ENV.now() : Date.now());
 export const setTimeout = (fn, ms, kind) => (ON && ENV ? ENV.setTimeout(fn, ms, kind) : g.setTimeout(fn, ms));
 export const clearTimeout = (h) => (ON && ENV ? ENV.clearTimeout(h) : g.clearTimeout(h));
 export const storage = () => (ON && ENV ? ENV.storage() : tryGet(() => g.localStorage));
+/** local storage as `storage()`, but may throw (a refused storage): for callers that read it in a `try` of their own */
+export const local = () => (ON && ENV ? ENV.storage() : g.localStorage);
 export const session = () => (ON && ENV ? ENV.session() : tryGet(() => g.sessionStorage));
 export const href = () => (ON && ENV ? ENV.href() : g.location.href);
 export const navigate = (u) => (ON && ENV ? ENV.navigate(String(u)) : g.location.assign(u));
