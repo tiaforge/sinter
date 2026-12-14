@@ -109,8 +109,9 @@ export function effect(fn, d, S) {
   run(e);
   return e;
 }
-/** the updaters of the simple row being made */
+/** the updaters of the simple row being made (gathered in `RB`, then a row's array of its own: as long as they are) */
 let ROW = null;
+const RB = [];
 
 /** an owned scope for what `fn` creates */
 export function scope(fn, parent = owner) {
@@ -322,7 +323,8 @@ function tp(ts, id, S, one?) {
   const t = ts[id], w = !globalThis.__snNo_svg && t[0] === 0, h = !globalThis.__snNo_syn && typeof t[+w] == 'string', k = w + h + (t[w + h] === 1), els = [];
   const c = T(id, h && t[+w]);
   // (a row of one node: that node, without a fragment)
-  let f = one && !w && c.firstChild === c.lastChild && c.firstChild.nodeType == 1 && c.firstChild.localName != 'template' ? { firstChild: c.firstChild.cloneNode(true) } : c.cloneNode(true);
+  // (its shape looked at once per template: the content's `$1`)
+  let f = one && !w && (c.$1 ??= c.firstChild === c.lastChild && c.firstChild.nodeType == 1 && c.firstChild.localName != 'template') ? { firstChild: c.firstChild.cloneNode(true) } : c.cloneNode(true);
   if (w) { const g = document.createDocumentFragment(); g.append(...f.firstChild.childNodes); f = g; }
   if (k) S = sub(S, {});
   // every node found before anything renders into the clone (a branch would move the paths after it)
@@ -483,7 +485,8 @@ export const fattr = (el, S, d, name, f) => attr(el, S, d, name, (S) => {
   if (name in el) el[name] = name == 'value' ? (v == null || v === false || v === true ? '' : v) : v != null && v !== false;
   return v;
 });
-export const cls = (el, S, d, c, f) => effect(() => { const on = !!f(S); if (el.classList.contains(c) != on) el.classList.toggle(c, on); }, d, S);
+// (no class attribute: no class to look for, and no DOMTokenList made for a row's element that only gets one later)
+export const cls = (el, S, d, c, f) => effect(() => { const on = !!f(S); if ((!!el.getAttribute('class') && el.classList.contains(c)) != on) el.classList.toggle(c, on); }, d, S);
 /** `data-sn-class` whose class name is a value too (`[name, on]`): the last name goes when it changes */
 export const clsx = (el, S, d, f) => { let was; effect(() => { const v = f(S); if (was?.[0] && was[0] != v?.[0]) el.classList.remove(was[0]); if (v?.[0]) el.classList.toggle(v[0], !!v[1]); was = v; }, d, S); };
 export const show = (el, S, d, f) => effect(() => { const h = !f(S); if (el.hidden != h) el.hidden = h; }, d, S);
@@ -604,8 +607,9 @@ const types = new Set();
 /** `f(e)`: 0 it did not handle it (a key filter that did not match, a model), 1 it did, 3 it did and keeps a key; an
  * element's handlers are its `$h`: type, function and its argument (`f(e, el, a)`) in turn */
 export const hand = (el, type, f, first, a?) => {
-  const l = (el.$h ??= []);
-  first ? l.unshift(type, f, a) : l.push(type, f, a);
+  // (the first: an array of its own three, not a grown one)
+  const l = el.$h;
+  l ? (first ? l.unshift(type, f, a) : l.push(type, f, a)) : (el.$h = [type, f, a]);
   if (!types.has(type)) { types.add(type); document.addEventListener(type, dispatch, true); }
   // (an interaction held for an element: replayed once the binding it is part of is done)
   if (!globalThis.__snNo_early && HELD.length && !replaying) { replaying = true; queueMicrotask(replay); }
@@ -815,13 +819,13 @@ export function list(at, S, d, items, x, k, item, index, ii, fl = 0, sd) {
         if (!globalThis.__snNo_swap && got) {
           // (in place: no fragment to insert)
           const [n, g] = got[i];
-          if (simple) { ROW = r.fx = []; try { bindFit(ts, x, o, g); } finally { ROW = null; } }
+          if (simple) { ROW = RB; try { bindFit(ts, x, o, g); } finally { ROW = null; r.fx = RB.splice(0); } }
           else { r.s = scope(() => bindFit(ts, x, o, g), parent); r.s.b = 1; }
           r.first = n; r.last = g.last;
         } else if (simple) {
           // (no scope, no effects: its updaters, which this list runs when what they depend on reaches the row)
-          ROW = r.fx = [];
-          try { const f = tp(ts, x, o, 1); r.f = f; f.nodeType == 11 ? ((r.first = f.firstChild), (r.last = f.lastChild)) : (r.first = r.last = f); } finally { ROW = null; }
+          ROW = RB;
+          try { const f = tp(ts, x, o, 1); r.f = f; f.nodeType == 11 ? ((r.first = f.firstChild), (r.last = f.lastChild)) : (r.first = r.last = f); } finally { ROW = null; r.fx = RB.splice(0); }
         } else {
           r.s = scope(() => { const f = tp(ts, x, o, 1); r.f = f; f.nodeType == 11 ? ((r.first = f.firstChild), (r.last = f.lastChild)) : (r.first = r.last = f); }, parent);
           r.s.b = 1;

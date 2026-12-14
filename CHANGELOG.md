@@ -142,6 +142,8 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 - The second minifier tries a third candidate, swc with four passes and no comma sequences followed by the bundler's
   minifier once more, and keeps the smallest of the three by gzip: RealWorld's scripts together went from 95,504 to
   95,241 bytes and its shared runtime from 15,710 to 15,645, for about 0.1 s more per build.
+- A list with simple rows makes each row with fewer and smaller objects: on the js-framework-benchmark page, 1,000
+  rows take 2.63 MB of JavaScript heap instead of 2.83, and creating 10,000 rows 35.6 ms of script instead of 39.3.
 - sinter-axum can gzip the pages itself: `.gzip(true)` compresses each page's HTML between its placeholders once, at
   `build()`, and only the data per request, still streamed head first. On the RealWorld example it served 1.6x
   (home) to 2.2x (article) the pages per second of compressing whole pages with `CompressionLayer`, for responses
