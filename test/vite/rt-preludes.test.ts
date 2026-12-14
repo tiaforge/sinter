@@ -1,18 +1,18 @@
 // @vitest-environment node
 // What vite.ts puts before the scripts' code, once per build where it can. The lazy scripts' loader (`__snLd`, LOADER):
 // with a shared runtime it is in the runtime alone, also where the runtime loads no lazy script itself and only the
-// pages' scripts do; the pages' scripts read its global. Without a shared runtime (`shared: false`) each page's script
-// holds it. In Chromium, under Trusted Types, from a page in a folder, with each head mode and a relative `base`: the
-// lazy package loads, with no error. The opt-in to transitions between the build's pages (VT): in the shared runtime,
-// else in each page's script; a navigation from one page to the next is a view transition, with one such sheet.
+// pages' scripts do; the pages' scripts read its global. (A build without a shared runtime, one page, has no lazy
+// script: `ONE` in vite.ts; the `shared: false` option, whose pages' scripts held the loader, was removed.) In
+// Chromium, under Trusted Types, from a page in a folder, with each head mode and a relative `base`: the lazy package
+// loads, with no error. The opt-in to transitions between the build's pages (VT): in the shared runtime, else in each
+// page's script; a navigation from one page to the next is a view transition, with one such sheet.
 import { createServer as http, type Server } from 'node:http';
-import { existsSync, mkdirSync, statSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, statSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve } from 'node:path';
 import { build } from 'vite';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import sinter from '../../src/vite.js';
-import lean from '../../src/lean/vite.js';
 import { chromium } from '../browser.js';
 
 const src = resolve(__dirname, '../../src');
@@ -28,7 +28,6 @@ const page = (title: string) => `<!doctype html><html><head><meta charset="utf-8
 const BUILDS = {
   block: {},
   async: { head: 'async' },
-  unshared: { shared: false },
   relative: { base: './' },
 } as Record<string, Record<string, unknown>>;
 const outOf = (k: string) => join(root, 'dist-' + k);
@@ -41,15 +40,11 @@ beforeAll(async () => {
   put('plain.html', `<!doctype html><html><head><meta charset="utf-8"><title>plain</title></head><body><p data-sn-state="{ s: 'plain' }" data-sn-text="s"></p></body></html>`);
   const input = { index: join(root, 'index.html'), post: join(root, 'blog/post.html'), plain: join(root, 'plain.html') };
   for (const [k, o] of Object.entries(BUILDS)) {
-    const { base, shared, ...opts } = o;
-    // (`shared`: the lean back end's own option, its plugins in place of the ones sinter() adds, as nav-script.test.ts)
-    const sn = sinter({ lazy: ['fakepkg'], typecheck: false, ...opts } as never) as unknown as { name?: string }[];
-    const plugins = shared === undefined ? [sn] : [sn.flat().filter((p) => !/^sinter-(direct|lean)/.test(p?.name ?? '')), lean({ shared } as never)];
-    await build({ root, base: (base as string) ?? '/', logLevel: 'silent', plugins: plugins as never, resolve: { alias }, build: { outDir: outOf(k), emptyOutDir: true, rollupOptions: { input } } });
+    const { base, ...opts } = o;
+    await build({ root, base: (base as string) ?? '/', logLevel: 'silent', plugins: [sinter({ lazy: ['fakepkg'], typecheck: false, ...opts } as never)], resolve: { alias }, build: { outDir: outOf(k), emptyOutDir: true, rollupOptions: { input } } });
   }
 }, 180_000);
 
-const assets = (k: string) => readdirSync(join(outOf(k), 'assets')).filter((f) => f.endsWith('.js'));
 const read = (k: string, f: string) => readFileSync(join(outOf(k), 'assets', f), 'utf8');
 const html = (k: string, f: string) => readFileSync(join(outOf(k), f), 'utf8');
 const tagOf = (h: string, attr: string) => new RegExp(`<script src="[^"]*?([^"/]+)"[^>]*\\s${attr}>`).exec(h)?.[1];
@@ -69,15 +64,6 @@ test('with a shared runtime: the loader is in the runtime alone (which loads no 
       expect(h.indexOf('data-sn-rt')).toBeLessThan(h.indexOf('data-sn-page'));
     }
   }
-});
-
-test('without a shared runtime: each page\'s script that loads a lazy script holds the loader', () => {
-  for (const f of PAGES) {
-    const h = html('unshared', f), pg = tagOf(h, 'data-sn-page')!;
-    expect(tagOf(h, 'data-sn-rt')).toBeUndefined();
-    expect(read('unshared', pg)).toContain('__snLdB');
-  }
-  expect(assets('unshared').filter((f) => read('unshared', f).includes('__snLdB')).length).toBe(PAGES.length);
 });
 
 const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
