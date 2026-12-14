@@ -45,11 +45,14 @@ for (const swap of [false, true]) {
     const scripts = (f: string) => [...readFileSync(join(out, f), 'utf8').matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]!);
     const shared = scripts('index.html').filter((s) => scripts('list/index.html').includes(s));
     expect(shared.some((s) => /sn-rt-c-/.test(s))).toBe(true);
-    // the list page's table has the nodes' parents (the compiler's), the other page's has none (wired)
+    // the list page's table has the nodes' parents (the compiler's), the other page's has none (wired); with the switch
+    // `SN_WIRE=0` no page is wired: both have the compiler's table, and the behaviour below must be the same
     const own = (f: string) => readFileSync(join(out, scripts(f).find((s) => !shared.includes(s))!), 'utf8');
+    const wires = process.env.SN_WIRE !== '0';
     expect(own('list/index.html')).toMatch(/\bp:\[-1,/);
-    expect(own('index.html')).not.toMatch(/\bp:\[-1,/);
-    expect(own('index.html')).toMatch(/\by:\{\$s0:/);
+    if (wires) expect(own('index.html')).not.toMatch(/\bp:\[-1,/);
+    else expect(own('index.html')).toMatch(/\bp:\[-1,/);
+    if (wires) expect(own('index.html')).toMatch(/\by:\{\$s0:/);
     let server: PreviewServer | null = null;
     const browser = await chromium!.launch();
     try {
