@@ -697,7 +697,8 @@ function replay(all) {
   }
 }
 function early(e) {
-  const m = heldFor(e);
+  // (`eclick` off: no element of the page's markup has a click handler, so no click is held, ./share.ts `heldFor`)
+  const m = globalThis.__snNo_eclick ? e.target.closest?.('[data-sn-submit]') : heldFor(e);
   if (!m || boundTo(m, e.type)) return;
   e.preventDefault();
   e.stopImmediatePropagation();
@@ -705,10 +706,10 @@ function early(e) {
 }
 if (!globalThis.__snNo_early && (globalThis.__snDom || typeof document != 'undefined') && document.readyState != 'complete') {
   // (`ownhold` off: a script before this one holds them, ./hold.ts, in a build whose runtime comes with the page's script)
-  if (!globalThis.__snNo_ownhold) for (const t of ['click', 'submit']) document.addEventListener(t, early, true);
+  if (!globalThis.__snNo_ownhold) for (const t of globalThis.__snNo_eclick ? ['submit'] : ['click', 'submit']) document.addEventListener(t, early, true);
   // (what the first-frame script held, ff.ts, or that script: this list's now, which it goes on adding to)
   if (!globalThis.__snNo_ff || globalThis.__snNo_ownhold) { const sn = handed(); if (Array.isArray(sn.held)) { HELD.push(...sn.held); sn.held = HELD; } }
-  addEventListener('load', () => { if (!globalThis.__snNo_ownhold) for (const t of ['click', 'submit']) document.removeEventListener(t, early, true); replay(1); }, { once: true });
+  addEventListener('load', () => { if (!globalThis.__snNo_ownhold) for (const t of globalThis.__snNo_eclick ? ['submit'] : ['click', 'submit']) document.removeEventListener(t, early, true); replay(1); }, { once: true });
 }
 function dispatch(e) {
   if (!globalThis.__snNo_nav && NAVR && e.type == 'click') return;

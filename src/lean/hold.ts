@@ -11,14 +11,16 @@
 // if that is a `data-sn-click` (test/lean-hold.test.ts holds the two to the same answers). It imports
 // nothing: this is all of the script.
 const sn = (globalThis[Symbol.for('sinter')] ??= {}), H = (sn.held = []);
+// (`eclick` off, the build's define: no element of the page's markup has a click handler, so only a submit is held)
+const T = globalThis.__snNo_eclick ? ['submit'] : ['click', 'submit'];
 const hold = (e) => {
-  const sub = e.type == 'submit', m = e.target.closest?.(sub ? '[data-sn-submit]' : '[data-sn-click],a[href],input,select,textarea,label,[commandfor]');
+  const sub = globalThis.__snNo_eclick || e.type == 'submit', m = e.target.closest?.(sub ? '[data-sn-submit]' : '[data-sn-click],a[href],input,select,textarea,label,[commandfor]');
   if (!m || !(sub || m.hasAttribute('data-sn-click')) || m.$h?.includes(e.type)) return;
   e.preventDefault();
   e.stopImmediatePropagation();
   sn.held.push([m, e.type, e.target, e, e.submitter]);
 };
-const listen = (f) => { for (const t of ['click', 'submit']) document[f](t, hold, true); };
+const listen = (f) => { for (const t of T) document[f](t, hold, true); };
 listen('addEventListener');
 addEventListener('load', () => {
   listen('removeEventListener');

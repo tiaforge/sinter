@@ -133,7 +133,7 @@ const VALUE = new Set(['text', 'attr', 'class', 'show', 'prop', 'style']);
 export const FLAG_NAMES = ['syn', 'tslot', 'pp', 'refresh', 'when', 'call', 'select', 'then', 'list', 'order', 'pager', 'emb', 'so', 'each', 'ver', 'typing', 'share',
   'keys', 'debounce', 'layers', 'dialog', 'body', 'cache', 'total', 'fields', 'url', 'now', 'd', 'loc', 'locale', 'svg', 'pgmodel', 'pgfree', 'pgkey', 'pgappend',
   'uw', 'ul', 'swap', 'dev', 'nav', 'ff', 'early', 'twin', 'acall', 'confirm', 'aretry', 'ablock', 'alatest', 'wtpatch', 'wtpost', 'wtdel', 'wtrs', 'wtnest',
-  'mcheck', 'mselect', 'mnum', 'mp', 'f', 'si', 'ownhold', 'kfn', 'kfl', 'kid', 'tmark', 'vt', 'sse', 'fed', 'fx', 'lo', 'acache', 'rows', 'lz', 'er', 'kmod', 'klet', 'conds', 'ins', 'wired', 'cm', 'env', 'tokens', 'apis', 'retry', 'again', 'rg', 'rgh', 'rgp', 'rso'];
+  'mcheck', 'mselect', 'mnum', 'mp', 'f', 'si', 'ownhold', 'kfn', 'kfl', 'kid', 'tmark', 'vt', 'sse', 'fed', 'fx', 'lo', 'acache', 'rows', 'lz', 'er', 'kmod', 'klet', 'conds', 'ins', 'wired', 'cm', 'env', 'tokens', 'apis', 'retry', 'again', 'rg', 'rgh', 'rgp', 'rso', 'eclick'];
 const FORMATTERS = new Set(['date', 'number', 'relative', 'bytes']);
 const RUNTIME_OK = new Set(['mount', 'parsed', 'rendered', '$hq', '$hv', '$k', '$origins', '$apis', '$tokens', '$lang', '$dates', ...FORMATTERS]);
 
@@ -852,6 +852,8 @@ export function generatePage(p, lz, paths) {
     ff: false,
     // (a click or submit handler in the page's markup: what holds one that comes before the page's script, rt.ts `early`)
     early: ir.roots.some((nd) => nd.b.some((b) => b.k == 'on' && (b.n == 'click' || b.n == 'submit'))),
+    // (of those, a click handler (`data-sn-click`, compiler/walk.ts): without one only a submit is held)
+    eclick: ir.roots.some((nd) => nd.b.some((b) => b.k == 'on' && b.n == 'click')),
     // (an action's state handed to the same id's control that a branch swap puts in its place: pages with actions)
     twin: (ir.actions?.length ?? 0) > 0,
     acall: use.has('acall'), confirm: use.has('confirm'), aretry: use.has('aretry'), ablock: use.has('ablock'), alatest: use.has('alatest'),

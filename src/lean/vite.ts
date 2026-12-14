@@ -288,7 +288,7 @@ export default function lean(options = {}) {
         // loaded when the page asks (`import()` becomes a script element: `__snLd`), not in the page's script. It
         // reads what it imports of the page's chunk from the page's global (`__snp…`), the runtime from `__snrt`
         const keep = new Set();
-        let holdTag = '';
+        const holdTag: string[] = [];
         // (what each page's script is written by, once the shared runtime is: whether a page loads a lazy script decides
         // whether the runtime holds the loader)
         const jobs = [];
@@ -317,13 +317,15 @@ export default function lean(options = {}) {
           const holds = !shared && !ff && (theirs || options.head == 'async') && !(ofPage(FLAGS, f) ?? []).includes('early');
           if (holds) {
             define['globalThis.__snNo_ownhold'] = 'true';
-            if (!holdTag) {
-              const hb = await rolldown({ input: HOLD, logLevel: 'silent' });
+            // (one script for each answer to `eclick`, a page's: whether a click in its markup is held)
+            const ec = (ofPage(FLAGS, f) ?? []).includes('eclick');
+            if (!holdTag[+ec]) {
+              const hb = await rolldown({ input: HOLD, logLevel: 'silent', transform: { define: { 'globalThis.__snNo_eclick': String(ec) } } });
               const { output: ho } = await hb.generate({ format: 'iife', generatedCode: { symbols: false }, codeSplitting: false, minify: !process.env.LEAN_NOMIN });
               await hb.close();
               const hc = await squeeze(ho[0].code);
-              holdTag = 'sn-hold-c-' + crypto.createHash('sha256').update(hc).digest('base64url').slice(0, 8) + '.js';
-              fs.writeFileSync(path.join(dir, 'assets', holdTag), hc);
+              holdTag[+ec] = 'sn-hold-c-' + crypto.createHash('sha256').update(hc).digest('base64url').slice(0, 8) + '.js';
+              fs.writeFileSync(path.join(dir, 'assets', holdTag[+ec]), hc);
             }
           }
           flags(define);
@@ -374,7 +376,7 @@ export default function lean(options = {}) {
           // 100-400 ms until the page's text is shown)
           // (a first-frame page: both `defer`, the first frame drawn before them)
           const late = ff ? FF_LATE : '';
-          const tag = data + (sharedTag && `<script src="${to + sharedTag}"${late} data-sn-rt></script>`) + (holds ? `<script src="${to + holdTag}" data-sn-hold></script>` : '') + `<script src="${to + name}"${ff ? late : theirs ? ' defer' : options.head == 'async' ? ' async fetchpriority="high"' : ''} data-sn-page></script>`;
+          const tag = data + (sharedTag && `<script src="${to + sharedTag}"${late} data-sn-rt></script>`) + (holds ? `<script src="${to + holdTag[+(ofPage(FLAGS, f) ?? []).includes('eclick')]}" data-sn-hold></script>` : '') + `<script src="${to + name}"${ff ? late : theirs ? ' defer' : options.head == 'async' ? ' async fetchpriority="high"' : ''} data-sn-page></script>`;
           html = html.replace(m[0], '').replace(/<link rel="modulepreload"[^>]*>\s*/g, '')
           // before the stylesheets: its requests start at once, and a stylesheet before it would hold it
           // (not one in a `<noscript>`: the fonts' stylesheet for a visitor without scripts)
@@ -576,7 +578,7 @@ async function firstFrames({ bundle, chunks, dir, rolldown, crypto, ffOf, pageOf
     const at = (p) => path.relative(path.join(dir, 'assets'), p).split(path.sep).join('/');
     out.set(f, { files: [null, ...(dict ? [at(dict)] : []), name], dict });
     for (const n of mine) reads.add(n);
-    FLAGS.set(pf, (FLAGS.get(pf) ?? []).filter((k) => k != 'ff' && k != 'early'));
+    FLAGS.set(pf, (FLAGS.get(pf) ?? []).filter((k) => k != 'ff' && k != 'early' && k != 'eclick'));
     if (process.env.LEAN_DEBUG) console.log('first frame', f, name, tables, 'B gzip, of', rtSize + page, dict ? 'with ' + at(dict) : '');
   }
   // the shared first-frame script, once the tables are made

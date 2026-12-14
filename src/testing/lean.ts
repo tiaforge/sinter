@@ -118,7 +118,7 @@ export function mountLean(o: { parts: CompiledParts; names: string[]; values: un
   FLAGS.clear();
   // (LEAN_KEEP=a,b: those stay on, to find a flag a page needs)
   const keep = (process.env.LEAN_KEEP ?? '').split(',');
-  if (process.env.LEAN_FLAGS !== '0') for (const k of out.no as string[]) { if (keep.includes(k) || (ffCode && (k == 'ff' || k == 'early'))) continue; FLAGS.add(k); (globalThis as any)['__snNo_' + k] = true; }
+  if (process.env.LEAN_FLAGS !== '0') for (const k of out.no as string[]) { if (keep.includes(k) || (ffCode && (k == 'ff' || k == 'early' || k == 'eclick'))) continue; FLAGS.add(k); (globalThis as any)['__snNo_' + k] = true; }
   // a module imported for its hooks: they are there again, for this page
   if ((out.code as string).includes('"sn:rt-nested.js"')) Object.assign((rt as any).X, HOOKS);
   // the module's imports, as bindings of what MODULES holds; a name render() puts in scope itself (`$k`, helpers) is its

@@ -40,6 +40,15 @@ const page = `<!doctype html><html><head><meta charset="utf-8"><title>t</title><
 </div></body></html>`;
 const quiet = `<!doctype html><html><head><meta charset="utf-8"><title>q</title></head><body>
 <div data-sn-state="{ name: '', who: 'me' }"><sn-resource name="tasks" src="/api/tasks?of={who}" type="any"></sn-resource><p id="tasks" data-sn-text="'tasks ' + (tasks ? tasks.length : '-')"></p><input id="name" data-sn-model="name"><p id="echo" data-sn-text="'name ' + name"></p></div></body></html>`;
+// a submit handler and no click handler in the markup (a click handler in a row only, as the weather example has):
+// the page's flag `eclick` is off, and only a submit is held
+const submits = `<!doctype html><html><head><meta charset="utf-8"><title>s</title></head><body>
+<div data-sn-state="{ subs: 0, rows: [1], who: 'me' }"><sn-resource name="tasks" src="/api/tasks?of={who}" type="any"></sn-resource><p id="tasks" data-sn-text="'tasks ' + (tasks ? tasks.length : '-')"></p>
+<p id="subs" data-sn-text="'subs ' + subs"></p>
+<form id="f" data-sn-on-submit="$event.preventDefault(); subs++"><button id="go">Go</button></form>
+<ul><template data-sn-for="r in rows"><li><button class="row" data-sn-on-click="subs = subs + 10">row</button></li></template></ul>
+<a id="away" href="/other/">away</a>
+</div></body></html>`;
 const other = `<!doctype html><html><head><meta charset="utf-8"><title>o</title></head><body><h1 id="other">other</h1></body></html>`;
 
 const make = async (dir: string, html: string, head: 'async' | 'block') => {
@@ -73,6 +82,64 @@ test('the scripts of a one-page build: a hold script only with `head: \'async\'`
   expect(q.html).not.toContain('data-sn-hold');
   expect(readFileSync(join(q.out, 'assets', q.js[0]!), 'utf8')).not.toContain('[data-sn-click],a[href]');
 });
+
+test('no click handler in the markup (`eclick` off): the hold script and a blocking page\'s own hold hold a submit only', async () => {
+  const a = await make('s', submits, 'async');
+  const hold = readFileSync(join(a.out, 'assets', a.js.find((f) => f.startsWith('sn-hold-c-'))!), 'utf8');
+  expect(hold).toContain('[data-sn-submit]');
+  expect(hold).not.toContain('data-sn-click');
+  expect(hold).not.toMatch(/[`'"]click[`'"]/);
+  const b = await make('sb', submits, 'block');
+  const own = readFileSync(join(b.out, 'assets', b.js[0]!), 'utf8');
+  expect(own).toContain('[data-sn-submit]');
+  expect(own).not.toContain('data-sn-click');
+  // (a page with a click handler in its markup keeps both: the first test)
+});
+
+test.skipIf(!chromium)('in Chromium, `eclick` off: a submit before the page\'s script is held and replayed once; a link is native', async () => {
+  const { out, html } = await make('s2', submits, 'async');
+  const script = /<script src="\/assets\/(index-c-[\w-]+\.js)"[^>]*data-sn-page>/.exec(html)![1]!;
+  let server: PreviewServer | null = null;
+  const browser = await chromium!.launch();
+  try {
+    server = await preview({ root: join(root, 's2'), logLevel: 'silent', plugins: [api], build: { outDir: out }, preview: { port: 0 } });
+    const url = server.resolvedUrls!.local[0]!;
+    const text = (tab: any, sel: string, want: string) => tab.waitForFunction(([s, w]: string[]) => document.querySelector(s!)?.textContent === w, [sel, want], { timeout: 3000 });
+    for (const how of ['submit', 'link'] as const) {
+      const tab = await browser.newPage();
+      const errors: string[] = [], navs: string[] = [];
+      tab.on('pageerror', (e) => errors.push(e.message));
+      tab.on('framenavigated', (f) => f === tab.mainFrame() && navs.push(f.url()));
+      let release = () => {};
+      const held = new Promise<void>((r) => (release = r));
+      await tab.route(`**/assets/${script}`, async (r) => { await held; await r.continue(); });
+      await tab.goto(url, { waitUntil: 'commit' });
+      await tab.waitForSelector('#away');
+      if (how == 'link') {
+        await Promise.all([tab.waitForURL(url + 'other/', { timeout: 3000 }), tab.click('#away')]);
+        release();
+      } else {
+        await tab.click('#go');
+        await tab.waitForTimeout(150);
+        expect(navs).toEqual([url]);
+        release();
+        await text(tab, '#subs', 'subs 1');
+        await tab.waitForLoadState('load');
+        await text(tab, '#tasks', 'tasks 1');
+        // the row's click handler, after the page's script: runs once
+        await tab.click('.row');
+        await text(tab, '#subs', 'subs 11');
+        await tab.waitForTimeout(150);
+        expect([await tab.textContent('#subs'), navs]).toEqual(['subs 11', [url]]);
+      }
+      expect(errors).toEqual([]);
+      await tab.close();
+    }
+  } finally {
+    await browser.close();
+    if (server) await new Promise<void>((r) => server!.httpServer.close(() => r()));
+  }
+}, 90_000);
 
 test.skipIf(!chromium)('in Chromium: held before the page\'s script and replayed once; native where there is no handler, and when the script never comes', async () => {
   const { out, html } = await make('c', page, 'async');
