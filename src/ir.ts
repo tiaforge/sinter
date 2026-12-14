@@ -228,6 +228,8 @@ export interface TemplateDef {
   w?: 1;
   /** its content is one element and nothing else (a `<tr>`, an `<li>`): a row clones just that, not a fragment */
   o?: 1;
+  /** its content is one element with white space around it (not `o`): generated rows (lean generate.ts) take such */
+  os?: 1;
   /**
    * a wrapper: its content is one `if` or choice anchor and nothing else (no state, dialog or `$el`). A fresh row or branch
    * of it has no nodes of its own: no clone and no anchor comments; the anchor's branch stands in its place, and an
@@ -587,7 +589,8 @@ export function compactIR(full: IR, o: { names?: boolean } = {}): IR {
     actions: ir.actions.map((a) => (a.u != null ? noUrl(a) : a) as ActionDef),
     roots: ir.roots.map(compactNode),
     // a template's absent `index`, `key` and `keyFields` are null; its `id` is its index, which the runtime reads instead
-    templates: ir.templates.map((t) => ({ ...NULLS(noId(t)), nodes: t.nodes.map(compactNode), ...(simple(t) ? { sm: 1 } : {}), ...(reads.has(t) ? { ri: 1 } : {}) }) as TemplateDef),
+    // (`os`, one element between white space: only a simple template's, which generated rows read)
+    templates: ir.templates.map((t) => { const { os, ...u } = noId(t); return { ...NULLS(u), nodes: t.nodes.map(compactNode), ...(simple(t) ? { sm: 1, ...(os ? { os } : {}) } : {}), ...(reads.has(t) ? { ri: 1 } : {}) } as TemplateDef; }),
     ps,
     ...(ev.length ? { ev } : {}),
     // the helpers' markup names are for dev warnings only

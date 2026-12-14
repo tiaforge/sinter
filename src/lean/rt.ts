@@ -104,7 +104,7 @@ export function dispose(n) {
 /** runs `fn` now and again whenever a path of `d` it depends on is marked (its checks read `S`) */
 export function effect(fn, d, S) {
   // a simple row's binding: one of its row's updaters, which its list runs (no effect of its own)
-  if (!globalThis.__snNo_rows && ROW) { ROW.push(fn); fn(); return; }
+  if (!globalThis.__snNo_rows && !globalThis.__snNo_rso && ROW) { ROW.push(fn); fn(); return; }
   const e = node(fn, d, S);
   run(e);
   return e;
@@ -445,18 +445,34 @@ export const text = (el, S, d, f, after) => {
   }
   // a value the server already rendered is not written again (no mutation, no style or layout work)
   // (as sinter's: `false` reads as such, null and undefined as nothing)
+  // (`rg`: the write is `tw`, which generated rows use too; without, as it was, one copy either way)
   return effect(() => {
-    const v = '' + (f(S) ?? '');
+    const v = globalThis.__snNo_rg ? '' + (f(S) ?? '') : f(S);
     // a text node something else replaced (a translation extension): the text after the mark now
     if (!globalThis.__snNo_tmark && m && el.parentNode !== m.parentNode) { const n = m.nextSibling; n?.nodeType == 3 ? (el = n) : m.after((el = new Text())); }
-    if (el.nodeType == 3) { if (el.data !== v) el.data = v; } else if (el.textContent !== v) el.textContent = v;
+    if (!globalThis.__snNo_rg) tw(el, v);
+    else if (el.nodeType == 3) { if (el.data !== v) el.data = v; } else if (el.textContent !== v) el.textContent = v;
   }, d, S);
 };
-export const attr = (el, S, d, name, f) => effect(() => {
+/** a text's write (a generated row's too): its node's text, or an element's */
+export const tw = (el, v) => {
+  v = '' + (v ?? '');
+  if (el.nodeType == 3) { if (el.data !== v) el.data = v; } else if (el.textContent !== v) el.textContent = v;
+};
+// TWO COPIES, ON PURPOSE: where a page generates rows (`rg`), the binders below write through the writers its rows call
+// (`tw`, `aw`, `xw`, `fw`, `cw`, `xc`, `sw`, `pw`, `ssw`); elsewhere each keeps its own body as it was, which is the same
+// logic: a fix to one copy goes to the other (the single-copy form costs weather +33 B gzip and RealWorld's runtime
+// +24 B where nothing is generated: rows-prod report, "owner decides")
+export const attr = (el, S, d, name, f) => effect(globalThis.__snNo_rg ? () => {
   const v = f(S);
   if (v == null || v === false) el.removeAttribute(name);
   else { const s = v === true ? '' : String(v); if (el.getAttribute(name) !== s) el.setAttribute(name, s); }
-}, d, S);
+} : () => aw(el, name, f(S)), d, S);
+/** an attribute's write (a generated row's too) */
+export const aw = (el, name, v) => {
+  if (v == null || v === false) el.removeAttribute(name);
+  else { const s = v === true ? '' : String(v); if (el.getAttribute(name) !== s) el.setAttribute(name, s); }
+};
 /**
  * a URL attribute (href, src, ...) whose value the build cannot judge (`attrx`): an allowed scheme only (sinter's
  * check: never javascript:, vbscript: or data:)
@@ -466,35 +482,56 @@ let schemes;
 export const attrAllowed = (el, name, v) => !/^(href|src|action|formaction|poster|cite|data|ping|xlink:href)$|srcset$/.test((name = name.toLowerCase())) || urlsOk(el, name, v);
 /** a URL attribute's value (a srcset's each candidate) allowed (./share.ts: sinter's urlAllowed), with the schemes the config adds */
 const urlsOk = (el, name, v) => urlsIn(el, name, v, (schemes ??= new Set([...SCHEMES, ...(config.urlSchemes ?? []).map((s) => s.toLowerCase().replace(/:$/, ''))])));
-export const attrx = (el, S, d, name, f) => effect(() => {
+export const attrx = (el, S, d, name, f) => effect(globalThis.__snNo_rg ? () => {
   let v = f(S);
   if (v == null || v === false) return el.removeAttribute(name);
   v = v === true ? '' : String(v);
   if (!urlsOk(el, name.toLowerCase(), v)) return el.removeAttribute(name);
   if (el.getAttribute(name) !== v) el.setAttribute(name, v);
-}, d, S);
+} : () => xw(el, name, f(S)), d, S);
+/** a URL attribute's write, its value checked (a generated row's too) */
+export const xw = (el, name, v) => {
+  if (v == null || v === false) return el.removeAttribute(name);
+  v = v === true ? '' : String(v);
+  if (!urlsOk(el, name.toLowerCase(), v)) return el.removeAttribute(name);
+  if (el.getAttribute(name) !== v) el.setAttribute(name, v);
+};
 /**
  * a URL attribute whose value the build proved relative (it starts with `/`, `#`, `?` or `.`, so it has no scheme of
  * its own): it takes the document's base's, allowed where that is http(s); under another base (`<base href="ftp:…">`)
  * it is refused, as sinter's check refuses it (a scheme a page allows besides those does not reach such a value)
  */
-export const rattr = (el, S, d, name, f) => attr(el, S, d, name, /^https?:/i.test(document.baseURI) ? f : () => null);
+export const rattr = (el, S, d, name, f) => attr(el, S, d, name, (globalThis.__snNo_rg ? /^https?:/i.test(document.baseURI) : rok()) ? f : () => null);
+/** the document's base is http(s): a relative URL attribute is allowed (`rattr`, a generated row's too) */
+export const rok = () => /^https?:/i.test(document.baseURI);
 /** a form control's checked, selected, indeterminate or value: its state too (the attribute is only its default once the user has changed it) */
-export const fattr = (el, S, d, name, f) => attr(el, S, d, name, (S) => {
+export const fattr = (el, S, d, name, f) => attr(el, S, d, name, globalThis.__snNo_rg ? (S) => {
   const v = f(S);
   if (name in el) el[name] = name == 'value' ? (v == null || v === false || v === true ? '' : v) : v != null && v !== false;
   return v;
-});
+} : (S) => fw(el, name, f(S)));
+/** a form control's state written (then its attribute: `aw`, a generated row's too); the value */
+export const fw = (el, name, v) => {
+  if (name in el) el[name] = name == 'value' ? (v == null || v === false || v === true ? '' : v) : v != null && v !== false;
+  return v;
+};
 // (no class attribute: no class to look for, and no DOMTokenList made for a row's element that only gets one later)
-export const cls = (el, S, d, c, f) => effect(() => { const on = !!f(S); if ((!!el.getAttribute('class') && el.classList.contains(c)) != on) el.classList.toggle(c, on); }, d, S);
+export const cls = (el, S, d, c, f) => effect(globalThis.__snNo_rg ? () => { const on = !!f(S); if ((!!el.getAttribute('class') && el.classList.contains(c)) != on) el.classList.toggle(c, on); } : () => cw(el, c, f(S)), d, S);
+/** a named class's write (a generated row's too) */
+export const cw = (el, c, on) => { on = !!on; if ((!!el.getAttribute('class') && el.classList.contains(c)) != on) el.classList.toggle(c, on); };
 /** `data-sn-class` whose class name is a value too (`[name, on]`): the last name goes when it changes */
-export const clsx = (el, S, d, f) => { let was; effect(() => { const v = f(S); if (was?.[0] && was[0] != v?.[0]) el.classList.remove(was[0]); if (v?.[0]) el.classList.toggle(v[0], !!v[1]); was = v; }, d, S); };
-export const show = (el, S, d, f) => effect(() => { const h = !f(S); if (el.hidden != h) el.hidden = h; }, d, S);
+export const clsx = (el, S, d, f) => { let was; effect(globalThis.__snNo_rg ? () => { const v = f(S); if (was?.[0] && was[0] != v?.[0]) el.classList.remove(was[0]); if (v?.[0]) el.classList.toggle(v[0], !!v[1]); was = v; } : () => { was = xc(el, f(S), was); }, d, S); };
+/** `clsx`'s write, `was` its last value (a generated row's too: on its record); the value */
+export const xc = (el, v, was) => { if (was?.[0] && was[0] != v?.[0]) el.classList.remove(was[0]); if (v?.[0]) el.classList.toggle(v[0], !!v[1]); return v; };
+export const show = (el, S, d, f) => effect(globalThis.__snNo_rg ? () => { const h = !f(S); if (el.hidden != h) el.hidden = h; } : () => sw(el, f(S)), d, S);
+/** `show`'s write (a generated row's too) */
+export const sw = (el, v) => { const h = !v; if (el.hidden != h) el.hidden = h; };
 export const prop = (el, S, d, name, f) => { let was = prop; effect(() => {
   const v = f(S);
   // written when its value changed, as sinter's (a custom element's setter runs code of its own, which may send events)
   if (Object.is(v, was)) return;
   was = v;
+  if (!globalThis.__snNo_rg) return pw(el, name, v);
   (() => {
     if (el[name] !== v) el[name] = v;
     // a custom element not defined yet, or defined but not upgraded yet (a row cloned from a template): set again,
@@ -506,17 +543,29 @@ export const prop = (el, S, d, name, f) => { let was = prop; effect(() => {
     }
   })();
 }, d, S); };
+/** `prop`'s write, once its value changed (a generated row's too: its last value on its record) */
+export const pw = (el, name, v) => {
+  if (el[name] !== v) el[name] = v;
+  if (el.localName.includes('-') && (late.has(el) || !(el instanceof (customElements.get(el.localName) ?? Boolean)))) {
+    let m = late.get(el);
+    if (!m) late.set(el, (m = new Map())), customElements.whenDefined(el.localName).then(() => { late.delete(el); for (const [k, x] of m) { delete el[k]; el[k] = x; } });
+    m.set(name, v);
+  }
+};
 const late = new WeakMap();
-const setStyle = (el, n, v) => {
+/** a style property's write (a generated row's too) */
+export const setStyle = (el, n, v) => {
   // a value that could load a URL is not written (sinter's check)
   if (v == null || v === false || STYLE_BAD.test(v)) { if (el.style.getPropertyValue(n) !== '') el.style.removeProperty(n); }
   else if (el.style.getPropertyValue(n) !== String(v)) el.style.setProperty(n, v);
 };
 /** a group of style properties: `f()` gives their values in the order of `names` */
-export const styles = (el, S, d, names, f) => effect(() => {
+export const styles = (el, S, d, names, f) => effect(globalThis.__snNo_rg ? () => {
   const v = f(S) ?? [];
   names.forEach((n, i) => setStyle(el, n, v[i]));
-}, d, S);
+} : () => ssw(el, names, f(S)), d, S);
+/** a group of style properties' write (a generated row's too) */
+export const ssw = (el, names, v) => { v ??= []; names.forEach((n, i) => setStyle(el, n, v[i])); };
 export const style = (el, S, d, name, f) => effect(() => setStyle(el, name, f(S)), d, S);
 
 /** a two-way field: `get` its value, `set(v)` on input; `key` keeps it in localStorage */
@@ -594,6 +643,8 @@ export function on(el, S, w, type, f0, q, m = 0, ms) {
     f();
     return 1;
   }));
+  // (no element: the handler itself, a generated row's template's, generate.ts `genRow`)
+  if (!globalThis.__snNo_rgh && !el) return h;
   hand(el, type, h, 0, S);
 }
 let MAC;
@@ -611,6 +662,13 @@ export const hand = (el, type, f, first, a?) => {
   // (the first: an array of its own three, not a grown one)
   const l = el.$h;
   l ? (first ? l.unshift(type, f, a) : l.push(type, f, a)) : (el.$h = [type, f, a]);
+  if (!globalThis.__snNo_rgh) return ear(type);
+  // (without generated rows, as it was)
+  if (!types.has(type)) { types.add(type); document.addEventListener(type, dispatch, true); }
+  if (!globalThis.__snNo_early && HELD.length && !replaying) { replaying = true; queueMicrotask(replay); }
+};
+/** a handler of `type` bound (an element's, or a generated row's template's): listened for */
+const ear = (type) => {
   if (!types.has(type)) { types.add(type); document.addEventListener(type, dispatch, true); }
   // (an interaction held for an element: replayed once the binding it is part of is done)
   if (!globalThis.__snNo_early && HELD.length && !replaying) { replaying = true; queueMicrotask(replay); }
@@ -660,8 +718,15 @@ function dispatch(e) {
     // the close runs after this event's handlers, in the same task; if it did not (prevented), what waits runs now
     sys.setTimeout(() => { closing.delete(d); if (isOpen(d)) release(d); }, 0, 'task');
   }
+  // the generated rows the target is in (a row's element has its record, `$r`, as an element has its `$h`: for good,
+  // a removed or ended row's too, until a swap's `leave` or an adoption replaces it): their templates' handlers of this
+  // type, `[element, handler, row scope, ...]`, gathered before any runs (one that removes its row does not stop the
+  // others), each run at its element as if it were in its `$h`, before them
+  let G = null;
+  if (!globalThis.__snNo_rgh) for (let n = el, w; n; n = n.parentElement) if ((w = n.$r)) for (const [k, t, h] of w.fx.h) if (t == e.type) (G ??= []).push(w[k], h, w.sc);
   for (; el; el = el.parentElement) {
     let r = 0;
+    if (!globalThis.__snNo_rgh && G) for (let i = 0; i < G.length; i += 3) if (G[i] === el) r |= G[i + 1](e, el, G[i + 2]);
     const l = el.$h;
     if (l) for (let i = 0; i < l.length; i += 3) if (l[i] == e.type) r |= l[i + 1](e, el, l[i + 2]);
     if (r && (e instanceof CustomEvent && e.bubbles ? e.defaultPrevented : !/^key/.test(e.type) || e.defaultPrevented || r & 2)) return;
@@ -766,9 +831,14 @@ function inOrder(rs) {
  * `ri`: a binding in its rows reads the loop index (a row that moved renders again); `dv`: the list is computed, its
  * rows render again at each evaluation (an item may have changed in place, which no path of the row's says)
  */
-/** `sd`: a simple template's (value bindings and handlers only) dependencies, by its value bindings in order */
+/**
+ * `sd`: a simple template's (value bindings and handlers only) dependencies, by its value bindings in order; a generated
+ * one's (generate.ts `genRow`) `[make, update, its dependencies' value bindings (a bit each), its handlers]`
+ */
 export function list(at, S, d, items, x, k, item, index, ii, fl = 0, sd) {
   const parent = owner, ts = TS, ri = fl & 1, dv = fl & 2, simple = !globalThis.__snNo_rows && !!sd, k0 = !!k;
+  // (`rso`: a page with a simple template not generated; `rg`: with one generated)
+  const gr = !globalThis.__snNo_rg && simple && (globalThis.__snNo_rso || typeof sd[1] == 'function') ? sd : null;
   // a row's key: the template's key expression, its key fields, else the item itself (an object) or its index
   // (per page, the build keeps the kinds of key its lists have: `kfn`, `kfl`, `kid`)
   const key = !globalThis.__snNo_kfn && typeof k == 'function' ? (it, i) => k(sub(S, { [item]: it, ...(index && { [index]: i }), ...(ii && { [ii]: i }) }))
@@ -777,6 +847,9 @@ export function list(at, S, d, items, x, k, item, index, ii, fl = 0, sd) {
   // (a definition's rows, a component's props: a new object of the same values keeps the row as it is)
   const pp = !globalThis.__snNo_pp && item[0] == '$' && item[1] == 'p';
   let rows = new Map(), order = [], due = [], pre = adoptable(at);
+  // a generated template's handlers: on its update function, which each row's record has (`r.fx.h`), and each row's
+  // element has its record (`$r`), which dispatch finds as it finds an element's `$h`, wherever the element is
+  if (!globalThis.__snNo_rgh && gr?.[3]) gr[1].h = gr[3];
   effect(() => {
     const v = items(S), all = v == null ? [] : Array.isArray(v) ? v : [...v];
     const next = new Map(), fresh = !rows.size;
@@ -789,6 +862,24 @@ export function list(at, S, d, items, x, k, item, index, ii, fl = 0, sd) {
       for (let n = p; n && n !== at;) { const g = fit(ts, x, n, at); if (!g) { got = null; break; } got.push([n, g]); n = g.last.nextSibling; }
       if (got?.length != all.length) { got = null; drop(range(p, at.previousSibling)); }
     }
+    // a generated template's row: its element (the template's one, `t.o`), or the one the old page rendered; a
+    // record of one shape with its bound nodes (`make`), its values written by its update (`r.fx`) as they come
+    // (one element between white space, `gr[4]`: the row is the three nodes, made from a fragment)
+    // (the template's content looked up once per run, not per row)
+    const tc = !globalThis.__snNo_rg && gr && T(x), grow = (o, i) => {
+      const pad = !globalThis.__snNo_rgp && gr[4], c = !globalThis.__snNo_swap && got ? null : pad ? tc.cloneNode(true) : tc.firstChild.cloneNode(true),
+        n = c ? (pad ? c.firstChild : c) : got[i][0], e = pad && n.nodeType != 1 ? n.nextSibling : n;
+      const r = { sc: o, f: c, first: n, last: pad ? (c ? c.lastChild : got[i][1].last) : n, o: i, was: null, fx: gr[1] };
+      // (a removed or ended row: `o` -1, which the list's subscriber skips; its `fx` stays, its element's way to its handlers)
+      // (its element has its record before anything is written into it or it is inserted: an event a write or its
+      // insertion causes, a custom element's, finds it; an adopted row's element, the old page's record replaced)
+      if (!globalThis.__snNo_rgh && gr[3]) e.$r = r;
+      if (gr[0]) gr[0](r, e);
+      r.fx(r, o, -1);
+      return r;
+    };
+    // (its handlers' events listened for, as an element's are when it gets one (`hand`): before its rows are written)
+    if (!globalThis.__snNo_rgh && gr?.[3] && all.length) for (const h of gr[3]) ear(h[1]);
     for (let i = 0; i < all.length; i++) {
       const it = all[i];
       // a value or object that is there more than once: its occurrence is in its key
@@ -810,24 +901,27 @@ export function list(at, S, d, items, x, k, item, index, ii, fl = 0, sd) {
         let again = dv || (!globalThis.__snNo_ins && INSIDE);
         if (o[item] !== it && !(pp && !(!globalThis.__snNo_ins && INSIDE) && sameProps(o[item], it))) { put(o, item, it); again = 1; }
         if (moved) { if (index) o[index] = i; if (ii) o[ii] = i; if (ri) again = 1; }
-        if (again) !globalThis.__snNo_rows && r.fx ? r.fx.forEach(call) : rerun(r.s, !globalThis.__snNo_ins && INSIDE);
+        if (again) !globalThis.__snNo_rg && gr ? r.fx(r, o, -1) : !globalThis.__snNo_rows && !globalThis.__snNo_rso && r.fx ? r.fx.forEach(call) : rerun(r.s, !globalThis.__snNo_ins && INSIDE);
       } else {
         const o = Object.create(S);
         put(o, item, it);
         if (index) o[index] = i;
         if (ii) o[ii] = i;
-        r = { sc: o };
-        if (!globalThis.__snNo_swap && got) {
+        // (a generated template's row: `grow`; the table's below, as they were)
+        r = !globalThis.__snNo_rg && gr ? grow(o, i) : { sc: o };
+        // (the table's ways: not for a generated row; written so that where nothing is generated they are as they were)
+        const tb = globalThis.__snNo_rg || !gr;
+        if (!globalThis.__snNo_swap && got && tb) {
           // (in place: no fragment to insert)
           const [n, g] = got[i];
-          if (simple) { ROW = RB; try { bindFit(ts, x, o, g); } finally { ROW = null; r.fx = RB.splice(0); } }
+          if (!globalThis.__snNo_rso && simple) { ROW = RB; try { bindFit(ts, x, o, g); } finally { ROW = null; r.fx = RB.splice(0); } }
           else { r.s = scope(() => bindFit(ts, x, o, g), parent); r.s.b = 1; }
           r.first = n; r.last = g.last;
-        } else if (simple) {
+        } else if (!globalThis.__snNo_rso && simple && tb) {
           // (no scope, no effects: its updaters, which this list runs when what they depend on reaches the row)
           ROW = RB;
           try { const f = tp(ts, x, o, 1); r.f = f; f.nodeType == 11 ? ((r.first = f.firstChild), (r.last = f.lastChild)) : (r.first = r.last = f); } finally { ROW = null; r.fx = RB.splice(0); }
-        } else {
+        } else if (tb) {
           r.s = scope(() => { const f = tp(ts, x, o, 1); r.f = f; f.nodeType == 11 ? ((r.first = f.firstChild), (r.last = f.lastChild)) : (r.first = r.last = f); }, parent);
           r.s.b = 1;
         }
@@ -839,7 +933,7 @@ export function list(at, S, d, items, x, k, item, index, ii, fl = 0, sd) {
     // every row goes, and the list is all its parent holds: at once (the focus in one goes to the parent)
     if (!next.size && rows.size && (globalThis.__snNo_env || !KEEP) && at.$s && box.firstChild === at.$s && box.lastChild === at) {
       const had = f !== box && box.contains(f);
-      for (const r of rows.values()) globalThis.__snNo_rows || r.s ? dispose(r.s) : (r.fx = null);
+      for (const r of rows.values()) globalThis.__snNo_rows || r.s ? dispose(r.s) : !globalThis.__snNo_rg && gr ? (r.o = -1) : (r.fx = null);
       box.replaceChildren(at.$s, at);
       rows = next;
       order = [];
@@ -853,7 +947,7 @@ export function list(at, S, d, items, x, k, item, index, ii, fl = 0, sd) {
       const ns = range(r.first, r.last);
       if (lost < 0 && ns.some((x) => x.contains(f))) (lost = r.o - g), (fat = focusables(ns).indexOf(f));
       g++;
-      globalThis.__snNo_rows || r.s ? dispose(r.s) : (r.fx = null);
+      globalThis.__snNo_rows || r.s ? dispose(r.s) : !globalThis.__snNo_rg && gr ? (r.o = -1) : (r.fx = null);
       drop(ns);
     }
     // in order, from the end: a row already in place is not moved (a moved element loses focus)
@@ -884,10 +978,11 @@ export function list(at, S, d, items, x, k, item, index, ii, fl = 0, sd) {
   // that reaches one picks the rows by the reach entry's checks (a row's index, the rows a callback marked), else
   // every row, and the bindings it reaches run there
   if (simple) {
-    const t = TD[x] ??= tdeps(sd), w = node(() => {
+    // (a generated template's: a mark reaches the bindings of a bit mask, which its update runs)
+    const t = TD[x] ??= !globalThis.__snNo_rg && gr ? { by: gr[2] || {}, all: Object.keys(gr[2] || 0) } /* (strings where `tdeps` gives numbers: only keys of `SUBS`) */ : tdeps(sd), w = node(() => {
       const q = due;
       due = [];
-      for (const [rs, bs] of q) for (const r of rs ?? order) if (r.fx) for (const b of bs) r.fx[b]();
+      for (const [rs, bs] of q) for (const r of rs ?? order) if (!globalThis.__snNo_rg && gr ? r.o >= 0 : r.fx) if (!globalThis.__snNo_rg && gr) r.fx(r, r.sc, bs); else for (const b of bs) r.fx[b]();
     }, t.all, S);
     w.L = (e, v) => {
       const bs = t.by[e.d];
@@ -904,7 +999,7 @@ export function list(at, S, d, items, x, k, item, index, ii, fl = 0, sd) {
       return true;
     };
   }
-  onEnd(() => { for (const r of rows.values()) { globalThis.__snNo_rows || r.s ? dispose(r.s) : (r.fx = null); drop(range(r.first, r.last)); } });
+  onEnd(() => { for (const r of rows.values()) { globalThis.__snNo_rows || r.s ? dispose(r.s) : !globalThis.__snNo_rg && gr ? (r.o = -1) : (r.fx = null); drop(range(r.first, r.last)); } });
 }
 const call = (f) => f();
 /** a simple template's value bindings (its rows' updaters): by dependency node, their places; all their nodes */

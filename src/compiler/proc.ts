@@ -87,6 +87,12 @@ export interface Switches {
   SN_UNITS_FREEZE?: string;
   /** any value: a kept expansion's copy refused for a value it cannot copy names the compiler field it was in (passes.ts `copyState`) */
   SN_COPY_FIELD?: string;
+  /** generated rows (lean generate.ts `whyNot`): `0` none; unset, `1` or `all` every template that can be; `policy` one with a handler or 2+ values */
+  SN_ROWGEN?: string;
+  /** a file: one JSON line per list template of each page built, generated or why not (lean/vite.ts) */
+  SN_ROWGEN_LOG?: string;
+  /** any value: the testing module's `render` minifies the page's markup as a build does before compiling (a coverage run, testing/index.ts) */
+  SN_TEST_MINIFY?: string;
 }
 
 /** the process, where there is one (the compiler has no Node imports of its own) */

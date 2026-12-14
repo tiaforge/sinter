@@ -223,6 +223,12 @@ export const dv = (b, k, at) => (el, S, ...a) => {
   }));
 };
 
+/**
+ * a value binding's expression in a generated row (generate.ts `genRow`), in a dev build: as `dv` wraps it for the
+ * binder of a row that is not generated (warning 6, with the binding's kind `k`, its element's name `tag`, its place)
+ */
+export const dw = (f, k, tag, at) => (...y) => { try { return f(...y); } catch (e) { warnNow(6, k, tag, where(at), said(e), e); } };
+
 /** a handler (`then`, `catch`, an event's `on`) in a dev build: one that throws names where it was written, each time */
 export function handler(f, at) {
   return (...y) => {

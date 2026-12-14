@@ -29,7 +29,9 @@ const NAME = /(?<![\w$])SN_[A-Z0-9_]*[A-Z0-9](?![\w$])/g;
 /** names in src that are not environment switches */
 const NOT_SWITCHES = new Set(['SN_NAMES']);
 /** names only the tests and the benches read (a fuzz test's seeds, a test's kept output, bench/tools' instrumentation and the code it adds to the compiler) */
-const TEST_ONLY = new Set(['SN_FUZZ_SEEDS', 'SN_FUZZ_DEPTH', 'SN_FUZZ_FIRST', 'SN_FUZZ_ONLY', 'SN_FUZZ_OUT', 'SN_MEMO_SEEDS', 'SN_KEEP', 'SN_COUNT', 'SN_METHODS', 'SN_CLOCK', 'SN_PHASES', 'SN_MINE']);
+const TEST_ONLY = new Set(['SN_FUZZ_SEEDS', 'SN_FUZZ_DEPTH', 'SN_FUZZ_FIRST', 'SN_FUZZ_ONLY', 'SN_FUZZ_OUT', 'SN_MEMO_SEEDS', 'SN_KEEP', 'SN_COUNT', 'SN_METHODS', 'SN_CLOCK', 'SN_PHASES', 'SN_MINE',
+  // (generated rows' black-box tests: their fuzz seeds and their report of what the switch changed)
+  'SN_ROWGEN_FUZZ', 'SN_ROWGEN_FUZZ_FROM', 'SN_ROWGEN_SEEDS', 'SN_ROWGEN_REPORT']);
 
 const at = (f: string, s: string, i: number) => `${relative(root, f)}:${s.slice(0, i).split('\n').length}`;
 const srcFiles = files(src, /\.ts$/);

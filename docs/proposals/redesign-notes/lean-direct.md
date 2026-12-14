@@ -1508,7 +1508,8 @@ with the first-frame check (175 frames, none differ); the weather suite 22/22 in
 9,849 B at the time, every behaviour kept, the benchmark's 22 tests plus behaviour probes): bindings as generated
 code with the runtime's primitives unchanged came to 9,567 B, of which 133 B was the path finder's slow walk (now
 gone for every page, `P` in rt.ts); direct code by itself about 150 B (1.5%). The interpreter it removes is about
-195 B gzip and the page part grows. Not done.
+195 B gzip and the page part grows. Not done. (That is pages: rows differ, where one template's code serves every row
+of a list and its memory per row counts more than its bytes: §8zc.)
 
 **What pays is leaving out runtime paths by page facts.** The second spike went on to 7,594 B with every behaviour
 kept: static effect wiring (566 B), events/hold/model (307), resource loader (255), list (241), unused scope fields
@@ -1606,6 +1607,72 @@ the text); the repository's suite with swc on (it runs built scripts in Chromium
 oxc's spelling, such as backquoted strings or the preload call's parameter names, now match either); RealWorld's e2e
 suite 140/140 with every first frame the same (175 checked, differ=0); the weather benchmark's 22 tests on the built
 app in both head modes; Caley's suite as before (the 4 known failures, 401 passed).
+
+## 8zc. Generated rows: code per simple row template (2026-12-14)
+
+**What it is.** A list's simple template (value bindings and handlers only, `t.sm`) whose content is one element, or
+one element between white space (`t.os`, how templates are written), gets code of its own in the page script in place
+of its dependency lists (generate.ts `genRow`, rt.ts `list`): `[make, update, masks, handlers]`. The list makes each
+row's record itself (`sc, f, first, last, o, was, fx`, one shape per template); `make(r, el)` adds the nodes its
+bindings write, found once by fixed `firstChild`/`nextSibling` steps from the row's element and kept on the record;
+`update(r, S, m)` writes the values whose bit is in `m` through the same writers the table's binders use (`tw`, `aw`,
+`xw`, `fw`, `cw`, `xc`, `sw`, `pw`, `setStyle`, `ssw`); `masks` gives each dependency its bits (one bit a value: a
+template of more than 32 values stays the table's). The template's table entry keeps only its nodes' paths (a swap's adoption, `fit`, reads them).
+The benchmark's row, as built:
+
+    [(e,t)=>{e.n0=t.firstChild,e.n1=t.firstChild.nextSibling.firstChild,e.n2=…},
+     (e,t,n)=>{1&n&&(…toggle(`danger`,…)),2&n&&W(e.n0,t.row.id),4&n&&W(e.n1,t.row.label)},
+     {10:3,11:4,15:1}, [[`n1`,`click`,G(0,0,[15],0,e=>{…selected=e.row.id})],[`n2`,`click`,G(…)]]]
+
+**Handlers once per template.** A generated template's handlers are made once (`on` without an element) and are
+reached from the update function every record has (`r.fx.h`); the one thing put on a row is its record on the row's
+element (`$r`, only where the template has handlers), set before anything is written into the row or it is inserted
+(an event a write or the insertion causes, a custom element's, finds it). dispatch walks up from the target and, for
+every element with a record, gathers that template's handlers of the event's type as `[element, handler, row
+scope]`, before any runs; then, at each element, runs those whose element it is before its own `$h`, with the same
+stop rule. Like `$h`, the record goes with the element wherever it is (outside code that reorders rows or moves one to
+another parent) and for as long: a removed or ended row's element still answers (the blur and focusout Chromium sends
+a focused element as it is removed; a destroyed test app's rows), so a removed row is marked by its index (`o` -1, which
+the list's subscriber skips), not by dropping its `fx`; a swap's `leave` deletes the record with `$h`. Bound nodes are kept by
+reference, not by position: a translation extension that wraps a text node in `<font>` moves element positions too.
+Tried for the lookup and not kept: a registry on the rows' parent (`$R`) with a scan of the list's rows (16 µs an
+event at the last of 10k rows, 512 µs at 100k) or a binary search by document position (not exact once outside code
+moves rows, and `compareDocumentPosition` of siblings walks siblings in Blink); both need the parent when the list is
+made, which a list at the top of a template's content does not have.
+
+**Not generated** (the table's, decided at build time, the reason in `SN_ROWGEN_LOG`): several root nodes, text nodes
+or marks of their own (`#`), a text after an element, foreign content, actions, state or dialogs in the row, more than
+32 values, and a template one `for` uses where another use refuses it. `SN_ROWGEN=0` turns it off; generation off builds byte for
+byte what the table path built (every script of weather and RealWorld, chunk hashes aside), which is why the value
+binders keep two copies of their write where `rg` is off (one copy each costs weather 33 B and RealWorld's runtime 24 B).
+
+| gzip -9, B | off (as before) | generated (every template that can be) | only with a handler or 2+ values |
+| --- | ---: | ---: | ---: |
+| weather (blocking / async) | 8,705 / 9,030 | the same | the same |
+| RealWorld shared runtime | 15,722 | 16,025 (+303) | 16,099 (+377) |
+| RealWorld, every script | 95,392 | 95,957 | 96,007 |
+| RealWorld home / article first load | 21,759 / 51,065 | 22,163 / 51,367 | 22,239 / 51,439 |
+| benchmark page script | 5,302 | 5,536 | - |
+
+RealWorld generates its 20 simple templates (5 are not simple) and so drops the table path's simple rows (`rso`);
+generating only some keeps both ways in its shared runtime, which is why the partial rule is larger.
+
+**Memory and time (benchmark page, Chromium).** JS heap per row (heap after GC, (state - ready) / rows): 306 B at
+10k rows against 576 B for the table path and 395 B for gen2; at 1k, 427 against 763 and 534; the official method
+(measureUserAgentSpecificMemory, JavaScript) 289 against 566 and 384 at 10k. A row of one text: 231 against 277 B at
+10k. Building the record as one literal in the generated code instead of `make` adding the node fields saved 0-10 B a
+row (within the noise) and costs page bytes: not taken. After run-clear x5 nothing of the rows stays live (items,
+records, scopes, row elements: 0), and the official method is back at the ready level; the harness's heap after one
+gc() is bimodal (2.17 or 2.43 MB) and drops on a second. Script time (median of three exclusive `jfb.sh` runs):
+create 1k 3.9 ms against 4.2 (off), 4.3 (combined) and 4.4 (gen2); replace 1k 6.3 against 6.9, 7.1 and 6.7; create
+10k 33.5 against 36.7, 40.2 and 35.4; append 1k 2.8 against 3.4, 3.6 and 3.0; select, swap, remove, update and clear
+within 0.2 ms. An event inside a generated row costs about 1 µs more than one in a table-path row, whatever the row
+count (3-5 µs at 10k and 100k rows); outside any list it is the same.
+
+**Checked.** The behaviour suite in both modes; `test/behaviour/rowgen-generated.test.ts` (every case twice, rows
+generated and the table's, the same expectations); an independent black-box differential corpus and fuzz
+(`rowgen-differential`, `rowgen-fuzz`: 206 cases, 2,000 seeds and a fresh 2,000 in chunks) and its real-browser check; weather end to end 22/22
+in both head modes; RealWorld end to end 140/140 with every first frame the same (175 checked).
 
 ## 9. How this was measured
 

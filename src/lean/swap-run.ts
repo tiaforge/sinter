@@ -31,7 +31,8 @@ function held() {
 /**
  * the old page goes; what it rendered in the kept elements stays (the next page's code takes it over), what it set on
  * the elements that stay goes with it: an older runtime's `sinter.*` symbols, and the lean runtime's handlers (`$h`),
- * actions (`$a`) and debounced handlers' timers (`$t`, which the unmount's generation stops: rt.js `on`), else the next
+ * actions (`$a`), debounced handlers' timers (`$t`, which the unmount's generation stops: rt.js `on`) and generated rows'
+ * records (`$r`), else the next
  * page's binding adds its own and a click runs the old page's too, once more after each swap. The anchors' starts
  * (`$s`, on comments) stay: the next page adopts what they hold
  */
@@ -40,6 +41,8 @@ export function leave(kept) {
   for (const el of [document.documentElement, document.body, ...kept.flatMap((o) => [o, ...o.querySelectorAll('*')])]) {
     for (const k of Object.getOwnPropertySymbols(el)) if (k.description?.startsWith('sinter.')) delete el[k];
     delete el.$h; delete el.$a; delete el.$t;
+    // (a generated row's element: its record, `$r`, and with it the old page's row scope; the next page's list sets its own)
+    if (!globalThis.__snNo_rgh) delete el.$r;
   }
 }
 

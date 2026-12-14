@@ -965,6 +965,8 @@ export class Compiler {
     for (const [tid, tpl] of this.headTemplates) {
       const t = this.templates[tid], top = tpl.content.childNodes, kids = t?.w ? (top[0] as P5Element | undefined)?.childNodes ?? [] : top;
       if (t && kids.length == 1 && 'tagName' in kids[0]!) t.o = 1;
+      // (one element between white space, as templates are written: `os`, which generated rows take as one element)
+      else if (t && !t.w && kids.filter((k) => 'tagName' in k && k.tagName != 'template').length == 1 && kids.every((k) => ('tagName' in k && k.tagName != 'template') || (k.nodeName == '#text' && !(k as { value: string }).value.trim()))) t.os = 1;
     }
     const ir: IR = { v: 2, resources: this.resources, syncs: this.syncs, roots: this.roots, templates: this.templates, actions: this.actions };
     if (styleGroups.length) ir.sg = styleGroups;

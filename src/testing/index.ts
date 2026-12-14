@@ -2,6 +2,7 @@
 // into the test DOM, and drive requests, streams and time deterministically.
 // No test-runner imports: works with Vitest or anything else, on jsdom or happy-dom.
 import { compileParts } from '../compiler/passes.js';
+import type { Switches } from '../compiler/proc.js';
 import { inlineScripts } from '../compiler/components.js';
 import { applyStrict, formatDiagnostic, strictOf, type Strict } from '../compiler/diagnostics.js';
 import { apiOrigins, defaultApiRenamed, resolveApis, runtimeApi, type ApiOptions, type ApisDef } from '../compiler/apis.js';
@@ -508,6 +509,8 @@ function compilePage(html: string, options: RenderOptions, strict: Strict = { on
     ...(proj?.lazyModule ? { lazyModule: proj.lazyModule } : {}), actions: actionManifest, moduleSrc: 'about:blank', componentNames: proj?.componentNames ?? Object.keys(options.components ?? {}), ...(proj?.libraries?.length ? { libraries: proj.libraries } : {}),
     // lazy packages: any name, loaded by nothing (a test calls the app's functions, which import what they need)
     lazy: true,
+    // (a coverage run only, never a default: the markup minified as a build minifies it before compiling, no stylesheets)
+    ...((process.env as Switches).SN_TEST_MINIFY ? { minify: { styles: [] } } : {}),
     // helper calls over build-time constants run at build time, as in a build: each function's own source decides
     helperValues: helpers, helperFold: helperVerdicts(helpers), helperWrites: helperWritesOf(helpers),
     // helper modules that reach a lazy package: the namespaces in `lazyHelpers`

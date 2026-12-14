@@ -4,6 +4,7 @@
 
 import * as acorn from 'acorn';
 import { eachPath } from '../paths.js';
+import type { Switches } from '../compiler/proc.js';
 
 const PKG = '@tiaforge-ui/sinter';
 
@@ -132,7 +133,7 @@ const VALUE = new Set(['text', 'attr', 'class', 'show', 'prop', 'style']);
 export const FLAG_NAMES = ['syn', 'tslot', 'pp', 'refresh', 'when', 'call', 'select', 'then', 'list', 'order', 'pager', 'emb', 'so', 'each', 'ver', 'typing', 'share',
   'keys', 'debounce', 'layers', 'dialog', 'body', 'cache', 'total', 'fields', 'url', 'now', 'd', 'loc', 'locale', 'svg', 'pgmodel', 'pgfree', 'pgkey', 'pgappend',
   'uw', 'ul', 'swap', 'dev', 'nav', 'ff', 'early', 'twin', 'acall', 'confirm', 'aretry', 'ablock', 'alatest', 'wtpatch', 'wtpost', 'wtdel', 'wtrs', 'wtnest',
-  'mcheck', 'mselect', 'mnum', 'mp', 'f', 'si', 'ownhold', 'kfn', 'kfl', 'kid', 'tmark', 'vt', 'sse', 'fed', 'fx', 'lo', 'acache', 'rows', 'lz', 'er', 'kmod', 'klet', 'conds', 'ins', 'wired', 'cm', 'env', 'tokens', 'apis', 'retry', 'again'];
+  'mcheck', 'mselect', 'mnum', 'mp', 'f', 'si', 'ownhold', 'kfn', 'kfl', 'kid', 'tmark', 'vt', 'sse', 'fed', 'fx', 'lo', 'acache', 'rows', 'lz', 'er', 'kmod', 'klet', 'conds', 'ins', 'wired', 'cm', 'env', 'tokens', 'apis', 'retry', 'again', 'rg', 'rgh', 'rgp', 'rso'];
 const FORMATTERS = new Set(['date', 'number', 'relative', 'bytes']);
 const RUNTIME_OK = new Set(['mount', 'parsed', 'rendered', '$hq', '$hv', '$k', '$origins', '$apis', '$tokens', '$lang', '$dates', ...FORMATTERS]);
 
@@ -330,6 +331,104 @@ export function generatePage(p, lz, paths) {
   /** arguments without the trailing ones that say nothing (`0`) */
   const trim = (a) => { while (a.length && a.at(-1) === '0') a.pop(); return a; };
 
+  /**
+   * Generated rows (lean-direct.md §8zc): a simple template of one element (`t.o`, or one between white space, `t.os`)
+   * gets code of its own for its rows in place of its dependency lists (rt.ts `list`): `genRow`. Its bound nodes are
+   * found once, as the row is made, by fixed `firstChild`/`nextSibling` steps, and kept on the row's record: they stay
+   * the row's whatever an extension does to its text nodes later (a translation replaces, splits or wraps them, so
+   * neither child nor element positions are stable). Its handlers are the template's, once per template: dispatch runs
+   * them at the elements the row's record names, as if each had them in its `$h`; the row's element has its record
+   * (`$r`), on which dispatch finds them (one field a row, only where its template has handlers).
+   */
+  let gens = 0, ghs = 0;
+  /** why template `t`'s rows can't be generated (null: they can) */
+  function whyNot(t) {
+    if (!t.sm) return 'not simple';
+    if ((process.env as Switches).SN_ROWGEN === '0') return 'off';
+    if (t.w) return 'foreign content';
+    if (t.a || t.tx || !(t.o || t.os)) return 'not one element';
+    let vals = 0, hs = 0;
+    for (const nd of t.nodes) {
+      if (nd.tag == '#' || nd.tag == 'template' || nd.state != null || nd.dl) return 'node ' + (nd.tag == '#' || nd.tag == 'template' ? nd.tag : 'state');
+      for (const b of nd.b) {
+        if (b.k == 'on') {
+          if (b.x != null) return 'action';
+          hs++;
+        } else if (!(b.k == 'text' ? !b.n : /^(class|attr|show|style|prop)$/.test(b.k))) return 'binding ' + b.k + (b.k == 'text' ? ' after an element' : '');
+        else vals++;
+      }
+    }
+    // (one bit of a 32-bit mask each: past 32 values, bits would stand for several values, which would run when another changes)
+    if (vals > 32) return 'more than 32 values';
+    // which templates: every one that can be (the default: SN_ROWGEN unset, 1 or all; =0: none). SN_ROWGEN=policy:
+    // only one with a handler or two values or more, measured and not taken: where a page set keeps some simple rows on
+    // the table path, the shared runtime carries both ways and is larger than with all (lean-direct.md §8zc)
+    if ((process.env as Switches).SN_ROWGEN === 'policy' && !hs && vals < 2) return 'policy: one value, no handler';
+    return null;
+  }
+  /**
+   * a generated template's rows (`whyNot`): `[make, update, masks, handlers]` (trailing zeros left out), where the
+   * list makes a row's record, `make(r, el)` adds the nodes its bindings write (fixed steps from the row's element,
+   * taken before anything is written into it), `update(r, S, m)` writes the values whose bit is in `m` (-1: all),
+   * `masks` gives each dependency its values' bits (0: none) and each handler is `[its node's field, type, handler]`
+   */
+  function genRow(t) {
+    if (!t.g) return null;
+    const mk = [], up = [], masks = {}, hands = [], dev = [];
+    let v = 0, k = 0, q = 0, px = 0;
+    // (one element between white space, `os`: the row's element is its first field, `n0`, whether bound or not)
+    if (t.os) mk.push(`r.n${k++} = el`);
+    for (const nd of t.nodes) {
+      const pa = nd.path;
+      let n = t.os ? 'r.n0' : 'r.first';
+      if (pa.length > 1) {
+        let ex = 'el';
+        for (let x = 1; x < pa.length; x++) { ex += '.firstChild'; for (let c = pa[x]; c--;) ex += '.nextSibling'; }
+        n = 'r.n' + k;
+        mk.push(`r.n${k++} = ${ex}`);
+      }
+      for (const b of nd.b) {
+        if (b.k == 'on') {
+          if (b.q != null) { use.add('keys'); if (b.m) use.add('kmod'); if (/^[a-z]$/.test(b.q)) use.add('klet'); }
+          if (b.ms) use.add('debounce');
+          const extra = b.q != null || b.ms ? `, ${J(b.q ?? null)}, ${b.m ?? 0}${b.ms ? ', ' + b.ms : ''}` : '';
+          hands.push(`[${J(n.slice(2))}, ${J(b.n)}, ${R('on')}(0, 0, ${b.w?.length ? J(b.w) : '0'}, 0, ${DEV ? `${M('rt-dev.js', 'dh')}(${F(b.f)}, ${J(ats(b, b.f)[0])})` : F(b.f)}${extra})]`);
+          continue;
+        }
+        // (its function: in a dev build, one that names the binding where it throws, made once: `dw`)
+        let f = F(b.f);
+        if (DEV) { dev.push(`${M('rt-dev.js', 'dw')}(${f}, ${J(b.k)}, ${J(nd.tag)}, ${J(ats(b, b.f)[0])})`); f = 'v' + (dev.length - 1); }
+        const val = `(${f})(${b.e ? `${R('sub')}(S, { $el: ${n} })` : 'S'})`;
+        // (the writer the table's binder uses; one that keeps its last value keeps it on the record, `x<i>`)
+        const N = J(b.n);
+        let w;
+        if (b.k == 'text') w = `${R('tw')}(${n}, ${val})`;
+        else if (b.k == 'class') w = b.n ? `${R('cw')}(${n}, ${N}, ${val})` : `(r.x${q} = ${R('xc')}(${n}, ${val}, r.x${q++}))`;
+        else if (b.k == 'attr') {
+          const a = attrKind(b);
+          w = a == 'fattr' ? `${R('aw')}(${n}, ${N}, ${R('fw')}(${n}, ${N}, ${val}))` : a == 'attrx' ? `${R('xw')}(${n}, ${N}, ${val})`
+            // (a relative URL: the document's base tested once, as the row is made, as the table's binder does)
+            : a == 'rattr' ? (mk.push(`r.x${q} = ${R('rok')}()`), `${R('aw')}(${n}, ${N}, r.x${q++} ? ${val} : null)`) : `${R('aw')}(${n}, ${N}, ${val})`;
+        } else if (b.k == 'show') w = `${R('sw')}(${n}, ${val})`;
+        else if (b.k == 'style') w = b.g != null ? `${R('ssw')}(${n}, ${J(ir.sg[b.g])}, ${val})` : `${R('setStyle')}(${n}, ${N}, ${val})`;
+        // (a property: written when its value changed, as the binder; the record's field starts as the record, which no value is)
+        else { w = `(Object.is(x = ${val}, r.x${q}) || ${R('pw')}(${n}, ${N}, r.x${q} = x))`; mk.push(`r.x${q++} = r`); px = 1; }
+        const bit = 1 << v++;
+        up.push([bit, w]);
+        for (const x of b.d ?? []) masks[x] = (masks[x] ?? 0) | bit;
+      }
+    }
+    // (one value: the list calls the update only with its bit, or -1)
+    const upd = up.length ? `(r, S, m) => { ${px ? 'let x; ' : ''}${up.map(([bit, w]) => (up.length > 1 ? `m & ${bit} && ` : '') + w).join('; ')} }` : '() => {}';
+    const src = `[${trim([mk.length ? `(r, el) => { ${mk.join('; ')} }` : '0', upd, Object.keys(masks).length ? J(masks) : '0', hands.length ? `[${hands.join(', ')}]` : '0', t.os ? '1' : '0']).join(', ')}]`;
+    return dev.length ? `((${dev.map((_, i) => 'v' + i).join(', ')}) => ${src})(${dev.join(', ')})` : src;
+  }
+
+  /** an attribute binding's binder: sinter's scheme check for a URL where the build cannot tell its value is safe; a form control's state */
+  const attrKind = (b) => {
+    const url = /^(href|src|action|formaction|poster|cite|data|ping|xlink:href)$/i.test(b.n) ? urlKind(fns[b.f]) : /srcset$/i.test(b.n) ? 0 : 3;
+    return /^(checked|selected|indeterminate|value)$/i.test(b.n) ? 'fattr' : url == 0 ? 'attrx' : url == 1 ? 'rattr' : 'attr';
+  };
   /** one binding as the runtime's table has it: `[binder, argument...]`; `err` the state its actions report to */
   function binding(b, err) {
     // its dependency paths and the paths it writes (node ids of the page's path table), `0` for none
@@ -339,11 +438,7 @@ export function generatePage(p, lz, paths) {
     switch (b.k) {
       // (`n`: the text after the element, a run of text in a row: `<i>…</i>{x.t}`)
       case 'text': return b.n ? w('text', F(b.f), '1') : w('text', F(b.f));
-      case 'attr': {
-        // a URL attribute: sinter's scheme check where the build cannot tell its value is safe; a form control's state
-        const url = /^(href|src|action|formaction|poster|cite|data|ping|xlink:href)$/i.test(b.n) ? urlKind(fns[b.f]) : /srcset$/i.test(b.n) ? 0 : 3;
-        return w(/^(checked|selected|indeterminate|value)$/i.test(b.n) ? 'fattr' : url == 0 ? 'attrx' : url == 1 ? 'rattr' : 'attr', J(b.n), F(b.f));
-      }
+      case 'attr': return w(attrKind(b), J(b.n), F(b.f));
       case 'class': return !b.n ? w('clsx', F(b.f)) : w('cls', J(b.n), F(b.f));
       case 'show': return w('show', F(b.f));
       case 'prop': return w('prop', J(b.n), F(b.f));
@@ -408,7 +503,8 @@ export function generatePage(p, lz, paths) {
         // (`ri`: its rows read the loop index; `dv`: the list is computed, its rows render again at each evaluation)
         // a simple template (value bindings and handlers only): its rows make no effects; the list runs their bindings,
         // by these dependencies (one list per value binding, in order)
-        const sd = t.sm ? J(t.nodes.flatMap((nd) => nd.b.filter((b) => VALUE.has(b.k)).map((b) => b.d ?? []))) : '0';
+        // (a simple template generated: its rows' code instead, `genRow`)
+        const sd = genRow(t) ?? (t.sm ? J(t.nodes.flatMap((nd) => nd.b.filter((b) => VALUE.has(b.k)).map((b) => b.d ?? []))) : '0');
         const rest = trim([String(b.x), key, J(t.item), t.index ? J(t.index) : '0', t.ii ? J(t.ii) : '0', String((t.ri ? 1 : 0) | (t.dv ? 2 : 0)), sd]).join(', ');
         if (b.e) return `(el, S) => ${R('list')}(el, S, ${D}, (S) => ${F(b.f)}(${R('sub')}(S, { $el: el })), ${rest})`;
         return `[${R('list')}, ${D}, ${F(b.f)}, ${rest}]`;
@@ -475,11 +571,27 @@ export function generatePage(p, lz, paths) {
   const split = !!lz && ir.roots.some((nd) => nd.dl && nd.b.some((b) => !b.r && b.k != 'model'));
   const lateRoots = [], lateTpl = [];
 
+  // which templates' rows are generated: decided before any template's table entry is written (a generated one's
+  // entry is its nodes' paths only, which a swap's adoption reads: `fit`)
+  // (a template one `for` uses, or more (`forUses`): generated only where every use can be)
+  const forUses = new Map();
+  for (const nds of [ir.roots, ...ir.templates.map((t) => t.nodes)]) for (const nd of nds) for (const b of nd.b) if (b.k == 'for') {
+    const t = ir.templates[b.x];
+    forUses.set(t, forUses.get(t) ?? whyNot(t));
+  }
+  for (const [t, why] of forUses) {
+    if (why) t.ng = 1;
+    else { t.g = 1; gens++; if (t.nodes.some((n) => n.b.some((x) => x.k == 'on'))) ghs++; }
+    // (coverage: what was generated, what was not and why, to a collector a build or a test run installs, lean/vite.ts)
+    globalThis.__snRowgen?.(why ? { gen: 0, why, dev: DEV, nodes: t.nodes.length } : { gen: 1, dev: DEV, nodes: t.nodes.length });
+  }
+
   // templates: each its nodes (after a 1 where it has state: its scope is its own)
   const tpl = ir.templates.map((t, id) => {
 
     late = split && lateT.has(id);
-    const ns = t.nodes.map((nd, i) => node(nd, J(nd.path), near(t.nodes, i, tplOuter[id] ?? null)));
+    // (generated rows: their nodes' paths, which a swap's adoption checks the old page's rows by, `fit`)
+    const ns = t.g ? t.nodes.map((nd) => `[${J(nd.path)}]`) : t.nodes.map((nd, i) => node(nd, J(nd.path), near(t.nodes, i, tplOuter[id] ?? null)));
     const syn = [...(t.w ? ['0'] : []), ...(t.a ? ['"<!--sn--><!--/sn-->"'] : t.tx ? ['" "'] : [])];
     const src = `[${[...syn, ...(t.nodes.some((nd) => nd.state != null) ? ['1'] : []), ...ns].join(',\n    ')}],`;
     if (!late) return '  ' + src;
@@ -709,7 +821,7 @@ export function generatePage(p, lz, paths) {
     conds: !wired, wired: !!wired,
     // (a wired table with no `~node`: nothing is reached from inside a value, rt.ts `INSIDE`)
     ins: !wired || !!ps.r?.some((es) => es && es.some((x) => x < 0)),
-    rows: ts.some((t) => t.sm), lz: !!ir.lm?.length || split, er: rs.some((r) => r.er && r.u != null),
+    rows: ts.some((t) => t.sm), rg: gens > 0, rgh: ghs > 0, rgp: ts.some((t) => t.g && t.os), rso: ts.some((t) => t.sm && (t.ng || !t.g)), lz: !!ir.lm?.length || split, er: rs.some((r) => r.er && r.u != null),
     // (a model kept in localStorage; `$f` named by an expression; `data-sn-signed-in`; a stream, a resource one feeds; a
     // constant resource; a low-priority one)
     kfn: use.has('kfn'), kfl: use.has('kfl'), kid: use.has('kid'),

@@ -11,12 +11,16 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import { generate, FLAG_NAMES } from './generate.js';
+import type { Switches } from '../compiler/proc.js';
 import { firstParams, base as pageBase } from '../runtime/pages.js';
 import * as acorn from 'acorn';
 
 /** `.js` in the package, `.ts` run from source (the tests) */
 const EXT = path.extname(fileURLToPath(import.meta.url));
 const RT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'rt' + EXT);
+// generated rows' coverage (generate.ts `genRow`): with SN_ROWGEN_LOG=<file>, a line per list template, generated or why not
+const rowgenLog = (process.env as Switches).SN_ROWGEN_LOG;
+if (rowgenLog) globalThis.__snRowgen ??= (o) => fs.appendFileSync(rowgenLog, JSON.stringify(o) + '\n');
 /** the runtime's optional parts: a page imports those its IR uses, so the bundler keeps the rest out of its chunks */
 const OPT = (f) => path.join(path.dirname(RT), f.replace(/\.js$/, EXT));
 const PKG = '@tiaforge-ui/sinter';

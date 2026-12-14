@@ -150,6 +150,12 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   as `2026-12-14`) builds no `Intl.Collator`: two timestamps of the same form are compared directly, which gives the
   same order in every locale. RealWorld's article page, whose comments are ordered so, runs 131 ms of script until
   it is up instead of 162, on a CPU slowed 4× ([resources](docs/resources.md)).
+- A list whose row template is one element with value bindings and plain handlers is rendered by code the build
+  generates for that template: one record per row, no function per binding and row, and the template's handlers
+  exist once. On the js-framework-benchmark page 1,000 rows take 2.41 MB instead of 2.73 and 10,000 rows 13.1 MB
+  instead of 15.7 (the benchmark's memory measure), and creating 10,000 rows takes 32 ms of script instead of 38;
+  the page's script grows by 234 bytes gzip, RealWorld's shared runtime by 303. Automatic; `SN_ROWGEN=0` builds
+  without it ([the spec](docs/spec.md), "Generated rows").
 - sinter-axum can gzip the pages itself: `.gzip(true)` compresses each page's HTML between its placeholders once, at
   `build()`, and only the data per request, still streamed head first. On the RealWorld example it served 1.6x
   (home) to 2.2x (article) the pages per second of compressing whole pages with `CompressionLayer`, for responses
