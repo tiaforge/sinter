@@ -141,8 +141,11 @@ const entries = {
 // editor 35.75 KB (33,717 B), index 32.75 KB (30,843 B), login and register 34.5 KB (32,580 B and 32,591 B), profile
 // 37.75 KB (35,637 B), settings 35.25 KB (33,203 B). The multilingual status page's total, with nothing later, to
 // 6.25 KB. The navigation script to 2.25 KB (2,000 B); the swap's rest keeps 4.5 KB (4,126 B)
+// Lowered on 2026-12-14, when a build stopped keeping the flags of an earlier build in the same process (`flagsOfBuild`,
+// src/lean/vite.ts): this script builds RealWorld first, and the multilingual status page's runtime had kept what
+// RealWorld's pages need. The page to 3.5 KB (3,486 B; it was measured at 5,853 B), its total to 3.75 KB
 const BUDGET = {
-  'multilingual de/status': 5.75 * 1024, 'multilingual de/status, html': 0.875 * 1024, 'multilingual de/status, total': 6.25 * 1024,
+  'multilingual de/status': 3.5 * 1024, 'multilingual de/status, html': 0.875 * 1024, 'multilingual de/status, total': 3.75 * 1024,
   'realworld article': 49.625 * 1024,
   'realworld article, total': 63.25 * 1024, 'realworld editor, total': 35.75 * 1024, 'realworld index, total': 32.75 * 1024,
   'realworld login, total': 34.5 * 1024, 'realworld profile, total': 37.75 * 1024, 'realworld register, total': 34.5 * 1024,
