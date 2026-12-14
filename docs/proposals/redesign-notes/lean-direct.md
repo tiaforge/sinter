@@ -1821,3 +1821,43 @@ a state besides its item; the unwired one a row handler writing its own item), a
 With its page now wired, `test/vite/compile-hints.test.ts` showed that `squeeze` compared its runs' sizes with the compile
 hint's line in front, which tipped a close choice: the hinted build took another minifier's text than the build without
 it. Sizes are compared without the hint now (src/lean/vite.ts `minified`).
+
+## 8zf. Paths a page's facts leave out (2026-12-14)
+
+§8za's spike cut the weather page's script by hand in fifteen steps (its files: the reference branch
+`claude/spike-weather-files`, `bench/lean/spike-weather/`, not merged). The wired table came from it then. What was
+left of its steps was measured again on today's script, one cut at a time: most are paths of the runtime that this
+page carries and never runs. Each was taken only as a fact the build reads off the page, so that a page which needs
+the path keeps it, and only where it paid about 10 B gzip or more and changed nothing a page can observe.
+
+| the fact | a page without it leaves out | weather, B gzip -9 (async head) |
+| --- | --- | ---: |
+| `eclick`: a root of the markup has a click handler | the early hold of clicks; submits are still held | 8,705 → 8,626 (9,030 → 8,961) |
+| `clear`: a list may be all its parent holds | a list's step that empties its parent at once | 8,626 → 8,556 (8,961 → 8,896) |
+| `kit`: a list's key reads more than the item | the scope made to call the key | 8,556 → 8,528 (8,896 → 8,871) |
+| (no fact) the request layer's unset defaults | three `null` fields of `config` | 8,528 → 8,510 (8,871 → 8,855) |
+| `else`: a branch has an else | the choice between a branch's two templates | 8,510 → 8,501 (8,855 → 8,845) |
+
+RealWorld needs each of these paths, or never had it (no `data-sn-key`): its bytes move by the config literal alone,
+10 B on the shared runtime. Where the facts come from: `eclick` is the test the compiler uses for the `data-sn-click`
+mark; `clear` is a binding's `ld` from `anchors` (an element or text that is not white space before a root's list) and,
+in a row, the list's path; `kit` is `itemKey`, which rewrites `($) => $.d.date` to `($) => $.date` from the syntax tree
+and gives up on any form it does not know; `else` reads the branch bindings. One commit each.
+
+Two independent checks tried to make a page behave differently with these five than without: a click before the
+script on nine kinds of page, twelve key forms, seven branch forms, and for `clear` a reading of the two ways every
+row can go, beside the test of where the focus lands. None found. One difference was argued and not shown: were a
+page's `clear` wrongly off, a row's component would be disposed with its sibling rows already gone, not still
+attached; the fact rules the case out.
+
+Measured and left out: the loader's result without its array wrap (20 B: the store would run in the response's
+microtask, one flush where there are two today, which a page can see); computeds emitted once as functions (12 B gzip,
+738 B raw: the compiler would have to stop inlining a `data-sn-let` at every read); `$el` in a handler's scope (5 B),
+the defs registry (8 B), a destructured `received` (9 B), a field rename (16 B on weather, 29 B over all of RealWorld).
+Not applicable to weather as built now: one handler function per template (its handlers are in rows, §8zc) and a list
+without its flags argument (it uses both flags).
+
+Plain `$r` and `$meta` on a page where only a resource's own loads write them (about 70 B on weather) is a step of its
+own, not in this series. Its first version did not ask whether app code can reach the store handle
+(`instance(document).resource(name)`, whose writes must mark); its second asked a scan of the module graph, which a
+`require` beside an import got past. The independent checks caught both.
