@@ -1707,3 +1707,13 @@ that moves; the others have first frames.
   `docs/proposals/redesign-notes/direct-code.md` §3, §7 on `claude/tender-sagan-2yomjr`). Weather Solid, Preact and
   VanJS: the benchmark's own builds of each app, gzip -9 of their JS (§8z).
 - Gate 0: `bench/lean/README.md` (builds, e2e, Lighthouse and byte tools, with their commands).
+- Page-load timing, Lighthouse runs, traces and the early-click check (§8f to §8zb): the scratch scripts these
+  sections name (`ff4.mjs` to `ff6.mjs`, `lcp-real.mjs`, `h2proxy.mjs`, `click3.mjs`, `ctl.mjs`, `ctprof.mjs`,
+  `ctinit.mjs`, `rep-trace.mjs`, `rep-sum.mjs`, `bm-chain2.sh`, `bm-lhagg.mjs`, `lcp-lantern.mjs`) are now committed as
+  `bench/lean/measure/`. Its README gives the throttling profile (Lighthouse's mobile profile applied through the
+  DevTools protocol: 4x CPU, 150 ms, 1.6 Mbps, 412x823), how to build and serve each app, and which tool replaces
+  which script. The old invocations map to it as follows: `FAST=1 REPEAT=1 CALEY=1 node ff6.mjs 9 a=… b=… -- <paths>`
+  is `node bench/lean/measure/load.mjs --runs 9 --fast --repeat 1 --caley a=… b=… -- <paths>`, with `--h2` in place
+  of a separately started `h2proxy.mjs`. `bm-chain2.sh` is `lh.mjs`, and `rep-sum.mjs` is `probe.mjs trace-sum`. For
+  a go/no-go between two builds, `ab.mjs` interleaves paired loads (ABBA) and reports the median paired difference
+  with a sign-test and a bootstrap 95% interval.
