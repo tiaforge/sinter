@@ -1550,6 +1550,63 @@ function with one caller or drop an unused parameter; others do. On the built we
 runtime 16,481 -> 15,933 B and the index page's script 5,259 -> 5,194 B with swc. The benchmark's 22 tests pass on
 the swc output. It would be a new dependency or a hook for the app to pass one.
 
+## 8zb. swc as a second minifier, built in (2026-12-14)
+
+**Built in, after oxc.** Each classic script's final text (with the compile hint, the view-transition prelude, the
+fonts, the preloads and the loader put before the bundle's code) goes through swc before its name is hashed, and the
+script keeps the smallest by gzip of oxc's output and two swc runs: swc's defaults (`compress: { passes: 3 }`) and the
+same without inlining (`inline: 0, reduce_vars: false`). `squeeze` in vite.ts; the spec's lean section, "The second
+minifier". `@swc/core` is an optional peer dependency (sinter's own devDependency): an app without it builds as before.
+
+| gzip -9, B | today (oxc) | oxc then swc (built) | swc alone (rolldown `minify: false`) |
+| --- | ---: | ---: | ---: |
+| weather, blocking head | 9,110 | 8,771 | 8,757 |
+| weather, `head: 'async'` (page + hold) | 9,401 | 9,083 | 9,069 |
+| RealWorld shared runtime | 16,430 | 15,864 | 15,875 |
+| RealWorld home, first load (er + rt + page) | 23,348 | 22,620 | 22,626 |
+| RealWorld article, first load (er + ff + tables + rt + page) | 53,149 | 52,091 | 52,099 |
+| RealWorld, every script | 102,474 | 100,249 | 100,236 |
+| Caley shared runtime | 18,034 | 17,634 | 17,604 |
+| Caley en/mail, first load (rt + page) | 88,608 | 87,741 | 87,707 |
+| Caley en/calendar, first load | 51,738 | 51,240 | 51,212 |
+| Caley, every script | 1,059,170 | 1,050,234 | 1,049,706 |
+
+Every page of the three apps is smaller (RealWorld's seven by 0.7-1.1 KB, Caley's sixteen by 0.3-0.9 KB). The two
+ways differ by less than 0.2%, so oxc stays: with it a script never grows (oxc's output is one of the candidates), an
+app without `@swc/core` keeps today's output, and `LEAN_NOMIN` and `LEAN_NOSWC=1` mean what they say.
+
+**Why two swc runs.** swc's defaults made Caley's mail page 700 B larger (70,646 -> 71,343) while its text shrank by
+3.6 KB: inlining and `reduce_vars` (one-caller functions and single-use values put in their place) spread similar code
+apart, and gzip found fewer matches; `hoist_funs` and `hoist_vars` (off by default) do the same. Without inlining the
+page is 509 B smaller instead. On the runtimes the defaults win (RealWorld's 16,401 -> 15,817 against 16,128), so each
+script takes the better; 15 of Caley's 91 scripts take the second (measured over the built files).
+
+**Build time** (the swc step measured in the process; whole builds vary by more than that on this machine): weather
+about 0.1 s of a 1.1 s build, RealWorld 0.5-0.8 s of 2.6 s, Caley 4.9-5.5 s of 35 s (its lazy scripts: openpgp and
+the mail parser). swc alone costs about the same.
+
+**Options checked.**
+- `toplevel` (compress or mangle): drops `var __snrt` and `var __snLd` (no reader in the script), which every other
+  script reads; off. The build also refuses a result whose top-level names differ from the input's.
+- swc renamed a `var` inside a top-level `try` (the view-transition prelude's `__snVt`), which is a global: the guard
+  refused every page script of a multi-page build until the prelude's sheet became a block's `let` (no global now).
+- `unsafe`, `unsafe_arrows`, `unsafe_methods`, `unsafe_comps`, `unsafe_math`, `unsafe_proto`, `unsafe_regexp`,
+  `unsafe_undefined`: no gain (weather 8,780 against 8,777; RealWorld's runtime the same byte count); off.
+- `keep_fnames`: 230 B more on weather; nothing reads a function's name; off. `mangle: false`: 80 B more; on.
+- Property mangling: not used (every cross-script contract and the generated tables are properties).
+- `negate_iife: false`, and the wrapping function put back in parentheses: swc writes `var __snrt=function(){…}()`,
+  without the parentheses V8 reads as "compile now".
+- The build-time flags fold before swc sees the text (rolldown's `define`): no `__snNo_` is left in any script of the
+  three apps, with or without swc. `Symbol.for("sinter")`, `__snLd`, `__snLdB`, `__snff`, `__snnav`, `__snrt`,
+  `__snswap`, `__snp_*`, `__snl_*`, `__snc_*`: the same set of names in every app's scripts before and after.
+- A page's `$d(n)` ids are read from the text before swc.
+
+**Checks.** `test/vite/second-minifier.test.ts` (no script grows, top-level names and parentheses kept, names hash
+the text); the repository's suite with swc on (it runs built scripts in Chromium in many tests; nine tests that matched
+oxc's spelling, such as backquoted strings or the preload call's parameter names, now match either); RealWorld's e2e
+suite 140/140 with every first frame the same (175 checked, differ=0); the weather benchmark's 22 tests on the built
+app in both head modes; Caley's suite as before (the 4 known failures, 401 passed).
+
 ## 9. How this was measured
 
 - Builds: `examples/realworld` as shipped; the same with `bench/direct`'s plugin (`WITH_DIRECT=1` copies);

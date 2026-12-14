@@ -136,8 +136,8 @@ test('a page with an early-requests script: the fonts\' loader is in it, with th
   // (first in the head: before the parser reaches the noscript, so the stylesheet's URL is the build's)
   expect(html.indexOf(er)).toBeLessThan(html.indexOf('<noscript data-sn-fonts='));
   const ec = read(er);
-  expect(ec).toContain(`h="/${l.fonts}"`);
-  expect(ec).toMatch(/addEventListener\(\s*["'`]load["'`],a\)/);
+  expect(ec).toContain(`"/${l.fonts}"`);
+  expect(ec).toMatch(/addEventListener\(\s*["'`]load["'`],\w+\)/);
   expect(read(page)).not.toContain('sn-fonts');
 });
 

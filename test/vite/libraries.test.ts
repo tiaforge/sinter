@@ -224,7 +224,7 @@ test.skipIf(!chromium)('the library in `lazy`, preloaded by a page: its componen
 <div data-sn-state="{ who: 'Ada' }"><ui-card data-sn-with="{ title: who }"><p>body</p></ui-card></div></body></html>`, async ({ tab, holds, entry, html, logged, warned }) => {
     expect(warned).not.toContain('SN520');
     // (the page's script preloads them once the page has loaded)
-    const preloads = (JSON.parse(/\(\(s,b\)=>[\s\S]*?\}\)\((\[[^\]]*\]),document\.currentScript\.src\)/.exec(entry)![1]!) as string[]).map((f) => '/assets/' + f);
+    const preloads = (JSON.parse(/\((\[[^\]]*\]),document\.currentScript\.src\)/.exec(entry)![1]!) as string[]).map((f) => '/assets/' + f);
     expect(preloads.filter((f) => holds(f, 'dataset.ready')).length).toBe(1);
     // the page's loader loads the script, and every script it names is a file the build wrote
     expect(holds('/assets/' + /__snLd\(\[["'`](ui-card-c-[\w-]+\.js)["'`],["'`]\w+["'`],\[\]\]/.exec(entry)![1]!, 'dataset.ready')).toBe(true);

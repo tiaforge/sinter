@@ -274,8 +274,8 @@ test('a helper module that reaches the package: a script the page loads with the
   expect(read(chunk)).toContain('parse');
   expect(read(chunk)).not.toContain('/@sinter/lazy/');
   expect(page).toMatch(new RegExp(`__snLd\\(\\[["'\`]${esc(chunk)}["'\`],["'\`]\\w+["'\`],\\[\\[["'\`]${esc(pkg)}["'\`]`));
-  // toc.len, in the page
-  expect(page).toMatch(/return \w+\.length/);
+  // toc.len, in the page (the second minifier puts its body in the binding: `e=>e.$s0.src.length`)
+  expect(page).toMatch(/(return \w+|\.src)\.length\b/);
 });
 
 test.skipIf(!chromium)('a let that waits for a helper module: undefined until it arrives, then rendered, and computed again when its source changes', async () => {

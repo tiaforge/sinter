@@ -95,8 +95,8 @@ describe('a tenant on its own domain, and one on the site', () => {
 
   test('a link template over data: its start under the page\'s point (the tenant\'s segment too), in its code', () => {
     const js = walk(join(out, 'assets')).filter((f) => f.endsWith('.js')).map((f) => readFileSync(join(out, 'assets', f), 'utf8')).join('\n');
-    expect(js).toContain('`/de/demo/about/`');
-    expect(js).toContain('`/en/demo/about/`');
+    expect(js).toMatch(/(["'`])\/de\/demo\/about\/\1/);
+    expect(js).toMatch(/(["'`])\/en\/demo\/about\/\1/);
   });
 
   test('axisUrl(): this page at each tenant, absolute on another origin', () => {

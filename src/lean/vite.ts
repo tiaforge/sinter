@@ -8,7 +8,7 @@
 // with direct DOM code for each root, template, binding and resource, against ./rt.js.
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import { generate, FLAG_NAMES } from './generate.js';
 import { firstParams, base as pageBase } from '../runtime/pages.js';
@@ -240,8 +240,9 @@ export default function lean(options = {}) {
             const b = await rolldown({ input: path.join(dir, swapChunk.fileName), logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define: sharedDefine }, external: (id) => path.resolve(id) == shared || (navFile && path.resolve(id) == navFile) });
             const { output } = await b.generate({ format: 'iife', name: '__snswap', codeSplitting: false, minify: !process.env.LEAN_NOMIN, globals: g });
             await b.close();
-            const name = 'sn-swap-c-' + crypto.createHash('sha256').update(output[0].code).digest('base64url').slice(0, 8) + '.js';
-            fs.writeFileSync(path.join(dir, 'assets', name), output[0].code);
+            const code = await squeeze(output[0].code);
+            const name = 'sn-swap-c-' + crypto.createHash('sha256').update(code).digest('base64url').slice(0, 8) + '.js';
+            fs.writeFileSync(path.join(dir, 'assets', name), code);
             const gp = SN + '.swap';
             swapLazy = { from: path.basename(swapChunk.fileName), code: `(${gp} ??= new Promise((ok, no) => { const s = document.createElement('script'), n = document.querySelector('meta[name=csp-nonce]')?.content; s.src = (${TT})(new URL('${name}', document.querySelector('script[data-sn-rt]').src).href); if (n) s.nonce = n; s.onload = () => ok(globalThis.__snswap); s.onerror = () => { ${gp} = null; no(Error('sinter: swap did not load')); }; document.head.append(s); }))` };
           }
@@ -252,8 +253,9 @@ export default function lean(options = {}) {
           const b = await rolldown({ input: navFile, logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define: sharedDefine }, external: (id) => path.resolve(id) == shared, plugins: [...swapPlugin(navFile), ...(MAPS ? [INPUT_MAPS] : [])] });
           const { output } = await b.generate({ format: 'iife', name: '__snnav', codeSplitting: false, minify: !process.env.LEAN_NOMIN, globals: () => '__snrt', sourcemap: MAPS || !!process.env.LEAN_MAP });
           await b.close();
-          const name = 'sn-nav-c-' + crypto.createHash('sha256').update(output[0].code).digest('base64url').slice(0, 8) + '.js';
-          writeScript(dir, name, output[0].code, output[0]);
+          const fin = await finish(output[0].code, output[0]);
+          const name = 'sn-nav-c-' + crypto.createHash('sha256').update(fin.code).digest('base64url').slice(0, 8) + '.js';
+          writeScript(dir, name, fin);
           nav = { file: navFile, load: `[${JSON.stringify(name)},"__snnav",[]]` };
         }
         // what the pages and the shared runtime import dynamically (a lazy package's helpers, a component's script,
@@ -267,9 +269,10 @@ export default function lean(options = {}) {
           const b = await rolldown({ input: shared, logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define }, plugins: [...plugins, ...(MAPS ? [INPUT_MAPS] : [])] });
           const { output } = await b.generate({ format: 'iife', name: '__snrt', generatedCode: { symbols: false }, codeSplitting: false, minify: !process.env.LEAN_NOMIN, sourcemap: MAPS || !!process.env.LEAN_MAP });
           await b.close();
-          rtCode = hint + (lazy.used(output[0].code) ? LOADER : '') + output[0].code;
+          const fin = await finish(hint + (lazy.used(output[0].code) ? LOADER : '') + output[0].code, output[0]);
+          rtCode = fin.code;
           const name = 'sn-rt-c-' + crypto.createHash('sha256').update(rtCode).digest('base64url').slice(0, 8) + '.js';
-          writeScript(dir, name, rtCode, output[0]);
+          writeScript(dir, name, fin);
           // (its tag next to the page's script: the build's `base`, whatever it is)
           sharedTag = name;
         }
@@ -303,8 +306,9 @@ export default function lean(options = {}) {
               const hb = await rolldown({ input: HOLD, logLevel: 'silent' });
               const { output: ho } = await hb.generate({ format: 'iife', codeSplitting: false, minify: !process.env.LEAN_NOMIN });
               await hb.close();
-              holdTag = 'sn-hold-c-' + crypto.createHash('sha256').update(ho[0].code).digest('base64url').slice(0, 8) + '.js';
-              fs.writeFileSync(path.join(dir, 'assets', holdTag), ho[0].code);
+              const hc = await squeeze(ho[0].code);
+              holdTag = 'sn-hold-c-' + crypto.createHash('sha256').update(hc).digest('base64url').slice(0, 8) + '.js';
+              fs.writeFileSync(path.join(dir, 'assets', holdTag), hc);
             }
           }
           flags(define);
@@ -333,13 +337,15 @@ export default function lean(options = {}) {
           // simulated load (Lighthouse's Lantern) chained the stylesheet and its faces behind the whole deferred page script)
           const early = ofPage(EARLY, f), fonts = html.includes('data-sn-fonts') ? fontsCode(html) : '';
           // (transitions between the build's pages: a build of one page has none to go to)
-          const code = hint + (Object.keys(bundle).filter((f) => f.endsWith('.html')).length > 1 ? VT : '') + (early ? '' : fonts) + (pre.length ? AFTER_LOAD.replace('[]', () => JSON.stringify(pre)) : '') + (lazy.used(output[0].code) ? LOADER : '') + output[0].code;
+          const built = hint + (Object.keys(bundle).filter((f) => f.endsWith('.html')).length > 1 ? VT : '') + (early ? '' : fonts) + (pre.length ? AFTER_LOAD.replace('[]', () => JSON.stringify(pre)) : '') + (lazy.used(output[0].code) ? LOADER : '') + output[0].code;
+          const fin = await finish(built, output[0]), code = fin.code;
           const name = path.basename(entry).replace(/-[\w-]{8}\.js$/, '') + '-c-' + crypto.createHash('sha256').update(code).digest('base64url').slice(0, 8) + '.js';
-          writeScript(dir, name, code, output[0]);
+          writeScript(dir, name, fin);
           if (ch) options.sized?.(ch.fileName, code, rtCode);
           // the values the build worked out that the page's code reads (`$d(n)`, in the body's end as sinter writes them):
           // before the page's script, which makes its states with them before the parser reaches the body
-          const ids = new Set([...code.matchAll(/\$d\((\d+)\)/g)].map((x) => x[1]));
+          // (read before the second minifier, which may write the call another way)
+          const ids = new Set([...built.matchAll(/\$d\((\d+)\)/g)].map((x) => x[1]));
           let data = '';
           // (and the head's, the data a server fills and computed values: there before the page's script reads them)
           const headEnd = html.indexOf('</head>');
@@ -364,7 +370,7 @@ export default function lean(options = {}) {
           // the early-requests script: first in the head (after its `<meta charset>`), so its requests leave while the
           // page's scripts download
           if (early) {
-            const ec = earlyScript(early) + fonts, en = path.basename(entry).replace(/-[\w-]{8}\.js$/, '') + '-er-' + crypto.createHash('sha256').update(ec).digest('base64url').slice(0, 8) + '.js';
+            const ec = await squeeze(earlyScript(early) + fonts), en = path.basename(entry).replace(/-[\w-]{8}\.js$/, '') + '-er-' + crypto.createHash('sha256').update(ec).digest('base64url').slice(0, 8) + '.js';
             fs.writeFileSync(path.join(dir, 'assets', en), ec);
             // (nothing before the charset declaration, wherever it is in the head: a browser looks for it in the first 1,024 bytes)
             const h0 = /<head\b[^>]*>/i.exec(html), end = html.indexOf('</head>');
@@ -401,7 +407,7 @@ function once(code, ast, key) {
 const TT = "(function(u){var t=globalThis.trustedTypes;if(typeof t?.createPolicy!='function')return u;var b=new URL('.',document.querySelector('script[data-sn-rt],script[data-sn-page]').src).href;var p=" + SN + ".tt??=t.createPolicy('sinter',{createScriptURL:function(v){if(v.indexOf(b))throw Error('sinter: not a script of this build: '+v);return v}});return p.createScriptURL(u)})";
 
 /** cross-document view transitions between the site's pages: a constructed sheet (a `style-src` policy allows it, an inline `<style>` not) */
-const VT = "try{var __snVt=new CSSStyleSheet;__snVt.replaceSync('@view-transition{navigation:auto}');document.adoptedStyleSheets=[...document.adoptedStyleSheets,__snVt]}catch(e){}\n";
+const VT = "try{let s=new CSSStyleSheet;s.replaceSync('@view-transition{navigation:auto}');document.adoptedStyleSheets=[...document.adoptedStyleSheets,s]}catch(e){}\n";
 /**
  * loads a lazy script once (and first the lazy scripts it imports): its global's value. `x`: [file, global, deps], the file
  * next to the script that defined the loader (the first page script)
@@ -466,6 +472,7 @@ async function firstFrames({ bundle, chunks, dir, rolldown, crypto, ffOf, pageOf
     const b = await rolldown({ input: path.join(dir, fch.fileName), logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define: flags({ 'import.meta.url': 'document.baseURI' }) }, external: (id) => path.resolve(id) == ffFile });
     const { output } = await b.generate({ format: 'iife', codeSplitting: false, minify: !process.env.LEAN_NOMIN, globals: () => '__snff' });
     await b.close();
+    const tablesCode = await squeeze(output[0].code);
     // (the page's dictionary file, the first import of its entry chunk, a block of code alone: the messages its helpers call)
     const dm = output[0].code.includes('sinter.i18n') && /import\s*["']\.\/([^"']*-m-[\w-]{8}\.js)["']/.exec(ch.code);
     const dict = dm ? path.join(path.dirname(path.join(dir, ch.fileName)), dm[1]) : null;
@@ -485,11 +492,12 @@ async function firstFrames({ bundle, chunks, dir, rolldown, crypto, ffOf, pageOf
       const s = await rolldown({ input: FFRT, logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define: flags(define) } });
       const { output: so } = await s.generate({ format: 'iife', name: '__snff', codeSplitting: false, minify: !process.env.LEAN_NOMIN });
       await s.close();
-      shared = 'sn-ff-c-' + crypto.createHash('sha256').update(so[0].code).digest('base64url').slice(0, 8) + '.js';
-      fs.writeFileSync(path.join(dir, 'assets', shared), so[0].code);
+      const sc = await squeeze(so[0].code);
+      shared = 'sn-ff-c-' + crypto.createHash('sha256').update(sc).digest('base64url').slice(0, 8) + '.js';
+      fs.writeFileSync(path.join(dir, 'assets', shared), sc);
     }
-    const name = path.basename(ch.fileName).replace(/-[\w-]{8}\.js$/, '') + '-ff-' + crypto.createHash('sha256').update(output[0].code).digest('base64url').slice(0, 8) + '.js';
-    fs.writeFileSync(path.join(dir, 'assets', name), output[0].code);
+    const name = path.basename(ch.fileName).replace(/-[\w-]{8}\.js$/, '') + '-ff-' + crypto.createHash('sha256').update(tablesCode).digest('base64url').slice(0, 8) + '.js';
+    fs.writeFileSync(path.join(dir, 'assets', name), tablesCode);
     const at = (p) => path.relative(path.join(dir, 'assets'), p).split(path.sep).join('/');
     out.set(f, { files: [shared, ...(dict ? [at(dict)] : []), name], dict });
     FLAGS.set(pf, (FLAGS.get(pf) ?? []).filter((k) => k != 'ff' && k != 'early'));
@@ -597,8 +605,9 @@ async function lazyScripts(bundle, dir, rolldown, crypto, shared, define, nav) {
     }
     const { output } = await b.generate({ format: 'iife', name: glob(f, pg), codeSplitting: false, minify: !process.env.LEAN_NOMIN, globals: g });
     await b.close();
-    const name = path.basename(f).replace(/-[\w-]{8}\.js$/, '') + (pg ? '-' + path.basename(pg, '.js').replace(/-[\w-]{8}$/, '') : '') + '-c-' + crypto.createHash('sha256').update(output[0].code).digest('base64url').slice(0, 8) + '.js';
-    fs.writeFileSync(path.join(dir, 'assets', name), output[0].code);
+    const code = await squeeze(output[0].code);
+    const name = path.basename(f).replace(/-[\w-]{8}\.js$/, '') + (pg ? '-' + path.basename(pg, '.js').replace(/-[\w-]{8}$/, '') : '') + '-c-' + crypto.createHash('sha256').update(code).digest('base64url').slice(0, 8) + '.js';
+    fs.writeFileSync(path.join(dir, 'assets', name), code);
     map.set(f, `[${JSON.stringify(name)},${JSON.stringify(glob(f, pg))},[${deps.map((d) => map.get(d)).join(',')}]]`);
     return reads;
   };
@@ -649,12 +658,136 @@ const inNav = (id) => id.startsWith(DIST + path.sep)
 let MAPS = false;
 /** `build.sourcemap`: the chunks' own maps, which the scripts' maps go through (to the page's HTML, the app's sources) */
 const INPUT_MAPS = { name: 'sn-input-maps', load(id) { const f = id.replace(/[?#].*$/, ''); if (/\.js$/.test(f) && fs.existsSync(f + '.map')) return { code: fs.readFileSync(f, 'utf8').replace(/\n\/\/# sourceMappingURL=.*\s*$/, '\n'), map: fs.readFileSync(f + '.map', 'utf8') }; } };
-/** a script into assets/, with its map (moved by the lines put before the bundle's code) */
-function writeScript(dir, name, code, out) {
-  if (!out.map) return fs.writeFileSync(path.join(dir, 'assets', name), code);
-  const map = { ...out.map, mappings: ';'.repeat(code.slice(0, code.length - out.code.length).split('\n').length - 1) + out.map.mappings };
-  fs.writeFileSync(path.join(dir, 'assets', name), code.replace(/\n\/\/# sourceMappingURL=.*\s*$/, '') + `\n//# sourceMappingURL=${name}.map\n`);
+/**
+ * a script's final text (`code`: the bundle's code, `out`, with lines put before it) and its map, if the bundle has one
+ * (moved down by those lines), after the second minifier
+ */
+async function finish(code, out) {
+  const map = out.map && { ...out.map, mappings: ';'.repeat(code.slice(0, code.length - out.code.length).split('\n').length - 1) + out.map.mappings };
+  return minified(code.replace(/\n\/\/# sourceMappingURL=.*\s*$/, '\n'), map || null);
+}
+/** a script into assets/ (`fin`, finish's), with its map */
+function writeScript(dir, name, { code, map }) {
+  if (!map) return fs.writeFileSync(path.join(dir, 'assets', name), code);
+  fs.writeFileSync(path.join(dir, 'assets', name), code.replace(/\n?$/, '') + `\n//# sourceMappingURL=${name}.map\n`);
   fs.writeFileSync(path.join(dir, 'assets', name + '.map'), JSON.stringify(map));
+}
+
+/**
+ * The second minifier: swc over each classic script's final text, after the bundler's own (oxc), before the script's
+ * name is hashed. oxc does not inline a function with one caller or drop what only it used; swc does (lean-direct.md
+ * §8zb: RealWorld's shared runtime 16,430 -> 15,864 B gzip). Each script gets swc's default compression (three passes)
+ * and one without inlining (`inline: 0, reduce_vars: false`: on Caley's mail page the inlining moved code apart and
+ * the gzip grew), and keeps the smallest by gzip of those and oxc's. Names: no property is renamed, and a script's
+ * top-level names (`var __snrt`, `__snLd`, what other scripts read) stay; a result whose top-level names differ from
+ * the input's is not taken. The function the script is wrapped in stays in parentheses (V8 compiles such a function
+ * at once, not when first called). Uses the app's `@swc/core`, else sinter's own (an optional peer dependency); with
+ * neither, oxc's output as it is. `LEAN_NOMIN=1`: neither minifier; `LEAN_NOSWC=1`: oxc's alone.
+ */
+async function squeeze(code) {
+  return (await minified(code, null)).code;
+}
+/** squeeze, with the script's map (null: none): `{ code, map }` */
+async function minified(code, map) {
+  const as = { code, map };
+  if (process.env.LEAN_NOMIN || process.env.LEAN_NOSWC) return as;
+  const swc = await swcCore();
+  if (!swc) return as;
+  // (gzip -9's size less its header and trailer, the same for every text: what is compared)
+  const { deflateRawSync } = await import('node:zlib');
+  const gz = (s) => deflateRawSync(s, { level: 9 }).length;
+  // (the compile hint's comment, a line of its own that swc would drop: put back above the result, the map moved by it)
+  const h = code.startsWith(HINT) ? HINT : '', body = code.slice(h.length);
+  const inMap = map && h ? { ...map, mappings: map.mappings.replace(/^;/, '') } : map;
+  let names;
+  try { names = topNames(body); } catch { return as; }
+  let best = { ...as, size: gz(code) };
+  // (the compressions at once: swc runs each on a thread of its own)
+  const runs = await Promise.allSettled(SWC_COMPRESS.map((compress) => swc.transform(body, {
+    swcrc: false, configFile: false, isModule: false, minify: true, sourceMaps: !!inMap, ...(inMap && { inputSourceMap: JSON.stringify(inMap) }),
+    jsc: { parser: { syntax: 'ecmascript' }, target: 'esnext', minify: { compress: { ...compress, negate_iife: false }, mangle: true, format: { comments: 'some' } } },
+  })));
+  for (const run of runs) {
+    try {
+      if (run.status == 'rejected') throw run.reason;
+      const r = run.value;
+      const m = inMap ? JSON.parse(r.map) : null, out = pife(r.code, m);
+      if (topNames(out) != names) throw new Error('its top-level names differ');
+      const size = gz(h + out);
+      if (size < best.size) best = { code: h + out, map: m && h ? { ...m, mappings: ';' + m.mappings } : m, size };
+    } catch (e) {
+      if (process.env.LEAN_DEBUG) console.log('swc result not taken:', e?.message ?? e);
+    }
+  }
+  return { code: best.code, map: best.map };
+}
+/** swc's compression, each tried (squeeze) */
+const SWC_COMPRESS = [{ passes: 3 }, { passes: 3, inline: 0, reduce_vars: false }];
+let swcAt;
+/** `@swc/core`: the app's, else sinter's own; null without either */
+function swcCore() {
+  return (swcAt ??= (async () => {
+    try {
+      const at = createRequire(path.join(process.cwd(), 'package.json')).resolve('@swc/core');
+      const m = await import(pathToFileURL(at).href);
+      return m.default ?? m;
+    } catch {}
+    try { const m = await import('@swc/core'); return m.default ?? m; } catch { return null; }
+  })());
+}
+/** a script's top-level names (classic scripts share them): its `var`s outside functions, its functions, `let`, `const` and classes */
+function topNames(code) {
+  const out = [];
+  const walk = (n, top) => {
+    if (!n || typeof n.type != 'string' || /Function|Class/.test(n.type) && !top) return;
+    if (n.type == 'VariableDeclaration') { if (n.kind == 'var' || top) for (const d of n.declarations) out.push(...bound(d.id)); return; }
+    if (n.type == 'FunctionDeclaration' || n.type == 'ClassDeclaration') { if (top) out.push(n.id.name); return; }
+    if (/Expression$|Literal$|^Identifier$/.test(n.type)) return;
+    for (const k of Object.keys(n)) { const v = n[k]; if (Array.isArray(v)) v.forEach((x) => walk(x, false)); else if (v && typeof v == 'object') walk(v, false); }
+  };
+  const bound = (p) => (p.type == 'Identifier' ? [p.name] : p.type == 'ObjectPattern' ? p.properties.flatMap((x) => bound(x.value ?? x.argument)) : p.type == 'ArrayPattern' ? p.elements.filter(Boolean).flatMap(bound) : p.type == 'AssignmentPattern' ? bound(p.left) : p.type == 'RestElement' ? bound(p.argument) : []);
+  for (const st of acorn.parse(code, { ecmaVersion: 'latest', sourceType: 'script' }).body) walk(st, true);
+  return [...new Set(out)].sort().join(',');
+}
+/**
+ * a top-level call of a function written without parentheses around the function (`var x=function(){…}()`): with them;
+ * `map`, the code's source map, moved with them
+ */
+function pife(code, map) {
+  const at = [];
+  const call = (n) => { if (n?.type == 'CallExpression' && n.callee.type == 'FunctionExpression' && code[n.callee.start - 1] != '(') at.push([n.callee.start, '('], [n.callee.end, ')']); };
+  for (const st of acorn.parse(code, { ecmaVersion: 'latest', sourceType: 'script' }).body) {
+    if (st.type == 'ExpressionStatement') (st.expression.type == 'SequenceExpression' ? st.expression.expressions : [st.expression]).forEach(call);
+    else if (st.type == 'VariableDeclaration') for (const d of st.declarations) call(d.init);
+  }
+  // (from the last: what is before an insertion stays where it is)
+  for (const [i, c] of at.sort((a, b) => b[0] - a[0])) {
+    if (map) map.mappings = shiftMappings(map.mappings, code.slice(0, i).split('\n').length - 1, i - code.lastIndexOf('\n', i - 1) - 1);
+    code = code.slice(0, i) + c + code.slice(i);
+  }
+  return code;
+}
+const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+/** source map `mappings` with what is generated at or after column `col` of line `line` one column later */
+function shiftMappings(mappings, line, col) {
+  const lines = mappings.split(';');
+  if (line >= lines.length || !lines[line]) return mappings;
+  let abs = 0;
+  lines[line] = lines[line].split(',').map((seg) => {
+    if (abs < 0) return seg;
+    // (a segment's first field: its column, relative to the segment before on the line)
+    let v = 0, shift = 0, i = 0;
+    for (;; i++) { const d = B64.indexOf(seg[i]); v += (d & 31) << shift; shift += 5; if (!(d & 32)) { i++; break; } }
+    const delta = v & 1 ? -(v >>> 1) : v >>> 1;
+    abs += delta;
+    if (abs < col) return seg;
+    abs = -1;
+    let n = delta + 1, out = '';
+    n = n < 0 ? (-n << 1) | 1 : n << 1;
+    do { let d = n & 31; n >>>= 5; if (n) d |= 32; out += B64[d]; } while (n);
+    return out + seg.slice(i);
+  }).join(',');
+  return lines.join(';');
 }
 /** per page (`index.html`): the runtime flags it turns off */
 const FLAGS = new Map();

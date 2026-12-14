@@ -326,7 +326,7 @@ test('classic scripts: the page\'s over a runtime every page shares, nothing imp
   }
   expect(html.slice(0, h.shared!.index)).not.toMatch(/rel="(module)?preload"[^>]*\.js"/);
   // the shared one: the runtime, on its global; the page's: its bindings and helpers, over that global
-  expect(h.sharedCode).toMatch(/^var __snrt\b/m);
+  expect(h.sharedCode).toMatch(/(^|[;}])var __snrt\b/m);
   expect(h.ownCode).toMatch(/\}\)\(__snrt\);\s*$/);
   expect(h.ownCode).toContain('People');
   expect(h.ownCode).toContain('toUpperCase');

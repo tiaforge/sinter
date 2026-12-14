@@ -124,6 +124,13 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   page's script has come: on the weather example, parser-holding JavaScript went from 6,952 to 453 bytes at the same
   total. Builds of several pages are unchanged ([the spec's lean section](docs/spec.md), "One script for a one-page
   build").
+- A second minifier: where `@swc/core` is installed (an optional peer dependency; sinter does not install it), the
+  build runs swc over each classic script after the bundler's minifier, before the script's name is hashed, and keeps
+  the smaller by gzip; no property and no top-level name is renamed. Weather 9,110 -> 8,771 bytes gzip (`head:
+  'async'` 9,401 -> 9,083), RealWorld's shared runtime 16,430 -> 15,864 and its home page 23,348 -> 22,620, Caley's
+  shared runtime 18,034 -> 17,634, for about 0.1 s of build on weather, 0.6 s on RealWorld and 5 s on Caley.
+  `npm i -D @swc/core` to have it; `LEAN_NOSWC=1` turns it off ([the spec's lean section](docs/spec.md), "The second
+  minifier").
 - sinter-axum can gzip the pages itself: `.gzip(true)` compresses each page's HTML between its placeholders once, at
   `build()`, and only the data per request, still streamed head first. On the RealWorld example it served 1.6x
   (home) to 2.2x (article) the pages per second of compressing whole pages with `CompressionLayer`, for responses

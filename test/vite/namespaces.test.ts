@@ -147,7 +147,7 @@ test('what a page ships of the messages: nothing without a call; the module alon
     expect(count.html).toMatch(/data-sn-ns="m" lang="de">\{"items":\{"s":/);
     expect(count.js).toContain('PluralRules');
     // the page's language is the formatters' locale, without messages too
-    expect(none.js).toMatch(/\(`de`\)/);
+    expect(none.js).toMatch(/\((["'`])de\1\)/);
   } finally {
     rmSync(app, { recursive: true, force: true });
   }
