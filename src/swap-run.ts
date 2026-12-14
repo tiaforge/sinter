@@ -156,7 +156,10 @@ export function heads(s: SwapState, doc: Document, base: URL): { ready: Promise<
       x.addEventListener('error', end);
     }));
   }
-  const own = owned(doc.head).map(add);
+  // (the page's templates at the commit: until then the page shown finds its own by id, the new page's
+  // `sn-t-N` being earlier in the document than templates at the end of its body)
+  const tpl = (n: Node) => (n as Element).localName == 'template' && /^sn-t-/.test((n as Element).id), later = owned(doc.head).filter(tpl);
+  const own = owned(doc.head).filter((n) => !tpl(n)).map(add);
   return {
     ready: Promise.all(loads),
     held: () => [...held.values()],
@@ -187,6 +190,7 @@ export function heads(s: SwapState, doc: Document, base: URL): { ready: Promise<
         sheets.add(twin);
       }
       for (const n of old) (n as ChildNode).remove();
+      own.push(...later.map(add));
       for (const el of s.sheets) if (!kept.has(el)) { el.remove(); stand.get(el)?.remove(); }
       s.sheets = sheets;
     },

@@ -115,11 +115,14 @@ const serve = (from: string, embed = false) => http((req, res) => {
   res.end(body);
 });
 
-test('the build: the templates at the end of the body, none in the head, with embedded data or without', () => {
+// (the page's script binds as the parser goes: its templates are there before the body, lean/vite.ts `templatesFirst`)
+test('the build: the templates last in the head, after every stylesheet, preload and script, none in the body, with embedded data or without', () => {
   for (const d of [out, outEmbed]) {
-    const html = readFileSync(join(d, 'tree/index.html'), 'utf8');
-    expect(html.slice(0, html.indexOf('</head>')), d).not.toContain('<template');
-    expect(html, d).toMatch(/<template id="sn-t-\d+"[^>]*>[\s\S]*<\/template>\s*<\/body>/);
+    const html = readFileSync(join(d, 'tree/index.html'), 'utf8'), head = html.slice(0, html.indexOf('</head>'));
+    const lastFetch = Math.max(...[...head.matchAll(/<link\b[^>]*\brel="(?:stylesheet|modulepreload|preload)"|<script\b/g)].map((m) => m.index!));
+    expect(head.search(/<template id="sn-t-/), d).toBeGreaterThan(lastFetch);
+    expect(head, d).toMatch(/<template id="sn-t-\d+"[^>]*>[\s\S]*<\/template>$/);
+    expect(html.slice(html.indexOf('</head>')), d).not.toContain('<template id="sn-t-');
   }
 });
 

@@ -56,8 +56,8 @@ test('the build: bindings on <title> and <meta content>, the literal content kep
   expect(html).toMatch(/<title data-sn="\d+">Blog<\/title>/);
   expect(html).toMatch(/<meta name="description" content="Notes" data-sn="\d+">/);
   expect(html).toMatch(/<meta property="og:title" content="Blog" data-sn="\d+">/);
-  // the runtime and the page's script, last in the head
-  expect(html).toMatch(/<script src="\/assets\/sn-rt-c-[\w-]{8}\.js" data-sn-rt><\/script><script src="\/assets\/index-c-[\w-]{8}\.js" data-sn-page><\/script>(<style>[^<]*<\/style>)?<\/head>/);
+  // the runtime and the page's script, last in the head but for the page's templates (lean/vite.ts `templatesFirst`)
+  expect(html).toMatch(/<script src="\/assets\/sn-rt-c-[\w-]{8}\.js" data-sn-rt><\/script><script src="\/assets\/index-c-[\w-]{8}\.js" data-sn-page><\/script>(<style>[^<]*<\/style>)?(<template id="sn-t-\d+">[\s\S]*?<\/template>)*<\/head>/);
   // the page's embedded data: no preload of it
   expect(html).not.toContain('href="/api/post"');
 });

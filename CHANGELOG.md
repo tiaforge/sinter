@@ -15,6 +15,60 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ## Unreleased
 
+### Breaking
+
+- One back end: every page is compiled to direct DOM code against a small runtime, and the interpreter (the page
+  module that handed its IR to `mount()`), the early script and the site core's parts are gone. A page's script is a
+  classic script, by default first in the head before the stylesheets, rendering each element as the parser passes
+  it; `sinter({ head: 'async' })` loads it without holding the parser. Builds of several pages load one shared runtime
+  (`sn-rt-c-<hash>.js`) beside the page's own script; a build of one page puts both in one script. Nothing to change in
+  markup; an app that read the built files (`<script type="module">`, `*-head.js`, `modulepreload` links) reads the
+  new ones ([first paint](docs/first-paint.md#the-pages-script)).
+- `sinter({ firstPaint })` (with `firstPaint.budget`) and `sinter({ earlyBudget })` are gone and fail the build:
+  there is no separate early script to turn off or budget. Remove them; `head: 'async'` is the option that keeps the
+  page's script from holding the parser ([configuration](docs/configuration.md)). The budget's warning `SN523` is
+  gone with it.
+- `src/sinter.early.ts` runs first in each page's script, before the config module, not in a head script of its
+  own before the page module: it shares its modules with the page (no [own copies](docs/first-paint.md#your-own-early-code)),
+  so state it sets is the page's. Code that set something again in the page module for that reason can drop it.
+- A component's early renderer (`<name>.early.ts`) and `this.early` are gone, and so is warning `SN543`: a component's
+  script now runs as its root renders, in the page's script, so what it builds from constants, the URL or embedded
+  data is in the first frame without one. Delete the `.early.ts` files and the `this.early` checks
+  (`connected() { this.render(); }`) ([components](docs/components.md)). `data-sn-early="off"` on a
+  component's tag is still accepted and does nothing.
+- Next-page data is gone: sinter no longer requests a page's data while the pointer rests on a link to it. Speculation
+  Rules (`prefetch.html`, on by default) fetch or prerender the next page instead, data and all where the server embeds
+  it. `prefetch: { data: false }` has no effect; remove it. The testing `render()` option `pages`, which made links
+  prefetch, is gone ([navigation](docs/navigation.md)).
+- Back and Forward no longer restore a resource without `cache` from `sessionStorage` when the browser's
+  back/forward cache did not keep the page: such a resource loads again. Give the resource `cache` to have it shown
+  at once and revalidated, as before ([resources](docs/resources.md#caching-across-page-loads)).
+- With [swaps](docs/navigation.md#swaps) on, the old page's streams close and the next page opens its own, as on a page
+  load: a stream whose URL both pages declare is no longer kept open across the swap, and events that arrive during
+  the swap are not handed to the next page. A server that cannot replay them on reconnect has the next page reload
+  what the stream feeds ([sync](docs/sync.md#connection-rules)).
+- `instance(root)` returns the page's one instance (`Instance`), whatever root it is given, and no longer throws
+  `sinter: not mounted`. Its `optimistic(change, run)` and a resource's `subscribe(fn)` are gone: for a change the
+  server hasn't confirmed, emit an event from the element and save it with an action on its tag, whose
+  `data-sn-optimistic` rolls back on failure; pass the data the element shows as props (`data-sn-with`), which sinter
+  sets again when it changes, instead of subscribing. `request()`, `resource(name)` with its reads and writes, and
+  `on(event, fn)` stay ([islands](docs/islands.md#instance-api)).
+- `@tiaforge-ui/sinter/testing`: `firstPaint(html, options)` is gone; `render(html, { firstPaint: true })` renders
+  the page as a build does, with its preloads and placeholders, and `render()` already renders as the page is parsed.
+  The `firstPaint: { early, afterEarly }` form and the `earlyRenderers` option are gone with the early script
+  ([testing](docs/testing.md#first-paint)).
+- The package no longer exports the interpreter's entry points: `@tiaforge-ui/sinter/runtime` and its feature modules
+  `runtime/sse`, `optimistic`, `paginate`, `token`, `signed-in`, `for`, `persist`, `write-through`, `cache`, `refresh`,
+  `versions`, `prefetch`, `select`, `location`, `typing`, `call`, `debounce`, `confirm`, `models`, `early`, `nested`,
+  `lets` and `computed`. Compiled pages imported them, not apps; an app that did imports from
+  `@tiaforge-ui/sinter` instead.
+- `data-sn-preload` no longer writes `<link rel="modulepreload">` into the head: the page's script adds a
+  low-priority `<link rel="preload" as="script">` for the package's scripts after the window's `load` event. A page
+  whose first content needs the package marks that content `data-sn-import` instead ([lazy](docs/lazy.md#when-it-loads)).
+- A page with a `trusted-types` CSP directive lists the policy `sinter` (`trusted-types sinter`): a lazy script's URL
+  (a chunk the page's script loads later: a lazy package, a component's script, a dialog's later code, the navigation
+  script) goes through it ([security](docs/security.md#csp-and-trusted-types)).
+
 ### Added
 
 - With `head: 'async'`, a page whose first render needs no request its script makes (its data embedded with

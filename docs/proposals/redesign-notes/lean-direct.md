@@ -1447,7 +1447,7 @@ settings main's earlier paint is its shell (3–17% of the text), and the branch
 sooner on both visits, CLS 0 on both builds. Mail: full text and LCP sooner on the branch (by 42 and 112 ms). The real losses are small:
 contacts and search, where both paint all the text, by 24–80 ms on the second visit, level or ahead on the third;
 tasks, by 20–40 ms on both visits (runtime and page script, no first frame). Tasks' CLS (0.039) is main's; mail's
-0.046 (main 0.001) was not looked into.
+0.046 (main 0.001) was not looked into (since: §8zd).
 
 **Tried: the page mounts after the first frame's paint** (branch `repeat-yield-experiment`, ef29c51..39bb62c, not
 kept). Where the first frame drew all of the first render and had not been painted when the page's script ran, the
@@ -1674,6 +1674,94 @@ generated and the table's, the same expectations); an independent black-box diff
 (`rowgen-differential`, `rowgen-fuzz`: 206 cases, 2,000 seeds and a fresh 2,000 in chunks) and its real-browser check; weather end to end 22/22
 in both head modes; RealWorld end to end 140/140 with every first frame the same (175 checked).
 
+## 8zd. Mail's layout shift on the repeat visit (2026-12-14)
+
+§8w's open item: on the second visit Caley's mail had CLS 0.046 in its worst run (main + levers 0.001), tasks 0.039 on
+both builds. Builds: this branch at 5f0fc00 with Caley's benchmark config (`vite.lean.config.ts`, `head: 'async'`),
+the same with the fix below, and `cm-l3` (main + levers); 4× CPU, 150 ms, 1.6 Mbps, HTTP/1.1 (Caley's backend), signed
+in, a first visit then the timed one. Each `layout-shift` entry with its sources (`node`, `previousRect`,
+`currentRect`), and in each animation frame the header's height, whether the search field is there and how many of
+the page's `<template id="sn-t-N">` the parser has reached (scratchpad `zc-cls.mjs`).
+
+**The cause: the page's templates were at the end of the body.** The one shift on mail, in every run that had it:
+
+| run | FCP | first painted frame | shift at | source |
+| --- | ---: | --- | ---: | --- |
+| shifted (block build, 2 of 8) | 402–416 | header 49 px, no search field, 0–8 of 280 templates parsed | 540–625 | `div.message-list-scroll` 0,49 412×774 → 0,89 412×699 |
+| shifted (async build, 1 of 8 idle, 4 of 12 under load) | 384–576 | the same, 0 templates parsed | 517–874 | the same, 0.0457 |
+| not shifted | 439–656 | header 89 px with the search field, 59–280 templates parsed | – | – |
+
+The page's script, cached, runs during the parse and binds each root once the parser has passed it *and the templates
+it renders are there* (`roots` in rt.ts). The compiler puts every `sn-t-N` at the end of the body (`placeTemplates`):
+on mail 81 KB of the 98 KB page, after `</main>`. The header's `<h2>` (a text binding) binds at once, but the anchors
+after it (`<!--sn 47-->`…`<!--sn 51-->`: the toolbar, the search field behind `data-sn-if="cur.folder_id ||
+cur.mailbox"`, true from the persisted view) wait for templates the parser has not reached. Where the browser paints
+in that gap (the parser yields between chunks; likelier under load, so 0–33% of runs), the header is painted 40 px
+short, and when the templates arrive the field renders and pushes the list down: 0.0457. Main never painted that gap:
+its early file's templates (14 of them, the first render's) were in the head (`placeTemplates` with `early`, removed
+with the early script in 43512c2), and its page module renders after the parse. Not fonts, images, the mail reader, a
+placeholder or the rows: the one source is the list's scroll container, moved by exactly the field's 40 px.
+
+**The fix (sinter, build).** On a page whose script binds as the parser goes (no first frame, not `defer`), the build
+moves the page's templates to the end of the `<head>` (`templatesFirst` in src/lean/vite.ts, after the page's scripts
+and stylesheets: nothing the browser fetches waits behind them). A root the parser passes then has its templates, binds
+in the parser's task, and the browser cannot paint it unrendered: what the spec's "It renders as the parser goes"
+promised. Pages with a first frame keep them at the end (the first frame draws at `interactive`, after the whole
+parse; their page script is `defer`). Caley: mail, tasks, calendar (280, 87, 112 templates) move; contacts, settings,
+search (first frames) do not. A swap appends the new page's templates to the head at the commit (src/swap-run.ts
+`heads`), not while it prepares: until then the page shown still finds its own `sn-t-N` first. Test:
+test/vite/templates-first.test.ts (the head, then once the page's script has been sent the body up to the paragraph
+after a branch, the rest later; before the fix the branch is missing in the frames painted meanwhile and the paragraph
+moves, after it neither).
+
+**Before and after, mail, repeat visit:**
+
+| | runs | runs with a shift | CLS max | FCP med | 98% text med |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| branch, idle | 20 | 0 | 0 | 486 | 652 |
+| fix, idle | 20 | 0 | 0 | 500 | 594 |
+| branch, 3 busy cores beside | 12 | 4 | 0.0457 | – | – |
+| fix, 3 busy cores beside | 12 | 0 | 0 | – | – |
+
+ff6.mjs, 7 runs each, interleaved (FCP / text in first painted frame / 98% text / LCP / CLS max, ms):
+
+| | branch | fix | main + levers |
+| --- | --- | --- | --- |
+| repeat: mail | 484 / 91% / 727 / 484 / 0 | 492 / 91% / 642 / 492 / 0 | 336 / 5% / 834 / 596 / 0.001 |
+| repeat: tasks | 328 / 24% / 438 / 440 / 0.032 | 340 / 24% / 447 / 456 / 0.032 | 288 / 24% / 416 / 420 / 0.032 |
+| repeat: calendar | 408 / 100% / 399 / 408 / 0 | 408 / 100% / 403 / 408 / 0 | 296 / 1% / 477 / 472 / 0 |
+| cold: mail | 524 / 4% / 1548 / 1540 / 0.046 | 524 / 4% / 1599 / 1600 / 0.046 | 620 / 5% / 1574 / 1572 / 0.046 |
+| cold: tasks | 460 / 17% / 845 / 856 / 0.032 | 452 / 17% / 843 / 852 / 0.032 | 596 / 24% / 826 / 832 / 0.032 |
+| cold: calendar | 372 / 15% / 700→813 / 820 / 0.589 | 360 / 15% / 689→810 / 812 / 0.589 | 588 / 1% / 836 / 840 / 0.729 |
+
+(load 0.9–2.4 for the repeat runs, 3.2–3.7 for the cold ones: another session was building. Calendar's 98% column
+cold: 30% → 98%.) The race does not show in an idle 7- or 20-run sample, which is why §8w's 0.046 was a worst run;
+under load it is a third of the runs before and none after. FCP, text and LCP move within noise; the templates cost
+nothing visible on the cold visit (mail's head grows by 10.6 KB gzip, the shell's paint the same 524 ms).
+
+**What remains is Caley's, on both builds:**
+- *Tasks, 0.032 (0.039 in §8w's viewport accounting), every run, main the same.* `div.tasks-footer` (the quick-add row)
+  moves 146 → 426 px when the tasks arrive: the footer renders as soon as `lists` (cached) has entries, above where the
+  rows will be, and the rows come from `alloy-sortable`'s items and helpers (`openRoots`, `treeOf`), whose height the
+  build cannot reserve. For Caley's authors: render the footer once the tasks have loaded (`data-sn-if="view === 'list'
+  && smart !== 'completed' && lists.length > 0 && !!$meta.tasks.loadedAt"`: an element that appears is no shift), or
+  keep it at the bottom of the scroll area (`.tasks-footer { position: sticky; inset-block-end: 0 }` with the column's
+  `margin-block-start: auto`), so that rows arriving above it do not move it.
+- *Mail, cold visit, 0.046 on all three builds.* The same field: the first paint is the server's markup, before the
+  page's script has arrived, and the field is a branch of a persisted value. For Caley's authors: give the header the
+  field's row before it renders (`.message-list-header { min-block-size: <header with the field> }`), or keep the field
+  in the markup and hide it with `data-sn-attr="{hidden: !(cur.folder_id || cur.mailbox)}"` where no view is shown.
+- *Mail, main, 0.0006:* `<alloy-range>`'s label widening (104 → 140 px) when its text arrives.
+- *Calendar, cold, 0.59 (main 0.73):* the week's day cells growing as the events arrive. Not looked into.
+
+**Checks.** The suite (356 files, 3,374 passed, 5 skipped: one more skip than §8zb's count, the VS Code test that needs
+the example's install, absent from a worktree); three build tests that asserted the templates at the end of the body
+now assert them last in the head (fonts-defer, head-bindings, trusted-types). sinter-markdown 47 of 48 (the parser
+check fails on any copy whose `node_modules` are links: rolldown writes the resolved paths in its region comments).
+RealWorld's e2e 140/140, every first frame the same (175 checked, differ=0): its home page (24 templates) is the one
+that moves; the others have first frames.
+
+
 ## 9. How this was measured
 
 - Builds: `examples/realworld` as shipped; the same with `bench/direct`'s plugin (`WITH_DIRECT=1` copies);
@@ -1687,3 +1775,13 @@ in both head modes; RealWorld end to end 140/140 with every first frame the same
   `docs/proposals/redesign-notes/direct-code.md` §3, §7 on `claude/tender-sagan-2yomjr`). Weather Solid, Preact and
   VanJS: the benchmark's own builds of each app, gzip -9 of their JS (§8z).
 - Gate 0: `bench/lean/README.md` (builds, e2e, Lighthouse and byte tools, with their commands).
+- Page-load timing, Lighthouse runs, traces and the early-click check (§8f to §8zb): the scratch scripts these
+  sections name (`ff4.mjs` to `ff6.mjs`, `lcp-real.mjs`, `h2proxy.mjs`, `click3.mjs`, `ctl.mjs`, `ctprof.mjs`,
+  `ctinit.mjs`, `rep-trace.mjs`, `rep-sum.mjs`, `bm-chain2.sh`, `bm-lhagg.mjs`, `lcp-lantern.mjs`) are now committed as
+  `bench/lean/measure/`. Its README gives the throttling profile (Lighthouse's mobile profile applied through the
+  DevTools protocol: 4x CPU, 150 ms, 1.6 Mbps, 412x823), how to build and serve each app, and which tool replaces
+  which script. The old invocations map to it as follows: `FAST=1 REPEAT=1 CALEY=1 node ff6.mjs 9 a=… b=… -- <paths>`
+  is `node bench/lean/measure/load.mjs --runs 9 --fast --repeat 1 --caley a=… b=… -- <paths>`, with `--h2` in place
+  of a separately started `h2proxy.mjs`. `bm-chain2.sh` is `lh.mjs`, and `rep-sum.mjs` is `probe.mjs trace-sum`. For
+  a go/no-go between two builds, `ab.mjs` interleaves paired loads (ABBA) and reports the median paired difference
+  with a sign-test and a bootstrap 95% interval.

@@ -141,7 +141,7 @@ function dropNodes(cx: Compiler, gone: Set<NodeDef>) {
   }
 }
 
-/** Where each head template goes: at the end of the `<body>`, where nothing waits for them. In id order. */
+/** Where each head template goes: at the end of the `<body>`, in id order (a build moves them to the head where the page binds as the parser goes: lean/vite.ts `templatesFirst`). */
 export function placeTemplates(cx: Compiler, doc: P5Parent) {
   if (!cx.headTemplates.size) return;
   const head = cx.head ?? findHead(doc), body = findBody(doc);

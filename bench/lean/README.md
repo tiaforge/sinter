@@ -27,6 +27,8 @@ tools.
   a build. `net.ts`: the request core. `net-token.ts`: tokens. `env.ts`: the outside world, which the testing module
   replaces. `rt-*.ts`: optional parts a page imports where its IR needs them.
 - `src/testing/lean.ts`: what `render()` mounts.
+- `measure/`: the page-load tools (load timing, paired A/B, Lighthouse, traces, the early-click check), with their
+  README.
 - `configs/`: Vite configs for the benchmarks (weather, Caley). `make-rw.sh <dest>`: a RealWorld copy with platform
   navigation (`swap: false, prefetch: false`); `bench/direct/tools/realworld/make-copy.sh` makes one as shipped
   (swaps on).

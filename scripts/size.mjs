@@ -126,9 +126,20 @@ const entries = {
 // dates, about 10 ms of script before they are on screen, 40 ms on a CPU slowed 4x): the article to 57.25 KB (58,602 B)
 // On 2026-12-12 the interpreter back end and the early head scripts were removed: the minimal pages' budgets and the
 // shared head script's went with them
+// Added on 2026-12-14: what a page loads after its first load counts too (`scriptsOf`: the scripts its scripts name,
+// loaded with `__snLd` or a script element: the navigation script, the swap's rest, the lazy chunks such as rt-act,
+// rt-layers and rt-qlink, a dialog's later module, a first-frame table not in the head). Each page's total (first load
+// and later, each file once) about 8 to 9% over that day's (article 61,504 B, editor 35,274 B, index 32,417 B, login
+// 34,263 B, profile 37,574 B, register 34,283 B, settings 34,799 B; the multilingual status page 6,371 B, nothing
+// later), and the two scripts every RealWorld page shares later on their own, about 12% over (the navigation script
+// 2,289 B, the swap's rest 4,130 B). Each page's later scripts are reported apart (`, later`), not budgeted: its total is
 const BUDGET = {
-  'multilingual de/status': 9.75 * 1024, 'multilingual de/status, html': 0.875 * 1024,
+  'multilingual de/status': 9.75 * 1024, 'multilingual de/status, html': 0.875 * 1024, 'multilingual de/status, total': 9.75 * 1024,
   'realworld article': 57.25 * 1024,
+  'realworld article, total': 65 * 1024, 'realworld editor, total': 37.5 * 1024, 'realworld index, total': 34.5 * 1024,
+  'realworld login, total': 36.5 * 1024, 'realworld profile, total': 40 * 1024, 'realworld register, total': 36.5 * 1024,
+  'realworld settings, total': 37 * 1024,
+  'realworld navigation script': 2.5 * 1024, 'realworld swap script': 4.5 * 1024,
 };
 let failed = false;
 const gz = (b) => gzipSync(b, { level: 9 }).length;
@@ -136,7 +147,29 @@ function report(name, min, size) {
   const budget = BUDGET[name];
   const over = budget && size > budget;
   if (over) failed = true;
-  console.log(`${name.padEnd(23)} ${String(min).padStart(6)} B min  ${String(size).padStart(6)} B gzip${budget ? `  (budget ${budget})${over ? '  OVER' : ''}` : ''}`);
+  console.log(`${name.padEnd(30)} ${String(min).padStart(6)} B min  ${String(size).padStart(6)} B gzip${budget ? `  (budget ${budget})${over ? '  OVER' : ''}` : ''}`);
+}
+/**
+ * A built page's scripts (`out`: the build's directory, `html`: the page's HTML): `first`, what its HTML loads (its
+ * `<script src>`, a `modulepreload`); `later`, the build's scripts those name, and those name in turn: what the page
+ * may load once it runs (`__snLd`: the navigation script, the swap's rest, a lazy chunk, a dialog's later module, a
+ * first-frame table not in the head), each file once. Paths relative to `out`
+ */
+function scriptsOf(out, html) {
+  const first = [...new Set([...html.matchAll(/<script\b[^>]* src="([^"]+)"|<link rel="modulepreload"[^>]* href="([^"]+)"/g)].map((m) => (m[1] ?? m[2]).replace(/^\//, '')))];
+  const assets = readdirSync(join(out, 'assets')).filter((f) => f.endsWith('.js')).map((f) => `assets/${f}`);
+  const later = [], seen = new Set(first);
+  for (let i = 0, q = [...first]; i < q.length; i++) {
+    const code = readFileSync(join(out, q[i]), 'utf8');
+    for (const a of assets) if (!seen.has(a) && code.includes(a.slice('assets/'.length))) { seen.add(a); later.push(a); q.push(a); }
+  }
+  return { first, later };
+}
+/** the scripts' bytes, minified and gzip, each file once */
+function bytesOf(out, files) {
+  let raw = 0, size = 0;
+  for (const f of files) { const code = readFileSync(join(out, f)); raw += code.length; size += gz(code); }
+  return [raw, size];
 }
 try {
   for (const [name, code] of Object.entries(entries)) {
@@ -170,18 +203,21 @@ try {
   const libs = Object.keys(JSON.parse(readFileSync(join(realworld, 'package.json'), 'utf8')).dependencies ?? {}).filter((d) => !d.startsWith('@tiaforge-ui/'));
   const out = join(dir, 'realworld');
   await build({ root: realworld, configFile: join(realworld, 'vite.config.js'), logLevel: 'silent', build: { outDir: out, emptyOutDir: true, rollupOptions: { external: libs } } });
+  // (and, from 2026-12-14, what each page loads later and the two together; the shared scripts loaded later on their own)
+  const laterShared = new Set();
   for (const f of readdirSync(out).filter((f) => f.endsWith('.html')).sort()) {
     const html = readFileSync(join(out, f), 'utf8');
-    // each file once: the early file's shared chunk is preloaded with it and for the page bundle; the
-    // classic head scripts (sinter's early script, the page's early chunk) count too
-    const srcs = [...new Set([...html.matchAll(/<script\b[^>]* src="([^"]+)"|<link rel="modulepreload"[^>]* href="([^"]+)"/g)].map((m) => m[1] ?? m[2]))];
-    let raw = 0, size = 0;
-    for (const s of srcs) {
-      const code = readFileSync(join(out, s));
-      raw += code.length;
-      size += gz(code);
-    }
-    report(`realworld ${f.replace('.html', '')}`, raw, size);
+    // each file once; the classic head scripts (the early-requests script, the first frame's) count too
+    const { first, later } = scriptsOf(out, html), name = `realworld ${f.replace('.html', '')}`;
+    report(name, ...bytesOf(out, first));
+    report(`${name}, later`, ...bytesOf(out, later));
+    report(`${name}, total`, ...bytesOf(out, [...first, ...later]));
+    for (const l of later) laterShared.add(l);
+  }
+  // the scripts loaded later that every page shares: the navigation script, the swap's rest
+  for (const [what, re] of [['navigation script', /^assets\/sn-nav-c-/], ['swap script', /^assets\/sn-swap-c-/]]) {
+    const files = [...laterShared].filter((l) => re.test(l));
+    if (files.length) report(`realworld ${what}`, ...bytesOf(out, files));
   }
   // a page in two languages (localePrefix): the multilingual example's German status page, its scripts and its HTML.
   // The example needs nothing but sinter, linked to this checkout as `file:../..` would
@@ -191,10 +227,9 @@ try {
   await build({ root: multilingual, configFile: join(multilingual, 'vite.config.js'), logLevel: 'silent', build: { outDir: mlOut, emptyOutDir: true } });
   {
     const html = readFileSync(join(mlOut, 'de/status/index.html'));
-    const srcs = [...new Set([...html.toString().matchAll(/<script\b[^>]* src="([^"]+)"|<link rel="modulepreload"[^>]* href="([^"]+)"/g)].map((m) => m[1] ?? m[2]))];
-    let raw = 0, size = 0;
-    for (const s of srcs) { const code = readFileSync(join(mlOut, s)); raw += code.length; size += gz(code); }
-    report('multilingual de/status', raw, size);
+    const { first, later } = scriptsOf(mlOut, html.toString());
+    report('multilingual de/status', ...bytesOf(mlOut, first));
+    report('multilingual de/status, total', ...bytesOf(mlOut, [...first, ...later]));
     report('multilingual de/status, html', html.length, gz(html));
   }
   // the example's libraries, each as the article page loads it (an entry inside the example, so it resolves there)

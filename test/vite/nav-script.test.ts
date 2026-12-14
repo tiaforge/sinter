@@ -1,15 +1,14 @@
 // @vitest-environment node
-// The navigation script (src/lean/rt-navs.ts): with the shared runtime (`shared: 'core'`, the default), what decides on
+// The navigation script (src/lean/rt-navs.ts): with the shared runtime (a build of more than one page), what decides on
 // navigations (swaps, `sn-navigate` guards) is a classic script of its own, `sn-nav-c-<hash>.js`, out of the shared
 // runtime and the head: the pages that use it load it once they have rendered, the others not at all. sinter's swap-run
-// reads it (`__snnav`). With `shared: 'all'` it stays in the shared runtime.
+// reads it (`__snnav`).
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { build } from 'vite';
 import { afterAll, expect, test } from 'vitest';
 import sinter from '../../src/vite.js';
-import lean from '../../src/lean/vite.js';
 
 const src = resolve(__dirname, '../../src');
 const alias = [{ find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
@@ -20,14 +19,13 @@ const page = (body: string) => `<!doctype html><html><head><title>x</title></hea
 const GUARD = `<form data-sn-state="{ dirty: false }" data-sn-on-input="dirty = true" data-sn-on-sn-navigate="dirty && $event.preventDefault()"><input></form><a href="/plain.html">plain</a>`;
 const PLAIN = `<p data-sn-state="{ n: 1 }"><b data-sn-text="n"></b><button data-sn-on-click="n = n + 1">+</button></p><a href="/">home</a>`;
 
-/** `shared`: the lean back end's own option (not sinter's), its plugins in place of the ones sinter() adds */
-async function app(options: Parameters<typeof sinter>[0], files: Record<string, string>, shared?: false | 'all') {
+async function app(options: Parameters<typeof sinter>[0], files: Record<string, string>) {
   const root = mkdtempSync(join(tmpdir(), 'sinter-nav-script-'));
   dirs.push(root);
   for (const [f, text] of Object.entries(files)) { mkdirSync(join(root, f, '..'), { recursive: true }); writeFileSync(join(root, f), text); }
   const out = join(root, 'dist');
   const input = Object.fromEntries(Object.keys(files).map((f) => [f.replace(/\.html$/, ''), join(root, f)]));
-  const plugins = shared === undefined ? [sinter(options)] : [(sinter(options) as any[]).flat().filter((p) => !/^sinter-(direct|lean)/.test(p?.name ?? '')), lean({ shared })];
+  const plugins = [sinter(options)];
   await build({ root, logLevel: 'silent', plugins, resolve: { alias }, build: { outDir: out, emptyOutDir: true, minify: false, rollupOptions: { input } } });
   const assets = readdirSync(join(out, 'assets'));
   const read = (f: string) => readFileSync(join(out, 'assets', f), 'utf8');
@@ -51,7 +49,7 @@ test('the guards are a script of their own, loaded by the page that has them, no
   expect(a.pageScript(a.html('plain/index.html'))).not.toContain('sn-nav-c-');
 }, 60_000);
 
-test('swaps: the navigation script holds them and loads swap-run, which reads it; with shared: all or false, none', async () => {
+test('swaps: the navigation script holds them and loads swap-run, which reads it', async () => {
   const files = { 'index.html': page(PLAIN), 'about.html': page(PLAIN.replace('href="/"', 'href="/about.html"')) };
   const a = await app({ swap: true }, files);
   const nav = a.file(/^sn-nav-c-/)!, swapRun = a.file(/^sn-swap-c-/)!, rt = a.file(/^sn-rt-c-/)!;
@@ -60,11 +58,4 @@ test('swaps: the navigation script holds them and loads swap-run, which reads it
   expect(a.read(rt)).not.toContain(swapRun);
   expect(a.read(swapRun)).toContain('__snnav');
   for (const f of ['index.html', 'about/index.html']) expect(a.pageScript(a.html(f))).toContain(nav);
-  const all = await app({ swap: true }, files, 'all');
-  expect(all.file(/^sn-nav-c-/)).toBeUndefined();
-  expect(all.read(all.file(/^sn-rt-c-/)!)).toContain('sourceElement');
-  // (one script per page: the swaps in it, at once)
-  const none = await app({ swap: true }, files, false);
-  expect(none.file(/^sn-(nav|rt)-c-/)).toBeUndefined();
-  expect(none.pageScript(none.html('index.html'))).toContain('sourceElement');
 }, 60_000);

@@ -81,11 +81,10 @@ export default function lean(options = {}) {
    * of several) has nothing to share it with: its runtime is in the page's script (one request, one compression stream)
    */
   let ONE = false;
-  const sharedMode = () => options.shared ?? (ONE ? false : 'core');
-  /** the navigation script (rt-navs.js): a build whose shared runtime is the core */
+  /** the navigation script (rt-navs.js): a build with the shared runtime */
   // (`vite build`, not the dev server, whose modules are the browser's)
   let BUILD = false;
-  const lateNav = () => BUILD && options.classic !== false && !!sharedMode() && sharedMode() != 'all';
+  const lateNav = () => BUILD && !ONE;
   /** each page's later module: its code, by id */
   const later = new Map();
   /**
@@ -93,7 +92,7 @@ export default function lean(options = {}) {
    * (`head: 'async'`), with the shared runtime; each page's first-frame module, its code by id, and by page its id or
    * why it has none
    */
-  const ffOn = () => BUILD && options.head == 'async' && options.classic !== false && !!sharedMode();
+  const ffOn = () => BUILD && options.head == 'async' && !ONE;
   const ffCode = new Map(), ffOf = new Map();
   let ffEntry = false;
   // (what a page uses that the generator does not support fails its build)
@@ -180,20 +179,17 @@ export default function lean(options = {}) {
       name: 'sinter-lean:classic',
       apply: 'build',
       enforce: 'post',
-      // `shared` (false, 'core', 'all'): the runtime in one chunk of its own, which becomes one classic script every page loads (cached
-      // across pages); 'core' (or true): the core and what it imports, the optional parts staying in each page's script;
-      // 'all': every module of the package
-      // (by default 'core': a visitor's later pages load only their own code; false: one script per page, the smallest
-      // first load)
-      // (and with the core, the navigation modules: one chunk of their own, `sn-nav`, which becomes the navigation script)
-      config: () => ({ build: { modulePreload: false, ...(options.shared !== false && { rolldownOptions: { output: { codeSplitting: { groups: [
-        { name: 'sn-rt', priority: 2, test: (id) => !!sharedMode() && inShared(id, sharedMode()) },
+      // the shared runtime: the core and what it imports in one chunk of its own, which becomes one classic script every
+      // page loads (cached across pages: a visitor's later pages load only their own code), the optional parts staying in
+      // each page's script; and the navigation modules: one chunk of their own, `sn-nav`, which becomes the navigation
+      // script (neither in a build of one page, `ONE`: its runtime is in the page's script)
+      config: () => ({ build: { modulePreload: false, rolldownOptions: { output: { codeSplitting: { groups: [
+        { name: 'sn-rt', priority: 2, test: (id) => !ONE && inShared(id) },
         { name: 'sn-nav', priority: 1, test: (id) => lateNav() && inNav(id) },
-      ] } } } }) } }),
+      ] } } } } }),
       // (`build.sourcemap`: the scripts' maps)
       configResolved(c) { MAPS = !!c.build.sourcemap; },
       async writeBundle(out, bundle) {
-        if (options.classic === false) return;
         const dir = out.dir, req = createRequire(path.join(process.cwd(), 'package.json'));
         // (the app's rolldown, else the one its Vite brings, else sinter's)
         const from = (r, id) => { try { return r.resolve(id); } catch { return null; } };
@@ -232,7 +228,7 @@ export default function lean(options = {}) {
         // sinter's `compileHints`: its entry chunks start with the hint that their functions run on load (compiled at
         // once, not when first called); the scripts made of them keep it (not the lazy ones, loaded when asked for)
         const hint = Object.values(bundle).some((c) => c.type == 'chunk' && c.isEntry && c.code.startsWith(HINT)) ? HINT : '';
-        const rtChunk = sharedMode() && Object.values(bundle).find((c) => c.type == 'chunk' && c.name == 'sn-rt');
+        const rtChunk = !ONE && Object.values(bundle).find((c) => c.type == 'chunk' && c.name == 'sn-rt');
         const sharedDefine = { 'import.meta.url': 'document.baseURI', 'globalThis.__snNo_env': 'true' };
         if (rtChunk) {
           // (the flags every page has: what no page uses stays out of the shared scripts too)
@@ -400,6 +396,8 @@ export default function lean(options = {}) {
             const ea = h0 ? (cs ? h0.index + cs.index + cs[0].length : h0.index + h0[0].length) : -1;
             if (ea >= 0) html = html.slice(0, ea) + `<script src="${to + en}"></script>` + html.slice(ea);
           }
+          // (a page whose script binds its roots as the parser passes them: its templates before the body)
+          if (!ff && !theirs) html = templatesFirst(html);
           fs.writeFileSync(file, html);
           used.add(entry);
           } });
@@ -431,6 +429,42 @@ export default function lean(options = {}) {
       },
     },
   ];
+}
+
+/**
+ * The page's templates (`<template id="sn-t-N">`, which the compiler writes at the end of the `<body>`) moved to the end
+ * of the `<head>`, in their order, on a page whose script binds each root as the parser passes it (no first frame, not
+ * `defer`): a root binds only once the templates it renders are there, so with them at the end of the body a root the
+ * parser had passed waited for them while the browser painted what follows it, and its branch then pushed that down
+ * (Caley mail's search field on a repeat visit, the list below it 40 px down: CLS 0.046, lean-direct.md §8zd). Left as
+ * it is where anything but templates follows the first of them in the body.
+ */
+export function templatesFirst(html) {
+  const head = html.indexOf('</head>'), end = html.lastIndexOf('</body>');
+  if (head < 0 || end < head) return html;
+  const re = /<template id="sn-t-\d+"/g;
+  re.lastIndex = head;
+  const first = re.exec(html);
+  if (!first || first.index > end) return html;
+  const moved = [];
+  let at = first.index;
+  for (;;) {
+    while (at < end && /\s/.test(html[at])) at++;
+    if (!html.startsWith('<template id="sn-t-', at)) break;
+    // to its own `</template>`: a template its content holds counts
+    const tag = /<template\b|<\/template\s*>/gi;
+    tag.lastIndex = at + 1;
+    let depth = 1, stop = -1;
+    for (let m = tag.exec(html); m; m = tag.exec(html)) {
+      depth += m[0][1] === '/' ? -1 : 1;
+      if (!depth) { stop = m.index + m[0].length; break; }
+    }
+    if (stop < 0 || stop > end) return html;
+    moved.push(html.slice(at, stop));
+    at = stop;
+  }
+  if (html.slice(at, end).trim()) return html;
+  return html.slice(0, head) + moved.join('') + html.slice(head, first.index) + html.slice(at);
 }
 
 /**
@@ -577,7 +611,7 @@ async function lazyScripts(bundle, dir, rolldown, crypto, shared, define, nav, r
   const importers = (f) => chunks.filter((c) => c.dynamicImports.includes(f) || c.imports.includes(f));
   const cand = new Set(chunks.filter((c) => !swapRun(c) && !isShared(c.fileName) && chunks.some((p) => p.dynamicImports.includes(c.fileName))).map((c) => c.fileName));
   const pageOf = new Map(); // lazy chunk: the page chunk it reads
-  // a chunk the pages share (with `shared: false`, the runtime): each page's script that holds it puts what the lazy
+  // a chunk the pages share: each page's script that holds it puts what the lazy
   // chunks import of it on a global (`__snc…`); a lazy chunk may read one that each of its importers holds
   const closure = (f, seen = new Set()) => { if (!seen.has(f)) { seen.add(f); for (const i of by.get(f)?.imports ?? []) closure(i, seen); } return seen; };
   const names = (c, i) => {
@@ -701,12 +735,11 @@ async function lazyScripts(bundle, dir, rolldown, crypto, shared, define, nav, r
   return { plugin, pages, forPage, used: (code) => code.includes('__snLd(') };
 }
 
-/** the package's modules the shared runtime holds: 'all' of them, else the core (its imports come along) */
+/** the package's modules the shared runtime holds: the core (its imports come along) */
 const DIST = path.dirname(path.dirname(RT));
 // (with the core, the new page's side of a morph, which listens from the first render; the navigation modules are a
 // group of their own, `inNav`)
-const inShared = (id, mode) => id.startsWith(DIST + path.sep) && (mode == 'all'
-  || /[\\/]lean[\\/](rt|env|net|net-token|rt-reveal)\.[jt]s$/.test(id)
+const inShared = (id) => id.startsWith(DIST + path.sep) && (/[\\/]lean[\\/](rt|env|net|net-token|rt-reveal)\.[jt]s$/.test(id)
   || /[\\/](dist|src)[\\/]vt-types\.[jt]s$/.test(id));
 /**
  * the navigation script's modules (with the core): sinter's navigation modules, which a page with swaps or `sn-navigate`

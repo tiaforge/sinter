@@ -41,7 +41,7 @@ In a real browser it is the other way round. The same builds and server, Chromiu
 
 Lighthouse does not load the page throttled: it loads it at full speed and simulates the throttled load from the
 requests it saw. That model charges sinter's second parser-blocking script about 150 ms: with the runtime and the page
-in one script (the build's `shared: false`) the same app scores FCP 1054, LCP 1355 (3 runs), ahead of VanJS, while in
+in one script (the build's former `shared: false`, since removed) the same app scores FCP 1054, LCP 1355 (3 runs), ahead of VanJS, while in
 the browser that script is 20–30 ms slower, since the runtime no longer runs while the page's script downloads. A tiny
 extra blocking script in front of the one script puts the 150 ms back on Lighthouse's FCP. The tables below are the
 previous back end's.
