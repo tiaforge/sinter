@@ -3,6 +3,7 @@
 // that does not; with it on, the page behaves as with it off.
 import { expect, test } from 'vitest';
 import { render } from '../../src/testing/index.js';
+import { itemKey } from '../../src/lean/generate.js';
 
 const g = globalThis as any;
 let app: Awaited<ReturnType<typeof render>> | null = null;
@@ -66,3 +67,73 @@ test('clear, a list in a row: kept where it is first in its parent, left out whe
   await flush();
   expect([...root.querySelectorAll('li')].map((e) => e.textContent)).toEqual(['h']);
 });
+
+// ---- `kit`: a key that reads only the item, called with the item (generate.ts `itemKey`); one that reads more is
+// called with a row scope (`kfn`)
+
+test('itemKey: the item alone, else null', () => {
+  expect(itemKey('($) => $.d.date', 'd')).toBe('($) => $.date');
+  expect(itemKey('($) => ($.d.id + "-" + $.d.v)', 'd')).toBe('($) => ($.id + "-" + $.v)');
+  expect(itemKey('($) => $.d.id + $.i', 'd')).toBe(null);
+  expect(itemKey('($) => $.d.id + $.$s0.x', 'd')).toBe(null);
+  expect(itemKey('($) => $[\'d\'].id', 'd')).toBe(null);
+  expect(itemKey('($) => f($)', 'd')).toBe(null);
+  expect(itemKey('($) => $.d.xs.map(($) => $.d)', 'd')).toBe(null);
+  expect(itemKey('($) => $?.d.id', 'd')).toBe(null);
+});
+
+const keyed = (key: string) => `<div data-sn-state="{ xs: [{ id: 1, t: 'a' }, { id: 2, t: 'b' }, { id: 3, t: 'c' }], k: 'x' }">
+  <button id="rev" data-sn-on-click="xs = [...xs].reverse()">rev</button><button id="dup" data-sn-on-click="xs = [xs[0], xs[0], xs[1]]">dup</button>
+  <ul><template data-sn-for="(x, i) in xs" data-sn-key="${key}"><li data-sn-text="x.t + i"></li></template></ul></div>`;
+for (const [key, kit, moves] of [['x.id', true, true], ['x.id + k', false, true], ['x.id + \'-\' + i', false, false]] as const) {
+  test(`kit, the key ${key}: ${kit ? 'the item\'s' : 'a row scope\'s'}; rows kept by key as they move, a key twice`, async () => {
+    const no = await flagsOf(keyed(key));
+    expect([no('kit'), no('kfn')]).toEqual([!kit, kit]);
+    const { root, flush } = app!;
+    const lis = () => [...root.querySelectorAll('li')];
+    const [a, , c] = lis();
+    expect(lis().map((e) => e.textContent)).toEqual(['a0', 'b1', 'c2']);
+    (root.querySelector('#rev') as HTMLElement).click();
+    await flush();
+    expect(lis().map((e) => e.textContent)).toEqual(['c0', 'b1', 'a2']);
+    // (by the item's key the rows move; a key with the index makes new ones)
+    expect([lis()[0] === c, lis()[2] === a]).toEqual([moves, moves]);
+    (root.querySelector('#dup') as HTMLElement).click();
+    await flush();
+    expect(lis().map((e) => e.textContent)).toEqual(['c0', 'c1', 'b2']);
+  });
+}
+
+// keys in forms itemKey may read wrong: rows kept by key as they move, as before (an item named `$x` or `$` is a build
+// error, as before)
+const keyedAs = (key: string, items = `[{ id: 1, t: 'a', 'x y': 1 }, { id: 2, t: 'b', 'x y': 2 }, { id: 3, t: 'c', 'x y': 3 }]`, item = 'x') => `<div data-sn-state="{ xs: ${items}, k: 'id' }">
+  <button id="rev" data-sn-on-click="xs = [...xs].reverse()">rev</button>
+  <ul><template data-sn-for="${item} in xs" data-sn-key="${key}"><li data-sn-text="JSON.stringify(${item})"></li></template></ul></div>`;
+for (const [key, items, item] of [
+  ['x.id', undefined, 'x'],
+  ['x?.id', undefined, 'x'],
+  ['`${x.id}-x`', undefined, 'x'],
+  ["x['x y']", undefined, 'x'],
+  ["'x.id' + x.id", undefined, 'x'],
+  ['x', '[1, 2, 3]', 'x'],
+  ['x', "['a', 'b', 'c']", 'x'],
+  ['(({ id }) => id)(x)', undefined, 'x'],
+  ['x.id', undefined, '$x'],
+  ['d.id', undefined, 'd'],
+  ['$.id', undefined, '$'],
+  ['x[k]', undefined, 'x'],
+] as [string, string | undefined, string][]) {
+  test(`kit: the key ${key} (item ${item}${items ? ', items ' + items : ''}) keeps rows as they move`, async () => {
+    let err: unknown = null;
+    try { await flagsOf(keyedAs(key, items, item)); } catch (e) { err = e; }
+    if (err) { expect(String(err)).toMatch(/SN\d+/); return; }
+    const { root, flush } = app!;
+    const lis = () => [...root.querySelectorAll('li')];
+    const before = lis();
+    expect(before.length).toBe(3);
+    (root.querySelector('#rev') as HTMLElement).click();
+    await flush();
+    expect(lis().map((e) => e.textContent)).toEqual(before.map((e) => e.textContent).reverse());
+    expect(lis()[0]).toBe(before[2]);
+  });
+}

@@ -121,6 +121,39 @@ export function mayShare(rs, fns) {
   return starts.some((a, i) => starts.some((b, j) => i < j && (a.startsWith(b) || b.startsWith(a))));
 }
 
+/**
+ * a list's key expression (`($) => $.d.date`) as a function of the item alone (`($) => $.date`), where it reads nothing
+ * but the item (`$.<item>`, not computed): the list calls it with the item, no scope made per key (rt.ts `list`, `kit`);
+ * else null
+ */
+export function itemKey(src, item) {
+  let e;
+  try { e = acorn.parseExpressionAt(src, 0, { ecmaVersion: 'latest' }); } catch { return null; }
+  if (e.type != 'ArrowFunctionExpression' || e.async || e.params.length != 1 || e.params[0].type != 'Identifier' || src.slice(e.end).trim()) return null;
+  const p = e.params[0].name, at = [];
+  let ok = true;
+  const walk = (n, up) => {
+    if (!ok || !n || typeof n.type != 'string') return;
+    // (a function of its own that names it: not followed)
+    if (/Function/.test(n.type) && n !== e && n.params.some((x) => x.type != 'Identifier' || x.name == p)) return void (ok = false);
+    if (n.type == 'Identifier' && n.name == p && n !== e.params[0]) {
+      if (up?.type == 'MemberExpression' && up.object === n && !up.computed && !up.optional && up.property.name == item) at.push(up);
+      else ok = false;
+      return;
+    }
+    for (const k of Object.keys(n)) {
+      const v = n[k];
+      if (Array.isArray(v)) for (const c of v) walk(c, n);
+      else if (v && typeof v.type == 'string' && k != 'loc') walk(v, n);
+    }
+  };
+  walk(e.body, e);
+  if (!ok) return null;
+  let out = src.slice(e.start, e.end);
+  for (const m of at.sort((a, b) => b.start - a.start)) out = out.slice(0, m.start - e.start) + p + out.slice(m.end - e.start);
+  return out;
+}
+
 /** the binding kinds that are one updater each in a row */
 const VALUE = new Set(['text', 'attr', 'class', 'show', 'prop', 'style']);
 
@@ -133,7 +166,7 @@ const VALUE = new Set(['text', 'attr', 'class', 'show', 'prop', 'style']);
 export const FLAG_NAMES = ['syn', 'tslot', 'pp', 'refresh', 'when', 'call', 'select', 'then', 'list', 'order', 'pager', 'emb', 'so', 'each', 'ver', 'typing', 'share',
   'keys', 'debounce', 'layers', 'dialog', 'body', 'cache', 'total', 'fields', 'url', 'now', 'd', 'loc', 'locale', 'svg', 'pgmodel', 'pgfree', 'pgkey', 'pgappend',
   'uw', 'ul', 'swap', 'dev', 'nav', 'ff', 'early', 'twin', 'acall', 'confirm', 'aretry', 'ablock', 'alatest', 'wtpatch', 'wtpost', 'wtdel', 'wtrs', 'wtnest',
-  'mcheck', 'mselect', 'mnum', 'mp', 'f', 'si', 'ownhold', 'kfn', 'kfl', 'kid', 'tmark', 'vt', 'sse', 'fed', 'fx', 'lo', 'acache', 'rows', 'lz', 'er', 'kmod', 'klet', 'conds', 'ins', 'wired', 'cm', 'env', 'tokens', 'apis', 'retry', 'again', 'rg', 'rgh', 'rgp', 'rso', 'eclick', 'clear'];
+  'mcheck', 'mselect', 'mnum', 'mp', 'f', 'si', 'ownhold', 'kfn', 'kfl', 'kid', 'tmark', 'vt', 'sse', 'fed', 'fx', 'lo', 'acache', 'rows', 'lz', 'er', 'kmod', 'klet', 'conds', 'ins', 'wired', 'cm', 'env', 'tokens', 'apis', 'retry', 'again', 'rg', 'rgh', 'rgp', 'rso', 'eclick', 'clear', 'kit'];
 const FORMATTERS = new Set(['date', 'number', 'relative', 'bytes']);
 const RUNTIME_OK = new Set(['mount', 'parsed', 'rendered', '$hq', '$hv', '$k', '$origins', '$apis', '$tokens', '$lang', '$dates', ...FORMATTERS]);
 
@@ -499,14 +532,16 @@ export function generatePage(p, lz, paths) {
       }
       case 'for': {
         const t = ir.templates[b.x];
-        const key = t.key != null ? F(t.key) : t.keyFields?.length ? J(t.keyFields) : '0';
-        use.add(t.key != null ? 'kfn' : t.keyFields?.length ? 'kfl' : 'kid');
+        // (a key that reads only the item: called with the item, `kit`, flag 4)
+        const ik = t.key != null && t.item ? itemKey(fns[t.key], t.item) : null;
+        const key = ik ?? (t.key != null ? F(t.key) : t.keyFields?.length ? J(t.keyFields) : '0');
+        use.add(ik ? 'kit' : t.key != null ? 'kfn' : t.keyFields?.length ? 'kfl' : 'kid');
         // (`ri`: its rows read the loop index; `dv`: the list is computed, its rows render again at each evaluation)
         // a simple template (value bindings and handlers only): its rows make no effects; the list runs their bindings,
         // by these dependencies (one list per value binding, in order)
         // (a simple template generated: its rows' code instead, `genRow`)
         const sd = genRow(t) ?? (t.sm ? J(t.nodes.flatMap((nd) => nd.b.filter((b) => VALUE.has(b.k)).map((b) => b.d ?? []))) : '0');
-        const rest = trim([String(b.x), key, J(t.item), t.index ? J(t.index) : '0', t.ii ? J(t.ii) : '0', String((t.ri ? 1 : 0) | (t.dv ? 2 : 0)), sd]).join(', ');
+        const rest = trim([String(b.x), key, J(t.item), t.index ? J(t.index) : '0', t.ii ? J(t.ii) : '0', String((t.ri ? 1 : 0) | (t.dv ? 2 : 0) | (ik ? 4 : 0)), sd]).join(', ');
         if (b.e) return `(el, S) => ${R('list')}(el, S, ${D}, (S) => ${F(b.f)}(${R('sub')}(S, { $el: el })), ${rest})`;
         return `[${R('list')}, ${D}, ${F(b.f)}, ${rest}]`;
       }
@@ -825,7 +860,7 @@ export function generatePage(p, lz, paths) {
     rows: ts.some((t) => t.sm), rg: gens > 0, rgh: ghs > 0, rgp: ts.some((t) => t.g && t.os), rso: ts.some((t) => t.sm && (t.ng || !t.g)), lz: !!ir.lm?.length || split, er: rs.some((r) => r.er && r.u != null),
     // (a model kept in localStorage; `$f` named by an expression; `data-sn-signed-in`; a stream, a resource one feeds; a
     // constant resource; a low-priority one)
-    kfn: use.has('kfn'), kfl: use.has('kfl'), kid: use.has('kid'),
+    kfn: use.has('kfn'), kfl: use.has('kfl'), kid: use.has('kid'), kit: use.has('kit'),
     mp: use.has('mp'), f: fnNames.length > 0 || fns.some((f) => /\$f\b/.test(f)), si: !!ir.si, sse: (ir.syncs?.length ?? 0) > 0, fed: has('fed'), fx: rs.some((r) => r.fx != null), lo: has('lo'),
     // (a text binding that writes a text node of its own: after an element, at a `<template data-sn-text>` or a comment)
     tmark: [...ir.roots, ...ts.flatMap((t) => t.nodes)].some((nd) => nd.b.some((b) => b.k == 'text' && (b.n || nd.tag == 'template' || nd.tag == '#'))),

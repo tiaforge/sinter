@@ -843,7 +843,9 @@ export function list(at, S, d, items, x, k, item, index, ii, fl = 0, sd) {
   const gr = !globalThis.__snNo_rg && simple && (globalThis.__snNo_rso || typeof sd[1] == 'function') ? sd : null;
   // a row's key: the template's key expression, its key fields, else the item itself (an object) or its index
   // (per page, the build keeps the kinds of key its lists have: `kfn`, `kfl`, `kid`)
-  const key = !globalThis.__snNo_kfn && typeof k == 'function' ? (it, i) => k(sub(S, { [item]: it, ...(index && { [index]: i }), ...(ii && { [ii]: i }) }))
+  // (flag 4, `kit`: a key that reads only the item, generate.ts `itemKey`, called with it)
+  const key = !globalThis.__snNo_kit && (globalThis.__snNo_kfn || fl & 4) && typeof k == 'function' ? k
+    : !globalThis.__snNo_kfn && typeof k == 'function' ? (it, i) => k(sub(S, { [item]: it, ...(index && { [index]: i }), ...(ii && { [ii]: i }) }))
     : !globalThis.__snNo_kfl && k ? (it) => k.reduce((a, f, i) => (i ? a + '|' + it[f] : it[f]), 0)
       : globalThis.__snNo_kid ? null : (it) => (it && typeof it == 'object' ? it : typeof it + it);
   // (a definition's rows, a component's props: a new object of the same values keeps the row as it is)
