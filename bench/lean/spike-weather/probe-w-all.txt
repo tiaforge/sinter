@@ -1,0 +1,36 @@
+initial.location: "London, United Kingdom"
+initial.rows: ["Thursday|null","Friday|null","Saturday|null","Sunday|null","Monday|null","Tuesday|null","Wednesday|null"]
+persist.storage: "{\"saved\":\"Tokyo\"}"
+persist.afterReload: ["Tokyo, Japan","Tokyo"]
+errors1: []
+key.enter: [["Thursday|null","Friday|null","Saturday|","Sunday|null","Monday|null","Tuesday|null","Wednesday|null"],1]
+key.shiftEnter: ["Thursday|null","Friday|null","Saturday|null","Sunday|null","Monday|null","Tuesday|null","Wednesday|null"]
+key.space: ["Thursday|null","Friday|null","Saturday|","Sunday|null","Monday|null","Tuesday|null","Wednesday|null"]
+key.editableGuard: [["Thursday|null","Friday|null","Saturday|null","Sunday|null","Monday|null","Tuesday|null","Wednesday|null"],""]
+click.toggle: ["Thursday|null","Friday|null","Saturday|null","Sunday|null","Monday|","Tuesday|null","Wednesday|null"]
+focus.afterToggle: "forecast-item active"
+errors2: []
+list.reorder: [["Thursday|null","Friday|null","Tuesday|null","Saturday|null","Sunday|null","Monday|null","Wednesday|null"],["new","new","new","new","new","new","new"]]
+list.focusBefore: undefined
+list.removeFocused: [["Thursday|null","Friday|null","Tuesday|null","Sunday|null","Monday|null","Wednesday|null"],["new","new","new","new","new","new"],[null,""]]
+list.duplicates: [["Thursday|null","Friday|null","Saturday|null"],["new","new","new"]]
+list.reverse: [["Wednesday|null","Tuesday|null","Monday|null","Sunday|null","Saturday|null","Friday|null","Thursday|null"],["new","new","new","new","new","new","new"]]
+errors3: []
+reset.saved: "{\"saved\":\"\"}"
+errors4: []
+reload.online: 0
+reload.pageshow: 0
+reload.coalesced: -1
+abort.final: ["Tokyo, Japan",false]
+loading.button: "Get Weather🌦️"
+errors5: []
+error.text500: [[],"Unable to fetch weather data. Please try again later.",true,false]
+errors6.text500: []
+error.badjson: [[],"Unable to fetch weather data. Please try again later.",true,false]
+errors6.badjson: []
+error.json404: [[],"Unable to fetch weather data. Please try again later.",true,false]
+errors6.json404: []
+error.notFound: ["Unable to find location. Please check the city name and try again.",0]
+error.recover: [false,"Paris, France",7]
+errors7: []
+nomock: ["Lima, Peru",[]]

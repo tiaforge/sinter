@@ -1,0 +1,36 @@
+initial.location: "London, United Kingdom"
+initial.rows: ["Thursday|null","Friday|null","Saturday|null","Sunday|null","Monday|null","Tuesday|null","Wednesday|null"]
+persist.storage: "{\"saved\":\"Tokyo\"}"
+persist.afterReload: ["Tokyo, Japan","Tokyo"]
+errors1: []
+key.enter: [["Thursday|null","Friday|null","Saturday|","Sunday|null","Monday|null","Tuesday|null","Wednesday|null"],1]
+key.shiftEnter: ["Thursday|null","Friday|null","Saturday|","Sunday|null","Monday|null","Tuesday|null","Wednesday|null"]
+key.space: ["Thursday|null","Friday|null","Saturday|null","Sunday|null","Monday|null","Tuesday|null","Wednesday|null"]
+key.editableGuard: [["Thursday|null","Friday|null","Saturday|null","Sunday|null","Monday|null","Tuesday|null","Wednesday|null"]," "]
+click.toggle: ["Thursday|null","Friday|null","Saturday|null","Sunday|null","Monday|","Tuesday|null","Wednesday|null"]
+focus.afterToggle: "forecast-item active"
+errors2: []
+list.reorder: [["Thursday|null","Friday|null","Tuesday|null","Saturday|null","Sunday|null","Monday|null","Wednesday|null"],[0,1,5,2,3,4,6]]
+list.focusBefore: 2
+list.removeFocused: [["Thursday|null","Friday|null","Tuesday|null","Sunday|null","Monday|null","Wednesday|null"],[0,1,5,3,4,6],[3,"forecast-item"]]
+list.duplicates: [["Thursday|null","Thursday|null","Friday|null","Friday|null","Saturday|null"],[0,"new",1,"new","new"]]
+list.reverse: [["Wednesday|null","Tuesday|null","Monday|null","Sunday|null","Saturday|null","Friday|null","Thursday|null"],["new","new","new","new","new",1,0]]
+errors3: []
+reset.saved: "{\"saved\":\"\"}"
+errors4: []
+reload.online: 1
+reload.pageshow: 1
+reload.coalesced: 1
+abort.final: ["Tokyo, Japan",true]
+loading.button: "Get Weather🌦️"
+errors5: []
+error.text500: [[{"r":"weather","n":"SinterError","s":500,"m":"boom","d":"boom","el":true}],"Unable to fetch weather data. Please try again later.",true,false]
+errors6.text500: []
+error.badjson: [[{"r":"weather","n":"SinterError","s":200,"m":"invalid JSON","d":null,"el":true}],"Unable to fetch weather data. Please try again later.",true,false]
+errors6.badjson: []
+error.json404: [[{"r":"weather","n":"SinterError","s":404,"m":"nope","d":"nope","el":true}],"Unable to fetch weather data. Please try again later.",true,false]
+errors6.json404: []
+error.notFound: ["Unable to find location. Please check the city name and try again.",0]
+error.recover: [false,"Paris, France",7]
+errors7: []
+nomock: ["Lima, Peru",[]]

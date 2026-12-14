@@ -1,0 +1,7 @@
+progressive.midParse: ["loading",false,false,false,true]
+progressive.after: "London, United Kingdom"
+hold.midParse.state: ["loading",false]
+hold.result: ["London, United Kingdom",2,"{\"saved\":\"\"}"]
+typed.midParse: ["loading",false]
+typed.after: "London"
+typed.submit: "London, United Kingdom"

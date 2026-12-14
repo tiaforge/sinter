@@ -1,0 +1,23 @@
+c0 | c0.js: raw 23961 B, gzip 9849 B | 
+c0 | c0.js: raw 23961 B, gzip 9849 B | WEATHER-E2E passed=22 failed=0 flaky=0 skipped=0 duration=12.0s
+c1 | c1.js: raw 23417 B, gzip 9663 B | WEATHER-E2E passed=22 failed=0 flaky=0 skipped=0 duration=12.4s
+c2 | c2.js: raw 22151 B, gzip 9097 B | WEATHER-E2E passed=22 failed=0 flaky=0 skipped=0 duration=12.2s
+c3 | c3.js: raw 21574 B, gzip 8856 B | WEATHER-E2E passed=22 failed=0 flaky=0 skipped=0 duration=15.7s
+c4 | c4.js: raw 21369 B, gzip 8767 B | WEATHER-E2E passed=22 failed=0 flaky=0 skipped=0 duration=13.5s
+c5 | c5.js: raw 20779 B, gzip 8512 B | WEATHER-E2E passed=22 failed=0 flaky=0 skipped=0 duration=13.0s
+c6 | c6.js: raw 20405 B, gzip 8339 B | WEATHER-E2E passed=22 failed=0 flaky=0 skipped=0 duration=12.3s
+c6 | c6.js: raw 20416 B, gzip 8334 B | WEATHER-E2E passed=22 failed=0 flaky=0 skipped=0 duration=13.9s
+c7 | c7.js: raw 19618 B, gzip 8027 B | WEATHER-E2E passed=22 failed=0 flaky=0 skipped=0 duration=12.5s
+c8 | c8.js: raw 18710 B, gzip 8010 B | WEATHER-E2E passed=22 failed=0 flaky=0 skipped=0 duration=12.5s
+c9 | c9.js: raw 18434 B, gzip 7934 B | WEATHER-E2E passed=22 failed=0 flaky=0 skipped=0 duration=13.0s
+c10 | c10.js: raw 18352 B, gzip 7895 B | WEATHER-E2E passed=22 failed=0 flaky=0 skipped=0 duration=16.4s
+c11 | c11.js: raw 18216 B, gzip 7823 B | WEATHER-E2E passed=22 failed=0 flaky=0 skipped=0 duration=17.7s
+c12 | c12.js: raw 17926 B, gzip 7691 B | WEATHER-E2E passed=22 failed=0 flaky=0 skipped=0 duration=19.8s
+c13 | c13.js: raw 17873 B, gzip 7702 B | WEATHER-E2E passed=22 failed=0 flaky=0 skipped=0 duration=18.6s
+c14 | c14.js: raw 17643 B, gzip 7599 B | WEATHER-E2E passed=22 failed=0 flaky=0 skipped=0 duration=19.8s
+c15 | c15.js: raw 17611 B, gzip 7594 B | WEATHER-E2E passed=22 failed=0 flaky=0 skipped=0 duration=21.0s
+w-all | w-all.js: raw 13014 B, gzip 5662 B | WEATHER-E2E passed=9 failed=13 flaky=0 skipped=0 duration=50.2s
+w-request | w-request.js: raw 16626 B, gzip 7194 B | WEATHER-E2E passed=22 failed=0 flaky=0 skipped=0 duration=15.4s
+w-progressive | w-progressive.js: raw 17249 B, gzip 7434 B | WEATHER-E2E passed=22 failed=0 flaky=0 skipped=0 duration=13.6s
+w-all | w-all.js: raw 13031 B, gzip 5672 B | WEATHER-E2E passed=22 failed=0 flaky=0 skipped=0 duration=14.2s
+c15 | c15.js: raw 17611 B, gzip 7594 B | WEATHER-E2E passed=22 failed=0 flaky=0 skipped=0 duration=11.8s
