@@ -137,3 +137,68 @@ for (const [key, items, item] of [
     expect(lis()[0]).toBe(before[2]);
   });
 }
+
+// ---- `else`: a branch's else where some branch of the page has one
+
+for (const [name, html, els] of [
+  ['no else', `<div data-sn-state="{ on: true }"><button id="t" data-sn-on-click="on = !on">t</button><p><template data-sn-if="on"><b>yes</b></template></p></div>`, false],
+  ['an else', `<div data-sn-state="{ on: true }"><button id="t" data-sn-on-click="on = !on">t</button><p><template data-sn-if="on"><b>yes</b></template><template data-sn-else><i>no</i></template></p></div>`, true],
+] as const) {
+  test(`else, a branch with ${name}: ${els ? 'kept' : 'left out'}; it shows what its condition says`, async () => {
+    const no = await flagsOf(html);
+    expect(no('else')).toBe(!els);
+    const { root, flush } = app!;
+    const p = () => root.querySelector('p')!.textContent;
+    expect(p()).toBe('yes');
+    (root.querySelector('#t') as HTMLElement).click();
+    await flush();
+    expect(p()).toBe(els ? 'no' : '');
+    (root.querySelector('#t') as HTMLElement).click();
+    await flush();
+    expect(p()).toBe('yes');
+  });
+}
+
+// a branch going false with no else, an else chain, an if in a row with and without an else, a list's empty state, an
+// empty branch, a branch starting false: as before
+const els = [
+  ['no else, toggled', `<div data-sn-state="{ on: true }"><button id="t" data-sn-on-click="on = !on">t</button><p><template data-sn-if="on"><b>yes</b></template></p></div>`, ['yes', '', 'yes']],
+  ['nested else chain', `<div data-sn-state="{ n: 0 }"><button id="t" data-sn-on-click="n = (n + 1) % 3">t</button><p><template data-sn-if="n == 0"><b>a</b></template><template data-sn-else><template data-sn-if="n == 1"><b>b</b></template><template data-sn-else><b>c</b></template></template></p></div>`, ['a', 'b', 'c']],
+  ['in a row, no else', `<div data-sn-state="{ on: true, xs: [1, 2] }"><button id="t" data-sn-on-click="on = !on">t</button><p><template data-sn-for="x in xs"><span><template data-sn-if="on && x == 1"><b data-sn-text="x"></b></template></span></template></p></div>`, ['1', '', '1']],
+  ['in a row, an else', `<div data-sn-state="{ on: true, xs: [1, 2] }"><button id="t" data-sn-on-click="on = !on">t</button><p><template data-sn-for="x in xs"><span><template data-sn-if="on"><b data-sn-text="x"></b></template><template data-sn-else><i>-</i></template></span></template></p></div>`, ['12', '--', '12']],
+  ['a list with an empty state (for + else), no if', `<div data-sn-state="{ on: true, xs: [1] }"><button id="t" data-sn-on-click="xs = xs.length ? [] : [1]">t</button><p><template data-sn-for="x in xs"><b data-sn-text="x"></b></template><template data-sn-else><i>empty</i></template></p></div>`, ['1', 'empty', '1']],
+  ['an if whose template is empty, next to one with content', `<div data-sn-state="{ on: true }"><button id="t" data-sn-on-click="on = !on">t</button><p><template data-sn-if="on"></template><template data-sn-if="!on"><i>off</i></template></p></div>`, ['', 'off', '']],
+  ['an if starting false', `<div data-sn-state="{ on: false }"><button id="t" data-sn-on-click="on = !on">t</button><p><template data-sn-if="on"><b>yes</b></template></p></div>`, ['', 'yes', '']],
+] as const;
+for (const [name, html, want] of els) {
+  test(`else: ${name}, as before`, async () => {
+    const no = await flagsOf(html);
+    if (!html.includes('data-sn-else')) expect(no('else')).toBe(true);
+    const { root, flush } = app!;
+    const p = () => root.querySelector('p')!.textContent;
+    const got = [p()];
+    for (let i = 0; i < 2; i++) { (root.querySelector('#t') as HTMLElement).click(); await flush(); got.push(p()); }
+    expect(got).toEqual(want);
+  });
+}
+
+// a branch decided at build (its condition reads state nothing writes): its else is decided with it, so a page whose
+// only else was decided leaves the path out, and one with an else left to the run time keeps it
+for (const [name, rest, els] of [
+  ['no other else', `<p id="r"><template data-sn-if="on"><b>on</b></template></p>`, false],
+  ['an else left to the run time', `<p id="r"><template data-sn-if="on"><b>on</b></template><template data-sn-else><i>off</i></template></p>`, true],
+] as const) {
+  test(`else: a branch decided at build, ${name}: ${els ? 'kept' : 'left out'}; both show what their conditions say`, async () => {
+    const no = await flagsOf(`<div data-sn-state="{ c: false, on: true }"><button id="t" data-sn-on-click="on = !on">t</button><p id="d"><template data-sn-if="c"><b>yes</b></template><template data-sn-else><i>no</i></template></p>${rest}</div>`);
+    expect(no('else')).toBe(!els);
+    const { root, flush } = app!;
+    const at = () => [root.querySelector('#d')!.textContent, root.querySelector('#r')!.textContent];
+    expect(at()).toEqual(['no', 'on']);
+    (root.querySelector('#t') as HTMLElement).click();
+    await flush();
+    expect(at()).toEqual(['no', els ? 'off' : '']);
+    (root.querySelector('#t') as HTMLElement).click();
+    await flush();
+    expect(at()).toEqual(['no', 'on']);
+  });
+}

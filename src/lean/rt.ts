@@ -766,8 +766,9 @@ export function when(at, S, d, cond, a, b) {
     // same id, same control: the focused element of the old branch goes with it, its twin in the new one takes focus
     const fe = document.activeElement;
     if (s) { dispose(s); drop(range(first, last)); first = last = s = null; }
-    const r = v ? a : b;
-    if (r != null) s = scope(() => {
+    // (`else` off: no branch of the page has an else, generate.ts)
+    const r = globalThis.__snNo_else ? a : v ? a : b;
+    if (globalThis.__snNo_else ? v : r != null) s = scope(() => {
       const f = tp(ts, r, S);
       [first, last] = [f.firstChild, f.lastChild];
       at.before(f);

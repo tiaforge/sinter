@@ -166,7 +166,7 @@ const VALUE = new Set(['text', 'attr', 'class', 'show', 'prop', 'style']);
 export const FLAG_NAMES = ['syn', 'tslot', 'pp', 'refresh', 'when', 'call', 'select', 'then', 'list', 'order', 'pager', 'emb', 'so', 'each', 'ver', 'typing', 'share',
   'keys', 'debounce', 'layers', 'dialog', 'body', 'cache', 'total', 'fields', 'url', 'now', 'd', 'loc', 'locale', 'svg', 'pgmodel', 'pgfree', 'pgkey', 'pgappend',
   'uw', 'ul', 'swap', 'dev', 'nav', 'ff', 'early', 'twin', 'acall', 'confirm', 'aretry', 'ablock', 'alatest', 'wtpatch', 'wtpost', 'wtdel', 'wtrs', 'wtnest',
-  'mcheck', 'mselect', 'mnum', 'mp', 'f', 'si', 'ownhold', 'kfn', 'kfl', 'kid', 'tmark', 'vt', 'sse', 'fed', 'fx', 'lo', 'acache', 'rows', 'lz', 'er', 'kmod', 'klet', 'conds', 'ins', 'wired', 'cm', 'env', 'tokens', 'apis', 'retry', 'again', 'rg', 'rgh', 'rgp', 'rso', 'eclick', 'clear', 'kit'];
+  'mcheck', 'mselect', 'mnum', 'mp', 'f', 'si', 'ownhold', 'kfn', 'kfl', 'kid', 'tmark', 'vt', 'sse', 'fed', 'fx', 'lo', 'acache', 'rows', 'lz', 'er', 'kmod', 'klet', 'conds', 'ins', 'wired', 'cm', 'env', 'tokens', 'apis', 'retry', 'again', 'rg', 'rgh', 'rgp', 'rso', 'eclick', 'clear', 'kit', 'else'];
 const FORMATTERS = new Set(['date', 'number', 'relative', 'bytes']);
 const RUNTIME_OK = new Set(['mount', 'parsed', 'rendered', '$hq', '$hv', '$k', '$origins', '$apis', '$tokens', '$lang', '$dates', ...FORMATTERS]);
 
@@ -887,6 +887,8 @@ export function generatePage(p, lz, paths) {
     ff: false,
     // (a click or submit handler in the page's markup: what holds one that comes before the page's script, rt.ts `early`)
     early: ir.roots.some((nd) => nd.b.some((b) => b.k == 'on' && (b.n == 'click' || b.n == 'submit'))),
+    // (a branch with an else, or none of its own: `when` renders nothing or that one where its condition is false)
+    else: [...ir.roots, ...ts.flatMap((t) => t.nodes)].some((nd) => nd.b.some((b) => b.k == 'if' && (b.z != null || b.x == null))),
     // (a list that may be all its parent holds, whose rows can go at once (rt.ts `list`): one with no node before it, at
     // a root by the markup (compiler/finish.ts `ld`), in a row by its path (its template's content keeps white space))
     clear: ir.roots.some((nd) => nd.b.some((b) => b.k == 'for' && !b.ld)) || ts.some((t) => t.nodes.some((nd) => nd.b.some((b) => b.k == 'for') && !(nd.path?.at(-1) > 0))),
