@@ -1,7 +1,7 @@
 // sinter against itself (and ivi as a reference), without a js-framework-benchmark checkout: builds of
 // this entry's page in headless Chrome, page loads alternating between them, each operation timed
 // from click() until the render's microtasks are done and the result is laid out (offsetHeight).
-// Memory: JS heap after a forced GC, ready / 1,000 rows / five create-and-clear cycles.
+// Memory: JS heap after a 100 ms wait and a forced GC, ready / 1,000 rows / five create-and-clear cycles.
 //
 //   npm run build (repo root) && npx vite build --outDir dist-a     # one build per variant
 //   npx vite build -c vite.ivi.config.js                             # dist-ivi
@@ -58,7 +58,10 @@ const inPage = async ([prep, op, reps]) => {
   }
   return out;
 };
-const heap = async (page, cdp) => { await page.evaluate(() => gc()); const m = (await cdp.send('Performance.getMetrics')).metrics; return m.find((x) => x.name === 'JSHeapUsedSize').value / 2 ** 20; };
+// A background (OSR) compile still in flight when gc() runs can keep the last batch of rows reachable for that one
+// collection (about +0.25 MB, in some loads only): cross a task boundary and wait 100 ms first, then collect once.
+// Not longer: from about 300 ms idle the page keeps about 0.18 MB more after run-clear x5, in every load and build.
+const heap = async (page, cdp) => { await page.evaluate(() => new Promise((ok) => setTimeout(ok, 100))); await page.evaluate(() => gc()); const m = (await cdp.send('Performance.getMetrics')).metrics; return m.find((x) => x.name === 'JSHeapUsedSize').value / 2 ** 20; };
 
 const times = Object.fromEntries(dirs.map((d) => [d, Object.fromEntries(Object.keys(OPS).map((k) => [k, []]))]));
 const mem = Object.fromEntries(dirs.map((d) => [d, { ready: [], '1k rows': [], 'run-clear x5': [] }]));
