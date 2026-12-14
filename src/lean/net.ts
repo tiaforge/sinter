@@ -6,7 +6,8 @@ import * as sys from './env.js';
 // 401), the error shape (`SinterError`). Retries, timeouts per request, prefetch and the page-load cache are not here:
 // a page that needs them would import them on its own.
 
-export const config = { request: [], onError: null, confirm: null, fieldErrors: null, origins: [], apis: [] };
+// (`onError`, `confirm`, `fieldErrors`: absent until configure() sets them, which every reader takes as unset: `?.`, `??`)
+export const config = { request: [], origins: [], apis: [] };
 
 export function configure(o) {
   Object.assign(config, o);
