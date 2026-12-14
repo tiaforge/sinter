@@ -29,9 +29,15 @@ export const sortBy = (list, order, loc, make = (l) => new Intl.Collator(l || un
   let c = null;
   return [...list].sort((a, b) => {
     const x = a?.[f], y = b?.[f];
-    return x == null || y == null ? +(x == null) - +(y == null) : (typeof x == 'string' && typeof y == 'string' ? (c ??= make(loc())).compare(x, y) : +(x > y) - +(x < y)) * (desc ? -1 : 1);
+    return x == null || y == null ? +(x == null) - +(y == null) : (typeof x == 'string' && typeof y == 'string' && !(x.length == y.length && ISO.test(x) && ISO.test(y)) ? (c ??= make(loc())).compare(x, y) : +(x > y) - +(x < y)) * (desc ? -1 : 1);
   });
 };
+/**
+ * timestamps (`toISOString()`'s and its date) that `sortBy` compares by code unit, without a collator: two of the same
+ * length have the same shape (each length is one shape), so they first differ inside a digit run of the same length
+ * in both, where a numeric collation's order is the code units' order, in every locale (test/lean-sort-iso.test.ts)
+ */
+const ISO = /^\d{4}-\d\d-\d\d(T\d\d:\d\d:\d\d(\.\d{3})?Z)?$/;
 
 /** a dotted path's value (`select`, `total`); the value itself for none */
 export const pick = (v, p) => { if (p) for (const k of p.split('.')) v = v?.[k]; return v; };

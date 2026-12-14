@@ -146,6 +146,10 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   rows take 2.63 MB of JavaScript heap instead of 2.83, and creating 10,000 rows 35.6 ms of script instead of 39.3.
 - sinter-markdown unpacks its table of named character references when a text first has one (`&copy;`), not when the
   parser loads: RealWorld's article page runs its script's top level in 25.6 ms instead of 36.7 on a CPU slowed 4×.
+- A resource ordered by a field of ISO timestamps (`order="-createdAt"` over `toISOString()` values, or over dates
+  as `2026-12-14`) builds no `Intl.Collator`: two timestamps of the same form are compared directly, which gives the
+  same order in every locale. RealWorld's article page, whose comments are ordered so, runs 131 ms of script until
+  it is up instead of 162, on a CPU slowed 4× ([resources](docs/resources.md)).
 - sinter-axum can gzip the pages itself: `.gzip(true)` compresses each page's HTML between its placeholders once, at
   `build()`, and only the data per request, still streamed head first. On the RealWorld example it served 1.6x
   (home) to 2.2x (article) the pages per second of compressing whole pages with `CompressionLayer`, for responses
