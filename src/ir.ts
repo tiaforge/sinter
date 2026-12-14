@@ -197,6 +197,11 @@ export interface Binding {
   g?: number;
   /** a ref (`cmp`, `data-sn-ref`): set at mount, also inside a closed dialog, where the other bindings wait */
   r?: 1;
+  /**
+   * `for` at a root: the list's start comment has a node before it in the page's markup that stays there (an element,
+   * or text that is not white space), so the list is never all its parent holds (the lean runtime's `clear` path)
+   */
+  ld?: 1;
 }
 
 export interface NodeDef {

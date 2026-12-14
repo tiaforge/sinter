@@ -79,6 +79,10 @@ export function anchors(cx: Compiler) {
     const start = ad.createCommentNode(node.id !== undefined ? `sn ${node.id}` : 'sn'), end = ad.createCommentNode('/sn');
     start.parentNode = end.parentNode = parent as never;
     parent.childNodes.splice(at, 1, start as never, end as never);
+    // (a root's list with an element, or text that is not white space, before it: never all its parent holds. In a row
+    // the generator reads the same from the anchor's path, white space included: a template's content keeps it)
+    const prev = at > 0 ? (parent.childNodes[at - 1] as P5Node) : null;
+    if (b.k === 'for' && node.id !== undefined && prev && (isElement(prev) || (prev.nodeName === '#text' && /\S/.test((prev as DefaultTreeAdapterMap['textNode']).value)))) b.ld = 1;
     node.tag = '#';
     cx.anchorStart.set(node, start);
   }

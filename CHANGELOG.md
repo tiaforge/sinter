@@ -218,9 +218,10 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   page keeps both ways in its shared runtime, about 90 bytes more than one of them. `SN_WIRE=0` resolves no page's
   table at build ([the spec's lean section](docs/spec.md), "A wired path table").
 - A page's script leaves out more of the runtime where the build reads off the page that it is never used: the hold
-  of early clicks on a page whose markup has no click handler (a submit is still held). On the weather example the
-  page's script went from 8,705 to 8,626 bytes gzip, with `head: 'async'` from 9,030 to 8,961 (its hold script from
-  451 to 382) ([the spec's lean section](docs/spec.md), "Paths a page's facts leave out").
+  of early clicks on a page whose markup has no click handler (a submit is still held), and a list's step that
+  empties its parent at once on a page where no list is all its parent holds. On the weather example the page's
+  script went from 8,705 to 8,556 bytes gzip, with `head: 'async'` from 9,030 to 8,896 (its hold script from 451 to
+  382) ([the spec's lean section](docs/spec.md), "Paths a page's facts leave out").
 - sinter-axum can gzip the pages itself: `.gzip(true)` compresses each page's HTML between its placeholders once, at
   `build()`, and only the data per request, still streamed head first. On the RealWorld example it served 1.6x
   (home) to 2.2x (article) the pages per second of compressing whole pages with `CompressionLayer`, for responses

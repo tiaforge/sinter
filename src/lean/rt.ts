@@ -932,8 +932,9 @@ export function list(at, S, d, items, x, k, item, index, ii, fl = 0, sd) {
       next.set(k, r);
     }
     const f = document.activeElement, box = at.parentNode;
-    // every row goes, and the list is all its parent holds: at once (the focus in one goes to the parent)
-    if (!next.size && rows.size && (globalThis.__snNo_env || !KEEP) && at.$s && box.firstChild === at.$s && box.lastChild === at) {
+    // every row goes, and the list is all its parent holds: at once (the focus in one goes to the parent). The same as
+    // the way below, only sooner: left out (`clear`) where every list of the page has a node before it, generate.ts
+    if (!globalThis.__snNo_clear && !next.size && rows.size && (globalThis.__snNo_env || !KEEP) && at.$s && box.firstChild === at.$s && box.lastChild === at) {
       const had = f !== box && box.contains(f);
       for (const r of rows.values()) globalThis.__snNo_rows || r.s ? dispose(r.s) : !globalThis.__snNo_rg && gr ? (r.o = -1) : (r.fx = null);
       box.replaceChildren(at.$s, at);
