@@ -1739,6 +1739,12 @@ cold: 30% → 98%.) The race does not show in an idle 7- or 20-run sample, which
 under load it is a third of the runs before and none after. FCP, text and LCP move within noise; the templates cost
 nothing visible on the cold visit (mail's head grows by 10.6 KB gzip, the shell's paint the same 524 ms).
 
+*Correction to the load labels above.* A loop left running by mistake held one of the machine's four cores during the
+20-run and the 12-run samples and during the cold ff6 pass. So "idle" there was one busy core, "3 busy cores beside"
+was four, and part of the cold pass's load of 3.2–3.7 was that loop, not the other session's build. The repeat-visit
+ff6 rows ran before the loop started. Branch and fix ran alternately under the same conditions in every sample, so
+each comparison holds; only the labels overstate how idle the machine was.
+
 **What remains is Caley's, on both builds:**
 - *Tasks, 0.032 (0.039 in §8w's viewport accounting), every run, main the same.* `div.tasks-footer` (the quick-add row)
   moves 146 → 426 px when the tasks arrive: the footer renders as soon as `lists` (cached) has entries, above where the
