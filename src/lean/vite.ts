@@ -799,7 +799,8 @@ async function minified(code, map) {
   const inMap = map && h ? { ...map, mappings: map.mappings.replace(/^;/, '') } : map;
   let names;
   try { names = topNames(body); } catch { return as; }
-  let best = { ...as, size: gz(code) };
+  // (sizes compared without the hint: a hinted build takes the code the build without it takes)
+  let best = { ...as, size: gz(body) };
   // (the compressions at once: swc runs each on a thread of its own)
   const oxc = SWC_COMPRESS.some((c) => c.then) ? await oxcMinify() : null;
   const runs = await Promise.allSettled(SWC_COMPRESS.filter((c) => !c.then || oxc).map(async ({ then, ...compress }) => {
@@ -819,7 +820,7 @@ async function minified(code, map) {
       const r = run.value;
       const m = r.map, out = pife(r.code, m);
       if (topNames(out) != names) throw new Error('its top-level names differ');
-      const size = gz(h + out);
+      const size = gz(out);
       if (size < best.size) best = { code: h + out, map: m && h ? { ...m, mappings: ';' + m.mappings } : m, size };
     } catch (e) {
       if (process.env.LEAN_DEBUG) console.log('swc result not taken:', e?.message ?? e);

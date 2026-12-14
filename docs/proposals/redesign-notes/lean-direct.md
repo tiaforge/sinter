@@ -1791,3 +1791,33 @@ that moves; the others have first frames.
   of a separately started `h2proxy.mjs`. `bm-chain2.sh` is `lh.mjs`, and `rep-sum.mjs` is `probe.mjs trace-sum`. For
   a go/no-go between two builds, `ab.mjs` interleaves paired loads (ABBA) and reports the median paired difference
   with a sign-test and a bootstrap 95% interval.
+
+## 8ze. Pages with simple rows wired (2026-12-14)
+
+§8za left pages with a list of simple rows unwired: the list's one subscriber picked its rows with the reach entry's
+checks, and the wired way had none to give it. Without a condition in the entry, the pick is always the same: every
+row, the values of the dependency that reached it (`t.by[d]`: a generated template's bits, §8zc, or a table
+template's updaters). So the wired `spread` now hands the subscriber that dependency's number (`f.L?.(d)`, `~x` as
+`x`), and a page is left unwired only for a conditional entry (a row's index, a callback's marked item: `needsChecks`).
+Merged dependencies are safe: `genRow` builds its masks from the renumbered lists, and the writes that reach one of a
+merged class reach all of it. Where every page is wired, the pick's condition branch goes too (`__snNo_conds`).
+
+RealWorld has no conditional entry on any page (its only reason was the simple rows, 20 templates, all generated), so
+all seven pages are wired and its runtime leaves out the table walk:
+
+| gzip -9, B | before | after |
+| --- | ---: | ---: |
+| RealWorld shared runtime | 16,025 | 15,479 |
+| RealWorld, every script | 95,995 | 94,526 |
+| RealWorld home / article first load | 22,165 / 51,368 | 21,495 / 50,629 |
+| weather, benchmark page | | byte for byte the same |
+
+The benchmark page stays unwired: `data.forEach((row, i) => … row.label += …)` writes items a callback marked, a
+condition. Wiring that would need the marked-row pick in the wired table: not done. Tests: `test/lean-wire.test.ts`
+(a rows page, wired, the same reach), `test/vite/wired-mixed.test.ts` (the wired page has a generated rows list reading
+a state besides its item; the unwired one a row handler writing its own item), and `SN_WIRE=0` (no page wired) with
+`SN_ROWGEN_WIRE=1` in `rowgen-harness.ts`: the fuzz's pages, generated, wired against not.
+
+With its page now wired, `test/vite/compile-hints.test.ts` showed that `squeeze` compared its runs' sizes with the compile
+hint's line in front, which tipped a close choice: the hinted build took another minifier's text than the build without
+it. Sizes are compared without the hint now (src/lean/vite.ts `minified`).

@@ -1,6 +1,7 @@
 // @vitest-environment node
 // A build where one page's path table is wired (src/lean/generate.ts `wire`: no check left to the run time) and
-// another's is the compiler's (a list with simple rows): the shared runtime has both ways to spread a mark and takes
+// another's is the compiler's (a row's handler writes its own item: the list picks the row by its index at run time;
+// a list with simple rows and no such check is wired, lean-direct.md §8ze): the shared runtime has both ways to spread a mark and takes
 // the one the page's table is for, also after a swap from one page to the other. In Chromium on a real build.
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -17,16 +18,18 @@ const root = mkdtempSync(join(tmpdir(), 'sinter-wired-mixed-'));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 const head = '<!doctype html><html><head><meta charset="utf-8"><title>t</title></head><body>';
-// wired: state, a persisted state, handlers, a branch
-const plain = `${head}<div data-sn-state="{ kept: 0 }" data-sn-persist="wired-mixed"><main data-sn-state="{ n: 0, user: { name: 'a' } }">
+// wired: state, a persisted state, handlers, a branch, a list with simple rows (generated) that read a state besides their item
+const plain = `${head}<div data-sn-state="{ kept: 0 }" data-sn-persist="wired-mixed"><main data-sn-state="{ n: 0, user: { name: 'a' }, rows: [{ id: 1, t: 'r1' }] }">
+<ol><template data-sn-for="it in rows" data-sn-key="it.id"><li class="row" data-sn-text="it.t + ' ' + n"></li></template></ol>
+<button id="row" data-sn-on-click="rows = [...rows, { id: rows.length + 1, t: 'r' + (rows.length + 1) }]"></button>
 <p id="n" data-sn-text="'n ' + n"></p><button id="inc" data-sn-on-click="n++; kept = n"></button>
 <p id="user" data-sn-text="JSON.stringify(user)"></p><button id="name" data-sn-on-click="user.name = user.name + 'b'"></button>
 <template data-sn-if="n > 1"><p id="many">many</p></template>
 <a id="to-list" href="/list/">list</a>
 </main></div></body></html>`;
-// the compiler's table: rows of values only
+// the compiler's table: rows of values and a handler that writes its row's item (a check by the row's index)
 const list = `${head}<main data-sn-state="{ items: [{ id: 1, t: 'one' }], k: 1 }">
-<ul><template data-sn-for="it in items" data-sn-key="it.id"><li data-sn-text="it.t + ' ' + k"></li></template></ul>
+<ul><template data-sn-for="it in items" data-sn-key="it.id"><li><span data-sn-text="it.t + ' ' + k"></span><button class="bang" data-sn-on-click="it.t = it.t + '!'"></button></li></template></ul>
 <button id="add" data-sn-on-click="items = [...items, { id: items.length + 1, t: 'more' }]"></button><button id="k" data-sn-on-click="k++"></button>
 <a id="to-plain" href="/">plain</a>
 </main></body></html>`;
@@ -63,9 +66,16 @@ for (const swap of [false, true]) {
         await text('#n', 'n ' + (n + 2));
         // a branch, a write inside a value an effect reads, and the persisted state
         await tab.waitForSelector('#many');
+        // the rows: a state besides their item, the list replaced
+        expect(await tab.$$eval('li.row', (els) => els.map((e) => e.textContent))).toEqual(['r1 ' + (n + 2)]);
+        await tab.click('#row');
+        await tab.waitForFunction(() => document.querySelectorAll('li.row').length == 2);
+        await tab.click('#inc');
+        await text('#n', 'n ' + (n + 3));
+        expect(await tab.$$eval('li.row', (els) => els.map((e) => e.textContent))).toEqual(['r1 ' + (n + 3), 'r2 ' + (n + 3)]);
         await tab.click('#name');
         await text('#user', '{"name":"ab"}');
-        await tab.waitForFunction((want) => localStorage.getItem('sn:wired-mixed') == want, JSON.stringify({ kept: n + 2 }));
+        await tab.waitForFunction((want) => localStorage.getItem('sn:wired-mixed') == want, JSON.stringify({ kept: n + 3 }));
       };
       const onList = async () => {
         await text('li', 'one 1');
@@ -74,6 +84,9 @@ for (const swap of [false, true]) {
         await tab.click('#k');
         await text('li', 'one 2');
         expect(await tab.$$eval('li', (els) => els.map((e) => e.textContent))).toEqual(['one 2', 'more 2']);
+        await tab.click('li:nth-child(2) .bang');
+        await text('li:nth-child(2)', 'more! 2');
+        expect(await tab.$$eval('li', (els) => els.map((e) => e.textContent))).toEqual(['one 2', 'more! 2']);
       };
       await tab.goto(url);
       await onPlain(0);

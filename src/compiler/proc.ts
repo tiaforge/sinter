@@ -91,6 +91,8 @@ export interface Switches {
   SN_ROWGEN?: string;
   /** a file: one JSON line per list template of each page built, generated or why not (lean/vite.ts) */
   SN_ROWGEN_LOG?: string;
+  /** `0`: no page's path table wired (lean generate.ts `wire`): the runtime's general way for every page, to compare the two */
+  SN_WIRE?: string;
   /** any value: the testing module's `render` minifies the page's markup as a build does before compiling (a coverage run, testing/index.ts) */
   SN_TEST_MINIFY?: string;
 }

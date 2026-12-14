@@ -150,9 +150,10 @@ const pagerCfg = ({ cursor, start, ...p }) => {
 
 /**
  * whether the run time has checks to make when a mark spreads: a reach entry with conditions (a row's index, a marked
- * row), or simple rows, whose list picks rows by an entry's checks
+ * row). (Simple rows are no reason: without conditions, their list's pick is the values a dependency reaches, which
+ * the wired way hands it with the dependency's number, rt.ts `spread`.)
  */
-const needsChecks = (ir) => ir.templates.some((t) => t.sm) || (ir.ps?.r ?? []).some((es) => (es || []).some((e) => typeof e != 'number'));
+const needsChecks = (ir) => (ir.ps?.r ?? []).some((es) => (es || []).some((e) => typeof e != 'number'));
 
 /**
  * the IR's path lists with what each is read as: `dep` a dependency list, `write` a write list (../paths.ts `eachPath`
@@ -276,7 +277,7 @@ export function generatePage(p, lz, paths) {
   const { imports: imports0 = [], runtimeNames = new Set(), other = [], ir: ir0, dropped = [], declared = [] } = p;
   // (a page whose reach leaves no check to the run time: its table wired and its lists numbered for it, `wire`; `ir0`
   // keeps the compiler's numbers, which what is decided from the table below reads)
-  const wired = ir0.ps && !needsChecks(ir0) ? wire(ir0, paths.marks, !!(p.dev ?? dropped.some((d) => /\/runtime\/dev$/.test(d)))) : null, ir = wired ? wired.ir : ir0;
+  const wired = ir0.ps && (process.env as Switches).SN_WIRE !== '0' && !needsChecks(ir0) ? wire(ir0, paths.marks, !!(p.dev ?? dropped.some((d) => /\/runtime\/dev$/.test(d)))) : null, ir = wired ? wired.ir : ir0;
   const imports = [...imports0]; // (its own: a swap page adds sinter's stub)
   // a binding the compiler found depends on `$now` or `$locale` without reading it (`relative()`, a formatter, a helper
   // of the app's that reads the locale itself): its expression reads it, so that it follows it (`$locale`: on a page

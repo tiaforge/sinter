@@ -166,8 +166,8 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   rows, lazy modules, key kinds, key filters, persisted models, streams, the refresh clock, the pager's `$meta` fields
   and others), and resources that cannot ask for the same URL share no request machinery. On the weather example the
   page's gzip JavaScript went from 12,653 to 9,110 bytes; RealWorld's shared runtime from 17,557 to 16,430 bytes.
-- A page whose updates need no check at run time (no list with simple rows, no dependency on a row's index) has its
-  dependency table resolved at build: what each write runs is listed in full, dependencies that the same writes
+- A page whose updates need no check at run time (no write that names an item in place: by its index, through a
+  callback, or from its row's own handler) has its dependency table resolved at build: what each write runs is listed in full, dependencies that the same writes
   reach are one number, and the page's script leaves out the code that walked the table. Pages that need the checks,
   and builds with such a page for their shared runtime, are unchanged ([the spec's lean section](docs/spec.md), "A
   wired path table").
@@ -210,6 +210,13 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   instead of 15.7 (the benchmark's memory measure), and creating 10,000 rows takes 32 ms of script instead of 38;
   the page's script grows by 234 bytes gzip, RealWorld's shared runtime by 303. Automatic; `SN_ROWGEN=0` builds
   without it ([the spec](docs/spec.md), "Generated rows").
+- A page with lists of simple rows gets its dependency table resolved at build too, unless a write of the page names
+  an item in place (by its index, through a callback, or from its row's own handler): the list is handed the
+  dependency a write reached and runs its rows' values of it, with no walk of the table at run time. Every page of
+  the RealWorld example is resolved this way now: its scripts together went from 95,995 to 94,526 bytes gzip, the
+  shared runtime from 16,025 to 15,479, the home page's first load from 22,165 to 21,495. A build with both kinds of
+  page keeps both ways in its shared runtime, about 90 bytes more than one of them. `SN_WIRE=0` resolves no page's
+  table at build ([the spec's lean section](docs/spec.md), "A wired path table").
 - sinter-axum can gzip the pages itself: `.gzip(true)` compresses each page's HTML between its placeholders once, at
   `build()`, and only the data per request, still streamed head first. On the RealWorld example it served 1.6x
   (home) to 2.2x (article) the pages per second of compressing whole pages with `CompressionLayer`, for responses

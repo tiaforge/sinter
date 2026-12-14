@@ -187,8 +187,9 @@ function spread() {
   // without rows, a write has the number of the one dependency it reaches
   if (globalThis.__snNo_conds || (!globalThis.__snNo_wired && !PS.p)) {
     for (const w of ds) for (const x of PS.r ? PS.r[w] || [] : [w]) {
-      const s = SUBS[globalThis.__snNo_ins || x >= 0 ? x : ~x];
-      if (s) for (const f of s) { if (!globalThis.__snNo_ins && x < 0) f.in = 1; schedule(f); }
+      const d = globalThis.__snNo_ins || x >= 0 ? x : ~x, s = SUBS[d];
+      // (a simple template's rows: their list's subscriber takes the values the dependency reaches, `list`)
+      if (s) for (const f of s) { if (!globalThis.__snNo_ins && x < 0) f.in = 1; if (!globalThis.__snNo_rows) f.L?.(d); schedule(f); }
     }
     return;
   }
@@ -984,11 +985,12 @@ export function list(at, S, d, items, x, k, item, index, ii, fl = 0, sd) {
       due = [];
       for (const [rs, bs] of q) for (const r of rs ?? order) if (!globalThis.__snNo_rg && gr ? r.o >= 0 : r.fx) if (!globalThis.__snNo_rg && gr) r.fx(r, r.sc, bs); else for (const b of bs) r.fx[b]();
     }, t.all, S);
+    // (a wired table's: `e` the dependency's number; it is one of `t.all`, and no check is left, generate.ts `wire`)
     w.L = (e, v) => {
-      const bs = t.by[e.d];
+      const bs = t.by[globalThis.__snNo_conds ? e : globalThis.__snNo_wired ? e.d : e.d ?? e];
       if (!bs) return false;
       let rs = null;
-      if (e.conds.length) {
+      if (!globalThis.__snNo_conds && (globalThis.__snNo_wired ? e.conds.length : e.conds?.length)) {
         const c = e.conds.find((c) => (c[0] == 1 || c[0] == 2) && c[1] == ii), m = e.conds.some((c) => c[0] == 3 && c[1] == x);
         // by its index; the rows of the items a callback marked; else each row's checks
         rs = c ? [order[+(c[0] == 1 ? v[c[2]] : c[2])]].filter(Boolean) : m && typeof k != 'function' ? [...MARKED].map((it) => rows.get(key(it))).filter(Boolean) : order;

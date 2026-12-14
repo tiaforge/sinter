@@ -140,3 +140,14 @@ test('the weather example is wired, without rows', () => {
   expect(w.ps).not.toHaveProperty('r');
   expect(Object.keys(w.ps.x).sort()).toEqual(['$meta.here', '$meta.place', '$meta.weather', '$r.here', '$r.place', '$r.weather']);
 });
+
+test('a list with simple rows and no check left is wired: its rows\' dependency lists are numbered like the others', () => {
+  // (a state besides the item, the list replaced, a row's handler that writes the page's state: no reach entry with a condition)
+  const ir0 = numbered(`<div data-sn-state="{ rows: [{ id: 1, t: 'a' }], sel: 0, n: 0 }">
+    <ul><template data-sn-for="r in rows" data-sn-key="r.id"><li data-sn-class="{ on: r.id == sel }"><span data-sn-text="r.t + n"></span><button data-sn-on-click="sel = r.id"></button></li></template></ul>
+    <button data-sn-on-click="rows = [...rows, { id: rows.length + 1, t: 'b' }]"></button><button data-sn-on-click="n++"></button>
+  </div>`);
+  expect(ir0.templates.some((t: any) => t.sm)).toBe(true);
+  expect((ir0.ps.r as any[]).every((es) => !es || es.every((e: unknown) => typeof e == 'number'))).toBe(true);
+  for (const dev of [false, true]) expect(same(ir0, wire(ir0, false, dev), false)).toBeGreaterThan(4);
+});

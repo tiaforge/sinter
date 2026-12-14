@@ -122,7 +122,8 @@ export async function drive(c: Case, gen: boolean, dev: boolean): Promise<{ snap
   const snaps: Snap[] = [];
   /** a render in this build's mode: the switch, the case's env, LEAN_DUMP (to see the generated code) */
   const build = async (html: string, more: RenderOptions = {}) => {
-    const env: Record<string, string | undefined> = { ...c.env, SN_ROWGEN: gen ? 'all' : '0', LEAN_DUMP: '1' };
+    // (SN_ROWGEN_WIRE=1: both sides generated, the left one's table not wired (`SN_WIRE=0`): the wired way against the general one)
+    const env: Record<string, string | undefined> = { ...c.env, ...(process.env.SN_ROWGEN_WIRE ? { SN_ROWGEN: 'all', SN_WIRE: gen ? undefined : '0' } : { SN_ROWGEN: gen ? 'all' : '0' }), LEAN_DUMP: '1' };
     const was = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
     for (const [k, v] of Object.entries(env)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
     try {
