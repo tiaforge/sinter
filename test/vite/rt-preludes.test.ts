@@ -127,6 +127,10 @@ test.skipIf(!chromium)('in Chromium: a navigation between the build\'s pages is 
         await tab.evaluate(() => { location.href = 'blog/post/'; });
         await tab.waitForURL(/blog\/post\/$/);
         await tab.waitForFunction(() => (globalThis as { __pkgRan?: number }).__pkgRan == 1);
+        // `pagereveal` fires at the new page's first rendering opportunity, which under load can come after the lazy
+        // package ran: wait for it in every build (with `head: 'async'` too, so the sheet count below is read once
+        // the page has been revealed), then read the flag
+        await tab.waitForFunction(() => (globalThis as { __vt?: boolean }).__vt !== undefined);
         // (not with `head: 'async'`, before this change too: there the page's scripts run after its first render, which
         // decides on the transition)
         if (k != 'async') expect(await tab.evaluate(() => (globalThis as { __vt?: boolean }).__vt), k).toBe(true);
