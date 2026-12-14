@@ -278,6 +278,8 @@ test('a page whose script renders nothing at first (a branch its state closes) s
   expect(html.indexOf('<noscript data-sn-fonts=')).toBeLessThan(html.indexOf(l.scripts[0]!));
   expect(read(l.sheets[0]!)).not.toMatch(/swap-400-[\w-]+\.woff2/);
   expect(read(l.scripts[0]!)).toContain('noscript[data-sn-fonts]');
-  // the branch's markup is at the end of the body, not in the head
-  expect(html.slice(0, html.indexOf('</head>'))).not.toContain('<nav>menu</nav>');
+  // the branch's markup is a template after the scripts and stylesheets (last in the head: the page's script binds as
+  // the parser goes, lean/vite.ts `templatesFirst`), nothing the browser fetches behind it
+  expect(html.indexOf('<template id="sn-t-')).toBeGreaterThan(Math.max(html.indexOf(l.scripts[0]!), ...l.sheets.map((x) => html.indexOf(x))));
+  expect(html.indexOf('<nav>menu</nav>')).toBeGreaterThan(html.indexOf('<template id="sn-t-'));
 });

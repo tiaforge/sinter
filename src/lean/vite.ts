@@ -374,6 +374,8 @@ export default function lean(options = {}) {
             const ea = h0 ? (cs ? h0.index + cs.index + cs[0].length : h0.index + h0[0].length) : -1;
             if (ea >= 0) html = html.slice(0, ea) + `<script src="${to + en}"></script>` + html.slice(ea);
           }
+          // (a page whose script binds its roots as the parser passes them: its templates before the body)
+          if (!ff && !theirs) html = templatesFirst(html);
           fs.writeFileSync(file, html);
           used.add(entry);
         }
@@ -382,6 +384,42 @@ export default function lean(options = {}) {
       },
     },
   ];
+}
+
+/**
+ * The page's templates (`<template id="sn-t-N">`, which the compiler writes at the end of the `<body>`) moved to the end
+ * of the `<head>`, in their order, on a page whose script binds each root as the parser passes it (no first frame, not
+ * `defer`): a root binds only once the templates it renders are there, so with them at the end of the body a root the
+ * parser had passed waited for them while the browser painted what follows it, and its branch then pushed that down
+ * (Caley mail's search field on a repeat visit, the list below it 40 px down: CLS 0.046, lean-direct.md §8zc). Left as
+ * it is where anything but templates follows the first of them in the body.
+ */
+export function templatesFirst(html) {
+  const head = html.indexOf('</head>'), end = html.lastIndexOf('</body>');
+  if (head < 0 || end < head) return html;
+  const re = /<template id="sn-t-\d+"/g;
+  re.lastIndex = head;
+  const first = re.exec(html);
+  if (!first || first.index > end) return html;
+  const moved = [];
+  let at = first.index;
+  for (;;) {
+    while (at < end && /\s/.test(html[at])) at++;
+    if (!html.startsWith('<template id="sn-t-', at)) break;
+    // to its own `</template>`: a template its content holds counts
+    const tag = /<template\b|<\/template\s*>/gi;
+    tag.lastIndex = at + 1;
+    let depth = 1, stop = -1;
+    for (let m = tag.exec(html); m; m = tag.exec(html)) {
+      depth += m[0][1] === '/' ? -1 : 1;
+      if (!depth) { stop = m.index + m[0].length; break; }
+    }
+    if (stop < 0 || stop > end) return html;
+    moved.push(html.slice(at, stop));
+    at = stop;
+  }
+  if (html.slice(at, end).trim()) return html;
+  return html.slice(0, head) + moved.join('') + html.slice(head, first.index) + html.slice(at);
 }
 
 /**
