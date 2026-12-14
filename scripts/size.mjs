@@ -133,13 +133,21 @@ const entries = {
 // 34,263 B, profile 37,574 B, register 34,283 B, settings 34,799 B; the multilingual status page 6,371 B, nothing
 // later), and the two scripts every RealWorld page shares later on their own, about 12% over (the navigation script
 // 2,289 B, the swap's rest 4,130 B). Each page's later scripts are reported apart (`, later`), not budgeted: its total is
+// Lowered on 2026-12-14, after the same day's work on the lean back end (the loader and the transition opt-in once, in
+// the shared runtime; what a production page does not read folded away; a third minifier run; pages with simple rows
+// wired; the paths a page's facts leave out; generated rows add about 310 B to RealWorld's runtime). The article to
+// 49.625 KB (50,788 B) and the multilingual status page to 5.75 KB (5,853 B): theirs were still the budgets of
+// 2026-12-10 and 2026-11-27. Each page's total again about 8 to 9% over the measured: article 63.25 KB (59,654 B),
+// editor 35.75 KB (33,717 B), index 32.75 KB (30,843 B), login and register 34.5 KB (32,580 B and 32,591 B), profile
+// 37.75 KB (35,637 B), settings 35.25 KB (33,203 B). The multilingual status page's total, with nothing later, to
+// 6.25 KB. The navigation script to 2.25 KB (2,000 B); the swap's rest keeps 4.5 KB (4,126 B)
 const BUDGET = {
-  'multilingual de/status': 9.75 * 1024, 'multilingual de/status, html': 0.875 * 1024, 'multilingual de/status, total': 9.75 * 1024,
-  'realworld article': 57.25 * 1024,
-  'realworld article, total': 65 * 1024, 'realworld editor, total': 37.5 * 1024, 'realworld index, total': 34.5 * 1024,
-  'realworld login, total': 36.5 * 1024, 'realworld profile, total': 40 * 1024, 'realworld register, total': 36.5 * 1024,
-  'realworld settings, total': 37 * 1024,
-  'realworld navigation script': 2.5 * 1024, 'realworld swap script': 4.5 * 1024,
+  'multilingual de/status': 5.75 * 1024, 'multilingual de/status, html': 0.875 * 1024, 'multilingual de/status, total': 6.25 * 1024,
+  'realworld article': 49.625 * 1024,
+  'realworld article, total': 63.25 * 1024, 'realworld editor, total': 35.75 * 1024, 'realworld index, total': 32.75 * 1024,
+  'realworld login, total': 34.5 * 1024, 'realworld profile, total': 37.75 * 1024, 'realworld register, total': 34.5 * 1024,
+  'realworld settings, total': 35.25 * 1024,
+  'realworld navigation script': 2.25 * 1024, 'realworld swap script': 4.5 * 1024,
 };
 let failed = false;
 const gz = (b) => gzipSync(b, { level: 9 }).length;
