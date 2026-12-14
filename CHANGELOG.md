@@ -139,6 +139,9 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   what none of the page's lists uses, the checks for a missing `document`; and the first frame's tables are shorter.
   RealWorld's scripts together went from 96,264 to 95,504 bytes gzip (its home page's first load from 22,063 to
   21,765), weather from 8,733 to 8,680.
+- The second minifier tries a third candidate, swc with four passes and no comma sequences followed by the bundler's
+  minifier once more, and keeps the smallest of the three by gzip: RealWorld's scripts together went from 95,504 to
+  95,241 bytes and its shared runtime from 15,710 to 15,645, for about 0.1 s more per build.
 - sinter-axum can gzip the pages itself: `.gzip(true)` compresses each page's HTML between its placeholders once, at
   `build()`, and only the data per request, still streamed head first. On the RealWorld example it served 1.6x
   (home) to 2.2x (article) the pages per second of compressing whole pages with `CompressionLayer`, for responses

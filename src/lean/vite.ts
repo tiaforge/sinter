@@ -736,11 +736,14 @@ function writeScript(dir, name, { code, map }) {
  * name is hashed. oxc does not inline a function with one caller or drop what only it used; swc does (lean-direct.md
  * §8zb: RealWorld's shared runtime 16,430 -> 15,864 B gzip). Each script gets swc's default compression (three passes)
  * and one without inlining (`inline: 0, reduce_vars: false`: on Caley's mail page the inlining moved code apart and
- * the gzip grew), and keeps the smallest by gzip of those and oxc's. Names: no property is renamed, and a script's
+ * the gzip grew), and a third (four passes, no comma sequences) whose output goes through oxc once more (`then: 'oxc'`:
+ * rolldown's `minify`; on RealWorld 316 B less gzip over its 27 scripts, 57 B on the shared runtime), and keeps the
+ * smallest by gzip of those and oxc's. Names: no property is renamed, and a script's
  * top-level names (`var __snrt`, `__snLd`, what other scripts read) stay; a result whose top-level names differ from
  * the input's is not taken. The function the script is wrapped in stays in parentheses (V8 compiles such a function
  * at once, not when first called). Uses the app's `@swc/core`, else sinter's own (an optional peer dependency); with
- * neither, oxc's output as it is. `LEAN_NOMIN=1`: neither minifier; `LEAN_NOSWC=1`: oxc's alone.
+ * neither, oxc's output as it is (without rolldown's `minify`, the third run is left out). `LEAN_NOMIN=1`: neither
+ * minifier; `LEAN_NOSWC=1`: oxc's alone.
  */
 async function squeeze(code) {
   return (await minified(code, null)).code;
@@ -761,15 +764,23 @@ async function minified(code, map) {
   try { names = topNames(body); } catch { return as; }
   let best = { ...as, size: gz(code) };
   // (the compressions at once: swc runs each on a thread of its own)
-  const runs = await Promise.allSettled(SWC_COMPRESS.map((compress) => swc.transform(body, {
-    swcrc: false, configFile: false, isModule: false, minify: true, sourceMaps: !!inMap, ...(inMap && { inputSourceMap: JSON.stringify(inMap) }),
-    jsc: { parser: { syntax: 'ecmascript' }, target: 'esnext', minify: { compress: { ...compress, negate_iife: false }, mangle: true, format: { comments: 'some' } } },
-  })));
+  const oxc = SWC_COMPRESS.some((c) => c.then) ? await oxcMinify() : null;
+  const runs = await Promise.allSettled(SWC_COMPRESS.filter((c) => !c.then || oxc).map(async ({ then, ...compress }) => {
+    const r = await swc.transform(body, {
+      swcrc: false, configFile: false, isModule: false, minify: true, sourceMaps: !!inMap, ...(inMap && { inputSourceMap: JSON.stringify(inMap) }),
+      jsc: { parser: { syntax: 'ecmascript' }, target: 'esnext', minify: { compress: { ...compress, negate_iife: false }, mangle: true, format: { comments: 'some' } } },
+    });
+    if (!then) return { code: r.code, map: inMap ? JSON.parse(r.map) : null };
+    // (oxc again over swc's text: a script, its top-level names kept, no comma sequences either)
+    const o = await oxc('script.js', r.code, { module: false, compress: { sequences: false }, mangle: { toplevel: false }, sourcemap: !!inMap, ...(inMap && { inputMap: JSON.parse(r.map) }) });
+    if (o.errors?.length) throw new Error(o.errors[0].message);
+    return { code: o.code, map: inMap ? o.map : null };
+  }));
   for (const run of runs) {
     try {
       if (run.status == 'rejected') throw run.reason;
       const r = run.value;
-      const m = inMap ? JSON.parse(r.map) : null, out = pife(r.code, m);
+      const m = r.map, out = pife(r.code, m);
       if (topNames(out) != names) throw new Error('its top-level names differ');
       const size = gz(h + out);
       if (size < best.size) best = { code: h + out, map: m && h ? { ...m, mappings: ';' + m.mappings } : m, size };
@@ -779,8 +790,19 @@ async function minified(code, map) {
   }
   return { code: best.code, map: best.map };
 }
-/** swc's compression, each tried (squeeze) */
-const SWC_COMPRESS = [{ passes: 3 }, { passes: 3, inline: 0, reduce_vars: false }];
+/** swc's compression, each tried (squeeze); `then: 'oxc'`: swc's output then minified by oxc again */
+const SWC_COMPRESS = [{ passes: 3 }, { passes: 3, inline: 0, reduce_vars: false }, { passes: 4, sequences: false, then: 'oxc' }];
+let oxcAt;
+/** rolldown's `minify` (oxc): the app's rolldown, else its Vite's, else the one sinter resolves; null without it */
+function oxcMinify() {
+  return (oxcAt ??= (async () => {
+    const req = createRequire(path.join(process.cwd(), 'package.json'));
+    const from = (r, id) => { try { return r.resolve(id); } catch { return null; } };
+    const viteAt = from(req, 'vite/package.json');
+    const at = from(req, 'rolldown/experimental') ?? (viteAt && from(createRequire(viteAt), 'rolldown/experimental'));
+    try { const m = at ? await import(pathToFileURL(at).href) : await import('rolldown/experimental'); return typeof m.minify == 'function' ? m.minify : null; } catch { return null; }
+  })());
+}
 let swcAt;
 /** `@swc/core`: the app's, else sinter's own; null without either */
 function swcCore() {
