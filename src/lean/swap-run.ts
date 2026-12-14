@@ -28,6 +28,21 @@ function held() {
   });
 }
 
+/**
+ * the old page goes; what it rendered in the kept elements stays (the next page's code takes it over), what it set on
+ * the elements that stay goes with it: an older runtime's `sinter.*` symbols, and the lean runtime's handlers (`$h`),
+ * actions (`$a`) and debounced handlers' timers (`$t`, which the unmount's generation stops: rt.js `on`), else the next
+ * page's binding adds its own and a click runs the old page's too, once more after each swap. The anchors' starts
+ * (`$s`, on comments) stay: the next page adopts what they hold
+ */
+export function leave(kept) {
+  unmount(kept);
+  for (const el of [document.documentElement, document.body, ...kept.flatMap((o) => [o, ...o.querySelectorAll('*')])]) {
+    for (const k of Object.getOwnPropertySymbols(el)) if (k.description?.startsWith('sinter.')) delete el[k];
+    delete el.$h; delete el.$a; delete el.$t;
+  }
+}
+
 /** fetch, plan, prepare: the commit, or false (a load instead) or null (aborted) */
 export async function prepare(s, i, signal) {
   const url = new URL(i.to);
@@ -97,12 +112,7 @@ export async function prepare(s, i, signal) {
     };
     const swap = () => {
       if (final.href != location.href) history.replaceState(history.state, '', final.href);
-      // (what it rendered in the kept elements stays: the next page's code takes it over)
-      unmount(kept.map(([o]) => o));
-      // what the old page set on the elements that stay: gone with it
-      for (const el of [document.documentElement, document.body, ...kept.flatMap(([o]) => [o, ...o.querySelectorAll('*')])]) {
-        for (const k of Object.getOwnPropertySymbols(el)) if (k.description?.startsWith('sinter.')) delete el[k];
-      }
+      leave(kept.map(([o]) => o));
       head.done();
       const body = document.body;
       for (const [from, to] of [[doc.body, body], [doc.documentElement, document.documentElement]]) {

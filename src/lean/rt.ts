@@ -583,11 +583,12 @@ export function on(el, S, w, type, f0, q, m = 0, ms) {
     if (!globalThis.__snNo_keys && q != null && !keyMatch(q, m, el, e, globalThis.__snNo_kmod ? false : (MAC ??= isMac()))) return 0;
     // (one that throws is reported, as sinter's: the event goes on; what it wrote before is marked)
     const f = () => { try { f0(hs(S, el, e)); } catch (err) { console.error(err); } marks(w, S); };
-    // (a debounced handler runs in the context of the event that caused it, as sinter's does; it counts as handled)
+    // (a debounced handler runs in the context of the event that caused it, as sinter's does; it counts as handled; not
+    // once its page has gone, as on an element a swap kept: `GEN`)
     if (!globalThis.__snNo_debounce && ms) {
-      const u = cause(), t = (el.$t ??= new Map());
+      const u = cause(), g = GEN, t = (el.$t ??= new Map());
       sys.clearTimeout(t.get(h));
-      t.set(h, sys.setTimeout(() => el.isConnected && as(u, f), ms, 'debounce'));
+      t.set(h, sys.setTimeout(() => g == GEN && el.isConnected && as(u, f), ms, 'debounce'));
       return 3;
     }
     f();
