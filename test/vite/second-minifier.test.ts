@@ -41,7 +41,9 @@ async function scripts(swc: boolean, head?: 'async') {
   return new Map(readdirSync(dir).filter((f) => f.endsWith('.js')).map((f) => [f, readFileSync(join(dir, f), 'utf8')]));
 }
 const role = (f: string) => f.replace(/-[\w-]{8}\.js$/, '');
-const gz = (s: string) => gzipSync(s, { level: 9 }).length;
+// (the names of the other scripts a script loads, which differ between the two builds, as one: their hashes' bytes are
+// not the second minifier's)
+const gz = (s: string) => gzipSync(s.replace(/-c-[\w-]{8}\.js\b/g, '-c-HASH.js'), { level: 9 }).length;
 /** a script's top-level `var`s and functions, and whether every top-level call of a function has it in parentheses */
 function shape(code: string) {
   const names: string[] = [];

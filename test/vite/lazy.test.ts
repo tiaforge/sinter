@@ -95,6 +95,17 @@ const loads = (code: string) => [...code.matchAll(/__snLd\(\[["'`]([^"'`]+)["'`]
 /** the package's script */
 const pkgScript = () => assets().find((f) => read(f).includes(MARK))!;
 
+test('the lazy scripts\' loader is in the shared runtime alone, which the pages\' scripts come after', () => {
+  const h = html('index.html'), rt = read(/<script src="\/assets\/([^"]+)" data-sn-rt>/.exec(h)![1]!);
+  expect(rt).toContain('__snLdB');
+  for (const f of ['index.html', 'import/index.html', 'preload/index.html', 'comp/index.html', 'heavy/index.html', 'crunch/index.html']) {
+    const page = read(pageScript(html(f)));
+    expect(page).not.toContain('__snLdB');
+    expect(html(f).indexOf('data-sn-rt')).toBeLessThan(html(f).indexOf('data-sn-page'));
+  }
+  expect(loads(read(pageScript(h)))).not.toEqual([]);
+});
+
 test('the package is a script of its own, which the page\'s script loads on demand', () => {
   const h = html('index.html'), page = read(pageScript(h)), pkg = pkgScript();
   expect(assets().filter((f) => read(f).includes(MARK))).toHaveLength(1);

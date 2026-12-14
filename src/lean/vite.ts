@@ -51,6 +51,19 @@ const FF_LATE = ' defer fetchpriority="low"';
  */
 const KEEP_EFFECTS = { moduleSideEffects: () => true };
 const HINT = '//# allFunctionsCalledOnLoad\n';
+/**
+ * what a re-bundle (`b`, rolldown's) reads of the shared runtime's chunk (`shared`, its file) into `reads`: the names it
+ * imports, `*` for the whole module (its ES output's imports of the chunk)
+ */
+async function rtReads(b, shared, reads) {
+  if (!shared || !reads) return;
+  const { output } = await b.generate({ format: 'es', codeSplitting: false });
+  for (const st of acorn.parse(output[0].code, { ecmaVersion: 'latest', sourceType: 'module' }).body) {
+    if (!/^(Import|Export(All|Named))Declaration$/.test(st.type) || !st.source || path.basename(st.source.value) != path.basename(shared)) continue;
+    if (st.type != 'ImportDeclaration') { reads.add('*'); continue; }
+    for (const sp of st.specifiers) reads.add(sp.type == 'ImportSpecifier' ? sp.imported.name ?? sp.imported.value : sp.type == 'ImportDefaultSpecifier' ? 'default' : '*');
+  }
+}
 const PRELOAD = '\0vite/preload-helper.js';
 
 export default function lean(options = {}) {
@@ -233,25 +246,30 @@ export default function lean(options = {}) {
         // navigation that swaps, as sinter's own build loads it then; the script that imports it (the navigation
         // script, else the shared one) loads it
         let swapLazy = null;
+        // (what the scripts that read the shared runtime read of it: what it exports, below)
+        const reads = rtChunk ? new Set() : null;
         if (rtChunk) {
           const swapChunk = Object.values(bundle).find((c) => c.type == 'chunk' && /[\\/](dist|src)[\\/](lean[\\/])?swap-run\.[jt]s$/.test(c.facadeModuleId ?? ''));
           if (swapChunk) {
             const g = (id) => (path.resolve(id) == shared ? '__snrt' : '__snnav');
             const b = await rolldown({ input: path.join(dir, swapChunk.fileName), logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define: sharedDefine }, external: (id) => path.resolve(id) == shared || (navFile && path.resolve(id) == navFile) });
-            const { output } = await b.generate({ format: 'iife', name: '__snswap', codeSplitting: false, minify: !process.env.LEAN_NOMIN, globals: g });
+            await rtReads(b, shared, reads);
+            const { output } = await b.generate({ format: 'iife', generatedCode: { symbols: false }, name: '__snswap', codeSplitting: false, minify: !process.env.LEAN_NOMIN, globals: g });
             await b.close();
             const code = await squeeze(output[0].code);
             const name = 'sn-swap-c-' + crypto.createHash('sha256').update(code).digest('base64url').slice(0, 8) + '.js';
             fs.writeFileSync(path.join(dir, 'assets', name), code);
-            const gp = SN + '.swap';
-            swapLazy = { from: path.basename(swapChunk.fileName), code: `(${gp} ??= new Promise((ok, no) => { const s = document.createElement('script'), n = document.querySelector('meta[name=csp-nonce]')?.content; s.src = (${TT})(new URL('${name}', document.querySelector('script[data-sn-rt]').src).href); if (n) s.nonce = n; s.onload = () => ok(globalThis.__snswap); s.onerror = () => { ${gp} = null; no(Error('sinter: swap did not load')); }; document.head.append(s); }))` };
+            // (by the lazy scripts' loader, `__snLd`: the script that loads it, the navigation script, is one the shared
+            // runtime loads with it, else the runtime itself, which then holds it)
+            swapLazy = { from: path.basename(swapChunk.fileName), code: `__snLd(${JSON.stringify([name, '__snswap', []])})` };
           }
         }
         const swapPlugin = (file) => (swapLazy ? [{ name: 'sn-lazy-swap', transform(code, id) { if (path.resolve(id) == file) return code.replace(new RegExp(`import\\((["'\\x60])\\./${swapLazy.from.replace(/[.$]/g, '\\$&')}\\1\\)`, 'g'), swapLazy.code); } }] : []);
         let nav = null;
         if (navChunk) {
           const b = await rolldown({ input: navFile, logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define: sharedDefine }, external: (id) => path.resolve(id) == shared, plugins: [...swapPlugin(navFile), ...(MAPS ? [INPUT_MAPS] : [])] });
-          const { output } = await b.generate({ format: 'iife', name: '__snnav', codeSplitting: false, minify: !process.env.LEAN_NOMIN, globals: () => '__snrt', sourcemap: MAPS || !!process.env.LEAN_MAP });
+          await rtReads(b, shared, reads);
+          const { output } = await b.generate({ format: 'iife', generatedCode: { symbols: false }, name: '__snnav', codeSplitting: false, minify: !process.env.LEAN_NOMIN, globals: () => '__snrt', sourcemap: MAPS || !!process.env.LEAN_MAP });
           await b.close();
           const fin = await finish(output[0].code, output[0]);
           const name = 'sn-nav-c-' + crypto.createHash('sha256').update(fin.code).digest('base64url').slice(0, 8) + '.js';
@@ -262,25 +280,16 @@ export default function lean(options = {}) {
         // rt-act.js): a classic script each, loaded when asked for (`import()` becomes a script element: `__snLd`),
         // not in the script that asks. It reads what it imports of the page's chunk from the page's global (`__snp…`),
         // the runtime from `__snrt`, the navigation script from `__snnav`
-        const lazy = await lazyScripts(bundle, dir, rolldown, crypto, shared, sharedDefine, nav);
-        if (rtChunk) {
-          const define = sharedDefine;
-          const plugins = [lazy.plugin, ...swapPlugin(shared)];
-          const b = await rolldown({ input: shared, logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define }, plugins: [...plugins, ...(MAPS ? [INPUT_MAPS] : [])] });
-          const { output } = await b.generate({ format: 'iife', name: '__snrt', generatedCode: { symbols: false }, codeSplitting: false, minify: !process.env.LEAN_NOMIN, sourcemap: MAPS || !!process.env.LEAN_MAP });
-          await b.close();
-          const fin = await finish(hint + (lazy.used(output[0].code) ? LOADER : '') + output[0].code, output[0]);
-          rtCode = fin.code;
-          const name = 'sn-rt-c-' + crypto.createHash('sha256').update(rtCode).digest('base64url').slice(0, 8) + '.js';
-          writeScript(dir, name, fin);
-          // (its tag next to the page's script: the build's `base`, whatever it is)
-          sharedTag = name;
-        }
+        const lazy = await lazyScripts(bundle, dir, rolldown, crypto, shared, sharedDefine, nav, reads);
         // what the pages import dynamically (a lazy package's helpers, a component's script): a classic script each,
         // loaded when the page asks (`import()` becomes a script element: `__snLd`), not in the page's script. It
         // reads what it imports of the page's chunk from the page's global (`__snp…`), the runtime from `__snrt`
         const keep = new Set();
         let holdTag = '';
+        // (what each page's script is written by, once the shared runtime is: whether a page loads a lazy script decides
+        // whether the runtime holds the loader)
+        const jobs = [];
+        const multi = Object.keys(bundle).filter((f) => f.endsWith('.html')).length > 1;
         for (const f of Object.keys(bundle).filter((f) => f.endsWith('.html'))) {
           const file = path.join(dir, f);
           let { html, m, src, entry, ch, ours, theirs } = pageOf(f);
@@ -296,6 +305,9 @@ export default function lean(options = {}) {
           for (const k of ['tokens', 'apis', 'retry']) if (!APP[k]) define['globalThis.__snNo_' + k] = 'true';
           for (const k of ofPage(FLAGS, f) ?? []) define['globalThis.__snNo_' + k] = 'true';
           if ([...FLAGS.values()].every((k) => k.includes('cache'))) define['globalThis.__snNo_acache'] = 'true';
+          // (no shared runtime: no swap, which runs the next page's script in the document, swap-run.ts; the app's config and
+          // early modules run once without their guard, `once`)
+          if (!shared) define['globalThis.__snNo_again'] = 'true';
           // the page's script holds the runtime and comes after the markup has painted: the hold of early clicks and
           // submits is a script of its own before the body (./hold.ts), which the runtime takes over from
           // (`theirs`: the page's script is `defer`, behind the app's own, whatever the head)
@@ -304,7 +316,7 @@ export default function lean(options = {}) {
             define['globalThis.__snNo_ownhold'] = 'true';
             if (!holdTag) {
               const hb = await rolldown({ input: HOLD, logLevel: 'silent' });
-              const { output: ho } = await hb.generate({ format: 'iife', codeSplitting: false, minify: !process.env.LEAN_NOMIN });
+              const { output: ho } = await hb.generate({ format: 'iife', generatedCode: { symbols: false }, codeSplitting: false, minify: !process.env.LEAN_NOMIN });
               await hb.close();
               const hc = await squeeze(ho[0].code);
               holdTag = 'sn-hold-c-' + crypto.createHash('sha256').update(hc).digest('base64url').slice(0, 8) + '.js';
@@ -318,7 +330,8 @@ export default function lean(options = {}) {
           // (LEAN_MAP=1, with `vite build --sourcemap`: a map of the page's script, for bench/bytes)
           // (named when a lazy script reads its exports)
           const pg = lazy.pages.get(path.resolve(entry));
-          const { output } = await b.generate({ format: 'iife', ...(pg && { name: pg }), codeSplitting: false, minify: !process.env.LEAN_NOMIN, sourcemap: MAPS || !!process.env.LEAN_MAP, ...(shared && { globals: () => '__snrt' }) });
+          await rtReads(b, shared, reads);
+          const { output } = await b.generate({ format: 'iife', generatedCode: { symbols: false }, ...(pg && { name: pg }), codeSplitting: false, minify: !process.env.LEAN_NOMIN, sourcemap: MAPS || !!process.env.LEAN_MAP, ...(shared && { globals: () => '__snrt' }) });
           await b.close();
           // `data-sn-preload`: a lazy chunk's classic script and those it loads first, leaves first; preloaded by the page's
           // script once the page has loaded (in the head they took bandwidth from the page's script: measured on Caley mail
@@ -331,13 +344,15 @@ export default function lean(options = {}) {
             walk(JSON.parse(v));
             return '';
           });
+          // (written once the shared runtime is, below: its name is in the page's tags)
+          jobs.push({ ld: lazy.used(output[0].code), run: async () => {
           // web fonts after `load` (fonts.afterLoad: the build moved the page's swap faces to `<noscript data-sn-fonts>`)
           // (in the early-requests script where the page has one: what links the fonts' stylesheet then comes from a small
           // script at the head's start, not the page's script, as on main's head script; it still waits for `load`. A
           // simulated load (Lighthouse's Lantern) chained the stylesheet and its faces behind the whole deferred page script)
           const early = ofPage(EARLY, f), fonts = html.includes('data-sn-fonts') ? fontsCode(html) : '';
-          // (transitions between the build's pages: a build of one page has none to go to)
-          const built = hint + (Object.keys(bundle).filter((f) => f.endsWith('.html')).length > 1 ? VT : '') + (early ? '' : fonts) + (pre.length ? AFTER_LOAD.replace('[]', () => JSON.stringify(pre)) : '') + (lazy.used(output[0].code) ? LOADER : '') + output[0].code;
+          // (transitions between the build's pages: a build of one page has none to go to; with the shared runtime, in it)
+          const built = hint + (!shared && multi ? VT : '') + (early ? '' : fonts) + (pre.length ? AFTER_LOAD.replace('[]', () => JSON.stringify(pre)) : '') + (lazy.used(output[0].code) && !shared ? LOADER : '') + output[0].code;
           const fin = await finish(built, output[0]), code = fin.code;
           const name = path.basename(entry).replace(/-[\w-]{8}\.js$/, '') + '-c-' + crypto.createHash('sha256').update(code).digest('base64url').slice(0, 8) + '.js';
           writeScript(dir, name, fin);
@@ -380,7 +395,30 @@ export default function lean(options = {}) {
           }
           fs.writeFileSync(file, html);
           used.add(entry);
+          } });
         }
+        if (rtChunk) {
+          const define = sharedDefine;
+          const plugins = [lazy.plugin, ...swapPlugin(shared)];
+          // (exporting what the build's other scripts read of it, no more: a module of those exports in place of its chunk
+          // as the entry; what only the chunks of the first-frame module read is in the first-frame script itself)
+          const ENTRY = '\0sn-rt-entry';
+          const entry = { name: 'sn-rt-entry', resolveId: (id) => (id == ENTRY ? id : null), load: (id) => (id == ENTRY ? `export { ${[...reads].map((n) => (/^[\w$]+$/.test(n) ? n : JSON.stringify(n))).join(', ')} } from ${JSON.stringify(shared)};` : null) };
+          const b = await rolldown({ input: reads.has('*') ? shared : ENTRY, logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define }, plugins: [entry, ...plugins, ...(MAPS ? [INPUT_MAPS] : [])] });
+          const { output } = await b.generate({ format: 'iife', name: '__snrt', generatedCode: { symbols: false }, codeSplitting: false, minify: !process.env.LEAN_NOMIN, sourcemap: MAPS || !!process.env.LEAN_MAP });
+          await b.close();
+          // (the lazy scripts' loader: here where the runtime or a page's script loads one, not in each page's script; the runtime
+          // runs before the page's script in every loading mode, and its `var` is a global the page's script reads)
+          // (and the opt-in to transitions between the build's pages: once per document, not again with each page's script a
+          // swap runs)
+          const fin = await finish(hint + (multi ? VT : '') + (lazy.used(output[0].code) || jobs.some((j) => j.ld) ? LOADER : '') + output[0].code, output[0]);
+          rtCode = fin.code;
+          const name = 'sn-rt-c-' + crypto.createHash('sha256').update(rtCode).digest('base64url').slice(0, 8) + '.js';
+          writeScript(dir, name, fin);
+          // (its tag next to the page's script: the build's `base`, whatever it is)
+          sharedTag = name;
+        }
+        for (const j of jobs) await j.run();
         // the ES chunks the pages were made of are not loaded any more
         if (options.keepModules !== true && !process.env.LEAN_MAP) for (const [f, c] of Object.entries(bundle)) if (c.type == 'chunk' && !keep.has(f)) { fs.rmSync(path.join(dir, f), { force: true }); fs.rmSync(path.join(dir, f + '.map'), { force: true }); }
       },
@@ -396,7 +434,9 @@ function once(code, ast, key) {
   if (ast.body.some((st) => /^Export/.test(st.type))) return;
   let head = '', body = '';
   for (const st of ast.body) (st.type == 'ImportDeclaration' ? (head += code.slice(st.start, st.end) + '\n') : (body += code.slice(st.start, st.end) + '\n'));
-  return { code: `${head}if (!${SN}.${key}) {\n${SN}.${key} = 1;\n${body}}\n`, map: null };
+  // (`__snNo_again`: a build in which no script runs a page's script a second time in a document, one without the
+  // shared runtime, which a swap needs: the module as it is)
+  return { code: `${head}if (globalThis.__snNo_again || !${SN}.${key}) {\nglobalThis.__snNo_again || (${SN}.${key} = 1);\n${body}}\n`, map: null };
 }
 
 /**
@@ -410,7 +450,7 @@ const TT = "(function(u){var t=globalThis.trustedTypes;if(typeof t?.createPolicy
 const VT = "try{let s=new CSSStyleSheet;s.replaceSync('@view-transition{navigation:auto}');document.adoptedStyleSheets=[...document.adoptedStyleSheets,s]}catch(e){}\n";
 /**
  * loads a lazy script once (and first the lazy scripts it imports): its global's value. `x`: [file, global, deps], the file
- * next to the script that defined the loader (the first page script)
+ * next to the script that defined the loader (the shared runtime, else the page's script: the same folder)
  * (under a nonce policy, with the document's nonce)
  */
 const LOADER = "globalThis.__snLd||(globalThis.__snLdB=document.currentScript.src);var __snLd=globalThis.__snLd??=function(x){var c=__snLd.c??={},b=globalThis.__snLdB;return c[x[0]]??=Promise.all(x[2].map(__snLd)).then(function(){return new Promise(function(ok,no){var s=document.createElement('script'),n=document.querySelector('meta[name=csp-nonce]');s.src=__snLd.u(new URL(x[0],b).href);if(n)s.nonce=n.content;s.onload=function(){ok(globalThis[x[1]])};s.onerror=function(){delete c[x[0]];no(Object.assign(Error('sinter: '+x[0]+' did not load'),{url:s.src}))};document.head.append(s)})})};__snLd.u??=" + TT + ";\n";
@@ -460,6 +500,7 @@ async function firstFrames({ bundle, chunks, dir, rolldown, crypto, ffOf, pageOf
   const closure = (f, seen = new Set()) => { if (!seen.has(f) && f != ffChunk.fileName) { seen.add(f); for (const i of by.get(f)?.imports ?? []) closure(i, seen); } return seen; };
   const rtSize = rtc ? gz(rtc.code) : 0;
   let shared = null;
+  const reads = new Set();
   for (const f of Object.keys(bundle).filter((f) => f.endsWith('.html'))) {
     const { ch, scripts = [], ours, theirs } = pageOf(f);
     if (!ch || !ours) continue;
@@ -470,7 +511,13 @@ async function firstFrames({ bundle, chunks, dir, rolldown, crypto, ffOf, pageOf
     if (theirs) { none('module scripts of its own'); continue; }
     if (rtc && closure(fch.fileName).has(rtc.fileName)) { none('its tables read the runtime'); continue; }
     const b = await rolldown({ input: path.join(dir, fch.fileName), logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define: flags({ 'import.meta.url': 'document.baseURI' }) }, external: (id) => path.resolve(id) == ffFile });
-    const { output } = await b.generate({ format: 'iife', codeSplitting: false, minify: !process.env.LEAN_NOMIN, globals: () => '__snff' });
+    // (what the tables read of the shared first-frame script, its only import: what that script exports)
+    const { output: es } = await b.generate({ format: 'es', codeSplitting: false }), mine = new Set();
+    for (const st of acorn.parse(es[0].code, { ecmaVersion: 'latest', sourceType: 'module' }).body) {
+      if (st.type == 'ImportDeclaration') for (const sp of st.specifiers) mine.add(sp.type == 'ImportSpecifier' ? sp.imported.name ?? sp.imported.value : '*');
+      else if (/^Export(All|Named)Declaration$/.test(st.type) && st.source) mine.add('*');
+    }
+    const { output } = await b.generate({ format: 'iife', generatedCode: { symbols: false }, codeSplitting: false, minify: !process.env.LEAN_NOMIN, globals: () => '__snff' });
     await b.close();
     const tablesCode = await squeeze(output[0].code);
     // (the page's dictionary file, the first import of its entry chunk, a block of code alone: the messages its helpers call)
@@ -482,31 +529,38 @@ async function firstFrames({ bundle, chunks, dir, rolldown, crypto, ffOf, pageOf
     const own = [...closure(ch.fileName)].filter((i) => i != rtc?.fileName && by.get(i)?.name != 'sn-nav' && path.join(dir, i) != dict);
     const tables = gz(output[0].code), page = own.reduce((n, i) => n + gz(by.get(i).code), 0);
     if (tables > FF_CAP * (rtSize + page)) { none(`its tables ${tables} B gzip, over ${FF_CAP} of ${rtSize + page}`); continue; }
-    if (!shared) {
-      // (what no page of the build has stays out of it: a token's check, the page-load cache's entry)
-      const all = [...FLAGS.values()], define = {};
-      if (!APP.tokens) define['globalThis.__snNo_tokens'] = 'true';
-      if (all.length && all.every((k) => k.includes('cache'))) define['globalThis.__snNo_cache'] = 'true';
-      // (what it drew, for the check against the page's first render, ff-check.ts: only in a build for it)
-      define['globalThis.__snFFCheck'] = process.env.SINTER_FF_CHECK ? 'true' : 'false';
-      const s = await rolldown({ input: FFRT, logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define: flags(define) } });
-      const { output: so } = await s.generate({ format: 'iife', name: '__snff', codeSplitting: false, minify: !process.env.LEAN_NOMIN });
-      await s.close();
-      const sc = await squeeze(so[0].code);
-      shared = 'sn-ff-c-' + crypto.createHash('sha256').update(sc).digest('base64url').slice(0, 8) + '.js';
-      fs.writeFileSync(path.join(dir, 'assets', shared), sc);
-    }
+    // (the shared first-frame script: after the loop, exporting what the tables read)
     const name = path.basename(ch.fileName).replace(/-[\w-]{8}\.js$/, '') + '-ff-' + crypto.createHash('sha256').update(tablesCode).digest('base64url').slice(0, 8) + '.js';
     fs.writeFileSync(path.join(dir, 'assets', name), tablesCode);
     const at = (p) => path.relative(path.join(dir, 'assets'), p).split(path.sep).join('/');
-    out.set(f, { files: [shared, ...(dict ? [at(dict)] : []), name], dict });
+    out.set(f, { files: [null, ...(dict ? [at(dict)] : []), name], dict });
+    for (const n of mine) reads.add(n);
     FLAGS.set(pf, (FLAGS.get(pf) ?? []).filter((k) => k != 'ff' && k != 'early'));
     if (process.env.LEAN_DEBUG) console.log('first frame', f, name, tables, 'B gzip, of', rtSize + page, dict ? 'with ' + at(dict) : '');
+  }
+  // the shared first-frame script, once the tables are made
+  if (out.size) {
+    // (what no page of the build has stays out of it: a token's check, the page-load cache's entry)
+    const all = [...FLAGS.values()], define = {};
+    if (!APP.tokens) define['globalThis.__snNo_tokens'] = 'true';
+    if (all.length && all.every((k) => k.includes('cache'))) define['globalThis.__snNo_cache'] = 'true';
+    // (what it drew, for the check against the page's first render, ff-check.ts: only in a build for it)
+    define['globalThis.__snFFCheck'] = process.env.SINTER_FF_CHECK ? 'true' : 'false';
+    // (exporting what the build's tables read, no other binder: a module of those exports in place of ff.ts as the entry)
+    const ENTRY = '\0sn-ff-entry';
+    const entry = { name: 'sn-ff-entry', resolveId: (id) => (id == ENTRY ? id : null), load: (id) => (id == ENTRY ? `export { ${[...reads].join(', ')} } from ${JSON.stringify(FFRT)};` : null) };
+    const s = await rolldown({ input: reads.has('*') ? FFRT : ENTRY, logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define: flags(define) }, plugins: [entry] });
+    const { output: so } = await s.generate({ format: 'iife', generatedCode: { symbols: false }, name: '__snff', codeSplitting: false, minify: !process.env.LEAN_NOMIN });
+    await s.close();
+    const sc = await squeeze(so[0].code);
+    shared = 'sn-ff-c-' + crypto.createHash('sha256').update(sc).digest('base64url').slice(0, 8) + '.js';
+    fs.writeFileSync(path.join(dir, 'assets', shared), sc);
+    for (const v of out.values()) v.files[0] = shared;
   }
   return out;
 }
 
-async function lazyScripts(bundle, dir, rolldown, crypto, shared, define, nav) {
+async function lazyScripts(bundle, dir, rolldown, crypto, shared, define, nav, rtRead) {
   const chunks = Object.values(bundle).filter((c) => c.type == 'chunk' && !isFF(c) && c.name != 'sn-ff');
   const by = new Map(chunks.map((c) => [c.fileName, c]));
   // (the navigation script, `nav`: built already, read from its global as the shared runtime is)
@@ -595,6 +649,7 @@ async function lazyScripts(bundle, dir, rolldown, crypto, shared, define, nav) {
     const b = await rolldown({ input: path.join(dir, f), logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define: def }, plugins: [lazyPlugin(map)], external: ext });
     // (its imports of the shared chunks, after the define: what the page's script puts on their globals)
     const reads = new Map();
+    await rtReads(b, shared, rtRead);
     if (pg) {
       const { output: es } = await b.generate({ format: 'es', codeSplitting: false });
       for (const st of acorn.parse(es[0].code, { ecmaVersion: 'latest', sourceType: 'module' }).body) {
@@ -603,7 +658,7 @@ async function lazyScripts(bundle, dir, rolldown, crypto, shared, define, nav) {
         if (isCommon(rel)) for (const sp of st.specifiers) (reads.get(rel) ?? reads.set(rel, new Set()).get(rel)).add(sp.imported.name ?? sp.imported.value);
       }
     }
-    const { output } = await b.generate({ format: 'iife', name: glob(f, pg), codeSplitting: false, minify: !process.env.LEAN_NOMIN, globals: g });
+    const { output } = await b.generate({ format: 'iife', generatedCode: { symbols: false }, name: glob(f, pg), codeSplitting: false, minify: !process.env.LEAN_NOMIN, globals: g });
     await b.close();
     const code = await squeeze(output[0].code);
     const name = path.basename(f).replace(/-[\w-]{8}\.js$/, '') + (pg ? '-' + path.basename(pg, '.js').replace(/-[\w-]{8}$/, '') : '') + '-c-' + crypto.createHash('sha256').update(code).digest('base64url').slice(0, 8) + '.js';

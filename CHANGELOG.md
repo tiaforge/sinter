@@ -131,6 +131,10 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   shared runtime 18,034 -> 17,634, for about 0.1 s of build on weather, 0.6 s on RealWorld and 5 s on Caley.
   `npm i -D @swc/core` to have it; `LEAN_NOSWC=1` turns it off ([the spec's lean section](docs/spec.md), "The second
   minifier").
+- A build of several pages has the lazy scripts' loader and the opt-in to transitions between its pages once, in the
+  shared runtime, not in each page's script, and the shared runtime and the first-frame script export only what the
+  build's other scripts read. RealWorld's 27 scripts together went from 100,249 to 96,264 bytes gzip and its home
+  page's first load from 22,620 to 22,063; weather from 8,771 to 8,733.
 - sinter-axum can gzip the pages itself: `.gzip(true)` compresses each page's HTML between its placeholders once, at
   `build()`, and only the data per request, still streamed head first. On the RealWorld example it served 1.6x
   (home) to 2.2x (article) the pages per second of compressing whole pages with `CompressionLayer`, for responses
