@@ -1857,10 +1857,27 @@ the defs registry (8 B), a destructured `received` (9 B), a field rename (16 B o
 Not applicable to weather as built now: one handler function per template (its handlers are in rows, §8zc) and a list
 without its flags argument (it uses both flags).
 
-Plain `$r` and `$meta` on a page where only a resource's own loads write them (about 70 B on weather) is a step of its
-own, not in this series. Its first version did not ask whether app code can reach the store handle
-(`instance(document).resource(name)`, whose writes must mark); its second asked a scan of the module graph, which a
-`require` beside an import got past. The independent checks caught both.
+Plain `$r` and `$meta` on a page where only a resource's own loads write them was built four times and is left out.
+Its first version did not ask whether app code can reach the store handle (`instance(document).resource(name)`, whose
+writes must mark); its second asked a scan of the module graph, which a `require` beside an import got past. The
+independent checks caught both. The last asks nothing of the build: the loader marks by number what it changes, and
+the store handle turns the entries of the resource it is taken for into cells, in place. That version passes the
+suite and the checks' own tests (it had no independent check of its own), and it measures, in B gzip -9:
+
+| build | without | with |
+| --- | ---: | ---: |
+| weather (async head) | 8,501 (8,845) | 8,433 (8,778) |
+| two read-only pages with a cache and swaps, every script | 15,707 | 15,659 |
+| the multilingual status page, runtime and page | 3,530 | 3,480 |
+
+RealWorld does not move: every one of its pages keeps the cells. A page that only reads its resources, in a build
+where another page keeps them, has them numbered a second way: 23 B more on the shared runtime (measured on the
+status page while its runtime still kept RealWorld's needs, §8zg). So it pays 50 to 70 B on a site that only reads,
+and costs a little on a site with one writing page. For that it puts a fact about the whole program between the
+store and its marks: nothing but the loader writes these entries. Write lists, actions, store functions, layers,
+pagers, streams and the first frame are on the list that keeps the cells, and every writer added later has to join
+it; app code that imports the runtime's own `pageNow` and writes through it would render nothing. Too little for
+that.
 
 ## 8zg. Build state that outlived a build (2026-12-14)
 
