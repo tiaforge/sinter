@@ -12,7 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { flagsModule } from './core-parts.js';
 import { loadEnv, type InlineConfig, type Plugin, type ResolvedConfig, type ViteDevServer } from 'vite';
 import { collectionsIn, loadContent, writeNamespaceTypes, writeSnapshot, type LoadedContent } from './content-node.js';
-import { applyStrict, CODES, compile, describedPrefetch, moduleWith, pageHead, CONTENT_NS, formatDiagnostic, formatWarning, strictPromotes, suggest, type Code, type CheckUnit, type Diagnostic, type CompileResult, type SourceMap } from './compiler/index.js';
+import { applyStrict, CODES, compile, compileParts, describedPrefetch, moduleWith, pageHead, CONTENT_NS, formatDiagnostic, formatWarning, strictPromotes, suggest, type Code, type CheckUnit, type Diagnostic, type CompileResult, type SourceMap } from './compiler/index.js';
 import { sinterFile } from './own-files.js';
 import { buildInput, checkOptionsOf, compileOptionsOf, htmlInputs, lazyOf, lazyReachOf, project, retiredExport, retiredOptions, staticPages, strictOf, type PluginApi, type ProjectOptions } from './project.js';
 import { CHUNK_MARK, chainText, componentOfHtml, isComponentScript, LAZY, lazyPackage, type LazyScan, lineCol, loaderModule, mentions, parseLazyId, reachLazy, rewriteLazy, scanLazy, stubModule } from './lazy-build.js';
@@ -55,7 +55,9 @@ import { apiOrigins } from './compiler/apis.js';
 import { importModule, loadHelpers, loadingHelpers, unloadedMessage, type NodeHelpers } from './helpers-node.js';
 import { FoldCache, foldReason, foldVerdicts, resolveImport, setAppAliases } from './fold-check.js';
 import { COMPUTE_WORKER } from './compute-worker.js';
-import { notImplemented, pluginBackend, type Backend } from './next/backend.js';
+import { pluginBackend, type Backend } from './next/backend.js';
+import { nextBackend, type NextOptions } from './next/build/plugin.js';
+import { compactIR } from './ir.js';
 
 export interface SinterOptions extends ProjectOptions {
   /** run `sinter check` at the end of `vite build` and fail it on type errors: on when the project has TypeScript; `false` turns it off */
@@ -81,6 +83,8 @@ export interface SinterOptions extends ProjectOptions {
    * docs/proposals/next-backend.md, not implemented yet. `SINTER_BACKEND` in the environment overrides it.
    */
   backend?: Backend;
+  /** the next back end's own options (`backend: 'next'`): `render`, how each page's first-render script is delivered */
+  next?: NextOptions;
   /**
    * builds: minify each page's HTML (default true; never in dev): the author's comments out, and the
    * white space the page's stylesheets show to render nothing (docs/minify.md). Before the page is compiled, so
@@ -212,7 +216,7 @@ export interface SinterOptions extends ProjectOptions {
 type SinterApi = { options: SinterOptions; source(file: string): string; pageOptions?: PluginApi['pageOptions'] };
 /** the plugins' names (an HTML hook of any other plugin keeps every page in Vite's HTML step) */
 const SINTER_PLUGINS = new Set(['sinter', 'sinter:early', 'sinter:css-images', 'sinter:fonts', 'sinter:font-check', 'sinter:pages', 'sinter:compile-hints', 'sinter:html-in', 'sinter:html-out']);
-type SinterPlugins = [Plugin & { api: SinterApi }, Plugin, Plugin, Plugin, Plugin, Plugin, Plugin, Plugin, Plugin, Plugin];
+type SinterPlugins = [Plugin & { api: SinterApi }, Plugin, Plugin, Plugin, Plugin, Plugin, Plugin, Plugin, Plugin, Plugin, ...Plugin[]];
 
 /** dev: the pages under the root (not in node_modules, the output, `public/`, hidden folders, or the components' and layouts' folders) */
 function htmlPages(root: string, config: ResolvedConfig | null): string[] {
@@ -398,11 +402,11 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   // the options themselves, as nested ones: a typo (`typechek`) fails instead of doing nothing
   retiredOptions(options);
   const OPTIONS = ['typecheck', 'compileHints', 'firstPaint', 'minifyHtml', 'images', 'redirects', 'site', 'sitemap', 'localePrefix', 'prefetch', 'embed', 'compute', 'origins', 'fonts',
-    'content', 'messages', 'openapi', 'apis', 'complexity', 'expansionLimit', 'explainWrites', 'static', 'swap', 'lazy', 'libraries', 'strict', 'backend'];
+    'content', 'messages', 'openapi', 'apis', 'complexity', 'expansionLimit', 'explainWrites', 'static', 'swap', 'lazy', 'libraries', 'strict', 'backend', 'next'];
   const unknown = Object.keys(options).find((k) => !OPTIONS.includes(k));
   if (unknown) throw new Error(`sinter({ ${unknown} }) is not an option.${didYouMean(unknown, OPTIONS)}`);
-  // the next back end (docs/proposals/next-backend.md §5): its build is not written yet
-  if (pluginBackend(options.backend) === 'next') throw notImplemented('sinter()');
+  // the next back end (docs/proposals/next-backend.md §5): its compile, its runtime and its scripts (next/build/plugin.ts)
+  const next = pluginBackend(options.backend) === 'next' ? nextBackend(options.next, { compileParts, compactIR, vite: () => appVite() }) : null;
   if (options.fonts !== undefined && options.fonts !== false && (typeof options.fonts !== 'object' || options.fonts === null)) {
     throw new Error(`sinter({ fonts }): takes \`false\` or \`{ bundle, preload }\`, not ${JSON.stringify(options.fonts)}`);
   }
@@ -427,7 +431,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   keysOf('prefetch: { html }', html0, ['prerender', 'delivery']);
   const pr0 = typeof html0 === 'object' && html0 !== null ? (html0 as { prerender?: unknown }).prerender : undefined;
   if (pr0 !== undefined && typeof pr0 !== 'boolean' && pr0 !== 'auto') throw new Error(`sinter({ prefetch: { html: { prerender } } }): takes \`true\`, \`false\` or \`'auto'\` (the build decides per page), not ${JSON.stringify(pr0)}`);
-  const prefetchData = options.prefetch !== false && (typeof options.prefetch !== 'object' || options.prefetch.data !== false);
+  // (next-page data is main's runtime's: the next back end's is phase 3, docs/proposals/next-backend.md §3.5)
+  const prefetchData = !next && options.prefetch !== false && (typeof options.prefetch !== 'object' || options.prefetch.data !== false);
   const speculation = options.prefetch === false ? false : typeof options.prefetch === 'object' && options.prefetch.html !== undefined ? options.prefetch.html : true;
   let root = process.cwd();
   /** type-check the build: on when the project has TypeScript installed, unless `typecheck: false` */
@@ -675,7 +680,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   })());
   const watched = new Set<string>();
   const units = new Map<string, CheckUnit>();
-  const firstPaint = options.firstPaint !== false;
+  // (the next back end has no early script: its first render runs at the end of the body)
+  const firstPaint = !next && options.firstPaint !== false;
   const earlyBudget = typeof options.firstPaint === 'object' ? options.firstPaint.budget ?? 10_000 : 10_000;
   /** `lazy`: the packages loaded on first call (checked before Vite starts), and each one's resolved id (its chunk's facade) */
   const lazyPkgs = lazyOf(options.lazy);
@@ -1879,7 +1885,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     // (the audit: every page described the old way where the old route describes them, before the first compile)
     if (describeAudit && !dev && !auditedDescriptions.size) for (const f of entries()) if (lateWhy(f) === null) auditedDescriptions.set(f, describeCompiled(f));
     const prefetch = !prefetchData ? null : late ? ([...lateParts].some(([f, x]) => !!x && !describe(f).off && inGroup(f, group)) ? prefetchId(group) : null) : prefetchPages(group).length ? prefetchId(group) : null;
-    const out = compile(html, {
+    const copts: Parameters<typeof compile>[1] = {
       ...pageOptions(p, file, url),
       sourcemap: dev || !!resolved?.build.sourcemap, moduleSrc: `${PREFIX}${rel}.js`, ...(dev ? {} : { globCache, componentCache, templates, ...((process.env as Switches).SN_NO_LINK ? {} : { definitions }), units: buildUnits }), prefetch,
       check: typecheckOn() && !dev,
@@ -1900,7 +1906,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       componentCss: (name) => `${COMPONENT_CSS}${name}.css`,
       ...(p.swap ? { swapList: swapId(group) } : {}),
       ...(late ? { prefetchLater: true as const } : {}),
-    });
+    };
+    const out = next ? next.compile(html, copts, rel) : compile(html, copts);
     if (late) takeParts(file, out);
     if (late) latePages.set(`${PREFIX}${rel}.js`, { out, group, prefetch }); else latePages.delete(`${PREFIX}${rel}.js`);
     if (describeAudit && !dev) auditDescription(file, out);
@@ -3932,7 +3939,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       htmlCount.kept = htmlCount.through = 0;
     },
   };
-  return [main, htmlOut, post, cssImages, fonts, htmlIn, fontCheck, pages, compileHints, crossLate];
+  return [main, htmlOut, post, cssImages, fonts, htmlIn, fontCheck, pages, compileHints, crossLate, ...(next ? [next.plugin] : [])];
 }
 
 /**

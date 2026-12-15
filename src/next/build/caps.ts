@@ -5,6 +5,9 @@
 // Before first render = the page's inline scripts (raw bytes, gzip reported too) + every `<script src>` (classic head
 // scripts included) + each module script's static import closure from Vite's build manifest (`imports`, never
 // `dynamicImports`) + the page's `<link rel="modulepreload">` files. Each file is counted once per page.
+// The next back end's first-render script (§2.2, amended after S7) runs at the end of <body>: inline, or one classic
+// blocking `<script src>` there (kind `render`). Structure: no classic blocking script in <head>; at most one render
+// script in <body>; the inline cap is the early-request script's (in <head>), not the render script's.
 import { gzipSync } from 'node:zlib';
 
 /** The caps, in bytes. `firstRender` is per app and page (gzip -9 per file, summed); `file` is per app (gzip -9). */
@@ -31,8 +34,10 @@ export interface ManifestChunk {
 }
 export type Manifest = Record<string, ManifestChunk>;
 
-export interface ExternalScript { src: string; module: boolean; defer: boolean; async: boolean }
-export interface PageScripts { external: ExternalScript[]; inline: string[]; preloads: string[] }
+/** `body`: in <body> (a classic blocking one there is the next back end's render script) */
+export interface ExternalScript { src: string; module: boolean; defer: boolean; async: boolean; body?: true }
+/** `inline`: the inline scripts of <head>; `render`: those of <body> (the next back end's inline first render) */
+export interface PageScripts { external: ExternalScript[]; inline: string[]; render: string[]; preloads: string[] }
 
 const attr = (attrs: string, name: string): string | undefined => {
   const m = new RegExp(`(?:^|\\s)${name}(?:\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+)))?(?=\\s|$)`, 'i').exec(attrs);
@@ -43,15 +48,17 @@ const JS_TYPES = new Set(['', 'module', 'text/javascript', 'application/javascri
 
 /** The scripts of a built page, in document order: external, inline (code only), modulepreload hrefs. */
 export function pageScripts(html: string): PageScripts {
-  const out: PageScripts = { external: [], inline: [], preloads: [] };
+  const out: PageScripts = { external: [], inline: [], render: [], preloads: [] };
   const noComments = html.replace(/<!--[\s\S]*?-->/g, '');
+  // where the body starts: its tag, else the end of the head (a page without either is all head)
+  const b = noComments.search(/<body\b/i), body = b >= 0 ? b : noComments.search(/<\/head\s*>/i);
   for (const m of noComments.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {
     const attrs = m[1];
     const type = (attr(attrs, 'type') ?? '').trim().toLowerCase();
     if (!JS_TYPES.has(type)) continue;
-    const src = attr(attrs, 'src');
-    if (src !== undefined) out.external.push({ src, module: type === 'module', defer: attr(attrs, 'defer') !== undefined, async: attr(attrs, 'async') !== undefined });
-    else if (m[2].trim()) out.inline.push(m[2]);
+    const src = attr(attrs, 'src'), inBody = body >= 0 && m.index! > body;
+    if (src !== undefined) out.external.push({ src, module: type === 'module', defer: attr(attrs, 'defer') !== undefined, async: attr(attrs, 'async') !== undefined, ...(inBody ? { body: true as const } : {}) });
+    else if (m[2].trim()) (inBody ? out.render : out.inline).push(m[2]);
   }
   for (const m of noComments.matchAll(/<link\b([^>]*)>/gi)) {
     if ((attr(m[1], 'rel') ?? '').toLowerCase().split(/\s+/).includes('modulepreload')) {
@@ -92,12 +99,13 @@ export function staticClosure(manifest: Manifest, files: string[]): string[] {
   return out;
 }
 
-export type FileKind = 'head' | 'module' | 'import' | 'preload';
+export type FileKind = 'head' | 'render' | 'module' | 'import' | 'preload';
 export interface FileBytes { file: string; kind: FileKind; raw: number; gzip: number }
 export interface PageReport {
   page: string;
   files: FileBytes[];
-  inline: { raw: number; gzip: number }[];
+  /** inline scripts; `render`: the inline first-render script at the end of <body> (no inline cap) */
+  inline: { raw: number; gzip: number; render?: true }[];
   /** gzip -9 of each file + each inline script, summed */
   total: number;
   /** raw bytes of the same */
@@ -119,13 +127,17 @@ export function firstRender(page: string, html: string, manifest: Manifest, read
   const kinds = new Map<string, FileKind>();
   const ordered: string[] = [];
   const add = (file: string, kind: FileKind) => { if (!kinds.has(file)) { kinds.set(file, kind); ordered.push(file); } };
+  let renders = s.render.length;
   for (const e of s.external) {
     const f = toOutPath(e.src, opts.base);
     if (f === null) { report.missing.push(e.src); continue; }
-    if (!e.module && !e.defer && !e.async) report.problems.push(`classic blocking <script src="${e.src}">`);
+    const blocking = !e.module && !e.defer && !e.async;
+    if (blocking && !e.body) report.problems.push(`classic blocking <script src="${e.src}">`);
+    if (blocking && e.body) renders++;
     if (e.module) for (const g of staticClosure(manifest, [f])) add(g, g === f ? 'module' : 'import');
-    else add(f, 'head');
+    else add(f, blocking && e.body ? 'render' : 'head');
   }
+  if (renders > 1) report.problems.push(`${renders} render scripts in the body (at most one)`);
   for (const href of s.preloads) {
     const f = toOutPath(href, opts.base);
     if (f === null) { report.missing.push(href); continue; }
@@ -139,13 +151,13 @@ export function firstRender(page: string, html: string, manifest: Manifest, read
     report.total += gz;
     report.raw += b.length;
   }
-  for (const code of s.inline) {
+  for (const [code, render] of [...s.inline.map((c) => [c, false] as const), ...s.render.map((c) => [c, true] as const)]) {
     const b = Buffer.from(code);
     const gz = size(b);
-    report.inline.push({ raw: b.length, gzip: gz });
+    report.inline.push({ raw: b.length, gzip: gz, ...(render ? { render: true as const } : {}) });
     report.total += gz;
     report.raw += b.length;
-    if (b.length > CAPS.inline) report.problems.push(`inline script of ${b.length} B (cap ${CAPS.inline} B raw)`);
+    if (!render && b.length > CAPS.inline) report.problems.push(`inline script of ${b.length} B (cap ${CAPS.inline} B raw)`);
   }
   if (report.files.length > CAPS.files) report.problems.push(`${report.files.length} script files before first render (at most ${CAPS.files})`);
   return report;
@@ -159,7 +171,7 @@ export function checkCaps(app: string, pages: PageReport[], files: Record<string
   for (const p of pages) {
     const cap = CAPS.firstRender[app]?.[p.page];
     if (cap !== undefined && p.total > cap) out.push({ app, what: `${p.page} before first render`, bytes: p.total, cap });
-    for (const i of p.inline) if (i.raw > CAPS.inline) out.push({ app, what: `${p.page} inline script (raw)`, bytes: i.raw, cap: CAPS.inline });
+    for (const i of p.inline) if (!i.render && i.raw > CAPS.inline) out.push({ app, what: `${p.page} inline script (raw)`, bytes: i.raw, cap: CAPS.inline });
   }
   const fileCap = CAPS.file[app];
   if (fileCap !== undefined) for (const [f, gz] of Object.entries(files)) if (gz > fileCap) out.push({ app, what: f, bytes: gz, cap: fileCap });
@@ -238,7 +250,8 @@ export function moduleGroup(rel: string | null, app = false): string {
   if (rel === null) return '(unmapped)';
   const nm = /(?:^|\/)node_modules\/((?:@[^/]+\/)?[^/]+)/.exec(rel);
   if (nm) return `dependency ${nm[1]}`;
-  if (app) return /\.html$/.test(rel) ? `page code ${rel}` : `app code ${rel}`;
+  // (`sinter-page.html.js`: the next back end's generated page module, the entry of each first-render script)
+  if (app) return /\.html(?:\.js)?$/.test(rel) ? `page code ${rel}` : `app code ${rel}`;
   let m = /^(?:dist|src)\/next\/rt\/(.+?)\.[jt]s$/.exec(rel);
   if (m) return `rt ${m[1]}`;
   m = /^(?:dist|src)\/shared\/(.+?)\.[jt]s$/.exec(rel);

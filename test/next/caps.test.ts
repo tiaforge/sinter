@@ -29,7 +29,15 @@ describe('caps: a page\'s scripts', () => {
       { src: '/d.js', module: false, defer: true, async: false },
     ]);
     expect(s.inline).toEqual(['window.x=1']);
+    expect(s.render).toEqual([]);
     expect(s.preloads).toEqual(['/assets/list-c.js']);
+  });
+
+  it('tells the scripts of <body> apart: the next back end\'s render script, inline or a file', () => {
+    const s = pageScripts('<html><head><script>early()</script><link rel="preload" as="script" href="/assets/p.js"></head><body><p>x</p><script>paint()</script><script src="/assets/p.js"></script></body></html>');
+    expect(s.inline).toEqual(['early()']);
+    expect(s.render).toEqual(['paint()']);
+    expect(s.external).toEqual([{ src: '/assets/p.js', module: false, defer: false, async: false, body: true }]);
   });
 
   it('maps page URLs to output paths', () => {
@@ -70,6 +78,19 @@ describe('caps: before first render', () => {
     const r = firstRender('p.html', `<script type="module" src="https://cdn.example/x.js"></script><script defer src="/gone.js"></script><script>${big}</script>`, manifest, read, { size });
     expect(r.missing).toEqual(['https://cdn.example/x.js', 'gone.js']);
     expect(r.problems).toEqual([`inline script of ${CAPS.inline + 1} B (cap ${CAPS.inline} B raw)`]);
+  });
+
+  it('the render script at the end of the body: one file or inline, no blocking-script problem, no inline cap', () => {
+    const big = 'x'.repeat(CAPS.inline + 1);
+    const file = firstRender('index.html', '<html><head></head><body><p></p><script src="/assets/head.js"></script></body></html>', manifest, read, { size });
+    expect(file.files.map((f) => [f.file, f.kind])).toEqual([['assets/head.js', 'render']]);
+    expect(file.problems).toEqual([]);
+    const inline = firstRender('index.html', `<html><head><script>ab</script></head><body><p></p><script>${big}</script></body></html>`, manifest, read, { size });
+    expect(inline.inline).toEqual([{ raw: 2, gzip: 20 }, { raw: big.length, gzip: big.length * 10, render: true }]);
+    expect(inline.problems).toEqual([]);
+    expect(checkCaps('realworld', [inline], {})).toEqual([]);
+    const two = firstRender('index.html', '<html><head></head><body><script>a</script><script src="/assets/head.js"></script></body></html>', manifest, read, { size });
+    expect(two.problems).toEqual(['2 render scripts in the body (at most one)']);
   });
 
   it('checks the caps', () => {

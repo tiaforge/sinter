@@ -1,0 +1,61 @@
+// A built page's HTML under the next back end (docs/proposals/next-backend.md §1.1, §2.2 as amended after S7): the
+// page's first-render code runs synchronously at the END of <body>, before the first paint, either inline or as one
+// classic blocking script preloaded from <head>. No blocking script goes into <head> (the inline early-request script,
+// task 1.15, is the one exception, and not written here). Pure string work, Node only.
+
+/** How a page's first-render script is delivered (`sinter({ next: { render } })`). */
+export type RenderMode = 'inline' | 'file';
+
+/** What goes into one page: the script's code (inline) or its URL from the page (file). */
+export type RenderScript = { inline: string } | { src: string };
+
+/** The comment main's compiler leaves where its head scripts would go (`headMark`): the next back end writes none there. */
+const HEAD_MARK = /<!--sn-head-[0-9a-f]+-->/g;
+
+const attr = (v: string) => v.replace(/[&"<>]/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/**
+ * Code as the text of an inline `<script>`: `</script` and `<!--` cannot occur in it (the parser would end the element
+ * or enter its escaped state). `<\/` and `<\!` mean the same inside a string, template, regular expression or comment,
+ * where minified code can hold them (a template's HTML).
+ */
+export const inlineCode = (code: string): string => code.replace(/<(\/script|!--)/gi, (_, x: string) => `<\\${x}`);
+
+/** Inserts `tag` before the last `</body>` (the end of the document when there is none). */
+function atBodyEnd(html: string, tag: string): string {
+  const at = html.lastIndexOf('</body>');
+  return at < 0 ? `${html}${tag}\n` : `${html.slice(0, at)}${tag}\n${html.slice(at)}`;
+}
+
+/** Inserts `tag` before `</head>` (after the stylesheets Vite wrote), or before the body when the head is implied. */
+function atHeadEnd(html: string, tag: string): string {
+  const at = html.indexOf('</head>');
+  if (at >= 0) return `${html.slice(0, at)}  ${tag}\n${html.slice(at)}`;
+  const b = html.search(/<body\b/i);
+  return b < 0 ? `${tag}\n${html}` : `${html.slice(0, b)}${tag}\n${html.slice(b)}`;
+}
+
+/**
+ * The module script (and the modulepreload links) Vite wrote for `src`, removed: the page's Vite entry when its chunk
+ * has no code (it only imported the page's stylesheets, which stay linked).
+ */
+export function withoutModule(html: string, src: string): string {
+  const esc = src.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return html
+    .replace(new RegExp(`[ \\t]*<script type="module"[^>]*\\ssrc="${esc}"[^>]*></script>[ \\t]*\\n?`), '')
+    .replace(new RegExp(`[ \\t]*<link rel="modulepreload"[^>]*\\shref="${esc}"[^>]*>[ \\t]*\\n?`), '');
+}
+
+/**
+ * The page with its first-render script: inline, a `<script>` at the end of the body; file, a classic `<script src>`
+ * there (blocking: it runs before the first paint, from the parsed body) and `<link rel="preload" as="script">` in the
+ * head, so the request leaves with the stylesheets instead of when the parser reaches the end of the body. Main's
+ * head-script comment is removed.
+ */
+export function withRender(html: string, script: RenderScript | null): string {
+  let out = html.replace(HEAD_MARK, '');
+  if (!script) return out;
+  if ('inline' in script) return atBodyEnd(out, `<script>${inlineCode(script.inline)}</script>`);
+  out = atHeadEnd(out, `<link rel="preload" as="script" href="${attr(script.src)}">`);
+  return atBodyEnd(out, `<script src="${attr(script.src)}"></script>`);
+}

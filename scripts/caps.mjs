@@ -7,6 +7,7 @@
 //   npm run caps -- --check              also exit 1 on a cap overrun or a structure problem
 //   --app <name>                         only this app (repeatable): realworld, weather
 //   --backend main|next                  sets SINTER_BACKEND for the builds (default: the environment's, else main)
+//   --render inline|file                 next: sets SINTER_NEXT_RENDER (file: the render script's bytes by module)
 //   --json <file>                        writes the reports as JSON (for the byte gates)
 // An app whose directory does not exist yet (weather, before it is ported) is skipped with a line.
 import { execFileSync } from 'node:child_process';
@@ -25,6 +26,8 @@ const opt = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1
 const only = argv.flatMap((a, i) => (argv[i - 1] === '--app' ? [a] : []));
 const backend = opt('--backend');
 if (backend) process.env.SINTER_BACKEND = backend;
+const render = opt('--render');
+if (render) process.env.SINTER_NEXT_RENDER = render;
 const jsonOut = opt('--json');
 
 const posix = (p) => p.split(sep).join('/');
@@ -92,7 +95,7 @@ try {
       console.log(`${pad(p.page, 22)} ${String(p.files.length).padStart(5)}  ${String(inl).padStart(8)}  ${num(p.raw)}  ${num(p.total)}  ${cap ? `${cap}${p.total > cap ? ' OVER' : ''}` : '-'}`);
     }
     console.log(`\n${app}: files per page (kind, gzip B)`);
-    for (const p of pages) console.log(`  ${pad(p.page, 20)} ${p.files.map((f) => `${f.file.split('/').pop()} ${f.kind} ${f.gzip}`).join(', ')}${p.inline.length ? `, inline ${p.inline.map((i) => `${i.raw} raw/${i.gzip}`).join(' ')}` : ''}`);
+    for (const p of pages) console.log(`  ${pad(p.page, 20)} ${p.files.map((f) => `${f.file.split('/').pop()} ${f.kind} ${f.gzip}`).join(', ')}${p.inline.length ? `, inline ${p.inline.map((i) => `${i.render ? 'render ' : ''}${i.raw} raw/${i.gzip}`).join(' ')}` : ''}`);
 
     console.log(`\n${app}: every script file, gzip -9 (cap ${CAPS.file[app] ?? '-'})`);
     for (const [f, gz] of Object.entries(fileGz).sort((a, b) => b[1] - a[1])) console.log(`  ${pad(f, 40)} ${num(gz)}${CAPS.file[app] && gz > CAPS.file[app] ? ' OVER' : ''}`);
@@ -105,9 +108,11 @@ try {
         if (!table.has(g)) table.set(g, new Array(pages.length).fill(0));
         table.get(g)[i] += b;
       }
-      if (p.inline.length) {
-        if (!table.has('inline scripts')) table.set('inline scripts', new Array(pages.length).fill(0));
-        table.get('inline scripts')[i] += p.inline.reduce((s, x) => s + x.gzip, 0);
+      // (the next back end's inline first-render script apart from the early-request script: --render file attributes it by module)
+      for (const x of p.inline) {
+        const g = x.render ? 'inline render script' : 'inline scripts';
+        if (!table.has(g)) table.set(g, new Array(pages.length).fill(0));
+        table.get(g)[i] += x.gzip;
       }
     });
     const rows = [...table].filter(([, v]) => v.some((b) => b >= 50)).sort((a, b) => Math.max(...b[1]) - Math.max(...a[1]));

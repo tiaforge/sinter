@@ -1,5 +1,6 @@
 // The back end switch (docs/proposals/next-backend.md §5): `sinter({ backend })`, `render(html, { backend })` and
-// `SINTER_BACKEND`; `main` by default, and the next back end's paths say they are not there yet.
+// `SINTER_BACKEND`; `main` by default. The plugin builds with the next back end (task 1.13); render() says it is not
+// there yet (task 1.9).
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import sinter from '../../src/vite.js';
 import { render } from '../../src/testing/index.js';
@@ -14,15 +15,25 @@ describe('sinter({ backend })', () => {
     expect(sinter().length).toBeGreaterThan(0);
     expect(sinter({ backend: 'main' }).length).toBeGreaterThan(0);
   });
-  test('next throws, from the option or the environment', () => {
+  const names = (o?: Parameters<typeof sinter>[0]) => sinter(o).map((p) => p.name);
+  test('next adds its plugin, from the option or the environment', () => {
     vi.stubEnv('SINTER_BACKEND', '');
-    expect(() => sinter({ backend: 'next' })).toThrow(NOT_YET);
+    expect(names()).not.toContain('sinter:next');
+    expect(names({ backend: 'next' })).toContain('sinter:next');
     vi.stubEnv('SINTER_BACKEND', 'next');
-    expect(() => sinter()).toThrow(NOT_YET);
+    expect(names()).toContain('sinter:next');
   });
   test('the environment wins over the option', () => {
     vi.stubEnv('SINTER_BACKEND', 'main');
-    expect(sinter({ backend: 'next' }).length).toBeGreaterThan(0);
+    expect(names({ backend: 'next' })).not.toContain('sinter:next');
+  });
+  test('next: { render } takes inline or file; SINTER_NEXT_RENDER overrides it', () => {
+    vi.stubEnv('SINTER_BACKEND', 'next');
+    expect(() => sinter({ next: { render: 'file' } })).not.toThrow();
+    expect(() => sinter({ next: { render: 'late' as never } })).toThrow(/takes 'inline' or 'file', not "late"/);
+    expect(() => sinter({ next: { rendr: 'file' } as never })).toThrow(/no option `rendr`/);
+    vi.stubEnv('SINTER_NEXT_RENDER', 'blocking');
+    expect(() => sinter()).toThrow(/not "blocking"/);
   });
   test('another value is refused', () => {
     vi.stubEnv('SINTER_BACKEND', '');

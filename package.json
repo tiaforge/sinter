@@ -29,7 +29,13 @@
     "hypermedia"
   ],
   "type": "module",
-  "sideEffects": false,
+  "sideEffects": [
+    "./dist/next/rt/handover.js",
+    "./dist/next/rt/req-token.js",
+    "./dist/next/rt/req-token-issue.js",
+    "./dist/next/rt/res-cache.js",
+    "./dist/next/rt/api.js"
+  ],
   "exports": {
     ".": "./dist/index.js",
     "./ws": "./dist/ws.js",
@@ -80,7 +86,8 @@
     "./runtime/lets": "./dist/lets.js",
     "./runtime/computed": "./dist/computed.js",
     "./runtime/dev": "./dist/dev.js",
-    "./runtime/components": "./dist/components.js"
+    "./runtime/components": "./dist/components.js",
+    "./next/*": "./dist/next/rt/*.js"
   },
   "bin": {
     "sinter": "dist/cli.js"

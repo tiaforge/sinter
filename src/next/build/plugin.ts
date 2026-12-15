@@ -1,0 +1,252 @@
+// The next back end in Vite (docs/proposals/next-backend.md §1.1, §2.2 as amended after S7, §5): src/vite.ts calls
+// this when `backend` is 'next', at one `if` per switch point. Per page:
+// - the compile: main's compiler (no early analysis: `firstPaint` is off under next), then `generatePage`; the page's
+//   first-render code is the generated module with the app's config module imported first;
+// - builds: Vite's page entry (`/@sinter/<page>.js`) imports only the page's stylesheets; the first-render code is
+//   bundled on its own into one classic script (IIFE, the runtime's modules it imports bundled in and tree-shaken)
+//   and delivered at the end of <body>, inline or as a file preloaded from <head> (`render`, html.ts), so it runs
+//   before the first paint. Nothing is split off yet (task 1.12): the whole page is in that script;
+// - dev: the page entry is the generated module itself (a module script: deferred, which is fine in dev), its runtime
+//   imports resolved to src/next/rt (dist/next/rt in the published package); a change reloads the page.
+// `@tiaforge-ui/sinter` (the app-facing API, imported by the app's config module and islands) resolves to rt/api.ts.
+//
+// Node only. Imports no compiler or rt values (the imports rule, §4.3): vite.ts hands over the compiler's functions.
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { posix, relative, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { InlineConfig, Plugin, ResolvedConfig } from 'vite';
+import type { CompileOptions, CompileResult, CompiledParts } from '../../compiler/types.js';
+import type { IR } from '../../ir.js';
+import type { Switches } from '../../compiler/proc.js';
+import { generatePage } from '../gen/index.js';
+import { RT } from '../gen/imports.js';
+import { withoutModule, withRender, type RenderMode, type RenderScript } from './html.js';
+
+export type { RenderMode } from './html.js';
+
+/** `sinter({ next })`: the next back end's own options (read only when `backend` is 'next'). */
+export interface NextOptions {
+  /**
+   * how each page's first-render script is delivered (§2.2, amended after S7; the phase 1 gate picks one):
+   * `'inline'` (default), a `<script>` at the end of `<body>`; `'file'`, one classic blocking `<script src>` there,
+   * preloaded from `<head>` (cached across visits). `SINTER_NEXT_RENDER` overrides it.
+   */
+  render?: RenderMode;
+}
+
+/** What vite.ts hands over: the compiler's functions (src/next imports none of them) and the app's own Vite. */
+export interface NextDeps {
+  compileParts(html: string, options: CompileOptions): CompiledParts;
+  compactIR(ir: IR): IR;
+  vite(): Promise<typeof import('vite')>;
+}
+
+export interface NextBackend {
+  /** `compile()`'s place in vite.ts: the page compiled and generated; `rel` is the page's path from the root */
+  compile(html: string, options: CompileOptions, rel: string): CompileResult;
+  /** the next back end's Vite plugin, after sinter's own: runtime resolution, the first-render scripts, their tags */
+  plugin: Plugin;
+}
+
+/** The runtime's directory beside this module's: src/next/rt from source, dist/next/rt in the published package. */
+const RT_DIR = (): string => fileURLToPath(new URL('../rt/', import.meta.url));
+const PKG = (): string => fileURLToPath(new URL('../../../package.json', import.meta.url));
+const SELF = '@tiaforge-ui/sinter';
+
+/** A runtime module's file (`core` -> .../rt/core.ts or .js), or null when there is none of that name. */
+export function rtFile(name: string): string | null {
+  if (!/^[a-z][a-z-]*$/.test(name)) return null;
+  const dir = RT_DIR();
+  for (const ext of ['.ts', '.js']) if (existsSync(dir + name + ext)) return dir + name + ext;
+  return null;
+}
+
+/**
+ * The runtime modules package.json's `sideEffects` lists (by name): their top-level code hooks into another module
+ * (handover, the token, the cache, the API's error event), so a page that imports one for that alone keeps it. Every
+ * other rt module is side-effect free, as the rest of the package (`sideEffects` lists nothing else).
+ */
+export function rtSideEffects(pkg: string = PKG()): Set<string> {
+  let list: unknown;
+  try { list = JSON.parse(readFileSync(pkg, 'utf8')).sideEffects; } catch { list = null; }
+  const out = new Set<string>();
+  if (Array.isArray(list)) for (const f of list) { const m = /^\.\/(?:src|dist)\/next\/rt\/([a-z-]+)\.[jt]s$/.exec(String(f)); if (m) out.add(m[1]!); }
+  return out;
+}
+
+/** The module a specifier resolves to under the next back end: a runtime module, or the app-facing API; else null. */
+export function resolveRt(id: string, effects: Set<string>): { id: string; moduleSideEffects: boolean } | null {
+  const name = id === SELF ? 'api' : id.startsWith(RT) ? id.slice(RT.length) : null;
+  const file = name && rtFile(name);
+  return file ? { id: file, moduleSideEffects: effects.has(name!) } : null;
+}
+
+/** The page's stylesheet imports, as main's compile writes them first in the page module (compiler/index.ts). */
+function cssImports(parts: CompiledParts, o: CompileOptions): string {
+  return (parts.images?.css && o.images?.stylesheet ? `import ${JSON.stringify(o.images.stylesheet)};\n` : '')
+    + (parts.paint && o.paintCss ? `import ${JSON.stringify(o.paintCss)};\n` : '')
+    + (o.componentCss ? parts.styles.map((x) => `import ${JSON.stringify(o.componentCss!(x.name))};\n`).join('') : '');
+}
+
+/** A compile's result as vite.ts reads it (main's `CompileResult`), from the parts and the page's module. */
+function result(parts: CompiledParts, html: string, module: string): CompileResult {
+  return {
+    html, module, runtime: parts.runtime, preload: parts.preload, ...(parts.static ? { static: true as const } : {}),
+    diagnostics: parts.diagnostics, files: parts.files, ...(parts.globs ? { globs: parts.globs } : {}), ...(parts.pages ? { pages: parts.pages } : {}),
+    ...(parts.axes ? { axes: parts.axes } : {}), ...(parts.contentNs ? { contentNs: parts.contentNs } : {}), styles: parts.styles, prefetch: parts.prefetch,
+    embed: parts.embed, ...(parts.compute ? { compute: parts.compute } : {}), path: parts.ir.path ?? [], ...(parts.ir.urlArrays ? { urlArrays: parts.ir.urlArrays } : {}),
+    ...(parts.prefetchOff ? { prefetchOff: true as const } : {}), ...(parts.permanent ? { permanent: parts.permanent } : {}), ...(parts.swapOff ? { swapOff: true as const } : {}),
+    ...(parts.check ? { check: parts.check } : {}), ...(parts.images ? { images: parts.images } : {}), ...(parts.paint !== undefined ? { paint: parts.paint } : {}),
+    ...(parts.unheld ? { unheld: parts.unheld } : {}), ...(parts.waits ? { waits: parts.waits } : {}), ...(parts.remoteWidths ? { remoteWidths: parts.remoteWidths } : {}),
+    ...(parts.unlistedOrigins ? { unlistedOrigins: parts.unlistedOrigins } : {}),
+  };
+}
+
+/**
+ * A page's first-render module: the app's config module first (it runs before the mount: `configure()`), then the
+ * app-facing API on a page with resources (its top-level hook dispatches `sn-error`, CONTRACT.md), then the generated
+ * module. Import declarations run in the order written.
+ */
+export function renderModule(code: string, o: { config?: string | null; resources?: boolean }): string {
+  return (o.config ? `import ${JSON.stringify(o.config)};\n` : '') + (o.resources ? `import ${JSON.stringify(`${RT}api`)};\n` : '') + code;
+}
+
+/** `render` as the environment and the option set it. */
+export function renderMode(option: unknown): RenderMode {
+  const v = (globalThis.process?.env as Switches | undefined)?.SINTER_NEXT_RENDER || option;
+  if (v === undefined || v === 'inline' || v === 'file') return v ?? 'inline';
+  throw new Error(`sinter({ next: { render } }) takes 'inline' or 'file', not ${JSON.stringify(v)}`);
+}
+
+/** The entry id of a first-render bundle: a page's own name in the app, so a source map names the page's code. */
+const ENTRY = 'sinter-page.html.js';
+
+interface Job { code: string; entry: string }
+type Chunk = { type: string; fileName: string; code?: string; map?: object | null };
+
+export function nextBackend(options: NextOptions | undefined, deps: NextDeps): NextBackend {
+  if (options !== undefined && (typeof options !== 'object' || options === null)) throw new Error(`sinter({ next }) takes { render }, not ${JSON.stringify(options)}`);
+  const extra = Object.keys(options ?? {}).filter((k) => k !== 'render');
+  if (extra.length) throw new Error(`sinter({ next }): no option \`${extra[0]}\`; it takes \`render\``);
+  const mode = renderMode(options?.render);
+  let effects0: Set<string> | null = null;
+  const effects = () => (effects0 ??= rtSideEffects());
+  let r: ResolvedConfig | null = null;
+  let dev = false;
+  /** builds: each page's first-render module (null: a page with nothing to run), by its path from the root */
+  const pages = new Map<string, string | null>();
+  /** builds: each page's script, once bundled (`generateBundle`) */
+  const scripts = new Map<string, RenderScript>();
+  /** what a page needs that a later task generates: said once per page and list */
+  const said = new Map<string, string>();
+
+  const compile = (html: string, o: CompileOptions, rel: string): CompileResult => {
+    const parts = deps.compileParts(html, o);
+    const css = cssImports(parts, o);
+    if (parts.static) { pages.set(rel, null); return result(parts, parts.html, css); }
+    const g = generatePage({ ...parts, ir: deps.compactIR(parts.ir) }, { helpers: o.helpers, todo: 'skip' });
+    const todo = g.todo.join('; ');
+    if (todo && said.get(rel) !== todo) { said.set(rel, todo); r?.logger.warn(`sinter (backend next): ${rel}: not generated yet, left out: ${todo}`); }
+    const code = g.code === null ? null : renderModule(g.code, { config: o.config ?? null, resources: parts.ir.resources.length > 0 });
+    pages.set(rel, code);
+    // dev: the page's entry is its code; a build bundles the code apart (`generateBundle`), the entry keeps the stylesheets
+    return result(parts, g.html, css + (o.dev && code ? code : ''));
+  };
+
+  /** The nested build's config: one classic script from `job`'s code, resolved as the app resolves (its aliases). */
+  const config = (job: Job, rolldown: boolean): InlineConfig => {
+    const c = r!;
+    return {
+      configFile: false, root: c.root, base: c.base, mode: c.mode, logLevel: 'silent', publicDir: false, define: c.define,
+      resolve: { alias: c.resolve.alias, conditions: c.resolve.conditions, dedupe: c.resolve.dedupe, preserveSymlinks: c.resolve.preserveSymlinks },
+      plugins: [{
+        name: 'sinter:next-render-entry', enforce: 'pre',
+        resolveId: (id) => (id === job.entry ? id : resolveRt(id, effects())),
+        load: (id) => (id === job.entry ? job.code : null),
+      }],
+      build: {
+        // (the app's output folders: the script's source map names its sources from where the file is written)
+        outDir: c.build.outDir, assetsDir: c.build.assetsDir, emptyOutDir: false,
+        write: false, minify: c.build.minify, target: c.build.target, sourcemap: !!c.build.sourcemap, modulePreload: false, copyPublicDir: false, reportCompressedSize: false,
+        // one file: dynamic imports inlined (Vite 8 bundles with Rolldown, `codeSplitting: false`; 6 and 7 with Rollup)
+        [rolldown ? 'rolldownOptions' : 'rollupOptions']: { input: job.entry, output: { format: 'iife', ...(rolldown ? { codeSplitting: false } : { inlineDynamicImports: true }) } },
+      },
+    };
+  };
+
+  /** Every page's first-render script, one nested build after another through one Vite builder (as main's early scripts). */
+  const bundleAll = async (): Promise<Map<string, Chunk>> => {
+    const vite = await deps.vite();
+    const rolldown = 'rolldownVersion' in vite;
+    const job: Job = { code: '', entry: `${r!.root}/${ENTRY}` };
+    let run: () => Promise<unknown>;
+    if (typeof vite.createBuilder === 'function') {
+      const builder = await vite.createBuilder(config(job, rolldown), true);
+      const env = Object.values(builder.environments)[0]!;
+      run = () => builder.build(env);
+    } else run = () => vite.build(config(job, rolldown));
+    const out = new Map<string, Chunk>();
+    for (const [rel, code] of pages) {
+      if (code === null) continue;
+      job.code = code;
+      const res = await run();
+      const chunks = ((Array.isArray(res) ? res[0] : res) as { output: Chunk[] }).output.filter((c) => c.type === 'chunk');
+      if (chunks.length !== 1) throw new Error(`sinter: the first-render script of ${rel} came out as ${chunks.length} chunks; it must be one file`);
+      out.set(rel, chunks[0]!);
+    }
+    return out;
+  };
+
+  const relOf = (file: string) => relative(r!.root, file).split(sep).join('/');
+  /** a page's URL base for its assets: the base, or relative to the page under a relative base (as Vite writes) */
+  const pageBase = (rel: string) => { const b = r!.base; return b === '' || b.startsWith('.') ? '../'.repeat(rel.split('/').length - 1) || './' : b; };
+
+  const plugin: Plugin = {
+    name: 'sinter:next',
+    enforce: 'pre',
+    configResolved(c) {
+      r = c;
+      dev = c.command === 'serve';
+      c.logger.info(`sinter: backend next (first render ${mode}${dev ? '; dev: a module script' : ''})${dev ? '' : ', firstPaint is not read'}`);
+      // dev: the runtime's files are served from wherever sinter is (a link outside the app's root)
+      const allow = (c.server.fs as { allow?: string[] }).allow;
+      if (dev && Array.isArray(allow)) { const at = realpathSync(RT_DIR()); if (!allow.includes(at)) allow.push(at); }
+    },
+    buildStart() { if (!dev) { pages.clear(); scripts.clear(); } },
+    resolveId(id) { return resolveRt(id, effects()); },
+    async generateBundle() {
+      if (dev) return;
+      const c = r!, sourcemap = c.build.sourcemap;
+      for (const [rel, chunk] of await bundleAll()) {
+        let code = chunk.code!;
+        if (mode === 'inline') { scripts.set(rel, { inline: code.replace(/\n?\/\/# sourceMappingURL=.*\n?$/, '') }); continue; }
+        const name = rel.replace(/\.html$/, '').replace(/[^\w-]+/g, '-');
+        const fileName = posix.join(c.build.assetsDir, `${name}-${createHash('sha256').update(code).digest('base64url').slice(0, 8)}.js`);
+        if (chunk.map && sourcemap) {
+          const map = JSON.stringify(chunk.map);
+          if (sourcemap === 'inline') code += `\n//# sourceMappingURL=data:application/json;base64,${Buffer.from(map).toString('base64')}\n`;
+          else {
+            this.emitFile({ type: 'asset', fileName: `${fileName}.map`, source: map });
+            if (sourcemap !== 'hidden') code += `\n//# sourceMappingURL=${posix.basename(fileName)}.map\n`;
+          }
+        }
+        this.emitFile({ type: 'asset', fileName, source: code });
+        scripts.set(rel, { src: fileName });
+      }
+    },
+    transformIndexHtml: {
+      order: 'post',
+      handler(html, ctx) {
+        if (dev) return html;
+        const rel = relOf(ctx.filename), base = pageBase(rel);
+        // the page's Vite entry, when it only imported stylesheets: no module script left behind
+        const chunk = ctx.chunk as { fileName: string; code?: string } | undefined;
+        if (chunk && !chunk.code?.replace(/\/\/#.*|\s/g, '')) html = withoutModule(html, base + chunk.fileName);
+        const s = scripts.get(rel) ?? null;
+        return withRender(html, s && 'src' in s ? { src: base + s.src } : s);
+      },
+    },
+  };
+  return { compile, plugin };
+}
