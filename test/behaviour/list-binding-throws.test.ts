@@ -742,3 +742,61 @@ for (const dev of [false, true]) test(`a binding outside rows, ${dev ? 'dev' : '
     ? { 'first render': '|0', repaired: 'x|1', 'broken again': '|2', console: 'error 0, warn 1' }
     : { 'first render': '-|0', repaired: 'x|1', 'broken again': 'x|2', console: 'error 0, warn 0' });
 });
+
+// a run whose items expression throws (`box.rows` once `box` is null). A production build: the run ends and changes
+// nothing the list remembers: the rows of the last run that ended stay, the same elements in the same order, none
+// twice; the next run that ends shows each of its rows once, in item order, a kept row's element the same. A dev
+// build: the expression warns 6 and gives nothing (rt-dev.ts `dv`), which the list reads as no items: its rows go.
+// A first render that throws shows no row, and the next run all of its rows.
+const same = (a: Element[], b: Element[]) => a.length == b.length && a.every((e, i) => e === b[i]);
+for (const gen of [true, false]) for (const dev of [false, true]) {
+  const mode = `${gen ? 'generated' : 'table'}, ${dev ? 'dev' : 'production'}`;
+  const page = async (box: unknown) => {
+    const was = process.env.SN_ROWGEN;
+    process.env.SN_ROWGEN = gen ? 'all' : '0';
+    try {
+      const a = await render(`<div id="st" data-sn-state="{ box: null, n: 0 }"><ul><template data-sn-for="r in box.rows" data-sn-key="r.id"><li data-sn-text="r.t"></li></template></ul>
+        <button data-sn-on-click="box = {rows: []}; n++">w</button></div>`, { dev });
+      expect(g.__snNo_rg ? 'table' : 'generated').toBe(gen ? 'generated' : 'table');
+      const st = a.state(a.root.querySelector('#st')!);
+      const set = async (b: unknown) => { st.update((s: any) => { s.box = b; }); await a.flush(); };
+      const lis = () => [...a.root.querySelectorAll('li')];
+      if (box !== null) await set(box);
+      return { set, lis, texts: () => lis().map((l) => l.textContent) };
+    } finally { if (was === undefined) delete process.env.SN_ROWGEN; else process.env.SN_ROWGEN = was; }
+  };
+  const rows = (s: string) => ({ rows: [...s].map((id) => ({ id, t: id.toLowerCase() })) });
+
+  test(`items expression that throws: ${dev ? 'no items (warning 6)' : "the last run's rows stay"}, then a good run [${mode}]`, async () => {
+    const p = await page(rows('ABC'));
+    const before = p.lis();
+    expect(p.texts()).toEqual(['a', 'b', 'c']);
+    await p.set(null);
+    expect(dev ? p.lis().length : same(p.lis(), before)).toBe(dev ? 0 : true);
+    await p.set(rows('CAD'));
+    expect(p.texts()).toEqual(['c', 'a', 'd']);
+    // (production: C and A are the rows the list kept; dev: new rows)
+    expect([p.lis()[0] === before[2], p.lis()[1] === before[0]]).toEqual(dev ? [false, false] : [true, true]);
+    const now = p.lis();
+    await p.set(null);
+    await p.set(null);
+    expect(same(p.lis(), now)).toBe(!dev);
+    await p.set(rows('DB'));
+    expect(p.texts()).toEqual(['d', 'b']);
+    expect(p.lis()[0] === now[2]).toBe(!dev);
+    expect(warn.mock.calls.filter((c: unknown[]) => String(c[0]).includes('threw')).length > 0).toBe(dev);
+  });
+
+  test(`items expression that throws on the first render: no row, then each row once [${mode}]`, async () => {
+    const p = await page(null);
+    expect(p.lis()).toEqual([]);
+    await p.set(rows('AB'));
+    expect(p.texts()).toEqual(['a', 'b']);
+    const before = p.lis();
+    await p.set(null);
+    expect(p.texts()).toEqual(dev ? [] : ['a', 'b']);
+    await p.set(rows('BA'));
+    expect(p.texts()).toEqual(['b', 'a']);
+    expect([p.lis()[0] === before[1], p.lis()[1] === before[0]]).toEqual(dev ? [false, false] : [true, true]);
+  });
+}
