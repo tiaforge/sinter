@@ -181,18 +181,18 @@ export function list(a: Node, t: number, f: Fn, d: number[], def: ListDef): void
     const wire = p.w && p.l !== 0 ? 0 : p.w;
     // scopes (for a key function) and keys first: a key that throws ends the run before anything changed. A key
     // the run has given already is renamed, until the name is free
-    const ss = items.map((x, i) => {
-      const s = typeof k == 'function' && scope(Object.create($), x, i);
+    const ss: any[] = [], ys = items.map((x, i) => {
+      const s = typeof k == 'function' && (ss[i] = scope(Object.create($), x, i));
       let y: unknown = s ? 'k' + (k as Fn)(s) : Object(x) !== x ? 'p' + typeof x + x : k && (k as string[]).every((n) => (x as any)[n] != null) ? 'r' + (k as string[]).map((n) => (x as any)[n]).join('\x1f') : x, c = 0;
       while (ks.has(y)) y = (typeof y == 'string' ? y : '') + '\0' + ++c;
       ks.add(y);
-      return [y, s] as const;
+      return y;
     });
     for (const r of old) byKey.set(r.k, r);
     // `src`: each row's index in the last run (-1: new)
     let kept = 0;
     const src: number[] = [], rows = items.map((x, i): Row => {
-      const [y, s] = ss[i]!;
+      const y = ys[i];
       let r = byKey.get(y);
       src[i] = r ? r.x : -1;
       if (r) {
@@ -200,11 +200,11 @@ export function list(a: Node, t: number, f: Fn, d: number[], def: ListDef): void
         kept++;
         // the item or (rows that read it) the index changed, or a computed list's item may have changed in place
         const re = r.i !== x || (def.ri && r.x != i) || def.dv || (first && !r.w);
-        scope(r.s, (r.i = x), (r.x = i));
+        if (r.i !== x || r.x != i) scope(r.s, (r.i = x), (r.x = i));
         if (re) r.w && !rc ? again(r.o) : make(r, 0);
       } else {
         const f = clone(t)[0]!, top = f.parentNode;
-        r = { k: y, i: x, x: i, s: s || scope(Object.create($), x, i), f, z: f, o: rc ? NO : [], h: rc?.[3], w: 0, m: 0 };
+        r = { k: y, i: x, x: i, s: ss[i] || scope(Object.create($), x, i), f, z: f, o: rc ? NO : [], h: rc?.[3], w: 0, m: 0 };
         make(r, wire);
         // the last node, once the make function rendered (a branch or rows go before an anchor's end, not after it)
         if (top) r.z = top.lastChild!;

@@ -22,8 +22,8 @@ export const CAPS = {
     // reached (inline / file): index 13548 / 13551, article 37721 / 37715, profile 13085 / 13086, editor 11834 / 11833,
     // login 10814 / 10813, register 10615 / 10612, settings 11372 / 11375; weather 10710 / 10710.
     // Rows fix (list.ts minimal moves, row code's handler marks at the first event; user approved ~150-250 B for the
-    // LIS/rows fix), reached (inline / file): index 13728 / 13724, article 37900 / 37897, profile 13265 / 13264, editor
-    // 12015 / 12012, login 10988 / 10984, register 10791 / 10787, settings 11556 / 11555; weather 10892 / 10889
+    // LIS/rows fix), reached (inline / file): index 13738 / 13742, article 37909 / 37906, profile 13273 / 13270, editor
+    // 12020 / 12020, login 10995 / 10996, register 10803 / 10804, settings 11561 / 11559; weather 10901 / 10899
     realworld: { 'index.html': 13824, 'article.html': 38016, 'profile.html': 13312, 'editor.html': 12032, 'login.html': 11008, 'register.html': 10880, 'settings.html': 11648 },
     weather: { 'index.html': 11008 },
   } as Record<string, Record<string, number>>,
