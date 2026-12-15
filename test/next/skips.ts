@@ -33,8 +33,6 @@ const FIRST_PAINT = early('`render({ firstPaint })`: main\'s early chunk before 
 const EARLY = early('main\'s early script (its requests taken by the page module)');
 // later tasks
 const SIGNED_IN = later('phase 2', '`data-sn-signed-in` with a condition, when a `$url` change makes it hold (at mount and after a 401: rt/signed-in.ts)');
-const EMBED = later('phase 2', 'embedded data (`data-sn-resource`, `file:` resources)');
-const COMPUTE_EMBED = later('phase 2', 'embedded data (`data-sn-resource`): what a server computes (`compute`, rt/computed.ts) is over a page\'s embedded data');
 const EACH = later('phase 2', '`each` resources');
 const IMAGES = later('phase 2', 'remote images');
 const POST = later('phase 2', 'POST resources');
@@ -129,7 +127,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   },
   'test/behaviour/cache.test.ts': {
     'confirmed changes are written on pagehide; optimistic ones are not': STREAMS,
-    'embedded data wins over the cache and is cached itself': EMBED,
     'an entry over 256 KB is not written, with a dev warning': DEV,
     'Back to a page restores its resources as they were left, without `cache`, then revalidates': STREAMS,
     'Back ignores `cache`\'s age; a paginated list comes back at its page; a POST resource is not kept': POST,
@@ -146,14 +143,10 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'slot content the build decides or unrolls stays its writer\'s > a loop over a constant list the first paint unrolls: its rows see the writer\'s state and their item': FIRST_PAINT,
   },
   'test/behaviour/compute.test.ts': {
-    'the page module > a result in the page: the let has it, the same object at every read, and the module does not load': COMPUTE_EMBED,
-    'the page module > the same object at every read': COMPUTE_EMBED,
     'the page module > a result for other arguments than the call has now: the module loads and the call is the browser\'s': FIRST_PAINT,
-    'the page module > an empty placeholder: exactly the waiting let without compute': COMPUTE_EMBED,
     'the page module > a result that is not usable (not JSON) is dev warning 39, naming the call, and no result': FIRST_PAINT,
     'the page module > a result that is not usable (JSON without `v`) is dev warning 39, naming the call, and no result': FIRST_PAINT,
     'the page module > a result that is not usable (JSON that is no object) is dev warning 39, naming the call, and no result': FIRST_PAINT,
-    'the page module > a result is frozen at every depth, as memo() freezes the helper\'s own: a component cannot change it for later reads': COMPUTE_EMBED,
     'the early script > a result in the page: the let is early, painted before the page module, which takes over without writing': FIRST_PAINT,
     'the early script > an empty placeholder: what reads the let is the page module\'s, as without compute; then it waits as before': FIRST_PAINT,
     'an early-rendered component whose script loads lazily > an empty placeholder ends as without compute: module first': FIRST_PAINT,
@@ -211,7 +204,7 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'Back to the page, its rows from the page cache: the branch is closed as on a load, and the page takes over': FIRST_PAINT,
   },
   'test/behaviour/early-empty-embedded.test.ts': {
-    'the page module mounts an embedded resource loaded, not loading, without error': EMBED,
+    'the page module mounts an embedded resource loaded, not loading, without error': REFRESH,
     'an empty embedded list: its empty state is in the first paint, and the page module adopts it': FIRST_PAINT,
     'a list with rows: no empty state at first paint or after': FIRST_PAINT,
     'a list through a component prop and a fill over `$slot`': FIRST_PAINT,
@@ -334,10 +327,9 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   },
   'test/behaviour/page-lang.test.ts': {
     '<html lang="de">: the first paint and the live page write the date and number in German; $locale is "de"': FIRST_PAINT,
-    'no lang: the engine\'s default, as before (and the last page\'s language does not carry over)': EMBED,
-    'a locale source the app configures wins over <html lang>, and does not carry over to the next render': EMBED,
     'dev warning 35: text formatted in <html lang> at build while the app\'s locale source says another': FIRST_PAINT,
-    'a test\'s own locale source survives a render with messages (render() drops only what it set)': EMBED,
+    'a locale source the app configures wins over <html lang>, and does not carry over to the next render': LOCALES,
+    'a test\'s own locale source survives a render with messages (render() drops only what it set)': LOCALES,
   },
   'test/behaviour/paginate.test.ts': {
     'keyset pagination moves with cursors and tracks positions': KEYSET,
@@ -351,8 +343,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'page() does nothing past the ends: prev without hasPrev, next without hasNext, in every mode; first and last always load': KEYSET,
     'page() before the first load has come back does nothing for prev and next': KEYSET,
     'embedded data is the first page: positions, total and the next cursor come from it, with no request': KEYSET,
-    'offset mode: embedded data is page 1, and page(3) asks for page 3': EMBED,
-    'page-model with embedded data: the data is the URL\'s page (here 3 of 3), and paging goes on from it with the items to skip': EMBED,
     '`more`: the server says whether there are more items > keyset: exact in both directions, without a total': KEYSET,
     '`more`: the server says whether there are more items > without `more`, a full last page offers a next page that is empty': KEYSET,
   },
@@ -415,8 +405,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   },
   'test/behaviour/rendering.test.ts': {
     'resources with the same src share one request': DEDUPE,
-    'embedded data replaces the first request': EMBED,
-    'an empty placeholder (the server that fills it did not) is no data: the page requests it, with no warning; invalid JSON still warns': EMBED,
     '$now refreshes every minute; helpers format with the locale': NOW,
     'relative() follows $now: "2 minutes ago" moves on without $now in the binding': NOW,
     '$locale assignment re-runs locale-dependent bindings': LOCALES,
@@ -438,14 +426,12 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'warning 38: a helper called with the same arguments again and again while the page renders > with memo() the repeats cost nothing: no warning': DEV,
   },
   'test/behaviour/reserve.test.ts': {
-    'not for a list the build cannot count (a filter), nor one the page embeds': EMBED,
   },
   'test/behaviour/resource-then.test.ts': {
     '<sn-resource then> > runs after each load, with the store, $meta and $result current; state writes re-render': STREAMS,
     '<sn-resource then> > a failed load does not run it; the next successful one does': STREAMS,
     '<sn-resource then> > a superseded load does not run it; only the response that is stored does': STREAMS,
     '<sn-resource then> > not for the cached data shown at once; after the revalidation': STREAMS,
-    '<sn-resource then> > embedded data counts as the first load': EMBED,
     '<sn-resource then> > `each`: once per source that answers, with that source\'s items': STREAMS,
   },
   'test/behaviour/retry.test.ts': {
@@ -479,7 +465,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'run(): starting an action from a handler > works from <sn-event then> and returns nothing': STREAMS,
   },
   'test/behaviour/security.test.ts': {
-    'injection > embedded data outside <head> is ignored': EMBED,
   },
   'test/behaviour/selection.test.ts': {
     'a selection change re-evaluates only the rows it concerns; the result is the same as evaluating every row': SELECTION,

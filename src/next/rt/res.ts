@@ -46,6 +46,11 @@ export interface Res {
   u: string | null;
   /** the URL as it is now (null: `when` false or no URL) */
   w(): string | null;
+  /**
+   * stores a response body as a load that worked does (`select`, keys, `order`, `total`; loaded, no error), then calls
+   * `ok` with it (res-embed.ts stores the page's embedded data so)
+   */
+  b(body: unknown): void;
   /** replaces the data (and the total, with `total`) and marks `$r.<name>` */
   set(data: any, total?: number | null): void;
   /**
@@ -170,18 +175,7 @@ export function resource(pg: Page, name: string, url: Fn, o: ResOpts): Res {
       try {
         const b = await (r!.f ?? send)(u, { signal: a.signal, priority: o.lo ? 'low' : void 0 });
         if (k != n) return;
-        let d = at(o.s, b);
-        if (o.k || o.ls) {
-          d = Array.isArray(d) ? d : [];
-          // one row per key (a duplicate replaces the first); then `order`, nulls last, strings by a numeric collator
-          if (o.k) d = [...new Map(d.map((x: any) => [o.k!.map((f) => x[f]).join('\x1f'), x])).values()];
-          sort(o, d);
-        }
-        meta.error = null;
-        meta.loadedAt = new Date(now());
-        const v = o.t && at(o.t, b);
-        r!.set((d ??= null), v == null ? null : +v);
-        for (const f of r!.ok) f(b, d);
+        r!.b(b);
       } catch (e) {
         if (k != n || isAbort(e)) return;
         // a 401 that took the token: signed out, as if not sent
@@ -202,6 +196,20 @@ export function resource(pg: Page, name: string, url: Fn, o: ResOpts): Res {
     r = all[name] = {
       name, data: empty(), meta, o, u: null, ok: [], c: changed,
       load: () => go(r!.w()),
+      b(b) {
+        let d = at(o.s, b);
+        if (o.k || o.ls) {
+          d = Array.isArray(d) ? d : [];
+          // one row per key (a duplicate replaces the first); then `order`, nulls last, strings by a numeric collator
+          if (o.k) d = [...new Map(d.map((x: any) => [o.k!.map((f) => x[f]).join('\x1f'), x])).values()];
+          sort(o, d);
+        }
+        meta.error = null;
+        meta.loadedAt = new Date(now());
+        const v = o.t && at(o.t, b);
+        r!.set((d ??= null), v == null ? null : +v);
+        for (const f of r!.ok) f(b, d);
+      },
       w() {
         try { return o.w && !o.w(s) ? null : url(s); } catch (e) { pg.err?.(e); return null; }
       },

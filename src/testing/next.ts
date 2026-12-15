@@ -33,6 +33,7 @@ import * as resCall from '../next/rt/res-call.js';
 import * as resPager from '../next/rt/res-pager.js';
 import * as resPage from '../next/rt/res-page.js';
 import * as resCacheWrite from '../next/rt/res-cache-write.js';
+import * as resEmbed from '../next/rt/res-embed.js';
 import * as resCache from '../next/rt/res-cache.js';
 import * as helpersRt from '../next/rt/helpers.js';
 import * as events from '../next/rt/events.js';
@@ -63,7 +64,7 @@ import type { RuntimeWarning } from '../dev.js';
 const RT = '@tiaforge-ui/sinter/next/';
 /** The modules generated code imports, by specifier (gen/imports.ts `RT_MODULES`). */
 const RT_MODULES: Record<string, object> = {
-  core, dom, if: iff, list, scope, url, 'url-write': urlWrite, 'req-token': reqToken, 'req-token-issue': reqTokenIssue, api, fail, res, 'res-call': resCall, 'res-pager': resPager, 'res-page': resPage, 'res-cache': resCache, 'res-cache-write': resCacheWrite, helpers: helpersRt,
+  core, dom, if: iff, list, scope, url, 'url-write': urlWrite, 'req-token': reqToken, 'req-token-issue': reqTokenIssue, api, fail, res, 'res-call': resCall, 'res-pager': resPager, 'res-page': resPage, 'res-cache': resCache, 'res-cache-write': resCacheWrite, 'res-embed': resEmbed, helpers: helpersRt,
   events, split, model, exec, handlers, act, form, fields, items, typing, 'signed-in': signedIn, persist, 'res-write': resWrite, 'res-optimistic': resOptimistic,
   components, lazy: lazyRt, computed,
 };

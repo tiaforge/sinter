@@ -13,7 +13,8 @@
 // effect has that scope. Every resource is made before any binding runs; a scope whose state inits read a resource
 // another scope declares is made after that one.
 //
-// What a later task generates goes through `Cx.later`: keyset pagination, `then`, `each`, embedded data, `refresh`, POST
+// Embedded data (`data-sn-resource`, `embed: true`'s placeholders) is the extension `embed(id)` (res-embed.ts), last.
+// What a later task generates goes through `Cx.later`: keyset pagination, `each`, `file:` resources, `refresh`, POST
 // resources. A resource a stream feeds (`fed`) loads as any other; its stream (`<sn-sync>`, phase 3) is the page's own
 // later part.
 import type { ApisDef } from '../../compiler/apis.js';
@@ -75,7 +76,7 @@ function laterParts(cx: Cx, r: ResourceDef): boolean {
   const l = (what: string, task: string) => { any = true; cx.later(what, task); };
   if (r.paginate?.mode == 'keyset') l('keyset pagination (`paginate: { keyset }`)', 'not planned yet');
   if (r.each) l('`each` resources', 'phase 2');
-  if (r.data != null || r.fx) l('embedded data (`data-sn-resource`, `file:` resources)', 'phase 2');
+  if (r.fx) l('`file:` resources', 'phase 2');
   if (r.refresh != null) l('`refresh` on a resource', 'phase 2');
   if (r.body != null) l('POST resources (`method="POST"`)', 'phase 2');
   return any;
@@ -113,6 +114,9 @@ export function emitResources(cx: Cx, pg: () => string, apis: ApisDef | null | u
       acts(cx).T.push(f);
       x.push(`${rt('exec', /\$\.\$f\b/.test(cx.fns[r.then]!) ? 'after' : 'afterOwn')}(${f}${r.w?.length ? `, ${lit(r.w)}` : ''})`);
     }
+    // embedded data (res-embed.ts), last: the other extensions hear it as a load; an optional token's signed-out
+    // answer (`so`) is not used while a token is stored (req-token.ts `si`)
+    if (r.data != null) x.push(`${rt('res-embed', 'embed')}(${r.data}${r.so ? `, ${rt('req-token', 'si')}` : ''})`);
     const o: string[] = [];
     // `model: $url.<m>`: the URL's page parameter is a dependency too (CONTRACT.md, Pagers)
     const m = r.paginate?.model != null ? cx.ir.ps.x[`$url.${r.paginate.model}`] : undefined;

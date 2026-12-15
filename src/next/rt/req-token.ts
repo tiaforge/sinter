@@ -67,3 +67,9 @@ R.so = (u) => {
   const a = apiFor(u), t = a?.t;
   return !!t && read(t) == null && needs(t, 'GET', pathOf(a!, new URL(u, R.env.href()).href));
 };
+
+/** Whether the token of the API a URL belongs to is stored (res-embed.ts: an optional token's signed-out answer is not used then). */
+export const si = (u: string) => {
+  const t = apiFor(u)?.t;
+  return !!t && read(t) != null;
+};
