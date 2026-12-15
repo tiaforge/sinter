@@ -1,0 +1,132 @@
+// @vitest-environment node
+// The generator (src/next/gen, docs/proposals/next-backend.md §1.2, task 1.7): pages compiled by the real compiler
+// (test/next/gen/fixtures.ts) as page modules of direct DOM code. Each module is snapshotted, parses as an ES module
+// (and its `function` form as a function body), imports exactly what it calls, and passes every binding's dependencies
+// as node ids of its path table, the IR's own.
+import * as acorn from 'acorn';
+import { describe, expect, test } from 'vitest';
+import { generatePage, type GenOpts } from '../../../src/next/gen/index.js';
+import { FIXTURES, compileFixture } from './fixtures.js';
+
+const gen = (name: string, o: GenOpts = {}) => {
+  const parts = compileFixture(name);
+  return { parts, out: generatePage(parts, { todo: 'skip', helpers: FIXTURES[name]!.helpers, ...o }) };
+};
+
+/** Every node of an acorn AST. */
+function* nodes(n: any): Generator<any> {
+  if (!n || typeof n.type != 'string') return;
+  yield n;
+  for (const k in n) {
+    const v = n[k];
+    if (Array.isArray(v)) for (const x of v) yield* nodes(x);
+    else if (v && typeof v == 'object' && typeof v.type == 'string') yield* nodes(v);
+  }
+}
+
+/** the argument index of each runtime call's dependencies */
+const DEPS: Record<string, number> = { txt: 2, show: 2, attr: 3, cls: 3, sty: 3, prop: 3, when: 3, choice: 3, list: 3 };
+
+const names = Object.keys(FIXTURES);
+
+describe('generated page modules', () => {
+  test.each(names)('%s: snapshot', async (name) => {
+    const { out } = gen(name);
+    await expect(`${out.code}\n// todo: ${JSON.stringify(out.todo)}\n`).toMatchFileSnapshot(`__out__/${name}.js`);
+  });
+
+  test.each(names.filter((n) => n != 'static'))('%s: parses, imports what it calls and nothing else', (name) => {
+    const { out } = gen(name);
+    const ast = acorn.parse(out.code!, { ecmaVersion: 'latest', sourceType: 'module' });
+    const imported = new Map<string, string>();
+    for (const n of ast.body) if (n.type == 'ImportDeclaration') for (const s of n.specifiers) imported.set(s.local.name, n.source.value as string);
+    expect(new Set(imported.values())).toEqual(new Set(out.imports));
+    // each imported name is referenced outside its import
+    const refs = new Set<string>();
+    for (const n of nodes(ast)) if (n.type == 'Identifier') refs.add(n.name);
+    for (const n of ast.body) if (n.type != 'ImportDeclaration') for (const x of nodes(n)) if (x.type == 'Identifier') imported.delete(x.name);
+    expect([...imported.keys()]).toEqual([]);
+    // and as a function body (render(), docs/proposals/next-backend.md §4.1)
+    const fn = gen(name, { format: 'function' }).out.code!;
+    expect(fn).not.toMatch(/^import /m);
+    expect(() => acorn.parse(`(function (sn$im, sn$o) {\n${fn}\n})`, { ecmaVersion: 'latest' })).not.toThrow();
+    expect(refs.has('page')).toBe(true);
+  });
+
+  test.each(names.filter((n) => n != 'static'))('%s: dependencies are the IR\'s path-table node ids', (name) => {
+    const { parts, out } = gen(name);
+    const ast = acorn.parse(out.code!, { ecmaVersion: 'latest', sourceType: 'module' });
+    const local = new Map<string, string>();
+    for (const n of ast.body) if (n.type == 'ImportDeclaration') for (const s of n.specifiers as any[]) local.set(s.local.name, s.imported.name);
+    const count = parts.ir.ps!.p.length, emitted: string[] = [];
+    for (const n of nodes(ast)) if (n.type == 'CallExpression' && n.callee.type == 'Identifier') {
+      const k = DEPS[local.get(n.callee.name) ?? ''];
+      if (k == null) continue;
+      const a = n.arguments[k];
+      expect(a.type).toBe('ArrayExpression');
+      const ids = a.elements.map((e: any) => e.value);
+      for (const id of ids) expect(Number.isInteger(id) && id >= 0 && id < count).toBe(true);
+      emitted.push(JSON.stringify(ids));
+    }
+    // the same lists as the IR's bindings that a phase-1 module writes (handlers, models... are later tasks')
+    const kinds = new Set(['text', 'attr', 'class', 'style', 'show', 'prop', 'if', 'ch', 'for']);
+    const all = [...parts.ir.roots, ...parts.ir.templates.flatMap((t) => t.nodes)];
+    const reached = new Set(out.templates.flatMap((t, i) => (t == null ? [] : [parts.ir.templates[i]!])));
+    const want = [...parts.ir.roots, ...parts.ir.templates.filter((t) => reached.has(t)).flatMap((t) => t.nodes)].flatMap((nd) => nd.b.filter((b) => kinds.has(b.k)).map((b) => JSON.stringify(b.d ?? [])));
+    expect(all.length).toBeGreaterThan(0);
+    expect(emitted.sort()).toEqual(want.sort());
+  });
+});
+
+describe('what the generator decides', () => {
+  test('a page with nothing to run has no module', () => {
+    const { out } = gen('static');
+    expect(out).toMatchObject({ code: null, imports: [], todo: [] });
+  });
+
+  test('the runtime modules imported are those the page uses', () => {
+    const mods = (n: string) => gen(n).out.imports.filter((s) => s.startsWith('@tiaforge-ui/sinter/next/')).map((s) => s.slice(25));
+    expect(mods('text')).toEqual(['core', 'dom', 'scope']);
+    expect(mods('branches')).toEqual(['core', 'dom', 'if', 'scope']);
+    expect(mods('lists')).toEqual(['core', 'dom', 'if', 'list', 'scope']);
+    expect(mods('messages')).toEqual(['core', 'dom', 'if', 'list', 'helpers']);
+  });
+
+  test('head templates move into the module: T by id, the page without them', () => {
+    const { parts, out } = gen('branches');
+    expect(parts.html).toMatch(/<template id="sn-t-0">/);
+    expect(out.html).not.toMatch(/sn-t-/);
+    expect(out.templates).toEqual(['<section><b></b><!--sn--><!--/sn--></section>', '<i></i>', '<p>off</p>']);
+    expect(out.code).toContain(`const T = ${JSON.stringify(out.templates).slice(0, -1).replace(/","/g, '", "')}]`);
+  });
+
+  test('templates with no head template: a wrapper is its anchor, a text run its comments', () => {
+    expect(gen('choice').out.templates[0]).toBe('<!--sn--><!--/sn-->');
+    expect(gen('runs').out.templates.slice(0, 2)).toEqual(['<!--sn--><!----><!--/sn-->', '<!--sn--><!----><!--/sn-->']);
+  });
+
+  test('a function used twice is declared once; locals avoid the names the page\'s code reads', () => {
+    const { out } = gen('values');
+    expect(out.code).toMatch(/^const f2 = \(\$\) => \(\$\.\$s0\.n\);$/m);
+    expect(out.code!.match(/f2/g)!.length).toBe(3);
+    // a helper named like a runtime function: the runtime's is imported under another name
+    const parts = compileFixture('text');
+    const fns = parts.fns.map((f) => f.replace("'Hello, ' +", "txt('Hello') +"));
+    const g = generatePage({ ...parts, fns, helpers: { user: ['txt'], builtin: [] } }, { todo: 'skip', helpers: { module: '/h.ts', names: ['txt'], namespaces: {} } });
+    expect(g.code).toContain('import { root, txt as txt1 } from "@tiaforge-ui/sinter/next/dom";');
+    expect(g.code).toContain('import { txt } from "/h.ts";');
+    expect(g.code).toMatch(/txt1\(root\(2\), \(\$\) => \(txt\('Hello'\)/);
+  });
+
+  test('what a later task generates throws by default, naming the task', () => {
+    expect(() => generatePage(compileFixture('text'))).toThrow(/event handlers and actions .*\(task 1\.10\)/);
+    expect(() => generatePage(compileFixture('contacts'))).toThrow(/resources .*\(task 1\.8\)/);
+    expect(gen('contacts').out.todo).toEqual(expect.arrayContaining([expect.stringMatching(/task 1\.8/), expect.stringMatching(/models/)]));
+  });
+
+  test('the IR must be the page module\'s (compacted, with its path table)', async () => {
+    const { compileParts } = await import('../../../src/compiler/index.js');
+    const raw = compileParts(FIXTURES.text!.html, { file: '/t/p.html', root: '/t', dev: false, prerender: true, helpers: { module: null, names: [], namespaces: {} }, readFile: () => { throw new Error('x'); } });
+    expect(() => generatePage(raw, { todo: 'skip' })).toThrow(/compactIR/);
+  });
+});

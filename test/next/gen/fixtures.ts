@@ -1,0 +1,115 @@
+// Pages the generator's tests compile (test/next/gen/*.test.ts): the compiler's golden fixtures
+// (test/compiler/golden) and small pages in the style of main's behaviour tests, each picked for what the
+// generator emits for it (roots, value writers, branches, choices, lists, lets, state, components, text runs,
+// foreign content). Compiled as `render()` compiles a page (`prerender: true`): a handler writes every state field
+// that must stay a binding, so no branch is decided and no list unrolled at build time.
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { compileParts, type CompiledParts, type HelperManifest } from '../../../src/compiler/index.js';
+import { compactIR } from '../../../src/ir.js';
+
+const golden = resolve(__dirname, '../../compiler/golden');
+
+export interface Fixture {
+  html: string;
+  /** component files by name (`src/components/<name>.html`) */
+  components?: Record<string, string>;
+  /** the app's helpers manifest (default: none) */
+  helpers?: HelperManifest;
+}
+
+/** a handler that writes `fields`: they stay bindings (nothing is a build-time constant) */
+const W = (fields: string) => `<button id="w" data-sn-on-click="${fields}">w</button>`;
+const page = (body: string) => `<!doctype html><html><head><title>t</title></head><body>${body}</body></html>`;
+
+const GOLDEN_COMPONENTS: Record<string, string> = {
+  'article-card': `<template data-sn-props="{ article: { slug: string; title: string }; compact?: boolean }" data-sn-emits="{ select: string }">
+  <article data-sn-class="{ compact }">
+    <h2 tabindex="0" data-sn-text="article.title" data-sn-on-click="emit('select', article.slug)"></h2>
+    <slot name="meta"></slot>
+    <ul><template data-sn-for="a in [1, 2]" data-sn-key="a"><li data-sn-text="article.slug + a"></li></template></ul>
+  </article>
+</template>`,
+  'rating-input': `<template data-sn-props="{ value: string | null }" data-sn-emits="{ change: string }">
+  <button data-sn-on-click="emit('change', 'x')" data-sn-text="value ?? '-'"></button>
+</template>`,
+};
+
+export const FIXTURES: Record<string, Fixture> = {
+  // nothing bound: the page has no module
+  static: { html: page('<main><h1>Hello</h1><p>A static page.</p></main>') },
+  // one text binding over state
+  text: { html: page(`<main data-sn-state="{ name: 'Ada' }">${W("name = 'Grace'")}<p data-sn-text="'Hello, ' + name"></p></main>`) },
+  // every value writer on page roots
+  values: {
+    html: page(`<main data-sn-state="{ n: 1, t: 'x', on: false }">${W("n++; t = 'y'; on = !on")}
+  <span data-sn-text="n" data-sn-class="{ big: n > 3, odd: n % 2 }" data-sn-attr="{ title: t, 'aria-busy': on }"></span>
+  <p data-sn-show="on" data-sn-style="{ color: on ? 'red' : 'blue', width: n + 'px' }">shown</p>
+  <input data-sn-attr="{ value: t }"><my-el data-sn-with="{ big: n }"></my-el>
+</main>`),
+  },
+  // if / else at the page level and inside a branch
+  branches: {
+    html: page(`<main data-sn-state="{ on: true, deep: false, n: 0 }">${W('on = !on; deep = !deep; n++')}
+  <template data-sn-if="on"><section><b data-sn-text="n"></b><template data-sn-if="deep"><i data-sn-text="'deep ' + n"></i></template></section></template>
+  <template data-sn-else><p>off</p></template>
+</main>`),
+  },
+  // keyed lists: an index, a nested list, state and a branch in a row
+  lists: {
+    html: page(`<main data-sn-state="{ xs: [{ id: 1, t: 'a', tags: ['x'] }], sel: 0 }">${W('xs = []; sel++')}
+  <ul><template data-sn-for="(x, i) in xs" data-sn-key="x.id"><li data-sn-class="{ on: x.id == sel }"><span data-sn-text="i + ': ' + x.t"></span>
+    <template data-sn-for="g in x.tags" data-sn-key="g"><em data-sn-text="g"></em></template>
+    <div data-sn-state="{ open: false }"><button data-sn-on-click="open = !open">t</button><template data-sn-if="open"><p data-sn-text="x.t + sel"></p></template></div>
+  </li></template></ul>
+</main>`),
+  },
+  // lets (compiled into the expressions that read them), nested state scopes
+  lets: {
+    html: page(`<main data-sn-state="{ a: 2 }" data-sn-let="{ dbl: a * 2 }">${W('a++')}
+  <p data-sn-text="dbl"></p>
+  <section data-sn-state="{ b: 1 }" data-sn-let="{ sum: dbl + b }"><button data-sn-on-click="b++">b</button><em data-sn-text="sum"></em></section>
+</main>`),
+  },
+  // a choice: `<sn-component use>` over components
+  choice: {
+    html: page(`<div data-sn-state="{ bs: [{ id: 1, type: 'a' }] }">${W('bs = []')}<template data-sn-for="b in bs" data-sn-key="b.id"><sn-component use="\`\${b.type}-block\`" data-sn-with="{ block: b }"></sn-component></template></div>`),
+    components: Object.fromEntries(['a', 'b'].map((k) => [`${k}-block`, `<template data-sn-props="{ block: { id: number; type: string } }"><p class="${k}" data-sn-text="block.id"></p></template>`])),
+  },
+  // a text run (`<template data-sn-text>`) and rows in foreign content
+  runs: {
+    html: page(`<main data-sn-state="{ ps: [{ x: 1, l: 'a' }], v: 'v' }">${W("ps = []; v = 'w'")}
+  <p>Value: <template data-sn-text="v"></template>.</p>
+  <template data-sn-for="p in ps" data-sn-key="p.x"><template data-sn-text="p.l"></template></template>
+  <template data-sn-if="v == 'v'"><template data-sn-text="v + '!'"></template></template>
+  <svg viewBox="0 0 10 10"><template data-sn-for="p in ps" data-sn-key="p.x"><circle r="1" data-sn-attr="{ cx: p.x }"></circle></template></svg>
+</main>`),
+  },
+  // app helpers (imported from where they are declared), a built-in one, and a value that reads `$el`
+  helpers: {
+    html: page(`<main data-sn-state="{ n: 1, d: '2026-01-02' }">${W("n++; d = '2026-02-03'")}
+  <p data-sn-text="fmt(n) + ' ' + math.twice(n)" data-sn-attr="{ title: $el.tagName + n }"></p>
+  <time data-sn-text="date(d)"></time>
+  <p data-sn-text="fmt('constant')"></p>
+</main>`),
+    helpers: { module: '/src/helpers.ts', names: ['fmt'], from: { fmt: { module: '/src/lib/fmt.ts', name: 'format' } }, namespaces: { math: { module: '/src/math.ts', members: ['twice'] } } },
+  },
+  // the compiler's golden pages: resources, streams, actions, pagination, components
+  components: { html: readFileSync(`${golden}/components.html`, 'utf8'), components: GOLDEN_COMPONENTS },
+  contacts: { html: readFileSync(`${golden}/contacts.html`, 'utf8') },
+  messages: { html: readFileSync(`${golden}/messages.html`, 'utf8') },
+};
+
+/** A fixture compiled as render() compiles a page, its IR as the page module carries it (`compactIR`). */
+export function compileFixture(name: string): CompiledParts {
+  const f = FIXTURES[name]!;
+  const comps = f.components ?? {};
+  const parts = compileParts(f.html, {
+    file: `${golden}/${name}.html`, root: golden, dev: false, prerender: true, moduleSrc: `/@sinter/${name}.html.js`,
+    helpers: f.helpers ?? { module: null, names: [], namespaces: {} }, componentNames: Object.keys(comps),
+    readFile: (p: string) => { const m = /\/src\/components\/(.+)\.html$/.exec(p); if (m && m[1]! in comps) return comps[m[1]!]!; throw new Error(`missing: ${p}`); },
+  });
+  const errors = parts.diagnostics.filter((d) => d.severity === 'error');
+  if (errors.length) throw new Error(`${name}: ${errors.map((d) => d.message).join('; ')}`);
+  return { ...parts, ir: compactIR(parts.ir) };
+}

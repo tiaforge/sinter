@@ -103,4 +103,21 @@ Import the functions, never `globalThis` timers or `fetch` directly. req.ts's `R
 | `dom.ts` | 1.2 | writers (`txt`, `attr`, `cls`, `sty`, `show`, `prop`: each one `bind`), `clone(t)` (parse `C.p.T[t]` once per page); `root`, `tpl`, `at` are done |
 | `if.ts` | 1.2 | `when`, `choice`: paint the branch; in the wire pass find it between the anchor's comments and run its make under a branch owner |
 | `list.ts` | 1.3, 1.21 | `list`: paint rows (row code `paint`, or make in the paint pass), then one watcher (`bind`) and row records; sets `pg.mk`, `$.$m` |
+| `scope.ts` | 1.7 (state), 1.11 (persist) | `state(el, sid, init, body)`: `data-sn-state`, the object made once per element (both passes bind to it), `body` run in the child scope with `$s<sid>`; `stateOf(el)` |
 | `res.ts` | 1.5 | done (see Resources); `res-cache.ts` done; `res-pager.ts` (1.6) hooks in as an extension |
+
+## What the generator emits (task 1.7), and what it asks of the runtime
+
+- `T[id]` is a template's content HTML as the compiler wrote its head template (`<template id="sn-t-N">`, removed from
+  the page's HTML). A template with no head template gets its anchor's markup: a wrapper (`TemplateDef.a`, its content
+  one if / choice anchor) `<!--sn--><!--/sn-->`, a text run (`tx`) `<!--sn--><!----><!--/sn-->`. Holes: templates the
+  page cannot render.
+- Every template the page can render is registered with `tpl`, also one with nothing bound (`tpl(2, () => {})`), so an
+  anchor never waits for a make function that would not come.
+- A text run (a root or template node `#` with a `text` binding, `n: '+'`) is `txt(startComment, f, d)`: dom.ts writes
+  the text node between the comments.
+- **Asked, not yet agreed:** `choice(anchor, c, f, d, names)`: the fifth argument is each case template's props name
+  (`TemplateDef.item`: `$p<t>` for a component, `$sl<t>` for a slot's fill); the case's scope sets it (and `$pp`, as
+  main does). Without it if.ts cannot name the props.
+- **Open:** foreign content (`TemplateDef.w`: `T[t]` is `<svg>…</svg>`, the rows its children) and a class binding's
+  first write on a clone (`NodeDef.cl`) are not visible to dom.ts through these signatures.
