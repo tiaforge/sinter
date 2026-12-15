@@ -49,6 +49,9 @@ jobs:
       # size budgets: the minimal page and the RealWorld example's pages (its own dependencies first)
       - run: npm ci --prefix examples/realworld
       - run: npm run size -- --check
+      # first-render byte caps (docs/proposals/next-backend.md §4.4): per page, what loads before the first render, each
+      # file gzip -9; report only during phases 0 and 1 (`--report` never fails), `--check` from the phase 1 gate on
+      - run: npm run caps -- --report
 
   # shared definitions linked into each page (docs/proposals/compile-once.md, (5)): every compile in the suite is also
   # compiled through linking, recorded and linked into itself, under another name and in another folder, and must be the

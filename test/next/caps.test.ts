@@ -1,0 +1,126 @@
+// The first-render byte count's pure parts (src/next/build/caps.ts; scripts/caps.mjs runs it on built apps)
+import { describe, expect, it } from 'vitest';
+import { CAPS, attribute, checkCaps, decodeMappings, firstRender, gzip9, mixesRenderers, moduleGroup, pageScripts, staticClosure, toOutPath, type Manifest } from '../../src/next/build/caps.js';
+
+const manifest: Manifest = {
+  'index.html': { file: 'assets/index-a.js', isEntry: true, imports: ['_core.js', '_list.js'], dynamicImports: ['_late.js'] },
+  '_core.js': { file: 'assets/core-b.js' },
+  '_list.js': { file: 'assets/list-c.js', imports: ['_core.js'] },
+  '_late.js': { file: 'assets/late-d.js', imports: ['_huge.js'] },
+  '_huge.js': { file: 'assets/huge-e.js' },
+};
+
+describe('caps: a page\'s scripts', () => {
+  it('reads external, inline and modulepreload scripts, skipping data scripts and comments', () => {
+    const s = pageScripts(`<html><head>
+      <script src="/assets/head.js"></script>
+      <script type="module" crossorigin src="/assets/index-a.js" async></script>
+      <script defer src='/d.js'></script>
+      <script>window.x=1</script>
+      <script type="speculationrules">{"prefetch":[]}</script>
+      <script type="application/json">{"a":1}</script>
+      <!-- <script src="/commented.js"></script> -->
+      <link rel="modulepreload" crossorigin href="/assets/list-c.js">
+      <link rel="stylesheet" href="/x.css">
+    </head></html>`);
+    expect(s.external).toEqual([
+      { src: '/assets/head.js', module: false, defer: false, async: false },
+      { src: '/assets/index-a.js', module: true, defer: false, async: true },
+      { src: '/d.js', module: false, defer: true, async: false },
+    ]);
+    expect(s.inline).toEqual(['window.x=1']);
+    expect(s.preloads).toEqual(['/assets/list-c.js']);
+  });
+
+  it('maps page URLs to output paths', () => {
+    expect(toOutPath('/assets/a.js?v=1')).toBe('assets/a.js');
+    expect(toOutPath('./a.js')).toBe('a.js');
+    expect(toOutPath('/app/assets/a.js', '/app/')).toBe('assets/a.js');
+    expect(toOutPath('https://cdn.example/a.js')).toBeNull();
+    expect(toOutPath('//cdn.example/a.js')).toBeNull();
+  });
+});
+
+describe('caps: the static import closure', () => {
+  it('follows imports, never dynamicImports, each file once', () => {
+    expect(staticClosure(manifest, ['assets/index-a.js'])).toEqual(['assets/index-a.js', 'assets/core-b.js', 'assets/list-c.js']);
+    expect(staticClosure(manifest, ['assets/head.js'])).toEqual(['assets/head.js']);
+  });
+});
+
+describe('caps: before first render', () => {
+  const files: Record<string, string> = { 'assets/index-a.js': 'aaaa', 'assets/core-b.js': 'bb', 'assets/list-c.js': 'ccc', 'assets/head.js': 'h' };
+  const read = (f: string) => (f in files ? Buffer.from(files[f]) : undefined);
+  const size = (b: Uint8Array) => b.length * 10;
+
+  it('sums head scripts, the module closure, preloads and inline scripts, each file once', () => {
+    const r = firstRender('index.html', `<script src="/assets/head.js"></script><script>ab</script>
+      <script type="module" src="/assets/index-a.js"></script><link rel="modulepreload" href="/assets/list-c.js">`, manifest, read, { size });
+    expect(r.files.map((f) => [f.file, f.kind])).toEqual([
+      ['assets/head.js', 'head'], ['assets/index-a.js', 'module'], ['assets/core-b.js', 'import'], ['assets/list-c.js', 'import'],
+    ]);
+    expect(r.inline).toEqual([{ raw: 2, gzip: 20 }]);
+    expect(r.raw).toBe(1 + 4 + 2 + 3 + 2);
+    expect(r.total).toBe(r.raw * 10);
+    expect(r.problems).toEqual(['classic blocking <script src="/assets/head.js">', '4 script files before first render (at most 2)']);
+  });
+
+  it('reports off-site and missing files, and an inline script over its cap', () => {
+    const big = 'x'.repeat(CAPS.inline + 1);
+    const r = firstRender('p.html', `<script type="module" src="https://cdn.example/x.js"></script><script defer src="/gone.js"></script><script>${big}</script>`, manifest, read, { size });
+    expect(r.missing).toEqual(['https://cdn.example/x.js', 'gone.js']);
+    expect(r.problems).toEqual([`inline script of ${CAPS.inline + 1} B (cap ${CAPS.inline} B raw)`]);
+  });
+
+  it('checks the caps', () => {
+    const page = (name: string, total: number, inline: number[] = []) => ({ page: name, files: [], inline: inline.map((raw) => ({ raw, gzip: 0 })), total, raw: 0, missing: [], problems: [] });
+    expect(checkCaps('realworld', [page('index.html', 10240), page('article.html', 99999)], { 'a.js': 69632 })).toEqual([]);
+    expect(checkCaps('realworld', [page('index.html', 10241, [801])], { 'a.js': 69633 })).toEqual([
+      { app: 'realworld', what: 'index.html before first render', bytes: 10241, cap: 10240 },
+      { app: 'realworld', what: 'index.html inline script (raw)', bytes: 801, cap: 800 },
+      { app: 'realworld', what: 'a.js', bytes: 69633, cap: 69632 },
+    ]);
+    expect(checkCaps('weather', [page('index.html', 6145)], {})).toEqual([{ app: 'weather', what: 'index.html before first render', bytes: 6145, cap: 6144 }]);
+    expect(checkCaps('other', [page('index.html', 1e6)], { 'a.js': 1e6 })).toEqual([]);
+  });
+
+  it('gzips at level 9', () => {
+    expect(gzip9('a'.repeat(1000))).toBeLessThan(40);
+  });
+});
+
+describe('caps: the module table', () => {
+  it('decodes source map mappings', () => {
+    // "AAAA,EAAC,GCAA;ICAA": line 0: col 0 src 0, col 2 src 0, col 5 src 1; line 1: col 4 src 2
+    expect(decodeMappings('AAAA,EAAC,GCAA;ICAA')).toEqual([[[0, 0], [2, 0], [5, 1]], [[4, 2]]]);
+    expect(decodeMappings(';A')).toEqual([[], [[0, undefined]]]);
+    // a negative delta: back to source 0 (D = -1)
+    expect(decodeMappings('AAAA,CCAA,CDAA')).toEqual([[[0, 0], [1, 1], [2, 0]]]);
+  });
+
+  it('shares a file\'s bytes among its sources by characters', () => {
+    // 10 characters, source a on 0-3, b on 4-9
+    const shares = attribute('0123456789', { sources: ['a', 'b'], mappings: 'AAAA,ICAA' }, 100);
+    expect(shares.get('a')).toBeCloseTo(40);
+    expect(shares.get('b')).toBeCloseTo(60);
+    // a leading unmapped run and a second line (its newline counts with the first)
+    const two = attribute('xxab\ncd', { sources: ['a'], mappings: 'EAAA;' }, 70);
+    expect(two.get(null)).toBeCloseTo(40);
+    expect(two.get('a')).toBeCloseTo(30);
+  });
+
+  it('groups sources', () => {
+    expect(moduleGroup('dist/next/rt/list.js')).toBe('rt list');
+    expect(moduleGroup('src/next/rt/req-token.ts')).toBe('rt req-token');
+    expect(moduleGroup('dist/shared/paths.js')).toBe('shared paths');
+    expect(moduleGroup('dist/runtime/app.js')).toBe('main runtime/app');
+    expect(moduleGroup('dist/swap.js')).toBe('main swap');
+    expect(moduleGroup('packages/sinter-markdown/dist/index.js')).toBe('package sinter-markdown');
+    expect(moduleGroup('examples/x/node_modules/@scope/lib/a.js')).toBe('dependency @scope/lib');
+    expect(moduleGroup('index.html', true)).toBe('page code index.html');
+    expect(moduleGroup('src/app.js', true)).toBe('app code src/app.js');
+    expect(moduleGroup(null)).toBe('(unmapped)');
+    expect(mixesRenderers(['rt list', 'main runtime/app'])).toBe(true);
+    expect(mixesRenderers(['rt list', 'shared paths', 'page code index.html'])).toBe(false);
+  });
+});
