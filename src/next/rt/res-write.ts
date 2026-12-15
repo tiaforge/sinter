@@ -10,7 +10,8 @@
 // 4 delete: a DELETE of a row's URL removes the row.
 // Only fields whose value changes are written (a write to an item drops a waiting optimistic layer's change to it, so a
 // confirmation that changes nothing writes nothing). Every write goes through items.ts (`put`), cleaned there of
-// `__proto__` / `constructor` / `prototype`; the fields compared here skip them too. Nested items (`ap.nt`) are phase 2's.
+// `__proto__` / `constructor` / `prototype`; the fields compared here skip them too. Nested items (`ap.nt`): nested.ts
+// (`throughNested`, which runs this first).
 //
 // The generator writes `ap: through(ap, S)` on an action with `ApplyDef`: `S` the page's keyed resources and the
 // schema of each (`ResourceDef.sch`, '' for none), for rules 1 and 2.
@@ -22,14 +23,14 @@ import { at, type Res } from './res.js';
 
 type Target = ApplyDef['tg'][number];
 
-const isObj = (v: unknown): v is Record<string, any> => !!v && typeof v == 'object' && !Array.isArray(v);
+export const isObj = (v: unknown): v is Record<string, any> => !!v && typeof v == 'object' && !Array.isArray(v);
 
 /** `fields` set at `p` inside `item`, as a patch of the item: `{ author: { ...item.author, ...fields } }`. */
-const nest = (item: any, p: string[], fields: Record<string, any>): Record<string, any> =>
+export const nest = (item: any, p: string[], fields: Record<string, any>): Record<string, any> =>
   p.length ? { [p[0]!]: { ...(isObj(item?.[p[0]!]) ? item[p[0]!] : {}), ...nest(item?.[p[0]!], p.slice(1), fields) } } : fields;
 
 /** The fields of `fields` whose value differs from what `cur` holds at `p` (JSON equality); null when none does. */
-function changed(cur: any, p: string[], fields: Record<string, any>): Record<string, any> | null {
+export function changed(cur: any, p: string[], fields: Record<string, any>): Record<string, any> | null {
   cur = p.reduce((x, k) => x?.[k], cur);
   let out: Record<string, any> | null = null;
   for (const k of Object.keys(fields)) {

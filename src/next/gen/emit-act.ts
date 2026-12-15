@@ -106,7 +106,8 @@ function action(cx: Cx, a: ActionDef): string {
     // (its `$f.merge(…)` calls: the store functions join `$f`, emitHandlers)
     acts(cx).T.push(f);
   }
-  if (a.ap) o.push(`ap: ${im.rt('res-write', 'through')}(${lit(a.ap)}${writeTargets(cx, a)})`);
+  // (nested targets: nested.ts's, which runs res-write.ts's first)
+  if (a.ap) o.push(`ap: ${a.ap.nt?.length ? im.rt('nested', 'throughNested') : im.rt('res-write', 'through')}(${lit(a.ap)}${writeTargets(cx, a)})`);
   return `${im.rt('act', 'act')}({ ${o.join(', ')} })`;
 }
 
@@ -132,10 +133,12 @@ export function rowHandles(cx: Cx, t: number): boolean {
  */
 export function emitHandlers(cx: Cx, pg: () => string, code: (s: string) => string, ind: string): { top: string[]; listen: string[]; mount: string[] } {
   const a = cx.acts, body = [...a?.H ?? [], ...a?.T ?? []].map(code).join('\n'), im = cx.ri ?? cx.im;
-  // store functions other modules have: `signOut` (api.ts), `upsert` / `merge` / `remove` (items.ts)
+  // store functions other modules have: `signOut` (api.ts), `upsert` / `merge` / `remove` (items.ts, or nested.ts)
   const fx: string[] = [];
   if (/\$f\.signOut\b/.test(body)) fx.push(`signOut: ${im.rt('api', 'signOut')}`);
-  if (/\$f\.(upsert|merge|remove)\b/.test(body)) fx.push(`...${im.rt('items', 'items')}(${pg()})`);
+  // (nested items, nested.ts: `upsert(c.replies, x)`, a source under a row `comments>replies`; they replace items.ts's)
+  if (/\$f\.upsert\(\[|\$f\.(?:merge|remove)\(\[[^\]]*>/.test(body)) fx.push(`...${im.rt('nested', 'nested')}(${pg()})`);
+  else if (/\$f\.(upsert|merge|remove)\b/.test(body)) fx.push(`...${im.rt('items', 'items')}(${pg()})`);
   if (!a?.H.length && !fx.length) return { top: [], listen: [], mount: [] };
   const H = cx.name('H');
   // typing.ts: a text, number or range model on `$url` waits for a pause (the compiler's `typing` feature)

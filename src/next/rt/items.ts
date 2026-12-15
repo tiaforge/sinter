@@ -1,7 +1,8 @@
 // `upsert`, `merge` and `remove` in handler code (main's store functions, src/runtime/store.ts): a resource's items
 // changed by the page, copy-on-write (a new list; a kept row is the same object only where its item did not change),
 // marking `$r.<name>`. The generator passes them to handlers.ts (`handlers(pg, H, { upsert, merge, remove })`) on a
-// page whose handlers (or optimistic changes) call them. Nested items (`upsert(c.replies, x)`) are phase 2's.
+// page whose handlers (or optimistic changes) call them. Nested items (`merge(r, …)` for `r in c.replies`,
+// `upsert(c.replies, x)`): nested.ts, whose store functions replace these on a page that changes them.
 //
 // Every write is an `Op` (task 1.11): the item of a key becomes what a function makes of it (`null`: gone), and `put`
 // applies it. res-optimistic.ts hooks in through `O.w` (it records the ops of an optimistic change as a layer, and
@@ -34,7 +35,7 @@ export const clean = (x: any): any => {
 };
 
 /** The resource `n` of page `pg`, or a clear error. */
-const res = (pg: Pg, n: string): Res => {
+export const res = (pg: Pg, n: string): Res => {
   const r = pg.rs?.[n];
   if (!r) throw Error(`sinter: no resource ${n}`);
   return r;
@@ -82,8 +83,7 @@ export const remove = (r: Res, x: any): void => put([r, r.o.k ? keyOf(r, x) : nu
 /** The page's store functions for handler code, bound to page `pg` (handlers.ts adds them to `$f`). */
 export const items = (pg: Pg) => ({
   /** `upsert(name, item)`: the item replaces the one with its key, or is added at the end; a single resource is replaced */
-  upsert(n: string | string[], item: any) {
-    if (typeof n != 'string') throw Error('sinter: upsert() of a nested list is not in the next back end yet');
+  upsert(n: string, item: any) {
     upsert(res(pg, n), item);
   },
   /** `merge(item, fields)`: the fields go into the item, in the first of the resources `names` that holds it */

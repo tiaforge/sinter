@@ -26,6 +26,7 @@ import * as url from '../next/rt/url.js';
 import * as urlWrite from '../next/rt/url-write.js';
 import * as reqToken from '../next/rt/req-token.js';
 import * as reqDedupe from '../next/rt/req-dedupe.js';
+import * as nestedRt from '../next/rt/nested.js';
 import * as reqTokenIssue from '../next/rt/req-token-issue.js';
 import * as api from '../next/rt/api.js';
 import * as fail from '../next/rt/fail.js';
@@ -66,7 +67,7 @@ const RT = '@tiaforge-ui/sinter/next/';
 /** The modules generated code imports, by specifier (gen/imports.ts `RT_MODULES`). */
 const RT_MODULES: Record<string, object> = {
   core, dom, if: iff, list, scope, url, 'url-write': urlWrite, 'req-token': reqToken, 'req-token-issue': reqTokenIssue, api, fail, res, 'res-call': resCall, 'res-pager': resPager, 'res-page': resPage, 'res-cache': resCache, 'res-cache-write': resCacheWrite, 'res-embed': resEmbed, 'req-dedupe': reqDedupe, helpers: helpersRt,
-  events, split, model, exec, handlers, act, form, fields, items, typing, 'signed-in': signedIn, persist, 'res-write': resWrite, 'res-optimistic': resOptimistic,
+  events, split, model, exec, handlers, act, form, fields, items, typing, 'signed-in': signedIn, persist, 'res-write': resWrite, 'res-optimistic': resOptimistic, nested: nestedRt,
   components, lazy: lazyRt, computed,
 };
 /** Where the test's own helpers, namespaces and action functions are imported from (no path a page could have). */

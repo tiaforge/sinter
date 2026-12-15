@@ -40,7 +40,6 @@ const REFRESH = later('phase 2', '`refresh` on a resource');
 const RETURN = later('phase 2', 'resources loaded again on `pageshow` (bfcache) and `online` (req-refresh)');
 const OPTIONS = later('phase 2', '`data-sn-options`');
 const RETRY = later('phase 2', '`data-sn-retry`');
-const NESTED = later('phase 2', 'nested lists: a store function through a nested source (`upsert(c.replies, …)`, a merge along the path)');
 const LOCALES = later('phase 2', 'messages and locales (a `$locale` change)');
 const MESSAGES = later('phase 2', 'content namespaces (`m`: messages from the app\'s message files)');
 const QUERY_LINKS = later('phase 2', 'same-page query links');
@@ -372,8 +371,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   'test/behaviour/reactivity-fuzz.test.ts': { '*': STREAMS },
   'test/behaviour/recursion.test.ts': {
     'a tree renders at any depth from one definition in the head': HEAD,
-    'patch, remove and upsert along the path, at any depth': NESTED,
-    'write-through at any depth > the response patches the nested item it is about; a DELETE of its URL removes it': NESTED,
     '<sn-component use>: dev builds warn about a value outside the candidates, once per value; not with data-sn-else': DEV,
   },
   'test/behaviour/refocus.test.ts': {
