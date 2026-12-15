@@ -180,6 +180,16 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Performance
 
+- A lazy script that reads a chunk the pages share is still built for each page that loads it, but its file no longer
+  names the page, so the pages whose builds are the same share one file. Each page loads it under its own name (the
+  file and a `#` tag) and gets an instance of its own, as before; the script ends every name it reads and writes with
+  that tag, so a load one page asked for that arrives after a swap cannot reach the next page's instances. On Caley,
+  where the mail libraries (sinter-mail's engine and sinter, parse, mail-warm) had a copy for each of the mail and
+  mail view pages in each language, and the calendar import's ics one for each of four pages in each language, the
+  build went from 78 to 59 scripts and from 977,011 to 750,940 bytes gzip (856,427 to 653,539 brotli). Seven pages in
+  a session, starting with the calendar, load 297,781 bytes gzip of framework script in place of 325,141, because mail
+  view no longer downloads the copies mail has already loaded. Each such lazy file is 43 to 59 bytes gzip larger for
+  its tag. RealWorld has no such script ([spec](docs/spec.md)).
 - The weather and RealWorld examples turn on `compileHints`: Chromium compiles the shared runtime and each page's
   script as they stream in, not each function at its first call while the page renders. The main thread's script
   until the page is up went from 22.9 to 18.3 ms on RealWorld's article page (and, measured on the tree before, from

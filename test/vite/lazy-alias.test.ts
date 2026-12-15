@@ -46,8 +46,8 @@ const read = (f: string) => readFileSync(join(out, 'assets', f), 'utf8');
 
 /** a page's own classic script (`data-sn-page`) */
 const pageScript = (f: string) => read(/<script src="\/assets\/([^"]+)" data-sn-page>/.exec(readFileSync(join(out, f), 'utf8'))![1]!);
-/** the lazy scripts a script loads (`__snLd([file, global, deps])`) */
-const loads = (code: string) => [...code.matchAll(/__snLd\(\[["'`]([^"'`]+)["'`]/g)].map((m) => m[1]!);
+/** the lazy scripts a script loads (`__snLd([file, global, deps])`; the file without the page's tag, `#…`, of one built for the page) */
+const loads = (code: string) => [...code.matchAll(/__snLd\(\[["'`]([^"'`#]+)(?:#\w+)?["'`]/g)].map((m) => m[1]!);
 
 test('helper modules that reach the package through an alias or a .mts file load whole with it, as through a relative import', () => {
   const page = pageScript('index.html'), pkg = assets().find((f) => read(f).includes(MARK))!;

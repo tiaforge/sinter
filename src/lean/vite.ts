@@ -396,7 +396,8 @@ export default function lean(options = {}) {
           html = html.replace(/<link rel="modulepreload"[^>]*\shref="([^"]+)"[^>]*>\s*/g, (t, h) => {
             const v = lz.map.get('assets/' + path.basename(h));
             if (!v) return t;
-            const walk = (x) => { x[2].forEach(walk); if (!pre.includes(x[0])) pre.push(x[0]); };
+            // (a file, without the page's tag its load adds)
+            const walk = (x) => { x[2].forEach(walk); const u = x[0].replace(/#.*/, ''); if (!pre.includes(u)) pre.push(u); };
             walk(JSON.parse(v));
             return '';
           });
@@ -718,8 +719,11 @@ async function lazyScripts(bundle, dir, rolldown, crypto, shared, define, nav, r
     for (const f of cand) if (!perPage.has(f) && by.get(f).imports.some((i) => isCommon(i) || perPage.has(i))) { perPage.add(f); changed = true; }
   }
   const commonGlob = (f) => '__snc_' + path.basename(f, '.js').replace(/\W/g, '_');
-  const glob = (f, pg = '') => '__snl_' + (pg && path.basename(pg, '.js').replace(/\W/g, '_') + '_') + path.basename(f, '.js').replace(/\W/g, '_');
+  const glob = (f) => '__snl_' + path.basename(f, '.js').replace(/\W/g, '_');
   const pageGlob = (f) => '__snp_' + path.basename(f, '.js').replace(/\W/g, '_');
+  // a page's tag (its entry's place among the build's entries, base 36): what its loads of the lazy scripts built for it add
+  const entries = chunks.filter((c) => c.isEntry).map((c) => c.fileName).sort();
+  const tag = (pg) => entries.indexOf(path.relative(dir, pg).split(path.sep).join('/')).toString(36);
   const order = [], seen = new Set();
   const visit = (f) => { if (seen.has(f)) return; seen.add(f); for (const i of [...by.get(f).imports, ...by.get(f).dynamicImports]) if (cand.has(i)) visit(i); order.push(f); };
   for (const f of cand) visit(f);
@@ -728,7 +732,7 @@ async function lazyScripts(bundle, dir, rolldown, crypto, shared, define, nav, r
   // (and the chunk's name where the loader names its file: the classic script's, without `./`, which `lazy` takes for no
   // URL: a failed load names its own, `__snLd`'s, and a script that threw is not a stale page)
   const rewriter = (map) => (code) => code.replace(/import\((["'`])\.\/([\w.-]+\.js)\1\)/g, (m, q, f) => (map.has('assets/' + f) ? `__snLd(${map.get('assets/' + f)})` : m))
-    .replace(/(["'`])\.\/([\w.-]+\.js)\1/g, (m, q, f) => (map.has('assets/' + f) ? q + JSON.parse(map.get('assets/' + f))[0] + q : m));
+    .replace(/(["'`])\.\/([\w.-]+\.js)\1/g, (m, q, f) => (map.has('assets/' + f) ? q + JSON.parse(map.get('assets/' + f))[0].replace(/#.*/, '') + q : m));
   const lazyPlugin = (map) => ({ name: 'sn-lazy-scripts', transform(code) { const c = map.size && code.includes('import(') ? rewriter(map)(code) : code; if (c != code) return { code: c, map: null }; } });
   const plugin = lazyPlugin(out);
   /** builds lazy chunk `f` as a classic script; `pg`: for that page (its define, its builds of the others); the names it reads of each shared chunk */
@@ -740,7 +744,9 @@ async function lazyScripts(bundle, dir, rolldown, crypto, shared, define, nav, r
     const holds = pg ? closure(path.relative(dir, pg)) : null;
     const common = (r) => { const rel = path.relative(dir, r); return isCommon(rel) && (!holds || holds.has(rel)); };
     const ext = (id) => { const r = path.resolve(id); return (shared && r == shared) || (nav && r == nav.file) || (page && r == path.join(dir, page)) || deps.some((d) => r == path.join(dir, d)) || common(r); };
-    const g = (id) => { const r = path.resolve(id), rel = path.relative(dir, r); return shared && r == shared ? '__snrt' : nav && r == nav.file ? '__snnav' : page && r == path.join(dir, page) ? pageGlob(page) : common(r) ? commonGlob(rel) : glob(rel, perPage.has(rel) ? pg : ''); };
+    // (a page's build: what its page's script holds, and its lazy siblings built for the page, under the page's tag, `__snT`)
+    const own = (n) => `globalThis[${JSON.stringify(n + '#')}+__snT]`;
+    const g = (id) => { const r = path.resolve(id), rel = path.relative(dir, r); return shared && r == shared ? '__snrt' : nav && r == nav.file ? '__snnav' : page && r == path.join(dir, page) ? pageGlob(page) : common(r) ? (pg ? own(commonGlob(rel)) : commonGlob(rel)) : pg && perPage.has(rel) ? own(glob(rel)) : glob(rel); };
     const b = await rolldown({ input: path.join(dir, f), logLevel: 'silent', treeshake: KEEP_EFFECTS, transform: { define: def }, plugins: [lazyPlugin(map)], external: ext });
     // (its imports of the shared chunks, after the define: what the page's script puts on their globals)
     const reads = new Map();
@@ -753,12 +759,25 @@ async function lazyScripts(bundle, dir, rolldown, crypto, shared, define, nav, r
         if (isCommon(rel)) for (const sp of st.specifiers) (reads.get(rel) ?? reads.set(rel, new Set()).get(rel)).add(sp.imported.name ?? sp.imported.value);
       }
     }
-    const { output } = await b.generate({ format: 'iife', generatedCode: { symbols: false }, name: glob(f, pg), codeSplitting: false, minify: !process.env.LEAN_NOMIN, globals: g });
+    const { output } = await b.generate({ format: 'iife', generatedCode: { symbols: false }, name: glob(f), codeSplitting: false, minify: !process.env.LEAN_NOMIN, globals: g });
     await b.close();
-    const code = await squeeze(output[0].code);
-    const name = path.basename(f).replace(/-[\w-]{8}\.js$/, '') + (pg ? '-' + path.basename(pg, '.js').replace(/-[\w-]{8}$/, '') : '') + '-c-' + crypto.createHash('sha256').update(code).digest('base64url').slice(0, 8) + '.js';
+    let iife = output[0].code;
+    if (pg) {
+      // a page's build: its tag is its URL's fragment (the loader's name for it); it reads what its page's script holds,
+      // and its siblings, and puts its exports, under names that end in that tag, so that a load another page asked for
+      // that arrives late (a swap) leaves this page's instances as they are
+      // (rolldown's `var <global> = (function…`, minified or not; a chunk without exports has no global: it publishes nothing,
+      // and its load is undefined, as before)
+      const head = new RegExp('^\\s*var\\s+' + glob(f) + '\\s*=');
+      iife = `(function(__snT){${iife.replace(head, own(glob(f)) + '=')}\n})(document.currentScript.src.split('#')[1]);\n`;
+    }
+    const code = await squeeze(iife);
+    // (a page's build names no page, in its file or its global: the pages whose builds come out the same share one file.
+    // Each page loads it under a name of its own, the file and `#` the page's tag: the loader keeps one instance per name,
+    // so each page runs it once, over what its own script holds, and its lazy scripts that read it get that page's run)
+    const name = path.basename(f).replace(/-[\w-]{8}\.js$/, '') + '-c-' + crypto.createHash('sha256').update(code).digest('base64url').slice(0, 8) + '.js';
     fs.writeFileSync(path.join(dir, 'assets', name), code);
-    map.set(f, `[${JSON.stringify(name)},${JSON.stringify(glob(f, pg))},[${deps.map((d) => map.get(d)).join(',')}]]`);
+    map.set(f, `[${JSON.stringify(pg ? name + '#' + tag(pg) : name)},${JSON.stringify(pg ? glob(f) + '#' + tag(pg) : glob(f))},[${deps.map((d) => map.get(d)).join(',')}]]`);
     return reads;
   };
   for (const f of order) if (!perPage.has(f)) await build(f, out, define);
@@ -781,7 +800,7 @@ async function lazyScripts(bundle, dir, rolldown, crypto, shared, define, nav, r
     let k = 0;
     for (const [c, ns] of reads) if (has.has(c) && ns.size) {
       const as = [...ns].map((n) => [n, '__snc' + k++]);
-      lines.push(`import { ${as.map(([n, a]) => `${JSON.stringify(n)} as ${a}`).join(', ')} } from ${JSON.stringify('./' + path.basename(c))};`, `globalThis.${commonGlob(c)} = { ${as.map(([n, a]) => `${JSON.stringify(n)}: ${a}`).join(', ')} };`);
+      lines.push(`import { ${as.map(([n, a]) => `${JSON.stringify(n)} as ${a}`).join(', ')} } from ${JSON.stringify('./' + path.basename(c))};`, `globalThis[${JSON.stringify(commonGlob(c) + '#' + tag(entry))}] = { ${as.map(([n, a]) => `${JSON.stringify(n)}: ${a}`).join(', ')} };`);
     }
     const expose = lines.length && { name: 'sn-lazy-expose', transform(code, id) { if (path.resolve(id) == path.resolve(entry)) return { code: code + '\n' + lines.join('\n'), map: null }; } };
     return { plugins: [lazyPlugin(map), ...(expose ? [expose] : [])], map };

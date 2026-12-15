@@ -2335,6 +2335,65 @@ round); what holds them was not traced. A difference from `main` that remains: a
 classic script again, so what a page's modules add at module level (listeners on `navigation`, `window` and
 `document`) is added once a visit; `main` evaluates a page's module once. Not changed here.
 
+## 8zn. One file for a lazy script the pages build the same (2026-12-15)
+
+**What was done.** A lazy script that reads a chunk the pages share (or reads such a lazy script) is still built for
+each page that can load it (vite.ts `lazyScripts`, `build(f, map, def, pg)`): with that page's flags, over what that
+page's script holds of the chunk. The build no longer puts the page in its file name (`<chunk>-c-<hash>.js`, before
+`<chunk>-<page>-c-<hash>.js`) or in its code, so builds that come out the same have the same content hash and are one
+file. Builds that differ, because of other flags or a shared chunk the page does not hold, keep a file each, with no
+grouping step. Each page loads the file under a name of its own, `<file>#<tag>`, where the tag is the page's entry's
+place among the build's sorted entries, in base 36. The loader caches an instance per name (`__snLd.c[x[0]]`), so each
+page still runs the script once and keeps its own instance, as with its own file. The browser fetches the URL without
+the fragment (one download; another page's load is a memory or HTTP cache hit).
+
+The script reads its tag from its own URL (`document.currentScript.src`, a wrapper's parameter `__snT`) and ends every
+name it reads or writes with it:
+- its exports go on `globalThis['__snl_<chunk>#<tag>']`, the global the page's loader table names for it;
+- it reads its lazy siblings from their tagged globals, loaded first with the same tag;
+- it reads what the page's script holds of a shared chunk from `globalThis['__snc_<chunk>#<tag>']`, where the page's
+  script now puts it (before, an untagged `__snc_<chunk>` every page wrote).
+
+A load page A asked for that arrives after a swap to B therefore sets A's names, never B's, and the sibling B loads next
+sees B's instance. The members a page's script exposes stay its own, also if page scripts come to run once per
+document while the next page's script has run since. A chunk without exports (imported for its effect) has no global
+in rolldown's output: it is wrapped all the same, publishes nothing, and its load is undefined, as before. The match
+for rolldown's `var <global> =` allows its unminified spacing (`LEAN_NOMIN`).
+
+What a swap does is unchanged. A -> B runs B's instance over B's script's members. On A -> B -> A, A's first instance
+is reused, holding the members of A's first script run, not those of the script the swap ran again. That is so before
+and after this change (the loader keeps A's name; `leave` clears no entry). A variant that gives each run of a page
+its own instance (a run number in the loader, a store per run that `leave` drops, a script of an ended run inert) was
+built and measured, and left: running the mail libraries again on each visit cost 373 to 415 ms of main-thread script
+on a second visit to Caley's mail view (24 to 64 ms with this change), 1.1 to 1.9 s at 4x CPU (69 to 128 ms), and the
+loader 48 B gzip on every page of a site with lazy scripts.
+
+**Measured** (Caley's frontend built against 99d8b307 with the "what every page imports" change, before and after the
+first version of this change, untagged names; then against 344ed50f with this change; Chromium, English pages, gzip -9):
+
+| Caley | before | first version | this change (344ed50f) |
+| --- | ---: | ---: | ---: |
+| scripts in the build | 78 | 59 | 59 |
+| whole build, gzip / brotli | 977,011 / 856,427 | 749,338 / 652,384 | 750,940 / 653,539 |
+| lazy families with more than one file | 5 (24 files) | 0 | 0 |
+| session, calendar first, 7 pages, framework | 325,141 | 296,872 | 297,781 |
+
+Each lazy file built for a page is 43 to 59 B gzip larger than in the first version (the wrapper and the computed
+names); the loader is unchanged. The first-visit and session figures of the last column also hold the commits between
+the two trees (the swap leak fix, the stream hand-over), which were not separated. Safety, first version, both builds:
+16 page loads (en and de) with no console error, page error or failed request and the same page text; the swap session
+in rail order; mail -> mail view -> mail -> mail view with a message opened each time, mail view -> calendar -> mail,
+mail -> calendar -> mail and mail view -> calendar -> mail view, step by step the same page and reader text. This
+change: the same swap runs with no error, the reader text the same (the mail list's relative dates differ by one
+character from the earlier run). RealWorld: `diff -r` of its build before and after the first version finds no
+difference. `npm run size -- --check` passes.
+
+**Not covered.** The test of a late load (test/vite/lazy-one-file.test.ts) holds page A's request until page B has
+asked for the same file. Chromium serves B's script element from A's request while it is out, so both scripts run when
+it arrives, A's first, and the untagged global of the first version ends on B's instance too: the test passes on it and
+guards the names, not that ordering. The tag is an index into the build's entries: two builds into one output
+directory that keep each other's files are not a case the build supports, and nothing checks it.
+
 ## 8zo. Streams kept across a swap (2026-12-15)
 
 **What.** `main` (f4832e54, `src/sse-handover.ts`) keeps a stream open across a swap when the next page declares the
