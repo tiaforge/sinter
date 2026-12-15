@@ -57,7 +57,9 @@ Options:
 - `--quiet 0.4`: before each load wait (up to 2 min) until at most this share of the machine's CPU time is busy
 - `--app realworld|caley`, `--rebuild`, `--no-lock`, `--out DIR`, `-v` (every run on stderr), `--build-only`
 
-Exit status: 0 PASS, 1 FAIL, other: error.
+- `--report <gate-….json>`: evaluate a saved run again
+
+Exit status: 0 PASS, 1 FAIL, 3 UNSURE (worse medians, runs disagree), other: error.
 
 ## What is measured
 
@@ -115,13 +117,19 @@ summaries, raw runs with LCP elements, shifts, API request counts), and the last
 
 ```
 GATE: PASS — no build worse than main by more than 16/16/16 ms (FCP/LCP/shown), …
-GATE: FAIL (2) — …   preceded by one "- FAIL <cell> <page> <build>: …" line per finding
+GATE: FAIL (2) — …     preceded by one "- FAIL <cell> <page> <build>: …" line per finding
+GATE: UNSURE (1) — …   "- UNSURE …" lines: worse medians, but the paired runs disagree
 ```
 
-A build fails a cell when its median FCP, LCP or shown (nav: click → shown) is worse than main's by more than the
-threshold, when its worst CLS exceeds main's by more than `cls`, when content is not shown in more runs than main, or
-when it has page errors or duplicate API requests main does not have. With 5 runs the medians move by ~10-20 ms from
-run to run on the mock API: rerun a borderline FAIL, or use `full` / `--runs 9`.
+When a build's median FCP, LCP or shown (nav: click → shown) is worse than main's by more than the threshold, the
+paired runs decide (run i of the build was measured right next to run i of main): if the sign test's interval for the
+paired differences lies above 0 (with 5 or 7 runs: the build was later in every pair; with 9: in all but one) it is a
+**FAIL**, otherwise **UNSURE** (rerun with `--runs 9` or more). A build also FAILs when its worst CLS exceeds main's
+by more than `cls`, when content is not shown in more runs than main, or when it has page errors or duplicate API
+requests main does not have. Verdicts: `GATE: PASS` (exit 0), `GATE: FAIL` (1), `GATE: UNSURE` (3); `(NOISY)` is
+appended when loads had to start on a busy machine.
+
+`node bench/gate/gate.mjs --report <gate-….json> [--max …]` evaluates a saved run again (e.g. with other thresholds).
 
 ## Caley
 

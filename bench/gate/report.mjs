@@ -23,7 +23,7 @@ const uniq = (a) => [...new Set(a)];
 /** Summary of one page/build's runs. */
 export function summarize(runs, nav) {
   const ok = runs.filter((r) => !r.err), worst = ok.reduce((w, r) => (r.cls > (w?.cls ?? -1) ? r : w), null);
-  const s = { n: runs.length, failed: runs.length - ok.length, cls: worst?.cls ?? null, clsSources: worst?.shifts ?? [], errors: uniq(runs.flatMap((r) => r.errors ?? []).concat(runs.filter((r) => r.err).map((r) => r.err))) };
+  const s = { vals: Object.fromEntries(['fcp', 'lcp', 'shown'].map((k) => [k, runs.map((r) => r[k] ?? null)])), n: runs.length, failed: runs.length - ok.length, cls: worst?.cls ?? null, clsSources: worst?.shifts ?? [], errors: uniq(runs.flatMap((r) => r.errors ?? []).concat(runs.filter((r) => r.err).map((r) => r.err))) };
   if (nav) return { ...s, shown: median(ok.map((r) => r.shown)), lcp: median(ok.map((r) => r.lcp)), navStart: median(ok.map((r) => r.navStart)), swaps: ok.filter((r) => r.swap).length, noShown: missing(ok, 'shown') };
   return {
     ...s, fcp: median(ok.map((r) => r.fcp)), lcp: median(ok.map((r) => r.lcp)), shown: median(ok.map((r) => r.shown)), text98: median(ok.map((r) => r.text98)),
@@ -35,7 +35,7 @@ const mode = (a) => { const c = new Map(); for (const x of a) c.set(x, (c.get(x)
 
 /** Markdown for one cell ({ page: { build: summary } }), with the differences to main, and its verdict lines. */
 export function cellReport(cell, data, builds, max, { hasShown = true } = {}) {
-  const nav = cell.visit === 'nav', out = [], fails = [], notes = [];
+  const nav = cell.visit === 'nav', out = [], fails = [], unsure = [], notes = [];
   out.push(`### ${cell.id}: ${cell.title}`, '');
   if (nav) out.push('| transition | build | click → shown | click → LCP | click → next document | swaps | CLS worst | failed | page errors |', '|---|---|---:|---:|---:|---:|---:|---:|---|');
   else out.push('| page | build | FCP | LCP | shown | 98% text | CLS worst | JS before FCP, KB | JS, KB | dup API requests | page errors |', '|---|---|---:|---:|---:|---:|---:|---:|---:|---|---|');
@@ -54,7 +54,13 @@ export function cellReport(cell, data, builds, max, { hasShown = true } = {}) {
       const keys = nav ? [['shown', max.nav]] : [['fcp', max.fcp], ['lcp', max.lcp], ['shown', max.shown]];
       for (const [k, lim] of keys) {
         if (k === 'shown' && !hasShown) continue;
-        if (s[k] != null && m[k] != null && s[k] - m[k] > lim) fails.push(`${where}: ${k} ${Math.round(s[k])} vs main ${Math.round(m[k])} (+${Math.round(s[k] - m[k])} ms > ${lim})`);
+        if (s[k] != null && m[k] != null && s[k] - m[k] > lim) {
+          // worse by more than the threshold: a FAIL when the runs agree (the sign test's interval for the paired
+          // differences, run i of the build against run i of main, lies above 0), else UNSURE (noise; rerun)
+          const d = s.vals[k].map((x, i) => x == null || m.vals[k][i] == null ? null : x - m.vals[k][i]).filter((x) => x != null), ci = signCI(d);
+          const msg = `${where}: ${k} ${Math.round(s[k])} vs main ${Math.round(m[k])} (+${Math.round(s[k] - m[k])} ms > ${lim}; later in ${d.filter((x) => x > 0).length} of ${d.length} paired runs, paired differences ${Math.round(ci?.coverage * 100)}% CI [${ci?.lo}, ${ci?.hi}])`;
+          (ci && ci.lo > 0 ? fails : unsure).push(msg);
+        }
         if (s[k] == null && m[k] != null) fails.push(`${where}: no ${k}`);
       }
       if (s.noShown > (m.noShown ?? 0) && hasShown) fails.push(`${where}: content not shown in ${s.noShown} of ${s.n} runs`);
@@ -67,5 +73,23 @@ export function cellReport(cell, data, builds, max, { hasShown = true } = {}) {
     }
   }
   if (notes.length) out.push('', ...notes.map((n) => `- ${n}`));
-  return { md: out.join('\n'), fails };
+  return { md: out.join('\n'), fails, unsure };
+}
+
+/**
+ * The sign test's distribution-free interval for the median of `d`: order statistics [d(k), d(n-k+1)], k the largest
+ * with P(Bin(n, 1/2) <= k-1) <= (1-conf)/2; below n = 6 (at 95%) it is [min, max] with coverage 1 - 2^(1-n).
+ */
+export function signCI(d, conf = 0.95) {
+  const s = [...d].sort((x, y) => x - y), n = s.length;
+  if (!n) return null;
+  let cdf = 0, k = 0, tail = 0, c = 1;
+  for (let j = 0; j < n; j++) {
+    if (j > 0) c = (c * (n - j + 1)) / j;
+    cdf += c / 2 ** n;
+    if (cdf > (1 - conf) / 2) break;
+    k = j + 1; tail = cdf;
+  }
+  if (k === 0) { k = 1; tail = 1 / 2 ** n; }
+  return { lo: s[k - 1], hi: s[n - k], coverage: 1 - 2 * tail };
 }
