@@ -15,7 +15,10 @@ A build is one of:
 - a sinter source tree (a checkout or worktree; uncommitted and untracked, not ignored, files included): sinter is
   built in a copy (`npm run build`), then the app against it (Vite);
 - `git:<ref>`: that commit, from `git archive` (no checkout is touched);
-- `http://…`: an app already being served (e.g. a Caley backend).
+- `http://…`: an app already being served (e.g. a Caley backend);
+- a source or `git:<ref>` followed by `+NAME=value` settings: the environment of both builds (sinter's and the app's),
+  part of the cache key, e.g. `inline=.+SINTER_BACKEND=next` and `file=.+SINTER_BACKEND=next+SINTER_NEXT_RENDER=file`
+  (the next back end, its two first-render deliveries) in one run.
 
 A build named `main` is always there: `git:f4832e5` unless you name one `main` yourself (or `--main <build>`).
 Builds are cached by content in `$GATE_WORK/builds` (default `/tmp/sinter-gate`), shared by every worktree; node_modules
@@ -55,7 +58,7 @@ Options:
 - `--signin`: signed-in loads (a fresh user on the public API per load; public API only)
 - `--strip-csp`: drop Content-Security-Policy headers (inline-script experiments behind a backend that sends one)
 - `--quiet 0.4`: before each load wait (up to 2 min) until at most this share of the machine's CPU time is busy
-- `--app realworld|caley`, `--rebuild`, `--no-lock`, `--out DIR`, `-v` (every run on stderr), `--build-only`
+- `--app realworld|caley|weather`, `--rebuild`, `--no-lock`, `--out DIR`, `-v` (every run on stderr), `--build-only`
 
 - `--report <gate-….json>`: evaluate a saved run again
 
@@ -131,6 +134,14 @@ appended when loads had to start on a busy machine.
 
 `node bench/gate/gate.mjs --report <gate-….json> [--max …]` evaluates a saved run again (e.g. with other thresholds).
 
+## Weather
+
+`--app weather`: `examples/weather` (the page `/`, content shown = the current temperature). The app's files are always
+this checkout's, built against each build's sinter (main at f4832e5 has no weather example), so every build renders the
+same app; node_modules come from the main checkout's `examples/weather` (or `examples/realworld` when that has no Vite).
+In a headless browser the app answers the open-meteo requests from its own mock data, and the position is refused
+(London). Cells take no API suffix (`thr.cold.h1`).
+
 ## Caley
 
 Not run in CI. Needs a Caley checkout with `frontend/node_modules` installed and the backend built (`cargo build`):
@@ -144,8 +155,10 @@ CALEY_DIR=/path/to/caley node bench/gate/gate.mjs quick --app caley --cells thr.
 - serving: each build is served by its own backend process (`$CALEY_DIR/backend/target/debug/caley`, or
   `CALEY_BACKEND=`) in `DEMO_MODE` with `STATIC_DIR` = the build, on a free port; or pass `name=http://localhost:PORT`
   for a backend you started;
-- each context signs in first ("Enter the demo", unthrottled), then the HTTP cache is cleared: a cold load is a true
-  first visit (signing in otherwise warms the shared CSS, runtime and fonts over HTTP/1.1);
+- each context signs in first (`POST /auth/login`, what "Enter the demo" sends, unthrottled; not through the build's
+  own sign-in page, so a build whose sign-in page does not work yet is measured too), then the HTTP cache is cleared:
+  a cold load is a true first visit;
+- the build's cache key includes `CALEY_DIR`;
 - pages: mail, calendar, contacts, settings, tasks (quick: mail, contacts, calendar); no content selectors yet, so
   "shown" is n/a and FCP, LCP and 98% text are gated; API requests counted are same-origin `/api/`;
 - the backend sends a CSP: builds with inline scripts need their hashes in it, or `--strip-csp` for an experiment;

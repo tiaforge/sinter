@@ -14,7 +14,10 @@ import { REPO, WORK, mainCheckout, workDir, takeLock } from './util.mjs';
 
 const SKIP = /^(bench|docs|test|e2e|editors|\.github)\//;
 
-export async function resolveBuild(spec, app, { rebuild = false, log = console.error } = {}) {
+export async function resolveBuild(spec0, app, { rebuild = false, log = console.error } = {}) {
+  // `<spec>+NAME=value+…`: environment for both builds (e.g. `.+SINTER_BACKEND=next+SINTER_NEXT_RENDER=file`), in the key
+  const [spec, ...envs] = spec0.split(/\+(?=[A-Z][A-Z0-9_]*=)/), env = Object.fromEntries(envs.map((e) => e.split(/=(.*)/s).slice(0, 2)));
+  if (envs.length && (spec.startsWith('git:') ? false : fs.existsSync(path.join(spec, 'index.html')))) throw new Error(`${spec0}: environment settings need a source to build`);
   if (!spec.startsWith('git:') && fs.existsSync(path.join(spec, 'index.html')) || app.isBuilt?.(spec)) return path.resolve(spec);
   let key, fill;
   if (spec.startsWith('git:')) {
@@ -30,6 +33,8 @@ export async function resolveBuild(spec, app, { rebuild = false, log = console.e
     key = 'tree-' + h.digest('hex').slice(0, 12);
     fill = (dir) => { for (const f of files) { const p = path.join(root, f), d = path.join(dir, f); const st = fs.existsSync(p) && fs.lstatSync(p); if (!st || !(st.isFile() || st.isSymbolicLink())) continue; fs.mkdirSync(path.dirname(d), { recursive: true }); if (st.isSymbolicLink()) fs.symlinkSync(fs.readlinkSync(p), d); else fs.copyFileSync(p, d); } };
   }
+  const extra = [...envs, ...(app.key ? [app.key()] : [])];
+  if (extra.length) key += '-' + crypto.createHash('sha256').update(extra.join('+')).digest('hex').slice(0, 8);
   const out = path.join(workDir('builds'), `${app.name}-${key}`);
   if (fs.existsSync(path.join(out, '.done')) && !rebuild) { log(`build ${spec}: cached ${out}`); return out; }
 
@@ -42,20 +47,21 @@ export async function resolveBuild(spec, app, { rebuild = false, log = console.e
   try {
     fill(src);
     linkModules(src);
-    log(`build ${spec}: sinter in ${src}`);
+    log(`build ${spec0}: sinter in ${src}`);
+    const run = (cmd, cwd) => runIn(cmd, cwd, env);
     run('npm run build --silent', src);
     const tmp = out + '.tmp-' + process.pid;
     fs.rmSync(tmp, { recursive: true, force: true });
     await app.build({ sinter: src, out: tmp, run, linkAppModules });
-    fs.writeFileSync(path.join(tmp, '.done'), spec + '\n');
+    fs.writeFileSync(path.join(tmp, '.done'), spec0 + '\n');
     fs.rmSync(out, { recursive: true, force: true }); fs.renameSync(tmp, out);
-    log(`build ${spec}: ${out} (${Math.round((Date.now() - t0) / 1000)} s)`);
+    log(`build ${spec0}: ${out} (${Math.round((Date.now() - t0) / 1000)} s)`);
     return out;
   } finally { fs.rmSync(src, { recursive: true, force: true }); release(); }
 }
 
-function run(cmd, cwd) {
-  try { execSync(`nice -n 10 ${cmd}`, { cwd, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CF_PAGES_COMMIT_SHA: '', GITHUB_SHA: '' } }); }
+function runIn(cmd, cwd, env) {
+  try { execSync(`nice -n 10 ${cmd}`, { cwd, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...env, CF_PAGES_COMMIT_SHA: '', GITHUB_SHA: '' } }); }
   catch (e) { throw new Error(`${cmd} failed in ${cwd}:\n${e.stdout}\n${e.stderr}`); }
 }
 

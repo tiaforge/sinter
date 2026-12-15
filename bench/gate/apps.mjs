@@ -4,8 +4,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import net from 'node:net';
+import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { mainCheckout, workDir, sleep } from './util.mjs';
+import { mainCheckout, workDir, sleep, REPO } from './util.mjs';
 import { staticServer } from './serve.mjs';
 
 const vite = (dir, out, run) => run(`node node_modules/vite/bin/vite.js build --logLevel warn --outDir ${JSON.stringify(out)} --emptyOutDir`, dir);
@@ -40,6 +41,37 @@ export const realworld = {
   serve: (dir) => staticServer(dir),
 };
 
+// The weather example (examples/weather; not in main's tree at f4832e5): the app's files are always this checkout's,
+// built against each build's sinter, so main and a new back end render the same app. In a headless browser the app
+// answers the open-meteo requests from its own mock data (src/sinter.config.js); the visitor's position is refused
+// (no geolocation permission), so the page shows London.
+// its own install when it has Vite, else RealWorld's (the same Vite; the app needs nothing else)
+const weatherModules = () => [path.join(mainCheckout(), 'examples/weather/node_modules'), path.join(mainCheckout(), 'examples/realworld/node_modules')]
+  .find((d) => fs.existsSync(path.join(d, 'vite/package.json')));
+export const weather = {
+  name: 'weather',
+  pages: { home: { path: '/', shown: '[data-testid="current-temperature"]' } },
+  quick: ['home'],
+  full: ['home'],
+  transitions: {},
+  api: /open-meteo|\/mocks\//,
+  async build({ sinter, out, run, linkAppModules }) {
+    const from = path.join(REPO, 'examples/weather'), dir = path.join(sinter, 'weather-app');
+    fs.cpSync(from, dir, { recursive: true, filter: (s) => !/\/(node_modules|\.sinter|dist)$/.test(s) });
+    linkAppModules(dir, weatherModules(), { '@tiaforge-ui/sinter': sinter });
+    vite(dir, out, run);
+  },
+  serve: (dir) => staticServer(dir),
+  // the app's files are part of the build
+  key: () => {
+    const root = path.join(REPO, 'examples/weather'), h = crypto.createHash('sha256');
+    for (const f of fs.readdirSync(root, { recursive: true }).filter((f) => !/(^|\/)(node_modules|dist|\.sinter)(\/|$)/.test(f)).sort()) {
+      const p = path.join(root, f); if (fs.statSync(p).isFile()) h.update(f + '\0').update(fs.readFileSync(p));
+    }
+    return h.digest('hex').slice(0, 12);
+  },
+};
+
 // Caley (not in this repository): CALEY_DIR is a Caley checkout with frontend/node_modules installed and the backend
 // built (cargo build; or CALEY_BACKEND names the binary). The backend serves a build in DEMO_MODE (README.md).
 const caleyDir = () => { const d = process.env.CALEY_DIR; if (!d) throw new Error('--app caley needs CALEY_DIR (README.md: Caley)'); return d; };
@@ -72,14 +104,16 @@ export const caley = {
     }
     p.kill(); throw new Error(`Caley backend ${bin} did not answer on ${base}`);
   },
-  // the demo sign-in ("Enter the demo"), unthrottled; then the HTTP cache is cleared so a cold load is a first visit
+  // the demo sign-in (DEMO_MODE's `POST /auth/login`, what "Enter the demo" sends), unthrottled, without the build's
+  // sign-in page (a build whose sign-in page does not work yet is measured all the same); then the HTTP cache is
+  // cleared so a cold load is a first visit
   async prepare(ctx, page, base, cdp) {
-    await page.goto(base + '/en/');
-    await page.getByRole('button', { name: 'Enter the demo' }).click();
-    await page.waitForURL(/calendar/);
-    await page.goto('about:blank');
+    const r = await page.request.post(base + '/auth/login', { form: {} });
+    if (!r.ok()) throw new Error(`Caley demo sign-in: POST /auth/login answered ${r.status()}`);
     await cdp.send('Network.clearBrowserCache');
   },
+  // the build's key: the Caley checkout is part of it
+  key: () => fs.realpathSync(caleyDir()),
 };
 
-export const APPS = { realworld, caley };
+export const APPS = { realworld, caley, weather };
