@@ -201,7 +201,13 @@ export function mountNext(doc: Document, o: NextMount): NextApp {
   // component scripts, lazy packages' loaders, lazy helper modules' loaders: by the specifiers the generator imports them from
   const given = o.locals ?? {};
   const put = (spec: string, name: string, v: unknown) => { modules[spec] = { ...modules[spec], [name]: v }; };
-  for (const x of parts.scripts) if (x.local in given) put(x.module, x.export, given[x.local]);
+  // a component script's constructor that throws while the page mounts: the runtime goes on (D10), render() rejects
+  // with it, as main's does for a page that failed to mount (a binding's throw stays a runtime warning, as on main)
+  let mounting: unknown[] | null = [];
+  const made = (v: unknown) => typeof v != 'function' ? v : new Proxy(v, {
+    construct(t, a, n) { try { return Reflect.construct(t, a, n); } catch (e) { mounting?.push(e); throw e; } },
+  });
+  for (const x of parts.scripts) if (x.local in given) put(x.module, x.export, made(given[x.local]));
   for (const x of parts.lazy) put(`${LAZY_LOADER}${x.spec}.js`, 'load', given[x.local] ?? (() => Promise.resolve()));
   for (const x of parts.lazyHelpers) if (x.local in given) put(x.module, LOAD, given[x.local]);
   for (const ns of Object.keys(genActions.namespaces)) modules[ACTION_NS + ns] = Object.fromEntries(Object.entries(actions[ns] as object).map(([k, v]) => [k, counted(v)]));
@@ -236,6 +242,9 @@ export function mountNext(doc: Document, o: NextMount): NextApp {
     } else if (o.split != 'late') split.arrive(pg, rest, true);
   }
   if (o.wire != 'late') wireRows(pg);
+  const failed = mounting;
+  mounting = null;
+  if (failed.length) { core.destroy(pg); throw failed[0]; }
 
   const afterFlush: NextApp['afterFlush'] = [];
   // the page's resources, as app code got them while it was mounted (a test reads them after `destroy()` too)
