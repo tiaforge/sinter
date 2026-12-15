@@ -152,8 +152,8 @@ describe.skipIf(!chromium)('a fixture app on the next back end', () => {
 });
 
 describe('runtime modules with top-level hooks (package.json sideEffects)', () => {
-  test('the list: handover, the token, its issuing response, the cache, the failure report, the API\'s writes', () => {
-    expect([...rtSideEffects()].sort()).toEqual(['api-writes', 'fail', 'handover', 'req-token', 'req-token-issue', 'res-cache']);
+  test('the list: handover, the token, its issuing response, one request per URL, the cache, the failure report, the API\'s writes', () => {
+    expect([...rtSideEffects()].sort()).toEqual(['api-writes', 'fail', 'handover', 'req-dedupe', 'req-token', 'req-token-issue', 'res-cache']);
     const pkg = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8'));
     for (const f of pkg.sideEffects) expect(existsSync(join(repo, f.replace(/^\.\/dist\//, 'src/').replace(/\.js$/, '.ts'))), f).toBe(true);
     expect(pkg.exports['./next/*']).toBe('./dist/next/rt/*.js');

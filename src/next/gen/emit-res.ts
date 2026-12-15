@@ -139,9 +139,10 @@ export function emitResources(cx: Cx, pg: () => string, apis: ApisDef | null | u
   }
   // (a side-effect import: req-token.ts hooks into req.ts as it loads)
   if (token) cx.im.side(RT + 'req-token');
-  // resources whose URLs can be the same share one request (req-dedupe.ts): two with one literal path (main shares any)
-  const paths = res.flatMap((r) => (r.call || r.u == null || r.data != null ? [] : [urlStart(cx.fns[r.u]!)?.split(/[?#]/)[0] ?? '']));
-  if (paths.some((p, i) => p && paths.indexOf(p) != i)) cx.im.side(RT + 'req-dedupe');
+  // resources whose URLs can be the same share one request (req-dedupe.ts): two whose URL code is the same but for the
+  // query (main shares any two)
+  const paths = res.flatMap((r) => (r.call || r.u == null || r.data != null ? [] : [cx.fns[r.u]!.replace(/ \+ \$hq\(.*$|\?[^"]*"/, '')]));
+  if (paths.some((p, i) => paths.indexOf(p) != i)) cx.im.side(RT + 'req-dedupe');
   const out = (byScope.get(-1)?.lines ?? []).map((l) => ind + l);
   // each state scope's resources inside its state calls; a scope whose state objects are made from a resource (an init
   // reads `$r.<name>` / `$meta.<name>`) after the scopes that make it, where they can be ordered so (else in page order)

@@ -158,6 +158,8 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     // (`$url`'s writes: the rest module's, unless code the first render runs writes it: a resource's `then`)
     ...(urls && (!opts.split || urlThen) ? [`${im.rt('url-write', 'writes')}(${P()});`] : []),
     ...(lang && formats ? [`${im.rt('helpers', '$lang')}(${JSON.stringify(lang)});`] : []),
+    // folded values the page embeds (`$.$d(id)`, a state init's value the build computed: res-embed.ts `fold`)
+    ...(parts.fns.some((f) => f.includes('$.$d(')) ? [`${im.rt('res-embed', 'fold')}(${P()});`] : []),
     // lets that wait for a lazy helper module, the server's results (emit-lazy.ts)
     ...lazySetup(cx, P),
   ].map((l) => '  ' + l);

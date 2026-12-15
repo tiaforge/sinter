@@ -43,7 +43,6 @@ const RETRY = later('phase 2', '`data-sn-retry`');
 const NESTED = later('phase 2', 'nested lists: a store function through a nested source (`upsert(c.replies, …)`, a merge along the path)');
 const LOCALES = later('phase 2', 'messages and locales (a `$locale` change)');
 const MESSAGES = later('phase 2', 'content namespaces (`m`: messages from the app\'s message files)');
-const FOLD = later('phase 2', 'a folded value embedded in the page (`$.$d`), with embed');
 const QUERY_LINKS = later('phase 2', 'same-page query links');
 const DEV = later('phase 2', 'the dev module\'s warnings (dev.ts)');
 const STREAMS = later('phase 3', 'server-event streams (`<sn-sync>`)');
@@ -254,7 +253,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   'test/behaviour/fold.test.ts': {
     'a folded value the browser still reads is written once, as embedded data > a value the early file reads stays in the head; one only the page module reads is at the end of the body': FIRST_PAINT,
     'a folded value the browser still reads is written once, as embedded data > the early script reads the value: its state is made with every field, a stored model shows it and a branch over another field is as its initial value says': FIRST_PAINT,
-    'a folded value the browser still reads is written once, as embedded data > at run time and in the first paint: the value, a copy per state': FOLD,
   },
   'test/behaviour/forms.test.ts': {
     'data-sn-options on a text field: arrows mark an option, Enter and Tab pick it, Escape dismisses': OPTIONS,

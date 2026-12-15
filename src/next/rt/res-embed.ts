@@ -8,6 +8,7 @@
 // one outside `<head>` (not found: an injected element cannot pose as the server's), `when` false, and the signed-out
 // answer of an operation whose token is optional while a token is stored (`si`, req-token.ts: the page requests it
 // with the token). Last in the resource's extensions: the others hook in before it stores.
+import type { Page } from './core.js';
 import type { ResExt } from './res.js';
 
 /** The extension: `id` the placeholder's `data-sn`; `si` (an optional token's signed-out answer): whether a URL's token is stored. */
@@ -19,4 +20,14 @@ export const embed = (id: number, si?: (u: string) => boolean): ResExt => (r, pg
   try { b = JSON.parse(t); } catch { return console.warn(`sinter: embedded data for \`${r.name}\` is not valid JSON; ignored`); }
   r.u = u;
   r.b(b);
+};
+
+/**
+ * Folded values (main's `$.$d`): a state init's value the build computed and the page embeds as JSON
+ * (`<script type="application/json" data-sn="<id>">`, in the head or at the end of the body, before the page's
+ * script); `$.$d(id)` parses it, a copy per read (each state its own), undefined when it is not there.
+ */
+export const fold = (pg: Page) => {
+  const n = pg.n as Node;
+  pg.$.$d = (id: number) => { try { return JSON.parse((n.ownerDocument ?? (n as Document)).querySelector(`[data-sn="${id}"]`)!.textContent!); } catch { /* none */ } };
 };

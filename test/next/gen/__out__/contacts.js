@@ -2,6 +2,7 @@ import { page } from "@tiaforge-ui/sinter/next/core";
 import { setText, setShow, setAttr, at, tpl, root, show } from "@tiaforge-ui/sinter/next/dom";
 import { list } from "@tiaforge-ui/sinter/next/list";
 import { state } from "@tiaforge-ui/sinter/next/scope";
+import "@tiaforge-ui/sinter/next/req-dedupe";
 import "@tiaforge-ui/sinter/next/fail";
 import { resource } from "@tiaforge-ui/sinter/next/res";
 import { on, listen } from "@tiaforge-ui/sinter/next/events";
