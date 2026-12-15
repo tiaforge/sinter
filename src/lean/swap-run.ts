@@ -4,7 +4,7 @@
 // what both pages keep paired, the head planned (sinter's), then the commit in one step. Left out, as the lean
 // pages have none of it: early rows to hand over, streams to hand over, messages to inline, page modules to import.
 // Anything unexpected is a load instead.
-import { AF, pageNow, unmount } from './rt.js';
+import { AF, GONE, pageNow, unmount } from './rt.js';
 import { vtTypes } from '../vt-types.js';
 import { KEPT, back, entry, track } from '../swap.js';
 import { KEY, PENDING_MAX, ident } from '../transition.js';
@@ -50,9 +50,9 @@ export function leave(kept) {
 export async function prepare(s, i, signal) {
   const url = new URL(i.to);
   if (signal?.aborted) return null;
-  s.busy?.abort();
+  s.busy?.abort(GONE);
   const c = (s.busy = new AbortController()), no = () => (c.signal.aborted ? null : false);
-  signal?.addEventListener('abort', () => c.abort());
+  signal?.addEventListener('abort', () => c.abort(GONE));
   let res, html;
   try {
     res = await fetch(url, { headers: { accept: 'text/html' }, signal: c.signal, credentials: 'same-origin' });

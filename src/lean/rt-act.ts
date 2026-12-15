@@ -6,6 +6,7 @@ import { config, SinterError, tok, toError, isAbort } from './net.js';
 import {
   ACT, TWINS, args, STATE, X, loaders, as, busy, cause, defsAll, gen, hand, hideSignal, callError, hs, http, isObj, changedFields,
   assignAt, keyOf, markAt, marks, onEnd, pick, prevent, remove, resolve, rewrite, sub, unhandled, upsert,
+  GONE,
 } from './rt.js';
 
 /** an action bound on an element once this module is here */
@@ -123,7 +124,7 @@ function make(el, S, a, g0) {
     if (bad) { drop(); return unhandled(toError(bad), el); }
     const run = () => void send($, url, body, drop, u);
     if (!st.n) run();
-    else if (!globalThis.__snNo_alatest && a.concurrency == 'latest') { st.w?.drop(); st.w = { run, drop }; st.r?.abort(); }
+    else if (!globalThis.__snNo_alatest && a.concurrency == 'latest') { st.w?.drop(); st.w = { run, drop }; st.r?.abort(GONE); }
     else st.q.push(run);
   };
   const send = async ($, url, body, drop, u) => {

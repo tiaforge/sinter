@@ -58,6 +58,13 @@ function flush() {
 }
 /** what runs after each flush (swap-run.js's wait for a morph's element) */
 export const AF = [];
+/**
+ * the reason every abort of the runtime's gives (§8zm): made once, here. An `abort()` without one makes a new
+ * DOMException, whose stack keeps the functions running at that moment, and their scopes, as long as the signal
+ * lives: aborts during a swap kept the swap's code, the previous swap's controllers through it, and with each the page
+ * it replaced, one more page a swap
+ */
+export const GONE = new DOMException('aborted', 'AbortError');
 /** the runtime's own checks after each flush (`data-sn-signed-in`) */
 const AFTER = [];
 
@@ -1164,7 +1171,7 @@ const shared = (id, signal, lo, quiet?) => {
     sharing.set(k, (e = { n: 0, ac, p: layer.send(i < 0 ? id : id.slice(0, i), { ...(i >= 0 && { method: 'POST', body: JSON.parse(id.slice(i + 1)) }), ...(lo && { priority: 'low' }), ...(!globalThis.__snNo_retry && quiet && { retry: false }), signal: ac.signal }).finally(() => sharing.get(k) == e && sharing.delete(k)) }));
   }
   e.n++;
-  signal.addEventListener('abort', () => { if (!--e.n) { e.ac.abort(); sharing.get(k) == e && sharing.delete(k); } });
+  signal.addEventListener('abort', () => { if (!--e.n) { e.ac.abort(GONE); sharing.get(k) == e && sharing.delete(k); } });
   return e.p;
 };
 
@@ -1256,7 +1263,7 @@ function resource($, o, versions, pager, fan) {
   let lag = null, off = false;
   if (!globalThis.__snNo_typing) onEnd(() => sys.clearTimeout(lag));
   // the page gone (a swap): its load on the way is not stored, and it loads nothing more
-  onEnd(() => { off = true; c?.abort(); });
+  onEnd(() => { off = true; c?.abort(GONE); });
   const ver = globalThis.__snNo_ver || call || body || !versions ? null : versions(() => JSON.stringify(($.$r[name])));
   let last, c, emb = data != null ? embedded(data, name) : undefined;
   // the pager (rt-pager.js): the page shown, and where `page()` goes
@@ -1302,7 +1309,7 @@ function resource($, o, versions, pager, fan) {
   /** loads `id` (a URL, a call's arguments as JSON); `m`: the pager's move, its current one by default */
   const load = (id, args, m, quiet) => {
     if (off) return;
-    c?.abort();
+    c?.abort(GONE);
     // signed out (no token stored, and the request needs one, ./share-token.ts `signedOut`): the request layer would refuse it
     // (a 401, below); read as signed out at once, empty and loaded, as the first frame draws it (ff.ts)
     if (!globalThis.__snNo_tokens && !call && !body && tok.out?.(id)) {
@@ -1397,7 +1404,7 @@ function resource($, o, versions, pager, fan) {
     last = id;
     // `when` falsy: emptied, and not loaded, as before the first load (a list's empty state waits for one)
     if (id == null) {
-      c?.abort();
+      c?.abort(GONE);
       if (meta.loadedAt || meta.error) { $.$r[name] = list ? [] : null; meta.loadedAt = meta.error = null; }
       if (lc) lc.cleared(o);
       meta.loading = false;
@@ -1642,7 +1649,7 @@ export const ACT = new WeakMap();
 /** what a called function's `ctx.signal` is: aborted when the page is hidden (pagehide), as sinter's */
 let HIDE = null;
 export const hideSignal = () => {
-  if (!HIDE) { const c = (HIDE = new AbortController()), off = sys.listen('pagehide', () => { off(); if (HIDE == c) HIDE = null; c.abort(); }); }
+  if (!HIDE) { const c = (HIDE = new AbortController()), off = sys.listen('pagehide', () => { off(); if (HIDE == c) HIDE = null; c.abort(GONE); }); }
   return HIDE.signal;
 };
 

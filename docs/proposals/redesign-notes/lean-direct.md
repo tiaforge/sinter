@@ -2239,3 +2239,41 @@ Caley (seven pages; a copy of its frontend built with the rule at 700e9c70, its 
 (English and German) and a swap session through its pages with no console error, page error or failed request, and the
 same text as without the rule; every script 1,050,031 -> 976,569 B (`main` 624,360: the rest is mostly the lazy
 libraries, which a build makes once per page); each first visit 340 to 437 B smaller. Not measured here: HTTP/2.
+
+## 8zm. Swaps kept the pages they replaced (2026-12-15)
+
+Found by the comparison with `main` on Caley: twelve swaps (calendar, mail, tasks, contacts, three times) left 34,382
+DOM nodes and 16.8 MB, `main` 6,785 and 9.8 MB. RealWorld showed nothing: its pages are about 150 elements (1,093
+nodes against 1,000 after four swaps). No test saw it: the suite swaps once or twice and never looks at what stays.
+
+Two chains, from heap snapshots after eight swaps and a forced collection (1,957 of 2,117 detached roots on each):
+1. The navigation's `abort` listener. Each swap adds one to the NavigateEvent's signal (rt-swap.ts `run`; src/swap.ts
+   on pages with guards, which is Caley's) and never removed it. Chromium keeps a signal that can still abort, and its
+   listeners; the listener's scope holds the ready promise `p`, whose result is prepare()'s commit closure
+   (swap-run.ts), whose scope holds the parsed page with its templates and the page it replaced. One page a swap.
+2. Abort reasons. With the listener gone the same pages stayed, through another path: `abort()` without a reason
+   makes a new DOMException, whose stack data keeps the functions that were running and their scopes for as long as
+   the signal lives. The aborts of a swap (unmount's resource controllers, `s.busy`, the run's controller) so linked
+   each swap's closures to the previous swap's controllers, back to the first. Cutting chain 1 alone changed nothing
+   on Caley (34,382 nodes again).
+
+The fix: the listener is a named function, removed once the handler's commit is done, and `p` is dropped; and every
+abort of the runtime's passes one reason made once, `GONE` (rt.ts; src/swap.ts has its own): rt.ts (the page's end,
+the shared request, a resource's reload and its `when`, pagehide), rt-each.ts, rt-act.ts (`latest`), rt-versions.ts,
+swap-run.ts, rt-swap.ts. `isAbort` reads the name, so nothing else changes; an abort's stack now names the module's
+start, not the place that aborted.
+
+Caley, DOM nodes / MB after a forced collection (one run a build):
+
+| build | start | 4 swaps | 8 | 12 |
+| --- | ---: | ---: | ---: | ---: |
+| `main` | 2,592 / 2.95 | 4,452 / 9.21 | 4,917 / 9.49 | 6,785 / 9.77 |
+| before | 2,537 / 2.68 | 13,396 / 10.34 | 23,889 / 13.65 | 34,382 / 16.79 |
+| listener only | 2,537 / 2.68 | 13,396 / 10.43 | 23,889 / 13.75 | 34,382 / 16.92 |
+| both | 2,537 / 2.68 | 3,253 / 9.17 | 3,255 / 10.42 | 3,257 / 11.57 |
+
+Open: the heap of the fixed build still grows about 1.2 MB a round of four swaps with no DOM left behind (`main`:
+about 0.3), not traced yet. The page the browser loaded first stays alive after the swaps (one page, not one a swap;
+test/vite/swap-release.test.ts allows it). Why `main`, which has the same listener, does not hold the page through it
+was not traced in its code. An app's own `abort()` calls are the app's. Bytes: 17 B on a two-page fixture's navigation
+script and 30 B on Caley's for the listener.

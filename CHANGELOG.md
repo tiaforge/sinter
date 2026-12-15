@@ -125,6 +125,11 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Fixed
 
+- Swaps no longer keep the pages they replaced. Every swap kept the old page alive: through the navigation's
+  `abort` listener, which stayed registered after the swap, and through the stacks of the runtime's own aborts. On
+  Caley, twelve swaps between four pages grew to 34,382 DOM nodes and 16.8 MB (sinter's previous back end: 6,785 and
+  9.8 MB); with the fix they reach 3,257 DOM nodes (flat from the second round on) and 11.6 MB
+  ([swaps](docs/navigation.md#swaps)).
 - The first frame (`head: 'async'`) now draws exactly what the page's first render draws: a list ordered by strings
   is sorted by the runtime's locale rule (the app's `configure({ locale })`, else the page's language, else the
   browser's; with an app's own locale source it is left to the page's script) instead of the page's language, and a

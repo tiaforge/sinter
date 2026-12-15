@@ -316,6 +316,8 @@ link's `#hash` is scrolled to, and the new title is announced to screen readers.
   An action's request still completes, because writes outlive the page as they do on a load. But its
   `then`, `catch`, write-through and sign-in redirect do not run, so a `then` that navigates can't move the
   visitor off the page they are on now. A write that fails is still reported to `onError`.
+- Once a swap is done, nothing of sinter's holds the old page: its elements are collected like those of a
+  page left by a load, however many swaps a visit makes.
 
 **What stays a page load:** a page that answers with an error or something other than HTML, a page with
 another CSP `<meta>`, `<base>` or language, a form's navigation, a link with `rel="external"`,

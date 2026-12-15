@@ -4,7 +4,7 @@
 // and decides as swap.ts's stub does: a link or a call to another page of the build's list swaps; anything else is
 // the browser's. What a swap does past this (fetch, plan, commit) is swap-run.js, loaded on the first one.
 // Pages with guards install sinter's stub instead (rt-app.js).
-import { onEnd } from './rt.js';
+import { onEnd, GONE } from './rt.js';
 import { state, pageAt, track, KEPT } from '../swap.js';
 import { INFO } from '../links.js';
 
@@ -51,11 +51,14 @@ export function swaps(list) {
     s.held = undefined;
     // aborted by a history write, not by another navigation: the swap goes on; before the URL committed, the
     // navigation again (which takes on what this one fetched), after it a reload
-    e.signal.addEventListener('abort', () => setTimeout(() => {
-      if (s.run !== me || !last?.destination.sameDocument || last.navigationType == 'traverse') return c.abort();
+    // (§8zm: removed once the swap is done: a signal that can still abort keeps its listeners, and through this one's
+    // scope the swap's commit with the page it replaced, alive as long as the browser keeps the event, one per swap)
+    const aborted = () => setTimeout(() => {
+      if (s.run !== me || !last?.destination.sameDocument || last.navigationType == 'traverse') return c.abort(GONE);
       if (location.pathname != s.shown) location.reload();
       else { s.held = p && { to: i.to, c, p }; go(i.to, i); }
-    }));
+    });
+    e.signal.addEventListener('abort', aborted);
     // a load instead, once
     const fail = () => {
       s.skip = u.href;
@@ -73,6 +76,8 @@ export function swaps(list) {
         const commit = await ready();
         if (commit === false && !e.signal.aborted) fail();
         if (commit) await commit();
+        e.signal.removeEventListener('abort', aborted);
+        p = undefined;
       },
     });
   };

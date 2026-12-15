@@ -83,6 +83,9 @@ export function state(list: SwapPage[]): SwapState {
   return s;
 }
 
+/** this module's abort reason, made once (§8zm: `abort()` without one keeps the stack's functions alive with the signal) */
+const GONE = new DOMException('aborted', 'AbortError');
+
 export function swap(list: SwapPage[]): Feature {
   return {
     name: 'swap',
@@ -123,16 +126,19 @@ export function swap(list: SwapPage[]): Feature {
             // aborted by a history write (a `$url` write, a script's `replaceState`), not by another navigation: the
             // swap goes on, as a page load would; before the URL committed, the navigation again, which takes on what
             // this one fetched (it is not fetched again at each write), after (Back) a load
-            e.signal.addEventListener('abort', () => setTimeout(() => {
+            // (§8zm: removed once the swap is done: a signal that can still abort keeps its listeners alive, and through
+            // this one's scope the swap's commit with the page it replaced, one per swap)
+            const aborted = () => setTimeout(() => {
               const l = asked.last as NavigateLike & { navigationType?: string; destination: { sameDocument?: boolean } } | undefined;
-              if (s.run !== me || !l?.destination.sameDocument || l.navigationType == 'traverse') return c.abort();
+              if (s.run !== me || !l?.destination.sameDocument || l.navigationType == 'traverse') return c.abort(GONE);
               if (location.pathname != s.shown) location.reload();
               else {
                 s.held = p && { to: i.to, c, p };
                 ask(i.to);
                 go(i.to);
               }
-            }));
+            });
+            e.signal.addEventListener('abort', aborted);
             // a load instead, once: before the URL committed, of the URL; after, a reload (its guards were asked)
             const fail = () => {
               s.skip = u.href;
@@ -160,6 +166,8 @@ export function swap(list: SwapPage[]): Feature {
                 const commit = await ready();
                 if (commit === false && !e.signal.aborted) fail();
                 if (commit) await commit();
+                e.signal.removeEventListener('abort', aborted);
+                p = undefined;
               },
             });
           },

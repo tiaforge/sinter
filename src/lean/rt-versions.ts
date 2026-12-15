@@ -2,7 +2,7 @@
 // The direct runtime's versions (sinter's versions module): imported only by pages that load it; each resource's
 // options carry it. A reload whose `ETag` (or `Last-Modified`) is the shown data's, while nothing changed the data
 // since (`snap`, its JSON then and now), stores nothing.
-import { http } from './rt.js';
+import { http, GONE } from './rt.js';
 import { readBody } from '../runtime/request.js';
 
 /** loads of one URL at once share one request (as rt.ts `shared`): each reads its own copy of the response */
@@ -17,7 +17,7 @@ const raw = (id, signal, quiet) => {
     flying.set(k, (e = { n: 0, ac, p: http().raw(id, { signal: ac.signal, ...init }).finally(() => flying.get(k) == e && flying.delete(k)) }));
   }
   e.n++;
-  signal.addEventListener('abort', () => { if (!--e.n) { e.ac.abort(); flying.get(k) == e && flying.delete(k); } });
+  signal.addEventListener('abort', () => { if (!--e.n) { e.ac.abort(GONE); flying.get(k) == e && flying.delete(k); } });
   return e.p.then((r) => r.clone());
 };
 

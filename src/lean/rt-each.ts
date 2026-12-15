@@ -2,7 +2,7 @@
 import * as sys from './env.js';
 // The lean runtime's fan-out resources (sinter's for.ts): `<sn-resource for="a in accounts">` loads one request per
 // list item into one collection. Imported only by pages with one; the resource options carry it as `fan`.
-import { http, pick, sub, keyOf, effect, loaders, deps, marks } from './rt.js';
+import { http, pick, sub, keyOf, effect, loaders, deps, marks, GONE } from './rt.js';
 import { isAbort } from './net.js';
 
 /**
@@ -25,7 +25,7 @@ export function fan($, o, meta, k) {
   async function load(u, quiet) {
     const s = sources.get(u);
     if (!s) return;
-    s.c?.abort();
+    s.c?.abort(GONE);
     const ac = (s.c = new AbortController()), n = ++s.seq;
     let items, ok;
     if (!quiet) { pending++; meta.loading = true; }
@@ -58,7 +58,7 @@ export function fan($, o, meta, k) {
     // nothing to load: loaded once the list itself is (an empty list is an answer, a pending one is not)
     const of = !each.of || $.$meta[each.of]?.loadedAt != null;
     (() => {
-      for (const [u, s] of sources) if (!want.has(u)) { s.seq++; s.c?.abort(); sources.delete(u); swap(u, s, []); }
+      for (const [u, s] of sources) if (!want.has(u)) { s.seq++; s.c?.abort(GONE); sources.delete(u); swap(u, s, []); }
       for (const u of want) if (!sources.has(u)) { sources.set(u, { c: null, seq: 0, keys: new Set(), answered: false }); k.hold(load(u)); }
       // `when` falsy: not loaded, as before the first load
       if (!on) meta.loadedAt = meta.error = null;
