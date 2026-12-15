@@ -32,7 +32,7 @@ interface Anchor {
  * (a choice's new props).
  */
 function anchor(a: Node, f: Fn, d: number[], pick: (v: any, $: any) => [number, any]): void {
-  const p = C.p, st: Anchor = ((a as any).sni ??= { e: endOf(a) ?? a.parentNode!.insertBefore(new Comment('/sn'), a.nextSibling), b: -1, o: [] });
+  const p = C.p, st: Anchor = ((a as any).sni ??= { e: endOf(a), b: -1, o: [] });
   if (st.w) return;
   bind(d, ($) => {
     const [t, s] = pick(f($), $), M = p.M?.[t], make = (n: Node) => under(p, (st.s = s), st.o, ($) => M?.(n, $));

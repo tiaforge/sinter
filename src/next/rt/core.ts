@@ -81,6 +81,12 @@ export interface Page {
   mk?: (t: number, s: any) => boolean;
   /** templates parsed, by id (dom.ts `clone()`) */
   c?: Node[];
+  /**
+   * list.ts's rows painted and not wired yet (§2.3): a function per list that wires them, run after the paint (list.ts
+   * schedules it) or at the start of a flush round that has marks, whichever is first, so a mark never misses a row; 0
+   * once the first paint after them is over (list.ts then makes rows wired)
+   */
+  l?: Array<() => void> | 0;
   /** a flush is scheduled or running (`f`); the page was destroyed (`x`) */
   f?: 1 | 0;
   x?: 1;
@@ -154,6 +160,8 @@ export function flush(p: Page): void {
   p.f = 1;
   wire(p);
   for (let round = 0; p.q.length && round < 100; round++) {
+    // rows list.ts painted and has not wired yet are wired first: a mark never misses one
+    while (p.l && p.l[0]) p.l.shift()!();
     const hit = new Map<Fx, boolean>();
     const q = p.q;
     p.q = [];

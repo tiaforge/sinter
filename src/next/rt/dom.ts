@@ -17,12 +17,16 @@ export const schemes = new Set(['http:', 'https:', 'mailto:', 'tel:']);
 /** Whether `n` is an anchor's start comment (`<!--sn-->`, `<!--sn 4-->`). */
 const isStart = (n: Node) => n.nodeType == 8 && /^sn( \d+)?$/.test((n as Comment).data);
 
-/** An anchor's end comment: the first `<!--/sn-->` after `start` that closes no anchor nested in between (null: none). */
-export function endOf(start: Node): Node | null {
-  for (let n = start.nextSibling, k = 0; n; n = n.nextSibling) if (n.nodeType == 8) {
+/**
+ * An anchor's end comment: the first `<!--/sn-->` after `start` that closes no anchor nested in between. A start
+ * without one (a comment-stripping minifier) gets one right after it.
+ */
+export function endOf(start: Node): Node {
+  let n = start.nextSibling;
+  for (let k = 0; n; n = n.nextSibling) if (n.nodeType == 8) {
     if ((n as Comment).data == '/sn') { if (!k--) return n; } else if (isStart(n)) k++;
   }
-  return null;
+  return start.parentNode!.insertBefore(new Comment('/sn'), start.nextSibling);
 }
 
 /**
@@ -57,7 +61,7 @@ export const tpl = (id: number, make: Make, w?: 1): void => void ((C.p.M ??= [])
  */
 export function at(first: Node, path: number[]): Node {
   let n = first;
-  path.forEach((k, i) => { if (i) n = n.firstChild!; while (k--) n = ((isStart(n) && endOf(n)) || n.nextSibling)!; });
+  path.forEach((k, i) => { if (i) n = n.firstChild!; while (k--) n = (isStart(n) ? endOf(n) : n.nextSibling)!; });
   return n;
 }
 

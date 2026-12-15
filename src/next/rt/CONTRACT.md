@@ -23,6 +23,8 @@ page(PS, T, (pg, $) => {
 });
 ```
 
+Changes by task 1.3: `pg.l` (rows waiting to be wired) and flush running it; `endOf` makes a missing end comment
+(never null).
 Changes by task 1.2 (each unavoidable for the reason given where it is described): `at`'s counting of anchors,
 foreign content flagged by `tpl`, text runs, nested owners and `again`, `pg.c`, `choice`'s item and index names (below).
 
@@ -68,7 +70,8 @@ is a `ListDef` (item / index names, key, row code). `pg.on` / `pg.rest` (§1.2's
   `$meta.<name>`, `$url`, `$now`, `$s<sid>.**`), its `{name}` segments from the writer's scope `s`. A microtask
   flush follows. `typed`: a keystroke made it; an effect that only keystrokes reached sees `C.t` true
   (res.ts waits for the next keystroke, as main's `TYPING`).
-- **`flush(pg)`**: wires the page first if it was not; then rounds while marks remain (an effect may mark; ≤ 100):
+- **`flush(pg)`**: wires the page first if it was not; then rounds while marks remain, each starting with the rows
+  list.ts painted and has not wired yet (`pg.l`, task 1.3: so a mark never misses a row) (an effect may mark; ≤ 100):
   each effect a mark reaches (`ps.r` + scope checks, `reaches()`) runs once per round, in creation order.
   Scope check `[3, t]` (a row written through `$.$m`) asks `pg.mk(t, s)`, which list.ts sets.
 - **`wire(pg)`**: the wire pass, once. Scheduled by `page()` after the first paint (env `frame`, then a task), or run
@@ -112,7 +115,7 @@ Import the functions, never `globalThis` timers or `fetch` directly. req.ts's `R
 | --- | --- | --- |
 | `dom.ts` | 1.2 | writers (`txt`, `attr`, `cls`, `sty`, `show`, `prop`: each one `bind`), `clone(t)` (parse `C.p.T[t]` once per page, kept in `pg.c`), `put(first, ref)` (insert a clone's nodes), `again(o)`, `endOf(start)`, `schemes` (the URL schemes `attr` allows; the app-facing API adds configured ones); `root`, `tpl`, `at` |
 | `if.ts` | 1.2 | `when`, `choice`: paint the branch; in the wire pass find it between the anchor's comments and run its make under a branch owner |
-| `list.ts` | 1.3, 1.21 | `list`: paint rows (row code `paint`, or make in the paint pass), then one watcher (`bind`) and row records; sets `pg.mk`, `$.$m` |
+| `list.ts` | 1.3, 1.21 | `list`: paint rows (row code `paint`, or make in the paint pass), then one watcher (`bind`) and row records; sets `pg.mk`, `$.$m`. 1.3 did the reconcile and the generic rows (painted, wired after the paint); row code is 1.21's |
 | `scope.ts` | 1.7 (state), 1.11 (persist) | `state(el, sid, init, body)`: `data-sn-state`, the object made once per element (both passes bind to it), `body` run in the child scope with `$s<sid>`; `stateOf(el)` |
 | `res.ts` | 1.5 | done (see Resources); `res-cache.ts` done; `res-pager.ts` (1.6) hooks in as an extension |
 
@@ -161,3 +164,32 @@ Import the functions, never `globalThis` timers or `fetch` directly. req.ts's `R
 - Not done in 1.2: a template whose make function is not registered yet (rest module, §2.1) renders its nodes
   without bindings; rendering it when `tpl()` registers it is task 1.12's (it needs a hook in `tpl`). Focus moving
   to an `id` twin when a branch is replaced (main's `TWIN`) is phase 2.
+
+## list.ts (task 1.3)
+
+- **State** on the start comment (`snl`): the end comment, `r` the rows of the last run that ended, in document
+  order. A row owns its nodes from its first to its last (both stable); `pg.M[t]` runs on its first node.
+- **A run** computes every scope (for a key function) and every key before it changes anything, so a key that throws
+  leaves the document and `r` as they were (§1.4, §8zh); a row binding that throws fails alone (each is a `bind`).
+  Keys: a key function's value (`'k' + v`), the key fields (`'r' + values`), a primitive by type and value, an object
+  by identity; a key the run gave already is renamed (a NUL and a count) until the name is free. Kept rows whose item
+  is a new object (or whose index changed and `ri`, or `dv`) run their effects again (`again`), or are painted again
+  if not wired yet. Rows that go: one `replaceChildren(start, end)` when none is kept and the list is all its parent
+  holds, else row by row; their owners are dropped. With no row kept, the new rows go into the live parent one by
+  one in item order; else from the end backwards, a kept row moved only when it is not already before the next one
+  (main's longest-increasing-subsequence is not done: a row moved forward past many costs more moves than main, a swap
+  is two moves as in main). Focus restoring when a focused row goes (main) is not done (phase 2).
+- **Painted first** (§2.3; coordinator rule after 1.1): rows are made with `bind()` in its paint mode (the make
+  function runs with `pg.w` 0: values written, nothing kept) in the paint pass and while `pg.l` is not 0, i.e. until
+  the first paint after the first rows is over. Data that arrives between the passes runs the wire pass at once (core
+  `flush`); the list's first wired run then paints its rows and queues their wiring in `pg.l`: a frame then a task
+  wires them (`pg.l` becomes 0, rows made from then on are wired at once), or a flush round with marks does it first.
+  A painted row found by its list's first wired run is kept (the same elements) and wired the same way. Rows wired:
+  the make function runs again on the painted nodes with effects (writers compare, so nothing is rewritten), nested
+  anchors and lists find their painted state on their comments. Events arriving before the row wiring: events.ts
+  (task 1.10) must run `pg.l` (as flush does) before it finds a handler's row scope.
+- **`$.$m(item, v)`** adds the item to a set cleared after the flush that follows (a microtask queued after the
+  flush's); `pg.mk(t, s)` is whether `s[item name of t]` is in it (the item name registered by the list of template
+  `t`).
+- **Measured** (Chromium, 1,000 jsfb rows, cold page, median of 31): first render on the paint path 21 ms (4x CPU 61)
+  against 31 (80) on the wired path; the wiring after the paint 11 (27).
