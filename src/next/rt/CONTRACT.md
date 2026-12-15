@@ -105,7 +105,12 @@ Import the functions, never `globalThis` timers or `fetch` directly. req.ts's `R
   each stored load through `r.ok` (called with the response body: res-pager.ts reads `more`), and end with the page
   through `pg.o` (as res-cache.ts does). An extension may replace `r.w` and `r.set` (res-pager.ts: the page's
   parameters, appended pages); res.ts calls them through `r`. `r.p(target)` is `page(name, target)` (res-pager.ts).
-  Order in `o.x`: a pager before `cache` (the cache reads `r.w()` at creation).
+  Order in `o.x`: `call` first (it changes what `r.w()` gives), then a pager, then `cache` (the cache reads `r.w()` at
+  creation). An extension may also replace the load with `r.f(u, init)` (default req.ts's `send`; a replaced load is
+  never skipped signed out): res-call.ts does.
+- **Scope** (task 1.8): the URL and `o.w` are read in `C.s` as it is where the resource is made (the page scope in the
+  mount; a state scope inside `state()`), so a resource declared in a `data-sn-state` element reads `$s<sid>`; `$r` and
+  `$meta` are always the page scope's (`pg.$`).
 - **Signed out**: `R.so(url)` (req.ts's field, set by req-token.ts from `needs()`): true, no request; the resource is
   loaded and empty (also after a 401 that took the token). **Failures**: `meta.error`, then `onFail.f(r, e, pg)` (api.ts:
   `sn-error` on `pg.n`, then `onError`). **Typing**: `C.t` waits `TYPING` ms (env `timeout`, kind `debounce`).
@@ -114,6 +119,11 @@ Import the functions, never `globalThis` timers or `fetch` directly. req.ts's `R
 - **res-cache.ts**: `cache(ms?)` is the extension; `clear()` removes every entry; any 401 clears (a wrap on `R.wrap`).
   What a token come or gone clears (`T.changed`) is stored.ts's `clearStored()` (persisted state `sn:`, `sn:c:`, `sn:p:`),
   which req-token.ts calls and api.ts exports: side-effect free, so neither pulls in the other or res-cache.ts.
+- **res-call.ts** (task 1.8): `call(run)` is the extension of `<sn-resource call>`: the resource's URL function is the
+  call's arguments' function (main's `call.args`), `run` main's compiled `call.run`, `($a, $c) => fn(...$a, $c)`. The
+  identity of a load is `call:` + the arguments' JSON (no JSON: the same values keep it); a load calls `run(args,
+  { signal, request: send, el: null })`; a throw that is no `SinterError` (or abort) becomes one with status null.
+  render()'s busy count around a call (main's `app.busy`) is task 1.9's to add.
 
 ## The app-facing API (`api.ts`, task 1.14)
 
@@ -171,7 +181,7 @@ imports `@tiaforge-ui/sinter/next/api` on pages with resources (1.13), and packa
 | `if.ts` | 1.2 | `when`, `choice`: paint the branch; in the wire pass find it between the anchor's comments and run its make under a branch owner |
 | `list.ts` | 1.3, 1.21 | `list`: paint rows (row code `paint`, or make in the paint pass), then one watcher (`bind`) and row records; sets `pg.mk`, `$.$m`. 1.3 did the reconcile and the generic rows (painted, wired after the paint); row code is 1.21's |
 | `scope.ts` | 1.7 (state), 1.11 (persist) | `state(el, sid, init, body)`: `data-sn-state`, the object made once per element (both passes bind to it), `body` run in the child scope with `$s<sid>`; `stateOf(el)` |
-| `res.ts` | 1.5 | done (see Resources); `res-cache.ts` done; `res-pager.ts` (1.6) done (see Pagers) |
+| `res.ts` | 1.5 | done (see Resources); `res-cache.ts` done; `res-pager.ts` (1.6) done (see Pagers); `res-call.ts` (1.8) done |
 | `url.ts` | 1.6 | done (see `$url`) |
 | `api.ts`, `stored.ts` | 1.14 | done (see The app-facing API) |
 
@@ -249,3 +259,26 @@ imports `@tiaforge-ui/sinter/next/api` on pages with resources (1.13), and packa
   `t`).
 - **Measured** (Chromium, 1,000 jsfb rows, cold page, median of 31): first render on the paint path 21 ms (4x CPU 61)
   against 31 (80) on the wired path; the wiring after the paint 11 (27).
+
+## Resources in the generated page (task 1.8, gen/emit-res.ts)
+
+- The mount takes the page, `(pg) => { … }`, when it makes a resource (otherwise `() => { … }`).
+- Every resource is made first in the mount, before templates are registered and before any binding (a binding that
+  reads `$.$r.<name>` finds it). Those of the page scope first, in markup order; then those declared inside a
+  `data-sn-state` element (`ResourceDef.scope`), inside the same `state(root(id), sid, init, () => { … })` calls as
+  that element and the state roots around it (outermost first; `state` makes the object once per element, so the
+  element's own call later binds to the same one).
+- `resource(pg, name, url, { d, w, k, s, t, o, ls, lo, x })`: `url` the compiled URL (main's `u`; for `call`, the
+  arguments' function), `d` the dependency node ids, `w` `when`, the rest as `ResOpts` (each written only when set),
+  `x` the extensions as calls: `call(run)` (res-call), `cache(ms)` / `cache()` for any age (res-cache).
+- `import "@tiaforge-ui/sinter/next/req-token";` (a module imported for its effect; `sn$im(spec)` in `function` form)
+  on a page whose resources may request from an API with a `token` (`GenOpts.apis`; the API by the URL's literal
+  start, the longest base, as `apiFor`; a `call` resource or a start that leaves the API open: any API with a token).
+- Action functions a `call` resource runs are imported as main imports them (`$a$name`, `$a$ns$member`, from
+  `GenOpts.actions`).
+- **Not yet emitted** (`Cx.later`): `paginate` (res-pager.ts, task 1.6: its options are not agreed here yet; the pager
+  extension goes in `o.x` between `call` and `cache`, and with `model: $url.<p>` the generator adds `$url.<p>`'s node
+  to `d`); `then` (1.10); `each`, embedded data / `file:`, `refresh`, POST resources (phase 2). Resources a stream feeds
+  load as any other; the stream is phase 3's.
+- **Open:** the API table (`R.apis`, main's `$apis(...)` in each page module) is not emitted by the generator: the
+  build's config module or api.ts (1.13 / 1.14) fills it, before the page module runs.

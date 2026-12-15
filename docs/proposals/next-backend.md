@@ -68,7 +68,7 @@ src/next/
     req-retry.ts, req-versions.ts, req-refresh.ts, req-dedupe.ts
     handover.ts        takes the inline script's responses (§3.1)
     res.ts             resources: load, meta, select, key, copy-on-write data
-    res-cache.ts, res-pager.ts, res-each.ts, res-write.ts (write-through), res-optimistic.ts, res-embed.ts
+    res-cache.ts, res-pager.ts, res-call.ts (`call=`), res-each.ts, res-write.ts (write-through), res-optimistic.ts, res-embed.ts
     url.ts             $url, path patterns, history writes; url-links.ts (same-page links), url-signed-in.ts
     act.ts             actions: concurrency, body, then / catch, confirm, retry
     model.ts, form.ts, fields.ts, typing.ts, debounce.ts

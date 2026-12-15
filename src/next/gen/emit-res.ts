@@ -1,0 +1,116 @@
+// Resources as page code (docs/proposals/next-backend.md §1.5, src/next/rt/CONTRACT.md "Resources"): each
+// `<sn-resource>` one `resource(pg, name, url, opts)` call at the top of the mount, before any binding that reads
+// `$r.<name>` / `$meta.<name>`; its URL function (main's compiled `u`), `when`, dependencies (path-table node ids), key,
+// select, total, order, list flag, low priority (read only in dialogs) and its extensions, each imported only by the
+// pages that use it: `call` (res-call.ts, a resource an action function feeds), `cache` (res-cache.ts). A page that
+// requests from an API with a token imports req-token.ts (the token header; a GET that needs it is not sent signed out,
+// `R.so`, and the resource is loaded, empty).
+//
+// A resource declared inside a `data-sn-state` element (`ResourceDef.scope`) reads its state: it is made inside the
+// `state()` calls of that element and the state elements around it, the same calls the element's own code makes
+// (CONTRACT.md: `state` makes the object once per element), so the URL and `when` read `$s<sid>` and the reload's
+// effect has that scope.
+//
+// What a later task generates goes through `Cx.later`: `paginate` (res-pager.ts, task 1.6: its options are not in
+// CONTRACT.md yet), `then`, `each`, embedded data, `refresh`, POST resources. A resource a stream feeds (`fed`) loads as any
+// other; its stream (`<sn-sync>`, phase 3) is the page's own later part.
+import type { ApisDef } from '../../compiler/apis.js';
+import type { NodeDef, ResourceDef } from '../../ir.js';
+import type { Cx } from './emit-dom.js';
+import { RT, type RtModule } from './imports.js';
+
+const lit = (v: unknown) => JSON.stringify(v);
+
+/** The literal start of a compiled URL function (`($) => "/api/articles" + …`, `($) => $href(["/a/", 0], …)`), or null. */
+export function urlStart(fn: string): string | null {
+  const m = /^\(\$\) => \(?(?:\$href\(\[)?("(?:[^"\\]|\\.)*")/.exec(fn);
+  return m ? (JSON.parse(m[1]!) as string) : null;
+}
+
+/**
+ * Whether a request whose URL starts with `start` (null: not known) may go to an API with a token: the API whose base
+ * the URL starts with, the longest, as req.ts's `apiFor`; a base the literal start leaves open (`/ap` + a value) may be
+ * any; the page's own origin (`''`) takes any URL no other base does.
+ */
+export function tokenApi(apis: ApisDef | null | undefined, start: string | null): boolean {
+  const all = apis?.list ?? [];
+  if (!all.some((a) => a.token)) return false;
+  if (start == null) return true;
+  let best: (typeof all)[number] | null = null, open = false;
+  for (const a of all) {
+    const b = a.base;
+    if (b.length > start.length && b.startsWith(start)) { open ||= !!a.token; continue; }
+    if ((b == '' || (start.startsWith(b) && (start.length == b.length || /[/?#]/.test(start[b.length]!)))) && b.length >= (best?.base.length ?? -1)) best = a;
+  }
+  return open || !!best?.token;
+}
+
+/** What of a resource a later task generates: each once through `cx.later`; true when there is any. */
+function laterParts(cx: Cx, r: ResourceDef): boolean {
+  let any = false;
+  const l = (what: string, task: string) => { any = true; cx.later(what, task); };
+  if (r.paginate) l('pagination (`paginate`, res-pager.ts: its options are not in CONTRACT.md yet)', '1.6');
+  if (r.then != null) l('a resource\'s `then`', '1.10');
+  if (r.each) l('`each` resources', 'phase 2');
+  if (r.data != null || r.fx) l('embedded data (`data-sn-resource`, `file:` resources)', 'phase 2');
+  if (r.refresh != null) l('`refresh` on a resource', 'phase 2');
+  if (r.body != null) l('POST resources (`method="POST"`)', 'phase 2');
+  return any;
+}
+
+/**
+ * The resources' code (lines at indent `ind`): those of the page's scope first, then those of each state scope inside
+ * the state calls around them. `pg`: the mount's page parameter.
+ */
+export function emitResources(cx: Cx, pg: () => string, apis: ApisDef | null | undefined, ind: string): string[] {
+  const res = cx.ir.resources;
+  if (!res.length) return [];
+  const rt = (mod: RtModule, name: string) => cx.im.rt(mod, name);
+  const byScope = new Map<number, string[]>();
+  let token = false;
+  for (const r of res) {
+    if (laterParts(cx, r)) continue;
+    const x: string[] = [];
+    let url: string;
+    if (r.call) {
+      url = cx.fn(r.call.args);
+      x.push(`${rt('res-call', 'call')}(${cx.fn(r.call.run)})`);
+      // (the function's own requests go through req.ts: the token's header too, if an API has one)
+      token ||= tokenApi(apis, null);
+    } else {
+      if (r.u == null) throw new Error(`sinter: resource \`${r.name}\` has no compiled URL (\`ResourceDef.u\`)`);
+      url = cx.fn(r.u);
+      token ||= tokenApi(apis, urlStart(cx.fns[r.u]!));
+    }
+    if (r.cache != null) x.push(`${rt('res-cache', 'cache')}(${r.cache || ''})`);
+    const o: string[] = [];
+    if (r.deps?.length) o.push(`d: ${lit(r.deps)}`);
+    if (r.when != null) o.push(`w: ${cx.fn(r.when)}`);
+    if (r.key) o.push(`k: ${lit(r.key)}`);
+    if (r.select) o.push(`s: ${lit(r.select)}`);
+    if (r.total) o.push(`t: ${lit(r.total)}`);
+    if (r.order) o.push(`o: ${lit(r.order)}`);
+    if (r.ls) o.push('ls: 1');
+    if (r.lo) o.push('lo: 1');
+    if (x.length) o.push(`x: [${x.join(', ')}]`);
+    const line = `${rt('res', 'resource')}(${pg()}, ${lit(r.name)}, ${url}, {${o.length ? ` ${o.join(', ')} ` : ''}});`;
+    const s = r.scope ?? -1;
+    let l = byScope.get(s);
+    if (!l) byScope.set(s, (l = []));
+    l.push(line);
+  }
+  // (a side-effect import: req-token.ts hooks into req.ts as it loads)
+  if (token) cx.im.side(RT + 'req-token');
+  const out = (byScope.get(-1) ?? []).map((l) => ind + l);
+  for (const [s, lines] of [...byScope].filter(([s]) => s >= 0).sort((a, b) => a[0] - b[0])) out.push(...inScope(cx, s, lines, ind));
+  return out;
+}
+
+/** `lines` inside the state calls of root `i` and the state roots around it, outermost first. */
+function inScope(cx: Cx, i: number, lines: string[], ind: string): string[] {
+  const chain: NodeDef[] = [];
+  for (let j = i; j >= 0; j = cx.ir.roots[j]!.p ?? -1) if (cx.ir.roots[j]!.state != null) chain.unshift(cx.ir.roots[j]!);
+  const open = chain.map((nd, d) => `${ind}${'  '.repeat(d)}${cx.im.rt('scope', 'state')}(${cx.im.rt('dom', 'root')}(${nd.id}), ${nd.sid}, ${cx.fn(nd.state!)}, () => {`);
+  const close = chain.map((_, d) => `${ind}${'  '.repeat(chain.length - 1 - d)}});`);
+  return [...open, ...lines.map((l) => `${ind}${'  '.repeat(chain.length)}${l}`), ...close];
+}

@@ -11,10 +11,15 @@
 //
 // Extensions (`ResOpts.x`, e.g. res-cache.ts `cache(…)`) are called once, at creation, before the first load: they
 // read `r.o`, `r.w()` (the URL now), set data with `r.set()` and hear each successful load through `r.ok` (with the
-// response). An extension may replace `r.w` (res-pager.ts adds the page's parameters) and `r.set`.
+// response). An extension may replace `r.w` (res-pager.ts adds the page's parameters), `r.set`, and the load itself
+// (`r.f`: res-call.ts, a resource an action function feeds).
+//
+// The URL and `when` are read in the scope current where the resource is made (the generator makes a resource
+// declared inside a `data-sn-state` element inside that element's `state()`, so they read `$s<sid>`); `$r` and
+// `$meta` are the page scope's.
 import { C, bind, mark, type Fn, type Page } from './core.js';
 import { clear, now, timeout } from './env.js';
-import { GONE, R, isAbort, send, toError, type SinterError } from './req.js';
+import { GONE, R, isAbort, send, toError, type SendInit, type SinterError } from './req.js';
 
 /** A resource's state as bindings read it: `$.$r.<name>` is `data`, `$.$meta.<name>` is `meta`. */
 export interface ResMeta {
@@ -49,6 +54,8 @@ export interface Res {
   c(y?: boolean): void;
   /** `page(name, target)`: res-pager.ts sets it on a paginated resource */
   p?: (target: string | number) => void;
+  /** the load: `send` unless an extension replaced it (res-call.ts); a replaced load is never skipped signed out */
+  f?: (u: string, i: SendInit) => Promise<unknown>;
 }
 
 /**
@@ -112,10 +119,11 @@ export function resource(pg: Page, name: string, url: Fn, o: ResOpts): Res {
   }
   let r = all[name];
   if (!r) {
-    const $ = pg.$, meta: ResMeta = { loading: false, error: null, loadedAt: null },
+    const $ = pg.$, s = C.s ?? $, meta: ResMeta = { loading: false, error: null, loadedAt: null },
       mk = (p: string) => { const n = pg.ps.x[p + name]; n != null && mark(pg, n); },
       empty = () => (o.k || o.ls ? [] : null),
-      m = () => mk('$meta.');
+      m = () => mk('$meta.'),
+      so = (u: string) => !r!.f && R.so?.(u);
     // `n`: the current load (a response of another is dropped); `t`: the typing timer
     let c: AbortController | null = null, n = 0, t: unknown;
     const go = async (u: string | null): Promise<void> => {
@@ -124,7 +132,7 @@ export function resource(pg: Page, name: string, url: Fn, o: ResOpts): Res {
       c = null;
       const k = ++n;
       // off, or signed out: no request; signed out is loaded (empty), off is not
-      if (u == null || R.so?.(u)) {
+      if (u == null || so(u)) {
         r!.set(empty(), null);
         meta.error = null;
         meta.loadedAt = u == null ? null : new Date(now());
@@ -134,7 +142,7 @@ export function resource(pg: Page, name: string, url: Fn, o: ResOpts): Res {
       const a = (c = new AbortController());
       if (!meta.loading) { meta.loading = true; m(); }
       try {
-        const b = await send(u, { signal: a.signal, priority: o.lo ? 'low' : void 0 });
+        const b = await (r!.f ?? send)(u, { signal: a.signal, priority: o.lo ? 'low' : void 0 });
         if (k != n) return;
         let d = at(o.s, b);
         if (o.k || o.ls) {
@@ -158,7 +166,7 @@ export function resource(pg: Page, name: string, url: Fn, o: ResOpts): Res {
       } catch (e) {
         if (k != n || isAbort(e)) return;
         // a 401 that took the token: signed out, as if not sent
-        if ((e as SinterError).status == 401 && R.so?.(u)) return go(u);
+        if ((e as SinterError).status == 401 && so(u)) return go(u);
         meta.error = toError(e);
         onFail.f?.(r!, meta.error, pg);
       } finally {
@@ -176,7 +184,7 @@ export function resource(pg: Page, name: string, url: Fn, o: ResOpts): Res {
       name, data: empty(), meta, o, u: null, ok: [], c: changed,
       load: () => go(r!.w()),
       w() {
-        try { return o.w && !o.w($) ? null : url($); } catch (e) { pg.err?.(e); return null; }
+        try { return o.w && !o.w(s) ? null : url(s); } catch (e) { pg.err?.(e); return null; }
       },
       set(d, v) {
         r!.data = d;

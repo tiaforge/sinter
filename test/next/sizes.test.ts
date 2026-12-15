@@ -117,4 +117,13 @@ describe('runtime byte budgets', () => {
     expect(pager).toBeLessThanOrEqual(620);
     expect(append).toBeLessThanOrEqual(500);
   }, 60_000);
+
+  // task 1.8: what a page with a `<sn-resource call>` adds for it (res-call.ts) over res.ts and what it has anyway
+  test('res-call.ts ≤ 250 B over res.ts', async () => {
+    const shared = [`${rt}/core.ts`, `${rt}/env.ts`, `${rt}/req.ts`, `${rt}/res.ts`];
+    const base = await gz(shared[0]!, shared.slice(1));
+    const call = await gz(`${rt}/res-call.ts`, shared) - base;
+    console.log(`res-call.ts: +${call} B gzip -9`);
+    expect(call).toBeLessThanOrEqual(250);
+  }, 60_000);
 });

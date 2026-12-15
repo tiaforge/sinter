@@ -1,0 +1,104 @@
+// @vitest-environment node
+// Resources in generated page modules (src/next/gen/emit-res.ts, task 1.8): what each `<sn-resource>` becomes, where
+// it is made (first; inside the state scopes it reads), which runtime modules a page imports for them (res, res-call,
+// res-cache, req-token: only those it uses), and how the generator tells a request to an API with a token.
+import { describe, expect, test } from 'vitest';
+import type { ApisDef } from '../../../src/compiler/apis.js';
+import { tokenApi, urlStart } from '../../../src/next/gen/emit-res.js';
+import { generatePage, type GenOpts } from '../../../src/next/gen/index.js';
+import { compileFixture, fixtureOpts } from './fixtures.js';
+
+const gen = (name: string, o: GenOpts = {}) => generatePage(compileFixture(name), { todo: 'skip', ...fixtureOpts(name), ...o });
+const rt = (out: { imports: string[] }) => out.imports.filter((s) => s.startsWith('@tiaforge-ui/sinter/next/')).map((s) => s.slice(25));
+/** an `ApisDef` with the given bases, those in `token` with a token */
+const apis = (bases: Record<string, string>, token: string[] = []): ApisDef => ({
+  defaultApi: null,
+  list: Object.entries(bases).map(([name, base]) => ({ name, base, specs: [], shapes: {}, ...(token.includes(name) ? { token: { storage: 'local', key: 'jwt', header: 'Authorization', scheme: 'Bearer', from: {}, required: null } } : {}) })) as ApisDef['list'],
+});
+
+describe('resources as page code', () => {
+  test('a RealWorld-like list: made first, its options as CONTRACT.md has them, inside the state scope its URL reads', () => {
+    const out = gen('articles'), code = out.code!;
+    // the page's own scope first, then the state scope's, before every template and binding
+    const lines = code.split('\n');
+    const first = lines.findIndex((l) => /resource\(pg, "user"/.test(l));
+    expect(lines[first - 1]).toMatch(/^page1\(PS, T, \(pg\) => \{$/);
+    expect(lines[first]).toBe('  resource(pg, "user", ($) => "/api/user", { x: [cache()] });');
+    expect(lines[first + 1]).toBe('  state(root(0), 0, f0, () => {');
+    expect(lines[first + 2]).toBe('    resource(pg, "articles", ($) => "/api/articles" + $hq([["tag", ($.$s0.tag)], ["offset", (($.$s0.page - 1) * 10)], "limit=10"]), { d: [17,18], k: ["slug"], s: "articles", t: "articlesCount", o: "-createdAt", x: [cache(300000)] });');
+    // read only in a dialog: low priority
+    expect(lines[first + 3]).toBe('    resource(pg, "tags", ($) => "/api/tags", { s: "tags", lo: 1 });');
+    expect(lines[first + 4]).toBe('  });');
+    expect(code.indexOf('resource(')).toBeLessThan(code.indexOf('tpl('));
+    // the state's init is one function, the scope's own call and the resources' share it
+    expect(code.match(/state\(root\(0\), 0, f0, /g)).toHaveLength(2);
+    // the API has a token: req-token.ts hooks in; the cache is imported, the call is not
+    expect(rt(out)).toEqual(['core', 'dom', 'list', 'scope', 'req-token', 'res', 'res-cache', 'helpers']);
+    expect(code).toContain('import "@tiaforge-ui/sinter/next/req-token";');
+    expect(out.todo.join()).not.toMatch(/resource|1\.8/);
+  });
+
+  test('a single object with `when`, a `call` resource and a typed filter: no cache, no token module', () => {
+    const out = gen('single'), code = out.code!;
+    expect(code).toContain('resource(pg, "article", ($) => "/api/articles/" + $hv(($.$s0.slug)), { d: [17], w: f2, s: "article" });');
+    // the arguments' function in place of the URL, the call extension first; the action imported as main imports it
+    expect(code).toContain('resource(pg, "digest", ($) => ([$.$s0.slug, \'hex\']), { d: [17], w: f2, x: [call(($a, $c) => $a$crypto$sha256(...$a, $c))] });');
+    expect(code).toContain('import { sha256 as $a$crypto$sha256 } from "/src/crypto.ts";');
+    expect(rt(out)).toEqual(['core', 'dom', 'scope', 'res', 'res-call', 'helpers']);
+  });
+
+  test('a page without resources takes no page parameter and imports no resource module', () => {
+    const out = gen('lists');
+    expect(out.code).toMatch(/^page\(PS, T, \(\) => \{$/m);
+    expect(rt(out).filter((m) => /^re[sq]/.test(m))).toEqual([]);
+  });
+
+  test('`function` form: the token module asked for its effect', () => {
+    const code = gen('articles', { format: 'function' }).code!;
+    expect(code).toContain('sn$im("@tiaforge-ui/sinter/next/req-token");');
+    expect(code).toMatch(/^return page1\(PS, T, \(pg\) => \{$/m);
+  });
+
+  test('req-token.ts only where a request may go to an API with a token', () => {
+    const contacts = (a: ApisDef | null) => rt(gen('contacts', { apis: a })).includes('req-token');
+    expect(contacts(null)).toBe(false);
+    expect(contacts(apis({ main: '/api', site: '' }, ['main']))).toBe(true);
+    expect(contacts(apis({ auth: '/auth', site: '' }, ['auth']))).toBe(false);
+    // a `call` resource's function may send to any API
+    expect(rt(gen('single', { apis: apis({ auth: '/auth', site: '' }, ['auth']) }))).toContain('req-token');
+    expect(rt(gen('single', { apis: apis({ auth: '/auth', site: '' }) }))).not.toContain('req-token');
+  });
+
+  test('an action function the page calls needs the actions manifest', () => {
+    expect(() => gen('single', { actions: undefined })).toThrow(/action function `crypto\.sha256`.*opts\.actions/);
+  });
+
+  test('what a later task generates: pagination (task 1.6) and the rest, each named', () => {
+    expect(gen('messages').todo).toContain('pagination (`paginate`, res-pager.ts: its options are not in CONTRACT.md yet) (task 1.6)');
+    expect(() => generatePage(compileFixture('messages'), { ...fixtureOpts('messages') })).toThrow(/task 1\.6|phase 3|1\.10|not planned/);
+  });
+});
+
+describe('the generator\'s reading of URLs', () => {
+  test('urlStart: the literal start of a compiled URL function', () => {
+    expect(urlStart('($) => "/api/user"')).toBe('/api/user');
+    expect(urlStart('($) => "/api/articles/" + $hv(($.slug))')).toBe('/api/articles/');
+    expect(urlStart('($) => $href(["/a/\\"b", 0, "?x"], [$.y])')).toBe('/a/"b');
+    expect(urlStart('($) => ([$.a])')).toBeNull();
+  });
+
+  test('tokenApi: the longest base, a base the start leaves open, the page\'s origin', () => {
+    const a = apis({ main: '/api', v2: '/api/v2', ext: 'https://x.example', site: '' }, ['v2']);
+    expect(tokenApi(a, '/api/v2/users')).toBe(true);
+    expect(tokenApi(a, '/api/users')).toBe(false);
+    expect(tokenApi(a, '/api/v2')).toBe(true);
+    // `/api/v` + a value may be `/api/v2/…`
+    expect(tokenApi(a, '/api/v')).toBe(true);
+    expect(tokenApi(a, '/api/v3')).toBe(false);
+    expect(tokenApi(a, 'https://x.example/q')).toBe(false);
+    expect(tokenApi(a, null)).toBe(true);
+    expect(tokenApi(apis({ site: '' }, ['site']), '/anything')).toBe(true);
+    expect(tokenApi(apis({ main: '/api' }), null)).toBe(false);
+    expect(tokenApi(null, '/api')).toBe(false);
+  });
+});

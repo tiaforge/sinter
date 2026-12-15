@@ -7,7 +7,8 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { IR, PathTable } from '../../src/ir.js';
 import { numberPaths } from '../../src/paths.js';
-import { bind, destroy, mark, page, type Page } from '../../src/next/rt/core.js';
+import { bind, destroy, mark, page, under, type Page } from '../../src/next/rt/core.js';
+import { call, type CallContext } from '../../src/next/rt/res-call.js';
 import { setEnv } from '../../src/next/rt/env.js';
 import { GONE, R, SinterError } from '../../src/next/rt/req.js';
 import { onFail, resource, TYPING, type Res, type ResOpts } from '../../src/next/rt/res.js';
@@ -296,6 +297,109 @@ describe('the passes', () => {
     expect(made).toHaveLength(2);
     expect(seen.at(-1)).toEqual([{ v: 1 }, false]);
     expect(sent).toHaveLength(1);
+  });
+});
+
+describe('the scope the URL reads', () => {
+  test('the URL and `when` are read in the scope current where the resource is made (a state scope); $r and $meta are the page\'s', async () => {
+    const t = table(), st = { tag: 'a', on: true }, scopes: unknown[] = [];
+    let pg0: Page | undefined;
+    const pg = page(t.ps, [], (p, $) => {
+      pg0 = p;
+      const child = Object.assign(Object.create($), { $s0: st });
+      under(p, child, p.o, () => resource(p, 'items', ($) => (scopes.push($), `/api/items?tag=${$.$s0.tag}`), { d: [t.tag], w: ($) => $.$s0.on }));
+    }, { root: {} as ParentNode, wire: 'now' });
+    expect(pg).toBe(pg0);
+    expect(sent.map((x) => x.r.url)).toEqual(['http://localhost/api/items?tag=a']);
+    expect(scopes.every((s: any) => s.$s0 === st && s !== pg.$)).toBe(true);
+    expect('items' in pg.$.$r && 'items' in pg.$.$meta).toBe(true);
+    st.tag = 'b';
+    mark(pg, t.tag);
+    await settle();
+    expect(sent.map((x) => x.r.url)).toEqual(['http://localhost/api/items?tag=a', 'http://localhost/api/items?tag=b']);
+    st.on = false;
+    mark(pg, t.tag);
+    await settle();
+    expect(sent[1]!.r.signal.aborted).toBe(true);
+    expect(sent).toHaveLength(2);
+  });
+});
+
+describe('`call`: a resource an action function feeds (res-call.ts)', () => {
+  /** an action function whose calls the test answers: each call's arguments, context and answer */
+  function fn() {
+    const calls: Array<{ args: unknown[]; c: CallContext; ok(v: unknown): void; no(e: unknown): void }> = [];
+    const run = (args: unknown[], c: CallContext) => new Promise((ok, no) => { calls.push({ args, c, ok, no }); });
+    return { calls, run };
+  }
+
+  test('loads by calling the function with the arguments as they are; the same arguments again load nothing; new ones abort the call they supersede', async () => {
+    const { calls, run } = fn(), file = { name: 'f' };
+    const { r, s, retag } = mount({ x: [call(run)] }, ((st: { tag: string }) => [st.tag, file]) as never);
+    expect(sent).toHaveLength(0);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.args).toEqual(['a', file]);
+    expect(calls[0]!.args[1]).toBe(file);
+    expect(calls[0]!.c.el).toBeNull();
+    expect(typeof calls[0]!.c.request).toBe('function');
+    expect(r.meta.loading).toBe(true);
+    calls[0]!.ok({ text: 'A' });
+    await settle();
+    expect(r.data).toEqual({ text: 'A' });
+    expect(r.u).toBe('call:["a",{"name":"f"}]');
+    retag('a');
+    await settle();
+    expect(calls).toHaveLength(1);
+    retag('b');
+    await settle();
+    retag('c');
+    await settle();
+    expect(calls.map((c) => c.args[0])).toEqual(['a', 'b', 'c']);
+    expect(calls[1]!.c.signal.aborted).toBe(true);
+    calls[2]!.ok({ text: 'C' });
+    calls[1]!.ok({ text: 'B (late)' });
+    await settle();
+    expect(r.data).toEqual({ text: 'C' });
+    expect(s.tag).toBe('c');
+  });
+
+  test('what the function throws: a SinterError as it is, anything else with status null; never skipped signed out', async () => {
+    R.apis = [{ n: 'site', b: '', t: { s: 'l' as const, k: 'tok', h: 'Authorization', p: '' } }];
+    const failed: unknown[] = [];
+    onFail.f = (_, e) => failed.push(e);
+    const { calls, run } = fn();
+    const { r } = mount({ x: [call(run)] }, ((st: { tag: string }) => [st.tag]) as never);
+    // (a URL there would not be sent, signed out: a call is not a request)
+    expect(calls).toHaveLength(1);
+    calls[0]!.no(new Error('locked'));
+    await settle();
+    expect(r.meta.error).toMatchObject({ status: null, message: 'locked', detail: 'locked' });
+    expect(failed).toHaveLength(1);
+    const own = new SinterError(401, null, 'mine');
+    const p = r.load();
+    calls[1]!.no(own);
+    await p;
+    expect(r.meta.error).toBe(own);
+    const q = r.load();
+    calls[2]!.no('just text');
+    await q;
+    expect(r.meta.error).toMatchObject({ status: null, message: 'just text' });
+    const z = r.load();
+    calls[3]!.no(42);
+    await z;
+    expect(r.meta.error).toMatchObject({ status: null, message: '42', detail: null });
+  });
+
+  test('arguments with no JSON: the same values load nothing again (the wire pass too), other ones load', async () => {
+    const { calls, run } = fn();
+    const { retag } = mount({ x: [call(run)] }, ((st: { tag: string }) => [BigInt(st.tag.length)]) as never);
+    expect(calls).toHaveLength(1);
+    retag('b');
+    await settle();
+    expect(calls).toHaveLength(1);
+    retag('bb');
+    await settle();
+    expect(calls.map((c) => c.args[0])).toEqual([1n, 2n]);
   });
 });
 

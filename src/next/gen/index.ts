@@ -1,28 +1,34 @@
 // The generator of the next back end (docs/proposals/next-backend.md §1.1, §1.2): a compiled page (`CompiledParts`, the
 // compiler's output as it is) as one ES module of direct DOM code that imports the runtime's small modules
 // (src/next/rt, by specifier: gen imports no rt value, §4.3). Task 1.7: one module per page (no split, §2), with roots,
-// value writers, if / else, choices, lists, lets and state; resources, handlers, actions and the rest are later tasks
-// (`GenOpts.todo`).
+// value writers, if / else, choices, lists, lets and state; task 1.8: resources (emit-res.ts); handlers, actions and
+// the rest are later tasks (`GenOpts.todo`).
 //
 // Node only: build-time code, which may import the compiler and src/ir.ts but nothing of main's interpreter directly
 // (§4.3). It takes the parts as `compileParts` returns them and compacts the IR itself (`compactIR`: the path table),
 // as main's page module carries it; an IR compacted already is taken as it is.
 import * as parse5 from 'parse5';
+import type { ApisDef } from '../../compiler/apis.js';
 import type { CompiledParts, HelperManifest } from '../../compiler/types.js';
 import { compactIR, type IR } from '../../ir.js';
 import { emitRoots, emitTemplate, reachable, type Cx } from './emit-dom.js';
+import { emitResources } from './emit-res.js';
 import { Imports, RT, type Format } from './imports.js';
 
 export type { Format } from './imports.js';
 
 /** What the generator reads of a compiled page; `ir` as the compiler gives it, or compacted already (`compactIR`, with its path table). */
-export type GenParts = Pick<CompiledParts, 'html' | 'ir' | 'fns' | 'helpers' | 'namespaces'> & Partial<Pick<CompiledParts, 'static' | 'scripts' | 'lazy' | 'lazyHelpers' | 'remote' | 'lang' | 'contentNs'>>;
+export type GenParts = Pick<CompiledParts, 'html' | 'ir' | 'fns' | 'helpers' | 'namespaces'> & Partial<Pick<CompiledParts, 'static' | 'scripts' | 'lazy' | 'lazyHelpers' | 'remote' | 'lang' | 'contentNs' | 'calls'>>;
 
 export interface GenOpts {
   /** `module` (default): ES imports, for a build; `function`: a body for `new Function('sn$im', 'sn$o', code)` (render(), §4.1) */
   format?: Format;
   /** the app's helpers (`sinter({ helpers })`'s manifest): the helpers the page's code calls are imported from where they are declared */
   helpers?: HelperManifest;
+  /** the app's actions module (`sinter.actions.js`'s manifest): the action functions the page's code calls (`<sn-resource call>`) are imported from it, as main's */
+  actions?: HelperManifest;
+  /** `sinter({ apis })`, resolved: a page that requests from an API with a `token` imports req-token.ts */
+  apis?: ApisDef | null;
   /**
    * what a later task generates (resources, handlers, actions, models, streams...): `throw` (default) stops with an
    * error naming it and its task; `skip` leaves it out and lists it in `GeneratedPage.todo` (tests of what is generated)
@@ -75,18 +81,21 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
 
   pageLater(parts, ir, later);
   const T = name('T'), PS = name('PS');
+  // the mount's page parameter, named once something takes the page
+  let pg: string | undefined;
   const ids = reachable(ir);
-  const body = [...ids.flatMap((t) => emitTemplate(cx, t, '  ')), ...emitRoots(cx, '  ')];
+  // resources first: every binding that reads one finds it made
+  const body = [...emitResources(cx, () => (pg ??= name('pg')), opts.apis, '  '), ...ids.flatMap((t) => emitTemplate(cx, t, '  ')), ...emitRoots(cx, '  ')];
   const page = im.rt('core', 'page');
   const used = [...uses.keys()];
   // the helpers and runtime names the page's code calls (main's page module imports them from its runtime)
-  imports(parts, used, im, opts.helpers, later);
+  imports(parts, used, im, opts, later);
   const hoisted = new Map(used.filter((i) => uses.get(i)! > 1).sort((a, b) => a - b).map((i) => [i, name(`f${i}`)]));
   const fill = (s: string) => s.replace(/\u0002(\d+)\u0002/g, (_, i) => hoisted.get(+i) ?? parts.fns[+i]!);
 
   const templates = ir.templates.map((t, i) => (ids.includes(i) ? (tpls.get(i) ?? (t.tx ? RUN : t.a ? ANCHOR : null)) : null));
   for (const t of ids) if (templates[t] == null) throw new Error(`sinter: template ${t} has no HTML in the page`);
-  const mount = format == 'module' ? `${page}(${PS}, ${T}, () => {` : `return ${page}(${PS}, ${T}, () => {`;
+  const mount = `${format == 'module' ? '' : 'return '}${page}(${PS}, ${T}, (${pg ?? ''}) => {`;
   const code = [
     ...im.lines(format),
     `const ${T} = [${arrayHoles(templates)}];`,
@@ -132,7 +141,6 @@ function headTemplates(page: string): { html: string; tpls: Map<number, string> 
 
 /** What the page needs that a later task generates, as a whole (resources, streams, `$url`, `$now`...). */
 function pageLater(parts: GenParts, ir: Cx['ir'], later: Cx['later']) {
-  if (ir.resources.length) later('resources (`<sn-resource>`)', '1.8');
   if (ir.syncs?.length) later('server-event streams (`<sn-sync>`)', 'phase 3');
   if (ir.actions.length) later('actions', '1.10');
   if (ir.si) later('`data-sn-signed-in`', '1.15');
@@ -143,13 +151,13 @@ function pageLater(parts: GenParts, ir: Cx['ir'], later: Cx['later']) {
   if (readsUrl(ir)) later('`$url`', '1.6');
 }
 
-/** Whether a binding reads `$url` (a dependency at or below its fixed node). */
+/** Whether a binding or a resource reads `$url` (a dependency at or below its fixed node). */
 function readsUrl(ir: Cx['ir']): boolean {
   const u = ir.ps.x.$url;
   if (u == null) return false;
   const under = (n: number): boolean => n == u || (n >= 0 && under(ir.ps.p[n]!));
   const nodes = [...ir.roots, ...ir.templates.flatMap((t) => t.nodes)];
-  return nodes.some((nd) => nd.b.some((b) => b.k != 'on' && (b.d ?? []).some((d) => under(d as number))));
+  return nodes.some((nd) => nd.b.some((b) => b.k != 'on' && (b.d ?? []).some((d) => under(d as number)))) || ir.resources.some((r) => (r.deps ?? []).some((d) => under(d as number)));
 }
 
 /**
@@ -157,7 +165,7 @@ function readsUrl(ir: Cx['ir']): boolean {
  * from its runtime) and the app's helpers and namespace members, each from the module that declares it, as main's
  * `helperImports`.
  */
-function imports(parts: GenParts, used: number[], im: Imports, helpers: HelperManifest | undefined, later: Cx['later']) {
+function imports(parts: GenParts, used: number[], im: Imports, { helpers, actions }: GenOpts, later: Cx['later']) {
   const ids = new Set<string>();
   for (const i of used) for (const m of parts.fns[i]!.matchAll(NAME)) ids.add(m[0]);
   for (const h of ['$k', ...parts.helpers.builtin]) if (ids.has(h)) im.from(`${RT}helpers`, h, h);
@@ -172,6 +180,14 @@ function imports(parts: GenParts, used: number[], im: Imports, helpers: HelperMa
     const info = helpers?.namespaces[ns];
     if (!info || info.module.startsWith('sinter:content/')) { later(`content namespaces (\`${ns}\`)`, 'phase 2'); continue; }
     im.from(info.from?.[m]?.module ?? info.module, info.from?.[m]?.name ?? m, local);
+  }
+  // action functions (`<sn-resource call>`; `data-sn-call` is task 1.10's): `$a$name` / `$a$ns$member`, as main imports them
+  for (const c of parts.calls ?? []) {
+    const [ns, m] = c.includes('.') ? c.split('.') as [string, string] : [null, c], local = ns ? `$a$${ns}$${m}` : `$a$${m}`;
+    if (!ids.has(local)) continue;
+    const mod = ns ? actions?.namespaces[ns]?.module : actions?.module;
+    if (!mod) throw new Error(`sinter: the page calls action function \`${c}\`: generatePage needs the actions manifest (opts.actions)`);
+    im.from(mod, m, local);
   }
 }
 

@@ -1,22 +1,30 @@
-// Generated code on the runtime (task 1.7's smoke test): a static page and a page with a text binding over state,
-// generated in `function` form (as render() will evaluate it, docs/proposals/next-backend.md §4.1) and mounted on
-// happy-dom with the runtime's own modules (the writers are task 1.2's dom.ts).
+// Generated code on the runtime (task 1.7's smoke test): a static page, a page with a text binding over state, and
+// (task 1.8) a page with resources inside a state scope (a single object with `when`, a `call` resource), generated
+// in `function` form (as render() will evaluate it, docs/proposals/next-backend.md §4.1) and mounted on happy-dom with
+// the runtime's own modules (the writers are task 1.2's dom.ts).
 import { afterEach, describe, expect, test } from 'vitest';
 import * as core from '../../../src/next/rt/core.js';
 import * as dom from '../../../src/next/rt/dom.js';
 import * as scope from '../../../src/next/rt/scope.js';
+import * as res from '../../../src/next/rt/res.js';
+import * as resCall from '../../../src/next/rt/res-call.js';
+import * as url from '../../../src/shared/url.js';
+import { setEnv } from '../../../src/next/rt/env.js';
 import { generatePage } from '../../../src/next/gen/index.js';
-import { compileFixture } from './fixtures.js';
+import { compileFixture, fixtureOpts } from './fixtures.js';
 
 const RT = '@tiaforge-ui/sinter/next/';
-const modules: Record<string, object> = { [`${RT}core`]: core, [`${RT}dom`]: dom, [`${RT}scope`]: scope };
+const modules: Record<string, object> = {
+  [`${RT}core`]: core, [`${RT}dom`]: dom, [`${RT}scope`]: scope, [`${RT}res`]: res, [`${RT}res-call`]: resCall,
+  [`${RT}helpers`]: url,
+};
 
 let pg: core.Page | null = null;
-afterEach(() => { if (pg) core.destroy(pg); pg = null; document.body.innerHTML = ''; });
+afterEach(() => { if (pg) core.destroy(pg); pg = null; document.body.innerHTML = ''; setEnv(null); });
 
 /** The fixture's page in a fresh container, its module run with `opts`: the page, the container, and the generated page. */
 function mount(name: string, opts: core.PageOpts = {}) {
-  const g = generatePage(compileFixture(name), { format: 'function', todo: 'skip' });
+  const g = generatePage(compileFixture(name), { format: 'function', todo: 'skip', ...fixtureOpts(name) });
   const box = document.createElement('div');
   box.innerHTML = /<body>([\s\S]*)<\/body>/.exec(g.html)![1]!;
   document.body.append(box);
@@ -55,5 +63,35 @@ describe('generated pages on the runtime', () => {
     core.mark(pg!, 5);
     await tick();
     expect(p.textContent).toBe('Hello, Lin');
+  });
+
+  test('resources in a state scope: loaded at once, the URL reads the state, a write reloads; a call resource', async () => {
+    const sent: string[] = [], digests: unknown[][] = [];
+    setEnv({
+      href: () => 'http://localhost/',
+      fetch: async (r) => {
+        sent.push(r.url);
+        const slug = /articles\/(\w+)/.exec(r.url)?.[1];
+        return new Response(JSON.stringify(slug ? { article: { title: `Title ${slug}` } } : [{ id: 1 }, { id: 2 }]), { headers: { 'Content-Type': 'application/json' } });
+      },
+    });
+    modules['/src/crypto.ts'] = { sha256: async (s: string, enc: string, c: resCall.CallContext) => { digests.push([s, enc, c.signal instanceof AbortSignal]); return `#${s}`; } };
+    const { box } = mount('single', { wire: 'now' });
+    expect(sent).toEqual(['http://localhost/api/articles/a', 'http://localhost/api/search?q=']);
+    await tick();
+    await tick();
+    expect(box.querySelector('h1')!.textContent).toBe('Title a');
+    expect(box.querySelector('code')!.textContent).toBe('#a');
+    expect(box.querySelector('output')!.textContent).toBe('2');
+    const st = scope.stateOf(box.querySelector('main')!) as { slug: string };
+    st.slug = 'b';
+    // the handler's write (task 1.10 generates it)
+    core.mark(pg!, compileFixture('single').ir.roots[1]!.b[0]!.w![0] as number);
+    await tick();
+    await tick();
+    expect(sent.slice(2)).toEqual(['http://localhost/api/articles/b']);
+    expect(box.querySelector('h1')!.textContent).toBe('Title b');
+    expect(box.querySelector('code')!.textContent).toBe('#b');
+    expect(digests).toEqual([['a', 'hex', true], ['b', 'hex', true]]);
   });
 });

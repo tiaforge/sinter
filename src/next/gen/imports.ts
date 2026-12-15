@@ -4,7 +4,7 @@
 // order, then the app's modules in the order first used; names in the order first used.
 
 /** The runtime's modules, `@tiaforge-ui/sinter/next/<module>` (src/next/rt), in the order their imports are written. */
-export const RT_MODULES = ['core', 'dom', 'if', 'list', 'scope', 'helpers'] as const;
+export const RT_MODULES = ['core', 'dom', 'if', 'list', 'scope', 'req-token', 'res', 'res-call', 'res-cache', 'helpers'] as const;
 export type RtModule = (typeof RT_MODULES)[number];
 export const RT = '@tiaforge-ui/sinter/next/';
 
@@ -16,7 +16,7 @@ export const RT = '@tiaforge-ui/sinter/next/';
 export type Format = 'module' | 'function';
 
 export class Imports {
-  /** by specifier: imported name -> the local name the code uses */
+  /** by specifier: imported name -> the local name the code uses (none: imported for its effect only) */
   private by = new Map<string, Map<string, string>>();
 
   /** @param local the local name for an imported one (it avoids every identifier the page's own code uses) */
@@ -34,6 +34,9 @@ export class Imports {
     return l;
   }
 
+  /** `spec` imported for its effect alone (a module that hooks in as it loads, as req-token.ts), unless names are imported from it. */
+  side(spec: string): void { if (!this.by.has(spec)) this.by.set(spec, new Map()); }
+
   /** The specifiers imported, runtime first (in `RT_MODULES` order), then the app's. */
   specifiers(): string[] {
     const rank = (s: string) => { const i = RT_MODULES.indexOf(s.slice(RT.length) as RtModule); return s.startsWith(RT) && i >= 0 ? i : RT_MODULES.length; };
@@ -43,7 +46,9 @@ export class Imports {
   /** The import lines. */
   lines(format: Format): string[] {
     return this.specifiers().map((spec) => {
-      const names = [...this.by.get(spec)!].map(([n, l]) => (format == 'module' ? (n == l ? n : `${n} as ${l}`) : n == l ? n : `${n}: ${l}`));
+      const m = this.by.get(spec)!;
+      if (!m.size) return format == 'module' ? `import ${JSON.stringify(spec)};` : `sn$im(${JSON.stringify(spec)});`;
+      const names = [...m].map(([n, l]) => (format == 'module' ? (n == l ? n : `${n} as ${l}`) : n == l ? n : `${n}: ${l}`));
       return format == 'module'
         ? `import { ${names.join(', ')} } from ${JSON.stringify(spec)};`
         : `const { ${names.join(', ')} } = sn$im(${JSON.stringify(spec)});`;

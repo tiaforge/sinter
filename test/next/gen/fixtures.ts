@@ -1,11 +1,13 @@
 // Pages the generator's tests compile (test/next/gen/*.test.ts): the compiler's golden fixtures
 // (test/compiler/golden) and small pages in the style of main's behaviour tests, each picked for what the
 // generator emits for it (roots, value writers, branches, choices, lists, lets, state, components, text runs,
-// foreign content). Compiled as `render()` compiles a page (`prerender: true`): a handler writes every state field
+// foreign content, resources). Compiled as `render()` compiles a page (`prerender: true`): a handler writes every state field
 // that must stay a binding, so no branch is decided and no list unrolled at build time.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { compileParts, type CompiledParts, type HelperManifest } from '../../../src/compiler/index.js';
+import type { OpenApiSpec } from '../../../src/compiler/openapi.js';
+import { resolveApis, type ApiOptions, type ApisDef } from '../../../src/compiler/apis.js';
 import { compactIR } from '../../../src/ir.js';
 
 const golden = resolve(__dirname, '../../compiler/golden');
@@ -16,6 +18,10 @@ export interface Fixture {
   components?: Record<string, string>;
   /** the app's helpers manifest (default: none) */
   helpers?: HelperManifest;
+  /** the app's actions manifest (`<sn-resource call>`) */
+  actions?: HelperManifest;
+  /** `sinter({ apis })` as an app writes it */
+  apis?: Record<string, ApiOptions>;
 }
 
 /** a handler that writes `fields`: they stay bindings (nothing is a build-time constant) */
@@ -94,19 +100,62 @@ export const FIXTURES: Record<string, Fixture> = {
 </main>`),
     helpers: { module: '/src/helpers.ts', names: ['fmt'], from: { fmt: { module: '/src/lib/fmt.ts', name: 'format' } }, namespaces: { math: { module: '/src/math.ts', members: ['twice'] } } },
   },
+  // a RealWorld-like home: a list resource on an API with a token (select, key, total, order, cache, its URL reading
+  // state), the signed-in user (a single object, cached), tags only a dialog reads (low priority), a built-in helper
+  articles: {
+    html: page(`<sn-resource name="user" src="/user" cache></sn-resource>
+<div class="home" data-sn-state="{ tag: '', page: 1 }">${W("tag = 'dragons'; page++")}
+  <sn-resource name="articles" src="/articles?tag={tag}&offset={(page - 1) * 10}&limit=10" select="articles" key="slug"
+    total="articlesCount" order="-createdAt" cache="5m"></sn-resource>
+  <sn-resource name="tags" src="/tags" select="tags"></sn-resource>
+  <nav data-sn-show="user"><b data-sn-text="user?.username"></b></nav>
+  <p class="loading" data-sn-show="$meta.articles.loading && !articles.length">Loading articles…</p>
+  <ul><template data-sn-for="a in articles" data-sn-key="a.slug"><li><h2 data-sn-text="a.title"></h2><time data-sn-text="date(a.createdAt)"></time></li></template></ul>
+  <p data-sn-text="($meta.articles.total ?? 0) + ' articles'"></p>
+  <dialog id="tags"><template data-sn-for="t in tags" data-sn-key="t"><a data-sn-text="t"></a></template></dialog>
+</div>`),
+    apis: { main: { base: '/api', default: true, token: { storage: 'local:jwt', scheme: 'Token', required: ['GET /user'] }, operations: { 'GET /user': {}, 'GET /articles': { query: ['tag', 'offset', 'limit'] }, 'GET /tags': {} } } },
+  },
+  // a single-object resource with `when`, one an action function feeds (`call`), one with a typed filter (a model's keystrokes)
+  single: {
+    html: page(`<main data-sn-state="{ slug: 'a', q: '' }">${W("slug = 'b'")}
+  <sn-resource name="article" src="/api/articles/{slug}" select="article" when="slug"></sn-resource>
+  <sn-resource name="digest" call="crypto.sha256(slug, 'hex')" when="slug"></sn-resource>
+  <sn-resource name="hits" src="/api/search?q={q}" key="id"></sn-resource>
+  <h1 data-sn-text="article?.title"></h1>
+  <p data-sn-text="$meta.article.error?.message"></p>
+  <code data-sn-text="digest"></code>
+  <input data-sn-model="q"><output data-sn-text="hits.length"></output>
+</main>`),
+    actions: { module: '/src/sinter.actions.ts', names: [], namespaces: { crypto: { module: '/src/crypto.ts', members: ['sha256'] } } },
+  },
   // the compiler's golden pages: resources, streams, actions, pagination, components
   components: { html: readFileSync(`${golden}/components.html`, 'utf8'), components: GOLDEN_COMPONENTS },
   contacts: { html: readFileSync(`${golden}/contacts.html`, 'utf8') },
   messages: { html: readFileSync(`${golden}/messages.html`, 'utf8') },
 };
 
+/** A fixture's resolved `apis` (null: none) and the specs they make (`operations`), as the project resolves them. */
+function fixtureApis(name: string): { apis: ApisDef | null; specs: OpenApiSpec[] } {
+  const a = FIXTURES[name]!.apis, specs: OpenApiSpec[] = [];
+  if (!a) return { apis: null, specs };
+  const r = resolveApis({ apis: a }, (doc) => { specs.push({ file: 'openapi.yml', doc } as OpenApiSpec); return specs.length - 1; }, specs, 'sinter.config.js');
+  if (r.diagnostics.length) throw new Error(r.diagnostics.map((d) => d.message).join('; '));
+  return { apis: r.apis, specs };
+}
+
+/** The generator's options for a fixture: its helpers, actions and APIs. */
+export const fixtureOpts = (name: string) => ({ helpers: FIXTURES[name]!.helpers, actions: FIXTURES[name]!.actions, apis: fixtureApis(name).apis });
+
 /** A fixture compiled as render() compiles a page, its IR as the page module carries it (`compactIR`). */
 export function compileFixture(name: string): CompiledParts {
   const f = FIXTURES[name]!;
+  const { apis, specs } = fixtureApis(name);
   const comps = f.components ?? {};
   const parts = compileParts(f.html, {
     file: `${golden}/${name}.html`, root: golden, dev: false, prerender: true, moduleSrc: `/@sinter/${name}.html.js`,
     helpers: f.helpers ?? { module: null, names: [], namespaces: {} }, componentNames: Object.keys(comps),
+    ...(f.actions ? { actions: f.actions } : {}), ...(apis ? { apis, openapi: specs } : {}),
     readFile: (p: string) => { const m = /\/src\/components\/(.+)\.html$/.exec(p); if (m && m[1]! in comps) return comps[m[1]!]!; throw new Error(`missing: ${p}`); },
   });
   const errors = parts.diagnostics.filter((d) => d.severity === 'error');

@@ -22,4 +22,4 @@ page(PS, T, () => {
   when(root(4), 1, ($) => (!$.$r.messages.length), [11], 2);
 });
 
-// todo: ["resources (`<sn-resource>`) (task 1.8)","server-event streams (`<sn-sync>`) (phase 3)","actions (task 1.10)","`$now` (not planned yet)","event handlers and actions (`data-sn-on-*`, `data-sn-<method>`) (task 1.10)"]
+// todo: ["server-event streams (`<sn-sync>`) (phase 3)","actions (task 1.10)","`$now` (not planned yet)","`$url` (task 1.6)","pagination (`paginate`, res-pager.ts: its options are not in CONTRACT.md yet) (task 1.6)","event handlers and actions (`data-sn-on-*`, `data-sn-<method>`) (task 1.10)"]

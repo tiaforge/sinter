@@ -6,11 +6,11 @@
 import * as acorn from 'acorn';
 import { describe, expect, test } from 'vitest';
 import { generatePage, type GenOpts } from '../../../src/next/gen/index.js';
-import { FIXTURES, compileFixture } from './fixtures.js';
+import { FIXTURES, compileFixture, fixtureOpts } from './fixtures.js';
 
 const gen = (name: string, o: GenOpts = {}) => {
   const parts = compileFixture(name);
-  return { parts, out: generatePage(parts, { todo: 'skip', helpers: FIXTURES[name]!.helpers, ...o }) };
+  return { parts, out: generatePage(parts, { todo: 'skip', ...fixtureOpts(name), ...o }) };
 };
 
 /** Every node of an acorn AST. */
@@ -38,9 +38,14 @@ describe('generated page modules', () => {
   test.each(names.filter((n) => n != 'static'))('%s: parses, imports what it calls and nothing else', (name) => {
     const { out } = gen(name);
     const ast = acorn.parse(out.code!, { ecmaVersion: 'latest', sourceType: 'module' });
-    const imported = new Map<string, string>();
-    for (const n of ast.body) if (n.type == 'ImportDeclaration') for (const s of n.specifiers) imported.set(s.local.name, n.source.value as string);
-    expect(new Set(imported.values())).toEqual(new Set(out.imports));
+    const imported = new Map<string, string>(), specs = new Set<string>();
+    for (const n of ast.body) if (n.type == 'ImportDeclaration') {
+      specs.add(n.source.value as string);
+      for (const s of n.specifiers) imported.set(s.local.name, n.source.value as string);
+    }
+    expect(specs).toEqual(new Set(out.imports));
+    // only a module that hooks in as it loads is imported for its effect alone
+    for (const n of ast.body) if (n.type == 'ImportDeclaration' && !n.specifiers.length) expect(n.source.value).toBe('@tiaforge-ui/sinter/next/req-token');
     // each imported name is referenced outside its import
     const refs = new Set<string>();
     for (const n of nodes(ast)) if (n.type == 'Identifier') refs.add(n.name);
@@ -120,8 +125,9 @@ describe('what the generator decides', () => {
 
   test('what a later task generates throws by default, naming the task', () => {
     expect(() => generatePage(compileFixture('text'))).toThrow(/event handlers and actions .*\(task 1\.10\)/);
-    expect(() => generatePage(compileFixture('contacts'))).toThrow(/resources .*\(task 1\.8\)/);
-    expect(gen('contacts').out.todo).toEqual(expect.arrayContaining([expect.stringMatching(/task 1\.8/), expect.stringMatching(/models/)]));
+    expect(gen('messages').out.todo).toEqual(expect.arrayContaining([expect.stringMatching(/^pagination .*\(task 1\.6\)$/)]));
+    expect(gen('contacts').out.todo).toEqual(expect.arrayContaining([expect.stringMatching(/streams/), expect.stringMatching(/models/)]));
+    expect(gen('contacts').out.todo.join()).not.toMatch(/resource/);
   });
 
   test('the IR as the compiler gives it is compacted here: the same module as from a compacted one', async () => {
