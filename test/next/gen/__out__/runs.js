@@ -4,7 +4,7 @@ import { when } from "@tiaforge-ui/sinter/next/if";
 import { list } from "@tiaforge-ui/sinter/next/list";
 import { state } from "@tiaforge-ui/sinter/next/scope";
 const T = ["<!--sn--><!----><!--/sn-->", "<!--sn--><!----><!--/sn-->", "<svg><circle r=\"1\"></circle></svg>"];
-const PS = {"p":[-1,-1,-1,2,2,2,5,5,7,5,9,2,-1],"k":{"4":"**","6":"#","7":"{$i0}","9":"{$i2}"},"r":[0,0,0,0,[6,8,10,11],[6],0,0,0,0,0,[11]],"x":{"$locale":0,"$url":12,"$now":1,"$s0.**":4,"$s0.$error":3}};
+const PS = {"p":[,,,,,,,,7,,9],"k":{"7":"{$i0}","9":"{$i2}"},"r":[0,0,0,0,[6,8,10,11],[6],0,0,0,0,0,[11]],"x":{"$locale":0,"$url":12,"$now":1,"$s0.**":4,"$s0.$error":3}};
 const f3 = ($) => ($.p.x);
 const f4 = ($) => ($.$s0.ps);
 page(PS, T, () => {

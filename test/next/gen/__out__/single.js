@@ -7,7 +7,7 @@ import { call } from "@tiaforge-ui/sinter/next/res-call";
 import { $hq, $hv } from "@tiaforge-ui/sinter/next/helpers";
 import { sha256 as $a$crypto$sha256 } from "/src/crypto.ts";
 const T = [];
-const PS = {"p":[-1,-1,1,2,1,1,-1,-1,7,8,7,7,11,-1,13,13,13,13,-1],"k":{"15":"**"},"r":[0,0,[3],0,0,0,0,0,[9],0,[10],[12],0,0,0,[16,17],[16],[17]],"x":{"$locale":0,"$url":18,"$now":6,"$r.article":8,"$meta.article":2,"$r.digest":10,"$meta.digest":4,"$r.hits":11,"$meta.hits":5,"$s0.**":15,"$s0.$error":14}};
+const PS = {"p":[],"r":[0,0,[3],0,0,0,0,0,[9],0,[10],[12],0,0,0,[16,17],[16],[17]],"x":{"$locale":0,"$url":18,"$now":6,"$r.article":8,"$meta.article":2,"$r.digest":10,"$meta.digest":4,"$r.hits":11,"$meta.hits":5,"$s0.**":15,"$s0.$error":14}};
 const f0 = ($) => ({ slug: 'a', q: '' });
 const f2 = ($) => ($.$s0.slug);
 page(PS, T, (pg) => {

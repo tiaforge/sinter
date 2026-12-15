@@ -15,6 +15,7 @@ import { localSignIn } from '../../compiler/url-code.js';
 import { compactIR, type IR } from '../../ir.js';
 import { emitRoots, emitTemplate, reachable, type Cx } from './emit-dom.js';
 import { emitResources } from './emit-res.js';
+import { pathTable } from './compact.js';
 import { Imports, RT, type Format } from './imports.js';
 
 export type { Format } from './imports.js';
@@ -131,7 +132,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   const code = [
     ...im.lines(format),
     `const ${T} = [${arrayHoles(templates)}];`,
-    `const ${PS} = ${JSON.stringify(ir.ps)};`,
+    `const ${PS} = ${pathTable(ir.ps)};`,
     ...datesLine,
     ...[...hoisted].map(([i, n]) => `const ${n} = ${parts.fns[i]};`),
     mount,

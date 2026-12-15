@@ -8,7 +8,7 @@ import { resource } from "@tiaforge-ui/sinter/next/res";
 import { cache } from "@tiaforge-ui/sinter/next/res-cache";
 import { date, $hq } from "@tiaforge-ui/sinter/next/helpers";
 const T = ["<li><h2></h2><time></time></li>", "<a></a>"];
-const PS = {"p":[-1,-1,1,2,2,1,1,-1,-1,8,9,8,8,12,-1,14,14,14,14,-1],"k":{"16":"**"},"r":[[0],0,[3,4],0,0,0,0,0,0,[9,10],0,[11],[12,13],0,0,0,[17,18],[17],[18]],"x":{"$locale":0,"$url":19,"$now":7,"$r.user":12,"$meta.user":6,"$r.articles":9,"$meta.articles":2,"$r.tags":11,"$meta.tags":5,"$s0.**":16,"$s0.$error":15}};
+const PS = {"p":[],"r":[[0],0,[3,4],0,0,0,0,0,0,[9,10],0,[11],[12,13],0,0,0,[17,18],[17],[18]],"x":{"$locale":0,"$url":19,"$now":7,"$r.user":12,"$meta.user":6,"$r.articles":9,"$meta.articles":2,"$r.tags":11,"$meta.tags":5,"$s0.**":16,"$s0.$error":15}};
 const f0 = ($) => ({ tag: '', page: 1 });
 const f12 = ($) => ($.t);
 page1(PS, T, (pg) => {

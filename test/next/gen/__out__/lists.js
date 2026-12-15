@@ -4,7 +4,7 @@ import { when } from "@tiaforge-ui/sinter/next/if";
 import { list } from "@tiaforge-ui/sinter/next/list";
 import { state } from "@tiaforge-ui/sinter/next/scope";
 const T = ["<li><span></span>\n    <!--sn--><!--/sn-->\n    <div><button>t</button><!--sn--><!--/sn--></div>\n  </li>", "<em></em>", "<p></p>"];
-const PS = {"p":[-1,-1,-1,2,2,2,2,6,6,8,8,8,11,11,-1,14,14,14,-1],"k":{"4":"**","7":"#","8":"{$i0}","12":"#","13":"{$i1}","16":"**"},"r":[0,0,0,0,[5,7,9,10,12,13],[5],[7],0,0,0,0,0,0,0,0,0,[17],[17]],"x":{"$locale":0,"$url":18,"$now":1,"$s0.**":4,"$s0.$error":3,"$s1.**":16,"$s1.$error":15}};
+const PS = {"p":[,,,,,,,,,8,8,8,11,11],"k":{"8":"{$i0}","13":"{$i1}"},"r":[0,0,0,0,[5,7,9,10,12,13],[5],[7],0,0,0,0,0,0,0,0,0,[17],[17]],"x":{"$locale":0,"$url":18,"$now":1,"$s0.**":4,"$s0.$error":3,"$s1.**":16,"$s1.$error":15}};
 const f6 = ($) => ($.g);
 page(PS, T, () => {
   tpl(0, (n) => {

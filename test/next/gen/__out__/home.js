@@ -9,7 +9,7 @@ import { pager, append } from "@tiaforge-ui/sinter/next/res-pager";
 import { cache } from "@tiaforge-ui/sinter/next/res-cache";
 import { $lang, $hq, $dates } from "@tiaforge-ui/sinter/next/helpers";
 const T = ["<li></li>", "<li></li>"];
-const PS = {"p":[-1,-1,1,2,2,1,-1,-1,7,7,-1,10,10,10],"r":[[0],0,[3,4],0,0,0,0,0,[8],[9],[11,12,13],0,[12]],"x":{"$locale":0,"$url":10,"$now":6,"$r.articles":8,"$meta.articles":2,"$url.page":12,"$r.feed":9,"$meta.feed":5}};
+const PS = {"p":[],"r":[[0],0,[3,4],0,0,0,0,0,[8],[9],[11,12,13],0,[12]],"x":{"$locale":0,"$url":10,"$now":6,"$r.articles":8,"$meta.articles":2,"$url.page":12,"$r.feed":9,"$meta.feed":5}};
 const date = $dates("en", { long: ["January \u0001, \u0003","February \u0001, \u0003","March \u0001, \u0003","April \u0001, \u0003","May \u0001, \u0003","June \u0001, \u0003","July \u0001, \u0003","August \u0001, \u0003","September \u0001, \u0003","October \u0001, \u0003","November \u0001, \u0003","December \u0001, \u0003"] });
 page1(PS, T, (pg) => {
   $apis([{"n":"main","b":"/api","t":{"s":"l","k":"jwt","h":"Authorization","p":"Token ","r":["/articles/feed"],"i":"/login"}},{"n":"site","b":""}]);

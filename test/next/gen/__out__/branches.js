@@ -3,7 +3,7 @@ import { txt, at, tpl, root } from "@tiaforge-ui/sinter/next/dom";
 import { when } from "@tiaforge-ui/sinter/next/if";
 import { state } from "@tiaforge-ui/sinter/next/scope";
 const T = ["<section><b></b><!--sn--><!--/sn--></section>", "<i></i>", "<p>off</p>"];
-const PS = {"p":[-1,-1,-1,2,2,2,2,2,-1],"k":{"4":"**"},"r":[0,0,0,0,[5,6,7],[5],[6],[7]],"x":{"$locale":0,"$url":8,"$now":1,"$s0.**":4,"$s0.$error":3}};
+const PS = {"p":[],"r":[0,0,0,0,[5,6,7],[5],[6],[7]],"x":{"$locale":0,"$url":8,"$now":1,"$s0.**":4,"$s0.$error":3}};
 page(PS, T, () => {
   tpl(0, (n1) => {
     txt(at(n1, [0,0]), ($) => ($.$s0.n), [6]);

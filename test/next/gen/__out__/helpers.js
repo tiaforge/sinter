@@ -5,7 +5,7 @@ import { date } from "@tiaforge-ui/sinter/next/helpers";
 import { format as fmt } from "/src/lib/fmt.ts";
 import { twice as math$twice } from "/src/math.ts";
 const T = [];
-const PS = {"p":[-1,-1,-1,2,2,2,2,-1],"k":{"4":"**"},"r":[[0],0,0,0,[5,6],[5],[6]],"x":{"$locale":0,"$url":7,"$now":1,"$s0.**":4,"$s0.$error":3}};
+const PS = {"p":[],"r":[[0],0,0,0,[5,6],[5],[6]],"x":{"$locale":0,"$url":7,"$now":1,"$s0.**":4,"$s0.$error":3}};
 page(PS, T, () => {
   state(root(0), 0, ($) => ({ n: 1, d: '2026-01-02' }), () => {
     const e = root(2);

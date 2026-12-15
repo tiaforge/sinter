@@ -5,7 +5,7 @@ import { list } from "@tiaforge-ui/sinter/next/list";
 import { url } from "@tiaforge-ui/sinter/next/url";
 import { relative } from "@tiaforge-ui/sinter/next/helpers";
 const T = ["\n  <article>\n    <time></time>\n    <button>★</button>\n  </article>\n", "<p>No messages</p>", "<p></p>"];
-const PS = {"p":[-1,-1,1,2,2,2,2,2,-1,-1,9,10,-1,12,12],"r":[[0],0,[3,4,5,6,7],0,0,0,0,0,[8],0,[10,11],0,[13,14]],"x":{"$locale":0,"$url":12,"$now":8,"$r.messages":10,"$meta.messages":2}};
+const PS = {"p":[],"r":[[0],0,[3,4,5,6,7],0,0,0,0,0,[8],0,[10,11],0,[13,14]],"x":{"$locale":0,"$url":12,"$now":8,"$r.messages":10,"$meta.messages":2}};
 page(PS, T, (pg) => {
   url(pg);
   tpl(0, () => {});
