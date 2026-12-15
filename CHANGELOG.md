@@ -154,6 +154,11 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Performance
 
+- The weather and RealWorld examples turn on `compileHints`: Chromium compiles the shared runtime and each page's
+  script as they stream in, not each function at its first call while the page renders. The main thread's script
+  until the page is up went from 22.9 to 18.3 ms on RealWorld's article page (and, measured on the tree before, from
+  19.4 to 15.9 ms on weather and from 22.5 to 13.9 ms on RealWorld's home page), for 22 bytes gzip a script (179 over
+  every RealWorld script). The option's default stays off ([configuration](docs/configuration.md)).
 - The early script builds no `Intl` formatter for a date style on a page in one language (above). The first formatter
   a document builds costs the browser about 10 ms, about 40 ms on a CPU slowed 4×, and it was spent before the first
   paint: on the RealWorld example with embedded data, the script that runs before the first paint went from 67 to

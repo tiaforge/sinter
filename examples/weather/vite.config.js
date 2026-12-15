@@ -9,6 +9,10 @@ export default defineConfig({
   // the page in Vite's overlay, although the page shows it in its error box. A load error is dispatched from the
   // document, which no data-sn-on-sn-error handler can reach, so the page cannot mark it handled (sinter at f4832e5)
   plugins: sinter({
+    // V8's compile hint on the runtime and the page's script: compiled as they stream in, not each function at its first
+    // call on the main thread (2026-12-14: RealWorld home's boot script 22 -> 14 ms, weather's 19 -> 16; about 22 B gzip a
+    // script)
+    compileHints: true,
     // the weather API and its geocoder
     origins: ['https://api.open-meteo.com', 'https://geocoding-api.open-meteo.com']
   })

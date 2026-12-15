@@ -33,7 +33,7 @@ CHROME=/path/to/chrome npm run e2e   # the official e2e suite (e2e/, unchanged)
 | `src/components/` | header, footer, `conduit-seo` (the head component for the title and description), article meta, byline, preview, error list, favorite button (each page declares the `user` resource the header reads); `merge(article, …)` in the favorite button acts on the article where each use got it | |
 | `src/sinter.config.js` | the suite's current-user rules (a response-only middleware: any 4xx from `GET /user` signs out, an empty 200 is an error) | |
 | `src/islands.js` | `window.__conduit_debug__` | |
-| `vite.config.js` | page entries, the dev/preview rewrites for the path patterns, `sinter({ apis })` | |
+| `vite.config.js` | page entries, the dev/preview rewrites for the path patterns, `sinter({ apis })`, `compileHints` (Chromium compiles the runtime and each page's script as they load, not each function at its first call) | |
 | `apis.js` | the API (`sinter({ apis })`): its spec, what each endpoint returns and its token (`localStorage.jwtToken`, sent as `Authorization: Token …`, stored from sign-in, sign-up and settings); pages write paths (`src="/articles"`), its origin is allowed on every page and its requests start before the stylesheets | |
 | `openapi.yml` | the Conduit API spec ([realworld-apps/realworld](https://github.com/realworld-apps/realworld), MIT), which types every resource for `npx sinter check` | |
 

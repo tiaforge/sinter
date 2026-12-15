@@ -29,6 +29,10 @@ export default defineConfig({
     // deployment is static, so off by default
     sinter({
       apis,
+      // V8's compile hint on the runtime and the page's script: compiled as they stream in, not each function at its first
+      // call on the main thread (2026-12-14: RealWorld home's boot script 22 -> 14 ms, weather's 19 -> 16; about 22 B gzip
+      // a script)
+      compileHints: true,
       // the article's body: <md-doc> renders the tree md.parse builds from its markdown (src/sinter.helpers.js)
       libraries: ['@tiaforge-ui/sinter-markdown'],
       // links and navigate() swap the next page in: the e2e suite's settings tests keep reading the page
