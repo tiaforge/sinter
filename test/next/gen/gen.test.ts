@@ -45,7 +45,7 @@ describe('generated page modules', () => {
     }
     expect(specs).toEqual(new Set(out.imports));
     // only a module that hooks in as it loads is imported for its effect alone
-    for (const n of ast.body) if (n.type == 'ImportDeclaration' && !n.specifiers.length) expect(n.source.value).toBe('@tiaforge-ui/sinter/next/req-token');
+    for (const n of ast.body) if (n.type == 'ImportDeclaration' && !n.specifiers.length) expect(['@tiaforge-ui/sinter/next/req-token', '@tiaforge-ui/sinter/next/api']).toContain(n.source.value);
     // each imported name is referenced outside its import
     const refs = new Set<string>();
     for (const n of nodes(ast)) if (n.type == 'Identifier') refs.add(n.name);
@@ -94,7 +94,7 @@ describe('what the generator decides', () => {
     expect(mods('text')).toEqual(['core', 'dom', 'scope']);
     expect(mods('branches')).toEqual(['core', 'dom', 'if', 'scope']);
     expect(mods('lists')).toEqual(['core', 'dom', 'if', 'list', 'scope']);
-    expect(mods('messages')).toEqual(['core', 'dom', 'if', 'list', 'helpers']);
+    expect(mods('messages')).toEqual(['core', 'dom', 'if', 'list', 'url', 'helpers']);
   });
 
   test('head templates move into the module: T by id, the page without them', () => {
@@ -125,7 +125,7 @@ describe('what the generator decides', () => {
 
   test('what a later task generates throws by default, naming the task', () => {
     expect(() => generatePage(compileFixture('text'))).toThrow(/event handlers and actions .*\(task 1\.10\)/);
-    expect(gen('messages').out.todo).toEqual(expect.arrayContaining([expect.stringMatching(/^pagination .*\(task 1\.6\)$/)]));
+    expect(gen('messages').out.todo).toEqual(expect.arrayContaining([expect.stringMatching(/^keyset pagination /)]));
     expect(gen('contacts').out.todo).toEqual(expect.arrayContaining([expect.stringMatching(/streams/), expect.stringMatching(/models/)]));
     expect(gen('contacts').out.todo.join()).not.toMatch(/resource/);
   });

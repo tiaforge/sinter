@@ -3,6 +3,7 @@ import { root, txt, at, tpl, show } from "@tiaforge-ui/sinter/next/dom";
 import { list } from "@tiaforge-ui/sinter/next/list";
 import { state } from "@tiaforge-ui/sinter/next/scope";
 import "@tiaforge-ui/sinter/next/req-token";
+import { $apis } from "@tiaforge-ui/sinter/next/api";
 import { resource } from "@tiaforge-ui/sinter/next/res";
 import { cache } from "@tiaforge-ui/sinter/next/res-cache";
 import { date, $hq } from "@tiaforge-ui/sinter/next/helpers";
@@ -11,6 +12,7 @@ const PS = {"p":[-1,-1,1,2,2,1,1,-1,-1,8,9,8,8,12,-1,14,14,14,14,-1],"k":{"16":"
 const f0 = ($) => ({ tag: '', page: 1 });
 const f12 = ($) => ($.t);
 page1(PS, T, (pg) => {
+  $apis([{"n":"main","b":"/api","t":{"s":"l","k":"jwt","h":"Authorization","p":"Token ","r":["/user"]}},{"n":"site","b":""}]);
   resource(pg, "user", ($) => "/api/user", { x: [cache()] });
   state(root(0), 0, f0, () => {
     resource(pg, "articles", ($) => "/api/articles" + $hq([["tag", ($.$s0.tag)], ["offset", (($.$s0.page - 1) * 10)], "limit=10"]), { d: [17,18], k: ["slug"], s: "articles", t: "articlesCount", o: "-createdAt", x: [cache(300000)] });

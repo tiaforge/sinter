@@ -9,6 +9,13 @@ import * as scope from '../../../src/next/rt/scope.js';
 import * as res from '../../../src/next/rt/res.js';
 import * as resCall from '../../../src/next/rt/res-call.js';
 import * as helpers from '../../../src/next/rt/helpers.js';
+import * as api from '../../../src/next/rt/api.js';
+import * as url from '../../../src/next/rt/url.js';
+import * as resPager from '../../../src/next/rt/res-pager.js';
+import * as list from '../../../src/next/rt/list.js';
+import * as reqToken from '../../../src/next/rt/req-token.js';
+import * as resCache from '../../../src/next/rt/res-cache.js';
+import { R } from '../../../src/next/rt/req.js';
 import { setEnv } from '../../../src/next/rt/env.js';
 import { generatePage } from '../../../src/next/gen/index.js';
 import { compileFixture, fixtureOpts } from './fixtures.js';
@@ -16,11 +23,11 @@ import { compileFixture, fixtureOpts } from './fixtures.js';
 const RT = '@tiaforge-ui/sinter/next/';
 const modules: Record<string, object> = {
   [`${RT}core`]: core, [`${RT}dom`]: dom, [`${RT}scope`]: scope, [`${RT}res`]: res, [`${RT}res-call`]: resCall,
-  [`${RT}helpers`]: helpers,
+  [`${RT}helpers`]: helpers, [`${RT}api`]: api, [`${RT}url`]: url, [`${RT}res-pager`]: resPager, [`${RT}list`]: list, [`${RT}req-token`]: reqToken, [`${RT}res-cache`]: resCache,
 };
 
 let pg: core.Page | null = null;
-afterEach(() => { if (pg) core.destroy(pg); pg = null; document.body.innerHTML = ''; setEnv(null); });
+afterEach(() => { if (pg) core.destroy(pg); pg = null; document.body.innerHTML = ''; setEnv(null); R.apis = []; });
 
 /** The fixture's page in a fresh container, its module run with `opts`: the page, the container, and the generated page. */
 function mount(name: string, opts: core.PageOpts = {}) {
@@ -93,5 +100,45 @@ describe('generated pages on the runtime', () => {
     expect(box.querySelector('h1')!.textContent).toBe('Title b');
     expect(box.querySelector('code')!.textContent).toBe('#b');
     expect(digests).toEqual([['a', 'hex', true], ['b', 'hex', true]]);
+  });
+
+  test('an earlier root and a state init read resources declared in later state scopes: the paint pass does not throw', async () => {
+    const sent: string[] = [];
+    setEnv({
+      href: () => 'http://localhost/',
+      fetch: async (r) => {
+        sent.push(r.url);
+        const body = r.url.includes('/items') ? [{ id: 1 }, { id: 2 }] : r.url.includes('/one') ? { name: 'Ada' } : { v: 7 };
+        return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
+      },
+    });
+    // (mount's `err` throws: a throw in either pass fails the test)
+    const { box } = mount('scopes', { wire: 'now' });
+    expect(box.querySelector('#early')!.textContent).toBe('loading 0 / -');
+    // the first scope's state was made once `one` existed (empty yet): `n` is 'none'
+    expect(box.querySelector('b')!.textContent).toBe('none:');
+    expect(sent).toEqual(['http://localhost/api/items?q=a', 'http://localhost/api/one', 'http://localhost/api/two/none']);
+    await tick();
+    await tick();
+    expect(box.querySelector('#early')!.textContent).toBe('2 / Ada');
+    expect(box.querySelector('b')!.textContent).toBe('none:7');
+  });
+
+  test('RealWorld\'s home: the API table, $url, a numbered pager on $url.page; the feed (`when` false) is not asked for', async () => {
+    const sent: string[] = [];
+    setEnv({
+      href: () => 'http://localhost/?tag=dragons&page=2',
+      storage: () => null,
+      fetch: async (r) => {
+        sent.push(r.url);
+        return new Response(JSON.stringify({ articles: [{ slug: 's', title: 'T', createdAt: '2026-03-04' }], articlesCount: 31 }), { headers: { 'Content-Type': 'application/json' } });
+      },
+    });
+    const { box } = mount('home', { wire: 'now' });
+    expect(sent).toEqual(['http://localhost/api/articles?tag=dragons&offset=10&limit=10']);
+    await tick();
+    await tick();
+    expect(box.querySelector('li')!.textContent).toBe('T March 4, 2026');
+    expect(box.querySelector('p')!.textContent).toBe('page 2 of 4');
   });
 });

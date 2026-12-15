@@ -4,8 +4,8 @@
 // middleware and origins in req.ts (`R.mw`, `R.origins`), what a token change clears in stored.ts (req-token.ts's
 // `T.changed`), a failed load's report in res.ts (`onFail.f`, set below: the module's one top-level statement).
 //
-// Not here yet (later phases; each throws a clear error if called): `date`, `relative`, `number`, `bytes` (the
-// formatters, phase 2), a resource's writes (`upsert`, `merge`, `remove`, `subscribe`: res-write.ts, phase 2); the
+// The formatters `date`, `relative`, `number`, `bytes` are helpers.ts's (task 1.8): `configure({ locale })` is their
+// locale (`L.get`). Not here yet (later phases; each throws a clear error if called): a resource's writes (`upsert`, `merge`, `remove`, `subscribe`: res-write.ts, phase 2); the
 // `/retry`, `/ws`, `/messages` entries are modules of their own (phases 2 and 3). `configure()` keeps every option
 // main has (and `early`, §3.1); the ones no phase-1 module reads yet (`transport`, `retry`, `confirm`, `fieldErrors`,
 // `locale`, `sessionProbe`) are stored in `cfg` for the modules that will.
@@ -13,17 +13,18 @@
 // Types only from main (the imports rule allows them): the ones app code names (`CallContext`, `Transport`,
 // `Change`, `Meta`) are main's own, so a JSDoc `@type` in an app checks the same on both back ends.
 import type { CallContext, Transport } from '../../runtime/app.js';
-import type * as H from '../../runtime/helpers.js';
 import type { Change, Meta, Resource as StoreResource } from '../../runtime/store.js';
 import { schemesOf, STYLE_BAD, urlAllowed } from '../../shared/safe.js';
 import type { Page } from './core.js';
 import { schemes } from './dom.js';
 import { href, navigate as go, replace, session, storage } from './env.js';
-import { R, SinterError, apiFor, type Middleware, type Token } from './req.js';
+import { R, SinterError, apiFor, type Api, type Middleware, type Token } from './req.js';
+import { L } from './helpers.js';
 import { onFail, pages, type Res } from './res.js';
 import { clearStored } from './stored.js';
 
 export { SinterError, clearStored };
+export { date, relative, number, bytes } from './helpers.js';
 export type { CallContext, Change, Meta, Middleware, Transport };
 
 /** `configure({ early })` (§3.1): the middleware passes the inline script's GETs on unchanged, or only adds these constant headers. */
@@ -68,6 +69,8 @@ export function configure(options: Partial<Config>): void {
   Object.assign(cfg, options);
   if (options.request) R.mw = [...options.request];
   if (options.origins) R.origins = [...new Set([...R.origins, ...options.origins])];
+  // the formatters' locale (helpers.ts): the app's source wins over the page's `$lang`
+  if (options.locale !== undefined) { const l = options.locale; L.get = l ? () => l.get() : undefined; }
   // the schemes dom.ts's `attr` (and `attrAllowed`) allows: main's default and these (replaced, as main's option)
   if (options.urlSchemes) { schemes.clear(); for (const x of schemesOf(options.urlSchemes)) schemes.add(x); }
 }
@@ -246,9 +249,13 @@ export const attrAllowed = (el: Element, name: string, value: string): boolean =
 /** Whether `value` may be set as a style property, as `data-sn-style` would set it. */
 export const styleAllowed = (value: string): boolean => !STYLE_BAD.test(value);
 
-// ---- later phases
+// ---- for generated page code
 
-export const date: typeof H.date = /* @__PURE__ */ later('date()');
-export const relative: typeof H.relative = /* @__PURE__ */ later('relative()');
-export const number: typeof H.number = /* @__PURE__ */ later('number()');
-export const bytes: typeof H.bytes = /* @__PURE__ */ later('bytes()');
+/**
+ * The page's API table and the build's origins (main's `$apis(...)` and `$origins(...)` in its page module): the
+ * generator writes it first in the mount of a page that requests (CONTRACT.md); the origins join the allowlist.
+ */
+export function $apis(table: Api[], origins: string[] = []): void {
+  R.apis = table;
+  if (origins.length) R.origins = [...new Set([...R.origins, ...origins])];
+}

@@ -116,6 +116,33 @@ export const FIXTURES: Record<string, Fixture> = {
 </div>`),
     apis: { main: { base: '/api', default: true, token: { storage: 'local:jwt', scheme: 'Token', required: ['GET /user'] }, operations: { 'GET /user': {}, 'GET /articles': { query: ['tag', 'offset', 'limit'] }, 'GET /tags': {} } } },
   },
+  // RealWorld's home as it is (one language, `<html lang>`): `$url` (the tag, the feed, the page), a numbered pager kept
+  // in `$url.page`, an append list ("load more"), the API table with a token, dates in the page's language
+  home: {
+    html: `<!doctype html><html lang="en"><head><title>t</title></head><body>
+<sn-resource cache name="articles" when="$url.feed != 'following'" src="/articles?tag={$url.tag}" paginate="{ numbered: 'offset', size: 10, model: $url.page }"></sn-resource>
+<sn-resource name="feed" when="$url.feed == 'following'" src="/articles/feed" paginate="{ append: { before: $item.id }, size: 20 }"></sn-resource>
+<ul><template data-sn-for="a in articles" data-sn-key="a.slug"><li data-sn-text="a.title + ' ' + date(a.createdAt, 'long')"></li></template></ul>
+<p data-sn-text="'page ' + $meta.articles.page + ' of ' + $meta.articles.pages"></p>
+<ol><template data-sn-for="a in feed" data-sn-key="a.id"><li data-sn-text="a.title"></li></template></ol>
+</body></html>`,
+    apis: { main: { base: '/api', default: true, token: { storage: 'local:jwt', scheme: 'Token', required: ['GET /articles/feed'], signIn: '/login' },
+      operations: { 'GET /articles': { select: 'articles', key: 'slug', total: 'articlesCount', query: ['tag', 'offset', 'limit'] }, 'GET /articles/feed': { select: 'articles', key: 'id', query: ['before', 'limit', 'direction'] } } } },
+  },
+  // a binding of an earlier root, and a state init, read resources declared in later state scopes: every resource is
+  // made first, the scopes whose state a resource makes after it
+  scopes: {
+    html: page(`<p id="early" data-sn-text="($meta.items.loading ? 'loading ' : '') + items.length + ' / ' + (one?.name ?? '-')"></p>
+<section data-sn-state="{ n: one?.name ?? 'none' }">${W("n = 'x'")}
+  <sn-resource name="two" src="/api/two/{n}"></sn-resource>
+  <b data-sn-text="n + ':' + (two?.v ?? '')"></b>
+</section>
+<div data-sn-state="{ q: 'a' }">
+  <sn-resource name="items" src="/api/items?q={q}" key="id"></sn-resource>
+  <sn-resource name="one" src="/api/one"></sn-resource>
+  <i data-sn-text="q"></i>
+</div>`),
+  },
   // a single-object resource with `when`, one an action function feeds (`call`), one with a typed filter (a model's keystrokes)
   single: {
     html: page(`<main data-sn-state="{ slug: 'a', q: '' }">${W("slug = 'b'")}

@@ -8,8 +8,10 @@
 // (§4.3). It takes the parts as `compileParts` returns them and compacts the IR itself (`compactIR`: the path table),
 // as main's page module carries it; an IR compacted already is taken as it is.
 import * as parse5 from 'parse5';
-import type { ApisDef } from '../../compiler/apis.js';
-import type { CompiledParts, HelperManifest } from '../../compiler/types.js';
+import { apiOrigins, runtimeApi, type ApisDef } from '../../compiler/apis.js';
+import { dateTablesCode } from '../../compiler/date-tables.js';
+import type { CompileOptions, CompiledParts, HelperManifest } from '../../compiler/types.js';
+import { localSignIn } from '../../compiler/url-code.js';
 import { compactIR, type IR } from '../../ir.js';
 import { emitRoots, emitTemplate, reachable, type Cx } from './emit-dom.js';
 import { emitResources } from './emit-res.js';
@@ -27,8 +29,15 @@ export interface GenOpts {
   helpers?: HelperManifest;
   /** the app's actions module (`sinter.actions.js`'s manifest): the action functions the page's code calls (`<sn-resource call>`) are imported from it, as main's */
   actions?: HelperManifest;
-  /** `sinter({ apis })`, resolved: a page that requests from an API with a `token` imports req-token.ts */
+  /**
+   * `sinter({ apis })`, resolved: a page that requests (resources, actions) sets the API table (api.ts `$apis`, main's
+   * `$apis(...)`), and one that requests from an API with a `token` imports req-token.ts
+   */
   apis?: ApisDef | null;
+  /** the build's origins (`sinter({ origins })`): they join the allowlist with the APIs' (main's `$origins(...)`) */
+  origins?: string[];
+  /** the page's language (a build per locale): the formatters' locale (`$lang`), date tables, a localized `signIn` */
+  locale?: CompileOptions['locale'];
   /**
    * what a later task generates (resources, handlers, actions, models, streams...): `throw` (default) stops with an
    * error naming it and its task; `skip` leaves it out and lists it in `GeneratedPage.todo` (tests of what is generated)
@@ -83,13 +92,28 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   const T = name('T'), PS = name('PS');
   // the mount's page parameter, named once something takes the page
   let pg: string | undefined;
+  const P = () => (pg ??= name('pg'));
   const ids = reachable(ir);
-  // resources first: every binding that reads one finds it made
-  const body = [...emitResources(cx, () => (pg ??= name('pg')), opts.apis, '  '), ...ids.flatMap((t) => emitTemplate(cx, t, '  ')), ...emitRoots(cx, '  ')];
+  // what the page sets up before anything reads it: the API table, `$url`, the formatters' locale; then the resources,
+  // so every binding that reads one finds it made
+  const lang = opts.locale?.name ?? parts.lang;
+  const formats = parts.helpers.builtin.some((h) => FORMATTERS.includes(h));
+  const setup = [
+    ...apisCall(cx, opts, ir.resources.length > 0 || ir.actions.length > 0 || !!ir.si),
+    ...(readsUrl(ir) ? [`${im.rt('url', 'url')}(${P()}${ir.path?.length || ir.urlArrays?.length ? `, ${JSON.stringify(ir.path ?? [])}` : ''}${ir.urlArrays?.length ? `, ${JSON.stringify(ir.urlArrays)}` : ''});`] : []),
+    ...(lang && formats ? [`${im.rt('helpers', '$lang')}(${JSON.stringify(lang)});`] : []),
+  ].map((l) => '  ' + l);
+  const res = emitResources(cx, P, opts.apis, '  ');
+  // api.ts on every page with resources: its one top-level statement reports a failed load (`sn-error`, CONTRACT.md)
+  if (res.length) im.side(RT + 'api');
+  const body = [...setup, ...res, ...ids.flatMap((t) => emitTemplate(cx, t, '  ')), ...emitRoots(cx, '  ')];
   const page = im.rt('core', 'page');
   const used = [...uses.keys()];
   // the helpers and runtime names the page's code calls (main's page module imports them from its runtime)
-  imports(parts, used, im, opts, later);
+  // a page in one language: `date` reads the build's tables for its styles (main's `$dates`), without `Intl`
+  const dates = lang && parts.helpers.builtin.includes('date') && used.some((i) => /(?<![\w$.])date\(/.test(parts.fns[i]!)) ? dateTablesCode(lang, parts.fns) : null;
+  imports(parts, used, im, opts, later, dates ? ['date'] : []);
+  const datesLine = dates ? [`const date = ${im.rt('helpers', '$dates')}(${JSON.stringify(lang)}, ${dates});`] : [];
   const hoisted = new Map(used.filter((i) => uses.get(i)! > 1).sort((a, b) => a - b).map((i) => [i, name(`f${i}`)]));
   const fill = (s: string) => s.replace(/\u0002(\d+)\u0002/g, (_, i) => hoisted.get(+i) ?? parts.fns[+i]!);
 
@@ -100,6 +124,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     ...im.lines(format),
     `const ${T} = [${arrayHoles(templates)}];`,
     `const ${PS} = ${JSON.stringify(ir.ps)};`,
+    ...datesLine,
     ...[...hoisted].map(([i, n]) => `const ${n} = ${parts.fns[i]};`),
     mount,
     ...body.map(fill),
@@ -148,16 +173,31 @@ function pageLater(parts: GenParts, ir: Cx['ir'], later: Cx['later']) {
   if (parts.lazy?.length) later('lazy packages (`data-sn-import`)', '1.18');
   if (parts.remote) later('remote images', 'phase 2');
   if (ir.now) later('`$now`', 'not planned yet');
-  if (readsUrl(ir)) later('`$url`', '1.6');
 }
 
-/** Whether a binding or a resource reads `$url` (a dependency at or below its fixed node). */
+/** The built-in formatters (they read the locale). */
+const FORMATTERS = ['date', 'relative', 'number', 'bytes'];
+
+/**
+ * `$apis(table, origins)` (api.ts): the page's API table as main's page module writes it (`runtimeApi`, a `signIn` in
+ * the page's language) and the build's and APIs' origins; on a page that requests (`requests`), with APIs configured.
+ */
+function apisCall(cx: Cx, opts: GenOpts, requests: boolean): string[] {
+  const list = opts.apis?.list ?? [];
+  if (!requests || !list.length) return [];
+  const table = list.map((a) => runtimeApi(a.token?.signIn && opts.locale ? { ...a, token: { ...a.token, signIn: localSignIn(a.token.signIn, opts.locale) } } : a));
+  const origins = [...new Set([...(opts.origins ?? []), ...apiOrigins(opts.apis)])];
+  return [`${cx.im.rt('api', '$apis')}(${JSON.stringify(table)}${origins.length ? `, ${JSON.stringify(origins)}` : ''});`];
+}
+
+/** Whether the page reads or writes `$url`: a binding's dependency or write, a resource's (CONTRACT.md: `url()` first). */
 function readsUrl(ir: Cx['ir']): boolean {
   const u = ir.ps.x.$url;
   if (u == null) return false;
   const under = (n: number): boolean => n == u || (n >= 0 && under(ir.ps.p[n]!));
   const nodes = [...ir.roots, ...ir.templates.flatMap((t) => t.nodes)];
-  return nodes.some((nd) => nd.b.some((b) => b.k != 'on' && (b.d ?? []).some((d) => under(d as number)))) || ir.resources.some((r) => (r.deps ?? []).some((d) => under(d as number)));
+  return nodes.some((nd) => nd.b.some((b) => [...(b.d ?? []), ...(b.w ?? [])].some((d) => under(d as number))))
+    || ir.resources.some((r) => r.paginate?.model != null || [...(r.deps ?? []), ...(r.w ?? [])].some((d) => under(d as number)));
 }
 
 /**
@@ -165,10 +205,10 @@ function readsUrl(ir: Cx['ir']): boolean {
  * from its runtime) and the app's helpers and namespace members, each from the module that declares it, as main's
  * `helperImports`.
  */
-function imports(parts: GenParts, used: number[], im: Imports, { helpers, actions }: GenOpts, later: Cx['later']) {
+function imports(parts: GenParts, used: number[], im: Imports, { helpers, actions }: GenOpts, later: Cx['later'], own: string[] = []) {
   const ids = new Set<string>();
   for (const i of used) for (const m of parts.fns[i]!.matchAll(NAME)) ids.add(m[0]);
-  for (const h of ['$k', ...parts.helpers.builtin]) if (ids.has(h)) im.from(`${RT}helpers`, h, h);
+  for (const h of ['$k', ...parts.helpers.builtin]) if (ids.has(h) && !own.includes(h)) im.from(`${RT}helpers`, h, h);
   for (const h of parts.helpers.user) if (ids.has(h)) {
     if (!helpers?.module) throw new Error(`sinter: the page calls helper \`${h}\`: generatePage needs the helpers manifest (opts.helpers)`);
     const o = helpers.from?.[h];

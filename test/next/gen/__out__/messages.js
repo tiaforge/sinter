@@ -2,10 +2,12 @@ import { page } from "@tiaforge-ui/sinter/next/core";
 import { cls, at, txt, attr, tpl, root } from "@tiaforge-ui/sinter/next/dom";
 import { when } from "@tiaforge-ui/sinter/next/if";
 import { list } from "@tiaforge-ui/sinter/next/list";
+import { url } from "@tiaforge-ui/sinter/next/url";
 import { relative } from "@tiaforge-ui/sinter/next/helpers";
 const T = ["\n  <article>\n    <time></time>\n    <button>★</button>\n  </article>\n", "<p>No messages</p>", "<p></p>"];
 const PS = {"p":[-1,-1,1,2,2,2,2,2,-1,-1,9,10,-1,12,12],"r":[[0],0,[3,4,5,6,7],0,0,0,0,0,[8],0,[10,11],0,[13,14]],"x":{"$locale":0,"$url":12,"$now":8,"$r.messages":10,"$meta.messages":2}};
-page(PS, T, () => {
+page(PS, T, (pg) => {
+  url(pg);
   tpl(0, (n) => {
     cls(at(n, [1]), "unread", ($) => (!$.m.is_read), []);
     txt(at(n, [1,1]), ($) => (relative($.m.sent_at, $.$now)), [0,8]);
@@ -22,4 +24,4 @@ page(PS, T, () => {
   when(root(4), 1, ($) => (!$.$r.messages.length), [11], 2);
 });
 
-// todo: ["server-event streams (`<sn-sync>`) (phase 3)","actions (task 1.10)","`$now` (not planned yet)","`$url` (task 1.6)","pagination (`paginate`, res-pager.ts: its options are not in CONTRACT.md yet) (task 1.6)","event handlers and actions (`data-sn-on-*`, `data-sn-<method>`) (task 1.10)"]
+// todo: ["server-event streams (`<sn-sync>`) (phase 3)","actions (task 1.10)","`$now` (not planned yet)","keyset pagination (`paginate: { keyset }`) (not planned yet)","event handlers and actions (`data-sn-on-*`, `data-sn-<method>`) (task 1.10)"]

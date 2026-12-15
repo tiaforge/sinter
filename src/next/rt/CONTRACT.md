@@ -132,13 +132,16 @@ main's own, imported type-only). No top-level side effect but one: `onFail.f` is
 the `sn-error` event needs api.ts there; an app's config module imports it, and the generator imports it on every page with
 resources (below). `cfg` holds `configure()`'s options for the modules that read them (act.ts: `confirm`, `fieldErrors`;
 sse.ts: `transport`; retry: `retry`); `unhandled(e, target, name?)` is the error path for act.ts; `signIn(url)` /
-`signedIn(url)` are main's token hooks for act.ts and url-signed-in.ts. Later phases: the formatters (`date`,
-`relative`, `number`, `bytes`) and a resource's writes (`upsert`, `merge`, `remove`, `subscribe`) throw a clear error;
+`signedIn(url)` are main's token hooks for act.ts and url-signed-in.ts. The formatters (`date`, `relative`, `number`,
+`bytes`) are helpers.ts's (task 1.8); `configure({ locale })` sets their locale (`L.get`). `$apis(table, origins?)` is
+for generated code (task 1.8: main's `$apis` / `$origins`). Later phases: a resource's writes (`upsert`, `merge`,
+`remove`, `subscribe`) throw a clear error;
 `navigate()` has no swap hook yet (swap.ts, phase 3). `configure({ urlSchemes })` refills dom.ts's `schemes` (main's
 defaults and the configured ones), which `attr` and `attrAllowed` both read. Phase 1 limits (coordinator, accepted):
 `instance(root)` finds only pages with a resource (the registry is res.ts's, not core's); `resource(name)` returns a
 new view object on each call (not identity-stable; the data and meta it reads are the resource's own). The generator
-imports `@tiaforge-ui/sinter/next/api` on pages with resources (1.13), and package.json `sideEffects` lists api.ts.
+imports `@tiaforge-ui/sinter/next/api` on pages with resources (done in 1.8), and package.json `sideEffects` lists
+api.ts (1.13).
 
 ## Pagers (`res-pager.ts`, task 1.6)
 
@@ -265,30 +268,37 @@ imports `@tiaforge-ui/sinter/next/api` on pages with resources (1.13), and packa
 
 The generator imports from `@tiaforge-ui/sinter/next/helpers` each name the page's functions call: the built-in
 helpers `date`, `relative`, `number`, `bytes` (main's names and results, test/next/helpers.test.ts compares them),
-`$k`, the URL fillers `$href`, `$hq`, `$hv` (src/shared), and for a page in one language `$lang(l)` / `$dates(l, t)`
-(not emitted yet: main's page module writes `$lang(…)` and `const date = $dates(…)`). The locale is `L.get` (api.ts,
-1.14, sets it from `configure({ locale })`), else `$lang`'s, else the browser's; marking `$locale` when it changes is
+`$k`, the URL fillers `$href`, `$hq`, `$hv` (src/shared), and for a page in one language `$lang(l)` / `$dates(l, t)`:
+the generator writes `$lang("<lang>")` first in the mount of a page whose code calls a formatter, and, when it calls
+`date`, `const date = $dates("<lang>", tables)` at the top of the module (main's `dateTablesCode`) in place of importing
+`date`. The locale is `L.get` (api.ts's `configure({ locale })` sets it), else `$lang`'s, else the browser's; marking `$locale` when it changes is
 api.ts's. `relative()` without its second argument reads env.ts's `now`. Nothing runs as the module loads.
 
 ## Resources in the generated page (task 1.8, gen/emit-res.ts)
 
-- The mount takes the page, `(pg) => { … }`, when it makes a resource (otherwise `() => { … }`).
-- Every resource is made first in the mount, before templates are registered and before any binding (a binding that
-  reads `$.$r.<name>` finds it). Those of the page scope first, in markup order; then those declared inside a
-  `data-sn-state` element (`ResourceDef.scope`), inside the same `state(root(id), sid, init, () => { … })` calls as
-  that element and the state roots around it (outermost first; `state` makes the object once per element, so the
-  element's own call later binds to the same one).
+- The mount takes the page, `(pg) => { … }`, when something takes it (otherwise `() => { … }`).
+- The mount's first calls, in this order, each where it applies: `$apis(table, origins?)` (api.ts; a page with
+  resources, actions or `data-sn-signed-in`, with `GenOpts.apis`: main's `runtimeApi` table, a `signIn` in the page's
+  language, `GenOpts.origins` and the APIs' origins); `url(pg, patterns?, arrays?)` (a page that reads or writes
+  `$url`: a binding's dependency or write, a resource's, a pager's `model`); `$lang("<lang>")`.
+- Then every resource, before templates are registered and before any binding (a binding that reads `$.$r.<name>`
+  finds it, wherever the resource is declared). Those of the page scope first, in markup order; then those declared
+  inside a `data-sn-state` element (`ResourceDef.scope`), inside the same `state(root(id), sid, init, () => { … })`
+  calls as that element and the state roots around it (outermost first; `state` makes the object once per element, so
+  the element's own call later binds to the same one). A scope whose state inits read a resource another scope
+  declares comes after that scope (page order otherwise, and for a cycle).
+- `import "@tiaforge-ui/sinter/next/api";` on every page with resources (its top-level `onFail.f`), a named import
+  when `$apis` is called.
 - `resource(pg, name, url, { d, w, k, s, t, o, ls, lo, x })`: `url` the compiled URL (main's `u`; for `call`, the
   arguments' function), `d` the dependency node ids, `w` `when`, the rest as `ResOpts` (each written only when set),
-  `x` the extensions as calls: `call(run)` (res-call), `cache(ms)` / `cache()` for any age (res-cache).
+  `x` the extensions as calls, in this order: `call(run)` (res-call), `pager({ z, l, p, o?, m?, y? })` or
+  `append({ z, l, c, d, y? })` (res-pager, from main's `Paginate`: `numbered: 'offset'` is `p` the skip parameter and
+  `o: 1`; append's `d` is `[direction parameter, first value, next value]`), `cache(ms)` / `cache()` for any age
+  (res-cache). With `model: $url.<m>`, `d` includes `ps.x['$url.<m>']`.
 - `import "@tiaforge-ui/sinter/next/req-token";` (a module imported for its effect; `sn$im(spec)` in `function` form)
   on a page whose resources may request from an API with a `token` (`GenOpts.apis`; the API by the URL's literal
   start, the longest base, as `apiFor`; a `call` resource or a start that leaves the API open: any API with a token).
 - Action functions a `call` resource runs are imported as main imports them (`$a$name`, `$a$ns$member`, from
   `GenOpts.actions`).
-- **Not yet emitted** (`Cx.later`): `paginate` (res-pager.ts, task 1.6: its options are not agreed here yet; the pager
-  extension goes in `o.x` between `call` and `cache`, and with `model: $url.<p>` the generator adds `$url.<p>`'s node
-  to `d`); `then` (1.10); `each`, embedded data / `file:`, `refresh`, POST resources (phase 2). Resources a stream feeds
-  load as any other; the stream is phase 3's.
-- **Open:** the API table (`R.apis`, main's `$apis(...)` in each page module) is not emitted by the generator: the
-  build's config module or api.ts (1.13 / 1.14) fills it, before the page module runs.
+- **Not yet emitted** (`Cx.later`): keyset pagination (no rt module), `then` (1.10); `each`, embedded data / `file:`,
+  `refresh`, POST resources (phase 2). Resources a stream feeds load as any other; the stream is phase 3's.

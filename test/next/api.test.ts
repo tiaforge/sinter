@@ -11,6 +11,7 @@ import { R, SinterError, send, type Api, type Token } from '../../src/next/rt/re
 import { write } from '../../src/next/rt/req-token.js';
 import { pages, resource, type ResOpts } from '../../src/next/rt/res.js';
 import * as api from '../../src/next/rt/api.js';
+import * as helpers from '../../src/next/rt/helpers.js';
 
 const fakeStorage = (): Storage => {
   const m = new Map<string, string>();
@@ -325,10 +326,28 @@ describe('for component scripts, and what comes later', () => {
     expect(api.styleAllowed('url(x)')).toBe(false);
   });
 
-  test('the formatters are later-phase: a clear error', () => {
-    expect(() => api.date('2026-01-01')).toThrow('sinter: date() is not in the next back end yet');
-    expect(() => api.relative(0)).toThrow('relative()');
-    expect(() => api.number(1)).toThrow('number()');
-    expect(() => api.bytes(1)).toThrow('bytes()');
+  test('the formatters are helpers.ts\'s; configure({ locale }) is their locale (over the page\'s $lang)', () => {
+    helpers.L.get = undefined;
+    helpers.$lang('de-DE');
+    expect(api.number(1234.5)).toBe(new Intl.NumberFormat('de-DE').format(1234.5));
+    let l = 'en-US';
+    api.configure({ locale: { get: () => l, set: (x) => { l = x; } } });
+    expect(api.number(1234.5)).toBe('1,234.5');
+    l = 'fr-FR';
+    expect(api.number(1234.5)).toBe(new Intl.NumberFormat('fr-FR').format(1234.5));
+    expect(api.date).toBe(helpers.date);
+    expect(api.bytes(2048)).toBe(helpers.bytes(2048));
+    api.configure({ locale: null });
+    expect(helpers.L.get).toBeUndefined();
+  });
+
+  test('$apis: the page\'s API table and origins (generated code)', () => {
+    const was = [R.apis, R.origins];
+    api.$apis([{ n: 'main', b: '/api' }], ['https://cdn.example']);
+    expect(R.apis).toEqual([{ n: 'main', b: '/api' }]);
+    expect(R.origins).toContain('https://cdn.example');
+    api.$apis([]);
+    expect(R.apis).toEqual([]);
+    [R.apis, R.origins] = was as [typeof R.apis, string[]];
   });
 });
