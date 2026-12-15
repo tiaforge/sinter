@@ -75,7 +75,26 @@ is a `ListDef` (item / index names, key, row code). `pg.on` / `pg.rest` (§1.2's
 One function per capability (`now`, `timeout`, `clear`, `micro`, `frame`, `send` (fetch), `storage`, `session`,
 `href`, `navigate`, `replace`, `replaceState`, `pushState`, `random`, `listen`, `hidden`), each the browser's own
 unless `setEnv(e)` set an override (main's `Env` shape: render()'s fake clock, storage and history work unchanged).
-Import the functions, never `globalThis` timers or `fetch` directly.
+Import the functions, never `globalThis` timers or `fetch` directly. req.ts's `R.env` is these functions (task 1.5).
+
+## Resources (`res.ts`, task 1.5)
+
+- **`resource(pg, name, url, o)`** returns a `Res`: `name`, `data` (`$.$r.<name>`, a getter on the page scope),
+  `meta` (`$.$meta.<name>`, the same object: `loading`, `error` (`SinterError` | null), `loadedAt` (Date | null: null
+  until the server answers on this page, as main's), `total` (with `o.t`)), `load()`. Made once per page and name
+  (`pg.rs`); every call (both passes) binds `r.c(C.t)` on `o.d`: the paint pass's run is the first load, the wire
+  pass's makes the reload effect. Marks go through `mark()` whatever the pass (core decides what a mark before the
+  wire pass costs).
+- **Data** is replaced per load (copy-on-write): select `o.s`, list with `o.k` / `o.ls` (not an array: `[]`), one row
+  per key, sorted by `o.o` (nulls last, strings by a numeric collator). Empty: `[]` with `o.k` / `o.ls`, else null.
+- **Extensions** `o.x` run once, before the first load, with `(r, pg)`: they read `r.o`, `r.w()` (the URL now) and
+  `r.u` (the URL of the data; null while `when` is false), write with `r.set(data, total?)` (marks `$r.<name>`), hear
+  each stored load through `r.ok`, and end with the page through `pg.o` (as res-cache.ts does).
+- **Signed out**: `R.so(url)` (req.ts's field, set by req-token.ts from `needs()`): true, no request; the resource is
+  loaded and empty (also after a 401 that took the token). **Failures**: `meta.error`, then `onFail.f(r, e)` (api.ts:
+  `sn-error` / `onError`). **Typing**: `C.t` waits `TYPING` ms (env `timeout`, kind `debounce`).
+- **res-cache.ts**: `cache(ms?)` is the extension; `clear()` removes every entry (api.ts's `clearStored()`, `T.changed`);
+  any 401 clears (a wrap on `R.wrap`).
 
 ## What each track implements against this
 
@@ -84,4 +103,4 @@ Import the functions, never `globalThis` timers or `fetch` directly.
 | `dom.ts` | 1.2 | writers (`txt`, `attr`, `cls`, `sty`, `show`, `prop`: each one `bind`), `clone(t)` (parse `C.p.T[t]` once per page); `root`, `tpl`, `at` are done |
 | `if.ts` | 1.2 | `when`, `choice`: paint the branch; in the wire pass find it between the anchor's comments and run its make under a branch owner |
 | `list.ts` | 1.3, 1.21 | `list`: paint rows (row code `paint`, or make in the paint pass), then one watcher (`bind`) and row records; sets `pg.mk`, `$.$m` |
-| `res.ts` | 1.5 | `resource`: once per page and name; marks `ps.x['$r.<name>']` / `['$meta.<name>']`; reloads from a `bind` on `d` |
+| `res.ts` | 1.5 | done (see Resources); `res-cache.ts` done; `res-pager.ts` (1.6) hooks in as an extension |

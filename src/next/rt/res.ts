@@ -1,15 +1,29 @@
-// Resources (docs/proposals/next-backend.md §1.5). SIGNATURES ONLY: implemented by task 1.5 (res.ts, res-cache.ts)
-// and 1.6 (res-pager.ts). See CONTRACT.md.
-import type { Fn, Page } from './core.js';
-
-const todo = (what: string): never => { throw new Error(`sinter: next/res ${what} is not implemented yet (task 1.5)`); };
+// Resources (docs/proposals/next-backend.md §1.5): load a URL, keep the data copy-on-write (a load replaces the array:
+// a kept row is the same object only if an extension kept it), mark `$r.<name>` / `$meta.<name>`. A resource is made
+// once per page and name: the mount runs twice (paint pass, wire pass), and the second call gets the same one back and
+// only binds its reload on the URL's dependencies. Main's behaviour (src/runtime/app.ts `createLoader`): a URL that
+// did not change loads nothing; a new one aborts the load it supersedes; `when` false (or no URL) empties it, not
+// loaded; a load that needs the API's token, with none stored, is not sent and the resource is loaded, empty (the
+// token module sets `R.so`); a failed load keeps the data and sets `$meta.<name>.error`; typing waits for a pause.
+//
+// Marks go through core's `mark()` whatever the pass: data that arrives before the wire pass is core's and list.ts's
+// to render at paint-pass cost (DECISIONS: coordinator rule after 1.1); nothing here forces work.
+//
+// Extensions (`ResOpts.x`, e.g. res-cache.ts `cache(…)`) are called once, at creation, before the first load: they
+// read `r.o`, `r.w()` (the URL now), set data with `r.set()` and hear each successful load through `r.ok`.
+import { C, bind, mark, type Fn, type Page } from './core.js';
+import { clear, now, timeout } from './env.js';
+import { GONE, R, isAbort, send, toError, type SinterError } from './req.js';
 
 /** A resource's state as bindings read it: `$.$r.<name>` is `data`, `$.$meta.<name>` is `meta`. */
 export interface ResMeta {
   loading: boolean;
-  error: unknown;
+  /** the last load's error (`SinterError`), null after a load that worked */
+  error: SinterError | null;
+  /** when the server last answered (as main's: null before a load on this page, so cached data is not "loaded") */
+  loadedAt?: Date | null;
   /** the count `total` names in the response; absent without one */
-  total?: number;
+  total?: number | null;
 }
 
 /** A resource at run time (what extensions and `instance(doc).resource(name)` see). */
@@ -20,11 +34,23 @@ export interface Res {
   meta: ResMeta;
   /** loads again now (the URL as it is now) */
   load(): Promise<void>;
+  /** what the generator wrote (extensions read `s`, `t`, `k`...) */
+  o: ResOpts;
+  /** the URL of the data: the last load's (null: none, `when` false) */
+  u: string | null;
+  /** the URL as it is now (null: `when` false or no URL) */
+  w(): string | null;
+  /** replaces the data (and the total, with `total`) and marks `$r.<name>` */
+  set(data: any, total?: number | null): void;
+  /** called after each load that stored a response */
+  ok: Array<() => void>;
+  /** the reload's binding: loads if the URL changed; `y`: only keystrokes changed it, so once typing pauses */
+  c(y?: boolean): void;
 }
 
 /**
  * An extension of one resource (res-cache.ts `cache(…)`, res-pager.ts `pager(…)`, …): called once when the resource
- * is made, it hooks into it. Its shape inside is the extension tracks' (1.5, 1.6) to fix.
+ * is made, before its first load; it hooks into it through the fields of `Res`.
  */
 export type ResExt = (r: Res, pg: Page) => void;
 
@@ -49,9 +75,108 @@ export interface ResOpts {
   x?: ResExt[];
 }
 
+/** How long typing must pause before a URL it changed loads (main's `TYPING`). */
+export const TYPING = 250;
+
+/**
+ * A failed load is reported here after `$meta.<name>.error` is set (api.ts: the `sn-error` event, then `onError`; a
+ * signed-out skip and an abort are not failures).
+ */
+export const onFail: { f?: (r: Res, e: SinterError) => void } = {};
+
+/** The value at dotted `path` in `v` (`v` itself for none). */
+const at = (path: string | undefined, v: any): any => (path ? path.split('.').reduce((x, k) => x?.[k], v) : v);
+
+let K: Intl.Collator | undefined;
+
 /**
  * Resource `name` of page `pg`: `url` (main's compiled `u`) gives the URL in the page scope. Made once per page (the
  * mount runs twice: the wire pass gets the same one back). Loads at once; marks `$r.<name>` / `$meta.<name>`
  * (`pg.ps.x`) when its data / meta change.
  */
-export function resource(pg: Page, name: string, url: Fn, o: ResOpts): Res { return todo(`resource(${name})`); }
+export function resource(pg: Page, name: string, url: Fn, o: ResOpts): Res {
+  const all: Record<string, Res> = ((pg as any).rs ??= {});
+  let r = all[name];
+  if (!r) {
+    const $ = pg.$, meta: ResMeta = { loading: false, error: null, loadedAt: null },
+      mk = (p: string) => { const n = pg.ps.x[p + name]; n != null && mark(pg, n); },
+      empty = () => (o.k || o.ls ? [] : null),
+      m = () => mk('$meta.');
+    // `n`: the current load (a response of another is dropped); `t`: the typing timer
+    let c: AbortController | null = null, n = 0, t: unknown;
+    const go = async (u: string | null): Promise<void> => {
+      r!.u = u;
+      c?.abort();
+      c = null;
+      const k = ++n;
+      // off, or signed out: no request; signed out is loaded (empty), off is not
+      if (u == null || R.so?.(u)) {
+        r!.set(empty(), null);
+        meta.error = null;
+        meta.loadedAt = u == null ? null : new Date(now());
+        meta.loading = false;
+        return m();
+      }
+      const a = (c = new AbortController());
+      if (!meta.loading) { meta.loading = true; m(); }
+      try {
+        const b = await send(u, { signal: a.signal, priority: o.lo ? 'low' : void 0 });
+        if (k != n) return;
+        let d = at(o.s, b);
+        if (o.k || o.ls) {
+          d = Array.isArray(d) ? d : [];
+          // one row per key (a duplicate replaces the first); then `order`, nulls last, strings by a numeric collator
+          if (o.k) d = [...new Map(d.map((x: any) => [o.k!.map((f) => x[f]).join('\x1f'), x])).values()];
+          if (o.o) {
+            const f = o.o.replace(/^-/, ''), s = o.o[0] == '-' ? -1 : 1;
+            d.sort((p: any, q: any) => {
+              const x = p[f], y = q[f];
+              return x == null || y == null ? +(x == null) - +(y == null)
+                : s * (typeof x == 'string' && typeof y == 'string' ? (K ??= new Intl.Collator(void 0, { numeric: true })).compare(x, y) : +(x > y) - +(x < y));
+            });
+          }
+        }
+        meta.error = null;
+        meta.loadedAt = new Date(now());
+        const v = o.t && at(o.t, b);
+        r!.set(d === void 0 ? null : d, v == null ? null : +v);
+        for (const f of r!.ok) f();
+      } catch (e) {
+        if (k != n || isAbort(e)) return;
+        // a 401 that took the token: signed out, as if not sent
+        if ((e as SinterError).status == 401 && R.so?.(u)) return go(u);
+        meta.error = toError(e);
+        onFail.f?.(r!, meta.error);
+      } finally {
+        if (k == n) { c = null; meta.loading = false; m(); }
+      }
+    };
+    const changed = (y?: boolean) => {
+      t && clear(t);
+      t = y ? timeout(() => changed(), TYPING, 'debounce') : 0;
+      if (y) return;
+      const u = r!.w();
+      u !== r!.u && go(u);
+    };
+    r = all[name] = {
+      name, data: empty(), meta, o, u: null, ok: [], c: changed,
+      load: () => go(r!.w()),
+      w() {
+        try { return o.w && !o.w($) ? null : url($); } catch (e) { pg.err?.(e); return null; }
+      },
+      set(d, v) {
+        r!.data = d;
+        if (o.t) meta.total = v;
+        mk('$r.');
+      },
+    };
+    Object.defineProperty(($.$r ??= {}), name, { get: () => r!.data, enumerable: true });
+    ($.$meta ??= {})[name] = meta;
+    // the page is gone: its loads end with the shared reason and nothing they bring is kept
+    pg.o.push(() => { n++; t && clear(t); c?.abort(GONE); });
+    for (const x of o.x ?? []) x(r, pg);
+  }
+  // paint pass: the first load; wire pass and after: an effect on the URL's dependencies (`C.t`: only keystrokes)
+  bind(o.d ?? [], () => r!.c(C.t));
+  return r;
+}

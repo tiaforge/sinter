@@ -10,12 +10,26 @@ import { describe, expect, test } from 'vitest';
 
 const rt = resolve(__dirname, '../../src/next/rt');
 
-/** gzip -9 bytes of `file` minified with everything it exports kept (an entry imports them all). */
-async function gz(file: string): Promise<number> {
-  const names = [...readFileSync(file, 'utf8').matchAll(/^export (?:function|const|let) (\w+)/gm)].map((m) => m[1]);
+/**
+ * gzip -9 bytes of `file` minified with everything it exports kept (an entry imports them all), its top-level code
+ * kept too (a module that only hooks in, as handover.ts, has no export: the package's `sideEffects: false` would drop
+ * it); `also`: other modules kept whole as well (to measure what `file` adds to them, subtract their own measure).
+ */
+async function gz(file: string, also: string[] = []): Promise<number> {
+  const all = [file, ...also], names = all.map((f) => [...readFileSync(f, 'utf8').matchAll(/^export (?:async )?(?:function|const|let|class) (\w+)/gm)].map((m) => m[1]));
+  const entry = all.map((f, i) => `import { ${names[i]!.map((n) => `${n} as ${n}_${i}`)} } from ${JSON.stringify(f)};`).join('\n') +
+    `\nglobalThis.x = [${names.flatMap((l, i) => l.map((n) => `${n}_${i}`))}];\n`;
   const out = await build({
     configFile: false, logLevel: 'silent',
-    plugins: [{ name: 'entry', resolveId: (id) => (id == 'entry' ? id : null), load: (id) => (id == 'entry' ? `import { ${names} } from ${JSON.stringify(file)};\nglobalThis.x = [${names}];\n` : null) }],
+    plugins: [{
+      name: 'entry', enforce: 'pre',
+      async resolveId(id, importer, o) {
+        if (id == 'entry') return id;
+        const r = await this.resolve(id, importer, { ...o, skipSelf: true });
+        return r && { ...r, moduleSideEffects: true };
+      },
+      load: (id) => (id == 'entry' ? entry : null),
+    }],
     build: { write: false, minify: true, modulePreload: false, rollupOptions: { input: 'entry' } },
   }) as Rollup.RollupOutput[] | Rollup.RollupOutput;
   const chunks = (Array.isArray(out) ? out : [out]).flatMap((o) => o.output).filter((c): c is Rollup.OutputChunk => c.type == 'chunk');
@@ -29,4 +43,28 @@ describe('runtime byte budgets', () => {
     console.log(`core.ts: ${n} B gzip -9`);
     expect(n).toBeLessThanOrEqual(900);
   }, 30_000);
+
+  // task 1.4's budgets, each module with what it imports (coordinator 2026-12-15): req.ts 1.5 KB, req-token.ts 650 B
+  // and handover.ts 300 B over req.ts (what a page adds for them)
+  test('req.ts ≤ 1.5 KB; req-token.ts ≤ 650 B and handover.ts ≤ 300 B over it', async () => {
+    const req = await gz(`${rt}/req.ts`);
+    const token = await gz(`${rt}/req-token.ts`, [`${rt}/req.ts`]) - req;
+    const hand = await gz(`${rt}/handover.ts`, [`${rt}/req.ts`]) - req;
+    console.log(`req.ts: ${req} B, req-token.ts: +${token} B, handover.ts: +${hand} B gzip -9`);
+    expect(req).toBeLessThanOrEqual(1500);
+    expect(token).toBeLessThanOrEqual(650);
+    expect(hand).toBeLessThanOrEqual(300);
+  }, 60_000);
+
+  // task 1.5: what a page adds for resources (res.ts) and the page-load cache (res-cache.ts), over the core, env and
+  // request modules every such page has anyway
+  test('res.ts ≤ 1.2 KB; res-cache.ts ≤ 0.4 KB over it', async () => {
+    const shared = [`${rt}/core.ts`, `${rt}/env.ts`, `${rt}/req.ts`];
+    const base = await gz(shared[0]!, shared.slice(1));
+    const res = await gz(`${rt}/res.ts`, shared) - base;
+    const cache = await gz(`${rt}/res-cache.ts`, [`${rt}/res.ts`, ...shared]) - base - res;
+    console.log(`res.ts: +${res} B, res-cache.ts: +${cache} B gzip -9`);
+    expect(res).toBeLessThanOrEqual(1200);
+    expect(cache).toBeLessThanOrEqual(400);
+  }, 60_000);
 });

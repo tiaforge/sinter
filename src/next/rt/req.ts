@@ -11,6 +11,9 @@
 //   will be sent (handover.ts takes the inline script's response here; a 401 seen here is seen before the app's
 //   `onUnauthorized`);
 // - then `R.env.fetch`.
+// `R.env` is env.ts's functions (so render()'s `setEnv` reaches requests too); a test may replace it whole.
+
+import { clear, href, send as fetch, session, storage, timeout } from './env.js';
 
 export type Middleware = (request: Request, next: (request: Request) => Promise<Response>) => Promise<Response>;
 
@@ -43,8 +46,6 @@ export interface SendInit {
 export interface Call { a: Api | null; m: string; u: string; h: Headers; i: SendInit }
 export type Wrap = (call: Call, go: () => Promise<Response>) => Promise<Response>;
 
-const g = globalThis as any;
-const store = (k: string) => () => { try { return g[k] as Storage; } catch { return null; } };
 
 /** The request modules' state: the extension points above, the API table, the allowed origins, the environment, requests in flight. */
 export const R = {
@@ -54,15 +55,10 @@ export const R = {
   apis: [] as Api[],
   /** origins besides the page's that requests may go to (`configure({ origins })`, `sinter({ origins })`) */
   origins: [] as string[],
-  env: {
-    fetch: (r) => fetch(r),
-    href: () => location.href,
-    setTimeout: (f, ms) => setTimeout(f, ms),
-    clearTimeout: (h) => clearTimeout(h as number),
-    storage: store('localStorage'),
-    session: store('sessionStorage'),
-  } as ReqEnv,
+  env: { fetch, href, setTimeout: timeout, clearTimeout: clear, storage, session } as ReqEnv,
   inflight: 0,
+  /** whether a GET of this URL is not sent, signed out (it needs its API's token and none is stored): req-token.ts sets it, res.ts asks */
+  so: null as null | ((url: string) => boolean),
 };
 
 export const TIMEOUT = 30_000;

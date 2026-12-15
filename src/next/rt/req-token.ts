@@ -5,8 +5,9 @@
 // goes to `T.issue`, which req-token-issue.ts sets (pages with an action that issues a token: `f`). Importing this
 // module puts its wrap first on `R.wrap`.
 // Signing in and out, the signed-out loads and the sign-in page are the API's and the resources' (api.ts, res.ts):
-// they use `read`, `write`, `needs` and `pathOf` from here (and `T.changed`).
-import { R, SinterError, type Api, type Token, type Wrap } from './req.js';
+// they use `read`, `write`, `needs` and `pathOf` from here (and `T.changed`); `R.so` (set here) tells res.ts which
+// loads are not sent, signed out.
+import { R, SinterError, apiFor, type Api, type Token, type Wrap } from './req.js';
 
 const at = (t: Token) => R.env[t.s == 's' ? 'session' : 'storage']();
 
@@ -61,3 +62,7 @@ const wrap: Wrap = async ({ a, m, u, h }, go) => {
 };
 
 R.wrap.unshift(wrap);
+R.so = (u) => {
+  const a = apiFor(u), t = a?.t;
+  return !!t && read(t) == null && needs(t, 'GET', pathOf(a!, new URL(u, R.env.href()).href));
+};
