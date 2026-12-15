@@ -210,6 +210,11 @@ interface Bridge {
   mods: Map<string, string[]>;
   /** key -> [module, export], as the rest's build gave them */
   keys: Map<string, [string, string]>;
+  /**
+   * each module's number in its keys (`s<module>_<export>`), from the sorted list: the rest's build loads the bridged
+   * modules in parallel, in no fixed order, so a counter would give an export another key from build to build
+   */
+  nums?: Map<string, number>;
 }
 const BRIDGED = '\0sn-bridge:';
 /**
@@ -238,13 +243,18 @@ const copyOf = (id: string): string[] => {
   const m = /[\\/]next[\\/]rt[\\/]([\w-]+)\.js$/.exec(id);
   return (m && id.startsWith(RT_DIR()) && COPY[m[1]!]) || [];
 };
+/** The key of export `n` of the first script's module `id`: the same in every build (`Bridge.nums`). */
+function keyOf(b: Bridge, id: string, n: string): string {
+  b.nums ??= new Map([...b.mods.keys()].sort().map((m, i) => [m, i]));
+  return `s${b.nums.get(id)}_${[...(b.mods.get(id) ?? [])].sort().indexOf(n)}`;
+}
 /** A bridged module's code in the rest's build. */
 function bridgeModule(b: Bridge, id: string): string {
   const copy = copyOf(id), all = b.mods.get(id) ?? [], names = all.filter((n) => !copy.includes(n)), out = ['const g = (k) => sn$[k];'], ex: string[] = [];
   const own = all.filter((n) => copy.includes(n));
   if (own.length) out.push(`export { ${own.join(', ')} } from ${JSON.stringify(id + COPIED)};`);
   names.forEach((n, i) => {
-    const k = `sk${b.keys.size}_`;
+    const k = keyOf(b, id, n);
     b.keys.set(k, [id, n]);
     out.push(`const v${i} = /* @__PURE__ */ g(${JSON.stringify(k)});`);
     ex.push(`v${i} as ${/^[A-Za-z_$][\w$]*$/.test(n) ? n : JSON.stringify(n)}`);
@@ -253,7 +263,7 @@ function bridgeModule(b: Bridge, id: string): string {
 }
 /** What the first script adds for the rest module: the bridged exports its build used, on `sn$`. */
 function bridgeExports(b: Bridge, rest: string): string {
-  const used = [...new Set([...rest.matchAll(/\bsk\d+_/g)].map((m) => m[0]))].filter((k) => b.keys.has(k));
+  const used = [...new Set([...rest.matchAll(/\bs\d+_\d+\b/g)].map((m) => m[0]))].filter((k) => b.keys.has(k));
   if (!used.length) return '';
   const by = new Map<string, Array<[string, string]>>();
   used.forEach((k, i) => { const [id, n] = b.keys.get(k)!; let l = by.get(id); if (!l) by.set(id, (l = [])); l.push([n, `sn$x${i}`]); });

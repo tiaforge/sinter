@@ -9,7 +9,7 @@
 // refused.
 // Needs Chromium and the example's install (`npm ci --prefix examples/realworld`, which links this repository).
 import { createServer, type Server } from 'node:http';
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve } from 'node:path';
 import { build, type Plugin } from 'vite';
@@ -56,6 +56,17 @@ describe.skipIf(!chromium || !installed)('RealWorld under a strict CSP on the ne
       }
     } finally { if (env === undefined) delete process.env.SINTER_BACKEND; else process.env.SINTER_BACKEND = env; }
   }, 480_000);
+
+  // (the two builds of a render mode differ only in the policy <meta>: their scripts must be byte-identical, which a
+  // build that names the bridge's keys in the order its parallel loads happen is not, about every time)
+  test.each(['inline', 'file'])('%s: the build is deterministic: the same scripts in two builds', (render) => {
+    const scripts = (out: string) => {
+      const files = readdirSync(join(out, 'assets')).filter((f) => f.endsWith('.js')).sort();
+      const inline = ['index.html', 'article.html', 'editor.html'].map((p) => [...readFileSync(join(out, p), 'utf8').matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join('\n'));
+      return { files, code: files.map((f) => readFileSync(join(out, 'assets', f), 'utf8')), inline };
+    };
+    expect(scripts(outs[`${render}-auto`]!)).toEqual(scripts(outs[render]!));
+  });
 
   test.each(['inline', 'file'])('%s: _headers keeps RealWorld\'s lines; its policy and each page\'s <meta> allow the inline scripts by hash only', (render) => {
     const out = outs[render]!;
