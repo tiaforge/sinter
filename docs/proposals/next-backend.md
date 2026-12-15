@@ -64,6 +64,7 @@ src/next/
     events.ts          one delegated listener per event type at the root; queues events until `rest` is loaded
     req.ts             the request core (§1.5), ≈1.5 KB
     req-token.ts       token header, sign-in redirect, 401 handling          (extensions: imported per use)
+    req-token-issue.ts a response that issues a token (`f`): pages with a sign-in / issuing action only
     req-retry.ts, req-versions.ts, req-refresh.ts, req-dedupe.ts
     handover.ts        takes the inline script's responses (§3.1)
     res.ts             resources: load, meta, select, key, copy-on-write data
@@ -174,9 +175,10 @@ a reason kept every swap's closures alive), the timeout, the error shape (`Sinte
 API table (`$apis`: base, credentials, static headers) and the origin allowlist. Nothing else.
 
 **Extensions**, imported only by pages whose resources or actions use them, decided by the generator from the IR:
-`req-token.ts` (an API with a token: header, `signIn`, 401 → sign out), `req-retry.ts` (`data-sn-retry`, backoff),
+`req-token.ts` (an API with a token: header, `signIn`, 401 → sign out; ≤ 650 B), `req-token-issue.ts` (a response
+that issues the token, `f`: only pages with an action calling such an operation; ≤ 200 B), `req-retry.ts` (`data-sn-retry`, backoff),
 `req-versions.ts`, `req-refresh.ts` (`refresh=`, focus / online), `req-dedupe.ts` (several resources, one URL),
-`handover.ts` (the page has an inline early script). In main these are one layer for every page (§2 of the branch's
+`handover.ts` (the page has an inline early script; ≤ 300 B). In main these are one layer for every page (§2 of the branch's
 notes: 3.6 KB on RealWorld home whatever the page uses).
 
 **Resources** (`res.ts`): the generator writes each resource's URL function (main's compiled `u`), `when`, key,
@@ -314,7 +316,7 @@ URL is a constant, with no token, no middleware change and default credentials, 
 crossorigin>` instead (main does this today, `preloadLinks`): zero bytes of script. A page whose only fact is a CSS
 branch gets the attribute setter alone (≈60 to 120 B).
 
-**Handover contract** (`handover.ts`, budget 0.15 KB):
+**Handover contract** (`handover.ts`, budget 0.3 KB, coordinator 2026-12-15; was 0.15):
 
 ```js
 // written by the inline script
@@ -328,7 +330,7 @@ globalThis[Symbol.for('sinter.er')] = new Map([[url, { p: fetchPromise, c: abort
 `req.ts` asks `handover.take(request)` after the app's middleware has run, before `fetch`: the entry for the URL is
 used (and removed) only when the final request's signature equals `s`; otherwise it is aborted and a fresh request
 goes out (main's contract, `runtime/handoff.ts` `take`, the same reasoning: a middleware may change a request). At
-`load`, what nothing took is aborted.
+`load`, what nothing took is aborted; a handover module that runs after `load` sweeps in a microtask instead.
 
 **Middleware qualification.** The build already decides whether the app's config may change requests
 (`request-hooks.ts` `changesRequests`, a static analysis). When it may, the page gets no early requests unless the app
@@ -524,7 +526,7 @@ commit and changed only with both sides.
 | 1.1 | `rt/core.ts` + `rt/env.ts`: page(), path table, mark, flush, effects; the signatures of dom / if / list / res as stubs | 0.1 | unit tests (marks reach the right effects, scope conds, order, a throwing effect); ≤ 0.9 KB |
 | 1.2 | `rt/dom.ts`, `rt/if.ts`: writers with main's safety rules, roots, tpl / clone / find, if / else / choice | 1.1 | unit tests; dom + if ≤ 1.1 KB |
 | 1.3 | `rt/list.ts`: keyed reconcile per §1.4 (first render insert, full replace, throwing run, repeated keys), generic rows | 1.2 | unit + differential tests against main's results on the same IR (port the idea of the branch's rowgen-differential corpus); ≤ 0.9 KB |
-| 1.4 | `rt/req.ts`, `req-token.ts`, `handover.ts` | 0.1 | unit tests: middleware chain, abort reason, error shape, token, take() signature match / mismatch; ≤ 1.5 + 0.4 + 0.15 KB |
+| 1.4 | `rt/req.ts`, `req-token.ts`, `req-token-issue.ts`, `handover.ts` | 0.1 | unit tests: middleware chain, abort reason, error shape, token, take() signature match / mismatch; ≤ 1.5 KB + 650 B + 200 B + 300 B (token and handover budgets raised, issue split out: coordinator 2026-12-15) |
 | 1.5 | `rt/res.ts` + `res-cache.ts` | 1.1, 1.4 | unit tests; ≤ 1.2 + 0.4 KB |
 | 1.6 | `rt/res-pager.ts` (numbered, offset, `model: $url.page`) + `rt/url.ts` ($url, patterns, history writes) | 1.5 | unit tests; ≤ 0.5 + 0.6 KB |
 | 1.7 | `gen/emit-dom.ts`, `gen/imports.ts`, `gen/index.ts` (no split: all in first): roots, values, if, choice, lists, lets, state, components' templates | 1.1 sigs | generator snapshot tests on 10 fixtures; output parses; deps are node ids |

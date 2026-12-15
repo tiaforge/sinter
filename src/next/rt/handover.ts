@@ -7,7 +7,8 @@
 // iterates lowercase names, sorted), e.g. `GET|include|accept,application/json|authorization,Token …`. `p` must not
 // reject unhandled (the script adds a catch). A request at the end of the app's middleware chain (`R.inner`) takes
 // the entry of its URL, once, when its own signature is the same; else the early request is aborted and this one goes
-// out (a middleware changed it). At `load`, what nothing took is aborted (`sweep`).
+// out (a middleware changed it). At `load`, what nothing took is aborted; if the module runs after `load`
+// (loaded late), in a microtask: after the requests the code importing it starts synchronously.
 import { R } from './req.js';
 
 interface Early { p: Promise<Response>; c: AbortController; s: string }
@@ -16,10 +17,12 @@ const m: Map<string, Early> = (globalThis as any)[Symbol.for('sinter.er')] || ne
 R.inner.push((r, next) => {
   const e = m.get(r.url), s = r.signal;
   m.delete(r.url);
-  return !e ? next(r) : e.s != [r.method, r.credentials, ...r.headers].join('|') ? (e.c.abort(), next(r)) : (s.addEventListener('abort', () => e.c.abort(s.reason)), e.p);
+  // the same request: its response, the caller's abort passed on (`onabort`: `s` is the signal req.ts's terminal made
+  // for this request alone, so nothing else sets it); else the early one aborted and this one sent
+  return e?.s == [r.method, r.credentials, ...r.headers].join('|') ? (s.onabort = () => e.c.abort(s.reason), e.p) : (e?.c.abort(), next(r));
 });
 
-/** Aborts and forgets what nothing took. */
-export const sweep = () => { m.forEach((e) => e.c.abort()); m.clear(); };
+/** Aborts and forgets what nothing took. Not exported (bytes): nothing but `load` needs it. */
+const sweep = () => { m.forEach((e) => e.c.abort()); m.clear(); };
 
-addEventListener('load', sweep);
+document.readyState == 'complete' ? queueMicrotask(sweep) : addEventListener('load', sweep);

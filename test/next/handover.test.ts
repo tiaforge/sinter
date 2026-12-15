@@ -3,19 +3,20 @@
 // next-backend.md §3.1): by URL, once, only when the request at the end of the app's middleware chain is the one the
 // script sent (method, credentials, headers); else the early one is aborted and the request goes out itself. At
 // `load`, what nothing took is aborted. (Node's Request, the browser's semantics; a window's `load` stood in for.)
-import { beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { GONE, R, send, type Middleware } from '../../src/next/rt/req.js';
 
 interface Early { p: Promise<Response>; c: AbortController; s: string }
 const er = new Map<string, Early>();
 const win = new EventTarget();
-let sweep: () => void, sent: Request[];
+let sent: Request[];
 
 beforeAll(async () => {
   // what the inline script and the window give the module before it runs
   (globalThis as any)[Symbol.for('sinter.er')] = er;
   (globalThis as any).addEventListener = win.addEventListener.bind(win);
-  ({ sweep } = await import('../../src/next/rt/handover.js'));
+  (globalThis as any).document = { readyState: 'interactive' };
+  await import('../../src/next/rt/handover.js');
 });
 
 beforeEach(() => {
@@ -107,9 +108,30 @@ describe('sweep', () => {
     expect([a.c.signal.aborted, b.c.signal.aborted, er.size]).toEqual([false, true, 0]);
   });
 
-  test('called directly (a page disposed)', () => {
-    const a = early('http://localhost/api/a', GET);
-    sweep();
-    expect([a.c.signal.aborted, er.size]).toEqual([true, 0]);
+  test('loaded after `load` (readyState complete): swept in a microtask, so after the requests the page starts in the same task', async () => {
+    // (vitest's module loader awaits between modules, so the microtask is caught and run by hand: in a browser a
+    // graph of modules without top-level await evaluates in one go, before any microtask)
+    vi.resetModules();
+    const a = early('http://localhost/api/a', GET), b = early('http://localhost/api/b', GET);
+    const queued: Array<() => void> = [], g = globalThis as any, real = { q: g.queueMicrotask, l: g.addEventListener };
+    let loads = 0;
+    g.document = { readyState: 'complete' };
+    try {
+      const fresh = await import('../../src/next/rt/req.js');
+      g.queueMicrotask = (f: () => void) => { queued.push(f); };
+      g.addEventListener = () => { loads++; };
+      try { await import('../../src/next/rt/handover.js'); } finally { g.queueMicrotask = real.q; g.addEventListener = real.l; }
+      expect([queued.length, loads]).toEqual([1, 0]);
+      fresh.R.env = R.env;
+      const started = fresh.send('/api/a');
+      queued[0]!();
+      expect([a.c.signal.aborted, b.c.signal.aborted, er.size]).toEqual([false, true, 0]);
+      expect(await started).toEqual({ from: 'early' });
+      expect(sent).toHaveLength(0);
+    } finally {
+      (globalThis as any).document = { readyState: 'interactive' };
+    }
   });
+
+
 });

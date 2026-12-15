@@ -1,8 +1,9 @@
 // An API's token on requests (docs/apis.md#a-token; main's src/token.ts), imported only by pages whose APIs have one:
 // read from its storage on every request (a token stored at sign-in is used at once), sent to that API only; a GET
 // that needs it is not sent while none is stored; a 401 to a token another request replaced meanwhile is sent again
-// with the new one, once; a 401 clears it (and a GET that works without one is sent again without it); a response the
-// config names (`f`) stores a new one. Importing this module puts its wrap first on `R.wrap`.
+// with the new one, once; a 401 clears it (and a GET that works without one is sent again without it); a 2xx response
+// goes to `T.issue`, which req-token-issue.ts sets (pages with an action that issues a token: `f`). Importing this
+// module puts its wrap first on `R.wrap`.
 // Signing in and out, the signed-out loads and the sign-in page are the API's and the resources' (api.ts, res.ts):
 // they use `read`, `write`, `needs` and `pathOf` from here (and `T.changed`).
 import { R, SinterError, type Api, type Token, type Wrap } from './req.js';
@@ -14,8 +15,11 @@ export const read = (t: Token): string | null => {
   try { return at(t)?.getItem(t.k) || null; } catch { return null; }
 };
 
-/** Called when a token comes or goes (none ↔ one): what the page kept for the visitor goes (api.ts sets main's `clearStored`). */
-export const T = { changed() {} };
+/**
+ * Hooks: `changed`, called when a token comes or goes (none ↔ one): what the page kept for the visitor goes (api.ts
+ * sets main's `clearStored`); `issue`, given each 2xx response of an API with a token (req-token-issue.ts).
+ */
+export const T: { changed(): void; issue?: (t: Token, method: string, path: string, res: Response) => Promise<void> } = { changed() {} };
 
 /** Stores (or, `null`, removes) the token. */
 export const write = (t: Token, v: string | null) => {
@@ -25,13 +29,10 @@ export const write = (t: Token, v: string | null) => {
 };
 
 /** Whether `path` matches the operation path `op` (a `{…}` segment matching any one). */
-const same = (op: string, path: string) => {
+export const same = (op: string, path: string) => {
   const a = op.split('/'), b = path.split('/');
   return a.length == b.length && a.every((w, j) => w[0] == '{' || w == b[j]);
 };
-
-/** The operation of `keys` (`METHOD /path`) that `method path` calls. */
-const match = (keys: string[], method: string, path: string) => keys.find((k) => k.startsWith(method + ' ') && same(k.slice(method.length + 1), path));
 
 /** A URL's path relative to its API's base, without the query. */
 export const pathOf = (a: Api, url: string) => url.slice(new URL(a.b || '/', R.env.href()).href.replace(/\/$/, '').length).split(/[?#]/)[0] || '/';
@@ -55,13 +56,7 @@ const wrap: Wrap = async ({ a, m, u, h }, go) => {
     // the token is no good: gone (unless it changed again meanwhile); a GET that works without one, sent again so
     if (read(t) == sent) write(t, null);
     if (!need && m == 'GET' && read(t) == null) { h.delete(t.h); res = await go(); }
-  } else if (res.ok && t.f) {
-    // the refresh hook: a response the config names issues a new token
-    const p = t.f[match(Object.keys(t.f), m, path) ?? ''];
-    let x: any;
-    if (p) try { x = p.split('.').reduce((o, k) => o?.[k], await res.clone().json()); } catch { /* no JSON: no token */ }
-    if (typeof x == 'string' && x) write(t, x);
-  }
+  } else if (res.ok) await T.issue?.(t, m, path, res);
   return res;
 };
 

@@ -4,7 +4,8 @@
 // not sent, a 401 to a replaced token sent again once with the new one, a 401 clearing it, a response issuing one.
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { R, SinterError, send, type Api, type ReqEnv } from '../../src/next/rt/req.js';
-import { T, needs, pathOf, read, write } from '../../src/next/rt/req-token.js';
+import { T, needs, pathOf, read, same, write } from '../../src/next/rt/req-token.js';
+import '../../src/next/rt/req-token-issue.js';
 
 const fakeStorage = (): Storage => {
   const m = new Map<string, string>();
@@ -106,7 +107,18 @@ describe('the token wrap', () => {
     expect(read(TOK)).toBeNull();
   });
 
-  test('the refresh hook: a response the config names stores the token it issues (T.changed between none and one)', async () => {
+  test('without req-token-issue.ts (T.issue unset) a response issues nothing', async () => {
+    const issue = T.issue;
+    T.issue = undefined;
+    try {
+      R.apis = [api({ f: { 'POST /users/login': 'user.token' } })];
+      answer = () => json({ user: { token: 't1' } });
+      await send('/api/users/login', { method: 'POST', body: {} });
+      expect(read(TOK)).toBeNull();
+    } finally { T.issue = issue; }
+  });
+
+  test('req-token-issue.ts: a response the config names stores the token it issues (T.changed between none and one)', async () => {
     R.apis = [api({ f: { 'POST /users/login': 'user.token', 'PUT /user': 'user.token' } })];
     answer = () => json({ user: { token: 't1' } });
     await send('/api/users/login', { method: 'POST', body: {} });
@@ -143,6 +155,7 @@ describe('the helpers api.ts and res.ts use', () => {
     expect(pathOf(api({}, ''), 'http://localhost/')).toBe('/');
     expect(pathOf(api({}, 'https://h.example/v1/'), 'https://h.example/v1/a#b')).toBe('/a');
     const t = { ...TOK, r: ['/user', '/a/{id}'] };
+    expect([same('POST /users/login', 'POST /users/login'), same('PUT /articles/{slug}', 'PUT /articles/x'), same('PUT /articles/{slug}', 'POST /articles/x'), same('/a/{id}', '/a')]).toEqual([true, true, false, false]);
     expect([needs(t, 'GET', '/user'), needs(t, 'GET', '/a/3'), needs(t, 'GET', '/a/3/b'), needs(t, 'POST', '/user'), needs(TOK, 'GET', '/x')]).toEqual([true, true, false, false, true]);
   });
 });
