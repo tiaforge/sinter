@@ -7,7 +7,7 @@ import type { IR, PathTable } from '../../src/ir.js';
 import { numberPaths } from '../../src/paths.js';
 import { destroy, page, type Page } from '../../src/next/rt/core.js';
 import { setEnv } from '../../src/next/rt/env.js';
-import { R, SinterError, send, type Api } from '../../src/next/rt/req.js';
+import { R, SinterError, send, type Api, type Token } from '../../src/next/rt/req.js';
 import { write } from '../../src/next/rt/req-token.js';
 import { pages, resource, type ResOpts } from '../../src/next/rt/res.js';
 import * as api from '../../src/next/rt/api.js';
@@ -21,7 +21,7 @@ const settle = () => new Promise((r) => setTimeout(r, 0));
 
 let local: Storage, session: Storage, sent: Request[], answer: (r: Request) => Response | Promise<Response>, went: string[];
 const saved = { mw: R.mw, origins: R.origins, cfg: { ...api.cfg } };
-const TOKEN = { s: 'l', k: 'jwt', h: 'Authorization', p: 'Token ', r: ['/user'], i: '/login' } as const;
+const TOKEN: Token = { s: 'l', k: 'jwt', h: 'Authorization', p: 'Token ', r: ['/user'], i: '/login' };
 const API: Api = { n: 'rw', b: '/api', t: TOKEN };
 
 beforeEach(() => {
@@ -40,6 +40,7 @@ afterEach(() => {
   for (const pg of [...pages.values()]) destroy(pg);
   setEnv(null);
   R.apis = []; R.mw = saved.mw; R.origins = saved.origins;
+  api.configure({ urlSchemes: [] });
   Object.assign(api.cfg, saved.cfg);
 });
 

@@ -17,6 +17,7 @@ import type * as H from '../../runtime/helpers.js';
 import type { Change, Meta, Resource as StoreResource } from '../../runtime/store.js';
 import { schemesOf, STYLE_BAD, urlAllowed } from '../../shared/safe.js';
 import type { Page } from './core.js';
+import { schemes } from './dom.js';
 import { href, navigate as go, replace, session, storage } from './env.js';
 import { R, SinterError, apiFor, type Middleware, type Token } from './req.js';
 import { onFail, pages, type Res } from './res.js';
@@ -67,6 +68,8 @@ export function configure(options: Partial<Config>): void {
   Object.assign(cfg, options);
   if (options.request) R.mw = [...options.request];
   if (options.origins) R.origins = [...new Set([...R.origins, ...options.origins])];
+  // the schemes dom.ts's `attr` (and `attrAllowed`) allows: main's default and these (replaced, as main's option)
+  if (options.urlSchemes) { schemes.clear(); for (const x of schemesOf(options.urlSchemes)) schemes.add(x); }
 }
 
 /**
@@ -237,13 +240,8 @@ export const apiOf = (url: string): string | null => apiFor(url)?.n ?? null;
 
 // ---- for component scripts that write elements themselves (docs/islands.md)
 
-let extra: string[] | null = null, schemes: Set<string>;
-
 /** Whether `value` may be written to attribute `name` of `el`, as `data-sn-attr` would write it. */
-export function attrAllowed(el: Element, name: string, value: string): boolean {
-  if (cfg.urlSchemes !== extra) schemes = schemesOf((extra = cfg.urlSchemes));
-  return urlAllowed(el, name, value, document.baseURI, schemes);
-}
+export const attrAllowed = (el: Element, name: string, value: string): boolean => urlAllowed(el, name, value, document.baseURI, schemes);
 
 /** Whether `value` may be set as a style property, as `data-sn-style` would set it. */
 export const styleAllowed = (value: string): boolean => !STYLE_BAD.test(value);

@@ -104,10 +104,28 @@ Import the functions, never `globalThis` timers or `fetch` directly. req.ts's `R
   `r.u` (the URL of the data; null while `when` is false), write with `r.set(data, total?)` (marks `$r.<name>`), hear
   each stored load through `r.ok`, and end with the page through `pg.o` (as res-cache.ts does).
 - **Signed out**: `R.so(url)` (req.ts's field, set by req-token.ts from `needs()`): true, no request; the resource is
-  loaded and empty (also after a 401 that took the token). **Failures**: `meta.error`, then `onFail.f(r, e)` (api.ts:
-  `sn-error` / `onError`). **Typing**: `C.t` waits `TYPING` ms (env `timeout`, kind `debounce`).
-- **res-cache.ts**: `cache(ms?)` is the extension; `clear()` removes every entry (api.ts's `clearStored()`, `T.changed`);
-  any 401 clears (a wrap on `R.wrap`).
+  loaded and empty (also after a 401 that took the token). **Failures**: `meta.error`, then `onFail.f(r, e, pg)` (api.ts:
+  `sn-error` on `pg.n`, then `onError`). **Typing**: `C.t` waits `TYPING` ms (env `timeout`, kind `debounce`).
+- **`pages`** (res.ts): the live pages with resources by root (`pg.n`), added at the first resource, removed when the
+  page is destroyed: api.ts's `instance(root)` and `signOut()` find them there.
+- **res-cache.ts**: `cache(ms?)` is the extension; `clear()` removes every entry; any 401 clears (a wrap on `R.wrap`).
+  What a token come or gone clears (`T.changed`) is stored.ts's `clearStored()` (persisted state `sn:`, `sn:c:`, `sn:p:`),
+  which req-token.ts calls and api.ts exports: side-effect free, so neither pulls in the other or res-cache.ts.
+
+## The app-facing API (`api.ts`, task 1.14)
+
+`@tiaforge-ui/sinter` under `backend: 'next'` (§1.7), main's exports with main's signatures (types app code names are
+main's own, imported type-only). No top-level side effect but one: `onFail.f` is set when api.ts is in the bundle, so
+the `sn-error` event needs api.ts there; an app's config module imports it, and the generator imports it on every page with
+resources (below). `cfg` holds `configure()`'s options for the modules that read them (act.ts: `confirm`, `fieldErrors`;
+sse.ts: `transport`; retry: `retry`); `unhandled(e, target, name?)` is the error path for act.ts; `signIn(url)` /
+`signedIn(url)` are main's token hooks for act.ts and url-signed-in.ts. Later phases: the formatters (`date`,
+`relative`, `number`, `bytes`) and a resource's writes (`upsert`, `merge`, `remove`, `subscribe`) throw a clear error;
+`navigate()` has no swap hook yet (swap.ts, phase 3). `configure({ urlSchemes })` refills dom.ts's `schemes` (main's
+defaults and the configured ones), which `attr` and `attrAllowed` both read. Phase 1 limits (coordinator, accepted):
+`instance(root)` finds only pages with a resource (the registry is res.ts's, not core's); `resource(name)` returns a
+new view object on each call (not identity-stable; the data and meta it reads are the resource's own). The generator
+imports `@tiaforge-ui/sinter/next/api` on pages with resources (1.13), and package.json `sideEffects` lists api.ts.
 
 ## What each track implements against this
 
@@ -118,6 +136,7 @@ Import the functions, never `globalThis` timers or `fetch` directly. req.ts's `R
 | `list.ts` | 1.3, 1.21 | `list`: paint rows (row code `paint`, or make in the paint pass), then one watcher (`bind`) and row records; sets `pg.mk`, `$.$m`. 1.3 did the reconcile and the generic rows (painted, wired after the paint); row code is 1.21's |
 | `scope.ts` | 1.7 (state), 1.11 (persist) | `state(el, sid, init, body)`: `data-sn-state`, the object made once per element (both passes bind to it), `body` run in the child scope with `$s<sid>`; `stateOf(el)` |
 | `res.ts` | 1.5 | done (see Resources); `res-cache.ts` done; `res-pager.ts` (1.6) hooks in as an extension |
+| `api.ts`, `stored.ts` | 1.14 | done (see The app-facing API) |
 
 ## What the generator emits (task 1.7), and what it asks of the runtime
 

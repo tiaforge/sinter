@@ -87,4 +87,16 @@ describe('runtime byte budgets', () => {
     console.log(`list.ts: +${n} B gzip -9`);
     expect(n).toBeLessThanOrEqual(900);
   }, 60_000);
+
+  // task 1.14: what api.ts adds, every export kept, over the modules it imports (the page has them, or most of them);
+  // no budget of its own (coordinator: record it, keep it small and tree-shakeable; an app keeps only what it imports,
+  // RealWorld's configure + instance: test/next/api-types.test.ts). The ceiling only catches a runaway.
+  test("api.ts: recorded over core, env, dom, req, res and stored", async () => {
+    const shared = [`${rt}/core.ts`, `${rt}/env.ts`, `${rt}/dom.ts`, `${rt}/req.ts`, `${rt}/res.ts`, `${rt}/stored.ts`];
+    const base = await gz(shared[0]!, shared.slice(1));
+    const all = await gz(`${rt}/api.ts`, shared) - base;
+    const token = await gz(`${rt}/req-token.ts`, [`${rt}/req.ts`]) - await gz(`${rt}/req.ts`);
+    console.log(`api.ts: +${all} B gzip -9 (every export); req-token.ts now +${token} B over req.ts`);
+    expect(all).toBeLessThanOrEqual(2000);
+  }, 60_000);
 });
