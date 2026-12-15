@@ -73,6 +73,11 @@ describe('resources as page code', () => {
     expect(rt(gen('single', { apis: apis({ auth: '/auth', site: '' }) }))).not.toContain('req-token');
   });
 
+  test('the build\'s origins without APIs (the weather app): `$apis([], origins)`, or its requests are refused', () => {
+    expect(gen('single', { origins: ['https://api.example'] }).code).toContain('$apis([], ["https://api.example"]);');
+    expect(gen('single').code).not.toContain('$apis(');
+  });
+
   test('an action function the page calls needs the actions manifest', () => {
     expect(() => gen('single', { actions: undefined })).toThrow(/action function `crypto\.sha256`.*opts\.actions/);
   });

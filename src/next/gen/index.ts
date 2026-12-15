@@ -317,13 +317,15 @@ const FORMATTERS = ['date', 'relative', 'number', 'bytes'];
 
 /**
  * `$apis(table, origins)` (api.ts): the page's API table as main's page module writes it (`runtimeApi`, a `signIn` in
- * the page's language) and the build's and APIs' origins; on a page that requests (`requests`), with APIs configured.
+ * the page's language) and the build's and APIs' origins; on a page that requests (`requests`), with APIs or origins
+ * configured.
  */
 function apisCall(cx: Cx, opts: GenOpts, requests: boolean): string[] {
   const list = opts.apis?.list ?? [];
-  if (!requests || !list.length) return [];
-  const table = list.map((a) => runtimeApi(a.token?.signIn && opts.locale ? { ...a, token: { ...a.token, signIn: localSignIn(a.token.signIn, opts.locale) } } : a));
   const origins = [...new Set([...(opts.origins ?? []), ...apiOrigins(opts.apis)])];
+  // (the build's origins without APIs too: the weather app's requests go to its two origins, sinter({ origins }))
+  if (!requests || (!list.length && !origins.length)) return [];
+  const table = list.map((a) => runtimeApi(a.token?.signIn && opts.locale ? { ...a, token: { ...a.token, signIn: localSignIn(a.token.signIn, opts.locale) } } : a));
   return [`${cx.im.rt('api', '$apis')}(${JSON.stringify(table)}${origins.length ? `, ${JSON.stringify(origins)}` : ''});`];
 }
 
