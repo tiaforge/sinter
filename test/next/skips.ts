@@ -37,10 +37,9 @@ const OPTIMISTIC = later('1.11', 'optimistic actions (`data-sn-optimistic`)');
 const WRITE_THROUGH = later('1.11', 'write-through of an action\'s response');
 const OPTIMISTIC_API = later('1.11', 'the islands\' `app.optimistic()`');
 
-const LAZY_HELPERS = later('1.18', 'lazy helpers and `compute`');
 const SIGNED_IN = later('phase 2', '`data-sn-signed-in` after a 401 or a `$url` change (at mount: task 1.15)');
 const EMBED = later('phase 2', 'embedded data (`data-sn-resource`, `file:` resources)');
-const SCRIPTS = later('phase 2', 'component scripts');
+const COMPUTE_EMBED = later('phase 2', 'embedded data (`data-sn-resource`): what a server computes (`compute`, rt/computed.ts) is over a page\'s embedded data');
 const EACH = later('phase 2', '`each` resources');
 const IMAGES = later('phase 2', 'remote images');
 const POST = later('phase 2', 'POST resources');
@@ -82,11 +81,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   'test/behaviour/alias-resource.test.ts': {
     'a write through state that holds a resource\'s item, or a value made from one > a write into the item through a value the build cannot follow throws in a dev build (what is left to the freeze)': DEV,
   },
-  'test/behaviour/alias-script-state.test.ts': {
-    'a component script\'s state > a script that gives its state only primitives and copies: its writes are followed, and the page shows them': SCRIPTS,
-    'a component script\'s state > a script that keeps the prop\'s object: untraceable, and a write through its state still reaches the list': SCRIPTS,
-    'a component script\'s state > forced traced (a stand-in that is not the script): the dev module\'s check fires': SCRIPTS,
-  },
   'test/behaviour/anchors.test.ts': {
     'reserved comments: only the exact anchor forms > the page: author comments beside and in a list are left alone, by the runtime and the early script': FIRST_PAINT,
     'the runtime > a branch and its else, rows whose content renders nothing': ANCHORS,
@@ -127,13 +121,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'data-sn-call: actions that call a function > optimistic layers: shown at once, rolled back when the call throws, kept when then writes': OPTIMISTIC,
   },
   'test/behaviour/component-fuzz.test.ts': { '*': FIRST_PAINT },
-  'test/behaviour/component-scripts.test.ts': {
-    'per instance: connected with refs set, propsChanged once per render, state writes render, emit, disconnected': SCRIPTS,
-    'a default export works; the refs of a nested component and of slot content are not the outer one\'s': SCRIPTS,
-    'a script that throws in production: the error reaches the console, the rest of the page renders': SCRIPTS,
-    'a component in a folder of its own (`files`): its script runs as one beside a flat file does': SCRIPTS,
-    'refs inside a closed dialog, the dialog itself included, are set at mount; its other bindings and components wait': SCRIPTS,
-  },
   'test/behaviour/components.test.ts': {
     'an action on a component\'s tag, triggered by its event > the change shows before the answer, and is kept on success': OPTIMISTIC,
     'an action on a component\'s tag, triggered by its event > a failure rolls the change back': OPTIMISTIC,
@@ -142,14 +129,14 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'slot content the build decides or unrolls stays its writer\'s > a loop over a constant list the first paint unrolls: its rows see the writer\'s state and their item': FIRST_PAINT,
   },
   'test/behaviour/compute.test.ts': {
-    'the page module > a result in the page: the let has it, the same object at every read, and the module does not load': LAZY_HELPERS,
-    'the page module > the same object at every read': LAZY_HELPERS,
+    'the page module > a result in the page: the let has it, the same object at every read, and the module does not load': COMPUTE_EMBED,
+    'the page module > the same object at every read': COMPUTE_EMBED,
     'the page module > a result for other arguments than the call has now: the module loads and the call is the browser\'s': FIRST_PAINT,
-    'the page module > an empty placeholder: exactly the waiting let without compute': LAZY_HELPERS,
+    'the page module > an empty placeholder: exactly the waiting let without compute': COMPUTE_EMBED,
     'the page module > a result that is not usable (not JSON) is dev warning 39, naming the call, and no result': FIRST_PAINT,
     'the page module > a result that is not usable (JSON without `v`) is dev warning 39, naming the call, and no result': FIRST_PAINT,
     'the page module > a result that is not usable (JSON that is no object) is dev warning 39, naming the call, and no result': FIRST_PAINT,
-    'the page module > a result is frozen at every depth, as memo() freezes the helper\'s own: a component cannot change it for later reads': LAZY_HELPERS,
+    'the page module > a result is frozen at every depth, as memo() freezes the helper\'s own: a component cannot change it for later reads': COMPUTE_EMBED,
     'the early script > a result in the page: the let is early, painted before the page module, which takes over without writing': FIRST_PAINT,
     'the early script > an empty placeholder: what reads the let is the page module\'s, as without compute; then it waits as before': FIRST_PAINT,
     'an early-rendered component whose script loads lazily > an empty placeholder ends as without compute: module first': FIRST_PAINT,
@@ -283,9 +270,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'first paint and takeover > early, then a handler after the takeover that changes its input and reads it sees the new value': FIRST_PAINT,
     'first paint and takeover > the takeover changes nothing (primitive arguments)': FIRST_PAINT,
     'first paint and takeover > the takeover changes nothing (an object argument, new objects at every call: rows adopted by position)': FIRST_PAINT,
-    'a let may wait for a lazy helper module > undefined until the module arrives; its arrival renders what reads the let; a module without the package stays ordinary': LAZY_HELPERS,
-    'a let may wait for a lazy helper module > a failed load takes the unhandled-error path, once; the let stays undefined': LAZY_HELPERS,
-    'a let may wait for a lazy helper module > SN324 per module: anywhere but a let or a prop, with the hint; the module is not imported by the page': LAZY_HELPERS,
     'the locale, and results that are their arguments > a locale that changes between the early file and the takeover': FIRST_PAINT,
     'the locale, and results that are their arguments > a let over a namespace helper that reads the locale itself: the new language': LOCALES,
     'the locale, and results that are their arguments > the same, early and after the takeover': FIRST_PAINT,

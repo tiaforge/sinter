@@ -14,6 +14,7 @@
 import type { ApisDef } from '../compiler/apis.js';
 import type { CompiledParts, HelperManifest } from '../compiler/types.js';
 import { generatePage } from '../next/gen/index.js';
+import { LAZY_LOADER, LOAD } from '../next/gen/emit-lazy.js';
 import type { Env } from '../runtime/env.js';
 import { config, type Middleware } from '../runtime/config.js';
 import * as core from '../next/rt/core.js';
@@ -39,6 +40,9 @@ import * as fields from '../next/rt/fields.js';
 import * as items from '../next/rt/items.js';
 import * as typing from '../next/rt/typing.js';
 import * as signedIn from '../next/rt/signed-in.js';
+import * as components from '../next/rt/components.js';
+import * as lazyRt from '../next/rt/lazy.js';
+import * as computed from '../next/rt/computed.js';
 import { env as rtEnv, setEnv } from '../next/rt/env.js';
 import { R, type Wrap } from '../next/rt/req.js';
 import { schemesOf } from '../shared/safe.js';
@@ -49,6 +53,7 @@ const RT = '@tiaforge-ui/sinter/next/';
 const RT_MODULES: Record<string, object> = {
   core, dom, if: iff, list, scope, url, 'req-token': reqToken, 'req-token-issue': reqTokenIssue, api, res, 'res-call': resCall, 'res-pager': resPager, 'res-cache': resCache, helpers: helpersRt,
   events, model, handlers, act, form, fields, items, typing, 'signed-in': signedIn,
+  components, lazy: lazyRt, computed,
 };
 /** Where the test's own helpers, namespaces and action functions are imported from (no path a page could have). */
 const HELPERS = 'sinter-test:helpers', NS = 'sinter-test:ns:', ACTIONS = 'sinter-test:actions', ACTION_NS = 'sinter-test:actions:';
@@ -86,6 +91,11 @@ export interface NextMount {
   manifest: HelperManifest;
   /** the test's action functions (`<sn-resource call>`) */
   actions: Record<string, unknown>;
+  /**
+   * what the page's functions name that the test gives by their local name (render()'s function table): component
+   * scripts' classes (or a lazy script's loader), `data-sn-import`'s loaders, lazy helper modules' loaders
+   */
+  locals?: Record<string, unknown>;
   apis: ApisDef | null;
   /** render()'s environment, and its request mock (the app's middleware chain ends with it) */
   env: Env;
@@ -161,6 +171,12 @@ export function mountNext(doc: Document, o: NextMount): NextApp {
   const sids = new WeakMap<Node, number>();
   const modules: Record<string, object> = { [HELPERS]: helpers, [ACTIONS]: Object.fromEntries(Object.entries(actions).map(([k, v]) => [k, counted(v)])) };
   for (const ns of Object.keys(o.manifest.namespaces)) modules[NS + ns] = (helpers[ns] ?? {}) as object;
+  // component scripts, lazy packages' loaders, lazy helper modules' loaders: by the specifiers the generator imports them from
+  const given = o.locals ?? {};
+  const put = (spec: string, name: string, v: unknown) => { modules[spec] = { ...modules[spec], [name]: v }; };
+  for (const x of parts.scripts) if (x.local in given) put(x.module, x.export, given[x.local]);
+  for (const x of parts.lazy) put(`${LAZY_LOADER}${x.spec}.js`, 'load', given[x.local] ?? (() => Promise.resolve()));
+  for (const x of parts.lazyHelpers) if (x.local in given) put(x.module, LOAD, given[x.local]);
   for (const ns of Object.keys(genActions.namespaces)) modules[ACTION_NS + ns] = Object.fromEntries(Object.entries(actions[ns] as object).map(([k, v]) => [k, counted(v)]));
   // scope.ts's `state`, noting each state element's sid (render()'s `state(el)` marks `$s<sid>.**`)
   modules[RT + 'scope'] = { ...scope, state: (el: Node, sid: number, init: ($: any) => object, body: () => void) => { sids.set(el, sid); scope.state(el, sid, init, body); } };
@@ -191,8 +207,8 @@ export function mountNext(doc: Document, o: NextMount): NextApp {
     get page() { return pg.$; },
     get env() { return rtEnv; },
     req: { get inflight() { return inflight; }, waiting: 0 },
-    // (debounced runs and queued actions too: handlers.ts's count, every page's)
-    get busy() { return busy + handlers.B.n; },
+    // (debounced runs and queued actions too: handlers.ts's count, every page's; lazy loads in flight: lazy.ts's)
+    get busy() { return busy + handlers.B.n + lazyRt.L.b; },
     get isDirty() { return !pg.x && pg.q.length > 0; },
     wire: () => wireRows(pg),
     flush() {

@@ -118,10 +118,11 @@ function binding(cx: Cx, nd: NodeDef, b: Binding): string | null {
     case 'for': return `${cx.im.rt('list', 'list')}(${E}, ${b.x}, ${value()}, ${deps(b)}, ${listDef(cx, b.x!)});`;
     // (emit-act.ts: `on(E, id)` and the model's value, `handlerCalls`)
     case 'on': case 'model': return null;
-    case 'cmp': cx.later('component scripts', 'phase 2'); return null;
+    // a component's root (`[class, props, state keys]`) or a ref (`[root state, name]`): rt/components.ts; its state writes
+    case 'cmp': return `${cx.im.rt('components', 'cmp')}(${E}, ${value()}, ${deps(b)}${b.w?.length ? `, ${lit(b.w)}` : ''});`;
     // an effect that writes nothing itself: the reserved space's placeholder and a box's wait marker, removed once the
-    // list's resource has rows or no load runs (`$el.remove()`, compiler/space.ts); `data-sn-import`'s loads, whose
-    // loaders (`IR.lazy`) are task 1.18's (index.ts `pageLater`)
+    // list's resource has rows or no load runs (`$el.remove()`, compiler/space.ts); `data-sn-import`'s loads (its
+    // loaders: emit-lazy.ts)
     case 'imp': return `${cx.im.rt('core', 'bind')}(${deps(b)}, ${value()});`;
     default: cx.later(`\`${b.k}\` bindings`, '?'); return null;
   }

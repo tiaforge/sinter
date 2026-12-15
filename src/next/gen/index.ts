@@ -16,6 +16,7 @@ import { compactIR, type IR } from '../../ir.js';
 import { emitRoots, emitTemplate, reachable, rowTemplates, type Cx } from './emit-dom.js';
 import { branches } from './branches.js';
 import { actionTokens, emitResources } from './emit-res.js';
+import { lazyBindings, lazySetup } from './emit-lazy.js';
 import { pathTable } from './compact.js';
 import { emitHandlers } from './emit-act.js';
 import { EARLY_CAP, earlyHead, type EarlyConfig, type EarlyHead } from './inline.js';
@@ -140,6 +141,8 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     ...apisCall(cx, opts, ir.resources.length > 0 || ir.actions.length > 0 || !!ir.si),
     ...(readsUrl(ir, parts.fns) || ir.si?.f != null ? [`${im.rt('url', 'url')}(${P()}${ir.path?.length || ir.urlArrays?.length ? `, ${JSON.stringify(ir.path ?? [])}` : ''}${ir.urlArrays?.length ? `, ${JSON.stringify(ir.urlArrays)}` : ''});`] : []),
     ...(lang && formats ? [`${im.rt('helpers', '$lang')}(${JSON.stringify(lang)});`] : []),
+    // lets that wait for a lazy helper module, the server's results (emit-lazy.ts)
+    ...lazySetup(cx, P),
   ].map((l) => '  ' + l);
   const res = emitResources(cx, P, opts.apis, '  ');
   // api.ts on every page with resources: its one top-level statement reports a failed load (`sn-error`, CONTRACT.md)
@@ -159,6 +162,8 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   // a page in one language: `date` reads the build's tables for its styles (main's `$dates`), without `Intl`
   const dates = lang && parts.helpers.builtin.includes('date') && used.some((i) => /(?<![\w$.])date\(/.test(parts.fns[i]!)) ? dateTablesCode(lang, parts.fns) : null;
   imports(parts, used, im, opts, later, dates ? ['date'] : []);
+  // component scripts' classes, lazy packages' and lazy helper modules' loaders (emit-lazy.ts)
+  const lazyDecl = lazyBindings(cx, parts, new Set(used.flatMap((i) => [...parts.fns[i]!.matchAll(NAME)].map((m) => m[0]))), format);
   const datesLine = dates ? [`const date = ${im.rt('helpers', '$dates')}(${JSON.stringify(lang)}, ${dates});`] : [];
   // a function used twice or more is a const where a row's make function uses it (a list's template or one inside
   // it: one function for every row); elsewhere (the mount, a branch) it is written at each use, which compresses better
@@ -193,6 +198,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     `const ${T} = [${arrayHoles(templates)}];`,
     `const ${PS} = ${pathTable(ir.ps)};`,
     ...datesLine,
+    ...lazyDecl,
     ...[...hoisted].map(([i, n]) => `const ${n} = ${parts.fns[i]};`),
     ...hs.top.map(fill),
     mount,
@@ -238,8 +244,6 @@ function pageLater(parts: GenParts, ir: Cx['ir'], later: Cx['later']) {
   if (ir.syncs?.length) later('server-event streams (`<sn-sync>`)', 'phase 3');
   // (at mount: rt/signed-in.ts; after a 401 that took the token and when a `$url` change makes the condition hold: later)
   if (ir.si) later('`data-sn-signed-in` after a 401 or a `$url` change', 'phase 2');
-  if (ir.lm?.length || ir.cp?.length || parts.lazyHelpers?.length) later('lazy helpers and `compute`', '1.18');
-  if (parts.lazy?.length) later('lazy packages (`data-sn-import`)', '1.18');
   if (parts.remote) later('remote images', 'phase 2');
   if (ir.now) later('`$now`', 'not planned yet');
 }

@@ -917,7 +917,7 @@ export async function render(html: string, options: RenderOptions = {}): Promise
   let scopeOf = scopeState;
   // a page that fails to mount leaves nothing behind: the next render starts afresh
   if (next) {
-    const nx = next.mountNext(doc, { parts, helpers, manifest, actions, apis, env, ...(requests ? { requests } : {}), ...(options.wire ? { wire: options.wire } : {}), warn: (w) => sink.on?.(w) });
+    const nx = next.mountNext(doc, { parts, helpers, manifest, actions, apis, env, locals: Object.fromEntries(names.map((n, i) => [n, values[i]])), ...(requests ? { requests } : {}), ...(options.wire ? { wire: options.wire } : {}), warn: (w) => sink.on?.(w) });
     app = nx as unknown as App;
     scopeOf = (el) => nx.scope(el);
   } else try { app = mount(doc, {

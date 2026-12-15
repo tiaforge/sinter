@@ -408,7 +408,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   // (`fonts`: the pages whose bundled stylesheets have faces to load after `load`, docs/first-paint.md#fonts-after-the-load:
   // `deferFonts` moves them for these pages too, and their first-render script links them, next/rt/fonts.ts)
   const next = pluginBackend(options.backend) === 'next' ? nextBackend(options.next, {
-    compileParts, vite: () => appVite(),
+    compileParts, vite: () => appVite(), app: () => nextApp,
     fonts: async (bundle, rels) => {
       fontPages.clear();
       for (const rel of rels) for (const f of pageCss(bundle, rel)) {
@@ -1994,6 +1994,40 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     return { code: rewriteLazy(code, s), map: null };
   };
 
+  /**
+   * The next back end's nested builds (its first-render scripts and their lazy chunks, next/build/plugin.ts) resolve the
+   * app's modules as the app's build does, where sinter's own plugin is needed for it: a component script's base class
+   * (`./<name>.html`), a component's top-level `<script>`, lazy packages' loader and stub modules, and the app modules'
+   * imports of lazy packages pointed at the stubs (`lazyTransform`).
+   */
+  const nextApp: Plugin = {
+    name: 'sinter:next-app', enforce: 'pre',
+    resolveId(id, importer) {
+      const inline = inlineScriptId(id, importer);
+      if (inline) return inline;
+      if (importer && id.endsWith('.html') && !importer.endsWith('.html')) {
+        const name = componentOfHtml(root, resolve(dirname(importer.replace(/[?#].*$/, '')), id), options.libraries?.length ? proj().libraries : []);
+        if (name) return `\0${COMPONENT_BASE}${name}.js`;
+      }
+      return id.startsWith(LAZY) ? '\0' + id : null;
+    },
+    async load(id) {
+      const s = inlineScriptSource(id);
+      if (s) return { code: s.code, map: s.map };
+      if (id.startsWith(`\0${COMPONENT_BASE}`)) return componentBase(id.slice(COMPONENT_BASE.length + 1, -3));
+      const lz = id.startsWith(`\0${LAZY}`) ? parseLazyId(id.slice(1)) : null;
+      if (!lz) return null;
+      if (lz.names) return stubModule(lz.spec, lz.names);
+      // (a lazy package only a component library depends on: resolved from the library, as the app's build does)
+      let spec = lz.spec;
+      if (!(await this.resolve(spec, resolve(root, 'index.html')))) for (const l of options.libraries?.length ? proj().libraries : []) {
+        const r = await this.resolve(spec, join(l.folder, 'index.js'));
+        if (r) { spec = r.id; break; }
+      }
+      return loaderModule(spec, null);
+    },
+    transform(code, id) { return lazyTransform(this, code, id); },
+  };
   const main: SinterPlugins[0] = {
     name: 'sinter',
     enforce: 'pre',

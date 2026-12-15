@@ -46,6 +46,11 @@ export interface NextDeps {
    * first-render script calls rt/fonts.ts
    */
   fonts?(bundle: Record<string, unknown>, rels: string[]): Promise<Set<string>>;
+  /**
+   * builds: the app's own resolution in the nested builds, where sinter's plugin is needed for it (component scripts'
+   * base classes, components' top-level `<script>`s, lazy packages' loaders and stubs)
+   */
+  app?(): Plugin;
 }
 
 export interface NextBackend {
@@ -84,9 +89,16 @@ export function rtSideEffects(pkg: string = PKG()): Set<string> {
   return out;
 }
 
+/**
+ * Main's runtime modules that code outside the page imports by name, and the next back end's module for each: a
+ * component script's generated base class (`Component`, components-build.ts) and a lazy package's loader module
+ * (`lazy`, lazy-build.ts). Under the next back end they are the next runtime's.
+ */
+const MAIN_RT: Record<string, string> = { [`${SELF}/runtime/components`]: 'components', [`${SELF}/runtime/lazy`]: 'lazy' };
+
 /** The module a specifier resolves to under the next back end: a runtime module, or the app-facing API; else null. */
 export function resolveRt(id: string, effects: Set<string>): { id: string; moduleSideEffects: boolean } | null {
-  const name = id === SELF ? 'api' : id.startsWith(RT) ? id.slice(RT.length) : null;
+  const name = id === SELF ? 'api' : id.startsWith(RT) ? id.slice(RT.length) : MAIN_RT[id] ?? null;
   const file = name && rtFile(name);
   return file ? { id: file, moduleSideEffects: effects.has(name!) } : null;
 }
@@ -136,7 +148,13 @@ const FONTS = `\nimport { fonts as sn$fonts } from '${RT}fonts';\nsn$fonts();\n`
 /** The entry id of a first-render bundle: a page's own name in the app, so a source map names the page's code. */
 const ENTRY = 'sinter-page.html.js';
 
-interface Job { code: string; entry: string }
+/**
+ * `dyn`: every module a first-render script imports dynamically (a lazy package, a lazy helper module, a lazy
+ * component script), by resolved id: its index in the script's mark (`LAZY_MARK`), which becomes its chunk's URL
+ */
+interface Job { code: string; entry: string; dyn: Map<string, number> }
+/** where a first-render script names a lazy chunk (`import("__SN_LAZY_3__")`), until the chunk's URL replaces it */
+const LAZY_MARK = /(["'`])__SN_LAZY_(\d+)__\1/g;
 type Chunk = { type: string; fileName: string; code?: string; map?: object | null };
 
 export function nextBackend(options: NextOptions | undefined, deps: NextDeps): NextBackend {
@@ -197,7 +215,16 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
         name: 'sinter:next-render-entry', enforce: 'pre',
         resolveId: (id) => (id === job.entry ? id : resolveRt(id, effects())),
         load: (id) => (id === job.entry ? job.code : null),
-      }],
+        // every dynamic import is a chunk of its own, built apart (`lazyChunks`): never part of the first-render script
+        async resolveDynamicImport(spec, importer) {
+          if (typeof spec !== 'string') return null;
+          const at = await this.resolve(spec, importer, { skipSelf: true });
+          if (!at || at.external) return null;
+          let i = job.dyn.get(at.id);
+          if (i === undefined) job.dyn.set(at.id, (i = job.dyn.size));
+          return { id: `__SN_LAZY_${i}__`, external: true };
+        },
+      }, ...(deps.app ? [deps.app()] : [])],
       build: {
         // (the app's output folders: the script's source map names its sources from where the file is written)
         outDir: c.build.outDir, assetsDir: c.build.assetsDir, emptyOutDir: false,
@@ -209,10 +236,10 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
   };
 
   /** Every page's first-render script, one nested build after another through one Vite builder (as main's early scripts). */
-  const bundleAll = async (bundle: Record<string, unknown>): Promise<Map<string, Chunk>> => {
+  const bundleAll = async (bundle: Record<string, unknown>): Promise<{ out: Map<string, Chunk>; dyn: Map<string, number> }> => {
     const vite = await deps.vite();
     const rolldown = 'rolldownVersion' in vite;
-    const job: Job = { code: '', entry: `${r!.root}/${ENTRY}` };
+    const job: Job = { code: '', entry: `${r!.root}/${ENTRY}`, dyn: new Map() };
     let run: () => Promise<unknown>;
     if (typeof vite.createBuilder === 'function') {
       const builder = await vite.createBuilder(config(job, rolldown), true);
@@ -220,6 +247,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
       run = () => builder.build(env);
     } else run = () => vite.build(config(job, rolldown));
     const out = new Map<string, Chunk>(), failed: string[] = [];
+    job.dyn.clear();
     const late = deps.fonts ? await deps.fonts(bundle, [...pages].filter(([, c]) => c !== null).map(([rel]) => rel)) : new Set<string>();
     // (every page is tried: a build that fails names each page that did, and why)
     for (const [rel, code] of [...pages].sort(([a], [b]) => (a < b ? -1 : 1))) {
@@ -235,7 +263,43 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
       }
     }
     if (failed.length) throw new Error(`sinter: the first-render script of ${failed.length} page(s) did not build:\n${failed.join('\n')}`);
-    return out;
+    return { out, dyn: job.dyn };
+  };
+
+  /**
+   * The lazy chunks of every first-render script (`Job.dyn`): one ES build of them all, with their shared code split
+   * into chunks of its own, as the app's build would; the files, and each module's chunk by its index.
+   */
+  const lazyChunks = async (dyn: Map<string, number>): Promise<{ files: Chunk[]; of: Map<number, string> }> => {
+    const vite = await deps.vite(), c = r!, rolldown = 'rolldownVersion' in vite;
+    const names = new Set<string>(), input: Record<string, string> = {};
+    for (const [id] of dyn) {
+      const base = (id.replace(/[?#].*$/, '').split('/').pop() ?? 'lazy').replace(/\.[^.]*$/, '').replace(/[^\w-]+/g, '-') || 'lazy';
+      let n = base;
+      for (let k = 2; names.has(n); k++) n = `${base}${k}`;
+      names.add(n);
+      input[n] = id;
+    }
+    const name = posix.join(c.build.assetsDir, '[name]-[hash].js');
+    const res = await vite.build({
+      configFile: false, root: c.root, base: c.base, mode: c.mode, logLevel: 'silent', publicDir: false, define: c.define,
+      resolve: { alias: c.resolve.alias, conditions: c.resolve.conditions, dedupe: c.resolve.dedupe, preserveSymlinks: c.resolve.preserveSymlinks },
+      plugins: [{ name: 'sinter:next-lazy', enforce: 'pre', resolveId: (id) => (Object.values(input).includes(id) && id.startsWith('\0') ? id : resolveRt(id, effects())) }, ...(deps.app ? [deps.app()] : [])],
+      build: {
+        outDir: c.build.outDir, assetsDir: c.build.assetsDir, emptyOutDir: false, write: false, minify: c.build.minify, target: c.build.target, sourcemap: false,
+        modulePreload: false, copyPublicDir: false, reportCompressedSize: false,
+        [rolldown ? 'rolldownOptions' : 'rollupOptions']: { input, preserveEntrySignatures: 'exports-only', output: { format: 'es', entryFileNames: name, chunkFileNames: name } },
+      },
+    } as InlineConfig);
+    const files = ((Array.isArray(res) ? res[0] : res) as { output: Array<Chunk & { isEntry?: boolean; name?: string }> }).output.filter((x) => x.type === 'chunk');
+    const of = new Map<number, string>();
+    for (const [id, i] of dyn) {
+      const n = Object.keys(input).find((k) => input[k] === id)!;
+      const f = files.find((x) => x.isEntry && x.name === n);
+      if (!f) throw new Error(`sinter: the lazy chunk of ${id} was not built`);
+      of.set(i, f.fileName);
+    }
+    return { files, of };
   };
 
   const relOf = (file: string) => relative(r!.root, file).split(sep).join('/');
@@ -258,9 +322,19 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
     async generateBundle(_, bundle) {
       if (dev) return;
       const c = r!, sourcemap = c.build.sourcemap;
-      for (const [rel, chunk] of await bundleAll(bundle)) {
+      const { out: built, dyn } = await bundleAll(bundle);
+      // the lazy chunks: files of the app's build; each first-render script imports its own by URL
+      const lazy = dyn.size ? await lazyChunks(dyn) : null;
+      for (const f of lazy?.files ?? []) this.emitFile({ type: 'asset', fileName: f.fileName, source: f.code! });
+      for (const [rel, chunk] of built) {
         // (the nested build's own map comment names its file: this build writes its own)
         let code = chunk.code!.replace(/\n?\/\/# sourceMappingURL=\S*\s*$/, '');
+        // a lazy chunk's URL: from the base (an absolute base), else from the page's URL (`document.baseURI`): an
+        // `import()` in a classic script resolves against the script's own URL, which for a file is in the assets folder
+        if (lazy) code = code.replace(LAZY_MARK, (_, _q, i: string) => {
+          const f = lazy.of.get(+i)!, b = pageBase(rel);
+          return b.startsWith('/') ? JSON.stringify(b + f) : `new URL(${JSON.stringify(b + f)}, document.baseURI).href`;
+        });
         c.logger.info(`sinter: ${rel}: first render ${(gzipSync(code, { level: 9 }).length / 1000).toFixed(1)} kB gzip, ${mode === 'inline' ? 'inline' : 'one file'} at the end of the body`);
         if (mode === 'inline') { scripts.set(rel, { inline: code }); continue; }
         const name = rel.replace(/\.html$/, '').replace(/[^\w-]+/g, '-');
