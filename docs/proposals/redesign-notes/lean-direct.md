@@ -2489,3 +2489,106 @@ its swap test now expects A's own reads to count on with the library's).
 
 **Not measured.** Throttled devices beyond 4x CPU; an app whose module-level code relied on being run again at each
 visit (none in the examples; docs/navigation.md has said modules run once per document).
+
+## 8zq. The branch against `main`, and what is open (2026-12-15)
+
+This section closes the day's work (§8zk to §8zp) for whoever takes it up. `main` is `f4832e54`. Both sides were built
+and measured in one container, interleaved. Rows marked * were measured at `99d8b307` or before and not again; the
+others with the change that moved them (§8zk to §8zp). No scorecard was measured in one run at the last head.
+
+**Ahead of `main`.**
+
+| measure | `main` | branch |
+|---|---|---|
+| script a first visit downloads, weather * | 18,693 B | 8,501 B (−54%) |
+| same, RealWorld's seven pages | 30,058 to 58,601 B | 28,495 to 55,344 B (−5 to −13%) |
+| same, Caley's seven pages, signed in * | 62 to 171 KB | 40 to 138 KB (−20 to −40%) |
+| complete text, cold, slow phone, Caley as it is configured * | 1,542 to 2,588 ms | 1,122 to 1,907 ms |
+| first paint / complete text, cold, slow phone, RealWorld over HTTP/2 | home 818 / 982 ms, article 782 / 1,088, login 748 / 744 | 714 / 900, 678 / 994, 688 / 683 |
+| main-thread script of a cold start * | | 10 to 26% less where a page has work, login level |
+| update every 10th of 1,000 rows * | 1.0 ms | 0.5 ms |
+
+**Level.** 1,000 rows, create / replace / append / clear: 3.6 / 6.1 / 3.0 / 3.4 ms on `main`, 3.3 / 6.2 / 3.1 / 3.4 on
+the branch; remove a row 0.5 and 0.5, swap two rows 0.4 and 0.5 (§8zh). Page loads on a fast machine and network
+(within a frame or two) and swaps after the first one. The JS heap after one load (0.13 to 0.42 MB lower on six of
+seven pages, Caley's mail 0.07 MB higher). Twelve swaps on Caley: 3,459 nodes and 9.19 MB, `main` 5,389 and 9.68
+(§8zp).
+
+**Behind `main`.**
+
+| measure | `main` | branch |
+|---|---|---|
+| every script of the build, RealWorld | 85,168 B | about 88.6 KB (+4.1%) |
+| a visit to all seven pages, RealWorld | 80,655 B | about 84.5 KB (+4.7%) |
+| every script of the build, Caley | 624 KB | 751 KB (+20%; 1,050 KB before §8zk and §8zn) |
+| a visit to seven pages, Caley | 281,713 B | 297,781 B (+5.7%) |
+| complete text, RealWorld home over HTTP/1.1, cold, slow phone | 994 to 1,021 ms | 1,039 to 1,101 ms |
+| first paint of a repeat visit * | | 32 to 48 ms later (RealWorld), 100 to 150 ms later (Caley's calendar and mail); that paint holds 91 to 100% of the text, `main`'s 1 to 5% |
+| first paint, cold, blocking head, Caley as it is configured * | | 228 to 670 ms later (34 to 114 ms with `head: 'async'`) |
+| build time * | RealWorld 2.2 s, Caley 43 s | 3.4 s and 51 s, peak memory +22 to 30%; two thirds is the second minifier |
+| first swap into Caley's mail * | 283 ms | 470 ms |
+| 10,000 rows: JS heap / create * | 12.6 MB / 27.8 ms | 13.1 MB / 29.1 ms |
+
+**What `main` could take without the rewrite.**
+- `compileHints`, an option `main` has (off by default). On the branch the article's start-up script went from 22.9
+  to 18.3 ms (§8zj); on `main` it was not measured.
+- sinter-markdown's entity table unpacked at its first use (`fb6e2e61`, applies to `main` as it is) and the ISO fast
+  path in the ordering (`416b9873`, ported by hand to `main`'s src/runtime/store.ts):
+  `bench/lean/experiments/main-article-levers.patch`, which applies to `f4832e54`. RealWorld's article at 4x CPU,
+  main-thread script, medians of 10 loads, one interleaved run: `main` 182 ms, with the first change 164, with both
+  144, the branch 128. With both, `main` was faster than without in 10 of 10 rounds; the 18 ms left favoured the
+  branch in 7 of 10. No test was run on the port.
+- Caley's first paint over HTTP/2: `bench/lean/experiments/main-caley-levers.patch` (§8s) takes it from 1.2 to 1.6 s
+  to 0.8 to 1.0 s, level with the branch. The time to complete text does not move (mail 2,347 to 2,411 ms, the branch
+  1,777).
+- Not portable: the first-visit bytes (an interpreter's floor is about 9.6 KB on a one-binding page, against 2.9 KB)
+  and the complete text sooner (no second renderer, requests started by the head).
+
+**Costs the tables do not show.** Twelve breaking changes (CHANGELOG). 92 build flags a page where `main` has 29 a
+site, row code in two forms, two heads. Defects found in the rewrite's own code since its head, each by a measurement
+or a targeted check and none by the suite: handlers multiplying across swaps, build state leaking between builds
+(§8zg), rows doubled after a failed run and a row short on repeated keys (§8zh), a list ended by one throwing binding
+(§8zi), layout shifts on RealWorld (§8zl), pages kept by swaps (§8zm), stream events lost in a swap (§8zo), a page's
+script evaluated at every swap (§8zp), and the page error of item 1 below.
+
+**Open, none of it started.**
+1. A page error in Chromium on a link from a page with a script to a same-origin page without one. A build of more
+   than one page opts its pages in to cross-document view transitions from a script (`VT` in src/lean/vite.ts), so a
+   page that gets no script is not opted in; on `main` the opt-in is the app's stylesheet's. Chromium starts the
+   transition, aborts it in the incoming page ("Transition was aborted because of invalid state", "ViewTransition
+   opt-in disabled") and reports the rejection there as unhandled. Nothing of sinter reads that promise: with every
+   `pageswap` and `pagereveal` listener stopped the error came in 6 of 8 runs, with the transition skipped at
+   `pageswap` or the opt-in added to the incoming page in 0 of 8. e2e/links/run.mjs meets it on its last link
+   (`/?page=3` to `/other/`) and fails when the error arrives before its last check: locally in 2 of 10 runs at
+   `99d8b307` and in 4 to 7 of 10 at each later commit; in CI it passed ten runs on five heads and failed both runs
+   on 8fe639fc. The rewrite's head has the cause already. Ways out, none built: opt such pages in (an inline `<style>`,
+   which a strict `style-src` blocks, or a stylesheet of their own); skip the transition at `pageswap` for a list of
+   such pages the runtime would carry; add no opt-in of sinter's own in a build that has such a page. A same-origin
+   page outside the build (a server's own page, an error page) is covered by none of them.
+2. The first swap into Caley's mail, click to the final text: 470 ms against 283 on `main` (medians of 8; paired
+   +171 ms, 7 of 8; throttled +508 ms, 4 of 4, though its first frame comes 372 ms sooner). Measured before §8zm to
+   §8zp and not again. In the network log the mail page's own `replace` navigation to `?account_id=…&mailbox=INBOX`
+   is a second swap that fetches the page's HTML again (17 KB twice). Not looked at further.
+3. Two edge cases of the stream kept across a swap (§8zo): held events are replayed a task after the old page
+   leaves, not after `sn-page`; an event whose name only the next page maps is not received during the swap.
+4. 10,000 rows (the table above). One object a row is lighter there and heavier on short lists (break-even at 14 to
+   68 rows); reconciliation by position was slower on create. Both left out.
+5. The row commit (`700e9c70`, §8zh): a run of its differential tests on fresh seeds after the push was planned and
+   not done, nor was `main`'s behaviour looked up for a repeated key whose second name collides with another key.
+6. On `main` itself: on Caley its DOM nodes grow by about 470 and its memory by about 0.2 MB with every four swaps
+   and did not level off in twelve (4,448, 4,917 and 5,389 nodes after 4, 8 and 12 swaps; 6,785 after 12 in another
+   run). Whether that is `main`'s runtime or Caley's own code was not looked at.
+7. Caley's own layout shifts are in its pages, not in sinter: the calendar below 960 px (0.59, on `main` as on the
+   branch), mail's field (0.046) and the tasks footer (0.032). A change to each was tried on a copy of Caley (0.59 to
+   0.002, 0.046 to 0.0006, 0.032 to 0); the three patches are Caley's and are not in this repository.
+
+**The check before each push of §8zk to §8zp**, on the exact commit: the build, `tsc`, the whole suite, `npm run
+docs` with the tree unchanged, the size check, the weather e2e with both heads, the RealWorld e2e with the first
+frame compared on every load. Since §8zp also CI's browser scripts in Chromium (e2e/navigation, e2e/links five times,
+e2e/permanent, e2e/swap-csp, the dashboard example's swap script) and sinter-markdown's own checks. e2e/links fails
+in part of its runs by item 1.
+
+**A recommendation, not a decision.** The session that measured this recommends parking the branch: not merging
+it, bringing the changes of "What `main` could take" to `main`, and looking at item 6. The lead that parking gives up
+is the cold visit on a slow phone (the first three rows of the first table). What is decided is the owner's and is
+not recorded here.
