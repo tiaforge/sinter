@@ -2098,3 +2098,57 @@ frame (ff.ts empties an anchor whose row throws and leaves the list to the page'
 outside them; this branch leaves its element as it was. Closing it would take a wrapper on every production value
 function (as `ct`, once per template and once per root binding), about the cost of Cw everywhere, for a case that is
 a bug of the page.
+
+## 8zj. Start-up: the roots scan and compile hints (2026-12-15)
+
+Two changes measured on 2026-12-14 (on the tree before §8zf to §8zh) and brought to the branch.
+
+**The roots scan goes on from where it stopped.** While the document loads, `roots` runs a pass for each batch of
+parsed nodes. Each pass walked every element and comment of the document again, so the cost was nodes × chunks on a
+long page that streams in. `index` now keeps its TreeWalker: for an id it has not found it goes on from the walker's
+node, and it starts fresh when `found` is null or that node has left the page. Once the parser has stopped, a pass
+walks the whole page: the observer's pass for the parser's last piece, which runs with `readyState` already
+`interactive`, and the pass at DOMContentLoaded. A binding may have put a root before where the walk stopped, and
+such a root is bound then, not by the next pass. A node the walk sees again (its node was moved back) is not taken
+for a second node with that id. The weather example with 2,000 static rows (10,135 elements, 4 KB every 5 ms), three
+loads a side: 7 to 14 walks over 36,378 to 74,454 nodes before, 2 to 3 walks over 20,092 to 30,129 nodes now (how
+many walks the code before made depends on how many parser chunks each observer callback sees). An alternative found
+elements with `querySelectorAll` and walked only comments; it saved a further 1.5 ms at 1x on the long page for 16
+more bytes, and was not taken.
+
+**compileHints in the examples.** The option existed, off by default, and `main` has it too: what it gives is the
+examples' configuration, not the lean back end, and a comparison with `main` has to turn it on on both sides.
+Weather, RealWorld and the bench's weather config now turn it on.
+
+| main-thread JS, ms, 1x, n=8 interleaved (2026-12-15, 700e9c70) | base | roots | hints | both |
+| --- | ---: | ---: | ---: | ---: |
+| RealWorld article | 22.9 | 25.1 (+0.4 paired, noise) | 18.3 (−6.3, 8/8 lower) | 19.6 (−5.1, 7/8) |
+| weather, 2,000 rows streamed in 4 KB pieces | 30.6 | 26.9 (−3.2, 8/8) | 30.8 (−1.2, 4/8) | 25.5 (−4.9, 8/8) |
+
+(The roots columns: the change before its review's two fixes, the whole walk on the last piece's pass and the node
+seen again. The final code alone, in a run of its own on the long page, load average 2.3: 32.9 -> 27.0 ms, paired
+−6.4, lower in 8 of 8.)
+
+| 2026-12-14 (older tree), 1x / 4x | base | roots | hints |
+| --- | --- | --- | --- |
+| weather | 19.4 / 91.4 | 19.5 / 83.4 | 15.9 / 69.1 |
+| home | 22.5 / 88.5 | 20.3 / 88.0 | 13.9 / 59.9 |
+| article | 36.0 / 194 | – | 26.5 / 137 |
+| long page | 32.2 / 109.2 | 27.4 / 101.1 | – |
+
+| gzip -9, bytes (2026-12-15) | base | roots | hints |
+| --- | ---: | ---: | ---: |
+| RealWorld shared runtime | 15,415 | 15,438 | 15,437 |
+| weather (blocking head, every script) | 8,458 | 8,490 | 8,480 |
+| every RealWorld script (27) | 94,476 | 94,502 | 94,655 |
+
+(RealWorld built against a local API URL, so the absolute bytes are slightly below the shipped build's; the
+differences are the same.) With both, the article's first load measured 50,806 B, 10 under its budget; §8zi's `try`
+per binding adds 27, so the budget goes from 49.625 to 49.75 KB (scripts/size.mjs).
+
+**Not covered.** No e2e or first-paint check would notice roots bound a task late: test/lean-roots-scan.test.ts is
+the guard (it counts the walks and their nodes on a page that comes in in pieces, and fails on each half of the
+change left out). A node a script inserts before the walker's place while the page loads is found once loading
+ends, by `R` and `A` as by the passes; no caller in the runtime does that. Whether `compileHints` should be the
+lean back end's default is open: every page measured paid its 22 B a script back, but the hint compiles every
+function up front, on the background thread, and only Chromium reads it.

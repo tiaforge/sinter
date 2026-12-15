@@ -144,9 +144,12 @@ const entries = {
 // Lowered on 2026-12-14, when a build stopped keeping the flags of an earlier build in the same process (`flagsOfBuild`,
 // src/lean/vite.ts): this script builds RealWorld first, and the multilingual status page's runtime had kept what
 // RealWorld's pages need. The page to 3.5 KB (3,486 B; it was measured at 5,853 B), its total to 3.75 KB
+// Raised on 2026-12-15: the article to 49.75 KB. It measured 50,806 B, 10 under its budget, with the examples'
+// compile hints (about 22 B a script) and the roots walk that goes on from where it stopped (23 B in the runtime);
+// a `try` per binding of a generated row's update, so that a binding that throws fails alone, adds 27 B
 const BUDGET = {
   'multilingual de/status': 3.5 * 1024, 'multilingual de/status, html': 0.875 * 1024, 'multilingual de/status, total': 3.75 * 1024,
-  'realworld article': 49.625 * 1024,
+  'realworld article': 49.75 * 1024,
   'realworld article, total': 63.25 * 1024, 'realworld editor, total': 35.75 * 1024, 'realworld index, total': 32.75 * 1024,
   'realworld login, total': 34.5 * 1024, 'realworld profile, total': 37.75 * 1024, 'realworld register, total': 34.5 * 1024,
   'realworld settings, total': 35.25 * 1024,

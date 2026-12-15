@@ -239,16 +239,18 @@ export function rewrite(n, obj, f) {
 
 // ---- finding nodes
 
-let found;
+let found, walker;
 /** the page's `data-sn` elements and anchors (`<!--sn id-->`), found in one walk */
-// (while the document loads, walked again only for an id it has not found: once per pass of `roots` otherwise)
+// (while the document loads, for an id it has not found (`roots`' passes: -1, none), the walk goes on from the node it
+// stopped at, for the nodes parsed since: a walk of the whole page on each parser chunk would cost nodes x chunks; a
+// fresh one once `found` is null or that node has left the page)
 const index = (id?) => {
   if (found && (id === undefined || found.has(id) || document.readyState != 'loading')) return found;
-  found = new Map();
-  const w = document.createTreeWalker(document, 129);
-  for (let n; (n = w.nextNode());) {
-    if (n.nodeType == 1) { const id = n.getAttribute('data-sn'); if (id != null) found.set(+id, found.has(+id) ? null : n); }
-    else if (n.data.startsWith('sn ')) { const id = +n.data.slice(3); found.set(id, found.has(id) ? null : n); }
+  if (!found || !walker.currentNode.isConnected) { found = new Map(); walker = document.createTreeWalker(document, 129); }
+  for (let n; (n = walker.nextNode());) {
+    // (a node seen again, when the walk's node was moved back, is not a second one)
+    if (n.nodeType == 1) { const id = n.getAttribute('data-sn'); if (id != null && found.get(+id) !== n) found.set(+id, found.has(+id) ? null : n); }
+    else if (n.data.startsWith('sn ')) { const id = +n.data.slice(3); if (found.get(id) !== n) found.set(id, found.has(id) ? null : n); }
   }
   return found;
 };
@@ -380,8 +382,11 @@ export const roots = ($, ns, need) => {
   const pass = (last, vt) => {
     // (a page a server ended with its error text, `<body data-sn-failed>`: nothing rendered over it)
     if (document.body?.hasAttribute('data-sn-failed')) return !(todo.length = 0);
-    found = null;
-    let m = index();
+    // (once the parser has stopped: a walk of the whole page, as a binding can have put a root before where the walk
+    // stopped. That is the last pass (DOMContentLoaded, or a page already parsed) and the observer's callback for the
+    // parser's last piece, which runs after readyState changed, before DOMContentLoaded)
+    if (document.readyState != 'loading') found = null;
+    let m = index(-1);
     for (let i = 0; i < todo.length;) {
       const [n, ts] = todo[i];
       let at = n[0] < 0 ? document : m.get(n[0]);

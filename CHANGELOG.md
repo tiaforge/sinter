@@ -248,6 +248,12 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   (home) to 2.2x (article) the pages per second of compressing whole pages with `CompressionLayer`, for responses
   about 7% larger. It is off by default; a `CompressionLayer` leaves the pages it compressed alone
   ([sinter-axum](packages/sinter-axum/README.md#options)).
+- While a page loads, the runtime looks for the roots still waiting by going on from where its last walk over the
+  document stopped, over the nodes parsed since, instead of walking the whole document again for each piece the
+  parser adds; the last pass at DOMContentLoaded still walks the whole page once. On a long page streamed in small
+  pieces (the weather example with 2,000 static rows, 4 KB every 5 ms) the walks visit 20,092 to 30,129 nodes
+  instead of 36,378 to 74,454, and the main thread's script went from 32.9 to 27.0 ms; pages that arrive in one piece
+  do not change. RealWorld's shared runtime is 23 bytes gzip larger ([the spec](docs/spec.md), "Mount").
 
 ## 0.24.0 (2026-12-07)
 
