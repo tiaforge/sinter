@@ -39,8 +39,11 @@ test('after each swap a kept element runs only the shown page\'s handlers, once;
     const g = globalThis as any, SW = Symbol.for('sinter.swapping'), PG = Symbol.for('sinter.pages');
     g[PG] = {};
     g[SW] = 1;
+    // (a page registers under its script's URL, which a built page's script has: the harness's has none, so one is lent)
+    const cs = Object.getOwnPropertyDescriptor(document, 'currentScript');
+    Object.defineProperty(document, 'currentScript', { configurable: true, get: () => ({ src: 'http://x/page-' + who + '.js' }) });
     let next: Rendered;
-    try { next = await build(page(who)); } finally { delete g[SW]; }
+    try { next = await build(page(who)); } finally { delete g[SW]; if (cs) Object.defineProperty(document, 'currentScript', cs); else delete (document as any).currentScript; }
     const p = Object.values(g[PG])[0] as { boot: (keep: Element[]) => unknown };
     delete g[PG];
     [...next.root.querySelectorAll('[data-sn-permanent]')].forEach((n, i) => n.replaceWith(old[i]));

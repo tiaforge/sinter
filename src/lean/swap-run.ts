@@ -90,7 +90,10 @@ export async function prepare(s, i, signal) {
   let page;
   g[SWAPPING] = (g[SWAPPING] ?? 0) + 1;
   try {
-    await Promise.all(mine.map((u) => classic(u, nonce)));
+    // (a page's script is evaluated once per document, as a module is (§8zp): one registered, at its load or an earlier
+    // swap, mounts again. Evaluated again, whatever its top level adds to the document, the window or the navigation
+    // (an app's listeners) was added once more at each visit, acted once more, and was kept with its code)
+    await Promise.all(mine.filter((u) => !g[PAGES]?.[u]).map((u) => classic(u, nonce)));
     // (a page without a script: nothing to mount)
     page = mine.length ? mine.map((u) => g[PAGES]?.[u]).find(Boolean) : { kept: [] };
   } catch { return no(); }

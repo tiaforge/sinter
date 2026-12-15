@@ -1864,11 +1864,13 @@ export function boot(all, ts, run, kept) {
     if (!globalThis.__snNo_dev && DEV) DEV.after();
     return 1; // (mounted: swap-run.js)
   };
-  // a swap loading this page's script (swap-run.ts): the page registers, and mounts when the swap commits
-  const g = globalThis;
-  if (!globalThis.__snNo_swap && g[Symbol.for('sinter.swapping')]) {
-    (g[Symbol.for('sinter.pages')] ??= {})[document.currentScript?.src] = { boot: mount, kept: kept ?? [] };
-    return;
+  // the page registers under its script's URL, at a load and when a swap loads it (swap-run.ts), which mounts it when
+  // it commits: a swap back to a page registered mounts it again, its script evaluated once per document (§8zp). A
+  // script without a URL of its own (none is built: a page's script is an external classic one) does not register
+  const g = globalThis, src = document.currentScript?.src;
+  if (!globalThis.__snNo_swap) {
+    if (src) (g[Symbol.for('sinter.pages')] ??= {})[src] = { boot: mount, kept: kept ?? [] };
+    if (g[Symbol.for('sinter.swapping')]) return;
   }
   return mount();
 }

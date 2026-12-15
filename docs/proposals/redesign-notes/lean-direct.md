@@ -2331,9 +2331,9 @@ With the stream kept across the swaps (§8zo, 344ed50f; one run, the same twelve
 3,464 / 9.94 after four, eight and twelve, and one `EventSource` for the whole session where the build without the
 hand-over opened 16 (one a swap and the load). The heap is then within 2% of `main`'s (9.77 MB) and grew 0.02 MB in
 the last round. About 210 nodes more than without the hand-over stay from the first round on and do not grow (+2 a
-round); what holds them was not traced. A difference from `main` that remains: a swap evaluates the next page's
-classic script again, so what a page's modules add at module level (listeners on `navigation`, `window` and
-`document`) is added once a visit; `main` evaluates a page's module once. Not changed here.
+round); what holds them was not traced. A difference from `main` that remained here: a swap evaluated the next
+page's classic script again, so what a page's modules add at module level (listeners on `navigation`, `window` and
+`document`) was added once a visit; `main` evaluates a page's module once. Changed in §8zp.
 
 ## 8zn. One file for a lazy script the pages build the same (2026-12-15)
 
@@ -2355,14 +2355,15 @@ name it reads or writes with it:
   script now puts it (before, an untagged `__snc_<chunk>` every page wrote).
 
 A load page A asked for that arrives after a swap to B therefore sets A's names, never B's, and the sibling B loads next
-sees B's instance. The members a page's script exposes stay its own, also if page scripts come to run once per
-document while the next page's script has run since. A chunk without exports (imported for its effect) has no global
-in rolldown's output: it is wrapped all the same, publishes nothing, and its load is undefined, as before. The match
-for rolldown's `var <global> =` allows its unminified spacing (`LEAN_NOMIN`).
+sees B's instance. The members a page's script exposes stay its own: since §8zp a page's script is evaluated once
+per document, so they are the same for the document's life. A chunk without exports (imported for its effect) has no
+global in rolldown's output: it is wrapped all the same, publishes nothing, and its load is undefined, as before. The
+match for rolldown's `var <global> =` allows its unminified spacing (`LEAN_NOMIN`).
 
 What a swap does is unchanged. A -> B runs B's instance over B's script's members. On A -> B -> A, A's first instance
-is reused, holding the members of A's first script run, not those of the script the swap ran again. That is so before
-and after this change (the loader keeps A's name; `leave` clears no entry). A variant that gives each run of a page
+is reused, holding the members of A's first script run. When this was written the swap evaluated A's script again, so
+those were no longer the members A's code read (the loader keeps A's name; `leave` clears no entry); since §8zp A's
+script is not evaluated again and they are the same ones. A variant that gives each run of a page
 its own instance (a run number in the loader, a store per run that `leave` drops, a script of an ended run inert) was
 built and measured, and left: running the mail libraries again on each visit cost 373 to 415 ms of main-thread script
 on a second visit to Caley's mail view (24 to 64 ms with this change), 1.1 to 1.9 s at 4x CPU (69 to 128 ms), and the
@@ -2436,3 +2437,55 @@ A `<sn-sync>` that renders later than the next page's boot (in a branch shown af
 connection parked by a branch that closes (not a swap) stays open for one task. The heartbeat counts a held event as
 received when it arrives, not at the replay. Not measured: throttled devices, HTTP/2, a transport other than
 `EventSource` in a browser.
+
+## 8zp. A page's script is evaluated once per document (2026-12-15)
+
+**Cause.** After the two leaks of §8zm, Caley's heap still grew about 1.2 MB a round of four swaps (`main` 0.2 MB);
+the DOM did not. A snapshot comparison of rounds 2 and 4 showed code: bytecode, compiled code and scope infos,
+reached from page-script globals (`__snc_…`) and from listeners on `navigation`. Every swap evaluated the next page's
+classic script (swap-run.ts `classic()`) again, with all it holds: the code each visit compiled was kept, and its
+module-level code ran once a visit and added its listeners again. On a Caley build whose page scripts held
+src/islands/common.ts, after eight swaps the document had 13 `navigate` and 11 `pageswap` listeners against `main`'s
+3 and 1, 11 `currententrychange`, and `keydown`, `change` and `sn-page` growing the same way. All six are Caley's own:
+src/islands/common.ts (`keydown`, `pageswap`, `navigate`, `sn-page`, `change`) and src/lib/dialog-history.ts
+(`currententrychange`); sinter's own listeners stayed at one. N copies act N times: a keyboard shortcut clicked N
+times, the drawer was closed N times, each `sn-page` handler ran N times. In a build where those modules are in the
+shared runtime (every page imports them, and the shared runtime runs them once), the listeners no longer pile up, but
+a module only some pages import stays in their scripts and still did, and every visit still compiled and kept its
+page's code again and started its module-level state afresh.
+
+**Change.** A page's script is evaluated once per document, as `main` evaluates a page's module once (and as
+docs/navigation.md already said of app modules). `boot()` (rt.ts) registers the page under its script's URL at a
+load too, not only when a swap loads it; prepare() (swap-run.ts) runs only the scripts not registered yet, and the
+commit mounts the registered page as before. A second mount misses nothing: a page script's top level is its
+definitions, its templates and `boot()`, and everything page-level is set inside the mount and cleared at the
+page's end. The page's module-level state and its `__snc_<chunk>#<tag>` members are the same for the document's
+life, so a lazy instance bound at the first visit is bound to what the page's code reads on every visit (§8zn's
+A -> B -> A note). A script without a URL of its own does not register (none is built).
+
+**Measured** (copies of Caley's frontend built against 8fe639fc and against it with this change, one run each,
+desktop, forced collection before each reading). Twelve swaps (calendar, mail, tasks, contacts, back to calendar, so
+the fourth swap goes back to the page the browser loaded), DOM nodes / MB (`measureUserAgentSpecificMemory`) / JS MB
+after 4, 8 and 12 swaps:
+
+| build | after 4 | after 8 | after 12 | EventSources |
+|---|---|---|---|---|
+| `main` | 4448 / 9.16 / 7.94 | 4917 / 9.45 / 8.16 | 5389 / 9.68 / 8.33 | 1 |
+| 8fe639fc | 3460 / 9.09 / 7.72 | 3462 / 9.98 / 8.10 | 3464 / 10.00 / 8.27 | 1 |
+| this change | 3459 / 8.78 / 7.48 | 3459 / 9.05 / 6.56 | 3459 / 9.19 / 6.70 | 1 |
+
+After eight swaps the listeners on `navigation`, `window` and `document` are the same in both builds (`navigate` 3,
+`currententrychange` 1, `pageswap` 1, as on `main`): in these builds Caley's common.ts is in the shared runtime. A
+few of the page-level ones are 2 where `main` has 1 (`calendar-chosen`, `keydown` 5 against 4): a module two of the
+pages import is in each of their scripts, once each; neither build adds more over the swaps. The swap into a page
+visited before, click to `sn-page`, six per cell, medians: calendar -> mail 227 -> 214 ms at 1x CPU, 856 -> 951 ms
+at 4x (the first context of each call ran at 1.0 to 1.4 s for both builds, the second at 0.7 to 0.9: order, not the
+change); mail -> calendar 75 -> 67 ms at 1x, 307 -> 287 ms at 4x. Bytes gzip: the swap script 4,140 -> 4,147, the
+shared runtime 21,099 -> 21,101, a page's script the same (calendar 5,570 -> 5,568). Tests:
+test/vite/swap-script-once.test.ts (each script evaluated once over twelve swaps, module-level state kept, a
+module-level listener acting once, a state value fresh at each mount; fails before: page b's script ran 6 times) and
+test/vite/lazy-one-file.test.ts (A -> B -> A, then A's first load of the library binds to the chunk A's code reads;
+its swap test now expects A's own reads to count on with the library's).
+
+**Not measured.** Throttled devices beyond 4x CPU; an app whose module-level code relied on being run again at each
+visit (none in the examples; docs/navigation.md has said modules run once per document).

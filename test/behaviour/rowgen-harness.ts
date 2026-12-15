@@ -154,7 +154,10 @@ export async function drive(c: Case, gen: boolean, dev: boolean): Promise<{ snap
         g[PG] = {};
         g[SW] = true;
         let next: Rendered;
-        try { next = await build(html, { firstFrame: false }); } finally { delete g[SW]; }
+        // (a page registers under its script's URL, which a built page's script has: the harness's has none, so one is lent)
+        const cs = Object.getOwnPropertyDescriptor(document, 'currentScript');
+        Object.defineProperty(document, 'currentScript', { configurable: true, get: () => ({ src: 'http://x/next.js' }) });
+        try { next = await build(html, { firstFrame: false }); } finally { delete g[SW]; if (cs) Object.defineProperty(document, 'currentScript', cs); else delete (document as any).currentScript; }
         const page = Object.values(g[PG] ?? {})[0] as { boot: (keep: Element[]) => unknown } | undefined;
         delete g[PG];
         if (!page) throw new Error('swap: the next page did not register (is the swap flag folded away? LEAN_KEEP=swap)');
