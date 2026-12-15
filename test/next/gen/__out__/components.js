@@ -13,7 +13,7 @@ page(PS, T, (pg) => {
     txt(at(n, [1,3]), ($) => ($.a.createdAt), []);
     list(at(n, [1,5,0]), 1, ($) => ([1, 2]), [], { i: "a$1", k: ($) => ($.a$1), dv: 1, r: [(n) => [n], [[setText, ($) => ($.a.slug + $.a$1)]], {}] });
   });
-  tpl(1, () => {});
+  tpl(1);
   state(root(0), 0, ($) => ({ "sel": (null) }), () => {
     list(root(1), 0, ($) => ($.$r.articles), [5], { i: "a", k: ["slug"], d: [] });
     txt(root(2), ($) => ($.$s0.sel ?? '-'), [9]);

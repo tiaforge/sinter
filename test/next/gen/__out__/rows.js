@@ -8,13 +8,13 @@ const PS = {"p":[,,,,,,,,7,7,7,,11,11],"k":{"7":"{$i0}","11":"{$i1}"},"r":[0,0,0
 const f5 = ($) => ($.c.id == $.$s0.sel);
 const f6 = ($) => ($.c.name);
 page(PS, T, () => {
-  tpl(0, () => {});
+  tpl(0);
   tpl(1, (n) => {
     cls(at(n, [0]), "on", f5, [12,14]);
     txt(at(n, [0,0]), f6, [13]);
     when(at(n, [0,1]), 2, f5, [12,14]);
   });
-  tpl(2, () => {});
+  tpl(2);
   state(root(0), 0, ($) => ({ cs: [{ id: 1, name: 'Ada', mail: 'ada@x.org' }], sel: 0 }), () => {
     list(root(3), 0, ($) => ($.$s0.cs), [6], { i: "c", k: ($) => ($.c.id), r: [(n) => { const a = n.firstChild, b = a.nextSibling.nextSibling; return [n, a, b, b, b]; }, [[setClass, f5, "on"], [setText, f6], [setText, ($) => ($.c.mail)], [setShow, ($) => ($.c.mail)], [setAttr, ($) => ('mailto:' + $.c.mail), "href"]], {"8":1,"9":28,"10":2,"14":1}] });
     list(root(4), 1, ($) => ($.$s0.cs), [6], { i: "c", k: ($) => ($.c.id), d: [12,13,14] });

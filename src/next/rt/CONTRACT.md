@@ -206,7 +206,7 @@ api.ts (1.13).
   the page's HTML). A template with no head template gets its anchor's markup: a wrapper (`TemplateDef.a`, its content
   one if / choice anchor) `<!--sn--><!--/sn-->`, a text run (`tx`) `<!--sn--><!----><!--/sn-->`. Holes: templates the
   page cannot render.
-- Every template the page can render is registered with `tpl`, also one with nothing bound (`tpl(2, () => {})`), so an
+- Every template the page can render is registered with `tpl`, also one with nothing bound (`tpl(2)`: the make function defaults to one that binds nothing), so an
   anchor never waits for a make function that would not come.
 - A text run (a root or template node `#` with a `text` binding, `n: '+'`) is `txt(startComment, f, d)`: dom.ts writes
   the text node between the comments (task 1.2: the text node after the start comment, made in place of the empty

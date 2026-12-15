@@ -12,7 +12,7 @@ page(PS, T, () => {
   tpl(1, (n1) => {
     txt(at(n1, [0]), ($) => ('deep ' + $.$s0.n), [6]);
   });
-  tpl(2, () => {});
+  tpl(2);
   state(root(0), 0, ($) => ({ on: true, deep: false, n: 0 }), () => {
     when(root(2), 0, ($) => ($.$s0.on), [7], 2);
   });

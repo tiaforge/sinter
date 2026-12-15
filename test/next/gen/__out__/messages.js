@@ -8,8 +8,8 @@ const T = ["\n  <article>\n    <time></time>\n    <button>★</button>\n  </arti
 const PS = {"p":[],"r":[[0],0,[3,4,5,6,7],0,0,0,0,0,[8],0,[10,11],0,[13,14]],"x":{"$locale":0,"$url":12,"$now":8,"$r.messages":10,"$meta.messages":2}};
 page(PS, T, (pg) => {
   url(pg);
-  tpl(0, () => {});
-  tpl(1, () => {});
+  tpl(0);
+  tpl(1);
   tpl(2, (n) => {
     txt(at(n, [0]), ($) => ($.$r.messages.length), [11]);
   });

@@ -145,8 +145,8 @@ export function emitTemplate(cx: Cx, t: number, ind: string): string[] {
   const n = (cx.first ??= cx.name('n')), at = () => cx.im.rt('dom', 'at'), def = cx.ir.templates[t]!;
   const body = isRow(cx, t) && rowsOf(cx, t) ? [] : emitNodes(cx, def.nodes, (nd) => `${at()}(${n}, ${lit(nd.path)})`, ind + '  ');
   const tpl = cx.im.rt('dom', 'tpl'), w = def.w ? ', 1' : '';
-  // (a template with nothing bound still registers: its anchor renders it once it has a make function, CONTRACT.md)
-  return body.length ? [`${ind}${tpl}(${t}, (${n}) => {`, ...body, `${ind}}${w});`] : [`${ind}${tpl}(${t}, () => {}${w});`];
+  // (a template with nothing bound still registers, `tpl(t)`: its anchor renders it once it has a make function, CONTRACT.md)
+  return body.length ? [`${ind}${tpl}(${t}, (${n}) => {`, ...body, `${ind}}${w});`] : [`${ind}${tpl}(${t}${w ? `, () => {}${w}` : ''});`];
 }
 
 /** The page's roots, each found by `root(id)`. */

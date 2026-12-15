@@ -48,10 +48,11 @@ export function root(id: number): Node | undefined {
 }
 
 /**
- * Registers template `id`'s make function on the current page (§1.2's `pg.tpl(id, make)`; the rest module's too).
+ * Registers template `id`'s make function on the current page (§1.2's `pg.tpl(id, make)`; the rest module's too);
+ * none: a template with nothing bound (`tpl(2)`).
  * `w`: foreign content (`TemplateDef.w`): `T[id]` is an `<svg>` / `<math>` element whose children a clone gives.
  */
-export const tpl = (id: number, make: Make, w?: 1): void => void ((C.p.M ??= [])[id] = w ? Object.assign(make, { w }) : make);
+export const tpl = (id: number, make: Make = () => {}, w?: 1): void => void ((C.p.M ??= [])[id] = w ? Object.assign(make, { w }) : make);
 
 /**
  * The node at `path` from `first`, the first node of a template's content (main's `NodeDef.path`): the first step

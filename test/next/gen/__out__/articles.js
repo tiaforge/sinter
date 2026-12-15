@@ -16,8 +16,8 @@ page1(PS, T, (pg) => {
     resource(pg, "articles", ($) => "/api/articles" + $hq([["tag", ($.$s0.tag)], ["offset", (($.$s0.page - 1) * 10)], "limit=10"]), { d: [17,18], k: ["slug"], s: "articles", t: "articlesCount", o: "-createdAt", x: [cache(300000)] });
     resource(pg, "tags", ($) => "/api/tags", { s: "tags", lo: 1 });
   });
-  tpl(0, () => {});
-  tpl(1, () => {});
+  tpl(0);
+  tpl(1);
   state(root(0), 0, ($) => ({ tag: '', page: 1 }), () => {
     show(root(2), ($) => ($.$r.user), [12]);
     txt(root(3), ($) => ($.$r.user?.username), [13]);
