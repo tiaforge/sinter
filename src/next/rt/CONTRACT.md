@@ -35,8 +35,8 @@ foreign content flagged by `tpl`, text runs, nested owners and `again`, `pg.c`, 
 Differences from §1.2's sketch, decided here: `page(PS, T, mount, opts?)` takes the template HTML; `root(id)` and
 `tpl(id, make)` are dom.ts functions on the current page, not `pg` methods (minified names, tree shaking); `mark`
 takes the page first; fixed paths are marked by node (`pg.ps.x['$r.articles']`), not by name; list's fifth argument
-is a `ListDef` (item / index names, key, row code). `pg.on` / `pg.rest` (§1.2's rest module) are for tasks 1.10 /
-1.12 to define as functions in `events.ts`.
+is a `ListDef` (item / index names, key, row code). §1.2's `pg.on` is events.ts `on(el, id)` and `listen(pg, types)`
+plus handlers.ts `handlers(pg, H)` (task 1.10, see "Events and actions"); `pg.rest` is task 1.12's.
 
 ## Rules for generated code
 
@@ -199,6 +199,52 @@ api.ts (1.13).
 | `url.ts` | 1.6 | done (see `$url`) |
 | `api.ts`, `stored.ts` | 1.14 | done (see The app-facing API) |
 | `helpers.ts` | 1.8 | done: what generated code calls besides rt functions (see Helpers) |
+| `events.ts`, `handlers.ts`, `act.ts`, `model.ts`, `form.ts`, `fields.ts`, `items.ts`, `typing.ts` | 1.10 | done (see Events and actions) |
+
+## Events and actions (task 1.10)
+
+- **The first-render part** (events.ts, imported by the mount): `listen(pg, IR.ev)`, in the mount of a page with
+  handlers (after its resources, before its nodes): one capture listener per type at `pg.n` (once per page), calling `pg.h(e)` when set (task 1.12 queues what
+  comes before). `on(el, id, s = C.s)` on each element with `on` / `model` bindings, where its node is bound (the
+  mount, a template's make, row code's `h`): `el.snh` its record list id, `el.sns` its scope. Both passes and painted
+  rows run it, so the dispatcher needs no wired row to find an element's handlers and scope. A model also gets
+  `model(el, kind, value, deps)` (model.ts): its value written as a binding; a `<select>` (`select`, `multi`) synced
+  again when its options change (a `MutationObserver`: a list inside it renders after its own binding) and once after
+  the mount, unless the user's pick is on its way (main's rule).
+- **The handler code** (the rest module's from task 1.12): `const H = [[record, …], …]` at the module's top (one list
+  per element id) and `handlers(pg, H, fx?)` (handlers.ts) in the mount, which sets `pg.h`. A record (`Rec`): `e` the
+  event, `f` the code, `w` the paths it writes, `d` a debounce (ms), `k: keys, q, m` a key filter, `a: act({ … })` an
+  action; a model's: `r: read` (model.ts), `n` its kind, `f` its value, `s` its setter. `fx` adds store functions of
+  other modules to `$f`: `signOut` (api.ts), `...items(pg)` (items.ts: `upsert`, `merge`, `remove`, copy-on-write,
+  keys `__proto__` / `constructor` / `prototype` dropped); handlers.ts has `navigate`, `openDialog`, `closeDialog`,
+  `closePopover`, `refresh`, `page`, `emitAt`, `run`. A text, number or range model on `$url` (the compiler's `typing`
+  feature) adds `typing(pg)` (typing.ts, after `handlers`): url.ts's `pg.ul.t`, main's typing.ts (a run's first
+  commit pushes, later ones replace, `change` commits at once, a burst pushes once at its pause; Back drops it:
+  `ul.t(0)`); a text model on `$url` has `u: 1` in its record (its `change` ends the run).
+- **Dispatch** (main's): the wire pass first if it has not run; a model on the target writes first; then from the
+  target up to `pg.n`, each element's records of the type; main's rules for where the walk stops. A handler runs in
+  `Object.create(el.sns)` with `$el`, `$event`, `$f`, then marks `w` in that scope. Before an element's handlers run,
+  the outermost painted generic row around it is wired (list.ts `ROW` on a painted row's scope, `ListDef.h` set by the
+  generator for a template with handlers): that row only, not `pg.l`. `U.e` (url.ts) is the outermost event while
+  handlers run (none for the `submit` a `run()` causes) and is restored around what they cause later (debounced runs,
+  an action's `then` / `catch`); a resource's `then` runs with `U.e` null.
+- **Actions** (act.ts `act(ActDef)`): main's trigger (native defaults prevented), `data-sn-debounce`, `when`, URL and body
+  (or a call's arguments) taken at the trigger, `confirm` (`cfg.confirm`), concurrency per element (`block`, `queue`,
+  `latest` keeps the last waiting one), `aria-busy`, a blocking form's controls disabled; `then` with `$result`, a
+  failure shown on the form (fields.ts `fields`, given as `fe` on pages with the compiler's `fields` feature), else
+  `catch` with `$error`, else a 401 to the API's sign-in page (api.ts `signIn`), else `unhandled`. `fm: form`
+  (form.ts) where the body is the form's fields or form-encoded. handlers.ts's `B.n` counts debounced runs and queued
+  actions (render()'s busy). Not yet: optimistic and write-through (1.11), `data-sn-retry` (phase 2): `Cx.later`.
+- **fields.ts** sets the form's `$error` through scope.ts's new `sidOf(el)` (the sid `state()` keeps on the element) and
+  marks `ps.x['$s<sid>.$error']`.
+- **`then`** on a resource (act.ts `after`, not named `then`: a module exporting `then` is a thenable, `await import()`
+  of it never settles): res.ts calls each `r.ok` hook with `(body, data)`, `data` what that load stored (a pager's
+  page); res-cache.ts calls them with neither for the data it shows, which `then` skips. A page gone loads nothing
+  (res.ts: a refresh after `destroy()` sends no request).
+- **dom.ts, for handler pages' rows**: `setText(el, v, n)` with `n` `+` on an element writes the text after it (main's
+  `W.x`: a `<template data-sn-text>` after an element, `txt(el, f, d, "+")`); a style group writes only the entries that
+  changed since its last value (kept on the element), its first write to an element without a `style` attribute only
+  the set ones; a class off on an element without a `class` attribute leaves it without one.
 
 ## What the generator emits (task 1.7), and what it asks of the runtime
 
@@ -300,7 +346,8 @@ never reads, and a const only where it saves a function per row (measurements: t
   kept row whose item changed (all values), and apply a mark (the rows' watcher subscribes to the masks' nodes; its
   gatherer ORs the mask into each row the mark reaches, by core's checks in the row's scope; then writes those
   values). A value that throws keeps its node's old value (reported). Its nodes are found once per row (`Row.c`).
-  `h` (handler ids) is task 1.10's. Rows are cloned (`cloneNode` of the parsed template) and written, not built as an
+  `h` (task 1.10) is `(first, $) => void`: it marks the row's elements that have handlers (`on(at(first, path), id, $)`),
+  run with every write of all values (painted or wired). Rows are cloned (`cloneNode` of the parsed template) and written, not built as an
   HTML string: measured cheaper (see Measured), and a string's leading and trailing whitespace merges with the next
   row's.
 - **`$.$m(item, v)`** adds the item to a set cleared after the flush that follows (a microtask queued after the
@@ -356,7 +403,8 @@ api.ts's. `relative()` without its second argument reads env.ts's `now`. Nothing
   start, the longest base, as `apiFor`; a `call` resource or a start that leaves the API open: any API with a token).
 - Action functions a `call` resource runs are imported as main imports them (`$a$name`, `$a$ns$member`, from
   `GenOpts.actions`).
-- **Not yet emitted** (`Cx.later`): keyset pagination (no rt module), `then` (1.10); `each`, embedded data / `file:`,
+- `then` (task 1.10): the extension `after(f, w?)` (act.ts; not named `then`: a module exporting `then` is a thenable), last in `x`.
+- **Not yet emitted** (`Cx.later`): keyset pagination (no rt module); `each`, embedded data / `file:`,
   `refresh`, POST resources (phase 2). Resources a stream feeds load as any other; the stream is phase 3's.
 
 ## The build (task 1.13)

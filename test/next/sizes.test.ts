@@ -73,23 +73,25 @@ describe('runtime byte budgets', () => {
   // over the core and env: 1,649 B at task 1.3; at task 1.21 the value writers exported for row code and roots found
   // by a selector. The gate was 1.1 KB and is NOT met (the coordinator decides); main's URL and style checks
   // (src/shared/safe.ts, needed by `attr` / `sty`) are about 240 B of it; this bound only stops growth past what 1.2
-  // measured
-  test('dom.ts + if.ts over core ≤ 1.8 KB (gate 1.1 KB not met)', async () => {
+  // measured. Task 1.10 (+81 B, 1,739 → 1,820): a text after an element (`<template data-sn-text>` after `<i>`, main's
+  // `W.x`, written into the element before), a style group writing only what changed (main's `W.g`), no `class=""`
+  test('dom.ts + if.ts over core ≤ 1.83 KB (gate 1.1 KB not met)', async () => {
     const shared = [`${rt}/core.ts`, `${rt}/env.ts`];
     const n = await gz(`${rt}/dom.ts`, [`${rt}/if.ts`, ...shared]) - await gz(shared[0]!, shared.slice(1));
     console.log(`dom.ts + if.ts: +${n} B gzip -9`);
-    expect(n).toBeLessThanOrEqual(1800);
+    expect(n).toBeLessThanOrEqual(1830);
   }, 60_000);
 
   // task 1.3: what a page adds for keyed lists (generic rows painted then wired after the paint, `$.$m`) over the
   // core, env and dom.ts every page with a list has (830 B at task 1.3). Task 1.21 added row code (`ListDef.r`) and
   // the rows' watcher that wires a painted row only when a mark reaches it: 1,129 B. The gate was 0.9 KB and is NOT
-  // met (the coordinator decides); this bound only stops growth past what 1.21 measured
-  test('list.ts over dom ≤ 1.15 KB (gate 0.9 KB not met)', async () => {
+  // met (the coordinator decides); this bound only stops growth past what 1.21 measured. Task 1.10 (+31 B, 1,137 →
+  // 1,168): a simple row's handler marks (`RowCode` `h`), a painted generic row wired by the event that reaches it (`ROW`)
+  test('list.ts over dom ≤ 1.175 KB (gate 0.9 KB not met)', async () => {
     const shared = [`${rt}/dom.ts`, `${rt}/core.ts`, `${rt}/env.ts`];
     const n = await gz(`${rt}/list.ts`, shared) - await gz(shared[0]!, shared.slice(1));
     console.log(`list.ts: +${n} B gzip -9`);
-    expect(n).toBeLessThanOrEqual(1150);
+    expect(n).toBeLessThanOrEqual(1175);
   }, 60_000);
 
   // task 1.14: what api.ts adds, every export kept, over the modules it imports (the page has them, or most of them);
@@ -129,4 +131,29 @@ describe('runtime byte budgets', () => {
     console.log(`res-call.ts: +${call} B gzip -9`);
     expect(call).toBeLessThanOrEqual(250);
   }, 60_000);
+
+  // task 1.10: what a page adds for events, handlers, actions and models, each over what it imports (the page has it
+  // anyway). No budgets of their own in §6: recorded, the ceilings only catch a runaway. events.ts is the first render's
+  // part (root listeners, element marks); the rest is code the split (task 1.12) moves into the rest module
+  test('events.ts, handlers.ts (and its `keys`), act.ts, model.ts, form.ts, fields.ts, items.ts, typing.ts: recorded', async () => {
+    const shared = [`${rt}/core.ts`, `${rt}/env.ts`, `${rt}/dom.ts`, `${rt}/list.ts`, `${rt}/url.ts`];
+    const base = await gz(shared[0]!, shared.slice(1));
+    const over = async (f: string, also: string[] = [], only?: string[]) => await gz(`${rt}/${f}`, [...also.map((x) => `${rt}/${x}`), ...shared], only) - (also.length ? await gz(`${rt}/${also[0]}`, [...also.slice(1).map((x) => `${rt}/${x}`), ...shared]) : base);
+    const api = ['api.ts', 'req.ts', 'res.ts', 'stored.ts'];
+    const n = {
+      events: await over('events.ts'),
+      // (the key filter, `keys`, only on pages with `data-sn-on-keydown-<key>`)
+      handlers: await over('handlers.ts', [], ['handlers', 'exec', 'as', 'debounce', 'B']),
+      keys: await over('handlers.ts') - await over('handlers.ts', [], ['handlers', 'exec', 'as', 'debounce', 'B']),
+      model: await over('model.ts'),
+      act: await over('act.ts', ['handlers.ts', ...api]),
+      form: await over('form.ts'),
+      fields: await over('fields.ts', ['scope.ts', ...api]),
+      items: await over('items.ts'),
+      typing: await over('typing.ts', ['handlers.ts', 'res.ts', 'req.ts']),
+    };
+    console.log(`task 1.10: ${Object.entries(n).map(([k, v]) => `${k} +${v} B`).join(', ')} gzip -9`);
+    expect(n.events).toBeLessThanOrEqual(200);
+    for (const v of Object.values(n)) expect(v).toBeLessThanOrEqual(1500);
+  }, 120_000);
 });

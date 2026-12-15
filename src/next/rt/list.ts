@@ -29,13 +29,14 @@ import { frame, micro, timeout } from './env.js';
  * - `values`: each value's writer (dom.ts `setText`, `setAttr`, ...), its function of the row scope, and the writer's
  *   name argument; a throwing value keeps its node's old value (reported to `p.err`);
  * - `masks`: dependency node id → the bits of the values that read it (bit `i`: value `i`);
- * - `h`: the template's handler ids (task 1.10: the delegated listener finds them from the row).
+ * - `h`: marks the row's elements that have handlers (events.ts `on(el, id, $)`, task 1.10), from its first node in
+ *   its scope: run with each `find`, painted or wired, so the delegated listener finds them and the row's scope.
  */
 export type RowCode = [
   find: (first: Node) => Node[],
   values: Array<[w: (el: any, v: any, n: any) => void, f: Fn, n?: unknown]>,
   masks: Record<number, number>,
-  h?: number[],
+  h?: (first: Node, $: any) => void,
 ];
 
 /** What a list needs of its template (main's `TemplateDef` fields of a `for`). */
@@ -53,6 +54,11 @@ export interface ListDef {
    * one of them that reaches a row painted and not wired yet wires that row (with what it holds) before its effects run
    */
   d?: number[];
+  /**
+   * the generic path, a template with handlers or models (its nested templates' too, task 1.10): a painted row's scope
+   * holds `ROW`, which wires that row (an event that reaches one of its handlers runs it first)
+   */
+  h?: 1;
   /** the list is computed, not a path (`TemplateDef.dv`): kept rows render again when it is evaluated again */
   dv?: 1;
   /** a row binding reads the index (`TemplateDef.ri`): a row that only moved writes those again */
@@ -71,6 +77,12 @@ interface Row { k: unknown; i: unknown; x: number; s: any; f: Node; z: Node; o: 
  */
 const near = (p: Page, e: Entry, v: string[], s: any) => typeof e == 'number' || e.slice(2).every(([a, b, c]: any) =>
   a ? !((a > 2 ? p.$.$m.n[b] : b) in s) || (a > 2 ? p.mk!(b, s) : s[b] == (a < 2 ? v[c] : c)) : v[b] === c);
+
+/**
+ * On the scope of a painted row of a generic list with handlers (`ListDef.h`): wires that row. handlers.ts calls the
+ * outermost one on an event's way (CONTRACT.md: an event wires its row, not all of `pg.l`).
+ */
+export const ROW = Symbol();
 
 /** Runs `f` once the page's first paint after now is over (list.ts's row wiring), or now when that is past. */
 function later(p: Page, f: () => void): void {
@@ -124,10 +136,18 @@ export function list(a: Node, t: number, f: Fn, d: number[], def: ListDef): void
    */
   const make = (r: Row, w: any) => {
     const v = p.w;
-    if (rc) { up(r, -1); w = v; }
-    else { p.w = w; under(p, r.s, w ? r.o : [], ($) => p.M?.[t]?.(r.f, $)); p.w = v; }
+    if (rc) { up(r, -1); rc[3]?.(r.f, r.s); w = v; }
+    else {
+      p.w = w;
+      under(p, r.s, w ? r.o : [], ($) => p.M?.[t]?.(r.f, $));
+      p.w = v;
+      // (a painted row with handlers: events.ts's dispatcher wires it before one runs)
+      if (def.h && !w) r.s[ROW] = () => r.w || wire(r);
+    }
     r.w = w;
   };
+  /** wires a painted generic row now, whole (its nested lists' rows too, not after the paint) */
+  const wire = (r: Row) => { const l = p.l; p.l = 0; make(r, 1); p.l = l; };
   // the wire pass's first run (this call is the wired one): a mark made before the wire pass was dropped (core.ts
   // `wire`), so the rows the paint pass drew, kept by this run, render again (painted again, compared)
   let first = p.w;
@@ -199,7 +219,7 @@ export function list(a: Node, t: number, f: Fn, d: number[], def: ListDef): void
       for (const r of st.r) if (r.m) {
         // (a generic row wired by a mark is wired whole: its nested lists' rows too, not after the paint)
         if (rc) up(r, r.m);
-        else if (!r.w) { const l = p.l; p.l = 0; make(r, 1); p.l = l; }
+        else if (!r.w) wire(r);
         r.m = 0;
       }
     }, (e, v) => {

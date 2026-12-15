@@ -9,6 +9,7 @@
 // painted and not wired yet wires that row.
 import type { Binding, TemplateDef } from '../../ir.js';
 import { reachable, type Cx } from './emit-dom.js';
+import { handlerCalls, handles } from './emit-act.js';
 
 /** The value writer (dom.ts) of each simple binding kind. */
 const WRITER: Record<string, string> = { text: 'setText', attr: 'setAttr', class: 'setClass', style: 'setStyle', show: 'setShow', prop: 'setProp' };
@@ -29,8 +30,6 @@ export function rowCode(cx: Cx, t: TemplateDef): string | null {
     }
   }
   if (vals.length > 32) return null;
-  // handlers are task 1.10's (`RowCode.h`)
-  for (const nd of t.nodes) if (nd.b.some((b) => b.k == 'on')) cx.later('event handlers and actions (`data-sn-on-*`, `data-sn-<method>`)', '1.10');
 
   // find: a local per node reached, each from the nearest node found before it (an earlier sibling, else its parent)
   const n = cx.first ??= cx.name('n'), locals = new Map<string, string>(), lines: string[] = [];
@@ -62,7 +61,10 @@ export function rowCode(cx: Cx, t: TemplateDef): string | null {
     const name = b.k == 'style' ? (b.g != null ? cx.ir.sg![b.g] : b.n) : b.k == 'class' ? b.n ?? '' : b.n;
     return `[${cx.im.rt('dom', WRITER[b.k]!)}, ${cx.fn(b.f!)}${name != null ? `, ${JSON.stringify(name)}` : ''}]`;
   });
-  return `[${find}, [${values.join(', ')}], ${JSON.stringify(masks)}]`;
+  // handlers (task 1.10, `RowCode.h`): each element that has some marked with its id and the row's scope
+  const hs = t.nodes.filter(handles).flatMap((nd) => handlerCalls(cx, nd, `${cx.im.rt('dom', 'at')}(${n}, ${JSON.stringify(nd.path)})`, '$'));
+  const h = hs.length ? `, (${n}, $) => { ${hs.join(' ')} }` : '';
+  return `[${find}, [${values.join(', ')}], ${JSON.stringify(masks)}${h}]`;
 }
 
 /** The dependency nodes of template `t`'s bindings and of every template it renders (`ListDef.d`), in order. */

@@ -27,7 +27,7 @@ export interface Loc {
   b: 0 | 1;
   /** writes the changed parameters to the history with kind `k`; false when the query did not change */
   w(k: number): boolean;
-  /** the typing module: takes a pass's kind (true: it commits later) */
+  /** the typing module (typing.ts): takes a pass's kind (true: it commits later, or nothing); 0: Back drops its run */
   t?: (k: number) => boolean;
 }
 
@@ -101,6 +101,8 @@ export function url(pg: Page & { ul?: Loc }, pats: string[] = [], arr: string[] 
     return v;
   };
   pg.o.push(listen('popstate', () => {
+    // what typing waits to commit is dropped
+    l.t?.(0);
     for (const k in $url) delete $url[k];
     Object.assign($url, read());
     c.clear();

@@ -29,6 +29,14 @@ import * as resCall from '../next/rt/res-call.js';
 import * as resPager from '../next/rt/res-pager.js';
 import * as resCache from '../next/rt/res-cache.js';
 import * as helpersRt from '../next/rt/helpers.js';
+import * as events from '../next/rt/events.js';
+import * as model from '../next/rt/model.js';
+import * as handlers from '../next/rt/handlers.js';
+import * as act from '../next/rt/act.js';
+import * as form from '../next/rt/form.js';
+import * as fields from '../next/rt/fields.js';
+import * as items from '../next/rt/items.js';
+import * as typing from '../next/rt/typing.js';
 import { env as rtEnv, setEnv } from '../next/rt/env.js';
 import { R, type Wrap } from '../next/rt/req.js';
 import { schemesOf } from '../shared/safe.js';
@@ -38,6 +46,7 @@ const RT = '@tiaforge-ui/sinter/next/';
 /** The modules generated code imports, by specifier (gen/imports.ts `RT_MODULES`). */
 const RT_MODULES: Record<string, object> = {
   core, dom, if: iff, list, scope, url, 'req-token': reqToken, api, res, 'res-call': resCall, 'res-pager': resPager, 'res-cache': resCache, helpers: helpersRt,
+  events, model, handlers, act, form, fields, items, typing,
 };
 /** Where the test's own helpers, namespaces and action functions are imported from (no path a page could have). */
 const HELPERS = 'sinter-test:helpers', NS = 'sinter-test:ns:', ACTIONS = 'sinter-test:actions', ACTION_NS = 'sinter-test:actions:';
@@ -128,6 +137,7 @@ export function mountNext(doc: Document, o: NextMount): NextApp {
   R.apis = [];
   api.cfg.onError = config.onError as typeof api.cfg.onError;
   api.cfg.confirm = config.confirm;
+  api.cfg.fieldErrors = config.fieldErrors as typeof api.cfg.fieldErrors;
   const locale = config.locale;
   helpersRt.L.get = locale ? () => locale.get() : undefined;
   dom.schemes.clear();
@@ -171,15 +181,21 @@ export function mountNext(doc: Document, o: NextMount): NextApp {
   if (o.wire != 'late') wireRows(pg);
 
   const afterFlush: NextApp['afterFlush'] = [];
+  // the page's resources, as app code got them while it was mounted (a test reads them after `destroy()` too)
+  let inst: ReturnType<typeof api.instance> | undefined;
+  try { inst = api.instance(doc); } catch { /* a page without resources */ }
   return {
     root: doc, pg, afterFlush,
     get page() { return pg.$; },
     get env() { return rtEnv; },
     req: { get inflight() { return inflight; }, waiting: 0 },
-    get busy() { return busy; },
+    // (debounced runs and queued actions too: handlers.ts's count, every page's)
+    get busy() { return busy + handlers.B.n; },
     get isDirty() { return !pg.x && pg.q.length > 0; },
     wire: () => wireRows(pg),
     flush() {
+      // a page gone flushes nothing
+      if (pg.x) return;
       core.flush(pg);
       for (const h of afterFlush) h([]);
     },
@@ -193,7 +209,7 @@ export function mountNext(doc: Document, o: NextMount): NextApp {
       const i = R.wrap.indexOf(count);
       if (i >= 0) R.wrap.splice(i, 1);
     },
-    resource: (name) => api.instance(doc).resource(name),
+    resource: (name) => (inst ?? api.instance(doc)).resource(name),
     scope(el) {
       for (let e: Element | null = el; e; e = e.parentElement) {
         const s = scope.stateOf(e), sid = sids.get(e);

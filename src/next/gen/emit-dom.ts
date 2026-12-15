@@ -12,6 +12,7 @@
 import type { Binding, IR, NodeDef } from '../../ir.js';
 import type { Imports } from './imports.js';
 import { rowCode, rowDeps } from './emit-rows.js';
+import { handlerCalls, rowHandles, type Acts } from './emit-act.js';
 
 /** What the emitters share for one module. */
 export interface Cx {
@@ -28,6 +29,10 @@ export interface Cx {
   first?: string;
   /** row code by template id, made once (emit-rows.ts): null for a template that is not simple */
   rows?: Map<number, string | null>;
+  /** the page's handler table (emit-act.ts), once a node has handlers */
+  acts?: Acts;
+  /** the compiler's features of the page (`CompiledParts.features`: `fields`…), when known */
+  features?: string[];
 }
 
 /** Template `t`'s row code (`ListDef.r`), or null: made at the first call (its function uses are counted once). */
@@ -76,7 +81,7 @@ export function emitNodes(cx: Cx, nodes: NodeDef[], el: (nd: NodeDef) => string,
   const node = (i: number, ind: string): string[] => {
     const nd = nodes[i]!;
     // each binding's call with the node as `E`, decided before the node gets a local
-    const calls = nd.b.map((b) => binding(cx, nd, b)).filter((c): c is string => c != null);
+    const calls = [...handlerCalls(cx, nd, E), ...nd.b.map((b) => binding(cx, nd, b)).filter((c): c is string => c != null)];
     if (nd.persist) cx.later('persisted state (`data-sn-persist`)', '1.11');
     if (nd.state == null && !calls.length) return block(i, ind);
     const uses = calls.reduce((n, c) => n + c.split(E).length - 1, nd.state != null ? 1 : 0);
@@ -100,7 +105,8 @@ function binding(cx: Cx, nd: NodeDef, b: Binding): string | null {
   // a value that reads `$el`: its scope gets the element (main's `child(s, { $el })`)
   const value = () => (b.e ? `($) => (${cx.fn(b.f!)})({ __proto__: $, $el: ${E} })` : cx.fn(b.f!));
   switch (b.k) {
-    case 'text': return `${dom('txt')}(${E}, ${value()}, ${deps(b)});`;
+    // (`+` on an element: the text after it, a `<template data-sn-text>` that follows it)
+    case 'text': return `${dom('txt')}(${E}, ${value()}, ${deps(b)}${b.n == '+' && nd.tag != '#' ? ', "+"' : ''});`;
     case 'attr': return `${dom('attr')}(${E}, ${lit(b.n)}, ${value()}, ${deps(b)});`;
     case 'class': return `${dom('cls')}(${E}, ${lit(b.n ?? '')}, ${value()}, ${deps(b)});`;
     case 'style': return `${dom('sty')}(${E}, ${lit(b.g != null ? cx.ir.sg![b.g] : b.n)}, ${value()}, ${deps(b)});`;
@@ -110,8 +116,8 @@ function binding(cx: Cx, nd: NodeDef, b: Binding): string | null {
     // (the fifth argument, each case's props name, is not in CONTRACT.md yet: see the task 1.7 report)
     case 'ch': return `${cx.im.rt('if', 'choice')}(${E}, ${lit(b.c)}, ${value()}, ${deps(b)}, ${lit(b.c!.map((t) => cx.ir.templates[t]!.item))});`;
     case 'for': return `${cx.im.rt('list', 'list')}(${E}, ${b.x}, ${value()}, ${deps(b)}, ${listDef(cx, b.x!)});`;
-    case 'on': cx.later('event handlers and actions (`data-sn-on-*`, `data-sn-<method>`)', '1.10'); return null;
-    case 'model': cx.later('models (`data-sn-model`)', '1.10'); return null;
+    // (emit-act.ts: `on(E, id)` and the model's value, `handlerCalls`)
+    case 'on': case 'model': return null;
     case 'cmp': cx.later('component scripts', 'phase 2'); return null;
     // an effect that writes nothing itself: the reserved space's placeholder and a box's wait marker, removed once the
     // list's resource has rows or no load runs (`$el.remove()`, compiler/space.ts); `data-sn-import`'s loads, whose
@@ -136,6 +142,8 @@ function listDef(cx: Cx, id: number): string {
   if (t.ri) p.push('ri: 1');
   const r = rowsOf(cx, id);
   p.push(r ? `r: ${r}` : `d: ${lit(rowDeps(cx, id))}`);
+  // a generic row with handlers: an event on it wires it first (list.ts `ROW`)
+  if (!r && rowHandles(cx, id)) p.push('h: 1');
   return `{ ${p.join(', ')} }`;
 }
 

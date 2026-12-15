@@ -16,6 +16,14 @@ import * as ifs from '../../../src/next/rt/if.js';
 import * as list from '../../../src/next/rt/list.js';
 import * as reqToken from '../../../src/next/rt/req-token.js';
 import * as resCache from '../../../src/next/rt/res-cache.js';
+import * as events from '../../../src/next/rt/events.js';
+import * as model from '../../../src/next/rt/model.js';
+import * as handlers from '../../../src/next/rt/handlers.js';
+import * as act from '../../../src/next/rt/act.js';
+import * as form from '../../../src/next/rt/form.js';
+import * as fields from '../../../src/next/rt/fields.js';
+import * as items from '../../../src/next/rt/items.js';
+import * as typing from '../../../src/next/rt/typing.js';
 import { R } from '../../../src/next/rt/req.js';
 import { setEnv } from '../../../src/next/rt/env.js';
 import { fakeEnv } from '../rt-page.js';
@@ -26,6 +34,7 @@ const RT = '@tiaforge-ui/sinter/next/';
 const modules: Record<string, object> = {
   [`${RT}core`]: core, [`${RT}dom`]: dom, [`${RT}scope`]: scope, [`${RT}res`]: res, [`${RT}res-call`]: resCall,
   [`${RT}helpers`]: helpers, [`${RT}api`]: api, [`${RT}url`]: url, [`${RT}res-pager`]: resPager, [`${RT}if`]: ifs, [`${RT}list`]: list, [`${RT}req-token`]: reqToken, [`${RT}res-cache`]: resCache,
+  [`${RT}events`]: events, [`${RT}model`]: model, [`${RT}handlers`]: handlers, [`${RT}act`]: act, [`${RT}form`]: form, [`${RT}fields`]: fields, [`${RT}items`]: items, [`${RT}typing`]: typing,
 };
 
 let pg: core.Page | null = null;

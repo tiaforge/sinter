@@ -122,12 +122,13 @@ export function again(o: Owner): void {
  * them directly (`RowCode`), so a row writes exactly what a binding would.
  *
  * `text`: the element's text (one text node, written as `data` when it is the only child); a text run's own text
- * node; or a text run's start comment (`<!--sn--><!----><!--/sn-->`): the text node after it, made in place of the
- * empty placeholder comment.
+ * node; or a text run's start comment (`<!--sn--><!----><!--/sn-->`), or with `n` `+` an element a
+ * `<template data-sn-text>` follows (main's `W.x`): the text node after it, made in place of the empty placeholder
+ * comment.
  */
-export function setText(el: Node, v: any): void {
+export function setText(el: Node, v: any, n?: string): void {
   v = '' + (v ?? '');
-  const c = el.nodeType == 8, t = (c ? el.nextSibling : el.nodeType == 3 ? el : el.firstChild) as Text | null;
+  const c = el.nodeType == 8 || (!!n && el.nodeType == 1), t = (c ? el.nextSibling : el.nodeType == 3 ? el : el.firstChild) as Text | null;
   if (t && t.nodeType == 3 && (c || t == el || !t.nextSibling)) { if (t.data != v) t.data = v; }
   else if (c) { if (v) t && t.nodeType == 8 && !t.data ? t.replaceWith(v) : el.parentNode!.insertBefore(new Text(v), t); }
   else if (el.textContent != v) el.textContent = v;
@@ -146,11 +147,12 @@ export function setAttr(el: Element, v: any, n: string): void {
  * `data-sn-class` with a value for its class: the previous name goes when it changes).
  */
 export function setClass(el: Element, v: any, n: string): void {
-  const l = el.classList, e = el as any;
-  if (n) return void l.toggle(n, !!v);
+  const e = el as any, t = (c: string, on: any) => (on || el.hasAttribute('class')) && el.classList.toggle(c, !!on);
+  // (an element without a class attribute has none to remove: no empty `class=""` where the test DOM would make one)
+  if (n) return void t(n, v);
   // (the name shown is kept on the element: the wire pass finds the paint pass's)
-  if (e.snc && e.snc != v?.[0]) l.remove(e.snc);
-  if ((e.snc = v?.[0])) l.toggle(e.snc, !!v[1]);
+  if (e.snc && e.snc != v?.[0]) t(e.snc, 0);
+  if ((e.snc = v?.[0])) t(e.snc, v[1]);
 }
 
 /** One style property: `null` / `false` remove it, so does a value that could load a URL (`STYLE_BAD`). */
@@ -159,9 +161,17 @@ const style = (el: Element, n: string, v: any) => {
   v == null || v === false || STYLE_BAD.test(v) ? s.removeProperty(n) : s.setProperty(n, v);
 };
 
-/** `style`: one property `n`, or a group (`n` an array, main's `sg` entry: the value holds the values in that order); `STYLE_BAD` refused. */
-export const setStyle = (el: Element, v: any, n: string | string[]): void =>
-  typeof n == 'string' ? style(el, n, v) : n.forEach((x, i) => style(el, x, v?.[i]));
+/**
+ * `style`: one property `n`, or a group (`n` an array, main's `sg` entry: the value holds the values in that order);
+ * `STYLE_BAD` refused. A group writes the entries that changed since its last value (kept on the element); its first
+ * write to an element without a `style` attribute only the set ones (main's `W.g`).
+ */
+export const setStyle = (el: Element, v: any, n: string | string[]): void => {
+  if (typeof n == 'string') return style(el, n, v);
+  const e = el as any, p = e.sny, f = !p && !el.hasAttribute('style');
+  e.sny = v;
+  n.forEach((x, i) => { const y = v?.[i]; if (f ? y != null && y !== false : !p || !Object.is(y, p[i])) style(el, x, y); });
+};
 
 /** `show`: `hidden` is the value's negation. */
 export function setShow(el: Element, v: any): void {
@@ -184,8 +194,8 @@ export function setProp(el: Element, v: any, n: string): void {
 /** A binding of writer `w`: `f`'s value written to `el` (name `n`), in a `bind` on dependencies `d`. */
 const writer = <E extends Node, N>(w: (el: E, v: any, n: N) => void) => (el: E, n: N, f: Fn, d: number[]): void => bind(d, ($) => w(el, f($), n));
 
-/** The binding writers: `txt(el, f, d)`, `show(el, f, d)`, `attr` / `cls` / `sty` / `prop(el, n, f, d)`, each writing as its value writer above. */
-export const txt = (el: Node, f: Fn, d: number[]): void => bind(d, ($) => setText(el, f($)));
+/** The binding writers: `txt(el, f, d, n?)`, `show(el, f, d)`, `attr` / `cls` / `sty` / `prop(el, n, f, d)`, each writing as its value writer above. */
+export const txt = (el: Node, f: Fn, d: number[], n?: string): void => bind(d, ($) => setText(el, f($), n));
 export const show = (el: Element, f: Fn, d: number[]): void => bind(d, ($) => setShow(el, f($)));
 export const attr = writer(setAttr);
 export const cls = writer(setClass);

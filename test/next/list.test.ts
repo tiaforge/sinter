@@ -443,7 +443,8 @@ describe('row code (task 1.21)', () => {
     r.s.items = [it(0, 'on'), it(1)];
     mark(r.pg, 0);
     env.micro();
-    expect(r.box.querySelector('ul')!.innerHTML).toBe('<!--sn 1--><li class="on"><b>on</b><i title="n0">0</i></li><li class=""><b>r1</b><i title="n1">1</i></li><!--/sn-->');
+    // (a class off on an element without a class attribute leaves it without one, as browsers and main do)
+    expect(r.box.querySelector('ul')!.innerHTML).toBe('<!--sn 1--><li class="on"><b>on</b><i title="n0">0</i></li><li><b>r1</b><i title="n1">1</i></li><!--/sn-->');
     env.all();
     expect(live(r.pg)).toBe(1);
   });

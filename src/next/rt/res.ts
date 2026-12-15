@@ -48,8 +48,12 @@ export interface Res {
   w(): string | null;
   /** replaces the data (and the total, with `total`) and marks `$r.<name>` */
   set(data: any, total?: number | null): void;
-  /** called after each load that stored a response, with the response (`more`: res-pager.ts reads it) */
-  ok: Array<(body: unknown) => void>;
+  /**
+   * called after each load that stored a response, with the response (`more`: res-pager.ts reads it) and the data that
+   * load stored (a page of a paginated one: act.ts's `then` gives it as `$result`); res-cache.ts calls them with
+   * neither for the data it shows
+   */
+  ok: Array<(body: unknown, data: unknown) => void>;
   /** the reload's binding: loads if the URL changed; `y`: only keystrokes changed it, so once typing pauses */
   c(y?: boolean): void;
   /** `page(name, target)`: res-pager.ts sets it on a paginated resource */
@@ -127,6 +131,8 @@ export function resource(pg: Page, name: string, url: Fn, o: ResOpts): Res {
     // `n`: the current load (a response of another is dropped); `t`: the typing timer
     let c: AbortController | null = null, n = 0, t: unknown;
     const go = async (u: string | null): Promise<void> => {
+      // a page gone loads nothing (a refresh afterwards: a timer, app code)
+      if (pg.x) return;
       r!.u = u;
       c?.abort();
       c = null;
@@ -161,8 +167,8 @@ export function resource(pg: Page, name: string, url: Fn, o: ResOpts): Res {
         meta.error = null;
         meta.loadedAt = new Date(now());
         const v = o.t && at(o.t, b);
-        r!.set(d === void 0 ? null : d, v == null ? null : +v);
-        for (const f of r!.ok) f(b);
+        r!.set((d ??= null), v == null ? null : +v);
+        for (const f of r!.ok) f(b, d);
       } catch (e) {
         if (k != n || isAbort(e)) return;
         // a 401 that took the token: signed out, as if not sent

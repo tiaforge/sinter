@@ -35,7 +35,7 @@ describe('resources as page code', () => {
     // the state's init: the scope's own call and the resources' (each writes it: the mount's code, run once per pass)
     expect(code.match(/state\(root\(0\), 0, \(\$\) => \(\{ tag: '', page: 1 \}\), /g)).toHaveLength(2);
     // the API has a token: req-token.ts hooks in; the cache is imported, the call is not
-    expect(rt(out)).toEqual(['core', 'dom', 'list', 'scope', 'req-token', 'api', 'res', 'res-cache', 'helpers']);
+    expect(rt(out)).toEqual(['core', 'dom', 'list', 'scope', 'req-token', 'api', 'res', 'res-cache', 'events', 'handlers', 'helpers']);
     expect(code).toContain('import "@tiaforge-ui/sinter/next/req-token";');
     expect(out.todo.join()).not.toMatch(/resource|1\.8/);
   });
@@ -47,13 +47,13 @@ describe('resources as page code', () => {
     expect(code).toContain('resource(pg, "digest", ($) => ([$.$s0.slug, \'hex\']), { d: [17], w: ($) => ($.$s0.slug), x: [call(($a, $c) => $a$crypto$sha256(...$a, $c))] });');
     expect(code).toContain('import { sha256 as $a$crypto$sha256 } from "/src/crypto.ts";');
     // (api.ts for its effect: a failed load's `sn-error`; no APIs configured, no table)
-    expect(rt(out)).toEqual(['core', 'dom', 'scope', 'api', 'res', 'res-call', 'helpers']);
+    expect(rt(out)).toEqual(['core', 'dom', 'scope', 'api', 'res', 'res-call', 'events', 'model', 'handlers', 'helpers']);
     expect(code).toContain('import "@tiaforge-ui/sinter/next/api";');
   });
 
-  test('a page without resources takes no page parameter and imports no resource module', () => {
+  test('a page without resources imports no resource module (its page parameter is for its handlers)', () => {
     const out = gen('lists');
-    expect(out.code).toMatch(/^page\(PS, T, \(\) => \{$/m);
+    expect(out.code).toMatch(/^page\(PS, T, \(pg\) => \{\n  listen\(pg, /m);
     expect(rt(out).filter((m) => /^re[sq]/.test(m))).toEqual([]);
   });
 

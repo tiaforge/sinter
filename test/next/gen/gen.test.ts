@@ -99,10 +99,13 @@ describe('what the generator decides', () => {
 
   test('the runtime modules imported are those the page uses', () => {
     const mods = (n: string) => gen(n).out.imports.filter((s) => s.startsWith('@tiaforge-ui/sinter/next/')).map((s) => s.slice(25));
-    expect(mods('text')).toEqual(['core', 'dom', 'scope']);
-    expect(mods('branches')).toEqual(['core', 'dom', 'if', 'scope']);
-    expect(mods('lists')).toEqual(['core', 'dom', 'if', 'list', 'scope']);
-    expect(mods('messages')).toEqual(['core', 'dom', 'if', 'list', 'url', 'helpers']);
+    // (task 1.10: a page with handlers imports events.ts and handlers.ts; with actions act.ts, models model.ts, store
+    // functions items.ts)
+    expect(mods('text')).toEqual(['core', 'dom', 'scope', 'events', 'handlers']);
+    expect(mods('branches')).toEqual(['core', 'dom', 'if', 'scope', 'events', 'handlers']);
+    expect(mods('lists')).toEqual(['core', 'dom', 'if', 'list', 'scope', 'events', 'handlers']);
+    expect(mods('messages')).toEqual(['core', 'dom', 'if', 'list', 'url', 'events', 'handlers', 'act', 'helpers']);
+    expect(mods('contacts')).toEqual(['core', 'dom', 'list', 'scope', 'api', 'res', 'events', 'model', 'handlers', 'act', 'items', 'helpers']);
   });
 
   test('head templates move into the module: T by id, the page without them', () => {
@@ -137,9 +140,10 @@ describe('what the generator decides', () => {
   });
 
   test('what a later task generates throws by default, naming the task', () => {
-    expect(() => generatePage(compileFixture('text'))).toThrow(/event handlers and actions .*\(task 1\.10\)/);
+    expect(() => generatePage(compileFixture('contacts'))).toThrow(/server-event streams .*\(phase 3\)/);
     expect(gen('messages').out.todo).toEqual(expect.arrayContaining([expect.stringMatching(/^keyset pagination /)]));
-    expect(gen('contacts').out.todo).toEqual(expect.arrayContaining([expect.stringMatching(/streams/), expect.stringMatching(/models/)]));
+    expect(gen('contacts').out.todo).toEqual(expect.arrayContaining([expect.stringMatching(/streams/), expect.stringMatching(/optimistic actions .*\(task 1\.11\)/), expect.stringMatching(/persisted models/)]));
+    expect(gen('text').out.todo).toEqual([]);
     expect(gen('contacts').out.todo.join()).not.toMatch(/resource/);
   });
 

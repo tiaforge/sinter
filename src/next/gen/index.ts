@@ -17,12 +17,13 @@ import { emitRoots, emitTemplate, reachable, rowTemplates, type Cx } from './emi
 import { branches } from './branches.js';
 import { emitResources } from './emit-res.js';
 import { pathTable } from './compact.js';
+import { emitHandlers } from './emit-act.js';
 import { Imports, RT, type Format } from './imports.js';
 
 export type { Format } from './imports.js';
 
 /** What the generator reads of a compiled page; `ir` as the compiler gives it, or compacted already (`compactIR`, with its path table). */
-export type GenParts = Pick<CompiledParts, 'html' | 'ir' | 'fns' | 'helpers' | 'namespaces'> & Partial<Pick<CompiledParts, 'static' | 'scripts' | 'lazy' | 'lazyHelpers' | 'remote' | 'lang' | 'contentNs' | 'calls'>>;
+export type GenParts = Pick<CompiledParts, 'html' | 'ir' | 'fns' | 'helpers' | 'namespaces'> & Partial<Pick<CompiledParts, 'static' | 'scripts' | 'lazy' | 'lazyHelpers' | 'remote' | 'lang' | 'contentNs' | 'calls' | 'features'>>;
 
 export interface GenOpts {
   /** `module` (default): ES imports, for a build; `function`: a body for `new Function('sn$im', 'sn$o', code)` (render(), §4.1) */
@@ -76,8 +77,13 @@ export interface GeneratedPage {
 /** An identifier, not a property name (`$.a.at` reads no `at`) */
 const NAME = /(?<![\w$.])[A-Za-z_$][\w$]*/g;
 
-/** A dev build's helper call through `$.$hv(helper, "name", "place")` (compiler/walk.ts `repeatCalls`): the helper. */
-const DEV_CALL = /\$\.\$hv\(([A-Za-z_$][\w$]*), "(?:[^"\\]|\\.)*", "(?:[^"\\]|\\.)*"\)/g;
+/**
+ * A dev build's helper call through `$.$hv(helper, "name", "place")` (compiler/walk.ts `repeatCalls`), or in a
+ * handler through `$.$hc(helper, "name", ["text", …])` (compiler/expr.ts, the check that it changed no argument): the
+ * helper.
+ */
+const STR = '"(?:[^"\\\\]|\\\\.)*"';
+const DEV_CALL = new RegExp(`\\$\\.\\$h(?:v\\(([A-Za-z_$][\\w$]*), ${STR}, ${STR}|c\\(([A-Za-z_$][\\w$]*), ${STR}, \\[(?:${STR}(?:,${STR})*)?\\])\\)`, 'g');
 
 /** Markup of a template the compiler writes no head template for (its rows have no nodes of their own in main). */
 const ANCHOR = '<!--sn--><!--/sn-->', RUN = '<!--sn--><!----><!--/sn-->';
@@ -88,9 +94,9 @@ const ANCHOR = '<!--sn--><!--/sn-->', RUN = '<!--sn--><!----><!--/sn-->';
  */
 export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage {
   const { html, tpls } = headTemplates(parts.html);
-  // a dev build's app helper calls go through the dev module's count of repeated calls (`$.$hv`, warning 38): until the
-  // next back end has its dev module (phase 2), they are plain calls
-  if (parts.fns.some((f) => f.includes('$.$hv('))) parts = { ...parts, fns: parts.fns.map((f) => f.replace(DEV_CALL, '$1')) };
+  // a dev build's app helper calls go through the dev module's count of repeated calls (`$.$hv`, warning 38) and its
+  // check of a handler's helper calls (`$.$hc`): until the next back end has its dev module (phase 2), plain calls
+  if (parts.fns.some((f) => /\$\.\$h[vc]\(/.test(f))) parts = { ...parts, fns: parts.fns.map((f) => f.replace(DEV_CALL, '$1$2')) };
   if (parts.static) return { code: null, html, templates: [], imports: [], todo: [] };
   const ir = (parts.ir.ps ? parts.ir : compactIR(parts.ir as IR)) as Cx['ir'];
   const format = opts.format ?? 'module', todo: string[] = [];
@@ -107,7 +113,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   const im = new Imports(name);
   // function uses: a token per use, replaced once the code is written (inline, or a const: see `hoisted`)
   const uses = new Map<number, number>();
-  const cx: Cx = { ir, fns: parts.fns, im, name, later, rows: opts.rowCode == false ? new Map(ir.templates.map((_, i) => [i, null])) : undefined, fn: (i) => { uses.set(i, (uses.get(i) ?? 0) + 1); return `\u0002${i}\u0002`; } };
+  const cx: Cx = { ir, fns: parts.fns, im, name, later, features: parts.features, rows: opts.rowCode == false ? new Map(ir.templates.map((_, i) => [i, null])) : undefined, fn: (i) => { uses.set(i, (uses.get(i) ?? 0) + 1); return `\u0002${i}\u0002`; } };
 
   pageLater(parts, ir, later);
   const T = name('T'), PS = name('PS');
@@ -128,7 +134,11 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   // api.ts on every page with resources: its one top-level statement reports a failed load (`sn-error`, CONTRACT.md)
   if (res.length) im.side(RT + 'api');
   const made = ids.map((t) => emitTemplate(cx, t, '  '));
-  const body = [...setup, ...res, ...made.flat(), ...emitRoots(cx, '  ')];
+  const nodes = [...made.flat(), ...emitRoots(cx, '  ')];
+  // handlers, actions, models (emit-act.ts): the table at the top of the module, the root listeners after the
+  // resources (no event is handled before the mount ends), before the nodes
+  const hs = emitHandlers(cx, P, (c) => c.replace(/\u0002(\d+)\u0002/g, (_, i) => parts.fns[+i]!), '  ');
+  const body = [...setup, ...res, ...hs.mount, ...nodes];
   const page = im.rt('core', 'page');
   const used = [...uses.keys()];
   // the helpers and runtime names the page's code calls (main's page module imports them from its runtime)
@@ -162,6 +172,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     `const ${PS} = ${pathTable(ir.ps)};`,
     ...datesLine,
     ...[...hoisted].map(([i, n]) => `const ${n} = ${parts.fns[i]};`),
+    ...hs.top.map(fill),
     mount,
     ...body.map(fill),
     format == 'module' ? '});' : '}, sn$o);',
@@ -203,7 +214,6 @@ function headTemplates(page: string): { html: string; tpls: Map<number, string> 
 /** What the page needs that a later task generates, as a whole (resources, streams, `$url`, `$now`...). */
 function pageLater(parts: GenParts, ir: Cx['ir'], later: Cx['later']) {
   if (ir.syncs?.length) later('server-event streams (`<sn-sync>`)', 'phase 3');
-  if (ir.actions.length) later('actions', '1.10');
   if (ir.si) later('`data-sn-signed-in`', '1.15');
   if (ir.lm?.length || ir.cp?.length || parts.lazyHelpers?.length) later('lazy helpers and `compute`', '1.18');
   if (parts.lazy?.length) later('lazy packages (`data-sn-import`)', '1.18');

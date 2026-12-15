@@ -48,7 +48,7 @@ export const cache = (ms = 0): ResExt => (r, pg) => {
   try {
     const e = u && s && JSON.parse(s.getItem(key(u))!);
     // shown as a load's data: the extensions made before this one hear it, without a response (the pager's meta)
-    if (e && !(ms && now() - e.t > ms)) { r.set(w = e.items, e.total); for (const f of r.ok) f(void 0); }
+    if (e && !(ms && now() - e.t > ms)) { r.set(w = e.items, e.total); for (const f of r.ok) f(void 0, void 0); }
   } catch { /* none */ }
   r.ok.push(() => { l = 1; put(); });
   pg.o.push(listen('pagehide', put), put);

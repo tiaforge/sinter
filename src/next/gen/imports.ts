@@ -4,7 +4,7 @@
 // order, then the app's modules in the order first used; names in the order first used.
 
 /** The runtime's modules, `@tiaforge-ui/sinter/next/<module>` (src/next/rt), in the order their imports are written. */
-export const RT_MODULES = ['core', 'dom', 'if', 'list', 'scope', 'url', 'req-token', 'api', 'res', 'res-call', 'res-pager', 'res-cache', 'helpers'] as const;
+export const RT_MODULES = ['core', 'dom', 'if', 'list', 'scope', 'url', 'req-token', 'api', 'res', 'res-call', 'res-pager', 'res-cache', 'events', 'model', 'handlers', 'act', 'form', 'fields', 'items', 'typing', 'helpers'] as const;
 export type RtModule = (typeof RT_MODULES)[number];
 export const RT = '@tiaforge-ui/sinter/next/';
 

@@ -1,21 +1,54 @@
 import { page } from "@tiaforge-ui/sinter/next/core";
-import { setText, setShow, setAttr, tpl, root, show } from "@tiaforge-ui/sinter/next/dom";
+import { setText, setShow, setAttr, at, tpl, root, show } from "@tiaforge-ui/sinter/next/dom";
 import { list } from "@tiaforge-ui/sinter/next/list";
 import { state } from "@tiaforge-ui/sinter/next/scope";
 import "@tiaforge-ui/sinter/next/api";
 import { resource } from "@tiaforge-ui/sinter/next/res";
+import { on, listen } from "@tiaforge-ui/sinter/next/events";
+import { read, model } from "@tiaforge-ui/sinter/next/model";
+import { handlers } from "@tiaforge-ui/sinter/next/handlers";
+import { act } from "@tiaforge-ui/sinter/next/act";
+import { items } from "@tiaforge-ui/sinter/next/items";
+import { $k } from "@tiaforge-ui/sinter/next/helpers";
 const T = ["\n      <li>\n        <strong></strong>\n        <small></small>\n        <a></a>\n        <button commandfor=\"edit\" command=\"show-modal\">Edit</button>\n        <button>Delete</button>\n      </li>\n    ", "\n        <div role=\"group\">\n          <input type=\"email\">\n          <button type=\"button\">×</button>\n        </div>\n      "];
 const PS = {"p":[,,,,,,,,,,,,,,,,,,,,19],"k":{"19":"{$i1}"},"r":[0,0,0,[4],0,0,0,0,[8,10,11,12],0,0,0,0,0,0,[18,20,21,22,23],[18,21,22],0,[18],0,[[20,0,[1,"$i1",0]]],[21],[22],[23]],"x":{"$locale":0,"$url":24,"$now":5,"$r.contacts":8,"$meta.contacts":3,"$r.addressbooks":7,"$meta.addressbooks":2,"$s0.**":15,"$s0.$error":14}};
+const f26 = ($) => ($.$s0.draft.emails[$k($.i)].value);
+const H = [[{ e: "click", f: ($) => {$.$s0.draft = structuredClone($.c)
+}, w: [16] }], [{ e: "click", a: act({ m: "DELETE", u: ($) => "/api/contact", b: ($) => ({account_id: $.c.account_id, uid: $.c.uid, addressbook_href: $.c.addressbook_href}), q: 1 }) }], [{ r: read, n: "text", f: f26, s: ($, v) => { $.$s0.draft.emails[$k($.i)].value = v; }, w: [20] }], [{ e: "click", f: ($) => {$.$s0.draft.emails.splice($.i, 1)
+}, w: [18] }], [{ r: read, n: "text", f: ($) => ($.$s0.q), s: ($, v) => { $.$s0.q = v; }, w: [23] }], [{ e: "click", f: ($) => {$.$s0.draft = {account_id: $.$r.addressbooks[0].account_id, addressbook_href: $.$r.addressbooks[0].href, fn_name: '', org: '', emails: [{value: '', type_label: 'home'}], phones: [], addresses: []}
+}, w: [16] }], [{ e: "submit", a: act({ m: "POST", u: ($) => "/api/contact", b: ($) => ($.$s0.draft), t: ($) => {$.$f.upsert("contacts", $.$result); $.$s0.draft = null; $.$f.closeDialog()
+}, x: ($) => {$.$f.emitAt(0)('toast', $.$error.message)
+}, w: [16], f: 1 }) }], [{ r: read, n: "text", f: ($) => ($.$s0.draft.fn_name), s: ($, v) => { $.$s0.draft.fn_name = v; }, w: [21] }], [{ r: read, n: "text", f: ($) => ($.$s0.draft.org), s: ($, v) => { $.$s0.draft.org = v; }, w: [22] }], [{ e: "click", f: ($) => {$.$s0.draft.emails.push({value: '', type_label: 'home'})
+}, w: [18] }]];
 page(PS, T, (pg) => {
   resource(pg, "contacts", ($) => "/api/contacts", { k: ["account_id","uid","addressbook_href"], s: "contacts", o: "fn_name" });
   resource(pg, "addressbooks", ($) => "/api/contacts", { k: ["account_id","href"], s: "addressbooks" });
+  listen(pg, ["input","change","click","toggle","submit"]);
+  handlers(pg, H, { ...items(pg) });
   tpl(0);
-  tpl(1);
+  tpl(1, (n) => {
+    const e = at(n, [1,1]);
+    on(e, 2);
+    model(e, "text", f26, [20]);
+    on(at(n, [1,3]), 3);
+  });
   state(root(0), 0, ($) => ({ q: '', draft: null }), () => {
+    const e3 = root(1);
+    on(e3, 4);
+    model(e3, "text", ($) => ($.$s0.q), [23]);
+    on(root(2), 5);
     show(root(3), ($) => ($.$meta.contacts.loading && !$.$r.contacts.length), [4,12]);
-    list(root(4), 0, ($) => ($.$r.contacts.filter(c => !$.$s0.q || (c.fn_name + ' ' + c.org).toLowerCase().includes($.$s0.q.toLowerCase()))), [8,10,11,23], { i: "c", k: ($) => ($.c.uid), dv: 1, r: [(n) => { const a = n.nextSibling, b = a.firstChild.nextSibling, c = b.nextSibling.nextSibling, d = c.nextSibling.nextSibling; return [b, c, c, d, d, d]; }, [[setText, ($) => ($.c.fn_name)], [setText, ($) => ($.c.org)], [setShow, ($) => ($.c.org)], [setText, ($) => ($.c.emails[0]?.value)], [setShow, ($) => ($.c.emails.length)], [setAttr, ($) => ('mailto:' + $.c.emails[0]?.value), "href"]], {}] });
-    list(root(8), 1, ($) => ($.$s0.draft.emails), [18], { i: "e", x: "i", ri: 1, d: [20] });
+    list(root(4), 0, ($) => ($.$r.contacts.filter(c => !$.$s0.q || (c.fn_name + ' ' + c.org).toLowerCase().includes($.$s0.q.toLowerCase()))), [8,10,11,23], { i: "c", k: ($) => ($.c.uid), dv: 1, r: [(n) => { const a = n.nextSibling, b = a.firstChild.nextSibling, c = b.nextSibling.nextSibling, d = c.nextSibling.nextSibling; return [b, c, c, d, d, d]; }, [[setText, ($) => ($.c.fn_name)], [setText, ($) => ($.c.org)], [setShow, ($) => ($.c.org)], [setText, ($) => ($.c.emails[0]?.value)], [setShow, ($) => ($.c.emails.length)], [setAttr, ($) => ('mailto:' + $.c.emails[0]?.value), "href"]], {}, (n, $) => { on(at(n, [1,7]), 0, $); on(at(n, [1,9]), 1, $); }] });
+    on(root(5), 6);
+    const e4 = root(6);
+    on(e4, 7);
+    model(e4, "text", ($) => ($.$s0.draft.fn_name), [21]);
+    const e5 = root(7);
+    on(e5, 8);
+    model(e5, "text", ($) => ($.$s0.draft.org), [22]);
+    list(root(8), 1, ($) => ($.$s0.draft.emails), [18], { i: "e", x: "i", ri: 1, d: [20], h: 1 });
+    on(root(9), 9);
   });
 });
 
-// todo: ["server-event streams (`<sn-sync>`) (phase 3)","actions (task 1.10)","event handlers and actions (`data-sn-on-*`, `data-sn-<method>`) (task 1.10)","models (`data-sn-model`) (task 1.10)"]
+// todo: ["server-event streams (`<sn-sync>`) (phase 3)","optimistic actions (`data-sn-optimistic`) (task 1.11)","write-through of an action's response (task 1.11)","persisted models (`data-sn-persist`) (task 1.11)"]

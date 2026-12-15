@@ -13,10 +13,14 @@ const S = Symbol();
  */
 export function state(el: Node, sid: number, init: ($: any) => object, body: () => void): void {
   const { p, s, o } = C;
-  const e = el as Node & { [S]?: object };
+  const e = el as Node & { [S]?: object; snd?: number };
   if (!e[S]) try { e[S] = init(s); } catch (x) { p.err?.(x); e[S] = {}; }
+  e.snd = sid;
   under(p, Object.assign(Object.create(s), { ['$s' + sid]: e[S] }), o, body);
 }
 
 /** The state object `el` holds (`data-sn-state`), if the page made one: render()'s `state(el)` and the dev module read it. */
 export const stateOf = (el: Node): object | undefined => (el as Node & { [S]?: object })[S];
+
+/** The sid of the state `el` holds (`$s<sid>`): fields.ts marks `$s<sid>.$error` of a form's state. */
+export const sidOf = (el: Node): number | undefined => (el as Node & { snd?: number }).snd;
