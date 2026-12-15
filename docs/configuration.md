@@ -113,7 +113,7 @@ Google Fonts stylesheets are downloaded at build time and bundled as one of your
 sinter({ fonts: { preload: ['Inter', { family: 'Inter', weight: 700 }] } })
 ```
 
-The build fails when a page preloads a face of a family its stylesheets never use, or when no page has the face at all. In dev, sinter warns when a page did not render with the face in its first frames: a preload competes with what the first paint needs.
+The build fails when a page preloads a face of a family its stylesheets never use, or when no page has the face at all. In dev, sinter warns when a page did not render with the face in its first frames: a preload competes with what the first paint needs. On the next back end (`backend: 'next'`) the build also warns for each page whose preloaded font files weigh more than its scripts and data (gzip): there, no preload usually paints sooner.
 
 Whatever this option says, on pages with an early script a build loads these faces of the page's bundled CSS (Google Fonts, self-hosted or your own `@font-face`), other than those in `preload`, after the window's `load` event (or 2 s after the first contentful paint): faces with `font-display: swap`, and faces of text fonts without a `font-display`, which become `swap` (icon fonts, told apart by their files, stay as they are). They move into a stylesheet of their own, which the page links in `<noscript>` and its early script adds, so they do not compete with the first paint's files; the text painted before them is in a fitted fallback family (a system font with the web font's metrics, named after the web font in the stylesheets' font lists). Builds only; there is no option. See [first paint](first-paint.md#fonts-after-the-load).
 

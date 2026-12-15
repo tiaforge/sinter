@@ -69,5 +69,13 @@ namespace Microsoft.AspNetCore.Builder
             }
             return app.Use(next => new SinterMiddleware(next, engine).InvokeAsync);
         }
+
+        /// <summary>
+        /// Adds each page's inline-script hashes (a build on sinter's next back end, <c>.sinter/csp.json</c>) to the
+        /// <c>Content-Security-Policy</c> of its HTML responses: to the policy a later middleware or endpoint sets, or to
+        /// <see cref="SinterCsp.Policy"/>. Put it before <c>UseSinter</c> and the static files.
+        /// </summary>
+        public static IApplicationBuilder UseSinterCsp(this IApplicationBuilder app, SinterCsp csp) =>
+            app.Use(next => new SinterCspMiddleware(next, csp).InvokeAsync);
     }
 }

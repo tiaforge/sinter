@@ -45,12 +45,14 @@
 
 #[cfg(feature = "compute")]
 mod compute;
+mod csp;
 mod gzip;
 mod manifest;
 mod url;
 
 #[cfg(feature = "compute")]
 pub use compute::{Compute, ComputeError};
+pub use csp::{Csp, CspLayer, CspService, with_hashes};
 pub use manifest::{Error, Part};
 pub use url::{Param, expand, to_page, url_params, with_params};
 

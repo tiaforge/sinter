@@ -196,6 +196,19 @@ A page is mostly the same HTML on every request; only the data in its placeholde
 - It answers gzip only, to requests whose `Accept-Encoding` accepts it (a weight above zero); a browser that would also take Brotli or Zstandard gets gzip. Other requests get the page uncompressed, for `CompressionLayer` to encode, and every page response carries `Vary: Accept-Encoding`.
 - A failure without streaming (`.stream(false)`) is sent uncompressed, with its status.
 
+## Content Security Policy
+
+A build on sinter's next back end (`backend: 'next'`) has inline scripts in its pages and writes their hashes to
+`dist/.sinter/csp.json`. `Csp` adds each page's hashes to the `Content-Security-Policy` of its HTML responses: to the
+policy your own layer set, or to the one given here. It works with or without `Embed`; add it outside both.
+
+```rust
+let csp = sinter_axum::Csp::from_dir("dist")?.policy("default-src 'self'; img-src 'self' data:");
+let app = Router::new().merge(api).fallback_service(ServeDir::new("dist")).layer(embed).layer(csp.layer());
+```
+
+A path no page lists gets every page's hashes. A directive with `'unsafe-inline'` (and no hash or nonce) is left as it is.
+
 ## What the browser receives
 
 For the frontend, a resource is just a resource:

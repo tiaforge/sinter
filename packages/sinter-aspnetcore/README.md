@@ -207,6 +207,20 @@ Put `UseSinter()` before the static files. It can come before or after `UseRouti
 
 The package is trimming- and AOT-safe (`IsAotCompatible`). Nothing in it uses reflection: the manifest is generated code or read with `JsonDocument`, resolvers are bound by the generator, and values are serialized through `JsonTypeInfo`. Compute's workers are plain processes, so a NativeAOT app runs them as any other (the runtime they need is in the image, not in the app). The repository's CI publishes a NativeAOT app with trim and AOT warnings as errors and checks its pages (`test/AotSmoke`). MVC controllers don't support NativeAOT (an ASP.NET Core limit); the middleware serves them in apps that don't publish with it.
 
+## Content Security Policy
+
+A build on sinter's next back end (`backend: 'next'`) has inline scripts in its pages and writes their hashes to
+`dist/.sinter/csp.json`. `UseSinterCsp` adds each page's hashes to the `Content-Security-Policy` of its HTML responses:
+to the policy a later middleware or endpoint sets, or to the one given here. It works with or without `UseSinter`; put
+it first.
+
+```csharp
+app.UseSinterCsp(SinterCsp.FromDir("dist") with { Policy = "default-src 'self'; img-src 'self' data:" });
+app.UseSinter();
+```
+
+A path no page lists gets every page's hashes. A directive with `'unsafe-inline'` (and no hash or nonce) is left as it is.
+
 ## What the browser receives
 
 For the frontend, a resource is just a resource:

@@ -137,6 +137,33 @@ What the build adds to the page and how it fits a strict policy:
   attributes with `style-src-attr 'unsafe-inline'` (they cannot run code); `style-src` itself can stay
   `'self'`.
 
+### Content Security Policy
+
+On the next back end (`sinter({ backend: 'next' })`) a page has inline scripts: the head script
+(the CSS branches' facts, the early requests) and, with `next: { render: 'inline' }` (the default),
+the first-render script at the end of `<body>`. The build hashes every inline script of each built
+page (`sha256`) and allows exactly those, never `'unsafe-inline'`:
+
+- **A CSP `<meta>`** in the page gets its page's hashes in `script-src` (and `script-src-elem`; with
+  neither, a `script-src` copied from `default-src`). Nothing to do.
+- **`public/_headers`** (Netlify, Cloudflare Pages): each `Content-Security-Policy` line gets the hashes
+  of the pages its URL pattern covers; every other line is kept as written. The build never adds a
+  policy the app does not have.
+- **Your own server** reads the files the build writes next to the pages, which change with every
+  build:
+  - `.sinter/csp.json`: `{ "version": 1, "script": [every hash], "pages": { "<file>": { "urls": [...],
+    "script": [hashes] } } }`, for a middleware that builds the header per page (`urls` are the paths
+    the page is served at; `/article/:slug` from a `data-sn-path`);
+  - `.sinter/csp.caddy`: a `map` from the path to `{sinter_csp_script}`; `import` it in the site block
+    and write `header Content-Security-Policy "default-src 'self'; script-src 'self' {sinter_csp_script}"`;
+  - `.sinter/csp.nginx`: a `map` from `$uri` to `$sinter_csp_script`; `include` it in `http { }` and
+    write `add_header Content-Security-Policy "default-src 'self'; script-src 'self' $sinter_csp_script" always;`.
+
+  A path neither map lists gets every page's hashes.
+
+A directive that already allows every inline script (`'unsafe-inline'` with no hash or nonce) is left
+as it is, with an info line: a hash would turn it off for your own inline event handlers.
+
 ## Supply chain and build
 
 - The runtime has no dependencies; the compiler has few, pinned and reviewed on update. The package
