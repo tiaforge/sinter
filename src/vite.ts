@@ -416,7 +416,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   // `deferFonts` moves them for these pages too, and their first-render script links them, next/rt/fonts.ts)
   const csp = cspOption(options.csp);
   const next = pluginBackend(options.backend) === 'next' ? nextBackend(options.next, {
-    compileParts, csp, vite: () => appVite(), app: () => nextApp,
+    compileParts, csp, vite: () => appVite(), app: () => nextApp, async: options.firstPaint === false,
     fonts: async (bundle, rels) => {
       fontPages.clear();
       for (const rel of rels) for (const f of pageCss(bundle, rel)) {

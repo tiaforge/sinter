@@ -78,15 +78,22 @@ export function withHead(html: string, script: string | null, links: string[]): 
  * there (blocking: it runs before the first paint, from the parsed body) and `<link rel="preload" as="script">` in the
  * head, so the request leaves with the stylesheets instead of when the parser reaches the end of the body. Main's
  * head-script comment is removed.
+ *
+ * `async` (`sinter({ firstPaint: false })`: the parsed HTML is a good first frame): the script does not wait for the
+ * stylesheets. A blocking script after a stylesheet still loading holds the parser until it is in, then compiles and
+ * mounts between the stylesheet and the first frame; an async one runs as soon as it can, on a cold load while the
+ * stylesheets are still on their way (the main thread is idle then, and the page's requests leave earlier), else
+ * possibly after a first frame of the static HTML. Inline: `<script type="module" async>` (an inline classic script
+ * ignores `async`; the IIFE runs as a module alike); file: `<script async src>`.
  */
-export function withRender(html: string, script: RenderScript | null, head: string | null = null): string {
+export function withRender(html: string, script: RenderScript | null, head: string | null = null, async = false): string {
   // the CSS branches' facts (gen/branches.ts): set on <html> before the body parses, where main's head scripts went (before
   // the stylesheets: an inline script after a stylesheet still loading would wait for it)
   let out = html, first = true;
   out = out.replace(HEAD_MARK, () => (head && first ? ((first = false), `<script>${inlineCode(head)}</script>`) : ''));
   if (head && first) out = atHeadStart(out, `<script>${inlineCode(head)}</script>`);
   if (!script) return out;
-  if ('inline' in script) return atBodyEnd(out, `<script>${inlineCode(script.inline)}</script>`);
+  if ('inline' in script) return atBodyEnd(out, `<script${async ? ' type="module" async' : ''}>${inlineCode(script.inline)}</script>`);
   out = atHeadEnd(out, `<link rel="preload" as="script" href="${attr(script.src)}">`);
-  return atBodyEnd(out, `<script src="${attr(script.src)}"></script>`);
+  return atBodyEnd(out, `<script${async ? ' async' : ''} src="${attr(script.src)}"></script>`);
 }

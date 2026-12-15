@@ -1,6 +1,7 @@
 // The next back end in Vite (docs/proposals/next-backend.md §1.1, §2.2 as amended after S7, §5): src/vite.ts calls
 // this when `backend` is 'next', at one `if` per switch point. Per page:
-// - the compile: main's compiler (no early analysis: `firstPaint` is off under next), then `generatePage`; the page's
+// - the compile: main's compiler (no early analysis under next; `firstPaint: false` only makes the first-render
+//   script async, html.ts `withRender`), then `generatePage`; the page's
 //   first-render code is the generated module with the app's config module imported first;
 // - builds: Vite's page entry (`/@sinter/<page>.js`) imports only the page's stylesheets; the first-render code is
 //   bundled on its own into one classic script (IIFE, the runtime's modules it imports bundled in and tree-shaken)
@@ -59,6 +60,11 @@ export interface NextDeps {
   app?(): Plugin;
   /** `sinter({ csp })`, checked (build/csp.ts) */
   csp?: CspOption;
+  /**
+   * `sinter({ firstPaint: false })`: the parsed HTML is a good first frame; each first-render script is async (html.ts
+   * `withRender`): it runs without waiting for the stylesheets, and on a repeat visit possibly after the first paint
+   */
+  async?: boolean;
 }
 
 export interface NextBackend {
@@ -478,7 +484,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
     configResolved(c) {
       r = c;
       dev = c.command === 'serve';
-      c.logger.info(`sinter: backend next (first render ${mode}${dev ? '; dev: a module script' : ''})${dev ? '' : ', firstPaint is not read'}`);
+      c.logger.info(`sinter: backend next (first render ${mode}${dev ? '; dev: a module script' : ''})${dev ? '' : deps.async ? ', async first-render scripts: firstPaint is false' : ''}`);
       // dev: the runtime's files are served from wherever sinter is (a link outside the app's root)
       const allow = (c.server.fs as { allow?: string[] }).allow;
       if (dev && Array.isArray(allow)) { const at = realpathSync(RT_DIR()); if (!allow.includes(at)) allow.push(at); }
@@ -520,7 +526,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
         let code = chunk.code!.replace(/\n?\/\/# sourceMappingURL=\S*\s*$/, '');
         // (its lazy chunks' URLs)
         code = urls(rel, code);
-        c.logger.info(`sinter: ${rel}: first render ${(gzipSync(code, { level: 9 }).length / 1000).toFixed(1)} kB gzip, ${mode === 'inline' ? 'inline' : 'one file'} at the end of the body`);
+        c.logger.info(`sinter: ${rel}: first render ${(gzipSync(code, { level: 9 }).length / 1000).toFixed(1)} kB gzip, ${mode === 'inline' ? 'inline' : 'one file'} at the end of the body${deps.async ? ', async (firstPaint: false)' : ''}`);
         if (mode === 'inline') { scripts.set(rel, { inline: code }); continue; }
         const name = rel.replace(/\.html$/, '').replace(/[^\w-]+/g, '-');
         const fileName = posix.join(c.build.assetsDir, `${name}-${createHash('sha256').update(code).digest('base64url').slice(0, 8)}.js`);
@@ -548,7 +554,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
         // the early requests' links where main's head scripts went; one inline script there: the facts, then the requests
         if (early?.links.length) html = withHead(html, null, early.links);
         const head = [flags, early?.script].filter(Boolean).join(';') || null;
-        return withRender(html, s && 'src' in s ? { src: base + s.src } : s, head);
+        return withRender(html, s && 'src' in s ? { src: base + s.src } : s, head, !!deps.async);
       },
     },
   };

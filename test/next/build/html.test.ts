@@ -17,6 +17,12 @@ describe('withRender', () => {
   test('no script (a page with nothing to run): only the mark goes', () => {
     expect(withRender(page, null)).toBe(page.replace('<!--sn-head-0123abcd-->', ''));
   });
+  test('async (firstPaint: false): an inline module script, or an async file; it does not wait for the stylesheets', () => {
+    expect(withRender(page, { inline: 'f()' }, null, true)).toContain('<p>x</p>\n<script type="module" async>f()</script>\n</body>');
+    const out = withRender(page, { src: '/assets/p-1.js' }, null, true);
+    expect(out).toContain('<link rel="preload" as="script" href="/assets/p-1.js">\n</head>');
+    expect(out).toContain('<p>x</p>\n<script async src="/assets/p-1.js"></script>\n</body>');
+  });
   test('a page without </body> or </head>', () => {
     expect(withRender('<p>x</p>', { inline: 'f()' })).toBe('<p>x</p><script>f()</script>\n');
     expect(withRender('<title>t</title><body><p>x</p>', { src: 'p.js' })).toBe('<title>t</title><link rel="preload" as="script" href="p.js">\n<body><p>x</p><script src="p.js"></script>\n');
