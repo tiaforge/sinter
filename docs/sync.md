@@ -231,8 +231,12 @@ reads `'connecting'` until it is shown. A custom transport sets it through `onSt
   restored after logout is redirected to login.
 - **Reloads coalesce.** Several `refresh` messages for one resource in the same task cause one
   request.
-- **Swaps close streams.** With [swaps](navigation.md#swaps) on, the old page's streams close and the next page
-  opens its own, as on a page load.
+- **Swaps keep a shared stream.** With [swaps](navigation.md#swaps) on, a stream whose URL the next page declares
+  too, with the same `transport`, stays open: the next page takes over the connection, and the events that arrived
+  during the swap reach its `<sn-event>`s and `app.on` listeners once, in order, before any later event. The next
+  page's own mappings apply, never the old page's. A stream the next page does not declare closes a task after the
+  swap. The events a stream delivers are those of the names it listened to: a name only the next page maps is
+  listened to from its takeover on.
 - **Streams aren't shared across tabs.** Each tab opens its own connection.
 
 ### Paginated resources

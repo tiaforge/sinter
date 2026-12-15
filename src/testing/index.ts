@@ -631,6 +631,9 @@ function noScriptClass(name: string, module: string, given: unknown): string {
     + `: pass \`scripts: { '${name}': ${pascal} }\`, the class or ${inline ? 'a stand-in for it (a test cannot import the `<script>` block; its testable parts go in a module beside it)' : `the module (\`await import('..${module}')\`)`}`;
 }
 
+let streamsOf: (url: string) => Transport = () => { throw new Error('no render'); };
+const transportNow = (url: string): Transport => streamsOf(url);
+
 export async function render(html: string, options: RenderOptions = {}): Promise<Rendered> {
   if (current) { current.destroy(); current = null; }
   releaseLocale();
@@ -740,8 +743,9 @@ export async function render(html: string, options: RenderOptions = {}): Promise
   if (options.firstPaint && typeof options.firstPaint == 'object') { options.firstPaint.early?.(); options.firstPaint.afterEarly?.(); }
   if (options.messages) messagesLocale(options);
 
-  // server events: the test's mock streams, else a transport from configure()
-  const transport = (url: string): Transport => {
+  // server events: the test's mock streams, else a transport from configure(); one function across renders, as a
+  // site's pages share their `transport` (a stream a swap hands over is taken only with the same one, rt-sse.ts)
+  streamsOf = (url: string): Transport => {
     const path = new URL(url, href).pathname;
     const stream = options.streams?.[url] ?? options.streams?.[path];
     if (stream) return stream.transport();
@@ -750,6 +754,7 @@ export async function render(html: string, options: RenderOptions = {}): Promise
     if (configured) return configured;
     throw new Error(`no mock stream for ${url}; pass \`streams: { '${url}': mockStream() }\``);
   };
+  const transport = transportNow;
   const requests = options.requests;
   // the page as a build of it runs: the generated script against the runtime, in this environment
   let app: LeanApp;

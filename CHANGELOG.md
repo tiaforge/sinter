@@ -43,10 +43,11 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 - Back and Forward no longer restore a resource without `cache` from `sessionStorage` when the browser's
   back/forward cache did not keep the page: such a resource loads again. Give the resource `cache` to have it shown
   at once and revalidated, as before ([resources](docs/resources.md#caching-across-page-loads)).
-- With [swaps](docs/navigation.md#swaps) on, the old page's streams close and the next page opens its own, as on a page
-  load: a stream whose URL both pages declare is no longer kept open across the swap, and events that arrive during
-  the swap are not handed to the next page. A server that cannot replay them on reconnect has the next page reload
-  what the stream feeds ([sync](docs/sync.md#connection-rules)).
+- With [swaps](docs/navigation.md#swaps) on, a stream both pages declare is still kept open across the swap, and the
+  events that arrive during it still reach the next page once, in order, but they are replayed a task after the old
+  page leaves, not after `sn-page`: an `app.on` listener added in an `sn-page` listener gets only the events after it.
+  Add it when the component connects. An event of a name only the next page maps, sent during the swap, is not
+  received: the data it feeds loads after it, but its `then` does not run ([sync](docs/sync.md#connection-rules)).
 - `instance(root)` returns the page's one instance (`Instance`), whatever root it is given, and no longer throws
   `sinter: not mounted`. Its `optimistic(change, run)` and a resource's `subscribe(fn)` are gone: for a change the
   server hasn't confirmed, emit an event from the element and save it with an action on its tag, whose

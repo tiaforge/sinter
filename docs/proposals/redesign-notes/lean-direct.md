@@ -2277,3 +2277,46 @@ about 0.3), not traced yet. The page the browser loaded first stays alive after 
 test/vite/swap-release.test.ts allows it). Why `main`, which has the same listener, does not hold the page through it
 was not traced in its code. An app's own `abort()` calls are the app's. Bytes: 17 B on a two-page fixture's navigation
 script and 30 B on Caley's for the listener.
+
+## 8zo. Streams kept across a swap (2026-12-15)
+
+**What.** `main` (f4832e54, `src/sse-handover.ts`) keeps a stream open across a swap when the next page declares the
+same URL, and replays what arrived in between. The lean back end closed the stream at the old page's leave and the
+next page opened its own: a gap of 41 to 314 ms unthrottled and about 500 ms on a throttled phone on Caley, in which an
+event was received by no connection. Data came back (the next page loads what the stream feeds when its stream opens),
+but an event that feeds nothing reloadable (Caley's `<email-notifier>` for `new_email`, any `then` or `app.on`) was
+lost. Now `src/lean/rt-sse.ts` parks an open connection when the scope that holds it ends: the old page's mappings,
+listeners and heartbeat check go, the transport and the names it listens to stay, and what it receives is held (at
+most 1000; past that the oldest go and what the stream feeds reloads at the replay). The next `<sn-sync>` with the same
+URL and the same `configure({ transport })` function takes it: no connect, no reload at open, `live` is `open` at once.
+A window closes one task after the first park (`setTimeout`; the next page's boot is synchronous and its stream module
+is already loaded, so its `later` call has run by then), or at `pagehide`: what nobody took closes, what was taken
+gets what it held, in order, and events that arrive meanwhile queue behind them. No code in the shared runtime or in
+`swap-run.ts`: the module is loaded only by pages with a stream. The testing module mounts pages without a swap, so
+there parking is on only where a test sets `globalThis[Symbol.for('sinter.streams')]`; its transport function is now one
+for all renders (as a site's pages share theirs).
+
+**Measured** at 99d8b307 with the rule of §8zk applied:
+- Bytes, gzip -9 (a five-page test site; Caley): `rt-sse.js` 1,798 -> 2,107 B (+309) and 1,780 -> 2,087 B (+307). The
+  shared runtime and the swap script are byte for byte the same apart from content-hashed file names; pages without a
+  stream unchanged. A page with a stream pays +307 to +309 B on its first visit, plus 0 to 4 B in its own script (the
+  stream module's hashed name). RealWorld has no stream: `npm run size` unchanged.
+- Chromium, a built site with a local event server (test/vite/stream-handover-browser.test.ts): events every 2 ms
+  across a swap; in three runs 52, 57 and 49 events arrived between the park and the window's close (went through the
+  hold), and the next page's mapping got exactly what the browser received after the park, in order. One server
+  connection across A -> B -> Back; a swap to a page without the stream or with another URL closes it. With the old
+  rt-sse.ts the same test fails (the event sent from inside the commit never arrives).
+- Caley (calendar -> mail, a message's flags changed from inside the commit, so `email_updated` is sent while the old
+  page has left): base 3/3 lost (no connection open), this 3/3 received by the kept connection, and the mail page's
+  `email_updated -> unread refresh` asked once, right after it. Each swap kept one `EventSource` (base made three:
+  the mail page's own `replace` navigation is a second swap). 20 natural calendar -> tasks swaps per side, a task
+  created 0 to 600 ms after the click: this 20/20 fresh, one `EventSource` per run, `task_updated` received once in
+  each; base 17/20 fresh, its event received by no connection in 8 of 20 (gaps 53 to 372 ms on a loaded machine).
+
+**Not covered.** An event of a name only the next page maps, sent during the swap, is not received (the old page's
+`EventSource` did not listen to it; the next page's data loads after it, its `then` does not run). The replay is a task
+after the leave, not after `sn-page` as on `main`: an `app.on` added in an `sn-page` listener gets only later events.
+A `<sn-sync>` that renders later than the next page's boot (in a branch shown after data) connects anew. A
+connection parked by a branch that closes (not a swap) stays open for one task. The heartbeat counts a held event as
+received when it arrives, not at the replay. Not measured: throttled devices, HTTP/2, a transport other than
+`EventSource` in a browser.
