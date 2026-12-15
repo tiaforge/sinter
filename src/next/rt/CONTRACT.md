@@ -115,8 +115,10 @@ Import the functions, never `globalThis` timers or `fetch` directly. req.ts's `R
   through `pg.o` (as res-cache.ts does). An extension may replace `r.w` and `r.set` (res-pager.ts: the page's
   parameters, appended pages); res.ts calls them through `r`. `r.p(target)` is `page(name, target)` (res-pager.ts).
   Order in `o.x`: `call` first (it changes what `r.w()` gives), then a pager, then `cache` (the cache reads `r.w()` at
-  creation). An extension may also replace the load with `r.f(u, init)` (default req.ts's `send`; a replaced load is
-  never skipped signed out): res-call.ts does.
+  creation), then `after` (`then`), then `embed` last (it stores at creation: the others hear it). An extension may
+  also replace the load with `r.f(u, init)` (default req.ts's `send`; a replaced load is never skipped signed out):
+  res-call.ts does. `r.b(body)` (task C) stores a response body as a load that worked (select, keys, order, total;
+  `loadedAt` now, no error; then `r.ok`): the load's own path, and res-embed.ts's.
 - **Order and total** (task 1.11): `sort(o, d)` is the load's sort, exported for items.ts (an upsert or merge keeps
   `o.o`); `r.set` marks `$meta.<name>` when it changes `meta.total` (an optimistic remove counts down).
 - **Scope** (task 1.8): the URL and `o.w` are read in `C.s` as it is where the resource is made (the page scope in the
@@ -135,6 +137,22 @@ Import the functions, never `globalThis` timers or `fetch` directly. req.ts's `R
   load answered does not replace the entry it did not show). A page left before the rest module ran writes nothing.
   What a token come or gone clears (`T.changed`) is stored.ts's `clearStored()` (persisted state `sn:`, `sn:c:`, `sn:p:`),
   which req-token.ts calls and api.ts exports: side-effect free, so neither pulls in the other or res-cache.ts.
+- **res-embed.ts** (task C, phase 2 pulled forward): `embed(id, si?)`, the extension of a resource with embedded data
+  (`ResourceDef.data`: `data-sn-resource`, or `embed: true`'s placeholder a server fills): it reads `<head>`'s
+  `script[data-sn="<id>"]` as the resource is made, so the mount's paint pass renders the data, stores it with `r.b`
+  and sets `r.u` to `r.w()`, so the first load finds the URL unchanged and sends nothing. Not used: empty or blank (the
+  server did not fill it: the page requests it), invalid JSON (`console.warn`, main's dev warning 5), outside `<head>`
+  (not found), `when` false, and with `si` (req-token.ts: the URL's token is stored) for the signed-out answer of an
+  operation whose token is optional (`ResourceDef.so`). `fold(pg)` sets `$.$d(id)` (main's): a folded value the build
+  embeds (`<script type="application/json" data-sn>`, head or end of body), parsed per read; the mount calls it first
+  on a page whose code reads `$.$d(`.
+- **req-dedupe.ts** (task C): overlapping GETs of one URL and the same headers share one request (main's
+  `loadShared`): a wrap on `R.wrap` (after the token's, so the token header is in the key) that sends the first with its
+  own controller (`call.i.signal` replaced), gives each caller a `clone()` of the response, ends a caller's wait on its
+  own abort and aborts the request when no caller waits. Side-effect import, on a page whose resources' URL code is the
+  same but for the query (the generator's guess; main shares any two): two resources over one response (Caley's
+  `contacts` and `addressbooks`) send one request, and the inline script's early response (handover.ts: one taker)
+  serves both.
 - **res-call.ts** (task 1.8): `call(run)` is the extension of `<sn-resource call>`: the resource's URL function is the
   call's arguments' function (main's `call.args`), `run` main's compiled `call.run`, `($a, $c) => fn(...$a, $c)`. The
   identity of a load is `call:` + the arguments' JSON (no JSON: the same values keep it); a load calls `run(args,
@@ -210,7 +228,7 @@ imports `@tiaforge-ui/sinter/next/fail` on pages with resources (1.8, as api; 1.
 | `list.ts` | 1.3, 1.21 | `list`: paint rows (row code, or make in the paint pass), then two watchers (`bind`: the list's, and its rows' gatherer) and row records; sets `pg.mk`, `$.$m`. 1.3 did the reconcile and the generic rows (painted, wired after the paint); row code and wiring by marks are 1.21's |
 | `scope.ts` | 1.7 (state) | `state(el, sid, init, body)`: `data-sn-state`, the object made once per element (both passes bind to it), `body` run in the child scope with `$s<sid>`; `stateOf(el)` |
 | `persist.ts`, `res-optimistic.ts`, `res-write.ts`, `api-writes.ts` | 1.11 | done (see Optimistic changes, write-through, persisted state) |
-| `res.ts` | 1.5 | done (see Resources); `res-cache.ts` done; `res-pager.ts` (1.6) done (see Pagers); `res-call.ts` (1.8) done |
+| `res.ts` | 1.5 | done (see Resources); `res-cache.ts` done; `res-pager.ts` (1.6) done (see Pagers); `res-call.ts` (1.8) done; `res-embed.ts`, `req-dedupe.ts` (task C) done |
 | `url.ts` | 1.6 | done (see `$url`) |
 | `split.ts`, `fail.ts`, `url-write.ts`, `res-page.ts`, `res-cache-write.ts` | 1.12 | done (see The split) |
 | `api.ts`, `stored.ts` | 1.14 | done (see The app-facing API) |
@@ -275,6 +293,11 @@ imports `@tiaforge-ui/sinter/next/fail` on pages with resources (1.8, as api; 1.
   `r.set`). Every merged or upserted object goes through `clean` (`__proto__`, `constructor`, `prototype` dropped). The
   module-level `upsert(r, x)`, `merge(r, x, fields)`, `remove(r, x)` take a resource; `items(pg)` the `$f` store
   functions by name (`merge` / `remove` of an item find the first resource that holds it).
+- **nested.ts** (task C, main's src/nested.ts): nested items. `nested(pg)` replaces items.ts's store functions in `$f`
+  on a page whose code calls `upsert([…], owner, field, item)` (`upsert(c.replies, x)`) or names a source under a row
+  (`comments>replies`): the item is found by identity under the rows through those lists at any depth, else as a row
+  by key, else by key under the rows; the objects on its path are copied and the top row merged (items.ts `merge`, so
+  optimistic layers record it). `throughNested(ap, S)` is `through` plus main's rules 1, 3, 4 for `ap.nt`.
 - **res-optimistic.ts**: `record(pg, change)` runs the change with the store functions recording `Op`s, one layer per
   resource written, and returns `settle(ok)`. The resource's `set` is wrapped (`layered`): loads, `then`, write-through
   and app code write the base, the layers applied again over it (`show`, marks `$r.<name>`, and `$meta.<name>` when the
@@ -286,7 +309,8 @@ imports `@tiaforge-ui/sinter/next/fail` on pages with resources (1.8, as api; 1.
   settles before `ap`, then `then`; failure settles before `catch`. `ActDef.ap` is `through(ap, S)` (res-write.ts),
   called with the 2xx response when the page is still live.
 - **res-write.ts**: main's four rules (see its header) on the compiler's `ApplyDef`; `S` maps the page's keyed
-  resources to their schema names. Writes only the fields that change, through items.ts. Nested targets (`ap.nt`): phase 2.
+  resources to their schema names. Writes only the fields that change, through items.ts. Nested targets (`ap.nt`):
+  nested.ts's `throughNested`.
 - **persist.ts** (`data-sn-persist`, imported only by pages that persist): a state's init is wrapped in `kept(init, key)`
   (stored fields the init has replace its values; read in the paint pass, so the stored state is in the first frame);
   `save(key, sid, n)` stores the state after each flush that changed it: `n` is a node the generator adds to the path
@@ -460,8 +484,9 @@ api.ts's. `relative()` without its second argument reads env.ts's `now`. Nothing
   `GenOpts.actions`).
 - `then` (task 1.10): the extension `after(f, w?)` (exec.ts; not named `then`: a module exporting `then` is a thenable), or
   `afterOwn(f, w?)` when the code has no `$.$f` (lever 3), last in `x`.
-- **Not yet emitted** (`Cx.later`): keyset pagination (no rt module); `each`, embedded data / `file:`,
-  `refresh`, POST resources (phase 2). Resources a stream feeds load as any other; the stream is phase 3's.
+- Embedded data (task C): `embed(id)` (res-embed.ts) last in `x`, `embed(id, si)` for `ResourceDef.so`.
+- **Not yet emitted** (`Cx.later`): keyset pagination (no rt module); `each`, `file:` resources, `refresh`, POST
+  resources (phase 2). Resources a stream feeds load as any other; the stream is phase 3's.
 
 ## The build (task 1.13)
 
