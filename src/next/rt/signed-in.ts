@@ -2,11 +2,11 @@
 // with no token of the page's API stored, and its condition over `$url` true, the visitor goes to the API's `signIn`
 // (the return URL stored, api.ts `signInTarget`), in the current history entry, and the page does not mount. The
 // first-render code runs before the first paint, so nothing of the page shows (the document is hidden meanwhile).
-// After a 401 that took the token (req-token.ts `T.changed`), the same, as main's: an explicit `signOut()` does not
-// call it, so it leaves the page to its handler. A `$url` change that makes the condition hold is later (phase 2).
+// After a 401 that took the token (req-token.ts `T.changed`), the same, once the page has shown what that request
+// ended in (main's: after the flush): an explicit `signOut()` does not call it, so it leaves the page to its handler. A `$url` change that makes the condition hold is later (phase 2).
 // Convenience, not security: the server refuses the requests.
 import type { Page } from './core.js';
-import { env, href, replace, session } from './env.js';
+import { env, frame, href, replace, session } from './env.js';
 import { signInTarget, type LoginRedirectOptions } from './api.js';
 import { T, read } from './req-token.js';
 
@@ -18,14 +18,15 @@ import { T, read } from './req-token.js';
 export const guard = (pg: Page & { si?: true }, t: { s: 'l' | 's'; k: string }, i: string | LoginRedirectOptions, f?: ($: any) => unknown): boolean => {
   if (pg.si) return true;
   try {
-    if (read(t as never) || (f && !f(pg.$))) {
-      const c = T.changed;
-      T.changed = () => { c(); pg.x || guard(pg, t, i, f); };
-      return false;
+    if (!read(t as never) && (!f || f(pg.$))) {
+      // (a test's environment navigates nowhere: its document stays as it is)
+      if (!env.replace) document.documentElement.hidden = true;
+      replace(signInTarget(i, href(), session()));
+      return (pg.si = true);
     }
-  } catch { return false; }
-  // (a test's environment navigates nowhere: its document stays as it is)
-  if (!env.replace) document.documentElement.hidden = true;
-  replace(signInTarget(i, href(), session()));
-  return (pg.si = true);
+  } catch { /* a condition that throws: the page stays */ }
+  const c = T.changed;
+  // (after the page has shown what the request that took it ends in: an action's error, as main's after its flush)
+  T.changed = () => { c(); frame(() => pg.x || guard(pg, t, i, f)); };
+  return false;
 };
