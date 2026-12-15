@@ -2327,6 +2327,14 @@ test/vite/swap-release.test.ts allows it). Why `main`, which has the same listen
 was not traced in its code. An app's own `abort()` calls are the app's. Bytes: 17 B on a two-page fixture's navigation
 script and 30 B on Caley's for the listener.
 
+With the stream kept across the swaps (§8zo, 344ed50f; one run, the same twelve swaps): 3,460 / 9.04, 3,462 / 9.92 and
+3,464 / 9.94 after four, eight and twelve, and one `EventSource` for the whole session where the build without the
+hand-over opened 16 (one a swap and the load). The heap is then within 2% of `main`'s (9.77 MB) and grew 0.02 MB in
+the last round. About 210 nodes more than without the hand-over stay from the first round on and do not grow (+2 a
+round); what holds them was not traced. A difference from `main` that remains: a swap evaluates the next page's
+classic script again, so what a page's modules add at module level (listeners on `navigation`, `window` and
+`document`) is added once a visit; `main` evaluates a page's module once. Not changed here.
+
 ## 8zo. Streams kept across a swap (2026-12-15)
 
 **What.** `main` (f4832e54, `src/sse-handover.ts`) keeps a stream open across a swap when the next page declares the
