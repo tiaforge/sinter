@@ -3,7 +3,7 @@
 // (A real build's head scripts: test/vite/page-lang.test.ts.)
 import { expect, test } from 'vitest';
 import { configure } from '../../src/index.js';
-import { firstPaint, render } from '../../src/testing/index.js';
+import { render } from '../../src/testing/index.js';
 
 const page = (html: string) => `<!doctype html>${html}<head><script type="application/json" data-sn-resource="a">{"a":{"at":"2026-01-26T10:00:00Z","n":1234.5}}</script></head><body>
   <sn-resource name="a" src="/api/a" select="a"></sn-resource>
@@ -13,17 +13,6 @@ const page = (html: string) => `<!doctype html>${html}<head><script type="applic
 </body></html>`;
 const text = (id: string) => document.getElementById(id)!.textContent;
 const long = (l: string | undefined) => new Intl.DateTimeFormat(l, { dateStyle: 'long' }).format(new Date('2026-01-26T10:00:00Z'));
-
-test('<html lang="de">: the first paint and the live page write the date and number in German; $locale is "de"', async () => {
-  await firstPaint(page('<html lang="de">'));
-  expect(text('d')).toBe(long('de'));
-  expect(text('n')).toBe('1.234,5');
-  const { settle } = await render(page('<html lang="de">'), { firstPaint: true });
-  await settle();
-  expect(text('d')).toBe(long('de'));
-  expect(text('n')).toBe('1.234,5');
-  expect(text('l')).toBe('de');
-});
 
 test('no lang: the engine\'s default, as before (and the last page\'s language does not carry over)', async () => {
   await render(page('<html lang="de">'));

@@ -304,3 +304,30 @@ test('the compiler checks the value and adds the feature only where it is used',
   for (const v of ['', 'soon', '30']) expect(errors(v)).toEqual([expect.stringMatching(/^SN401 `refresh` takes the longest time between loads, a duration/)]);
   expect(errors('1d')).toEqual([]);
 });
+
+test('resources with the same src and `refresh` share one request, each with its own version', async () => {
+  let tag = '"v1"';
+  const state = { a: [{ id: 1 }], b: [{ id: 2 }] };
+  const requests = mockRequests({ 'GET /api/both': () => ({ status: 200, body: state, headers: { ETag: tag } }) });
+  const r = await render(`
+    <main data-sn-state="{ na: 0, nb: 0 }">
+      <sn-resource name="a" src="/api/both" select="a" key="id" refresh="10s" then="na = na + 1"></sn-resource>
+      <sn-resource name="b" src="/api/both" select="b" key="id" refresh="10s" then="nb = nb + 1"></sn-resource>
+      <p data-sn-text="a.length + b.length"></p><b data-sn-text="na + ',' + nb"></b>
+    </main>`, { requests });
+  await r.settle();
+  expect(text(r.root, 'p')).toBe('2');
+  const n = () => requests.calls.filter((c) => c.path === '/api/both').length;
+  expect(n()).toBe(1);
+  // a background reload of both: one request, unchanged for both
+  await r.advance(10_000);
+  await r.settle();
+  expect(n()).toBe(2);
+  expect(text(r.root, 'b')).toBe('2,2');
+  tag = '"v2"';
+  state.b = [{ id: 2 }, { id: 3 }];
+  await r.advance(10_000);
+  await r.settle();
+  expect(n()).toBe(3);
+  expect(text(r.root, 'p')).toBe('3');
+});

@@ -1,7 +1,7 @@
 // render() and component scripts: `scripts` gives each script's class, for a script in a file beside the
 // component and for a single-file component's `<script>` alike; without one, a clear error, and a page that
 // fails to mount does not stop the next render.
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { render } from '../../src/testing/index.js';
 import { Component } from '../../src/components.js';
 
@@ -58,7 +58,11 @@ test('a script in a file beside the component, without `scripts`: the same error
 
 test('a render after one whose page failed to mount', async () => {
   class TaskRing extends Component { constructor() { super(); throw new Error('broken constructor'); } }
-  await expect(render(PAGE, { components: { 'task-ring': SFC }, scripts: { 'task-ring': TaskRing } })).rejects.toThrow('broken constructor');
+  // (a script that throws: the error to the console, the rest of the page renders)
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  await render(PAGE, { components: { 'task-ring': SFC }, scripts: { 'task-ring': TaskRing } });
+  expect(error.mock.calls.flat().map(String).join(' ')).toContain('broken constructor');
+  error.mockRestore();
   // and after the clear error, which is before mounting
   await expect(render(PAGE, { components: { 'task-ring': SFC } })).rejects.toThrow(/has a script/);
   const { root } = await render('<p data-sn-state="{ n: 1 }"><b data-sn-text="n"></b></p>');

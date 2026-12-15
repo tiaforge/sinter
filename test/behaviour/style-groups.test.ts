@@ -81,7 +81,9 @@ describe('style groups', () => {
       const { root, flush } = await render(`<div data-sn-state="{ rows: [{ id: 1, s: { color: 'red' } }, { id: 2, s: {} }] }">
         <i id="add" data-sn-on-click="rows = [...rows, { id: 3, s: { 'font-size': '9px' } }, { id: 4, s: {} }]"></i>
         <i id="edit" data-sn-on-click="rows = [{ id: 1, s: { 'font-size': '8px' } }, ...rows.slice(1)]"></i>
-        <ul><template data-sn-for="r in rows" data-sn-key="r.id"><li data-sn-style="{ color: r.s.color, 'font-size': r.s['font-size'], 'margin-top': r.s['margin-top'] }"></li></template></ul></div>`);
+        <ul><template data-sn-for="r in rows" data-sn-key="r.id"><li data-sn-style="{ color: r.s.color, 'font-size': r.s['font-size'], 'margin-top': r.s['margin-top'] }"></li></template></ul></div>`,
+        // (the runtime's own writes counted: the first frame, which draws its rows afresh, removes as it likes)
+        { firstFrame: false });
       await flush();
       (root.querySelector('#add') as HTMLElement).click();
       await flush();

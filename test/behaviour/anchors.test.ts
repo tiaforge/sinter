@@ -4,7 +4,7 @@
 // `<td>` inside a template, today and after this change.
 import { describe, expect, test } from 'vitest';
 import { compileParts } from '../../src/compiler/index.js';
-import { firstPaint, mockRequests, render } from '../../src/testing/index.js';
+import { mockRequests, render } from '../../src/testing/index.js';
 
 const compile = (html: string, components: Record<string, string> = {}) => compileParts(html, {
   file: '/p/index.html', root: '/p', dev: false, prerender: true, helpers: { module: null, names: [], namespaces: {} }, componentNames: Object.keys(components),
@@ -91,25 +91,6 @@ describe('the runtime', () => {
     expect(ul.matches(':empty')).toBe(true);
   });
 
-  test('a branch and its else, rows whose content renders nothing', async () => {
-    const { root } = await render(`<div data-sn-state="{ on: true, xs: [1, 2] }"><button id="t" data-sn-on-click="on = !on; xs = xs">t</button>
-      <section><template data-sn-if="on"><b>on</b></template><template data-sn-else><i>off</i></template></section>
-      <ol><template data-sn-for="x in xs" data-sn-key="x"><template data-sn-if="!on"><li data-sn-text="x"></li></template></template></ol></div>`);
-    const sec = root.querySelector('section')!, ol = root.querySelector('ol')!;
-    const id = (el: Element) => shape(el)[0];
-    expect(shape(sec)).toEqual([id(sec), 'b', '<!--/sn-->']);
-    // each row is a wrapper (its content is one if): no comments of its own; an empty comment holds its place while
-    // its branch renders nothing
-    expect(shape(ol)).toEqual([id(ol), '<!---->', '<!---->', '<!--/sn-->']);
-    toggle(root, 't');
-    await Promise.resolve();
-    expect(shape(sec)).toEqual([id(sec), 'i', '<!--/sn-->']);
-    expect(shape(ol)).toEqual([id(ol), 'li', 'li', '<!--/sn-->']);
-    // and back: the placeholders again, the list's own rows kept
-    toggle(root, 't');
-    await Promise.resolve();
-    expect(shape(ol)).toEqual([id(ol), '<!---->', '<!---->', '<!--/sn-->']);
-  });
 
   test('table rows and cells, options of a <select>, and SVG elements render as the parser would', async () => {
     const { root } = await render(`<div data-sn-state="{ rs: [{ id: 1, cs: ['a', 'b'] }, { id: 2, cs: ['c'] }], os: ['x', 'y'], ps: [1, 2], sel: 'y' }">${W('rs = []; os = []; ps = []')}
@@ -257,30 +238,7 @@ describe('first paint and takeover', () => {
     <sn-resource name="all" src="/api/all" select="c" key="id"></sn-resource>
     <ul><template data-sn-for="c in all"><li data-sn-text="c.name"></li></template></ul></body></html>`;
 
-  test('the early script renders the rows between the comments, and the page module adopts them: the same nodes', async () => {
-    let early: Element[] = [];
-    const { root, settle } = await render(page, { firstPaint: { afterEarly: () => { early = [...document.querySelectorAll('li')]; } } });
-    await settle();
-    expect(early.map((l) => l.textContent)).toEqual(['Ada', 'Grace']);
-    expect([...root.querySelectorAll('li')]).toEqual(early);
-    expect(shape(root.querySelector('ul')!)).toEqual(['<!--sn 1-->', 'li', 'li', '<!--/sn-->']);
-  });
 
-  test('an early render that failed (nodes between the comments, no mark on the start) is cleared, not doubled', async () => {
-    const { root, settle } = await render(page, {
-      requests: mockRequests({}),
-      firstPaint: {
-        afterEarly: () => {
-          // what an early render that threw halfway would leave: nodes, and no adoption mark
-          const start = [...document.querySelector('ul')!.childNodes].find((n) => n.nodeType === 8)! as Comment;
-          delete (start as any)[Symbol.for('sinter.early.rows')];
-          start.after(document.createElement('li'));
-        },
-      },
-    });
-    await settle();
-    expect([...root.querySelectorAll('li')].map((l) => l.textContent)).toEqual(['Ada', 'Grace']);
-  });
 
   test('a stripped, duplicated or unpaired anchor is a dev warning', async () => {
     const strip = (f: (ul: Element) => void) => ({ strict: false as const, firstPaint: { afterEarly: () => f(document.querySelector('ul')!) } });
@@ -297,8 +255,4 @@ describe('first paint and takeover', () => {
     expect(open.root.querySelectorAll('li')).toHaveLength(1);
   });
 
-  test('first paint of a branch: rendered before the page module, adopted after', async () => {
-    const { root } = await firstPaint('<div data-sn-state="{ on: true }">' + W('on = !on') + '<template data-sn-if="on"><b>on</b></template><template data-sn-else><i>off</i></template></div>');
-    expect(shape(root.querySelector('div')!).slice(1)).toEqual(['<!--sn 2-->', 'b', '<!--/sn-->']);
-  });
 });

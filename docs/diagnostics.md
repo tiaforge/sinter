@@ -38,7 +38,7 @@ Error, for example:
 
 > this comment is one of the forms sinter marks lists and branches with (`<!--sn-->`, `<!--sn 4-->`, `<!--/sn-->`, `<!---->`): the page would take it for one
 
-Every `data-sn-if`, `data-sn-for` and component chosen by data is marked in the page by a pair of comments, `<!--sn 4-->` (`<!--sn-->` in a row) and `<!--/sn-->`, and an empty comment separates text; the runtime and the early script find them by their exact text. An author's comment with exactly one of those texts would be taken for one. Any other comment, `<!--snippet-->` or `<!-- sn notes -->` included, is the author's.
+Every `data-sn-if`, `data-sn-for` and component chosen by data is marked in the page by a pair of comments, `<!--sn 4-->` (`<!--sn-->` in a row) and `<!--/sn-->`, and an empty comment separates text; the runtime finds them by their exact text. An author's comment with exactly one of those texts would be taken for one. Any other comment, `<!--snippet-->` or `<!-- sn notes -->` included, is the author's.
 
 **Fix:** Add a word to the comment, or remove it.
 
@@ -388,7 +388,7 @@ Error, for example:
 
 > the page bundle of mail.html contains openpgp, which `sinter({ lazy })` loads lazily: mail.html → src/lib/autocrypt.ts → some-lib → openpgp
 
-A page's bundle (its own chunk and the chunks it imports, or its early file) contains a lazy package after all, so the page downloads it with itself: another package imports it (the app's imports of it are stubs, a package's are not), or the early module reaches it. Of a [component library](lazy.md#the-checks) in `lazy`, what counts is what an import by the library's name loads (its entry and its other entry points, `@acme/doc/parser`), not every module in its folder. Also: an app module that some module of the page loads with `import()` is imported statically by the page too, so the split does nothing for that page.
+A page's bundle (its own chunk and the chunks it imports) contains a lazy package after all, so the page downloads it with itself: another package imports it (the app's imports of it are stubs, a package's are not), or the early module reaches it. Of a [component library](lazy.md#the-checks) in `lazy`, what counts is what an import by the library's name loads (its entry and its other entry points, `@acme/doc/parser`), not every module in its folder. Also: an app module that some module of the page loads with `import()` is imported statically by the page too, so the split does nothing for that page.
 
 **Fix:** Add the other package to `lazy` as well, or load it with `import()`. For the app's own split, import the module only with `import()` where the page reaches it, or not lazily at all.
 
@@ -568,7 +568,7 @@ Error, for example:
 
 > `data-sn-signed-in` needs an API with a `token` (`sinter({ apis: { main: { token } } })`)
 
-`data-sn-signed-in` on a page's `<html>` (or its layout's tag) sends a visitor with no token stored to the API's `token.signIn` page, with the return URL, before anything paints. It needs one API with a `token` and a `signIn` (with several, the one the page's resources use, and only one), its value reads only `$url` (the early script decides it before the page module runs), and it cannot be on the sign-in page itself (a loop). It is a convenience, not security: the server still refuses the requests. `signOut()` removes the tokens of the APIs that have one: in an app without one it would do nothing, so it is refused too.
+`data-sn-signed-in` on a page's `<html>` (or its layout's tag) sends a visitor with no token stored to the API's `token.signIn` page, with the return URL, before anything paints. It needs one API with a `token` and a `signIn` (with several, the one the page's resources use, and only one), its value reads only `$url` (the page's script decides it before anything renders), and it cannot be on the sign-in page itself (a loop). It is a convenience, not security: the server still refuses the requests. `signOut()` removes the tokens of the APIs that have one: in an app without one it would do nothing, so it is refused too.
 
 **Fix:** Give the API a `token` with `signIn`; keep the condition to `$url` (`$url.feed == 'following'`); remove the attribute from the sign-in page. Without a token, sign out as the session works: a request to the server that ends it, then `clearStored()` in app code.
 
@@ -588,7 +588,7 @@ Error, for example:
 
 > `<task-ring>` is both `task-ring.html` and `task-ring/task-ring.html`: a component's HTML is in one place
 
-A component's HTML is `<name>.html` in the components folder (`src/components/`, a library's `components/` or `components/internal/`), or `<name>/<name>.html` in a folder of its own, beside the files that go with it: its script, its early renderer, and modules and tests of its own. Only those two places name a component, so an HTML file anywhere else in the folder would silently not be one: a component in both places, another HTML file in a component's folder, HTML in a folder that is not named after a component inside it (folders do not group components: the tag is the file's name), and HTML at any depth below that (`forms/text-input/text-input.html` and `task-ring/parts/ring-label.html` are no components, as component tags are one namespace). A folder with no HTML, of modules only, is fine; `node_modules` and dot-folders are not looked in.
+A component's HTML is `<name>.html` in the components folder (`src/components/`, a library's `components/` or `components/internal/`), or `<name>/<name>.html` in a folder of its own, beside the files that go with it: its script, and modules and tests of its own. Only those two places name a component, so an HTML file anywhere else in the folder would silently not be one: a component in both places, another HTML file in a component's folder, HTML in a folder that is not named after a component inside it (folders do not group components: the tag is the file's name), and HTML at any depth below that (`forms/text-input/text-input.html` and `task-ring/parts/ring-label.html` are no components, as component tags are one namespace). A folder with no HTML, of modules only, is fine; `node_modules` and dot-folders are not looked in.
 
 **Fix:** Keep one of the two places for the component. Move another HTML file out of the component's folder: a component of its own goes to `<name>.html` or `<name>/<name>.html` directly in the components folder, so `forms/text-input/text-input.html` becomes `text-input/text-input.html`.
 
@@ -598,7 +598,7 @@ Error, for example:
 
 > src/lib/labels.ts:3:10: `m` exported passes the messages on: a build reads which messages a module calls from its own `m.key()` calls; import `{ m }` from '@tiaforge-ui/sinter/messages' where they are called
 
-App code calls the built-in messages as `m.key()`, `m` imported from `@tiaforge-ui/sinter/messages` under that name: the build reads those calls to know which entries each page needs (written into its dictionary) and which texts its early script can have written in. A way to the messages it cannot read would leave a message without its text at run time, so it is an error. Two kinds. What the module's import and export statements decide: a namespace import (`import * as`) or a default import of the module; a named import of one of its exports that read entries by a key the build does not see (`t(key)`, `state()`; any other name, a type or `getLocale`, is fine); `m` exported (`export { m }`, `export default m`), or the module re-exported in a way that passes `m`, `t` or `state` on (`export *` too); `import()`, `require()` or TypeScript's `import x = require(…)` of it; and the module imported under another spelling (a path to its file, an alias). And, as before, `m[key]` and `m` itself passed on or stored (`const all = m`, `helper(m)`).
+App code calls the built-in messages as `m.key()`, `m` imported from `@tiaforge-ui/sinter/messages` under that name: the build reads those calls to know which entries each page needs (written into its dictionary). A way to the messages it cannot read would leave a message without its text at run time, so it is an error. Two kinds. What the module's import and export statements decide: a namespace import (`import * as`) or a default import of the module; a named import of one of its exports that read entries by a key the build does not see (`t(key)`, `state()`; any other name, a type or `getLocale`, is fine); `m` exported (`export { m }`, `export default m`), or the module re-exported in a way that passes `m`, `t` or `state` on (`export *` too); `import()`, `require()` or TypeScript's `import x = require(…)` of it; and the module imported under another spelling (a path to its file, an alias). And, as before, `m[key]` and `m` itself passed on or stored (`const all = m`, `helper(m)`).
 
 **Fix:** Import `m` from `@tiaforge-ui/sinter/messages` in each module that calls a message, and call each by its name: `m.mail_send()`, a nested id as `m.inbox.title()`. For a message chosen at run time, choose between calls: `kind === 'mail' ? m.nav_mail() : m.nav_calendar()`, or a map of functions, `{ mail: () => m.nav_mail(), calendar: () => m.nav_calendar() }[kind]()`. `getLocale()`, `install()` and the types may be imported too.
 
@@ -832,16 +832,6 @@ The inlang project has messages without a text in one of its languages, so pages
 
 **Fix:** Add the translations to the language's message file.
 
-## SN523 first-paint-budget
-
-Warning, for example:
-
-> early script of index.html: assets/index-head.js 12.4 kB gzip, over the first-paint budget of 10.0 kB
-
-The script that renders before the first paint is larger than the budget (`sinter({ firstPaint: { budget } })`, 10 kB gzip by default). It blocks the first frame, so its size is paid on every visit. The message names the largest modules. Reported by the build.
-
-**Fix:** Keep heavy imports out of `src/sinter.early.ts` and of the helpers that early bindings call, or raise the budget.
-
 ## SN524 redirects-limit
 
 Warning, for example:
@@ -1031,16 +1021,6 @@ Warning, for example:
 Without `key` a resource is one object, here one holding a list. A change aimed at one item changes the whole value: `upsert` replaces the list with the item, `merge` merges fields into the list and `remove` sets it to `null`. Reported where `upsert`, `merge` or `remove` (in a handler, or an `<sn-event op>` in a `<sn-sync>`) targets a resource without `key` whose `type` is a list (`Comment[]`, `Array<Comment>`) or whose OpenAPI response is a list (that declaration is also `SN517`). Dev builds also warn at runtime when an `upsert` or `merge` reaches a resource without `key` that holds a list, typed or not.
 
 **Fix:** Add `key` with the field that identifies an item, such as `key="id"`: the resource becomes a list of items, and each change applies to one. To replace the whole list on purpose, reload it with `refresh(name)` or `op="refresh"`.
-
-## SN543 filled-at-mount
-
-Warning, for example:
-
-> `<doc-view>` is filled by its script at mount, after the first paint, where the early script renders what is around it: its content moves what follows it
-
-A component whose root has no content of its own is shown by its script, which runs in the page module, after the first paint. Where the early script renders the page around the use (its props are known before the page module: constants, the URL, [embedded data](first-paint.md#embedded-data)), the page is painted with the root empty, and the script's content then pushes down what follows it (layout shift, CLS). Reported for a use whose props the early script knows, in a page root or in a branch or row it renders, of a component with a script and no early renderer, by the build (`sinter check` does not compile the early script). Not for a component whose root is `hidden`: it shows nothing, whatever its script does. Nor for one whose script writes no content: no DOM-writing call (`innerHTML`, `textContent`, `append`, `replaceChildren`, `createElement`, `cloneNode`, …) and its root passed to no function, such as a resize handle that only listens.
-
-**Fix:** Give the component an early renderer, `<name>.early.ts` beside its script, whose default export fills the root from the props (`export default (root, props) => { … }`): the early script runs it on the pages that use it this way, and the instance sees `this.early` and keeps what it rendered ([docs/components.md](components.md#early-renderers)). Or reserve the root's space with CSS. A component whose content may appear late can stay: this is a warning.
 
 ## SN544 click-without-keyboard
 

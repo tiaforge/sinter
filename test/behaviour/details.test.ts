@@ -1,7 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { configure, SinterError } from '../../src/index.js';
-import { createRequestLayer, TIMEOUT } from '../../src/runtime/request.js';
-import { defaultEnv, type Env } from '../../src/runtime/env.js';
+import { configure } from '../../src/index.js';
 import { render, mockRequests } from '../../src/testing/index.js';
 
 afterEach(() => { configure({ request: [], onError: null }); vi.restoreAllMocks(); });
@@ -91,7 +89,7 @@ test('dev builds warn when state changes outside sinter', async () => {
   await flush();
   expect(warn.mock.calls.some((c) => String(c[0]).includes('changed outside sinter: write it from a handler'))).toBe(false);
   (state(root.querySelector('p')!).get() as { n: number }).n = 9;
-  app.mark('$r.none');
+  app.mark('$url');
   await flush();
   expect(warn.mock.calls.some((c) => String(c[0]).includes('state `n` changed outside sinter: write it from a handler'))).toBe(true);
 });
@@ -104,53 +102,4 @@ test('dev builds warn about duplicate keys and missing key fields', async () => 
   const msgs = warn.mock.calls.map((c) => String(c[0]));
   expect(msgs.some((m) => m.includes('duplicate key `1`'))).toBe(true);
   expect(msgs.some((m) => m.includes('missing key field `id`'))).toBe(true);
-});
-
-function fakeEnv(fetch: Env['fetch']) {
-  const timers: Array<{ fn: () => void; ms: number }> = [];
-  const env: Env = {
-    ...defaultEnv, fetch, href: () => 'http://localhost/',
-    setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; },
-    clearTimeout: () => {},
-  };
-  return { env, timers };
-}
-
-test('request layer: nothing is sent again without a retry policy', async () => {
-  let n = 0;
-  const { env } = fakeEnv(async () => { if (n++ === 0) throw new TypeError('net'); return new Response('{"ok":1}', { headers: { 'Content-Type': 'application/json' } }); });
-  const layer = createRequestLayer(env, []);
-  const e1: SinterError = await layer.send('/x').catch((e: SinterError) => e) as SinterError;
-  expect([e1.status, n]).toEqual([0, 1]);
-  for (const method of ['PUT', 'DELETE']) {
-    n = 0;
-    const once = createRequestLayer(fakeEnv(async () => { n++; throw new TypeError('net'); }).env, []);
-    await once.send('/x', { method }).catch(() => {});
-    expect(n).toBe(1);
-  }
-
-  n = 0;
-  const post = createRequestLayer(fakeEnv(async () => { n++; throw new TypeError('net'); }).env, []);
-  const err: SinterError = await post.send('/x', { method: 'POST', body: {} }).catch((e: SinterError) => e) as SinterError;
-  expect(err).toBeInstanceOf(SinterError);
-  expect([err.status, n]).toEqual([0, 1]);
-});
-
-test('request layer: 30 s timeout, parsed bodies and error shapes', async () => {
-  const { env, timers } = fakeEnv((req) => new Promise((_, reject) => req.signal.addEventListener('abort', () => reject(req.signal.reason))));
-  const layer = createRequestLayer(env, []);
-  const p = layer.send('/slow', { method: 'POST' }).catch((e: SinterError) => e) as Promise<SinterError>;
-  await Promise.resolve();
-  await Promise.resolve();
-  expect(timers[0]!.ms).toBe(TIMEOUT);
-  timers[0]!.fn();
-  expect((await p).message).toBe('request timed out');
-
-  const bad = createRequestLayer(fakeEnv(async () => new Response('{nope', { status: 200, headers: { 'Content-Type': 'application/json' } })).env, []);
-  const e2: SinterError = await bad.send('/x').catch((e: SinterError) => e) as SinterError;
-  expect([e2.status, e2.message]).toEqual([200, 'invalid JSON']);
-  const empty = createRequestLayer(fakeEnv(async () => new Response(null, { status: 204 })).env, []);
-  expect(await empty.send('/x')).toBeNull();
-  const text = createRequestLayer(fakeEnv(async () => new Response('hi', { headers: { 'Content-Type': 'text/plain' } })).env, []);
-  expect(await text.send('/x')).toBe('hi');
 });

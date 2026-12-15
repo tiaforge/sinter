@@ -36,3 +36,6 @@ npx vite build --outDir dist-a                  # one build per variant
 npx vite build -c vite.ivi.config.js            # dist-ivi
 CHROME=/path/to/chrome node self.mjs dist-a dist-b dist-ivi [--loads 6] [--reps 10]
 ```
+
+Since gate 2 (2026-12) every build is the lean back end's (src/lean): to compare with the interpreter, build `dist-a`
+with a checkout from before it.

@@ -28,18 +28,6 @@ describe('the event types the mount listens for', () => {
     expect(compact('<html><body data-sn-state="{ n: 1 }"><dialog id="d"><p data-sn-text="n"></p></dialog></body></html>').ev).toEqual(['toggle']);
   });
 
-  test('the mount listens for exactly those', async () => {
-    const types: string[] = [];
-    const add = EventTarget.prototype.addEventListener;
-    EventTarget.prototype.addEventListener = function (this: EventTarget, type: string, ...rest: any[]) { types.push(type); return (add as any).call(this, type, ...rest); };
-    try {
-      const { root, flush } = await render('<div data-sn-state="{ n: 0 }"><button data-sn-on-click="n++">a</button><p data-sn-on-dblclick="n = 10" data-sn-text="n"></p></div>');
-      expect(types.filter((t) => ['click', 'dblclick', 'toggle', 'input', 'change'].includes(t))).toEqual(['click', 'dblclick']);
-      root.querySelector('button')!.click();
-      await flush();
-      expect(root.querySelector('p')!.textContent).toBe('1');
-    } finally { EventTarget.prototype.addEventListener = add; }
-  });
 });
 
 describe('a template\'s kind', () => {

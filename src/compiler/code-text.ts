@@ -47,9 +47,6 @@ export function namesIn(code: string, names: Iterable<string>): (name: string) =
   return (name) => (asked.has(name) ? found.has(name) : new RegExp(pattern(name)).test(code));
 }
 
-/** each member of the helper modules' namespaces as the compiled code names it, `ns$member` */
-export const memberNames = (namespaces: Record<string, { members: string[] }>) => Object.entries(namespaces).flatMap(([ns, { members }]) => members.map((m) => `${ns}$${m}`));
-
 /**
  * A row template's element lookup as straight-line code: each path prefix is walked once
  * (`firstChild` / `nextSibling`), and an element whose tag does not match comes out null.

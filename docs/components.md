@@ -28,8 +28,8 @@ every page:
 ```
 
 The compiler expands each use at build time. After expansion, the component's markup is page markup:
-it renders in the first frame like the rest of the page (build-time constants, the early script,
-embedded data), and the page module adopts it. Nothing hydrates it, and a component costs nothing at
+it renders in the first frame like the rest of the page (build-time constants, the page's script,
+embedded data). Nothing hydrates it, and a component costs nothing at
 runtime.
 
 ## The file
@@ -49,7 +49,7 @@ runtime.
 
 A component is `src/components/<name>.html`. A small one is that one file: its template, a `<style>` and a
 [`<script>`](#a-script). As it grows, its parts can move out, beside it under the same name: its
-[styles](#styles) to `<name>.css`, its script to `<name>.ts`, and an [early renderer](#early-renderers). Then
+[styles](#styles) to `<name>.css` and its script to `<name>.ts`. Then
 give it a folder of its own, named after it, and move its files in unchanged:
 
 ```
@@ -59,7 +59,6 @@ src/components/                 src/components/
   task-ring.ts                      task-ring.html
                                     task-ring.css
                                     task-ring.ts
-                                    task-ring.early.ts
                                     ring-math.ts        ← a module of its own: import './ring-math.js'
                                     ring-math.test.ts
 ```
@@ -67,8 +66,8 @@ src/components/                 src/components/
 - **The tag is still the file's name.** `task-ring/task-ring.html` is `<task-ring>`, used as before.
   Nothing in the files changes when they move: the script's `import … from './task-ring.html'` is
   beside it in either place.
-- **Only the files named after the component are its parts** (`<name>.html`, `<name>.css`, `<name>.ts`,
-  `<name>.early.ts`). Any other module in the folder is an ordinary module: the script imports it, and it is
+- **Only the files named after the component are its parts** (`<name>.html`, `<name>.css`,
+  `<name>.ts`). Any other module in the folder is an ordinary module: the script imports it, and it is
   bundled with the pages that use the component, like any import. That makes it the place for the logic
   you want to unit-test without a page: functions that turn props into what the script draws, kept apart
   from the class that hands their result to a canvas or a library.
@@ -141,8 +140,7 @@ most one element**:
   (`SN334`): each points at an element that may not exist.
 - More than one element, or text, at the root is `SN312`. One exception: a `<slot>` at the root
   given a text fill (`<template slot="link" data-sn-text="…">`, a link rendered as plain text). The
-  root is then one text node and no element: any attribute on the tag other than `data-sn-with` and
-  `data-sn-early` is `SN334`, since it has nowhere to land. A component's own `<template data-sn-text>`
+  root is then one text node and no element: any attribute on the tag other than `data-sn-with` is `SN334`, since it has nowhere to land. A component's own `<template data-sn-text>`
   at its root stays `SN312`.
 
 ## Props
@@ -329,8 +327,7 @@ declares the slot; a component inside it places it without declaring it:
   functions, `$el`, `$event`, `emit()` of the caller's component). A placement is a choice between its
   default and the fill passed down; only `$slot` and the fill's choice travel down the components.
   A component used inside itself compiles once for all its depths. A placement directly in the root's
-  markup is filled at build time, as a plain slot is. `data-sn-early="off"` on the root's tag covers
-  its fills.
+  markup is filled at build time, as a plain slot is.
 - Children and forwarding work as for any fill: an unnamed `<slot>` in the fill is the placement's
   default element's children, and a wrapper forwards a root's slot to its own caller:
 
@@ -352,21 +349,6 @@ An action on the tag can be triggered by the component's event: `data-sn-trigger
 `data-sn-put`, and `$event.detail` in its guard (`data-sn-when`), body, optimistic change, `confirm`,
 `then` and `catch` ([actions](actions.md#optimistic-updates)). The page needs no state or hidden `run()` target to carry
 the detail across.
-
-## Leaving a component out of the early script
-
-Every component renders in the first frame by default: the early script renders its bindings as the
-page is parsed. A use that can accept the layout changing when it renders (a widget below the fold, a
-sidebar box) can opt out on its tag, so the early script stays small:
-
-```html
-<tag-cloud data-sn-early="off" data-sn-with="{ tags }"></tag-cloud>
-```
-
-That use's bindings are left out of the early script, at any depth (components inside it too, not the
-slot content the tag passes in), and render when the page module runs. Other uses of the component
-still render early. Build-time constants are still written into the HTML; they cost no script.
-`<sn-component>` takes it too.
 
 ## Styles
 
@@ -453,59 +435,11 @@ per instance, on the instance's root, with `connected()`, `propsChanged()` and `
 [components with a script](islands.md), and [single-file components](islands.md#single-file-components) for the
 `<script>` block.
 
-## Early renderers
-
-A script runs in the page module, after the first paint. A component whose script builds what it shows (its root
-is empty in the markup: a document renderer, a highlighted code block) is painted empty first and filled at mount,
-which moves everything after it. Where the use's props are known before the page module loads (constants, the
-URL, [embedded data](first-paint.md#embedded-data)), the component can render in the first paint instead, with an
-early renderer: a module beside the script, `<name>.early.ts` (or `.js`, `.mts`, `.mjs`), whose default export
-fills the root from the props:
-
-```ts
-// src/components/doc-fast.early.ts: no import of './doc-fast.html' or of the runtime, to keep the early file small
-import { build } from '../doc-build.js';
-import type { Doc } from '../sinter.types.js';
-
-export default function (root: Element, props: { doc?: Doc | null }) {
-  if (props.doc) root.replaceChildren(build(props.doc));
-}
-```
-
-```ts
-// src/components/doc-fast.ts: the first connect keeps what the early renderer built
-export class DocFast extends DocFastComponent {
-  connected() { if (!this.early) this.render(); }
-  propsChanged() { this.render(); }
-  // …
-}
-```
-
-- **Only where it is used.** The early script runs it for a use whose props the early script knows, as it would
-  any binding (in the page, or in a branch or row it renders), once the parser has closed the root, with the props
-  the page module will pass. In a branch or a row the root is not in the document yet: the early script fills each
-  row before it inserts them all, so the renderer cannot measure the root or look up from it. The module is bundled into the early files of those pages alone; other pages, and
-  pages whose use of it waits for data, do not carry it.
-- **Adoption.** `this.early` is `true` when the early renderer filled this instance's root: the script then keeps
-  what is there instead of building it again (the page module's props come from the same data). It is `false`
-  when the early script did not run it: the data was not in the page (a placeholder the server left empty, a
-  visitor with a token, whose data the browser requests), a [swap](navigation.md#swaps), which runs no head
-  script, or a renderer that returned `false` or threw (reported). It is `false` too when the script loads with a
-  [lazy package](lazy.md#component-scripts) and a prop changed while it was on its way: the instance starts with the
-  props of the moment it arrives, and the root holds what was built from earlier ones.
-- **Small and self-contained.** It is in the page's early file, which blocks the parse: import only what it needs
-  to render (the same builder as the script, not the script, its `.html` base class or the runtime). Modules it
-  shares with the script are [own copies](first-paint.md#own-copies). A copy of `attrAllowed` there has not seen
-  the app's `configure({ urlSchemes })`: a renderer that left an attribute out for that reason returns `false`,
-  and the script renders at mount.
-- **What it writes** is held to the rules of a script that builds elements ([islands.md](islands.md)):
-  `createElement`, text nodes, `attrAllowed` for URL attributes. It runs once, keeps no listeners and writes only
-  the root's children.
-
-A component with a script whose root is empty, no early renderer, and a use whose props the early script knows
-is `SN543` (not one whose root is `hidden`, which shows nothing, nor one whose script writes no content: no
-DOM-writing call and its root passed to no function, such as a handle that only listens). `<md-doc>` of [sinter-markdown](../packages/sinter-markdown/docs/markdown.md) renders an embedded
-document this way.
+A script runs as its root renders, in the page's script, so what it builds from props the page has (constants,
+the URL, [embedded data](first-paint.md#embedded-data)) is in the first frame: a document renderer or a highlighted
+code block needs nothing else. A script that loads with a
+[lazy package](lazy.md#component-scripts) starts once the package has arrived. `<md-doc>` of
+[sinter-markdown](../packages/sinter-markdown/docs/markdown.md) renders an embedded document this way.
 
 ## Choosing how it renders, per use: `$build` and `$slots`
 
@@ -589,8 +523,8 @@ tree, a nested menu.
   B, B uses A).
 - The compiler compiles the component once, as a shared definition: a `<template>` in the `<head>`, so
   the parser has it before the body (at the end of the body when nothing renders it before the first
-  paint). Each inner use is an instance of it, created per item as `data-sn-for` creates rows. The
-  early script clones it too: a tree in embedded data is in the first frame at any depth.
+  paint). Each inner use is an instance of it, created per item as `data-sn-for` creates rows, as the
+  page is parsed: a tree in embedded data is in the first frame at any depth.
 - Over constants (a literal, a `file:` resource, state nothing writes), the tree is expanded at build
   time instead, one copy of the markup per node, and the shared definition leaves the page when no
   instance is left to render from it ([static pages](static-pages.md#what-is-static)). Its fills are

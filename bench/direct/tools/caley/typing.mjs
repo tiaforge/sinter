@@ -1,0 +1,21 @@
+// typing into mail's search (a text field bound to $url.q): history entries and URL after each step, and requests
+import { createRequire } from 'node:module';
+const { chromium } = createRequire(import.meta.url)('playwright');
+const [base] = process.argv.slice(2);
+const b = await chromium.launch({ args: ['--no-sandbox'] });
+const ctx = await b.newContext(), a = await ctx.newPage();
+await a.goto(base + '/en/'); await a.getByRole('button', { name: 'Enter the demo' }).click(); await a.waitForURL(/calendar/); await a.close();
+const pg = await ctx.newPage(), errs = [], reqs = [];
+pg.on('pageerror', (e) => errs.push(e.message));
+await pg.goto(base + '/en/mail/'); await pg.waitForTimeout(2500);
+pg.on('request', (r) => { const u = new URL(r.url()); if (u.pathname.startsWith('/api/') && u.search.includes('q=')) reqs.push(u.pathname + u.search); });
+const st = async (what) => console.log(what.padEnd(22), JSON.stringify(await pg.evaluate(() => ({ len: history.length, q: new URL(location.href).searchParams.get('q') }))));
+const box = pg.getByRole('searchbox', { name: 'Search this folder…' }); console.log('field:', await box.evaluate((e) => e.outerHTML.slice(0, 160)));
+await st('start');
+await box.click(); await box.pressSequentially('inv', { delay: 60 }); await st('typed inv');
+await pg.waitForTimeout(600); await st('after pause');
+await box.pressSequentially('oice', { delay: 60 }); await pg.waitForTimeout(600); await st('typed oice + pause');
+await box.press('Enter'); await pg.waitForTimeout(300); await st('enter');
+await pg.goBack(); await pg.waitForTimeout(800); await st('back');
+console.log('requests with q:', reqs.length, 'errors:', errs.slice(0, 2));
+await b.close();

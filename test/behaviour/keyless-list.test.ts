@@ -3,10 +3,10 @@
 // `content:` list) is `[]` when it has no data: while it loads, while `when` is falsy, after `remove()`. A list of
 // strings (RealWorld's tags) cannot have a key, so markup over it needs no `?.length` or `?? []`. A resource whose type
 // the build does not know stays `null`.
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { compileParts } from '../../src/compiler/index.js';
 import { isArrayType } from '../../src/compiler/components.js';
-import { firstPaint, mockRequests, render } from '../../src/testing/index.js';
+import { mockRequests, render } from '../../src/testing/index.js';
 
 const OPTS = { file: '/p/index.html', root: '/p', dev: false, helpers: { module: null, names: [], namespaces: {} }, readFile: () => { throw new Error('missing'); } };
 const SPEC = { file: '/p/openapi.json', doc: {
@@ -68,30 +68,4 @@ describe('the empty value', () => {
     expect(root.querySelectorAll('li').length).toBe(0);
   });
 
-  describe('before the page module', () => {
-    afterEach(() => { sessionStorage.clear(); vi.unstubAllGlobals(); });
-    const PAGE = (type: string) => `<!doctype html><html><head></head><body>
-      <sn-resource name="tags" src="/api/tags" type="${type}"></sn-resource>
-      <template data-sn-if="$meta.tags.loading && !tags.length"><p id="loading">Loading…</p></template>
-      <ul><template data-sn-for="t in tags" data-sn-key="t"><li data-sn-text="t"></li></template></ul></body></html>`;
-
-    test('the early script reads a loading list as `[]`: its loading branch is in the first paint', async () => {
-      vi.stubGlobal('fetch', () => new Promise(() => {}));
-      await firstPaint(PAGE('string[]'));
-      expect(document.getElementById('loading')).not.toBeNull();
-      // one object: `null.length` is left to the page module
-      await firstPaint(PAGE('any'));
-      expect(document.getElementById('loading')).toBeNull();
-    });
-
-    test('embedded data that is `null`: `[]` early and in the page module', async () => {
-      const page = (type: string) => PAGE(type).replace('<head></head>', '<head><script type="application/json" data-sn-resource="tags">null</script></head>')
-        .replace('<ul>', '<p id="n" data-sn-text="tags.length"></p><ul>');
-      let early: string | null | undefined;
-      const { root, settle } = await render(page('string[]'), { firstPaint: { afterEarly: () => { early = document.getElementById('n')?.textContent; } } });
-      await settle();
-      expect(early).toBe('0');
-      expect(root.querySelector('#n')!.textContent).toBe('0');
-    });
-  });
 });

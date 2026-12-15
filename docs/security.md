@@ -52,7 +52,7 @@ user content contains (client-side template injection). sinter cannot have this 
 exist only at build time, and the runtime never reads a `data-sn-*` attribute. Markup with
 directives that gets injected into a page is inert HTML.
 
-The runtime reads only the `data-sn` ids the build assigned, and checks them at mount:
+The runtime reads only the `data-sn` ids the build assigned, and checks them as it renders:
 
 - Each id must appear exactly once, on an element with the tag the build recorded. A missing,
   duplicate or mismatched id is not bound, and dev builds report it.
@@ -90,7 +90,7 @@ and the page number is parsed as a whole number, but the server decides what a r
 Names that could reach prototypes (`__proto__`, `constructor`, `prototype`) are dropped from `$url`.
 
 Persisted keys are namespaced `sn:`. They are cleared by `loginRedirect`; call `clearStored()`
-on sign-in and sign-out. The page-load cache and next-page data entries (in `sessionStorage`) are cleared on any
+on sign-in and sign-out. The page-load cache entries (in `sessionStorage`) are cleared on any
 401 and by `clearStored()` too.
 
 ## Outside sinter's control
@@ -110,19 +110,22 @@ on sign-in and sign-out. The page-load cache and next-page data entries (in `ses
   boundary.
 - With swaps on (`sinter({ swap: true })`), the next page's HTML is fetched and swapped in: it is
   trusted as a load of it would be (your server's own HTML), but it runs under the first page's response
-  headers, so all pages that swap need one policy. Only the names the page modules list are kept, so a
+  headers, so all pages that swap need one policy. Only the names the page scripts list are kept, so a
   `data-sn-permanent` injected into either page keeps nothing ([navigation.md](navigation.md#swaps)).
 
 ## CSP and Trusted Types
 
 Expressions are compiled at build time, so a policy needs no `unsafe-eval`. The core writes no
-HTML, so `require-trusted-types-for 'script'` works without a policy of your own. The e2e
+HTML, so `require-trusted-types-for 'script'` works without a policy of your own. A lazy script (a chunk the
+page's script loads later, [lazy.md](lazy.md)) gets its URL through a Trusted Types policy named `sinter`, which
+accepts only a script beside the page's own script: under a `trusted-types` directive, list it
+(`trusted-types sinter`). The e2e
 navigation pages run under `script-src 'self'` and fail on any violation report. No test enforces
 Trusted Types yet.
 
 What the build adds to the page and how it fits a strict policy:
 
-- **Scripts and fonts are files.** Page scripts, the early scripts and bundled Google Fonts CSS are
+- **Scripts and fonts are files.** The runtime, page scripts and bundled Google Fonts CSS are
   separate files, so `script-src 'self'` and `style-src 'self'` are enough.
 - **Speculation Rules** are an inline `<script type="speculationrules">`. A CSP in a `<meta>` gets
   their hash added by the build; a CSP sent as a response header needs
@@ -150,5 +153,5 @@ What the build adds to the page and how it fits a strict policy:
 
 ## Related
 
-- [first-paint.md](first-paint.md): embedded data and early requests.
+- [first-paint.md](first-paint.md): embedded data and when requests start.
 - docs/attributes.md: every binding, with its rules.

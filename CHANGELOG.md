@@ -15,8 +15,68 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ## Unreleased
 
+### Breaking
+
+- One back end: every page is compiled to direct DOM code against a small runtime, and the interpreter (the page
+  module that handed its IR to `mount()`), the early script and the site core's parts are gone. A page's script is a
+  classic script, by default first in the head before the stylesheets, rendering each element as the parser passes
+  it; `sinter({ head: 'async' })` loads it without holding the parser. Builds of several pages load one shared runtime
+  (`sn-rt-c-<hash>.js`) beside the page's own script; a build of one page puts both in one script. Nothing to change in
+  markup; an app that read the built files (`<script type="module">`, `*-head.js`, `modulepreload` links) reads the
+  new ones ([first paint](docs/first-paint.md#the-pages-script)).
+- `sinter({ firstPaint })` (with `firstPaint.budget`) and `sinter({ earlyBudget })` are gone and fail the build:
+  there is no separate early script to turn off or budget. Remove them; `head: 'async'` is the option that keeps the
+  page's script from holding the parser ([configuration](docs/configuration.md)). The budget's warning `SN523` is
+  gone with it.
+- `src/sinter.early.ts` runs first in each page's script, before the config module, not in a head script of its
+  own before the page module: it shares its modules with the page (no [own copies](docs/first-paint.md#your-own-early-code)),
+  so state it sets is the page's. Code that set something again in the page module for that reason can drop it.
+- A component's early renderer (`<name>.early.ts`) and `this.early` are gone, and so is warning `SN543`: a component's
+  script now runs as its root renders, in the page's script, so what it builds from constants, the URL or embedded
+  data is in the first frame without one. Delete the `.early.ts` files and the `this.early` checks
+  (`connected() { this.render(); }`) ([components](docs/components.md)). `data-sn-early="off"` on a
+  component's tag is still accepted and does nothing.
+- Next-page data is gone: sinter no longer requests a page's data while the pointer rests on a link to it. Speculation
+  Rules (`prefetch.html`, on by default) fetch or prerender the next page instead, data and all where the server embeds
+  it. `prefetch: { data: false }` has no effect; remove it. The testing `render()` option `pages`, which made links
+  prefetch, is gone ([navigation](docs/navigation.md)).
+- Back and Forward no longer restore a resource without `cache` from `sessionStorage` when the browser's
+  back/forward cache did not keep the page: such a resource loads again. Give the resource `cache` to have it shown
+  at once and revalidated, as before ([resources](docs/resources.md#caching-across-page-loads)).
+- With [swaps](docs/navigation.md#swaps) on, a stream both pages declare is still kept open across the swap, and the
+  events that arrive during it still reach the next page once, in order, but they are replayed a task after the old
+  page leaves, not after `sn-page`: an `app.on` listener added in an `sn-page` listener gets only the events after it.
+  Add it when the component connects. An event of a name only the next page maps, sent during the swap, is not
+  received: the data it feeds loads after it, but its `then` does not run ([sync](docs/sync.md#connection-rules)).
+- `instance(root)` returns the page's one instance (`Instance`), whatever root it is given, and no longer throws
+  `sinter: not mounted`. Its `optimistic(change, run)` and a resource's `subscribe(fn)` are gone: for a change the
+  server hasn't confirmed, emit an event from the element and save it with an action on its tag, whose
+  `data-sn-optimistic` rolls back on failure; pass the data the element shows as props (`data-sn-with`), which sinter
+  sets again when it changes, instead of subscribing. `request()`, `resource(name)` with its reads and writes, and
+  `on(event, fn)` stay ([islands](docs/islands.md#instance-api)).
+- `@tiaforge-ui/sinter/testing`: `firstPaint(html, options)` is gone; `render(html, { firstPaint: true })` renders
+  the page as a build does, with its preloads and placeholders, and `render()` already renders as the page is parsed.
+  The `firstPaint: { early, afterEarly }` form and the `earlyRenderers` option are gone with the early script
+  ([testing](docs/testing.md#first-paint)).
+- The package no longer exports the interpreter's entry points: `@tiaforge-ui/sinter/runtime` and its feature modules
+  `runtime/sse`, `optimistic`, `paginate`, `token`, `signed-in`, `for`, `persist`, `write-through`, `cache`, `refresh`,
+  `versions`, `prefetch`, `select`, `location`, `typing`, `call`, `debounce`, `confirm`, `models`, `early`, `nested`,
+  `lets` and `computed`. Compiled pages imported them, not apps; an app that did imports from
+  `@tiaforge-ui/sinter` instead.
+- `data-sn-preload` no longer writes `<link rel="modulepreload">` into the head: the page's script adds a
+  low-priority `<link rel="preload" as="script">` for the package's scripts after the window's `load` event. A page
+  whose first content needs the package marks that content `data-sn-import` instead ([lazy](docs/lazy.md#when-it-loads)).
+- A page with a `trusted-types` CSP directive lists the policy `sinter` (`trusted-types sinter`): a lazy script's URL
+  (a chunk the page's script loads later: a lazy package, a component's script, a dialog's later code, the navigation
+  script) goes through it ([security](docs/security.md#csp-and-trusted-types)).
+
 ### Added
 
+- With `head: 'async'`, a page whose first render needs no request its script makes (its data embedded with
+  `sinter({ embed: true })`, no data, or only early requests) gets a small first-frame script that draws that render
+  before the shared runtime and the page's script, which are then `defer` at low priority; clicks, submits and link
+  clicks before them are held and run once after. Automatic, no option; other pages and `head: 'block'` builds are
+  unchanged. See [the spec's lean section](docs/spec.md) ("The first frame").
 - `sinter({ compute: ['md.parse'] })`, with `embed: true`: a server layer runs the listed helpers and writes their
   results into the page. A `data-sn-let` or a prop that calls a helper of a [lazy package](docs/lazy.md#helpers-that-wait)
   waits for the package, so it was never in the first frame; when the call's arguments are embedded data and
@@ -31,6 +91,11 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Changed
 
+- A value binding whose expression throws (an item without the field it reads) leaves its element as it was in a
+  production build: its markup's text or attribute on a first render, its last value on an update. 0.24.0's
+  production build wrote it empty (no text, the attribute removed, the class off, hidden), as a dev build does. What
+  stays: every row of the list renders, with the row's other bindings; nothing is logged in a production build; a
+  dev build writes the binding empty and warns 6 ([the spec](docs/spec.md), "Writes").
 - On a page in one language, a date in a date style alone (`date(v)`, `date(v, 'long')`) is formatted from patterns the
   build reads off `Intl` in Node and writes into the page's scripts, not with an `Intl` formatter in the browser. The
   build keeps a style's patterns only if they give `Intl`'s own text for every date it samples, so the dates read as
@@ -51,8 +116,45 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   `data-sn-preload` of the library, and their loaders know their chunk for the [stale check](docs/lazy.md#a-stale-page). A library whose component script relied on the entry module
   having run imports it.
 
+- In a build of several pages, a module every page imports now runs with the shared runtime (`sn-rt-c-<hash>.js`),
+  before the page's script, so before a module only some pages import, whatever the pages' import order; it runs
+  once per document (a swap does not run it again). `src/sinter.early.ts` still runs before the config module: when the
+  early module stays in the pages, the app's other modules stay there too. Stay in the pages: libraries and every
+  module that imports one, modules with a dynamic `import()`, sinter's messages modules and what imports them (a
+  message called at a module's top level needs the page's dictionary), and what the first frame's tables import
+  ([spec](docs/spec.md)).
+
 ### Fixed
 
+- Swaps no longer keep the pages they replaced. Every swap kept the old page alive: through the navigation's
+  `abort` listener, which stayed registered after the swap, and through the stacks of the runtime's own aborts. On
+  Caley, twelve swaps between four pages grew to 34,382 DOM nodes and 16.8 MB (sinter's previous back end: 6,785 and
+  9.8 MB); with the fix they reach 3,257 DOM nodes (flat from the second round on) and 11.6 MB
+  ([swaps](docs/navigation.md#swaps)).
+- With [swaps](docs/navigation.md#swaps) on, a page's script is evaluated once per document, as the docs have said of
+  app modules. Every swap evaluated the next page's script again: its modules' top-level state started afresh at each
+  visit, and what a module only some pages import adds at its top level (a listener on `window`, `document` or
+  `navigation`) was added, and acted, once more with every visit. Such a module is part of each of those pages'
+  scripts, so it now runs once for each of them that a visitor opens. An app that relied on a module running again at
+  each visit moves that work into a listener for `sn-page`.
+- The first frame (`head: 'async'`) now draws exactly what the page's first render draws: a list ordered by strings
+  is sorted by the runtime's locale rule (the app's `configure({ locale })`, else the page's language, else the
+  browser's; with an app's own locale source it is left to the page's script) instead of the page's language, and a
+  page that sets no locale no longer loses its whole first frame (`new Intl.Collator(null)` threw); a `total` the
+  embedded data lacks is null, not NaN; a signed-out resource with a `then` leaves the page to its script; a closed
+  dialog inside a template, data embedded outside the head and a class toggled off are drawn as the runtime has them.
+  A click held before the page's script runs is no longer moved to another item when the page's rows differ from the
+  first frame's: it is dropped. See [the spec](docs/spec.md) ("The first frame").
+- Two resources with the same `src` and `refresh` (each its own `select`) sent one request each on their first load
+  and on every background reload; they now share one, as resources without `refresh` already did, and each still
+  checks its own version.
+- With `sinter({ head: 'async' })` the build's markup can paint before the page's script has run: a click on a button
+  with a `data-sn-on-click` handler or a click action, or a submit of a form with a submit handler or action, at that
+  moment was lost (a form was submitted by the browser). The shared runtime now holds it and replays it once the page has
+  bound the element, so its handler runs once; the build marks those elements (`data-sn-click`, `data-sn-submit`). A
+  link, form control or `commandfor` button without a handler keeps its native behaviour. A value typed into a
+  `data-sn-model` field before then is now the state's instead of being overwritten
+  ([spec](docs/spec.md)).
 - A [component library in `lazy`](docs/lazy.md#the-checks) installed in `node_modules` (from npm, not linked from a
   workspace) failed the build with `SN325` as soon as one of its modules was in a page: with
   `@tiaforge-ui/sinter-markdown` in `lazy` and `md.parse` in `compute`, `<md-view>`'s early renderer in the early
@@ -65,9 +167,40 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 - A component with an [early renderer](docs/components.md#early-renderers) and a script that loads with a lazy
   package kept its early-rendered content when its props changed before the script arrived. Its script now builds
   from the props it has.
+- Security: the browser makes every element with an `id` (and a form's, an image's or an embed's `name`) a property
+  of `window`, and the built scripts read some of their own state there. Page content with such an element (user
+  content or Markdown that keeps `id`s, a component that binds `id` from data) could stand in for it: on a page with
+  a first frame, `<a id="__snFFLink" href="…">` was clicked by itself once the page's script ran; on a page without
+  an early-requests script, `<div id="__snER">` made every request fail; an element named after a feature flag
+  (`__snNo_ff`, `__snNo_early`…) turned that part of the runtime off, and one named `__snAppC` kept the app's config
+  module from running. The build now writes every feature flag into each script as `true` or `false`, and the
+  scripts hand state to each other on one object under `Symbol.for('sinter')`, which no element reaches. Nothing to
+  change in an app ([spec](docs/spec.md)).
+- With `head: 'async'`, a page with a first frame could be painted before its first frame was drawn, and then move:
+  RealWorld's navbar grew by its signed-in row after the first paint (a layout shift of 0.23 on home, settings and
+  editor, in up to half the loads). The first frame is now drawn as the parser passes each part of the page, its
+  templates in the head, and a page whose data a `<link rel="preload">` in its head requests gets a first frame too
+  (RealWorld's home: 5.1 KB more on a cold visit; on a slow connection its list comes about 0.1 s later over
+  HTTP/1.1 and no later over HTTP/2). Nothing to change in an app; `head: 'block'` never had the shift
+  ([first paint](docs/first-paint.md)).
 
 ### Performance
 
+- A lazy script that reads a chunk the pages share is still built for each page that loads it, but its file no longer
+  names the page, so the pages whose builds are the same share one file. Each page loads it under its own name (the
+  file and a `#` tag) and gets an instance of its own, as before; the script ends every name it reads and writes with
+  that tag, so a load one page asked for that arrives after a swap cannot reach the next page's instances. On Caley,
+  where the mail libraries (sinter-mail's engine and sinter, parse, mail-warm) had a copy for each of the mail and
+  mail view pages in each language, and the calendar import's ics one for each of four pages in each language, the
+  build went from 78 to 59 scripts and from 977,011 to 750,940 bytes gzip (856,427 to 653,539 brotli). Seven pages in
+  a session, starting with the calendar, load 297,781 bytes gzip of framework script in place of 325,141, because mail
+  view no longer downloads the copies mail has already loaded. Each such lazy file is 43 to 59 bytes gzip larger for
+  its tag. RealWorld has no such script ([spec](docs/spec.md)).
+- The weather and RealWorld examples turn on `compileHints`: Chromium compiles the shared runtime and each page's
+  script as they stream in, not each function at its first call while the page renders. The main thread's script
+  until the page is up went from 22.9 to 18.3 ms on RealWorld's article page (and, measured on the tree before, from
+  19.4 to 15.9 ms on weather and from 22.5 to 13.9 ms on RealWorld's home page), for 22 bytes gzip a script (179 over
+  every RealWorld script). The option's default stays off ([configuration](docs/configuration.md)).
 - The early script builds no `Intl` formatter for a date style on a page in one language (above). The first formatter
   a document builds costs the browser about 10 ms, about 40 ms on a CPU slowed 4×, and it was spent before the first
   paint: on the RealWorld example with embedded data, the script that runs before the first paint went from 67 to
@@ -76,11 +209,93 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 - The early script renders rows and branches before they are in the document and inserts each list in one step, finds
   the page's anchors without visiting an element twice, and keeps no record per binding and element: about a tenth
   less script before the first paint on RealWorld's home page.
+- A page's script ships only the runtime paths the page uses, decided per page by more of the build's flags (simple
+  rows, lazy modules, key kinds, key filters, persisted models, streams, the refresh clock, the pager's `$meta` fields
+  and others), and resources that cannot ask for the same URL share no request machinery. On the weather example the
+  page's gzip JavaScript went from 12,653 to 9,110 bytes; RealWorld's shared runtime from 17,557 to 16,430 bytes.
+- A page whose updates need no check at run time (no write that names an item in place: by its index, through a
+  callback, or from its row's own handler) has its dependency table resolved at build: what each write runs is listed
+  in full, dependencies that the same writes reach are one number, and the page's script leaves out the code that
+  walked the table. Pages that need the checks, and builds with such a page for their shared runtime, are unchanged
+  ([the spec's lean section](docs/spec.md), "A wired path table").
+- A build of exactly one page with `head: 'block'` (the default), no first frame and nothing loaded later is one
+  script: the runtime goes in the page's script instead of a shared `sn-rt-c-…` file, and the page gets no
+  `@view-transition` prelude. With `head: 'async'` it is one async script as well, plus a hold script of about 450 B
+  before the body where the page has a click or submit handler, which holds what is clicked or submitted before the
+  page's script has come: on the weather example, parser-holding JavaScript went from 6,952 to 453 bytes at the same
+  total. Builds of several pages are unchanged ([the spec's lean section](docs/spec.md), "One script for a one-page
+  build").
+- A second minifier: where `@swc/core` is installed (an optional peer dependency; sinter does not install it), the
+  build runs swc over each classic script after the bundler's minifier, before the script's name is hashed, and keeps
+  the smaller by gzip; no property and no top-level name is renamed. Weather 9,110 -> 8,771 bytes gzip (`head:
+  'async'` 9,401 -> 9,083), RealWorld's shared runtime 16,430 -> 15,864 and its home page 23,348 -> 22,620, Caley's
+  shared runtime 18,034 -> 17,634, for about 0.1 s of build on weather, 0.6 s on RealWorld and 5 s on Caley.
+  `npm i -D @swc/core` to have it; `LEAN_NOSWC=1` turns it off ([the spec's lean section](docs/spec.md), "The second
+  minifier").
+- A build of several pages has the lazy scripts' loader and the opt-in to transitions between its pages once, in the
+  shared runtime, not in each page's script, and the shared runtime and the first-frame script export only what the
+  build's other scripts read. RealWorld's 27 scripts together went from 100,249 to 96,264 bytes gzip and its home
+  page's first load from 22,620 to 22,063; weather from 8,771 to 8,733.
+- A production page leaves out more of what it cannot reach: the warnings only a dev build gives, a pager's code for
+  what none of the page's lists uses, the checks for a missing `document`; and the first frame's tables are shorter.
+  RealWorld's scripts together went from 96,264 to 95,504 bytes gzip (its home page's first load from 22,063 to
+  21,765), weather from 8,733 to 8,680.
+- The second minifier tries a third candidate, swc with four passes and no comma sequences followed by the bundler's
+  minifier once more, and keeps the smallest of the three by gzip: RealWorld's scripts together went from 95,504 to
+  95,241 bytes and its shared runtime from 15,710 to 15,645, for about 0.1 s more per build.
+- A list with simple rows makes each row with fewer and smaller objects: on the js-framework-benchmark page, 1,000
+  rows take 2.63 MB of JavaScript heap instead of 2.83, and creating 10,000 rows 35.6 ms of script instead of 39.3.
+- sinter-markdown unpacks its table of named character references when a text first has one (`&copy;`), not when the
+  parser loads: RealWorld's article page runs its script's top level in 25.6 ms instead of 36.7 on a CPU slowed 4×.
+- A resource ordered by a field of ISO timestamps (`order="-createdAt"` over `toISOString()` values, or over dates
+  as `2026-12-14`) builds no `Intl.Collator`: two timestamps of the same form are compared directly, which gives the
+  same order in every locale. RealWorld's article page, whose comments are ordered so, runs 131 ms of script until
+  it is up instead of 162, on a CPU slowed 4× ([resources](docs/resources.md)).
+- A list whose row template is one element with value bindings and plain handlers is rendered by code the build
+  generates for that template: one record per row, no function per binding and row, and the template's handlers
+  exist once. On the js-framework-benchmark page 1,000 rows take 2.41 MB instead of 2.73 and 10,000 rows 13.1 MB
+  instead of 15.7 (the benchmark's memory measure), and creating 10,000 rows takes 32 ms of script instead of 38;
+  the page's script grows by 234 bytes gzip, RealWorld's shared runtime by 303. Automatic; `SN_ROWGEN=0` builds
+  without it ([the spec](docs/spec.md), "Generated rows").
+- A page with lists of simple rows gets its dependency table resolved at build too, unless a write of the page names
+  an item in place (by its index, through a callback, or from its row's own handler): the list is handed the
+  dependency a write reached and runs its rows' values of it, with no walk of the table at run time. Every page of
+  the RealWorld example is resolved this way now: its scripts together went from 95,995 to 94,526 bytes gzip, the
+  shared runtime from 16,025 to 15,479, the home page's first load from 22,165 to 21,495. A build with both kinds of
+  page keeps both ways in its shared runtime, about 90 bytes more than one of them. `SN_WIRE=0` resolves no page's
+  table at build ([the spec's lean section](docs/spec.md), "A wired path table").
+- A page's script leaves out more of the runtime where the build reads off the page that it is never used: the hold
+  of early clicks on a page whose markup has no click handler (a submit is still held), a list's step that empties
+  its parent at once on a page where no list is all its parent holds, the scope a list makes to ask for each row's
+  key where the key reads only the item (`data-sn-key="d.date"`), and a branch's else path on a page where no
+  `data-sn-if` has an else. On the weather example the page's script went from 8,705 to 8,501 bytes gzip, with
+  `head: 'async'` from 9,030 to 8,845 (its hold script from 451 to 382; 18 of the bytes are the request layer's
+  unset defaults, which only `configure()` writes now) ([the spec's lean section](docs/spec.md), "Paths a page's
+  facts leave out").
+- A list puts the rows of its first render into the document one after the other, not through a fragment; takes all
+  its rows out in one step when a run keeps none of them and the list is all its parent holds, where that step was
+  for a list left empty only; and tells the rows a run kept from the run's own rows, without a mark on each row that
+  it set and reset. On the js-framework-benchmark page creating 1,000 rows takes 3.3 ms of script instead of 3.6,
+  replacing them 6.2 instead of 6.9 and creating 10,000 rows 29.1 instead of 33.5; the page's script is 52 bytes
+  gzip smaller, RealWorld's shared runtime 57. A `MutationObserver` on a list's parent gets a record per row of a
+  first render where it got one, and a custom element in a row is connected as its own row goes in
+  ([the spec](docs/spec.md), "Keyed lists").
 - sinter-axum can gzip the pages itself: `.gzip(true)` compresses each page's HTML between its placeholders once, at
   `build()`, and only the data per request, still streamed head first. On the RealWorld example it served 1.6x
   (home) to 2.2x (article) the pages per second of compressing whole pages with `CompressionLayer`, for responses
   about 7% larger. It is off by default; a `CompressionLayer` leaves the pages it compressed alone
   ([sinter-axum](packages/sinter-axum/README.md#options)).
+- While a page loads, the runtime looks for the roots still waiting by going on from where its last walk over the
+  document stopped, over the nodes parsed since, instead of walking the whole document again for each piece the
+  parser adds; the last pass at DOMContentLoaded still walks the whole page once. On a long page streamed in small
+  pieces (the weather example with 2,000 static rows, 4 KB every 5 ms) the walks visit 20,092 to 30,129 nodes
+  instead of 36,378 to 74,454, and the main thread's script went from 32.9 to 27.0 ms; pages that arrive in one piece
+  do not change. RealWorld's shared runtime is 23 bytes gzip larger ([the spec](docs/spec.md), "Mount").
+- What every page of a build imports is in the shared runtime once, not in each page's script (sinter's optional
+  modules such as the page-load cache, the app's config module). RealWorld (seven pages): every script 94,743 ->
+  87,875 B gzip; each page's first visit 139 to 249 B smaller; a session through all seven pages 90,586 -> 83,719 B
+  (`main`'s interpreter build: 80,655 B). The weather example and any one-page build are unchanged. On by default;
+  `SN_EVERY=0` builds without it.
 
 ## 0.24.0 (2026-12-07)
 

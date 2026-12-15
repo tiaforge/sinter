@@ -2,8 +2,8 @@
 // The browser harness that enforces Trusted Types (docs/proposals/component-libraries.md, Testing): built pages
 // under `script-src 'self'; style-src 'self'; require-trusted-types-for 'script'`, in Chromium, failing on any
 // violation report or console error. On it, anchors as comments (section 1): lists and keyed reorders, branches,
-// choices and trees, rows that render nothing, tables, `<select>`, SVG, dialogs, and the first paint over embedded
-// data with the page module's takeover.
+// choices and trees, rows that render nothing, tables, `<select>`, SVG, dialogs, and the first render over embedded
+// data.
 import { createServer as http, type Server } from 'node:http';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -15,7 +15,7 @@ import sinter from '../../src/vite.js';
 import { chromium } from '../browser.js';
 
 const src = resolve(__dirname, '../../src');
-const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
+const alias = [{ find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
 const dir = mkdtempSync(join(tmpdir(), 'sinter-trusted-types-'));
 const root = join(dir, 'app'), out = join(dir, 'dist'), outEmbed = join(dir, 'dist-embed');
 const listen = (s: Server) => new Promise<number>((r) => s.listen(0, '127.0.0.1', () => r((s.address() as { port: number }).port)));
@@ -115,15 +115,14 @@ const serve = (from: string, embed = false) => http((req, res) => {
   res.end(body);
 });
 
-test('the build: head templates are last in the head, after every stylesheet, preload and script; the rest at the end of the body', () => {
+// (the page's script binds as the parser goes: its templates are there before the body, lean/vite.ts `templatesFirst`)
+test('the build: the templates last in the head, after every stylesheet, preload and script, none in the body, with embedded data or without', () => {
   for (const d of [out, outEmbed]) {
     const html = readFileSync(join(d, 'tree/index.html'), 'utf8'), head = html.slice(0, html.indexOf('</head>'));
     const lastFetch = Math.max(...[...head.matchAll(/<link\b[^>]*\brel="(?:stylesheet|modulepreload|preload)"|<script\b/g)].map((m) => m.index!));
-    const firstTemplate = head.search(/<template id="sn-t-/);
-    if (firstTemplate >= 0) expect(firstTemplate, d).toBeGreaterThan(lastFetch);
-    // without embedded data the early file renders no list: every template at the end of the body; with it, in the head
-    if (d === out) { expect(firstTemplate).toBe(-1); expect(html).toMatch(/<template id="sn-t-\d+"[^>]*>[\s\S]*<\/template>\s*<\/body>/); }
-    else expect(firstTemplate).toBeGreaterThan(0);
+    expect(head.search(/<template id="sn-t-/), d).toBeGreaterThan(lastFetch);
+    expect(head, d).toMatch(/<template id="sn-t-\d+"[^>]*>[\s\S]*<\/template>$/);
+    expect(html.slice(html.indexOf('</head>')), d).not.toContain('<template id="sn-t-');
   }
 });
 
@@ -144,23 +143,12 @@ async function tab(browser: Awaited<ReturnType<NonNullable<typeof chromium>['lau
 }
 const shape = (page: Page, sel: string) => page.$eval(sel, (el) => [...el.childNodes].map((n) => (n.nodeType === 8 ? `<!--${(n as Comment).data}-->` : n.nodeType === 1 ? (n as Element).localName : null)).filter(Boolean));
 
-/**
- * Opens the page `name` of the build `from` with its page module held back, runs `early` in that state, then lets the
- * module load and mount. With the module not loaded, what is on the page is what the early script rendered: `early`
- * waits for it there and records it. (A `DOMContentLoaded` listener of the test's own, registered before the early
- * script's, ran before the early script's last pass: whether the nodes were there yet depended on how the parser's
- * tasks fell, and now and then a run found none.)
- */
-async function open(page: Page, from: string, port: number, name: string, early?: () => Promise<void>): Promise<void> {
-  let html: string;
-  try { html = readFileSync(join(from, name, 'index.html'), 'utf8'); } catch { html = readFileSync(join(from, `${name}.html`), 'utf8'); }
-  const entry = /<script type="module"[^>]*\bsrc="([^"]+)"/.exec(html)![1]!;
-  let release!: () => void;
-  const held = new Promise<void>((r) => { release = r; });
-  await page.route((url) => url.pathname === entry, async (route) => { await held; await route.continue(); });
-  // (not `load`: it waits for the module)
-  await page.goto(`http://127.0.0.1:${port}/${name}/`, { waitUntil: 'domcontentloaded' });
-  try { await early?.(); } finally { release(); }
+/** opens the page `name`: the paths of the API it asked for (none over embedded data) */
+async function open(page: Page, port: number, name: string): Promise<string[]> {
+  const api: string[] = [];
+  page.on('request', (r) => { const u = new URL(r.url()); if (u.pathname.startsWith('/api/')) api.push(u.pathname); });
+  await page.goto(`http://127.0.0.1:${port}/${name}/`);
+  return api;
 }
 
 test.skipIf(!chromium)('lists, branches, choices, tables, options, SVG and dialogs under Trusted Types', async () => {
@@ -213,35 +201,26 @@ test.skipIf(!chromium)('lists, branches, choices, tables, options, SVG and dialo
   } finally { await browser.close(); site.close(); }
 }, 60_000);
 
-test.skipIf(!chromium)('a tree over embedded data: rendered by the early script through choices, adopted by the page module', async () => {
+test.skipIf(!chromium)('a tree over embedded data: rendered by the page\'s script through choices, with no request for it', async () => {
   const site = serve(outEmbed, true), port = await listen(site), browser = await chromium!.launch();
   try {
     const { page, check } = await tab(browser);
-    // before the page module has loaded: what the early script rendered
-    await open(page, outEmbed, port, 'tree', async () => {
-      await page.waitForFunction(() => document.querySelectorAll('#doc *').length > 5);
-      await page.evaluate(() => { (window as any).__early = [...document.querySelectorAll('#doc *')]; });
-    });
+    const api = await open(page, port, 'tree');
+    await page.waitForFunction(() => document.querySelectorAll('#doc *').length > 5);
     await page.waitForLoadState('networkidle');
-    expect(await page.evaluate(() => (window as any).__early.length)).toBeGreaterThan(5);
     expect(await page.$eval('#doc', (a) => a.textContent)).toBe('a bc &amp; d');
-    // the same nodes after the takeover: nothing cloned again
-    expect(await page.evaluate(() => (window as any).__early.every((e: Element) => e.isConnected))).toBe(true);
-    expect(await page.$$eval('#doc *', (els) => els.length)).toBe(await page.evaluate(() => (window as any).__early.length));
+    expect(await page.$$eval('#doc p em strong span', (s) => s.length)).toBe(1);
+    expect(api).toEqual([]);
     await check();
   } finally { await browser.close(); site.close(); }
 }, 60_000);
 
-test.skipIf(!chromium)('text without an element and roots that are no element, under Trusted Types: early, at takeover, and replaced in a keyed list', async () => {
+test.skipIf(!chromium)('text without an element and roots that are no element, under Trusted Types: over fetched and embedded data, and replaced in a keyed list', async () => {
   for (const [from, embed] of [[out, false], [outEmbed, true]] as const) {
     const site = serve(from, embed), port = await listen(site), browser = await chromium!.launch();
     try {
       const { page, check } = await tab(browser);
-      // with embedded data the early script renders them: there before the page module has loaded
-      await open(page, from, port, 'text', embed ? async () => {
-        await page.waitForFunction(() => document.querySelectorAll('#doc p').length === 2);
-        await page.evaluate(() => { (window as any).__early = [...document.querySelectorAll('#doc p')].map((p) => [...p.childNodes]); });
-      } : undefined);
+      const api = await open(page, port, 'text');
       await page.waitForFunction(() => document.querySelectorAll('#doc p').length === 2);
       await page.waitForLoadState('networkidle');
       // runs of text beside elements, side by side and empty: one node each, no wrapper
@@ -250,8 +229,8 @@ test.skipIf(!chromium)('text without an element and roots that are no element, u
       expect(await page.$eval('#doc p', (p) => [...p.childNodes].filter((n) => n.nodeType === 3).map((n) => (n as Text).data))).toEqual(['a ', ' c']);
       // an if root: the inline element itself, no wrapper
       expect(await page.$$eval('#doc p > em, #doc p > strong', (e) => e.map((x) => x.localName))).toEqual(['em', 'strong']);
-      // with embedded data the early script rendered them, and the takeover kept every node
-      if (embed) expect(await page.evaluate(() => (window as any).__early.flat().every((n: Node) => n.isConnected))).toBe(true);
+      // with embedded data, no request for it
+      expect(api).toEqual(embed ? [] : ['/api/text']);
       // a root per row, replaced on its own when its condition changes, with the tag's class and handler
       const rows = () => page.$$eval('#buttons .row', (e) => e.map((x) => `${x.localName}:${x.textContent}`));
       expect(await rows()).toEqual(['a:L1', 'button:L2']);
@@ -266,26 +245,19 @@ test.skipIf(!chromium)('text without an element and roots that are no element, u
   }
 }, 90_000);
 
-test.skipIf(!chromium)('tree slots under Trusted Types: a link fill at every depth, early over embedded data and at takeover; state it reads', async () => {
+test.skipIf(!chromium)('tree slots under Trusted Types: a link fill at every depth, over fetched and embedded data; state it reads', async () => {
   for (const [from, embed] of [[out, false], [outEmbed, true]] as const) {
     const site = serve(from, embed), port = await listen(site), browser = await chromium!.launch();
     try {
       const { page, check } = await tab(browser);
-      // with embedded data the early script renders the fills: there before the page module has loaded
-      await open(page, from, port, 'links', embed ? async () => {
-        await page.waitForFunction(() => document.querySelectorAll('a.mine').length === 2);
-        await page.evaluate(() => { (window as any).__early = [...document.querySelectorAll('a.mine')]; });
-      } : undefined);
+      const api = await open(page, port, 'links');
       await page.waitForFunction(() => document.querySelectorAll('a.mine').length === 2);
       await page.waitForLoadState('networkidle');
       const links = () => page.$$eval('a.mine', (a) => a.map((x) => `${x.getAttribute('href')}|${x.getAttribute('rel')}|${x.textContent}`));
       expect(await links()).toEqual(['/x|ugc|x!', '/y|ugc|y!']);
       expect(await page.$$eval('.z p em em a.mine', (a) => a.length)).toBe(1);
-      // with embedded data the early script rendered the fills, and the takeover kept them
-      if (embed) {
-        expect(await page.evaluate(() => (window as any).__early.length)).toBe(2);
-        expect(await page.evaluate(() => (window as any).__early.every((a: Element) => a.isConnected))).toBe(true);
-      }
+      // with embedded data, no request for it
+      expect(api).toEqual(embed ? [] : ['/api/links']);
       await page.click('#rel');
       await page.waitForFunction(() => document.querySelector('a.mine')!.getAttribute('rel') === 'nofollow');
       expect(await links()).toEqual(['/x|nofollow|x!', '/y|nofollow|y!']);

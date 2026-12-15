@@ -1,0 +1,11 @@
+import { rolldown } from '/home/user/sinter/node_modules/rolldown/dist/index.mjs';
+import fs from 'node:fs'; import zlib from 'node:zlib';
+const out = process.argv[2];
+const b = await rolldown({ input: './page.js' });
+const { output } = await b.generate({ format: 'iife', minify: true });
+const code = output[0].code;
+fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(out + '/assets', { recursive: true });
+fs.writeFileSync(out + '/assets/ct.js', code);
+const html = fs.readFileSync('/home/user/sinter/bench/js-framework-benchmark/dist/index.html', 'utf8').replace(/<script type="module"[^>]*><\/script>/, '<script defer src="./assets/ct.js"></script>');
+fs.writeFileSync(out + '/index.html', html);
+console.log('raw', code.length, 'gzip', zlib.gzipSync(code, { level: 9 }).length);

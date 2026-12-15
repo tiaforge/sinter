@@ -11,7 +11,7 @@ import sinter from '../../src/vite.js';
 import { chromium } from '../browser.js';
 
 const src = resolve(__dirname, '../../src');
-const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
+const alias = [{ find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
 const root = mkdtempSync(join(tmpdir(), 'sinter-lazy-names-'));
 const out = join(root, 'dist');
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -51,11 +51,12 @@ const code = () => readdirSync(join(out, 'assets')).filter((f) => f.endsWith('.j
 
 test('the build: no member, key or parameter rewritten', () => {
   const js = code();
-  expect(js).not.toMatch(/\.\$\.\$z\(/);
-  expect(js).not.toMatch(/\{ ?\$\.\$z\(/);
-  expect(js).not.toMatch(/\(\$\.\$z\(\d+, "title"\)\) =>/);
+  // (minified: the scope is any name, strings in backticks)
+  expect(js).not.toMatch(/\.\w+\.\$z\(/);
+  expect(js).not.toMatch(/\{ ?\w+\.\$z\(/);
+  expect(js).not.toMatch(/\(\w+\.\$z\(\d+, ?["'`]title["'`]\)\) ?=>/);
   // the member-only page waits for nothing
-  expect(js).toContain('$.$z(0, "title")');
+  expect(js).toMatch(/\w+\.\$z\(0, ?["'`]title["'`]\)/);
 });
 
 test.skipIf(!chromium)('in the browser: each page shows its value once the module has arrived', async () => {

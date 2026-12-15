@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Lazy packages in a minified build (Vite's default): the build writes each loader's chunk URL over a
 // mark, and a minifier must not turn the runtime's own code into something that patch matches. Every
-// chunk parses, and in Chromium the package loads through each path: an app module's stub, a
+// script parses, and in Chromium the package loads through each path: an app module's stub, a
 // component script that loads with it, and a helper module a let waits for.
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,7 +13,7 @@ import sinter from '../../src/vite.js';
 import { chromium } from '../browser.js';
 
 const src = resolve(__dirname, '../../src');
-const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
+const alias = [{ find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
 const root = mkdtempSync(join(tmpdir(), 'sinter-lazy-min-'));
 const out = join(root, 'dist');
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -52,16 +52,19 @@ export class XRing extends XRingComponent { connected() { this.state.said = new 
 const chunks = () => readdirSync(join(out, 'assets')).filter((f) => f.endsWith('.js'));
 const read = (f: string) => readFileSync(join(out, 'assets', f), 'utf8');
 
-test('every chunk of a minified build parses, and no mark is left in it', () => {
+test('every script of a minified build parses, and no mark is left in it', () => {
   expect(chunks().length).toBeGreaterThan(1);
   for (const f of chunks()) {
     const code = read(f);
-    expect(() => parse(code, { ecmaVersion: 'latest', sourceType: 'module' }), f).not.toThrow();
+    // (classic scripts)
+    expect(() => parse(code, { ecmaVersion: 'latest', sourceType: 'script' }), f).not.toThrow();
     expect(code, f).not.toContain('__SN_CHUNK__');
   }
-  // the loader knows its chunk's URL (for the stale check), and the package is a chunk of its own
+  // the package is a script of its own, and every script the code names is a file the build wrote
   expect(chunks().filter((f) => read(f).includes('SLOWPKG_BODY'))).toHaveLength(1);
-  expect(chunks().map(read).join('\n')).toMatch(/"\.\/[\w.-]+\.js",import\.meta\.url\)/);
+  const urls = [...chunks().map(read).join('\n').matchAll(/["'`]([\w.-]+-c-[\w-]{8}\.js)["'`]/g)].map((m) => m[1]);
+  expect(urls.length).toBeGreaterThan(0);
+  for (const u of urls) expect(chunks()).toContain(u);
 });
 
 test.skipIf(!chromium)('in Chromium the package loads through an app module, a component script and a waiting let', async () => {

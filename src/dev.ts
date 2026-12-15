@@ -7,7 +7,7 @@ import { config } from './runtime/config.js';
 import { inState } from './paths.js';
 
 /** Messages for the core's warning codes; `%` takes the next argument. */
-const MESSAGES: Record<number, string> = {
+export const MESSAGES: Record<number, string> = {
   1: 'node % is on the page twice (a `data-sn` element or an anchor comment `<!--sn …-->`); not bound',
   2: 'node % is missing (a `data-sn` element or an anchor comment `<!--sn …-->`); not bound. A minifier or CDN that strips HTML comments removes the anchors of lists and branches: turn comment stripping off for sinter pages',
   3: 'node % is <%>, expected <%> (`#`: an anchor comment `<!--sn …-->`); not bound',
@@ -108,7 +108,7 @@ export function warningSink(): WarningSink {
   return (g[SINK] ??= { list: [], on: null });
 }
 
-function report(w: RuntimeWarning) {
+export function report(w: RuntimeWarning) {
   const sink = warningSink();
   if (sink.list.length < 200) sink.list.push(w);
   sink.on?.(w);
@@ -117,7 +117,7 @@ function report(w: RuntimeWarning) {
 /** The frames after mount within which a preloaded font must have been used (warning 25). */
 export const FONT_FRAMES = 3;
 
-function deepFreeze<T>(v: T): T {
+export function deepFreeze<T>(v: T): T {
   if (v && typeof v == 'object' && !Object.isFrozen(v)) {
     Object.freeze(v);
     for (const k of Object.keys(v)) deepFreeze((v as Record<string, unknown>)[k]);
@@ -130,16 +130,16 @@ function deepFreeze<T>(v: T): T {
  * frozen one: a resource's item never changes), what it held. A frozen value, a function, a DOM node, a `Date`, a
  * `Map` is compared by identity. Bounded: a snapshot stops at `LIMIT` values.
  */
-interface Snap { v: unknown; kids?: Map<string, Snap> }
-const LIMIT = 20000;
-const plain = (v: unknown): v is Record<string, unknown> => {
+export interface Snap { v: unknown; kids?: Map<string, Snap> }
+export const LIMIT = 20000;
+export const plain = (v: unknown): v is Record<string, unknown> => {
   if (!v || typeof v != 'object' || Object.isFrozen(v)) return false;
   const p = Object.getPrototypeOf(v);
   return Array.isArray(v) || p === Object.prototype || p === null;
 };
 /** an own property's value, or its getter (read without calling it: reading is no part of a check) */
 const own = (o: object, k: string): unknown => { const d = Object.getOwnPropertyDescriptor(o, k); return d && ('value' in d ? d.value : d.get); };
-function snapshot(v: unknown, budget: { n: number }, up: Set<unknown> = new Set()): Snap {
+export function snapshot(v: unknown, budget: { n: number }, up: Set<unknown> = new Set()): Snap {
   if (--budget.n < 0 || !plain(v) || up.has(v)) return { v };
   up.add(v);
   const kids = new Map<string, Snap>();
@@ -148,7 +148,7 @@ function snapshot(v: unknown, budget: { n: number }, up: Set<unknown> = new Set(
   return { v, kids };
 }
 /** the paths below `at` whose value changed since `s` (a value replaced, a key added or removed), not looked into further */
-function changes(s: Snap, now: unknown, at: string[], out: string[][]) {
+export function changes(s: Snap, now: unknown, at: string[], out: string[][]) {
   if (!Object.is(s.v, now)) { out.push(at); return; }
   if (!s.kids || !plain(now)) return;
   for (const [k, c] of s.kids) if (!Object.prototype.hasOwnProperty.call(now, k)) out.push([...at, k]); else changes(c, own(now, k), [...at, k], out);
@@ -173,7 +173,7 @@ export function covers(w: string[], p: string[]): boolean {
 }
 
 /** a key as it reads after an expression: `[0]`, `.n`, `["a b"]` */
-const step = (k: string) => (/^\d+$/.test(k) ? `[${k}]` : /^[A-Za-z_$][\w$]*$/.test(k) ? `.${k}` : `[${JSON.stringify(k)}]`);
+export const step = (k: string) => (/^\d+$/.test(k) ? `[${k}]` : /^[A-Za-z_$][\w$]*$/.test(k) ? `.${k}` : `[${JSON.stringify(k)}]`);
 
 /** Where function `f` was written, when one place in the IR uses it (a resource's or a stream event's `then`). */
 function onlyAt(app: App, f: number): string | undefined {

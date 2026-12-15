@@ -1,5 +1,7 @@
 # RealWorld: sinter compared with other implementations
 
+> Measured with the previous back end (an early script in the head, then a page module run by the interpreter), since replaced by one script per page ([first paint](first-paint.md#the-pages-script)): the numbers and the design described below are that back end's.
+
 **How does a sinter app compare with the same app written with other tools?** RealWorld is a public
 spec for a blogging app (Conduit) that many frameworks implement against the same API, with an official
 end-to-end suite. Only implementations that pass that suite are compared here: a smaller or faster app that

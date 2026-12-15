@@ -1,7 +1,7 @@
 // The component root (docs/proposals/component-libraries.md, section 3), in the browser: roots that
 // are replaced when their condition changes, and the tag's attributes on shared definitions.
 import { describe, expect, test } from 'vitest';
-import { firstPaint, mockRequests, render } from '../../src/testing/index.js';
+import { mockRequests, render } from '../../src/testing/index.js';
 
 const NODE = `<template data-sn-props="{ node: { id: number; name: string; open: boolean; kids: any[] } }" data-sn-emits="{ pick: string }">
   <li data-sn-attr="{ 'data-id': node.id }">
@@ -68,12 +68,4 @@ describe('roots replaced when their condition changes', () => {
     expect(root.querySelector('#n')!.textContent).toBe('3');
   });
 
-  test('first paint: a root decided at build time, and one decided early, which the takeover keeps', async () => {
-    const page = `<div data-sn-state="{ to: '/x' }"><ui-button class="one" data-sn-with="{ label: 'Fixed' }"></ui-button><ui-button class="two" data-sn-with="{ href: to, label: 'Go' }"></ui-button></div>`;
-    const early = await firstPaint(page, { components: { 'ui-button': BUTTON } });
-    const shape = (r: ParentNode) => [...r.querySelectorAll('.btn')].map((e) => `${e.localName}.${e.className}:${e.textContent}`);
-    expect(shape(early.root)).toEqual(['button.btn one:Fixed', 'a.btn two:Go']);
-    const { root } = await render(page, { components: { 'ui-button': BUTTON } });
-    expect(shape(root)).toEqual(shape(early.root));
-  });
 });

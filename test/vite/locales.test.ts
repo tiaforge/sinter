@@ -10,7 +10,7 @@ import sinter from '../../src/vite.js';
 import { viteProject } from '../../src/project.js';
 
 const src = resolve(__dirname, '../../src');
-const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
+const alias = [{ find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
 const root = mkdtempSync(join(tmpdir(), 'sinter-locales-'));
 const out = join(root, 'dist');
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -108,8 +108,8 @@ describe('the unprefixed URLs and the rules', () => {
 });
 
 test('link templates: a start that names one of the site\'s pages is in the page\'s language; an API\'s is as written', () => {
-  // the article page's module in each language: its two templates, filled in the browser from $url.slug
-  const code = (l: string) => readdirSync(join(out, 'assets')).filter((f) => f.startsWith(`${l}-article-head-`)).map((f) => readFileSync(join(out, 'assets', f), 'utf8')).join('\n');
+  // the article page's script in each language (its tag's `data-sn-page`): its two templates, filled in the browser from $url.slug
+  const code = (l: string) => read(`assets/${/<script src="\/assets\/([\w-]+\.js)" data-sn-page>/.exec(read(`${l}/article.html`))![1]}`);
   expect(code('de')).toMatch(/[`"]\/de\/article\/[`"]\+/);
   expect(code('en')).toMatch(/[`"]\/en\/article\/[`"]\+/);
   expect(code('de')).toMatch(/[`"]\/api\/[`"]\+/);

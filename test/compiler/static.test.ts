@@ -11,20 +11,11 @@ const files: Record<string, string> = {
 const build = (body: string, more: Record<string, unknown> = {}) => compile(`<!doctype html><html><head><title>x</title></head><body>${body}</body></html>`, {
   file: '/p/about.html', root: '/p', dev: false, prerender: true, moduleSrc: '/@sinter/about.html.js',
   helpers: { module: '/h.js', names: ['fmt'], namespaces: {} }, componentCss: (n: string) => `/@sinter/component-css/${n}.css`,
-  early: { module: '/src/sinter.early.ts', src: null }, observe: true,
+  preloads: true,
   readFile: (p: string) => { if (p in files) return files[p]!; throw new Error('missing'); }, ...more,
 });
 
 describe('a page with nothing to run', () => {
-  test('no script, no early script (not even for the app\'s early module), the components\' styles linked', () => {
-    const out = build('<site-title data-sn-with="{ t: \'About\' }"></site-title><p>Hi.</p>');
-    expect(out.static).toBe(true);
-    expect(out.runtime).toEqual([]);
-    expect(out.early).toBeNull();
-    expect(out.html).not.toContain('<script');
-    expect(out.html).toContain('<link rel="stylesheet" href="/@sinter/component-css/site-title.css"></head>');
-    expect(out.html).toContain('<h1 class="t" data-sn-c="site-title">About</h1>');
-  });
 
   test('without prerender nothing is decided: the page keeps its script', () => {
     const out = build('<p>Hi.</p>', { prerender: false });

@@ -61,7 +61,7 @@ function both(html: string, o: Partial<Options> = {}, perEntry: (e: { path: stri
     // (helper results are memoized per helpers module, for the process: each run gets its own, so each logs its calls afresh)
     const fresh = o.helperValues ? { helperValues: kept ? keptValues : aloneValues } : {};
     const out = compile(html, base({ ...o, ...fresh, ...perEntry(e), page: e, ...(kept ? { templates } : {}), foldLog: (...a: unknown[]) => { calls.push(a); } }));
-    return { path: e.path, html: out.html, module: out.module, early: out.early, runtime: out.runtime, static: out.static, diagnostics: out.diagnostics, calls };
+    return { path: e.path, html: out.html, module: out.module, runtime: out.runtime, static: out.static, diagnostics: out.diagnostics, calls };
   });
   const alone = run(false), kept = run(true);
   const t = [...templates.values()][0] as { hits: number } | null | undefined;
@@ -92,8 +92,8 @@ describe('a data-sn-pages template walked once for all its entries', () => {
     expect(r.kept.every((x) => x.runtime.length === 0)).toBe(true);
   });
 
-  test('state the page writes beside the entry: its module and early script as compiled alone', () => {
-    const r = both(page('<section data-sn-state="{ n: 0 }"><button data-sn-on-click="n++" data-sn-text="n"></button><template data-sn-if="post.draft"><b>Draft</b></template><p data-sn-text="post.title + n"></p></section>'), { early: { module: null, src: null } });
+  test('state the page writes beside the entry: its module as compiled alone', () => {
+    const r = both(page('<section data-sn-state="{ n: 0 }"><button data-sn-on-click="n++" data-sn-text="n"></button><template data-sn-if="post.draft"><b>Draft</b></template><p data-sn-text="post.title + n"></p></section>'));
     same(r);
     expect(r.hits).toBe(3);
     expect(r.kept[0]!.runtime.length).toBeGreaterThan(0);
@@ -181,25 +181,23 @@ describe('what is compiled the usual way', () => {
 });
 
 // The build describes one entry of a template and gives every other entry that description at its own path (vite's
-// `entryDescription`): what a page can request ahead reads the URL only, never the entry.
+// `entryDescription`).
 describe('an entry\'s description is its template\'s, at the entry\'s path', () => {
   const describeAll = (html: string, o: Partial<Options> = {}) => {
     const entries = compile(html, base(o)).pages!.entries;
-    return entries.map((e) => { const r = compile(html, base({ ...o, page: e, describeOnly: true })); return { page: e.path, path: r.path, parts: r.prefetch, off: !!r.prefetchOff, keep: r.permanent ?? [], swapOff: !!r.swapOff, keptSource: r.keptSource ?? {}, keptBound: r.keptBound ?? [] }; });
+    return entries.map((e) => { const r = compile(html, base({ ...o, page: e, describeOnly: true })); return { page: e.path, path: r.path, off: !!r.prefetchOff, keep: r.permanent ?? [], swapOff: !!r.swapOff, keptSource: r.keptSource ?? {}, keptBound: r.keptBound ?? [] }; });
   };
-  const swapped = (d: ReturnType<typeof describeAll>) => d.map((x) => JSON.stringify({ ...x, page: 0, path: x.path.map((p) => (p.endsWith(x.page) ? p.slice(0, -x.page.length) + '<entry>' : p)), parts: x.parts && { ...x.parts, path: x.parts.path.map((p) => (p.endsWith(x.page) ? p.slice(0, -x.page.length) + '<entry>' : p)) } }));
+  const swapped = (d: ReturnType<typeof describeAll>) => d.map((x) => JSON.stringify({ ...x, page: 0, path: x.path.map((p) => (p.endsWith(x.page) ? p.slice(0, -x.page.length) + '<entry>' : p)) }));
   // (with what a page swap keeps: an element as it is, and one that binds the entry)
   const BODY = `<nav data-sn-permanent="menu"><a href="/">home</a></nav><aside data-sn-permanent="side"><b data-sn-text="post.title"></b></aside>
 <sn-resource name="c" src="/api/comments?tag={$url.tag}" key="id" select="comments"></sn-resource>
 <sn-resource name="mine" src="/api/comments?post={post.slug}" key="id" select="comments"></sn-resource>
 <template data-sn-if="post.draft"><p>Draft</p></template><ul><template data-sn-for="x in c"><li data-sn-text="x.id"></li></template><template data-sn-for="x in mine"><li data-sn-text="x.id"></li></template></ul>`;
 
-  test('a request over the URL, ahead; one over the entry, not: the same for every entry', () => {
+  test('the same for every entry', () => {
     const d = describeAll(page(BODY));
     expect(new Set(swapped(d)).size).toBe(1);
     expect(d[1]!.path).toEqual(['/blog/b']);
-    expect(d[1]!.parts!.res.length).toBe(1);
-    expect(d[1]!.parts!.path).toEqual(['/blog/b']);
     expect(d[1]!.keep).toEqual(['menu', 'side']);
   });
 

@@ -10,7 +10,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import sinter from '../../src/vite.js';
 
 const src = resolve(__dirname, '../../src');
-const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
+const alias = [{ find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
 const root = mkdtempSync(join(tmpdir(), 'sinter-ns-'));
 const out = join(root, 'dist');
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -147,7 +147,7 @@ test('what a page ships of the messages: nothing without a call; the module alon
     expect(count.html).toMatch(/data-sn-ns="m" lang="de">\{"items":\{"s":/);
     expect(count.js).toContain('PluralRules');
     // the page's language is the formatters' locale, without messages too
-    expect(none.js).toMatch(/\(`de`\)/);
+    expect(none.js).toMatch(/\((["'`])de\1\)/);
   } finally {
     rmSync(app, { recursive: true, force: true });
   }

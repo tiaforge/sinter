@@ -2,7 +2,7 @@
 // app fetches that page's HTML (the request a load sends; nothing changes on the server) and swaps its body
 // in, keeping the elements both pages name with `data-sn-permanent`; the new page's code mounts in the
 // same step. This is the stub every page that swaps carries: it decides, intercepts the browser's
-// `navigate` event, and loads the rest (swap-run.ts) when a navigation needs it. Where the browser has no
+// `navigate` event, and loads the rest (lean/swap-run.ts) when a navigation needs it. Where the browser has no
 // Navigation API, or one without `sourceElement` (Chromium 102 to 134, links.ts), it does nothing: every navigation
 // stays a page load.
 import { INFO, RANK, api, ask, asked, chain } from './links.js';
@@ -64,7 +64,7 @@ export const pageAt = (list: SwapPage[], path: string) => { const h = segments(p
 /** a traversal that loads its page (a reload of the entry): marked for the page that loads (cache.ts reads it once) */
 export const back = () => { try { sessionStorage.setItem('sn:back', location.href); } catch { /* no storage: a plain load */ } };
 
-function state(list: SwapPage[]): SwapState {
+export function state(list: SwapPage[]): SwapState {
   const g = globalThis as Record<symbol, SwapState | undefined>;
   if (g[STATE]) return g[STATE]!;
   const s: SwapState = (g[STATE] = {
@@ -82,6 +82,9 @@ function state(list: SwapPage[]): SwapState {
   queueMicrotask(() => document.dispatchEvent(new CustomEvent('sn-page', { detail: { to: location.href, kind: 'load' } })));
   return s;
 }
+
+/** this module's abort reason, made once (§8zm: `abort()` without one keeps the stack's functions alive with the signal) */
+const GONE = new DOMException('aborted', 'AbortError');
 
 export function swap(list: SwapPage[]): Feature {
   return {
@@ -123,16 +126,19 @@ export function swap(list: SwapPage[]): Feature {
             // aborted by a history write (a `$url` write, a script's `replaceState`), not by another navigation: the
             // swap goes on, as a page load would; before the URL committed, the navigation again, which takes on what
             // this one fetched (it is not fetched again at each write), after (Back) a load
-            e.signal.addEventListener('abort', () => setTimeout(() => {
+            // (§8zm: removed once the swap is done: a signal that can still abort keeps its listeners alive, and through
+            // this one's scope the swap's commit with the page it replaced, one per swap)
+            const aborted = () => setTimeout(() => {
               const l = asked.last as NavigateLike & { navigationType?: string; destination: { sameDocument?: boolean } } | undefined;
-              if (s.run !== me || !l?.destination.sameDocument || l.navigationType == 'traverse') return c.abort();
+              if (s.run !== me || !l?.destination.sameDocument || l.navigationType == 'traverse') return c.abort(GONE);
               if (location.pathname != s.shown) location.reload();
               else {
                 s.held = p && { to: i.to, c, p };
                 ask(i.to);
                 go(i.to);
               }
-            }));
+            });
+            e.signal.addEventListener('abort', aborted);
             // a load instead, once: before the URL committed, of the URL; after, a reload (its guards were asked)
             const fail = () => {
               s.skip = u.href;
@@ -145,7 +151,7 @@ export function swap(list: SwapPage[]): Feature {
             };
             // the fetch and the plan before the URL changes where the browser waits (a second click before the page
             // is ready replaces this navigation, as with loads); else in the handler, after it changed
-            const ready = () => (p ??= import('./swap-run.js').then((m) => m.prepare(s, i, c.signal)).catch(() => (c.signal.aborted ? null : false)));
+            const ready = () => (p ??= import('./lean/swap-run.js').then((m) => m.prepare(s, i, c.signal)).catch(() => (c.signal.aborted ? null : false)));
             // false: a load instead; null: a newer navigation has the page
             e.intercept({
               scroll: 'manual',
@@ -160,6 +166,8 @@ export function swap(list: SwapPage[]): Feature {
                 const commit = await ready();
                 if (commit === false && !e.signal.aborted) fail();
                 if (commit) await commit();
+                e.signal.removeEventListener('abort', aborted);
+                p = undefined;
               },
             });
           },

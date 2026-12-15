@@ -23,21 +23,34 @@ const own = (t: HTMLElement, q: string) => {
     || (n == 'input' ? act || !/^(button|submit|reset|checkbox|radio|image|file|color)$/.test((t as HTMLInputElement).type) : act && /^(button|a|summary)$/.test(n));
 };
 
+/** whether the key event `e` matches filter `q` (modifier bits `m`) of a handler on `el`; a match prevents its default */
+export function keyMatch(q: string, m: number, el: Element, e: KeyboardEvent, mac: boolean): boolean {
+  const k = e.key ?? '', t = e.target as HTMLElement;
+  if (e.isComposing || (t != el && t.localName && own(t, q))) return false;
+  // (a lean build's flags, src/lean/generate.ts: `klet` no filter of the build names a letter, `kmod` none names a
+  // modifier, so every one asks for no modifier at all; unset anywhere else, where both paths are there)
+  if (!(globalThis as { __snNo_klet?: boolean }).__snNo_klet && /^[a-z]$/.test(q) ? k.toLowerCase() != q && (/^[a-z]$/i.test(k) || e.code != 'Key' + q.toUpperCase()) : k != q) return false;
+  if ((globalThis as { __snNo_kmod?: boolean }).__snNo_kmod) {
+    if (e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) return false;
+    e.preventDefault();
+    return true;
+  }
+  const loose = m & 32, altGr = loose && e.getModifierState?.('AltGraph');
+  const want = (m & 15) | (m & 16 ? (mac ? 8 : 1) : 0);
+  const have = (altGr ? 0 : (e.ctrlKey ? 1 : 0) | (e.altKey ? 2 : 0)) | (e.shiftKey ? 4 : 0) | (e.metaKey ? 8 : 0);
+  if ((want ^ have) & (loose && !(m & 4) ? 11 : 15)) return false;
+  e.preventDefault();
+  return true;
+}
+
+/** whether this is an Apple platform (`mod` is Meta there) */
+export const isMac = (): boolean => { const nav = g.navigator; return /mac|iphone|ipad|ipod/i.test(nav?.userAgentData?.platform ?? nav?.platform ?? ''); };
+
 const keys: Feature = {
   name: 'keys',
   install(app: App) {
-    const nav = g.navigator, mac = /mac|iphone|ipad|ipod/i.test(nav?.userAgentData?.platform ?? nav?.platform ?? '');
-    app.ext.keys = ({ b, el }: BoundBinding, e: KeyboardEvent) => {
-      const q = b.q!, m = b.m ?? 0, k = e.key ?? '', t = e.target as HTMLElement;
-      if (e.isComposing || (t != el && t.localName && own(t, q))) return false;
-      if (/^[a-z]$/.test(q) ? k.toLowerCase() != q && (/^[a-z]$/i.test(k) || e.code != 'Key' + q.toUpperCase()) : k != q) return false;
-      const loose = m & 32, altGr = loose && e.getModifierState?.('AltGraph');
-      const want = (m & 15) | (m & 16 ? (mac ? 8 : 1) : 0);
-      const have = (altGr ? 0 : (e.ctrlKey ? 1 : 0) | (e.altKey ? 2 : 0)) | (e.shiftKey ? 4 : 0) | (e.metaKey ? 8 : 0);
-      if ((want ^ have) & (loose && !(m & 4) ? 11 : 15)) return false;
-      e.preventDefault();
-      return true;
-    };
+    const mac = isMac();
+    app.ext.keys = ({ b, el }: BoundBinding, e: KeyboardEvent) => keyMatch(b.q!, b.m ?? 0, el as Element, e, mac);
   },
 };
 

@@ -10,17 +10,20 @@ import sinter from '../../src/vite.js';
 const root = resolve(__dirname, '../fixtures/vite-app');
 const src = resolve(__dirname, '../../src');
 const out = mkdtempSync(join(tmpdir(), 'sinter-vite-'));
-afterAll(() => rmSync(out, { recursive: true, force: true }));
+afterAll(() => { if (!process.env.KEEP) rmSync(out, { recursive: true, force: true }); else console.log(out); });
 
-const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?([\w-]+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
+const alias = [{ find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?([\w-]+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
 
-/** the page's head scripts, first in the head: the shared one (`sinter-head-…`) and the page's own (`<page>-head-…`) */
-function heads(html: string, dir: string, page = 'index') {
-  const shared = new RegExp(`<script src="/assets/(sinter-head-[\\w-]+\\.js)"( data-sn-i18n="([^"]+)")?></script>`).exec(html);
-  const own = new RegExp(`<script src="/assets/(${page}-head-[\\w-]+\\.js)"></script>`).exec(html);
+/** the page's classic scripts, in the head: the runtime every page shares (`sn-rt-c-…`) and the page's own (`<page>-c-…`) */
+function scripts(html: string, dir: string, page = 'index') {
+  const shared = /<script src="\/assets\/(sn-rt-c-[\w-]{8}\.js)" data-sn-rt><\/script>/.exec(html);
+  const own = new RegExp(`<script src="/assets/(${page}-c-[\\w-]{8}\\.js)"( async fetchpriority="high")? data-sn-page></script>`).exec(html);
   const read = (m: RegExpExecArray | null) => (m ? readFileSync(join(dir, 'assets', m[1]!), 'utf8') : '');
-  return { shared, own, sharedCode: read(shared), ownCode: read(own), i18n: shared?.[3] ? JSON.parse(shared[3].replace(/&#34;/g, '"')) : null };
+  return { shared, own, sharedCode: read(shared), ownCode: read(own) };
 }
+
+/** every script a build wrote */
+const allJs = (dir: string) => readdirSync(join(dir, 'assets')).filter((f) => f.endsWith('.js')).map((f) => readFileSync(join(dir, 'assets', f), 'utf8')).join('\n');
 
 async function run(outDir: string) {
   return build({ root, logLevel: 'silent', plugins: [sinter()], resolve: { alias }, build: { outDir, emptyOutDir: true, minify: false } });
@@ -29,16 +32,21 @@ async function run(outDir: string) {
 test('builds a page: rewritten HTML, page module, helpers, namespace members and called actions', async () => {
   await run(out);
   const html = readFileSync(join(out, 'index.html'), 'utf8');
-  // no directive is left; the head scripts, the shared one then the page's, come before the page bundle and its preloads
-  const tags = /<script src="\/assets\/sinter-head-[\w-]+\.js"><\/script>\s*<script src="\/assets\/index-head-[\w-]+\.js"><\/script>/.exec(html);
-  expect(tags).not.toBeNull();
-  expect(tags!.index).toBeLessThan(html.search(/<script type="module"|<link rel="modulepreload"/));
-  expect(html).not.toContain('data-sn-');
+  // no directive is left; in the head, the shared runtime then the page's script, classic: no module, nothing preloaded
+  const h = scripts(html, out);
+  expect(h.shared).not.toBeNull();
+  expect(h.own).not.toBeNull();
+  expect(h.shared!.index).toBeLessThan(h.own!.index);
+  expect(h.own!.index).toBeLessThan(html.indexOf('</head>'));
+  expect(html).not.toMatch(/<script type="module"|<link rel="modulepreload"/);
+  // (what stays: the scripts' marks, and the mark of an element with a click handler, which the runtime holds a click on until it is bound)
+  expect(html).toContain('<button data-sn="3" data-sn-click="">Greet</button>');
+  expect(html.replace(/ data-sn-(rt|page)>/g, '>').replace(/ data-sn-click=""/g, '')).not.toContain('data-sn-');
   expect(html).not.toContain('blocking=');
   expect(html).not.toContain('sn-resource');
-  // the page bundle is async: it does not wait for the stylesheets
-  expect(html).toMatch(/<script type="module" crossorigin src="\/assets\/[^"]+\.js" async><\/script>/);
-  const js = readdirSync(join(out, 'assets')).filter((f) => f.endsWith('.js')).map((f) => readFileSync(join(out, 'assets', f), 'utf8')).join('\n');
+  // `head: 'block'` (the default): the page's script holds the parser, the body renders as it is parsed
+  expect(h.own![2]).toBeUndefined();
+  const js = allJs(out);
   expect(js).toContain('People');
   expect(js).toContain('toUpperCase');
   expect(js).toContain('X-Sinter');
@@ -46,30 +54,6 @@ test('builds a page: rewritten HTML, page module, helpers, namespace members and
   expect(js).not.toContain('never called');
   expect(js).not.toContain('tree-shaken');
   expect(js).not.toMatch(/(^|[^.\w$])eval\(|new Function\(/);
-});
-
-test('next-page data: every page shares one module describing the pages; `prefetch: false` leaves it out', async () => {
-  const js = (dir: string) => readdirSync(join(dir, 'assets')).filter((f) => f.endsWith('.js')).map((f) => readFileSync(join(dir, 'assets', f), 'utf8')).join('\n');
-  await run(out);
-  // the fixture's index page: its people request needs nothing but the URL
-  expect(js(out).replace(/\s+/g, '')).toContain(`prefetch([{m:["/","/index.html"],r:[{"u":0,"k":1}],f:[($)=>"/api/people"]`);
-  const dir = join(out, 'no-prefetch');
-  await build({ root, logLevel: 'silent', resolve: { alias }, build: { outDir: dir, emptyOutDir: true, minify: false }, plugins: [sinter({ prefetch: false })] });
-  expect(js(dir)).not.toContain('"/index.html"');
-  expect(js(dir)).not.toContain('pointerover');
-});
-
-test('next-page data with `sinter({ apis })`: the request with its API\'s base and configured shape', async () => {
-  const js = (dir: string) => readdirSync(join(dir, 'assets')).filter((f) => f.endsWith('.js')).map((f) => readFileSync(join(dir, 'assets', f), 'utf8')).join('\n');
-  const dir = join(out, 'apis');
-  // the fixture writes `/api/people`: with the API's base `/api` and the shape in the config, the same request
-  const page = join(root, 'index.html'), original = readFileSync(page, 'utf8');
-  writeFileSync(page, original.replace('src="/api/people" key="id"', 'src="/people"'));
-  try {
-    await build({ root, logLevel: 'silent', resolve: { alias }, build: { outDir: dir, emptyOutDir: true, minify: false },
-      plugins: [sinter({ apis: { app: { base: '/api', operations: { 'GET /people': { key: 'id', type: 'any' } } } } })] });
-  } finally { writeFileSync(page, original); }
-  expect(js(dir).replace(/\s+/g, '')).toContain(`prefetch([{m:["/","/index.html"],r:[{"u":0,"k":1}],f:[($)=>"/api/people"]`);
 });
 
 test('`<html data-sn-prefetch="off">`: the page is in neither the next-page module nor the rules', async () => {
@@ -123,7 +107,7 @@ test('embedded data: `sinter-embed.json` lists each placeholder with its `data-s
   expect(readdirSync(join(out, 'no-embed'))).not.toContain('sinter-embed.json');
 });
 
-test('`embed: true`: placeholders for the resources only the URL decides, last in the head; those are not preloaded; `early="off"` and state-dependent ones keep the browser\'s request', async () => {
+test('`embed: true`: placeholders for the resources only the URL decides, in the head before the scripts; those are not preloaded; `early="off"` and state-dependent ones keep the browser\'s request', async () => {
   const page = join(root, 'index.html');
   const original = readFileSync(page, 'utf8');
   writeFileSync(page, original.replace('<sn-resource name="people"', `<sn-resource name="person" src="/api/people/{$url.id}" when="$url.id && $url.tab != 'off'"></sn-resource><p data-sn-text="person.name"></p>
@@ -132,14 +116,10 @@ test('`embed: true`: placeholders for the resources only the URL decides, last i
   try {
     const plain = join(out, 'embed-off');
     await build({ root, logLevel: 'silent', resolve: { alias }, build: { outDir: plain, emptyOutDir: true, minify: false }, plugins: [sinter()] });
-    // the fixture's config adds a header (`header('X-Sinter', '1')`): a request sent before the middleware runs would
-    // only be sent again with it, so nothing is requested early, and the early file carries no request code
-    // (test/vite/early-middleware.test.ts)
+    // the fixture's config adds a header (`header('X-Sinter', '1')`): a request preloaded without it would only be
+    // sent again with it, so nothing is preloaded (test/vite/early-middleware.test.ts)
     const plainHtml = readFileSync(join(plain, 'index.html'), 'utf8');
     expect(plainHtml).not.toContain('rel="preload" as="fetch"');
-    const early = readFileSync(join(plain, 'assets', readdirSync(join(plain, 'assets')).find((f) => /^index-head-.*\.js$/.test(f))!), 'utf8');
-    expect(early).not.toContain('/api/people');
-    expect(early).not.toMatch(/\brequests\b/);
     expect(readdirSync(plain)).not.toContain('sinter-embed.json');
     const dir = join(out, 'embed-on');
     await build({ root, logLevel: 'silent', resolve: { alias }, build: { outDir: dir, emptyOutDir: true, minify: false }, plugins: [sinter({ embed: true })] });
@@ -151,10 +131,15 @@ test('`embed: true`: placeholders for the resources only the URL decides, last i
     expect(by.person).toMatchObject({ src: ['/api/people/', { url: 'id' }], when: { and: [{ url: 'id' }, { url: 'tab', ne: 'off' }] } });
     // the data comes with the page: no preload for it
     expect(html).not.toContain('href="/api/people"');
-    // last in the head, after Vite's tags (the page module, its stylesheet)
+    // in the head after Vite's tags (the stylesheets), before the scripts, which read them as they run
     const head = html.slice(0, html.indexOf('</head>'));
-    const last = Math.max(head.lastIndexOf('<script type="module"'), head.lastIndexOf('<link'));
-    for (const d of p.data) expect(head.indexOf(`<script type="application/json" data-sn="${d.id}"></script>`)).toBeGreaterThan(last);
+    const last = head.lastIndexOf('<link'), first = head.indexOf('<script src=');
+    expect(first).toBeGreaterThan(0);
+    for (const d of p.data) {
+      const at = head.indexOf(`<script type="application/json" data-sn="${d.id}"></script>`);
+      expect(at).toBeGreaterThan(last);
+      expect(at).toBeLessThan(first);
+    }
   } finally {
     writeFileSync(page, original);
   }
@@ -178,23 +163,21 @@ test('`delivery: \'header\'`: a rules file at the site root, no inline script; `
   }
 });
 
-test('a page that uses data-sn-transition gets the hold script in its own head script, before its page module; others do not', async () => {
+test('a page that uses data-sn-transition gets the morph in its scripts; others do not', async () => {
   const page = join(root, 'index.html');
   const original = readFileSync(page, 'utf8');
-  const plain = readFileSync(join(out, 'index.html'), 'utf8');
-  expect(heads(plain, out).ownCode).not.toContain('sn:vt');
+  await run(out);
+  expect(allJs(out)).not.toContain('sn:vt');
   writeFileSync(page, original.replace('<input data-sn-model="q">', '<input data-sn-model="q"><h2 data-sn-transition="\'people\'">People</h2>'));
   try {
     const dir = join(out, 'hold');
-    await build({ root, logLevel: 'silent', resolve: { alias }, build: { outDir: dir, emptyOutDir: true, minify: false }, plugins: [sinter()] });
+    await build({ root, logLevel: 'silent', plugins: [sinter()], resolve: { alias }, build: { outDir: dir, emptyOutDir: true, minify: false } });
     const html = readFileSync(join(dir, 'index.html'), 'utf8');
-    // the hold script is in the page's own head script (with its early bindings): one tag, before the page module
-    const h = heads(html, dir), module = html.search(/<script type="module" crossorigin src="\/assets\/index-[\w-]+\.js" async>/);
-    expect(h.own).not.toBeNull();
-    expect(html.indexOf(h.own![0])).toBeLessThan(module);
-    expect(h.ownCode).toContain('sn:vt');
-    expect(h.sharedCode).not.toContain('sn:vt');
-    expect(readdirSync(join(dir, 'assets')).some((f) => /^sinter-(hold|paint)-/.test(f))).toBe(false);
+    // the page's script renders as the parser goes: nothing to hold, no script of sinter's but the two
+    const h = scripts(html, dir);
+    expect(h.sharedCode + h.ownCode).toContain('sn:vt');
+    expect(html.match(/<script src=/g)).toHaveLength(2);
+    expect(readdirSync(join(dir, 'assets')).filter((f) => /-head-|^sinter-(hold|paint)-/.test(f))).toEqual([]);
   } finally {
     writeFileSync(page, original);
   }
@@ -220,7 +203,9 @@ test('by default every page carries inline rules for the app\'s paths; `prefetch
 
 test('the renamed options fail naming the new form', () => {
   expect(() => sinter({ prefetch: { page: 'prerender' } } as never)).toThrow('sinter({ prefetch }): no option `page`; it takes `data` and `html`');
-  expect(() => sinter({ firstPaint: { budgt: 1 } } as never)).toThrow('sinter({ firstPaint }): no option `budgt`; it takes `budget`');
+  expect(() => sinter({ firstPaint: { budget: 1 } } as never)).toThrow("sinter({ firstPaint }) is gone: each page renders from one script of its own, in the head, as the parser passes its elements (no separate early script); `head: 'async'` loads it without holding the parser");
+  expect(() => sinter({ lean: true } as never)).toThrow('sinter({ lean }) is gone');
+  expect(() => sinter({ head: 'defer' } as never)).toThrow("sinter({ head }): takes `'block'` or `'async'`, not \"defer\"");
   expect(() => sinter({ speculation: 'prerender' } as never)).toThrow('sinter({ speculation }) is renamed to `prefetch: { html: { prerender: true } }`');
   // one spelling of prerendering: the object's `prerender`, where a value the build decides per page has room
   expect(() => sinter({ prefetch: { html: 'prerender' } } as never)).toThrow("sinter({ prefetch: { html: 'prerender' } }) is renamed to `html: { prerender: true }`");
@@ -230,7 +215,7 @@ test('the renamed options fail naming the new form', () => {
   expect(() => sinter({ prefetch: { html: 'prefetch' } } as never)).toThrow("sinter({ prefetch: { html: 'prefetch' } }) is renamed to `html: true`");
   expect(() => sinter({ prefetch: { html: { mode: 'prerender', delivery: 'header' } } } as never)).toThrow("is renamed to `html: { prerender: true, delivery: 'header' }`");
   expect(() => sinter({ prefetch: { html: { delivry: 'header' } } } as never)).toThrow('sinter({ prefetch: { html } }): no option `delivry`; it takes `prerender` and `delivery`');
-  expect(() => sinter({ earlyBudget: 20000 } as never)).toThrow('sinter({ earlyBudget }) is renamed to `firstPaint: { budget: 20000 }`');
+  expect(() => sinter({ earlyBudget: 20000 } as never)).toThrow('sinter({ earlyBudget }) is gone');
   expect(() => sinter({ typechek: true } as never)).toThrow('sinter({ typechek }) is not an option. Did you mean `typecheck`?');
   expect(() => sinter({ fonts: true } as never)).toThrow('sinter({ fonts }): takes `false` or `{ bundle, preload }`, not true');
   expect(() => sinter({ fonts: false })).not.toThrow();
@@ -329,122 +314,95 @@ test('typecheck: type errors fail `vite build` with SN208', async () => {
   }
 });
 
-test('first paint: a classic head script per page over one shared by every page, before the page module; nothing render-blocking', async () => {
-  const dir = join(out, 'first-paint');
-  const logs: string[] = [];
-  await build({
-    root, resolve: { alias }, build: { outDir: dir, emptyOutDir: true, minify: false },
-    customLogger: { info: (m: string) => { logs.push(m); }, warn: (m: string) => { logs.push(m); }, warnOnce: () => {}, error: () => {}, clearScreen: () => {}, hasErrorLogged: () => false, hasWarned: false } as never,
-    plugins: [sinter({ firstPaint: { budget: 1  }})],
-  });
+test('classic scripts: the page\'s over a runtime every page shares, nothing imported; the app\'s early module runs first', async () => {
+  const dir = join(out, 'classic');
+  await build({ root, logLevel: 'silent', resolve: { alias }, build: { outDir: dir, emptyOutDir: true, minify: false }, plugins: [sinter()] });
   const html = readFileSync(join(dir, 'index.html'), 'utf8');
-  const h = heads(html, dir);
-  expect(h.shared).not.toBeNull();
-  expect(h.own).not.toBeNull();
-  const page = /<script type="module" crossorigin src="\/assets\/(index-[\w-]+\.js)" async><\/script>/.exec(html);
-  expect(page).not.toBeNull();
-  expect(html.indexOf(h.shared![0])).toBeLessThan(html.indexOf(h.own![0]));
-  expect(html.indexOf(h.own![0])).toBeLessThan(html.indexOf(page![0]));
-  expect(html).not.toContain('blocking=');
+  const h = scripts(html, dir);
   // classic scripts, nothing imported, nothing requested for them ahead of their tags
   for (const code of [h.sharedCode, h.ownCode]) {
     expect(code).not.toMatch(/^\s*(import|export)\s/m);
     expect(code).not.toMatch(/\bimport\(/);
   }
-  expect(html.slice(0, html.indexOf(h.own![0]))).not.toContain('rel="modulepreload"');
-  // the shared one: the app's early module and the runtime; the page's: its compiled bindings, over the runtime's global
-  expect(h.sharedCode).toMatch(/dataset\.early = ["']yes["']/);
-  expect(h.sharedCode).toContain('MutationObserver');
-  expect(h.ownCode).not.toContain('MutationObserver');
-  expect(h.ownCode).not.toMatch(/dataset\.early = /);
+  expect(html.slice(0, h.shared!.index)).not.toMatch(/rel="(module)?preload"[^>]*\.js"/);
+  // the shared one: the runtime, on its global; the page's: its bindings and helpers, over that global
+  expect(h.sharedCode).toMatch(/(^|[;}])var __snrt\b/m);
+  expect(h.ownCode).toMatch(/\}\)\(__snrt\);\s*$/);
   expect(h.ownCode).toContain('People');
-  const both = h.sharedCode + h.ownCode;
-  expect(both).toContain('not available early');
-  // not the page's other helpers, nor the page runtime
-  expect(both).not.toContain('toUpperCase');
-  expect(both).not.toContain('mount(');
-  // the page module (async) mounts once the early script has rendered
-  expect(readFileSync(join(dir, 'assets', page![1]!), 'utf8')).toMatch(/await rendered\(\);[\s\S]*mount\(document/);
-  // the build reports the early scripts' size, and warns over the budget with the largest modules
-  expect(logs.find((l) => l.includes('early script of index.html'))).toMatch(/^sinter: warning SN523 first-paint-budget: early script of index\.html: assets\/index-head-[\w-]+\.js [\d.]+ kB gzip \+ assets\/sinter-head-[\w-]+\.js [\d.]+ kB gzip \(shared\), over the first-paint budget of 0\.0 kB.*Largest \(before gzip\): /s);
-  // `firstPaint: false`: everything waits for the page module
-  await build({ root, logLevel: 'silent', resolve: { alias }, build: { outDir: join(dir, 'off'), emptyOutDir: true, minify: false }, plugins: [sinter({ firstPaint: false })] });
-  const off = readFileSync(join(dir, 'off', 'index.html'), 'utf8');
-  expect(off).not.toContain('-head-');
-  expect(off).not.toContain('blocking');
+  expect(h.ownCode).toContain('toUpperCase');
+  expect(h.sharedCode).not.toContain('People');
+  // the app's early module (src/sinter.early.js) runs before anything renders
+  expect(h.sharedCode + h.ownCode).toMatch(/dataset\.early\s*=\s*["'`]yes["'`]/);
+  // `head: 'async'`: the page's script does not hold the parser
+  await build({ root, logLevel: 'silent', resolve: { alias }, build: { outDir: join(dir, 'async'), emptyOutDir: true, minify: false }, plugins: [sinter({ head: 'async' })] });
+  expect(scripts(readFileSync(join(dir, 'async', 'index.html'), 'utf8'), join(dir, 'async')).own![2]).toBe(' async fetchpriority="high"');
 });
 
-test('first paint: an early binding that checks a URL: the check is in the shared head script once, not in the page\'s', async () => {
+test('a binding that checks a URL: the check is in the page\'s scripts once (a build of one page: one script)', async () => {
   const file = join(root, 'shared.html');
   writeFileSync(file, '<!doctype html><html><head><title>x</title></head><body data-sn-state="{ to: \'/a\' }" data-sn-persist="nav"><a data-sn-attr="{href: to}">a</a><sn-resource name="people" src="/api/people" key="id"></sn-resource><p data-sn-text="people.length"></p></body></html>');
-  const dir = join(out, 'early-shared');
+  const dir = join(out, 'url-check');
   try {
     await build({ root, logLevel: 'silent', resolve: { alias }, build: { outDir: dir, emptyOutDir: true, minify: false, rollupOptions: { input: file } }, plugins: [sinter()] });
   } finally { rmSync(file, { force: true }); }
   // a page with a fixed path is a directory's index (shared.html at /shared/)
-  const h = heads(readFileSync(join(dir, 'shared/index.html'), 'utf8'), dir, 'shared');
-  expect(h.sharedCode).toContain('function urlAllowed');
-  expect(h.ownCode).not.toContain('function urlAllowed');
+  const h = scripts(readFileSync(join(dir, 'shared/index.html'), 'utf8'), dir, 'shared');
+  const check = '(javascript|vbscript|data)';
+  expect((h.sharedCode + h.ownCode).split(check)).toHaveLength(2);
 });
 
-test('first paint: an early module\'s dynamic import is inlined, without a deprecated-option warning', async () => {
-  const early = join(root, 'src', 'sinter.early.js'), lazy = join(root, 'src', 'early-lazy.js');
-  const original = readFileSync(early, 'utf8');
-  writeFileSync(lazy, "export const lazyMark = 'lazy-early-module';\n");
-  writeFileSync(early, original + "import('./early-lazy.js').then((m) => { document.documentElement.dataset.lazy = m.lazyMark; });\n");
+test('a dynamic import in the app\'s modules: a classic script loaded when asked for, without a deprecated-option warning', async () => {
+  const config = join(root, 'src', 'sinter.config.js'), lazy = join(root, 'src', 'config-lazy.js');
+  const original = readFileSync(config, 'utf8');
+  writeFileSync(lazy, "export const lazyMark = 'lazy-config-module';\n");
+  writeFileSync(config, original + "import('./config-lazy.js').then((m) => { document.documentElement.dataset.lazy = m.lazyMark; });\n");
   const said: string[] = [];
   const keep = { warn: console.warn, log: console.log, err: process.stderr.write, out: process.stdout.write };
   console.warn = (...a: unknown[]) => { said.push(a.join(' ')); };
   console.log = (...a: unknown[]) => { said.push(a.join(' ')); };
   process.stderr.write = ((c: string | Uint8Array) => { said.push(String(c)); return true; }) as never;
   process.stdout.write = ((c: string | Uint8Array) => { said.push(String(c)); return true; }) as never;
-  const dir = join(out, 'early-dynamic');
+  const dir = join(out, 'dynamic');
   try {
     await build({ root, logLevel: 'silent', resolve: { alias }, build: { outDir: dir, emptyOutDir: true, minify: false }, plugins: [sinter()] });
   } finally {
     Object.assign(console, { warn: keep.warn, log: keep.log });
     process.stderr.write = keep.err; process.stdout.write = keep.out;
-    writeFileSync(early, original);
+    writeFileSync(config, original);
     rmSync(lazy, { force: true });
   }
-  const html = readFileSync(join(dir, 'index.html'), 'utf8');
-  // the app's early module is in the shared head script
-  const code = heads(html, dir).sharedCode;
-  expect(code).toContain('lazy-early-module');            // in the head script itself
-  // which loads nothing (Vite's preload helper reads import.meta): no dynamic import, and here no static one either
-  expect(code).not.toMatch(/\bimport\(/);
-  expect(code).not.toMatch(/^\s*import\s/m);
+  const h = scripts(readFileSync(join(dir, 'index.html'), 'utf8'), dir);
+  // the page's script loads it (`__snLd`), a classic script of its own
+  expect(h.ownCode).not.toContain('lazy-config-module');
+  expect(h.ownCode).toContain('__snLd(');
+  expect(h.ownCode).not.toMatch(/\bimport\(/);
+  const file = readdirSync(join(dir, 'assets')).find((f) => /^config-lazy-c-[\w-]{8}\.js$/.test(f));
+  expect(file).toBeDefined();
+  expect(readFileSync(join(dir, 'assets', file!), 'utf8')).toContain('lazy-config-module');
   expect(said.join('\n')).not.toMatch(/inlineDynamicImports|codeSplitting/);
 });
 
-test('first paint in the dev server: the early script as in builds, one classic script first in the head, the runtime bundled in', async () => {
+test('the dev server: the page module, no early script', async () => {
   const server = await createServer({ root, logLevel: 'silent', resolve: { alias }, server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', plugins: [sinter()] });
   try {
     const html = await server.transformIndexHtml('/index.html', readFileSync(join(root, 'index.html'), 'utf8'));
-    const tag = html.indexOf('<script src="/@sinter/early/index.html.js"></script>');
-    expect(tag).toBeGreaterThan(0);
-    expect(tag).toBeLessThan(html.indexOf('<script type="module" src="/@sinter/index.html.js"></script>'));
+    expect(html).toContain('<script type="module" src="/@sinter/index.html.js"></script>');
+    expect(html).not.toContain('/@sinter/early/');
     expect(html).not.toContain('blocking=');
-    const js = await server.transformRequest('/@sinter/early/index.html.js');
-    expect(js?.code).toContain('MutationObserver');
-    expect(js?.code).toMatch(/dataset\.early = ["']yes["']/);   // the app's early module
-    expect(js?.code).not.toMatch(/^\s*(import|export)\s/m);
   } finally {
     await server.close();
   }
 });
 
-test('source maps in the dev server: the page and early modules map their expressions to the HTML', async () => {
+test('source maps in the dev server: the page module maps its expressions to the HTML', async () => {
   const devAlias = [{ find: '@tiaforge-ui/sinter/runtime/dev', replacement: `${src}/dev.ts` }, ...alias];
   const server = await createServer({ root, logLevel: 'silent', resolve: { alias: devAlias }, server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', plugins: [sinter()] });
   try {
     await server.transformIndexHtml('/index.html', readFileSync(join(root, 'index.html'), 'utf8'));
-    for (const id of ['/@sinter/index.html.js', '/@sinter/early/index.html.js']) {
-      const r = await server.transformRequest(id);
-      const map = r?.map as { sources?: string[]; mappings: string } | null | undefined;
-      expect(map?.sources, id).toContain(join(root, 'index.html'));
-      expect(map?.mappings, id).toMatch(/[A-Za-z]/);
-    }
+    const r = await server.transformRequest('/@sinter/index.html.js');
+    const map = r?.map as { sources?: string[]; mappings: string } | null | undefined;
+    expect(map?.sources).toContain(join(root, 'index.html'));
+    expect(map?.mappings).toMatch(/[A-Za-z]/);
   } finally {
     await server.close();
   }
@@ -531,13 +489,20 @@ test('an app without messages pays nothing: no i18n module, picker or language f
 });
 
 test('strict: the build\'s warnings fail it after it has run, all of them; `allow` keeps a code a warning', async () => {
+  // a link built at run time to a page that moved (SN521)
+  const app = mkdtempSync(join(tmpdir(), 'sinter-strict-'));
+  const page = (title: string, body: string) => `<!doctype html><html><head><title>${title}</title></head><body>${body}</body></html>`;
+  writeFileSync(join(app, 'list.html'), page('List', '<div data-sn-state="{ n: 1 }"><a data-sn-attr="{ href: \'/item.html?n=\' + n }">item</a><button data-sn-on-click="n++">+</button></div>'));
+  writeFileSync(join(app, 'item.html'), page('Item', '<p>item</p>'));
   const quiet = { info: () => {}, warn: () => {}, warnOnce: () => {}, error: () => {}, clearScreen: () => {}, hasErrorLogged: () => false, hasWarned: false } as never;
   const run = (strict: NonNullable<Parameters<typeof sinter>[0]>['strict'], dir: string) => build({
-    root, resolve: { alias }, customLogger: quiet, build: { outDir: join(out, dir), emptyOutDir: true, minify: false },
-    plugins: [sinter({ firstPaint: { budget: 1 }, strict, typecheck: false })],
+    root: app, resolve: { alias }, customLogger: quiet, build: { outDir: join(out, dir), emptyOutDir: true, minify: false, rollupOptions: { input: [join(app, 'list.html'), join(app, 'item.html')] } },
+    plugins: [sinter({ strict, typecheck: false })],
   });
-  await expect(run(true, 'strict')).rejects.toThrow(/warning\(s\) fail the build in strict mode[\s\S]*sinter: warning SN523 first-paint-budget: early script of index\.html/);
-  await run({ allow: { SN523: 'the fixture has no budget' } }, 'strict-allow');
-  expect(() => sinter({ strict: { allow: { SN523: '' } } })).toThrow(/`allow.SN523` takes the reason/);
+  try {
+    await expect(run(true, 'strict')).rejects.toThrow(/warning\(s\) fail the build in strict mode[\s\S]*sinter: warning SN521 redirected-link: list\.html builds a link to item\.html/);
+    await run({ allow: { SN521: 'the test links to the file' } }, 'strict-allow');
+  } finally { rmSync(app, { recursive: true, force: true }); }
+  expect(() => sinter({ strict: { allow: { SN521: '' } } })).toThrow(/`allow.SN521` takes the reason/);
   expect(() => sinter({ strict: { allow: { SN999: 'x' } } })).toThrow(/`SN999` in `allow` is not a diagnostic code/);
 });

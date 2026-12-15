@@ -481,7 +481,6 @@ function element(cx: Compiler, el: P5Element, ctx: Ctx, index: number, prevIf: {
   }
 
   const node: NodeDef = { tag: el.tagName, p: ctx.stateIdx, b: [] };
-  if (ctx.scope.component?.late) cx.lateNodes.add(node);
   const inDialog = ctx.dialog || el.tagName === 'dialog';
   if (inDialog) node.dl = 1;
   const inForm = ctx.form || el.tagName === 'form';
@@ -585,8 +584,6 @@ function element(cx: Compiler, el: P5Element, ctx: Ctx, index: number, prevIf: {
     const code = `($) => [${local}, { ${props.map((l) => `${JSON.stringify(l.name)}: (${l.code})`).join(', ')} }, ${JSON.stringify(keys)}]`;
     const cmp = devBinding(cx, { k: 'cmp', f: cx.fn(code, { el, attr: null, shift: 0 }), d: [...new Set(props.flatMap((l) => l.deps))].sort(), ...(writes.length ? { w: writes } : {}) });
     node.b.push(cmp);
-    const file = cx.componentFiles.get(use.name)!;
-    if (file.early && !file.earlyDefault) report(cx, use.template, null, 'SN312', `the early renderer of \`<${use.name}>\` (\`${file.early}\`) has no default export`, 0, '`export default function (root: Element, props) { … }`: it fills the component\'s root before the page module loads');
   }
   // `data-sn-ref="name"`: an element of a component's markup, for its script (`this.refs.name`)
   if (has('ref')) ref(cx, el, scope, node);
@@ -659,6 +656,10 @@ function element(cx: Compiler, el: P5Element, ctx: Ctx, index: number, prevIf: {
     if (content && isTemplate && has('for')) spaceFor(cx, el, node, ctx);
   }
   stripSn(el);
+  // an element of the page's markup with a click or submit handler (an action's trigger too): a click or submit on it
+  // before the page's script has bound it (`head: 'async'` paints the markup first) is held by the runtime and replayed
+  // once it is bound (lean/rt.ts `early`)
+  if (hasDirectives && ctx.tid < 0) for (const t of ['click', 'submit']) if (node.b.some((b) => b.k === 'on' && b.n === t)) setAttr(el, 'data-sn-' + t, '');
 
   if (content) {
     if (inDialog || cx.dlTemplates.has(ctx.tid)) cx.dlTemplates.add(content.tid);

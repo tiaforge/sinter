@@ -2,70 +2,32 @@
 // into the test DOM, and drive requests, streams and time deterministically.
 // No test-runner imports: works with Vitest or anything else, on jsdom or happy-dom.
 import { compileParts } from '../compiler/passes.js';
+import type { Switches } from '../compiler/proc.js';
 import { inlineScripts } from '../compiler/components.js';
-import { earlyPage } from '../compiler/index.js';
 import { applyStrict, formatDiagnostic, strictOf, type Strict } from '../compiler/diagnostics.js';
 import { apiOrigins, defaultApiRenamed, resolveApis, runtimeApi, type ApiOptions, type ApisDef } from '../compiler/apis.js';
 import type { OpenApiSpec } from '../compiler/openapi.js';
 import type { Diagnostic } from '../compiler/diagnostics.js';
-import { compactIR } from '../ir.js';
 import type { CompileLibrary, CompiledParts, HelperManifest } from '../compiler/types.js';
 import { functionVerdict, type FoldVerdict } from '../fold-check.js';
 import { functionWrites, writePlace } from '../helper-writes.js';
-import * as earlyExports from '../early.js';
-import { configured, observe, requests } from '../early.js';
 import { install as installMessages } from '../messages.js';
 import { format as formatMessage, inline as inlineMessage } from '../messages/format.js';
 import { flatten as flattenMessages } from '../messages/parse.js';
 import { nsLocal } from '../compiler/expr.js';
-import { instance, mount, scopeState, type App, type Feature, type Transport } from '../runtime/app.js';
+import type { Transport } from '../runtime/app.js';
+import { mountLean, resetLean, type LeanApp } from './lean.js';
 import { config, type Middleware } from '../runtime/config.js';
 import type { Env } from '../runtime/env.js';
-import { tokens } from '../runtime/request.js';
-import { $tokens, signInTarget } from '../token.js';
-import signedIn from '../signed-in.js';
 import { $k } from '../runtime/security.js';
 import { $href, $hq, $hv } from '../runtime/url.js';
 import * as builtins from '../runtime/helpers.js';
 import { remote, resolveRemote, type RemoteImages } from '../remote.js';
-import cache from '../cache.js';
-import back from '../back.js';
-import refresh from '../refresh.js';
-import versions from '../versions.js';
-import dev, { warningSink, type RuntimeWarning } from '../dev.js';
+import { warningSink, type RuntimeWarning } from '../dev.js';
 import type { EventSenders } from '../event-senders.js';
 export { eventSenders, type EventSenders } from '../event-senders.js';
 export type { RuntimeWarning } from '../dev.js';
-import optimistic from '../optimistic.js';
-import paginate from '../paginate.js';
-import fanOut from '../for.js';
-import persist from '../persist.js';
-import options from '../options.js';
-import keys from '../keys.js';
-import writeThrough from '../write-through.js';
-import transition from '../transition.js';
-import fields from '../fields.js';
-import form from '../form.js';
-import select from '../select.js';
-import location from '../location.js';
-import typing from '../typing.js';
-import queryLinks from '../query-links.js';
-import navigate from '../navigate.js';
-import call from '../call.js';
-import debounce from '../debounce.js';
-import components from '../components.js';
-import nested from '../nested.js';
-import lets from '../lets.js';
-import computed from '../computed.js';
 import { runJob, type JobNeed } from '../compute-key.js';
-import confirm from '../confirm.js';
-import models from '../models.js';
-import sse from '../sse.js';
-import { lists, prefetch, type PrefetchPage } from '../prefetch.js';
-import * as prefetchExports from '../prefetch.js';
-import { pagePaths } from '../prefetch-build.js';
-
-const FEATURES: Record<string, Feature> = { components, nested, lets, dev, sse, optimistic, paginate, persist, cache, back, versions, refresh, for: fanOut, options, keys, 'write-through': writeThrough, fields, form, select, location, typing, 'query-links': queryLinks, navigate, call, debounce, confirm, models, transition, 'signed-in': signedIn };
 
 // ---- requests
 
@@ -268,11 +230,6 @@ export interface RenderOptions {
   layouts?: Record<string, string>;
   /** the scripts of components, by name: the module (`await import('../src/components/task-ring.ts')`) or the class */
   scripts?: Record<string, unknown>;
-  /**
-   * the early renderers of components, by name (docs/components.md#early-renderers): the module
-   * (`await import('../src/components/doc-view.early.ts')`) or its default export; run by the early chunk (`firstPaint`)
-   */
-  earlyRenderers?: Record<string, unknown>;
   /** localStorage and sessionStorage (default: empty ones); pass the previous page's to test what carries over */
   storage?: Storage;
   session?: Storage;
@@ -291,10 +248,19 @@ export interface RenderOptions {
    */
   messages?: Record<string, Record<string, string>>;
   /**
-   * first paint: compile with build-time constants and run the page's early chunk (the app's
-   * early module, then the early bindings) before mounting, as the built page does in the browser
+   * first paint: the page compiled with its head's preload links, as a build has them; `early` (the app's early module)
+   * and `afterEarly` run before the page's script, as a built page's script imports the early module first
    */
   firstPaint?: true | FirstPaintTestOptions;
+  /**
+   * @internal the first frame (docs/spec.md, "The first frame"; src/lean/ff.ts): where a build with `head: 'async'`
+   * would give the page one, its first-frame module is generated and run before the page mounts, and the body it drew
+   * must be the body of the page's first render, on all the first frame drew (src/lean/ff-check.ts; else render()
+   * rejects, naming the first difference). `SINTER_FF=1` turns it on for every render (this repository's behaviour
+   * suite has it on, test/lean-skips-setup.ts; `SINTER_FF=0` off); `SINTER_FF=log:<file>` notes each page that has one
+   * (and a difference) in that file instead of rejecting
+   */
+  firstFrame?: boolean;
   /**
    * @internal helpers the server runs (`sinter({ compute })`, docs/compute.md): the page compiles as a build with
    * embedded data and `helpers` listed (`'crunch.parse'`); `run` stands for the server, by helper, the function it runs
@@ -302,11 +268,6 @@ export interface RenderOptions {
    * placeholder; a helper without one leaves its placeholders empty, as a server without compute does
    */
   compute?: { helpers: string[]; run?: Record<string, (...args: any[]) => unknown> };
-  /**
-   * the app's other pages, by file (`'article.html'`), for next-page data: links to them request their
-   * data ahead, as in a build. A page answers at its `data-sn-path` patterns, else at its file's paths
-   */
-  pages?: Record<string, string>;
   /** deprecated with `sinter({ openapi })`, until 1.0: `apis: { main: { openapi } }`. An OpenAPI 3 document (parsed), as `sinter({ openapi })` gives the compiler: types resources and actions, and write-through knows the entities */
   openapi?: unknown;
   /**
@@ -365,15 +326,15 @@ export interface HistoryWrite {
 }
 
 export interface FirstPaintTestOptions {
-  /** stands for the app's early module (`src/sinter.early.ts`): runs before the early bindings */
+  /** stands for the app's early module (`src/sinter.early.ts`): runs before the page's script */
   early?: () => void;
-  /** runs after the early chunk, before the page module mounts (e.g. to watch what mounting changes) */
+  /** runs after `early`, before the page's script runs (e.g. to watch what mounting changes) */
   afterEarly?: () => void;
 }
 
 export interface Rendered {
   root: HTMLElement;
-  app: App;
+  app: LeanApp;
   /**
    * The nearest `data-sn-state` scope of `el`, to change state the way the page cannot from a test: `update(fn)`
    * marks the whole scope. A field the build used as a constant (nothing on the page writes it) has no bindings
@@ -416,32 +377,12 @@ export interface StateHandle<T = any> {
 
 interface Timer { id: number; at: number; fn: () => void; kind: string }
 
-let current: App | null = null;
+let current: LeanApp | null = null;
 const realSetTimeout = globalThis.setTimeout.bind(globalThis);
 const tick = () => new Promise<void>((r) => realSetTimeout(r, 0));
 const PAGE = '/test/page.html';
 
-/**
- * What the built page shows before its module has run: the page compiled with its build-time
- * constants, written into the document, and its early chunk run over it. Nothing is mounted:
- * bindings that wait for data are as the HTML has them.
- */
-export async function firstPaint(html: string, options: Pick<RenderOptions, 'helpers' | 'files' | 'components' | 'scripts' | 'earlyRenderers' | 'storage' | 'messages' | 'locale' | 'lazyHelpers' | 'compute'> & FirstPaintTestOptions = {}): Promise<{ root: HTMLElement; html: string }> {
-  if (current) { current.destroy(); current = null; }
-  releaseLocale();
-  const { files, components, scripts, earlyRenderers } = options;
-  const helpers = withMessages(options);
-  const { parts } = compilePage(html, { helpers, ...(files ? { files } : {}), ...(components ? { components } : {}), ...(scripts ? { scripts } : {}), ...(earlyRenderers ? { earlyRenderers } : {}), ...(options.lazyHelpers ? { lazyHelpers: options.lazyHelpers } : {}), ...(options.compute ? { compute: options.compute } : {}), ...(options.messages || options.locale !== undefined ? { ...(options.messages ? { messages: options.messages } : {}), ...(options.locale !== undefined ? { locale: options.locale } : {}) } : {}), firstPaint: true });
-  writePage(computedPage(parts, options.compute), options.messages);
-  const env = config.env;
-  config.env = { ...env, storage: () => options.storage ?? null };
-  if (options.messages) messagesLocale(options);
-  else pageLocale(parts, options.locale);
-  try { await paint(parts, helpers, options.early, earlyRenderers); } finally { config.env = env; }
-  return { root: document.body, html: parts.html };
-}
-
-/** the locale sources `render()` and `firstPaint()` set for a page (its messages, the test's `locale`, its `<html lang>`) */
+/** the locale sources `render()` sets for a page (its messages, the test's `locale`, its `<html lang>`) */
 const ownSources = new WeakSet<object>();
 /** a locale source the test configured itself that a render replaced (its messages, its `locale`): back at the next */
 let testSource: typeof config.locale = null;
@@ -506,85 +447,6 @@ function messagesLocale(o: Pick<RenderOptions, 'messages' | 'locale'>) {
   lastSet = config.locale;
 }
 
-/** The early chunk: the app's early module, then the early bindings with the helpers in scope, as the page is parsed. */
-async function paint(parts: CompiledParts, helpers: Record<string, unknown>, app?: () => void, renderers: Record<string, unknown> = {}) {
-  app?.();
-  if (!parts.early) return;
-  const names: string[] = ['$k'], values: unknown[] = [$k];
-  // the components' early renderers, by the component's name (the module's file name)
-  for (const [local, mod] of Object.entries(parts.early.renderers ?? {})) {
-    const m = renderers[/([^/]+)\.early\.[cm]?[jt]s$/.exec(mod)?.[1] ?? ''] as { default?: unknown } | undefined;
-    names.push(local);
-    values.push(typeof m === 'function' ? m : m?.default);
-  }
-  for (const h of parts.early.helpers) { names.push(h); values.push(helpers[h]); }
-  // the built-in formatters the early bindings call, the package's, as a build imports them
-  for (const x of parts.early.formatters ?? []) { names.push(x); values.push((builtins as Record<string, unknown>)[x]); }
-  for (const [ns, members] of Object.entries(parts.early.namespaces)) {
-    for (const m of members) { names.push(nsLocal(ns, m)); values.push((helpers[ns] as Record<string, unknown>)[m]); }
-  }
-  // the compiled renderer, as the early file has it, with the early module's exports it calls
-  const page = earlyPage(parts.early);
-  for (const u of page.uses) { names.push(u); values.push((earlyExports as Record<string, unknown>)[u]); }
-  // helpers the server runs, called early: the early file's lookup over the page's placeholders
-  if (parts.early.ir.cp) { names.push('$cw', '$cq'); values.push(...earlyExports.cz(parts.early.ir.cp)); }
-  // eslint-disable-next-line no-new-func -- tests only; pages load a compiled module
-  const made = new Function(...names, `"use strict"; const f = [\n${parts.early.fns.join(',\n')}\n]; return ${page.code};`)(...values);
-  await parse(() => { configured(); observe(() => made, requests(configured)); });
-}
-
-/**
- * The document parsed again with `early` run from its head, where a page has its early script (`observe`): the
- * written page's nodes are taken out and inserted again one by one in document order, an element before its
- * children, as the parser inserts them, each insertion's observer callback run before the next; then
- * DOMContentLoaded. One node per parser chunk is the order that leaves the most elements open at each pass.
- * The early script stands after the head's leading `<meta>`s and the build-computed values the compiler wrote after
- * them (compile.ts `placeFolded`): there the dev server's tag is (`injectScript`), and a build's head scripts come no
- * earlier (the compiler marks their place before the first stylesheet, module preload or script, at or after that
- * place). So `early` starts with those nodes parsed, and nothing after them.
- */
-async function parse(early: () => void) {
-  const doc = document, top = doc.documentElement;
-  const kids = [...top.childNodes];
-  top.replaceChildren();
-  let state: DocumentReadyState = 'loading';
-  Object.defineProperty(doc, 'readyState', { configurable: true, get: () => state });
-  const put = async (n: Node, parent: Node) => {
-    const inner = [...n.childNodes];
-    for (const c of inner) c.remove();
-    parent.appendChild(n);
-    // the observer's callback, a microtask queued by the insertion
-    await Promise.resolve();
-    for (const c of inner) await put(c, n);
-  };
-  /** a value the compiler wrote for the early script: `<script type="application/json" data-sn="id">` */
-  const value = (n: Node) => n.nodeName == 'SCRIPT' && (n as Element).getAttribute('type') == 'application/json' && /^\d+$/.test((n as Element).getAttribute('data-sn') ?? '');
-  try {
-    const head = kids.find((k) => k.nodeName == 'HEAD');
-    // a page without a <head> element (the parser makes one): the early script is the first thing in it
-    if (!head) early();
-    for (const k of kids) {
-      if (k != head) { await put(k, top); continue; }
-      const inner = [...head.childNodes];
-      // (after the charset declaration, wherever it stands: compile.ts `headStart`)
-      let at = inner.findIndex((n) => n.nodeName == 'META' && ((n as Element).hasAttribute('charset') || (n as Element).getAttribute('http-equiv')?.toLowerCase() == 'content-type')) + 1;
-      for (let i = at; i < inner.length; i++) { const n = inner[i]!; if (n.nodeType == 1 && n.nodeName != 'META' && !value(n)) break; if (n.nodeType == 1) at = i + 1; }
-      for (const c of inner) c.remove();
-      // the head so far, parsed before any script ran (no observer has seen it)
-      top.appendChild(head);
-      for (const c of inner.slice(0, at)) head.appendChild(c);
-      early();
-      for (const c of inner.slice(at)) await put(c, head);
-    }
-    state = 'interactive';
-    doc.dispatchEvent(new Event('DOMContentLoaded'));
-  } finally {
-    delete (doc as { readyState?: unknown }).readyState;
-    // the early file's meeting with the page module: the next page starts without one
-    delete (globalThis as Record<symbol, unknown>)[Symbol.for('sinter.early.page')];
-  }
-}
-
 function compilePage(html: string, options: RenderOptions, strict: Strict = { on: false, allow: new Map() }): { parts: CompiledParts; manifest: HelperManifest; actions: Record<string, unknown>; apis: ApisDef | null; diagnostics: Diagnostic[] } {
   // renamed to the Vite plugin's spelling
   const was = options as { minify?: unknown; remoteImages?: unknown; defaultApi?: unknown };
@@ -621,7 +483,7 @@ function compilePage(html: string, options: RenderOptions, strict: Strict = { on
   const files: Record<string, string> = { ...options.files };
   for (const [name, text] of Object.entries(options.components ?? {})) files[`src/components/${name}.html`] = text;
   for (const [name, text] of Object.entries(options.layouts ?? {})) files[`src/layouts/${name}.html`] = text;
-  // a script's and an early renderer's stand-ins go beside the component's HTML: in a folder of its own when it is in one
+  // a script's stand-in goes beside the component's HTML: in a folder of its own when it is in one
   const base = (name: string) => (files[`src/components/${name}/${name}.html`] !== undefined ? `src/components/${name}/${name}` : `src/components/${name}`);
   // (not for a single-file component: its `<script>` is its script, and `scripts` gives the class that stands for it)
   for (const name of Object.keys(options.scripts ?? {})) {
@@ -631,7 +493,6 @@ function compilePage(html: string, options: RenderOptions, strict: Strict = { on
     const classes = typeof given === 'function' ? [given] : Object.values((given ?? {}) as Record<string, unknown>).filter((v) => typeof v === 'function');
     files[`${base(name)}.ts`] ??= classes.length ? classes.map((c, i) => `export ${i ? '' : 'default '}${(c as () => void).toString()}`).join('\n') : 'export default class {}';
   }
-  for (const name of Object.keys(options.earlyRenderers ?? {})) files[`${base(name)}.early.ts`] ??= 'export default () => {};';
   const proj = options.project;
   const apis = proj ? { specs: proj.openapi, apis: proj.apis } : options.apis ? testApis(options) : null;
   // the messages: compiled in the page's one language, as a build compiles them
@@ -648,6 +509,8 @@ function compilePage(html: string, options: RenderOptions, strict: Strict = { on
     ...(proj?.lazyModule ? { lazyModule: proj.lazyModule } : {}), actions: actionManifest, moduleSrc: 'about:blank', componentNames: proj?.componentNames ?? Object.keys(options.components ?? {}), ...(proj?.libraries?.length ? { libraries: proj.libraries } : {}),
     // lazy packages: any name, loaded by nothing (a test calls the app's functions, which import what they need)
     lazy: true,
+    // (a coverage run only, never a default: the markup minified as a build minifies it before compiling, no stylesheets)
+    ...((process.env as Switches).SN_TEST_MINIFY ? { minify: { styles: [] } } : {}),
     // helper calls over build-time constants run at build time, as in a build: each function's own source decides
     helperValues: helpers, helperFold: helperVerdicts(helpers), helperWrites: helperWritesOf(helpers),
     // helper modules that reach a lazy package: the namespaces in `lazyHelpers`
@@ -664,8 +527,8 @@ function compilePage(html: string, options: RenderOptions, strict: Strict = { on
       const all = Object.keys(files).map((f) => (f.startsWith('/') ? f : `/test/${f.replace(/^\.\//, '')}`));
       return all.filter((f) => f.startsWith(d));
     }),
-    // compiled as a build does (both passes: build-time constants, decided branches, unrolled loops); `firstPaint` runs the early chunk
-    prerender: true, ...(options.firstPaint ? { early: { module: null } } : {}), ...compute,
+    // compiled as a build does (both passes: build-time constants, decided branches, unrolled loops); `firstPaint`: its preload links
+    prerender: true, ...(options.firstPaint ? { preloads: true } : {}), ...compute,
     ...(apis ? { openapi: apis.specs, ...(apis.apis ? { apis: apis.apis } : {}) } : options.openapi ? { openapi: [{ file: 'openapi.yml', doc: options.openapi }] } : {}),
     ...(options.images?.remote ? { remoteImages: resolveRemote(options.images.remote) } : {}),
     // static images stay as written in tests (no files to encode); the stylesheets size bound ones
@@ -768,6 +631,9 @@ function noScriptClass(name: string, module: string, given: unknown): string {
     + `: pass \`scripts: { '${name}': ${pascal} }\`, the class or ${inline ? 'a stand-in for it (a test cannot import the `<script>` block; its testable parts go in a module beside it)' : `the module (\`await import('..${module}')\`)`}`;
 }
 
+let streamsOf: (url: string) => Transport = () => { throw new Error('no render'); };
+const transportNow = (url: string): Transport => streamsOf(url);
+
 export async function render(html: string, options: RenderOptions = {}): Promise<Rendered> {
   if (current) { current.destroy(); current = null; }
   releaseLocale();
@@ -789,12 +655,10 @@ export async function render(html: string, options: RenderOptions = {}): Promise
   const strictly = <A extends unknown[]>(fn: (...a: A) => Promise<void>) => async (...a: A) => { await fn(...a); failOnWarnings(); };
   // the page module's `$apis`: each API's base, credentials, headers and token
   config.apis = apis?.list.map(runtimeApi) ?? [];
-  // and an API with a token: the request layer sends it, as the page module's `$tokens()` sets up
-  if (config.apis.some((a) => a.t)) $tokens(signInTarget); else tokens.on = undefined;
   // and their origins join the allowlist, as the page module's `$origins` does
   if (apis) config.origins = [...new Set([...config.origins, ...apiOrigins(apis)])];
 
-  // function table, with helpers and namespace members in scope
+  // what the expression functions call: helpers and namespace members in scope
   const names: string[] = ['$k'];
   const values: unknown[] = [$k];
   for (const h of parts.helpers.builtin) { names.push(h); values.push(h === '$href' ? $href : h === '$hv' ? $hv : h === '$hq' ? $hq : (builtins as Record<string, unknown>)[h]); }
@@ -826,8 +690,6 @@ export async function render(html: string, options: RenderOptions = {}): Promise
     if (typeof cls !== 'function') throw new Error(noScriptClass(x.name, x.module, m));
     values.push(cls);
   }
-  // eslint-disable-next-line no-new-func -- tests only; pages load a compiled module
-  const fns = new Function(...names, `"use strict"; return [\n${parts.fns.join(',\n')}\n];`)(...values);
 
   // the page
   const doc = document;
@@ -842,7 +704,6 @@ export async function render(html: string, options: RenderOptions = {}): Promise
   const timers: Timer[] = [];
   let nextTimer = 1;
   const navigations: string[] = [];
-  let early: string | null = null;
   const store = options.storage ?? memoryStorage(), session = options.session ?? memoryStorage();
   const winListeners = new Map<string, Set<(e: Event) => void>>();
   let hidden = false;
@@ -853,8 +714,7 @@ export async function render(html: string, options: RenderOptions = {}): Promise
     clearTimeout: (id) => { const i = timers.findIndex((t) => t.id === id); if (i >= 0) timers.splice(i, 1); },
     queueMicrotask: (fn) => queueMicrotask(fn),
     navigate: (url) => { navigations.push(url); },
-    // the early script's sign-in redirect (`data-sn-signed-in`) is the page's: in a browser the page module does not mount after it
-    replace: (url) => { if (url === early) { early = null; return; } navigations.push(`replace ${url}`); },
+    replace: (url) => { navigations.push(`replace ${url}`); },
     fetch: (req) => Promise.reject(new Error(`unexpected network request: ${req.method} ${req.url}; pass \`requests: mockRequests({...})\``)),
     storage: () => store,
     session: () => session,
@@ -877,47 +737,32 @@ export async function render(html: string, options: RenderOptions = {}): Promise
     },
   };
   config.env = env;
+  // (the first frame's locale: the app's own source, which it cannot know, else the page's)
+  const appLocale = !options.messages && (options.locale !== undefined || testLocale());
   if (!options.messages) pageLocale(parts, options.locale);
-  if (options.firstPaint) {
-    const fp = options.firstPaint === true ? {} : options.firstPaint;
-    if (options.messages) messagesLocale(options);
-    const n = navigations.length;
-    await paint(parts, helpers, fp.early, options.earlyRenderers);
-    if (navigations.length > n && navigations.at(-1)!.startsWith('replace ')) early = navigations.at(-1)!.slice(8);
-    fp.afterEarly?.();
-  }
+  if (options.firstPaint && typeof options.firstPaint == 'object') { options.firstPaint.early?.(); options.firstPaint.afterEarly?.(); }
   if (options.messages) messagesLocale(options);
 
-  // next-page data: the other pages described as the build describes them
-  const ahead: PrefetchPage[] = [];
-  for (const [rel, page] of Object.entries(options.pages ?? {})) {
-    const { parts: { prefetch: other } } = compilePage(page, { ...options, firstPaint: undefined });
-    if (!other) continue;
-    const ns = Object.entries(other.namespaces).flatMap(([n, ms]) => ms.map((m) => [`${n}$${m}`, (helpers[n] as Record<string, unknown>)[m]] as const));
-    // eslint-disable-next-line no-new-func -- tests only; pages load a compiled module
-    const f = new Function('$k', ...other.uses, ...other.helpers, ...ns.map(([k]) => k), `"use strict"; return [\n${other.fns.join(',\n')}\n];`)($k, ...other.uses.map((u) => (prefetchExports as Record<string, unknown>)[u]), ...other.helpers.map((h) => helpers[h]), ...ns.map(([, v]) => v));
-    ahead.push({ m: pagePaths(rel, '/', other.path), r: other.res, f, ...(other.a ? { a: other.a } : {}), ...(other.g ? { g: other.g } : {}) });
-  }
-
+  // server events: the test's mock streams, else a transport from configure(); one function across renders, as a
+  // site's pages share their `transport` (a stream a swap hands over is taken only with the same one, rt-sse.ts)
+  streamsOf = (url: string): Transport => {
+    const path = new URL(url, href).pathname;
+    const stream = options.streams?.[url] ?? options.streams?.[path];
+    if (stream) return stream.transport();
+    // a transport from configure() (e.g. a WebSocket or SignalR adapter over a fake connection)
+    const configured = config.transport?.(url);
+    if (configured) return configured;
+    throw new Error(`no mock stream for ${url}; pass \`streams: { '${url}': mockStream() }\``);
+  };
+  const transport = transportNow;
   const requests = options.requests;
-  let app: App;
+  // the page as a build of it runs: the generated script against the runtime, in this environment
+  let app: LeanApp;
+  const ffMode = options.firstFrame ?? (!!process.env.SINTER_FF && process.env.SINTER_FF !== '0');
+  const ff = ffMode ? { mod: await import('../lean/ff.js'), lang: appLocale ? 1 as const : config.locale?.get() ?? null, log: /^log:/.test(process.env.SINTER_FF ?? '') ? process.env.SINTER_FF!.slice(4) : null } : undefined;
+  try { app = mountLean({ parts, names, values, env, request: [...config.request, ...(requests ? [requests] : [])], transport, ff }); }
   // a page that fails to mount leaves nothing behind: the next render starts afresh
-  try { app = mount(doc, {
-    // the IR as the page module carries it
-    ir: compactIR(parts.ir, { names: options.dev ?? true }), fns, env,
-    // as in a build, where every page has the app's prefetch feature
-    features: [...parts.features.map((f) => FEATURES[f]!), ...(parts.ir.cp ? [computed] : []), prefetch(ahead, ahead.some((p) => p.a) ? lists : undefined)],
-    request: [...config.request, ...(requests ? [requests] : [])],
-    transport: (url) => {
-      const path = new URL(url, href).pathname;
-      const stream = options.streams?.[url] ?? options.streams?.[path];
-      if (stream) return stream.transport();
-      // a transport from configure() (e.g. a WebSocket or SignalR adapter over a fake connection)
-      const configured = config.transport?.(url);
-      if (configured) return configured;
-      throw new Error(`no mock stream for ${url}; pass \`streams: { '${url}': mockStream() }\``);
-    },
-  }); } catch (e) { try { instance(doc).destroy(); } catch { /* not registered */ } throw e; }
+  catch (e) { resetLean(); throw e; }
   current = app;
 
   const check = () => {
@@ -976,7 +821,7 @@ export async function render(html: string, options: RenderOptions = {}): Promise
   const fixed = new Set(parts.fixedState ?? []);
   const snap = (v: unknown) => { try { return JSON.stringify(v); } catch { return v; } };
   const state = (el: Element): StateHandle => {
-    const s = scopeState(el);
+    const s = app.stateOf(el);
     // (a state nothing on the page writes, and nothing reads at run time, is left out of the build)
     if (!s) throw Error('sinter: no data-sn-state scope: the element has none, or nothing on the page writes or reads it at run time, so the build left it out');
     const [sid, obj] = s;

@@ -1,8 +1,8 @@
 // A component's names are its own, whatever its root and wherever it is used: inside another component, in
 // slot content, in a template in slot content, as a fill. Each case renders the same over constants
-// (expanded at build time), over state a handler writes (run time), and with the early script.
+// (expanded at build time), and over state a handler writes (run time).
 import { describe, expect, test } from 'vitest';
-import { firstPaint, render } from '../../src/testing/index.js';
+import { render } from '../../src/testing/index.js';
 
 const C: Record<string, string> = {
   'x-plain': `<template data-sn-props="{ href?: string; label: string }"><a data-sn-attr="{ href }" data-sn-text="label"></a></template>`,
@@ -51,13 +51,9 @@ describe('a component\'s names are its own', () => {
     test(name, async () => {
       const fixed = await render(page(body, false), { components: C });
       const live = await render(page(body, true), { components: C });
-      const early = await firstPaint(page(body, true), { components: C });
       await fixed.flush(); await live.flush();
       expect(html(live.root)).toBe(want);
       expect(html(fixed.root)).toBe(want);
-      // the first paint: what it renders before the page module (a loop over state the page writes is the module's)
-      const first = html(early.root);
-      if (/<(a|button)\b/.test(first)) expect(first).toBe(want);
     });
   }
 });

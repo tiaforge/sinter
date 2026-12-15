@@ -87,7 +87,7 @@ page. A server that knows can say so, and `more` names where:
 - Any value works: a truthy one is more, so a next cursor (`more: 'next_cursor'`) counts while it is
   set, and `null` or `''` is the end.
 - It replaces the guess from a full page.
-- Data shown from `cache` or prefetched by the previous page has no `more`: it is guessed until the
+- Data shown from `cache` has no `more`: it is guessed until the
   revalidation answers.
 - The path is read from the whole response, like `total`, not from what `select` picks. With an
   OpenAPI spec it is checked against the response schema (SN308).
@@ -145,7 +145,7 @@ page. Build the whole query: `href="?page=3"` alone drops `tag` (SN519). Buttons
   parameter, replacing the history entry: Back returns to page 3 with the old filter. Back and
   Forward load the URL's page and never reset it.
 - Lists bound to the same parameter page together and reset together.
-- The early request, preload and embedded data ask for the URL's page.
+- The first request, preload and embedded data ask for the URL's page.
 - Only on a numbered list, where every move has a page number when it is made (SN401 elsewhere:
   keyset and append lists move by cursor). The value is a query parameter, `$url.<name>` (SN203
   for anything else); the resource's own `src` or `when` cannot read it (SN401), since each page

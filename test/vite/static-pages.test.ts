@@ -11,7 +11,7 @@ import sinter from '../../src/vite.js';
 import { engines } from '../browser.js';
 
 const src = resolve(__dirname, '../../src');
-const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
+const alias = [{ find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
 const dirs: string[] = [];
 afterAll(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
 
@@ -85,16 +85,6 @@ test('a site with nothing to run: no script, no .js file, the scoped styles link
   expect(logs.join('\n')).toContain('sinter: index.html: no JavaScript');
 });
 
-test('firstPaint: false drops only the early script: constants are still written in, and a page with nothing to run ships no JavaScript', async () => {
-  // a benchmark agent set firstPaint: false on a static site: constant props were runtime bindings (SN322), and
-  // pages the build reported as "no JavaScript" still got a page module
-  const { read, assets, logs } = await site(STATIC, { firstPaint: false, static: true });
-  expect(read('about/index.html')).toContain('<main><p>About us.</p><footer>© 2026</footer></main>');
-  expect(read('about/index.html')).not.toMatch(/<script(?! type="speculationrules")/);
-  expect(assets.filter((f) => f.endsWith('.js'))).toEqual([]);
-  expect(logs.join('\n')).toContain('sinter: about.html: no JavaScript');
-});
-
 test('a mixed site: the page with data keeps its scripts, the static page has none', async () => {
   const { read } = await site({
     ...STATIC,
@@ -103,7 +93,9 @@ test('a mixed site: the page with data keeps its scripts, the static page has no
 <div data-sn-state="{ n: 0 }"><button data-sn-on-click="n++">+</button><b data-sn-text="n"></b></div>
 </body></html>`,
   });
-  expect(read('app/index.html')).toMatch(/<script type="module" crossorigin src="\/assets\/app-[^"]+\.js" async><\/script>/);
+  // (the only page with a script: its runtime is in that script)
+  expect(read('app/index.html')).toMatch(/<script src="\/assets\/app-c-[\w-]{8}\.js"[^>]*><\/script>/);
+  expect(read('app/index.html')).not.toContain('sn-rt-c-');
   expect(read('index.html')).not.toMatch(/<script(?! type="speculationrules")/);
 });
 

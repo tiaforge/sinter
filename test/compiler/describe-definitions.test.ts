@@ -28,7 +28,7 @@ ${body}
     helpers: { module: null, names: [], namespaces: {} },
     readFile: (f) => { const t = files[f]; if (t === undefined) throw new Error(`no such file: ${f}`); return t; },
   } as Options;
-  const fields = (r: ReturnType<typeof compile>) => ({ prefetch: r.prefetch, off: !!r.prefetchOff, path: r.path, effect: r.loadEffect ?? null, keep: r.permanent ?? [], keptSource: r.keptSource ?? {}, keptBound: r.keptBound ?? [], swapOff: !!r.swapOff });
+  const fields = (r: ReturnType<typeof compile>) => ({ off: !!r.prefetchOff, path: r.path, effect: r.loadEffect ?? null, keep: r.permanent ?? [], keptSource: r.keptSource ?? {}, keptBound: r.keptBound ?? [], swapOff: !!r.swapOff });
   const full = compile(html, o), described = compile(html, { ...o, describeOnly: true });
   const templates = (h: string) => (h.match(/<template id="sn-t-/g) ?? []).length;
   return { full: fields(full), described: fields(described), skipped: templates(described.html) < templates(full.html), errors: full.diagnostics.filter((d) => d.severity === 'error') };
@@ -41,7 +41,6 @@ test('a definition that adds nothing is left out of the description, which is th
   expect(r.errors).toEqual([]);
   expect(r.skipped).toBe(true);
   expect(r.described).toEqual(r.full);
-  expect(r.full.prefetch?.res).toHaveLength(1);
   expect(r.full.effect).toBeNull();
 });
 

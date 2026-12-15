@@ -96,6 +96,10 @@ export interface ResourceDef {
   w?: PathRef[];
   /** only elements inside `<dialog>`s read it: requested with low priority */
   lo?: 1;
+  /** the page's early-requests script requests it (compiler/bindings.ts `earlyRequest`) */
+  er?: 1;
+  /** the HTML preloads it (compiler/bindings.ts `preloaded`): requested, as `er`, before any script runs */
+  pl?: 1;
   /** the named OpenAPI schema of its items (`Article`): write-through matches response objects by it */
   sch?: string;
   /** `method="POST"`: loaded with a POST whose JSON body is this function's value (the identity of a load is its URL and body) */
@@ -195,6 +199,11 @@ export interface Binding {
   g?: number;
   /** a ref (`cmp`, `data-sn-ref`): set at mount, also inside a closed dialog, where the other bindings wait */
   r?: 1;
+  /**
+   * `for` at a root: the list's start comment has a node before it in the page's markup that stays there (an element,
+   * or text that is not white space), so the list is never all its parent holds (the lean runtime's `clear` path)
+   */
+  ld?: 1;
 }
 
 export interface NodeDef {
@@ -218,40 +227,6 @@ export interface NodeDef {
   b: Binding[];
 }
 
-/**
- * The early chunk's part of a page: page nodes (by `data-sn` id) and `data-sn-if` templates with
- * only the bindings that can render before data; function indexes point into the early table.
- */
-export interface EarlyIR {
-  roots: NodeDef[];
-  /** by template id; null for templates the early chunk does not render */
-  /** by template id; null for templates the early chunk does not render; `w`: inside `<svg>` or `<math>` (`TemplateDef.w`) */
-  templates: Array<{ nodes: NodeDef[]; item?: string; index?: string | null; w?: 1 } | null>;
-  /** resources with embedded data the early bindings read (`$r.<name>`): the data element's `data-sn` id and `select` path */
-  emb?: Record<string, { id: number; select: string | null; ls?: 1; t?: { s: 'l' | 's'; k: string; h: string; p: string } }>;
-  /** resources the early file requests: URL template and `when` (function indexes into the early table; absent: always), scope by index into `roots`, -1 for the page; `q`: a paginated resource's first-page query parameters */
-  res?: Array<{
-    src: UrlTemplate; when?: number; scope: number; q?: Record<string, string>;
-    /** `model` (paginate, numbered): from page 2 on, `q` with `k` set to the page (`o`: the items to skip, `(n - 1) * s`) */
-    sp?: { f: number; k: string; s: number; o?: 1 };
-    lo?: 1; xo?: 1;
-    /** the request settings of the resource's API (`sinter({ apis })`): an index into `as` */
-    a?: number;
-    /** the operation needs its API's token: with none stored, it is not requested */
-    r?: 1;
-  }>;
-  /** the request settings of the page's APIs, once each: credentials, static headers, its token's storage and header */
-  as?: Array<{ c?: RequestCredentials; h?: Record<string, string>; t?: { s: 'l' | 's'; k: string; h: string; p: string } }>;
-  /** `data-sn-signed-in`: with no token stored (and `f` true), the early script sends the visitor to sign in (index into the early table) */
-  si?: Omit<SignedIn, 'a'>;
-  /** `data-sn-path` patterns, when a request reads `$url` */
-  path?: string[];
-  /** the page's array parameters (`IR.urlArrays`), when something early reads `$url` */
-  urlArrays?: string[];
-  /** helpers the server runs (`IR.cp`), when an early binding calls one: the early script reads their results */
-  cp?: Array<[id: number, module: number, name: string]>;
-}
-
 export interface TemplateDef {
   /** its index in `templates`: the compiler's; the page module leaves it out (`compactIR`), the runtime has the index */
   id: number;
@@ -260,6 +235,8 @@ export interface TemplateDef {
   w?: 1;
   /** its content is one element and nothing else (a `<tr>`, an `<li>`): a row clones just that, not a fragment */
   o?: 1;
+  /** its content is one element with white space around it (not `o`): generated rows (lean generate.ts) take such */
+  os?: 1;
   /**
    * a wrapper: its content is one `if` or choice anchor and nothing else (no state, dialog or `$el`). A fresh row or branch
    * of it has no nodes of its own: no clone and no anchor comments; the anchor's branch stands in its place, and an
@@ -619,7 +596,8 @@ export function compactIR(full: IR, o: { names?: boolean } = {}): IR {
     actions: ir.actions.map((a) => (a.u != null ? noUrl(a) : a) as ActionDef),
     roots: ir.roots.map(compactNode),
     // a template's absent `index`, `key` and `keyFields` are null; its `id` is its index, which the runtime reads instead
-    templates: ir.templates.map((t) => ({ ...NULLS(noId(t)), nodes: t.nodes.map(compactNode), ...(simple(t) ? { sm: 1 } : {}), ...(reads.has(t) ? { ri: 1 } : {}) }) as TemplateDef),
+    // (`os`, one element between white space: only a simple template's, which generated rows read)
+    templates: ir.templates.map((t) => { const { os, ...u } = noId(t); return { ...NULLS(u), nodes: t.nodes.map(compactNode), ...(simple(t) ? { sm: 1, ...(os ? { os } : {}) } : {}), ...(reads.has(t) ? { ri: 1 } : {}) } as TemplateDef; }),
     ps,
     ...(ev.length ? { ev } : {}),
     // the helpers' markup names are for dev warnings only

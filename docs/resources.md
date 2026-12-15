@@ -113,7 +113,7 @@ list:
   resource has rows. The resources are found as `merge()` finds them: through lets, `?:`/`||`/`??`, `filter`,
   `slice`, `toSorted`, `toReversed` and a helper given one; at a choice, the one shown (`q ? results : recent`).
 - A resource whose `when` is falsy has not loaded: a search with nothing typed shows no "No results". Cached data
-  shown early is not empty yet (`loadedAt` waits for the server), a background `refresh` keeps it, `page()` hides it
+  shown at once is not empty yet (`loadedAt` waits for the server), a background `refresh` keeps it, `page()` hides it
   while the page loads. A `file:` or `content:` list is decided at build time: the empty state is in the page, or
   not. A list of state, or a list inside a row (`a.comments`), is empty when it is empty. Over embedded data
   (`data-sn-resource`, `embed: true`) the resource has loaded when the page starts, so the empty state is in the
@@ -208,7 +208,7 @@ as a safety net for one that might miss events.
 
 - It sees the state around the resource and may assign it. Store functions and `run('id')` work.
 - It runs on every load: the first, `refresh()`, reloads from events, a changed `src`, each page of
-  a paginated resource, and embedded data. It does not run for cached data shown early, failed loads,
+  a paginated resource, and embedded data. It does not run for cached data shown at once, failed loads,
   or changes that are not loads (optimistic updates, `upsert` from events).
 - So a handler meant to run once must guard itself, one step per guard. A handler that refreshes its
   own resource loops.
@@ -292,7 +292,7 @@ the results into one collection:
   helper can run at build time: [static pages](static-pages.md#helpers-and-files-at-build-time)). What
   still runs in the browser gets only what it reads, without a request: a number, a boolean, `null` or a
   string of up to 120 characters that it reads (`{post.slug}` in a live resource's URL) is written into the
-  page module as a literal; anything else it reads comes from embedded data in the page's head, so the first
+  page's script as a literal; anything else it reads comes from embedded data in the page's head, so the first
   frame has it, with only the fields the code reads at each depth (`post.author.name` embeds
   `{"author":{"name":…}}`). A value the code may take whole (passed to a helper or a component's script,
   spread, held in state, sent as a body, read with a computed key) and a list are embedded whole, as is

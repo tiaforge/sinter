@@ -13,7 +13,7 @@ import type * as acorn from 'acorn';
 import { checkUnitWithParts, type CheckPartRef, type CheckUnit } from './check-unit.js';
 import { type ApiDef } from './apis.js';
 import { type Auth } from './openapi.js';
-import { mapFns, templatesOf, type ActionDef, type ApplyDef, type Binding, type EarlyIR, type IR, type NodeDef, type Paginate, type PathRef, type ResourceDef, type SyncDef, type TemplateDef, type UrlTemplate } from '../ir.js';
+import { mapFns, templatesOf, type ActionDef, type ApplyDef, type Binding, type IR, type NodeDef, type Paginate, type PathRef, type ResourceDef, type SyncDef, type TemplateDef, type UrlTemplate } from '../ir.js';
 import { eachPath } from '../paths.js';
 import { isElement, attr, findHead, setAttr, detach, hasBase, type P5Element, type P5Node, type P5Template, type P5Parent } from './dom.js';
 import { basename } from './file-paths.js';
@@ -21,7 +21,7 @@ import { literalLang, type HrefPrefix } from './expr-queries.js';
 import { namesIn, bodyOf, makeCode, findCode } from './code-text.js';
 import { jsLiteral } from './plain-data.js';
 import { type ConstantWrite } from './first-paint.js';
-import type { CompileLibrary, CompiledParts, CompileOptions, PageHead, EarlyParts } from './types.js';
+import type { CompileLibrary, CompiledParts, CompileOptions, PageHead } from './types.js';
 import { renderOn } from './route-switches.js';
 import { report, tag, swapScripts, loadEffects } from './positions.js';
 import { isLayoutFile, mergeLayout, expandComponents, emptyStates, strayAndRepeated, accessible, canonical, checkHead, coexistingIds, componentIds, duplicateIds, rootMarked } from './expand.js';
@@ -33,16 +33,15 @@ import { expandConstants, siteKey, prefold, minify, snapshot, layoutOptions, lay
 import { computeCalls, liveJobs, type ComputeJob } from './compute.js';
 import { fileScripts, declareLayers, addPlaceholders, placeholders, markLowPriority, dropConstants, anchors, shareTemplates, signedInGuard, placeTemplates, fixedDeps, runtimeReasons, linkStyles, injectScript, urlArrays, checkUrlArrays, checkListWrites, urlReads, ownPaths, checkDroppedQuery, seesSameLink, fileJson, embedSlots } from './finish.js';
 import { applyAliases } from './aliases.js';
-import { earlyParts, prefetchParts } from './early-parts.js';
 import { planSpace } from './space.js';
-import { EARLY_FORMATTERS, isContentNsModule } from './markup-names.js';
+import { isContentNsModule } from './markup-names.js';
 import { parsedDocument } from './parse-caches.js';
 import { MARKS } from './node-marks.js';
 import { landingOf } from './component-uses.js';
 import type { EvalCand, WalkMemo } from './evaluation.js';
 
 /** the built-in formatters, which read the locale */
-const FORMATTERS = new Set([...EARLY_FORMATTERS, 'relative']);
+const FORMATTERS = new Set(['date', 'number', 'bytes', 'relative']);
 
 /** the names in what a decided branch or an empty list took out of the page (`foldedText`): a text once, however many rows wrote it */
 function foldedNames(texts: readonly string[]): Set<string> {
@@ -77,8 +76,6 @@ export interface Use {
   emitsText: string | null;
   /** the components it is inside, outer first, `#` for a `data-sn-for` or `data-sn-if` template between */
   chain: string[];
-  /** `data-sn-early="off"` on its tag: this use is left out of the early script */
-  late?: boolean;
   /** the root's state id: a script's refs reach their instance through it */
   sid?: number;
   /** what the component's markup sees of it */
@@ -117,14 +114,6 @@ export interface ComponentFile {
   scriptBeside?: string;
   /** the class it exports: `TaskRing` for `task-ring`, else `default`; null when it exports neither */
   exported?: string | null;
-  /**
-   * its early renderer, beside the script (`/src/components/md-view.early.ts`): imported by the early files of the
-   * pages where a use of it renders early (docs/components.md#early-renderers); `earlyDefault`: it has a default export
-   */
-  early?: string | null;
-  earlyDefault?: boolean;
-  /** its root element has no content of its own (no child but white space): what it shows is the script's */
-  scriptFilled?: boolean;
   /** `<template data-sn-props>`: a head component */
   head?: boolean;
   /** its markup is only what a head and a body both hold (slots, `<script>`, `<style>`, `<noscript>`): a head
@@ -411,8 +400,6 @@ export class Compiler {
   readonly defHosts: WeakMap<P5Element, { rt: string }> = new WeakMap();
   /** the page's `<head>`, where shared definitions go */
   head: P5Element | null = null;
-  /** nodes of components with `data-sn-early="off"`: the early script leaves their bindings out */
-  readonly lateNodes = new WeakSet<NodeDef>();
   /** attributes SN507 has measured, so an expression analysed twice is reported once */
   readonly measured: WeakMap<P5Element, Set<string>> = new WeakMap();
   readonly lineStarts = new Map<string, number[]>();
@@ -943,10 +930,8 @@ export class Compiler {
     // (before the early file and the head templates: both number the templates that are left)
     if (this.opts.prerender && !this.opts.dev) shareTemplates(this);
     this.guard = signedInGuard(this);
-    let early = this.opts.early ? earlyParts(this) : undefined;
-    placeTemplates(this, doc, early);
-    placeFolded(this, doc, early);
-    if (early && this.opts.sourcemap) early.sources = sourcesOf(this, early.fns, this.earlySites);
+    placeTemplates(this, doc);
+    placeFolded(this, doc);
     // (after the passes that read one binding per property: the constants written at build time, the early file)
     const styleGroups = this.groupStyles();
     // row templates (data-sn-for) get a compiled element lookup; if/else branches render once per
@@ -973,14 +958,15 @@ export class Compiler {
       const page = file.startsWith(root.replace(/\\/g, '/')) ? file.slice(root.length) : basename(file);
       for (const r of runtime) this.diagnostics.push({ severity: 'error', code: 'SN322', message: `${page} must ship no JavaScript (\`sinter({ static })\`), but ${r.what} runs in the browser`, file: r.file, line: r.line, col: r.col, hint: 'make it a constant (a literal, a prop given as one, state nothing writes: those are written into the HTML at build time), remove it, or take the page out of `static` in vite.config' });
     }
-    if (isStatic && early !== undefined) early = null;
     if (isStatic) linkStyles(this, doc, images?.css ? this.opts.images?.stylesheet ?? null : null);
-    else injectScript(this, doc, early !== undefined && (early !== null || !!this.opts.early!.module) ? this.opts.early!.src ?? null : null);
+    else injectScript(this, doc);
     // a template whose content is one element (foreign content: inside its <svg> or <math>) is marked, so the runtime
     // clones that element alone; a later minifier can only drop whitespace, which leaves an unmarked one correct
     for (const [tid, tpl] of this.headTemplates) {
       const t = this.templates[tid], top = tpl.content.childNodes, kids = t?.w ? (top[0] as P5Element | undefined)?.childNodes ?? [] : top;
       if (t && kids.length == 1 && 'tagName' in kids[0]!) t.o = 1;
+      // (one element between white space, as templates are written: `os`, which generated rows take as one element)
+      else if (t && !t.w && kids.filter((k) => 'tagName' in k && k.tagName != 'template').length == 1 && kids.every((k) => ('tagName' in k && k.tagName != 'template') || (k.nodeName == '#text' && !(k as { value: string }).value.trim()))) t.os = 1;
     }
     const ir: IR = { v: 2, resources: this.resources, syncs: this.syncs, roots: this.roots, templates: this.templates, actions: this.actions };
     if (styleGroups.length) ir.sg = styleGroups;
@@ -1046,9 +1032,9 @@ export class Compiler {
     if (reads && !hasBase(doc) && (navigates || seesSameLink(this, own))) { ir.urlReads = reads; this.features.add('query-links'); this.features.add('location'); }
     // dev builds: text formatted in `<html lang>`, which the dev module checks against the app's locale (warning 35)
     if (this.opts.dev && this.langFolded && ownLang(this)) ir.lf = ownLang(this);
-    fileJson(this, early);
+    fileJson(this);
     // builds: the last pass over the tables, after every pass that leaves a template or a function unused
-    if (!this.opts.dev) this.compactTables(ir, early);
+    if (!this.opts.dev) this.compactTables(ir);
     else repeatCalls(this);
     return {
       ...(this.jsonOut.size ? { json: this.jsonOut } : {}),
@@ -1062,13 +1048,11 @@ export class Compiler {
       helpers: { user, builtin }, namespaces, calls: [...this.calls].sort(),
       diagnostics: this.diagnostics, files: [...this.files].sort(), ...(this.fileGlobs.length ? { globs: this.fileGlobs } : {}), ...(this.pagesOut ? { pages: this.pagesOut } : {}), ...(this.axesOut.length && (this.opts.axes?.length ?? 0) < this.axisDecls.length ? { axes: this.axesOut } : {}), ...(Object.values(this.opts.contentNs ?? {}).some((x) => x.export && this.opts.perCollections?.has(x.export)) ? { contentNs: contentNs(this) } : {}),
       ...(this.check ? { check: this.check } : {}),
-      ...(early !== undefined ? { early } : {}),
       ...(images ? { images } : {}),
       ...(this.opts.paintCss ? { paint: [...this.paintRules, ...this.waitRules].join('\n') + (this.paintRules.length + this.waitRules.length ? '\n' : '') } : {}),
       ...(this.unheld.length ? { unheld: this.unheld } : {}),
       ...(this.waits.length ? { waits: this.waits } : {}),
       ...(this.remoteUsed ? { remote: this.opts.remoteImages!, remoteWidths: [...this.remoteWidths].sort((a, b) => a - b) } : {}),
-      prefetch: this.prefetchOff ? null : prefetchParts(this),
       embed: embedSlots(this),
       ...(jobs.length ? { compute: jobs.map(({ id, helper, module, export: e, needs, args, text }) => ({ id, helper, module, export: e, needs, args, text })) } : {}),
       ...(this.prefetchOff ? { prefetchOff: true as const } : {}),
@@ -1098,21 +1082,21 @@ export class Compiler {
    * again, in their order. The passes before leave them in place to keep the others' indexes: a template `shareTemplates`
    * pointed elsewhere (`{ id, nodes: [] }`), one under a branch or loop the build decided, a function that is `'0'`
    * (`groupStyles`, `dropConstants`, `fixedDeps`, the shared templates' copies) or only a dropped template's. A template
-   * is kept when an anchor of the page's or the early file's reaches it; a function when a field of the IR names it
+   * is kept when an anchor of the page's reaches it; a function when a field of the IR names it
    * (`mapFns`, the fields `validateIR` checks), one copy of each code. What holds the numbers follows: the anchors'
-   * `x`, `z` and `c` (the early file's too, and its table by template), the head templates' `sn-t-<id>`, the loop index
+   * `x`, `z` and `c`, the head templates' `sn-t-<id>`, the loop index
    * names `$i<id>` (in paths, where the runtime reads the template from them, and in code), the function table's
-   * sites (the source map's `fns`), uses and index. The early file's own table is apart, and has no gaps.
+   * sites (the source map's `fns`), uses and index.
    */
-  compactTables(ir: IR, early: EarlyParts | null | undefined) {
-    const T = this.templates, E = early?.ir.templates;
+  compactTables(ir: IR) {
+    const T = this.templates;
     const live = new Set<number>();
-    const todo = [...ir.roots, ...(early?.ir.roots ?? [])].flatMap((n) => n.b.flatMap(templatesOf));
+    const todo = ir.roots.flatMap((n) => n.b.flatMap(templatesOf));
     while (todo.length) {
       const x = todo.pop()!;
       if (live.has(x) || !T[x]) continue;
       live.add(x);
-      for (const n of [...T[x]!.nodes, ...(E?.[x]?.nodes ?? [])]) for (const b of n.b) todo.push(...templatesOf(b));
+      for (const n of T[x]!.nodes) for (const b of n.b) todo.push(...templatesOf(b));
     }
     const tmap = new Map<number, number>();
     T.forEach((_, i) => { if (live.has(i)) tmap.set(i, tmap.size); });
@@ -1140,15 +1124,6 @@ export class Compiler {
       T.splice(0, T.length, ...kept);
       T.forEach((t, i) => { t.id = i; if (t.ii) t.ii = rename(t.ii); });
       for (const n of [...ir.roots, ...T.flatMap((t) => t.nodes)]) point(n);
-      if (early) {
-        const et: EarlyIR['templates'] = [];
-        for (const [a, b] of tmap) et[b] = E![a] ?? null;
-        for (let i = 0; i < et.length; i++) et[i] ??= null;
-        while (et.length && et[et.length - 1] === null) et.pop();
-        early.ir.templates = et;
-        for (const n of [...early.ir.roots, ...et.flatMap((t) => t?.nodes ?? [])]) point(n);
-        if (names.size) early.fns.forEach((c, i) => { early.fns[i] = rename(c); });
-      }
       if (names.size) {
         eachPath(ir, (p, set) => set(rename(p)), (p, set) => set(rename(p)));
         this.fns.forEach((c, i) => { this.fns[i] = rename(c); });
@@ -1314,8 +1289,6 @@ export class Compiler {
   readonly foldScripts = new Map<number, string>();
   headEl: P5Element | null = null;
 
-  /** the values `placeFolded` put first in the head, for the early script: it stands after them (`injectScript`, src/vite.ts) */
-  readonly earlyValues: WeakSet<P5Element> = new WeakSet();
   /** text nodes `prerender()` wrote as plain text: `dropConstants` removes their nodes */
   readonly textFolded = new Set<NodeDef>();
   readonly keptSpaceN = new Map<string, number>();

@@ -1,52 +1,19 @@
-// `sinter({ apis })` at runtime: each API's credentials and static headers on every request to it,
-// sent the same way by the early file (so its response is taken), POST resources, and `apiOf`.
+// `sinter({ apis })`: POST resources, and the head's preload links.
 import { afterEach, describe, expect, test } from 'vitest';
 import { parse } from 'yaml';
-import { configured, requests, start } from '../../src/early.js';
-import { earlyPageOf } from '../early-page.js';
-import { $apis, apiOf, config, configure, header, setEnv } from '../../src/runtime/config.js';
+import { config, configure, setEnv } from '../../src/runtime/config.js';
 import { defaultEnv } from '../../src/runtime/env.js';
-import { createRequestLayer } from '../../src/runtime/request.js';
 import { compile } from '../../src/compiler/index.js';
 import { mockRequests, render } from '../../src/testing/index.js';
-import type { EarlyIR } from '../../src/ir.js';
 import { apiProject, SPEC } from '../apis.test.js';
 
 const doc = parse(SPEC);
-const sent: Request[] = [];
-const fetch = async (r: Request) => { sent.push(r); return Response.json({ ok: true }); };
 afterEach(() => {
-  sent.length = 0;
-  for (const k of ['sinter.prefetched', 'sinter.early.page']) delete (globalThis as any)[Symbol.for(k)];
   setEnv(defaultEnv); configure({ retry: null });
   config.apis = [];
 });
 
 describe('request settings per API', () => {
-  test('credentials and static headers go with every request to the API, by its base; apiOf names it', async () => {
-    $apis([{ n: 'main', b: 'https://api.example.com/v1', c: 'include', h: { 'X-Api': '2' } }, { n: 'site', b: '' }]);
-    configure({ origins: ['https://api.example.com'] });
-    const req = createRequestLayer({ ...defaultEnv, fetch }, []);
-    await req.send('https://api.example.com/v1/contacts');
-    await req.send('/config.json');
-    expect([sent[0]!.credentials, sent[0]!.headers.get('X-Api')]).toEqual(['include', '2']);
-    expect([sent[1]!.credentials, sent[1]!.headers.get('X-Api')]).toEqual(['same-origin', null]);
-    expect([apiOf('https://api.example.com/v1/contacts?q=1'), apiOf('https://api.example.com/v10'), apiOf('/x')]).toEqual(['main', null, 'site']);
-    configure({ origins: [] });
-  });
-
-  test('the early file sends the same request, so the page module takes its response; a middleware header still gets its own', async () => {
-    setEnv({ ...defaultEnv, fetch });
-    $apis([{ n: 'main', b: '/api', h: { 'X-Api': '2' } }]);
-    const ir: Pick<EarlyIR, 'res' | 'as'> = { res: [{ src: ['/api/days'], scope: 0, a: 0 }], as: [{ h: { 'X-Api': '2' } }] };
-    const f = [() => ({})];
-    start(earlyPageOf(ir, f), requests(configured));
-    expect(sent.map((r) => [new URL(r.url).pathname, r.headers.get('X-Api')])).toEqual([['/api/days', '2']]);
-    await createRequestLayer({ ...defaultEnv, fetch }, []).send('/api/days');
-    expect(sent).toHaveLength(1);
-    await createRequestLayer({ ...defaultEnv, fetch }, [header('Authorization', 'x')]).send('/api/days');
-    expect(sent).toHaveLength(2);
-  });
 
   test('render({ defaultApi }) is renamed to the API\'s own `default: true`', async () => {
     await expect(render('<p></p>', { apis: { main: { base: '/v1' }, other: { base: '/v2' } }, defaultApi: 'main' } as never)).rejects.toThrow('render({ defaultApi }) is renamed to `apis: { main: { default: true } }`');
@@ -102,10 +69,10 @@ describe('method="POST" resources', () => {
   });
 });
 
-describe('the build: preloads, the early file, embedding', () => {
+describe('the build: preloads, embedding', () => {
   const build = (o: Record<string, unknown>, html: string) => {
     const p = apiProject({ apis: { main: { openapi: 'openapi.yml', defaults: { 'GET /contacts': { select: 'contacts', key: 'id' } }, ...o } } });
-    return compile(html, { file: `${p.root}/page.html`, root: p.root, dev: false, readFile: p.readFile, helpers: { module: null, names: [], namespaces: {} }, openapi: p.openapi, apis: p.apis, origins: ['https://api.example.com'], embed: !!o.embed, early: { module: null }, moduleSrc: '/x.js' });
+    return compile(html, { file: `${p.root}/page.html`, root: p.root, dev: false, readFile: p.readFile, helpers: { module: null, names: [], namespaces: {} }, openapi: p.openapi, apis: p.apis, origins: ['https://api.example.com'], embed: !!o.embed, preloads: true, moduleSrc: '/x.js' });
   };
   const PAGE = '<html><head></head><body><sn-resource name="contacts" src="/contacts"></sn-resource><p data-sn-text="contacts.length"></p></body></html>';
   const link = (html: string) => /<link rel="preload" as="fetch"[^>]*>/.exec(html)?.[0] ?? null;

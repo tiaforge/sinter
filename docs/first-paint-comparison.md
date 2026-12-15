@@ -1,5 +1,7 @@
 # First paint with data
 
+> Measured with the previous back end (an early script in the head, then a page module run by the interpreter), since replaced by one script per page ([first paint](first-paint.md#the-pages-script)): the numbers and the design described below are that back end's.
+
 **Can a page show real data in its first frame without rendering on the server?** Yes. A small layer
 fetches the API data and writes the JSON into the static HTML as it is sent. The page's head script
 renders over it while the browser parses. Compared with a server-rendering framework (Qwik City), the

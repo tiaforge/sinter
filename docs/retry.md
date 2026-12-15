@@ -127,8 +127,7 @@ rolled back, then `data-sn-catch`, the form's field errors and `$error`, or `sn-
 ## Reads
 
 `retry.get` names the policy for every GET: resource loads, `for` sources and pages.
-It does not cover background refreshes (`refresh` retries by itself), the session probe or
-next-page data. A GET waiting for a retry is aborted like a running one when `src` changes or `when`
+It does not cover background refreshes (`refresh` retries by itself), or the session probe. A GET waiting for a retry is aborted like a running one when `src` changes or `when`
 turns false, and `$meta.<name>.loading` stays true while it waits.
 
 Without `retry.get`, a failed load sets `$meta.<name>.error` at once and nothing is sent again by
@@ -139,7 +138,7 @@ itself. Pages still recover on their own: on `online`, after a stream reconnects
 
 - Dev builds log every failed try and its outcome in the console:
   `sinter: retry (drafts): PUT /api/notes/7 try 1 failed (Failed to fetch); next in 1 s`. They warn
-  at mount when an element names a policy `configure({ retry })` does not define. Such an action
+  as the page renders when an element names a policy `configure({ retry })` does not define. Such an action
   fails with "unknown retry policy"; with no `retry()` configured at all, it is sent once.
 - In tests (`@tiaforge-ui/sinter/testing`), `settle()` does not wait for a request waiting between
   tries: `advance(ms)` moves the clock to its next try, `window('online')` ends the wait, and

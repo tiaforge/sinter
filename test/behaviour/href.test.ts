@@ -3,7 +3,7 @@
 // the rest see a link.
 import { describe, expect, test } from 'vitest';
 import { compile, compileParts } from '../../src/compiler/index.js';
-import { firstPaint, memoryStorage, mockRequests, render } from '../../src/testing/index.js';
+import { mockRequests, render } from '../../src/testing/index.js';
 
 const opts = { file: '/p/index.html', root: '/p', dev: false, helpers: { module: null, names: [], namespaces: {} }, readFile: () => '' };
 const diags = (html: string) => compileParts(html, opts).diagnostics.map((d) => [d.code, d.message]);
@@ -57,26 +57,6 @@ describe('a link in every way', () => {
     expect(out.html).toContain('<a href="/profile/ada%20lovelace">me</a>');
     expect(out.html).not.toContain('data-sn-href');
     expect(out.static).toBe(true);
-  });
-
-  test('first paint: the early script fills a template over a persisted value, the page module takes it over', async () => {
-    const page = `<!doctype html><html><head></head><body data-sn-state="{ tag: 'go' }" data-sn-persist="t"><a data-sn-href="/tag/{tag}?page=2">t</a></body></html>`;
-    const storage = memoryStorage();
-    storage.setItem('sn:t', JSON.stringify({ tag: 'a b' }));
-    await firstPaint(page, { storage });
-    const a = document.querySelector('a')!;
-    expect(a.getAttribute('href')).toBe('/tag/a%20b?page=2');
-    const r = await render(page, { storage, strict: true });
-    await r.settle();
-    expect(r.root.querySelector('a')!.getAttribute('href')).toBe('/tag/a%20b?page=2');
-  });
-
-  test('first paint: a template whose query values may leave their parameter out (`$hq`), in rows over embedded data', async () => {
-    // the early file imported `$href` and `$hv` but not `$hq`: the binding threw early and only the page module wrote it
-    const page = `<!doctype html><html><head><script type="application/json" data-sn-resource="d">${JSON.stringify([{ t: 'a b', on: true }, { t: 'c', on: false }])}</script></head><body>
-      <sn-resource name="d" src="/api/d"></sn-resource><template data-sn-for="x in d"><a data-sn-href="/x/{x.t}?on={x.on ? 'y' : null}">t</a></template></body></html>`;
-    const { root } = await firstPaint(page);
-    expect([...root.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['/x/a%20b?on=y', '/x/c']);
   });
 
   test('a link to this page with other parameters is a same-page link', () => {

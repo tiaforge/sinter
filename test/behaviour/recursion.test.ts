@@ -2,7 +2,7 @@
 // depth; nested items are changed along their path.
 import { describe, expect, test } from 'vitest';
 import { compile } from '../../src/compiler/index.js';
-import { firstPaint, mockRequests, render } from '../../src/testing/index.js';
+import { mockRequests, render } from '../../src/testing/index.js';
 
 const THREAD = `<template data-sn-props="{ comment: { id: number; body: string; replies: any[] } }">
   <li>
@@ -60,12 +60,6 @@ test('patch, remove and upsert along the path, at any depth', async () => {
   expect(bodies(root)).toEqual(['a!', 'e', 're e']);
   (p('re e').parentElement!.querySelector('.reply') as HTMLButtonElement).click(); await flush();
   expect(bodies(root)).toEqual(['a!', 'e', 're e', 're re e']);
-});
-
-test('first paint: a tree over state renders before the page module', async () => {
-  const { root } = await firstPaint(`<div data-sn-state="{ tree: { id: 1, body: 'top', replies: [{ id: 2, body: 'child', replies: [] }] } }">
-    <ul><comment-thread data-sn-with="{ comment: tree }"></comment-thread></ul></div>`, { components: { 'comment-thread': THREAD.replace(/ data-sn-on-click="[^"]*"/g, '') } });
-  expect(root.querySelector('p')!.textContent).toBe('top');
 });
 
 describe('<sn-component use>: a component chosen by data', () => {
@@ -193,11 +187,4 @@ describe('components that reach each other through <sn-component use>', () => {
     expect(shape(root)).toBe('<p><span>a</span><em><em><span>b</span></em></em></p>');
   });
 
-  test('first paint over embedded data: each definition is written once into the early file, and the tree renders at any depth', async () => {
-    const data = JSON.stringify([{ id: 1, type: 'p', children: [{ type: 'text', value: 'a' }, { type: 'em', children: [{ type: 'em', children: [{ type: 'text', value: 'b' }] }] }] }]);
-    const { root } = await firstPaint(`<!doctype html><html><head><script type="application/json" data-sn-resource="blocks">${data}</script></head><body>
-      <sn-resource name="blocks" src="/api/blocks"></sn-resource>
-      <div><template data-sn-for="b in blocks"><sn-component use="{ p: 'x-p' }[b.type]" data-sn-with="{ node: b }"></sn-component></template></div></body></html>`, { components: C });
-    expect(shape(root)).toBe('<p><span>a</span><em><em><span>b</span></em></em></p>');
-  });
 });

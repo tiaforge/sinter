@@ -102,8 +102,17 @@ export class SinterError extends Error {
    * @param stale the page is out of date: code it loads lazily is gone from the server (a deploy
    *   replaced it), so only a reload helps (docs/lazy.md)
    */
-  constructor(readonly status: number | null, readonly body: unknown, message: string, readonly detail: string | null = null, readonly stale: boolean = false) {
+  // (declared, not class fields: a field would be emitted as a declaration besides the constructor's assignment)
+  declare readonly status: number | null;
+  declare readonly body: unknown;
+  declare readonly detail: string | null;
+  declare readonly stale: boolean;
+  constructor(status: number | null, body: unknown, message: string, detail: string | null = null, stale: boolean = false) {
     super(message);
+    this.status = status;
+    this.body = body;
+    this.detail = detail;
+    this.stale = stale;
     this.name = 'SinterError';
   }
 }
@@ -112,15 +121,6 @@ const PERSIST_PREFIX = 'sn:';
 const RETURN_KEY = 'sn:return';
 /** page-load cache entries (`cache` on `<sn-resource>`), in sessionStorage */
 export const CACHE_PREFIX = 'sn:c:';
-/** next-page data (the `prefetch` feature): requested when a link to another page is about to be followed, in sessionStorage */
-export const PREFETCH_PREFIX = 'sn:p:';
-/**
- * Marks a next-page prefetch on its way through the middleware chain (a header survives
- * `new Request(req, { headers })`, which middleware uses to add its own). Removed before the
- * request is sent; a prefetch answered with an error rejects there, and `onUnauthorized` passes
- * a marked request by, so no login redirect starts from a request the user did not make.
- */
-export const PREFETCH_MARK = 'x-sinter-prefetch';
 
 /** removes every key of `s` under `prefix` (storage failures are ignored) */
 export function removeKeys(s: Storage | null, prefix: string) {
@@ -135,20 +135,14 @@ export function removeKeys(s: Storage | null, prefix: string) {
   } catch { /* storage failures are ignored */ }
 }
 
-/** Removes the page-load cache and the next-page data; sinter calls it on every 401. */
+/** Removes the page-load cache; sinter calls it on every 401. */
 export function clearCached(env: Env = envOf(config)): void {
   removeKeys(env.session(), CACHE_PREFIX);
-  clearPrefetched(env);
-}
-
-/** Removes the next-page data; sinter calls it after every mutation, which may have changed it. */
-export function clearPrefetched(env: Env): void {
-  removeKeys(env.session(), PREFETCH_PREFIX);
 }
 
 /**
  * Removes everything sinter stored in the browser for whoever is signed in: the `data-sn-persist`
- * values (`sn:` keys), the page-load cache and the next-page data. An app calls it on sign-in and sign-out.
+ * values (`sn:` keys) and the page-load cache. An app calls it on sign-in and sign-out.
  */
 export function clearStored(): void {
   removeKeys(envOf(config).storage(), PERSIST_PREFIX);
@@ -179,7 +173,7 @@ export function header(name: string, value: string | (() => string | null | unde
 export function onUnauthorized(handler: (request: Request, response: Response) => Promise<Response>): Middleware {
   return async (req, next) => {
     const res = await next(req);
-    return res.status === 401 && !req.headers.has(PREFETCH_MARK) ? handler(req, res) : res;
+    return res.status === 401 ? handler(req, res) : res;
   };
 }
 

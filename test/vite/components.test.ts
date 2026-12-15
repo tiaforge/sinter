@@ -10,7 +10,7 @@ import sinter from '../../src/vite.js';
 import { engines } from '../browser.js';
 
 const src = resolve(__dirname, '../../src');
-const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
+const alias = [{ find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
 const root = mkdtempSync(join(tmpdir(), 'sinter-components-'));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
@@ -279,7 +279,8 @@ test('a single-file component: its top-level `<script lang="ts">` is its script,
     expect(html).toMatch(/<figure class="ring"[^>]*>/);
     expect(html).not.toContain('<script lang');
     const js = readdirSync(join(out, 'assets')).filter((f) => f.endsWith('.js')).map((f) => readFileSync(join(out, 'assets', f), 'utf8')).join('\n');
-    expect(js).toContain('Math.round(100 * done / (done + open))');
+    // (minified)
+    expect(js).toMatch(/Math\.round\(100 ?\* ?\w+ ?\/ ?\(\w+ ?\+ ?\w+\)\)/);
     // the generated types: its base, for the script in the file
     const dts = readFileSync(join(app, 'src/sinter.components.d.ts'), 'utf8');
     expect(dts).toContain('export class TaskRingComponent extends Base<{ done: number; open: number }');

@@ -201,34 +201,3 @@ export function failsFirst(code: string): boolean {
   return !!m && !SCOPE_NAMES.has(m[1]!) && !/^\$s\d+$/.test(m[1]!);
 }
 
-/**
- * The state fields (`$s<n>.<field>`) a compiled expression (`($) => (…)`) reads, when it is made of nothing but whole
- * fields of states, literals and operators. Null for anything else: a member of what a field holds, a call, a function,
- * an array or an object, a global, the URL, the clock, a resource, an item, `$el`. An allow-list: over primitive
- * values, what such code evaluates to is the same at build time and in the browser, whatever the machine.
- */
-export function fieldsOnly(code: string): string[] | null {
-  let ast: any;
-  try { ast = parseExpression(code); } catch { return null; }
-  if (ast?.type !== 'ArrowFunctionExpression' || ast.params.length !== 1 || ast.params[0].type !== 'Identifier' || ast.params[0].name !== '$' || ast.body.type === 'BlockStatement') return null;
-  const fields = new Set<string>();
-  const ok = (n: any): boolean => {
-    switch (n?.type) {
-      case 'Literal': return !n.regex;
-      case 'TemplateLiteral': return n.expressions.every(ok);
-      case 'Identifier': return n.name === 'undefined' || n.name === 'NaN' || n.name === 'Infinity';
-      case 'UnaryExpression': return n.operator !== 'delete' && ok(n.argument);
-      case 'BinaryExpression': case 'LogicalExpression': return ok(n.left) && ok(n.right);
-      case 'ConditionalExpression': return ok(n.test) && ok(n.consequent) && ok(n.alternate);
-      case 'MemberExpression': {
-        // `$.$s<n>.<field>`, the field itself: the one read there is (nothing is read off a value)
-        const o = n.object;
-        if (o.type !== 'MemberExpression' || o.object.type !== 'Identifier' || o.object.name !== '$' || o.computed || n.computed || o.property.type !== 'Identifier' || n.property.type !== 'Identifier' || !/^\$s\d+$/.test(o.property.name)) return false;
-        fields.add(`${o.property.name}.${n.property.name}`);
-        return true;
-      }
-    }
-    return false;
-  };
-  return ok(ast.body) ? [...fields] : null;
-}

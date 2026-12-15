@@ -183,17 +183,17 @@ describe('scoped-style marks on rendered cases', () => {
 
   test('rows of a choice that never picks the styled candidate: no marks', () => {
     expect(both(BTN + '<ul><template data-sn-for="t in [\'s\', \'s\']"><li><sn-component use="{ e: \'x-em\', s: \'x-strong\' }[t]" data-sn-with="{ v: t }"></sn-component></li></template></ul>'))
-      .toBe('<div data-sn="0"><button data-sn="1">0</button></div><ul><li><strong>s</strong></li><li><strong>s</strong></li></ul>');
+      .toBe('<div data-sn="0"><button data-sn="1" data-sn-click="">0</button></div><ul><li><strong>s</strong></li><li><strong>s</strong></li></ul>');
   });
 
   test('a choice in a decided branch, the styled candidate decided away: no marks', () => {
     expect(both('<div data-sn-state="{ a: true, n: 0 }"><button data-sn-on-click="n++" data-sn-text="n"></button><template data-sn-if="a"><sn-component use="{ e: \'x-em\', s: \'x-strong\' }[\'s\']" data-sn-with="{ v: \'hi\' }"></sn-component></template></div>'))
-      .toBe('<div data-sn="0"><button data-sn="1">0</button><strong>hi</strong></div>');
+      .toBe('<div data-sn="0"><button data-sn="1" data-sn-click="">0</button><strong>hi</strong></div>');
   });
 
   test('rows of a choice whose case is an image, the styled candidate decided away: no marks (an image\'s are written after the image pipeline)', () => {
     expect(both(BTN + '<ul><template data-sn-for="t in [\'/a.png\', \'/b.png\']"><li><sn-component use="{ e: \'x-em\', i: \'x-img\' }[\'i\']" data-sn-with="{ v: t }"></sn-component></li></template></ul>'))
-      .toBe('<div data-sn="0"><button data-sn="1">0</button></div><ul><li><img alt="i" src="/a.png"></li><li><img alt="i" src="/b.png"></li></ul>');
+      .toBe('<div data-sn="0"><button data-sn="1" data-sn-click="">0</button></div><ul><li><img alt="i" src="/a.png"></li><li><img alt="i" src="/b.png"></li></ul>');
   });
 
   test('the styled candidate picked: the page has scoped styles, every root marked', () => {

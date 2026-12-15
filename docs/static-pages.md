@@ -2,7 +2,7 @@
 
 A page ships JavaScript only if something on it runs in the browser. A page built from a layout,
 components and text, with no data and nothing interactive, is complete in its HTML and gets no
-script at all: no page module, no early script, no runtime. A site that is static on some pages and
+script at all: no page script, no runtime. A site that is static on some pages and
 an app on others gets both: the runtime is one shared file that only the pages that need it load.
 
 There is nothing to turn on. The build decides it per page and says so:
@@ -141,11 +141,8 @@ that renaming a page cannot drop it from the check unnoticed.
   `onError`, `locale`, …), and sinter does not run on the page, so neither does it. Code meant for
   every page, such as an analytics snippet, goes in a script the layout includes.
 - **The early module does not run either.** `src/sinter.early.ts` is shared by every page of the app
-  and runs before sinter renders; on a page where sinter renders nothing, it is left out.
-- **Next-page data is not prefetched.** When a visitor rests the pointer on a link to a page with
-  data, sinter's runtime requests that page's data, so it shows at once. A static page has no runtime,
-  so a data page opened from it loads its data after one round trip, as on a first visit. Speculation
-  Rules still work, since they are not JavaScript: the browser fetches the next page's HTML, and with
+  and runs first in each page's script; on a page without one, it is left out.
+- **Speculation Rules still work**, since they are not JavaScript: the browser fetches the next page's HTML, and with
   `sinter({ prefetch: { html: { prerender: true } } })` Chromium loads the whole next page, data included, before the
   click ([navigation](navigation.md)).
 
@@ -165,7 +162,7 @@ and Vite bundles only module scripts; so pre-paint code is inline (or a classic 
 `public/`, served as written). With a Content Security Policy, an inline script needs its hash (or
 `'unsafe-inline'`) in `script-src`.
 
-The dev server serves the same pages as the build: no page module on a static page, its components'
+The dev server serves the same pages as the build: no page script on a static page, its components'
 styles as a stylesheet.
 
 ## Page URLs
@@ -336,7 +333,7 @@ dist/globex/index.html        /globex/
   written under its key's folder, `dist/acme/` (its languages inside, `dist/acme/de/about/index.html`), and every URL
   in its pages is that domain's: links (`/de/about/`; one to another origin's page, or from its page to a shared one
   on `site`, is absolute and loads the page), the canonical link and `hreflang` (`https://acme-shop.com/…`),
-  its next-page data and swaps (its own pages only), a sitemap of its own (`dist/acme/sitemap.xml`) and the language
+  its Speculation Rules and swaps (its own pages only), a sitemap of its own (`dist/acme/sitemap.xml`) and the language
   chooser at its root. `@tiaforge-ui/sinter/server`, sinter-axum and Sinter.AspNetCore map each such domain to its
   folder themselves ([docs/server.md](server.md), from `sinter-embed.json`'s `origins`). A static host's reverse proxy
   does the same, the shared files staying at the root and the API as it is:
@@ -450,7 +447,7 @@ head. A page that writes its own canonical link keeps it (content that lives at 
 `$canonical` is then that link's URL; it must be absolute. On a page whose path is a pattern
 (`/article/:slug`), one file answers every URL, so `$canonical` is the origin and the browser's path
 without a trailing slash (each article is its own canonical URL; the query is left out), written by the
-early script in the head before the first paint, and so is the page's canonical link, when the page
+page's script in the head before the first paint, and so is the page's canonical link, when the page
 ships JavaScript anyway (a page that reads `$url` does). Search engines that run JavaScript read it; a
 crawler or preview bot that does not sees no canonical link (a URL is then its own) and no `og:url`.
 A server never fills it: sinter's middlewares route and serve files, they do not rewrite pages.

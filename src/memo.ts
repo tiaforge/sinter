@@ -145,7 +145,8 @@ function freeze(v: unknown): number {
   return size;
 }
 
-/** `fn`, keeping its results by its arguments (see above) */
+/** `fn`, keeping its results by its arguments (see above). (No side effects: a bundle drops an unused `memo(f)`) */
+/* @__NO_SIDE_EFFECTS__ */
 export function memo<F extends (...args: any[]) => any>(fn: F, options: MemoOptions = {}): Memoized<F> {
   const max = options.maxSize ?? 4 * 1024 * 1024;
   // by key, in order of use (least recent first): the result and its size

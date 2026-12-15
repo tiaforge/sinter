@@ -14,7 +14,7 @@ import { compile, pageHead } from '../../src/compiler/index.js';
 import sinter, { LATE_STATS } from '../../src/vite.js';
 
 const src = resolve(__dirname, '../../src');
-const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
+const alias = [{ find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
 const dir = mkdtempSync(join(tmpdir(), 'sinter-late-describe-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 const saved = { late: process.env.SN_LATE_DESCRIBE, audit: process.env.SN_DESCRIBE_AUDIT };
@@ -36,11 +36,11 @@ function app(name: string, files: Record<string, string>) {
 async function both(root: string, options: Parameters<typeof sinter>[0] = {}) {
   const input = Object.fromEntries(walk(root).filter((f) => f.endsWith('.html') && !f.includes('/src/')).map((f) => [relative(root, f).replace(/\.html$/, ''), f]));
   const once = async (out: string) => {
-    const before = { head: LATE_STATS.head, compiled: { ...LATE_STATS.compiled }, rewritten: LATE_STATS.rewritten };
+    const before = { head: LATE_STATS.head, compiled: { ...LATE_STATS.compiled } };
     await build({ root, logLevel: 'silent', resolve: { alias }, build: { outDir: join(root, '..', out), emptyOutDir: true, minify: false, rollupOptions: { input } }, plugins: [sinter(options)] });
     const files = Object.fromEntries(walk(join(root, '..', out)).map((f) => [relative(join(root, '..', out), f), readFileSync(f, 'utf8')]));
     const compiled = Object.fromEntries(Object.entries(LATE_STATS.compiled).map(([k, n]) => [k, n - (before.compiled[k] ?? 0)]).filter(([, n]) => n));
-    return { files, head: LATE_STATS.head - before.head, compiled, rewritten: LATE_STATS.rewritten - before.rewritten };
+    return { files, head: LATE_STATS.head - before.head, compiled };
   };
   process.env.SN_LATE_DESCRIBE = '0';
   const off = await once(`${relative(dir, root)}-off`);
@@ -67,24 +67,12 @@ test('pages of their own: described off their heads, the same files as with a de
   const { off, on } = await both(app('plain', pages));
   expect(off).toMatchObject({ head: 0, compiled: { off: 4 } });
   expect(on).toMatchObject({ head: 4, compiled: {} });
-  // the page modules import the prefetch module (a page has data to request ahead), and it lists that page
-  const prefetch = Object.entries(on.files).find(([f]) => /^assets\/prefetch-.*\.js$/.test(f));
-  expect(prefetch?.[1]).toContain('/api/a/');
-  expect(Object.entries(on.files).filter(([f, t]) => /^assets\/(index|about)-.*\.js$/.test(f) && t.includes('prefetch-')).length).toBe(2);
 });
 
 test('no page with data to request ahead: no prefetch import and no prefetch module', async () => {
   const { on } = await both(app('none', { ...pages, 'article.html': page(' data-sn-path="/article/:id"', '<h1 data-sn-state="{ n: 0 }"><button data-sn-on-click="n++" data-sn-text="n"></button></h1>') }));
   expect(on).toMatchObject({ head: 4, compiled: {} });
   expect(Object.keys(on.files).some((f) => f.includes('prefetch'))).toBe(false);
-});
-
-test('every page module written before the page with data to request ahead compiled gets its import', async () => {
-  // the page with the request compiles last (inputs in order): the others are compiled guessing none and written again
-  const files = { ...pages, 'zz.html': page(' data-sn-path="/zz/:id"', '<sn-resource name="z" src="/api/z/{$url.id}"></sn-resource><p data-sn-text="z?.n"></p>'), 'article.html': page(' data-sn-path="/article/:id"', '<h1 data-sn-state="{ n: 0 }"><button data-sn-on-click="n++" data-sn-text="n"></button></h1>') };
-  const { on } = await both(app('last', files));
-  expect(on.head).toBe(5);
-  expect(on.rewritten).toBeGreaterThan(0);
 });
 
 test('under the audit: each description compiled beside its head, and each page\'s compile against it', async () => {

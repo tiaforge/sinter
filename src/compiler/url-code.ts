@@ -70,35 +70,6 @@ export function urlCode(full: UrlTemplate, vals: string[]): string | null {
   return concat([...vs(path, false), '?', ...(parts as Array<Array<string | { c: string }>>).flatMap((p, i) => (i ? ['&', ...p] : p)), ...tail]);
 }
 
-/**
- * A resource's request URL as code: its template (`urlCode`; `$href` for a template of another shape) and a paginated
- * list's first-page parameters after it (`q`), as the pager adds them: literal text in the order `URLSearchParams` writes
- * them, a numbered list's page (`sp`: `code` reads it) an expression; `withParams` when the template has a query or a
- * fragment of its own, which the parameters are merged into. `uses`: the helpers it calls.
- */
-export function requestUrl(src: UrlTemplate, vals: string[], q: Record<string, string> | undefined, sp: { k: string; s: number; o?: 1; code: string } | undefined, uses: Set<string>): string {
-  const nums = src.filter((p): p is number => typeof p === 'number');
-  const call = (name: string) => (uses.add(name), name);
-  let u = urlCode(src, vals);
-  if (u == null) u = `${call('$href')}(${JSON.stringify(src.map((p) => (typeof p === 'number' ? nums.indexOf(p) : p)))}, [${nums.map((p) => vals[p]).join(', ')}])`;
-  for (const h of ['$hv', '$hq']) if (u.includes(`${h}(`)) uses.add(h);
-  if (!q) return u;
-  // page n of a numbered list, from what the URL says (the pager's pageParams): the first page's with it set
-  const page = sp ? (sp.o ? `(${call('toPage')}(${sp.code}) - 1) * ${sp.s}` : `${call('toPage')}(${sp.code})`) : null;
-  const ps: Array<[string, string | null]> = Object.entries(q).map(([k, v]) => [k, page != null && k === sp!.k ? null : v]);
-  if (page != null && !(sp!.k in q)) ps.push([sp!.k, null]);
-  if (src.some((p) => typeof p === 'string' && /[?#]/.test(p)) || u.startsWith('$href(')) {
-    return `${call('withParams')}(${u}, { ${ps.map(([k, v]) => `${JSON.stringify(k)}: ${v == null ? `String(${page})` : JSON.stringify(v)}`).join(', ')} })`;
-  }
-  const parts: Array<string | { c: string }> = [];
-  ps.forEach(([k, v], i) => {
-    const t = (i ? '&' : '?') + new URLSearchParams([[k, v ?? '']]).toString();
-    if (typeof parts.at(-1) === 'string') parts[parts.length - 1] += t; else parts.push(t);
-    if (v == null) parts.push({ c: `(${page})` });
-  });
-  return [u, ...parts.map((p) => (typeof p === 'string' ? JSON.stringify(p) : p.c))].join(' + ');
-}
-
 // ---- first paint
 
 /** A resource whose request is fixed at build time: a literal `src`, no `when`, not `each`, `call` or embedded (a paginated one: its first page). */

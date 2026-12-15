@@ -2,7 +2,7 @@
 // `data-sn-for` on `<html>` in a build (docs/static-pages.md#a-page-per-entry): one HTML file per entry of a `file:` glob, at the
 // page's pattern filled from the entry, with its canonical link and in the sitemap; the template is no page of its own;
 // the Speculation Rules name the pattern once; a path another page has fails the build.
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { build, createServer } from 'vite';
@@ -10,7 +10,7 @@ import { afterAll, describe, expect, test } from 'vitest';
 import sinter from '../../src/vite.js';
 
 const src = resolve(__dirname, '../../src');
-const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
+const alias = [{ find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
 const tmp = mkdtempSync(join(tmpdir(), 'sinter-pages-'));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
@@ -123,18 +123,6 @@ describe('data-sn-for on <html> in a build', () => {
     expect(chooser).toContain('<meta http-equiv="refresh" content="0; url=/en/blog/hello">');
     expect(chooser).toContain('<a href="/de/blog/hallo" hreflang="de">de</a>');
     expect(chooser).toContain('noindex');
-  }, 60_000);
-
-  test('next-page data: each entry at its own path, with what it requests ahead (one description for all)', async () => {
-    const root = app({ ...blog, 'blog/post.html': blog['blog/post.html'].replace('</article>', `</article>
-  <sn-resource name="related" src="/api/related?tag={$url.tag}" key="id" select="posts"></sn-resource>
-  <ul><template data-sn-for="p in related"><li data-sn-text="p.title"></li></template></ul>`) });
-    await run(root, ['index.html', 'blog/post.html'], { prefetch: true });
-    const js = readdirSync(join(root, 'dist/assets')).filter((f) => f.endsWith('.js')).map((f) => readFileSync(join(root, 'dist/assets', f), 'utf8')).join('\n').replace(/\s+/g, '');
-    // (minified: either quote)
-    for (const slug of ['hello', 'recap']) expect(js).toMatch(new RegExp(`m:\\[["\`]/blog/${slug}["\`]\\],r:\\[\\{u:0,`));
-    // the request as code: its URL template written out
-    expect(js).toMatch(/["`]\/api\/related["`]\+\w+\(\[\[["`]tag["`],\w+\.\$url\.tag\]\]\)/);
   }, 60_000);
 
   test('the dev server: an entry\'s URL is its page', async () => {

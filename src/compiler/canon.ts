@@ -6,13 +6,13 @@
 // functions nothing names.
 //
 // What it renumbers, and in which order:
-// - templates: in the order a walk of the IR reaches them from the roots (the page's, then the early file's), each
+// - templates: in the order a walk of the IR reaches them from the roots (the page's), each
 //   binding's templates (`templatesOf`) in turn, depth first; then any the walk does not reach, in their order;
 // - the names made from a template's id, by the template that declares them (`item`, `index`, `ii`): `$i<id>` (which
 //   must be the template's index: the runtime reads it), `$p<id>`, `$sl<id>`, a renamed loop name `<name>$<id>`;
 // - state ids: in the order the nodes holding them come (roots, then templates in their new order), and `$s<sid>`;
 // - functions: in the order `mapFns` meets them over the renumbered IR, then those it does not meet, in their order;
-// - node ids (`data-sn`, `<!--sn N-->`, `$.$d(N)`, the early file's embedded data): in the order they appear in the
+// - node ids (`data-sn`, `<!--sn N-->`, `$.$d(N)`): in the order they appear in the
 //   markup, then the IR's others in its order. A kept element's ids (`keptBase`, a million and up) keep theirs.
 // Names are renamed in code by parsing it (acorn) and renaming identifiers, non-computed member properties and
 // non-computed object keys that are one of the names above, and in paths by segment; never by a pattern over text,
@@ -233,17 +233,15 @@ function fnOrder(ir: IR): number[] {
  */
 export function canonical(parts: CompiledParts): CompiledParts {
   const ir = structuredClone(parts.ir) as IR;
-  const early = parts.early ? structuredClone(parts.early) : parts.early;
   const T = ir.templates;
   // (each node once: a node object in two lists is renumbered once)
-  const allNodes = (): NodeDef[] => [...new Set([...ir.roots, ...ir.templates.flatMap((t) => t.nodes), ...(early ? [...early.ir.roots, ...early.ir.templates.flatMap((t) => t?.nodes ?? [])] : [])])];
+  const allNodes = (): NodeDef[] => [...new Set([...ir.roots, ...ir.templates.flatMap((t) => t.nodes)])];
 
   // templates
   const order: number[] = [], seen = new Set<number>();
   const reach = (ns: NodeDef[]) => { for (const n of ns) for (const b of n.b) for (const x of templatesOf(b)) visit(x); };
-  const visit = (x: number) => { if (seen.has(x) || !T[x]) return; seen.add(x); order.push(x); reach(T[x]!.nodes); if (early?.ir.templates[x]) reach(early.ir.templates[x]!.nodes); };
+  const visit = (x: number) => { if (seen.has(x) || !T[x]) return; seen.add(x); order.push(x); reach(T[x]!.nodes); };
   reach(ir.roots);
-  if (early) reach(early.ir.roots);
   T.forEach((_, i) => visit(i));
   const tmap = new Map(order.map((x, j) => [x, j]));
   const names = new Map<string, string>();
@@ -261,12 +259,6 @@ export function canonical(parts: CompiledParts): CompiledParts {
   };
   for (const n of allNodes()) n.b.forEach(point);
   ir.templates = order.map((x, j) => ({ ...T[x]!, id: j }));
-  if (early) {
-    const et = early.ir.templates, out: typeof et = [];
-    et.forEach((t, i) => { if (t) out[tmap.get(i) ?? i] = t; });
-    for (let i = 0; i < out.length; i++) out[i] ??= null;
-    early.ir.templates = out;
-  }
 
   // state ids
   const smap = new Map<number, number>();
@@ -278,7 +270,6 @@ export function canonical(parts: CompiledParts): CompiledParts {
   for (const n of allNodes()) if (n.sid != null) n.sid = smap.get(n.sid)!;
   const rn = (v: string | null | undefined) => (v ? names.get(v) ?? v : v);
   for (const t of ir.templates) { if (t.item) t.item = rn(t.item)!; if (t.index) t.index = rn(t.index)!; if (t.ii) t.ii = rn(t.ii)!; }
-  for (const t of early?.ir.templates ?? []) if (t) { if (t.item) t.item = rn(t.item)!; if (t.index) t.index = rn(t.index)!; }
 
   // node ids
   const markup = markupIds(parts.html);
@@ -289,9 +280,8 @@ export function canonical(parts: CompiledParts): CompiledParts {
   for (const r of ir.resources) if (typeof r.data === 'number' && r.data < KEPT && !nmap.has(r.data)) nmap.set(r.data, nmap.size);
   for (const r of ir.resources) if (typeof r.data === 'number' && nmap.has(r.data)) r.data = nmap.get(r.data)!;
   for (const n of allNodes()) if (n.id != null && nmap.has(n.id)) n.id = nmap.get(n.id)!;
-  if (early?.ir.emb) for (const e of Object.values(early.ir.emb)) if (nmap.has(e.id)) e.id = nmap.get(e.id)!;
-  // the compute placeholders' (helpers the server runs), in the page and its early file
-  for (const c of [...ir.cp ?? [], ...early?.ir.cp ?? []]) if (nmap.has(c[0])) c[0] = nmap.get(c[0])!;
+  // the compute placeholders' (helpers the server runs)
+  for (const c of ir.cp ?? []) if (nmap.has(c[0])) c[0] = nmap.get(c[0])!;
   const html = apply(parts.html, markup.edits(nmap, tmap));
 
   // functions
@@ -311,13 +301,7 @@ export function canonical(parts: CompiledParts): CompiledParts {
   // an action's updates name the paths they write (`ap`: `v`, `s`, `p`)
   const apPath = (x: { v?: string; s?: string; p?: string[] }) => { if (x.v) x.v = renamePath(x.v, names); if (x.s) x.s = renamePath(x.s, names); if (x.p) x.p = x.p.map((y) => renamePath(y, names)); };
   for (const a of ir.actions) if (a.ap) { for (const x of [...a.ap.tg, ...(a.ap.nt ?? [])]) apPath(x); for (const x of a.ap.rs ?? []) { x.p = renamePath(x.p, names); x.s = renamePath(x.s, names); } }
-  if (early) {
-    early.fns = early.fns.map(code);
-    const paths = (ns: NodeDef[]) => { for (const n of ns) for (const b of n.b) { if (b.d) b.d = b.d.map((p) => (typeof p === 'string' ? renamePath(p, names) : p)); if (b.w) b.w = b.w.map((p) => (typeof p === 'string' ? renamePath(p, names) : p)); } };
-    paths(early.ir.roots);
-    for (const t of early.ir.templates) if (t) paths(t.nodes);
-  }
-  const out: CompiledParts = { ...parts, html, ir, fns, ...(early !== undefined ? { early } : {}) };
+  const out: CompiledParts = { ...parts, html, ir, fns };
   delete out.check;
   if (parts.json) out.json = new Map([...parts.json].map(([k, v]) => [nmap.get(k) ?? k, v] as [number, unknown]).sort((a, b) => a[0] - b[0]));
   if (parts.embed) out.embed = parts.embed.map((e) => ({ ...e, id: nmap.get(e.id) ?? e.id }));

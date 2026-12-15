@@ -14,7 +14,7 @@ import { COMPUTE_WORKER } from '../../src/compute-worker.js';
 import { callKey } from '../../src/compute-key.js';
 
 const src = resolve(__dirname, '../../src');
-const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
+const alias = [{ find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
 const root = mkdtempSync(join(tmpdir(), 'sinter-compute-app-'));
 const out = join(root, 'dist');
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -58,16 +58,16 @@ export function stamp() { return Date.now(); }
 
 const file = (f: string) => readFileSync(join(out, f), 'utf8');
 
-test('the page: one placeholder per computable call, last in the head after the data placeholders; the log names them', () => {
+test('the page: one placeholder per computable call, after the data placeholders and before the page\'s scripts; the log names them', () => {
   const html = file('index.html');
   const slots = [...html.matchAll(/<script type="application\/json" data-sn="(\d+)"><\/script>/g)];
   const m = JSON.parse(file('sinter-embed.json'));
   const page = m.pages.find((p: { file: string }) => p.file === 'index.html');
   expect(page.data.map((d: { resource: string }) => d.resource)).toEqual(['post']);
   expect(page.compute.map((c: { needs: string[] }) => c.needs)).toEqual([['post'], ['post']]);
-  // the data placeholder, then the two jobs' (and nothing after them in the head)
+  // the data placeholder, then the two jobs', then the runtime and the page's script (the head holds them when it runs)
   expect(slots.map((x) => Number(x[1]))).toEqual([page.data[0].id, ...page.compute.map((c: { id: number }) => c.id)]);
-  expect(html.slice(slots.at(-1)!.index! + slots.at(-1)![0].length)).toMatch(/^\s*<\/head>/);
+  expect(html.slice(slots.at(-1)!.index! + slots.at(-1)![0].length)).toMatch(/^\s*<script src="[^"]+" data-sn-rt><\/script><script src="[^"]+" data-sn-page><\/script>(?:<style>[^<]*<\/style>)?<\/head>/);
   expect(infos.some((x) => x.includes('index.html: the server runs md.parse(post.body)') && x.includes(`md.parse(post?.meta?.['lead'])`))).toBe(true);
   expect(infos.some((x) => x.includes('plain.html: the server runs'))).toBe(false);
 });
@@ -129,32 +129,26 @@ test('the worker, run with node: frames in, frames out, in order', async () => {
   expect(got[1]![2]).toMatch(/no job 9/);
 }, 30_000);
 
-/** the files of the build a page loads before it runs: its module scripts and preloads, and what they import, statically */
-const loads = (html: string, dir = out): Map<string, string> => {
-  const got = new Map<string, string>(), todo = [...html.matchAll(/<(?:script type="module"[^>]*src|link rel="modulepreload"[^>]*href)="\/([^"]+\.js)"/g)].map((m) => m[1]!);
-  while (todo.length) {
-    const f = todo.pop()!;
-    if (got.has(f)) continue;
-    const text = readFileSync(join(dir, f), 'utf8');
-    got.set(f, text);
-    for (const m of text.matchAll(/(?:^|[\s;])(?:import|export)\s*(?:[\w${}*,\s]+\s*from\s*)?["'](\.\.?\/[^"']+\.js)["']/g)) todo.push(join(f, '..', m[1]!));
-  }
-  return got;
-};
+/** the files of the build a page runs at its load: the runtime and its script (its lazy helpers load on demand) */
+const loads = (html: string, dir = out): Map<string, string> =>
+  new Map([...html.matchAll(/<script src="\/([^"]+\.js)" data-sn-(?:rt|page)>/g)].map((m) => [m[1]!, readFileSync(join(dir, m[1]!), 'utf8')]));
 /** the lookup's code (compute-key.ts's hash and its constants, computed.ts's placeholder read) */
 const LOOKUP = /0x41c6ce57|1103547991|1597334677|head > script\[data-sn=/;
 
 test('only a page with a computable call loads the lookup; a page whose let only waits loads none of it', () => {
   const index = loads(file('index.html')), waits = loads(file('waits/index.html'));
-  // the page whose let waits loads the lets' runtime (the let's `$z`), and no file of it holds the lookup
+  expect(index.size).toBe(2);
+  // the page whose let waits loads the lets' runtime (the let's `$lz.`), and no file of it holds the lookup
   expect([...waits.values()].some((t) => t.includes('$lz.'))).toBe(true);
   for (const [f, t] of waits) expect(LOOKUP.test(t), f).toBe(false);
-  // the page with jobs: the lookup, installed as a feature of its page, and its calls ask it (the hits themselves:
-  // test/behaviour/compute.test.ts, and the key the module writes is the browser's, above)
+  // the page with jobs: the lookup, installed over its placeholders, and its two calls ask it, the others not (the
+  // hits themselves: test/behaviour/compute.test.ts, and the key the module writes is the browser's, above)
   const all = [...index.values()].join('\n');
   expect(all).toMatch(LOOKUP);
-  expect(all).toMatch(/name: "computed"/);
-  expect(all).toContain('$.$q(0, "parse", () => [');
+  const page = JSON.parse(file('sinter-embed.json')).pages.find((p: { file: string }) => p.file === 'index.html');
+  for (const c of page.compute as Array<{ id: number }>) expect(all).toMatch(new RegExp(`\\[${c.id},\\d+,[\`"]parse[\`"]\\]`));
+  expect(all).toMatch(/\$q\(0,\s*[`"]parse[`"],\s*\(\)\s*=>\s*\[/);
+  expect(all).toMatch(/\$z\(0,\s*[`"]parse[`"]\)\([^)]*extra\)/);
 });
 
 test('a page without a computable call is as without compute; a build without compute writes none of it', async () => {

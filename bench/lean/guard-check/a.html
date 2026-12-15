@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>A</title><link rel="icon" href="data:,"></head>
+<body>
+  <main data-sn-state="{ dirty: false, seen: '', n: 0 }">
+    <h1 id="title">Page A</h1>
+    <form data-sn-on-input="dirty = true"
+          data-sn-on-sn-navigate="seen = $event.kind + ' ' + $event.to; n = n + 1; dirty && $event.preventDefault()">
+      <input id="field">
+    </form>
+    <b id="seen" data-sn-text="seen"></b> <i id="n" data-sn-text="n"></i> <u id="dirty" data-sn-text="dirty"></u>
+    <button id="clean" type="button" data-sn-on-click="dirty = false">clean</button>
+    <button id="go" type="button" data-sn-on-click="navigate('/b/')">go</button>
+    <a id="link" href="/b/">to b</a>
+  </main>
+</body>
+</html>

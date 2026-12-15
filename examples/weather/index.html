@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Weather App - sinter</title>
+  <meta name="description" content="Current weather and a 7-day forecast for any city, built with sinter">
+  <meta name="theme-color" content="#4f46e5">
+  <link rel="icon" href="./favicon.png">
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png">
+  <link rel="stylesheet" href="./src/styles/design-system.css">
+  <link rel="stylesheet" href="./src/styles/variables.css">
+  <link rel="stylesheet" href="./src/styles/base.css">
+  <link rel="stylesheet" href="./src/styles/components.css">
+</head>
+<body data-sn-state="{ saved: '' }" data-sn-persist="weather-app-location">
+  <header class="header">
+    <div class="container">
+      <h1 class="header__title">Weather Front</h1>
+    </div>
+  </header>
+
+  <!-- q: the field; city: the search sent; open: the forecast day shown in full -->
+  <main class="main" data-sn-state="{ q: saved, city: saved, open: -1 }">
+    <div class="container" data-sn-let="{
+      query: city || ($meta.here.loadedAt && !here ? 'London' : ''),
+      at: query ? place : here,
+      loading: $meta.here.loading || $meta.place.loading || $meta.weather.loading,
+      lost: $meta.place.error || (query && $meta.place.loadedAt && !place)
+    }">
+      <!-- no city yet: the browser's position, else London -->
+      <sn-resource name="here" call="locate()" when="!city" type="Here | null" then="q = q || ($result ? q : 'London')"></sn-resource>
+      <sn-resource name="place" when="query" type="Place"
+                   src="https://geocoding-api.open-meteo.com/v1/search?name={query}&count=1&language=en&format=json"
+                   select="results.0"></sn-resource>
+      <sn-resource name="weather" when="at" type="Weather" then="open = -1"
+                   src="https://api.open-meteo.com/v1/forecast?latitude={at.latitude}&longitude={at.longitude}&daily=temperature_2m_max,temperature_2m_min,weather_code,sunrise,sunset,rain_sum,uv_index_max,precipitation_probability_max&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,cloud_cover,pressure_msl,surface_pressure,wind_direction_10m,wind_speed_10m&timezone=GMT"></sn-resource>
+
+      <section class="search-section">
+        <form class="search-form" data-testid="search-form" data-sn-on-submit="$event.preventDefault(); city = q.trim(); saved = city">
+          <div class="search-form__group">
+            <label for="location-input" class="sr-only">Enter city name</label>
+            <input type="text" id="location-input" class="search-input" placeholder="Enter city name..."
+                   data-testid="search-input" autocomplete="off" required pattern=".*\S.*"
+                   data-sn-model="q">
+            <button type="submit" class="search-button" data-testid="search-button" data-sn-attr="{ disabled: loading }">
+              <span class="search-button__text" data-sn-text="loading ? 'Loading...' : 'Get Weather'">Get Weather</span>
+              <span class="search-button__icon" aria-hidden="true">🌦️</span>
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <div class="weather-container" data-testid="weather-container" aria-live="polite">
+        <div class="loading" data-testid="loading" data-sn-show="loading">
+          <div class="loading__spinner"></div>
+          <p>Loading weather data...</p>
+        </div>
+
+        <div class="error" data-testid="error" role="alert" hidden data-sn-show="!loading && (lost || $meta.weather.error)">
+          <h2 class="error__title">Unable to load weather data</h2>
+          <p class="error__message" data-sn-text="lost
+            ? 'Unable to find location. Please check the city name and try again.'
+            : 'Unable to fetch weather data. Please try again later.'"></p>
+        </div>
+
+        <template data-sn-if="weather && at && !loading && !lost">
+          <div class="weather-content" data-testid="weather-content" data-sn-let="{ now: weather.current }">
+            <div class="weather-layout">
+              <section class="current-section">
+                <h2 class="section-title">Current Weather</h2>
+                <div class="weather-card" data-testid="current-weather">
+                  <div class="current-weather">
+                    <h3 class="current-weather__location" data-testid="current-location"
+                        data-sn-text="query ? place.name + (place.country ? ', ' + place.country : '') : 'Current Location'"></h3>
+                    <div class="current-weather__main">
+                      <div class="current-weather__icon" data-testid="current-icon" aria-hidden="true"
+                           data-sn-text="icon(now.weather_code, now.is_day)"></div>
+                      <div class="current-weather__temp-group">
+                        <div class="current-weather__temp" data-testid="current-temperature" data-sn-text="temp(now.temperature_2m)"></div>
+                        <div class="current-weather__condition" data-testid="current-condition"
+                             data-sn-attr="{ class: 'current-weather__condition ' + condition(now.weather_code) }"
+                             data-sn-text="describe(now.weather_code)"></div>
+                      </div>
+                    </div>
+                    <div class="current-weather__details">
+                      <div class="weather-detail">
+                        <div class="weather-detail__label">Feels like</div>
+                        <div class="weather-detail__value" data-testid="feels-like" data-sn-text="temp(now.apparent_temperature)"></div>
+                      </div>
+                      <div class="weather-detail">
+                        <div class="weather-detail__label">Humidity</div>
+                        <div class="weather-detail__value" data-testid="humidity" data-sn-text="percent(now.relative_humidity_2m)"></div>
+                      </div>
+                      <div class="weather-detail">
+                        <div class="weather-detail__label">Wind Speed</div>
+                        <div class="weather-detail__value" data-testid="wind-speed" data-sn-text="Math.round(now.wind_speed_10m) + ' km/h'"></div>
+                      </div>
+                      <div class="weather-detail">
+                        <div class="weather-detail__label">Pressure</div>
+                        <div class="weather-detail__value" data-testid="pressure"
+                             data-sn-text="Math.round(now.pressure_msl ?? now.surface_pressure ?? 0) + ' hPa'"></div>
+                      </div>
+                      <div class="weather-detail">
+                        <div class="weather-detail__label">Cloud Cover</div>
+                        <div class="weather-detail__value" data-testid="cloud-cover" data-sn-text="percent(now.cloud_cover)"></div>
+                      </div>
+                      <div class="weather-detail">
+                        <div class="weather-detail__label">Wind Direction</div>
+                        <div class="weather-detail__value" data-testid="wind-direction" data-sn-text="compass(now.wind_direction_10m)"></div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <section class="forecast-section">
+                <h2 class="section-title">7-Day Forecast</h2>
+                <div class="forecast">
+                  <div class="forecast__list" data-testid="forecast-list">
+                    <template data-sn-for="(d, i) in days(weather)" data-sn-key="d.date">
+                      <div class="forecast-item" data-testid="forecast-item" tabindex="0" role="button"
+                           data-sn-class="{ active: open === i }"
+                           data-sn-attr="{ 'aria-expanded': open === i, 'aria-label': 'View detailed forecast for ' + day(d.date) }"
+                           data-sn-on-click="open = open === i ? -1 : i"
+                           data-sn-on-keydown-enter="open = open === i ? -1 : i"
+                           data-sn-on-keydown-space="open = open === i ? -1 : i">
+                        <div class="forecast-item__day" data-sn-text="day(d.date)"></div>
+                        <div class="forecast-item__icon" aria-hidden="true" data-sn-text="icon(d.code)"></div>
+                        <div class="forecast-item__info">
+                          <div class="forecast-item__condition" data-sn-text="describe(d.code)"></div>
+                          <div class="forecast-item__temps" data-testid="forecast-temps">
+                            <span class="forecast-item__high" data-testid="forecast-high" data-sn-text="temp(d.high)"></span>
+                            <span class="forecast-item__low" data-testid="forecast-low" data-sn-text="temp(d.low)"></span>
+                          </div>
+                        </div>
+                        <template data-sn-if="open === i">
+                          <div class="forecast-item__details">
+                            <div class="forecast-detail-item">
+                              <div class="forecast-detail-item__label">Sunrise</div>
+                              <div class="forecast-detail-item__value" data-sn-text="clock(d.sunrise)"></div>
+                            </div>
+                            <div class="forecast-detail-item">
+                              <div class="forecast-detail-item__label">Sunset</div>
+                              <div class="forecast-detail-item__value" data-sn-text="clock(d.sunset)"></div>
+                            </div>
+                            <div class="forecast-detail-item">
+                              <div class="forecast-detail-item__label">Rain</div>
+                              <div class="forecast-detail-item__value" data-sn-text="(d.rain ?? 0).toFixed(1) + ' mm'"></div>
+                            </div>
+                            <div class="forecast-detail-item">
+                              <div class="forecast-detail-item__label">UV Index</div>
+                              <div class="forecast-detail-item__value" data-sn-text="(d.uv ?? 0).toFixed(1)"></div>
+                            </div>
+                            <div class="forecast-detail-item">
+                              <div class="forecast-detail-item__label">Precipitation</div>
+                              <div class="forecast-detail-item__value" data-sn-text="percent(d.precipitation)"></div>
+                            </div>
+                            <div class="forecast-detail-item">
+                              <div class="forecast-detail-item__label">Temperature</div>
+                              <div class="forecast-detail-item__value" data-sn-text="temp(d.low) + ' to ' + temp(d.high)"></div>
+                            </div>
+                          </div>
+                        </template>
+                      </div>
+                    </template>
+                  </div>
+                </div>
+              </section>
+            </div>
+          </div>
+        </template>
+      </div>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      <p class="footer__text">
+        Built with sinter • MIT License •
+        <a href="https://github.com/Lissy93" class="footer__link" target="_blank" rel="noopener">Alicia Sykes</a>
+      </p>
+    </div>
+  </footer>
+</body>
+</html>

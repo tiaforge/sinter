@@ -4,8 +4,7 @@
 // only with an allowed scheme: sinter's attrAllowed, as data-sn-attr checks it), text as text nodes. No markup is
 // parsed. A change to a component's markup is a change here too: test/view.test.ts compares the two.
 //
-// The early script runs it too (components/internal/md-view.early.ts), so it imports nothing but sinter's URL check
-// (its module, the config it reads and the scheme rules: well under a kilobyte in a page's early file).
+// It imports nothing but sinter's URL check (its module, the config it reads and the scheme rules: well under a kilobyte).
 import { attrAllowed } from '@tiaforge-ui/sinter';
 import type { Block, Inline, ListItem, Root, Table } from './sinter.types.js';
 

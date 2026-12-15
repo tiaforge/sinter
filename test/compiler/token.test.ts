@@ -2,7 +2,6 @@
 // token, never preloaded by a link, and not embedded; `configure({ request })` no longer makes that API late (other
 // APIs keep the rule); the page module installs the token module; nothing of the token but its storage key is written.
 import { describe, expect, test } from 'vitest';
-import { compileParts } from '../../src/compiler/passes.js';
 import { compile, type CompileOptions } from '../../src/compiler/index.js';
 import { resolveApis, type ApiOptions } from '../../src/compiler/apis.js';
 import type { OpenApiSpec } from '../../src/compiler/openapi.js';
@@ -32,86 +31,26 @@ const PAGE = `<!doctype html><html><head></head><body>
 function build(o: Partial<CompileOptions> = {}, apis: Record<string, ApiOptions & { openapi?: unknown }> = { main: MAIN, other: { openapi: OTHER as unknown as string } }) {
   const a = apisOf(apis);
   expect(a.diagnostics).toEqual([]);
-  const opts: CompileOptions = { file: '/app/index.html', root: '/app', dev: false, readFile: () => '', moduleSrc: '/page.js', helpers: { module: null, names: [], namespaces: {} }, prerender: true, early: { module: null }, apis: a.apis, openapi: a.openapi, origins: ['https://api.example.com'], ...o } as CompileOptions;
+  const opts: CompileOptions = { file: '/app/index.html', root: '/app', dev: false, readFile: () => '', moduleSrc: '/page.js', helpers: { module: null, names: [], namespaces: {} }, prerender: true, preloads: true, apis: a.apis, openapi: a.openapi, origins: ['https://api.example.com'], ...o } as CompileOptions;
   const out = compile(PAGE, opts);
   expect(out.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
-  const eir = compileParts(PAGE, opts).early?.ir as any;
-  // each request by the last segment of its URL
-  const res = ((eir?.res ?? []) as Array<{ src: string[]; a?: number; r?: 1 }>).map((r) => ({ ...r, name: r.src[0]!.split('/').pop()! })), as = eir?.as ?? [];
-  return { out, res, as, preloads: [...out.html.matchAll(/rel="preload" as="fetch"[^>]* href="([^"]+)"/g)].map((m) => m[1]) };
+  return { out, preloads: [...out.html.matchAll(/rel="preload" as="fetch"[^>]* href="([^"]+)"/g)].map((m) => m[1]) };
 }
 
 describe('an API with a token', () => {
-  test('its operations are requested early with the token (those that need it marked), never preloaded; another API is preloaded', () => {
-    const { res, as, preloads } = build();
+  test('its operations are never preloaded; another API is preloaded', () => {
+    const { preloads } = build();
     expect(preloads).toEqual(['/other/stats']);
-    const t = { s: 'l', k: 'jwt', h: 'Authorization', p: 'Token ' };
-    // one table of the API's settings; each request names it, and says whether it needs the token
-    expect(res.map((r) => [r.name, r.a, r.r ?? null])).toEqual([['user', 0, 1], ['articles', 0, null]]);
-    expect(as).toEqual([{ t }]);
   });
 
-  test('a request middleware no longer makes it late; another API keeps that rule', () => {
-    const { res, preloads } = build({ changesRequests: true });
+  test('with a request middleware, nothing is preloaded', () => {
+    const { preloads } = build({ changesRequests: true });
     expect(preloads).toEqual([]);
-    expect(res.map((r) => r.name)).toEqual(['user', 'articles']);
   });
 
   test('embedding: the server has no token, so none of its operations gets a placeholder', () => {
     const { out } = build({ embed: true });
     expect((out.embed ?? []).map((s) => s.resource)).toEqual(['stats']);
-  });
-
-  test('embedding: an operation whose token is optional gets a placeholder for the signed-out answer, requested early only with a token', () => {
-    // GET /articles: no credentials, or the token (`[{}, { Token: [] }]`): a signed-in visitor's answer may differ
-    const spec = structuredClone(TOKEN_SPEC) as any;
-    spec.paths['/articles'].get.security = [{}, { Token: [] }];
-    const apis = { main: { ...MAIN, openapi: spec as unknown as string }, other: { openapi: OTHER as unknown as string } };
-    const { out, res } = build({ embed: true, changesRequests: true }, apis);
-    // the token's own operation is still not embedded; the other API's is
-    expect((out.embed ?? []).map((s) => s.resource).sort()).toEqual(['articles', 'stats']);
-    const ir = compileParts(PAGE, { file: '/app/index.html', root: '/app', dev: false, readFile: () => '', moduleSrc: '/page.js', helpers: { module: null, names: [], namespaces: {} }, prerender: true, early: { module: null }, ...apisOf(apis), origins: ['https://api.example.com'], embed: true } as CompileOptions);
-    expect((ir.ir.resources.find((r) => r.name === 'articles') as any).so).toBe(1);
-    // requested early when a token is stored (`r`: not without one), as the page's own answer
-    expect(res.map((r) => [r.name, r.r ?? null])).toEqual([['user', 1], ['articles', 1]]);
-    // the early bindings read the embedded rows only while no token is stored
-    const emb = (ir.early?.ir as any).emb.articles;
-    expect(emb.t).toEqual({ s: 'l', k: 'jwt', h: 'Authorization', p: 'Token ' });
-    // without the spec saying so, nothing changes
-    const plain = build({ embed: true });
-    expect((plain.out.embed ?? []).map((s) => s.resource)).toEqual(['stats']);
-  });
-
-  test('the page module installs the token module; the early file reads whether one is stored for the signed-out branch', () => {
-    const { out } = build();
-    expect(out.module).toContain("import { $tokens } from '@tiaforge-ui/sinter/runtime/token';");
-    expect(out.module).toContain('$tokens();');
-    expect(out.early).toContain('$so("l", "jwt")');
-  });
-
-  test('a branch over the data of an operation that needs the token is never open before the page module (null signed out and while it loads): not in the early file; the signed-out branch is', () => {
-    const a = apisOf({ main: MAIN, other: { openapi: OTHER as unknown as string } });
-    const page = PAGE.replace('<ul>', '<template data-sn-if="user && !$meta.user.error"><b data-sn-text="user.name"></b></template><template data-sn-if="user && !$meta.user.error"><i>in</i></template><template data-sn-else><u>out</u></template><ul>');
-    const early = compileParts(page, { file: '/app/index.html', root: '/app', dev: false, readFile: () => '', moduleSrc: '/page.js', helpers: { module: null, names: [], namespaces: {} }, prerender: true, early: { module: null }, apis: a.apis, openapi: a.openapi, origins: ['https://api.example.com'] }).early!;
-    const ifs = early.ir.roots.flatMap((n) => n.b).filter((b) => b.k === 'if');
-    // the signed-out branch, and the one with an else (its else shows): not the plain one over `user`, whose condition
-    // is `null && !null` once the state at mount is written in
-    expect(ifs).toHaveLength(2);
-    expect(ifs.filter((b) => b.z !== undefined)).toHaveLength(1);
-    expect(early.fns.filter((c) => c.includes('null && !null'))).toHaveLength(1);
-    expect(early.fns.some((c) => c.includes('$so("l", "jwt")'))).toBe(true);
-  });
-
-  test('such a branch whose condition, the state at mount written in, is not made of literals and operators alone: kept (the rule reads nothing else), though it is false where the build runs', () => {
-    const a = apisOf({ main: MAIN, other: { openapi: OTHER as unknown as string } });
-    const ifs = (cond: string) => {
-      const page = PAGE.replace('<ul>', `<template data-sn-if="${cond}"><b data-sn-text="user.name"></b></template><ul>`);
-      const early = compileParts(page, { file: '/app/index.html', root: '/app', dev: false, readFile: () => '', moduleSrc: '/page.js', helpers: { module: null, names: [], namespaces: {} }, prerender: true, early: { module: null }, apis: a.apis, openapi: a.openapi, origins: ['https://api.example.com'] }).early!;
-      return early.fns.filter((c) => c.includes('[].length') || c.includes('null && !null')).length;
-    };
-    // the reference: left out, with its function
-    expect(ifs('user && !$meta.user.error')).toBe(0);
-    expect(ifs('(user || [].length) && !$meta.user.error')).toBe(1);
   });
 
   test('a signIn path needs none of loginRedirect\'s options; a signIn of its options passes signInTarget', () => {
@@ -129,9 +68,9 @@ describe('an API with a token', () => {
   });
 
   test('an app without a token: no token module, and middleware makes its APIs late as before', () => {
-    const { out, res, preloads } = build({ changesRequests: true }, { main: { ...MAIN, token: undefined } as ApiOptions, other: { openapi: OTHER as unknown as string } });
+    const { out, preloads } = build({ changesRequests: true }, { main: { ...MAIN, token: undefined } as ApiOptions, other: { openapi: OTHER as unknown as string } });
     expect(out.module).not.toContain('$tokens');
-    expect([res, preloads]).toEqual([[], []]);
+    expect(preloads).toEqual([]);
   });
 });
 

@@ -7,7 +7,7 @@ import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import type { Prepared } from '../../src/swap.js';
 
 const prepared: Array<(p: Prepared) => void> = [], committed: string[] = [], signals: AbortSignal[] = [];
-vi.mock('../../src/swap-run.js', () => ({
+vi.mock('../../src/lean/swap-run.js', () => ({
   prepare: (_s: unknown, i: { to: string }, signal: AbortSignal) => (signals.push(signal), new Promise<Prepared>((r) => { prepared.push(r); }).then((p) => p && (async () => { committed.push(i.to); }))),
 }));
 

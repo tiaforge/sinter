@@ -32,6 +32,8 @@ export function later(load: () => Promise<unknown>, pkgs: Array<() => Promise<un
 /** The `$error` of a failed load: stale (a 404 or 410, or a host's HTML page), the network, or what the module threw. */
 export async function loadError(e: unknown, url: string | null): Promise<SinterError> {
   if (e instanceof SinterError) return e;
+  // (a classic script's loader names the file it could not load)
+  url = (e as { url?: string } | null)?.url ?? url;
   const said = e instanceof Error ? e.message : String(e);
   if (url) {
     let r: Response;

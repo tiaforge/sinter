@@ -3,7 +3,7 @@
 
 /**
  * Every environment switch src reads, by name: `proc.env` is typed with it in the compiler, and the reads outside it
- * (vite.ts, check/index.ts, prefetch-build.ts, early-opaque.ts) go through it as `(process.env as Switches).SN_…`, so a
+ * (vite.ts, check/index.ts, prefetch-build.ts) go through it as `(process.env as Switches).SN_…`, so a
  * misspelt name is a type error. Types only: nothing here is read at run time, and each read stays a read of the
  * environment when it runs (tests set and delete switches as they go). test/compiler/switches.test.ts keeps this list
  * and the reads in step. Each read compares as it was written (`!== '0'`, `=== '1'`, or any non-empty value): the
@@ -41,8 +41,6 @@ export interface Switches {
   SN_NO_LINK?: string;
   /** `0`: the prefetch rules list every plain path, not one folded pattern for many (prefetch-build.ts) */
   SN_RULES_FOLD?: string;
-  /** `0`: early scripts not shared by shape, one nested build per distinct source (early-opaque.ts `shapesOn`) */
-  SN_EARLY_SHAPES?: string;
   /** `0`: no date tables in the pages' scripts, whose `date` is then `Intl`'s (date-tables.ts `dateTablesOn`) */
   SN_DATE_TABLES?: string;
   /** `0`: `sinter check` checks every page whole, nothing shared between pages (check/index.ts) */
@@ -59,8 +57,6 @@ export interface Switches {
   SN_UNITS_VERIFY?: string;
   /** `1`: a page described off its head described the old way beside it, and every build compile compared with its description; counts printed at exit (vite.ts; the exit print is decided when vite.ts loads) */
   SN_DESCRIBE_AUDIT?: string;
-  /** `1`: every early script written from a shared shape's build built from its own source too, and compared (early-opaque.ts `shareOpaque`) */
-  SN_EARLY_SHAPES_AUDIT?: string;
 
   // logs and stats: `1` prints counts at exit; a file path gets one line per event appended
   /** a file: one JSON line per page the link audit checked (index.ts `audited`) */
@@ -81,10 +77,6 @@ export interface Switches {
   SN_CROSS_LOG?: string;
   /** `1`: how many pages were kept out of Vite's HTML step and how many went through it, printed (vite.ts) */
   SN_HTML_LOG?: string;
-  /** `1`: the early scripts' shared builds counted and printed at exit (early-opaque.ts) */
-  SN_EARLY_SHAPES_LOG?: string;
-  /** a file: one line per early script the shapes audit compared (early-opaque.ts) */
-  SN_EARLY_SHAPES_AUDIT_LOG?: string;
   /** any value: what `sinter check` shared between pages, or why not, printed (check/index.ts `checkShared`) */
   SN_CHECK_DEBUG?: string;
 
@@ -95,6 +87,18 @@ export interface Switches {
   SN_UNITS_FREEZE?: string;
   /** any value: a kept expansion's copy refused for a value it cannot copy names the compiler field it was in (passes.ts `copyState`) */
   SN_COPY_FIELD?: string;
+  /** generated rows (lean generate.ts `whyNot`): `0` none; unset, `1` or `all` every template that can be; `policy` one with a handler or 2+ values */
+  SN_ROWGEN?: string;
+  /** a file: one JSON line per list template of each page built, generated or why not (lean/vite.ts) */
+  SN_ROWGEN_LOG?: string;
+  /** `0`: no page's path table wired (lean generate.ts `wire`): the runtime's general way for every page, to compare the two */
+  SN_WIRE?: string;
+  /** `0`: what every page of a build imports stays in each page's script, not in the shared runtime (lean/vite.ts `everyPage`), to compare the two */
+  SN_EVERY?: string;
+  /** any value: the modules `everyPage` put into the shared runtime printed, one JSON line per build (lean/vite.ts) */
+  SN_EVERY_LOG?: string;
+  /** any value: the testing module's `render` minifies the page's markup as a build does before compiling (a coverage run, testing/index.ts) */
+  SN_TEST_MINIFY?: string;
 }
 
 /** the process, where there is one (the compiler has no Node imports of its own) */

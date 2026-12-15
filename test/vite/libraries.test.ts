@@ -12,11 +12,11 @@ import sinter from '../../src/vite.js';
 import { chromium } from '../browser.js';
 
 const src = resolve(__dirname, '../../src');
-const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
+const alias = [{ find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
 const UI = resolve(__dirname, '../fixtures/ui');
 const root = mkdtempSync(join(tmpdir(), 'sinter-library-app-'));
 const out = join(root, 'dist');
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+afterAll(() => { if (!process.env.KEEP) rmSync(root, { recursive: true, force: true }); else console.log(root); });
 
 beforeAll(() => {
   cpSync(resolve(__dirname, '../fixtures/ui-app'), root, { recursive: true });
@@ -85,14 +85,15 @@ test.skipIf(!chromium)('a package namespace by its declaring modules: the plain 
   const lout = join(lroot, 'dist');
   await build({ root: lroot, logLevel: 'silent', plugins: [sinter({ libraries: ['@fixture/ui'], lazy: ['@fixture/heavy'] })], resolve: { alias }, build: { outDir: lout, emptyOutDir: true, minify: false } });
   const html = readFileSync(join(lout, 'index.html'), 'utf8');
-  const entry = html.match(/<script type="module"[^>]*src="([^"]+)"/)![1]!;
+  const entry = html.match(/<script src="([^"]+)" data-sn-page>/)![1]!;
   const files = readdirSync(join(lout, 'assets')).filter((f) => f.endsWith('.js'));
   const heavy = files.filter((f) => readFileSync(join(lout, 'assets', f), 'utf8').includes('FIXTURE_HEAVY_BODY'));
-  // the package is a chunk of its own, and not the page's entry; the plain member's code is in the page
+  // the package is a script of its own, and not the page's; the plain member's code is in the page
   expect(heavy.length).toBe(1);
   expect(entry).not.toContain(heavy[0]!);
   const page = readFileSync(join(lout, entry), 'utf8');
-  expect(page).toContain('flatMap');
+  // (or its value, where the build computed it)
+  expect(page.includes('flatMap') || html.includes('<p id="o">root, leaf</p>')).toBe(true);
   expect(page).not.toContain('FIXTURE_HEAVY_BODY');
   expect(html).not.toContain(heavy[0]!);
   const browser = await chromium!.launch();
@@ -135,7 +136,7 @@ test.skipIf(!chromium)('the library itself in `lazy`, and a page that calls anot
   const lout = join(lroot, 'dist');
   await build({ root: lroot, logLevel: 'silent', plugins: [sinter({ libraries: ['@fixture/ui'], lazy: ['@fixture/ui', '@fixture/heavy'] })], resolve: { alias }, build: { outDir: lout, emptyOutDir: true, minify: false } });
   const html = readFileSync(join(lout, 'index.html'), 'utf8');
-  const entry = html.match(/<script type="module"[^>]*src="([^"]+)"/)![1]!;
+  const entry = html.match(/<script src="([^"]+)" data-sn-page>/)![1]!;
   const files = readdirSync(join(lout, 'assets')).filter((f) => f.endsWith('.js'));
   const heavy = files.filter((f) => readFileSync(join(lout, 'assets', f), 'utf8').includes('FIXTURE_HEAVY_BODY'));
   expect(heavy.length).toBe(1);
@@ -170,7 +171,7 @@ async function lazyLibrary(lroot: string, lib: () => void, page: string, run: (x
   const logger = { info: (m: string) => logged.push(m), warn: (m: string) => warned.push(m), warnOnce: (m: string) => warned.push(m), error: () => {}, clearScreen: () => {}, hasErrorLogged: () => false, hasWarned: false };
   await build({ root: lroot, logLevel: 'silent', customLogger: logger as never, plugins: [sinter({ libraries: ['@fixture/ui'], lazy: ['@fixture/ui', '@fixture/heavy'] })], resolve: { alias }, build: { outDir: lout, emptyOutDir: true, minify: false } });
   const html = readFileSync(join(lout, 'index.html'), 'utf8');
-  const entry = readFileSync(join(lout, html.match(/<script type="module"[^>]*src="([^"]+)"/)![1]!), 'utf8');
+  const entry = readFileSync(join(lout, html.match(/<script src="([^"]+)" data-sn-page>/)![1]!), 'utf8');
   const browser = await chromium!.launch();
   let server: PreviewServer | null = null;
   try {
@@ -222,10 +223,12 @@ test.skipIf(!chromium)('the library in `lazy`, preloaded by a page: its componen
   await lazyLibrary(lroot, () => symlinkSync(UI, join(lroot, 'node_modules/@fixture/ui'), 'dir'), `<!doctype html><html><head><title>card</title></head><body data-sn-preload="@fixture/ui">
 <div data-sn-state="{ who: 'Ada' }"><ui-card data-sn-with="{ title: who }"><p>body</p></ui-card></div></body></html>`, async ({ tab, holds, entry, html, logged, warned }) => {
     expect(warned).not.toContain('SN520');
-    const preloads = [...html.matchAll(/<link rel="modulepreload"[^>]*href="([^"]+)"/g)].map((m) => m[1]!);
+    // (the page's script preloads them once the page has loaded)
+    const preloads = (JSON.parse(/\((\[[^\]]*\]),document\.currentScript\.src\)/.exec(entry)![1]!) as string[]).map((f) => '/assets/' + f);
     expect(preloads.filter((f) => holds(f, 'dataset.ready')).length).toBe(1);
-    // the page's loader knows the script's chunk (a failed load asks the server whether it is still there)
-    expect(entry).toMatch(/\$cm\$ui_card = later\(.*, \[\], "\.\/ui-card-[\w-]+\.js", import\.meta\.url\);/);
+    // the page's loader loads the script, and every script it names is a file the build wrote
+    expect(holds('/assets/' + /__snLd\(\[["'`](ui-card-c-[\w-]+\.js)["'`],["'`]\w+["'`],\[\]\]/.exec(entry)![1]!, 'dataset.ready')).toBe(true);
+    for (const m of entry.matchAll(/["'`]([\w.-]+-c-[\w-]{8}\.js)["'`]/g)) expect(() => holds('/assets/' + m[1], ''), m[1]).not.toThrow();
     // and the page's log line counts it, by the path the app has it at
     expect(logged).toMatch(/index\.html: JavaScript .*; lazy: node_modules\/@fixture\/ui\/sinter\/components\/ui-card\.ts \d+\.\d kB gzip/);
     await tab.waitForSelector('.card[data-ready="Ada"]');
@@ -256,7 +259,7 @@ export class UiWords extends UiWordsComponent {
 
 // A library in `lazy` is source the app compiles wherever its folder is: linked into node_modules (a workspace, as
 // this repository's examples have theirs) or installed there (from npm). What is lazy of it is what the build loads by
-// its name; a plain helper, an early renderer and a component script are not "the package in the page".
+// its name; a plain helper and a component script are not "the package in the page".
 const installed = (lroot: string, more?: (lib: string) => void) => () => {
   const lib = join(lroot, 'node_modules/@fixture/ui');
   cpSync(UI, lib, { recursive: true });
@@ -290,36 +293,15 @@ test.skipIf(!chromium)('the library in `lazy`, installed or linked: a plain help
   expect(parts(lines[1]!)).toBe(parts(lines[0]!));
 }, 120_000);
 
-test.skipIf(!chromium)('the library in `lazy`, installed: its early renderer in a page\'s early file is no SN325', async () => {
-  // sinter-markdown's `<md-view>` with `sinter({ compute })`: the early file has the renderer and its builder, which are
-  // modules of the lazy library and none of what its loaders import
-  const lroot = join(root, 'lazy-early-app');
-  await lazyLibrary(lroot, installed(lroot, (lib) => {
-    writeFileSync(join(lib, 'sinter/components/ui-early.html'), '<template data-sn-props="{ title: string }"><b class="early"></b></template>\n');
-    writeFileSync(join(lib, 'sinter/components/ui-early.ts'), `import { UiEarlyComponent } from './ui-early.html';
-export class UiEarly extends UiEarlyComponent {
-  connected() { if (!this.early) this.root.textContent = 'late'; }
-}
-`);
-    writeFileSync(join(lib, 'sinter/components/ui-early.early.ts'), `export default function (root: Element, props: { title: string }) { root.textContent = props.title + ', FIXTURE_EARLY'; }\n`);
-  }), `<!doctype html><html><head><title>early</title></head><body>
-<div data-sn-state="{ who: 'Ada' }"><ui-early data-sn-with="{ title: who }"></ui-early></div></body></html>`, async ({ tab, html, holds }) => {
-    const heads = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map((m) => m[1]!).filter((f) => holds(f, 'FIXTURE_EARLY'));
-    expect(heads.length).toBe(1);
-    expect(await tab.textContent('.early')).toBe('Ada, FIXTURE_EARLY');
-  });
-}, 120_000);
-
-test('the library in `lazy`, installed or linked: SN325 when another package brings one of its entry points into a page\'s bundle or early file', async () => {
+test('the library in `lazy`, installed or linked: SN325 when another package brings one of its entry points into a page\'s bundle', async () => {
   // what an import of the library by its name loads must stay out of the page, whether or not the app loads it lazily
   // somewhere (`stub`: an action that calls the library through its stubs, which gives it a loader)
   const cases = [
-    { name: 'entry', wrap: "import { outline } from '@fixture/ui';\nexport const labels = (items) => outline(items);\n", stub: false, exports: null, early: false },
-    { name: 'entry-stub', wrap: "import { outline } from '@fixture/ui';\nexport const labels = (items) => outline(items);\n", stub: true, exports: null, early: false },
-    { name: 'subpath', wrap: "import { outline } from '@fixture/ui/outline';\nexport const labels = (items) => outline(items);\n", stub: false, exports: { '.': './sinter/index.ts', './outline': './sinter/outline.ts' }, early: false },
+    { name: 'entry', wrap: "import { outline } from '@fixture/ui';\nexport const labels = (items) => outline(items);\n", stub: false, exports: null },
+    { name: 'entry-stub', wrap: "import { outline } from '@fixture/ui';\nexport const labels = (items) => outline(items);\n", stub: true, exports: null },
+    { name: 'subpath', wrap: "import { outline } from '@fixture/ui/outline';\nexport const labels = (items) => outline(items);\n", stub: false, exports: { '.': './sinter/index.ts', './outline': './sinter/outline.ts' } },
     // the entry as a browser build resolves it, not as Node would
-    { name: 'conditions', wrap: "import { outline } from '@fixture/ui';\nexport const labels = (items) => outline(items);\n", stub: false, exports: { '.': { node: './sinter/sinter.types.ts', default: './sinter/index.ts' } }, early: false },
-    { name: 'early', wrap: "import { outline } from '@fixture/ui';\nexport const labels = (items) => outline(items);\n", stub: false, exports: null, early: true },
+    { name: 'conditions', wrap: "import { outline } from '@fixture/ui';\nexport const labels = (items) => outline(items);\n", stub: false, exports: { '.': { node: './sinter/sinter.types.ts', default: './sinter/index.ts' } } },
   ];
   for (const how of ['linked', 'installed'] as const) for (const c of cases) {
     // (other `exports` are written into the copy's package.json: the linked fixture has its own)
@@ -338,14 +320,10 @@ test('the library in `lazy`, installed or linked: SN325 when another package bri
     writeFileSync(join(lroot, 'node_modules/wrap/package.json'), JSON.stringify({ name: 'wrap', type: 'module', main: 'index.js' }));
     writeFileSync(join(lroot, 'node_modules/wrap/index.js'), c.wrap);
     writeFileSync(join(lroot, 'src/sinter.helpers.ts'), 'export const shout = (s: string): string => s.toUpperCase();\n');
-    writeFileSync(join(lroot, 'src/sinter.actions.ts'), c.early
-      ? 'export async function go() { return 1; }\n'
-      : `${c.stub ? "import { initials } from '@fixture/ui';\n" : ''}import { labels } from 'wrap';\nexport async function go() { return ${c.stub ? "(await initials('Ada Lovelace')) + " : ''}labels([]).length; }\n`);
-    if (c.early) writeFileSync(join(lroot, 'src/sinter.early.ts'), "import { labels } from 'wrap';\n(globalThis as { __n?: number }).__n = labels([]).length;\n");
+    writeFileSync(join(lroot, 'src/sinter.actions.ts'), `${c.stub ? "import { initials } from '@fixture/ui';\n" : ''}import { labels } from 'wrap';\nexport async function go() { return ${c.stub ? "(await initials('Ada Lovelace')) + " : ''}labels([]).length; }\n`);
     writeFileSync(join(lroot, 'index.html'), '<!doctype html><html><head><title>x</title></head><body><button data-sn-call="go()">x</button></body></html>');
     const err = await build({ root: lroot, logLevel: 'silent', plugins: [sinter({ libraries: ['@fixture/ui'], lazy: ['@fixture/ui'] })], resolve: { alias }, build: { outDir: join(lroot, 'dist'), emptyOutDir: true } }).then(() => null, (e: Error) => e.message);
-    if (c.early) expect(err, at).toContain('SN325 index.html: the early script contains @fixture/ui, which `sinter({ lazy })` loads lazily');
-    else expect(err, at).toContain('SN325 index.html: the page bundle contains @fixture/ui, which `sinter({ lazy })` loads lazily: index.html → src/sinter.actions.ts → node_modules/wrap/index.js → @fixture/ui. A package imports it');
+    expect(err, at).toContain('SN325 index.html: the page bundle contains @fixture/ui, which `sinter({ lazy })` loads lazily: index.html → src/sinter.actions.ts → node_modules/wrap/index.js → @fixture/ui. A package imports it');
   }
 }, 240_000);
 

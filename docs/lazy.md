@@ -73,11 +73,11 @@ otherwise for the pages that need it sooner:
 | When | Markup | What happens |
 | --- | --- | --- |
 | on first call | nothing | the first stub called loads the package |
-| when an element is rendered | `data-sn-import="openpgp"` | the page module loads it when it renders the element: at takeover for an element outside templates, when its `data-sn-if` branch or row first renders otherwise. Never before takeover, so it does not compete with the page's own files |
-| with the page | `data-sn-preload="openpgp"` | the build puts `<link rel="modulepreload" fetchpriority="low">` for the package's chunks into the page's head: fetched and compiled in parallel with the page bundle, after what the page needs to start, run on first call or by a `data-sn-import` |
+| when an element is rendered | `data-sn-import="openpgp"` | the page's script loads it when it renders the element: as the parser passes it for an element outside templates, when its `data-sn-if` branch or row first renders otherwise |
+| once the page has loaded | `data-sn-preload="openpgp"` | the page's script adds `<link rel="preload" as="script" fetchpriority="low">` for the package's scripts after the window's `load` event (with the page's CSP nonce): fetched while the visitor reads the page, run on first call or by a `data-sn-import` |
 
 ```html
-<!-- src/components/mail-reader.html: every page with a reader loads openpgp once it has taken over -->
+<!-- src/components/mail-reader.html: every page with a reader loads openpgp as the reader renders -->
 <template data-sn-props="{ message: Message | null }">
   <div class="reader" data-sn-import="openpgp">…</div>
 </template>
@@ -90,20 +90,18 @@ otherwise for the pages that need it sooner:
   that uses the component; in a layout, to every page of the layout. A page that does not write its own
   head can still ask for it.
 - A load `data-sn-import` starts that fails is silent; the call that needs the package reports it.
-- On a slow network a big preload competes with the page bundle and the page's data: measure before
-  preloading. The links have low priority, since the code is for later: a browser or server that orders by
-  priority sends what the page needs to start first. Most servers send in the order they are asked, and the preload
-  links come last in the head, so with them the low priority changes little (no gain measured with nginx's defaults). The two attributes are apart for that reason. `vite dev` writes no preload links.
-  Measured in Caley's mail page (openpgp, 129.6 kB gzip; 150 ms, 1.6 Mbit/s, 4x CPU, 3 cold loads,
-  2026-11-11): `data-sn-import` had openpgp ready at 2295–2364 ms, as the component that imported it
-  before; with `data-sn-preload` as well, 2180–2218 ms, the list and the message body no later, but the
-  `load` event about 60 ms later (it waits for the preloaded module).
+- The preloads wait for the page's `load` event so they take no bandwidth from the page's script and
+  the page's data; the head has no link for them. `vite dev` preloads nothing.
+  Measured in Caley's mail page (openpgp, 130 kB gzip; HTTP/2, 150 ms, 1.6 Mbit/s, 4x CPU, 5 cold loads,
+  2026-12-12): with the links in the head, the list's text was in at 1,780 ms; with them after `load`, at 1,644 ms
+  ([lean-direct.md §8h](proposals/redesign-notes/lean-direct.md)). A page whose first content needs the package
+  wants `data-sn-import` on that content instead.
 
 ## Component scripts
 
 A component built around a library's classes (`new Chart(…)`) cannot use stubs. So a component script
-that imports a lazy package, directly or through your modules, becomes lazy too: the page module does not
-import it; it is loaded, with the package, when the component first renders. Inside it, any use of the
+that imports a lazy package, directly or through your modules, becomes lazy too: the page's script does not
+hold it; it is loaded, with the package, when the component first renders. Inside it, any use of the
 package is fine.
 
 ```ts
@@ -169,7 +167,7 @@ export * as toc from './lib/toc.ts';    // reads a parsed tree, imports no parse
 - Anywhere else (a binding, a handler, a state initializer) calling a helper of such a module is `SN324`,
   with the hint to name it in a let. The rule is per module: keep the helpers that do not need the
   package (`toc.title`, a reading time) in a module that does not import it, and they stay ordinary
-  helpers. The page module imports every helper from the module that declares it, past the helpers
+  helpers. The page's script imports every helper from the module that declares it, past the helpers
   module, so one such module does not hold the others back.
 - The module loads with its packages when the first let that calls it is read, and its arrival computes
   the let again. A page whose main content needs it adds `data-sn-preload` for the package: measure first.
@@ -178,15 +176,14 @@ export * as toc from './lib/toc.ts';    // reads a parsed tree, imports no parse
   it in a binding too, or preload the package, when the first click needs it.
 - A failed load leaves the let `undefined` and takes the unhandled-error path (`sn-error`, `onError`),
   once.
-- A let that waits is not early. The rest of the page (the item's author, its date) still renders in the
+- A let that waits is not in the first frame. The rest of the page (the item's author, its date) still renders in the
   first frame. With a server that writes embedded data, the server can run the call instead and write its result
   into the page (`sinter({ compute })`, [compute.md](compute.md)): the let is then in the first frame, and the
   call does not load the package.
 - Only the app's `lazy` option makes a package lazy. A helper module that reaches none is an ordinary
-  helper: loaded with the page, early with embedded data, and in the early file too. For a parser, measure:
-  with a 35 kB gzip parser that took 160 ms to parse an article (micromark), the early file was four times the
-  first-paint budget and the first paint waited for the parse; with sinter-markdown's 21.8 kB parser on RealWorld's
-  article (2026-11-17), the first paint did not move and the article's LCP was its first paint
+  helper: in the page's script, and in the first frame with embedded data. For a parser, measure: the page's script
+  holds the parser while it parses, and the first paint waits for the parse (with a 35 kB gzip parser, micromark,
+  160 ms for an article)
   ([sinter-markdown](../packages/sinter-markdown/docs/markdown.md#three-places-one-function)).
 - The modules between such a helper module and the package load whole with it too. One of them that a
   page also imports another way puts the package into that page's bundle, which is `SN325`.
@@ -201,9 +198,7 @@ SN325 mail.html: the page bundle contains openpgp, which `sinter({ lazy })` load
   mail.html → src/lib/autocrypt.ts → node_modules/autocrypt/index.js → openpgp
 ```
 
-- **Another package imports it.** Add that package to `lazy` too, or load it with `import()`. An early
-  file that bundles a lazy package (the early module, or a helper an early binding calls, imports it) is
-  `SN325` as well.
+- **Another package imports it.** Add that package to `lazy` too, or load it with `import()`.
 - **A module the page loads with `import()` is also imported statically by the page.** The split does
   nothing for that page (Vite warns about this; for pages, sinter makes it an error).
 
@@ -211,7 +206,7 @@ A [component library](libraries.md) in `lazy` is source your app compiles, so it
 must stay out of a page's bundle is what an import of the library by its name loads, its entry and its other
 entry points (the `exports` of its `package.json`, such as `@acme/doc/parser`), whether another package
 imports them or a module of the page does. Its other modules may be in the page, as your own are: a helper
-that reaches none of those, an [early renderer](components.md#early-renderers) and the builder it imports. So
+that reaches none of those, or a builder a component's script imports. So
 a library declares a helper pages call at once in a module of its own, and re-exports it from its entry. The
 rule is the same for a library installed from npm and for one linked from a workspace.
 

@@ -12,7 +12,7 @@ import sinter from '../../src/vite.js';
 import { chromium } from '../browser.js';
 
 const src = resolve(__dirname, '../../src');
-const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
+const alias = [{ find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
 const dir = mkdtempSync(join(tmpdir(), 'sinter-reserve-'));
 const root = join(dir, 'app'), out = join(dir, 'dist');
 const listen = (s: Server) => new Promise<number>((r) => s.listen(0, '127.0.0.1', () => r((s.address() as { port: number }).port)));
@@ -162,11 +162,5 @@ test.runIf(!!chromium)('in Chromium: the rows arrive in the space held for them,
       await t2.close();
     }
 
-    // what the early file alone renders: the page module is not loaded
-    const early = await browser.newPage();
-    await early.route(/\/assets\/early-(?!head-)[\w-]+\.js$/, (r) => r.abort());
-    await early.goto(`http://127.0.0.1:${port}/early/?q=abc`, { waitUntil: 'load' });
-    expect(await early.evaluate(() => ({ q: document.getElementById('q')!.textContent, held: document.querySelector('.sn-reserve')!.textContent, loading: !!document.getElementById('loading') })))
-      .toEqual({ q: 'Query: abc', held: '', loading: true });
   } finally { await browser.close(); site.close(); }
 }, 60_000);

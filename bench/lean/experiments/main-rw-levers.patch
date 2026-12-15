@@ -1,0 +1,147 @@
+diff --git a/src/early.ts b/src/early.ts
+index ad3d0ca..554b312 100644
+--- a/src/early.ts
++++ b/src/early.ts
+@@ -141,6 +141,14 @@ export function run(page: EarlyPage, doc: Document = document): void {
+ 
+ const fail = (e: unknown) => { setTimeout(() => { throw e; }); };
+ 
++/**
++ * (experiment SN_REQ_FIRST) The requests-only early script, first in the head: starts the page's early requests and
++ * renders nothing; the page's early file, after it, sends the same requests, which the pending set already holds.
++ */
++export function send(page: EarlyPage, req: EarlyRequests): void {
++  try { prepare(page(), req)?.fetch(); } catch (e) { fail(e); }
++}
++
+ /**
+  * The early script's entry in builds: a classic script in the head, run while the head is parsed,
+  * before any of the body exists. It starts the early requests at once
+diff --git a/src/vite.ts b/src/vite.ts
+index 459e1f7..44a9e2f 100644
+--- a/src/vite.ts
++++ b/src/vite.ts
+@@ -19,6 +19,7 @@ import { CHUNK_MARK, chainText, componentOfHtml, isComponentScript, LAZY, lazyPa
+ import { inlineTexts, keysWhy, MESSAGES_MODULE, moduleKeys, READS_BY_KEY, sourcesOf, statementReach } from './i18n-build.js';
+ import { HOLD_SCRIPT } from './paint-build.js';
+ import { shareOpaque, shapesOn } from './early-opaque.js';
++import { parse as acornParse } from 'acorn';
+ import { earlyImports, OWN, registration, SHARED_MARKS, sharedKey, sharedMark, stubModule as sharedStub, topLevelAwait } from './shared-build.js';
+ import { loadImages, MIME, type Images } from './images.js';
+ import { pageStyles } from './styles.js';
+@@ -301,6 +302,27 @@ const REF_ID = '\0sinter:early-msg-ref';
+ const SELF = '@tiaforge-ui/sinter';
+ const EARLY_PKG = '@tiaforge-ui/sinter/runtime/early';
+ /** the runtime's exports a page's early module imports (the compiler names each it calls) */
++/**
++ * (experiment SN_REQ_FIRST) a page's early module as a requests-only one: its page object's `render` is 0, `observe(…)`
++ * becomes `send(…)`. Null for a page without early requests or a shape this does not know.
++ */
++function reqOnly(code: string): string | null {
++  if (!/\bobserve\(page, requests\(\)\);/.test(code)) return null;
++  let ast: any;
++  try { ast = acornParse(code, { ecmaVersion: 'latest', sourceType: 'module' }); } catch { return null; }
++  const cuts: Array<[number, number, string]> = [];
++  const walk = (n: any) => {
++    if (!n || typeof n.type != 'string') return;
++    if (n.type == 'Property' && !n.computed && n.key?.name == 'render') { cuts.push([n.value.start, n.value.end, '0']); return; }
++    for (const k in n) { const v = n[k]; if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v.type == 'string') walk(v); }
++  };
++  walk(ast);
++  if (cuts.length != 1) return null;
++  let out = code;
++  for (const [a, b, t] of cuts.sort((x, y) => y[0] - x[0])) out = out.slice(0, a) + t + out.slice(b);
++  out = out.replace(/\bobserve\(page, requests\(\)\);/, 'send(page, requests());');
++  return out.replace(/import \{([^}]*)\} from '@tiaforge-ui\/sinter\/runtime\/early';/, (_, n: string) => `import {${n.split(',').map((x) => x.trim()).filter((x) => x && x != 'observe').concat('send').join(', ')}} from '@tiaforge-ui/sinter/runtime/early';`);
++}
+ const runtimeNames = (code: string) => /import \{([^}]*)\} from '@tiaforge-ui\/sinter\/runtime\/early'/.exec(code)?.[1]!.split(',').map((x) => x.trim()).filter(Boolean) ?? [];
+ /**
+  * The runtime's exports that keep no state of the early runtime's own and share little code with the rest (the first-page
+@@ -735,6 +757,12 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
+    */
+   let sharedHead: { fileName: string; code: string; modules: Record<string, { renderedLength: number }> } | null = null;
+   const headFiles = new Map<string, string>();
++  const headSources = new Map<string, string>();
++  /** (experiment SN_REQ_FIRST) each page's requests-only script: its code, then its file name once emitted */
++  const reqFiles = new Map<string, string>(), reqNames = new Map<string, string>();
++  /** (experiment SN_HEAD_ONE=1: no shared head script; each page's one head file bundles the early runtime it uses) */
++  const oneHead = () => process.env.SN_HEAD_ONE === '1' && !appEarly;
++  const headCode = (rel: string) => headSources.get(rel);
+   /** build: the pages with an early module, and each one's bundled early script */
+   const earlyPages = new Map<string, string>();
+   /**
+@@ -2401,7 +2429,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
+         }));
+         // the shared script: every export a page imports, but an export of PAGE_OWN only when every page imports it
+         const imported = [...pages.values()].map(runtimeNames);
+-        const names = [...new Set(imported.flat())].filter((n) => !PAGE_OWN.has(n) || imported.every((x) => x.includes(n))).sort();
++        const names = oneHead() ? [] : [...new Set(imported.flat())].filter((n) => !PAGE_OWN.has(n) || imported.every((x) => x.includes(n))).sort();
+         const sharedKeys = new Set<string>();
+         // (the shared script is one for every page: it gets the texts only when every page has the same)
+         const allPrints = new Set([...pages.keys()].map((rel) => pageTexts(rel)?.print ?? ''));
+@@ -2424,7 +2452,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
+         }
+         const one = async (j: { src: string; take: string[]; own: string[]; texts: EarlyJob['texts'] }, what: string) => {
+           const keys = new Set(sharedKeys);
+-          return { ...await bundleEarly(j.src, keys, j.take, what, j.own, j.texts), keys };
++          return { ...await bundleEarly(j.src, keys, oneHead() ? null : j.take, what, oneHead() ? [] : j.own, j.texts), keys };
+         };
+         if (shapesOn()) {
+           // sources that differ only in literals share one build, a free identifier in each literal's place (early-opaque.ts)
+@@ -2438,6 +2466,12 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
+           // (each page its own record: the shared modules' keys are filled into it below)
+           earlyFiles.set(rel, { ...b.out });
+         }
++        // (experiment SN_REQ_FIRST=1) each page with early requests: a requests-only script of its own, the runtime bundled in
++        reqFiles.clear();
++        if (process.env.SN_REQ_FIRST === '1' && !appEarly) for (const [rel, code] of earlyPages) {
++          const src = reqOnly(code);
++          if (src) reqFiles.set(rel, (await bundleEarly(src, new Set(), null, rel + ' (requests)', [], pageTexts(rel)?.texts ?? null)).code);
++        }
+       }
+       // each shared module's key, from its own copy's chunk: in the stubs and in the early files that register it
+       if (shared.size) {
+@@ -2466,18 +2500,26 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
+         if (bad.length) this.error(`sinter: ${[...new Set(bad)].join('\n')}`);
+       }
+       const heads = () => {
+-        headFiles.clear();
++        headFiles.clear(); headSources.clear();
+         const common = sharedHead?.code ?? '';
+         if (common) {
+           sharedHead = { code: common, modules: sharedHead?.modules ?? {}, fileName: `${r.build.assetsDir}/sinter-head-${hash(common)}.js` };
+           this.emitFile({ type: 'asset', fileName: sharedHead.fileName, source: common });
+         }
++        reqNames.clear();
++        for (const [rel, source] of reqFiles) {
++          const name = rel.replace(/(^|\/)index\.html$/, '').replace(/\.html$/, '').replace(/\//g, '-') || 'index';
++          const fileName = `${r.build.assetsDir}/${name}-req-${hash(source)}.js`;
++          this.emitFile({ type: 'asset', fileName, source });
++          reqNames.set(rel, fileName);
++        }
+         for (const rel of new Set([...holdPages, ...earlyFiles.keys()])) {
+           const source = [holdPages.has(rel) ? HOLD_SCRIPT : '', earlyFiles.get(rel)?.code ?? ''].filter(Boolean).join('\n');
+           const name = rel.replace(/(^|\/)index\.html$/, '').replace(/\.html$/, '').replace(/\//g, '-') || 'index';
+           const fileName = `${r.build.assetsDir}/${name}-head-${hash(source)}.js`;
+           this.emitFile({ type: 'asset', fileName, source });
+           headFiles.set(rel, fileName);
++          headSources.set(rel, source);
+         }
+       };
+       // a content namespace app code imports: the entries a page's modules call (its bundle's and its early file's), in
+@@ -2885,9 +2927,13 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
+         if (!early && !own && !inline) return html;
+         // a page in one language: the messages its app modules call, before any script that reads them
+         const tags: string[] = inline ? [inline] : [];
++        if (reqNames.has(rel)) tags.push(`<script src="${attr(base + reqNames.get(rel)!)}"></script>`);
+         // the shared head script, then the page's: classic scripts, run in order
+-        if (early && sharedHead) tags.push(`<script src="${attr(base + sharedHead.fileName)}"></script>`);
+-        if (own) tags.push(`<script src="${attr(base + own)}"></script>`);
++        // (experiment SN_INLINE_HEAD=1, not CSP-safe: the head scripts' code in the page, no request before the early requests leave)
++        const inl = (code: string | undefined) => process.env.SN_INLINE_HEAD === "1" && code != null && !/<\/script|<!--/i.test(code);
++        const ownCode = own ? headCode(rel) : undefined;
++        if (early && sharedHead && !oneHead()) tags.push(inl(sharedHead.code) ? `<script>${sharedHead.code}</script>` : `<script src="${attr(base + sharedHead.fileName)}"></script>`);
++        if (own) tags.push(inl(ownCode) ? `<script>${ownCode}</script>` : `<script src="${attr(base + own)}"></script>`);
+         if (early) report(rel, { fileName: own!, ...early }, null, ctx.bundle ? () => pageModules(ctx.bundle!, rel) : null);
+         // first in the head, before the stylesheets (a classic script waits for the stylesheets before it) and the page
+         // module (which the hold script changes as the parser inserts it): the early requests leave at once. After the

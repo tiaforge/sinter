@@ -48,7 +48,7 @@ export class TaskRing extends TaskRingComponent {
 ```
 
 - **First frame:** the caption and the `aria-label` are bindings, so they are in the first frame. The
-  library draws once the page module runs.
+  library draws when `connected()` runs, right after the root renders, as the page is parsed.
 - **Nothing is registered.** The script is found by its file name. It exports the class named after the
   component (`TaskRing` for `task-ring`), or a default export. It is not a custom element: no
   `customElements.define`, no upgrade timing.
@@ -60,16 +60,14 @@ export class TaskRing extends TaskRingComponent {
 - **`data-sn-ref="name"`** gives the script an element of its own markup as `this.refs.name`, typed by
   its tag. A ref inside a `data-sn-for` or `data-sn-if` template is `undefined` while it is not
   rendered, and its type says so. A ref inside a closed `<dialog>` (the dialog itself included) is set
-  at mount, as any other, though the dialog's bindings render when it opens. Elements of nested
+  when it renders, as any other, though the dialog's bindings render when it opens. Elements of nested
   components and of slot content are not refs.
 - **`this.root`** is the instance's root element; `this.emit(name, detail)` dispatches a declared event
   from it (bubbling, cancelable). `this` is not an element: it is an object sinter creates per instance.
-- **`this.early`** is `true` when the component's [early renderer](components.md#early-renderers) filled the root
-  before the page module loaded: keep what is there.
 - **`this.state`** is the root's `data-sn-state` (a component with a script always has one). Assigning
   a field renders, as a handler does: `this.state.loaded = true`.
 - **Lifecycle, driven by sinter:**
-  - `connected()` runs once the instance's markup is rendered or adopted, so refs are set.
+  - `connected()` runs once the instance's markup is rendered, so refs are set.
   - `propsChanged()` runs once per render in which a prop changed.
   - `disconnected()` runs when sinter removes the instance: its row, its `data-sn-if` branch, or the
     page.
@@ -88,8 +86,7 @@ export class TaskRing extends TaskRingComponent {
   elements with `createElement` and text with `new Text()`, never parses markup, so the page's CSP and Trusted
   Types need nothing. A component can keep its template for what the build renders and use such a script for the
   rest ([choosing how it renders](components.md#choosing-how-it-renders-per-use-build-and-slots)). Where its
-  props are in the page before the page module loads (embedded data), give it an
-  [early renderer](components.md#early-renderers), or what it builds appears after the first paint (`SN543`).
+  props are in the page (constants, embedded data), what it builds is in the first frame.
 
 ## Single-file components
 
@@ -228,7 +225,7 @@ through properties and out through events, never through the DOM in between.
 `data-sn-with` takes an object literal and assigns each entry as a JavaScript property, so the
 custom element receives objects and arrays, not strings. It works on custom elements only.
 
-The custom element's module may define the element after the page has mounted (a lazy `import()`). Values
+The custom element's module may define the element after the page has rendered (a lazy `import()`). Values
 set before that are not lost: when the element is defined, sinter sets the latest value of each
 property again through your class's setter.
 
@@ -253,29 +250,26 @@ A custom element can also use the store directly:
 ```js
 import { instance } from '@tiaforge-ui/sinter';
 
-const app = instance(document);              // the instance mounted on the document
+const app = instance(document);              // the page's instance
 
 const messages = app.resource('messages');
-messages.subscribe(change => { /* ... */ });
 messages.merge(msg, { is_read: true });
 
-app.request('/api/email/raw?id=7');          // fetch through the request layer
-app.optimistic(() => messages.remove(msg), () => app.request(url, { method: 'DELETE' }));
+const raw = await app.request('/api/email/raw?id=7');  // through the request layer: the parsed body
 
 app.on('new_email', payload => notify(payload));  // any server event, mapped or not
 ```
 
 | Method | Purpose |
 | --- | --- |
-| `instance(root)` | The instance mounted on `root`. Throws if there is none. |
+| `instance(root)` | The page's instance. |
 | `resource(name)` | The store handle of a declared [resource](resources.md). |
-| `request(url, init)` | `fetch` through the request layer, with the same 401 handling as actions. `init.body` is encoded as JSON: pass the object, not `JSON.stringify(…)`. |
-| `optimistic(change, run)` | Applies `change` as a layer and settles it with the promise from `run`: kept when it resolves, rolled back when it rejects. |
+| `request(url, init)` | `fetch` through the request layer, with the same 401 handling as actions. `init.body` is encoded as JSON: pass the object, not `JSON.stringify(…)`. Resolves to the parsed body. |
 | `on(event, fn)` | Subscribes to a server event by name (see [sync.md](sync.md)). Returns the unsubscribe function. |
 
 The store handle (type `Resource<T>`) reads the data (`all()`, `get(key)`, `has(key)`, `value()`, `meta`),
-writes the base (`replace`, `upsert`, `merge`, `remove`), reloads (`refresh()`) and reports changes
-(`subscribe(fn)`), with `name`, `key`, `isCollection` and `keyOf(item)`. It does not describe the
+writes it (`replace`, `upsert`, `merge`, `remove`) and reloads (`refresh()`), with `name`, `key`,
+`isCollection` and `keyOf(item)`. Its writes render as a server event's do. It does not describe the
 declaration (its URL, its `order`): an element that changes the data emits an event, and the page
 saves it with an action on the element's tag, which has the request layer's optimistic change,
 `confirm` and errors ([components](components.md#events), [actions](actions.md#optimistic-updates)).
@@ -287,8 +281,7 @@ all mappings have run.
 
 - Custom elements never write to nodes sinter manages. Markup written inside a custom element in the page is bound like the
   rest of the page, so a custom element that replaces its children (as `<mail-reader>` does) should be written empty.
-- Store writes from a custom element go to the base data, like server events. For a change the server
-  hasn't confirmed, use `app.optimistic()`, so it rolls back on failure and stays consistent with
-  incoming events.
-- There can be several instances, one per mount root. There is no global one, so always pass the
-  root to `instance()`.
+- Store writes from a custom element go to the data, like server events, and are not rolled back. For a
+  change the server hasn't confirmed, emit an event and save it with an action on the element's tag, whose
+  `data-sn-optimistic` rolls back on failure.
+- A page has one instance; pass its document to `instance()`.

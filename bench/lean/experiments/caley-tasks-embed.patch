@@ -1,0 +1,476 @@
+diff --git a/CLAUDE.md b/CLAUDE.md
+index c9e2839..eb83da6 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -82,7 +82,7 @@ Writes another site makes are refused (`cross_site.rs`, outside the session laye
+ - `sse.rs`: Server-sent events for calendar, contacts, and email updates. A page that reads too slowly to keep up (a frozen background tab: the user's channel holds 256 messages) has its stream ended rather than its events dropped, so the browser reconnects and sinter reloads what the stream feeds; an idle stream sends a `heartbeat` event every 30 s (an event, not an SSE comment, so sinter's `<sn-sync heartbeat>` can tell a dead connection from a quiet one). Every `<sn-sync src="/events/stream">` declares `heartbeat="30s"`: a minute without an event while the page is shown reconnects, and reloads what the stream feeds.
+ - `notifications.rs`: Web Push to the user's devices while no page is open (the app's UnifiedPush registrations, `native/`): subscriptions per device (`notification_subscriptions`; a user keeps at most 20, a new one past that drops the least recently registered, never refused), the payload encrypted for the device (RFC 8291 `aes128gcm`) and signed with the server's VAPID key (RFC 8292; made once, kept encrypted in `server_secrets`). The SSE broadcaster hands it every `NewEmail` (`SseBroadcaster::set_notifier`), whether a page is connected or not; an endpoint answering 404/410 is dropped. A mail pushed so is remembered (in memory, 3 days) and taken back once read, moved or deleted from any client (`EmailUpdated` with `\Seen`, `EmailRemoved`): a `dismiss` payload with its tag (`mail_tag`, `account|mailbox|uid`), which the app cancels; the pages close their own notification on the same events (`dismissMailNotification`, `<email-notifier>`). A subscription may give the device's timezone (IANA). The endpoints are URLs users give, so only public addresses are posted to: refused at subscribing when the host is or resolves only to a loopback, private, link-local, shared or other non-public address, and sending resolves through `PublicOnly` (`public_net.rs`; DNS rebinding), with no redirects; `NOTIFICATIONS_ALLOW_PRIVATE` lifts it (for notifications only: the image proxy is always public-only).
+ - `reminders.rs`: calendar reminders by Web Push. A task once a minute sends, for each user with a device, the alarms due in their active calendars (raw events read and expanded as `GET /api/events` does, 15 days ahead), each once (`sent_reminders`, kept 3 days; an alarm missed by up to 10 minutes, e.g. a restart, still goes out). Alarms of all-day and floating events are timed in each device's timezone and sent to the devices in it; the notification's tag is `reminder|<uid>|<fire epoch seconds>`, the one the calendar page gives its own (`event-reminders.ts`), so a page's and a pushed reminder (or two tabs') replace each other. Not `/api/push/…`: that is the CalDAV servers' push to Caley (`sync.rs`; its webhook's token lookups are indexed, migration 0042, and a token is accepted past its `expires_at`).
+-- `embed.rs`: the pages' API data in the HTML (`sinter-axum`). The frontend build (`embed: true`) leaves an empty `<script type="application/json" data-sn="…">` per resource whose request the page URL decides, listed in `dist/sinter-embed.json`; the layer streams the head at once, calls the API routes in-process with the page request's cookie and writes each response in. It sits inside `RequireAuthLayer` (signed-out app pages redirect first). Resolvers, registered for each language's file (`de/index.html:user`; the languages from the manifest's `locales`): only the login page's `user` (401 → `null`); every other placeholder is filled from what the build describes (a `src` of literals and `$url.<name>` reads: the search page's `results` from `?q=&start=&end=&cal=`). Mail's `thread` and `threadEvents` are `.skip`ped: their message comes through `urlRef()`, which the build cannot describe, so the browser loads them; so is the Tasks page's `openTasks` (its `tz` is the browser's). A placeholder the build cannot describe that is neither resolved nor skipped stops the server at startup. Prefer a `src` that reads `$url.<name>` directly over a resolver that parses the URL again in Rust. The layer also answers an unprefixed page URL with a 302 to the visitor's language (`locale` cookie, which every page sets, else `Accept-Language`, else `en`; `Vary: Cookie, Accept-Language`). An API error or a 500 ms timeout ends the page with an error text (`<body data-sn-failed>`). The pages are read at startup: **restart the backend after `npm run build`**. Without `sinter-embed.json` the pages are served as plain files.
++- `embed.rs`: the pages' API data in the HTML (`sinter-axum`). The frontend build (`embed: true`) leaves an empty `<script type="application/json" data-sn="…">` per resource whose request the page URL decides, listed in `dist/sinter-embed.json`; the layer streams the head at once, calls the API routes in-process with the page request's cookie and writes each response in. It sits inside `RequireAuthLayer` (signed-out app pages redirect first). Resolvers, registered for each language's file (`de/index.html:user`; the languages from the manifest's `locales`): the login page's `user` (401 → `null`), and the Tasks page's `openTasks` and `tasks`, whose `src` calls helpers (`tz={userTz()}`; the URL's `list` split by `realListOf`/`smartOf`, `withCompleted` over `view` and `done`): made as the page makes them (`tasks_url`), in the zone of the `tz` cookie that every page keeps (`rememberTimeZone`, src/sinter.config.ts), left to the browser without one; every other placeholder is filled from what the build describes (a `src` of literals and `$url.<name>` reads: the search page's `results` from `?q=&start=&end=&cal=`). Mail's `thread` and `threadEvents` are `.skip`ped: their message comes through `urlRef()`, which the build cannot describe, so the browser loads them. A placeholder the build cannot describe that is neither resolved nor skipped stops the server at startup. Prefer a `src` that reads `$url.<name>` directly over a resolver that parses the URL again in Rust. The layer also answers an unprefixed page URL with a 302 to the visitor's language (`locale` cookie, which every page sets, else `Accept-Language`, else `en`; `Vary: Cookie, Accept-Language`). An API error or a 500 ms timeout ends the page with an error text (`<body data-sn-failed>`). The pages are read at startup: **restart the backend after `npm run build`**. Without `sinter-embed.json` the pages are served as plain files.
+ - `etag.rs`: every 200 JSON GET gets a weak `ETag` (body hash) and `Cache-Control: private, no-cache`; a matching `If-None-Match` is a 304, and sinter skips parsing/re-rendering a reload whose `ETag` is unchanged.
+ - `static_files.rs`: serves the frontend build (`STATIC_DIR`) with cache headers: hashed files under `/assets/` (`<name>-<8 char hash>.<ext>`) `public, max-age=31536000, immutable`; HTML pages and unhashed files (favicon, manifest, `icons/`, logo) `no-cache` (revalidated with ETag/Last-Modified), so a deploy reaches the next page load. Pages with embedded data are answered by `embed.rs` instead (`private, no-cache`, no validator). The whole app is compressed (`CompressionLayer` in `main.rs`: br/zstd/gzip/deflate; tower-http's default skips `text/event-stream`, images and bodies under 32 bytes).
+ 
+@@ -255,7 +255,7 @@ Calendar:
+ 
+ Tasks:
+ 
+-- `/tasks/?list=<today|scheduled|important|completed or account_id|href>&view=list|board` (none: Today; without `view` the view last used for that list). Sidebar of smart lists and the task lists (`has_tasks` and switched on), each with its open count (`openTasks`: every open task, `listCounts`), "New list" (a tasks-only collection, `POST /api/calendar` `components: tasks`); phones pick the list from a select. List view: `<task-row>`s (a round checkbox with a progress ring for 1–99 %, completing optimistically through `PATCH /api/task/status`; `!!!`/`!!`/`!`, the due chip late/today, the list in smart lists, tags, "Repeats …", subtasks indented under their parent and folded by `hide_subtasks`); smart lists grouped Overdue / Today / Coming up / No date; a task list in its manual order (`<alloy-sortable>`, `/api/tasks/order`) with "Show completed"; quick add (into the list shown, else the first list; due today in Today and Scheduled, priority high in Important). Board view: `<alloy-board>`, a column per status (`/api/tasks/board`), subtasks marked. `<task-form>`: title, notes, due/start (date, optional time), priority (none/low/medium/high: 0/9/5/1), progress, repeat (plain FREQs; another rule shown and kept unless changed), tags, list (of the task's account), parent, delete; an edit posts only the fields changed, a changed time with the zone it had (`dueTz`/`startTz`: floating stays floating; a time added gets the viewer's). Read-only lists (`read_only`): a lock in the sidebar, no quick add (a note), no handles (`disabled` sortable/board; a smart list's board keeps its read-only cards' handles, sinter-alloy has no per-card lock: their drag is refused, `tasks_board_failed`), disabled checkboxes and chevrons, the form read-only (a disabled fieldset, Close only); the form, quick add, New task and the mail's "Make a task" offer only `writableLists`.
++- `/tasks/?list=<today|scheduled|important|completed or account_id|href>&view=list|board&done=1` (none: Today; a task list's view and "Show completed" are the URL's, so the server embeds its tasks: the page's links to a list carry the view last used for it and "Show completed"; a smart list without `view` shows the view last used for it). Sidebar of smart lists and the task lists (`has_tasks` and switched on), each with its open count (`openTasks`: every open task, `listCounts`), "New list" (a tasks-only collection, `POST /api/calendar` `components: tasks`); phones pick the list from a select. List view: `<task-row>`s (a round checkbox with a progress ring for 1–99 %, completing optimistically through `PATCH /api/task/status`; `!!!`/`!!`/`!`, the due chip late/today, the list in smart lists, tags, "Repeats …", subtasks indented under their parent and folded by `hide_subtasks`); smart lists grouped Overdue / Today / Coming up / No date; a task list in its manual order (`<alloy-sortable>`, `/api/tasks/order`) with "Show completed"; quick add (into the list shown, else the first list; due today in Today and Scheduled, priority high in Important). Board view: `<alloy-board>`, a column per status (`/api/tasks/board`), subtasks marked. `<task-form>`: title, notes, due/start (date, optional time), priority (none/low/medium/high: 0/9/5/1), progress, repeat (plain FREQs; another rule shown and kept unless changed), tags, list (of the task's account), parent, delete; an edit posts only the fields changed, a changed time with the zone it had (`dueTz`/`startTz`: floating stays floating; a time added gets the viewer's). Read-only lists (`read_only`): a lock in the sidebar, no quick add (a note), no handles (`disabled` sortable/board; a smart list's board keeps its read-only cards' handles, sinter-alloy has no per-card lock: their drag is refused, `tasks_board_failed`), disabled checkboxes and chevrons, the form read-only (a disabled fieldset, Close only); the form, quick add, New task and the mail's "Make a task" offer only `writableLists`.
+ 
+ Contacts:
+ 
+@@ -311,7 +311,7 @@ Encryption/settings:
+ - `src/components/`: sinter components (docs: `node_modules/@tiaforge-ui/sinter/docs/components.md`): `app-head` (a head component), `app-nav`, `nav-toggle`, event detail/form, thread, import, share menu, mail reader/compose/…; a `<name>.ts` beside one is its script (`month-fit`, `event-reminders`, `email-header-fit`, `email-hidden-watch`, `email-notifier`, `close-after`, `dialog-shown`), which writes only the component's state and emits its declared events. The app's mail components are `email-*`: the `mail-` prefix belongs to sinter-mail (SN338). The app's element ids must not start with `mail-` either (static or built at run time): sinter-mail renders the ids in an email with that prefix (an element with id `x` in a mail becomes `mail-x`), so a mail could duplicate such an id; use `email-…` or `message-…` (`email-identities`, `message-actions-<uid>`). Types come from the generated `src/sinter.components.d.ts`. `src/layouts/app-layout.html`: the document of the pages with the rail. `src/islands/`: page-wide listeners, no elements (`common.ts`: `data-shortcut` keys, closing the drawer when a navigation starts (the Navigation API's `navigate`, `pageswap` for loads), the language pickers). `src/lib/`: shared TS (API, formatting, mail utils and types, PGP, i18n; `locale-path.ts`: page URLs code builds get the page's language prefix with `pagePath('/mail/?…')`, since the build rewrites only the links in the markup; an unprefixed one costs a redirect). `src/styles/`: `temper.ts` plus per-page Sass.
+ - Page wiring: an app page is `<app-layout data-sn-with="{ here: '/page/', title: 'Caley - Page' }" data-sn-state="{ … }">` (`title` is the whole tab title, `Caley` without one); a page whose `<main>` scrolls itself (settings, search, contacts) gives it `data-tm-gutter` (the scrollbar's space stays reserved, so the centered column does not shift with classic scrollbars), a page of panes (mail, calendar) does not (it would keep an empty strip) → the page's resources and `<sn-sync>` → `<main>`, then `<script type="module" src="/src/main/<page>.ts">` (styles). The layout's tag takes DOM-event handlers only (they go onto `<body>`, page-wide keys); handle custom and component events on an element around their source, and put `data-sn-let` / `data-sn-persist` on an element inside. The layout declares `user` (read `user.map_url`, don't redeclare it); `<app-nav>` declares its own `<sn-sync>` for new-mail notifications; `<sn-sync>`s with the same URL share one connection, so pages declare their own only for their own events. `<nav-toggle>` opens the rail as a drawer on narrow screens. The login page and `/mail/view/` have their own document with `<app-head>`. Don't name state `page` (shadows `page()`).
+ - The mail page's URL holds what it shows (`src/lib/mail.ts` "The mail page's URL"): `?account_id=&mailbox=` or `?folder=` (the view), `uid` (the message open, in `account_id`'s `mailbox`: in a virtual folder the message's own), `page` (the list is offset-paginated with `paginate="{ numbered: 'offset', …, model: $url.page }"`; the search pages by keyset, and its response's `has_more` says whether there is a next page), and the search `q`, `sender` (repeated: a sinter list parameter, bound to the filter's checkboxes), `after`, `before`, `unread`. `?account_error=1` is a flag only: the text shown is the server's (resource `accountError`, loaded while the flag was there), never the URL's. Dialogs and the history (`src/lib/dialog-history.ts`, installed by `src/islands/common.ts`; needs the Navigation API): every modal dialog opened gets a history entry, so Back closes it (a form with unsaved edits refuses Back with its `sn-navigate` handler, as it refuses leaving the page); a close by the user goes Back to the entry before, unless another dialog opens in the same task (an edit button closing a detail to open its form), which takes the entry over. Dialogs that show one item are in the URL, so a reload opens them again: the event detail `?event=` (calendar and search; `eventParam()`: its day, then the event; the `openDay` resource on a reload), the calendar's day list `?day=` (`dayList` when the day is not loaded; an event opened from it stays above it) and the contact detail `?contact=` (`contactParam()`). The page writes the parameter to open one; `<dialog-shown>` (before the dialog, outside it) opens and closes the dialog from it, and its `dialog-dismiss` clears the parameter in place when a close cannot go Back. Forms are not kept across a reload (their drafts are not in the URL). The search page's URL is `?q=&start=&end=&cal=` (`start`/`end` written by its `<alloy-range>`, `cal` repeated, bound to the calendar checkboxes: none checked searches every calendar). URL parameters are read and written through `$url` as sinter types them (a list for a `<select multiple>` or checkboxes with a `value`; a checkbox in a `data-sn-for` row needs a static `value=""` besides its bound one to count), not parsed by helpers. A view change is `navigate(viewHref(view))` (a history entry, dropping message, page and search); opening a message writes `$url.account_id/mailbox/uid`; below 1024px the reader overlay is "a message is open", so Back closes it. The page reads parameters by name (`$url.uid`), never `$url` whole: sinter follows a page's own links and `navigate()` in the page only when it can list the parameters the page reads (else it reloads).
+-- Conventions: components that declare a resource are used at page level, never inside `data-sn-if`/`data-sn-for`. A component sees only its props, its own state and the page's resources; it reports through declared events (`data-sn-emits`), never by writing page state. A dialog that edits a draft (`<event-form>`, `<import-dialog>`, `<email-compose>`, `<email-origins>`, `<email-account>`, `<email-folder>`) wraps the part of the page that opens it (its root has `display: contents`): an opener emits the draft (`emit('event-new', newEventDraft(…))`), the component's root handler sets its own `draft` and calls `openDialog`, so the form is rendered before the dialog opens. A dialog whose edits a navigation would lose (`<email-compose>`, `<event-form>`, the contact form) keeps an `edited` flag (set on `input`/`change`, cleared on `close`) and refuses leaving the page while it is set, with a note in the dialog's alert line: `data-sn-on-sn-navigate="edited && $event.preventDefault(); edited && (… = m.draft_leave())"` (the modal keeps the page's links out of reach, so this is Back and Forward). A DOM event runs only the nearest element's handler (custom events bubble on, DOM events do not), so a field with its own `data-sn-on-input`/`change` sets `edited` there too. Changes to mail messages reach both lists (`messages`, `results`) through the server's events (`email_updated`, `email_removed`), not through patches of another resource: `merge(item)` / `remove(item)` act on the resource the item came from. An optimistic change stays when the request succeeds and rolls back on error, so `data-sn-then` only writes what the server returned beyond it (`upsert(…, $result)`, `refresh(…)`), never the same change again. Custom events (`emit()`, islands' `CustomEvent`s, `sn-dismiss`) reach every ancestor that handles them, inner first, until a handler calls `$event.preventDefault()`; `page()` does nothing past the first or last page, so it needs no `$meta.x.hasNext &&` guard. A menu item closes the popover it is in with `closePopover()` (sinter's store function). Store functions and `page()` take the resource itself (`refresh(folders)`, `page(list, 'next')` through a let over `results`/`messages`), never its name as a string. A status text that comes and goes (a success, a wait, nothing found) sits in a live region that is always on the page, `<div class="live-region" role="status"><template data-sn-if="…">…</template></div>` (`.live-region` has no box, `app.scss`; sinter's SN545); an error is a `role="alert"`, which may be the top of its template. The expressions are checked with `strictNullChecks` (sinter follows `tsconfig.json`'s `strict`): a dialog's draft state that starts `null` is read inside a `<template data-sn-if="draft">`, not with `?.` everywhere or casts. A list's empty text is a `<template data-sn-else>` right after its `data-sn-for` (it shows once the list's resources have loaded, not while loading or after an error), where it is not inside a `<ul>`. A link built from data is `data-sn-href="/mail/?uid={…}"` (each value encoded, the page's language prefix added), not `data-sn-attr="{ href: … }"`. Persisted UI state uses `data-sn-persist="<key>"` (localStorage `sn:<key>`: `mail` (the view remembered for a visit without one in the URL), `calendar-mode` (the calendar's view; the old `calendar-view` held an object and is no longer read), `mail-widths` (the mail columns' widths), `nav-collapsed`, `event-default-calendar`, `calendar-tasks` (the calendar's Tasks toggle), `tasks` (the Tasks page's `views`, the view last used per list, and `showDone`)); keep keys stable.
++- Conventions: components that declare a resource are used at page level, never inside `data-sn-if`/`data-sn-for`. A component sees only its props, its own state and the page's resources; it reports through declared events (`data-sn-emits`), never by writing page state. A dialog that edits a draft (`<event-form>`, `<import-dialog>`, `<email-compose>`, `<email-origins>`, `<email-account>`, `<email-folder>`) wraps the part of the page that opens it (its root has `display: contents`): an opener emits the draft (`emit('event-new', newEventDraft(…))`), the component's root handler sets its own `draft` and calls `openDialog`, so the form is rendered before the dialog opens. A dialog whose edits a navigation would lose (`<email-compose>`, `<event-form>`, the contact form) keeps an `edited` flag (set on `input`/`change`, cleared on `close`) and refuses leaving the page while it is set, with a note in the dialog's alert line: `data-sn-on-sn-navigate="edited && $event.preventDefault(); edited && (… = m.draft_leave())"` (the modal keeps the page's links out of reach, so this is Back and Forward). A DOM event runs only the nearest element's handler (custom events bubble on, DOM events do not), so a field with its own `data-sn-on-input`/`change` sets `edited` there too. Changes to mail messages reach both lists (`messages`, `results`) through the server's events (`email_updated`, `email_removed`), not through patches of another resource: `merge(item)` / `remove(item)` act on the resource the item came from. An optimistic change stays when the request succeeds and rolls back on error, so `data-sn-then` only writes what the server returned beyond it (`upsert(…, $result)`, `refresh(…)`), never the same change again. Custom events (`emit()`, islands' `CustomEvent`s, `sn-dismiss`) reach every ancestor that handles them, inner first, until a handler calls `$event.preventDefault()`; `page()` does nothing past the first or last page, so it needs no `$meta.x.hasNext &&` guard. A menu item closes the popover it is in with `closePopover()` (sinter's store function). Store functions and `page()` take the resource itself (`refresh(folders)`, `page(list, 'next')` through a let over `results`/`messages`), never its name as a string. A status text that comes and goes (a success, a wait, nothing found) sits in a live region that is always on the page, `<div class="live-region" role="status"><template data-sn-if="…">…</template></div>` (`.live-region` has no box, `app.scss`; sinter's SN545); an error is a `role="alert"`, which may be the top of its template. The expressions are checked with `strictNullChecks` (sinter follows `tsconfig.json`'s `strict`): a dialog's draft state that starts `null` is read inside a `<template data-sn-if="draft">`, not with `?.` everywhere or casts. A list's empty text is a `<template data-sn-else>` right after its `data-sn-for` (it shows once the list's resources have loaded, not while loading or after an error), where it is not inside a `<ul>`. A link built from data is `data-sn-href="/mail/?uid={…}"` (each value encoded, the page's language prefix added), not `data-sn-attr="{ href: … }"`. Persisted UI state uses `data-sn-persist="<key>"` (localStorage `sn:<key>`: `mail` (the view remembered for a visit without one in the URL), `calendar-mode` (the calendar's view; the old `calendar-view` held an object and is no longer read), `mail-widths` (the mail columns' widths), `nav-collapsed`, `event-default-calendar`, `calendar-tasks` (the calendar's Tasks toggle), `tasks` (the Tasks page's `views`, the view last used per list, and `showDone`, which its links to a list carry)); keep keys stable.
+ - Tests sit next to the markup (`<page>/index.test.ts`, `src/components/*.test.ts`) and use `@tiaforge-ui/sinter/testing`: `render(html, { ...app, requests: mockRequests({...}), actions, helpers, streams: { '/api/events/stream': mockStream() }, storage: memoryStorage() })`, then `flush()`/`settle()`. `app` (`src/test-components.ts`) passes the components and the layout (`render(…, { components, layouts })`); `render()` compiles as the build does (constants written in, decided branches); component scripts are left out (jsdom has no layout or ResizeObserver) unless a test passes them (`scripts: { 'close-after': scripts['close-after'] }`, or a stub class). Import HTML with `?raw`; `src/test-dom.ts` adds what jsdom lacks (modal dialogs, popovers with their `toggle` event and `:popover-open`, `scrollTo`, `commandfor` invokers). A navigation is recorded in `navigations` (absolute URLs, `replace …` for `{ replace: true }`).
+ - Styling uses temper (`@tiaforge-ui/temper`): semantic HTML plus `data-tm-*` variants (the app's own `data-*` names are never temper's), light/dark automatic. The reference is `node_modules/@tiaforge-ui/temper/llms-full.txt`. App-specific CSS goes in `src/styles/*.scss` with `--tm-*` tokens, no hard-coded colors or outer margins. `src/styles/temper.ts` loads temper's modules: besides core, app, menu, feedback and forms, `drag.css` (the `data-tm-lifted`/`data-tm-drop` states `<alloy-drop>` sets) and `expressive.css`, used sparingly: the login page's front door (`data-tm-surface="wash"` on its body, the tagline in `data-tm-display`; the only page with a gradient: working pages get none), nothing else of it. Avatars (contacts, mail senders, mail accounts) are temper's `data-tm-avatar` with the app's `data-hue` (0–11, a hash of the name: `contactSeed()`, `nameSeed()`), which sets `--tm-tone` to one of twelve hues round the whole wheel (`app.scss`; temper's `data-tm-seed` gradients stay near the brand hue and told people apart badly). Contacts are a list of rows, not cards. Creating something is a labelled button on wide screens (the folders' New message, the calendar toolbar's New event, contacts' New contact) and the floating `data-tm-fab` on phones only (`data-tm-show="wide"`/`"narrow"`, the same `data-shortcut="c"` on both). The look (`app.scss`): greys leaning toward the accent's violet, in layers redefined from temper's own tokens (`--tm-bg` the ground, a step darker than `--tm-surface`, the panes and cards on it); from 48rem every app page's content floats on the ground as a card: a page's `<main>` is the card (the rail drops its border; on mail it keeps it, the folders' divider), except mail's, which stays ground and draws its own two cards (the list and the reader, `mail.scss`).
+ - Icons are `data-tm-icon="<lucide name>"`; the temper Vite plugin emits only names that appear as static strings in the markup.
+diff --git a/backend/src/embed.rs b/backend/src/embed.rs
+index 0412f24..a4571c8 100644
+--- a/backend/src/embed.rs
++++ b/backend/src/embed.rs
+@@ -65,13 +65,86 @@ pub fn layer(static_dir: &str, api: Router) -> anyhow::Result<Option<EmbedLayer>
+         // A link to a mail by its Message-ID (?mid=): its 404 (no such message) is the page's note, not a failed
+         // page, and its `then` moves the page to the message: the browser's to load.
+         embed = embed.skip(format!("{dir}mail/index.html:located"));
+-        // The Tasks page's counts: every open task with its dates in the viewer's zone (`tz={userTz()}`, a
+-        // helper), which only the browser knows.
+-        embed = embed.skip(format!("{dir}tasks/index.html:openTasks"));
++        // The Tasks page's lists: their `src` calls helpers (the viewer's zone, `tz={userTz()}`; the URL's `list` split
++        // into a task list or a smart list), so they are made here, as the page would: in the zone of the `tz` cookie
++        // the frontend keeps (src/lib/date-format.ts `rememberTimeZone`). Without one, the browser's to load.
++        let tasks_api = api.clone();
++        embed = embed.resolve(format!("{dir}tasks/index.html:openTasks"), move |req| {
++            let api = tasks_api.clone();
++            async move {
++                let tz = cookie_tz(&req.headers)?;
++                ok_body(
++                    get(
++                        &api,
++                        &format!("/api/tasks?tz={}", encode(&tz)),
++                        &req.headers,
++                    )
++                    .await,
++                )
++            }
++        });
++        let tasks_api = api.clone();
++        embed = embed.resolve(format!("{dir}tasks/index.html:tasks"), move |req| {
++            let api = tasks_api.clone();
++            async move {
++                let tz = cookie_tz(&req.headers)?;
++                let param = |name: &str| req.params.get(name).and_then(|p| p.as_str());
++                let url = tasks_url(param("list"), param("view"), param("done"), &tz);
++                ok_body(get(&api, &url, &req.headers).await)
++            }
++        });
+     }
+     Ok(Some(embed.build()?))
+ }
+ 
++/// The smart lists of the Tasks page (frontend src/lib/tasks.ts `SMART`).
++const SMART_LISTS: [&str; 5] = ["today", "scheduled", "important", "mail", "completed"];
++
++/// The Tasks page's `tasks` request for its URL's `list`, `view` and `done`, as the page makes it (frontend
++/// tasks/index.html; src/lib/tasks.ts `realListOf`, `smartOf`, `withCompleted`): a smart list by name (none: Today),
++/// else the task list, with its done tasks on its board and with "Show completed".
++fn tasks_url(list: Option<&str>, view: Option<&str>, done: Option<&str>, tz: &str) -> String {
++    let list = list.filter(|l| !l.is_empty()).unwrap_or("today");
++    if SMART_LISTS.contains(&list) {
++        return format!("/api/tasks?smart={list}&tz={}", encode(tz));
++    }
++    let completed = view == Some("board") || done.is_some_and(|d| !d.is_empty());
++    format!(
++        "/api/tasks?list={}{}&tz={}",
++        encode(list),
++        if completed { "&completed=true" } else { "" },
++        encode(tz)
++    )
++}
++
++/// The `tz` cookie (an IANA zone the frontend writes), when it names a zone.
++fn cookie_tz(headers: &HeaderMap) -> Option<String> {
++    headers
++        .get_all(header::COOKIE)
++        .iter()
++        .filter_map(|v| v.to_str().ok())
++        .flat_map(|v| v.split(';'))
++        .filter_map(|c| c.trim().strip_prefix("tz="))
++        .filter_map(|v| {
++            url::form_urlencoded::parse(format!("z={v}").as_bytes())
++                .next()
++                .map(|(_, z)| z.into_owned())
++        })
++        .find(|z| z.parse::<chrono_tz::Tz>().is_ok())
++}
++
++fn encode(s: &str) -> String {
++    url::form_urlencoded::byte_serialize(s.as_bytes()).collect()
++}
++
++/// A 200's body; anything else is the browser's to load (and report).
++fn ok_body(answer: Option<(StatusCode, Bytes)>) -> Option<Bytes> {
++    match answer? {
++        (StatusCode::OK, body) => Some(body),
++        _ => None,
++    }
++}
++
+ /// The languages of a `localePrefix` build (`sinter-embed.json`'s `locales.list`), `None` without.
+ fn locales(static_dir: &str) -> Option<Vec<String>> {
+     let manifest = std::fs::read(Path::new(static_dir).join("sinter-embed.json")).ok()?;
+@@ -98,3 +171,56 @@ async fn get(api: &Router, url: &str, page: &HeaderMap) -> Option<(StatusCode, B
+         .to_bytes();
+     Some((status, body))
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn tasks_url_is_the_pages_request() {
++        let tz = "Europe/Berlin";
++        assert_eq!(
++            tasks_url(None, None, None, tz),
++            "/api/tasks?smart=today&tz=Europe%2FBerlin"
++        );
++        assert_eq!(
++            tasks_url(Some(""), Some("board"), Some("1"), tz),
++            "/api/tasks?smart=today&tz=Europe%2FBerlin"
++        );
++        assert_eq!(
++            tasks_url(Some("mail"), None, None, tz),
++            "/api/tasks?smart=mail&tz=Europe%2FBerlin"
++        );
++        assert_eq!(
++            tasks_url(Some("acc|/cal/work/"), None, None, tz),
++            "/api/tasks?list=acc%7C%2Fcal%2Fwork%2F&tz=Europe%2FBerlin"
++        );
++        assert_eq!(
++            tasks_url(Some("acc|/cal/work/"), Some("board"), None, tz),
++            "/api/tasks?list=acc%7C%2Fcal%2Fwork%2F&completed=true&tz=Europe%2FBerlin"
++        );
++        assert_eq!(
++            tasks_url(Some("acc|/cal/work/"), Some("list"), Some("1"), tz),
++            "/api/tasks?list=acc%7C%2Fcal%2Fwork%2F&completed=true&tz=Europe%2FBerlin"
++        );
++        assert_eq!(
++            tasks_url(Some("acc|/cal/work/"), Some("list"), Some(""), tz),
++            "/api/tasks?list=acc%7C%2Fcal%2Fwork%2F&tz=Europe%2FBerlin"
++        );
++    }
++
++    #[test]
++    fn the_tz_cookie() {
++        let mut h = HeaderMap::new();
++        assert_eq!(cookie_tz(&h), None);
++        h.insert(
++            header::COOKIE,
++            "id=abc; tz=America%2FNew_York; locale=de".parse().unwrap(),
++        );
++        assert_eq!(cookie_tz(&h).as_deref(), Some("America/New_York"));
++        h.insert(header::COOKIE, "tz=Not%2FA_Zone".parse().unwrap());
++        assert_eq!(cookie_tz(&h), None);
++        h.insert(header::COOKIE, "tz=UTC".parse().unwrap());
++        assert_eq!(cookie_tz(&h).as_deref(), Some("UTC"));
++    }
++}
+diff --git a/frontend/src/lib/date-format.ts b/frontend/src/lib/date-format.ts
+index 3e0bbd1..aaa7ff7 100644
+--- a/frontend/src/lib/date-format.ts
++++ b/frontend/src/lib/date-format.ts
+@@ -78,3 +78,16 @@ export function browserTimeZone(): string {
+ export function userTz(): string {
+   return browserTimeZone();
+ }
++
++/**
++ * Keeps the `tz` cookie at the browser's zone, so the server can embed data that depends on it in the next page it
++ * sends (the Tasks page's lists: backend src/embed.rs). Without the cookie (a first visit) the server leaves that data
++ * to the browser. Written only when it changed.
++ */
++export function rememberTimeZone(doc: Pick<Document, 'cookie'> = document): void {
++  const tz = browserTimeZone();
++  if (!tz) return;
++  const value = encodeURIComponent(tz);
++  if (doc.cookie.split('; ').includes(`tz=${value}`)) return;
++  doc.cookie = `tz=${value}; path=/; max-age=31536000; samesite=lax`;
++}
+diff --git a/frontend/src/lib/format.test.ts b/frontend/src/lib/format.test.ts
+index 70956a5..40dfa41 100644
+--- a/frontend/src/lib/format.test.ts
++++ b/frontend/src/lib/format.test.ts
+@@ -1,6 +1,7 @@
+ import '../test-messages.ts';
+ import { describe, expect, it } from 'vitest';
+ import { formatEventTimes, eventStartDate, localDateIso, eventTimeLabel } from './format.ts';
++import { browserTimeZone, rememberTimeZone } from './date-format.ts';
+ import type { EventJson } from '../types/calendar.ts';
+ 
+ function event(overrides: Partial<EventJson>): EventJson {
+@@ -147,3 +148,16 @@ describe('eventTimeLabel', () => {
+     expect(eventTimeLabel(ev)).not.toBe('');
+   });
+ });
++
++describe('rememberTimeZone', () => {
++  it('writes the browser\'s zone as the tz cookie, only when it changed', () => {
++    const writes: string[] = [];
++    let jar = 'locale=de';
++    const doc = { get cookie() { return jar; }, set cookie(v: string) { writes.push(v); jar += '; ' + v.split(';')[0]; } };
++    rememberTimeZone(doc);
++    const tz = encodeURIComponent(browserTimeZone());
++    expect(writes).toEqual([`tz=${tz}; path=/; max-age=31536000; samesite=lax`]);
++    rememberTimeZone(doc);
++    expect(writes).toHaveLength(1);
++  });
++});
+diff --git a/frontend/src/lib/tasks.test.ts b/frontend/src/lib/tasks.test.ts
+index 7d57360..90d5484 100644
+--- a/frontend/src/lib/tasks.test.ts
++++ b/frontend/src/lib/tasks.test.ts
+@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
+ import '../test-messages.ts';
+ import {
+   byOrder, editTaskDraft, listCounts, newTaskDraft, parentChoices, priorityMark, repeatChoice, smartOf, realListOf, taskBody,
+-  taskView, treeOf, withView, writableLists, type Task,
++  taskView, treeOf, withView, writableLists, withCompleted, tasksHref, type Task,
+ } from './tasks.ts';
+ import { eventCalendars } from './events.ts';
+ import type { CalendarJson } from '../types/calendar.ts';
+@@ -29,11 +29,28 @@ test('the URL names a smart list or a task list; none is Today', () => {
+   expect(realListOf('')).toBeNull();
+ });
+ 
+-test('the view: the URL, else the one remembered for the list, else the list', () => {
+-  const views = withView({}, 'acc|/work/', 'board');
+-  expect(taskView(null, views, 'acc|/work/')).toBe('board');
+-  expect(taskView('list', views, 'acc|/work/')).toBe('list');
+-  expect(taskView(null, views, 'today')).toBe('list');
++test('the view: the URL, else for a smart list the one remembered for it, else the list', () => {
++  const views = withView(withView({}, 'acc|/work/', 'board'), 'today', 'board');
++  // a task list's view is the URL's: its links carry the remembered one
++  expect(taskView(null, views, 'acc|/work/')).toBe('list');
++  expect(taskView('board', views, 'acc|/work/')).toBe('board');
++  expect(taskView('list', views, 'today')).toBe('list');
++  expect(taskView(null, views, 'today')).toBe('board');
++  expect(taskView(null, views, 'scheduled')).toBe('list');
++});
++
++test('the done tasks are asked for by the URL alone: a task list\'s board or `done`', () => {
++  expect(withCompleted('acc|/work/', 'board', undefined)).toBe(true);
++  expect(withCompleted('acc|/work/', null, '1')).toBe(true);
++  expect(withCompleted('acc|/work/', 'list', '')).toBeNull();
++  expect(withCompleted('today', 'board', '1')).toBeNull();
++  expect(withCompleted(undefined, null, '1')).toBeNull();
++});
++
++test('a link to a list carries its view and "Show completed"', () => {
++  expect(tasksHref('acc|/work/')).toBe('/tasks/?list=acc%7C%2Fwork%2F');
++  expect(tasksHref('acc|/work/', 'board', true)).toBe('/tasks/?list=acc%7C%2Fwork%2F&view=board&done=1');
++  expect(tasksHref('today', undefined, false)).toBe('/tasks/?list=today');
+ });
+ 
+ test('priority marks and the manual order (none last)', () => {
+diff --git a/frontend/src/lib/tasks.ts b/frontend/src/lib/tasks.ts
+index 677f5f2..dd19cb1 100644
+--- a/frontend/src/lib/tasks.ts
++++ b/frontend/src/lib/tasks.ts
+@@ -76,7 +76,7 @@ export type SmartList = 'today' | 'scheduled' | 'important' | 'mail' | 'complete
+ export type TaskView = 'list' | 'board';
+ const SMART: readonly SmartList[] = ['today', 'scheduled', 'important', 'mail', 'completed'];
+ 
+-// ── Lists and the URL (?list=<smart name or account_id|href>&view=list|board) ─────────────────────────────────
++// ── Lists and the URL (?list=<smart name or account_id|href>&view=list|board&done=1) ──────────────────────────
+ 
+ /** A task list's key: `account_id|href`, as `GET /api/tasks?list=` takes it. */
+ export function listKey(c: Pick<CalendarJson, 'account_id' | 'href'>): string {
+@@ -115,9 +115,11 @@ export function listByKey(lists: readonly CalendarJson[], key: string | null | u
+   return key ? lists.find((c) => listKey(c) === key) : undefined;
+ }
+ 
+-/** The view shown: the URL's, else the one last used for this list, else the list. */
++/** The view shown: the URL's, else for a smart list the one last used for it, else the list. A task list's view is the
++ * URL's alone, since its tasks depend on it (its board has the done ones: `withCompleted`); links to it carry the
++ * remembered one (`tasksHref`). */
+ export function taskView(param: string | null | undefined, views: Readonly<Record<string, string>>, list: string): TaskView {
+-  const v = param || views[list];
++  const v = param || (smartOf(list) ? views[list] : undefined);
+   return v === 'board' ? 'board' : 'list';
+ }
+ 
+@@ -126,16 +128,19 @@ export function withView(views: Readonly<Record<string, string>>, list: string,
+   return { ...views, [list]: view };
+ }
+ 
+-/** The page's URL for a list (and a view; none: the one remembered), in this page's language. */
+-export function tasksHref(list: string, view?: TaskView): string {
++/** The page's URL for a list, with a view (none: the list, or a smart list's remembered one) and "Show completed", in
++ * this page's language. */
++export function tasksHref(list: string, view?: string | null, done?: boolean): string {
+   const q = new URLSearchParams({ list });
+   if (view) q.set('view', view);
++  if (done) q.set('done', '1');
+   return pagePath(`/tasks/?${q}`);
+ }
+ 
+-/** Whether `GET /api/tasks` should include the done tasks: a task list's board (its Done column) or "Show completed". */
+-export function withCompleted(param: string | null | undefined, view: TaskView, showDone: boolean): boolean | null {
+-  return smartOf(param) ? null : view === 'board' || showDone ? true : null;
++/** Whether `GET /api/tasks` should include the done tasks: a task list's board (its Done column) or "Show completed"
++ * (the URL's `view` and `done`: the server embeds the same request, src/embed.rs `tasks_url`). */
++export function withCompleted(param: string | null | undefined, view: string | null | undefined, done: unknown): boolean | null {
++  return smartOf(param) ? null : view === 'board' || !!done ? true : null;
+ }
+ 
+ /** The heading: a smart list's name or the list's. */
+diff --git a/frontend/src/sinter.config.ts b/frontend/src/sinter.config.ts
+index dfa81eb..7f93865 100644
+--- a/frontend/src/sinter.config.ts
++++ b/frontend/src/sinter.config.ts
+@@ -3,9 +3,13 @@ import { configure, onUnauthorized } from '@tiaforge-ui/sinter';
+ import { retryPolicies } from './lib/retry-policies.ts';
+ import { loginUrl } from './lib/return-url.ts';
+ import { withoutLocale } from './lib/locale-path.ts';
++import { rememberTimeZone } from './lib/date-format.ts';
+ import './islands/common.ts';
+ import './islands/launch.ts';
+ 
++// The browser's zone for the server, which embeds the Tasks page's lists in that zone (backend src/embed.rs).
++rememberTimeZone();
++
+ configure({
+   request: [
+     // The same 401 handling as apiFetch (src/lib/api.ts): to the login page, which takes us back here after the sign-in.
+diff --git a/frontend/tasks/index.html b/frontend/tasks/index.html
+index 21ff7d5..88495f9 100644
+--- a/frontend/tasks/index.html
++++ b/frontend/tasks/index.html
+@@ -2,8 +2,11 @@
+ <!-- Tasks (VTODO): a sidebar of smart lists (Today, Scheduled, Important, From mail, Completed) and the user's task lists
+      (collections with `has_tasks`, switched on in Settings), each with its open count (`openTasks`: every open task);
+      the tasks of the list shown as a list or a board.
+-     The URL holds what is shown: `list` (a smart list's name or a list's key `account_id|href`; none: Today) and
+-     `view` (list | board; none: the view last used for that list, `views`, persisted with `showDone` as `tasks`).
++     The URL holds what is shown: `list` (a smart list's name or a list's key `account_id|href`; none: Today), `view`
++     (list | board) and `done` (a task list's done tasks shown: "Show completed"), so the server can embed the tasks
++     shown (src/embed.rs). The page remembers each list's last view (`views`) and "Show completed" (`showDone`),
++     persisted as `tasks`: its links to a list carry them; a smart list without `view` shows its remembered view (its
++     tasks are the same in both).
+      List view: rows (<task-row>) with subtasks under their parents; smart lists grouped by date (Overdue, Today,
+      Coming up, No date), a task list in its manual order (<alloy-sortable>, PUT /tasks/order), its done tasks after
+      "Show completed"; a quick-add field at the end (a title, into the list shown, else the first writable list; due today
+@@ -14,14 +17,16 @@
+      through the server's events (task_updated, task_removed, tasks_refetch carry no task: the lists reload). -->
+ <app-layout data-sn-with="{ here: '/tasks/', title: 'Caley - ' + m.nav_tasks() }">
+   <sn-resource name="calendars" src="/calendars"></sn-resource>
+-  <!-- every open task of the lists shown: the sidebar's counts -->
++  <!-- every open task of the lists shown: the sidebar's counts (the server embeds it with the zone of the `tz` cookie,
++       src/sinter.config.ts) -->
+   <sn-resource name="openTasks" src="/tasks?tz={userTz()}"></sn-resource>
+   <main class="tasks-page" data-tm-layout="row" data-tm-gap="none" data-tm-wrap="none" data-tm-align="stretch"
+         data-sn-state="{ views: /** @type {Record<string, string>} */ ({}), showDone: false }"
+         data-sn-persist="tasks">
+-    <!-- the tasks shown: a smart list, or a task list (its done ones too on its board and with "Show completed") -->
++    <!-- the tasks shown: a smart list, or a task list (its done ones too on its board and with "Show completed"); only
++         the URL decides it, so the server embeds it (src/embed.rs) -->
+     <sn-resource name="tasks"
+-                 src="/tasks?list={realListOf($url.list)}&smart={smartOf($url.list)}&completed={withCompleted($url.list, taskView($url.view, views, shownList($url.list)), showDone)}&tz={userTz()}"></sn-resource>
++                 src="/tasks?list={realListOf($url.list)}&smart={smartOf($url.list)}&completed={withCompleted($url.list, $url.view, $url.done)}&tz={userTz()}"></sn-resource>
+     <sn-sync src="/events/stream" heartbeat="30s">
+       <sn-event name="task_updated" resource="tasks" op="refresh"></sn-event>
+       <sn-event name="task_updated" resource="openTasks" op="refresh"></sn-event>
+@@ -43,6 +48,7 @@
+            writable: writableLists(calendars),
+            view: taskView($url.view, views, shownList($url.list)),
+            counts: listCounts(openTasks, todayIso($now)),
++           done: !!$url.done,
+          }"
+          data-sn-on-task-error="taskError = $event.detail"
+          data-sn-on-list-created="refresh(calendars); navigate(tasksHref(listKey($event.detail)))">
+@@ -69,7 +75,7 @@
+           </a>
+           <h2 class="tasks-side-heading" data-tm-caption data-sn-text="m.tasks_lists()"></h2>
+           <template data-sn-for="cal in lists" data-sn-key="listKey(cal)">
+-            <a class="tasks-item" data-tm-variant="item" data-tm-size="sm" data-sn-href="/tasks/?list={listKey(cal)}" data-sn-attr="{ 'aria-current': sel === listKey(cal) ? 'page' : null }">
++            <a class="tasks-item" data-tm-variant="item" data-tm-size="sm" data-sn-href="/tasks/?list={listKey(cal)}&view={views[listKey(cal)] || null}&done={showDone ? 1 : null}" data-sn-attr="{ 'aria-current': sel === listKey(cal) ? 'page' : null }">
+               <span class="task-dot" aria-hidden="true" data-sn-style="{ '--task-list': cal.color }"></span>
+               <span data-tm-grow data-tm-truncate data-sn-text="cal.name"></span><template data-sn-if="cal.read_only"
+                 ><span class="read-only-mark" data-tm-icon="lock" role="img" data-sn-attr="{ 'aria-label': m.cal_readOnly(), title: m.cal_readOnly() }"></span
+@@ -103,7 +109,7 @@
+ 
+           <!-- phones: the lists as a select -->
+           <select class="tasks-picker" data-tm-show="narrow" data-sn-attr="{ 'aria-label': m.tasks_lists() }"
+-                  data-sn-on-change="navigate(tasksHref($el.value))">
++                  data-sn-on-change="navigate(tasksHref($el.value, views[$el.value], showDone))">
+             <option value="today" data-sn-attr="{ selected: sel === 'today' }" data-sn-text="m.tasks_today()"></option>
+             <option value="scheduled" data-sn-attr="{ selected: sel === 'scheduled' }" data-sn-text="m.tasks_scheduled()"></option>
+             <option value="important" data-sn-attr="{ selected: sel === 'important' }" data-sn-text="m.tasks_important()"></option>
+@@ -211,17 +217,17 @@
+                                               text: sortableText() }">
+                 <div slot="item" data-tm-layout="stack" data-tm-gap="none" data-tm-grow data-sn-let="{ root: /** @type {Task} */ ($slot.item) }">
+                   <template data-sn-for="t in treeOf(tasks, root)" data-sn-key="t.key">
+-                    <task-row data-sn-with="{ task: t, all: tasks, today, counts: showDone }"></task-row>
++                    <task-row data-sn-with="{ task: t, all: tasks, today, counts: done }"></task-row>
+                   </template>
+                 </div>
+               </alloy-sortable>
+               <template data-sn-if="!!$meta.tasks.loadedAt && !openRoots(tasks).length && !$meta.tasks.error">
+                 <p class="tasks-empty" data-tm-muted data-sn-text="m.tasks_empty()"></p>
+               </template>
+-              <template data-sn-if="showDone">
++              <template data-sn-if="done">
+                 <template data-sn-for="r in doneRoots(tasks)" data-sn-key="r.key">
+                   <template data-sn-for="t in treeOf(tasks, r)" data-sn-key="t.key">
+-                    <task-row data-sn-with="{ task: t, all: tasks, today, counts: showDone }"></task-row>
++                    <task-row data-sn-with="{ task: t, all: tasks, today, counts: done }"></task-row>
+                   </template>
+                 </template>
+               </template>
+@@ -253,7 +259,8 @@
+               </template>
+               <template data-sn-if="!smart">
+                 <label data-tm-layout="row" data-tm-gap="xs" data-tm-wrap="none">
+-                  <input type="checkbox" role="switch" data-sn-model="showDone">
++                  <input type="checkbox" role="switch" data-sn-attr="{ checked: done }"
++                         data-sn-on-change="showDone = $el.checked; $url.done = $el.checked">
+                   <span data-sn-text="m.tasks_showCompleted()"></span>
+                 </label>
+               </template>
+diff --git a/frontend/tasks/index.test.ts b/frontend/tasks/index.test.ts
+index ac14095..9b8a88f 100644
+--- a/frontend/tasks/index.test.ts
++++ b/frontend/tasks/index.test.ts
+@@ -164,6 +164,27 @@ test('the board shows a column per status, subtasks marked; the view is remember
+   expect(navigations).toEqual([]);
+ });
+ 
++test('"Show completed" and the board are in the URL, which alone decides the request; the list\'s links carry them', async () => {
++  const { root, requests, settle, history } = await show('/tasks/?list=acc%7C%2Fcal%2Fwork%2F');
++  const listCalls = () => requests.calls.filter((c) => c.path === '/api/tasks' && c.url.includes('list='));
++  const work = () => root.querySelector<HTMLAnchorElement>('nav.tasks-side a[href*="work"]')!.getAttribute('href');
++  expect(listCalls()).toHaveLength(1);
++  expect(work()).toBe('/tasks/?list=acc%7C%2Fcal%2Fwork%2F');
++  const toggle = root.querySelector<HTMLInputElement>('.tasks-footer input[role=switch]')!;
++  toggle.click();
++  await settle();
++  expect(history().at(-1)).toContain('done=1');
++  expect(listCalls().at(-1)!.url).toContain('completed=true');
++  expect(titles(root)).toContain('Draft the outline');
++  root.querySelector<HTMLInputElement>('input[name=task-view][value=board]')!.click();
++  await settle();
++  expect(history().at(-1)).toMatch(/view=board/);
++  expect(root.querySelector('.alloy-board')).not.toBeNull();
++  // the remembered view and "Show completed" go with the link to the list
++  expect(work()).toBe('/tasks/?list=acc%7C%2Fcal%2Fwork%2F&view=board&done=1');
++  expect(root.querySelector<HTMLAnchorElement>('nav.tasks-side a[href*="home"]')!.getAttribute('href')).toBe('/tasks/?list=acc%7C%2Fcal%2Fhome%2F&done=1');
++});
++
+ test('a smart board: a read-only card dragged without effect goes back where the server has it', async () => {
+   const a = task('/cal/work/a.ics', 'A', { sort_order: 10 });
+   const b = task('/cal/work/b.ics', 'B', { sort_order: 20 });

@@ -1,0 +1,19 @@
+// The direct runtime's versions (sinter's versions module): imported only by pages that load it; each resource's
+// options carry it. A reload whose `ETag` (or `Last-Modified`) is the shown data's, while nothing changed the data
+// since (`snap`, its JSON then and now), stores nothing.
+import { http } from './rt.js';
+import { readBody } from '../../dist/runtime/request.js';
+
+export const versions = (snap) => {
+  let version = null, got = null;
+  return {
+    /** `{ same }` (what the unchanged load stored) or `{ v }` (the body) */
+    async get(id, signal) {
+      const r = await http().raw(id, { signal });
+      got = r.ok || r.status == 304 ? r.headers.get('ETag') ?? r.headers.get('Last-Modified') : null;
+      if (version && version.req == id && (r.status == 304 || got == version.v) && snap() == version.s) return { same: version.out };
+      return { v: await readBody(r) };
+    },
+    stored(id, out) { version = got != null ? { req: id, v: got, s: snap(), out } : null; },
+  };
+};

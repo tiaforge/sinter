@@ -4,7 +4,7 @@
 // one shared listener (links.ts).
 import { expect, test } from 'vitest';
 import { RANK, chain, links } from '../../src/links.js';
-import type { Decision, Intent } from '../../src/runtime/app.js';
+import type { App, Decision, Intent } from '../../src/runtime/app.js';
 import { render } from '../../src/testing/index.js';
 
 const PAGE = `
@@ -21,7 +21,7 @@ async function setup(decide: (i: Intent) => Decision | undefined = () => undefin
   const r = await render(PAGE, { url: 'http://localhost/' });
   await r.settle();
   const seen: Intent[] = [], ran: string[] = [];
-  const c = chain(r.app);
+  const c = chain(r.app as unknown as App);
   c.add((i) => { seen.push(i); return decide(i); }, RANK.same);
   const click = async (id: string, o: MouseEventInit = {}) => {
     const ev = new MouseEvent('click', { bubbles: true, cancelable: true, ...o });
@@ -76,8 +76,8 @@ test('deciding runs nothing (next-page data asks), and observers see only what g
 
 test('links: a plain click is an intent; a decision prevents the default, none leaves it to the browser', async () => {
   const p = await setup((i) => (i.to.includes('?x=1') ? { name: 'mine' } : undefined));
-  links(p.app);
-  links(p.app); // once per app
+  links(p.app as unknown as App);
+  links(p.app as unknown as App); // once per app
   expect(await p.click('a')).toBe(true);
   expect(p.seen.map((i) => [i.to, i.kind, i.source, (i.trigger as Element).id])).toEqual([['http://localhost/other?x=1', 'push', 'link', 'a']]);
   // no decision for a link: the browser follows it, the core loads nothing itself
@@ -135,7 +135,7 @@ test('a guard refuses when the navigation goes: nothing runs, nothing loads; dec
   expect(p.ran).toEqual([]);
   expect(p.navigations).toEqual([]);
   // a refused link: its default prevented
-  links(p.app);
+  links(p.app as unknown as App);
   expect(await p.click('a')).toBe(true);
 });
 

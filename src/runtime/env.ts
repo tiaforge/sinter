@@ -1,6 +1,5 @@
 // Everything sinter needs from the outside world, in one injectable object, so
 // the testing module can drive time, scheduling, navigation and fetch exactly.
-import { meeting } from './handoff.js';
 
 export interface Env {
   now(): number;
@@ -60,31 +59,3 @@ export const defaultEnv: Env = {
   hidden: () => g.document?.visibilityState == 'hidden',
   frame: g.requestAnimationFrame ? (fn) => { g.requestAnimationFrame(fn); } : undefined,
 };
-
-/**
- * Resolves once the document is parsed (`readyState` past `loading`): the page module is `async`
- * and may run while the body is still being parsed, so it mounts after this. Never on a page a
- * server ended with its error text (`<body data-sn-failed>`, sinter-axum): nothing there to mount.
- */
-export const parsed = (doc: Document = document): Promise<void> => new Promise((resolve) => {
-  const done = () => { if (!doc.body?.hasAttribute('data-sn-failed')) resolve(); };
-  if (doc.readyState != 'loading') return done();
-  const on = () => { if (doc.readyState != 'loading') { doc.removeEventListener('readystatechange', on); done(); } };
-  doc.addEventListener('readystatechange', on);
-});
-
-/** Whether DOMContentLoaded has fired: every deferred script (the early file among them) has run or failed. */
-const contentLoaded = (doc: Document) => doc.readyState == 'complete' || ((performance.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined)?.domContentLoadedEventStart ?? 0) > 0;
-
-/**
- * What the page module awaits before it mounts on a page with an early file (`@tiaforge-ui/sinter/runtime/early`): the document is
- * parsed and the early file has rendered (with built-in messages, once the dictionary arrived).
- * The page module is `async` and may run before the early file: it waits for it to start, or for
- * DOMContentLoaded (by then the early file has started, unless it failed to load).
- */
-export async function rendered(doc: Document = document): Promise<void> {
-  await parsed(doc);
-  const m = meeting();
-  if (!m.started && !contentLoaded(doc)) await new Promise((r) => doc.addEventListener('DOMContentLoaded', r, { once: true }));
-  if (m.started) await m.done;
-}

@@ -1,7 +1,7 @@
 // Built-in messages: `m.key()` in markup and app code, `{param}`s, the base language for missing translations, a
 // page in one language (`$locale` cannot be written); and the build side (inlang files, types, keys per module).
 import { expect, test } from 'vitest';
-import { firstPaint, render } from '@tiaforge-ui/sinter/testing';
+import { render } from '@tiaforge-ui/sinter/testing';
 import { m } from '../../src/messages.js';
 import { keysOnly, keysWhy, moduleKeys } from '../../src/i18n-build.js';
 
@@ -32,11 +32,6 @@ test('a page has one language: writing `$locale` is SN203', async () => {
 test('app code reads the same dictionary through `m` from the messages module', async () => {
   await render(page, { messages, locale: 'de' });
   expect((m as unknown as { hello(p: { name: string }): string }).hello({ name: 'Bo' })).toBe('Hallo Bo');
-});
-
-test('first paint: the early step renders messages in the page\'s language', async () => {
-  await firstPaint(page, { messages, locale: 'de' });
-  expect(texts()).toEqual(['Leute', 'Hallo Ada', 'Only in English', 'de']);
 });
 
 test('unknown messages are build errors with a suggestion', async () => {

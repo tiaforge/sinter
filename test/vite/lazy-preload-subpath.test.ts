@@ -1,7 +1,7 @@
 // @vitest-environment node
 // `data-sn-preload` names a lazy package the app imports through a subpath (`sinter({ lazy: ['subpkg'] })`,
 // `import … from 'subpkg/parser'`), as an app preloads @tiaforge-ui/sinter-markdown, whose md.parse imports
-// `@tiaforge-ui/sinter-markdown/parser`: the subpath's chunk is preloaded, and there is no SN520.
+// `@tiaforge-ui/sinter-markdown/parser`: the subpath's script is preloaded, and there is no SN520.
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -10,12 +10,12 @@ import { afterAll, expect, test } from 'vitest';
 import sinter from '../../src/vite.js';
 
 const src = resolve(__dirname, '../../src');
-const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
+const alias = [{ find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
 const root = mkdtempSync(join(tmpdir(), 'sinter-lazy-subpath-'));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 const put = (f: string, s: string) => { mkdirSync(join(root, f, '..'), { recursive: true }); writeFileSync(join(root, f), s); };
 
-test('a lazy package imported through a subpath: data-sn-preload with its name preloads the subpath\'s chunk', async () => {
+test('a lazy package imported through a subpath: data-sn-preload with its name preloads the subpath\'s script', async () => {
   put('node_modules/subpkg/package.json', JSON.stringify({ name: 'subpkg', version: '1.0.0', type: 'module', exports: { '.': './index.js', './parser': './parser.js' } }));
   put('node_modules/subpkg/index.js', 'export const name = "subpkg";\n');
   put('node_modules/subpkg/parser.js', `export function tokenize(s) { return ['SUBPKG_PARSER', s]; }\n`);
@@ -33,6 +33,8 @@ test('a lazy package imported through a subpath: data-sn-preload with its name p
   const parser = assets.find((f) => readFileSync(join(root, 'dist/assets', f), 'utf8').includes('SUBPKG_PARSER'));
   expect(parser).toBeTruthy();
   const html = readFileSync(join(root, 'dist/index.html'), 'utf8');
-  expect(html).toContain(`<link rel="modulepreload" crossorigin fetchpriority="low" href="/assets/${parser}">`);
+  // (the page's script preloads it once the page has loaded)
+  const page = readFileSync(join(root, 'dist', /<script src="([^"]+)" data-sn-page>/.exec(html)![1]!), 'utf8');
+  expect(JSON.parse(/\((\[[^\]]*\]),document\.currentScript\.src\)/.exec(page)![1]!)).toContain(parser);
   expect(warnings.join('\n')).not.toContain('SN520');
 }, 60_000);

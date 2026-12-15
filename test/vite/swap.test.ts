@@ -10,7 +10,7 @@ import { afterAll, expect, test, vi } from 'vitest';
 import sinter from '../../src/vite.js';
 
 const src = resolve(__dirname, '../../src');
-const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
+const alias = [{ find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
 const dirs: string[] = [];
 afterAll(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
 
@@ -37,9 +37,8 @@ test('the list of pages that swap: their paths and kept names; a page that opts 
   const server = await createServer({ root, logLevel: 'silent', resolve: { alias }, server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', plugins: [sinter({ swap: true })] });
   try {
     const js = (await server.transformRequest('/@sinter/swap.js'))!.code;
-    // the stub with the list: `export default swap([...])`
-    expect(js).toMatch(/^import \{ swap \} from "[^"]*\/swap\.ts";$/m);
-    const list = JSON.parse(/export default swap\((.*)\);/.exec(js)![1]!) as Array<{ m: string[]; k?: string[] }>;
+    // the stub with the list: `export default ([...])`
+    const list = JSON.parse(/^export default \((.*)\);$/m.exec(js)![1]!) as Array<{ m: string[]; k?: string[] }>;
     const byPath = Object.fromEntries(list.map((x) => [x.m[0], x.k ?? []]));
     // (a page moves to a folder of its name: `/about/`)
     expect(byPath).toEqual({ '/': ['player'], '/about/': ['player', 'menu'], '/post/:slug': [] });

@@ -3,7 +3,7 @@
 A component library is a package of sinter components that ships source: component `.html` files,
 their scripts, helper modules and types. The app's sinter compiles them as it compiles the app's own
 components, so a library's components get everything an app component gets: build-time constants,
-the early script, embedded data, type checks and scoped styles. Precompiled output would lose all of
+rendering in the first frame, embedded data, type checks and scoped styles. Precompiled output would lose all of
 them.
 
 ## Using one
@@ -87,9 +87,9 @@ events and fills as for the app's own:
   reloads the pages that use it.
 - **One copy of sinter.** A linked library has a `node_modules` of its own, usually with its
   own sinter (its dev dependency). The plugin adds sinter to Vite's `resolve.dedupe`, so the library's
-  `import … from '@tiaforge-ui/sinter'` gets the app's copy: a second copy's `instance()` knows none of the app's
-  mounts. Without the plugin (a bundler of its own, a test setup), dedupe it yourself: `instance()` throwing
-  `sinter: not mounted` on a root the app did mount is the sign of a second copy. A library that
+  `import … from '@tiaforge-ui/sinter'` gets the app's copy: a second copy's `instance()` knows nothing of the app's
+  page. Without the plugin (a bundler of its own, a test setup), dedupe it yourself: `instance()` throwing
+  `sinter: not mounted` on a page sinter rendered is the sign of a second copy. A library that
   pins another sinter version gets the app's copy too: its `peerDependencies` range is what `SN537` checks.
   sinter itself can be linked the same way (`npm link`, `file:` to a checkout): its own files are a package to
   the plugin wherever they really are, never checked or rewritten as the app's modules.

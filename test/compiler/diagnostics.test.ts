@@ -30,7 +30,7 @@ const SPEC = { file: '/p/openapi.json', doc: {
   components: { schemas: { Contact: { type: 'object', properties: { id: { type: 'integer' }, name: { type: 'string' }, starred: { type: 'boolean' } } } } },
 } };
 
-interface Opts { check?: boolean; openapi?: boolean; complexity?: ComplexityOptions; collections?: boolean; helpers?: string[]; early?: boolean; components?: boolean }
+interface Opts { check?: boolean; openapi?: boolean; complexity?: ComplexityOptions; collections?: boolean; helpers?: string[]; components?: boolean }
 
 function diags(html: string, o: Opts = {}) {
   return compile(html, {
@@ -40,8 +40,6 @@ function diags(html: string, o: Opts = {}) {
     ...(o.collections ? { collections: new Map() } : {}),
     // every component of the app, as `project()` lists them
     ...(o.components ? { componentNames: Object.keys(files).filter((f) => f.startsWith('/p/src/components/') && f.endsWith('.html')).map((f) => f.slice(18, -5)) } : {}),
-    // the early file, as a build compiles it (`sinter check` does not)
-    ...(o.early ? { early: { module: null }, observe: true } : {}),
     helpers: { module: '/h.js', names: ['fmt', ...(o.helpers ?? [])], namespaces: { m: { module: '/m.js', members: ['inbox_title'] } } },
   }).diagnostics;
 }
@@ -153,7 +151,6 @@ const cases: Array<[string, string, RegExp, Opts?]> = [
   ['SN509', `<button id="save" data-sn-post="/x" data-sn-catch="run('save')"></button>`, /`run\(\)` cycle: `#save` `data-sn-catch` \(page.html:1\) runs `#save`, which starts the first step again/],
   ['SN513', '<div data-sn-state="{ dark: false }"><img alt="" data-sn-attr="{src: dark ? \'./logo-dark.png\' : \'./logo.png\'}"></div>', /`src` is bound to local images \(`\.\/logo-dark\.png`, `\.\/logo\.png`\), which are not optimized/],
   ['SN517', '<sn-resource name="c" src="/api/c" select="contacts"></sn-resource><p data-sn-text="c"></p>', /`GET \/api\/c` returns a list at `contacts`: resource `c` has no `key`, so it is one object holding the list/, { openapi: true }],
-  ['SN543', '<x-fill data-sn-with="{ n: 1 }"></x-fill><p>after</p>', /`<x-fill>` is filled by its script at mount, after the first paint, where the early script renders what is around it/, { early: true }],
   ['SN542', '<sn-resource name="comments" src="/api/x" type="Comment[]"></sn-resource><div data-sn-state="{ c: null }"><button data-sn-on-click="upsert(comments, c)"></button></div>', /`upsert` on `comments` replaces the whole list with the item: resource `comments` has no `key`, and its `type` is `Comment\[\]`/],
   ['SN544', '<ul data-sn-state="{ n: 0 }"><li data-sn-on-click="n = n + 1">one</li></ul>', /`<li>` has a `data-sn-on-click` handler, but takes no focus/],
   ['SN545', '<div data-sn-state="{ saved: false }"><template data-sn-if="saved"><p role="status">Saved</p></template><button data-sn-on-click="saved = true">Save</button></div>', /live region \(`role="status"`\) is the top of a `data-sn-if` template/],
@@ -179,8 +176,8 @@ const LAZY_ONLY = ['SN324', 'SN325'];
 const APIS_ONLY = ['SN326', 'SN327', 'SN328', 'SN329', 'SN330', 'SN518'];
 /** Codes that need the page's stylesheets (the adapter reads them). Fixtures in test/behaviour/reserve.test.ts. */
 const STYLES_ONLY = ['SN529', 'SN530'];
-/** Warnings of the Vite plugin, with no page position (`formatWarning`): SN521 in test/vite/page-urls.test.ts, SN523 in test/vite/build.test.ts, SN533 in test/vite/helpers-node.test.ts; SN534 (a helper call that does not fold) in test/behaviour/fold.test.ts, which needs the helpers loaded. */
-const BUILD_ONLY = ['SN343', 'SN534', 'SN533', 'SN520', 'SN521', 'SN522', 'SN523', 'SN524', 'SN525', 'SN526', 'SN527', 'SN528'];
+/** Warnings of the Vite plugin, with no page position (`formatWarning`): SN521 in test/vite/page-urls.test.ts, SN533 in test/vite/helpers-node.test.ts; SN534 (a helper call that does not fold) in test/behaviour/fold.test.ts, which needs the helpers loaded. */
+const BUILD_ONLY = ['SN343', 'SN534', 'SN533', 'SN520', 'SN521', 'SN522', 'SN524', 'SN525', 'SN526', 'SN527', 'SN528'];
 /** Component libraries (`sinter({ libraries })`): the packages (SN337, SN537) and their prefixes (SN337) are read from disk, uses of their components (SN339) need one. Fixtures in test/libraries.test.ts. */
 const LIBRARY_ONLY = ['SN337', 'SN337', 'SN339', 'SN537'];
 /** Codes of build-time expansion, which needs `prerender`: SN536 (the expansion limit) in test/compiler/unroll-nested.test.ts and test/compiler/constant-trees.test.ts. */

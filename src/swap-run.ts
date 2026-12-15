@@ -1,69 +1,10 @@
-// The rest of the swap (swap.ts loads it when a navigation needs it; docs/proposals/swap-navigation.md §4,
-// §5): the page's HTML fetched and parsed, its page module imported, what both pages keep paired, the head
-// planned, then the commit, one synchronous step: the old app destroyed, the body replaced around the kept
-// elements, the head's own nodes exchanged, the new page mounted. Anything unexpected is a load instead.
-import type { App, Intent } from './runtime/app.js';
-import { instance } from './runtime/app.js';
-import { vtTypes } from './vt-types.js';
-import { KEPT, type Prepared, type SwapState, back, entry, track } from './swap.js';
-import { ATTR, KEY, PENDING_MAX, ident } from './transition.js';
-import { SHARED } from './runtime/flags.js';
+// What the rest of the swap (src/lean/swap-run.ts, which swap.ts loads when a navigation needs it;
+// docs/proposals/swap-navigation.md §4, §5) plans with: what both pages keep paired, the head's own nodes and
+// stylesheets, the next page's script run.
+import { KEPT, type SwapState } from './swap.js';
 
 /** how long a swap's reveal waits for the page's first responses, for a morph whose element renders from them */
 export const REVEAL_MAX = 500;
-
-/**
- * Before a swap's reveal: a morph pending for the page just mounted (transition.ts) whose element is not there yet,
- * while the page has requests out (an article's title inside its `if`, the response neither cached nor prefetched
- * in time; signed in to RealWorld, each article's request waits for its CORS preflight). Unlike a load, a swap can
- * keep the old page on screen meanwhile: until the element renders, the responses are in, or REVEAL_MAX passed.
- * Nothing (undefined) to wait for otherwise. Here, not in transition.ts, so that the pages carry none of it.
- */
-export function morphHeld(app: App | undefined): Promise<void> | undefined {
-  if (!app) return;
-  const env = app.env;
-  let v: string | undefined;
-  try {
-    const e = JSON.parse(env.session()?.getItem(KEY) ?? 'null') as { v: string; t: number } | null;
-    if (e && env.now() - e.t <= PENDING_MAX) v = e.v;
-  } catch { /* none */ }
-  const ready = () => [...app.root.querySelectorAll(`[${ATTR}]`)].some((x) => x.getAttribute(ATTR) == v) || !app.ir.resources.some((r) => app.resource(r.name).meta.loading);
-  if (!v || ready()) return;
-  return new Promise((res) => {
-    const end = () => { const i = app.afterFlush.indexOf(check); if (i >= 0) app.afterFlush.splice(i, 1); env.clearTimeout(timer); res(); };
-    const check = () => { if (ready()) end(); };
-    const timer = env.setTimeout(end, REVEAL_MAX);
-    app.afterFlush.push(check);
-  });
-}
-
-/** a page module with swaps on, as it registers itself (compiler/index.ts): its mount, and the names it keeps; a page with nothing to run has neither */
-interface PageModule { boot?(): App | Promise<App>; kept: string[] }
-/** set while the swap imports page modules: they do not mount themselves */
-const SWAPPING = Symbol.for('sinter.swapping');
-/** where each page module registers itself, by its URL (compiler/index.ts) */
-const PAGES = Symbol.for('sinter.pages');
-/** what the next page's code adopts, as from the early script (runtime/app.ts): a list's rows, a branch */
-const ROWS = Symbol.for('sinter.early.rows'), BRANCH = Symbol.for('sinter.early');
-
-interface Row { first: Node; nodes: Node[] | null; rbs: Bound[] | null }
-interface Bound { el: Node & Record<symbol, unknown>; b: { k: string }; rows?: Row[]; end?: Comment; br?: number }
-
-/**
- * The takeover (§3): the lists and branches the old app rendered inside the kept elements are marked on their
- * anchors as the early script marks what it rendered, so the next page's code adopts their nodes (a playing
- * `<audio>` in a row is not built again) instead of rendering them anew.
- */
-export function handOver(rbs: unknown[], kept: Element[]) {
-  for (const rb of rbs as Bound[]) {
-    const { el, end, rows = [] } = rb, k = rb.b.k, nodes = (r: Row) => r.nodes ?? [r.first];
-    if (end && kept.some((x) => x.contains(el))) {
-      if (k == 'for') el[ROWS] = { rows: rows.map(nodes), end };
-      else if (k == 'if' || k == 'ch') el[BRANCH] = { br: rb.br ?? 0, nodes: rows[0] ? nodes(rows[0]) : [], end };
-    }
-    for (const r of rows) if (r.rbs) handOver(r.rbs, kept);
-  }
-}
 
 /**
  * The pairs of kept elements: each name both page modules keep, once on each page (the same element). Only
@@ -121,47 +62,6 @@ export const fixed = (d: Document, base: URL) => JSON.stringify([
   [...d.querySelectorAll('head base[href]')].map((b) => new URL(b.getAttribute('href')!, base).href),
   d.documentElement.getAttribute('lang')?.toLowerCase() ?? '',
 ]);
-
-/** one swap's window for the streams (sse-handover.ts): parked connections and those taken over, by the sse feature */
-interface StreamWindow { parked: Map<string, unknown>; claimed: unknown[] }
-/**
- * the document's streams registry, shared with sse-handover.ts, which sets `close` when it first parks; `at`: the
- * swap whose HTML is being fetched or committed (its number), while the page shown still applies the events
- */
-interface Streams { w: StreamWindow | null; close?: (w: StreamWindow) => void; at?: number }
-const streams = () => ((globalThis as unknown as Record<symbol, Streams | undefined>)[Symbol.for('sinter.streams')] ??= { w: null });
-let swaps = 0;
-
-/**
- * The swap's fetch starts: the next page's data is as old as its HTML, so the streams note which events reach the
- * page shown from now on; the next page reloads what those would have changed of its own (sse-handover.ts).
- */
-export const streamsFrom = () => { streams().at = ++swaps; };
-
-/**
- * Opens a window for this swap's commit (docs/proposals/stream-handover.md §4): the old page's open streams
- * park in it as its app is destroyed, and the next page takes over those whose URL it declares. A window still
- * open from a swap before (its next page has not had its replay) gives this one its parked connections; the
- * ones that page took over park again, with what they held, as its app goes. Returns its close: what nobody
- * took over closes, the rest is replayed. Closed at the latest after 10 s, or when the page is left.
- */
-export function streamWindow(): () => void {
-  const r = streams(), prev = r.w, w: StreamWindow = { parked: new Map(prev?.parked), claimed: [] };
-  if (prev) { prev.parked.clear(); prev.claimed.length = 0; }
-  r.w = w;
-  let done = false;
-  const close = () => {
-    if (done) return;
-    done = true;
-    clearTimeout(cap);
-    removeEventListener('pagehide', close);
-    if (r.w === w) { r.w = null; r.at = undefined; }
-    r.close?.(w);
-  };
-  const cap = setTimeout(close, 10_000);
-  addEventListener('pagehide', close);
-  return close;
-}
 
 /** the built-in messages' state, which every copy of the messages module shares (messages.ts) */
 interface I18n { locale?: string; dicts?: Record<string, Record<string, string>> }
@@ -256,7 +156,10 @@ export function heads(s: SwapState, doc: Document, base: URL): { ready: Promise<
       x.addEventListener('error', end);
     }));
   }
-  const own = owned(doc.head).map(add);
+  // (the page's templates at the commit: until then the page shown finds its own by id, the new page's
+  // `sn-t-N` being earlier in the document than templates at the end of its body)
+  const tpl = (n: Node) => (n as Element).localName == 'template' && /^sn-t-/.test((n as Element).id), later = owned(doc.head).filter(tpl);
+  const own = owned(doc.head).filter((n) => !tpl(n)).map(add);
   return {
     ready: Promise.all(loads),
     held: () => [...held.values()],
@@ -287,6 +190,7 @@ export function heads(s: SwapState, doc: Document, base: URL): { ready: Promise<
         sheets.add(twin);
       }
       for (const n of old) (n as ChildNode).remove();
+      own.push(...later.map(add));
       for (const el of s.sheets) if (!kept.has(el)) { el.remove(); stand.get(el)?.remove(); }
       s.sheets = sheets;
     },
@@ -299,7 +203,7 @@ export function heads(s: SwapState, doc: Document, base: URL): { ready: Promise<
  * `navigation: auto` whose `@media` conditions hold, as a load would. Where the rule cannot be read (Firefox,
  * which runs no transitions between documents either) or a sheet is another origin's: no.
  */
-function wanted(held: CSSStyleSheet[]): boolean {
+export function wanted(held: CSSStyleSheet[]): boolean {
   const walk = (rules: CSSRuleList): boolean => {
     for (const r of rules) {
       if ((r as { navigation?: string }).navigation === 'auto' && r.constructor.name == 'CSSViewTransitionRule') return true;
@@ -317,7 +221,7 @@ function wanted(held: CSSStyleSheet[]): boolean {
 }
 
 /** moves the kept element `o` to where `n` is, keeping what a move would reset (without `moveBefore`: scroll, focus, selection) */
-function keepAt(o: Element, n: Element) {
+export function keepAt(o: Element, n: Element) {
   const p = n.parentNode as Element & { moveBefore?: (a: Node, b: Node | null) => void };
   if (p.moveBefore && p.isConnected && o.isConnected) {
     p.moveBefore(o, n);
@@ -340,207 +244,18 @@ function keepAt(o: Element, n: Element) {
   n.remove();
 }
 
-/** fetch, plan, prepare (§5): the commit, which needs no network, or false (a load instead) or null (aborted) */
-export async function prepare(s: SwapState, i: Intent, signal?: AbortSignal): Promise<Prepared> {
-  const url = new URL(i.to);
-  // aborted while the swap's code loaded: nothing to do
-  if (signal?.aborted) return null;
-  s.busy?.abort();
-  const c = (s.busy = new AbortController()), no = () => (c.signal.aborted ? null : false);
-  signal?.addEventListener('abort', () => c.abort());
-  // fetch: the request a load sends
-  streamsFrom();
-  let res: Response, html: string;
-  try {
-    res = await fetch(url, { headers: { accept: 'text/html' }, signal: c.signal, credentials: 'same-origin' });
-    html = await res.text();
-  } catch { return no(); }
-  if (c.signal.aborted) return null;
-  // a response's URL has no fragment: the link's stays
-  const final = new URL(res.url || url.href);
-  if (!final.hash) final.hash = url.hash;
-  if (!res.ok || final.origin != location.origin || !/^text\/html\b/.test(res.headers.get('content-type') ?? '')) return false;
-  // plan: declarative shadow DOM attached where the parser can (Chromium's drops comments, sinter's anchors,
-  // unless it is given a configuration: e2e/permanent/navigation-api/parse.cjs); `<noscript>` would be live
-  // (the parse runs without scripting)
-  // under a nonce policy, the page's own nonce (its `<meta name="csp-nonce">`) becomes the document's before the
-  // parse: what carries it is the server's, trusted as a load of the page would trust it; anything else (an
-  // injected `nonce="guess"`) keeps its own and stays blocked, as on a load. Chromium also reports the parsed
-  // page's inline styles against the document's policy otherwise (navigation-api/parse-csp.cjs)
-  const nonce = document.querySelector<HTMLMetaElement>('meta[name=csp-nonce]')?.content;
-  // (the page's own meta: in its head, before anything injected into the body)
-  const top = html.slice(0, html.search(/<\/head\b|<body\b/i) >>> 0);
-  const own = /<meta\b(?=[^>]*\bname=["']?csp-nonce\b)[^>]*\bcontent=(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(top), theirs = own && (own[1] ?? own[2] ?? own[3]);
-  // a nonce policy and a page that names no nonce of its own: nothing in it can be trusted, it is loaded
-  if (nonce && !theirs) return false;
-  if (nonce && theirs) html = html.replace(/(<(?:style|script|link)\b[^>]*?\snonce=)(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi, (m, a: string, d?: string, q?: string, b?: string) => ((d ?? q ?? b) == theirs ? `${a}"${nonce.replace(/"/g, '&quot;')}"` : m));
-  /** a script the swap may run: under a nonce policy, one the server gave the page's nonce */
-  const trusted = (el: Element) => !nonce || el.getAttribute('nonce') == nonce;
-  const P = Document as unknown as { parseHTMLUnsafe?: (h: string, o: object) => Document };
-  const doc = P.parseHTMLUnsafe ? P.parseHTMLUnsafe(html, { sanitizer: {} }) : new DOMParser().parseFromString(html, 'text/html');
-  if (doc.body.hasAttribute('data-sn-failed') || doc.documentElement.getAttribute('data-sn-swap') == 'off') return false;
-  fonts(doc, final);
-  for (const n of doc.querySelectorAll('noscript')) n.remove();
-  // the messages its modules call, then its page module (with the app's other modules: each runs once per
-  // document), imported without mounting
-  inline(doc);
-  const g = globalThis as unknown as Record<symbol, number>;
-  let page: PageModule | undefined;
-  g[SWAPPING] = (g[SWAPPING] ?? 0) + 1;
-  const pre: Element[] = [];
-  // another origin's module scripts (analytics, a widget, what a CDN injects): not the app's, so the swap neither
-  // waits for them nor fails with them (blocked by an extension, offline); they run after the commit as a load runs
-  // them, through elements, with their `integrity` and `crossorigin` (an `import()` would ignore both)
-  const foreign: HTMLScriptElement[] = [];
-  try {
-    const urls: string[] = [];
-    for (const x of [...doc.querySelectorAll<HTMLScriptElement>('script[type=module][src]')].filter(trusted)) {
-      const u = new URL(x.getAttribute('src')!, final);
-      if (u.origin == final.origin) urls.push(u.href);
-      else foreign.push(x);
-    }
-    // a helper module the page shares with its early file, which a swap does not run: the page module waits for the
-    // module's own copy, so it loads beside it (docs/first-paint.md#own-copies); the page module reports a failure.
-    // Fetched, not run (a module preload): the page module runs it after its dictionary file, which a message the
-    // module calls as it runs reads (docs/messages.md#the-pages-dictionary)
-    if (SHARED) for (const l of doc.querySelectorAll('link[data-sn-shared][href]')) {
-      const u = new URL(l.getAttribute('href')!, final);
-      if (u.origin == location.origin) document.head.append(pre[pre.length] = Object.assign(document.createElement('link'), { rel: 'modulepreload', href: u.href }, nonce ? { nonce } : {}));
-    }
-    await Promise.all(urls.map((u) => import(/* @vite-ignore */ u)));
-    const pages = (globalThis as unknown as Record<symbol, Record<string, PageModule> | undefined>)[PAGES] ?? {};
-    // a page with no module script ships no JavaScript (a page of constants): swapped in with nothing to mount, so
-    // it is requested once; links from it are page loads
-    page = urls.length ? urls.map((u) => pages[u]).find(Boolean) : { kept: [] };
-  } catch { return no(); }
-  // (the preloads go once the page module has loaded: what it needs of them it has; the head is left as it was)
-  finally { g[SWAPPING]--; for (const l of pre) l.remove(); }
-  if (!page || c.signal.aborted) return no();
-  const kept = pairs(document, doc, s.kept, page.kept);
-  if (!kept) return false;
-  // prepare: the head's new stylesheets loaded
-  const head = heads(s, doc, final);
-  if (!head) return false;
-  // aborted before the commit started (a newer navigation, Stop): the head as it was
-  let started = false;
-  c.signal.addEventListener('abort', () => started || head.undo());
-  await head.ready;
-  if (c.signal.aborted) return null;
-
-  return async () => {
-    let committed = false, booted: App | Promise<App> | undefined, failed = false, streams: (() => void) | undefined;
-    const commit = () => {
-      // a newer navigation came while the transition waited for this callback: it has the page
-      if (c.signal.aborted) return;
-      committed = started = true;
-      // committed: a history write from here on (the redirect's address below, `sn-page` code) is no reason to
-      // navigate again
-      s.run = undefined;
-      // anything that throws past this point leaves a page half swapped: it is loaded instead (below)
-      try { swap(); } catch { failed = true; }
-      return booted;
-    };
-    const swap = () => {
-      // the browser made the entry (`intercept()`); a redirect gives it another URL
-      if (final.href != location.href) history.replaceState(history.state, '', final.href);
-      // the old page's open streams park instead of closing, for the next page to take over
-      streams = streamWindow();
-      try {
-        const old = instance(document);
-        handOver(old.rbs, kept.map(([o]) => o));
-        old.destroy();
-        // what the old app set on the elements that stay (`<html>`, `<body>`, the kept elements): gone with it
-        // (a destroyed app no longer reads them; the next page's code sets its own)
-        for (const el of [document.documentElement, document.body, ...kept.flatMap(([o]) => [o, ...o.querySelectorAll('*')])] as Array<Element & Record<symbol, unknown>>) {
-          for (const k of Object.getOwnPropertySymbols(el)) if (k.description?.startsWith('sinter.')) delete el[k];
-        }
-      } catch { /* not mounted */ }
-      // the next page's stylesheets and the body's and <html>'s own attributes first: the steps below can make the
-      // browser style the page (Chromium does when the focused element is removed, a menu's opener), and the new
-      // content's first style is its before-change style, from which its transitions start (a drawer that slides
-      // shut on arrival, styled before the sheet that closes it applied)
-      head.done();
-      const body = document.body;
-      for (const [from, to] of [[doc.body, body], [doc.documentElement, document.documentElement]] as const) {
-        for (const a of [...to.attributes]) if (!from.hasAttribute(a.name)) to.removeAttribute(a.name);
-        for (const a of from.attributes) to.setAttribute(a.name, a.value);
-      }
-      // the new content goes in after the old, in this one task: nothing is painted in between, and a playing
-      // media element moved within a task does not pause
-      const old = [...body.childNodes], stay = new Set<Node>(kept.map(([o]) => o));
-      body.append(...[...doc.body.childNodes].map((n) => document.adoptNode(n)));
-      for (const [o, n] of kept) keepAt(o, n);
-      for (const n of old) if (!stay.has(n)) n.remove();
-      s.shown = final.pathname;
-      s.kept = page!.kept;
-      // the top, as after a load, or the entry's position; then a link's `#hash` target, if the page has it
-      scrollTo(0, i.kind == 'traverse' ? s.y.get(entry()) ?? 0 : 0);
-      const h = final.hash.slice(1);
-      let target: Element | null = null;
-      if (i.kind != 'traverse' && h) { try { target = document.getElementById(decodeURIComponent(h)); } catch { target = document.getElementById(h); } }
-      target?.scrollIntoView();
-      // (Back and Forward: the entry keeps the position it had, not the one the page, not rendered yet, could take)
-      if (i.kind != 'traverse') track(s);
-      // the title, announced as a load would
-      const live = (s.live ??= document.createElement('div'));
-      live.setAttribute('role', 'status');
-      live.style.cssText = 'position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap';
-      live.textContent = '';
-      body.append(live);
-      setTimeout(() => { live.textContent = document.title; }, 100);
-      // mount: the new page's code, in the same step (a page with nothing to run has none). Whether it is Back or
-      // Forward, for the resources that come back as they were left (cache.ts): the document's own navigation type is its first load's
-      (globalThis as any)[Symbol.for('sinter.traverse')] = i.kind == 'traverse';
-      booted = page!.boot?.();
-      // each run once per document, as the app's modules are (a URL the document already ran does not run again)
-      for (const x of foreign) {
-        const live = document.createElement('script');
-        for (const a of x.attributes) live.setAttribute(a.name, a.name == 'src' ? new URL(a.value, final).href : a.value);
-        // (the nonce is not always copied with the attribute: as for the stylesheets in `heads`)
-        if (x.nonce) live.nonce = x.nonce;
-        x.isConnected ? x.replaceWith(live) : document.head.append(live);
-      }
-      s.bare = !page!.boot;
-    };
-    type VT = { updateCallbackDone: Promise<void>; ready: Promise<void>; finished: Promise<void> };
-    const vt = wanted(head.held()) ? (document as Document & { startViewTransition?: (o: { update: () => unknown; types: string[] }) => VT }).startViewTransition : undefined;
-    if (vt) {
-      // the moments of a load's transition, for morphs (transition.ts): the page left before its snapshot,
-      // the next once it is mounted; each kept element named, so it stays still while the page changes
-      const activation = { navigationType: i.kind, entry: { url: final.href, index: i.index } }, none = () => {};
-      const moment = (n: string) => dispatchEvent(Object.assign(new Event(n), { viewTransition: t, activation }));
-      // a transition another navigation skips rejects all three: nothing to report
-      const t: VT = vt.call(document, {
-        // (a morph's element may render from the page's first response: morphHeld)
-        update: async () => { commit(); if (committed) { await morphHeld(await Promise.resolve(booted).catch(none) || undefined); moment('sn-pagereveal'); } },
-        types: vtTypes(i.kind, s.at, i.index),
-      });
-      t.ready.catch(none);
-      const named = kept.map(([o]) => o as HTMLElement);
-      for (const el of named) {
-        el.style.viewTransitionName = ident('keep ' + el.getAttribute(KEPT));
-        el.style.setProperty('view-transition-class', 'sn-keep');
-      }
-      const off = () => { for (const el of named) { el.style.viewTransitionName = ''; el.style.removeProperty('view-transition-class'); } };
-      t.finished.then(off, off);
-      moment('sn-pageswap');
-      await t.updateCallbackDone.catch(none);
-    } else commit();
-    if (!committed) { head.undo(); return; }
-    // a page that did not mount is loaded, rather than left unbound
-    let app: App | undefined;
-    try { app = await booted; } catch { failed = true; }
-    if (failed || (page.boot && !app)) { if (i.kind == 'traverse') back(); location.reload(); return; }
-    document.dispatchEvent(new CustomEvent('sn-page', { detail: { from: i.from, to: final.href, kind: i.kind } }));
-    // the next page has taken over the streams it declares (its sse feature, in a microtask of the mount), and
-    // what `sn-page` listens to is listening: the rest closes, the events held meanwhile are replayed
-    if (streams) setTimeout(streams, 0);
-    // Back and Forward: what renders above the position once the page's first data is there moves the content
-    // (scroll anchoring keeps the wrong part in view): set again then, at most a second later
-    if (i.kind == 'traverse') {
-      const key = entry(), y = s.y.get(key);
-      for (let t = 0; t < 40 && app?.ir.resources.some((r) => app!.resource(r.name).meta.loading); t++) await new Promise((r) => setTimeout(r, 25));
-      if (y != null && !c.signal.aborted && entry() === key) scrollTo(0, y);
-    }
-  };
+/**
+ * A lean page's classic script, run: it registers its mount (src/lean rt.ts `boot`). The app's modules in it run
+ * again (each page's script carries its own copy): a custom element its first run defined is not defined twice
+ */
+export function classic(src: string, nonce?: string): Promise<void> {
+  const CE = customElements, define = CE.define;
+  CE.define = function (this: CustomElementRegistry, n: string, ...a: unknown[]) { if (!CE.get(n)) (define as (...x: unknown[]) => void).call(CE, n, ...a); } as typeof define;
+  return new Promise<void>((ok, bad) => {
+    const x = Object.assign(document.createElement('script'), { src }, nonce ? { nonce } : {});
+    const end = (f: () => void) => () => { CE.define = define; x.remove(); f(); };
+    x.onload = end(ok);
+    x.onerror = end(() => bad(Error(`sinter: ${src} did not load`)));
+    document.head.append(x);
+  });
 }

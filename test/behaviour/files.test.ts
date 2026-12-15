@@ -3,7 +3,7 @@
 import { describe, expect, test } from 'vitest';
 import { compile } from '../../src/compiler/index.js';
 import { resolveApis } from '../../src/compiler/apis.js';
-import { firstPaint, mockRequests, render } from '../../src/testing/index.js';
+import { mockRequests, render } from '../../src/testing/index.js';
 
 const files = {
   'post.txt': 'Hello <world> </script> ok',
@@ -50,16 +50,6 @@ describe('a file: resource', () => {
     await r.window('pageshow');
     await r.settle();
     expect(requests.calls).toEqual([]);
-  });
-
-  test('the value is embedded data in the head, early with the first paint; not in the embed manifest; a dependency of the page', async () => {
-    const out = build(`<!doctype html><html><head></head><body><sn-resource name="post" src="file:./post.txt"></sn-resource><p data-sn-text="post"></p></body></html>`, {}, { embed: true });
-    expect(errors(out)).toEqual([]);
-    expect(out.html).toMatch(/<script type="application\/json" data-sn="\d+">"Hello \\u003cworld> \\u003c\/script> ok"<\/script>/);
-    expect(out.embed).toEqual([]);
-    expect(out.files).toContain('/p/post.txt');
-    const { root } = await firstPaint(`<!doctype html><html><head></head><body><sn-resource name="post" src="file:./post.txt"></sn-resource><p data-sn-text="post"></p></body></html>`, { files });
-    expect(root.querySelector('p')!.textContent).toBe('Hello <world> </script> ok');
   });
 
   test('a relative path resolves against the file that writes it: a component\'s, from its folder', async () => {

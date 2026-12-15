@@ -1,11 +1,12 @@
-# Between pages: next-page data, Speculation Rules, swaps, page transitions
+# Between pages: Speculation Rules, swaps, page transitions
 
 A sinter app is multi-page: every navigation to another page is a page load. Three things make that
-load feel instant, and none needs code in the pages:
+load feel instant, and none needs code in the pages. The page's script is one file every page shares
+and one of the page's own, both cached, and it renders the page as it is parsed
+([first paint](first-paint.md#the-pages-script)):
 
 | | What you get | Browsers |
 | --- | --- | --- |
-| [Next-page data](#next-page-data) | The next page's data is requested while the pointer rests on its link, and the page shows it at first paint. sinter does this. | all |
 | [Speculation Rules](#speculation-rules) | The browser fetches the next page's HTML, or prerenders the whole page. sinter generates the rules and [handles your CSP](#speculation-rules-and-a-content-security-policy). | Chromium |
 | [Swaps](#swaps) (opt-in) | A link fetches the next page and swaps it in instead of loading it, so marked elements stay: an audio player plays on, a drawer stays open, a scroll position is kept. | Chromium 135+, Firefox 147+, Safari 26.2+ (the Navigation API with `sourceElement`) |
 | [Page transitions](#page-transitions) | Pages cross-fade (a CSS rule that temper enables). `data-sn-transition` morphs a list row into its detail page. Both use the browser's view transitions. | Chromium, Safari 18.2+ |
@@ -37,7 +38,7 @@ action's URL: `data-sn-href`.
   with its `/` (`https://example.com/…`), so a value never chooses the scheme or the host (SN207). A URL that
   comes whole from data (`i.href`, a markdown link's `node.url`) stays `data-sn-attr="{ href: i.href }"`,
   whose value is checked for its scheme when it is written.
-- It is a bound `href` like that one in every way: next-page data and Speculation Rules match it, a same-page
+- It is a bound `href` like that one in every way: Speculation Rules match it, a same-page
   link, a swap and `data-sn-transition` work from it, and a template over constants is written into the HTML
   as a plain `href` (a page with nothing else to run ships no JavaScript). On `<a>` and `<area>`, or on the tag
   of a component whose root is one.
@@ -46,30 +47,6 @@ action's URL: `data-sn-href`.
 
 `navigate(url)` in a handler takes a URL, not a template: build it there with `encodeURIComponent`
 (`navigate('/article/' + encodeURIComponent($result.article.slug))`).
-
-## Next-page data
-
-Nothing to write. When a link to another page of the app is about to be followed, sinter requests
-the data that page loads first. The next page shows it at its first paint, then revalidates;
-`$meta.<name>.loadedAt` stays `null` until the server answers, as with `cache`.
-
-- **When:** the pointer rests on the link for 65 ms, or the link has focus that long. A mouse press
-  starts at once. A touch waits 65 ms, and a scroll that starts on the link requests nothing. Skipped
-  with `navigator.connection.saveData` or on 2g.
-- **What:** the resources of the target page whose `src` and `when` read only `$url`, constants and
-  your helpers. A paginated one is requested at the page its first load asks for: the page the
-  link's URL names with `model: $url.page` (`/?page=3`: page 3), else the first page (keyset and
-  `append` lists always). Resources that read state, other resources, `$now`, or that are `for`,
-  `call`, `method="POST"` or embedded, are not prefetched. Data the current page already loaded from the
-  same request is handed over without a new request (not a paginated list's page: that one is requested).
-- **Which links:** same-origin links to one of the app's pages, matched by the pages' `data-sn-path`
-  patterns (or their file paths). Give pages a `data-sn-path` so that `/article/slug` finds
-  `article.html`.
-- **Requests** go through your middleware (auth headers apply) with low priority. A failed one is
-  dropped and never triggers `onUnauthorized` or a login redirect. Any mutation discards what was
-  prefetched.
-- **Off:** `sinter({ prefetch: { data: false } })`, or `prefetch: false` for this and the Speculation Rules below; for one page, see [Opting a page out](#opting-a-page-out).
-- **Testing:** `render(html, { pages: { 'article.html': articleHtml } })`.
 
 ## Speculation Rules
 
@@ -86,7 +63,7 @@ rules stay a few hundred bytes however many pages the site has, and match the sa
 sinter({ prefetch: { html: true } })          // default: the next page's HTML
 sinter({ prefetch: { html: { prerender: 'auto' } } })   // the build decides per page (below)
 sinter({ prefetch: { html: { prerender: true } } })   // the whole page, data included, before the click
-sinter({ prefetch: { html: false } })         // none
+sinter({ prefetch: { html: false } })         // none (as `prefetch: false`)
 sinter({ prefetch: { html: { delivery: 'header' } } })   // by a response header; see the CSP section
 ```
 
@@ -132,7 +109,7 @@ request carries `Sec-Purpose: prefetch;prerender`). That is why `true` stays the
 > **With a CSP sent as a response header, add `'inline-speculation-rules'` to its `script-src`.**
 > sinter writes the rules into every page as an inline `<script type="speculationrules">`, which
 > needs no server setup, but a policy like `script-src 'self'` blocks it: the browser logs a
-> violation and prefetches nothing. Next-page data still works. Dev builds warn in the console when
+> violation and prefetches nothing. Dev builds warn in the console when
 > this happens.
 
 | Your setup | What to do |
@@ -275,7 +252,7 @@ the state you made (`data-sn-state`) and the scroll position stay. Nothing to wr
   set is left out). A pager link (a query-only `href` or `data-sn-href` that sets a `model`
   parameter) that drops other parameters the page reads is SN519; a filter or tab link that drops the
   page is how the list starts at page 1, and needs nothing.
-- Next-page data leaves same-page links alone. Speculation Rules on such a page leave out its own
+- Speculation Rules on such a page leave out its own
   path with any other query, so a link there that changes a parameter the page does not read
   (and loads) is not prefetched either.
 - A history call the browser refuses (Safari, called too often): the link loads.
@@ -289,7 +266,7 @@ this. `page(next)` stays for relative moves and buttons. A pager link should car
 Turned on for the whole app with `sinter({ swap: true })`. A link, `navigate()`, `location.assign()`, Back
 or Forward to another page of the app then fetches that page's HTML (the same request a page load sends:
 nothing changes on the server) and swaps it in: the body is replaced, the title and sinter's own head
-nodes are the new page's, its stylesheets come and the old page's go, and the new page's code mounts in
+nodes are the new page's, its stylesheets come and the old page's go, and the new page's script renders it in
 the same step. Elements both pages mark with the same `data-sn-permanent` name are moved into the new
 page as they are:
 
@@ -305,13 +282,13 @@ page as they are:
 The sound plays on, the notes keep their text and the drawer stays open. A kept element may bind: the
 next page's code takes it over, so its bindings follow the new page (a prop the page passes, an active
 link), and its rendered rows and branches are adopted, not built again. What the old page's code held for
-it starts again: its `data-sn-state` from its initial value (unless persisted), its resources, and its streams unless the next
-page declares the same URL ([sync.md](sync.md#connection-rules)).
+it starts again: its `data-sn-state` from its initial value (unless persisted), its resources, and its streams
+(a stream the next page declares too keeps its connection: [sync](sync.md#connection-rules)).
 Write such an element once, in the layout or a component every page uses: the build checks that every
 page that keeps it writes it in that one place (`SN346`), and that it holds no `<slot>` (each page would fill
 it with its own content). Constants a page passes it, and components in it, stay bindings, so the next
 page's values apply. Leave playback to the media (`SN541` for a bound `muted`):
-the next page writes each binding once when it mounts. A `data-sn-model` field inside it shows its state's
+the next page writes each binding once when it renders. A `data-sn-model` field inside it shows its state's
 value again (persist it to keep what was typed). Focus inside a kept element stays; otherwise focus goes to
 the document, as after a load. Each history entry keeps its scroll position, a
 link's `#hash` is scrolled to, and the new title is announced to screen readers.
@@ -320,7 +297,7 @@ link's `#hash` is scrolled to, and the new title is announced to screen readers.
 - The next page's inline and classic scripts do not run, and `load` and `DOMContentLoaded` do not fire
   again (analytics that count loads count only the first). The build warns for such scripts in a
   page's body (`SN540`). App modules run once per document: per-page work goes in a listener for
-  `sn-page`, which `document` gets after each page mounts, the first one included
+  `sn-page`, which `document` gets after each page renders, the first one included
   (`e.detail.kind` is `load`, `push`, `replace` or `traverse`).
 - Another origin's module scripts on the next page (an analytics beacon your CDN injects) run after the swap,
   once per document, with their `integrity` checked, as on a load. The swap does not wait for them, and one that
@@ -340,6 +317,8 @@ link's `#hash` is scrolled to, and the new title is announced to screen readers.
   An action's request still completes, because writes outlive the page as they do on a load. But its
   `then`, `catch`, write-through and sign-in redirect do not run, so a `then` that navigates can't move the
   visitor off the page they are on now. A write that fails is still reported to `onError`.
+- Once a swap is done, nothing of sinter's holds the old page: its elements are collected like those of a
+  page left by a load, however many swaps a visit makes.
 
 **What stays a page load:** a page that answers with an error or something other than HTML, a page with
 another CSP `<meta>`, `<base>` or language, a form's navigation, a link with `rel="external"`,
@@ -349,7 +328,7 @@ single link with `<a data-sn-swap="off">`. The build lists the pages that swap: 
 API's logout link, is the browser's.
 
 Pages that ship no JavaScript stay without it unless they keep an element: a link to one swaps it in
-(requested once, nothing to mount); links from it, and Back and Forward from it, are page loads.
+(requested once, nothing to run); links from it, and Back and Forward from it, are page loads.
 Speculation Rules leave out the pages that swap: the swap requests the next page itself. A link the server
 redirects shows the redirect's address. A history write while the next page is fetched (a `$url` field
 typed in, a script's `replaceState`) does not lose the link. A kept element may not be inside another, nor
@@ -369,12 +348,12 @@ whose handler called `navigate()`):
   <p data-sn-show="dirty">Save or discard your changes before you leave.</p>
 ```
 
-It does not run on hover (next-page data asks no guard) or for a reload, which stays `beforeunload`'s.
+It does not run on hover or for a reload, which stays `beforeunload`'s.
 
 ## Opting a page out
 
-`<html data-sn-prefetch="off">`: no other page prefetches this page's data or HTML, or prerenders
-it. Use it for a page that does something when it loads, such as a logout page that clears the
+`<html data-sn-prefetch="off">`: no other page's Speculation Rules prefetch or prerender this
+page. Use it for a page that does something when it loads, such as a logout page that clears the
 session. The attribute is read at build time and does not stay in the page. Links cannot be opted
 out one by one: the browser's rules can only skip a link by something in the page.
 
@@ -404,8 +383,8 @@ element it becomes on the detail page:
 - Style all morphs with `::view-transition-group(.sn-transition) { animation-duration: 300ms; }`
   (the names themselves are hashes).
 - **The element must be there at the page's first paint**, which is when the browser captures it.
-  When a morph is pending, sinter holds that paint until the page has mounted, but not until
-  responses arrive. Render the element from `$url`, `cache`, prefetched or embedded data. Back to a
+  The page's script renders the page as it is parsed, but responses arrive later. Render the element from
+  `$url`, `cache` or embedded data. Back to a
   list needs nothing: its rows come back as it was left ([Back and Forward](resources.md#back-and-forward)).
   A link to a list (not Back) morphs into it only with `cache` on its resource, or its rows arrive too
   late and it only fades.
@@ -420,8 +399,8 @@ with `@view-transition { navigation: auto }` (and its `@media` holds), so reduce
 setting apply. Morphs work across a swap, and each kept element is named for the transition (class
 `sn-keep`), so it stays still while the page changes around it. On a swap, an element the next page renders from its first
 response (a title inside `data-sn-if="article"`) still morphs: the old page stays on screen until it
-is there, for at most 500 ms. On a page load it must render from what the page has when it mounts
-(`$url`, `cache`, prefetched or embedded data).
+is there, for at most 500 ms. On a page load it must render from what the page has as it is parsed
+(`$url`, `cache` or embedded data).
 
 **Types** tell a stylesheet what kind of navigation runs: `sn-push`, `sn-replace` or `sn-traverse`, and on
 Back or Forward also `sn-back` or `sn-forward`. Every swap has them; a page load has them on pages with a

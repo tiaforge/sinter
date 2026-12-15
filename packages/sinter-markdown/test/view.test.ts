@@ -147,9 +147,9 @@ test('the script and the components write the same DOM for every document, under
   await p.close();
 }, 120_000);
 
-// A document embedded in the page (`data-sn-resource`, what sinter-axum writes): <md-view>'s early renderer
-// (md-view.early.ts) builds it before the first paint, and the page module's instance keeps those elements.
-test('an embedded document renders in the first paint through the early renderer, and the page module adopts it', async () => {
+// A document embedded in the page (`data-sn-resource`, what sinter-axum writes): <md-view>'s script builds it as the
+// page renders, before the first paint, and nothing rebuilds it after.
+test('an embedded document renders in the first paint, and stays', async () => {
   const tree = trees[1]![1];
   const head = (data: string) => `<meta http-equiv="Content-Security-Policy" content="${CSP}"><script type="application/json" data-sn-resource="doc">${data}</script>`;
   const body = '<sn-resource name="doc" src="/api/doc" type="Root"></sn-resource><md-doc id="b" data-sn-with="{ doc }"></md-doc><p>after it</p>';
@@ -157,10 +157,6 @@ test('an embedded document renders in the first paint through the early renderer
   const dir = join(e.root, 'dist');
   try {
     await build({ root: e.root, logLevel: 'silent', plugins: [sinter({ libraries: ['@tiaforge-ui/sinter-markdown'] })], build: { outDir: dir, emptyOutDir: true } });
-    // the renderer is in this page's early file only
-    const heads = (f: string) => [...readFileSync(join(dir, f), 'utf8').matchAll(/src="\/(assets\/[^"]+-head-[^"]+\.js)"/g)].map((m) => readFileSync(join(dir, m[1]!), 'utf8')).join('\n');
-    expect(heads('index.html')).toContain('md-table');
-    expect(heads('other.html')).not.toContain('md-table');
     const srv = createServer((req, res) => {
       const path = new URL(req.url ?? '/', 'http://x').pathname;
       if (path === '/api/doc') { res.setHeader('Content-Type', 'application/json'); return res.end(tree); }
@@ -177,9 +173,8 @@ test('an embedded document renders in the first paint through the early renderer
         const p = await browser.newPage();
         const errors: string[] = [];
         p.on('pageerror', (x) => errors.push(x.message));
-        // what the first paint has: the document as the parse ends (the page module mounts after it; the early script
-        // rendered the root when the parser closed it, as the paragraph after it began), and every change
-        // to the root's children from then on
+        // what the first paint has: the document as the parse ends (the page's script renders the root as the parser
+        // passes it), and every change to the root's children from then on
         await p.addInitScript(() => {
           const w = window as never as { __at: { n: number; first: Element | null } | null; __changes: number };
           w.__changes = 0;
@@ -191,7 +186,7 @@ test('an embedded document renders in the first paint through the early renderer
         });
         await p.goto(base + file);
         await p.waitForFunction(() => document.querySelectorAll('#b > *').length > 5);
-        // the page module has mounted, and its instance has connected
+        // anything that would rebuild it has run
         await p.waitForTimeout(300);
         const r = await p.evaluate(() => {
           const w = window as never as { __at: { n: number; first: Element | null }; __changes: number };
@@ -202,12 +197,12 @@ test('an embedded document renders in the first paint through the early renderer
           return { first: w.__at.n, same: w.__at.first === md.firstElementChild, changes: w.__changes, comments, n: md.children.length };
         });
         if (early) {
-          // in the first paint, without anchors (the script's elements), and the same elements after the mount
+          // in the first paint, without anchors (the script's elements), and the same elements after
           expect(r.first, 'first paint').toBe(r.n);
           expect(r.same, 'same elements').toBe(true);
           expect(r.changes, 'changes after the parse').toBe(0);
         } else {
-          // a placeholder the server left empty: the page module requests the document and builds it
+          // a placeholder the server left empty: the page requests the document and builds it
           expect(r.first, file).toBe(0);
           expect(r.changes, file).toBeGreaterThan(0);
         }

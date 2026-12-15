@@ -1,6 +1,6 @@
 # Testing
 
-`@tiaforge-ui/sinter/testing` compiles your page with the real compiler, mounts it in the test DOM, and lets you drive requests, server events and time. A test sits next to the markup and needs no browser.
+`@tiaforge-ui/sinter/testing` compiles your page with the real compiler, renders it in the test DOM, and lets you drive requests, server events and time. A test sits next to the markup and needs no browser.
 
 ```js
 import { test, expect } from 'vitest';
@@ -33,7 +33,7 @@ The module imports no test runner. Use Vitest or anything else, on jsdom or happ
 | Field | Purpose |
 | --- | --- |
 | `root` | the document body |
-| `app` | the mounted app |
+| `app` | the page's app |
 | `state(el)` | the nearest `data-sn-state` scope of `el`: `get()` and `update(fn)`, [below](#changing-state) |
 | `flush()` | run the scheduler until no binding is dirty. Deterministic, no timeouts. Await it: a component script's `this.state` write renders at `await flush()` too |
 | `settle()` | `flush()` until every request, queue and debounce has finished |
@@ -68,9 +68,8 @@ A full document keeps its `<html>` attributes (`lang`, `data-sn-state`, `data-sn
 | `storage`, `session` | `localStorage` and `sessionStorage`. Pass the same `memoryStorage()` to two renders to test what carries over between page loads |
 | `traverse` | the page is reached by Back or Forward (not from the back/forward cache): its resources show what `session` holds of them as the previous page left it (written at `window('pagehide')` or when the next `render()` starts), then revalidate ([resources.md](resources.md#back-and-forward)) |
 | `messages` | the messages as the inlang files hold them, base language first: `{ en: {...}, de: {...} }`; the namespace `m` that `inlang()` gives a build |
-| `firstPaint` | `true` or `{ early, afterEarly }`: run the early script before mounting, [below](#firstpaint) |
+| `firstPaint` | `true`: compile the page as a build does, with its head's preloads and the build's placeholders, [below](#first-paint) |
 | `frames` | server-event changes wait for `frame()` instead of flushing in a microtask |
-| `pages` | your other pages by file name, so links to them prefetch their data as in a build |
 | `apis` | the app's APIs as `sinter({ apis })` takes them, each `openapi` a parsed document: paths on the page are relative to them, requests carry their credentials and headers ([docs/apis.md](apis.md#in-tests)) |
 | `openapi` | a parsed OpenAPI document, as the deprecated `sinter({ openapi })` gives the compiler; both go at 1.0, use `apis` |
 | `images`, `css` | `images: { remote }` as `sinter()` takes it, and the page's CSS, for pages with bound images |
@@ -93,7 +92,7 @@ class TaskRing extends Component { connected() { this.root.dataset.ready = ''; }
 const { root } = await render(page, { components: { 'task-ring': ringHtml }, scripts: { 'task-ring': TaskRing } });
 ```
 
-A `render()` that throws, while compiling or while mounting, leaves no page behind: the next one starts afresh.
+A `render()` that throws, while compiling or while rendering, leaves no page behind: the next one starts afresh.
 
 Pass your real helpers and actions rather than copies:
 
@@ -191,37 +190,26 @@ await advance(30_000);            // runs a refresh="30s" resource
 
 `settle()` runs debounces on its own. A request waiting between retries runs again only when you `advance`.
 
-## firstPaint
+## First paint
 
-`firstPaint(html, options)` shows the page as the browser does before the page module runs: build-time values written into the HTML, then the early script. Nothing is mounted, so bindings that wait for data stay as the HTML has them. It returns `{ root, html }`.
+`render()` renders the page as the browser does: the page's script renders it as it is parsed, so what needs no
+response is there when `render()` returns. `firstPaint: true` compiles the page as a build does, with its head's
+preload links and the build's placeholders ([reserved space](first-paint.md#reserved-space)), so a test sees what the
+built page renders before any response:
 
 ```js
-import { firstPaint, memoryStorage } from '@tiaforge-ui/sinter/testing';
+import { render, memoryStorage } from '@tiaforge-ui/sinter/testing';
 
-test('the saved menu state and language are in the first frame', async () => {
+test('the saved menu state is in the first frame', async () => {
   const storage = memoryStorage();
-  storage.setItem('locale', 'de');
   storage.setItem('sn:nav-collapsed', 'true');
-  const { root } = await firstPaint(page, { messages, storage });
+  const { root } = await render(page, { messages, storage, firstPaint: true });
   expect(root.querySelector('input').checked).toBe(true);
   expect(root.querySelector('nav > span')).toBeNull();     // the name waits for its data
 });
 ```
 
-Options: `helpers`, `files`, `storage`, `messages`, `locale`, and `early`, a function standing for your `src/sinter.early.ts` that runs before the early bindings.
-
-To check that mounting changes nothing visible, pass `firstPaint` to `render`. `afterEarly` runs between the early script and the mount:
-
-```js
-let shown = '';
-const { root, settle } = await render(page, {
-  requests,
-  firstPaint: { afterEarly: () => { shown = document.querySelector('nav').outerHTML; } },
-});
-expect(root.querySelector('nav').outerHTML).toBe(shown);
-```
-
-See [docs/first-paint.md](first-paint.md).
+See [docs/first-paint.md](first-paint.md#testing).
 
 ## Messages
 

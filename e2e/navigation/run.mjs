@@ -1,5 +1,6 @@
-// End-to-end test of sinter across page loads, in headless Chrome: next-page data, Speculation
-// Rules and data-sn-transition morphs. Builds the pages, starts server.mjs, runs the scenarios
+// End-to-end test of sinter across page loads, in headless Chrome: Speculation Rules and
+// data-sn-transition morphs. (Next-page data, the item's request on hover, went with the interpreter:
+// docs/spec.md, "Prefetching"; lean-direct.md §8b: the page loads its data as the platform loads the page.) Builds the pages, starts server.mjs, runs the scenarios
 // and exits non-zero on any failure.
 //   CHROME=/path/to/chrome node run.mjs
 // Prerendering (`prefetch: { html: { prerender: true } }`) is not covered: Chrome does not prerender while
@@ -92,25 +93,27 @@ try {
     await ctl('reset');
     await step('the list loads', () => until('three items', async () => ({ ok: (await js(s, `document.querySelectorAll('#items li').length`)) === 3 })));
 
-    await step('resting on a link requests that page\'s data and its HTML (Speculation Rules)', async () => {
+    await step('resting on a link requests that page\'s HTML (Speculation Rules), not its data', async () => {
       await hover(s, 'a[href="/item/2"]');
-      await until('GET /api/items/2 and a speculative /item/2', async () => {
+      await until('a speculative /item/2', async () => {
         const log = await ctl('log');
-        const data = log.some((l) => l.path === '/api/items/2' && !l.purpose), doc = log.some((l) => l.path === '/item/2' && /prefetch/.test(l.purpose ?? ''));
-        return { ok: data && doc, value: log.map((l) => `${l.path} ${l.purpose ?? ''}`.trim()) };
+        return { ok: log.some((l) => l.path === '/item/2' && /prefetch/.test(l.purpose ?? '')), value: log.map((l) => `${l.path} ${l.purpose ?? ''}`.trim()) };
       }, 5000);
+      const data = (await ctl('log')).filter((l) => l.path === '/api/items/2');
+      if (data.length) throw new Error(`the item's data was requested before the click: ${JSON.stringify(data)}`);
     });
 
-    await step('following it: the item shows the prefetched data at its first paint, then the server\'s', async () => {
+    await step('following it: the item page comes from the prefetched HTML, then shows the server\'s data', async () => {
       await ctl('delay?ms=1500');
       await click(s, 'a[href="/item/2"]');
       await at(s, '/item/2');
       const p = await until('a probe', async () => { const v = await probe(s, '/item/2'); return { ok: !!v, value: v }; });
-      if (p.title !== 'Item 2 (answer 1)') throw new Error(`first paint showed ${JSON.stringify(p.title)}, not the prefetched title`);
+      if (p.delivery !== 'navigational-prefetch') throw new Error(`delivered as ${JSON.stringify(p.delivery)}, not from the prefetch`);
       // the HTML came from the link hint's prefetch: the navigation did not request it again
       const docs = (await ctl('log')).filter((l) => l.path === '/item/2');
       if (docs.length !== 1 || !/prefetch/.test(docs[0].purpose ?? '')) throw new Error(`the navigation did not use the prefetched HTML: ${JSON.stringify(docs)}`);
-      await until('the revalidated title', async () => { const v = await js(s, `document.getElementById('title').textContent`); return { ok: v === 'Item 2 (answer 2)', value: v }; }, 5000);
+      // the page's one request for its data, made by the page itself
+      await until('the server\'s title', async () => { const v = await js(s, `document.getElementById('title').textContent`); return { ok: v === 'Item 2 (answer 1)', value: v }; }, 5000);
     });
 
     await step('the item\'s title morphed from the list row', async () => {
