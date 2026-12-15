@@ -233,6 +233,7 @@ imports `@tiaforge-ui/sinter/next/fail` on pages with resources (1.8, as api; 1.
 | `split.ts`, `fail.ts`, `url-write.ts`, `res-page.ts`, `res-cache-write.ts` | 1.12 | done (see The split) |
 | `api.ts`, `stored.ts` | 1.14 | done (see The app-facing API) |
 | `helpers.ts` | 1.8 | done: what generated code calls besides rt functions (see Helpers) |
+| `locale.ts` | M | done: `$locale`, ordered resources in the locale (see Messages and `$locale`) |
 | `events.ts`, `handlers.ts`, `exec.ts`, `fns.ts`, `act.ts`, `model.ts`, `form.ts`, `fields.ts`, `items.ts`, `typing.ts` | 1.10 | done (see Events and actions) |
 
 ## Events and actions (task 1.10)
@@ -453,8 +454,29 @@ helpers `date`, `relative`, `number`, `bytes` (main's names and results, test/ne
 `$k`, the URL fillers `$href`, `$hq`, `$hv` (src/shared), and for a page in one language `$lang(l)` / `$dates(l, t)`:
 the generator writes `$lang("<lang>")` first in the mount of a page whose code calls a formatter, and, when it calls
 `date`, `const date = $dates("<lang>", tables)` at the top of the module (main's `dateTablesCode`) in place of importing
-`date`. The locale is `L.get` (api.ts's `configure({ locale })` sets it), else `$lang`'s, else the browser's; marking `$locale` when it changes is
-api.ts's. `relative()` without its second argument reads env.ts's `now`. Nothing runs as the module loads.
+`date`. The locale is `L.get` (api.ts's `configure({ locale })` sets it), else `$lang`'s, else the browser's.
+`relative()` without its second argument reads env.ts's `now`. Nothing runs as the module loads.
+
+## Messages and `$locale` (task M, phase 2 pulled forward: gen/index.ts `contentDecl`, locale.ts)
+
+- Content namespaces (`sinter:content/<ns>` in the helpers manifest; main's `m.key()` messages, `inlang()`): no runtime.
+  As main's compiler/index.ts `contentLines`, each entry a module's code calls is a const of that module (the first
+  module and the rest module each declare their own), in the page's language (`GenOpts.contentNs`: the build's
+  `CompileOptions.contentNs`, the parts' own at the page's point first; `GenOpts.locale`): `const m$key = () => "Text"`
+  or `(p = {}) => …` for a plain message (the namespace's `inlineFn`; `{param}` text for `format: null`), else
+  `(p) => format(entry, p, "<lang>")` with `format` imported from the namespace's formatter module
+  (`@tiaforge-ui/sinter/messages/format`), only by a module that has such an entry. Entries the code does not call are
+  not written. Without `contentNs` a call is `later` (phase 2) as before.
+- `$locale` (locale.ts, imported only by a page whose code reads or writes `$.$locale`): `locale(pg)` after `$lang`
+  defines `$.$locale` (main's page accessor): it reads `L.get` (the app's source, else `$lang`); a write sets
+  `cfg.locale` (none: nothing, main's `$lang` source ignores it too) and the handler's `w` marks `$locale`, so bindings
+  that depend on it (formatters, namespace helpers: the compiler's `$locale` dependency) run again. `$lang` is also
+  written for a page that reads `$locale` without calling a formatter.
+- Ordered resources on a page whose code writes `$locale`: the extension `ordered` (locale.ts), first in `x`, sorts
+  what the resource stores (a load, embedded data, an item write) with a collator for `L.get()` (one per locale), and a
+  `$locale` write stores each again (sorted, `$r.<name>` marked), as main's store sorts by locale. Other pages keep
+  res.ts's default collator (main sorts with the app's locale there: the same unless the app's locale orders
+  differently from the browser's).
 
 ## Resources in the generated page (task 1.8, gen/emit-res.ts)
 
@@ -485,6 +507,7 @@ api.ts's. `relative()` without its second argument reads env.ts's `now`. Nothing
 - `then` (task 1.10): the extension `after(f, w?)` (exec.ts; not named `then`: a module exporting `then` is a thenable), or
   `afterOwn(f, w?)` when the code has no `$.$f` (lever 3), last in `x`.
 - Embedded data (task C): `embed(id)` (res-embed.ts) last in `x`, `embed(id, si)` for `ResourceDef.so`.
+- A page whose code writes `$locale` (task M): `ordered` (locale.ts) first in `x` of each resource with an `order`.
 - **Not yet emitted** (`Cx.later`): keyset pagination (no rt module); `each`, `file:` resources, `refresh`, POST
   resources (phase 2). Resources a stream feeds load as any other; the stream is phase 3's.
 

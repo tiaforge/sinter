@@ -588,6 +588,10 @@ Pulled forward into phase 1 (task C, for the Caley gate item): embed (rt/res-emb
 `embed: true`'s placeholders, and folded values `$.$d`), dedupe (rt/req-dedupe.ts) and nested items (rt/nested.ts:
 store functions and write-through along a nested source). Nested lists themselves already rendered (generic rows,
 painted, wired lazily); the RealWorld cookie-mode e2e is still to run.
+Pulled forward too (task M, Caley's contacts and settings call `m.…()` messages): messages (the content namespaces'
+entries compiled into the page module that calls them, as main's `contentLines`: no runtime) and `$locale` (rt/locale.ts:
+read, write, ordered resources sorted in the locale on a page that writes it). Of the locales' tests only those that
+need main's early script stay skipped.
 
 ### Phase 3: navigation and streams
 
