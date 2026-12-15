@@ -542,7 +542,10 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   'test/behaviour/text-null.test.ts': {
     'null and undefined are empty text: early, at takeover and over constants': FIRST_PAINT,
   },
-  'test/behaviour/toggle-concurrency.test.ts': { '*': TWIN },
+  'test/behaviour/toggle-concurrency.test.ts': {
+    'a quick second click on the swapped-in twin waits for the first request: the server ends as the page shows': TWIN,
+    'block: the twin ignores clicks while the first request runs; latest: it keeps the newest': TWIN,
+  },
   'test/behaviour/token.test.ts': {
     'the first paint > signed out is known before the page module: the early script renders the signed-out branch, and the page module keeps it': FIRST_PAINT,
     'the first paint > with a token stored: loading, not signed out': FIRST_PAINT,
