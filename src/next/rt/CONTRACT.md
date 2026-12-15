@@ -504,6 +504,11 @@ other rt module must stay free of top-level effects, or a page that imports it o
   `<script>`; `'file'` one `<script src>` there and `<link rel="preload" as="script">` in `<head>`
   (`SINTER_NEXT_RENDER` overrides). The split (1.12, below): the rest module is a later script.
   So the mount runs while `document.readyState` is `loading`, with the body parsed: `page()`'s roots are all there.
+  `sinter({ firstPaint: false })` (the app says its static HTML is a good first frame) makes the script async:
+  inline `<script type="module" async>`, a file `<script async src>` (still preloaded). It does not wait for the
+  stylesheets: on a cold load it mounts while they load (the page's requests leave earlier, the parser reaches
+  `DOMContentLoaded` as main's does), and it may run after a first paint of the static HTML (a cached stylesheet).
+  The body is parsed either way; the mount reads no layout.
 - **Dev**: the page's entry is the first-render module itself (a module script in `<head>`, deferred: it runs after
   the parse, before `DOMContentLoaded`); a change reloads the page.
 - What the generator leaves for a later task is a warning per page (`todo: 'skip'`), not an error, in phase 1.
