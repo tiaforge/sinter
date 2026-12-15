@@ -1,0 +1,19 @@
+{
+  "name": "sinter-weather",
+  "private": true,
+  "type": "module",
+  "description": "The weather app of lissy93/framework-benchmarks, built with sinter",
+  "scripts": {
+    "dev": "vite --port 3000",
+    "build": "SINTER_STRICT=1 vite build",
+    "preview": "vite preview --port 3000",
+    "check": "sinter check --strict"
+  },
+  "dependencies": {
+    "@tiaforge-ui/sinter": "file:../.."
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vite": "8.3.5"
+  }
+}
