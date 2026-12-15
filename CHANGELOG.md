@@ -131,6 +131,12 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   Caley, twelve swaps between four pages grew to 34,382 DOM nodes and 16.8 MB (sinter's previous back end: 6,785 and
   9.8 MB); with the fix they reach 3,257 DOM nodes (flat from the second round on) and 11.6 MB
   ([swaps](docs/navigation.md#swaps)).
+- With [swaps](docs/navigation.md#swaps) on, a page's script is evaluated once per document, as the docs have said of
+  app modules. Every swap evaluated the next page's script again: its modules' top-level state started afresh at each
+  visit, and what a module only some pages import adds at its top level (a listener on `window`, `document` or
+  `navigation`) was added, and acted, once more with every visit. Such a module is part of each of those pages'
+  scripts, so it now runs once for each of them that a visitor opens. An app that relied on a module running again at
+  each visit moves that work into a listener for `sn-page`.
 - The first frame (`head: 'async'`) now draws exactly what the page's first render draws: a list ordered by strings
   is sorted by the runtime's locale rule (the app's `configure({ locale })`, else the page's language, else the
   browser's; with an app's own locale source it is left to the page's script) instead of the page's language, and a
