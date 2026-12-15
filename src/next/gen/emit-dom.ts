@@ -9,8 +9,9 @@
 // function, safe to repeat (CONTRACT.md, Rules). What a later task emits (handlers and models, 1.10; resources, 1.8;
 // component scripts, lazy imports, persisted state...) goes through `Cx.later`: a clear error, or a note in
 // `GeneratedPage.todo` with `todo: 'skip'`.
-import type { Binding, IR, NodeDef, TemplateDef } from '../../ir.js';
+import type { Binding, IR, NodeDef } from '../../ir.js';
 import type { Imports } from './imports.js';
+import { rowCode, rowDeps } from './emit-rows.js';
 
 /** What the emitters share for one module. */
 export interface Cx {
@@ -25,7 +26,18 @@ export interface Cx {
   later(what: string, task: string): void;
   /** the make functions' parameter, the first node of a template's content (one name for every template) */
   first?: string;
+  /** row code by template id, made once (emit-rows.ts): null for a template that is not simple */
+  rows?: Map<number, string | null>;
 }
+
+/** Template `t`'s row code (`ListDef.r`), or null: made at the first call (its function uses are counted once). */
+const rowsOf = (cx: Cx, t: number): string | null => {
+  const m = (cx.rows ??= new Map());
+  if (!m.has(t)) m.set(t, rowCode(cx, cx.ir.templates[t]!));
+  return m.get(t)!;
+};
+/** Whether template `t` is a list's (row code is for a `for`'s template only). */
+const isRow = (cx: Cx, t: number) => [...cx.ir.roots, ...cx.ir.templates.flatMap((x) => x.nodes)].some((nd) => nd.b.some((b) => b.k == 'for' && b.x == t));
 
 /** Template ids an anchor binding renders: a `for`'s or `if`'s (with its else), a choice's cases. */
 const rendered = (b: Binding): number[] => (b.k == 'ch' ? b.c! : b.k == 'for' || b.k == 'if' ? (b.z != null ? [b.x!, b.z] : [b.x!]) : []);
@@ -89,7 +101,7 @@ function binding(cx: Cx, nd: NodeDef, b: Binding): string | null {
     case 'if': return `${cx.im.rt('if', 'when')}(${E}, ${b.x}, ${value()}, ${deps(b)}${b.z != null ? `, ${b.z}` : ''});`;
     // (the fifth argument, each case's props name, is not in CONTRACT.md yet: see the task 1.7 report)
     case 'ch': return `${cx.im.rt('if', 'choice')}(${E}, ${lit(b.c)}, ${value()}, ${deps(b)}, ${lit(b.c!.map((t) => cx.ir.templates[t]!.item))});`;
-    case 'for': return `${cx.im.rt('list', 'list')}(${E}, ${b.x}, ${value()}, ${deps(b)}, ${listDef(cx, cx.ir.templates[b.x!]!)});`;
+    case 'for': return `${cx.im.rt('list', 'list')}(${E}, ${b.x}, ${value()}, ${deps(b)}, ${listDef(cx, b.x!)});`;
     case 'on': cx.later('event handlers and actions (`data-sn-on-*`, `data-sn-<method>`)', '1.10'); return null;
     case 'model': cx.later('models (`data-sn-model`)', '1.10'); return null;
     case 'cmp': cx.later('component scripts', 'phase 2'); return null;
@@ -98,25 +110,34 @@ function binding(cx: Cx, nd: NodeDef, b: Binding): string | null {
   }
 }
 
-/** A list's `ListDef` (src/next/rt/list.ts) from its template: names, key, flags. Row code (`r`) is task 1.21's. */
-function listDef(cx: Cx, t: TemplateDef): string {
-  const p: string[] = [`i: ${lit(t.item)}`];
+/**
+ * A list's `ListDef` (src/next/rt/list.ts) from its template `id`: names, key, flags, and row code (`r`) for a simple
+ * template, else its rows' dependency nodes (`d`).
+ */
+function listDef(cx: Cx, id: number): string {
+  const t = cx.ir.templates[id]!, p: string[] = [`i: ${lit(t.item)}`];
   if (t.index) p.push(`x: ${lit(t.index)}`);
   if (t.ii) p.push(`ii: ${lit(t.ii)}`);
   if (t.key != null) p.push(`k: ${cx.fn(t.key)}`);
   else if (t.keyFields) p.push(`k: ${lit(t.keyFields)}`);
   if (t.dv) p.push('dv: 1');
   if (t.ri) p.push('ri: 1');
+  const r = rowsOf(cx, id);
+  p.push(r ? `r: ${r}` : `d: ${lit(rowDeps(cx, id))}`);
   return `{ ${p.join(', ')} }`;
 }
 
-/** Template `t`'s registration: `tpl(t, make)`, its make function binding its nodes from the first node of its content. */
+/**
+ * Template `t`'s registration: `tpl(t, make)`, its make function binding its nodes from the first node of its
+ * content; `tpl(t, make, 1)` for foreign content (`TemplateDef.w`). A list's template with row code has an empty make
+ * function (its list writes its rows).
+ */
 export function emitTemplate(cx: Cx, t: number, ind: string): string[] {
-  const n = (cx.first ??= cx.name('n')), at = () => cx.im.rt('dom', 'at');
-  const body = emitNodes(cx, cx.ir.templates[t]!.nodes, (nd) => `${at()}(${n}, ${lit(nd.path)})`, ind + '  ');
-  const tpl = cx.im.rt('dom', 'tpl');
+  const n = (cx.first ??= cx.name('n')), at = () => cx.im.rt('dom', 'at'), def = cx.ir.templates[t]!;
+  const body = isRow(cx, t) && rowsOf(cx, t) ? [] : emitNodes(cx, def.nodes, (nd) => `${at()}(${n}, ${lit(nd.path)})`, ind + '  ');
+  const tpl = cx.im.rt('dom', 'tpl'), w = def.w ? ', 1' : '';
   // (a template with nothing bound still registers: its anchor renders it once it has a make function, CONTRACT.md)
-  return body.length ? [`${ind}${tpl}(${t}, (${n}) => {`, ...body, `${ind}});`] : [`${ind}${tpl}(${t}, () => {});`];
+  return body.length ? [`${ind}${tpl}(${t}, (${n}) => {`, ...body, `${ind}}${w});`] : [`${ind}${tpl}(${t}, () => {}${w});`];
 }
 
 /** The page's roots, each found by `root(id)`. */

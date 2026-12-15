@@ -1,5 +1,5 @@
 import { page } from "@tiaforge-ui/sinter/next/core";
-import { txt, at, tpl, attr, root } from "@tiaforge-ui/sinter/next/dom";
+import { txt, at, tpl, setAttr, root } from "@tiaforge-ui/sinter/next/dom";
 import { when } from "@tiaforge-ui/sinter/next/if";
 import { list } from "@tiaforge-ui/sinter/next/list";
 import { state } from "@tiaforge-ui/sinter/next/scope";
@@ -14,14 +14,12 @@ page(PS, T, () => {
   tpl(1, (n) => {
     txt(at(n, [0]), ($) => ($.$s0.v + '!'), [11]);
   });
-  tpl(2, (n) => {
-    attr(at(n, [0]), "cx", f3, [10]);
-  });
+  tpl(2, () => {}, 1);
   state(root(0), 0, ($) => ({ ps: [{ x: 1, l: 'a' }], v: 'v' }), () => {
     txt(root(2), ($) => ($.$s0.v), [11]);
-    list(root(3), 0, f4, [6], { i: "p", ii: "$i0", k: f3 });
+    list(root(3), 0, f4, [6], { i: "p", ii: "$i0", k: f3, d: [8] });
     when(root(4), 1, ($) => ($.$s0.v == 'v'), [11]);
-    list(root(5), 2, f4, [6], { i: "p", ii: "$i2", k: f3 });
+    list(root(5), 2, f4, [6], { i: "p", ii: "$i2", k: f3, r: [(n) => [n], [[setAttr, f3, "cx"]], {"10":1}] });
   });
 });
 

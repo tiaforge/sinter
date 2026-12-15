@@ -12,18 +12,20 @@ import * as helpers from '../../../src/next/rt/helpers.js';
 import * as api from '../../../src/next/rt/api.js';
 import * as url from '../../../src/next/rt/url.js';
 import * as resPager from '../../../src/next/rt/res-pager.js';
+import * as ifs from '../../../src/next/rt/if.js';
 import * as list from '../../../src/next/rt/list.js';
 import * as reqToken from '../../../src/next/rt/req-token.js';
 import * as resCache from '../../../src/next/rt/res-cache.js';
 import { R } from '../../../src/next/rt/req.js';
 import { setEnv } from '../../../src/next/rt/env.js';
+import { fakeEnv } from '../rt-page.js';
 import { generatePage } from '../../../src/next/gen/index.js';
 import { compileFixture, fixtureOpts } from './fixtures.js';
 
 const RT = '@tiaforge-ui/sinter/next/';
 const modules: Record<string, object> = {
   [`${RT}core`]: core, [`${RT}dom`]: dom, [`${RT}scope`]: scope, [`${RT}res`]: res, [`${RT}res-call`]: resCall,
-  [`${RT}helpers`]: helpers, [`${RT}api`]: api, [`${RT}url`]: url, [`${RT}res-pager`]: resPager, [`${RT}list`]: list, [`${RT}req-token`]: reqToken, [`${RT}res-cache`]: resCache,
+  [`${RT}helpers`]: helpers, [`${RT}api`]: api, [`${RT}url`]: url, [`${RT}res-pager`]: resPager, [`${RT}if`]: ifs, [`${RT}list`]: list, [`${RT}req-token`]: reqToken, [`${RT}res-cache`]: resCache,
 };
 
 let pg: core.Page | null = null;
@@ -32,6 +34,9 @@ afterEach(() => { if (pg) core.destroy(pg); pg = null; document.body.innerHTML =
 /** The fixture's page in a fresh container, its module run with `opts`: the page, the container, and the generated page. */
 function mount(name: string, opts: core.PageOpts = {}) {
   const g = generatePage(compileFixture(name), { format: 'function', todo: 'skip', ...fixtureOpts(name) });
+  return mountCode(g, opts);
+}
+function mountCode(g: ReturnType<typeof generatePage>, opts: core.PageOpts) {
   const box = document.createElement('div');
   box.innerHTML = /<body>([\s\S]*)<\/body>/.exec(g.html)![1]!;
   document.body.append(box);
@@ -140,5 +145,42 @@ describe('generated pages on the runtime', () => {
     await tick();
     expect(box.querySelector('li')!.textContent).toBe('T March 4, 2026');
     expect(box.querySelector('p')!.textContent).toBe('page 2 of 4');
+  });
+
+  // task 1.21: a list of row code and a generic one, rows painted before the paint, a data change and a handler's
+  // write (as an event's) between the passes; the same with every list on the generic path
+  for (const rowCode of [true, false]) test(`lists between the passes: data, then a write, before the paint${rowCode ? '' : ' (no row code)'}`, () => {
+    const env = fakeEnv();
+    const parts = compileFixture('rows'), g = generatePage(parts, { format: 'function', todo: 'skip', rowCode });
+    expect(/r: \[/.test(g.code!)).toBe(rowCode);
+    const { box } = mountCode(g, { err: (e: unknown) => { throw e; } });
+    // the written nodes of each button's handler (task 1.10 generates the handlers)
+    const w = (id: 'cs' | 'sel') => parts.ir.roots.flatMap((n) => n.b).filter((b) => b.k == 'on')[id == 'cs' ? 0 : 1]!.w as number[];
+    const rows = (sel: string) => [...box.querySelectorAll(`${sel} > li`)].map((li) => `${li.className}|${li.textContent}|${li.querySelector('a')?.getAttribute('href') ?? ''}`);
+    expect(rows('#rc')).toEqual(['|Ada ada@x.org|mailto:ada@x.org']);
+    expect(pg!.w).toBe(0);
+    // the data arrives after the mount: the wire pass runs at once, the rows are painted
+    const st = scope.stateOf(box.querySelector('main')!) as { cs: Array<{ id: number; name: string; mail: string }>; sel: number };
+    st.cs = [{ id: 1, name: 'Ada', mail: 'ada@x.org' }, { id: 2, name: 'Grace', mail: '' }, { id: 3, name: 'Lin', mail: 'lin@x.org' }];
+    for (const n of w('cs')) core.mark(pg!, n);
+    env.micro();
+    expect(pg!.w).toBe(1);
+    expect(rows('#rc')).toEqual(['|Ada ada@x.org|mailto:ada@x.org', '|Grace |mailto:', '|Lin lin@x.org|mailto:lin@x.org']);
+    expect((box.querySelectorAll('#rc a')[1] as HTMLElement).hidden).toBe(true);
+    expect(rows('#gen')).toEqual(['|Ada|', '|Grace|', '|Lin|']);
+    // a handler's write before the paint (sel = 2)
+    st.sel = 2;
+    for (const n of w('sel')) core.mark(pg!, n);
+    env.micro();
+    expect(rows('#rc')).toEqual(['|Ada ada@x.org|mailto:ada@x.org', 'on|Grace |mailto:', '|Lin lin@x.org|mailto:lin@x.org']);
+    expect(rows('#gen')).toEqual(['|Ada|', 'on|Graceselected|', '|Lin|']);
+    // after the paint: wired; still live
+    env.all();
+    st.sel = 3;
+    st.cs = [st.cs[0]!, st.cs[1]!, { ...st.cs[2]!, name: 'Lin T' }];
+    for (const n of [...w('sel'), ...w('cs')]) core.mark(pg!, n);
+    env.micro();
+    expect(rows('#rc')).toEqual(['|Ada ada@x.org|mailto:ada@x.org', '|Grace |mailto:', 'on|Lin T lin@x.org|mailto:lin@x.org']);
+    expect(rows('#gen')).toEqual(['|Ada|', '|Grace|', 'on|Lin Tselected|']);
   });
 });

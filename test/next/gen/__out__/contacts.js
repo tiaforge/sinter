@@ -1,5 +1,5 @@
 import { page } from "@tiaforge-ui/sinter/next/core";
-import { txt, at, show, attr, tpl, root } from "@tiaforge-ui/sinter/next/dom";
+import { setText, setShow, setAttr, tpl, root, show } from "@tiaforge-ui/sinter/next/dom";
 import { list } from "@tiaforge-ui/sinter/next/list";
 import { state } from "@tiaforge-ui/sinter/next/scope";
 import "@tiaforge-ui/sinter/next/api";
@@ -11,21 +11,12 @@ const f32 = ($) => "/api/contacts";
 page(PS, T, (pg) => {
   resource(pg, "contacts", f32, { k: ["account_id","uid","addressbook_href"], s: "contacts", o: "fn_name" });
   resource(pg, "addressbooks", f32, { k: ["account_id","href"], s: "addressbooks" });
-  tpl(0, (n) => {
-    txt(at(n, [1,1]), ($) => ($.c.fn_name), []);
-    const e = at(n, [1,3]);
-    txt(e, f10, []);
-    show(e, f10, []);
-    const e3 = at(n, [1,5]);
-    txt(e3, ($) => ($.c.emails[0]?.value), []);
-    show(e3, ($) => ($.c.emails.length), []);
-    attr(e3, "href", ($) => ('mailto:' + $.c.emails[0]?.value), []);
-  });
+  tpl(0, () => {});
   tpl(1, () => {});
   state(root(0), 0, ($) => ({ q: '', draft: null }), () => {
     show(root(3), ($) => ($.$meta.contacts.loading && !$.$r.contacts.length), [4,12]);
-    list(root(4), 0, ($) => ($.$r.contacts.filter(c => !$.$s0.q || (c.fn_name + ' ' + c.org).toLowerCase().includes($.$s0.q.toLowerCase()))), [8,10,11,23], { i: "c", ii: "$i0", k: ($) => ($.c.uid), dv: 1 });
-    list(root(8), 1, ($) => ($.$s0.draft.emails), [18], { i: "e", x: "i", ii: "$i1", ri: 1 });
+    list(root(4), 0, ($) => ($.$r.contacts.filter(c => !$.$s0.q || (c.fn_name + ' ' + c.org).toLowerCase().includes($.$s0.q.toLowerCase()))), [8,10,11,23], { i: "c", ii: "$i0", k: ($) => ($.c.uid), dv: 1, r: [(n) => { const a = n.nextSibling, b = a.firstChild.nextSibling, c = b.nextSibling.nextSibling, d = c.nextSibling.nextSibling; return [b, c, c, d, d, d]; }, [[setText, ($) => ($.c.fn_name)], [setText, f10], [setShow, f10], [setText, ($) => ($.c.emails[0]?.value)], [setShow, ($) => ($.c.emails.length)], [setAttr, ($) => ('mailto:' + $.c.emails[0]?.value), "href"]], {}] });
+    list(root(8), 1, ($) => ($.$s0.draft.emails), [18], { i: "e", x: "i", ii: "$i1", ri: 1, d: [20] });
   });
 });
 

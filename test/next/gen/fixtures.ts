@@ -77,6 +77,14 @@ export const FIXTURES: Record<string, Fixture> = {
   <section data-sn-state="{ b: 1 }" data-sn-let="{ sum: dbl + b }"><button data-sn-on-click="b++">b</button><em data-sn-text="sum"></em></section>
 </main>`),
   },
+  // a list of row code (task 1.21: a simple template, class / text / attr / show values) and one on the generic path
+  // (a branch in its rows); `cs` and `sel` written by their own buttons
+  rows: {
+    html: page(`<main data-sn-state="{ cs: [{ id: 1, name: 'Ada', mail: 'ada@x.org' }], sel: 0 }"><button id="cs" data-sn-on-click="cs = []">c</button><button id="sel" data-sn-on-click="sel = 2">s</button>
+  <ul id="rc"><template data-sn-for="c in cs" data-sn-key="c.id"><li data-sn-class="{ on: c.id == sel }"><b data-sn-text="c.name"></b> <a data-sn-attr="{ href: 'mailto:' + c.mail }" data-sn-text="c.mail" data-sn-show="c.mail"></a></li></template></ul>
+  <ol id="gen"><template data-sn-for="c in cs" data-sn-key="c.id"><li data-sn-class="{ on: c.id == sel }"><b data-sn-text="c.name"></b><template data-sn-if="c.id == sel"><i>selected</i></template></li></template></ol>
+</main>`),
+  },
   // a choice: `<sn-component use>` over components
   choice: {
     html: page(`<div data-sn-state="{ bs: [{ id: 1, type: 'a' }] }">${W('bs = []')}<template data-sn-for="b in bs" data-sn-key="b.id"><sn-component use="\`\${b.type}-block\`" data-sn-with="{ block: b }"></sn-component></template></div>`),

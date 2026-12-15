@@ -1,6 +1,5 @@
-// Keyed lists (docs/proposals/next-backend.md §1.4, §2.3). See CONTRACT.md. Reconciliation (task 1.3) and the
-// generic row path; row code (`ListDef.r`) is task 1.21's and not read yet: such a list renders by the template's
-// make function like any other.
+// Keyed lists (docs/proposals/next-backend.md §1.4, §2.3). See CONTRACT.md. Reconciliation and the generic row
+// path (task 1.3); row code (`ListDef.r`) and rows wired only when a mark reaches them (task 1.21).
 //
 // A list's state is kept on its start comment (`snl`): the end comment and `r`, the rows of the last run that
 // ended, in document order. A row owns the nodes from its first to its last (both stable: a template's first and last
@@ -12,27 +11,31 @@
 // Rows are PAINTED first (§2.3: the template's make function with `bind()` in its paint mode, no effect, no owner
 // kept) in the paint pass and while the page's first paint after them is ahead (`p.l` not 0): so data that arrives
 // between the passes, which runs the wire pass at once, costs what the paint pass costs. They are wired after the
-// paint (a frame, then a task), or at once when a flush or an event comes first (core.ts `wire`, `flush`). Once that
-// paint is over (`p.l` is 0), rows are made wired.
+// paint (a frame, then a task); a mark that reaches a painted row before that wires that row alone: the list's
+// watcher gathers the marks of the rows' dependencies (core.ts `Fx.g`, `ListDef.d`). Once that paint is over (`p.l`
+// is 0), rows are made wired.
+//
+// A row of row code (`ListDef.r`, a simple template) has no effect at all, painted or wired: its values are written
+// by dom.ts's value writers, and the list's one watcher gathers which values of which rows a mark reaches (the
+// template's masks, the reach checks in each row's scope) and writes those.
 import { C, bind, drop, under, type Fn, type Owner, type Page } from './core.js';
+import type { Entry } from '../../shared/reach.js';
 import { again, clone, endOf, put } from './dom.js';
 import { frame, micro, timeout } from './env.js';
 /**
- * Row code of a simple template (value bindings and handlers only, one element, ≤ 32 values; §1.4): one watcher per
- * list, no effect per row.
- * - `make(rec, el)`: finds the row element's bound nodes and keeps them in `rec` (from a fresh clone, or from a row
- *   the paint pass drew);
- * - `update(rec, $, mask)`: writes the values whose bits are in `mask` (all bits: every value), in row scope `$`;
- * - `masks`: dependency node id → the bits of the values that read it;
- * - `h`: the handler ids of the template (the delegated listener finds them from the row);
- * - `paint(el, $)`: the paint pass's version (§2.3): writes every value into a fresh clone, keeps nothing.
+ * Row code of a simple template (task 1.21; §1.4: elements with value bindings and handlers only, no anchor, state or
+ * `$el`, ≤ 32 values): one watcher per list, no effect per row, the same code painted and wired.
+ * - `find(first)`: the node of each value, from the first node of a row's content (fixed child steps, as `at`);
+ * - `values`: each value's writer (dom.ts `setText`, `setAttr`, ...), its function of the row scope, and the writer's
+ *   name argument; a throwing value keeps its node's old value (reported to `p.err`);
+ * - `masks`: dependency node id → the bits of the values that read it (bit `i`: value `i`);
+ * - `h`: the template's handler ids (task 1.10: the delegated listener finds them from the row).
  */
 export type RowCode = [
-  make: (rec: any[], el: Element) => void,
-  update: (rec: any[], $: any, mask: number) => void,
+  find: (first: Node) => Node[],
+  values: Array<[w: (el: any, v: any, n: any) => void, f: Fn, n?: unknown]>,
   masks: Record<number, number>,
   h?: number[],
-  paint?: (el: Element, $: any) => void,
 ];
 
 /** What a list needs of its template (main's `TemplateDef` fields of a `for`). */
@@ -45,14 +48,29 @@ export interface ListDef {
   k?: Fn | string[];
   /** row code for a simple template; absent: the generic path (the template's make function, one effect per binding) */
   r?: RowCode;
+  /**
+   * the generic path: the dependency nodes of the row template's bindings, its nested templates' included. A mark on
+   * one of them that reaches a row painted and not wired yet wires that row (with what it holds) before its effects run
+   */
+  d?: number[];
   /** the list is computed, not a path (`TemplateDef.dv`): kept rows render again when it is evaluated again */
   dv?: 1;
   /** a row binding reads the index (`TemplateDef.ri`): a row that only moved writes those again */
   ri?: 1;
 }
 
-/** A row: its key, item, index and scope, its first and last nodes, its owner; `w`: wired. */
-interface Row { k: unknown; i: unknown; x: number; s: any; f: Node; z: Node; o: Owner; w?: 1 }
+/**
+ * A row: its key, item, index and scope, its first and last nodes, its owner; `w`: wired; `c`: its value nodes (row
+ * code); `m`: what a mark reached and the watcher writes next (row code: the values' bits; generic: 1, wire it).
+ */
+interface Row { k: unknown; i: unknown; x: number; s: any; f: Node; z: Node; o: Owner; w?: 1; c?: Node[]; m?: number }
+
+/**
+ * Whether reach entry `e` with `{name}` values `v` may reach a binding in a row of scope `s`: core.ts's checks
+ * (`reaches`), except that a name the row's scope does not have (a nested row's item, a choice's props) passes.
+ */
+const near = (p: Page, e: Entry, v: string[], s: any) => typeof e == 'number' || e.slice(2).every(([a, b, c]: any) =>
+  a ? !((a > 2 ? p.$.$m.n[b] : b) in s) || (a > 2 ? p.mk!(b, s) : s[b] == (a < 2 ? v[c] : c)) : v[b] === c);
 
 /** Runs `f` once the page's first paint after now is over (list.ts's row wiring), or now when that is past. */
 function later(p: Page, f: () => void): void {
@@ -94,14 +112,25 @@ export function list(a: Node, t: number, f: Fn, d: number[], def: ListDef): void
     if (def.ii) s[def.ii] = x;
     return s;
   };
-  /** runs the template's make function on a row's nodes: wired (`w`), or painted (`bind()` in its paint mode) */
+  const rc = def.r;
+  /** row code: writes the values of row `r` whose bits are in `m` (-1: all) */
+  const up = (r: Row, m: number) => {
+    const c = (r.c ??= rc![0](r.f)), v = rc![1];
+    for (let i = 0; i < v.length; i++) if (m >> i & 1) try { v[i]![0](c[i], v[i]![1](r.s), v[i]![2]); } catch (e) { p.err?.(e); }
+  };
+  /**
+   * renders a row's values: row code writes them all (wired from the wire pass on: it has nothing else to make);
+   * else the template's make function runs on its nodes, wired (`w`), or painted (`bind()` in its paint mode)
+   */
   const make = (r: Row, w: any) => {
     const v = p.w;
-    p.w = w;
-    under(p, r.s, w ? r.o : [], ($) => p.M?.[t]?.(r.f, $));
-    p.w = v;
+    if (rc) { up(r, -1); w = v; }
+    else { p.w = w; under(p, r.s, w ? r.o : [], ($) => p.M?.[t]?.(r.f, $)); p.w = v; }
     r.w = w;
   };
+  // the wire pass's first run (this call is the wired one): a mark made before the wire pass was dropped (core.ts
+  // `wire`), so the rows the paint pass drew, kept by this run, render again (painted again, compared)
+  let first = p.w;
   const run = ($: any) => {
     const items = Array.from(f($) ?? []) as unknown[], old = st.r, e = st.e, box = e.parentNode!, ks = new Set<unknown>(), byKey = new Map<unknown, Row>();
     // the page's first paint after these rows is ahead: they are painted, wired after it
@@ -124,9 +153,9 @@ export function list(a: Node, t: number, f: Fn, d: number[], def: ListDef): void
         byKey.delete(y);
         kept++;
         // the item or (rows that read it) the index changed, or a computed list's item may have changed in place
-        const re = r.i !== x || (def.ri && r.x != i) || def.dv;
+        const re = r.i !== x || (def.ri && r.x != i) || def.dv || (first && !r.w);
         scope(r.s, (r.i = x), (r.x = i));
-        if (re) r.w ? again(r.o) : make(r, 0);
+        if (re) r.w && !rc ? again(r.o) : make(r, 0);
       } else {
         const f = clone(t)[0]!, top = f.parentNode;
         r = { k: y, i: x, x: i, s: s || scope(Object.create($), x, i), f, z: f, o: [] };
@@ -147,6 +176,7 @@ export function list(a: Node, t: number, f: Fn, d: number[], def: ListDef): void
       else if (r.z.nextSibling != at) each(r, (x) => box.insertBefore(x, at));
     }
     st.r = rows;
+    first = 0;
     if (p.w) {
       lo.length = 1;
       for (const r of rows) lo.push(r.o);
@@ -159,6 +189,25 @@ export function list(a: Node, t: number, f: Fn, d: number[], def: ListDef): void
   };
   if (!p.w) return bind(d, run);
   st.w = 1;
-  under(p, C.s, lo, () => bind(d, run));
+  // the list's watcher, and its rows' (a mark on a row's dependency: row code's masks, a painted row's `def.d`):
+  // this one gathers which rows the mark reaches, then writes the values it reached (row code) or wires the
+  // painted rows it reached, and nothing else
+  const ms = rc?.[2] ?? {};
+  under(p, C.s, lo, () => {
+    bind(d, run);
+    bind(rc ? Object.keys(ms).map(Number) : def.d ?? [], () => {
+      for (const r of st.r) if (r.m) {
+        // (a generic row wired by a mark is wired whole: its nested lists' rows too, not after the paint)
+        if (rc) up(r, r.m);
+        else if (!r.w) { const l = p.l; p.l = 0; make(r, 1); p.l = l; }
+        r.m = 0;
+      }
+    }, (e, v) => {
+      const m = ms[typeof e == 'number' ? e : e[0]];
+      let hit;
+      if (m || st.q) for (const r of st.r) if ((m || !r.w) && near(p, e, v, r.s)) { r.m = m ? r.m! | m : 1; hit = 1; }
+      return hit;
+    });
+  });
   C.o.push(lo);
 }

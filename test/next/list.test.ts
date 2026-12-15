@@ -4,8 +4,8 @@
 // key is renamed until the name is free; rows are painted first and wired after the paint, or at once when a mark
 // comes first.
 import { afterEach, describe, expect, test } from 'vitest';
-import { C, flush, mark, wire, type Page } from '../../src/next/rt/core.js';
-import { at, attr, root, tpl, txt } from '../../src/next/rt/dom.js';
+import { C, flush, mark, page, wire, type Page } from '../../src/next/rt/core.js';
+import { at, attr, root, setAttr, setClass, setText, tpl, txt } from '../../src/next/rt/dom.js';
 import { setEnv } from '../../src/next/rt/env.js';
 import { when } from '../../src/next/rt/if.js';
 import { list, type ListDef } from '../../src/next/rt/list.js';
@@ -15,8 +15,8 @@ afterEach(() => { setEnv(null); document.body.innerHTML = ''; });
 
 interface It { id: number; t: string }
 const it = (id: number, t = 'r' + id): It => ({ id, t });
-/** effects alive on the page */
-const live = (pg: Page) => pg.s.reduce((n, l) => n + (l?.filter((f) => !f.x).length ?? 0), 0);
+/** effects alive on the page (each once), but a list's rows' watcher (the gatherer subscribed to the rows' dependencies) */
+const live = (pg: Page) => new Set(pg.s.flat().filter((f) => f && !f.x && !f.g)).size;
 
 /**
  * A `<ul>` list of `<li>` rows showing `t` (dependency node 1) of items `s.items` (node 0), keyed by `id` (key
@@ -26,7 +26,7 @@ function ul(items: unknown[], def: Partial<ListDef> = {}, wireMode: 'now' | 'lat
   const s = { items: items as unknown[] | null | undefined, bad: -1 };
   const r = mountOn(`<ul>${before}<!--sn 1--><!--/sn--></ul>`, [rowT], () => {
     tpl(0, (n) => txt(n, ($) => { if ($.x?.id === s.bad) throw new Error('row'); return $.x?.t ?? $.x; }, [1]));
-    list(root(1)!, 0, () => s.items, [0], { i: 'x', ii: '$i0', k: ['id'], ...def });
+    list(root(1)!, 0, () => s.items, [0], { i: 'x', ii: '$i0', k: ['id'], d: [1], ...def });
   }, wireMode);
   const box = r.box.querySelector('ul')!;
   return { ...r, s, ul: box, texts: () => [...box.children].map((e) => e.textContent), set: (v: unknown[] | null, ...more: number[]) => { s.items = v; change(r.pg, 0, ...more); } };
@@ -186,6 +186,7 @@ describe('reconcile', () => {
   });
 
   test('rows with nested anchors and lists; their effects end with the row', () => {
+    const env = fakeEnv();
     const s = { rows: [{ id: 1, on: true, sub: ['a', 'b'] }, { id: 2, on: false, sub: [] as string[] }] };
     const { pg, box } = mountOn('<div><!--sn 1--><!--/sn--></div>', ['<p><!--sn--><!--/sn--><b></b><!--sn--><!--/sn--></p>', '<i>on</i>', '<u></u>'], () => {
       tpl(0, (n) => {
@@ -194,13 +195,15 @@ describe('reconcile', () => {
         list(at(n, [0, 3]), 2, ($) => $.r.sub, [1], { i: 's' });
       });
       tpl(2, (n) => txt(n, ($) => $.s + $.r.id, [1]));
-      list(root(1)!, 0, () => s.rows, [0], { i: 'r', k: ['id'] });
+      list(root(1)!, 0, () => s.rows, [0], { i: 'r', k: ['id'], d: [1] });
     });
     const div = box.firstElementChild!;
     expect(div.innerHTML).toBe('<!--sn 1--><p><!--sn--><i>on</i><!--/sn--><b>1</b><!--sn--><u>a1</u><u>b1</u><!--/sn--></p><p><!--sn--><!--/sn--><b>2</b><!--sn--><!--/sn--></p><!--/sn-->');
     s.rows = [s.rows[1]!, { ...s.rows[0]!, on: false, sub: ['c'] }];
     change(pg, 0);
     expect(div.innerHTML).toBe('<!--sn 1--><p><!--sn--><!--/sn--><b>2</b><!--sn--><!--/sn--></p><p><!--sn--><!--/sn--><b>1</b><!--sn--><u>c1</u><!--/sn--></p><!--/sn-->');
+    // (the rows are wired after the paint)
+    env.all();
     const n = live(pg);
     s.rows = [];
     change(pg, 0);
@@ -297,7 +300,7 @@ describe('painted first, wired after the paint (§2.3)', () => {
     env.micro();
     const lis = [...r.ul.children];
     r.s.items = [it(3, 'new'), it(1)];
-    // (a flush with marks wires waiting rows first: run the list's effect directly, as a later run before the paint would)
+    // (a flush with no mark runs nothing)
     flush(r.pg);
     expect(r.texts()).toEqual(['r1', 'r2', 'r3']);
     mark(r.pg, 0);
@@ -342,5 +345,177 @@ describe('painted first, wired after the paint (§2.3)', () => {
     (await import('../../src/next/rt/core.js')).destroy(r.pg);
     env.all();
     expect(live(r.pg)).toBe(0);
+  });
+});
+
+/**
+ * A page whose path table has a scoped write: node 0 the items, node 1 every row's `t`, node 2 `items.{$i0}`, which
+ * reaches node 1 in the row whose `$i0` is the mark's value only (main's reach entry `[1, '$i0', 0]`).
+ */
+function scoped(def: Partial<ListDef>, mk: (n: Node) => void, items: It[] = []) {
+  const box = document.createElement('div'), errs: unknown[] = [], s = { items, sel: 0 };
+  box.innerHTML = '<ul><!--sn 1--><!--/sn--></ul>';
+  document.body.append(box);
+  const ps = { p: [-1, -1, 0], k: { 2: '{$i0}' }, r: [[0], [1], [[1, 0, [1, '$i0', 0]]]], x: {} } as any;
+  const pg = page(ps, ['<li><b></b><i></i></li>'], () => {
+    tpl(0, mk);
+    list(root(1)!, 0, () => s.items, [0], { i: 'x', ii: '$i0', k: ['id'], ...def });
+  }, { root: box, err: (e) => errs.push(e) });
+  const lis = () => [...box.querySelectorAll('li')];
+  return { pg, box, s, errs, lis, texts: () => lis().map((e) => e.textContent) };
+}
+
+describe('painted rows and marks before the paint (task 1.21)', () => {
+  test('a second flush before the paint wires only the rows a mark reaches', () => {
+    const env = fakeEnv();
+    const r = scoped({ d: [1] }, (n) => txt(at(n, [0, 0]), ($) => $.x.t, [1]));
+    r.s.items = [it(0), it(1), it(2)];
+    mark(r.pg, 0);
+    env.micro();
+    expect(r.texts()).toEqual(['r0', 'r1', 'r2']);
+    expect(live(r.pg)).toBe(1);
+    // the second flush (data arrived after the first): row 1 only
+    r.s.items[1]!.t = 'one';
+    mark(r.pg, 2, { $i0: 1 });
+    env.micro();
+    expect(r.texts()).toEqual(['r0', 'one', 'r2']);
+    expect(live(r.pg)).toBe(2);
+    // a mark on every row's dependency wires them all
+    r.s.items[2]!.t = 'two';
+    mark(r.pg, 1);
+    env.micro();
+    expect(r.texts()).toEqual(['r0', 'one', 'two']);
+    expect(live(r.pg)).toBe(4);
+    env.all();
+    expect(live(r.pg)).toBe(4);
+  });
+
+  test('a mark on a dependency the rows do not read wires none', () => {
+    const env = fakeEnv();
+    const r = scoped({ d: [3] }, (n) => txt(at(n, [0, 0]), ($) => $.x.t, [3]));
+    r.s.items = [it(0), it(1)];
+    mark(r.pg, 0);
+    env.micro();
+    mark(r.pg, 1);
+    env.micro();
+    expect(live(r.pg)).toBe(1);
+    env.all();
+    expect(live(r.pg)).toBe(3);
+  });
+});
+
+describe('a mark before the wire pass (dropped) and the rows the paint pass drew', () => {
+  for (const rc of [false, true]) test(`they render again in the wire pass's first run, before the paint${rc ? ' (row code)' : ''}`, () => {
+    const env = fakeEnv();
+    let sel = 0;
+    const text = ($: any) => $.x.t + (sel == $.x.id ? '*' : '');
+    const r = scoped(rc ? { r: [(n) => [n.firstChild!], [[setText, text]], { 1: 1 }] } : { d: [1] }, (n) => txt(at(n, [0, 0]), text, [1]), [it(0), it(1)]);
+    expect(r.texts()).toEqual(['r0*', 'r1']);
+    // a write before the wire pass: its mark runs the wire pass at once, and is dropped
+    sel = 1;
+    mark(r.pg, 1);
+    env.micro();
+    expect(r.pg.w).toBe(1);
+    expect(r.texts()).toEqual(['r0', 'r1*']);
+    env.all();
+    expect(r.texts()).toEqual(['r0', 'r1*']);
+  });
+});
+
+describe('row code (task 1.21)', () => {
+  /** row code of `<li><b>t</b><i>id</i></li>`: class `on` (node 1), `b`'s text (node 1), `i`'s text and title (no dependency) */
+  const calls: string[] = [];
+  const rc: ListDef['r'] = [
+    (n) => { const b = n.firstChild!; return [n, b, b.nextSibling!, b.nextSibling!]; },
+    [
+      [setClass, ($) => $.x.t == 'on', 'on'],
+      [setText, ($) => { calls.push($.x.id); if ($.x.t == 'bad') throw new Error('bad'); return $.x.t; }],
+      [setText, ($) => $.x.id],
+      [setAttr, ($) => 'n' + $.x.id, 'title'],
+    ],
+    { 1: 3 },
+  ];
+
+  test('rows have no effect, painted or wired: one watcher; values written by the value writers', () => {
+    const env = fakeEnv();
+    const r = scoped({ r: rc }, () => {});
+    expect(live(r.pg)).toBe(0);
+    r.s.items = [it(0, 'on'), it(1)];
+    mark(r.pg, 0);
+    env.micro();
+    expect(r.box.querySelector('ul')!.innerHTML).toBe('<!--sn 1--><li class="on"><b>on</b><i title="n0">0</i></li><li class=""><b>r1</b><i title="n1">1</i></li><!--/sn-->');
+    env.all();
+    expect(live(r.pg)).toBe(1);
+  });
+
+  test('a mark writes the values whose masks it reaches, in the rows its scope checks pass', () => {
+    const env = fakeEnv();
+    const r = scoped({ r: rc }, () => {});
+    r.s.items = [it(0), it(1), it(2)];
+    mark(r.pg, 0);
+    env.micro();
+    env.all();
+    calls.length = 0;
+    r.s.items[1]!.t = 'on';
+    mark(r.pg, 2, { $i0: 1 });
+    env.micro();
+    expect(calls).toEqual([1]);
+    expect(r.lis().map((e) => e.className)).toEqual(['', 'on', '']);
+    expect(r.texts()).toEqual(['r00', 'on1', 'r22']);
+    calls.length = 0;
+    for (const x of r.s.items) x.t = 'x';
+    mark(r.pg, 1);
+    env.micro();
+    expect(calls).toEqual([0, 1, 2]);
+    expect(r.texts()).toEqual(['x0', 'x1', 'x2']);
+  });
+
+  test('before the paint: a data change and a row write between the passes (painted rows, no wiring)', () => {
+    const env = fakeEnv();
+    const r = scoped({ r: rc }, () => {});
+    r.s.items = [it(0), it(1)];
+    mark(r.pg, 0);
+    env.micro();
+    const lis = r.lis();
+    // a write as an event handler's (a row's item written in place), then new data, both before the paint
+    r.s.items[0]!.t = 'clicked';
+    mark(r.pg, 2, { $i0: 0 });
+    env.micro();
+    expect(r.texts()).toEqual(['clicked0', 'r11']);
+    r.s.items = [r.s.items[1]!, { id: 0, t: 'on' }, it(5)];
+    mark(r.pg, 0);
+    env.micro();
+    expect(r.texts()).toEqual(['r11', 'on0', 'r55']);
+    expect(r.lis().slice(0, 2)).toEqual([lis[1], lis[0]]);
+    expect(lis[0]!.className).toBe('on');
+    env.all();
+    expect(live(r.pg)).toBe(1);
+  });
+
+  test('a value that throws keeps its node\'s old value and breaks nothing else', () => {
+    const env = fakeEnv();
+    const r = scoped({ r: rc }, () => {});
+    r.s.items = [it(0), it(1)];
+    mark(r.pg, 0);
+    env.micro();
+    r.s.items[0]!.t = 'bad';
+    r.s.items[1]!.t = 'ok';
+    mark(r.pg, 1);
+    env.micro();
+    expect(r.texts()).toEqual(['r00', 'ok1']);
+    expect(r.errs).toHaveLength(1);
+  });
+
+  test('a row whose item is a new object writes every value again', () => {
+    const env = fakeEnv();
+    const r = scoped({ r: rc }, () => {});
+    r.s.items = [it(0), it(1)];
+    mark(r.pg, 0);
+    env.all();
+    r.s.items = [it(0, 'on'), r.s.items[1]!];
+    mark(r.pg, 0);
+    env.micro();
+    expect(r.texts()).toEqual(['on0', 'r11']);
+    expect(r.lis()[0]!.className).toBe('on');
   });
 });

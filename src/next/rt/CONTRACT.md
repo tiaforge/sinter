@@ -23,7 +23,11 @@ page(PS, T, (pg, $) => {
 });
 ```
 
-Changes by task 1.3: `pg.l` (rows waiting to be wired) and flush running it; `endOf` makes a missing end comment
+Changes by task 1.21: `bind(d, f, g?)` and `Fx.g` (a gatherer: list.ts's rows' watcher), flush no longer runs `pg.l`
+(a mark wires only the painted rows it reaches), dom.ts's value writers (`setText`, `setAttr`, `setClass`, `setStyle`,
+`setShow`, `setProp`), `RowCode` as `[find, values, masks, h?]` (1.1 sketched `[make, update, masks, h?, paint?]`),
+`ListDef.d`, a list's first wired run renders the paint pass's rows again, `root` finds elements by a selector.
+Changes by task 1.3: `pg.l` (rows waiting to be wired) and flush running it (no longer: 1.21); `endOf` makes a missing end comment
 (never null).
 Changes by task 1.2 (each unavoidable for the reason given where it is described): `at`'s counting of anchors,
 foreign content flagged by `tpl`, text runs, nested owners and `again`, `pg.c`, `choice`'s item and index names (below).
@@ -57,9 +61,11 @@ is a `ListDef` (item / index names, key, row code). `pg.on` / `pg.rest` (§1.2's
   `under(p, s, o, f)` for anything else (a branch's content, a row), by core for an effect while it runs (its page,
   scope and owner). Writers read them; they take no page argument. `under` also catches: a throw in `f` is reported to
   `p.err` and breaks nothing else (D10: what was not written keeps its old value).
-- **`bind(d, f)`** is the one way to make a binding. Paint pass (`C.p.w == 0`): `f(C.s)` runs once, nothing is kept.
-  Wire pass and after: an effect (`Fx`) owned by `C.o`, subscribed to each node of `d`, run once now. `f` reads the
-  value and writes it, comparing with what the node shows (so the wire pass does not rewrite painted values).
+- **`bind(d, f, g?)`** is the one way to make a binding. Paint pass (`C.p.w == 0`): `f(C.s)` runs once, nothing is
+  kept. Wire pass and after: an effect (`Fx`) owned by `C.o`, subscribed to each node of `d`, run once now. `f` reads
+  the value and writes it, comparing with what the node shows (so the wire pass does not rewrite painted values).
+  `g` (task 1.21): the effect's gatherer; a flush calls `g(entry, values)` for each reach entry a mark reaches it by,
+  in place of the scope check, and runs the effect when `g` returns truthy (list.ts: which rows, which values).
 - **Owners.** An `Owner` is an array of effects, cleanups and nested owners (task 1.2); `drop(o)` ends them, nested
   ones too (effects are forgotten by the next flush that meets them). if / list give each branch / row its own owner,
   pass it to `under`, and put it in the owner they were called in (a list: one owner holding its watcher and its rows'
@@ -70,13 +76,15 @@ is a `ListDef` (item / index names, key, row code). `pg.on` / `pg.rest` (§1.2's
   `$meta.<name>`, `$url`, `$now`, `$s<sid>.**`), its `{name}` segments from the writer's scope `s`. A microtask
   flush follows. `typed`: a keystroke made it; an effect that only keystrokes reached sees `C.t` true
   (res.ts waits for the next keystroke, as main's `TYPING`).
-- **`flush(pg)`**: wires the page first if it was not; then rounds while marks remain, each starting with the rows
-  list.ts painted and has not wired yet (`pg.l`, task 1.3: so a mark never misses a row) (an effect may mark; ≤ 100):
-  each effect a mark reaches (`ps.r` + scope checks, `reaches()`) runs once per round, in creation order.
+- **`flush(pg)`**: wires the page first if it was not; then rounds while marks remain (an effect may mark; ≤ 100):
+  each effect a mark reaches (`ps.r` + scope checks, `reaches()`, or its gatherer `g`) runs once per round, in
+  creation order. It does not wire the rows list.ts painted (`pg.l`, task 1.21: a second flush before the first
+  paint wired them all): a list's rows' watcher wires the ones a mark reaches.
   Scope check `[3, t]` (a row written through `$.$m`) asks `pg.mk(t, s)`, which list.ts sets.
 - **`wire(pg)`**: the wire pass, once. Scheduled by `page()` after the first paint (env `frame`, then a task), or run
   at once by `flush` (a mark came first) or by events.ts (an event came first). Marks made before it are dropped: no
-  effect existed, and it evaluates every binding after them.
+  effect existed, and it evaluates every binding after them (a list's first wired run renders the rows the paint
+  pass drew again, task 1.21: they are kept, not made).
 - **`page(PS, T, mount, opts?)`**: makes the page (`pg.$` is the page scope: modules add `$r`, `$meta`, `$url`,
   `$m`, `$s<sid>`), runs the paint pass, schedules the wire pass (`opts.wire`: `'now'` for render(), `'late'` for
   tests of the window between the passes). `opts.root`: where roots are found (default the document);
@@ -182,7 +190,7 @@ api.ts (1.13).
 | --- | --- | --- |
 | `dom.ts` | 1.2 | writers (`txt`, `attr`, `cls`, `sty`, `show`, `prop`: each one `bind`), `clone(t)` (parse `C.p.T[t]` once per page, kept in `pg.c`), `put(first, ref)` (insert a clone's nodes), `again(o)`, `endOf(start)`, `schemes` (the URL schemes `attr` allows; the app-facing API adds configured ones); `root`, `tpl`, `at` |
 | `if.ts` | 1.2 | `when`, `choice`: paint the branch; in the wire pass find it between the anchor's comments and run its make under a branch owner |
-| `list.ts` | 1.3, 1.21 | `list`: paint rows (row code `paint`, or make in the paint pass), then one watcher (`bind`) and row records; sets `pg.mk`, `$.$m`. 1.3 did the reconcile and the generic rows (painted, wired after the paint); row code is 1.21's |
+| `list.ts` | 1.3, 1.21 | `list`: paint rows (row code, or make in the paint pass), then two watchers (`bind`: the list's, and its rows' gatherer) and row records; sets `pg.mk`, `$.$m`. 1.3 did the reconcile and the generic rows (painted, wired after the paint); row code and wiring by marks are 1.21's |
 | `scope.ts` | 1.7 (state), 1.11 (persist) | `state(el, sid, init, body)`: `data-sn-state`, the object made once per element (both passes bind to it), `body` run in the child scope with `$s<sid>`; `stateOf(el)` |
 | `res.ts` | 1.5 | done (see Resources); `res-cache.ts` done; `res-pager.ts` (1.6) done (see Pagers); `res-call.ts` (1.8) done |
 | `url.ts` | 1.6 | done (see `$url`) |
@@ -205,7 +213,7 @@ api.ts (1.13).
   `$pp`, as main does. if.ts also takes an optional sixth, each case's internal index name (`TemplateDef.ii`, set to
   0 as main's `setRow` does); the generator may leave it out.
 - **Foreign content** (`TemplateDef.w`: `T[t]` is `<svg>…</svg>` / `<math>…</math>`, the rows its children): the
-  generator registers it with `tpl(t, make, 1)`; `clone(t)` then gives the children of that element (parsed inside
+  generator registers it with `tpl(t, make, 1)` (emitted since task 1.21); `clone(t)` then gives the children of that element (parsed inside
   it, so in the SVG / MathML namespace).
 - **A class binding's first write on a clone (`NodeDef.cl`)** needs no flag: `cls` always writes the class's state
   (`classList.toggle(n, on)`, which adds or removes nothing when it is already so), so a class the template's source
@@ -253,11 +261,29 @@ api.ts (1.13).
   function runs with `pg.w` 0: values written, nothing kept) in the paint pass and while `pg.l` is not 0, i.e. until
   the first paint after the first rows is over. Data that arrives between the passes runs the wire pass at once (core
   `flush`); the list's first wired run then paints its rows and queues their wiring in `pg.l`: a frame then a task
-  wires them (`pg.l` becomes 0, rows made from then on are wired at once), or a flush round with marks does it first.
-  A painted row found by its list's first wired run is kept (the same elements) and wired the same way. Rows wired:
-  the make function runs again on the painted nodes with effects (writers compare, so nothing is rewritten), nested
-  anchors and lists find their painted state on their comments. Events arriving before the row wiring: events.ts
-  (task 1.10) must run `pg.l` (as flush does) before it finds a handler's row scope.
+  wires them (`pg.l` becomes 0, rows made from then on are wired at once). A painted row found by its list's first
+  wired run is kept (the same elements), rendered again (a mark before the wire pass was dropped: task 1.21) and
+  wired the same way. Rows wired: the make function runs again on the painted nodes with effects (writers compare,
+  so nothing is rewritten), nested anchors and lists find their painted state on their comments.
+- **Wired by a mark** (task 1.21): `ListDef.d` (the generator's: the dependency nodes of the row template's
+  bindings, nested templates' included) is what the list's second watcher subscribes to; its gatherer finds the
+  painted rows a mark reaches (core's scope checks in the row's scope, a name the row's scope does not have passing:
+  `near`) and wires those, whole (their nested lists' rows too), before effects created later run. A list without `d`
+  is not told: its painted rows show a mark's change once wired after the paint. Events arriving before the row
+  wiring: events.ts (task 1.10) needs the row's scope (`Row.s`, kept painted or wired) and, for a generic row, its
+  effects: it should wire that row (the gatherer's way), not all of `pg.l`.
+- **Row code** (`ListDef.r`, task 1.21; the generator emits it for a list's simple template: every bound node an
+  element, bindings value writers or handlers, no state, dialog or `$el`, ≤ 32 values): `[find, values, masks, h?]`.
+  `find(first)` gives each value's node from a row's first node (fixed steps, no anchor); `values[i]` is
+  `[writer, f, name?]`, the writer one of dom.ts's value writers (what the binding writer would write, compared with
+  what the node shows), `f` the value of the row scope; `masks` maps a dependency node to the bits of the values that
+  read it. A row of row code has no effect and no owner content, painted or wired: the same writes paint it, render a
+  kept row whose item changed (all values), and apply a mark (the rows' watcher subscribes to the masks' nodes; its
+  gatherer ORs the mask into each row the mark reaches, by core's checks in the row's scope; then writes those
+  values). A value that throws keeps its node's old value (reported). Its nodes are found once per row (`Row.c`).
+  `h` (handler ids) is task 1.10's. Rows are cloned (`cloneNode` of the parsed template) and written, not built as an
+  HTML string: measured cheaper (see Measured), and a string's leading and trailing whitespace merges with the next
+  row's.
 - **`$.$m(item, v)`** adds the item to a set cleared after the flush that follows (a microtask queued after the
   flush's); `pg.mk(t, s)` is whether `s[item name of t]` is in it (the item name registered by the list of template
   `t`).

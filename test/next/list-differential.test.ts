@@ -6,7 +6,7 @@
 // objects with the same key, items changed in place), the idea of PR #185's rowgen-differential corpus.
 import { afterEach, describe, expect, test } from 'vitest';
 import { render } from '@tiaforge-ui/sinter/testing';
-import { root, tpl, txt } from '../../src/next/rt/dom.js';
+import { root, setText, tpl, txt } from '../../src/next/rt/dom.js';
 import { setEnv } from '../../src/next/rt/env.js';
 import { list, type ListDef } from '../../src/next/rt/list.js';
 import { change, mountOn } from './rt-page.js';
@@ -73,11 +73,13 @@ async function main(kind: Kind, seq: unknown[][]) {
   return out;
 }
 
-function next(kind: Kind, seq: unknown[][]) {
+/** `rc`: the template as row code (task 1.21), else the generic path (its rows' dependency node in `d`) */
+function next(kind: Kind, seq: unknown[][], rc = false) {
   const s = { items: [] as unknown[] };
-  const def: ListDef = { i: 'r', ii: '$i0', k: kind == 'key' ? ($) => $.r.id : kind == 'fields' ? ['id'] : undefined };
+  const text = ($: any) => (kind == 'primitive' ? $.r : $.r.t);
+  const def: ListDef = { i: 'r', ii: '$i0', k: kind == 'key' ? ($) => $.r.id : kind == 'fields' ? ['id'] : undefined, ...(rc ? { r: [(n) => [n], [[setText, text]], { 1: 1 }] } : { d: [1] }) };
   const { pg, box } = mountOn('<ul><!--sn 1--><!--/sn--></ul>', ['<li></li>'], () => {
-    tpl(0, (n) => txt(n, ($) => (kind == 'primitive' ? $.r : $.r.t), [1]));
+    tpl(0, (n) => txt(n, text, [1]));
     list(root(1)!, 0, () => s.items, [0], def);
   });
   const ul = box.querySelector('ul')!, out: Array<ReturnType<typeof shot>> = [];
@@ -91,10 +93,10 @@ function next(kind: Kind, seq: unknown[][]) {
 }
 
 describe('next/rt list.ts against main, random steps', () => {
-  for (const kind of ['key', 'fields', 'identity', 'primitive'] as Kind[]) {
-    for (const seed of [1, 2, 3, 4, 5, 6]) test(`${kind}, seed ${seed}`, async () => {
+  for (const kind of ['key', 'fields', 'identity', 'primitive'] as Kind[]) for (const rc of [false, true]) {
+    for (const seed of [1, 2, 3, 4, 5, 6]) test(`${kind}${rc ? ', row code' : ''}, seed ${seed}`, async () => {
       // the two sides change the same items in place: each gets its own copy of the steps
-      const a = await main(kind, steps(seed, kind)), b = next(kind, steps(seed, kind)), seq = steps(seed, kind);
+      const a = await main(kind, steps(seed, kind)), b = next(kind, steps(seed, kind), rc), seq = steps(seed, kind);
       expect(b.length).toBe(a.length);
       a.forEach((rows, i) => {
         // the text and order of every step

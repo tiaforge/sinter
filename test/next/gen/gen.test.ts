@@ -72,14 +72,22 @@ describe('generated page modules', () => {
       const ids = a.elements.map((e: any) => e.value);
       for (const id of ids) expect(Number.isInteger(id) && id >= 0 && id < count).toBe(true);
       emitted.push(JSON.stringify(ids));
+      // a list with row code (task 1.21): each value's dependencies are the nodes whose mask has its bit
+      const r = n.arguments[4]?.properties?.find((x: any) => x.key.name == 'r')?.value;
+      if (r) {
+        const masks = JSON.parse(out.code!.slice(r.elements[2].start, r.elements[2].end)) as Record<string, number>;
+        r.elements[1].elements.forEach((_: unknown, i: number) => emitted.push(JSON.stringify(Object.keys(masks).map(Number).filter((d) => masks[d]! >> i & 1).sort((x, y) => x - y))));
+      }
     }
     // the same lists as the IR's bindings that a phase-1 module writes (handlers, models... are later tasks')
     const kinds = new Set(['text', 'attr', 'class', 'style', 'show', 'prop', 'if', 'ch', 'for']);
     const all = [...parts.ir.roots, ...parts.ir.templates.flatMap((t) => t.nodes)];
     const reached = new Set(out.templates.flatMap((t, i) => (t == null ? [] : [parts.ir.templates[i]!])));
+    // (a value's dependencies in row code are sorted, by its masks)
     const want = [...parts.ir.roots, ...parts.ir.templates.filter((t) => reached.has(t)).flatMap((t) => t.nodes)].flatMap((nd) => nd.b.filter((b) => kinds.has(b.k)).map((b) => JSON.stringify(b.d ?? [])));
+    const sorted = (l: string[]) => l.map((x) => JSON.stringify((JSON.parse(x) as number[]).sort((a, b) => a - b))).sort();
     expect(all.length).toBeGreaterThan(0);
-    expect(emitted.sort()).toEqual(want.sort());
+    expect(sorted(emitted)).toEqual(sorted(want));
   });
 });
 

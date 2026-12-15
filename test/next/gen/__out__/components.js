@@ -1,5 +1,5 @@
 import { page } from "@tiaforge-ui/sinter/next/core";
-import { txt, at, tpl, root } from "@tiaforge-ui/sinter/next/dom";
+import { txt, at, setText, tpl, root } from "@tiaforge-ui/sinter/next/dom";
 import { list } from "@tiaforge-ui/sinter/next/list";
 import { state } from "@tiaforge-ui/sinter/next/scope";
 import "@tiaforge-ui/sinter/next/api";
@@ -11,13 +11,11 @@ page(PS, T, (pg) => {
   tpl(0, (n) => {
     txt(at(n, [1,1]), ($) => ($.a.title), []);
     txt(at(n, [1,3]), ($) => ($.a.createdAt), []);
-    list(at(n, [1,5,0]), 1, ($) => ([1, 2]), [], { i: "a$1", ii: "$i1", k: ($) => ($.a$1), dv: 1 });
+    list(at(n, [1,5,0]), 1, ($) => ([1, 2]), [], { i: "a$1", ii: "$i1", k: ($) => ($.a$1), dv: 1, r: [(n) => [n], [[setText, ($) => ($.a.slug + $.a$1)]], {}] });
   });
-  tpl(1, (n) => {
-    txt(at(n, [0]), ($) => ($.a.slug + $.a$1), []);
-  });
+  tpl(1, () => {});
   state(root(0), 0, ($) => ({ "sel": (null) }), () => {
-    list(root(1), 0, ($) => ($.$r.articles), [5], { i: "a", ii: "$i0", k: ["slug"] });
+    list(root(1), 0, ($) => ($.$r.articles), [5], { i: "a", ii: "$i0", k: ["slug"], d: [] });
     txt(root(2), ($) => ($.$s0.sel ?? '-'), [9]);
   });
 });

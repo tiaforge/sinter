@@ -34,6 +34,11 @@ export interface Fx {
   i: number;
   /** dropped: a flush skips it and forgets it */
   x?: 1;
+  /**
+   * a gatherer (list.ts's watcher, task 1.21): a flush gives it each reach entry and `{name}` values a mark reached it
+   * by, in place of the scope check; it keeps what it needs (which rows, which values) and says whether to run
+   */
+  g?: (e: Entry, v: string[]) => unknown;
 }
 /**
  * What a branch, row or page owns: its effects, cleanups and the owners of what it holds (a branch's, a list's, its
@@ -83,8 +88,8 @@ export interface Page {
   c?: Node[];
   /**
    * list.ts's rows painted and not wired yet (§2.3): a function per list that wires them, run after the paint (list.ts
-   * schedules it) or at the start of a flush round that has marks, whichever is first, so a mark never misses a row; 0
-   * once the first paint after them is over (list.ts then makes rows wired)
+   * schedules it); 0 once the first paint after them is over (list.ts then makes rows wired). A flush does not run
+   * them (task 1.21): a list's watcher gathers the marks that reach its rows (`Fx.g`) and wires only those
    */
   l?: Array<() => void> | 0;
   /** a flush is scheduled or running (`f`); the page was destroyed (`x`) */
@@ -117,12 +122,13 @@ let ids = 0;
 /**
  * A binding in the current context: `f` reads its value and writes it. In the paint pass it runs once and nothing is
  * kept; in the wire pass (and after) it becomes an effect of the current owner, subscribed to the dependency nodes
- * `d` (path-table ids), and runs once now. A throw keeps the element's old value and breaks nothing else.
+ * `d` (path-table ids), and runs once now. A throw keeps the element's old value and breaks nothing else. `g`: the
+ * effect's gatherer (`Fx.g`).
  */
-export function bind(d: number[], f: Fn): void {
+export function bind(d: number[], f: Fn, g?: Fx['g']): void {
   const { p, s, o } = C;
   if (!p.w) return under(p, s, o, f);
-  const e: Fx = { f, s, p, o, i: ids++ };
+  const e: Fx = { f, s, p, o, i: ids++, g };
   o.push(e);
   for (const n of d) (p.s[n] ??= []).push(e);
   run(e);
@@ -152,7 +158,8 @@ export function mark(p: Page, w: number, s?: any, t?: boolean): void {
 
 /**
  * Applies page `p`'s marks: runs the wire pass first if it has not run, then, round by round while marks remain
- * (an effect may mark), runs each effect a mark reaches through `ps.r` and the scope checks, once, in creation order.
+ * (an effect may mark), runs each effect a mark reaches through `ps.r` and the scope checks (or its gatherer), once,
+ * in creation order.
  */
 export function flush(p: Page): void {
   // (a destroyed page's effects are all dropped: nothing runs. While it runs, `p.f` is set: marks made meanwhile are
@@ -160,8 +167,6 @@ export function flush(p: Page): void {
   p.f = 1;
   wire(p);
   for (let round = 0; p.q.length && round < 100; round++) {
-    // rows list.ts painted and has not wired yet are wired first: a mark never misses one
-    while (p.l && p.l[0]) p.l.shift()!();
     const hit = new Map<Fx, boolean>();
     const q = p.q;
     p.q = [];
@@ -171,7 +176,7 @@ export function flush(p: Page): void {
       let j = 0;
       for (const f of l) if (!f.x) {
         l[j++] = f;
-        if (reaches(p, e, d.v, f.s)) hit.set(f, !!d.t && hit.get(f) != false);
+        if (f.g ? f.g(e, d.v) : reaches(p, e, d.v, f.s)) hit.set(f, !!d.t && hit.get(f) != false);
       }
       l.length = j;
     }

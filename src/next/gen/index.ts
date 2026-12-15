@@ -43,6 +43,8 @@ export interface GenOpts {
    * error naming it and its task; `skip` leaves it out and lists it in `GeneratedPage.todo` (tests of what is generated)
    */
   todo?: 'throw' | 'skip';
+  /** row code for lists of simple templates (`ListDef.r`, task 1.21; default true): false gives every list the generic path (measurements, tests) */
+  rowCode?: boolean;
 }
 
 export interface GeneratedPage {
@@ -86,7 +88,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   const im = new Imports(name);
   // function uses: a token per use, replaced once the code is written (inline when used once, else a const)
   const uses = new Map<number, number>();
-  const cx: Cx = { ir, fns: parts.fns, im, name, later, fn: (i) => { uses.set(i, (uses.get(i) ?? 0) + 1); return `\u0002${i}\u0002`; } };
+  const cx: Cx = { ir, fns: parts.fns, im, name, later, rows: opts.rowCode == false ? new Map(ir.templates.map((_, i) => [i, null])) : undefined, fn: (i) => { uses.set(i, (uses.get(i) ?? 0) + 1); return `\u0002${i}\u0002`; } };
 
   pageLater(parts, ir, later);
   const T = name('T'), PS = name('PS');

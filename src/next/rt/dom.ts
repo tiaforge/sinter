@@ -31,18 +31,16 @@ export function endOf(start: Node): Node {
 
 /**
  * Root `id` of the current page: the element with `data-sn="<id>"`, or the anchor's start comment `<!--sn <id>-->`
- * (main's ids, `NodeDef.id`). The page's roots are found by one walk of its root, at the first call; a repeated id
- * keeps its first node.
+ * (main's ids, `NodeDef.id`). The page's roots are found at the first call (elements by `querySelectorAll`, comments
+ * by a walk over comments only); a repeated id keeps its first node.
  */
 export function root(id: number): Node | undefined {
   const p = C.p;
   if (!p.r) {
-    p.r = [];
-    const w = document.createTreeWalker(p.n as Node, 129 /* elements, comments */);
-    for (let n: Node | null; (n = w.nextNode());) {
-      const a = n.nodeType == 8 ? /^sn (\d+)$/.exec((n as Comment).data)?.[1] : (n as Element).getAttribute('data-sn');
-      if (a) p.r[+a] ??= n;
-    }
+    // (elements by the selector, comments by a walk that visits comments only: both native, task 1.21)
+    const r: Array<Node | undefined> = (p.r = []), w = document.createTreeWalker(p.n as Node, 128 /* comments */);
+    for (const e of p.n.querySelectorAll('[data-sn]')) r[+e.getAttribute('data-sn')!] ??= e;
+    for (let n: Node | null, a; (n = w.nextNode());) if ((a = /^sn (\d+)$/.exec((n as Comment).data))) r[+a[1]!] ??= n;
   }
   return p.r[id];
 }
@@ -101,42 +99,40 @@ export function again(o: Owner): void {
 }
 
 /**
+ * The value writers (task 1.21): each writes value `v` (`n`: the attribute, class, style or property name) to `el`
+ * and only what differs from what it shows. The binding writers below call them in a `bind`; list.ts's row code calls
+ * them directly (`RowCode`), so a row writes exactly what a binding would.
+ *
  * `text`: the element's text (one text node, written as `data` when it is the only child); a text run's own text
  * node; or a text run's start comment (`<!--sn--><!----><!--/sn-->`): the text node after it, made in place of the
  * empty placeholder comment.
  */
-export function txt(el: Node, f: Fn, d: number[]): void {
-  bind(d, ($) => {
-    const v = '' + (f($) ?? ''), c = el.nodeType == 8, t = (c ? el.nextSibling : el.nodeType == 3 ? el : el.firstChild) as Text | null;
-    if (t && t.nodeType == 3 && (c || t == el || !t.nextSibling)) { if (t.data != v) t.data = v; }
-    else if (c) { if (v) t && t.nodeType == 8 && !t.data ? t.replaceWith(v) : el.parentNode!.insertBefore(new Text(v), t); }
-    else if (el.textContent != v) el.textContent = v;
-  });
+export function setText(el: Node, v: any): void {
+  v = '' + (v ?? '');
+  const c = el.nodeType == 8, t = (c ? el.nextSibling : el.nodeType == 3 ? el : el.firstChild) as Text | null;
+  if (t && t.nodeType == 3 && (c || t == el || !t.nextSibling)) { if (t.data != v) t.data = v; }
+  else if (c) { if (v) t && t.nodeType == 8 && !t.data ? t.replaceWith(v) : el.parentNode!.insertBefore(new Text(v), t); }
+  else if (el.textContent != v) el.textContent = v;
 }
 
 /** `attr`: `null` / `false` remove it, `true` is empty; URL attributes checked (`urlAllowed`); form state as main does. */
-export function attr(el: Element, n: string, f: Fn, d: number[]): void {
-  bind(d, ($) => {
-    let v = f($);
-    // form state: once the user changed the control, the attribute is only its default
-    if (/^(checked|selected|indeterminate|value)$/.test(n) && n in el) (el as any)[n] = n == 'value' ? (v == null || typeof v == 'boolean' ? '' : v) : v != null && v !== false;
-    if (v == null || v === false || !urlAllowed(el, n, (v = v === true ? '' : '' + v), document.baseURI, schemes)) el.removeAttribute(n);
-    else if (el.getAttribute(n) !== v) el.setAttribute(n, v);
-  });
+export function setAttr(el: Element, v: any, n: string): void {
+  // form state: once the user changed the control, the attribute is only its default
+  if (/^(checked|selected|indeterminate|value)$/.test(n) && n in el) (el as any)[n] = n == 'value' ? (v == null || typeof v == 'boolean' ? '' : v) : v != null && v !== false;
+  if (v == null || v === false || !urlAllowed(el, n, (v = v === true ? '' : '' + v), document.baseURI, schemes)) el.removeAttribute(n);
+  else if (el.getAttribute(n) !== v) el.setAttribute(n, v);
 }
 
 /**
  * `class`: with a name `n`, the class toggles on a truthy value; with `n` empty, the value is `[name, on]` (main's
  * `data-sn-class` with a value for its class: the previous name goes when it changes).
  */
-export function cls(el: Element, n: string, f: Fn, d: number[]): void {
-  bind(d, ($) => {
-    const v = f($), l = el.classList, e = el as any;
-    if (n) return void l.toggle(n, !!v);
-    // (the name shown is kept on the element: the wire pass finds the paint pass's)
-    if (e.snc && e.snc != v?.[0]) l.remove(e.snc);
-    if ((e.snc = v?.[0])) l.toggle(e.snc, !!v[1]);
-  });
+export function setClass(el: Element, v: any, n: string): void {
+  const l = el.classList, e = el as any;
+  if (n) return void l.toggle(n, !!v);
+  // (the name shown is kept on the element: the wire pass finds the paint pass's)
+  if (e.snc && e.snc != v?.[0]) l.remove(e.snc);
+  if ((e.snc = v?.[0])) l.toggle(e.snc, !!v[1]);
 }
 
 /** One style property: `null` / `false` remove it, so does a value that could load a URL (`STYLE_BAD`). */
@@ -145,33 +141,35 @@ const style = (el: Element, n: string, v: any) => {
   v == null || v === false || STYLE_BAD.test(v) ? s.removeProperty(n) : s.setProperty(n, v);
 };
 
-/** `style`: one property `n`, or a group (`n` an array, main's `sg` entry: `f` returns the values in that order); `STYLE_BAD` refused. */
-export function sty(el: Element, n: string | string[], f: Fn, d: number[]): void {
-  bind(d, ($) => {
-    const v = f($);
-    typeof n == 'string' ? style(el, n, v) : n.forEach((x, i) => style(el, x, v?.[i]));
-  });
-}
+/** `style`: one property `n`, or a group (`n` an array, main's `sg` entry: the value holds the values in that order); `STYLE_BAD` refused. */
+export const setStyle = (el: Element, v: any, n: string | string[]): void =>
+  typeof n == 'string' ? style(el, n, v) : n.forEach((x, i) => style(el, x, v?.[i]));
 
 /** `show`: `hidden` is the value's negation. */
-export function show(el: Element, f: Fn, d: number[]): void {
-  bind(d, ($) => {
-    const h = !f($);
-    if ((el as HTMLElement).hidden != h) (el as HTMLElement).hidden = h;
-  });
+export function setShow(el: Element, v: any): void {
+  if ((el as HTMLElement).hidden != !v) (el as HTMLElement).hidden = !v;
 }
 
 /** `prop`: the element's property `n` (a custom element not upgraded yet gets it when it is, as main does). */
-export function prop(el: Element, n: string, f: Fn, d: number[]): void {
-  bind(d, ($) => {
-    const v = f($), e = el as any, x = el.localName;
-    if (e[n] !== v) e[n] = v;
-    // a custom element not defined yet, or a clone not upgraded yet: the latest values are set again once it is
-    // (deleting the own property the write made, so the class's setter runs)
-    if (x.includes('-') && !(el instanceof (customElements.get(x) ?? Boolean))) (e.snp ||= (customElements.whenDefined(x).then(() => {
-      const m = e.snp;
-      e.snp = 0;
-      for (const k in m) { delete e[k]; e[k] = m[k]; }
-    }), {}))[n] = v;
-  });
+export function setProp(el: Element, v: any, n: string): void {
+  const e = el as any, x = el.localName;
+  if (e[n] !== v) e[n] = v;
+  // a custom element not defined yet, or a clone not upgraded yet: the latest values are set again once it is
+  // (deleting the own property the write made, so the class's setter runs)
+  if (x.includes('-') && !(el instanceof (customElements.get(x) ?? Boolean))) (e.snp ||= (customElements.whenDefined(x).then(() => {
+    const m = e.snp;
+    e.snp = 0;
+    for (const k in m) { delete e[k]; e[k] = m[k]; }
+  }), {}))[n] = v;
 }
+
+/** A binding of writer `w`: `f`'s value written to `el` (name `n`), in a `bind` on dependencies `d`. */
+const writer = <E extends Node, N>(w: (el: E, v: any, n: N) => void) => (el: E, n: N, f: Fn, d: number[]): void => bind(d, ($) => w(el, f($), n));
+
+/** The binding writers: `txt(el, f, d)`, `show(el, f, d)`, `attr` / `cls` / `sty` / `prop(el, n, f, d)`, each writing as its value writer above. */
+export const txt = (el: Node, f: Fn, d: number[]): void => bind(d, ($) => setText(el, f($)));
+export const show = (el: Element, f: Fn, d: number[]): void => bind(d, ($) => setShow(el, f($)));
+export const attr = writer(setAttr);
+export const cls = writer(setClass);
+export const sty = writer(setStyle);
+export const prop = writer(setProp);

@@ -1,5 +1,5 @@
 import { page as page1 } from "@tiaforge-ui/sinter/next/core";
-import { txt, at, tpl, root } from "@tiaforge-ui/sinter/next/dom";
+import { setText, tpl, root, txt } from "@tiaforge-ui/sinter/next/dom";
 import { list } from "@tiaforge-ui/sinter/next/list";
 import { url } from "@tiaforge-ui/sinter/next/url";
 import "@tiaforge-ui/sinter/next/req-token";
@@ -17,15 +17,11 @@ page1(PS, T, (pg) => {
   $lang("en");
   resource(pg, "articles", ($) => "/api/articles" + $hq([["tag", ($.$url.tag)]]), { d: [11,12,13], w: ($) => ($.$url.feed != 'following'), k: ["slug"], s: "articles", t: "articlesCount", x: [pager({ z: 10, l: "limit", p: "offset", o: 1, m: "page" }), cache()] });
   resource(pg, "feed", ($) => "/api/articles/feed", { d: [11], w: ($) => ($.$url.feed == 'following'), k: ["id"], s: "articles", x: [append({ z: 20, l: "limit", c: ($) => ({ before: $.$p.id }), d: ["direction","first","next"] })] });
-  tpl(0, (n) => {
-    txt(at(n, [0]), ($) => ($.a.title + ' ' + date($.a.createdAt, 'long')), [0]);
-  });
-  tpl(1, (n) => {
-    txt(at(n, [0]), ($) => ($.a.title), []);
-  });
-  list(root(0), 0, ($) => ($.$r.articles), [8], { i: "a", ii: "$i0", k: ($) => ($.a.slug) });
+  tpl(0, () => {});
+  tpl(1, () => {});
+  list(root(0), 0, ($) => ($.$r.articles), [8], { i: "a", ii: "$i0", k: ($) => ($.a.slug), r: [(n) => [n], [[setText, ($) => ($.a.title + ' ' + date($.a.createdAt, 'long'))]], {"0":1}] });
   txt(root(1), ($) => ('page ' + $.$meta.articles.page + ' of ' + $.$meta.articles.pages), [3,4]);
-  list(root(2), 1, ($) => ($.$r.feed), [9], { i: "a", ii: "$i1", k: ($) => ($.a.id) });
+  list(root(2), 1, ($) => ($.$r.feed), [9], { i: "a", ii: "$i1", k: ($) => ($.a.id), r: [(n) => [n], [[setText, ($) => ($.a.title)]], {}] });
 });
 
 // todo: []

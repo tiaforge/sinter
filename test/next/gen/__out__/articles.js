@@ -1,5 +1,5 @@
 import { page as page1 } from "@tiaforge-ui/sinter/next/core";
-import { root, txt, at, tpl, show } from "@tiaforge-ui/sinter/next/dom";
+import { root, setText, tpl, show, txt } from "@tiaforge-ui/sinter/next/dom";
 import { list } from "@tiaforge-ui/sinter/next/list";
 import { state } from "@tiaforge-ui/sinter/next/scope";
 import "@tiaforge-ui/sinter/next/req-token";
@@ -18,20 +18,15 @@ page1(PS, T, (pg) => {
     resource(pg, "articles", ($) => "/api/articles" + $hq([["tag", ($.$s0.tag)], ["offset", (($.$s0.page - 1) * 10)], "limit=10"]), { d: [17,18], k: ["slug"], s: "articles", t: "articlesCount", o: "-createdAt", x: [cache(300000)] });
     resource(pg, "tags", ($) => "/api/tags", { s: "tags", lo: 1 });
   });
-  tpl(0, (n) => {
-    txt(at(n, [0,0]), ($) => ($.a.title), []);
-    txt(at(n, [0,1]), ($) => (date($.a.createdAt)), [0]);
-  });
-  tpl(1, (n) => {
-    txt(at(n, [0]), f12, []);
-  });
+  tpl(0, () => {});
+  tpl(1, () => {});
   state(root(0), 0, f0, () => {
     show(root(2), ($) => ($.$r.user), [12]);
     txt(root(3), ($) => ($.$r.user?.username), [13]);
     show(root(4), ($) => ($.$meta.articles.loading && !$.$r.articles.length), [3,10]);
-    list(root(5), 0, ($) => ($.$r.articles), [9], { i: "a", ii: "$i0", k: ($) => ($.a.slug) });
+    list(root(5), 0, ($) => ($.$r.articles), [9], { i: "a", ii: "$i0", k: ($) => ($.a.slug), r: [(n) => { const a = n.firstChild, b = a.nextSibling; return [a, b]; }, [[setText, ($) => ($.a.title)], [setText, ($) => (date($.a.createdAt))]], {"0":2}] });
     txt(root(6), ($) => (($.$meta.articles.total ?? 0) + ' articles'), [4]);
-    list(root(7), 1, ($) => ($.$r.tags), [11], { i: "t", ii: "$i1", k: f12 });
+    list(root(7), 1, ($) => ($.$r.tags), [11], { i: "t", ii: "$i1", k: f12, r: [(n) => [n], [[setText, f12]], {}] });
   });
 });
 
