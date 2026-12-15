@@ -13,7 +13,7 @@ import { when } from '@tiaforge-ui/sinter/next/if';
 import { list } from '@tiaforge-ui/sinter/next/list';
 import { resource } from '@tiaforge-ui/sinter/next/res';
 const T = ['<b>…</b>', /* template HTML by template id (main's ids) */];
-const PS = { p: [...], k: {...}, r: [...], x: {...} };      // main's PathTable, as compactIR writes it
+const PS = { p: [...], k: {...}, r: [...], x: {...} };      // main's PathTable, trimmed (see "Size lever 2")
 page(PS, T, (pg, $) => {
   tpl(2, (n, $) => { txt(at(n, [0, 1]), ($) => $.$r.user.name, [9]); });    // template 2's make function
   resource(pg, 'articles', ($) => `/articles?tag=${$.$url.tag ?? ''}`, { d: [17], k: ['slug'] });
@@ -222,6 +222,20 @@ api.ts (1.13).
   (`classList.toggle(n, on)`, which adds or removes nothing when it is already so), so a class the template's source
   `class` attribute gave is removed on a falsy first value. Main's flag only lets it skip that call on clones without
   a `class` attribute.
+
+## Size lever 2: what the generator writes compactly
+
+The page code is near what it says after gzip (glue and repetition cost little); what is left out is what the runtime
+never reads, and a const only where it saves a function per row (measurements: the lever 2 report).
+- **The path table** (gen/compact.ts): `p` and `k` are read by `mark()` only, for the `{name}` segments above the
+  written node; `k` keeps its `{name}` entries and `p` a node's parent only where a `{name}` node is above it (a hole
+  elsewhere: `ps.p[n]` is undefined and the walk up stops). `r` and `x` as the compiler wrote them. A dev table (with
+  `n`) is written whole. A module that needs more of `p` / `k` (a dev check, a write by path) changes compact.ts with it.
+- **`ListDef.ii`**: absent means `$i<t>` (the compiler's name for template `t`'s internal index); written only when it
+  differs.
+- **`tpl(t)`**: a template with nothing bound (the make function defaults to one that binds nothing).
+- **Functions** used twice or more are one `const` where a row's template (a list's, or one it renders) uses them, so
+  every row shares it; elsewhere (the mount's code, a branch's) each use is written in place, which compresses better.
 
 ## dom.ts and if.ts (task 1.2)
 
