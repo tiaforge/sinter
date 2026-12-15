@@ -137,6 +137,23 @@ export const FIXTURES: Record<string, Fixture> = {
     apis: { main: { base: '/api', default: true, token: { storage: 'local:jwt', scheme: 'Token', required: ['GET /articles/feed'], signIn: '/login' },
       operations: { 'GET /articles': { select: 'articles', key: 'slug', total: 'articlesCount', query: ['tag', 'offset', 'limit'] }, 'GET /articles/feed': { select: 'articles', key: 'id', query: ['before', 'limit', 'direction'] } } } },
   },
+  // the inline early script's page (task 1.15): `$url` from two path patterns and the query, an API on another origin
+  // with a token (one request needs it), a constant URL (a preload link), a request whose URL reads state (not early)
+  inline: {
+    html: `<!doctype html><html lang="en" data-sn-path="/article/:slug /p/:user/:tab"><head><title>t</title></head><body>
+<main data-sn-state="{ n: 1 }">${W('n++')}
+<sn-resource cache name="article" src="/articles/{$url.slug}"></sn-resource>
+<sn-resource name="comments" src="/articles/{$url.slug}/comments?sort={$url.sort}"></sn-resource>
+<sn-resource name="profile" src="/profiles/{$url.user}/{$url.tab}"></sn-resource>
+<sn-resource name="user" src="/user"></sn-resource>
+<sn-resource name="tags" src="/tags"></sn-resource>
+<sn-resource name="nth" src="/nth/{n}"></sn-resource>
+<p data-sn-text="article?.title + comments.length + profile?.name + user?.name + tags.length + nth"></p>
+</main>
+</body></html>`,
+    apis: { main: { base: 'https://api.example.org/api', default: true, token: { storage: 'local:jwt', scheme: 'Token', required: ['GET /user'] },
+      operations: { 'GET /articles/{slug}': {}, 'GET /articles/{slug}/comments': { query: ['sort'] }, 'GET /profiles/{user}/{tab}': {}, 'GET /user': {}, 'GET /tags': {}, 'GET /nth/{n}': {} } } },
+  },
   // a binding of an earlier root, and a state init, read resources declared in later state scopes: every resource is
   // made first, the scopes whose state a resource makes after it
   scopes: {

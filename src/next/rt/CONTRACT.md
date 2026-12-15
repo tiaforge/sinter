@@ -163,7 +163,7 @@ api.ts (1.13).
   `paginate: { keyset, … }` and `jump` are not here (no task yet; main's keyset moves are a later extension).
 - The request URL is the resource's URL, then `?` (or `&` if it has a query), then the page's parameters in this order:
   numbered `page|skip, size`; append `cursor fields…, size, direction` (a reload after appending: `size` = the items
-  loaded, `first`). The inline script (1.13) computes an early page request the same way (main's `withParams`
+  loaded, `first`). The inline script (1.15) computes an early page request the same way (main's `withParams`
   re-encoded the base query; this does not).
 - `page(name, target)` compiles to `r.p(target)` on `$.$r`'s resource (`pg.rs[name]`). A computed target that is not a
   direction sets `$meta.<name>.error` (`page(name, "x"): not a direction`) and reports it through `onFail`; the
@@ -445,6 +445,37 @@ branch a stored token opens once its resource loads is written before its anchor
 - fonts.ts `fonts()`: the deferred web fonts (`<noscript data-sn-fonts>`, main's `deferFonts`) as main's early
   script loads them: after `load` (2 s after the first paint at most), at once when `localStorage['sn-fonts']` holds
   their URL. Called by the first-render module of a page whose stylesheet has fitted fallbacks (`NextDeps.fonts`).
+
+## The inline early script (task 1.15, gen/inline.ts)
+
+- In a build, each page's `<head>` gets (at main's head mark, else at the start of `<head>`) one inline `<script>`:
+  the CSS branches' facts script (task 1.16), then `;` and the early requests' script, which starts the requests whose URL only the browser knows: it reads `location` (`$url` as url.ts reads it:
+  the query's last value, the first `data-sn-path` pattern with as many segments), the stored token
+  (req-token.ts's storage and key) and nothing else. Each goes out with `priority: 'high'`, the headers req.ts and
+  req-token.ts send (`accept`, the API's static headers, the token header when one is stored, `configure({ early:
+  { headers } })`'s), the API's credentials, and is put in `globalThis[Symbol.for('sinter.er')]` (absolute URL ->
+  `{ p, c, s }`, handover.ts above). The URL is the resource's own compiled URL function printed again (literals,
+  `$.$url.<name>`, operators, `$hv`, `$hq`), the pager's parameters added as res-pager.ts adds them; code of any other
+  shape leaves the resource to the page. A request whose API needs the token is made only with one stored; a path
+  value `$hv` refuses skips that request only.
+- A constant URL a link can request as the page will (main's `preloaded`: no token, no headers, no `model`) is a
+  `<link rel="preload" as="fetch" crossorigin>` instead; an API on another origin gets a `preconnect` link.
+- Cap: 800 B raw (caps.ts `CAPS.inline`) for the whole head script, facts and requests (`earlyHead`'s `cap`: 800
+  less the facts script and its `;`); over it, the request whose removal shrinks the script most is left to the
+  page, one by one (the build's info line lists them); a script over 600 B is a warning.
+- Source: `CompiledParts.prefetch` compiled with `backend: 'next'` (compiler addition 1): each entry's resource name
+  `n`, its API's settings `a` (into `as`), `r` needs the token, `p` preloaded, `l` waits for the page (`lo`,
+  `loadsLate`, an origin not allowed). Main's parts are unchanged.
+- A page whose script requests anything imports handover.ts (its effect); the rest of the page is unchanged.
+- `configure({ early: { safe: true } | { headers } })` (api.ts; read statically from the config module,
+  request-hooks.ts `earlyDeclared`): the app's `request` middleware passes the early GETs on unchanged, or only adds
+  these constant headers. Without it, an app with middleware sends early only what main's early file would
+  (`changesRequests`, compiler `loadsLate`: an API's own token requests, operations the spec says are public). A middleware that changes a request anyway makes a second request (handover.ts aborts the early
+  one), except a preload link's, which the browser matches by URL.
+- `data-sn-signed-in` is not in the script (it did not fit the cap beside RealWorld home's requests): the page's
+  first-render code calls **`guard(pg, { s, k }, signIn, f?)`** (signed-in.ts) after `url()`: no token stored and `f`
+  true, the visitor goes to `signIn` (`replace`, the return URL as api.ts stores it), the document is hidden, and the
+  mount returns. Decided once per page (`pg.si`). After a 401 and on a `$url` change: phase 2.
 
 ## render() on the next back end (`src/testing/next.ts`, task 1.9)
 

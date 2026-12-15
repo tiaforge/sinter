@@ -38,6 +38,7 @@ import * as form from '../next/rt/form.js';
 import * as fields from '../next/rt/fields.js';
 import * as items from '../next/rt/items.js';
 import * as typing from '../next/rt/typing.js';
+import * as signedIn from '../next/rt/signed-in.js';
 import { env as rtEnv, setEnv } from '../next/rt/env.js';
 import { R, type Wrap } from '../next/rt/req.js';
 import { schemesOf } from '../shared/safe.js';
@@ -47,7 +48,7 @@ const RT = '@tiaforge-ui/sinter/next/';
 /** The modules generated code imports, by specifier (gen/imports.ts `RT_MODULES`). */
 const RT_MODULES: Record<string, object> = {
   core, dom, if: iff, list, scope, url, 'req-token': reqToken, 'req-token-issue': reqTokenIssue, api, res, 'res-call': resCall, 'res-pager': resPager, 'res-cache': resCache, helpers: helpersRt,
-  events, model, handlers, act, form, fields, items, typing,
+  events, model, handlers, act, form, fields, items, typing, 'signed-in': signedIn,
 };
 /** Where the test's own helpers, namespaces and action functions are imported from (no path a page could have). */
 const HELPERS = 'sinter-test:helpers', NS = 'sinter-test:ns:', ACTIONS = 'sinter-test:actions', ACTION_NS = 'sinter-test:actions:';

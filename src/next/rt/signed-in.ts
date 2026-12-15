@@ -8,11 +8,16 @@ import type { Page } from './core.js';
 import { env, href, replace, session, storage } from './env.js';
 import { signInTarget, type LoginRedirectOptions } from './api.js';
 
-/** True when the visitor was sent to sign in (the mount stops). `t`: the token's storage and key; `i`: the API's `signIn`; `f`: the condition. */
-export const guard = (pg: Page, t: { s: 'l' | 's'; k: string }, i: string | LoginRedirectOptions, f?: ($: any) => unknown): boolean => {
-  try { if ((t.s == 's' ? session : storage)()?.getItem(t.k) || (f && !f(pg.$))) return false; } catch { return false; }
+/**
+ * True when the visitor was sent to sign in (the mount stops). `t`: the token's storage and key; `i`: the API's
+ * `signIn`; `f`: the condition. Decided once per page: the wire pass runs the page's setup again and gets the answer
+ * the paint pass had.
+ */
+export const guard = (pg: Page & { si?: boolean }, t: { s: 'l' | 's'; k: string }, i: string | LoginRedirectOptions, f?: ($: any) => unknown): boolean => {
+  if (pg.si != null) return pg.si;
+  try { if ((t.s == 's' ? session : storage)()?.getItem(t.k) || (f && !f(pg.$))) return (pg.si = false); } catch { return (pg.si = false); }
   // (a test's environment navigates nowhere: its document stays as it is)
   if (!env.replace) document.documentElement.hidden = true;
   replace(signInTarget(i, href(), session()));
-  return true;
+  return (pg.si = true);
 };

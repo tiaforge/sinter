@@ -470,10 +470,15 @@ class Writer {
       return code.replace('\u0001+', pre ? S(pre) + '+' : '').replace(/new URL\(("https?:\/\/[^"]*"\+u),L\)/, 'new URL($1)');
       // (req-token.ts `read`: none for an empty value too; storage that throws ends the script, below)
     }), ...[...this.tokens].map(([k, v]) => `${v}=${k[0] == 's' ? 'sessionStorage' : 'localStorage'}.getItem(${S(k.slice(1))})`), ...urls);
-    const body = calls.map((r) => (r.conds.length ? `${r.conds.join('&&')}&&` : '') + `${r.f}(${r.url});`).join('');
+    // (a path value `$hv` refuses throws: that request is not made, as the page makes none; one before others has its
+    // own `try`, so theirs still go)
+    const body = calls.map((r, i) => {
+      const c = (r.conds.length ? `${r.conds.join('&&')}&&` : '') + `${r.f}(${r.url});`;
+      return i < calls.length - 1 && c.includes('H(') ? `try{${c}}catch{}` : c;
+    }).join('');
     this.inlineOnce(head, body);
-    // (one `try` around it all: what throws (a path value `$hv` refuses, a segment that does not decode, which the page
-    // reads otherwise) sends nothing more early; the page sends its own)
+    // (one `try` around it all: what else throws (a segment that does not decode, which the page reads otherwise,
+    // storage that refuses) sends nothing more early; the page sends its own)
     return `try{let ${head.join(',')};${body}}catch{}`;
   }
 }

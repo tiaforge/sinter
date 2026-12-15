@@ -1,0 +1,169 @@
+// @vitest-environment node
+// The inline early script (src/next/gen/inline.ts, task 1.15): which requests a page's head starts, and that each
+// goes out with the URL, headers and credentials the page's own request has (rt/handover.ts adopts it only then).
+// The script runs here against a stub `location`, storage and `fetch`; the URLs it makes are checked against the
+// page's own URL functions (src/shared/url.ts, res-pager.ts's rule for the page parameters) for many URLs.
+import { describe, expect, test } from 'vitest';
+import { $hq, $hv, readUrl } from '../../../src/shared/url.js';
+import type { IR } from '../../../src/ir.js';
+import { EARLY_CAP, earlyHead, fold } from '../../../src/next/gen/inline.js';
+import { generatePage } from '../../../src/next/gen/index.js';
+import { earlyDeclared } from '../../../src/request-hooks.js';
+import { compileFixture, fixtureOpts } from './fixtures.js';
+
+const ORIGIN = 'https://api.example.org';
+const parts = (name: string) => compileFixture(name, { backend: 'next', origins: [ORIGIN] });
+const ER = Symbol.for('sinter.er');
+
+interface Sent { url: string; headers: Record<string, string>; priority?: string; signal?: AbortSignal }
+/** Runs a page's script at `href` with `token` stored (`jwt`): the requests it sent, the handover map it left. */
+function run(script: string, href: string, token: string | null = null) {
+  const sent: Sent[] = [];
+  const fetch = (url: string, o: { headers: Record<string, string>; priority?: string; signal?: AbortSignal }) => {
+    sent.push({ url, ...o });
+    return Promise.reject(new Error('offline'));
+  };
+  const storage = { getItem: (k: string) => (k == 'jwt' ? token : null) };
+  try {
+    new Function('location', 'localStorage', 'sessionStorage', 'fetch', script)(new URL(href), storage, storage, fetch);
+    const m = (globalThis as Record<symbol, unknown>)[ER] as Map<string, { p: Promise<Response>; c: AbortController; s: string }> | undefined;
+    return { sent, map: m ?? new Map() };
+  } finally { delete (globalThis as Record<symbol, unknown>)[ER]; }
+}
+
+/** The page's own request URL of resource `name` at `href` (null: none), as the page module computes it. */
+function pageUrl(p: ReturnType<typeof parts>, name: string, href: string): string | null {
+  const ir = p.ir as IR, def = ir.resources.find((r) => r.name == name)!;
+  const $ = { $url: readUrl(href, p.prefetch?.path ?? []) };
+  const f = (i: number) => new Function('$hv', '$hq', `return (${p.fns[i]})`)($hv, $hq) as (s: unknown) => unknown;
+  if (def.when != null && !f(def.when)($)) return null;
+  let u = f(def.u!)($) as string | null;
+  if (u == null) return null;
+  // res-pager.ts: the URL, `?` or `&`, its page parameters (the first page's, or `model`'s)
+  const pg = def.paginate;
+  if (pg) {
+    const z = pg.size, m = pg.model ? modelName(pg.model) : null, n = m ? Math.max(Number.parseInt(String($.$url[m] ?? '')) || 1, 1) : 1;
+    const q = pg.mode == 'append' ? { [pg.sizeParam]: z, [pg.directionParam!]: pg.directionValues?.first ?? 'first' }
+      : { [pg.skipParam ?? pg.pageParam!]: pg.skipParam ? (n - 1) * z : n, [pg.sizeParam]: z };
+    u = u + (u.includes('?') ? '&' : '?') + new URLSearchParams(q as Record<string, string>);
+  }
+  return new URL(u, href).href;
+}
+/** the `$url` parameter of a pager's `model` */
+const modelName = (m: unknown) => String(m).replace(/^\$url\./, '');
+
+/** The headers req.ts and req-token.ts send for a request (no API headers in these pages), lowercase, sorted. */
+const headers = (token: string | null) => ({ accept: 'application/json', ...(token ? { authorization: `Token ${token}` } : {}) });
+/** rt/handover.ts's signature of a GET request req.ts makes */
+const signature = (h: Record<string, string>) => ['GET', 'same-origin', ...Object.entries(h).sort().map(([k, v]) => `${k},${v}`)].join('|');
+
+describe('the inline early script', () => {
+  test('home: `$url` from the query, a numbered pager on `$url.page`, `when` over `$url`, a token request', () => {
+    const p = parts('home'), head = earlyHead(p);
+    expect(head.early).toEqual(['articles', 'feed']);
+    expect(head.script!.length).toBeLessThanOrEqual(EARLY_CAP);
+    // every URL: the page's own string, for each request it makes, and none it does not
+    const hrefs = ['/', '/?tag=dragons', '/?tag=a%20b&page=3', '/?tag=..&page=0', '/?tag=.', '/?page=-4', '/?page=2.7', '/?page=abc',
+      '/?tag=%E2%9C%93&tag=last', '/?tag=', '/?feed=following', '/?feed=following&page=2', '/?feed=other', '/x/y?tag=a&b=c#h'];
+    for (const h of hrefs) for (const token of [null, 'T0k']) {
+      const href = 'https://app.example.org' + h, { sent, map } = run(head.script!, href, token);
+      const want = ['articles', 'feed'].map((n) => pageUrl(p, n, href)).filter((u): u is string => u != null);
+      // (the feed needs the token: not sent without one)
+      const expected = token ? want : want.filter((u) => !u.includes('/feed'));
+      expect(sent.map((s) => s.url), `${h} ${token}`).toEqual(expected);
+      expect([...map.keys()]).toEqual(expected);
+      for (const s of sent) {
+        expect(s.priority).toBe('high');
+        expect(s.headers).toEqual(headers(token));
+        expect(map.get(s.url)!.s).toBe(signature(headers(token)));
+        expect(map.get(s.url)!.c.signal).toBe(s.signal);
+      }
+    }
+  });
+
+  test('path patterns, an API on another origin: each request its own, a refused path value skips only its request', () => {
+    const p = parts('inline'), head = earlyHead(p);
+    expect(head.links).toEqual([`<link rel="preconnect" href="${ORIGIN}" crossorigin>`]);
+    // `nth` reads state: the page makes it; the script is over the cap with `comments` too
+    expect(head.early).toEqual(['article', 'profile', 'user', 'tags']);
+    expect(head.left).toEqual([`comments: the script would be over ${EARLY_CAP} B`]);
+    expect(head.script!.length).toBeLessThanOrEqual(EARLY_CAP);
+    const at = (h: string, token: string | null = null) => run(head.script!, 'https://app.example.org' + h, token).sent.map((s) => s.url);
+    const page = (h: string, names: string[]) => names.map((n) => pageUrl(p, n, 'https://app.example.org' + h));
+    expect(at('/article/how%20to')).toEqual(page('/article/how%20to', ['article', 'tags']));
+    expect(at('/article/how%20to')).toEqual([`${ORIGIN}/api/articles/how%20to`, `${ORIGIN}/api/tags`]);
+    expect(at('//article//x/', 'T')).toEqual(page('//article//x/', ['article', 'user', 'tags']));
+    expect(at('/p/ada/posts?x=1')).toEqual(page('/p/ada/posts', ['profile', 'tags']));
+    // a dot segment the page refuses too; a path that matches no pattern: the others still go
+    expect(at('/article/..')).toEqual([`${ORIGIN}/api/tags`]);
+    expect(at('/p/ada/.', 'T')).toEqual([`${ORIGIN}/api/user`, `${ORIGIN}/api/tags`]);
+    expect(at('/elsewhere')).toEqual([`${ORIGIN}/api/tags`]);
+    // a segment that does not decode: nothing early (the page sends its own)
+    expect(at('/article/%E0%A4%A')).toEqual([]);
+  });
+
+  test('storage that throws: nothing early, and no error', () => {
+    const head = earlyHead(parts('inline'));
+    const sent: string[] = [];
+    expect(() => new Function('location', 'localStorage', 'fetch', head.script!)(new URL('https://a.org/article/x'), { getItem() { throw new Error('denied'); } }, (u: string) => { sent.push(u); return Promise.resolve(); })).not.toThrow();
+    delete (globalThis as Record<symbol, unknown>)[ER];
+    expect(sent).toEqual([]);
+  });
+
+  test('a constant URL a link can request as the page will: a preload link, no script', () => {
+    const head = earlyHead(parts('scopes'));
+    expect(head).toEqual({ script: null, links: ['<link rel="preload" as="fetch" crossorigin href="/api/one">'], early: [], left: [] });
+  });
+
+  test('the middleware\'s declared headers: sent early too, in the signature; no preload link then', () => {
+    const head = earlyHead(parts('scopes'), { headers: { 'X-App': 'v1' } });
+    expect(head.links).toEqual([]);
+    expect(head.early).toEqual(['one']);
+    const { sent, map } = run(head.script!, 'https://app.example.org/');
+    const h = { accept: 'application/json', 'x-app': 'v1' };
+    expect(sent.map((s) => [s.url, s.headers])).toEqual([['https://app.example.org/api/one', h]]);
+    expect(map.get('https://app.example.org/api/one')!.s).toBe(signature(h));
+  });
+
+  test('a page without resources, a resource that loads late: no script, no handover module', () => {
+    expect(earlyHead(parts('lists'))).toEqual({ script: null, links: [], early: [], left: [] });
+    const out = generatePage(parts('articles'), { todo: 'skip', ...fixtureOpts('articles'), early: {} });
+    // (`tags` is read only in a dialog: it waits for the page)
+    expect(out.early!.early).toEqual(['user']);
+    expect(out.imports).toContain('@tiaforge-ui/sinter/next/handover');
+    const none = generatePage(parts('scopes'), { todo: 'skip', ...fixtureOpts('scopes'), early: {} });
+    expect(none.early!.script).toBeNull();
+    expect(none.imports).not.toContain('@tiaforge-ui/sinter/next/handover');
+    expect(generatePage(parts('articles'), { todo: 'skip', ...fixtureOpts('articles') }).early).toBeUndefined();
+  });
+
+  test('fold joins adjacent string literals at the top level only', () => {
+    expect(fold('"/a"+"?"+x')).toBe('"/a?"+x');
+    expect(fold('x+"a"+"b"')).toBe('x+"ab"');
+    expect(fold('F("a"+"b")+"c"')).toBe('F("a"+"b")+"c"');
+    expect(fold('"a\\"+"+"b"')).toBe('"a\\"+b"');
+  });
+});
+
+describe('compiler addition 1: the next back end\'s prefetch fields', () => {
+  test('only with `backend: \'next\'`: main\'s parts are as they were', () => {
+    const main = compileFixture('home'), next = parts('home');
+    expect(main.prefetch?.res.some((r) => 'n' in r || 'a' in r || 'r' in r)).toBe(false);
+    expect(main.prefetch && 'as' in main.prefetch).toBe(false);
+    expect(next.prefetch!.res.map((r) => [r.n, r.a, r.r])).toEqual([['articles', 0, undefined], ['feed', 0, 1]]);
+    expect(next.prefetch!.as).toEqual([{ t: { s: 'l', k: 'jwt', h: 'Authorization', p: 'Token ' } }]);
+  });
+});
+
+describe('configure({ early }) as the build reads it', () => {
+  const cfg = (body: string) => `import { configure } from '@tiaforge-ui/sinter';\n${body}`;
+  test('safe, constant headers; anything else is no declaration', () => {
+    expect(earlyDeclared(cfg('configure({ early: { safe: true } });'))).toEqual({ safe: true });
+    expect(earlyDeclared(cfg('configure({ middleware: [m], early: { headers: { "X-App": "1", b: \'2\' } } });'))).toEqual({ headers: { 'X-App': '1', b: '2' } });
+    expect(earlyDeclared(cfg('configure({ early: { headers: { a: v } } });'))).toBeNull();
+    expect(earlyDeclared(cfg('configure({ early: { safe: false } });'))).toBeNull();
+    expect(earlyDeclared(cfg('configure({ early: { safe: true, headers: {} } });'))).toBeNull();
+    expect(earlyDeclared('import { configure } from "./mine";\nconfigure({ early: { safe: true } });')).toBeNull();
+    expect(earlyDeclared(cfg('configure({ middleware: [m] });'))).toBeNull();
+  });
+});

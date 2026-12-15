@@ -36,8 +36,9 @@ const PERSIST = later('1.11', 'persisted state (`data-sn-persist`)');
 const OPTIMISTIC = later('1.11', 'optimistic actions (`data-sn-optimistic`)');
 const WRITE_THROUGH = later('1.11', 'write-through of an action\'s response');
 const OPTIMISTIC_API = later('1.11', 'the islands\' `app.optimistic()`');
-const SIGNED_IN = later('1.15', '`data-sn-signed-in`');
+
 const LAZY_HELPERS = later('1.18', 'lazy helpers and `compute`');
+const SIGNED_IN = later('phase 2', '`data-sn-signed-in` after a 401 or a `$url` change (at mount: task 1.15)');
 const EMBED = later('phase 2', 'embedded data (`data-sn-resource`, `file:` resources)');
 const SCRIPTS = later('phase 2', 'component scripts');
 const EACH = later('phase 2', '`each` resources');
@@ -501,7 +502,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'templates shared by several definitions > a string that spells a definition\'s props name is not renamed with it': APP_IR,
   },
   'test/behaviour/signed-in.test.ts': {
-    'the page module > no token: to sign in, in the current entry, with the return URL; a token: stays': SIGNED_IN,
     'the page module > a condition over $url: only when it holds, also when a change makes it hold': SIGNED_IN,
     'the page module > a 401 that takes the token sends the visitor on; signOut() leaves it to the handler': SIGNED_IN,
     'the early script > signed out: to sign in before anything renders or is requested': FIRST_PAINT,
@@ -592,6 +592,10 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
 export const WITHOUT: Record<string, string[]> = {
   'test/behaviour/early-closed.test.ts': [
     'a field its state literal names more than once is not known to start as written > `__proto__` in the state literal: the first paint is what the page module renders',
+  ],
+  // (at mount, task 1.15: no 401 and no `$url` change in this test)
+  'test/behaviour/signed-in.test.ts': [
+    'the page module > no token: to sign in, in the current entry, with the return URL; a token: stays',
   ],
 };
 
