@@ -219,8 +219,9 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
       if (dev) return;
       const c = r!, sourcemap = c.build.sourcemap;
       for (const [rel, chunk] of await bundleAll()) {
-        let code = chunk.code!;
-        if (mode === 'inline') { scripts.set(rel, { inline: code.replace(/\n?\/\/# sourceMappingURL=.*\n?$/, '') }); continue; }
+        // (the nested build's own map comment names its file: this build writes its own)
+        let code = chunk.code!.replace(/\n?\/\/# sourceMappingURL=\S*\s*$/, '');
+        if (mode === 'inline') { scripts.set(rel, { inline: code }); continue; }
         const name = rel.replace(/\.html$/, '').replace(/[^\w-]+/g, '-');
         const fileName = posix.join(c.build.assetsDir, `${name}-${createHash('sha256').update(code).digest('base64url').slice(0, 8)}.js`);
         if (chunk.map && sourcemap) {
