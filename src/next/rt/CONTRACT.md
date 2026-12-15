@@ -537,8 +537,9 @@ other rt module must stay free of top-level effects, or a page that imports it o
   before the table is there: a waiter).
 - **The build** (plugin.ts): three nested builds per split page: the first script as generated (a probe: which
   modules it holds, their exports), the rest module against it (each module the first script holds is a virtual
-  `\0sn-bridge:<id>` whose exports are pure reads of `sn$["skN_"]`: one runtime, one page context), then the first
-  script again with the rest file's URL and, appended, `Object.assign(globalThis.sn$ ??= {}, { skN_: … })` for the
+  `\0sn-bridge:<id>` whose exports are pure reads of `sn$["sM_E"]`, M the module's place among the sorted module ids and E the export's among
+  its sorted exports, so every build gives the same keys: one runtime, one page context), then the first
+  script again with the rest file's URL and, appended, `Object.assign(globalThis.sn$ ??= {}, { sM_E: … })` for the
   keys the rest file kept. Size lever 3: a stateless runtime function the rest reads (plugin.ts `COPY`: env.ts's
   functions, `model.read`, api.ts's `signIn` / `signInTarget` / middleware helpers, res.ts `sort` / `at`, res-cache.ts
   `keys`, req.ts `isAbort`, scope.ts `sidOf`, url.ts `REPLACE` / `PUSH`, exec.ts `exec`) comes from a copy of its module
