@@ -1,0 +1,142 @@
+// `paginate` on a resource (docs/proposals/next-backend.md §1.5; main's src/paginate.ts), two extensions a page
+// imports apart: `pager` for numbered pages (the page number, or with `numbered: 'offset'` the items to skip), the
+// page kept in the URL or not (`model: $url.page`), and `append` (`next` adds the page after the last item, by its
+// cursor). Each adds the page's query parameters to the resource's URL (`r.w`), so res.ts's own rule loads a page:
+// the URL changed. `$meta.<name>` gets `page` (numbered), `pages`, `from`, `to`, `hasPrev`, `hasNext` when a page is
+// stored; `page(name, target)` calls `r.p`.
+//
+// The resource's URL changing otherwise (a filter, `when`) starts again at the first page; with `model`, by deleting
+// the parameter (a replace), except after Back or Forward (url.ts `ul.b`) and for the first URL after mount, which
+// restore the URL's page. `model`: `page()` loads nothing itself, it writes the parameter (a push) and the pager
+// follows it; the resource's dependencies include `$url.<model>` (the generator's part). Append: a reload asks for
+// everything loaded so far in one request; appended data is not the URL's (`r.u` null), so res-cache.ts keeps only
+// the first page.
+import { mark, type Page } from './core.js';
+import { SinterError } from './req.js';
+import { at, onFail, type Res, type ResExt, type ResMeta } from './res.js';
+import type { Loc } from './url.js';
+
+/** What the generator writes for `paginate: { numbered, size, model, params, more }` (from main's `Paginate`). */
+export interface PagerOpts {
+  /** `size`, and the parameter that sends it (`params.size`, `limit`) */
+  z: number;
+  l: string;
+  /** the page parameter (`page`), or with `o` (`numbered: 'offset'`) the skip parameter (`offset`) */
+  p: string;
+  o?: 1;
+  /** `model: $url.<m>` */
+  m?: string;
+  /** `more`: the response path that says whether more items follow */
+  y?: string;
+}
+
+/** What the generator writes for `paginate: { append, size, params, directions, more }`. */
+export interface AppendOpts {
+  z: number;
+  l: string;
+  /** the cursor, read on the last item (`$.$p`) */
+  c: ($: any) => Record<string, unknown>;
+  /** the direction parameter, its `first` and `next` values */
+  d: [string, string, string];
+  y?: string;
+}
+
+/** `$meta.<name>` of a paginated resource. */
+export interface PageMeta extends ResMeta {
+  page?: number;
+  pages: number | null;
+  from: number | null;
+  to: number | null;
+  hasPrev: boolean;
+  hasNext: boolean;
+}
+
+/**
+ * Wraps `r.w`: `f` gives the page's parameters, added after the URL's own (the inline script's early request for a
+ * page builds the same string: the resource's URL, `?` or `&`, then the parameters in `f`'s order); `reset` runs
+ * when the URL without them changed, given whether it is not null and not the first URL made. Sets the meta's fields.
+ */
+const wrap = (r: Res, reset: (h: boolean) => void, f: () => Record<string, unknown>) => {
+  const w = r.w;
+  let b: string | null | undefined, h = 0;
+  Object.assign(r.meta, { pages: null, from: null, to: null, hasPrev: false, hasNext: false });
+  r.w = () => {
+    const u = w();
+    if (u !== b) {
+      reset(!!h && u != null);
+      h ||= +(u != null);
+      b = u;
+    }
+    return u == null ? u : u + (u.includes('?') ? '&' : '?') + new URLSearchParams(f() as Record<string, string>);
+  };
+};
+
+/** The page count a total makes (none: null); whether the response says more items follow (no `more` path: null). */
+const pages = (r: Res, z: number) => (r.meta.total != null ? Math.max(1, Math.ceil(r.meta.total / z)) : null);
+const more = (y: string | undefined, b: unknown) => (y ? !!at(y, b) : null);
+
+/** Numbered pages (`paginate: { numbered, … }`). */
+export const pager = (o: PagerOpts): ResExt => (r, pg: Page & { ul?: Loc }) => {
+  const $ = pg.$, m = r.meta as PageMeta, z = o.z, M = o.m,
+    // the URL's page (`?page=abc` is page 1)
+    url = () => Math.max(parseInt($.$url[M!]) || 1, 1),
+    write = (n: number, k: number) => { $.$u(M, ($.$url[M!] = n > 1 ? '' + n : null), k); mark(pg, pg.ps.x['$url.' + M]!); };
+  // `n`: the page asked for (without `model`); `q`: the page of the last URL made
+  let n = 1, q = 1;
+  wrap(r, (h) => {
+    n = 1;
+    if (h && M && !pg.ul?.b && url() > 1) write(1, 1);
+  }, () => ((q = M ? url() : n), { [o.p]: o.o ? (q - 1) * z : q, [o.l]: z }));
+  m.page = 1;
+  r.ok.unshift((b) => {
+    const k = r.data.length, p = pages(r, z), f = k ? (q - 1) * z + 1 : 0;
+    Object.assign(m, { page: q, pages: p, from: f, to: k ? f + k - 1 : 0, hasPrev: q > 1, hasNext: more(o.y, b) ?? (p != null ? q < p : k >= z) });
+  });
+  r.p = (g) => {
+    // a computed target that is not a direction
+    if (typeof g != 'number' && !/^(first|prev|next|last)$/.test(g)) {
+      const e = (m.error = new SinterError(null, g, `page(${r.name}, ${JSON.stringify(g)}): not a direction`));
+      onFail.f?.(r, e, pg);
+      return mark(pg, pg.ps.x['$meta.' + r.name]!);
+    }
+    if (r.w() == null) return;
+    // `model`: from the page last asked for (after a failure, the page shown); past the ends, and `next` while a
+    // page loads with no total known, nothing
+    const from = M && !m.error ? q : m.page!, p = m.pages;
+    if (g == 'prev' ? from <= 1 : g == 'next' ? (M && p != null ? from >= p : !m.hasNext || (!!M && m.loading)) : g == 'last' && p == null) return;
+    let i = Math.max(1, Math.floor(typeof g == 'number' ? g : g == 'first' ? 1 : g == 'prev' ? from - 1 : g == 'next' ? from + 1 : p!));
+    if (!M) { n = i; r.load(); return; }
+    if (p != null) i = Math.min(i, p);
+    // the page asked for already: loaded again only after a failure
+    if (i != q || i != url()) write(i, 4);
+    else if (m.error) r.load();
+  };
+};
+
+/** Append (`paginate: { append, … }`): `page(name, 'next')` only (the compiler refuses any other target). */
+export const append = (o: AppendOpts): ResExt => (r, pg) => {
+  const m = r.meta as PageMeta, z = o.z, set = r.set, d = o.d,
+    key = (x: any) => (r.o.k ? r.o.k.map((f) => x[f]).join('\x1f') : x);
+  // `x`: the cursor of the `next` that loads; `a`: pages were appended; `k`: the items the last load brought
+  let x: Record<string, unknown> | null = null, a = 0, k = 0;
+  wrap(r, () => { x = null; a = 0; }, () => ({ ...x, [o.l]: a ? Math.max(z, r.data.length) : z, [d[0]]: x ? d[2] : d[1] }));
+  // a `next` page joins the items loaded (a key's item replaced where it was)
+  r.set = (v, t) => {
+    k = v?.length ?? 0;
+    set(x && Array.isArray(v) ? [...new Map([...r.data, ...v].map((y) => [key(y), y])).values()] : v, t);
+  };
+  r.ok.unshift((b) => {
+    const y = more(o.y, b), all = r.data.length;
+    Object.assign(m, { pages: pages(r, z), from: +!!all, to: all, hasNext: x || !a ? y ?? k >= z : y ?? m.hasNext });
+    if (x) { x = null; a = 1; }
+    if (a) r.u = null;
+  });
+  r.p = (g) => {
+    if (g != 'next' || !m.hasNext || r.w() == null) return;
+    const s = Object.create(pg.$);
+    s.$p = r.data[r.data.length - 1];
+    // null fields are left out, as a URL template's parameters
+    x = Object.fromEntries(Object.entries(o.c(s) ?? {}).filter((e) => e[1] != null));
+    r.load();
+  };
+};

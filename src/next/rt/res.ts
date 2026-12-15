@@ -10,7 +10,8 @@
 // to render at paint-pass cost (DECISIONS: coordinator rule after 1.1); nothing here forces work.
 //
 // Extensions (`ResOpts.x`, e.g. res-cache.ts `cache(…)`) are called once, at creation, before the first load: they
-// read `r.o`, `r.w()` (the URL now), set data with `r.set()` and hear each successful load through `r.ok`.
+// read `r.o`, `r.w()` (the URL now), set data with `r.set()` and hear each successful load through `r.ok` (with the
+// response). An extension may replace `r.w` (res-pager.ts adds the page's parameters) and `r.set`.
 import { C, bind, mark, type Fn, type Page } from './core.js';
 import { clear, now, timeout } from './env.js';
 import { GONE, R, isAbort, send, toError, type SinterError } from './req.js';
@@ -42,10 +43,12 @@ export interface Res {
   w(): string | null;
   /** replaces the data (and the total, with `total`) and marks `$r.<name>` */
   set(data: any, total?: number | null): void;
-  /** called after each load that stored a response */
-  ok: Array<() => void>;
+  /** called after each load that stored a response, with the response (`more`: res-pager.ts reads it) */
+  ok: Array<(body: unknown) => void>;
   /** the reload's binding: loads if the URL changed; `y`: only keystrokes changed it, so once typing pauses */
   c(y?: boolean): void;
+  /** `page(name, target)`: res-pager.ts sets it on a paginated resource */
+  p?: (target: string | number) => void;
 }
 
 /**
@@ -91,7 +94,7 @@ export const onFail: { f?: (r: Res, e: SinterError, pg: Page) => void } = {};
 export const pages = new Map<ParentNode, Page>();
 
 /** The value at dotted `path` in `v` (`v` itself for none). */
-const at = (path: string | undefined, v: any): any => (path ? path.split('.').reduce((x, k) => x?.[k], v) : v);
+export const at = (path: string | undefined, v: any): any => (path ? path.split('.').reduce((x, k) => x?.[k], v) : v);
 
 let K: Intl.Collator | undefined;
 
@@ -151,7 +154,7 @@ export function resource(pg: Page, name: string, url: Fn, o: ResOpts): Res {
         meta.loadedAt = new Date(now());
         const v = o.t && at(o.t, b);
         r!.set(d === void 0 ? null : d, v == null ? null : +v);
-        for (const f of r!.ok) f();
+        for (const f of r!.ok) f(b);
       } catch (e) {
         if (k != n || isAbort(e)) return;
         // a 401 that took the token: signed out, as if not sent

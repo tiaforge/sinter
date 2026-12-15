@@ -102,7 +102,10 @@ Import the functions, never `globalThis` timers or `fetch` directly. req.ts's `R
   per key, sorted by `o.o` (nulls last, strings by a numeric collator). Empty: `[]` with `o.k` / `o.ls`, else null.
 - **Extensions** `o.x` run once, before the first load, with `(r, pg)`: they read `r.o`, `r.w()` (the URL now) and
   `r.u` (the URL of the data; null while `when` is false), write with `r.set(data, total?)` (marks `$r.<name>`), hear
-  each stored load through `r.ok`, and end with the page through `pg.o` (as res-cache.ts does).
+  each stored load through `r.ok` (called with the response body: res-pager.ts reads `more`), and end with the page
+  through `pg.o` (as res-cache.ts does). An extension may replace `r.w` and `r.set` (res-pager.ts: the page's
+  parameters, appended pages); res.ts calls them through `r`. `r.p(target)` is `page(name, target)` (res-pager.ts).
+  Order in `o.x`: a pager before `cache` (the cache reads `r.w()` at creation).
 - **Signed out**: `R.so(url)` (req.ts's field, set by req-token.ts from `needs()`): true, no request; the resource is
   loaded and empty (also after a 401 that took the token). **Failures**: `meta.error`, then `onFail.f(r, e, pg)` (api.ts:
   `sn-error` on `pg.n`, then `onError`). **Typing**: `C.t` waits `TYPING` ms (env `timeout`, kind `debounce`).
@@ -127,6 +130,39 @@ defaults and the configured ones), which `attr` and `attrAllowed` both read. Pha
 new view object on each call (not identity-stable; the data and meta it reads are the resource's own). The generator
 imports `@tiaforge-ui/sinter/next/api` on pages with resources (1.13), and package.json `sideEffects` lists api.ts.
 
+## Pagers (`res-pager.ts`, task 1.6)
+
+- Two extensions, a page imports the one its list uses: **`pager(o)`** for `paginate: { numbered, … }` (`o`: `z` size,
+  `l` size parameter, `p` page parameter or with `o: 1` (`numbered: 'offset'`) the skip parameter, `m` the `model`
+  parameter name, `y` the `more` path) and **`append(o)`** (`z`, `l`, `y`, `c` the cursor `($) => ({…})` read with
+  `$.$p` the last item in a child of the page scope, `d` `[direction parameter, first value, next value]`).
+  `paginate: { keyset, … }` and `jump` are not here (no task yet; main's keyset moves are a later extension).
+- The request URL is the resource's URL, then `?` (or `&` if it has a query), then the page's parameters in this order:
+  numbered `page|skip, size`; append `cursor fields…, size, direction` (a reload after appending: `size` = the items
+  loaded, `first`). The inline script (1.13) computes an early page request the same way (main's `withParams`
+  re-encoded the base query; this does not).
+- `page(name, target)` compiles to `r.p(target)` on `$.$r`'s resource (`pg.rs[name]`). A computed target that is not a
+  direction sets `$meta.<name>.error` (`page(name, "x"): not a direction`) and reports it through `onFail`; the
+  compiler refuses the rest (numbers and anything but `'next'` on append).
+- `model`: the generator includes the `$url.<model>` node (`ps.x['$url.<model>']`, a fixed path) in the resource's
+  `d`, and the page calls `url()`; `page()` writes `$url.<model>` with `$.$u` (kind push) and marks it.
+
+## `$url` (`url.ts`, task 1.6)
+
+- **`url(pg, patterns?, arrays?)`** is the mount's first call on a page that reads `$url` (the wire pass's call does
+  nothing): `$.$url` is the query (the last of a repeated name, unsafe names dropped), `arrays` (`IR.urlArrays`) as
+  lists, and the `:name` segments of the first pattern (`IR.path`) that matches; one object for the page's life.
+- **Writes**, as main's compiler writes them: `$.$u(name, $.$url.name = v, kind?)` (`$.$l` for an array parameter);
+  the handler's own `w` marks follow as for any write. The value is normalized as a reload reads it (none for `null`,
+  `false`, `''`, an object; `true` is `'1'`; a list keeps its last item). After the flush the query is written once:
+  `pushState` when the strongest write asked for a push (`kind` 4: a model / choice per the compiler, the pager; or no
+  kind and `U.e`, the event whose handlers run, is the user's and not `input`), else `replaceState`; nothing when the
+  query is unchanged. **events.ts (1.10) sets `U.e`** while handlers run and around what they cause (an action's
+  `then`); kinds 2 / 3 (typing, a number field's burst) go to the typing module through `pg.ul.t` (absent: replace).
+- **Back / Forward** (`popstate`): `$url` read again in place, `ps.x.$url` marked, pending writes dropped, nothing
+  written; `pg.ul.b` is 1 until the flush that follows has run (the pager restores the URL's page). A swap's
+  interception of popstate (phase 3) comes before this listener.
+
 ## What each track implements against this
 
 | module | task | owns |
@@ -135,7 +171,8 @@ imports `@tiaforge-ui/sinter/next/api` on pages with resources (1.13), and packa
 | `if.ts` | 1.2 | `when`, `choice`: paint the branch; in the wire pass find it between the anchor's comments and run its make under a branch owner |
 | `list.ts` | 1.3, 1.21 | `list`: paint rows (row code `paint`, or make in the paint pass), then one watcher (`bind`) and row records; sets `pg.mk`, `$.$m`. 1.3 did the reconcile and the generic rows (painted, wired after the paint); row code is 1.21's |
 | `scope.ts` | 1.7 (state), 1.11 (persist) | `state(el, sid, init, body)`: `data-sn-state`, the object made once per element (both passes bind to it), `body` run in the child scope with `$s<sid>`; `stateOf(el)` |
-| `res.ts` | 1.5 | done (see Resources); `res-cache.ts` done; `res-pager.ts` (1.6) hooks in as an extension |
+| `res.ts` | 1.5 | done (see Resources); `res-cache.ts` done; `res-pager.ts` (1.6) done (see Pagers) |
+| `url.ts` | 1.6 | done (see `$url`) |
 | `api.ts`, `stored.ts` | 1.14 | done (see The app-facing API) |
 
 ## What the generator emits (task 1.7), and what it asks of the runtime

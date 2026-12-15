@@ -13,10 +13,11 @@ const rt = resolve(__dirname, '../../src/next/rt');
 /**
  * gzip -9 bytes of `file` minified with everything it exports kept (an entry imports them all), its top-level code
  * kept too (a module that only hooks in, as handover.ts, has no export: the package's `sideEffects: false` would drop
- * it); `also`: other modules kept whole as well (to measure what `file` adds to them, subtract their own measure).
+ * it); `also`: other modules kept whole as well (to measure what `file` adds to them, subtract their own measure);
+ * `only`: the exports of `file` kept (default all).
  */
-async function gz(file: string, also: string[] = []): Promise<number> {
-  const all = [file, ...also], names = all.map((f) => [...readFileSync(f, 'utf8').matchAll(/^export (?:async )?(?:function|const|let|class) (\w+)/gm)].map((m) => m[1]));
+async function gz(file: string, also: string[] = [], only?: string[]): Promise<number> {
+  const all = [file, ...also], names = all.map((f, i) => [...readFileSync(f, 'utf8').matchAll(/^export (?:async )?(?:function|const|let|class) (\w+)/gm)].map((m) => m[1]).filter((n) => i || !only || only.includes(n!)));
   const entry = all.map((f, i) => `import { ${names[i]!.map((n) => `${n} as ${n}_${i}`)} } from ${JSON.stringify(f)};`).join('\n') +
     `\nglobalThis.x = [${names.flatMap((l, i) => l.map((n) => `${n}_${i}`))}];\n`;
   const out = await build({
@@ -98,5 +99,22 @@ describe('runtime byte budgets', () => {
     const token = await gz(`${rt}/req-token.ts`, [`${rt}/req.ts`]) - await gz(`${rt}/req.ts`);
     console.log(`api.ts: +${all} B gzip -9 (every export); req-token.ts now +${token} B over req.ts`);
     expect(all).toBeLessThanOrEqual(2000);
+  }, 60_000);
+
+  // task 1.6: what a page adds for `$url` (url.ts) over the core and env, and for a pager (res-pager.ts: `pager` or
+  // `append`, a page imports the one its list uses) over res.ts and what it has anyway. The budgets were 0.6 / 0.5 KB;
+  // with main's behaviour kept (patterns, array parameters, order kept, push / replace, Back; `model`, failures,
+  // clamping, refused targets) url.ts is ~695 B and `pager` ~608 B: the coordinator accepted 0.7 / 0.62 KB.
+  test('url.ts ≤ 0.7 KB; res-pager.ts ≤ 0.62 KB over res.ts', async () => {
+    const shared = [`${rt}/core.ts`, `${rt}/env.ts`, `${rt}/req.ts`];
+    const core = await gz(`${rt}/core.ts`, [`${rt}/env.ts`]);
+    const url = await gz(`${rt}/url.ts`, [`${rt}/core.ts`, `${rt}/env.ts`]) - core;
+    const res = await gz(`${rt}/res.ts`, shared);
+    const one = (name: string) => gz(`${rt}/res-pager.ts`, [`${rt}/res.ts`, ...shared], [name]);
+    const pager = await one('pager') - res, append = await one('append') - res, both = await gz(`${rt}/res-pager.ts`, [`${rt}/res.ts`, ...shared]) - res;
+    console.log(`url.ts: +${url} B, res-pager.ts: pager +${pager} B, append +${append} B, both +${both} B gzip -9`);
+    expect(url).toBeLessThanOrEqual(700);
+    expect(pager).toBeLessThanOrEqual(620);
+    expect(append).toBeLessThanOrEqual(500);
   }, 60_000);
 });
