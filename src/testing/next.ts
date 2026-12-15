@@ -38,6 +38,7 @@ import * as helpersRt from '../next/rt/helpers.js';
 import * as events from '../next/rt/events.js';
 import * as model from '../next/rt/model.js';
 import * as handlers from '../next/rt/handlers.js';
+import * as exec from '../next/rt/exec.js';
 import * as act from '../next/rt/act.js';
 import * as form from '../next/rt/form.js';
 import * as fields from '../next/rt/fields.js';
@@ -62,7 +63,7 @@ const RT = '@tiaforge-ui/sinter/next/';
 /** The modules generated code imports, by specifier (gen/imports.ts `RT_MODULES`). */
 const RT_MODULES: Record<string, object> = {
   core, dom, if: iff, list, scope, url, 'url-write': urlWrite, 'req-token': reqToken, 'req-token-issue': reqTokenIssue, api, fail, res, 'res-call': resCall, 'res-pager': resPager, 'res-page': resPage, 'res-cache': resCache, 'res-cache-write': resCacheWrite, helpers: helpersRt,
-  events, split, model, handlers, act, form, fields, items, typing, 'signed-in': signedIn, persist, 'res-write': resWrite, 'res-optimistic': resOptimistic,
+  events, split, model, exec, handlers, act, form, fields, items, typing, 'signed-in': signedIn, persist, 'res-write': resWrite, 'res-optimistic': resOptimistic,
   components, lazy: lazyRt, computed,
 };
 /** Where the test's own helpers, namespaces and action functions are imported from (no path a page could have). */
@@ -245,7 +246,7 @@ export function mountNext(doc: Document, o: NextMount): NextApp {
     get env() { return rtEnv; },
     req: { get inflight() { return inflight; }, waiting: 0 },
     // (debounced runs and queued actions too: handlers.ts's count, every page's; lazy loads in flight: lazy.ts's)
-    get busy() { return busy + handlers.B.n + lazyRt.L.b; },
+    get busy() { return busy + exec.B.n + lazyRt.L.b; },
     get isDirty() { return !pg.x && pg.q.length > 0; },
     wire: () => wireRows(pg),
     rest: () => { if (rest) split.arrive(pg, rest); },

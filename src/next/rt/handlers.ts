@@ -14,10 +14,13 @@
 // `$f.navigate(…)`), then marks the paths it writes (`Binding.w`). `U.e` (url.ts) is the outermost event while its
 // handlers run, so a `$url` write it causes pushes a history entry when it is the user's.
 import { mark, wire, type Fn, type Page } from './core.js';
-import { clear, href, navigate as go, replace, timeout } from './env.js';
+import { clear, timeout } from './env.js';
 import type { Ev } from './events.js';
 import { ROW } from './list.js';
 import { U } from './url.js';
+import { B, as, exec, recs } from './exec.js';
+
+export { B, as, exec, fns } from './exec.js';
 
 /** An action (act.ts `act`): runs for element `el` in scope `s`, triggered by `e` (null: `run()`). */
 export type Act = (pg: Page, el: Element, s: any, e: Event | null) => void;
@@ -47,20 +50,7 @@ export interface Rec {
 }
 
 /** A page with handlers: its table (`H`) and the store functions other modules add (`fx`: signOut, upsert…). */
-type Pg = Page & Ev & { H?: Rec[][]; fx?: object; rs?: Record<string, { load(): unknown; p?: (t: unknown) => void }> };
-
-/** Work the page waits for (debounced runs, queued actions): render()'s settle counts it. */
-export const B = { n: 0 };
-
-/** `run()` submits a form: its `submit` is not the user's event. */
-let synth = 0;
-
-/** Runs `f` with `u` as the event whose handlers run (url.ts `U.e`), then restores the one before. */
-export function as(u: Event | null, f: () => void): void {
-  const w = U.e;
-  U.e = u;
-  try { f(); } finally { U.e = w; }
-}
+export type Pg = Page & Ev & { H?: Rec[][]; fx?: object; rs?: Record<string, { load(): unknown; p?: (t: unknown) => void }> };
 
 const timers = new WeakMap<object, Map<object, unknown>>();
 
@@ -76,49 +66,6 @@ export function debounce(key: object, sub: object, ms: number, run: () => void):
   if (ms <= 0) return run();
   B.n++;
   m.set(sub, timeout(() => { m!.delete(sub); B.n--; run(); }, ms, 'debounce'));
-}
-
-/** The element `id` names in the page (without a selector: any id works). */
-const byId = (pg: Page, id: string, s = '[id]') => [...pg.n.querySelectorAll(s)].find((d) => d.id === id) as any;
-
-/** The element's handler records. */
-const recs = (pg: Pg, el: any): Rec[] | undefined => (el.snh != null ? pg.H?.[el.snh] : void 0);
-
-/**
- * The store functions a handler's code calls (`$.$f.<name>`), for element `el` (null: a resource's `then`), with the
- * page's other ones (`pg.fx`).
- */
-export const fns = (pg: Pg, el: Element | null) => ({
-  // (the swap's navigation is phase 3's: the browser goes)
-  navigate: (u: string, o?: { replace?: boolean }) => { const to = new URL(u, href()).href; o?.replace ? replace(to) : go(to); },
-  openDialog: (id: string) => { const d = byId(pg, id, 'dialog'); if (d && !d.open) d.showModal(); },
-  closeDialog: (id?: string) => (id ? byId(pg, id, 'dialog') : el?.closest('dialog'))?.close(),
-  closePopover: (id?: string) => (id ? byId(pg, id, '[popover]') : el?.closest('[popover]'))?.hidePopover(),
-  refresh: (...n: string[]) => { for (const x of n) pg.rs?.[x]?.load(); },
-  page: (n: string, t: unknown) => pg.rs?.[n]?.p?.(t),
-  // `emit()` in markup `k` components deep: marked with its level (compile.ts `callerEmit`)
-  emitAt: (k: number) => (n: string, detail?: unknown) => el?.dispatchEvent(Object.assign(new CustomEvent(n, { detail, bubbles: true, cancelable: true }), { snAt: k })),
-  // the element's action, as if its trigger fired (a form is submitted); disabled or inert: nothing
-  run: (id: string): void => {
-    // (a resource's `then` before the rest module ran, task 1.12: once it has)
-    if (!pg.H) return void ((pg as Pg & { wt?: Array<() => void> }).wt ??= []).push(() => fns(pg, el).run(id)), (pg as { nd?: () => void }).nd?.();
-    const t = byId(pg, id), a = t && recs(pg, t)?.find((r) => r.a)?.a;
-    if (!a || t.matches(':disabled') || t.closest('[inert]')) return;
-    if (t.localName != 'form') return a(pg, t, t.sns, null);
-    synth = 1;
-    try { t.requestSubmit(); } finally { synth = 0; }
-  },
-  ...pg.fx,
-});
-
-/**
- * Runs code `f` for element `el` in a child of scope `s` with `$el`, `$f` and `x` (`$event`, `$result`, `$error`), then
- * marks the paths `w` it may have written. A throw is the page's error (`pg.err`); the marks still go.
- */
-export function exec(pg: Pg, f: Fn, s: any, w: number[] | undefined, el: Element | null, x?: object): void {
-  const c = Object.assign(Object.create(s), { $el: el, $f: fns(pg, el) }, x);
-  try { f(c); } catch (e) { pg.err?.(e); }
-  for (const n of w ?? []) mark(pg, n, c);
 }
 
 /** A model's control was changed: its value (unless undefined) written by the setter, its paths marked (`t`: typing). */
@@ -149,7 +96,7 @@ export function handlers(pg: Pg, H: Rec[][], fx?: object): void {
     if (!el) return;
     // the outermost event decides whether a `$url` write it causes pushes (a submit `run()` causes: not the user's)
     const was = U.e;
-    if (!synth) U.e ??= e;
+    if (!B.s) U.e ??= e;
     try {
       // a model writes before the target's other handlers: a text field on `input`, other controls on `change`; a
       // debounced one once the field pauses, as a write that is not typing (a text field's `change` ends the pause)

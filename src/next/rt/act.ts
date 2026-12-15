@@ -1,7 +1,7 @@
 // Actions (docs/proposals/next-backend.md §1.6; main's `trigger` / `fire` / `send` in src/runtime/app.ts, src/call.ts,
 // src/confirm.ts): `data-sn-post|put|patch|delete="url"` and `data-sn-call="fn(args)"` on an element, triggered by its
-// `on` binding's event (handlers.ts runs `act(def)` in place of a handler's code). And a resource's `then`, which runs
-// the same way after each load that stored a response (`then(f, w)`, an extension of res.ts).
+// `on` binding's event (handlers.ts runs `act(def)` in place of a handler's code). (A resource's `then`, which runs the
+// same way after each load that stored a response, is exec.ts's `after`.)
 //
 // An action: `when` asked first (after a debounce); its URL and body (or a call's arguments) taken as it is triggered;
 // a question (`confirm`) before it starts; then per element, by `concurrency`: `block` drops a trigger while one runs,
@@ -15,14 +15,14 @@
 // its request's success commits it, a failure (or a `latest` trigger replacing a waiting one) drops it. On a success,
 // write-through (`ap`, res-write.ts `through`) applies the response after the commit and before `then`, so `then`
 // has the last word (main's order). Not here yet: `data-sn-retry` (phase 2), refused by the generator (`Cx.later`).
-import { C, type Fn, type Page } from './core.js';
+import type { Fn, Page } from './core.js';
 import { listen } from './env.js';
 import { SinterError, isAbort, send, toError } from './req.js';
-import type { Res, ResExt } from './res.js';
 import type { CallContext } from './res-call.js';
 import { cfg, signIn } from './api.js';
 import { unhandled } from './fail.js';
-import { B, as, debounce, exec, fns, type Act } from './handlers.js';
+import { B, as, exec, fns } from './exec.js';
+import { debounce, type Act } from './handlers.js';
 import { record } from './res-optimistic.js';
 import { U } from './url.js';
 
@@ -174,17 +174,6 @@ async function send_(pg: Page, a: ActDef, el: any, rs: any, st: St, url: string,
     }
   }
 }
-
-/**
- * A resource's `then` (`ResourceDef.then`), an extension named `after` (an export `then` would make the module a
- * thenable: `await import()` of it would never settle): `f` runs after each load that stored a response, in the
- * scope the resource was made in, with `$result` the data that load stored (a page of a paginated one), then marks
- * the paths `w` it writes. No user event causes a load: its `$url` writes replace. Not for data a cache showed.
- */
-export const after = (f: Fn, w?: number[]): ResExt => (r: Res, pg) => {
-  const s = C.s ?? pg.$;
-  r.ok.push((_, d) => { if (d !== void 0) as(null, () => exec(pg, f, s, w, null, { $result: d })); });
-};
 
 /**
  * An action's optimistic change (`ActDef.o`, task 1.11): code `f` (main's compiled `data-sn-optimistic`, which calls the
