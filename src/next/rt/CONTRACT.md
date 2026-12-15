@@ -215,7 +215,7 @@ imports `@tiaforge-ui/sinter/next/fail` on pages with resources (1.8, as api; 1.
 | `split.ts`, `fail.ts`, `url-write.ts`, `res-page.ts`, `res-cache-write.ts` | 1.12 | done (see The split) |
 | `api.ts`, `stored.ts` | 1.14 | done (see The app-facing API) |
 | `helpers.ts` | 1.8 | done: what generated code calls besides rt functions (see Helpers) |
-| `events.ts`, `handlers.ts`, `act.ts`, `model.ts`, `form.ts`, `fields.ts`, `items.ts`, `typing.ts` | 1.10 | done (see Events and actions) |
+| `events.ts`, `handlers.ts`, `exec.ts`, `fns.ts`, `act.ts`, `model.ts`, `form.ts`, `fields.ts`, `items.ts`, `typing.ts` | 1.10 | done (see Events and actions) |
 
 ## Events and actions (task 1.10)
 
@@ -224,16 +224,18 @@ imports `@tiaforge-ui/sinter/next/fail` on pages with resources (1.8, as api; 1.
   comes before). `on(el, id, s = C.s)` on each element with `on` / `model` bindings, where its node is bound (the
   mount, a template's make, row code's `h`): `el.snh` its record list id, `el.sns` its scope. Both passes and painted
   rows run it, so the dispatcher needs no wired row to find an element's handlers and scope. A model also gets
-  `model(el, kind, value, deps)` (model.ts): its value written as a binding; a `<select>` (`select`, `multi`) synced
-  again when its options change (a `MutationObserver`: a list inside it renders after its own binding) and once after
-  the mount, unless the user's pick is on its way (main's rule).
+  `model(el, kind, value, deps)` (model.ts): its value written as a binding; a `<select>` (kinds `select`, `multi`)
+  gets `select(el, kind, value, deps)` instead (size lever 3: the sync only on pages with one): synced again when its
+  options change (a `MutationObserver`: a list inside it renders after its own binding) and once after the mount,
+  unless the user's pick is on its way (main's rule).
 - **The handler code** (the rest module's from task 1.12): `const H = [[record, …], …]` at the module's top (one list
   per element id) and `handlers(pg, H, fx?)` (handlers.ts) in the mount, which sets `pg.h`. A record (`Rec`): `e` the
   event, `f` the code, `w` the paths it writes, `d` a debounce (ms), `k: keys, q, m` a key filter, `a: act({ … })` an
   action; a model's: `r: read` (model.ts), `n` its kind, `f` its value, `s` its setter. `fx` adds store functions of
   other modules to `$f`: `signOut` (api.ts), `...items(pg)` (items.ts: `upsert`, `merge`, `remove`, copy-on-write,
-  keys `__proto__` / `constructor` / `prototype` dropped); handlers.ts has `navigate`, `openDialog`, `closeDialog`,
-  `closePopover`, `refresh`, `page`, `emitAt`, `run`. A text, number or range model on `$url` (the compiler's `typing`
+  keys `__proto__` / `constructor` / `prototype` dropped); fns.ts has `navigate`, `openDialog`, `closeDialog`,
+  `closePopover`, `refresh`, `page`, `emitAt`, `run` (size lever 3: fns.ts, `B`; exec.ts `exec`, `as`, `after`,
+  `afterOwn`; handlers.ts re-exports them). A text, number or range model on `$url` (the compiler's `typing`
   feature) adds `typing(pg)` (typing.ts, after `handlers`): url.ts's `pg.ul.t`, main's typing.ts (a run's first
   commit pushes, later ones replace, `change` commits at once, a burst pushes once at its pause; Back drops it:
   `ul.t(0)`); a text model on `$url` has `u: 1` in its record (its `change` ends the run).
@@ -249,13 +251,14 @@ imports `@tiaforge-ui/sinter/next/fail` on pages with resources (1.8, as api; 1.
   `latest` keeps the last waiting one), `aria-busy`, a blocking form's controls disabled; `then` with `$result`, a
   failure shown on the form (fields.ts `fields`, given as `fe` on pages with the compiler's `fields` feature), else
   `catch` with `$error`, else a 401 to the API's sign-in page (api.ts `signIn`), else `unhandled`. `fm: form`
-  (form.ts) where the body is the form's fields or form-encoded. handlers.ts's `B.n` counts debounced runs and queued
+  (form.ts) where the body is the form's fields or form-encoded. fns.ts's `B.n` counts debounced runs and queued
   actions (render()'s busy). Optimistic changes (`o`) and write-through (`ap`): task 1.11, below. Not yet:
   `data-sn-retry` (phase 2): `Cx.later`.
 - **fields.ts** sets the form's `$error` through scope.ts's new `sidOf(el)` (the sid `state()` keeps on the element) and
   marks `ps.x['$s<sid>.$error']`.
-- **`then`** on a resource (act.ts `after`, not named `then`: a module exporting `then` is a thenable, `await import()`
-  of it never settles): res.ts calls each `r.ok` hook with `(body, data)`, `data` what that load stored (a pager's
+- **`then`** on a resource (exec.ts `after`, not named `then`: a module exporting `then` is a thenable, `await import()`
+  of it never settles; `afterOwn(f, w?)` when its code calls no `$f` function: no `fns`. Size lever 3: exec.ts holds no
+  handlers.ts / act.ts code, so a first render that runs a `then` keeps the dispatcher in the rest module): res.ts calls each `r.ok` hook with `(body, data)`, `data` what that load stored (a pager's
   page); res-cache.ts calls them with neither for the data it shows, which `then` skips. A page gone loads nothing
   (res.ts: a refresh after `destroy()` sends no request).
 - **dom.ts, for handler pages' rows**: `setText(el, v, n)` with `n` `+` on an element writes the text after it (main's
@@ -448,7 +451,8 @@ api.ts's. `relative()` without its second argument reads env.ts's `now`. Nothing
   start, the longest base, as `apiFor`; a `call` resource or a start that leaves the API open: any API with a token).
 - Action functions a `call` resource runs are imported as main imports them (`$a$name`, `$a$ns$member`, from
   `GenOpts.actions`).
-- `then` (task 1.10): the extension `after(f, w?)` (act.ts; not named `then`: a module exporting `then` is a thenable), last in `x`.
+- `then` (task 1.10): the extension `after(f, w?)` (exec.ts; not named `then`: a module exporting `then` is a thenable), or
+  `afterOwn(f, w?)` when the code has no `$.$f` (lever 3), last in `x`.
 - **Not yet emitted** (`Cx.later`): keyset pagination (no rt module); `each`, embedded data / `file:`,
   `refresh`, POST resources (phase 2). Resources a stream feeds load as any other; the stream is phase 3's.
 
@@ -498,7 +502,12 @@ other rt module must stay free of top-level effects, or a page that imports it o
   modules it holds, their exports), the rest module against it (each module the first script holds is a virtual
   `\0sn-bridge:<id>` whose exports are pure reads of `sn$["skN_"]`: one runtime, one page context), then the first
   script again with the rest file's URL and, appended, `Object.assign(globalThis.sn$ ??= {}, { skN_: … })` for the
-  keys the rest file kept. The rest file is `assets/<page>-rest-<hash>.js` (its map as the first script's), an IIFE
+  keys the rest file kept. Size lever 3: a stateless runtime function the rest reads (plugin.ts `COPY`: env.ts's
+  functions, `model.read`, api.ts's `signIn` / `signInTarget` / middleware helpers, res.ts `sort` / `at`, res-cache.ts
+  `keys`, req.ts `isAbort`, scope.ts `sidOf`, url.ts `REPLACE` / `PUSH`, exec.ts `exec`) comes from a copy of its module
+  in the rest file (`<id>?sn-copy`, its own imports bridged as any), not from the first script: the first script no
+  longer keeps code only the rest uses, nor a table entry for it. Never copied: state, classes (`instanceof`), symbols.
+  The build's `origins` join the allowlist without APIs too (`$apis([], origins)`). The rest file is `assets/<page>-rest-<hash>.js` (its map as the first script's), an IIFE
   calling `sn$.r(f)`. A rest file under `SPLIT_MIN` (1024 B gzip -9) is not split: the page is built whole. Dev
   serves pages whole.
 - **render()**: `split: 'eager'` (default: the rest module runs as the page mounts) or `'late'` (held until the test

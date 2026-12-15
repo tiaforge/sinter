@@ -10,9 +10,20 @@
 // script in <body>; the inline cap is the early-request script's (in <head>), not the render script's.
 import { gzipSync } from 'node:zlib';
 
-/** The caps, in bytes. `firstRender` is per app and page (gzip -9 per file, summed); `file` is per app (gzip -9). */
+/**
+ * The caps, in bytes. `firstRender` is per app and page (gzip -9 per file, summed); `file` is per app (gzip -9).
+ * The first-render caps are a ratchet (user decision after the split, 2026-12-15: one size-lever-3 run, then the caps
+ * set to what it reached, so pages cannot grow): the backend next's sizes after lever 3 (the larger of the inline and
+ * file renders), rounded up to the next 128 B. D9's targets (RealWorld home 10 KB, weather 6 KB) are not met; lower a
+ * cap when a page shrinks, never raise one without the user.
+ */
 export const CAPS = {
-  firstRender: { realworld: { 'index.html': 10 * 1024 }, weather: { 'index.html': 6 * 1024 } } as Record<string, Record<string, number>>,
+  firstRender: {
+    // reached (inline / file): index 13548 / 13551, article 37721 / 37715, profile 13085 / 13086, editor 11834 / 11833,
+    // login 10814 / 10813, register 10615 / 10612, settings 11372 / 11375; weather 10710 / 10710
+    realworld: { 'index.html': 13568, 'article.html': 37760, 'profile.html': 13184, 'editor.html': 11904, 'login.html': 10880, 'register.html': 10624, 'settings.html': 11392 },
+    weather: { 'index.html': 10752 },
+  } as Record<string, Record<string, number>>,
   file: { realworld: 68 * 1024 } as Record<string, number>,
   /** an inline early script's raw bytes */
   inline: 800,

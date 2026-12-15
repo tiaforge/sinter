@@ -149,8 +149,9 @@ describe('runtime byte budgets', () => {
       handlers: await over('handlers.ts', [], ['handlers', 'exec', 'as', 'debounce', 'B']),
       keys: await over('handlers.ts') - await over('handlers.ts', [], ['handlers', 'exec', 'as', 'debounce', 'B']),
       model: await over('model.ts'),
-      // (`act` and `after`: an action page's; `opt` and what it pulls in, an optimistic page's, are task 1.11's below)
-      act: await over('act.ts', ['handlers.ts', ...api], ['act', 'after']),
+      // (`act`: an action page's; `opt` and what it pulls in, an optimistic page's, are task 1.11's below; a resource's
+      // `then` is exec.ts's since lever 3, below)
+      act: await over('act.ts', ['handlers.ts', ...api], ['act']),
       form: await over('form.ts'),
       fields: await over('fields.ts', ['scope.ts', ...api]),
       items: await over('items.ts'),
@@ -192,7 +193,7 @@ describe('runtime byte budgets', () => {
     const items = await gz(`${rt}/items.ts`, shared) - base;
     const withItems = [`${rt}/items.ts`, ...shared], over = async (f: string) => await gz(`${rt}/${f}`, withItems) - base - items;
     const act = [`${rt}/act.ts`, `${rt}/handlers.ts`, `${rt}/api.ts`, `${rt}/stored.ts`, `${rt}/dom.ts`, `${rt}/list.ts`, `${rt}/url.ts`, ...withItems];
-    const opt = await gz(`${rt}/act.ts`, act.slice(1)) - await gz(`${rt}/act.ts`, act.slice(1), ['act', 'after']);
+    const opt = await gz(`${rt}/act.ts`, act.slice(1)) - await gz(`${rt}/act.ts`, act.slice(1), ['act']);
     const apiBase = [`${rt}/api.ts`, `${rt}/stored.ts`, `${rt}/dom.ts`, `${rt}/helpers.ts`, ...shared];
     const n = {
       items, 'res-optimistic + opt': opt, 'res-write': await over('res-write.ts'), persist: await gz(`${rt}/persist.ts`, [`${rt}/core.ts`, `${rt}/env.ts`]) - await gz(`${rt}/core.ts`, [`${rt}/env.ts`]),
@@ -220,4 +221,24 @@ describe('runtime byte budgets', () => {
     expect(n.split).toBeLessThanOrEqual(500);
     for (const v of Object.values(n)) expect(v).toBeLessThanOrEqual(800);
   }, 60_000);
+
+  // size lever 3 (one run, then a ratchet: user decision 2026-12-15, the ceilings are what it reached rounded up to the
+  // next 128 B): what a first render that runs a resource's `then` adds over res.ts (exec.ts: `afterOwn` without the
+  // store functions, `after` with them; handlers.ts and act.ts stay in the rest module), and model.ts's `model` without
+  // a <select>'s sync (`select`, only on pages with one)
+  test('exec.ts afterOwn / after over res.ts; model.ts model / select: lever 3 ratchet', async () => {
+    const shared = [`${rt}/core.ts`, `${rt}/env.ts`, `${rt}/req.ts`, `${rt}/res.ts`, `${rt}/url.ts`];
+    const base = await gz(shared[0]!, shared.slice(1));
+    const own = await gz(`${rt}/exec.ts`, shared, ['afterOwn']) - base, after = await gz(`${rt}/exec.ts`, shared, ['after']) - base;
+    const core = [`${rt}/core.ts`, `${rt}/env.ts`], c = await gz(core[0]!, core.slice(1));
+    const model = await gz(`${rt}/model.ts`, core, ['model']) - c, select = await gz(`${rt}/model.ts`, core, ['model', 'select']) - c;
+    console.log(`lever 3: exec afterOwn +${own} B, after +${after} B; model +${model} B, model + select +${select} B gzip -9`);
+    expect(own).toBeLessThanOrEqual(LEVER3.own);
+    expect(after).toBeLessThanOrEqual(LEVER3.after);
+    expect(model).toBeLessThanOrEqual(LEVER3.model);
+    expect(select).toBeLessThanOrEqual(LEVER3.select);
+  }, 60_000);
 });
+
+/** Lever 3's reached sizes rounded up to the next 128 B (the ratchet): afterOwn 114, after 541, model 173, select 381 B. */
+const LEVER3 = { own: 128, after: 640, model: 256, select: 384 };

@@ -95,13 +95,14 @@ describe('caps: before first render', () => {
 
   it('checks the caps', () => {
     const page = (name: string, total: number, inline: number[] = []) => ({ page: name, files: [], inline: inline.map((raw) => ({ raw, gzip: 0 })), total, raw: 0, missing: [], problems: [] });
-    expect(checkCaps('realworld', [page('index.html', 10240), page('article.html', 99999)], { 'a.js': 69632 })).toEqual([]);
-    expect(checkCaps('realworld', [page('index.html', 10241, [801])], { 'a.js': 69633 })).toEqual([
-      { app: 'realworld', what: 'index.html before first render', bytes: 10241, cap: 10240 },
+    const home = CAPS.firstRender.realworld!['index.html']!, weather = CAPS.firstRender.weather!['index.html']!;
+    expect(checkCaps('realworld', [page('index.html', home), page('other.html', 99999)], { 'a.js': 69632 })).toEqual([]);
+    expect(checkCaps('realworld', [page('index.html', home + 1, [801])], { 'a.js': 69633 })).toEqual([
+      { app: 'realworld', what: 'index.html before first render', bytes: home + 1, cap: home },
       { app: 'realworld', what: 'index.html inline script (raw)', bytes: 801, cap: 800 },
       { app: 'realworld', what: 'a.js', bytes: 69633, cap: 69632 },
     ]);
-    expect(checkCaps('weather', [page('index.html', 6145)], {})).toEqual([{ app: 'weather', what: 'index.html before first render', bytes: 6145, cap: 6144 }]);
+    expect(checkCaps('weather', [page('index.html', weather + 1)], {})).toEqual([{ app: 'weather', what: 'index.html before first render', bytes: weather + 1, cap: weather }]);
     expect(checkCaps('other', [page('index.html', 1e6)], { 'a.js': 1e6 })).toEqual([]);
   });
 
