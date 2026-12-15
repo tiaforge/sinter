@@ -45,7 +45,8 @@ export default defineConfig({
       // and the early renderer paints the body from it. Without a server layer that runs it, the body renders at mount
       ...(process.env.SINTER_COMPUTE ? { lazy: ['@tiaforge-ui/sinter-markdown'], compute: ['md.parse'] } : {}),
       strict: true,
-      fonts: { preload: ['Source Sans Pro', { family: 'Source Sans Pro', weight: 300 }, { family: 'Source Sans Pro', weight: 600 }] },
+      // no fonts.preload: the fonts load after the page, the text painted meanwhile in fitted fallbacks, CLS 0.000
+      // (docs/first-paint.md#fonts-after-the-load); preloading Source Sans Pro made the first paint 110-180 ms later
     }),
   ],
   // sinter-markdown is linked from packages/ (file:): its imports of sinter resolve to the app's
