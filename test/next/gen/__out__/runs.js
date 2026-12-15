@@ -5,8 +5,6 @@ import { list } from "@tiaforge-ui/sinter/next/list";
 import { state } from "@tiaforge-ui/sinter/next/scope";
 const T = ["<!--sn--><!----><!--/sn-->", "<!--sn--><!----><!--/sn-->", "<svg><circle r=\"1\"></circle></svg>"];
 const PS = {"p":[,,,,,,,,7,,9],"k":{"7":"{$i0}","9":"{$i2}"},"r":[0,0,0,0,[6,8,10,11],[6],0,0,0,0,0,[11]],"x":{"$locale":0,"$url":12,"$now":1,"$s0.**":4,"$s0.$error":3}};
-const f3 = ($) => ($.p.x);
-const f4 = ($) => ($.$s0.ps);
 page(PS, T, () => {
   tpl(0, (n) => {
     txt(at(n, [0]), ($) => ($.p.l), [8]);
@@ -17,9 +15,9 @@ page(PS, T, () => {
   tpl(2, () => {}, 1);
   state(root(0), 0, ($) => ({ ps: [{ x: 1, l: 'a' }], v: 'v' }), () => {
     txt(root(2), ($) => ($.$s0.v), [11]);
-    list(root(3), 0, f4, [6], { i: "p", k: f3, d: [8] });
+    list(root(3), 0, ($) => ($.$s0.ps), [6], { i: "p", k: ($) => ($.p.x), d: [8] });
     when(root(4), 1, ($) => ($.$s0.v == 'v'), [11]);
-    list(root(5), 2, f4, [6], { i: "p", k: f3, r: [(n) => [n], [[setAttr, f3, "cx"]], {"10":1}] });
+    list(root(5), 2, ($) => ($.$s0.ps), [6], { i: "p", k: ($) => ($.p.x), r: [(n) => [n], [[setAttr, ($) => ($.p.x), "cx"]], {"10":1}] });
   });
 });
 

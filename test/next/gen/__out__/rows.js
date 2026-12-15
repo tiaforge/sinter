@@ -5,11 +5,8 @@ import { list } from "@tiaforge-ui/sinter/next/list";
 import { state } from "@tiaforge-ui/sinter/next/scope";
 const T = ["<li><b></b> <a></a></li>", "<li><b></b><!--sn--><!--/sn--></li>", "<i>selected</i>"];
 const PS = {"p":[,,,,,,,,7,7,7,,11,11],"k":{"7":"{$i0}","11":"{$i1}"},"r":[0,0,0,0,[6,8,9,10,12,13,14],[6],0,0,0,0,0,0,0,0,[14]],"x":{"$locale":0,"$url":15,"$now":1,"$s0.**":4,"$s0.$error":3}};
-const f3 = ($) => ($.c.id);
-const f4 = ($) => ($.$s0.cs);
 const f5 = ($) => ($.c.id == $.$s0.sel);
 const f6 = ($) => ($.c.name);
-const f7 = ($) => ($.c.mail);
 page(PS, T, () => {
   tpl(0, () => {});
   tpl(1, (n) => {
@@ -19,8 +16,8 @@ page(PS, T, () => {
   });
   tpl(2, () => {});
   state(root(0), 0, ($) => ({ cs: [{ id: 1, name: 'Ada', mail: 'ada@x.org' }], sel: 0 }), () => {
-    list(root(3), 0, f4, [6], { i: "c", k: f3, r: [(n) => { const a = n.firstChild, b = a.nextSibling.nextSibling; return [n, a, b, b, b]; }, [[setClass, f5, "on"], [setText, f6], [setText, f7], [setShow, f7], [setAttr, ($) => ('mailto:' + $.c.mail), "href"]], {"8":1,"9":28,"10":2,"14":1}] });
-    list(root(4), 1, f4, [6], { i: "c", k: f3, d: [12,13,14] });
+    list(root(3), 0, ($) => ($.$s0.cs), [6], { i: "c", k: ($) => ($.c.id), r: [(n) => { const a = n.firstChild, b = a.nextSibling.nextSibling; return [n, a, b, b, b]; }, [[setClass, f5, "on"], [setText, f6], [setText, ($) => ($.c.mail)], [setShow, ($) => ($.c.mail)], [setAttr, ($) => ('mailto:' + $.c.mail), "href"]], {"8":1,"9":28,"10":2,"14":1}] });
+    list(root(4), 1, ($) => ($.$s0.cs), [6], { i: "c", k: ($) => ($.c.id), d: [12,13,14] });
   });
 });
 

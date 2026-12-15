@@ -26,14 +26,14 @@ describe('resources as page code', () => {
     // the API table first (main's `$apis(...)`): the token API and the page's own
     expect(lines[first - 1]).toBe('  $apis([{"n":"main","b":"/api","t":{"s":"l","k":"jwt","h":"Authorization","p":"Token ","r":["/user"]}},{"n":"site","b":""}]);');
     expect(lines[first]).toBe('  resource(pg, "user", ($) => "/api/user", { x: [cache()] });');
-    expect(lines[first + 1]).toBe('  state(root(0), 0, f0, () => {');
+    expect(lines[first + 1]).toBe("  state(root(0), 0, ($) => ({ tag: '', page: 1 }), () => {");
     expect(lines[first + 2]).toBe('    resource(pg, "articles", ($) => "/api/articles" + $hq([["tag", ($.$s0.tag)], ["offset", (($.$s0.page - 1) * 10)], "limit=10"]), { d: [17,18], k: ["slug"], s: "articles", t: "articlesCount", o: "-createdAt", x: [cache(300000)] });');
     // read only in a dialog: low priority
     expect(lines[first + 3]).toBe('    resource(pg, "tags", ($) => "/api/tags", { s: "tags", lo: 1 });');
     expect(lines[first + 4]).toBe('  });');
     expect(code.indexOf('resource(')).toBeLessThan(code.indexOf('tpl('));
-    // the state's init is one function, the scope's own call and the resources' share it
-    expect(code.match(/state\(root\(0\), 0, f0, /g)).toHaveLength(2);
+    // the state's init: the scope's own call and the resources' (each writes it: the mount's code, run once per pass)
+    expect(code.match(/state\(root\(0\), 0, \(\$\) => \(\{ tag: '', page: 1 \}\), /g)).toHaveLength(2);
     // the API has a token: req-token.ts hooks in; the cache is imported, the call is not
     expect(rt(out)).toEqual(['core', 'dom', 'list', 'scope', 'req-token', 'api', 'res', 'res-cache', 'helpers']);
     expect(code).toContain('import "@tiaforge-ui/sinter/next/req-token";');
@@ -42,9 +42,9 @@ describe('resources as page code', () => {
 
   test('a single object with `when`, a `call` resource and a typed filter: no cache, no token module', () => {
     const out = gen('single'), code = out.code!;
-    expect(code).toContain('resource(pg, "article", ($) => "/api/articles/" + $hv(($.$s0.slug)), { d: [17], w: f2, s: "article" });');
+    expect(code).toContain('resource(pg, "article", ($) => "/api/articles/" + $hv(($.$s0.slug)), { d: [17], w: ($) => ($.$s0.slug), s: "article" });');
     // the arguments' function in place of the URL, the call extension first; the action imported as main imports it
-    expect(code).toContain('resource(pg, "digest", ($) => ([$.$s0.slug, \'hex\']), { d: [17], w: f2, x: [call(($a, $c) => $a$crypto$sha256(...$a, $c))] });');
+    expect(code).toContain('resource(pg, "digest", ($) => ([$.$s0.slug, \'hex\']), { d: [17], w: ($) => ($.$s0.slug), x: [call(($a, $c) => $a$crypto$sha256(...$a, $c))] });');
     expect(code).toContain('import { sha256 as $a$crypto$sha256 } from "/src/crypto.ts";');
     // (api.ts for its effect: a failed load's `sn-error`; no APIs configured, no table)
     expect(rt(out)).toEqual(['core', 'dom', 'scope', 'api', 'res', 'res-call', 'helpers']);
@@ -107,8 +107,8 @@ describe('resources as page code', () => {
     // the earlier root's text reads `items` and `one`, declared in the last state scope: made before it
     expect(at('resource(pg, "items"')).toBeLessThan(at('txt(root(0)'));
     // the first scope's state init reads `one`: its state calls (and `two`) come after `one` is made
-    expect(at('resource(pg, "one"')).toBeLessThan(at('state(root(1), 0, f1'));
-    expect(at('state(root(1), 0, f1')).toBeLessThan(at('resource(pg, "two"'));
+    expect(at('resource(pg, "one"')).toBeLessThan(at('state(root(1), 0, '));
+    expect(at('state(root(1), 0, ')).toBeLessThan(at('resource(pg, "two"'));
   });
 
   test('what a later task generates: keyset pagination and the rest, each named', () => {

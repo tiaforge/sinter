@@ -13,7 +13,7 @@ import { dateTablesCode } from '../../compiler/date-tables.js';
 import type { CompileOptions, CompiledParts, HelperManifest } from '../../compiler/types.js';
 import { localSignIn } from '../../compiler/url-code.js';
 import { compactIR, type IR } from '../../ir.js';
-import { emitRoots, emitTemplate, reachable, type Cx } from './emit-dom.js';
+import { emitRoots, emitTemplate, reachable, rowTemplates, type Cx } from './emit-dom.js';
 import { emitResources } from './emit-res.js';
 import { pathTable } from './compact.js';
 import { Imports, RT, type Format } from './imports.js';
@@ -93,7 +93,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   for (const f of parts.fns) for (const m of f.matchAll(NAME)) taken.add(m[0]);
   const name = (base: string) => { let n = base, i = 1; while (taken.has(n)) n = `${base}${i++}`; taken.add(n); return n; };
   const im = new Imports(name);
-  // function uses: a token per use, replaced once the code is written (inline when used once, else a const)
+  // function uses: a token per use, replaced once the code is written (inline, or a const: see `hoisted`)
   const uses = new Map<number, number>();
   const cx: Cx = { ir, fns: parts.fns, im, name, later, rows: opts.rowCode == false ? new Map(ir.templates.map((_, i) => [i, null])) : undefined, fn: (i) => { uses.set(i, (uses.get(i) ?? 0) + 1); return `\u0002${i}\u0002`; } };
 
@@ -115,7 +115,8 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   const res = emitResources(cx, P, opts.apis, '  ');
   // api.ts on every page with resources: its one top-level statement reports a failed load (`sn-error`, CONTRACT.md)
   if (res.length) im.side(RT + 'api');
-  const body = [...setup, ...res, ...ids.flatMap((t) => emitTemplate(cx, t, '  ')), ...emitRoots(cx, '  ')];
+  const made = ids.map((t) => emitTemplate(cx, t, '  '));
+  const body = [...setup, ...res, ...made.flat(), ...emitRoots(cx, '  ')];
   const page = im.rt('core', 'page');
   const used = [...uses.keys()];
   // the helpers and runtime names the page's code calls (main's page module imports them from its runtime)
@@ -123,7 +124,11 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   const dates = lang && parts.helpers.builtin.includes('date') && used.some((i) => /(?<![\w$.])date\(/.test(parts.fns[i]!)) ? dateTablesCode(lang, parts.fns) : null;
   imports(parts, used, im, opts, later, dates ? ['date'] : []);
   const datesLine = dates ? [`const date = ${im.rt('helpers', '$dates')}(${JSON.stringify(lang)}, ${dates});`] : [];
-  const hoisted = new Map(used.filter((i) => uses.get(i)! > 1).sort((a, b) => a - b).map((i) => [i, name(`f${i}`)]));
+  // a function used twice or more is a const where a row's make function uses it (a list's template or one inside
+  // it: one function for every row); elsewhere (the mount, a branch) it is written at each use, which compresses better
+  const rows = rowTemplates(ir);
+  const inRow = new Set(made.flatMap((l, i) => (rows.has(ids[i]!) ? [...l.join('\n').matchAll(/\u0002(\d+)\u0002/g)].map((m) => +m[1]!) : [])));
+  const hoisted = new Map(used.filter((i) => uses.get(i)! > 1 && inRow.has(i)).sort((a, b) => a - b).map((i) => [i, name(`f${i}`)]));
   const fill = (s: string) => s.replace(/\u0002(\d+)\u0002/g, (_, i) => hoisted.get(+i) ?? parts.fns[+i]!);
 
   const templates = ir.templates.map((t, i) => (ids.includes(i) ? (tpls.get(i) ?? (t.tx ? RUN : t.a ? ANCHOR : null)) : null));

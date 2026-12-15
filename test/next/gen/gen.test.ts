@@ -118,10 +118,15 @@ describe('what the generator decides', () => {
     expect(gen('runs').out.templates.slice(0, 2)).toEqual(['<!--sn--><!----><!--/sn-->', '<!--sn--><!----><!--/sn-->']);
   });
 
-  test('a function used twice is declared once; locals avoid the names the page\'s code reads', () => {
-    const { out } = gen('values');
-    expect(out.code).toMatch(/^const f2 = \(\$\) => \(\$\.\$s0\.n\);$/m);
-    expect(out.code!.match(/f2/g)!.length).toBe(3);
+  test('a function used twice in a row\'s code is declared once, elsewhere written at each use; locals avoid the names the page\'s code reads', () => {
+    // (a row's make function or row code runs per row: one function for them all)
+    const { out } = gen('lists');
+    expect(out.code).toMatch(/^const f6 = \(\$\) => \(\$\.g\);$/m);
+    expect(out.code!.match(/f6/g)!.length).toBe(3);
+    // the mount's own code and a branch's: written at each use (it compresses better than a const)
+    const v = gen('values').out.code!;
+    expect(v).not.toMatch(/^const f/m);
+    expect(v.match(/\(\$\) => \(\$\.\$s0\.n\)/g)!.length).toBe(2);
     // a helper named like a runtime function: the runtime's is imported under another name
     const parts = compileFixture('text');
     const fns = parts.fns.map((f) => f.replace("'Hello, ' +", "txt('Hello') +"));
