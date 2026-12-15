@@ -584,6 +584,10 @@ scripts and early renderers (renderers become ordinary component code); `dev.ts`
 36, needs a build-time mechanism: the generator's dev mode records each write's marks); `test/vite` build tests on
 next. Gate: behaviour on next with skips only of the "main's early script / interpreter internals" kind; RealWorld
 cookie mode e2e.
+Pulled forward into phase 1 (task C, for the Caley gate item): embed (rt/res-embed.ts: `data-sn-resource` and
+`embed: true`'s placeholders, and folded values `$.$d`), dedupe (rt/req-dedupe.ts) and nested items (rt/nested.ts:
+store functions and write-through along a nested source). Nested lists themselves already rendered (generic rows,
+painted, wired lazily); the RealWorld cookie-mode e2e is still to run.
 
 ### Phase 3: navigation and streams
 
