@@ -1,10 +1,11 @@
-// A list run that throws midway (a row's binding or the key reads a field of an item that has none) ends its effect
-// with nothing inserted or removed, and the list's effect stays: the next run that ends must leave in the document
+// A list run that throws midway (the key reads a field of an item that has none) ends its effect with nothing inserted or
+// removed, and the list's effect stays: a row's binding that throws does not (it fails alone, list-binding-throws.test.ts):
+// the run goes on, its row is there. Either way the next run that ends must leave in the document
 // exactly its own rows, each once, in the order of its items, and no row of an earlier run (rt.ts `list`: every
 // decision of a run rests on the rows of the last run that ended and this run's rows, nothing a failed run wrote).
 // Each case runs for each kind of key (a key expression of the item, one that reads the page's state too, a resource's
 // key fields, none) and each kind of row (generated, and the table's: `SN_ROWGEN=0` while the page compiles), in a
-// production build (`dev: false`): a dev build's bindings report a throw (warning 6) and do not end the run.
+// production build (`dev: false`).
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { mockRequests, render } from '../../src/testing/index.js';
 
@@ -85,7 +86,8 @@ for (const kind of KINDS) for (const gen of [true, false]) {
     const p = await page(kind, gen, items('ABC'));
     expect(p.ids()).toEqual(['A', 'B', 'C']);
     await p.set(items('ABCX'));
-    expect(p.ids()).toEqual(['A', 'B', 'C']);
+    // (the binding fails alone: X's row is there)
+    expect(p.ids()).toEqual(['A', 'B', 'C', 'X']);
     await p.set(items('ABCD'));
     expect(p.texts()).toEqual(['Aa', 'Bb', 'Cc', 'Dd']);
     await alive(p, 'ABCD');
@@ -99,7 +101,7 @@ for (const kind of KINDS) for (const gen of [true, false]) {
     await alive(p, 'CA');
   });
 
-  test(`R: a failed run where the key throws (an item that is null; no key: its binding) [${mode}]`, async () => {
+  test(`R: a failed run where the key throws (an item that is null; no key: no failed run, a row for it) [${mode}]`, async () => {
     const p = await page(kind, gen, items('ABC'));
     await p.set(items('CA0B'));
     await p.set(items('BC'));
@@ -107,10 +109,10 @@ for (const kind of KINDS) for (const gen of [true, false]) {
     await alive(p, 'BC');
   });
 
-  test(`R: a failed run that throws at the first item [${mode}]`, async () => {
+  test(`R: a run whose first item's binding throws: every row, then another run [${mode}]`, async () => {
     const p = await page(kind, gen, items('ABC'));
     await p.set(items('XCA'));
-    expect(p.ids()).toEqual(['A', 'B', 'C']);
+    expect(p.ids()).toEqual(['X', 'C', 'A']);
     await p.set(items('CAB'));
     expect(p.texts()).toEqual(['Cc', 'Aa', 'Bb']);
     await alive(p, 'CAB');
@@ -125,9 +127,9 @@ for (const kind of KINDS) for (const gen of [true, false]) {
     await alive(p, 'AD');
   });
 
-  test(`R: a failed first render shows nothing, the next run all its rows [${mode}]`, async () => {
+  test(`R: a first render with a binding that throws shows every row, the next run all its rows [${mode}]`, async () => {
     const p = await page(kind, gen, items('ABX'));
-    expect(p.ids()).toEqual([]);
+    expect(p.ids()).toEqual(['A', 'B', 'X']);
     await p.set(items('BA'));
     expect(p.texts()).toEqual(['Bb', 'Aa']);
     await alive(p, 'BA');

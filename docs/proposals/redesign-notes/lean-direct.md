@@ -2043,3 +2043,58 @@ known: a throw while a swap's kept rows are adopted, or in an `onEnd` while rows
 run's own state covers; rows a failed run made stay alive, never inserted, until the list ends. A row's binding that
 throws in a production build still ends its list's run, where `main` and a dev build leave that one binding empty:
 the pull request's open decision.
+
+## 8zi. A row's binding that throws (2026-12-15)
+
+In a production build a value binding in a simple row whose expression threw (`r.o.t` for an item whose `o` is
+null) ended its list's run. The binding was called inside the list's effect (rt.ts `effect`, the `ROW` branch; `call`
+for a kept row; the list's subscriber), or as one statement of a generated row's update (`genRow`), with nothing
+between it and `run()`'s catch. A first render showed no row at all, a later run kept the rows it showed, and nothing
+was logged. A throw in the subscriber also skipped every later row's update of that flush. A dev build renders every
+row: its functions warn 6 and give nothing, which is written (rt-dev.ts `dv`, `dw`). sinter 0.24.0's interpreter
+(`main`) does the same in production, silently. Rows with a scope of their own (a branch in the row) and bindings
+outside rows were not affected: each binding is an effect of its own there, and fails alone without writing.
+
+**Six variants**, each a patch on 700e9c7's sources, behaviour in test/behaviour/list-binding-throws.test.ts (rows
+good, bad, good; the failing binding first, in the middle, last; a class, an attribute and `show` failing; a row with
+a scope of its own; an update in place, a kept row's update, rows added later):
+
+| variant | what | production behaviour |
+| --- | --- | --- |
+| A | a `try` per table binding (`call`), per generated row's update | every row renders; a generated row's bindings after the failing one are not written, a table row's are: the two paths differ |
+| B | A's table part; a `try` per binding statement of a generated row's update | every row and every other binding renders; the failing one writes nothing, its element stays as it was |
+| D | A's table part; a generated row's update that throws runs again bit by bit | as B, without code per page; the row's other values are written twice where one throws |
+| Cw | each value function caught once per template (generated: an IIFE, as `dw`; table: `ct(f)` in the template table) | as B, but the failing binding is written empty, as dev and `main`, in simple rows only |
+| Ci | caught in the generated statement (`if (m & bit) { y = void 0; try { y = f(S) } catch {} write(y) }`); table as Cw | as Cw |
+| Ch | a helper per call, `cv(f, S)` for `(f)(S)`; table as Cw | as Cw |
+
+Bytes, gzip, against the base (sizes.sh; `SN_ROWGEN=0` in brackets): RealWorld shared runtime A +28 (+9), B +18 (+8),
+D +50 (+8), Cw +16 (+15), Ci +0 (+15), Ch +14 (+16); every RealWorld script A +37, B +74, D +56, Cw +423, Ci +121,
+Ch +112; article / home first load A +28 / +31, B +27 / +33, D +50 / +51, Cw +104 / +99, Ci +15 / +31, Ch +29 / +32;
+the benchmark page's script A +23, B +21, D +43, Cw +38, Ci +25, Ch +18; weather +0 for all. A `console.error(e)` in
+the catch costs 0 to 3 bytes where the catch is in the runtime, about +79 on every script where it is in each
+generated statement (B, Ci).
+
+**B is kept.** In a production build every value binding that throws now does the same thing: it fails alone and
+its element stays as it was, in a simple row (generated or not), in a row with a scope of its own and outside rows.
+The generated rows and the table's give the same result (rowgen-differential compares them in production too). It
+has the lowest first-load cost of the variants that fail per binding, and no helper. C would write the binding
+empty in simple rows only, while rows with a scope and bindings outside rows keep their element as it was: a page's
+behaviour would depend on whether its row has a branch.
+
+**Timing.** The js-framework-benchmark page, script ms, three runs with the labels in rotated order (8 loads x 10,
+create 10,000 8 x 3), B against the base (hR3) and `main`'s build; per run the difference of medians B minus base:
+create 1,000 +0.25, -0.35, 0.00; replace 1,000 +0.25, +0.30, +0.40; append 1,000 -0.05, +0.30, +0.10; create 10,000
+-1.10, -1.70, -4.40; the other operations within 0.15. A 95% bootstrap interval of each difference contains zero in
+every run except replace 1,000 in the third run (+0.05 to +1.05) and append 1,000 in the second (+0.10 to +0.55).
+Replace 1,000 is the one operation slower in all three runs, by about 0.3 ms of 6.4 (5%); the others show no
+difference at this precision. The load average before the runs was 0.3, 2.2 and 2.1.
+
+**Not measured**: the timing of A, D, Cw and Ch, and of the table path; a property writer that throws (a custom
+element's setter: caught with its binding in A, B and D, not in C); nested lists in a row beyond a branch; the first
+frame (ff.ts empties an anchor whose row throws and leaves the list to the page's script, unchanged).
+
+**What remains against `main`.** A production build of `main` writes the failing binding empty, in rows and
+outside them; this branch leaves its element as it was. Closing it would take a wrapper on every production value
+function (as `ct`, once per template and once per root binding), about the cost of Cw everywhere, for a case that is
+a bug of the page.

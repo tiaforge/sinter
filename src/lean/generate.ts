@@ -453,7 +453,10 @@ export function generatePage(p, lz, paths) {
       }
     }
     // (one value: the list calls the update only with its bit, or -1)
-    const upd = up.length ? `(r, S, m) => { ${px ? 'let x; ' : ''}${up.map(([bit, w]) => (up.length > 1 ? `m & ${bit} && ` : '') + w).join('; ')} }` : '() => {}';
+    // (a production build: each binding under a `try`, one that throws fails alone and writes nothing, as the table's
+    // rows' do, rt.ts `call`; a dev build's functions warn 6 and return nothing, `dw`)
+    const st = (s) => (DEV ? s : `try { ${s} } catch {}`);
+    const upd = up.length ? `(r, S, m) => { ${px ? 'let x; ' : ''}${up.map(([bit, w]) => st((up.length > 1 ? `m & ${bit} && ` : '') + w)).join('; ')} }` : '() => {}';
     const src = `[${trim([mk.length ? `(r, el) => { ${mk.join('; ')} }` : '0', upd, Object.keys(masks).length ? J(masks) : '0', hands.length ? `[${hands.join(', ')}]` : '0', t.os ? '1' : '0']).join(', ')}]`;
     return dev.length ? `((${dev.map((_, i) => 'v' + i).join(', ')}) => ${src})(${dev.join(', ')})` : src;
   }

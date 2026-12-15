@@ -381,7 +381,7 @@ both('a binding that throws in a dev build: warning 6 names it, the rest of the 
   expect(said(warn, 'threw')).toEqual([expect.stringMatching(/^sinter: binding `text` on <b> at \/test\/page\.html:3:\d+$/)]);
 });
 
-both('a binding that throws in a production build: as the table path, the list does not render past it', `
+both('a binding that throws in a production build: it fails alone, the rest of the row and the other rows render', `
   <div data-sn-state="{ rows: [{id: 1, o: {t: 'a'}}, {id: 2, o: null}], more: [] }">
     <ul><template data-sn-for="r in rows"><li><b data-sn-text="r.o.t"></b><i data-sn-text="r.id"></i></li></template></ul>
     <button data-sn-on-click="rows = [{id: 3, o: {t: 'c'}}]">fix</button>
@@ -389,8 +389,8 @@ both('a binding that throws in a production build: as the table path, the list d
   const before = texts(root);
   (root.querySelector('button') as HTMLElement).click();
   await flush();
-  // (what the table path shows: recorded by its run, the same expected of both)
-  expect([before, texts(root)]).toEqual([[], ['c3']]);
+  // (as a dev build's rows, without the warning: every row, the failing binding's element without its value)
+  expect([before, texts(root)]).toEqual([['a1', '2'], ['c3']]);
 }, { dev: false });
 
 both('a handler that throws: reported, the event handled (it stops there)', `

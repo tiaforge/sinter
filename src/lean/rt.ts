@@ -104,7 +104,8 @@ export function dispose(n) {
 /** runs `fn` now and again whenever a path of `d` it depends on is marked (its checks read `S`) */
 export function effect(fn, d, S) {
   // a simple row's binding: one of its row's updaters, which its list runs (no effect of its own)
-  if (!globalThis.__snNo_rows && !globalThis.__snNo_rso && ROW) { ROW.push(fn); fn(); return; }
+  // (one that throws fails alone: the row's other bindings and the list's other rows render, `call`)
+  if (!globalThis.__snNo_rows && !globalThis.__snNo_rso && ROW) { ROW.push(fn); call(fn); return; }
   const e = node(fn, d, S);
   run(e);
   return e;
@@ -860,7 +861,7 @@ export function list(at, S, d, items, x, k, item, index, ii, fl = 0, sd) {
   effect(() => {
     const v = items(S), all = v == null ? [] : Array.isArray(v) ? v : [...v];
     // (`rows`: the last run that ended, in the order of the document; `rs`: this run's rows by item. Nothing else of
-    // an earlier run is read: a run that threw midway (a key, a row's binding) leaves `rows` as it was)
+    // an earlier run is read: a run that threw midway (a key; a row's binding fails alone, `call`) leaves `rows` as it was)
     const next = new Map(), fresh = !rows.size, rs = [];
     let seen, got = null, kept = 0;
     // the rows the old page rendered in a kept element: taken over when there are as many as items, else removed
@@ -990,7 +991,7 @@ export function list(at, S, d, items, x, k, item, index, ii, fl = 0, sd) {
     const t = TD[x] ??= !globalThis.__snNo_rg && gr ? { by: gr[2] || {}, all: Object.keys(gr[2] || 0) } /* (strings where `tdeps` gives numbers: only keys of `SUBS`) */ : tdeps(sd), w = node(() => {
       const q = due;
       due = [];
-      for (const [rs, bs] of q) for (const r of rs ?? order) if (!globalThis.__snNo_rg && gr ? r.o >= 0 : r.fx) if (!globalThis.__snNo_rg && gr) r.fx(r, r.sc, bs); else for (const b of bs) r.fx[b]();
+      for (const [rs, bs] of q) for (const r of rs ?? order) if (!globalThis.__snNo_rg && gr ? r.o >= 0 : r.fx) if (!globalThis.__snNo_rg && gr) r.fx(r, r.sc, bs); else for (const b of bs) call(r.fx[b]);
     }, t.all, S);
     // (a wired table's: `e` the dependency's number; it is one of `t.all`, and no check is left, generate.ts `wire`)
     w.L = (e, v) => {
@@ -1010,7 +1011,9 @@ export function list(at, S, d, items, x, k, item, index, ii, fl = 0, sd) {
   }
   onEnd(() => { for (const r of rows.values()) { globalThis.__snNo_rows || r.s ? dispose(r.s) : !globalThis.__snNo_rg && gr ? (r.o = -1) : (r.fx = null); drop(range(r.first, r.last)); } });
 }
-const call = (f) => f();
+// a row's binding that throws fails alone (a production build's: a dev build's functions warn 6 and give nothing):
+// nothing written, the list's run goes on (a generated row's: each statement of its update, generate.ts `genRow`)
+const call = (f) => { try { f(); } catch {} };
 /** a simple template's value bindings (its rows' updaters): by dependency node, their places; all their nodes */
 let TD = [];
 function tdeps(sd) {

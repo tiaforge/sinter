@@ -90,6 +90,11 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Changed
 
+- A value binding whose expression throws (an item without the field it reads) leaves its element as it was in a
+  production build: its markup's text or attribute on a first render, its last value on an update. 0.24.0's
+  production build wrote it empty (no text, the attribute removed, the class off, hidden), as a dev build does. What
+  stays: every row of the list renders, with the row's other bindings; nothing is logged in a production build; a
+  dev build writes the binding empty and warns 6 ([the spec](docs/spec.md), "Writes").
 - On a page in one language, a date in a date style alone (`date(v)`, `date(v, 'long')`) is formatted from patterns the
   build reads off `Intl` in Node and writes into the page's scripts, not with an `Intl` formatter in the browser. The
   build keeps a style's patterns only if they give `Intl`'s own text for every date it samples, so the dates read as

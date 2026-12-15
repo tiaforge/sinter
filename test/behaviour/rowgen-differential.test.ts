@@ -576,7 +576,8 @@ test('a destroyed page: no handler of its rows answers afterwards (unmount, as a
 });
 
 // ---------------------------------------------------------------------------------------------------------------
-// a value binding that throws (dev: warning 6 with the kind, the element and the place; production: its console line)
+// a value binding that throws (dev: warning 6 with the kind, the element and the place, the binding written empty;
+// production: it fails alone, nothing written, nothing logged)
 
 test('a value binding whose expression throws for one row: the row, the other rows, the console', async () => {
   await compare('binding throws', {
@@ -584,8 +585,7 @@ test('a value binding whose expression throws for one row: the row, the other ro
       <li data-sn-on-click="rec('li', r.id)"><b data-sn-text="r.o.x"></b><i data-sn-class="{on: r.o.x == 'a'}">i</i><s data-sn-text="r.id"></s></li>
     </template></ul>${buttons({ fix: "rows[1].o = {x: 'b'}", brk: 'rows[0].o = null', add: 'rows.push({id: 4, o: null})' })}</div>`),
     steps: [{ name: 'click 2', run: (c) => { click(c.$('s', 1)); } }, press('fix'), press('brk'), press('add'), { name: 'click all', run: (c) => { for (const e of c.$$('s')) click(e); } },
-      // (a dev build: every row renders, the throwing bindings warn. A production build of the combined tree renders no row
-      // at all and says nothing: FINDINGS.md T2; left to the comparison there)
-      { name: 'end', run: () => {}, check: (c) => { if (c.mode.dev) expect(c.texts('s')).toEqual(['1', '2', '3', '4']); } }],
+      // (every row renders, in a production build too: the failing binding fails alone; a dev build's warn)
+      { name: 'end', run: () => {}, check: (c) => expect(c.texts('s')).toEqual(['1', '2', '3', '4']) }],
   });
 });
