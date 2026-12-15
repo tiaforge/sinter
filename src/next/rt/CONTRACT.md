@@ -117,8 +117,7 @@ Import the functions, never `globalThis` timers or `fetch` directly. req.ts's `R
   Order in `o.x`: `call` first (it changes what `r.w()` gives), then a pager, then `cache` (the cache reads `r.w()` at
   creation), then `after` (`then`), then `embed` last (it stores at creation: the others hear it). An extension may
   also replace the load with `r.f(u, init)` (default req.ts's `send`; a replaced load is never skipped signed out):
-  res-call.ts does. `r.b(body)` (task C) stores a response body as a load that worked (select, keys, order, total;
-  `loadedAt` now, no error; then `r.ok`): the load's own path, and res-embed.ts's.
+  res-call.ts does.
 - **Order and total** (task 1.11): `sort(o, d)` is the load's sort, exported for items.ts (an upsert or merge keeps
   `o.o`); `r.set` marks `$meta.<name>` when it changes `meta.total` (an optimistic remove counts down).
 - **Scope** (task 1.8): the URL and `o.w` are read in `C.s` as it is where the resource is made (the page scope in the
@@ -139,8 +138,9 @@ Import the functions, never `globalThis` timers or `fetch` directly. req.ts's `R
   which req-token.ts calls and api.ts exports: side-effect free, so neither pulls in the other or res-cache.ts.
 - **res-embed.ts** (task C, phase 2 pulled forward): `embed(id, si?)`, the extension of a resource with embedded data
   (`ResourceDef.data`: `data-sn-resource`, or `embed: true`'s placeholder a server fills): it reads `<head>`'s
-  `script[data-sn="<id>"]` as the resource is made, so the mount's paint pass renders the data, stores it with `r.b`
-  and sets `r.u` to `r.w()`, so the first load finds the URL unchanged and sends nothing. Not used: empty or blank (the
+  `script[data-sn="<id>"]` as the resource is made, so the mount's paint pass renders the data, stores it as a load
+  stores a response (select, keys, order, total; `loadedAt` now; then `r.ok`: its own copy of res.ts's steps, so pages
+  without embedded data pay nothing) and sets `r.u` to `r.w()`, so the first load finds the URL unchanged and sends nothing. Not used: empty or blank (the
   server did not fill it: the page requests it), invalid JSON (`console.warn`, main's dev warning 5), outside `<head>`
   (not found), `when` false, and with `si` (req-token.ts: the URL's token is stored) for the signed-out answer of an
   operation whose token is optional (`ResourceDef.so`). `fold(pg)` sets `$.$d(id)` (main's): a folded value the build
