@@ -82,7 +82,13 @@ export const TYPING = 250;
  * A failed load is reported here after `$meta.<name>.error` is set (api.ts: the `sn-error` event, then `onError`; a
  * signed-out skip and an abort are not failures).
  */
-export const onFail: { f?: (r: Res, e: SinterError) => void } = {};
+export const onFail: { f?: (r: Res, e: SinterError, pg: Page) => void } = {};
+
+/**
+ * The live pages with resources, by root (`pg.n`): api.ts's `instance(root).resource(name)` and `signOut()` find
+ * them here. A page is added when it makes its first resource and removed when it is destroyed.
+ */
+export const pages = new Map<ParentNode, Page>();
 
 /** The value at dotted `path` in `v` (`v` itself for none). */
 const at = (path: string | undefined, v: any): any => (path ? path.split('.').reduce((x, k) => x?.[k], v) : v);
@@ -95,7 +101,12 @@ let K: Intl.Collator | undefined;
  * (`pg.ps.x`) when its data / meta change.
  */
 export function resource(pg: Page, name: string, url: Fn, o: ResOpts): Res {
-  const all: Record<string, Res> = ((pg as any).rs ??= {});
+  let all: Record<string, Res> = (pg as any).rs;
+  if (!all) {
+    all = (pg as any).rs = {};
+    pages.set(pg.n, pg);
+    pg.o.push(() => { pages.get(pg.n) == pg && pages.delete(pg.n); });
+  }
   let r = all[name];
   if (!r) {
     const $ = pg.$, meta: ResMeta = { loading: false, error: null, loadedAt: null },
@@ -146,7 +157,7 @@ export function resource(pg: Page, name: string, url: Fn, o: ResOpts): Res {
         // a 401 that took the token: signed out, as if not sent
         if ((e as SinterError).status == 401 && R.so?.(u)) return go(u);
         meta.error = toError(e);
-        onFail.f?.(r!, meta.error);
+        onFail.f?.(r!, meta.error, pg);
       } finally {
         if (k == n) { c = null; meta.loading = false; m(); }
       }

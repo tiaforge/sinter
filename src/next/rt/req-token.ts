@@ -8,6 +8,7 @@
 // they use `read`, `write`, `needs` and `pathOf` from here (and `T.changed`); `R.so` (set here) tells res.ts which
 // loads are not sent, signed out.
 import { R, SinterError, apiFor, type Api, type Token, type Wrap } from './req.js';
+import { clearStored } from './stored.js';
 
 const at = (t: Token) => R.env[t.s == 's' ? 'session' : 'storage']();
 
@@ -17,10 +18,10 @@ export const read = (t: Token): string | null => {
 };
 
 /**
- * Hooks: `changed`, called when a token comes or goes (none ↔ one): what the page kept for the visitor goes (api.ts
- * sets main's `clearStored`); `issue`, given each 2xx response of an API with a token (req-token-issue.ts).
+ * Hooks: `changed`, called when a token comes or goes (none ↔ one): what sinter kept for the visitor goes (stored.ts
+ * `clearStored`, as main's token write); `issue`, given each 2xx response of an API with a token (req-token-issue.ts).
  */
-export const T: { changed(): void; issue?: (t: Token, method: string, path: string, res: Response) => Promise<void> } = { changed() {} };
+export const T: { changed(): void; issue?: (t: Token, method: string, path: string, res: Response) => Promise<void> } = { changed: clearStored };
 
 /** Stores (or, `null`, removes) the token. */
 export const write = (t: Token, v: string | null) => {
