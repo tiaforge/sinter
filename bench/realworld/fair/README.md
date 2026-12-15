@@ -21,13 +21,16 @@ sinter's own app serves the fonts and the icon font the spec names itself. That 
 (Styles: fonts "however you prefer", icons "an icon stylesheet that provides them"). Source Sans Pro (300, 400, 600 and 700) and Lora
 (400 and 700), the weights of the spec's Google Fonts link, come from `@fontsource`; Ionicons 2.0.1 from the `ionicons` package, whose CSS
 and font files are byte for byte the ones on code.ionicframework.com (compared by sha256). The same families, weights and files, with no
-connection to another origin: the longest chain of requests goes from 214 ms to the document's own. (Until 2026-11-26 it loaded no
-Lora, as the older template's link had none: the logo and the article's text were in a generic serif.) It also preloads three of the
-faces (400, 300, 600: `fonts.preload` in `examples/realworld/vite.config.js`), so the files are there before the first paint and the
-cards do not move when they arrive (CLS 0.087 without, 0.000 with). The other implementations keep the template's links to the CDNs, and
-their commits are unchanged. Here every third-party file is served from the same machine anyway, so these choices matter on the public
-site and not in the table below, which predates them. On the public site, through the container's server: mobile FCP and LCP 1.10 s with
-Ionicons from the CDN, 0.95 s with it served by the app; 100 either way.
+connection to another origin: the longest chain of requests goes from 214 ms to the document's own. (Until 2026-11-26 it loaded no Lora,
+as the older template's link had none: the logo and the article's text were in a generic serif.) It preloads none of the faces: a build
+loads them after the window's `load`, the text painted meanwhile in fallbacks fitted to the fonts' metrics ([fonts after the
+load](../../../docs/first-paint.md#fonts-after-the-load)), so the cards do not move when they arrive (CLS 0.000: the swap moves the
+article's buttons beside the author by a few pixels, under 0.001) and the font files do not compete with the first paint's. (Until 2026-12
+it preloaded three faces, 400, 300 and 600, which kept CLS at 0.000 instead of 0.087 before fonts loaded after the page; with the fitted
+fallbacks they only made the first paint later: on a throttled cold load, home FCP 732 → 548 ms and article FCP 668 → 556 ms without
+them.) The other implementations keep the template's links to the CDNs, and their commits are unchanged. Here every third-party file is
+served from the same machine anyway, so these choices matter on the public site and not in the table below, which predates them. On the
+public site, through the container's server: mobile FCP and LCP 1.10 s with Ionicons from the CDN, 0.95 s with it served by the app; 100 either way.
 
 Each audit is checked: a failed request, or a client-rendered app that never requested the article list, is printed
 and counted in the table. `check.mjs` also loads every home page once and checks it shows the API's 10 articles.
