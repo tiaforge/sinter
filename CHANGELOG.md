@@ -225,6 +225,14 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   `head: 'async'` from 9,030 to 8,845 (its hold script from 451 to 382; 18 of the bytes are the request layer's
   unset defaults, which only `configure()` writes now) ([the spec's lean section](docs/spec.md), "Paths a page's
   facts leave out").
+- A list puts the rows of its first render into the document one after the other, not through a fragment; takes all
+  its rows out in one step when a run keeps none of them and the list is all its parent holds, where that step was
+  for a list left empty only; and tells the rows a run kept from the run's own rows, without a mark on each row that
+  it set and reset. On the js-framework-benchmark page creating 1,000 rows takes 3.3 ms of script instead of 3.6,
+  replacing them 6.2 instead of 6.9 and creating 10,000 rows 29.1 instead of 33.5; the page's script is 52 bytes
+  gzip smaller, RealWorld's shared runtime 57. A `MutationObserver` on a list's parent gets a record per row of a
+  first render where it got one, and a custom element in a row is connected as its own row goes in
+  ([the spec](docs/spec.md), "Keyed lists").
 - sinter-axum can gzip the pages itself: `.gzip(true)` compresses each page's HTML between its placeholders once, at
   `build()`, and only the data per request, still streamed head first. On the RealWorld example it served 1.6x
   (home) to 2.2x (article) the pages per second of compressing whole pages with `CompressionLayer`, for responses

@@ -1838,6 +1838,9 @@ the path keeps it, and only where it paid about 10 B gzip or more and changed no
 | (no fact) the request layer's unset defaults | three `null` fields of `config` | 8,528 → 8,510 (8,871 → 8,855) |
 | `else`: a branch has an else | the choice between a branch's two templates | 8,510 → 8,501 (8,855 → 8,845) |
 
+(2026-12-15: the step the `clear` fact leaves out is wider since §8zh: a run that keeps no row, not only one that
+leaves the list empty. The figures in the table are of 2026-12-14.)
+
 RealWorld needs each of these paths, or never had it (no `data-sn-key`): its bytes move by the config literal alone,
 10 B on the shared runtime. Where the facts come from: `eclick` is the test the compiler uses for the `data-sn-click`
 mark; `clear` is a binding's `ld` from `anchors` (an element or text that is not white space before a root's list) and,
@@ -1900,3 +1903,143 @@ Ten test files had built with an earlier build's entries (62 run lean builds). I
 fix: dialog-later (rows, rg, clear and kit are now off in its second build) and lazy (locale, lz). None fails, so
 the leak hid no defect there. Left as it is: two builds that run at the same time in one process still share a
 `FLAGS` entry for pages of the same name.
+
+## 8zh. Rows against main: the first render, a full replace, a run's own state (2026-12-15)
+
+The pull request was measured against `main` (the tables are in its description). `main`'s interpreter made rows
+faster than this branch: creating 10,000 rows took 28 to 30 ms of script against 34 to 38, creating and replacing
+1,000 about a tenth less, a swap 0.4 ms against 0.6. Profiles of both (unminified builds, 50 µs samples, the same
+page) put about two thirds of the gap at 10,000 rows in one place:
+
+| create 10,000, self ms per run | main | branch (0770dfc) |
+| --- | ---: | ---: |
+| inserting the rows | 7.8 (`insertBefore`, each row into the live `<tbody>`) | 14.2 (`append` into a fragment 4.2, the fragment into the `<tbody>` 10.0) |
+| `cloneNode` | 10.9 | 12.3 |
+| text and class writes | 5.0 | 5.6 |
+| making a row, finding its nodes, its update | 4.8 | 6.3 |
+| the list's own loop | 3.2 | 2.3 |
+| all profiled | 33.7 | 42.9 |
+
+**Three changes in `list()`** (rt.ts), each for one cause:
+
+- **The first render** puts the rows into the live parent one by one, in item order, once every row is made and
+  written. Through a fragment every row was inserted twice. The order and the nodes are the same, and an
+  `<option selected>` still selects as the parser would have it.
+- **No row kept, and the list is all its parent holds**: the old rows go by one `replaceChildren`, a full replace as
+  a clear did before; the clear's own block is folded into that path, with its guards, and the `clear` fact (§8zf)
+  leaves it out of a page as before. A row is still disposed while it is in the document.
+- **A run's bookkeeping**: no `delete` from the old Map per kept row, no Set and no Map for the rows that stay in
+  place (indexes into the run's rows), no second copy of the rows for `order` and the focus.
+
+**A run that throws.** `run()` catches what an effect throws and the effect lives on. In a production build a simple
+or generated row's binding that throws (an item with a missing field), or a key that does, ends the list's run in the
+middle of its item loop. That loop had by then taken the rows it passed out of the old Map: the next run made them
+again and the old ones stayed in the document (rows A B C, a run that fails at a fourth item, then A B C D: the
+document showed A B C A B C D). A first form of the bookkeeping change, a mark on each kept row that the next loop
+read, was wrong in two other ways: a marked row that later went stayed in the document, and after a failed reorder
+the next run left the rows in the old order (the index the failed run had written made them look sorted).
+
+The form kept needs no code for the failed case. Every decision of a run rests on two things: `rows`, which is the
+last run that ended, in the order of the document, and `rs`, this run's rows by item. A kept row is told by
+`rs[r.o] === r` (its `o` is this run's index of it; a row that goes is nowhere in `rs`, whatever an earlier run
+wrote into it). Its place among the kept rows (`was`) is counted by the loop over the old rows, in their order, and
+the focus's place among the rows that stay is that same count. `inOrder` writes nothing where nothing moved, and
+nothing is reset. After a failed run the document is what it was (a row the run passed may show its new values);
+the next run that ends shows its rows, each once, in item order. `main` differs in the failed run itself: its
+interpreter renders the run and leaves the failing binding empty; a dev build of this branch does the same and warns
+(warning 6).
+
+**A repeated key's second name.** A key a run has used already is renamed (the key, a NUL and its count; an object
+by its number). Where that name was itself another item's key (`'a\u00001'`, `'a'`, `'a'`), the second `'a'` took
+the first item's place in the Map and 0770dfc showed two rows of the three. With the bookkeeping above it would
+have been worse: a row that is in `rs` and not in `rows` is inserted and never disposed. The renaming now goes on
+until the name is free (`while` for `if`, 3 B), so no two rows of a run share a key and every row of `rs` is in
+`rows`.
+
+**Measured.** The js-framework-benchmark page, ten runs on an idle machine, each with every build (8 loads × 10 per
+run, create 10,000 8 × 3), the builds in another order in each run (five rotations and their reverses); script ms,
+the median of the ten run medians and their range; the heap after a collection, MB:
+
+| | main | 0770dfc | with the changes | vanillajs |
+| --- | ---: | ---: | ---: | ---: |
+| create 1,000 | 3.6 (3.3–4.1) | 3.6 (3.3–4.1) | 3.3 (3.0–4.0) | 2.8 (2.6–3.2) |
+| replace 1,000 | 6.1 (5.8–6.7) | 6.9 (6.4–7.2) | 6.2 (6.0–6.7) | 5.6 (5.4–5.7) |
+| append 1,000 | 3.0 (2.9–3.1) | 3.2 (3.1–3.3) | 3.1 (3.0–3.2) | 2.6 (2.5–2.7) |
+| create 10,000 | 27.8 (26.4–30.1) | 33.5 (32.4–35.5) | 29.1 (27.9–32.9) | 26.9 (26.0–31.5) |
+| swap two rows | 0.4 (0.3–0.4) | 0.5 (0.5–0.6) | 0.5 (0.4–0.5) | 0.1 (0.1–0.2) |
+| remove a row | 0.5 (0.4–0.5) | 0.5 (0.5–0.6) | 0.5 (0.4–0.5) | 0.4 (0.4–0.5) |
+| update every 10th | 1.0 (1.0–1.2) | 0.5 (0.5–0.6) | 0.5 (0.5–0.6) | 0.3 (0.2–0.3) |
+| select a row | 0.4 (0.3–0.4) | 0.3 (0.3–0.4) | 0.3 (0.3–0.4) | 0.3 |
+| clear 1,000 | 3.4 (3.2–3.7) | 3.3 (3.1–3.6) | 3.4 (3.2–3.6) | 3.2 (3.0–3.5) |
+| heap: ready / 1,000 rows / after run-clear ×5 | 1.95 / 2.34 / 2.18 | 1.92 / 2.35 / 2.15 | 1.92 / 2.35 / 2.13 | 1.84 / 2.09 / 1.91 |
+
+Run by run, before minus after: create 10,000 4.4 ms (the median; faster in all ten), replace 0.6 (all ten), create
+1,000 0.4 (nine of ten); append, swap and remove one step of the 0.1 ms timer faster in seven; a clear one step
+slower in seven of ten, its run medians overlapping (3.1–3.6 against 3.2–3.6). A first render on a cold page (one
+click on a fresh page a sample, 15 rounds): 1.6 ms faster than 0770dfc at 1,000 rows (11 of 15) and 9.2 ms at 10,000
+(13 of 15); against `main`, whose interpreter is slow cold, 4.5 ms faster at 1,000 (15 of 15) and 2.2 at 10,000 (11
+of 15). With the layout the page then needs, the script is 8 to 22% of an operation, and the totals do not move
+beyond their spread. An earlier single run on a loaded machine (load 0.94) had read create 10,000 level, 37.8
+against 37.7: its loads ranged from 28.4 to 52.7 ms.
+
+A page that is not the benchmark's, a `<dl>` with a header before its list (so the list is not all its parent
+holds) and rows of two elements with a key and a handler (the table's rows, not generated), render part, ms
+(measured before the change to repeated keys, which its items do not reach):
+
+| | 0770dfc | with the changes |
+| --- | ---: | ---: |
+| first render, 1,000 rows | 3.91 | 3.17 |
+| first render, 10,000 rows | 33.6 | 27.6 |
+| full replace, 1,000 rows | 4.51 | 4.24 |
+| full replace, 10,000 rows | 41.2 | 42.3 |
+
+(the replace there goes row by row as before: level.)
+
+| gzip -9, B | 0770dfc | with the changes |
+| --- | ---: | ---: |
+| weather (blocking / async) | 8,501 / 8,845 | 8,458 / 8,799 |
+| RealWorld shared runtime | 15,472 | 15,415 |
+| RealWorld, every script | 94,525 | 94,459 |
+| RealWorld home / article first load | 21,489 / 50,621 | 21,431 / 50,564 |
+| benchmark page script | 5,536 | 5,484 |
+
+**What a page can observe.** A MutationObserver on the list's parent gets a record per row of a first render (one
+before) and, for a full replace of a list alone in its parent, one record for the old rows and one per new row
+(1,003 for 1,000 rows; 2,000 before). A custom element in a row is connected as its own row goes in, with the rows
+before it in the document and the rows after it not yet; before, all rows were in. On a full replace of a list alone
+in its parent the old rows' `disconnectedCallback`s run once all of them are out, and a selection or a caret that
+was in a row that goes collapses to the start of the parent, before the list's start marker (after it when the rows
+went one by one; in both it is before the new rows; a clear did so before). `main` gives the same records and the
+same order in each case. Where the focus goes, which element a kept row is, and the order of the rows are as before
+(the same result in every case of the differential, on `main` too).
+
+**Checks.** Two new test files, 120 tests: test/behaviour/list-failed-run.test.ts (48: a key or a row's binding
+that throws at the start, in the middle and at the end of a run, twice in a row, after a reorder; generated rows and
+the table's) and test/behaviour/list-insert-replace.test.ts (72: the first render's order and its rows one at a
+time, a full replace and a clear with the focus, with siblings, the one step taken once and its rows disposed, the
+two markers kept, repeated keys). Eleven defects planted in the changed lines (the first render reversed or through
+a fragment; the one step never taken, taken with a sibling there, without disposing, without the focus, losing the
+start marker; a failed run's `delete` put back; kept rows told by the old mark; the reorder pass off; `if` for
+`while`) each fail between 2 and 96 of them, and 22 of the 72 fail on 0770dfc. An independent comparison in Chromium
+of the built pages before and after (pages with 14 and 16 lists, generated rows on and off; 289 seeds, 43,350 random
+steps a build) found no difference in the document, in the focus or in what handlers and later writes reach; with
+runs made to fail (135 seeds) the changed build showed each row once after every run that ended, where 0770dfc
+doubled rows in every seed. That comparison was made before the change to repeated keys, which runs differently only
+where a second name is itself a key; its eight tests fail without it. The suite: 370 files, 3,838 passed, 4 skipped.
+
+**Tried and not kept.** `document.importNode` in place of cloning the template's content (no gain, worse together
+with the first change); inserting each row as it is made instead of making all first (33.3 ms at 10,000 against 30.5
+with the rows made first); inserting runs of new rows forward in later runs (no gain, and an append's rows would
+connect in another order); writes that do not read first on a fresh clone (3.57 against 3.58 ms at 1,000);
+`insertBefore` in place of `before` (8 B more, no time); a replace that only skipped the focus search (half the
+gain, 10 to 15 B more).
+
+**Left.** Against `main` an append is 0.1 ms behind (3.1 against 3.0) and a swap 0.1 (0.5 against 0.4; vanillajs
+0.1): the run's passes over the kept rows. Creating 10,000 rows on a warm page is 1.0 ms behind (29.1 against 27.8, in
+nine runs of ten). Memory at
+10,000 rows is 307 B of heap a row against `main`'s 240: a row is a scope object and a record, where one object
+would do (28 to 45 B a row by the micro figures, a change of shape for every list: not started). Unchanged and
+known: a throw while a swap's kept rows are adopted, or in an `onEnd` while rows are disposed, is outside what the
+run's own state covers; rows a failed run made stay alive, never inserted, until the list ends. A row's binding that
+throws in a production build still ends its list's run, where `main` and a dev build leave that one binding empty:
+the pull request's open decision.

@@ -810,24 +810,26 @@ export function choose(at, S, d, v, cases, items) {
  * functions it is given; rows are kept, updated, moved and removed by `key(item, index)`. The rows the early script
  * rendered are taken over when there are as many as items (sinter's rule), else removed
  */
-/** the kept rows (`was`: their place before) that form the longest run in their old order: they need no move */
+/**
+ * the kept rows (`was`, not null: their place among them before) that form the longest run in their old order: they
+ * need no move. Left with `was` not null, every other row of `rs` with it null (indexes into `rs`: no Set, no Map)
+ */
 function inOrder(rs) {
-  // (the usual case, nothing moved: rows added or removed, or none)
+  // (the usual case, nothing moved: rows added or removed, or none: every kept row stays, nothing to write)
   let last = -1, sorted = true;
-  for (const r of rs) if (!r.f && r.was != null) { if (r.was < last) { sorted = false; break; } last = r.was; }
-  if (sorted) { const stay = new Set(); for (const r of rs) { if (!r.f && r.was != null) stay.add(r); r.was = null; } return stay; }
-  const tails = [], prev = new Map();
-  for (const r of rs) {
-    if (r.f || r.was == null) continue;
+  for (const r of rs) if (r.was != null) { if (r.was < last) { sorted = false; break; } last = r.was; }
+  if (sorted) return;
+  const tails = [], prev = [];
+  for (let j = 0; j < rs.length; j++) {
+    const r = rs[j];
+    if (r.was == null) continue;
     let lo = 0, hi = tails.length;
-    while (lo < hi) { const m = (lo + hi) >> 1; if (tails[m].was < r.was) lo = m + 1; else hi = m; }
-    prev.set(r, lo ? tails[lo - 1] : null);
-    tails[lo] = r;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (rs[tails[m]].was < r.was) lo = m + 1; else hi = m; }
+    prev[j] = tails[lo - 1];
+    tails[lo] = j;
   }
-  const stay = new Set();
-  for (let r = tails[tails.length - 1]; r; r = prev.get(r)) stay.add(r);
   for (const r of rs) r.was = null;
-  return stay;
+  for (let j = tails[tails.length - 1]; j >= 0; j = prev[j]) rs[j].was = 0;
 }
 
 /**
@@ -857,8 +859,10 @@ export function list(at, S, d, items, x, k, item, index, ii, fl = 0, sd) {
   if (!globalThis.__snNo_rgh && gr?.[3]) gr[1].h = gr[3];
   effect(() => {
     const v = items(S), all = v == null ? [] : Array.isArray(v) ? v : [...v];
-    const next = new Map(), fresh = !rows.size;
-    let seen, got = null;
+    // (`rows`: the last run that ended, in the order of the document; `rs`: this run's rows by item. Nothing else of
+    // an earlier run is read: a run that threw midway (a key, a row's binding) leaves `rows` as it was)
+    const next = new Map(), fresh = !rows.size, rs = [];
+    let seen, got = null, kept = 0;
     // the rows the old page rendered in a kept element: taken over when there are as many as items, else removed
     if (!globalThis.__snNo_swap && pre) {
       const p = pre;
@@ -889,7 +893,7 @@ export function list(at, S, d, items, x, k, item, index, ii, fl = 0, sd) {
       const it = all[i];
       // a value or object that is there more than once: its occurrence is in its key
       let k = key(it, i);
-      if (next.has(k)) {
+      while (next.has(k)) {
         // (a dev build: two rows with one key the page gave them, warning 11)
         if (!globalThis.__snNo_dev && DEV && k0) warn(11, typeof k == 'object' && k ? 'the same object twice' : String(k));
         const c = (seen ??= new Map()).get(k) ?? 1;
@@ -897,9 +901,9 @@ export function list(at, S, d, items, x, k, item, index, ii, fl = 0, sd) {
         k = (typeof k == 'object' ? (oid.get(k) ?? (oid.set(k, ++oids), oids)) : k) + '\u0000' + c;
       }
       let r = fresh ? null : rows.get(k);
+      // (a kept row stays in `rows`: the loop of the old rows below tells it by `rs`)
       if (r) {
-        rows.delete(k);
-        r.was = r.o;
+        kept++;
         // the row's scope: its item and index (and the internal index, which marks read) as they are now; what reads
         // them runs again where they changed
         const o = r.sc, moved = o[ii || index] !== i;
@@ -933,50 +937,48 @@ export function list(at, S, d, items, x, k, item, index, ii, fl = 0, sd) {
       }
       r.o = i;
       next.set(k, r);
+      rs[i] = r;
     }
     const f = document.activeElement, box = at.parentNode;
-    // every row goes, and the list is all its parent holds: at once (the focus in one goes to the parent). The same as
-    // the way below, only sooner: left out (`clear`) where every list of the page has a node before it, generate.ts
-    if (!globalThis.__snNo_clear && !next.size && rows.size && (globalThis.__snNo_env || !KEEP) && at.$s && box.firstChild === at.$s && box.lastChild === at) {
-      const had = f !== box && box.contains(f);
-      for (const r of rows.values()) globalThis.__snNo_rows || r.s ? dispose(r.s) : !globalThis.__snNo_rg && gr ? (r.o = -1) : (r.fx = null);
-      box.replaceChildren(at.$s, at);
-      rows = next;
-      order = [];
-      if (had) (box.matches(FOCUSABLE) || (box.tabIndex = -1), box).focus();
-      return;
-    }
-    // the rows that go (in their order); the focus in one (sinter's): where it was among the rows that stay, and which
-    // of its focusable elements had it
-    let lost = -1, fat, g = 0;
+    // no row stays, and the list is all its parent holds: the old rows go at once (`replaceChildren`, below), a clear
+    // too; left out (`clear`) where every list of the page has a node before it, generate.ts
+    const none = !globalThis.__snNo_clear && !kept && (globalThis.__snNo_env || !KEEP) && at.$s && box.firstChild === at.$s && box.lastChild === at,
+      fin = f !== box && box.contains(f);
+    // the old rows, in their order: one this run kept (its `o` this run's index of it: `rs` has it there; a row that
+    // goes is nowhere in `rs`), its place among those kept (`was`); one that goes, the focus in it (sinter's, looked for
+    // only when the focus is inside the list's parent): where it was among the rows that stay, and which of its
+    // focusable elements had it
+    let lost = -1, fat, p = 0;
     for (const r of rows.values()) {
-      const ns = range(r.first, r.last);
-      if (lost < 0 && ns.some((x) => x.contains(f))) (lost = r.o - g), (fat = focusables(ns).indexOf(f));
-      g++;
+      if (rs[r.o] === r) { r.was = p++; continue; }
+      const ns = none && !fin ? null : range(r.first, r.last);
+      if (lost < 0 && fin && ns.some((x) => x.contains(f))) (lost = p), (fat = focusables(ns).indexOf(f));
       globalThis.__snNo_rows || r.s ? dispose(r.s) : !globalThis.__snNo_rg && gr ? (r.o = -1) : (r.fx = null);
-      drop(ns);
+      if (!none) drop(ns);
     }
+    if (none && rows.size) box.replaceChildren(at.$s, at);
     // in order, from the end: a row already in place is not moved (a moved element loses focus)
-    // (the first render: every row at once, in order, as the parser would put them: an `<option selected>` selects)
+    // (the first render: in order, one by one into the live parent, every row already made and written, as the parser
+    // would put them: an `<option selected>` selects; not through a fragment, which inserts every row twice)
     let ref = at;
-    if (fresh) { const g = document.createDocumentFragment(); for (const r of next.values()) { if (r.f) g.append(r.f); r.f = null; } at.before(g); }
+    if (fresh) for (const r of rs) { if (r.f) at.before(r.f); r.f = null; }
     else {
-      // the rows that stay where they are: the longest run of kept rows already in their order (the rest move: two
-      // rows swapped are two moves, not every row between them)
-      const rs = [...next.values()], stay = inOrder(rs);
+      // the rows that stay where they are: the longest run of kept rows already in their order (`was` not null; the
+      // rest move: two rows swapped are two moves, not every row between them)
+      inOrder(rs);
       for (let j = rs.length - 1; j >= 0; j--) {
         const r = rs[j];
         if (r.f) { ref.before(r.f); r.f = null; }
-        else if (r.first && !stay.has(r) && r.last.nextSibling !== ref) ref.before(...range(r.first, r.last));
+        else if (r.first && r.was == null && r.last.nextSibling !== ref) ref.before(...range(r.first, r.last));
         ref = r.first ?? ref;
       }
     }
     rows = next;
-    if (simple) order = [...next.values()];
+    if (simple) order = rs;
     // never left on <body>: the same control of the row now where it was (the next one), else of the last row; else
     // that row's first; else the list's parent, given `tabindex="-1"` when it takes no focus itself
     if (lost >= 0 && !f.isConnected) {
-      const rs = [...next.values()], r = rs[Math.min(lost, rs.length - 1)], fs = r ? focusables(range(r.first, r.last)) : [];
+      const r = rs[Math.min(lost, rs.length - 1)], fs = r ? focusables(range(r.first, r.last)) : [];
       (fs[fat] ?? fs[0] ?? (box.matches(FOCUSABLE) || (box.tabIndex = -1), box)).focus();
     }
   }, d, S);
