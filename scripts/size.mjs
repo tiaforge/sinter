@@ -147,6 +147,9 @@ const entries = {
 // Raised on 2026-12-15: the article to 49.75 KB. It measured 50,806 B, 10 under its budget, with the examples'
 // compile hints (about 22 B a script) and the roots walk that goes on from where it stopped (23 B in the runtime);
 // a `try` per binding of a generated row's update, so that a binding that throws fails alone, adds 27 B
+// Added on 2026-12-15, when what every page imports went into the shared runtime once (`everyPage`, src/lean/vite.ts;
+// lean-direct.md §8zk): every script of the RealWorld build (87,477 B measured here at 99d8b307) and a visit to its seven pages with a
+// warm HTTP cache (83,352 B), each about 2% over: 87.25 KB and 83.125 KB
 const BUDGET = {
   'multilingual de/status': 3.5 * 1024, 'multilingual de/status, html': 0.875 * 1024, 'multilingual de/status, total': 3.75 * 1024,
   'realworld article': 49.75 * 1024,
@@ -154,6 +157,7 @@ const BUDGET = {
   'realworld login, total': 34.5 * 1024, 'realworld profile, total': 37.75 * 1024, 'realworld register, total': 34.5 * 1024,
   'realworld settings, total': 35.25 * 1024,
   'realworld navigation script': 2.25 * 1024, 'realworld swap script': 4.5 * 1024,
+  'realworld every script': 87.25 * 1024, 'realworld seven-page session': 83.125 * 1024,
 };
 let failed = false;
 const gz = (b) => gzipSync(b, { level: 9 }).length;
@@ -228,6 +232,12 @@ try {
     report(`${name}, total`, ...bytesOf(out, [...first, ...later]));
     for (const l of later) laterShared.add(l);
   }
+  // (from 2026-12-15) every script of the build, each file once; and a visit to all seven pages with a warm HTTP cache:
+  // what their HTML loads and they load later, each file once, the swap's rest left out (full page loads)
+  const session = new Set();
+  for (const f of readdirSync(out).filter((f) => f.endsWith('.html'))) { const { first, later } = scriptsOf(out, readFileSync(join(out, f), 'utf8')); for (const x of [...first, ...later]) if (!/^assets\/sn-swap-c-/.test(x)) session.add(x); }
+  report('realworld every script', ...bytesOf(out, readdirSync(join(out, 'assets')).filter((f) => f.endsWith('.js')).map((f) => `assets/${f}`)));
+  report('realworld seven-page session', ...bytesOf(out, [...session].sort()));
   // the scripts loaded later that every page shares: the navigation script, the swap's rest
   for (const [what, re] of [['navigation script', /^assets\/sn-nav-c-/], ['swap script', /^assets\/sn-swap-c-/]]) {
     const files = [...laterShared].filter((l) => re.test(l));

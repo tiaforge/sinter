@@ -93,6 +93,10 @@ export interface Switches {
   SN_ROWGEN_LOG?: string;
   /** `0`: no page's path table wired (lean generate.ts `wire`): the runtime's general way for every page, to compare the two */
   SN_WIRE?: string;
+  /** `0`: what every page of a build imports stays in each page's script, not in the shared runtime (lean/vite.ts `everyPage`), to compare the two */
+  SN_EVERY?: string;
+  /** any value: the modules `everyPage` put into the shared runtime printed, one JSON line per build (lean/vite.ts) */
+  SN_EVERY_LOG?: string;
   /** any value: the testing module's `render` minifies the page's markup as a build does before compiling (a coverage run, testing/index.ts) */
   SN_TEST_MINIFY?: string;
 }

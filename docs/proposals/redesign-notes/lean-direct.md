@@ -2152,3 +2152,90 @@ change left out). A node a script inserts before the walker's place while the pa
 ends, by `R` and `A` as by the passes; no caller in the runtime does that. Whether `compileHints` should be the
 lean back end's default is open: every page measured paid its 22 B a script back, but the hint compiles every
 function up front, on the background thread, and only Chromium reads it.
+
+## 8zk. What every page imports goes into the shared runtime (2026-12-15)
+
+The question: a single RealWorld visit loads less JavaScript than on `main` (home 36,523 -> 26,832 B gzip -9), but
+every script of the seven-page build added up is 11% more (85,168 B in 23 files on `main`, 94,459 B in 27 at
+700e9c70), and a visitor who sees four or more kinds of page downloads more than on `main`.
+
+**Cause.** The shared files are smaller than `main`'s (29,328 against 37,160 B); the per-page files are 17,123 B
+larger (65,131 against 48,008 B): the page scripts +10.3 KB, the early-requests scripts +2.3 KB, the first-frame tables
++4.5 KB (main's `<page>-head` held both jobs in one file). `main` code-split every module two or more pages import into
+shared chunks; a lean page script is one self-contained IIFE with only the fixed core (`inShared`) outside, so each
+carried its own copy of the app's config module (debug hook, request middleware, origins and APIs), sinter's
+page-load cache, keys, paths and the like: about 2.2 KB gzip of each page script before its tables. The tables are
+not the cause: home's are 2.3-2.6 KB gzip against `main`'s whole 2.9 KB page file (64 against 66 functions). Repetition
+across the six pages without the article (sum of gzip / gzip of the concatenation): page scripts 23,086 / 7,942 B,
+early requests (seven) 9,342 / 2,734 B, first-frame tables 4,489 / 2,136 B (zlib level 9).
+
+**Rule** (`everyPage` in vite.ts, at `buildEnd`; a build of several pages, `SN_EVERY=0` off): the intersection of the
+page modules' static import closures goes into the `sn-rt` code-splitting group, less
+- virtual modules, files that are not scripts, navigation modules: their own chunks, or not code;
+- the first-frame modules' closure: ff.ts drops a first frame whose tables read the runtime (a first try without this
+  dropped every first frame);
+- libraries and every module that imports one, to a fixed point over the build's modules (a cycle cannot hide one):
+  each page tree-shakes a library to what it uses, the shared chunk would hold the union (the first try put the
+  article's markdown library on every page: cold visits +18 to +23 KB);
+- modules with a dynamic `import()`: their lazy scripts are made per page (`lean-chunks.test.ts` failed);
+- sinter's messages modules, and so what imports them: a message called at a module's top level needs the page's
+  dictionary file, which the page's script loads first (`dictionary-file.test.ts` failed);
+- then, to a fixed point, a module that imports one that is neither moved nor in the runtime's own modules: the shared
+  runtime and the page scripts are bundled apart, so it would be in both, two instances of its state (test/vite/
+  rt-every.test.ts: a JSON module's object written by the config module and read by an action; without the rule the
+  shared runtime holds a copy). On RealWorld it takes four modules out (safe, store, net, net-token) that are in the
+  runtime anyway: 0 B. Source maps of the scripts: no module in both the shared runtime and a page script, before or
+  after;
+- order: where the app's early module stays in the pages, only sinter's own modules move, so the early module still
+  runs before the config module (rt-every.test.ts, second case). What an app can still see: a moved module runs with
+  the shared runtime, before the page's script, so before a page-only module the page imported earlier, and once per
+  document.
+Moved on RealWorld: dist/runtime/{config,flags,env,helpers}.js, keys.js, lazy.js, lean/{env,rt-cache}.js, paths.js,
+back.js and the app's src/sinter.config.js and src/islands.js.
+
+RealWorld, JS a cold visit loads (gzip -9 of each file; which files: an observed load in Chromium). `main` measured at
+f4832e54; the cause above at 700e9c70; "before" and "rule" at 99d8b307 (the same build with `SN_EVERY=0` and without):
+
+| page | main | before | rule |
+| --- | ---: | ---: | ---: |
+| home | 36,523 | 26,940 | 26,703 |
+| login | 30,058 | 28,697 | 28,495 |
+| register | 30,073 | 28,720 | 28,522 |
+| article | 58,601 | 55,483 | 55,344 |
+| profile | 35,611 | 31,801 | 31,552 |
+| editor | 31,697 | 29,853 | 29,645 |
+| settings | 30,768 | 29,325 | 29,126 |
+| every script of the build | 85,168 | 94,743 | 87,875 |
+
+Session, full loads with a warm HTTP cache (home, article, profile, login, register, editor, settings; the swap
+script not counted), cumulative:
+
+| pages | main | before | rule |
+| --- | ---: | ---: | ---: |
+| 1 | 36,523 | 26,940 | 26,703 |
+| 2 | 66,257 | 62,119 | 60,837 |
+| 3 | 70,557 | 68,679 | 66,243 |
+| 4 | 72,634 | 73,704 | 70,160 |
+| 5 | 74,726 | 78,752 | 74,104 |
+| 6 | 78,155 | 84,933 | 79,171 |
+| 7 | 80,655 | 90,586 | 83,719 |
+
+The curves crossed `main`'s at the fourth kind of page (in the orders home first, login first and article first
+alike); with the rule at the sixth. Weather (one page) 8,511 / 8,852 B (blocking / async head) and a one-page build
+unchanged, the same files. scripts/size.mjs (its own build, zlib) reports 87,477 B for every script and 83,352 B for the
+session at 99d8b307, budgeted at 87.25 and 83.125 KB.
+On home (700e9c70), the shared runtime is parser-blocking and grows 911 B while the async page script shrinks 1,141 B; on the
+first-frame pages both are `defer`.
+
+**Not in this commit: the early-requests script in two (a)** (figures at 700e9c70). `sn-er-c-<hash>.js` (the request code once, cached) and
+a `<page>-er` stub of 158 to 287 B with the page's request functions, both first in the head. Every script 87,583 ->
+81,172 B, the session 83,427 -> 77,016 B (below `main` at every page count), but each first visit grows 191 to 473 B
+over the rule alone (one more script before the early requests can leave, and the union of the helpers W/N/$hq on
+pages that need none). a2 (the first page's API table and fonts' stylesheet as defaults in the shared part): every
+script 81,172 with the rule (88,048 alone against 88,553), first visits 21 to 35 B more than (a). A trade for the
+owner. Timing at 700e9c70 (throttled, HTTP/1.1, 8 cold loads, one run): the first API request leaves within the
+spread (home 186 / 186 / 190 ms base / rule / with (a), article 404 / 408 / 405), home's FCP 842 / 840 / 878 ms. Not built: a more compact form of the tables (no construct dominates).
+Caley (seven pages; a copy of its frontend built with the rule at 700e9c70, its own blocking head): 16 page loads
+(English and German) and a swap session through its pages with no console error, page error or failed request, and the
+same text as without the rule; every script 1,050,031 -> 976,569 B (`main` 624,360: the rest is mostly the lazy
+libraries, which a build makes once per page); each first visit 340 to 437 B smaller. Not measured here: HTTP/2.

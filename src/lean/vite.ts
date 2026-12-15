@@ -81,6 +81,51 @@ export default function lean(options = {}) {
    * of several) has nothing to share it with: its runtime is in the page's script (one request, one compression stream)
    */
   let ONE = false;
+  /**
+   * the modules every page of a build of several imports statically (its sinter page module and what that imports,
+   * the app's config and helpers, sinter's optional modules every page has): in the shared runtime's chunk, once for the
+   * build, not in each page's script. Every page loads the shared runtime, so no page loads more; a module only some
+   * pages import stays in theirs (in the shared runtime it would grow the others' first visit). `SN_EVERY=0`: off
+   */
+  let EVERY = new Set();
+  /**
+   * EVERY for a build (`this`, the plugin context at buildEnd; `ids`, its modules). What every page module's static
+   * import closure holds, less:
+   * - a virtual module (`\0`), a file that is not a script (JSON, a stylesheet), a navigation module (its own chunk),
+   *   the first-frame modules' closure (ff.ts: a first frame whose tables read the runtime is dropped);
+   * - a library or a module that imports one, at any depth, cycles included (each page tree-shakes a library's exports
+   *   to what it uses; in the shared chunk they would be the union: an article's markdown on every page);
+   * - a module that imports another dynamically (its lazy scripts are made per page, lazyScripts);
+   * - sinter's messages modules: a message called at a module's top level needs the page's dictionary file, which the
+   *   page's script loads first (so a module that imports them stays in the pages too, by the rule below);
+   * then, to a fixed point, a module that imports one that is neither in EVERY nor in the runtime's own modules: the
+   * shared runtime and the page scripts are bundled apart, so that module would be in both, two instances of its state
+   * on one page;
+   * and the order the pages' modules run in: what moves runs with the shared runtime, before the page's script. Where
+   * the app's early module (`src/sinter.early.*`, which runs first in each page's script, before the config module)
+   * does not move, only sinter's own modules do (they ran before it already, as the runtime does).
+   * (`SN_EVERY_LOG=1`: the set on stderr)
+   */
+  function everyPage(ids) {
+    const isMessages = (m) => m.startsWith(DIST + path.sep) && /^messages(\.[cm]?[jt]s$|[\\/])/.test(m.slice(DIST.length + 1));
+    const info = (m) => this.getModuleInfo(m);
+    const closure = (root) => { const seen = new Set(), todo = [root]; while (todo.length) { const m = todo.pop(); if (seen.has(m)) continue; seen.add(m); todo.push(...(info(m)?.importedIds ?? [])); } seen.delete(root); return seen; };
+    const roots = ids.filter((i) => /@sinter\/.*\.html\.js$/.test(i));
+    let all = null;
+    for (const r of roots) { const c = closure(r); all = all ? new Set([...all].filter((m) => c.has(m))) : c; }
+    if (!all) return new Set();
+    const ffs = new Set([FFRT, ...ids.filter((i) => i.startsWith('\0' + FF))].flatMap((i) => [i, ...closure(i)]));
+    // (a library, or what imports one: grown to a fixed point over the build's modules, so a cycle cannot hide one)
+    const libs = new Set(ids.filter((m) => /[\\/]node_modules[\\/]/.test(m) && !m.startsWith(DIST + path.sep)));
+    for (let grew = true; grew;) { grew = false; for (const m of ids) if (!libs.has(m) && (info(m)?.importedIds ?? []).some((i) => libs.has(i))) { libs.add(m); grew = true; } }
+    const every = new Set([...all].filter((m) => !m.startsWith('\0') && /\.[cm]?[jt]sx?$/.test(m.replace(/[?#].*$/, '')) && !/[?#]/.test(m) && !inNav(m) && !ffs.has(m) && !libs.has(m) && !info(m)?.dynamicallyImportedIds?.length && !isMessages(m)));
+    const close = () => { for (let shrank = true; shrank;) { shrank = false; for (const m of every) if ((info(m)?.importedIds ?? []).some((i) => !every.has(i) && !inShared(i))) { every.delete(m); shrank = true; } } };
+    close();
+    const app = options.app?.(), early = app?.early && path.resolve(app.root, app.early.replace(/^\//, ''));
+    if (early && ids.includes(early) && !every.has(early)) { for (const m of every) if (!m.startsWith(DIST + path.sep)) every.delete(m); close(); }
+    if ((process.env as Switches).SN_EVERY_LOG) console.error('sn-every', JSON.stringify([...every].map((m) => path.relative(process.cwd(), m))));
+    return every;
+  }
   /** the navigation script (rt-navs.js): a build with the shared runtime */
   // (`vite build`, not the dev server, whose modules are the browser's)
   let BUILD = false;
@@ -140,6 +185,8 @@ export default function lean(options = {}) {
         // (with `head: 'async'` what holds a click made before the page's script has come is a small script of its own
         // before the body, ./hold.ts, where the page has such a handler)
         ONE = BUILD && pages.length == 1 && !ffEntry && ['nav', 'swap', 'twin'].every((k) => no.includes(k)) && ids.every((i) => i.startsWith(own) || !this.getModuleInfo(i)?.dynamicallyImportedIds?.length);
+        EVERY = new Set();
+        if (BUILD && !ONE && pages.length > 1 && (process.env as Switches).SN_EVERY !== '0') EVERY = everyPage.call(this, ids);
       },
       transform(code, id) {
         // the app's own modules: whether they install token handling or declare APIs (app-wide flags)
@@ -188,7 +235,7 @@ export default function lean(options = {}) {
       // each page's script; and the navigation modules: one chunk of their own, `sn-nav`, which becomes the navigation
       // script (neither in a build of one page, `ONE`: its runtime is in the page's script)
       config: () => ({ build: { modulePreload: false, rolldownOptions: { output: { codeSplitting: { groups: [
-        { name: 'sn-rt', priority: 2, test: (id) => !ONE && inShared(id) },
+        { name: 'sn-rt', priority: 2, test: (id) => !ONE && (inShared(id) || EVERY.has(id)) },
         { name: 'sn-nav', priority: 1, test: (id) => lateNav() && inNav(id) },
       ] } } } } }),
       // (`build.sourcemap`: the scripts' maps)

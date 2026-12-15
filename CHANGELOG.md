@@ -115,6 +115,14 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   `data-sn-preload` of the library, and their loaders know their chunk for the [stale check](docs/lazy.md#a-stale-page). A library whose component script relied on the entry module
   having run imports it.
 
+- In a build of several pages, a module every page imports now runs with the shared runtime (`sn-rt-c-<hash>.js`),
+  before the page's script, so before a module only some pages import, whatever the pages' import order; it runs
+  once per document (a swap does not run it again). `src/sinter.early.ts` still runs before the config module: when the
+  early module stays in the pages, the app's other modules stay there too. Stay in the pages: libraries and every
+  module that imports one, modules with a dynamic `import()`, sinter's messages modules and what imports them (a
+  message called at a module's top level needs the page's dictionary), and what the first frame's tables import
+  ([spec](docs/spec.md)).
+
 ### Fixed
 
 - The first frame (`head: 'async'`) now draws exactly what the page's first render draws: a list ordered by strings
@@ -254,6 +262,11 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   pieces (the weather example with 2,000 static rows, 4 KB every 5 ms) the walks visit 20,092 to 30,129 nodes
   instead of 36,378 to 74,454, and the main thread's script went from 32.9 to 27.0 ms; pages that arrive in one piece
   do not change. RealWorld's shared runtime is 23 bytes gzip larger ([the spec](docs/spec.md), "Mount").
+- What every page of a build imports is in the shared runtime once, not in each page's script (sinter's optional
+  modules such as the page-load cache, the app's config module). RealWorld (seven pages): every script 94,743 ->
+  87,875 B gzip; each page's first visit 139 to 249 B smaller; a session through all seven pages 90,586 -> 83,719 B
+  (`main`'s interpreter build: 80,655 B). The weather example and any one-page build are unchanged. On by default;
+  `SN_EVERY=0` builds without it.
 
 ## 0.24.0 (2026-12-07)
 
