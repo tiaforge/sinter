@@ -1,26 +1,76 @@
-// `data-sn-if` / else and choice anchors (docs/proposals/next-backend.md §1.1, §1.2). SIGNATURES ONLY: implemented by
-// task 1.2. See CONTRACT.md.
+// `data-sn-if` / else and choice anchors (docs/proposals/next-backend.md §1.1, §1.2). See CONTRACT.md.
 //
 // An anchor is a start comment (`<!--sn 4-->` at the page level, `<!--sn-->` in a template) and its end, the first
 // `<!--/sn-->` that closes no anchor nested in between; a branch's nodes are between them. In the paint pass the
-// branch the condition picks is cloned (dom.ts `clone`), inserted and its make function run (writing values only); in
-// the wire pass the anchor's effect finds the painted branch between the comments, runs the same make function on
+// branch the condition picks is cloned (dom.ts `clone`), its make function run (writing values only) and inserted;
+// in the wire pass the anchor's effect finds the painted branch between the comments, runs the same make function on
 // those nodes under the branch's own owner (core.ts `under`), and re-renders when the condition changes: the old
-// branch's owner is dropped (core.ts `drop`), its nodes removed. A template whose make function is not registered
-// yet (rest module) renders when it is (§2.1). A throwing condition keeps the branch shown.
-import type { Fn } from './core.js';
+// branch's owner is dropped (core.ts `drop`), its nodes removed. A throwing condition keeps the branch shown.
+//
+// What an anchor shows is kept on its start comment (`sni`): the end, the branch, its scope and owner, and whether it
+// is wired. So a branch painted in one pass is found in the next, and a row painted twice (its item changed before it
+// was wired) paints its branches again in place.
+import { C, bind, drop, under, type Fn, type Owner } from './core.js';
+import { again, clone, endOf, put } from './dom.js';
 
-const todo = (what: string): never => { throw new Error(`sinter: next/if ${what} is not implemented yet (task 1.2)`); };
+interface Anchor {
+  /** the end comment */
+  e: Node;
+  /** the branch shown: 0 none, else its template + 1 (`-1`: not rendered yet) */
+  b: number;
+  /** the branch's owner, its scope (a choice's: a child of the anchor's with the props) */
+  o: Owner;
+  s?: any;
+  /** wired: its effect exists, and the branch shown was made (or found) in the wire pass */
+  w?: 1;
+}
+
+/**
+ * The anchor's state, made at its first call; in the wire pass its effect is made once. `pick` gives the template to
+ * show (-1: none) and its scope. Another template than the one shown replaces it; the same one is kept: painted again
+ * in place in the paint pass, found and wired in the wire pass, and once wired, run again when its scope is a new one
+ * (a choice's new props).
+ */
+function anchor(a: Node, f: Fn, d: number[], pick: (v: any, $: any) => [number, any]): void {
+  const p = C.p, st: Anchor = ((a as any).sni ??= { e: endOf(a) ?? a.parentNode!.insertBefore(new Comment('/sn'), a.nextSibling), b: -1, o: [] });
+  if (st.w) return;
+  bind(d, ($) => {
+    const [t, s] = pick(f($), $), M = p.M?.[t], make = (n: Node) => under(p, (st.s = s), st.o, ($) => M?.(n, $));
+    if (st.b != t + 1) {
+      drop(st.o);
+      while (a.nextSibling != st.e) a.nextSibling!.remove();
+      st.b = t + 1;
+      const n = t < 0 ? 0 : clone(t)[0];
+      if (n) { make(n); put(n, st.e); }
+    } else if (t >= 0) {
+      if (!st.w) make(a.nextSibling!);
+      else if (s != st.s) { Object.assign(st.s, s); again(st.o); }
+    }
+    if (p.w) st.w = 1;
+  });
+  if (p.w) C.o.push(st.o);
+}
 
 /**
  * `data-sn-if`: template `t` while `f` is truthy, else template `z` (`data-sn-else`, `Binding.z`) or nothing. `f` is
  * the condition (main's `fns` entry), `d` its dependency nodes. Branch content runs in the anchor's scope.
  */
-export function when(anchor: Node, t: number, f: Fn, d: number[], z?: number): void { todo('when'); }
+export function when(anchor_: Node, t: number, f: Fn, d: number[], z?: number): void {
+  anchor(anchor_, f, d, (v, $) => [v ? t : z ?? -1, $]);
+}
 
 /**
  * Choice (`<sn-component use>`, `Binding.k` `ch`): `f` returns `[case, props]` or null; template `c[case]` renders,
- * its scope a child of the anchor's with the props. A new case replaces the branch; the same case with new props
- * keeps it (its bindings read the props).
+ * its scope a child of the anchor's with the props under the case template's item name `n[case]` (`$p<t>`, `$sl<t>`)
+ * and `$pp`, its internal index name `x[case]` (optional) 0 (main's `setRow`). A new case replaces the branch; the same case with new props keeps it and runs
+ * its effects again (its bindings read the props).
  */
-export function choice(anchor: Node, c: number[], f: Fn, d: number[]): void { todo('choice'); }
+export function choice(anchor_: Node, c: number[], f: Fn, d: number[], n: string[] = [], x: string[] = []): void {
+  anchor(anchor_, f, d, (v, $) => {
+    if (!v) return [-1, $];
+    const k = v[0], s = Object.create($);
+    s.$pp = s[n[k] ?? '$pp'] = v[1];
+    if (x[k]) s[x[k]] = 0;
+    return [c[k]!, s];
+  });
+}

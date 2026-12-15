@@ -35,8 +35,11 @@ export interface Fx {
   /** dropped: a flush skips it and forgets it */
   x?: 1;
 }
-/** What a branch, row or page owns: its effects and cleanups, all ended by `drop()`. */
-export type Owner = Array<Fx | (() => void)>;
+/**
+ * What a branch, row or page owns: its effects, cleanups and the owners of what it holds (a branch's, a list's, its
+ * rows'), all ended by `drop()`. dom.ts `again()` runs every effect in it again, nested owners included.
+ */
+export type Owner = Array<Fx | (() => void) | Owner>;
 /** A mark: the written node (-1 for none), its `{name}` segments' values, and whether a keystroke made it. */
 export interface Dirty { w: number; v: string[]; t?: boolean }
 
@@ -76,6 +79,8 @@ export interface Page {
   s: Fx[][];
   /** whether the row of template `t` in scope `s` was written through a callback (`$.$m`) since the last flush: list.ts sets it */
   mk?: (t: number, s: any) => boolean;
+  /** templates parsed, by id (dom.ts `clone()`) */
+  c?: Node[];
   /** a flush is scheduled or running (`f`); the page was destroyed (`x`) */
   f?: 1 | 0;
   x?: 1;
@@ -121,9 +126,10 @@ const run = (e: Fx) => under(e.p, e.s, e.o, e.f);
 /** Registers `fn` to run when the current owner is dropped (a branch closes, a row goes, the page is destroyed). */
 export const cleanup = (fn: () => void): void => void C.o.push(fn);
 
-/** Ends what `o` owns: its effects stop (a flush forgets them), its cleanups run. `o` is empty after. */
+/** Ends what `o` owns: its effects stop (a flush forgets them), its cleanups run, its nested owners are dropped. `o` is empty after. */
 export function drop(o: Owner): void {
-  for (const x of o.splice(0)) typeof x == 'function' ? x() : (x.x = 1);
+  // (an owner is an array, a cleanup a function, else an effect)
+  for (const x of o.splice(0) as any[]) x.map ? drop(x) : x.call ? x() : (x.x = 1);
 }
 
 /**

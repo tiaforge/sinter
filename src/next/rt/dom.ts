@@ -1,14 +1,29 @@
-// DOM writers, templates and roots (docs/proposals/next-backend.md §1.1, §1.2). `root()`, `tpl()` and `at()` are
-// implemented (task 1.1: the generator codes against them); the writers are SIGNATURES ONLY, implemented by task 1.2
-// with main's URL / style safety (src/shared/safe.ts). See CONTRACT.md.
+// DOM writers, templates and roots (docs/proposals/next-backend.md §1.1, §1.2), with main's URL / style safety
+// (src/shared/safe.ts). See CONTRACT.md.
 //
 // Every writer is called in the current context (core.ts `C`) and is one `bind(d, …)`: in the paint pass
 // it writes once, in the wire pass it becomes an effect. Its value function `f` is evaluated with the current scope;
 // a throw keeps the element's old value. A writer does not write a value equal to what the node already shows (a
 // painted value is not written again by the wire pass; an unchanged `src` does not reload).
-import { C, type Fn, type Make } from './core.js';
+import { C, bind, under, type Fn, type Make, type Owner } from './core.js';
+import { STYLE_BAD, urlAllowed } from '../../shared/safe.js';
 
-const todo = (what: string): never => { throw new Error(`sinter: next/dom ${what} is not implemented yet (task 1.2)`); };
+/**
+ * The URL schemes `attr` allows: main's default (`schemesOf([])`); the app-facing API adds the configured
+ * `urlSchemes` to this set (`schemesOf(extra)` filters them).
+ */
+export const schemes = new Set(['http:', 'https:', 'mailto:', 'tel:']);
+
+/** Whether `n` is an anchor's start comment (`<!--sn-->`, `<!--sn 4-->`). */
+const isStart = (n: Node) => n.nodeType == 8 && /^sn( \d+)?$/.test((n as Comment).data);
+
+/** An anchor's end comment: the first `<!--/sn-->` after `start` that closes no anchor nested in between (null: none). */
+export function endOf(start: Node): Node | null {
+  for (let n = start.nextSibling, k = 0; n; n = n.nextSibling) if (n.nodeType == 8) {
+    if ((n as Comment).data == '/sn') { if (!k--) return n; } else if (isStart(n)) k++;
+  }
+  return null;
+}
 
 /**
  * Root `id` of the current page: the element with `data-sn="<id>"`, or the anchor's start comment `<!--sn <id>-->`
@@ -19,7 +34,7 @@ export function root(id: number): Node | undefined {
   const p = C.p;
   if (!p.r) {
     p.r = [];
-    const w = ((p.n as Node).ownerDocument ?? (p.n as Document)).createTreeWalker(p.n as Node, 129 /* elements, comments */);
+    const w = document.createTreeWalker(p.n as Node, 129 /* elements, comments */);
     for (let n: Node | null; (n = w.nextNode());) {
       const a = n.nodeType == 8 ? /^sn (\d+)$/.exec((n as Comment).data)?.[1] : (n as Element).getAttribute('data-sn');
       if (a) p.r[+a] ??= n;
@@ -28,43 +43,131 @@ export function root(id: number): Node | undefined {
   return p.r[id];
 }
 
-/** Registers template `id`'s make function on the current page (§1.2's `pg.tpl(id, make)`; the rest module's too). */
-export const tpl = (id: number, make: Make): void => void ((C.p.M ??= [])[id] = make);
+/**
+ * Registers template `id`'s make function on the current page (§1.2's `pg.tpl(id, make)`; the rest module's too).
+ * `w`: foreign content (`TemplateDef.w`): `T[id]` is an `<svg>` / `<math>` element whose children a clone gives.
+ */
+export const tpl = (id: number, make: Make, w?: 1): void => void ((C.p.M ??= [])[id] = w ? Object.assign(make, { w }) : make);
 
 /**
  * The node at `path` from `first`, the first node of a template's content (main's `NodeDef.path`): the first step
- * counts siblings from `first`, each further step child indexes (an anchor counts as its start comment).
+ * counts siblings from `first`, each further step child indexes. An anchor's start and end comments count as a node
+ * each and what is rendered between them as none (as the compiler counts them), so a branch or rows painted before
+ * a later lookup do not move it.
  */
 export function at(first: Node, path: number[]): Node {
   let n = first;
-  path.forEach((k, i) => { if (i) n = n.firstChild!; while (k--) n = n.nextSibling!; });
+  path.forEach((k, i) => { if (i) n = n.firstChild!; while (k--) n = ((isStart(n) && endOf(n)) || n.nextSibling)!; });
   return n;
 }
 
 /**
  * Template `t` of the current page (`C.p.T[t]`, parsed once per page) cloned: its content's nodes, not inserted yet.
- * `first` of a make function is `nodes[0]`. Foreign content (`TemplateDef.w`) and one-element templates (`o`) are
- * dom.ts's to handle (task 1.2); the caller does not know the difference.
+ * `first` of a make function is `nodes[0]`. A template of one node is cloned alone (no fragment); foreign content
+ * (registered by `tpl(t, make, 1)`: `T[t]` is its `<svg>` / `<math>`) gives that element's children.
+ * The nodes of several are children of one parent (a fragment) until inserted: `put()` inserts them.
  */
-export function clone(t: number): Node[] { return todo(`clone(${t})`); }
+export function clone(t: number): Node[] {
+  const p = C.p;
+  let c = (p.c ??= [])[t];
+  if (!c) {
+    const e = document.createElement('template');
+    e.innerHTML = p.T[t]!;
+    c = e.content;
+    if ((p.M?.[t] as any)?.w) c = c.firstChild!;
+    p.c[t] = c;
+  }
+  return c.childNodes.length == 1 ? [c.firstChild!.cloneNode(true)] : [...c.cloneNode(true).childNodes];
+}
 
-/** `text`: the element's text (one text node, written as `data` when it is the only child), or a text run's own node. */
-export function txt(el: Node, f: Fn, d: number[]): void { todo('txt'); }
+/**
+ * Inserts before `ref` the nodes of a clone whose first node is `f`, with what its make function added between them
+ * (a fragment's in one insertion).
+ */
+export function put(f: Node, ref: Node): void {
+  const x = f.parentNode, r = ref.parentNode!;
+  if (x && x.nodeType != 11) while (x.firstChild) r.insertBefore(x.firstChild, ref);
+  else r.insertBefore(x ?? f, ref);
+}
+
+/** Runs every effect `o` holds again, nested owners' too (a row's item changed, a choice's props): each writes what differs. */
+export function again(o: Owner): void {
+  // (an owner is an array, an effect has `f`, a cleanup neither)
+  for (const x of [...o] as any[]) x.map ? again(x) : x.f && !x.x && under(x.p, x.s, x.o, x.f);
+}
+
+/**
+ * `text`: the element's text (one text node, written as `data` when it is the only child); a text run's own text
+ * node; or a text run's start comment (`<!--sn--><!----><!--/sn-->`): the text node after it, made in place of the
+ * empty placeholder comment.
+ */
+export function txt(el: Node, f: Fn, d: number[]): void {
+  bind(d, ($) => {
+    const v = '' + (f($) ?? ''), c = el.nodeType == 8, t = (c ? el.nextSibling : el.nodeType == 3 ? el : el.firstChild) as Text | null;
+    if (t && t.nodeType == 3 && (c || t == el || !t.nextSibling)) { if (t.data != v) t.data = v; }
+    else if (c) { if (v) t && t.nodeType == 8 && !t.data ? t.replaceWith(v) : el.parentNode!.insertBefore(new Text(v), t); }
+    else if (el.textContent != v) el.textContent = v;
+  });
+}
 
 /** `attr`: `null` / `false` remove it, `true` is empty; URL attributes checked (`urlAllowed`); form state as main does. */
-export function attr(el: Element, n: string, f: Fn, d: number[]): void { todo('attr'); }
+export function attr(el: Element, n: string, f: Fn, d: number[]): void {
+  bind(d, ($) => {
+    let v = f($);
+    // form state: once the user changed the control, the attribute is only its default
+    if (/^(checked|selected|indeterminate|value)$/.test(n) && n in el) (el as any)[n] = n == 'value' ? (v == null || typeof v == 'boolean' ? '' : v) : v != null && v !== false;
+    if (v == null || v === false || !urlAllowed(el, n, (v = v === true ? '' : '' + v), document.baseURI, schemes)) el.removeAttribute(n);
+    else if (el.getAttribute(n) !== v) el.setAttribute(n, v);
+  });
+}
 
 /**
  * `class`: with a name `n`, the class toggles on a truthy value; with `n` empty, the value is `[name, on]` (main's
  * `data-sn-class` with a value for its class: the previous name goes when it changes).
  */
-export function cls(el: Element, n: string, f: Fn, d: number[]): void { todo('cls'); }
+export function cls(el: Element, n: string, f: Fn, d: number[]): void {
+  bind(d, ($) => {
+    const v = f($), l = el.classList, e = el as any;
+    if (n) return void l.toggle(n, !!v);
+    // (the name shown is kept on the element: the wire pass finds the paint pass's)
+    if (e.snc && e.snc != v?.[0]) l.remove(e.snc);
+    if ((e.snc = v?.[0])) l.toggle(e.snc, !!v[1]);
+  });
+}
+
+/** One style property: `null` / `false` remove it, so does a value that could load a URL (`STYLE_BAD`). */
+const style = (el: Element, n: string, v: any) => {
+  const s = (el as HTMLElement).style;
+  v == null || v === false || STYLE_BAD.test(v) ? s.removeProperty(n) : s.setProperty(n, v);
+};
 
 /** `style`: one property `n`, or a group (`n` an array, main's `sg` entry: `f` returns the values in that order); `STYLE_BAD` refused. */
-export function sty(el: Element, n: string | string[], f: Fn, d: number[]): void { todo('sty'); }
+export function sty(el: Element, n: string | string[], f: Fn, d: number[]): void {
+  bind(d, ($) => {
+    const v = f($);
+    typeof n == 'string' ? style(el, n, v) : n.forEach((x, i) => style(el, x, v?.[i]));
+  });
+}
 
 /** `show`: `hidden` is the value's negation. */
-export function show(el: Element, f: Fn, d: number[]): void { todo('show'); }
+export function show(el: Element, f: Fn, d: number[]): void {
+  bind(d, ($) => {
+    const h = !f($);
+    if ((el as HTMLElement).hidden != h) (el as HTMLElement).hidden = h;
+  });
+}
 
 /** `prop`: the element's property `n` (a custom element not upgraded yet gets it when it is, as main does). */
-export function prop(el: Element, n: string, f: Fn, d: number[]): void { todo('prop'); }
+export function prop(el: Element, n: string, f: Fn, d: number[]): void {
+  bind(d, ($) => {
+    const v = f($), e = el as any, x = el.localName;
+    if (e[n] !== v) e[n] = v;
+    // a custom element not defined yet, or a clone not upgraded yet: the latest values are set again once it is
+    // (deleting the own property the write made, so the class's setter runs)
+    if (x.includes('-') && !(el instanceof (customElements.get(x) ?? Boolean))) (e.snp ||= (customElements.whenDefined(x).then(() => {
+      const m = e.snp;
+      e.snp = 0;
+      for (const k in m) { delete e[k]; e[k] = m[k]; }
+    }), {}))[n] = v;
+  });
+}

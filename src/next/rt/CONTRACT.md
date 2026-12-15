@@ -23,6 +23,9 @@ page(PS, T, (pg, $) => {
 });
 ```
 
+Changes by task 1.2 (each unavoidable for the reason given where it is described): `at`'s counting of anchors,
+foreign content flagged by `tpl`, text runs, nested owners and `again`, `pg.c`, `choice`'s item and index names (below).
+
 Differences from §1.2's sketch, decided here: `page(PS, T, mount, opts?)` takes the template HTML; `root(id)` and
 `tpl(id, make)` are dom.ts functions on the current page, not `pg` methods (minified names, tree shaking); `mark`
 takes the page first; fixed paths are marked by node (`pg.ps.x['$r.articles']`), not by name; list's fifth argument
@@ -39,7 +42,11 @@ is a `ListDef` (item / index names, key, row code). `pg.on` / `pg.rest` (§1.2's
   App code with side effects (helpers called at mount) does not go in the mount body; only in value functions.
 - A template's make function `(first, $) => void` binds its nodes, found with `at(first, path)` from the first node
   of its content (main's `NodeDef.path`), in scope `$` (also the current scope `C.s`). It runs in either pass, on a
-  fresh clone or on painted nodes.
+  fresh clone or on painted nodes. `at` counts an anchor's start and end comments as a node each and what is
+  rendered between them as none (as the compiler counts), so a lookup after an anchor is right whether its branch or
+  rows were painted before it or not (task 1.2: 1.1's `at` counted plain siblings).
+- Template HTML (`T[t]`): see "What the generator emits"; foreign content is flagged by `tpl(t, make, 1)` (task 1.2).
+  A one-node template is cloned alone, no fragment (`TemplateDef.o` needs no flag).
 
 ## Core (`core.ts`)
 
@@ -51,9 +58,12 @@ is a `ListDef` (item / index names, key, row code). `pg.on` / `pg.rest` (§1.2's
 - **`bind(d, f)`** is the one way to make a binding. Paint pass (`C.p.w == 0`): `f(C.s)` runs once, nothing is kept.
   Wire pass and after: an effect (`Fx`) owned by `C.o`, subscribed to each node of `d`, run once now. `f` reads the
   value and writes it, comparing with what the node shows (so the wire pass does not rewrite painted values).
-- **Owners.** An `Owner` is an array of effects and cleanups; `drop(o)` ends them (effects are forgotten by the next
-  flush that meets them). if / list give each branch / row its own owner and pass it to `under`. `cleanup(fn)` adds
-  to `C.o`. An effect's own re-runs use the owner it was made in.
+- **Owners.** An `Owner` is an array of effects, cleanups and nested owners (task 1.2); `drop(o)` ends them, nested
+  ones too (effects are forgotten by the next flush that meets them). if / list give each branch / row its own owner,
+  pass it to `under`, and put it in the owner they were called in (a list: one owner holding its watcher and its rows'
+  owners), so dom.ts `again(o)` can run every effect under a row or branch again: a kept row whose item is a new
+  object, a choice's new props (main's forced walk of a row). `cleanup(fn)` adds to `C.o`. An effect's own re-runs
+  use the owner it was made in.
 - **`mark(pg, w, s?, typed?)`**: node `w` (from the generated code's `w` lists, or `pg.ps.x[name]` for `$r.<name>`,
   `$meta.<name>`, `$url`, `$now`, `$s<sid>.**`), its `{name}` segments from the writer's scope `s`. A microtask
   flush follows. `typed`: a keystroke made it; an effect that only keystrokes reached sees `C.t` true
@@ -100,7 +110,7 @@ Import the functions, never `globalThis` timers or `fetch` directly. req.ts's `R
 
 | module | task | owns |
 | --- | --- | --- |
-| `dom.ts` | 1.2 | writers (`txt`, `attr`, `cls`, `sty`, `show`, `prop`: each one `bind`), `clone(t)` (parse `C.p.T[t]` once per page); `root`, `tpl`, `at` are done |
+| `dom.ts` | 1.2 | writers (`txt`, `attr`, `cls`, `sty`, `show`, `prop`: each one `bind`), `clone(t)` (parse `C.p.T[t]` once per page, kept in `pg.c`), `put(first, ref)` (insert a clone's nodes), `again(o)`, `endOf(start)`, `schemes` (the URL schemes `attr` allows; the app-facing API adds configured ones); `root`, `tpl`, `at` |
 | `if.ts` | 1.2 | `when`, `choice`: paint the branch; in the wire pass find it between the anchor's comments and run its make under a branch owner |
 | `list.ts` | 1.3, 1.21 | `list`: paint rows (row code `paint`, or make in the paint pass), then one watcher (`bind`) and row records; sets `pg.mk`, `$.$m` |
 | `scope.ts` | 1.7 (state), 1.11 (persist) | `state(el, sid, init, body)`: `data-sn-state`, the object made once per element (both passes bind to it), `body` run in the child scope with `$s<sid>`; `stateOf(el)` |
@@ -115,9 +125,39 @@ Import the functions, never `globalThis` timers or `fetch` directly. req.ts's `R
 - Every template the page can render is registered with `tpl`, also one with nothing bound (`tpl(2, () => {})`), so an
   anchor never waits for a make function that would not come.
 - A text run (a root or template node `#` with a `text` binding, `n: '+'`) is `txt(startComment, f, d)`: dom.ts writes
-  the text node between the comments.
-- **Asked, not yet agreed:** `choice(anchor, c, f, d, names)`: the fifth argument is each case template's props name
-  (`TemplateDef.item`: `$p<t>` for a component, `$sl<t>` for a slot's fill); the case's scope sets it (and `$pp`, as
-  main does). Without it if.ts cannot name the props.
-- **Open:** foreign content (`TemplateDef.w`: `T[t]` is `<svg>…</svg>`, the rows its children) and a class binding's
-  first write on a clone (`NodeDef.cl`) are not visible to dom.ts through these signatures.
+  the text node between the comments (task 1.2: the text node after the start comment, made in place of the empty
+  placeholder comment when there is none; a text node itself is written as its own `data`).
+- **Agreed (coordinator, task 1.2):** `choice(anchor, c, f, d, names)`: the fifth argument is each case template's
+  props name (`TemplateDef.item`: `$p<t>` for a component, `$sl<t>` for a slot's fill); the case's scope sets it and
+  `$pp`, as main does. if.ts also takes an optional sixth, each case's internal index name (`TemplateDef.ii`, set to
+  0 as main's `setRow` does); the generator may leave it out.
+- **Foreign content** (`TemplateDef.w`: `T[t]` is `<svg>…</svg>` / `<math>…</math>`, the rows its children): the
+  generator registers it with `tpl(t, make, 1)`; `clone(t)` then gives the children of that element (parsed inside
+  it, so in the SVG / MathML namespace).
+- **A class binding's first write on a clone (`NodeDef.cl`)** needs no flag: `cls` always writes the class's state
+  (`classList.toggle(n, on)`, which adds or removes nothing when it is already so), so a class the template's source
+  `class` attribute gave is removed on a falsy first value. Main's flag only lets it skip that call on clones without
+  a `class` attribute.
+
+## dom.ts and if.ts (task 1.2)
+
+- **Writers** compare with what the node shows and write only a difference (text: the only text node's `data`;
+  `attr`: `getAttribute`; `show`: `hidden`; `prop`: the property); `cls` uses `classList.toggle`; `sty` always sets
+  (style values are normalized by the browser). `attr`: main's form state rule (`checked`, `selected`,
+  `indeterminate`, `value` also go to the property), `urlAllowed` against `document.baseURI` and `schemes`;
+  refused values remove the attribute (the dev module will warn, main's warning 7). `sty`: `STYLE_BAD` removes the
+  property. `cls` with `n` empty keeps the class it showed on the element (`el.snc`), so the wire pass removes the
+  paint pass's name when it changed between them. `prop` on a custom element that is not defined or not upgraded
+  keeps the latest values (`el.snp`) and sets them again (own property deleted) once it is, as main does.
+- **Anchors** keep their state on the start comment (`sni`: end, branch shown, its owner and scope, wired): a branch
+  painted by the paint pass (or by a row painted before it was wired) is found by the next call on the same anchor.
+  An anchor whose end comment is missing gets one after its start.
+- **`choice(anchor, c, f, d, n?, x?)`**: `n[case]` is the case template's item name (main's `TemplateDef.item`, the
+  props' name in its scope; `$pp` is set too, as main's `setRow`), `x[case]` its internal index name (`TemplateDef.ii`,
+  set to 0). The 1.1 signature had no way to name the props (names are minified per page). A new props object for the
+  same case runs every effect of the branch again (`again`): main skips it when each prop is the same value and no
+  change reached inside one (`sameProps` / `inside`), which needs the mark's depth; not done here (a cost, not a
+  difference in what is shown).
+- Not done in 1.2: a template whose make function is not registered yet (rest module, §2.1) renders its nodes
+  without bindings; rendering it when `tpl()` registers it is task 1.12's (it needs a hook in `tpl`). Focus moving
+  to an `id` twin when a branch is replaced (main's `TWIN`) is phase 2.

@@ -1,7 +1,6 @@
 // Generated code on the runtime (task 1.7's smoke test): a static page and a page with a text binding over state,
 // generated in `function` form (as render() will evaluate it, docs/proposals/next-backend.md §4.1) and mounted on
-// happy-dom with the runtime's own modules. The runtime's writers are task 1.2's: while `txt` is a stub, the test
-// stands in for it with the contract's definition (one `bind` that writes the text).
+// happy-dom with the runtime's own modules (the writers are task 1.2's dom.ts).
 import { afterEach, describe, expect, test } from 'vitest';
 import * as core from '../../../src/next/rt/core.js';
 import * as dom from '../../../src/next/rt/dom.js';
@@ -9,13 +8,8 @@ import * as scope from '../../../src/next/rt/scope.js';
 import { generatePage } from '../../../src/next/gen/index.js';
 import { compileFixture } from './fixtures.js';
 
-/** `txt` as CONTRACT.md defines it, for as long as dom.ts has the stub (it throws "not implemented") */
-const txt = (() => {
-  try { dom.txt(null as never, () => '', []); } catch (e) { if (/not implemented/.test(String(e))) return (el: Node, f: core.Fn, d: number[]) => core.bind(d, ($) => { const v = f($), s = v == null ? '' : String(v); if (el.textContent !== s) el.textContent = s; }); }
-  return dom.txt;
-})();
 const RT = '@tiaforge-ui/sinter/next/';
-const modules: Record<string, object> = { [`${RT}core`]: core, [`${RT}dom`]: { ...dom, txt }, [`${RT}scope`]: scope };
+const modules: Record<string, object> = { [`${RT}core`]: core, [`${RT}dom`]: dom, [`${RT}scope`]: scope };
 
 let pg: core.Page | null = null;
 afterEach(() => { if (pg) core.destroy(pg); pg = null; document.body.innerHTML = ''; });
