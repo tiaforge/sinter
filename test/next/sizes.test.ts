@@ -157,4 +157,21 @@ describe('runtime byte budgets', () => {
     expect(n.events).toBeLessThanOrEqual(200);
     for (const v of Object.values(n)) expect(v).toBeLessThanOrEqual(1500);
   }, 120_000);
+
+  // task 1.18: what a page adds for component scripts (components.ts), lazy loads and waiting lets (lazy.ts, over api.ts,
+  // which it reports a failed load through and which every built page has) and server results (computed.ts, over
+  // lazy.ts). No budgets of their own (only the pages that use them import them); the ceilings catch a runaway.
+  test('components.ts, lazy.ts, computed.ts: recorded', async () => {
+    const shared = [`${rt}/core.ts`, `${rt}/env.ts`, `${rt}/scope.ts`];
+    const base = await gz(shared[0]!, shared.slice(1));
+    const comp = await gz(`${rt}/components.ts`, shared) - base;
+    const withApi = [...shared, `${rt}/dom.ts`, `${rt}/req.ts`, `${rt}/res.ts`, `${rt}/stored.ts`, `${rt}/api.ts`];
+    const apiBase = await gz(withApi[0]!, withApi.slice(1));
+    const lz = await gz(`${rt}/lazy.ts`, withApi) - apiBase;
+    const cmpd = await gz(`${rt}/computed.ts`, [`${rt}/lazy.ts`, ...withApi]) - (apiBase + lz);
+    console.log(`components.ts: +${comp} B, lazy.ts: +${lz} B, computed.ts: +${cmpd} B gzip -9`);
+    expect(comp).toBeLessThanOrEqual(900);
+    expect(lz).toBeLessThanOrEqual(900);
+    expect(cmpd).toBeLessThanOrEqual(1200);
+  }, 60_000);
 });

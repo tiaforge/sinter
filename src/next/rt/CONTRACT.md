@@ -427,6 +427,38 @@ other rt module must stay free of top-level effects, or a page that imports it o
   the parse, before `DOMContentLoaded`); a change reloads the page.
 - What the generator leaves for a later task is a warning per page (`todo: 'skip'`), not an error, in phase 1.
 
+## Component scripts, lazy loads, server results (task 1.18: components.ts, lazy.ts, computed.ts, gen/emit-lazy.ts)
+
+- **`cmp(el, f, d, w?)`** (components.ts): a `cmp` binding. `f` gives `[class, props, state keys]` on a component's
+  root, `[the root's state object, name]` on a `data-sn-ref` element (main's values). The instance is made at the
+  root's first run in either pass (one per root element, per page), with `props` (live), `state` (each key written
+  through: a write marks `w[j]`, the root's state paths in key order), `refs` (by the root's state object), `root`,
+  `early` (false: no early renderers). Hooks run in a microtask after the render that caused them (main ran them after
+  its flush): `connected`, `propsChanged` (a prop is another value), `disconnected` (the root left the page: checked
+  after any run and when an owner holding a `cmp` is dropped; the page's `destroy` ends every instance). A class
+  marked `l` (lazy.ts `later`) is a loader: the instance starts once it resolves, with the props of then. `Component`
+  is the base of the build's generated `<Name>Component` classes (`@tiaforge-ui/sinter/runtime/components` resolves
+  to this module under next, as `.../runtime/lazy` does to lazy.ts for the build's lazy-package loader modules).
+- **lazy.ts**: `lazy(load, file?, base?)` (one cached `import()`, a failed one retried; main's signature, which the
+  loader modules call), `later(load, pkgs)` (the module with its packages' loaders, marked `l`, `u` reports a
+  failure), `lets(pg, lm)` (`$.$w` / `$.$z` on the page scope; `lm[i]` loads helper module `i`; its arrival marks
+  `$lz.<i>`; a failed load is `unhandled` once). `L.b`: loads running (render()'s `busy`).
+- **computed.ts**: `computed(pg, cp)` after `lets`: `$.$q` looks a call up in the page's placeholders
+  (`head > script[data-sn=<id>]`, src/shared/compute-key.ts `results`), else it is `$z`'s.
+- **Generated** (emit-lazy.ts): a script's class imported from its module; a lazy script
+  `const $cm$x = later(() => import(module).then((m) => m[export]), [loaders])`; a lazy helper module
+  `const $lh$i = later(() => import(module), [loaders])`; a package's loader `import { load } from
+  "/@sinter/lazy/<pkg>.js"` (the build's loader module, shared with the app's stubs and `data-sn-import`);
+  `lets(pg, [...])` and `computed(pg, [...])` in the mount's setup. `function` format: no `import()`; the loaders are
+  imported from the test's modules by these specifiers (`sn$load` for a helper module).
+- **Build**: in a first-render script's nested build every dynamic import is external, written
+  `import("__SN_LAZY_<n>__")`; the modules so named are built after the scripts in one ES build (code splitting on,
+  the app's resolution through `NextDeps.app`, vite.ts's `nextApp`: component bases, `<script>` modules, lazy loaders
+  and stubs, `lazyTransform`), emitted as assets, and each mark becomes its chunk's URL (from the base; under a
+  relative base, `new URL(…, document.baseURI)`). Lazy code is never in a first-render script. A lazy chunk bundles its
+  own copy of any rt module it imports (a lazy script's `Component`, `attrAllowed`'s schemes): state such a copy keeps
+  is not the page's (known limit).
+
 ## State known before the script runs: CSS branches (task 1.16, gen/branches.ts)
 
 The first-render script runs at the end of `<body>`: a browser may paint the static HTML first. A built page
