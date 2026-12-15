@@ -64,7 +64,7 @@ import sse from '../sse.js';
 import { lists, prefetch, type PrefetchPage } from '../prefetch.js';
 import * as prefetchExports from '../prefetch.js';
 import { pagePaths } from '../prefetch-build.js';
-import { notImplemented, renderBackend, type Backend } from '../next/backend.js';
+import { renderBackend, type Backend } from '../next/backend.js';
 
 const FEATURES: Record<string, Feature> = { components, nested, lets, dev, sse, optimistic, paginate, persist, cache, back, versions, refresh, for: fanOut, options, keys, 'write-through': writeThrough, fields, form, select, location, typing, 'query-links': queryLinks, navigate, call, debounce, confirm, models, transition, 'signed-in': signedIn };
 
@@ -342,10 +342,14 @@ export interface RenderOptions {
    */
   project?: RenderProject;
   /**
-   * the back end the page runs on (docs/proposals/next-backend.md §4.1): default `SINTER_BACKEND`, else `'main'`;
-   * `'next'` is not implemented yet
+   * the back end the page runs on (docs/proposals/next-backend.md §4.1): default `SINTER_BACKEND`, else `'main'`
    */
   backend?: Backend;
+  /**
+   * the next back end only: `'late'` leaves the page between its paint pass and its wire pass (§2.3) until a flush
+   * with a change, an event or `app.wire()`; by default both passes have run when render() returns
+   */
+  wire?: 'late';
 }
 
 /** @internal a page of a project on disk, for `sinter render` */
@@ -775,8 +779,9 @@ function noScriptClass(name: string, module: string, given: unknown): string {
 }
 
 export async function render(html: string, options: RenderOptions = {}): Promise<Rendered> {
-  // the next back end (src/testing/next.ts, once it exists)
-  if (renderBackend(options.backend) === 'next') throw notImplemented('render()');
+  // the next back end (docs/proposals/next-backend.md §4.1): the same page, environment and driving, mounted by src/testing/next.ts
+  const next = renderBackend(options.backend) === 'next' ? await import('./next.js') : null;
+  if (next && options.firstPaint) throw new next.NotGenerated('render({ firstPaint }) runs main\'s early script: the next back end has none (its inline script and CSS branches are tasks 1.15 / 1.16)');
   if (current) { current.destroy(); current = null; }
   releaseLocale();
 
@@ -909,8 +914,13 @@ export async function render(html: string, options: RenderOptions = {}): Promise
 
   const requests = options.requests;
   let app: App;
+  let scopeOf = scopeState;
   // a page that fails to mount leaves nothing behind: the next render starts afresh
-  try { app = mount(doc, {
+  if (next) {
+    const nx = next.mountNext(doc, { parts, helpers, manifest, actions, apis, env, ...(requests ? { requests } : {}), ...(options.wire ? { wire: options.wire } : {}), warn: (w) => sink.on?.(w) });
+    app = nx as unknown as App;
+    scopeOf = (el) => nx.scope(el);
+  } else try { app = mount(doc, {
     // the IR as the page module carries it
     ir: compactIR(parts.ir, { names: options.dev ?? true }), fns, env,
     // as in a build, where every page has the app's prefetch feature
@@ -984,7 +994,7 @@ export async function render(html: string, options: RenderOptions = {}): Promise
   const fixed = new Set(parts.fixedState ?? []);
   const snap = (v: unknown) => { try { return JSON.stringify(v); } catch { return v; } };
   const state = (el: Element): StateHandle => {
-    const s = scopeState(el);
+    const s = scopeOf(el);
     // (a state nothing on the page writes, and nothing reads at run time, is left out of the build)
     if (!s) throw Error('sinter: no data-sn-state scope: the element has none, or nothing on the page writes or reads it at run time, so the build left it out');
     const [sid, obj] = s;

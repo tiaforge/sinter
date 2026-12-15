@@ -52,6 +52,10 @@ jobs:
       # first-render byte caps (docs/proposals/next-backend.md §4.4): per page, what loads before the first render, each
       # file gzip -9; report only during phases 0 and 1 (`--report` never fails), `--check` from the phase 1 gate on
       - run: npm run caps -- --report
+      # main's behaviour tests on the next back end (docs/proposals/next-backend.md §4.1, §4.2): the tests it cannot run
+      # yet are skipped with their reasons (test/next/skips.ts); report only during phase 1
+      - run: npm run test:next-behaviour
+        continue-on-error: true
 
   # shared definitions linked into each page (docs/proposals/compile-once.md, (5)): every compile in the suite is also
   # compiled through linking, recorded and linked into itself, under another name and in another folder, and must be the

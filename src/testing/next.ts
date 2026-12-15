@@ -1,0 +1,212 @@
+// render() on the next back end (docs/proposals/next-backend.md §4.1): the page compiled as render() compiles it
+// (index.ts `compilePage`), generated as a build generates it (`generatePage`, in `function` form: the imports are
+// `sn$im(specifier)` calls, as happy-dom has no module loader) and run with `new Function` on the real rt modules,
+// with render()'s environment (fake clock, storage, history: env.ts `setEnv`) and its request mock (req.ts's app
+// middleware). What render() drives of main's `App` (`isDirty`, `flush`, `req.inflight`, `busy`, `mark`, `destroy`;
+// `page`, `resource(name)`, `env` for the tests) is given by `NextApp` over the page.
+//
+// Main's configuration (`configure()` of `@tiaforge-ui/sinter`, which the tests import) is carried over to the next
+// back end's at each render: middleware, origins, `onError`, the locale, URL schemes. Both passes are wired before
+// render() returns (the page's rows too), unless `wire: 'late'`: the test then sees the window between the passes,
+// and `flush()` (or an event) wires the page as in a browser.
+//
+// Node and the test DOM only: this module is `@tiaforge-ui/sinter/testing`'s, never a page's.
+import type { ApisDef } from '../compiler/apis.js';
+import type { CompiledParts, HelperManifest } from '../compiler/types.js';
+import { generatePage } from '../next/gen/index.js';
+import type { Env } from '../runtime/env.js';
+import { config, type Middleware } from '../runtime/config.js';
+import * as core from '../next/rt/core.js';
+import * as dom from '../next/rt/dom.js';
+import * as iff from '../next/rt/if.js';
+import * as list from '../next/rt/list.js';
+import * as scope from '../next/rt/scope.js';
+import * as url from '../next/rt/url.js';
+import * as reqToken from '../next/rt/req-token.js';
+import * as api from '../next/rt/api.js';
+import * as res from '../next/rt/res.js';
+import * as resCall from '../next/rt/res-call.js';
+import * as resPager from '../next/rt/res-pager.js';
+import * as resCache from '../next/rt/res-cache.js';
+import * as helpersRt from '../next/rt/helpers.js';
+import { env as rtEnv, setEnv } from '../next/rt/env.js';
+import { R, type Wrap } from '../next/rt/req.js';
+import { schemesOf } from '../shared/safe.js';
+import type { RuntimeWarning } from '../dev.js';
+
+const RT = '@tiaforge-ui/sinter/next/';
+/** The modules generated code imports, by specifier (gen/imports.ts `RT_MODULES`). */
+const RT_MODULES: Record<string, object> = {
+  core, dom, if: iff, list, scope, url, 'req-token': reqToken, api, res, 'res-call': resCall, 'res-pager': resPager, 'res-cache': resCache, helpers: helpersRt,
+};
+/** Where the test's own helpers, namespaces and action functions are imported from (no path a page could have). */
+const HELPERS = 'sinter-test:helpers', NS = 'sinter-test:ns:', ACTIONS = 'sinter-test:actions', ACTION_NS = 'sinter-test:actions:';
+
+/** What `render()` uses of main's `App`, over a page of the next back end. */
+export interface NextApp {
+  readonly root: Document;
+  /** the page scope (`$r`, `$meta`, `$url`, …) */
+  readonly page: any;
+  /** the environment in force (env.ts's overrides: a test may replace one of its functions) */
+  readonly env: Partial<Env>;
+  readonly req: { readonly inflight: number; readonly waiting: number };
+  /** action functions (`<sn-resource call>`) running */
+  readonly busy: number;
+  readonly isDirty: boolean;
+  /** called after each flush render() runs (not after the page's own microtask flushes) */
+  readonly afterFlush: Array<(dirty: unknown[]) => void>;
+  flush(): void;
+  /** runs the wire pass now (and wires the painted rows), if it has not run: `render(html, { wire: 'late' })` */
+  wire(): void;
+  /** marks a fixed path (`$s<sid>.**`, `$r.<name>`, `$url`…) */
+  mark(path: string): void;
+  destroy(): void;
+  resource(name: string): ReturnType<ReturnType<typeof api.instance>['resource']>;
+  /** the nearest `data-sn-state` scope of `el`: `[sid, state]` (main's `scopeState`) */
+  scope(el: Element): [number, any] | null;
+  /** the page (core.ts), for tests of the next back end */
+  readonly pg: core.Page;
+}
+
+export interface NextMount {
+  parts: CompiledParts;
+  /** the test's helpers and namespaces, and the manifest compilePage made of them */
+  helpers: Record<string, unknown>;
+  manifest: HelperManifest;
+  /** the test's action functions (`<sn-resource call>`) */
+  actions: Record<string, unknown>;
+  apis: ApisDef | null;
+  /** render()'s environment, and its request mock (the app's middleware chain ends with it) */
+  env: Env;
+  requests?: Middleware;
+  /** `'late'`: the wire pass waits for a flush, an event or `wire()` (the window between the passes) */
+  wire?: 'now' | 'late';
+  /** a binding or mount threw (render() keeps it as a runtime warning) */
+  warn(w: RuntimeWarning): void;
+}
+
+/**
+ * What the generator does with what a later task generates: `throw` (the test fails, naming the task), or `skip` (left
+ * out) for a test test/next/skips.ts lets run without it (its setup sets `globalThis[TODO]` for that test), or for a
+ * whole run with `SINTER_NEXT_TODO=skip` (to review the skip list).
+ */
+export const TODO = Symbol.for('sinter.next.todo');
+const todoMode = (): 'throw' | 'skip' =>
+  (globalThis as { [TODO]?: 'skip' })[TODO] ?? (globalThis.process?.env?.SINTER_NEXT_TODO === 'skip' ? 'skip' : 'throw');
+
+/** The error a page that needs what the next back end does not generate yet throws: the test belongs in test/next/skips.ts. */
+export class NotGenerated extends Error {}
+
+/**
+ * Generates `parts` as a page module and mounts it on the document (render() wrote the page's HTML into it already;
+ * the head templates the generator moves into the module are removed from it here).
+ */
+export function mountNext(doc: Document, o: NextMount): NextApp {
+  const { parts, helpers, actions } = o;
+  // the test's helpers, namespaces and actions as modules of their own (index.ts gave each namespace a module of its name)
+  const genHelpers: HelperManifest = { module: HELPERS, names: o.manifest.names, namespaces: {} };
+  for (const [ns, v] of Object.entries(o.manifest.namespaces)) genHelpers.namespaces[ns] = { ...v, module: v.module.startsWith('sinter:content/') ? v.module : NS + ns };
+  const genActions: HelperManifest = { module: ACTIONS, names: [], namespaces: {} };
+  for (const [k, v] of Object.entries(actions)) {
+    if (typeof v == 'function') genActions.names.push(k);
+    else if (v && typeof v == 'object') genActions.namespaces[k] = { module: ACTION_NS + k, members: Object.keys(v) };
+  }
+  let g;
+  try {
+    g = generatePage(parts, { format: 'function', helpers: genHelpers, actions: genActions, apis: o.apis, origins: config.origins, todo: todoMode() });
+  } catch (e) {
+    const m = (e as Error).message;
+    if (/does not generate .* yet/.test(m)) throw new NotGenerated(`${m}\n(render() on the next back end: list the test in test/next/skips.ts with this task, docs/proposals/next-backend.md §4.1)`);
+    throw e;
+  }
+  for (const t of doc.querySelectorAll('template[id^="sn-t-"]')) t.remove();
+
+  // main's configuration, as the app's config module would set it on the next back end (api.ts `configure`)
+  setEnv(o.env);
+  R.mw = [...config.request, ...(o.requests ? [o.requests] : [])];
+  R.origins = [...config.origins];
+  R.apis = [];
+  api.cfg.onError = config.onError as typeof api.cfg.onError;
+  api.cfg.confirm = config.confirm;
+  const locale = config.locale;
+  helpersRt.L.get = locale ? () => locale.get() : undefined;
+  dom.schemes.clear();
+  for (const x of schemesOf(config.urlSchemes)) dom.schemes.add(x);
+
+  // requests of this page (a request of an earlier test's page that never ends is not counted)
+  let inflight = 0, busy = 0;
+  const count: Wrap = async (_, go) => { inflight++; try { return await go(); } finally { inflight--; } };
+  R.wrap.unshift(count);
+  // the action functions a `call` resource runs, counted while they run (main's `app.busy`)
+  const counted = (f: unknown) => (typeof f != 'function' ? f : (...a: unknown[]) => {
+    busy++;
+    let r: unknown;
+    try { r = (f as (...a: unknown[]) => unknown)(...a); } catch (e) { busy--; throw e; }
+    if (r && typeof (r as Promise<unknown>).then == 'function') return (r as Promise<unknown>).finally(() => { busy--; });
+    busy--;
+    return r;
+  });
+  const sids = new WeakMap<Node, number>();
+  const modules: Record<string, object> = { [HELPERS]: helpers, [ACTIONS]: Object.fromEntries(Object.entries(actions).map(([k, v]) => [k, counted(v)])) };
+  for (const ns of Object.keys(o.manifest.namespaces)) modules[NS + ns] = (helpers[ns] ?? {}) as object;
+  for (const ns of Object.keys(genActions.namespaces)) modules[ACTION_NS + ns] = Object.fromEntries(Object.entries(actions[ns] as object).map(([k, v]) => [k, counted(v)]));
+  // scope.ts's `state`, noting each state element's sid (render()'s `state(el)` marks `$s<sid>.**`)
+  modules[RT + 'scope'] = { ...scope, state: (el: Node, sid: number, init: ($: any) => object, body: () => void) => { sids.set(el, sid); scope.state(el, sid, init, body); } };
+  const im = (spec: string) => {
+    const m = modules[spec] ?? (spec.startsWith(RT) ? RT_MODULES[spec.slice(RT.length)] : undefined);
+    if (!m) throw new Error(`render() on the next back end: the page imports ${spec}, which the test does not give`);
+    return m;
+  };
+
+  const err = (e: unknown) => o.warn({ code: 6, message: `sinter: ${(e as Error)?.message ?? String(e)}`, error: true, environment: false });
+  let pg: core.Page;
+  if (g.code == null) {
+    // a page with nothing to run: an empty page, so the adapter has one
+    pg = core.page({ p: [], r: [], x: {} }, [], () => {}, { root: doc, wire: 'now' });
+  } else {
+    // eslint-disable-next-line no-new-func -- tests only; a build loads the generated module
+    pg = new Function('sn$im', 'sn$o', g.code)(im, { root: doc, wire: o.wire ?? 'now', err }) as core.Page;
+  }
+  pg.err = err;
+  if (o.wire != 'late') wireRows(pg);
+
+  const afterFlush: NextApp['afterFlush'] = [];
+  return {
+    root: doc, pg, afterFlush,
+    get page() { return pg.$; },
+    get env() { return rtEnv; },
+    req: { get inflight() { return inflight; }, waiting: 0 },
+    get busy() { return busy; },
+    get isDirty() { return !pg.x && pg.q.length > 0; },
+    wire: () => wireRows(pg),
+    flush() {
+      core.flush(pg);
+      for (const h of afterFlush) h([]);
+    },
+    mark(path) {
+      const n = pg.ps.x[path];
+      if (n == null) throw new Error(`render() on the next back end: the page has no fixed path \`${path}\` to mark`);
+      core.mark(pg, n);
+    },
+    destroy() {
+      core.destroy(pg);
+      const i = R.wrap.indexOf(count);
+      if (i >= 0) R.wrap.splice(i, 1);
+    },
+    resource: (name) => api.instance(doc).resource(name),
+    scope(el) {
+      for (let e: Element | null = el; e; e = e.parentElement) {
+        const s = scope.stateOf(e), sid = sids.get(e);
+        if (s && sid != null) return [sid, s];
+      }
+      return null;
+    },
+  };
+}
+
+/** The rows list.ts painted and waits to wire after the first paint: wired now, and rows made from now on are wired at once. */
+function wireRows(pg: core.Page): void {
+  if (!pg.w) core.wire(pg);
+  while (pg.l && pg.l.length) pg.l.shift()!();
+  pg.l = 0;
+}

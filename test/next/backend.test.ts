@@ -1,11 +1,9 @@
 // The back end switch (docs/proposals/next-backend.md §5): `sinter({ backend })`, `render(html, { backend })` and
-// `SINTER_BACKEND`; `main` by default. The plugin builds with the next back end (task 1.13); render() says it is not
-// there yet (task 1.9).
+// `SINTER_BACKEND`; `main` by default. The plugin builds with the next back end (task 1.13); render() mounts a page on it
+// (task 1.9, src/testing/next.ts).
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import sinter from '../../src/vite.js';
 import { render } from '../../src/testing/index.js';
-
-const NOT_YET = /the next back end is not implemented yet/;
 
 afterEach(() => { vi.unstubAllEnvs(); });
 
@@ -50,11 +48,11 @@ describe('render(html, { backend })', () => {
     expect((await render(page)).root.textContent).toBe('hi');
     expect((await render(page, { backend: 'main' })).root.textContent).toBe('hi');
   });
-  test('next rejects, from the option or the environment', async () => {
+  test('next, from the option or the environment (src/testing/next.ts)', async () => {
     vi.stubEnv('SINTER_BACKEND', '');
-    await expect(render(page, { backend: 'next' })).rejects.toThrow(NOT_YET);
+    expect((await render(page, { backend: 'next' })).root.textContent).toBe('hi');
     vi.stubEnv('SINTER_BACKEND', 'next');
-    await expect(render(page)).rejects.toThrow(NOT_YET);
+    expect((await render('<p data-sn-state="{ n: 2 }" data-sn-text="n * 2">x</p>')).root.textContent).toBe('4');
   });
   test('the test\'s own choice wins over the environment', async () => {
     vi.stubEnv('SINTER_BACKEND', 'next');

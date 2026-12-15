@@ -110,7 +110,8 @@ Import the functions, never `globalThis` timers or `fetch` directly. req.ts's `R
   per key, sorted by `o.o` (nulls last, strings by a numeric collator). Empty: `[]` with `o.k` / `o.ls`, else null.
 - **Extensions** `o.x` run once, before the first load, with `(r, pg)`: they read `r.o`, `r.w()` (the URL now) and
   `r.u` (the URL of the data; null while `when` is false), write with `r.set(data, total?)` (marks `$r.<name>`), hear
-  each stored load through `r.ok` (called with the response body: res-pager.ts reads `more`), and end with the page
+  each stored load through `r.ok` (called with the response body: res-pager.ts reads `more`; with none when res-cache.ts
+  shows an entry, task 1.9, so the pager's meta follows the cached page), and end with the page
   through `pg.o` (as res-cache.ts does). An extension may replace `r.w` and `r.set` (res-pager.ts: the page's
   parameters, appended pages); res.ts calls them through `r`. `r.p(target)` is `page(name, target)` (res-pager.ts).
   Order in `o.x`: `call` first (it changes what `r.w()` gives), then a pager, then `cache` (the cache reads `r.w()` at
@@ -125,13 +126,15 @@ Import the functions, never `globalThis` timers or `fetch` directly. req.ts's `R
 - **`pages`** (res.ts): the live pages with resources by root (`pg.n`), added at the first resource, removed when the
   page is destroyed: api.ts's `instance(root)` and `signOut()` find them there.
 - **res-cache.ts**: `cache(ms?)` is the extension; `clear()` removes every entry; any 401 clears (a wrap on `R.wrap`).
+  As the page is left, it writes the data only if a load stored some on this page (task 1.9, main's: a page left before
+  its load answered does not replace the entry it did not show).
   What a token come or gone clears (`T.changed`) is stored.ts's `clearStored()` (persisted state `sn:`, `sn:c:`, `sn:p:`),
   which req-token.ts calls and api.ts exports: side-effect free, so neither pulls in the other or res-cache.ts.
 - **res-call.ts** (task 1.8): `call(run)` is the extension of `<sn-resource call>`: the resource's URL function is the
   call's arguments' function (main's `call.args`), `run` main's compiled `call.run`, `($a, $c) => fn(...$a, $c)`. The
   identity of a load is `call:` + the arguments' JSON (no JSON: the same values keep it); a load calls `run(args,
   { signal, request: send, el: null })`; a throw that is no `SinterError` (or abort) becomes one with status null.
-  render()'s busy count around a call (main's `app.busy`) is task 1.9's to add.
+  render()'s busy count around a call (main's `app.busy`): src/testing/next.ts wraps the action functions it gives the page.
 
 ## The app-facing API (`api.ts`, task 1.14)
 
@@ -222,6 +225,8 @@ api.ts (1.13).
 
 ## dom.ts and if.ts (task 1.2)
 
+- **Roots** (task 1.9): an id found twice in the page (`data-sn` or `<!--sn N-->`) is no root, neither node is bound
+  (main's rule: a forged duplicate binds nothing; main also warns, warning 1, the dev module's).
 - **Writers** compare with what the node shows and write only a difference (text: the only text node's `data`;
   `attr`: `getAttribute`; `show`: `hidden`; `prop`: the property); `cls` uses `classList.toggle`; `sty` always sets
   (style values are normalized by the browser). `attr`: main's form state rule (`checked`, `selected`,
@@ -359,3 +364,21 @@ other rt module must stay free of top-level effects, or a page that imports it o
 - **Dev**: the page's entry is the first-render module itself (a module script in `<head>`, deferred: it runs after
   the parse, before `DOMContentLoaded`); a change reloads the page.
 - What the generator leaves for a later task is a warning per page (`todo: 'skip'`), not an error, in phase 1.
+
+## render() on the next back end (`src/testing/next.ts`, task 1.9)
+
+- The page is compiled as render() compiles it (dev build by default) and generated with `format: 'function'`; the test's
+  helpers, namespaces and action functions are modules of their own (`sinter-test:…` specifiers), rt modules by their
+  specifiers. A dev build's helper calls through `$.$hv` (the dev module's count of repeated calls, warning 38) are plain
+  calls in the generated code until the next back end has a dev module (gen/index.ts, task 1.9).
+- render()'s `Env` is set with `setEnv`; main's `configure()` options are carried over at each render (`R.mw` = the
+  app's middleware then `mockRequests`, `R.origins`, `cfg.onError`, `cfg.confirm`, `L.get` from main's locale source,
+  `schemes`). `page(…, { root: document, wire: 'now' | 'late', err })`; after the wire pass the rows list.ts painted are
+  wired at once (`pg.l` run, then 0): both passes have run when render() returns, unless `wire: 'late'`.
+- The adapter (`NextApp`) gives render() and the tests what they use of main's `App`: `isDirty` (`pg.q`), `flush()`,
+  `req.inflight` (this page's sends, a wrap first on `R.wrap`), `busy` (action functions running), `mark(path)` (a fixed
+  path, `$s<sid>.**` for `state(el).update()`), `destroy()`, `page`, `env` (env.ts's overrides), `resource(name)`
+  (api.ts `instance(document)`), `afterFlush` (after render()'s own flushes only), `scope(el)`, `wire()`.
+- A test the next back end cannot run yet is listed in `test/next/skips.ts` (main's early script, a later task, or
+  interpreter internals); a page that needs what the generator does not generate yet fails the render with
+  `NotGenerated`, never renders without it, unless the list lets that test run without it (`todo: 'skip'`).

@@ -62,7 +62,7 @@ const dup = (xs: unknown[], kind: Kind) => kind != 'primitive' && new Set(xs).si
 async function main(kind: Kind, seq: unknown[][]) {
   const key = kind == 'key' || kind == 'fields' ? ' data-sn-key="r.id"' : '';
   const text = kind == 'primitive' ? 'r' : 'r.t';
-  const r = await render(`<div data-sn-state="{ rows: [] }"><button data-sn-on-click="rows = []">x</button><ul><template data-sn-for="r in rows"${key}><li data-sn-text="${text}"></li></template></ul></div>`, { strict: false });
+  const r = await render(`<div data-sn-state="{ rows: [] }"><button data-sn-on-click="rows = []">x</button><ul><template data-sn-for="r in rows"${key}><li data-sn-text="${text}"></li></template></ul></div>`, { strict: false, backend: 'main' });
   const ul = r.root.querySelector('ul')!, out: Array<ReturnType<typeof shot>> = [];
   for (const items of seq) {
     const before = [...ul.children];
