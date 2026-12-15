@@ -223,6 +223,7 @@ const COPY: Record<string, string[]> = {
   req: ['isAbort'],
   scope: ['sidOf'],
   url: ['REPLACE', 'PUSH'],
+  exec: ['exec'],
 };
 /** A runtime module's own copy in the rest's build (`COPY`): its file under another id. */
 const COPIED = '?sn-copy';

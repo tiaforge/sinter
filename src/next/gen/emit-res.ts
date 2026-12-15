@@ -107,11 +107,11 @@ export function emitResources(cx: Cx, pg: () => string, apis: ApisDef | null | u
     }
     if (r.paginate) x.push(pagerCall(cx, r.paginate));
     if (r.cache != null) x.push(`${rt('res-cache', 'cache')}(${r.cache || ''})`);
-    // `then` (exec.ts): after each load that stored a response
+    // `then` (exec.ts): after each load that stored a response (`afterOwn`: code that calls no `$f` function)
     if (r.then != null) {
       const f = cx.fn(r.then);
       acts(cx).T.push(f);
-      x.push(`${rt('exec', 'after')}(${f}${r.w?.length ? `, ${lit(r.w)}` : ''})`);
+      x.push(`${rt('exec', /\$\.\$f\b/.test(cx.fns[r.then]!) ? 'after' : 'afterOwn')}(${f}${r.w?.length ? `, ${lit(r.w)}` : ''})`);
     }
     const o: string[] = [];
     // `model: $url.<m>`: the URL's page parameter is a dependency too (CONTRACT.md, Pagers)

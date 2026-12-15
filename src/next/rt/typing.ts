@@ -5,7 +5,7 @@
 // ends the run; a replace while typing waits folds into its commit; Back drops it. Imported only by pages with a
 // text, number or range model on `$url` (the compiler's `typing` feature); the writes themselves are url.ts's.
 import { clear, timeout } from './env.js';
-import { B } from './handlers.js';
+import { B } from './fns.js';
 import { TYPING } from './res.js';
 import { PUSH, REPLACE, type Loc } from './url.js';
 import type { Page } from './core.js';

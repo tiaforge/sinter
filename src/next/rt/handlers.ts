@@ -18,9 +18,11 @@ import { clear, timeout } from './env.js';
 import type { Ev } from './events.js';
 import { ROW } from './list.js';
 import { U } from './url.js';
-import { B, as, exec, recs } from './exec.js';
+import { as, exec } from './exec.js';
+import { B, recs } from './fns.js';
 
-export { B, as, exec, fns } from './exec.js';
+export { as, exec } from './exec.js';
+export { B, fns } from './fns.js';
 
 /** An action (act.ts `act`): runs for element `el` in scope `s`, triggered by `e` (null: `run()`). */
 export type Act = (pg: Page, el: Element, s: any, e: Event | null) => void;

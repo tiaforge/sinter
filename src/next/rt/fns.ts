@@ -1,0 +1,43 @@
+// The store functions a handler's code calls (`$.$f.navigate(…)`, docs/proposals/next-backend.md §1.6), and the work
+// the page waits for (`B`): apart from exec.ts so that a first render whose resource `then` calls none (exec.ts
+// `afterOwn`) has none of it (size lever 3).
+import type { Page } from './core.js';
+import { href, navigate as go, replace } from './env.js';
+import type { Rec, Pg } from './handlers.js';
+
+/** Work the page waits for (debounced runs, queued actions): render()'s settle counts it; `s`: `run()` submits a form (its
+ * `submit` is not the user's event). */
+export const B = { n: 0, s: 0 };
+
+/** The element `id` names in the page (without a selector: any id works). */
+const byId = (pg: Page, id: string, s = '[id]') => [...pg.n.querySelectorAll(s)].find((d) => d.id === id) as any;
+
+/** The element's handler records. */
+export const recs = (pg: Pg, el: any): Rec[] | undefined => (el.snh != null ? pg.H?.[el.snh] : void 0);
+
+/**
+ * The store functions a handler's code calls (`$.$f.<name>`), for element `el` (null: a resource's `then`), with the
+ * page's other ones (`pg.fx`).
+ */
+export const fns = (pg: Pg, el: Element | null) => ({
+  // (the swap's navigation is phase 3's: the browser goes)
+  navigate: (u: string, o?: { replace?: boolean }) => { const to = new URL(u, href()).href; o?.replace ? replace(to) : go(to); },
+  openDialog: (id: string) => { const d = byId(pg, id, 'dialog'); if (d && !d.open) d.showModal(); },
+  closeDialog: (id?: string) => (id ? byId(pg, id, 'dialog') : el?.closest('dialog'))?.close(),
+  closePopover: (id?: string) => (id ? byId(pg, id, '[popover]') : el?.closest('[popover]'))?.hidePopover(),
+  refresh: (...n: string[]) => { for (const x of n) pg.rs?.[x]?.load(); },
+  page: (n: string, t: unknown) => pg.rs?.[n]?.p?.(t),
+  // `emit()` in markup `k` components deep: marked with its level (compile.ts `callerEmit`)
+  emitAt: (k: number) => (n: string, detail?: unknown) => el?.dispatchEvent(Object.assign(new CustomEvent(n, { detail, bubbles: true, cancelable: true }), { snAt: k })),
+  // the element's action, as if its trigger fired (a form is submitted); disabled or inert: nothing
+  run: (id: string): void => {
+    // (a resource's `then` before the rest module ran, task 1.12: once it has)
+    if (!pg.H) return void ((pg as Pg & { wt?: Array<() => void> }).wt ??= []).push(() => fns(pg, el).run(id)), (pg as { nd?: () => void }).nd?.();
+    const t = byId(pg, id), a = t && recs(pg, t)?.find((r) => r.a)?.a;
+    if (!a || t.matches(':disabled') || t.closest('[inert]')) return;
+    if (t.localName != 'form') return a(pg, t, t.sns, null);
+    B.s = 1;
+    try { t.requestSubmit(); } finally { B.s = 0; }
+  },
+  ...pg.fx,
+});

@@ -39,6 +39,7 @@ import * as events from '../next/rt/events.js';
 import * as model from '../next/rt/model.js';
 import * as handlers from '../next/rt/handlers.js';
 import * as exec from '../next/rt/exec.js';
+import { B as handlersB } from '../next/rt/fns.js';
 import * as act from '../next/rt/act.js';
 import * as form from '../next/rt/form.js';
 import * as fields from '../next/rt/fields.js';
@@ -246,7 +247,7 @@ export function mountNext(doc: Document, o: NextMount): NextApp {
     get env() { return rtEnv; },
     req: { get inflight() { return inflight; }, waiting: 0 },
     // (debounced runs and queued actions too: handlers.ts's count, every page's; lazy loads in flight: lazy.ts's)
-    get busy() { return busy + exec.B.n + lazyRt.L.b; },
+    get busy() { return busy + handlersB.n + lazyRt.L.b; },
     get isDirty() { return !pg.x && pg.q.length > 0; },
     wire: () => wireRows(pg),
     rest: () => { if (rest) split.arrive(pg, rest); },
