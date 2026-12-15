@@ -249,6 +249,16 @@ the plan keeps one module per page. A page with no handlers has no rest module.
 
 ### 2.2 How both load
 
+> **Amended after S7's final report.** Deferred and module scripts run after the browser's first (blank) paint; the
+> branch's blocking first frame drew before it, and after a split the bytes no longer decide (S7: the pruned 15.7 KB
+> arrive before the CSS). So the first module's paint pass runs **synchronously at the end of `<body>`**, before the
+> first paint. Phase 1 builds two delivery modes and the gate picks one on cold **and** repeat visits:
+> (a) the first-render code inline at the end of `<body>` (S7 settings 830 vs branch 818 cold; 30 to 50 ms behind
+> files on a repeat visit: no HTTP or code cache), and (b) one classic blocking `<script src>` at the end of `<body>`,
+> preloaded from `<head>` (cached and code-cached on repeat visits). The rest module stays deferred. The CI rule
+> becomes: no blocking script in `<head>` besides the inline early-request script, no second renderer, at most one
+> end-of-body render script. The list below describes the earlier module-entry plan; 1.13 and 1.21 adapt it.
+
 - The first module is the page's entry: `<script type="module" src="/assets/index-<hash>.js">` at the end of
   `<head>`, after the stylesheets. Module scripts are deferred by the platform: nothing external blocks the parser or
   the first paint (D1). Its static imports (the shared runtime chunk) get one `<link rel="modulepreload">` each, which
