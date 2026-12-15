@@ -1,0 +1,143 @@
+// The split on the next back end (task 1.12, docs/proposals/next-backend.md §2.1): the page's rest module (handlers,
+// templates only an interaction or an error opens, plan.ts) apart from its first render. render()'s `split: 'late'`
+// holds the rest module until the test delivers it (`rest()`): what happens before it arrives (events queued and
+// replayed, a form or a handled link held, a plain link left alone, a branch whose template is the rest's waiting).
+import { afterEach, describe, expect, test } from 'vitest';
+import { config } from '../../src/runtime/config.js';
+import { mockRequests, render } from '../../src/testing/index.js';
+import { generatePage } from '../../src/next/gen/index.js';
+import { compileParts } from '../../src/compiler/index.js';
+import type { NextApp } from '../../src/testing/next.js';
+
+const late = { backend: 'next', split: 'late' } as const;
+const app = (r: { app: unknown }) => r.app as unknown as NextApp;
+const text = (r: { root: ParentNode }, s: string) => r.root.querySelector(s)?.textContent ?? null;
+
+afterEach(() => { config.request = []; });
+
+describe('the split: before the rest module arrives', () => {
+  test('a click on an element with handlers is queued, then replayed once, in order, as the rest module runs', async () => {
+    const r = await render(`<main data-sn-state="{ n: 1, log: '' }"><button data-sn-on-click="n++; log = log + 'a'">+</button>
+      <i data-sn-on-click="log = log + 'b'">b</i><p data-sn-text="n + log"></p></main>`, late);
+    const b = r.root.querySelector('button')!;
+    b.click();
+    r.root.querySelector('i')!.click();
+    b.click();
+    await r.flush();
+    expect(text(r, 'p')).toBe('1');
+    app(r).rest();
+    await r.flush();
+    expect(text(r, 'p')).toBe('3aba');
+    // after it: as usual
+    b.click();
+    await r.flush();
+    expect(text(r, 'p')).toBe('4abaa');
+  });
+
+  test('a form sent before it: held, the handler replayed; sent after unless the handler prevents it', async () => {
+    const r = await render(`<main data-sn-state="{ s: 0 }"><form id="a" data-sn-on-submit="$event.preventDefault(); s++"><button>go</button></form>
+      <form id="b" data-sn-on-submit="s = s + 10"><button>go</button></form><p data-sn-text="s"></p></main>`, late);
+    const a = r.root.querySelector<HTMLFormElement>('#a')!, b = r.root.querySelector<HTMLFormElement>('#b')!;
+    const sent: string[] = [];
+    a.submit = () => { sent.push('a'); };
+    b.submit = () => { sent.push('b'); };
+    const ea = new Event('submit', { bubbles: true, cancelable: true }), eb = new Event('submit', { bubbles: true, cancelable: true });
+    a.dispatchEvent(ea);
+    b.dispatchEvent(eb);
+    expect([ea.defaultPrevented, eb.defaultPrevented]).toEqual([true, true]);
+    app(r).rest();
+    await r.flush();
+    expect(text(r, 'p')).toBe('11');
+    expect(sent).toEqual(['b']);
+  });
+
+  test('a link with handlers: a plain click is held and followed after the replay; a plain link is left alone', async () => {
+    const r = await render(`<main data-sn-state="{ n: 0 }"><a id="h" href="/next" data-sn-on-click="n++">h</a>
+      <a id="p" href="/plain">p</a><a id="s" href="/stay" data-sn-on-click="$event.preventDefault(); n = n + 10">s</a>
+      <p data-sn-text="n"></p></main>`, late);
+    const click = (id: string, o: MouseEventInit = {}) => {
+      const e = new MouseEvent('click', { bubbles: true, cancelable: true, ...o });
+      r.root.querySelector(id)!.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    expect(click('#p')).toBe(false);
+    expect(click('#h')).toBe(true);
+    expect(click('#s')).toBe(true);
+    // with a modifier key the browser opens it elsewhere: not held; the handler is replayed
+    expect(click('#h', { ctrlKey: true })).toBe(false);
+    app(r).rest();
+    await r.flush();
+    expect(text(r, 'p')).toBe('12');
+    expect(r.navigations).toEqual([new URL('/next', document.baseURI).href]);
+  });
+
+  test('a branch on state only handlers write opens from a queued click; its template is the rest module\'s', async () => {
+    const html = `<main data-sn-state="{ open: false }"><button data-sn-on-click="open = !open">t</button>
+      <template data-sn-if="open"><section><b data-sn-text="'shown'"></b></section></template></main>`;
+    const r = await render(html, late);
+    r.root.querySelector('button')!.click();
+    await r.flush();
+    expect(r.root.querySelector('section')).toBeNull();
+    app(r).rest();
+    await r.flush();
+    expect(text(r, 'b')).toBe('shown');
+  });
+
+  test('an error branch: a failed load asks for the rest module; the branch shows once it is there', async () => {
+    const requests = mockRequests({ 'GET /api/a': { status: 500, body: { message: 'down' } } });
+    const r = await render(`<sn-resource name="a" src="/api/a"></sn-resource><p data-sn-text="$meta.a.loading ? 'l' : 'd'"></p>
+      <template data-sn-if="$meta.a.error"><em data-sn-text="'failed: ' + $meta.a.error.status"></em></template>`, { ...late, requests, errors: 'collect' } as never);
+    await r.settle().catch(() => undefined);
+    expect(text(r, 'p')).toBe('d');
+    expect(r.root.querySelector('em')).toBeNull();
+    app(r).rest();
+    await r.flush();
+    expect(text(r, 'em')).toBe('failed: 500');
+  });
+});
+
+describe('the split in generated code', () => {
+  const gen = (html: string, split: boolean | string = '"/r.js"') => {
+    const parts = compileParts(`<html><head></head><body>${html}</body></html>`, {
+      file: '/p/index.html', root: '/p', dev: false, prerender: true, moduleSrc: '/@sinter/p.js',
+      helpers: { module: null, names: [], namespaces: {} }, componentNames: [], readFile: () => { throw new Error('none'); },
+    });
+    return generatePage(parts, { split, todo: 'skip' });
+  };
+
+  test('handlers and a closed branch go to the rest module; the first module calls split(page(…), url)', () => {
+    const g = gen(`<main data-sn-state="{ open: false }"><button data-sn-on-click="open = !open">t</button>
+      <template data-sn-if="open"><section>S</section></template></main>`);
+    expect(g.code).toMatch(/split\(page\(PS, T, /);
+    expect(g.code).toContain('"/r.js")');
+    expect(g.code).not.toContain('<section>');
+    expect(g.code).not.toMatch(/handlers/);
+    expect(g.rest).toContain('<section>');
+    expect(g.rest).toMatch(/import \{[^}]*handlers[^}]*\} from "@tiaforge-ui\/sinter\/next\/handlers"/);
+    expect(g.rest).toMatch(/^export default \(pg\) => \{/m);
+  });
+
+  test('a branch the first render may open stays in the first module; no split option, one module', () => {
+    const html = `<main data-sn-state="{ open: true }"><button data-sn-on-click="open = !open">t</button>
+      <template data-sn-if="open"><section>S</section></template></main>`;
+    const g = gen(html);
+    expect(g.code).toContain('<section>');
+    expect(g.rest).not.toContain('<section>');
+    const one = gen(html, false);
+    expect(one.rest).toBeUndefined();
+    expect(one.code).toMatch(/handlers/);
+    expect(one.code).not.toMatch(/split/);
+  });
+
+  test('plan: an inner state read from a persisted one, a resource `then` that sets a literal, an error branch', () => {
+    const g = gen(`<div data-sn-state="{ saved: '' }" data-sn-persist="k"><main data-sn-state="{ q: saved, open: -1 }">
+      <sn-resource name="w" src="/api/w" then="open = -1"></sn-resource>
+      <button data-sn-on-click="open = 0">t</button>
+      <template data-sn-if="open === 0"><section>S</section></template>
+      <template data-sn-if="open === -1"><aside>A</aside></template>
+      <template data-sn-if="$meta.w.error"><em>E</em></template></main></div>`);
+    expect(g.rest).toContain('<section>');
+    expect(g.rest).toContain('<em>');
+    expect(g.code).toContain('<aside>');
+  });
+});

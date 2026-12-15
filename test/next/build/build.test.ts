@@ -170,3 +170,59 @@ describe('runtime modules with top-level hooks (package.json sideEffects)', () =
     expect(script).not.toContain('popstate');
   }, 30_000);
 });
+
+// task 1.12: a page whose rest module (handlers, a closed branch) pays for itself is split: the first-render script
+// requests the rest file at low priority
+describe.skipIf(!chromium)('the split in a build', () => {
+  // handlers and a closed branch, enough of them for a rest module over SPLIT_MIN
+  const many = Array.from({ length: 40 }, (_, i) => `<button id="b${i}" data-sn-on-click="n = n * ${i + 3} % ${997 + i * 13} + ${i * 7}; log = log + '${(i * 7919).toString(36)}'">${i}</button>`).join('\n');
+  const closed = Array.from({ length: 30 }, (_, i) => `<li data-sn-text="'${(i * 104729).toString(36)}-' + n * ${i + 1}"></li>`).join('');
+  const SPLIT_BODY = `<main data-sn-state="{ n: 1, log: '', open: false }">${many}<button id="t" data-sn-on-click="open = !open">t</button>
+<p id="n" data-sn-text="n"></p><template data-sn-if="open"><ul id="closed">${closed}</ul></template></main>`;
+
+  test('the rest file: built, requested at low priority after the first render; a click before it is replayed', async () => {
+    const root = app('split'), out = join(dir, 'split-out');
+    writeFileSync(join(root, 'index.html'), page('', SPLIT_BODY));
+    await build({ root, logLevel: 'silent', plugins: [sinter({ backend: 'next', typecheck: false })], build: { outDir: out, emptyOutDir: true } });
+    const html = readFileSync(join(out, 'index.html'), 'utf8');
+    const first = /<script>([\s\S]*)<\/script>\s*<\/body>/.exec(html)?.[1] ?? '';
+    const rest = /[`"'](\/assets\/index-rest-[\w-]+\.js)[`"']/.exec(first)?.[1];
+    expect(rest).toBeDefined();
+    const restCode = readFileSync(join(out, rest!), 'utf8');
+    // the closed branch's HTML and the handler code are the rest file's, not the first script's
+    expect(first).not.toContain((29 * 104729).toString(36));
+    expect(restCode).toContain((29 * 104729).toString(36));
+    expect(first).not.toContain((39 * 7919).toString(36));
+    // the rest file reads the first script's runtime through `sn$` (one runtime), and calls sn$.r
+    expect(restCode).toMatch(/sn\$/);
+    const s = await serve(out);
+    const browser = await chromium!.launch();
+    try {
+      const p = await browser.newPage();
+      const errors: string[] = [];
+      p.on('pageerror', (e) => errors.push(String(e)));
+      // the rest file held until the test lets it through: a click before it is queued
+      let go!: () => void;
+      const held = new Promise<void>((r) => { go = r; });
+      await p.route('**/assets/index-rest-*', async (r) => { await held; await r.continue(); });
+      const asked = p.waitForRequest((r) => r.url().includes('-rest-'));
+      // (the load event waits for the held script)
+      await p.goto(s.url + '/', { waitUntil: 'domcontentloaded' });
+      const req = await asked;
+      expect(await p.textContent('#n')).toBe('1');
+      await p.click('#b0');
+      await p.click('#t');
+      expect(await p.textContent('#n')).toBe('1');
+      go();
+      await p.waitForFunction(() => document.querySelector('#n')!.textContent === '3', null, { timeout: 10_000 });
+      await p.waitForSelector('#closed li');
+      expect(await p.$$eval('#closed li', (l) => l.length)).toBe(30);
+      expect(req.url()).toContain(rest!);
+      expect(await p.$eval('script[src*="-rest-"]', (e) => (e as HTMLScriptElement).fetchPriority)).toBe('low');
+      expect(errors).toEqual([]);
+    } finally {
+      await browser.close();
+      s.close();
+    }
+  }, 60_000);
+});

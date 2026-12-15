@@ -4,14 +4,14 @@
 // (`arrive`) and runs once the first render has settled (no resource of the page loading, after the frame that shows
 // it), or at once when something needs it first: an event on an element with handlers, a branch whose template it has
 // (if.ts), a failure. Until then, events on elements with handlers are queued (a form's `submit` and a click on a link
-// with handlers have their default prevented) and replayed in order when it has run; an event elsewhere is left alone
-// (a plain link navigates as it would).
+// with handlers are held: done after the replay unless a handler prevents them) and replayed in order when it has run;
+// an event elsewhere is left alone (a plain link navigates as it would).
 //
 // In a build, the first-render script calls `split(page(…), src)`: the rest module is requested then (a script, low
 // priority, after the page's own requests have started); it calls `sn$.r(rest)` as it loads. render() delivers it
 // itself (`arrive`, `split: 'eager' | 'late'`).
 import { under, type Page } from './core.js';
-import { frame, timeout } from './env.js';
+import { frame, navigate, timeout } from './env.js';
 
 /** The rest module of a page: run once, in the page's context (its `tpl()` calls register on the page). */
 export type Rest = (pg: Page) => void;
@@ -45,8 +45,15 @@ function run(pg: Pg): void {
   s.d = 1;
   under(pg, pg.$, pg.o, () => f(pg));
   for (const w of pg.wt?.splice(0) ?? []) w();
-  for (const e of s.q.splice(0)) pg.h?.(e);
+  for (const e of s.q.splice(0) as Held[]) {
+    pg.h?.(e);
+    const t = e.sf;
+    if (t) t.href != null ? navigate(t.href) : t.submit();
+  }
 }
+
+/** A queued event whose default was held: the link to follow or the form to send after it is replayed. */
+type Held = Event & { sf?: any };
 
 /** Whether a resource of the page is loading (the first render has not settled). */
 const busy = (pg: Pg) => Object.values(pg.rs ?? {}).some((r) => r.meta.loading);
@@ -62,8 +69,14 @@ export function split(pg: Pg, src?: string | null): Pg {
     let el = e.target as any;
     if (el?.nodeType != 1) el = el?.parentElement;
     for (let x = el; x; x = x.parentElement) if (x.snh != null) {
-      // what a handler would have prevented and cannot later: a form sent, a link with handlers followed
-      if (e.type == 'submit' || (e.type == 'click' && el.closest('a[href]')?.snh != null)) e.preventDefault();
+      // what cannot wait for the handler: a form sent, a link with handlers followed (a plain click: one with a
+      // modifier key opens elsewhere) are held, and done after the replay unless the handler prevents them
+      const a = e.type == 'click' && !(e as MouseEvent).button && !['ctrl', 'meta', 'shift', 'alt'].some((k) => (e as any)[k + 'Key']) && el.closest('a[href]:not([target]),a[href][target=_self]');
+      if (e.type == 'submit' || a?.snh != null) {
+        e.preventDefault();
+        (e as Held).sf = a || e.target;
+        e.preventDefault = () => { (e as Held).sf = null; };
+      }
       s.q.push(e);
       return pg.nd!();
     }
