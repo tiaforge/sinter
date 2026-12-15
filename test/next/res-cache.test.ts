@@ -11,6 +11,7 @@ import { destroy, mark, page } from '../../src/next/rt/core.js';
 import { setEnv } from '../../src/next/rt/env.js';
 import { send } from '../../src/next/rt/req.js';
 import { cache, clear } from '../../src/next/rt/res-cache.js';
+import { pager } from '../../src/next/rt/res-pager.js';
 import { resource, type ResOpts } from '../../src/next/rt/res.js';
 
 function table(): { ps: PathTable; tag: number } {
@@ -109,6 +110,18 @@ describe('hit and miss', () => {
     expect(JSON.parse(session.get(KEY('/api/a', 'items', 'n'))!)).toEqual({ t: T0, items: [2], total: 3 });
   });
 
+  test('a paginated resource shown from the cache has its page meta (task 1.9: the pager heard only loads)', () => {
+    session.set(KEY('/api/a?page=1&size=2', 'items', 'n'), JSON.stringify({ t: T0, items: [{ id: 1 }, { id: 2 }], total: 5 }));
+    const t = table();
+    let res: ReturnType<typeof resource> | undefined;
+    page(t.ps, [], (p) => {
+      res = resource(p, 'items', () => '/api/a', { s: 'items', t: 'n', k: ['id'], d: [t.tag], x: [pager({ z: 2, l: 'size', p: 'page', y: 'more' }), cache()] });
+    }, { root: {} as ParentNode, wire: 'now' });
+    expect(res!.data).toHaveLength(2);
+    // (no response: `more` is not read, the total decides)
+    expect(res!.meta).toMatchObject({ page: 1, pages: 3, from: 1, to: 2, hasPrev: false, hasNext: true });
+  });
+
   test('an unreadable entry is a miss', () => {
     session.set(KEY('/api/a'), '{nope');
     expect(visit().painted).toEqual([]);
@@ -142,6 +155,17 @@ describe('writes', () => {
     expect(r.data).toEqual([]);
     hide.forEach((f) => f());
     expect(JSON.parse(session.get(KEY('/api/a'))!).items).toEqual(ADA.items);
+  });
+
+  test('a page whose load never came writes nothing as it is left (task 1.9: an old entry it did not show stayed)', async () => {
+    session.set(KEY('/api/a'), JSON.stringify({ t: T0, items: ADA.items, total: null }));
+    now = T0 + 120_000;
+    // older than the age: not shown, and the page is left before its load answers
+    const { pg, r } = visit(60_000);
+    expect(r.data).toEqual([]);
+    hide.forEach((f) => f());
+    destroy(pg);
+    expect(JSON.parse(session.get(KEY('/api/a'))!)).toEqual({ t: T0, items: ADA.items, total: null });
   });
 
   test('over 256 KB: not written', async () => {

@@ -29,12 +29,12 @@ R.wrap.push(async (_, go) => {
 
 /** The extension: entries older than `ms` (0: any age) are not shown. */
 export const cache = (ms = 0): ResExt => (r, pg) => {
-  // `w`: the data last written
-  let w: unknown;
+  // `w`: the data last written; `l`: a load stored data on this page (only then is the page's data written as it is left)
+  let w: unknown, l = 0;
   const s = session(), key = (u: string) => P + JSON.stringify([u, r.o.s ?? null, r.o.t ?? null]), u = r.w(),
     put = () => {
       const u = r.u;
-      if (!u || !s || r.data === w) return;
+      if (!l || !u || !s || r.data === w) return;
       const k = key(u), v = JSON.stringify({ t: now(), items: (w = r.data), total: r.meta.total ?? null });
       if (v.length > 262144) return;
       try { s.setItem(k, v); } catch {
@@ -47,8 +47,9 @@ export const cache = (ms = 0): ResExt => (r, pg) => {
     };
   try {
     const e = u && s && JSON.parse(s.getItem(key(u))!);
-    if (e && !(ms && now() - e.t > ms)) r.set(w = e.items, e.total);
+    // shown as a load's data: the extensions made before this one hear it, without a response (the pager's meta)
+    if (e && !(ms && now() - e.t > ms)) { r.set(w = e.items, e.total); for (const f of r.ok) f(void 0); }
   } catch { /* none */ }
-  r.ok.push(put);
+  r.ok.push(() => { l = 1; put(); });
   pg.o.push(listen('pagehide', put), put);
 };

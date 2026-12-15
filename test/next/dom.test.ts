@@ -201,6 +201,14 @@ describe('writers', () => {
   });
 });
 
+describe('roots', () => {
+  test('an id found twice is no root, neither node is bound (main\'s rule against forged ids; task 1.9)', () => {
+    const got: unknown[] = [];
+    mountOn('<p data-sn="1">a</p><p data-sn="1">forged</p><!--sn 2--><!--/sn--><i data-sn="2"></i><b data-sn="3"></b>', [], () => { got.push(root(1), root(2), (root(3) as Element)?.localName); });
+    expect(got.slice(0, 3)).toEqual([undefined, undefined, 'b']);
+  });
+});
+
 describe('templates', () => {
   test('clone: parsed once per page; one node alone, several in a fragment, foreign content as its element\'s children', () => {
     let got: Node[][] = [];

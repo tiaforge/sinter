@@ -412,7 +412,7 @@ describe('the paint pass and the wire pass (§2.3)', () => {
 });
 
 describe('dom.ts: roots, templates, child steps', () => {
-  test('roots by `data-sn` and by anchor comment, found by one walk; the first of a repeated id', () => {
+  test('roots by `data-sn` and by anchor comment, found by one walk; an id found twice is none (task 1.9: main\'s rule)', () => {
     const el = document.createElement('div');
     el.innerHTML = '<p data-sn="1"><b data-sn="3">x</b></p><!--sn 2--><!--/sn--><i data-sn="1"></i><!--sn-->';
     let got: Array<Node | undefined> = [];
@@ -420,7 +420,7 @@ describe('dom.ts: roots, templates, child steps', () => {
       got = [root(1), root(2), root(3), root(4)];
       tpl(5, () => {});
     }, { root: el, wire: 'late' });
-    expect(got[0]).toBe(el.firstChild);
+    expect(got[0]).toBeUndefined();
     expect(got[1]).toBe(el.childNodes[1]);
     expect((got[2] as Element).localName).toBe('b');
     expect(got[3]).toBeUndefined();

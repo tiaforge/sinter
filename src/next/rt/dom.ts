@@ -32,15 +32,17 @@ export function endOf(start: Node): Node {
 /**
  * Root `id` of the current page: the element with `data-sn="<id>"`, or the anchor's start comment `<!--sn <id>-->`
  * (main's ids, `NodeDef.id`). The page's roots are found at the first call (elements by `querySelectorAll`, comments
- * by a walk over comments only); a repeated id keeps its first node.
+ * by a walk over comments only); an id found twice is no root (main's rule: a forged duplicate binds nothing).
  */
 export function root(id: number): Node | undefined {
   const p = C.p;
   if (!p.r) {
-    // (elements by the selector, comments by a walk that visits comments only: both native, task 1.21)
-    const r: Array<Node | undefined> = (p.r = []), w = document.createTreeWalker(p.n as Node, 128 /* comments */);
-    for (const e of p.n.querySelectorAll('[data-sn]')) r[+e.getAttribute('data-sn')!] ??= e;
-    for (let n: Node | null, a; (n = w.nextNode());) if ((a = /^sn (\d+)$/.exec((n as Comment).data))) r[+a[1]!] ??= n;
+    // (elements by the selector, comments by a walk that visits comments only: both native, task 1.21; a repeated id
+    // is forged, or the page is broken: neither node is bound, as main's)
+    const r: Array<Node | undefined> = (p.r = []), w = document.createTreeWalker(p.n as Node, 128 /* comments */),
+      put = (a: string, n: Node) => { r[+a] = +a in r ? void 0 : n; };
+    for (const e of p.n.querySelectorAll('[data-sn]')) put(e.getAttribute('data-sn')!, e);
+    for (let n: Node | null, a; (n = w.nextNode());) if ((a = /^sn (\d+)$/.exec((n as Comment).data))) put(a[1]!, n);
   }
   return p.r[id];
 }

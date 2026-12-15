@@ -138,6 +138,16 @@ describe('what the generator decides', () => {
     expect(gen('contacts').out.todo.join()).not.toMatch(/resource/);
   });
 
+  test('a dev build\'s helper calls (`$.$hv`, the dev module\'s count of repeated calls) are plain calls (task 1.9)', async () => {
+    const { compileParts } = await import('../../../src/compiler/index.js');
+    const helpers = { module: '/h.ts', names: ['shout'], namespaces: {} };
+    const dev = compileParts(FIXTURES.text!.html.replace("'Hello, ' + name", 'shout(name)'), { file: `${__dirname}/../../compiler/golden/text.html`, root: `${__dirname}/../../compiler/golden`, dev: true, prerender: true, moduleSrc: '/@sinter/text.html.js', helpers, componentNames: [], readFile: () => { throw new Error('x'); } });
+    expect(dev.fns.join()).toContain('$.$hv(shout, "shout", ');
+    const code = generatePage(dev, { todo: 'skip', helpers }).code!;
+    expect(code).not.toContain('$hv');
+    expect(code).toMatch(/\(\$\) => \(?shout\(\$\.\$s0\.name\)/);
+  });
+
   test('the IR as the compiler gives it is compacted here: the same module as from a compacted one', async () => {
     const { compileParts } = await import('../../../src/compiler/index.js');
     const raw = compileParts(FIXTURES.text!.html, { file: `${__dirname}/../../compiler/golden/text.html`, root: `${__dirname}/../../compiler/golden`, dev: false, prerender: true, moduleSrc: '/@sinter/text.html.js', helpers: { module: null, names: [], namespaces: {} }, componentNames: [], readFile: () => { throw new Error('x'); } });

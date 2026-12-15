@@ -73,7 +73,7 @@ const wrap = (r: Res, reset: (h: boolean) => void, f: () => Record<string, unkno
 
 /** The page count a total makes (none: null); whether the response says more items follow (no `more` path: null). */
 const pages = (r: Res, z: number) => (r.meta.total != null ? Math.max(1, Math.ceil(r.meta.total / z)) : null);
-const more = (y: string | undefined, b: unknown) => (y ? !!at(y, b) : null);
+const more = (y: string | undefined, b: unknown) => (y && b ? !!at(y, b) : null);
 
 /** Numbered pages (`paginate: { numbered, … }`). */
 export const pager = (o: PagerOpts): ResExt => (r, pg: Page & { ul?: Loc }) => {
@@ -88,6 +88,7 @@ export const pager = (o: PagerOpts): ResExt => (r, pg: Page & { ul?: Loc }) => {
     if (h && M && !pg.ul?.b && url() > 1) write(1, 1);
   }, () => ((q = M ? url() : n), { [o.p]: o.o ? (q - 1) * z : q, [o.l]: z }));
   m.page = 1;
+  // (also called with no response when the page-load cache shows the last visit's page)
   r.ok.unshift((b) => {
     const k = r.data.length, p = pages(r, z), f = k ? (q - 1) * z + 1 : 0;
     Object.assign(m, { page: q, pages: p, from: f, to: k ? f + k - 1 : 0, hasPrev: q > 1, hasNext: more(o.y, b) ?? (p != null ? q < p : k >= z) });

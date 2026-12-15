@@ -63,6 +63,9 @@ export interface GeneratedPage {
 /** An identifier, not a property name (`$.a.at` reads no `at`) */
 const NAME = /(?<![\w$.])[A-Za-z_$][\w$]*/g;
 
+/** A dev build's helper call through `$.$hv(helper, "name", "place")` (compiler/walk.ts `repeatCalls`): the helper. */
+const DEV_CALL = /\$\.\$hv\(([A-Za-z_$][\w$]*), "(?:[^"\\]|\\.)*", "(?:[^"\\]|\\.)*"\)/g;
+
 /** Markup of a template the compiler writes no head template for (its rows have no nodes of their own in main). */
 const ANCHOR = '<!--sn--><!--/sn-->', RUN = '<!--sn--><!----><!--/sn-->';
 
@@ -72,6 +75,9 @@ const ANCHOR = '<!--sn--><!--/sn-->', RUN = '<!--sn--><!----><!--/sn-->';
  */
 export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage {
   const { html, tpls } = headTemplates(parts.html);
+  // a dev build's app helper calls go through the dev module's count of repeated calls (`$.$hv`, warning 38): until the
+  // next back end has its dev module (phase 2), they are plain calls
+  if (parts.fns.some((f) => f.includes('$.$hv('))) parts = { ...parts, fns: parts.fns.map((f) => f.replace(DEV_CALL, '$1')) };
   if (parts.static) return { code: null, html, templates: [], imports: [], todo: [] };
   const ir = (parts.ir.ps ? parts.ir : compactIR(parts.ir as IR)) as Cx['ir'];
   const format = opts.format ?? 'module', todo: string[] = [];
