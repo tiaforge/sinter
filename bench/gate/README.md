@@ -54,6 +54,7 @@ Options:
 - `--api-delay MS`: server time for each mock API response (default 0)
 - `--signin`: signed-in loads (a fresh user on the public API per load; public API only)
 - `--strip-csp`: drop Content-Security-Policy headers (inline-script experiments behind a backend that sends one)
+- `--quiet 0.4`: before each load wait (up to 2 min) until at most this share of the machine's CPU time is busy
 - `--app realworld|caley`, `--rebuild`, `--no-lock`, `--out DIR`, `-v` (every run on stderr), `--build-only`
 
 Exit status: 0 PASS, 1 FAIL, other: error.
@@ -100,8 +101,12 @@ lock:
 flock /tmp/sinter-gate.lock node my-measurement.mjs
 ```
 
-The load average before and after is in the report: above ~2 (4 CPUs) results are suspect. `--no-lock` is for smoke
-tests only.
+The lock does not stop other agents' builds, test suites and e2e runs, which load the CPU just as much. So before each
+load the gate also samples /proc/stat for 300 ms and waits (up to 2 min) until at most 40% of the CPU time is busy
+(`--quiet`). Each cell reports the median busy share; loads that started on a busy machine anyway are counted, and the
+verdict is marked `NOISY` with a WARNING line: rerun those. Measured on this 4-CPU container: with another agent's
+vitest + Playwright e2e running (load average ~10), main vs main differed by up to 250 ms; on a quiet machine, within
+noise (README: Verification). `--no-lock` is for smoke tests only.
 
 ## Output
 

@@ -11,7 +11,8 @@ import { resolveBuild } from './build.mjs';
 import { h2Proxy, h1StripCsp, mockApi } from './serve.mjs';
 import { launch, measureLoad, measureNav, PROFILES } from './measure.mjs';
 import { summarize, cellReport, parseMax } from './report.mjs';
-import { takeLock, loadavg, workDir, stamp, LOCK } from './util.mjs';
+import { median } from './util.mjs';
+import { takeLock, loadavg, workDir, stamp, waitQuiet, LOCK } from './util.mjs';
 
 const MAIN = 'git:f4832e5';
 const MODES = {
@@ -38,7 +39,7 @@ if (o.help || (!o.builds.length && !o.mode)) {
 }
 const mode = MODES[o.mode ?? 'quick'], app = APPS[o.app ?? 'realworld'];
 if (!app) throw new Error(`--app ${o.app}: ${Object.keys(APPS).join(', ')}`);
-const runs = +(o.runs ?? mode.runs), settle = +(o.settle ?? 1500), max = parseMax(o.max);
+const runs = +(o.runs ?? mode.runs), settle = +(o.settle ?? 1500), max = parseMax(o.max), quiet = +(o.quiet ?? 0.4);
 const pageNames = (o.pages ?? mode.pages) === 'quick' ? app.quick : (o.pages ?? mode.pages) === 'full' ? app.full : o.pages.split(',');
 let cells = (o.cells ?? mode.cells.join(',')).split(',').map((c) => {
   const [profile, visit, proto, api = 'mock'] = c.split('.');
@@ -86,35 +87,39 @@ try {
   const fill = (p, api) => p.replace(/\{(\w+)\}/g, (_, k) => encodeURIComponent(varsFor(api)[k]));
   const token = o.signin ? freshToken : () => null;
 
-  const results = {}, summaries = {}, mdParts = [], fails = [];
+  const results = {}, summaries = {}, mdParts = [], fails = [], warnings = [];
   for (const cell of cells) {
     const br = await browser(cell.api === 'mock' ? 'mock' : 'public'), raw = (results[cell.id] = {});
     const items = cell.visit === 'nav' ? navNames.map((t) => [t, app.transitions[t]]) : pageNames.map((p) => [p, app.pages[p]]);
     if (items.some(([n, x]) => !x)) throw new Error(`unknown page or transition in ${items.map(([n]) => n)}`);
     const t0 = Date.now();
     for (let i = 0; i < runs; i++) for (const [name, item] of items) for (const b of i % 2 ? [...builds].reverse() : builds) {
-      const base = b[cell.proto];
+      const base = b[cell.proto], busy = await waitQuiet(quiet);
       const r = cell.visit === 'nav'
         ? await measureNav(br, { base, from: fill(app.pages[item.from].path, cell.api), link: item.link, shown: item.shown, profile: cell.profile, app }).catch((e) => ({ err: e.message.split('\n')[0], errors: [] }))
         : await measureLoad(br, { base, path: fill(item.path, cell.api), shown: item.shown, profile: cell.profile, repeat: cell.visit === 'repeat' ? 1 : 0, settle, app, apiRe: app.api, token: token() })
           .catch((e) => ({ err: e.message.split('\n')[0], errors: [], dup: [] }));
+      r.busy = busy;
       ((raw[name] ??= {})[b.name] ??= []).push(r);
       if (o.v) console.error(`${cell.id} ${i} ${name} ${b.name}: ${r.err ?? (cell.visit === 'nav' ? `shown ${r.shown} lcp ${r.lcp} swap ${r.swap} cls ${r.cls}` : `fcp ${r.fcp} lcp ${r.lcp} shown ${r.shown} text98 ${r.text98} cls ${r.cls} jsFcp ${r.jsFcp} ${r.proto} ${r.dup.join(' ')} ${r.errors.join(' | ')}`)}`);
     }
     const sum = (summaries[cell.id] = {});
     for (const [page, byBuild] of Object.entries(raw)) for (const [b, rs] of Object.entries(byBuild)) (sum[page] ??= {})[b] = summarize(rs, cell.visit === 'nav');
     const rep = cellReport(cell, sum, names, max, { hasShown: cell.visit === 'nav' || pageNames.some((p) => app.pages[p].shown) });
-    mdParts.push(rep.md); fails.push(...rep.fails);
+    const all = Object.values(raw).flatMap((x) => Object.values(x).flat()), noisy = all.filter((r) => r.busy > quiet).length;
+    const busyLine = `CPU busy before each load (other processes): median ${Math.round(100 * median(all.map((r) => r.busy)))}%${noisy ? `; ${noisy} of ${all.length} loads started on a busy machine (> ${Math.round(quiet * 100)}% after waiting 2 min): NOISY, rerun` : ''}`;
+    if (noisy) warnings.push(`${cell.id}: ${noisy} of ${all.length} loads on a busy machine`);
+    mdParts.push(rep.md + '\n\n' + busyLine); fails.push(...rep.fails);
     console.error(`gate: ${cell.id} done in ${Math.round((Date.now() - t0) / 1000)} s; load average ${loadavg()}`);
   }
   const after = loadavg();
   const verdict = fails.length ? `GATE: FAIL (${fails.length}) — worse than main by more than ${max.fcp}/${max.lcp}/${max.shown} ms (FCP/LCP/shown), nav ${max.nav} ms, CLS +${max.cls}, or new errors/duplicate requests` : `GATE: PASS — no build worse than main by more than ${max.fcp}/${max.lcp}/${max.shown} ms (FCP/LCP/shown), nav ${max.nav} ms, CLS +${max.cls}; no new errors or duplicate requests`;
   const head = `## Gate ${stamp()} — ${app.name}, ${o.mode ?? 'quick'}\n\nBuilds: ${builds.map((b) => `${b.name} = ${b.spec}${b.dir && b.dir !== path.resolve(b.spec) ? ` (${b.dir})` : ''}`).join('; ')}. Differences in parentheses are to main. Load average ${before} before, ${after} after.\n`;
-  const md = [head, mdParts.join('\n\n'), '', ...fails.map((f) => `- FAIL ${f}`), '', verdict].join('\n');
+  const md = [head, mdParts.join('\n\n'), '', ...fails.map((f) => `- FAIL ${f}`), ...warnings.map((w) => `- WARNING ${w}: results unreliable`), '', verdict + (warnings.length ? ' (NOISY: see the warnings)' : '')].join('\n');
   const dir = o.out ?? workDir('results'), base = path.join(dir, `gate-${stamp()}`);
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(base + '.md', md + '\n');
-  fs.writeFileSync(base + '.json', JSON.stringify({ app: app.name, mode: o.mode ?? 'quick', runs, settle, max, builds: builds.map(({ name, spec, dir, url }) => ({ name, spec, dir, url })), cells, loadavg: [before, after], fails, verdict, summaries, results }, null, 1));
+  fs.writeFileSync(base + '.json', JSON.stringify({ app: app.name, mode: o.mode ?? 'quick', runs, settle, max, builds: builds.map(({ name, spec, dir, url }) => ({ name, spec, dir, url })), cells, loadavg: [before, after], quiet, warnings, fails, verdict, summaries, results }, null, 1));
   console.log(md);
   console.error(`gate: ${base}.md, ${base}.json`);
   process.exitCode = fails.length ? 1 : 0;
