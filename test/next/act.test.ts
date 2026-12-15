@@ -158,6 +158,27 @@ describe('the generator (emit-act.ts)', () => {
     expect(code).toMatch(/txt\(at\(n, \[0\]\), [^\n]*, "\+"\);/);
   });
 
+  test('code that runs at an event and reads `$url` (an action\'s `then`) has `url(pg)` in the mount', async () => {
+    const code = await gen('<form data-sn-post="/api/x" data-sn-then="navigate($url.next || \'/\')"><button>go</button></form>');
+    expect(code).toMatch(/^  url\(pg\);$/m);
+  });
+
+  test('an action that may call an operation issuing the token imports req-token-issue.ts; others do not', async () => {
+    const { compileParts } = await import('../../src/compiler/index.js');
+    const { generatePage } = await import('../../src/next/gen/index.js');
+    const apis = { defaultApi: null, list: [{ name: 'main', base: '/api', specs: [], shapes: {}, token: { storage: 'local', key: 'jwt', header: 'Authorization', scheme: 'Token', from: { 'POST /users/login': 'user.token' }, required: null } }] } as any;
+    const page = (html: string) => generatePage(compileParts(`<html><head></head><body>${html}</body></html>`, {
+      file: '/p/index.html', root: '/p', dev: false, prerender: true, moduleSrc: '/@sinter/p.js', apis,
+      helpers: { module: null, names: [], namespaces: {} }, componentNames: [], readFile: () => { throw new Error('none'); },
+    }), { todo: 'skip', apis }).imports;
+    const login = page('<form data-sn-post="/api/users/login" data-sn-body="{ a: 1 }"><button>in</button></form>');
+    expect(login).toContain('@tiaforge-ui/sinter/next/req-token-issue');
+    expect(login).toContain('@tiaforge-ui/sinter/next/req-token');
+    const other = page('<form data-sn-post="/api/articles" data-sn-body="{ a: 1 }"><button>go</button></form>');
+    expect(other).not.toContain('@tiaforge-ui/sinter/next/req-token-issue');
+    expect(other).toContain('@tiaforge-ui/sinter/next/req-token');
+  });
+
   test('a dev build\'s checked helper call in a handler (`$.$hc`) is a plain call', async () => {
     const { compileParts } = await import('../../src/compiler/index.js');
     const { generatePage } = await import('../../src/next/gen/index.js');

@@ -15,7 +15,7 @@ import { localSignIn } from '../../compiler/url-code.js';
 import { compactIR, type IR } from '../../ir.js';
 import { emitRoots, emitTemplate, reachable, rowTemplates, type Cx } from './emit-dom.js';
 import { branches } from './branches.js';
-import { emitResources } from './emit-res.js';
+import { actionTokens, emitResources } from './emit-res.js';
 import { pathTable } from './compact.js';
 import { emitHandlers } from './emit-act.js';
 import { Imports, RT, type Format } from './imports.js';
@@ -127,7 +127,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   const formats = parts.helpers.builtin.some((h) => FORMATTERS.includes(h));
   const setup = [
     ...apisCall(cx, opts, ir.resources.length > 0 || ir.actions.length > 0 || !!ir.si),
-    ...(readsUrl(ir) ? [`${im.rt('url', 'url')}(${P()}${ir.path?.length || ir.urlArrays?.length ? `, ${JSON.stringify(ir.path ?? [])}` : ''}${ir.urlArrays?.length ? `, ${JSON.stringify(ir.urlArrays)}` : ''});`] : []),
+    ...(readsUrl(ir, parts.fns) ? [`${im.rt('url', 'url')}(${P()}${ir.path?.length || ir.urlArrays?.length ? `, ${JSON.stringify(ir.path ?? [])}` : ''}${ir.urlArrays?.length ? `, ${JSON.stringify(ir.urlArrays)}` : ''});`] : []),
     ...(lang && formats ? [`${im.rt('helpers', '$lang')}(${JSON.stringify(lang)});`] : []),
   ].map((l) => '  ' + l);
   const res = emitResources(cx, P, opts.apis, '  ');
@@ -138,6 +138,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   // handlers, actions, models (emit-act.ts): the table at the top of the module, the root listeners after the
   // resources (no event is handled before the mount ends), before the nodes
   const hs = emitHandlers(cx, P, (c) => c.replace(/\u0002(\d+)\u0002/g, (_, i) => parts.fns[+i]!), '  ');
+  actionTokens(cx, opts.apis);
   const body = [...setup, ...res, ...hs.mount, ...nodes];
   const page = im.rt('core', 'page');
   const used = [...uses.keys()];
@@ -236,14 +237,23 @@ function apisCall(cx: Cx, opts: GenOpts, requests: boolean): string[] {
   return [`${cx.im.rt('api', '$apis')}(${JSON.stringify(table)}${origins.length ? `, ${JSON.stringify(origins)}` : ''});`];
 }
 
-/** Whether the page reads or writes `$url`: a binding's dependency or write, a resource's (CONTRACT.md: `url()` first). */
-function readsUrl(ir: Cx['ir']): boolean {
+/**
+ * Whether the page reads or writes `$url`: a binding's dependency or write, a resource's (CONTRACT.md: `url()` first),
+ * or code that runs at an event (a handler's, an action's, a resource's `then`: `fns` the page's functions).
+ */
+function readsUrl(ir: Cx['ir'], fns: string[]): boolean {
   const u = ir.ps.x.$url;
   if (u == null) return false;
   const under = (n: number): boolean => n == u || (n >= 0 && under(ir.ps.p[n]!));
   const nodes = [...ir.roots, ...ir.templates.flatMap((t) => t.nodes)];
+  const code = [
+    ...nodes.flatMap((nd) => nd.b.flatMap((b) => (b.k == 'on' || b.k == 'model' ? [b.f, b.a] : []))),
+    ...ir.actions.flatMap((a) => [a.u, a.body, a.then, a.catch, a.when, a.confirm, a.call?.args]),
+    ...ir.resources.map((r) => r.then),
+  ];
   return nodes.some((nd) => nd.b.some((b) => [...(b.d ?? []), ...(b.w ?? [])].some((d) => under(d as number))))
-    || ir.resources.some((r) => r.paginate?.model != null || [...(r.deps ?? []), ...(r.w ?? [])].some((d) => under(d as number)));
+    || ir.resources.some((r) => r.paginate?.model != null || [...(r.deps ?? []), ...(r.w ?? [])].some((d) => under(d as number)))
+    || code.some((i) => i != null && /\$\.\$url\b/.test(fns[i as number] ?? ''));
 }
 
 /**

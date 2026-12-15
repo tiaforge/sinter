@@ -48,6 +48,27 @@ export function tokenApi(apis: ApisDef | null | undefined, start: string | null)
   return open || !!best?.token;
 }
 
+/** Whether a request with method `m` (null: any) whose URL starts with `start` (null: not known) may call an operation that issues the API's token (`token.from`). */
+function issues(apis: ApisDef | null | undefined, m: string | null, start: string | null): boolean {
+  return (apis?.list ?? []).some((a) => Object.keys(a.token?.from ?? {}).some((k) => {
+    const [km, kp] = k.split(' '), op = (a.base + kp).split('{')[0]!;
+    return (m == null || km == m) && (start == null || start.startsWith(op) || op.startsWith(start));
+  }));
+}
+
+/**
+ * What the page's actions need of the token modules (side-effect imports, task 1.10): req-token.ts where a request may
+ * go to an API with a token (its header), req-token-issue.ts where one may call an operation that issues the token
+ * (sign-in, sign-up, a profile update: the token in its response is stored). A `call` action's function may send anything.
+ */
+export function actionTokens(cx: Cx, apis: ApisDef | null | undefined): void {
+  for (const a of cx.ir.actions) {
+    const start = a.call || a.u == null ? null : urlStart(cx.fns[a.u]!);
+    if (tokenApi(apis, start)) cx.im.side(RT + 'req-token');
+    if (issues(apis, a.call ? null : a.method, start)) cx.im.side(RT + 'req-token-issue');
+  }
+}
+
 /** What of a resource a later task generates: each once through `cx.later`; true when there is any. */
 function laterParts(cx: Cx, r: ResourceDef): boolean {
   let any = false;

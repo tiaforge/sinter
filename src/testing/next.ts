@@ -23,6 +23,7 @@ import * as list from '../next/rt/list.js';
 import * as scope from '../next/rt/scope.js';
 import * as url from '../next/rt/url.js';
 import * as reqToken from '../next/rt/req-token.js';
+import * as reqTokenIssue from '../next/rt/req-token-issue.js';
 import * as api from '../next/rt/api.js';
 import * as res from '../next/rt/res.js';
 import * as resCall from '../next/rt/res-call.js';
@@ -45,7 +46,7 @@ import type { RuntimeWarning } from '../dev.js';
 const RT = '@tiaforge-ui/sinter/next/';
 /** The modules generated code imports, by specifier (gen/imports.ts `RT_MODULES`). */
 const RT_MODULES: Record<string, object> = {
-  core, dom, if: iff, list, scope, url, 'req-token': reqToken, api, res, 'res-call': resCall, 'res-pager': resPager, 'res-cache': resCache, helpers: helpersRt,
+  core, dom, if: iff, list, scope, url, 'req-token': reqToken, 'req-token-issue': reqTokenIssue, api, res, 'res-call': resCall, 'res-pager': resPager, 'res-cache': resCache, helpers: helpersRt,
   events, model, handlers, act, form, fields, items, typing,
 };
 /** Where the test's own helpers, namespaces and action functions are imported from (no path a page could have). */
