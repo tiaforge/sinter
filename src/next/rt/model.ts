@@ -22,15 +22,20 @@ function write(el: any, k: string, v: any): void {
   else if (k == 'number' ? (v == null || v === '' ? el.value !== '' : el.value === '' || +el.value != +v) : el.value != (v ?? '')) el.value = v ?? '';
 }
 
-/**
- * The model of control `el` of kind `k`: `f` its value in the current scope, `d` its dependency nodes. A select is
- * synced again when its options change (a list inside it renders after its own binding; an option's value or text
- * changes), and once after the mount that paints it.
- */
+/** The model of control `el` of kind `k`: `f` its value in the current scope, `d` its dependency nodes. */
 export function model(el: Element, k: string, f: Fn, d: number[]): void {
-  const s = C.s, e = el as any;
   bind(d, ($) => write(el, k, f($)));
-  if (k != 'select' && k != 'multi' || e.snq) return;
+}
+
+/**
+ * `model()` of a `<select>` (kinds `select`, `multi`; the generator picks it): synced again when its options change (a
+ * list inside it renders after its own binding; an option's value or text changes), and once after the mount that
+ * paints it.
+ */
+export function select(el: Element, k: string, f: Fn, d: number[]): void {
+  const s = C.s, e = el as any;
+  model(el, k, f, d);
+  if (e.snq) return;
   // what the last sync wrote and the options and selection it left
   let last: string | undefined, all: HTMLOptionElement[] = [], on: boolean[] = [];
   const sync = () => {

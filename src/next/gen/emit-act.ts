@@ -50,7 +50,7 @@ export function handlerCalls(cx: Cx, nd: NodeDef, E: string, s?: string): string
   }
   const out = [`${cx.im.rt('events', 'on')}(${E}, ${id}${s ? `, ${s}` : ''});`];
   for (const b of nd.b) if (b.k == 'model') {
-    out.push(`${cx.im.rt('model', 'model')}(${E}, ${lit(b.n)}, ${cx.fn(b.f!)}, ${lit(b.d ?? [])});`);
+    out.push(`${cx.im.rt('model', b.n == 'select' || b.n == 'multi' ? 'select' : 'model')}(${E}, ${lit(b.n)}, ${cx.fn(b.f!)}, ${lit(b.d ?? [])});`);
   }
   return out;
 }
