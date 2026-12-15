@@ -3287,6 +3287,9 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     for (const x of scripts) ids.push({ spec: x.module, id: realOf(resolve(root, '.' + x.module)) });
     for (const { spec, id } of ids) {
       const c = id ? byFacade.get(id) : undefined;
+      // (the next back end: a package its first-render scripts import lazily, built apart, next/build/preload.ts)
+      const own = !c && next?.lazyFiles(spec);
+      if (own) { for (const f of own) if (!files.includes(f)) files.push(f); continue; }
       if (!c) { warnOnce(coded('SN520', `${rel} preloads ${spec} (data-sn-preload), but no module of the app imports it: there is nothing to preload`)); continue; }
       const todo = [c.fileName];
       while (todo.length) {
@@ -3300,7 +3303,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     // low priority: code for later, which must not take the connection from what the page needs to start (its scripts,
     // stylesheets and early script; over HTTP/2 they share one connection)
     // (the next back end: after `load`, from the page's script, next/build/preload.ts)
-    const tags = files.filter((f) => !html.includes(`"${base}${f}"`)).map((f) => next?.preloadTag(rel, base + f) ?? `<link rel="modulepreload" crossorigin fetchpriority="low" href="${attr(base + f)}">`);
+    // (the next back end's inline first-render script names its lazy chunks in its code: only a link counts there)
+    const tags = files.filter((f) => !html.includes(`${next ? 'href=' : ''}"${base}${f}"`)).map((f) => next?.preloadTag(rel, base + f) ?? `<link rel="modulepreload" crossorigin fetchpriority="low" href="${attr(base + f)}">`);
     return tags.length ? html.replace('</head>', `  ${tags.join('\n  ')}\n</head>`) : html;
   }
 

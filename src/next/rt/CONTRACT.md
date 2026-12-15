@@ -560,7 +560,9 @@ branch a stored token opens once its resource loads is written before its anchor
   its scripts plus its JSON data (gzip) is a build warning.
 - **`data-sn-preload`** (build/preload.ts, rt/preload.ts): on a page with a first-render script, each chunk is an inert
   `<link data-sn-late href>` (vite.ts `withPreloads` asks `NextBackend.preloadTag`), and the script calls `preload()`,
-  which replaces each with `<link rel=modulepreload crossorigin fetchpriority=low>` at `load` (at once if loaded). A
+  which replaces each with `<link rel=modulepreload crossorigin fetchpriority=low>` at `load` (at once if loaded). The
+  chunks are the app build's (main's lazy stub in the app's own modules) or the first-render scripts' lazy chunks (1.18,
+  by the specifier each is imported with: the package or a subpath, `NextBackend.lazyFiles`). A
   page with no script keeps main's head links. When the split (1.12) lands, `preload()` belongs in the rest module.
 
 ## render() on the next back end (`src/testing/next.ts`, task 1.9)

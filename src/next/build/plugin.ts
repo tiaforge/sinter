@@ -25,7 +25,7 @@ import { EARLY_WARN, withHead, withoutModule, withRender, type RenderMode, type 
 import type { EarlyConfig, EarlyHead } from '../gen/inline.js';
 import { cspPlugin } from './csp.js';
 import { fontWeightPlugin } from './fonts.js';
-import { PRELOAD, lateTag } from './preload.js';
+import { PRELOAD, lateTag, lazyFilesOf } from './preload.js';
 
 export type { RenderMode } from './html.js';
 
@@ -71,6 +71,11 @@ export interface NextBackend {
    * modulepreload after `load` (rt/preload.ts); null: main's tag (a page with no script)
    */
   preloadTag(rel: string, href: string): string | null;
+  /**
+   * builds, `data-sn-preload`: the files of the lazy chunks the first-render scripts import for package `spec` (and
+   * its subpaths) and the chunks they import; null when none does
+   */
+  lazyFiles(spec: string): string[] | null;
 }
 
 /** The runtime's directory beside this module's: src/next/rt from source, dist/next/rt in the published package. */
@@ -176,7 +181,7 @@ const ENTRY = 'sinter-page.html.js';
  * `dyn`: every module a first-render script imports dynamically (a lazy package, a lazy helper module, a lazy
  * component script), by resolved id: its index in the script's mark (`LAZY_MARK`), which becomes its chunk's URL
  */
-interface Job { code: string; entry: string; dyn: Map<string, number> }
+interface Job { code: string; entry: string; dyn: Map<string, number>; specs: Map<string, string> }
 /** where a first-render script names a lazy chunk (`import("__SN_LAZY_3__")`), until the chunk's URL replaces it */
 const LAZY_MARK = /(["'`])__SN_LAZY_(\d+)__\1/g;
 type Chunk = { type: string; fileName: string; code?: string; map?: object | null };
@@ -202,6 +207,8 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
   const heads = new Map<string, string>();
   /** the pages whose first-render script adds their `data-sn-preload` links after `load` (build/preload.ts) */
   const late = new Set<string>();
+  /** builds: the lazy chunks a `data-sn-preload` name stands for (build/preload.ts), once they are built */
+  let lazyFiles: (spec: string) => string[] | null = () => null;
 
   const compile = (html: string, o: CompileOptions, rel: string, declared?: { safe: true } | { headers: Record<string, string> } | null): CompileResult => {
     // (`backend: 'next'`: the parts carry what the inline early script reads, §1.8)
@@ -251,6 +258,8 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
           if (!at || at.external) return null;
           let i = job.dyn.get(at.id);
           if (i === undefined) job.dyn.set(at.id, (i = job.dyn.size));
+          // (the specifier it is imported by: `data-sn-preload` names packages, build/preload.ts)
+          if (!job.specs.has(at.id)) job.specs.set(at.id, spec);
           return { id: `__SN_LAZY_${i}__`, external: true };
         },
         transform: (code, id) => writesHook(code, id),
@@ -266,10 +275,10 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
   };
 
   /** Every page's first-render script, one nested build after another through one Vite builder (as main's early scripts). */
-  const bundleAll = async (bundle: Record<string, unknown>): Promise<{ out: Map<string, Chunk>; dyn: Map<string, number> }> => {
+  const bundleAll = async (bundle: Record<string, unknown>): Promise<{ out: Map<string, Chunk>; dyn: Map<string, number>; specs: Map<string, string> }> => {
     const vite = await deps.vite();
     const rolldown = 'rolldownVersion' in vite;
-    const job: Job = { code: '', entry: `${r!.root}/${ENTRY}`, dyn: new Map() };
+    const job: Job = { code: '', entry: `${r!.root}/${ENTRY}`, dyn: new Map(), specs: new Map() };
     let run: () => Promise<unknown>;
     if (typeof vite.createBuilder === 'function') {
       const builder = await vite.createBuilder(config(job, rolldown), true);
@@ -278,6 +287,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
     } else run = () => vite.build(config(job, rolldown));
     const out = new Map<string, Chunk>(), failed: string[] = [];
     job.dyn.clear();
+    job.specs.clear();
     const late = deps.fonts ? await deps.fonts(bundle, [...pages].filter(([, c]) => c !== null).map(([rel]) => rel)) : new Set<string>();
     // (every page is tried: a build that fails names each page that did, and why)
     for (const [rel, code] of [...pages].sort(([a], [b]) => (a < b ? -1 : 1))) {
@@ -293,7 +303,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
       }
     }
     if (failed.length) throw new Error(`sinter: the first-render script of ${failed.length} page(s) did not build:\n${failed.join('\n')}`);
-    return { out, dyn: job.dyn };
+    return { out, dyn: job.dyn, specs: job.specs };
   };
 
   /**
@@ -354,9 +364,10 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
     async generateBundle(_, bundle) {
       if (dev) return;
       const c = r!, sourcemap = c.build.sourcemap;
-      const { out: built, dyn } = await bundleAll(bundle);
+      const { out: built, dyn, specs } = await bundleAll(bundle);
       // the lazy chunks: files of the app's build; each first-render script imports its own by URL
       const lazy = dyn.size ? await lazyChunks(dyn) : null;
+      lazyFiles = lazy ? lazyFilesOf(specs, dyn, lazy) : () => null;
       for (const f of lazy?.files ?? []) this.emitFile({ type: 'asset', fileName: f.fileName, source: f.code! });
       for (const [rel, chunk] of built) {
         // (the nested build's own map comment names its file: this build writes its own)
@@ -400,5 +411,5 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
     },
   };
   const preloadTag = (rel: string, href: string) => (!dev && late.has(rel) ? lateTag(href) : null);
-  return { compile, plugin, post: [fontWeightPlugin(), cspPlugin()], preloadTag };
+  return { compile, plugin, post: [fontWeightPlugin(), cspPlugin()], preloadTag, lazyFiles: (spec) => lazyFiles(spec) };
 }
