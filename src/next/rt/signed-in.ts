@@ -2,20 +2,28 @@
 // with no token of the page's API stored, and its condition over `$url` true, the visitor goes to the API's `signIn`
 // (the return URL stored, api.ts `signInTarget`), in the current history entry, and the page does not mount. The
 // first-render code runs before the first paint, so nothing of the page shows (the document is hidden meanwhile).
-// After a 401 that took the token, and a `$url` change that makes the condition hold, are later (phase 2).
+// After a 401 that took the token (req-token.ts `T.changed`), the same, as main's: an explicit `signOut()` does not
+// call it, so it leaves the page to its handler. A `$url` change that makes the condition hold is later (phase 2).
 // Convenience, not security: the server refuses the requests.
 import type { Page } from './core.js';
-import { env, href, replace, session, storage } from './env.js';
+import { env, href, replace, session } from './env.js';
 import { signInTarget, type LoginRedirectOptions } from './api.js';
+import { T, read } from './req-token.js';
 
 /**
  * True when the visitor was sent to sign in (the mount stops). `t`: the token's storage and key; `i`: the API's
- * `signIn`; `f`: the condition. Decided once per page: the wire pass runs the page's setup again and gets the answer
- * the paint pass had.
+ * `signIn`; `f`: the condition. The paint pass and the wire pass each ask (the same answer, unless the token went
+ * between them); a page that stays asks again when the token goes or comes (`T.changed`), until it is destroyed.
  */
-export const guard = (pg: Page & { si?: boolean }, t: { s: 'l' | 's'; k: string }, i: string | LoginRedirectOptions, f?: ($: any) => unknown): boolean => {
-  if (pg.si != null) return pg.si;
-  try { if ((t.s == 's' ? session : storage)()?.getItem(t.k) || (f && !f(pg.$))) return (pg.si = false); } catch { return (pg.si = false); }
+export const guard = (pg: Page & { si?: true }, t: { s: 'l' | 's'; k: string }, i: string | LoginRedirectOptions, f?: ($: any) => unknown): boolean => {
+  if (pg.si) return true;
+  try {
+    if (read(t as never) || (f && !f(pg.$))) {
+      const c = T.changed;
+      T.changed = () => { c(); pg.x || guard(pg, t, i, f); };
+      return false;
+    }
+  } catch { return false; }
   // (a test's environment navigates nowhere: its document stays as it is)
   if (!env.replace) document.documentElement.hidden = true;
   replace(signInTarget(i, href(), session()));

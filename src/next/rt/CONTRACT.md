@@ -603,7 +603,8 @@ branch a stored token opens once its resource loads is written before its anchor
 - `data-sn-signed-in` is not in the script (it did not fit the cap beside RealWorld home's requests): the page's
   first-render code calls **`guard(pg, { s, k }, signIn, f?)`** (signed-in.ts) after `url()`: no token stored and `f`
   true, the visitor goes to `signIn` (`replace`, the return URL as api.ts stores it), the document is hidden, and the
-  mount returns. Decided once per page (`pg.si`). After a 401 and on a `$url` change: phase 2.
+  mount returns (`pg.si`). Asked again when req-token.ts's `T.changed` runs, until the page is destroyed (a 401 that
+  took the token; `signOut()` does not call it, so it leaves the page to its handler). On a `$url` change: phase 2.
 
 ## CSP, font preloads, `data-sn-preload` (tasks 1.17, 1.19)
 

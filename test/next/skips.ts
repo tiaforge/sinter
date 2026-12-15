@@ -32,7 +32,7 @@ const internals = (note: string): Reason => ({ why: 'internals', note });
 const FIRST_PAINT = early('`render({ firstPaint })`: main\'s early chunk before the page module');
 const EARLY = early('main\'s early script (its requests taken by the page module)');
 // later tasks
-const SIGNED_IN = later('phase 2', '`data-sn-signed-in` after a 401 or a `$url` change (at mount: task 1.15)');
+const SIGNED_IN = later('phase 2', '`data-sn-signed-in` with a condition, when a `$url` change makes it hold (at mount and after a 401: rt/signed-in.ts)');
 const EMBED = later('phase 2', 'embedded data (`data-sn-resource`, `file:` resources)');
 const COMPUTE_EMBED = later('phase 2', 'embedded data (`data-sn-resource`): what a server computes (`compute`, rt/computed.ts) is over a page\'s embedded data');
 const EACH = later('phase 2', '`each` resources');
@@ -45,6 +45,7 @@ const OPTIONS = later('phase 2', '`data-sn-options`');
 const RETRY = later('phase 2', '`data-sn-retry`');
 const NESTED = later('phase 2', 'nested lists: a store function through a nested source (`upsert(c.replies, …)`, a merge along the path)');
 const LOCALES = later('phase 2', 'messages and locales (a `$locale` change)');
+const MESSAGES = later('phase 2', 'content namespaces (`m`: messages from the app\'s message files)');
 const FOLD = later('phase 2', 'a folded value embedded in the page (`$.$d`), with embed');
 const QUERY_LINKS = later('phase 2', 'same-page query links');
 const DEV = later('phase 2', 'the dev module\'s warnings (dev.ts)');
@@ -70,6 +71,33 @@ const CALLS = internals('counts a helper\'s calls at mount: the wire pass evalua
 
 /** Skipped on the next back end, by file, then by test name (`'*'`: the whole file). */
 export const SKIPS: Record<string, Record<string, Reason>> = {
+  // the recipes' tests (docs/recipes), in the gate's behaviour run (docs/proposals/next-backend.md §4.2)
+  'docs/recipes/first-paint.test.ts': {
+    'the page module takes over without changing what was shown, then fills in data': FIRST_PAINT,
+  },
+  'docs/recipes/messages.test.ts': {
+    'the page in its language, with parameters from data': MESSAGES,
+    'without a language, the base language\'s page': MESSAGES,
+  },
+  'docs/recipes/offline-draft.test.ts': {
+    'a draft typed while offline is sent once the connection is back, with one key': RETRY,
+  },
+  'docs/recipes/pagination.test.ts': {
+    'moves to the next page with a cursor': KEYSET,
+  },
+  'docs/recipes/partial-events.test.ts': {
+    'an event with the item applies it; one without reloads the list': STREAMS,
+  },
+  'docs/recipes/signalr.test.ts': {
+    'applies hub messages to the list': STREAMS,
+  },
+  'docs/recipes/sse-sync.test.ts': {
+    'applies server events to the list': STREAMS,
+    'a removed person closes the dialog that shows them': STREAMS,
+  },
+  'docs/recipes/url-pagination.test.ts': {
+    'a page link stays on the page: a history entry, and the list loads that page': QUERY_LINKS,
+  },
   'test/behaviour/alias-event-detail.test.ts': {
     'forced traced, against what the page\'s code does > the dev module\'s write check fires (warning 36): the claim is what it rests on': DEV,
   },
@@ -462,7 +490,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   },
   'test/behaviour/signed-in.test.ts': {
     'the page module > a condition over $url: only when it holds, also when a change makes it hold': SIGNED_IN,
-    'the page module > a 401 that takes the token sends the visitor on; signOut() leaves it to the handler': SIGNED_IN,
     'the early script > signed out: to sign in before anything renders or is requested': FIRST_PAINT,
     'the early script > signIn a path: to it, the return URL stored as loginRedirect stores it': FIRST_PAINT,
     'next-page data > a guarded page\'s data is not requested ahead while signed out': PREFETCH,
@@ -541,12 +568,7 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
 };
 
 /** Run on the next back end with what later tasks generate left out (`todo: 'skip'`): reviewed, they do not use it. */
-export const WITHOUT: Record<string, string[]> = {
-  // (at mount, task 1.15: no 401 and no `$url` change in this test)
-  'test/behaviour/signed-in.test.ts': [
-    'the page module > no token: to sign in, in the current entry, with the return URL; a token: stays',
-  ],
-};
+export const WITHOUT: Record<string, string[]> = {};
 
 /** A test's key: its describe titles and its title. */
 export const testName = (titles: string[]): string => titles.join(' > ');

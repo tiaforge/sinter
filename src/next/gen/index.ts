@@ -306,8 +306,8 @@ function headTemplates(page: string): { html: string; tpls: Map<number, string> 
 /** What the page needs that a later task generates, as a whole (resources, streams, `$url`, `$now`...). */
 function pageLater(parts: GenParts, ir: Cx['ir'], later: Cx['later']) {
   if (ir.syncs?.length) later('server-event streams (`<sn-sync>`)', 'phase 3');
-  // (at mount: rt/signed-in.ts; after a 401 that took the token and when a `$url` change makes the condition hold: later)
-  if (ir.si) later('`data-sn-signed-in` after a 401 or a `$url` change', 'phase 2');
+  // (at mount and after a 401 that took the token: rt/signed-in.ts; when a `$url` change makes the condition hold: later)
+  if (ir.si?.f != null) later('`data-sn-signed-in` with a condition, after a `$url` change', 'phase 2');
   if (parts.remote) later('remote images', 'phase 2');
   if (ir.now) later('`$now`', 'not planned yet');
 }
