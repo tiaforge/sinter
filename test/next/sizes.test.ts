@@ -73,13 +73,14 @@ describe('runtime byte budgets', () => {
   // over the core and env: 1,649 B at task 1.3; at task 1.21 the value writers exported for row code and roots found
   // by a selector. The gate was 1.1 KB and is NOT met (the coordinator decides); main's URL and style checks
   // (src/shared/safe.ts, needed by `attr` / `sty`) are about 240 B of it; this bound only stops growth past what 1.2
-  // measured. Task 1.10 (+81 B, 1,739 → 1,820): a text after an element (`<template data-sn-text>` after `<i>`, main's
-  // `W.x`, written into the element before), a style group writing only what changed (main's `W.g`), no `class=""`
-  test('dom.ts + if.ts over core ≤ 1.83 KB (gate 1.1 KB not met)', async () => {
+  // measured. Task 1.16 brought it to 1,795 B; task 1.10 (+86 B, 1,881): a text after an element (`<template
+  // data-sn-text>` after `<i>`, main's `W.x`, written into the element before), a style group writing only what
+  // changed (main's `W.g`), no `class=""`
+  test('dom.ts + if.ts over core ≤ 1.89 KB (gate 1.1 KB not met)', async () => {
     const shared = [`${rt}/core.ts`, `${rt}/env.ts`];
     const n = await gz(`${rt}/dom.ts`, [`${rt}/if.ts`, ...shared]) - await gz(shared[0]!, shared.slice(1));
     console.log(`dom.ts + if.ts: +${n} B gzip -9`);
-    expect(n).toBeLessThanOrEqual(1830);
+    expect(n).toBeLessThanOrEqual(1890);
   }, 60_000);
 
   // task 1.3: what a page adds for keyed lists (generic rows painted then wired after the paint, `$.$m`) over the
