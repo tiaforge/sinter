@@ -3299,7 +3299,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     }
     // low priority: code for later, which must not take the connection from what the page needs to start (its scripts,
     // stylesheets and early script; over HTTP/2 they share one connection)
-    const tags = files.filter((f) => !html.includes(`"${base}${f}"`)).map((f) => `<link rel="modulepreload" crossorigin fetchpriority="low" href="${attr(base + f)}">`);
+    // (the next back end: after `load`, from the page's script, next/build/preload.ts)
+    const tags = files.filter((f) => !html.includes(`"${base}${f}"`)).map((f) => next?.preloadTag(rel, base + f) ?? `<link rel="modulepreload" crossorigin fetchpriority="low" href="${attr(base + f)}">`);
     return tags.length ? html.replace('</head>', `  ${tags.join('\n  ')}\n</head>`) : html;
   }
 
@@ -3991,7 +3992,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       htmlCount.kept = htmlCount.through = 0;
     },
   };
-  return [main, htmlOut, post, cssImages, fonts, htmlIn, fontCheck, pages, compileHints, crossLate, ...(next ? [next.plugin] : [])];
+  return [main, htmlOut, post, cssImages, fonts, htmlIn, fontCheck, pages, compileHints, crossLate, ...(next ? [next.plugin, ...next.post] : [])];
 }
 
 /**

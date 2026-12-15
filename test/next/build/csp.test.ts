@@ -1,0 +1,149 @@
+// @vitest-environment node
+// CSP on the next back end (task 1.17; docs/proposals/next-backend.md §3.3), on a fixture app: every inline script of a
+// built page (the head's early requests, the first render at the end of <body>, main's Speculation Rules) is allowed
+// by hash in the page's CSP <meta> and in the app's _headers policy, nothing else changed and no 'unsafe-inline';
+// .sinter/csp.json, csp.caddy and csp.nginx carry them; they change when a script does. Opened in Chromium under the
+// strict policy, as a <meta> and as a response header, in both render modes: no violation, the page renders.
+import { createServer as httpServer, type Server } from 'node:http';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { extname, join } from 'node:path';
+import { build, type Logger } from 'vite';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import sinter from '../../../src/vite.js';
+import { chromium } from '../../browser.js';
+
+const dir = mkdtempSync(join(tmpdir(), 'sinter-next-csp-'));
+afterAll(() => { if (!process.env.SN_KEEP) rmSync(dir, { recursive: true, force: true }); });
+
+const POLICY = "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'";
+const page = (prefix: string) => `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${POLICY}"><title>t</title></head><body>
+<sn-resource name="items" src="/api/items?q={$url.q}" key="id"></sn-resource>
+<ul id="res"><template data-sn-for="it in items" data-sn-key="it.id"><li data-sn-text="it.name"></li></template></ul>
+<main data-sn-state="{ n: 1 }"><button id="more" data-sn-on-click="n = n + 1">+</button><p id="n" data-sn-text="'${prefix}' + n"></p></main>
+</body></html>
+`;
+const HEADERS = `# the app's own
+/*
+  X-Content-Type-Options: nosniff
+  Content-Security-Policy: ${POLICY}
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+`;
+
+const sha = (s: string) => `sha256-${createHash('sha256').update(s).digest('base64')}`;
+const scriptsOf = (html: string) => [...html.matchAll(/<script(?![^>]*\ssrc=)(?:\s+type="(?:module|speculationrules)")?>([\s\S]*?)<\/script>/g)].map((m) => m[1]!);
+
+/** The app built: its output directory and what the build logged. */
+async function built(name: string, render: 'inline' | 'file', prefix = 'n='): Promise<{ out: string; info: string[] }> {
+  const root = join(dir, name), out = join(dir, `${name}-out`), info: string[] = [];
+  const put = (f: string, s: string) => { mkdirSync(join(root, f, '..'), { recursive: true }); writeFileSync(join(root, f), s); };
+  put('index.html', page(prefix));
+  put('src/sinter.config.js', "import { configure } from '@tiaforge-ui/sinter';\nconfigure({ origins: [] });\n");
+  put('public/_headers', HEADERS);
+  const logger = { info: (m: string) => { info.push(m); }, warn: (m: string) => { info.push(m); }, warnOnce: (m: string) => { info.push(m); }, error() {}, clearScreen() {}, hasErrorLogged: () => false, hasWarned: false } as unknown as Logger;
+  await build({ root, logLevel: 'info', customLogger: logger, plugins: [sinter({ backend: 'next', next: { render }, typecheck: false })], build: { outDir: out, emptyOutDir: true } });
+  return { out, info };
+}
+
+/** A static server for `out`; `header`: each page with the policy _headers gives it, and without its <meta>. */
+async function serve(out: string, header: boolean): Promise<{ url: string; close(): void }> {
+  const policy = /^\/\*\n(?:\s+.*\n)*?\s+Content-Security-Policy: (.*)$/m.exec(readFileSync(join(out, '_headers'), 'utf8'))![1]!;
+  const server: Server = httpServer((req, res) => {
+    const u = new URL(req.url!, 'http://x');
+    if (u.pathname === '/api/items') { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify([{ id: 1, name: `q=${u.searchParams.get('q')}` }])); return; }
+    const file = join(out, u.pathname.endsWith('/') ? u.pathname + 'index.html' : u.pathname);
+    if (!existsSync(file)) { res.statusCode = 404; res.end(''); return; }
+    const ext = extname(file);
+    res.setHeader('Content-Type', { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html' }[ext] ?? 'application/octet-stream');
+    if (ext !== '.html' || !header) { res.end(readFileSync(file)); return; }
+    res.setHeader('Content-Security-Policy', policy);
+    res.end(readFileSync(file, 'utf8').replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, ''));
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  return { url: `http://127.0.0.1:${(server.address() as { port: number }).port}`, close: () => server.close() };
+}
+
+/** The page opened in Chromium: the CSP violations it reported, its errors, what it shows after a click. */
+async function open(url: string) {
+  const browser = await chromium!.launch();
+  try {
+    const p = await browser.newPage(), errors: string[] = [];
+    p.on('pageerror', (e) => errors.push(String(e)));
+    p.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    await p.addInitScript(() => document.addEventListener('securitypolicyviolation', (e) => ((window as any).__v ??= []).push(`${e.violatedDirective} ${e.blockedURI} ${e.sample}`)));
+    await p.goto(url, { waitUntil: 'load' });
+    await p.waitForFunction(() => document.querySelector('#res li')?.textContent === 'q=a', null, { timeout: 10_000 });
+    await p.click('#more');
+    await p.waitForFunction(() => document.querySelector('#n')?.textContent === 'n=2', null, { timeout: 5000 });
+    return { violations: await p.evaluate(() => (window as any).__v ?? []), errors, early: await p.evaluate(() => (globalThis as any)[Symbol.for('sinter.er')] instanceof Map) };
+  } finally {
+    await browser.close();
+  }
+}
+
+describe('a fixture app\'s CSP on the next back end', () => {
+  const builds: Record<string, { out: string; info: string[] }> = {};
+  beforeAll(async () => {
+    builds.inline = await built('inline', 'inline');
+    builds.file = await built('file', 'file');
+    builds.changed = await built('changed', 'inline', 'count=');
+  }, 120_000);
+
+  test.each(['inline', 'file'])('%s: the <meta> allows each inline script by its hash, and only those', (mode) => {
+    const html = readFileSync(join(builds[mode]!.out, 'index.html'), 'utf8');
+    const scripts = scriptsOf(html);
+    // the head's early requests, the Speculation Rules; inline: the first render at the end of <body>
+    expect(scripts.length).toBe(mode === 'inline' ? 3 : 2);
+    const meta = /<meta http-equiv="Content-Security-Policy" content="([^"]*)">/.exec(html)![1]!;
+    expect(meta.startsWith(`${POLICY}; script-src 'self' 'sha256-`)).toBe(true);
+    expect(meta.split("script-src 'self' ")[1]!.split(' ').sort()).toEqual([...new Set(scripts.map(sha))].map((h) => `'${h}'`).sort());
+    expect(meta).not.toContain('unsafe-inline');
+  });
+
+  test('_headers: the app\'s lines kept, its policy given the hashes; the files for servers', () => {
+    const { out, info } = builds.inline!;
+    const scripts = scriptsOf(readFileSync(join(out, 'index.html'), 'utf8')).map(sha);
+    const headers = readFileSync(join(out, '_headers'), 'utf8');
+    expect(headers).toBe(HEADERS.replace(`Content-Security-Policy: ${POLICY}`, `Content-Security-Policy: ${POLICY}; script-src 'self' ${[...new Set(scripts)].map((h) => `'${h}'`).join(' ')}`));
+    const json = JSON.parse(readFileSync(join(out, '.sinter/csp.json'), 'utf8'));
+    expect(json.pages['index.html'].script.sort()).toEqual([...new Set(scripts)].sort());
+    expect(json.pages['index.html'].urls).toEqual(['/index.html', '/']);
+    for (const f of ['csp.caddy', 'csp.nginx']) for (const h of scripts) expect(readFileSync(join(out, '.sinter', f), 'utf8')).toContain(`'${h}'`);
+    expect(info.join('\n')).toMatch(/A CSP sent as a response header must allow them by hash: \.sinter\/csp\.json/);
+  });
+
+  test('the hashes change when a script does: another page, another first render, another hash; the rest the same', () => {
+    const a = JSON.parse(readFileSync(join(builds.inline!.out, '.sinter/csp.json'), 'utf8')).script as string[];
+    const b = JSON.parse(readFileSync(join(builds.changed!.out, '.sinter/csp.json'), 'utf8')).script as string[];
+    expect(a).not.toEqual(b);
+    expect(a.filter((h) => !b.includes(h))).toHaveLength(1);
+    expect(readFileSync(join(builds.changed!.out, '_headers'), 'utf8')).toContain(b.map((h) => `'${h}'`).join(' '));
+  });
+
+  describe.skipIf(!chromium)('opened under the strict policy', () => {
+    test.each([['inline', false], ['inline', true], ['file', false], ['file', true]] as const)('%s, policy as a header %s: no violation, the page runs', async (mode, header) => {
+      const s = await serve(builds[mode]!.out, header);
+      try {
+        const r = await open(`${s.url}/?q=a`);
+        expect(r.violations).toEqual([]);
+        expect(r.errors).toEqual([]);
+        expect(r.early).toBe(true);
+      } finally { s.close(); }
+    }, 60_000);
+
+    test('a script the build did not hash is refused (the policy is in force)', async () => {
+      const out = builds.inline!.out, html = readFileSync(join(out, 'index.html'), 'utf8');
+      writeFileSync(join(out, 'tampered.html'), html.replace('</body>', '<script>window.__tampered = 1</script></body>'));
+      const s = await serve(out, true);
+      const browser = await chromium!.launch();
+      try {
+        const p = await browser.newPage();
+        await p.addInitScript(() => document.addEventListener('securitypolicyviolation', (e) => ((window as any).__v ??= []).push(e.violatedDirective)));
+        await p.goto(`${s.url}/tampered.html?q=a`, { waitUntil: 'load' });
+        expect(await p.evaluate(() => [(window as any).__tampered ?? null, (window as any).__v])).toEqual([null, ['script-src-elem']]);
+      } finally { await browser.close(); s.close(); }
+    }, 60_000);
+  });
+});

@@ -23,6 +23,9 @@ import { generatePage } from '../gen/index.js';
 import { RT } from '../gen/imports.js';
 import { EARLY_WARN, withHead, withoutModule, withRender, type RenderMode, type RenderScript } from './html.js';
 import type { EarlyConfig, EarlyHead } from '../gen/inline.js';
+import { cspPlugin } from './csp.js';
+import { fontWeightPlugin } from './fonts.js';
+import { PRELOAD, lateTag } from './preload.js';
 
 export type { RenderMode } from './html.js';
 
@@ -61,6 +64,13 @@ export interface NextBackend {
   compile(html: string, options: CompileOptions, rel: string, early?: { safe: true } | { headers: Record<string, string> } | null): CompileResult;
   /** the next back end's Vite plugin, after sinter's own: runtime resolution, the first-render scripts, their tags */
   plugin: Plugin;
+  /** builds: post plugins that read the finished pages (the CSP outputs, csp.ts; the font preloads' weight, fonts.ts) */
+  post: Plugin[];
+  /**
+   * builds, `data-sn-preload`: a lazy package chunk's tag on page `rel`, when its first-render script adds the
+   * modulepreload after `load` (rt/preload.ts); null: main's tag (a page with no script)
+   */
+  preloadTag(rel: string, href: string): string | null;
 }
 
 /** The runtime's directory beside this module's: src/next/rt from source, dist/next/rt in the published package. */
@@ -190,11 +200,13 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
   const said = new Map<string, string>();
   /** builds: each page's CSS-branch facts script for <head> (gen/branches.ts), by its path from the root */
   const heads = new Map<string, string>();
+  /** the pages whose first-render script adds their `data-sn-preload` links after `load` (build/preload.ts) */
+  const late = new Set<string>();
 
   const compile = (html: string, o: CompileOptions, rel: string, declared?: { safe: true } | { headers: Record<string, string> } | null): CompileResult => {
     // (`backend: 'next'`: the parts carry what the inline early script reads, §1.8)
     const parts = deps.compileParts(html, { ...o, backend: 'next' });
-    if (parts.static) { pages.set(rel, null); heads.delete(rel); earlies.delete(rel); return result(parts, parts.html, cssImports(parts, o)); }
+    if (parts.static) { pages.set(rel, null); late.delete(rel); heads.delete(rel); earlies.delete(rel); return result(parts, parts.html, cssImports(parts, o)); }
     const g = generatePage(parts, {
       helpers: o.helpers, todo: 'skip', ...(o.actions ? { actions: o.actions } : {}), ...(o.apis !== undefined ? { apis: o.apis } : {}),
       ...(o.origins ? { origins: o.origins } : {}), ...(o.locale ? { locale: o.locale } : {}),
@@ -210,7 +222,10 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
     if (inline > EARLY_WARN) r?.logger.warn(`sinter (backend next): ${rel}: the inline head script is ${inline} B (${g.head ? `the facts' own script ${g.head.length} B, ` : ''}more than ${EARLY_WARN} B; the caps fail above 800 B)`);
     const todo = g.todo.join('; ');
     if (todo && said.get(rel) !== todo) { said.set(rel, todo); r?.logger.warn(`sinter (backend next): ${rel}: not generated yet, left out: ${todo}`); }
-    const code = g.code === null ? null : renderModule(g.code, o.config ?? null);
+    // `data-sn-preload`: the chunks' links after `load` (rt/preload.ts), not in <head>
+    const later = g.code !== null && !!parts.preload?.length;
+    if (later) late.add(rel); else late.delete(rel);
+    const code = g.code === null ? null : renderModule(g.code, o.config ?? null) + (later ? PRELOAD : '');
     pages.set(rel, code);
     if (g.head) heads.set(rel, g.head); else heads.delete(rel);
     // the CSS branches' rules join the page's paint stylesheet (no inline <style>: no CSP change)
@@ -332,7 +347,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
       const allow = (c.server.fs as { allow?: string[] }).allow;
       if (dev && Array.isArray(allow)) { const at = realpathSync(RT_DIR()); if (!allow.includes(at)) allow.push(at); }
     },
-    buildStart() { if (!dev) { pages.clear(); scripts.clear(); heads.clear(); earlies.clear(); } },
+    buildStart() { if (!dev) { pages.clear(); scripts.clear(); heads.clear(); earlies.clear(); late.clear(); } },
     resolveId(id) { return resolveRt(id, effects()); },
     // (dev: the app's modules are served through this plugin)
     transform(code, id) { return dev ? writesHook(code, id) : null; },
@@ -384,5 +399,6 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
       },
     },
   };
-  return { compile, plugin };
+  const preloadTag = (rel: string, href: string) => (!dev && late.has(rel) ? lateTag(href) : null);
+  return { compile, plugin, post: [fontWeightPlugin(), cspPlugin()], preloadTag };
 }
