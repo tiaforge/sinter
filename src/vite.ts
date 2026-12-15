@@ -2855,7 +2855,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       order: 'post',
       handler(html, ctx) {
         const rel = relOf(ctx.filename), early = earlyFiles.get(rel), own = headFiles.get(rel);
-        reportRuntime(rel, ctx.chunk, ctx.bundle);
+        // (the next back end's script is not the page's chunk: its plugin says what it weighs)
+        if (!next) reportRuntime(rel, ctx.chunk, ctx.bundle);
         // a relative base: URLs relative to the page, as Vite writes its own (`../assets/…` from `blog/post.html`)
         const base = pageBase(resolved?.base ?? '/', rel);
         // the page bundle is `async`: it does not wait for the stylesheets as a deferred module does,

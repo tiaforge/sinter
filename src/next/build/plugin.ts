@@ -15,6 +15,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { posix, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
 import type { InlineConfig, Plugin, ResolvedConfig } from 'vite';
 import type { CompileOptions, CompileResult, CompiledParts } from '../../compiler/types.js';
 import type { IR } from '../../ir.js';
@@ -186,15 +187,21 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
       const env = Object.values(builder.environments)[0]!;
       run = () => builder.build(env);
     } else run = () => vite.build(config(job, rolldown));
-    const out = new Map<string, Chunk>();
-    for (const [rel, code] of pages) {
+    const out = new Map<string, Chunk>(), failed: string[] = [];
+    // (every page is tried: a build that fails names each page that did, and why)
+    for (const [rel, code] of [...pages].sort(([a], [b]) => (a < b ? -1 : 1))) {
       if (code === null) continue;
       job.code = code;
-      const res = await run();
-      const chunks = ((Array.isArray(res) ? res[0] : res) as { output: Chunk[] }).output.filter((c) => c.type === 'chunk');
-      if (chunks.length !== 1) throw new Error(`sinter: the first-render script of ${rel} came out as ${chunks.length} chunks; it must be one file`);
-      out.set(rel, chunks[0]!);
+      try {
+        const res = await run();
+        const chunks = ((Array.isArray(res) ? res[0] : res) as { output: Chunk[] }).output.filter((c) => c.type === 'chunk');
+        if (chunks.length !== 1) throw new Error(`it came out as ${chunks.length} chunks; it must be one file`);
+        out.set(rel, chunks[0]!);
+      } catch (e) {
+        failed.push(`${rel}: ${String((e as Error)?.message ?? e).split('\n').find((l) => l.trim() && !/^Build failed/.test(l))?.replace(/^Error: /, '') ?? e}`);
+      }
     }
+    if (failed.length) throw new Error(`sinter: the first-render script of ${failed.length} page(s) did not build:\n${failed.join('\n')}`);
     return out;
   };
 
@@ -221,6 +228,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
       for (const [rel, chunk] of await bundleAll()) {
         // (the nested build's own map comment names its file: this build writes its own)
         let code = chunk.code!.replace(/\n?\/\/# sourceMappingURL=\S*\s*$/, '');
+        c.logger.info(`sinter: ${rel}: first render ${(gzipSync(code, { level: 9 }).length / 1000).toFixed(1)} kB gzip, ${mode === 'inline' ? 'inline' : 'one file'} at the end of the body`);
         if (mode === 'inline') { scripts.set(rel, { inline: code }); continue; }
         const name = rel.replace(/\.html$/, '').replace(/[^\w-]+/g, '-');
         const fileName = posix.join(c.build.assetsDir, `${name}-${createHash('sha256').update(code).digest('base64url').slice(0, 8)}.js`);
