@@ -3,6 +3,7 @@
 // `afterOwn`) has none of it (size lever 3).
 import type { Page } from './core.js';
 import { href, navigate as go, replace } from './env.js';
+import { marks } from './events.js';
 import type { Rec, Pg } from './handlers.js';
 
 /** Work the page waits for (debounced runs, queued actions): render()'s settle counts it; `s`: `run()` submits a form (its
@@ -12,8 +13,8 @@ export const B = { n: 0, s: 0 };
 /** The element `id` names in the page (without a selector: any id works). */
 const byId = (pg: Page, id: string, s = '[id]') => [...pg.n.querySelectorAll(s)].find((d) => d.id === id) as any;
 
-/** The element's handler records. */
-export const recs = (pg: Pg, el: any): Rec[] | undefined => (el.snh != null ? pg.H?.[el.snh] : void 0);
+/** The element's handler records (the rows of row code around it marked first: events.ts `marks`). */
+export const recs = (pg: Pg, el: any): Rec[] | undefined => (marks(el), el.snh != null ? pg.H?.[el.snh] : void 0);
 
 /**
  * The store functions a handler's code calls (`$.$f.<name>`), for element `el` (null: a resource's `then`), with the

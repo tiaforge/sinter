@@ -96,6 +96,57 @@ describe('the split: before the rest module arrives', () => {
   });
 });
 
+describe('rows of row code: handler marks made at the first event that reaches a row (events.ts `marks`)', () => {
+  const rowsHtml = `<main data-sn-state="{ d: [{ id: 1 }, { id: 2 }, { id: 3 }], sel: 0, n: 0 }"><ul><template data-sn-for="x in d">
+    <li data-sn-class="{ on: x.id === sel }"><a class="s" data-sn-on-click="sel = x.id" data-sn-text="x.id"></a><b class="r" data-sn-on-click="d.splice(d.indexOf(x), 1)">x</b></li></template></ul>
+    <button id="sw" data-sn-on-click="d = [d[2], d[1], d[0]]">swap</button><p data-sn-text="sel + ':' + d.map((x) => x.id).join()"></p></main>`;
+  /** the handler marks events.ts `on()` gives an element (jsdom keeps symbols of its own on elements) */
+  const props = (el: Element) => ['snh', 'sns'].filter((k) => Object.hasOwn(el, k));
+  const row = (r: { root: ParentNode }, id: number) => [...r.root.querySelectorAll('li')].find((l) => l.querySelector('a')!.textContent == '' + id)!;
+
+  test('a made row has no property on its elements with handlers; one event marks only the row it reaches', async () => {
+    const r = await render(rowsHtml, { backend: 'next' });
+    const els = [...r.root.querySelectorAll('li a, li b')];
+    expect(els).toHaveLength(6);
+    expect(els.flatMap(props)).toEqual([]);
+    row(r, 2).querySelector('a')!.click();
+    await r.flush();
+    expect(text(r, 'p')).toBe('2:1,2,3');
+    expect(props(row(r, 2).querySelector('a')!).length).toBeGreaterThan(0);
+    expect([...row(r, 1).querySelectorAll('a, b'), ...row(r, 3).querySelectorAll('a, b')].flatMap(props)).toEqual([]);
+  });
+
+  test('after a reorder each row\'s handlers run in its own scope (a row reached before the move and one not)', async () => {
+    const r = await render(rowsHtml, { backend: 'next' });
+    row(r, 1).querySelector('a')!.click();
+    await r.flush();
+    r.root.querySelector<HTMLElement>('#sw')!.click();
+    await r.flush();
+    expect(text(r, 'p')).toBe('1:3,2,1');
+    row(r, 3).querySelector('a')!.click();
+    await r.flush();
+    expect(text(r, 'p')).toBe('3:3,2,1');
+    expect(row(r, 3).className).toBe('on');
+    row(r, 1).querySelector('a')!.click();
+    await r.flush();
+    expect(text(r, 'p')).toBe('1:3,2,1');
+    row(r, 2).querySelector('b')!.click();
+    await r.flush();
+    expect(text(r, 'p')).toBe('1:3,1');
+  });
+
+  test('a click on a row before the rest module arrives is queued and replayed in that row\'s scope', async () => {
+    const r = await render(rowsHtml, late);
+    row(r, 3).querySelector('b')!.click();
+    row(r, 2).querySelector('a')!.click();
+    await r.flush();
+    expect(text(r, 'p')).toBe('0:1,2,3');
+    app(r).rest();
+    await r.flush();
+    expect(text(r, 'p')).toBe('2:1,2');
+  });
+});
+
 describe('the split in generated code', () => {
   const gen = (html: string, split: boolean | string = '"/r.js"') => {
     const parts = compileParts(`<html><head></head><body>${html}</body></html>`, {

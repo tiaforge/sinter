@@ -7,7 +7,9 @@
 // An element with handlers (or a model) gets `on(el, id)` in its make function or the mount: its handler record id in
 // the page's table (`pg.H`, handlers.ts) and the scope it was made in (`sns`: the page's, a state scope, a row's, a
 // branch's). It runs in both passes (the same id and an equal scope) and for rows painted and not wired yet, so an
-// event finds an element's handlers and scope whatever state its row is in.
+// event finds an element's handlers and scope whatever state its row is in. A row of row code (list.ts) runs its
+// `on()` calls lazily: its elements carry `RH` (the row) and `marks(el)` runs them at the first event that reaches the
+// row (the dispatcher, `run()`, split.ts's queue), so a row costs one property, not one per element with handlers.
 import { C, type Page } from './core.js';
 
 /** What events.ts and handlers.ts keep on a page. */
@@ -25,6 +27,17 @@ export function on(el: Node, h: number, s: any = C.s): void {
   const e = el as any;
   e.snh = h;
   e.sns = s;
+}
+
+/**
+ * On each element of a row of row code with handlers (list.ts `RowCode.h`): the row, until an event's walk meets it.
+ * Its `h` runs then (`on()` for the row's elements with handlers), not when the row is made.
+ */
+export const RH = Symbol();
+
+/** Runs `h` of each row around `el` (`RH`) that no event reached before: its elements' handler marks. */
+export function marks(el: any): void {
+  for (let r; el; el = el.parentElement) if ((r = el[RH])) { el[RH] = 0; r.h(r.f, r.s); }
 }
 
 /** The root listeners of page `pg`, one per event type (capture: `blur` and `focus` do not bubble), once per page. */

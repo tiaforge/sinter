@@ -223,7 +223,8 @@ imports `@tiaforge-ui/sinter/next/fail` on pages with resources (1.8, as api; 1.
   handlers (after its resources, before its nodes): one capture listener per type at `pg.n` (once per page), calling `pg.h(e)` when set (task 1.12 queues what
   comes before). `on(el, id, s = C.s)` on each element with `on` / `model` bindings, where its node is bound (the
   mount, a template's make, row code's `h`): `el.snh` its record list id, `el.sns` its scope. Both passes and painted
-  rows run it, so the dispatcher needs no wired row to find an element's handlers and scope. A model also gets
+  rows run it, so the dispatcher needs no wired row to find an element's handlers and scope. Row code's `h` runs at
+  the first event that reaches its row (`RH`, `marks(el)`: see Lists), not when the row is made. A model also gets
   `model(el, kind, value, deps)` (model.ts): its value written as a binding; a `<select>` (kinds `select`, `multi`)
   gets `select(el, kind, value, deps)` instead (size lever 3: the sync only on pages with one): synced again when its
   options change (a `MutationObserver`: a list inside it renders after its own binding) and once after the mount,
@@ -367,9 +368,9 @@ never reads, and a const only where it saves a function per row (measurements: t
   is a new object (or whose index changed and `ri`, or `dv`) run their effects again (`again`), or are painted again
   if not wired yet. Rows that go: one `replaceChildren(start, end)` when none is kept and the list is all its parent
   holds, else row by row; their owners are dropped. With no row kept, the new rows go into the live parent one by
-  one in item order; else from the end backwards, a kept row moved only when it is not already before the next one
-  (main's longest-increasing-subsequence is not done: a row moved forward past many costs more moves than main, a swap
-  is two moves as in main). Focus restoring when a focused row goes (main) is not done (phase 2).
+  one in item order; else from the end backwards, each before the row after it: new rows put, kept rows moved unless
+  they are in a longest increasing run of their old indexes (`lis`, main's minimal moves: a swap of rows 1 and 998 of
+  1,000 is two moves, as in main; rows fix: before it, a row moved forward past many moved every row between). Focus restoring when a focused row goes (main) is not done (phase 2).
 - **Painted first** (§2.3; coordinator rule after 1.1): rows are made with `bind()` in its paint mode (the make
   function runs with `pg.w` 0: values written, nothing kept) in the paint pass and while `pg.l` is not 0, i.e. until
   the first paint after the first rows is over. Data that arrives between the passes runs the wire pass at once (core
@@ -393,9 +394,15 @@ never reads, and a const only where it saves a function per row (measurements: t
   read it. A row of row code has no effect and no owner content, painted or wired: the same writes paint it, render a
   kept row whose item changed (all values), and apply a mark (the rows' watcher subscribes to the masks' nodes; its
   gatherer ORs the mask into each row the mark reaches, by core's checks in the row's scope; then writes those
-  values). A value that throws keeps its node's old value (reported). Its nodes are found once per row (`Row.c`).
-  `h` (task 1.10) is `(first, $) => void`: it marks the row's elements that have handlers (`on(at(first, path), id, $)`),
-  run with every write of all values (painted or wired). Rows are cloned (`cloneNode` of the parsed template) and written, not built as an
+  values). A value that throws keeps its node's old value (reported). Its nodes are found again for each write
+  (`find`; rows fix: none kept per row, measured cheaper than keeping them: jsfb 10k rows heap 4.05 MB against 4.62,
+  update every 10th no slower). Its owner is one shared empty owner (`NO`), kept out of the list's owner.
+  `h` (task 1.10) is `(first, $) => void`: it marks the row's elements that have handlers (`on(at(first, path), id, $)`).
+  Rows fix: not run when the row is made. Each element of the row's own (its roots) gets events.ts's `RH` (the row),
+  and `marks(el)` (events.ts) runs `h` for each row around `el` whose `RH` is set, then clears it: the dispatcher
+  (fns.ts `recs`, so `run()` and the reset sync too) and split.ts's queue call it before they read `snh`. A row so
+  costs one property on its root, not `snh` / `sns` on each element with handlers (jsfb 10k rows: 341 against 261
+  B per row on main before; under main after). Rows are cloned (`cloneNode` of the parsed template) and written, not built as an
   HTML string: measured cheaper (see Measured), and a string's leading and trailing whitespace merges with the next
   row's.
 - **`$.$m(item, v)`** adds the item to a set cleared after the flush that follows (a microtask queued after the

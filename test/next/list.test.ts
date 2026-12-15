@@ -73,6 +73,26 @@ describe('reconcile', () => {
     expect(rec.filter(([a]) => a).length).toBe(2);
   });
 
+  test('minimal moves (a longest increasing run stays): swap 1 and 998 of 1000 moves 2 rows; a reverse moves n - 1', () => {
+    const xs = Array.from({ length: 1000 }, (_, i) => it(i));
+    const { ul: box, set, texts } = ul(xs);
+    const sw = [...xs];
+    [sw[1], sw[998]] = [sw[998]!, sw[1]!];
+    let rec = records(box, () => set(sw));
+    expect(rec.filter(([a]) => a).length).toBe(2);
+    expect(texts()).toEqual(sw.map((x) => x.t));
+    // a removal and an insert with a move: one move, one insert
+    const next = [it(5000), ...sw.slice(2, 500), sw[0]!, ...sw.slice(500, 999)];
+    rec = records(box, () => set(next));
+    expect(rec.filter(([a]) => a).length).toBe(2);
+    expect(texts()).toEqual(next.map((x) => x.t));
+    const few = next.slice(0, 6), rev = [...few].reverse();
+    set(few);
+    rec = records(box, () => set(rev));
+    expect(rec.filter(([a]) => a).length).toBe(5);
+    expect(texts()).toEqual(rev.map((x) => x.t));
+  });
+
   test('a full replace of a list alone in its parent is one replaceChildren; with a sibling, row by row', () => {
     const a = ul([it(1), it(2), it(3)]);
     const calls: unknown[] = [], rc = Element.prototype.replaceChildren;

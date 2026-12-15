@@ -88,12 +88,14 @@ describe('runtime byte budgets', () => {
   // core, env and dom.ts every page with a list has (830 B at task 1.3). Task 1.21 added row code (`ListDef.r`) and
   // the rows' watcher that wires a painted row only when a mark reaches it: 1,129 B. The gate was 0.9 KB and is NOT
   // met (the coordinator decides); this bound only stops growth past what 1.21 measured. Task 1.10 (+31 B, 1,137 →
-  // 1,168): a simple row's handler marks (`RowCode` `h`), a painted generic row wired by the event that reaches it (`ROW`)
-  test('list.ts over dom ≤ 1.175 KB (gate 0.9 KB not met)', async () => {
+  // 1,168): a simple row's handler marks (`RowCode` `h`), a painted generic row wired by the event that reaches it (`ROW`).
+  // Rows fix (+148 B, 1,168 → 1,316; user approved ~150-250 B for the LIS/rows fix): minimal moves (`lis`), row code's
+  // handler marks at the first event (events.ts `RH`), no value nodes kept per row
+  test('list.ts over dom ≤ 1.325 KB (gate 0.9 KB not met)', async () => {
     const shared = [`${rt}/dom.ts`, `${rt}/core.ts`, `${rt}/env.ts`];
     const n = await gz(`${rt}/list.ts`, shared) - await gz(shared[0]!, shared.slice(1));
     console.log(`list.ts: +${n} B gzip -9`);
-    expect(n).toBeLessThanOrEqual(1175);
+    expect(n).toBeLessThanOrEqual(1325);
   }, 60_000);
 
   // task 1.14: what api.ts adds, every export kept, over the modules it imports (the page has them, or most of them);

@@ -12,6 +12,7 @@
 // itself (`arrive`, `split: 'eager' | 'late'`).
 import { under, type Page } from './core.js';
 import { frame, navigate, timeout } from './env.js';
+import { marks } from './events.js';
 
 /** The rest module of a page: run once, in the page's context (its `tpl()` calls register on the page). */
 export type Rest = (pg: Page) => void;
@@ -68,6 +69,7 @@ export function split(pg: Pg, src?: string | null): Pg {
   pg.eq = (e) => {
     let el = e.target as any;
     if (el?.nodeType != 1) el = el?.parentElement;
+    marks(el);
     for (let x = el; x; x = x.parentElement) if (x.snh != null) {
       // what cannot wait for the handler: a form sent, a link with handlers followed (a plain click: one with a
       // modifier key opens elsewhere) are held, and done after the replay unless the handler prevents them

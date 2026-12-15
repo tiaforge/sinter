@@ -6,7 +6,8 @@
 // nodes are its own, what nested anchors render is between). A run computes every scope and key first, so a key that
 // throws leaves the document and `r` as they were; then it takes the old rows by key, makes the new ones, and changes
 // the document: a full replace of a list that is all its parent holds is one `replaceChildren`, rows with none kept
-// go into the live parent one by one in item order (no fragment), else rows are moved from the end backwards.
+// go into the live parent one by one in item order (no fragment), else from the end backwards, the kept rows outside a
+// longest increasing run of their old indexes moved (main's minimal moves).
 //
 // Rows are PAINTED first (§2.3: the template's make function with `bind()` in its paint mode, no effect, no owner
 // kept) in the paint pass and while the page's first paint after them is ahead (`p.l` not 0): so data that arrives
@@ -22,6 +23,7 @@ import { C, bind, drop, under, type Fn, type Owner, type Page } from './core.js'
 import type { Entry } from '../../shared/reach.js';
 import { again, clone, endOf, put } from './dom.js';
 import { frame, micro, timeout } from './env.js';
+import { RH } from './events.js';
 /**
  * Row code of a simple template (task 1.21; §1.4: elements with value bindings and handlers only, no anchor, state or
  * `$el`, ≤ 32 values): one watcher per list, no effect per row, the same code painted and wired.
@@ -30,7 +32,8 @@ import { frame, micro, timeout } from './env.js';
  *   name argument; a throwing value keeps its node's old value (reported to `p.err`);
  * - `masks`: dependency node id → the bits of the values that read it (bit `i`: value `i`);
  * - `h`: marks the row's elements that have handlers (events.ts `on(el, id, $)`, task 1.10), from its first node in
- *   its scope: run with each `find`, painted or wired, so the delegated listener finds them and the row's scope.
+ *   its scope. Not run when the row is made: each element of the row's own gets `RH` (the row), and the first event
+ *   whose walk meets one runs it (events.ts `marks`), so a row costs one property, not one per element.
  */
 export type RowCode = [
   find: (first: Node) => Node[],
@@ -66,10 +69,31 @@ export interface ListDef {
 }
 
 /**
- * A row: its key, item, index and scope, its first and last nodes, its owner; `w`: wired; `c`: its value nodes (row
- * code); `m`: what a mark reached and the watcher writes next (row code: the values' bits; generic: 1, wire it).
+ * A row: its key, item, index and scope, its first and last nodes, its owner (row code: `NO`, it has nothing to own);
+ * `h`: row code's `h` (events.ts `marks` runs it); `w`: wired; `m`: what a mark reached and the watcher writes next
+ * (row code: the values' bits; generic: 1, wire it). Every field is in the literal (one shape, no property array).
  */
-interface Row { k: unknown; i: unknown; x: number; s: any; f: Node; z: Node; o: Owner; w?: 1; c?: Node[]; m?: number }
+interface Row { k: unknown; i: unknown; x: number; s: any; f: Node; z: Node; o: Owner; h?: RowCode[3]; w: 0 | 1; m: number }
+
+/** The owner of every row of row code: it owns nothing (never written to). */
+const NO: Owner = [];
+
+/**
+ * Marks the rows that stay where they are: of `a` (each kept row's index in the last run, by its index now; -1: a new
+ * row), a longest increasing run (main's keyed reconcile: minimal moves) becomes -2; the other kept rows are moved.
+ */
+function lis(a: number[]): void {
+  // `m[l]`: the position that ends the best run of length `l + 1` so far; `p[i]`: the one before `i` in its run
+  const p: number[] = [], m: number[] = [];
+  a.forEach((v, i) => {
+    let lo = 0, hi = m.length;
+    if (v < 0) return;
+    while (lo < hi) { const h = (lo + hi) >> 1; a[m[h]!]! < v ? (lo = h + 1) : (hi = h); }
+    p[i] = m[lo - 1]!;
+    m[lo] = i;
+  });
+  for (let i = m[m.length - 1]; i != null; i = p[i]) a[i] = -2;
+}
 
 /**
  * Whether reach entry `e` with `{name}` values `v` may reach a binding in a row of scope `s`: core.ts's checks
@@ -125,9 +149,9 @@ export function list(a: Node, t: number, f: Fn, d: number[], def: ListDef): void
     return s;
   };
   const rc = def.r;
-  /** row code: writes the values of row `r` whose bits are in `m` (-1: all) */
+  /** row code: writes the values of row `r` whose bits are in `m` (-1: all); its nodes found again (none kept) */
   const up = (r: Row, m: number) => {
-    const c = (r.c ??= rc![0](r.f)), v = rc![1];
+    const c = rc![0](r.f), v = rc![1];
     for (let i = 0; i < v.length; i++) if (m >> i & 1) try { v[i]![0](c[i], v[i]![1](r.s), v[i]![2]); } catch (e) { p.err?.(e); }
   };
   /**
@@ -136,7 +160,7 @@ export function list(a: Node, t: number, f: Fn, d: number[], def: ListDef): void
    */
   const make = (r: Row, w: any) => {
     const v = p.w;
-    if (rc) { up(r, -1); rc[3]?.(r.f, r.s); w = v; }
+    if (rc) { up(r, -1); w = v; }
     else {
       p.w = w;
       under(p, r.s, w ? r.o : [], ($) => p.M?.[t]?.(r.f, $));
@@ -165,10 +189,12 @@ export function list(a: Node, t: number, f: Fn, d: number[], def: ListDef): void
       return [y, s] as const;
     });
     for (const r of old) byKey.set(r.k, r);
+    // `src`: each row's index in the last run (-1: new)
     let kept = 0;
-    const rows = items.map((x, i): Row => {
+    const src: number[] = [], rows = items.map((x, i): Row => {
       const [y, s] = ss[i]!;
       let r = byKey.get(y);
+      src[i] = r ? r.x : -1;
       if (r) {
         byKey.delete(y);
         kept++;
@@ -178,10 +204,12 @@ export function list(a: Node, t: number, f: Fn, d: number[], def: ListDef): void
         if (re) r.w && !rc ? again(r.o) : make(r, 0);
       } else {
         const f = clone(t)[0]!, top = f.parentNode;
-        r = { k: y, i: x, x: i, s: s || scope(Object.create($), x, i), f, z: f, o: [] };
+        r = { k: y, i: x, x: i, s: s || scope(Object.create($), x, i), f, z: f, o: rc ? NO : [], h: rc?.[3], w: 0, m: 0 };
         make(r, wire);
         // the last node, once the make function rendered (a branch or rows go before an anchor's end, not after it)
         if (top) r.z = top.lastChild!;
+        // row code with handlers: its elements are marked at the first event that reaches the row (events.ts `marks`)
+        if (r.h) each(r, (n: any) => n.nodeType == 1 && (n[RH] = r));
       }
       return r;
     });
@@ -190,16 +218,20 @@ export function list(a: Node, t: number, f: Fn, d: number[], def: ListDef): void
     else for (const r of byKey.values()) each(r, (x) => x.remove());
     for (const r of byKey.values()) drop(r.o);
     if (!kept) for (const r of rows) put(r.f, e);
-    else for (let i = rows.length, at: Node = e; i--; at = rows[i]!.f) {
-      const r = rows[i]!;
-      if (r.f.parentNode != box) put(r.f, at);
-      else if (r.z.nextSibling != at) each(r, (x) => box.insertBefore(x, at));
+    else {
+      // from the end backwards, before the row after it: new rows put, kept ones outside the longest run (`lis`) moved
+      lis(src);
+      for (let i = rows.length, at: Node = e; i--; at = rows[i]!.f) {
+        const r = rows[i]!, x = src[i]!;
+        if (x == -1) put(r.f, at);
+        else if (x >= 0) each(r, (n) => box.insertBefore(n, at));
+      }
     }
     st.r = rows;
     first = 0;
     if (p.w) {
       lo.length = 1;
-      for (const r of rows) lo.push(r.o);
+      if (!rc) for (const r of rows) lo.push(r.o);
       // rows painted in the wire pass or since: wired after the paint
       if (!st.q && rows.some((r) => !r.w)) {
         st.q = 1;
@@ -225,7 +257,7 @@ export function list(a: Node, t: number, f: Fn, d: number[], def: ListDef): void
     }, (e, v) => {
       const m = ms[typeof e == 'number' ? e : e[0]];
       let hit;
-      if (m || st.q) for (const r of st.r) if ((m || !r.w) && near(p, e, v, r.s)) { r.m = m ? r.m! | m : 1; hit = 1; }
+      if (m || st.q) for (const r of st.r) if ((m || !r.w) && near(p, e, v, r.s)) { r.m = m ? r.m | m : 1; hit = 1; }
       return hit;
     });
   });
