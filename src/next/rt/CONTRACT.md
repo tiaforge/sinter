@@ -123,13 +123,16 @@ Import the functions, never `globalThis` timers or `fetch` directly. req.ts's `R
   mount; a state scope inside `state()`), so a resource declared in a `data-sn-state` element reads `$s<sid>`; `$r` and
   `$meta` are always the page scope's (`pg.$`).
 - **Signed out**: `R.so(url)` (req.ts's field, set by req-token.ts from `needs()`): true, no request; the resource is
-  loaded and empty (also after a 401 that took the token). **Failures**: `meta.error`, then `onFail.f(r, e, pg)` (api.ts:
-  `sn-error` on `pg.n`, then `onError`). **Typing**: `C.t` waits `TYPING` ms (env `timeout`, kind `debounce`).
+  loaded and empty (also after a 401 that took the token). **Failures**: `meta.error`, then `fail(r, e, pg)`:
+  `onFail.f(r, e, pg)` (fail.ts: `sn-error` on `pg.n`, then `onError`), or, before the rest module that holds fail.ts
+  has run (task 1.12), a waiter (`pg.wt`) and `pg.nd()` (the rest module is needed now). **Typing**: `C.t` waits `TYPING` ms (env `timeout`, kind `debounce`).
 - **`pages`** (res.ts): the live pages with resources by root (`pg.n`), added at the first resource, removed when the
   page is destroyed: api.ts's `instance(root)` and `signOut()` find them there.
-- **res-cache.ts**: `cache(ms?)` is the extension; `clear()` removes every entry; any 401 clears (a wrap on `R.wrap`).
-  As the page is left, it writes the data only if a load stored some on this page (task 1.9, main's: a page left before
-  its load answered does not replace the entry it did not show).
+- **res-cache.ts**: `cache(ms?)` is the extension (it shows an entry); `clear()` removes every entry; any 401 clears (a
+  wrap on `R.wrap`). The writes are **res-cache-write.ts**'s (task 1.12: the rest module's): `puts(pg)` gives each
+  cached resource (`r.cw`) its write, after each load that stored data (one stored before it came is written as it
+  comes) and as the page is left, only if a load stored some on this page (task 1.9, main's: a page left before its
+  load answered does not replace the entry it did not show). A page left before the rest module ran writes nothing.
   What a token come or gone clears (`T.changed`) is stored.ts's `clearStored()` (persisted state `sn:`, `sn:c:`, `sn:p:`),
   which req-token.ts calls and api.ts exports: side-effect free, so neither pulls in the other or res-cache.ts.
 - **res-call.ts** (task 1.8): `call(run)` is the extension of `<sn-resource call>`: the resource's URL function is the
@@ -141,10 +144,10 @@ Import the functions, never `globalThis` timers or `fetch` directly. req.ts's `R
 ## The app-facing API (`api.ts`, task 1.14)
 
 `@tiaforge-ui/sinter` under `backend: 'next'` (§1.7), main's exports with main's signatures (types app code names are
-main's own, imported type-only). No top-level side effect but one: `onFail.f` is set when api.ts is in the bundle, so
-the `sn-error` event needs api.ts there; an app's config module imports it, and the generator imports it on every page with
-resources (below). `cfg` holds `configure()`'s options for the modules that read them (act.ts: `confirm`, `fieldErrors`;
-sse.ts: `transport`; retry: `retry`); `unhandled(e, target, name?)` is the error path for act.ts; `signIn(url)` /
+main's own, imported type-only). No top-level side effect (task 1.12: the `sn-error` report, `onFail.f`, and
+`unhandled` moved to **fail.ts**, whose one top-level statement sets it; the generator imports fail.ts on every page
+with resources, in the rest module of a split page). `cfg` holds `configure()`'s options for the modules that read them (act.ts: `confirm`, `fieldErrors`;
+sse.ts: `transport`; retry: `retry`); fail.ts's `unhandled(e, target, name?)` is the error path for act.ts and lazy.ts; `signIn(url)` /
 `signedIn(url)` are main's token hooks for act.ts and url-signed-in.ts. The formatters (`date`, `relative`, `number`,
 `bytes`) are helpers.ts's (task 1.8); `configure({ locale })` sets their locale (`L.get`). `$apis(table, origins?)` is
 for generated code (task 1.8: main's `$apis` / `$origins`). A resource's writes (`upsert`, `merge`, `remove`),
@@ -157,8 +160,8 @@ only reads keeps them out of its first render. `subscribe` throws a clear error 
 defaults and the configured ones), which `attr` and `attrAllowed` both read. Phase 1 limits (coordinator, accepted):
 `instance(root)` finds only pages with a resource (the registry is res.ts's, not core's); `resource(name)` returns a
 new view object on each call (not identity-stable; the data and meta it reads are the resource's own). The generator
-imports `@tiaforge-ui/sinter/next/api` on pages with resources (done in 1.8), and package.json `sideEffects` lists
-api.ts (1.13).
+imports `@tiaforge-ui/sinter/next/fail` on pages with resources (1.8, as api; 1.12: fail), and package.json
+`sideEffects` lists fail.ts (1.13: api.ts, until 1.12).
 
 ## Pagers (`res-pager.ts`, task 1.6)
 
@@ -172,8 +175,10 @@ api.ts (1.13).
   loaded, `first`). The inline script (1.15) computes an early page request the same way (main's `withParams`
   re-encoded the base query; this does not).
 - `page(name, target)` compiles to `r.p(target)` on `$.$r`'s resource (`pg.rs[name]`). A computed target that is not a
-  direction sets `$meta.<name>.error` (`page(name, "x"): not a direction`) and reports it through `onFail`; the
-  compiler refuses the rest (numbers and anything but `'next'` on append).
+  direction sets `$meta.<name>.error` (`page(name, "x"): not a direction`) and reports it through `fail`; the
+  compiler refuses the rest (numbers and anything but `'next'` on append). `r.p` is **res-page.ts**'s (task 1.12: the
+  rest module's): `pagers(pg)` sets it on each pager of the page from what the extension keeps on the resource
+  (`r.pm`); the generator calls it after the resources (in the rest module of a split page).
 - `model`: the generator includes the `$url.<model>` node (`ps.x['$url.<model>']`, a fixed path) in the resource's
   `d`, and the page calls `url()`; `page()` writes `$url.<model>` with `$.$u` (kind push) and marks it.
 
@@ -182,7 +187,10 @@ api.ts (1.13).
 - **`url(pg, patterns?, arrays?)`** is the mount's first call on a page that reads `$url` (the wire pass's call does
   nothing): `$.$url` is the query (the last of a repeated name, unsafe names dropped), `arrays` (`IR.urlArrays`) as
   lists, and the `:name` segments of the first pattern (`IR.path`) that matches; one object for the page's life.
-- **Writes**, as main's compiler writes them: `$.$u(name, $.$url.name = v, kind?)` (`$.$l` for an array parameter);
+- **Writes** are **url-write.ts**'s (task 1.12): `writes(pg)`, after `url(pg)`, sets `$.$u` / `$.$l`, the flush's
+  write and the popstate listener (and reads the URL again if it changed since `url()`); the generator calls it in the
+  rest module of a split page, unless a resource's `then` writes `$url` (then in the mount). As main's compiler writes
+  them: `$.$u(name, $.$url.name = v, kind?)` (`$.$l` for an array parameter);
   the handler's own `w` marks follow as for any write. The value is normalized as a reload reads it (none for `null`,
   `false`, `''`, an object; `true` is `'1'`; a list keeps its last item). After the flush the query is written once:
   `pushState` when the strongest write asked for a push (`kind` 4: a model / choice per the compiler, the pager; or no
@@ -204,6 +212,7 @@ api.ts (1.13).
 | `persist.ts`, `res-optimistic.ts`, `res-write.ts`, `api-writes.ts` | 1.11 | done (see Optimistic changes, write-through, persisted state) |
 | `res.ts` | 1.5 | done (see Resources); `res-cache.ts` done; `res-pager.ts` (1.6) done (see Pagers); `res-call.ts` (1.8) done |
 | `url.ts` | 1.6 | done (see `$url`) |
+| `split.ts`, `fail.ts`, `url-write.ts`, `res-page.ts`, `res-cache-write.ts` | 1.12 | done (see The split) |
 | `api.ts`, `stored.ts` | 1.14 | done (see The app-facing API) |
 | `helpers.ts` | 1.8 | done: what generated code calls besides rt functions (see Helpers) |
 | `events.ts`, `handlers.ts`, `act.ts`, `model.ts`, `form.ts`, `fields.ts`, `items.ts`, `typing.ts` | 1.10 | done (see Events and actions) |
@@ -339,8 +348,9 @@ never reads, and a const only where it saves a function per row (measurements: t
   same case runs every effect of the branch again (`again`): main skips it when each prop is the same value and no
   change reached inside one (`sameProps` / `inside`), which needs the mark's depth; not done here (a cost, not a
   difference in what is shown).
-- Not done in 1.2: a template whose make function is not registered yet (rest module, §2.1) renders its nodes
-  without bindings; rendering it when `tpl()` registers it is task 1.12's (it needs a hook in `tpl`). Focus moving
+- A branch whose template is the rest module's (task 1.12: not in `pg.T` yet) shows nothing new: the anchor keeps
+  what it shows, queues a waiter (`pg.wt`) and asks for the rest module (`pg.nd`); the waiter runs the anchor's effect
+  again in its own context once the rest module ran (if the page was not rewired meanwhile). Focus moving
   to an `id` twin when a branch is replaced (main's `TWIN`) is phase 2.
 
 ## list.ts (task 1.3)
@@ -425,8 +435,8 @@ api.ts's. `relative()` without its second argument reads env.ts's `now`. Nothing
   calls as that element and the state roots around it (outermost first; `state` makes the object once per element, so
   the element's own call later binds to the same one). A scope whose state inits read a resource another scope
   declares comes after that scope (page order otherwise, and for a cycle).
-- `import "@tiaforge-ui/sinter/next/api";` on every page with resources (its top-level `onFail.f`), a named import
-  when `$apis` is called.
+- `import "@tiaforge-ui/sinter/next/fail";` on every page with resources (its top-level `onFail.f`; in the rest module
+  of a split page), and `$apis` from api.
 - `resource(pg, name, url, { d, w, k, s, t, o, ls, lo, x })`: `url` the compiled URL (main's `u`; for `call`, the
   arguments' function), `d` the dependency node ids, `w` `when`, the rest as `ResOpts` (each written only when set),
   `x` the extensions as calls, in this order: `call(run)` (res-call), `pager({ z, l, p, o?, m?, y? })` or
@@ -449,18 +459,50 @@ api.ts's. `relative()` without its second argument reads env.ts's `now`. Nothing
 generated module with the app's config module imported first (`import "/src/sinter.config.js"`): its `configure()`
 runs before the mount. Specifiers: `@tiaforge-ui/sinter/next/<m>` resolve to `src/next/rt/<m>.ts` (`dist/next/rt/<m>.js`
 in the package, export `./next/*`), and `@tiaforge-ui/sinter` to `api.ts`, in the app's modules too. Package.json
-`sideEffects` lists the rt modules with top-level hooks (handover, req-token, req-token-issue, res-cache, api, api-writes): every
+`sideEffects` lists the rt modules with top-level hooks (handover, req-token, req-token-issue, res-cache, fail, api-writes): every
 other rt module must stay free of top-level effects, or a page that imports it only for them loses it.
 
 - **Builds**: Vite's page entry imports only the page's stylesheets (no module script is left for it). The
   first-render module is bundled apart, one classic script (IIFE) per page, runtime included and tree-shaken, and runs
   synchronously at the end of `<body>` (§2.2 as amended after S7): `next: { render: 'inline' }` (default) an inline
   `<script>`; `'file'` one `<script src>` there and `<link rel="preload" as="script">` in `<head>`
-  (`SINTER_NEXT_RENDER` overrides). Everything is in it until the split (1.12): the rest module is a later script.
+  (`SINTER_NEXT_RENDER` overrides). The split (1.12, below): the rest module is a later script.
   So the mount runs while `document.readyState` is `loading`, with the body parsed: `page()`'s roots are all there.
 - **Dev**: the page's entry is the first-render module itself (a module script in `<head>`, deferred: it runs after
   the parse, before `DOMContentLoaded`); a change reloads the page.
 - What the generator leaves for a later task is a warning per page (`todo: 'skip'`), not an error, in phase 1.
+
+## The split (task 1.12: gen/plan.ts, split.ts, the build's rest file)
+
+- **What goes where** (gen/plan.ts, gen/index.ts with `GenOpts.split`): the rest module holds the handler table and
+  `handlers()` / `typing()`, actions, models' readers, forms, field errors, `signOut`, the action tokens (emit-act.ts,
+  emit-res.ts write their imports to `Cx.ri`); the templates of `if` branches the first render cannot open and what
+  only they render (an **error branch**, false while each `$meta.<r>.error` is null over sampled `$meta` / `$r` /
+  `$url` values; a branch on **state only handlers write**, false with the states' initial values, an outer state's
+  read as an initializer reads it, a persisted state's fields unknown, and each literal a resource's `then` sets);
+  and the runtime first paint does not run: fail.ts (the `sn-error` report), url-write.ts (`$url` writes, popstate),
+  res-page.ts (`page()`), res-cache-write.ts (the cache's writes). The first module's `T` has holes for the rest's
+  templates; the rest module puts them in (`Object.assign(pg.T, …)`) and registers their make functions.
+- **Module shape**: `module` form, `export default (pg) => { … }` (`Rest`); the first module calls
+  `split(page(…), "<url>")`. `function` form (render()): a body returning the function; `split: true` (no URL).
+- **split.ts** (first side): `split(pg, src?)` sets `pg.eq` (events.ts calls it while `pg.h` is unset), `pg.nd`
+  (needed now) and the settle check (each frame: no resource loading, then a task); with `src`, `sn$.r = (f) =>
+  arrive(pg, f)` and a `<script src fetchpriority=low>` appended to `<head>`. `arrive(pg, f, now?)`: the rest module
+  runs once, when it is there and settled or needed: `under(pg, pg.$, pg.o, f)`, then the waiters (`pg.wt`), then the
+  queued events through `pg.h`. Queued: an event whose target or an ancestor has handlers (`snh`); a `submit`, and a
+  plain click (no modifier, button 0, no `target`) on a link with handlers, are held (`preventDefault`) and done after
+  the replay (`form.submit()`, `navigate(href)`) unless a handler prevents them. Anything else is left alone. Who asks
+  for it early: if.ts (a branch whose template is the rest's), res.ts (`fail` before fail.ts ran), handlers.ts (`$f.run`
+  before the table is there: a waiter).
+- **The build** (plugin.ts): three nested builds per split page: the first script as generated (a probe: which
+  modules it holds, their exports), the rest module against it (each module the first script holds is a virtual
+  `\0sn-bridge:<id>` whose exports are pure reads of `sn$["skN_"]`: one runtime, one page context), then the first
+  script again with the rest file's URL and, appended, `Object.assign(globalThis.sn$ ??= {}, { skN_: … })` for the
+  keys the rest file kept. The rest file is `assets/<page>-rest-<hash>.js` (its map as the first script's), an IIFE
+  calling `sn$.r(f)`. A rest file under `SPLIT_MIN` (1024 B gzip -9) is not split: the page is built whole. Dev
+  serves pages whole.
+- **render()**: `split: 'eager'` (default: the rest module runs as the page mounts) or `'late'` (held until the test
+  calls `app.rest()`); `SINTER_NEXT_SPLIT=demand` (internal): it arrives when first needed (cache writes never ask).
 
 ## Component scripts, lazy loads, server results (task 1.18: components.ts, lazy.ts, computed.ts, gen/emit-lazy.ts)
 

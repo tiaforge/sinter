@@ -111,7 +111,8 @@ describe('runtime byte budgets', () => {
   // task 1.6: what a page adds for `$url` (url.ts) over the core and env, and for a pager (res-pager.ts: `pager` or
   // `append`, a page imports the one its list uses) over res.ts and what it has anyway. The budgets were 0.6 / 0.5 KB;
   // with main's behaviour kept (patterns, array parameters, order kept, push / replace, Back; `model`, failures,
-  // clamping, refused targets) url.ts is ~695 B and `pager` ~608 B: the coordinator accepted 0.7 / 0.62 KB.
+  // clamping, refused targets) url.ts is ~695 B and `pager` ~608 B: the coordinator accepted 0.7 / 0.62 KB. Task 1.12
+  // moved `$url`'s writes (url-write.ts) and `page()` (res-page.ts) to the rest module: these are the first render's parts
   test('url.ts ≤ 0.7 KB; res-pager.ts ≤ 0.62 KB over res.ts', async () => {
     const shared = [`${rt}/core.ts`, `${rt}/env.ts`, `${rt}/req.ts`];
     const core = await gz(`${rt}/core.ts`, [`${rt}/env.ts`]);
@@ -167,7 +168,7 @@ describe('runtime byte budgets', () => {
     const shared = [`${rt}/core.ts`, `${rt}/env.ts`, `${rt}/scope.ts`];
     const base = await gz(shared[0]!, shared.slice(1));
     const comp = await gz(`${rt}/components.ts`, shared) - base;
-    const withApi = [...shared, `${rt}/dom.ts`, `${rt}/req.ts`, `${rt}/res.ts`, `${rt}/stored.ts`, `${rt}/api.ts`];
+    const withApi = [...shared, `${rt}/dom.ts`, `${rt}/req.ts`, `${rt}/res.ts`, `${rt}/stored.ts`, `${rt}/api.ts`, `${rt}/fail.ts`];
     const apiBase = await gz(withApi[0]!, withApi.slice(1));
     const lz = await gz(`${rt}/lazy.ts`, withApi) - apiBase;
     const cmpd = await gz(`${rt}/computed.ts`, [`${rt}/lazy.ts`, ...withApi]) - (apiBase + lz);
@@ -200,4 +201,23 @@ describe('runtime byte budgets', () => {
     console.log(`task 1.11: ${Object.entries(n).map(([k, v]) => `${k} +${v} B`).join(', ')} gzip -9`);
     for (const v of Object.values(n)) expect(v).toBeLessThanOrEqual(1200);
   }, 120_000);
+
+  // task 1.12: the split. split.ts is what a split page's first render adds (the queue, the settle check, the rest
+  // script); fail.ts, url-write.ts, res-page.ts and res-cache-write.ts are what moved to the rest module (over what
+  // the first render has). Recorded; the ceilings catch a runaway.
+  test('split.ts; fail.ts, url-write.ts, res-page.ts, res-cache-write.ts: recorded', async () => {
+    const shared = [`${rt}/core.ts`, `${rt}/env.ts`, `${rt}/req.ts`, `${rt}/res.ts`];
+    const base = await gz(shared[0]!, shared.slice(1));
+    const over = async (f: string, also: string[] = []) => await gz(`${rt}/${f}`, [...also.map((x) => `${rt}/${x}`), ...shared]) - (also.length ? await gz(`${rt}/${also[0]}`, [...also.slice(1).map((x) => `${rt}/${x}`), ...shared]) : base);
+    const n = {
+      split: await over('split.ts'),
+      fail: await over('fail.ts', ['api.ts', 'stored.ts']),
+      'url-write': await over('url-write.ts', ['url.ts']),
+      'res-page': await over('res-page.ts', ['res-pager.ts']),
+      'res-cache-write': await over('res-cache-write.ts', ['res-cache.ts']),
+    };
+    console.log(`task 1.12: ${Object.entries(n).map(([k, v]) => `${k} +${v} B`).join(', ')} gzip -9`);
+    expect(n.split).toBeLessThanOrEqual(500);
+    for (const v of Object.values(n)) expect(v).toBeLessThanOrEqual(800);
+  }, 60_000);
 });
