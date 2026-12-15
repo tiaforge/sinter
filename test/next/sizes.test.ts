@@ -147,7 +147,8 @@ describe('runtime byte budgets', () => {
       handlers: await over('handlers.ts', [], ['handlers', 'exec', 'as', 'debounce', 'B']),
       keys: await over('handlers.ts') - await over('handlers.ts', [], ['handlers', 'exec', 'as', 'debounce', 'B']),
       model: await over('model.ts'),
-      act: await over('act.ts', ['handlers.ts', ...api]),
+      // (`act` and `after`: an action page's; `opt` and what it pulls in, an optimistic page's, are task 1.11's below)
+      act: await over('act.ts', ['handlers.ts', ...api], ['act', 'after']),
       form: await over('form.ts'),
       fields: await over('fields.ts', ['scope.ts', ...api]),
       items: await over('items.ts'),
@@ -174,4 +175,28 @@ describe('runtime byte budgets', () => {
     expect(lz).toBeLessThanOrEqual(900);
     expect(cmpd).toBeLessThanOrEqual(1200);
   }, 60_000);
+
+  // task 1.11: what a page adds for optimistic changes (res-optimistic.ts, with act.ts's `opt`), write-through
+  // (res-write.ts) and persisted state (persist.ts), each over what it imports (items.ts, res.ts: a page with actions
+  // and resources has them); items.ts over res.ts (its ops, `order` kept); api-writes.ts over api.ts and the modules a
+  // page has (what an app whose code writes, `request()`s or `optimistic()`s adds). No budgets in §6: recorded, the
+  // ceilings only catch a runaway. All of it is interaction code: task 1.12's rest module. At task 1.11: items +560,
+  // res-optimistic + opt +424, res-write +629, persist +309, api-writes +483 B; items.ts over the 1.10 line grew 455 →
+  // 707 B (ops, `order` kept, the hook), act.ts 781 → 831 B (`o`, `ap`, `latest` rolls back), res.ts +15 B (`sort` shared, `$meta` marked when a write changes the total),
+  // api.ts +140 B every export (RealWorld's config + islands 1529 → 1664 B: the writes' dispatch through `W`).
+  test('res-optimistic.ts, res-write.ts, persist.ts, items.ts, api-writes.ts: recorded', async () => {
+    const shared = [`${rt}/core.ts`, `${rt}/env.ts`, `${rt}/req.ts`, `${rt}/res.ts`];
+    const base = await gz(shared[0]!, shared.slice(1));
+    const items = await gz(`${rt}/items.ts`, shared) - base;
+    const withItems = [`${rt}/items.ts`, ...shared], over = async (f: string) => await gz(`${rt}/${f}`, withItems) - base - items;
+    const act = [`${rt}/act.ts`, `${rt}/handlers.ts`, `${rt}/api.ts`, `${rt}/stored.ts`, `${rt}/dom.ts`, `${rt}/list.ts`, `${rt}/url.ts`, ...withItems];
+    const opt = await gz(`${rt}/act.ts`, act.slice(1)) - await gz(`${rt}/act.ts`, act.slice(1), ['act', 'after']);
+    const apiBase = [`${rt}/api.ts`, `${rt}/stored.ts`, `${rt}/dom.ts`, `${rt}/helpers.ts`, ...shared];
+    const n = {
+      items, 'res-optimistic + opt': opt, 'res-write': await over('res-write.ts'), persist: await gz(`${rt}/persist.ts`, [`${rt}/core.ts`, `${rt}/env.ts`]) - await gz(`${rt}/core.ts`, [`${rt}/env.ts`]),
+      'api-writes': await gz(`${rt}/api-writes.ts`, [...withItems, ...apiBase.slice(0, 4)]) - await gz(`${rt}/items.ts`, [...apiBase.slice(0, 4), ...shared]),
+    };
+    console.log(`task 1.11: ${Object.entries(n).map(([k, v]) => `${k} +${v} B`).join(', ')} gzip -9`);
+    for (const v of Object.values(n)) expect(v).toBeLessThanOrEqual(1200);
+  }, 120_000);
 });

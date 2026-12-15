@@ -200,7 +200,8 @@ export function resource(pg: Page, name: string, url: Fn, o: ResOpts): Res {
       },
       set(d, v) {
         r!.data = d;
-        if (o.t) meta.total = v;
+        // (a write that removes an item changes the total: `$meta.<name>` too)
+        if (o.t && meta.total !== v) { meta.total = v; m(); }
         mk('$r.');
       },
     };

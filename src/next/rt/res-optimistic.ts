@@ -30,8 +30,9 @@ function show(r: LRes): void {
   let d = L.b, t = L.t;
   for (const l of L.l) for (const op of l.o) [d, t] = run(d, t, op);
   r.data = d;
-  if (r.o.t) r.meta.total = t;
   mark(L.p, L.p.ps.x['$r.' + r.name] ?? -1);
+  // (a removal in a layer counts: `$meta.<name>.total` one less while it waits)
+  if (r.o.t && r.meta.total !== t) { r.meta.total = t; mark(L.p, L.p.ps.x['$meta.' + r.name] ?? -1); }
 }
 
 /** Moves the succeeded layers at the bottom into the base, then shows the rest over it. */
