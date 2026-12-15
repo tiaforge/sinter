@@ -83,7 +83,7 @@ export async function measureLoad(browser, { base, path, shown, profile, repeat 
     const errors = [], api = {};
     page.on('pageerror', (e) => errors.push(e.message.split('\n')[0].slice(0, 160)));
     page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text().slice(0, 160)); });
-    page.on('request', (r) => { const u = r.url(); if (apiRe.test(u) && r.method() !== 'OPTIONS') { const k = r.method() + ' ' + u.replace(apiRe, '/'); api[k] = (api[k] ?? 0) + 1; } });
+    page.on('request', (r) => { const u = r.url(); if (apiRe.test(u) && r.method() !== 'OPTIONS') { const k = r.method() + ' ' + u.replace(/^https?:\/\/[^/]+/, ''); api[k] = (api[k] ?? 0) + 1; } });
     await page.goto(base + path, { waitUntil: 'load', timeout: 60_000 });
     if (shown) for (let t = Date.now(); Date.now() - t < 15_000 && !(await page.evaluate(() => window.__gate.shown != null)); ) await sleep(50);
     await sleep(settle);

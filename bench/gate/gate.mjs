@@ -33,7 +33,7 @@ function parse(argv) {
   return o;
 }
 const o = parse(process.argv.slice(2));
-if (o.help || (!o.builds.length && !o.mode && !o.report)) {
+if (o.help || (!o.builds.length && !o.mode && !o.report && !o['build-only'])) {
   console.error(fs.readFileSync(new URL('./README.md', import.meta.url), 'utf8').split('\n## ')[1].replace(/^/, '## '));
   process.exit(o.help ? 0 : 2);
 }

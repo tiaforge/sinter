@@ -40,8 +40,8 @@ Modes:
 
 Options:
 
-- `--runs N`, `--pages a,b` (RealWorld: home, article, login, profile, tag), `--transitions a,b` (home>article,
-  article>profile, home>login)
+- `--runs N`, `--pages a,b` (RealWorld: home, article, login, profile, tag), `--transitions a,b` (home-article,
+  article-profile, home-login)
 - `--cells c1,c2`: a cell is `<profile>.<visit>.<protocol>[.<api>]`
   - profile `thr`: 4x CPU slowdown, 150 ms latency, 1.6 Mbps down / 750 kbps up (Lighthouse's mobile profile, applied
     over CDP, not simulated), 412x823; `fast`: unthrottled
@@ -156,3 +156,24 @@ CALEY_DIR=/path/to/caley node bench/gate/gate.mjs quick --app caley --cells thr.
 `gate.mjs` (CLI, cells, interleaving), `build.mjs` (build specs, cache), `apps.mjs` (pages, transitions, app builds
 and serving), `serve.mjs` (static server, HTTP/2 proxy, mock API), `measure.mjs` (one load, one navigation),
 `report.mjs` (medians, tables, verdict), `util.mjs` (paths, lock), `mock/` (recorded API responses).
+
+## Verification (2026-12-15, 4-CPU container, quick mode, `thr.cold.h1.mock`, 5 runs)
+
+main vs main (`main2=git:f4832e5`), 26% CPU busy (median) from other processes: PASS in 1.5 min.
+
+| page | FCP | LCP | shown |
+|---|---:|---:|---:|
+| home | 736 / 748 (+12) | 992 / 1008 (+16) | 995 / 1006 (+11) |
+| article | 684 / 668 (−16) | 1160 / 1172 (+12) | 1164 / 1168 (+4) |
+| login | 696 / 692 (−4) | 696 / 692 (−4) | 695 / 694 (−1) |
+
+main vs the S1-A spike build (no external script before first paint, inline early requests): PASS in 3.5 min.
+
+| page | FCP | LCP | shown | JS before FCP, KB |
+|---|---:|---:|---:|---:|
+| home | 736 / 488 (−248) | 1052 / 616 (−436) | 1055 / 608 (−447) | 7.9 / 3.4 |
+| article | 672 / 488 (−184) | 1180 / 732 (−448) | 1175 / 724 (−451) | 4.0 / 0.0 |
+| login | 688 / 508 (−180) | 688 / 508 (−180) | 687 / 492 (−195) | 5.1 / 18.9 |
+
+On a machine loaded by another agent's test suite (load average 10-15) main vs main differed by up to 250 ms before
+the CPU wait existed, and by +48 ms (home LCP, 3 of 5 pairs) with it: that run's verdict is UNSURE and NOISY, not FAIL.

@@ -25,9 +25,9 @@ export const realworld = {
   full: ['home', 'article', 'login', 'profile'],
   // navigation: from a page, hover the link 200 ms, click; the next page's content shown
   transitions: {
-    'home>article': { from: 'home', link: '.article-preview a.preview-link', shown: '.article-page .article-content p' },
-    'article>profile': { from: 'article', link: '.article-page .banner a.author', shown: '.profile-page .article-preview .preview-link h1' },
-    'home>login': { from: 'home', link: 'nav a[href="/login"]', shown: '.auth-page h1' },
+    'home-article': { from: 'home', link: '.article-preview a.preview-link', shown: '.article-page .article-content p' },
+    'article-profile': { from: 'article', link: '.article-page .banner a.author', shown: '.profile-page .article-preview .preview-link h1' },
+    'home-login': { from: 'home', link: 'nav a[href="/login"]', shown: '.auth-page h1' },
   },
   api: /^https:\/\/api\.realworld\.show\/api\//,
   async build({ sinter, out, run, linkAppModules }) {
