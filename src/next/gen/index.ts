@@ -4,17 +4,18 @@
 // value writers, if / else, choices, lists, lets and state; resources, handlers, actions and the rest are later tasks
 // (`GenOpts.todo`).
 //
-// Node only. The imports rule keeps src/next free of main's interpreter, and the compiler's modules reach it
-// (prerender.ts imports src/runtime/*), so this file imports the compiler's types only: the caller compiles and
-// compacts (`{ ...parts, ir: compactIR(parts.ir) }`), as the page module carries the IR.
+// Node only: build-time code, which may import the compiler and src/ir.ts but nothing of main's interpreter directly
+// (§4.3). It takes the parts as `compileParts` returns them and compacts the IR itself (`compactIR`: the path table),
+// as main's page module carries it; an IR compacted already is taken as it is.
 import * as parse5 from 'parse5';
 import type { CompiledParts, HelperManifest } from '../../compiler/types.js';
+import { compactIR, type IR } from '../../ir.js';
 import { emitRoots, emitTemplate, reachable, type Cx } from './emit-dom.js';
 import { Imports, RT, type Format } from './imports.js';
 
 export type { Format } from './imports.js';
 
-/** What the generator reads of a compiled page; `ir` as the page module carries it (`compactIR`: with its path table). */
+/** What the generator reads of a compiled page; `ir` as the compiler gives it, or compacted already (`compactIR`, with its path table). */
 export type GenParts = Pick<CompiledParts, 'html' | 'ir' | 'fns' | 'helpers' | 'namespaces'> & Partial<Pick<CompiledParts, 'static' | 'scripts' | 'lazy' | 'lazyHelpers' | 'remote' | 'lang' | 'contentNs'>>;
 
 export interface GenOpts {
@@ -49,14 +50,13 @@ const NAME = /(?<![\w$.])[A-Za-z_$][\w$]*/g;
 const ANCHOR = '<!--sn--><!--/sn-->', RUN = '<!--sn--><!----><!--/sn-->';
 
 /**
- * The page module of `parts` (its IR compacted). Templates' HTML moves from the page's head templates into the module:
+ * The page module of `parts`. Templates' HTML moves from the page's head templates into the module:
  * `T[id]` is a template's content as written (main's `NodeDef.path` counts from its first node).
  */
 export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage {
   const { html, tpls } = headTemplates(parts.html);
-  const ir = parts.ir as Cx['ir'];
   if (parts.static) return { code: null, html, templates: [], imports: [], todo: [] };
-  if (!ir.ps) throw new Error('sinter: generatePage takes the IR as the page module carries it: { ...parts, ir: compactIR(parts.ir) }');
+  const ir = (parts.ir.ps ? parts.ir : compactIR(parts.ir as IR)) as Cx['ir'];
   const format = opts.format ?? 'module', todo: string[] = [];
   const later = (what: string, task: string) => {
     const m = `${what} (${/^\d/.test(task) ? `task ${task}` : task})`;

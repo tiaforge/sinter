@@ -1,9 +1,14 @@
 // @vitest-environment node
-// The imports rule of the next back end (docs/proposals/next-backend.md §4.3): nothing under src/next reaches main's
+// The imports rule of the next back end (docs/proposals/next-backend.md §4.3): main's runtime never ships in a next
+// page. What runs in the browser (src/next/rt/**, and the rest of src/next but gen/ and build/) reaches nothing of main's
 // interpreter, by any value import, re-export or `import()`, however indirectly. Main's interpreter is defined
 // mechanically: every file reachable from package.json's exports `.`, `./runtime` and `./runtime/*`, so a new main
 // feature is covered without editing this rule; and by name, src/early*.ts, src/runtime/** and src/lean/** (PR #185's
 // directory). Pure modules both back ends use live in src/shared/, which is allowed; type-only imports are too.
+// src/next/gen/** and src/next/build/** run at build time, in Node: they may import the compiler (src/compiler/**,
+// src/ir.ts, and whatever those reach), but import nothing of main's interpreter directly (the files forbidden by name,
+// the package's runtime specifiers, and a file main's entries reach that the compiler does not), and no src/next/rt
+// value (they emit its specifiers as strings).
 import * as acorn from 'acorn';
 import { tsPlugin } from '@sveltejs/acorn-typescript';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -54,6 +59,8 @@ function importsOf(file: string): Edge[] | { error: string } {
   return out;
 }
 
+const walkTs = (d: string): string[] => (existsSync(d) ? readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walkTs(join(d, e.name)) : /\.ts$/.test(e.name) ? [join(d, e.name)] : [])) : []);
+
 /** A relative or absolute specifier as a file: `./x.js` is `./x.ts`, a directory its `index.ts`; null for a package. */
 function resolveSpec(from: string, spec: string): string | null {
   if (!spec.startsWith('.') && !spec.startsWith('/')) return null;
@@ -91,6 +98,10 @@ const reachedByMain = new Set([...reachable(mainEntries)].filter((f) => !shared(
 const byName = (f: string) => { const r = rel(f); return /^src\/early[^/]*\.ts$/.test(r) || r.startsWith('src/runtime/') || r.startsWith('src/lean/'); };
 const forbiddenFile = (f: string) => !shared(f) && (reachedByMain.has(f) || byName(f));
 const forbiddenSpec = (spec: string) => spec === '@tiaforge-ui/sinter' || spec.startsWith('@tiaforge-ui/sinter/runtime');
+/** the compiler, as build-time code may import it: src/compiler/** and src/ir.ts, and everything they reach */
+const compilerReach = reachable([...walkTs(join(src, 'compiler')), join(src, 'ir.ts')]);
+/** what build-time code (src/next/gen, src/next/build) must not import directly */
+const forbiddenDirect = (f: string) => byName(f) || (reachedByMain.has(f) && !compilerReach.has(f));
 
 /**
  * What `files` reach that the rule forbids, as `chain -> offender` lines: each value import followed through any file
@@ -122,7 +133,26 @@ function violations(files: string[]): string[] {
   return out;
 }
 
-const walk = (d: string): string[] => (existsSync(d) ? readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : /\.ts$/.test(e.name) ? [join(d, e.name)] : [])) : []);
+/**
+ * What build-time `files` (src/next/gen, src/next/build) import directly that the rule forbids them, as `file -> offender`
+ * lines: a file forbidden by name, one of main's interpreter the compiler does not reach, a forbidden specifier.
+ */
+function directViolations(files: string[]): string[] {
+  return files.flatMap((f) => {
+    const edges = importsOf(f);
+    if ('error' in edges) return [`${rel(f)}: cannot parse (${edges.error})`];
+    return edges.flatMap((e) => {
+      if (!e.spec) return [];
+      if (forbiddenSpec(e.spec)) return [`${rel(f)} -> '${e.spec}'`];
+      const t = resolveSpec(f, e.spec);
+      return t && forbiddenDirect(t) ? [`${rel(f)} -> ${rel(t)}`] : [];
+    });
+  });
+}
+
+const walk = walkTs;
+/** build-time code: src/next/gen/** and src/next/build/** */
+const buildTime = (f: string) => /^src\/next\/(gen|build)\//.test(rel(f));
 
 describe('the imports rule (docs/proposals/next-backend.md §4.3)', () => {
   test('main\'s interpreter, as the rule computes it', () => {
@@ -138,10 +168,19 @@ describe('the imports rule (docs/proposals/next-backend.md §4.3)', () => {
     expect([...reachable(mainEntries)].filter((f) => 'error' in importsOf(f)).map(rel)).toEqual([]);
   });
 
-  test('src/next reaches nothing of main\'s interpreter', () => {
-    const files = walk(join(src, 'next'));
+  test('src/next, but its build-time code, reaches nothing of main\'s interpreter', () => {
+    const files = walk(join(src, 'next')).filter((f) => !buildTime(f));
     expect(files.map(rel)).toContain('src/next/rt/index.ts');
+    expect(files.map(rel)).not.toContain('src/next/gen/index.ts');
     expect(violations(files)).toEqual([]);
+  });
+
+  test('src/next/gen and src/next/build import nothing of main\'s interpreter directly', () => {
+    const files = walk(join(src, 'next')).filter(buildTime);
+    expect(files.map(rel)).toContain('src/next/gen/index.ts');
+    expect(directViolations(files)).toEqual([]);
+    // the compiler is allowed, though it reaches main's runtime (prerender.ts imports src/runtime/*)
+    expect(compilerReach.has(join(src, 'runtime/helpers.ts'))).toBe(true);
   });
 
   test('src/next/gen and src/next/build import no src/next/rt values (they emit its specifiers as strings)', () => {
@@ -190,6 +229,33 @@ describe('the imports rule (docs/proposals/next-backend.md §4.3)', () => {
     test('the package\'s own specifiers fail', () => {
       const [f] = plant({ 'pkg.ts': `import { mount } from '@tiaforge-ui/sinter/runtime';\nimport x from '@tiaforge-ui/sinter';\nexport const m = [mount, x];\n` });
       expect(violations([f!])).toHaveLength(2);
+    });
+
+    test('build-time code: the compiler and src/ir.ts are allowed, what reaches main\'s interpreter otherwise fails', () => {
+      const [ok] = plant({ 'gen-ok.ts': [
+        `import { compileParts } from '@src/compiler/index.js';`,
+        `import { compactIR } from '@src/ir.js';`,
+        `import { $k } from '@src/shared/keys.js';`,
+        `import type { Env } from '@src/runtime/env.js';`,
+        `import * as parse5 from 'parse5';`,
+        `export const ok = [compileParts, compactIR, $k, parse5];`,
+        `export type E = Env;`,
+      ].join('\n') });
+      expect(directViolations([ok!])).toEqual([]);
+      // (the strict rule would refuse it: the compiler reaches main's runtime)
+      expect(violations([ok!]).length).toBeGreaterThan(0);
+      const [bad] = plant({ 'gen-bad.ts': [
+        `import { date } from '@src/runtime/helpers.js';`,
+        `import { early } from '@src/early.js';`,
+        `import { rows } from '@src/lean/rows.js';`,
+        `import feature from '@src/sse.js';`,
+        `import { mount } from '@tiaforge-ui/sinter/runtime';`,
+        `export const lazy = () => import('@src/runtime/store.js');`,
+        `export const bad = [date, early, rows, feature, mount];`,
+      ].join('\n') });
+      const v = directViolations([bad!]);
+      expect(v).toHaveLength(6);
+      for (const x of ['src/runtime/helpers.ts', 'src/early.ts', 'src/lean/rows.ts', 'src/sse.ts', "'@tiaforge-ui/sinter/runtime'", 'src/runtime/store.ts']) expect(v.join('\n')).toContain(x);
     });
 
     test('src/shared, type-only imports and packages are allowed', () => {

@@ -473,8 +473,13 @@ check). It follows every value import, re-export and dynamic `import()` from `sr
 - `src/early*.ts`, `src/runtime/**`, `src/lean/**` (the branch's directory, by name);
 - the specifiers `@tiaforge-ui/sinter` and `@tiaforge-ui/sinter/runtime*`.
 Allowed: `src/next/rt/**`, `src/shared/**`, and type-only imports (`import type` from `src/ir.ts`,
-`src/runtime/env.ts`'s `Env`). `src/next/gen/**` and `src/next/build/**` may import the compiler and Node modules but
-not `src/next/rt/**` values (they emit its specifiers as strings). A second test builds the dashboard example with
+`src/runtime/env.ts`'s `Env`). The same strict rule holds for the rest of `src/next` but its build-time code.
+`src/next/gen/**` and `src/next/build/**` run at build time in Node (coordinator, task 1.8): they may import the
+compiler (`src/compiler/**`, `src/ir.ts`, and whatever those reach transitively, main's runtime included: the rule
+exists so main's runtime never ships in a next page, and these never ship) and Node modules, but must not import
+*directly* `src/runtime/**`, `src/early*.ts`, `src/lean/**`, a file of main's interpreter the compiler does not reach
+(`src/sse.ts`), or the package's runtime specifiers; and no `src/next/rt/**` values (they emit its specifiers as
+strings). A second test builds the dashboard example with
 `SINTER_BACKEND=next` and fails if any output chunk holds a module from the forbidden set (the bundle-level check D9
 asks for).
 

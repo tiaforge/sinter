@@ -124,9 +124,10 @@ describe('what the generator decides', () => {
     expect(gen('contacts').out.todo).toEqual(expect.arrayContaining([expect.stringMatching(/task 1\.8/), expect.stringMatching(/models/)]));
   });
 
-  test('the IR must be the page module\'s (compacted, with its path table)', async () => {
+  test('the IR as the compiler gives it is compacted here: the same module as from a compacted one', async () => {
     const { compileParts } = await import('../../../src/compiler/index.js');
-    const raw = compileParts(FIXTURES.text!.html, { file: '/t/p.html', root: '/t', dev: false, prerender: true, helpers: { module: null, names: [], namespaces: {} }, readFile: () => { throw new Error('x'); } });
-    expect(() => generatePage(raw, { todo: 'skip' })).toThrow(/compactIR/);
+    const raw = compileParts(FIXTURES.text!.html, { file: `${__dirname}/../../compiler/golden/text.html`, root: `${__dirname}/../../compiler/golden`, dev: false, prerender: true, moduleSrc: '/@sinter/text.html.js', helpers: { module: null, names: [], namespaces: {} }, componentNames: [], readFile: () => { throw new Error('x'); } });
+    expect(raw.ir.ps).toBeUndefined();
+    expect(generatePage(raw, { todo: 'skip' }).code).toBe(gen('text').out.code);
   });
 });
