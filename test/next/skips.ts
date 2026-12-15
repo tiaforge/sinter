@@ -81,6 +81,9 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   'test/behaviour/alias-resource.test.ts': {
     'a write through state that holds a resource\'s item, or a value made from one > a write into the item through a value the build cannot follow throws in a dev build (what is left to the freeze)': DEV,
   },
+  'test/behaviour/alias-script-state.test.ts': {
+    'a component script\'s state > forced traced (a stand-in that is not the script): the dev module\'s check fires': DEV,
+  },
   'test/behaviour/anchors.test.ts': {
     'reserved comments: only the exact anchor forms > the page: author comments beside and in a list are left alone, by the runtime and the early script': FIRST_PAINT,
     'the runtime > a branch and its else, rows whose content renders nothing': ANCHORS,
@@ -121,6 +124,9 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'data-sn-call: actions that call a function > optimistic layers: shown at once, rolled back when the call throws, kept when then writes': OPTIMISTIC,
   },
   'test/behaviour/component-fuzz.test.ts': { '*': FIRST_PAINT },
+  'test/behaviour/component-scripts.test.ts': {
+    'refs inside a closed dialog, the dialog itself included, are set at mount; its other bindings and components wait': DIALOGS,
+  },
   'test/behaviour/components.test.ts': {
     'an action on a component\'s tag, triggered by its event > the change shows before the answer, and is kept on success': OPTIMISTIC,
     'an action on a component\'s tag, triggered by its event > a failure rolls the change back': OPTIMISTIC,
