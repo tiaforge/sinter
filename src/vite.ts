@@ -57,7 +57,6 @@ import { FoldCache, foldReason, foldVerdicts, resolveImport, setAppAliases } fro
 import { COMPUTE_WORKER } from './compute-worker.js';
 import { pluginBackend, type Backend } from './next/backend.js';
 import { nextBackend, type NextOptions } from './next/build/plugin.js';
-import { compactIR } from './ir.js';
 
 export interface SinterOptions extends ProjectOptions {
   /** run `sinter check` at the end of `vite build` and fail it on type errors: on when the project has TypeScript; `false` turns it off */
@@ -406,7 +405,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   const unknown = Object.keys(options).find((k) => !OPTIONS.includes(k));
   if (unknown) throw new Error(`sinter({ ${unknown} }) is not an option.${didYouMean(unknown, OPTIONS)}`);
   // the next back end (docs/proposals/next-backend.md §5): its compile, its runtime and its scripts (next/build/plugin.ts)
-  const next = pluginBackend(options.backend) === 'next' ? nextBackend(options.next, { compileParts, compactIR, vite: () => appVite() }) : null;
+  const next = pluginBackend(options.backend) === 'next' ? nextBackend(options.next, { compileParts, vite: () => appVite() }) : null;
   if (options.fonts !== undefined && options.fonts !== false && (typeof options.fonts !== 'object' || options.fonts === null)) {
     throw new Error(`sinter({ fonts }): takes \`false\` or \`{ bundle, preload }\`, not ${JSON.stringify(options.fonts)}`);
   }

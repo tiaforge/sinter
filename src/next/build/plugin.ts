@@ -18,7 +18,6 @@ import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import type { InlineConfig, Plugin, ResolvedConfig } from 'vite';
 import type { CompileOptions, CompileResult, CompiledParts } from '../../compiler/types.js';
-import type { IR } from '../../ir.js';
 import type { Switches } from '../../compiler/proc.js';
 import { generatePage } from '../gen/index.js';
 import { RT } from '../gen/imports.js';
@@ -39,7 +38,6 @@ export interface NextOptions {
 /** What vite.ts hands over: the compiler's functions (src/next imports none of them) and the app's own Vite. */
 export interface NextDeps {
   compileParts(html: string, options: CompileOptions): CompiledParts;
-  compactIR(ir: IR): IR;
   vite(): Promise<typeof import('vite')>;
 }
 
@@ -106,11 +104,10 @@ function result(parts: CompiledParts, html: string, module: string): CompileResu
 
 /**
  * A page's first-render module: the app's config module first (it runs before the mount: `configure()`), then the
- * app-facing API on a page with resources (its top-level hook dispatches `sn-error`, CONTRACT.md), then the generated
- * module. Import declarations run in the order written.
+ * generated module (which imports the app-facing API on a page with resources). Imports run in the order written.
  */
-export function renderModule(code: string, o: { config?: string | null; resources?: boolean }): string {
-  return (o.config ? `import ${JSON.stringify(o.config)};\n` : '') + (o.resources ? `import ${JSON.stringify(`${RT}api`)};\n` : '') + code;
+export function renderModule(code: string, config: string | null): string {
+  return (config ? `import ${JSON.stringify(config)};\n` : '') + code;
 }
 
 /** `render` as the environment and the option set it. */
@@ -146,10 +143,13 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
     const parts = deps.compileParts(html, o);
     const css = cssImports(parts, o);
     if (parts.static) { pages.set(rel, null); return result(parts, parts.html, css); }
-    const g = generatePage({ ...parts, ir: deps.compactIR(parts.ir) }, { helpers: o.helpers, todo: 'skip' });
+    const g = generatePage(parts, {
+      helpers: o.helpers, todo: 'skip', ...(o.actions ? { actions: o.actions } : {}), ...(o.apis !== undefined ? { apis: o.apis } : {}),
+      ...(o.origins ? { origins: o.origins } : {}), ...(o.locale ? { locale: o.locale } : {}),
+    });
     const todo = g.todo.join('; ');
     if (todo && said.get(rel) !== todo) { said.set(rel, todo); r?.logger.warn(`sinter (backend next): ${rel}: not generated yet, left out: ${todo}`); }
-    const code = g.code === null ? null : renderModule(g.code, { config: o.config ?? null, resources: parts.ir.resources.length > 0 });
+    const code = g.code === null ? null : renderModule(g.code, o.config ?? null);
     pages.set(rel, code);
     // dev: the page's entry is its code; a build bundles the code apart (`generateBundle`), the entry keeps the stylesheets
     return result(parts, g.html, css + (o.dev && code ? code : ''));

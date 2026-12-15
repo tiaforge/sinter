@@ -11,9 +11,6 @@ import { build, createServer } from 'vite';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import sinter from '../../../src/vite.js';
 import { rtSideEffects } from '../../../src/next/build/plugin.js';
-import { generatePage } from '../../../src/next/gen/index.js';
-import { compileParts } from '../../../src/compiler/index.js';
-import { compactIR } from '../../../src/ir.js';
 import { chromium } from '../../browser.js';
 
 const repo = resolve(__dirname, '../../..');
@@ -27,17 +24,12 @@ const BODY = `<main data-sn-state="{ name: 'Ada', xs: [{ id: 1, t: 'a' }, { id: 
 <ul id="state"><template data-sn-for="x in xs" data-sn-key="x.id"><li data-sn-text="x.t"></li></template></ul></main>`;
 const RES = '<sn-resource name="items" src="/api/items" key="id"></sn-resource><ul id="res"><template data-sn-for="it in items"><li data-sn-text="it.name"></li></template></ul>';
 
-/** whether the generator emits resources yet (task 1.8): else the fixture has none */
-const resources = (() => {
-  const parts = compileParts(page('', RES), { file: '/x/index.html', root: '/x', dev: false, helpers: { module: null, names: [], namespaces: {} }, prerender: true } as never);
-  return !generatePage({ ...parts, ir: compactIR(parts.ir) }, { todo: 'skip' }).todo.some((t) => /resources/.test(t));
-})();
 
 /** A fixture app: the page, its stylesheet, its config module (which imports the app-facing API and records the state of the document as it runs). */
 function app(name: string, config = "import { configure } from '@tiaforge-ui/sinter';\nconfigure({ origins: [] });\nwindow.__ran = document.readyState;\n"): string {
   const root = join(dir, name);
   const put = (f: string, s: string) => { mkdirSync(join(root, f, '..'), { recursive: true }); writeFileSync(join(root, f), s); };
-  put('index.html', page('<link rel="stylesheet" href="/src/app.css">', BODY + (resources ? RES : '')));
+  put('index.html', page('<link rel="stylesheet" href="/src/app.css">', BODY + RES));
   put('src/app.css', 'p { color: rgb(1, 2, 3) }');
   put('src/sinter.config.js', config);
   return root;
@@ -68,7 +60,7 @@ async function open(url: string) {
     // the rows the first render painted, as the parser finished (a first render that runs before the first paint has them)
     await p.addInitScript(() => document.addEventListener('DOMContentLoaded', () => { (window as any).__dcl = document.querySelectorAll('#state li').length; }));
     await p.goto(url);
-    await p.waitForFunction((n) => document.querySelectorAll('#res li').length === n, resources ? ITEMS.length : 0, { timeout: 10_000 });
+    await p.waitForFunction((n) => document.querySelectorAll('#res li').length === n, ITEMS.length, { timeout: 10_000 });
     return {
       hello: await p.textContent('#hello'),
       state: await p.$$eval('#state li', (l) => l.map((x) => x.textContent)),
@@ -83,7 +75,7 @@ async function open(url: string) {
   }
 }
 
-const shown = { hello: 'Hello, Ada', state: ['a', 'b'], res: resources ? ITEMS.map((x) => x.name) : [], color: 'rgb(1, 2, 3)', errors: [] };
+const shown = { hello: 'Hello, Ada', state: ['a', 'b'], res: ITEMS.map((x) => x.name), color: 'rgb(1, 2, 3)', errors: [] };
 
 describe.skipIf(!chromium)('a fixture app on the next back end', () => {
   const built: Record<string, { out: string; html: string; files: string[] }> = {};
@@ -139,9 +131,11 @@ describe.skipIf(!chromium)('a fixture app on the next back end', () => {
 
   test('dev: the page, its runtime from src/next/rt, its config through the app-facing API', async () => {
     const root = app('dev');
-    const server = await createServer({ root, logLevel: 'silent', plugins: [sinter({ backend: 'next', typecheck: false })], server: { port: 0, hmr: false, ws: false } });
-    // the API, as the built app's server answers it
-    server.middlewares.use((req, res, next) => { if (req.url === '/api/items') { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(ITEMS)); } else next(); });
+    // the API, as the built app's server answers it (before Vite's own middlewares)
+    const api = { name: 'api', configureServer: (s: { middlewares: { use(f: (req: { url?: string }, res: { setHeader(k: string, v: string): void; end(b: string): void }, next: () => void) => void): void } }) => {
+      s.middlewares.use((req, res, next) => { if (req.url === '/api/items') { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(ITEMS)); } else next(); });
+    } };
+    const server = await createServer({ root, logLevel: 'silent', plugins: [api, sinter({ backend: 'next', typecheck: false })], server: { port: 0, hmr: false, ws: false } });
     await server.listen();
     try {
       const url = `http://localhost:${(server.httpServer!.address() as { port: number }).port}`;
