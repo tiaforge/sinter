@@ -117,6 +117,8 @@ Import the functions, never `globalThis` timers or `fetch` directly. req.ts's `R
   Order in `o.x`: `call` first (it changes what `r.w()` gives), then a pager, then `cache` (the cache reads `r.w()` at
   creation). An extension may also replace the load with `r.f(u, init)` (default req.ts's `send`; a replaced load is
   never skipped signed out): res-call.ts does.
+- **Order and total** (task 1.11): `sort(o, d)` is the load's sort, exported for items.ts (an upsert or merge keeps
+  `o.o`); `r.set` marks `$meta.<name>` when it changes `meta.total` (an optimistic remove counts down).
 - **Scope** (task 1.8): the URL and `o.w` are read in `C.s` as it is where the resource is made (the page scope in the
   mount; a state scope inside `state()`), so a resource declared in a `data-sn-state` element reads `$s<sid>`; `$r` and
   `$meta` are always the page scope's (`pg.$`).
@@ -145,8 +147,12 @@ resources (below). `cfg` holds `configure()`'s options for the modules that read
 sse.ts: `transport`; retry: `retry`); `unhandled(e, target, name?)` is the error path for act.ts; `signIn(url)` /
 `signedIn(url)` are main's token hooks for act.ts and url-signed-in.ts. The formatters (`date`, `relative`, `number`,
 `bytes`) are helpers.ts's (task 1.8); `configure({ locale })` sets their locale (`L.get`). `$apis(table, origins?)` is
-for generated code (task 1.8: main's `$apis` / `$origins`). Later phases: a resource's writes (`upsert`, `merge`,
-`remove`, `subscribe`) throw a clear error;
+for generated code (task 1.8: main's `$apis` / `$origins`). A resource's writes (`upsert`, `merge`, `remove`),
+`request(url, init?)` and `optimistic(change, run)` (task 1.11) go through `W.w`, which api-writes.ts sets as it loads:
+without it they throw an error naming it. The build imports it ahead of an app module (not in node_modules) that
+imports `@tiaforge-ui/sinter` and calls `.upsert(`, `.merge(`, `.remove(`, `.request(` or `.optimistic(` (plugin.ts
+`writesHook`, a `transform` in the first-render, lazy-chunk and dev builds); render() imports it always; package.json `sideEffects` lists it. So a page whose app code
+only reads keeps them out of its first render. `subscribe` throws a clear error (streams, phase 3);
 `navigate()` has no swap hook yet (swap.ts, phase 3). `configure({ urlSchemes })` refills dom.ts's `schemes` (main's
 defaults and the configured ones), which `attr` and `attrAllowed` both read. Phase 1 limits (coordinator, accepted):
 `instance(root)` finds only pages with a resource (the registry is res.ts's, not core's); `resource(name)` returns a
@@ -194,7 +200,8 @@ api.ts (1.13).
 | `dom.ts` | 1.2 | writers (`txt`, `attr`, `cls`, `sty`, `show`, `prop`: each one `bind`), `clone(t)` (parse `C.p.T[t]` once per page, kept in `pg.c`), `put(first, ref)` (insert a clone's nodes), `again(o)`, `endOf(start)`, `schemes` (the URL schemes `attr` allows; the app-facing API adds configured ones); `root`, `tpl`, `at` |
 | `if.ts` | 1.2 | `when`, `choice`: paint the branch; in the wire pass find it between the anchor's comments and run its make under a branch owner |
 | `list.ts` | 1.3, 1.21 | `list`: paint rows (row code, or make in the paint pass), then two watchers (`bind`: the list's, and its rows' gatherer) and row records; sets `pg.mk`, `$.$m`. 1.3 did the reconcile and the generic rows (painted, wired after the paint); row code and wiring by marks are 1.21's |
-| `scope.ts` | 1.7 (state), 1.11 (persist) | `state(el, sid, init, body)`: `data-sn-state`, the object made once per element (both passes bind to it), `body` run in the child scope with `$s<sid>`; `stateOf(el)` |
+| `scope.ts` | 1.7 (state) | `state(el, sid, init, body)`: `data-sn-state`, the object made once per element (both passes bind to it), `body` run in the child scope with `$s<sid>`; `stateOf(el)` |
+| `persist.ts`, `res-optimistic.ts`, `res-write.ts`, `api-writes.ts` | 1.11 | done (see Optimistic changes, write-through, persisted state) |
 | `res.ts` | 1.5 | done (see Resources); `res-cache.ts` done; `res-pager.ts` (1.6) done (see Pagers); `res-call.ts` (1.8) done |
 | `url.ts` | 1.6 | done (see `$url`) |
 | `api.ts`, `stored.ts` | 1.14 | done (see The app-facing API) |
@@ -234,7 +241,8 @@ api.ts (1.13).
   failure shown on the form (fields.ts `fields`, given as `fe` on pages with the compiler's `fields` feature), else
   `catch` with `$error`, else a 401 to the API's sign-in page (api.ts `signIn`), else `unhandled`. `fm: form`
   (form.ts) where the body is the form's fields or form-encoded. handlers.ts's `B.n` counts debounced runs and queued
-  actions (render()'s busy). Not yet: optimistic and write-through (1.11), `data-sn-retry` (phase 2): `Cx.later`.
+  actions (render()'s busy). Optimistic changes (`o`) and write-through (`ap`): task 1.11, below. Not yet:
+  `data-sn-retry` (phase 2): `Cx.later`.
 - **fields.ts** sets the form's `$error` through scope.ts's new `sidOf(el)` (the sid `state()` keeps on the element) and
   marks `ps.x['$s<sid>.$error']`.
 - **`then`** on a resource (act.ts `after`, not named `then`: a module exporting `then` is a thenable, `await import()`
@@ -245,6 +253,33 @@ api.ts (1.13).
   `W.x`: a `<template data-sn-text>` after an element, `txt(el, f, d, "+")`); a style group writes only the entries that
   changed since its last value (kept on the element), its first write to an element without a `style` attribute only
   the set ones; a class off on an element without a `class` attribute leaves it without one.
+
+## Optimistic changes, write-through, persisted state (task 1.11)
+
+- **items.ts** is the one place resources' items are written from code: an `Op` is `[r, key, f, a?]` (the item of `key`
+  becomes `f(item)`, null removes it; `a`: added at the end when absent, for `upsert`); `run(d, t, op)` applies one to data and total (copy-on-write, keyed by `r.o.k`, sorted by `o.o`,
+  a single resource's object merged or nulled), `put(op)` writes it (`O.w` when res-optimistic.ts has hooked in, else
+  `r.set`). Every merged or upserted object goes through `clean` (`__proto__`, `constructor`, `prototype` dropped). The
+  module-level `upsert(r, x)`, `merge(r, x, fields)`, `remove(r, x)` take a resource; `items(pg)` the `$f` store
+  functions by name (`merge` / `remove` of an item find the first resource that holds it).
+- **res-optimistic.ts**: `record(pg, change)` runs the change with the store functions recording `Op`s, one layer per
+  resource written, and returns `settle(ok)`. The resource's `set` is wrapped (`layered`): loads, `then`, write-through
+  and app code write the base, the layers applied again over it (`show`, marks `$r.<name>`, and `$meta.<name>` when the
+  total changes). A success commits the layer once the older ones settled; a failure drops it; a base write to an item
+  drops a committed-but-waiting layer's write to the same item (main's rule). `optimistic(pg, change, run)` is the
+  app-facing one. Not here: main's journal replaying writes over a load's response (phase 3, with streams).
+- **act.ts**: `ActDef.o` (`opt(f)`: the change code `f` run with the record's scope and `$f`) runs when the request
+  starts (a throw is `unhandled`, the request still goes); `latest` dropping a waiting run drops its layer; success
+  settles before `ap`, then `then`; failure settles before `catch`. `ActDef.ap` is `through(ap, S)` (res-write.ts),
+  called with the 2xx response when the page is still live.
+- **res-write.ts**: main's four rules (see its header) on the compiler's `ApplyDef`; `S` maps the page's keyed
+  resources to their schema names. Writes only the fields that change, through items.ts. Nested targets (`ap.nt`): phase 2.
+- **persist.ts** (`data-sn-persist`, imported only by pages that persist): a state's init is wrapped in `kept(init, key)`
+  (stored fields the init has replace its values; read in the paint pass, so the stored state is in the first frame);
+  `save(key, sid, n)` stores the state after each flush that changed it: `n` is a node the generator adds to the path
+  table (`ps.r` of every node under `$s<sid>` reaches it; gen/emit-dom.ts `savedNode`). A persisted model:
+  `keepModel(el, key, setter, value, w)` at the start of its scope's block (restores once per element through the
+  setter, marks `w`, then stores on change). Storage errors are ignored; keys `sn:<key>`, cleared by `clearStored()`.
 
 ## What the generator emits (task 1.7), and what it asks of the runtime
 
@@ -414,7 +449,7 @@ api.ts's. `relative()` without its second argument reads env.ts's `now`. Nothing
 generated module with the app's config module imported first (`import "/src/sinter.config.js"`): its `configure()`
 runs before the mount. Specifiers: `@tiaforge-ui/sinter/next/<m>` resolve to `src/next/rt/<m>.ts` (`dist/next/rt/<m>.js`
 in the package, export `./next/*`), and `@tiaforge-ui/sinter` to `api.ts`, in the app's modules too. Package.json
-`sideEffects` lists the rt modules with top-level hooks (handover, req-token, req-token-issue, res-cache, api): every
+`sideEffects` lists the rt modules with top-level hooks (handover, req-token, req-token-issue, res-cache, api, api-writes): every
 other rt module must stay free of top-level effects, or a page that imports it only for them loses it.
 
 - **Builds**: Vite's page entry imports only the page's stylesheets (no module script is left for it). The

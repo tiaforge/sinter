@@ -5,8 +5,8 @@
 //
 // Every write is an `Op` (task 1.11): the item of a key becomes what a function makes of it (`null`: gone), and `put`
 // applies it. res-optimistic.ts hooks in through `O.w` (it records the ops of an optimistic change as a layer, and
-// keeps a resource's base under its layers); res-write.ts (write-through) and api.ts (`resource(name).merge(…)`) write
-// through `put` too, so their writes land under the layers as main's do.
+// keeps a resource's base under its layers); res-write.ts (write-through) and api-writes.ts
+// (`resource(name).merge(…)`) write through `put` too, so their writes land under the layers as main's do.
 //
 // What is written is cleaned as main's `clean` cleans it: an own key `__proto__`, `constructor` or `prototype`
 // (src/shared/keys.ts `BAD_KEY`) is left out, so a server's or a user's object never puts one in the store.
