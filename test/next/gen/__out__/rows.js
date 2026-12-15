@@ -19,8 +19,8 @@ page(PS, T, () => {
   });
   tpl(2, () => {});
   state(root(0), 0, ($) => ({ cs: [{ id: 1, name: 'Ada', mail: 'ada@x.org' }], sel: 0 }), () => {
-    list(root(3), 0, f4, [6], { i: "c", ii: "$i0", k: f3, r: [(n) => { const a = n.firstChild, b = a.nextSibling.nextSibling; return [n, a, b, b, b]; }, [[setClass, f5, "on"], [setText, f6], [setText, f7], [setShow, f7], [setAttr, ($) => ('mailto:' + $.c.mail), "href"]], {"8":1,"9":28,"10":2,"14":1}] });
-    list(root(4), 1, f4, [6], { i: "c", ii: "$i1", k: f3, d: [12,13,14] });
+    list(root(3), 0, f4, [6], { i: "c", k: f3, r: [(n) => { const a = n.firstChild, b = a.nextSibling.nextSibling; return [n, a, b, b, b]; }, [[setClass, f5, "on"], [setText, f6], [setText, f7], [setShow, f7], [setAttr, ($) => ('mailto:' + $.c.mail), "href"]], {"8":1,"9":28,"10":2,"14":1}] });
+    list(root(4), 1, f4, [6], { i: "c", k: f3, d: [12,13,14] });
   });
 });
 

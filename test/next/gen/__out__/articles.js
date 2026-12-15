@@ -24,9 +24,9 @@ page1(PS, T, (pg) => {
     show(root(2), ($) => ($.$r.user), [12]);
     txt(root(3), ($) => ($.$r.user?.username), [13]);
     show(root(4), ($) => ($.$meta.articles.loading && !$.$r.articles.length), [3,10]);
-    list(root(5), 0, ($) => ($.$r.articles), [9], { i: "a", ii: "$i0", k: ($) => ($.a.slug), r: [(n) => { const a = n.firstChild, b = a.nextSibling; return [a, b]; }, [[setText, ($) => ($.a.title)], [setText, ($) => (date($.a.createdAt))]], {"0":2}] });
+    list(root(5), 0, ($) => ($.$r.articles), [9], { i: "a", k: ($) => ($.a.slug), r: [(n) => { const a = n.firstChild, b = a.nextSibling; return [a, b]; }, [[setText, ($) => ($.a.title)], [setText, ($) => (date($.a.createdAt))]], {"0":2}] });
     txt(root(6), ($) => (($.$meta.articles.total ?? 0) + ' articles'), [4]);
-    list(root(7), 1, ($) => ($.$r.tags), [11], { i: "t", ii: "$i1", k: f12, r: [(n) => [n], [[setText, f12]], {}] });
+    list(root(7), 1, ($) => ($.$r.tags), [11], { i: "t", k: f12, r: [(n) => [n], [[setText, f12]], {}] });
   });
 });
 

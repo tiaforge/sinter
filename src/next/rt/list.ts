@@ -40,7 +40,7 @@ export type RowCode = [
 
 /** What a list needs of its template (main's `TemplateDef` fields of a `for`). */
 export interface ListDef {
-  /** the item's name in the row scope, the index's name (absent: none), the internal index name (`$i<t>`) */
+  /** the item's name in the row scope, the index's name (absent: none), the internal index name (absent: `$i<t>`, as the compiler names it) */
   i: string;
   x?: string;
   ii?: string;
@@ -93,7 +93,7 @@ const each = (r: Row, g: (n: ChildNode) => void) => {
  * page's `mk` (core.ts: a row written through `$.$m`) and `$.$m` on the page scope. Reconciliation as §1.4.
  */
 export function list(a: Node, t: number, f: Fn, d: number[], def: ListDef): void {
-  const p = C.p, k = def.k, P = p.$, lo: Owner = [];
+  const p = C.p, k = def.k, P = p.$, lo: Owner = [], ii = def.ii ?? '$i' + t;
   const st: { e: Node; r: Row[]; w?: 1; q?: 1 | 0 } = ((a as any).snl ??= { e: endOf(a), r: [] });
   if (st.w) return;
   // `$.$m(item, v)`: the item was written through a callback; `p.mk` tells a row of template `t` by its item name.
@@ -109,7 +109,7 @@ export function list(a: Node, t: number, f: Fn, d: number[], def: ListDef): void
     s[def.i] = item;
     if (def.i[1] == 'p') s.$pp = item;
     if (def.x) s[def.x] = x;
-    if (def.ii) s[def.ii] = x;
+    s[ii] = x;
     return s;
   };
   const rc = def.r;

@@ -15,8 +15,8 @@ page(PS, T, (pg) => {
   tpl(1, () => {});
   state(root(0), 0, ($) => ({ q: '', draft: null }), () => {
     show(root(3), ($) => ($.$meta.contacts.loading && !$.$r.contacts.length), [4,12]);
-    list(root(4), 0, ($) => ($.$r.contacts.filter(c => !$.$s0.q || (c.fn_name + ' ' + c.org).toLowerCase().includes($.$s0.q.toLowerCase()))), [8,10,11,23], { i: "c", ii: "$i0", k: ($) => ($.c.uid), dv: 1, r: [(n) => { const a = n.nextSibling, b = a.firstChild.nextSibling, c = b.nextSibling.nextSibling, d = c.nextSibling.nextSibling; return [b, c, c, d, d, d]; }, [[setText, ($) => ($.c.fn_name)], [setText, f10], [setShow, f10], [setText, ($) => ($.c.emails[0]?.value)], [setShow, ($) => ($.c.emails.length)], [setAttr, ($) => ('mailto:' + $.c.emails[0]?.value), "href"]], {}] });
-    list(root(8), 1, ($) => ($.$s0.draft.emails), [18], { i: "e", x: "i", ii: "$i1", ri: 1, d: [20] });
+    list(root(4), 0, ($) => ($.$r.contacts.filter(c => !$.$s0.q || (c.fn_name + ' ' + c.org).toLowerCase().includes($.$s0.q.toLowerCase()))), [8,10,11,23], { i: "c", k: ($) => ($.c.uid), dv: 1, r: [(n) => { const a = n.nextSibling, b = a.firstChild.nextSibling, c = b.nextSibling.nextSibling, d = c.nextSibling.nextSibling; return [b, c, c, d, d, d]; }, [[setText, ($) => ($.c.fn_name)], [setText, f10], [setShow, f10], [setText, ($) => ($.c.emails[0]?.value)], [setShow, ($) => ($.c.emails.length)], [setAttr, ($) => ('mailto:' + $.c.emails[0]?.value), "href"]], {}] });
+    list(root(8), 1, ($) => ($.$s0.draft.emails), [18], { i: "e", x: "i", ri: 1, d: [20] });
   });
 });
 

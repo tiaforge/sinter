@@ -117,7 +117,8 @@ function binding(cx: Cx, nd: NodeDef, b: Binding): string | null {
 function listDef(cx: Cx, id: number): string {
   const t = cx.ir.templates[id]!, p: string[] = [`i: ${lit(t.item)}`];
   if (t.index) p.push(`x: ${lit(t.index)}`);
-  if (t.ii) p.push(`ii: ${lit(t.ii)}`);
+  // (the internal index name: the runtime's default `$i<id>` is the compiler's)
+  if (t.ii && t.ii != `$i${id}`) p.push(`ii: ${lit(t.ii)}`);
   if (t.key != null) p.push(`k: ${cx.fn(t.key)}`);
   else if (t.keyFields) p.push(`k: ${lit(t.keyFields)}`);
   if (t.dv) p.push('dv: 1');

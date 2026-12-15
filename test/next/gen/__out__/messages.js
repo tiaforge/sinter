@@ -16,7 +16,7 @@ page(PS, T, (pg) => {
   attr(root(0), "disabled", ($) => (!$.$meta.messages.hasPrev), [5]);
   txt(root(1), ($) => (`${$.$meta.messages.from}–${$.$meta.messages.to} of ${$.$meta.messages.total}`), [3,6,7]);
   attr(root(2), "disabled", ($) => (!$.$meta.messages.hasNext), [4]);
-  list(root(3), 0, ($) => ($.$r.messages), [10], { i: "m", ii: "$i0", k: ["account_id","mailbox","uid"], r: [(n) => { const a = n.nextSibling, b = a.firstChild.nextSibling, c = b.nextSibling.nextSibling; return [a, b, c]; }, [[setClass, ($) => (!$.m.is_read), "unread"], [setText, ($) => (relative($.m.sent_at, $.$now))], [setAttr, ($) => ($.m.is_flagged), "aria-pressed"]], {"0":2,"8":2}] });
+  list(root(3), 0, ($) => ($.$r.messages), [10], { i: "m", k: ["account_id","mailbox","uid"], r: [(n) => { const a = n.nextSibling, b = a.firstChild.nextSibling, c = b.nextSibling.nextSibling; return [a, b, c]; }, [[setClass, ($) => (!$.m.is_read), "unread"], [setText, ($) => (relative($.m.sent_at, $.$now))], [setAttr, ($) => ($.m.is_flagged), "aria-pressed"]], {"0":2,"8":2}] });
   when(root(4), 1, ($) => (!$.$r.messages.length), [11], 2);
 });
 
