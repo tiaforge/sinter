@@ -319,7 +319,10 @@ branch gets the attribute setter alone (≈60 to 120 B).
 ```js
 // written by the inline script
 globalThis[Symbol.for('sinter.er')] = new Map([[url, { p: fetchPromise, c: abortController, s: signature }]]);
-// signature: method, credentials and the headers sent (sorted, lowercase), joined: "GET|include|accept:application/json|authorization:Token …"
+// signature: [method, credentials, ...headers].join('|'), the headers as Headers iterates them (sorted, lowercase
+// names), each `name,value`: "GET|include|accept,application/json|authorization,Token …" (task 1.4: `,` not `:`, so
+// handover.ts compares a spread Request's headers without mapping them); `url` absolute (`Request.url`'s form);
+// `p` with a catch attached (an aborted or failed early request must not reject unhandled)
 ```
 
 `req.ts` asks `handover.take(request)` after the app's middleware has run, before `fetch`: the entry for the URL is

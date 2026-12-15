@@ -1,0 +1,179 @@
+// The request core of the next back end (docs/proposals/next-backend.md §1.5): the app's middleware chain, then
+// fetch with a timeout; JSON bodies and replies; the API table (base, credentials, static headers); the origin
+// allowlist; the error shape (`SinterError`, as main's). Nothing else: the token, retry, versions, refresh, dedupe and
+// the inline script's handover are modules of their own that hook in through `R` when a page imports them.
+//
+// Extension points, in the order a request meets them:
+// - `R.wrap`: around a whole send (`(call, go) => …`), outermost first: req-token.ts puts itself first, a retry policy
+//   goes after it (each try then carries the token the token wrap set on `call.h`);
+// - `R.mw`: the app's middleware (`configure({ request })`);
+// - `R.inner`: the back end's own middleware, after the app's and inside the timeout, so it sees the request as it
+//   will be sent (handover.ts takes the inline script's response here; a 401 seen here is seen before the app's
+//   `onUnauthorized`);
+// - then `R.env.fetch`.
+
+export type Middleware = (request: Request, next: (request: Request) => Promise<Response>) => Promise<Response>;
+
+/** An API's token (`sinter({ apis: { <name>: { token } } })`): storage (`l`ocal, `s`ession), key, header, prefix; GET paths that need it (absent: all), responses that issue one (`f`: operation → path in the JSON), sign-in page (`i`). As main's. */
+export interface Token { s: 'l' | 's'; k: string; h: string; p: string; r?: string[]; f?: Record<string, string>; i?: unknown }
+/** An API of `sinter({ apis })` at runtime: name, base (`''` the page's origin), credentials, static headers, token. */
+export interface Api { n: string; b: string; c?: RequestCredentials; h?: Record<string, string>; t?: Token }
+
+/** What the request modules need of the outside world; main's `Env` names, so the back end's environment fits as it is. */
+export interface ReqEnv {
+  fetch(request: Request): Promise<Response>;
+  href(): string;
+  setTimeout(fn: () => void, ms: number, kind?: 'timeout'): unknown;
+  clearTimeout(handle: unknown): void;
+  storage(): Storage | null;
+  session(): Storage | null;
+}
+
+export interface SendInit {
+  method?: string;
+  /** JSON-serialized unless FormData or URLSearchParams (sent form-encoded); dropped from a GET */
+  body?: unknown;
+  headers?: HeadersInit;
+  signal?: AbortSignal | null | undefined;
+  /** `low`: data nobody can see yet */
+  priority?: 'low';
+}
+
+/** One send, as the wraps see it: its API, method, absolute URL, the headers it goes with (a wrap may change them before `go`), the caller's init. */
+export interface Call { a: Api | null; m: string; u: string; h: Headers; i: SendInit }
+export type Wrap = (call: Call, go: () => Promise<Response>) => Promise<Response>;
+
+const g = globalThis as any;
+const store = (k: string) => () => { try { return g[k] as Storage; } catch { return null; } };
+
+/** The request modules' state: the extension points above, the API table, the allowed origins, the environment, requests in flight. */
+export const R = {
+  wrap: [] as Wrap[],
+  mw: [] as Middleware[],
+  inner: [] as Middleware[],
+  apis: [] as Api[],
+  /** origins besides the page's that requests may go to (`configure({ origins })`, `sinter({ origins })`) */
+  origins: [] as string[],
+  env: {
+    fetch: (r) => fetch(r),
+    href: () => location.href,
+    setTimeout: (f, ms) => setTimeout(f, ms),
+    clearTimeout: (h) => clearTimeout(h as number),
+    storage: store('localStorage'),
+    session: store('sessionStorage'),
+  } as ReqEnv,
+  inflight: 0,
+};
+
+export const TIMEOUT = 30_000;
+
+/**
+ * `$error`: a non-2xx response, a network error (status 0), a refused request, or a failed action call (status null).
+ * `detail`: the server's message or text, or null (`message` then falls back to the HTTP status); `stale`: lazily
+ * loaded code is gone from the server (only a reload helps). The same shape as main's.
+ */
+export class SinterError extends Error {
+  constructor(readonly status: number | null, readonly body: unknown, message: string, readonly detail: string | null = null, readonly stale: boolean = false) {
+    super(message);
+    this.name = 'SinterError';
+  }
+}
+
+/**
+ * The one abort reason of a page that is gone (disposed, swapped away): every load's controller is aborted with it,
+ * so nothing keeps a closure per abort. An `AbortError`, so `isAbort` (and app code) tells it from a failure.
+ */
+export const GONE = new DOMException('gone', 'AbortError');
+
+export const isAbort = (e: unknown) => (e as Error)?.name == 'AbortError';
+
+export const toError = (e: unknown) => (e instanceof SinterError ? e : new SinterError(0, null, (e as Error)?.message || 'network error'));
+
+/** `list`'s middleware in order, then `end`. */
+const chain = (list: Middleware[], end: (r: Request) => Promise<Response>) => list.reduceRight<(r: Request) => Promise<Response>>((next, mw) => (r: Request) => mw(r, next), end);
+
+/** The end of the app's chain: the back end's own middleware and fetch, under the timeout; the caller's abort rejects with its reason. */
+async function terminal(req: Request): Promise<Response> {
+  const s = req.signal, c = new AbortController(), on = () => c.abort(s.reason), env = R.env;
+  // aborted on the way (as fetch would reject; nothing past here, so the handover never answers an aborted request)
+  if (s.aborted) throw s.reason;
+  s.addEventListener('abort', on);
+  const timer = env.setTimeout(() => c.abort(), TIMEOUT, 'timeout');
+  try {
+    return await chain(R.inner, (r) => env.fetch(r))(new Request(req, { signal: c.signal }));
+  } catch (e) {
+    if (s.aborted) throw s.reason ?? e;
+    if (c.signal.aborted) throw new SinterError(0, null, 'request timed out');
+    throw toError(e);
+  } finally {
+    env.clearTimeout(timer);
+    s.removeEventListener('abort', on);
+  }
+}
+
+/** The API a URL belongs to: the one with the longest base it starts with (main's `apiFor`). */
+export function apiFor(url: string): Api | null {
+  const here = R.env.href();
+  url = new URL(url, here).href;
+  let best: Api | null = null, len = -1;
+  for (const a of R.apis) {
+    const b = new URL(a.b || '/', here).href.replace(/\/$/, ''), next = url[b.length];
+    if (url.startsWith(b) && (next == null || /[/?#]/.test(next)) && b.length > len) { best = a; len = b.length; }
+  }
+  return best;
+}
+
+/** Sends a request and returns the raw response; a network error, a timeout or a refused origin rejects with SinterError(0), an abort with its reason. */
+export async function raw(url: string, init: SendInit = {}): Promise<Response> {
+  const here = R.env.href(), t = new URL(url, here);
+  if (t.origin != new URL(here).origin && !R.origins.some((o) => new URL(o).origin == t.origin)) {
+    throw new SinterError(0, null, `request to ${t.origin} refused: origin not allowed`);
+  }
+  const m = (init.method ?? 'GET').toUpperCase(), h = new Headers(init.headers), a = apiFor(t.href);
+  let b = init.body as BodyInit | null | undefined;
+  if (b == null || m == 'GET') b = null;
+  else if (b instanceof URLSearchParams) {
+    b = '' + b;
+    h.set('Content-Type', 'application/x-www-form-urlencoded;charset=UTF-8');
+  } else if (!(b instanceof FormData)) {
+    b = JSON.stringify(b);
+    h.set('Content-Type', 'application/json');
+  }
+  h.has('Accept') || h.set('Accept', 'application/json');
+  if (a?.h) for (const k in a.h) h.has(k) || h.set(k, a.h[k]!);
+  // a write outlives the page (a navigation right after a click must not cancel it); keepalive bodies are limited to
+  // 64 KiB, so larger ones and uploads go without it
+  const keepalive = m != 'GET' && m != 'HEAD' && (b == null || (typeof b == 'string' && new Blob([b]).size < 60_000));
+  const once = () => chain(R.mw, terminal)(new Request(t, { method: m, headers: h, body: b, credentials: a?.c ?? 'same-origin', signal: init.signal ?? null, keepalive, priority: init.priority } as RequestInit));
+  const call: Call = { a, m, u: t.href, h, i: init };
+  R.inflight++;
+  try {
+    return await R.wrap.reduceRight<() => Promise<Response>>((go, w) => () => w(call, go), once)();
+  } catch (e) {
+    throw isAbort(e) ? e : toError(e);
+  } finally {
+    R.inflight--;
+  }
+}
+
+/** 204 or empty → null; a JSON content type → parsed; anything else → text. */
+export async function parseBody(res: Response): Promise<unknown> {
+  const text = res.status == 204 ? '' : await res.text();
+  if (!text) return null;
+  if (!/[/+]json\b/i.test(res.headers.get('Content-Type') ?? '')) return text;
+  try { return JSON.parse(text); } catch { throw new SinterError(res.status, text, 'invalid JSON'); }
+}
+
+/** The parsed body of a response; rejects with SinterError unless it is 2xx (`detail`: the server's text or `message` / `error`). */
+export async function readBody(res: Response): Promise<unknown> {
+  const body: any = await parseBody(res);
+  if (!res.ok) {
+    const m = typeof body == 'string' ? body.length < 200 && body.trim() : body?.message ?? body?.error;
+    const detail = typeof m == 'string' && m ? m : null;
+    throw new SinterError(res.status, body, detail ?? `${res.status} ${res.statusText}`.trim(), detail);
+  }
+  return body;
+}
+
+/** Sends a request and returns the parsed body; rejects with SinterError (or the abort's reason). */
+export const send = async (url: string, init?: SendInit): Promise<unknown> => readBody(await raw(url, init));
