@@ -405,7 +405,19 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   const unknown = Object.keys(options).find((k) => !OPTIONS.includes(k));
   if (unknown) throw new Error(`sinter({ ${unknown} }) is not an option.${didYouMean(unknown, OPTIONS)}`);
   // the next back end (docs/proposals/next-backend.md §5): its compile, its runtime and its scripts (next/build/plugin.ts)
-  const next = pluginBackend(options.backend) === 'next' ? nextBackend(options.next, { compileParts, vite: () => appVite() }) : null;
+  // (`fonts`: the pages whose bundled stylesheets have faces to load after `load`, docs/first-paint.md#fonts-after-the-load:
+  // `deferFonts` moves them for these pages too, and their first-render script links them, next/rt/fonts.ts)
+  const next = pluginBackend(options.backend) === 'next' ? nextBackend(options.next, {
+    compileParts, vite: () => appVite(),
+    fonts: async (bundle, rels) => {
+      fontPages.clear();
+      for (const rel of rels) for (const f of pageCss(bundle, rel)) {
+        const a = (bundle as Record<string, { type: string; source?: string | Uint8Array }>)[f];
+        if (a?.type === 'asset' && deferredFaces(String(a.source), preloads, await textFamiliesOf(bundle as never, f))) { fontPages.add(rel); break; }
+      }
+      return fontPages;
+    },
+  }) : null;
   if (options.fonts !== undefined && options.fonts !== false && (typeof options.fonts !== 'object' || options.fonts === null)) {
     throw new Error(`sinter({ fonts }): takes \`false\` or \`{ bundle, preload }\`, not ${JSON.stringify(options.fonts)}`);
   }
@@ -681,6 +693,10 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   const units = new Map<string, CheckUnit>();
   // (the next back end has no early script: its first render runs at the end of the body)
   const firstPaint = !next && options.firstPaint !== false;
+  // reserved space (the page's paint stylesheet: lists' placeholders, waits; the next back end's CSS branches): main's
+  // with its early script, and always under the next back end, whose first render can follow a first paint of the
+  // page's HTML (docs/proposals/next-backend.md §1.8, §3.2)
+  const space = firstPaint || !!next;
   const earlyBudget = typeof options.firstPaint === 'object' ? options.firstPaint.budget ?? 10_000 : 10_000;
   /** `lazy`: the packages loaded on first call (checked before Vite starts), and each one's resolved id (its chunk's facade) */
   const lazyPkgs = lazyOf(options.lazy);
@@ -1895,7 +1911,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       ...(minifyStyles ? { minify: { styles: minifyStyles } } : {}),
       ...(lineHeights?.size ? { normalLineHeight: (f: string) => lineHeights.get(f) ?? null } : {}),
       ...(zeros?.size ? { zeroWidth: (f: string) => zeros.get(f) ?? null } : {}),
-      ...(firstPaint && !dev ? { paintCss: `${PAINT_CSS}${rel}.css` } : {}),
+      ...(space && !dev ? { paintCss: `${PAINT_CSS}${rel}.css` } : {}),
       ...(remoteConfig ? { remoteImages: dev ? devRemote(remoteConfig, resolved?.base ?? '/') : remoteConfig } : {}),
       ...(firstPaint ? { early: { module: p.early, src: earlySrc } } : {}),
       ...(firstPaint ? { observe: true } : {}),
@@ -2398,7 +2414,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         textsOf.set(rel, v);
         return v;
       };
-      fontPages.clear();
+      // (the next back end's: decided as its first-render scripts are bundled, before this)
+      if (!next) fontPages.clear();
       if (earlyPages.size) {
         // the app's early module runs once, from the shared script, before any page's bindings
         const app = appEarly ? `import ${JSON.stringify(appEarly)};\n` : '';
@@ -2705,9 +2722,9 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         // dev: the tag goes in with the page; a build adds it after bundling (see the post plugin)
         const earlySrc = dev ? `${resolved?.base ?? '/'}${EARLY.slice(1)}${rel}.js` : null;
         // the cascade, for images and for the space of lists (in the page or in its components)
-        const styles = (images && /<img\b|<[a-z][a-z0-9]*-/i.test(html)) || (firstPaint && /data-sn-for|<[a-z][a-z0-9]*-/i.test(html)) ? await stylesOf(html, virtual.get(file)?.source ?? file, proj()) : undefined;
+        const styles = (images && /<img\b|<[a-z][a-z0-9]*-/i.test(html)) || (space && /data-sn-for|<[a-z][a-z0-9]*-/i.test(html)) ? await stylesOf(html, virtual.get(file)?.source ?? file, proj()) : undefined;
         // the fonts' `line-height: normal`, for the space of lists (builds)
-        const lineHeights = styles?.length && firstPaint && !dev && /data-sn-for|<[a-z][a-z0-9]*-/i.test(html) ? await lineHeightsOf(styles) : undefined;
+        const lineHeights = styles?.length && space && !dev && /data-sn-for|<[a-z][a-z0-9]*-/i.test(html) ? await lineHeightsOf(styles) : undefined;
         // the fonts' `0`, for images in a box sized in ch
         const zeros = images && styles?.some((s) => /\dch\b/i.test(s.css)) && styles.some((s) => /@font-face/i.test(s.css)) ? await zeroWidthsOf(styles) : undefined;
         await helpersReady();

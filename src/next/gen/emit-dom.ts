@@ -113,7 +113,10 @@ function binding(cx: Cx, nd: NodeDef, b: Binding): string | null {
     case 'on': cx.later('event handlers and actions (`data-sn-on-*`, `data-sn-<method>`)', '1.10'); return null;
     case 'model': cx.later('models (`data-sn-model`)', '1.10'); return null;
     case 'cmp': cx.later('component scripts', 'phase 2'); return null;
-    case 'imp': cx.later('lazy packages (`data-sn-import`)', '1.18'); return null;
+    // an effect that writes nothing itself: the reserved space's placeholder and a box's wait marker, removed once the
+    // list's resource has rows or no load runs (`$el.remove()`, compiler/space.ts); `data-sn-import`'s loads, whose
+    // loaders (`IR.lazy`) are task 1.18's (index.ts `pageLater`)
+    case 'imp': return `${cx.im.rt('core', 'bind')}(${deps(b)}, ${value()});`;
     default: cx.later(`\`${b.k}\` bindings`, '?'); return null;
   }
 }

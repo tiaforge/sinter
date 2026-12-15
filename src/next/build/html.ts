@@ -27,6 +27,14 @@ function atBodyEnd(html: string, tag: string): string {
   return at < 0 ? `${html}${tag}\n` : `${html.slice(0, at)}${tag}\n${html.slice(at)}`;
 }
 
+/** Inserts `tag` after `<head>`'s start tag (before the body when there is none). */
+function atHeadStart(html: string, tag: string): string {
+  const m = /<head\b[^>]*>/i.exec(html);
+  if (m) return html.slice(0, m.index + m[0].length) + tag + html.slice(m.index + m[0].length);
+  const b = html.search(/<body\b/i);
+  return b < 0 ? `${tag}\n${html}` : `${html.slice(0, b)}${tag}\n${html.slice(b)}`;
+}
+
 /** Inserts `tag` before `</head>` (after the stylesheets Vite wrote), or before the body when the head is implied. */
 function atHeadEnd(html: string, tag: string): string {
   const at = html.indexOf('</head>');
@@ -52,8 +60,12 @@ export function withoutModule(html: string, src: string): string {
  * head, so the request leaves with the stylesheets instead of when the parser reaches the end of the body. Main's
  * head-script comment is removed.
  */
-export function withRender(html: string, script: RenderScript | null): string {
-  let out = html.replace(HEAD_MARK, '');
+export function withRender(html: string, script: RenderScript | null, head: string | null = null): string {
+  // the CSS branches' facts (gen/branches.ts): set on <html> before the body parses, where main's head scripts went (before
+  // the stylesheets: an inline script after a stylesheet still loading would wait for it)
+  let out = html, first = true;
+  out = out.replace(HEAD_MARK, () => (head && first ? ((first = false), `<script>${inlineCode(head)}</script>`) : ''));
+  if (head && first) out = atHeadStart(out, `<script>${inlineCode(head)}</script>`);
   if (!script) return out;
   if ('inline' in script) return atBodyEnd(out, `<script>${inlineCode(script.inline)}</script>`);
   out = atHeadEnd(out, `<link rel="preload" as="script" href="${attr(script.src)}">`);

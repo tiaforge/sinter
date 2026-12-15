@@ -39,6 +39,12 @@ export interface NextOptions {
 export interface NextDeps {
   compileParts(html: string, options: CompileOptions): CompiledParts;
   vite(): Promise<typeof import('vite')>;
+  /**
+   * builds: of the pages `rels`, those whose bundled stylesheets have web fonts to load after `load` (main's
+   * `fontPages`: vite.ts moves their faces into `<noscript data-sn-fonts>` and leaves fitted fallbacks); their
+   * first-render script calls rt/fonts.ts
+   */
+  fonts?(bundle: Record<string, unknown>, rels: string[]): Promise<Set<string>>;
 }
 
 export interface NextBackend {
@@ -81,22 +87,25 @@ export function resolveRt(id: string, effects: Set<string>): { id: string; modul
   return file ? { id: file, moduleSideEffects: effects.has(name!) } : null;
 }
 
-/** The page's stylesheet imports, as main's compile writes them first in the page module (compiler/index.ts). */
-function cssImports(parts: CompiledParts, o: CompileOptions): string {
+/**
+ * The page's stylesheet imports, as main's compile writes them first in the page module (compiler/index.ts); `paint`
+ * the page's paint stylesheet (reserved space, and the CSS branches' rules).
+ */
+function cssImports(parts: CompiledParts, o: CompileOptions, paint = parts.paint): string {
   return (parts.images?.css && o.images?.stylesheet ? `import ${JSON.stringify(o.images.stylesheet)};\n` : '')
-    + (parts.paint && o.paintCss ? `import ${JSON.stringify(o.paintCss)};\n` : '')
+    + (paint && o.paintCss ? `import ${JSON.stringify(o.paintCss)};\n` : '')
     + (o.componentCss ? parts.styles.map((x) => `import ${JSON.stringify(o.componentCss!(x.name))};\n`).join('') : '');
 }
 
 /** A compile's result as vite.ts reads it (main's `CompileResult`), from the parts and the page's module. */
-function result(parts: CompiledParts, html: string, module: string): CompileResult {
+function result(parts: CompiledParts, html: string, module: string, paint = parts.paint): CompileResult {
   return {
     html, module, runtime: parts.runtime, preload: parts.preload, ...(parts.static ? { static: true as const } : {}),
     diagnostics: parts.diagnostics, files: parts.files, ...(parts.globs ? { globs: parts.globs } : {}), ...(parts.pages ? { pages: parts.pages } : {}),
     ...(parts.axes ? { axes: parts.axes } : {}), ...(parts.contentNs ? { contentNs: parts.contentNs } : {}), styles: parts.styles, prefetch: parts.prefetch,
     embed: parts.embed, ...(parts.compute ? { compute: parts.compute } : {}), path: parts.ir.path ?? [], ...(parts.ir.urlArrays ? { urlArrays: parts.ir.urlArrays } : {}),
     ...(parts.prefetchOff ? { prefetchOff: true as const } : {}), ...(parts.permanent ? { permanent: parts.permanent } : {}), ...(parts.swapOff ? { swapOff: true as const } : {}),
-    ...(parts.check ? { check: parts.check } : {}), ...(parts.images ? { images: parts.images } : {}), ...(parts.paint !== undefined ? { paint: parts.paint } : {}),
+    ...(parts.check ? { check: parts.check } : {}), ...(parts.images ? { images: parts.images } : {}), ...(paint !== undefined ? { paint } : {}),
     ...(parts.unheld ? { unheld: parts.unheld } : {}), ...(parts.waits ? { waits: parts.waits } : {}), ...(parts.remoteWidths ? { remoteWidths: parts.remoteWidths } : {}),
     ...(parts.unlistedOrigins ? { unlistedOrigins: parts.unlistedOrigins } : {}),
   };
@@ -116,6 +125,9 @@ export function renderMode(option: unknown): RenderMode {
   if (v === undefined || v === 'inline' || v === 'file') return v ?? 'inline';
   throw new Error(`sinter({ next: { render } }) takes 'inline' or 'file', not ${JSON.stringify(v)}`);
 }
+
+/** What a page whose web fonts load after `load` adds to its first-render module (rt/fonts.ts). */
+const FONTS = `\nimport { fonts as sn$fonts } from '${RT}fonts';\nsn$fonts();\n`;
 
 /** The entry id of a first-render bundle: a page's own name in the app, so a source map names the page's code. */
 const ENTRY = 'sinter-page.html.js';
@@ -138,21 +150,27 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
   const scripts = new Map<string, RenderScript>();
   /** what a page needs that a later task generates: said once per page and list */
   const said = new Map<string, string>();
+  /** builds: each page's CSS-branch facts script for <head> (gen/branches.ts), by its path from the root */
+  const heads = new Map<string, string>();
 
   const compile = (html: string, o: CompileOptions, rel: string): CompileResult => {
     const parts = deps.compileParts(html, o);
-    const css = cssImports(parts, o);
-    if (parts.static) { pages.set(rel, null); return result(parts, parts.html, css); }
+    if (parts.static) { pages.set(rel, null); heads.delete(rel); return result(parts, parts.html, cssImports(parts, o)); }
     const g = generatePage(parts, {
       helpers: o.helpers, todo: 'skip', ...(o.actions ? { actions: o.actions } : {}), ...(o.apis !== undefined ? { apis: o.apis } : {}),
       ...(o.origins ? { origins: o.origins } : {}), ...(o.locale ? { locale: o.locale } : {}),
+      // CSS branches (§3.2): builds, whose paint stylesheet holds their rules
+      ...(o.paintCss && !o.dev ? { branches: true } : {}),
     });
     const todo = g.todo.join('; ');
     if (todo && said.get(rel) !== todo) { said.set(rel, todo); r?.logger.warn(`sinter (backend next): ${rel}: not generated yet, left out: ${todo}`); }
     const code = g.code === null ? null : renderModule(g.code, o.config ?? null);
     pages.set(rel, code);
+    if (g.head) heads.set(rel, g.head); else heads.delete(rel);
+    // the CSS branches' rules join the page's paint stylesheet (no inline <style>: no CSP change)
+    const paint = g.css ? (parts.paint ?? '') + g.css : parts.paint;
     // dev: the page's entry is its code; a build bundles the code apart (`generateBundle`), the entry keeps the stylesheets
-    return result(parts, g.html, css + (o.dev && code ? code : ''));
+    return result(parts, g.html, cssImports(parts, o, paint) + (o.dev && code ? code : ''), paint);
   };
 
   /** The nested build's config: one classic script from `job`'s code, resolved as the app resolves (its aliases). */
@@ -177,7 +195,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
   };
 
   /** Every page's first-render script, one nested build after another through one Vite builder (as main's early scripts). */
-  const bundleAll = async (): Promise<Map<string, Chunk>> => {
+  const bundleAll = async (bundle: Record<string, unknown>): Promise<Map<string, Chunk>> => {
     const vite = await deps.vite();
     const rolldown = 'rolldownVersion' in vite;
     const job: Job = { code: '', entry: `${r!.root}/${ENTRY}` };
@@ -188,10 +206,11 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
       run = () => builder.build(env);
     } else run = () => vite.build(config(job, rolldown));
     const out = new Map<string, Chunk>(), failed: string[] = [];
+    const late = deps.fonts ? await deps.fonts(bundle, [...pages].filter(([, c]) => c !== null).map(([rel]) => rel)) : new Set<string>();
     // (every page is tried: a build that fails names each page that did, and why)
     for (const [rel, code] of [...pages].sort(([a], [b]) => (a < b ? -1 : 1))) {
       if (code === null) continue;
-      job.code = code;
+      job.code = late.has(rel) ? code + FONTS : code;
       try {
         const res = await run();
         const chunks = ((Array.isArray(res) ? res[0] : res) as { output: Chunk[] }).output.filter((c) => c.type === 'chunk');
@@ -220,12 +239,12 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
       const allow = (c.server.fs as { allow?: string[] }).allow;
       if (dev && Array.isArray(allow)) { const at = realpathSync(RT_DIR()); if (!allow.includes(at)) allow.push(at); }
     },
-    buildStart() { if (!dev) { pages.clear(); scripts.clear(); } },
+    buildStart() { if (!dev) { pages.clear(); scripts.clear(); heads.clear(); } },
     resolveId(id) { return resolveRt(id, effects()); },
-    async generateBundle() {
+    async generateBundle(_, bundle) {
       if (dev) return;
       const c = r!, sourcemap = c.build.sourcemap;
-      for (const [rel, chunk] of await bundleAll()) {
+      for (const [rel, chunk] of await bundleAll(bundle)) {
         // (the nested build's own map comment names its file: this build writes its own)
         let code = chunk.code!.replace(/\n?\/\/# sourceMappingURL=\S*\s*$/, '');
         c.logger.info(`sinter: ${rel}: first render ${(gzipSync(code, { level: 9 }).length / 1000).toFixed(1)} kB gzip, ${mode === 'inline' ? 'inline' : 'one file'} at the end of the body`);
@@ -253,7 +272,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
         const chunk = ctx.chunk as { fileName: string; code?: string } | undefined;
         if (chunk && !chunk.code?.replace(/\/\/#.*|\s/g, '')) html = withoutModule(html, base + chunk.fileName);
         const s = scripts.get(rel) ?? null;
-        return withRender(html, s && 'src' in s ? { src: base + s.src } : s);
+        return withRender(html, s && 'src' in s ? { src: base + s.src } : s, heads.get(rel) ?? null);
       },
     },
   };

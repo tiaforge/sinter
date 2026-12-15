@@ -14,6 +14,7 @@ import type { CompileOptions, CompiledParts, HelperManifest } from '../../compil
 import { localSignIn } from '../../compiler/url-code.js';
 import { compactIR, type IR } from '../../ir.js';
 import { emitRoots, emitTemplate, reachable, rowTemplates, type Cx } from './emit-dom.js';
+import { branches } from './branches.js';
 import { emitResources } from './emit-res.js';
 import { pathTable } from './compact.js';
 import { Imports, RT, type Format } from './imports.js';
@@ -46,6 +47,11 @@ export interface GenOpts {
   todo?: 'throw' | 'skip';
   /** row code for lists of simple templates (`ListDef.r`, task 1.21; default true): false gives every list the generic path (measurements, tests) */
   rowCode?: boolean;
+  /**
+   * CSS branches (branches.ts, §3.2; builds): root anchors whose condition early client state decides get their
+   * variants in the HTML, hidden by `GeneratedPage.css` per the facts `GeneratedPage.head` sets on <html>
+   */
+  branches?: boolean;
 }
 
 export interface GeneratedPage {
@@ -59,6 +65,12 @@ export interface GeneratedPage {
   imports: string[];
   /** what was left out for a later task (`todo: 'skip'`), each once */
   todo: string[];
+  /** with `branches`: the rules that hide the variants (for the page's stylesheet), '' for none */
+  css?: string;
+  /** with `branches`: the head script that sets the facts on <html> (code, no tag), null for none */
+  head?: string | null;
+  /** with `branches`: what it left to the mount, and why (info) */
+  notes?: string[];
 }
 
 /** An identifier, not a property name (`$.a.at` reads no `at`) */
@@ -133,6 +145,16 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
 
   const templates = ir.templates.map((t, i) => (ids.includes(i) ? (tpls.get(i) ?? (t.tx ? RUN : t.a ? ANCHOR : null)) : null));
   for (const t of ids) if (templates[t] == null) throw new Error(`sinter: template ${t} has no HTML in the page`);
+  // CSS branches: their variants in the HTML, removed by the mount's first call
+  const br = opts.branches ? branches({ ir, fns: parts.fns, templates, html, apis: opts.apis ?? null }) : null;
+  if (br?.anchors.length || br?.holds.length) {
+    // (held placeholders: until the anchor's condition holds, or the token's resources it waits for stop loading)
+    const holds = (br.holds ?? []).map((h) => {
+      const b = ir.roots.find((nd) => nd.id == h.id)!.b[0]!, d = [...new Set([...(b.d ?? []) as number[], ...h.res.map((r) => ir.ps.x['$meta.' + r]!)])];
+      return `  ${im.rt('dom', 'hold')}(${h.id}, ($) => (${parts.fns[h.f]})($) || !(${h.res.map((r) => `$.$meta[${JSON.stringify(r)}].loading`).join(' || ')}), ${JSON.stringify(d)});`;
+    });
+    body.unshift(`  ${im.rt('dom', 'unvary')}();`, ...holds);
+  }
   const mount = `${format == 'module' ? '' : 'return '}${page}(${PS}, ${T}, (${pg ?? ''}) => {`;
   const code = [
     ...im.lines(format),
@@ -145,7 +167,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     format == 'module' ? '});' : '}, sn$o);',
     '',
   ].join('\n');
-  return { code, html, templates, imports: im.specifiers(), todo };
+  return { code, html: br?.html ?? html, templates, imports: im.specifiers(), todo, ...(opts.branches ? { css: br?.css ?? '', head: br?.head ?? null, notes: br?.notes ?? [] } : {}) };
 }
 
 /** An array literal's elements, a hole for each null (no trailing holes). */

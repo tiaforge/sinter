@@ -379,6 +379,25 @@ other rt module must stay free of top-level effects, or a page that imports it o
   the parse, before `DOMContentLoaded`); a change reloads the page.
 - What the generator leaves for a later task is a warning per page (`todo: 'skip'`), not an error, in phase 1.
 
+## State known before the script runs: CSS branches (task 1.16, gen/branches.ts)
+
+The first-render script runs at the end of `<body>`: a browser may paint the static HTML first. A built page
+(`GenOpts.branches`, on with main's paint stylesheet, off in dev) writes, at each root `if` anchor whose condition the
+build can decide under the state at mount (a resource loading; with no token, one its token's GET needs loaded empty;
+one whose `when` is false off), every outcome's template into the HTML, its top-level elements marked
+`data-sn-v="<expr>"`: an expression over at most three **facts** (`f0|!f1&f2`; `''` always). A fact is a stored token
+of an API, `$url.<p> == '<literal>'` or `$url.<p>` set; a classic script at the start of `<head>` sets
+`data-sn-f<i>` on `<html>` for each true one; the paint stylesheet hides the variants whose expression is false. A
+branch a stored token opens once its resource loads is written before its anchor as a **held placeholder**
+(`data-sn-h="<anchor>"`, `aria-hidden`, `visibility: hidden`): it keeps the space.
+
+- dom.ts `unvary()`: the page's first statement; removes every variant but the held placeholders.
+- dom.ts `hold(id, f, d)`: a `bind` that removes anchor `id`'s held placeholders once `f($)` (the anchor's condition,
+  or its resources no longer loading) is true.
+- fonts.ts `fonts()`: the deferred web fonts (`<noscript data-sn-fonts>`, main's `deferFonts`) as main's early
+  script loads them: after `load` (2 s after the first paint at most), at once when `localStorage['sn-fonts']` holds
+  their URL. Called by the first-render module of a page whose stylesheet has fitted fallbacks (`NextDeps.fonts`).
+
 ## render() on the next back end (`src/testing/next.ts`, task 1.9)
 
 - The page is compiled as render() compiles it (dev build by default) and generated with `format: 'function'`; the test's

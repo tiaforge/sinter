@@ -48,6 +48,21 @@ export function root(id: number): Node | undefined {
 }
 
 /**
+ * Removes the page's CSS-branch variants (`[data-sn-v]`, docs/proposals/next-backend.md §3.2): the build wrote them at
+ * anchors the mount renders, for the frames before it. The mount's first call, so they go in the task that renders
+ * the anchors (no frame shows both or neither); the wire pass finds none.
+ */
+export const unvary = (): void => { for (const e of C.p.n.querySelectorAll('[data-sn-v]:not([data-sn-h])')) e.remove(); };
+
+/**
+ * Keeps root anchor `id`'s held placeholders (`[data-sn-h="<id>"]`, invisible, §3.2: the space of a branch a stored
+ * token's resource will most likely open) until `f` holds (the branch is open, or what it waits for has loaded), then
+ * removes them, in the flush that renders the branch.
+ */
+export const hold = (id: number, f: Fn, d: number[]): void =>
+  bind(d, ($) => { if (f($)) for (const e of C.p.n.querySelectorAll(`[data-sn-h="${id}"]`)) e.remove(); });
+
+/**
  * Registers template `id`'s make function on the current page (§1.2's `pg.tpl(id, make)`; the rest module's too);
  * none: a template with nothing bound (`tpl(2)`).
  * `w`: foreign content (`TemplateDef.w`): `T[id]` is an `<svg>` / `<math>` element whose children a clone gives.

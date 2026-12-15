@@ -40,7 +40,6 @@ const PERSIST = later('1.11', 'persisted state (`data-sn-persist`)');
 const OPTIMISTIC_API = later('1.11', 'the islands\' `app.optimistic()`');
 const SIGNED_IN = later('1.15', '`data-sn-signed-in`');
 const LAZY_HELPERS = later('1.18', 'lazy helpers and `compute`');
-const LAZY = later('1.18', 'lazy packages (`data-sn-import`)');
 const EMBED = later('phase 2', 'embedded data (`data-sn-resource`, `file:` resources)');
 const SCRIPTS = later('phase 2', 'component scripts');
 const EACH = later('phase 2', '`each` resources');
@@ -687,10 +686,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'warning 38: a helper called with the same arguments again and again while the page renders > with memo() the repeats cost nothing: no warning': DEV,
   },
   'test/behaviour/reserve.test.ts': {
-    'the placeholder stands after the list\'s anchor until the rows arrive, then the rows are the list\'s only children': LAZY,
-    'an empty list and a failed load remove it too': LAZY,
-    'a list whose `src` cannot be built loads nothing: removed at mount': LAZY,
-    'cached rows replace it when the page module mounts': LAZY,
     'not for a list the build cannot count (a filter), nor one the page embeds': EMBED,
   },
   'test/behaviour/resource-then.test.ts': {

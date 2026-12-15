@@ -1,0 +1,29 @@
+import { page } from "@tiaforge-ui/sinter/next/core";
+import { tpl, setText, root } from "@tiaforge-ui/sinter/next/dom";
+import { when } from "@tiaforge-ui/sinter/next/if";
+import { list } from "@tiaforge-ui/sinter/next/list";
+import { url } from "@tiaforge-ui/sinter/next/url";
+import "@tiaforge-ui/sinter/next/req-token";
+import { $apis } from "@tiaforge-ui/sinter/next/api";
+import { resource } from "@tiaforge-ui/sinter/next/res";
+const T = ["<a href=\"/login\">Sign in</a>", "<a href=\"/me\">Me</a>", "<h2>Mine</h2>", "<h2>All</h2>", "<p>Loading…</p>", "<li></li>"];
+const PS = {"p":[],"r":[0,0,[3],0,[5],0,0,0,[8],[9],[11]],"x":{"$locale":0,"$url":10,"$now":6,"$r.user":9,"$meta.user":4,"$r.items":8,"$meta.items":2}};
+page(PS, T, (pg) => {
+  $apis([{"n":"main","b":"/api","t":{"s":"l","k":"jwt","h":"Authorization","p":"Token ","r":["/user"]}},{"n":"site","b":""}]);
+  url(pg);
+  resource(pg, "user", ($) => "/api/user", {});
+  resource(pg, "items", ($) => "/api/items", { k: ["id"], s: "items" });
+  tpl(0);
+  tpl(1);
+  tpl(2);
+  tpl(3);
+  tpl(4);
+  tpl(5);
+  when(root(0), 0, ($) => (!$.$meta.user.loading && !$.$r.user), [5,9]);
+  when(root(1), 1, ($) => ($.$r.user), [9]);
+  when(root(2), 2, ($) => ($.$url.tab == 'mine'), [11], 3);
+  when(root(4), 4, ($) => ($.$meta.items.loading), [3]);
+  list(root(5), 5, ($) => ($.$r.items), [8], { i: "i", k: ($) => ($.i.id), r: [(n) => [n], [[setText, ($) => ($.i.name)]], {}] });
+});
+
+// todo: []

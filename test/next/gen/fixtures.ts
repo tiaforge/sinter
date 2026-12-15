@@ -164,6 +164,16 @@ export const FIXTURES: Record<string, Fixture> = {
 </main>`),
     actions: { module: '/src/sinter.actions.ts', names: [], namespaces: { crypto: { module: '/src/crypto.ts', members: ['sha256'] } } },
   },
+  // state known before the page's script runs (CSS branches, task 1.16): a stored token, `$url` compared with literals
+  early: {
+    html: page(`<sn-resource name="user" src="/user"></sn-resource>
+<sn-resource name="items" src="/items" select="items" key="id"></sn-resource>
+<nav><template data-sn-if="!$meta.user.loading && !user"><a href="/login">Sign in</a></template><template data-sn-if="user"><a href="/me">Me</a></template></nav>
+<template data-sn-if="$url.tab == 'mine'"><h2>Mine</h2></template><template data-sn-else><h2>All</h2></template>
+<template data-sn-if="$meta.items.loading"><p>Loading…</p></template>
+<ul><template data-sn-for="i in items" data-sn-key="i.id"><li data-sn-text="i.name"></li></template></ul>`),
+    apis: { main: { base: '/api', default: true, token: { storage: 'local:jwt', scheme: 'Token', required: ['GET /user'] }, operations: { 'GET /user': {}, 'GET /items': {} } } },
+  },
   // the compiler's golden pages: resources, streams, actions, pagination, components
   components: { html: readFileSync(`${golden}/components.html`, 'utf8'), components: GOLDEN_COMPONENTS },
   contacts: { html: readFileSync(`${golden}/contacts.html`, 'utf8') },
