@@ -302,3 +302,23 @@ api.ts's. `relative()` without its second argument reads env.ts's `now`. Nothing
   `GenOpts.actions`).
 - **Not yet emitted** (`Cx.later`): keyset pagination (no rt module), `then` (1.10); `each`, embedded data / `file:`,
   `refresh`, POST resources (phase 2). Resources a stream feeds load as any other; the stream is phase 3's.
+
+## The build (task 1.13)
+
+`sinter({ backend: 'next' })` (src/next/build/plugin.ts, called from src/vite.ts): main's compiler (no early analysis:
+`firstPaint` and next-page data are off), then `generatePage` per page. A page's **first-render module** is the
+generated module with the app's config module imported first (`import "/src/sinter.config.js"`): its `configure()`
+runs before the mount. Specifiers: `@tiaforge-ui/sinter/next/<m>` resolve to `src/next/rt/<m>.ts` (`dist/next/rt/<m>.js`
+in the package, export `./next/*`), and `@tiaforge-ui/sinter` to `api.ts`, in the app's modules too. Package.json
+`sideEffects` lists the rt modules with top-level hooks (handover, req-token, req-token-issue, res-cache, api): every
+other rt module must stay free of top-level effects, or a page that imports it only for them loses it.
+
+- **Builds**: Vite's page entry imports only the page's stylesheets (no module script is left for it). The
+  first-render module is bundled apart, one classic script (IIFE) per page, runtime included and tree-shaken, and runs
+  synchronously at the end of `<body>` (§2.2 as amended after S7): `next: { render: 'inline' }` (default) an inline
+  `<script>`; `'file'` one `<script src>` there and `<link rel="preload" as="script">` in `<head>`
+  (`SINTER_NEXT_RENDER` overrides). Everything is in it until the split (1.12): the rest module is a later script.
+  So the mount runs while `document.readyState` is `loading`, with the body parsed: `page()`'s roots are all there.
+- **Dev**: the page's entry is the first-render module itself (a module script in `<head>`, deferred: it runs after
+  the parse, before `DOMContentLoaded`); a change reloads the page.
+- What the generator leaves for a later task is a warning per page (`todo: 'skip'`), not an error, in phase 1.
