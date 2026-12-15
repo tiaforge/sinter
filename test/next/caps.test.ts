@@ -1,4 +1,5 @@
 // The first-render byte count's pure parts (src/next/build/caps.ts; scripts/caps.mjs runs it on built apps)
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { CAPS, attribute, checkCaps, decodeMappings, firstRender, gzip9, mixesRenderers, moduleGroup, pageScripts, staticClosure, toOutPath, type Manifest } from '../../src/next/build/caps.js';
 
@@ -144,5 +145,15 @@ describe('caps: the module table', () => {
     expect(moduleGroup(null)).toBe('(unmapped)');
     expect(mixesRenderers(['rt list', 'main runtime/app'])).toBe(true);
     expect(mixesRenderers(['rt list', 'shared paths', 'page code index.html'])).toBe(false);
+    // memo() is no renderer: sinter-markdown's parser imports it beside the rt modules (the article's chunk)
+    expect(moduleGroup('dist/memo.js')).toBe('helper memo');
+    expect(mixesRenderers(['rt list', 'helper memo', 'shared memo-key'])).toBe(false);
+  });
+
+  it('a helper module imports nothing but src/shared/', () => {
+    const code = readFileSync('src/memo.ts', 'utf8');
+    const specs = [...code.matchAll(/^\s*(?:import|export)\b[^'"]*?from\s*['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? m[2]);
+    expect(specs.length).toBeGreaterThan(0);
+    for (const s of specs) expect(s).toMatch(/^\.\/shared\//);
   });
 });
