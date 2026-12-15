@@ -55,6 +55,7 @@ import { apiOrigins } from './compiler/apis.js';
 import { importModule, loadHelpers, loadingHelpers, unloadedMessage, type NodeHelpers } from './helpers-node.js';
 import { FoldCache, foldReason, foldVerdicts, resolveImport, setAppAliases } from './fold-check.js';
 import { COMPUTE_WORKER } from './compute-worker.js';
+import { notImplemented, pluginBackend, type Backend } from './next/backend.js';
 
 export interface SinterOptions extends ProjectOptions {
   /** run `sinter check` at the end of `vite build` and fail it on type errors: on when the project has TypeScript; `false` turns it off */
@@ -75,6 +76,11 @@ export interface SinterOptions extends ProjectOptions {
    * into the HTML either way, and a page with nothing to run ships no JavaScript either way.
    */
   firstPaint?: boolean | { budget?: number };
+  /**
+   * the back end the pages run on (default `'main'`): `'next'` is the generated page code of
+   * docs/proposals/next-backend.md, not implemented yet. `SINTER_BACKEND` in the environment overrides it.
+   */
+  backend?: Backend;
   /**
    * builds: minify each page's HTML (default true; never in dev): the author's comments out, and the
    * white space the page's stylesheets show to render nothing (docs/minify.md). Before the page is compiled, so
@@ -392,9 +398,11 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   // the options themselves, as nested ones: a typo (`typechek`) fails instead of doing nothing
   retiredOptions(options);
   const OPTIONS = ['typecheck', 'compileHints', 'firstPaint', 'minifyHtml', 'images', 'redirects', 'site', 'sitemap', 'localePrefix', 'prefetch', 'embed', 'compute', 'origins', 'fonts',
-    'content', 'messages', 'openapi', 'apis', 'complexity', 'expansionLimit', 'explainWrites', 'static', 'swap', 'lazy', 'libraries', 'strict'];
+    'content', 'messages', 'openapi', 'apis', 'complexity', 'expansionLimit', 'explainWrites', 'static', 'swap', 'lazy', 'libraries', 'strict', 'backend'];
   const unknown = Object.keys(options).find((k) => !OPTIONS.includes(k));
   if (unknown) throw new Error(`sinter({ ${unknown} }) is not an option.${didYouMean(unknown, OPTIONS)}`);
+  // the next back end (docs/proposals/next-backend.md §5): its build is not written yet
+  if (pluginBackend(options.backend) === 'next') throw notImplemented('sinter()');
   if (options.fonts !== undefined && options.fonts !== false && (typeof options.fonts !== 'object' || options.fonts === null)) {
     throw new Error(`sinter({ fonts }): takes \`false\` or \`{ bundle, preload }\`, not ${JSON.stringify(options.fonts)}`);
   }

@@ -64,6 +64,7 @@ import sse from '../sse.js';
 import { lists, prefetch, type PrefetchPage } from '../prefetch.js';
 import * as prefetchExports from '../prefetch.js';
 import { pagePaths } from '../prefetch-build.js';
+import { notImplemented, renderBackend, type Backend } from '../next/backend.js';
 
 const FEATURES: Record<string, Feature> = { components, nested, lets, dev, sse, optimistic, paginate, persist, cache, back, versions, refresh, for: fanOut, options, keys, 'write-through': writeThrough, fields, form, select, location, typing, 'query-links': queryLinks, navigate, call, debounce, confirm, models, transition, 'signed-in': signedIn };
 
@@ -340,6 +341,11 @@ export interface RenderOptions {
    * layouts and APIs (as `sinter check` reads them) instead of `files`, `components`, `layouts` and `apis`
    */
   project?: RenderProject;
+  /**
+   * the back end the page runs on (docs/proposals/next-backend.md §4.1): default `SINTER_BACKEND`, else `'main'`;
+   * `'next'` is not implemented yet
+   */
+  backend?: Backend;
 }
 
 /** @internal a page of a project on disk, for `sinter render` */
@@ -769,6 +775,8 @@ function noScriptClass(name: string, module: string, given: unknown): string {
 }
 
 export async function render(html: string, options: RenderOptions = {}): Promise<Rendered> {
+  // the next back end (src/testing/next.ts, once it exists)
+  if (renderBackend(options.backend) === 'next') throw notImplemented('render()');
   if (current) { current.destroy(); current = null; }
   releaseLocale();
 
