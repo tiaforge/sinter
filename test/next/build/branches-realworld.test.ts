@@ -100,7 +100,9 @@ describe.skipIf(!chromium || !installed)('RealWorld home on the next back end, c
 
   test('the HTML carries the variants, the head script the facts, the page stylesheet the rules', () => {
     const html = readFileSync(join(out, 'index.html'), 'utf8');
-    expect(html).toMatch(/<head><meta charset="utf-8">.*<script>\(\(\)=>\{let d=document\.documentElement/s);
+    // (one head script: the facts set by the inline early script, before its requests, task 1.15)
+    expect(html).toMatch(/<head><meta charset="utf-8">.*<script>try\{let [^<]*;\[a,i,j\]\.map\(\(v,n\)=>v&&document\.documentElement\.setAttribute\("data-sn-f"\+n,""\)\);[^<]*<\/script>/s);
+    expect(html.match(/<script>/g)).toHaveLength(2);
     expect(html).toMatch(/<li data-sn-v="!f0" class="nav-item"><a class="nav-link" href="\/login">Sign in<\/a><\/li>/);
     expect(html).toMatch(/<div data-sn-v="!f0" class="banner">/);
     expect(html).toMatch(/<li data-sn-v="f0" data-sn-h="\d+" aria-hidden="true" class="nav-item"><a class="nav-link" href="\/\?feed=following">Your Feed<\/a><\/li>/);

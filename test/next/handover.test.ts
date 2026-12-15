@@ -6,7 +6,7 @@
 import { beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { GONE, R, send, type Middleware } from '../../src/next/rt/req.js';
 
-interface Early { p: Promise<Response>; c: AbortController; s: string }
+interface Early { p: Promise<Response>; c: AbortController; h: Record<string, string>; k?: string }
 const er = new Map<string, Early>();
 const win = new EventTarget();
 let sent: Request[];
@@ -25,11 +25,12 @@ beforeEach(() => {
 });
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
-/** an entry as the inline script writes it: started at once, its promise caught */
+/** an entry as the inline script writes it for the request of signature `s`: started at once, its promise caught */
 const early = (url: string, s: string, res: () => Promise<Response> = async () => json({ from: 'early' })) => {
-  const c = new AbortController(), p = res();
+  const c = new AbortController(), p = res(), [, k, ...hs] = s.split('|');
   p.catch(() => {});
-  const e = { p, c, s };
+  const h = Object.fromEntries(hs.map((x) => [x.slice(0, x.indexOf(',')), x.slice(x.indexOf(',') + 1)]));
+  const e = { p, c, h, ...(k == 'same-origin' ? {} : { k }) };
   er.set(url, e);
   return e;
 };

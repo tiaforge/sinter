@@ -23,6 +23,7 @@ import { parseExpression } from '../../compiler/parse.js';
 import type { CompiledParts, PrefetchParts } from '../../compiler/types.js';
 import type { IR, ResourceDef } from '../../ir.js';
 import { BAD_KEY } from '../../shared/keys.js';
+import type { Fact } from './branches.js';
 import { urlStart } from './emit-res.js';
 
 /** `configure({ early })` as the build read it from the app's config module (§3.1, middleware qualification). */
@@ -41,6 +42,8 @@ export interface EarlyHead {
   early: string[];
   /** the resources that could go early and do not, each with why (the build's info line) */
   left: string[];
+  /** the CSS branches' facts are set by `script` (the page needs no facts script of its own) */
+  facts?: true;
 }
 
 type Settings = NonNullable<PrefetchParts['as']>[number];
@@ -60,12 +63,15 @@ interface Req { f: string; url: string; conds: string[] }
 const DEFAULT_CREDENTIALS = 'same-origin';
 
 /**
- * The head of a page: its inline early script (null when it has no request to start), its
- * preconnect and preload links. `cfg`: what the app declared its middleware does to the early requests; `cap`: the
- * bytes the script may take (the cap less what the CSS branches' facts script takes of the same <head> script).
+ * The head of a page: its inline early script (null when it has nothing to do), its preconnect and preload links.
+ * `cfg`: what the app declared its middleware does to the early requests; `facts`: the CSS branches' facts
+ * (gen/branches.ts), which the script sets on <html> too, first, with the names it reads anyway (null: it does not
+ * set them); `cap`: the bytes the script may take.
  */
-export function earlyHead(parts: Parts, cfg: EarlyConfig = {}, cap = EARLY_CAP): EarlyHead {
+export function earlyHead(parts: Parts, cfg: EarlyConfig = {}, facts: Fact[] = [], cap = EARLY_CAP): EarlyHead {
   const ir = parts.ir as IR, pf = parts.prefetch;
+  // (a fact over a name the script does not read as url.ts does (a list): the page keeps its own facts script)
+  if (facts.some((f) => f.k != 'token' && (BAD_KEY.test(f.p) || !!ir.urlArrays?.includes(f.p)))) facts = [];
   const out: EarlyHead = { script: null, links: [], early: [], left: [] };
   const extra = Object.keys(cfg.headers ?? {}).length > 0;
   const cands: Array<{ def: ResourceDef; set: Settings; needs: boolean }> = [];
@@ -91,7 +97,7 @@ export function earlyHead(parts: Parts, cfg: EarlyConfig = {}, cap = EARLY_CAP):
         left.push(`${c.def.name}: ${e.message}`);
       }
     }
-    return { script: reqs.length ? w.script(reqs) : null, early, left };
+    return { script: reqs.length || facts.length ? w.script(reqs, facts) : null, early, left };
   };
   let best = make(cands);
   const ok = best.early.map((n) => cands.find((c) => c.def.name == n)!);
@@ -113,6 +119,7 @@ export function earlyHead(parts: Parts, cfg: EarlyConfig = {}, cap = EARLY_CAP):
   }
   out.links.unshift(...[...origins].map((o) => `<link rel="preconnect" href="${attr(o)}" crossorigin>`));
   out.script = best.script;
+  if (facts.length) out.facts = true;
   return out;
 }
 
@@ -263,7 +270,7 @@ class Writer {
       this.used.add('S');
       const test = (p: string[]) => [p.length ? `S.length==${p.length}` : '!S.length', ...p.flatMap((x, i) => (x[0] == ':' ? [] : [`S[${i}]==${S(x)}`]))].join('&&');
       return `${v}=${chain.map((p) => `${test(p)}?${p.includes(':' + name) ? `decodeURIComponent(S[${p.indexOf(':' + name)}])` : q}:`).join('')}${q}`;
-    }), ...[...this.pages].map(([m, v]) => `${v}=Math.max(parseInt(${this.vars.get(m)})||1,1)-1`)];
+    }), ...[...this.pages].map(([m, v]) => `${v}=Math.max(~-parseInt(${this.vars.get(m)}),0)`)];
   }
 
   /** `code` with each `$url` variable only a pager's page reads written in its place. */
@@ -279,6 +286,29 @@ class Writer {
       head.splice(def, 1);
     }
     return head;
+  }
+
+  /**
+   * `body` with each `$url` variable that is only compared with one string (`j=="following"`, `j!="following"`) read as
+   * that comparison once: `j=q("feed")=="following"`, then `j`, `!j`. (Each use an operand of `&&`, `||`, `?:`, a list
+   * or a call: the places a bare name or `!name` stands for the comparison.)
+   */
+  private flags(head: string[], body: string): string {
+    for (const v of this.vars.values()) {
+      const def = head.findIndex((h) => h.startsWith(v + '='));
+      if (def < 0) continue;
+      const rest = head.filter((_, i) => i != def).join(',') + ';' + body;
+      const any = new RegExp(`(?<![\\w$."])${v}(?![\\w$"])`, 'g');
+      const cmp = new RegExp(`(?<=^|[;,&|?:(\\[])${v}(==|!=)("(?:[^"\\\\]|\\\\.)*")(?=$|[;,&|?:)\\]])`, 'g');
+      const uses = [...rest.matchAll(any)].length, cmps = [...rest.matchAll(cmp)];
+      if (!cmps.length || cmps.length != uses || new Set(cmps.map((m) => m[2])).size != 1) continue;
+      const lit = cmps[0]![2]!, code = head[def]!.slice(v.length + 1);
+      head[def] = `${v}=${/^[\w$.]+(\([^()]*\))?$/.test(code) ? code : `(${code})`}==${lit}`;
+      const fix = (x: string) => x.replace(cmp, (_, op: string) => (op == '==' ? v : '!' + v));
+      for (let i = 0; i < head.length; i++) if (i != def) head[i] = fix(head[i]!);
+      body = fix(body);
+    }
+    return body;
   }
 
   /**
@@ -409,8 +439,9 @@ class Writer {
 
   /**
    * The fetch function of an API's settings: req.ts's headers (`Accept`, the API's own, what the app's middleware adds)
-   * and credentials, the token as req-token.ts sends it; the signature as handover.ts computes it (method, credentials,
-   * each header `name,value` in Headers' order, lowercase names), written at build with the token's part in its place.
+   * and credentials, the token as req-token.ts sends it; the headers object in Headers' order (lowercase names, sorted,
+   * the token's in its place), which handover.ts compares with the page's request, with the credentials (`k`) when
+   * they are not fetch's default.
    */
   private fetcher(set: Settings, extra: Record<string, string> | undefined): string {
     const h = new Headers();
@@ -429,19 +460,22 @@ class Writer {
       const fields = pairs.map(([k, v]) => [k, `${key(k)}:${S(v)}`]);
       if (t) fields.push([th!, `...${tv}&&{${key(th!)}:${S(t.p)}+${tv}}`]);
       const headers = `{${fields.sort((a, b) => (a[0]! < b[0]! ? -1 : 1)).map((f) => f[1]).join(',')}}`;
-      const s = `${S(`GET|${c}|`)}+Object.entries(h).join("|")`;
       // (same-origin: fetch's default; `p.catch(Date)`: a handler that never throws, so a failed or aborted early request
       // does not reject unhandled)
-      e = [name, `${name}=u=>{u=new URL(\u0001+u,L).href;let c=new AbortController,h=${headers},p=fetch(u,{headers:h,${c == 'same-origin' ? '' : `credentials:${S(c)},`}signal:c.signal,priority:"high"});p.catch(Date);M.set(u,{p,c,s:${s}})}`];
+      e = [name, `${name}=u=>{u=new URL(\u0001+u,L).href;let c=new AbortController,h=${headers},p=fetch(u,{headers:h,${c == 'same-origin' ? '' : `credentials:${S(c)},`}signal:c.signal,priority:"high"});M.set(u,{p,c,h${c == DEFAULT_CREDENTIALS ? '' : `,k:${S(c)}`}},p.catch(Date))}`];
       this.fetchers.set(id, e);
     }
     return e[0];
   }
 
-  /** The whole script: its names, the tokens, the `$url` reads, the helpers it uses, then the requests. */
-  script(reqs: Req[]): string {
+  /**
+   * The whole script: its names, the tokens, the `$url` reads, the helpers it uses, then the facts (branches.ts
+   * `headScript`'s: `data-sn-f<i>` on <html> for each true one, as the page computes it), then the requests.
+   */
+  script(reqs: Req[], facts: Fact[] = []): string {
+    const fs = facts.map((f) => f.k == 'token' ? this.token({ s: f.storage == 'local' ? 'l' : 's', k: f.key }) : f.k == 'eq' ? `${this.url(f.p)}==${S(f.v)}` : this.url(f.p));
     const head: string[] = ['L=location'];
-    if (reqs.length) head.push('M=globalThis[Symbol.for("sinter.er")]=new Map');
+    if (reqs.length) head.push('M=self[Symbol.for("sinter.er")]=new Map');
     const urls = this.urlCode();
     if (this.used.has('S')) head.push('S=L.pathname.split("/").filter(Boolean)');
     if (this.used.has('q')) head.push('q=n=>new URLSearchParams(L.search).getAll(n).pop()');
@@ -472,13 +506,23 @@ class Writer {
     }), ...[...this.tokens].map(([k, v]) => `${v}=${k[0] == 's' ? 'sessionStorage' : 'localStorage'}.getItem(${S(k.slice(1))})`), ...urls);
     // (a path value `$hv` refuses throws: that request is not made, as the page makes none; one before others has its
     // own `try`, so theirs still go)
-    const body = calls.map((r, i) => {
+    let body = (fs.length ? `[${fs.join(',')}].map((v,n)=>v&&document.documentElement.setAttribute("data-sn-f"+n,""));` : '') + calls.map((r, i) => {
       const c = (r.conds.length ? `${r.conds.join('&&')}&&` : '') + `${r.f}(${r.url});`;
       return i < calls.length - 1 && c.includes('H(') ? `try{${c}}catch{}` : c;
     }).join('');
     this.inlineOnce(head, body);
+    body = this.flags(head, body);
+    // (`E` used once, on a name: written in its place)
+    const e = head.findIndex((h) => h.startsWith('E=v=>')), calls1 = [...(head.join(',') + body).matchAll(/(?<![\w$])E\(/g)];
+    const one = /(?<![\w$])E\(([\w$]+)\)/.exec(body);
+    if (e >= 0 && calls1.length == 1 && one) {
+      const v = one[1]!;
+      body = body.replace(one[0], `(${head[e]!.slice(5).replace(/(?<![\w$])v(?![\w$])/g, v)})`);
+      head.splice(e, 1);
+    }
     // (one `try` around it all: what else throws (a segment that does not decode, which the page reads otherwise,
     // storage that refuses) sends nothing more early; the page sends its own)
-    return `try{let ${head.join(',')};${body}}catch{}`;
+    // (`self`: the window, handover.ts's `globalThis`; the last statement's `;` left out)
+    return `try{let ${head.join(',')};${body.replace(/;$/, '')}}catch{}`;
   }
 }

@@ -85,7 +85,7 @@ describe.skipIf(!chromium)('the inline early script in a built app', () => {
   test('in <head>: the `$url` request in the script, the constant one a preload link; within the cap', () => {
     const html = readFileSync(join(out.plain!, 'index.html'), 'utf8'), head = html.slice(0, html.indexOf('</head>'));
     const script = /<script>(.*?)<\/script>/.exec(head)?.[1];
-    expect(script).toContain('F("/api/items"+(a!=null?"?q="+E(a):""))');
+    expect(script).toContain('F("/api/items"+(a!=null?"?q="+(a=="."?"%2E":a==".."?"%2E%2E":encodeURIComponent(a)):""))');
     expect(script).not.toContain('/api/tags');
     expect(script!.length).toBeLessThanOrEqual(800);
     expect(head).toContain('<link rel="preload" as="fetch" crossorigin href="/api/tags">');

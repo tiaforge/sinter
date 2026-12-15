@@ -7,6 +7,7 @@ import { describe, expect, test } from 'vitest';
 import { $hq, $hv, readUrl } from '../../../src/shared/url.js';
 import type { IR } from '../../../src/ir.js';
 import { EARLY_CAP, earlyHead, fold } from '../../../src/next/gen/inline.js';
+import { headScript, type Fact } from '../../../src/next/gen/branches.js';
 import { generatePage } from '../../../src/next/gen/index.js';
 import { earlyDeclared } from '../../../src/request-hooks.js';
 import { compileFixture, fixtureOpts } from './fixtures.js';
@@ -25,8 +26,8 @@ function run(script: string, href: string, token: string | null = null) {
   };
   const storage = { getItem: (k: string) => (k == 'jwt' ? token : null) };
   try {
-    new Function('location', 'localStorage', 'sessionStorage', 'fetch', script)(new URL(href), storage, storage, fetch);
-    const m = (globalThis as Record<symbol, unknown>)[ER] as Map<string, { p: Promise<Response>; c: AbortController; s: string }> | undefined;
+    new Function('self', 'location', 'localStorage', 'sessionStorage', 'fetch', script)(globalThis, new URL(href), storage, storage, fetch);
+    const m = (globalThis as Record<symbol, unknown>)[ER] as Map<string, { p: Promise<Response>; c: AbortController; h: Record<string, string>; k?: string }> | undefined;
     return { sent, map: m ?? new Map() };
   } finally { delete (globalThis as Record<symbol, unknown>)[ER]; }
 }
@@ -54,8 +55,9 @@ const modelName = (m: unknown) => String(m).replace(/^\$url\./, '');
 
 /** The headers req.ts and req-token.ts send for a request (no API headers in these pages), lowercase, sorted. */
 const headers = (token: string | null) => ({ accept: 'application/json', ...(token ? { authorization: `Token ${token}` } : {}) });
-/** rt/handover.ts's signature of a GET request req.ts makes */
+/** rt/handover.ts's signature of a GET request req.ts makes, and of an entry */
 const signature = (h: Record<string, string>) => ['GET', 'same-origin', ...Object.entries(h).sort().map(([k, v]) => `${k},${v}`)].join('|');
+const entrySignature = (e: { h: Record<string, string>; k?: string }) => ['GET', e.k || 'same-origin', ...Object.entries(e.h)].join('|');
 
 describe('the inline early script', () => {
   test('home: `$url` from the query, a numbered pager on `$url.page`, `when` over `$url`, a token request', () => {
@@ -75,7 +77,7 @@ describe('the inline early script', () => {
       for (const s of sent) {
         expect(s.priority).toBe('high');
         expect(s.headers).toEqual(headers(token));
-        expect(map.get(s.url)!.s).toBe(signature(headers(token)));
+        expect(entrySignature(map.get(s.url)!)).toBe(signature(headers(token)));
         expect(map.get(s.url)!.c.signal).toBe(s.signal);
       }
     }
@@ -105,7 +107,7 @@ describe('the inline early script', () => {
   test('storage that throws: nothing early, and no error', () => {
     const head = earlyHead(parts('inline'));
     const sent: string[] = [];
-    expect(() => new Function('location', 'localStorage', 'fetch', head.script!)(new URL('https://a.org/article/x'), { getItem() { throw new Error('denied'); } }, (u: string) => { sent.push(u); return Promise.resolve(); })).not.toThrow();
+    expect(() => new Function('self', 'location', 'localStorage', 'fetch', head.script!)(globalThis, new URL('https://a.org/article/x'), { getItem() { throw new Error('denied'); } }, (u: string) => { sent.push(u); return Promise.resolve(); })).not.toThrow();
     delete (globalThis as Record<symbol, unknown>)[ER];
     expect(sent).toEqual([]);
   });
@@ -122,7 +124,7 @@ describe('the inline early script', () => {
     const { sent, map } = run(head.script!, 'https://app.example.org/');
     const h = { accept: 'application/json', 'x-app': 'v1' };
     expect(sent.map((s) => [s.url, s.headers])).toEqual([['https://app.example.org/api/one', h]]);
-    expect(map.get('https://app.example.org/api/one')!.s).toBe(signature(h));
+    expect(entrySignature(map.get('https://app.example.org/api/one')!)).toBe(signature(h));
   });
 
   test('a page without resources, a resource that loads late: no script, no handover module', () => {
@@ -135,6 +137,35 @@ describe('the inline early script', () => {
     expect(none.early!.script).toBeNull();
     expect(none.imports).not.toContain('@tiaforge-ui/sinter/next/handover');
     expect(generatePage(parts('articles'), { todo: 'skip', ...fixtureOpts('articles') }).early).toBeUndefined();
+  });
+
+  test('the CSS branches\' facts: set by the script as branches.ts\'s own head script sets them, before the requests', () => {
+    const facts: Fact[] = [{ k: 'token', api: 'main', storage: 'local', key: 'jwt' }, { k: 'set', p: 'slug' }, { k: 'eq', p: 'tab', v: 'posts' }, { k: 'set', p: 'q' }, { k: 'eq', p: 'user', v: 'a b' }];
+    const p = parts('inline'), head = earlyHead(p, {}, facts), own = headScript(facts, p.prefetch!.path);
+    expect(head.facts).toBe(true);
+    // (no request dropped for them here: the facts cost less than their own script)
+    expect(head.script!.length).toBeLessThanOrEqual(EARLY_CAP);
+    const attrs = (src: string, href: string, token: string | null) => {
+      const set: string[] = [], u = new URL(href);
+      const document = { documentElement: { setAttribute: (n: string) => set.push(n) } };
+      const storage = { getItem: (k: string) => (k == 'jwt' ? token : null) };
+      new Function('self', 'document', 'location', 'localStorage', 'sessionStorage', 'fetch', src)(globalThis, document, u, storage, storage, () => Promise.reject(new Error('offline')));
+      delete (globalThis as Record<symbol, unknown>)[ER];
+      return set;
+    };
+    for (const h of ['/', '/article/x', '/article/x?slug=y', '/?slug=', '/?slug=0&q=1', '/p/a%20b/posts', '/p/u/other?tab=posts', '/x/y/z?tab=posts&q=&user=a+b'])
+      for (const token of [null, '', 't']) expect(attrs(head.script!, 'https://a.org' + h, token), `${h} ${token}`).toEqual(attrs(own, 'https://a.org' + h, token));
+    // a fact over a list parameter: the page keeps its own facts script
+    expect(earlyHead({ ...p, ir: { ...p.ir, urlArrays: ['q'] } }, {}, facts).facts).toBeUndefined();
+  });
+
+  test('a page with CSS branches: one head script, the facts in the early script; its own facts script only without one', () => {
+    const g = (early: boolean) => generatePage(parts('early'), { todo: 'skip', ...fixtureOpts('early'), branches: true, ...(early ? { early: {} } : {}) });
+    const both = g(true), alone = g(false);
+    expect(alone.head).toMatch(/data-sn-f/);
+    expect(both.head).toBeNull();
+    expect(both.early!.facts).toBe(true);
+    expect(both.early!.script).toContain('b=q("tab")=="mine";[a,b].map((v,n)=>v&&document.documentElement.setAttribute("data-sn-f"+n,""));a&&F("user");F("items")}catch{}');
   });
 
   test('fold joins adjacent string literals at the top level only', () => {

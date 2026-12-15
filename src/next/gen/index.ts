@@ -179,9 +179,13 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     });
     body.unshift(`  ${im.rt('dom', 'unvary')}();`, ...holds);
   }
-  // the inline early script's requests (after the facts script in the same <head> script: the cap is for both), given
-  // to the page through rt/handover.ts (its one top-level statement hooks it in)
-  const early = opts.early ? earlyHead(parts as Parameters<typeof earlyHead>[0], opts.early, EARLY_CAP - (br?.head ? br.head.length + 1 : 0)) : undefined;
+  // the inline early script: the CSS branches' facts set with the names it reads anyway, then the requests, given to
+  // the page through rt/handover.ts (its one top-level statement hooks it in); facts it cannot set keep their own
+  // script, first in the same <head> script, and the cap is for both
+  let early = opts.early ? earlyHead(parts as Parameters<typeof earlyHead>[0], opts.early, br?.facts ?? []) : undefined;
+  let flags = br?.head ?? null;
+  if (early?.facts) flags = null;
+  else if (early && flags) early = earlyHead(parts as Parameters<typeof earlyHead>[0], opts.early!, [], EARLY_CAP - flags.length - 1);
   if (early?.early.length) im.side(RT + 'handover');
   const mount = `${format == 'module' ? '' : 'return '}${page}(${PS}, ${T}, (${pg ?? ''}) => {`;
   const code = [
@@ -196,7 +200,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     format == 'module' ? '});' : '}, sn$o);',
     '',
   ].join('\n');
-  return { code, html: br?.html ?? html, templates, imports: im.specifiers(), todo, ...(opts.branches ? { css: br?.css ?? '', head: br?.head ?? null, notes: br?.notes ?? [] } : {}), ...(early ? { early } : {}) };
+  return { code, html: br?.html ?? html, templates, imports: im.specifiers(), todo, ...(opts.branches ? { css: br?.css ?? '', head: flags, notes: br?.notes ?? [] } : {}), ...(early ? { early } : {}) };
 }
 
 /** An array literal's elements, a hole for each null (no trailing holes). */

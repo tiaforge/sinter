@@ -448,20 +448,23 @@ branch a stored token opens once its resource loads is written before its anchor
 
 ## The inline early script (task 1.15, gen/inline.ts)
 
-- In a build, each page's `<head>` gets (at main's head mark, else at the start of `<head>`) one inline `<script>`:
-  the CSS branches' facts script (task 1.16), then `;` and the early requests' script, which starts the requests whose URL only the browser knows: it reads `location` (`$url` as url.ts reads it:
-  the query's last value, the first `data-sn-path` pattern with as many segments), the stored token
-  (req-token.ts's storage and key) and nothing else. Each goes out with `priority: 'high'`, the headers req.ts and
-  req-token.ts send (`accept`, the API's static headers, the token header when one is stored, `configure({ early:
-  { headers } })`'s), the API's credentials, and is put in `globalThis[Symbol.for('sinter.er')]` (absolute URL ->
-  `{ p, c, s }`, handover.ts above). The URL is the resource's own compiled URL function printed again (literals,
-  `$.$url.<name>`, operators, `$hv`, `$hq`), the pager's parameters added as res-pager.ts adds them; code of any other
-  shape leaves the resource to the page. A request whose API needs the token is made only with one stored; a path
-  value `$hv` refuses skips that request only.
+- In a build, each page's `<head>` gets (at main's head mark, else at the start of `<head>`) one inline `<script>`
+  that sets the CSS branches' facts (task 1.16: `data-sn-f<i>` on `<html>`, computed as branches.ts `headScript`
+  computes them, with the names the requests read anyway) and starts the requests whose URL only the browser knows:
+  it reads `location` (`$url` as url.ts reads it: the query's last value, the first `data-sn-path` pattern with as
+  many segments), the stored token (req-token.ts's storage and key) and nothing else. (A fact the script cannot read,
+  over a list parameter, keeps branches.ts's own facts script, first in the same `<script>`, the cap for both.) Each
+  request goes out with `priority: 'high'`, the headers req.ts and req-token.ts send (`accept`, the API's static
+  headers, the token header when one is stored, `configure({ early: { headers } })`'s), the API's credentials, and is
+  put in `self[Symbol.for('sinter.er')]` (absolute URL -> `{ p, c, h, k? }`, handover.ts above: `h` the headers object
+  in Headers' order, `k` the credentials unless `same-origin`). The URL is the resource's own compiled URL function
+  printed again (literals, `$.$url.<name>`, operators, `$hv`, `$hq`), the pager's parameters added as res-pager.ts
+  adds them; code of any other shape leaves the resource to the page. A request whose API needs the token is made
+  only with one stored; a path value `$hv` refuses skips that request only; a segment that does not decode, or storage
+  that refuses, ends the script (the page's code sets nothing it needs: `unvary()` keeps the variants right).
 - A constant URL a link can request as the page will (main's `preloaded`: no token, no headers, no `model`) is a
   `<link rel="preload" as="fetch" crossorigin>` instead; an API on another origin gets a `preconnect` link.
-- Cap: 800 B raw (caps.ts `CAPS.inline`) for the whole head script, facts and requests (`earlyHead`'s `cap`: 800
-  less the facts script and its `;`); over it, the request whose removal shrinks the script most is left to the
+- Cap: 800 B raw (caps.ts `CAPS.inline`) for the whole head script, facts and requests; over it, the request whose removal shrinks the script most is left to the
   page, one by one (the build's info line lists them); a script over 600 B is a warning.
 - Source: `CompiledParts.prefetch` compiled with `backend: 'next'` (compiler addition 1): each entry's resource name
   `n`, its API's settings `a` (into `as`), `r` needs the token, `p` preloaded, `l` waits for the page (`lo`,

@@ -174,7 +174,8 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
     if (g.early) earlies.set(rel, g.early); else earlies.delete(rel);
     // (one <head> script: the CSS branches' facts, then the early requests)
     const inline = (g.head ? g.head.length + 1 : 0) + (g.early?.script?.length ?? 0);
-    if (inline > EARLY_WARN) r?.logger.warn(`sinter (backend next): ${rel}: the inline head script is ${inline} B (facts ${g.head?.length ?? 0} B, requests ${g.early?.script?.length ?? 0} B; more than ${EARLY_WARN} B, the caps fail above 800 B)`);
+    if (g.early?.left.length) r?.logger.info(`sinter (backend next): ${rel}: requested by the page's code, not early: ${g.early.left.join('; ')}`);
+    if (inline > EARLY_WARN) r?.logger.warn(`sinter (backend next): ${rel}: the inline head script is ${inline} B (${g.head ? `the facts' own script ${g.head.length} B, ` : ''}more than ${EARLY_WARN} B; the caps fail above 800 B)`);
     const todo = g.todo.join('; ');
     if (todo && said.get(rel) !== todo) { said.set(rel, todo); r?.logger.warn(`sinter (backend next): ${rel}: not generated yet, left out: ${todo}`); }
     const code = g.code === null ? null : renderModule(g.code, o.config ?? null);

@@ -38,7 +38,7 @@ beforeAll(async () => {
   await import('../../src/next/rt/handover.js');
   await import('../../src/next/rt/req-token.js');
 });
-const early = new Map<string, { p: Promise<Response>; c: AbortController; s: string }>();
+const early = new Map<string, { p: Promise<Response>; c: AbortController; h: Record<string, string> }>();
 
 beforeEach(() => {
   sent = []; timers = []; local = new Map();
@@ -267,7 +267,7 @@ describe('signed out', () => {
 describe('the inline script\'s response', () => {
   test('adopted: no second request, its data loaded', async () => {
     const c = new AbortController(), p = Promise.resolve(json({ from: 'early' }));
-    early.set('http://localhost/api/items?tag=a', { p, c, s: 'GET|same-origin|accept,application/json' });
+    early.set('http://localhost/api/items?tag=a', { p, c, h: { accept: 'application/json' } });
     const { r } = mount();
     await settle();
     expect(sent).toHaveLength(0);
@@ -277,7 +277,7 @@ describe('the inline script\'s response', () => {
 
   test('a different request (the URL changed before the load): the early one aborted, this one sent', async () => {
     const c = new AbortController();
-    early.set('http://localhost/api/items?tag=a', { p: new Promise(() => {}), c, s: 'GET|same-origin|accept,application/json|x-other,1' });
+    early.set('http://localhost/api/items?tag=a', { p: new Promise(() => {}), c, h: { accept: 'application/json', 'x-other': '1' } });
     mount();
     await settle();
     expect(c.signal.aborted).toBe(true);

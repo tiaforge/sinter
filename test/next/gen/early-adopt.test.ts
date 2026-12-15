@@ -42,7 +42,7 @@ test('the page takes the script\'s requests: none goes out again', async () => {
   const storage = { getItem: (k: string) => (k == 'jwt' ? token : null), setItem() {}, removeItem() {} };
   // the head: its requests, as the browser's fetch has them
   const early: string[] = [];
-  new Function('location', 'localStorage', 'fetch', g.early!.script!)(new URL(href), storage, (u: string) => {
+  new Function('self', 'location', 'localStorage', 'fetch', g.early!.script!)(globalThis, new URL(href), storage, (u: string) => {
     early.push(u);
     return Promise.resolve(json({ articles: [{ slug: 's', id: 1, title: 'Early', createdAt: '2026-03-04' }], articlesCount: 31 }));
   });
