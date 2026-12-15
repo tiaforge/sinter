@@ -5,18 +5,21 @@ import { list } from "@tiaforge-ui/sinter/next/list";
 import { url } from "@tiaforge-ui/sinter/next/url";
 import { on, listen } from "@tiaforge-ui/sinter/next/events";
 import { handlers } from "@tiaforge-ui/sinter/next/handlers";
-import { act } from "@tiaforge-ui/sinter/next/act";
+import { opt, act } from "@tiaforge-ui/sinter/next/act";
+import { items } from "@tiaforge-ui/sinter/next/items";
+import { through } from "@tiaforge-ui/sinter/next/res-write";
 import { relative } from "@tiaforge-ui/sinter/next/helpers";
 const T = ["\n  <article>\n    <time></time>\n    <button>★</button>\n  </article>\n", "<p>No messages</p>", "<p></p>"];
 const PS = {"p":[],"r":[[0],0,[3,4,5,6,7],0,0,0,0,0,[8],0,[10,11],0,[13,14]],"x":{"$locale":0,"$url":12,"$now":8,"$r.messages":10,"$meta.messages":2}};
 const H = [[{ e: "click", a: act({ m: "PATCH", u: ($) => "/api/email/message/flags", b: ($) => ({account_id: $.m.account_id, mailbox: $.m.mailbox, uid: $.m.uid, flags: ['\\Flagged'], set: !$.m.is_flagged}), q: 1, x: ($) => {$.$f.emitAt(0)('toast', $.$error.message)
-} }) }], [{ e: "click", f: ($) => {$.$f.page("messages", 'first')
+}, o: opt(($) => {$.$f.merge(["messages"], $.m, {is_flagged: !$.m.is_flagged})
+}), ap: through({"tg":[{"r":"messages","v":"m"}]}) }) }], [{ e: "click", f: ($) => {$.$f.page("messages", 'first')
 } }], [{ e: "click", f: ($) => {$.$f.page("messages", 'next')
 } }]];
 page(PS, T, (pg) => {
   url(pg);
   listen(pg, ["click"]);
-  handlers(pg, H);
+  handlers(pg, H, { ...items(pg) });
   tpl(0);
   tpl(1);
   tpl(2, (n) => {
@@ -33,4 +36,4 @@ page(PS, T, (pg) => {
   when(root(4), 1, ($) => (!$.$r.messages.length), [11], 2);
 });
 
-// todo: ["server-event streams (`<sn-sync>`) (phase 3)","`$now` (not planned yet)","keyset pagination (`paginate: { keyset }`) (not planned yet)","optimistic actions (`data-sn-optimistic`) (task 1.11)","write-through of an action's response (task 1.11)"]
+// todo: ["server-event streams (`<sn-sync>`) (phase 3)","`$now` (not planned yet)","keyset pagination (`paginate: { keyset }`) (not planned yet)"]

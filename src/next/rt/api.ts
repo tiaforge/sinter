@@ -5,7 +5,11 @@
 // `T.changed`), a failed load's report in res.ts (`onFail.f`, set below: the module's one top-level statement).
 //
 // The formatters `date`, `relative`, `number`, `bytes` are helpers.ts's (task 1.8): `configure({ locale })` is their
-// locale (`L.get`). Not here yet (later phases; each throws a clear error if called): a resource's writes (`upsert`, `merge`, `remove`, `subscribe`: res-write.ts, phase 2); the
+// locale (`L.get`). A resource's writes (`upsert`, `merge`, `remove`), `request()` and `optimistic()` (task 1.11) are
+// api-writes.ts's, through `W`: items.ts and res-optimistic.ts would otherwise ride along in every page whose app code
+// calls `instance()` (RealWorld's islands do, for reads), in its first render. The build imports api-writes.ts with an
+// app module that calls one of them (src/next/build/plugin.ts `writesHook`); render() always does. Not here yet (later
+// phases; each throws a clear error if called): `subscribe` (phase 3, with the streams' changes); the
 // `/retry`, `/ws`, `/messages` entries are modules of their own (phases 2 and 3). `configure()` keeps every option
 // main has (and `early`, §3.1); the ones no phase-1 module reads yet (`transport`, `retry`, `confirm`, `fieldErrors`,
 // `locale`, `sessionProbe`) are stored in `cfg` for the modules that will.
@@ -18,7 +22,7 @@ import { schemesOf, STYLE_BAD, urlAllowed } from '../../shared/safe.js';
 import type { Page } from './core.js';
 import { schemes } from './dom.js';
 import { href, navigate as go, replace, session, storage } from './env.js';
-import { R, SinterError, apiFor, type Api, type Middleware, type Token } from './req.js';
+import { R, SinterError, apiFor, type Api, type Middleware, type SendInit, type Token } from './req.js';
 import { L } from './helpers.js';
 import { onFail, pages, type Res } from './res.js';
 import { clearStored } from './stored.js';
@@ -100,12 +104,32 @@ export interface App {
   /** the page scope: `$r`, `$meta`, … */
   readonly page: any;
   resource<T extends object = any>(name: string): Resource<T>;
+  /** a request through the app's middleware (main's `app.request`) */
+  request(url: string, init?: SendInit): Promise<unknown>;
+  /** `change` (writes to resources) shown at once as an optimistic layer: kept when `run()` resolves, rolled back when it throws */
+  optimistic<T>(change: () => void, run: () => Promise<T>): Promise<T>;
 }
 
 /** A call of something the next back end does not have yet. */
 const later = (what: string) => (): never => { throw Error(`sinter: ${what} is not in the next back end yet`); };
 
-/** The app's view of resource `r` (read, reload, replace; the writes come with res-write.ts). */
+/** What api-writes.ts gives: a resource's writes (items.ts), `request` (req.ts `send`), `optimistic` (res-optimistic.ts). */
+export interface Writes {
+  u(r: Res, x: any): void;
+  m(r: Res, k: any, f: any): void;
+  x(r: Res, k: any): void;
+  q(url: string, init?: SendInit): Promise<unknown>;
+  o<T>(pg: Page, change: () => void, run: () => Promise<T>): Promise<T>;
+}
+/** api-writes.ts's functions, once it is imported (`w`). */
+export const W: { w?: Writes } = {};
+/** api-writes.ts's functions, or a clear error. */
+const w = (what: string): Writes => {
+  if (!W.w) throw Error(`sinter: ${what} needs @tiaforge-ui/sinter/next/api-writes (the build imports it with an app module that calls it)`);
+  return W.w;
+};
+
+/** The app's view of resource `r` (read, reload, replace, write). */
 function view(r: Res): Resource {
   const key = r.o.k ?? null, list = () => (key ? r.data as any[] : []),
     keyOf = (x: any): string => (typeof x == 'string' ? x : (key ?? []).map((f) => x[f]).join('\x1f')),
@@ -118,7 +142,8 @@ function view(r: Res): Resource {
     // copy-on-write: a new list, one row per key (a duplicate replaces the first), as a load stores it
     replace: (d) => r.set(key ? [...new Map((Array.isArray(d) ? d : []).map((x) => [keyOf(x), x])).values()] : d, r.meta.total),
     refresh: () => r.load(),
-    upsert: later('resource().upsert()'), merge: later('resource().merge()'), remove: later('resource().remove()'),
+    // (items.ts's: cleaned of `__proto__` / `constructor` / `prototype` there, under optimistic layers)
+    upsert: (x) => w('resource().upsert()').u(r, x), merge: (k, f) => w('resource().merge()').m(r, k, f), remove: (k) => w('resource().remove()').x(r, k),
     subscribe: later('resource().subscribe()'),
   };
 }
@@ -135,6 +160,8 @@ export function instance(root: Document | Element): App {
       if (!r) throw Error(`sinter: no resource ${name}`);
       return view(r);
     },
+    request: (u, i) => w('request()').q(u, i),
+    optimistic: (c, run) => w('optimistic()').o(pg, c, run),
   };
 }
 

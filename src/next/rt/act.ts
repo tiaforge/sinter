@@ -11,15 +11,18 @@
 // a 401 nothing shows goes to its API's sign-in page, else the error is unhandled (`sn-error`, `onError`). `then` and
 // `catch` run in the context of the event that triggered the action (url.ts `U.e`). A page gone meanwhile runs neither.
 //
-// Not here yet: optimistic changes and write-through (task 1.11), `data-sn-retry` (phase 2): the generator refuses
-// them (`Cx.later`).
+// An optimistic change (`o`, res-optimistic.ts `opt`) is made as the action starts (after `when` and the question);
+// its request's success commits it, a failure (or a `latest` trigger replacing a waiting one) drops it. On a success,
+// write-through (`ap`, res-write.ts `through`) applies the response after the commit and before `then`, so `then`
+// has the last word (main's order). Not here yet: `data-sn-retry` (phase 2), refused by the generator (`Cx.later`).
 import { C, type Fn, type Page } from './core.js';
 import { listen } from './env.js';
 import { SinterError, isAbort, send, toError } from './req.js';
 import type { Res, ResExt } from './res.js';
 import type { CallContext } from './res-call.js';
 import { cfg, signIn, unhandled } from './api.js';
-import { B, as, debounce, exec, type Act } from './handlers.js';
+import { B, as, debounce, exec, fns, type Act } from './handlers.js';
+import { record } from './res-optimistic.js';
 import { U } from './url.js';
 
 /** A form's body (form.ts `form`): the form's own fields, or form encoding. */
@@ -55,10 +58,17 @@ export interface ActDef {
   k?: Fn;
   h?: Fn;
   d?: number;
+  /** the optimistic change (res-optimistic.ts `opt`): made as it starts, its `settle(ok)` returned */
+  o?: (pg: Page, s: any, el: Element) => Settle;
+  /** write-through (res-write.ts `through`): applies a success's response, before `then` */
+  ap?: (pg: Page, s: any, m: string, url: string, body: unknown, result: unknown) => void;
 }
 
+/** An optimistic change's end: kept (`ok`) or rolled back. */
+type Settle = (ok?: unknown) => void;
+
 /** An element's runs: how many are running, the queued ones, the one waiting (`latest`), the controls disabled. */
-interface St { n: number; q: Array<() => void>; w: (() => void) | null; off: HTMLInputElement[] | null }
+interface St { n: number; q: Array<() => void>; w: (() => void) | null; off: HTMLInputElement[] | null; d?: Settle }
 
 /** An action function's `signal` on page `pg`: aborted when the page is hidden (pagehide), then a new one. */
 function hide(pg: Page & { hd?: AbortController }): AbortSignal {
@@ -99,9 +109,13 @@ function fire(pg: Page, a: ActDef, el: any, rs: any, e: Event | null): void {
     return unhandled(toError(x), el);
   }
   const go = () => {
-    const run = () => void send_(pg, a, el, rs, st, url, body, u);
+    let d: Settle | undefined;
+    // the optimistic change reads the trigger's `$event` too: a throw is the page's error, nothing is sent
+    try { d = a.o?.(pg, s, el); } catch (x) { return unhandled(toError(x), el); }
+    const run = () => void send_(pg, a, el, rs, st, url, body, u, d);
     if (!st.n) run();
-    else if (a.q == 2) { st.w || B.n++; st.w = run; }
+    // (`latest`: the waiting one it replaces is rolled back)
+    else if (a.q == 2) { st.w ? st.d?.() : B.n++; st.w = run; st.d = d; }
     else { B.n++; st.q.push(run); }
   };
   // a question first: the action runs only when the user agrees (`configure({ confirm })`, else the browser's; a
@@ -113,7 +127,7 @@ function fire(pg: Page, a: ActDef, el: any, rs: any, e: Event | null): void {
 }
 
 /** Sends action `a` (or calls its function) and runs what follows. */
-async function send_(pg: Page, a: ActDef, el: any, rs: any, st: St, url: string, body: unknown, u: Event | null): Promise<void> {
+async function send_(pg: Page, a: ActDef, el: any, rs: any, st: St, url: string, body: unknown, u: Event | null, d?: Settle): Promise<void> {
   // where the element is now: a failure is reported where it still is
   const up: Element[] = [];
   for (let x = el.parentElement; x; x = x.parentElement) up.push(x);
@@ -134,10 +148,14 @@ async function send_(pg: Page, a: ActDef, el: any, rs: any, st: St, url: string,
         throw new SinterError(null, x, d ?? String(x), d);
       }
     } else result = await send(url, { method: a.m, body });
-    // the page is gone (a navigation): the write went through, but its `then` was that page's
+    // a success keeps the optimistic change, under what write-through and `then` write
+    d?.(1);
+    // the page is gone (a navigation): the write went through, but its write-through and `then` were that page's
     if (pg.x) return;
+    a.ap?.(pg, rs, a.m, url, body, result);
     if (a.t) as(u, () => exec(pg, a.t!, rs, a.w, el, { $event: null, $result: result }));
   } catch (x) {
+    d?.();
     if (isAbort(x)) return;
     const error = toError(x);
     // shown on the form (every message on its field, or its markup reads `$error`): handled
@@ -150,7 +168,7 @@ async function send_(pg: Page, a: ActDef, el: any, rs: any, st: St, url: string,
       for (const x of st.off ?? []) x.disabled = false;
       st.off = null;
       const next = st.q.shift() ?? st.w;
-      if (next == st.w) st.w = null;
+      if (next == st.w) { st.w = null; st.d = void 0; }
       if (next) { B.n--; next(); } else el.removeAttribute('aria-busy');
     }
   }
@@ -166,3 +184,10 @@ export const after = (f: Fn, w?: number[]): ResExt => (r: Res, pg) => {
   const s = C.s ?? pg.$;
   r.ok.push((_, d) => { if (d !== void 0) as(null, () => exec(pg, f, s, w, null, { $result: d })); });
 };
+
+/**
+ * An action's optimistic change (`ActDef.o`, task 1.11): code `f` (main's compiled `data-sn-optimistic`, which calls the
+ * store functions, `$f.merge(…)`) run in a child of scope `s` with `$f`, for element `el` of page `pg`; its writes
+ * recorded as layers (res-optimistic.ts `record`). Only pages with such an action import it (and res-optimistic.ts).
+ */
+export const opt = (f: Fn) => (pg: Page, s: any, el: Element) => record(pg, () => f(Object.assign(Object.create(s), { $f: fns(pg, el) })));

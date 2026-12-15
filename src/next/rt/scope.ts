@@ -1,6 +1,6 @@
 // `data-sn-state` scopes (docs/proposals/next-backend.md §1.1 `scope.ts`). Added with the generator (task 1.7): the
 // generated code wraps the code of the nodes inside a state element in `state(el, sid, init, body)`. Persisted state
-// (`data-sn-persist`), lets and props are later tasks' (1.11; lets are compiled into the expressions that read them).
+// (`data-sn-persist`) is persist.ts's (task 1.11: `kept`, the init's wrapper, and `save`); lets are compiled into the expressions that read them.
 import { C, under } from './core.js';
 
 /** where an element keeps its state object: the paint pass makes it, the wire pass finds the same one */

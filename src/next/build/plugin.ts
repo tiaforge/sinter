@@ -103,6 +103,20 @@ export function resolveRt(id: string, effects: Set<string>): { id: string; modul
   return file ? { id: file, moduleSideEffects: effects.has(name!) } : null;
 }
 
+/** An app module's call of what api-writes.ts gives (`resource(…).merge(…)`, `app.optimistic(…)`, `app.request(…)`…). */
+const WRITES = /\.(?:upsert|merge|remove|request|optimistic)\s*\(/;
+
+/**
+ * An app module that imports `@tiaforge-ui/sinter` and calls a resource's write, `request()` or `optimistic()` (by
+ * name: a call of another object's `remove()` only costs bytes) gets api-writes.ts imported first (task 1.11: api.ts
+ * reaches them through its `W`; a page whose app code only reads carries none of it). Null: unchanged.
+ */
+export function writesHook(code: string, id: string): string | null {
+  if (id.includes('/node_modules/') || id.startsWith('\0') || !/\.[cm]?[jt]sx?$/.test(id.split('?')[0]!)) return null;
+  if (!/(['"])@tiaforge-ui\/sinter\1/.test(code) || !WRITES.test(code)) return null;
+  return `import ${JSON.stringify(RT + 'api-writes')};\n${code}`;
+}
+
 /**
  * The page's stylesheet imports, as main's compile writes them first in the page module (compiler/index.ts); `paint`
  * the page's paint stylesheet (reserved space, and the CSS branches' rules).
@@ -224,6 +238,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
           if (i === undefined) job.dyn.set(at.id, (i = job.dyn.size));
           return { id: `__SN_LAZY_${i}__`, external: true };
         },
+        transform: (code, id) => writesHook(code, id),
       }, ...(deps.app ? [deps.app()] : [])],
       build: {
         // (the app's output folders: the script's source map names its sources from where the file is written)
@@ -284,7 +299,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
     const res = await vite.build({
       configFile: false, root: c.root, base: c.base, mode: c.mode, logLevel: 'silent', publicDir: false, define: c.define,
       resolve: { alias: c.resolve.alias, conditions: c.resolve.conditions, dedupe: c.resolve.dedupe, preserveSymlinks: c.resolve.preserveSymlinks },
-      plugins: [{ name: 'sinter:next-lazy', enforce: 'pre', resolveId: (id) => (Object.values(input).includes(id) && id.startsWith('\0') ? id : resolveRt(id, effects())) }, ...(deps.app ? [deps.app()] : [])],
+      plugins: [{ name: 'sinter:next-lazy', enforce: 'pre', resolveId: (id) => (Object.values(input).includes(id) && id.startsWith('\0') ? id : resolveRt(id, effects())), transform: (code, id) => writesHook(code, id) }, ...(deps.app ? [deps.app()] : [])],
       build: {
         outDir: c.build.outDir, assetsDir: c.build.assetsDir, emptyOutDir: false, write: false, minify: c.build.minify, target: c.build.target, sourcemap: false,
         modulePreload: false, copyPublicDir: false, reportCompressedSize: false,
@@ -319,6 +334,8 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
     },
     buildStart() { if (!dev) { pages.clear(); scripts.clear(); heads.clear(); earlies.clear(); } },
     resolveId(id) { return resolveRt(id, effects()); },
+    // (dev: the app's modules are served through this plugin)
+    transform(code, id) { return dev ? writesHook(code, id) : null; },
     async generateBundle(_, bundle) {
       if (dev) return;
       const c = r!, sourcemap = c.build.sourcemap;

@@ -10,7 +10,7 @@
 // file. A test that passes on next is never listed; `test/next/skips.test.ts` checks the list against the files.
 //
 // `WITHOUT` lists tests that run with what a later task generates left out (the generator's `todo: 'skip'`): each one
-// reviewed, the page needs that feature (a persisted model that keeps a state field a binding) and the test never
+// reviewed, the page needs that feature (task 1.11's persisted model was one, in a test that kept a state field a binding) and the test never
 // uses it. A test that needs an unimplemented feature is skipped, never passed without it.
 //
 // `SINTER_NEXT_SKIPS=off` runs every test (to review the list); `SINTER_NEXT_TODO=skip` leaves out what later tasks
@@ -32,11 +32,6 @@ const internals = (note: string): Reason => ({ why: 'internals', note });
 const FIRST_PAINT = early('`render({ firstPaint })`: main\'s early chunk before the page module');
 const EARLY = early('main\'s early script (its requests taken by the page module)');
 // later tasks
-const PERSIST = later('1.11', 'persisted state (`data-sn-persist`)');
-const OPTIMISTIC = later('1.11', 'optimistic actions (`data-sn-optimistic`)');
-const WRITE_THROUGH = later('1.11', 'write-through of an action\'s response');
-const OPTIMISTIC_API = later('1.11', 'the islands\' `app.optimistic()`');
-
 const SIGNED_IN = later('phase 2', '`data-sn-signed-in` after a 401 or a `$url` change (at mount: task 1.15)');
 const EMBED = later('phase 2', 'embedded data (`data-sn-resource`, `file:` resources)');
 const COMPUTE_EMBED = later('phase 2', 'embedded data (`data-sn-resource`): what a server computes (`compute`, rt/computed.ts) is over a page\'s embedded data');
@@ -62,8 +57,8 @@ const NOW = later('none yet', '`$now`: no task yet (gen: "not planned yet")');
 const NAVIGATION = later('phase 3', 'the navigation chain (links.ts): `sn-navigate` handlers and guards, `navigate()` to this page');
 const DIALOGS = later('none yet', 'bindings in a closed dialog wait for it to open (main\'s deferral): no task yet');
 const FOCUS = later('none yet', 'the focus kept when the row or branch that holds it is replaced (main\'s row focus, refocus): no task yet');
+const TWIN = later('none yet', 'an action\'s same-id twin in a swapped-in branch takes it over (busy, queue, block, latest; main\'s `TWIN` part): no task yet');
 const PROPS = later('none yet', 'a component whose props are equal values again keeps its subtree (main\'s props comparison): no task yet');
-const RES_HANDLE = later('none yet', '`resource(name)`\'s `upsert` / `merge` / `remove` for app code (api.ts): no task yet');
 // main's interpreter
 const ANCHORS = internals('main\'s anchors of a row that is one branch (an empty comment per row): the next back end gives the branch its own');
 const MARKS = internals('main\'s symbol marks on elements: the next back end keeps its own properties');
@@ -99,14 +94,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'method="POST" resources > loaded with a POST of its body, again when the body changes; shared by URL and body': POST,
   },
   'test/behaviour/apply.test.ts': {
-    'rule 1: the response Article patches the row in every list that holds it (by key), and the single resource the URL read': WRITE_THROUGH,
-    'rule 1 by provenance: a single resource the URL read is patched; a nested entity (article.author) is patched at its path': WRITE_THROUGH,
-    'rule 2: a POST to the list\'s own URL inserts the created item; a POST elsewhere does not; `then` still runs after': WRITE_THROUGH,
-    'rule 2 without the item: body plus the returned key is the row; neither → the list is refetched': WRITE_THROUGH,
-    'rule 3: a PUT body patches the row the URL named (unwrapped by the request schema; fields the item already has are left alone)': WRITE_THROUGH,
-    'rule 3 without a spec: the body patches the row only when its keys are fields of the row': WRITE_THROUGH,
-    'rule 4: a DELETE of a row\'s URL removes the row (no spec needed); a sub-resource DELETE does not; the single resource stays': WRITE_THROUGH,
-    'order: write-through lands after the optimistic commit and before `then`, so `then` wins; a failure applies nothing': OPTIMISTIC,
   },
   'test/behaviour/branch-text-loop.test.ts': {
     'early, then the page module': FIRST_PAINT,
@@ -121,16 +108,12 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'what Back restores is gone after a 401 and after clearStored()': BACK,
   },
   'test/behaviour/call.test.ts': {
-    'data-sn-call: actions that call a function > optimistic layers: shown at once, rolled back when the call throws, kept when then writes': OPTIMISTIC,
   },
   'test/behaviour/component-fuzz.test.ts': { '*': FIRST_PAINT },
   'test/behaviour/component-scripts.test.ts': {
     'refs inside a closed dialog, the dialog itself included, are set at mount; its other bindings and components wait': DIALOGS,
   },
   'test/behaviour/components.test.ts': {
-    'an action on a component\'s tag, triggered by its event > the change shows before the answer, and is kept on success': OPTIMISTIC,
-    'an action on a component\'s tag, triggered by its event > a failure rolls the change back': OPTIMISTIC,
-    'an action on a component\'s tag, triggered by its event > data-sn-when on the tag guards the action, reading the event': OPTIMISTIC,
     'slot content the build decides or unrolls stays its writer\'s > a `data-sn-if` the first paint decides: its branch emits the writer\'s events and is outside the box\'s styles': FIRST_PAINT,
     'slot content the build decides or unrolls stays its writer\'s > a loop over a constant list the first paint unrolls: its rows see the writer\'s state and their item': FIRST_PAINT,
   },
@@ -187,14 +170,14 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'an else: kept, the else is in the first paint and taken over; an else-if chain: each branch an if of its own, the open one painted': FIRST_PAINT,
     'a persisted model writes the field the branch reads: kept, and the stored value opens it in the first paint': FIRST_PAINT,
     'a field that reads another state\'s field is not known to start as written: kept, and a stored value reaches it in the first paint': FIRST_PAINT,
-    'a field its state literal names more than once is not known to start as written > `{ open: false, keep: false, open: true }`: the branch is in the first paint and the takeover writes nothing': PERSIST,
+    'a field its state literal names more than once is not known to start as written > `{ open: false, keep: false, open: true }`: the branch is in the first paint and the takeover writes nothing': FIRST_PAINT,
     'what a stored value reaches through a copy of an object opens the branch in the first paint > a child state copies an object, a persisted model writes into the copy': FIRST_PAINT,
     'what a stored value reaches through a copy of an object opens the branch in the first paint > the branch before the model in the document, and two copies deep': FIRST_PAINT,
     'what a stored value reaches through a copy of an object opens the branch in the first paint > a component keeps the object it is given in its own state, and persists a field of it': FIRST_PAINT,
     'what a stored value reaches through a copy of an object opens the branch in the first paint > an element of a state list, copied and persisted': FIRST_PAINT,
     'what a stored value reaches through a copy of an object opens the branch in the first paint > a form that edits a copy of the page\'s filter, its text persisted: the "clear" button over the filter': FIRST_PAINT,
-    'a value the build computed counts as what its JSON gives back > Infinity (an unlimited plan): `!limit` is false over the number, true over the embedded null': PERSIST,
-    'a value the build computed counts as what its JSON gives back > NaN (the mean of no values): `mean == null` over the embedded value': PERSIST,
+    'a value the build computed counts as what its JSON gives back > Infinity (an unlimited plan): `!limit` is false over the number, true over the embedded null': FIRST_PAINT,
+    'a value the build computed counts as what its JSON gives back > NaN (the mean of no values): `mean == null` over the embedded value': FIRST_PAINT,
     'in a row over embedded data: the branch over state is left out of the row, the one over the item is painted': FIRST_PAINT,
     'in a component: closed in one use and open in another, by the state each use passes or starts with': FIRST_PAINT,
     'Back to the page, its rows from the page cache: the branch is closed as on a load, and the page takes over': FIRST_PAINT,
@@ -213,10 +196,10 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   },
   'test/behaviour/early-paginated.test.ts': {
     'keyset: the early file requests the first page; the runtime takes it (no second request), $meta as after a normal first load; paging goes on': KEYSET,
-    'offset: the early request is page 1 with the page size': PERSIST,
+    'offset: the early request is page 1 with the page size': EARLY,
     'an early request that is not the runtime\'s first page is not taken: the runtime requests the page itself': KEYSET,
     'cache: the cached first page shows at once, the early response revalidates it': KEYSET,
-    'page-model, offset mode with offset-param: the early file asks for the URL\'s page as the items to skip; the runtime takes it and pages on from there': PERSIST,
+    'page-model, offset mode with offset-param: the early file asks for the URL\'s page as the items to skip; the runtime takes it and pages on from there': EARLY,
     'keyset with offset-param starts at page 1, whatever the URL says (`page-model` is for offset lists)': KEYSET,
   },
   'test/behaviour/early-per-resource.test.ts': {
@@ -230,8 +213,8 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   'test/behaviour/early-requests-closed.test.ts': {
     'a request whose `when` the initial state makes false: not in the early file, and made by the page module when the state lets it': EARLY,
     'a `when` the initial state makes true: requested early, once, and taken by the page module': EARLY,
-    'what the early script may see differently keeps the request early: a stored value, the URL, a call': PERSIST,
-    'a selection persisted through a child state\'s copy of the object: nothing stored, no request; stored, its detail is requested from the head script': PERSIST,
+    'what the early script may see differently keeps the request early: a stored value, the URL, a call': EARLY,
+    'a selection persisted through a child state\'s copy of the object: nothing stored, no request; stored, its detail is requested from the head script': EARLY,
     'a `when` over a field its state literal names twice: requested early, once, and taken by the page module': EARLY,
   },
   'test/behaviour/early-row-texts.test.ts': { '*': FIRST_PAINT },
@@ -263,7 +246,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'data-sn-options across: ArrowRight and ArrowLeft with aria-orientation="horizontal"; a tabindex of its own stays': OPTIONS,
   },
   'test/behaviour/href.test.ts': {
-    'a link in every way > first paint: the early script fills a template over a persisted value, the page module takes it over': PERSIST,
   },
   'test/behaviour/http1.test.ts': {
     'a stream on another transport (here a mock) is not reported': STREAMS,
@@ -308,7 +290,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'handlers are asked in their rank, not in the order they were added': NAVIGATION,
     'a guard refuses when the navigation goes: nothing runs, nothing loads; deciding asks no guard': NAVIGATION,
   },
-  'test/behaviour/optimistic-edit.test.ts': { '*': OPTIMISTIC },
   'test/behaviour/optimistic.test.ts': {
     'a successful request keeps its optimistic change > success commits the layer; failure rolls it back': STREAMS,
     'a successful request keeps its optimistic change > `then` writes win over the committed change': STREAMS,
@@ -322,10 +303,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'concurrency > queue: each queued request commits or rolls back its own layer': STREAMS,
     'concurrency > latest: a replaced waiting action is rolled back, the last one commits': STREAMS,
     'concurrency > block: a blocked trigger adds no layer': STREAMS,
-    'islands: app.optimistic() keeps the change when `run` resolves': OPTIMISTIC_API,
-    'data-sn-attr sets the live form state > a checkbox the user clicked unchecks when its optimistic change rolls back': OPTIMISTIC,
-    'rows of a list sinter cannot trace to a resource (a helper\'s result) > keep their elements through a patch: the resource key, not the replaced object': OPTIMISTIC,
-    'rows of a list sinter cannot trace to a resource (a helper\'s result) > a failed change reaches the page\'s sn-error handler, also from a row the optimistic remove took away': OPTIMISTIC,
   },
   'test/behaviour/page-lang.test.ts': {
     '<html lang="de">: the first paint and the live page write the date and number in German; $locale is "de"': FIRST_PAINT,
@@ -381,12 +358,11 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   'test/behaviour/recursion.test.ts': {
     'a tree renders at any depth from one definition in the head': HEAD,
     'patch, remove and upsert along the path, at any depth': NESTED,
-    'write-through at any depth > the response patches the nested item it is about; a DELETE of its URL removes it': WRITE_THROUGH,
+    'write-through at any depth > the response patches the nested item it is about; a DELETE of its URL removes it': NESTED,
     '<sn-component use>: dev builds warn about a value outside the candidates, once per value; not with data-sn-else': DEV,
   },
   'test/behaviour/refocus.test.ts': {
-    'a toggle: the other branch\'s button with the same id keeps focus, both ways': OPTIMISTIC,
-    'focus somewhere else is left alone; a swap without the focused element moves nothing': OPTIMISTIC,
+    'a toggle: the other branch\'s button with the same id keeps focus, both ways': FOCUS,
     'a bound id in a list row: the row\'s own twin, not another row\'s': FOCUS,
   },
   'test/behaviour/refresh.test.ts': {
@@ -416,8 +392,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     '$now refreshes every minute; helpers format with the locale': NOW,
     'relative() follows $now: "2 minutes ago" moves on without $now in the binding': NOW,
     '$locale assignment re-runs locale-dependent bindings': LOCALES,
-    'persisted models restore from storage': PERSIST,
-    'render() keeps <html> attributes: persisted state on <html> is read from <body>': PERSIST,
     'a dialog an event is closing keeps its content while it closes; it renders if the close was prevented': DIALOGS,
     'bindings in a closed dialog wait for it to open; bindings outside it do not': DIALOGS,
     'a dialog inside a row template defers the bindings inside it': DIALOGS,
@@ -447,19 +421,18 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     '<sn-resource then> > `each`: once per source that answers, with that source\'s items': STREAMS,
   },
   'test/behaviour/retry.test.ts': {
-    'without a policy a write is sent once and carries no key': OPTIMISTIC,
-    'a network error waits, probes the session, and sends again with the same key': OPTIMISTIC,
-    'each trigger has its own key': OPTIMISTIC,
-    'a probe that keeps failing waits longer; a 401 ends the write': OPTIMISTIC,
-    'a 5xx is a failed try: no probe; the policy gives up after its retries': OPTIMISTIC,
-    'other 4xx fail at once': OPTIMISTIC,
-    '429 waits for Retry-After, and fails at once when that is after the last allowed try': OPTIMISTIC,
-    'a retried DELETE that finds nothing succeeded; a first try that finds nothing fails': WRITE_THROUGH,
-    '`latest`: a newer trigger replaces the write waiting for a retry': OPTIMISTIC,
-    'leaving the page asks while a write waits': OPTIMISTIC,
-    '`online` ends the wait': OPTIMISTIC,
-    'maxAge: no new try once it has passed': OPTIMISTIC,
-    'an unknown policy fails the action; with no retry policies configured, the write is sent once': OPTIMISTIC,
+    'a network error waits, probes the session, and sends again with the same key': RETRY,
+    'each trigger has its own key': RETRY,
+    'a probe that keeps failing waits longer; a 401 ends the write': RETRY,
+    'a 5xx is a failed try: no probe; the policy gives up after its retries': RETRY,
+    'other 4xx fail at once': RETRY,
+    '429 waits for Retry-After, and fails at once when that is after the last allowed try': RETRY,
+    'a retried DELETE that finds nothing succeeded; a first try that finds nothing fails': RETRY,
+    '`latest`: a newer trigger replaces the write waiting for a retry': RETRY,
+    'leaving the page asks while a write waits': RETRY,
+    '`online` ends the wait': RETRY,
+    'maxAge: no new try once it has passed': RETRY,
+    'an unknown policy fails the action; with no retry policies configured, the write is sent once': RETRY,
     '`retry.get`: loads are retried, background refreshes are not': REFRESH,
     '`retry.get` leaves background refreshes of an `each` resource to `refresh` too': EACH,
     'a call with a policy: each request it sends follows it, with a key of its own; the function runs once': RETRY,
@@ -469,20 +442,16 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'a resource a stream feeds is refetched by the stream module on reconnect, not twice': STREAMS,
   },
   'test/behaviour/row-focus.test.ts': {
-    'deleting the focused row moves the focus to the same button in the next row': OPTIMISTIC,
-    'the last row: the previous row; the only row: the list, made focusable': OPTIMISTIC,
+    'deleting the focused row moves the focus to the same button in the next row': FOCUS,
+    'the last row: the previous row; the only row: the list, made focusable': FOCUS,
     'a row another change removes: its link\'s focus goes to the next row\'s link; focus elsewhere stays': FOCUS,
   },
   'test/behaviour/run.test.ts': {
-    'run(): starting an action from a handler > <sn-resource then> runs a call: the optimistic change shows at once, is kept on success': OPTIMISTIC,
     'run(): starting an action from a handler > a target in a data-sn-if branch that does not render: nothing, with a dev warning': DEV,
     'run(): starting an action from a handler > works from <sn-event then> and returns nothing': STREAMS,
-    'run() in sinter check > an optimistic change that throws is the page\'s error, not an uncaught one': OPTIMISTIC,
-    'data-sn-when: an action starts only where it holds > run(), a click and a debounced trigger: nothing is sent, nothing is asked, no optimistic change while it is false': OPTIMISTIC,
   },
   'test/behaviour/security.test.ts': {
     'injection > embedded data outside <head> is ignored': EMBED,
-    'prototype pollution > patch fields and form names drop __proto__, constructor, prototype': RES_HANDLE,
   },
   'test/behaviour/selection.test.ts': {
     'a selection change re-evaluates only the rows it concerns; the result is the same as evaluating every row': SELECTION,
@@ -504,7 +473,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'dev builds warn when the CSP blocked the inline rules (a report from before mount)': DEV,
   },
   'test/behaviour/store-functions.test.ts': {
-    'merge(item) and remove(item) > optimistic: the layer acts on the source and rolls back': OPTIMISTIC,
   },
   'test/behaviour/strict.test.ts': {
     'a runtime warning rejects the call that ran it; warnings() has it either way': DEV,
@@ -526,7 +494,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'a server that accepts and closes at once backs off too, with or without the probe': STREAMS,
     'a connection that stayed open reconnects at once again when it drops, its backoff back at 1 s': STREAMS,
     'optimistic layers: overlapping actions and server events mid-flight': STREAMS,
-    'islands use app.optimistic() with the same layers': OPTIMISTIC_API,
     '<sn-sync> inside a state element: src and event expressions read that state': STREAMS,
     '<sn-event> reads data-sn-let names around the sync in when and then, beside the payload, $event': STREAMS,
     '<sn-sync>s that share a stream URL share one connection, and all their events apply': STREAMS,
@@ -548,13 +515,8 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   'test/behaviour/text-null.test.ts': {
     'null and undefined are empty text: early, at takeover and over constants': FIRST_PAINT,
   },
-  'test/behaviour/toggle-concurrency.test.ts': { '*': OPTIMISTIC },
+  'test/behaviour/toggle-concurrency.test.ts': { '*': TWIN },
   'test/behaviour/token.test.ts': {
-    'the token on requests > a token stored by a response the config names is used at once; the page-load cache and persisted state go': WRITE_THROUGH,
-    'the token on requests > an action\'s 401 to a token replaced meanwhile is sent again with the new one, and stays on the page': WRITE_THROUGH,
-    'the token on requests > an action\'s 401 that nothing shows goes to the sign-in page, with the return URL, signed in or out': WRITE_THROUGH,
-    'the token on requests > a 401 the page shows stays on the page: a form that reads `$error`, a `data-sn-catch`, a sign-in form sent without a token': WRITE_THROUGH,
-    'the token on requests > on an API at a relative base: an action\'s 401 signed out goes to the sign-in page; signOut() loads its resources again': WRITE_THROUGH,
     'the first paint > signed out is known before the page module: the early script renders the signed-out branch, and the page module keeps it': FIRST_PAINT,
     'the first paint > with a token stored: loading, not signed out': FIRST_PAINT,
   },
@@ -580,9 +542,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
 
 /** Run on the next back end with what later tasks generate left out (`todo: 'skip'`): reviewed, they do not use it. */
 export const WITHOUT: Record<string, string[]> = {
-  'test/behaviour/early-closed.test.ts': [
-    'a field its state literal names more than once is not known to start as written > `__proto__` in the state literal: the first paint is what the page module renders',
-  ],
   // (at mount, task 1.15: no 401 and no `$url` change in this test)
   'test/behaviour/signed-in.test.ts': [
     'the page module > no token: to sign in, in the current entry, with the return URL; a token: stays',

@@ -10,8 +10,9 @@
 // filter (handlers.ts `keys`), `a` an action (`act({ … })`, act.ts, from `IR.actions`), or for a model `r` (model.ts
 // `read`), `n` its kind, `f` its value, `s` its setter. A resource's `then` is the extension `after(f, w)` (act.ts).
 //
-// Not generated yet (`Cx.later`): optimistic changes and write-through (task 1.11), `data-sn-retry` (phase 2),
-// persisted models (`data-sn-persist`, 1.11).
+// Task 1.11: an action's optimistic change is `o: opt(f)` (act.ts, over res-optimistic.ts), its write-through `ap: through(ap, S)`
+// (res-write.ts, `S` the page's keyed resources and their schemas); a persisted model is emit-dom.ts's. Not generated
+// yet (`Cx.later`): `data-sn-retry` (phase 2).
 import type { ActionDef, Binding, NodeDef } from '../../ir.js';
 import { reachable, type Cx } from './emit-dom.js';
 
@@ -23,7 +24,7 @@ export interface Acts {
   H: string[];
   /** the elements' ids */
   ids: Map<NodeDef, number>;
-  /** the code of resources' `then` (emit-res.ts): its `$f` calls count too */
+  /** the code of resources' `then` (emit-res.ts) and of optimistic changes: their `$f` calls count too */
   T: string[];
 }
 
@@ -48,7 +49,6 @@ export function handlerCalls(cx: Cx, nd: NodeDef, E: string, s?: string): string
   }
   const out = [`${cx.im.rt('events', 'on')}(${E}, ${id}${s ? `, ${s}` : ''});`];
   for (const b of nd.b) if (b.k == 'model') {
-    if (b.p != null) cx.later('persisted models (`data-sn-persist`)', '1.11');
     out.push(`${cx.im.rt('model', 'model')}(${E}, ${lit(b.n)}, ${cx.fn(b.f!)}, ${lit(b.d ?? [])});`);
   }
   return out;
@@ -77,8 +77,6 @@ const onUrl = (cx: Cx, b: Binding) => b.w?.[0] != null && cx.ir.ps.p[b.w[0] as n
 
 /** `act({ … })` (act.ts `ActDef`) for an action. */
 function action(cx: Cx, a: ActionDef): string {
-  if (a.optimistic != null) cx.later('optimistic actions (`data-sn-optimistic`)', '1.11');
-  if (a.ap) cx.later('write-through of an action\'s response', '1.11');
   if (a.retry) cx.later('`data-sn-retry`', 'phase 2');
   const o: string[] = [`m: ${lit(a.method)}`];
   if (a.call) o.push(`c: [${cx.fn(a.call.args)}, ${cx.fn(a.call.run)}]`);
@@ -100,7 +98,23 @@ function action(cx: Cx, a: ActionDef): string {
   if (a.confirm != null) o.push(`k: ${cx.fn(a.confirm)}`);
   if (a.when != null) o.push(`h: ${cx.fn(a.when)}`);
   if (a.debounce) o.push(`d: ${a.debounce}`);
+  if (a.optimistic != null) {
+    const f = cx.fn(a.optimistic);
+    o.push(`o: ${cx.im.rt('act', 'opt')}(${f})`);
+    // (its `$f.merge(…)` calls: the store functions join `$f`, emitHandlers)
+    acts(cx).T.push(f);
+  }
+  if (a.ap) o.push(`ap: ${cx.im.rt('res-write', 'through')}(${lit(a.ap)}${writeTargets(cx, a)})`);
   return `${cx.im.rt('act', 'act')}({ ${o.join(', ')} })`;
+}
+
+/**
+ * The second argument of `through` (res-write.ts): the page's keyed resources by name, with the schema of each ('' for
+ * none), when the action needs them (rule 1: response objects of a schema; rule 2: a POST described by a spec).
+ */
+function writeTargets(cx: Cx, a: ActionDef): string {
+  if (!a.ap!.rs?.length && !(a.method == 'POST' && a.ap!.t)) return '';
+  return `, ${lit(Object.fromEntries(cx.ir.resources.filter((r) => r.key?.length).map((r) => [r.name, r.sch ?? ''])))}`;
 }
 
 /** Whether template `t` or a template it renders has handlers or a model (list.ts `ListDef.h`). */

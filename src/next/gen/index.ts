@@ -110,7 +110,9 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   // check of a handler's helper calls (`$.$hc`): until the next back end has its dev module (phase 2), plain calls
   if (parts.fns.some((f) => /\$\.\$h[vc]\(/.test(f))) parts = { ...parts, fns: parts.fns.map((f) => f.replace(DEV_CALL, '$1$2')) };
   if (parts.static) return { code: null, html, templates: [], imports: [], todo: [] };
-  const ir = (parts.ir.ps ? parts.ir : compactIR(parts.ir as IR)) as Cx['ir'];
+  const ir0 = (parts.ir.ps ? parts.ir : compactIR(parts.ir as IR)) as Cx['ir'];
+  // (a copy of the path table's `r`: a persisted state adds a node to it, emit-dom.ts `savedNode`)
+  const ir = { ...ir0, ps: { ...ir0.ps, r: [...ir0.ps.r] } } as Cx['ir'];
   const format = opts.format ?? 'module', todo: string[] = [];
   const later = (what: string, task: string) => {
     const m = `${what} (${/^\d/.test(task) ? `task ${task}` : task})`;

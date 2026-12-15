@@ -109,6 +109,19 @@ export const at = (path: string | undefined, v: any): any => (path ? path.split(
 
 let K: Intl.Collator | undefined;
 
+/** Sorts list `d` in place by `o.o` (`order`: nulls last, strings by a numeric collator; stable); returns it. */
+export function sort(o: ResOpts, d: any[]): any[] {
+  if (o.o) {
+    const f = o.o.replace(/^-/, ''), s = o.o[0] == '-' ? -1 : 1;
+    d.sort((p: any, q: any) => {
+      const x = p[f], y = q[f];
+      return x == null || y == null ? +(x == null) - +(y == null)
+        : s * (typeof x == 'string' && typeof y == 'string' ? (K ??= new Intl.Collator(void 0, { numeric: true })).compare(x, y) : +(x > y) - +(x < y));
+    });
+  }
+  return d;
+}
+
 /**
  * Resource `name` of page `pg`: `url` (main's compiled `u`) gives the URL in the page scope. Made once per page (the
  * mount runs twice: the wire pass gets the same one back). Loads at once; marks `$r.<name>` / `$meta.<name>`
@@ -155,14 +168,7 @@ export function resource(pg: Page, name: string, url: Fn, o: ResOpts): Res {
           d = Array.isArray(d) ? d : [];
           // one row per key (a duplicate replaces the first); then `order`, nulls last, strings by a numeric collator
           if (o.k) d = [...new Map(d.map((x: any) => [o.k!.map((f) => x[f]).join('\x1f'), x])).values()];
-          if (o.o) {
-            const f = o.o.replace(/^-/, ''), s = o.o[0] == '-' ? -1 : 1;
-            d.sort((p: any, q: any) => {
-              const x = p[f], y = q[f];
-              return x == null || y == null ? +(x == null) - +(y == null)
-                : s * (typeof x == 'string' && typeof y == 'string' ? (K ??= new Intl.Collator(void 0, { numeric: true })).compare(x, y) : +(x > y) - +(x < y));
-            });
-          }
+          sort(o, d);
         }
         meta.error = null;
         meta.loadedAt = new Date(now());

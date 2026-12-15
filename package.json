@@ -34,7 +34,8 @@
     "./dist/next/rt/req-token.js",
     "./dist/next/rt/req-token-issue.js",
     "./dist/next/rt/res-cache.js",
-    "./dist/next/rt/api.js"
+    "./dist/next/rt/api.js",
+    "./dist/next/rt/api-writes.js"
   ],
   "exports": {
     ".": "./dist/index.js",

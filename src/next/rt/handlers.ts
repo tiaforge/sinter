@@ -88,7 +88,7 @@ const recs = (pg: Pg, el: any): Rec[] | undefined => (el.snh != null ? pg.H?.[el
  * The store functions a handler's code calls (`$.$f.<name>`), for element `el` (null: a resource's `then`), with the
  * page's other ones (`pg.fx`).
  */
-const fns = (pg: Pg, el: Element | null) => ({
+export const fns = (pg: Pg, el: Element | null) => ({
   // (the swap's navigation is phase 3's: the browser goes)
   navigate: (u: string, o?: { replace?: boolean }) => { const to = new URL(u, href()).href; o?.replace ? replace(to) : go(to); },
   openDialog: (id: string) => { const d = byId(pg, id, 'dialog'); if (d && !d.open) d.showModal(); },

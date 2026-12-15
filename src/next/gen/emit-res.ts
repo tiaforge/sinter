@@ -18,7 +18,7 @@
 // later part.
 import type { ApisDef } from '../../compiler/apis.js';
 import type { NodeDef, ResourceDef } from '../../ir.js';
-import type { Cx } from './emit-dom.js';
+import { stateInit, type Cx } from './emit-dom.js';
 import { RT, type RtModule } from './imports.js';
 import { acts } from './emit-act.js';
 
@@ -183,7 +183,7 @@ function pagerCall(cx: Cx, p: NonNullable<ResourceDef['paginate']>): string {
 /** `lines` inside the state calls of root `i` and the state roots around it, outermost first. */
 function inScope(cx: Cx, i: number, lines: string[], ind: string): string[] {
   const chain = chainOf(cx, i);
-  const open = chain.map((nd, d) => `${ind}${'  '.repeat(d)}${cx.im.rt('scope', 'state')}(${cx.im.rt('dom', 'root')}(${nd.id}), ${nd.sid}, ${cx.fn(nd.state!)}, () => {`);
+  const open = chain.map((nd, d) => `${ind}${'  '.repeat(d)}${cx.im.rt('scope', 'state')}(${cx.im.rt('dom', 'root')}(${nd.id}), ${nd.sid}, ${stateInit(cx, nd)}, () => {`);
   const close = chain.map((_, d) => `${ind}${'  '.repeat(chain.length - 1 - d)}});`);
   return [...open, ...lines.map((l) => `${ind}${'  '.repeat(chain.length)}${l}`), ...close];
 }

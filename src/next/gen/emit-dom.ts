@@ -33,7 +33,40 @@ export interface Cx {
   acts?: Acts;
   /** the compiler's features of the page (`CompiledParts.features`: `fields`…), when known */
   features?: string[];
+  /** persisted states (task 1.11): the node each one's `save` subscribes to, by sid (`savedNode`) */
+  sv?: Map<number, number>;
 }
+
+/**
+ * The init of state node `nd` as its `state()` calls take it: main's `NodeDef.state`, wrapped by persist.ts `kept` for
+ * a persisted state (its stored fields read at mount, in the paint pass).
+ */
+export const stateInit = (cx: Cx, nd: NodeDef): string =>
+  nd.persist ? `${cx.im.rt('persist', 'kept')}(${cx.fn(nd.state!)}, ${lit(nd.persist)})` : cx.fn(nd.state!);
+
+/**
+ * The node persisted state `sid`'s `save` effect subscribes to (task 1.11): a node added to the path table, which every
+ * path written inside `$s<sid>` reaches (main's `inState`). Index.ts gives the generator a copy of the table's `r`.
+ */
+function savedNode(cx: Cx, sid: number): number {
+  const m = (cx.sv ??= new Map());
+  let n = m.get(sid);
+  if (n != null) return n;
+  const ps = cx.ir.ps, all = ps.x[`$s${sid}.**`], top = all == null ? -2 : ps.p[all]!;
+  n = Math.max(ps.p.length, ps.r.length);
+  for (let w = 0; w < ps.p.length; w++) {
+    let t = w;
+    while (t >= 0 && ps.p[t]! >= 0) t = ps.p[t]!;
+    if (t == top) ps.r[w] = [...(ps.r[w] || []), n];
+  }
+  for (let i = 0; i < ps.r.length; i++) ps.r[i] ??= 0;
+  m.set(sid, n);
+  return n;
+}
+
+/** A persisted model's call (persist.ts `keepModel`, task 1.11) for node `nd` written as `el`, or none. */
+const keptModel = (cx: Cx, nd: NodeDef, el: string): string[] =>
+  nd.b.filter((b) => b.k == 'model' && b.p != null).map((b) => `${cx.im.rt('persist', 'keepModel')}(${el}, ${lit(b.p)}, ${cx.fn(b.a!)}, ${cx.fn(b.f!)}, ${lit(b.w ?? [])});`);
 
 /** Template `t`'s row code (`ListDef.r`), or null: made at the first call (its function uses are counted once). */
 const rowsOf = (cx: Cx, t: number): string | null => {
@@ -77,12 +110,13 @@ const deps = (b: Binding) => lit(b.d ?? []);
 export function emitNodes(cx: Cx, nodes: NodeDef[], el: (nd: NodeDef) => string, ind: string): string[] {
   const inner = new Map<number, number[]>();
   nodes.forEach((nd, i) => { const p = nd.p ?? -1; let l = inner.get(p); if (!l) inner.set(p, (l = [])); l.push(i); });
-  const block = (p: number, ind: string): string[] => (inner.get(p) ?? []).flatMap((i) => node(i, ind));
+  // a persisted model takes its stored value first in its scope's code, before any binding there reads it (task 1.11)
+  const kept = (p: number, ind: string): string[] => (inner.get(p) ?? []).filter((i) => nodes[i]!.state == null && nodes[i]!.b.some((b) => b.p != null)).flatMap((i) => keptModel(cx, nodes[i]!, el(nodes[i]!)).map((l) => ind + l));
+  const block = (p: number, ind: string, k = true): string[] => [...(k ? kept(p, ind) : []), ...(inner.get(p) ?? []).flatMap((i) => node(i, ind))];
   const node = (i: number, ind: string): string[] => {
     const nd = nodes[i]!;
     // each binding's call with the node as `E`, decided before the node gets a local
     const calls = [...handlerCalls(cx, nd, E), ...nd.b.map((b) => binding(cx, nd, b)).filter((c): c is string => c != null)];
-    if (nd.persist) cx.later('persisted state (`data-sn-persist`)', '1.11');
     if (nd.state == null && !calls.length) return block(i, ind);
     const uses = calls.reduce((n, c) => n + c.split(E).length - 1, nd.state != null ? 1 : 0);
     const out: string[] = [];
@@ -90,8 +124,13 @@ export function emitNodes(cx: Cx, nodes: NodeDef[], el: (nd: NodeDef) => string,
     if (uses > 1) { const l = cx.name('e'); out.push(`${ind}const ${l} = ${e};`); e = l; }
     const own = calls.map((c) => ind + (nd.state != null ? '  ' : '') + c.split(E).join(e));
     if (nd.state == null) return [...out, ...own, ...block(i, ind)];
-    const state = cx.im.rt('scope', 'state');
-    return [...out, `${ind}${state}(${e}, ${nd.sid}, ${cx.fn(nd.state)}, () => {`, ...own, ...block(i, ind + '  '), `${ind}});`];
+    const state = cx.im.rt('scope', 'state'), inside = ind + '  ';
+    // a persisted state: stored after each change inside it; its models (and the element's own) read first
+    const first = [
+      ...(nd.persist ? [`${inside}${cx.im.rt('persist', 'save')}(${lit(nd.persist)}, ${nd.sid}, ${savedNode(cx, nd.sid!)});`] : []),
+      ...keptModel(cx, nd, e).map((l) => inside + l), ...kept(i, inside),
+    ];
+    return [...out, `${ind}${state}(${e}, ${nd.sid}, ${stateInit(cx, nd)}, () => {`, ...first, ...own, ...block(i, inside, false), `${ind}});`];
   };
   return block(-1, ind);
 }

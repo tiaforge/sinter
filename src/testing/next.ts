@@ -43,6 +43,11 @@ import * as signedIn from '../next/rt/signed-in.js';
 import * as components from '../next/rt/components.js';
 import * as lazyRt from '../next/rt/lazy.js';
 import * as computed from '../next/rt/computed.js';
+import * as persist from '../next/rt/persist.js';
+import * as resWrite from '../next/rt/res-write.js';
+import * as resOptimistic from '../next/rt/res-optimistic.js';
+// (app code's writes, `request()` and `optimistic()`: a build imports it with app code that calls them, render() always)
+import '../next/rt/api-writes.js';
 import { env as rtEnv, setEnv } from '../next/rt/env.js';
 import { R, type Wrap } from '../next/rt/req.js';
 import { schemesOf } from '../shared/safe.js';
@@ -52,7 +57,7 @@ const RT = '@tiaforge-ui/sinter/next/';
 /** The modules generated code imports, by specifier (gen/imports.ts `RT_MODULES`). */
 const RT_MODULES: Record<string, object> = {
   core, dom, if: iff, list, scope, url, 'req-token': reqToken, 'req-token-issue': reqTokenIssue, api, res, 'res-call': resCall, 'res-pager': resPager, 'res-cache': resCache, helpers: helpersRt,
-  events, model, handlers, act, form, fields, items, typing, 'signed-in': signedIn,
+  events, model, handlers, act, form, fields, items, typing, 'signed-in': signedIn, persist, 'res-write': resWrite, 'res-optimistic': resOptimistic,
   components, lazy: lazyRt, computed,
 };
 /** Where the test's own helpers, namespaces and action functions are imported from (no path a page could have). */
@@ -77,7 +82,11 @@ export interface NextApp {
   /** marks a fixed path (`$s<sid>.**`, `$r.<name>`, `$url`…) */
   mark(path: string): void;
   destroy(): void;
-  resource(name: string): ReturnType<ReturnType<typeof api.instance>['resource']>;
+  /** the app's view of resource `name` (api.ts), with the optimistic layers still waiting and the base under them (tests) */
+  resource(name: string): ReturnType<ReturnType<typeof api.instance>['resource']> & { waiting(): number; base(): { items: any; total: any } };
+  /** api.ts's `request` and `optimistic` (the islands' `app.…`) */
+  request(url: string, init?: object): Promise<unknown>;
+  optimistic<T>(change: () => void, run: () => Promise<T>): Promise<T>;
   /** the nearest `data-sn-state` scope of `el`: `[sid, state]` (main's `scopeState`) */
   scope(el: Element): [number, any] | null;
   /** the page (core.ts), for tests of the next back end */
@@ -227,7 +236,12 @@ export function mountNext(doc: Document, o: NextMount): NextApp {
       const i = R.wrap.indexOf(count);
       if (i >= 0) R.wrap.splice(i, 1);
     },
-    resource: (name) => (inst ?? api.instance(doc)).resource(name),
+    resource(name) {
+      const v = (inst ?? api.instance(doc)).resource(name), r = (pg as core.Page & { rs: Record<string, res.Res> }).rs[name]!;
+      return { ...v, waiting: () => resOptimistic.waiting(r), base: () => resOptimistic.base(r) };
+    },
+    request: (u, i) => (inst ?? api.instance(doc)).request(u, i),
+    optimistic: (c, run) => (inst ?? api.instance(doc)).optimistic(c, run),
     scope(el) {
       for (let e: Element | null = el; e; e = e.parentElement) {
         const s = scope.stateOf(e), sid = sids.get(e);

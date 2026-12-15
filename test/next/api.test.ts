@@ -143,12 +143,31 @@ describe('instance(root).resource(name)', () => {
     expect(items.all()).toEqual([{ id: 1, n: 'a' }, { id: 2, n: 'b' }]);
   });
 
-  test('writes that come with res-write.ts throw a clear error; a destroyed page is not found', () => {
-    const root = document.createElement('div'), pg = mount(root), items = api.instance(root).resource('items');
-    expect(() => items.upsert({ id: 1 })).toThrow('resource().upsert() is not in the next back end yet');
-    expect(() => items.merge('1', {})).toThrow('not in the next back end yet');
-    expect(() => items.remove('1')).toThrow('not in the next back end yet');
+  test('writes, request() and optimistic() come with api-writes.ts (task 1.11): without it a clear error; subscribe() is later; a destroyed page is not found', async () => {
+    const root = document.createElement('div'), pg = mount(root), app = api.instance(root), items = app.resource('items');
+    expect(() => items.upsert({ id: 1 })).toThrow('resource().upsert() needs @tiaforge-ui/sinter/next/api-writes');
+    expect(() => items.merge('1', {})).toThrow('needs @tiaforge-ui/sinter/next/api-writes');
+    expect(() => items.remove('1')).toThrow('needs @tiaforge-ui/sinter/next/api-writes');
+    expect(() => app.optimistic(() => {}, async () => 1)).toThrow('optimistic() needs');
+    expect(() => app.request('/api/x')).toThrow('request() needs');
     expect(() => items.subscribe(() => {})).toThrow('not in the next back end yet');
+    await import('../../src/next/rt/api-writes.js');
+    await settle();
+    items.replace([{ id: 1, n: 'a' }, { id: 2, n: 'b' }]);
+    // copy-on-write, keyed; the forbidden keys dropped (main's `clean`)
+    items.merge('1', JSON.parse('{"__proto__": {"polluted": true}, "constructor": 1, "prototype": 2, "n": "A"}'));
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    expect(Object.keys(items.get('1')!)).toEqual(['id', 'n']);
+    items.upsert(JSON.parse('{"id": 3, "__proto__": {"x": 1}}'));
+    expect(items.all()).toEqual([{ id: 1, n: 'A' }, { id: 2, n: 'b' }, { id: 3 }]);
+    expect(Object.getPrototypeOf(items.get('3'))).toBe(Object.prototype);
+    items.remove('2');
+    expect(items.all().map((x: any) => x.id)).toEqual([1, 3]);
+    // an optimistic change: shown at once, rolled back when the run throws
+    const p = app.optimistic(() => items.remove('1'), () => Promise.reject(new Error('no'))).catch((e) => e.message);
+    expect(items.all().map((x: any) => x.id)).toEqual([3]);
+    expect(await p).toBe('no');
+    expect(items.all().map((x: any) => x.id)).toEqual([1, 3]);
     destroy(pg);
     expect(() => api.instance(root)).toThrow('sinter: not mounted');
   });
