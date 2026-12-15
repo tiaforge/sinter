@@ -2,10 +2,13 @@ import { page } from "@tiaforge-ui/sinter/next/core";
 import { root, txt } from "@tiaforge-ui/sinter/next/dom";
 import { state } from "@tiaforge-ui/sinter/next/scope";
 import { url } from "@tiaforge-ui/sinter/next/url";
+import { writes } from "@tiaforge-ui/sinter/next/url-write";
 import "@tiaforge-ui/sinter/next/req-token";
 import { $apis } from "@tiaforge-ui/sinter/next/api";
+import "@tiaforge-ui/sinter/next/fail";
 import { resource } from "@tiaforge-ui/sinter/next/res";
 import { cache } from "@tiaforge-ui/sinter/next/res-cache";
+import { puts } from "@tiaforge-ui/sinter/next/res-cache-write";
 import { on, listen } from "@tiaforge-ui/sinter/next/events";
 import { handlers } from "@tiaforge-ui/sinter/next/handlers";
 import { $hq, $hv } from "@tiaforge-ui/sinter/next/helpers";
@@ -16,6 +19,7 @@ const H = [[{ e: "click", f: ($) => {$.$s0.n++
 page(PS, T, (pg) => {
   $apis([{"n":"main","b":"https://api.example.org/api","t":{"s":"l","k":"jwt","h":"Authorization","p":"Token ","r":["/user"]}},{"n":"site","b":""}], ["https://api.example.org"]);
   url(pg, ["/article/:slug","/p/:user/:tab"]);
+  writes(pg);
   state(root(0), 0, ($) => ({ n: 1 }), () => {
     resource(pg, "article", ($) => "https://api.example.org/api/articles/" + $hv(($.$url.slug)), { d: [26], x: [cache()] });
     resource(pg, "comments", ($) => "https://api.example.org/api/articles/" + $hv(($.$url.slug)) + "/comments" + $hq([["sort", ($.$url.sort)]]), { d: [26,27] });
@@ -24,6 +28,7 @@ page(PS, T, (pg) => {
     resource(pg, "tags", ($) => "https://api.example.org/api/tags", {});
     resource(pg, "nth", ($) => "https://api.example.org/api/nth/" + $hv(($.$s0.n)), { d: [24] });
   });
+  puts(pg);
   listen(pg, ["click"]);
   handlers(pg, H);
   state(root(0), 0, ($) => ({ n: 1 }), () => {

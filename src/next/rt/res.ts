@@ -93,10 +93,17 @@ export interface ResOpts {
 export const TYPING = 250;
 
 /**
- * A failed load is reported here after `$meta.<name>.error` is set (api.ts: the `sn-error` event, then `onError`; a
+ * A failed load is reported here after `$meta.<name>.error` is set (fail.ts: the `sn-error` event, then `onError`; a
  * signed-out skip and an abort are not failures).
  */
 export const onFail: { f?: (r: Res, e: SinterError, pg: Page) => void } = {};
+
+/** Reports a failure through `onFail`; before fail.ts has loaded (the page's rest module), once it has (split.ts). */
+export function fail(r: Res, e: SinterError, pg: Page & { wt?: Array<() => void>; nd?: () => void }): void {
+  if (onFail.f) return onFail.f(r, e, pg);
+  (pg.wt ??= []).push(() => onFail.f?.(r, e, pg));
+  pg.nd?.();
+}
 
 /**
  * The live pages with resources, by root (`pg.n`): api.ts's `instance(root).resource(name)` and `signOut()` find
@@ -180,7 +187,7 @@ export function resource(pg: Page, name: string, url: Fn, o: ResOpts): Res {
         // a 401 that took the token: signed out, as if not sent
         if ((e as SinterError).status == 401 && so(u)) return go(u);
         meta.error = toError(e);
-        onFail.f?.(r!, meta.error, pg);
+        fail(r!, meta.error, pg);
       } finally {
         if (k == n) { c = null; meta.loading = false; m(); }
       }

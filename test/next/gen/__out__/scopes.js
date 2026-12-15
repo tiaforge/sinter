@@ -1,7 +1,7 @@
 import { page } from "@tiaforge-ui/sinter/next/core";
 import { root, txt } from "@tiaforge-ui/sinter/next/dom";
 import { state } from "@tiaforge-ui/sinter/next/scope";
-import "@tiaforge-ui/sinter/next/api";
+import "@tiaforge-ui/sinter/next/fail";
 import { resource } from "@tiaforge-ui/sinter/next/res";
 import { on, listen } from "@tiaforge-ui/sinter/next/events";
 import { handlers } from "@tiaforge-ui/sinter/next/handlers";

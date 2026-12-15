@@ -11,7 +11,12 @@ import * as resCall from '../../../src/next/rt/res-call.js';
 import * as helpers from '../../../src/next/rt/helpers.js';
 import * as api from '../../../src/next/rt/api.js';
 import * as url from '../../../src/next/rt/url.js';
+import * as urlWrite from '../../../src/next/rt/url-write.js';
+import * as fail from '../../../src/next/rt/fail.js';
+import * as split from '../../../src/next/rt/split.js';
 import * as resPager from '../../../src/next/rt/res-pager.js';
+import * as resPage from '../../../src/next/rt/res-page.js';
+import * as resCacheWrite from '../../../src/next/rt/res-cache-write.js';
 import * as ifs from '../../../src/next/rt/if.js';
 import * as list from '../../../src/next/rt/list.js';
 import * as reqToken from '../../../src/next/rt/req-token.js';
@@ -33,7 +38,7 @@ import { compileFixture, fixtureOpts } from './fixtures.js';
 const RT = '@tiaforge-ui/sinter/next/';
 const modules: Record<string, object> = {
   [`${RT}core`]: core, [`${RT}dom`]: dom, [`${RT}scope`]: scope, [`${RT}res`]: res, [`${RT}res-call`]: resCall,
-  [`${RT}helpers`]: helpers, [`${RT}api`]: api, [`${RT}url`]: url, [`${RT}res-pager`]: resPager, [`${RT}if`]: ifs, [`${RT}list`]: list, [`${RT}req-token`]: reqToken, [`${RT}res-cache`]: resCache,
+  [`${RT}helpers`]: helpers, [`${RT}api`]: api, [`${RT}url`]: url, [`${RT}url-write`]: urlWrite, [`${RT}fail`]: fail, [`${RT}split`]: split, [`${RT}res-pager`]: resPager, [`${RT}res-page`]: resPage, [`${RT}if`]: ifs, [`${RT}list`]: list, [`${RT}req-token`]: reqToken, [`${RT}res-cache`]: resCache, [`${RT}res-cache-write`]: resCacheWrite,
   [`${RT}events`]: events, [`${RT}model`]: model, [`${RT}handlers`]: handlers, [`${RT}act`]: act, [`${RT}form`]: form, [`${RT}fields`]: fields, [`${RT}items`]: items, [`${RT}typing`]: typing,
 };
 

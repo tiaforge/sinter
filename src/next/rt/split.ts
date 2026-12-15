@@ -1,0 +1,89 @@
+// The split's first-render part (docs/proposals/next-backend.md §2.1, §2.2; task 1.12): what a page whose code is split
+// needs before its rest module runs. The rest module (the page's handlers, actions, models' readers, the templates only
+// an interaction or an error opens, and the runtime they call) is a function of the page, `Rest`; it arrives later
+// (`arrive`) and runs once the first render has settled (no resource of the page loading, after the frame that shows
+// it), or at once when something needs it first: an event on an element with handlers, a branch whose template it has
+// (if.ts), a failure. Until then, events on elements with handlers are queued (a form's `submit` and a click on a link
+// with handlers have their default prevented) and replayed in order when it has run; an event elsewhere is left alone
+// (a plain link navigates as it would).
+//
+// In a build, the first-render script calls `split(page(…), src)`: the rest module is requested then (a script, low
+// priority, after the page's own requests have started); it calls `sn$.r(rest)` as it loads. render() delivers it
+// itself (`arrive`, `split: 'eager' | 'late'`).
+import { under, type Page } from './core.js';
+import { frame, timeout } from './env.js';
+
+/** The rest module of a page: run once, in the page's context (its `tpl()` calls register on the page). */
+export type Rest = (pg: Page) => void;
+
+/** What split.ts keeps on a page. */
+export interface Split {
+  /** the rest module, once it arrived; whether it should run (settled, or needed); whether it ran */
+  f?: Rest;
+  g?: 1;
+  d?: 1;
+  /** the events that came before it ran, in order */
+  q: Event[];
+}
+
+type Pg = Page & {
+  sp?: Split;
+  /** the dispatcher (handlers.ts), set by the rest module; `eq`: what events.ts calls before it (here: the queue) */
+  h?: (e: Event) => void;
+  eq?: (e: Event) => void;
+  /** asks for the rest module now (if.ts: a branch whose template it has; res.ts: a failure) */
+  nd?: () => void;
+  /** what waits for the rest module (if.ts: anchors whose template it has), run after it */
+  wt?: Array<() => void>;
+  rs?: Record<string, { meta: { loading: boolean } }>;
+};
+
+/** Runs the rest module if it arrived and should run, once: then what waited for it, then the queued events. */
+function run(pg: Pg): void {
+  const s = pg.sp!, f = s.f;
+  if (!f || !s.g || s.d || pg.x) return;
+  s.d = 1;
+  under(pg, pg.$, pg.o, () => f(pg));
+  for (const w of pg.wt?.splice(0) ?? []) w();
+  for (const e of s.q.splice(0)) pg.h?.(e);
+}
+
+/** Whether a resource of the page is loading (the first render has not settled). */
+const busy = (pg: Pg) => Object.values(pg.rs ?? {}).some((r) => r.meta.loading);
+
+/**
+ * The page's split: events on elements with handlers queue until its rest module ran; `src`, the rest module's URL
+ * (a build), is requested now at low priority. Returns the page.
+ */
+export function split(pg: Pg, src?: string | null): Pg {
+  const s: Split = (pg.sp = { q: [] }), go = () => { s.g = 1; run(pg); };
+  pg.nd = go;
+  pg.eq = (e) => {
+    let el = e.target as any;
+    if (el?.nodeType != 1) el = el?.parentElement;
+    for (let x = el; x; x = x.parentElement) if (x.snh != null) {
+      // what a handler would have prevented and cannot later: a form sent, a link with handlers followed
+      if (e.type == 'submit' || (e.type == 'click' && el.closest('a[href]')?.snh != null)) e.preventDefault();
+      s.q.push(e);
+      return pg.nd!();
+    }
+  };
+  // settled: checked each frame; then it runs in a task after that frame (its paint is not held up)
+  const settle = () => { if (!s.d && !pg.x) busy(pg) ? frame(settle) : timeout(go, 0, 'task'); };
+  frame(settle);
+  if (src) {
+    ((globalThis as any).sn$ ??= {}).r = (f: Rest) => arrive(pg, f);
+    const e = document.createElement('script');
+    e.src = src;
+    e.fetchPriority = 'low';
+    document.head.append(e);
+  }
+  return pg;
+}
+
+/** The rest module arrived: it runs now if it should (`now`: it should, render()'s `split: 'eager'`), else when it should. */
+export function arrive(pg: Pg, f: Rest, now?: boolean): void {
+  pg.sp!.f = f;
+  if (now) pg.sp!.g = 1;
+  run(pg);
+}

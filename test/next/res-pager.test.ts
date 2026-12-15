@@ -9,9 +9,12 @@ import { numberPaths } from '../../src/paths.js';
 import { bind, mark, page, type Page } from '../../src/next/rt/core.js';
 import { setEnv } from '../../src/next/rt/env.js';
 import { cache } from '../../src/next/rt/res-cache.js';
+import { pagers } from '../../src/next/rt/res-page.js';
+import { puts } from '../../src/next/rt/res-cache-write.js';
 import { append, pager, type AppendOpts, type PagerOpts, type PageMeta } from '../../src/next/rt/res-pager.js';
 import { onFail, resource, type Res, type ResOpts } from '../../src/next/rt/res.js';
 import { U, url } from '../../src/next/rt/url.js';
+import { writes } from '../../src/next/rt/url-write.js';
 
 interface Sent { url: string; ok(body: unknown, status?: number): void; aborted(): boolean }
 let sent: Sent[], at: string, hist: string[], pos: number, pop: Array<(e: Event) => void>, ses: Map<string, string>;
@@ -63,7 +66,10 @@ function mount(p: Partial<PagerOpts> | Partial<AppendOpts>, o: Omit<ResOpts, 'd'
   let r!: Res;
   const pg = page(ps, [], (pg, $) => {
     url(pg);
+    writes(pg);
     r = resource(pg, 'a', ($) => `/api/a${$.$url.tag ? '?tag=' + $.$url.tag : ''}`, { k: ['id'], s: 'items', t: 'total', ...o, d, x: ['c' in p ? append({ z: 3, l: 'limit', ...p } as AppendOpts) : pager({ z: 3, l: 'limit', ...p } as PagerOpts), ...(o.x ?? [])] });
+    pagers(pg);
+    puts(pg);
     bind(b[1]!.d as unknown as number[], () => void $.$r.a);
   }, { root: {} as ParentNode, wire: 'now' });
   const m = r.meta as PageMeta;

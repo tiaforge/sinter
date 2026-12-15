@@ -20,6 +20,7 @@ import { lazyBindings, lazySetup } from './emit-lazy.js';
 import { pathTable } from './compact.js';
 import { emitHandlers } from './emit-act.js';
 import { EARLY_CAP, earlyHead, type EarlyConfig, type EarlyHead } from './inline.js';
+import { plan } from './plan.js';
 import { Imports, RT, type Format } from './imports.js';
 
 export type { Format } from './imports.js';
@@ -62,11 +63,23 @@ export interface GenOpts {
    * a page whose script requests imports rt/handover.ts. Absent: no head (render(), tests)
    */
   early?: EarlyConfig;
+  /**
+   * the split (§2.1, task 1.12): handler code and the templates only an interaction or an error opens (plan.ts) go
+   * into a rest module (`GeneratedPage.rest`). `true`: the first module mounts the page and does nothing about the
+   * rest (render() delivers it: `function` form); a string: the rest module's URL as code (`module` form), the first
+   * module calls `split(page(…), url)` (split.ts), which requests it. Default: no split, one module
+   */
+  split?: boolean | string;
 }
 
 export interface GeneratedPage {
-  /** the first-render module (no split yet: the whole page), or null for a page with nothing to run (`static`) */
+  /** the first-render module (the whole page without a split), or null for a page with nothing to run (`static`) */
   code: string | null;
+  /**
+   * with `split`: the rest module, or null when the page has nothing for one. `module` form: its default export is
+   * the `Rest` function (split.ts); `function` form: a body for `new Function('sn$im', code)` that returns it
+   */
+  rest?: string | null;
   /** the page's HTML without its head templates (`<template id="sn-t-N">`): their HTML is in the module (`T`) */
   html: string;
   /** template HTML by template id, as the module's `T` has it (null: a template the page cannot render) */
@@ -126,8 +139,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   const name = (base: string) => { let n = base, i = 1; while (taken.has(n)) n = `${base}${i++}`; taken.add(n); return n; };
   const im = new Imports(name);
   // function uses: a token per use, replaced once the code is written (inline, or a const: see `hoisted`)
-  const uses = new Map<number, number>();
-  const cx: Cx = { ir, fns: parts.fns, im, name, later, features: parts.features, rows: opts.rowCode == false ? new Map(ir.templates.map((_, i) => [i, null])) : undefined, fn: (i) => { uses.set(i, (uses.get(i) ?? 0) + 1); return `\u0002${i}\u0002`; } };
+  const cx: Cx = { ir, fns: parts.fns, im, name, later, features: parts.features, rows: opts.rowCode == false ? new Map(ir.templates.map((_, i) => [i, null])) : undefined, fn: (i) => `\u0002${i}\u0002` };
 
   pageLater(parts, ir, later);
   const T = name('T'), PS = name('PS');
@@ -139,43 +151,80 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   // so every binding that reads one finds it made
   const lang = opts.locale?.name ?? parts.lang;
   const formats = parts.helpers.builtin.some((h) => FORMATTERS.includes(h));
+  const urls = readsUrl(ir, parts.fns) || ir.si?.f != null, urlThen = ir.resources.some((r) => r.then != null && /\$\.\$[ul]\(/.test(parts.fns[r.then]!));
   const setup = [
     ...apisCall(cx, opts, ir.resources.length > 0 || ir.actions.length > 0 || !!ir.si),
-    ...(readsUrl(ir, parts.fns) || ir.si?.f != null ? [`${im.rt('url', 'url')}(${P()}${ir.path?.length || ir.urlArrays?.length ? `, ${JSON.stringify(ir.path ?? [])}` : ''}${ir.urlArrays?.length ? `, ${JSON.stringify(ir.urlArrays)}` : ''});`] : []),
+    ...(urls ? [`${im.rt('url', 'url')}(${P()}${ir.path?.length || ir.urlArrays?.length ? `, ${JSON.stringify(ir.path ?? [])}` : ''}${ir.urlArrays?.length ? `, ${JSON.stringify(ir.urlArrays)}` : ''});`] : []),
+    // (`$url`'s writes: the rest module's, unless code the first render runs writes it: a resource's `then`)
+    ...(urls && (!opts.split || urlThen) ? [`${im.rt('url-write', 'writes')}(${P()});`] : []),
     ...(lang && formats ? [`${im.rt('helpers', '$lang')}(${JSON.stringify(lang)});`] : []),
     // lets that wait for a lazy helper module, the server's results (emit-lazy.ts)
     ...lazySetup(cx, P),
   ].map((l) => '  ' + l);
-  const res = emitResources(cx, P, opts.apis, '  ');
-  // api.ts on every page with resources: its one top-level statement reports a failed load (`sn-error`, CONTRACT.md)
-  if (res.length) im.side(RT + 'api');
+  const res = emitResources(cx, P, opts.apis, '  '), paged = im.specifiers().includes(RT + 'res-pager'), cached = im.specifiers().includes(RT + 'res-cache');
+  // the split (plan.ts): the rest module's templates are emitted with its imports
+  const split = !!opts.split, toRest = split ? plan(ir, parts.fns) : new Set<number>(), imr = split ? new Imports(name) : im;
+  if (split) cx.ri = imr;
+  // fail.ts on every page with resources (the rest module's): its one top-level statement reports a failed load
+  // (`sn-error`, CONTRACT.md)
+  if (res.length) imr.side(RT + 'fail');
   // `data-sn-signed-in`: signed out (and its condition true), the visitor goes to sign in and the page does not mount
   const si = ir.si ? [`  if (${im.rt('signed-in', 'guard')}(${P()}, ${JSON.stringify({ s: ir.si.t.s, k: ir.si.t.k })}, ${JSON.stringify(ir.si.i)}${ir.si.f != null ? `, ${cx.fn(ir.si.f)}` : ''})) return;`] : [];
-  const made = ids.map((t) => emitTemplate(cx, t, '  '));
-  const nodes = [...made.flat(), ...emitRoots(cx, '  ')];
+  const made = ids.map((t) => {
+    if (!toRest.has(t)) return emitTemplate(cx, t, '  ');
+    cx.im = imr;
+    try { return emitTemplate(cx, t, '  '); } finally { cx.im = im; }
+  });
+  const nodes = [...made.flatMap((l, i) => (toRest.has(ids[i]!) ? [] : l)), ...emitRoots(cx, '  ')];
   // handlers, actions, models (emit-act.ts): the table at the top of the module, the root listeners after the
   // resources (no event is handled before the mount ends), before the nodes
   const hs = emitHandlers(cx, P, (c) => c.replace(/\u0002(\d+)\u0002/g, (_, i) => parts.fns[+i]!), '  ');
   actionTokens(cx, opts.apis);
-  const body = [...setup, ...si, ...res, ...hs.mount, ...nodes];
-  const page = im.rt('core', 'page');
-  const used = [...uses.keys()];
-  // the helpers and runtime names the page's code calls (main's page module imports them from its runtime)
-  // a page in one language: `date` reads the build's tables for its styles (main's `$dates`), without `Intl`
-  const dates = lang && parts.helpers.builtin.includes('date') && used.some((i) => /(?<![\w$.])date\(/.test(parts.fns[i]!)) ? dateTablesCode(lang, parts.fns) : null;
-  imports(parts, used, im, opts, later, dates ? ['date'] : []);
-  // component scripts' classes, lazy packages' and lazy helper modules' loaders (emit-lazy.ts)
-  const lazyDecl = lazyBindings(cx, parts, new Set(used.flatMap((i) => [...parts.fns[i]!.matchAll(NAME)].map((m) => m[0]))), format);
-  const datesLine = dates ? [`const date = ${im.rt('helpers', '$dates')}(${JSON.stringify(lang)}, ${dates});`] : [];
-  // a function used twice or more is a const where a row's make function uses it (a list's template or one inside
-  // it: one function for every row); elsewhere (the mount, a branch) it is written at each use, which compresses better
-  const rows = rowTemplates(ir);
-  const inRow = new Set(made.flatMap((l, i) => (rows.has(ids[i]!) ? [...l.join('\n').matchAll(/\u0002(\d+)\u0002/g)].map((m) => +m[1]!) : [])));
-  const hoisted = new Map(used.filter((i) => uses.get(i)! > 1 && inRow.has(i)).sort((a, b) => a - b).map((i) => [i, name(`f${i}`)]));
-  const fill = (s: string) => s.replace(/\u0002(\d+)\u0002/g, (_, i) => hoisted.get(+i) ?? parts.fns[+i]!);
-
   const templates = ir.templates.map((t, i) => (ids.includes(i) ? (tpls.get(i) ?? (t.tx ? RUN : t.a ? ANCHOR : null)) : null));
   for (const t of ids) if (templates[t] == null) throw new Error(`sinter: template ${t} has no HTML in the page`);
+  // the rest module's body: its templates' HTML and make functions, then the handlers
+  const restT = ids.filter((t) => toRest.has(t));
+  const restBody = [
+    ...(split && urls && !urlThen ? [`  ${imr.rt('url-write', 'writes')}(${P()});`] : []),
+    // `page()` (res-page.ts): what only an interaction calls
+    ...(split && paged ? [`  ${imr.rt('res-page', 'pagers')}(${P()});`] : []),
+    // the page-load cache's writes (res-cache-write.ts)
+    ...(split && cached ? [`  ${imr.rt('res-cache-write', 'puts')}(${P()});`] : []),
+    ...(restT.length ? [`  Object.assign(${P()}.T, { ${restT.map((t) => `${t}: ${JSON.stringify(templates[t])}`).join(', ')} });`] : []),
+    ...made.flatMap((l, i) => (toRest.has(ids[i]!) ? l : [])),
+    ...(split ? hs.mount : []),
+  ];
+  const restTop = split ? hs.top : [];
+  const body = [...setup, ...si, ...res, ...(paged && !split ? [`  ${im.rt('res-page', 'pagers')}(${P()});`] : []), ...(cached && !split ? [`  ${im.rt('res-cache-write', 'puts')}(${P()});`] : []), ...hs.listen, ...(split ? [] : hs.mount), ...nodes];
+  const page = im.rt('core', 'page');
+  const tokens = (ls: string[]) => [...new Set(ls.flatMap((l) => [...l.matchAll(/\u0002(\d+)\u0002/g)].map((m) => +m[1]!)))];
+  const used = tokens([...body, ...(split ? [] : hs.top)]);
+  const restUsed = tokens([...restBody, ...restTop]);
+  // the helpers and runtime names the page's code calls (main's page module imports them from its runtime)
+  // a page in one language: `date` reads the build's tables for its styles (main's `$dates`), without `Intl`
+  const datesFor = (u: number[]) => (lang && parts.helpers.builtin.includes('date') && u.some((i) => /(?<![\w$.])date\(/.test(parts.fns[i]!)) ? dateTablesCode(lang, parts.fns) : null);
+  const dates = datesFor(used), restDates = split ? datesFor(restUsed) : null;
+  imports(parts, used, im, opts, later, dates ? ['date'] : []);
+  if (split) imports(parts, restUsed, imr, opts, later, restDates ? ['date'] : []);
+  const datesLine = (d: string | null, i: Imports) => (d ? [`const date = ${i.rt('helpers', '$dates')}(${JSON.stringify(lang)}, ${d});`] : []);
+  const firstDates = datesLine(dates, im), restDatesLine = datesLine(restDates, imr);
+  // component scripts' classes, lazy packages' and lazy helper modules' loaders (emit-lazy.ts), each module its own
+  const idsOf = (u: number[]) => new Set(u.flatMap((i) => [...parts.fns[i]!.matchAll(NAME)].map((m) => m[0])));
+  const lazyDecl = lazyBindings(cx, parts, idsOf(used), format);
+  cx.im = imr;
+  const restLazy = split ? lazyBindings(cx, parts, idsOf(restUsed), format) : [];
+  cx.im = im;
+  // a function used twice or more is a const where a row's make function uses it (a list's template or one inside
+  // it: one function for every row); elsewhere (the mount, a branch) it is written at each use, which compresses better.
+  // The rest module writes each use in place
+  const rows = rowTemplates(ir);
+  const count = new Map<number, number>();
+  for (const l of [...body, ...(split ? [] : hs.top)]) for (const m of l.matchAll(/\u0002(\d+)\u0002/g)) count.set(+m[1]!, (count.get(+m[1]!) ?? 0) + 1);
+  const inRow = new Set(made.flatMap((l, i) => (rows.has(ids[i]!) && !toRest.has(ids[i]!) ? [...l.join('\n').matchAll(/\u0002(\d+)\u0002/g)].map((m) => +m[1]!) : [])));
+  const hoisted = new Map(used.filter((i) => count.get(i)! > 1 && inRow.has(i)).sort((a, b) => a - b).map((i) => [i, name(`f${i}`)]));
+  const fill = (s: string) => s.replace(/\u0002(\d+)\u0002/g, (_, i) => hoisted.get(+i) ?? parts.fns[+i]!);
+  const inline = (s: string) => s.replace(/\u0002(\d+)\u0002/g, (_, i) => parts.fns[+i]!);
+
   // CSS branches: their variants in the HTML, removed by the mount's first call
   const br = opts.branches ? branches({ ir, fns: parts.fns, templates, html, apis: opts.apis ?? null }) : null;
   if (br?.anchors.length || br?.holds.length) {
@@ -194,21 +243,34 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   if (early?.facts) flags = null;
   else if (early && flags) early = earlyHead(parts as Parameters<typeof earlyHead>[0], opts.early!, [], EARLY_CAP - flags.length - 1);
   if (early?.early.length) im.side(RT + 'handover');
-  const mount = `${format == 'module' ? '' : 'return '}${page}(${PS}, ${T}, (${pg ?? ''}) => {`;
+  // the rest module, when the page has anything for it; the first module asks for it (a build) or render() gives it
+  const hasRest = split && (restBody.length > 0 || imr.specifiers().length > 0);
+  const restCode = hasRest ? [
+    ...imr.lines(format),
+    ...restDatesLine,
+    ...restLazy,
+    ...restTop.map(inline),
+    `${format == 'module' ? 'export default' : 'return'} (${P()}) => {`,
+    ...restBody.map(inline),
+    '};',
+    '',
+  ].join('\n') : null;
+  const splitCall = hasRest && typeof opts.split == 'string' ? im.rt('split', 'split') : null;
+  const mount = `${format == 'module' ? '' : 'return '}${splitCall ? `${splitCall}(` : ''}${page}(${PS}, ${T}, (${pg ?? ''}) => {`;
   const code = [
     ...im.lines(format),
-    `const ${T} = [${arrayHoles(templates)}];`,
+    `const ${T} = [${arrayHoles(templates.map((x, i) => (toRest.has(i) ? null : x)))}];`,
     `const ${PS} = ${pathTable(ir.ps)};`,
-    ...datesLine,
+    ...firstDates,
     ...lazyDecl,
     ...[...hoisted].map(([i, n]) => `const ${n} = ${parts.fns[i]};`),
-    ...hs.top.map(fill),
+    ...(split ? [] : hs.top.map(fill)),
     mount,
     ...body.map(fill),
-    format == 'module' ? '});' : '}, sn$o);',
+    format == 'module' ? `})${splitCall ? `, ${opts.split})` : ''};` : '}, sn$o);',
     '',
   ].join('\n');
-  return { code, html: br?.html ?? html, templates, imports: im.specifiers(), todo, ...(opts.branches ? { css: br?.css ?? '', head: flags, notes: br?.notes ?? [] } : {}), ...(early ? { early } : {}) };
+  return { code, ...(split ? { rest: restCode } : {}), html: br?.html ?? html, templates, imports: im.specifiers(), todo, ...(opts.branches ? { css: br?.css ?? '', head: flags, notes: br?.notes ?? [] } : {}), ...(early ? { early } : {}) };
 }
 
 /** An array literal's elements, a hole for each null (no trailing holes). */

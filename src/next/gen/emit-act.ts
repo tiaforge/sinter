@@ -3,8 +3,9 @@
 // `on(el, id)` (events.ts) where its node is bound (the mount for a root, the make function of its template, the row
 // code's `h` for a simple row); a model also gets `model(el, kind, value, deps)` (model.ts), its value written like any
 // binding. The table itself (`const H = [[record, …], …]`, one list per element) and `handlers(pg, H, fx)`
-// (handlers.ts) are code the first render does not need: task 1.12 moves them into the rest module. The mount starts
-// with `listen(pg, ev)` (events.ts), the root listeners of the event types the compiler listed (`IR.ev`).
+// (handlers.ts) are code the first render does not need: with a split (task 1.12) they are the rest module's, their
+// imports its imports (`Cx.ri`). The mount starts with `listen(pg, ev)` (events.ts), the root listeners of the event
+// types the compiler listed (`IR.ev`).
 //
 // A record is the binding's: `e` the event, `f` the code, `w` the paths it writes, `d` a debounce, `k` / `q` / `m` a key
 // filter (handlers.ts `keys`), `a` an action (`act({ … })`, act.ts, from `IR.actions`), or for a model `r` (model.ts
@@ -56,16 +57,16 @@ export function handlerCalls(cx: Cx, nd: NodeDef, E: string, s?: string): string
 
 /** One binding's record (handlers.ts `Rec`). */
 function record(cx: Cx, b: Binding): string {
-  const o: string[] = [];
+  const o: string[] = [], im = cx.ri ?? cx.im;
   if (b.k == 'model') {
-    o.push(`r: ${cx.im.rt('model', 'read')}`, `n: ${lit(b.n)}`, `f: ${cx.fn(b.f!)}`, `s: ${cx.fn(b.a!)}`);
+    o.push(`r: ${im.rt('model', 'read')}`, `n: ${lit(b.n)}`, `f: ${cx.fn(b.f!)}`, `s: ${cx.fn(b.a!)}`);
     // a text field on a `$url` parameter: its `change` ends a typing run (typing.ts)
     if (b.n == 'text' && onUrl(cx, b)) o.push('u: 1');
   } else {
     o.push(`e: ${lit(b.n)}`);
     if (b.x != null) o.push(`a: ${action(cx, cx.ir.actions[b.x]!)}`);
     else o.push(`f: ${cx.fn(b.f!)}`);
-    if (b.q != null) o.push(`k: ${cx.im.rt('handlers', 'keys')}`, `q: ${lit(b.q)}`, ...(b.m ? [`m: ${b.m}`] : []));
+    if (b.q != null) o.push(`k: ${im.rt('handlers', 'keys')}`, `q: ${lit(b.q)}`, ...(b.m ? [`m: ${b.m}`] : []));
   }
   if (b.w?.length) o.push(`w: ${lit(b.w)}`);
   if (b.ms) o.push(`d: ${b.ms}`);
@@ -77,6 +78,7 @@ const onUrl = (cx: Cx, b: Binding) => b.w?.[0] != null && cx.ir.ps.p[b.w[0] as n
 
 /** `act({ … })` (act.ts `ActDef`) for an action. */
 function action(cx: Cx, a: ActionDef): string {
+  const im = cx.ri ?? cx.im;
   if (a.retry) cx.later('`data-sn-retry`', 'phase 2');
   const o: string[] = [`m: ${lit(a.method)}`];
   if (a.call) o.push(`c: [${cx.fn(a.call.args)}, ${cx.fn(a.call.run)}]`);
@@ -92,20 +94,20 @@ function action(cx: Cx, a: ActionDef): string {
   if (a.form) o.push('f: 1');
   if (a.enc) o.push('en: 1');
   // form.ts: a form's own fields as the body, or form encoding
-  if (!a.call && ((a.form && a.body == null && a.method != 'DELETE') || a.enc)) o.push(`fm: ${cx.im.rt('form', 'form')}`);
+  if (!a.call && ((a.form && a.body == null && a.method != 'DELETE') || a.enc)) o.push(`fm: ${im.rt('form', 'form')}`);
   // fields.ts: on a page whose forms show server errors on their fields (the compiler's `fields` feature)
-  if (!a.call && (cx.features ? cx.features.includes('fields') : a.form && a.catch == null)) o.push(`fe: ${cx.im.rt('fields', 'fields')}`);
+  if (!a.call && (cx.features ? cx.features.includes('fields') : a.form && a.catch == null)) o.push(`fe: ${im.rt('fields', 'fields')}`);
   if (a.confirm != null) o.push(`k: ${cx.fn(a.confirm)}`);
   if (a.when != null) o.push(`h: ${cx.fn(a.when)}`);
   if (a.debounce) o.push(`d: ${a.debounce}`);
   if (a.optimistic != null) {
     const f = cx.fn(a.optimistic);
-    o.push(`o: ${cx.im.rt('act', 'opt')}(${f})`);
+    o.push(`o: ${im.rt('act', 'opt')}(${f})`);
     // (its `$f.merge(…)` calls: the store functions join `$f`, emitHandlers)
     acts(cx).T.push(f);
   }
-  if (a.ap) o.push(`ap: ${cx.im.rt('res-write', 'through')}(${lit(a.ap)}${writeTargets(cx, a)})`);
-  return `${cx.im.rt('act', 'act')}({ ${o.join(', ')} })`;
+  if (a.ap) o.push(`ap: ${im.rt('res-write', 'through')}(${lit(a.ap)}${writeTargets(cx, a)})`);
+  return `${im.rt('act', 'act')}({ ${o.join(', ')} })`;
 }
 
 /**
@@ -128,22 +130,22 @@ export function rowHandles(cx: Cx, t: number): boolean {
  * calls (`listen`, `handlers`), at indent `ind`; nothing for a page without handlers. `pg`: the mount's page parameter.
  * `code`: the page's handler code as written (its `$f.<name>` calls decide what joins `$f`).
  */
-export function emitHandlers(cx: Cx, pg: () => string, code: (s: string) => string, ind: string): { top: string[]; mount: string[] } {
-  const a = cx.acts, body = [...a?.H ?? [], ...a?.T ?? []].map(code).join('\n');
+export function emitHandlers(cx: Cx, pg: () => string, code: (s: string) => string, ind: string): { top: string[]; listen: string[]; mount: string[] } {
+  const a = cx.acts, body = [...a?.H ?? [], ...a?.T ?? []].map(code).join('\n'), im = cx.ri ?? cx.im;
   // store functions other modules have: `signOut` (api.ts), `upsert` / `merge` / `remove` (items.ts)
   const fx: string[] = [];
-  if (/\$f\.signOut\b/.test(body)) fx.push(`signOut: ${cx.im.rt('api', 'signOut')}`);
-  if (/\$f\.(upsert|merge|remove)\b/.test(body)) fx.push(`...${cx.im.rt('items', 'items')}(${pg()})`);
-  if (!a?.H.length && !fx.length) return { top: [], mount: [] };
+  if (/\$f\.signOut\b/.test(body)) fx.push(`signOut: ${im.rt('api', 'signOut')}`);
+  if (/\$f\.(upsert|merge|remove)\b/.test(body)) fx.push(`...${im.rt('items', 'items')}(${pg()})`);
+  if (!a?.H.length && !fx.length) return { top: [], listen: [], mount: [] };
   const H = cx.name('H');
   // typing.ts: a text, number or range model on `$url` waits for a pause (the compiler's `typing` feature)
   const typing = cx.features ? cx.features.includes('typing') : a!.H.some((r) => / u: 1/.test(r));
   return {
     top: [`const ${H} = [${a!.H.join(', ')}];`],
+    listen: a!.H.length ? [`${ind}${cx.im.rt('events', 'listen')}(${pg()}, ${lit(cx.ir.ev ?? [])});`] : [],
     mount: [
-      ...(a!.H.length ? [`${ind}${cx.im.rt('events', 'listen')}(${pg()}, ${lit(cx.ir.ev ?? [])});`] : []),
-      `${ind}${cx.im.rt('handlers', 'handlers')}(${pg()}, ${H}${fx.length ? `, { ${fx.join(', ')} }` : ''});`,
-      ...(typing ? [`${ind}${cx.im.rt('typing', 'typing')}(${pg()});`] : []),
+      `${ind}${im.rt('handlers', 'handlers')}(${pg()}, ${H}${fx.length ? `, { ${fx.join(', ')} }` : ''});`,
+      ...(typing ? [`${ind}${im.rt('typing', 'typing')}(${pg()});`] : []),
     ],
   };
 }

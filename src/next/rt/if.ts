@@ -9,8 +9,9 @@
 //
 // What an anchor shows is kept on its start comment (`sni`): the end, the branch, its scope and owner, and whether it
 // is wired. So a branch painted in one pass is found in the next, and a row painted twice (its item changed before it
-// was wired) paints its branches again in place.
-import { C, bind, drop, under, type Fn, type Owner } from './core.js';
+// was wired) paints its branches again in place. A branch whose template the page's rest module has (no HTML in `T`
+// yet, task 1.12) waits for it: the anchor keeps what it shows and asks for the module.
+import { C, bind, drop, under, type Fn, type Owner, type Page } from './core.js';
 import { again, clone, endOf, put } from './dom.js';
 
 interface Anchor {
@@ -32,10 +33,16 @@ interface Anchor {
  * (a choice's new props).
  */
 function anchor(a: Node, f: Fn, d: number[], pick: (v: any, $: any) => [number, any]): void {
-  const p = C.p, st: Anchor = ((a as any).sni ??= { e: endOf(a), b: -1, o: [] });
+  const p: Page & { wt?: Array<() => void>; nd?: () => void } = C.p, st: Anchor = ((a as any).sni ??= { e: endOf(a), b: -1, o: [] });
   if (st.w) return;
-  bind(d, ($) => {
+  const r = ($: any) => {
     const [t, s] = pick(f($), $), M = p.M?.[t], make = (n: Node) => under(p, (st.s = s), st.o, ($) => M?.(n, $));
+    // a template the rest module has (split.ts): what is shown stays until it ran, then this runs again in the same
+    // pass (a paint pass's wait is dropped once the wire pass ran: that one waits too)
+    if (t >= 0 && p.T[t] == null) {
+      const { s: s0, o } = C, w = p.w;
+      return void ((p.wt ??= []).push(() => p.w == w && under(p, s0, o, r)), p.nd?.());
+    }
     if (st.b != t + 1) {
       drop(st.o);
       while (a.nextSibling != st.e) a.nextSibling!.remove();
@@ -47,7 +54,8 @@ function anchor(a: Node, f: Fn, d: number[], pick: (v: any, $: any) => [number, 
       else if (s != st.s) { Object.assign(st.s, s); again(st.o); }
     }
     if (p.w) st.w = 1;
-  });
+  };
+  bind(d, r);
   if (p.w) C.o.push(st.o);
 }
 

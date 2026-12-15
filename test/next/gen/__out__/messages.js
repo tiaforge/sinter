@@ -3,6 +3,7 @@ import { setClass, setText, setAttr, at, tpl, txt, attr, root } from "@tiaforge-
 import { when } from "@tiaforge-ui/sinter/next/if";
 import { list } from "@tiaforge-ui/sinter/next/list";
 import { url } from "@tiaforge-ui/sinter/next/url";
+import { writes } from "@tiaforge-ui/sinter/next/url-write";
 import { on, listen } from "@tiaforge-ui/sinter/next/events";
 import { handlers } from "@tiaforge-ui/sinter/next/handlers";
 import { opt, act } from "@tiaforge-ui/sinter/next/act";
@@ -18,6 +19,7 @@ const H = [[{ e: "click", a: act({ m: "PATCH", u: ($) => "/api/email/message/fla
 } }]];
 page(PS, T, (pg) => {
   url(pg);
+  writes(pg);
   listen(pg, ["click"]);
   handlers(pg, H, { ...items(pg) });
   tpl(0);

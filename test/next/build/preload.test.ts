@@ -61,13 +61,16 @@ async function built(name: Name): Promise<{ out: string; chunk: string }> {
 const builds = {} as Record<Name, { out: string; chunk: string }>;
 beforeAll(async () => { for (const n of Object.keys(FIXTURES) as Name[]) builds[n] = await built(n); }, 120_000);
 
-test.each(Object.keys(FIXTURES) as Name[])('%s: the chunk is an inert link, not a modulepreload in <head>; the page\'s script imports rt/preload.ts', (name) => {
+test.each(Object.keys(FIXTURES) as Name[])('%s: the chunk is an inert link, not a modulepreload in <head>; the page\'s rest module imports rt/preload.ts', (name) => {
   const { out, chunk } = builds[name];
   const html = readFileSync(join(out, 'index.html'), 'utf8');
   expect(chunk).toBeTruthy();
   expect(html).toContain(`<link data-sn-late href="/assets/${chunk}">`);
   expect(html).not.toContain('rel="modulepreload"');
-  expect(html).toContain('link[data-sn-late]');
+  // (rt/preload.ts: the page's rest module's, task 1.12; the first-render script's on a page that is not split)
+  const rest = /[`"'](\/assets\/index-rest-[\w-]+\.js)[`"']/.exec(html)?.[1];
+  expect(html.includes('link[data-sn-late]') || (!!rest && readFileSync(join(out, rest), 'utf8').includes('link[data-sn-late]'))).toBe(true);
+  expect(!!rest && html.includes('link[data-sn-late]')).toBe(false);
 });
 
 describe.skipIf(!chromium).each(Object.keys(FIXTURES) as Name[])('%s, in Chromium', (name) => {

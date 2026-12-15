@@ -99,7 +99,9 @@ export const fns = (pg: Pg, el: Element | null) => ({
   // `emit()` in markup `k` components deep: marked with its level (compile.ts `callerEmit`)
   emitAt: (k: number) => (n: string, detail?: unknown) => el?.dispatchEvent(Object.assign(new CustomEvent(n, { detail, bubbles: true, cancelable: true }), { snAt: k })),
   // the element's action, as if its trigger fired (a form is submitted); disabled or inert: nothing
-  run: (id: string) => {
+  run: (id: string): void => {
+    // (a resource's `then` before the rest module ran, task 1.12: once it has)
+    if (!pg.H) return void ((pg as Pg & { wt?: Array<() => void> }).wt ??= []).push(() => fns(pg, el).run(id)), (pg as { nd?: () => void }).nd?.();
     const t = byId(pg, id), a = t && recs(pg, t)?.find((r) => r.a)?.a;
     if (!a || t.matches(':disabled') || t.closest('[inert]')) return;
     if (t.localName != 'form') return a(pg, t, t.sns, null);

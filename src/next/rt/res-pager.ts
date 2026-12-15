@@ -10,11 +10,19 @@
 // restore the URL's page. `model`: `page()` loads nothing itself, it writes the parameter (a push) and the pager
 // follows it; the resource's dependencies include `$url.<model>` (the generator's part). Append: a reload asks for
 // everything loaded so far in one request; appended data is not the URL's (`r.u` null), so res-cache.ts keeps only
-// the first page.
+// the first page. `page()` itself is res-page.ts's (task 1.12: the rest module's).
 import { mark, type Page } from './core.js';
-import { SinterError } from './req.js';
-import { at, onFail, type Res, type ResExt, type ResMeta } from './res.js';
+import { at, type Res, type ResExt, type ResMeta } from './res.js';
 import type { Loc } from './url.js';
+
+/**
+ * What `page()` needs of a pager (res-page.ts, the rest module's, sets `r.p` from it): numbered, the `model`
+ * parameter, the page of the last URL made, the page asked for (without `model`), the URL's page and its write;
+ * append (`a`), the cursor of the `next` that loads.
+ */
+export interface Paged extends Res {
+  pm?: { a?: 1; m?: string; q?: () => number; n?: (i: number) => void; u?: () => number; w?: (n: number, k: number) => void; x?: (v: Record<string, unknown>) => void; c?: ($: any) => Record<string, unknown> };
+}
 
 /** What the generator writes for `paginate: { numbered, size, model, params, more }` (from main's `Paginate`). */
 export interface PagerOpts {
@@ -93,25 +101,8 @@ export const pager = (o: PagerOpts): ResExt => (r, pg: Page & { ul?: Loc }) => {
     const k = r.data.length, p = pages(r, z), f = k ? (q - 1) * z + 1 : 0;
     Object.assign(m, { page: q, pages: p, from: f, to: k ? f + k - 1 : 0, hasPrev: q > 1, hasNext: more(o.y, b) ?? (p != null ? q < p : k >= z) });
   });
-  r.p = (g) => {
-    // a computed target that is not a direction
-    if (typeof g != 'number' && !/^(first|prev|next|last)$/.test(g)) {
-      const e = (m.error = new SinterError(null, g, `page(${r.name}, ${JSON.stringify(g)}): not a direction`));
-      onFail.f?.(r, e, pg);
-      return mark(pg, pg.ps.x['$meta.' + r.name]!);
-    }
-    if (r.w() == null) return;
-    // `model`: from the page last asked for (after a failure, the page shown); past the ends, and `next` while a
-    // page loads with no total known, nothing
-    const from = M && !m.error ? q : m.page!, p = m.pages;
-    if (g == 'prev' ? from <= 1 : g == 'next' ? (M && p != null ? from >= p : !m.hasNext || (!!M && m.loading)) : g == 'last' && p == null) return;
-    let i = Math.max(1, Math.floor(typeof g == 'number' ? g : g == 'first' ? 1 : g == 'prev' ? from - 1 : g == 'next' ? from + 1 : p!));
-    if (!M) { n = i; r.load(); return; }
-    if (p != null) i = Math.min(i, p);
-    // the page asked for already: loaded again only after a failure
-    if (i != q || i != url()) write(i, 4);
-    else if (m.error) r.load();
-  };
+  // `page()` (r.p): res-page.ts, the rest module's (task 1.12)
+  (r as Paged).pm = { m: M, q: () => q, n: (i) => { n = i; }, u: url, w: write };
 };
 
 /** Append (`paginate: { append, … }`): `page(name, 'next')` only (the compiler refuses any other target). */
@@ -132,12 +123,6 @@ export const append = (o: AppendOpts): ResExt => (r, pg) => {
     if (x) { x = null; a = 1; }
     if (a) r.u = null;
   });
-  r.p = (g) => {
-    if (g != 'next' || !m.hasNext || r.w() == null) return;
-    const s = Object.create(pg.$);
-    s.$p = r.data[r.data.length - 1];
-    // null fields are left out, as a URL template's parameters
-    x = Object.fromEntries(Object.entries(o.c(s) ?? {}).filter((e) => e[1] != null));
-    r.load();
-  };
+  // `page(name, 'next')` (r.p): res-page.ts, the rest module's (task 1.12)
+  (r as Paged).pm = { a: 1, x: (v) => { x = v; }, c: o.c };
 };

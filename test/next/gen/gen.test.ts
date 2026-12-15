@@ -45,7 +45,7 @@ describe('generated page modules', () => {
     }
     expect(specs).toEqual(new Set(out.imports));
     // only a module that hooks in as it loads is imported for its effect alone
-    for (const n of ast.body) if (n.type == 'ImportDeclaration' && !n.specifiers.length) expect(['@tiaforge-ui/sinter/next/req-token', '@tiaforge-ui/sinter/next/api']).toContain(n.source.value);
+    for (const n of ast.body) if (n.type == 'ImportDeclaration' && !n.specifiers.length) expect(['@tiaforge-ui/sinter/next/req-token', '@tiaforge-ui/sinter/next/fail']).toContain(n.source.value);
     // each imported name is referenced outside its import
     const refs = new Set<string>();
     for (const n of nodes(ast)) if (n.type == 'Identifier') refs.add(n.name);
@@ -105,8 +105,8 @@ describe('what the generator decides', () => {
     expect(mods('branches')).toEqual(['core', 'dom', 'if', 'scope', 'events', 'handlers']);
     expect(mods('lists')).toEqual(['core', 'dom', 'if', 'list', 'scope', 'events', 'handlers']);
     // (task 1.11: an optimistic change's store functions items.ts, write-through res-write.ts, a persisted model persist.ts)
-    expect(mods('messages')).toEqual(['core', 'dom', 'if', 'list', 'url', 'events', 'handlers', 'act', 'items', 'res-write', 'helpers']);
-    expect(mods('contacts')).toEqual(['core', 'dom', 'list', 'scope', 'api', 'res', 'events', 'model', 'handlers', 'act', 'items', 'res-write', 'persist', 'helpers']);
+    expect(mods('messages')).toEqual(['core', 'dom', 'if', 'list', 'url', 'url-write', 'events', 'handlers', 'act', 'items', 'res-write', 'helpers']);
+    expect(mods('contacts')).toEqual(['core', 'dom', 'list', 'scope', 'fail', 'res', 'events', 'model', 'handlers', 'act', 'items', 'res-write', 'persist', 'helpers']);
   });
 
   test('head templates move into the module: T by id, the page without them', () => {

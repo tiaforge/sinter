@@ -11,6 +11,7 @@ import { R, SinterError, send, type Api, type Token } from '../../src/next/rt/re
 import { write } from '../../src/next/rt/req-token.js';
 import { pages, resource, type ResOpts } from '../../src/next/rt/res.js';
 import * as api from '../../src/next/rt/api.js';
+import '../../src/next/rt/fail.js';
 import * as helpers from '../../src/next/rt/helpers.js';
 
 const fakeStorage = (): Storage => {

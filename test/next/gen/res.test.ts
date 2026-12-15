@@ -35,7 +35,7 @@ describe('resources as page code', () => {
     // the state's init: the scope's own call and the resources' (each writes it: the mount's code, run once per pass)
     expect(code.match(/state\(root\(0\), 0, \(\$\) => \(\{ tag: '', page: 1 \}\), /g)).toHaveLength(2);
     // the API has a token: req-token.ts hooks in; the cache is imported, the call is not
-    expect(rt(out)).toEqual(['core', 'dom', 'list', 'scope', 'req-token', 'api', 'res', 'res-cache', 'events', 'handlers', 'helpers']);
+    expect(rt(out)).toEqual(['core', 'dom', 'list', 'scope', 'req-token', 'api', 'fail', 'res', 'res-cache', 'res-cache-write', 'events', 'handlers', 'helpers']);
     expect(code).toContain('import "@tiaforge-ui/sinter/next/req-token";');
     expect(out.todo.join()).not.toMatch(/resource|1\.8/);
   });
@@ -46,9 +46,9 @@ describe('resources as page code', () => {
     // the arguments' function in place of the URL, the call extension first; the action imported as main imports it
     expect(code).toContain('resource(pg, "digest", ($) => ([$.$s0.slug, \'hex\']), { d: [17], w: ($) => ($.$s0.slug), x: [call(($a, $c) => $a$crypto$sha256(...$a, $c))] });');
     expect(code).toContain('import { sha256 as $a$crypto$sha256 } from "/src/crypto.ts";');
-    // (api.ts for its effect: a failed load's `sn-error`; no APIs configured, no table)
-    expect(rt(out)).toEqual(['core', 'dom', 'scope', 'api', 'res', 'res-call', 'events', 'model', 'handlers', 'helpers']);
-    expect(code).toContain('import "@tiaforge-ui/sinter/next/api";');
+    // (fail.ts for its effect: a failed load's `sn-error`; no APIs configured, no table)
+    expect(rt(out)).toEqual(['core', 'dom', 'scope', 'fail', 'res', 'res-call', 'events', 'model', 'handlers', 'helpers']);
+    expect(code).toContain('import "@tiaforge-ui/sinter/next/fail";');
   });
 
   test('a page without resources imports no resource module (its page parameter is for its handlers)', () => {
@@ -80,7 +80,7 @@ describe('resources as page code', () => {
   test('pagers: numbered with `model: $url.page` (its node in `d`), append; `url()` first; $lang and the date tables', () => {
     const out = gen('home'), code = out.code!, ir = compileFixture('home').ir;
     const page = ir.ps!.x['$url.page']!;
-    expect(code).toMatch(/^page1\(PS, T, \(pg\) => \{\n  \$apis\(\[.*\]\);\n  url\(pg\);\n  \$lang\("en"\);\n  resource\(pg, "articles"/m);
+    expect(code).toMatch(/^page1\(PS, T, \(pg\) => \{\n  \$apis\(\[.*\]\);\n  url\(pg\);\n  writes\(pg\);\n  \$lang\("en"\);\n  resource\(pg, "articles"/m);
     const articles = code.split('\n').find((l) => l.includes('resource(pg, "articles"'))!;
     expect(articles).toContain('x: [pager({ z: 10, l: "limit", p: "offset", o: 1, m: "page" }), cache()]');
     expect(JSON.parse(/d: (\[[\d,]*\])/.exec(articles)![1]!)).toContain(page);
@@ -88,7 +88,7 @@ describe('resources as page code', () => {
     // `date` reads the build's tables in the page's language: not imported, made by `$dates`
     expect(code).toMatch(/^const date = \$dates\("en", \{ long: \[/m);
     expect(code).not.toMatch(/import \{[^}]*\bdate\b[^}]*\} from "@tiaforge-ui\/sinter\/next\/helpers"/);
-    expect(rt(out)).toEqual(['core', 'dom', 'list', 'url', 'req-token', 'api', 'res', 'res-pager', 'res-cache', 'helpers']);
+    expect(rt(out)).toEqual(['core', 'dom', 'list', 'url', 'url-write', 'req-token', 'api', 'fail', 'res', 'res-pager', 'res-page', 'res-cache', 'res-cache-write', 'helpers']);
     expect(out.todo).toEqual([]);
   });
 

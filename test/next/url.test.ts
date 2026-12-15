@@ -9,6 +9,7 @@ import { numberPaths } from '../../src/paths.js';
 import { bind, destroy, mark, page, under, type Page } from '../../src/next/rt/core.js';
 import { setEnv } from '../../src/next/rt/env.js';
 import { PUSH, U, url, type Loc } from '../../src/next/rt/url.js';
+import { writes } from '../../src/next/rt/url-write.js';
 
 let at: string, hist: string[], pos: number, pop: Array<(e: Event) => void>, calls: string[];
 const go = (u: string) => new URL(u, at).href;
@@ -40,6 +41,7 @@ function mount() {
   const pg = page(ps, [], (p, $) => {
     n++;
     url(p, ['/b/:id', '/a/:slug'], ['tag']);
+    writes(p);
     bind(ir.roots[0]!.b[0]!.d as unknown as number[], () => seen.push(JSON.stringify($.$url)));
   }, { root: {} as ParentNode, wire: 'now' }) as Page & { ul: Loc };
   /** a handler: `$url.<name> = v` in event `e` (a user's click by default), its write marked */

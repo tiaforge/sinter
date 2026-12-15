@@ -10,7 +10,7 @@
 // path, once.
 import { mark, type Fn, type Page } from './core.js';
 import { SinterError } from './req.js';
-import { unhandled } from './api.js';
+import { unhandled } from './fail.js';
 
 /** loads running (render() waits for them: its `busy`) */
 export const L = { b: 0 };

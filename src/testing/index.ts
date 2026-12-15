@@ -350,6 +350,12 @@ export interface RenderOptions {
    * with a change, an event or `app.wire()`; by default both passes have run when render() returns
    */
   wire?: 'late';
+  /**
+   * the next back end only: `'late'` holds the page's rest module (its handlers, and the branches only an interaction
+   * or an error opens) until `app.rest()`; events on elements with handlers wait for it and are replayed. By default
+   * (`'eager'`) it has run when render() returns
+   */
+  split?: 'eager' | 'late';
 }
 
 /** @internal a page of a project on disk, for `sinter render` */
@@ -917,7 +923,7 @@ export async function render(html: string, options: RenderOptions = {}): Promise
   let scopeOf = scopeState;
   // a page that fails to mount leaves nothing behind: the next render starts afresh
   if (next) {
-    const nx = next.mountNext(doc, { parts, helpers, manifest, actions, apis, env, locals: Object.fromEntries(names.map((n, i) => [n, values[i]])), ...(requests ? { requests } : {}), ...(options.wire ? { wire: options.wire } : {}), warn: (w) => sink.on?.(w) });
+    const nx = next.mountNext(doc, { parts, helpers, manifest, actions, apis, env, locals: Object.fromEntries(names.map((n, i) => [n, values[i]])), ...(requests ? { requests } : {}), ...(options.wire ? { wire: options.wire } : {}), ...(options.split ? { split: options.split } : {}), warn: (w) => sink.on?.(w) });
     app = nx as unknown as App;
     scopeOf = (el) => nx.scope(el);
   } else try { app = mount(doc, {

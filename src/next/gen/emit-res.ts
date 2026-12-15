@@ -64,8 +64,8 @@ function issues(apis: ApisDef | null | undefined, m: string | null, start: strin
 export function actionTokens(cx: Cx, apis: ApisDef | null | undefined): void {
   for (const a of cx.ir.actions) {
     const start = a.call || a.u == null ? null : urlStart(cx.fns[a.u]!);
-    if (tokenApi(apis, start)) cx.im.side(RT + 'req-token');
-    if (issues(apis, a.call ? null : a.method, start)) cx.im.side(RT + 'req-token-issue');
+    if (tokenApi(apis, start)) (cx.ri ?? cx.im).side(RT + 'req-token');
+    if (issues(apis, a.call ? null : a.method, start)) (cx.ri ?? cx.im).side(RT + 'req-token-issue');
   }
 }
 

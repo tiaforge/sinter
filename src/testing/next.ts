@@ -23,12 +23,16 @@ import * as iff from '../next/rt/if.js';
 import * as list from '../next/rt/list.js';
 import * as scope from '../next/rt/scope.js';
 import * as url from '../next/rt/url.js';
+import * as urlWrite from '../next/rt/url-write.js';
 import * as reqToken from '../next/rt/req-token.js';
 import * as reqTokenIssue from '../next/rt/req-token-issue.js';
 import * as api from '../next/rt/api.js';
+import * as fail from '../next/rt/fail.js';
 import * as res from '../next/rt/res.js';
 import * as resCall from '../next/rt/res-call.js';
 import * as resPager from '../next/rt/res-pager.js';
+import * as resPage from '../next/rt/res-page.js';
+import * as resCacheWrite from '../next/rt/res-cache-write.js';
 import * as resCache from '../next/rt/res-cache.js';
 import * as helpersRt from '../next/rt/helpers.js';
 import * as events from '../next/rt/events.js';
@@ -48,6 +52,7 @@ import * as resWrite from '../next/rt/res-write.js';
 import * as resOptimistic from '../next/rt/res-optimistic.js';
 // (app code's writes, `request()` and `optimistic()`: a build imports it with app code that calls them, render() always)
 import '../next/rt/api-writes.js';
+import * as split from '../next/rt/split.js';
 import { env as rtEnv, setEnv } from '../next/rt/env.js';
 import { R, type Wrap } from '../next/rt/req.js';
 import { schemesOf } from '../shared/safe.js';
@@ -56,8 +61,8 @@ import type { RuntimeWarning } from '../dev.js';
 const RT = '@tiaforge-ui/sinter/next/';
 /** The modules generated code imports, by specifier (gen/imports.ts `RT_MODULES`). */
 const RT_MODULES: Record<string, object> = {
-  core, dom, if: iff, list, scope, url, 'req-token': reqToken, 'req-token-issue': reqTokenIssue, api, res, 'res-call': resCall, 'res-pager': resPager, 'res-cache': resCache, helpers: helpersRt,
-  events, model, handlers, act, form, fields, items, typing, 'signed-in': signedIn, persist, 'res-write': resWrite, 'res-optimistic': resOptimistic,
+  core, dom, if: iff, list, scope, url, 'url-write': urlWrite, 'req-token': reqToken, 'req-token-issue': reqTokenIssue, api, fail, res, 'res-call': resCall, 'res-pager': resPager, 'res-page': resPage, 'res-cache': resCache, 'res-cache-write': resCacheWrite, helpers: helpersRt,
+  events, split, model, handlers, act, form, fields, items, typing, 'signed-in': signedIn, persist, 'res-write': resWrite, 'res-optimistic': resOptimistic,
   components, lazy: lazyRt, computed,
 };
 /** Where the test's own helpers, namespaces and action functions are imported from (no path a page could have). */
@@ -79,6 +84,12 @@ export interface NextApp {
   flush(): void;
   /** runs the wire pass now (and wires the painted rows), if it has not run: `render(html, { wire: 'late' })` */
   wire(): void;
+  /**
+   * delivers the page's rest module (task 1.12) now, as its script arriving: it runs if the first render has settled or
+   * something asked for it (an event queued), else once that happens. `render(html, { split: 'late' })`; with
+   * `'eager'` (the default) it ran as the page mounted
+   */
+  rest(): void;
   /** marks a fixed path (`$s<sid>.**`, `$r.<name>`, `$url`…) */
   mark(path: string): void;
   destroy(): void;
@@ -111,6 +122,11 @@ export interface NextMount {
   requests?: Middleware;
   /** `'late'`: the wire pass waits for a flush, an event or `wire()` (the window between the passes) */
   wire?: 'now' | 'late';
+  /**
+   * the page's rest module (task 1.12, §2.1): `'eager'` (default) runs it as the page mounts; `'late'` holds it until
+   * `rest()`: events on elements with handlers queue until then
+   */
+  split?: 'eager' | 'late' | 'demand';
   /** a binding or mount threw (render() keeps it as a runtime warning) */
   warn(w: RuntimeWarning): void;
 }
@@ -143,7 +159,7 @@ export function mountNext(doc: Document, o: NextMount): NextApp {
   }
   let g;
   try {
-    g = generatePage(parts, { format: 'function', helpers: genHelpers, actions: genActions, apis: o.apis, origins: config.origins, todo: todoMode() });
+    g = generatePage(parts, { format: 'function', helpers: genHelpers, actions: genActions, apis: o.apis, origins: config.origins, todo: todoMode(), split: true });
   } catch (e) {
     const m = (e as Error).message;
     if (/does not generate .* yet/.test(m)) throw new NotGenerated(`${m}\n(render() on the next back end: list the test in test/next/skips.ts with this task, docs/proposals/next-backend.md §4.1)`);
@@ -205,6 +221,18 @@ export function mountNext(doc: Document, o: NextMount): NextApp {
     pg = new Function('sn$im', 'sn$o', g.code)(im, { root: doc, wire: o.wire ?? 'now', err }) as core.Page;
   }
   pg.err = err;
+  // the rest module: run now (eager), or when the test delivers it (`rest()`)
+  let rest: split.Rest | null = null;
+  if (g.rest) {
+    split.split(pg, null);
+    // eslint-disable-next-line no-new-func -- tests only
+    rest = new Function('sn$im', g.rest)(im) as split.Rest;
+    if ((o.split ?? process.env.SINTER_NEXT_SPLIT) == 'demand') {
+      // (the suite's check of the queue: it arrives when something first asks for it, an event or a branch)
+      const p = pg as core.Page & { nd: () => void }, nd = p.nd, f = rest;
+      p.nd = () => { split.arrive(pg, f); nd(); };
+    } else if (o.split != 'late') split.arrive(pg, rest, true);
+  }
   if (o.wire != 'late') wireRows(pg);
 
   const afterFlush: NextApp['afterFlush'] = [];
@@ -220,6 +248,7 @@ export function mountNext(doc: Document, o: NextMount): NextApp {
     get busy() { return busy + handlers.B.n + lazyRt.L.b; },
     get isDirty() { return !pg.x && pg.q.length > 0; },
     wire: () => wireRows(pg),
+    rest: () => { if (rest) split.arrive(pg, rest); },
     flush() {
       // a page gone flushes nothing
       if (pg.x) return;

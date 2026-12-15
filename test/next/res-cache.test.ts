@@ -12,6 +12,7 @@ import { setEnv } from '../../src/next/rt/env.js';
 import { send } from '../../src/next/rt/req.js';
 import { cache, clear } from '../../src/next/rt/res-cache.js';
 import { pager } from '../../src/next/rt/res-pager.js';
+import { puts } from '../../src/next/rt/res-cache-write.js';
 import { resource, type ResOpts } from '../../src/next/rt/res.js';
 
 function table(): { ps: PathTable; tag: number } {
@@ -63,6 +64,7 @@ function visit(ms?: number, o: Omit<ResOpts, 'd' | 'x'> = { s: 'items', k: ['id'
   const at: unknown[] = [];
   const pg = page(t.ps, [], (p, $) => {
     res = resource(p, 'items', () => (s.tag ? `/api/${s.tag}` : null), { ...o, d: [t.tag], x: [cache(ms)] });
+    puts(p);
     // what the paint pass shows
     if (!p.w) at.push($.$r.items);
   }, { root: {} as ParentNode, wire: 'now' });

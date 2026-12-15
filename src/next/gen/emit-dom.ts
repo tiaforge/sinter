@@ -35,6 +35,8 @@ export interface Cx {
   features?: string[];
   /** persisted states (task 1.11): the node each one's `save` subscribes to, by sid (`savedNode`) */
   sv?: Map<number, number>;
+  /** with a split (task 1.12): the rest module's imports, which handler records, actions and their modules use */
+  ri?: Imports;
 }
 
 /**

@@ -5,7 +5,10 @@
 // - builds: Vite's page entry (`/@sinter/<page>.js`) imports only the page's stylesheets; the first-render code is
 //   bundled on its own into one classic script (IIFE, the runtime's modules it imports bundled in and tree-shaken)
 //   and delivered at the end of <body>, inline or as a file preloaded from <head> (`render`, html.ts), so it runs
-//   before the first paint. Nothing is split off yet (task 1.12): the whole page is in that script;
+//   before the first paint. The page's rest module (task 1.12, §2.1: handlers, actions, the branches only an
+//   interaction or an error opens) is a second classic script, a file the first one requests at the end of the mount
+//   (split.ts); it gets the runtime modules both use from the first script (the bridge, below), so the two share one
+//   runtime. A rest module under `SPLIT_MIN` gzip is not split off;
 // - dev: the page entry is the generated module itself (a module script: deferred, which is fine in dev), its runtime
 //   imports resolved to src/next/rt (dist/next/rt in the published package); a change reloads the page.
 // `@tiaforge-ui/sinter` (the app-facing API, imported by the app's config module and islands) resolves to rt/api.ts.
@@ -178,13 +181,57 @@ const FONTS = `\nimport { fonts as sn$fonts } from '${RT}fonts';\nsn$fonts();\n`
 const ENTRY = 'sinter-page.html.js';
 
 /**
+ * One nested build: `code` at `entry`; `mods` more virtual modules by id; `bridge` (a rest module's build): the first
+ * script's modules, whose exports the rest module reads from it; `probe`: collect what the bundle holds (`info`).
  * `dyn`: every module a first-render script imports dynamically (a lazy package, a lazy helper module, a lazy
- * component script), by resolved id: its index in the script's mark (`LAZY_MARK`), which becomes its chunk's URL
+ * component script), by resolved id: its index in the script's mark (`LAZY_MARK`), which becomes its chunk's URL.
  */
-interface Job { code: string; entry: string; dyn: Map<string, number>; specs: Map<string, string> }
+interface Job { code: string; entry: string; dyn: Map<string, number>; specs: Map<string, string>; mods?: Map<string, string>; bridge?: Bridge | null; probe?: Map<string, string[]> | null }
 /** where a first-render script names a lazy chunk (`import("__SN_LAZY_3__")`), until the chunk's URL replaces it */
 const LAZY_MARK = /(["'`])__SN_LAZY_(\d+)__\1/g;
-type Chunk = { type: string; fileName: string; code?: string; map?: object | null };
+type Chunk = { type: string; fileName: string; code?: string; map?: object | null; moduleIds?: string[] };
+
+/**
+ * The bridge between a page's two scripts (task 1.12): the rest module imports the runtime and app modules the first
+ * script holds from it, not again (one runtime: one page context, one request state...). In the rest's build each such
+ * module is a virtual one whose exports read `sn$["<key>"]` (a pure call, so an export the rest does not use is
+ * dropped); the keys left in its output are what the first script then puts on `sn$`.
+ */
+interface Bridge {
+  /** the first script's modules and their exports */
+  mods: Map<string, string[]>;
+  /** key -> [module, export], as the rest's build gave them */
+  keys: Map<string, [string, string]>;
+}
+const BRIDGED = '\0sn-bridge:';
+/** A bridged module's code in the rest's build. */
+function bridgeModule(b: Bridge, id: string): string {
+  const names = b.mods.get(id) ?? [], out = ['const g = (k) => sn$[k];'], ex: string[] = [];
+  names.forEach((n, i) => {
+    const k = `sk${b.keys.size}_`;
+    b.keys.set(k, [id, n]);
+    out.push(`const v${i} = /* @__PURE__ */ g(${JSON.stringify(k)});`);
+    ex.push(`v${i} as ${/^[A-Za-z_$][\w$]*$/.test(n) ? n : JSON.stringify(n)}`);
+  });
+  return `${out.join('\n')}\nexport { ${ex.join(', ')} };\n`;
+}
+/** What the first script adds for the rest module: the bridged exports its build used, on `sn$`. */
+function bridgeExports(b: Bridge, rest: string): string {
+  const used = [...new Set([...rest.matchAll(/\bsk\d+_/g)].map((m) => m[0]))].filter((k) => b.keys.has(k));
+  if (!used.length) return '';
+  const by = new Map<string, Array<[string, string]>>();
+  used.forEach((k, i) => { const [id, n] = b.keys.get(k)!; let l = by.get(id); if (!l) by.set(id, (l = [])); l.push([n, `sn$x${i}`]); });
+  const imports = [...by].map(([id, l]) => `import { ${l.map(([n, v]) => `${/^[A-Za-z_$][\w$]*$/.test(n) ? n : JSON.stringify(n)} as ${v}`).join(', ')} } from ${JSON.stringify(id)};`);
+  return `\n${imports.join('\n')}\nObject.assign(globalThis.sn$ ??= {}, { ${used.map((k, i) => `${k}: sn$x${i}`).join(', ')} });\n`;
+}
+
+/** The rest module's URL in the first script's code, until the build knows it (gen `split`). */
+const REST = '"\u0000sn-rest"';
+/** A rest module smaller than this (gzip -9) is not split off (§2.1: "split only where it pays"). */
+export const SPLIT_MIN = 1024;
+
+/** A page's code for the builds: the first-render module, its rest module, and the page in one module (no split). */
+interface PageCode { code: string; rest: string | null; whole: string; late?: boolean }
 
 export function nextBackend(options: NextOptions | undefined, deps: NextDeps): NextBackend {
   if (options !== undefined && (typeof options !== 'object' || options === null)) throw new Error(`sinter({ next }) takes { render }, not ${JSON.stringify(options)}`);
@@ -196,7 +243,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
   let r: ResolvedConfig | null = null;
   let dev = false;
   /** builds: each page's first-render module (null: a page with nothing to run), by its path from the root */
-  const pages = new Map<string, string | null>();
+  const pages = new Map<string, PageCode | null>();
   /** builds: each page's early requests (gen/inline.ts: its inline early script, its preconnect and preload links) */
   const earlies = new Map<string, EarlyHead>();
   /** builds: each page's script, once bundled (`generateBundle`) */
@@ -214,14 +261,16 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
     // (`backend: 'next'`: the parts carry what the inline early script reads, §1.8)
     const parts = deps.compileParts(html, { ...o, backend: 'next' });
     if (parts.static) { pages.set(rel, null); late.delete(rel); heads.delete(rel); earlies.delete(rel); return result(parts, parts.html, cssImports(parts, o)); }
-    const g = generatePage(parts, {
-      helpers: o.helpers, todo: 'skip', ...(o.actions ? { actions: o.actions } : {}), ...(o.apis !== undefined ? { apis: o.apis } : {}),
+    const opts = {
+      helpers: o.helpers, todo: 'skip' as const, ...(o.actions ? { actions: o.actions } : {}), ...(o.apis !== undefined ? { apis: o.apis } : {}),
       ...(o.origins ? { origins: o.origins } : {}), ...(o.locale ? { locale: o.locale } : {}),
       // CSS branches (§3.2): builds, whose paint stylesheet holds their rules
       ...(o.paintCss && !o.dev ? { branches: true } : {}),
       // a build's early requests (dev has none: the page's module is its entry, a deferred script)
       ...(o.dev ? {} : { early: (declared && 'headers' in declared ? { headers: declared.headers } : {}) satisfies EarlyConfig }),
-    });
+    };
+    // builds split each page (task 1.12); dev serves it whole
+    const g = generatePage(parts, { ...opts, ...(o.dev ? {} : { split: REST }) });
     if (g.early) earlies.set(rel, g.early); else earlies.delete(rel);
     // (one <head> script: the CSS branches' facts, then the early requests)
     const inline = (g.head ? g.head.length + 1 : 0) + (g.early?.script?.length ?? 0);
@@ -229,11 +278,12 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
     if (inline > EARLY_WARN) r?.logger.warn(`sinter (backend next): ${rel}: the inline head script is ${inline} B (${g.head ? `the facts' own script ${g.head.length} B, ` : ''}more than ${EARLY_WARN} B; the caps fail above 800 B)`);
     const todo = g.todo.join('; ');
     if (todo && said.get(rel) !== todo) { said.set(rel, todo); r?.logger.warn(`sinter (backend next): ${rel}: not generated yet, left out: ${todo}`); }
-    // `data-sn-preload`: the chunks' links after `load` (rt/preload.ts), not in <head>
+    // `data-sn-preload`: the chunks' links after `load` (rt/preload.ts), not in <head>; a split page's rest module
+    // calls it (`PageCode.late`)
     const later = g.code !== null && !!parts.preload?.length;
     if (later) late.add(rel); else late.delete(rel);
-    const code = g.code === null ? null : renderModule(g.code, o.config ?? null) + (later ? PRELOAD : '');
-    pages.set(rel, code);
+    const code = g.code === null ? null : renderModule(g.code, o.config ?? null);
+    pages.set(rel, code === null ? null : { code, rest: g.rest ?? null, whole: g.rest ? renderModule(generatePage(parts, opts).code!, o.config ?? null) : code, late: later });
     if (g.head) heads.set(rel, g.head); else heads.delete(rel);
     // the CSS branches' rules join the page's paint stylesheet (no inline <style>: no CSP change)
     const paint = g.css ? (parts.paint ?? '') + g.css : parts.paint;
@@ -249,8 +299,19 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
       resolve: { alias: c.resolve.alias, conditions: c.resolve.conditions, dedupe: c.resolve.dedupe, preserveSymlinks: c.resolve.preserveSymlinks },
       plugins: [{
         name: 'sinter:next-render-entry', enforce: 'pre',
-        resolveId: (id) => (id === job.entry ? id : resolveRt(id, effects())),
-        load: (id) => (id === job.entry ? job.code : null),
+        async resolveId(id, importer) {
+          if (id === job.entry || job.mods?.has(id) || id.startsWith(BRIDGED)) return id;
+          const rt = resolveRt(id, effects()), b = job.bridge;
+          if (!b) return rt;
+          // (the rest module's build: a module the first script holds is read from it)
+          const to = rt ?? await this.resolve(id, importer, { skipSelf: true });
+          return to && !(to as { external?: unknown }).external && b.mods.has(to.id) ? { id: BRIDGED + to.id, moduleSideEffects: false } : to;
+        },
+        load: (id) => (id === job.entry ? job.code : job.mods?.get(id) ?? (id.startsWith(BRIDGED) ? bridgeModule(job.bridge!, id.slice(BRIDGED.length)) : null)),
+        generateBundle(_, bundle) {
+          // (a probe: the modules the first script holds, and their exports)
+          if (job.probe) for (const c of Object.values(bundle)) for (const id of (c as Chunk).moduleIds ?? []) job.probe.set(id, [...(this.getModuleInfo(id)?.exports ?? [])]);
+        },
         // every dynamic import is a chunk of its own, built apart (`lazyChunks`): never part of the first-render script
         async resolveDynamicImport(spec, importer) {
           if (typeof spec !== 'string') return null;
@@ -275,7 +336,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
   };
 
   /** Every page's first-render script, one nested build after another through one Vite builder (as main's early scripts). */
-  const bundleAll = async (bundle: Record<string, unknown>): Promise<{ out: Map<string, Chunk>; dyn: Map<string, number>; specs: Map<string, string> }> => {
+  const bundleAll = async (bundle: Record<string, unknown>): Promise<{ out: Map<string, { first: Chunk; rest: Chunk | null }>; dyn: Map<string, number>; specs: Map<string, string> }> => {
     const vite = await deps.vite();
     const rolldown = 'rolldownVersion' in vite;
     const job: Job = { code: '', entry: `${r!.root}/${ENTRY}`, dyn: new Map(), specs: new Map() };
@@ -285,19 +346,50 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
       const env = Object.values(builder.environments)[0]!;
       run = () => builder.build(env);
     } else run = () => vite.build(config(job, rolldown));
-    const out = new Map<string, Chunk>(), failed: string[] = [];
+    const out = new Map<string, { first: Chunk; rest: Chunk | null }>(), failed: string[] = [];
     job.dyn.clear();
     job.specs.clear();
     const late = deps.fonts ? await deps.fonts(bundle, [...pages].filter(([, c]) => c !== null).map(([rel]) => rel)) : new Set<string>();
     // (every page is tried: a build that fails names each page that did, and why)
-    for (const [rel, code] of [...pages].sort(([a], [b]) => (a < b ? -1 : 1))) {
-      if (code === null) continue;
-      job.code = late.has(rel) ? code + FONTS : code;
+    const one = async (): Promise<Chunk> => {
+      const res = await run();
+      const chunks = ((Array.isArray(res) ? res[0] : res) as { output: Chunk[] }).output.filter((c) => c.type === 'chunk');
+      if (chunks.length !== 1) throw new Error(`it came out as ${chunks.length} chunks; it must be one file`);
+      return chunks[0]!;
+    };
+    // (one entry id for every nested build: the builder's input)
+    const reset = () => { job.mods = undefined; job.bridge = null; job.probe = null; };
+    for (const [rel, p] of [...pages].sort(([a], [b]) => (a < b ? -1 : 1))) {
+      if (p === null) continue;
+      const fonts = late.has(rel) ? FONTS : '';
       try {
-        const res = await run();
-        const chunks = ((Array.isArray(res) ? res[0] : res) as { output: Chunk[] }).output.filter((c) => c.type === 'chunk');
-        if (chunks.length !== 1) throw new Error(`it came out as ${chunks.length} chunks; it must be one file`);
-        out.set(rel, chunks[0]!);
+        reset();
+        let first: Chunk | null = null, rest: Chunk | null = null;
+        if (p.rest) {
+          // the first script as it is (what it holds), the rest module against it, then the first script again with
+          // what the rest module reads from it and the rest module's URL
+          const mods = new Map<string, string[]>();
+          job.code = p.code + fonts;
+          job.probe = mods;
+          await one();
+          reset();
+          const bridge: Bridge = { mods, keys: new Map() };
+          const gen = `${r!.root}/sinter-rest.html.js`;
+          job.code = `import f from ${JSON.stringify(gen)};\nsn$.r(f);\n` + (p.late ? PRELOAD : '');
+          job.mods = new Map([[gen, p.rest]]);
+          job.bridge = bridge;
+          rest = await one();
+          reset();
+          if (gzipSync(rest.code!, { level: 9 }).length < SPLIT_MIN) rest = null;
+          else {
+            const url = restName(rel, rest.code!);
+            job.code = p.code.replace(REST, JSON.stringify(pageBase(rel) + url)) + fonts + bridgeExports(bridge, rest.code!);
+            first = await one();
+            rest = { type: 'chunk', fileName: url, code: rest.code, map: rest.map };
+          }
+        }
+        if (!first) { job.code = (p.rest ? p.whole : p.code) + fonts + (p.late ? PRELOAD : ''); first = await one(); }
+        out.set(rel, { first, rest });
       } catch (e) {
         failed.push(`${rel}: ${String((e as Error)?.message ?? e).split('\n').find((l) => l.trim() && !/^Build failed/.test(l))?.replace(/^Error: /, '') ?? e}`);
       }
@@ -341,6 +433,8 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
     }
     return { files, of };
   };
+  /** The rest module's file name (its content's hash). */
+  const restName = (rel: string, code: string) => posix.join(r!.build.assetsDir, `${rel.replace(/\.html$/, '').replace(/[^\w-]+/g, '-')}-rest-${createHash('sha256').update(code).digest('base64url').slice(0, 8)}.js`);
 
   const relOf = (file: string) => relative(r!.root, file).split(sep).join('/');
   /** a page's URL base for its assets: the base, or relative to the page under a relative base (as Vite writes) */
@@ -369,15 +463,31 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
       const lazy = dyn.size ? await lazyChunks(dyn) : null;
       lazyFiles = lazy ? lazyFilesOf(specs, dyn, lazy) : () => null;
       for (const f of lazy?.files ?? []) this.emitFile({ type: 'asset', fileName: f.fileName, source: f.code! });
-      for (const [rel, chunk] of built) {
+      // a lazy chunk's URL: from the base (an absolute base), else from the page's URL (`document.baseURI`): an
+      // `import()` in a classic script resolves against the script's own URL, which for a file is in the assets folder
+      const urls = (rel: string, code: string) => (lazy ? code.replace(LAZY_MARK, (_, _q, i: string) => {
+        const f = lazy.of.get(+i)!, b = pageBase(rel);
+        return b.startsWith('/') ? JSON.stringify(b + f) : `new URL(${JSON.stringify(b + f)}, document.baseURI).href`;
+      }) : code);
+      for (const [rel, { first: chunk, rest }] of built) {
+        // the rest module: a file (with its map)
+        if (rest) {
+          let code = urls(rel, rest.code!.replace(/\n?\/\/# sourceMappingURL=\S*\s*$/, ''));
+          if (rest.map && sourcemap) {
+            const map = JSON.stringify(rest.map);
+            if (sourcemap === 'inline') code += `\n//# sourceMappingURL=data:application/json;base64,${Buffer.from(map).toString('base64')}\n`;
+            else {
+              this.emitFile({ type: 'asset', fileName: `${rest.fileName}.map`, source: map });
+              if (sourcemap !== 'hidden') code += `\n//# sourceMappingURL=${posix.basename(rest.fileName)}.map\n`;
+            }
+          }
+          this.emitFile({ type: 'asset', fileName: rest.fileName, source: code });
+          c.logger.info(`sinter: ${rel}: rest module ${(gzipSync(code, { level: 9 }).length / 1000).toFixed(1)} kB gzip, requested at the end of the mount`);
+        }
         // (the nested build's own map comment names its file: this build writes its own)
         let code = chunk.code!.replace(/\n?\/\/# sourceMappingURL=\S*\s*$/, '');
-        // a lazy chunk's URL: from the base (an absolute base), else from the page's URL (`document.baseURI`): an
-        // `import()` in a classic script resolves against the script's own URL, which for a file is in the assets folder
-        if (lazy) code = code.replace(LAZY_MARK, (_, _q, i: string) => {
-          const f = lazy.of.get(+i)!, b = pageBase(rel);
-          return b.startsWith('/') ? JSON.stringify(b + f) : `new URL(${JSON.stringify(b + f)}, document.baseURI).href`;
-        });
+        // (its lazy chunks' URLs)
+        code = urls(rel, code);
         c.logger.info(`sinter: ${rel}: first render ${(gzipSync(code, { level: 9 }).length / 1000).toFixed(1)} kB gzip, ${mode === 'inline' ? 'inline' : 'one file'} at the end of the body`);
         if (mode === 'inline') { scripts.set(rel, { inline: code }); continue; }
         const name = rel.replace(/\.html$/, '').replace(/[^\w-]+/g, '-');

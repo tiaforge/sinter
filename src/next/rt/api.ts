@@ -2,7 +2,8 @@
 // resolved to under `backend: 'next'`, with main's signatures (src/index.ts), so an app's config module and islands
 // do not change. Small and tree-shaken: each export pulls in only what it uses. What it wires lives elsewhere: the
 // middleware and origins in req.ts (`R.mw`, `R.origins`), what a token change clears in stored.ts (req-token.ts's
-// `T.changed`), a failed load's report in res.ts (`onFail.f`, set below: the module's one top-level statement).
+// `T.changed`). A failed load's report (`sn-error`, `onError`) is fail.ts's (task 1.12: the rest module's). No
+// top-level statement.
 //
 // The formatters `date`, `relative`, `number`, `bytes` are helpers.ts's (task 1.8): `configure({ locale })` is their
 // locale (`L.get`). A resource's writes (`upsert`, `merge`, `remove`), `request()` and `optimistic()` (task 1.11) are
@@ -24,7 +25,7 @@ import { schemes } from './dom.js';
 import { href, navigate as go, replace, session, storage } from './env.js';
 import { R, SinterError, apiFor, type Api, type Middleware, type SendInit, type Token } from './req.js';
 import { L } from './helpers.js';
-import { onFail, pages, type Res } from './res.js';
+import { pages, type Res } from './res.js';
 import { clearStored } from './stored.js';
 
 export { SinterError, clearStored };
@@ -78,19 +79,6 @@ export function configure(options: Partial<Config>): void {
   // the schemes dom.ts's `attr` (and `attrAllowed`) allows: main's default and these (replaced, as main's option)
   if (options.urlSchemes) { schemes.clear(); for (const x of schemesOf(options.urlSchemes)) schemes.add(x); }
 }
-
-/**
- * The unhandled-error path (main's `unhandled`): an `sn-error` event on `target` (bubbling, cancelable), then, unless
- * a listener prevented it, `onError`. For runtime modules (a failed load, below; an action without `catch`).
- */
-export function unhandled(error: SinterError, target: EventTarget, resource?: string): void {
-  const ev = new CustomEvent('sn-error', { detail: { error, element: target, resource }, bubbles: true, cancelable: true });
-  // the prototype's method: a control named `dispatchEvent` cannot shadow it (a form's); some DOMs refuse it as receiver
-  try { EventTarget.prototype.dispatchEvent.call(target, ev); } catch { (target as any).dispatchEvent?.(ev); }
-  if (!ev.defaultPrevented) cfg.onError?.(error, target as Element);
-}
-
-onFail.f = (r, e, pg) => unhandled(e, pg.n as unknown as EventTarget, r.name);
 
 // ---- the instance
 

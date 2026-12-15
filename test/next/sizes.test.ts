@@ -75,12 +75,13 @@ describe('runtime byte budgets', () => {
   // (src/shared/safe.ts, needed by `attr` / `sty`) are about 240 B of it; this bound only stops growth past what 1.2
   // measured. Task 1.16 brought it to 1,795 B; task 1.10 (+86 B, 1,881): a text after an element (`<template
   // data-sn-text>` after `<i>`, main's `W.x`, written into the element before), a style group writing only what
-  // changed (main's `W.g`), no `class=""`
-  test('dom.ts + if.ts over core ≤ 1.89 KB (gate 1.1 KB not met)', async () => {
+  // changed (main's `W.g`), no `class=""`. Task 1.12 (+49 B, 1,939): a branch whose template is the rest module's
+  // waits for it (if.ts, the split)
+  test('dom.ts + if.ts over core ≤ 1.945 KB (gate 1.1 KB not met)', async () => {
     const shared = [`${rt}/core.ts`, `${rt}/env.ts`];
     const n = await gz(`${rt}/dom.ts`, [`${rt}/if.ts`, ...shared]) - await gz(shared[0]!, shared.slice(1));
     console.log(`dom.ts + if.ts: +${n} B gzip -9`);
-    expect(n).toBeLessThanOrEqual(1890);
+    expect(n).toBeLessThanOrEqual(1945);
   }, 60_000);
 
   // task 1.3: what a page adds for keyed lists (generic rows painted then wired after the paint, `$.$m`) over the
