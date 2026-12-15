@@ -8,7 +8,7 @@ import * as dom from '../../../src/next/rt/dom.js';
 import * as scope from '../../../src/next/rt/scope.js';
 import * as res from '../../../src/next/rt/res.js';
 import * as resCall from '../../../src/next/rt/res-call.js';
-import * as url from '../../../src/shared/url.js';
+import * as helpers from '../../../src/next/rt/helpers.js';
 import { setEnv } from '../../../src/next/rt/env.js';
 import { generatePage } from '../../../src/next/gen/index.js';
 import { compileFixture, fixtureOpts } from './fixtures.js';
@@ -16,7 +16,7 @@ import { compileFixture, fixtureOpts } from './fixtures.js';
 const RT = '@tiaforge-ui/sinter/next/';
 const modules: Record<string, object> = {
   [`${RT}core`]: core, [`${RT}dom`]: dom, [`${RT}scope`]: scope, [`${RT}res`]: res, [`${RT}res-call`]: resCall,
-  [`${RT}helpers`]: url,
+  [`${RT}helpers`]: helpers,
 };
 
 let pg: core.Page | null = null;

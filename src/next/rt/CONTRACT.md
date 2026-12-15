@@ -184,6 +184,7 @@ imports `@tiaforge-ui/sinter/next/api` on pages with resources (1.13), and packa
 | `res.ts` | 1.5 | done (see Resources); `res-cache.ts` done; `res-pager.ts` (1.6) done (see Pagers); `res-call.ts` (1.8) done |
 | `url.ts` | 1.6 | done (see `$url`) |
 | `api.ts`, `stored.ts` | 1.14 | done (see The app-facing API) |
+| `helpers.ts` | 1.8 | done: what generated code calls besides rt functions (see Helpers) |
 
 ## What the generator emits (task 1.7), and what it asks of the runtime
 
@@ -259,6 +260,15 @@ imports `@tiaforge-ui/sinter/next/api` on pages with resources (1.13), and packa
   `t`).
 - **Measured** (Chromium, 1,000 jsfb rows, cold page, median of 31): first render on the paint path 21 ms (4x CPU 61)
   against 31 (80) on the wired path; the wiring after the paint 11 (27).
+
+## Helpers (`helpers.ts`, task 1.8)
+
+The generator imports from `@tiaforge-ui/sinter/next/helpers` each name the page's functions call: the built-in
+helpers `date`, `relative`, `number`, `bytes` (main's names and results, test/next/helpers.test.ts compares them),
+`$k`, the URL fillers `$href`, `$hq`, `$hv` (src/shared), and for a page in one language `$lang(l)` / `$dates(l, t)`
+(not emitted yet: main's page module writes `$lang(…)` and `const date = $dates(…)`). The locale is `L.get` (api.ts,
+1.14, sets it from `configure({ locale })`), else `$lang`'s, else the browser's; marking `$locale` when it changes is
+api.ts's. `relative()` without its second argument reads env.ts's `now`. Nothing runs as the module loads.
 
 ## Resources in the generated page (task 1.8, gen/emit-res.ts)
 
