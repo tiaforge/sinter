@@ -32,6 +32,7 @@
   "sideEffects": [
     "./dist/next/rt/handover.js",
     "./dist/next/rt/req-token.js",
+    "./dist/next/rt/req-dedupe.js",
     "./dist/next/rt/req-token-issue.js",
     "./dist/next/rt/res-cache.js",
     "./dist/next/rt/api-writes.js",

@@ -38,7 +38,6 @@ const IMAGES = later('phase 2', 'remote images');
 const POST = later('phase 2', 'POST resources');
 const REFRESH = later('phase 2', '`refresh` on a resource');
 const RETURN = later('phase 2', 'resources loaded again on `pageshow` (bfcache) and `online` (req-refresh)');
-const DEDUPE = later('phase 2', 'resources with one URL share one request (req-dedupe)');
 const OPTIONS = later('phase 2', '`data-sn-options`');
 const RETRY = later('phase 2', '`data-sn-retry`');
 const NESTED = later('phase 2', 'nested lists: a store function through a nested source (`upsert(c.replies, …)`, a merge along the path)');
@@ -404,14 +403,12 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'a fluid API image in a max-width container: sizes and widths from the bound': IMAGES,
   },
   'test/behaviour/rendering.test.ts': {
-    'resources with the same src share one request': DEDUPE,
     '$now refreshes every minute; helpers format with the locale': NOW,
     'relative() follows $now: "2 minutes ago" moves on without $now in the binding': NOW,
     '$locale assignment re-runs locale-dependent bindings': LOCALES,
     'a dialog an event is closing keeps its content while it closes; it renders if the close was prevented': DIALOGS,
     'bindings in a closed dialog wait for it to open; bindings outside it do not': DIALOGS,
     'a dialog inside a row template defers the bindings inside it': DIALOGS,
-    'an array as a whole query value is a repeated key; empty, it leaves the key out': DEDUPE,
     'an array as a URL path value is refused': DEV,
     'a locale change re-sorts an ordered resource': LOCALES,
   },
