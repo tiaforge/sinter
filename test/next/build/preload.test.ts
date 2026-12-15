@@ -3,7 +3,8 @@
 // is not a modulepreload in <head> (it would compete with the first render) but an inert `<link data-sn-late>`, which
 // the page's first-render script (rt/preload.ts) turns into a low-priority modulepreload once the window has loaded.
 // For a package the app's own module imports and for one a page's helper imports (task 1.18's lazy chunks; no SN520).
-// Opened in Chromium: no modulepreload before `load`, the chunk requested after it, the package working when called.
+// Opened in Chromium: no modulepreload before `load`, the chunk requested after it, the package working when called,
+// under the CSP <meta> the build adds to a page with no policy of the app's (no violation: the chunk is the page's origin).
 import { createServer as httpServer, type Server } from 'node:http';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -71,6 +72,7 @@ test.each(Object.keys(FIXTURES) as Name[])('%s: the chunk is an inert link, not 
   const rest = /[`"'](\/assets\/index-rest-[\w-]+\.js)[`"']/.exec(html)?.[1];
   expect(html.includes('link[data-sn-late]') || (!!rest && readFileSync(join(out, rest), 'utf8').includes('link[data-sn-late]'))).toBe(true);
   expect(!!rest && html.includes('link[data-sn-late]')).toBe(false);
+  expect(html).toMatch(/<head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="script-src 'self'( 'sha256-[^']+')+">/);
 });
 
 describe.skipIf(!chromium).each(Object.keys(FIXTURES) as Name[])('%s, in Chromium', (name) => {
@@ -93,6 +95,7 @@ describe.skipIf(!chromium).each(Object.keys(FIXTURES) as Name[])('%s, in Chromiu
     try {
       const p = await browser.newPage(), errors: string[] = [];
       p.on('pageerror', (e) => errors.push(String(e)));
+      await p.addInitScript(() => document.addEventListener('securitypolicyviolation', (e) => ((window as any).__v ??= []).push(`${e.violatedDirective} ${e.blockedURI}`)));
       // each modulepreload link as it appears, with whether the window had loaded
       await p.addInitScript(() => {
         const g = ((window as any).__pre = { seen: [] as Array<[string, boolean, string]>, dcl: -1, loaded: false });
@@ -118,6 +121,7 @@ describe.skipIf(!chromium).each(Object.keys(FIXTURES) as Name[])('%s, in Chromiu
       await p.click('#go');
       await p.waitForFunction(() => document.querySelector('#out')?.textContent === 'SUBPKG:x', null, { timeout: 5000 });
       expect(errors).toEqual([]);
+      expect(await p.evaluate(() => (window as any).__v ?? [])).toEqual([]);
     } finally {
       await browser.close();
     }

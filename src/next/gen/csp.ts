@@ -6,9 +6,9 @@
 // - `.sinter/csp.json`, read by sinter-axum's and sinter-aspnetcore's CSP layers (`cspJson`);
 // - the app's `_headers` (Netlify, Cloudflare Pages): each `Content-Security-Policy` it sets on a page gets that page's
 //   hashes (`withHeadersHashes`); the build never writes a policy the app does not have;
-// - `.sinter/csp.caddy` and `.sinter/csp.nginx`: a map from the request's path to the page's hashes, for the server's
-//   own policy to name (`caddyMap`, `nginxMap`).
-// The build never invents a policy: without one (no meta, no header) the hashes only go to the files a server reads.
+// - a page whose scripts no policy governs (no CSP `<meta>`, no `_headers` policy with `script-src` or `default-src`):
+//   a `<meta>` of its own, first in `<head>`, with `script-src 'self'`, the hashes and the origins of the external
+//   scripts the page names, and nothing else (`withAutoMeta`, `autoPolicy`; `sinter({ csp: false })` leaves it out).
 // Pure string work, Node only (build time).
 import { createHash } from 'node:crypto';
 
@@ -105,6 +105,99 @@ export function withMetaHashes(html: string, hashes: readonly string[], kept?: (
   });
 }
 
+/** Whether `policy` governs scripts: it has `script-src`, `script-src-elem` or `default-src` (the others' fallback). */
+export function governsScripts(policy: string): boolean {
+  return policy.split(';').some((d) => /^(?:script-src(?:-elem)?|default-src)$/i.test(d.trim().split(/\s+/)[0] ?? ''));
+}
+
+/** The policies of the page's CSP `<meta>`s, as written (entities decoded). */
+export function metaPolicies(html: string): string[] {
+  return (html.match(/<meta\b[^>]*>/gi) ?? []).filter((tag) => CSP_META.test(tag)).map((tag) => {
+    const m = /\scontent\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(tag);
+    return m ? unescapeAttr(m[1] ?? m[2] ?? '') : '';
+  });
+}
+
+/** Each element's tag name and attributes, in document order (comments, and the text of scripts and styles, skipped). */
+function* tags(html: string): Generator<{ name: string; attrs: Map<string, string> }> {
+  const re = /<!--[\s\S]*?-->|<(script|style|textarea|title)\b((?:[^>"']|"[^"]*"|'[^']*')*)>[\s\S]*?<\/\1\s*>|<([a-z][\w-]*)\b((?:[^>"']|"[^"]*"|'[^']*')*)>/gi;
+  for (let m; (m = re.exec(html));) {
+    const name = m[1] ?? m[3];
+    if (!name) continue;
+    const attrs = new Map<string, string>();
+    for (const a of (m[2] ?? m[4] ?? '').matchAll(/([^\s"'=<>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g)) {
+      const k = a[1]!.toLowerCase();
+      if (!attrs.has(k)) attrs.set(k, unescapeAttr(a[2] ?? a[3] ?? a[4] ?? ''));
+    }
+    yield { name: name.toLowerCase(), attrs };
+  }
+}
+
+/**
+ * The origins of the scripts the page loads from another site, as CSP sources (`https://cdn.example`; `cdn.example` for
+ * a protocol-relative URL): each `<script src>`, `<link rel=modulepreload>`, `<link rel=preload as=script>` and
+ * `data-sn-preload`'s inert `<link data-sn-late>` with an absolute URL. A relative URL is the page's own origin: `'self'`.
+ */
+export function scriptOrigins(html: string): string[] {
+  const out = new Set<string>();
+  for (const { name, attrs } of tags(html)) {
+    let url: string | undefined;
+    if (name === 'script') url = attrs.get('src');
+    else if (name === 'link') {
+      const rel = (attrs.get('rel') ?? '').toLowerCase().split(/\s+/);
+      if (rel.includes('modulepreload') || (rel.includes('preload') && (attrs.get('as') ?? '').toLowerCase() === 'script') || attrs.has('data-sn-late')) url = attrs.get('href');
+    }
+    const u = url?.trim();
+    if (!u) continue;
+    const m = /^(?:(https?):)?\/\/([^/?#\s]+)/i.exec(u);
+    if (m) out.add(m[1] ? `${m[1].toLowerCase()}://${m[2]!.toLowerCase()}` : m[2]!.toLowerCase());
+  }
+  return [...out];
+}
+
+/**
+ * Where the page runs code a hash cannot allow: an inline event handler attribute (`onclick`) or a `javascript:` URL.
+ * The first one found (`<button onclick>`), or null.
+ */
+export function inlineHandler(html: string): string | null {
+  for (const { name, attrs } of tags(html)) {
+    for (const [k, v] of attrs) {
+      if (/^on[a-z]+$/.test(k)) return `<${name} ${k}>`;
+      if (/^(?:href|src|action|formaction|xlink:href)$/.test(k) && /^\s*javascript:/i.test(v)) return `<${name} ${k}="javascript:…">`;
+    }
+  }
+  return null;
+}
+
+/**
+ * The policy of the `<meta>` the build adds to a page no policy governs the scripts of: `script-src 'self'`, the inline
+ * scripts' hashes, the origins of its external scripts, and the app's own sources (`csp: { script }`). Nothing else:
+ * styles, images, fonts and requests stay unrestricted.
+ */
+export function autoPolicy(hashes: readonly string[], origins: readonly string[], extra: readonly string[] = []): string {
+  return `script-src ${[...new Set(["'self'", ...hashes.map((h) => `'${h}'`), ...origins, ...extra])].join(' ')}`;
+}
+
+/**
+ * The page with a CSP `<meta>` of `policy` first in its `<head>`, before every script it governs (after a
+ * `<meta charset>` that comes first, which must stay within the first 1024 bytes).
+ */
+export function withAutoMeta(html: string, policy: string): string {
+  const tag = `<meta http-equiv="Content-Security-Policy" content="${policy.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">`;
+  const head = /<head\b(?:[^>"']|"[^"]*"|'[^']*')*>/i.exec(html);
+  let at: number;
+  if (head) {
+    at = head.index + head[0].length;
+    const charset = /^\s*<meta\b[^>]*\bcharset\s*=[^>]*>/i.exec(html.slice(at));
+    if (charset) at += charset[0].length;
+  } else {
+    // no <head> tag: before the first element the parser puts in the implied head (after <!doctype> and <html>)
+    const lead = /^(?:\s|<!--[\s\S]*?-->|<!doctype\b[^>]*>|<html\b(?:[^>"']|"[^"]*"|'[^']*')*>)*/i.exec(html)!;
+    at = lead[0].length;
+  }
+  return html.slice(0, at) + tag + html.slice(at);
+}
+
 /**
  * A `_headers` URL pattern (Netlify, Cloudflare Pages: `*` any run of characters, `:name` one segment, an absolute URL's
  * host ignored) as a test of a path; a page's own `:name` segments stand for any value.
@@ -138,6 +231,21 @@ export function withHeadersHashes(own: string, pages: readonly CspPage[], kept?:
   return changed ? lines.join('\n') : null;
 }
 
+/**
+ * Whether the app's `_headers` sets a policy that governs scripts (`governsScripts`; a `-Report-Only` one enforces
+ * nothing) on one of `urls`.
+ */
+export function headersCover(own: string, urls: readonly string[]): boolean {
+  let matched = false;
+  for (const line of own.split(/\r?\n/)) {
+    if (!line.trim() || /^\s*#/.test(line)) continue;
+    if (!/^\s/.test(line)) { matched = urls.some(headerPattern(line.trim().split(/\s+/)[0]!)); continue; }
+    const m = /^\s+content-security-policy\s*:\s*(.*)$/i.exec(line);
+    if (m && matched && governsScripts(m[1]!)) return true;
+  }
+  return false;
+}
+
 /** Every page's hashes, each once (what a server sends for a URL it cannot place). */
 export const allHashes = (pages: readonly CspPage[]): string[] => [...new Set(pages.flatMap((p) => p.hashes))];
 
@@ -146,58 +254,6 @@ export function cspJson(pages: readonly CspPage[]): string {
   const by: Record<string, { urls: string[]; script: string[] }> = {};
   for (const p of [...pages].sort((a, b) => (a.file < b.file ? -1 : 1))) by[p.file] = { urls: p.urls, script: p.hashes };
   return JSON.stringify({ version: 1, script: allHashes(pages), pages: by }, null, 2) + '\n';
-}
-
-/** A page URL as a server map's key: a fixed path as itself, one with `:name` or `*` as a regular expression. */
-function mapKey(url: string): { exact: string } | { re: string } {
-  if (!/[:*]/.test(url)) return { exact: url };
-  return { re: `^${url.split(/(\*|:[A-Za-z_]\w*)/).map((p, i) => (i % 2 ? (p === '*' ? '.*' : '[^/]+') : p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))).join('')}$` };
-}
-
-/** Each URL's sources as one value (`'sha256-…' 'sha256-…'`); exact paths first, patterns after, as both servers try them. */
-function mapEntries(pages: readonly CspPage[]): Array<{ key: { exact: string } | { re: string }; value: string }> {
-  const out: Array<{ key: { exact: string } | { re: string }; value: string }> = [], seen = new Set<string>();
-  for (const p of pages) {
-    const value = p.hashes.map((h) => `'${h}'`).join(' ');
-    for (const u of p.urls) if (!seen.has(u)) { seen.add(u); out.push({ key: mapKey(u), value }); }
-  }
-  return [...out.filter((e) => 'exact' in e.key), ...out.filter((e) => 're' in e.key)];
-}
-
-const HEAD = (how: string) => `# written by sinter: the inline scripts' CSP hashes of each page (docs/security.md#content-security-policy).
-# They change whenever a page's inline scripts do: use this file from the build it came with.
-${how}`;
-
-/**
- * `.sinter/csp.caddy`: a Caddy `map` from the request's path to `{sinter_csp_script}`, the page's sources (every page's
- * for a path it does not list). `import` it in the site block, and name the placeholder in the policy's `script-src`.
- */
-export function caddyMap(pages: readonly CspPage[]): string {
-  const q = (s: string) => `"${s.replace(/["\\]/g, '\\$&')}"`;
-  const rows = mapEntries(pages).map((e) => `\t${'exact' in e.key ? q(e.key.exact) : q(`~${e.key.re}`)} ${q(e.value)}`);
-  return `${HEAD(`#   import /srv/dist/.sinter/csp.caddy
-#   header Content-Security-Policy "default-src 'self'; script-src 'self' {sinter_csp_script}"`)}
-map {path} {sinter_csp_script} {
-${rows.join('\n')}
-\tdefault ${q(allHashes(pages).map((h) => `'${h}'`).join(' '))}
-}
-`;
-}
-
-/**
- * `.sinter/csp.nginx`: an nginx `map` (http context) from `$uri` to `$sinter_csp_script`, the page's sources (every
- * page's for a path it does not list). `include` it in `http { }`, and name the variable in the policy's `script-src`.
- */
-export function nginxMap(pages: readonly CspPage[]): string {
-  const q = (s: string) => `"${s.replace(/["\\]/g, '\\$&')}"`;
-  const rows = mapEntries(pages).map((e) => `    ${'exact' in e.key ? q(e.key.exact) : q(`~${e.key.re}`)} ${q(e.value)};`);
-  return `${HEAD(`#   http { include /srv/dist/.sinter/csp.nginx; ... }
-#   add_header Content-Security-Policy "default-src 'self'; script-src 'self' $sinter_csp_script" always;`)}
-map $uri $sinter_csp_script {
-    default ${q(allHashes(pages).map((h) => `'${h}'`).join(' '))};
-${rows.join('\n')}
-}
-`;
 }
 
 /**

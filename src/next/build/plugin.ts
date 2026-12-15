@@ -26,7 +26,7 @@ import { generatePage } from '../gen/index.js';
 import { RT } from '../gen/imports.js';
 import { EARLY_WARN, withHead, withoutModule, withRender, type RenderMode, type RenderScript } from './html.js';
 import type { EarlyConfig, EarlyHead } from '../gen/inline.js';
-import { cspPlugin } from './csp.js';
+import { cspPlugin, type CspOption } from './csp.js';
 import { fontWeightPlugin } from './fonts.js';
 import { PRELOAD, lateTag, lazyFilesOf } from './preload.js';
 
@@ -57,6 +57,8 @@ export interface NextDeps {
    * base classes, components' top-level `<script>`s, lazy packages' loaders and stubs)
    */
   app?(): Plugin;
+  /** `sinter({ csp })`, checked (build/csp.ts) */
+  csp?: CspOption;
 }
 
 export interface NextBackend {
@@ -521,5 +523,5 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
     },
   };
   const preloadTag = (rel: string, href: string) => (!dev && late.has(rel) ? lateTag(href) : null);
-  return { compile, plugin, post: [fontWeightPlugin(), cspPlugin()], preloadTag, lazyFiles: (spec) => lazyFiles(spec) };
+  return { compile, plugin, post: [fontWeightPlugin(), cspPlugin(deps.csp)], preloadTag, lazyFiles: (spec) => lazyFiles(spec) };
 }

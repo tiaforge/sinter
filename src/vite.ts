@@ -57,6 +57,7 @@ import { FoldCache, foldReason, foldVerdicts, resolveImport, setAppAliases } fro
 import { COMPUTE_WORKER } from './compute-worker.js';
 import { pluginBackend, type Backend } from './next/backend.js';
 import { nextBackend, type NextOptions } from './next/build/plugin.js';
+import { cspOption, type CspOption } from './next/build/csp.js';
 
 export interface SinterOptions extends ProjectOptions {
   /** run `sinter check` at the end of `vite build` and fail it on type errors: on when the project has TypeScript; `false` turns it off */
@@ -84,6 +85,12 @@ export interface SinterOptions extends ProjectOptions {
   backend?: Backend;
   /** the next back end's own options (`backend: 'next'`): `render`, how each page's first-render script is delivered */
   next?: NextOptions;
+  /**
+   * the next back end's Content-Security-Policy (docs/security.md#content-security-policy): a built page whose scripts
+   * no policy governs (no CSP `<meta>`, no `_headers` policy with `script-src`) gets a `<meta>` with `script-src 'self'`,
+   * its inline scripts' hashes and its external scripts' origins. `false` adds none; `{ script }` adds sources to it.
+   */
+  csp?: CspOption;
   /**
    * builds: minify each page's HTML (default true; never in dev): the author's comments out, and the
    * white space the page's stylesheets show to render nothing (docs/minify.md). Before the page is compiled, so
@@ -401,14 +408,15 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   // the options themselves, as nested ones: a typo (`typechek`) fails instead of doing nothing
   retiredOptions(options);
   const OPTIONS = ['typecheck', 'compileHints', 'firstPaint', 'minifyHtml', 'images', 'redirects', 'site', 'sitemap', 'localePrefix', 'prefetch', 'embed', 'compute', 'origins', 'fonts',
-    'content', 'messages', 'openapi', 'apis', 'complexity', 'expansionLimit', 'explainWrites', 'static', 'swap', 'lazy', 'libraries', 'strict', 'backend', 'next'];
+    'content', 'messages', 'openapi', 'apis', 'complexity', 'expansionLimit', 'explainWrites', 'static', 'swap', 'lazy', 'libraries', 'strict', 'backend', 'next', 'csp'];
   const unknown = Object.keys(options).find((k) => !OPTIONS.includes(k));
   if (unknown) throw new Error(`sinter({ ${unknown} }) is not an option.${didYouMean(unknown, OPTIONS)}`);
   // the next back end (docs/proposals/next-backend.md §5): its compile, its runtime and its scripts (next/build/plugin.ts)
   // (`fonts`: the pages whose bundled stylesheets have faces to load after `load`, docs/first-paint.md#fonts-after-the-load:
   // `deferFonts` moves them for these pages too, and their first-render script links them, next/rt/fonts.ts)
+  const csp = cspOption(options.csp);
   const next = pluginBackend(options.backend) === 'next' ? nextBackend(options.next, {
-    compileParts, vite: () => appVite(), app: () => nextApp,
+    compileParts, csp, vite: () => appVite(), app: () => nextApp,
     fonts: async (bundle, rels) => {
       fontPages.clear();
       for (const rel of rels) for (const f of pageCss(bundle, rel)) {

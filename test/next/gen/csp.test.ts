@@ -1,10 +1,10 @@
 // @vitest-environment node
 // The CSP hashes of a built page's inline scripts and the outputs made from them (src/next/gen/csp.ts; task 1.17,
 // docs/proposals/next-backend.md §3.3): which scripts a policy governs, a policy with the hashes added (never
-// 'unsafe-inline'), a CSP <meta>, the app's _headers, csp.json and the Caddy / nginx maps.
+// 'unsafe-inline'), a CSP <meta>, the app's _headers, csp.json, and the <meta> a page no policy governs the scripts of gets.
 import { createHash } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
-import { caddyMap, cspJson, inlineScripts, nginxMap, pageHashes, pageUrls, rewritesOf, scriptHash, withHashes, withHeadersHashes, withMetaHashes, type CspPage } from '../../../src/next/gen/csp.js';
+import { autoPolicy, cspJson, governsScripts, headersCover, inlineHandler, inlineScripts, metaPolicies, pageHashes, pageUrls, rewritesOf, scriptHash, scriptOrigins, withAutoMeta, withHashes, withHeadersHashes, withMetaHashes, type CspPage } from '../../../src/next/gen/csp.js';
 
 const sha = (s: string) => `sha256-${createHash('sha256').update(s).digest('base64')}`;
 
@@ -107,24 +107,51 @@ describe('the files for a server', () => {
       pages: { 'article.html': { urls: ['/article.html', '/article', '/article/:slug'], script: ['sha256-A"x'] }, 'index.html': { urls: ['/index.html', '/'], script: ['sha256-I'] } },
     });
   });
-  test('Caddy: a map of {path}, exact paths first, a pattern as a regular expression, every hash by default', () => {
-    expect(caddyMap(pages)).toContain(`map {path} {sinter_csp_script} {
-\t"/index.html" "'sha256-I'"
-\t"/" "'sha256-I'"
-\t"/article.html" "'sha256-A\\"x'"
-\t"/article" "'sha256-A\\"x'"
-\t"~^/article/[^/]+$" "'sha256-A\\"x'"
-\tdefault "'sha256-I' 'sha256-A\\"x'"
-}`);
+});
+
+describe('the <meta> of a page no policy governs the scripts of', () => {
+  test('a policy governs scripts with script-src, script-src-elem or default-src; a <meta>\'s policies read', () => {
+    expect(governsScripts("frame-ancestors 'none'; report-to x")).toBe(false);
+    expect(governsScripts("img-src 'self'; Default-Src 'none'")).toBe(true);
+    expect(governsScripts("script-src-elem 'self'")).toBe(true);
+    expect(metaPolicies(`<meta charset="utf-8"><meta http-equiv="content-security-policy" content="img-src &apos;self&apos;"><meta name="x" content="y">`)).toEqual(["img-src 'self'"]);
   });
-  test('nginx: a map of $uri in the http context, its default first', () => {
-    expect(nginxMap(pages)).toContain(`map $uri $sinter_csp_script {
-    default "'sha256-I' 'sha256-A\\"x'";
-    "/index.html" "'sha256-I'";
-    "/" "'sha256-I'";
-    "/article.html" "'sha256-A\\"x'";
-    "/article" "'sha256-A\\"x'";
-    "~^/article/[^/]+$" "'sha256-A\\"x'";
-}`);
+
+  test('_headers covers a page when an enforced policy with script-src or default-src matches one of its URLs', () => {
+    const own = `/*\n  X-Frame-Options: DENY\n  Content-Security-Policy: frame-ancestors 'none'\n/app/*\n  Content-Security-Policy-Report-Only: script-src 'self'\n/admin/*\n  Content-Security-Policy: default-src 'self'\n`;
+    expect(headersCover(own, ['/index.html', '/'])).toBe(false);
+    expect(headersCover(own, ['/app/x.html'])).toBe(false);
+    expect(headersCover(own, ['/admin/', '/admin/index.html'])).toBe(true);
+    expect(headersCover(`/article/:slug\n  Content-Security-Policy: script-src 'self'\n`, ['/article.html', '/article/:slug'])).toBe(true);
+  });
+
+  test('the origins of external scripts and script preloads; a relative URL is \'self\'', () => {
+    const html = `<head><script src="/assets/a.js"></script><script type="module" src="https://CDN.example/lib.js?v=1"></script>
+<link rel="modulepreload" href="//static.example:8443/c.js"><link rel="preload" as="script" href="http://old.example/d.js">
+<link rel="preload" as="style" href="https://fonts.example/x.css"><link data-sn-late href="https://lazy.example/l.js"><link rel="stylesheet" href="https://css.example/s.css">
+<!-- <script src="https://commented.example/x.js"></script> --><script>document.write('<script src="https://inline.example/y.js"><\/script>')</script></head>`;
+    expect(scriptOrigins(html)).toEqual(['https://cdn.example', 'static.example:8443', 'http://old.example', 'https://lazy.example']);
+  });
+
+  test('an inline event handler or a javascript: URL found; sinter\'s own attributes and script text are not', () => {
+    expect(inlineHandler(`<button data-sn-on-click="n = n + 1">+</button><script>x = '<a onclick=y>'</script><a href="/x">x</a>`)).toBe(null);
+    expect(inlineHandler(`<body><button type="button" onClick="go()">go</button>`)).toBe('<button onclick>');
+    expect(inlineHandler(`<a href=" JavaScript:void(0)">x</a>`)).toBe('<a href="javascript:…">');
+  });
+
+  test('the policy: script-src \'self\', the hashes, the origins, the app\'s sources, each once; nothing else', () => {
+    expect(autoPolicy(['sha256-A', 'sha256-B'], ['https://cdn.example'], ['https://cdn.example', "'wasm-unsafe-eval'"]))
+      .toBe("script-src 'self' 'sha256-A' 'sha256-B' https://cdn.example 'wasm-unsafe-eval'");
+    expect(autoPolicy([], [])).toBe("script-src 'self'");
+  });
+
+  test('the <meta> first in <head>, after a first <meta charset>, before every script', () => {
+    const policy = "script-src 'self' 'sha256-A'", tag = `<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-A'">`;
+    expect(withAutoMeta('<!doctype html><html lang="en"><head>\n  <meta charset="utf-8"><script>1</script></head></html>', policy))
+      .toBe(`<!doctype html><html lang="en"><head>\n  <meta charset="utf-8">${tag}<script>1</script></head></html>`);
+    expect(withAutoMeta('<html><head data-x=">"><script>1</script><meta charset="utf-8"></head></html>', policy))
+      .toBe(`<html><head data-x=">">${tag}<script>1</script><meta charset="utf-8"></head></html>`);
+    expect(withAutoMeta('<!DOCTYPE html>\n<html>\n<title>t</title><script>1</script>', policy)).toBe(`<!DOCTYPE html>\n<html>\n${tag}<title>t</title><script>1</script>`);
+    expect(withAutoMeta('<head>', 'script-src "x" &')).toBe('<head><meta http-equiv="Content-Security-Policy" content="script-src &quot;x&quot; &amp;">');
   });
 });

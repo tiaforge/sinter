@@ -100,6 +100,15 @@ sinter({
 })
 ```
 
+### Content Security Policy
+
+On the next back end (`backend: 'next'`), builds only. [docs/security.md](security.md#content-security-policy) has the whole setup.
+
+| Option | Default | Purpose |
+| --- | --- | --- |
+| `csp` | on | a built page whose scripts no policy of yours governs (no CSP `<meta>`, no `_headers` policy with `script-src` or `default-src`) gets a CSP `<meta>` first in `<head>`: `script-src 'self'`, its inline scripts' hashes, the origins of the external scripts its HTML names, nothing else. `false` adds none (your own policies still get the hashes) |
+| `csp.script` | `[]` | more sources for that `<meta>`'s `script-src`: origins your code loads scripts from at runtime, `'wasm-unsafe-eval'` (`csp: { script: ['https://cdn.example'] }`) |
+
 ### Fonts
 
 Google Fonts stylesheets are downloaded at build time and bundled as one of your CSS files, so a page makes one render-blocking request to another origin less. The look and `font-display` stay as written. Downloads are cached in `node_modules/.cache/sinter/fonts`; a build that cannot download one keeps the link and warns.

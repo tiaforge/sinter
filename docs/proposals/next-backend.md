@@ -53,7 +53,7 @@ src/next/
     imports.ts         the import list of each module (the feature set: what a page imports is what it ships)
     inline.ts          the inline early script: requests, token read, branch attributes; its size check
     branches.ts        CSS branches: conditions on early client state, both variants, their CSS
-    csp.ts             hashes of inline scripts; meta CSP, _headers, csp.json, Caddy / nginx snippet files
+    csp.ts             hashes of inline scripts; meta CSP (the page's, or one added), _headers, csp.json
   rt/                  browser: small ES modules, each imported only by pages that use it
     env.ts             the environment seam (time, timers, storage, history, fetch): browser default, testing's own
     core.ts            reactivity: path table, marks, flush, effects (§1.3)
@@ -380,8 +380,9 @@ main already hashes). Outputs, per build:
 - a page with a CSP `<meta>`: the hashes added to its `script-src` (main's speculation-rules mechanism, extended);
 - `dist/.sinter/csp.json`: page path → `{ script: ['sha256-…'] }`, read by sinter-axum and sinter-aspnetcore's
   middleware to build the `Content-Security-Policy` header per page (packages change in phase 3);
-- `dist/_headers` lines (Netlify / Cloudflare Pages) when the build has `redirects` on, and
-  `dist/.sinter/csp.caddy` / `csp.nginx` snippet files (a `map` / `header` per path);
+- `dist/_headers` lines (Netlify / Cloudflare Pages) when the build has `redirects` on;
+- a page no policy governs the scripts of: a `<meta>` of its own with `script-src 'self'` and the hashes (decided
+  after 1.17, replacing the Caddy / nginx snippet files; `sinter({ csp })`, docs/security.md);
 - one info line naming what a server that sends its own CSP header must do (as main does for speculation rules).
 
 ### 3.4 Fonts and `data-sn-preload`
@@ -554,7 +555,7 @@ commit and changed only with both sides.
 | 1.14 | `rt/api.ts` + `instance(doc).resource()` | 1.4, 1.5 | RealWorld config and islands.js build against it; unit tests |
 | 1.15 | `gen/inline.ts`: inline early script, compiler addition 1 (§1.8), `<link rel=preload as=fetch>` rule, middleware qualification | 1.13, 1.4 | browser test: one request per URL, adopted (signature), aborted at load when untaken, mismatch → second request; ≤ 400 B raw on RealWorld home / article |
 | 1.16 | `gen/branches.ts` + compiler addition 2: CSS branches for token and `$url`, reserved placeholders | 1.13 | browser test: RealWorld home signed out / in, no frame with both or neither variant, CLS 0 |
-| 1.17 | `gen/csp.ts`: meta, `csp.json`, `_headers`, Caddy / nginx files | 1.15 | `e2e/swap-csp`-style browser test with a strict meta CSP: no violation |
+| 1.17 | `gen/csp.ts`: meta (the page's, or one added), `csp.json`, `_headers` | 1.15 | `e2e/swap-csp`-style browser test with a strict meta CSP: no violation |
 | 1.18 | the article's needs: sinter-markdown helper, `compute` / lazy helpers (`rt/lazy.ts`, `rt/computed.ts`), `data-sn-transition` left to CSS | 1.13 | RealWorld article renders its body in a browser; behaviour lazy / compute files pass |
 | 1.19 | fonts warning and `preload.ts` (§3.4) | 1.13 | build test: warning fires on a fixture; `data-sn-preload` links appear after load |
 | 1.21 | paint pass / wire pass (§2.3): `paint()` per template in `gen/emit-dom.ts` and `emit-rows.ts`, wire scheduling in `rt/core.ts`; measure clone + writes against a row HTML string with `innerHTML` on 1k rows and on RealWorld home | 1.3, 1.7 | behaviour suite unchanged with both passes; a data change and an event between the passes are correct; first-render JS ms on RealWorld home recorded and ≤ its budget |

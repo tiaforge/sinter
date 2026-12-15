@@ -594,10 +594,13 @@ branch a stored token opens once its resource loads is written before its anchor
 - **CSP** (gen/csp.ts, build/csp.ts: a post plugin, after every other HTML change): each built page's inline scripts
   (classic, module, speculation rules, import maps; not `src`, not JSON) are hashed (`sha256`, the text as written);
   a CSP `<meta>` gets its page's hashes, the app's `_headers` policies the hashes of the pages their pattern covers
-  (`'unsafe-inline'` without a hash or nonce is left alone; a policy is never added); `.sinter/csp.json`
-  (`{ version: 1, script, pages: { <file>: { urls, script } } }`), `.sinter/csp.caddy`, `.sinter/csp.nginx` (maps of
-  the path to the page's sources, every page's by default). An inline script added after the build, or one whose text
-  the server changes, is refused under such a policy.
+  (`'unsafe-inline'` without a hash or nonce is left alone); `.sinter/csp.json`
+  (`{ version: 1, script, pages: { <file>: { urls, script } } }`, for sinter-axum's `Csp` and Sinter.AspNetCore's
+  `UseSinterCsp`). A page whose scripts neither governs (no `script-src`, `script-src-elem`, `default-src`) gets the
+  build's own `<meta>`, first in `<head>` after `<meta charset>`: `script-src 'self'`, its hashes, the origins of the
+  external scripts its HTML names (`<script src>`, modulepreload, `data-sn-late`) and `csp: { script }`, nothing else;
+  none with `csp: false`, on a page with an inline event handler or `javascript:` URL, or in dev. An inline script
+  added after the build, or one whose text the server changes, is refused under such a policy.
 - **Font preloads** (build/fonts.ts): none by default; a page whose `<link rel=preload as=font>` files weigh more than
   its scripts plus its JSON data (gzip) is a build warning.
 - **`data-sn-preload`** (build/preload.ts, rt/preload.ts): on a page with a first-render script, each chunk is an inert

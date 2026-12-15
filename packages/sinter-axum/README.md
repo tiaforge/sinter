@@ -198,8 +198,15 @@ A page is mostly the same HTML on every request; only the data in its placeholde
 
 ## Content Security Policy
 
-A build on sinter's next back end (`backend: 'next'`) has inline scripts in its pages and writes their hashes to
-`dist/.sinter/csp.json`. `Csp` adds each page's hashes to the `Content-Security-Policy` of its HTML responses: to the
+A build on sinter's next back end (`backend: 'next'`) has inline scripts in its pages. By default it allows them
+itself: each page gets a CSP `<meta>` with `script-src 'self'` and the scripts' hashes, and nothing else
+([docs/security.md](../../docs/security.md#content-security-policy)). Most apps need no policy from the server beyond
+that. For directives a `<meta>` cannot carry (`frame-ancestors`, `report-to`), send a header **without `script-src`
+and `default-src`**: the browser enforces both policies, and such a header leaves scripts to the `<meta>`.
+
+A header that restricts scripts itself (`script-src`, or `default-src`) must name the inline scripts' hashes, which
+change with every build. The build writes them to `dist/.sinter/csp.json`, and
+`Csp` adds each page's hashes to the `Content-Security-Policy` of its HTML responses: to the
 policy your own layer set, or to the one given here. It works with or without `Embed`; add it outside both.
 
 ```rust
@@ -207,7 +214,9 @@ let csp = sinter_axum::Csp::from_dir("dist")?.policy("default-src 'self'; img-sr
 let app = Router::new().merge(api).fallback_service(ServeDir::new("dist")).layer(embed).layer(csp.layer());
 ```
 
-A path no page lists gets every page's hashes. A directive with `'unsafe-inline'` (and no hash or nonce) is left as it is.
+A path no page lists gets every page's hashes. A directive with `'unsafe-inline'` (and no hash or nonce) is left as it
+is. The build's `<meta>` still applies beside the header: if the header allows scripts the `<meta>` does not (a
+script origin added at runtime), list them in `sinter({ csp: { script } })` or build with `csp: false`.
 
 ## What the browser receives
 
