@@ -150,10 +150,13 @@ const entries = {
 // Added on 2026-12-15, when what every page imports went into the shared runtime once (`everyPage`, src/lean/vite.ts;
 // lean-direct.md §8zk): every script of the RealWorld build (87,477 B measured here at 99d8b307) and a visit to its seven pages with a
 // warm HTTP cache (83,352 B), each about 2% over: 87.25 KB and 83.125 KB
+// Raised on 2026-12-15: the index total from 32.75 to 37.5 KB (35,763 B measured). Home gets a first frame, so that no
+// paint shows the page before it: the shared first-frame script (4.5 KB) and home's tables are in its first load
+// (lean-direct.md §8zl). With it every script measures 88,244 B and the seven-page visit 84,119 B
 const BUDGET = {
   'multilingual de/status': 3.5 * 1024, 'multilingual de/status, html': 0.875 * 1024, 'multilingual de/status, total': 3.75 * 1024,
   'realworld article': 49.75 * 1024,
-  'realworld article, total': 63.25 * 1024, 'realworld editor, total': 35.75 * 1024, 'realworld index, total': 32.75 * 1024,
+  'realworld article, total': 63.25 * 1024, 'realworld editor, total': 35.75 * 1024, 'realworld index, total': 37.5 * 1024,
   'realworld login, total': 34.5 * 1024, 'realworld profile, total': 37.75 * 1024, 'realworld register, total': 34.5 * 1024,
   'realworld settings, total': 35.25 * 1024,
   'realworld navigation script': 2.25 * 1024, 'realworld swap script': 4.5 * 1024,

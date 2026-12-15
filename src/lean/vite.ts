@@ -449,8 +449,8 @@ export default function lean(options = {}) {
             const ea = h0 ? (cs ? h0.index + cs.index + cs[0].length : h0.index + h0[0].length) : -1;
             if (ea >= 0) html = html.slice(0, ea) + `<script src="${to + en}"></script>` + html.slice(ea);
           }
-          // (a page whose script binds its roots as the parser passes them: its templates before the body)
-          if (!ff && !theirs) html = templatesFirst(html);
+          // (a page whose script, or first frame, binds its roots as the parser passes them: its templates before the body)
+          if (!theirs) html = templatesFirst(html);
           fs.writeFileSync(file, html);
           used.add(entry);
           } });
@@ -486,10 +486,11 @@ export default function lean(options = {}) {
 
 /**
  * The page's templates (`<template id="sn-t-N">`, which the compiler writes at the end of the `<body>`) moved to the end
- * of the `<head>`, in their order, on a page whose script binds each root as the parser passes it (no first frame, not
- * `defer`): a root binds only once the templates it renders are there, so with them at the end of the body a root the
+ * of the `<head>`, in their order, on a page whose script or first frame (ff.ts) binds each root as the parser passes it
+ * (not a page script that is `defer` without a first frame): a root binds only once the templates it renders are there, so with them at the end of the body a root the
  * parser had passed waited for them while the browser painted what follows it, and its branch then pushed that down
- * (Caley mail's search field on a repeat visit, the list below it 40 px down: CLS 0.046, lean-direct.md §8zd). Left as
+ * (Caley mail's search field on a repeat visit, the list below it 40 px down: CLS 0.046, lean-direct.md §8zd; RealWorld's
+ * navbar, signed in, on a first-frame page: §8zl). Left as
  * it is where anything but templates follows the first of them in the body.
  */
 export function templatesFirst(html) {

@@ -2240,6 +2240,55 @@ Caley (seven pages; a copy of its frontend built with the rule at 700e9c70, its 
 same text as without the rule; every script 1,050,031 -> 976,569 B (`main` 624,360: the rest is mostly the lazy
 libraries, which a build makes once per page); each first visit 340 to 437 B smaller. Not measured here: HTTP/2.
 
+## 8zl. The first frame at the first paint, and home's (2026-12-15)
+
+RealWorld shifted for a signed-in visitor on this branch and not on `main`: CLS 0.2308 on home, settings and editor in
+1 to 4 of 8 cold loads at 412x823 (`main`: 0). The navbar's reserved signed-in row (three hidden items while `/user`
+loads) came in 10 to 60 ms after the first paint and moved the page from y=56 to y=102; in every load that shifted, the
+first painted frame had the bare navbar. `main` drew it before any paint (its head scripts bound each root as the
+parser passed it). The spec had claimed this case since §8t ("the navbar's placeholder in the first frame, CLS 0.23 ->
+0"); it held only where Chromium did not paint before the parser was done.
+
+Two causes. A first-frame page drew at `readystatechange` to `interactive`, and Chromium may paint before that. Home
+had no first frame: its tags are preloaded by a link, which `ffModule` counted as a request its script makes
+("requests tags"), and its async script could run after the first paint (signed out, the banner came late too: 0.04).
+
+The fix: ff.ts draws each root as the parser passes it (a mutation observer, as rt.ts's `pass`), the rest at
+`interactive`; a first-frame page's templates go in the head (`templatesFirst`), since a root drawn early needs its
+templates (without that the first pass threw and the whole first frame was dropped); a root that meets a template not
+parsed yet waits for a later pass. A preloaded resource is marked (`pl`) and counts as requested early. Each pass walks
+the body parsed so far for the roots that are left, so a root at the end of a long body costs one walk per parser task
+until it comes; a page whose roots are all drawn costs nothing more.
+
+Measured (8 cold loads a cell, signed in and out, unthrottled and 4x CPU / 150 ms / 1.6 Mbps): no shift in any cell
+(home, settings, editor signed in; home, login, article signed out; the 0.0032 of the "Your Feed" pill is `main`'s
+too). What it costs, signed-out home, throttled, HTTP/1.1, one run of 8 loads: first paint 854 -> 764 ms, 98% of the
+text 975 -> 1,101 ms (`main` 746 / 1,021): home's script is `defer` now, behind the first-frame scripts, as on the
+other first-frame pages. Home's cold visit +5.1 KB gzip (the shared first-frame script and its tables; 32,114 ->
+37,232 B of HTML, scripts and CSS, `main` 47,173); the shared first-frame script +181 B. The runtime and the page
+scripts are byte for byte the same.
+
+Tried and left: home without a first frame and its async script `blocking="render"` (first paint 908 ms, 98% of the
+text 1,020, no bytes): as a rule for every async page without a first frame it holds the paint of the pages that hold
+an early click (three hold tests fail), and only Chromium knows the attribute. `head: 'block'` has no shift and no
+first frame, and paints later.
+
+A defect the RealWorld e2e's first-frame check found once home had a first frame: 15 of 272 page loads differed (home,
+`/` and `/tag/<name>`, with the tags in the page-load cache). The first frame drew the tag pills and left the marker
+after the list (space.ts `waitFor`, static form: `<i class="snw…m" hidden>`, whose only binding,
+`($r.tags?.length || !$meta.tags.loading) && $el.remove()`, reads `$el`) to the page's script; the first render removes
+it at once. While it is there the rule `.snw…:has(.snw…m) ~ :not(#_) { visibility: hidden }` hides what follows the box,
+so the first frame hid the sidebar's neighbours that the page then showed. Home had no first frame before, so this never
+met a cache hit. Now `ffModule` knows that binding by its shape (the only `imp` binding of the form
+`($) => (cond) && $.$el.remove()`, written by `goneWithRows`) and gives the first frame its condition alone, a function
+of its own; ff.ts `gone` removes the element where it holds. Where it does not (no rows yet, loading) the element stays,
+as in the first render; where the condition reads something the first frame cannot know, the binding is left to the
+page's script as before. The runtime finds no root for the removed marker and binds nothing there (a missing root is
+skipped). RealWorld e2e with the check: checked 272, drawn 272, differ 0, 140 passed (before: 272 / 257 / 15).
+Bytes: the shared first-frame script +14 B gzip (4,556 -> 4,570), home's tables +17 B (575 -> 592), the other pages'
+tables unchanged; `size --check` within budget. Test: test/vite/first-frame-marker.test.ts (the rows cached at load:
+before, the first frame kept the marker and the box's neighbour was hidden).
+
 ## 8zm. Swaps kept the pages they replaced (2026-12-15)
 
 Found by the comparison with `main` on Caley: twelve swaps (calendar, mail, tasks, contacts, three times) left 34,382

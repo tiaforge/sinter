@@ -170,6 +170,13 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   module from running. The build now writes every feature flag into each script as `true` or `false`, and the
   scripts hand state to each other on one object under `Symbol.for('sinter')`, which no element reaches. Nothing to
   change in an app ([spec](docs/spec.md)).
+- With `head: 'async'`, a page with a first frame could be painted before its first frame was drawn, and then move:
+  RealWorld's navbar grew by its signed-in row after the first paint (a layout shift of 0.23 on home, settings and
+  editor, in up to half the loads). The first frame is now drawn as the parser passes each part of the page, its
+  templates in the head, and a page whose data a `<link rel="preload">` in its head requests gets a first frame too
+  (RealWorld's home: 5.1 KB more on a cold visit; on a slow connection its list comes about 0.1 s later over
+  HTTP/1.1 and no later over HTTP/2). Nothing to change in an app; `head: 'block'` never had the shift
+  ([first paint](docs/first-paint.md)).
 
 ### Performance
 

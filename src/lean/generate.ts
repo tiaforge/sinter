@@ -930,7 +930,7 @@ const digits = (p) => (p.every((x) => x < 10) ? `"${p.join('')}"` : JSON.stringi
  * The page's first-frame module (./ff.ts; docs/spec.md, "The first frame"): tables of what the page's first render
  * shows, drawn before its script runs, or `{ why }` where the page gets none. A page gets none where its script must
  * request data for its first render (a resource with a URL, not embedded, not a constant, not `lo`, not sent by the
- * page's early-requests script, whose `when` the build cannot tell is false at the first render), where data a server embedded runs a `then`
+ * page's early-requests script or preloaded by a link in its head, whose `when` the build cannot tell is false at the first render), where data a server embedded runs a `then`
  * (it writes state as the page mounts), or where nothing would be drawn (no text, no branch or row). Drawn: root states
  * (with the values kept in storage), each resource as it is at the first render, the branches, rows and cases of the
  * anchors and the value bindings of the roots, whose expressions read only what is known before the page's script runs
@@ -948,8 +948,8 @@ const digits = (p) => (p.every((x) => x < 10) ? `"${p.join('')}"` : JSON.stringi
  * out, a signed-out answer, a `when` or URL it cannot read), handlers.
  */
 export function ffModule(p, ffPath) {
-  const { ir, fns, imports = [], other = [], runtimeNames = new Set(), nav = false, lang = null, cached = false, early = null, check = false } = p;
-  const J = JSON.stringify;
+  const { ir, fns: fns0, imports = [], other = [], runtimeNames = new Set(), nav = false, lang = null, cached = false, early = null, check = false } = p;
+  const J = JSON.stringify, fns = [...fns0];
   const parse = (src) => { try { return acorn.parseExpressionAt(src, 0, { ecmaVersion: 'latest' }); } catch { return null; } };
   // the states' fields whose first value is a literal (`open: false`): what decides a `when` at the first render (not a
   // state kept in storage, whose value may be another)
@@ -996,8 +996,9 @@ export function ffModule(p, ffPath) {
   /** a resource's `when` is false at the first render, as the build reads it */
   const off = (r) => { if (r.when == null) return false; const e = parse(fns[r.when]); return e?.type == 'ArrowFunctionExpression' && e.body.type != 'BlockStatement' && !value(e.body) && value(e.body) !== NO; };
   // (its script requests data for the first render: drawing first would hold those requests; not one the page's
-  // early-requests script sends, which leaves before any script has run, lean-direct.md §8r)
-  const req = ir.resources.find((r) => (r.u != null || r.each) && !r.call && r.data == null && !r.fx && !r.lo && !(r.er && early) && !off(r));
+  // early-requests script sends or a link in its head preloads, which leave before any script has run, lean-direct.md
+  // §8r, §8zl)
+  const req = ir.resources.find((r) => (r.u != null || r.each) && !r.call && r.data == null && !r.fx && !r.lo && !(r.er && early) && !r.pl && !off(r));
   if (req) return { why: `requests ${req.name}` };
   const then = ir.resources.find((r) => r.data != null && r.then != null && !off(r));
   if (then) return { why: `then of ${then.name}` };
@@ -1084,7 +1085,8 @@ export function ffModule(p, ffPath) {
       // (a component's script, an import the page runs: not run, the element shows its markup, as before the page's
       // script; any other binding it cannot draw would leave a hole the page's script fills: the template is not drawn)
       for (const b of nd.b) {
-        if (b.k == 'on' || b.k == 'cmp' || b.k == 'imp') continue;
+        if (b.k == 'imp') { const x = gone(b); if (x) bs.push(x); continue; }
+        if (b.k == 'on' || b.k == 'cmp') continue;
         // (in a closed dialog: bound when it first opens, rt.ts; not in the first render)
         if (nd.dl && !b.r && b.k != 'model') continue;
         const x = eb(b, false);
@@ -1100,9 +1102,21 @@ export function ffModule(p, ffPath) {
     tpls.set(id, src);
     return src;
   };
+  // the marker a list over late data leaves after it while its first rows load (src/compiler/space.ts `goneWithRows`,
+  // its static form: `($) => (cond) && $.$el.remove()`, the only binding of that shape): removed where its condition
+  // holds, as the page's first render removes it (a page-load cache hit, a visitor signed out); its condition, a function of its own
+  const GONE = /^\(\$\) => (\(.+\)) && \$\.\$el\.remove\(\)$/s, goneAt = new Map();
+  const gone = (b) => {
+    const m = b.k == 'imp' && b.e && b.f != null && GONE.exec(fns[b.f]);
+    if (!m) return null;
+    if (!goneAt.has(b.f)) goneAt.set(b.f, fns.push(`($) => ${m[1]}`) - 1);
+    const i = goneAt.get(b.f);
+    return ok(i) ? `[e$gone, ${F(i)}]` : null;
+  };
   let draws = 0;
   /** a binding as the first frame draws it, or null (`root`: a root's, whose branch it may leave to the page's script) */
   function eb(b, root) {
+    if (b.k == 'imp') return gone(b);
     if (b.e || !ok(b.f)) return null;
     if (root && VALUE.has(b.k) && !b.d?.length) return null;
     switch (b.k) {
@@ -1176,7 +1190,7 @@ export function ffModule(p, ffPath) {
   }
   // (the formatters it calls: the shared script's `$x`, which leaves what calls one to the page's script)
   const stubs = fmts.filter((n) => refs(body, n));
-  const binders = ['text', 'attr', 'attrx', 'rattr', 'fattr', 'cls', 'clsx', 'show', 'prop', 'style', 'styles', 'model', 'h', 'st', 'when', 'list', 'choose'].filter((n) => body.includes('e$' + n));
+  const binders = ['text', 'attr', 'attrx', 'rattr', 'fattr', 'cls', 'clsx', 'show', 'prop', 'style', 'styles', 'model', 'h', 'st', 'when', 'list', 'choose', 'gone'].filter((n) => body.includes('e$' + n));
   return {
     code: [
       ...imps,
