@@ -9,7 +9,7 @@ import { apiOrigins, defaultApiRenamed, resolveApis, runtimeApi, type ApiOptions
 import type { OpenApiSpec } from '../compiler/openapi.js';
 import type { Diagnostic } from '../compiler/diagnostics.js';
 import { compactIR } from '../ir.js';
-import type { CompileLibrary, CompiledParts, HelperManifest } from '../compiler/types.js';
+import type { CompileLibrary, CompileOptions, CompiledParts, HelperManifest } from '../compiler/types.js';
 import { functionVerdict, type FoldVerdict } from '../fold-check.js';
 import { functionWrites, writePlace } from '../helper-writes.js';
 import * as earlyExports from '../early.js';
@@ -601,7 +601,7 @@ async function parse(early: () => void) {
   }
 }
 
-function compilePage(html: string, options: RenderOptions, strict: Strict = { on: false, allow: new Map() }): { parts: CompiledParts; manifest: HelperManifest; actions: Record<string, unknown>; apis: ApisDef | null; diagnostics: Diagnostic[] } {
+function compilePage(html: string, options: RenderOptions, strict: Strict = { on: false, allow: new Map() }): { parts: CompiledParts; manifest: HelperManifest; actions: Record<string, unknown>; apis: ApisDef | null; diagnostics: Diagnostic[]; lang: CompileOptions['locale']; contentNs: CompileOptions['contentNs'] } {
   // renamed to the Vite plugin's spelling
   const was = options as { minify?: unknown; remoteImages?: unknown; defaultApi?: unknown };
   if (was.defaultApi !== undefined) throw new Error(defaultApiRenamed('render', was.defaultApi));
@@ -652,13 +652,12 @@ function compilePage(html: string, options: RenderOptions, strict: Strict = { on
   const apis = proj ? { specs: proj.openapi, apis: proj.apis } : options.apis ? testApis(options) : null;
   // the messages: compiled in the page's one language, as a build compiles them
   const lang = options.messages ? messagesLang(options) : null;
+  const locale = lang ? { name: lang, urls: null, base: '/', prefix: false as const } : undefined;
+  const contentNs = lang ? { m: { entries: messageEntries(options), format: '@tiaforge-ui/sinter/messages/format', formatFn: formatMessage as never, inlineFn: inlineMessage, module: '@tiaforge-ui/sinter/messages' } } : undefined;
   const parts = compileParts(html, {
     // the test sets the locale (`locale`, or its own `configure({ locale })`): the page's `<html lang>` is not it
     ...(!lang && (options.locale !== undefined || testLocale()) ? { appLocale: true } : {}),
-    ...(lang ? {
-      locale: { name: lang, urls: null, base: '/', prefix: false as const },
-      contentNs: { m: { entries: messageEntries(options), format: '@tiaforge-ui/sinter/messages/format', formatFn: formatMessage as never, inlineFn: inlineMessage, module: '@tiaforge-ui/sinter/messages' } },
-    } : {}),
+    ...(lang ? { locale, contentNs } : {}),
     file: proj?.file ?? PAGE, root: proj?.root ?? '/test', dev: options.dev ?? true, helpers: manifest,
     ...(options.events ? { eventSenders: () => options.events! } : {}),
     ...(proj?.lazyModule ? { lazyModule: proj.lazyModule } : {}), actions: actionManifest, moduleSrc: 'about:blank', componentNames: proj?.componentNames ?? Object.keys(options.components ?? {}), ...(proj?.libraries?.length ? { libraries: proj.libraries } : {}),
@@ -694,7 +693,7 @@ function compilePage(html: string, options: RenderOptions, strict: Strict = { on
   const diagnostics = strict.on ? applyStrict(parts.diagnostics, new Set(strict.allow.keys())) : parts.diagnostics;
   const errors = diagnostics.filter((d) => d.severity === 'error');
   if (errors.length) throw new Error(`sinter: build failed\n${errors.map(formatDiagnostic).join('\n')}`);
-  return { parts, manifest, actions, apis: apis?.apis ?? null, diagnostics };
+  return { parts, manifest, actions, apis: apis?.apis ?? null, diagnostics, lang: locale, contentNs };
 }
 
 /** Whether each helper given may run at build time, by the name compiled code calls (fold-check.ts, from its own source). */
@@ -795,7 +794,7 @@ export async function render(html: string, options: RenderOptions = {}): Promise
   const helpers = withMessages(options);
   // `strict: false` on one test wins over SINTER_STRICT: that test expects its warnings
   const strict = options.strict === false ? { on: false, allow: new Map<string, string>() } : strictOf(options.strict);
-  const { parts, manifest, actions, apis, diagnostics } = compilePage(html, { ...options, helpers }, strict);
+  const { parts, manifest, actions, apis, diagnostics, lang, contentNs } = compilePage(html, { ...options, helpers }, strict);
   // the runtime's warnings: all of them for `warnings()`; in strict mode the next call rejects with the page's own
   const sink = warningSink(), seenWarnings: RuntimeWarning[] = [], failing: RuntimeWarning[] = [];
   sink.list.length = 0;
@@ -923,7 +922,7 @@ export async function render(html: string, options: RenderOptions = {}): Promise
   let scopeOf = scopeState;
   // a page that fails to mount leaves nothing behind: the next render starts afresh
   if (next) {
-    const nx = next.mountNext(doc, { parts, helpers, manifest, actions, apis, env, locals: Object.fromEntries(names.map((n, i) => [n, values[i]])), ...(requests ? { requests } : {}), ...(options.wire ? { wire: options.wire } : {}), ...(options.split ? { split: options.split } : {}), warn: (w) => sink.on?.(w) });
+    const nx = next.mountNext(doc, { parts, helpers, manifest, actions, apis, env, ...(lang ? { locale: lang } : {}), ...(contentNs ? { contentNs } : {}), locals: Object.fromEntries(names.map((n, i) => [n, values[i]])), ...(requests ? { requests } : {}), ...(options.wire ? { wire: options.wire } : {}), ...(options.split ? { split: options.split } : {}), warn: (w) => sink.on?.(w) });
     app = nx as unknown as App;
     scopeOf = (el) => nx.scope(el);
   } else try { app = mount(doc, {

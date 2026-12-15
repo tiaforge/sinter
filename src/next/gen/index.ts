@@ -46,6 +46,12 @@ export interface GenOpts {
   /** the page's language (a build per locale): the formatters' locale (`$lang`), date tables, a localized `signIn` */
   locale?: CompileOptions['locale'];
   /**
+   * the content namespaces (`sinter:content/<ns>` in the helpers manifest; main's `CompileOptions.contentNs`): the
+   * entries the page's code calls are compiled into its modules, in the page's language (the parts' own, at the
+   * page's point, win)
+   */
+  contentNs?: CompileOptions['contentNs'];
+  /**
    * what a later task generates (resources, handlers, actions, models, streams...): `throw` (default) stops with an
    * error naming it and its task; `skip` leaves it out and lists it in `GeneratedPage.todo` (tests of what is generated)
    */
@@ -151,13 +157,16 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   // so every binding that reads one finds it made
   const lang = opts.locale?.name ?? parts.lang;
   const formats = parts.helpers.builtin.some((h) => FORMATTERS.includes(h));
+  const readsLocale = parts.fns.some((f) => /\$\.\$locale\b/.test(f));
   const urls = readsUrl(ir, parts.fns) || ir.si?.f != null, urlThen = ir.resources.some((r) => r.then != null && /\$\.\$[ul]\(/.test(parts.fns[r.then]!));
   const setup = [
     ...apisCall(cx, opts, ir.resources.length > 0 || ir.actions.length > 0 || !!ir.si),
     ...(urls ? [`${im.rt('url', 'url')}(${P()}${ir.path?.length || ir.urlArrays?.length ? `, ${JSON.stringify(ir.path ?? [])}` : ''}${ir.urlArrays?.length ? `, ${JSON.stringify(ir.urlArrays)}` : ''});`] : []),
     // (`$url`'s writes: the rest module's, unless code the first render runs writes it: a resource's `then`)
     ...(urls && (!opts.split || urlThen) ? [`${im.rt('url-write', 'writes')}(${P()});`] : []),
-    ...(lang && formats ? [`${im.rt('helpers', '$lang')}(${JSON.stringify(lang)});`] : []),
+    ...(lang && (formats || readsLocale) ? [`${im.rt('helpers', '$lang')}(${JSON.stringify(lang)});`] : []),
+    // `$locale` read or written (locale.ts): after `$lang`, which it reads
+    ...(readsLocale ? [`${im.rt('locale', 'locale')}(${P()});`] : []),
     // folded values the page embeds (`$.$d(id)`, a state init's value the build computed: res-embed.ts `fold`)
     ...(parts.fns.some((f) => f.includes('$.$d(')) ? [`${im.rt('res-embed', 'fold')}(${P()});`] : []),
     // lets that wait for a lazy helper module, the server's results (emit-lazy.ts)
@@ -206,8 +215,8 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   // a page in one language: `date` reads the build's tables for its styles (main's `$dates`), without `Intl`
   const datesFor = (u: number[]) => (lang && parts.helpers.builtin.includes('date') && u.some((i) => /(?<![\w$.])date\(/.test(parts.fns[i]!)) ? dateTablesCode(lang, parts.fns) : null);
   const dates = datesFor(used), restDates = split ? datesFor(restUsed) : null;
-  imports(parts, used, im, opts, later, dates ? ['date'] : []);
-  if (split) imports(parts, restUsed, imr, opts, later, restDates ? ['date'] : []);
+  const content = imports(parts, used, im, opts, later, dates ? ['date'] : []);
+  const restContent = split ? imports(parts, restUsed, imr, opts, later, restDates ? ['date'] : []) : [];
   const datesLine = (d: string | null, i: Imports) => (d ? [`const date = ${i.rt('helpers', '$dates')}(${JSON.stringify(lang)}, ${d});`] : []);
   const firstDates = datesLine(dates, im), restDatesLine = datesLine(restDates, imr);
   // component scripts' classes, lazy packages' and lazy helper modules' loaders (emit-lazy.ts), each module its own
@@ -249,6 +258,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   const hasRest = split && (restBody.length > 0 || imr.specifiers().length > 0);
   const restCode = hasRest ? [
     ...imr.lines(format),
+    ...restContent,
     ...restDatesLine,
     ...restLazy,
     ...restTop.map(inline),
@@ -263,6 +273,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     ...im.lines(format),
     `const ${T} = [${arrayHoles(templates.map((x, i) => (toRest.has(i) ? null : x)))}];`,
     `const ${PS} = ${pathTable(ir.ps)};`,
+    ...content,
     ...firstDates,
     ...lazyDecl,
     ...[...hoisted].map(([i, n]) => `const ${n} = ${parts.fns[i]};`),
@@ -353,9 +364,10 @@ function readsUrl(ir: Cx['ir'], fns: string[]): boolean {
 /**
  * The imports of what the used functions call: the runtime's helpers (`date`, `relative`, `$k`...; main imports them
  * from its runtime) and the app's helpers and namespace members, each from the module that declares it, as main's
- * `helperImports`.
+ * `helperImports`. Returns the declarations of the content namespaces' entries they call (`contentDecl`).
  */
-function imports(parts: GenParts, used: number[], im: Imports, { helpers, actions }: GenOpts, later: Cx['later'], own: string[] = []) {
+function imports(parts: GenParts, used: number[], im: Imports, opts: GenOpts, later: Cx['later'], own: string[] = []): string[] {
+  const { helpers, actions } = opts, decl: string[] = [];
   const ids = new Set<string>();
   for (const i of used) for (const m of parts.fns[i]!.matchAll(NAME)) ids.add(m[0]);
   for (const h of ['$k', ...parts.helpers.builtin]) if (ids.has(h) && !own.includes(h)) im.from(`${RT}helpers`, h, h);
@@ -368,7 +380,13 @@ function imports(parts: GenParts, used: number[], im: Imports, { helpers, action
     const local = `${ns}$${m}`;
     if (!ids.has(local)) continue;
     const info = helpers?.namespaces[ns];
-    if (!info || info.module.startsWith('sinter:content/')) { later(`content namespaces (\`${ns}\`)`, 'phase 2'); continue; }
+    if (info?.module.startsWith('sinter:content/')) {
+      const spec = parts.contentNs?.[ns] ?? opts.contentNs?.[ns];
+      if (spec) decl.push(contentDecl(local, m, spec, opts.locale?.name ?? null, im));
+      else later(`content namespaces (\`${ns}\`: its entries, \`contentNs\`)`, 'phase 2');
+      continue;
+    }
+    if (!info) { later(`content namespaces (\`${ns}\`)`, 'phase 2'); continue; }
     im.from(info.from?.[m]?.module ?? info.module, info.from?.[m]?.name ?? m, local);
   }
   // action functions (`<sn-resource call>`; `data-sn-call` is task 1.10's): `$a$name` / `$a$ns$member`, as main imports them
@@ -379,5 +397,30 @@ function imports(parts: GenParts, used: number[], im: Imports, { helpers, action
     if (!mod) throw new Error(`sinter: the page calls action function \`${c}\`: generatePage needs the actions manifest (opts.actions)`);
     im.from(mod, m, local);
   }
+  return decl;
+}
+
+type ContentSpec = NonNullable<CompileOptions['contentNs']>[string];
+
+/**
+ * A content namespace's entry the page calls (docs/proposals/messages.md §1; main's compiler/index.ts `contentLines`),
+ * compiled in: `local` a function of the entry in the page's language. The built-in `{param}` form (`format: null`)
+ * and what the namespace's formatter compiles in place (`inlineFn`: a plain message, its text) cost no import; any
+ * other entry is a call of the formatter module's `format(entry, args, locale)`, imported for it alone.
+ */
+function contentDecl(local: string, m: string, spec: ContentSpec, lang: string | null, im: Imports): string {
+  const e = spec.entries[m];
+  if (spec.format === null) return `const ${local} = ${fillFn(typeof e == 'string' ? e : m)};`;
+  const code = spec.inlineFn?.(e);
+  if (code != null) return `const ${local} = ${code};`;
+  const f = im.from(spec.format, 'format');
+  return `const ${local} = (p) => ${f}(${JSON.stringify(e ?? null).replace(/</g, '\\u003c')}, p, ${JSON.stringify(lang)});`;
+}
+
+/** a `{param}` text as a function of its parameters (one missing at run time stays as written, as main's `t()`) */
+function fillFn(s: string): string {
+  const parts = s.split(/\{(\w+)\}/);
+  if (parts.length == 1) return `() => ${JSON.stringify(s)}`;
+  return `(p = {}) => ${parts.map((x, i) => (i % 2 ? `(${JSON.stringify(x)} in p ? p[${JSON.stringify(x)}] : ${JSON.stringify(`{${x}}`)})` : JSON.stringify(x))).join(' + ')}`;
 }
 

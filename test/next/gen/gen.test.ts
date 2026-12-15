@@ -160,6 +160,39 @@ describe('what the generator decides', () => {
     expect(code).toMatch(/\(\$\) => \(?shout\(\$\.\$s0\.name\)/);
   });
 
+  test('content namespaces: the entries the page calls compiled in, in its language; the formatter imported only for an entry that needs it', async () => {
+    const { compileParts } = await import('../../../src/compiler/index.js');
+    const { format, inline } = await import('../../../src/messages/format.js');
+    const helpers = { module: null, names: [], namespaces: { m: { module: 'sinter:content/m', members: ['hi', 'count', 'n', 'unused'] } } };
+    const contentNs = { m: { entries: {
+      hi: { id: 'hi', m: { p: ['Hallo'] } }, count: { id: 'count', m: { p: [{ v: 'n' }, ' neu'] } },
+      n: { id: 'n', m: { s: [{ n: 'n', f: 'plural' as const }], v: [[['one'], ['ein']], [['*'], [{ v: 'n' }]]] as any } }, unused: { id: 'unused', m: { p: ['x'] } },
+    }, format: '@tiaforge-ui/sinter/messages/format', formatFn: format as never, inlineFn: inline, module: '@tiaforge-ui/sinter/messages' } };
+    const locale = { name: 'de', urls: null, base: '/', prefix: false as const };
+    const page = (body: string) => compileParts(`<!doctype html><html><body><main data-sn-state="{ k: 2 }">${body}<button data-sn-on-click="k = k + 1"></button></main></body></html>`, { file: '/p/index.html', root: '/p', dev: false, prerender: true, moduleSrc: '/x.js', helpers, componentNames: [], readFile: () => { throw new Error('x'); }, locale, contentNs });
+    const plain = generatePage(page('<p data-sn-text="m.count({ n: k })"></p>'), { helpers, locale, contentNs }).code!;
+    expect(plain).toContain('const m$count = (p = {}) => ("n" in p ? p["n"] : "{n}") + " neu";');
+    expect(plain).not.toMatch(/messages\/format|m\$unused|m\$hi/);
+    const plural = generatePage(page('<p data-sn-text="m.n({ n: k })"></p>'), { helpers, locale, contentNs }).code!;
+    expect(plural).toContain('import { format } from "@tiaforge-ui/sinter/messages/format";');
+    expect(plural).toContain('const m$n = (p) => format({"id":"n","m":');
+    expect(plural).toMatch(/, p, "de"\);/);
+    // without the entries: left for later, as before
+    expect(generatePage(page('<p data-sn-text="m.n({ n: k })"></p>'), { helpers, todo: 'skip' }).todo.join()).toMatch(/content namespaces/);
+  });
+
+  test('$locale: locale.ts where the code reads or writes it; ordered resources sort in the locale where it is written', async () => {
+    const { compileParts } = await import('../../../src/compiler/index.js');
+    const helpers = { module: null, names: [], namespaces: {} };
+    const page = (body: string) => generatePage(compileParts(`<!doctype html><html lang="de"><body><sn-resource name="cs" src="/api/c" key="id" order="n"></sn-resource>${body}</body></html>`, { file: '/p/index.html', root: '/p', dev: false, prerender: true, moduleSrc: '/x.js', helpers, componentNames: [], readFile: () => { throw new Error('x'); } }), { helpers, split: true }).code!;
+    const read = page('<p data-sn-text="$locale"></p>');
+    expect(read).toContain('import { locale } from "@tiaforge-ui/sinter/next/locale";');
+    expect(read).toMatch(/\$lang\("de"\);\n\s*locale\(pg\);/);
+    expect(read).not.toContain('ordered');
+    expect(page('<button data-sn-on-click="$locale = \'sv\'"></button>')).toMatch(/import \{ locale, ordered \}[^\n]*\n[\s\S]*resource\(pg, "cs", [^\n]*x: \[ordered\]/);
+    expect(page('<p data-sn-text="number(1)"></p>')).not.toContain('next/locale');
+  });
+
   test('the IR as the compiler gives it is compacted here: the same module as from a compacted one', async () => {
     const { compileParts } = await import('../../../src/compiler/index.js');
     const raw = compileParts(FIXTURES.text!.html, { file: `${__dirname}/../../compiler/golden/text.html`, root: `${__dirname}/../../compiler/golden`, dev: false, prerender: true, moduleSrc: '/@sinter/text.html.js', helpers: { module: null, names: [], namespaces: {} }, componentNames: [], readFile: () => { throw new Error('x'); } });

@@ -12,7 +12,7 @@
 //
 // Node and the test DOM only: this module is `@tiaforge-ui/sinter/testing`'s, never a page's.
 import type { ApisDef } from '../compiler/apis.js';
-import type { CompiledParts, HelperManifest } from '../compiler/types.js';
+import type { CompileOptions, CompiledParts, HelperManifest } from '../compiler/types.js';
 import { generatePage } from '../next/gen/index.js';
 import { LAZY_LOADER, LOAD } from '../next/gen/emit-lazy.js';
 import type { Env } from '../runtime/env.js';
@@ -51,6 +51,8 @@ import * as typing from '../next/rt/typing.js';
 import * as signedIn from '../next/rt/signed-in.js';
 import * as components from '../next/rt/components.js';
 import * as lazyRt from '../next/rt/lazy.js';
+import * as localeRt from '../next/rt/locale.js';
+import * as messageFormat from '../messages/format.js';
 import * as computed from '../next/rt/computed.js';
 import * as persist from '../next/rt/persist.js';
 import * as resWrite from '../next/rt/res-write.js';
@@ -68,7 +70,7 @@ const RT = '@tiaforge-ui/sinter/next/';
 const RT_MODULES: Record<string, object> = {
   core, dom, if: iff, list, scope, url, 'url-write': urlWrite, 'req-token': reqToken, 'req-token-issue': reqTokenIssue, api, fail, res, 'res-call': resCall, 'res-pager': resPager, 'res-page': resPage, 'res-cache': resCache, 'res-cache-write': resCacheWrite, 'res-embed': resEmbed, 'req-dedupe': reqDedupe, helpers: helpersRt,
   events, split, model, exec, handlers, act, form, fields, items, typing, 'signed-in': signedIn, persist, 'res-write': resWrite, 'res-optimistic': resOptimistic, nested: nestedRt,
-  components, lazy: lazyRt, computed,
+  components, lazy: lazyRt, computed, locale: localeRt,
 };
 /** Where the test's own helpers, namespaces and action functions are imported from (no path a page could have). */
 const HELPERS = 'sinter-test:helpers', NS = 'sinter-test:ns:', ACTIONS = 'sinter-test:actions', ACTION_NS = 'sinter-test:actions:';
@@ -116,6 +118,9 @@ export interface NextMount {
   manifest: HelperManifest;
   /** the test's action functions (`<sn-resource call>`) */
   actions: Record<string, unknown>;
+  /** with messages: the page's one language and its content namespace (`m`), as a build compiles them */
+  locale?: CompileOptions['locale'];
+  contentNs?: CompileOptions['contentNs'];
   /**
    * what the page's functions name that the test gives by their local name (render()'s function table): component
    * scripts' classes (or a lazy script's loader), `data-sn-import`'s loaders, lazy helper modules' loaders
@@ -164,7 +169,7 @@ export function mountNext(doc: Document, o: NextMount): NextApp {
   }
   let g;
   try {
-    g = generatePage(parts, { format: 'function', helpers: genHelpers, actions: genActions, apis: o.apis, origins: config.origins, todo: todoMode(), split: true });
+    g = generatePage(parts, { format: 'function', helpers: genHelpers, actions: genActions, apis: o.apis, origins: config.origins, todo: todoMode(), split: true, ...(o.locale ? { locale: o.locale } : {}), ...(o.contentNs ? { contentNs: o.contentNs } : {}) });
   } catch (e) {
     const m = (e as Error).message;
     if (/does not generate .* yet/.test(m)) throw new NotGenerated(`${m}\n(render() on the next back end: list the test in test/next/skips.ts with this task, docs/proposals/next-backend.md §4.1)`);
@@ -182,6 +187,7 @@ export function mountNext(doc: Document, o: NextMount): NextApp {
   api.cfg.fieldErrors = config.fieldErrors as typeof api.cfg.fieldErrors;
   const locale = config.locale;
   helpersRt.L.get = locale ? () => locale.get() : undefined;
+  api.cfg.locale = locale;
   dom.schemes.clear();
   for (const x of schemesOf(config.urlSchemes)) dom.schemes.add(x);
 
@@ -199,7 +205,7 @@ export function mountNext(doc: Document, o: NextMount): NextApp {
     return r;
   });
   const sids = new WeakMap<Node, number>();
-  const modules: Record<string, object> = { [HELPERS]: helpers, [ACTIONS]: Object.fromEntries(Object.entries(actions).map(([k, v]) => [k, counted(v)])) };
+  const modules: Record<string, object> = { '@tiaforge-ui/sinter/messages/format': messageFormat, [HELPERS]: helpers, [ACTIONS]: Object.fromEntries(Object.entries(actions).map(([k, v]) => [k, counted(v)])) };
   for (const ns of Object.keys(o.manifest.namespaces)) modules[NS + ns] = (helpers[ns] ?? {}) as object;
   // component scripts, lazy packages' loaders, lazy helper modules' loaders: by the specifiers the generator imports them from
   const given = o.locals ?? {};

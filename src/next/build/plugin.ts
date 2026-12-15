@@ -309,7 +309,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
     if (parts.static) { pages.set(rel, null); late.delete(rel); heads.delete(rel); earlies.delete(rel); return result(parts, parts.html, cssImports(parts, o)); }
     const opts = {
       helpers: o.helpers, todo: 'skip' as const, ...(o.actions ? { actions: o.actions } : {}), ...(o.apis !== undefined ? { apis: o.apis } : {}),
-      ...(o.origins ? { origins: o.origins } : {}), ...(o.locale ? { locale: o.locale } : {}),
+      ...(o.origins ? { origins: o.origins } : {}), ...(o.locale ? { locale: o.locale } : {}), ...(o.contentNs ? { contentNs: o.contentNs } : {}),
       // CSS branches (§3.2): builds, whose paint stylesheet holds their rules
       ...(o.paintCss && !o.dev ? { branches: true } : {}),
       // a build's early requests (dev has none: the page's module is its entry, a deferred script)

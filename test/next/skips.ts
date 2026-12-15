@@ -40,8 +40,6 @@ const REFRESH = later('phase 2', '`refresh` on a resource');
 const RETURN = later('phase 2', 'resources loaded again on `pageshow` (bfcache) and `online` (req-refresh)');
 const OPTIONS = later('phase 2', '`data-sn-options`');
 const RETRY = later('phase 2', '`data-sn-retry`');
-const LOCALES = later('phase 2', 'messages and locales (a `$locale` change)');
-const MESSAGES = later('phase 2', 'content namespaces (`m`: messages from the app\'s message files)');
 const QUERY_LINKS = later('phase 2', 'same-page query links');
 const DEV = later('phase 2', 'the dev module\'s warnings (dev.ts)');
 const STREAMS = later('phase 3', 'server-event streams (`<sn-sync>`)');
@@ -69,10 +67,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   // the recipes' tests (docs/recipes), in the gate's behaviour run (docs/proposals/next-backend.md §4.2)
   'docs/recipes/first-paint.test.ts': {
     'the page module takes over without changing what was shown, then fills in data': FIRST_PAINT,
-  },
-  'docs/recipes/messages.test.ts': {
-    'the page in its language, with parameters from data': MESSAGES,
-    'without a language, the base language\'s page': MESSAGES,
   },
   'docs/recipes/offline-draft.test.ts': {
     'a draft typed while offline is sent once the connection is back, with one key': RETRY,
@@ -276,7 +270,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'first paint and takeover > the takeover changes nothing (primitive arguments)': FIRST_PAINT,
     'first paint and takeover > the takeover changes nothing (an object argument, new objects at every call: rows adopted by position)': FIRST_PAINT,
     'the locale, and results that are their arguments > a locale that changes between the early file and the takeover': FIRST_PAINT,
-    'the locale, and results that are their arguments > a let over a namespace helper that reads the locale itself: the new language': LOCALES,
     'the locale, and results that are their arguments > the same, early and after the takeover': FIRST_PAINT,
     'memo(): the app\'s way to keep an expensive helper\'s result > a memoized helper in a let: parsed once for each body, early and after the takeover; its result frozen and shared': FIRST_PAINT,
   },
@@ -324,8 +317,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   'test/behaviour/page-lang.test.ts': {
     '<html lang="de">: the first paint and the live page write the date and number in German; $locale is "de"': FIRST_PAINT,
     'dev warning 35: text formatted in <html lang> at build while the app\'s locale source says another': FIRST_PAINT,
-    'a locale source the app configures wins over <html lang>, and does not carry over to the next render': LOCALES,
-    'a test\'s own locale source survives a render with messages (render() drops only what it set)': LOCALES,
   },
   'test/behaviour/paginate.test.ts': {
     'keyset pagination moves with cursors and tracks positions': KEYSET,
@@ -400,12 +391,10 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   'test/behaviour/rendering.test.ts': {
     '$now refreshes every minute; helpers format with the locale': NOW,
     'relative() follows $now: "2 minutes ago" moves on without $now in the binding': NOW,
-    '$locale assignment re-runs locale-dependent bindings': LOCALES,
     'a dialog an event is closing keeps its content while it closes; it renders if the close was prevented': DIALOGS,
     'bindings in a closed dialog wait for it to open; bindings outside it do not': DIALOGS,
     'a dialog inside a row template defers the bindings inside it': DIALOGS,
     'an array as a URL path value is refused': DEV,
-    'a locale change re-sorts an ordered resource': LOCALES,
   },
   'test/behaviour/repeat-helpers.test.ts': {
     'warning 38: a helper called with the same arguments again and again while the page renders > a let of the page read by every row: the helper, its calls, the time of the repeats, the let and memo()': DEV,
