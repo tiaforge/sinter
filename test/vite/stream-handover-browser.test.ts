@@ -157,6 +157,9 @@ test.skipIf(!chromium)('a stream two pages declare stays open across their swaps
     // B -> D (another URL): /events closes, /other opens; the event sent on /events during the swap reaches nobody
     await gap('/events', 'gap4');
     await tab.click('#toD');
+    // (D's connection first: `live` reads "open" on B already, and the server can see /events close before /other's
+    // request arrives)
+    await until(async () => made['/other'], 1);
     await until(() => text('live'), 'open');
     await until(async () => open['/events']!.size, 0);
     expect(made['/other']).toBe(1);
