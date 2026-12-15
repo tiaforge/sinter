@@ -220,6 +220,11 @@ export interface CompileOptions {
   prefetchLater?: true;
   /** also return where each function in `fns` was written (`CompiledParts.sources`), for the page module's source map */
   sourcemap?: boolean;
+  /**
+   * the back end the page is compiled for (docs/proposals/next-backend.md §1.8): `'next'` adds what its generator reads
+   * and main's does not (`PrefetchParts`' `n`, `a`, `r`, `p`, `l` and `as`); absent, main's output is as it was
+   */
+  backend?: 'next';
   /** where the app's components are (default `<root>/src/components`): `<name>.html` is the component `<name>` */
   components?: string;
   /**
@@ -456,7 +461,19 @@ export interface PrefetchParts {
    * a paginated resource's first page: `q` its parameters (`firstParams`), and with `model` (paginate) `sp`, the page the
    * link's URL names, as the early file reads it (`startOf`): from page 2 on, `q` with `k` set to the page (`o`: the items to skip)
    */
-  res: Array<{ u: number; i?: string; t?: string; k?: 1; q?: Record<string, string>; sp?: { k: string; s: number; o?: 1 } }>;
+  res: Array<{
+    u: number; i?: string; t?: string; k?: 1; q?: Record<string, string>; sp?: { k: string; s: number; o?: 1 };
+    /**
+     * `backend: 'next'` only (the inline early script reads these, docs/proposals/next-backend.md §1.8, §3.1): `n` the
+     * resource's name; `a` its API's request settings (an index into `as`, as `EarlyIR.res[i].a`); `r` its operation
+     * needs the token (with none stored it is not requested); `p` the HTML preloads it (`<link rel="preload" as="fetch">`:
+     * a fixed URL a link can request as the page will, main's `preloaded`); `l` it is not requested before the page's
+     * code (`early="off"`, a middleware may change it, low priority, an origin not listed)
+     */
+    n?: string; a?: number; r?: 1; p?: 1; l?: 1;
+  }>;
+  /** `backend: 'next'` only: the request settings of the page's APIs, once each (`EarlyIR.as`) */
+  as?: NonNullable<EarlyIR['as']>;
   fns: string[];
   /** the URL helpers its functions call (`$hv`, `$hq`, `$href`, `withParams`, `toPage`), from the prefetch module */
   uses: string[];

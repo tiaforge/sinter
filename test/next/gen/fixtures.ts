@@ -5,7 +5,7 @@
 // that must stay a binding, so no branch is decided and no list unrolled at build time.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { compileParts, type CompiledParts, type HelperManifest } from '../../../src/compiler/index.js';
+import { compileParts, type CompileOptions, type CompiledParts, type HelperManifest } from '../../../src/compiler/index.js';
 import type { OpenApiSpec } from '../../../src/compiler/openapi.js';
 import { resolveApis, type ApiOptions, type ApisDef } from '../../../src/compiler/apis.js';
 import { compactIR } from '../../../src/ir.js';
@@ -192,8 +192,8 @@ function fixtureApis(name: string): { apis: ApisDef | null; specs: OpenApiSpec[]
 /** The generator's options for a fixture: its helpers, actions and APIs. */
 export const fixtureOpts = (name: string) => ({ helpers: FIXTURES[name]!.helpers, actions: FIXTURES[name]!.actions, apis: fixtureApis(name).apis });
 
-/** A fixture compiled as render() compiles a page, its IR as the page module carries it (`compactIR`). */
-export function compileFixture(name: string): CompiledParts {
+/** A fixture compiled as render() compiles a page, its IR as the page module carries it (`compactIR`); `o`: more compile options. */
+export function compileFixture(name: string, o: Partial<CompileOptions> = {}): CompiledParts {
   const f = FIXTURES[name]!;
   const { apis, specs } = fixtureApis(name);
   const comps = f.components ?? {};
@@ -202,6 +202,7 @@ export function compileFixture(name: string): CompiledParts {
     helpers: f.helpers ?? { module: null, names: [], namespaces: {} }, componentNames: Object.keys(comps),
     ...(f.actions ? { actions: f.actions } : {}), ...(apis ? { apis, openapi: specs } : {}),
     readFile: (p: string) => { const m = /\/src\/components\/(.+)\.html$/.exec(p); if (m && m[1]! in comps) return comps[m[1]!]!; throw new Error(`missing: ${p}`); },
+    ...o,
   });
   const errors = parts.diagnostics.filter((d) => d.severity === 'error');
   if (errors.length) throw new Error(`${name}: ${errors.map((d) => d.message).join('; ')}`);

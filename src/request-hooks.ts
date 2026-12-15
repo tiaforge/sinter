@@ -235,3 +235,41 @@ function writes(m: Mod, fn: N, i: number, root: string, read: (file: string) => 
     return !t || writes(t.mod, t.fn, p.arg, root, read, seen);
   });
 }
+
+/**
+ * What the config module declares its middleware does to the next back end's early requests (`configure({ early })`,
+ * docs/proposals/next-backend.md §3.1): `{ safe: true }`, the early GETs pass unchanged; `{ headers: { … } }`, it only
+ * adds these constant headers (the inline script sends them too). Read from the syntax tree: an `early` of sinter's
+ * `configure({ … })` whose value is an object literal of literals; anything else (no `early`, a value the build cannot
+ * read) is null, and the page's requests a middleware may change are not sent early.
+ */
+export function earlyDeclared(source: string, file = '/sinter.config.ts'): { safe: true } | { headers: Record<string, string> } | null {
+  if (!/\bearly\b/.test(source)) return null;
+  const m = readMod(file, source);
+  if (!m) return null;
+  const fromSinter = (local: string) => { const i = m.imports.get(local); return !!i && i.name === 'configure' && SINTER.test(i.spec); };
+  let out: { safe: true } | { headers: Record<string, string> } | null = null;
+  walk(m.ast, (n) => {
+    if (n.type !== 'CallExpression' || bare(n.callee).type !== 'Identifier' || !fromSinter(bare(n.callee).name)) return;
+    const o = n.arguments[0] && bare(n.arguments[0]);
+    if (o?.type !== 'ObjectExpression') return;
+    const p = (o.properties as N[]).find((x) => x.type === 'Property' && !x.computed && keyName(x.key) === 'early');
+    const v = p && bare(p.value);
+    if (v?.type !== 'ObjectExpression') return;
+    const props = v.properties as N[];
+    const of = (k: string) => props.find((x) => x.type === 'Property' && !x.computed && keyName(x.key) === k);
+    if (props.length !== 1 || props[0]!.type !== 'Property') return;
+    const safe = of('safe'), headers = of('headers');
+    if (safe && bare(safe.value).type === 'Literal' && bare(safe.value).value === true) out = { safe: true };
+    if (headers && bare(headers.value).type === 'ObjectExpression') {
+      const h: Record<string, string> = {};
+      for (const x of bare(headers.value).properties as N[]) {
+        const k = x.type === 'Property' && !x.computed ? keyName(x.key) : null, val = x.type === 'Property' ? bare(x.value) : null;
+        if (k == null || val?.type !== 'Literal' || typeof val.value !== 'string') return;
+        h[k] = val.value;
+      }
+      out = { headers: h };
+    }
+  });
+  return out;
+}

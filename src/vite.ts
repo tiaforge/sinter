@@ -1853,7 +1853,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       ...(helpersNow ? { helperValues: helpersNow.module, helperFold: helpersNow.fold, helperWrites: helpersNow.writes } : {}),
       // build-time constants and pages with nothing to run do not depend on the early script: `firstPaint: false` turns off only that
       prerender: true as const,
-      ...(p.changesRequests ? { changesRequests: true } : {}),
+      // (the next back end: a middleware the app declared early-safe, or one that adds only constant headers, changes no early request, §3.1)
+      ...(p.changesRequests && !(next && p.earlyDeclared) ? { changesRequests: true } : {}),
       ...(v?.locale ? { locale: { name: v.locale, urls: v.page ? entryUrls(v, group ?? null) : localeUrls(src, v.axes, group ?? null), base: resolved?.base ?? '/', list: locales!.list, pages: sitePaths(), ...(cpaths() ? { paths: cpaths()! } : {}) } }
         : outside && locales ? { locale: { name: locales.base, urls: null, base: resolved?.base ?? '/', list: locales.list, pages: sitePaths(), ...(cpaths() ? { paths: cpaths()! } : {}) } }
         : one ? { locale: { name: one, urls: null, base: resolved?.base ?? '/', prefix: false as const } } : {}),
@@ -1922,7 +1923,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       ...(p.swap ? { swapList: swapId(group) } : {}),
       ...(late ? { prefetchLater: true as const } : {}),
     };
-    const out = next ? next.compile(html, copts, rel) : compile(html, copts);
+    const out = next ? next.compile(html, copts, rel, p.earlyDeclared) : compile(html, copts);
     if (late) takeParts(file, out);
     if (late) latePages.set(`${PREFIX}${rel}.js`, { out, group, prefetch }); else latePages.delete(`${PREFIX}${rel}.js`);
     if (describeAudit && !dev) auditDescription(file, out);

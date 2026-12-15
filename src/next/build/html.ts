@@ -1,7 +1,7 @@
 // A built page's HTML under the next back end (docs/proposals/next-backend.md §1.1, §2.2 as amended after S7): the
 // page's first-render code runs synchronously at the END of <body>, before the first paint, either inline or as one
-// classic blocking script preloaded from <head>. No blocking script goes into <head> (the inline early-request script,
-// task 1.15, is the one exception, and not written here). Pure string work, Node only.
+// classic blocking script preloaded from <head>. No blocking script goes into <head> but the inline early-request script
+// (task 1.15, `withHead`). Pure string work, Node only.
 
 /** How a page's first-render script is delivered (`sinter({ next: { render } })`). */
 export type RenderMode = 'inline' | 'file';
@@ -10,7 +10,7 @@ export type RenderMode = 'inline' | 'file';
 export type RenderScript = { inline: string } | { src: string };
 
 /** The comment main's compiler leaves where its head scripts would go (`headMark`): the next back end writes none there. */
-const HEAD_MARK = /<!--sn-head-[0-9a-f]+-->/g;
+const HEAD_MARK = /<!--sn-head-[0-9a-f]+-->/g, HEAD_MARK_ONE = /<!--sn-head-[0-9a-f]+-->/;
 
 const attr = (v: string) => v.replace(/[&"<>]/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -52,6 +52,25 @@ export function withoutModule(html: string, src: string): string {
   return html
     .replace(new RegExp(`[ \\t]*<script type="module"[^>]*\\ssrc="${esc}"[^>]*></script>[ \\t]*\\n?`), '')
     .replace(new RegExp(`[ \\t]*<link rel="modulepreload"[^>]*\\shref="${esc}"[^>]*>[ \\t]*\\n?`), '');
+}
+
+/** The inline early script's size above which the build warns (§3.1: 200 to 400 B is the aim; the caps fail above 800 B). */
+export const EARLY_WARN = 600;
+
+/**
+ * The page with its head from gen/inline.ts: the inline early script (classic, inline: it runs as the parser reaches
+ * it, before the stylesheets, which it does not wait for) and the preconnect and preload links, where main's compiler
+ * left its head-script comment (after the leading `<meta>`s, before the first stylesheet or script); without one, after
+ * `<head>`'s leading `<meta>`s.
+ */
+export function withHead(html: string, script: string | null, links: string[]): string {
+  const tags = [...(script ? [`<script>${inlineCode(script)}</script>`] : []), ...links].join('');
+  if (!tags) return html;
+  const mark = html.search(HEAD_MARK_ONE);
+  if (mark >= 0) return html.slice(0, mark) + tags + html.slice(mark);
+  const head = /<head\b[^>]*>(?:\s*<meta\b[^>]*>)*/i.exec(html);
+  if (head) return html.slice(0, head.index + head[0].length) + tags + html.slice(head.index + head[0].length);
+  return atHeadEnd(html, tags);
 }
 
 /**

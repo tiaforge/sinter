@@ -10,7 +10,7 @@ import type { OpenApiSpec } from './compiler/openapi.js';
 import { defaultApiRenamed, resolveApis, type ApiOptions, type ApisDef } from './compiler/apis.js';
 import { COMPLEXITY_LIMITS, type ComplexityOptions } from './compiler/complexity.js';
 import { eventSenders } from './event-senders.js';
-import { changesRequests } from './request-hooks.js';
+import { changesRequests, earlyDeclared } from './request-hooks.js';
 import { writeComponentTypes } from './components-build.js';
 import { componentHtml, findComponents } from './component-files.js';
 import { inlineScripts } from './compiler/components.js';
@@ -125,6 +125,8 @@ export interface Project {
    * `<link rel="preload">`, whose response the browser gives a later fetch whatever headers it adds
    */
   changesRequests: boolean;
+  /** `configure({ early })` in the config module (the next back end's middleware qualification, request-hooks.ts `earlyDeclared`) */
+  earlyDeclared: ReturnType<typeof earlyDeclared>;
   /**
    * the config or early module, or an app module they import, may set a locale source (`configure({ locale })`): the
    * app sets the locale itself, so the page's `<html lang>` is not its locale (docs/expressions.md#built-in-formatters)
@@ -317,6 +319,7 @@ export function project(root: string, options: ProjectOptions = {}): Project {
     componentsTypes: writeComponentTypes(root, readFile, libs.libraries),
     config: configRel ? url(configRel) : null,
     changesRequests: configRel ? changesRequests(configSource(configRel, readFile(resolve(root, configRel))), resolve(root, configRel), root, readFile) : false,
+    earlyDeclared: configRel ? earlyDeclared(configSource(configRel, readFile(resolve(root, configRel))), resolve(root, configRel)) : null,
     configuresLocale: [configRel, earlyRel].some((rel) => !!rel && configuresLocale(resolve(root, rel), root, readFile)),
     early: earlyRel ? url(earlyRel) : null,
     modules: [helpersFile, actionsFile, configRel && resolve(root, configRel), earlyRel && resolve(root, earlyRel)].filter((f): f is string => !!f),

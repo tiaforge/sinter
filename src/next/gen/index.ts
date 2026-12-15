@@ -18,12 +18,14 @@ import { branches } from './branches.js';
 import { actionTokens, emitResources } from './emit-res.js';
 import { pathTable } from './compact.js';
 import { emitHandlers } from './emit-act.js';
+import { EARLY_CAP, earlyHead, type EarlyConfig, type EarlyHead } from './inline.js';
 import { Imports, RT, type Format } from './imports.js';
 
 export type { Format } from './imports.js';
+export type { EarlyConfig, EarlyHead } from './inline.js';
 
 /** What the generator reads of a compiled page; `ir` as the compiler gives it, or compacted already (`compactIR`, with its path table). */
-export type GenParts = Pick<CompiledParts, 'html' | 'ir' | 'fns' | 'helpers' | 'namespaces'> & Partial<Pick<CompiledParts, 'static' | 'scripts' | 'lazy' | 'lazyHelpers' | 'remote' | 'lang' | 'contentNs' | 'calls' | 'features'>>;
+export type GenParts = Pick<CompiledParts, 'html' | 'ir' | 'fns' | 'helpers' | 'namespaces'> & Partial<Pick<CompiledParts, 'static' | 'scripts' | 'lazy' | 'lazyHelpers' | 'remote' | 'lang' | 'contentNs' | 'calls' | 'features' | 'prefetch'>>;
 
 export interface GenOpts {
   /** `module` (default): ES imports, for a build; `function`: a body for `new Function('sn$im', 'sn$o', code)` (render(), §4.1) */
@@ -53,6 +55,12 @@ export interface GenOpts {
    * variants in the HTML, hidden by `GeneratedPage.css` per the facts `GeneratedPage.head` sets on <html>
    */
   branches?: boolean;
+  /**
+   * the page's head (a build, §3.1): its inline early script's requests and preload links (`GeneratedPage.early`), from the parts'
+   * `prefetch` (compiled with `backend: 'next'`), with what the app declared its middleware does (`configure({ early })`);
+   * a page whose script requests imports rt/handover.ts. Absent: no head (render(), tests)
+   */
+  early?: EarlyConfig;
 }
 
 export interface GeneratedPage {
@@ -72,6 +80,9 @@ export interface GeneratedPage {
   head?: string | null;
   /** with `branches`: what it left to the mount, and why (info) */
   notes?: string[];
+  /** with `GenOpts.early`: the inline early script's requests and the head's links (gen/inline.ts); the build puts
+   * its script after `head` in one inline script, both within the cap */
+  early?: EarlyHead;
 }
 
 /** An identifier, not a property name (`$.a.at` reads no `at`) */
@@ -127,19 +138,21 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   const formats = parts.helpers.builtin.some((h) => FORMATTERS.includes(h));
   const setup = [
     ...apisCall(cx, opts, ir.resources.length > 0 || ir.actions.length > 0 || !!ir.si),
-    ...(readsUrl(ir, parts.fns) ? [`${im.rt('url', 'url')}(${P()}${ir.path?.length || ir.urlArrays?.length ? `, ${JSON.stringify(ir.path ?? [])}` : ''}${ir.urlArrays?.length ? `, ${JSON.stringify(ir.urlArrays)}` : ''});`] : []),
+    ...(readsUrl(ir, parts.fns) || ir.si?.f != null ? [`${im.rt('url', 'url')}(${P()}${ir.path?.length || ir.urlArrays?.length ? `, ${JSON.stringify(ir.path ?? [])}` : ''}${ir.urlArrays?.length ? `, ${JSON.stringify(ir.urlArrays)}` : ''});`] : []),
     ...(lang && formats ? [`${im.rt('helpers', '$lang')}(${JSON.stringify(lang)});`] : []),
   ].map((l) => '  ' + l);
   const res = emitResources(cx, P, opts.apis, '  ');
   // api.ts on every page with resources: its one top-level statement reports a failed load (`sn-error`, CONTRACT.md)
   if (res.length) im.side(RT + 'api');
+  // `data-sn-signed-in`: signed out (and its condition true), the visitor goes to sign in and the page does not mount
+  const si = ir.si ? [`  if (${im.rt('signed-in', 'guard')}(${P()}, ${JSON.stringify({ s: ir.si.t.s, k: ir.si.t.k })}, ${JSON.stringify(ir.si.i)}${ir.si.f != null ? `, ${cx.fn(ir.si.f)}` : ''})) return;`] : [];
   const made = ids.map((t) => emitTemplate(cx, t, '  '));
   const nodes = [...made.flat(), ...emitRoots(cx, '  ')];
   // handlers, actions, models (emit-act.ts): the table at the top of the module, the root listeners after the
   // resources (no event is handled before the mount ends), before the nodes
   const hs = emitHandlers(cx, P, (c) => c.replace(/\u0002(\d+)\u0002/g, (_, i) => parts.fns[+i]!), '  ');
   actionTokens(cx, opts.apis);
-  const body = [...setup, ...res, ...hs.mount, ...nodes];
+  const body = [...setup, ...si, ...res, ...hs.mount, ...nodes];
   const page = im.rt('core', 'page');
   const used = [...uses.keys()];
   // the helpers and runtime names the page's code calls (main's page module imports them from its runtime)
@@ -166,6 +179,10 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     });
     body.unshift(`  ${im.rt('dom', 'unvary')}();`, ...holds);
   }
+  // the inline early script's requests (after the facts script in the same <head> script: the cap is for both), given
+  // to the page through rt/handover.ts (its one top-level statement hooks it in)
+  const early = opts.early ? earlyHead(parts as Parameters<typeof earlyHead>[0], opts.early, EARLY_CAP - (br?.head ? br.head.length + 1 : 0)) : undefined;
+  if (early?.early.length) im.side(RT + 'handover');
   const mount = `${format == 'module' ? '' : 'return '}${page}(${PS}, ${T}, (${pg ?? ''}) => {`;
   const code = [
     ...im.lines(format),
@@ -179,7 +196,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     format == 'module' ? '});' : '}, sn$o);',
     '',
   ].join('\n');
-  return { code, html: br?.html ?? html, templates, imports: im.specifiers(), todo, ...(opts.branches ? { css: br?.css ?? '', head: br?.head ?? null, notes: br?.notes ?? [] } : {}) };
+  return { code, html: br?.html ?? html, templates, imports: im.specifiers(), todo, ...(opts.branches ? { css: br?.css ?? '', head: br?.head ?? null, notes: br?.notes ?? [] } : {}), ...(early ? { early } : {}) };
 }
 
 /** An array literal's elements, a hole for each null (no trailing holes). */
@@ -215,7 +232,8 @@ function headTemplates(page: string): { html: string; tpls: Map<number, string> 
 /** What the page needs that a later task generates, as a whole (resources, streams, `$url`, `$now`...). */
 function pageLater(parts: GenParts, ir: Cx['ir'], later: Cx['later']) {
   if (ir.syncs?.length) later('server-event streams (`<sn-sync>`)', 'phase 3');
-  if (ir.si) later('`data-sn-signed-in`', '1.15');
+  // (at mount: rt/signed-in.ts; after a 401 that took the token and when a `$url` change makes the condition hold: later)
+  if (ir.si) later('`data-sn-signed-in` after a 401 or a `$url` change', 'phase 2');
   if (ir.lm?.length || ir.cp?.length || parts.lazyHelpers?.length) later('lazy helpers and `compute`', '1.18');
   if (parts.lazy?.length) later('lazy packages (`data-sn-import`)', '1.18');
   if (parts.remote) later('remote images', 'phase 2');

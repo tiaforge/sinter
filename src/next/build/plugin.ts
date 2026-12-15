@@ -21,7 +21,8 @@ import type { CompileOptions, CompileResult, CompiledParts } from '../../compile
 import type { Switches } from '../../compiler/proc.js';
 import { generatePage } from '../gen/index.js';
 import { RT } from '../gen/imports.js';
-import { withoutModule, withRender, type RenderMode, type RenderScript } from './html.js';
+import { EARLY_WARN, withHead, withoutModule, withRender, type RenderMode, type RenderScript } from './html.js';
+import type { EarlyConfig, EarlyHead } from '../gen/inline.js';
 
 export type { RenderMode } from './html.js';
 
@@ -48,8 +49,11 @@ export interface NextDeps {
 }
 
 export interface NextBackend {
-  /** `compile()`'s place in vite.ts: the page compiled and generated; `rel` is the page's path from the root */
-  compile(html: string, options: CompileOptions, rel: string): CompileResult;
+  /**
+   * `compile()`'s place in vite.ts: the page compiled and generated; `rel` is the page's path from the root; `early`
+   * what the config module declares its middleware does to early requests (`configure({ early })`, §3.1)
+   */
+  compile(html: string, options: CompileOptions, rel: string, early?: { safe: true } | { headers: Record<string, string> } | null): CompileResult;
   /** the next back end's Vite plugin, after sinter's own: runtime resolution, the first-render scripts, their tags */
   plugin: Plugin;
 }
@@ -146,6 +150,8 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
   let dev = false;
   /** builds: each page's first-render module (null: a page with nothing to run), by its path from the root */
   const pages = new Map<string, string | null>();
+  /** builds: each page's early requests (gen/inline.ts: its inline early script, its preconnect and preload links) */
+  const earlies = new Map<string, EarlyHead>();
   /** builds: each page's script, once bundled (`generateBundle`) */
   const scripts = new Map<string, RenderScript>();
   /** what a page needs that a later task generates: said once per page and list */
@@ -153,15 +159,22 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
   /** builds: each page's CSS-branch facts script for <head> (gen/branches.ts), by its path from the root */
   const heads = new Map<string, string>();
 
-  const compile = (html: string, o: CompileOptions, rel: string): CompileResult => {
-    const parts = deps.compileParts(html, o);
-    if (parts.static) { pages.set(rel, null); heads.delete(rel); return result(parts, parts.html, cssImports(parts, o)); }
+  const compile = (html: string, o: CompileOptions, rel: string, declared?: { safe: true } | { headers: Record<string, string> } | null): CompileResult => {
+    // (`backend: 'next'`: the parts carry what the inline early script reads, §1.8)
+    const parts = deps.compileParts(html, { ...o, backend: 'next' });
+    if (parts.static) { pages.set(rel, null); heads.delete(rel); earlies.delete(rel); return result(parts, parts.html, cssImports(parts, o)); }
     const g = generatePage(parts, {
       helpers: o.helpers, todo: 'skip', ...(o.actions ? { actions: o.actions } : {}), ...(o.apis !== undefined ? { apis: o.apis } : {}),
       ...(o.origins ? { origins: o.origins } : {}), ...(o.locale ? { locale: o.locale } : {}),
       // CSS branches (§3.2): builds, whose paint stylesheet holds their rules
       ...(o.paintCss && !o.dev ? { branches: true } : {}),
+      // a build's early requests (dev has none: the page's module is its entry, a deferred script)
+      ...(o.dev ? {} : { early: (declared && 'headers' in declared ? { headers: declared.headers } : {}) satisfies EarlyConfig }),
     });
+    if (g.early) earlies.set(rel, g.early); else earlies.delete(rel);
+    // (one <head> script: the CSS branches' facts, then the early requests)
+    const inline = (g.head ? g.head.length + 1 : 0) + (g.early?.script?.length ?? 0);
+    if (inline > EARLY_WARN) r?.logger.warn(`sinter (backend next): ${rel}: the inline head script is ${inline} B (facts ${g.head?.length ?? 0} B, requests ${g.early?.script?.length ?? 0} B; more than ${EARLY_WARN} B, the caps fail above 800 B)`);
     const todo = g.todo.join('; ');
     if (todo && said.get(rel) !== todo) { said.set(rel, todo); r?.logger.warn(`sinter (backend next): ${rel}: not generated yet, left out: ${todo}`); }
     const code = g.code === null ? null : renderModule(g.code, o.config ?? null);
@@ -239,7 +252,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
       const allow = (c.server.fs as { allow?: string[] }).allow;
       if (dev && Array.isArray(allow)) { const at = realpathSync(RT_DIR()); if (!allow.includes(at)) allow.push(at); }
     },
-    buildStart() { if (!dev) { pages.clear(); scripts.clear(); heads.clear(); } },
+    buildStart() { if (!dev) { pages.clear(); scripts.clear(); heads.clear(); earlies.clear(); } },
     resolveId(id) { return resolveRt(id, effects()); },
     async generateBundle(_, bundle) {
       if (dev) return;
@@ -271,8 +284,11 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
         // the page's Vite entry, when it only imported stylesheets: no module script left behind
         const chunk = ctx.chunk as { fileName: string; code?: string } | undefined;
         if (chunk && !chunk.code?.replace(/\/\/#.*|\s/g, '')) html = withoutModule(html, base + chunk.fileName);
-        const s = scripts.get(rel) ?? null;
-        return withRender(html, s && 'src' in s ? { src: base + s.src } : s, heads.get(rel) ?? null);
+        const s = scripts.get(rel) ?? null, flags = heads.get(rel) ?? null, early = earlies.get(rel);
+        // the early requests' links where main's head scripts went; one inline script there: the facts, then the requests
+        if (early?.links.length) html = withHead(html, null, early.links);
+        const head = [flags, early?.script].filter(Boolean).join(';') || null;
+        return withRender(html, s && 'src' in s ? { src: base + s.src } : s, head);
       },
     },
   };

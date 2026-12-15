@@ -1,0 +1,479 @@
+// The inline early script of a page (docs/proposals/next-backend.md §3.1): a few hundred bytes in <head>, before the
+// stylesheets, that start the page's requests whose URL only the visitor's browser knows (it reads `location`, the
+// `data-sn-path` patterns, `$url`, the stored token) as the parser reaches it, instead of when the first-render script
+// runs at the end of <body>. Each goes out with `priority: 'high'` and is handed to the page through
+// `globalThis[Symbol.for('sinter.er')]` (rt/handover.ts: a Map of absolute URL -> { p, c, s }); what the page does not
+// take is aborted at `load`. A request whose URL is a constant and that a link can make as the page will (no token, no
+// headers: main's `preloaded`) is a `<link rel="preload" as="fetch">` instead. (`data-sn-signed-in` is the page's
+// first-render code's, rt/signed-in.ts: it runs before the first paint too, and the guard did not fit the script's cap
+// beside RealWorld home's three requests.)
+//
+// Source: `parts.prefetch` with the next back end's fields (§1.8: the resource's name, its API's settings, whether it
+// needs the token, preloaded, or waits for the page's code): the same list next-page data reads. Each request's URL is
+// the page's own compiled URL function (`ResourceDef.u`, what res.ts calls), printed again with `$.$url.<name>` read
+// from `location` as url.ts reads it, and with the page parameters a pager adds (res-pager.ts: the URL, `?` or `&`, then
+// its parameters in its order), so the early request and the page's are one string. The headers and credentials are
+// those req.ts and req-token.ts send, so handover.ts's signature matches. Code of any other shape (a helper, state, a
+// template literal) keeps its resource out of the script: it loads when the page's code runs.
+//
+// The script is written compact by hand (short names, no minifier): specialised per page, with only the parts it uses.
+// Node only (build time).
+import type * as acorn from 'acorn';
+import { parseExpression } from '../../compiler/parse.js';
+import type { CompiledParts, PrefetchParts } from '../../compiler/types.js';
+import type { IR, ResourceDef } from '../../ir.js';
+import { BAD_KEY } from '../../shared/keys.js';
+import { urlStart } from './emit-res.js';
+
+/** `configure({ early })` as the build read it from the app's config module (§3.1, middleware qualification). */
+export interface EarlyConfig {
+  /** the constant headers the app's middleware adds to each request: the early requests send them too */
+  headers?: Record<string, string>;
+}
+
+/** What a page's head gets. */
+export interface EarlyHead {
+  /** the inline script's code, or null when nothing pays for one */
+  script: string | null;
+  /** `<link rel="preconnect">` and `<link rel="preload" as="fetch">` tags */
+  links: string[];
+  /** the resources the script requests: the page imports rt/handover.ts when there is any */
+  early: string[];
+  /** the resources that could go early and do not, each with why (the build's info line) */
+  left: string[];
+}
+
+type Settings = NonNullable<PrefetchParts['as']>[number];
+type Parts = Pick<CompiledParts, 'ir' | 'fns' | 'prefetch'>;
+
+/** Why code cannot be printed for the script. */
+class No extends Error {}
+
+const S = JSON.stringify;
+/** The inline script's cap (raw bytes, §4.4): a page whose requests make more leaves some to its own code. */
+export const EARLY_CAP = 800;
+/** A property name as an object literal writes it. */
+const key = (k: string) => (/^[a-z_$][\w$]*$/i.test(k) ? k : S(k));
+
+/** A request as the script makes it: its fetch function, its URL's code, the conditions before it. */
+interface Req { f: string; url: string; conds: string[] }
+const DEFAULT_CREDENTIALS = 'same-origin';
+
+/**
+ * The head of a page: its inline early script (null when it has no request to start), its
+ * preconnect and preload links. `cfg`: what the app declared its middleware does to the early requests; `cap`: the
+ * bytes the script may take (the cap less what the CSS branches' facts script takes of the same <head> script).
+ */
+export function earlyHead(parts: Parts, cfg: EarlyConfig = {}, cap = EARLY_CAP): EarlyHead {
+  const ir = parts.ir as IR, pf = parts.prefetch;
+  const out: EarlyHead = { script: null, links: [], early: [], left: [] };
+  const extra = Object.keys(cfg.headers ?? {}).length > 0;
+  const cands: Array<{ def: ResourceDef; set: Settings; needs: boolean }> = [];
+  for (const x of pf?.res ?? []) {
+    if (x.n == null || x.l) continue;
+    const def = ir.resources.find((r) => r.name == x.n);
+    if (!def || def.u == null) continue;
+    const set: Settings = (x.a != null ? pf!.as?.[x.a] : undefined) ?? {};
+    // a constant a link can request as the page will (no header of the middleware's either)
+    const fixed = constant(parts.fns[def.u]!);
+    if (x.p && !extra && fixed != null && !def.paginate?.model) {
+      out.links.push(`<link rel="preload" as="fetch" ${set.c == 'include' ? 'crossorigin="use-credentials"' : 'crossorigin'} href="${attr(pagerFixed(fixed, def))}">`);
+      continue;
+    }
+    cands.push({ def, set, needs: !!x.r });
+  }
+  // the script of some of them: what it requests, what it cannot
+  const make = (cs: typeof cands) => {
+    const w = new Writer(ir), reqs: Req[] = [], early: string[] = [], left: string[] = [];
+    for (const c of cs) {
+      try { reqs.push(w.request(c.def, parts.fns, c.set, c.needs, cfg.headers)); early.push(c.def.name); } catch (e) {
+        if (!(e instanceof No)) throw e;
+        left.push(`${c.def.name}: ${e.message}`);
+      }
+    }
+    return { script: reqs.length ? w.script(reqs) : null, early, left };
+  };
+  let best = make(cands);
+  const ok = best.early.map((n) => cands.find((c) => c.def.name == n)!);
+  // over the cap: the requests that cost most bytes left to the page, one by one
+  while (best.script && best.script.length > cap) {
+    const tries = ok.map((_, i) => make(ok.filter((__, j) => j != i)));
+    const i = tries.reduce((a, t, j) => ((t.script?.length ?? 0) < (tries[a]!.script?.length ?? 0) ? j : a), 0);
+    best = { ...tries[i]!, left: [...best.left, `${ok[i]!.def.name}: the script would be over ${cap} B`] };
+    ok.splice(i, 1);
+  }
+  out.early = best.early;
+  out.left = [...best.left, ...make(cands).left.filter((l) => !best.left.includes(l))];
+  // (an origin a URL starts with; the page module's IR has the URL as code only)
+  const origins = new Set<string>();
+  for (const r of [...ir.resources, ...(ir.syncs ?? [])]) {
+    const start = r.src ? (typeof r.src[0] == 'string' ? r.src[0] : null) : r.u != null ? urlStart(parts.fns[r.u]!) : null;
+    const m = start && /^https?:\/\/[^/?#]+/i.exec(start);
+    if (m) origins.add(m[0]);
+  }
+  out.links.unshift(...[...origins].map((o) => `<link rel="preconnect" href="${attr(o)}" crossorigin>`));
+  out.script = best.script;
+  return out;
+}
+
+const attr = (v: string) => v.replace(/[&"<>]/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** The value of a URL function that is a string literal (`($) => "/api/tags"`), else null. */
+function constant(fn: string): string | null {
+  const f = arrow(fn);
+  return f.body.type == 'Literal' && typeof f.body.value == 'string' ? f.body.value : null;
+}
+
+/** A URL with the first page's parameters a pager adds to it (res-pager.ts), for a resource without `model`. */
+function pagerFixed(url: string, def: ResourceDef): string {
+  const q = pagerQuery(def, null);
+  return q == null ? url : url + (url.includes('?') ? '&' : '?') + q;
+}
+
+/**
+ * The page parameters of a paginated resource's first load, as res-pager.ts writes them (URLSearchParams of its
+ * object, in its order): the text, or with `page` (the page number's code, `model`) the code that makes it. Null for
+ * no pager; No for one the script does not compute.
+ */
+function pagerQuery(def: ResourceDef, page: string | null): string | null {
+  const p = def.paginate;
+  if (!p) return null;
+  const k = (n: string) => new URLSearchParams({ [n]: '' }).toString().slice(0, -1);
+  if (p.mode == 'append') {
+    const d = p.directionValues?.first ?? 'first';
+    return `${k(p.sizeParam)}=${p.size}&${new URLSearchParams({ [p.directionParam]: d })}`;
+  }
+  if (p.mode != 'numbered') throw new No('keyset pagination');
+  const n = p.skipParam ?? p.pageParam;
+  if (n == p.sizeParam) throw new No('its page and size parameters are one');
+  if (page == null) return `${k(n)}=${p.skipParam ? 0 : 1}&${k(p.sizeParam)}=${p.size}`;
+  // (`page`: the page's index from 0)
+  return `${S(k(n) + '=')}+${p.skipParam ? `${page}*${p.size}` : `(${page}+1)`}+${S(`&${k(p.sizeParam)}=${p.size}`)}`;
+}
+
+function arrow(fn: string): acorn.ArrowFunctionExpression {
+  const f = parseExpression(fn) as acorn.Expression;
+  if (f.type != 'ArrowFunctionExpression' || f.body.type == 'BlockStatement' || f.params.length != 1 || f.params[0]!.type != 'Identifier') throw new No('a function the script cannot read');
+  return f;
+}
+
+/** The literal text of a URL made of literals and `$hv(…)` values joined with `+`, or null for any other shape. */
+function literalsOf(n: acorn.Node): string | null {
+  const x = n as acorn.AnyNode;
+  if (x.type == 'Literal') return typeof x.value == 'string' ? x.value : null;
+  if (x.type == 'CallExpression') return x.callee.type == 'Identifier' && x.callee.name == '$hv' ? '' : null;
+  if (x.type == 'BinaryExpression' && x.operator == '+') { const a = literalsOf(x.left), b = literalsOf(x.right); return a == null || b == null ? null : a + b; }
+  return null;
+}
+
+/**
+ * Code with adjacent string literals joined: `"/a"+"?"+x` is `"/a?"+x`. Only where both are whole operands of `+` at
+ * the top level (strings join left to right, so `x+"a"+"b"` is `x+"ab"`); the code holds no template or regexp.
+ */
+export function fold(code: string): string {
+  const ops: string[] = [];
+  let depth = 0, at = 0;
+  for (let i = 0; i < code.length; i++) {
+    const c = code[i]!;
+    if (c == '"') { for (i++; code[i] != '"'; i++) if (code[i] == '\\') i++; continue; }
+    if ('([{'.includes(c)) depth++;
+    else if (')]}'.includes(c)) depth--;
+    else if (c == '+' && !depth) { ops.push(code.slice(at, i)); at = i + 1; }
+  }
+  ops.push(code.slice(at));
+  const lit = /^"(?:[^"\\]|\\.)*"$/;
+  const out: string[] = [];
+  for (const o of ops) {
+    const last = out[out.length - 1];
+    if (last != null && lit.test(last) && lit.test(o)) out[out.length - 1] = S(JSON.parse(last) + JSON.parse(o));
+    else out.push(o);
+  }
+  return out.join('+');
+}
+
+/** The binary operators printed as they are (no `in`, `instanceof`: words), with their precedence (`??`'s is `||`'s). */
+const PREC: Record<string, number> = { '??': 3, '||': 3, '&&': 4, '==': 8, '!=': 8, '===': 8, '!==': 8, '<': 9, '<=': 9, '>': 9, '>=': 9, '+': 11, '-': 11, '*': 12, '/': 12, '%': 12 };
+const OPS = new Set(Object.keys(PREC));
+
+/** Writes the script: the names it reads once, each request a statement. */
+class Writer {
+  /** `$url` names read, by name: their variable */
+  private vars = new Map<string, string>();
+  /** tokens read, by storage and key: their variable */
+  private tokens = new Map<string, string>();
+  /** the fetch functions, by settings: name and code */
+  private fetchers = new Map<string, [string, string]>();
+  /** the page variables of pagers' `model`s, by parameter */
+  private pages = new Map<string, string>();
+  /** helpers used: E (encode a value), H (`$hv`), J (`$hq`), P (page parameters after a URL) */
+  private used = new Set<string>();
+  private n = 0;
+
+  constructor(private ir: IR) {}
+
+  private fresh(): string {
+    // (names of one or two letters: none of the fixed ones (L M S q E H J P F…), none a helper's parameter (u h c p
+    // x v d n o s), which would hide it there)
+    const i = this.n++, a = 'abgijklmrtwyzABCGIKNORTUVWXYZ';
+    return i < a.length ? a[i]! : a[Math.floor(i / a.length) - 1]! + a[i % a.length]!;
+  }
+
+  /** The variable of a token (`req-token.ts` `read`: the stored value, or null). */
+  private token(t: { s: 'l' | 's'; k: string }): string {
+    const k = t.s + t.k;
+    let v = this.tokens.get(k);
+    if (!v) this.tokens.set(k, (v = this.fresh()));
+    return v;
+  }
+
+  /** The variable of `$url.<name>`, as url.ts reads it: the segment of the first pattern that matches, else the query's last. */
+  private url(name: string): string {
+    if (BAD_KEY.test(name)) throw new No(`\`$url.${name}\``);
+    if (this.ir.urlArrays?.includes(name)) throw new No(`\`$url.${name}\` is a list`);
+    let v = this.vars.get(name);
+    if (!v) this.vars.set(name, (v = this.fresh()));
+    return v;
+  }
+
+  /** `$url`'s reads, in order: each variable's code; then the pagers' pages. */
+  private urlCode(): string[] {
+    const pats = (this.ir.path ?? []).map((p) => p.split('/').filter(Boolean));
+    // a name no pattern has is the query's; a pattern's falls back to the query only where the script reads the query
+    // anyway (else none: a request over it is not sent early, `H`, and the page sends its own)
+    const query = [...this.vars.keys()].some((n) => !pats.some((p) => p.includes(':' + n)));
+    // the patterns that decide a name: up to the last that has it; one without it matters only where it could match a
+    // path one with it matches
+    const chainOf = (name: string) => {
+      const has = pats.filter((p) => p.includes(':' + name));
+      return has.length ? pats.slice(0, pats.indexOf(has[has.length - 1]!) + 1).filter((p) => p.includes(':' + name) || has.some((h) => h.length == p.length)) : [];
+    };
+    const chains = [...this.vars.keys()].map(chainOf).filter((c) => c.length);
+    return [...[...this.vars].map(([name, v]) => {
+      const chain = chainOf(name);
+      const q = query ? `q(${S(name)})` : 'void 0';
+      if (query) this.used.add('q');
+      if (!chain.length) return `${v}=${q}`;
+      // one name from one pattern: a regular expression over the path (segments between any `/`s, as url.ts splits it)
+      if (chains.length == 1 && chain.length == 1) {
+        const p = chain[0]!, k = p.slice(0, p.indexOf(':' + name) + 1).filter((x) => x[0] == ':').length;
+        const re = `/^\\/*${p.map((x) => (x[0] == ':' ? '([^/]+)' : x.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&'))).join('\\/+')}\\/*$/`;
+        const m = this.fresh();
+        return `${m}=${re}.exec(L.pathname),${v}=${m}${query ? `?decodeURIComponent(${m}[${k}]):${q}` : `&&decodeURIComponent(${m}[${k}])`}`;
+      }
+      this.used.add('S');
+      const test = (p: string[]) => [p.length ? `S.length==${p.length}` : '!S.length', ...p.flatMap((x, i) => (x[0] == ':' ? [] : [`S[${i}]==${S(x)}`]))].join('&&');
+      return `${v}=${chain.map((p) => `${test(p)}?${p.includes(':' + name) ? `decodeURIComponent(S[${p.indexOf(':' + name)}])` : q}:`).join('')}${q}`;
+    }), ...[...this.pages].map(([m, v]) => `${v}=Math.max(parseInt(${this.vars.get(m)})||1,1)-1`)];
+  }
+
+  /** `code` with each `$url` variable only a pager's page reads written in its place. */
+  private inlineOnce(head: string[], rest: string): string[] {
+    const all = head.join(',') + rest;
+    for (const [m, pv] of this.pages) {
+      const v = this.vars.get(m)!, def = head.findIndex((h) => h.startsWith(v + '='));
+      const uses = [...all.matchAll(new RegExp(`(?<![\\w$."])${v}(?![\\w$"])`, 'g'))].length;
+      const pi = head.findIndex((h) => h.startsWith(pv + '='));
+      // (its definition and the page's one read)
+      if (def < 0 || pi < 0 || uses != 2) continue;
+      head[pi] = head[pi]!.replace(`parseInt(${v})`, `parseInt(${head[def]!.slice(v.length + 1)})`);
+      head.splice(def, 1);
+    }
+    return head;
+  }
+
+  /**
+   * An expression of a compiled function over `$url` (its body), printed with the variables; No for any other shape.
+   * `cond`: an operand of `&&` (parenthesized unless it binds tighter).
+   */
+  private expr(fn: string, cond = false): string {
+    const f = arrow(fn), b = f.body as acorn.AnyNode, out = this.print(b, (f.params[0] as acorn.Identifier).name);
+    return cond && (b.type == 'LogicalExpression' || b.type == 'ConditionalExpression') ? `(${out})` : out;
+  }
+
+  /** Code over `$url` (`$`: the function's parameter) as the script writes it. */
+  private print(n0: acorn.Node, $: string): string {
+    // (parentheses where the child binds less tightly than its place needs; `??` never beside `&&` / `||` without them)
+    const prec = (n: acorn.Node): number => {
+      const x = n as acorn.AnyNode;
+      if (x.type == 'ConditionalExpression') return 1;
+      if (x.type == 'LogicalExpression' || x.type == 'BinaryExpression') return PREC[x.operator]!;
+      return x.type == 'UnaryExpression' ? 15 : 20;
+    };
+    const w = (n: acorn.Node, at = 20, right = false): string => {
+      const x = n as acorn.AnyNode, c = prec(n);
+      const mixed = at <= 4 && x.type == 'LogicalExpression' && (x.operator == '??') != (at == 3);
+      return c < at || (right && c == at) || mixed ? `(${p(n)})` : p(n);
+    };
+    const p = (n0: acorn.Node): string => {
+      const n = n0 as acorn.AnyNode;
+      switch (n.type) {
+        case 'Literal':
+          if (('regex' in n && n.regex) || typeof n.value == 'bigint') throw new No('a literal the script does not write');
+          return n.value === null ? 'null' : S(n.value);
+        case 'Identifier':
+          if (n.name == 'undefined') return 'void 0';
+          throw new No(`\`${n.name}\``);
+        case 'MemberExpression': {
+          const o = n.object;
+          if (!n.computed && n.property.type == 'Identifier' && o.type == 'MemberExpression' && !o.computed && o.object.type == 'Identifier' && o.object.name == $ && o.property.type == 'Identifier' && o.property.name == '$url') return this.url(n.property.name);
+          throw new No('a read of something but `$url`');
+        }
+        case 'UnaryExpression':
+          if (!['!', '-', '+'].includes(n.operator)) throw new No(`\`${n.operator}\``);
+          // (`-(-x)`, `+(+x)`: a child unary always in parentheses)
+          return n.operator + (n.argument.type == 'UnaryExpression' ? `(${p(n.argument)})` : w(n.argument, 15));
+        case 'BinaryExpression':
+        case 'LogicalExpression':
+          if (!OPS.has(n.operator)) throw new No(`\`${n.operator}\``);
+          return w(n.left, PREC[n.operator]) + n.operator + (n.right.type == 'UnaryExpression' && n.operator.endsWith(n.right.operator) ? `(${p(n.right)})` : w(n.right, PREC[n.operator], true));
+        case 'ConditionalExpression':
+          return `${w(n.test, 2)}?${w(n.consequent, 1)}:${w(n.alternate, 1)}`;
+        case 'CallExpression': {
+          const c = n.callee, a = n.arguments;
+          if (c.type != 'Identifier' || a.some((x) => x.type == 'SpreadElement')) throw new No('a call');
+          // `$hv(v)`: a path value (a dot segment refused); `$hv(v, 1)`: in the query
+          // (`E` of a value that may be null writes nothing for it)
+          if (c.name == '$hv' && a.length) { const h = a.length > 1 ? 'E' : 'H'; this.used.add(h); if (h == 'E') this.used.add('E?'); return `${h}(${p(a[0]!)})`; }
+          if (c.name != '$hq' || a.length != 1 || a[0]!.type != 'ArrayExpression') throw new No('a call');
+          const parts = this.hqParts(a[0] as acorn.ArrayExpression, $);
+          // one whole value: `?key=value`, or nothing
+          if (parts?.length == 1 && parts[0]!.v != null) return `(${parts[0]!.v}!=null?${S('?' + parts[0]!.k + '=')}+E(${parts[0]!.v}):"")`;
+          this.used.add('J').add('E').add('E?');
+          return `J([${(a[0] as acorn.ArrayExpression).elements.map((e) => {
+            if (e?.type == 'Literal') return p(e);
+            if (e?.type != 'ArrayExpression' || e.elements.length != 2 || e.elements.some((x) => !x || x.type == 'SpreadElement')) throw new No('a query the script does not write');
+            return `[${p(e.elements[0]!)},${p(e.elements[1]!)}]`;
+          }).join(',')}])`;
+        }
+        default:
+          throw new No(`code the script does not write (${n.type})`);
+      }
+    };
+    return p(n0);
+  }
+
+  /** One request: its `when`, the token it needs, its URL with the pager's parameters, its fetch. */
+  request(def: ResourceDef, fns: string[], set: Settings, needs: boolean, headers: Record<string, string> | undefined): Req {
+    if (def.call || def.each || def.body != null || def.data != null) throw new No('not a GET of its URL');
+    const model = def.paginate?.model;
+    const q = pagerQuery(def, model ? this.page(model) : null);
+    const url = fold(this.urlExpr(fns[def.u!]!, q == null ? null : model ? q : S(q)));
+    const f = this.fetcher(set, headers);
+    const conds = [...(needs && set.t ? [this.token(set.t)] : []), ...(def.when != null ? [this.expr(fns[def.when]!, true)] : [])];
+    return { f, url, conds };
+  }
+
+  /** The page a pager's `model` names (res-pager.ts: `?page=abc` is page 1), once per page. */
+  private page(model: string): string {
+    let v = this.pages.get(model);
+    if (!v) this.pages.set(model, (v = this.fresh()));
+    this.url(model);
+    return v;
+  }
+
+  /**
+   * A request's URL: the compiled URL function printed again, then a pager's parameters after `?`, or `&` when the URL
+   * has a query (res-pager.ts). Known at build when the URL is literals and path or query values (`$hv` encodes a `?`);
+   * the usual list URL, a literal and `$hq([…])`, gets the parameters as `$hq`'s last part; else decided at run time.
+   */
+  private urlExpr(fn: string, text: string | null): string {
+    const f = arrow(fn), body = f.body as acorn.Expression, $ = (f.params[0] as acorn.Identifier).name;
+    if (text == null) return this.expr(fn);
+    const lits = literalsOf(body);
+    if (lits != null) return `${this.expr(fn)}+${S(lits.includes('?') ? '&' : '?')}+${text}`;
+    const hq = body.type == 'BinaryExpression' && body.operator == '+' && body.right.type == 'CallExpression' && body.right.callee.type == 'Identifier' && body.right.callee.name == '$hq'
+      && body.right.arguments.length == 1 && body.right.arguments[0]!.type == 'ArrayExpression' ? body.right : null;
+    const pre = hq && literalsOf((body as acorn.BinaryExpression).left);
+    if (hq && pre != null && !pre.includes('?')) {
+      const parts = this.hqParts(hq.arguments[0] as acorn.ArrayExpression, $);
+      if (parts) return `${this.print((body as acorn.BinaryExpression).left, $)}+"?"+${parts.map((x) => (x.v == null ? S(x.k + '&') : `(${x.v}!=null?${S(x.k + '=')}+E(${x.v})+"&":"")`)).join('+')}+${text}`;
+    }
+    this.used.add('P');
+    return `P(${this.expr(fn)},${text})`;
+  }
+
+  /** `$hq`'s parts: a written parameter (`k` its text) or a whole value (`k` its key, `v` the value's code, a name); null for others. */
+  private hqParts(a: acorn.ArrayExpression, $: string): Array<{ k: string; v?: string }> | null {
+    const out: Array<{ k: string; v?: string }> = [];
+    for (const e of a.elements) {
+      if (e?.type == 'Literal' && typeof e.value == 'string') { out.push({ k: e.value }); continue; }
+      if (e?.type != 'ArrayExpression' || e.elements.length != 2 || e.elements[0]?.type != 'Literal' || typeof e.elements[0].value != 'string') return null;
+      const v = this.print(e.elements[1]!, $);
+      // (the value read twice: a name only)
+      if (!/^[A-Za-z]+$/.test(v)) return null;
+      this.used.add('E');
+      out.push({ k: e.elements[0].value, v });
+    }
+    return out;
+  }
+
+  /**
+   * The fetch function of an API's settings: req.ts's headers (`Accept`, the API's own, what the app's middleware adds)
+   * and credentials, the token as req-token.ts sends it; the signature as handover.ts computes it (method, credentials,
+   * each header `name,value` in Headers' order, lowercase names), written at build with the token's part in its place.
+   */
+  private fetcher(set: Settings, extra: Record<string, string> | undefined): string {
+    const h = new Headers();
+    h.set('Accept', 'application/json');
+    for (const k in set.h ?? {}) if (!h.has(k)) h.set(k, set.h![k]!);
+    for (const k in extra ?? {}) h.set(k, extra![k]!);
+    // (a header of the token's name the request has already is kept, req-token.ts)
+    const c = set.c ?? DEFAULT_CREDENTIALS, t = set.t && !h.has(set.t.h) ? set.t : undefined;
+    const id = S([[...h], c, t ?? null]);
+    let e = this.fetchers.get(id);
+    if (!e) {
+      const name = this.fetchers.size ? `F${this.fetchers.size}` : 'F';
+      // (Headers' order: lowercase names, sorted)
+      const pairs = [...h].map(([k, v]) => [k.toLowerCase(), v] as [string, string]).sort((a, b) => (a[0] < b[0] ? -1 : 1)), tv = t && this.token(t), th = t?.h.toLowerCase();
+      // (the token's header in its place: an object's entries keep the order written)
+      const fields = pairs.map(([k, v]) => [k, `${key(k)}:${S(v)}`]);
+      if (t) fields.push([th!, `...${tv}&&{${key(th!)}:${S(t.p)}+${tv}}`]);
+      const headers = `{${fields.sort((a, b) => (a[0]! < b[0]! ? -1 : 1)).map((f) => f[1]).join(',')}}`;
+      const s = `${S(`GET|${c}|`)}+Object.entries(h).join("|")`;
+      // (same-origin: fetch's default; `p.catch(Date)`: a handler that never throws, so a failed or aborted early request
+      // does not reject unhandled)
+      e = [name, `${name}=u=>{u=new URL(\u0001+u,L).href;let c=new AbortController,h=${headers},p=fetch(u,{headers:h,${c == 'same-origin' ? '' : `credentials:${S(c)},`}signal:c.signal,priority:"high"});p.catch(Date);M.set(u,{p,c,s:${s}})}`];
+      this.fetchers.set(id, e);
+    }
+    return e[0];
+  }
+
+  /** The whole script: its names, the tokens, the `$url` reads, the helpers it uses, then the requests. */
+  script(reqs: Req[]): string {
+    const head: string[] = ['L=location'];
+    if (reqs.length) head.push('M=globalThis[Symbol.for("sinter.er")]=new Map');
+    const urls = this.urlCode();
+    if (this.used.has('S')) head.push('S=L.pathname.split("/").filter(Boolean)');
+    if (this.used.has('q')) head.push('q=n=>new URLSearchParams(L.search).getAll(n).pop()');
+    // src/shared/url.ts `encodeSegment`, `$hv` (no list reaches it: `$url`'s lists are left out), `$hq`
+    // (a value as a path segment or in the query: a dot segment refused in the path, written `%2E` in the query)
+    if (this.used.has('E')) head.push(`E=v=>v=="."?"%2E":v==".."?"%2E%2E":encodeURIComponent(v${this.used.has('E?') ? '??""' : ''})`);
+    if (this.used.has('H')) head.push('H=v=>{if(v==null||v=="."||v=="..")throw 0;return encodeURIComponent(v)}');
+    if (this.used.has('J')) head.push('J=p=>{let o=[];for(let x of p)typeof x=="string"?o.push(x):x[1]!=null&&o.push(x[0]+"="+E(x[1]));return o.length?"?"+o.join("&"):""}');
+    if (this.used.has('P')) head.push('P=(u,s)=>u+(u.includes("?")?"&":"?")+s');
+    // each fetch function takes its requests' common literal start (an API's base): they pass the rest
+    const calls = reqs.map((r) => ({ ...r }));
+    head.push(...[...this.fetchers.values()].map(([name, code]) => {
+      // (also inside `P(…)`, when the start has no `?`: the parameters' separator stays the URL's)
+      const lead = /^(P\()?("(?:[^"\\]|\\.)*")/;
+      const mine = calls.filter((r) => r.f == name), heads = mine.map((r) => lead.exec(r.url)?.[2] ?? '""');
+      let pre = mine.length > 1 ? (JSON.parse(heads[0]!) as string) : '';
+      for (const h of heads) { const t = JSON.parse(h) as string; while (!t.startsWith(pre)) pre = pre.slice(0, -1); }
+      if (mine.some((r) => r.url.startsWith('P('))) pre = pre.split('?')[0]!;
+      for (const r of mine) {
+        const m = lead.exec(r.url);
+        if (!m || !pre) continue;
+        const p = m[1] ?? '', rest = (JSON.parse(m[2]!) as string).slice(pre.length), tail = r.url.slice(m[0].length);
+        r.url = p + (rest ? S(rest) + tail : tail.replace(/^\+/, '') || '""');
+      }
+      // (an absolute start needs no base)
+      return code.replace('\u0001+', pre ? S(pre) + '+' : '').replace(/new URL\(("https?:\/\/[^"]*"\+u),L\)/, 'new URL($1)');
+      // (req-token.ts `read`: none for an empty value too; storage that throws ends the script, below)
+    }), ...[...this.tokens].map(([k, v]) => `${v}=${k[0] == 's' ? 'sessionStorage' : 'localStorage'}.getItem(${S(k.slice(1))})`), ...urls);
+    const body = calls.map((r) => (r.conds.length ? `${r.conds.join('&&')}&&` : '') + `${r.f}(${r.url});`).join('');
+    this.inlineOnce(head, body);
+    // (one `try` around it all: what throws (a path value `$hv` refuses, a segment that does not decode, which the page
+    // reads otherwise) sends nothing more early; the page sends its own)
+    return `try{let ${head.join(',')};${body}}catch{}`;
+  }
+}
