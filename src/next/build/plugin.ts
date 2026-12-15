@@ -206,9 +206,36 @@ interface Bridge {
   keys: Map<string, [string, string]>;
 }
 const BRIDGED = '\0sn-bridge:';
+/**
+ * Exports of the runtime's modules that the rest module holds a copy of (size lever 3), rather than read them from
+ * the first script: functions that keep no state of their own and whose result does not depend on which copy runs
+ * (no module-level object, symbol or class another export shares; env.ts's read its overrides, which only render()
+ * sets, never a built page). Read through the bridge, each would be kept in the first script for the rest module
+ * alone, or cost an entry of the bridge's table (a copy of one the first script holds costs the rest module instead).
+ * Never: state (`env`, `cfg`, `R`, `onFail`…), classes (`SinterError`: `instanceof`), symbols (scope.ts `S`, list.ts `ROW`).
+ */
+const COPY: Record<string, string[]> = {
+  env: ['now', 'timeout', 'clear', 'micro', 'frame', 'send', 'storage', 'session', 'href', 'navigate', 'replace', 'replaceState', 'pushState', 'random', 'listen', 'hidden'],
+  model: ['read'],
+  api: ['signIn', 'signInTarget', 'loginRedirect', 'takeReturnUrl', 'header', 'onUnauthorized', 'apiOf'],
+  res: ['sort', 'at'],
+  'res-cache': ['keys'],
+  req: ['isAbort'],
+  scope: ['sidOf'],
+  url: ['REPLACE', 'PUSH'],
+};
+/** A runtime module's own copy in the rest's build (`COPY`): its file under another id. */
+const COPIED = '?sn-copy';
+/** `COPY`'s names for module `id` (a file of the runtime's), or none. */
+const copyOf = (id: string): string[] => {
+  const m = /[\\/]next[\\/]rt[\\/]([\w-]+)\.js$/.exec(id);
+  return (m && id.startsWith(RT_DIR()) && COPY[m[1]!]) || [];
+};
 /** A bridged module's code in the rest's build. */
 function bridgeModule(b: Bridge, id: string): string {
-  const names = b.mods.get(id) ?? [], out = ['const g = (k) => sn$[k];'], ex: string[] = [];
+  const copy = copyOf(id), all = b.mods.get(id) ?? [], names = all.filter((n) => !copy.includes(n)), out = ['const g = (k) => sn$[k];'], ex: string[] = [];
+  const own = all.filter((n) => copy.includes(n));
+  if (own.length) out.push(`export { ${own.join(', ')} } from ${JSON.stringify(id + COPIED)};`);
   names.forEach((n, i) => {
     const k = `sk${b.keys.size}_`;
     b.keys.set(k, [id, n]);
@@ -303,13 +330,15 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
         name: 'sinter:next-render-entry', enforce: 'pre',
         async resolveId(id, importer) {
           if (id === job.entry || job.mods?.has(id) || id.startsWith(BRIDGED)) return id;
+          if (id.endsWith(COPIED)) return { id, moduleSideEffects: false };
           const rt = resolveRt(id, effects()), b = job.bridge;
           if (!b) return rt;
           // (the rest module's build: a module the first script holds is read from it)
           const to = rt ?? await this.resolve(id, importer, { skipSelf: true });
           return to && !(to as { external?: unknown }).external && b.mods.has(to.id) ? { id: BRIDGED + to.id, moduleSideEffects: false } : to;
         },
-        load: (id) => (id === job.entry ? job.code : job.mods?.get(id) ?? (id.startsWith(BRIDGED) ? bridgeModule(job.bridge!, id.slice(BRIDGED.length)) : null)),
+        load: (id) => (id === job.entry ? job.code : job.mods?.get(id) ?? (id.startsWith(BRIDGED) ? bridgeModule(job.bridge!, id.slice(BRIDGED.length))
+          : id.endsWith(COPIED) ? readFileSync(id.slice(0, -COPIED.length), 'utf8') : null)),
         generateBundle(_, bundle) {
           // (a probe: the modules the first script holds, and their exports)
           if (job.probe) for (const c of Object.values(bundle)) for (const id of (c as Chunk).moduleIds ?? []) job.probe.set(id, [...(this.getModuleInfo(id)?.exports ?? [])]);
