@@ -750,14 +750,15 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    requests the rest module as today (split.ts).
 8. **Cost for pages without one.** The adoption code is compiled out of a page whose bundle has no draw module (the
    nested build defines `__SN_DRAW__` false). Unbundled (render(), dev) it is in, and inert without `sn$q`.
-9. **`T` reuse (format fixed; runtime side not implemented yet).** The draw module carries only the templates it
-   clones. It exposes them as `self.sn$T`: a sparse array by template id (the page's `T` index, stable: the same ids
-   as the first module's `T`), holes for templates it does not carry. A first-render script built for a page with a
-   draw module ships a `T` holding only the ids the draw module does not carry (holes for the others: `[, , "<b>…"]`)
-   and `page()` fills its holes from `sn$T` (`T[i] ??= sn$T[i]`) before the paint pass; the rest module fills its own
-   holes as today (split.ts). The build checks at bundle time that every id the first script's code clones is in one
-   of the two; a draw script that failed to run leaves holes: then the runtime asks for the rest of `T` (a fallback
-   file, or the page reloads without the draw script) — to be decided with the implementation.
+9. **`T` reuse.** The draw module sets `self.sn$T` at its top level: a sparse array, the template HTML of the
+   templates it carries by template id (the page's `T` indices), holes elsewhere; `GeneratedPage.drawT` lists those
+   ids. A build generates the first module with `GenOpts.shareT`: its `T` has holes at `drawT`'s ids (and at the rest
+   module's, as before), and `page()` fills each hole from `sn$T` (`T[i] ??= sn$T[i]`) before the paint pass (in the
+   `DRAW` code: compiled out of pages without a draw module, whose `T` is whole and whose bytes are unchanged). The
+   first-render file is only ever requested by the draw script's loader, which the build appends to the end of the
+   draw script: if the draw script's top level did not run to its end, there is no first-render script, so `sn$T` is
+   always there when `page()` needs it. (gen/draw-adopt.test.ts: every covered fixture drawn, then mounted with the
+   shared `T`, equals the page mounted alone.)
 10. **Caps (HARD, caps.ts).** A page's draw script ≤ `CAPS.draw` (4096 B gzip -9) and its inline early script
    ≤ 800 B raw; over either, `caps --check` fails. `caps --report` prints each page's draw bytes and bytes before first
    paint.
