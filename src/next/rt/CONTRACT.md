@@ -115,7 +115,9 @@ Import the functions, never `globalThis` timers or `fetch` directly. req.ts's `R
   through `pg.o` (as res-cache.ts does). An extension may replace `r.w` and `r.set` (res-pager.ts: the page's
   parameters, appended pages); res.ts calls them through `r`. `r.p(target)` is `page(name, target)` (res-pager.ts).
   Order in `o.x`: `call` first (it changes what `r.w()` gives), then a pager, then `cache` (the cache reads `r.w()` at
-  creation), then `after` (`then`), then `embed` last (it stores at creation: the others hear it). An extension may
+  creation), then `after` (`then`), then `embed` last (it stores at creation: the others hear it); task F: with `embed`,
+  the cache is `cacheEmbedded` after it, which once it stored reads no entry (main's rule) and counts the embedded data
+  as a load's. An extension may
   also replace the load with `r.f(u, init)` (default req.ts's `send`; a replaced load is never skipped signed out):
   res-call.ts does.
 - **Order and total** (task 1.11): `sort(o, d)` is the load's sort, exported for items.ts (an upsert or merge keeps

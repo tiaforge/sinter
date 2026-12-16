@@ -45,3 +45,14 @@ export const cache = (ms = 0): ResExt => (r) => {
   } catch { /* none */ }
   r.ok.push(() => { c.l = 1; c.f?.(); });
 };
+
+/**
+ * The extension of a resource with embedded data (task F), after `embed` (res-embed.ts): once that stored it (the URL
+ * is set before the first load), no entry is read (main's rule: no storage read, no parse) and the data counts as a
+ * load's (written by the rest module's writes, as `cache`'s, the same key); else `cache(ms)`.
+ */
+export const cacheEmbedded = (ms?: number): ResExt => (r, pg) => {
+  if (!r.u) return cache(ms)(r, pg);
+  const c: NonNullable<Cached['cw']> = (r as Cached).cw = { w: void 0, l: 1, k: (u) => P + JSON.stringify([u, r.o.s ?? null, r.o.t ?? null]) };
+  r.ok.push(() => c.f?.());
+};

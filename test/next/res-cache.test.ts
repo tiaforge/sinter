@@ -8,9 +8,10 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import type { IR, PathTable } from '../../src/ir.js';
 import { numberPaths } from '../../src/paths.js';
 import { destroy, mark, page } from '../../src/next/rt/core.js';
-import { setEnv } from '../../src/next/rt/env.js';
+import { env, setEnv } from '../../src/next/rt/env.js';
 import { send } from '../../src/next/rt/req.js';
-import { cache, clear } from '../../src/next/rt/res-cache.js';
+import { cache, cacheEmbedded, clear } from '../../src/next/rt/res-cache.js';
+import { embed } from '../../src/next/rt/res-embed.js';
 import { pager } from '../../src/next/rt/res-pager.js';
 import { puts } from '../../src/next/rt/res-cache-write.js';
 import { resource, type ResOpts } from '../../src/next/rt/res.js';
@@ -127,6 +128,38 @@ describe('hit and miss', () => {
   test('an unreadable entry is a miss', () => {
     session.set(KEY('/api/a'), '{nope');
     expect(visit().painted).toEqual([]);
+  });
+
+  test('embedded data stored first (task F, main\'s rule): no entry read, nothing sent, the data written as a load\'s', async () => {
+    session.set(KEY('/api/a'), JSON.stringify({ t: T0, items: [{ id: 9, name: 'Old' }], total: null }));
+    const e0 = { ...env };
+    let reads = 0;
+    setEnv({ ...e0, session: () => (reads++, storage(session)) });
+    const t = table(), head = { querySelector: (q: string) => (q == 'script[data-sn="7"]' ? { textContent: JSON.stringify(ADA) } : null) };
+    let res: ReturnType<typeof resource> | undefined, painted: unknown;
+    const pg = page(t.ps, [], (p, $) => {
+      res = resource(p, 'items', () => '/api/a', { s: 'items', k: ['id'], d: [t.tag], x: [embed(7), cacheEmbedded()] });
+      if (!p.w) painted = $.$r.items;
+    }, { root: { head } as unknown as ParentNode, wire: 'now' });
+    expect(painted).toEqual(ADA.items);
+    expect(reads).toBe(0);
+    expect(sent).toHaveLength(0);
+    // (the rest module's writes: the embedded data is written as a load's)
+    puts(pg as never);
+    expect(JSON.parse(session.get(KEY('/api/a'))!).items).toEqual(ADA.items);
+    expect(res!.meta.loadedAt).not.toBe(null);
+  });
+
+  test('cacheEmbedded without embedded data (a blank placeholder) is the cache: the entry shown', () => {
+    session.set(KEY('/api/a'), JSON.stringify({ t: T0, items: ADA.items, total: null }));
+    const t = table(), head = { querySelector: () => ({ textContent: ' ' }) };
+    let painted: unknown;
+    page(t.ps, [], (p, $) => {
+      resource(p, 'items', () => '/api/a', { s: 'items', k: ['id'], d: [t.tag], x: [embed(7), cacheEmbedded()] });
+      if (!p.w) painted = $.$r.items;
+    }, { root: { head } as unknown as ParentNode, wire: 'now' });
+    expect(painted).toEqual(ADA.items);
+    expect(sent).toHaveLength(1);
   });
 });
 

@@ -13,7 +13,8 @@
 // effect has that scope. Every resource is made before any binding runs; a scope whose state inits read a resource
 // another scope declares is made after that one.
 //
-// Embedded data (`data-sn-resource`, `embed: true`'s placeholders) is the extension `embed(id)` (res-embed.ts), last.
+// Embedded data (`data-sn-resource`, `embed: true`'s placeholders) is the extension `embed(id)` (res-embed.ts), last but
+// the page-load cache (which reads no entry when it stored data, task F).
 // What a later task generates goes through `Cx.later`: keyset pagination, `each`, `file:` resources, `refresh`, POST
 // resources. A resource a stream feeds (`fed`) loads as any other; its stream (`<sn-sync>`, phase 3) is the page's own
 // later part.
@@ -110,16 +111,18 @@ export function emitResources(cx: Cx, pg: () => string, apis: ApisDef | null | u
     // other extensions store
     if (r.order && cx.fns.some((f) => /\$\.\$locale\s*=(?!=)/.test(f))) x.push(rt('locale', 'ordered'));
     if (r.paginate) x.push(pagerCall(cx, r.paginate));
-    if (r.cache != null) x.push(`${rt('res-cache', 'cache')}(${r.cache || ''})`);
+    if (r.cache != null && r.data == null) x.push(`${rt('res-cache', 'cache')}(${r.cache || ''})`);
     // `then` (exec.ts): after each load that stored a response (`afterOwn`: code that calls no `$f` function)
     if (r.then != null) {
       const f = cx.fn(r.then);
       acts(cx).T.push(f);
       x.push(`${rt('exec', /\$\.\$f\b/.test(cx.fns[r.then]!) ? 'after' : 'afterOwn')}(${f}${r.w?.length ? `, ${lit(r.w)}` : ''})`);
     }
-    // embedded data (res-embed.ts), last: the other extensions hear it as a load; an optional token's signed-out
+    // embedded data (res-embed.ts), last but the cache: the other extensions hear it as a load; an optional token's signed-out
     // answer (`so`) is not used while a token is stored (req-token.ts `si`)
     if (r.data != null) x.push(`${rt('res-embed', 'embed')}(${r.data}${r.so ? `, ${rt('req-token', 'si')}` : ''})`);
+    // with embedded data, the page-load cache after it (task F): once it stored, no entry is read (main's rule)
+    if (r.cache != null && r.data != null) x.push(`${rt('res-cache', 'cacheEmbedded')}(${r.cache || ''})`);
     const o: string[] = [];
     // `model: $url.<m>`: the URL's page parameter is a dependency too (CONTRACT.md, Pagers)
     const m = r.paginate?.model != null ? cx.ir.ps.x[`$url.${r.paginate.model}`] : undefined;
