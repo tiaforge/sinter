@@ -74,6 +74,17 @@ const EXTRA: Record<string, Fixture> = {
 <p data-sn-text="$meta.tags.loading ? 'loading' : tags?.join(',')"></p>`),
     apis: { main: { base: '/api', default: true, token: { storage: 'local:jwt', scheme: 'Token', required: ['GET /user'] }, operations: { 'GET /user': {}, 'GET /tags': {} } } },
   },
+  // numbered and append pagers (res-pager.ts), embeddable (their URLs read `$url` only)
+  'd-pager': {
+    html: `<!doctype html><html lang="en"><head><title>t</title></head><body>
+<sn-resource name="articles" src="/articles?tag={$url.tag}" paginate="{ numbered: 'offset', size: 10, model: $url.page }"></sn-resource>
+<sn-resource name="feed" src="/feed" paginate="{ append: { before: $item.id }, size: 2 }"></sn-resource>
+<ul><template data-sn-for="a in articles" data-sn-key="a.slug"><li data-sn-text="a.title"></li></template></ul>
+<p data-sn-text="'page ' + $meta.articles.page + ' of ' + $meta.articles.pages + ' ' + $meta.articles.from + '-' + $meta.articles.to + ' ' + $meta.articles.hasPrev + $meta.articles.hasNext"></p>
+<ol><template data-sn-for="a in feed" data-sn-key="a.id"><li data-sn-text="a.title"></li></template></ol><i data-sn-text="$meta.feed.hasNext + ' ' + $meta.feed.to"></i>
+</body></html>`,
+    apis: { main: { base: '/api', default: true, operations: { 'GET /articles': { select: 'articles', key: 'slug', total: 'articlesCount', query: ['tag', 'offset', 'limit'] }, 'GET /feed': { select: 'items', key: 'id', query: ['before', 'limit', 'direction'] } } } },
+  },
   // `data-sn-signed-in` with a condition: signed out and the condition true, nothing is drawn (the visitor goes to sign in)
   'd-guard': {
     html: `<!doctype html><html data-sn-signed-in="$url.feed == 'following'"><head><title>t</title></head><body><sn-resource name="user" src="/user"></sn-resource><p data-sn-text="'feed ' + ($url.feed ?? '-') + ' ' + !!user"></p></body></html>`,
@@ -87,7 +98,11 @@ interface State {
   data?: Record<string, unknown>;
   /** `localStorage` entries */
   storage?: Record<string, string>;
+  /** `sessionStorage` entries */
+  session?: Record<string, string>;
   href?: string;
+  /** the placeholders' ids by resource name (set by the test) */
+  ids?: Record<string, number>;
 }
 
 /** The fixture `name` generated with its draw module. */
@@ -124,12 +139,11 @@ function shown(b: HTMLElement): string {
 /** The page painted (paint pass) and drawn, each in its container, in state `st`: what each shows. */
 function both(g: GeneratedPage, st: State = {}): { paint: string; draw: string } {
   for (const [k, v] of Object.entries(st.storage ?? {})) localStorage.setItem(k, v);
-  // the placeholders the page's head has, filled with the state's data
-  const ids = new Map([...g.html.matchAll(/<script type="application\/json" data-sn="(\d+)"><\/script>/g)].map((m) => [+m[1]!, m[0]]));
-  let i = 0;
+  for (const [k, v] of Object.entries(st.session ?? {})) sessionStorage.setItem(k, v);
+  // the placeholders the page's head has (by resource name), filled with the state's data
   for (const [name, v] of Object.entries(st.data ?? {})) {
-    void name;
-    const id = [...ids.keys()][i++]!;
+    const id = st.ids?.[name];
+    if (id == null) throw new Error(`no placeholder for ${name}`);
     const s = document.createElement('script');
     s.type = 'application/json';
     s.setAttribute('data-sn', String(id));
@@ -147,7 +161,7 @@ function both(g: GeneratedPage, st: State = {}): { paint: string; draw: string }
 }
 
 /** The pages the draw covers, and why the others are not. */
-const COVERED = ['text', 'values', 'branches', 'lists', 'lets', 'rows', 'choice', 'runs', 'helpers', 'early', 'inline', 'single', 'd-guard', 'd-when', 'd-nested', 'd-models', 'd-embed', 'd-token'];
+const COVERED = ['text', 'values', 'branches', 'lists', 'lets', 'rows', 'choice', 'runs', 'helpers', 'early', 'inline', 'single', 'd-guard', 'home', 'articles', 'd-pager', 'd-when', 'd-nested', 'd-models', 'd-embed', 'd-token'];
 
 describe('the draw module draws what the paint pass paints', () => {
   for (const name of Object.keys(FIXTURES)) {
@@ -192,24 +206,30 @@ describe('the draw module draws what the paint pass paints', () => {
 describe('states', () => {
   const people = { people: [{ id: 2, name: 'item 10' }, { id: 1, name: 'item 9' }, { id: 3, name: null }, { id: 2, name: 'Ada' }, { id: 4, name: 'bob' }] };
   const recent = { count: 7, items: [{ id: 1, n: 3 }, { id: 2, n: 10 }, { id: 3, n: null }, { id: 4, n: 1 }] };
-  const cases: Array<[string, string, State]> = [
+  const cases: Array<[string, string, State, string?]> = [
     ['embedded data present', 'd-embed', { data: { people, recent, me: { name: 'Ada' }, off: { x: 1 } } }],
     ['embedded data absent (loading)', 'd-embed', {}],
     ['embedded data empty lists', 'd-embed', { data: { people: { people: [] }, recent: { items: [] }, me: null, off: null } }],
     ['embedded data not JSON', 'd-embed', { data: { people: 'RAW:{x' } }],
     ['signed out', 'd-token', {}],
-    ['signed in', 'd-token', { storage: { jwt: 'abc' } }],
+    ['signed in', 'd-token', { storage: { jwt: 'abc' } }, 'loading'],
+    ['embedded, shown', 'd-embed', { data: { people, recent, me: { name: 'Ada' }, off: { x: 1 } } }, '<li>Ada</li><li>bob</li><li>item 9</li><li>?</li>'],
     ['`$url` read', 'early', { href: 'http://localhost/?tab=mine' }],
     ['guarded, signed out, condition false', 'd-guard', {}],
+    ['pagers, embedded, page 3', 'd-pager', { href: 'http://localhost/?page=3', data: { articles: { articles: [{ slug: 'a', title: 'A', createdAt: '2026-01-02T00:00:00Z' }, { slug: 'b', title: 'B', createdAt: '2026-01-03T00:00:00Z' }], articlesCount: 42 }, feed: { items: [{ id: 1, title: 'f1' }, { id: 2, title: 'f2' }] } } }, 'page 3 of 5'],
+    ['pagers, not embedded', 'home', { href: 'http://localhost/?tag=x' }],
+    ['the page-load cache: an entry', 'articles', { session: { [`sn:c:${JSON.stringify(['/api/articles?tag=&offset=0&limit=10', 'articles', 'articlesCount'])}`]: JSON.stringify({ t: Date.now(), items: [{ slug: 'c', title: 'Cached', createdAt: '2026-01-01' }], total: 1 }) } }, 'Cached'],
     ['guarded, signed out, condition true', 'd-guard', { href: 'http://localhost/?feed=following' }],
     ['guarded, signed in', 'd-guard', { href: 'http://localhost/?feed=following', storage: { jwt: 'x' } }],
   ];
-  for (const [what, name, st] of cases) {
+  for (const [what, name, st, has] of cases) {
     test(`${name}: ${what}`, () => {
-      const g = gen(name, name == 'd-embed');
+      const embed = name == 'd-embed' || !!st.data, g = gen(name, embed);
+      if (embed) st.ids = Object.fromEntries(compileFixture(name, { embed: true }).ir.resources.filter((r) => r.data != null).map((r) => [r.name, r.data!]));
       expect(g.drawReason).toBeUndefined();
       const { paint, draw } = both(g, st);
       expect(draw).toBe(paint);
+      if (has) expect(draw).toContain(has);
     });
   }
 });

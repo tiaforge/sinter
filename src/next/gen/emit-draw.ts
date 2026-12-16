@@ -124,7 +124,6 @@ function emit(d: DrawIn): string {
     const node = (i: number, s: string, ind: string): string[] => {
       const nd = list[i]!;
       if (nd.persist) no('persisted state (`data-sn-persist`)');
-      if (nd.dl) no('dialogs');
       // handlers' models first, as emit-act.ts `handlerCalls` puts them, then the bindings in order
       const bs = [...nd.b.filter((b) => b.k == 'model'), ...nd.b.filter((b) => b.k != 'model')];
       if (nd.state == null && !bs.some((b) => b.k != 'on')) return block(i, s, ind);
@@ -222,8 +221,10 @@ function resources(d: DrawIn, F: (i: number) => string, need: (h: string) => str
   const byScope = new Map<number, string[]>();
   const order: number[] = [];
   for (const r of ir.resources) {
-    if (r.paginate) no('paginated resources');
-    if (r.then != null) no('a resource\'s `then`');
+    if (r.paginate?.mode == 'keyset') no('keyset pagination');
+    if (r.paginate && r.call) no('a paginated `call` resource');
+    // (a `then` runs when data comes: in the first frame only from embedded data or the page-load cache)
+    if (r.then != null && (r.data != null || r.cache != null)) no('a resource\'s `then` over embedded or cached data');
     if (r.each || r.fx || r.refresh != null || r.body != null) no('`each`, `file:`, `refresh` or POST resources');
     if (!r.call && r.u == null) no(`resource \`${r.name}\` without a URL`);
     if (r.order && fns.some((f) => /\$\.\$locale\s*=(?!=)/.test(f))) no('`order` with `$locale` writes');
@@ -239,6 +240,12 @@ function resources(d: DrawIn, F: (i: number) => string, need: (h: string) => str
     if (r.data != null) o.push(`e: ${r.data}`);
     if (tok) o.push(`a: ${tok}`);
     if (r.cache != null) o.push(`c: ${r.cache || 0}`);
+    if (r.paginate) {
+      // res-pager.ts: `pager` (numbered: its page from `$url.<model>`) or `append`; the URL gets their parameters
+      const p = r.paginate, dv = p.directionValues ?? {};
+      o.push(`g: ${lit(p.mode == 'append' ? { a: 1, z: p.size, l: p.sizeParam, d: [p.directionParam, dv.first ?? 'first'], ...(p.more ? { y: p.more } : {}) }
+        : { z: p.size, l: p.sizeParam, p: p.skipParam ?? p.pageParam, ...(p.skipParam ? { o: 1 } : {}), ...(p.model ? { m: p.model } : {}), ...(p.more ? { y: p.more } : {}) })}`);
+    }
     if (r.so && r.data != null) { if (!tok) no('an optional token\'s signed-out data without its API'); o.push('so: 1'); }
     const s = r.scope ?? -1;
     if (!byScope.has(s)) { byScope.set(s, []); order.push(s); }
@@ -361,6 +368,12 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
       `    const meta = { loading: false, error: null, loadedAt: null }, empty = o.k || o.ls ? [] : null;`,
       `    ($.$r ??= {})[name] = empty; ($.$meta ??= {})[name] = meta;`,
       `    let url; try { url = o.w && !o.w(s) ? null : u(s); } catch { url = null; }`,
+      `    const g = o.g; let q = 1;`,
+      `    if (g) {`,
+      `      Object.assign(meta, { pages: null, from: null, to: null, hasPrev: false, hasNext: false });`,
+      `      if (!g.a) { meta.page = 1; q = g.m ? Math.max(parseInt($.$url[g.m]) || 1, 1) : 1; }`,
+      `      if (url != null) url += (url.includes("?") ? "&" : "?") + new URLSearchParams(g.a ? { [g.l]: g.z, [g.d[0]]: g.d[1] } : { [g.p]: g.o ? (q - 1) * g.z : q, [g.l]: g.z });`,
+      `    }`,
       `    const tok = o.a && (() => { try { return (o.a.s == "s" ? sessionStorage : localStorage).getItem(o.a.k) || null; } catch { return null; } })();`,
       `    const t = o.e != null && (root.ownerDocument ?? root).head?.querySelector(\`script[data-sn="\${o.e}"]\`)?.textContent?.trim();`,
       `    if (t && url != null && !(o.so && tok != null)) {`,
@@ -376,6 +389,11 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
       `        $.$r[name] = v ?? null;`,
       `        if (o.t) meta.total = n == null ? null : +n;`,
       `        meta.loadedAt = new Date();`,
+      `        if (g) {`,
+      `          const k = $.$r[name].length, p = meta.total != null ? Math.max(1, Math.ceil(meta.total / g.z)) : null, y = g.y && b ? !!${L.at}(g.y, b) : null;`,
+      `          if (g.a) Object.assign(meta, { pages: p, from: +!!k, to: k, hasNext: y ?? k >= g.z });`,
+      `          else { const f = k ? (q - 1) * g.z + 1 : 0; Object.assign(meta, { page: q, pages: p, from: f, to: k ? f + k - 1 : 0, hasPrev: q > 1, hasNext: y ?? (p != null ? q < p : k >= g.z) }); }`,
+      `        }`,
       `        return;`,
       `      }`,
       `    }`,
