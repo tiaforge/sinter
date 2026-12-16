@@ -825,8 +825,12 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    no CSS-branch variants (2), so there are no facts to set before the first paint: what the inline script set on
    `<html>` there was only the guard's `hidden`. The draw file is `async`: its early requests leave when it has
    arrived and run (it is requested first, before the stylesheets), not when the parser reaches `<head>`; a signed-out
-   visitor is sent to sign in when it runs, which on HTTP/1.1 behind slow stylesheets can be after a first frame of the
-   HTML's static frame (measured: RealWorld's editor signed out, "the gate"). The drawing's own guard then only reads
+   visitor is sent to sign in when it runs, which on HTTP/1.1 behind slow stylesheets could be after a first frame of
+   the HTML's static frame (measured, RealWorld's editor signed out, cold h1 throttled: never painted in 7 runs, the
+   redirect at 404 ms as main's 405, the inline script's 195; sign-in shown 632 ms, main 806). Measured against the
+   inline script (cold h1 throttled, 7 runs): RealWorld's home LCP +128 ms (its articles leave a file's round trip
+   later; still −192 vs main), article and profile FCP −30 (the HTML is lighter), profile LCP −76 (its articles drawn),
+   login and Caley the same; `fetchpriority="high"` on the draw script changed nothing (home CLS 0.04). The drawing's own guard then only reads
    `self.sn$si` (a condition the script cannot print keeps the drawing's full guard); the loader (7) requests nothing
    with it set; the runtime's guard (signed-in.ts) does not navigate again. In `function` format (render(), the tests)
    no early code is put in: the inline script stays (gen/inline.test.ts, test/next/build/build.test.ts).
