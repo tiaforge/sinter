@@ -97,7 +97,9 @@ test.skipIf(!chromium)('swaps back and forth: the module preload the swap adds f
   try {
     const p = await browser.newPage(), errors: string[] = [];
     p.on('pageerror', (e) => errors.push(String(e)));
-    const links = () => p.evaluate(() => document.head.querySelectorAll('link[rel=modulepreload]').length);
+    // (the page's own and the swap's; not those of Vite's preload helper, `as="script"`, which it adds once for a dynamic
+    // import's chunks, the rest of the swap's code among them, and leaves)
+    const links = () => p.evaluate(() => document.head.querySelectorAll('link[rel=modulepreload]:not([as])').length);
     await p.goto(`${origin}/en/a/`, { waitUntil: 'networkidle' });
     const onA = await links();
     let onB = -1;

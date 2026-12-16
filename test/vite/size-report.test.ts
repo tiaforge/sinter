@@ -63,8 +63,9 @@ test('at the default level the lines are printed with the written files\' sizes,
   }
   expect(lines).toContain('sinter: plain.html: no JavaScript');
   // the three pages' scripts are the same texts (the size of a text is kept for the build): the early file, the shared
-  // head script, the page module (one text under three names) and the chunk it imports, each gzipped once
-  expect(calls).toBe(4);
+  // head script, the page module (one text under three names) and the two chunks it imports (the shared `vendor` one,
+  // sinter's core, and the one with the rest the pages share, the prefetch table), each gzipped once
+  expect(calls).toBe(5);
 });
 
 test('a custom logger gets the lines at any log level', async () => {

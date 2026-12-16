@@ -81,6 +81,13 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   (home) to 2.2x (article) the pages per second of compressing whole pages with `CompressionLayer`, for responses
   about 7% larger. It is off by default; a `CompressionLayer` leaves the pages it compressed alone
   ([sinter-axum](packages/sinter-axum/README.md#options)).
+- Builds put the modules of packages (sinter's runtime among them) that several pages import in one shared chunk,
+  `assets/vendor-<hash>.js`, instead of one chunk per set of pages that shares each, and on a page with an early
+  script the page script's `modulepreload` links are `fetchpriority="low"`, behind the stylesheets and head scripts.
+  A page may load some code a feature of other pages needs; lazy packages, the rest of a swap and a module one page
+  imports stay apart. A config that splits chunks itself gets no vendor chunk (`codeSplitting: true` keeps Rolldown's
+  default). RealWorld's pages load 3 script files instead of 4 to 7; Caley's contacts page, cold, 4x CPU, 1.6 Mbit/s:
+  content shown 1,137 → 768 ms ([first paint](docs/first-paint.md#the-packages-in-one-shared-chunk)).
 
 ## 0.24.0 (2026-12-07)
 
