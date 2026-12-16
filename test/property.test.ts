@@ -86,6 +86,8 @@ test('random interleavings of server writes and optimistic layers that fail or s
         const k = op.op === 'upsert' ? op.item.id : op.key;
         // it wins over the changes of succeeded layers still waiting
         for (const l of layers) if (l.ok) l.ops = l.ops.filter((x) => (x.op === 'upsert' ? x.item.id : x.key) !== k);
+        // an item the server removes leaves the total
+        if (op.op === 'remove' && base.has(op.key)) total--;
         apply(base, op);
         if (op.op === 'upsert') r.upsert(op.item);
         else if (op.op === 'merge') r.merge(op.key, op.fields);

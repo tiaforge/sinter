@@ -619,7 +619,7 @@ Status lives under `$meta.<name>`, never on the data itself. The field set is fi
 | `loading` | boolean | a request for this resource is in flight |
 | `error` | `{status, body, message, detail}` or `null` | the last load failed; cleared on success |
 | `loadedAt` | `Date` or `null` | time of the last successful load (a number of ms until 2026-11-20; a `Date` now, as `$now` is) |
-| `total` | number or `null` | from the `total` path; adjusted by optimistic removes |
+| `total` | number or `null` | from the `total` path; lowered by every remove of an item the list holds (optimistic, a server event's, a store `remove()`); a pager's `from`/`to` are kept within it |
 | `page` | number | numbered lists, and keyset with `jump` |
 | `pages` | number or `null` | paginated, when `total` is known |
 | `from`, `to` | number | paginated: 1-based positions of the current page |
@@ -1081,7 +1081,7 @@ This is why rollback is "drop the layer", not "restore a snapshot": with two ove
 ### Rules
 - `optimistic` may only call `merge`, `upsert` and `remove`. Anything else is a build error, because local state and side effects cannot be rolled back.
 - A layer's `merge` on an item that the base no longer has is ignored; a `remove` of an absent item is a no-op.
-- An optimistic `remove` on a paginated resource also decrements `$meta.<name>.total` inside the same layer; its commit keeps the total down.
+- An optimistic `remove` on a paginated resource also decrements `$meta.<name>.total` inside the same layer; its commit keeps the total down. A `remove` written to the base (an `<sn-event op="remove">`, a `then`'s `remove()`) of an item the list holds lowers it too. A pager's `to` (and `from`, at a total of 0) is cut to the total, and comes back with it when a rolled-back layer raises it again; a load writes total and range anew.
 - A layer lives until its request settles, including the 30 s timeout and, with `data-sn-retry`, every try its policy makes; then it is committed or dropped.
 - Bulk actions put all their changes into one layer, so they roll back together.
 - Pending layers are not exposed to expressions (`$meta.<name>.pending` was, until 2026-11-20): the element whose request is in flight carries `aria-busy`.
