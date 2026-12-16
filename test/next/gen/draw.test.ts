@@ -9,6 +9,7 @@ import * as core from '../../../src/next/rt/core.js';
 import { R } from '../../../src/next/rt/req.js';
 import { setEnv } from '../../../src/next/rt/env.js';
 import { generatePage, type GeneratedPage } from '../../../src/next/gen/index.js';
+import { safeStart } from '../../../src/next/gen/emit-draw.js';
 import { compileFixture, fixtureOpts, FIXTURES, type Fixture } from './fixtures.js';
 
 const RT = '@tiaforge-ui/sinter/next/';
@@ -108,6 +109,35 @@ const EXTRA: Record<string, Fixture> = {
     html: `<!doctype html><html data-sn-signed-in="$url.feed == 'following'"><head><title>t</title></head><body><sn-resource name="user" src="/user"></sn-resource><p data-sn-text="'feed ' + ($url.feed ?? '-') + ' ' + !!user"></p></body></html>`,
     apis: { main: { base: '/api', default: true, token: { storage: 'local:jwt', scheme: 'Token', signIn: '/login' }, operations: { 'GET /user': {} } } },
   },
+  // a page like Caley's contacts: a kept rail (its constant values written by the build, `Binding.pw`) with a
+  // persisted model and a branch over a resource the first frame knows (not embedded: not loaded yet); embedded lists
+  // with keys and order; URL attributes fed by data; the empty and loading states
+  'd-contacts': {
+    html: page(`<sn-resource name="user" src="/api/user"></sn-resource>
+<sn-resource name="contacts" src="/api/contacts" select="contacts" key="account,uid" order="fn_name"></sn-resource>
+<sn-resource name="books" src="/api/contacts" select="books" key="href"></sn-resource>
+<nav data-sn-permanent="rail" data-sn-state="{ collapsed: false, mode: '' }">
+  <sn-resource name="bell" src="/api/bell/{mode}" when="mode"></sn-resource>
+  <input type="checkbox" data-sn-model="collapsed" data-sn-persist="nav-collapsed">
+  <a href="/c/" data-sn-attr="{ 'aria-current': '/c/' == '/c/' ? 'page' : null, 'data-tip': 'Contacts' }"><span data-sn-text="'Contacts'">Contacts</span></a>
+  <template data-sn-if="user?.display_name"><span class="who" data-sn-text="user.display_name"></span></template>
+  <template data-sn-if="bell?.supported"><button class="bell">bell</button></template>
+  <a data-sn-attr="{ href: '/logout' + (user?.logout_token ? '?t=' + user.logout_token : '') }">Logout</a>
+</nav>
+<main data-sn-state="{ q: '', hidden: [] }">
+  <input type="search" data-sn-model="q">
+  <template data-sn-if="books.length > 1"><button class="menu" data-sn-text="books.length + ' books'"></button></template>
+  <template data-sn-for="c in contacts.filter((x) => !hidden.includes(x.book) && x.fn_name.includes(q))" data-sn-key="c.uid"><article>
+    <span data-sn-attr="{ 'data-hue': c.uid.length % 12 }"></span>
+    <template data-sn-if="c.photo"><img alt="" data-sn-attr="{ src: c.photo }"></template><template data-sn-else><span data-sn-text="(c.fn_name[0] || '?').toUpperCase()"></span></template>
+    <strong data-sn-text="c.fn_name || '-'"></strong>
+    <template data-sn-if="c.email"><a data-sn-attr="{ href: c.email }" data-sn-text="c.email"></a></template>
+    <template data-sn-if="books.length > 1"><small data-sn-text="c.book"></small></template>
+  </article></template>
+  <template data-sn-if="$meta.contacts.loadedAt && !contacts.length"><p>No contacts.</p></template>
+  <template data-sn-if="!$meta.contacts.loadedAt"><p class="loading">Loading</p></template>
+</main>`),
+  },
 };
 Object.assign(FIXTURES, EXTRA);
 
@@ -184,7 +214,7 @@ function both(g: GeneratedPage, st: State = {}): { paint: string; draw: string }
 }
 
 /** The pages the draw covers, and why the others are not. */
-const COVERED = ['text', 'values', 'branches', 'lists', 'lets', 'rows', 'choice', 'runs', 'helpers', 'early', 'inline', 'single', 'd-guard', 'home', 'articles', 'd-pager', 'd-persist', 'components', 'contacts', 'd-click', 'd-when', 'd-nested', 'd-models', 'd-embed', 'd-token'];
+const COVERED = ['text', 'values', 'branches', 'lists', 'lets', 'rows', 'choice', 'runs', 'helpers', 'early', 'inline', 'single', 'd-guard', 'home', 'articles', 'd-pager', 'd-persist', 'components', 'contacts', 'd-click', 'd-when', 'd-nested', 'd-models', 'd-embed', 'd-token', 'd-contacts'];
 
 describe('the draw module draws what the paint pass paints', () => {
   for (const name of Object.keys(FIXTURES)) {
@@ -259,6 +289,10 @@ describe('the first frame only', () => {
 describe('states', () => {
   const people = { people: [{ id: 2, name: 'item 10' }, { id: 1, name: 'item 9' }, { id: 3, name: null }, { id: 2, name: 'Ada' }, { id: 4, name: 'bob' }] };
   const recent = { count: 7, items: [{ id: 1, n: 3 }, { id: 2, n: 10 }, { id: 3, n: null }, { id: 4, n: 1 }] };
+  const who = { display_name: 'Ann <b>', logout_token: 'x&y' }, books2 = { books: [{ href: '/h', name: 'Home' }, { href: '/w', name: 'Work' }] };
+  const people2 = { contacts: [{ account: 'a', uid: '1', fn_name: 'zara', email: 'z@x.org', book: '/h' }, { account: 'a', uid: '2', fn_name: 'Ärger', photo: '/p/2.jpg', book: '/w' },
+    { account: 'a', uid: '3', fn_name: 'bob', email: ' javascript:alert(1)', book: '/h' }, { account: 'a', uid: '4', fn_name: '', photo: 'data:image/png;base64,AA', book: '/h' },
+    { account: 'a', uid: '1', fn_name: 'zara 2', email: 'mailto:z@x.org', book: '/w' }, { account: 'b', uid: '1', fn_name: 'Bob 10', book: '/w' }, { account: 'b', uid: '5', fn_name: 'Bob 9', photo: 'javascript:x', book: '/h' }] };
   const cases: Array<[string, string, State, string?]> = [
     ['embedded data present', 'd-embed', { data: { people, recent, me: { name: 'Ada' }, off: { x: 1 } } }],
     ['embedded data absent (loading)', 'd-embed', {}],
@@ -275,6 +309,13 @@ describe('states', () => {
     ['the page-load cache: an entry', 'articles', { session: { [`sn:c:${JSON.stringify(['/api/articles?tag=&offset=0&limit=10', 'articles', 'articlesCount'])}`]: JSON.stringify({ t: Date.now(), items: [{ slug: 'c', title: 'Cached', createdAt: '2026-01-01' }], total: 1 }) } }, 'Cached'],
     ['guarded, signed out, condition true', 'd-guard', { href: 'http://localhost/?feed=following' }],
     ['guarded, signed in', 'd-guard', { href: 'http://localhost/?feed=following', storage: { jwt: 'x' } }],
+    // (Caley's contacts' states: two address books, a user with no name or token, no contacts, the rail kept
+    // collapsed, no data embedded)
+    ['two books', 'd-contacts', { data: { user: who, contacts: people2, books: books2 } }, 'javascript'],
+    ['no name, no token', 'd-contacts', { data: { user: { display_name: null, logout_token: null }, contacts: people2, books: { books: books2.books.slice(0, 1) } } }, 'href="/logout"'],
+    ['no contacts', 'd-contacts', { data: { user: who, contacts: { contacts: [] }, books: books2 } }, 'No contacts.'],
+    ['the rail collapsed', 'd-contacts', { data: { user: who, contacts: people2, books: books2 }, storage: { 'sn:nav-collapsed': 'true' } }, 'c1'],
+    ['nothing embedded', 'd-contacts', { data: {} }, 'Loading'],
   ];
   for (const [what, name, st, has] of cases) {
     test(`${name}: ${what}`, () => {
@@ -286,4 +327,56 @@ describe('states', () => {
       if (has) expect(draw).toContain(has);
     });
   }
+});
+
+// the draw module's size, by what makes it: each guard keeps one kind of code out that a page does not need
+describe('only what the page needs', () => {
+  const nodesOf = (ir: ReturnType<typeof compileFixture>['ir']) => [...ir.roots, ...ir.templates.flatMap((t) => t?.nodes ?? [])];
+
+  test('the generic writers only where a writer by kind does not fit', () => {
+    for (const name of COVERED) {
+      const parts = compileFixture(name), g = gen(name), nodes = nodesOf(parts.ir);
+      // (setText: an anchor's text or a '+' run; setAttr: `value` or `srcset`)
+      if (/\bsetText\b/.test(g.draw!)) expect(nodes.some((nd) => nd.b.some((b) => b.k == 'text' && (nd.tag == '#' || b.n == '+'))), `${name}: setText`).toBe(true);
+      if (/\bsetAttr\b/.test(g.draw!)) expect(nodes.some((nd) => nd.b.some((b) => b.k == 'attr' && /^(value|.*srcset)$/i.test(b.n!))), `${name}: setAttr`).toBe(true);
+      // (the URL check only with a URL attribute whose value does not start with a literal that settles its scheme)
+      if (/\btu\b\(/.test(g.draw!)) expect(nodes.some((nd) => nd.b.some((b) => b.k == 'attr' && /^(href|src|action|formaction|poster|cite|data|ping|xlink:href)$/i.test(b.n!) && !safeStart(parts.fns[b.f!]!))), `${name}: URL check`).toBe(true);
+    }
+  });
+
+  test('no write of a value the build wrote into the HTML (`Binding.pw`)', () => {
+    const parts = compileFixture('d-contacts'), g = gen('d-contacts', true), nodes = nodesOf(parts.ir);
+    const pw = nodes.flatMap((nd) => nd.b.filter((b) => b.pw));
+    expect(pw.length).toBeGreaterThan(0);
+    for (const b of pw) expect(g.draw).not.toContain(parts.fns[b.f!]!.replace(/^\(\$\) => /, ''));
+    expect(g.draw).not.toContain('data-tip');
+  });
+
+  test('no code for resource features, model kinds or state the page does not use', () => {
+    const g = gen('d-contacts', true).draw!;
+    // (embedded data, keys and order: no page-load cache, pager, token or `then` code)
+    for (const x of ['sessionStorage', 'hasPrev', 'URLSearchParams', 'o.a', '"radio"', 'el.options']) expect(g, x).not.toContain(x);
+    // (a resource the first frame knows is not loaded, read by nothing drawn: no code; its branch's template not drawn)
+    expect(g).not.toContain('"bell"');
+    expect(g).not.toContain('class=\\"bell\\"');
+    // positive controls: a page with the page-load cache, a page with a token
+    expect(gen('articles').draw).toContain('sessionStorage');
+    expect(gen('d-token').draw).toContain('localStorage');
+    // (no resources: no resource code)
+    expect(gen('d-models').draw).not.toContain('const E =');
+  });
+
+  test('a URL attribute whose value starts with a literal path or allowed scheme is not checked', () => {
+    const t = (f: string) => safeStart('($) => ' + f);
+    expect(t('("/logout" + $hq([["t", ($.$r.user?.logout_token)]]))')).toBe(true);
+    expect(t("('/logout' + ($.u ? '?t=' + $.u : ''))")).toBe(true);
+    expect(t('`/a/${$.x}`')).toBe(true);
+    expect(t('("mailto:" + $.x)')).toBe(true);
+    expect(t("('/a' + $.x ? 'javascript:1' : 'y')")).toBe(false);
+    expect(t("('/a' || $.x)")).toBe(false);
+    expect(t("($.x + '/a')")).toBe(false);
+    expect(t("('java' + 'script:x')")).toBe(false);
+    expect(t('(mailtoHref($.x))')).toBe(false);
+    expect(t("('/a', $.x)")).toBe(false);
+  });
 });

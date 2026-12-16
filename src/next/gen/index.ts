@@ -262,12 +262,18 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     });
     body.unshift(`  ${im.rt('dom', 'unvary')}();`, ...holds);
   }
+  // (before the draw module: the resources the early script requests keep their drawing code there)
+  let early = opts.early ? earlyHead(parts as Parameters<typeof earlyHead>[0], opts.early, br?.facts ?? []) : undefined;
+  let flags = br?.head ?? null;
+  if (early?.facts) flags = null;
+  else if (early && flags) early = earlyHead(parts as Parameters<typeof earlyHead>[0], opts.early!, [], EARLY_CAP - flags.length - 1);
+  if (early?.early.length) im.side(RT + 'handover');
   // the draw module (emit-draw.ts): its own imports, the same templates
   let draw: Draw | undefined;
   if (opts.draw) {
     const dim = new Imports(name);
     draw = br?.holds.length ? { code: null, reason: 'held placeholders (CSS branches)' } : emitDraw({
-      ir, fns: parts.fns, templates: templates.map((x, i) => (toRest.has(i) ? null : x)), im: dim, name, apis: opts.apis, format, unvary: !!br?.anchors.length,
+      ir, fns: parts.fns, templates: templates.map((x, i) => (toRest.has(i) ? null : x)), im: dim, name, apis: opts.apis, format, unvary: !!br?.anchors.length, early: early?.early ?? [],
       setup: lang && (formats || readsLocale) ? [`${dim.rt('helpers', '$lang')}(${JSON.stringify(lang)});`] : [],
       calls: (u) => {
         const dt = datesFor(u);
@@ -278,11 +284,6 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   // the inline early script: the CSS branches' facts set with the names it reads anyway, then the requests, given to
   // the page through rt/handover.ts (its one top-level statement hooks it in); facts it cannot set keep their own
   // script, first in the same <head> script, and the cap is for both
-  let early = opts.early ? earlyHead(parts as Parameters<typeof earlyHead>[0], opts.early, br?.facts ?? []) : undefined;
-  let flags = br?.head ?? null;
-  if (early?.facts) flags = null;
-  else if (early && flags) early = earlyHead(parts as Parameters<typeof earlyHead>[0], opts.early!, [], EARLY_CAP - flags.length - 1);
-  if (early?.early.length) im.side(RT + 'handover');
   // the rest module, when the page has anything for it; the first module asks for it (a build) or render() gives it
   const hasRest = split && (restBody.length > 0 || imr.specifiers().length > 0);
   const restCode = hasRest ? [

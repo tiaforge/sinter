@@ -40,6 +40,9 @@ export interface DrawIn {
   setup: string[];
   /** `module`: `export default function draw(root)`; `function`: a body that returns it (`new Function('sn$im', code)`) */
   format: 'module' | 'function';
+  /** the resources the page's inline early script requests (gen/inline.ts `EarlyHead.early`): their data may come
+   * before the draw (rt/handover.ts), so the first frame does not know them */
+  early?: string[];
   /** the page's CSS branches are in its HTML (`[data-sn-v]`): removed first, as the mount's `unvary()` */
   unvary?: boolean;
 }
@@ -50,6 +53,39 @@ class Skip extends Error {}
 export const skipDraw = (what: string): never => { throw new Skip(what); };
 
 const lit = (v: unknown) => JSON.stringify(v);
+/** `draw`'s own local names (its helpers, the make functions' parameters) */
+const LOCALS = new Set(['R', 'K', 'A', 'S', 'Q', 'C', 'L', 'W', 'E', 'PR', 'PK', 'r', 'w', 'pr', 'sel', 'root', 'n', 'z', 'ns', 'xs', 'a', 't', 'f', 'i', 'x', 'ii', 'v', 'j', 's', 'k', 'h', 'b', 'o', 'u', 'meta', 'empty', 'url', 'tok', 'g', 'q', 'c']);
+/**
+ * Whether a URL attribute's value always starts with a literal that settles its scheme: a path, query or fragment
+ * (no scheme: the document's, as dom.ts setAttr's check reads it) or an allowed scheme. The value is the literal, or the
+ * literal `+` more, or a template literal whose text starts so: the check would always pass.
+ */
+export function safeStart(fn: string): boolean {
+  let body = fn.replace(/^\(\$\) =>\s*/, '').trim();
+  const bare = (x: string) => x.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g, (q) => q[0]!.repeat(q.length));
+  // (outer parentheses around the whole value)
+  for (;;) {
+    const x = bare(body);
+    if (x[0] != '(') break;
+    let d = 0, end = -1;
+    for (let i = 0; i < x.length; i++) { if (x[i] == '(') d++; else if (x[i] == ')' && !--d) { end = i; break; } }
+    if (end != x.length - 1) break;
+    body = body.slice(1, -1).trim();
+  }
+  // (one value at the top level: no conditional, logical, comma or assignment there)
+  const x = bare(body);
+  let d = 0;
+  for (let i = 0; i < x.length; i++) {
+    const c = x[i]!;
+    if ('([{'.includes(c)) d++;
+    else if (')]}'.includes(c)) d--;
+    else if (!d && (/[|&,=]/.test(c) || (c == '?' && x[i + 1] != '.'))) return false;
+  }
+  const m = /^("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')\s*(\+|$)/.exec(body) ?? /^`((?:[^`\\$]|\\.)*)/.exec(body);
+  if (!m) return false;
+  const text = m[0][0] == '`' ? m[1]! : m[1]!.slice(1, -1);
+  return /^(\/|\?|#|\.\.?\/|(?:https?|mailto|tel):)/i.test(text);
+}
 /** the bindings that write a value (not a branch, list, handler or component) */
 const VALUE = new Set(['text', 'attr', 'class', 'style', 'show', 'prop', 'model']);
 /** dom.ts setAttr's URL attributes (srcset apart) */
@@ -86,7 +122,9 @@ function emit(d: DrawIn, out: number[]): string {
   for (const n of ['put', 'tx', 'ta', 'tc', 'tu', 'sch', 'X', 'T', 'M', 'c', 'fw', 'so', 'at', 'col', 'same', 'path', 'draw', 'done', 'go', 'ee']) L[n] = d.name(n);
   const fname = new Map<number, string>();
   // (only what the first frame can render: firstFrame)
-  const { ids, skip } = firstFrame(ir, fns, (t) => d.templates[t] != null), helpers = new Set<string>();
+  const { ids, skip, decided } = firstFrame(ir, fns, (t) => d.templates[t] != null, (r) => token(d, r) != null, new Set(d.early ?? [])), helpers = new Set<string>();
+  /** a value binding that writes nothing here: left to the runtime, or a value the HTML has (`Binding.pw`) */
+  const quiet = (b: Binding) => skip.has(b) || (!!b.pw && VALUE.has(b.k));
   const need = (h: string) => { helpers.add(h); return L[h] ?? h; };
 
   /** A value function `i` in scope `s` (with `$el` `e` for a value that reads it). */
@@ -97,9 +135,8 @@ function emit(d: DrawIn, out: number[]): string {
 
   /** One binding's statement in scope `s`, its node `e`; null for none (a handler). */
   const binding = (nd: NodeDef, b: Binding, s: string, e: string): string | null => {
-    if (skip.has(b)) return null;
-    // a value the build wrote into the HTML (`Binding.pw`): the page has it already
-    if (b.pw && VALUE.has(b.k)) return null;
+    // (a value the build wrote into the HTML, `Binding.pw`: the page has it already)
+    if (quiet(b)) return null;
     // a value writer through `X` (its value and write in a try: a throw keeps the node's old value, as `bind`)
     const lw = (wr: string, ...a: string[]) => { need(wr); if (wr == 'tc' || wr == 'tu') need('ta'); return `${need('X')}(${[L[wr]!, e, F(b.f!), b.e ? `{ __proto__: ${s}, $el: ${e} }` : s, ...a].join(', ')});`; };
     const w = (wr: string, ...a: string[]) => `${need('X')}(${[dom(wr), e, F(b.f!), b.e ? `{ __proto__: ${s}, $el: ${e} }` : s, ...a].join(', ')});`;
@@ -110,19 +147,22 @@ function emit(d: DrawIn, out: number[]): string {
       case 'attr': {
         const n = b.n!.toLowerCase();
         if (n == 'value' || n.endsWith('srcset')) return w('setAttr', lit(b.n));
-        return lw(URL_ATTR.test(n) ? 'tu' : /^(checked|selected|indeterminate)$/.test(n) ? 'tc' : 'ta', lit(b.n));
+        return lw(URL_ATTR.test(n) && !safeStart(fns[b.f!]!) ? 'tu' : /^(checked|selected|indeterminate)$/.test(n) ? 'tc' : 'ta', lit(b.n));
       }
       case 'class': return w('setClass', lit(b.n ?? ''));
       case 'style': return w('setStyle', lit(b.g != null ? ir.sg![b.g] : b.n));
       case 'show': return w('setShow');
       case 'prop': return w('setProp', lit(b.n));
-      case 'if': need('A'); return `${L.A}(${e}, () => ${val(b, s, e)} ? ${b.x} : ${b.z ?? -1}, ${s});`;
+      // (a condition the first frame decides at build time: its template, or none)
+      case 'if': need('A'); return decided.has(b) ? `${L.A}(${e}, ${decided.get(b) ? b.x : b.z ?? -1}, ${s});` : `${L.A}(${e}, () => ${val(b, s, e)} ? ${b.x} : ${b.z ?? -1}, ${s});`;
       case 'ch': {
         need('A');
         const names = b.c!.map((t) => ir.templates[t]!.item ?? '$pp');
         return `${need('C')}(${e}, ${lit(b.c)}, ${lit(names)}, () => ${val(b, s, e)}, ${s});`;
       }
       case 'for': {
+        // (a list the first frame knows is empty: nothing to draw)
+        if (decided.has(b) && !decided.get(b)) return null;
         const t = ir.templates[b.x!]!;
         return `${need('L')}(${e}, ${b.x}, () => ${val(b, s, e)}, ${lit(t.item)}, ${lit(t.index ?? 0)}, ${lit(t.ii ?? `$i${b.x}`)}, ${s});`;
       }
@@ -132,6 +172,7 @@ function emit(d: DrawIn, out: number[]): string {
       // `data-sn-import`'s loads are the runtime's; a reserved space's placeholder (compiler/space.ts) removes itself
       case 'imp': return b.e ? `try { ${val(b, s, e)}; } catch {}` : null;
       case 'model':
+        need('W:' + b.n);
         return `try { ${need('W')}(${e}, ${lit(b.n)}, ${val(b, s, e)}); } catch {}`;
       default: return no(`\`${b.k}\` bindings`);
     }
@@ -150,7 +191,7 @@ function emit(d: DrawIn, out: number[]): string {
       // a closed <dialog>'s content (the element itself included) is the runtime's: not visible in the first frame
       if (nd.dl) return [];
       // handlers' models first, as emit-act.ts `handlerCalls` puts them, then the bindings in order
-      const bs = [...nd.b.filter((b) => b.k == 'model'), ...nd.b.filter((b) => b.k != 'model')];
+      const bs = [...nd.b.filter((b) => b.k == 'model'), ...nd.b.filter((b) => b.k != 'model')].filter((b) => !quiet(b));
       if (nd.state == null && !bs.some((b) => b.k != 'on')) return block(i, s, ind);
       // (the node's expression in place when one binding uses it, else a local)
       const one = nd.state == null && bs.filter((b) => b.k != 'on' && !(b.k == 'cmp') && !(b.k == 'imp' && !b.e)).length == 1 && !bs.some((b) => b.e);
@@ -158,11 +199,16 @@ function emit(d: DrawIn, out: number[]): string {
       let s1 = s;
       if (nd.state != null) {
         s1 = d.name('$');
-        out.push(`${ind}  const ${s1} = ${need('S')}(${e}, ${nd.sid}, ${init(nd)}, ${s});`, ...keptModel(nd, s1, ind + '  '), ...kept(i, s1, ind + '  '));
+        const own = [...keptModel(nd, s1, ind + '  '), ...kept(i, s1, ind + '  ')];
+        const lines = bs.map((b) => binding(nd, b, s1, e)).filter((c): c is string => !!c).map((c) => `${ind}  ${c}`);
+        const inner = block(i, s1, ind + '  ', false);
+        // (a state scope nothing in the first frame reads: not made)
+        if (!own.length && !lines.length && !inner.length) return [];
+        return [...out, `${ind}  const ${s1} = ${need('S')}(${e}, ${nd.sid}, ${init(nd)}, ${s});`, ...own, ...lines, ...inner, `${ind}}`];
       }
       for (const b of bs) { const c = binding(nd, b, s1, e); if (c) out.push(`${ind}  ${c}`); }
       if (one) return [...out, ...block(i, s1, ind, true)];
-      out.push(...block(i, s1, ind + '  ', nd.state == null), `${ind}}`);
+      out.push(...block(i, s1, ind + '  ', true), `${ind}}`);
       return out;
     };
     return block(-1, s0, ind);
@@ -178,12 +224,38 @@ function emit(d: DrawIn, out: number[]): string {
   }
 
   // resources (res.ts, res-embed.ts): in the paint pass's order, those in state scopes inside their states
-  const res = resources(d, F, need, no, L.R, init);
   const roots = nodes(ir.roots, (nd) => `${L.R}(${nd.id})`, '$', '  ');
-  const setupUrl = urlSetup(d);
   const guard = ir.si ? [`  { let k; try { k = ${ir.si.t.s == 's' ? 'sessionStorage' : 'localStorage'}.getItem(${lit(ir.si.t.k)}) || null; } catch { k = null; } try { if (!k${ir.si.f != null ? ` && ${F(ir.si.f)}($)` : ''}) return ${L.Q}; } catch {} }`] : [];
 
-  const fnLines = [...used].sort((a, b) => a - b).map((i) => `const ${fname.get(i)} = ${fns[i]};`);
+  const res = resources(d, F, need, no, L.R, init, [...used].map((i) => fns[i]!));
+  const setupUrl = urlSetup(d);
+  // a function used once, with a `$` parameter and an expression body, inlined where it is called (a value write in
+  // its own try, as `X`; a condition or list in its closure), its scope's name for `$`
+  const code = [guard, makes, res, roots];
+  const inlined = new Set<number>();
+  for (const i of used) {
+    const n = fname.get(i)!, m = /^\(\$\) => ([^{][\s\S]*)$/.exec(fns[i]!);
+    if (!m) continue;
+    const re = new RegExp(`(?<![\\w$])${n.replace(/\$/g, '\\$')}(?![\\w$])`, 'g');
+    if (code.reduce((k, ls) => k + ls.reduce((j, l) => j + (l.match(re)?.length ?? 0), 0), 0) != 1) continue;
+    // (`$` only as the scope: never inside a string)
+    const body = m[1]!, bare = body.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g, '""'), dollar = /(?<![\w$.])\$(?=\.)/g;
+    if ((body.match(dollar)?.length ?? 0) != (bare.match(dollar)?.length ?? 0) || /(?<![\w$.])\$(?![\w$.])/.test(bare)) continue;
+    // (inside `draw` its locals are in scope: a body that names one stays a module-level function)
+    const own = new Set([...bare.matchAll(/\(([^()]*)\)\s*=>|([A-Za-z_$][\w$]*)\s*=>/g)].flatMap((x) => (x[1] ?? x[2]!).split(',').map((p) => p.trim().replace(/\s*=.*$/, ''))));
+    if ([...bare.matchAll(/(?<![\w$.])[A-Za-z_$][\w$]*/g)].some((x) => LOCALS.has(x[0]) && !own.has(x[0]))) continue;
+    const at = (sc: string) => `(${body.replace(dollar, () => sc)})`;
+    const x = new RegExp(`${L.X!.replace(/\$/g, '\\$')}\\((\\w+), (.+?), ${n.replace(/\$/g, '\\$')}, (\\$\\w*)(, "[^"]*")?\\);`), call = new RegExp(`${n.replace(/\$/g, '\\$')}\\((\\$\\w*)\\)`);
+    for (const ls of code) for (let j = 0; j < ls.length; j++) {
+      if (!re.test(ls[j]!)) continue;
+      re.lastIndex = 0;
+      const l = ls[j]!.replace(x, (_, w, e, sc, a) => `try { ${w}(${e}, ${at(sc)}${a ?? ''}); } catch {}`).replace(call, (_, sc) => at(sc));
+      if (l != ls[j]) { ls[j] = l; inlined.add(i); }
+    }
+    re.lastIndex = 0;
+  }
+  if (!code.some((ls) => ls.some((l) => l.includes(`${L.X}(`)))) helpers.delete('X');
+  const fnLines = [...used].filter((i) => !inlined.has(i)).sort((a, b) => a - b).map((i) => `const ${fname.get(i)} = ${fns[i]};`);
   const decl = d.calls([...used]);
   const T = d.templates.map((x, i) => (ids.includes(i) ? x : null));
   const W = ids.filter((t) => ir.templates[t]!.w);
@@ -216,8 +288,7 @@ function emit(d: DrawIn, out: number[]): string {
 
   /** `$url` (url.ts's own `url()` on a page-like object: the scope gets the same object). */
   function urlSetup(d: DrawIn): string[] {
-    const u = ir.ps.x.$url;
-    if (u == null && !fns.some((f) => /\$\.\$url\b/.test(f))) return [];
+    if (![...used].some((i) => /\$\.\$url\b/.test(fns[i]!)) && !(helpers.has('E:g') && ir.resources.some((r) => r.paginate?.model))) return [];
     return [`  ${d.im.rt('url', 'url')}({ $ }${ir.path?.length || ir.urlArrays?.length ? `, ${lit(ir.path ?? [])}` : ''}${ir.urlArrays?.length ? `, ${lit(ir.urlArrays)}` : ''});`];
   }
 }
@@ -246,9 +317,19 @@ function run(L: Record<string, string>, ev: string[], handlers: boolean): string
  * The resources' code: each sets `$.$r[name]` and `$.$meta[name]` as res.ts leaves them after the paint pass's first
  * run: its embedded data (res-embed.ts: select, key dedupe, order), else loading (a URL) or not (no URL, `when` false).
  */
-function resources(d: DrawIn, F: (i: number) => string, need: (h: string) => string, no: (w: string) => never, R: string, init: (nd: NodeDef) => string): string[] {
+function resources(d: DrawIn, F: (i: number) => string, need: (h: string) => string, no: (w: string) => never, R: string, init: (nd: NodeDef) => string, reads: string[]): string[] {
   const { ir, fns } = d;
   if (!ir.resources.length) return [];
+  // only the resources the drawn code reads (`$.$r.<name>`, `$.$meta.<name>`), and those their URLs read; all when a
+  // code reads `$r` / `$meta` whole or passes the scope on
+  const fnsOf = (r: ResourceDef) => [r.call ? r.call.args : r.u, r.when, r.then].filter((x): x is number => x != null).map((i) => fns[i]!);
+  const all = (f: string) => /\$\.\$(?:r|meta)\b(?!\.[A-Za-z_$])/.test(f) || /(?<![\w$.])\$(?![\w$.])/.test(f.replace(/^\(\$(?:, \w+)?\) =>/, '').replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g, '""'));
+  const want = new Set<string>(), todo = [...reads];
+  while (todo.length) {
+    const f = todo.pop()!;
+    const names = all(f) ? ir.resources.map((r) => r.name) : [...f.matchAll(/\$\.\$(?:r|meta)\.([A-Za-z_$][\w$]*)/g)].map((m) => m[1]!);
+    for (const n of names) if (!want.has(n)) { want.add(n); for (const r of ir.resources) if (r.name == n) todo.push(...fnsOf(r)); }
+  }
   const out: string[] = [];
   const byScope = new Map<number, string[]>();
   const order: number[] = [];
@@ -260,6 +341,7 @@ function resources(d: DrawIn, F: (i: number) => string, need: (h: string) => str
     if (r.each || r.fx || r.refresh != null || r.body != null) no('`each`, `file:`, `refresh` or POST resources');
     if (!r.call && r.u == null) no(`resource \`${r.name}\` without a URL`);
     if (r.order && fns.some((f) => /\$\.\$locale\s*=(?!=)/.test(f))) no('`order` with `$locale` writes');
+    if (!want.has(r.name)) continue;
     // (a `call` resource's "URL" is its arguments: res-call.ts; it never takes a token)
     const tok = r.call ? null : token(d, r);
     const o: string[] = [];
@@ -396,17 +478,28 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
     outer.push(`const ${L.so} = new WeakMap();`);
     inner.push(`  const ${L.S} = (e, sid, f, $) => { let v = ${L.so}.get(e); if (!v) { try { v = f($); } catch { v = {}; } ${L.so}.set(e, v); } const s = Object.create($); s["$s" + sid] = v; return s; };`);
   }
-  if (h.has('W')) inner.push(
-    // a model's value written to its control (model.ts `write`); a <select>'s again at the end (its options rendered)
-    `  const W = (el, k, v, again) => {`,
-    `    const has = (x) => Array.isArray(v) && v.map(String).includes(x);`,
-    `    if (k == "checkbox") el.checked = Array.isArray(v) ? has(el.value) : !!v;`,
-    `    else if (k == "radio") el.checked = v != null && "" + v == el.value;`,
-    `    else if (k == "multi") for (const o of el.options) o.selected = has(o.value);`,
-    `    else if (k == "number" ? (v == null || v === "" ? el.value !== "" : el.value === "" || +el.value != +v) : el.value != (v ?? "")) el.value = v ?? "";`,
-    `    if (!again && (k == "select" || k == "multi")) sel.push(() => W(el, k, v, 1));`,
-    `  };`,
-  );
+  if (h.has('W')) {
+    // a model's value written to its control (model.ts `write`), only for the kinds the page has; a <select>'s again at
+    // the end (its options rendered)
+    const k = new Set([...h].filter((x) => x.startsWith('W:')).map((x) => x.slice(2)));
+    const own = ['checkbox', 'radio', 'multi'].filter((x) => k.has(x)), values = [...k].filter((x) => !own.includes(x));
+    const one = k.size == 1;
+    const tests: Record<string, string> = {
+      checkbox: 'el.checked = Array.isArray(v) ? has(el.value) : !!v;',
+      radio: 'el.checked = v != null && "" + v == el.value;',
+      multi: 'for (const o of el.options) o.selected = has(o.value);',
+    };
+    const num = '(v == null || v === "" ? el.value !== "" : el.value === "" || +el.value != +v)', str = 'el.value != (v ?? "")';
+    const value = `if (${!values.includes('number') ? str : values.length == 1 ? num : `k == "number" ? ${num} : ${str}`}) el.value = v ?? "";`;
+    const chain = [...own.map((x, i) => (one ? tests[x]! : `${i ? 'else ' : ''}if (k == "${x}") ${tests[x]}`)), ...(values.length ? [own.length ? `else ${value}` : value] : [])];
+    inner.push(
+      `  const W = (el, k, v, again) => {`,
+      ...(k.has('checkbox') || k.has('multi') ? [`    const has = (x) => Array.isArray(v) && v.map(String).includes(x);`] : []),
+      ...chain.map((l) => '    ' + l),
+      ...(k.has('select') || k.has('multi') ? [`    if (!again && (k == "select" || k == "multi")) sel.push(() => W(el, k, v, 1));`] : []),
+      `  };`,
+    );
+  }
   if (h.has('E')) {
     // a resource's first run (res.ts, res-embed.ts)
     outer.push(
@@ -479,7 +572,7 @@ class Unknown extends Error {}
  * value picks; any other renders every template it may (data decides). An anchor inside a `<dialog>` (closed at start:
  * its content is the runtime's) is not drawn. Not-drawn templates keep their index in `T` as a hole.
  */
-export function firstFrame(ir: DrawIn['ir'], fns: string[], has: (t: number) => boolean): { ids: number[]; skip: Set<Binding> } {
+export function firstFrame(ir: DrawIn['ir'], fns: string[], has: (t: number) => boolean, tokenOf: (r: ResourceDef) => boolean = () => false, early: Set<string> = new Set()): { ids: number[]; skip: Set<Binding>; decided: Map<Binding, unknown> } {
   const nodes = [...ir.roots, ...ir.templates.flatMap((t) => t?.nodes ?? [])];
   // state whose value at mount is not its init's: persisted, written by a resource's `then` or a persisted model
   const unknown = new Set<number>(), stateOf = new Map<number, number>();
@@ -497,8 +590,39 @@ export function firstFrame(ir: DrawIn['ir'], fns: string[], has: (t: number) => 
     return f;
   };
   const inits = new Map<number, unknown>();
+  // resources the first frame knows: no embedded data and no page-load cache, so not loaded yet: their value is the
+  // empty one (res.ts); their status too when the URL is known at build time and no token or pager is involved
+  const rs = new Map<string, ResourceDef>();
+  // (not one the inline early script requests: its response may be there first, rt/handover.ts)
+  for (const r of ir.resources) if (r.data == null && r.cache == null && !early.has(r.name)) rs.set(r.name, r);
+  const metas = new Map<string, object | Unknown>();
+  const metaOf = (n: string) => {
+    let m = metas.get(n);
+    if (m === undefined) {
+      metas.set(n, (m = new Unknown()));
+      const r = rs.get(n)!, w = r.when == null ? true : known(r.when), u = r.call ? r.call.args : r.u;
+      if (!r.paginate && !tokenOf(r) && u != null && !(w instanceof Unknown)) {
+        const url = w ? known(u) : null;
+        if (!(url instanceof Unknown)) metas.set(n, (m = Object.freeze({ loading: url != null, error: null, loadedAt: null })));
+      }
+    }
+    return m;
+  };
+  const res = (meta: boolean) => new Proxy({}, {
+    get(_, k) {
+      if (typeof k != 'string' || !rs.has(k)) throw new Unknown();
+      if (!meta) { const r = rs.get(k)!; return r.key || r.ls ? Object.freeze([]) : null; }
+      const m = metaOf(k);
+      if (m instanceof Unknown) throw m;
+      return m;
+    },
+    has() { throw new Unknown(); },
+  });
+  const R0 = res(false), M0 = res(true);
   const scope: object = new Proxy({}, {
     get(_, k) {
+      if (k == '$r') return R0;
+      if (k == '$meta') return M0;
       const m = typeof k == 'string' ? /^\$s(\d+)$/.exec(k) : null, sid = m ? +m[1]! : -1;
       if (!stateOf.has(sid) || unknown.has(sid)) throw new Unknown();
       if (!inits.has(sid)) {
@@ -514,17 +638,18 @@ export function firstFrame(ir: DrawIn['ir'], fns: string[], has: (t: number) => 
   /** `f`'s value with the initial state, or `Unknown` (also for a code that reads globals: a helper, `Date`...). */
   const known = (f: number): unknown => {
     // (only `$.$sN.field…` reads, literals and operators: no other name, so no helper, global or row value)
-    const rest = fns[f]!.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`[^`$]*`/g, '""').replace(/^\(\$\) =>/, '').replace(/\$\.\$s\d+/g, '0').replace(/\??\.[A-Za-z_$][\w$]*/g, '');
+    const rest = fns[f]!.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`[^`$]*`/g, '""').replace(/^\(\$\) =>/, '').replace(/\$\.\$s\d+/g, '0').replace(/\$\.\$(?:r|meta)\.(?=[A-Za-z_$])/g, '0.').replace(/\??\.[A-Za-z_$][\w$]*/g, '');
     if ([...rest.matchAll(/[A-Za-z_$][\w$]*/g)].some((m) => !['true', 'false', 'null', 'undefined', 'typeof', 'void'].includes(m[0]))) return new Unknown();
     try { return fn(f)(scope); } catch { return new Unknown(); }
   };
-  const ids = new Set<number>(), skip = new Set<Binding>(), todo: number[] = [];
+  const ids = new Set<number>(), skip = new Set<Binding>(), todo: number[] = [], decided = new Map<Binding, unknown>();
   const visit = (list: NodeDef[]) => {
     for (const nd of list) for (const b of nd.b) {
       if (b.k != 'if' && b.k != 'ch' && b.k != 'for') continue;
       if (nd.dl) { skip.add(b); continue; }
       const v = b.f == null ? new Unknown() : known(b.f);
       const k = !(v instanceof Unknown);
+      if (k && b.k != 'ch') decided.set(b, b.k == 'for' ? v != null && Array.from(v as ArrayLike<unknown>).length > 0 : !!v);
       if (b.k == 'if') todo.push(...(!k ? [b.x!, ...(b.z != null ? [b.z] : [])] : v ? [b.x!] : b.z != null ? [b.z] : []));
       else if (b.k == 'ch') todo.push(...(!k ? b.c! : v ? [b.c![(v as [number])[0]]!].filter((t) => t != null) : []));
       else if (!k || (v != null && Array.from(v as ArrayLike<unknown>).length)) todo.push(b.x!);
@@ -537,5 +662,5 @@ export function firstFrame(ir: DrawIn['ir'], fns: string[], has: (t: number) => 
     ids.add(t);
     visit(ir.templates[t]!.nodes);
   }
-  return { ids: [...ids].sort((a, b) => a - b), skip };
+  return { ids: [...ids].sort((a, b) => a - b), skip, decided };
 }
