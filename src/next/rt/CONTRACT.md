@@ -705,7 +705,7 @@ branch a stored token opens once its resource loads is written before its anchor
 
 A page may get a **draw module** (`GeneratedPage.draw`): straight-line code, generated from the same plan and the same
 template HTML as the paint pass, that draws the paint pass's DOM before the runtime is loaded. The build bundles it
-into one classic script (IIFE; it may import the app's helpers, no `src/next/rt` module), `<script async
+into one classic script (IIFE; it may import the app's helpers and the pure rt functions the paint pass writes with: dom.ts's writers, url.ts, helpers; never core.ts or a stateful module), `<script async
 blocking="render" src>` where main's head scripts went (after the inline head script, before the stylesheets; the
 build's CSP `<meta>` stays first in `<head>`: proposal §2.4). The runtime's paint pass then **adopts** what it drew instead of making it again. The rules below
 are the whole interface; nothing else of the draw module is seen by the runtime.
@@ -761,3 +761,17 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
 10. **Caps (HARD, caps.ts).** A page's draw script ≤ `CAPS.draw` (4096 B gzip -9) and its inline early script
    ≤ 800 B raw; over either, `caps --check` fails. `caps --report` prints each page's draw bytes and bytes before first
    paint.
+
+### The draw module's templates (gen/emit-draw.ts `firstFrame`; implements point 9's draw side)
+
+- The draw module holds only the first frame's templates (gen/emit-draw.ts `firstFrame`): from the roots through every
+  anchor, an `if` / choice / list whose value the initial state decides (only state fields with constant inits: no
+  resource, `$url`, token, row value, helper or global; not persisted, not written by a resource's `then` or a persisted
+  model) contributes only the template that value picks; any other anchor every template it may render. Anchors and
+  bindings inside a `<dialog>` (`NodeDef.dl`) are not drawn (closed at start: the runtime renders them; "or less").
+  Interaction-only templates (an edit form behind a state flag, a closed dialog's rows) and the rest module's are not
+  in it.
+- It sets `self.sn$T` at its top level: a sparse array, the template HTML by the paint pass's template ids (`T`'s
+  indices), holes for what it does not hold; `GeneratedPage.drawT` lists the ids it holds. Proposal for the runtime:
+  a first-render module built with a draw module writes `T` with holes at `drawT`'s ids, and `page()` fills a hole
+  from `self.sn$T` (`T[i] ??= sn$T[i]`) before the paint pass, so no template is shipped twice.

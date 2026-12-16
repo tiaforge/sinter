@@ -150,20 +150,10 @@ function box(g: GeneratedPage): HTMLElement {
 
 /** What a container shows: its HTML and its form controls' values. */
 function shown(b: HTMLElement): string {
-  // (what anchors inside a closed <dialog> render is the runtime's, not the draw's: left out of the comparison)
-  const ctl = [...b.querySelectorAll('input, select, textarea, option')].map((e: any) => (e.localName == 'option' ? `o${+e.selected}` : e.type == 'checkbox' || e.type == 'radio' ? `c${+e.checked}` : `v${e.value}`));
+  // (a closed <dialog>, with what it holds, is the runtime's, not the draw's: left out of the comparison)
+  const ctl = [...b.querySelectorAll('input, select, textarea, option')].filter((e) => !e.closest('dialog:not([open])')).map((e: any) => (e.localName == 'option' ? `o${+e.selected}` : e.type == 'checkbox' || e.type == 'radio' ? `c${+e.checked}` : `v${e.value}`));
   b = b.cloneNode(true) as HTMLElement;
-  for (const d of b.querySelectorAll('dialog:not([open])')) {
-    const w = document.createTreeWalker(d, 128), starts: Comment[] = [];
-    for (let n; (n = w.nextNode());) if (/^sn( \d+)?$/.test((n as Comment).data)) starts.push(n as Comment);
-    for (const a of starts) for (let k = 0, n = a.nextSibling; n;) {
-      const x = n.nextSibling;
-      if (n.nodeType == 8 && (n as Comment).data == '/sn' && !k--) break;
-      if (n.nodeType == 8 && /^sn( \d+)?$/.test((n as Comment).data)) k++;
-      if (a.isConnected) n.remove();
-      n = x;
-    }
-  }
+  for (const d of b.querySelectorAll('dialog:not([open])')) d.replaceWith(new Comment('dialog'));
   return b.innerHTML + '\n' + ctl.join(' ');
 }
 

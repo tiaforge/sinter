@@ -77,7 +77,7 @@ function emit(d: DrawIn, out: number[]): string {
   // module-level names avoid every identifier of the page's functions (they are module-level too); the draw
   // function's own locals cannot shadow what those read
   const L: Record<string, string> = { R: 'R', K: 'K', A: 'A', S: 'S', Q: 'Q', C: 'C', L: 'L', W: 'W', E: 'E', PR: 'PR', PK: 'PK' };
-  for (const n of ['T', 'M', 'c', 'fw', 'so', 'at', 'col', 'same', 'path', 'draw', 'done', 'go', 'ee']) L[n] = d.name(n);
+  for (const n of ['X', 'T', 'M', 'c', 'fw', 'so', 'at', 'col', 'same', 'path', 'draw', 'done', 'go', 'ee']) L[n] = d.name(n);
   const fname = new Map<number, string>();
   // (only what the first frame can render: firstFrame)
   const { ids, skip } = firstFrame(ir, fns, (t) => d.templates[t] != null), helpers = new Set<string>();
@@ -92,7 +92,8 @@ function emit(d: DrawIn, out: number[]): string {
   /** One binding's statement in scope `s`, its node `e`; null for none (a handler). */
   const binding = (nd: NodeDef, b: Binding, s: string, e: string): string | null => {
     if (skip.has(b)) return null;
-    const w = (wr: string, ...a: string[]) => `try { ${dom(wr)}(${[e, val(b, s, e), ...a].join(', ')}); } catch {}`;
+    // a value writer through `X` (its value and write in a try: a throw keeps the node's old value, as `bind`)
+    const w = (wr: string, ...a: string[]) => `${need('X')}(${[dom(wr), e, F(b.f!), b.e ? `{ __proto__: ${s}, $el: ${e} }` : s, ...a].join(', ')});`;
     switch (b.k) {
       case 'text': return w('setText', ...(b.n == '+' && nd.tag != '#' ? ['"+"'] : []));
       case 'attr': return w('setAttr', lit(b.n));
@@ -127,20 +128,25 @@ function emit(d: DrawIn, out: number[]): string {
     list.forEach((nd, i) => { const p = nd.p ?? -1; let l = inner.get(p); if (!l) inner.set(p, (l = [])); l.push(i); });
     // persisted models (persist.ts `keepModel`): the stored value set through the model's setter first in its scope's code
     const keptModel = (nd: NodeDef, s: string, ind: string) => nd.b.filter((b) => b.k == 'model' && b.p != null).map((b) => `${ind}try { const v = ${need('PR')}(${lit(b.p)}); if (v !== void 0) ${F(b.a!)}(${s}, v); } catch {}`);
-    const kept = (p: number, s: string, ind: string) => (inner.get(p) ?? []).filter((i) => list[i]!.state == null).flatMap((i) => keptModel(list[i]!, s, ind));
+    const kept = (p: number, s: string, ind: string) => (inner.get(p) ?? []).filter((i) => list[i]!.state == null && !list[i]!.dl).flatMap((i) => keptModel(list[i]!, s, ind));
     const block = (p: number, s: string, ind: string, k = true): string[] => [...(k ? kept(p, s, ind) : []), ...(inner.get(p) ?? []).flatMap((i) => node(i, s, ind))];
     const node = (i: number, s: string, ind: string): string[] => {
       const nd = list[i]!;
+      // a closed <dialog>'s content (the element itself included) is the runtime's: not visible in the first frame
+      if (nd.dl) return [];
       // handlers' models first, as emit-act.ts `handlerCalls` puts them, then the bindings in order
       const bs = [...nd.b.filter((b) => b.k == 'model'), ...nd.b.filter((b) => b.k != 'model')];
       if (nd.state == null && !bs.some((b) => b.k != 'on')) return block(i, s, ind);
-      const e = d.name('e'), out = [`${ind}{`, `${ind}  const ${e} = ${el(nd)};`];
+      // (the node's expression in place when one binding uses it, else a local)
+      const one = nd.state == null && bs.filter((b) => b.k != 'on' && !(b.k == 'cmp') && !(b.k == 'imp' && !b.e)).length == 1 && !bs.some((b) => b.e);
+      const e = one ? el(nd) : d.name('e'), out = one ? [] : [`${ind}{`, `${ind}  const ${e} = ${el(nd)};`];
       let s1 = s;
       if (nd.state != null) {
         s1 = d.name('$');
         out.push(`${ind}  const ${s1} = ${need('S')}(${e}, ${nd.sid}, ${init(nd)}, ${s});`, ...keptModel(nd, s1, ind + '  '), ...kept(i, s1, ind + '  '));
       }
       for (const b of bs) { const c = binding(nd, b, s1, e); if (c) out.push(`${ind}  ${c}`); }
+      if (one) return [...out, ...block(i, s1, ind, true)];
       out.push(...block(i, s1, ind + '  ', nd.state == null), `${ind}}`);
       return out;
     };
@@ -354,6 +360,7 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
     `    for (const n of ns) ${dom('put')}(n, z);`,
     `  };`,
   );
+  if (h.has('X')) outer.push(`const ${L.X} = (w, e, f, $, n) => { try { w(e, f($), n); } catch {} };`);
   if (h.has('PR') || h.has('PK')) inner.push(
     // persisted state and models (persist.ts): the stored JSON under `sn:<key>`
     `  const PR = (k) => { try { const v = localStorage.getItem("sn:" + k); return v == null ? void 0 : JSON.parse(v); } catch {} };`,
