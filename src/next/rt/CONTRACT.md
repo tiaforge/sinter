@@ -643,7 +643,8 @@ branch a stored token opens once its resource loads is written before its anchor
   adds them; code of any other shape leaves the resource to the page. A request whose API needs the token is made
   only with one stored; a path value `$hv` refuses skips that request only; a segment that does not decode, or storage
   that refuses, ends the script (the page's code sets nothing it needs: `unvary()` keeps the variants right).
-- `data-sn-signed-in` (signed-in.ts): first in the script, with no token stored (req-token.ts's storage and key) and
+- `data-sn-signed-in` (signed-in.ts), on a page with a draw module (without one the page's own guard runs before the
+  first paint; the bytes stay out of its first render): first in the script, with no token stored (req-token.ts's storage and key) and
   its condition true (a condition over `$url` the script prints as above, else no guard here), the visitor goes to the
   API's `signIn` as api.ts `signInTarget` sends them (the return URL in sessionStorage `sn:return` where the options
   allow it, a return parameter), with `location.replace`; then `<html>` is hidden, `self.sn$si` set, and the script

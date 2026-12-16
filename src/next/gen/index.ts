@@ -263,10 +263,11 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     body.unshift(`  ${im.rt('dom', 'unvary')}();`, ...holds);
   }
   // (before the draw module: the resources the early script requests keep their drawing code there)
-  let early = opts.early ? earlyHead(parts as Parameters<typeof earlyHead>[0], opts.early, br?.facts ?? []) : undefined;
+  const ecfg = opts.early && opts.draw ? { ...opts.early, guard: true } : opts.early;
+  let early = ecfg ? earlyHead(parts as Parameters<typeof earlyHead>[0], ecfg, br?.facts ?? []) : undefined;
   let flags = br?.head ?? null;
   if (early?.facts) flags = null;
-  else if (early && flags) early = earlyHead(parts as Parameters<typeof earlyHead>[0], opts.early!, [], EARLY_CAP - flags.length - 1);
+  else if (early && flags) early = earlyHead(parts as Parameters<typeof earlyHead>[0], ecfg!, [], EARLY_CAP - flags.length - 1);
   if (early?.early.length) im.side(RT + 'handover');
   // the draw module (emit-draw.ts): its own imports, the same templates
   let draw: Draw | undefined;

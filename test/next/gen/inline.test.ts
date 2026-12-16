@@ -185,7 +185,10 @@ describe('the inline early script', () => {
       const to = signInTarget(i, href, { setItem: (k: string, v: string) => kept.set(k, v) } as unknown as Storage);
       return { to, kept: Object.fromEntries(kept), sent: [], hidden: true, si: true };
     };
-    const a = earlyHead(parts('guard'));
+    const G = { guard: true };
+    // (only for a page with a draw module: without one the runtime's guard runs before the first paint)
+    expect(earlyHead(parts('guard')).si).toBeUndefined();
+    const a = earlyHead(parts('guard'), G);
     expect(a.si).toBe(true);
     expect(a.early).toEqual(['user', 'article']);
     for (const h of ['/edit', '/edit/x?y=1#h', '/edit/%E2%9C%93'])
@@ -193,19 +196,19 @@ describe('the inline early script', () => {
     // signed in: no guard, the requests go
     expect(go(a.script!, 'https://app.example.org/edit/x', 'T')).toMatchObject({ to: null, hidden: false, si: false, sent: ['https://app.example.org/api/user', 'https://app.example.org/api/articles/x'] });
     // a condition over `$url`, `loginRedirect`'s options: a return parameter on allowed paths, none elsewhere
-    const b = earlyHead(parts('guard-if')), opts = { to: '/login?x=1', returnUrl: { allow: ['/app', '/x'], param: 'next' } };
+    const b = earlyHead(parts('guard-if'), G), opts = { to: '/login?x=1', returnUrl: { allow: ['/app', '/x'], param: 'next' } };
     expect(b.script!.length).toBeLessThanOrEqual(EARLY_CAP);
     for (const h of ['/app/a?feed=following', '/x?feed=following#top', '/other?feed=following', '/?feed=following&feed=following'])
       expect(go(b.script!, 'https://app.example.org' + h, null), h).toEqual(want(opts, 'https://app.example.org' + h));
     expect(go(b.script!, 'https://app.example.org/app/a?feed=all', null)).toMatchObject({ to: null, si: false });
     // a guard that would cost a request (over the cap): none, every request kept (the page's own guards)
-    const tight = earlyHead(parts('guard-if'), {}, [], earlyHead(parts('guard-if')).script!.length - 1);
+    const tight = earlyHead(parts('guard-if'), G, [], earlyHead(parts('guard-if'), G).script!.length - 1);
     expect(tight.si).toBeUndefined();
     expect(tight.early).toEqual(['feed', 'all']);
     expect(tight.left).toContainEqual(expect.stringMatching(/^the sign-in guard: the script would be over/));
     // a condition the script cannot print: no guard there (the page's own)
     const ir = parts('guard-if').ir as IR;
-    expect(earlyHead({ ...parts('guard-if'), fns: parts('guard-if').fns.map((f, i) => (i == ir.si!.f ? '($) => $.n == 1' : f)) }).si).toBeUndefined();
+    expect(earlyHead({ ...parts('guard-if'), fns: parts('guard-if').fns.map((f, i) => (i == ir.si!.f ? '($) => $.n == 1' : f)) }, G).si).toBeUndefined();
   });
 
   test('fold joins adjacent string literals at the top level only', () => {

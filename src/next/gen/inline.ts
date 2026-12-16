@@ -5,7 +5,7 @@
 // `globalThis[Symbol.for('sinter.er')]` (rt/handover.ts: a Map of absolute URL -> { p, c, s }); what the page does not
 // take is aborted at `load`. A request whose URL is a constant and that a link can make as the page will (no token, no
 // headers: main's `preloaded`) is a `<link rel="preload" as="fetch">` instead. `data-sn-signed-in` (rt/signed-in.ts
-// `guard`): signed out (and its condition over `$url` true), the script sends the visitor to sign in first, before
+// `guard`), on a page with a draw module (`EarlyConfig.guard`): signed out (and its condition over `$url` true), the script sends the visitor to sign in first, before
 // anything is requested or painted (main's head script did so too), and sets `self.sn$si`: the page's own guard then
 // does not navigate again (CONTRACT.md "The inline early script").
 //
@@ -31,6 +31,9 @@ import { urlStart } from './emit-res.js';
 export interface EarlyConfig {
   /** the constant headers the app's middleware adds to each request: the early requests send them too */
   headers?: Record<string, string>;
+  /** the script sends a signed-out visitor to sign in (`data-sn-signed-in`): a page with a draw module, whose first
+   *  frame comes before the runtime (without one, the runtime's own guard runs before the first paint) */
+  guard?: boolean;
 }
 
 /** What a page's head gets. */
@@ -117,9 +120,9 @@ export function earlyHead(parts: Parts, cfg: EarlyConfig = {}, facts: Fact[] = [
   };
   // the sign-in guard only where it costs no request (else the page's own guards: RealWorld's home, whose guard has
   // a condition, keeps its three requests)
-  const bare = pick(false), guarded = ir.si ? pick(true) : null;
+  const bare = pick(false), guarded = ir.si && cfg.guard ? pick(true) : null;
   const best = guarded && guarded.early.length == bare.early.length && guarded.script!.length <= cap ? guarded : bare;
-  if (ir.si && best == bare) bare.left.push(`the sign-in guard: ${guarded?.script?.includes('sn$si') ? `the script would be over ${cap} B` : 'a condition the script cannot print'}`);
+  if (ir.si && cfg.guard && best == bare) bare.left.push(`the sign-in guard: ${guarded?.script?.includes('sn$si') ? `the script would be over ${cap} B` : 'a condition the script cannot print'}`);
   out.early = best.early;
   out.left = [...best.left, ...make(cands, false).left.filter((l) => !best.left.includes(l))];
   // (an origin a URL starts with; the page module's IR has the URL as code only)
