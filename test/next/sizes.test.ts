@@ -14,14 +14,15 @@ const rt = resolve(__dirname, '../../src/next/rt');
  * gzip -9 bytes of `file` minified with everything it exports kept (an entry imports them all), its top-level code
  * kept too (a module that only hooks in, as handover.ts, has no export: the package's `sideEffects: false` would drop
  * it); `also`: other modules kept whole as well (to measure what `file` adds to them, subtract their own measure);
- * `only`: the exports of `file` kept (default all).
+ * `only`: the exports of `file` kept (default all). `draw`: with the draw pass's adoption (core.ts `DRAW`), which the build
+ * compiles out of a page with no draw module (as here by default; `DRAW` itself is no export a page imports).
  */
-async function gz(file: string, also: string[] = [], only?: string[]): Promise<number> {
-  const all = [file, ...also], names = all.map((f, i) => [...readFileSync(f, 'utf8').matchAll(/^export (?:async )?(?:function|const|let|class) (\w+)/gm)].map((m) => m[1]).filter((n) => i || !only || only.includes(n!)));
+async function gz(file: string, also: string[] = [], only?: string[], draw = false): Promise<number> {
+  const all = [file, ...also], names = all.map((f, i) => [...readFileSync(f, 'utf8').matchAll(/^export (?:async )?(?:function|const|let|class) (\w+)/gm)].map((m) => m[1]).filter((n) => n != 'DRAW' && (i || !only || only.includes(n!))));
   const entry = all.map((f, i) => `import { ${names[i]!.map((n) => `${n} as ${n}_${i}`)} } from ${JSON.stringify(f)};`).join('\n') +
     `\nglobalThis.x = [${names.flatMap((l, i) => l.map((n) => `${n}_${i}`))}];\n`;
   const out = await build({
-    configFile: false, logLevel: 'silent',
+    configFile: false, logLevel: 'silent', define: { __SN_DRAW__: String(draw) },
     plugins: [{
       name: 'entry', enforce: 'pre',
       async resolveId(id, importer, o) {
@@ -82,6 +83,15 @@ describe('runtime byte budgets', () => {
     const n = await gz(`${rt}/dom.ts`, [`${rt}/if.ts`, ...shared]) - await gz(shared[0]!, shared.slice(1));
     console.log(`dom.ts + if.ts: +${n} B gzip -9`);
     expect(n).toBeLessThanOrEqual(1945);
+  }, 60_000);
+
+  // D-draw: what the draw pass's adoption adds to a page that has a draw module (core, dom, if, list, events; compiled
+  // out of the others, so the budgets above measure without it). Reported, not a gate yet.
+  test('the draw pass\'s adoption: reported', async () => {
+    const all = ['core', 'env', 'dom', 'if', 'list', 'events'].map((m) => `${rt}/${m}.ts`);
+    const n = await gz(all[0]!, all.slice(1), undefined, true) - await gz(all[0]!, all.slice(1));
+    console.log(`draw adoption: +${n} B gzip -9 (pages with a draw module only)`);
+    expect(n).toBeGreaterThan(0);
   }, 60_000);
 
   // task 1.3: what a page adds for keyed lists (generic rows painted then wired after the paint, `$.$m`) over the

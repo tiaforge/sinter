@@ -258,6 +258,8 @@ the plan keeps one module per page. A page with no handlers has no rest module.
 > preloaded from `<head>` (cached and code-cached on repeat visits). The rest module stays deferred. The CI rule
 > becomes: no blocking script in `<head>` besides the inline early-request script, no second renderer, at most one
 > end-of-body render script. The list below describes the earlier module-entry plan; 1.13 and 1.21 adapt it.
+> **Amended by D-draw (§2.4):** a page with a draw module gets its draw script in `<head>` and its first-render script
+> as a file after the first paint; the rules above hold for pages without one.
 
 - The first module is the page's entry: `<script type="module" src="/assets/index-<hash>.js">` at the end of
   `<head>`, after the stylesheets. Module scripts are deferred by the platform: nothing external blocks the parser or
@@ -305,6 +307,34 @@ Caley contacts ≤ 50 ms (the branch's first-frame renderer: 46 ms on its rows);
 branch's first-frame + page-script figures for those pages, measured once in task 0.5 as the reference; weather the
 same. The caps script cannot measure it (it is a trace), so it is a phase-gate number, recorded per page in the gate
 table, not a per-commit CI check (Q8 asks whether to add a CI trace job).
+
+### 2.4 Draw pass (amendment D-draw)
+
+> **Amended after the draw-only spike** (Caley contacts, hand-written draw, against main 6435864e with its quick
+> fixes: cold h2 −111 ms shown, cold h1 −53, repeat −48, returning visitor −35). The contract is CONTRACT.md "Draw
+> pass".
+
+- **Design.** gen/emit-draw.ts writes, from the same plan and the same template HTML as the paint pass, a **draw
+  module**: straight-line DOM code with no reactive setup (no scopes, effects, marks, row records). The build bundles
+  it into one content-hashed classic script, `<script async blocking="render" src>` where main's head scripts went
+  (before the stylesheets): it prepares (templates, `Intl.Collator`s) while the CSS loads, draws once the document is
+  parsed (`readystatechange`), and no frame is painted before it ran. The rest of next (today's first-render script,
+  then the rest module) is a file requested after the first paint. The runtime **adopts** the drawn nodes: the paint
+  pass's `clone(t)` returns the drawn instance of `t` (in creation order per template) and the writers, which compare,
+  write nothing; instances it does not adopt are removed at the end of the paint pass. No re-render (one costs LCP
+  +100 to 220 ms: the spike). Clicks before the runtime are queued by the draw script and replayed (split.ts's queue);
+  native links work.
+- **Fallback.** A page the draw emitter cannot cover gets no draw module and keeps today's paint pass (incremental
+  rollout); the adoption code is compiled out of its first-render script (pages without one do not grow).
+- **Equality test.** For every fixture page and state: the drawn DOM equals the paint pass's DOM (DP-A).
+- **CSP.** The build's automatic `<meta>` (a page no policy governs) stays first in `<head>` and governs every script.
+  Chrome's preload scanner drops every preload of a scan that sees a CSP `<meta>` (not only those after it), so a
+  parser-blocking draw script before the stylesheets leaves them to the parser (+130 ms); the draw script is therefore
+  `async blocking="render"`: the parser never stops, and requests the stylesheets itself.
+- **CI rules** (caps.ts): one draw script in `<head>` per page is allowed (`<page>-draw-<hash>.js`, blocking or
+  `async blocking="render"`), no render script beside it; the draw pass is the one allowed second renderer (it holds
+  no rt module), guarded by the equality test. New report: **bytes before first paint** (the head's inline script and
+  the draw script; without a draw script, everything before first render); no cap yet.
 
 ## 3. Delivery
 

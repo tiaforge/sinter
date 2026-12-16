@@ -705,13 +705,15 @@ branch a stored token opens once its resource loads is written before its anchor
 
 A page may get a **draw module** (`GeneratedPage.draw`): straight-line code, generated from the same plan and the same
 template HTML as the paint pass, that draws the paint pass's DOM before the runtime is loaded. The build bundles it
-into one classic script (IIFE; it may import the app's helpers, no `src/next/rt` module) and puts it first among
-`<head>`'s scripts. The runtime's paint pass then **adopts** what it drew instead of making it again. The rules below
+into one classic script (IIFE; it may import the app's helpers, no `src/next/rt` module), `<script async
+blocking="render" src>` where main's head scripts went (after the inline head script, before the stylesheets; the
+build's CSP `<meta>` stays first in `<head>`: proposal §2.4). The runtime's paint pass then **adopts** what it drew instead of making it again. The rules below
 are the whole interface; nothing else of the draw module is seen by the runtime.
 
-1. **When it draws.** Top level (in `<head>`, before the stylesheets arrive): preparation only (templates parsed,
-   `Intl.Collator`s made). The drawing itself at `document.readyState != 'loading'` (`readystatechange`; a
-   `requestAnimationFrame` loop as a fallback), once. It reads the page's embedded data (`script[data-sn="<id>"]`),
+1. **When it draws.** Top level (it runs as soon as it arrives, usually before the stylesheets): preparation only
+   (templates parsed, `Intl.Collator`s made) and the early-event listener (6). The drawing itself once
+   `document.readyState != 'loading'`: at once if so, else at `readystatechange` (a `requestAnimationFrame` loop as a
+   fallback), once. Never test `document.body`: an async script can run while the body is half parsed. It reads the page's embedded data (`script[data-sn="<id>"]`),
    `location`, storage: the inputs the paint pass reads synchronously, and nothing the paint pass would wait for.
 2. **What it draws: exactly the paint pass's DOM, or less.** Every node it adds is a node of a template instance the
    paint pass would make (a root anchor's branch, an `if` / `else` / choice branch, a list row, at any depth), with
