@@ -362,7 +362,8 @@ function resources(d: DrawIn, F: (i: number) => string, need: (h: string) => str
     }
     if (r.so && r.data != null) { if (!tok) no('an optional token\'s signed-out data without its API'); o.push('so: 1'); }
     // (the features the draw's resource code needs, prelude `E`)
-    for (const [f, on] of [['g', r.paginate], ['a', tok], ['e', r.data != null], ['c', r.cache != null], ['o', r.order && r.data != null]] as const) if (on) need('E:' + f);
+    for (const [f, on] of [['g', r.paginate], ['a', tok], ['e', r.data != null], ['c', r.cache != null], ['o', r.order && r.data != null],
+      ['w', r.when != null], ['s', r.select], ['t', r.total], ['l', r.ls], ['k', r.key], ['S', r.so && r.data != null]] as const) if (on) need('E:' + f);
     const s = r.scope ?? -1;
     if (!byScope.has(s)) { byScope.set(s, []); order.push(s); }
     byScope.get(s)!.push(`${need('E')}(${lit(r.name)}, ${F(r.call ? r.call.args : r.u!)}, { ${o.join(', ')} }, $);`);
@@ -509,11 +510,12 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
     const F = new Set([...h].filter((x) => x.startsWith('E:')).map((x) => x.slice(2)));
     if (F.has('o')) outer.push(`let ${L.col};`);
     const x = (...ls: Array<string | [string, string]>) => ls.flatMap((l) => (typeof l == 'string' ? [l] : [...l[0]].every((f) => F.has(f)) ? [l[1]] : []));
+    const kl = F.has('k') || F.has('l');
     inner.push(...x(
       `  const E = (name, u, o, s) => {`,
-      `    const meta = { loading: false, error: null, loadedAt: null }, empty = o.k || o.ls ? [] : null;`,
+      `    const meta = { loading: false, error: null, loadedAt: null }, empty = ${kl ? (F.has('k') && F.has('l') ? 'o.k || o.ls' : F.has('k') ? 'o.k' : 'o.ls') + ' ? [] : null' : 'null'};`,
       `    ($.$r ??= {})[name] = empty; ($.$meta ??= {})[name] = meta;`,
-      `    let url; try { url = o.w && !o.w(s) ? null : u(s); } catch { url = null; }`,
+      `    let url; try { url = ${F.has('w') ? 'o.w && !o.w(s) ? null : ' : ''}u(s); } catch { url = null; }`,
       ['g', `    const g = o.g; let q = 1;`],
       ['g', `    if (g) {`],
       ['g', `      Object.assign(meta, { pages: null, from: null, to: null, hasPrev: false, hasNext: false });`],
@@ -522,18 +524,18 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
       ['g', `    }`],
       ['a', `    const tok = o.a && (() => { try { return (o.a.s == "s" ? sessionStorage : localStorage).getItem(o.a.k) || null; } catch { return null; } })();`],
       ['e', `    const t = o.e != null && (root.ownerDocument ?? root).head?.querySelector(\`script[data-sn="\${o.e}"]\`)?.textContent?.trim();`],
-      ['e', `    if (t && url != null && !(o.so && tok != null)) {`],
+      ['e', `    if (t && url != null${F.has('S') ? ' && !(o.so && tok != null)' : ''}) {`],
       ['e', `      let b; try { b = JSON.parse(t); } catch { b = E; }`],
       ['e', `      if (b !== E) {`],
-      ['e', `        let v = ${L.at}(o.s, b);`],
-      ['e', `        if (o.k || o.ls) {`],
-      ['e', `          v = Array.isArray(v) ? v : [];`],
-      ['e', `          if (o.k) v = [...new Map(v.map((x) => [o.k.map((f) => x[f]).join("\\x1f"), x])).values()];`],
+      ['e', `        let v = ${F.has('s') ? `${L.at}(o.s, b)` : 'b'};`],
+      ...(kl ? [['e', `        if (${F.has('k') && F.has('l') ? 'o.k || o.ls' : F.has('k') ? 'o.k' : 'o.ls'}) {`] as [string, string],
+        ['e', `          v = Array.isArray(v) ? v : [];`] as [string, string]] : []),
+      ['ek', `          if (o.k) v = [...new Map(v.map((x) => [o.k.map((f) => x[f]).join("\\x1f"), x])).values()];`],
       ['o', `          if (o.o) { const f = o.o.replace(/^-/, ""), g = o.o[0] == "-" ? -1 : 1; v.sort((p, q) => { const x = p[f], y = q[f]; return x == null || y == null ? +(x == null) - +(y == null) : g * (typeof x == "string" && typeof y == "string" ? (${L.col} ??= new Intl.Collator(void 0, { numeric: true })).compare(x, y) : +(x > y) - +(x < y)); }); }`],
-      ['e', `        }`],
-      ['e', `        const n = o.t && ${L.at}(o.t, b);`],
+      ...(kl ? [['e', `        }`] as [string, string]] : []),
+      ['et', `        const n = o.t && ${L.at}(o.t, b);`],
       ['e', `        $.$r[name] = v ?? null;`],
-      ['e', `        if (o.t) meta.total = n == null ? null : +n;`],
+      ['et', `        if (o.t) meta.total = n == null ? null : +n;`],
       ['e', `        meta.loadedAt = new Date();`],
       ['eg', `        if (g) {`],
       ['eg', `          const k = $.$r[name].length, p = meta.total != null ? Math.max(1, Math.ceil(meta.total / g.z)) : null, y = g.y && b ? !!${L.at}(g.y, b) : null;`],
@@ -545,12 +547,12 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
       ['e', `    }`],
       // the page-load cache (res-cache.ts): an entry not too old shows while the load runs
       ['c', `    if (o.c != null && url) try {`],
-      ['c', `      const c = JSON.parse(sessionStorage.getItem("sn:c:" + JSON.stringify([url, o.s ?? null, o.t ?? null])));`],
-      ['c', `      if (c && !(o.c && Date.now() - c.t > o.c)) { $.$r[name] = c.items; if (o.t && meta.total !== c.total) meta.total = c.total; }`],
+      ['c', `      const c = JSON.parse(sessionStorage.getItem("sn:c:" + JSON.stringify([url, ${F.has('s') ? 'o.s ?? null' : 'null'}, ${F.has('t') ? 'o.t ?? null' : 'null'}])));`],
+      ['c', `      if (c && !(o.c && Date.now() - c.t > o.c)) { $.$r[name] = c.items;${F.has('t') ? ' if (o.t && meta.total !== c.total) meta.total = c.total;' : ''} }`],
       ['c', `    } catch {}`],
       // no URL: no load (the first run's URL is null as before); signed out of a token it needs: loaded empty
       `    if (url == null) return;`,
-      ['a', `    if (o.a && tok == null && (!o.a.r || o.a.r.some((p) => ${L.same}(p, ${L.path}(o.a.b, url))))) { $.$r[name] = empty; if (o.t) meta.total = null; meta.loadedAt = new Date(); return; }`],
+      ['a', `    if (o.a && tok == null && (!o.a.r || o.a.r.some((p) => ${L.same}(p, ${L.path}(o.a.b, url))))) { $.$r[name] = empty;${F.has('t') ? ' if (o.t) meta.total = null;' : ''} meta.loadedAt = new Date(); return; }`],
       `    meta.loading = true;`,
       `  };`,
     ));
