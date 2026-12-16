@@ -85,6 +85,13 @@ const EXTRA: Record<string, Fixture> = {
 </body></html>`,
     apis: { main: { base: '/api', default: true, operations: { 'GET /articles': { select: 'articles', key: 'slug', total: 'articlesCount', query: ['tag', 'offset', 'limit'] }, 'GET /feed': { select: 'items', key: 'id', query: ['before', 'limit', 'direction'] } } } },
   },
+  // persisted state and a persisted model (persist.ts): stored fields read at mount
+  'd-persist': {
+    html: page(`<main data-sn-state="{ tab: 'a', n: 1 }" data-sn-persist="prefs">${W("tab = 'b'; n++")}
+  <p data-sn-text="tab + n"></p>
+  <section data-sn-state="{ q: '' }"><input data-sn-model="q" data-sn-persist="query"><b data-sn-text="'q=' + q"></b></section>
+</main>`),
+  },
   // `data-sn-signed-in` with a condition: signed out and the condition true, nothing is drawn (the visitor goes to sign in)
   'd-guard': {
     html: `<!doctype html><html data-sn-signed-in="$url.feed == 'following'"><head><title>t</title></head><body><sn-resource name="user" src="/user"></sn-resource><p data-sn-text="'feed ' + ($url.feed ?? '-') + ' ' + !!user"></p></body></html>`,
@@ -161,7 +168,7 @@ function both(g: GeneratedPage, st: State = {}): { paint: string; draw: string }
 }
 
 /** The pages the draw covers, and why the others are not. */
-const COVERED = ['text', 'values', 'branches', 'lists', 'lets', 'rows', 'choice', 'runs', 'helpers', 'early', 'inline', 'single', 'd-guard', 'home', 'articles', 'd-pager', 'd-when', 'd-nested', 'd-models', 'd-embed', 'd-token'];
+const COVERED = ['text', 'values', 'branches', 'lists', 'lets', 'rows', 'choice', 'runs', 'helpers', 'early', 'inline', 'single', 'd-guard', 'home', 'articles', 'd-pager', 'd-persist', 'components', 'contacts', 'd-when', 'd-nested', 'd-models', 'd-embed', 'd-token'];
 
 describe('the draw module draws what the paint pass paints', () => {
   for (const name of Object.keys(FIXTURES)) {
@@ -216,6 +223,7 @@ describe('states', () => {
     ['embedded, shown', 'd-embed', { data: { people, recent, me: { name: 'Ada' }, off: { x: 1 } } }, '<li>Ada</li><li>bob</li><li>item 9</li><li>?</li>'],
     ['`$url` read', 'early', { href: 'http://localhost/?tab=mine' }],
     ['guarded, signed out, condition false', 'd-guard', {}],
+    ['persisted, stored', 'd-persist', { storage: { 'sn:prefs': JSON.stringify({ tab: 'z', n: 7, __proto__x: 1 }), 'sn:query': JSON.stringify('hello') } }, 'q=hello'],
     ['pagers, embedded, page 3', 'd-pager', { href: 'http://localhost/?page=3', data: { articles: { articles: [{ slug: 'a', title: 'A', createdAt: '2026-01-02T00:00:00Z' }, { slug: 'b', title: 'B', createdAt: '2026-01-03T00:00:00Z' }], articlesCount: 42 }, feed: { items: [{ id: 1, title: 'f1' }, { id: 2, title: 'f2' }] } } }, 'page 3 of 5'],
     ['pagers, not embedded', 'home', { href: 'http://localhost/?tag=x' }],
     ['the page-load cache: an entry', 'articles', { session: { [`sn:c:${JSON.stringify(['/api/articles?tag=&offset=0&limit=10', 'articles', 'articlesCount'])}`]: JSON.stringify({ t: Date.now(), items: [{ slug: 'c', title: 'Cached', createdAt: '2026-01-01' }], total: 1 }) } }, 'Cached'],
