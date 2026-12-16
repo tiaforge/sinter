@@ -771,9 +771,12 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    are, not beside them), and run after that frame is painted (its response is a later task); nothing with `sn$si`.
    Preloaded with the stylesheets only when the page's first frame waits for data the draw cannot draw (a resource
    not embedded: `<link rel="preload" as="script">` after the stylesheets, html.ts `withDraw`): the content needs the
-   runtime, and a request after the first paint cost RealWorld's article +200 ms of shown; a page the draw shows
-   whole is not preloaded (any preload, `fetchpriority=low` too, slows the stylesheets: Chrome does not hold a
-   preload back for them; Caley's contacts +72 ms FCP, RealWorld's home +25..48). The first-render script
+   runtime, and a request after the first paint cost RealWorld's article +200 ms of shown (its profile, whose
+   articles the inline script's cap leaves to the page: LCP +52 ms vs main without it, FCP +44 with it); a page
+   the draw shows whole is not preloaded, nor one whose waiting data the HTML requests (`<link rel="preload"
+   as="fetch">`: RealWorld's home, its tags; build/plugin.ts `waitsForData`): any preload, `fetchpriority=low` too,
+   slows the stylesheets (Chrome does not hold a preload back for them; Caley's contacts +72 ms FCP, RealWorld's
+   home +24..64). The first-render script
    requests the rest module as today (split.ts); a preload of the rest beside the first-render file slowed both
    (measured). Under `firstPaint: false` no page gets a draw module (the parsed HTML is the first frame: the
    first-render script stays async, and its requests leave at once).

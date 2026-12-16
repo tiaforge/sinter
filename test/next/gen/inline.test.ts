@@ -115,7 +115,7 @@ describe('the inline early script', () => {
 
   test('a constant URL a link can request as the page will: a preload link, no script', () => {
     const head = earlyHead(parts('scopes'));
-    expect(head).toEqual({ script: null, links: ['<link rel="preload" as="fetch" crossorigin href="/api/one">'], early: [], left: [] });
+    expect(head).toEqual({ script: null, links: ['<link rel="preload" as="fetch" crossorigin href="/api/one">'], early: [], linked: ['one'], left: [] });
   });
 
   test('the middleware\'s declared headers: sent early too, in the signature; no preload link then', () => {

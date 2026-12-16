@@ -227,11 +227,12 @@ describe.skipIf(!chromium)('the split in a build', () => {
   }, 60_000);
 });
 
-// CONTRACT.md "Draw pass" 7: with draw modules (SINTER_NEXT_DRAW=1), a page whose first frame waits for data (`items`:
-// over HTTP, not embedded) gets its first-render file preloaded after the stylesheet, and still runs it only from
-// the draw script (no script in the body); under `firstPaint: false` no page gets a draw module (the parsed HTML is
-// its first frame), so it keeps its async first render, which requests the data at once.
-describe.skipIf(!chromium)('draw modules: the first-render file preloaded when the first frame waits for data; none under firstPaint: false', () => {
+// CONTRACT.md "Draw pass" 7: with draw modules (SINTER_NEXT_DRAW=1), a page whose data (`items`: over HTTP, not
+// embedded) a `<link rel="preload" as="fetch">` requests does not wait for it: its first-render file is not preloaded,
+// the draw script alone requests it (at the first frame; no script in the body); under `firstPaint: false` no page
+// gets a draw module (the parsed HTML is its first frame), so it keeps its async first render, which requests the data
+// at once.
+describe.skipIf(!chromium)('draw modules: the first-render file from the draw script; none under firstPaint: false', () => {
   const built: Record<string, { out: string; html: string }> = {};
   beforeAll(async () => {
     const env = process.env.SINTER_NEXT_DRAW;
@@ -245,15 +246,14 @@ describe.skipIf(!chromium)('draw modules: the first-render file preloaded when t
     } finally { if (env === undefined) delete process.env.SINTER_NEXT_DRAW; else process.env.SINTER_NEXT_DRAW = env; }
   }, 60_000);
 
-  test('a draw script in <head>, the first-render file preloaded after the stylesheet, no script in the body; served, it renders', async () => {
+  test('a draw script in <head> (not render-blocking), the data preloaded, the first-render file not, no script in the body; served, it renders', async () => {
     const { html, out } = built.draw!;
     const head = html.slice(0, html.indexOf('</head>'));
     const draw = /<script async src="(\/assets\/index-draw-[\w-]{8}\.js)"><\/script>/.exec(head)?.[1];
     expect(draw).toBeDefined();
-    const first = /<link rel="preload" as="script" href="(\/assets\/index-[\w-]+\.js)">\s*$/.exec(head)?.[1];
-    expect(first).toBeDefined();
-    expect(head.indexOf('rel="stylesheet"')).toBeLessThan(head.indexOf('rel="preload" as="script"'));
-    expect(readFileSync(join(out, draw!), 'utf8')).toContain(JSON.stringify(first));
+    expect(head).toContain('<link rel="preload" as="fetch" crossorigin href="/api/items">');
+    expect(head).not.toContain('as="script"');
+    expect(readFileSync(join(out, draw!), 'utf8')).toMatch(/requestAnimationFrame\(f\)\}\)\("\/assets\/index-[\w-]+\.js",document\)/);
     expect(html.slice(html.indexOf('<body'))).not.toMatch(/<script/);
     const s = await serve(out);
     try {

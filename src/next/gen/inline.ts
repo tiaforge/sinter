@@ -44,6 +44,8 @@ export interface EarlyHead {
   links: string[];
   /** the resources the script requests: the page imports rt/handover.ts when there is any */
   early: string[];
+  /** the resources a `<link rel="preload" as="fetch">` requests */
+  linked?: string[];
   /** the resources that could go early and do not, each with why (the build's info line) */
   left: string[];
   /** the CSS branches' facts are set by `script` (the page needs no facts script of its own) */
@@ -90,6 +92,7 @@ export function earlyHead(parts: Parts, cfg: EarlyConfig = {}, facts: Fact[] = [
     const fixed = constant(parts.fns[def.u]!);
     if (x.p && !extra && fixed != null && !def.paginate?.model) {
       out.links.push(`<link rel="preload" as="fetch" ${set.c == 'include' ? 'crossorigin="use-credentials"' : 'crossorigin'} href="${attr(pagerFixed(fixed, def))}">`);
+      (out.linked ??= []).push(def.name);
       continue;
     }
     cands.push({ def, set, needs: !!x.r });

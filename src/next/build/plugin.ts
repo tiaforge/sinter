@@ -317,8 +317,11 @@ export const drawLoader = (src: string): string =>
 /**
  * Whether a page's first frame waits for data its draw cannot draw (CONTRACT.md "Draw pass" 7): a resource requested at
  * mount (no `when`) over HTTP (not a `call`: the app's own code, e.g. Caley's notifications) whose data is not embedded,
- * and that the draw does not draw from the inline script's response (`drawn`: requested early, not `cmpGated`, no
- * `then`; RealWorld's home is drawn so, its article is not: its body is a component's script).
+ * and that the draw does not draw from the inline script's response nor the HTML requests (`drawn`: requested early,
+ * not `cmpGated`, no `then`; or requested by a `<link rel="preload" as="fetch">`). RealWorld's article waits (its body
+ * is a component's script), its profile too (its articles: the inline script's cap leaves them to the page); its home
+ * does not: its articles are drawn, and its tags (a link's) the first-render file requested at the first frame renders
+ * soon enough (preloading it too: FCP +24 ms, its articles' LCP the same; measured, CONTRACT.md "Draw pass" 7).
  */
 export const waitsForData = (rs: ReadonlyArray<{ name: string; data?: number | null; when?: number | null; call?: unknown; then?: number | null }>, drawn: ReadonlySet<string> = new Set()) =>
   rs.some((x) => x.data == null && x.when == null && !x.call && !(drawn.has(x.name) && x.then == null));
@@ -386,7 +389,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
     const later = g.code !== null && !!parts.preload?.length;
     if (later) late.add(rel); else late.delete(rel);
     const code = g.code === null ? null : renderModule(g.code, o.config ?? null);
-    pages.set(rel, code === null ? null : { code, rest: g.rest ?? null, whole: g.rest ? renderModule(generatePage(parts, { ...opts, ...dopts }).code!, o.config ?? null) : code, late: later, draw: drawOf(rel, g.draw), waits: waitsForData(parts.ir.resources, drawnEarly(g.early?.early ?? [], parts)) });
+    pages.set(rel, code === null ? null : { code, rest: g.rest ?? null, whole: g.rest ? renderModule(generatePage(parts, { ...opts, ...dopts }).code!, o.config ?? null) : code, late: later, draw: drawOf(rel, g.draw), waits: waitsForData(parts.ir.resources, new Set([...drawnEarly(g.early?.early ?? [], parts), ...(g.early?.linked ?? [])])) });
     if (g.head) heads.set(rel, g.head); else heads.delete(rel);
     // the CSS branches' rules join the page's paint stylesheet (no inline <style>: no CSP change)
     const paint = g.css ? (parts.paint ?? '') + g.css : parts.paint;
