@@ -723,7 +723,10 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    comment, rows in item order). Values (text, attributes, classes, styles, `hidden`) are written as the paint pass's
    writers write them, on template nodes and on the page's own nodes (`data-sn` roots). It draws nothing the paint
    pass would not render synchronously (a branch waiting for a resource not embedded or early-read (11), a promise, the rest module's
-   templates, a closed dialog's content); a page with a draw module gets no CSS-branch variants (§3.2). DP-A's
+   templates, a closed dialog's content); a page with a draw module gets no CSS-branch variants (§3.2). A branch a
+   resource's page-load cache entry would show is not drawn when it holds a component's script (`cmpGated`, as in 11:
+   the draw leaves the script's element empty, so what follows would move when the runtime fills it; gen/index.ts
+   `drawIR`). DP-A's
    equality test: drawn DOM == paint-pass DOM for every fixture page and state.
 3. **The queue.** `self.sn$q`: a flat array, three entries per template instance it made, in the order it made them:
    `t, first, last` (`t` the template id, the index in `T`; `first` / `last` the instance's first and last top-level

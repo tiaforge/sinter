@@ -21,7 +21,7 @@ import { pathTable } from './compact.js';
 import { emitHandlers } from './emit-act.js';
 import { EARLY_CAP, earlyHead, type EarlyConfig, type EarlyHead } from './inline.js';
 import { plan } from './plan.js';
-import { emitDraw, skipDraw, type Draw } from './emit-draw.js';
+import { cmpGated, emitDraw, skipDraw, type Draw } from './emit-draw.js';
 import { Imports, RT, type Format } from './imports.js';
 
 export type { Format } from './imports.js';
@@ -273,7 +273,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   if (opts.draw) {
     const dim = new Imports(name);
     draw = br?.holds.length ? { code: null, reason: 'held placeholders (CSS branches)' } : emitDraw({
-      ir, fns: parts.fns, templates: templates.map((x, i) => (toRest.has(i) ? null : x)), im: dim, name, apis: opts.apis, format, unvary: !!br?.anchors.length, early: early?.early ?? [],
+      ir: drawIR(ir, parts.fns), fns: parts.fns, templates: templates.map((x, i) => (toRest.has(i) ? null : x)), im: dim, name, apis: opts.apis, format, unvary: !!br?.anchors.length, early: early?.early ?? [],
       setup: lang && (formats || readsLocale) ? [`${dim.rt('helpers', '$lang')}(${JSON.stringify(lang)});`] : [],
       calls: (u) => {
         const dt = datesFor(u);
@@ -319,6 +319,20 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
 }
 
 /** An array literal's elements, a hole for each null (no trailing holes). */
+/**
+ * The IR the draw module is written from. A component's script (a `cmp` binding, not a ref) fills its element after the
+ * paint pass, so the draw leaves it empty: a branch the page-load cache's data shows around one would paint without it,
+ * and what follows it would move when the runtime fills it (RealWorld's article on a repeat visit: `<md-view>`, CLS
+ * 0.36). The resources that pick such a branch (emit-draw.ts `cmpGated`) are drawn without their cache entry (as
+ * loading: the branch is the runtime's, rendered whole, as on a first visit).
+ */
+function drawIR(ir: Cx['ir'], fns: string[]): Cx['ir'] {
+  if (!ir.resources.some((r) => r.cache != null)) return ir;
+  const gated = cmpGated(ir, fns);
+  if (!ir.resources.some((r) => r.cache != null && gated.has(r.name))) return ir;
+  return { ...ir, resources: ir.resources.map((r) => { if (r.cache == null || !gated.has(r.name)) return r; const { cache: _, ...rest } = r; return rest; }) };
+}
+
 function arrayHoles(xs: Array<string | null>): string {
   let end = xs.length;
   while (end && xs[end - 1] == null) end--;

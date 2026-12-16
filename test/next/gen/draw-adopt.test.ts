@@ -101,3 +101,36 @@ test('a reserved-space placeholder that removes itself: none in templates; at th
   expect(b.querySelector('b')!.textContent).toBe('after true');
   delete FIXTURES['d-reserve'];
 });
+
+// A component with a script fills its element after the paint pass, so the draw leaves it empty: drawn from the
+// page-load cache, the branch around it would paint without it, and what follows it would move when the runtime fills
+// it (RealWorld's article on a repeat visit: `<md-view>`, CLS 0.36). Such a page's draw does not read the cache: the
+// branch is the runtime's, which renders it from the cache entry in one go. (A page without such a component draws
+// from the cache: draw.test.ts, "the page-load cache: an entry".)
+test('a cache entry over a component with a script: the draw leaves the branch to the runtime, which renders it whole', () => {
+  const html = `<!doctype html><html><head><title>t</title></head><body><sn-resource name="doc" src="/api/doc" cache></sn-resource><main><template data-sn-if="doc"><h1 data-sn-text="doc.title"></h1><x-fill data-sn-with="{ v: doc.body }"></x-fill><p class="after">after</p></template></main></body></html>`;
+  const fill = '<template data-sn-props="{ v: string }"><div class="fill"></div></template><script>export class XFill { }</script>';
+  FIXTURES['d-cmp-cache'] = { html, components: { 'x-fill': fill } };
+  modules['/src/components/x-fill.html.script.js'] = { XFill: class { declare root: Element; declare props: { v: string }; connected() { this.root.textContent = this.props.v; } } };
+  try {
+    const parts = () => compileFixture('d-cmp-cache');
+    const opts = { format: 'function' as const, todo: 'skip' as const, ...fixtureOpts('d-cmp-cache') };
+    const d = generatePage(parts(), { ...opts, draw: true, shareT: true });
+    expect(d.drawReason).toBeUndefined();
+    sessionStorage.setItem(`sn:c:${JSON.stringify(['/api/doc', null, null])}`, JSON.stringify({ t: Date.now(), items: { title: 'Cached', body: 'body' } }));
+    setEnv({ href: () => 'http://localhost/', fetch: () => new Promise<Response>(() => {}) });
+    const alone = generatePage(parts(), opts), a = box(alone);
+    mount(alone, a);
+    expect(a.querySelector('h1')!.textContent).toBe('Cached');
+    const b = box(d);
+    (new Function('sn$im', d.draw!)(sn$im) as (r: ParentNode) => unknown[])(b);
+    // nothing of the branch drawn: no frame with the title and `after` but not the component's content
+    expect(b.querySelector('h1, .after')).toBeNull();
+    mount(d, b);
+    expect(b.innerHTML).toBe(a.innerHTML);
+  } finally {
+    delete FIXTURES['d-cmp-cache'];
+    delete modules['/src/components/x-fill.html.script.js'];
+    sessionStorage.clear();
+  }
+});
