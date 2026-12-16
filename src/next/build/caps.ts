@@ -6,8 +6,12 @@
 // scripts included) + each module script's static import closure from Vite's build manifest (`imports`, never
 // `dynamicImports`) + the page's `<link rel="modulepreload">` files. Each file is counted once per page.
 // The next back end's first-render script (§2.2, amended after S7) runs at the end of <body>: inline, or one classic
-// blocking `<script src>` there (kind `render`). Structure: no classic blocking script in <head>; at most one render
-// script in <body>; the inline cap is the early-request script's (in <head>), not the render script's.
+// blocking `<script src>` there (kind `render`). Structure: no classic blocking script in <head> but one draw script
+// (D-draw, CONTRACT.md "Draw pass": `<page>-draw-<hash>.js`, kind `draw`, blocking or `async blocking="render"`: it
+// runs before the first paint either way); at most one render script in <body>, none
+// beside a draw script (the draw script requests the first-render file after the first paint); the inline cap is the
+// early-request script's (in <head>), not the render script's. Bytes before first paint: the inline head script and
+// the draw script with one, else everything before first render (the render script runs before the first paint).
 import { gzipSync } from 'node:zlib';
 
 /**
@@ -32,7 +36,15 @@ export const CAPS = {
   inline: 800,
   /** script files before first render (§4.4 structure checks) */
   files: 2,
+  /**
+   * bytes before first paint (gzip -9, per app and page; `PageReport.paint`): no caps yet (D-draw: reported, the user
+   * sets them)
+   */
+  firstPaint: {} as Record<string, Record<string, number>>,
 };
+
+/** A draw script's file (plugin.ts: `<page>-draw-<hash>.js`, the hash 8 base64url characters). */
+export const DRAW_FILE = /-draw-[\w-]{8}\.js$/;
 
 export const gzip9 = (b: Uint8Array | string): number => gzipSync(typeof b === 'string' ? Buffer.from(b) : b, { level: 9 }).length;
 
@@ -113,7 +125,7 @@ export function staticClosure(manifest: Manifest, files: string[]): string[] {
   return out;
 }
 
-export type FileKind = 'head' | 'render' | 'module' | 'import' | 'preload';
+export type FileKind = 'head' | 'draw' | 'render' | 'module' | 'import' | 'preload';
 export interface FileBytes { file: string; kind: FileKind; raw: number; gzip: number }
 export interface PageReport {
   page: string;
@@ -122,6 +134,11 @@ export interface PageReport {
   inline: { raw: number; gzip: number; render?: true }[];
   /** gzip -9 of each file + each inline script, summed */
   total: number;
+  /**
+   * gzip -9 of what runs before the first paint: with a draw script, it and the inline head scripts; else `total`
+   * (the first render runs before the first paint)
+   */
+  paint: number;
   /** raw bytes of the same */
   raw: number;
   /** files a page names that are not in the output (an off-site script, a missing file) */
@@ -137,21 +154,22 @@ export interface PageReport {
 export function firstRender(page: string, html: string, manifest: Manifest, read: (file: string) => Uint8Array | undefined, opts: { base?: string; size?: (b: Uint8Array) => number } = {}): PageReport {
   const size = opts.size ?? gzip9;
   const s = pageScripts(html);
-  const report: PageReport = { page, files: [], inline: [], total: 0, raw: 0, missing: [], problems: [] };
+  const report: PageReport = { page, files: [], inline: [], total: 0, paint: 0, raw: 0, missing: [], problems: [] };
   const kinds = new Map<string, FileKind>();
   const ordered: string[] = [];
   const add = (file: string, kind: FileKind) => { if (!kinds.has(file)) { kinds.set(file, kind); ordered.push(file); } };
-  let renders = s.render.length;
+  let renders = s.render.length, draws = 0;
   for (const e of s.external) {
     const f = toOutPath(e.src, opts.base);
     if (f === null) { report.missing.push(e.src); continue; }
-    const blocking = !e.module && !e.defer && !e.async;
-    if (blocking && !e.body) report.problems.push(`classic blocking <script src="${e.src}">`);
+    const blocking = !e.module && !e.defer && !e.async, draw = !e.module && !e.defer && !e.body && DRAW_FILE.test(f) && !draws++;
+    if (blocking && !e.body && !draw) report.problems.push(`classic blocking <script src="${e.src}">`);
     if (blocking && e.body) renders++;
     if (e.module) for (const g of staticClosure(manifest, [f])) add(g, g === f ? 'module' : 'import');
-    else add(f, blocking && e.body ? 'render' : 'head');
+    else add(f, draw ? 'draw' : blocking && e.body ? 'render' : 'head');
   }
   if (renders > 1) report.problems.push(`${renders} render scripts in the body (at most one)`);
+  if (renders && draws) report.problems.push('a render script beside a draw script (the draw script requests the first-render file)');
   for (const href of s.preloads) {
     const f = toOutPath(href, opts.base);
     if (f === null) { report.missing.push(href); continue; }
@@ -164,16 +182,19 @@ export function firstRender(page: string, html: string, manifest: Manifest, read
     report.files.push({ file, kind: kinds.get(file)!, raw: b.length, gzip: gz });
     report.total += gz;
     report.raw += b.length;
+    if (kinds.get(file) == 'draw') report.paint += gz;
   }
   for (const [code, render] of [...s.inline.map((c) => [c, false] as const), ...s.render.map((c) => [c, true] as const)]) {
     const b = Buffer.from(code);
     const gz = size(b);
     report.inline.push({ raw: b.length, gzip: gz, ...(render ? { render: true as const } : {}) });
     report.total += gz;
+    if (draws && !render) report.paint += gz;
     report.raw += b.length;
     if (!render && b.length > CAPS.inline) report.problems.push(`inline script of ${b.length} B (cap ${CAPS.inline} B raw)`);
   }
   if (report.files.length > CAPS.files) report.problems.push(`${report.files.length} script files before first render (at most ${CAPS.files})`);
+  if (!draws) report.paint = report.total;
   return report;
 }
 
@@ -185,6 +206,8 @@ export function checkCaps(app: string, pages: PageReport[], files: Record<string
   for (const p of pages) {
     const cap = CAPS.firstRender[app]?.[p.page];
     if (cap !== undefined && p.total > cap) out.push({ app, what: `${p.page} before first render`, bytes: p.total, cap });
+    const pc = CAPS.firstPaint[app]?.[p.page];
+    if (pc !== undefined && p.paint > pc) out.push({ app, what: `${p.page} before first paint`, bytes: p.paint, cap: pc });
     for (const i of p.inline) if (!i.render && i.raw > CAPS.inline) out.push({ app, what: `${p.page} inline script (raw)`, bytes: i.raw, cap: CAPS.inline });
   }
   const fileCap = CAPS.file[app];

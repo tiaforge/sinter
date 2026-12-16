@@ -94,8 +94,29 @@ describe('caps: before first render', () => {
     expect(two.problems).toEqual(['2 render scripts in the body (at most one)']);
   });
 
+  it('one draw script in <head> (D-draw): blocking or async render-blocking; bytes before first paint', () => {
+    const fs: Record<string, string> = { ...files, 'assets/p-draw-AbCd_-12.js': 'dddd', 'assets/q-draw-AbCd_-13.js': 'e' };
+    const rd = (f: string) => (f in fs ? Buffer.from(fs[f]) : undefined);
+    const ok = firstRender('p.html', '<html><head><script>ab</script><script async blocking="render" src="/assets/p-draw-AbCd_-12.js"></script><script defer src="/assets/head.js"></script></head><body></body></html>', manifest, rd, { size });
+    expect(ok.files.map((f) => [f.file, f.kind])).toEqual([['assets/p-draw-AbCd_-12.js', 'draw'], ['assets/head.js', 'head']]);
+    expect(ok.problems).toEqual([]);
+    expect(ok.paint).toBe((2 + 4) * 10);
+    expect(ok.total).toBe((2 + 4 + 1) * 10);
+    const blocking = firstRender('p.html', '<head><script src="/assets/p-draw-AbCd_-12.js"></script></head><body></body>', manifest, rd, { size });
+    expect([blocking.files[0]!.kind, blocking.problems, blocking.paint]).toEqual(['draw', [], 40]);
+    // a second one, one beside a render script, a blocking head script that is no draw script
+    const two = firstRender('p.html', '<head><script src="/assets/p-draw-AbCd_-12.js"></script><script src="/assets/q-draw-AbCd_-13.js"></script><script src="/assets/head.js"></script></head><body><script>r</script></body>', manifest, rd, { size });
+    expect(two.problems).toEqual([
+      'classic blocking <script src="/assets/q-draw-AbCd_-13.js">', 'classic blocking <script src="/assets/head.js">',
+      'a render script beside a draw script (the draw script requests the first-render file)', '3 script files before first render (at most 2)',
+    ]);
+    // without a draw script, the first render runs before the first paint
+    const none = firstRender('p.html', '<head><script>ab</script></head><body><script src="/assets/head.js"></script></body>', manifest, rd, { size });
+    expect(none.paint).toBe(none.total);
+  });
+
   it('checks the caps', () => {
-    const page = (name: string, total: number, inline: number[] = []) => ({ page: name, files: [], inline: inline.map((raw) => ({ raw, gzip: 0 })), total, raw: 0, missing: [], problems: [] });
+    const page = (name: string, total: number, inline: number[] = []) => ({ page: name, files: [], inline: inline.map((raw) => ({ raw, gzip: 0 })), total, paint: total, raw: 0, missing: [], problems: [] });
     const home = CAPS.firstRender.realworld!['index.html']!, weather = CAPS.firstRender.weather!['index.html']!;
     expect(checkCaps('realworld', [page('index.html', home), page('other.html', 99999)], { 'a.js': 69632 })).toEqual([]);
     expect(checkCaps('realworld', [page('index.html', home + 1, [801])], { 'a.js': 69633 })).toEqual([

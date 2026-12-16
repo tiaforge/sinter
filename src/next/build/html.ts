@@ -99,12 +99,15 @@ export function withRender(html: string, script: RenderScript | null, head: stri
 }
 
 /**
- * A page with a draw script (CONTRACT.md "Draw pass"): the inline head script (`head`), then the draw script, a classic
- * blocking `<script src>`, where main's head scripts went (before the stylesheets: it prepares while they load, and
- * draws once the document is parsed); no render script in the body (the draw script requests it after the first paint).
+ * A page with a draw script (CONTRACT.md "Draw pass"): the inline head script (`head`), then the draw script where
+ * main's head scripts went (before the stylesheets), `async blocking="render"`: requested first, it prepares while the
+ * stylesheets load, draws once the document is parsed, and no frame is painted before it ran; and it does not hold the
+ * parser, so the stylesheets are requested at once (a parser-blocking script there leaves them to the preload
+ * scanner, which a CSP `<meta>` stops: +130 ms on Caley; the build's own `<meta>` stays first in `<head>`, governing
+ * every script). No render script in the body: the draw script requests it after the first paint.
  */
 export function withDraw(html: string, src: string, head: string | null = null): string {
-  const tag = `${head ? `<script>${inlineCode(head)}</script>` : ''}<script src="${attr(src)}"></script>`;
+  const tag = `${head ? `<script>${inlineCode(head)}</script>` : ''}<script async blocking="render" src="${attr(src)}"></script>`;
   let first = true;
   const out = html.replace(HEAD_MARK, () => (first ? ((first = false), tag) : ''));
   return first ? withHead(out, null, [tag]) : out;

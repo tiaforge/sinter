@@ -88,11 +88,12 @@ try {
     const mixed = Object.entries(fileGroups).filter(([, g]) => mixesRenderers(g.keys())).map(([f]) => f);
 
     console.log(`== ${app} (${rel}, backend ${process.env.SINTER_BACKEND || 'main'}): before first render, gzip -9 per file, summed`);
-    console.log(`${pad('page', 22)} files  inline B  ${'raw B'.padStart(7)}  ${'gzip B'.padStart(7)}  cap`);
+    console.log(`${pad('page', 22)} files  inline B  ${'raw B'.padStart(7)}  ${'gzip B'.padStart(7)}  cap    ${'paint B'.padStart(7)}  (before first paint: the head's inline script + a draw script; else all)`);
     for (const p of pages) {
       const cap = CAPS.firstRender[app]?.[p.page];
       const inl = p.inline.reduce((s, i) => s + i.raw, 0);
-      console.log(`${pad(p.page, 22)} ${String(p.files.length).padStart(5)}  ${String(inl).padStart(8)}  ${num(p.raw)}  ${num(p.total)}  ${cap ? `${cap}${p.total > cap ? ' OVER' : ''}` : '-'}`);
+      const pc = CAPS.firstPaint[app]?.[p.page];
+      console.log(`${pad(p.page, 22)} ${String(p.files.length).padStart(5)}  ${String(inl).padStart(8)}  ${num(p.raw)}  ${num(p.total)}  ${pad(cap ? `${cap}${p.total > cap ? ' OVER' : ''}` : '-', 6)} ${num(p.paint)}${pc ? `  cap ${pc}${p.paint > pc ? ' OVER' : ''}` : ''}`);
     }
     console.log(`\n${app}: files per page (kind, gzip B)`);
     for (const p of pages) console.log(`  ${pad(p.page, 20)} ${p.files.map((f) => `${f.file.split('/').pop()} ${f.kind} ${f.gzip}`).join(', ')}${p.inline.length ? `, inline ${p.inline.map((i) => `${i.render ? 'render ' : ''}${i.raw} raw/${i.gzip}`).join(' ')}` : ''}`);
