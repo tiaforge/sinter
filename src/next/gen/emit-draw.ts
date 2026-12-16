@@ -3,8 +3,8 @@
 // `T`). It reads the first frame's data (state inits, `$url`, embedded resource data), clones the templates and writes
 // their values with dom.ts's value writers (what the paint pass writes, compared the same way), with no scope objects
 // of the runtime, effects, marks or list reconciliation: a branch is the template its condition picks, a list a loop
-// over its items. Each template instance it clones is recorded in creation order (`sn$q`: `{ t, h, n }`, the template
-// id, its HTML and the instance's top nodes, the paint pass's clone order), so the runtime's paint pass adopts the
+// over its items. Each template instance it clones is recorded in creation order (`sn$q`: flat, `t, first, last` per
+// instance: the template id and the instance's first and last top-level node, in the paint pass's clone order), so the runtime's paint pass adopts the
 // drawn nodes in place of cloning (CONTRACT.md "The draw module").
 //
 // What it does not cover gives no draw module (`Draw.code` null, `Draw.reason` saying what): the page keeps its paint
