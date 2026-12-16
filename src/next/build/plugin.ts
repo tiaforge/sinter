@@ -282,6 +282,9 @@ export const SPLIT_MIN = 1024;
 /** A page's code for the builds: the first-render module, its rest module, and the page in one module (no split). */
 interface PageCode { code: string; rest: string | null; whole: string; late?: boolean; draw?: string | null }
 
+/** `SINTER_NEXT_DRAW`: `1` generated draw modules (gen/emit-draw.ts, off by default until the gate decides), or a directory. */
+const drawSwitch = (): string | undefined => (globalThis.process?.env as Switches | undefined)?.SINTER_NEXT_DRAW || undefined;
+
 /**
  * A page's draw module (CONTRACT.md "Draw pass"): gen's (`GeneratedPage.draw`), else, for measurements and tests until
  * gen writes them, a hand-written one: `SINTER_NEXT_DRAW` names a directory, `<dir>/<page>.js` the page's
@@ -289,8 +292,8 @@ interface PageCode { code: string; rest: string | null; whole: string; late?: bo
  */
 function drawOf(rel: string, gen?: string | null): string | null {
   if (gen) return gen;
-  const dir = (globalThis.process?.env as Switches | undefined)?.SINTER_NEXT_DRAW;
-  const f = dir ? `${dir}/${rel}.js` : null;
+  const dir = drawSwitch();
+  const f = dir && dir !== '1' ? `${dir}/${rel}.js` : null;
   return f && existsSync(f) ? readFileSync(f, 'utf8') : null;
 }
 
@@ -338,7 +341,10 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
       ...(o.dev ? {} : { early: (declared && 'headers' in declared ? { headers: declared.headers } : {}) satisfies EarlyConfig }),
     };
     // builds split each page (task 1.12); dev serves it whole
-    const g = generatePage(parts, { ...opts, ...(o.dev ? {} : { split: REST }) });
+    // a build with draw modules (`SINTER_NEXT_DRAW=1`): a page the draw emitter covers is generated without CSS
+    // branches (the draw script draws the anchors), one it does not keeps them
+    let g = generatePage(parts, { ...opts, ...(o.dev ? {} : { split: REST }), ...(!o.dev && drawSwitch() === '1' ? { draw: true, branches: false } : {}) });
+    if (g.draw === null) g = generatePage(parts, { ...opts, split: REST });
     if (g.early) earlies.set(rel, g.early); else earlies.delete(rel);
     // (one <head> script: the CSS branches' facts, then the early requests)
     const inline = (g.head ? g.head.length + 1 : 0) + (g.early?.script?.length ?? 0);

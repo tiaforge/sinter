@@ -15,7 +15,7 @@ export interface Switches {
   SINTER_BACKEND?: string;
   /** `inline` or `file`: how the next back end delivers each page's first-render script, over `sinter({ next: { render } })` (next/build/plugin.ts) */
   SINTER_NEXT_RENDER?: string;
-  /** a directory of hand-written draw modules, `<dir>/<page>.js` (next/build/plugin.ts `drawOf`; measurements and tests until gen writes them) */
+  /** `1`: draw modules from gen/emit-draw.ts; a directory: hand-written ones, `<dir>/<page>.js` (next/build/plugin.ts `drawOf`, measurements and tests) */
   SINTER_NEXT_DRAW?: string;
 
   // routes: `0` turns one off, and the compile or build goes the way it went before the route
