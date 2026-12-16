@@ -41,6 +41,11 @@ export const CAPS = {
    * sets them)
    */
   firstPaint: {} as Record<string, Record<string, number>>,
+  /**
+   * a page's draw script, gzip -9 (HARD, every app and page: user decision after D-draw, against files growing until the
+   * gains are gone); with the inline cap, what runs before the first paint is bounded
+   */
+  draw: 4096,
 };
 
 /** A draw script's file (plugin.ts: `<page>-draw-<hash>.js`, the hash 8 base64url characters). */
@@ -139,6 +144,8 @@ export interface PageReport {
    * (the first render runs before the first paint)
    */
   paint: number;
+  /** the draw script's gzip -9, if the page has one */
+  draw?: number;
   /** raw bytes of the same */
   raw: number;
   /** files a page names that are not in the output (an off-site script, a missing file) */
@@ -182,7 +189,7 @@ export function firstRender(page: string, html: string, manifest: Manifest, read
     report.files.push({ file, kind: kinds.get(file)!, raw: b.length, gzip: gz });
     report.total += gz;
     report.raw += b.length;
-    if (kinds.get(file) == 'draw') report.paint += gz;
+    if (kinds.get(file) == 'draw') { report.paint += gz; report.draw = gz; if (gz > CAPS.draw) report.problems.push(`draw script ${file} of ${gz} B gzip (cap ${CAPS.draw} B)`); }
   }
   for (const [code, render] of [...s.inline.map((c) => [c, false] as const), ...s.render.map((c) => [c, true] as const)]) {
     const b = Buffer.from(code);
@@ -206,6 +213,7 @@ export function checkCaps(app: string, pages: PageReport[], files: Record<string
   for (const p of pages) {
     const cap = CAPS.firstRender[app]?.[p.page];
     if (cap !== undefined && p.total > cap) out.push({ app, what: `${p.page} before first render`, bytes: p.total, cap });
+    if (p.draw !== undefined && p.draw > CAPS.draw) out.push({ app, what: `${p.page} draw script`, bytes: p.draw, cap: CAPS.draw });
     const pc = CAPS.firstPaint[app]?.[p.page];
     if (pc !== undefined && p.paint > pc) out.push({ app, what: `${p.page} before first paint`, bytes: p.paint, cap: pc });
     for (const i of p.inline) if (!i.render && i.raw > CAPS.inline) out.push({ app, what: `${p.page} inline script (raw)`, bytes: i.raw, cap: CAPS.inline });

@@ -103,7 +103,11 @@ describe('caps: before first render', () => {
     expect(ok.paint).toBe((2 + 4) * 10);
     expect(ok.total).toBe((2 + 4 + 1) * 10);
     const blocking = firstRender('p.html', '<head><script src="/assets/p-draw-AbCd_-12.js"></script></head><body></body>', manifest, rd, { size });
-    expect([blocking.files[0]!.kind, blocking.problems, blocking.paint]).toEqual(['draw', [], 40]);
+    expect([blocking.files[0]!.kind, blocking.problems, blocking.paint, blocking.draw]).toEqual(['draw', [], 40, 40]);
+    // the draw script's hard cap
+    const big = firstRender('p.html', '<head><script src="/assets/p-draw-AbCd_-12.js"></script></head><body></body>', manifest, rd, { size: (b) => b.length * 1025 });
+    expect(big.problems).toEqual([`draw script assets/p-draw-AbCd_-12.js of 4100 B gzip (cap ${CAPS.draw} B)`]);
+    expect(checkCaps('any', [big], {})).toEqual([{ app: 'any', what: 'p.html draw script', bytes: 4100, cap: CAPS.draw }]);
     // a second one, one beside a render script, a blocking head script that is no draw script
     const two = firstRender('p.html', '<head><script src="/assets/p-draw-AbCd_-12.js"></script><script src="/assets/q-draw-AbCd_-13.js"></script><script src="/assets/head.js"></script></head><body><script>r</script></body>', manifest, rd, { size });
     expect(two.problems).toEqual([

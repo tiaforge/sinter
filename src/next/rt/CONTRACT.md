@@ -750,3 +750,14 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    requests the rest module as today (split.ts).
 8. **Cost for pages without one.** The adoption code is compiled out of a page whose bundle has no draw module (the
    nested build defines `__SN_DRAW__` false). Unbundled (render(), dev) it is in, and inert without `sn$q`.
+9. **`T` reuse (format fixed; runtime side not implemented yet).** The draw module carries only the templates it
+   clones. It exposes them as `self.sn$T`: a sparse array by template id (the page's `T` index, stable: the same ids
+   as the first module's `T`), holes for templates it does not carry. A first-render script built for a page with a
+   draw module ships a `T` holding only the ids the draw module does not carry (holes for the others: `[, , "<b>…"]`)
+   and `page()` fills its holes from `sn$T` (`T[i] ??= sn$T[i]`) before the paint pass; the rest module fills its own
+   holes as today (split.ts). The build checks at bundle time that every id the first script's code clones is in one
+   of the two; a draw script that failed to run leaves holes: then the runtime asks for the rest of `T` (a fallback
+   file, or the page reloads without the draw script) — to be decided with the implementation.
+10. **Caps (HARD, caps.ts).** A page's draw script ≤ `CAPS.draw` (4096 B gzip -9) and its inline early script
+   ≤ 800 B raw; over either, `caps --check` fails. `caps --report` prints each page's draw bytes and bytes before first
+   paint.

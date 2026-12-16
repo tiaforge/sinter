@@ -93,7 +93,7 @@ try {
       const cap = CAPS.firstRender[app]?.[p.page];
       const inl = p.inline.reduce((s, i) => s + i.raw, 0);
       const pc = CAPS.firstPaint[app]?.[p.page];
-      console.log(`${pad(p.page, 22)} ${String(p.files.length).padStart(5)}  ${String(inl).padStart(8)}  ${num(p.raw)}  ${num(p.total)}  ${pad(cap ? `${cap}${p.total > cap ? ' OVER' : ''}` : '-', 6)} ${num(p.paint)}${pc ? `  cap ${pc}${p.paint > pc ? ' OVER' : ''}` : ''}`);
+      console.log(`${pad(p.page, 22)} ${String(p.files.length).padStart(5)}  ${String(inl).padStart(8)}  ${num(p.raw)}  ${num(p.total)}  ${pad(cap ? `${cap}${p.total > cap ? ' OVER' : ''}` : '-', 6)} ${num(p.paint)}${p.draw !== undefined ? `  draw ${p.draw}${p.draw > CAPS.draw ? ' OVER' : ''}` : ''}${pc ? `  cap ${pc}${p.paint > pc ? ' OVER' : ''}` : ''}`);
     }
     console.log(`\n${app}: files per page (kind, gzip B)`);
     for (const p of pages) console.log(`  ${pad(p.page, 20)} ${p.files.map((f) => `${f.file.split('/').pop()} ${f.kind} ${f.gzip}`).join(', ')}${p.inline.length ? `, inline ${p.inline.map((i) => `${i.render ? 'render ' : ''}${i.raw} raw/${i.gzip}`).join(' ')}` : ''}`);
