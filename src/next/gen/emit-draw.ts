@@ -66,7 +66,6 @@ function emit(d: DrawIn): string {
   const { ir, fns, im } = d;
   const no = (what: string): never => { throw new Skip(what); };
   if (ir.syncs?.length) no('server-event streams');
-  if (ir.si) no('`data-sn-signed-in`');
   if (ir.now) no('`$now`');
   if (fns.some((f) => /\$\.\$now\b/.test(f))) no('`$now`');
   if (fns.some((f) => /\$\.\$locale\b/.test(f))) no('`$locale`');
@@ -106,6 +105,10 @@ function emit(d: DrawIn): string {
         return `${need('L')}(${e}, ${b.x}, () => ${val(b, s, e)}, ${lit(t.item)}, ${lit(t.index ?? 0)}, ${lit(t.ii ?? `$i${b.x}`)}, ${s});`;
       }
       case 'on': return null;
+      // a component's script (components.ts: its instance connects after the paint) or a ref: nothing drawn
+      case 'cmp': return null;
+      // `data-sn-import`'s loads are the runtime's; a reserved space's placeholder (compiler/space.ts) removes itself
+      case 'imp': return b.e ? `try { ${val(b, s, e)}; } catch {}` : null;
       case 'model':
         if (b.p != null) no('persisted models');
         return `try { ${need('W')}(${e}, ${lit(b.n)}, ${val(b, s, e)}); } catch {}`;
@@ -151,6 +154,7 @@ function emit(d: DrawIn): string {
   const res = resources(d, F, need, no, L.R);
   const roots = nodes(ir.roots, (nd) => `${L.R}(${nd.id})`, '$', '  ');
   const setupUrl = urlSetup(d);
+  const guard = ir.si ? [`  { let k; try { k = ${ir.si.t.s == 's' ? 'sessionStorage' : 'localStorage'}.getItem(${lit(ir.si.t.k)}) || null; } catch { k = null; } try { if (!k${ir.si.f != null ? ` && ${F(ir.si.f)}($)` : ''}) return ${L.Q}; } catch {} }`] : [];
 
   const fnLines = [...used].sort((a, b) => a - b).map((i) => `const ${fname.get(i)} = ${fns[i]};`);
   const decl = d.calls([...used]);
@@ -165,6 +169,9 @@ function emit(d: DrawIn): string {
     ...(d.unvary ? ['  for (const e of root.querySelectorAll("[data-sn-v]:not([data-sn-h])")) e.remove();'] : []),
     ...d.setup.map((l) => '  ' + l),
     ...setupUrl,
+    // `data-sn-signed-in` (signed-in.ts `guard`): signed out, the visitor goes to sign in and nothing is drawn
+    // (with a condition: when it holds; a condition that throws keeps the page)
+    ...guard,
     ...makes,
     ...res,
     ...roots,
@@ -184,10 +191,6 @@ function emit(d: DrawIn): string {
   }
 }
 
-/**
- * The resources' code: each sets `$.$r[name]` and `$.$meta[name]` as res.ts leaves them after the paint pass's first
- * run: its embedded data (res-embed.ts: select, key dedupe, order), else loading (a URL) or not (no URL, `when` false).
- */
 /** Whether a page has handlers (events.ts `listen` runs: the early events' queue is taken). */
 const hasHandlers = (ir: DrawIn['ir']): boolean => [...ir.roots, ...ir.templates.flatMap((t) => t?.nodes ?? [])].some((nd) => nd.b.some((b) => b.k == 'on' || b.k == 'model'));
 
@@ -208,6 +211,10 @@ function run(L: Record<string, string>, ev: string[], handlers: boolean): string
   ];
 }
 
+/**
+ * The resources' code: each sets `$.$r[name]` and `$.$meta[name]` as res.ts leaves them after the paint pass's first
+ * run: its embedded data (res-embed.ts: select, key dedupe, order), else loading (a URL) or not (no URL, `when` false).
+ */
 function resources(d: DrawIn, F: (i: number) => string, need: (h: string) => string, no: (w: string) => never, R: string): string[] {
   const { ir, fns } = d;
   if (!ir.resources.length) return [];
@@ -215,14 +222,13 @@ function resources(d: DrawIn, F: (i: number) => string, need: (h: string) => str
   const byScope = new Map<number, string[]>();
   const order: number[] = [];
   for (const r of ir.resources) {
-    if (r.call) no('`call` resources');
     if (r.paginate) no('paginated resources');
     if (r.then != null) no('a resource\'s `then`');
-    if (r.cache != null) no('the page-load cache (`cache`)');
     if (r.each || r.fx || r.refresh != null || r.body != null) no('`each`, `file:`, `refresh` or POST resources');
-    if (r.u == null) no(`resource \`${r.name}\` without a URL`);
+    if (!r.call && r.u == null) no(`resource \`${r.name}\` without a URL`);
     if (r.order && fns.some((f) => /\$\.\$locale\s*=(?!=)/.test(f))) no('`order` with `$locale` writes');
-    const tok = token(d, r);
+    // (a `call` resource's "URL" is its arguments: res-call.ts; it never takes a token)
+    const tok = r.call ? null : token(d, r);
     const o: string[] = [];
     if (r.when != null) o.push(`w: ${F(r.when)}`);
     if (r.key) o.push(`k: ${lit(r.key)}`);
@@ -232,10 +238,11 @@ function resources(d: DrawIn, F: (i: number) => string, need: (h: string) => str
     if (r.ls) o.push('ls: 1');
     if (r.data != null) o.push(`e: ${r.data}`);
     if (tok) o.push(`a: ${tok}`);
+    if (r.cache != null) o.push(`c: ${r.cache || 0}`);
     if (r.so && r.data != null) { if (!tok) no('an optional token\'s signed-out data without its API'); o.push('so: 1'); }
     const s = r.scope ?? -1;
     if (!byScope.has(s)) { byScope.set(s, []); order.push(s); }
-    byScope.get(s)!.push(`${need('E')}(${lit(r.name)}, ${F(r.u)}, { ${o.join(', ')} }, $);`);
+    byScope.get(s)!.push(`${need('E')}(${lit(r.name)}, ${F(r.call ? r.call.args : r.u!)}, { ${o.join(', ')} }, $);`);
   }
   out.push(...(byScope.get(-1) ?? []).map((l) => '  ' + l));
   // (state scopes in root order, as emit-res.ts does when no init reads a later resource)
@@ -372,7 +379,14 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
       `        return;`,
       `      }`,
       `    }`,
-      `    if (url == null || (o.a && tok == null && (!o.a.r || o.a.r.some((p) => ${L.same}(p, ${L.path}(o.a.b, url)))))) { if (o.t) meta.total = null; meta.loadedAt = url == null ? null : new Date(); }`,
+      // the page-load cache (res-cache.ts): an entry not too old shows while the load runs
+      `    if (o.c != null && url) try {`,
+      `      const c = JSON.parse(sessionStorage.getItem("sn:c:" + JSON.stringify([url, o.s ?? null, o.t ?? null])));`,
+      `      if (c && !(o.c && Date.now() - c.t > o.c)) { $.$r[name] = c.items; if (o.t && meta.total !== c.total) meta.total = c.total; }`,
+      `    } catch {}`,
+      // no URL: no load (the first run's URL is null as before); signed out of a token it needs: loaded empty
+      `    if (url == null) return;`,
+      `    if (o.a && tok == null && (!o.a.r || o.a.r.some((p) => ${L.same}(p, ${L.path}(o.a.b, url))))) { $.$r[name] = empty; if (o.t) meta.total = null; meta.loadedAt = new Date(); }`,
       `    else meta.loading = true;`,
       `  };`,
     );

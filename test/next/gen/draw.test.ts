@@ -74,6 +74,11 @@ const EXTRA: Record<string, Fixture> = {
 <p data-sn-text="$meta.tags.loading ? 'loading' : tags?.join(',')"></p>`),
     apis: { main: { base: '/api', default: true, token: { storage: 'local:jwt', scheme: 'Token', required: ['GET /user'] }, operations: { 'GET /user': {}, 'GET /tags': {} } } },
   },
+  // `data-sn-signed-in` with a condition: signed out and the condition true, nothing is drawn (the visitor goes to sign in)
+  'd-guard': {
+    html: `<!doctype html><html data-sn-signed-in="$url.feed == 'following'"><head><title>t</title></head><body><sn-resource name="user" src="/user"></sn-resource><p data-sn-text="'feed ' + ($url.feed ?? '-') + ' ' + !!user"></p></body></html>`,
+    apis: { main: { base: '/api', default: true, token: { storage: 'local:jwt', scheme: 'Token', signIn: '/login' }, operations: { 'GET /user': {} } } },
+  },
 };
 Object.assign(FIXTURES, EXTRA);
 
@@ -98,6 +103,8 @@ afterEach(() => {
   setEnv(null);
   R.apis = [];
   localStorage.clear();
+  sessionStorage.clear();
+  document.documentElement.hidden = false;
 });
 
 /** A container with the page's body. */
@@ -140,7 +147,7 @@ function both(g: GeneratedPage, st: State = {}): { paint: string; draw: string }
 }
 
 /** The pages the draw covers, and why the others are not. */
-const COVERED = ['text', 'values', 'branches', 'lists', 'lets', 'rows', 'choice', 'runs', 'helpers', 'early', 'd-when', 'd-nested', 'd-models', 'd-embed', 'd-token'];
+const COVERED = ['text', 'values', 'branches', 'lists', 'lets', 'rows', 'choice', 'runs', 'helpers', 'early', 'inline', 'single', 'd-guard', 'd-when', 'd-nested', 'd-models', 'd-embed', 'd-token'];
 
 describe('the draw module draws what the paint pass paints', () => {
   for (const name of Object.keys(FIXTURES)) {
@@ -193,6 +200,9 @@ describe('states', () => {
     ['signed out', 'd-token', {}],
     ['signed in', 'd-token', { storage: { jwt: 'abc' } }],
     ['`$url` read', 'early', { href: 'http://localhost/?tab=mine' }],
+    ['guarded, signed out, condition false', 'd-guard', {}],
+    ['guarded, signed out, condition true', 'd-guard', { href: 'http://localhost/?feed=following' }],
+    ['guarded, signed in', 'd-guard', { href: 'http://localhost/?feed=following', storage: { jwt: 'x' } }],
   ];
   for (const [what, name, st] of cases) {
     test(`${name}: ${what}`, () => {
