@@ -159,8 +159,9 @@ CALEY_DIR=/path/to/caley node bench/gate/gate.mjs quick --app caley --cells thr.
   own sign-in page, so a build whose sign-in page does not work yet is measured too), then the HTTP cache is cleared:
   a cold load is a true first visit;
 - the build's cache key includes `CALEY_DIR`;
-- pages: mail, calendar, contacts, settings, tasks (quick: mail, contacts, calendar); no content selectors yet, so
-  "shown" is n/a and FCP, LCP and 98% text are gated; API requests counted are same-origin `/api/`;
+- pages: mail, calendar, contacts, settings, tasks (quick: mail, contacts, calendar); content selectors on contacts
+  (the first contact row) and settings (the first CalDAV account's name), elsewhere "shown" is n/a and FCP, LCP and
+  98% text are gated; API requests counted are same-origin `/api/`;
 - the backend sends a CSP: builds with inline scripts need their hashes in it, or `--strip-csp` for an experiment;
 - HTTP/2 (`h2` cells) is what the spikes used for Caley.
 

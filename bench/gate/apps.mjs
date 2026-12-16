@@ -80,8 +80,10 @@ const freePort = () => new Promise((ok) => { const s = net.createServer().listen
 export const caley = {
   name: 'caley',
   pages: {
-    mail: { path: '/en/mail/' }, calendar: { path: '/en/calendar/' }, contacts: { path: '/en/contacts/' },
-    settings: { path: '/en/settings/' }, tasks: { path: '/en/tasks/' },
+    mail: { path: '/en/mail/' }, calendar: { path: '/en/calendar/' },
+    // the first contact row (not the aria-hidden placeholder rows) / the first CalDAV account's name
+    contacts: { path: '/en/contacts/', shown: '.contact-row:not(.contact-placeholder)' },
+    settings: { path: '/en/settings/', shown: '.settings-account h4' }, tasks: { path: '/en/tasks/' },
   },
   quick: ['mail', 'contacts', 'calendar'],
   full: ['mail', 'calendar', 'contacts', 'settings', 'tasks'],
