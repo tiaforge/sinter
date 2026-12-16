@@ -761,11 +761,14 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    the page's root listener: an event on an element with handlers is queued for the rest module and replayed
    (split.ts), as an event between the passes is today.
 7. **Loading the rest.** The build appends to the draw script the loader of the page's first-render script (a file):
-   it is requested once the document is parsed and a frame has been drawn (`requestAnimationFrame`, then a task).
-   Preloaded only when the page's first frame waits for data the draw cannot draw (a resource not embedded:
-   `<link rel="preload" as="script">` after the stylesheets, html.ts `withDraw`): the content needs the runtime, and a
-   request after the first paint cost RealWorld's article +200 ms of shown; a page the draw shows whole is not
-   preloaded (any preload, `fetchpriority=low` too, slowed Caley's stylesheets: +72 ms FCP). The first-render script
+   inserted (`<script src>`, async: low priority) at the first frame once the document is parsed
+   (`requestAnimationFrame`: no frame is drawn before the stylesheets are in, so the request leaves as soon as they
+   are, not beside them), and run after that frame is painted (its response is a later task); nothing with `sn$si`.
+   Preloaded with the stylesheets only when the page's first frame waits for data the draw cannot draw (a resource
+   not embedded: `<link rel="preload" as="script">` after the stylesheets, html.ts `withDraw`): the content needs the
+   runtime, and a request after the first paint cost RealWorld's article +200 ms of shown; a page the draw shows
+   whole is not preloaded (any preload, `fetchpriority=low` too, slows the stylesheets: Chrome does not hold a
+   preload back for them; Caley's contacts +72 ms FCP, RealWorld's home +25..48). The first-render script
    requests the rest module as today (split.ts); a preload of the rest beside the first-render file slowed both
    (measured). Under `firstPaint: false` no page gets a draw module (the parsed HTML is the first frame: the
    first-render script stays async, and its requests leave at once).

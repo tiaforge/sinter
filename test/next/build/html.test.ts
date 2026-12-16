@@ -2,7 +2,7 @@
 // body, inline or a file preloaded from the head; the CSS-only entry's module script removed; main's head mark gone.
 import { describe, expect, test } from 'vitest';
 import { inlineCode, withDraw, withoutModule, withRender } from '../../../src/next/build/html.js';
-import { waitsForData } from '../../../src/next/build/plugin.js';
+import { drawLoader, waitsForData } from '../../../src/next/build/plugin.js';
 
 const page = '<!doctype html><html><head><title>t</title><!--sn-head-0123abcd-->\n  <link rel="stylesheet" href="/a.css">\n</head><body><p>x</p>\n</body></html>';
 
@@ -54,6 +54,19 @@ describe('withDraw', () => {
     expect(out).toContain('<title>t</title><script async blocking="render" src="/assets/p-draw-12345678.js"></script>');
     expect(out).toContain('<link rel="stylesheet" href="/a.css">\n  <link rel="preload" as="script" href="/assets/p-1.js">\n</head>');
     expect(out).not.toContain('<script src');
+  });
+  test('the loader: the first-render script inserted at the first frame once the document is parsed; nothing after a sign-in redirect', () => {
+    const run = (si: boolean, states: string[]) => {
+      const added: Array<Record<string, unknown>> = [], frames: Array<() => void> = [];
+      const d = { readyState: states.shift(), head: { append: (x: Record<string, unknown>) => added.push(x) }, createElement: (t: string) => ({ tag: t }) };
+      new Function('self', 'document', 'requestAnimationFrame', drawLoader('/p.js'))(si ? { sn$si: 1 } : {}, d, (f: () => void) => frames.push(f));
+      // (no frame before the stylesheets are in: each frame here is one the browser drew)
+      while (frames.length) { frames.shift()!(); d.readyState = states.shift() ?? d.readyState; if (added.length) break; }
+      return added;
+    };
+    expect(run(false, ['interactive'])).toEqual([{ tag: 'script', src: '/p.js' }]);
+    expect(run(false, ['loading', 'loading', 'interactive'])).toEqual([{ tag: 'script', src: '/p.js' }]);
+    expect(run(true, ['interactive'])).toEqual([]);
   });
   test('which first frames wait: a resource over HTTP requested at mount whose data is neither embedded nor drawn from an early response', () => {
     expect(waitsForData([{ name: 'a', data: null }])).toBe(true);

@@ -304,12 +304,15 @@ function drawOf(rel: string, gen?: string | null): string | null {
 }
 
 /**
- * The end of a draw script (CONTRACT.md "Draw pass" 7): page `src`'s first-render script requested once the document
- * is parsed and a frame drawn (a frame, then a task), not before: a request with the stylesheets slows them (unless
- * the first frame waits for data: then the HTML preloads it, `withDraw`, and this only runs it).
+ * The end of a draw script (CONTRACT.md "Draw pass" 7): page `src`'s first-render script, inserted (async: priority
+ * low) at the first frame once the document is parsed, i.e. as soon as the stylesheets are in (a frame is not drawn
+ * before), not with them: a request beside them slows them and the first paint (Chrome does not hold a preload
+ * back for them, `fetchpriority="low"` too). It runs after that frame is painted. When the first frame waits for
+ * data the draw cannot draw, the HTML preloads it with the stylesheets (`withDraw`). Nothing when the inline script
+ * sent the visitor to sign in (`self.sn$si`).
  */
 export const drawLoader = (src: string): string =>
-  `\n;(function(u){function f(){document.readyState=="loading"?requestAnimationFrame(f):setTimeout(function(){var s=document.createElement("script");s.src=u;document.head.append(s)})}requestAnimationFrame(f)})(${JSON.stringify(src)});\n`;
+  `\n;(function(u,d){function f(){if(!self.sn$si)d.readyState=="loading"?requestAnimationFrame(f):d.head.append(Object.assign(d.createElement("script"),{src:u}))}requestAnimationFrame(f)})(${JSON.stringify(src)},document);\n`;
 
 /**
  * Whether a page's first frame waits for data its draw cannot draw (CONTRACT.md "Draw pass" 7): a resource requested at
