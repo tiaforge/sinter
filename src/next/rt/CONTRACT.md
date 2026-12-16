@@ -776,7 +776,7 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    are queued (`sn$e` not empty: their targets stay; the runtime renders it). Not drawn: a resource with `then`, and
    one whose data picks a template holding a component's script (emit-draw.ts `cmpGated`: the script fills its
    element after the runtime's paint, so what follows it would move): their branches are the runtime's.
-   **Runtime side.** A load's start (res.ts `go`) asks handover.ts's `R.ed(url)`: an entry of that URL with a `b` is
+   **Runtime side** (compiled out without a draw module, `DRAW`). A load's start (res.ts `go`) asks handover.ts's `R.ed(url)`: an entry of that URL with a `b` is
    stored at once, as a load that worked (the paint pass renders, and adopts, what the draw drew; `$meta.loading`
    stays false), and the load still sends its request: it takes the entry in `R.inner` as before (signature checked,
    one request per URL), which marks the entry taken (`u`); a response taken so is not stored again. On a mismatch the

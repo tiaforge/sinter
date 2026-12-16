@@ -4,7 +4,7 @@
 // script sent (method, credentials, headers); else the early one is aborted and the request goes out itself. At
 // `load`, what nothing took is aborted. (Node's Request, the browser's semantics; a window's `load` stood in for.)
 import { beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
-import { GONE, R, send, type Middleware } from '../../src/next/rt/req.js';
+import { GONE, R, send, type DrawR, type Middleware } from '../../src/next/rt/req.js';
 
 interface Early { p: Promise<Response>; c: AbortController; h: Record<string, string>; k?: string }
 const er = new Map<string, Early>();
@@ -106,10 +106,10 @@ describe('take', () => {
 describe('a body the draw module read', () => {
   test('`R.ed`: the entry of the URL (absolute) only with a body; the entry stays for the request, which marks it taken', async () => {
     const e: any = early('http://localhost/api/a', GET);
-    expect(R.ed!('/api/a')).toBe(false);
+    expect((R as DrawR).ed!('/api/a')).toBe(false);
     e.b = { from: 'draw' };
-    expect(R.ed!('/api/a')).toBe(e);
-    expect(R.ed!('/api/b')).toBeUndefined();
+    expect((R as DrawR).ed!('/api/a')).toBe(e);
+    expect((R as DrawR).ed!('/api/b')).toBeUndefined();
     expect(er.size).toBe(1);
     expect(await send('/api/a')).toEqual({ from: 'early' });
     expect([e.u, sent.length, er.size]).toEqual([1, 0, 0]);
@@ -118,7 +118,7 @@ describe('a body the draw module read', () => {
   test('a mismatch: aborted, not marked', async () => {
     const e: any = early('http://localhost/api/a', GET);
     e.b = null;
-    expect(R.ed!('/api/a')).toBe(e);
+    expect((R as DrawR).ed!('/api/a')).toBe(e);
     R.mw = [((r, next) => { const h = new Headers(r.headers); h.set('X-Mw', '1'); return next(new Request(r, { headers: h })); }) as Middleware];
     expect(await send('/api/a')).toEqual({ from: 'fetch' });
     expect([e.u, e.c.signal.aborted]).toEqual([undefined, true]);

@@ -14,7 +14,8 @@
 // The draw module (CONTRACT.md "Draw pass" 11) reads a 2xx JSON response's body from a clone and leaves it on the
 // entry (`b`): a load's start (res.ts, `R.ed`) stores that body at once, so the paint pass renders what the draw drew;
 // its request still takes the entry here (so `u` says the response stored is this one), or aborts it on a mismatch.
-import { R } from './req.js';
+import { DRAW } from './core.js';
+import { R, type DrawR } from './req.js';
 
 interface Early { p: Promise<Response>; c: AbortController; h: Record<string, string>; k?: RequestCredentials; b?: unknown; u?: 1 }
 const m: Map<string, Early> = (globalThis as any)[Symbol.for('sinter.er')] || new Map();
@@ -24,10 +25,10 @@ R.inner.push((r, next) => {
   m.delete(r.url);
   // the same request: its response, the caller's abort passed on (`onabort`: `s` is the signal req.ts's terminal made
   // for this request alone, so nothing else sets it); else the early one aborted and this one sent
-  return e && ['GET', e.k || 'same-origin', ...Object.entries(e.h)].join('|') == [r.method, r.credentials, ...r.headers].join('|') ? (s.onabort = () => e.c.abort(s.reason), (e.u = 1), e.p) : (e?.c.abort(), next(r));
+  return e && ['GET', e.k || 'same-origin', ...Object.entries(e.h)].join('|') == [r.method, r.credentials, ...r.headers].join('|') ? (s.onabort = () => e.c.abort(s.reason), DRAW && (e.u = 1), e.p) : (e?.c.abort(), next(r));
 });
 
-R.ed = (u) => { const e = m.get(new URL(u, R.env.href()).href); return e && 'b' in e && e; };
+if (DRAW) (R as DrawR).ed = (u) => { const e = m.get(new URL(u, R.env.href()).href); return e && 'b' in e && e; };
 
 /** Aborts and forgets what nothing took. Not exported (bytes): nothing but `load` needs it. */
 const sweep = () => { m.forEach((e) => e.c.abort()); m.clear(); };

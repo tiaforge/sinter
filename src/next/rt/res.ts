@@ -17,9 +17,9 @@
 // The URL and `when` are read in the scope current where the resource is made (the generator makes a resource
 // declared inside a `data-sn-state` element inside that element's `state()`, so they read `$s<sid>`); `$r` and
 // `$meta` are the page scope's.
-import { C, bind, mark, type Fn, type Page } from './core.js';
+import { C, DRAW, bind, mark, type Fn, type Page } from './core.js';
 import { clear, now, timeout } from './env.js';
-import { GONE, R, isAbort, send, toError, type SendInit, type SinterError } from './req.js';
+import { GONE, R, isAbort, send, toError, type DrawR, type SendInit, type SinterError } from './req.js';
 
 /** A resource's state as bindings read it: `$.$r.<name>` is `data`, `$.$meta.<name>` is `meta`. */
 export interface ResMeta {
@@ -169,7 +169,7 @@ export function resource(pg: Page, name: string, url: Fn, o: ResOpts): Res {
         // the inline script's response the draw module drew (handover.ts): stored now, as loaded, so the paint pass
         // renders (and adopts) what the draw drew; the load below still takes the response (signature checked), and
         // the same response is not stored twice (`u` set: taken)
-        e = !r!.f && R.ed?.(u);
+        e = DRAW && !r!.f && (R as DrawR).ed?.(u);
       e ? got(e.b) : meta.loading || ((meta.loading = true), m());
       try {
         const b = await (r!.f ?? send)(u, { signal: a.signal, priority: o.lo ? 'low' : void 0 });
