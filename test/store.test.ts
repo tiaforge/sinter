@@ -50,6 +50,24 @@ test('meta.total is current without reading the items, and a total alone marks o
   expect(r.meta.total).toBe(4);
 });
 
+test('a removal the server writes lowers the total, as a committed optimistic one does', () => {
+  const r = createResource<{ id: number }>('c', { key: ['id'], order: null });
+  r.replace([{ id: 1 }, { id: 2 }, { id: 3 }]);
+  r.setTotal(3);
+  r.remove('9');                      // not in the list: the total stays
+  expect(r.meta.total).toBe(3);
+  r.remove('2');                      // a server event
+  expect(r.meta.total).toBe(2);
+  const id = r.addLayer([{ op: 'remove', key: '1' }]);
+  expect(r.meta.total).toBe(1);
+  r.commitLayer(id);                  // counted once
+  expect(r.meta.total).toBe(1);
+  const again = r.addLayer([{ op: 'remove', key: '3' }]);
+  r.remove('3');                      // the server's event before the request answers: counted once
+  r.commitLayer(again);
+  expect(r.meta.total).toBe(0);
+});
+
 test('a sorted list changed in place matches a full sort, ties in arrival order', () => {
   const r = createResource<{ id: number; n: string }>('c', { key: ['id'], order: 'n' });
   r.replace([{ id: 1, n: 'b' }, { id: 2, n: 'a' }, { id: 3, n: 'b' }]);

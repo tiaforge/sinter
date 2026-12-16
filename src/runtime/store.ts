@@ -141,8 +141,9 @@ export function createResource<T extends object = any>(name: string, o: Resource
     : op.op == 'remove' ? null
     : cur && prep({ ...cur, ...clean(op.fields) });
 
-  /** Applies one op to the base. */
+  /** Applies one op to the base; an item it removes leaves the total (a server event's, a committed layer's, a replayed one's). */
   const apply = (op: Op) => {
+    if (op.op == 'remove' && total != null && (coll ? base.has(op.key) : single)) total--;
     if (!coll) return void (single = merge(single, op));
     const k = kOf(op), cur = base.get(k), v = merge(cur, op);
     if (sorted && !touched.has(k)) touched.set(k, cur);
@@ -263,8 +264,6 @@ export function createResource<T extends object = any>(name: string, o: Resource
     const done: Op[] = [];
     while (layers[0]?.ok) for (const op of layers.shift()!.ops) {
       journal?.push(op);
-      // an item the server confirms gone leaves the total too, as the layer counted it
-      if (op.op == 'remove' && total != null && (coll ? base.has(op.key) : single)) total--;
       apply(op);
       done.push(op);
     }

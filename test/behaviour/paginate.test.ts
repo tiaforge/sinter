@@ -73,6 +73,41 @@ test('refetch repeats the current page exactly', async () => {
   expect(requests.calls.at(-1)!.url).toBe(url);
 });
 
+test('a row the server removes leaves the total and the range (the last page\'s)', async () => {
+  const requests = mockRequests({ 'GET /api/m': keyset });
+  const stream = mockStream();
+  const { root, settle } = await render(PAGE.replace('<ul>', `
+    <sn-sync src="/s"><sn-event name="x" resource="messages" op="remove"></sn-event></sn-sync><ul>`), { requests, streams: { '/s': stream } });
+  await settle();
+  stream.emit('x', { uid: 2 });
+  await settle();
+  expect(root.querySelector('span')!.textContent).toBe('1–3 of 6 3');
+  root.querySelector<HTMLElement>('#last')!.click();
+  await settle();
+  stream.emit('x', { uid: 7 });
+  await settle();
+  expect([...root.querySelectorAll('li')].map((l) => l.textContent).join(',')).toBe('5,6');
+  expect(root.querySelector('span')!.textContent).toBe('5–6 of 6 3');
+});
+
+test('an optimistic removal cuts the range to the total, and a rollback brings it back', async () => {
+  let fail!: () => void;
+  const requests = mockRequests({ 'GET /api/m': keyset });
+  const del = () => new Promise((_, no) => { fail = () => no(new Error('down')); });
+  const { root, settle, flush } = await render(PAGE.replace('<ul>', `
+    <button id="del" data-sn-call="del()" data-sn-optimistic="remove(messages[2])" data-sn-catch="0"></button><ul>`),
+  { requests, actions: { del } });
+  await settle();
+  root.querySelector<HTMLElement>('#last')!.click();
+  await settle();
+  root.querySelector<HTMLElement>('#del')!.click();
+  await flush();
+  expect(root.querySelector('span')!.textContent).toBe('5–6 of 6 3');
+  fail();
+  await settle();
+  expect(root.querySelector('span')!.textContent).toBe('5–7 of 7 3');
+});
+
 test('offset pagination jumps to page numbers', async () => {
   const requests = mockRequests({
     'GET /api/o': (c) => {

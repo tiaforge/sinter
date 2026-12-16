@@ -245,7 +245,7 @@ not wipe each other out when the first fails.
 ### Rules
 
 - A `merge` on an item the base no longer has is ignored; a `remove` of an absent item does nothing.
-- On a paginated resource, `remove` also lowers `$meta.<name>.total` in the same layer.
+- On a paginated resource, `remove` also lowers `$meta.<name>.total` in the same layer (as a server event's `remove` does), and the range `to` stays within it.
 - A layer lives until its request settles: the 30 s timeout, and with `data-sn-retry` every try of
   its policy.
 - A bulk action puts all its changes into one layer, so they roll back together.
