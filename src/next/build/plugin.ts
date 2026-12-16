@@ -24,6 +24,7 @@ import type { InlineConfig, Plugin, ResolvedConfig } from 'vite';
 import type { CompileOptions, CompileResult, CompiledParts } from '../../compiler/types.js';
 import type { Switches } from '../../compiler/proc.js';
 import { generatePage } from '../gen/index.js';
+import { cmpGated } from '../gen/emit-draw.js';
 import { RT } from '../gen/imports.js';
 import { EARLY_WARN, withDraw, withHead, withoutModule, withRender, type RenderMode, type RenderScript } from './html.js';
 import type { EarlyConfig, EarlyHead } from '../gen/inline.js';
@@ -312,9 +313,19 @@ export const drawLoader = (src: string): string =>
 
 /**
  * Whether a page's first frame waits for data its draw cannot draw (CONTRACT.md "Draw pass" 7): a resource requested at
- * mount (no `when`) over HTTP (not a `call`: the app's own code, e.g. Caley's notifications) whose data is not embedded.
+ * mount (no `when`) over HTTP (not a `call`: the app's own code, e.g. Caley's notifications) whose data is not embedded,
+ * and that the draw does not draw from the inline script's response (`drawn`: requested early, not `cmpGated`, no
+ * `then`; RealWorld's home is drawn so, its article is not: its body is a component's script).
  */
-export const waitsForData = (rs: ReadonlyArray<{ data?: number | null; when?: number | null; call?: unknown }>) => rs.some((x) => x.data == null && x.when == null && !x.call);
+export const waitsForData = (rs: ReadonlyArray<{ name: string; data?: number | null; when?: number | null; call?: unknown; then?: number | null }>, drawn: ReadonlySet<string> = new Set()) =>
+  rs.some((x) => x.data == null && x.when == null && !x.call && !(drawn.has(x.name) && x.then == null));
+
+/** The resources a draw module draws from the inline script's responses: those requested early but `cmpGated`. */
+const drawnEarly = (early: string[], parts: { ir: object; fns: string[] }): Set<string> => {
+  // (it reads the roots, templates and resources: the parts' IR has them)
+  const gated = early.length ? cmpGated(parts.ir as Parameters<typeof cmpGated>[0], parts.fns) : new Set<string>();
+  return new Set(early.filter((n) => !gated.has(n)));
+};
 
 export function nextBackend(options: NextOptions | undefined, deps: NextDeps): NextBackend {
   if (options !== undefined && (typeof options !== 'object' || options === null)) throw new Error(`sinter({ next }) takes { render }, not ${JSON.stringify(options)}`);
@@ -372,7 +383,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
     const later = g.code !== null && !!parts.preload?.length;
     if (later) late.add(rel); else late.delete(rel);
     const code = g.code === null ? null : renderModule(g.code, o.config ?? null);
-    pages.set(rel, code === null ? null : { code, rest: g.rest ?? null, whole: g.rest ? renderModule(generatePage(parts, { ...opts, ...dopts }).code!, o.config ?? null) : code, late: later, draw: drawOf(rel, g.draw), waits: waitsForData(parts.ir.resources) });
+    pages.set(rel, code === null ? null : { code, rest: g.rest ?? null, whole: g.rest ? renderModule(generatePage(parts, { ...opts, ...dopts }).code!, o.config ?? null) : code, late: later, draw: drawOf(rel, g.draw), waits: waitsForData(parts.ir.resources, drawnEarly(g.early?.early ?? [], parts)) });
     if (g.head) heads.set(rel, g.head); else heads.delete(rel);
     // the CSS branches' rules join the page's paint stylesheet (no inline <style>: no CSP change)
     const paint = g.css ? (parts.paint ?? '') + g.css : parts.paint;

@@ -55,12 +55,16 @@ describe('withDraw', () => {
     expect(out).toContain('<link rel="stylesheet" href="/a.css">\n  <link rel="preload" as="script" href="/assets/p-1.js">\n</head>');
     expect(out).not.toContain('<script src');
   });
-  test('which first frames wait: a resource over HTTP requested at mount whose data is not embedded', () => {
-    expect(waitsForData([{ data: null }])).toBe(true);
-    expect(waitsForData([{}, { data: 3 }])).toBe(true);
-    expect(waitsForData([{ data: 3 }])).toBe(false);
-    expect(waitsForData([{ when: 4 }])).toBe(false);
-    expect(waitsForData([{ call: {} }])).toBe(false);
+  test('which first frames wait: a resource over HTTP requested at mount whose data is neither embedded nor drawn from an early response', () => {
+    expect(waitsForData([{ name: 'a', data: null }])).toBe(true);
+    expect(waitsForData([{ name: 'a' }, { name: 'b', data: 3 }])).toBe(true);
+    expect(waitsForData([{ name: 'a', data: 3 }])).toBe(false);
+    expect(waitsForData([{ name: 'a', when: 4 }])).toBe(false);
+    expect(waitsForData([{ name: 'a', call: {} }])).toBe(false);
     expect(waitsForData([])).toBe(false);
+    // drawn from the inline script's response: no wait, unless its `then` keeps it from the draw
+    expect(waitsForData([{ name: 'a' }], new Set(['a']))).toBe(false);
+    expect(waitsForData([{ name: 'a', then: 2 }], new Set(['a']))).toBe(true);
+    expect(waitsForData([{ name: 'a' }, { name: 'b' }], new Set(['a']))).toBe(true);
   });
 });
