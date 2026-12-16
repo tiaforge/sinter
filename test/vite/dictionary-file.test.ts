@@ -141,7 +141,8 @@ describe('the build', () => {
 
   test('the file is asked for with the page: a module preload right after the entry script, after the stylesheets, before the other preloads', () => {
     const { html, entry, dict } = main.of('en/index.html');
-    const at = html.indexOf(`<link rel="modulepreload" crossorigin href="/assets/${dict}">`), script = html.indexOf(`src="/${entry}"`);
+    // (at the bundle's priority: low, on a page whose head scripts paint first)
+    const at = html.indexOf(`<link rel="modulepreload" crossorigin fetchpriority="low" href="/assets/${dict}">`), script = html.indexOf(`src="/${entry}"`);
     expect(at).toBeGreaterThan(script);
     expect(html.slice(script, at)).not.toContain('<link');
     expect(html.indexOf('rel="stylesheet"')).toBeLessThan(script);
@@ -204,7 +205,7 @@ describe('the build', () => {
     expect(p.inline).toBeNull();
     expect(one.of('b/index.html').dict).toMatch(/^en-m-[\w-]{8}\.js$/);
     expect(one.of('b/index.html').dict).not.toBe(p.dict);
-    expect(p.html).toContain(`<link rel="modulepreload" crossorigin href="/assets/${p.dict}">`);
+    expect(p.html).toContain(`<link rel="modulepreload" crossorigin fetchpriority="low" href="/assets/${p.dict}">`);
     // the hint's comment, then the import, each a line of its own: the entry's source map starts two lines lower
     expect(one.read(p.entry)).toMatch(/^\/\/# allFunctionsCalledOnLoad\nimport"\.\/en-m-[\w-]{8}\.js";\n/);
     const map = JSON.parse(one.read(`${p.entry}.map`)) as { mappings: string; sources: string[] };

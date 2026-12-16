@@ -195,9 +195,13 @@ const entries = {
 // Raised on 2026-12-10, when a date style on a page in one language became the build's patterns (`$dates`, 329 B with the
 // article's `long` table: neither the early script nor the page module builds an `Intl` formatter for the article's
 // dates, about 10 ms of script before they are on screen, 40 ms on a CPU slowed 4x): the article to 57.25 KB (58,602 B)
+// Raised on 2026-12-16, when the packages a page imports statically (sinter's runtime and node_modules shared by two or
+// more pages) went into one `vendor` chunk (fewer files per page: RealWorld 3 instead of 4-7; Caley contacts' content
+// shown ~1137 to ~768 ms cold at 4x CPU / 1.6 Mbps): a page now also loads the shared modules a sibling page uses. The
+// article to 57.625 KB (58,955 B), the multilingual status page to 9.875 KB (10,005 B)
 const BUDGET = {
-  'multilingual de/status': 9.75 * 1024, 'multilingual de/status, html': 0.875 * 1024,
-  minimal: 8.375 * 1024, 'minimal, swaps': 10.375 * 1024, 'realworld article': 57.25 * 1024,
+  'multilingual de/status': 9.875 * 1024, 'multilingual de/status, html': 0.875 * 1024,
+  minimal: 8.375 * 1024, 'minimal, swaps': 10.375 * 1024, 'realworld article': 57.625 * 1024,
   'minimal, link': 9 * 1024, 'minimal, token': 9.625 * 1024, 'minimal, token, early': 1.875 * 1024, 'realworld early, shared': 3.375 * 1024,
 };
 let failed = false;

@@ -208,6 +208,20 @@ its defaults, HTTP/2, 1.6 Mbit/s on the path, 150 ms round trip, 4x CPU, cold): 
 where they are. To measure page loads like this, see [bench/realnet](../bench/realnet/README.md): the browser's own
 network throttling hides how a server orders its bytes.
 
+### The packages in one shared chunk
+
+In builds, the modules of packages (`node_modules`, sinter's runtime among them) that several pages import are one
+chunk, `assets/vendor-<hash>.js`, rather than one chunk for each set of pages that shares some of them: a page asks
+for a few files instead of many, for some kilobytes of code it may not run (a feature two other pages use). A module
+only one page imports stays in that page's script (a page in several languages is several pages), a module only
+`import()` loads (the rest of a [swap](navigation.md#swaps)) is not in it, and a [lazy package](lazy.md) stays a chunk of its
+own. A config that splits chunks itself (`build.rollupOptions.output` with `codeSplitting`, `advancedChunks`,
+`manualChunks` or `inlineDynamicImports`) gets no vendor chunk: `codeSplitting: true` keeps Rolldown's default chunks.
+
+On a page with an early script, the page script's `modulepreload` links (and the dictionary's) have
+`fetchpriority="low"`: the stylesheets and head scripts the first paint waits for go first over the shared
+connection.
+
 ### The page script is `async`
 
 In builds the page script is `async`, so it does not wait for stylesheets and starts its requests

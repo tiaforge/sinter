@@ -367,6 +367,22 @@ ${pages.map(page).join('\n')}
 `;
 }
 
+/** the sinter package's own files (`dist/`, or `src/` where the tests run it) */
+const SELF_DIR = dirname(fileURLToPath(import.meta.url)) + sep;
+
+/**
+ * Builds, the shared `vendor` chunk's modules: a package's (node_modules) and sinter's own (its runtime and feature
+ * modules); not the early runtime's (the early scripts are built apart), a lazy package's or a virtual module.
+ */
+function vendorModule(lazy: readonly string[]): (id: string) => boolean {
+  const pkg = new RegExp(`[\\\\/]node_modules[\\\\/](?!(?:${lazy.map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') || '(?!)'})[\\\\/])`);
+  return (id) => {
+    if (id.startsWith('\0')) return false;
+    if (id.startsWith(SELF_DIR)) return !/^(?:runtime[\\/])?early/.test(id.slice(SELF_DIR.length));
+    return pkg.test(id);
+  };
+}
+
 export default function sinter(options: SinterOptions = {}): SinterPlugins {
   // the Vite server sinter starts to load the helpers module in Node (helpers-node.ts): nothing of sinter runs in it
   if (loadingHelpers()) return [{ name: 'sinter', api: { options, source: (f: string) => f } }, { name: 'sinter:post' }, { name: 'sinter:css-images' }, { name: 'sinter:fonts' }, { name: 'sinter:font-check' }, { name: 'sinter:pages' }, { name: 'sinter:compile-hints' }, { name: 'sinter' }, { name: 'sinter:html-in' }, { name: 'sinter:html-out' }];
@@ -1996,7 +2012,16 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       const polyfill = mp === false || (typeof mp === 'object' && mp.polyfill !== undefined) ? {} : { modulePreload: { polyfill: false } };
       // one sinter for the app and its libraries: a library linked from outside the root (`file:`, `npm link`) would
       // import its own copy, whose `instance()` knows none of the app's mounts (Vite merges this with the app's list)
-      return { ...deps, ...mpa, build: { ...mpa.build, ...polyfill }, resolve: { dedupe: [SELF] } };
+      // builds: the packages' modules (node_modules, sinter's runtime) that several pages import statically in one shared
+      // chunk, not one chunk per set of pages that share each: fewer files for a page's first load, for some bytes of
+      // code a page does not run. A module one page imports stays in its page, one only `import()` loads stays apart;
+      // not the lazy packages (their own chunks, loaded on first use) nor the early runtime; not when the config splits
+      // chunks itself (`codeSplitting: true` keeps Rolldown's default)
+      const out = (b as { rollupOptions?: { output?: unknown }; rolldownOptions?: { output?: unknown } } | undefined);
+      const outs = [out?.rollupOptions?.output, out?.rolldownOptions?.output].filter((x) => x !== undefined);
+      const splits = outs.some((x) => typeof x !== 'object' || x === null || Array.isArray(x) || ['codeSplitting', 'manualChunks', 'advancedChunks', 'inlineDynamicImports'].some((k) => k in x));
+      const vendor = env.command === 'build' && !splits ? { rollupOptions: { ...mpa.build?.rollupOptions, output: { codeSplitting: { groups: [{ name: 'vendor', tags: ['$initial' as const], minShareCount: 2, test: vendorModule(lazyPkgs) }] } } } } : {};
+      return { ...deps, ...mpa, build: { ...mpa.build, ...vendor, ...polyfill }, resolve: { dedupe: [SELF] } };
     },
 
     async configResolved(config) {
@@ -2870,11 +2895,16 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         if (pre && ctx.bundle) html = withPreloads(html, rel, pre, ctx.bundle, base);
         // shared helper modules the page's bundle reaches: their own copies, for a swap or fetched with the page
         if (shared.size && ctx.bundle) html = withShared(html, rel, ctx.bundle, base);
+        // a page whose head scripts paint first: its bundle's modulepreloads (Vite's, the dictionary's below) at low
+        // priority, so the render-blocking stylesheets and head scripts do not share the connection with them (HTTP/2
+        // servers send by priority)
+        const low = early ? ' fetchpriority="low"' : '';
+        if (low) html = html.replace(/<link rel="modulepreload" crossorigin href=/g, `<link rel="modulepreload" crossorigin${low} href=`);
         // the dictionary file, which the entry chunk imports first: asked for with the page (the entry would name it only
         // once it is parsed), right after the entry and so before its other modules, after the stylesheets (above); as
         // the entry is asked for (`crossorigin`, a nonce)
         const dict = dictFiles.get(rel);
-        if (dict && ctx.chunk) html = html.replace(new RegExp(`<script type="module"[^>]*\\ssrc="${(base + ctx.chunk.fileName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"[^>]*></script>`), (t) => `${t}\n  <link rel="modulepreload"${/\scrossorigin\b/.test(t) ? ' crossorigin' : ''}${/\snonce="[^"]*"/.exec(t)?.[0] ?? ''} href="${attr(base + dict.fileName)}">`);
+        if (dict && ctx.chunk) html = html.replace(new RegExp(`<script type="module"[^>]*\\ssrc="${(base + ctx.chunk.fileName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"[^>]*></script>`), (t) => `${t}\n  <link rel="modulepreload"${/\scrossorigin\b/.test(t) ? ' crossorigin' : ''}${low}${/\snonce="[^"]*"/.exec(t)?.[0] ?? ''} href="${attr(base + dict.fileName)}">`);
         // a dictionary tag with nothing left in it says only the page's language, which `<html lang>` says when it is the same
         const htmlLang = /<html\b[^>]*?\slang="([^"]*)"/i.exec(html)?.[1];
         const inline = pageMessages.get(rel)?.replace(/<script type="application\/json" data-sn-ns="[^"]*"(?: lang="([^"]*)")?>\{\}<\/script>/g, (t, l?: string) => (l === undefined || l === htmlLang ? '' : t));

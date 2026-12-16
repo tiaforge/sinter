@@ -122,15 +122,19 @@ test('what a page ships of the messages: nothing without a call; the module alon
       'count.html': page('<p data-sn-text="many(d.n)"></p>'),
     };
     for (const [k, v] of Object.entries(f)) { mkdirSync(dirname(join(app, k)), { recursive: true }); writeFileSync(join(app, k), v); }
-    const dist = join(app, 'dist');
-    await build({ root: app, logLevel: 'silent', resolve: { alias }, plugins: [sinter({ localePrefix: true, typecheck: false })], build: { outDir: dist, emptyOutDir: true, rollupOptions: { input: ['none.html', 'plain.html', 'count.html'].map((x) => join(app, x)) } } });
+    const site = async (dist: string, output?: object) => {
+      await build({ root: app, logLevel: 'silent', resolve: { alias }, plugins: [sinter({ localePrefix: true, typecheck: false })], build: { outDir: dist, emptyOutDir: true, rollupOptions: { input: ['none.html', 'plain.html', 'count.html'].map((x) => join(app, x)), ...(output ? { output } : {}) } } });
+    };
+    // with Rolldown's own chunks (`codeSplitting: true`: no shared vendor chunk), each page has what it uses alone
+    let dist = join(app, 'dist-own');
+    await site(dist, { codeSplitting: true });
     // a page's scripts: its own, and every chunk they import
-    const shipped = (rel: string) => {
+    const shipped = (rel: string, skip = /^$/) => {
       const html = readFileSync(join(dist, rel), 'utf8'), seen = new Set<string>(), todo = [...html.matchAll(/(?:src|href)="\/(assets\/[^"]+\.js)"/g)].map((x) => x[1]!);
       let js = '';
       while (todo.length) {
         const a = todo.pop()!;
-        if (seen.has(a)) continue;
+        if (seen.has(a) || skip.test(a)) continue;
         seen.add(a);
         const c = readFileSync(join(dist, a), 'utf8');
         js += c;
@@ -148,6 +152,16 @@ test('what a page ships of the messages: nothing without a call; the module alon
     expect(count.js).toContain('PluralRules');
     // the page's language is the formatters' locale, without messages too
     expect(none.js).toMatch(/\(`de`\)/);
+    // a default build: the modules several entries import (a page in two languages is two) are in the shared vendor
+    // chunk every page loads, the messages module and its formatter here (fewer files, for some bytes); the page
+    // without a call adds nothing of them, in its scripts or its HTML
+    dist = join(app, 'dist');
+    await site(dist);
+    const own = shipped('de/none/index.html', /\/vendor-[\w-]+\.js$/);
+    expect(own.js).not.toContain('sinter.i18n');
+    expect(own.js).not.toContain('PluralRules');
+    expect(own.html).not.toContain('data-sn-ns');
+    expect(shipped('de/count/index.html').js).toContain('PluralRules');
   } finally {
     rmSync(app, { recursive: true, force: true });
   }
