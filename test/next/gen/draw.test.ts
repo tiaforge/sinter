@@ -159,6 +159,8 @@ function both(g: GeneratedPage, st: State = {}): { paint: string; draw: string }
   }
   setEnv({ href: () => st.href ?? 'http://localhost/', fetch: () => new Promise<Response>(() => {}) });
   const a = box(g);
+  // (no queue of an earlier test's draw: the runtime would adopt it, CONTRACT.md "Draw pass")
+  (globalThis as any).sn$q = 0;
   if (g.code) pg = new Function('sn$im', 'sn$o', g.code)(sn$im, { root: a, wire: 'late', err: () => {} }) as core.Page;
   const b = box(g);
   if (process.env.DRAW_DUMP) console.log(g.draw);

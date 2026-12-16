@@ -401,7 +401,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
         },
         // (`__SN_DRAW__`: the runtime's adoption of a draw pass, rt/core.ts `DRAW`, only in a page that has one; a
         // transform, not a define: one builder serves every page)
-        transform: (code, id) => (code.includes(DRAW_FLAG) ? code.replaceAll(DRAW_FLAG, job.draw ? 'true' : 'false') : writesHook(code, id)),
+        transform: (code, id) => (code.includes(DRAW_FLAG) ? { code: code.replace(/(?<!declare const )\b__SN_DRAW__\b/g, job.draw ? 'true' : 'false'), map: null } : writesHook(code, id)),
       }, ...(deps.app ? [deps.app()] : [])],
       build: {
         // (the app's output folders: the script's source map names its sources from where the file is written)
