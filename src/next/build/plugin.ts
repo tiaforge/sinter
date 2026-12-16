@@ -25,7 +25,7 @@ import type { CompileOptions, CompileResult, CompiledParts } from '../../compile
 import type { Switches } from '../../compiler/proc.js';
 import { generatePage } from '../gen/index.js';
 import { RT } from '../gen/imports.js';
-import { EARLY_WARN, withHead, withoutModule, withRender, type RenderMode, type RenderScript } from './html.js';
+import { EARLY_WARN, withDraw, withHead, withoutModule, withRender, type RenderMode, type RenderScript } from './html.js';
 import type { EarlyConfig, EarlyHead } from '../gen/inline.js';
 import { cspPlugin, type CspOption } from './csp.js';
 import { fontWeightPlugin } from './fonts.js';
@@ -194,7 +194,7 @@ const ENTRY = 'sinter-page.html.js';
  * `dyn`: every module a first-render script imports dynamically (a lazy package, a lazy helper module, a lazy
  * component script), by resolved id: its index in the script's mark (`LAZY_MARK`), which becomes its chunk's URL.
  */
-interface Job { code: string; entry: string; dyn: Map<string, number>; specs: Map<string, string>; mods?: Map<string, string>; bridge?: Bridge | null; probe?: Map<string, string[]> | null }
+interface Job { code: string; entry: string; dyn: Map<string, number>; specs: Map<string, string>; mods?: Map<string, string>; bridge?: Bridge | null; probe?: Map<string, string[]> | null; draw?: boolean }
 /** where a first-render script names a lazy chunk (`import("__SN_LAZY_3__")`), until the chunk's URL replaces it */
 const LAZY_MARK = /(["'`])__SN_LAZY_(\d+)__\1/g;
 type Chunk = { type: string; fileName: string; code?: string; map?: object | null; moduleIds?: string[] };
@@ -271,13 +271,35 @@ function bridgeExports(b: Bridge, rest: string): string {
   return `\n${imports.join('\n')}\nObject.assign(globalThis.sn$ ??= {}, { ${used.map((k, i) => `${k}: sn$x${i}`).join(', ')} });\n`;
 }
 
+/** What rt/core.ts's `DRAW` reads: replaced in each first-render script's build by whether the page has a draw module. */
+const DRAW_FLAG = '__SN_DRAW__';
+
 /** The rest module's URL in the first script's code, until the build knows it (gen `split`). */
 const REST = '"\u0000sn-rest"';
 /** A rest module smaller than this (gzip -9) is not split off (§2.1: "split only where it pays"). */
 export const SPLIT_MIN = 1024;
 
 /** A page's code for the builds: the first-render module, its rest module, and the page in one module (no split). */
-interface PageCode { code: string; rest: string | null; whole: string; late?: boolean }
+interface PageCode { code: string; rest: string | null; whole: string; late?: boolean; draw?: string | null }
+
+/**
+ * A page's draw module (CONTRACT.md "Draw pass"): gen's (`GeneratedPage.draw`), else, for measurements and tests until
+ * gen writes them, a hand-written one: `SINTER_NEXT_DRAW` names a directory, `<dir>/<page>.js` the page's
+ * (`<page>` its path from the root, `contacts/index.html.js`).
+ */
+function drawOf(rel: string, gen?: string | null): string | null {
+  if (gen) return gen;
+  const dir = (globalThis.process?.env as Switches | undefined)?.SINTER_NEXT_DRAW;
+  const f = dir ? `${dir}/${rel}.js` : null;
+  return f && existsSync(f) ? readFileSync(f, 'utf8') : null;
+}
+
+/**
+ * The end of a draw script (CONTRACT.md "Draw pass" 7): page `src`'s first-render script requested once the document
+ * is parsed and a frame drawn (a frame, then a task), not before: a request with the stylesheets slows them.
+ */
+export const drawLoader = (src: string): string =>
+  `\n;(function(u){function f(){document.readyState=="loading"?requestAnimationFrame(f):setTimeout(function(){var s=document.createElement("script");s.src=u;document.head.append(s)})}requestAnimationFrame(f)})(${JSON.stringify(src)});\n`;
 
 export function nextBackend(options: NextOptions | undefined, deps: NextDeps): NextBackend {
   if (options !== undefined && (typeof options !== 'object' || options === null)) throw new Error(`sinter({ next }) takes { render }, not ${JSON.stringify(options)}`);
@@ -293,7 +315,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
   /** builds: each page's early requests (gen/inline.ts: its inline early script, its preconnect and preload links) */
   const earlies = new Map<string, EarlyHead>();
   /** builds: each page's script, once bundled (`generateBundle`) */
-  const scripts = new Map<string, RenderScript>();
+  const scripts = new Map<string, RenderScript & { draw?: string }>();
   /** what a page needs that a later task generates: said once per page and list */
   const said = new Map<string, string>();
   /** builds: each page's CSS-branch facts script for <head> (gen/branches.ts), by its path from the root */
@@ -329,7 +351,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
     const later = g.code !== null && !!parts.preload?.length;
     if (later) late.add(rel); else late.delete(rel);
     const code = g.code === null ? null : renderModule(g.code, o.config ?? null);
-    pages.set(rel, code === null ? null : { code, rest: g.rest ?? null, whole: g.rest ? renderModule(generatePage(parts, opts).code!, o.config ?? null) : code, late: later });
+    pages.set(rel, code === null ? null : { code, rest: g.rest ?? null, whole: g.rest ? renderModule(generatePage(parts, opts).code!, o.config ?? null) : code, late: later, draw: drawOf(rel, g.draw) });
     if (g.head) heads.set(rel, g.head); else heads.delete(rel);
     // the CSS branches' rules join the page's paint stylesheet (no inline <style>: no CSP change)
     const paint = g.css ? (parts.paint ?? '') + g.css : parts.paint;
@@ -371,7 +393,9 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
           if (!job.specs.has(at.id)) job.specs.set(at.id, spec);
           return { id: `__SN_LAZY_${i}__`, external: true };
         },
-        transform: (code, id) => writesHook(code, id),
+        // (`__SN_DRAW__`: the runtime's adoption of a draw pass, rt/core.ts `DRAW`, only in a page that has one; a
+        // transform, not a define: one builder serves every page)
+        transform: (code, id) => (code.includes(DRAW_FLAG) ? code.replaceAll(DRAW_FLAG, job.draw ? 'true' : 'false') : writesHook(code, id)),
       }, ...(deps.app ? [deps.app()] : [])],
       build: {
         // (the app's output folders: the script's source map names its sources from where the file is written)
@@ -384,7 +408,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
   };
 
   /** Every page's first-render script, one nested build after another through one Vite builder (as main's early scripts). */
-  const bundleAll = async (bundle: Record<string, unknown>): Promise<{ out: Map<string, { first: Chunk; rest: Chunk | null }>; dyn: Map<string, number>; specs: Map<string, string> }> => {
+  const bundleAll = async (bundle: Record<string, unknown>): Promise<{ out: Map<string, { first: Chunk; rest: Chunk | null; draw: Chunk | null }>; dyn: Map<string, number>; specs: Map<string, string> }> => {
     const vite = await deps.vite();
     const rolldown = 'rolldownVersion' in vite;
     const job: Job = { code: '', entry: `${r!.root}/${ENTRY}`, dyn: new Map(), specs: new Map() };
@@ -394,7 +418,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
       const env = Object.values(builder.environments)[0]!;
       run = () => builder.build(env);
     } else run = () => vite.build(config(job, rolldown));
-    const out = new Map<string, { first: Chunk; rest: Chunk | null }>(), failed: string[] = [];
+    const out = new Map<string, { first: Chunk; rest: Chunk | null; draw: Chunk | null }>(), failed: string[] = [];
     job.dyn.clear();
     job.specs.clear();
     const late = deps.fonts ? await deps.fonts(bundle, [...pages].filter(([, c]) => c !== null).map(([rel]) => rel)) : new Set<string>();
@@ -412,7 +436,10 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
       const fonts = late.has(rel) ? FONTS : '';
       try {
         reset();
-        let first: Chunk | null = null, rest: Chunk | null = null;
+        let first: Chunk | null = null, rest: Chunk | null = null, draw: Chunk | null = null;
+        // the draw module (no runtime in it), then the page's scripts with the runtime's adoption of it (`DRAW_FLAG`)
+        job.draw = false;
+        if (p.draw) { job.code = p.draw; draw = await one(); job.draw = true; }
         if (p.rest) {
           // the first script as it is (what it holds), the rest module against it, then the first script again with
           // what the rest module reads from it and the rest module's URL
@@ -437,7 +464,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
           }
         }
         if (!first) { job.code = (p.rest ? p.whole : p.code) + fonts + (p.late ? PRELOAD : ''); first = await one(); }
-        out.set(rel, { first, rest });
+        out.set(rel, { first, rest, draw });
       } catch (e) {
         failed.push(`${rel}: ${String((e as Error)?.message ?? e).split('\n').find((l) => l.trim() && !/^Build failed/.test(l))?.replace(/^Error: /, '') ?? e}`);
       }
@@ -517,7 +544,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
         const f = lazy.of.get(+i)!, b = pageBase(rel);
         return b.startsWith('/') ? JSON.stringify(b + f) : `new URL(${JSON.stringify(b + f)}, document.baseURI).href`;
       }) : code);
-      for (const [rel, { first: chunk, rest }] of built) {
+      for (const [rel, { first: chunk, rest, draw }] of built) {
         // the rest module: a file (with its map)
         if (rest) {
           let code = urls(rel, rest.code!.replace(/\n?\/\/# sourceMappingURL=\S*\s*$/, ''));
@@ -536,8 +563,9 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
         let code = chunk.code!.replace(/\n?\/\/# sourceMappingURL=\S*\s*$/, '');
         // (its lazy chunks' URLs)
         code = urls(rel, code);
-        c.logger.info(`sinter: ${rel}: first render ${(gzipSync(code, { level: 9 }).length / 1000).toFixed(1)} kB gzip, ${mode === 'inline' ? 'inline' : 'one file'} at the end of the body${deps.async ? ', async (firstPaint: false)' : ''}`);
-        if (mode === 'inline') { scripts.set(rel, { inline: code }); continue; }
+        c.logger.info(`sinter: ${rel}: first render ${(gzipSync(code, { level: 9 }).length / 1000).toFixed(1)} kB gzip, ${draw ? 'one file the draw script requests' : mode === 'inline' ? 'inline at the end of the body' : 'one file at the end of the body'}${deps.async ? ', async (firstPaint: false)' : ''}`);
+        // (a page with a draw script: the first-render script is a file, which the draw script requests after the first paint)
+        if (mode === 'inline' && !draw) { scripts.set(rel, { inline: code }); continue; }
         const name = rel.replace(/\.html$/, '').replace(/[^\w-]+/g, '-');
         const fileName = posix.join(c.build.assetsDir, `${name}-${createHash('sha256').update(code).digest('base64url').slice(0, 8)}.js`);
         if (chunk.map && sourcemap) {
@@ -549,7 +577,12 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
           }
         }
         this.emitFile({ type: 'asset', fileName, source: code });
-        scripts.set(rel, { src: fileName });
+        if (!draw) { scripts.set(rel, { src: fileName }); continue; }
+        const dcode = draw.code!.replace(/\n?\/\/# sourceMappingURL=\S*\s*$/, '') + drawLoader(pageBase(rel) + fileName);
+        const dname = posix.join(c.build.assetsDir, `${name}-draw-${createHash('sha256').update(dcode).digest('base64url').slice(0, 8)}.js`);
+        this.emitFile({ type: 'asset', fileName: dname, source: dcode });
+        c.logger.info(`sinter: ${rel}: draw script ${(gzipSync(dcode, { level: 9 }).length / 1000).toFixed(1)} kB gzip, first in <head>; the first-render script after the first paint`);
+        scripts.set(rel, { src: fileName, draw: dname });
       }
     },
     transformIndexHtml: {
@@ -564,6 +597,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
         // the early requests' links where main's head scripts went; one inline script there: the facts, then the requests
         if (early?.links.length) html = withHead(html, null, early.links);
         const head = [flags, early?.script].filter(Boolean).join(';') || null;
+        if (s?.draw) return withDraw(html, base + s.draw, head);
         return withRender(html, s && 'src' in s ? { src: base + s.src } : s, head, !!deps.async);
       },
     },

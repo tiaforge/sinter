@@ -16,6 +16,14 @@ import type { PathTable } from '../../ir.js';
 import type { Cond, Entry } from '../../shared/reach.js';
 import { frame, micro, timeout } from './env.js';
 
+declare const __SN_DRAW__: boolean | undefined;
+/**
+ * Whether the draw pass's adoption is in (CONTRACT.md "Draw pass"): the build defines `__SN_DRAW__` for each page's
+ * bundle, false without a draw module, so the code it guards goes from that page; unbundled (render(), dev) it is in,
+ * inert without the draw's queue.
+ */
+export const DRAW = typeof __SN_DRAW__ == 'undefined' || __SN_DRAW__;
+
 /** A compiled expression: reads the scope (main's `fns`, unchanged). */
 export type Fn = ($: any) => any;
 /** A page's mount: the generated code, run once per pass with the page and its scope. */
@@ -86,6 +94,12 @@ export interface Page {
   mk?: (t: number, s: any) => boolean;
   /** templates parsed, by id (dom.ts `clone()`) */
   c?: Node[];
+  /**
+   * the draw pass's instances not adopted yet (dom.ts, CONTRACT.md "Draw pass"): by template id, a stack of their
+   * last and first nodes (the next one's first on top); `dz` removes those left, at the end of the paint pass
+   */
+  dq?: Node[][];
+  dz?: () => void;
   /**
    * list.ts's rows painted and not wired yet (§2.3): a function per list that wires them, run after the paint (list.ts
    * schedules it); 0 once the first paint after them is over (list.ts then makes rows wired). A flush does not run
@@ -219,6 +233,8 @@ const pass = (p: Page) => under(p, p.$, p.o, ($) => p.u(p, $));
 export function page(ps: PathTable, T: string[], mount: Mount, o: PageOpts = {}): Page {
   const p: Page = { ps, $: {}, T, w: 0, u: mount, n: o.root ?? document, o: [], q: [], s: [], err: o.err };
   pass(p);
+  // (what the draw pass drew and the paint pass did not adopt goes in this task: no frame shows it)
+  if (DRAW) p.dz?.();
   if (!o.wire) frame(() => timeout(() => wire(p), 0, 'task'));
   else if (o.wire == 'now') wire(p);
   return p;

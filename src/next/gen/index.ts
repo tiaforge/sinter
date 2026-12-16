@@ -106,6 +106,11 @@ export interface GeneratedPage {
   head?: string | null;
   /** with `branches`: what it left to the mount, and why (info) */
   notes?: string[];
+  /**
+   * the page's draw module (CONTRACT.md "Draw pass", gen/emit-draw.ts): an ES module the build bundles into the classic
+   * script first in `<head>`; absent or null: none (the paint pass draws)
+   */
+  draw?: string | null;
   /** with `GenOpts.early`: the inline early script's requests and the head's links (gen/inline.ts); the build puts
    * its script after `head` in one inline script, both within the cap */
   early?: EarlyHead;

@@ -700,3 +700,51 @@ branch a stored token opens once its resource loads is written before its anchor
 - A test the next back end cannot run yet is listed in `test/next/skips.ts` (main's early script, a later task, or
   interpreter internals); a page that needs what the generator does not generate yet fails the render with
   `NotGenerated`, never renders without it, unless the list lets that test run without it (`todo: 'skip'`).
+
+## Draw pass (D-draw: gen/emit-draw.ts writes it, dom.ts / if.ts / list.ts / events.ts adopt it, the build delivers it)
+
+A page may get a **draw module** (`GeneratedPage.draw`): straight-line code, generated from the same plan and the same
+template HTML as the paint pass, that draws the paint pass's DOM before the runtime is loaded. The build bundles it
+into one classic script (IIFE; it may import the app's helpers, no `src/next/rt` module) and puts it first among
+`<head>`'s scripts. The runtime's paint pass then **adopts** what it drew instead of making it again. The rules below
+are the whole interface; nothing else of the draw module is seen by the runtime.
+
+1. **When it draws.** Top level (in `<head>`, before the stylesheets arrive): preparation only (templates parsed,
+   `Intl.Collator`s made). The drawing itself at `document.readyState != 'loading'` (`readystatechange`; a
+   `requestAnimationFrame` loop as a fallback), once. It reads the page's embedded data (`script[data-sn="<id>"]`),
+   `location`, storage: the inputs the paint pass reads synchronously, and nothing the paint pass would wait for.
+2. **What it draws: exactly the paint pass's DOM, or less.** Every node it adds is a node of a template instance the
+   paint pass would make (a root anchor's branch, an `if` / `else` / choice branch, a list row, at any depth), with
+   the template's HTML as `T[t]` has it, inserted where the paint pass's `put` would insert it (before the anchor's end
+   comment, rows in item order). Values (text, attributes, classes, styles, `hidden`) are written as the paint pass's
+   writers write them, on template nodes and on the page's own nodes (`data-sn` roots). It draws nothing the paint
+   pass would not render synchronously (a branch waiting for a resource not embedded, a promise, the rest module's
+   templates, a closed dialog's content); a page with a draw module gets no CSS-branch variants (§3.2). DP-A's
+   equality test: drawn DOM == paint-pass DOM for every fixture page and state.
+3. **The queue.** `self.sn$q`: a flat array, three entries per template instance it made, in the order it made them:
+   `t, first, last` (`t` the template id, the index in `T`; `first` / `last` the instance's first and last top-level
+   node, the same node for a one-node template). Push before or after inserting, but before the runtime runs (i.e. by
+   the end of the draw).
+4. **Adoption (runtime).** At the page's first `root()` the runtime takes `sn$q` (and sets it to 0). The paint pass's
+   `clone(t)`, at its k-th call for template `t`, returns the k-th recorded instance of `t` (in place, already
+   filled) instead of a new clone: so per template, the draw makes instances in the order the paint pass clones them
+   (document order, depth first: a row, then what its make function clones, then the next row). `put` leaves an
+   adopted instance where it is (moved only when it is under another parent than the anchor's end). A list row
+   adopted gets `last` as its last node. `if` / choice anchors do not clear the drawn nodes between their comments
+   before adopting. Writers compare, so nothing drawn right is written again; something drawn differently is
+   corrected by the paint pass's writes (a wrong value costs a write, not a re-render).
+5. **Not adopted.** At the end of the paint pass (`page()`, before it returns: the same task, no frame in between),
+   every recorded instance the paint pass did not adopt is removed (`first` to `last`). Drawn values on the page's own
+   nodes need nothing: the paint pass writes them again where they differ.
+6. **Early events.** The draw module registers, at its top level, `document.addEventListener('click', E.f, true)`
+   with `E = self.sn$e = []` and `E.f = (e) => E.push(e)` (more types the same way, the page's `ev` ones only). It
+   prevents nothing: a native link or control works as without script. events.ts `listen()` removes `E.f` (for
+   `click` and the page's types), sets `sn$e` to 0, and in a microtask (after `split()`) passes each queued event to
+   the page's root listener: an event on an element with handlers is queued for the rest module and replayed
+   (split.ts), as an event between the passes is today.
+7. **Loading the rest.** The build appends to the draw script the loader of the page's first-render script (a file):
+   it is requested once the document is parsed and a frame has been drawn (`requestAnimationFrame`, then a task),
+   not preloaded (a low-priority preload competed with the stylesheets: ~50 ms on Caley). The first-render script
+   requests the rest module as today (split.ts).
+8. **Cost for pages without one.** The adoption code is compiled out of a page whose bundle has no draw module (the
+   nested build defines `__SN_DRAW__` false). Unbundled (render(), dev) it is in, and inert without `sn$q`.

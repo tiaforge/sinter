@@ -97,3 +97,15 @@ export function withRender(html: string, script: RenderScript | null, head: stri
   out = atHeadEnd(out, `<link rel="preload" as="script" href="${attr(script.src)}">`);
   return atBodyEnd(out, `<script${async ? ' async' : ''} src="${attr(script.src)}"></script>`);
 }
+
+/**
+ * A page with a draw script (CONTRACT.md "Draw pass"): the inline head script (`head`), then the draw script, a classic
+ * blocking `<script src>`, where main's head scripts went (before the stylesheets: it prepares while they load, and
+ * draws once the document is parsed); no render script in the body (the draw script requests it after the first paint).
+ */
+export function withDraw(html: string, src: string, head: string | null = null): string {
+  const tag = `${head ? `<script>${inlineCode(head)}</script>` : ''}<script src="${attr(src)}"></script>`;
+  let first = true;
+  const out = html.replace(HEAD_MARK, () => (first ? ((first = false), tag) : ''));
+  return first ? withHead(out, null, [tag]) : out;
+}

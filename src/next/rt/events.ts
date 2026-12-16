@@ -10,7 +10,8 @@
 // event finds an element's handlers and scope whatever state its row is in. A row of row code (list.ts) runs its
 // `on()` calls lazily: its elements carry `RH` (the row) and `marks(el)` runs them at the first event that reaches the
 // row (the dispatcher, `run()`, split.ts's queue), so a row costs one property, not one per element with handlers.
-import { C, type Page } from './core.js';
+import { C, DRAW, type Page } from './core.js';
+import { micro } from './env.js';
 
 /** What events.ts and handlers.ts keep on a page. */
 export interface Ev {
@@ -48,5 +49,13 @@ export function listen(pg: Page & Ev, types: string[]): void {
   for (const t of types) {
     n.addEventListener(t, f, true);
     pg.o.push(() => n.removeEventListener(t, f, true));
+  }
+  // the events the draw pass queued (CONTRACT.md "Draw pass" 6): its listener goes; each is passed on once the mount
+  // and `split()` ran (an element with handlers: queued for the rest module, replayed after it)
+  const g = globalThis as any, E = DRAW && g.sn$e;
+  if (E) {
+    g.sn$e = 0;
+    for (const t of ['click', ...types]) document.removeEventListener(t, E.f, true);
+    micro(() => { for (const e of E) f(e); });
   }
 }

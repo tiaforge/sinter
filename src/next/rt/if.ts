@@ -11,7 +11,7 @@
 // is wired. So a branch painted in one pass is found in the next, and a row painted twice (its item changed before it
 // was wired) paints its branches again in place. A branch whose template the page's rest module has (no HTML in `T`
 // yet, task 1.12) waits for it: the anchor keeps what it shows and asks for the module.
-import { C, bind, drop, under, type Fn, type Owner, type Page } from './core.js';
+import { C, DRAW, bind, drop, under, type Fn, type Owner, type Page } from './core.js';
 import { again, clone, endOf, put } from './dom.js';
 
 interface Anchor {
@@ -45,7 +45,8 @@ function anchor(a: Node, f: Fn, d: number[], pick: (v: any, $: any) => [number, 
     }
     if (st.b != t + 1) {
       drop(st.o);
-      while (a.nextSibling != st.e) a.nextSibling!.remove();
+      // (not a drawn branch the paint pass is about to adopt, dom.ts `clone`)
+      while (a.nextSibling != st.e && !(DRAW && (a.nextSibling as any).snd)) a.nextSibling!.remove();
       st.b = t + 1;
       const n = t < 0 ? 0 : clone(t);
       if (n) { make(n); put(n, st.e); }

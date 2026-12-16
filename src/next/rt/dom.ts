@@ -5,7 +5,7 @@
 // it writes once, in the wire pass it becomes an effect. Its value function `f` is evaluated with the current scope;
 // a throw keeps the element's old value. A writer does not write a value equal to what the node already shows (a
 // painted value is not written again by the wire pass; an unchanged `src` does not reload).
-import { C, bind, under, type Fn, type Make, type Owner } from './core.js';
+import { C, DRAW, bind, under, type Fn, type Make, type Owner, type Page } from './core.js';
 import { STYLE_BAD, urlAllowed } from '../../shared/safe.js';
 
 /**
@@ -37,6 +37,7 @@ export function endOf(start: Node): Node {
 export function root(id: number): Node | undefined {
   const p = C.p;
   if (!p.r) {
+    if (DRAW) drawn(p);
     // (elements by the selector, comments by a walk that visits comments only: both native, task 1.21; a repeated id
     // is forged, or the page is broken: neither node is bound, as main's)
     const r: Array<Node | undefined> = (p.r = []), w = document.createTreeWalker(p.n as Node, 128 /* comments */),
@@ -45,6 +46,23 @@ export function root(id: number): Node | undefined {
     for (let n: Node | null, a; (n = w.nextNode());) if ((a = /^sn (\d+)$/.exec((n as Comment).data))) put(a[1]!, n);
   }
   return p.r[id];
+}
+
+/**
+ * Takes the draw pass's queue (CONTRACT.md "Draw pass"; `sn$q`: `t, first, last` per instance, in the order drawn), at
+ * the page's first `root()`: `p.dq`, by template, what `clone()` adopts; each instance's first node marked drawn
+ * (`snd`: if.ts does not clear it), and `p.dz`, which removes the instances left.
+ */
+function drawn(p: Page): void {
+  const g = globalThis as any, q = g.sn$q, b: any[][] = [];
+  if (!q) return;
+  g.sn$q = 0;
+  for (let i = q.length; (i -= 3) >= 0;) (b[q[i]] ??= []).push(q[i + 2], (q[i + 1].snd = q[i + 1]));
+  p.dq = b;
+  p.dz = () => {
+    for (const l of b) for (let i = 0; l && i < l.length; i += 2) for (let n = l[i + 1], y; n; n = y) { y = n != l[i] && n.nextSibling; n.remove(); }
+    p.dq = p.dz = void 0;
+  };
 }
 
 /**
@@ -87,7 +105,14 @@ export function at(n: Node, path: number[]): Node {
  * The nodes of several are children of one parent (a fragment) until inserted: `put()` inserts them.
  */
 export function clone(t: number): Node {
-  const p = C.p;
+  const p = C.p, l = DRAW && p.dq?.[t];
+  // (the draw pass's next instance of `t`, in place and filled: `sna` its last node, until `put`)
+  if (l && l.length) {
+    const f: any = l.pop();
+    f.snd = 0;
+    f.sna = l.pop();
+    return f;
+  }
   let c = (p.c ??= [])[t];
   if (!c) {
     const e = document.createElement('template');
@@ -101,10 +126,16 @@ export function clone(t: number): Node {
 
 /**
  * Inserts before `ref` the nodes of a clone whose first node is `f`, with what its make function added between them
- * (a fragment's in one insertion).
+ * (a fragment's in one insertion). A drawn instance `clone` adopted is in place already.
  */
 export function put(f: Node, ref: Node): void {
-  const x = f.parentNode, r = ref.parentNode!;
+  const x = f.parentNode, r = ref.parentNode!, z = DRAW && (f as any).sna;
+  // a drawn instance adopted (`clone`) stays where it is, unless it is under another parent
+  if (z) {
+    (f as any).sna = 0;
+    if (x != r) for (let n: any = f, y; n; n = y) { y = n != z && n.nextSibling; r.insertBefore(n, ref); }
+    return;
+  }
   if (x && x.nodeType != 11) while (x.firstChild) r.insertBefore(x.firstChild, ref);
   else r.insertBefore(x ?? f, ref);
 }

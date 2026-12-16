@@ -19,7 +19,7 @@
 // A row of row code (`ListDef.r`, a simple template) has no effect at all, painted or wired: its values are written
 // by dom.ts's value writers, and the list's one watcher gathers which values of which rows a mark reaches (the
 // template's masks, the reach checks in each row's scope) and writes those.
-import { C, bind, drop, under, type Fn, type Owner, type Page } from './core.js';
+import { C, DRAW, bind, drop, under, type Fn, type Owner, type Page } from './core.js';
 import type { Entry } from '../../shared/reach.js';
 import { again, clone, endOf, put } from './dom.js';
 import { frame, micro, timeout } from './env.js';
@@ -206,8 +206,9 @@ export function list(a: Node, t: number, f: Fn, d: number[], def: ListDef): void
         const f = clone(t), top = f.parentNode;
         r = { k: y, i: x, x: i, s: ss[i] || scope(Object.create($), x, i), f, z: f, o: rc ? NO : [], h: rc?.[3], w: 0, m: 0 };
         make(r, wire);
-        // the last node, once the make function rendered (a branch or rows go before an anchor's end, not after it)
-        if (top) r.z = top.lastChild!;
+        // the last node, once the make function rendered (a branch or rows go before an anchor's end, not after it);
+        // a drawn row adopted: the draw pass's (dom.ts `clone`)
+        if (top) r.z = (DRAW && (f as any).sna) || top.lastChild!;
         // row code with handlers: its elements are marked at the first event that reaches the row (events.ts `marks`)
         if (r.h) each(r, (n: any) => n.nodeType == 1 && (n[RH] = r));
       }
