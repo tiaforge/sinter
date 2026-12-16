@@ -21,6 +21,7 @@ import { pathTable } from './compact.js';
 import { emitHandlers } from './emit-act.js';
 import { EARLY_CAP, earlyHead, type EarlyConfig, type EarlyHead } from './inline.js';
 import { plan } from './plan.js';
+import { emitDraw, skipDraw, type Draw } from './emit-draw.js';
 import { Imports, RT, type Format } from './imports.js';
 
 export type { Format } from './imports.js';
@@ -76,6 +77,11 @@ export interface GenOpts {
    * module calls `split(page(…), url)` (split.ts), which requests it. Default: no split, one module
    */
   split?: boolean | string;
+  /**
+   * the draw module (gen/emit-draw.ts, decision D-draw): the page's first frame as straight-line DOM code
+   * (`GeneratedPage.draw`), in `format`; a page it does not cover gets none (`Draw.reason`)
+   */
+  draw?: boolean;
 }
 
 export interface GeneratedPage {
@@ -103,6 +109,9 @@ export interface GeneratedPage {
   /** with `GenOpts.early`: the inline early script's requests and the head's links (gen/inline.ts); the build puts
    * its script after `head` in one inline script, both within the cap */
   early?: EarlyHead;
+  /** with `draw`: the draw module (CONTRACT.md "Draw pass"), null for none (`drawReason` says why) */
+  draw?: string | null;
+  drawReason?: string;
 }
 
 /** An identifier, not a property name (`$.a.at` reads no `at`) */
@@ -246,6 +255,19 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     });
     body.unshift(`  ${im.rt('dom', 'unvary')}();`, ...holds);
   }
+  // the draw module (emit-draw.ts): its own imports, the same templates
+  let draw: Draw | undefined;
+  if (opts.draw) {
+    const dim = new Imports(name);
+    draw = br?.holds.length ? { code: null, reason: 'held placeholders (CSS branches)' } : emitDraw({
+      ir, fns: parts.fns, templates: templates.map((x, i) => (toRest.has(i) ? null : x)), im: dim, name, apis: opts.apis, format, unvary: !!br?.anchors.length,
+      setup: lang && (formats || readsLocale) ? [`${dim.rt('helpers', '$lang')}(${JSON.stringify(lang)});`] : [],
+      calls: (u) => {
+        const dt = datesFor(u);
+        return [...imports(parts, u, dim, opts, (what) => skipDraw(what), dt ? ['date'] : []), ...datesLine(dt, dim)];
+      },
+    });
+  }
   // the inline early script: the CSS branches' facts set with the names it reads anyway, then the requests, given to
   // the page through rt/handover.ts (its one top-level statement hooks it in); facts it cannot set keep their own
   // script, first in the same <head> script, and the cap is for both
@@ -283,7 +305,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     format == 'module' ? `})${splitCall ? `, ${opts.split})` : ''};` : '}, sn$o);',
     '',
   ].join('\n');
-  return { code, ...(split ? { rest: restCode } : {}), html: br?.html ?? html, templates, imports: im.specifiers(), todo, ...(opts.branches ? { css: br?.css ?? '', head: flags, notes: br?.notes ?? [] } : {}), ...(early ? { early } : {}) };
+  return { code, ...(split ? { rest: restCode } : {}), html: br?.html ?? html, templates, imports: im.specifiers(), todo, ...(opts.branches ? { css: br?.css ?? '', head: flags, notes: br?.notes ?? [] } : {}), ...(early ? { early } : {}), ...(draw ? { draw: draw.code, ...(draw.reason ? { drawReason: draw.reason } : {}) } : {}) };
 }
 
 /** An array literal's elements, a hole for each null (no trailing holes). */

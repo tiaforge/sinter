@@ -1,0 +1,205 @@
+/// <reference types="vite/client" />
+// The draw module's equality test (decision D-draw: the guard that allows a second renderer). For every fixture page
+// and state, the page's draw module (gen/emit-draw.ts) runs on the page's HTML in one container and the paint pass
+// (the page module, `wire: 'late'`) in another; the two DOMs must be the same, byte for byte (serialized), with the
+// same form controls' values. A page the emitter does not cover must say why (`Draw.reason`): the list of those is
+// checked too, so coverage only grows on purpose.
+import { afterEach, describe, expect, test } from 'vitest';
+import * as core from '../../../src/next/rt/core.js';
+import { R } from '../../../src/next/rt/req.js';
+import { setEnv } from '../../../src/next/rt/env.js';
+import { generatePage, type GeneratedPage } from '../../../src/next/gen/index.js';
+import { compileFixture, fixtureOpts, FIXTURES, type Fixture } from './fixtures.js';
+
+const RT = '@tiaforge-ui/sinter/next/';
+const rt = import.meta.glob('../../../src/next/rt/*.ts', { eager: true }) as Record<string, object>;
+const modules: Record<string, object> = Object.fromEntries(Object.entries(rt).map(([p, m]) => [RT + /([\w-]+)\.ts$/.exec(p)![1], m]));
+// the fixtures' app helpers and action modules
+modules['/src/lib/fmt.ts'] = { format: (x: unknown) => `<${x}>` };
+modules['/src/math.ts'] = { twice: (n: number) => n * 2 };
+modules['/src/crypto.ts'] = { sha256: async (s: string) => `#${s}` };
+const sn$im = (s: string) => modules[s] ?? (() => { throw new Error(`no module ${s}`); })();
+
+const page = (body: string, lang = '') => `<!doctype html><html${lang}><head><title>t</title></head><body>${body}</body></html>`;
+const W = (fields: string) => `<button id="w" data-sn-on-click="${fields}">w</button>`;
+
+// pages for the states the draw must get right: when true / false, empty and nested lists, embedded data present or
+// absent, signed in / out
+const EXTRA: Record<string, Fixture> = {
+  'd-when': {
+    html: page(`<main data-sn-state="{ on: true, off: false, n: 2, xs: [] }">${W('on = !on; off = !off; n++; xs = [1]')}
+  <template data-sn-if="on"><b data-sn-text="'on ' + n"></b></template><template data-sn-else><i>no</i></template>
+  <template data-sn-if="off"><b>never</b></template><template data-sn-else><i data-sn-text="'else ' + n"></i></template>
+  <template data-sn-if="off"><b>never</b></template>
+  <ul><template data-sn-for="x in xs"><li data-sn-text="x"></li></template></ul>
+  <p data-sn-text="xs[0].deep.value">kept</p>
+  <p data-sn-attr="{ title: n > 1 ? 'big' : null, href: 'javascript:alert(1)' }" data-sn-class="{ on, off }" class="off x"></p>
+</main>`),
+  },
+  'd-nested': {
+    html: page(`<main data-sn-state="{ groups: [{ id: 1, name: 'A', items: [{ id: 1, t: 'a1' }, { id: 2, t: 'a2' }] }, { id: 2, name: 'B', items: [] }, { id: 3, name: 'C', items: [{ id: 3, t: 'c1', tags: ['x', 'y'] }] }] }">${W('groups = []')}
+  <template data-sn-for="(g, gi) in groups" data-sn-key="g.id"><section><h2 data-sn-text="gi + '. ' + g.name"></h2>
+    <template data-sn-if="!g.items.length"><p>empty</p></template>
+    <template data-sn-for="(it, i) in g.items" data-sn-key="it.id"><article data-sn-state="{ open: i == 0 }"><button data-sn-on-click="open = !open">t</button>
+      <span data-sn-text="g.name + '/' + it.t + ' ' + i"></span><template data-sn-if="open"><em data-sn-text="'open ' + it.t"></em></template>
+      <template data-sn-for="tag in it.tags ?? []"><small data-sn-text="tag"></small></template>
+    </article></template>
+  </section></template>
+</main>`),
+  },
+  'd-models': {
+    html: page(`<form data-sn-state="{ name: 'Ada', on: true, pick: 'b', n: 3, many: ['x'] }">${W("name = 'x'; on = false; pick = 'a'; n = 1; many = []")}
+  <input data-sn-model="name"><input type="checkbox" data-sn-model="on"><input type="number" data-sn-model="n">
+  <select data-sn-model="pick"><option value="a">a</option><option value="b">b</option></select>
+  <select multiple data-sn-model="many"><option value="x">x</option><option value="y">y</option></select>
+</form>`),
+  },
+  // embedded data (compiled with `embed`): a list with a key (dedupe), select and order (numeric collation, nulls
+  // last, descending); a single object; one with `when` false
+  'd-embed': {
+    html: page(`<sn-resource name="people" src="/api/people" select="people" key="id" order="name"></sn-resource>
+<sn-resource name="recent" src="/api/recent" key="id" order="-n" total="count" select="items"></sn-resource>
+<sn-resource name="me" src="/api/me"></sn-resource>
+<sn-resource name="off" src="/api/off" when="$url.x == 'y'"></sn-resource>
+<ul><template data-sn-for="p in people" data-sn-key="p.id"><li data-sn-text="p.name ?? '?'"></li></template></ul>
+<ol><template data-sn-for="r in recent" data-sn-key="r.id"><li data-sn-text="r.n"></li></template></ol>
+<p data-sn-text="($meta.recent.total ?? '-') + ' ' + $meta.people.loading + ' ' + !!$meta.people.loadedAt"></p>
+<h1 data-sn-text="me?.name ?? 'nobody'"></h1><b data-sn-text="$meta.off.loading + ' ' + off"></b>
+<template data-sn-if="$meta.me.loading"><p>Loading…</p></template>`),
+  },
+  // an API with a token: a resource that needs it (signed out: not requested, loaded empty) and one that does not
+  'd-token': {
+    html: page(`<sn-resource name="user" src="/user"></sn-resource><sn-resource name="tags" src="/tags" select="tags"></sn-resource>
+<nav><template data-sn-if="!$meta.user.loading && !user"><a href="/login">Sign in</a></template><template data-sn-if="user"><a href="/me" data-sn-text="user.name"></a></template></nav>
+<p data-sn-text="$meta.tags.loading ? 'loading' : tags?.join(',')"></p>`),
+    apis: { main: { base: '/api', default: true, token: { storage: 'local:jwt', scheme: 'Token', required: ['GET /user'] }, operations: { 'GET /user': {}, 'GET /tags': {} } } },
+  },
+};
+Object.assign(FIXTURES, EXTRA);
+
+interface State {
+  /** embedded data by resource name (the page compiled with `embed`) */
+  data?: Record<string, unknown>;
+  /** `localStorage` entries */
+  storage?: Record<string, string>;
+  href?: string;
+}
+
+/** The fixture `name` generated with its draw module. */
+const gen = (name: string, embed = false, split = false): GeneratedPage =>
+  generatePage(compileFixture(name, embed ? { embed: true } : {}), { format: 'function', todo: 'skip', draw: true, split, ...fixtureOpts(name) });
+
+let pg: core.Page | null = null;
+afterEach(() => {
+  if (pg) core.destroy(pg);
+  pg = null;
+  document.body.innerHTML = '';
+  for (const s of document.head.querySelectorAll('script[data-sn]')) s.remove();
+  setEnv(null);
+  R.apis = [];
+  localStorage.clear();
+});
+
+/** A container with the page's body. */
+function box(g: GeneratedPage): HTMLElement {
+  const b = document.createElement('div');
+  b.innerHTML = /<body>([\s\S]*)<\/body>/.exec(g.html)![1]!;
+  document.body.append(b);
+  return b;
+}
+
+/** What a container shows: its HTML and its form controls' values. */
+function shown(b: HTMLElement): string {
+  const ctl = [...b.querySelectorAll('input, select, textarea, option')].map((e: any) => (e.localName == 'option' ? `o${+e.selected}` : e.type == 'checkbox' || e.type == 'radio' ? `c${+e.checked}` : `v${e.value}`));
+  return b.innerHTML + '\n' + ctl.join(' ');
+}
+
+/** The page painted (paint pass) and drawn, each in its container, in state `st`: what each shows. */
+function both(g: GeneratedPage, st: State = {}): { paint: string; draw: string } {
+  for (const [k, v] of Object.entries(st.storage ?? {})) localStorage.setItem(k, v);
+  // the placeholders the page's head has, filled with the state's data
+  const ids = new Map([...g.html.matchAll(/<script type="application\/json" data-sn="(\d+)"><\/script>/g)].map((m) => [+m[1]!, m[0]]));
+  let i = 0;
+  for (const [name, v] of Object.entries(st.data ?? {})) {
+    void name;
+    const id = [...ids.keys()][i++]!;
+    const s = document.createElement('script');
+    s.type = 'application/json';
+    s.setAttribute('data-sn', String(id));
+    s.textContent = typeof v == 'string' && v.startsWith('RAW:') ? v.slice(4) : JSON.stringify(v);
+    document.head.append(s);
+  }
+  setEnv({ href: () => st.href ?? 'http://localhost/', fetch: () => new Promise<Response>(() => {}) });
+  const a = box(g);
+  if (g.code) pg = new Function('sn$im', 'sn$o', g.code)(sn$im, { root: a, wire: 'late', err: () => {} }) as core.Page;
+  const b = box(g);
+  if (process.env.DRAW_DUMP) console.log(g.draw);
+  const draw = new Function('sn$im', g.draw!)(sn$im) as (root: ParentNode) => unknown[];
+  draw(b);
+  return { paint: shown(a), draw: shown(b) };
+}
+
+/** The pages the draw covers, and why the others are not. */
+const COVERED = ['text', 'values', 'branches', 'lists', 'lets', 'rows', 'choice', 'runs', 'helpers', 'early', 'd-when', 'd-nested', 'd-models', 'd-embed', 'd-token'];
+
+describe('the draw module draws what the paint pass paints', () => {
+  for (const name of Object.keys(FIXTURES)) {
+    if (name == 'static') continue;
+    test(name, () => {
+      const g = gen(name);
+      if (!COVERED.includes(name)) {
+        expect(g.draw, `${name} has a draw module: add it to COVERED`).toBeNull();
+        expect(g.drawReason).toBeTruthy();
+        return;
+      }
+      expect(g.drawReason).toBeUndefined();
+      const { paint, draw } = both(g);
+      expect(draw).toBe(paint);
+    });
+    // split as a build splits (the rest module's templates are not in the first module's `T`: their anchors wait)
+    if (COVERED.includes(name)) test(`${name}, split`, () => {
+      const g = gen(name, false, true);
+      const { paint, draw } = both(g);
+      expect(draw).toBe(paint);
+    });
+  }
+
+  test('a template instance recorded per clone, in the paint pass\'s order: `t, first, last`', () => {
+    const g = gen('d-nested');
+    const b = box(g);
+    const q = (new Function('sn$im', g.draw!)(sn$im) as (r: ParentNode) => unknown[])(b);
+    expect(q).toBe((globalThis as any).sn$q);
+    expect(q.length % 3).toBe(0);
+    // groups A (two items, the first open), B (empty: its `if`), C (one item, two tags): group rows, then what each clones
+    const ts = q.filter((_, i) => i % 3 == 0);
+    expect(ts.length).toBe(3 + 3 + 1 + 1 + 1 + 2);
+    for (let i = 0; i < q.length; i += 3) {
+      const [t, first, last] = q.slice(i, i + 3) as [number, Node, Node];
+      expect(g.templates[t]).toBeTruthy();
+      expect(b.contains(first) && b.contains(last)).toBe(true);
+      expect(first.parentNode).toBe(last.parentNode);
+    }
+  });
+});
+
+describe('states', () => {
+  const people = { people: [{ id: 2, name: 'item 10' }, { id: 1, name: 'item 9' }, { id: 3, name: null }, { id: 2, name: 'Ada' }, { id: 4, name: 'bob' }] };
+  const recent = { count: 7, items: [{ id: 1, n: 3 }, { id: 2, n: 10 }, { id: 3, n: null }, { id: 4, n: 1 }] };
+  const cases: Array<[string, string, State]> = [
+    ['embedded data present', 'd-embed', { data: { people, recent, me: { name: 'Ada' }, off: { x: 1 } } }],
+    ['embedded data absent (loading)', 'd-embed', {}],
+    ['embedded data empty lists', 'd-embed', { data: { people: { people: [] }, recent: { items: [] }, me: null, off: null } }],
+    ['embedded data not JSON', 'd-embed', { data: { people: 'RAW:{x' } }],
+    ['signed out', 'd-token', {}],
+    ['signed in', 'd-token', { storage: { jwt: 'abc' } }],
+    ['`$url` read', 'early', { href: 'http://localhost/?tab=mine' }],
+  ];
+  for (const [what, name, st] of cases) {
+    test(`${name}: ${what}`, () => {
+      const g = gen(name, name == 'd-embed');
+      expect(g.drawReason).toBeUndefined();
+      const { paint, draw } = both(g, st);
+      expect(draw).toBe(paint);
+    });
+  }
+});
