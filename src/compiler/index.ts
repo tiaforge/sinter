@@ -411,7 +411,10 @@ function pageLines(parts: CompiledParts, options: Pick<CompileOptions, 'helpers'
   lines.push('');
   if (parts.remote) lines.push(`const $ri = remote(${JSON.stringify(parts.remote)});`);
   // (a dev build: with the paths' names, for the dev module's write check)
-  lines.push(`const ir = ${JSON.stringify(compactIR(parts.ir, { names: !!options.dev }))};`);
+  // (`Binding.pw` is the next back end's: not in main's page module)
+  const cir = compactIR(parts.ir, { names: !!options.dev });
+  for (const nd of [...cir.roots, ...cir.templates.flatMap((t) => t?.nodes ?? [])]) for (const b of nd.b) delete b.pw;
+  lines.push(`const ir = ${JSON.stringify(cir)};`);
   lines.push('const fns = [');
   parts.fns.forEach((f, i) => lines.fn('  ', f, ',', parts.sources?.fns[i]));
   lines.push('];');

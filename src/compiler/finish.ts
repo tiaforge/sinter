@@ -377,6 +377,8 @@ export function dropConstants(cx: Compiler) {
       el.attrs = el.attrs.filter((a) => a.name !== 'data-sn');
     }
   }
+  // what stays of what was written into the HTML: marked for the next back end's draw module (`Binding.pw`)
+  for (const b of cx.painted) if (!cx.dropped.has(b)) b.pw = 1;
   // in templates: what was written into the template's markup, and nodes left with nothing
   for (const t of cx.templates) {
     const out = new Set<NodeDef>();

@@ -195,6 +195,11 @@ export interface Binding {
   g?: number;
   /** a ref (`cmp`, `data-sn-ref`): set at mount, also inside a closed dialog, where the other bindings wait */
   r?: 1;
+  /**
+   * the build wrote its first value into the HTML (`prerender`) and the binding stays (a kept element's, for swaps, or
+   * one over state a handler writes): the next back end's draw module does not write it again. Not in main's page module.
+   */
+  pw?: 1;
 }
 
 export interface NodeDef {

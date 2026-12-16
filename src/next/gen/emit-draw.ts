@@ -50,6 +50,12 @@ class Skip extends Error {}
 export const skipDraw = (what: string): never => { throw new Skip(what); };
 
 const lit = (v: unknown) => JSON.stringify(v);
+/** the bindings that write a value (not a branch, list, handler or component) */
+const VALUE = new Set(['text', 'attr', 'class', 'style', 'show', 'prop', 'model']);
+/** dom.ts setAttr's URL attributes (srcset apart) */
+const URL_ATTR = /^(href|src|action|formaction|poster|cite|data|ping|xlink:href)$/;
+/** the events a visitor can cause before the runtime: the app's own (custom) events cannot fire yet */
+const NATIVE = new Set(['click', 'dblclick', 'auxclick', 'contextmenu', 'toggle', 'beforetoggle', 'input', 'beforeinput', 'change', 'close', 'cancel', 'submit', 'reset', 'keydown', 'keyup', 'keypress', 'focus', 'blur', 'focusin', 'focusout', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'paste', 'cut', 'copy', 'drop', 'dragstart', 'wheel', 'scroll', 'select', 'invalid', 'load', 'error', 'command']);
 
 /**
  * The draw module of a page, or null with the reason. The module's function `draw(root = document)` draws into the
@@ -77,7 +83,7 @@ function emit(d: DrawIn, out: number[]): string {
   // module-level names avoid every identifier of the page's functions (they are module-level too); the draw
   // function's own locals cannot shadow what those read
   const L: Record<string, string> = { R: 'R', K: 'K', A: 'A', S: 'S', Q: 'Q', C: 'C', L: 'L', W: 'W', E: 'E', PR: 'PR', PK: 'PK' };
-  for (const n of ['X', 'T', 'M', 'c', 'fw', 'so', 'at', 'col', 'same', 'path', 'draw', 'done', 'go', 'ee']) L[n] = d.name(n);
+  for (const n of ['put', 'tx', 'ta', 'tc', 'tu', 'sch', 'X', 'T', 'M', 'c', 'fw', 'so', 'at', 'col', 'same', 'path', 'draw', 'done', 'go', 'ee']) L[n] = d.name(n);
   const fname = new Map<number, string>();
   // (only what the first frame can render: firstFrame)
   const { ids, skip } = firstFrame(ir, fns, (t) => d.templates[t] != null), helpers = new Set<string>();
@@ -92,11 +98,20 @@ function emit(d: DrawIn, out: number[]): string {
   /** One binding's statement in scope `s`, its node `e`; null for none (a handler). */
   const binding = (nd: NodeDef, b: Binding, s: string, e: string): string | null => {
     if (skip.has(b)) return null;
+    // a value the build wrote into the HTML (`Binding.pw`): the page has it already
+    if (b.pw && VALUE.has(b.k)) return null;
     // a value writer through `X` (its value and write in a try: a throw keeps the node's old value, as `bind`)
+    const lw = (wr: string, ...a: string[]) => { need(wr); if (wr == 'tc' || wr == 'tu') need('ta'); return `${need('X')}(${[L[wr]!, e, F(b.f!), b.e ? `{ __proto__: ${s}, $el: ${e} }` : s, ...a].join(', ')});`; };
     const w = (wr: string, ...a: string[]) => `${need('X')}(${[dom(wr), e, F(b.f!), b.e ? `{ __proto__: ${s}, $el: ${e} }` : s, ...a].join(', ')});`;
     switch (b.k) {
-      case 'text': return w('setText', ...(b.n == '+' && nd.tag != '#' ? ['"+"'] : []));
-      case 'attr': return w('setAttr', lit(b.n));
+      // (an element's whole text: textContent, the same DOM as dom.ts setText; an anchor's or a '+' run: setText)
+      case 'text': return nd.tag != '#' && b.n != '+' ? lw('tx') : w('setText', ...(b.n == '+' && nd.tag != '#' ? ['"+"'] : []));
+      // (attributes by kind: a plain one, a property-backed boolean, a URL attribute checked as dom.ts setAttr does)
+      case 'attr': {
+        const n = b.n!.toLowerCase();
+        if (n == 'value' || n.endsWith('srcset')) return w('setAttr', lit(b.n));
+        return lw(URL_ATTR.test(n) ? 'tu' : /^(checked|selected|indeterminate)$/.test(n) ? 'tc' : 'ta', lit(b.n));
+      }
       case 'class': return w('setClass', lit(b.n ?? ''));
       case 'style': return w('setStyle', lit(b.g != null ? ir.sg![b.g] : b.n));
       case 'show': return w('setShow');
@@ -217,7 +232,7 @@ const hasHandlers = (ir: DrawIn['ir']): boolean => [...ir.roots, ...ir.templates
 function run(L: Record<string, string>, ev: string[], handlers: boolean): string[] {
   const { draw, done, go, ee } = L as Record<'draw' | 'done' | 'go' | 'ee', string>;
   return [
-    ...(handlers ? [`const ${ee} = (self.sn$e = []);`, `${ee}.f = (e) => ${ee}.push(e);`, `for (const t of ${lit([...new Set(['click', ...ev])])}) document.addEventListener(t, ${ee}.f, true);`] : []),
+    ...(handlers ? [`const ${ee} = (self.sn$e = []);`, `${ee}.f = (e) => ${ee}.push(e);`, `for (const t of ${lit([...new Set(['click', ...ev.filter((x) => NATIVE.has(x))])])}) document.addEventListener(t, ${ee}.f, true);`] : []),
     `let ${done} = 0;`,
     `const ${go} = () => { if (!${done} && document.readyState != "loading") { ${done} = 1; ${draw}(); } };`,
     `document.addEventListener("readystatechange", ${go});`,
@@ -327,6 +342,8 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
     `  };`,
   );
   if (h.has('A') || h.has('C') || h.has('L')) {
+    // (dom.ts put without the runtime's adoption: a clone's nodes before the anchor's end)
+    outer.push(`const ${L.put} = (n, z) => { const p = n.parentNode; if (p) while (p.firstChild) z.parentNode.insertBefore(p.firstChild, z); else z.parentNode.insertBefore(n, z); };`);
     // an anchor: what is between its comments goes, the template's clone made and put before its end (if.ts)
     inner.push(
       `  const ${L.A} = (a, t, $) => {`,
@@ -335,7 +352,7 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
       `    if (t >= 0 && ${L.T}[t] == null) return;`,
       `    const z = ${dom('endOf')}(a);`,
       `    while (a.nextSibling != z) a.nextSibling.remove();`,
-      `    if (t >= 0) { const n = ${L.K}(t); ${L.M}[t]?.(n, $); ${dom('put')}(n, z); }`,
+      `    if (t >= 0) { const n = ${L.K}(t); ${L.M}[t]?.(n, $); ${L.put}(n, z); }`,
       `  };`,
     );
   }
@@ -357,8 +374,16 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
     `      const s = Object.create($); s[i] = v; if (i[1] == "p") s.$pp = v; if (x) s[x] = j; s[ii] = j;`,
     `      const n = ${L.K}(t); ${L.M}[t]?.(n, s); return n;`,
     `    });`,
-    `    for (const n of ns) ${dom('put')}(n, z);`,
+    `    for (const n of ns) ${L.put}(n, z);`,
     `  };`,
+  );
+  if (h.has('tx')) outer.push(`const ${L.tx} = (e, v) => { e.textContent = "" + (v ?? ""); };`);
+  if (h.has('ta')) outer.push(`const ${L.ta} = (e, v, n) => { v == null || v === false ? e.removeAttribute(n) : e.setAttribute(n, v === true ? "" : "" + v); };`);
+  if (h.has('tc')) outer.push(`const ${L.tc} = (e, v, n) => { if (n in e) e[n] = v != null && v !== false; ${L.ta}(e, v, n); };`);
+  // (dom.ts setAttr's check: the scheme of the value, else of the document's base URL, http(s) / mailto / tel, or data / blob for media src)
+  if (h.has('tu')) outer.push(
+    `const ${L.sch} = (v) => { const m = /^[\\0- ]*([a-z][a-z\\d+.-]*):/i.exec(v.replace(/[\\t\\n\\r]/g, "")); return m ? m[1].toLowerCase() + ":" : null; };`,
+    `const ${L.tu} = (e, v, n) => { if (v != null && v !== false) { v = v === true ? "" : "" + v; const k = ${L.sch}(v) ?? ${L.sch}(document.baseURI); if (k && (/^(https?|mailto|tel):$/.test(k) || /^(data|blob):$/.test(k) && n == "src" && /^(img|video|audio|source)$/.test(e.localName))) return ${L.ta}(e, v, n); } e.removeAttribute(n); };`,
   );
   if (h.has('X')) outer.push(`const ${L.X} = (w, e, f, $, n) => { try { w(e, f($), n); } catch {} };`);
   if (h.has('PR') || h.has('PK')) inner.push(
