@@ -650,7 +650,9 @@ branch a stored token opens once its resource loads is written before its anchor
 - Source: `CompiledParts.prefetch` compiled with `backend: 'next'` (compiler addition 1): each entry's resource name
   `n`, its API's settings `a` (into `as`), `r` needs the token, `p` preloaded, `l` waits for the page (`lo`,
   `loadsLate`, an origin not allowed). Main's parts are unchanged.
-- A page whose script requests anything imports handover.ts (its effect); the rest of the page is unchanged.
+- A page whose script requests anything imports handover.ts (its effect); the rest of the page is unchanged. With a
+  draw module, the draw reads the responses' bodies from clones and res.ts stores such a body at a load's start
+  (`R.ed`, "Draw pass" 11).
 - `configure({ early: { safe: true } | { headers } })` (api.ts; read statically from the config module,
   request-hooks.ts `earlyDeclared`): the app's `request` middleware passes the early GETs on unchanged, or only adds
   these constant headers. Without it, an app with middleware sends early only what main's early file would
@@ -720,13 +722,14 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    the template's HTML as `T[t]` has it, inserted where the paint pass's `put` would insert it (before the anchor's end
    comment, rows in item order). Values (text, attributes, classes, styles, `hidden`) are written as the paint pass's
    writers write them, on template nodes and on the page's own nodes (`data-sn` roots). It draws nothing the paint
-   pass would not render synchronously (a branch waiting for a resource not embedded, a promise, the rest module's
+   pass would not render synchronously (a branch waiting for a resource not embedded or early-read (11), a promise, the rest module's
    templates, a closed dialog's content); a page with a draw module gets no CSS-branch variants (§3.2). DP-A's
    equality test: drawn DOM == paint-pass DOM for every fixture page and state.
 3. **The queue.** `self.sn$q`: a flat array, three entries per template instance it made, in the order it made them:
    `t, first, last` (`t` the template id, the index in `T`; `first` / `last` the instance's first and last top-level
    node, the same node for a one-node template). Push before or after inserting, but before the runtime runs (i.e. by
-   the end of the draw).
+   the end of the draw). A drawing again (11) removes every instance the queue holds and makes a new queue: `sn$q` is
+   always the drawn DOM's instances in the paint pass's clone order for the state drawn.
 4. **Adoption (runtime).** At the page's first `root()` the runtime takes `sn$q` (and sets it to 0). The paint pass's
    `clone(t)`, at its k-th call for template `t`, returns the k-th recorded instance of `t` (in place, already
    filled) instead of a new clone: so per template, the draw makes instances in the order the paint pass clones them
@@ -762,6 +765,25 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
 10. **Caps (HARD, caps.ts).** A page's draw script ≤ `CAPS.draw` (4096 B gzip -9) and its inline early script
    ≤ 800 B raw; over either, `caps --check` fails. `caps --report` prints each page's draw bytes and bytes before first
    paint.
+11. **The inline script's responses** (handover.ts's map, "The inline early script"). On a page whose draw module
+   draws a resource the head script requests, the module's top level reads, for each entry of the map, a 2xx JSON
+   response's body from a `clone()` as it arrives (the response itself is never read: it stays the runtime's) and
+   leaves it on the entry as `b` (a failure, another status or type, an abort: no `b`). The drawing takes a resource's
+   `b` (by the absolute URL its resource code computes) as res.ts stores a response (select, key, order, total, pager
+   meta; loaded), so the first drawing draws every response that came before the document was parsed. A body that
+   comes after the drawing draws the page again (3: what was drawn removed, then the drawing, a new queue), unless
+   the runtime has taken the queue (`sn$q` is not that drawing's array: the runtime renders it) or a visitor's events
+   are queued (`sn$e` not empty: their targets stay; the runtime renders it). Not drawn: a resource with `then`, and
+   one whose data picks a template holding a component's script (emit-draw.ts `cmpGated`: the script fills its
+   element after the runtime's paint, so what follows it would move): their branches are the runtime's.
+   **Runtime side.** A load's start (res.ts `go`) asks handover.ts's `R.ed(url)`: an entry of that URL with a `b` is
+   stored at once, as a load that worked (the paint pass renders, and adopts, what the draw drew; `$meta.loading`
+   stays false), and the load still sends its request: it takes the entry in `R.inner` as before (signature checked,
+   one request per URL), which marks the entry taken (`u`); a response taken so is not stored again. On a mismatch the
+   early request is aborted and the page's own response, when it comes, replaces the data (a wrong declaration costs
+   a second request and a correction, as without a draw). gen/draw-handover.test.ts: drawn after each response ==
+   the paint pass with the same responses loaded; then mounted: the same at once, every drawn node kept, no request
+   sent again.
 
 ### The draw module's templates (gen/emit-draw.ts `firstFrame`; implements point 9's draw side)
 

@@ -59,6 +59,11 @@ export const R = {
   inflight: 0,
   /** whether a GET of this URL is not sent, signed out (it needs its API's token and none is stored): req-token.ts sets it, res.ts asks */
   so: null as null | ((url: string) => boolean),
+  /**
+   * the inline script's response for a GET of this URL whose body the draw module read (`b`), or nothing: handover.ts
+   * sets it, res.ts asks at a load's start; `u` is set once the request took that response (handover.ts)
+   */
+  ed: null as null | ((url: string) => { b?: unknown; u?: 1 } | undefined | false),
 };
 
 export const TIMEOUT = 30_000;

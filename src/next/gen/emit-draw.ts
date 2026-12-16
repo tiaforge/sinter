@@ -41,7 +41,8 @@ export interface DrawIn {
   /** `module`: `export default function draw(root)`; `function`: a body that returns it (`new Function('sn$im', code)`) */
   format: 'module' | 'function';
   /** the resources the page's inline early script requests (gen/inline.ts `EarlyHead.early`): their data may come
-   * before the draw (rt/handover.ts), so the first frame does not know them */
+   * before the draw or after it (rt/handover.ts), so the first frame does not know them; the module draws their
+   * responses as they come (CONTRACT.md "Draw pass" 11) */
   early?: string[];
   /** the page's CSS branches are in its HTML (`[data-sn-v]`): removed first, as the mount's `unvary()` */
   unvary?: boolean;
@@ -119,7 +120,7 @@ function emit(d: DrawIn, out: number[]): string {
   // module-level names avoid every identifier of the page's functions (they are module-level too); the draw
   // function's own locals cannot shadow what those read
   const L: Record<string, string> = { R: 'R', K: 'K', A: 'A', S: 'S', Q: 'Q', C: 'C', L: 'L', W: 'W', E: 'E', PR: 'PR', PK: 'PK' };
-  for (const n of ['put', 'tx', 'ta', 'tc', 'tu', 'sch', 'X', 'T', 'M', 'c', 'fw', 'so', 'at', 'col', 'same', 'path', 'draw', 'done', 'go', 'ee']) L[n] = d.name(n);
+  for (const n of ['put', 'tx', 'ta', 'tc', 'tu', 'sch', 'X', 'T', 'M', 'c', 'fw', 'so', 'at', 'col', 'same', 'path', 'draw', 'done', 'go', 'ee', 'er', 'rd']) L[n] = d.name(n);
   const fname = new Map<number, string>();
   // (only what the first frame can render: firstFrame)
   const { ids, skip, decided } = firstFrame(ir, fns, (t) => d.templates[t] != null, (r) => token(d, r) != null, new Set(d.early ?? [])), helpers = new Set<string>();
@@ -318,8 +319,9 @@ function run(L: Record<string, string>, ev: string[], handlers: boolean): string
  * run: its embedded data (res-embed.ts: select, key dedupe, order), else loading (a URL) or not (no URL, `when` false).
  */
 function resources(d: DrawIn, F: (i: number) => string, need: (h: string) => string, no: (w: string) => never, R: string, init: (nd: NodeDef) => string, reads: string[]): string[] {
-  const { ir, fns } = d;
+  const { ir, fns } = d, early = new Set(d.early ?? []);
   if (!ir.resources.length) return [];
+  const gated = early.size ? cmpGated(ir, fns) : new Set<string>();
   // only the resources the drawn code reads (`$.$r.<name>`, `$.$meta.<name>`), and those their URLs read; all when a
   // code reads `$r` / `$meta` whole or passes the scope on
   const fnsOf = (r: ResourceDef) => [r.call ? r.call.args : r.u, r.when, r.then].filter((x): x is number => x != null).map((i) => fns[i]!);
@@ -352,6 +354,10 @@ function resources(d: DrawIn, F: (i: number) => string, need: (h: string) => str
     if (r.order) o.push(`o: ${lit(r.order)}`);
     if (r.ls) o.push('ls: 1');
     if (r.data != null) o.push(`e: ${r.data}`);
+    // (the inline script requests it: its response's body, once the draw module has read it, CONTRACT.md "Draw pass" 11;
+    // not with `then`, which the draw does not run, nor one whose data shows a component's script: the runtime's)
+    const er = early.has(r.name) && r.then == null && !gated.has(r.name);
+    if (er) o.push('r: 1');
     if (tok) o.push(`a: ${tok}`);
     if (r.cache != null) o.push(`c: ${r.cache || 0}`);
     if (r.paginate) {
@@ -362,7 +368,7 @@ function resources(d: DrawIn, F: (i: number) => string, need: (h: string) => str
     }
     if (r.so && r.data != null) { if (!tok) no('an optional token\'s signed-out data without its API'); o.push('so: 1'); }
     // (the features the draw's resource code needs, prelude `E`)
-    for (const [f, on] of [['g', r.paginate], ['a', tok], ['e', r.data != null], ['c', r.cache != null], ['o', r.order && r.data != null],
+    for (const [f, on] of [['g', r.paginate], ['a', tok], ['e', r.data != null], ['r', er], ['b', r.data != null || er], ['c', r.cache != null], ['o', r.order && (r.data != null || er)],
       ['w', r.when != null], ['s', r.select], ['t', r.total], ['l', r.ls], ['k', r.key], ['S', r.so && r.data != null]] as const) if (on) need('E:' + f);
     const s = r.scope ?? -1;
     if (!byScope.has(s)) { byScope.set(s, []); order.push(s); }
@@ -383,6 +389,34 @@ function resources(d: DrawIn, F: (i: number) => string, need: (h: string) => str
     }
     lines.push(...byScope.get(s)!.map((l) => '    ' + l.replace(/, \$\);$/, `, ${sc});`)), '  }');
     out.push(...lines);
+  }
+  return out;
+}
+
+/**
+ * The resources whose data picks a template that holds a component's script (a `cmp` binding, not a ref), directly or
+ * through the anchors around it: the script fills its element only after the runtime's paint pass, so drawn from such
+ * a resource's early response, the branch would paint without it and what follows it would move when the runtime
+ * fills it (RealWorld's article: `<md-doc>`). Their responses are not drawn: the runtime renders the branch whole.
+ */
+export function cmpGated(ir: DrawIn['ir'], fns: string[]): Set<string> {
+  const out = new Set<string>(), seen = new Set<number>(), holder = new Map<NodeDef, number>();
+  ir.templates.forEach((t, i) => t?.nodes.forEach((nd) => holder.set(nd, i)));
+  const todo = ir.templates.flatMap((t, i) => (t?.nodes.some((nd) => nd.b.some((b) => b.k == 'cmp' && !b.r)) ? [i] : []));
+  const all = [...ir.roots, ...ir.templates.flatMap((t) => t?.nodes ?? [])];
+  while (todo.length) {
+    const t = todo.pop()!;
+    if (seen.has(t)) continue;
+    seen.add(t);
+    for (const nd of all) for (const b of nd.b) {
+      if (!((b.k == 'if' || b.k == 'for') && (b.x == t || b.z == t)) && !(b.k == 'ch' && b.c!.includes(t))) continue;
+      const f = b.f == null ? '' : fns[b.f]!;
+      // (a read of `$r` / `$meta` whole: every resource)
+      if (/\$\.\$(?:r|meta)\b(?!\.[A-Za-z_$])/.test(f)) for (const r of ir.resources) out.add(r.name);
+      for (const m of f.matchAll(/\$\.\$(?:r|meta)\.([A-Za-z_$][\w$]*)/g)) out.add(m[1]!);
+      const h = holder.get(nd);
+      if (h != null) todo.push(h);
+    }
   }
   return out;
 }
@@ -524,27 +558,28 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
       ['g', `    }`],
       ['a', `    const tok = o.a && (() => { try { return (o.a.s == "s" ? sessionStorage : localStorage).getItem(o.a.k) || null; } catch { return null; } })();`],
       ['e', `    const t = o.e != null && (root.ownerDocument ?? root).head?.querySelector(\`script[data-sn="\${o.e}"]\`)?.textContent?.trim();`],
-      ['e', `    if (t && url != null${F.has('S') ? ' && !(o.so && tok != null)' : ''}) {`],
-      ['e', `      let b; try { b = JSON.parse(t); } catch { b = E; }`],
-      ['e', `      if (b !== E) {`],
-      ['e', `        let v = ${F.has('s') ? `${L.at}(o.s, b)` : 'b'};`],
-      ...(kl ? [['e', `        if (${F.has('k') && F.has('l') ? 'o.k || o.ls' : F.has('k') ? 'o.k' : 'o.ls'}) {`] as [string, string],
-        ['e', `          v = Array.isArray(v) ? v : [];`] as [string, string]] : []),
-      ['ek', `          if (o.k) v = [...new Map(v.map((x) => [o.k.map((f) => x[f]).join("\\x1f"), x])).values()];`],
-      ['o', `          if (o.o) { const f = o.o.replace(/^-/, ""), g = o.o[0] == "-" ? -1 : 1; v.sort((p, q) => { const x = p[f], y = q[f]; return x == null || y == null ? +(x == null) - +(y == null) : g * (typeof x == "string" && typeof y == "string" ? (${L.col} ??= new Intl.Collator(void 0, { numeric: true })).compare(x, y) : +(x > y) - +(x < y)); }); }`],
-      ...(kl ? [['e', `        }`] as [string, string]] : []),
-      ['et', `        const n = o.t && ${L.at}(o.t, b);`],
-      ['e', `        $.$r[name] = v ?? null;`],
-      ['et', `        if (o.t) meta.total = n == null ? null : +n;`],
-      ['e', `        meta.loadedAt = new Date();`],
-      ['eg', `        if (g) {`],
-      ['eg', `          const k = $.$r[name].length, p = meta.total != null ? Math.max(1, Math.ceil(meta.total / g.z)) : null, y = g.y && b ? !!${L.at}(g.y, b) : null;`],
-      ['eg', `          if (g.a) Object.assign(meta, { pages: p, from: +!!k, to: k, hasNext: y ?? k >= g.z });`],
-      ['eg', `          else { const f = k ? (q - 1) * g.z + 1 : 0; Object.assign(meta, { page: q, pages: p, from: f, to: k ? f + k - 1 : 0, hasPrev: q > 1, hasNext: y ?? (p != null ? q < p : k >= g.z) }); }`],
-      ['eg', `        }`],
-      ['e', `        return;`],
-      ['e', `      }`],
-      ['e', `    }`],
+      ['b', `    let b = E;`],
+      ['e', `    if (t && url != null${F.has('S') ? ' && !(o.so && tok != null)' : ''}) try { b = JSON.parse(t); } catch {}`],
+      // (the inline script's response, its body read: handover.ts `R.ed`, res.ts stores it at the load's start)
+      ['r', `    if (o.r && b === E && url != null) { const x = ${L.er}?.get(new URL(url, location.href).href); if (x && "b" in x) b = x.b; }`],
+      ['b', `    if (b !== E) {`],
+      ['b', `      let v = ${F.has('s') ? `${L.at}(o.s, b)` : 'b'};`],
+      ...(kl ? [['b', `      if (${F.has('k') && F.has('l') ? 'o.k || o.ls' : F.has('k') ? 'o.k' : 'o.ls'}) {`] as [string, string],
+        ['b', `        v = Array.isArray(v) ? v : [];`] as [string, string]] : []),
+      ['bk', `        if (o.k) v = [...new Map(v.map((x) => [o.k.map((f) => x[f]).join("\\x1f"), x])).values()];`],
+      ['o', `        if (o.o) { const f = o.o.replace(/^-/, ""), g = o.o[0] == "-" ? -1 : 1; v.sort((p, q) => { const x = p[f], y = q[f]; return x == null || y == null ? +(x == null) - +(y == null) : g * (typeof x == "string" && typeof y == "string" ? (${L.col} ??= new Intl.Collator(void 0, { numeric: true })).compare(x, y) : +(x > y) - +(x < y)); }); }`],
+      ...(kl ? [['b', `      }`] as [string, string]] : []),
+      ['bt', `      const n = o.t && ${L.at}(o.t, b);`],
+      ['b', `      $.$r[name] = v ?? null;`],
+      ['bt', `      if (o.t) meta.total = n == null ? null : +n;`],
+      ['b', `      meta.loadedAt = new Date();`],
+      ['bg', `      if (g) {`],
+      ['bg', `        const k = $.$r[name].length, p = meta.total != null ? Math.max(1, Math.ceil(meta.total / g.z)) : null, y = g.y && b ? !!${L.at}(g.y, b) : null;`],
+      ['bg', `        if (g.a) Object.assign(meta, { pages: p, from: +!!k, to: k, hasNext: y ?? k >= g.z });`],
+      ['bg', `        else { const f = k ? (q - 1) * g.z + 1 : 0; Object.assign(meta, { page: q, pages: p, from: f, to: k ? f + k - 1 : 0, hasPrev: q > 1, hasNext: y ?? (p != null ? q < p : k >= g.z) }); }`],
+      ['bg', `      }`],
+      ['b', `      return;`],
+      ['b', `    }`],
       // the page-load cache (res-cache.ts): an entry not too old shows while the load runs
       ['c', `    if (o.c != null && url) try {`],
       ['c', `      const c = JSON.parse(sessionStorage.getItem("sn:c:" + JSON.stringify([url, ${F.has('s') ? 'o.s ?? null' : 'null'}, ${F.has('t') ? 'o.t ?? null' : 'null'}])));`],
@@ -556,6 +591,16 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
       `    meta.loading = true;`,
       `  };`,
     ));
+    if (F.has('r')) {
+      // the inline script's responses (handover.ts): each 2xx JSON body read from a clone as it arrives (the response
+      // itself stays the runtime's) and left on its entry (`b`); one that comes after the drawing draws the page again
+      outer.push(
+        `let ${L.rd}; const ${L.er} = self[Symbol.for("sinter.er")];`,
+        `${L.er}?.forEach((x) => x.p.then((r) => r.ok && /[/+]json\\b/i.test(r.headers.get("content-type")) && r.clone().json().then((v) => { x.b = v; ${L.rd}?.(); })).catch(Date));`,
+      );
+      // (again: what it drew goes, then the drawing; not once the runtime took the queue, nor over a visitor's events)
+      inner.push(`  ${L.rd} = () => { if (self.sn$q == ${L.Q} && !self.sn$e?.length) { for (let i = 1; i < ${L.Q}.length; i += 3) for (let n = ${L.Q}[i], x; n; n = n == ${L.Q}[i + 1] ? 0 : x) { x = n.nextSibling; n.remove(); } ${L.draw}(root); } };`);
+    }
     if (F.has('a')) outer.push(
       `const ${L.same} = (op, p) => { const a = op.split("/"), b = p.split("/"); return a.length == b.length && a.every((w, j) => w[0] == "{" || w == b[j]); };`,
       `const ${L.path} = (b, u) => new URL(u, location.href).href.slice(new URL(b || "/", location.href).href.replace(/\\/$/, "").length).split(/[?#]/)[0] || "/";`,

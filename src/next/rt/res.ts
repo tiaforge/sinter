@@ -165,32 +165,39 @@ export function resource(pg: Page, name: string, url: Fn, o: ResOpts): Res {
         meta.loading = false;
         return m();
       }
-      const a = (c = new AbortController());
-      if (!meta.loading) { meta.loading = true; m(); }
+      const a = (c = new AbortController()),
+        // the inline script's response the draw module drew (handover.ts): stored now, as loaded, so the paint pass
+        // renders (and adopts) what the draw drew; the load below still takes the response (signature checked), and
+        // the same response is not stored twice (`u` set: taken)
+        e = !r!.f && R.ed?.(u);
+      e ? got(e.b) : meta.loading || ((meta.loading = true), m());
       try {
         const b = await (r!.f ?? send)(u, { signal: a.signal, priority: o.lo ? 'low' : void 0 });
-        if (k != n) return;
-        let d = at(o.s, b);
-        if (o.k || o.ls) {
-          d = Array.isArray(d) ? d : [];
-          // one row per key (a duplicate replaces the first); then `order`, nulls last, strings by a numeric collator
-          if (o.k) d = [...new Map(d.map((x: any) => [o.k!.map((f) => x[f]).join('\x1f'), x])).values()];
-          sort(o, d);
-        }
-        meta.error = null;
-        meta.loadedAt = new Date(now());
-        const v = o.t && at(o.t, b);
-        r!.set((d ??= null), v == null ? null : +v);
-        for (const f of r!.ok) f(b, d);
-      } catch (e) {
-        if (k != n || isAbort(e)) return;
+        if (k == n && !(e && e.u)) got(b);
+      } catch (x) {
+        if (k != n || isAbort(x)) return;
         // a 401 that took the token: signed out, as if not sent
-        if ((e as SinterError).status == 401 && so(u)) return go(u);
-        meta.error = toError(e);
+        if ((x as SinterError).status == 401 && so(u)) return go(u);
+        meta.error = toError(x);
         fail(r!, meta.error, pg);
       } finally {
         if (k == n) { c = null; meta.loading = false; m(); }
       }
+    };
+    /** stores a response's body `b` (select, keys, order, total), loaded */
+    const got = (b: unknown) => {
+      let d = at(o.s, b);
+      if (o.k || o.ls) {
+        d = Array.isArray(d) ? d : [];
+        // one row per key (a duplicate replaces the first); then `order`, nulls last, strings by a numeric collator
+        if (o.k) d = [...new Map(d.map((x: any) => [o.k!.map((f) => x[f]).join('\x1f'), x])).values()];
+        sort(o, d);
+      }
+      meta.error = null;
+      meta.loadedAt = new Date(now());
+      const v = o.t && at(o.t, b);
+      r!.set((d ??= null), v == null ? null : +v);
+      for (const f of r!.ok) f(b, d);
     };
     const changed = (y?: boolean) => {
       t && clear(t);

@@ -101,6 +101,30 @@ describe('take', () => {
   });
 });
 
+// the draw module's read body (CONTRACT.md "Draw pass" 11): res.ts asks `R.ed` at a load's start; the request still
+// takes the entry here, which marks it (`u`), or aborts it on a mismatch (not marked: the page's own response is stored)
+describe('a body the draw module read', () => {
+  test('`R.ed`: the entry of the URL (absolute) only with a body; the entry stays for the request, which marks it taken', async () => {
+    const e: any = early('http://localhost/api/a', GET);
+    expect(R.ed!('/api/a')).toBe(false);
+    e.b = { from: 'draw' };
+    expect(R.ed!('/api/a')).toBe(e);
+    expect(R.ed!('/api/b')).toBeUndefined();
+    expect(er.size).toBe(1);
+    expect(await send('/api/a')).toEqual({ from: 'early' });
+    expect([e.u, sent.length, er.size]).toEqual([1, 0, 0]);
+  });
+
+  test('a mismatch: aborted, not marked', async () => {
+    const e: any = early('http://localhost/api/a', GET);
+    e.b = null;
+    expect(R.ed!('/api/a')).toBe(e);
+    R.mw = [((r, next) => { const h = new Headers(r.headers); h.set('X-Mw', '1'); return next(new Request(r, { headers: h })); }) as Middleware];
+    expect(await send('/api/a')).toEqual({ from: 'fetch' });
+    expect([e.u, e.c.signal.aborted]).toEqual([undefined, true]);
+  });
+});
+
 describe('sweep', () => {
   test('at load: what nothing took is aborted and forgotten', async () => {
     const a = early('http://localhost/api/a', GET), b = early('http://localhost/api/b', GET);
