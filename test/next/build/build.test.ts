@@ -226,3 +226,46 @@ describe.skipIf(!chromium)('the split in a build', () => {
     }
   }, 60_000);
 });
+
+// CONTRACT.md "Draw pass" 7: with draw modules (SINTER_NEXT_DRAW=1), a page whose first frame waits for data (`items`:
+// over HTTP, not embedded) gets its first-render file preloaded after the stylesheet, and still runs it only from
+// the draw script (no script in the body); under `firstPaint: false` no page gets a draw module (the parsed HTML is
+// its first frame), so it keeps its async first render, which requests the data at once.
+describe.skipIf(!chromium)('draw modules: the first-render file preloaded when the first frame waits for data; none under firstPaint: false', () => {
+  const built: Record<string, { out: string; html: string }> = {};
+  beforeAll(async () => {
+    const env = process.env.SINTER_NEXT_DRAW;
+    process.env.SINTER_NEXT_DRAW = '1';
+    try {
+      for (const fp of [true, false]) {
+        const name = fp ? 'draw' : 'draw-async', root = app(name), out = join(dir, `${name}-out`);
+        await build({ root, logLevel: 'silent', plugins: [sinter({ backend: 'next', next: { render: 'inline' }, typecheck: false, firstPaint: fp })], build: { outDir: out, emptyOutDir: true } });
+        built[name] = { out, html: readFileSync(join(out, 'index.html'), 'utf8') };
+      }
+    } finally { if (env === undefined) delete process.env.SINTER_NEXT_DRAW; else process.env.SINTER_NEXT_DRAW = env; }
+  }, 60_000);
+
+  test('a draw script in <head>, the first-render file preloaded after the stylesheet, no script in the body; served, it renders', async () => {
+    const { html, out } = built.draw!;
+    const head = html.slice(0, html.indexOf('</head>'));
+    const draw = /<script async blocking="render" src="(\/assets\/index-draw-[\w-]{8}\.js)"><\/script>/.exec(head)?.[1];
+    expect(draw).toBeDefined();
+    const first = /<link rel="preload" as="script" href="(\/assets\/index-[\w-]+\.js)">\s*$/.exec(head)?.[1];
+    expect(first).toBeDefined();
+    expect(head.indexOf('rel="stylesheet"')).toBeLessThan(head.indexOf('rel="preload" as="script"'));
+    expect(readFileSync(join(out, draw!), 'utf8')).toContain(JSON.stringify(first));
+    expect(html.slice(html.indexOf('<body'))).not.toMatch(/<script/);
+    const s = await serve(out);
+    try {
+      const r = await open(s.url + '/');
+      expect(r).toMatchObject({ hello: 'Hello, Ada', res: ITEMS.map((x) => x.name), errors: [] });
+    } finally { s.close(); }
+  }, 30_000);
+
+  test('firstPaint: false: no draw script; the async first render at the end of the body', () => {
+    const { html } = built['draw-async']!;
+    expect(html).not.toMatch(/-draw-/);
+    expect(html).not.toMatch(/blocking="render"/);
+    expect(html).toMatch(/<script type="module" async>\(function\(\)\{[\s\S]*\}\)\(\);<\/script>\n<\/body>/);
+  });
+});

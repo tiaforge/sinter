@@ -751,9 +751,14 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    the page's root listener: an event on an element with handlers is queued for the rest module and replayed
    (split.ts), as an event between the passes is today.
 7. **Loading the rest.** The build appends to the draw script the loader of the page's first-render script (a file):
-   it is requested once the document is parsed and a frame has been drawn (`requestAnimationFrame`, then a task),
-   not preloaded (a low-priority preload competed with the stylesheets: ~50 ms on Caley). The first-render script
-   requests the rest module as today (split.ts).
+   it is requested once the document is parsed and a frame has been drawn (`requestAnimationFrame`, then a task).
+   Preloaded only when the page's first frame waits for data the draw cannot draw (a resource not embedded:
+   `<link rel="preload" as="script">` after the stylesheets, html.ts `withDraw`): the content needs the runtime, and a
+   request after the first paint cost RealWorld's article +200 ms of shown; a page the draw shows whole is not
+   preloaded (any preload, `fetchpriority=low` too, slowed Caley's stylesheets: +72 ms FCP). The first-render script
+   requests the rest module as today (split.ts); a preload of the rest beside the first-render file slowed both
+   (measured). Under `firstPaint: false` no page gets a draw module (the parsed HTML is the first frame: the
+   first-render script stays async, and its requests leave at once).
 8. **Cost for pages without one.** The adoption code is compiled out of a page whose bundle has no draw module (the
    nested build defines `__SN_DRAW__` false). Unbundled (render(), dev) it is in, and inert without `sn$q`.
 9. **`T` reuse.** The draw module sets `self.sn$T` at its top level: a sparse array, the template HTML of the

@@ -280,7 +280,12 @@ const REST = '"\u0000sn-rest"';
 export const SPLIT_MIN = 1024;
 
 /** A page's code for the builds: the first-render module, its rest module, and the page in one module (no split). */
-interface PageCode { code: string; rest: string | null; whole: string; late?: boolean; draw?: string | null }
+interface PageCode {
+  code: string; rest: string | null; whole: string; late?: boolean; draw?: string | null;
+  /** with a draw module: its first frame waits for data the draw cannot draw (`waitsForData`), so the first-render
+   *  file is preloaded with the stylesheets (`withDraw`'s `preload`) */
+  waits?: boolean;
+}
 
 /** `SINTER_NEXT_DRAW`: `1` generated draw modules (gen/emit-draw.ts, off by default until the gate decides), or a directory. */
 const drawSwitch = (): string | undefined => (globalThis.process?.env as Switches | undefined)?.SINTER_NEXT_DRAW || undefined;
@@ -299,10 +304,17 @@ function drawOf(rel: string, gen?: string | null): string | null {
 
 /**
  * The end of a draw script (CONTRACT.md "Draw pass" 7): page `src`'s first-render script requested once the document
- * is parsed and a frame drawn (a frame, then a task), not before: a request with the stylesheets slows them.
+ * is parsed and a frame drawn (a frame, then a task), not before: a request with the stylesheets slows them (unless
+ * the first frame waits for data: then the HTML preloads it, `withDraw`, and this only runs it).
  */
 export const drawLoader = (src: string): string =>
   `\n;(function(u){function f(){document.readyState=="loading"?requestAnimationFrame(f):setTimeout(function(){var s=document.createElement("script");s.src=u;document.head.append(s)})}requestAnimationFrame(f)})(${JSON.stringify(src)});\n`;
+
+/**
+ * Whether a page's first frame waits for data its draw cannot draw (CONTRACT.md "Draw pass" 7): a resource requested at
+ * mount (no `when`) over HTTP (not a `call`: the app's own code, e.g. Caley's notifications) whose data is not embedded.
+ */
+export const waitsForData = (rs: ReadonlyArray<{ data?: number | null; when?: number | null; call?: unknown }>) => rs.some((x) => x.data == null && x.when == null && !x.call);
 
 export function nextBackend(options: NextOptions | undefined, deps: NextDeps): NextBackend {
   if (options !== undefined && (typeof options !== 'object' || options === null)) throw new Error(`sinter({ next }) takes { render }, not ${JSON.stringify(options)}`);
@@ -318,7 +330,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
   /** builds: each page's early requests (gen/inline.ts: its inline early script, its preconnect and preload links) */
   const earlies = new Map<string, EarlyHead>();
   /** builds: each page's script, once bundled (`generateBundle`) */
-  const scripts = new Map<string, RenderScript & { draw?: string }>();
+  const scripts = new Map<string, RenderScript & { draw?: string; preload?: boolean }>();
   /** what a page needs that a later task generates: said once per page and list */
   const said = new Map<string, string>();
   /** builds: each page's CSS-branch facts script for <head> (gen/branches.ts), by its path from the root */
@@ -344,7 +356,8 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
     // a build with draw modules (`SINTER_NEXT_DRAW=1`): a page the draw emitter covers is generated without CSS
     // branches (the draw script draws the anchors), one it does not keeps them
     // (`shareT`: the templates the draw module carries are left out of the first module, CONTRACT.md "Draw pass" 9)
-    let dopts: object = !o.dev && drawSwitch() === '1' ? { draw: true, branches: false, shareT: true } : {};
+    // (not under `firstPaint: false`: the parsed HTML is the first frame, and no script holds it, CONTRACT.md "Draw pass")
+    let dopts: object = !o.dev && !deps.async && drawSwitch() === '1' ? { draw: true, branches: false, shareT: true } : {};
     let g = generatePage(parts, { ...opts, ...(o.dev ? {} : { split: REST }), ...dopts });
     if (g.draw === null) { dopts = {}; g = generatePage(parts, { ...opts, split: REST }); }
     if (g.early) earlies.set(rel, g.early); else earlies.delete(rel);
@@ -359,7 +372,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
     const later = g.code !== null && !!parts.preload?.length;
     if (later) late.add(rel); else late.delete(rel);
     const code = g.code === null ? null : renderModule(g.code, o.config ?? null);
-    pages.set(rel, code === null ? null : { code, rest: g.rest ?? null, whole: g.rest ? renderModule(generatePage(parts, { ...opts, ...dopts }).code!, o.config ?? null) : code, late: later, draw: drawOf(rel, g.draw) });
+    pages.set(rel, code === null ? null : { code, rest: g.rest ?? null, whole: g.rest ? renderModule(generatePage(parts, { ...opts, ...dopts }).code!, o.config ?? null) : code, late: later, draw: drawOf(rel, g.draw), waits: waitsForData(parts.ir.resources) });
     if (g.head) heads.set(rel, g.head); else heads.delete(rel);
     // the CSS branches' rules join the page's paint stylesheet (no inline <style>: no CSP change)
     const paint = g.css ? (parts.paint ?? '') + g.css : parts.paint;
@@ -553,6 +566,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
         return b.startsWith('/') ? JSON.stringify(b + f) : `new URL(${JSON.stringify(b + f)}, document.baseURI).href`;
       }) : code);
       for (const [rel, { first: chunk, rest, draw }] of built) {
+        const waits = !!pages.get(rel)?.waits;
         // the rest module: a file (with its map)
         if (rest) {
           let code = urls(rel, rest.code!.replace(/\n?\/\/# sourceMappingURL=\S*\s*$/, ''));
@@ -589,8 +603,8 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
         const dcode = draw.code!.replace(/\n?\/\/# sourceMappingURL=\S*\s*$/, '') + drawLoader(pageBase(rel) + fileName);
         const dname = posix.join(c.build.assetsDir, `${name}-draw-${createHash('sha256').update(dcode).digest('base64url').slice(0, 8)}.js`);
         this.emitFile({ type: 'asset', fileName: dname, source: dcode });
-        c.logger.info(`sinter: ${rel}: draw script ${(gzipSync(dcode, { level: 9 }).length / 1000).toFixed(1)} kB gzip, first in <head>; the first-render script after the first paint`);
-        scripts.set(rel, { src: fileName, draw: dname });
+        c.logger.info(`sinter: ${rel}: draw script ${(gzipSync(dcode, { level: 9 }).length / 1000).toFixed(1)} kB gzip, first in <head>; the first-render script ${waits ? 'preloaded after the stylesheets (the first frame waits for data)' : 'after the first paint'}`);
+        scripts.set(rel, { src: fileName, draw: dname, ...(waits ? { preload: true } : {}) });
       }
     },
     transformIndexHtml: {
@@ -605,7 +619,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
         // the early requests' links where main's head scripts went; one inline script there: the facts, then the requests
         if (early?.links.length) html = withHead(html, null, early.links);
         const head = [flags, early?.script].filter(Boolean).join(';') || null;
-        if (s?.draw) return withDraw(html, base + s.draw, head);
+        if (s?.draw) return withDraw(html, base + s.draw, head, s.preload && 'src' in s ? base + s.src : null);
         return withRender(html, s && 'src' in s ? { src: base + s.src } : s, head, !!deps.async);
       },
     },

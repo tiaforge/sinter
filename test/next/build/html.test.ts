@@ -1,7 +1,8 @@
 // A built page's script tags under the next back end (src/next/build/html.ts): the first render at the end of the
 // body, inline or a file preloaded from the head; the CSS-only entry's module script removed; main's head mark gone.
 import { describe, expect, test } from 'vitest';
-import { inlineCode, withoutModule, withRender } from '../../../src/next/build/html.js';
+import { inlineCode, withDraw, withoutModule, withRender } from '../../../src/next/build/html.js';
+import { waitsForData } from '../../../src/next/build/plugin.js';
 
 const page = '<!doctype html><html><head><title>t</title><!--sn-head-0123abcd-->\n  <link rel="stylesheet" href="/a.css">\n</head><body><p>x</p>\n</body></html>';
 
@@ -39,4 +40,27 @@ test('inline code cannot end its element or open a comment', () => {
 test('the CSS-only entry\'s module script and its preload are removed', () => {
   const html = '<head>\n  <script type="module" crossorigin src="/assets/index-a.js"></script>\n  <link rel="modulepreload" crossorigin href="/assets/index-a.js">\n  <link rel="stylesheet" href="/assets/index-b.css">\n</head>';
   expect(withoutModule(html, '/assets/index-a.js')).toBe('<head>\n  <link rel="stylesheet" href="/assets/index-b.css">\n</head>');
+});
+
+// CONTRACT.md "Draw pass" 7: the draw script where main's head scripts went; the first-render file preloaded after the
+// stylesheets only when the first frame waits for data the draw cannot draw
+describe('withDraw', () => {
+  test('the draw script at the head mark; no render script; no preload of the first-render file', () => {
+    const out = withDraw(page, '/assets/p-draw-12345678.js', 'h()');
+    expect(out).toBe('<!doctype html><html><head><title>t</title><script>h()</script><script async blocking="render" src="/assets/p-draw-12345678.js"></script>\n  <link rel="stylesheet" href="/a.css">\n</head><body><p>x</p>\n</body></html>');
+  });
+  test('a first frame that waits for data: the first-render file preloaded after the stylesheets', () => {
+    const out = withDraw(page, '/assets/p-draw-12345678.js', null, '/assets/p-1.js');
+    expect(out).toContain('<title>t</title><script async blocking="render" src="/assets/p-draw-12345678.js"></script>');
+    expect(out).toContain('<link rel="stylesheet" href="/a.css">\n  <link rel="preload" as="script" href="/assets/p-1.js">\n</head>');
+    expect(out).not.toContain('<script src');
+  });
+  test('which first frames wait: a resource over HTTP requested at mount whose data is not embedded', () => {
+    expect(waitsForData([{ data: null }])).toBe(true);
+    expect(waitsForData([{}, { data: 3 }])).toBe(true);
+    expect(waitsForData([{ data: 3 }])).toBe(false);
+    expect(waitsForData([{ when: 4 }])).toBe(false);
+    expect(waitsForData([{ call: {} }])).toBe(false);
+    expect(waitsForData([])).toBe(false);
+  });
 });

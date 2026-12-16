@@ -105,10 +105,17 @@ export function withRender(html: string, script: RenderScript | null, head: stri
  * parser, so the stylesheets are requested at once (a parser-blocking script there leaves them to the preload
  * scanner, which a CSP `<meta>` stops: +130 ms on Caley; the build's own `<meta>` stays first in `<head>`, governing
  * every script). No render script in the body: the draw script requests it after the first paint.
+ *
+ * `preload`: the first-render file's URL when the draw's first frame waits for data it cannot draw (a resource not
+ * embedded): `<link rel="preload" as="script">` after the stylesheets, so it loads with them and the content does not
+ * wait for a request made after the first paint (RealWorld's article: shown −157 ms). Not for a page the draw shows
+ * whole: the preload slows the stylesheets and so its first paint (Caley's contacts: +72 ms FCP, `fetchpriority=low`
+ * the same).
  */
-export function withDraw(html: string, src: string, head: string | null = null): string {
+export function withDraw(html: string, src: string, head: string | null = null, preload: string | null = null): string {
   const tag = `${head ? `<script>${inlineCode(head)}</script>` : ''}<script async blocking="render" src="${attr(src)}"></script>`;
   let first = true;
-  const out = html.replace(HEAD_MARK, () => (first ? ((first = false), tag) : ''));
-  return first ? withHead(out, null, [tag]) : out;
+  let out = html.replace(HEAD_MARK, () => (first ? ((first = false), tag) : ''));
+  if (first) out = withHead(out, null, [tag]);
+  return preload ? atHeadEnd(out, `<link rel="preload" as="script" href="${attr(preload)}">`) : out;
 }
