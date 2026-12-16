@@ -85,6 +85,17 @@ const EXTRA: Record<string, Fixture> = {
 </body></html>`,
     apis: { main: { base: '/api', default: true, operations: { 'GET /articles': { select: 'articles', key: 'slug', total: 'articlesCount', query: ['tag', 'offset', 'limit'] }, 'GET /feed': { select: 'items', key: 'id', query: ['before', 'limit', 'direction'] } } } },
   },
+  // an edit form only a click opens (state with a constant init): not in the draw module; a list over constant
+  // items: its rows drawn; a closed dialog's list: the runtime's
+  'd-click': {
+    html: page(`<main data-sn-state="{ editing: false, tabs: ['a', 'b'], none: [] }">
+  <button id="edit" data-sn-on-click="editing = !editing">edit</button>
+  <template data-sn-if="editing"><form class="edit-form"><input name="title"></form></template><template data-sn-else><p class="view">view</p></template>
+  <ul><template data-sn-for="t in tabs"><li data-sn-text="t"></li></template></ul>
+  <ol><template data-sn-for="n in none"><li class="never-row" data-sn-text="n"></li></template></ol>
+  <dialog><ul><template data-sn-for="t in tabs"><li class="in-dialog" data-sn-text="t"></li></template></ul></dialog>
+</main>`),
+  },
   // persisted state and a persisted model (persist.ts): stored fields read at mount
   'd-persist': {
     html: page(`<main data-sn-state="{ tab: 'a', n: 1 }" data-sn-persist="prefs">${W("tab = 'b'; n++")}
@@ -139,7 +150,20 @@ function box(g: GeneratedPage): HTMLElement {
 
 /** What a container shows: its HTML and its form controls' values. */
 function shown(b: HTMLElement): string {
+  // (what anchors inside a closed <dialog> render is the runtime's, not the draw's: left out of the comparison)
   const ctl = [...b.querySelectorAll('input, select, textarea, option')].map((e: any) => (e.localName == 'option' ? `o${+e.selected}` : e.type == 'checkbox' || e.type == 'radio' ? `c${+e.checked}` : `v${e.value}`));
+  b = b.cloneNode(true) as HTMLElement;
+  for (const d of b.querySelectorAll('dialog:not([open])')) {
+    const w = document.createTreeWalker(d, 128), starts: Comment[] = [];
+    for (let n; (n = w.nextNode());) if (/^sn( \d+)?$/.test((n as Comment).data)) starts.push(n as Comment);
+    for (const a of starts) for (let k = 0, n = a.nextSibling; n;) {
+      const x = n.nextSibling;
+      if (n.nodeType == 8 && (n as Comment).data == '/sn' && !k--) break;
+      if (n.nodeType == 8 && /^sn( \d+)?$/.test((n as Comment).data)) k++;
+      if (a.isConnected) n.remove();
+      n = x;
+    }
+  }
   return b.innerHTML + '\n' + ctl.join(' ');
 }
 
@@ -170,7 +194,7 @@ function both(g: GeneratedPage, st: State = {}): { paint: string; draw: string }
 }
 
 /** The pages the draw covers, and why the others are not. */
-const COVERED = ['text', 'values', 'branches', 'lists', 'lets', 'rows', 'choice', 'runs', 'helpers', 'early', 'inline', 'single', 'd-guard', 'home', 'articles', 'd-pager', 'd-persist', 'components', 'contacts', 'd-when', 'd-nested', 'd-models', 'd-embed', 'd-token'];
+const COVERED = ['text', 'values', 'branches', 'lists', 'lets', 'rows', 'choice', 'runs', 'helpers', 'early', 'inline', 'single', 'd-guard', 'home', 'articles', 'd-pager', 'd-persist', 'components', 'contacts', 'd-click', 'd-when', 'd-nested', 'd-models', 'd-embed', 'd-token'];
 
 describe('the draw module draws what the paint pass paints', () => {
   for (const name of Object.keys(FIXTURES)) {
@@ -209,6 +233,36 @@ describe('the draw module draws what the paint pass paints', () => {
       expect(b.contains(first) && b.contains(last)).toBe(true);
       expect(first.parentNode).toBe(last.parentNode);
     }
+  });
+});
+
+describe('the first frame only', () => {
+  test('an interaction-only template is not in the draw module; the runtime renders it after a click', async () => {
+    const g = gen('d-click');
+    expect(g.code).toContain('edit-form');
+    expect(g.draw).not.toContain('edit-form');
+    // (nor a list's row over constant empty items, nor a closed dialog's rows)
+    expect(g.draw).not.toContain('never-row');
+    expect(g.draw).not.toContain('in-dialog');
+    expect(g.draw).toContain('class=\\"view\\"');
+    // `T` keeps the paint pass's indices: the drawn templates' ids, holes elsewhere (`self.sn$T`)
+    new Function('sn$im', g.draw!)(sn$im);
+    const T = (globalThis as any).sn$T as string[];
+    for (const t of g.drawT!) expect(T[t]).toBe(g.templates[t]);
+    expect(g.templates.some((x, i) => x != null && T[i] == null)).toBe(true);
+    // the runtime: drawn first, then the page module mounted on the drawn page renders the form at a click
+    setEnv({ href: () => 'http://localhost/' });
+    const b = box(g);
+    (new Function('sn$im', g.draw!)(sn$im) as (r: ParentNode) => unknown)(b);
+    expect(b.querySelector('.view')).not.toBeNull();
+    // (no adoption here yet: the drawn nodes go, the paint pass draws them again; DP-B's runtime adopts them)
+    b.innerHTML = /<body>([\s\S]*)<\/body>/.exec(g.html)![1]!;
+    pg = new Function('sn$im', 'sn$o', g.code!)(sn$im, { root: b, wire: 'now', err: (e: unknown) => { throw e; } }) as core.Page;
+    expect(b.querySelector('.edit-form')).toBeNull();
+    b.querySelector<HTMLButtonElement>('#edit')!.click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(b.querySelector('.edit-form')).not.toBeNull();
+    expect(b.querySelectorAll('.in-dialog').length).toBe(2);
   });
 });
 
