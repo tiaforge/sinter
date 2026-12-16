@@ -123,7 +123,9 @@ function emit(d: DrawIn, out: number[]): string {
   for (const n of ['put', 'tx', 'ta', 'tc', 'tu', 'sch', 'X', 'T', 'M', 'c', 'fw', 'so', 'at', 'col', 'same', 'path', 'draw', 'done', 'go', 'ee', 'er', 'rd']) L[n] = d.name(n);
   const fname = new Map<number, string>();
   // (only what the first frame can render: firstFrame)
-  const { ids, skip, decided } = firstFrame(ir, fns, (t) => d.templates[t] != null, (r) => token(d, r) != null, new Set(d.early ?? [])), helpers = new Set<string>();
+  // (the early resources it draws: not one whose data shows a component's script, `cmpGated`)
+  const gated = d.early?.length ? cmpGated(ir, fns) : new Set<string>(), early = new Set((d.early ?? []).filter((n) => !gated.has(n)));
+  const { ids, skip, decided } = firstFrame(ir, fns, (t) => d.templates[t] != null, (r) => token(d, r) != null, early), helpers = new Set<string>();
   /** a value binding that writes nothing here: left to the runtime, or a value the HTML has (`Binding.pw`) */
   const quiet = (b: Binding) => skip.has(b) || (!!b.pw && VALUE.has(b.k));
   const need = (h: string) => { helpers.add(h); return L[h] ?? h; };
@@ -228,7 +230,7 @@ function emit(d: DrawIn, out: number[]): string {
   const roots = nodes(ir.roots, (nd) => `${L.R}(${nd.id})`, '$', '  ');
   const guard = ir.si ? [`  { let k; try { k = ${ir.si.t.s == 's' ? 'sessionStorage' : 'localStorage'}.getItem(${lit(ir.si.t.k)}) || null; } catch { k = null; } try { if (!k${ir.si.f != null ? ` && ${F(ir.si.f)}($)` : ''}) return ${L.Q}; } catch {} }`] : [];
 
-  const res = resources(d, F, need, no, L.R, init, [...used].map((i) => fns[i]!));
+  const res = resources(d, early, F, need, no, L.R, init, [...used].map((i) => fns[i]!));
   const setupUrl = urlSetup(d);
   // a function used once, with a `$` parameter and an expression body, inlined where it is called (a value write in
   // its own try, as `X`; a condition or list in its closure), its scope's name for `$`
@@ -318,10 +320,9 @@ function run(L: Record<string, string>, ev: string[], handlers: boolean): string
  * The resources' code: each sets `$.$r[name]` and `$.$meta[name]` as res.ts leaves them after the paint pass's first
  * run: its embedded data (res-embed.ts: select, key dedupe, order), else loading (a URL) or not (no URL, `when` false).
  */
-function resources(d: DrawIn, F: (i: number) => string, need: (h: string) => string, no: (w: string) => never, R: string, init: (nd: NodeDef) => string, reads: string[]): string[] {
-  const { ir, fns } = d, early = new Set(d.early ?? []);
+function resources(d: DrawIn, early: Set<string>, F: (i: number) => string, need: (h: string) => string, no: (w: string) => never, R: string, init: (nd: NodeDef) => string, reads: string[]): string[] {
+  const { ir, fns } = d;
   if (!ir.resources.length) return [];
-  const gated = early.size ? cmpGated(ir, fns) : new Set<string>();
   // only the resources the drawn code reads (`$.$r.<name>`, `$.$meta.<name>`), and those their URLs read; all when a
   // code reads `$r` / `$meta` whole or passes the scope on
   const fnsOf = (r: ResourceDef) => [r.call ? r.call.args : r.u, r.when, r.then].filter((x): x is number => x != null).map((i) => fns[i]!);
@@ -356,7 +357,7 @@ function resources(d: DrawIn, F: (i: number) => string, need: (h: string) => str
     if (r.data != null) o.push(`e: ${r.data}`);
     // (the inline script requests it: its response's body, once the draw module has read it, CONTRACT.md "Draw pass" 11;
     // not with `then`, which the draw does not run, nor one whose data shows a component's script: the runtime's)
-    const er = early.has(r.name) && r.then == null && !gated.has(r.name);
+    const er = early.has(r.name) && r.then == null;
     if (er) o.push('r: 1');
     if (tok) o.push(`a: ${tok}`);
     if (r.cache != null) o.push(`c: ${r.cache || 0}`);
@@ -369,6 +370,7 @@ function resources(d: DrawIn, F: (i: number) => string, need: (h: string) => str
     if (r.so && r.data != null) { if (!tok) no('an optional token\'s signed-out data without its API'); o.push('so: 1'); }
     // (the features the draw's resource code needs, prelude `E`)
     for (const [f, on] of [['g', r.paginate], ['a', tok], ['e', r.data != null], ['r', er], ['b', r.data != null || er], ['c', r.cache != null], ['o', r.order && (r.data != null || er)],
+      ['G', r.paginate && (r.data != null || er)], ['T', r.total && (r.data != null || er)], ['K', r.key && (r.data != null || er)], ['A', (r.key || r.ls) && (r.data != null || er)],
       ['w', r.when != null], ['s', r.select], ['t', r.total], ['l', r.ls], ['k', r.key], ['S', r.so && r.data != null]] as const) if (on) need('E:' + f);
     const s = r.scope ?? -1;
     if (!byScope.has(s)) { byScope.set(s, []); order.push(s); }
@@ -394,10 +396,12 @@ function resources(d: DrawIn, F: (i: number) => string, need: (h: string) => str
 }
 
 /**
- * The resources whose data picks a template that holds a component's script (a `cmp` binding, not a ref), directly or
- * through the anchors around it: the script fills its element only after the runtime's paint pass, so drawn from such
- * a resource's early response, the branch would paint without it and what follows it would move when the runtime
- * fills it (RealWorld's article: `<md-doc>`). Their responses are not drawn: the runtime renders the branch whole.
+ * The resources whose data picks a template that holds a component's script (a `cmp` binding, not a ref): the nearest
+ * anchors around it whose value reads resources (through anchors that read none, e.g. a row's list or a state flag).
+ * The script fills its element only after the runtime's paint pass, so drawn from such a resource's early response,
+ * the branch would paint without it and what follows it would move when the runtime fills it (RealWorld's article:
+ * `<md-doc>`). Their responses are not drawn (the first frame knows them as not loaded): the runtime renders the
+ * branch whole.
  */
 export function cmpGated(ir: DrawIn['ir'], fns: string[]): Set<string> {
   const out = new Set<string>(), seen = new Set<number>(), holder = new Map<NodeDef, number>();
@@ -412,10 +416,11 @@ export function cmpGated(ir: DrawIn['ir'], fns: string[]): Set<string> {
       if (!((b.k == 'if' || b.k == 'for') && (b.x == t || b.z == t)) && !(b.k == 'ch' && b.c!.includes(t))) continue;
       const f = b.f == null ? '' : fns[b.f]!;
       // (a read of `$r` / `$meta` whole: every resource)
-      if (/\$\.\$(?:r|meta)\b(?!\.[A-Za-z_$])/.test(f)) for (const r of ir.resources) out.add(r.name);
-      for (const m of f.matchAll(/\$\.\$(?:r|meta)\.([A-Za-z_$][\w$]*)/g)) out.add(m[1]!);
+      const names = /\$\.\$(?:r|meta)\b(?!\.[A-Za-z_$])/.test(f) ? ir.resources.map((r) => r.name) : [...f.matchAll(/\$\.\$(?:r|meta)\.([A-Za-z_$][\w$]*)/g)].map((m) => m[1]!);
+      for (const x of names) out.add(x);
+      // (an anchor that reads no resource: the ones around it decide)
       const h = holder.get(nd);
-      if (h != null) todo.push(h);
+      if (!names.length && h != null) todo.push(h);
     }
   }
   return out;
@@ -561,23 +566,23 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
       ['b', `    let b = E;`],
       ['e', `    if (t && url != null${F.has('S') ? ' && !(o.so && tok != null)' : ''}) try { b = JSON.parse(t); } catch {}`],
       // (the inline script's response, its body read: handover.ts `R.ed`, res.ts stores it at the load's start)
-      ['r', `    if (o.r && b === E && url != null) { const x = ${L.er}?.get(new URL(url, location.href).href); if (x && "b" in x) b = x.b; }`],
+      ['r', `    if (o.r${F.has('e') ? ' && b === E' : ''} && url != null) { const x = ${L.er}?.get(new URL(url, location.href).href); if (x && "b" in x) b = x.b; }`],
       ['b', `    if (b !== E) {`],
       ['b', `      let v = ${F.has('s') ? `${L.at}(o.s, b)` : 'b'};`],
-      ...(kl ? [['b', `      if (${F.has('k') && F.has('l') ? 'o.k || o.ls' : F.has('k') ? 'o.k' : 'o.ls'}) {`] as [string, string],
-        ['b', `        v = Array.isArray(v) ? v : [];`] as [string, string]] : []),
-      ['bk', `        if (o.k) v = [...new Map(v.map((x) => [o.k.map((f) => x[f]).join("\\x1f"), x])).values()];`],
+      ...(kl ? [['A', `      if (${F.has('k') && F.has('l') ? 'o.k || o.ls' : F.has('k') ? 'o.k' : 'o.ls'}) {`] as [string, string],
+        ['A', `        v = Array.isArray(v) ? v : [];`] as [string, string]] : []),
+      ['K', `        if (o.k) v = [...new Map(v.map((x) => [o.k.map((f) => x[f]).join("\\x1f"), x])).values()];`],
       ['o', `        if (o.o) { const f = o.o.replace(/^-/, ""), g = o.o[0] == "-" ? -1 : 1; v.sort((p, q) => { const x = p[f], y = q[f]; return x == null || y == null ? +(x == null) - +(y == null) : g * (typeof x == "string" && typeof y == "string" ? (${L.col} ??= new Intl.Collator(void 0, { numeric: true })).compare(x, y) : +(x > y) - +(x < y)); }); }`],
-      ...(kl ? [['b', `      }`] as [string, string]] : []),
-      ['bt', `      const n = o.t && ${L.at}(o.t, b);`],
+      ...(kl ? [['A', `      }`] as [string, string]] : []),
+      ['T', `      const n = o.t && ${L.at}(o.t, b);`],
       ['b', `      $.$r[name] = v ?? null;`],
-      ['bt', `      if (o.t) meta.total = n == null ? null : +n;`],
+      ['T', `      if (o.t) meta.total = n == null ? null : +n;`],
       ['b', `      meta.loadedAt = new Date();`],
-      ['bg', `      if (g) {`],
-      ['bg', `        const k = $.$r[name].length, p = meta.total != null ? Math.max(1, Math.ceil(meta.total / g.z)) : null, y = g.y && b ? !!${L.at}(g.y, b) : null;`],
-      ['bg', `        if (g.a) Object.assign(meta, { pages: p, from: +!!k, to: k, hasNext: y ?? k >= g.z });`],
-      ['bg', `        else { const f = k ? (q - 1) * g.z + 1 : 0; Object.assign(meta, { page: q, pages: p, from: f, to: k ? f + k - 1 : 0, hasPrev: q > 1, hasNext: y ?? (p != null ? q < p : k >= g.z) }); }`],
-      ['bg', `      }`],
+      ['G', `      if (g) {`],
+      ['G', `        const k = $.$r[name].length, p = meta.total != null ? Math.max(1, Math.ceil(meta.total / g.z)) : null, y = g.y && b ? !!${L.at}(g.y, b) : null;`],
+      ['G', `        if (g.a) Object.assign(meta, { pages: p, from: +!!k, to: k, hasNext: y ?? k >= g.z });`],
+      ['G', `        else { const f = k ? (q - 1) * g.z + 1 : 0; Object.assign(meta, { page: q, pages: p, from: f, to: k ? f + k - 1 : 0, hasPrev: q > 1, hasNext: y ?? (p != null ? q < p : k >= g.z) }); }`],
+      ['G', `      }`],
       ['b', `      return;`],
       ['b', `    }`],
       // the page-load cache (res-cache.ts): an entry not too old shows while the load runs
