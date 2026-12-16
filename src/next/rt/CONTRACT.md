@@ -643,6 +643,16 @@ branch a stored token opens once its resource loads is written before its anchor
   adds them; code of any other shape leaves the resource to the page. A request whose API needs the token is made
   only with one stored; a path value `$hv` refuses skips that request only; a segment that does not decode, or storage
   that refuses, ends the script (the page's code sets nothing it needs: `unvary()` keeps the variants right).
+- `data-sn-signed-in` (signed-in.ts): first in the script, with no token stored (req-token.ts's storage and key) and
+  its condition true (a condition over `$url` the script prints as above, else no guard here), the visitor goes to the
+  API's `signIn` as api.ts `signInTarget` sends them (the return URL in sessionStorage `sn:return` where the options
+  allow it, a return parameter), with `location.replace`; then `<html>` is hidden, `self.sn$si` set, and the script
+  stops (no fact, no request): before anything is painted, on draw pages too (main's head script did the same). Storage
+  that refuses ends the script before the flag: the page's guard decides then. signed-in.ts `guard` with `sn$si` set
+  stops the mount without navigating again (a second `replace` would restart the navigation); the draw module draws
+  nothing (its own guard) and its loader requests nothing ("Draw pass" 7). Only where it costs no request: when the
+  guard would push a request over the cap, the script has none (RealWorld's home, whose guard has a condition) and the
+  page's own guards act as before.
 - A constant URL a link can request as the page will (main's `preloaded`: no token, no headers, no `model`) is a
   `<link rel="preload" as="fetch" crossorigin>` instead; an API on another origin gets a `preconnect` link.
 - Cap: 800 B raw (caps.ts `CAPS.inline`) for the whole head script, facts and requests; over it, the request whose removal shrinks the script most is left to the

@@ -1,7 +1,8 @@
 // `data-sn-signed-in` as the page mounts (docs/apis.md#pages-that-need-a-session; main's src/signed-in.ts at mount):
 // with no token of the page's API stored, and its condition over `$url` true, the visitor goes to the API's `signIn`
 // (the return URL stored, api.ts `signInTarget`), in the current history entry, and the page does not mount. The
-// first-render code runs before the first paint, so nothing of the page shows (the document is hidden meanwhile).
+// first-render code runs before the first paint, so nothing of the page shows (the document is hidden meanwhile); the
+// inline early script makes the same check first where it can (gen/inline.ts `guard`, `self.sn$si`).
 // After a 401 that took the token (req-token.ts `T.changed`), the same, once the page has shown what that request
 // ended in (main's: after the flush): an explicit `signOut()` does not call it, so it leaves the page to its handler. A `$url` change that makes the condition hold is later (phase 2).
 // Convenience, not security: the server refuses the requests.
@@ -16,7 +17,8 @@ import { T, read } from './req-token.js';
  * between them); a page that stays asks again when the token goes or comes (`T.changed`), until it is destroyed.
  */
 export const guard = (pg: Page & { si?: true }, t: { s: 'l' | 's'; k: string }, i: string | LoginRedirectOptions, f?: ($: any) => unknown): boolean => {
-  if (pg.si) return true;
+  // (the inline early script sent the visitor already, gen/inline.ts `guard`: not again, which would restart the navigation)
+  if (pg.si || (globalThis as { sn$si?: true }).sn$si) return (pg.si = true);
   try {
     if (!read(t as never) && (!f || f(pg.$))) {
       // (a test's environment navigates nowhere: its document stays as it is)

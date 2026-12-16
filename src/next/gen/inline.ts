@@ -4,9 +4,10 @@
 // runs at the end of <body>. Each goes out with `priority: 'high'` and is handed to the page through
 // `globalThis[Symbol.for('sinter.er')]` (rt/handover.ts: a Map of absolute URL -> { p, c, s }); what the page does not
 // take is aborted at `load`. A request whose URL is a constant and that a link can make as the page will (no token, no
-// headers: main's `preloaded`) is a `<link rel="preload" as="fetch">` instead. (`data-sn-signed-in` is the page's
-// first-render code's, rt/signed-in.ts: it runs before the first paint too, and the guard did not fit the script's cap
-// beside RealWorld home's three requests.)
+// headers: main's `preloaded`) is a `<link rel="preload" as="fetch">` instead. `data-sn-signed-in` (rt/signed-in.ts
+// `guard`): signed out (and its condition over `$url` true), the script sends the visitor to sign in first, before
+// anything is requested or painted (main's head script did so too), and sets `self.sn$si`: the page's own guard then
+// does not navigate again (CONTRACT.md "The inline early script").
 //
 // Source: `parts.prefetch` with the next back end's fields (§1.8: the resource's name, its API's settings, whether it
 // needs the token, preloaded, or waits for the page's code): the same list next-page data reads. Each request's URL is
@@ -44,6 +45,8 @@ export interface EarlyHead {
   left: string[];
   /** the CSS branches' facts are set by `script` (the page needs no facts script of its own) */
   facts?: true;
+  /** `script` sends a signed-out visitor to sign in (`data-sn-signed-in`) */
+  si?: true;
 }
 
 type Settings = NonNullable<PrefetchParts['as']>[number];
@@ -89,27 +92,36 @@ export function earlyHead(parts: Parts, cfg: EarlyConfig = {}, facts: Fact[] = [
     cands.push({ def, set, needs: !!x.r });
   }
   // the script of some of them: what it requests, what it cannot
-  const make = (cs: typeof cands) => {
+  const make = (cs: typeof cands, guarded: boolean) => {
     const w = new Writer(ir), reqs: Req[] = [], early: string[] = [], left: string[] = [];
+    const si = guarded && ir.si ? w.guard(ir.si, parts.fns) : null;
     for (const c of cs) {
       try { reqs.push(w.request(c.def, parts.fns, c.set, c.needs, cfg.headers)); early.push(c.def.name); } catch (e) {
         if (!(e instanceof No)) throw e;
         left.push(`${c.def.name}: ${e.message}`);
       }
     }
-    return { script: reqs.length || facts.length ? w.script(reqs, facts) : null, early, left };
+    return { script: reqs.length || facts.length || si ? w.script(reqs, facts, si) : null, early, left };
   };
-  let best = make(cands);
-  const ok = best.early.map((n) => cands.find((c) => c.def.name == n)!);
-  // over the cap: the requests that cost most bytes left to the page, one by one
-  while (best.script && best.script.length > cap) {
-    const tries = ok.map((_, i) => make(ok.filter((__, j) => j != i)));
-    const i = tries.reduce((a, t, j) => ((t.script?.length ?? 0) < (tries[a]!.script?.length ?? 0) ? j : a), 0);
-    best = { ...tries[i]!, left: [...best.left, `${ok[i]!.def.name}: the script would be over ${cap} B`] };
-    ok.splice(i, 1);
-  }
+  const pick = (guarded: boolean) => {
+    let best = make(cands, guarded);
+    const ok = best.early.map((n) => cands.find((c) => c.def.name == n)!);
+    // over the cap: the requests that cost most bytes left to the page, one by one
+    while (best.script && best.script.length > cap && ok.length) {
+      const tries = ok.map((_, i) => make(ok.filter((__, j) => j != i), guarded));
+      const i = tries.reduce((a, t, j) => ((t.script?.length ?? 0) < (tries[a]!.script?.length ?? 0) ? j : a), 0);
+      best = { ...tries[i]!, left: [...best.left, `${ok[i]!.def.name}: the script would be over ${cap} B`] };
+      ok.splice(i, 1);
+    }
+    return best;
+  };
+  // the sign-in guard only where it costs no request (else the page's own guards: RealWorld's home, whose guard has
+  // a condition, keeps its three requests)
+  const bare = pick(false), guarded = ir.si ? pick(true) : null;
+  const best = guarded && guarded.early.length == bare.early.length && guarded.script!.length <= cap ? guarded : bare;
+  if (ir.si && best == bare) bare.left.push(`the sign-in guard: ${guarded?.script?.includes('sn$si') ? `the script would be over ${cap} B` : 'a condition the script cannot print'}`);
   out.early = best.early;
-  out.left = [...best.left, ...make(cands).left.filter((l) => !best.left.includes(l))];
+  out.left = [...best.left, ...make(cands, false).left.filter((l) => !best.left.includes(l))];
   // (an origin a URL starts with; the page module's IR has the URL as code only)
   const origins = new Set<string>();
   for (const r of [...ir.resources, ...(ir.syncs ?? [])]) {
@@ -120,6 +132,7 @@ export function earlyHead(parts: Parts, cfg: EarlyConfig = {}, facts: Fact[] = [
   out.links.unshift(...[...origins].map((o) => `<link rel="preconnect" href="${attr(o)}" crossorigin>`));
   out.script = best.script;
   if (facts.length) out.facts = true;
+  if (out.script?.includes('sn$si')) out.si = true;
   return out;
 }
 
@@ -382,6 +395,31 @@ class Writer {
     return p(n0);
   }
 
+  /**
+   * `data-sn-signed-in` (rt/signed-in.ts `guard`, api.ts `signInTarget`): with no token stored and the condition true,
+   * the return URL stored (sessionStorage `sn:return`, api.ts `RETURN`) where the options allow it, the visitor sent to
+   * `signIn` in the current history entry, the document hidden and `self.sn$si` set; then the script stops (`throw`:
+   * no fact, no request). A condition the script cannot print: no guard here (null), the page's own guards.
+   */
+  guard(si: NonNullable<IR['si']>, fns: string[]): string | null {
+    let cond: string | null = null;
+    if (si.f != null) {
+      try { cond = this.expr(fns[si.f]!, true); } catch (e) { if (e instanceof No) return null; throw e; }
+    }
+    const to = typeof si.i == 'string' ? si.i : si.i.to, r = typeof si.i == 'string' ? { allow: ['/'] } as { allow: string[]; param?: string } : si.i.returnUrl;
+    const path = 'L.pathname+L.search+L.hash';
+    let go = `L.replace(${S(to)})`;
+    if (r) {
+      // (a parameter: the URL `to` with the return path, when it stays on this origin)
+      const target = r.param ? `(u=>(u.searchParams.set(${S(r.param)},${path}),u.origin==L.origin?u.pathname+u.search+u.hash:${S(to)}))(new URL(${S(to)},L))` : S(to);
+      // (storage that refuses ends the script before the flag: the page's own guard sends the visitor then)
+      const keep = `sessionStorage.setItem("sn:return",${path});`;
+      // (`/` allows every path)
+      go = r.allow.includes('/') ? `${keep}L.replace(${target})` : `${r.allow.map((p) => `L.pathname.startsWith(${S(p)})`).join('||')}?(${keep.slice(0, -1)},L.replace(${target})):${go}`;
+    }
+    return `if(!${this.token(si.t)}${cond ? '&&' + cond : ''}){${go};document.documentElement.hidden=self.sn$si=!0;throw 0}`;
+  }
+
   /** One request: its `when`, the token it needs, its URL with the pager's parameters, its fetch. */
   request(def: ResourceDef, fns: string[], set: Settings, needs: boolean, headers: Record<string, string> | undefined): Req {
     if (def.call || def.each || def.body != null || def.data != null) throw new No('not a GET of its URL');
@@ -469,10 +507,11 @@ class Writer {
   }
 
   /**
-   * The whole script: its names, the tokens, the `$url` reads, the helpers it uses, then the facts (branches.ts
+   * The whole script: its names, the tokens, the `$url` reads, the helpers it uses, then the sign-in guard (`si`,
+   * `guard`), the facts (branches.ts
    * `headScript`'s: `data-sn-f<i>` on <html> for each true one, as the page computes it), then the requests.
    */
-  script(reqs: Req[], facts: Fact[] = []): string {
+  script(reqs: Req[], facts: Fact[] = [], si: string | null = null): string {
     const fs = facts.map((f) => f.k == 'token' ? this.token({ s: f.storage == 'local' ? 'l' : 's', k: f.key }) : f.k == 'eq' ? `${this.url(f.p)}==${S(f.v)}` : this.url(f.p));
     const head: string[] = ['L=location'];
     if (reqs.length) head.push('M=self[Symbol.for("sinter.er")]=new Map');
@@ -506,7 +545,7 @@ class Writer {
     }), ...[...this.tokens].map(([k, v]) => `${v}=${k[0] == 's' ? 'sessionStorage' : 'localStorage'}.getItem(${S(k.slice(1))})`), ...urls);
     // (a path value `$hv` refuses throws: that request is not made, as the page makes none; one before others has its
     // own `try`, so theirs still go)
-    let body = (fs.length ? `[${fs.join(',')}].map((v,n)=>v&&document.documentElement.setAttribute("data-sn-f"+n,""));` : '') + calls.map((r, i) => {
+    let body = (si ?? '') + (fs.length ? `[${fs.join(',')}].map((v,n)=>v&&document.documentElement.setAttribute("data-sn-f"+n,""));` : '') + calls.map((r, i) => {
       const c = (r.conds.length ? `${r.conds.join('&&')}&&` : '') + `${r.f}(${r.url});`;
       return i < calls.length - 1 && c.includes('H(') ? `try{${c}}catch{}` : c;
     }).join('');

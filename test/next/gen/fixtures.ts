@@ -191,6 +191,22 @@ export const FIXTURES: Record<string, Fixture> = {
 <ul><template data-sn-for="i in items" data-sn-key="i.id"><li data-sn-text="i.name"></li></template></ul>`),
     apis: { main: { base: '/api', default: true, token: { storage: 'local:jwt', scheme: 'Token', required: ['GET /user'] }, operations: { 'GET /user': {}, 'GET /items': {} } } },
   },
+  // `data-sn-signed-in` (the inline early script's guard): the bare attribute, `signIn` a path; then a condition over
+  // `$url` and `loginRedirect`'s options (a return parameter, allowed paths)
+  guard: {
+    html: `<!doctype html><html lang="en" data-sn-path="/edit /edit/:slug" data-sn-signed-in><head><title>t</title></head><body>
+<sn-resource name="user" src="/user"></sn-resource><sn-resource name="article" src="/articles/{$url.slug}" when="$url.slug"></sn-resource>
+<p data-sn-text="(user?.name ?? '') + (article?.title ?? '')"></p>
+</body></html>`,
+    apis: { main: { base: '/api', default: true, token: { storage: 'local:jwt', scheme: 'Token', signIn: '/login' }, operations: { 'GET /user': {}, 'GET /articles/{slug}': {} } } },
+  },
+  'guard-if': {
+    html: `<!doctype html><html lang="en" data-sn-signed-in="$url.feed == 'following'"><head><title>t</title></head><body>
+<sn-resource name="feed" src="/feed" when="$url.feed == 'following'"></sn-resource><sn-resource name="all" src="/all"></sn-resource>
+<p data-sn-text="feed.length + all.length"></p>
+</body></html>`,
+    apis: { main: { base: '/api', default: true, token: { storage: 'session:jwt', scheme: 'Token', signIn: { to: '/login?x=1', returnUrl: { allow: ['/app', '/x'], param: 'next' } } }, operations: { 'GET /feed': {}, 'GET /all': {} } } },
+  },
   // the compiler's golden pages: resources, streams, actions, pagination, components
   components: { html: readFileSync(`${golden}/components.html`, 'utf8'), components: GOLDEN_COMPONENTS },
   contacts: { html: readFileSync(`${golden}/contacts.html`, 'utf8') },

@@ -27,6 +27,7 @@ afterEach(() => {
   setEnv(null);
   R.apis = [];
   g.sn$q = g.sn$T = g.sn$e = undefined;
+  localStorage.clear();
 });
 
 const box = (gp: GeneratedPage): HTMLElement => {
@@ -49,6 +50,8 @@ describe('a page drawn, then adopted by its first module (T shared)', () => {
       const d = generatePage(parts(), { ...opts, draw: true, shareT: true });
       if (!d.draw) return;
       setEnv({ href: () => 'http://localhost/', fetch: () => new Promise<Response>(() => {}) });
+      // (signed in: a page that needs a session mounts)
+      localStorage.setItem('jwt', 't');
       const alone = generatePage(parts(), opts);
       // the templates the draw module carries are not in the first module's `T`
       if (d.drawT?.length) expect(d.code!.length).toBeLessThan(alone.code!.length);

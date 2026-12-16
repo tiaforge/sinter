@@ -9,6 +9,7 @@ import type { IR } from '../../../src/ir.js';
 import { EARLY_CAP, earlyHead, fold } from '../../../src/next/gen/inline.js';
 import { headScript, type Fact } from '../../../src/next/gen/branches.js';
 import { generatePage } from '../../../src/next/gen/index.js';
+import { signInTarget } from '../../../src/next/rt/api.js';
 import { earlyDeclared } from '../../../src/request-hooks.js';
 import { compileFixture, fixtureOpts } from './fixtures.js';
 
@@ -166,6 +167,45 @@ describe('the inline early script', () => {
     expect(both.head).toBeNull();
     expect(both.early!.facts).toBe(true);
     expect(both.early!.script).toContain('b=q("tab")=="mine";[a,b].map((v,n)=>v&&document.documentElement.setAttribute("data-sn-f"+n,""));a&&F("user");F("items")}catch{}');
+  });
+
+  test('`data-sn-signed-in`: signed out, the script sends the visitor to sign in first, as rt/signed-in.ts would, and requests nothing', () => {
+    /** Runs a page's script at `href` (token in `local:jwt` / `session:jwt`): where it went, what it stored and sent. */
+    const go = (script: string, href: string, token: string | null) => {
+      const sent: string[] = [], kept = new Map<string, string>(), self: Record<string | symbol, unknown> = {}, root: Record<string, unknown> = {};
+      let to: string | null = null;
+      const location = Object.assign(new URL(href), { replace: (u: string) => { to = u; } });
+      const store = (own: boolean) => ({ getItem: (k: string) => (k == 'jwt' && own ? token : kept.get(k) ?? null), setItem: (k: string, v: string) => kept.set(k, v) });
+      new Function('self', 'document', 'location', 'localStorage', 'sessionStorage', 'fetch', script)(self, { documentElement: root }, location, store(true), store(true), (u: string) => { sent.push(u); return Promise.reject(new Error('offline')); });
+      return { to, kept: Object.fromEntries(kept), sent, hidden: root.hidden ?? false, si: self.sn$si ?? false };
+    };
+    // (the runtime's target and stored return URL for the same visit)
+    const want = (i: Parameters<typeof signInTarget>[0], href: string) => {
+      const kept = new Map<string, string>();
+      const to = signInTarget(i, href, { setItem: (k: string, v: string) => kept.set(k, v) } as unknown as Storage);
+      return { to, kept: Object.fromEntries(kept), sent: [], hidden: true, si: true };
+    };
+    const a = earlyHead(parts('guard'));
+    expect(a.si).toBe(true);
+    expect(a.early).toEqual(['user', 'article']);
+    for (const h of ['/edit', '/edit/x?y=1#h', '/edit/%E2%9C%93'])
+      expect(go(a.script!, 'https://app.example.org' + h, null), h).toEqual(want('/login', 'https://app.example.org' + h));
+    // signed in: no guard, the requests go
+    expect(go(a.script!, 'https://app.example.org/edit/x', 'T')).toMatchObject({ to: null, hidden: false, si: false, sent: ['https://app.example.org/api/user', 'https://app.example.org/api/articles/x'] });
+    // a condition over `$url`, `loginRedirect`'s options: a return parameter on allowed paths, none elsewhere
+    const b = earlyHead(parts('guard-if')), opts = { to: '/login?x=1', returnUrl: { allow: ['/app', '/x'], param: 'next' } };
+    expect(b.script!.length).toBeLessThanOrEqual(EARLY_CAP);
+    for (const h of ['/app/a?feed=following', '/x?feed=following#top', '/other?feed=following', '/?feed=following&feed=following'])
+      expect(go(b.script!, 'https://app.example.org' + h, null), h).toEqual(want(opts, 'https://app.example.org' + h));
+    expect(go(b.script!, 'https://app.example.org/app/a?feed=all', null)).toMatchObject({ to: null, si: false });
+    // a guard that would cost a request (over the cap): none, every request kept (the page's own guards)
+    const tight = earlyHead(parts('guard-if'), {}, [], earlyHead(parts('guard-if')).script!.length - 1);
+    expect(tight.si).toBeUndefined();
+    expect(tight.early).toEqual(['feed', 'all']);
+    expect(tight.left).toContainEqual(expect.stringMatching(/^the sign-in guard: the script would be over/));
+    // a condition the script cannot print: no guard there (the page's own)
+    const ir = parts('guard-if').ir as IR;
+    expect(earlyHead({ ...parts('guard-if'), fns: parts('guard-if').fns.map((f, i) => (i == ir.si!.f ? '($) => $.n == 1' : f)) }).si).toBeUndefined();
   });
 
   test('fold joins adjacent string literals at the top level only', () => {
