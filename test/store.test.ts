@@ -50,23 +50,22 @@ test('meta.total is current without reading the items, and a total alone marks o
   expect(r.meta.total).toBe(4);
 });
 
-test('a removal the server writes lowers the total; a pager\'s range stays within it and comes back with it', () => {
+test('a removal the server writes lowers the total, as a committed optimistic one does', () => {
   const r = createResource<{ id: number }>('c', { key: ['id'], order: null });
   r.replace([{ id: 1 }, { id: 2 }, { id: 3 }]);
   r.setTotal(3);
-  Object.assign(r.meta, { from: 1, to: 3 });
   r.remove('9');                      // not in the list: the total stays
   expect(r.meta.total).toBe(3);
   r.remove('2');                      // a server event
-  expect([r.meta.total, r.meta.from, r.meta.to]).toEqual([2, 1, 2]);
-  const id = r.addLayer([{ op: 'remove', key: '1' }, { op: 'remove', key: '3' }]);
-  expect([r.meta.total, r.meta.from, r.meta.to]).toEqual([0, 0, 0]);
-  r.dropLayer(id);                    // rolled back: the range the removal cut
-  expect([r.meta.total, r.meta.from, r.meta.to]).toEqual([2, 1, 2]);
-  // a load's total comes with the pager's range: it is not cut by the old one
-  r.replace([{ id: 1 }]);
-  r.setTotal(1);
-  expect(r.meta.to).toBe(2);
+  expect(r.meta.total).toBe(2);
+  const id = r.addLayer([{ op: 'remove', key: '1' }]);
+  expect(r.meta.total).toBe(1);
+  r.commitLayer(id);                  // counted once
+  expect(r.meta.total).toBe(1);
+  const again = r.addLayer([{ op: 'remove', key: '3' }]);
+  r.remove('3');                      // the server's event before the request answers: counted once
+  r.commitLayer(again);
+  expect(r.meta.total).toBe(0);
 });
 
 test('a sorted list changed in place matches a full sort, ties in arrival order', () => {

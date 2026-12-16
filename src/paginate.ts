@@ -29,7 +29,13 @@ function pager(loader: ResourceLoader): Pager & { go(target: string | number): v
   let requested = 1, failed = false;
   const m = res.meta;
   if (cfg.mode === 'numbered' || cfg.skipParam) m.page = 1;
-  Object.assign(m, { pages: null, from: null, to: null, hasPrev: false, hasNext: false });
+  // the range the last page received; read within the total, which removals lower (and a rollback raises again)
+  let from: number | null = null, to: number | null = null;
+  Object.defineProperties(m, {
+    from: { get: () => (m.to === 0 ? 0 : from), set: (v) => { from = v; } },
+    to: { get: () => (to != null && m.total != null && to > m.total ? m.total : to), set: (v) => { to = v; } },
+  });
+  Object.assign(m, { pages: null, hasPrev: false, hasNext: false });
   if (cfg.model) loader.settled.push((ok) => { failed = !ok; });
 
   /** `model` (paginate): the page the parameter names (`?page=abc` is page 1) */
