@@ -53,6 +53,10 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Fixed
 
+- A `remove` written by the server (`<sn-event op="remove">`) or by a `then`'s `remove()` now lowers
+  `$meta.<name>.total`, as an optimistic one always did: a list that deleted rows through its server's events kept
+  showing the old count ("1–3 of 3" with two rows). A pager's `to` (and `from` at a total of 0) is kept within the
+  total ([resources](docs/resources.md)).
 - A [component library in `lazy`](docs/lazy.md#the-checks) installed in `node_modules` (from npm, not linked from a
   workspace) failed the build with `SN325` as soon as one of its modules was in a page: with
   `@tiaforge-ui/sinter-markdown` in `lazy` and `md.parse` in `compute`, `<md-view>`'s early renderer in the early

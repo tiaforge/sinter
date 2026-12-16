@@ -87,7 +87,7 @@ build error, and so is a pagination field on a resource that is not paginated
 | `loading` | A request for this resource is in flight. |
 | `error` | `{status, body, message, detail}` after a failed load (as [`$error`](actions.md#then-and-catch)), `null` once a load succeeds. |
 | `loadedAt` | When the last load succeeded, a `Date` like `$now` (`relative($meta.x.loadedAt)`), `null` before the server has answered on this page and while `when` is falsy. |
-| `total` | From the `total` path, adjusted by optimistic removes. `null` if unknown. |
+| `total` | From the `total` path, lowered by removes (optimistic ones, a server event's, a `then`'s `remove()`). `null` if unknown. |
 | `live` | The server-event stream feeding the resource ([sync](sync.md#connection-status)): `'connecting'` until it first opens, `'open'`, `'retrying'` after a failure; `null` when no `<sn-event>` feeds the resource. |
 
 Pagination adds `page`, `pages`, `from`, `to`, `hasPrev` and `hasNext`.
