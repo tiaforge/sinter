@@ -629,7 +629,8 @@ branch a stored token opens once its resource loads is written before its anchor
 
 ## The inline early script (task 1.15, gen/inline.ts)
 
-- In a build, each page's `<head>` gets (at main's head mark, else at the start of `<head>`) one inline `<script>`
+- In a build, each page without a draw module gets (at main's head mark, else at the start of `<head>`) one inline `<script>`
+  (a page with one gets no inline script: the same code is its draw file's first statement, "Draw pass" 12)
   that sets the CSS branches' facts (task 1.16: `data-sn-f<i>` on `<html>`, computed as branches.ts `headScript`
   computes them, with the names the requests read anyway) and starts the requests whose URL only the browser knows:
   it reads `location` (`$url` as url.ts reads it: the query's last value, the first `data-sn-path` pattern with as
@@ -644,19 +645,18 @@ branch a stored token opens once its resource loads is written before its anchor
   only with one stored; a path value `$hv` refuses skips that request only; a segment that does not decode, or storage
   that refuses, ends the script (the page's code sets nothing it needs: `unvary()` keeps the variants right).
 - `data-sn-signed-in` (signed-in.ts), on a page with a draw module (without one the page's own guard runs before the
-  first paint; the bytes stay out of its first render): first in the script, with no token stored (req-token.ts's storage and key) and
+  first paint; the bytes stay out of its first render; with one, the code is in the draw file, "Draw pass" 12): first in the script, with no token stored (req-token.ts's storage and key) and
   its condition true (a condition over `$url` the script prints as above, else no guard here), the visitor goes to the
   API's `signIn` as api.ts `signInTarget` sends them (the return URL in sessionStorage `sn:return` where the options
   allow it, a return parameter), with `location.replace`; then `<html>` is hidden, `self.sn$si` set, and the script
   stops (no fact, no request): before anything is painted, on draw pages too (main's head script did the same). Storage
   that refuses ends the script before the flag: the page's guard decides then. signed-in.ts `guard` with `sn$si` set
   stops the mount without navigating again (a second `replace` would restart the navigation); the draw module draws
-  nothing (its own guard) and its loader requests nothing ("Draw pass" 7). Only where it costs no request: when the
-  guard would push a request over the cap, the script has none (RealWorld's home, whose guard has a condition) and the
-  page's own guards act as before.
+  nothing (its own guard: then only `self.sn$si`) and its loader requests nothing ("Draw pass" 7). (In the draw file
+  there is no inline cap: every guard the script can print is there, RealWorld's home's too.)
 - A constant URL a link can request as the page will (main's `preloaded`: no token, no headers, no `model`) is a
   `<link rel="preload" as="fetch" crossorigin>` instead; an API on another origin gets a `preconnect` link.
-- Cap: 800 B raw (caps.ts `CAPS.inline`) for the whole head script, facts and requests; over it, the request whose removal shrinks the script most is left to the
+- Cap (a page without a draw module): 800 B raw (caps.ts `CAPS.inline`) for the whole head script, facts and requests; over it, the request whose removal shrinks the script most is left to the
   page, one by one (the build's info line lists them); a script over 600 B is a warning.
 - Source: `CompiledParts.prefetch` compiled with `backend: 'next'` (compiler addition 1): each entry's resource name
   `n`, its API's settings `a` (into `as`), `r` needs the token, `p` preloaded, `l` waits for the page (`lo`,
@@ -719,7 +719,7 @@ branch a stored token opens once its resource loads is written before its anchor
 A page may get a **draw module** (`GeneratedPage.draw`): straight-line code, generated from the same plan and the same
 template HTML as the paint pass, that draws the paint pass's DOM before the runtime is loaded. The build bundles it
 into one classic script (IIFE; it may import the app's helpers and the pure rt functions the paint pass writes with: dom.ts's writers, url.ts, helpers; never core.ts or a stateful module), `<script async
-src>` where main's head scripts went (after the inline head script, before the stylesheets; the
+src>` where main's head scripts went (no inline script beside it, 12; before the stylesheets; the
 build's CSP `<meta>` stays first in `<head>`: proposal §2.4). The runtime's paint pass then **adopts** what it drew instead of making it again. The rules below
 are the whole interface; nothing else of the draw module is seen by the runtime.
 
@@ -791,10 +791,11 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    draw script: if the draw script's top level did not run to its end, there is no first-render script, so `sn$T` is
    always there when `page()` needs it. (gen/draw-adopt.test.ts: every covered fixture drawn, then mounted with the
    shared `T`, equals the page mounted alone.)
-10. **Caps (HARD, caps.ts).** A page's draw script ≤ `CAPS.draw` (4096 B gzip -9) and its inline early script
-   ≤ 800 B raw; over either, `caps --check` fails. `caps --report` prints each page's draw bytes and bytes before first
+10. **Caps (HARD, caps.ts).** A page's draw script ≤ `CAPS.draw` (4096 B gzip -9), its early code included (12), and
+   no inline script beside it; over the cap, or with one, `caps --check` fails. `caps --report` prints each page's draw bytes and bytes before first
    paint.
-11. **The inline script's responses** (handover.ts's map, "The inline early script"). On a page whose draw module
+11. **The early requests' responses** (handover.ts's map, "The inline early script"; on a draw page made by the draw
+   file itself, 12). On a page whose draw module
    draws a resource the head script requests, the module's top level reads, for each entry of the map, a 2xx JSON
    response's body from a `clone()` as it arrives (the response itself is never read: it stays the runtime's) and
    leaves it on the entry as `b` (a failure, another status or type, an abort: no `b`). The drawing takes a resource's
@@ -813,6 +814,22 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    a second request and a correction, as without a draw). gen/draw-handover.test.ts: drawn after each response ==
    the paint pass with the same responses loaded; then mounted: the same at once, every drawn node kept, no request
    sent again.
+
+12. **No inline script: the draw file makes the early requests.** A page with a draw module has no inline script (so
+   no script hash: its CSP is `script-src 'self'`, as main's pages, whose head scripts are files). The inline early
+   script's code (gen/inline.ts `earlyHead`, "The inline early script": the sign-in guard, then the requests, the
+   handover map `self[Symbol.for('sinter.er')]`) is the draw module's first statement, after its imports and before
+   anything else at its top level (gen/index.ts, `DrawIn.pre`; `EarlyHead.script` null, `inDraw`), with no inline cap
+   (the draw file's cap counts it): every request the script can print goes early (RealWorld's profile's `articles`,
+   which the 800 B cap left to the page), and every guard it can print is there (RealWorld's home's). A draw page has
+   no CSS-branch variants (2), so there are no facts to set before the first paint: what the inline script set on
+   `<html>` there was only the guard's `hidden`. The draw file is `async`: its early requests leave when it has
+   arrived and run (it is requested first, before the stylesheets), not when the parser reaches `<head>`; a signed-out
+   visitor is sent to sign in when it runs, which on HTTP/1.1 behind slow stylesheets can be after a first frame of the
+   HTML's static frame (measured: RealWorld's editor signed out, "the gate"). The drawing's own guard then only reads
+   `self.sn$si` (a condition the script cannot print keeps the drawing's full guard); the loader (7) requests nothing
+   with it set; the runtime's guard (signed-in.ts) does not navigate again. In `function` format (render(), the tests)
+   no early code is put in: the inline script stays (gen/inline.test.ts, test/next/build/build.test.ts).
 
 ### The draw module's templates (gen/emit-draw.ts `firstFrame`; implements point 9's draw side)
 

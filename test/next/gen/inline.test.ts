@@ -211,6 +211,34 @@ describe('the inline early script', () => {
     expect(earlyHead({ ...parts('guard-if'), fns: parts('guard-if').fns.map((f, i) => (i == ir.si!.f ? '($) => $.n == 1' : f)) }, G).si).toBeUndefined();
   });
 
+  // CONTRACT.md "Draw pass" 12: a page with a draw module has no inline script; the draw module's first statement is the
+  // early code (no inline cap: the draw file's counts it), and the drawing's own sign-in guard only reads its flag
+  test('a page with a draw module: the early code is the draw module\'s first statement, no inline script', () => {
+    for (const name of ['guard', 'guard-if']) {
+      const g = generatePage(parts(name), { todo: 'skip', ...fixtureOpts(name), early: {}, draw: true, branches: false });
+      expect(g.draw, name).toBeTruthy();
+      expect(g.early!.script).toBeNull();
+      expect(g.early!.inDraw).toBe(true);
+      const own = earlyHead(parts(name), { guard: true }, [], Infinity);
+      expect(own.si).toBe(true);
+      // (after the imports, before anything else at the top level: the templates, the early responses' readers)
+      const body = g.draw!.split('\n').filter((l) => !/^import\b/.test(l));
+      expect(body[0]).toBe(own.script);
+      expect(g.draw!.indexOf(own.script!)).toBeLessThan(g.draw!.indexOf('self.sn$T'));
+      expect(g.draw).toContain('if (self.sn$si) return ');
+      expect(g.draw).not.toMatch(/localStorage\.getItem\("jwt"\) \|\| null/);
+    }
+    // no inline cap: every request early (the inline script's cap left some to the page)
+    const tight = earlyHead(parts('guard-if'), { guard: true }, [], 100);
+    expect(tight.early.length).toBeLessThan(2);
+    const g = generatePage(parts('guard-if'), { todo: 'skip', ...fixtureOpts('guard-if'), early: {}, draw: true, branches: false });
+    expect(g.early!.early).toEqual(['feed', 'all']);
+    // without a draw module (or in `function` format, render() and the tests): the inline script as before
+    const plain = generatePage(parts('guard'), { todo: 'skip', ...fixtureOpts('guard'), early: {} });
+    expect(plain.early!.script).toBeTruthy();
+    expect(plain.early!.inDraw).toBeUndefined();
+  });
+
   test('fold joins adjacent string literals at the top level only', () => {
     expect(fold('"/a"+"?"+x')).toBe('"/a?"+x');
     expect(fold('x+"a"+"b"')).toBe('x+"ab"');

@@ -94,14 +94,17 @@ describe('caps: before first render', () => {
     expect(two.problems).toEqual(['2 render scripts in the body (at most one)']);
   });
 
-  it('one draw script in <head> (D-draw): blocking or async render-blocking; bytes before first paint', () => {
+  it('one draw script in <head> (D-draw): blocking or async, no inline script beside it; bytes before first paint', () => {
     const fs: Record<string, string> = { ...files, 'assets/p-draw-AbCd_-12.js': 'dddd', 'assets/q-draw-AbCd_-13.js': 'e' };
     const rd = (f: string) => (f in fs ? Buffer.from(fs[f]) : undefined);
     const ok = firstRender('p.html', '<html><head><script>ab</script><script async blocking="render" src="/assets/p-draw-AbCd_-12.js"></script><script defer src="/assets/head.js"></script></head><body></body></html>', manifest, rd, { size });
     expect(ok.files.map((f) => [f.file, f.kind])).toEqual([['assets/p-draw-AbCd_-12.js', 'draw'], ['assets/head.js', 'head']]);
-    expect(ok.problems).toEqual([]);
+    // (no inline script beside a draw script: it makes the early requests itself, CONTRACT.md "Draw pass" 12)
+    expect(ok.problems).toEqual(['1 inline script(s) beside a draw script (the draw script makes the early requests)']);
     expect(ok.paint).toBe((2 + 4) * 10);
     expect(ok.total).toBe((2 + 4 + 1) * 10);
+    const alone = firstRender('p.html', '<html><head><script async src="/assets/p-draw-AbCd_-12.js"></script></head><body></body></html>', manifest, rd, { size });
+    expect([alone.problems, alone.paint, alone.inline]).toEqual([[], 40, []]);
     const blocking = firstRender('p.html', '<head><script src="/assets/p-draw-AbCd_-12.js"></script></head><body></body>', manifest, rd, { size });
     expect([blocking.files[0]!.kind, blocking.problems, blocking.paint, blocking.draw]).toEqual(['draw', [], 40, 40]);
     // the draw script's hard cap

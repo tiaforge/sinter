@@ -40,6 +40,10 @@ async function serve(out: string): Promise<{ url: string; close(): void }> {
   const server: Server = httpServer((req, res) => {
     const path = new URL(req.url!, 'http://x').pathname;
     if (path === '/api/items') { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(ITEMS)); return; }
+    if (path === '/api/user' || path.startsWith('/api/articles/')) { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(path === '/api/user' ? { name: 'Ada' } : { title: 'T' })); return; }
+    // (a page's `data-sn-path` routes, and pages by their name without `.html`)
+    if (path.startsWith('/guard/')) { res.setHeader('Content-Type', 'text/html'); res.end(readFileSync(join(out, 'guard.html'))); return; }
+    if (path === '/login') { res.setHeader('Content-Type', 'text/html'); res.end(readFileSync(join(out, 'login.html'))); return; }
     const file = join(out, path.endsWith('/') ? path + 'index.html' : path);
     if (!existsSync(file)) { res.statusCode = 404; res.end(''); return; }
     res.setHeader('Content-Type', { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html' }[extname(file)] ?? 'application/octet-stream');
@@ -232,6 +236,13 @@ describe.skipIf(!chromium)('the split in a build', () => {
 // the draw script alone requests it (at the first frame; no script in the body); under `firstPaint: false` no page
 // gets a draw module (the parsed HTML is its first frame), so it keeps its async first render, which requests the data
 // at once.
+const GUARD = `<!doctype html><html lang="en" data-sn-path="/guard/:slug" data-sn-signed-in><head><meta charset="utf-8"><title>g</title><link rel="stylesheet" href="/src/app.css"></head><body>
+<sn-resource name="user" src="/user"></sn-resource><sn-resource name="article" src="/articles/{$url.slug}"></sn-resource>
+<p id="g" data-sn-text="(user?.name ?? '') + ':' + (article?.title ?? '')"></p>
+</body></html>
+`;
+const GUARD_API = { main: { base: '/api', token: { storage: 'local:jwt', scheme: 'Token', signIn: '/login' }, operations: { 'GET /user': {}, 'GET /articles/{slug}': {} } } } as const;
+
 describe.skipIf(!chromium)('draw modules: the first-render file from the draw script; none under firstPaint: false', () => {
   const built: Record<string, { out: string; html: string }> = {};
   beforeAll(async () => {
@@ -243,6 +254,13 @@ describe.skipIf(!chromium)('draw modules: the first-render file from the draw sc
         await build({ root, logLevel: 'silent', plugins: [sinter({ backend: 'next', next: { render: 'inline' }, typecheck: false, firstPaint: fp })], build: { outDir: out, emptyOutDir: true } });
         built[name] = { out, html: readFileSync(join(out, 'index.html'), 'utf8') };
       }
+      // a page that needs a session (an API with a token): its early requests and guard, "Draw pass" 12
+      const root = app('draw-guard'), out = join(dir, 'draw-guard-out');
+      rmSync(join(root, 'index.html'));
+      writeFileSync(join(root, 'guard.html'), GUARD);
+      writeFileSync(join(root, 'login.html'), page('', '<p>sign in</p>'));
+      await build({ root, logLevel: 'silent', plugins: [sinter({ backend: 'next', next: { render: 'inline' }, typecheck: false, apis: GUARD_API, prefetch: false })], build: { outDir: out, emptyOutDir: true, rollupOptions: { input: { guard: join(root, 'guard.html'), login: join(root, 'login.html') } } } });
+      built.guard = { out, html: readFileSync(join(out, 'guard.html'), 'utf8') };
     } finally { if (env === undefined) delete process.env.SINTER_NEXT_DRAW; else process.env.SINTER_NEXT_DRAW = env; }
   }, 60_000);
 
@@ -260,6 +278,35 @@ describe.skipIf(!chromium)('draw modules: the first-render file from the draw sc
       const r = await open(s.url + '/');
       expect(r).toMatchObject({ hello: 'Hello, Ada', res: ITEMS.map((x) => x.name), errors: [] });
     } finally { s.close(); }
+  }, 30_000);
+
+  // CONTRACT.md "Draw pass" 12: a page with a draw script has no inline script (no hash for its CSP: `script-src 'self'`
+  // alone); the draw script makes the early requests (each once: the runtime takes them) and, signed out, sends the
+  // visitor to sign in before it draws or requests anything
+  test('no inline script: the draw script makes the early requests and runs the sign-in guard first', async () => {
+    const { out, html } = built.guard!;
+    expect(html).toMatch(/<script async src="\/assets\/guard-draw-[\w-]{8}\.js"><\/script>/);
+    expect(html.replace(/<script[^>]*\ssrc=[^>]*><\/script>/g, '')).not.toMatch(/<script/);
+    expect(html).toContain(`<meta http-equiv="Content-Security-Policy" content="script-src 'self'">`);
+    const s = await serve(out), browser = await chromium!.launch();
+    try {
+      const visit = async (token: string | null) => {
+        const p = await browser.newPage(), api: string[] = [];
+        p.on('request', (r) => { if (new URL(r.url()).pathname.startsWith('/api/')) api.push(new URL(r.url()).pathname); });
+        if (token) await p.addInitScript((t) => localStorage.setItem('jwt', t), token);
+        // (what the page showed before it went: the drawn text, the document hidden)
+        await p.addInitScript(() => addEventListener('pagehide', () => sessionStorage.setItem('seen', String(document.querySelector('#g')?.textContent ?? ''))));
+        await p.goto(s.url + '/guard/x');
+        await p.waitForFunction(() => location.pathname.startsWith('/login') || document.querySelector('#g')?.textContent == 'Ada:T', null, { timeout: 10_000 });
+        const r = { at: await p.evaluate(() => location.pathname), back: await p.evaluate(() => sessionStorage.getItem('sn:return')), seen: await p.evaluate(() => sessionStorage.getItem('seen')), api };
+        await p.close();
+        return r;
+      };
+      expect(await visit(null)).toMatchObject({ at: expect.stringMatching(/^\/login\/?$/), back: '/guard/x', seen: '', api: [] });
+      const v = await visit('t1');
+      expect(v.at).toBe('/guard/x');
+      expect(v.api.sort()).toEqual(['/api/articles/x', '/api/user']);
+    } finally { await browser.close(); s.close(); }
   }, 30_000);
 
   test('firstPaint: false: no draw script; the async first render at the end of the body', () => {

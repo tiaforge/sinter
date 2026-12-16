@@ -9,9 +9,10 @@
 // blocking `<script src>` there (kind `render`). Structure: no classic blocking script in <head> but one draw script
 // (D-draw, CONTRACT.md "Draw pass": `<page>-draw-<hash>.js`, kind `draw`, blocking or `async`: it draws the first
 // frame's content, the HTML's static frame aside, "Draw pass" 1); at most one render script in <body>, none
-// beside a draw script (the draw script requests the first-render file at the first frame); the inline cap is the
-// early-request script's (in <head>), not the render script's. Bytes before first paint: the inline head script and
-// the draw script with one, else everything before first render (the render script runs before the first paint).
+// beside a draw script (the draw script requests the first-render file at the first frame), and no inline script
+// beside one (it makes the early requests itself); the inline cap is the early-request script's (in <head>) on a page
+// without a draw script, not the render script's. Bytes before first paint: the draw script with one, else everything
+// before first render (the render script runs before the first paint).
 import { gzipSync } from 'node:zlib';
 
 /**
@@ -43,7 +44,8 @@ export const CAPS = {
   firstPaint: {} as Record<string, Record<string, number>>,
   /**
    * a page's draw script, gzip -9 (HARD, every app and page: user decision after D-draw, against files growing until the
-   * gains are gone); with the inline cap, what runs before the first paint is bounded
+   * gains are gone); it holds the page's early requests and sign-in guard too (no inline script beside it,
+   * CONTRACT.md "Draw pass" 12), so it bounds what runs before the first paint
    */
   draw: 4096,
 };
@@ -200,6 +202,9 @@ export function firstRender(page: string, html: string, manifest: Manifest, read
     report.raw += b.length;
     if (!render && b.length > CAPS.inline) report.problems.push(`inline script of ${b.length} B (cap ${CAPS.inline} B raw)`);
   }
+  // (a draw script starts the early requests itself, CONTRACT.md "Draw pass" 12: such a page needs no inline script, so
+  // none is allowed: no script hash for its CSP)
+  if (draws && s.inline.length) report.problems.push(`${s.inline.length} inline script(s) beside a draw script (the draw script makes the early requests)`);
   if (report.files.length > CAPS.files) report.problems.push(`${report.files.length} script files before first render (at most ${CAPS.files})`);
   if (!draws) report.paint = report.total;
   return report;

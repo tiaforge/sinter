@@ -7,7 +7,8 @@
 // headers: main's `preloaded`) is a `<link rel="preload" as="fetch">` instead. `data-sn-signed-in` (rt/signed-in.ts
 // `guard`), on a page with a draw module (`EarlyConfig.guard`): signed out (and its condition over `$url` true), the script sends the visitor to sign in first, before
 // anything is requested or painted (main's head script did so too), and sets `self.sn$si`: the page's own guard then
-// does not navigate again (CONTRACT.md "The inline early script").
+// does not navigate again (CONTRACT.md "The inline early script"). On a page with a draw module the same code is the draw
+// file's first statement instead of an inline script (gen/index.ts, CONTRACT.md "Draw pass" 12), with no cap.
 //
 // Source: `parts.prefetch` with the next back end's fields (§1.8: the resource's name, its API's settings, whether it
 // needs the token, preloaded, or waits for the page's code): the same list next-page data reads. Each request's URL is
@@ -52,6 +53,8 @@ export interface EarlyHead {
   facts?: true;
   /** `script` sends a signed-out visitor to sign in (`data-sn-signed-in`) */
   si?: true;
+  /** the script is the draw file's first statement (a page with a draw module: no inline script, `script` null) */
+  inDraw?: true;
 }
 
 type Settings = NonNullable<PrefetchParts['as']>[number];

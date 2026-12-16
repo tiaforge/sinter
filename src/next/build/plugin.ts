@@ -308,8 +308,8 @@ function drawOf(rel: string, gen?: string | null): string | null {
  * low) at the first frame once the document is parsed, i.e. as soon as the stylesheets are in (a frame is not drawn
  * before), not with them: a request beside them slows them and the first paint (Chrome does not hold a preload
  * back for them, `fetchpriority="low"` too). It runs after that frame is painted. When the first frame waits for
- * data the draw cannot draw, the HTML preloads it with the stylesheets (`withDraw`). Nothing when the inline script
- * sent the visitor to sign in (`self.sn$si`).
+ * data the draw cannot draw, the HTML preloads it with the stylesheets (`withDraw`). Nothing when the draw file's early
+ * code sent the visitor to sign in (`self.sn$si`, CONTRACT.md "Draw pass" 12).
  */
 export const drawLoader = (src: string): string =>
   `\n;(function(u,d){function f(){if(!self.sn$si)d.readyState=="loading"?requestAnimationFrame(f):d.head.append(Object.assign(d.createElement("script"),{src:u}))}requestAnimationFrame(f)})(${JSON.stringify(src)},document);\n`;

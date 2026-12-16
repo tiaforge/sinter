@@ -99,7 +99,8 @@ export function withRender(html: string, script: RenderScript | null, head: stri
 }
 
 /**
- * A page with a draw script (CONTRACT.md "Draw pass"): the inline head script (`head`), then the draw script where
+ * A page with a draw script (CONTRACT.md "Draw pass"): the inline head script (`head`: none from a build, whose draw
+ * script makes the early requests itself, "Draw pass" 12; a draw file from `SINTER_NEXT_DRAW=<dir>` keeps it), then the draw script where
  * main's head scripts went (before the stylesheets), `async`: requested first, it prepares while the stylesheets load
  * and draws once the document is parsed; and it does not hold the parser, so the stylesheets are requested at once (a
  * parser-blocking script there leaves them to the preload scanner, which a CSP `<meta>` stops: +130 ms on Caley; the

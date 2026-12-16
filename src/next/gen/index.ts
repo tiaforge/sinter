@@ -263,8 +263,10 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     body.unshift(`  ${im.rt('dom', 'unvary')}();`, ...holds);
   }
   // (before the draw module: the resources the early script requests keep their drawing code there)
+  // (a page with a draw module: the early code is the draw file's first statement, not an inline script, so no inline
+  // cap: CONTRACT.md "Draw pass" 12; the draw file's own cap counts it)
   const ecfg = opts.early && opts.draw ? { ...opts.early, guard: true } : opts.early;
-  let early = ecfg ? earlyHead(parts as Parameters<typeof earlyHead>[0], ecfg, br?.facts ?? []) : undefined;
+  let early = ecfg ? earlyHead(parts as Parameters<typeof earlyHead>[0], ecfg, br?.facts ?? [], opts.draw ? Infinity : EARLY_CAP) : undefined;
   let flags = br?.head ?? null;
   if (early?.facts) flags = null;
   else if (early && flags) early = earlyHead(parts as Parameters<typeof earlyHead>[0], ecfg!, [], EARLY_CAP - flags.length - 1);
@@ -275,6 +277,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     const dim = new Imports(name);
     draw = br?.holds.length ? { code: null, reason: 'held placeholders (CSS branches)' } : emitDraw({
       ir: drawIR(ir, parts.fns), fns: parts.fns, templates: templates.map((x, i) => (toRest.has(i) ? null : x)), im: dim, name, apis: opts.apis, format, unvary: !!br?.anchors.length, early: early?.early ?? [],
+      ...(early?.script && format == 'module' ? { pre: { code: early.script, si: !!early.si } } : {}),
       setup: lang && (formats || readsLocale) ? [`${dim.rt('helpers', '$lang')}(${JSON.stringify(lang)});`] : [],
       calls: (u) => {
         const dt = datesFor(u);
@@ -282,6 +285,8 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
       },
     });
   }
+  // (the draw file starts the early requests: the page has no inline script, CONTRACT.md "Draw pass" 12)
+  if (draw?.code && early?.script && format == 'module') early = { ...early, script: null, inDraw: true };
   // the inline early script: the CSS branches' facts set with the names it reads anyway, then the requests, given to
   // the page through rt/handover.ts (its one top-level statement hooks it in); facts it cannot set keep their own
   // script, first in the same <head> script, and the cap is for both

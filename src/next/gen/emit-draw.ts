@@ -46,6 +46,12 @@ export interface DrawIn {
   early?: string[];
   /** the page's CSS branches are in its HTML (`[data-sn-v]`): removed first, as the mount's `unvary()` */
   unvary?: boolean;
+  /**
+   * a build's early code (gen/inline.ts `EarlyHead.script`): the module's first statement, before anything else at
+   * its top level (CONTRACT.md "Draw pass" 12); `si`: it sends a signed-out visitor to sign in (`self.sn$si`), so the
+   * drawing's own guard only reads that flag
+   */
+  pre?: { code: string; si: boolean };
 }
 
 class Skip extends Error {}
@@ -228,7 +234,7 @@ function emit(d: DrawIn, out: number[]): string {
 
   // resources (res.ts, res-embed.ts): in the paint pass's order, those in state scopes inside their states
   const roots = nodes(ir.roots, (nd) => `${L.R}(${nd.id})`, '$', '  ');
-  const guard = ir.si ? [`  { let k; try { k = ${ir.si.t.s == 's' ? 'sessionStorage' : 'localStorage'}.getItem(${lit(ir.si.t.k)}) || null; } catch { k = null; } try { if (!k${ir.si.f != null ? ` && ${F(ir.si.f)}($)` : ''}) return ${L.Q}; } catch {} }`] : [];
+  const guard = ir.si && d.pre?.si ? [`  if (self.sn$si) return ${L.Q};`] : ir.si ? [`  { let k; try { k = ${ir.si.t.s == 's' ? 'sessionStorage' : 'localStorage'}.getItem(${lit(ir.si.t.k)}) || null; } catch { k = null; } try { if (!k${ir.si.f != null ? ` && ${F(ir.si.f)}($)` : ''}) return ${L.Q}; } catch {} }`] : [];
 
   const res = resources(d, early, F, need, no, L.R, init, [...used].map((i) => fns[i]!));
   const setupUrl = urlSetup(d);
@@ -286,7 +292,7 @@ function emit(d: DrawIn, out: number[]): string {
   ];
   out.push(...ids);
   // (`self.sn$T`: the runtime's first-render module takes these templates from here, CONTRACT.md "Draw pass")
-  const head = [...im.lines(d.format), `const ${L.T} = (self.sn$T = [${T.map((x) => (x == null ? '' : lit(x))).join(', ').replace(/(, )+$/, '')}]);`, ...decl, ...fnLines, ...pre.outer];
+  const head = [...im.lines(d.format), ...(d.pre ? [d.pre.code] : []), `const ${L.T} = (self.sn$T = [${T.map((x) => (x == null ? '' : lit(x))).join(', ').replace(/(, )+$/, '')}]);`, ...decl, ...fnLines, ...pre.outer];
   return [...head, ...body, ''].join('\n');
 
   /** `$url` (url.ts's own `url()` on a page-like object: the scope gets the same object). */
