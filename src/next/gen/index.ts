@@ -82,6 +82,11 @@ export interface GenOpts {
    * (`GeneratedPage.draw`), in `format`; a page it does not cover gets none (`Draw.reason`)
    */
   draw?: boolean;
+  /**
+   * with `draw`, a build (CONTRACT.md "Draw pass" 9): the first module's `T` leaves out the templates the draw module
+   * holds (`drawT`, holes); `page()` takes them from the draw module's `self.sn$T`
+   */
+  shareT?: boolean;
 }
 
 export interface GeneratedPage {
@@ -292,10 +297,12 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     '',
   ].join('\n') : null;
   const splitCall = hasRest && typeof opts.split == 'string' ? im.rt('split', 'split') : null;
+  // the templates the draw module carries (`self.sn$T`): not shipped twice
+  const shared = new Set(opts.shareT && draw?.code ? draw.ids ?? [] : []);
   const mount = `${format == 'module' ? '' : 'return '}${splitCall ? `${splitCall}(` : ''}${page}(${PS}, ${T}, (${pg ?? ''}) => {`;
   const code = [
     ...im.lines(format),
-    `const ${T} = [${arrayHoles(templates.map((x, i) => (toRest.has(i) ? null : x)))}];`,
+    `const ${T} = [${arrayHoles(templates.map((x, i) => (toRest.has(i) || shared.has(i) ? null : x)))}];`,
     `const ${PS} = ${pathTable(ir.ps)};`,
     ...content,
     ...firstDates,

@@ -343,8 +343,10 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
     // builds split each page (task 1.12); dev serves it whole
     // a build with draw modules (`SINTER_NEXT_DRAW=1`): a page the draw emitter covers is generated without CSS
     // branches (the draw script draws the anchors), one it does not keeps them
-    let g = generatePage(parts, { ...opts, ...(o.dev ? {} : { split: REST }), ...(!o.dev && drawSwitch() === '1' ? { draw: true, branches: false } : {}) });
-    if (g.draw === null) g = generatePage(parts, { ...opts, split: REST });
+    // (`shareT`: the templates the draw module carries are left out of the first module, CONTRACT.md "Draw pass" 9)
+    let dopts: object = !o.dev && drawSwitch() === '1' ? { draw: true, branches: false, shareT: true } : {};
+    let g = generatePage(parts, { ...opts, ...(o.dev ? {} : { split: REST }), ...dopts });
+    if (g.draw === null) { dopts = {}; g = generatePage(parts, { ...opts, split: REST }); }
     if (g.early) earlies.set(rel, g.early); else earlies.delete(rel);
     // (one <head> script: the CSS branches' facts, then the early requests)
     const inline = (g.head ? g.head.length + 1 : 0) + (g.early?.script?.length ?? 0);
@@ -357,7 +359,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
     const later = g.code !== null && !!parts.preload?.length;
     if (later) late.add(rel); else late.delete(rel);
     const code = g.code === null ? null : renderModule(g.code, o.config ?? null);
-    pages.set(rel, code === null ? null : { code, rest: g.rest ?? null, whole: g.rest ? renderModule(generatePage(parts, opts).code!, o.config ?? null) : code, late: later, draw: drawOf(rel, g.draw) });
+    pages.set(rel, code === null ? null : { code, rest: g.rest ?? null, whole: g.rest ? renderModule(generatePage(parts, { ...opts, ...dopts }).code!, o.config ?? null) : code, late: later, draw: drawOf(rel, g.draw) });
     if (g.head) heads.set(rel, g.head); else heads.delete(rel);
     // the CSS branches' rules join the page's paint stylesheet (no inline <style>: no CSP change)
     const paint = g.css ? (parts.paint ?? '') + g.css : parts.paint;

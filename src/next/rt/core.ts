@@ -232,6 +232,8 @@ const pass = (p: Page) => under(p, p.$, p.o, ($) => p.u(p, $));
  */
 export function page(ps: PathTable, T: string[], mount: Mount, o: PageOpts = {}): Page {
   const p: Page = { ps, $: {}, T, w: 0, u: mount, n: o.root ?? document, o: [], q: [], s: [], err: o.err };
+  // the templates the draw module carries (CONTRACT.md "Draw pass" 9): a build left them out of `T`
+  if (DRAW) (globalThis as any).sn$T?.forEach((x: string, i: number) => (T[i] ??= x));
   pass(p);
   // (what the draw pass drew and the paint pass did not adopt goes in this task: no frame shows it)
   if (DRAW) p.dz?.();
