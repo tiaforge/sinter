@@ -90,6 +90,24 @@ test('a row the server removes leaves the total and the range (the last page\'s)
   expect(root.querySelector('span')!.textContent).toBe('5–6 of 6 3');
 });
 
+test('an optimistic removal cuts the range to the total, and a rollback brings it back', async () => {
+  let fail!: () => void;
+  const requests = mockRequests({ 'GET /api/m': keyset });
+  const del = () => new Promise((_, no) => { fail = () => no(new Error('down')); });
+  const { root, settle, flush } = await render(PAGE.replace('<ul>', `
+    <button id="del" data-sn-call="del()" data-sn-optimistic="remove(messages[2])" data-sn-catch="0"></button><ul>`),
+  { requests, actions: { del } });
+  await settle();
+  root.querySelector<HTMLElement>('#last')!.click();
+  await settle();
+  root.querySelector<HTMLElement>('#del')!.click();
+  await flush();
+  expect(root.querySelector('span')!.textContent).toBe('5–6 of 6 3');
+  fail();
+  await settle();
+  expect(root.querySelector('span')!.textContent).toBe('5–7 of 7 3');
+});
+
 test('offset pagination jumps to page numbers', async () => {
   const requests = mockRequests({
     'GET /api/o': (c) => {

@@ -129,8 +129,6 @@ export function createResource<T extends object = any>(name: string, o: Resource
   /** what readers see; rebuilt on the first read after a change */
   let view: { l: readonly T[]; get: (k: string) => T | undefined; s: T | null } | null = null;
   let journal: Op[] | null = null, loads = 0;
-  /** a pager's range cut to a lower total: the range it had (`at`) and the one written (sync) */
-  let cut: { at: { from: number | null; to: number | null }; from: number | null; to: number } | null = null;
 
   const keyOf = (x: any): string => typeof x == 'string' ? x : (o.key ?? []).map((f) => {
     if (x[f] === undefined) o.warn?.(14, name, f);
@@ -143,8 +141,9 @@ export function createResource<T extends object = any>(name: string, o: Resource
     : op.op == 'remove' ? null
     : cur && prep({ ...cur, ...clean(op.fields) });
 
-  /** Applies one op to the base. */
+  /** Applies one op to the base; an item it removes leaves the total (a server event's, a committed layer's, a replayed one's). */
   const apply = (op: Op) => {
+    if (op.op == 'remove' && total != null && (coll ? base.has(op.key) : single)) total--;
     if (!coll) return void (single = merge(single, op));
     const k = kOf(op), cur = base.get(k), v = merge(cur, op);
     if (sorted && !touched.has(k)) touched.set(k, cur);
@@ -206,11 +205,8 @@ export function createResource<T extends object = any>(name: string, o: Resource
     return sorted;
   }
 
-  /**
-   * Recomputes the layers' effect and `meta.total` after any change; marks `meta` if the total changed.
-   * `range`: a pager's range follows (not for a load's new total: the pager writes the range that comes with it).
-   */
-  function sync(range = true) {
+  /** Recomputes the layers' effect and `meta.total` after any change; marks `meta` if the total changed. */
+  function sync() {
     over = null;
     if (layers.length) {
       const m = new Map<string, T | null>(), add = new Map<string, number>();
@@ -225,14 +221,6 @@ export function createResource<T extends object = any>(name: string, o: Resource
     }
     const t = total == null ? null : Math.max(0, total - (over?.removed ?? 0));
     if (meta.total !== t) { meta.total = t; r.onDirty('meta'); }
-    // a pager's range (from/to) stays within the total; what a removal cut comes back when the total does (a rollback)
-    if (!range) return void (cut = null);
-    if (meta.to == null) return;
-    if (cut && (meta.to !== cut.to || meta.from !== cut.from)) cut = null;
-    const at = cut?.at ?? { from: meta.from ?? null, to: meta.to };
-    const to = t != null && at.to! > t ? t : at.to!, from = to ? at.from : 0;
-    cut = to === at.to ? null : { at, from, to };
-    if (meta.to !== to || meta.from !== from) { meta.to = to; meta.from = from; r.onDirty('meta'); }
   }
 
   /** A data change: readers rebuild their view. */
@@ -266,8 +254,6 @@ export function createResource<T extends object = any>(name: string, o: Resource
     // a server write wins over a confirmed layer still waiting for an older one
     for (const l of layers) if (l.ok) l.ops = l.ops.filter((x) => coll && kOf(x) != kOf(op));
     journal?.push(op);
-    // an item the server removes leaves the total too (as an optimistic removal's commit does, fold)
-    if (op.op == 'remove' && total != null && (coll ? base.has(op.key) : single)) total--;
     apply(op);
     changed();
     for (const f of subs) f({ resource: name, ...op } as Change<T>);
@@ -278,8 +264,6 @@ export function createResource<T extends object = any>(name: string, o: Resource
     const done: Op[] = [];
     while (layers[0]?.ok) for (const op of layers.shift()!.ops) {
       journal?.push(op);
-      // an item the server confirms gone leaves the total too, as the layer counted it
-      if (op.op == 'remove' && total != null && (coll ? base.has(op.key) : single)) total--;
       apply(op);
       done.push(op);
     }
@@ -343,7 +327,7 @@ export function createResource<T extends object = any>(name: string, o: Resource
       if (l) { l.ok = 1; fold(); }
     },
     /** the total changes `meta` only: bindings that read the items do not re-run */
-    setTotal(t) { total = t; sync(false); },
+    setTotal(t) { total = t; sync(); },
     base: () => ({ items: coll ? [...base.values()] : single, total }),
   };
   return r;
