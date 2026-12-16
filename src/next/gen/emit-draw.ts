@@ -282,7 +282,7 @@ function emit(d: DrawIn, out: number[]): string {
     ...(helpers.has('W') ? ['  for (const f of sel) f();'] : []),
     `  return ${L.Q};`,
     '}',
-    ...(d.format == 'module' ? run(L, ir.ev ?? [], hasHandlers(ir)) : [`return ${L.draw};`]),
+    ...(d.format == 'module' ? selfStart(L, ir.ev ?? [], hasHandlers(ir)) : [`return ${L.draw};`]),
   ];
   out.push(...ids);
   // (`self.sn$T`: the runtime's first-render module takes these templates from here, CONTRACT.md "Draw pass")
@@ -301,14 +301,16 @@ const hasHandlers = (ir: DrawIn['ir']): boolean => [...ir.roots, ...ir.templates
 
 /**
  * A build's draw module runs itself (CONTRACT.md "Draw pass"): early events queued (`sn$e`, a page with handlers), the
- * drawing once the document is parsed (`readystatechange`, a frame loop as a fallback), once.
+ * drawing once the document is parsed (`readystatechange`, a frame loop as a fallback), once; after the next frame when
+ * the stylesheets are in by then (the static frame paints first, "Draw pass" 1).
  */
-function run(L: Record<string, string>, ev: string[], handlers: boolean): string[] {
+export function selfStart(L: Record<string, string>, ev: string[], handlers: boolean): string[] {
   const { draw, done, go, ee } = L as Record<'draw' | 'done' | 'go' | 'ee', string>;
   return [
     ...(handlers ? [`const ${ee} = (self.sn$e = []);`, `${ee}.f = (e) => ${ee}.push(e);`, `for (const t of ${lit([...new Set(['click', ...ev.filter((x) => NATIVE.has(x))])])}) document.addEventListener(t, ${ee}.f, true);`] : []),
     `let ${done} = 0;`,
-    `const ${go} = () => { if (!${done} && document.readyState != "loading") { ${done} = 1; ${draw}(); } };`,
+    // (stylesheets in: a frame is due; it paints the HTML's static frame, then this draws. `done` 2: waiting for it)
+    `const ${go} = (x) => { if (!${done} && document.readyState != "loading") { const s = document.querySelectorAll("link[rel=stylesheet]"); if (x !== 1 && s.length && [...s].every((l) => l.sheet)) { ${done} = 2; requestAnimationFrame(() => setTimeout(() => { ${done} = 0; ${go}(1); })); } else { ${done} = 1; ${draw}(); } } };`,
     `document.addEventListener("readystatechange", ${go});`,
     `requestAnimationFrame(function f() { if (!${done}) document.readyState == "loading" ? requestAnimationFrame(f) : ${go}(); });`,
     `${go}();`,

@@ -719,14 +719,18 @@ branch a stored token opens once its resource loads is written before its anchor
 A page may get a **draw module** (`GeneratedPage.draw`): straight-line code, generated from the same plan and the same
 template HTML as the paint pass, that draws the paint pass's DOM before the runtime is loaded. The build bundles it
 into one classic script (IIFE; it may import the app's helpers and the pure rt functions the paint pass writes with: dom.ts's writers, url.ts, helpers; never core.ts or a stateful module), `<script async
-blocking="render" src>` where main's head scripts went (after the inline head script, before the stylesheets; the
+src>` where main's head scripts went (after the inline head script, before the stylesheets; the
 build's CSP `<meta>` stays first in `<head>`: proposal §2.4). The runtime's paint pass then **adopts** what it drew instead of making it again. The rules below
 are the whole interface; nothing else of the draw module is seen by the runtime.
 
 1. **When it draws.** Top level (it runs as soon as it arrives, usually before the stylesheets): preparation only
    (templates parsed, `Intl.Collator`s made) and the early-event listener (6). The drawing itself once
    `document.readyState != 'loading'`: at once if so, else at `readystatechange` (a `requestAnimationFrame` loop as a
-   fallback), once. Never test `document.body`: an async script can run while the body is half parsed. It reads the page's embedded data (`script[data-sn="<id>"]`),
+   fallback), once. But when every stylesheet is in by then (`link[rel=stylesheet]`, each with its `sheet`: over
+   HTTP/1.1 Caley's draw script waits for a connection behind six of them) a frame is due, and it paints first: the
+   HTML's static frame (dynamic roots are empty anchors, so nothing wrong shows), then the drawing after it
+   (`requestAnimationFrame`, then a task). Caley's settings: FCP −92 ms against drawing before that frame, no shift
+   measured. The draw script is not `blocking="render"` for the same reason (gen/emit-draw.ts `selfStart`). Never test `document.body`: an async script can run while the body is half parsed. It reads the page's embedded data (`script[data-sn="<id>"]`),
    `location`, storage: the inputs the paint pass reads synchronously, and nothing the paint pass would wait for.
 2. **What it draws: exactly the paint pass's DOM, or less.** Every node it adds is a node of a template instance the
    paint pass would make (a root anchor's branch, an `if` / `else` / choice branch, a list row, at any depth), with

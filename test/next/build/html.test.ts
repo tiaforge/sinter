@@ -47,11 +47,11 @@ test('the CSS-only entry\'s module script and its preload are removed', () => {
 describe('withDraw', () => {
   test('the draw script at the head mark; no render script; no preload of the first-render file', () => {
     const out = withDraw(page, '/assets/p-draw-12345678.js', 'h()');
-    expect(out).toBe('<!doctype html><html><head><title>t</title><script>h()</script><script async blocking="render" src="/assets/p-draw-12345678.js"></script>\n  <link rel="stylesheet" href="/a.css">\n</head><body><p>x</p>\n</body></html>');
+    expect(out).toBe('<!doctype html><html><head><title>t</title><script>h()</script><script async src="/assets/p-draw-12345678.js"></script>\n  <link rel="stylesheet" href="/a.css">\n</head><body><p>x</p>\n</body></html>');
   });
   test('a first frame that waits for data: the first-render file preloaded after the stylesheets', () => {
     const out = withDraw(page, '/assets/p-draw-12345678.js', null, '/assets/p-1.js');
-    expect(out).toContain('<title>t</title><script async blocking="render" src="/assets/p-draw-12345678.js"></script>');
+    expect(out).toContain('<title>t</title><script async src="/assets/p-draw-12345678.js"></script>');
     expect(out).toContain('<link rel="stylesheet" href="/a.css">\n  <link rel="preload" as="script" href="/assets/p-1.js">\n</head>');
     expect(out).not.toContain('<script src');
   });

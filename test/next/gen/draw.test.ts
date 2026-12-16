@@ -9,7 +9,7 @@ import * as core from '../../../src/next/rt/core.js';
 import { R } from '../../../src/next/rt/req.js';
 import { setEnv } from '../../../src/next/rt/env.js';
 import { generatePage, type GeneratedPage } from '../../../src/next/gen/index.js';
-import { safeStart } from '../../../src/next/gen/emit-draw.js';
+import { safeStart, selfStart } from '../../../src/next/gen/emit-draw.js';
 import { compileFixture, fixtureOpts, FIXTURES, type Fixture } from './fixtures.js';
 
 const RT = '@tiaforge-ui/sinter/next/';
@@ -378,5 +378,41 @@ describe('only what the page needs', () => {
     expect(t("('java' + 'script:x')")).toBe(false);
     expect(t('(mailtoHref($.x))')).toBe(false);
     expect(t("('/a', $.x)")).toBe(false);
+  });
+});
+
+// when a build's draw module draws (CONTRACT.md "Draw pass" 1): once the document is parsed; after the next frame when
+// the stylesheets are already in (that frame paints the HTML's static frame first)
+describe('the draw module starts itself', () => {
+  const start = () => {
+    const calls: number[] = [];
+    const code = selfStart({ draw: 'D', done: 'n', go: 'g', ee: 'e' }, [], false).filter((l) => !l.startsWith('export ')).join('\n');
+    new Function('D', code)(() => calls.push(1));
+    return calls;
+  };
+  afterEach(() => document.head.querySelectorAll('link').forEach((l) => l.remove()));
+  const frame = () => new Promise<void>((ok) => requestAnimationFrame(() => setTimeout(ok, 5)));
+
+  test('the stylesheets not in yet: it draws at once, once', async () => {
+    const l = Object.assign(document.createElement('link'), { rel: 'stylesheet' });
+    Object.defineProperty(l, 'sheet', { value: null });
+    document.head.append(l);
+    const calls = start();
+    expect(calls).toEqual([1]);
+    document.dispatchEvent(new Event('readystatechange'));
+    await frame();
+    expect(calls).toEqual([1]);
+  });
+
+  test('the stylesheets in: it draws after the next frame, once', async () => {
+    const l = Object.assign(document.createElement('link'), { rel: 'stylesheet' });
+    Object.defineProperty(l, 'sheet', { value: {} });
+    document.head.append(l);
+    const calls = start();
+    document.dispatchEvent(new Event('readystatechange'));
+    expect(calls).toEqual([]);
+    await frame();
+    await frame();
+    expect(calls).toEqual([1]);
   });
 });

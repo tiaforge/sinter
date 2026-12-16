@@ -617,7 +617,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
         const dcode = draw.code!.replace(/\n?\/\/# sourceMappingURL=\S*\s*$/, '') + drawLoader(pageBase(rel) + fileName);
         const dname = posix.join(c.build.assetsDir, `${name}-draw-${createHash('sha256').update(dcode).digest('base64url').slice(0, 8)}.js`);
         this.emitFile({ type: 'asset', fileName: dname, source: dcode });
-        c.logger.info(`sinter: ${rel}: draw script ${(gzipSync(dcode, { level: 9 }).length / 1000).toFixed(1)} kB gzip, first in <head>; the first-render script ${waits ? 'preloaded after the stylesheets (the first frame waits for data)' : 'after the first paint'}`);
+        c.logger.info(`sinter: ${rel}: draw script ${(gzipSync(dcode, { level: 9 }).length / 1000).toFixed(1)} kB gzip, first in <head>; the first-render script ${waits ? 'preloaded with the stylesheets (the first frame waits for data)' : 'requested at the first frame'}`);
         scripts.set(rel, { src: fileName, draw: dname, ...(waits ? { preload: true } : {}) });
       }
     },

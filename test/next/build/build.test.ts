@@ -248,7 +248,7 @@ describe.skipIf(!chromium)('draw modules: the first-render file preloaded when t
   test('a draw script in <head>, the first-render file preloaded after the stylesheet, no script in the body; served, it renders', async () => {
     const { html, out } = built.draw!;
     const head = html.slice(0, html.indexOf('</head>'));
-    const draw = /<script async blocking="render" src="(\/assets\/index-draw-[\w-]{8}\.js)"><\/script>/.exec(head)?.[1];
+    const draw = /<script async src="(\/assets\/index-draw-[\w-]{8}\.js)"><\/script>/.exec(head)?.[1];
     expect(draw).toBeDefined();
     const first = /<link rel="preload" as="script" href="(\/assets\/index-[\w-]+\.js)">\s*$/.exec(head)?.[1];
     expect(first).toBeDefined();

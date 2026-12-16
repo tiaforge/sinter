@@ -100,11 +100,13 @@ export function withRender(html: string, script: RenderScript | null, head: stri
 
 /**
  * A page with a draw script (CONTRACT.md "Draw pass"): the inline head script (`head`), then the draw script where
- * main's head scripts went (before the stylesheets), `async blocking="render"`: requested first, it prepares while the
- * stylesheets load, draws once the document is parsed, and no frame is painted before it ran; and it does not hold the
- * parser, so the stylesheets are requested at once (a parser-blocking script there leaves them to the preload
- * scanner, which a CSP `<meta>` stops: +130 ms on Caley; the build's own `<meta>` stays first in `<head>`, governing
- * every script). No render script in the body: the draw script requests it after the first paint.
+ * main's head scripts went (before the stylesheets), `async`: requested first, it prepares while the stylesheets load
+ * and draws once the document is parsed; and it does not hold the parser, so the stylesheets are requested at once (a
+ * parser-blocking script there leaves them to the preload scanner, which a CSP `<meta>` stops: +130 ms on Caley; the
+ * build's own `<meta>` stays first in `<head>`, governing every script). Not `blocking="render"`: the HTML is the
+ * page's static frame and paints without it when the stylesheets come first (Caley over HTTP/1.1: the draw script
+ * waits for a connection behind six of them); the draw then waits for that frame (CONTRACT.md "Draw pass" 1). No
+ * render script in the body: the draw script requests it at the first frame (`drawLoader`).
  *
  * `preload`: the first-render file's URL when the draw's first frame waits for data it cannot draw (a resource not
  * embedded): `<link rel="preload" as="script">` after the stylesheets, so it loads with them and the content does not
@@ -113,7 +115,7 @@ export function withRender(html: string, script: RenderScript | null, head: stri
  * the same).
  */
 export function withDraw(html: string, src: string, head: string | null = null, preload: string | null = null): string {
-  const tag = `${head ? `<script>${inlineCode(head)}</script>` : ''}<script async blocking="render" src="${attr(src)}"></script>`;
+  const tag = `${head ? `<script>${inlineCode(head)}</script>` : ''}<script async src="${attr(src)}"></script>`;
   let first = true;
   let out = html.replace(HEAD_MARK, () => (first ? ((first = false), tag) : ''));
   if (first) out = withHead(out, null, [tag]);

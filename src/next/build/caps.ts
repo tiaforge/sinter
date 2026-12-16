@@ -7,9 +7,9 @@
 // `dynamicImports`) + the page's `<link rel="modulepreload">` files. Each file is counted once per page.
 // The next back end's first-render script (§2.2, amended after S7) runs at the end of <body>: inline, or one classic
 // blocking `<script src>` there (kind `render`). Structure: no classic blocking script in <head> but one draw script
-// (D-draw, CONTRACT.md "Draw pass": `<page>-draw-<hash>.js`, kind `draw`, blocking or `async blocking="render"`: it
-// runs before the first paint either way); at most one render script in <body>, none
-// beside a draw script (the draw script requests the first-render file after the first paint); the inline cap is the
+// (D-draw, CONTRACT.md "Draw pass": `<page>-draw-<hash>.js`, kind `draw`, blocking or `async`: it draws the first
+// frame's content, the HTML's static frame aside, "Draw pass" 1); at most one render script in <body>, none
+// beside a draw script (the draw script requests the first-render file at the first frame); the inline cap is the
 // early-request script's (in <head>), not the render script's. Bytes before first paint: the inline head script and
 // the draw script with one, else everything before first render (the render script runs before the first paint).
 import { gzipSync } from 'node:zlib';
