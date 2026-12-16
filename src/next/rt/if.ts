@@ -47,7 +47,7 @@ function anchor(a: Node, f: Fn, d: number[], pick: (v: any, $: any) => [number, 
       drop(st.o);
       while (a.nextSibling != st.e) a.nextSibling!.remove();
       st.b = t + 1;
-      const n = t < 0 ? 0 : clone(t)[0];
+      const n = t < 0 ? 0 : clone(t);
       if (n) { make(n); put(n, st.e); }
     } else if (t >= 0) {
       if (!st.w) make(a.nextSibling!);

@@ -212,10 +212,11 @@ describe('roots', () => {
 describe('templates', () => {
   test('clone: parsed once per page; one node alone, several in a fragment, foreign content as its element\'s children', () => {
     let got: Node[][] = [];
+    const all = (n: Node) => n.parentNode ? [...n.parentNode.childNodes] : [n];
     mountOn('', ['<li>a</li>', '<b>1</b><!--sn--><!--/sn--><i>2</i>', '<svg><circle r="1"></circle><rect></rect></svg>', '<svg><g></g></svg>'], () => {
       tpl(2, () => {}, 1); tpl(3, () => {}, 1);
       if (C.p.w) return;
-      got = [clone(0), clone(0), clone(1), clone(2), clone(3)];
+      got = [clone(0), clone(0), clone(1), clone(2), clone(3)].map(all);
     });
     const [a, b, c, d, e] = got;
     expect(a!.map((n) => n.nodeName)).toEqual(['LI']);
@@ -235,11 +236,11 @@ describe('templates', () => {
     mountOn('', ['<b></b><i></i>', '<svg><circle></circle><rect></rect></svg>', '<p></p>'], () => {
       tpl(1, () => {}, 1);
       if (C.p.w) return;
-      nodes = clone(0); nodes[0]!.parentNode!.insertBefore(document.createElement('u'), nodes[1]!); put(nodes[0]!, ref);
-      put(clone(2)[0]!, ref);
+      nodes = [...clone(0).parentNode!.childNodes]; nodes[0]!.parentNode!.insertBefore(document.createElement('u'), nodes[1]!); put(nodes[0]!, ref);
+      put(clone(2), ref);
       const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       box.prepend(svg);
-      put(clone(1)[0]!, svg.appendChild(document.createComment('x')));
+      put(clone(1), svg.appendChild(document.createComment('x')));
     });
     expect(box.innerHTML).toBe('<svg><circle></circle><rect></rect><!--x--></svg><b></b><u></u><i></i><p></p><!--end-->');
   });
@@ -265,7 +266,7 @@ describe('templates', () => {
         txt(at(n, [0, 2]), () => s.a, [1]);
       });
       if (C.p.w) return;
-      const [n] = clone(0);
+      const n = clone(0);
       C.p.M![0]!(n!, C.s);
       root(1)!.appendChild(n!);
     }, 'late');

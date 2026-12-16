@@ -75,19 +75,18 @@ export const tpl = (id: number, make: Make = () => {}, w?: 1): void => void ((C.
  * each and what is rendered between them as none (as the compiler counts them), so a branch or rows painted before
  * a later lookup do not move it.
  */
-export function at(first: Node, path: number[]): Node {
-  let n = first;
-  path.forEach((k, i) => { if (i) n = n.firstChild!; while (k--) n = (isStart(n) ? endOf(n) : n.nextSibling)!; });
+export function at(n: Node, path: number[]): Node {
+  for (let i = 0, k; i < path.length; i++) for (k = path[i]!, i && (n = n.firstChild!); k--;) n = (isStart(n) ? endOf(n) : n.nextSibling)!;
   return n;
 }
 
 /**
- * Template `t` of the current page (`C.p.T[t]`, parsed once per page) cloned: its content's nodes, not inserted yet.
- * `first` of a make function is `nodes[0]`. A template of one node is cloned alone (no fragment); foreign content
+ * Template `t` of the current page (`C.p.T[t]`, parsed once per page) cloned, not inserted yet: the first node of its
+ * content (`first` of a make function). A template of one node is cloned alone (no fragment); foreign content
  * (registered by `tpl(t, make, 1)`: `T[t]` is its `<svg>` / `<math>`) gives that element's children.
  * The nodes of several are children of one parent (a fragment) until inserted: `put()` inserts them.
  */
-export function clone(t: number): Node[] {
+export function clone(t: number): Node {
   const p = C.p;
   let c = (p.c ??= [])[t];
   if (!c) {
@@ -97,7 +96,7 @@ export function clone(t: number): Node[] {
     if ((p.M?.[t] as any)?.w) c = c.firstChild!;
     p.c[t] = c;
   }
-  return c.childNodes.length == 1 ? [c.firstChild!.cloneNode(true)] : [...c.cloneNode(true).childNodes];
+  return c.childNodes.length == 1 ? c.firstChild!.cloneNode(true) : c.cloneNode(true).firstChild!;
 }
 
 /**

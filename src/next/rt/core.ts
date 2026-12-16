@@ -127,7 +127,8 @@ let ids = 0;
  */
 export function bind(d: number[], f: Fn, g?: Fx['g']): void {
   const { p, s, o } = C;
-  if (!p.w) return under(p, s, o, f);
+  // (the paint pass: the context is the caller's already, `under`'s save and restore not needed; task F)
+  if (!p.w) try { return f(s); } catch (e) { return p.err?.(e); }
   const e: Fx = { f, s, p, o, i: ids++, g };
   o.push(e);
   for (const n of d) (p.s[n] ??= []).push(e);

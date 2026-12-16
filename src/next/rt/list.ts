@@ -203,7 +203,7 @@ export function list(a: Node, t: number, f: Fn, d: number[], def: ListDef): void
         if (r.i !== x || r.x != i) scope(r.s, (r.i = x), (r.x = i));
         if (re) r.w && !rc ? again(r.o) : make(r, 0);
       } else {
-        const f = clone(t)[0]!, top = f.parentNode;
+        const f = clone(t), top = f.parentNode;
         r = { k: y, i: x, x: i, s: ss[i] || scope(Object.create($), x, i), f, z: f, o: rc ? NO : [], h: rc?.[3], w: 0, m: 0 };
         make(r, wire);
         // the last node, once the make function rendered (a branch or rows go before an anchor's end, not after it)
