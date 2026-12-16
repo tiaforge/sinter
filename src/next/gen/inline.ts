@@ -147,6 +147,36 @@ export function earlyHead(parts: Parts, cfg: EarlyConfig = {}, facts: Fact[] = [
 
 const attr = (v: string) => v.replace(/[&"<>]/g, (c) => `&#${c.charCodeAt(0)};`);
 
+/**
+ * Whether a request's URL code (`start` + `code`: string literals and `H(name)` joined with `+`) is a URL the parser
+ * keeps as it is: the literals only of characters a URL path keeps (no `?`, `#`, `%`, `'`, `\`, space; no `.` but in an
+ * absolute start's host, so no dot segment), each `H` value a path segment `encodeURIComponent` wrote (never `.` or
+ * `..`, which `H` refuses), never in a query (no `?` before it), where the parser would encode its `'`.
+ */
+export function stableUrl(code: string, start: string): boolean {
+  const ok = (t: string) => /^[\w\-~!$&()*+,;=:@/]*$/.test(t);
+  const m = /^(https?:\/\/[^/]*)(.*)$/i.exec(start);
+  if (m && (!/^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(m[1]!) || new URL(m[1]! + '/').href != m[1]! + '/')) return false;
+  if (!ok(m ? m[2]! : start)) return false;
+  const terms: string[] = [];
+  let depth = 0, at = 0;
+  for (let i = 0; i < code.length; i++) {
+    const c = code[i]!;
+    if (c == '"') { for (i++; code[i] != '"'; i++) if (code[i] == '\\') i++; continue; }
+    if (c == '(') depth++;
+    else if (c == ')') depth--;
+    else if (c == '+' && !depth) { terms.push(code.slice(at, i)); at = i + 1; }
+  }
+  terms.push(code.slice(at));
+  return terms.every((t, i) => {
+    if (/^H\([\w$]+\)$/.test(t)) return true;
+    if (!/^"(?:[^"\\]|\\.)*"$/.test(t)) return false;
+    const v = JSON.parse(t) as string, a = i == 0 && !start ? /^(https?:\/\/[a-z0-9.-]+(:\d+)?)(.*)$/i.exec(v) : null;
+    if (a && new URL(a[1]! + '/').href != a[1]! + '/') return false;
+    return ok(a ? a[3]! : v);
+  });
+}
+
 /** The value of a URL function that is a string literal (`($) => "/api/tags"`), else null. */
 function constant(fn: string): string | null {
   const f = arrow(fn);
@@ -237,6 +267,8 @@ class Writer {
   /** helpers used: E (encode a value), H (`$hv`), J (`$hq`), P (page parameters after a URL) */
   private used = new Set<string>();
   private n = 0;
+  /** the token variable an unconditional sign-in guard leaves set (non-empty) for everything after it */
+  private held: string | null = null;
 
   constructor(private ir: IR) {}
 
@@ -419,13 +451,17 @@ class Writer {
     const path = 'L.pathname+L.search+L.hash';
     let go = `L.replace(${S(to)})`;
     if (r) {
-      // (a parameter: the URL `to` with the return path, when it stays on this origin)
-      const target = r.param ? `(u=>(u.searchParams.set(${S(r.param)},${path}),u.origin==L.origin?u.pathname+u.search+u.hash:${S(to)}))(new URL(${S(to)},L))` : S(to);
+      // (a parameter: the URL `to` with the return path, when it stays on this origin; a path `to` always does, so the
+      // build leaves the origin test out)
+      const local = /^\/(?![/\\])/.test(to);
+      const target = r.param ? `(u=>(u.searchParams.set(${S(r.param)},${path}),${local ? '' : 'u.origin==L.origin?'}u.pathname+u.search+u.hash${local ? '' : `:${S(to)}`}))(new URL(${S(to)},L))` : S(to);
       // (storage that refuses ends the script before the flag: the page's own guard sends the visitor then)
       const keep = `sessionStorage.setItem("sn:return",${path});`;
       // (`/` allows every path)
       go = r.allow.includes('/') ? `${keep}L.replace(${target})` : `${r.allow.map((p) => `L.pathname.startsWith(${S(p)})`).join('||')}?(${keep.slice(0, -1)},L.replace(${target})):${go}`;
     }
+    // (with no condition, nothing after the guard runs without the token: the build leaves out the tests of it there)
+    if (!cond) this.held = this.token(si.t);
     return `if(!${this.token(si.t)}${cond ? '&&' + cond : ''}){${go};document.documentElement.hidden=self.sn$si=!0;throw 0}`;
   }
 
@@ -436,7 +472,7 @@ class Writer {
     const q = pagerQuery(def, model ? this.page(model) : null);
     const url = fold(this.urlExpr(fns[def.u!]!, q == null ? null : model ? q : S(q)));
     const f = this.fetcher(set, headers);
-    const conds = [...(needs && set.t ? [this.token(set.t)] : []), ...(def.when != null ? [this.expr(fns[def.when]!, true)] : [])];
+    const conds = [...(needs && set.t && this.token(set.t) != this.held ? [this.token(set.t)] : []), ...(def.when != null ? [this.expr(fns[def.when]!, true)] : [])];
     return { f, url, conds };
   }
 
@@ -505,7 +541,7 @@ class Writer {
       const pairs = [...h].map(([k, v]) => [k.toLowerCase(), v] as [string, string]).sort((a, b) => (a[0] < b[0] ? -1 : 1)), tv = t && this.token(t), th = t?.h.toLowerCase();
       // (the token's header in its place: an object's entries keep the order written)
       const fields = pairs.map(([k, v]) => [k, `${key(k)}:${S(v)}`]);
-      if (t) fields.push([th!, `...${tv}&&{${key(th!)}:${S(t.p)}+${tv}}`]);
+      if (t) fields.push([th!, tv == this.held ? `${key(th!)}:${S(t.p)}+${tv}` : `...${tv}&&{${key(th!)}:${S(t.p)}+${tv}}`]);
       const headers = `{${fields.sort((a, b) => (a[0]! < b[0]! ? -1 : 1)).map((f) => f[1]).join(',')}}`;
       // (same-origin: fetch's default; `p.catch(Date)`: a handler that never throws, so a failed or aborted early request
       // does not reject unhandled)
@@ -549,14 +585,26 @@ class Writer {
         r.url = p + (rest ? S(rest) + tail : tail.replace(/^\+/, '') || '""');
       }
       // (an absolute start needs no base)
-      return code.replace('\u0001+', pre ? S(pre) + '+' : '').replace(/new URL\(("https?:\/\/[^"]*"\+u),L\)/, 'new URL($1)');
+      const out = code.replace('\u0001+', pre ? S(pre) + '+' : '').replace(/new URL\(("https?:\/\/[^"]*"\+u),L\)/, 'new URL($1)');
+      // a URL the parser would not change (its key is then the text itself, as `Request.url` writes it): the build
+      // leaves out `new URL(…).href`; an absolute start as it is, a path from the page's origin
+      const start = JSON.stringify(pre).slice(1, -1) == pre ? pre : null;
+      if (start != null && mine.every((r) => stableUrl(r.url, pre))) {
+        const abs = /^https?:\/\//i.test(pre) || (!pre && mine.every((r) => /^"https?:\/\//i.test(r.url)));
+        if (abs || /^\/(?![/\\])/.test(pre) || (!pre && mine.every((r) => /^"\/(?![/\\])/.test(r.url)))) return out.replace(/u=new URL\(([^;]*?)(?:,L)?\)\.href;/, (_, x: string) => (abs && x == 'u' ? '' : `u=${abs ? '' : 'L.origin+'}${x};`));
+      }
+      return out;
       // (req-token.ts `read`: none for an empty value too; storage that throws ends the script, below)
     }), ...[...this.tokens].map(([k, v]) => `${v}=${k[0] == 's' ? 'sessionStorage' : 'localStorage'}.getItem(${S(k.slice(1))})`), ...urls);
     // (a path value `$hv` refuses throws: that request is not made, as the page makes none; one before others has its
     // own `try`, so theirs still go)
+    // (no `try` where every later request reads the same refused values: it would throw too, so none of them goes)
+    const hs = (u: string) => new Set(u.match(/(?<![\w$])H\([\w$]+\)/g) ?? []);
     let body = (si ?? '') + (fs.length ? `[${fs.join(',')}].map((v,n)=>v&&document.documentElement.setAttribute("data-sn-f"+n,""));` : '') + calls.map((r, i) => {
-      const c = (r.conds.length ? `${r.conds.join('&&')}&&` : '') + `${r.f}(${r.url});`;
-      return i < calls.length - 1 && c.includes('H(') ? `try{${c}}catch{}` : c;
+      const c = (r.conds.length ? `${r.conds.join('&&')}&&` : '') + `${r.f}(${r.url});`, mine = hs(r.url);
+      // (each `H(…)` of it on a plain name, each in every later request)
+      const later = calls.slice(i + 1), same = mine.size > 0 && (r.url.match(/(?<![\w$])H\(/g) ?? []).length == (r.url.match(/(?<![\w$])H\([\w$]+\)/g) ?? []).length && later.every((l) => [...mine].every((h) => l.url.includes(h)));
+      return later.length && c.includes('H(') && !same ? `try{${c}}catch{}` : c;
     }).join('');
     this.inlineOnce(head, body);
     body = this.flags(head, body);

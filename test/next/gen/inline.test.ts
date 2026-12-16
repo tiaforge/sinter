@@ -6,7 +6,7 @@
 import { describe, expect, test } from 'vitest';
 import { $hq, $hv, readUrl } from '../../../src/shared/url.js';
 import type { IR } from '../../../src/ir.js';
-import { EARLY_CAP, earlyHead, fold } from '../../../src/next/gen/inline.js';
+import { EARLY_CAP, earlyHead, fold, stableUrl } from '../../../src/next/gen/inline.js';
 import { headScript, type Fact } from '../../../src/next/gen/branches.js';
 import { generatePage } from '../../../src/next/gen/index.js';
 import { signInTarget } from '../../../src/next/rt/api.js';
@@ -103,6 +103,33 @@ describe('the inline early script', () => {
     expect(at('/elsewhere')).toEqual([`${ORIGIN}/api/tags`]);
     // a segment that does not decode: nothing early (the page sends its own)
     expect(at('/article/%E0%A4%A')).toEqual([]);
+    // the URLs the build proves the parser keeps (no `new URL` in the script): the map's key is `Request.url` for any
+    // path value, the characters encodeURIComponent leaves and the ones it encodes
+    expect(head.script).not.toContain('new URL');
+    for (const v of ["it's", 'a(b)*!~', '%2e', '%2E%2e', '.a.', '%E2%9C%93', 'x%2Fy', '%3F%23', 'a%20b', "''", '_-'])
+      for (const h of [`/article/${v}`, `/p/${v}/posts`])
+        for (const u of run(head.script!, 'https://app.example.org' + h, 'T').map.keys()) expect(u, h).toBe(new Request(u).url);
+  });
+
+  test('a refused path value: no `try` of its own where every later request reads the same value (each would throw)', () => {
+    const p = parts('inline'), only = (ns: string[]) => ({ ...p, prefetch: { ...p.prefetch!, res: p.prefetch!.res.filter((x) => ns.includes(x.n!)) } });
+    const both = earlyHead(only(['article', 'comments']), {}, [], Infinity).script!, apart = earlyHead(only(['article', 'tags']), {}, [], Infinity).script!;
+    expect(both).not.toContain('try{F(');
+    expect(apart).toContain('try{F("articles/"+H(');
+    const at = (sc: string, h: string) => run(sc, 'https://app.example.org' + h).sent.map((x) => x.url);
+    expect(at(both, '/article/..')).toEqual([]);
+    expect(at(both, '/article/x')).toEqual([`${ORIGIN}/api/articles/x`, `${ORIGIN}/api/articles/x/comments`]);
+    expect(at(apart, '/article/..')).toEqual([`${ORIGIN}/api/tags`]);
+  });
+
+  test('stableUrl: literals and path values the URL parser keeps; anything it may change keeps `new URL`', () => {
+    expect(stableUrl('"articles/"+H(b)+"/comments"', 'https://api.example.org/api/')).toBe(true);
+    expect(stableUrl('"user"', '/api/')).toBe(true);
+    expect(stableUrl('"https://api.example.org/api/user"', '')).toBe(true);
+    // a query (`'` would be encoded there), a dot segment, an encoded byte, a host the parser rewrites, another term
+    for (const [c, s] of [['"articles?x="+H(b)', '/api/'], ['"a/../b"', '/api/'], ['"a/./b"', '/'], ['"a%41"', '/'], ['"x"', 'https://API.example.org/'],
+      ['"x"+E(b)', '/'], ['"x"+b*10', '/'], ['"x"+H(b||c)', '/'], ['"x y"', '/'], ['"x"', '/a.b/'], ['"https://a.org/x/../y"', '']] as const)
+      expect(stableUrl(c, s), c + ' ' + s).toBe(false);
   });
 
   test('storage that throws: nothing early, and no error', () => {
@@ -193,6 +220,9 @@ describe('the inline early script', () => {
     expect(a.early).toEqual(['user', 'article']);
     for (const h of ['/edit', '/edit/x?y=1#h', '/edit/%E2%9C%93'])
       expect(go(a.script!, 'https://app.example.org' + h, null), h).toEqual(want('/login', 'https://app.example.org' + h));
+    // (after a guard with no condition the token is there: no test of it left, the header written as it is)
+    expect(a.script).toMatch(/authorization:"Token "\+(\w+)\}/);
+    expect(a.script).not.toMatch(/\.\.\.\w+&&\{authorization/);
     // signed in: no guard, the requests go
     expect(go(a.script!, 'https://app.example.org/edit/x', 'T')).toMatchObject({ to: null, hidden: false, si: false, sent: ['https://app.example.org/api/user', 'https://app.example.org/api/articles/x'] });
     // a condition over `$url`, `loginRedirect`'s options: a return parameter on allowed paths, none elsewhere
@@ -201,6 +231,8 @@ describe('the inline early script', () => {
     for (const h of ['/app/a?feed=following', '/x?feed=following#top', '/other?feed=following', '/?feed=following&feed=following'])
       expect(go(b.script!, 'https://app.example.org' + h, null), h).toEqual(want(opts, 'https://app.example.org' + h));
     expect(go(b.script!, 'https://app.example.org/app/a?feed=all', null)).toMatchObject({ to: null, si: false });
+    // (a guard with a condition: the token may be missing after it, the requests test it)
+    expect(b.script).toMatch(/\.\.\.\w+&&\{authorization/);
     // a guard that would cost a request (over the cap): none, every request kept (the page's own guards)
     const tight = earlyHead(parts('guard-if'), G, [], earlyHead(parts('guard-if'), G).script!.length - 1);
     expect(tight.si).toBeUndefined();

@@ -574,7 +574,7 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
       ['b', `    let b = E;`],
       ['e', `    if (t && url != null${F.has('S') ? ' && !(o.so && tok != null)' : ''}) try { b = JSON.parse(t); } catch {}`],
       // (the inline script's response, its body read: handover.ts `R.ed`, res.ts stores it at the load's start)
-      ['r', `    if (o.r${F.has('e') ? ' && b === E' : ''} && url != null) { const x = ${L.er}?.get(new URL(url, location.href).href); if (x && "b" in x) b = x.b; }`],
+      ['r', `    if (o.r${F.has('e') ? ' && b === E' : ''} && url != null) { const x = ${L.er}${d.pre ? '' : '?'}.get(new URL(url, location.href).href); if (x && "b" in x) b = x.b; }`],
       ['b', `    if (b !== E) {`],
       ['b', `      let v = ${F.has('s') ? `${L.at}(o.s, b)` : 'b'};`],
       ...(kl ? [['A', `      if (${F.has('k') && F.has('l') ? 'o.k || o.ls' : F.has('k') ? 'o.k' : 'o.ls'}) {`] as [string, string],
@@ -609,7 +609,8 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
       // itself stays the runtime's) and left on its entry (`b`); one that comes after the drawing draws the page again
       outer.push(
         `let ${L.rd}; const ${L.er} = self[Symbol.for("sinter.er")];`,
-        `${L.er}?.forEach((x) => x.p.then((r) => r.ok && /[/+]json\\b/i.test(r.headers.get("content-type")) && r.clone().json().then((v) => { x.b = v; ${L.rd}?.(); })).catch(Date));`,
+        // (the module's own early code made the map, `DrawIn.pre`: no test of it)
+        `${L.er}${d.pre ? '' : '?'}.forEach((x) => x.p.then((r) => r.ok && /[/+]json\\b/i.test(r.headers.get("content-type")) && r.clone().json().then((v) => { x.b = v; ${L.rd}?.(); })).catch(Date));`,
       );
       // (again: what it drew goes, then the drawing; not once the runtime took the queue, nor over a visitor's events)
       inner.push(`  ${L.rd} = () => { if (self.sn$q == ${L.Q} && !self.sn$e?.length) { for (let i = 1; i < ${L.Q}.length; i += 3) for (let n = ${L.Q}[i], x; n; n = n == ${L.Q}[i + 1] ? 0 : x) { x = n.nextSibling; n.remove(); } ${L.draw}(root); } };`);
