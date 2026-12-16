@@ -79,7 +79,7 @@ function emit(d: DrawIn): string {
   for (const n of ['T', 'M', 'c', 'fw', 'so', 'at', 'col', 'same', 'path', 'draw', 'done', 'go', 'ee']) L[n] = d.name(n);
   const fname = new Map<number, string>();
   const ids = reachable(ir), helpers = new Set<string>();
-  const need = (h: string) => { helpers.add(h); return L[h]!; };
+  const need = (h: string) => { helpers.add(h); return L[h] ?? h; };
 
   /** A value function `i` in scope `s` (with `$el` `e` for a value that reads it). */
   const val = (b: Binding, s: string, e: string) => (b.e ? `${F(b.f!)}({ __proto__: ${s}, $el: ${e} })` : `${F(b.f!)}(${s})`);
@@ -247,6 +247,8 @@ function resources(d: DrawIn, F: (i: number) => string, need: (h: string) => str
         : { z: p.size, l: p.sizeParam, p: p.skipParam ?? p.pageParam, ...(p.skipParam ? { o: 1 } : {}), ...(p.model ? { m: p.model } : {}), ...(p.more ? { y: p.more } : {}) })}`);
     }
     if (r.so && r.data != null) { if (!tok) no('an optional token\'s signed-out data without its API'); o.push('so: 1'); }
+    // (the features the draw's resource code needs, prelude `E`)
+    for (const [f, on] of [['g', r.paginate], ['a', tok], ['e', r.data != null], ['c', r.cache != null], ['o', r.order && r.data != null]] as const) if (on) need('E:' + f);
     const s = r.scope ?? -1;
     if (!byScope.has(s)) { byScope.set(s, []); order.push(s); }
     byScope.get(s)!.push(`${need('E')}(${lit(r.name)}, ${F(r.call ? r.call.args : r.u!)}, { ${o.join(', ')} }, $);`);
@@ -361,54 +363,57 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
     // a resource's first run (res.ts, res-embed.ts)
     outer.push(
       `const ${L.at} = (p, v) => (p ? p.split(".").reduce((x, k) => x?.[k], v) : v);`,
-      `let ${L.col};`,
     );
-    inner.push(
+    // (only the code of the features the page's resources use: `F` the features, tagged lines left out otherwise)
+    const F = new Set([...h].filter((x) => x.startsWith('E:')).map((x) => x.slice(2)));
+    if (F.has('o')) outer.push(`let ${L.col};`);
+    const x = (...ls: Array<string | [string, string]>) => ls.flatMap((l) => (typeof l == 'string' ? [l] : [...l[0]].every((f) => F.has(f)) ? [l[1]] : []));
+    inner.push(...x(
       `  const E = (name, u, o, s) => {`,
       `    const meta = { loading: false, error: null, loadedAt: null }, empty = o.k || o.ls ? [] : null;`,
       `    ($.$r ??= {})[name] = empty; ($.$meta ??= {})[name] = meta;`,
       `    let url; try { url = o.w && !o.w(s) ? null : u(s); } catch { url = null; }`,
-      `    const g = o.g; let q = 1;`,
-      `    if (g) {`,
-      `      Object.assign(meta, { pages: null, from: null, to: null, hasPrev: false, hasNext: false });`,
-      `      if (!g.a) { meta.page = 1; q = g.m ? Math.max(parseInt($.$url[g.m]) || 1, 1) : 1; }`,
-      `      if (url != null) url += (url.includes("?") ? "&" : "?") + new URLSearchParams(g.a ? { [g.l]: g.z, [g.d[0]]: g.d[1] } : { [g.p]: g.o ? (q - 1) * g.z : q, [g.l]: g.z });`,
-      `    }`,
-      `    const tok = o.a && (() => { try { return (o.a.s == "s" ? sessionStorage : localStorage).getItem(o.a.k) || null; } catch { return null; } })();`,
-      `    const t = o.e != null && (root.ownerDocument ?? root).head?.querySelector(\`script[data-sn="\${o.e}"]\`)?.textContent?.trim();`,
-      `    if (t && url != null && !(o.so && tok != null)) {`,
-      `      let b; try { b = JSON.parse(t); } catch { b = E; }`,
-      `      if (b !== E) {`,
-      `        let v = ${L.at}(o.s, b);`,
-      `        if (o.k || o.ls) {`,
-      `          v = Array.isArray(v) ? v : [];`,
-      `          if (o.k) v = [...new Map(v.map((x) => [o.k.map((f) => x[f]).join("\\x1f"), x])).values()];`,
-      `          if (o.o) { const f = o.o.replace(/^-/, ""), g = o.o[0] == "-" ? -1 : 1; v.sort((p, q) => { const x = p[f], y = q[f]; return x == null || y == null ? +(x == null) - +(y == null) : g * (typeof x == "string" && typeof y == "string" ? (${L.col} ??= new Intl.Collator(void 0, { numeric: true })).compare(x, y) : +(x > y) - +(x < y)); }); }`,
-      `        }`,
-      `        const n = o.t && ${L.at}(o.t, b);`,
-      `        $.$r[name] = v ?? null;`,
-      `        if (o.t) meta.total = n == null ? null : +n;`,
-      `        meta.loadedAt = new Date();`,
-      `        if (g) {`,
-      `          const k = $.$r[name].length, p = meta.total != null ? Math.max(1, Math.ceil(meta.total / g.z)) : null, y = g.y && b ? !!${L.at}(g.y, b) : null;`,
-      `          if (g.a) Object.assign(meta, { pages: p, from: +!!k, to: k, hasNext: y ?? k >= g.z });`,
-      `          else { const f = k ? (q - 1) * g.z + 1 : 0; Object.assign(meta, { page: q, pages: p, from: f, to: k ? f + k - 1 : 0, hasPrev: q > 1, hasNext: y ?? (p != null ? q < p : k >= g.z) }); }`,
-      `        }`,
-      `        return;`,
-      `      }`,
-      `    }`,
+      ['g', `    const g = o.g; let q = 1;`],
+      ['g', `    if (g) {`],
+      ['g', `      Object.assign(meta, { pages: null, from: null, to: null, hasPrev: false, hasNext: false });`],
+      ['g', `      if (!g.a) { meta.page = 1; q = g.m ? Math.max(parseInt($.$url[g.m]) || 1, 1) : 1; }`],
+      ['g', `      if (url != null) url += (url.includes("?") ? "&" : "?") + new URLSearchParams(g.a ? { [g.l]: g.z, [g.d[0]]: g.d[1] } : { [g.p]: g.o ? (q - 1) * g.z : q, [g.l]: g.z });`],
+      ['g', `    }`],
+      ['a', `    const tok = o.a && (() => { try { return (o.a.s == "s" ? sessionStorage : localStorage).getItem(o.a.k) || null; } catch { return null; } })();`],
+      ['e', `    const t = o.e != null && (root.ownerDocument ?? root).head?.querySelector(\`script[data-sn="\${o.e}"]\`)?.textContent?.trim();`],
+      ['e', `    if (t && url != null && !(o.so && tok != null)) {`],
+      ['e', `      let b; try { b = JSON.parse(t); } catch { b = E; }`],
+      ['e', `      if (b !== E) {`],
+      ['e', `        let v = ${L.at}(o.s, b);`],
+      ['e', `        if (o.k || o.ls) {`],
+      ['e', `          v = Array.isArray(v) ? v : [];`],
+      ['e', `          if (o.k) v = [...new Map(v.map((x) => [o.k.map((f) => x[f]).join("\\x1f"), x])).values()];`],
+      ['o', `          if (o.o) { const f = o.o.replace(/^-/, ""), g = o.o[0] == "-" ? -1 : 1; v.sort((p, q) => { const x = p[f], y = q[f]; return x == null || y == null ? +(x == null) - +(y == null) : g * (typeof x == "string" && typeof y == "string" ? (${L.col} ??= new Intl.Collator(void 0, { numeric: true })).compare(x, y) : +(x > y) - +(x < y)); }); }`],
+      ['e', `        }`],
+      ['e', `        const n = o.t && ${L.at}(o.t, b);`],
+      ['e', `        $.$r[name] = v ?? null;`],
+      ['e', `        if (o.t) meta.total = n == null ? null : +n;`],
+      ['e', `        meta.loadedAt = new Date();`],
+      ['eg', `        if (g) {`],
+      ['eg', `          const k = $.$r[name].length, p = meta.total != null ? Math.max(1, Math.ceil(meta.total / g.z)) : null, y = g.y && b ? !!${L.at}(g.y, b) : null;`],
+      ['eg', `          if (g.a) Object.assign(meta, { pages: p, from: +!!k, to: k, hasNext: y ?? k >= g.z });`],
+      ['eg', `          else { const f = k ? (q - 1) * g.z + 1 : 0; Object.assign(meta, { page: q, pages: p, from: f, to: k ? f + k - 1 : 0, hasPrev: q > 1, hasNext: y ?? (p != null ? q < p : k >= g.z) }); }`],
+      ['eg', `        }`],
+      ['e', `        return;`],
+      ['e', `      }`],
+      ['e', `    }`],
       // the page-load cache (res-cache.ts): an entry not too old shows while the load runs
-      `    if (o.c != null && url) try {`,
-      `      const c = JSON.parse(sessionStorage.getItem("sn:c:" + JSON.stringify([url, o.s ?? null, o.t ?? null])));`,
-      `      if (c && !(o.c && Date.now() - c.t > o.c)) { $.$r[name] = c.items; if (o.t && meta.total !== c.total) meta.total = c.total; }`,
-      `    } catch {}`,
+      ['c', `    if (o.c != null && url) try {`],
+      ['c', `      const c = JSON.parse(sessionStorage.getItem("sn:c:" + JSON.stringify([url, o.s ?? null, o.t ?? null])));`],
+      ['c', `      if (c && !(o.c && Date.now() - c.t > o.c)) { $.$r[name] = c.items; if (o.t && meta.total !== c.total) meta.total = c.total; }`],
+      ['c', `    } catch {}`],
       // no URL: no load (the first run's URL is null as before); signed out of a token it needs: loaded empty
       `    if (url == null) return;`,
-      `    if (o.a && tok == null && (!o.a.r || o.a.r.some((p) => ${L.same}(p, ${L.path}(o.a.b, url))))) { $.$r[name] = empty; if (o.t) meta.total = null; meta.loadedAt = new Date(); }`,
-      `    else meta.loading = true;`,
+      ['a', `    if (o.a && tok == null && (!o.a.r || o.a.r.some((p) => ${L.same}(p, ${L.path}(o.a.b, url))))) { $.$r[name] = empty; if (o.t) meta.total = null; meta.loadedAt = new Date(); return; }`],
+      `    meta.loading = true;`,
       `  };`,
-    );
-    outer.push(
+    ));
+    if (F.has('a')) outer.push(
       `const ${L.same} = (op, p) => { const a = op.split("/"), b = p.split("/"); return a.length == b.length && a.every((w, j) => w[0] == "{" || w == b[j]); };`,
       `const ${L.path} = (b, u) => new URL(u, location.href).href.slice(new URL(b || "/", location.href).href.replace(/\\/$/, "").length).split(/[?#]/)[0] || "/";`,
     );
