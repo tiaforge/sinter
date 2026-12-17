@@ -15,7 +15,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { build } from 'vite';
-import { CAPS, attribute, checkCaps, drawCap, firstRender, gzip9, mixesRenderers, moduleGroup } from '../dist/next/build/caps.js';
+import { CAPS, attribute, checkCaps, drawCap, earlyCap, firstRender, gzip9, mixesRenderers, moduleGroup } from '../dist/next/build/caps.js';
 
 const repo = resolve(import.meta.dirname, '..');
 const APPS = { realworld: 'examples/realworld', weather: 'examples/weather' };
@@ -93,7 +93,7 @@ try {
       const cap = CAPS.firstRender[app]?.[p.page];
       const inl = p.inline.reduce((s, i) => s + i.raw, 0);
       const pc = CAPS.firstPaint[app]?.[p.page];
-      console.log(`${pad(p.page, 22)} ${String(p.files.length).padStart(5)}  ${String(inl).padStart(8)}  ${num(p.raw)}  ${num(p.total)}  ${pad(cap ? `${cap}${p.total > cap ? ' OVER' : ''}` : '-', 6)} ${num(p.paint)}${p.draw !== undefined ? `  draw ${p.draw} cap ${drawCap(app, p.page)}${p.draw > drawCap(app, p.page) ? ' OVER' : ''}` : ''}${pc ? `  cap ${pc}${p.paint > pc ? ' OVER' : ''}` : ''}`);
+      console.log(`${pad(p.page, 22)} ${String(p.files.length).padStart(5)}  ${String(inl).padStart(8)}  ${num(p.raw)}  ${num(p.total)}  ${pad(cap ? `${cap}${p.total > cap ? ' OVER' : ''}` : '-', 6)} ${num(p.paint)}${p.draw !== undefined ? `  draw ${p.draw} cap ${drawCap(app, p.page)}${p.draw > drawCap(app, p.page) ? ' OVER' : ''}` : ''}${p.early !== undefined ? `  head ${p.early} cap ${earlyCap(app, p.page)}${p.early > earlyCap(app, p.page) ? ' OVER' : ''}` : ''}${pc ? `  cap ${pc}${p.paint > pc ? ' OVER' : ''}` : ''}`);
     }
     console.log(`\n${app}: files per page (kind, gzip B)`);
     for (const p of pages) console.log(`  ${pad(p.page, 20)} ${p.files.map((f) => `${f.file.split('/').pop()} ${f.kind} ${f.gzip}`).join(', ')}${p.inline.length ? `, inline ${p.inline.map((i) => `${i.render ? 'render ' : ''}${i.raw} raw/${i.gzip}`).join(' ')}` : ''}`);

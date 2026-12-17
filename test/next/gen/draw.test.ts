@@ -278,6 +278,29 @@ describe('the draw module draws what the paint pass paints', () => {
     for (const n of ['text', 'lists', 'contacts', 'd-embed', 'd-persist']) expect(token, n).not.toContain(n);
   });
 
+  // (CONTRACT.md "Draw pass" 1, 12, a build's `headFile`: the CSS branches stay in the HTML, the draw removes their
+  // variants as the mount's `unvary()` and a held placeholder once its condition holds or its resources have loaded)
+  describe('with CSS branches in the HTML', () => {
+    const gb = (name: string) => generatePage(compileFixture(name), { format: 'function', todo: 'skip', draw: true, branches: true, ...fixtureOpts(name) });
+    for (const name of ['early', 'd-token', 'd-guard', 'home', 'articles']) for (const signed of [false, true]) test(`${name}, signed ${signed ? 'in' : 'out'}`, () => {
+      const g = gb(name);
+      expect(g.drawReason).toBeUndefined();
+      const { paint, draw } = both(g, { storage: signed ? { jwt: 't' } : {}, href: 'http://localhost/?tab=mine' });
+      // (held placeholders: the paint pass's `hold()` is a binding, which `wire: 'late'` leaves for later; the draw
+      // tests them at once, below)
+      const held = (x: string) => x.replace(/<(\w+) data-sn-v="[^"]*" data-sn-h="\d+"[^>]*>[\s\S]*?<\/\1>/g, '');
+      expect(held(draw)).toBe(held(paint));
+      expect(draw).not.toMatch(/data-sn-v="[^"]*"(?! data-sn-h)/);
+    });
+    test('a held placeholder: kept while its resource loads (signed in), gone signed out', () => {
+      const g = gb('early');
+      expect(g.html).toContain('data-sn-h="1"');
+      expect(both(g).draw).not.toContain('data-sn-h');
+      document.body.innerHTML = '';
+      expect(both(g, { storage: { jwt: 't' } }).draw).toContain('data-sn-h="1"');
+    });
+  });
+
   test('a template instance recorded per clone, in the paint pass\'s order: `t, first, last`', () => {
     const g = gen('d-nested');
     const b = box(g);

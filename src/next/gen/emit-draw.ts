@@ -30,8 +30,9 @@ export interface Draw {
   ids?: number[];
   /**
    * whether its first frame depends on a stored token: a sign-in guard, or a resource it draws whose request sends the
-   * token (whether it is stored decides what is drawn): the HTML's static frame is right for no visitor then, and the
-   * build makes the draw script `blocking="render"` (CONTRACT.md "Draw pass" 1)
+   * token (whether it is stored decides what is drawn): the HTML's static frame is right for no visitor then, and a
+   * build without a head file makes the draw script `blocking="render"` (CONTRACT.md "Draw pass" 1; with one, the
+   * HTML's CSS branches make the static frame right, "Draw pass" 12)
    */
   token?: boolean;
 }
@@ -63,6 +64,12 @@ export interface DrawIn {
    * drawing's own guard only reads that flag
    */
   pre?: { code: string; si: boolean };
+  /**
+   * the CSS branches' held placeholders (branches.ts `Branches.holds`, `[data-sn-h="<id>"]`): each removed once its
+   * anchor's condition `f` holds or its resources `res` are no longer loading, as the mount's `hold()` (a drawing again
+   * tests them again)
+   */
+  holds?: Array<{ id: number; f: number; res: string[] }>;
 }
 
 class Skip extends Error {}
@@ -255,6 +262,8 @@ function emit(d: DrawIn, out: number[], facts: { token: boolean }): string {
   const guard = ir.si && d.pre?.si ? [`  if (self.sn$si) return ${L.Q};`] : ir.si ? [`  { let k; try { k = ${ir.si.t.s == 's' ? 'sessionStorage' : 'localStorage'}.getItem(${lit(ir.si.t.k)}) || null; } catch { k = null; } try { if (!k${ir.si.f != null ? ` && ${F(ir.si.f)}($)` : ''}) return ${L.Q}; } catch {} }`] : [];
 
   const res = resources(d, early, F, need, no, init, [...used].map((i) => fns[i]!), facts);
+  // (held placeholders: dom.ts `hold`'s test, after the roots are drawn)
+  const holdLines = (d.holds ?? []).map((h) => `  try { if (${F(h.f)}($) || !(${h.res.map((r) => `$.$meta[${lit(r)}]?.loading`).join(' || ')})) for (const e of root.querySelectorAll('[data-sn-h="${h.id}"]')) e.remove(); } catch {}`);
   if (ir.si) facts.token = true;
   const setupUrl = urlSetup(d);
   // a function used once, with a `$` parameter and an expression body, inlined where it is called (a value write in
@@ -305,13 +314,14 @@ function emit(d: DrawIn, out: number[], facts: { token: boolean }): string {
     ...res,
     ...roots,
     ...(helpers.has('W') ? ['  for (const f of sel) f();'] : []),
+    ...holdLines,
     `  return ${L.Q};`,
     '}',
     ...(d.format == 'module' ? selfStart(L, ir.ev ?? [], hasHandlers(ir), true) : [`return ${L.draw};`]),
   ];
   out.push(...ids);
   // (`self.sn$T`: the runtime's first-render module takes these templates from here, CONTRACT.md "Draw pass")
-  const head = [...im.lines(d.format), ...(d.pre ? [d.pre.code] : []), `const ${L.T} = (self.sn$T = [${T.map((x) => (x == null ? '' : lit(shortHtml(x)))).join(', ').replace(/(, )+$/, '')}]);`, ...decl, ...fnLines, ...pre.outer];
+  const head = [...im.lines(d.format), ...(d.pre?.code ? [d.pre.code] : []), `const ${L.T} = (self.sn$T = [${T.map((x) => (x == null ? '' : lit(shortHtml(x)))).join(', ').replace(/(, )+$/, '')}]);`, ...decl, ...fnLines, ...pre.outer];
   return [...head, ...body, ''].join('\n');
 
   /**
@@ -694,7 +704,7 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
       ['b', `    let b = E;`],
       ['e', `    if (t && url != null${F.has('S') ? ' && !(o.so && tok != null)' : ''}) try { b = JSON.parse(t); } catch {}`],
       // (the inline script's response, its body read: handover.ts `R.ed`, res.ts stores it at the load's start)
-      ['r', `    if (o.r${F.has('e') ? ' && b === E' : ''} && url != null) { const x = ${L.er}${d.pre ? '' : '?'}.get(new URL(url, location.href).href); if (x && "b" in x) b = x.b; }`],
+      ['r', `    if (o.r${F.has('e') ? ' && b === E' : ''} && url != null) { const x = ${L.er}${d.pre?.code ? '' : '?'}.get(new URL(url, location.href).href); if (x && "b" in x) b = x.b; }`],
       ['b', `    if (b !== E) {`],
       ['b', `      let v = ${F.has('s') ? `${L.at}(o.s, b)` : 'b'};`],
       ...(kl ? [['A', `      if (${F.has('k') && F.has('l') ? 'o.k || o.ls' : F.has('k') ? 'o.k' : 'o.ls'}) {`] as [string, string],
@@ -730,7 +740,7 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
       outer.push(
         `let ${L.rd}; const ${L.er} = self[Symbol.for("sinter.er")];`,
         // (the module's own early code made the map, `DrawIn.pre`: no test of it)
-        `${L.er}${d.pre ? '' : '?'}.forEach((x) => x.p.then((r) => r.ok && /[/+]json\\b/i.test(r.headers.get("content-type")) && r.clone().json().then((v) => { x.b = v; ${L.rd}?.(); })).catch(Date));`,
+        `${L.er}${d.pre?.code ? '' : '?'}.forEach((x) => x.p.then((r) => r.ok && /[/+]json\\b/i.test(r.headers.get("content-type")) && r.clone().json().then((v) => { x.b = v; ${L.rd}?.(); })).catch(Date));`,
       );
       // (again: what it drew goes, then the drawing; not once the runtime took the queue, nor over a visitor's events)
       inner.push(`  ${L.rd} = () => { if (self.sn$q == ${L.Q} && !self.sn$e?.length) { for (let i = 1; i < ${L.Q}.length; i += 3) for (let n = ${L.Q}[i], x; n; n = n == ${L.Q}[i + 1] ? 0 : x) { x = n.nextSibling; n.remove(); } ${L.draw}(root); } };`);

@@ -1,7 +1,7 @@
 // A built page's script tags under the next back end (src/next/build/html.ts): the first render at the end of the
 // body, inline or a file preloaded from the head; the CSS-only entry's module script removed; main's head mark gone.
 import { describe, expect, test } from 'vitest';
-import { inlineCode, withDraw, withoutModule, withRender } from '../../../src/next/build/html.js';
+import { inlineCode, stylesInSheet, withDraw, withoutModule, withRender } from '../../../src/next/build/html.js';
 import { drawLoader, waitsForData } from '../../../src/next/build/plugin.js';
 
 const page = '<!doctype html><html><head><title>t</title><!--sn-head-0123abcd-->\n  <link rel="stylesheet" href="/a.css">\n</head><body><p>x</p>\n</body></html>';
@@ -52,6 +52,13 @@ describe('withDraw', () => {
   test('a first frame that depends on a stored token (`block`): the draw script blocks rendering', () => {
     expect(withDraw(page, '/assets/p-draw-12345678.js', null, null, true)).toContain('<title>t</title><script async blocking="render" src="/assets/p-draw-12345678.js"></script>');
     expect(withDraw(page, '/assets/p-draw-12345678.js')).not.toContain('blocking');
+  });
+  test('a head file (`headSrc`): first, the parser waits for it; the CSS branches\' rules after it; the draw script async', () => {
+    const out = withDraw(page, '/assets/p-draw-12345678.js', null, null, false, '/assets/p-head-12345678.js', 'html[data-sn-f0] [data-sn-v="!f0"]{display:none!important}\n');
+    expect(out).toContain('<title>t</title><script src="/assets/p-head-12345678.js"></script><style>html[data-sn-f0] [data-sn-v="!f0"]{display:none!important}</style><script async src="/assets/p-draw-12345678.js"></script>\n  <link rel="stylesheet" href="/a.css">');
+    expect(stylesInSheet('<meta http-equiv="Content-Security-Policy" content="style-src \'self\'">')).toBe(true);
+    expect(stylesInSheet('<meta http-equiv="Content-Security-Policy" content="script-src \'self\'">')).toBe(false);
+    expect(stylesInSheet('<meta http-equiv="Content-Security-Policy" content="default-src \'self\' \'unsafe-inline\'">')).toBe(false);
   });
   test('a first frame that waits for data: the first-render file preloaded after the stylesheets', () => {
     const out = withDraw(page, '/assets/p-draw-12345678.js', null, '/assets/p-1.js');

@@ -103,9 +103,8 @@ export function withRender(html: string, script: RenderScript | null, head: stri
  * script makes the early requests itself, "Draw pass" 12; a draw file from `SINTER_NEXT_DRAW=<dir>` keeps it), then the draw script where
  * main's head scripts went (before the stylesheets), `async`: requested first, it prepares while the stylesheets load
  * and draws once the document is parsed; and it does not hold the parser, so the stylesheets are requested at once (a
- * parser-blocking script there leaves them to the preload scanner, which a CSP `<meta>` stops: +130 ms on Caley; the
- * build's own `<meta>` stays first in `<head>`, governing every script; parser-blocking measured again: FCP +164..+192
- * ms on RealWorld, +156 on Caley's settings). `blocking="render"` only with `block` (gen's `drawToken`: the first frame
+ * parser-blocking script there leaves them to the preload scanner, which a CSP `<meta>` stops: +130 ms on Caley,
+ * +164..+192 on RealWorld, when the build still put its `<meta>` on draw pages; it no longer does, build/csp.ts). `blocking="render"` only with `block` (gen's `drawToken`: the first frame
  * depends on a stored token, so the HTML's static frame is right for no visitor: RealWorld's navbar and banner shift,
  * its editor shows before its sign-in redirect); otherwise the HTML is the page's static frame and paints without it
  * when the stylesheets come first (Caley's settings over HTTP/1.1: the draw script waits for a connection behind six of
@@ -118,10 +117,32 @@ export function withRender(html: string, script: RenderScript | null, head: stri
  * whole: the preload slows the stylesheets and so its first paint (Caley's contacts: +72 ms FCP, `fetchpriority=low`
  * the same).
  */
-export function withDraw(html: string, src: string, head: string | null = null, preload: string | null = null, block = false): string {
-  const tag = `${head ? `<script>${inlineCode(head)}</script>` : ''}<script async${block ? ' blocking="render"' : ''} src="${attr(src)}"></script>`;
+/**
+ * `headSrc` (gen's `headFile`): the page's head file, a classic `<script src>` the parser waits for, first (the CSS
+ * branches' facts on `<html>`, the sign-in guard, the early requests: CONTRACT.md "Draw pass" 12), then `style` (the
+ * CSS branches' rules, `<style>`), then the draw script, `async`: the HTML with its branches is a right first frame
+ * for every visitor without it.
+ */
+export function withDraw(html: string, src: string, head: string | null = null, preload: string | null = null, block = false, headSrc: string | null = null, style: string | null = null): string {
+  const tag = `${head ? `<script>${inlineCode(head)}</script>` : ''}${headSrc ? `<script src="${attr(headSrc)}"></script>` : ''}${style ? `<style>${style.trim().replace(/<\//g, '<\\/')}</style>` : ''}<script async${block ? ' blocking="render"' : ''} src="${attr(src)}"></script>`;
   let first = true;
   let out = html.replace(HEAD_MARK, () => (first ? ((first = false), tag) : ''));
   if (first) out = withHead(out, null, [tag]);
   return preload ? atHeadEnd(out, `<link rel="preload" as="script" href="${attr(preload)}">`) : out;
+}
+
+/**
+ * Whether a page's own CSP `<meta>` governs styles (`style-src`, `style-src-elem` or `default-src` without
+ * `'unsafe-inline'`): its CSS branches' rules then go into its paint stylesheet (a file) instead of a `<style>`. (A
+ * policy in a response header the build does not read: there the `<style>` is refused, every variant shows.)
+ */
+export function stylesInSheet(html: string): boolean {
+  for (const m of html.matchAll(/<meta\s[^>]*http-equiv=["']?content-security-policy["']?[^>]*>/gi)) {
+    const c = /\scontent=(?:"([^"]*)"|'([^']*)')/i.exec(m[0]);
+    const pol = (c?.[1] ?? c?.[2] ?? '').replace(/&#39;|&apos;/g, "'");
+    const dirs = new Map(pol.split(';').map((d) => d.trim().split(/\s+/)).filter((d) => d[0]).map((d) => [d[0]!.toLowerCase(), d.slice(1)]));
+    const v = dirs.get('style-src-elem') ?? dirs.get('style-src') ?? dirs.get('default-src');
+    if (v && !v.includes("'unsafe-inline'")) return true;
+  }
+  return false;
 }

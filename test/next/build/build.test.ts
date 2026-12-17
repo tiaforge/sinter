@@ -280,15 +280,15 @@ describe.skipIf(!chromium)('draw modules: the first-render file from the draw sc
     } finally { s.close(); }
   }, 30_000);
 
-  // CONTRACT.md "Draw pass" 12: a page with a draw script has no inline script (no hash for its CSP: `script-src 'self'`
-  // alone); the draw script makes the early requests (each once: the runtime takes them) and, signed out, sends the
-  // visitor to sign in before it draws or requests anything
-  test('no inline script: the draw script makes the early requests and runs the sign-in guard first', async () => {
+  // CONTRACT.md "Draw pass" 12: a page with a draw script has no inline script (no hash, and no build CSP <meta>); its
+  // head file, which the parser waits for before the stylesheets, makes the early requests (each once: the runtime
+  // takes them) and, signed out, sends the visitor to sign in before anything is drawn or requested
+  test('no inline script: the head file makes the early requests and runs the sign-in guard first', async () => {
     const { out, html } = built.guard!;
-    // (a sign-in guard: the first frame depends on a stored token, so the draw script blocks rendering, CONTRACT.md "Draw pass" 1)
-    expect(html).toMatch(/<script async blocking="render" src="\/assets\/guard-draw-[\w-]{8}\.js"><\/script>/);
+    // (the head file, then the draw script, async: no `blocking="render"`, CONTRACT.md "Draw pass" 1)
+    expect(html).toMatch(/<script src="\/assets\/guard-head-[\w-]{8}\.js"><\/script>(<style>[^<]*<\/style>)?<script async src="\/assets\/guard-draw-[\w-]{8}\.js"><\/script>/);
     expect(html.replace(/<script[^>]*\ssrc=[^>]*><\/script>/g, '')).not.toMatch(/<script/);
-    expect(html).toContain(`<meta http-equiv="Content-Security-Policy" content="script-src 'self'">`);
+    expect(html).not.toContain('Content-Security-Policy');
     const s = await serve(out), browser = await chromium!.launch();
     try {
       const visit = async (token: string | null) => {

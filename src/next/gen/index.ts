@@ -88,6 +88,14 @@ export interface GenOpts {
    * holds (`drawT`, holes); `page()` takes them from the draw module's `self.sn$T`
    */
   shareT?: boolean;
+  /**
+   * with `draw`, a build (CONTRACT.md "Draw pass" 12): the early code (the CSS branches' facts, the sign-in guard, the
+   * early requests, the handover map) stays `GeneratedPage.early.script`, for a head file of its own that the parser
+   * waits for (`<script src>` before the stylesheets), not the draw module's first statement; the CSS branches and their
+   * held placeholders stay in the HTML (the draw removes the variants as the mount's `unvary()`, and the held
+   * placeholders whose condition holds)
+   */
+  headFile?: boolean;
 }
 
 export interface GeneratedPage {
@@ -272,15 +280,18 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   let early = ecfg ? earlyHead(parts as Parameters<typeof earlyHead>[0], ecfg, br?.facts ?? [], opts.draw ? Infinity : EARLY_CAP) : undefined;
   let flags = br?.head ?? null;
   if (early?.facts) flags = null;
-  else if (early && flags) early = earlyHead(parts as Parameters<typeof earlyHead>[0], ecfg!, [], EARLY_CAP - flags.length - 1);
+  else if (early && flags) early = earlyHead(parts as Parameters<typeof earlyHead>[0], ecfg!, [], opts.draw ? Infinity : EARLY_CAP - flags.length - 1);
+  // (a head file: the early code and the facts in it, `headFile`; the draw module knows what it did: its guard, its map)
+  const headFile = !!(opts.draw && opts.headFile && format == 'module');
   if (early?.early.length) im.side(RT + 'handover');
   // the draw module (emit-draw.ts): its own imports, the same templates
   let draw: Draw | undefined;
   if (opts.draw) {
     const dim = new Imports(name);
-    draw = br?.holds.length ? { code: null, reason: 'held placeholders (CSS branches)' } : emitDraw({
+    draw = emitDraw({
       ir: drawIR(ir, parts.fns), fns: parts.fns, templates: templates.map((x, i) => (toRest.has(i) ? null : x)), im: dim, name, apis: opts.apis, format, unvary: !!br?.anchors.length, early: early?.early ?? [],
-      ...(early?.script && format == 'module' ? { pre: { code: early.script, si: !!early.si } } : {}),
+      ...(early?.script && format == 'module' ? { pre: { code: headFile ? '' : early.script, si: !!early.si } } : {}),
+      ...(br?.holds.length ? { holds: br.holds } : {}),
       // (`$lang`: not for `date` off the tables, `$datesDraw`, which formats in the page's language)
       setup: lang && (readsLocale || parts.helpers.builtin.some((h) => FORMATTERS.includes(h) && (h != 'date' || !dateTablesCode(lang, parts.fns)))) ? [`${dim.rt('helpers', '$lang')}(${JSON.stringify(lang)});`] : [],
       calls: (u) => {
@@ -290,7 +301,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     });
   }
   // (the draw file starts the early requests: the page has no inline script, CONTRACT.md "Draw pass" 12)
-  if (draw?.code && early?.script && format == 'module') early = { ...early, script: null, inDraw: true };
+  if (draw?.code && early?.script && format == 'module' && !headFile) early = { ...early, script: null, inDraw: true };
   // the inline early script: the CSS branches' facts set with the names it reads anyway, then the requests, given to
   // the page through rt/handover.ts (its one top-level statement hooks it in); facts it cannot set keep their own
   // script, first in the same <head> script, and the cap is for both
@@ -325,7 +336,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     format == 'module' ? `})${splitCall ? `, ${opts.split})` : ''};` : '}, sn$o);',
     '',
   ].join('\n');
-  return { code, ...(split ? { rest: restCode } : {}), html: br?.html ?? html, templates, imports: im.specifiers(), todo, ...(opts.branches ? { css: br?.css ?? '', head: flags, notes: br?.notes ?? [] } : {}), ...(early ? { early } : {}), ...(draw ? { draw: draw.code, ...(draw.reason ? { drawReason: draw.reason } : {}), ...(draw.ids ? { drawT: draw.ids } : {}), ...(draw.code && draw.token ? { drawToken: true } : {}) } : {}) };
+  return { code, ...(split ? { rest: restCode } : {}), html: br?.html ?? html, templates, imports: im.specifiers(), todo, ...(opts.branches ? { css: br?.css ?? '', head: flags, notes: br?.notes ?? [] } : {}), ...(early ? { early } : {}), ...(draw ? { draw: draw.code, ...(draw.reason ? { drawReason: draw.reason } : {}), ...(draw.ids ? { drawT: draw.ids } : {}), ...(draw.code && draw.token && !headFile ? { drawToken: true } : {}) } : {}) };
 }
 
 /** An array literal's elements, a hole for each null (no trailing holes). */

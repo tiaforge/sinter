@@ -58,10 +58,31 @@ export const CAPS = {
     // settings 3066, login 2617, register 2623 (weather: no draw script, firstPaint false); with the runtime-started
     // guard ("Draw pass" 1, +7..9 B): index 5294, profile 5185, article 2959, editor 3547, settings 3075, login 2625,
     // register 2625 (settings' cap from this one: 3072 -> 3200); the drawing never postponed ("Draw pass" 1, −76..−85 B):
-    // index 5217, profile 5108, article 2883, editor 3468, settings 2990, login 2545, register 2547 (caps lowered)
-    realworld: { 'index.html': 5248, 'profile.html': 5120, 'article.html': 2944, 'editor.html': 3584, 'login.html': 2560, 'register.html': 2560, 'settings.html': 3072 },
+    // index 5217, profile 5108, article 2883, editor 3468, settings 2990, login 2545, register 2547 (caps lowered);
+    // the early code in a head file of its own ("Draw pass" 12, draw-head): index 4934, profile 4816, article 2702,
+    // editor 3241, settings 2870, login 2450, register 2453 (caps lowered)
+    realworld: { 'index.html': 4992, 'profile.html': 4864, 'article.html': 2816, 'editor.html': 3328, 'login.html': 2560, 'register.html': 2560, 'settings.html': 2944 },
+  } as { default: number } & Record<string, number | Record<string, number>>,
+  /**
+   * a draw page's head file, gzip -9 (HARD; CONTRACT.md "Draw pass" 12: the CSS branches' facts, the sign-in guard,
+   * the early requests, which the parser waits for before the stylesheets): a ratchet per app and page as `draw`,
+   * `default` every other page's
+   */
+  early: {
+    default: 1024,
+    // reached (draw-head, 2026-12-17): index 624, profile 735, article 443, editor 498, settings 380, login 311, register 311
+    realworld: { 'index.html': 640, 'profile.html': 768, 'article.html': 512, 'editor.html': 512, 'login.html': 384, 'register.html': 384, 'settings.html': 384 },
   } as { default: number } & Record<string, number | Record<string, number>>,
 };
+
+/** A page's head-file cap (`CAPS.early`): its app's entry for the page, else the default. */
+export const earlyCap = (app: string | undefined, page: string): number => {
+  const a = app === undefined ? undefined : CAPS.early[app];
+  return (typeof a === 'object' ? a[page] : undefined) ?? CAPS.early.default;
+};
+
+/** A draw page's head file (plugin.ts: `<page>-head-<hash>.js`, the hash 8 base64url characters). */
+export const HEAD_FILE = /-head-[\w-]{8}\.js$/;
 
 /** A page's draw cap (`CAPS.draw`): its app's entry for the page, else the default. */
 export const drawCap = (app: string | undefined, page: string): number => {
@@ -151,7 +172,7 @@ export function staticClosure(manifest: Manifest, files: string[]): string[] {
   return out;
 }
 
-export type FileKind = 'head' | 'draw' | 'render' | 'module' | 'import' | 'preload';
+export type FileKind = 'head' | 'early' | 'draw' | 'render' | 'module' | 'import' | 'preload';
 export interface FileBytes { file: string; kind: FileKind; raw: number; gzip: number }
 export interface PageReport {
   page: string;
@@ -167,6 +188,8 @@ export interface PageReport {
   paint: number;
   /** the draw script's gzip -9, if the page has one */
   draw?: number;
+  /** the head file's gzip -9, if the page has one (beside a draw script) */
+  early?: number;
   /** raw bytes of the same */
   raw: number;
   /** files a page names that are not in the output (an off-site script, a missing file) */
@@ -186,15 +209,18 @@ export function firstRender(page: string, html: string, manifest: Manifest, read
   const kinds = new Map<string, FileKind>();
   const ordered: string[] = [];
   const add = (file: string, kind: FileKind) => { if (!kinds.has(file)) { kinds.set(file, kind); ordered.push(file); } };
-  let renders = s.render.length, draws = 0;
+  let renders = s.render.length, draws = 0, earlies = 0;
+  const drawn = s.external.some((e) => !e.module && !e.defer && !e.body && DRAW_FILE.test(toOutPath(e.src, opts.base) ?? ''));
   for (const e of s.external) {
     const f = toOutPath(e.src, opts.base);
     if (f === null) { report.missing.push(e.src); continue; }
     const blocking = !e.module && !e.defer && !e.async, draw = !e.module && !e.defer && !e.body && DRAW_FILE.test(f) && !draws++;
-    if (blocking && !e.body && !draw) report.problems.push(`classic blocking <script src="${e.src}">`);
+    // (a draw page's head file: classic, blocking, in <head>, one, beside a draw script, CONTRACT.md "Draw pass" 12)
+    const early = drawn && blocking && !e.body && !draw && HEAD_FILE.test(f) && !earlies++;
+    if (blocking && !e.body && !draw && !early) report.problems.push(`classic blocking <script src="${e.src}">`);
     if (blocking && e.body) renders++;
     if (e.module) for (const g of staticClosure(manifest, [f])) add(g, g === f ? 'module' : 'import');
-    else add(f, draw ? 'draw' : blocking && e.body ? 'render' : 'head');
+    else add(f, draw ? 'draw' : early ? 'early' : blocking && e.body ? 'render' : 'head');
   }
   if (renders > 1) report.problems.push(`${renders} render scripts in the body (at most one)`);
   if (renders && draws) report.problems.push('a render script beside a draw script (the draw script requests the first-render file)');
@@ -211,6 +237,7 @@ export function firstRender(page: string, html: string, manifest: Manifest, read
     report.total += gz;
     report.raw += b.length;
     if (kinds.get(file) == 'draw') { report.paint += gz; report.draw = gz; const cap = drawCap(opts.app, page); if (gz > cap) report.problems.push(`draw script ${file} of ${gz} B gzip (cap ${cap} B)`); }
+    if (kinds.get(file) == 'early') { report.paint += gz; report.early = gz; const cap = earlyCap(opts.app, page); if (gz > cap) report.problems.push(`head file ${file} of ${gz} B gzip (cap ${cap} B)`); }
   }
   for (const [code, render] of [...s.inline.map((c) => [c, false] as const), ...s.render.map((c) => [c, true] as const)]) {
     const b = Buffer.from(code);
@@ -224,7 +251,9 @@ export function firstRender(page: string, html: string, manifest: Manifest, read
   // (a draw script starts the early requests itself, CONTRACT.md "Draw pass" 12: such a page needs no inline script, so
   // none is allowed: no script hash for its CSP)
   if (draws && s.inline.length) report.problems.push(`${s.inline.length} inline script(s) beside a draw script (the draw script makes the early requests)`);
-  if (report.files.length > CAPS.files) report.problems.push(`${report.files.length} script files before first render (at most ${CAPS.files})`);
+  // (a head file is the early code an inline script held before, "Draw pass" 12: not counted as one of the files)
+  const counted = report.files.filter((f) => f.kind != 'early').length;
+  if (counted > CAPS.files) report.problems.push(`${counted} script files before first render (at most ${CAPS.files})`);
   if (!draws) report.paint = report.total;
   return report;
 }
@@ -239,6 +268,8 @@ export function checkCaps(app: string, pages: PageReport[], files: Record<string
     if (cap !== undefined && p.total > cap) out.push({ app, what: `${p.page} before first render`, bytes: p.total, cap });
     const dc = drawCap(app, p.page);
     if (p.draw !== undefined && p.draw > dc) out.push({ app, what: `${p.page} draw script`, bytes: p.draw, cap: dc });
+    const ec = earlyCap(app, p.page);
+    if (p.early !== undefined && p.early > ec) out.push({ app, what: `${p.page} head file`, bytes: p.early, cap: ec });
     const pc = CAPS.firstPaint[app]?.[p.page];
     if (pc !== undefined && p.paint > pc) out.push({ app, what: `${p.page} before first paint`, bytes: p.paint, cap: pc });
     for (const i of p.inline) if (!i.render && i.raw > CAPS.inline) out.push({ app, what: `${p.page} inline script (raw)`, bytes: i.raw, cap: CAPS.inline });

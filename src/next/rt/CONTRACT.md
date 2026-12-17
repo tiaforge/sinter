@@ -765,7 +765,10 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    comment, rows in item order). Values (text, attributes, classes, styles, `hidden`) are written as the paint pass's
    writers write them, on template nodes and on the page's own nodes (`data-sn` roots). It draws nothing the paint
    pass would not render synchronously (a branch waiting for a resource not embedded or early-read (11), a promise, the rest module's
-   templates, a closed dialog's content); a page with a draw module gets no CSS-branch variants (§3.2). A branch a
+   templates, a closed dialog's content). In a build (`GenOpts.headFile`, 12) the page keeps its CSS-branch variants (§3.2) and
+   held placeholders: the drawing first removes the variants (`[data-sn-v]:not([data-sn-h])`, the mount's `unvary()`),
+   and after the roots each held placeholder whose anchor's condition holds or whose resources are not loading (the
+   mount's `hold()`, tested at once; a drawing again tests again). A branch a
    resource's page-load cache entry would show is not drawn when it holds a component's script (`cmpGated`, as in 11:
    the draw leaves the script's element empty, so what follows would move when the runtime fills it; gen/index.ts
    `drawIR`). DP-A's
@@ -857,7 +860,23 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    the paint pass with the same responses loaded; then mounted: the same at once, every drawn node kept, no request
    sent again.
 
-12. **No inline script: the draw file makes the early requests.** A page with a draw module has no inline script (so
+12. **A head file (draw-head, 2026-12-17; builds, `GenOpts.headFile`).** The early code below (the CSS branches'
+   facts on `<html>` first, then the sign-in guard, the requests, the handover map) is no longer the draw module's
+   first statement but a file of its own, `<page>-head-<hash>.js`, a classic `<script src>` where main's head scripts
+   went, before the stylesheets, which the parser waits for (as main's `<page>-head-*.js`); then the CSS branches'
+   rules in a `<style>` (no stylesheet file: on a page without a paint stylesheet that is one more render-blocking
+   request; in the paint stylesheet when the page's own CSP `<meta>` governs styles, html.ts `stylesInSheet`); then
+   the draw script, `async`, never `blocking="render"` (`Draw.token` is not used in a build). The HTML with its
+   branches is the right first frame for every visitor (signed in or out, any browser) without the draw, which
+   draws the rest when it comes. Possible since the build adds no CSP `<meta>` to a page without inline scripts
+   ("CSP"): with it Chrome's preload scanner does not run, and a parser-blocking script before the stylesheets cost
+   FCP +164..+192 ms. The draw module knows what the file did (`DrawIn.pre` with no code: its guard only reads
+   `self.sn$si`, a resource after an unconditional guard needs no token test, the handover map read with `?.`).
+   Caps: the head file has its own ratchet (`CAPS.early`, gzip -9), and is not counted as one of the page's script
+   files (it holds what the inline script held). Below: the delivery before draw-head, still what `function` format
+   (render(), tests) and a build without `headFile` do.
+
+   **No inline script: the draw file makes the early requests.** A page with a draw module has no inline script (so
    no script hash, and no build CSP `<meta>` by default, as main's pages, whose head scripts are files). The inline early
    script's code (gen/inline.ts `earlyHead`, "The inline early script": the sign-in guard, then the requests, the
    handover map `self[Symbol.for('sinter.er')]`) is the draw module's first statement, after its imports and before

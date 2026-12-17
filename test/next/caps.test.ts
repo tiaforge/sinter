@@ -1,7 +1,7 @@
 // The first-render byte count's pure parts (src/next/build/caps.ts; scripts/caps.mjs runs it on built apps)
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { CAPS, attribute, checkCaps, decodeMappings, drawCap, firstRender, gzip9, mixesRenderers, moduleGroup, pageScripts, staticClosure, toOutPath, type Manifest } from '../../src/next/build/caps.js';
+import { CAPS, attribute, checkCaps, decodeMappings, drawCap, earlyCap, firstRender, gzip9, mixesRenderers, moduleGroup, pageScripts, staticClosure, toOutPath, type Manifest } from '../../src/next/build/caps.js';
 
 const manifest: Manifest = {
   'index.html': { file: 'assets/index-a.js', isEntry: true, imports: ['_core.js', '_list.js'], dynamicImports: ['_late.js'] },
@@ -130,6 +130,16 @@ describe('caps: before first render', () => {
       'classic blocking <script src="/assets/q-draw-AbCd_-13.js">', 'classic blocking <script src="/assets/head.js">',
       'a render script beside a draw script (the draw script requests the first-render file)', '3 script files before first render (at most 2)',
     ]);
+    // a draw page's head file (CONTRACT.md "Draw pass" 12): classic and blocking, beside a draw script, one; its own
+    // cap; not one of the files (the early code an inline script held); without a draw script, a blocking head script
+    const hf: Record<string, string> = { ...fs, 'assets/p-head-AbCd_-14.js': 'hh', 'assets/q-head-AbCd_-15.js': 'h' }, rh = (f: string) => (hf[f] === undefined ? undefined : new TextEncoder().encode(hf[f]));
+    const head = firstRender('index.html', '<head><script src="/assets/p-head-AbCd_-14.js"></script><script async src="/assets/p-draw-AbCd_-12.js"></script></head><body></body>', manifest, rh, { size, app: 'realworld' });
+    expect([head.files.map((f) => f.kind), head.problems, head.early, head.paint]).toEqual([["early", "draw"], [], 20, 60]);
+    expect(firstRender('p.html', '<head><script src="/assets/p-head-AbCd_-14.js"></script><script src="/assets/q-head-AbCd_-15.js"></script><script async src="/assets/p-draw-AbCd_-12.js"></script></head><body></body>', manifest, rh, { size }).problems).toEqual(['classic blocking <script src="/assets/q-head-AbCd_-15.js">']);
+    expect(firstRender('p.html', '<head><script src="/assets/p-head-AbCd_-14.js"></script></head><body></body>', manifest, rh, { size }).problems).toEqual(['classic blocking <script src="/assets/p-head-AbCd_-14.js">']);
+    const hcap = earlyCap('realworld', 'index.html');
+    expect(firstRender('index.html', '<head><script src="/assets/p-head-AbCd_-14.js"></script><script async src="/assets/p-draw-AbCd_-12.js"></script></head><body></body>', manifest, rh, { size: (b) => (b.length == 2 ? hcap + 1 : 1), app: 'realworld' }).problems).toEqual([`head file assets/p-head-AbCd_-14.js of ${hcap + 1} B gzip (cap ${hcap} B)`]);
+    expect(checkCaps('realworld', [{ ...drawn('index.html', 1), early: hcap + 1 }], {})).toEqual([{ app: 'realworld', what: 'index.html head file', bytes: hcap + 1, cap: hcap }]);
     // without a draw script, the first render runs before the first paint
     const none = firstRender('p.html', '<head><script>ab</script></head><body><script src="/assets/head.js"></script></body>', manifest, rd, { size });
     expect(none.paint).toBe(none.total);

@@ -26,7 +26,7 @@ import type { Switches } from '../../compiler/proc.js';
 import { generatePage } from '../gen/index.js';
 import { cmpGated, FIRST_MARK } from '../gen/emit-draw.js';
 import { RT } from '../gen/imports.js';
-import { EARLY_WARN, withDraw, withHead, withoutModule, withRender, type RenderMode, type RenderScript } from './html.js';
+import { EARLY_WARN, stylesInSheet, withDraw, withHead, withoutModule, withRender, type RenderMode, type RenderScript } from './html.js';
 import type { EarlyConfig, EarlyHead } from '../gen/inline.js';
 import { cspPlugin, type CspOption } from './csp.js';
 import { fontWeightPlugin } from './fonts.js';
@@ -324,6 +324,12 @@ interface PageCode {
   /** with a draw module: its first frame depends on a stored token (gen's `drawToken`): the draw script is
    *  `blocking="render"` (`withDraw`'s `block`, CONTRACT.md "Draw pass" 1) */
   block?: boolean;
+  /** with a draw module (`GenOpts.headFile`): the head file's code (the CSS branches' facts, the sign-in guard, the
+   *  early requests: `<script src>` before the stylesheets, which the parser waits for; CONTRACT.md "Draw pass" 12) */
+  head?: string;
+  /** with a draw module: the CSS branches' rules for a `<style>` after the head file (null: none, or in the page's paint
+   *  stylesheet, `stylesInSheet`) */
+  style?: string | null;
 }
 
 /** `SINTER_NEXT_DRAW`: `1` generated draw modules (gen/emit-draw.ts, off by default until the gate decides), or a directory. */
@@ -387,7 +393,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
   /** builds: each page's early requests (gen/inline.ts: its inline early script, its preconnect and preload links) */
   const earlies = new Map<string, EarlyHead>();
   /** builds: each page's script, once bundled (`generateBundle`) */
-  const scripts = new Map<string, RenderScript & { draw?: string; preload?: boolean; block?: boolean }>();
+  const scripts = new Map<string, RenderScript & { draw?: string; preload?: boolean; block?: boolean; head?: string; style?: string | null }>();
   /** what a page needs that a later task generates: said once per page and list */
   const said = new Map<string, string>();
   /** builds: each page's CSS-branch facts script for <head> (gen/branches.ts), by its path from the root */
@@ -414,12 +420,16 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
     // branches (the draw script draws the anchors), one it does not keeps them
     // (`shareT`: the templates the draw module carries are left out of the first module, CONTRACT.md "Draw pass" 9)
     // (not under `firstPaint: false`: the parsed HTML is the first frame, and no script holds it, CONTRACT.md "Draw pass")
-    let dopts: object = !o.dev && !deps.async && drawSwitch() === '1' ? { draw: true, branches: false, shareT: true } : {};
+    // (`headFile`: the early code in a head file of its own, the CSS branches kept, so the HTML paints right for every
+    // visitor without the draw, which stays async; CONTRACT.md "Draw pass" 1, 12)
+    let dopts: object = !o.dev && !deps.async && drawSwitch() === '1' ? { draw: true, branches: !!o.paintCss, shareT: true, headFile: true } : {};
     let g = generatePage(parts, { ...opts, ...(o.dev ? {} : { split: REST }), ...dopts });
     if (g.draw === null) { dopts = {}; g = generatePage(parts, { ...opts, split: REST }); }
-    if (g.early) earlies.set(rel, g.early); else earlies.delete(rel);
+    // a draw page's head file: the facts, then the early code (no inline script)
+    const headCode = g.draw ? [g.head, g.early?.script].filter(Boolean).join(';') || null : null;
+    if (g.early) earlies.set(rel, headCode ? { ...g.early, script: null } : g.early); else earlies.delete(rel);
     // (one <head> script: the CSS branches' facts, then the early requests)
-    const inline = (g.head ? g.head.length + 1 : 0) + (g.early?.script?.length ?? 0);
+    const inline = headCode ? 0 : (g.head ? g.head.length + 1 : 0) + (g.early?.script?.length ?? 0);
     if (g.early?.left.length) r?.logger.info(`sinter (backend next): ${rel}: requested by the page's code, not early: ${g.early.left.join('; ')}`);
     if (inline > EARLY_WARN) r?.logger.warn(`sinter (backend next): ${rel}: the inline head script is ${inline} B (${g.head ? `the facts' own script ${g.head.length} B, ` : ''}more than ${EARLY_WARN} B; the caps fail above 800 B)`);
     const todo = g.todo.join('; ');
@@ -429,10 +439,13 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
     const later = g.code !== null && !!parts.preload?.length;
     if (later) late.add(rel); else late.delete(rel);
     const code = g.code === null ? null : renderModule(g.code, o.config ?? null);
-    pages.set(rel, code === null ? null : { code, rest: g.rest ?? null, whole: g.rest ? renderModule(generatePage(parts, { ...opts, ...dopts }).code!, o.config ?? null) : code, late: later, draw: drawOf(rel, g.draw), ...(g.draw && g.drawToken ? { block: true } : {}), lang: (o.locale && o.locale.prefix !== false ? o.locale.name : parts.lang) ?? null, waits: waitsForData(parts.ir.resources, new Set([...drawnEarly(g.early?.early ?? [], parts), ...(g.early?.linked ?? [])])) });
-    if (g.head) heads.set(rel, g.head); else heads.delete(rel);
-    // the CSS branches' rules join the page's paint stylesheet (no inline <style>: no CSP change)
-    const paint = g.css ? (parts.paint ?? '') + g.css : parts.paint;
+    // (a draw page's CSS branches' rules: a `<style>` after the head file, not a stylesheet file of the page's: one
+    // more render-blocking request on a page without a paint stylesheet; in it when the page's own CSP governs styles)
+    const style = g.draw && g.css && !stylesInSheet(parts.html) ? g.css : null;
+    pages.set(rel, code === null ? null : { code, rest: g.rest ?? null, whole: g.rest ? renderModule(generatePage(parts, { ...opts, ...dopts }).code!, o.config ?? null) : code, late: later, draw: drawOf(rel, g.draw), ...(g.draw && g.drawToken ? { block: true } : {}), ...(headCode ? { head: headCode } : {}), ...(style ? { style } : {}), lang: (o.locale && o.locale.prefix !== false ? o.locale.name : parts.lang) ?? null, waits: waitsForData(parts.ir.resources, new Set([...drawnEarly(g.early?.early ?? [], parts), ...(g.early?.linked ?? [])])) });
+    if (g.head && !headCode) heads.set(rel, g.head); else heads.delete(rel);
+    // the CSS branches' rules join the page's paint stylesheet (no inline <style>: no CSP change), but a draw page's (above)
+    const paint = g.css && !style ? (parts.paint ?? '') + g.css : parts.paint;
     // dev: the page's entry is its code; a build bundles the code apart (`generateBundle`), the entry keeps the stylesheets
     return result(parts, g.html, cssImports(parts, o, paint) + (o.dev && code ? code : ''), paint);
   };
@@ -713,7 +726,14 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
         if (draw.map && sourcemap) this.emitFile({ type: 'asset', fileName: `${dname}.map`, source: JSON.stringify(draw.map) });
         this.emitFile({ type: 'asset', fileName: dname, source: dcode + (draw.map && sourcemap === true ? `\n//# sourceMappingURL=${posix.basename(dname)}.map\n` : '') });
         c.logger.info(`sinter: ${rel}: draw script ${(gzipSync(dcode, { level: 9 }).length / 1000).toFixed(1)} kB gzip, first in <head>; the first-render script ${waits ? 'preloaded with the stylesheets (the first frame waits for data)' : 'requested at the first frame'}`);
-        scripts.set(rel, { src: fileName, draw: dname, ...(waits ? { preload: true } : {}), ...(pages.get(rel)?.block ? { block: true } : {}) });
+        // the head file (gen `headFile`): the parser waits for it, before the stylesheets
+        const pc = pages.get(rel), hcode = pc?.head ?? null;
+        const hname = hcode ? posix.join(c.build.assetsDir, `${name}-head-${createHash('sha256').update(hcode).digest('base64url').slice(0, 8)}.js`) : null;
+        if (hname) {
+          this.emitFile({ type: 'asset', fileName: hname, source: hcode! + '\n' });
+          c.logger.info(`sinter: ${rel}: head script ${(gzipSync(hcode!, { level: 9 }).length / 1000).toFixed(1)} kB gzip, before the stylesheets (the facts, the sign-in guard, the early requests)`);
+        }
+        scripts.set(rel, { src: fileName, draw: dname, ...(waits ? { preload: true } : {}), ...(pc?.block ? { block: true } : {}), ...(hname ? { head: hname } : {}), ...(pc?.style ? { style: pc.style } : {}) });
       }
     },
     transformIndexHtml: {
@@ -728,7 +748,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
         // the early requests' links where main's head scripts went; one inline script there: the facts, then the requests
         if (early?.links.length) html = withHead(html, null, early.links);
         const head = [flags, early?.script].filter(Boolean).join(';') || null;
-        if (s?.draw) return withDraw(html, base + s.draw, head, s.preload && 'src' in s ? base + s.src : null, !!s.block);
+        if (s?.draw) return withDraw(html, base + s.draw, head, s.preload && 'src' in s ? base + s.src : null, !!s.block, s.head ? base + s.head : null, s.style ?? null);
         return withRender(html, s && 'src' in s ? { src: base + s.src } : s, head, !!deps.async);
       },
     },
