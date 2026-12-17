@@ -285,7 +285,8 @@ describe.skipIf(!chromium)('draw modules: the first-render file from the draw sc
   // visitor to sign in before it draws or requests anything
   test('no inline script: the draw script makes the early requests and runs the sign-in guard first', async () => {
     const { out, html } = built.guard!;
-    expect(html).toMatch(/<script async src="\/assets\/guard-draw-[\w-]{8}\.js"><\/script>/);
+    // (a sign-in guard: the first frame depends on a stored token, so the draw script blocks rendering, CONTRACT.md "Draw pass" 1)
+    expect(html).toMatch(/<script async blocking="render" src="\/assets\/guard-draw-[\w-]{8}\.js"><\/script>/);
     expect(html.replace(/<script[^>]*\ssrc=[^>]*><\/script>/g, '')).not.toMatch(/<script/);
     expect(html).toContain(`<meta http-equiv="Content-Security-Policy" content="script-src 'self'">`);
     const s = await serve(out), browser = await chromium!.launch();

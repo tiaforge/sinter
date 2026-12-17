@@ -104,10 +104,13 @@ export function withRender(html: string, script: RenderScript | null, head: stri
  * main's head scripts went (before the stylesheets), `async`: requested first, it prepares while the stylesheets load
  * and draws once the document is parsed; and it does not hold the parser, so the stylesheets are requested at once (a
  * parser-blocking script there leaves them to the preload scanner, which a CSP `<meta>` stops: +130 ms on Caley; the
- * build's own `<meta>` stays first in `<head>`, governing every script). Not `blocking="render"`: the HTML is the
- * page's static frame and paints without it when the stylesheets come first (Caley over HTTP/1.1: the draw script
- * waits for a connection behind six of them; CONTRACT.md "Draw pass" 1). No
- * render script in the body: the draw script requests it at the first frame (`drawLoader`).
+ * build's own `<meta>` stays first in `<head>`, governing every script; parser-blocking measured again: FCP +164..+192
+ * ms on RealWorld, +156 on Caley's settings). `blocking="render"` only with `block` (gen's `drawToken`: the first frame
+ * depends on a stored token, so the HTML's static frame is right for no visitor: RealWorld's navbar and banner shift,
+ * its editor shows before its sign-in redirect); otherwise the HTML is the page's static frame and paints without it
+ * when the stylesheets come first (Caley's settings over HTTP/1.1: the draw script waits for a connection behind six of
+ * them, FCP +96 ms with it; CONTRACT.md "Draw pass" 1). No render script in the body: the draw script requests it at
+ * the first frame (`drawLoader`).
  *
  * `preload`: the first-render file's URL when the draw's first frame waits for data it cannot draw (a resource not
  * embedded): `<link rel="preload" as="script">` after the stylesheets, so it loads with them and the content does not
@@ -115,8 +118,8 @@ export function withRender(html: string, script: RenderScript | null, head: stri
  * whole: the preload slows the stylesheets and so its first paint (Caley's contacts: +72 ms FCP, `fetchpriority=low`
  * the same).
  */
-export function withDraw(html: string, src: string, head: string | null = null, preload: string | null = null): string {
-  const tag = `${head ? `<script>${inlineCode(head)}</script>` : ''}<script async src="${attr(src)}"></script>`;
+export function withDraw(html: string, src: string, head: string | null = null, preload: string | null = null, block = false): string {
+  const tag = `${head ? `<script>${inlineCode(head)}</script>` : ''}<script async${block ? ' blocking="render"' : ''} src="${attr(src)}"></script>`;
   let first = true;
   let out = html.replace(HEAD_MARK, () => (first ? ((first = false), tag) : ''));
   if (first) out = withHead(out, null, [tag]);

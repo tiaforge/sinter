@@ -321,6 +321,9 @@ interface PageCode {
   /** with a draw module: its first frame waits for data the draw cannot draw (`waitsForData`), so the first-render
    *  file is preloaded with the stylesheets (`withDraw`'s `preload`) */
   waits?: boolean;
+  /** with a draw module: its first frame depends on a stored token (gen's `drawToken`): the draw script is
+   *  `blocking="render"` (`withDraw`'s `block`, CONTRACT.md "Draw pass" 1) */
+  block?: boolean;
 }
 
 /** `SINTER_NEXT_DRAW`: `1` generated draw modules (gen/emit-draw.ts, off by default until the gate decides), or a directory. */
@@ -384,7 +387,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
   /** builds: each page's early requests (gen/inline.ts: its inline early script, its preconnect and preload links) */
   const earlies = new Map<string, EarlyHead>();
   /** builds: each page's script, once bundled (`generateBundle`) */
-  const scripts = new Map<string, RenderScript & { draw?: string; preload?: boolean }>();
+  const scripts = new Map<string, RenderScript & { draw?: string; preload?: boolean; block?: boolean }>();
   /** what a page needs that a later task generates: said once per page and list */
   const said = new Map<string, string>();
   /** builds: each page's CSS-branch facts script for <head> (gen/branches.ts), by its path from the root */
@@ -426,7 +429,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
     const later = g.code !== null && !!parts.preload?.length;
     if (later) late.add(rel); else late.delete(rel);
     const code = g.code === null ? null : renderModule(g.code, o.config ?? null);
-    pages.set(rel, code === null ? null : { code, rest: g.rest ?? null, whole: g.rest ? renderModule(generatePage(parts, { ...opts, ...dopts }).code!, o.config ?? null) : code, late: later, draw: drawOf(rel, g.draw), lang: (o.locale && o.locale.prefix !== false ? o.locale.name : parts.lang) ?? null, waits: waitsForData(parts.ir.resources, new Set([...drawnEarly(g.early?.early ?? [], parts), ...(g.early?.linked ?? [])])) });
+    pages.set(rel, code === null ? null : { code, rest: g.rest ?? null, whole: g.rest ? renderModule(generatePage(parts, { ...opts, ...dopts }).code!, o.config ?? null) : code, late: later, draw: drawOf(rel, g.draw), ...(g.draw && g.drawToken ? { block: true } : {}), lang: (o.locale && o.locale.prefix !== false ? o.locale.name : parts.lang) ?? null, waits: waitsForData(parts.ir.resources, new Set([...drawnEarly(g.early?.early ?? [], parts), ...(g.early?.linked ?? [])])) });
     if (g.head) heads.set(rel, g.head); else heads.delete(rel);
     // the CSS branches' rules join the page's paint stylesheet (no inline <style>: no CSP change)
     const paint = g.css ? (parts.paint ?? '') + g.css : parts.paint;
@@ -710,7 +713,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
         if (draw.map && sourcemap) this.emitFile({ type: 'asset', fileName: `${dname}.map`, source: JSON.stringify(draw.map) });
         this.emitFile({ type: 'asset', fileName: dname, source: dcode + (draw.map && sourcemap === true ? `\n//# sourceMappingURL=${posix.basename(dname)}.map\n` : '') });
         c.logger.info(`sinter: ${rel}: draw script ${(gzipSync(dcode, { level: 9 }).length / 1000).toFixed(1)} kB gzip, first in <head>; the first-render script ${waits ? 'preloaded with the stylesheets (the first frame waits for data)' : 'requested at the first frame'}`);
-        scripts.set(rel, { src: fileName, draw: dname, ...(waits ? { preload: true } : {}) });
+        scripts.set(rel, { src: fileName, draw: dname, ...(waits ? { preload: true } : {}), ...(pages.get(rel)?.block ? { block: true } : {}) });
       }
     },
     transformIndexHtml: {
@@ -725,7 +728,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
         // the early requests' links where main's head scripts went; one inline script there: the facts, then the requests
         if (early?.links.length) html = withHead(html, null, early.links);
         const head = [flags, early?.script].filter(Boolean).join(';') || null;
-        if (s?.draw) return withDraw(html, base + s.draw, head, s.preload && 'src' in s ? base + s.src : null);
+        if (s?.draw) return withDraw(html, base + s.draw, head, s.preload && 'src' in s ? base + s.src : null, !!s.block);
         return withRender(html, s && 'src' in s ? { src: base + s.src } : s, head, !!deps.async);
       },
     },

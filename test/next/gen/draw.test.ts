@@ -270,6 +270,14 @@ describe('the draw module draws what the paint pass paints', () => {
     });
   }
 
+  // (CONTRACT.md "Draw pass" 1: a first frame that depends on a stored token, a sign-in guard or a drawn resource that
+  // sends it, makes the build's draw script `blocking="render"`; Caley's pages, with no token, do not)
+  test('the first frame depends on a stored token: `drawToken` with a guard or a drawn resource that sends one, else none', () => {
+    const token = COVERED.filter((n) => gen(n).drawToken);
+    expect(token).toEqual(expect.arrayContaining(['d-guard', 'd-token']));
+    for (const n of ['text', 'lists', 'contacts', 'd-embed', 'd-persist']) expect(token, n).not.toContain(n);
+  });
+
   test('a template instance recorded per clone, in the paint pass\'s order: `t, first, last`', () => {
     const g = gen('d-nested');
     const b = box(g);

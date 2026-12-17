@@ -120,6 +120,8 @@ export interface GeneratedPage {
   drawReason?: string;
   /** with a draw module: the template ids its `T` holds (`self.sn$T`; holes elsewhere), CONTRACT.md "Draw pass" */
   drawT?: number[];
+  /** with a draw module: its first frame depends on a stored token (emit-draw.ts `Draw.token`; `blocking="render"`) */
+  drawToken?: boolean;
 }
 
 /** An identifier, not a property name (`$.a.at` reads no `at`) */
@@ -323,7 +325,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     format == 'module' ? `})${splitCall ? `, ${opts.split})` : ''};` : '}, sn$o);',
     '',
   ].join('\n');
-  return { code, ...(split ? { rest: restCode } : {}), html: br?.html ?? html, templates, imports: im.specifiers(), todo, ...(opts.branches ? { css: br?.css ?? '', head: flags, notes: br?.notes ?? [] } : {}), ...(early ? { early } : {}), ...(draw ? { draw: draw.code, ...(draw.reason ? { drawReason: draw.reason } : {}), ...(draw.ids ? { drawT: draw.ids } : {}) } : {}) };
+  return { code, ...(split ? { rest: restCode } : {}), html: br?.html ?? html, templates, imports: im.specifiers(), todo, ...(opts.branches ? { css: br?.css ?? '', head: flags, notes: br?.notes ?? [] } : {}), ...(early ? { early } : {}), ...(draw ? { draw: draw.code, ...(draw.reason ? { drawReason: draw.reason } : {}), ...(draw.ids ? { drawT: draw.ids } : {}), ...(draw.code && draw.token ? { drawToken: true } : {}) } : {}) };
 }
 
 /** An array literal's elements, a hole for each null (no trailing holes). */

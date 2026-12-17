@@ -719,7 +719,7 @@ branch a stored token opens once its resource loads is written before its anchor
 A page may get a **draw module** (`GeneratedPage.draw`): straight-line code, generated from the same plan and the same
 template HTML as the paint pass, that draws the paint pass's DOM before the runtime is loaded. The build bundles it
 into one classic script (IIFE; it may import the app's helpers and the pure rt functions the paint pass writes with: dom.ts's writers, url.ts, helpers; never core.ts or a stateful module), `<script async
-src>` where main's head scripts went (no inline script beside it, 12; before the stylesheets; the
+src>` (`blocking="render"` on a page whose first frame depends on a stored token, 1) where main's head scripts went (no inline script beside it, 12; before the stylesheets; the
 build's CSP `<meta>` stays first in `<head>`: proposal §2.4). The runtime's paint pass then **adopts** what it drew instead of making it again. The rules below
 are the whole interface; nothing else of the draw module is seen by the runtime.
 
@@ -731,7 +731,19 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    comes later. draw-fix postponed it a frame when every stylesheet was in (claimed Caley settings FCP −92 ms; the
    draw-final gate measured −20 with the postponement and −12 without it, cold h1, 7 runs: no gain) and that caused
    RealWorld home's repeat visit CLS 0.769 (the sidebar moved when the feed was drawn), Caley search's repeat and
-   returning visits' content +26..+56 ms; without it, cold unchanged, those cells pass. A drawing
+   returning visits' content +26..+56 ms; without it, cold unchanged, those cells pass. **`blocking="render"`** when
+   the first frame depends on a stored token (emit-draw.ts `Draw.token`, gen's `drawToken`: a sign-in guard, or a
+   resource it draws whose request sends the token; build/html.ts `withDraw`'s `block`): the HTML's static frame is
+   then right for no visitor, so it must not paint before the drawing. Without it, over HTTP/2 the stylesheets
+   come with the draw file and the static frame painted before the draw ran: RealWorld's home shifted when its navbar's
+   links and banner were drawn (CLS 0.043 signed out, 0.234 signed in, profile 0.020 signed in) and its editor showed
+   before the sign-in redirect on repeat visits (5 of 7). Only then: on a page with no token, the static frame paints
+   without the draw file when the stylesheets come first (Caley's settings over HTTP/1.1, the draw file behind six
+   stylesheets: FCP +96 ms against main with the attribute). Measured instead (draw-paint gate, 7 runs): the draw file
+   as a parser-blocking `<script src>` before the stylesheets (FCP +164..+192 ms on every RealWorld page, +156 on
+   Caley's settings: the CSP `<meta>` stops the preload scanner); the signed-out navbar and banner in the static HTML,
+   replaced when the state differs (signed in CLS 0.149). The attribute is Chrome's (Safari and Firefox paint the
+   static frame first, as before). A drawing
    that has not run when the runtime starts never runs: the runtime's first `root()` sets `sn$q` to 0, with a queue or
    without (4), and the draw tests it (on a repeat visit the first-render file, cached, can run before the drawing:
    drawn then, the drawing went into a page the runtime had rendered and was not adopted, and the early responses'
