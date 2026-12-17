@@ -151,6 +151,12 @@ a CSP `<meta>` from the build, first in `<head>` (right after `<meta charset>`),
 <meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-…' 'sha256-…'">
 ```
 
+A page with no inline script (a draw page, whose head scripts are files) gets no `<meta>` by default:
+there is nothing to hash, and in Chrome a CSP `<meta>` stops the preload scanner, so the stylesheets
+behind a parser-blocking head script are requested only once it has run (measured: first paint
++170 ms on a throttled phone profile). `csp: { script: [...] }` (or `csp: {}`) adds it to those
+pages too; a policy you send as a header costs nothing of the kind.
+
 It holds `'self'`, the page's inline scripts' hashes and the origins of the external scripts the
 built HTML names (a `<script src>` or `<link rel="modulepreload">` on a CDN, an absolute `base`), and
 nothing else: styles, images, fonts and requests are not restricted, so no app breaks on them. An

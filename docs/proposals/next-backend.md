@@ -327,10 +327,10 @@ table, not a per-commit CI check (Q8 asks whether to add a CI trace job).
 - **Fallback.** A page the draw emitter cannot cover gets no draw module and keeps today's paint pass (incremental
   rollout); the adoption code is compiled out of its first-render script (pages without one do not grow).
 - **Equality test.** For every fixture page and state: the drawn DOM equals the paint pass's DOM (DP-A).
-- **CSP.** The build's automatic `<meta>` (a page no policy governs) stays first in `<head>` and governs every script.
-  Chrome's preload scanner drops every preload of a scan that sees a CSP `<meta>` (not only those after it), so a
-  parser-blocking draw script before the stylesheets leaves them to the parser (+130 ms); the draw script is therefore
-  `async blocking="render"`: the parser never stops, and requests the stylesheets itself.
+- **CSP.** Chrome's preload scanner drops every preload of a scan that sees a CSP `<meta>` (not only those after it),
+  so a parser-blocking script before the stylesheets leaves them to the parser (+130..+190 ms FCP). A draw page has no
+  inline script, so the build adds no `<meta>` to it by default (user decision 2026-12-17, after the draw-head
+  measurement: without it a parser-blocking head script costs nothing; `csp: { script }` still adds one).
 - **CI rules** (caps.ts): one draw script in `<head>` per page is allowed (`<page>-draw-<hash>.js`, blocking or
   `async blocking="render"`), no render script beside it; the draw pass is the one allowed second renderer (it holds
   no rt module), guarded by the equality test. New report: **bytes before first paint** (the head's inline script and

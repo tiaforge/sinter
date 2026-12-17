@@ -88,7 +88,9 @@ export interface SinterOptions extends ProjectOptions {
   /**
    * the next back end's Content-Security-Policy (docs/security.md#content-security-policy): a built page whose scripts
    * no policy governs (no CSP `<meta>`, no `_headers` policy with `script-src`) gets a `<meta>` with `script-src 'self'`,
-   * its inline scripts' hashes and its external scripts' origins. `false` adds none; `{ script }` adds sources to it.
+   * its inline scripts' hashes and its external scripts' origins, when it has inline scripts (a page without, a draw
+   * page, gets none: in Chrome the `<meta>` stops the preload scanner). `false` adds none; `{ script }` adds it to every
+   * such page, inline scripts or not, with these sources.
    */
   csp?: CspOption;
   /**

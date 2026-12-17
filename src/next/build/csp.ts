@@ -17,9 +17,11 @@ import {
 export const CSP_DIR = '.sinter';
 
 /**
- * `sinter({ csp })` (the next back end): `false`, no `<meta>` added to a page no policy governs the scripts of (the
- * hashes still go to a policy the app has, and to `.sinter/csp.json`); `{ script }`, sources added to that `<meta>`'s
- * `script-src` (`'https://cdn.example'`, `"'wasm-unsafe-eval'"`).
+ * `sinter({ csp })` (the next back end): by default a page with inline scripts that no policy governs the scripts of
+ * gets a `<meta>` (`script-src 'self'` and their hashes), a page without inline scripts none; `false`, no `<meta>`
+ * added to any page (the hashes still go to a policy the app has, and to `.sinter/csp.json`); `{ script }`, a `<meta>`
+ * on every such page, inline scripts or not, with these sources added to its `script-src`
+ * (`'https://cdn.example'`, `"'wasm-unsafe-eval'"`; `{}`: none added).
  */
 export type CspOption = false | { script?: string[] };
 
@@ -66,8 +68,11 @@ export function cspPlugin(option?: CspOption): Plugin {
         if (hashes.length) pages.push({ file: a.fileName, urls, hashes });
         // a CSP the page declares itself: its hashes added (main's Speculation Rules hash among them)
         if (hasCspMeta(html) && hashes.length) { metas++; a.source = withMetaHashes(html, hashes, (d) => kept.add(`${a.fileName} (<meta>, ${d})`)); }
-        // no policy governs the page's scripts: one of its own, script-src only
-        if (option === false || metaPolicies(html).some(governsScripts) || (headers && headersCover(headers, urls))) continue;
+        // no policy governs the page's scripts: one of its own, script-src only; by default only for a page with inline
+        // scripts (a page with none, a draw page, gets none: in Chrome a CSP <meta> stops the preload scanner, so the
+        // stylesheets behind a parser-blocking script wait for it, and every request starts later; `csp: { script }`
+        // asks for it on every page)
+        if (option === false || (option === undefined && !hashes.length) || metaPolicies(html).some(governsScripts) || (headers && headersCover(headers, urls))) continue;
         const handler = inlineHandler(html);
         if (handler) { handlers.push(`${a.fileName} (${handler})`); continue; }
         a.source = withAutoMeta(text(a.source), autoPolicy(hashes, scriptOrigins(html), option?.script));

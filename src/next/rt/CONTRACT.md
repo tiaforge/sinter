@@ -685,7 +685,13 @@ branch a stored token opens once its resource loads is written before its anchor
   `UseSinterCsp`). A page whose scripts neither governs (no `script-src`, `script-src-elem`, `default-src`) gets the
   build's own `<meta>`, first in `<head>` after `<meta charset>`: `script-src 'self'`, its hashes, the origins of the
   external scripts its HTML names (`<script src>`, modulepreload, `data-sn-late`) and `csp: { script }`, nothing else;
-  none with `csp: false`, on a page with an inline event handler or `javascript:` URL, or in dev. An inline script
+  none with `csp: false`, on a page with an inline event handler or `javascript:` URL, or in dev; and by default none
+  on a page without inline scripts (a draw page): a CSP `<meta>` stops Chrome's preload scanner, so every request of
+  the page starts later, and the stylesheets behind a parser-blocking head script only once it has run (draw-head
+  measurement 2026-12-17, RealWorld cold h1 throttled, 7 runs, the draw file as a sync script before the stylesheets:
+  stylesheet requests at 396 ms with the `<meta>`, 182 without, FCP 672 vs 480; with today's async draw script every
+  request ~15-20 ms later with it, FCP 456 vs 440 on login). `csp: { script }` (also `{}`) puts it on those pages
+  too (the app asks for it). An inline script
   added after the build, or one whose text the server changes, is refused under such a policy.
 - **Font preloads** (build/fonts.ts): none by default; a page whose `<link rel=preload as=font>` files weigh more than
   its scripts plus its JSON data (gzip) is a build warning.
@@ -719,8 +725,8 @@ branch a stored token opens once its resource loads is written before its anchor
 A page may get a **draw module** (`GeneratedPage.draw`): straight-line code, generated from the same plan and the same
 template HTML as the paint pass, that draws the paint pass's DOM before the runtime is loaded. The build bundles it
 into one classic script (IIFE; it may import the app's helpers and the pure rt functions the paint pass writes with: dom.ts's writers, url.ts, helpers; never core.ts or a stateful module), `<script async
-src>` (`blocking="render"` on a page whose first frame depends on a stored token, 1) where main's head scripts went (no inline script beside it, 12; before the stylesheets; the
-build's CSP `<meta>` stays first in `<head>`: proposal §2.4). The runtime's paint pass then **adopts** what it drew instead of making it again. The rules below
+src>` (`blocking="render"` on a page whose first frame depends on a stored token, 1) where main's head scripts went (no inline script beside it, 12; before the stylesheets; no
+build CSP `<meta>`: a page without inline scripts gets none by default, "CSP" above). The runtime's paint pass then **adopts** what it drew instead of making it again. The rules below
 are the whole interface; nothing else of the draw module is seen by the runtime.
 
 1. **When it draws.** Top level (it runs as soon as it arrives, usually before the stylesheets): preparation only
@@ -743,7 +749,8 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    without the draw file when the stylesheets come first (Caley's settings over HTTP/1.1, the draw file behind six
    stylesheets: FCP +96 ms against main with the attribute). Measured instead (draw-paint gate, 7 runs): the draw file
    as a parser-blocking `<script src>` before the stylesheets (FCP +164..+192 ms on every RealWorld page, +156 on
-   Caley's settings: the CSP `<meta>` stops the preload scanner); the signed-out navbar and banner in the static HTML,
+   Caley's settings: the build's CSP `<meta>`, then on every page, stopped the preload scanner; draw-head measured it
+   without the `<meta>`: FCP −8..−20 vs the async script, "CSP" above); the signed-out navbar and banner in the static HTML,
    replaced when the state differs (signed in CLS 0.149). The attribute is Chrome's (Safari and Firefox paint the
    static frame first, as before). A drawing
    that has not run when the runtime starts never runs: the runtime's first `root()` sets `sn$q` to 0, with a queue or
@@ -851,7 +858,7 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    sent again.
 
 12. **No inline script: the draw file makes the early requests.** A page with a draw module has no inline script (so
-   no script hash: its CSP is `script-src 'self'`, as main's pages, whose head scripts are files). The inline early
+   no script hash, and no build CSP `<meta>` by default, as main's pages, whose head scripts are files). The inline early
    script's code (gen/inline.ts `earlyHead`, "The inline early script": the sign-in guard, then the requests, the
    handover map `self[Symbol.for('sinter.er')]`) is the draw module's first statement, after its imports and before
    anything else at its top level (gen/index.ts, `DrawIn.pre`; `EarlyHead.script` null, `inDraw`), with no inline cap

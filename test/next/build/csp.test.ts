@@ -15,6 +15,7 @@ import { extname, join } from 'node:path';
 import { build, type Logger } from 'vite';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import sinter from '../../../src/vite.js';
+import { cspPlugin } from '../../../src/next/build/csp.js';
 import { chromium } from '../../browser.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'sinter-next-csp-'));
@@ -239,5 +240,28 @@ describe('a page no policy of the app governs the scripts of: the build\'s own <
         expect(await p.evaluate(() => [(window as any).__tampered ?? null, (window as any).__v ?? []])).toEqual(ran ? [1, []] : [null, ['script-src-elem']]);
       } finally { await browser.close(); s.close(); }
     }, 60_000);
+  });
+});
+
+describe('a page without inline scripts (a draw page: its head scripts are files)', () => {
+  const run = (option?: false | { script?: string[] }) => {
+    const p = cspPlugin(option) as any, infos: string[] = [];
+    p.configResolved({ base: '/', publicDir: '', logger: { info: (m: string) => infos.push(m) } });
+    const page = '<!DOCTYPE html><html><head><meta charset="utf-8"><script async src="/assets/index-draw-x.js"></script><link rel="stylesheet" href="/assets/a.css"></head><body></body></html>';
+    const inl = '<!DOCTYPE html><html><head><meta charset="utf-8"><script>1</script></head><body></body></html>';
+    const bundle: Record<string, any> = { 'index.html': { type: 'asset', fileName: 'index.html', source: page }, 'login.html': { type: 'asset', fileName: 'login.html', source: inl } };
+    p.generateBundle.call({ emitFile() {} }, {}, bundle);
+    return { draw: bundle['index.html'].source as string, inline: bundle['login.html'].source as string };
+  };
+  test('by default: no <meta> (it would stop Chrome\'s preload scanner); a page with inline scripts keeps its own', () => {
+    const r = run();
+    expect(r.draw).not.toContain('Content-Security-Policy');
+    expect(metaOf(r.inline)).toBe(`script-src 'self' '${sha('1')}'`);
+  });
+  test('`csp: { script }` or `{}`: the app asks for it, every such page gets one; `false`: none', () => {
+    expect(metaOf(run({}).draw)).toBe("script-src 'self'");
+    expect(metaOf(run({ script: ['https://a.example'] }).draw)).toBe("script-src 'self' https://a.example");
+    expect(run(false).draw).not.toContain('Content-Security-Policy');
+    expect(run(false).inline).not.toContain('Content-Security-Policy');
   });
 });
