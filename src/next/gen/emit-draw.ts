@@ -129,7 +129,7 @@ function emit(d: DrawIn, out: number[]): string {
   // module-level names avoid every identifier of the page's functions (they are module-level too); the draw
   // function's own locals cannot shadow what those read
   const L: Record<string, string> = { R: 'R', K: 'K', A: 'A', S: 'S', Q: 'Q', C: 'C', L: 'L', W: 'W', E: 'E', PR: 'PR', PK: 'PK' };
-  for (const n of ['put', 'tx', 'ta', 'tc', 'tk', 'tu', 'sch', 'X', 'T', 'M', 'c', 'fw', 'so', 'at', 'col', 'same', 'path', 'draw', 'done', 'go', 'ee', 'er', 'rd']) L[n] = d.name(n);
+  for (const n of ['put', 'tx', 'ta', 'tc', 'tv', 'tk', 'tu', 'sch', 'X', 'T', 'M', 'c', 'fw', 'so', 'at', 'col', 'same', 'path', 'draw', 'done', 'go', 'ee', 'er', 'rd']) L[n] = d.name(n);
   const fname = new Map<number, string>();
   // (only what the first frame can render: firstFrame)
   // (the early resources it draws: not one whose data shows a component's script, `cmpGated`)
@@ -150,7 +150,7 @@ function emit(d: DrawIn, out: number[]): string {
     // (a value the build wrote into the HTML, `Binding.pw`: the page has it already)
     if (quiet(b)) return null;
     // a value writer through `X` (its value and write in a try: a throw keeps the node's old value, as `bind`)
-    const lw = (wr: string, ...a: string[]) => { need(wr); if (wr == 'tc' || wr == 'tu') need('ta'); return `${need('X')}(${[L[wr]!, e, F(b.f!), b.e ? `{ __proto__: ${s}, $el: ${e} }` : s, ...a].join(', ')});`; };
+    const lw = (wr: string, ...a: string[]) => { need(wr); if (wr == 'tc' || wr == 'tv' || wr == 'tu') need('ta'); return `${need('X')}(${[L[wr]!, e, F(b.f!), b.e ? `{ __proto__: ${s}, $el: ${e} }` : s, ...a].join(', ')});`; };
     const w = (wr: string, ...a: string[]) => `${need('X')}(${[dom(wr), e, F(b.f!), b.e ? `{ __proto__: ${s}, $el: ${e} }` : s, ...a].join(', ')});`;
     switch (b.k) {
       // (an element's whole text: textContent, the same DOM as dom.ts setText; an anchor's or a '+' run: setText)
@@ -158,6 +158,9 @@ function emit(d: DrawIn, out: number[]): string {
       // (attributes by kind: a plain one, a property-backed boolean, a URL attribute checked as dom.ts setAttr does)
       case 'attr': {
         const n = b.n!.toLowerCase();
+        // (`value`: dom.ts setAttr's property and attribute, without its URL check, which passes any value of a name
+        // that is no URL attribute; a `srcset`'s list is checked by setAttr)
+        if (b.n == 'value') return lw('tv', lit(b.n));
         if (n == 'value' || n.endsWith('srcset')) return w('setAttr', lit(b.n));
         return lw(URL_ATTR.test(n) && !safeStart(fns[b.f!]!) ? 'tu' : /^(checked|selected|indeterminate)$/.test(n) ? 'tc' : 'ta', lit(b.n));
       }
@@ -597,6 +600,7 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
   if (h.has('tx')) outer.push(`const ${L.tx} = (e, v) => { e.textContent = "" + (v ?? ""); };`);
   if (h.has('ta')) outer.push(`const ${L.ta} = (e, v, n) => { v == null || v === false ? e.removeAttribute(n) : e.setAttribute(n, v === true ? "" : "" + v); };`);
   if (h.has('tk')) outer.push(`const ${L.tk} = (e, v, n) => (v || e.hasAttribute("class")) && e.classList.toggle(n, !!v);`);
+  if (h.has('tv')) outer.push(`const ${L.tv} = (e, v, n) => { if (n in e) e[n] = v == null || typeof v == "boolean" ? "" : v; ${L.ta}(e, v, n); };`);
   if (h.has('tc')) outer.push(`const ${L.tc} = (e, v, n) => { if (n in e) e[n] = v != null && v !== false; ${L.ta}(e, v, n); };`);
   // (dom.ts setAttr's check: the scheme of the value, else of the document's base URL, http(s) / mailto / tel, or data / blob for media src)
   if (h.has('tu')) outer.push(

@@ -35,6 +35,7 @@ const EXTRA: Record<string, Fixture> = {
   <ul><template data-sn-for="x in xs"><li data-sn-text="x"></li></template></ul>
   <p data-sn-text="xs[0].deep.value">kept</p>
   <p data-sn-attr="{ title: n > 1 ? 'big' : null, href: 'javascript:alert(1)' }" data-sn-class="{ on, off }" class="off x"></p>
+  <input data-sn-attr="{ value: n }"><input value="x" data-sn-attr="{ value: off }"><input data-sn-attr="{ value: on }"><input value="y" data-sn-attr="{ value: xs[0] }"><select><option value="a">a</option><option data-sn-attr="{ value: 'b' + n }">b</option></select><select data-sn-attr="{ value: n > 1 ? 'b' : 'a' }"><option value="a">a</option><option value="b">b</option></select>
 </main>`),
   },
   'd-nested': {
