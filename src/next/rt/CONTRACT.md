@@ -868,8 +868,11 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   `inlineTexts`, as main's early scripts; an entry that is not a plain text a call of the namespace's formatter),
   `getLocale()` the page's language (its `<html lang>`), a message referenced without a call a function, or, when one is
   left in the script, built again with references as written and their entries put where messages.ts reads them (a
-  next page has no dictionary element for its app modules' messages). Lazy chunks (one build for every page) are not
-  folded. A draw file whose app modules only call messages has no messages module. Caley's draw files (en, gzip -9): contacts
+  next page has no dictionary element for its app modules' messages). Lazy chunks (one build for every page and
+  language) are not folded: their calls read the messages module, and each page's first-render file ends with the
+  registration of the entries, in its language, that the lazy chunks it and its rest module load call (plugin.ts
+  `NextDeps.lazyMessages`, vite.ts `nextLazy`: main's dictionary-file text; a module calling an entry that is not a plain
+  text registers the formatter, as in the app's build). Neither Caley nor RealWorld has such a call today. A draw file whose app modules only call messages has no messages module. Caley's draw files (en, gzip -9): contacts
   4580 -> 4151, settings 4855 -> 4606, search 5514 -> 4732, tasks 11330 -> 10014, mail view 12445 -> 12573 (its texts,
   which before were keys). RealWorld's draw files (gzip -9): editor 4292 -> 3650, home 5954 -> 5461, profile 5875 -> 5362, article
   3315 -> 3054, settings 3790 -> 3181, login / register 2939 -> 2720.
