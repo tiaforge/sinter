@@ -57,8 +57,9 @@ export const CAPS = {
     // reached (SINTER_BACKEND=next SINTER_NEXT_DRAW=1, 274ae4b5): index 5286, profile 5180, article 2952, editor 3539,
     // settings 3066, login 2617, register 2623 (weather: no draw script, firstPaint false); with the runtime-started
     // guard ("Draw pass" 1, +7..9 B): index 5294, profile 5185, article 2959, editor 3547, settings 3075, login 2625,
-    // register 2625 (settings' cap from this one: 3072 -> 3200)
-    realworld: { 'index.html': 5376, 'profile.html': 5248, 'article.html': 3072, 'editor.html': 3584, 'login.html': 2688, 'register.html': 2688, 'settings.html': 3200 },
+    // register 2625 (settings' cap from this one: 3072 -> 3200); the drawing never postponed ("Draw pass" 1, −76..−85 B):
+    // index 5217, profile 5108, article 2883, editor 3468, settings 2990, login 2545, register 2547 (caps lowered)
+    realworld: { 'index.html': 5248, 'profile.html': 5120, 'article.html': 2944, 'editor.html': 3584, 'login.html': 2560, 'register.html': 2560, 'settings.html': 3072 },
   } as { default: number } & Record<string, number | Record<string, number>>,
 };
 

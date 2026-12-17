@@ -819,7 +819,7 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    was when they were set, rounded up to the next 128 B like the first-render caps, so a page cannot grow; a cap is
    lowered when its page shrinks and never raised without the user; an unlisted page's is 4096 B (`default`). A page
    is allowed over 4096 B only with gate evidence that it beats main (6435864e); today RealWorld home (index, 5286 B,
-   cap 5376) and profile (5180 B, cap 5248). Their evidence, the draw-final gate (2026-12-17, against main, thr
+   cap 5376; 5217 B, cap 5248 since the drawing is never postponed, 1) and profile (5180 B, cap 5248; 5108 B, cap 5120). Their evidence, the draw-final gate (2026-12-17, against main, thr
    profile, 7-11 runs, FCP / LCP / content shown): home cold h1 +4 / −232 / −230, cold h2 −40 / −156 / −170, repeat
    −12 / +24 / +23, returning −52 / −4 / −7; profile cold h1 −20 / −208 / −221, cold h2 −4 / −160 / −169, repeat
    −32 / −12 / −7, returning −44 / −16 / −16; navigation article → profile −57. Its layout shifts (cold h2 0.043,
