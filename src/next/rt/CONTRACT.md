@@ -731,7 +731,9 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    comes later. draw-fix postponed it a frame when every stylesheet was in (claimed Caley settings FCP −92 ms; the
    draw-final gate measured −20 with the postponement and −12 without it, cold h1, 7 runs: no gain) and that caused
    RealWorld home's repeat visit CLS 0.769 (the sidebar moved when the feed was drawn), Caley search's repeat and
-   returning visits' content +26..+56 ms; without it, cold unchanged, those cells pass. **`blocking="render"`** when
+   returning visits' content +26..+56 ms; without it, cold unchanged, those cells pass. Its cost: Caley's settings'
+   repeat visit, where main paints its shell first, FCP +20..+36 ms against main (draw-paint gate, 11 runs; with the
+   postponement −36), its content −76..−131 (with it −62). **`blocking="render"`** when
    the first frame depends on a stored token (emit-draw.ts `Draw.token`, gen's `drawToken`: a sign-in guard, or a
    resource it draws whose request sends the token; build/html.ts `withDraw`'s `block`): the HTML's static frame is
    then right for no visitor, so it must not paint before the drawing. Without it, over HTTP/2 the stylesheets
@@ -820,8 +822,11 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    cap 5376) and profile (5180 B, cap 5248). Their evidence, the draw-final gate (2026-12-17, against main, thr
    profile, 7-11 runs, FCP / LCP / content shown): home cold h1 +4 / −232 / −230, cold h2 −40 / −156 / −170, repeat
    −12 / +24 / +23, returning −52 / −4 / −7; profile cold h1 −20 / −208 / −221, cold h2 −4 / −160 / −169, repeat
-   −32 / −12 / −7, returning −44 / −16 / −16; navigation article → profile −57. Open there: home's layout shift
-   (cold h2 0.043, repeat 0.769: the HTML's static frame painted before the drawing, 1), which the user decides. Caley (outside the repository's caps check) has pages over 4096 B
+   −32 / −12 / −7, returning −44 / −16 / −16; navigation article → profile −57. Its layout shifts (cold h2 0.043,
+   repeat 0.769: the HTML's static frame painted before the drawing) are gone with 1's no postponement and
+   `blocking="render"`; the draw-paint gate (2026-12-17, 11 runs, same profile; CLS = main's): home cold h1 −8 / −212 /
+   −221, cold h2 −20 / −200 / −208, signed in cold h2 −4 / −180 / −188, repeat +8 / −28 / −45; profile cold h1
+   ±0 / −200 / −206, cold h2 +8 / −152 / −165, signed in cold h2 +12 / −168 / −173. Caley (outside the repository's caps check) has pages over 4096 B
    as well (settings, search, tasks, mail view); its gate cells are the evidence for its pages. `caps --report` prints
    each page's draw bytes, its cap and its bytes before first paint.
 11. **The early requests' responses** (handover.ts's map, "The inline early script"; on a draw page made by the draw
