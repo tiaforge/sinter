@@ -233,7 +233,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   const dates = datesFor(used), restDates = split ? datesFor(restUsed) : null;
   const content = imports(parts, used, im, opts, later, dates ? ['date'] : []);
   const restContent = split ? imports(parts, restUsed, imr, opts, later, restDates ? ['date'] : []) : [];
-  const datesLine = (d: string | null, i: Imports) => (d ? [`const date = ${i.rt('helpers', '$dates')}(${JSON.stringify(lang)}, ${d});`] : []);
+  const datesLine = (d: string | null, i: Imports, f = '$dates') => (d ? [`const date = ${i.rt('helpers', f)}(${JSON.stringify(lang)}, ${d});`] : []);
   const firstDates = datesLine(dates, im), restDatesLine = datesLine(restDates, imr);
   // component scripts' classes, lazy packages' and lazy helper modules' loaders (emit-lazy.ts), each module its own
   const idsOf = (u: number[]) => new Set(u.flatMap((i) => [...parts.fns[i]!.matchAll(NAME)].map((m) => m[0])));
@@ -278,10 +278,11 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     draw = br?.holds.length ? { code: null, reason: 'held placeholders (CSS branches)' } : emitDraw({
       ir: drawIR(ir, parts.fns), fns: parts.fns, templates: templates.map((x, i) => (toRest.has(i) ? null : x)), im: dim, name, apis: opts.apis, format, unvary: !!br?.anchors.length, early: early?.early ?? [],
       ...(early?.script && format == 'module' ? { pre: { code: early.script, si: !!early.si } } : {}),
-      setup: lang && (formats || readsLocale) ? [`${dim.rt('helpers', '$lang')}(${JSON.stringify(lang)});`] : [],
+      // (`$lang`: not for `date` off the tables, `$datesDraw`, which formats in the page's language)
+      setup: lang && (readsLocale || parts.helpers.builtin.some((h) => FORMATTERS.includes(h) && (h != 'date' || !dateTablesCode(lang, parts.fns)))) ? [`${dim.rt('helpers', '$lang')}(${JSON.stringify(lang)});`] : [],
       calls: (u) => {
         const dt = datesFor(u);
-        return [...imports(parts, u, dim, opts, (what) => skipDraw(what), dt ? ['date'] : []), ...datesLine(dt, dim)];
+        return [...imports(parts, u, dim, opts, (what) => skipDraw(what), dt ? ['date'] : []), ...datesLine(dt, dim, '$datesDraw')];
       },
     });
   }

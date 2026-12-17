@@ -119,6 +119,12 @@ const EXTRA: Record<string, Fixture> = {
     html: `<!doctype html><html lang="en" data-sn-path="/p/:user/:tab /x/:tab /p/:user"><head><title>t</title></head><body>
 <p data-sn-text="[$url.user, $url.tab, $url.q, $url.tags].join('|')"></p><input type="checkbox" value="a" data-sn-model="$url.tags"></body></html>`,
   },
+  // `date` on a page in one language: off the build's tables in their range, else `Intl` (a time, a style without a
+  // table, a year the tables do not serve, a calendar date in UTC)
+  'd-dates': {
+    html: `<!doctype html><html lang="en"><head><title>t</title></head><body><main data-sn-state="{ ds: ['2026-03-04', '2026-03-04T23:30:00Z', '1500-06-01T00:00:00Z', 'x', null, 0] }">
+<ul><template data-sn-for="d in ds"><li data-sn-text="date(d, 'long') + ' / ' + date(d) + ' / ' + date(d, 'medium', 'short') + ' / ' + date(d, null, 'short') + ' / ' + date(d, 'full')"></li></template></ul></main></body></html>`,
+  },
   // `data-sn-signed-in` with a condition: signed out and the condition true, nothing is drawn (the visitor goes to sign in)
   'd-guard': {
     html: `<!doctype html><html data-sn-signed-in="$url.feed == 'following'"><head><title>t</title></head><body><sn-resource name="user" src="/user"></sn-resource><p data-sn-text="'feed ' + ($url.feed ?? '-') + ' ' + !!user"></p></body></html>`,
@@ -237,7 +243,7 @@ function both(g: GeneratedPage, st: State = {}): { paint: string; draw: string }
 }
 
 /** The pages the draw covers, and why the others are not. */
-const COVERED = ['text', 'values', 'branches', 'lists', 'lets', 'rows', 'choice', 'runs', 'helpers', 'early', 'inline', 'single', 'd-guard', 'home', 'articles', 'd-pager', 'd-persist', 'components', 'contacts', 'd-click', 'd-when', 'd-nested', 'd-models', 'd-embed', 'd-token', 'd-contacts', 'guard', 'guard-if', 'd-form', 'd-url'];
+const COVERED = ['text', 'values', 'branches', 'lists', 'lets', 'rows', 'choice', 'runs', 'helpers', 'early', 'inline', 'single', 'd-guard', 'home', 'articles', 'd-pager', 'd-persist', 'components', 'contacts', 'd-click', 'd-when', 'd-nested', 'd-models', 'd-embed', 'd-token', 'd-contacts', 'guard', 'guard-if', 'd-form', 'd-url', 'd-dates'];
 
 describe('the draw module draws what the paint pass paints', () => {
   for (const name of Object.keys(FIXTURES)) {
@@ -283,6 +289,11 @@ describe('the first frame only', () => {
   test('`$url`: only the names the drawn code reads, from `location` (url.ts `url()` where it reads `$url` whole)', () => {
     expect(gen('d-url').draw).toMatch(/\$\.\$url = \{ __proto__: null, user: /);
     expect(gen('d-url').draw).not.toContain('sinter/next/url');
+  });
+  test('`date` off the tables without the formatters\' locale source and cache (`$datesDraw`)', () => {
+    const d = gen('d-dates').draw!;
+    expect(d).toContain('$datesDraw');
+    expect(d).not.toContain('$lang');
   });
   test('a form\'s `$error` is null in the first frame: its error branch is not drawn, a test of null exactly is the data\'s', () => {
     const g = gen('d-form');

@@ -50,10 +50,14 @@ const calendar = (v: unknown): v is string => typeof v == 'string' && /^\d{4}-\d
  */
 export function date(v: unknown, style: Style | null = 'medium', timeStyle?: Style): string {
   const d = toDate(v);
-  if (!d) return '';
+  return d ? fmt(Intl.DateTimeFormat, 'd', dateOptions(v, style, timeStyle)).format(d) : '';
+}
+
+/** `date`'s formatter options. */
+function dateOptions(v: unknown, style: Style | null, timeStyle?: Style): Intl.DateTimeFormatOptions {
   const o: Intl.DateTimeFormatOptions = { ...(style ? { dateStyle: style } : {}), ...(timeStyle ? { timeStyle } : {}) };
   if (!style && !timeStyle) o.dateStyle = 'medium';
-  return fmt(Intl.DateTimeFormat, 'd', { ...o, timeZone: !timeStyle && calendar(v) ? 'UTC' : undefined }).format(d);
+  return { ...o, timeZone: !timeStyle && calendar(v) ? 'UTC' : undefined };
 }
 
 /**
@@ -74,6 +78,16 @@ function tableDate(t: string[], d: Date, utc: boolean): string | null {
 export const $dates = (lang: string, t: Partial<Record<Style, string[]>>): typeof date => (v, style = 'medium', timeStyle) => {
   const p = timeStyle || L.get?.() !== lang ? undefined : t[style ?? 'medium'], d = p && toDate(v);
   return (d && tableDate(p!, d, calendar(v))) ?? date(v, style, timeStyle);
+};
+
+/**
+ * `$dates` in a draw module (CONTRACT.md "Draw pass"): the locale is the page's language there (no app source, no
+ * `$locale`), so the tables serve their styles; anything else gets a formatter of its own (no cache: a draw formats
+ * few dates, and those mostly off the tables). The same text as `$dates`.
+ */
+export const $datesDraw = (lang: string, t: Partial<Record<Style, string[]>>): typeof date => (v, style = 'medium', timeStyle) => {
+  const d = toDate(v), p = timeStyle ? undefined : t[style ?? 'medium'];
+  return d ? (p && tableDate(p, d, calendar(v))) ?? new Intl.DateTimeFormat(lang, dateOptions(v, style, timeStyle)).format(d) : '';
 };
 
 const UNITS: Array<[Intl.RelativeTimeFormatUnit, number]> = [
