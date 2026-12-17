@@ -341,7 +341,9 @@ describe('states', () => {
   const who = { display_name: 'Ann <b>', logout_token: 'x&y' }, books2 = { books: [{ href: '/h', name: 'Home' }, { href: '/w', name: 'Work' }] };
   const people2 = { contacts: [{ account: 'a', uid: '1', fn_name: 'zara', email: 'z@x.org', book: '/h' }, { account: 'a', uid: '2', fn_name: 'Ärger', photo: '/p/2.jpg', book: '/w' },
     { account: 'a', uid: '3', fn_name: 'bob', email: ' javascript:alert(1)', book: '/h' }, { account: 'a', uid: '4', fn_name: '', photo: 'data:image/png;base64,AA', book: '/h' },
-    { account: 'a', uid: '1', fn_name: 'zara 2', email: 'mailto:z@x.org', book: '/w' }, { account: 'b', uid: '1', fn_name: 'Bob 10', book: '/w' }, { account: 'b', uid: '5', fn_name: 'Bob 9', photo: 'javascript:x', book: '/h' }] };
+    { account: 'a', uid: '1', fn_name: 'zara 2', email: 'mailto:z@x.org', book: '/w' }, { account: 'b', uid: '1', fn_name: 'Bob 10', book: '/w' }, { account: 'b', uid: '5', fn_name: 'Bob 9', photo: 'javascript:x', book: '/h' },
+    // (a scheme's case: the check reads it either way)
+    { account: 'b', uid: '6', fn_name: 'Cy', email: 'MailTo:c@x.org', photo: 'DATA:image/png;base64,AA', book: '/h' }, { account: 'b', uid: '7', fn_name: 'Di', email: 'JavaScript:x', photo: 'Blob:x', book: '/h' }] };
   const cases: Array<[string, string, State, string?]> = [
     ['embedded data present', 'd-embed', { data: { people, recent, me: { name: 'Ada' }, off: { x: 1 } } }],
     ['embedded data absent (loading)', 'd-embed', {}],

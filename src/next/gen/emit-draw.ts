@@ -564,12 +564,12 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
   );
   // a template's clone (dom.ts `clone`), recorded; foreign content gives its element's children
   outer.push(
-    `const ${L.M} = [], ${L.c} = [], ${L.fw} = new Set(${lit(W)});`,
+    `const ${L.M} = [], ${L.c} = []${W.length ? `, ${L.fw} = new Set(${lit(W)})` : ''};`,
   );
   inner.push(
     `  const ${L.K} = (t) => {`,
     `    let x = ${L.c}[t];`,
-    `    if (!x) { const e = document.createElement("template"); e.innerHTML = ${L.T}[t]; x = e.content; if (${L.fw}.has(t)) x = x.firstChild; ${L.c}[t] = x; }`,
+    `    if (!x) { const e = document.createElement("template"); e.innerHTML = ${L.T}[t]; x = e.content;${W.length ? ` if (${L.fw}.has(t)) x = x.firstChild;` : ''} ${L.c}[t] = x; }`,
     `    const n = x.childNodes.length == 1 ? x.firstChild.cloneNode(true) : x.cloneNode(true).firstChild;`,
     `    ${L.Q}.push(t, n, n.parentNode ? n.parentNode.lastChild : n);`,
     `    return n;`,
@@ -620,8 +620,9 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
   if (h.has('tc')) outer.push(`const ${L.tc} = (e, v, n) => { if (n in e) e[n] = v != null && v !== false; ${L.ta}(e, v, n); };`);
   // (dom.ts setAttr's check: the scheme of the value, else of the document's base URL, http(s) / mailto / tel, or data / blob for media src)
   if (h.has('tu')) outer.push(
-    `const ${L.sch} = (v) => { const m = /^[\\0- ]*([a-z][a-z\\d+.-]*):/i.exec(v.replace(/[\\t\\n\\r]/g, "")); return m ? m[1].toLowerCase() + ":" : null; };`,
-    `const ${L.tu} = (e, v, n) => { if (v != null && v !== false) { v = v === true ? "" : "" + v; const k = ${L.sch}(v) ?? ${L.sch}(document.baseURI); if (k && (/^(https?|mailto|tel):$/.test(k) || /^(data|blob):$/.test(k) && n == "src" && /^(img|video|audio|source)$/.test(e.localName))) return ${L.ta}(e, v, n); } e.removeAttribute(n); };`,
+    // (the scheme without its colon, or null, which neither test passes)
+    `const ${L.sch} = (v) => /^[\\0- ]*([a-z][a-z\\d+.-]*):/i.exec(v.replace(/[\\t\\n\\r]/g, ""))?.[1] ?? null;`,
+    `const ${L.tu} = (e, v, n) => { if (v != null && v !== false) { v = v === true ? "" : "" + v; const k = ${L.sch}(v) ?? ${L.sch}(document.baseURI); if (/^(https?|mailto|tel)$/i.test(k) || /^(data|blob)$/i.test(k) && n == "src" && /^(img|video|audio|source)$/.test(e.localName)) return ${L.ta}(e, v, n); } e.removeAttribute(n); };`,
   );
   if (h.has('X')) outer.push(`const ${L.X} = (w, e, f, $, n) => { try { w(e, f($), n); } catch {} };`);
   if (h.has('PR') || h.has('PK')) inner.push(
@@ -690,7 +691,7 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
       ['b', `      let v = ${F.has('s') ? `${L.at}(o.s, b)` : 'b'};`],
       ...(kl ? [['A', `      if (${F.has('k') && F.has('l') ? 'o.k || o.ls' : F.has('k') ? 'o.k' : 'o.ls'}) {`] as [string, string],
         ['A', `        v = Array.isArray(v) ? v : [];`] as [string, string]] : []),
-      ['K', `        if (o.k) v = [...new Map(v.map((x) => [o.k.map((f) => x[f]).join("\\x1f"), x])).values()];`],
+      ['K', `        ${F.has('l') ? 'if (o.k) ' : ''}v = [...new Map(v.map((x) => [o.k.map((f) => x[f]).join("\\x1f"), x])).values()];`],
       ['o', `        if (o.o) { const f = o.o.replace(/^-/, ""), g = o.o[0] == "-" ? -1 : 1; v.sort((p, q) => { const x = p[f], y = q[f]; return x == null || y == null ? +(x == null) - +(y == null) : g * (typeof x == "string" && typeof y == "string" ? (${L.col} ??= new Intl.Collator(void 0, { numeric: true })).compare(x, y) : +(x > y) - +(x < y)); }); }`],
       ...(kl ? [['A', `      }`] as [string, string]] : []),
       ['T', `      const n = o.t && ${L.at}(o.t, b);`],
