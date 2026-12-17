@@ -804,8 +804,11 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    was when they were set, rounded up to the next 128 B like the first-render caps, so a page cannot grow; a cap is
    lowered when its page shrinks and never raised without the user; an unlisted page's is 4096 B (`default`). A page
    is allowed over 4096 B only with gate evidence that it beats main (6435864e); today RealWorld home (index, 5286 B,
-   cap 5376) and profile (5180 B, cap 5248), whose evidence is the draw-final gate (2026-12-17: cold, repeat,
-   returning visitor and navigation, against main). Caley (outside the repository's caps check) has pages over 4096 B
+   cap 5376) and profile (5180 B, cap 5248). Their evidence, the draw-final gate (2026-12-17, against main, thr
+   profile, 7-11 runs, FCP / LCP / content shown): home cold h1 +4 / −232 / −230, cold h2 −40 / −156 / −170, repeat
+   −12 / +24 / +23, returning −52 / −4 / −7; profile cold h1 −20 / −208 / −221, cold h2 −4 / −160 / −169, repeat
+   −32 / −12 / −7, returning −44 / −16 / −16; navigation article → profile −57. Open there: home's layout shift
+   (cold h2 0.043, repeat 0.769: the HTML's static frame painted before the drawing, 1), which the user decides. Caley (outside the repository's caps check) has pages over 4096 B
    as well (settings, search, tasks, mail view); its gate cells are the evidence for its pages. `caps --report` prints
    each page's draw bytes, its cap and its bytes before first paint.
 11. **The early requests' responses** (handover.ts's map, "The inline early script"; on a draw page made by the draw
