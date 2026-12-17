@@ -55,8 +55,9 @@ export function root(id: number): Node | undefined {
  */
 function drawn(p: Page): void {
   const g = globalThis as any, q = g.sn$q, b: any[][] = [];
-  if (!q) return;
+  // (0 also without a queue: the runtime has started, so a draw that has not run yet never does, "Draw pass" 1)
   g.sn$q = 0;
+  if (!q) return;
   for (let i = q.length; (i -= 3) >= 0;) (b[q[i]] ??= []).push(q[i + 2], (q[i + 1].snd = q[i + 1]));
   p.dq = b;
   p.dz = () => {

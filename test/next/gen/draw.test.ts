@@ -500,6 +500,25 @@ describe('the draw module starts itself', () => {
     expect(calls).toEqual([1]);
   });
 
+  // (a cached first-render file can run before a drawing deferred a frame: the runtime then renders the page itself,
+  // and the draw draws nothing; dom.ts `drawn` sets `sn$q` 0 at its first root, with a queue or without)
+  test('the runtime started first (sn$q 0): it never draws', async () => {
+    const l = Object.assign(document.createElement('link'), { rel: 'stylesheet' });
+    Object.defineProperty(l, 'sheet', { value: {} });
+    document.head.append(l);
+    const g = globalThis as any;
+    try {
+      const calls = start();
+      document.dispatchEvent(new Event('readystatechange'));
+      g.sn$q = 0;
+      await frame();
+      await frame();
+      expect(calls).toEqual([]);
+      const before = start();
+      expect(before).toEqual([]);
+    } finally { delete g.sn$q; }
+  });
+
   // (a build's module: the first-render file inserted at that first frame too, after the drawing's start; not after a
   // sign-in redirect; plugin.ts writes its URL in place of FIRST_MARK)
   test('with the loader: the first-render file inserted at the first frame once parsed, after the drawing; none signed out', async () => {

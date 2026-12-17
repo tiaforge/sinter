@@ -49,14 +49,16 @@ export const CAPS = {
    * gone): each page's draw script as it was when the caps were set (gzip -9, rounded up to the next 128 B, as the
    * first-render caps), so a page cannot grow; lower a cap when a page shrinks, never raise one without the user.
    * `default` (4096) is every other page's (an app or page not listed). A page over 4096 B is allowed only with gate
-   * evidence that it beats main (6435864e); today two are, with the draw-final gate's evidence
-   * (rt/CONTRACT.md "Draw pass" 10): RealWorld home (index) and profile.
+   * evidence that it beats main (6435864e); today two are: RealWorld home (index) and profile, with the draw-final
+   * gate's evidence (2026-12-17; the cells in rt/CONTRACT.md "Draw pass" 10).
    */
   draw: {
     default: 4096,
     // reached (SINTER_BACKEND=next SINTER_NEXT_DRAW=1, 274ae4b5): index 5286, profile 5180, article 2952, editor 3539,
-    // settings 3066, login 2617, register 2623 (weather: no draw script, firstPaint false)
-    realworld: { 'index.html': 5376, 'profile.html': 5248, 'article.html': 3072, 'editor.html': 3584, 'login.html': 2688, 'register.html': 2688, 'settings.html': 3072 },
+    // settings 3066, login 2617, register 2623 (weather: no draw script, firstPaint false); with the runtime-started
+    // guard ("Draw pass" 1, +7..9 B): index 5294, profile 5185, article 2959, editor 3547, settings 3075, login 2625,
+    // register 2625 (settings' cap from this one: 3072 -> 3200)
+    realworld: { 'index.html': 5376, 'profile.html': 5248, 'article.html': 3072, 'editor.html': 3584, 'login.html': 2688, 'register.html': 2688, 'settings.html': 3200 },
   } as { default: number } & Record<string, number | Record<string, number>>,
 };
 

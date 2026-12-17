@@ -354,7 +354,9 @@ export function selfStart(L: Record<string, string>, ev: string[], handlers: boo
     ...(handlers ? [`const ${ee} = (self.sn$e = []);`, `${ee}.f = (e) => ${ee}.push(e);`, `for (const t of ${lit([...new Set(['click', ...ev.filter((x) => NATIVE.has(x))])])}) document.addEventListener(t, ${ee}.f, true);`] : []),
     `let ${done} = 0;`,
     // (stylesheets in: a frame is due; it paints the HTML's static frame, then this draws. `done` 2: waiting for it)
-    `const ${go} = (x) => { if (!${done} && document.readyState != "loading") { const s = document.querySelectorAll("link[rel=stylesheet]"); if (x !== 1 && s.length && [...s].every((l) => l.sheet)) { ${done} = 2; requestAnimationFrame(() => setTimeout(() => { ${done} = 0; ${go}(1); })); } else { ${done} = 1; ${draw}(); } } };`,
+    // (`sn$q` 0: the runtime has started (dom.ts `drawn`; a cached first-render file can run before a frame-deferred
+    // drawing): it renders the page, nothing is drawn)
+    `const ${go} = (x) => { if (!${done} && self.sn$q !== 0 && document.readyState != "loading") { const s = document.querySelectorAll("link[rel=stylesheet]"); if (x !== 1 && s.length && [...s].every((l) => l.sheet)) { ${done} = 2; requestAnimationFrame(() => setTimeout(() => { ${done} = 0; ${go}(1); })); } else { ${done} = 1; ${draw}(); } } };`,
     `document.addEventListener("readystatechange", ${go});`,
     // (`load`: the page's first-render file inserted at the same first frame once the document is parsed, after the
     // drawing's start, plugin.ts `drawLoader`'s: not after a sign-in redirect, `self.sn$si`)
