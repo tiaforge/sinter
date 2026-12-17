@@ -123,13 +123,19 @@ export async function h1StripCsp(target) {
 // ---- RealWorld's API, recorded (signed out)
 
 const MOCK = new URL('./mock/', import.meta.url).pathname;
+/** the token of a signed-in load on the mock API (gate.mjs `--signin`) */
+export const MOCK_TOKEN = 'gate-mock-token';
 const AVATAR = '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#5cb85c"/></svg>';
 
 export async function mockApi({ delay = 0 } = {}) {
   const load = (n) => JSON.parse(fs.readFileSync(MOCK + n + '.json', 'utf8'));
   const data = { tags: load('tags'), articles: load('articles'), article: load('article'), comments: load('comments') };
   const authors = new Map(data.articles.articles.map((a) => [a.author.username, a.author]));
-  const route = (p, q) => {
+  // signed in (`--signin` on the mock API: a constant token, MOCK_TOKEN): the user and the following feed, with a token only
+  const me = { username: 'gatereader', email: 'gatereader@example.com', token: MOCK_TOKEN, bio: null, image: null };
+  const route = (p, q, auth) => {
+    if (p === '/api/user') return auth ? { user: me } : null;
+    if (p === '/api/articles/feed') return auth ? { articles: data.articles.articles.slice(0, 10), articlesCount: 10 } : null;
     if (p === '/api/tags') return data.tags;
     if (p === '/api/articles') {
       if (q.get('favorited')) return { articles: [], articlesCount: 0 };
@@ -158,7 +164,7 @@ export async function mockApi({ delay = 0 } = {}) {
     if (q.method === 'OPTIONS') { r.writeHead(204, h); r.end(); return; }
     if (!host.startsWith('api.')) { r.writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': 'public, max-age=3600', 'access-control-allow-origin': '*' }); r.end(AVATAR); return; }
     setTimeout(() => {
-      const body = q.method === 'GET' ? route(u.pathname, u.searchParams) : null;
+      const body = q.method === 'GET' ? route(u.pathname, u.searchParams, !!q.headers.authorization) : null;
       if (!body) { r.writeHead(401, { ...h, 'content-type': 'application/json' }); r.end('{"errors":{"token":["is missing"]}}'); return; }
       const key = u.pathname + u.search;
       if (!gz.has(key)) gz.set(key, zlib.gzipSync(JSON.stringify(body)));

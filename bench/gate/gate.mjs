@@ -8,7 +8,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { APPS } from './apps.mjs';
 import { resolveBuild } from './build.mjs';
-import { h2Proxy, h1StripCsp, mockApi } from './serve.mjs';
+import { h2Proxy, h1StripCsp, mockApi, MOCK_TOKEN } from './serve.mjs';
 import { launch, measureLoad, measureNav, PROFILES } from './measure.mjs';
 import { summarize, cellReport, parseMax } from './report.mjs';
 import { median } from './util.mjs';
@@ -91,7 +91,8 @@ try {
     return vars[api] ?? {};
   };
   const fill = (p, api) => p.replace(/\{(\w+)\}/g, (_, k) => encodeURIComponent(varsFor(api)[k]));
-  const token = o.signin ? freshToken : () => null;
+  // signed in: on the mock API a constant token (serve.mjs answers /user and the feed with it), on the public one a new user per load
+  const token = (api) => (!o.signin ? null : api === 'mock' ? MOCK_TOKEN : freshToken());
 
   const results = {};
   for (const cell of cells) {
@@ -103,7 +104,7 @@ try {
       const base = b[cell.proto], busy = await waitQuiet(quiet);
       const r = cell.visit === 'nav'
         ? await measureNav(br, { base, from: fill(app.pages[item.from].path, cell.api), link: item.link, shown: item.shown, profile: cell.profile, app }).catch((e) => ({ err: e.message.split('\n')[0], errors: [] }))
-        : await measureLoad(br, { base, path: fill(item.path, cell.api), shown: item.shown, profile: cell.profile, repeat: cell.visit === 'repeat' ? 1 : 0, settle, app, apiRe: app.api, token: token() })
+        : await measureLoad(br, { base, path: fill(item.path, cell.api), shown: item.shown, profile: cell.profile, repeat: cell.visit === 'repeat' ? 1 : 0, settle, app, apiRe: app.api, token: token(cell.api) })
           .catch((e) => ({ err: e.message.split('\n')[0], errors: [], dup: [] }));
       r.busy = busy;
       ((raw[name] ??= {})[b.name] ??= []).push(r);

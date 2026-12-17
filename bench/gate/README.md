@@ -55,7 +55,8 @@ Options:
 - `--max fcp=16,lcp=16,shown=16,nav=16,cls=0.01`: thresholds (ms; CLS absolute) over main
 - `--settle MS` (1500): wait after both `load` and the content shown before reading the page
 - `--api-delay MS`: server time for each mock API response (default 0)
-- `--signin`: signed-in loads (a fresh user on the public API per load; public API only)
+- `--signin`: signed-in loads (`jwtToken` stored before the load): on the mock API a constant token, which it answers `/user` and
+  `/articles/feed` with; on the public API a fresh user per load
 - `--strip-csp`: drop Content-Security-Policy headers (inline-script experiments behind a backend that sends one)
 - `--quiet 0.4`: before each load wait (up to 2 min) until at most this share of the machine's CPU time is busy
 - `--app realworld|caley|weather`, `--rebuild`, `--no-lock`, `--out DIR`, `-v` (every run on stderr), `--build-only`
