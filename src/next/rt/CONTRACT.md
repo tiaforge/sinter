@@ -793,9 +793,16 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    draw script: if the draw script's top level did not run to its end, there is no first-render script, so `sn$T` is
    always there when `page()` needs it. (gen/draw-adopt.test.ts: every covered fixture drawn, then mounted with the
    shared `T`, equals the page mounted alone.)
-10. **Caps (HARD, caps.ts).** A page's draw script ≤ `CAPS.draw` (4096 B gzip -9), its early code included (12), and
-   no inline script beside it; over the cap, or with one, `caps --check` fails. `caps --report` prints each page's draw bytes and bytes before first
-   paint.
+10. **Caps (HARD, caps.ts).** A page's draw script ≤ its cap (`CAPS.draw`, `drawCap`: gzip -9), its early code
+   included (12), and no inline script beside it; over the cap, or with one, `caps --check` fails. The caps are a
+   ratchet per app and page (user decision 2026-12-17, replacing the flat 4096 B cap): each page's draw script as it
+   was when they were set, rounded up to the next 128 B like the first-render caps, so a page cannot grow; a cap is
+   lowered when its page shrinks and never raised without the user; an unlisted page's is 4096 B (`default`). A page
+   is allowed over 4096 B only with gate evidence that it beats main (6435864e); today RealWorld home (index, 5286 B,
+   cap 5376) and profile (5180 B, cap 5248), whose evidence is the draw-final gate (2026-12-17: cold, repeat,
+   returning visitor and navigation, against main). Caley (outside the repository's caps check) has pages over 4096 B
+   as well (settings, search, tasks, mail view); its gate cells are the evidence for its pages. `caps --report` prints
+   each page's draw bytes, its cap and its bytes before first paint.
 11. **The early requests' responses** (handover.ts's map, "The inline early script"; on a draw page made by the draw
    file itself, 12). On a page whose draw module
    draws a resource the head script requests, the module's top level reads, for each entry of the map, a 2xx JSON

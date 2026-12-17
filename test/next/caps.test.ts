@@ -1,7 +1,7 @@
 // The first-render byte count's pure parts (src/next/build/caps.ts; scripts/caps.mjs runs it on built apps)
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { CAPS, attribute, checkCaps, decodeMappings, firstRender, gzip9, mixesRenderers, moduleGroup, pageScripts, staticClosure, toOutPath, type Manifest } from '../../src/next/build/caps.js';
+import { CAPS, attribute, checkCaps, decodeMappings, drawCap, firstRender, gzip9, mixesRenderers, moduleGroup, pageScripts, staticClosure, toOutPath, type Manifest } from '../../src/next/build/caps.js';
 
 const manifest: Manifest = {
   'index.html': { file: 'assets/index-a.js', isEntry: true, imports: ['_core.js', '_list.js'], dynamicImports: ['_late.js'] },
@@ -109,8 +109,21 @@ describe('caps: before first render', () => {
     expect([blocking.files[0]!.kind, blocking.problems, blocking.paint, blocking.draw]).toEqual(['draw', [], 40, 40]);
     // the draw script's hard cap
     const big = firstRender('p.html', '<head><script src="/assets/p-draw-AbCd_-12.js"></script></head><body></body>', manifest, rd, { size: (b) => b.length * 1025 });
-    expect(big.problems).toEqual([`draw script assets/p-draw-AbCd_-12.js of 4100 B gzip (cap ${CAPS.draw} B)`]);
-    expect(checkCaps('any', [big], {})).toEqual([{ app: 'any', what: 'p.html draw script', bytes: 4100, cap: CAPS.draw }]);
+    expect(CAPS.draw.default).toBe(4096);
+    expect(big.problems).toEqual([`draw script assets/p-draw-AbCd_-12.js of 4100 B gzip (cap ${CAPS.draw.default} B)`]);
+    expect(checkCaps('any', [big], {})).toEqual([{ app: 'any', what: 'p.html draw script', bytes: 4100, cap: CAPS.draw.default }]);
+    // per app and page (a ratchet): a listed page's own cap, over or under the default; an unlisted page the default's
+    const home = drawCap('realworld', 'index.html'), article = drawCap('realworld', 'article.html');
+    expect([home > 4096, article < 4096, drawCap('realworld', 'other.html'), drawCap(undefined, 'index.html')]).toEqual([true, true, 4096, 4096]);
+    const sized = (n: number) => () => n;
+    expect(firstRender('index.html', '<head><script src="/assets/p-draw-AbCd_-12.js"></script></head><body></body>', manifest, rd, { size: sized(home), app: 'realworld' }).problems).toEqual([]);
+    expect(firstRender('article.html', '<head><script src="/assets/p-draw-AbCd_-12.js"></script></head><body></body>', manifest, rd, { size: sized(4100), app: 'realworld' }).problems).toEqual([`draw script assets/p-draw-AbCd_-12.js of 4100 B gzip (cap ${article} B)`]);
+    const drawn = (page: string, draw: number) => ({ ...big, page, draw, problems: [] });
+    expect(checkCaps('realworld', [drawn('index.html', home), drawn('article.html', article)], {})).toEqual([]);
+    expect(checkCaps('realworld', [drawn('index.html', home + 1), drawn('article.html', article + 1)], {})).toEqual([
+      { app: 'realworld', what: 'index.html draw script', bytes: home + 1, cap: home },
+      { app: 'realworld', what: 'article.html draw script', bytes: article + 1, cap: article },
+    ]);
     // a second one, one beside a render script, a blocking head script that is no draw script
     const two = firstRender('p.html', '<head><script src="/assets/p-draw-AbCd_-12.js"></script><script src="/assets/q-draw-AbCd_-13.js"></script><script src="/assets/head.js"></script></head><body><script>r</script></body>', manifest, rd, { size });
     expect(two.problems).toEqual([

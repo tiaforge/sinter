@@ -43,11 +43,27 @@ export const CAPS = {
    */
   firstPaint: {} as Record<string, Record<string, number>>,
   /**
-   * a page's draw script, gzip -9 (HARD, every app and page: user decision after D-draw, against files growing until the
-   * gains are gone); it holds the page's early requests and sign-in guard too (no inline script beside it,
-   * CONTRACT.md "Draw pass" 12), so it bounds what runs before the first paint
+   * a page's draw script, gzip -9 (HARD; it holds the page's early requests and sign-in guard too, no inline script
+   * beside it, CONTRACT.md "Draw pass" 12, so it bounds what runs before the first paint). Per app and page, a ratchet
+   * (user decision 2026-12-17, replacing the flat 4096 B cap of D-draw, set against files growing until the gains are
+   * gone): each page's draw script as it was when the caps were set (gzip -9, rounded up to the next 128 B, as the
+   * first-render caps), so a page cannot grow; lower a cap when a page shrinks, never raise one without the user.
+   * `default` (4096) is every other page's (an app or page not listed). A page over 4096 B is allowed only with gate
+   * evidence that it beats main (6435864e); today two are, with the draw-final gate's evidence
+   * (rt/CONTRACT.md "Draw pass" 10): RealWorld home (index) and profile.
    */
-  draw: 4096,
+  draw: {
+    default: 4096,
+    // reached (SINTER_BACKEND=next SINTER_NEXT_DRAW=1, 274ae4b5): index 5286, profile 5180, article 2952, editor 3539,
+    // settings 3066, login 2617, register 2623 (weather: no draw script, firstPaint false)
+    realworld: { 'index.html': 5376, 'profile.html': 5248, 'article.html': 3072, 'editor.html': 3584, 'login.html': 2688, 'register.html': 2688, 'settings.html': 3072 },
+  } as { default: number } & Record<string, number | Record<string, number>>,
+};
+
+/** A page's draw cap (`CAPS.draw`): its app's entry for the page, else the default. */
+export const drawCap = (app: string | undefined, page: string): number => {
+  const a = app === undefined ? undefined : CAPS.draw[app];
+  return (typeof a === 'object' ? a[page] : undefined) ?? CAPS.draw.default;
 };
 
 /** A draw script's file (plugin.ts: `<page>-draw-<hash>.js`, the hash 8 base64url characters). */
@@ -160,7 +176,7 @@ export interface PageReport {
  * What one page loads before its first render. `read` returns a file of the output directory (or undefined);
  * `size` defaults to gzip -9 and is there for tests.
  */
-export function firstRender(page: string, html: string, manifest: Manifest, read: (file: string) => Uint8Array | undefined, opts: { base?: string; size?: (b: Uint8Array) => number } = {}): PageReport {
+export function firstRender(page: string, html: string, manifest: Manifest, read: (file: string) => Uint8Array | undefined, opts: { base?: string; size?: (b: Uint8Array) => number; app?: string } = {}): PageReport {
   const size = opts.size ?? gzip9;
   const s = pageScripts(html);
   const report: PageReport = { page, files: [], inline: [], total: 0, paint: 0, raw: 0, missing: [], problems: [] };
@@ -191,7 +207,7 @@ export function firstRender(page: string, html: string, manifest: Manifest, read
     report.files.push({ file, kind: kinds.get(file)!, raw: b.length, gzip: gz });
     report.total += gz;
     report.raw += b.length;
-    if (kinds.get(file) == 'draw') { report.paint += gz; report.draw = gz; if (gz > CAPS.draw) report.problems.push(`draw script ${file} of ${gz} B gzip (cap ${CAPS.draw} B)`); }
+    if (kinds.get(file) == 'draw') { report.paint += gz; report.draw = gz; const cap = drawCap(opts.app, page); if (gz > cap) report.problems.push(`draw script ${file} of ${gz} B gzip (cap ${cap} B)`); }
   }
   for (const [code, render] of [...s.inline.map((c) => [c, false] as const), ...s.render.map((c) => [c, true] as const)]) {
     const b = Buffer.from(code);
@@ -218,7 +234,8 @@ export function checkCaps(app: string, pages: PageReport[], files: Record<string
   for (const p of pages) {
     const cap = CAPS.firstRender[app]?.[p.page];
     if (cap !== undefined && p.total > cap) out.push({ app, what: `${p.page} before first render`, bytes: p.total, cap });
-    if (p.draw !== undefined && p.draw > CAPS.draw) out.push({ app, what: `${p.page} draw script`, bytes: p.draw, cap: CAPS.draw });
+    const dc = drawCap(app, p.page);
+    if (p.draw !== undefined && p.draw > dc) out.push({ app, what: `${p.page} draw script`, bytes: p.draw, cap: dc });
     const pc = CAPS.firstPaint[app]?.[p.page];
     if (pc !== undefined && p.paint > pc) out.push({ app, what: `${p.page} before first paint`, bytes: p.paint, cap: pc });
     for (const i of p.inline) if (!i.render && i.raw > CAPS.inline) out.push({ app, what: `${p.page} inline script (raw)`, bytes: i.raw, cap: CAPS.inline });
