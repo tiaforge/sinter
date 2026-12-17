@@ -848,3 +848,16 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   indices), holes for what it does not hold; `GeneratedPage.drawT` lists the ids it holds. Proposal for the runtime:
   a first-render module built with a draw module writes `T` with holes at `drawT`'s ids, and `page()` fills a hole
   from `self.sn$T` (`T[i] ??= sn$T[i]`) before the paint pass, so no template is shipped twice.
+- What the build knows about the first frame, beside constant state: a form's `$error` (compiler/walk.ts: null until
+  a send fails, only a handler writes it) is null, so its error branch is not drawn, whatever the rest of the form's
+  init reads (an init that throws is `{}` at run time: only a condition null and undefined decide alike is decided);
+  a resource whose first load does not depend on the token (below) has a known status.
+- What the module reads, specialised at build (the same values as the runtime's code; gen/draw.test.ts): `$url`, only
+  the names its code reads, from `location` as url.ts reads them (url.ts's `url()` where code reads `$url` whole or
+  passes the scope on); a resource's need of its API's token (signed out: loaded empty), decided from its URL's path
+  where the path says (emit-draw.ts `needsToken`; a value's segment where an operation path has a word: the run-time
+  test), none after the early code's sign-in guard over the same token with no condition (the draw only runs signed
+  in); `date` off the build's tables without the formatters' locale source and cache (helpers.ts `$datesDraw`: a draw
+  formats in the page's language); a class by name with the module's own toggle (dom.ts `setClass` for a class named by
+  the value). RealWorld's draw files (gzip -9): editor 4292 -> 3650, home 5954 -> 5461, profile 5875 -> 5362, article
+  3315 -> 3054, settings 3790 -> 3181, login / register 2939 -> 2720.
