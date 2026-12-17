@@ -859,5 +859,17 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   test), none after the early code's sign-in guard over the same token with no condition (the draw only runs signed
   in); `date` off the build's tables without the formatters' locale source and cache (helpers.ts `$datesDraw`: a draw
   formats in the page's language); a class by name with the module's own toggle (dom.ts `setClass` for a class named by
-  the value). RealWorld's draw files (gzip -9): editor 4292 -> 3650, home 5954 -> 5461, profile 5875 -> 5362, article
+  the value); a `value` attribute and one style property with the module's own writers (dom.ts `setAttr`'s property
+  and attribute, whose URL check passes any `value`; `setStyle`'s one property, safe.ts `STYLE_BAD` refused; a page
+  with a style group uses `setStyle` for both); `memo()` (`@tiaforge-ui/sinter/memo`) calls through, keeping nothing
+  (the draw runs once; plugin.ts `DRAW_MEMO`).
+- The built-in messages the app's modules call, in every per-page build of a next page (draw, first-render and rest
+  scripts; plugin.ts `NextDeps.fold`, vite.ts `nextFold`): each call the text in the page's language (i18n-build.ts
+  `inlineTexts`, as main's early scripts; an entry that is not a plain text a call of the namespace's formatter),
+  `getLocale()` the page's language (its `<html lang>`), a message referenced without a call a function, or, when one is
+  left in the script, built again with references as written and their entries put where messages.ts reads them (a
+  next page has no dictionary element for its app modules' messages). Lazy chunks (one build for every page) are not
+  folded. A draw file whose app modules only call messages has no messages module. Caley's draw files (en, gzip -9): contacts
+  4580 -> 4151, settings 4855 -> 4606, search 5514 -> 4732, tasks 11330 -> 10014, mail view 12445 -> 12573 (its texts,
+  which before were keys). RealWorld's draw files (gzip -9): editor 4292 -> 3650, home 5954 -> 5461, profile 5875 -> 5362, article
   3315 -> 3054, settings 3790 -> 3181, login / register 2939 -> 2720.
