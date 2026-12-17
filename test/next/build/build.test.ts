@@ -271,7 +271,7 @@ describe.skipIf(!chromium)('draw modules: the first-render file from the draw sc
     expect(draw).toBeDefined();
     expect(head).toContain('<link rel="preload" as="fetch" crossorigin href="/api/items">');
     expect(head).not.toContain('as="script"');
-    expect(readFileSync(join(out, draw!), 'utf8')).toMatch(/requestAnimationFrame\(f\)\}\)\("\/assets\/index-[\w-]+\.js",document\)/);
+    expect(readFileSync(join(out, draw!), 'utf8')).toMatch(/createElement\(`script`\),\{src:"\/assets\/index-[\w-]+\.js"\}/);
     expect(html.slice(html.indexOf('<body'))).not.toMatch(/<script/);
     const s = await serve(out);
     try {

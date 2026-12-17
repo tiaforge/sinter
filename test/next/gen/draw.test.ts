@@ -10,6 +10,7 @@ import { R } from '../../../src/next/rt/req.js';
 import { setEnv } from '../../../src/next/rt/env.js';
 import { generatePage, type GeneratedPage } from '../../../src/next/gen/index.js';
 import { FIRST_MARK, needsToken, safeStart, selfStart } from '../../../src/next/gen/emit-draw.js';
+import { shortHtml } from '../../../src/next/gen/tpl-html.js';
 import { compileFixture, fixtureOpts, FIXTURES, type Fixture } from './fixtures.js';
 
 const RT = '@tiaforge-ui/sinter/next/';
@@ -312,11 +313,11 @@ describe('the first frame only', () => {
     // (nor a list's row over constant empty items, nor a closed dialog's rows)
     expect(g.draw).not.toContain('never-row');
     expect(g.draw).not.toContain('in-dialog');
-    expect(g.draw).toContain('class=\\"view\\"');
+    expect(g.draw).toContain('class=view');
     // `T` keeps the paint pass's indices: the drawn templates' ids, holes elsewhere (`self.sn$T`)
     new Function('sn$im', g.draw!)(sn$im);
     const T = (globalThis as any).sn$T as string[];
-    for (const t of g.drawT!) expect(T[t]).toBe(g.templates[t]);
+    for (const t of g.drawT!) expect(T[t]).toBe(shortHtml(g.templates[t]!));
     expect(g.templates.some((x, i) => x != null && T[i] == null)).toBe(true);
     // the runtime: drawn first, then the page module mounted on the drawn page renders the form at a click
     setEnv({ href: () => 'http://localhost/' });

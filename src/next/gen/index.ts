@@ -23,6 +23,7 @@ import { EARLY_CAP, earlyHead, type EarlyConfig, type EarlyHead } from './inline
 import { plan } from './plan.js';
 import { cmpGated, emitDraw, skipDraw, type Draw } from './emit-draw.js';
 import { Imports, RT, type Format } from './imports.js';
+import { shortHtml } from './tpl-html.js';
 
 export type { Format } from './imports.js';
 export type { EarlyConfig, EarlyHead } from './inline.js';
@@ -217,7 +218,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     ...(split && paged ? [`  ${imr.rt('res-page', 'pagers')}(${P()});`] : []),
     // the page-load cache's writes (res-cache-write.ts)
     ...(split && cached ? [`  ${imr.rt('res-cache-write', 'puts')}(${P()});`] : []),
-    ...(restT.length ? [`  Object.assign(${P()}.T, { ${restT.map((t) => `${t}: ${JSON.stringify(templates[t])}`).join(', ')} });`] : []),
+    ...(restT.length ? [`  Object.assign(${P()}.T, { ${restT.map((t) => `${t}: ${JSON.stringify(shortHtml(templates[t]!))}`).join(', ')} });`] : []),
     ...made.flatMap((l, i) => (toRest.has(ids[i]!) ? l : [])),
     ...(split ? hs.mount : []),
   ];
@@ -343,7 +344,7 @@ function drawIR(ir: Cx['ir'], fns: string[]): Cx['ir'] {
 function arrayHoles(xs: Array<string | null>): string {
   let end = xs.length;
   while (end && xs[end - 1] == null) end--;
-  return xs.slice(0, end).map((x) => (x == null ? '' : JSON.stringify(x))).join(', ');
+  return xs.slice(0, end).map((x) => (x == null ? '' : JSON.stringify(shortHtml(x)))).join(', ');
 }
 
 /** The page's head templates (`<template id="sn-t-N">`, finish.ts): their content's HTML by id, and the page without them. */

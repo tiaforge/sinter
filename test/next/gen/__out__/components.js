@@ -6,7 +6,7 @@ import "@tiaforge-ui/sinter/next/fail";
 import { resource } from "@tiaforge-ui/sinter/next/res";
 import { on, listen } from "@tiaforge-ui/sinter/next/events";
 import { handlers } from "@tiaforge-ui/sinter/next/handlers";
-const T = ["\n    <article class=\"item\">\n    <h2 tabindex=\"0\"></h2>\n    <time></time>\n    <ul><!--sn--><!--/sn--></ul>\n  </article>\n  ", "<li></li>"];
+const T = ["\n    <article class=item>\n    <h2 tabindex=0></h2>\n    <time></time>\n    <ul><!--sn--><!--/sn--></ul>\n  </article>\n  ", "<li></li>"];
 const PS = {"p":[],"r":[0,0,0,0,0,[5],0,0,[9],[9]],"x":{"$locale":0,"$url":10,"$now":3,"$r.articles":5,"$meta.articles":2,"$s0.**":8,"$s0.$error":7}};
 const H = [[{ e: "select", f: ($) => {$.$s0.sel = $.$event.detail
 }, w: [9] }], [{ e: "click", f: ($) => {$.$f.emitAt(1)('select', $.a.slug)

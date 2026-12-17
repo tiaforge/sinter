@@ -18,6 +18,7 @@ import type { Binding, NodeDef, ResourceDef } from '../../ir.js';
 import type { Cx } from './emit-dom.js';
 import type { Imports } from './imports.js';
 import { tokenApi, urlStart } from './emit-res.js';
+import { shortHtml } from './tpl-html.js';
 
 /** A page's draw module, or why it has none. */
 export interface Draw {
@@ -302,7 +303,7 @@ function emit(d: DrawIn, out: number[]): string {
   ];
   out.push(...ids);
   // (`self.sn$T`: the runtime's first-render module takes these templates from here, CONTRACT.md "Draw pass")
-  const head = [...im.lines(d.format), ...(d.pre ? [d.pre.code] : []), `const ${L.T} = (self.sn$T = [${T.map((x) => (x == null ? '' : lit(x))).join(', ').replace(/(, )+$/, '')}]);`, ...decl, ...fnLines, ...pre.outer];
+  const head = [...im.lines(d.format), ...(d.pre ? [d.pre.code] : []), `const ${L.T} = (self.sn$T = [${T.map((x) => (x == null ? '' : lit(shortHtml(x)))).join(', ').replace(/(, )+$/, '')}]);`, ...decl, ...fnLines, ...pre.outer];
   return [...head, ...body, ''].join('\n');
 
   /**

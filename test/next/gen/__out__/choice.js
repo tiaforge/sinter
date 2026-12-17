@@ -5,7 +5,7 @@ import { list } from "@tiaforge-ui/sinter/next/list";
 import { state } from "@tiaforge-ui/sinter/next/scope";
 import { on, listen } from "@tiaforge-ui/sinter/next/events";
 import { handlers } from "@tiaforge-ui/sinter/next/handlers";
-const T = ["<!--sn--><!--/sn-->", "<p class=\"a\"></p>", "<p class=\"b\"></p>"];
+const T = ["<!--sn--><!--/sn-->", "<p class=a></p>", "<p class=b></p>"];
 const PS = {"p":[,,,,,,,,7],"k":{"7":"{$i0}"},"r":[0,0,0,0,[6,7,8],[6]],"x":{"$locale":0,"$url":9,"$now":1,"$s0.**":4,"$s0.$error":3}};
 const H = [[{ e: "click", f: ($) => {$.$s0.bs = []
 }, w: [5] }]];

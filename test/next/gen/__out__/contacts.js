@@ -13,7 +13,7 @@ import { items } from "@tiaforge-ui/sinter/next/items";
 import { through } from "@tiaforge-ui/sinter/next/res-write";
 import { keepModel } from "@tiaforge-ui/sinter/next/persist";
 import { $k } from "@tiaforge-ui/sinter/next/helpers";
-const T = ["\n      <li>\n        <strong></strong>\n        <small></small>\n        <a></a>\n        <button commandfor=\"edit\" command=\"show-modal\">Edit</button>\n        <button>Delete</button>\n      </li>\n    ", "\n        <div role=\"group\">\n          <input type=\"email\">\n          <button type=\"button\">×</button>\n        </div>\n      "];
+const T = ["\n      <li>\n        <strong></strong>\n        <small></small>\n        <a></a>\n        <button commandfor=edit command=show-modal>Edit</button>\n        <button>Delete</button>\n      </li>\n    ", "\n        <div role=group>\n          <input type=email>\n          <button type=button>×</button>\n        </div>\n      "];
 const PS = {"p":[,,,,,,,,,,,,,,,,,,,,19],"k":{"19":"{$i1}"},"r":[0,0,0,[4],0,0,0,0,[8,10,11,12],0,0,0,0,0,0,[18,20,21,22,23],[18,21,22],0,[18],0,[[20,0,[1,"$i1",0]]],[21],[22],[23]],"x":{"$locale":0,"$url":24,"$now":5,"$r.contacts":8,"$meta.contacts":3,"$r.addressbooks":7,"$meta.addressbooks":2,"$s0.**":15,"$s0.$error":14}};
 const f26 = ($) => ($.$s0.draft.emails[$k($.i)].value);
 const H = [[{ e: "click", f: ($) => {$.$s0.draft = structuredClone($.c)
