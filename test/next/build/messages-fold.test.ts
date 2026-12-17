@@ -31,15 +31,24 @@ const square = memo((n: number) => ({ v: 'sq' + n * n + m.plain() }));
 export const sq = (n: number): string => square(n).v + '|' + typeof square.clear;
 `;
 const PAGES: Record<string, string> = { calls: 'calls(n)', refs: 'refs(n)', loc: 'loc(n)', memo: 'sq(n)' };
-const page = (expr: string) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body data-sn-state="{ n: 0 }"><b id="e" data-sn-text="${expr}"></b></body></html>\n`;
+const page = (expr: string, more = '') => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body data-sn-state="{ n: 0, l: '' }"><b id="e" data-sn-text="${expr}"></b>${more}</body></html>\n`;
+// a module the page loads with import() (an action's): a lazy chunk, one build for every page and language
+const LATE = `import { m } from '@tiaforge-ui/sinter/messages';
+export const late = (n: number): string => m.plain() + '|' + m.hello({ name: n }) + '|' + [m.call][0]!();
+`;
+const ACTIONS = `export async function go(n: number): Promise<string> { const { late } = await import('./lib/late.ts'); return late(n); }\n`;
 const FILES: Record<string, string> = {
   'project.inlang/settings.json': JSON.stringify({ baseLocale: 'en', locales: ['en', 'de'] }),
   'src/sinter.content.ts': `import { languages } from '@tiaforge-ui/sinter/content';\nimport { inlang, inlangLocales } from '@tiaforge-ui/sinter/messages/content';\nexport const locales = languages(({ root }) => inlangLocales('project.inlang', root));\nexport const messages = inlang();\n`,
   'messages/en.json': JSON.stringify(messages('en')),
   'messages/de.json': JSON.stringify(messages('de')),
   'src/sinter.helpers.ts': HELPERS,
+  'src/lib/late.ts': LATE,
+  'src/sinter.actions.ts': ACTIONS,
   ...Object.fromEntries(Object.keys(PAGES).map((name) => [`${name}.html`, page(PAGES[name]!)])),
+  'lazy.html': page('calls(n)', '<button id="go" data-sn-call="go(n)" data-sn-then="l = $result">go</button><i id="l" data-sn-text="l"></i>'),
 };
+const LAZY: Record<string, string> = { en: 'Plain|Hello 0!|Call', de: 'Schlicht|Hallo 0!|Anrufen' };
 // what the messages module and memo() give (the proxy of a reference: `String(m.plain)` is its `toString` message's key)
 const RIGHT: Record<string, Record<string, string>> = {
   en: { calls: 'Hello 0!|Plain|en|Call', refs: 'plain.toString|Plain|Hello 0!', loc: 'en0', memo: 'sq0Plain|function' },
@@ -57,7 +66,7 @@ describe.skipIf(!chromium)('the built-in messages in a next page\'s app modules,
     const env = process.env.SINTER_NEXT_DRAW;
     process.env.SINTER_NEXT_DRAW = '1';
     try {
-      await build({ root, logLevel: 'silent', resolve: { alias }, plugins: [sinter({ backend: 'next', localePrefix: true, site: 'https://example.com', typecheck: false })], build: { outDir: out, emptyOutDir: true, rollupOptions: { input: Object.keys(PAGES).map((f) => join(root, `${f}.html`)) } } });
+      await build({ root, logLevel: 'silent', resolve: { alias }, plugins: [sinter({ backend: 'next', localePrefix: true, site: 'https://example.com', typecheck: false })], build: { outDir: out, emptyOutDir: true, rollupOptions: { input: [...Object.keys(PAGES), 'lazy'].map((f) => join(root, `${f}.html`)) } } });
     } finally { if (env === undefined) delete process.env.SINTER_NEXT_DRAW; else process.env.SINTER_NEXT_DRAW = env; }
     server = http((req, res) => {
       let file = join(out, decodeURIComponent(new URL(req.url!, 'http://x').pathname));
@@ -101,6 +110,22 @@ describe.skipIf(!chromium)('the built-in messages in a next page\'s app modules,
       } finally { await context.close(); }
     }, 30_000);
   }
+
+  // a lazy chunk is built once for every page and language: the messages it calls read the page's entries, which the
+  // page's first-render file registers (the keys of the lazy chunks it loads, in its language)
+  for (const lang of ['en', 'de']) test(`/${lang}/lazy/: a message a lazy chunk calls is the page language's text (${LAZY[lang]})`, async () => {
+    const context = await browser.newContext(), errors: string[] = [];
+    try {
+      const p = await context.newPage();
+      p.on('pageerror', (e) => errors.push(e.message));
+      await p.goto(`${origin}/${lang}/lazy/`);
+      await p.waitForFunction(() => (self as { sn$q?: unknown }).sn$q === undefined || document.readyState === 'complete', null, { timeout: 10_000 });
+      await p.waitForTimeout(300);
+      await p.click('#go');
+      await p.waitForFunction(() => !!document.querySelector('#l')?.textContent, null, { timeout: 10_000 });
+      expect({ lazy: await p.textContent('#l'), page: await p.textContent('#e'), errors }).toEqual({ lazy: LAZY[lang], page: RIGHT[lang]!.calls, errors: [] });
+    } finally { await context.close(); }
+  }, 30_000);
 
   test('a draw file whose app modules only call messages has no messages module; a draw module\'s memo() keeps nothing', () => {
     for (const lang of ['en', 'de']) {

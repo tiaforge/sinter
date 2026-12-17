@@ -66,6 +66,12 @@ export interface NextDeps {
    * without a call is passed through (null: such a use left as written). Null: none.
    */
   fold?(rel: string, lang: string | null): ((code: string, id: string, ref: string | null) => string | null) | null;
+  /**
+   * builds: the built-in messages in the lazy chunks (one build for every page and language, so their calls stay calls
+   * of the messages module; vite.ts `nextLazy`): `scan`, an app module's keys (and its code with the formatter
+   * registered, or null); `dict`, page `rel`'s registration of those entries in its language ('' for none)
+   */
+  lazyMessages?: { scan(code: string, id: string): { keys: string[]; code: string | null }; dict(rel: string, keys: Iterable<string>): string };
   /** `sinter({ csp })`, checked (build/csp.ts) */
   csp?: CspOption;
   /**
@@ -565,9 +571,9 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
    * The lazy chunks of every first-render script (`Job.dyn`): one ES build of them all, with their shared code split
    * into chunks of its own, as the app's build would; the files, and each module's chunk by its index.
    */
-  const lazyChunks = async (dyn: Map<string, number>): Promise<{ files: Chunk[]; of: Map<number, string> }> => {
+  const lazyChunks = async (dyn: Map<string, number>): Promise<{ files: Chunk[]; of: Map<number, string>; keysOf: Map<number, Set<string>> }> => {
     const vite = await deps.vite(), c = r!, rolldown = 'rolldownVersion' in vite;
-    const names = new Set<string>(), input: Record<string, string> = {};
+    const names = new Set<string>(), input: Record<string, string> = {}, keys = new Map<string, string[]>();
     for (const [id] of dyn) {
       const base = (id.replace(/[?#].*$/, '').split('/').pop() ?? 'lazy').replace(/\.[^.]*$/, '').replace(/[^\w-]+/g, '-') || 'lazy';
       let n = base;
@@ -579,22 +585,41 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
     const res = await vite.build({
       configFile: false, root: c.root, base: c.base, mode: c.mode, logLevel: 'silent', publicDir: false, define: c.define,
       resolve: { alias: c.resolve.alias, conditions: c.resolve.conditions, dedupe: c.resolve.dedupe, preserveSymlinks: c.resolve.preserveSymlinks },
-      plugins: [{ name: 'sinter:next-lazy', enforce: 'pre', resolveId: (id) => (Object.values(input).includes(id) && id.startsWith('\0') ? id : resolveRt(id, effects())), transform: (code, id) => writesHook(code, id) }, ...(deps.app ? [deps.app()] : [])],
+      plugins: [{
+        name: 'sinter:next-lazy', enforce: 'pre', resolveId: (id) => (Object.values(input).includes(id) && id.startsWith('\0') ? id : resolveRt(id, effects())),
+        transform: (code, id) => {
+          // (the messages each module calls: the pages that load it register their entries, `keysOf`)
+          const m = deps.lazyMessages?.scan(code, id);
+          if (m?.keys.length) keys.set(id.replace(/[?#].*$/, ''), m.keys);
+          const w = writesHook(m?.code ?? code, id);
+          return w ?? (m?.code ? { code: m.code, map: null } : null);
+        },
+      }, ...(deps.app ? [deps.app()] : [])],
       build: {
         outDir: c.build.outDir, assetsDir: c.build.assetsDir, emptyOutDir: false, write: false, minify: c.build.minify, target: c.build.target, sourcemap: false,
         modulePreload: false, copyPublicDir: false, reportCompressedSize: false,
         [rolldown ? 'rolldownOptions' : 'rollupOptions']: { input, preserveEntrySignatures: 'exports-only', output: { format: 'es', entryFileNames: name, chunkFileNames: name } },
       },
     } as InlineConfig);
-    const files = ((Array.isArray(res) ? res[0] : res) as { output: Array<Chunk & { isEntry?: boolean; name?: string }> }).output.filter((x) => x.type === 'chunk');
-    const of = new Map<number, string>();
+    const files = ((Array.isArray(res) ? res[0] : res) as { output: Array<Chunk & { isEntry?: boolean; name?: string; imports?: string[]; dynamicImports?: string[] }> }).output.filter((x) => x.type === 'chunk');
+    const of = new Map<number, string>(), keysOf = new Map<number, Set<string>>();
     for (const [id, i] of dyn) {
       const n = Object.keys(input).find((k) => input[k] === id)!;
       const f = files.find((x) => x.isEntry && x.name === n);
       if (!f) throw new Error(`sinter: the lazy chunk of ${id} was not built`);
       of.set(i, f.fileName);
+      // the messages its modules call, and those of the chunks it imports (or loads in turn)
+      const ks = new Set<string>(), seen = new Set<string>(), todo = [f.fileName];
+      while (todo.length) {
+        const x = files.find((y) => y.fileName === todo.pop());
+        if (!x || seen.has(x.fileName)) continue;
+        seen.add(x.fileName);
+        for (const m of x.moduleIds ?? []) for (const k of keys.get(m.replace(/[?#].*$/, '')) ?? []) ks.add(k);
+        todo.push(...(x.imports ?? []), ...(x.dynamicImports ?? []));
+      }
+      if (ks.size) keysOf.set(i, ks);
     }
-    return { files, of };
+    return { files, of, keysOf };
   };
   /** The rest module's file name (its content's hash). */
   const restName = (rel: string, code: string) => posix.join(r!.build.assetsDir, `${rel.replace(/\.html$/, '').replace(/[^\w-]+/g, '-')}-rest-${createHash('sha256').update(code).digest('base64url').slice(0, 8)}.js`);
@@ -650,6 +675,13 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
         }
         // (the nested build's own map comment names its file: this build writes its own)
         let code = chunk.code!.replace(/\n?\/\/# sourceMappingURL=\S*\s*$/, '');
+        // the entries of the messages its lazy chunks (and its rest module's) call, in the page's language: after its
+        // code, which runs before any lazy chunk can (a lazy chunk's calls read the messages module's state)
+        if (lazy?.keysOf.size && deps.lazyMessages) {
+          const ks = new Set<string>();
+          for (const t of [chunk.code!, rest?.code ?? '']) for (const [, , i] of t.matchAll(LAZY_MARK)) for (const k of lazy.keysOf.get(+i!) ?? []) ks.add(k);
+          if (ks.size) code += '\n' + deps.lazyMessages.dict(rel, ks).trimEnd();
+        }
         // (its lazy chunks' URLs)
         code = urls(rel, code);
         c.logger.info(`sinter: ${rel}: first render ${(gzipSync(code, { level: 9 }).length / 1000).toFixed(1)} kB gzip, ${draw ? 'one file the draw script requests' : mode === 'inline' ? 'inline at the end of the body' : 'one file at the end of the body'}${deps.async ? ', async (firstPaint: false)' : ''}`);

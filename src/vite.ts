@@ -416,7 +416,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   // `deferFonts` moves them for these pages too, and their first-render script links them, next/rt/fonts.ts)
   const csp = cspOption(options.csp);
   const next = pluginBackend(options.backend) === 'next' ? nextBackend(options.next, {
-    compileParts, csp, vite: () => appVite(), app: () => nextApp, async: options.firstPaint === false, fold: (rel, lang) => nextFold(rel, lang),
+    compileParts, csp, vite: () => appVite(), app: () => nextApp, async: options.firstPaint === false, fold: (rel, lang) => nextFold(rel, lang), lazyMessages: { scan: (code, id) => nextLazy.scan(code, id), dict: (rel, keys) => nextLazy.dict(rel, keys) },
     fonts: async (bundle, rels) => {
       fontPages.clear();
       for (const rel of rels) for (const f of pageCss(bundle, rel)) {
@@ -1766,10 +1766,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     const fmt = d?.format && lang ? d.format : null;
     // the entries of the uses left as written, put where the messages module reads them (as a page's dictionary file
     // does: the page holds no dictionary element for its app modules' messages)
-    const dict = (keys: string[]) => {
-      const o = Object.fromEntries(keys.filter((k) => entries[k] != null).map((k) => [k, entries[k]]));
-      return Object.keys(o).length ? `{const s=globalThis[Symbol.for("sinter.i18n")]??={locale:"",base:"",locales:[],dicts:{}};Object.assign(s.locale?s.dicts[s.locale]??={}:s.next??={},${JSON.stringify(o).replace(/</g, '\\u003c')})}\n` : '';
-    };
+    const dict = (keys: string[]) => dictOf(entries, keys);
     return (code, id, ref) => {
       const file = id.replace(/[?#].*$/, '');
       if (id.includes('/node_modules/') || sinterFile(id) || !/\.[cm]?[jt]sx?$/.test(file) || !code.includes(MESSAGES_MODULE)) return null;
@@ -1785,6 +1782,32 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       const y = lang ? inlineConst(out, file, MESSAGES_MODULE, 'getLocale', lang) : null;
       return y ?? (out !== code ? out : null);
     };
+  };
+  /** a registration of entries `keys` of `entries` where the messages module reads them (a dictionary file's text); '' for none */
+  const dictOf = (entries: Record<string, unknown>, keys: Iterable<string>): string => {
+    const o = Object.fromEntries([...keys].sort().filter((k) => entries[k] != null).map((k) => [k, entries[k]]));
+    return Object.keys(o).length ? `{const s=globalThis[Symbol.for("sinter.i18n")]??={locale:"",base:"",locales:[],dicts:{}};Object.assign(s.locale?s.dicts[s.locale]??={}:s.next??={},${JSON.stringify(o).replace(/</g, '\\u003c')})}\n` : '';
+  };
+  /**
+   * The next back end's lazy chunks (next/build/plugin.ts `NextDeps.lazyMessages`), one build for every page and
+   * language: the messages they call stay calls of the messages module. `scan`: the entries an app module of theirs
+   * calls, and the module with the formatter registered when one of them is not a plain text in some language (as the
+   * app's build does, `withFormatter`); `dict`: page `rel`'s registration of entries `keys` in its language, which its
+   * first-render file runs (a lazy chunk is loaded after it).
+   */
+  const nextLazy = {
+    scan: (code: string, id: string): { keys: string[]; code: string | null } => {
+      const file = id.replace(/[?#].*$/, '');
+      const d = [...(content?.namespaces.values() ?? [])].find((x) => x.module === MESSAGES_MODULE);
+      if (!d || id.includes('/node_modules/') || sinterFile(id) || !/\.[cm]?[jt]sx?$/.test(file) || !code.includes(MESSAGES_MODULE)) return { keys: [], code: null };
+      const keys = moduleKeys(code, file, MESSAGES_MODULE, d.name, true).keys;
+      return { keys, code: keys.length ? withFormatter(code, new Map([[d.name, keys]]))?.code ?? null : null };
+    },
+    dict: (rel: string, keys: Iterable<string>): string => {
+      const at = pageNs.get(rel) ?? contentNsAt(pageLang(resolve(root, rel)));
+      const ns = Object.keys(at).find((k) => at[k]!.module === MESSAGES_MODULE), d = ns ? at[ns]! : null;
+      return d ? dictOf(packed(d.format ?? '', d.entries), keys) : '';
+    },
   };
   /** the helpers manifest with the content namespaces in it: each one's entries' ids its members (the base language's) */
   const helpersOf = (h: ReturnType<typeof proj>['helpers']): ReturnType<typeof proj>['helpers'] => {
