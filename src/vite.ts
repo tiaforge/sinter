@@ -16,7 +16,7 @@ import { applyStrict, CODES, compile, compileParts, describedPrefetch, moduleWit
 import { sinterFile } from './own-files.js';
 import { buildInput, checkOptionsOf, compileOptionsOf, htmlInputs, lazyOf, lazyReachOf, project, retiredExport, retiredOptions, staticPages, strictOf, type PluginApi, type ProjectOptions } from './project.js';
 import { CHUNK_MARK, chainText, componentOfHtml, isComponentScript, LAZY, lazyPackage, type LazyScan, lineCol, loaderModule, mentions, parseLazyId, reachLazy, rewriteLazy, scanLazy, stubModule } from './lazy-build.js';
-import { inlineTexts, keysWhy, MESSAGES_MODULE, moduleKeys, READS_BY_KEY, sourcesOf, statementReach } from './i18n-build.js';
+import { inlineConst, inlineTexts, keysWhy, MESSAGES_MODULE, moduleKeys, READS_BY_KEY, sourcesOf, statementReach } from './i18n-build.js';
 import { HOLD_SCRIPT } from './paint-build.js';
 import { shareOpaque, shapesOn } from './early-opaque.js';
 import { earlyImports, OWN, registration, SHARED_MARKS, sharedKey, sharedMark, stubModule as sharedStub, topLevelAwait } from './shared-build.js';
@@ -416,7 +416,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   // `deferFonts` moves them for these pages too, and their first-render script links them, next/rt/fonts.ts)
   const csp = cspOption(options.csp);
   const next = pluginBackend(options.backend) === 'next' ? nextBackend(options.next, {
-    compileParts, csp, vite: () => appVite(), app: () => nextApp, async: options.firstPaint === false,
+    compileParts, csp, vite: () => appVite(), app: () => nextApp, async: options.firstPaint === false, fold: (rel, lang) => nextFold(rel, lang),
     fonts: async (bundle, rels) => {
       fontPages.clear();
       for (const rel of rels) for (const f of pageCss(bundle, rel)) {
@@ -1750,6 +1750,41 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       out[d.name] = { entries, format: formatSpec(d.format), export: exp, ...(d.module ? { module: d.module } : {}), ...(formatters.get(d.format) ? { formatFn: formatters.get(d.format)! } : {}), ...(inliners.get(d.format) ? { inlineFn: inliners.get(d.format)! } : {}) };
     }
     return out;
+  };
+  /**
+   * The next back end's per-page builds (next/build/plugin.ts `NextDeps.fold`): in each app module of page `rel`, the
+   * built-in messages' calls replaced by what the messages module would make of them in the page's language
+   * (`inlineTexts`, over the entries its dictionary would hold: a plain text in place, any other entry a call of the
+   * namespace's formatter, as `t()` makes it), and `getLocale()` the page's language (`lang`: its literal `<html lang>`,
+   * which the messages module reads; null: not known, left). A use left as written still reads the messages module.
+   */
+  const nextFold = (rel: string, lang: string | null): ((code: string, id: string, ref: string | null) => string | null) | null => {
+    const at = pageNs.get(rel) ?? contentNsAt(pageLang(resolve(root, rel)));
+    const ns = Object.keys(at).find((k) => at[k]!.module === MESSAGES_MODULE), d = ns ? at[ns]! : null;
+    if (!d && !lang) return null;
+    const entries = d ? packed(d.format ?? '', d.entries) : {};
+    const fmt = d?.format && lang ? d.format : null;
+    // the entries of the uses left as written, put where the messages module reads them (as a page's dictionary file
+    // does: the page holds no dictionary element for its app modules' messages)
+    const dict = (keys: string[]) => {
+      const o = Object.fromEntries(keys.filter((k) => entries[k] != null).map((k) => [k, entries[k]]));
+      return Object.keys(o).length ? `{const s=globalThis[Symbol.for("sinter.i18n")]??={locale:"",base:"",locales:[],dicts:{}};Object.assign(s.locale?s.dicts[s.locale]??={}:s.next??={},${JSON.stringify(o).replace(/</g, '\\u003c')})}\n` : '';
+    };
+    return (code, id, ref) => {
+      const file = id.replace(/[?#].*$/, '');
+      if (id.includes('/node_modules/') || sinterFile(id) || !/\.[cm]?[jt]sx?$/.test(file) || !code.includes(MESSAGES_MODULE)) return null;
+      let out = code, formats = false;
+      const x = ns ? inlineTexts(out, file, (k) => entries[k], {
+        from: MESSAGES_MODULE, exported: ns, ref: ref && '$snr$',
+        fnOf: fmt ? (k) => { formats = true; return `(p)=>$snf$(${JSON.stringify(entries[k]).replace(/</g, '\\u003c')},p,${JSON.stringify(lang)})`; } : undefined,
+      }) : null;
+      if (x) out = (formats ? `import { format as $snf$ } from ${JSON.stringify(formatSpec(fmt!))};\n` : '') + (x.refs ? `import { r as $snr$ } from ${JSON.stringify(ref)};\n` : '') + x.code;
+      // (left as written: a use `inlineTexts` does not replace, or every use of a module it does not rewrite)
+      const left = ns ? (x ? x.left : moduleKeys(code, file, MESSAGES_MODULE, ns, true).keys) : [];
+      if (left.length) out = dict(left) + out;
+      const y = lang ? inlineConst(out, file, MESSAGES_MODULE, 'getLocale', lang) : null;
+      return y ?? (out !== code ? out : null);
+    };
   };
   /** the helpers manifest with the content namespaces in it: each one's entries' ids its members (the base language's) */
   const helpersOf = (h: ReturnType<typeof proj>['helpers']): ReturnType<typeof proj>['helpers'] => {

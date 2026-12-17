@@ -221,7 +221,7 @@ const textFn = (text: string): string => {
  * inside another replacement's arguments or not. Null when nothing is replaced. `left`: the ids of the uses left as
  * written.
  */
-export function inlineTexts(code: string, id: string, textOf: (key: string) => unknown, o: { from?: string; exported?: string; ref?: string | null; before?: (key: string) => string | null } = {}): { code: string; left: string[]; done: string[]; refs: number; before: number; install: boolean } | null {
+export function inlineTexts(code: string, id: string, textOf: (key: string) => unknown, o: { from?: string; exported?: string; ref?: string | null; before?: (key: string) => string | null; fnOf?: (key: string) => string | null } = {}): { code: string; left: string[]; done: string[]; refs: number; before: number; install: boolean } | null {
   const from = o.from ?? MESSAGES_MODULE, exported = o.exported ?? 'm';
   if (!code.includes(from)) return null;
   const r = moduleKeys(code, id, from, exported, true);
@@ -292,7 +292,9 @@ export function inlineTexts(code: string, id: string, textOf: (key: string) => u
   };
   for (const u of uses) {
     const text = textOf(u.key), p = u.parent, target = (u as any).target;
-    if (typeof text !== 'string' || written(target, p) || (p?.type === 'MemberExpression' && p.object === target)) {
+    // (`fnOf`: an entry that is not a plain text, as a function of its arguments: what `t` does with the formatter)
+    const other = text != null && typeof text !== 'string' && o.fnOf ? o.fnOf(u.key) : null;
+    if ((typeof text !== 'string' && !other) || written(target, p) || (p?.type === 'MemberExpression' && p.object === target)) {
       left.add(u.key);
       // a call left as written that needs something first (`before`: the formatter's registration, for an entry that
       // is not a plain text): that, then the call; any other use of such an entry needs it at the module's top level
@@ -305,13 +307,13 @@ export function inlineTexts(code: string, id: string, textOf: (key: string) => u
       continue;
     }
     done.add(u.key);
-    const fn = `(${textFn(text)})`, holes = [...text.matchAll(PLACEHOLDER)].map((x) => x[1]!);
+    const fn = `(${other ?? textFn(text as string)})`, holes = other ? [''] : [...(text as string).matchAll(PLACEHOLDER)].map((x) => x[1]!);
     if (p?.type === 'CallExpression' && p.callee === target) {
       const args: any[] = p.arguments, spread = args.some((a) => a.type === 'SpreadElement');
       // each argument in parentheses of its own (a sequence stays one argument)
       const arg = (a: any) => (a.type === 'SpreadElement' ? `...(${render(a.argument.start, a.argument.end)})` : `(${render(a.start, a.end)})`);
       const argText = () => args.map(arg).join(',');
-      const out = !spread && (!args.length || !holes.length) ? () => (args.length ? `(${argText()},${lit(text)})` : `(${lit(text)})`) : () => `(${fn}(${argText()}))`;
+      const out = !other && !spread && (!args.length || !holes.length) ? () => (args.length ? `(${argText()},${lit(text as string)})` : `(${lit(text as string)})`) : () => `(${fn}(${argText()}))`;
       sites.push({ start: p.start, end: p.end, out });
       continue;
     }
@@ -326,6 +328,35 @@ export function inlineTexts(code: string, id: string, textOf: (key: string) => u
   if (!sites.length) return null;
   sites.sort((a, b) => a.start - b.start);
   return { code: render(0, code.length), left: [...left].sort(), done: [...done].sort(), refs, before, install };
+}
+
+/**
+ * A module's named imports of `name` from `from` (the messages module's `getLocale`), each a function declaration of
+ * the same local name that returns `value` (the page's language, which the build knows: `getLocale()` reads it from
+ * the page): a declaration is set up before any code of the module runs, as an import binding is. Null when the module
+ * imports no such name (or cannot be parsed).
+ */
+export function inlineConst(code: string, id: string, from: string, name: string, value: string): string | null {
+  if (!code.includes(from)) return null;
+  let ast: ReturnType<typeof parseModule>;
+  try { ast = parseModule(code, id.replace(/\?.*$/, '')); } catch { return null; }
+  const edits: Array<{ start: number; end: number; text: string }> = [], decls: string[] = [];
+  for (const st of ast.body as any[]) {
+    if (st.type !== 'ImportDeclaration' || st.source.value !== from || st.importKind === 'type') continue;
+    const keep = st.specifiers.filter((s: any) => !(s.type === 'ImportSpecifier' && s.importKind !== 'type' && (s.imported.type === 'Identifier' ? s.imported.name : s.imported.value) === name));
+    if (keep.length === st.specifiers.length) continue;
+    for (const s of st.specifiers) if (!keep.includes(s)) decls.push(`function ${s.local.name}() { return ${lit(value)}; }`);
+    // (a namespace import of the module is never rewritten: SN350 refuses it in an app module)
+    if (keep.some((s: any) => s.type === 'ImportNamespaceSpecifier')) return null;
+    // (the import stays for what else it names; with nothing else it goes: the messages module runs nothing as it loads)
+    const def = keep.find((s: any) => s.type === 'ImportDefaultSpecifier'), named = keep.filter((s: any) => s.type === 'ImportSpecifier');
+    const text = !keep.length ? '' : `import ${[...(def ? [def.local.name] : []), ...(named.length ? [`{ ${named.map((s: any) => code.slice(s.start, s.end)).join(', ')} }`] : [])].join(', ')} from ${JSON.stringify(from)};`;
+    edits.push({ start: st.start, end: st.end, text });
+  }
+  if (!edits.length) return null;
+  let out = code;
+  for (const e of edits.sort((a, b) => b.start - a.start)) out = out.slice(0, e.start) + e.text + out.slice(e.end);
+  return out + '\n' + decls.join('\n') + '\n';
 }
 
 /**

@@ -59,6 +59,13 @@ export interface NextDeps {
    * base classes, components' top-level `<script>`s, lazy packages' loaders and stubs)
    */
   app?(): Plugin;
+  /**
+   * builds: page `rel`'s transform of the app's modules in its own nested builds (its draw module, its first-render and
+   * rest scripts): the built-in messages' texts in the page's language in place of their calls, `getLocale()` its
+   * language `lang` (its literal `<html lang>`; vite.ts `nextFold`); `ref`: the module whose `r` a message referenced
+   * without a call is passed through (null: such a use left as written). Null: none.
+   */
+  fold?(rel: string, lang: string | null): ((code: string, id: string, ref: string | null) => string | null) | null;
   /** `sinter({ csp })`, checked (build/csp.ts) */
   csp?: CspOption;
   /**
@@ -195,7 +202,16 @@ const ENTRY = 'sinter-page.html.js';
  * `dyn`: every module a first-render script imports dynamically (a lazy package, a lazy helper module, a lazy
  * component script), by resolved id: its index in the script's mark (`LAZY_MARK`), which becomes its chunk's URL.
  */
-interface Job { code: string; entry: string; dyn: Map<string, number>; specs: Map<string, string>; mods?: Map<string, string>; bridge?: Bridge | null; probe?: Map<string, string[]> | null; draw?: boolean }
+interface Job {
+  code: string; entry: string; dyn: Map<string, number>; specs: Map<string, string>; mods?: Map<string, string>; bridge?: Bridge | null; probe?: Map<string, string[]> | null; draw?: boolean;
+  /** the page's transform of the app's modules (`NextDeps.fold`), and whether a message's reference becomes a function */
+  fold?: ((code: string, id: string, ref: string | null) => string | null) | null;
+  refs?: boolean;
+}
+
+/** `r(f)` is `f`: a message referenced without a call, as `NextDeps.fold` writes it (left in a script: built again) */
+const MSG_REF = '\0sinter:msg-ref';
+
 /** where a first-render script names a lazy chunk (`import("__SN_LAZY_3__")`), until the chunk's URL replaces it */
 const LAZY_MARK = /(["'`])__SN_LAZY_(\d+)__\1/g;
 type Chunk = { type: string; fileName: string; code?: string; map?: object | null; moduleIds?: string[] };
@@ -283,6 +299,8 @@ export const SPLIT_MIN = 1024;
 /** A page's code for the builds: the first-render module, its rest module, and the page in one module (no split). */
 interface PageCode {
   code: string; rest: string | null; whole: string; late?: boolean; draw?: string | null;
+  /** the page's literal `<html lang>` (what the messages module's `getLocale()` reads; `NextDeps.fold`) */
+  lang?: string | null;
   /** with a draw module: its first frame waits for data the draw cannot draw (`waitsForData`), so the first-render
    *  file is preloaded with the stylesheets (`withDraw`'s `preload`) */
   waits?: boolean;
@@ -389,7 +407,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
     const later = g.code !== null && !!parts.preload?.length;
     if (later) late.add(rel); else late.delete(rel);
     const code = g.code === null ? null : renderModule(g.code, o.config ?? null);
-    pages.set(rel, code === null ? null : { code, rest: g.rest ?? null, whole: g.rest ? renderModule(generatePage(parts, { ...opts, ...dopts }).code!, o.config ?? null) : code, late: later, draw: drawOf(rel, g.draw), waits: waitsForData(parts.ir.resources, new Set([...drawnEarly(g.early?.early ?? [], parts), ...(g.early?.linked ?? [])])) });
+    pages.set(rel, code === null ? null : { code, rest: g.rest ?? null, whole: g.rest ? renderModule(generatePage(parts, { ...opts, ...dopts }).code!, o.config ?? null) : code, late: later, draw: drawOf(rel, g.draw), lang: (o.locale && o.locale.prefix !== false ? o.locale.name : parts.lang) ?? null, waits: waitsForData(parts.ir.resources, new Set([...drawnEarly(g.early?.early ?? [], parts), ...(g.early?.linked ?? [])])) });
     if (g.head) heads.set(rel, g.head); else heads.delete(rel);
     // the CSS branches' rules join the page's paint stylesheet (no inline <style>: no CSP change)
     const paint = g.css ? (parts.paint ?? '') + g.css : parts.paint;
@@ -407,6 +425,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
         name: 'sinter:next-render-entry', enforce: 'pre',
         async resolveId(id, importer) {
           if (id === job.entry || job.mods?.has(id) || id.startsWith(BRIDGED)) return id;
+          if (id === MSG_REF) return { id, moduleSideEffects: false };
           if (id.endsWith(COPIED)) return { id, moduleSideEffects: false };
           const rt = resolveRt(id, effects()), b = job.bridge;
           if (!b) return rt;
@@ -414,7 +433,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
           const to = rt ?? await this.resolve(id, importer, { skipSelf: true });
           return to && !(to as { external?: unknown }).external && b.mods.has(to.id) ? { id: BRIDGED + to.id, moduleSideEffects: false } : to;
         },
-        load: (id) => (id === job.entry ? job.code : job.mods?.get(id) ?? (id.startsWith(BRIDGED) ? bridgeModule(job.bridge!, id.slice(BRIDGED.length))
+        load: (id) => (id === job.entry ? job.code : id === MSG_REF ? 'export const r = (f) => f;\n' : job.mods?.get(id) ?? (id.startsWith(BRIDGED) ? bridgeModule(job.bridge!, id.slice(BRIDGED.length))
           : id.endsWith(COPIED) ? readFileSync(id.slice(0, -COPIED.length), 'utf8') : null)),
         generateBundle(_, bundle) {
           // (a probe: the modules the first script holds, and their exports)
@@ -433,7 +452,12 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
         },
         // (`__SN_DRAW__`: the runtime's adoption of a draw pass, rt/core.ts `DRAW`, only in a page that has one; a
         // transform, not a define: one builder serves every page)
-        transform: (code, id) => (code.includes(DRAW_FLAG) ? { code: code.replace(/(?<!declare const )\b__SN_DRAW__\b/g, job.draw ? 'true' : 'false'), map: null } : writesHook(code, id)),
+        transform: (code, id) => {
+          if (code.includes(DRAW_FLAG)) return { code: code.replace(/(?<!declare const )\b__SN_DRAW__\b/g, job.draw ? 'true' : 'false'), map: null };
+          // (the page's messages and language, in the app's modules: `NextDeps.fold`)
+          const f = job.fold?.(code, id, job.refs === false ? null : MSG_REF) ?? null, w = writesHook(f ?? code, id);
+          return w !== null || f !== null ? { code: w ?? f!, map: null } : null;
+        },
       }, ...(deps.app ? [deps.app()] : [])],
       build: {
         // (the app's output folders: the script's source map names its sources from where the file is written)
@@ -461,11 +485,20 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
     job.specs.clear();
     const late = deps.fonts ? await deps.fonts(bundle, [...pages].filter(([, c]) => c !== null).map(([rel]) => rel)) : new Set<string>();
     // (every page is tried: a build that fails names each page that did, and why)
-    const one = async (): Promise<Chunk> => {
+    const build = async (): Promise<Chunk> => {
       const res = await run();
       const chunks = ((Array.isArray(res) ? res[0] : res) as { output: Chunk[] }).output.filter((c) => c.type === 'chunk');
       if (chunks.length !== 1) throw new Error(`it came out as ${chunks.length} chunks; it must be one file`);
       return chunks[0]!;
+    };
+    // a message referenced without a call left in the script (`MSG_REF`): built again with those references as written
+    // (they read the messages module, as main's early scripts do: the function in its place is not the module's)
+    const one = async (): Promise<Chunk> => {
+      job.refs = true;
+      const c = await build();
+      if (!((c as { modules?: Record<string, { renderedLength: number }> }).modules?.[MSG_REF]?.renderedLength)) return c;
+      job.refs = false;
+      try { return await build(); } finally { job.refs = true; }
     };
     // (one entry id for every nested build: the builder's input)
     const reset = () => { job.mods = undefined; job.bridge = null; job.probe = null; };
@@ -477,6 +510,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
         let first: Chunk | null = null, rest: Chunk | null = null, draw: Chunk | null = null;
         // the draw module (no runtime in it), then the page's scripts with the runtime's adoption of it (`DRAW_FLAG`)
         job.draw = false;
+        job.fold = deps.fold?.(rel, p.lang ?? null) ?? null;
         if (p.draw) { job.code = p.draw; draw = await one(); job.draw = true; }
         if (p.rest) {
           // the first script as it is (what it holds), the rest module against it, then the first script again with
