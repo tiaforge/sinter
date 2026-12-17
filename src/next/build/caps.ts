@@ -70,8 +70,9 @@ export const CAPS = {
    */
   early: {
     default: 1024,
-    // reached (draw-head, 2026-12-17): index 624, profile 735, article 443, editor 498, settings 380, login 311, register 311
-    realworld: { 'index.html': 640, 'profile.html': 768, 'article.html': 512, 'editor.html': 512, 'login.html': 384, 'register.html': 384, 'settings.html': 384 },
+    // reached (draw-head, 2026-12-17), a file per page: index 624, profile 735, article 443, editor 498, settings 380,
+    // login 311, register 311; one file for every page (cached across pages): 1101 on each page
+    realworld: { 'index.html': 1152, 'profile.html': 1152, 'article.html': 1152, 'editor.html': 1152, 'login.html': 1152, 'register.html': 1152, 'settings.html': 1152 },
   } as { default: number } & Record<string, number | Record<string, number>>,
 };
 
@@ -81,7 +82,8 @@ export const earlyCap = (app: string | undefined, page: string): number => {
   return (typeof a === 'object' ? a[page] : undefined) ?? CAPS.early.default;
 };
 
-/** A draw page's head file (plugin.ts: `<page>-head-<hash>.js`, the hash 8 base64url characters). */
+/** A draw page's head file (plugin.ts: `app-head-<hash>.js`, one for every page; `<page>-head-<hash>.js` with
+ * `SINTER_NEXT_HEAD=page`; the hash 8 base64url characters). */
 export const HEAD_FILE = /-head-[\w-]{8}\.js$/;
 
 /** A page's draw cap (`CAPS.draw`): its app's entry for the page, else the default. */

@@ -56,6 +56,8 @@ describe('withDraw', () => {
   test('a head file (`headSrc`): first, the parser waits for it; the CSS branches\' rules after it; the draw script async', () => {
     const out = withDraw(page, '/assets/p-draw-12345678.js', null, null, false, '/assets/p-head-12345678.js', 'html[data-sn-f0] [data-sn-v="!f0"]{display:none!important}\n');
     expect(out).toContain('<title>t</title><script src="/assets/p-head-12345678.js"></script><style>html[data-sn-f0] [data-sn-v="!f0"]{display:none!important}</style><script async src="/assets/p-draw-12345678.js"></script>\n  <link rel="stylesheet" href="/a.css">');
+    // (one head file for every page: the page's code picked by `data-sn-head`)
+    expect(withDraw(page, '/assets/p-draw-12345678.js', null, null, false, '/assets/app-head-12345678.js', null, 3)).toContain('<script src="/assets/app-head-12345678.js" data-sn-head="3"></script><script async src="/assets/p-draw-12345678.js"></script>');
     expect(stylesInSheet('<meta http-equiv="Content-Security-Policy" content="style-src \'self\'">')).toBe(true);
     expect(stylesInSheet('<meta http-equiv="Content-Security-Policy" content="script-src \'self\'">')).toBe(false);
     expect(stylesInSheet('<meta http-equiv="Content-Security-Policy" content="default-src \'self\' \'unsafe-inline\'">')).toBe(false);

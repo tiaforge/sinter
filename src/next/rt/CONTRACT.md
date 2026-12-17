@@ -862,8 +862,14 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
 
 12. **A head file (draw-head, 2026-12-17; builds, `GenOpts.headFile`).** The early code below (the CSS branches'
    facts on `<html>` first, then the sign-in guard, the requests, the handover map) is no longer the draw module's
-   first statement but a file of its own, `<page>-head-<hash>.js`, a classic `<script src>` where main's head scripts
-   went, before the stylesheets, which the parser waits for (as main's `<page>-head-*.js`); then the CSS branches'
+   first statement but a head file, a classic `<script src>` where main's head scripts went, before the stylesheets,
+   which the parser waits for (as main's head scripts). One file for every draw page of the build, `app-head-<hash>.js`
+   (each page's code a function, picked by the script element's `data-sn-head`; the same code once), so the browser
+   has it cached on every later page: a file per page (`SINTER_NEXT_HEAD=page`, `<page>-head-<hash>.js`) cost a round
+   trip on each cross-page load (draw-head gate, 11 runs, throttled h1: RealWorld home → login shown 393 ms per page,
+   247 shared, blk 400, main 618; editor signed out → login shown 722 / 586, blk 773, main 805; cold FCP/LCP the same
+   within noise: home 432/596 vs 440/596, login 432 both, article 464/748 vs 460/740; RealWorld's file: 1101 B gzip for
+   seven pages, a page's own 311..735). Then the CSS branches'
    rules in a `<style>` (no stylesheet file: on a page without a paint stylesheet that is one more render-blocking
    request; in the paint stylesheet when the page's own CSP `<meta>` governs styles, html.ts `stylesInSheet`); then
    the draw script, `async`, never `blocking="render"` (`Draw.token` is not used in a build). The HTML with its

@@ -123,8 +123,8 @@ export function withRender(html: string, script: RenderScript | null, head: stri
  * CSS branches' rules, `<style>`), then the draw script, `async`: the HTML with its branches is a right first frame
  * for every visitor without it.
  */
-export function withDraw(html: string, src: string, head: string | null = null, preload: string | null = null, block = false, headSrc: string | null = null, style: string | null = null): string {
-  const tag = `${head ? `<script>${inlineCode(head)}</script>` : ''}${headSrc ? `<script src="${attr(headSrc)}"></script>` : ''}${style ? `<style>${style.trim().replace(/<\//g, '<\\/')}</style>` : ''}<script async${block ? ' blocking="render"' : ''} src="${attr(src)}"></script>`;
+export function withDraw(html: string, src: string, head: string | null = null, preload: string | null = null, block = false, headSrc: string | null = null, style: string | null = null, headKey?: number): string {
+  const tag = `${head ? `<script>${inlineCode(head)}</script>` : ''}${headSrc ? `<script src="${attr(headSrc)}"${headKey != null ? ` data-sn-head="${headKey}"` : ''}></script>` : ''}${style ? `<style>${style.trim().replace(/<\//g, '<\\/')}</style>` : ''}<script async${block ? ' blocking="render"' : ''} src="${attr(src)}"></script>`;
   let first = true;
   let out = html.replace(HEAD_MARK, () => (first ? ((first = false), tag) : ''));
   if (first) out = withHead(out, null, [tag]);

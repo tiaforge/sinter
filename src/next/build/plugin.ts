@@ -332,6 +332,12 @@ interface PageCode {
   style?: string | null;
 }
 
+/**
+ * One head file for every draw page of the build (`generateBundle`, CONTRACT.md "Draw pass" 12), cached across pages;
+ * `SINTER_NEXT_HEAD=page` (measurements): a head file per page.
+ */
+const headShared = (): boolean => (globalThis.process?.env as Record<string, string | undefined> | undefined)?.SINTER_NEXT_HEAD !== 'page';
+
 /** `SINTER_NEXT_DRAW`: `1` generated draw modules (gen/emit-draw.ts, off by default until the gate decides), or a directory. */
 const drawSwitch = (): string | undefined => (globalThis.process?.env as Switches | undefined)?.SINTER_NEXT_DRAW || undefined;
 
@@ -393,7 +399,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
   /** builds: each page's early requests (gen/inline.ts: its inline early script, its preconnect and preload links) */
   const earlies = new Map<string, EarlyHead>();
   /** builds: each page's script, once bundled (`generateBundle`) */
-  const scripts = new Map<string, RenderScript & { draw?: string; preload?: boolean; block?: boolean; head?: string; style?: string | null }>();
+  const scripts = new Map<string, RenderScript & { draw?: string; preload?: boolean; block?: boolean; head?: string; headKey?: number; style?: string | null }>();
   /** what a page needs that a later task generates: said once per page and list */
   const said = new Map<string, string>();
   /** builds: each page's CSS-branch facts script for <head> (gen/branches.ts), by its path from the root */
@@ -665,6 +671,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
       if (dev) return;
       const c = r!, sourcemap = c.build.sourcemap;
       const { out: built, dyn, specs } = await bundleAll(bundle);
+      const shared: Array<[string, string]> = [];
       // the lazy chunks: files of the app's build; each first-render script imports its own by URL
       const lazy = dyn.size ? await lazyChunks(dyn) : null;
       lazyFiles = lazy ? lazyFilesOf(specs, dyn, lazy) : () => null;
@@ -728,12 +735,25 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
         c.logger.info(`sinter: ${rel}: draw script ${(gzipSync(dcode, { level: 9 }).length / 1000).toFixed(1)} kB gzip, first in <head>; the first-render script ${waits ? 'preloaded with the stylesheets (the first frame waits for data)' : 'requested at the first frame'}`);
         // the head file (gen `headFile`): the parser waits for it, before the stylesheets
         const pc = pages.get(rel), hcode = pc?.head ?? null;
+        if (hcode && headShared()) { shared.push([rel, hcode]); scripts.set(rel, { src: fileName, draw: dname, ...(waits ? { preload: true } : {}), ...(pc?.block ? { block: true } : {}), ...(pc?.style ? { style: pc.style } : {}) }); continue; }
         const hname = hcode ? posix.join(c.build.assetsDir, `${name}-head-${createHash('sha256').update(hcode).digest('base64url').slice(0, 8)}.js`) : null;
         if (hname) {
           this.emitFile({ type: 'asset', fileName: hname, source: hcode! + '\n' });
           c.logger.info(`sinter: ${rel}: head script ${(gzipSync(hcode!, { level: 9 }).length / 1000).toFixed(1)} kB gzip, before the stylesheets (the facts, the sign-in guard, the early requests)`);
         }
         scripts.set(rel, { src: fileName, draw: dname, ...(waits ? { preload: true } : {}), ...(pc?.block ? { block: true } : {}), ...(hname ? { head: hname } : {}), ...(pc?.style ? { style: pc.style } : {}) });
+      }
+      // every draw page's head code in one file, which the browser caches across pages (a page per file: the parser
+      // waits a round trip for the next page's head file on every cross-page load, RealWorld home -> login shown 393 ms
+      // against 247), each page's picked by its script element's `data-sn-head` (the same code once)
+      if (shared.length) {
+        const codes = [...new Set(shared.map(([, x]) => x))];
+        const all = `[${codes.map((x) => `function(){${x}}`).join(',')}][+document.currentScript.dataset.snHead]()`;
+        const hname = posix.join(c.build.assetsDir, `app-head-${createHash('sha256').update(all).digest('base64url').slice(0, 8)}.js`);
+        this.emitFile({ type: 'asset', fileName: hname, source: all + '\n' });
+        c.logger.info(`sinter: the pages' head script ${(gzipSync(all, { level: 9 }).length / 1000).toFixed(1)} kB gzip, one file for ${shared.length} pages`);
+        for (const [rel, x] of shared) scripts.set(rel, { ...scripts.get(rel)!, head: hname, headKey: codes.indexOf(x) });
+        shared.length = 0;
       }
     },
     transformIndexHtml: {
@@ -748,7 +768,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
         // the early requests' links where main's head scripts went; one inline script there: the facts, then the requests
         if (early?.links.length) html = withHead(html, null, early.links);
         const head = [flags, early?.script].filter(Boolean).join(';') || null;
-        if (s?.draw) return withDraw(html, base + s.draw, head, s.preload && 'src' in s ? base + s.src : null, !!s.block, s.head ? base + s.head : null, s.style ?? null);
+        if (s?.draw) return withDraw(html, base + s.draw, head, s.preload && 'src' in s ? base + s.src : null, !!s.block, s.head ? base + s.head : null, s.style ?? null, s.headKey);
         return withRender(html, s && 'src' in s ? { src: base + s.src } : s, head, !!deps.async);
       },
     },
