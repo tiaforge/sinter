@@ -168,7 +168,8 @@ function emit(d: DrawIn, out: number[]): string {
       // (a class by name: dom.ts setClass's toggle, the module's own; a name from the value: setClass)
       case 'class': return b.n ? lw('tk', lit(b.n)) : w('setClass', '""');
       // (one property: dom.ts setStyle's, the module's own, its refusal of a value that could load a URL included; a group: setStyle)
-      case 'style': return b.g == null ? lw('ts', lit(b.n)) : w('setStyle', lit(ir.sg![b.g]));
+      // (a page with a group too: setStyle for both, `ts` its name)
+      case 'style': return b.g == null ? lw('ts', lit(b.n)) : (need('sg'), w('setStyle', lit(ir.sg![b.g])));
       case 'show': return w('setShow');
       case 'prop': return w('setProp', lit(b.n));
       // (a condition the first frame decides at build time: its template, or none)
@@ -603,7 +604,7 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
   if (h.has('ta')) outer.push(`const ${L.ta} = (e, v, n) => { v == null || v === false ? e.removeAttribute(n) : e.setAttribute(n, v === true ? "" : "" + v); };`);
   if (h.has('tk')) outer.push(`const ${L.tk} = (e, v, n) => (v || e.hasAttribute("class")) && e.classList.toggle(n, !!v);`);
   // (safe.ts STYLE_BAD: a value that could load a URL is removed)
-  if (h.has('ts')) outer.push(`const ${L.ts} = (e, v, n) => { const s = e.style; v == null || v === false || ${STYLE_BAD}.test(v) ? s.removeProperty(n) : s.setProperty(n, v); };`);
+  if (h.has('ts')) outer.push(h.has('sg') ? `const ${L.ts} = ${dom('setStyle')};` : `const ${L.ts} = (e, v, n) => { const s = e.style; v == null || v === false || ${STYLE_BAD}.test(v) ? s.removeProperty(n) : s.setProperty(n, v); };`);
   if (h.has('tv')) outer.push(`const ${L.tv} = (e, v, n) => { if (n in e) e[n] = v == null || typeof v == "boolean" ? "" : v; ${L.ta}(e, v, n); };`);
   if (h.has('tc')) outer.push(`const ${L.tc} = (e, v, n) => { if (n in e) e[n] = v != null && v !== false; ${L.ta}(e, v, n); };`);
   // (dom.ts setAttr's check: the scheme of the value, else of the document's base URL, http(s) / mailto / tel, or data / blob for media src)
