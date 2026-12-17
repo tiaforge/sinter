@@ -13,6 +13,7 @@ import type * as acorn from 'acorn';
 import { runtimeApi, type ApisDef } from '../../compiler/apis.js';
 import { parseExpression } from '../../compiler/parse.js';
 import { BAD_KEY } from '../../shared/keys.js';
+import { STYLE_BAD } from '../../shared/safe.js';
 import type { Binding, NodeDef, ResourceDef } from '../../ir.js';
 import type { Cx } from './emit-dom.js';
 import type { Imports } from './imports.js';
@@ -129,7 +130,7 @@ function emit(d: DrawIn, out: number[]): string {
   // module-level names avoid every identifier of the page's functions (they are module-level too); the draw
   // function's own locals cannot shadow what those read
   const L: Record<string, string> = { R: 'R', K: 'K', A: 'A', S: 'S', Q: 'Q', C: 'C', L: 'L', W: 'W', E: 'E', PR: 'PR', PK: 'PK' };
-  for (const n of ['put', 'tx', 'ta', 'tc', 'tv', 'tk', 'tu', 'sch', 'X', 'T', 'M', 'c', 'fw', 'so', 'at', 'col', 'same', 'path', 'draw', 'done', 'go', 'ee', 'er', 'rd']) L[n] = d.name(n);
+  for (const n of ['put', 'tx', 'ta', 'tc', 'tv', 'ts', 'tk', 'tu', 'sch', 'X', 'T', 'M', 'c', 'fw', 'so', 'at', 'col', 'same', 'path', 'draw', 'done', 'go', 'ee', 'er', 'rd']) L[n] = d.name(n);
   const fname = new Map<number, string>();
   // (only what the first frame can render: firstFrame)
   // (the early resources it draws: not one whose data shows a component's script, `cmpGated`)
@@ -166,7 +167,8 @@ function emit(d: DrawIn, out: number[]): string {
       }
       // (a class by name: dom.ts setClass's toggle, the module's own; a name from the value: setClass)
       case 'class': return b.n ? lw('tk', lit(b.n)) : w('setClass', '""');
-      case 'style': return w('setStyle', lit(b.g != null ? ir.sg![b.g] : b.n));
+      // (one property: dom.ts setStyle's, the module's own, its refusal of a value that could load a URL included; a group: setStyle)
+      case 'style': return b.g == null ? lw('ts', lit(b.n)) : w('setStyle', lit(ir.sg![b.g]));
       case 'show': return w('setShow');
       case 'prop': return w('setProp', lit(b.n));
       // (a condition the first frame decides at build time: its template, or none)
@@ -600,6 +602,8 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
   if (h.has('tx')) outer.push(`const ${L.tx} = (e, v) => { e.textContent = "" + (v ?? ""); };`);
   if (h.has('ta')) outer.push(`const ${L.ta} = (e, v, n) => { v == null || v === false ? e.removeAttribute(n) : e.setAttribute(n, v === true ? "" : "" + v); };`);
   if (h.has('tk')) outer.push(`const ${L.tk} = (e, v, n) => (v || e.hasAttribute("class")) && e.classList.toggle(n, !!v);`);
+  // (safe.ts STYLE_BAD: a value that could load a URL is removed)
+  if (h.has('ts')) outer.push(`const ${L.ts} = (e, v, n) => { const s = e.style; v == null || v === false || ${STYLE_BAD}.test(v) ? s.removeProperty(n) : s.setProperty(n, v); };`);
   if (h.has('tv')) outer.push(`const ${L.tv} = (e, v, n) => { if (n in e) e[n] = v == null || typeof v == "boolean" ? "" : v; ${L.ta}(e, v, n); };`);
   if (h.has('tc')) outer.push(`const ${L.tc} = (e, v, n) => { if (n in e) e[n] = v != null && v !== false; ${L.ta}(e, v, n); };`);
   // (dom.ts setAttr's check: the scheme of the value, else of the document's base URL, http(s) / mailto / tel, or data / blob for media src)
