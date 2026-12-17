@@ -342,8 +342,7 @@ const hasHandlers = (ir: DrawIn['ir']): boolean => [...ir.roots, ...ir.templates
 
 /**
  * A build's draw module runs itself (CONTRACT.md "Draw pass"): early events queued (`sn$e`, a page with handlers), the
- * drawing once the document is parsed (`readystatechange`, a frame loop as a fallback), once; after the next frame when
- * the stylesheets are in by then (the static frame paints first, "Draw pass" 1).
+ * drawing once the document is parsed (`readystatechange`, a frame loop as a fallback), at once, once ("Draw pass" 1).
  */
 /** where a build's draw module names its page's first-render file, until the build writes its URL (plugin.ts) */
 export const FIRST_MARK = '__SN_FIRST__';
@@ -353,10 +352,9 @@ export function selfStart(L: Record<string, string>, ev: string[], handlers: boo
   return [
     ...(handlers ? [`const ${ee} = (self.sn$e = []);`, `${ee}.f = (e) => ${ee}.push(e);`, `for (const t of ${lit([...new Set(['click', ...ev.filter((x) => NATIVE.has(x))])])}) document.addEventListener(t, ${ee}.f, true);`] : []),
     `let ${done} = 0;`,
-    // (stylesheets in: a frame is due; it paints the HTML's static frame, then this draws. `done` 2: waiting for it)
-    // (`sn$q` 0: the runtime has started (dom.ts `drawn`; a cached first-render file can run before a frame-deferred
-    // drawing): it renders the page, nothing is drawn)
-    `const ${go} = (x) => { if (!${done} && self.sn$q !== 0 && document.readyState != "loading") { const s = document.querySelectorAll("link[rel=stylesheet]"); if (x !== 1 && s.length && [...s].every((l) => l.sheet)) { ${done} = 2; requestAnimationFrame(() => setTimeout(() => { ${done} = 0; ${go}(1); })); } else { ${done} = 1; ${draw}(); } } };`,
+    // (`sn$q` 0: the runtime has started (dom.ts `drawn`; a cached first-render file can run before this file): it
+    // renders the page, nothing is drawn)
+    `const ${go} = () => { if (!${done} && self.sn$q !== 0 && document.readyState != "loading") { ${done} = 1; ${draw}(); } };`,
     `document.addEventListener("readystatechange", ${go});`,
     // (`load`: the page's first-render file inserted at the same first frame once the document is parsed, after the
     // drawing's start, plugin.ts `drawLoader`'s: not after a sign-in redirect, `self.sn$si`)

@@ -726,16 +726,17 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
 1. **When it draws.** Top level (it runs as soon as it arrives, usually before the stylesheets): preparation only
    (templates parsed, `Intl.Collator`s made) and the early-event listener (6). The drawing itself once
    `document.readyState != 'loading'`: at once if so, else at `readystatechange` (a `requestAnimationFrame` loop as a
-   fallback), once. But when every stylesheet is in by then (`link[rel=stylesheet]`, each with its `sheet`: over
-   HTTP/1.1 Caley's draw script waits for a connection behind six of them) a frame is due, and it paints first: the
-   HTML's static frame (dynamic roots are empty anchors, so nothing wrong shows), then the drawing after it
-   (`requestAnimationFrame`, then a task). Caley's settings: FCP −92 ms against drawing before that frame, no shift
-   measured. The draw script is not `blocking="render"` for the same reason (gen/emit-draw.ts `selfStart`). A drawing
+   fallback), once. It is never postponed (user decision 2026-12-17): a frame painted before the drawing shows the
+   HTML's static frame (dynamic roots are empty anchors), then the drawing moves what follows them and the content
+   comes later. draw-fix postponed it a frame when every stylesheet was in (claimed Caley settings FCP −92 ms; the
+   draw-final gate measured −20 with the postponement and −12 without it, cold h1, 7 runs: no gain) and that caused
+   RealWorld home's repeat visit CLS 0.769 (the sidebar moved when the feed was drawn), Caley search's repeat and
+   returning visits' content +26..+56 ms; without it, cold unchanged, those cells pass. A drawing
    that has not run when the runtime starts never runs: the runtime's first `root()` sets `sn$q` to 0, with a queue or
-   without (4), and the draw tests it (on a repeat visit the first-render file, cached, can run between the static
-   frame and a drawing deferred after it: drawn then, the drawing went into a page the runtime had rendered and was
-   not adopted, and the early responses' redraw (11) removed the page's content: RealWorld's article showed no
-   article on repeat visits, Caley's tasks its task lists twice). Never test `document.body`: an async script can run while the body is half parsed. It reads the page's embedded data (`script[data-sn="<id>"]`),
+   without (4), and the draw tests it (on a repeat visit the first-render file, cached, can run before the drawing:
+   drawn then, the drawing went into a page the runtime had rendered and was not adopted, and the early responses'
+   redraw (11) removed the page's content: RealWorld's article showed no article on repeat visits, Caley's tasks its
+   task lists twice). Never test `document.body`: an async script can run while the body is half parsed. It reads the page's embedded data (`script[data-sn="<id>"]`),
    `location`, storage: the inputs the paint pass reads synchronously, and nothing the paint pass would wait for.
 2. **What it draws: exactly the paint pass's DOM, or less.** Every node it adds is a node of a template instance the
    paint pass would make (a root anchor's branch, an `if` / `else` / choice branch, a list row, at any depth), with

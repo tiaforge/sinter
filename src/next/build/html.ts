@@ -106,7 +106,7 @@ export function withRender(html: string, script: RenderScript | null, head: stri
  * parser-blocking script there leaves them to the preload scanner, which a CSP `<meta>` stops: +130 ms on Caley; the
  * build's own `<meta>` stays first in `<head>`, governing every script). Not `blocking="render"`: the HTML is the
  * page's static frame and paints without it when the stylesheets come first (Caley over HTTP/1.1: the draw script
- * waits for a connection behind six of them); the draw then waits for that frame (CONTRACT.md "Draw pass" 1). No
+ * waits for a connection behind six of them; CONTRACT.md "Draw pass" 1). No
  * render script in the body: the draw script requests it at the first frame (`drawLoader`).
  *
  * `preload`: the first-render file's URL when the draw's first frame waits for data it cannot draw (a resource not

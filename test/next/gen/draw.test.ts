@@ -465,8 +465,8 @@ describe('only what the page needs', () => {
   });
 });
 
-// when a build's draw module draws (CONTRACT.md "Draw pass" 1): once the document is parsed; after the next frame when
-// the stylesheets are already in (that frame paints the HTML's static frame first)
+// when a build's draw module draws (CONTRACT.md "Draw pass" 1): once the document is parsed, at once, once; never
+// postponed a frame (a frame painted before the drawing shows the HTML's static frame: a shift, content later)
 describe('the draw module starts itself', () => {
   const start = () => {
     const calls: number[] = [];
@@ -477,45 +477,45 @@ describe('the draw module starts itself', () => {
   afterEach(() => document.head.querySelectorAll('link').forEach((l) => l.remove()));
   const frame = () => new Promise<void>((ok) => requestAnimationFrame(() => setTimeout(ok, 5)));
 
-  test('the stylesheets not in yet: it draws at once, once', async () => {
-    const l = Object.assign(document.createElement('link'), { rel: 'stylesheet' });
-    Object.defineProperty(l, 'sheet', { value: null });
-    document.head.append(l);
-    const calls = start();
-    expect(calls).toEqual([1]);
-    document.dispatchEvent(new Event('readystatechange'));
-    await frame();
-    expect(calls).toEqual([1]);
+  for (const sheet of [null, {}]) {
+    test(`the stylesheets ${sheet ? 'in' : 'not in yet'}: it draws at once, once`, async () => {
+      const l = Object.assign(document.createElement('link'), { rel: 'stylesheet' });
+      Object.defineProperty(l, 'sheet', { value: sheet });
+      document.head.append(l);
+      const calls = start();
+      expect(calls).toEqual([1]);
+      document.dispatchEvent(new Event('readystatechange'));
+      await frame();
+      expect(calls).toEqual([1]);
+    });
+  }
+
+  test('the document still parsing: it draws at its readystatechange, once', async () => {
+    let state = 'loading';
+    Object.defineProperty(document, 'readyState', { configurable: true, get: () => state });
+    try {
+      const calls = start();
+      await frame();
+      expect(calls).toEqual([]);
+      state = 'interactive';
+      document.dispatchEvent(new Event('readystatechange'));
+      expect(calls).toEqual([1]);
+      document.dispatchEvent(new Event('readystatechange'));
+      await frame();
+      expect(calls).toEqual([1]);
+    } finally { delete (document as any).readyState; }
   });
 
-  test('the stylesheets in: it draws after the next frame, once', async () => {
-    const l = Object.assign(document.createElement('link'), { rel: 'stylesheet' });
-    Object.defineProperty(l, 'sheet', { value: {} });
-    document.head.append(l);
-    const calls = start();
-    document.dispatchEvent(new Event('readystatechange'));
-    expect(calls).toEqual([]);
-    await frame();
-    await frame();
-    expect(calls).toEqual([1]);
-  });
-
-  // (a cached first-render file can run before a drawing deferred a frame: the runtime then renders the page itself,
-  // and the draw draws nothing; dom.ts `drawn` sets `sn$q` 0 at its first root, with a queue or without)
+  // (a cached first-render file can run before this file: the runtime then renders the page itself, and the draw draws
+  // nothing; dom.ts `drawn` sets `sn$q` 0 at its first root, with a queue or without)
   test('the runtime started first (sn$q 0): it never draws', async () => {
-    const l = Object.assign(document.createElement('link'), { rel: 'stylesheet' });
-    Object.defineProperty(l, 'sheet', { value: {} });
-    document.head.append(l);
     const g = globalThis as any;
+    g.sn$q = 0;
     try {
       const calls = start();
       document.dispatchEvent(new Event('readystatechange'));
-      g.sn$q = 0;
-      await frame();
       await frame();
       expect(calls).toEqual([]);
-      const before = start();
-      expect(before).toEqual([]);
     } finally { delete g.sn$q; }
   });
 
