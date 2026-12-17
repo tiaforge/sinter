@@ -104,6 +104,15 @@ const EXTRA: Record<string, Fixture> = {
   <section data-sn-state="{ q: '' }"><input data-sn-model="q" data-sn-persist="query"><b data-sn-text="'q=' + q"></b></section>
 </main>`),
   },
+  // forms whose markup reads `$error` (compiler/walk.ts): null until a send fails, whatever the rest of the state's init
+  // reads (a resource: not known at build; one whose init throws: `{}`, `$error` undefined); the error list is never in
+  // the first frame
+  'd-form': {
+    html: page(`<sn-resource name="me" src="/api/me"></sn-resource>
+<form data-sn-state="{ d: me ? me.name : '' }" data-sn-on-submit="d = 'x'"><template data-sn-if="$error"><ul class="errs"><li data-sn-text="$error.message"></li></ul></template>
+  <input data-sn-model="d"><template data-sn-if="!$error"><i>no error</i></template></form>
+<form data-sn-state="{ n: me.name.length }" data-sn-on-submit="n = 1"><template data-sn-if="$error"><b class="errs2">e</b></template><template data-sn-if="$error === null"><b>null</b></template><p data-sn-text="'n' + n"></p></form>`),
+  },
   // `data-sn-signed-in` with a condition: signed out and the condition true, nothing is drawn (the visitor goes to sign in)
   'd-guard': {
     html: `<!doctype html><html data-sn-signed-in="$url.feed == 'following'"><head><title>t</title></head><body><sn-resource name="user" src="/user"></sn-resource><p data-sn-text="'feed ' + ($url.feed ?? '-') + ' ' + !!user"></p></body></html>`,
@@ -214,7 +223,7 @@ function both(g: GeneratedPage, st: State = {}): { paint: string; draw: string }
 }
 
 /** The pages the draw covers, and why the others are not. */
-const COVERED = ['text', 'values', 'branches', 'lists', 'lets', 'rows', 'choice', 'runs', 'helpers', 'early', 'inline', 'single', 'd-guard', 'home', 'articles', 'd-pager', 'd-persist', 'components', 'contacts', 'd-click', 'd-when', 'd-nested', 'd-models', 'd-embed', 'd-token', 'd-contacts', 'guard', 'guard-if'];
+const COVERED = ['text', 'values', 'branches', 'lists', 'lets', 'rows', 'choice', 'runs', 'helpers', 'early', 'inline', 'single', 'd-guard', 'home', 'articles', 'd-pager', 'd-persist', 'components', 'contacts', 'd-click', 'd-when', 'd-nested', 'd-models', 'd-embed', 'd-token', 'd-contacts', 'guard', 'guard-if', 'd-form'];
 
 describe('the draw module draws what the paint pass paints', () => {
   for (const name of Object.keys(FIXTURES)) {
@@ -257,6 +266,14 @@ describe('the draw module draws what the paint pass paints', () => {
 });
 
 describe('the first frame only', () => {
+  test('a form\'s `$error` is null in the first frame: its error branch is not drawn, a test of null exactly is the data\'s', () => {
+    const g = gen('d-form');
+    expect(g.draw).not.toContain('class=\\"errs\\"');
+    expect(g.draw).not.toContain('errs2');
+    expect(g.draw).toContain('no error');
+    expect(g.draw).toContain('<b>null</b>');
+  });
+
   test('an interaction-only template is not in the draw module; the runtime renders it after a click', async () => {
     const g = gen('d-click');
     expect(g.code).toContain('edit-form');
@@ -316,6 +333,8 @@ describe('states', () => {
     ['no contacts', 'd-contacts', { data: { user: who, contacts: { contacts: [] }, books: books2 } }, 'No contacts.'],
     ['the rail collapsed', 'd-contacts', { data: { user: who, contacts: people2, books: books2 }, storage: { 'sn:nav-collapsed': 'true' } }, 'c1'],
     ['nothing embedded', 'd-contacts', { data: {} }, 'Loading'],
+    ['forms: no error yet', 'd-form', {}, 'no error'],
+    ['forms: their data embedded', 'd-form', { data: { me: { name: 'Ada' } } }, 'n3'],
   ];
   for (const [what, name, st, has] of cases) {
     test(`${name}: ${what}`, () => {

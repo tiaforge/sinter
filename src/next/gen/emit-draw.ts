@@ -625,6 +625,8 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
 
 /** Thrown while evaluating at build time when the code reads what the first frame's build-time state does not know. */
 class Unknown extends Error {}
+/** A form's state init (compiler/walk.ts): the init's object with `$error: null` */
+const FORM = /^\(\$\) => (?:Object\.assign\([\s\S]*, \{ \$error: null \}\)|\(\{ \$error: null \}\))$/;
 
 /**
  * The templates the first frame can render (the draw module's `T` and make functions) and the anchors it leaves to the
@@ -651,6 +653,7 @@ export function firstFrame(ir: DrawIn['ir'], fns: string[], has: (t: number) => 
     return f;
   };
   const inits = new Map<number, unknown>();
+  let err: null | undefined = null, erred = false;
   // resources the first frame knows: no embedded data and no page-load cache, so not loaded yet: their value is the
   // empty one (res.ts); their status too when the URL is known at build time and no token or pager is involved
   const rs = new Map<string, ResourceDef>();
@@ -691,6 +694,8 @@ export function firstFrame(ir: DrawIn['ir'], fns: string[], has: (t: number) => 
         try { inits.set(sid, fn(stateOf.get(sid)!)(scope)); } catch { inits.set(sid, new Unknown()); }
       }
       const v = inits.get(sid);
+      // (a form's state, compiler/walk.ts: `$error` is null until a handler sets it, whatever the rest of its init reads)
+      if (v instanceof Unknown && FORM.test(fns[stateOf.get(sid)!]!)) return new Proxy({}, { get: (_, k) => { if (k == '$error') { erred = true; return err; } throw new Unknown(); }, has() { throw new Unknown(); } });
       if (v instanceof Unknown || v == null || typeof v != 'object') throw new Unknown();
       return v;
     },
@@ -701,7 +706,9 @@ export function firstFrame(ir: DrawIn['ir'], fns: string[], has: (t: number) => 
     // (only `$.$sN.field…` reads, literals and operators: no other name, so no helper, global or row value)
     const rest = fns[f]!.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`[^`$]*`/g, '""').replace(/^\(\$\) =>/, '').replace(/\$\.\$s\d+/g, '0').replace(/\$\.\$(?:r|meta)\.(?=[A-Za-z_$])/g, '0.').replace(/\??\.[A-Za-z_$][\w$]*/g, '');
     if ([...rest.matchAll(/[A-Za-z_$][\w$]*/g)].some((m) => !['true', 'false', 'null', 'undefined', 'typeof', 'void'].includes(m[0]))) return new Unknown();
-    try { return fn(f)(scope); } catch { return new Unknown(); }
+    // (a form's `$error` is null, or undefined when its init throws (scope.ts: `{}`): a value both give alike, the
+    // conditions' (null and undefined: no template, no row))
+    try { err = null; erred = false; const v = fn(f)(scope); if (!erred) return v; err = undefined; const w = fn(f)(scope); return Object.is(v, w) || (v == null && w == null) ? v : new Unknown(); } catch { return new Unknown(); }
   };
   const ids = new Set<number>(), skip = new Set<Binding>(), todo: number[] = [], decided = new Map<Binding, unknown>();
   const visit = (list: NodeDef[]) => {
