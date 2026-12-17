@@ -12,6 +12,7 @@
 import type * as acorn from 'acorn';
 import { runtimeApi, type ApisDef } from '../../compiler/apis.js';
 import { parseExpression } from '../../compiler/parse.js';
+import { BAD_KEY } from '../../shared/keys.js';
 import type { Binding, NodeDef, ResourceDef } from '../../ir.js';
 import type { Cx } from './emit-dom.js';
 import type { Imports } from './imports.js';
@@ -297,10 +298,34 @@ function emit(d: DrawIn, out: number[]): string {
   const head = [...im.lines(d.format), ...(d.pre ? [d.pre.code] : []), `const ${L.T} = (self.sn$T = [${T.map((x) => (x == null ? '' : lit(x))).join(', ').replace(/(, )+$/, '')}]);`, ...decl, ...fnLines, ...pre.outer];
   return [...head, ...body, ''].join('\n');
 
-  /** `$url` (url.ts's own `url()` on a page-like object: the scope gets the same object). */
+  /**
+   * `$url`: the names the drawn code reads, as url.ts reads them (the query's last value, a list for an array
+   * parameter, the decoded segment of the first path pattern that matches, the segment as it is when it does not
+   * decode), from `location`; url.ts's own `url()` (every name) where code reads `$url` whole or passes the scope on.
+   */
   function urlSetup(d: DrawIn): string[] {
-    if (![...used].some((i) => /\$\.\$url\b/.test(fns[i]!)) && !(helpers.has('E:g') && ir.resources.some((r) => r.paginate?.model))) return [];
-    return [`  ${d.im.rt('url', 'url')}({ $ }${ir.path?.length || ir.urlArrays?.length ? `, ${lit(ir.path ?? [])}` : ''}${ir.urlArrays?.length ? `, ${lit(ir.urlArrays)}` : ''});`];
+    const reads = [...used].map((i) => fns[i]!), models = helpers.has('E:g') ? ir.resources.flatMap((r) => (r.paginate?.model ? [r.paginate.model] : [])) : [];
+    if (!reads.some((f) => /\$\.\$url\b/.test(f)) && !models.length) return [];
+    // (`$` passed on: whole; but for a state's init wrapped by the compiler, `(($) => …)($)`, compiler/walk.ts)
+    const whole = reads.some((f) => /\$\.\$url\b(?!\??\.[A-Za-z_$])/.test(f) || /(?<![\w$.])\$(?![\w$.])/.test(f.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g, '""').replace(/^\(\$(?:, \w+)?\) =>/, '').replace(/^ Object\.assign\(\(\(\$\) =>([\s\S]*)\)\(\$\), \{ \$error: null \}\)$/, '$1')));
+    const names = [...new Set([...reads.flatMap((f) => [...f.matchAll(/\$\.\$url\??\.([A-Za-z_$][\w$]*)/g)].map((m) => m[1]!)), ...models])];
+    if (whole || names.some((n) => BAD_KEY.test(n))) return [`  ${d.im.rt('url', 'url')}({ $ }${ir.path?.length || ir.urlArrays?.length ? `, ${lit(ir.path ?? [])}` : ''}${ir.urlArrays?.length ? `, ${lit(ir.urlArrays)}` : ''});`];
+    const pats = (ir.path ?? []).map((p) => p.split('/').filter(Boolean)), arr = ir.urlArrays ?? [];
+    let seg = false, dec = false;
+    const value = (n: string) => {
+      if (arr.includes(n)) return `q.getAll(${lit(n)})`;
+      const q = `g(${lit(n)})`, last = pats.findLastIndex((p) => p.includes(':' + n));
+      // (the patterns up to the last that has the name: the first that matches decides)
+      return pats.slice(0, last + 1).map((p) => {
+        seg = true;
+        const test = [`s.length == ${p.length}`, ...p.flatMap((x, i) => (x[0] == ':' ? [] : [`s[${i}] == ${lit(x)}`]))].join(' && ');
+        const i = p.indexOf(':' + n);
+        if (i >= 0) dec = true;
+        return `${test} ? ${i >= 0 ? `d(s[${i}])` : q} : `;
+      }).join('') + q;
+    };
+    const fields = names.map((n) => `${/^[A-Za-z_$][\w$]*$/.test(n) ? n : lit(n)}: ${value(n)}`);
+    return [`  { const q = new URLSearchParams(location.search), g = (k) => q.getAll(k).pop()${seg ? ', s = location.pathname.split("/").filter(Boolean)' : ''}${dec ? ', d = (x) => { try { return decodeURIComponent(x); } catch { return x; } }' : ''}; $.$url = { __proto__: null, ${fields.join(', ')} }; }`];
   }
 }
 

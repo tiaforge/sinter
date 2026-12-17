@@ -113,6 +113,12 @@ const EXTRA: Record<string, Fixture> = {
   <input data-sn-model="d"><template data-sn-if="!$error"><i>no error</i></template></form>
 <form data-sn-state="{ n: me.name.length }" data-sn-on-submit="n = 1"><template data-sn-if="$error"><b class="errs2">e</b></template><template data-sn-if="$error === null"><b>null</b></template><p data-sn-text="'n' + n"></p></form>`),
   },
+  // `$url` from path patterns (the first that matches decides; one without the name: the query's) and the query (the
+  // last value of a name; a list for an array parameter)
+  'd-url': {
+    html: `<!doctype html><html lang="en" data-sn-path="/p/:user/:tab /x/:tab /p/:user"><head><title>t</title></head><body>
+<p data-sn-text="[$url.user, $url.tab, $url.q, $url.tags].join('|')"></p><input type="checkbox" value="a" data-sn-model="$url.tags"></body></html>`,
+  },
   // `data-sn-signed-in` with a condition: signed out and the condition true, nothing is drawn (the visitor goes to sign in)
   'd-guard': {
     html: `<!doctype html><html data-sn-signed-in="$url.feed == 'following'"><head><title>t</title></head><body><sn-resource name="user" src="/user"></sn-resource><p data-sn-text="'feed ' + ($url.feed ?? '-') + ' ' + !!user"></p></body></html>`,
@@ -177,7 +183,11 @@ afterEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   document.documentElement.hidden = false;
+  at('http://localhost/');
 });
+
+/** The document's URL: `href`'s path and query (the test's origin is its own). */
+const at = (href: string) => { const u = new URL(href); history.replaceState(null, '', u.pathname + u.search); };
 
 /** A container with the page's body. */
 function box(g: GeneratedPage): HTMLElement {
@@ -211,11 +221,15 @@ function both(g: GeneratedPage, st: State = {}): { paint: string; draw: string }
     document.head.append(s);
   }
   setEnv({ href: () => st.href ?? 'http://localhost/', fetch: () => new Promise<Response>(() => {}) });
+  // (the draw reads `location`, the runtime its env)
+  at(st.href ?? 'http://localhost/');
   const a = box(g);
   // (no queue of an earlier test's draw: the runtime would adopt it, CONTRACT.md "Draw pass")
   (globalThis as any).sn$q = 0;
   if (g.code) pg = new Function('sn$im', 'sn$o', g.code)(sn$im, { root: a, wire: 'late', err: () => {} }) as core.Page;
   const b = box(g);
+  // (again: the paint pass's guard may have sent the visitor away)
+  at(st.href ?? 'http://localhost/');
   if (process.env.DRAW_DUMP) console.log(g.draw);
   const draw = new Function('sn$im', g.draw!)(sn$im) as (root: ParentNode) => unknown[];
   draw(b);
@@ -223,7 +237,7 @@ function both(g: GeneratedPage, st: State = {}): { paint: string; draw: string }
 }
 
 /** The pages the draw covers, and why the others are not. */
-const COVERED = ['text', 'values', 'branches', 'lists', 'lets', 'rows', 'choice', 'runs', 'helpers', 'early', 'inline', 'single', 'd-guard', 'home', 'articles', 'd-pager', 'd-persist', 'components', 'contacts', 'd-click', 'd-when', 'd-nested', 'd-models', 'd-embed', 'd-token', 'd-contacts', 'guard', 'guard-if', 'd-form'];
+const COVERED = ['text', 'values', 'branches', 'lists', 'lets', 'rows', 'choice', 'runs', 'helpers', 'early', 'inline', 'single', 'd-guard', 'home', 'articles', 'd-pager', 'd-persist', 'components', 'contacts', 'd-click', 'd-when', 'd-nested', 'd-models', 'd-embed', 'd-token', 'd-contacts', 'guard', 'guard-if', 'd-form', 'd-url'];
 
 describe('the draw module draws what the paint pass paints', () => {
   for (const name of Object.keys(FIXTURES)) {
@@ -266,6 +280,10 @@ describe('the draw module draws what the paint pass paints', () => {
 });
 
 describe('the first frame only', () => {
+  test('`$url`: only the names the drawn code reads, from `location` (url.ts `url()` where it reads `$url` whole)', () => {
+    expect(gen('d-url').draw).toMatch(/\$\.\$url = \{ __proto__: null, user: /);
+    expect(gen('d-url').draw).not.toContain('sinter/next/url');
+  });
   test('a form\'s `$error` is null in the first frame: its error branch is not drawn, a test of null exactly is the data\'s', () => {
     const g = gen('d-form');
     expect(g.draw).not.toContain('class=\\"errs\\"');
@@ -333,6 +351,10 @@ describe('states', () => {
     ['no contacts', 'd-contacts', { data: { user: who, contacts: { contacts: [] }, books: books2 } }, 'No contacts.'],
     ['the rail collapsed', 'd-contacts', { data: { user: who, contacts: people2, books: books2 }, storage: { 'sn:nav-collapsed': 'true' } }, 'c1'],
     ['nothing embedded', 'd-contacts', { data: {} }, 'Loading'],
+    ['`$url`: two segments, the query\'s last', 'd-url', { href: 'http://localhost/p/ann%20b/fav?q=1&q=2&tags=a&tags=b&user=no' }, 'ann b|fav|2|a,b'],
+    ['`$url`: a segment that does not decode', 'd-url', { href: 'http://localhost/x/%E0%A4%A?tab=z&user=u' }, 'u|%E0%A4%A||'],
+    ['`$url`: the last pattern', 'd-url', { href: 'http://localhost/p/bob?tab=t' }, 'bob|t||'],
+    ['`$url`: no pattern', 'd-url', { href: 'http://localhost/y?user=u&tab=v&tags=c' }, 'u|v||c'],
     ['forms: no error yet', 'd-form', {}, 'no error'],
     ['forms: their data embedded', 'd-form', { data: { me: { name: 'Ada' } } }, 'n3'],
   ];

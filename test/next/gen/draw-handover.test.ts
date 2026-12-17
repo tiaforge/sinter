@@ -103,7 +103,8 @@ const mount = (gp: GeneratedPage, b: HTMLElement) => pages.push(new Function('sn
 /** Runs the page's head script, its requests answered by `fetch` (its map is handover.ts's: `MAP`, read once when it ran). */
 const head = (gp: GeneratedPage, fetch: (u: string) => Promise<Response>) =>
   new Function('self', 'location', 'localStorage', 'fetch', 'Map', gp.early!.script!)(globalThis, new URL(HREF()), localStorage, fetch, function () { return MAP; });
-const env = (fetch: (r: Request) => Promise<Response>) => setEnv({ href: HREF, fetch, storage: () => localStorage });
+// (the draw reads `location`, the runtime its env)
+const env = (fetch: (r: Request) => Promise<Response>) => { history.replaceState(null, '', '/article/hello'); setEnv({ href: HREF, fetch, storage: () => localStorage }); };
 const mw = () => { R.mw = [(r, next) => { const h = new Headers(r.headers); h.set('x-app', '1'); return next(new Request(r, { headers: h })); }]; };
 
 /** The paint pass alone (no draw: its own `T`; no map), its requests answered by `by` (by resource name): what it shows. */
