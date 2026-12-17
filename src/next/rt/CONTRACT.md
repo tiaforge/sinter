@@ -883,6 +883,6 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   tasks file: 109 B of 10014; writers as a table read by a loop: at most ~40 B before the loop's own bytes, not
   done). Done: the first-render loader in the module's own frame loop; the resource code's pager paths only for the
   page's pager kinds; templates with shorter attributes (gen/tpl-html.ts `shortHtml`: the same nodes, in every module's
-  `T`); a shorter URL check (the same check); no foreign-content set without foreign templates. Caley (en): contacts
-  4151 -> 4067, settings 4606 -> 4512, search 4732 -> 4656, tasks 10014 -> 9924, mail view 12573 -> 12445; RealWorld:
-  home 5463 -> 5315, profile 5363 -> 5205, article 3056 -> 2966, editor 3648 -> 3560.
+  `T`); a shorter URL check (the same check); no foreign-content set without foreign templates; the roots in one walk.
+  Caley (en): contacts 4151 -> 4042, settings 4606 -> 4488, search 4732 -> 4636, tasks 10014 -> 9902, mail view 12573 ->
+  12405; RealWorld: home 5463 -> 5286, profile 5363 -> 5180, article 3056 -> 2952, editor 3648 -> 3539.
