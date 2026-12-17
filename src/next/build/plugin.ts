@@ -101,6 +101,9 @@ export interface NextBackend {
 const RT_DIR = (): string => fileURLToPath(new URL('../rt/', import.meta.url));
 const PKG = (): string => fileURLToPath(new URL('../../../package.json', import.meta.url));
 const SELF = '@tiaforge-ui/sinter';
+/** `memo()`'s module, as apps import it, and its file beside this module's (a draw module gets `DRAW_MEMO`'s) */
+const MEMO_SPEC = `${SELF}/memo`;
+const isMemo = (id: string): boolean => ['.ts', '.js'].some((e) => { const f = fileURLToPath(new URL(`../../memo${e}`, import.meta.url)); try { return existsSync(f) && realpathSync(id.replace(/[?#].*$/, '')) === realpathSync(f); } catch { return false; } });
 
 /** A runtime module's file (`core` -> .../rt/core.ts or .js), or null when there is none of that name. */
 export function rtFile(name: string): string | null {
@@ -204,6 +207,8 @@ const ENTRY = 'sinter-page.html.js';
  */
 interface Job {
   code: string; entry: string; dyn: Map<string, number>; specs: Map<string, string>; mods?: Map<string, string>; bridge?: Bridge | null; probe?: Map<string, string[]> | null; draw?: boolean;
+  /** the build is the page's draw module's (its `memo()` is `DRAW_MEMO`'s) */
+  drawing?: boolean;
   /** the page's transform of the app's modules (`NextDeps.fold`), and whether a message's reference becomes a function */
   fold?: ((code: string, id: string, ref: string | null) => string | null) | null;
   refs?: boolean;
@@ -212,6 +217,12 @@ interface Job {
 /** `r(f)` is `f`: a message referenced without a call, as `NextDeps.fold` writes it (left in a script: built again) */
 const MSG_REF = '\0sinter:msg-ref';
 
+/**
+ * `@tiaforge-ui/sinter/memo` in a draw module: the draw runs once, so `memo()` keeps nothing (the function called
+ * through, `clear()` there); the rest of the module (`keyOf`, `MEMO_OF`) as it is.
+ */
+const DRAW_MEMO = '\0sinter:draw-memo:';
+const drawMemo = (real: string) => `export * from ${JSON.stringify(real)};\nexport const memo = (f) => { const g = function (...a) { return f.apply(this, a); }; g.clear = () => {}; return g; };\n`;
 /** where a first-render script names a lazy chunk (`import("__SN_LAZY_3__")`), until the chunk's URL replaces it */
 const LAZY_MARK = /(["'`])__SN_LAZY_(\d+)__\1/g;
 type Chunk = { type: string; fileName: string; code?: string; map?: object | null; moduleIds?: string[] };
@@ -424,8 +435,13 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
       plugins: [{
         name: 'sinter:next-render-entry', enforce: 'pre',
         async resolveId(id, importer) {
-          if (id === job.entry || job.mods?.has(id) || id.startsWith(BRIDGED)) return id;
+          if (id === job.entry || job.mods?.has(id) || id.startsWith(BRIDGED) || id.startsWith(DRAW_MEMO)) return id;
           if (id === MSG_REF) return { id, moduleSideEffects: false };
+          // (by its name, or its file: an app's alias may name it so)
+          if (job.drawing && !importer?.startsWith(DRAW_MEMO) && (id === MEMO_SPEC || /[/\\]memo\.[jt]s$/.test(id))) {
+            const real = id === MEMO_SPEC ? await this.resolve(id, importer, { skipSelf: true }) : { id, external: false };
+            if (real && !real.external && isMemo(real.id)) return { id: DRAW_MEMO + real.id, moduleSideEffects: false };
+          }
           if (id.endsWith(COPIED)) return { id, moduleSideEffects: false };
           const rt = resolveRt(id, effects()), b = job.bridge;
           if (!b) return rt;
@@ -433,7 +449,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
           const to = rt ?? await this.resolve(id, importer, { skipSelf: true });
           return to && !(to as { external?: unknown }).external && b.mods.has(to.id) ? { id: BRIDGED + to.id, moduleSideEffects: false } : to;
         },
-        load: (id) => (id === job.entry ? job.code : id === MSG_REF ? 'export const r = (f) => f;\n' : job.mods?.get(id) ?? (id.startsWith(BRIDGED) ? bridgeModule(job.bridge!, id.slice(BRIDGED.length))
+        load: (id) => (id === job.entry ? job.code : id === MSG_REF ? 'export const r = (f) => f;\n' : id.startsWith(DRAW_MEMO) ? drawMemo(id.slice(DRAW_MEMO.length)) : job.mods?.get(id) ?? (id.startsWith(BRIDGED) ? bridgeModule(job.bridge!, id.slice(BRIDGED.length))
           : id.endsWith(COPIED) ? readFileSync(id.slice(0, -COPIED.length), 'utf8') : null)),
         generateBundle(_, bundle) {
           // (a probe: the modules the first script holds, and their exports)
@@ -511,7 +527,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
         // the draw module (no runtime in it), then the page's scripts with the runtime's adoption of it (`DRAW_FLAG`)
         job.draw = false;
         job.fold = deps.fold?.(rel, p.lang ?? null) ?? null;
-        if (p.draw) { job.code = p.draw; draw = await one(); job.draw = true; }
+        if (p.draw) { job.code = p.draw; job.drawing = true; try { draw = await one(); } finally { job.drawing = false; } job.draw = true; }
         if (p.rest) {
           // the first script as it is (what it holds), the rest module against it, then the first script again with
           // what the rest module reads from it and the rest module's URL

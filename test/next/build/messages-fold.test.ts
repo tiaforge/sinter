@@ -5,9 +5,9 @@
 // a call's text, a parameter filled, `getLocale()` (also as a value), and a message referenced without a call (left
 // as written: the proxy's own behaviour, its entry registered where the messages module reads it, since a next page
 // has no dictionary element for its app modules). A page whose app modules only call messages has no messages module
-// in its draw file.
+// in its draw file; a draw module's `memo()` keeps nothing (the function called through), with the same results.
 import { createServer as http, type Server } from 'node:http';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, extname, join, resolve } from 'node:path';
 import { build } from 'vite';
@@ -102,11 +102,17 @@ describe.skipIf(!chromium)('the built-in messages in a next page\'s app modules,
     }, 30_000);
   }
 
-  test('a draw file whose app modules only call messages has no messages module', () => {
+  test('a draw file whose app modules only call messages has no messages module; a draw module\'s memo() keeps nothing', () => {
     for (const lang of ['en', 'de']) {
       for (const name of ['calls', 'loc', 'memo']) expect(drawOf(lang, name)).not.toContain('sinter.i18n');
+      // (memo()'s cache: its 4 MiB bound and its keys)
+      expect(drawOf(lang, 'memo')).not.toMatch(/4194304|4\s*\*\s*1024/);
       // (a reference left as written: the module, and the entry where it reads it)
       expect(drawOf(lang, 'refs')).toContain('sinter.i18n');
     }
+    // the first-render files keep memo()'s cache
+    const assets = readdirSync(join(out, 'assets')).filter((f) => /^en-memo-[\w-]{8}\.js$/.test(f) && !f.includes('-draw-'));
+    expect(assets.length).toBe(1);
+    expect(readFileSync(join(out, 'assets', assets[0]!), 'utf8')).toMatch(/4194304|4\s*\*\s*1024/);
   });
 });
