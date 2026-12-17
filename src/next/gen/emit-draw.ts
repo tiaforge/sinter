@@ -9,7 +9,9 @@
 //
 // What it does not cover gives no draw module (`Draw.code` null, `Draw.reason` saying what): the page keeps its paint
 // pass alone. test/next/gen/draw.test.ts compares the drawn DOM with the paint pass's, byte for byte, for every fixture.
+import type * as acorn from 'acorn';
 import { runtimeApi, type ApisDef } from '../../compiler/apis.js';
+import { parseExpression } from '../../compiler/parse.js';
 import type { Binding, NodeDef, ResourceDef } from '../../ir.js';
 import type { Cx } from './emit-dom.js';
 import type { Imports } from './imports.js';
@@ -131,7 +133,7 @@ function emit(d: DrawIn, out: number[]): string {
   // (only what the first frame can render: firstFrame)
   // (the early resources it draws: not one whose data shows a component's script, `cmpGated`)
   const gated = d.early?.length ? cmpGated(ir, fns) : new Set<string>(), early = new Set((d.early ?? []).filter((n) => !gated.has(n)));
-  const { ids, skip, decided } = firstFrame(ir, fns, (t) => d.templates[t] != null, (r) => token(d, r) != null, early), helpers = new Set<string>();
+  const { ids, skip, decided } = firstFrame(ir, fns, (t) => d.templates[t] != null, (r) => { const t = r.call ? null : token(d, r); return !!t && tokenNeed(d, r, t) !== false; }, early), helpers = new Set<string>();
   /** a value binding that writes nothing here: left to the runtime, or a value the HTML has (`Binding.pw`) */
   const quiet = (b: Binding) => skip.has(b) || (!!b.pw && VALUE.has(b.k));
   const need = (h: string) => { helpers.add(h); return L[h] ?? h; };
@@ -344,6 +346,19 @@ function resources(d: DrawIn, early: Set<string>, F: (i: number) => string, need
   const out: string[] = [];
   const byScope = new Map<number, string[]>();
   const order: number[] = [];
+  // the token each resource's GET needs (`a`): decided at build where the URL's path says (`needsToken`); none after
+  // the early code's sign-in guard over the same token with no condition (the draw only runs signed in, `self.sn$si`);
+  // one storage and key for the page: the module reads it as such (`a` then only says whether, `1`, or which paths)
+  const toks = new Map<ResourceDef, { s: string; k: string; b: string; r?: string[]; need: boolean | null }>();
+  for (const r of ir.resources) {
+    const t = want.has(r.name) && !r.call ? token(d, r) : null;
+    if (!t) continue;
+    const need = tokenNeed(d, r, t);
+    if (need !== false || (r.so && r.data != null)) toks.set(r, { ...t, need });
+  }
+  const one = new Set([...toks.values()].map((t) => t.s + t.k)).size == 1 ? [...toks.values()][0]! : null;
+  if (one) need(`E:a1:${one.s}:${one.k}`);
+  if ([...toks.values()].some((t) => t.need == null)) need('E:m');
   for (const r of ir.resources) {
     if (r.paginate?.mode == 'keyset') no('keyset pagination');
     if (r.paginate && r.call) no('a paginated `call` resource');
@@ -354,7 +369,7 @@ function resources(d: DrawIn, early: Set<string>, F: (i: number) => string, need
     if (r.order && fns.some((f) => /\$\.\$locale\s*=(?!=)/.test(f))) no('`order` with `$locale` writes');
     if (!want.has(r.name)) continue;
     // (a `call` resource's "URL" is its arguments: res-call.ts; it never takes a token)
-    const tok = r.call ? null : token(d, r);
+    const t = toks.get(r), tok = t && lit({ ...(one ? {} : { s: t.s, k: t.k }), ...(t.need == null ? { b: t.b, r: t.r } : t.need ? {} : { r: [] }) }).replace(/^\{\}$/, '1');
     const o: string[] = [];
     if (r.when != null) o.push(`w: ${F(r.when)}`);
     if (r.key) o.push(`k: ${lit(r.key)}`);
@@ -434,8 +449,8 @@ export function cmpGated(ir: DrawIn['ir'], fns: string[]): Set<string> {
   return out;
 }
 
-/** The token of the API resource `r` requests from, as `{ s, k, b, r }` code (`so`: signed out), or null for none. */
-function token(d: DrawIn, r: ResourceDef): string | null {
+/** The token of the API resource `r` requests from (`b` the API's base, `r` the paths that need it), or null for none. */
+function token(d: DrawIn, r: ResourceDef): { s: string; k: string; b: string; r?: string[] } | null {
   const start = urlStart(d.fns[r.u!]!);
   if (!tokenApi(d.apis, start)) return null;
   const list = d.apis?.list ?? [];
@@ -444,7 +459,53 @@ function token(d: DrawIn, r: ResourceDef): string | null {
   for (const a of list) if (start != null && (a.base == '' || start.startsWith(a.base)) && a.base.length >= (best?.base.length ?? -1)) best = a;
   if (!best?.token || list.some((a) => a != best && a.token && start != null && a.base.startsWith(start))) throw new Skip('a resource whose API the URL does not settle');
   const t = runtimeApi(best).t!;
-  return lit({ s: t.s, k: t.k, b: best.base, ...(t.r ? { r: t.r } : {}) });
+  return { s: t.s, k: t.k, b: best.base, ...(t.r ? { r: t.r } : {}) };
+}
+
+/** Whether resource `r`'s first load needs its token `t` (`needsToken`); false after the early code's sign-in guard over it. */
+function tokenNeed(d: DrawIn, r: ResourceDef, t: { s: string; k: string; b: string; r?: string[] }): boolean | null {
+  const si = d.ir.si;
+  return d.pre?.si && si && si.f == null && si.t.s == t.s && si.t.k == t.k ? false : needsToken(d.fns[r.u!]!, t);
+}
+
+/**
+ * Whether a GET of resource `r`'s URL needs its API's token (req-token.ts `needs`: no `r`, every path; else a path
+ * that is one of `r`'s, a `{…}` segment any one): true, false, or null when only the URL at run time tells (a value's
+ * segment where a path has a word). The URL's path read at build: its literals (characters a URL keeps as they are)
+ * and `$hv` values (one segment each: `$hv` encodes `/` and refuses dot segments), up to its query (`?`, `#`, `$hq`).
+ */
+export function needsToken(fn: string, t: { b: string; r?: string[] }): boolean | null {
+  if (!t.r) return true;
+  let f: acorn.Expression;
+  try { f = parseExpression(fn); } catch { return null; }
+  if (f.type != 'ArrowFunctionExpression' || f.body.type == 'BlockStatement') return null;
+  // the URL as text, `\0` for each value
+  const terms: acorn.Expression[] = [];
+  const flat = (n: acorn.Expression) => { if (n.type == 'BinaryExpression' && n.operator == '+') { flat(n.left as acorn.Expression); flat(n.right); } else terms.push(n); };
+  flat(f.body);
+  let url = '';
+  for (const [i, x] of terms.entries()) {
+    if (x.type == 'Literal' && typeof x.value == 'string') { url += x.value; continue; }
+    const call = x.type == 'CallExpression' && x.callee.type == 'Identifier' ? x.callee.name : null;
+    if (call == '$hv' && x.type == 'CallExpression' && x.arguments.length == 1) { url += '\0'; continue; }
+    // (`$hq`: the query, "" or `?…`, the URL's end)
+    if (call == '$hq' && i == terms.length - 1) { url += '?'; break; }
+    return null;
+  }
+  // (the API's base: the URL's start, as req-token.ts `pathOf` cuts it)
+  const base = t.b.replace(/\/$/, '');
+  if (!url.startsWith(base) || !(base ? /^(https?:\/\/[a-z0-9.-]+(:\d+)?)?\/[\w\-~!$&()*+,;=:@/]*$/i.test(base) || /^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(base) : /^\//.test(url))) return null;
+  const path = url.slice(base.length).split(/[?#]/)[0] || '/';
+  if (!/^\/[\w\-~!$&()*+,;=:@/\0]*$/.test(path)) return null;
+  const segs = path.split('/');
+  let maybe = false;
+  for (const op of t.r) {
+    const a = op.split('/');
+    if (a.length != segs.length) continue;
+    if (a.every((w, j) => w[0] == '{' || w == segs[j])) return true;
+    if (a.every((w, j) => w[0] == '{' || w == segs[j] || segs[j]!.includes('\0'))) maybe = true;
+  }
+  return maybe ? null : false;
 }
 
 /** The helper functions the body uses (`L` their names): those inside `draw` (`inner`, they read `root` / `Q`) and the module's (`outer`). */
@@ -555,6 +616,8 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
     );
     // (only the code of the features the page's resources use: `F` the features, tagged lines left out otherwise)
     const F = new Set([...h].filter((x) => x.startsWith('E:')).map((x) => x.slice(2)));
+    // (one token for the page: its storage and key)
+    const a1 = [...F].find((x) => x.startsWith('a1:')), one = a1 ? [a1[3]!, a1.slice(5)] as const : null;
     if (F.has('o')) outer.push(`let ${L.col};`);
     const x = (...ls: Array<string | [string, string]>) => ls.flatMap((l) => (typeof l == 'string' ? [l] : [...l[0]].every((f) => F.has(f)) ? [l[1]] : []));
     const kl = F.has('k') || F.has('l');
@@ -569,7 +632,7 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
       ['g', `      if (!g.a) { meta.page = 1; q = g.m ? Math.max(parseInt($.$url[g.m]) || 1, 1) : 1; }`],
       ['g', `      if (url != null) url += (url.includes("?") ? "&" : "?") + new URLSearchParams(g.a ? { [g.l]: g.z, [g.d[0]]: g.d[1] } : { [g.p]: g.o ? (q - 1) * g.z : q, [g.l]: g.z });`],
       ['g', `    }`],
-      ['a', `    const tok = o.a && (() => { try { return (o.a.s == "s" ? sessionStorage : localStorage).getItem(o.a.k) || null; } catch { return null; } })();`],
+      ['a', `    const tok = o.a && (() => { try { return ${one ? `${one[0] == 's' ? 'sessionStorage' : 'localStorage'}.getItem(${lit(one[1])})` : '(o.a.s == "s" ? sessionStorage : localStorage).getItem(o.a.k)'} || null; } catch { return null; } })();`],
       ['e', `    const t = o.e != null && (root.ownerDocument ?? root).head?.querySelector(\`script[data-sn="\${o.e}"]\`)?.textContent?.trim();`],
       ['b', `    let b = E;`],
       ['e', `    if (t && url != null${F.has('S') ? ' && !(o.so && tok != null)' : ''}) try { b = JSON.parse(t); } catch {}`],
@@ -600,7 +663,7 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
       ['c', `    } catch {}`],
       // no URL: no load (the first run's URL is null as before); signed out of a token it needs: loaded empty
       `    if (url == null) return;`,
-      ['a', `    if (o.a && tok == null && (!o.a.r || o.a.r.some((p) => ${L.same}(p, ${L.path}(o.a.b, url))))) { $.$r[name] = empty;${F.has('t') ? ' if (o.t) meta.total = null;' : ''} meta.loadedAt = new Date(); return; }`],
+      ['a', `    if (o.a && tok == null${F.has('m') ? ` && (!o.a.r || o.a.r.some((p) => ${L.same}(p, ${L.path}(o.a.b, url))))` : F.has('S') ? ' && !o.a.r' : ''}) { $.$r[name] = empty;${F.has('t') ? ' if (o.t) meta.total = null;' : ''} meta.loadedAt = new Date(); return; }`],
       `    meta.loading = true;`,
       `  };`,
     ));
@@ -615,7 +678,7 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
       // (again: what it drew goes, then the drawing; not once the runtime took the queue, nor over a visitor's events)
       inner.push(`  ${L.rd} = () => { if (self.sn$q == ${L.Q} && !self.sn$e?.length) { for (let i = 1; i < ${L.Q}.length; i += 3) for (let n = ${L.Q}[i], x; n; n = n == ${L.Q}[i + 1] ? 0 : x) { x = n.nextSibling; n.remove(); } ${L.draw}(root); } };`);
     }
-    if (F.has('a')) outer.push(
+    if (F.has('m')) outer.push(
       `const ${L.same} = (op, p) => { const a = op.split("/"), b = p.split("/"); return a.length == b.length && a.every((w, j) => w[0] == "{" || w == b[j]); };`,
       `const ${L.path} = (b, u) => new URL(u, location.href).href.slice(new URL(b || "/", location.href).href.replace(/\\/$/, "").length).split(/[?#]/)[0] || "/";`,
     );

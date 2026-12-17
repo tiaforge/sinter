@@ -9,7 +9,7 @@ import * as core from '../../../src/next/rt/core.js';
 import { R } from '../../../src/next/rt/req.js';
 import { setEnv } from '../../../src/next/rt/env.js';
 import { generatePage, type GeneratedPage } from '../../../src/next/gen/index.js';
-import { safeStart, selfStart } from '../../../src/next/gen/emit-draw.js';
+import { needsToken, safeStart, selfStart } from '../../../src/next/gen/emit-draw.js';
 import { compileFixture, fixtureOpts, FIXTURES, type Fixture } from './fixtures.js';
 
 const RT = '@tiaforge-ui/sinter/next/';
@@ -346,6 +346,33 @@ describe('states', () => {
       if (has) expect(draw).toContain(has);
     });
   }
+});
+
+describe('a resource\'s need of the token, decided at build where its URL\'s path says (req-token.ts `needs`)', () => {
+  const t = { b: 'https://api.x.org/api', r: ['/user', '/articles/feed', '/profiles/{username}/follow'] };
+  test.each([
+    ['"https://api.x.org/api/user"', true],
+    ['"https://api.x.org/api/tags"', false],
+    ['"https://api.x.org/api/user?x=1"', true],
+    ['"https://api.x.org/api/articles/feed" + $hq([["tag", $.$url.tag]])', true],
+    ['"https://api.x.org/api/articles" + $hq([["tag", $.$url.tag]])', false],
+    ['"https://api.x.org/api/profiles/" + $hv($.$url.u)', false],
+    ['"https://api.x.org/api/profiles/" + $hv($.$url.u) + "/follow"', true],
+    // (a value where a path has a word: the URL at run time tells)
+    ['"https://api.x.org/api/articles/" + $hv($.$url.slug)', null],
+    ['"https://api.x.org/api/" + $hv($.$url.a)', null],
+    ['"https://api.x.org/api/art" + $hv($.$url.a) + "/feed"', null],
+    // (any other shape, a base it does not start with, characters a URL may change)
+    ['"https://api.x.org/api/" + $.$url.a', null],
+    ['"https://api.x.org/apix/user"', null],
+    ['"https://api.x.org/api/us%65r"', null],
+    ['"https://api.x.org/api/a/../user"', null],
+  ])('%s: %s', (u, want) => expect(needsToken(`($) => ${u}`, t)).toBe(want));
+  test('no paths: every GET needs it', () => expect(needsToken('($) => "/x"', { b: '' })).toBe(true));
+  test('the page\'s origin as the base', () => {
+    expect(needsToken('($) => "/user"', { b: '', r: ['/user'] })).toBe(true);
+    expect(needsToken('($) => "https://o.org/user"', { b: '', r: ['/user'] })).toBe(null);
+  });
 });
 
 // the draw module's size, by what makes it: each guard keeps one kind of code out that a page does not need
