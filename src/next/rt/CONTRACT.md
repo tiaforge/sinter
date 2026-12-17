@@ -765,7 +765,9 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    `click` and the page's types), sets `sn$e` to 0, and in a microtask (after `split()`) passes each queued event to
    the page's root listener: an event on an element with handlers is queued for the rest module and replayed
    (split.ts), as an event between the passes is today.
-7. **Loading the rest.** The build appends to the draw script the loader of the page's first-render script (a file):
+7. **Loading the rest.** The draw script's loader of the page's first-render script (a file; in a generated module
+   its own start's frame loop, emit-draw.ts `selfStart`, the URL written by the build in place of `FIRST_MARK`, -35 B
+   gzip per page; a module the build did not generate gets plugin.ts `drawLoader` appended):
    inserted (`<script src>`, async: low priority) at the first frame once the document is parsed
    (`requestAnimationFrame`: no frame is drawn before the stylesheets are in, so the request leaves as soon as they
    are, not beside them), and run after that frame is painted (its response is a later task); nothing with `sn$si`.

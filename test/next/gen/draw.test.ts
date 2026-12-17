@@ -9,7 +9,7 @@ import * as core from '../../../src/next/rt/core.js';
 import { R } from '../../../src/next/rt/req.js';
 import { setEnv } from '../../../src/next/rt/env.js';
 import { generatePage, type GeneratedPage } from '../../../src/next/gen/index.js';
-import { needsToken, safeStart, selfStart } from '../../../src/next/gen/emit-draw.js';
+import { FIRST_MARK, needsToken, safeStart, selfStart } from '../../../src/next/gen/emit-draw.js';
 import { compileFixture, fixtureOpts, FIXTURES, type Fixture } from './fixtures.js';
 
 const RT = '@tiaforge-ui/sinter/next/';
@@ -495,5 +495,19 @@ describe('the draw module starts itself', () => {
     await frame();
     await frame();
     expect(calls).toEqual([1]);
+  });
+
+  // (a build's module: the first-render file inserted at that first frame too, after the drawing's start; not after a
+  // sign-in redirect; plugin.ts writes its URL in place of FIRST_MARK)
+  test('with the loader: the first-render file inserted at the first frame once parsed, after the drawing; none signed out', async () => {
+    for (const si of [false, true]) {
+      const calls: string[] = [], added: string[] = [];
+      const code = selfStart({ draw: 'D', done: 'n', go: 'g', ee: 'e' }, [], false, true).filter((l) => !l.startsWith('export ')).join('\n');
+      const head = { append: (x: HTMLScriptElement) => { added.push(x.getAttribute('src')!); calls.push('load'); } };
+      const doc = new Proxy(document, { get: (t, k) => (k == 'head' ? head : typeof (t as any)[k] == 'function' ? (t as any)[k].bind(t) : (t as any)[k]) });
+      new Function('D', 'document', 'self', code)(() => calls.push('draw'), doc, si ? { sn$si: 1 } : {});
+      await frame();
+      expect({ calls, added }).toEqual(si ? { calls: ['draw'], added: [] } : { calls: ['draw', 'load'], added: [FIRST_MARK] });
+    }
   });
 });

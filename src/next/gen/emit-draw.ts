@@ -298,7 +298,7 @@ function emit(d: DrawIn, out: number[]): string {
     ...(helpers.has('W') ? ['  for (const f of sel) f();'] : []),
     `  return ${L.Q};`,
     '}',
-    ...(d.format == 'module' ? selfStart(L, ir.ev ?? [], hasHandlers(ir)) : [`return ${L.draw};`]),
+    ...(d.format == 'module' ? selfStart(L, ir.ev ?? [], hasHandlers(ir), true) : [`return ${L.draw};`]),
   ];
   out.push(...ids);
   // (`self.sn$T`: the runtime's first-render module takes these templates from here, CONTRACT.md "Draw pass")
@@ -344,7 +344,10 @@ const hasHandlers = (ir: DrawIn['ir']): boolean => [...ir.roots, ...ir.templates
  * drawing once the document is parsed (`readystatechange`, a frame loop as a fallback), once; after the next frame when
  * the stylesheets are in by then (the static frame paints first, "Draw pass" 1).
  */
-export function selfStart(L: Record<string, string>, ev: string[], handlers: boolean): string[] {
+/** where a build's draw module names its page's first-render file, until the build writes its URL (plugin.ts) */
+export const FIRST_MARK = '__SN_FIRST__';
+
+export function selfStart(L: Record<string, string>, ev: string[], handlers: boolean, load = false): string[] {
   const { draw, done, go, ee } = L as Record<'draw' | 'done' | 'go' | 'ee', string>;
   return [
     ...(handlers ? [`const ${ee} = (self.sn$e = []);`, `${ee}.f = (e) => ${ee}.push(e);`, `for (const t of ${lit([...new Set(['click', ...ev.filter((x) => NATIVE.has(x))])])}) document.addEventListener(t, ${ee}.f, true);`] : []),
@@ -352,7 +355,10 @@ export function selfStart(L: Record<string, string>, ev: string[], handlers: boo
     // (stylesheets in: a frame is due; it paints the HTML's static frame, then this draws. `done` 2: waiting for it)
     `const ${go} = (x) => { if (!${done} && document.readyState != "loading") { const s = document.querySelectorAll("link[rel=stylesheet]"); if (x !== 1 && s.length && [...s].every((l) => l.sheet)) { ${done} = 2; requestAnimationFrame(() => setTimeout(() => { ${done} = 0; ${go}(1); })); } else { ${done} = 1; ${draw}(); } } };`,
     `document.addEventListener("readystatechange", ${go});`,
-    `requestAnimationFrame(function f() { if (!${done}) document.readyState == "loading" ? requestAnimationFrame(f) : ${go}(); });`,
+    // (`load`: the page's first-render file inserted at the same first frame once the document is parsed, after the
+    // drawing's start, plugin.ts `drawLoader`'s: not after a sign-in redirect, `self.sn$si`)
+    load ? `requestAnimationFrame(function f() { if (document.readyState == "loading") return requestAnimationFrame(f); ${done} || ${go}(); self.sn$si || document.head.append(Object.assign(document.createElement("script"), { src: ${lit(FIRST_MARK)} })); });`
+      : `requestAnimationFrame(function f() { if (!${done}) document.readyState == "loading" ? requestAnimationFrame(f) : ${go}(); });`,
     `${go}();`,
     `export default ${draw};`,
   ];

@@ -24,7 +24,7 @@ import type { InlineConfig, Plugin, ResolvedConfig } from 'vite';
 import type { CompileOptions, CompileResult, CompiledParts } from '../../compiler/types.js';
 import type { Switches } from '../../compiler/proc.js';
 import { generatePage } from '../gen/index.js';
-import { cmpGated } from '../gen/emit-draw.js';
+import { cmpGated, FIRST_MARK } from '../gen/emit-draw.js';
 import { RT } from '../gen/imports.js';
 import { EARLY_WARN, withDraw, withHead, withoutModule, withRender, type RenderMode, type RenderScript } from './html.js';
 import type { EarlyConfig, EarlyHead } from '../gen/inline.js';
@@ -346,6 +346,8 @@ function drawOf(rel: string, gen?: string | null): string | null {
  * data the draw cannot draw, the HTML preloads it with the stylesheets (`withDraw`). Nothing when the draw file's early
  * code sent the visitor to sign in (`self.sn$si`, CONTRACT.md "Draw pass" 12).
  */
+/** emit-draw.ts `FIRST_MARK` as the draw module's bundle writes it */
+const FIRST = new RegExp(`(["'\`])${FIRST_MARK}\\1`);
 export const drawLoader = (src: string): string =>
   `\n;(function(u,d){function f(){if(!self.sn$si)d.readyState=="loading"?requestAnimationFrame(f):d.head.append(Object.assign(d.createElement("script"),{src:u}))}requestAnimationFrame(f)})(${JSON.stringify(src)},document);\n`;
 
@@ -699,7 +701,10 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
         }
         this.emitFile({ type: 'asset', fileName, source: code });
         if (!draw) { scripts.set(rel, { src: fileName }); continue; }
-        const dcode = draw.code!.replace(/\n?\/\/# sourceMappingURL=\S*\s*$/, '') + drawLoader(pageBase(rel) + fileName);
+        // (the first-render file's URL where the module names it, emit-draw.ts `selfStart`; else, a module the build did
+        // not generate, the loader after it)
+        const raw = draw.code!.replace(/\n?\/\/# sourceMappingURL=\S*\s*$/, ''), first = JSON.stringify(pageBase(rel) + fileName);
+        const dcode = FIRST.test(raw) ? raw.replace(FIRST, () => first) : raw + drawLoader(pageBase(rel) + fileName);
         const dname = posix.join(c.build.assetsDir, `${name}-draw-${createHash('sha256').update(dcode).digest('base64url').slice(0, 8)}.js`);
         // (its map, when the app's build writes maps: the draw module's sources, for byte attribution; none by default)
         if (draw.map && sourcemap) this.emitFile({ type: 'asset', fileName: `${dname}.map`, source: JSON.stringify(draw.map) });
