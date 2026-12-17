@@ -83,7 +83,14 @@ export const caley = {
     mail: { path: '/en/mail/' }, calendar: { path: '/en/calendar/' },
     // the first contact row (not the aria-hidden placeholder rows) / the first CalDAV account's name
     contacts: { path: '/en/contacts/', shown: '.contact-row:not(.contact-placeholder)' },
-    settings: { path: '/en/settings/', shown: '.settings-account h4' }, tasks: { path: '/en/tasks/' },
+    settings: { path: '/en/settings/', shown: '.settings-account h4' },
+    // the first task's title
+    tasks: { path: '/en/tasks/', shown: '.task-title' },
+    // a query the demo calendars answer (one event, "Board Meeting Prep"; the server embeds the results); its title
+    search: { path: '/en/search/?q=meeting', shown: '.search-results .search-result strong' },
+    // one message in its own window (the reader's pop-out): the demo's Work INBOX uid 5 ("Updated Remote Work
+    // Policy", read, no thread, no attachment: the same on every visit); its body's text
+    'mail-view': { path: '/en/mail/view/?account_id=demo-work&mailbox=INBOX&uid=5', shown: '.detail-body .mail-box p' },
   },
   quick: ['mail', 'contacts', 'calendar'],
   full: ['mail', 'calendar', 'contacts', 'settings', 'tasks'],
