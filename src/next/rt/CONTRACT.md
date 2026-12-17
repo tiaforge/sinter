@@ -878,3 +878,11 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   4580 -> 4151, settings 4855 -> 4606, search 5514 -> 4732, tasks 11330 -> 10014, mail view 12445 -> 12573 (its texts,
   which before were keys). RealWorld's draw files (gzip -9): editor 4292 -> 3650, home 5954 -> 5461, profile 5875 -> 5362, article
   3315 -> 3054, settings 3790 -> 3181, login / register 2939 -> 2720.
+- A draw module's bytes (2026-12-17, attribution by kind: scripts/draw-attr.mjs and a per-line pass): its templates,
+  expressions and the app's code are most of it; its structure is cheap under gzip (every `try`/`catch` of Caley's
+  tasks file: 109 B of 10014; writers as a table read by a loop: at most ~40 B before the loop's own bytes, not
+  done). Done: the first-render loader in the module's own frame loop; the resource code's pager paths only for the
+  page's pager kinds; templates with shorter attributes (gen/tpl-html.ts `shortHtml`: the same nodes, in every module's
+  `T`); a shorter URL check (the same check); no foreign-content set without foreign templates. Caley (en): contacts
+  4151 -> 4067, settings 4606 -> 4512, search 4732 -> 4656, tasks 10014 -> 9924, mail view 12573 -> 12445; RealWorld:
+  home 5463 -> 5315, profile 5363 -> 5205, article 3056 -> 2966, editor 3648 -> 3560.
