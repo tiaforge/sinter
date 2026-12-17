@@ -244,10 +244,10 @@ function emit(d: DrawIn, out: number[]): string {
   }
 
   // resources (res.ts, res-embed.ts): in the paint pass's order, those in state scopes inside their states
-  const roots = nodes(ir.roots, (nd) => `${L.R}(${nd.id})`, '$', '  ');
+  const roots = nodes(ir.roots, (nd) => `r[${nd.id}]`, '$', '  ');
   const guard = ir.si && d.pre?.si ? [`  if (self.sn$si) return ${L.Q};`] : ir.si ? [`  { let k; try { k = ${ir.si.t.s == 's' ? 'sessionStorage' : 'localStorage'}.getItem(${lit(ir.si.t.k)}) || null; } catch { k = null; } try { if (!k${ir.si.f != null ? ` && ${F(ir.si.f)}($)` : ''}) return ${L.Q}; } catch {} }`] : [];
 
-  const res = resources(d, early, F, need, no, L.R, init, [...used].map((i) => fns[i]!));
+  const res = resources(d, early, F, need, no, init, [...used].map((i) => fns[i]!));
   const setupUrl = urlSetup(d);
   // a function used once, with a `$` parameter and an expression body, inlined where it is called (a value write in
   // its own try, as `X`; a condition or list in its closure), its scope's name for `$`
@@ -369,7 +369,7 @@ export function selfStart(L: Record<string, string>, ev: string[], handlers: boo
  * The resources' code: each sets `$.$r[name]` and `$.$meta[name]` as res.ts leaves them after the paint pass's first
  * run: its embedded data (res-embed.ts: select, key dedupe, order), else loading (a URL) or not (no URL, `when` false).
  */
-function resources(d: DrawIn, early: Set<string>, F: (i: number) => string, need: (h: string) => string, no: (w: string) => never, R: string, init: (nd: NodeDef) => string, reads: string[]): string[] {
+function resources(d: DrawIn, early: Set<string>, F: (i: number) => string, need: (h: string) => string, no: (w: string) => never, init: (nd: NodeDef) => string, reads: string[]): string[] {
   const { ir, fns } = d;
   if (!ir.resources.length) return [];
   // only the resources the drawn code reads (`$.$r.<name>`, `$.$meta.<name>`), and those their URLs read; all when a
@@ -452,7 +452,7 @@ function resources(d: DrawIn, early: Set<string>, F: (i: number) => string, need
     const lines: string[] = ['  {'];
     for (const nd of chain) {
       const n = d.name('$');
-      lines.push(`    const ${n} = ${need('S')}(${R}(${nd.id}), ${nd.sid}, ${init(nd)}, ${sc});`);
+      lines.push(`    const ${n} = ${need('S')}(r[${nd.id}], ${nd.sid}, ${init(nd)}, ${sc});`);
       sc = n;
     }
     lines.push(...byScope.get(s)!.map((l) => '    ' + l.replace(/, \$\);$/, `, ${sc});`)), '  }');
@@ -557,10 +557,9 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
   const dom = (n: string) => d.im.rt('dom', n);
   // roots: elements by `data-sn`, anchors by `<!--sn N-->`; an id found twice is no root (dom.ts `root`)
   inner.push(
-    `  const r = [], w = document.createTreeWalker(root, 128), pr = (a, n) => { r[+a] = +a in r ? void 0 : n; };`,
-    `  for (const e of root.querySelectorAll("[data-sn]")) pr(e.getAttribute("data-sn"), e);`,
-    `  for (let n, a; (n = w.nextNode());) if ((a = /^sn (\\d+)$/.exec(n.data))) pr(a[1], n);`,
-    `  const ${L.R} = (id) => r[id];`,
+    // (one walk over elements and comments: an element's `data-sn`, a comment's `sn N`; `r[id]` a root)
+    `  const r = [], w = document.createTreeWalker(root, 129);`,
+    `  for (let n, a; (n = w.nextNode());) if ((a = n.nodeType == 1 ? n.getAttribute("data-sn") : /^sn (\\d+)$/.exec(n.data)?.[1]) != null) r[+a] = +a in r ? void 0 : n;`,
   );
   // a template's clone (dom.ts `clone`), recorded; foreign content gives its element's children
   outer.push(
