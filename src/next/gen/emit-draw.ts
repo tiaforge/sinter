@@ -430,6 +430,10 @@ function resources(d: DrawIn, early: Set<string>, F: (i: number) => string, need
     }
     if (r.so && r.data != null) { if (!tok) no('an optional token\'s signed-out data without its API'); o.push('so: 1'); }
     // (the features the draw's resource code needs, prelude `E`)
+    // (the pager's kinds: append, numbered, its `more`, a numbered one's page from `$url`, by offset; all, some or none)
+    const pg = r.paginate;
+    if (pg) for (const [f, on] of [['ga', pg.mode == 'append'], ['gn', pg.mode != 'append'], ['gy', pg.more], ['gm', pg.mode != 'append' && pg.model], ['gM', pg.mode != 'append' && !pg.model],
+      ['go', pg.mode != 'append' && pg.skipParam], ['gO', pg.mode != 'append' && !pg.skipParam]] as const) if (on) need('E:' + f);
     for (const [f, on] of [['g', r.paginate], ['a', tok], ['e', r.data != null], ['r', er], ['b', r.data != null || er], ['c', r.cache != null], ['o', r.order && (r.data != null || er)],
       ['G', r.paginate && (r.data != null || er)], ['T', r.total && (r.data != null || er)], ['K', r.key && (r.data != null || er)], ['A', (r.key || r.ls) && (r.data != null || er)],
       ['w', r.when != null], ['s', r.select], ['t', r.total], ['l', r.ls], ['k', r.key], ['S', r.so && r.data != null]] as const) if (on) need('E:' + f);
@@ -663,6 +667,7 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
     if (F.has('o')) outer.push(`let ${L.col};`);
     const x = (...ls: Array<string | [string, string]>) => ls.flatMap((l) => (typeof l == 'string' ? [l] : [...l[0]].every((f) => F.has(f)) ? [l[1]] : []));
     const kl = F.has('k') || F.has('l');
+    const [ga, gn, gy, gm, gM, go, gO] = ['ga', 'gn', 'gy', 'gm', 'gM', 'go', 'gO'].map((f) => F.has(f));
     inner.push(...x(
       `  const E = (name, u, o, s) => {`,
       `    const meta = { loading: false, error: null, loadedAt: null }, empty = ${kl ? (F.has('k') && F.has('l') ? 'o.k || o.ls' : F.has('k') ? 'o.k' : 'o.ls') + ' ? [] : null' : 'null'};`,
@@ -671,8 +676,8 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
       ['g', `    const g = o.g; let q = 1;`],
       ['g', `    if (g) {`],
       ['g', `      Object.assign(meta, { pages: null, from: null, to: null, hasPrev: false, hasNext: false });`],
-      ['g', `      if (!g.a) { meta.page = 1; q = g.m ? Math.max(parseInt($.$url[g.m]) || 1, 1) : 1; }`],
-      ['g', `      if (url != null) url += (url.includes("?") ? "&" : "?") + new URLSearchParams(g.a ? { [g.l]: g.z, [g.d[0]]: g.d[1] } : { [g.p]: g.o ? (q - 1) * g.z : q, [g.l]: g.z });`],
+      ['g', !gn ? '' : `      ${ga && gn ? 'if (!g.a) { ' : ''}meta.page = 1;${gm ? ` q = ${gM ? 'g.m ? ' : ''}Math.max(parseInt($.$url[g.m]) || 1, 1)${gM ? ' : 1' : ''};` : ''}${ga && gn ? ' }' : ''}`],
+      ['g', `      if (url != null) url += (url.includes("?") ? "&" : "?") + new URLSearchParams(${ga && gn ? 'g.a ? ' : ''}${ga ? '{ [g.l]: g.z, [g.d[0]]: g.d[1] }' : ''}${ga && gn ? ' : ' : ''}${gn ? `{ [g.p]: ${go && gO ? 'g.o ? (q - 1) * g.z : q' : go ? '(q - 1) * g.z' : 'q'}, [g.l]: g.z }` : ''});`],
       ['g', `    }`],
       ['a', `    const tok = o.a && (() => { try { return ${one ? `${one[0] == 's' ? 'sessionStorage' : 'localStorage'}.getItem(${lit(one[1])})` : '(o.a.s == "s" ? sessionStorage : localStorage).getItem(o.a.k)'} || null; } catch { return null; } })();`],
       ['e', `    const t = o.e != null && (root.ownerDocument ?? root).head?.querySelector(\`script[data-sn="\${o.e}"]\`)?.textContent?.trim();`],
@@ -692,9 +697,9 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
       ['T', `      if (o.t) meta.total = n == null ? null : +n;`],
       ['b', `      meta.loadedAt = new Date();`],
       ['G', `      if (g) {`],
-      ['G', `        const k = $.$r[name].length, p = meta.total != null ? Math.max(1, Math.ceil(meta.total / g.z)) : null, y = g.y && b ? !!${L.at}(g.y, b) : null;`],
-      ['G', `        if (g.a) Object.assign(meta, { pages: p, from: +!!k, to: k, hasNext: y ?? k >= g.z });`],
-      ['G', `        else { const f = k ? (q - 1) * g.z + 1 : 0; Object.assign(meta, { page: q, pages: p, from: f, to: k ? f + k - 1 : 0, hasPrev: q > 1, hasNext: y ?? (p != null ? q < p : k >= g.z) }); }`],
+      ['G', `        const k = $.$r[name].length, p = meta.total != null ? Math.max(1, Math.ceil(meta.total / g.z)) : null${gy ? `, y = g.y && b ? !!${L.at}(g.y, b) : null` : ''};`],
+      ['G', !ga ? '' : `        ${gn ? 'if (g.a) ' : ''}Object.assign(meta, { pages: p, from: +!!k, to: k, hasNext: ${gy ? 'y ?? ' : ''}k >= g.z });`],
+      ['G', !gn ? '' : `        ${ga ? 'else ' : ''}{ const f = k ? (q - 1) * g.z + 1 : 0; Object.assign(meta, { page: q, pages: p, from: f, to: k ? f + k - 1 : 0, hasPrev: q > 1, hasNext: ${gy ? 'y ?? ' : ''}(p != null ? q < p : k >= g.z) }); }`],
       ['G', `      }`],
       ['b', `      return;`],
       ['b', `    }`],
