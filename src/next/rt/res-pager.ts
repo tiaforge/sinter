@@ -64,7 +64,7 @@ export interface PageMeta extends ResMeta {
  * page builds the same string: the resource's URL, `?` or `&`, then the parameters in `f`'s order); `reset` runs
  * when the URL without them changed, given whether it is not null and not the first URL made. Sets the meta's fields.
  */
-const wrap = (r: Res, reset: (h: boolean) => void, f: () => Record<string, unknown>): (() => boolean) => {
+export const wrap = (r: Res, reset: (h: boolean) => void, f: () => Record<string, unknown>): (() => boolean) => {
   const w = r.w;
   let b: string | null | undefined, h = 0;
   Object.assign(r.meta, { pages: null, from: null, to: null, hasPrev: false, hasNext: false });
@@ -82,8 +82,8 @@ const wrap = (r: Res, reset: (h: boolean) => void, f: () => Record<string, unkno
 };
 
 /** The page count a total makes (none: null); whether the response says more items follow (no `more` path: null). */
-const pages = (r: Res, z: number) => (r.meta.total != null ? Math.max(1, Math.ceil(r.meta.total / z)) : null);
-const more = (y: string | undefined, b: unknown) => (y && b ? !!at(y, b) : null);
+export const pages = (r: Res, z: number) => (r.meta.total != null ? Math.max(1, Math.ceil(r.meta.total / z)) : null);
+export const more = (y: string | undefined, b: unknown) => (y && b ? !!at(y, b) : null);
 
 /** Numbered pages (`paginate: { numbered, … }`). */
 export const pager = (o: PagerOpts): ResExt => (r, pg: Page & { ul?: Loc }) => {

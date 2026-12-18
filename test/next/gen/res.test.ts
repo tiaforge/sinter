@@ -116,9 +116,10 @@ describe('resources as page code', () => {
     expect(at('state(root(1), 0, ')).toBeLessThan(at('resource(pg, "two"'));
   });
 
-  test('what a later task generates: keyset pagination and the rest, each named', () => {
-    expect(gen('messages').todo).toContain('keyset pagination (`paginate: { keyset }`) (not planned yet)');
-    expect(() => generatePage(compileFixture('messages'), { ...fixtureOpts('messages') })).toThrow(/task 1\.6|phase 3|1\.10|not planned/);
+  test('what a later task generates is named; keyset pagination is res-keyset.ts\'s', () => {
+    expect(gen('messages').todo).not.toContain('keyset pagination (`paginate: { keyset }`) (not planned yet)');
+    expect(gen('messages').code).toMatch(/keyset\(\{ z: \d+, l: "\w+", c: /);
+    expect(() => generatePage(compileFixture('messages'), { ...fixtureOpts('messages') })).toThrow(/phase 3/);
   });
 });
 

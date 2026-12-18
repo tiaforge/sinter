@@ -106,7 +106,7 @@ describe('what the generator decides', () => {
     expect(mods('lists')).toEqual(['core', 'dom', 'if', 'list', 'scope', 'events', 'handlers']);
     // (task 1.11: an optimistic change's store functions items.ts, write-through res-write.ts, a persisted model persist.ts)
     // (`relative()` follows `$now`: clock.ts)
-    expect(mods('messages')).toEqual(['core', 'dom', 'if', 'list', 'url', 'url-write', 'events', 'handlers', 'act', 'items', 'res-write', 'helpers', 'clock']);
+    expect(mods('messages')).toEqual(['core', 'dom', 'if', 'list', 'url', 'url-write', 'fail', 'res', 'res-keyset', 'res-return', 'events', 'handlers', 'act', 'items', 'res-write', 'helpers', 'clock']);
     // (two resources over one URL: req-dedupe.ts)
     // (an ordered resource sorts in the app's locale: locale.ts `ordered`)
     expect(mods('contacts')).toEqual(['core', 'dom', 'list', 'scope', 'req-dedupe', 'fail', 'res', 'res-return', 'events', 'model', 'handlers', 'act', 'items', 'res-write', 'persist', 'helpers', 'locale']);
@@ -145,7 +145,8 @@ describe('what the generator decides', () => {
 
   test('what a later task generates throws by default, naming the task', () => {
     expect(() => generatePage(compileFixture('contacts'))).toThrow(/server-event streams .*\(phase 3\)/);
-    expect(gen('messages').out.todo).toEqual(expect.arrayContaining([expect.stringMatching(/^keyset pagination /)]));
+    // (keyset pagination: generated since phase 2, res-keyset.ts)
+    expect(gen('messages').out.todo).toEqual(['server-event streams (`<sn-sync>`) (phase 3)']);
     // (optimistic actions, write-through and persisted models: generated since task 1.11)
     expect(gen('contacts').out.todo).toEqual(['server-event streams (`<sn-sync>`) (phase 3)']);
     expect(gen('text').out.todo).toEqual([]);

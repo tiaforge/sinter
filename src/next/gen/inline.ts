@@ -180,11 +180,11 @@ function pagerQuery(def: ResourceDef, page: string | null): string | null {
   const p = def.paginate;
   if (!p) return null;
   const k = (n: string) => new URLSearchParams({ [n]: '' }).toString().slice(0, -1);
-  if (p.mode == 'append') {
+  // append and keyset (res-keyset.ts): the size and the `first` direction (a keyset jump's skip is not the first page's)
+  if (p.mode != 'numbered') {
     const d = p.directionValues?.first ?? 'first';
     return `${k(p.sizeParam)}=${p.size}&${new URLSearchParams({ [p.directionParam]: d })}`;
   }
-  if (p.mode != 'numbered') throw new No('keyset pagination');
   const n = p.skipParam ?? p.pageParam;
   if (n == p.sizeParam) throw new No('its page and size parameters are one');
   if (page == null) return `${k(n)}=${p.skipParam ? 0 : 1}&${k(p.sizeParam)}=${p.size}`;

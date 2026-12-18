@@ -40,7 +40,6 @@ const STREAMS = later('phase 3', 'server-event streams (`<sn-sync>`)');
 const PREFETCH = later('phase 3', 'next-page data (prefetch.ts)');
 const BACK = later('phase 3', 'Back restores a page\'s resources as they were left (without `cache`)');
 const TRANSITION = later('phase 3', 'view transitions between pages');
-const KEYSET = later('none yet', 'keyset pagination (`paginate: { keyset }`): no rt module or task yet (gen: "not planned yet")');
 const NAVIGATION = later('phase 3', 'the navigation chain (links.ts): `sn-navigate` handlers and guards, `navigate()` to this page');
 const DIALOGS = later('none yet', 'bindings in a closed dialog wait for it to open (main\'s deferral): no task yet');
 const FOCUS = later('none yet', 'the focus kept when the row or branch that holds it is replaced (main\'s row focus, refocus): no task yet');
@@ -61,9 +60,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'the page module takes over without changing what was shown, then fills in data': FIRST_PAINT,
   },
   'docs/recipes/offline-draft.test.ts': {
-  },
-  'docs/recipes/pagination.test.ts': {
-    'moves to the next page with a cursor': KEYSET,
   },
   'docs/recipes/partial-events.test.ts': {
     'an event with the item applies it; one without reloads the list': STREAMS,
@@ -184,12 +180,12 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'a loading branch is in the first paint, and the page module adopts it': FIRST_PAINT,
   },
   'test/behaviour/early-paginated.test.ts': {
-    'keyset: the early file requests the first page; the runtime takes it (no second request), $meta as after a normal first load; paging goes on': KEYSET,
+    'keyset: the early file requests the first page; the runtime takes it (no second request), $meta as after a normal first load; paging goes on': EARLY,
     'offset: the early request is page 1 with the page size': EARLY,
-    'an early request that is not the runtime\'s first page is not taken: the runtime requests the page itself': KEYSET,
-    'cache: the cached first page shows at once, the early response revalidates it': KEYSET,
+    'an early request that is not the runtime\'s first page is not taken: the runtime requests the page itself': EARLY,
+    'cache: the cached first page shows at once, the early response revalidates it': EARLY,
     'page-model, offset mode with offset-param: the early file asks for the URL\'s page as the items to skip; the runtime takes it and pages on from there': EARLY,
-    'keyset with offset-param starts at page 1, whatever the URL says (`page-model` is for offset lists)': KEYSET,
+    'keyset with offset-param starts at page 1, whatever the URL says (`page-model` is for offset lists)': EARLY,
   },
   'test/behaviour/early-per-resource.test.ts': {
     'the page module takes over what the early script painted and renders the rest when b loads': FIRST_PAINT,
@@ -294,19 +290,8 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'dev warning 35: text formatted in <html lang> at build while the app\'s locale source says another': FIRST_PAINT,
   },
   'test/behaviour/paginate.test.ts': {
-    'keyset pagination moves with cursors and tracks positions': KEYSET,
     'refetch repeats the current page exactly': STREAMS,
     'append mode keeps loaded items and refetches them in one request': STREAMS,
-    'directions: the server names the directions its own way': KEYSET,
-    'jump: keyset pages jump with an offset, then continue by cursor': KEYSET,
-    'page() with a computed direction; a page number or other value where it cannot go is refused, with no request': KEYSET,
-    'cursor fields that are null are left out, like URL template parameters': KEYSET,
-    'an empty next page shows no positions; offset prev on page 1 and next on the last page do nothing': KEYSET,
-    'page() does nothing past the ends: prev without hasPrev, next without hasNext, in every mode; first and last always load': KEYSET,
-    'page() before the first load has come back does nothing for prev and next': KEYSET,
-    'embedded data is the first page: positions, total and the next cursor come from it, with no request': KEYSET,
-    '`more`: the server says whether there are more items > keyset: exact in both directions, without a total': KEYSET,
-    '`more`: the server says whether there are more items > without `more`, a full last page offers a next page that is empty': KEYSET,
   },
   'test/behaviour/prefetch.test.ts': {
     'resting on a link requests the page\'s data; the page shows it at once, then revalidates': PREFETCH,

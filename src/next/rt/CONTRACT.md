@@ -207,9 +207,17 @@ imports `@tiaforge-ui/sinter/next/fail` on pages with resources (1.8, as api; 1.
   `l` size parameter, `p` page parameter or with `o: 1` (`numbered: 'offset'`) the skip parameter, `m` the `model`
   parameter name, `y` the `more` path) and **`append(o)`** (`z`, `l`, `y`, `c` the cursor `($) => ({…})` read with
   `$.$p` the last item in a child of the page scope, `d` `[direction parameter, first value, next value]`).
-  `paginate: { keyset, … }` and `jump` are not here (no task yet; main's keyset moves are a later extension).
+  `paginate: { keyset, … }` is **`keyset(o)`** in **res-keyset.ts** (phase 2; main's keyset moves): `z`, `l`, `y`,
+  `c` as append's (read on the first item for `prev`, the last for `next`), `d` `[direction parameter, first, prev,
+  next, last values]`, `j` with `jump: true` the skip parameter. It uses res-pager.ts's `wrap`, keeps the move the URL
+  asks for (a reload repeats it), sets `$meta` as main's `received` (positions counted from where the move started,
+  null where unknown; with `j`, `page` the page that holds the last item shown) and sets `r.p` itself (no `r.pm`;
+  `pagers` skips it): a page number without `j`, or a target that is not a direction, sets `$meta.<name>.error`,
+  warns (`sinter: page(…): …`) and reports through `fail`, with no request; `prev`/`next` past the ends (before the
+  first load too) do nothing; a jump past the last page known from the total is the last page.
 - The request URL is the resource's URL, then `?` (or `&` if it has a query), then the page's parameters in this order:
-  numbered `page|skip, size`; append `cursor fields…, size, direction` (a reload after appending: `size` = the items
+  numbered `page|skip, size`; append and keyset `cursor fields…, size, direction` (keyset's jump `skip, size,
+  first`; `first` and `last` send no cursor) (a reload after appending: `size` = the items
   loaded, `first`; after appending, a dependency's mark that leaves the URL without the page's parameters as it was
   loads nothing, as main's). The early script (1.15) computes an early page request the same way (main's `withParams`
   re-encoded the base query; this does not).
@@ -249,7 +257,7 @@ imports `@tiaforge-ui/sinter/next/fail` on pages with resources (1.8, as api; 1.
 | `list.ts` | 1.3, 1.21 | `list`: paint rows (row code, or make in the paint pass), then two watchers (`bind`: the list's, and its rows' gatherer) and row records; sets `pg.mk`, `$.$m`. 1.3 did the reconcile and the generic rows (painted, wired after the paint); row code and wiring by marks are 1.21's |
 | `scope.ts` | 1.7 (state) | `state(el, sid, init, body)`: `data-sn-state`, the object made once per element (both passes bind to it), `body` run in the child scope with `$s<sid>`; `stateOf(el)` |
 | `persist.ts`, `res-optimistic.ts`, `res-write.ts`, `api-writes.ts` | 1.11 | done (see Optimistic changes, write-through, persisted state) |
-| `res.ts` | 1.5 | done (see Resources); `res-cache.ts` done; `res-pager.ts` (1.6) done (see Pagers); `res-call.ts` (1.8) done; `res-embed.ts`, `req-dedupe.ts` (task C) done |
+| `res.ts` | 1.5 | done (see Resources); `res-cache.ts` done; `res-pager.ts` (1.6) done (see Pagers), `res-keyset.ts` (phase 2) done; `res-call.ts` (1.8) done; `res-embed.ts`, `req-dedupe.ts` (task C) done |
 | `url.ts` | 1.6 | done (see `$url`) |
 | `split.ts`, `fail.ts`, `url-write.ts`, `res-page.ts`, `res-cache-write.ts` | 1.12 | done (see The split) |
 | `api.ts`, `stored.ts` | 1.14 | done (see The app-facing API) |
@@ -541,7 +549,8 @@ the generator writes `$lang("<lang>")` first in the mount of a page whose code c
   (`r.load()`), but those a stream feeds (`fed`, their names: the stream reloads them as it reconnects).
 - `post(body)` (res-post.ts) for `method="POST"`, after `ordered`.
 - `each(url, list, item, of?)` (res-each.ts) for `for`, first in `x`; the resource's URL argument is `null`.
-- **Not yet emitted** (`Cx.later`): keyset pagination (no rt module); `file:` resources (phase 2). Resources a stream
+- **Not yet emitted** (`Cx.later`): `file:` resources (phase 2). Keyset pagination is emitted (res-keyset.ts; the draw
+  pass still refuses it, the early script requests its first page as append's). Resources a stream
   feeds load as any other; the stream is phase 3's.
 
 ## The build (task 1.13)

@@ -15,7 +15,7 @@
 //
 // Embedded data (`data-sn-resource`, `embed: true`'s placeholders) is the extension `embed(id)` (res-embed.ts), last but
 // the page-load cache (which reads no entry when it stored data, task F).
-// What a later task generates goes through `Cx.later`: keyset pagination, `file:` resources. A resource a
+// What a later task generates goes through `Cx.later`: `file:` resources. A resource a
 // stream feeds (`fed`) loads as any other; its stream (`<sn-sync>`, phase 3) is the page's own later part.
 import type { ApisDef } from '../../compiler/apis.js';
 import type { NodeDef, ResourceDef } from '../../ir.js';
@@ -74,7 +74,6 @@ export function actionTokens(cx: Cx, apis: ApisDef | null | undefined): void {
 function laterParts(cx: Cx, r: ResourceDef): boolean {
   let any = false;
   const l = (what: string, task: string) => { any = true; cx.later(what, task); };
-  if (r.paginate?.mode == 'keyset') l('keyset pagination (`paginate: { keyset }`)', 'not planned yet');
   if (r.fx) l('`file:` resources', 'phase 2');
   return any;
 }
@@ -182,19 +181,21 @@ function initReads(cx: Cx, i: number): Set<string> {
   return out;
 }
 
-/** `pager(…)` or `append(…)` (res-pager.ts, CONTRACT.md "Pagers") for a resource's `paginate`. */
+/** `pager(…)`, `append(…)` (res-pager.ts) or `keyset(…)` (res-keyset.ts; CONTRACT.md "Pagers") for a resource's `paginate`. */
 function pagerCall(cx: Cx, p: NonNullable<ResourceDef['paginate']>): string {
   const o: string[] = [`z: ${p.size}`, `l: ${lit(p.sizeParam)}`];
-  if (p.mode == 'append') {
-    if (p.cursor == null) throw new Error('sinter: an append list without its cursor (`Paginate.cursor`)');
-    const dv = p.directionValues ?? {};
-    o.push(`c: ${cx.fn(p.cursor)}`, `d: ${lit([p.directionParam, dv.first ?? 'first', dv.next ?? 'next'])}`);
+  if (p.mode != 'numbered') {
+    if (p.cursor == null) throw new Error(`sinter: a ${p.mode} list without its cursor (\`Paginate.cursor\`)`);
+    const dv = p.directionValues ?? {}, dirs = p.mode == 'append' ? ['first', 'next'] as const : ['first', 'prev', 'next', 'last'] as const;
+    o.push(`c: ${cx.fn(p.cursor)}`, `d: ${lit([p.directionParam, ...dirs.map((k) => dv[k] ?? k)])}`);
+    // `jump: true` (res-keyset.ts): the parameter of the items to skip
+    if (p.mode == 'keyset' && p.skipParam) o.push(`j: ${lit(p.skipParam)}`);
   } else {
     o.push(p.skipParam ? `p: ${lit(p.skipParam)}, o: 1` : `p: ${lit(p.pageParam)}`);
     if (p.model) o.push(`m: ${lit(p.model)}`);
   }
   if (p.more) o.push(`y: ${lit(p.more)}`);
-  return `${cx.im.rt('res-pager', p.mode == 'append' ? 'append' : 'pager')}({ ${o.join(', ')} })`;
+  return p.mode == 'keyset' ? `${cx.im.rt('res-keyset', 'keyset')}({ ${o.join(', ')} })` : `${cx.im.rt('res-pager', p.mode == 'append' ? 'append' : 'pager')}({ ${o.join(', ')} })`;
 }
 
 /** `lines` inside the state calls of root `i` and the state roots around it, outermost first. */

@@ -4,12 +4,16 @@ import { when } from "@tiaforge-ui/sinter/next/if";
 import { list } from "@tiaforge-ui/sinter/next/list";
 import { url } from "@tiaforge-ui/sinter/next/url";
 import { writes } from "@tiaforge-ui/sinter/next/url-write";
+import "@tiaforge-ui/sinter/next/fail";
+import { resource } from "@tiaforge-ui/sinter/next/res";
+import { keyset } from "@tiaforge-ui/sinter/next/res-keyset";
+import { returns } from "@tiaforge-ui/sinter/next/res-return";
 import { on, listen } from "@tiaforge-ui/sinter/next/events";
 import { handlers } from "@tiaforge-ui/sinter/next/handlers";
 import { opt, act } from "@tiaforge-ui/sinter/next/act";
 import { items } from "@tiaforge-ui/sinter/next/items";
 import { through } from "@tiaforge-ui/sinter/next/res-write";
-import { relative } from "@tiaforge-ui/sinter/next/helpers";
+import { relative, $hq } from "@tiaforge-ui/sinter/next/helpers";
 import { clock } from "@tiaforge-ui/sinter/next/clock";
 const T = ["\n  <article>\n    <time></time>\n    <button>★</button>\n  </article>\n", "<p>No messages</p>", "<p></p>"];
 const PS = {"p":[],"r":[[0],0,[3,4,5,6,7],0,0,0,0,0,[8],0,[10,11],0,[13,14]],"x":{"$locale":0,"$url":12,"$now":8,"$r.messages":10,"$meta.messages":2}};
@@ -22,6 +26,8 @@ page(PS, T, (pg) => {
   url(pg);
   writes(pg);
   clock(pg);
+  resource(pg, "messages", ($) => "/api/email/messages" + $hq([["account_id", ($.$url.account_id)], ["mailbox", ($.$url.mailbox)]]), { d: [13,14], k: ["account_id","mailbox","uid"], s: "messages", t: "total", x: [keyset({ z: 50, l: "limit", c: ($) => ({cursor_sent_at: $.$p.sent_at, cursor_rowid: $.$p.rowid}), d: ["direction","first","prev","next","last"] })] });
+  returns(pg, ["messages"]);
   listen(pg, ["click"]);
   handlers(pg, H, { ...items(pg) });
   tpl(0);
@@ -40,4 +46,4 @@ page(PS, T, (pg) => {
   when(root(4), 1, ($) => (!$.$r.messages.length), [11], 2);
 });
 
-// todo: ["server-event streams (`<sn-sync>`) (phase 3)","keyset pagination (`paginate: { keyset }`) (not planned yet)"]
+// todo: ["server-event streams (`<sn-sync>`) (phase 3)"]
