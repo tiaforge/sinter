@@ -7,13 +7,16 @@ import { PS, change, fakeEnv } from './rt-page.js';
 import { page, type Mount } from '../../src/next/rt/core.js';
 import { at, root, tpl, txt } from '../../src/next/rt/dom.js';
 import { setEnv } from '../../src/next/rt/env.js';
-import { listen, type Ev } from '../../src/next/rt/events.js';
+import { listen, on, type Ev } from '../../src/next/rt/events.js';
+import { act } from '../../src/next/rt/act.js';
+import { handlers } from '../../src/next/rt/handlers.js';
+import { R } from '../../src/next/rt/req.js';
 import { when } from '../../src/next/rt/if.js';
 import { list } from '../../src/next/rt/list.js';
 import { model, read } from '../../src/next/rt/model.js';
 
 const g = globalThis as any;
-afterEach(() => { setEnv(null); document.body.innerHTML = ''; g.sn$q = g.sn$e = undefined; });
+afterEach(() => { setEnv(null); document.body.innerHTML = ''; g.sn$q = g.sn$e = undefined; R.mw = []; });
 
 /** Template `h`'s content, as the draw script clones it: its nodes and the queue entry. */
 function draw(q: unknown[], t: number, h: string, at_: Node, text?: string[]): Node[] {
@@ -149,6 +152,26 @@ describe('the draw pass adopted', () => {
     s.a = 'later';
     change(pg, 0);
     expect(a.value).toBe('later');
+  });
+
+  test('a drawn form adopted sends its action (RealWorld e2e: settings, login\'s errors)', async () => {
+    const box = document.createElement('div');
+    box.innerHTML = '<div><!--sn 1--><!--/sn--></div>';
+    document.body.append(box);
+    const q: unknown[] = (g.sn$q = []), [form] = draw(q, 0, '<form><input name="a"></form>', box.firstChild!.lastChild!);
+    const sent: string[] = [];
+    R.mw = [async (r) => { sent.push(r.method + ' ' + new URL(r.url).pathname); return new Response('{}', { headers: { 'Content-Type': 'application/json' } }); }];
+    fakeEnv();
+    mountAt(box, ['<form><input name="a"></form>'], (p) => {
+      listen(p as any, ['submit']);
+      handlers(p as any, [[{ e: 'submit', a: act({ m: 'PUT', u: () => '/user', f: 1 }) }]]);
+      tpl(0, (n) => on(n, 0));
+      when(root(1)!, 0, () => true, [0]);
+    });
+    expect(box.querySelector('form')).toBe(form);
+    form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(sent).toEqual(['PUT /user']);
   });
 });
 

@@ -213,7 +213,7 @@ export function list(a: Node, t: number, f: Fn, d: number[], def: ListDef): void
         make(r, wire);
         // the last node, once the make function rendered (a branch or rows go before an anchor's end, not after it);
         // a drawn row adopted: the draw pass's (dom.ts `clone`)
-        if (top) r.z = (DRAW && (f as any).sna) || top.lastChild!;
+        if (top) r.z = (DRAW && (f as any).snz) || top.lastChild!;
         // row code with handlers: its elements are marked at the first event that reaches the row (events.ts `marks`)
         if (r.h) each(r, (n: any) => n.nodeType == 1 && (n[RH] = r));
       }

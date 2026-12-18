@@ -115,11 +115,11 @@ export function at(n: Node, path: number[]): Node {
  */
 export function clone(t: number): Node {
   const p = C.p, l = DRAW && p.dq?.[t];
-  // (the draw pass's next instance of `t`, in place and filled: `sna` its last node, until `put`)
+  // (the draw pass's next instance of `t`, in place and filled: `snz` its last node, until `put`)
   if (l && l.length) {
     const f: any = l.pop();
     f.snd = 0;
-    f.sna = l.pop();
+    f.snz = l.pop();
     return f;
   }
   let c = (p.c ??= [])[t];
@@ -138,10 +138,10 @@ export function clone(t: number): Node {
  * (a fragment's in one insertion). A drawn instance `clone` adopted is in place already.
  */
 export function put(f: Node, ref: Node): void {
-  const x = f.parentNode, r = ref.parentNode!, z = DRAW && (f as any).sna;
+  const x = f.parentNode, r = ref.parentNode!, z = DRAW && (f as any).snz;
   // a drawn instance adopted (`clone`) stays where it is, unless it is under another parent
   if (z) {
-    (f as any).sna = 0;
+    (f as any).snz = 0;
     if (x != r) for (let n: any = f, y; n; n = y) { y = n != z && n.nextSibling; r.insertBefore(n, ref); }
     return;
   }
