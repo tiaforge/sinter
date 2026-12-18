@@ -78,12 +78,13 @@ describe('runtime byte budgets', () => {
   // data-sn-text>` after `<i>`, main's `W.x`, written into the element before), a style group writing only what
   // changed (main's `W.g`), no `class=""`. Task 1.12 (+49 B, 1,939): a branch whose template is the rest module's
   // waits for it (if.ts, the split). Phase 2 (+9 B, 1,954; reported to the coordinator): an if's branch replaced calls
-  // focus.ts's hook (`C.fo`: the focused element's twin by id, an action's twin)
-  test('dom.ts + if.ts over core ≤ 1.954 KB (gate 1.1 KB not met)', async () => {
+  // focus.ts's hook (`C.fo`: the focused element's twin by id, an action's twin); (+15 B, 1,969) a choice's painted
+  // branch keeps its scope when wired (a fix: rows painted inside it read the props the choice gets after)
+  test('dom.ts + if.ts over core ≤ 1.969 KB (gate 1.1 KB not met)', async () => {
     const shared = [`${rt}/core.ts`, `${rt}/env.ts`];
     const n = await gz(`${rt}/dom.ts`, [`${rt}/if.ts`, ...shared]) - await gz(shared[0]!, shared.slice(1));
     console.log(`dom.ts + if.ts: +${n} B gzip -9`);
-    expect(n).toBeLessThanOrEqual(1954);
+    expect(n).toBeLessThanOrEqual(1969);
   }, 60_000);
 
   // D-draw: what the draw pass's adoption adds to a page that has a draw module (core, dom, if, list, events; compiled

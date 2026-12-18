@@ -118,4 +118,21 @@ describe('choice', () => {
     expect(Object.getPrototypeOf(scopes[0])).toBe(pg.$);
     void C;
   });
+
+  test('painted, then wired: the scope the paint pass made stays, so what was made in it reads the new props', () => {
+    const s = { v: [0, { name: 'a' }] as unknown };
+    const scopes: any[] = [];
+    const { pg, box } = mountOn('<!--sn 1--><!--/sn-->', ['<b></b>'], () => {
+      tpl(0, (n, $) => { scopes.push($); txt(n, ($) => $.$p0.name, [0]); });
+      choice(root(1)!, [0], () => s.v, [0], ['$p0']);
+    }, 'late');
+    // (a scope a row painted inside the branch made, as list.ts keeps a painted row's)
+    const inner = Object.create(scopes[0]);
+    wire(pg);
+    s.v = [0, { name: 'b' }];
+    change(pg, 0);
+    expect(html(box)).toBe('<!--sn 1--><b>b</b><!--/sn-->');
+    expect(scopes.every((x) => x === scopes[0])).toBe(true);
+    expect(inner.$p0.name).toBe('b');
+  });
 });
