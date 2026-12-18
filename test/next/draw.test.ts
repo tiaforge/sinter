@@ -10,6 +10,7 @@ import { setEnv } from '../../src/next/rt/env.js';
 import { listen, type Ev } from '../../src/next/rt/events.js';
 import { when } from '../../src/next/rt/if.js';
 import { list } from '../../src/next/rt/list.js';
+import { model, read } from '../../src/next/rt/model.js';
 
 const g = globalThis as any;
 afterEach(() => { setEnv(null); document.body.innerHTML = ''; g.sn$q = g.sn$e = undefined; });
@@ -119,6 +120,35 @@ describe('the draw pass adopted', () => {
     // the draw script's listener is gone: a click now goes to the page's own listener only
     box.firstChild!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     expect([E.length, got.length]).toEqual([1, 2]);
+  });
+
+  test('a control typed in before the runtime keeps its value until the queued event is read (RealWorld e2e: the editor\'s title)', () => {
+    const E: any = (g.sn$e = []);
+    E.f = (e: Event) => E.push(e);
+    document.addEventListener('input', E.f, true);
+    const box = document.createElement('div');
+    box.innerHTML = '<input><input>';
+    document.body.append(box);
+    const [a, b] = [...box.querySelectorAll('input')] as [HTMLInputElement, HTMLInputElement];
+    a.value = 'typed';
+    a.dispatchEvent(new Event('input', { bubbles: true }));
+    b.value = 'drawn';
+    const s = { a: '', b: 'x' }, env = fakeEnv(), got: Event[] = [];
+    const pg = mountAt(box, [], (p) => {
+      listen(p as any, ['input']);
+      model(a, 'text', () => s.a, [0]);
+      model(b, 'text', () => s.b, [0]);
+    }) as any;
+    // the typed control keeps its value; another one is written as always
+    expect([a.value, b.value]).toEqual(['typed', 'x']);
+    pg.h = (e: Event) => got.push(e);
+    env.micro();
+    expect(got.map((e) => e.target)).toEqual([a]);
+    // the replay reads it into the model; from then on the model writes it
+    s.a = read(a, 'text', () => s.a) as string;
+    s.a = 'later';
+    change(pg, 0);
+    expect(a.value).toBe('later');
   });
 });
 

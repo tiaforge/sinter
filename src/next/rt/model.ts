@@ -9,11 +9,16 @@
 // range inputs: a number, null when empty). A `<select>`'s value is set again when its options change (a list inside it
 // renders after its own binding), unless the user picked another option since that sync left it (browsers fire its
 // `input` a task later: a render in between must not undo the pick).
-import { C, bind, type Fn } from './core.js';
+import { C, DRAW, bind, type Fn } from './core.js';
 import { micro } from './env.js';
 
-/** Writes model value `v` to control `el` of kind `k`. */
+/**
+ * Writes model value `v` to control `el` of kind `k`. Not to a drawn control the visitor changed before the runtime
+ * started (`snt`, events.ts `listen`: CONTRACT.md "Draw pass" 6): what they typed stays until their queued event is
+ * replayed and `read()` takes it into the model.
+ */
 function write(el: any, k: string, v: any): void {
+  if (DRAW && el.snt) return;
   const has = (x: string) => Array.isArray(v) && v.map(String).includes(x);
   if (k == 'checkbox') el.checked = Array.isArray(v) ? has(el.value) : !!v;
   else if (k == 'radio') el.checked = v != null && '' + v == el.value;
@@ -58,6 +63,7 @@ export function select(el: Element, k: string, f: Fn, d: number[]): void {
  * model's value now (a checkbox group: a new array with or without this box's value, as main's).
  */
 export function read(el: any, k: string, cur: () => unknown): unknown {
+  if (DRAW) el.snt = 0;
   if (k == 'number') return el.value === '' ? null : +el.value;
   if (k == 'radio') return el.checked ? el.value : undefined;
   if (k == 'multi') return [...el.selectedOptions].map((x: HTMLOptionElement) => x.value);
