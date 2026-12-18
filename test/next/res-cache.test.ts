@@ -9,7 +9,7 @@ import type { IR, PathTable } from '../../src/ir.js';
 import { numberPaths } from '../../src/paths.js';
 import { destroy, mark, page } from '../../src/next/rt/core.js';
 import { env, setEnv } from '../../src/next/rt/env.js';
-import { send } from '../../src/next/rt/req.js';
+import { R, send } from '../../src/next/rt/req.js';
 import { cache, cacheEmbedded, clear } from '../../src/next/rt/res-cache.js';
 import { embed } from '../../src/next/rt/res-embed.js';
 import { pager } from '../../src/next/rt/res-pager.js';
@@ -241,6 +241,22 @@ describe('removal', () => {
     expect(await p).toMatchObject({ status: 401 });
     expect(entries()).toEqual([]);
     expect(session.get('sn:return')).toBe('/inbox');
+  });
+
+  test('a 401 the app\'s middleware answers itself (a public read sent again without the token) removes them too (main: the terminal\'s)', async () => {
+    session.set(KEY('/api/a'), JSON.stringify({ t: T0, items: [1], total: null }));
+    // (RealWorld's `publicReads`: a GET answered 401 is sent again without the token; the page sees the 200)
+    R.mw = [async (req, next) => { const res = await next(req); return res.status == 401 ? next(new Request(req, { headers: {} })) : res; }];
+    try {
+      const p = send('/api/me');
+      sent[0]!.ok({}, 401);
+      await settle();
+      sent[1]!.ok({ me: 1 });
+      expect(await p).toEqual({ me: 1 });
+      expect(entries()).toEqual([]);
+    } finally {
+      R.mw = [];
+    }
   });
 
   test('clear() removes every entry; without storage it does nothing', () => {
