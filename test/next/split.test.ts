@@ -83,6 +83,19 @@ describe('the split: before the rest module arrives', () => {
     expect(text(r, 'b')).toBe('shown');
   });
 
+  test('queued input events are replayed with the value each had: typed, Enter, typed again (RealWorld e2e: the editor\'s tags)', async () => {
+    const r = await render(`<main data-sn-state="{ tag: '', tags: [] }"><input data-sn-model="tag"
+      data-sn-on-keydown-enter="tags = [...tags, tag]; tag = ''"><p data-sn-text="tags.join(',') + '|' + tag"></p></main>`, late);
+    const i = r.root.querySelector('input')!;
+    const type = (v: string) => { i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); };
+    const enter = () => i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    type('test'); enter(); type('playwright'); enter(); type('x');
+    app(r).rest();
+    await r.flush();
+    expect(text(r, 'p')).toBe('test,playwright|x');
+    expect(i.value).toBe('x');
+  });
+
   test('an error branch: a failed load asks for the rest module; the branch shows once it is there', async () => {
     const requests = mockRequests({ 'GET /api/a': { status: 500, body: { message: 'down' } } });
     const r = await render(`<sn-resource name="a" src="/api/a"></sn-resource><p data-sn-text="$meta.a.loading ? 'l' : 'd'"></p>

@@ -79,6 +79,8 @@ export function split(pg: Pg, src?: string | null): Pg {
         (e as Held).sf = a || e.target;
         e.preventDefault = () => { (e as Held).sf = null; };
       }
+      // the control's value now: the replay reads each event's (typed, Enter, typed again), not the last (model.ts `read`)
+      (e as any).snv ??= (e.target as any).value;
       s.q.push(e);
       return pg.nd!();
     }

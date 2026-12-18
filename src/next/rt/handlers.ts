@@ -27,8 +27,8 @@ export { B, fns } from './fns.js';
 /** An action (act.ts `act`): runs for element `el` in scope `s`, triggered by `e` (null: `run()`). */
 export type Act = (pg: Page, el: Element, s: any, e: Event | null) => void;
 
-/** A model's reader (model.ts `read`). */
-export type Read = (el: any, k: string, cur: () => unknown) => unknown;
+/** A model's reader (model.ts `read`); `x` the control's value at its event (a queued one: `snv`, split.ts). */
+export type Read = (el: any, k: string, cur: () => unknown, x?: unknown) => unknown;
 
 /** A handler record: one binding of an element (`on`, an action's trigger, or `model`). */
 export interface Rec {
@@ -70,9 +70,12 @@ export function debounce(key: object, sub: object, ms: number, run: () => void):
   m.set(sub, timeout(() => { m!.delete(sub); B.n--; run(); }, ms, 'debounce'));
 }
 
-/** A model's control was changed: its value (unless undefined) written by the setter, its paths marked (`t`: typing). */
-function set(pg: Pg, r: Rec, el: any, t?: boolean): void {
-  const s = el.sns, v = r.r!(el, r.n!, () => r.f!(s));
+/**
+ * A model's control was changed: its value (unless undefined) written by the setter, its paths marked (`t`: typing).
+ * `e`: the event, whose value is the control's at the event if it was queued (`snv`, split.ts), not the control's now.
+ */
+function set(pg: Pg, r: Rec, el: any, t?: boolean, e?: any): void {
+  const s = el.sns, v = r.r!(el, r.n!, () => r.f!(s), e?.snv);
   if (v === undefined) return;
   try { r.s!(s, v); } catch (e) { return pg.err?.(e); }
   for (const n of r.w ?? []) mark(pg, n, s, t);
@@ -107,7 +110,7 @@ export function handlers(pg: Pg, H: Rec[][], fx?: object): void {
         const text = m.n == 'text', input = e.type == 'input', u = U.e, t = el;
         row(t.sns);
         if (m.d) { if (text || !input) debounce(t, m, text && !input ? 0 : m.d, () => t.isConnected && as(u, () => set(pg, m, t))); }
-        else if (input == text) set(pg, m, t, input && !t.localName.includes('-'));
+        else if (input == text) set(pg, m, t, input && !t.localName.includes('-'), e);
       }
       for (; el; el = el.parentElement) {
         const hs = recs(pg, el)?.filter((r) => r.e == e.type && (!r.k || r.k(r, el, e as KeyboardEvent)));

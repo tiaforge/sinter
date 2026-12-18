@@ -880,7 +880,9 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    with `E = self.sn$e = []` and `E.f = (e) => E.push(e)` (more types the same way, the page's `ev` ones only); on a
    page with model bindings, `E.f` also marks the target of an `input` or `change` event (`snt = 1`): model.ts does
    not write to a marked control until `read()` takes its value at the event's replay (what the visitor typed before
-   the runtime stays). It prevents nothing: a native link or control works as without script. events.ts `listen()` removes `E.f` (for
+   the runtime stays), and keeps the control's value with the event (`snv`; split.ts does the same for the events it
+   queues before the rest module): the model's replay reads each event's value, not the control's at the replay
+   (typed, Enter, typed again: each value in turn; handlers.ts passes it to model.ts `read`). It prevents nothing: a native link or control works as without script. events.ts `listen()` removes `E.f` (for
    `click` and the page's types), sets `sn$e` to 0, and in a microtask (after `split()`) passes each queued event to
    the page's root listener: an event on an element with handlers is queued for the rest module and replayed
    (split.ts), as an event between the passes is today.

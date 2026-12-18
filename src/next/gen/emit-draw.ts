@@ -370,10 +370,11 @@ export const FIRST_MARK = '__SN_FIRST__';
 export function selfStart(L: Record<string, string>, ev: string[], handlers: number | boolean, load = false): string[] {
   const { draw, done, go, ee } = L as Record<'draw' | 'done' | 'go' | 'ee', string>, types = [...new Set(['click', ...ev.filter((x) => NATIVE.has(x))])];
   // a control typed in before the runtime (a page with model bindings, `input` or `change` queued): marked (`snt`), its
-  // value stays until the event's replay reads it (model.ts `write`, CONTRACT.md "Draw pass" 6)
+  // value stays until the event's replay reads it (model.ts `write`, CONTRACT.md "Draw pass" 6); the event keeps the
+  // value it had (`snv`): the replay reads each in turn (typed, Enter, typed again), not the last
   const typed = handlers == 2 && types.some((t) => t == 'input' || t == 'change');
   return [
-    ...(handlers ? [`const ${ee} = (self.sn$e = []);`, typed ? `${ee}.f = (e) => { ${ee}.push(e); if (e.type == "input" || e.type == "change") e.target.snt = 1; };` : `${ee}.f = (e) => ${ee}.push(e);`, `for (const t of ${lit(types)}) document.addEventListener(t, ${ee}.f, true);`] : []),
+    ...(handlers ? [`const ${ee} = (self.sn$e = []);`, typed ? `${ee}.f = (e) => { ${ee}.push(e); if (e.type == "input" || e.type == "change") e.target.snt = 1, e.snv = e.target.value; };` : `${ee}.f = (e) => ${ee}.push(e);`, `for (const t of ${lit(types)}) document.addEventListener(t, ${ee}.f, true);`] : []),
     `let ${done} = 0;`,
     // (`sn$q` 0: the runtime has started (dom.ts `drawn`; a cached first-render file can run before this file): it
     // renders the page, nothing is drawn)

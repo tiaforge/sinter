@@ -63,14 +63,15 @@ export function select(el: Element, k: string, f: Fn, d: number[]): void {
 
 /**
  * The value of control `el` of kind `k` for its model (undefined: an unchecked radio, nothing to write); `cur` the
- * model's value now (a checkbox group: a new array with or without this box's value, as main's).
+ * model's value now (a checkbox group: a new array with or without this box's value, as main's); `x` its value at the
+ * event (undefined: now), for an event queued before the runtime (`snv`: typed, Enter, typed again reads each in turn).
  */
-export function read(el: any, k: string, cur: () => unknown): unknown {
+export function read(el: any, k: string, cur: () => unknown, x: any = el.value): unknown {
   if (DRAW) el.snt = 0;
-  if (k == 'number') return el.value === '' ? null : +el.value;
+  if (k == 'number') return x === '' ? null : +x;
   if (k == 'radio') return el.checked ? el.value : undefined;
   if (k == 'multi') return [...el.selectedOptions].map((x: HTMLOptionElement) => x.value);
-  if (k != 'checkbox') return el.value;
+  if (k != 'checkbox') return x;
   const c = cur();
   if (!Array.isArray(c)) return el.checked;
   const i = c.map(String).indexOf(el.value);

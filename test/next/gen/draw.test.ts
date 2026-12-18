@@ -507,6 +507,26 @@ test('the draw module\'s early listener marks the target of an input or change, 
   expect(run(1)).toEqual([3, undefined, undefined, undefined]);
 });
 
+// … and keeps each event's value then (`snv`): its replay reads that, not the control's value at the replay (RealWorld
+// e2e: the editor's tags, typed "test", Enter, typed "playwright", Enter)
+test('the draw module\'s early listener keeps each input\'s value with its event, with model bindings', () => {
+  const g = globalThis as any, code = selfStart({ draw: 'D', done: 'n', go: 'g', ee: 'E' }, ['input', 'keydown'], 2).filter((l) => !l.startsWith('export ')).join('\n');
+  new Function('D', code)(() => {});
+  const E = g.sn$e, i = document.body.appendChild(document.createElement('input'));
+  try {
+    for (const v of ['test', 'playwright']) {
+      i.value = v;
+      i.dispatchEvent(new Event('input', { bubbles: true }));
+      i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    }
+    expect(E.map((e: any) => [e.type, e.snv])).toEqual([['input', 'test'], ['keydown', undefined], ['input', 'playwright'], ['keydown', undefined]]);
+  } finally {
+    for (const t of ['click', 'input', 'keydown']) document.removeEventListener(t, E.f, true);
+    i.remove();
+    g.sn$e = undefined;
+  }
+});
+
 // when a build's draw module draws (CONTRACT.md "Draw pass" 1): once the document is parsed, at once, once; never
 // postponed a frame (a frame painted before the drawing shows the HTML's static frame: a shift, content later)
 describe('the draw module starts itself', () => {
