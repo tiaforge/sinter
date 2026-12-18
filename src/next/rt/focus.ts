@@ -26,27 +26,23 @@ const focusables = (ns: Node[]) => ns.flatMap((n) => (n.nodeType == 1 ? [n as El
 /** whether `t` is between the comments `a` and `e` */
 const inside = (a: Node, e: Node, t: Node) => { for (let n = a.nextSibling; n && n != e; n = n.nextSibling) if (n.contains(t)) return true; };
 
-/** The hook of page `pg`, once (its lists and branches). */
+/** The hook of page `pg`, once (its lists and branches): `a` the anchor's start comment, a list's (`snl`) or an if's. */
 export function focus(pg: Page): void {
-  pg.fo ??= (box, gone, st) => {
-    const d = (box as any).ownerDocument, f = d.activeElement;
+  pg.fo ??= (a: any) => {
+    const d = a.ownerDocument, f = d.activeElement, st = a.snl, box = a.parentNode, old = st?.r;
     // an if's branch: the focused element's twin by id takes the focus
-    if (!gone) return f?.id && micro(() => f.isConnected || d.getElementById(f.id)?.focus());
+    if (!st) return f?.id && micro(() => f.isConnected || d.getElementById(f.id)?.focus());
     if (!box.contains(f)) return;
-    // where the row was among the rows that stay, and which of its focusable elements had it
-    let g = 0;
-    for (const r of gone.values()) {
-      const ns = range(r);
-      if (ns.some((x) => x.contains(f))) {
-        const lost = r.x - g, at = focusables(ns).indexOf(f);
-        return micro(() => {
-          if (f.isConnected) return;
-          const rows = st!.r, i = Math.min(lost, rows.length - 1), fs = i < 0 ? [] : focusables(range(rows[i])), b = box as HTMLElement;
-          (fs[at] ?? fs[0] ?? (b.matches(FOCUSABLE) || (b.tabIndex = -1), b)).focus();
-        });
-      }
-      g++;
-    }
+    // the rows rendered: the row that held the focus went with it (`old`, the rows before; `st.r` now), and where it
+    // was among the rows that stay, and which of its focusable elements had it
+    micro(() => {
+      if (f.isConnected) return;
+      const rows = st.r, gone = old.filter((r: any) => !rows.includes(r)), r = gone.find((r: any) => range(r).some((x) => x.contains(f)));
+      if (!r) return;
+      const at = focusables(range(r)).indexOf(f), i = Math.min(r.x - gone.filter((x: any) => x.x < r.x).length, rows.length - 1);
+      const fs = i < 0 ? [] : focusables(range(rows[i])), b = box as HTMLElement;
+      (fs[at] ?? fs[0] ?? (b.matches(FOCUSABLE) || (b.tabIndex = -1), b)).focus();
+    });
   };
 }
 
@@ -59,10 +55,10 @@ export function focus(pg: Page): void {
 export function twins(pg: Page): void {
   const fo = pg.fo! as Page['fo'] & { t?: 1 };
   if (fo.t) return;
-  pg.fo = Object.assign((box: Node, gone?: Map<unknown, any>, st?: { r: any[] }) => {
-    const held: any[] = [], e = (box as any).sni?.e;
-    if (!gone) for (let n: any = box.nextSibling; n && n != e; n = n.nextSibling) if (n.nodeType == 1) for (const x of [n, ...n.querySelectorAll('[id]')]) if (x.id && x.sna?.n) held.push(x.sna);
-    fo!(box, gone, st);
+  pg.fo = Object.assign((box: any) => {
+    const held: any[] = [], e = box.sni?.e;
+    if (!box.snl) for (let n: any = box.nextSibling; n && n != e; n = n.nextSibling) if (n.nodeType == 1) for (const x of [n, ...n.querySelectorAll('[id]')]) if (x.id && x.sna?.n) held.push(x.sna);
+    fo!(box);
     if (held.length) micro(() => {
       const d = (box as any).ownerDocument;
       for (const st of held) {

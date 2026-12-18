@@ -1031,8 +1031,8 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   `ul.p` (url-write.ts: `$url` read again and marked, as after Back) and `ul.f` (typing.ts: what typing waits to
   commit, committed now).
 - `focus(pg)` (focus.ts, main's row focus and refocus): sets the page's `fo` hook (core.ts `Page`), which list.ts
-  (`pg.fo(box, byKey, st)`: the rows that go, before the document changes) and if.ts (`pg.fo(a)`: an if's branch
-  replaced, not a choice's) call; what it decides runs in a microtask (the flush's rendering done). The rest module of
+  (`pg.fo(a)`: a run, before the document changes; its rows before are `a.snl.r` until the run replaces them) and
+  if.ts (`pg.fo(a)`: an if's branch replaced, not a choice's) call with the anchor's start comment; what it decides runs in a microtask (the flush's rendering done). The rest module of
   every page with a list or an if calls it (once per page). On a page with actions, `twins(pg)` after it wraps the
   hook: an if's branch swap also hands an action running on an element with an id in the old branch (act.ts's state
   `sna`, whose `e` is the element it shows on) to the element with that id in the new one.

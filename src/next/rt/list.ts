@@ -221,7 +221,7 @@ export function list(a: Node, t: number, f: Fn, d: number[], def: ListDef): void
     });
     // the document: rows that go (all of a list alone in its parent: at once), then the rows in item order; the
     // focus in a row that goes moves to its neighbour (focus.ts)
-    p.fo?.(box, byKey, st);
+    p.fo?.(a);
     const all = old.length && !kept && box.firstChild == a && box.lastChild == e && (box.replaceChildren(a, e), 1);
     for (const r of byKey.values()) { all || each(r, (x) => x.remove()); drop(r.o); }
     // from the end backwards, before the row after it: new rows put, kept ones outside the longest run (`lis`) moved

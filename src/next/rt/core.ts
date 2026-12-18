@@ -133,10 +133,10 @@ export interface Page {
   /** the dev module's hooks (dev builds) */
   dv?: DevHooks;
   /**
-   * focus.ts's hook (the rest module sets it, CONTRACT.md "UI behaviour"), before a list's rows that go (`g`: what is
-   * left of its rows by key, `st.r` its rows once it ran) or an if's branch (`g` absent) leave the document under `a`
+   * focus.ts's hook (the rest module sets it, CONTRACT.md "UI behaviour"): a list's run (list.ts, its rows `snl.r` not
+   * replaced yet) or an if's branch replaced, before nodes leave the document; `a` the anchor's start comment
    */
-  fo?: (a: Node, g?: Map<unknown, any>, st?: { r: any[] }) => void;
+  fo?: (a: Node) => void;
 }
 
 /**
