@@ -108,7 +108,8 @@ describe('what the generator decides', () => {
     // (`relative()` follows `$now`: clock.ts)
     expect(mods('messages')).toEqual(['core', 'dom', 'if', 'list', 'url', 'url-write', 'events', 'handlers', 'act', 'items', 'res-write', 'helpers', 'clock']);
     // (two resources over one URL: req-dedupe.ts)
-    expect(mods('contacts')).toEqual(['core', 'dom', 'list', 'scope', 'req-dedupe', 'fail', 'res', 'events', 'model', 'handlers', 'act', 'items', 'res-write', 'persist', 'helpers']);
+    // (an ordered resource sorts in the app's locale: locale.ts `ordered`)
+    expect(mods('contacts')).toEqual(['core', 'dom', 'list', 'scope', 'req-dedupe', 'fail', 'res', 'events', 'model', 'handlers', 'act', 'items', 'res-write', 'persist', 'helpers', 'locale']);
   });
 
   test('head templates move into the module: T by id, the page without them', () => {
@@ -187,16 +188,16 @@ describe('what the generator decides', () => {
     expect(generatePage(page('<p data-sn-text="m.n({ n: k })"></p>'), { helpers, todo: 'skip' }).todo.join()).toMatch(/content namespaces/);
   });
 
-  test('$locale: locale.ts where the code reads or writes it; ordered resources sort in the locale where it is written', async () => {
+  test('$locale: locale.ts where the code reads or writes it; ordered resources sort in the locale (`ordered`)', async () => {
     const { compileParts } = await import('../../../src/compiler/index.js');
     const helpers = { module: null, names: [], namespaces: {} };
     const page = (body: string) => generatePage(compileParts(`<!doctype html><html lang="de"><body><sn-resource name="cs" src="/api/c" key="id" order="n"></sn-resource>${body}</body></html>`, { file: '/p/index.html', root: '/p', dev: false, prerender: true, moduleSrc: '/x.js', helpers, componentNames: [], readFile: () => { throw new Error('x'); } }), { helpers, split: true }).code!;
     const read = page('<p data-sn-text="$locale"></p>');
-    expect(read).toContain('import { locale } from "@tiaforge-ui/sinter/next/locale";');
+    expect(read).toMatch(/import \{ (ordered, )?locale(, ordered)? \} from "@tiaforge-ui\/sinter\/next\/locale";/);
     expect(read).toMatch(/\$lang\("de"\);\n\s*locale\(pg\);/);
-    expect(read).not.toContain('ordered');
-    expect(page('<button data-sn-on-click="$locale = \'sv\'"></button>')).toMatch(/import \{ locale, ordered \}[^\n]*\n[\s\S]*resource\(pg, "cs", [^\n]*x: \[ordered\]/);
-    expect(page('<p data-sn-text="number(1)"></p>')).not.toContain('next/locale');
+    expect(read).toMatch(/resource\(pg, "cs", [^\n]*x: \[ordered\]/);
+    expect(page('<button data-sn-on-click="$locale = \'sv\'"></button>')).toMatch(/import \{ (ordered, )?locale(, ordered)? \}[^\n]*\n[\s\S]*resource\(pg, "cs", [^\n]*x: \[ordered\]/);
+    expect(page('<p data-sn-text="number(1)"></p>')).not.toMatch(/\blocale\b(?!")/);
   });
 
   test('the IR as the compiler gives it is compacted here: the same module as from a compacted one', async () => {

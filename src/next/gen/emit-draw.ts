@@ -43,6 +43,8 @@ export interface DrawIn {
   calls(used: number[]): string[];
   /** setup lines before the resources (`$lang`), written with `im` */
   setup: string[];
+  /** the page's language (a build per locale): ordered resources sort strings in it, as res.ts in the app's locale */
+  lang?: string;
   /** `module`: `export default function draw(root)`; `function`: a body that returns it (`new Function('sn$im', code)`) */
   format: 'module' | 'function';
   /** the resources the page's early code requests (gen/inline.ts `EarlyHead.early`): their data may come
@@ -703,7 +705,7 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
       ...(kl ? [['A', `      if (${F.has('k') && F.has('l') ? 'o.k || o.ls' : F.has('k') ? 'o.k' : 'o.ls'}) {`] as [string, string],
         ['A', `        v = Array.isArray(v) ? v : [];`] as [string, string]] : []),
       ['K', `        ${F.has('l') ? 'if (o.k) ' : ''}v = [...new Map(v.map((x) => [o.k.map((f) => x[f]).join("\\x1f"), x])).values()];`],
-      ['o', `        if (o.o) { const f = o.o.replace(/^-/, ""), g = o.o[0] == "-" ? -1 : 1; v.sort((p, q) => { const x = p[f], y = q[f]; return x == null || y == null ? +(x == null) - +(y == null) : g * (typeof x == "string" && typeof y == "string" ? (${L.col} ??= new Intl.Collator(void 0, { numeric: true })).compare(x, y) : +(x > y) - +(x < y)); }); }`],
+      ['o', `        if (o.o) { const f = o.o.replace(/^-/, ""), g = o.o[0] == "-" ? -1 : 1; v.sort((p, q) => { const x = p[f], y = q[f]; return x == null || y == null ? +(x == null) - +(y == null) : g * (typeof x == "string" && typeof y == "string" ? (${L.col} ??= new Intl.Collator(${d.lang ? JSON.stringify(d.lang) : 'void 0'}, { numeric: true })).compare(x, y) : +(x > y) - +(x < y)); }); }`],
       ...(kl ? [['A', `      }`] as [string, string]] : []),
       ['T', `      const n = o.t && ${L.at}(o.t, b);`],
       ['b', `      $.$r[name] = v ?? null;`],

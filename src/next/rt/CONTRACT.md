@@ -192,7 +192,8 @@ imports `@tiaforge-ui/sinter/next/fail` on pages with resources (1.8, as api; 1.
   `paginate: { keyset, … }` and `jump` are not here (no task yet; main's keyset moves are a later extension).
 - The request URL is the resource's URL, then `?` (or `&` if it has a query), then the page's parameters in this order:
   numbered `page|skip, size`; append `cursor fields…, size, direction` (a reload after appending: `size` = the items
-  loaded, `first`). The early script (1.15) computes an early page request the same way (main's `withParams`
+  loaded, `first`; after appending, a dependency's mark that leaves the URL without the page's parameters as it was
+  loads nothing, as main's). The early script (1.15) computes an early page request the same way (main's `withParams`
   re-encoded the base query; this does not).
 - `page(name, target)` compiles to `r.p(target)` on `$.$r`'s resource (`pg.rs[name]`). A computed target that is not a
   direction sets `$meta.<name>.error` (`page(name, "x"): not a direction`) and reports it through `fail`; the
@@ -475,11 +476,10 @@ the generator writes `$lang("<lang>")` first in the mount of a page whose code c
   `cfg.locale` (none: nothing, main's `$lang` source ignores it too) and the handler's `w` marks `$locale`, so bindings
   that depend on it (formatters, namespace helpers: the compiler's `$locale` dependency) run again. `$lang` is also
   written for a page that reads `$locale` without calling a formatter.
-- Ordered resources on a page whose code writes `$locale`: the extension `ordered` (locale.ts), first in `x`, sorts
-  what the resource stores (a load, embedded data, an item write) with a collator for `L.get()` (one per locale), and a
-  `$locale` write stores each again (sorted, `$r.<name>` marked), as main's store sorts by locale. Other pages keep
-  res.ts's default collator (main sorts with the app's locale there: the same unless the app's locale orders
-  differently from the browser's).
+- Ordered resources (phase 2: every page, not only one that writes `$locale`): the extension `ordered` (locale.ts),
+  first in `x`, sorts what the resource stores (a load, embedded data, an appended page, an item write) with a collator
+  for `L.get()` (one per locale), and a `$locale` write stores each again (sorted, `$r.<name>` marked), as main's store
+  sorts by the app's locale. The draw sorts with the page's language (`DrawIn.lang`; the browser's without one).
 
 ## Resources in the generated page (task 1.8, gen/emit-res.ts)
 
@@ -510,7 +510,7 @@ the generator writes `$lang("<lang>")` first in the mount of a page whose code c
 - `then` (task 1.10): the extension `after(f, w?)` (exec.ts; not named `then`: a module exporting `then` is a thenable), or
   `afterOwn(f, w?)` when the code has no `$.$f` (lever 3), last in `x`.
 - Embedded data (task C): `embed(id)` (res-embed.ts) last in `x`, `embed(id, si)` for `ResourceDef.so`.
-- A page whose code writes `$locale` (task M): `ordered` (locale.ts) first in `x` of each resource with an `order`.
+- Each resource with an `order` (task M, phase 2: on every page): `ordered` (locale.ts) first in `x`.
 - **Not yet emitted** (`Cx.later`): keyset pagination (no rt module); `each`, `file:` resources, `refresh`, POST
   resources (phase 2). Resources a stream feeds load as any other; the stream is phase 3's.
 

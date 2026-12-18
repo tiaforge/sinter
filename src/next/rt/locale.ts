@@ -4,10 +4,10 @@
 // whose code reads or writes `$locale`; the handler that writes it marks `$locale` itself (its `w`), so the bindings
 // that depend on it run again.
 //
-// Ordered resources sort strings in the locale (main's store: a collator per locale). res.ts sorts with the default
-// collator (a page that never changes the locale pays nothing for this); on a page that writes `$locale` the generator
-// gives each ordered resource the extension `ordered`, which sorts whatever the resource stores (a load, embedded
-// data, an item write) in the locale now, and a write of `$locale` sorts them again.
+// Ordered resources sort strings in the app's locale (main's store: a collator per locale). res.ts sorts with the
+// default collator (a page without an ordered resource pays nothing for this); the generator gives each ordered
+// resource the extension `ordered`, which sorts whatever the resource stores (a load, embedded data, an appended page,
+// an item write) in the locale now, and a write of `$locale` sorts them again.
 import type { Page } from './core.js';
 import { cfg } from './api.js';
 import { L } from './helpers.js';

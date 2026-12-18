@@ -11,6 +11,7 @@ import { setEnv } from '../../src/next/rt/env.js';
 import { cache } from '../../src/next/rt/res-cache.js';
 import { pagers } from '../../src/next/rt/res-page.js';
 import { puts } from '../../src/next/rt/res-cache-write.js';
+import { ordered } from '../../src/next/rt/locale.js';
 import { append, pager, type AppendOpts, type PagerOpts, type PageMeta } from '../../src/next/rt/res-pager.js';
 import { onFail, resource, type Res, type ResOpts } from '../../src/next/rt/res.js';
 import { U, url } from '../../src/next/rt/url.js';
@@ -67,7 +68,7 @@ function mount(p: Partial<PagerOpts> | Partial<AppendOpts>, o: Omit<ResOpts, 'd'
   const pg = page(ps, [], (pg, $) => {
     url(pg);
     writes(pg);
-    r = resource(pg, 'a', ($) => `/api/a${$.$url.tag ? '?tag=' + $.$url.tag : ''}`, { k: ['id'], s: 'items', t: 'total', ...o, d, x: ['c' in p ? append({ z: 3, l: 'limit', ...p } as AppendOpts) : pager({ z: 3, l: 'limit', ...p } as PagerOpts), ...(o.x ?? [])] });
+    r = resource(pg, 'a', ($) => `/api/a${$.$url.tag ? '?tag=' + $.$url.tag : ''}`, { k: ['id'], s: 'items', t: 'total', ...o, d, x: [...(o.o ? [ordered] : []), 'c' in p ? append({ z: 3, l: 'limit', ...p } as AppendOpts) : pager({ z: 3, l: 'limit', ...p } as PagerOpts), ...(o.x ?? [])] });
     pagers(pg);
     puts(pg);
     bind(b[1]!.d as unknown as number[], () => void $.$r.a);
@@ -279,6 +280,28 @@ describe('append', () => {
     expect(urls().at(-1)).toBe('/api/a?tag=go&limit=3&direction=first');
     await answer({ more: true });
     expect(p.ids()).toBe('1,3,5');
+  });
+
+  test('after appending, a dependency\'s mark that leaves the URL as it was loads nothing (main\'s); a change starts again', async () => {
+    const p = mount(A);
+    await answer();
+    await p.page('next');
+    await answer();
+    await p.retag(null);
+    expect(sent).toHaveLength(2);
+    expect(p.ids()).toBe('1,2,3,4,5,6');
+    await p.retag('go');
+    expect(urls().at(-1)).toBe('/api/a?tag=go&limit=3&direction=first');
+  });
+
+  test('appended pages are merged in `order` (locale.ts `ordered`, as the generator writes it: before the pager)', async () => {
+    const p = mount(A, { o: '-id' });
+    await answer();
+    expect(p.ids()).toBe('3,2,1');
+    await p.page('next');
+    expect(urls().at(-1)).toBe('/api/a?at=100&limit=3&direction=next');
+    await answer();
+    expect(p.ids()).toBe('4,3,2,1');
   });
 
   test('cached: the first page is, appended pages are not', async () => {

@@ -64,7 +64,7 @@ export interface PageMeta extends ResMeta {
  * page builds the same string: the resource's URL, `?` or `&`, then the parameters in `f`'s order); `reset` runs
  * when the URL without them changed, given whether it is not null and not the first URL made. Sets the meta's fields.
  */
-const wrap = (r: Res, reset: (h: boolean) => void, f: () => Record<string, unknown>) => {
+const wrap = (r: Res, reset: (h: boolean) => void, f: () => Record<string, unknown>): (() => boolean) => {
   const w = r.w;
   let b: string | null | undefined, h = 0;
   Object.assign(r.meta, { pages: null, from: null, to: null, hasPrev: false, hasNext: false });
@@ -77,6 +77,8 @@ const wrap = (r: Res, reset: (h: boolean) => void, f: () => Record<string, unkno
     }
     return u == null ? u : u + (u.includes('?') ? '&' : '?') + new URLSearchParams(f() as Record<string, string>);
   };
+  // whether the URL without the page's parameters is the last one made
+  return () => w() === b;
 };
 
 /** The page count a total makes (none: null); whether the response says more items follow (no `more` path: null). */
@@ -111,12 +113,17 @@ export const append = (o: AppendOpts): ResExt => (r, pg) => {
     key = (x: any) => (r.o.k ? r.o.k.map((f) => x[f]).join('\x1f') : x);
   // `x`: the cursor of the `next` that loads; `a`: pages were appended; `k`: the items the last load brought
   let x: Record<string, unknown> | null = null, a = 0, k = 0;
-  wrap(r, () => { x = null; a = 0; }, () => ({ ...x, [o.l]: a ? Math.max(z, r.data.length) : z, [d[0]]: x ? d[2] : d[1] }));
-  // a `next` page joins the items loaded (a key's item replaced where it was)
+  const same = wrap(r, () => { x = null; a = 0; }, () => ({ ...x, [o.l]: a ? Math.max(z, r.data.length) : z, [d[0]]: x ? d[2] : d[1] }));
+  // a `next` page joins the items loaded (a key's item replaced where it was; in `order`: locale.ts `ordered`, the
+  // extension before this one, sorts what it stores)
   r.set = (v, t) => {
     k = v?.length ?? 0;
     set(x && Array.isArray(v) ? [...new Map([...r.data, ...v].map((y) => [key(y), y])).values()] : v, t);
   };
+  // after appending, a dependency's mark that leaves the URL as it was loads nothing (main's): the reload URL is not
+  // the data's (`r.u` null)
+  const c = r.c;
+  r.c = (y) => { if (!a || !same()) c(y); };
   r.ok.unshift((b) => {
     const y = more(o.y, b), all = r.data.length;
     Object.assign(m, { pages: pages(r, z), from: +!!all, to: all, hasNext: x || !a ? y ?? k >= z : y ?? m.hasNext });

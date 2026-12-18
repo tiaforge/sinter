@@ -108,9 +108,9 @@ export function emitResources(cx: Cx, pg: () => string, apis: ApisDef | null | u
       url = cx.fn(r.u);
       token ||= tokenApi(apis, urlStart(cx.fns[r.u]!));
     }
-    // a page that writes `$locale`: an ordered resource sorts in the locale (locale.ts), first, so it sorts what the
-    // other extensions store
-    if (r.order && cx.fns.some((f) => /\$\.\$locale\s*=(?!=)/.test(f))) x.push(rt('locale', 'ordered'));
+    // an ordered resource sorts in the app's locale (locale.ts, main's store), first, so it sorts what the other
+    // extensions store (an appended page too)
+    if (r.order) x.push(rt('locale', 'ordered'));
     if (r.paginate) x.push(pagerCall(cx, r.paginate));
     if (r.cache != null && r.data == null) x.push(`${rt('res-cache', 'cache')}(${r.cache || ''})`);
     // `then` (exec.ts): after each load that stored a response (`afterOwn`: code that calls no `$f` function)

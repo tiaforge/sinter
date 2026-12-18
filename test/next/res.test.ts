@@ -11,6 +11,8 @@ import { bind, destroy, mark, page, under, type Page } from '../../src/next/rt/c
 import { call, type CallContext } from '../../src/next/rt/res-call.js';
 import { setEnv } from '../../src/next/rt/env.js';
 import { GONE, R, SinterError } from '../../src/next/rt/req.js';
+import { L } from '../../src/next/rt/helpers.js';
+import { ordered } from '../../src/next/rt/locale.js';
 import { onFail, resource, TYPING, type Res, type ResOpts } from '../../src/next/rt/res.js';
 
 /** A page's path table: `$r.items`, `$meta.items` (a resource named `items`), and `$s0.tag` (what the URL reads). */
@@ -86,6 +88,18 @@ describe('loading', () => {
     expect(r.meta).toEqual({ loading: false, error: null, loadedAt: new Date(NOW), total: 7 });
     // the binding saw the data and the meta change (a mark reached it)
     expect(seen.at(-1)).toEqual([r.data, false]);
+  });
+
+  test('`ordered` (locale.ts) sorts strings in the app\'s locale (helpers.ts `L`, as main\'s store), the browser\'s without one', async () => {
+    const names = async () => {
+      const { r } = mount({ ls: 1, o: 'name', x: [ordered] });
+      sent.at(-1)!.ok([{ name: 'z' }, { name: 'ä' }, { name: 'a' }]);
+      await settle();
+      return r.data.map((x: any) => x.name).join();
+    };
+    expect(await names()).toBe('a,ä,z');
+    L.get = () => 'sv';
+    try { expect(await names()).toBe('a,z,ä'); } finally { L.get = undefined; }
   });
 
   test('a single object; `ls` (a list without key) is [] empty and when the answer is not a list', async () => {

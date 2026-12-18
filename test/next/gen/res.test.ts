@@ -27,7 +27,7 @@ describe('resources as page code', () => {
     expect(lines[first - 1]).toBe('  $apis([{"n":"main","b":"/api","t":{"s":"l","k":"jwt","h":"Authorization","p":"Token ","r":["/user"]}},{"n":"site","b":""}]);');
     expect(lines[first]).toBe('  resource(pg, "user", ($) => "/api/user", { x: [cache()] });');
     expect(lines[first + 1]).toBe("  state(root(0), 0, ($) => ({ tag: '', page: 1 }), () => {");
-    expect(lines[first + 2]).toBe('    resource(pg, "articles", ($) => "/api/articles" + $hq([["tag", ($.$s0.tag)], ["offset", (($.$s0.page - 1) * 10)], "limit=10"]), { d: [17,18], k: ["slug"], s: "articles", t: "articlesCount", o: "-createdAt", x: [cache(300000)] });');
+    expect(lines[first + 2]).toBe('    resource(pg, "articles", ($) => "/api/articles" + $hq([["tag", ($.$s0.tag)], ["offset", (($.$s0.page - 1) * 10)], "limit=10"]), { d: [17,18], k: ["slug"], s: "articles", t: "articlesCount", o: "-createdAt", x: [ordered, cache(300000)] });');
     // read only in a dialog: low priority
     expect(lines[first + 3]).toBe('    resource(pg, "tags", ($) => "/api/tags", { s: "tags", lo: 1 });');
     expect(lines[first + 4]).toBe('  });');
@@ -35,7 +35,7 @@ describe('resources as page code', () => {
     // the state's init: the scope's own call and the resources' (each writes it: the mount's code, run once per pass)
     expect(code.match(/state\(root\(0\), 0, \(\$\) => \(\{ tag: '', page: 1 \}\), /g)).toHaveLength(2);
     // the API has a token: req-token.ts hooks in; the cache is imported, the call is not
-    expect(rt(out)).toEqual(['core', 'dom', 'list', 'scope', 'req-token', 'api', 'fail', 'res', 'res-cache', 'res-cache-write', 'events', 'handlers', 'helpers']);
+    expect(rt(out)).toEqual(['core', 'dom', 'list', 'scope', 'req-token', 'api', 'fail', 'res', 'res-cache', 'res-cache-write', 'events', 'handlers', 'helpers', 'locale']);
     expect(code).toContain('import "@tiaforge-ui/sinter/next/req-token";');
     expect(out.todo.join()).not.toMatch(/resource|1\.8/);
   });
