@@ -4,7 +4,7 @@
 // order, then the app's modules in the order first used; names in the order first used.
 
 /** The runtime's modules, `@tiaforge-ui/sinter/next/<module>` (src/next/rt), in the order their imports are written. */
-export const RT_MODULES = ['core', 'dom', 'if', 'list', 'scope', 'url', 'url-write', 'req-token', 'req-token-issue', 'req-dedupe', 'handover', 'api', 'signed-in', 'fail', 'res', 'res-call', 'res-post', 'res-each', 'res-pager', 'res-keyset', 'res-page', 'res-cache', 'res-cache-write', 'res-embed', 'res-refresh', 'res-return', 'events', 'split', 'model', 'exec', 'handlers', 'act', 'form', 'fields', 'items', 'nested', 'res-optimistic', 'res-write', 'persist', 'typing', 'helpers', 'locale', 'clock', 'components', 'lazy', 'computed', 'dev', 'options'] as const;
+export const RT_MODULES = ['core', 'dom', 'if', 'list', 'scope', 'url', 'url-write', 'req-token', 'req-token-issue', 'req-dedupe', 'handover', 'api', 'signed-in', 'fail', 'res', 'res-call', 'res-post', 'res-each', 'res-pager', 'res-keyset', 'res-page', 'res-cache', 'res-cache-write', 'res-embed', 'res-refresh', 'res-return', 'events', 'split', 'model', 'exec', 'handlers', 'act', 'form', 'fields', 'items', 'nested', 'res-optimistic', 'res-write', 'persist', 'typing', 'helpers', 'locale', 'clock', 'components', 'lazy', 'computed', 'dev', 'options', 'query-links'] as const;
 export type RtModule = (typeof RT_MODULES)[number];
 export const RT = '@tiaforge-ui/sinter/next/';
 

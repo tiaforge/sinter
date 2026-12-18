@@ -37,6 +37,10 @@ export interface Loc {
   g: string[];
   /** the typing module (typing.ts): takes a pass's kind (true: it commits later, or nothing); 0: Back drops its run */
   t?: (k: number) => boolean;
+  /** what typing waits to commit, committed now; the run ends (typing.ts; query-links.ts calls it) */
+  f?: () => void;
+  /** `$url` read again from the URL and marked, as after Back (url-write.ts; query-links.ts calls it) */
+  p?: () => void;
 }
 
 /**

@@ -34,7 +34,6 @@ const EARLY = early('main\'s early script (its requests taken by the page module
 // later tasks
 const SIGNED_IN = later('phase 2', '`data-sn-signed-in` with a condition, when a `$url` change makes it hold (at mount and after a 401: rt/signed-in.ts)');
 const IMAGES = later('phase 2', 'remote images');
-const QUERY_LINKS = later('phase 2', 'same-page query links');
 const STREAMS = later('phase 3', 'server-event streams (`<sn-sync>`)');
 const PREFETCH = later('phase 3', 'next-page data (prefetch.ts)');
 const BACK = later('phase 3', 'Back restores a page\'s resources as they were left (without `cache`)');
@@ -71,7 +70,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'a removed person closes the dialog that shows them': STREAMS,
   },
   'docs/recipes/url-pagination.test.ts': {
-    'a page link stays on the page: a history entry, and the list loads that page': QUERY_LINKS,
   },
   'test/behaviour/alias-event-detail.test.ts': {
   },
@@ -251,7 +249,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     '$event.preventDefault() refuses a navigate() call and a link; once allowed, they go': NAVIGATION,
   },
   'test/behaviour/navigate.test.ts': {
-    'to this page with only parameters it reads changed: in the page, a new entry, and the list follows': QUERY_LINKS,
   },
   'test/behaviour/navigation-chain.test.ts': {
     'navigate(): an intent with its source, kind and trigger; no decision, the page loads': NAVIGATION,
@@ -300,15 +297,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   'test/behaviour/pure-helpers.test.ts': {
   },
   'test/behaviour/query-links.test.ts': {
-    'a link that changes only parameters the page reads stays in the page: one entry, the list follows': QUERY_LINKS,
-    'what loading the URL would show: a filter and a page show that page; a filter alone starts at 1': QUERY_LINKS,
-    'a link to the current URL changes nothing; a `#hash` is the browser\'s, in the new entry': QUERY_LINKS,
-    'typing waits to commit, then a link: the typed query gets its own entry first': QUERY_LINKS,
-    'pending typing is committed before the link is compared: `?` clears the search, the typed URL is no duplicate': QUERY_LINKS,
-    'array parameters through a link; a handler that writes $url without preventing: the link\'s query wins': QUERY_LINKS,
-    '<area href>, target="_self" and a link in a row stay in the page; the address bar\'s #hash with the same query is the browser\'s': QUERY_LINKS,
-    'a history call the browser refuses: the link loads': QUERY_LINKS,
-    'a list parameter is a list right after a same-page navigation, before the next render': QUERY_LINKS,
   },
   'test/behaviour/reactivity-fuzz.test.ts': { '*': STREAMS },
   'test/behaviour/recursion.test.ts': {

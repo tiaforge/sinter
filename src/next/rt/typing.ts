@@ -29,14 +29,14 @@ export function typing(pg: Page & { ul?: Loc; H?: Array<Array<{ u?: 1 }>> }): vo
     else return !!t;
     return true;
   };
+  l.f = () => { if (t) { stop(); commit(); } run = false; };
   // `change` on a text field bound to the URL (the generator's `u` in its model record): what typing waits to commit
   // is committed, the run ends; before its own pass, the pass commits at once
   const n = pg.n, f = (e: Event) => {
     const el = e.target as any;
     if (el?.snh == null || !pg.H?.[el.snh]?.some((r) => r.u)) return;
     if (l.k == TYPED) return void (fin = true);
-    if (t) { stop(); commit(); }
-    run = false;
+    l.f!();
   };
   n.addEventListener('change', f, true);
   pg.o.push(() => { n.removeEventListener('change', f, true); stop(); });

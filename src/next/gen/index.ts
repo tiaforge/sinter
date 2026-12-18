@@ -228,6 +228,8 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   // `returns(pg, fed?)` (res-return.ts) on a page with resources: those a stream feeds are the stream's
   const fed = ir.resources.filter((r) => r.fed).map((r) => r.name);
   const returns = (i: Imports) => (res.length ? [`  ${i.rt('res-return', 'returns')}(${P()}${fed.length ? `, ${JSON.stringify(fed)}` : ''});`] : []);
+  // same-page links (query-links.ts): after `$url`'s writes and the handlers (it adds `navigate` to their store functions)
+  const links = () => (urls && ir.urlReads?.length ? [`  ${imr.rt('query-links', 'same')}(${P()}, ${JSON.stringify(ir.urlReads)});`] : []);
   // the rest module's body: its templates' HTML and make functions, then the handlers
   const restT = ids.filter((t) => toRest.has(t));
   const restBody = [
@@ -240,12 +242,12 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     ...(split ? returns(imr) : []),
     ...(restT.length ? [`  Object.assign(${P()}.T, { ${restT.map((t) => `${t}: ${JSON.stringify(shortHtml(templates[t]!))}`).join(', ')} });`] : []),
     ...made.flatMap((l, i) => (toRest.has(ids[i]!) ? l : [])),
-    ...(split ? hs.mount : []),
+    ...(split ? [...hs.mount, ...links()] : []),
   ];
   const restTop = split ? hs.top : [];
   // `data-sn-options` (options.ts): its keys from the mount on, as main's
   const keyed = keys ? [`  ${im.rt('options', 'options')}(${P()});`] : [];
-  const body = [...setup, ...keyed, ...si, ...res, ...(paged && !split ? [`  ${im.rt('res-page', 'pagers')}(${P()});`] : []), ...(cached && !split ? [`  ${im.rt('res-cache-write', 'puts')}(${P()});`] : []), ...(split ? [] : returns(im)), ...hs.listen, ...(split ? [] : hs.mount), ...nodes,
+  const body = [...setup, ...keyed, ...si, ...res, ...(paged && !split ? [`  ${im.rt('res-page', 'pagers')}(${P()});`] : []), ...(cached && !split ? [`  ${im.rt('res-cache-write', 'puts')}(${P()});`] : []), ...(split ? [] : returns(im)), ...hs.listen, ...(split ? [] : [...hs.mount, ...links()]), ...nodes,
     // a dev build: the mount is over (rt/dev.ts `end`)
     ...(dev ? [`  ${im.rt('dev', 'end')}(${P()});`] : [])];
   const page = im.rt('core', 'page');

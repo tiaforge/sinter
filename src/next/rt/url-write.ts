@@ -76,7 +76,7 @@ export function writes(pg: Page & { ul?: Loc }): void {
     mark(pg, pg.ps.x.$url!);
     sched();
   };
-  pg.o.push(listen('popstate', pop));
+  pg.o.push(listen('popstate', (l.p = pop)));
   // Back or Forward before this ran: read now
   if (JSON.stringify(l.r()) != JSON.stringify($url)) pop();
 }

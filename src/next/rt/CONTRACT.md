@@ -1021,3 +1021,8 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   `data-sn-options`, once per page (`pg.op`). The generator emits it at the top of the mount of every page whose HTML
   has the attribute (from the mount on, as main installs it; a page that is otherwise static still gets a module in
   render(); a build ships none for a static page, as main's).
+- `same(pg, reads)` (query-links.ts, main's src/query-links.ts with links.ts's click): same-page links and
+  `navigate()` to this page with only read parameters changed (`IR.urlReads`), after `writes(pg)` and the handlers
+  (it adds `navigate` to `pg.fx`); the rest module's (a click before it ran is a load). It uses two `Loc` hooks:
+  `ul.p` (url-write.ts: `$url` read again and marked, as after Back) and `ul.f` (typing.ts: what typing waits to
+  commit, committed now).
