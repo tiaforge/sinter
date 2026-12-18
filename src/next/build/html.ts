@@ -75,7 +75,7 @@ export interface PageTags {
  * early requests: "Draw pass" 12; cached across pages, one file for the build), then `style`, then the draw script,
  * `async`: requested first, it prepares while the stylesheets load and draws once the document is parsed; it does not
  * hold the parser, and the HTML with its branches is a right first frame for every visitor without it (no
- * `blocking="render"`). No script in the body: the draw script requests the first-render file at the first frame
+ * `blocking="render"`). No script in the body: the draw script requests the first-render file once the document is parsed
  * (plugin.ts `drawLoader`). `preload`: the first-render file when the draw's first frame waits for data it cannot draw,
  * `<link rel="preload" as="script">` after the stylesheets (RealWorld's article: shown −157 ms); not for a page the draw
  * shows whole (it slows the stylesheets: Caley's contacts +72 ms FCP).

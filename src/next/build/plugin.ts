@@ -7,7 +7,7 @@
 //   script. Its early code (the CSS branches' facts, the sign-in guard, the early requests) is in one head file for
 //   every page (`app-head-<hash>.js`, parser-blocking, before the stylesheets; `data-sn-head` picks the page's), the
 //   CSS branches' rules in a `<style>` after it (or the page's paint stylesheet), then its draw file (async), which
-//   requests the first-render file at the first frame; a page without a draw module gets its first-render file as
+//   requests the first-render file once the document is parsed; a page without a draw module gets its first-render file as
 //   one `<script async src>` at the end of <body> (html.ts `withScripts`). The first-render code is bundled on its
 //   own into one classic script (IIFE, the runtime's modules it imports bundled in and tree-shaken). The page's rest module (task 1.12, §2.1: handlers, actions, the branches only an
 //   interaction or an error opens) is a second classic script, a file the first one requests at the end of the mount

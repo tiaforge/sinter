@@ -7,7 +7,7 @@
 // `dynamicImports`) + the page's `<link rel="modulepreload">` files. Each file is counted once per page.
 // The next back end (CONTRACT.md "Draw pass" 12) writes no inline script: a page has the build's head file (kind
 // `early`: classic, parser-blocking, in <head>, `data-sn-head`), then its draw script (`<page>-draw-<hash>.js`, kind
-// `draw`, `async`), which requests the first-render file at the first frame (the script of the page's
+// `draw`, `async`), which requests the first-render file once the document is parsed (the script of the page's
 // `<template id="sn-f">`, which it clones in; a script in a `<template>` is not the parser's); a page without a draw module has its
 // first-render file as an async `<script src>` in <body> instead (kind `render`). Structure: no classic blocking script
 // in <head> but the head file; at most one render script in <body>, none beside a draw script. Bytes before first
