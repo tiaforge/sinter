@@ -127,7 +127,8 @@ describe('the draw pass adopted', () => {
 
   test('a control typed in before the runtime keeps its value until the queued event is read (RealWorld e2e: the editor\'s title)', () => {
     const E: any = (g.sn$e = []);
-    E.f = (e: Event) => E.push(e);
+    // (the draw module's early listener on a page with model bindings, emit-draw.ts `selfStart`)
+    E.f = (e: any) => { E.push(e); if (e.type == 'input' || e.type == 'change') e.target.snt = 1; };
     document.addEventListener('input', E.f, true);
     const box = document.createElement('div');
     box.innerHTML = '<input><input>';

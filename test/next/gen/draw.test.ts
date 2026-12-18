@@ -488,6 +488,25 @@ describe('only what the page needs', () => {
   });
 });
 
+// the early listener (CONTRACT.md "Draw pass" 6): on a page with model bindings it marks a control typed in before the
+// runtime (model.ts `write` leaves it until `read()`); a click, or a page without model bindings, marks nothing
+test('the draw module\'s early listener marks the target of an input or change, with model bindings only', () => {
+  const g = globalThis as any, run = (h: number) => {
+    const code = selfStart({ draw: 'D', done: 'n', go: 'g', ee: 'E' }, ['input', 'change'], h).filter((l) => !l.startsWith('export ')).join('\n');
+    new Function('D', code)(() => {});
+    const E = g.sn$e, [a, b, c] = [0, 1, 2].map(() => document.body.appendChild(document.createElement('input'))) as any[];
+    a.dispatchEvent(new Event('input', { bubbles: true }));
+    b.dispatchEvent(new Event('change', { bubbles: true }));
+    c.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    for (const t of ['click', 'input', 'change']) document.removeEventListener(t, E.f, true);
+    for (const x of [a, b, c]) x.remove();
+    g.sn$e = undefined;
+    return [E.length, a.snt, b.snt, c.snt];
+  };
+  expect(run(2)).toEqual([3, 1, 1, undefined]);
+  expect(run(1)).toEqual([3, undefined, undefined, undefined]);
+});
+
 // when a build's draw module draws (CONTRACT.md "Draw pass" 1): once the document is parsed, at once, once; never
 // postponed a frame (a frame painted before the drawing shows the HTML's static frame: a shift, content later)
 describe('the draw module starts itself', () => {

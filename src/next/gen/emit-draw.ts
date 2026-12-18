@@ -351,8 +351,14 @@ function emit(d: DrawIn, out: number[]): string {
   }
 }
 
-/** Whether a page has handlers (events.ts `listen` runs: the early events' queue is taken). */
-const hasHandlers = (ir: DrawIn['ir']): boolean => [...ir.roots, ...ir.templates.flatMap((t) => t?.nodes ?? [])].some((nd) => nd.b.some((b) => b.k == 'on' || b.k == 'model'));
+/**
+ * Whether a page has handlers (events.ts `listen` runs: the early events' queue is taken): 1; 2 when it has model
+ * bindings too (a control typed in early is marked, `selfStart`).
+ */
+const hasHandlers = (ir: DrawIn['ir']): number => {
+  const bs = [...ir.roots, ...ir.templates.flatMap((t) => t?.nodes ?? [])].flatMap((nd) => nd.b.map((b) => b.k));
+  return bs.includes('model') ? 2 : +bs.includes('on');
+};
 
 /**
  * A build's draw module runs itself (CONTRACT.md "Draw pass"): early events queued (`sn$e`, a page with handlers), the
@@ -361,10 +367,13 @@ const hasHandlers = (ir: DrawIn['ir']): boolean => [...ir.roots, ...ir.templates
 /** where a build's draw module names its page's first-render file, until the build writes its URL (plugin.ts) */
 export const FIRST_MARK = '__SN_FIRST__';
 
-export function selfStart(L: Record<string, string>, ev: string[], handlers: boolean, load = false): string[] {
-  const { draw, done, go, ee } = L as Record<'draw' | 'done' | 'go' | 'ee', string>;
+export function selfStart(L: Record<string, string>, ev: string[], handlers: number | boolean, load = false): string[] {
+  const { draw, done, go, ee } = L as Record<'draw' | 'done' | 'go' | 'ee', string>, types = [...new Set(['click', ...ev.filter((x) => NATIVE.has(x))])];
+  // a control typed in before the runtime (a page with model bindings, `input` or `change` queued): marked (`snt`), its
+  // value stays until the event's replay reads it (model.ts `write`, CONTRACT.md "Draw pass" 6)
+  const typed = handlers == 2 && types.some((t) => t == 'input' || t == 'change');
   return [
-    ...(handlers ? [`const ${ee} = (self.sn$e = []);`, `${ee}.f = (e) => ${ee}.push(e);`, `for (const t of ${lit([...new Set(['click', ...ev.filter((x) => NATIVE.has(x))])])}) document.addEventListener(t, ${ee}.f, true);`] : []),
+    ...(handlers ? [`const ${ee} = (self.sn$e = []);`, typed ? `${ee}.f = (e) => { ${ee}.push(e); if (e.type == "input" || e.type == "change") e.target.snt = 1; };` : `${ee}.f = (e) => ${ee}.push(e);`, `for (const t of ${lit(types)}) document.addEventListener(t, ${ee}.f, true);`] : []),
     `let ${done} = 0;`,
     // (`sn$q` 0: the runtime has started (dom.ts `drawn`; a cached first-render file can run before this file): it
     // renders the page, nothing is drawn)

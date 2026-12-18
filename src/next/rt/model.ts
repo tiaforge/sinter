@@ -9,12 +9,16 @@
 // range inputs: a number, null when empty). A `<select>`'s value is set again when its options change (a list inside it
 // renders after its own binding), unless the user picked another option since that sync left it (browsers fire its
 // `input` a task later: a render in between must not undo the pick).
-import { C, DRAW, bind, type Fn } from './core.js';
+import { C, bind, type Fn } from './core.js';
 import { micro } from './env.js';
+
+declare const __SN_DRAW__: boolean | undefined;
+/** core.ts `DRAW`, folded here: `read()` runs in the rest module, which would import the binding from the first one */
+const DRAW = typeof __SN_DRAW__ == 'undefined' || __SN_DRAW__;
 
 /**
  * Writes model value `v` to control `el` of kind `k`. Not to a drawn control the visitor changed before the runtime
- * started (`snt`, events.ts `listen`: CONTRACT.md "Draw pass" 6): what they typed stays until their queued event is
+ * started (`snt`, set by the draw module's early listener: CONTRACT.md "Draw pass" 6): what they typed stays until their queued event is
  * replayed and `read()` takes it into the model.
  */
 function write(el: any, k: string, v: any): void {

@@ -869,8 +869,10 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    every recorded instance the paint pass did not adopt is removed (`first` to `last`). Drawn values on the page's own
    nodes need nothing: the paint pass writes them again where they differ.
 6. **Early events.** The draw module registers, at its top level, `document.addEventListener('click', E.f, true)`
-   with `E = self.sn$e = []` and `E.f = (e) => E.push(e)` (more types the same way, the page's `ev` ones only). It
-   prevents nothing: a native link or control works as without script. events.ts `listen()` removes `E.f` (for
+   with `E = self.sn$e = []` and `E.f = (e) => E.push(e)` (more types the same way, the page's `ev` ones only); on a
+   page with model bindings, `E.f` also marks the target of an `input` or `change` event (`snt = 1`): model.ts does
+   not write to a marked control until `read()` takes its value at the event's replay (what the visitor typed before
+   the runtime stays). It prevents nothing: a native link or control works as without script. events.ts `listen()` removes `E.f` (for
    `click` and the page's types), sets `sn$e` to 0, and in a microtask (after `split()`) passes each queued event to
    the page's root listener: an event on an element with handlers is queued for the rest module and replayed
    (split.ts), as an event between the passes is today.

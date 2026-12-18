@@ -56,8 +56,6 @@ export function listen(pg: Page & Ev, types: string[]): void {
   if (E) {
     g.sn$e = 0;
     for (const t of ['click', ...types]) document.removeEventListener(t, E.f, true);
-    // a control changed before the runtime: its value stays until the event's replay reads it (model.ts `write`)
-    for (const e of E) if (e.type == 'input' || e.type == 'change') e.target.snt = 1;
     micro(() => { for (const e of E) f(e); });
   }
 }
