@@ -111,9 +111,13 @@ export interface Writes {
 }
 /** api-writes.ts's functions, once it is imported (`w`). */
 export const W: { w?: Writes } = {};
-/** api-writes.ts's functions, or a clear error. */
+declare const __SN_DEV__: boolean | undefined;
+/**
+ * api-writes.ts's functions, or a clear error (why it is missing in a dev build only: a build imports the module with
+ * an app module that calls one of them, so a production page that throws this has a build problem, not an app one).
+ */
 const w = (what: string): Writes => {
-  if (!W.w) throw Error(`sinter: ${what} needs @tiaforge-ui/sinter/next/api-writes (the build imports it with an app module that calls it)`);
+  if (!W.w) throw Error(`sinter: ${what} needs @tiaforge-ui/sinter/next/api-writes${typeof __SN_DEV__ == 'undefined' || __SN_DEV__ ? ' (the build imports it with an app module that calls it)' : ''}`);
   return W.w;
 };
 
