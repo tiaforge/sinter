@@ -882,7 +882,13 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    not write to a marked control until `read()` takes its value at the event's replay (what the visitor typed before
    the runtime stays), and keeps the control's value with the event (`snv`; split.ts does the same for the events it
    queues before the rest module): the model's replay reads each event's value, not the control's at the replay
-   (typed, Enter, typed again: each value in turn; handlers.ts passes it to model.ts `read`). It prevents nothing: a native link or control works as without script. events.ts `listen()` removes `E.f` (for
+   (typed, Enter, typed again: each value in turn; handlers.ts passes it to model.ts `read`). On a page with a
+   `submit` binding, `E.f` holds a form sent inside an element the build marked `data-sn-s` (gen/index.ts
+   `markSubmits`: each element with a `submit` binding, an action's form or a `data-sn-on-submit`, in the page or a
+   template; only in a build with a draw module): `preventDefault()`, the queued event's replay runs its handlers or
+   action. Not held, a form with an action would go natively, a GET of the page with its fields, a password too, in
+   the URL. Any other form is sent natively, and nothing else is prevented: a native link or control works as without
+   script. events.ts `listen()` removes `E.f` (for
    `click` and the page's types), sets `sn$e` to 0, and in a microtask (after `split()`) passes each queued event to
    the page's root listener: an event on an element with handlers is queued for the rest module and replayed
    (split.ts), as an event between the passes is today.

@@ -32,3 +32,32 @@ export function shortHtml(html: string): string {
   for (const [a, b, t] of edits.sort((x, y) => y[0] - x[0])) out = out.slice(0, a) + t + out.slice(b);
   return out;
 }
+
+/** The attribute on an element whose `submit` has handlers (an action, `data-sn-on-submit`): CONTRACT.md "Draw pass" 6. */
+export const SUBMIT_MARK = 'data-sn-s';
+
+/** Whether parse5 node `n` is an anchor's start comment (dom.ts `isStart`). */
+const isStart = (n: any) => n.nodeName == '#comment' && /^sn( \d+)?$/.test(n.data);
+
+/**
+ * Template HTML `html` with attribute `name` (bare) on the element at `path`, as dom.ts `at` finds it: child indexes
+ * from the content's first node, an anchor (`<!--sn-->` to its `<!--/sn-->`) counting as one. Unchanged when the path
+ * does not lead to an element of the source (it was built, not parsed).
+ */
+export function markAt(html: string, path: number[], name: string): string {
+  let n: any;
+  try { n = parse5.parseFragment(html, { sourceCodeLocationInfo: true }); } catch { return html; }
+  for (let i = 0; i < path.length; i++) {
+    const xs: any[] = n?.childNodes ?? [];
+    let j = 0;
+    for (let k = path[i]!; k-- && j < xs.length;) {
+      if (isStart(xs[j])) for (let d = 0; ++j < xs.length;) { const x = xs[j]; if (x.nodeName == '#comment' && x.data == '/sn') { if (!d--) break; } else if (isStart(x)) d++; }
+      j++;
+    }
+    n = xs[j];
+  }
+  const loc = n?.sourceCodeLocation?.startTag;
+  if (!loc || !n.tagName) return html;
+  const at = loc.endOffset - (html[loc.endOffset - 2] == '/' ? 2 : 1);
+  return html.slice(0, at) + ' ' + name + html.slice(at);
+}

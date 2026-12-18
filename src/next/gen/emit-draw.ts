@@ -18,7 +18,7 @@ import type { Binding, NodeDef, ResourceDef } from '../../ir.js';
 import type { Cx } from './emit-dom.js';
 import type { Imports } from './imports.js';
 import { tokenApi, urlStart } from './emit-res.js';
-import { shortHtml } from './tpl-html.js';
+import { SUBMIT_MARK, shortHtml } from './tpl-html.js';
 
 /** A page's draw module, or why it has none. */
 export interface Draw {
@@ -352,12 +352,14 @@ function emit(d: DrawIn, out: number[]): string {
 }
 
 /**
- * Whether a page has handlers (events.ts `listen` runs: the early events' queue is taken): 1; 2 when it has model
- * bindings too (a control typed in early is marked, `selfStart`).
+ * Whether a page has handlers (events.ts `listen` runs: the early events' queue is taken), as bits: 1 handlers; 2 model
+ * bindings (a control typed in early is marked, `selfStart`); 4 a `submit` binding (a form sent early is held when its
+ * element or one around it has the build's mark, gen/index.ts `SUBMIT_MARK`).
  */
 const hasHandlers = (ir: DrawIn['ir']): number => {
-  const bs = [...ir.roots, ...ir.templates.flatMap((t) => t?.nodes ?? [])].flatMap((nd) => nd.b.map((b) => b.k));
-  return bs.includes('model') ? 2 : +bs.includes('on');
+  const bs = [...ir.roots, ...ir.templates.flatMap((t) => t?.nodes ?? [])].flatMap((nd) => nd.b);
+  const model = bs.some((b) => b.k == 'model');
+  return (model || bs.some((b) => b.k == 'on') ? 1 : 0) | (model ? 2 : 0) | (bs.some((b) => b.k == 'on' && b.n == 'submit') ? 4 : 0);
 };
 
 /**
@@ -372,9 +374,17 @@ export function selfStart(L: Record<string, string>, ev: string[], handlers: num
   // a control typed in before the runtime (a page with model bindings, `input` or `change` queued): marked (`snt`), its
   // value stays until the event's replay reads it (model.ts `write`, CONTRACT.md "Draw pass" 6); the event keeps the
   // value it had (`snv`): the replay reads each in turn (typed, Enter, typed again), not the last
-  const typed = handlers == 2 && types.some((t) => t == 'input' || t == 'change');
+  const typed = +handlers & 2 && types.some((t) => t == 'input' || t == 'change');
+  // a form sent before the runtime whose `submit` the runtime handles (the build marked it or an element around it,
+  // `SUBMIT_MARK`): held, its action runs at the replay; not sent natively (a GET of the page with its fields, a
+  // password too, in the URL). A form without handlers is sent natively, as without script
+  const held = +handlers & 4 && types.includes('submit');
+  const body = [
+    ...(typed ? ['if (e.type == "input" || e.type == "change") e.target.snt = 1, e.snv = e.target.value;'] : []),
+    ...(held ? [`if (e.type == "submit" && e.target.closest("[${SUBMIT_MARK}]")) e.preventDefault();`] : []),
+  ];
   return [
-    ...(handlers ? [`const ${ee} = (self.sn$e = []);`, typed ? `${ee}.f = (e) => { ${ee}.push(e); if (e.type == "input" || e.type == "change") e.target.snt = 1, e.snv = e.target.value; };` : `${ee}.f = (e) => ${ee}.push(e);`, `for (const t of ${lit(types)}) document.addEventListener(t, ${ee}.f, true);`] : []),
+    ...(handlers ? [`const ${ee} = (self.sn$e = []);`, body.length ? `${ee}.f = (e) => { ${ee}.push(e); ${body.join(' ')} };` : `${ee}.f = (e) => ${ee}.push(e);`, `for (const t of ${lit(types)}) document.addEventListener(t, ${ee}.f, true);`] : []),
     `let ${done} = 0;`,
     // (`sn$q` 0: the runtime has started (dom.ts `drawn`; a cached first-render file can run before this file): it
     // renders the page, nothing is drawn)

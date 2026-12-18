@@ -24,7 +24,7 @@ import { earlyHead, type EarlyConfig, type EarlyHead } from './inline.js';
 import { plan } from './plan.js';
 import { cmpGated, emitDraw, skipDraw, type Draw } from './emit-draw.js';
 import { Imports, RT, type Format } from './imports.js';
-import { shortHtml } from './tpl-html.js';
+import { SUBMIT_MARK, markAt, shortHtml } from './tpl-html.js';
 
 export type { Format } from './imports.js';
 export type { EarlyConfig, EarlyHead } from './inline.js';
@@ -142,7 +142,8 @@ const ANCHOR = '<!--sn--><!--/sn-->', RUN = '<!--sn--><!----><!--/sn-->';
  * `T[id]` is a template's content as written (main's `NodeDef.path` counts from its first node).
  */
 export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage {
-  const { html, tpls } = headTemplates(parts.html);
+  const head = headTemplates(parts.html), tpls = head.tpls;
+  let html = head.html;
   // a dev build (gen/dev.ts): its app helper calls go through the dev module's count of repeated calls (`$.$hv`,
   // warning 38) and its check of a handler's helper calls (`$.$hc`), which the analyses read as the plain calls
   const dev = !!parts.features?.includes('dev'), orig = parts.fns;
@@ -158,6 +159,9 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   // a dev build: a function index per place, each written through the dev module's (gen/dev.ts)
   const dv = dev ? devPage(ir, parts.fns, orig) : null;
   if (dv) { ir = dv.ir; parts = { ...parts, fns: dv.fns }; }
+  // with a draw module: the elements whose `submit` the runtime handles are marked `data-sn-s`; a form sent before the
+  // runtime is held by the draw module's early listener if it is in one, and sent natively if not (emit-draw.ts `selfStart`)
+  if (opts.draw) html = markSubmits(ir, html, tpls);
   /** function `i` as the code writes it (a dev build's imports from rt/dev.ts into `m`) */
   const text = (i: number, m: Imports) => (dv ? dv.text(i, m) : parts.fns[i]!);
   const format = opts.format ?? 'module', todo: string[] = [];
@@ -379,6 +383,19 @@ function arrayHoles(xs: Array<string | null>): string {
   let end = xs.length;
   while (end && xs[end - 1] == null) end--;
   return xs.slice(0, end).map((x) => (x == null ? '' : JSON.stringify(shortHtml(x)))).join(', ');
+}
+
+/**
+ * `SUBMIT_MARK` on the elements with a `submit` binding: a root in `html` (its `data-sn` id), a template's node in its
+ * HTML in `tpls` (changed in place, by its path). Returns the page's HTML.
+ */
+function markSubmits(ir: Cx['ir'], html: string, tpls: Map<number, string>): string {
+  const sub = (nd: Cx['ir']['roots'][number]) => nd.b.some((b) => b.k == 'on' && b.n == 'submit');
+  for (const nd of ir.roots) if (nd.id != null && sub(nd)) html = html.replace(new RegExp(`(\\sdata-sn="${nd.id}")(?=[\\s/>])`), `$1 ${SUBMIT_MARK}`);
+  ir.templates.forEach((t, i) => {
+    for (const nd of t?.nodes ?? []) if (nd.path && sub(nd) && tpls.has(i)) tpls.set(i, markAt(tpls.get(i)!, nd.path, SUBMIT_MARK));
+  });
+  return html;
 }
 
 /** The page's head templates (`<template id="sn-t-N">`, finish.ts): their content's HTML by id, and the page without them. */

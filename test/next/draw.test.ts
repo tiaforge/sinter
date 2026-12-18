@@ -174,6 +174,32 @@ describe('the draw pass adopted', () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(sent).toEqual(['PUT /user']);
   });
+
+  test('a drawn form sent before the runtime is held, its action sent at the replay (not natively: a GET with its fields in the URL; RealWorld e2e: settings)', async () => {
+    const E: any = (g.sn$e = []);
+    E.f = (e: Event) => { E.push(e); if (e.type == 'submit' && (e.target as Element).closest('[data-sn-s]')) e.preventDefault(); };
+    for (const t of ['click', 'submit']) document.addEventListener(t, E.f, true);
+    const box = document.createElement('div');
+    box.innerHTML = '<div><!--sn 1--><!--/sn--></div>';
+    document.body.append(box);
+    const q: unknown[] = (g.sn$q = []), [form] = draw(q, 0, '<form data-sn-s><input name="password"><button>go</button></form>', box.firstChild!.lastChild!) as [HTMLFormElement];
+    const early = new Event('submit', { bubbles: true, cancelable: true });
+    form.dispatchEvent(early);
+    expect(early.defaultPrevented).toBe(true);
+    const sent: string[] = [];
+    R.mw = [async (r) => { sent.push(r.method + ' ' + new URL(r.url).pathname); return new Response('{}', { headers: { 'Content-Type': 'application/json' } }); }];
+    const env = fakeEnv();
+    mountAt(box, ['<form data-sn-s><input name="password"><button>go</button></form>'], (p) => {
+      listen(p as any, ['submit']);
+      handlers(p as any, [[{ e: 'submit', a: act({ m: 'PUT', u: () => '/user', f: 1 }) }]]);
+      tpl(0, (n) => on(n, 0));
+      when(root(1)!, 0, () => true, [0]);
+    });
+    expect(sent).toEqual([]);
+    env.micro();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(sent).toEqual(['PUT /user']);
+  });
 });
 
 /** Mounts on `box` as it is (the drawn nodes in it), both passes. */

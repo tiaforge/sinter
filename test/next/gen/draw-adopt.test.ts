@@ -63,7 +63,8 @@ describe('a page drawn, then adopted by its first module (T shared)', () => {
       const drawn = [...b.querySelectorAll('*')];
       mount(d, b);
       expect(g.sn$q).toBe(0);
-      expect(b.innerHTML).toBe(a.innerHTML);
+      // (the same but for the draw build's mark on what handles `submit`, gen/index.ts `markSubmits`)
+      expect(b.innerHTML.replaceAll(' data-sn-s=""', '')).toBe(a.innerHTML);
       // every drawn element is still the page's (adopted, or a root the draw wrote values on)
       for (const e of drawn) expect(b.contains(e)).toBe(true);
     });
