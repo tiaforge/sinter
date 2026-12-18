@@ -316,7 +316,8 @@ function emit(d: DrawIn, out: number[]): string {
     ...(d.format == 'module' ? selfStart(L, ir.ev ?? [], hasHandlers(ir), true) : [`return ${L.draw};`]),
   ];
   out.push(...ids);
-  // (`self.sn$T`: the runtime's first-render module takes these templates from here, CONTRACT.md "Draw pass")
+  // (`self.sn$T`: 1 for each template it draws, in the page's HTML; the runtime's first-render module's `T` takes them,
+  // CONTRACT.md "Draw pass" 9)
   const head = [...im.lines(d.format), `const ${L.T} = (self.sn$T = [${T.map((x) => (x == null ? '' : '1')).join(', ').replace(/(, )+$/, '')}]);`, ...decl, ...fnLines, ...pre.outer];
   return [...head, ...body, ''].join('\n');
 
@@ -601,7 +602,8 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
     `  const r = [], w = document.createTreeWalker(root, 129);`,
     `  for (let n, a; (n = w.nextNode());) if ((a = n.nodeType == 1 ? n.getAttribute("data-sn") : /^sn (\\d+)$/.exec(n.data)?.[1]) != null) r[+a] = +a in r ? void 0 : n;`,
   );
-  // a template's clone (dom.ts `clone`), recorded; foreign content gives its element's children
+  // a template's clone (dom.ts `clone`: the page's `<template id="sn-t-N">`'s content), recorded; foreign content gives
+  // its element's children
   outer.push(
     `const ${L.M} = [], ${L.c} = []${W.length ? `, ${L.fw} = new Set(${lit(W)})` : ''};`,
   );

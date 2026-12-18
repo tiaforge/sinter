@@ -10,7 +10,7 @@ import { describe, expect, test } from 'vitest';
 import { compileParts } from '../../../src/compiler/index.js';
 import { tplData } from '../../../src/next/gen/tpl-data.js';
 import { tree } from '../../../src/next/rt/tree.js';
-import { chromium } from '../../browser.js';
+import { chromium, engines } from '../../browser.js';
 import { compileFixture, FIXTURES } from './fixtures.js';
 
 const repo = resolve(__dirname, '../../..');
@@ -106,45 +106,48 @@ describe('every template as data makes the nodes the parser makes', () => {
       expect(dom(made(html)), name).toEqual(p5(parse5.parseFragment(html)));
     }
   });
-  test.skipIf(!chromium)('against Chromium\'s parser', async () => {
-    const browser = await chromium!.launch();
-    try {
-      const page = await browser.newPage();
-      // (tree.ts as the browser runs it: its source without types)
-      const { transformWithOxc } = await import('vite');
-      const src = (await transformWithOxc(readFileSync(join(repo, 'src/next/rt/tree.ts'), 'utf8'), 'tree.ts')).code;
-      await page.setContent('<!doctype html><html><head></head><body></body></html>');
-      await page.addScriptTag({ type: 'module', content: src.replace(/export /g, '') + '\nwindow.tree = tree;' });
-      await page.waitForFunction(() => (window as any).tree);
-      const data = JSON.stringify(cases.map(([n, h]) => [n, h, tplData(h)]));
-      const bad = await page.evaluate((cs) => {
-        const ser = (n: Node): unknown[] => [...n.childNodes].map((c) => {
-          if (c.nodeType == 3) return (c as Text).data;
-          if (c.nodeType == 8) return ['#comment', (c as Comment).data];
-          const e = c as Element;
-          return [e.namespaceURI, e.localName, [...e.attributes].map((a) => [a.namespaceURI, a.prefix, a.localName, a.value]), ser(e.localName == 'template' && e.namespaceURI == 'http://www.w3.org/1999/xhtml' ? (e as HTMLTemplateElement).content : e)];
-        });
-        const out: string[] = [];
-        for (const [n, h, d] of JSON.parse(cs) as Array<[string, string, unknown]>) {
-          const t = document.createElement('template');
-          t.innerHTML = h;
+  // (each engine installed: CI has Chromium, Firefox and WebKit, test/browser.ts)
+  test.skipIf(!chromium)('against each browser\'s own parser', async () => {
+    // (tree.ts as the browser runs it: its source without types)
+    const { transformWithOxc } = await import('vite');
+    const src = (await transformWithOxc(readFileSync(join(repo, 'src/next/rt/tree.ts'), 'utf8'), 'tree.ts')).code;
+    for (const { name, type, executablePath } of await engines()) {
+      const browser = await type.launch(executablePath ? { executablePath } : {});
+      try {
+        const page = await browser.newPage();
+        await page.setContent('<!doctype html><html><head></head><body></body></html>');
+        await page.addScriptTag({ type: 'module', content: src.replace(/export /g, '') + '\nwindow.tree = tree;' });
+        await page.waitForFunction(() => (window as any).tree);
+        const data = JSON.stringify(cases.map(([n, h]) => [n, h, tplData(h)]));
+        const bad = await page.evaluate((cs) => {
+          const ser = (n: Node): unknown[] => [...n.childNodes].map((c) => {
+            if (c.nodeType == 3) return (c as Text).data;
+            if (c.nodeType == 8) return ['#comment', (c as Comment).data];
+            const e = c as Element;
+            return [e.namespaceURI, e.localName, [...e.attributes].map((a) => [a.namespaceURI, a.prefix, a.localName, a.value]), ser(e.localName == 'template' && e.namespaceURI == 'http://www.w3.org/1999/xhtml' ? (e as HTMLTemplateElement).content : e)];
+          });
+          const out: string[] = [];
+          for (const [n, h, d] of JSON.parse(cs) as Array<[string, string, unknown]>) {
+            const t = document.createElement('template');
+            t.innerHTML = h;
+            const T: Array<() => Node> = [];
+            (window as any).tree(T, { 0: d });
+            if (JSON.stringify(ser(T[0]!())) != JSON.stringify(ser(t.content))) out.push(n);
+          }
+          // (made in a template's content document, as a parsed template's: no custom element upgraded before an insertion)
           const T: Array<() => Node> = [];
-          (window as any).tree(T, { 0: d });
-          if (JSON.stringify(ser(T[0]!())) != JSON.stringify(ser(t.content))) out.push(n);
-        }
-        // (made in a template's content document, as a parsed template's: no custom element upgraded before an insertion)
-        const T: Array<() => Node> = [];
-        customElements.define('x-up', class extends HTMLElement { constructor() { super(); out.push('upgraded'); } });
-        (window as any).tree(T, { 0: [['x-up']] });
-        const f = T[0]!();
-        if (f.ownerDocument == document || f.firstChild!.ownerDocument != f.ownerDocument) out.push('not inert');
-        document.body.append(f.cloneNode(true));
-        if (out.at(-1) != 'upgraded') out.push('not upgraded once inserted'); else out.pop();
-        return out;
-      }, data);
-      expect(bad).toEqual([]);
-    } finally { await browser.close(); }
-  }, 60_000);
+          customElements.define('x-up', class extends HTMLElement { constructor() { super(); out.push('upgraded'); } });
+          (window as any).tree(T, { 0: [['x-up']] });
+          const f = T[0]!();
+          if (f.ownerDocument == document || f.firstChild!.ownerDocument != f.ownerDocument) out.push('not inert');
+          document.body.append(f.cloneNode(true));
+          if (out.at(-1) != 'upgraded') out.push('not upgraded once inserted'); else out.pop();
+          return out;
+        }, data);
+        expect(bad, name).toEqual([]);
+      } finally { await browser.close(); }
+    }
+  }, 120_000);
 });
 
 describe('tplData', () => {
