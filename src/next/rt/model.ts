@@ -17,12 +17,11 @@ declare const __SN_DRAW__: boolean | undefined;
 const DRAW = typeof __SN_DRAW__ == 'undefined' || __SN_DRAW__;
 
 /**
- * Writes model value `v` to control `el` of kind `k`. Not to a drawn control the visitor changed before the runtime
- * started (`snt`, set by the draw module's early listener: CONTRACT.md "Draw pass" 6): what they typed stays until their queued event is
- * replayed and `read()` takes it into the model.
+ * Writes model value `v` to control `el` of kind `k`. Its callers do not write to a drawn control the visitor changed
+ * before the runtime started (`snt`, set by the draw module's early listener: CONTRACT.md "Draw pass" 6): what they
+ * typed stays until their queued event is replayed and `read()` takes it into the model.
  */
 function write(el: any, k: string, v: any): void {
-  if (DRAW && el.snt) return;
   const has = (x: string) => Array.isArray(v) && v.map(String).includes(x);
   if (k == 'checkbox') el.checked = Array.isArray(v) ? has(el.value) : !!v;
   else if (k == 'radio') el.checked = v != null && '' + v == el.value;
@@ -33,7 +32,7 @@ function write(el: any, k: string, v: any): void {
 
 /** The model of control `el` of kind `k`: `f` its value in the current scope, `d` its dependency nodes. */
 export function model(el: Element, k: string, f: Fn, d: number[]): void {
-  bind(d, ($) => write(el, k, f($)));
+  bind(d, ($) => (DRAW && (el as any).snt) || write(el, k, f($)));
 }
 
 /**
@@ -52,7 +51,7 @@ export function select(el: Element, k: string, f: Fn, d: number[]): void {
     try { v = f(s); } catch { return; }
     const o = [...(el as HTMLSelectElement).options], key = JSON.stringify(Array.isArray(v) ? v.map(String) : '' + (v ?? ''));
     if (last == key && o.length == all.length && o.every((x, i) => x == all[i]) && o.some((x, i) => x.selected != on[i])) return;
-    write(el, k, v);
+    (DRAW && e.snt) || write(el, k, v);
     last = key;
     all = o;
     on = o.map((x) => x.selected);
