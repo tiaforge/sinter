@@ -99,7 +99,7 @@ test.describe('Navigation and Filtering', () => {
       const tagText = await page.locator('.sidebar .tag-list .tag-pill:first-child').textContent();
 
       // Should see the tag filter active
-      await expect(page.locator(`.nav-link:has-text("${tagText?.trim()}")`)).toBeVisible();
+      await expect(page.locator(`.feed-toggle .nav-link:has-text("${tagText?.trim()}")`)).toBeVisible();
 
       // Should show articles with that tag
       await expect(page.locator('.article-preview').first()).toBeVisible();
