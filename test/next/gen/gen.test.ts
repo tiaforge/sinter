@@ -150,14 +150,19 @@ describe('what the generator decides', () => {
     expect(gen('contacts').out.todo.join()).not.toMatch(/resource/);
   });
 
-  test('a dev build\'s helper calls (`$.$hv`, the dev module\'s count of repeated calls) are plain calls (task 1.9)', async () => {
+  test('a dev build\'s helper calls (`$.$hv`) go through the dev module\'s count of repeated calls; a production build has none of it', async () => {
     const { compileParts } = await import('../../../src/compiler/index.js');
     const helpers = { module: '/h.ts', names: ['shout'], namespaces: {} };
-    const dev = compileParts(FIXTURES.text!.html.replace("'Hello, ' + name", 'shout(name)'), { file: `${__dirname}/../../compiler/golden/text.html`, root: `${__dirname}/../../compiler/golden`, dev: true, prerender: true, moduleSrc: '/@sinter/text.html.js', helpers, componentNames: [], readFile: () => { throw new Error('x'); } });
-    expect(dev.fns.join()).toContain('$.$hv(shout, "shout", ');
-    const code = generatePage(dev, { todo: 'skip', helpers }).code!;
-    expect(code).not.toContain('$hv');
-    expect(code).toMatch(/\(\$\) => \(?shout\(\$\.\$s0\.name\)/);
+    const parts = (dev: boolean) => compileParts(FIXTURES.text!.html.replace("'Hello, ' + name", 'shout(name)'), { file: `${__dirname}/../../compiler/golden/text.html`, root: `${__dirname}/../../compiler/golden`, dev, prerender: true, moduleSrc: '/@sinter/text.html.js', helpers, componentNames: [], readFile: () => { throw new Error('x'); } });
+    expect(parts(true).fns.join()).toContain('$.$hv(shout, "shout", ');
+    const code = generatePage(parts(true), { todo: 'skip', helpers }).code!;
+    expect(code).not.toContain('$.$hv');
+    expect(code).toMatch(/import \{ [^}]*\bhv\b[^}]* \} from "@tiaforge-ui\/sinter\/next\/dev"/);
+    // (the binding at its place: rt/dev.ts `x` names it when it throws)
+    expect(code).toMatch(/x\(\(\$\) => \(?hv\(shout, "shout", "[^"]*text\.html:\d+:\d+"\)\(\$\.\$s0\.name\)\)?, 6, "text", "p", "[^"]*text\.html:\d+:\d+"\)/);
+    const prod = generatePage(parts(false), { todo: 'skip', helpers }).code!;
+    expect(prod).not.toMatch(/\$hv|sinter\/next\/dev/);
+    expect(prod).toMatch(/\(\$\) => \(?shout\(\$\.\$s0\.name\)/);
   });
 
   test('content namespaces: the entries the page calls compiled in, in its language; the formatter imported only for an entry that needs it', async () => {

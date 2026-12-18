@@ -41,7 +41,6 @@ const RETURN = later('phase 2', 'resources loaded again on `pageshow` (bfcache) 
 const OPTIONS = later('phase 2', '`data-sn-options`');
 const RETRY = later('phase 2', '`data-sn-retry`');
 const QUERY_LINKS = later('phase 2', 'same-page query links');
-const DEV = later('phase 2', 'the dev module\'s warnings (dev.ts)');
 const STREAMS = later('phase 3', 'server-event streams (`<sn-sync>`)');
 const PREFETCH = later('phase 3', 'next-page data (prefetch.ts)');
 const BACK = later('phase 3', 'Back restores a page\'s resources as they were left (without `cache`)');
@@ -59,7 +58,6 @@ const MARKS = internals('main\'s symbol marks on elements: the next back end kee
 const HEAD = internals('main\'s head templates: the next back end keeps a page\'s templates in its module');
 const SELECTION = internals('counts the evaluations of main\'s selection index');
 const APP_IR = internals('reads main\'s `app.ir` / `app.fns`');
-const APP_HOOKS = internals('replaces main\'s `app.warn` and `app.env.pushState`');
 const CALLS = internals('counts a helper\'s calls at mount: the wire pass evaluates each binding again (§2.3), so a page calls it twice');
 
 /** Skipped on the next back end, by file, then by test name (`'*'`: the whole file). */
@@ -88,13 +86,10 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'a page link stays on the page: a history entry, and the list loads that page': QUERY_LINKS,
   },
   'test/behaviour/alias-event-detail.test.ts': {
-    'forced traced, against what the page\'s code does > the dev module\'s write check fires (warning 36): the claim is what it rests on': DEV,
   },
   'test/behaviour/alias-resource.test.ts': {
-    'a write through state that holds a resource\'s item, or a value made from one > a write into the item through a value the build cannot follow throws in a dev build (what is left to the freeze)': DEV,
   },
   'test/behaviour/alias-script-state.test.ts': {
-    'a component script\'s state > forced traced (a stand-in that is not the script): the dev module\'s check fires': DEV,
   },
   'test/behaviour/anchors.test.ts': {
     'reserved comments: only the exact anchor forms > the page: author comments beside and in a list are left alone, by the runtime and the early script': FIRST_PAINT,
@@ -118,7 +113,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   },
   'test/behaviour/cache.test.ts': {
     'confirmed changes are written on pagehide; optimistic ones are not': STREAMS,
-    'an entry over 256 KB is not written, with a dev warning': DEV,
     'Back to a page restores its resources as they were left, without `cache`, then revalidates': STREAMS,
     'Back ignores `cache`\'s age; a paginated list comes back at its page; a POST resource is not kept': POST,
     'what Back restores is gone after a 401 and after clearStored()': BACK,
@@ -152,19 +146,12 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'its streams close and its timers stop': STREAMS,
   },
   'test/behaviour/details.test.ts': {
-    'dev builds warn when state changes outside sinter': DEV,
-    'dev builds warn about duplicate keys and missing key fields': DEV,
   },
   'test/behaviour/dev-errors.test.ts': {
-    'a binding that throws names its attribute, each use of shared code its own': DEV,
-    'a model that cannot be set names its attribute': DEV,
-    'a handler that throws names its attribute, each time it throws': DEV,
-    'an action\'s `then` and a resource\'s `then` that throw name their attribute': DEV,
     'a stream event that cannot be applied and `page(…, \'last\')` without a total warn by code, with the same text': STREAMS,
     'an upsert or merge of a resource without `key` that holds a list warns: it changes the whole list': STREAMS,
   },
   'test/behaviour/dev-writes.test.ts': {
-    'warning 36: a change no mark reaches > a custom element that changes a page object it was given: named, with what was marked and what ran': DEV,
   },
   'test/behaviour/each.test.ts': {
     'each: one resource fed by one request per item > loads every source and merges them into one ordered collection': STREAMS,
@@ -346,7 +333,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'keyset and append lists are prefetched at their first page only': PREFETCH,
   },
   'test/behaviour/pure-helpers.test.ts': {
-    'dev warning 37: a helper called in a handler changed an argument > names the helper and each path it changed, once, with the hint; no warning 36 or 15 for the same change': DEV,
   },
   'test/behaviour/query-links.test.ts': {
     'a link that changes only parameters the page reads stays in the page: one entry, the list follows': QUERY_LINKS,
@@ -362,7 +348,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   'test/behaviour/reactivity-fuzz.test.ts': { '*': STREAMS },
   'test/behaviour/recursion.test.ts': {
     'a tree renders at any depth from one definition in the head': HEAD,
-    '<sn-component use>: dev builds warn about a value outside the candidates, once per value; not with data-sn-else': DEV,
   },
   'test/behaviour/refocus.test.ts': {
     'a toggle: the other branch\'s button with the same id keeps focus, both ways': FOCUS,
@@ -393,18 +378,13 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'relative() follows $now: "2 minutes ago" moves on without $now in the binding': NOW,
     'a dialog an event is closing keeps its content while it closes; it renders if the close was prevented': DIALOGS,
     'bindings in a closed dialog wait for it to open; bindings outside it do not': DIALOGS,
+    // (it passed while the dev module was missing: its binding's throw while the dialog is closed went unseen)
+    'a select in a closed dialog waits for it to open, then picks its value from options rendered there': DIALOGS,
     'a dialog inside a row template defers the bindings inside it': DIALOGS,
-    'an array as a URL path value is refused': DEV,
   },
   'test/behaviour/repeat-helpers.test.ts': {
-    'warning 38: a helper called with the same arguments again and again while the page renders > a let of the page read by every row: the helper, its calls, the time of the repeats, the let and memo()': DEV,
-    'warning 38: a helper called with the same arguments again and again while the page renders > an argument memo() cannot key (an array of objects): the message names it': DEV,
-    'warning 38: a helper called with the same arguments again and again while the page renders > once a helper, however often it happens again; another helper has its own': DEV,
+    'warning 38: a helper called with the same arguments again and again while the page renders > a let of the page read by every row: the helper, its calls, the time of the repeats, the let and memo()': CALLS,
     'warning 38: a helper called with the same arguments again and again while the page renders > different arguments at every call: nothing, whatever the calls cost': CALLS,
-    'warning 38: a helper called with the same arguments again and again while the page renders > cheap repeats, and a few slow ones, stay under the limits; the limits are the test\'s to set': DEV,
-    'warning 38: a helper called with the same arguments again and again while the page renders > many repeats of a helper that costs less than memo() would: nothing': DEV,
-    'warning 38: a helper called with the same arguments again and again while the page renders > the renders that follow each other add up; renders further apart than the gap do not': DEV,
-    'warning 38: a helper called with the same arguments again and again while the page renders > with memo() the repeats cost nothing: no warning': DEV,
   },
   'test/behaviour/reserve.test.ts': {
   },
@@ -442,7 +422,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'a row another change removes: its link\'s focus goes to the next row\'s link; focus elsewhere stays': FOCUS,
   },
   'test/behaviour/run.test.ts': {
-    'run(): starting an action from a handler > a target in a data-sn-if branch that does not render: nothing, with a dev warning': DEV,
     'run(): starting an action from a handler > works from <sn-event then> and returns nothing': STREAMS,
   },
   'test/behaviour/security.test.ts': {
@@ -463,13 +442,10 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   'test/behaviour/speculation.test.ts': {
     'a prerendered page loads, connects its streams once shown, and refetches then': STREAMS,
     'a page that is not prerendered connects at once and loads once': STREAMS,
-    'dev builds warn when the CSP blocked the inline rules (a report from before mount)': DEV,
   },
   'test/behaviour/store-functions.test.ts': {
   },
   'test/behaviour/strict.test.ts': {
-    'a runtime warning rejects the call that ran it; warnings() has it either way': DEV,
-    'SINTER_STRICT turns it on, and `strict: false` off again': DEV,
   },
   'test/behaviour/sync.test.ts': {
     'server events upsert, patch and remove': STREAMS,
@@ -529,7 +505,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'a transition aborted while it runs (the page navigates away) leaves no unhandled rejection': TRANSITION,
   },
   'test/behaviour/url-history.test.ts': {
-    'a history call the browser refuses: a warning, $url keeps the value': APP_HOOKS,
     'first paint: a model on $url is filled before the page module': FIRST_PAINT,
   },
   'test/behaviour/wrapper-fuzz.test.ts': { '*': FIRST_PAINT },

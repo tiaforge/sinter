@@ -24,6 +24,25 @@ declare const __SN_DRAW__: boolean | undefined;
  */
 export const DRAW = typeof __SN_DRAW__ == 'undefined' || __SN_DRAW__;
 
+declare const __SN_DEV__: boolean | undefined;
+/**
+ * Whether the dev module's hooks are in (CONTRACT.md "Dev module"): a build defines `__SN_DEV__` false (build/plugin.ts),
+ * so the code it guards goes, to the byte; unbundled (render(), the dev server) it is in, inert without `Page.dv`. Not
+ * exported: a module that guards a hook has its own (an export would move the build's bridge keys, `s<module>_<export>`)
+ */
+const DEV = typeof __SN_DEV__ == 'undefined' || __SN_DEV__;
+
+/** The dev module's hooks on a page (rt/dev.ts sets them; `DEV` guards every call). */
+export interface DevHooks {
+  /** a flush starts, with its marks; `a`: it ended */
+  b(q: Dirty[]): void;
+  a(): void;
+  /** a runtime warning by code (main's `app.warn`: render()'s `app.warn` may replace it) */
+  w(code: number, ...args: unknown[]): void;
+  /** list.ts: a duplicate key of a `data-sn-for` run (renamed) */
+  d(key: unknown): void;
+}
+
 /** A compiled expression: reads the scope (main's `fns`, unchanged). */
 export type Fn = ($: any) => any;
 /** A page's mount: the generated code, run once per pass with the page and its scope. */
@@ -111,6 +130,8 @@ export interface Page {
   x?: 1;
   /** a binding or mount threw (its element keeps its old value): the dev module and render() report it */
   err?: (e: unknown) => void;
+  /** the dev module's hooks (dev builds) */
+  dv?: DevHooks;
 }
 
 /**
@@ -181,6 +202,7 @@ export function flush(p: Page): void {
   // its next round, not another flush)
   p.f = 1;
   wire(p);
+  if (DEV) p.dv?.b(p.q);
   for (let round = 0; p.q.length && round < 100; round++) {
     const hit = new Map<Fx, boolean>();
     const q = p.q;
@@ -198,6 +220,7 @@ export function flush(p: Page): void {
     for (const f of [...hit.keys()].sort((a, b) => a.i - b.i)) if (!f.x) { C.t = hit.get(f)!; run(f); }
     C.t = false;
   }
+  if (DEV) p.dv?.a();
   p.f = 0;
 }
 

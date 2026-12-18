@@ -86,9 +86,13 @@ describe('render() on the next back end', () => {
   test('a binding that throws is a runtime warning; the next render destroys the page', async () => {
     const r = await render('<p data-sn-text="boom()">x</p>', { ...next, helpers: { boom: () => { throw new Error('no'); } } });
     expect(r.root.querySelector('p')!.textContent).toBe('x');
-    expect(r.warnings().map((w) => w.message)).toEqual(['sinter: no', 'sinter: no']);
+    // (a dev build, render()'s default: the dev module names its place, once; the paint and wire passes threw the same)
+    expect(r.warnings().map((w) => w.message)).toEqual(['sinter: binding `text` on <p> at /test/page.html:1:18 threw: no']);
+    // (a production build: each throw as it is)
+    const prod = await render('<p data-sn-text="boom()">x</p>', { ...next, dev: false, helpers: { boom: () => { throw new Error('no'); } } });
+    expect(prod.warnings().map((w) => w.message)).toEqual(['sinter: no', 'sinter: no']);
     await render('<p>y</p>', next);
-    expect(app(r).pg.x).toBe(1);
+    expect(app(prod).pg.x).toBe(1);
   });
 
   test('what the next back end does not generate yet fails the render, naming the task and the skip list', async () => {

@@ -95,7 +95,8 @@ export function emitResources(cx: Cx, pg: () => string, apis: ApisDef | null | u
   let token = false;
   for (const r of res) {
     if (laterParts(cx, r)) continue;
-    const x: string[] = [];
+    // a dev build: rt/dev.ts's extension first (frozen items, warnings 13, 14, 19)
+    const x: string[] = cx.dev ? [rt('dev', 'res')] : [];
     let url: string;
     if (r.call) {
       url = cx.fn(r.call.args);

@@ -6,6 +6,10 @@ import { href, navigate as go, replace } from './env.js';
 import { marks } from './events.js';
 import type { Rec, Pg } from './handlers.js';
 
+declare const __SN_DEV__: boolean | undefined;
+/** the dev module's hooks are in (core.ts `DEV`: false in a build) */
+const DEV = typeof __SN_DEV__ == 'undefined' || __SN_DEV__;
+
 /** Work the page waits for (debounced runs, queued actions): render()'s settle counts it; `s`: `run()` submits a form (its
  * `submit` is not the user's event). */
 export const B = { n: 0, s: 0 };
@@ -35,6 +39,7 @@ export const fns = (pg: Pg, el: Element | null) => ({
     // (a resource's `then` before the rest module ran, task 1.12: once it has)
     if (!pg.H) return void ((pg as Pg & { wt?: Array<() => void> }).wt ??= []).push(() => fns(pg, el).run(id)), (pg as { nd?: () => void }).nd?.();
     const t = byId(pg, id), a = t && recs(pg, t)?.find((r) => r.a)?.a;
+    if (DEV && !a) pg.dv?.w(20, id);
     if (!a || t.matches(':disabled') || t.closest('[inert]')) return;
     if (t.localName != 'form') return a(pg, t, t.sns, null);
     B.s = 1;

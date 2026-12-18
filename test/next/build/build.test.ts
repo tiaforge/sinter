@@ -149,6 +149,8 @@ describe.skipIf(!chromium)('a fixture app on the next back end', () => {
       const mod = await (await fetch(`${url}/@sinter/index.html.js`)).text();
       expect(mod).toMatch(/^import "\/src\/sinter\.config\.js";/);
       expect(mod).toMatch(/from "\/@fs\/[^"]*\/next\/rt\/core\.ts"/);
+      // (a dev build: the dev module's warnings, rt/dev.ts)
+      expect(mod).toMatch(/from "\/@fs\/[^"]*\/next\/rt\/dev\.ts"/);
     } finally {
       await server.close();
     }

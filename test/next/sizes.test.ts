@@ -18,11 +18,11 @@ const rt = resolve(__dirname, '../../src/next/rt');
  * compiles out of a page with no draw module (as here by default; `DRAW` itself is no export a page imports).
  */
 async function gz(file: string, also: string[] = [], only?: string[], draw = false): Promise<number> {
-  const all = [file, ...also], names = all.map((f, i) => [...readFileSync(f, 'utf8').matchAll(/^export (?:async )?(?:function|const|let|class) (\w+)/gm)].map((m) => m[1]).filter((n) => n != 'DRAW' && (i || !only || only.includes(n!))));
+  const all = [file, ...also], names = all.map((f, i) => [...readFileSync(f, 'utf8').matchAll(/^export (?:async )?(?:function|const|let|class) (\w+)/gm)].map((m) => m[1]).filter((n) => n != 'DRAW' && n != 'DEV' && (i || !only || only.includes(n!))));
   const entry = all.map((f, i) => `import { ${names[i]!.map((n) => `${n} as ${n}_${i}`)} } from ${JSON.stringify(f)};`).join('\n') +
     `\nglobalThis.x = [${names.flatMap((l, i) => l.map((n) => `${n}_${i}`))}];\n`;
   const out = await build({
-    configFile: false, logLevel: 'silent', define: { __SN_DRAW__: String(draw) },
+    configFile: false, logLevel: 'silent', define: { __SN_DRAW__: String(draw), __SN_DEV__: 'false' },
     plugins: [{
       name: 'entry', enforce: 'pre',
       async resolveId(id, importer, o) {

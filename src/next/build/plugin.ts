@@ -291,6 +291,8 @@ function bridgeExports(b: Bridge, rest: string): string {
 
 /** What rt/core.ts's `DRAW` reads: replaced in each first-render script's build by whether the page has a draw module. */
 const DRAW_FLAG = '__SN_DRAW__';
+/** What rt/core.ts's `DEV` reads: false in every build (the dev server serves the runtime's files as they are). */
+const DEV_FLAG = '__SN_DEV__';
 
 /** The rest module's URL in the first script's code, until the build knows it (gen `split`). */
 const REST = '"\u0000sn-rest"';
@@ -452,7 +454,8 @@ export function nextBackend(deps: NextDeps): NextBackend {
         // (`__SN_DRAW__`: the runtime's adoption of a draw pass, rt/core.ts `DRAW`, only in a page that has one; a
         // transform, not a define: one builder serves every page)
         transform: (code, id) => {
-          if (code.includes(DRAW_FLAG)) return { code: code.replace(/(?<!declare const )\b__SN_DRAW__\b/g, job.draw ? 'true' : 'false'), map: null };
+          // (`__SN_DEV__`: the dev module's hooks, rt/core.ts `DEV`: never in a build)
+          if (code.includes(DRAW_FLAG) || code.includes(DEV_FLAG)) return { code: code.replace(/(?<!declare const )\b__SN_DRAW__\b/g, job.draw ? 'true' : 'false').replace(/(?<!declare const )\b__SN_DEV__\b/g, 'false'), map: null };
           // (the page's messages and language, in the app's modules: `NextDeps.fold`)
           const f = job.fold?.(code, id, job.refs === false ? null : MSG_REF) ?? null, w = writesHook(f ?? code, id);
           return w !== null || f !== null ? { code: w ?? f!, map: null } : null;

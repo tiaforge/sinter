@@ -18,6 +18,7 @@ import { branches } from './branches.js';
 import { actionTokens, emitResources } from './emit-res.js';
 import { lazyBindings, lazySetup } from './emit-lazy.js';
 import { pathTable } from './compact.js';
+import { devPage } from './dev.js';
 import { emitHandlers } from './emit-act.js';
 import { earlyHead, type EarlyConfig, type EarlyHead } from './inline.js';
 import { plan } from './plan.js';
@@ -142,13 +143,21 @@ const ANCHOR = '<!--sn--><!--/sn-->', RUN = '<!--sn--><!----><!--/sn-->';
  */
 export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage {
   const { html, tpls } = headTemplates(parts.html);
-  // a dev build's app helper calls go through the dev module's count of repeated calls (`$.$hv`, warning 38) and its
-  // check of a handler's helper calls (`$.$hc`): until the next back end has its dev module (phase 2), plain calls
+  // a dev build (gen/dev.ts): its app helper calls go through the dev module's count of repeated calls (`$.$hv`,
+  // warning 38) and its check of a handler's helper calls (`$.$hc`), which the analyses read as the plain calls
+  const dev = !!parts.features?.includes('dev'), orig = parts.fns;
   if (parts.fns.some((f) => /\$\.\$h[vc]\(/.test(f))) parts = { ...parts, fns: parts.fns.map((f) => f.replace(DEV_CALL, '$1$2')) };
-  if (parts.static) return { code: null, html, templates: [], imports: [], todo: [] };
-  const ir0 = (parts.ir.ps ? parts.ir : compactIR(parts.ir as IR)) as Cx['ir'];
+  // (a dev build has the dev module whatever the page: its warnings at mount, 22 and 25)
+  if (parts.static && !dev) return { code: null, html, templates: [], imports: [], todo: [] };
+  // (a dev build's path table has the segments' names, the dev module's write check reads them)
+  const ir0 = (parts.ir.ps ? parts.ir : compactIR(parts.ir as IR, { names: dev })) as Cx['ir'];
   // (a copy of the path table's `r`: a persisted state adds a node to it, emit-dom.ts `savedNode`)
-  const ir = { ...ir0, ps: { ...ir0.ps, r: [...ir0.ps.r] } } as Cx['ir'];
+  let ir = { ...ir0, ps: { ...ir0.ps, r: [...ir0.ps.r] } } as Cx['ir'];
+  // a dev build: a function index per place, each written through the dev module's (gen/dev.ts)
+  const dv = dev ? devPage(ir, parts.fns, orig) : null;
+  if (dv) { ir = dv.ir; parts = { ...parts, fns: dv.fns }; }
+  /** function `i` as the code writes it (a dev build's imports from rt/dev.ts into `m`) */
+  const text = (i: number, m: Imports) => (dv ? dv.text(i, m) : parts.fns[i]!);
   const format = opts.format ?? 'module', todo: string[] = [];
   const later = (what: string, task: string) => {
     const m = `${what} (${/^\d/.test(task) ? `task ${task}` : task})`;
@@ -162,7 +171,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   const name = (base: string) => { let n = base, i = 1; while (taken.has(n)) n = `${base}${i++}`; taken.add(n); return n; };
   const im = new Imports(name);
   // function uses: a token per use, replaced once the code is written (inline, or a const: see `hoisted`)
-  const cx: Cx = { ir, fns: parts.fns, im, name, later, features: parts.features, rows: opts.rowCode == false ? new Map(ir.templates.map((_, i) => [i, null])) : undefined, fn: (i) => `\u0002${i}\u0002` };
+  const cx: Cx = { ir, fns: parts.fns, im, name, later, features: parts.features, rows: opts.rowCode == false ? new Map(ir.templates.map((_, i) => [i, null])) : undefined, fn: (i) => `\u0002${i}\u0002`, ...(dev ? { dev } : {}) };
 
   pageLater(parts, ir, later);
   const T = name('T'), PS = name('PS');
@@ -177,6 +186,8 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   const readsLocale = parts.fns.some((f) => /\$\.\$locale\b/.test(f));
   const urls = readsUrl(ir, parts.fns) || ir.si?.f != null, urlThen = ir.resources.some((r) => r.then != null && /\$\.\$[ul]\(/.test(parts.fns[r.then]!));
   const setup = [
+    // a dev build: the dev module's hooks first (rt/dev.ts)
+    ...(dev ? [`${im.rt('dev', 'dev')}(${P()});`] : []),
     ...apisCall(cx, opts, ir.resources.length > 0 || ir.actions.length > 0 || !!ir.si),
     ...(urls ? [`${im.rt('url', 'url')}(${P()}${ir.path?.length || ir.urlArrays?.length ? `, ${JSON.stringify(ir.path ?? [])}` : ''}${ir.urlArrays?.length ? `, ${JSON.stringify(ir.urlArrays)}` : ''});`] : []),
     // (`$url`'s writes: the rest module's, unless code the first render runs writes it: a resource's `then`)
@@ -206,7 +217,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   const nodes = [...made.flatMap((l, i) => (toRest.has(ids[i]!) ? [] : l)), ...emitRoots(cx, '  ')];
   // handlers, actions, models (emit-act.ts): the table at the top of the module, the root listeners after the
   // resources (no event is handled before the mount ends), before the nodes
-  const hs = emitHandlers(cx, P, (c) => c.replace(/\u0002(\d+)\u0002/g, (_, i) => parts.fns[+i]!), '  ');
+  const hs = emitHandlers(cx, P, (c) => c.replace(/\u0002(\d+)\u0002/g, (_, i) => text(+i, split ? imr : im)), '  ');
   actionTokens(cx, opts.apis);
   const templates = ir.templates.map((t, i) => (ids.includes(i) ? (tpls.get(i) ?? (t.tx ? RUN : t.a ? ANCHOR : null)) : null));
   for (const t of ids) if (templates[t] == null) throw new Error(`sinter: template ${t} has no HTML in the page`);
@@ -223,7 +234,9 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     ...(split ? hs.mount : []),
   ];
   const restTop = split ? hs.top : [];
-  const body = [...setup, ...si, ...res, ...(paged && !split ? [`  ${im.rt('res-page', 'pagers')}(${P()});`] : []), ...(cached && !split ? [`  ${im.rt('res-cache-write', 'puts')}(${P()});`] : []), ...hs.listen, ...(split ? [] : hs.mount), ...nodes];
+  const body = [...setup, ...si, ...res, ...(paged && !split ? [`  ${im.rt('res-page', 'pagers')}(${P()});`] : []), ...(cached && !split ? [`  ${im.rt('res-cache-write', 'puts')}(${P()});`] : []), ...hs.listen, ...(split ? [] : hs.mount), ...nodes,
+    // a dev build: the mount is over (rt/dev.ts `end`)
+    ...(dev ? [`  ${im.rt('dev', 'end')}(${P()});`] : [])];
   const page = im.rt('core', 'page');
   const tokens = (ls: string[]) => [...new Set(ls.flatMap((l) => [...l.matchAll(/\u0002(\d+)\u0002/g)].map((m) => +m[1]!)))];
   const used = tokens([...body, ...(split ? [] : hs.top)]);
@@ -250,8 +263,8 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   for (const l of [...body, ...(split ? [] : hs.top)]) for (const m of l.matchAll(/\u0002(\d+)\u0002/g)) count.set(+m[1]!, (count.get(+m[1]!) ?? 0) + 1);
   const inRow = new Set(made.flatMap((l, i) => (rows.has(ids[i]!) && !toRest.has(ids[i]!) ? [...l.join('\n').matchAll(/\u0002(\d+)\u0002/g)].map((m) => +m[1]!) : [])));
   const hoisted = new Map(used.filter((i) => count.get(i)! > 1 && inRow.has(i)).sort((a, b) => a - b).map((i) => [i, name(`f${i}`)]));
-  const fill = (s: string) => s.replace(/\u0002(\d+)\u0002/g, (_, i) => hoisted.get(+i) ?? parts.fns[+i]!);
-  const inline = (s: string) => s.replace(/\u0002(\d+)\u0002/g, (_, i) => parts.fns[+i]!);
+  const fill = (s: string) => s.replace(/\u0002(\d+)\u0002/g, (_, i) => hoisted.get(+i) ?? text(+i, im));
+  const inline = (s: string) => s.replace(/\u0002(\d+)\u0002/g, (_, i) => text(+i, imr));
 
   // CSS branches: their variants in the HTML, removed by the mount's first call
   const br = opts.branches ? branches({ ir, fns: parts.fns, templates, html, apis: opts.apis ?? null }) : null;
@@ -289,20 +302,23 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   }
   // the rest module, when the page has anything for it; the first module asks for it (a build) or render() gives it
   const hasRest = split && (restBody.length > 0 || imr.specifiers().length > 0);
+  // (the code before the import lines: a dev build's functions import from rt/dev.ts as they are written)
+  const restTopCode = hasRest ? restTop.map(inline) : [], restBodyCode = hasRest ? restBody.map(inline) : [];
   const restCode = hasRest ? [
     ...imr.lines(format),
     ...restContent,
     ...restDatesLine,
     ...restLazy,
-    ...restTop.map(inline),
+    ...restTopCode,
     `${format == 'module' ? 'export default' : 'return'} (${P()}) => {`,
-    ...restBody.map(inline),
+    ...restBodyCode,
     '};',
     '',
   ].join('\n') : null;
   const splitCall = hasRest && typeof opts.split == 'string' ? im.rt('split', 'split') : null;
   // the templates the draw module carries (`self.sn$T`): not shipped twice
   const shared = new Set(opts.shareT && draw?.code ? draw.ids ?? [] : []);
+  const hoistedCode = [...hoisted].map(([i, n]) => `const ${n} = ${text(i, im)};`), topCode = split ? [] : hs.top.map(fill), bodyCode = body.map(fill);
   const mount = `${format == 'module' ? '' : 'return '}${splitCall ? `${splitCall}(` : ''}${page}(${PS}, ${T}, (${pg ?? ''}) => {`;
   const code = [
     ...im.lines(format),
@@ -311,10 +327,10 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     ...content,
     ...firstDates,
     ...lazyDecl,
-    ...[...hoisted].map(([i, n]) => `const ${n} = ${parts.fns[i]};`),
-    ...(split ? [] : hs.top.map(fill)),
+    ...hoistedCode,
+    ...topCode,
     mount,
-    ...body.map(fill),
+    ...bodyCode,
     format == 'module' ? `})${splitCall ? `, ${opts.split})` : ''};` : '}, sn$o);',
     '',
   ].join('\n');

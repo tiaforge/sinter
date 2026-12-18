@@ -37,6 +37,8 @@ export interface Cx {
   sv?: Map<number, number>;
   /** with a split (task 1.12): the rest module's imports, which handler records, actions and their modules use */
   ri?: Imports;
+  /** a dev build (gen/dev.ts): states through rt/dev.ts `state`, resources with its extension first */
+  dev?: boolean;
 }
 
 /**
@@ -126,7 +128,7 @@ export function emitNodes(cx: Cx, nodes: NodeDef[], el: (nd: NodeDef) => string,
     if (uses > 1) { const l = cx.name('e'); out.push(`${ind}const ${l} = ${e};`); e = l; }
     const own = calls.map((c) => ind + (nd.state != null ? '  ' : '') + c.split(E).join(e));
     if (nd.state == null) return [...out, ...own, ...block(i, ind)];
-    const state = cx.im.rt('scope', 'state'), inside = ind + '  ';
+    const state = cx.im.rt(cx.dev ? 'dev' : 'scope', 'state'), inside = ind + '  ';
     // a persisted state: stored after each change inside it; its models (and the element's own) read first
     const first = [
       ...(nd.persist ? [`${inside}${cx.im.rt('persist', 'save')}(${lit(nd.persist)}, ${nd.sid}, ${savedNode(cx, nd.sid!)});`] : []),

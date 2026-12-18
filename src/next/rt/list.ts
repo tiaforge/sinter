@@ -24,6 +24,10 @@ import type { Entry } from '../../shared/reach.js';
 import { again, clone, endOf, put } from './dom.js';
 import { frame, micro, timeout } from './env.js';
 import { RH } from './events.js';
+
+declare const __SN_DEV__: boolean | undefined;
+/** the dev module's hooks are in (core.ts `DEV`: false in a build) */
+const DEV = typeof __SN_DEV__ == 'undefined' || __SN_DEV__;
 /**
  * Row code of a simple template (task 1.21; §1.4: elements with value bindings and handlers only, no anchor, state or
  * `$el`, ≤ 32 values): one watcher per list, no effect per row, the same code painted and wired.
@@ -184,6 +188,7 @@ export function list(a: Node, t: number, f: Fn, d: number[], def: ListDef): void
     const ss: any[] = [], ys = items.map((x, i) => {
       const s = typeof k == 'function' && (ss[i] = scope(Object.create($), x, i));
       let y: unknown = s ? 'k' + (k as Fn)(s) : Object(x) !== x ? 'p' + typeof x + x : k && (k as string[]).every((n) => (x as any)[n] != null) ? 'r' + (k as string[]).map((n) => (x as any)[n]).join('\x1f') : x, c = 0;
+      if (DEV && ks.has(y)) p.dv?.d(y);
       while (ks.has(y)) y = (typeof y == 'string' ? y : '') + '\0' + ++c;
       ks.add(y);
       return y;

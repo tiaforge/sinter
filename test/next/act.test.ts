@@ -179,7 +179,7 @@ describe('the generator (emit-act.ts)', () => {
     expect(other).toContain('@tiaforge-ui/sinter/next/req-token');
   });
 
-  test('a dev build\'s checked helper call in a handler (`$.$hc`) is a plain call', async () => {
+  test('a dev build\'s checked helper call in a handler (`$.$hc`) goes through the dev module; a production build\'s is a plain call', async () => {
     const { compileParts } = await import('../../src/compiler/index.js');
     const { generatePage } = await import('../../src/next/gen/index.js');
     const helpers = { module: '/h.ts', names: ['step'], namespaces: {} };
@@ -188,8 +188,11 @@ describe('the generator (emit-act.ts)', () => {
     });
     expect(parts.fns.join()).toContain('$.$hc(step, "step", [');
     const code = generatePage(parts, { todo: 'skip', helpers }).code!;
-    expect(code).not.toContain('$hc');
-    expect(code).toContain('$.$s0.s = step($.$event, $.$s0.s)');
+    expect(code).not.toContain('$.$hc');
+    expect(code).toContain('$.$s0.s = hc(step, "step", ["$event","s"])($.$event, $.$s0.s)');
+    const prod = generatePage({ ...parts, features: parts.features.filter((f) => f != 'dev'), fns: parts.fns.map((f) => f.replace(/\$\.\$hc\((\w+), "\w+", \[[^\]]*\]\)/, '$1')) }, { todo: 'skip', helpers }).code!;
+    expect(prod).not.toContain('next/dev');
+    expect(prod).toContain('$.$s0.s = step($.$event, $.$s0.s)');
   });
 });
 

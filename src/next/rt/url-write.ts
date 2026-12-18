@@ -10,6 +10,10 @@ import { mark, type Page } from './core.js';
 import { env, href, listen, micro, pushState, replaceState } from './env.js';
 import { PUSH, REPLACE, U, type Loc } from './url.js';
 
+declare const __SN_DEV__: boolean | undefined;
+/** the dev module's hooks are in (core.ts `DEV`: false in a build) */
+const DEV = typeof __SN_DEV__ == 'undefined' || __SN_DEV__;
+
 /** A value as the URL holds it: a string, or null for none (`false`, `null`, `''`, an object). */
 const one = (v: unknown): string | null =>
   Object(v) === v || v == null || v === false || v === '' ? null : v === true ? '1' : '' + v;
@@ -44,7 +48,7 @@ export function writes(pg: Page & { ul?: Loc }): void {
     if ('' + q == '' + u.searchParams) return false;
     u.search = '' + q;
     // browsers refuse history calls made too often (Safari throws): `$url` keeps the value
-    try { (k < PUSH ? replaceState : pushState)(u.href); } catch (e) { pg.err?.(e); }
+    try { (k < PUSH ? replaceState : pushState)(u.href); } catch (e) { if (DEV && pg.dv) pg.dv.w(26, u.href, (e as Error)?.message ?? e); else pg.err?.(e); }
     return true;
   };
   // a list written to one value keeps its last item, as a reload of its repeated keys reads it

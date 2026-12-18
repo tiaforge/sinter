@@ -706,8 +706,7 @@ branch a stored token opens once its resource loads is written before its anchor
 
 - The page is compiled as render() compiles it (dev build by default) and generated with `format: 'function'`; the test's
   helpers, namespaces and action functions are modules of their own (`sinter-test:…` specifiers), rt modules by their
-  specifiers. A dev build's helper calls through `$.$hv` (the dev module's count of repeated calls, warning 38) are plain
-  calls in the generated code until the next back end has a dev module (gen/index.ts, task 1.9).
+  specifiers. A dev build has the dev module (below, "Dev module"); `render(html, { dev: false })` a production page.
 - render()'s `Env` is set with `setEnv`; main's `configure()` options are carried over at each render (`R.mw` = the
   app's middleware then `mockRequests`, `R.origins`, `cfg.onError`, `cfg.confirm`, `L.get` from main's locale source,
   `schemes`). `page(…, { root: document, wire: 'now' | 'late', err })`; after the wire pass the rows list.ts painted are
@@ -715,10 +714,45 @@ branch a stored token opens once its resource loads is written before its anchor
 - The adapter (`NextApp`) gives render() and the tests what they use of main's `App`: `isDirty` (`pg.q`), `flush()`,
   `req.inflight` (this page's sends, a wrap first on `R.wrap`), `busy` (action functions running), `mark(path)` (a fixed
   path, `$s<sid>.**` for `state(el).update()`), `destroy()`, `page`, `env` (env.ts's overrides), `resource(name)`
-  (api.ts `instance(document)`), `afterFlush` (after render()'s own flushes only), `scope(el)`, `wire()`.
+  (api.ts `instance(document)`), `afterFlush` (after render()'s own flushes only), `scope(el)`, `wire()`, `warn` (the
+  dev module's `Page.dv.w`: a test may replace it, as main's `app.warn`). A path the page does not have marks node -1.
+  What the dev module reported with its place (rt/dev.ts `told`) is not reported again as a plain error.
 - A test the next back end cannot run yet is listed in `test/next/skips.ts` (main's early script, a later task, or
   interpreter internals); a page that needs what the generator does not generate yet fails the render with
   `NotGenerated`, never renders without it, unless the list lets that test run without it (`todo: 'skip'`).
+
+## Dev module (phase 2: rt/dev.ts, gen/dev.ts; main's src/dev.ts)
+
+A page compiled with `dev` (`CompiledParts.features` has `dev`: render()'s default, the dev server) imports rt/dev.ts;
+a production page has none of it, and the runtime's hooks for it go from a build to the byte (the RealWorld and weather
+builds are identical with and without them).
+- **The flag.** Each runtime module that calls a hook has its own `const DEV = typeof __SN_DEV__ == 'undefined' ||
+  __SN_DEV__` (not an export: one would move the build's bridge keys, `s<module>_<export>`); the build's transform
+  writes `__SN_DEV__` false (build/plugin.ts, as `__SN_DRAW__`), and the minifier drops what it guards. Unbundled
+  (render(), the dev server) the hooks are in, and inert without `Page.dv`.
+- **The hooks** (`Page.dv`, `DevHooks`, set by `dev(pg)`): `b(q)` as a flush starts (after the wire pass, with its marks),
+  `a()` as it ends (core.ts); `w(code, …args)`, main's `app.warn` (fns.ts `run()` with no target: 20; url-write.ts a
+  history call the browser refused: 26, in place of `pg.err`); `d(key)` (list.ts, a key a run gave already: 11; a list of
+  primitives without a key is keyed by value and occurrence and says nothing).
+- **What the generator writes** (gen/dev.ts): `dev(pg)` first in the mount and `end(pg)` last (the wire pass's `end`
+  ends the mount's render: warning 38's counts, the write checks' first look); every function a binding, model setter,
+  handler, action's `then` / `catch`, resource's `then` or URL runs gets a function index per place (identical code
+  shares one in the compiler's table) and is written as `x(f, code, kind, tag, place)`: a throw is reported with its
+  place in the markup (`Binding.at`, `ActionDef.at`, `ResourceDef.at`; codes 6, 9, 24, 17) and thrown on, so the runtime
+  handles it as in production. A handler's place is noted for "What ran" (36, 37). The compiler's dev calls go to
+  rt/dev.ts: `$.$hv(…)` → `hv(…)` (38: counted in the wire pass and in flushes, not in the paint pass, which the wire
+  pass evaluates again, nor in handlers), `$.$hc(…)` → `hc(…)` (37), `$.$f.$snw` → `S.w` (`<sn-component use>`'s
+  values). The analyses read the functions as a production build has them. `state()` is rt/dev.ts's (it notes the live
+  states), and each resource's first extension is `res` (items frozen, as main's `prep`; 13, 14 from the response; 19
+  when the data is over the page-load cache's limit). The path table is written whole (`n`, the segments' names). A
+  static page still gets a module (the warnings at mount: 22, 25).
+- **The write checks**: as main's (warning 36 against the marks of the flush, `covers`; 15 for a state no mark is in;
+  both quiet after a 37), over the states `state()` noted, keyed by state object.
+- The messages, the sink (`Symbol.for('sinter.warnings')`), the snapshots and `REPEATS` are src/shared/dev.ts, main's
+  dev module's too.
+- Not ported (no feature on next yet, or another's): 18 (streams), 21/28/29/33 (streams, write-through logs), 23
+  (retry policies), 30 (`page(…, 'last')`), 32 (the early script's resend), 35 (`<html lang>` formatting), 39
+  (compute placeholders).
 
 ## Draw pass (D-draw: gen/emit-draw.ts writes it, dom.ts / if.ts / list.ts / events.ts adopt it, the build delivers it)
 

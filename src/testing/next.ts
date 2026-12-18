@@ -57,6 +57,7 @@ import * as computed from '../next/rt/computed.js';
 import * as persist from '../next/rt/persist.js';
 import * as resWrite from '../next/rt/res-write.js';
 import * as resOptimistic from '../next/rt/res-optimistic.js';
+import * as devRt from '../next/rt/dev.js';
 // (app code's writes, `request()` and `optimistic()`: a build imports it with app code that calls them, render() always)
 import '../next/rt/api-writes.js';
 import * as split from '../next/rt/split.js';
@@ -70,7 +71,7 @@ const RT = '@tiaforge-ui/sinter/next/';
 const RT_MODULES: Record<string, object> = {
   core, dom, if: iff, list, scope, url, 'url-write': urlWrite, 'req-token': reqToken, 'req-token-issue': reqTokenIssue, api, fail, res, 'res-call': resCall, 'res-pager': resPager, 'res-page': resPage, 'res-cache': resCache, 'res-cache-write': resCacheWrite, 'res-embed': resEmbed, 'req-dedupe': reqDedupe, helpers: helpersRt,
   events, split, model, exec, handlers, act, form, fields, items, typing, 'signed-in': signedIn, persist, 'res-write': resWrite, 'res-optimistic': resOptimistic, nested: nestedRt,
-  components, lazy: lazyRt, computed, locale: localeRt,
+  components, lazy: lazyRt, computed, locale: localeRt, dev: devRt,
 };
 /** Where the test's own helpers, namespaces and action functions are imported from (no path a page could have). */
 const HELPERS = 'sinter-test:helpers', NS = 'sinter-test:ns:', ACTIONS = 'sinter-test:actions', ACTION_NS = 'sinter-test:actions:';
@@ -97,8 +98,13 @@ export interface NextApp {
    * `'eager'` (the default) it ran as the page mounted
    */
   rest(): void;
-  /** marks a fixed path (`$s<sid>.**`, `$r.<name>`, `$url`…) */
+  /** marks a fixed path (`$s<sid>.**`, `$r.<name>`, `$url`…); a path the page does not have marks nothing (node -1) */
   mark(path: string): void;
+  /**
+   * a dev build: the dev module's warnings by code (main's `app.warn`: a test may replace it, as main's); without the
+   * dev module, nothing
+   */
+  warn: (code: number, ...args: unknown[]) => void;
   destroy(): void;
   /** the app's view of resource `name` (api.ts), with the optimistic layers still waiting and the base under them (tests) */
   resource(name: string): ReturnType<ReturnType<typeof api.instance>['resource']> & { waiting(): number; base(): { items: any; total: any } };
@@ -228,7 +234,8 @@ export function mountNext(doc: Document, o: NextMount): NextApp {
     return m;
   };
 
-  const err = (e: unknown) => o.warn({ code: 6, message: `sinter: ${(e as Error)?.message ?? String(e)}`, error: true, environment: false });
+  // (a dev build: what the dev module reported with its place in the markup is not reported again)
+  const err = (e: unknown) => (e && typeof e == 'object' && devRt.told.has(e)) || o.warn({ code: 6, message: `sinter: ${(e as Error)?.message ?? String(e)}`, error: true, environment: false });
   let pg: core.Page;
   if (g.code == null) {
     // a page with nothing to run: an empty page, so the adapter has one
@@ -275,11 +282,9 @@ export function mountNext(doc: Document, o: NextMount): NextApp {
       core.flush(pg);
       for (const h of afterFlush) h([]);
     },
-    mark(path) {
-      const n = pg.ps.x[path];
-      if (n == null) throw new Error(`render() on the next back end: the page has no fixed path \`${path}\` to mark`);
-      core.mark(pg, n);
-    },
+    mark(path) { core.mark(pg, pg.ps.x[path] ?? -1); },
+    get warn() { return pg.dv?.w ?? (() => {}); },
+    set warn(f) { if (pg.dv) pg.dv.w = f; },
     destroy() {
       core.destroy(pg);
       const i = R.wrap.indexOf(count);
@@ -293,7 +298,7 @@ export function mountNext(doc: Document, o: NextMount): NextApp {
     optimistic: (c, run) => (inst ?? api.instance(doc)).optimistic(c, run),
     scope(el) {
       for (let e: Element | null = el; e; e = e.parentElement) {
-        const s = scope.stateOf(e), sid = sids.get(e);
+        const s = scope.stateOf(e), sid = sids.get(e) ?? scope.sidOf(e);
         if (s && sid != null) return [sid, s];
       }
       return null;
