@@ -61,14 +61,13 @@ const BUILD_FILES = build('main\'s page modules and chunks (the page bundle, its
 const DICTIONARY = build('main\'s dictionary files and dictionary element: the next back end compiles a page\'s texts into its scripts');
 const COMPILE_HINTS = build('main\'s compile hint on the core\'s chunk');
 const BUILD_LOG = build('main\'s build log lines (what a page ships, defers and weighs)');
+const HTML_TEMPLATES = build('main\'s row templates in the page\'s HTML (head `<template>`s): the next back end\'s are in its scripts');
 
 /** Skipped on the next back end, by file, then by test name (`'*'`: the whole file). */
 export const SKIPS: Record<string, Record<string, Reason>> = {
   // the recipes' tests (docs/recipes), in the gate's behaviour run (docs/proposals/next-backend.md §4.2)
   'docs/recipes/first-paint.test.ts': {
     'the page module takes over without changing what was shown, then fills in data': FIRST_PAINT,
-  },
-  'docs/recipes/offline-draft.test.ts': {
   },
   'docs/recipes/partial-events.test.ts': {
     'an event with the item applies it; one without reloads the list': STREAMS,
@@ -80,14 +79,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'applies server events to the list': STREAMS,
     'a removed person closes the dialog that shows them': STREAMS,
   },
-  'docs/recipes/url-pagination.test.ts': {
-  },
-  'test/behaviour/alias-event-detail.test.ts': {
-  },
-  'test/behaviour/alias-resource.test.ts': {
-  },
-  'test/behaviour/alias-script-state.test.ts': {
-  },
   'test/behaviour/anchors.test.ts': {
     'reserved comments: only the exact anchor forms > the page: author comments beside and in a list are left alone, by the runtime and the early script': FIRST_PAINT,
     'the runtime > a branch and its else, rows whose content renders nothing': ANCHORS,
@@ -97,10 +88,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'first paint and takeover > the early script renders the rows between the comments, and the page module adopts them: the same nodes': FIRST_PAINT,
     'first paint and takeover > an early render that failed (nodes between the comments, no mark on the start) is cleared, not doubled': FIRST_PAINT,
     'first paint and takeover > a stripped, duplicated or unpaired anchor is a dev warning': FIRST_PAINT,
-  },
-  'test/behaviour/apis.test.ts': {
-  },
-  'test/behaviour/apply.test.ts': {
   },
   'test/behaviour/branch-text-loop.test.ts': {
     'early, then the page module': FIRST_PAINT,
@@ -112,11 +99,7 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'Back ignores `cache`\'s age; a paginated list comes back at its page; a POST resource is not kept': BACK,
     'what Back restores is gone after a 401 and after clearStored()': BACK,
   },
-  'test/behaviour/call.test.ts': {
-  },
   'test/behaviour/component-fuzz.test.ts': { '*': FIRST_PAINT },
-  'test/behaviour/component-scripts.test.ts': {
-  },
   'test/behaviour/components.test.ts': {
     'slot content the build decides or unrolls stays its writer\'s > a `data-sn-if` the first paint decides: its branch emits the writer\'s events and is outside the box\'s styles': FIRST_PAINT,
     'slot content the build decides or unrolls stays its writer\'s > a loop over a constant list the first paint unrolls: its rows see the writer\'s state and their item': FIRST_PAINT,
@@ -139,13 +122,9 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     '`cache` writes confirmed changes when the app is destroyed, as on pagehide': STREAMS,
     'its streams close and its timers stop': STREAMS,
   },
-  'test/behaviour/details.test.ts': {
-  },
   'test/behaviour/dev-errors.test.ts': {
     'a stream event that cannot be applied and `page(…, \'last\')` without a total warn by code, with the same text': STREAMS,
     'an upsert or merge of a resource without `key` that holds a list warns: it changes the whole list': STREAMS,
-  },
-  'test/behaviour/dev-writes.test.ts': {
   },
   'test/behaviour/each.test.ts': {
     'each: one resource fed by one request per item > loads every source and merges them into one ordered collection': STREAMS,
@@ -224,10 +203,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'a folded value the browser still reads is written once, as embedded data > a value the early file reads stays in the head; one only the page module reads is at the end of the body': FIRST_PAINT,
     'a folded value the browser still reads is written once, as embedded data > the early script reads the value: its state is made with every field, a stored model shows it and a branch over another field is as its initial value says': FIRST_PAINT,
   },
-  'test/behaviour/forms.test.ts': {
-  },
-  'test/behaviour/href.test.ts': {
-  },
   'test/behaviour/http1.test.ts': {
     'a stream on another transport (here a mock) is not reported': STREAMS,
   },
@@ -256,8 +231,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   'test/behaviour/navigate-guard.test.ts': {
     'the handler sees every navigation: its kind, where to, and what started it': NAVIGATION,
     '$event.preventDefault() refuses a navigate() call and a link; once allowed, they go': NAVIGATION,
-  },
-  'test/behaviour/navigate.test.ts': {
   },
   'test/behaviour/navigation-chain.test.ts': {
     'navigate(): an intent with its source, kind and trigger; no decision, the page loads': NAVIGATION,
@@ -303,28 +276,18 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'a paginated resource is prefetched at the page the link names, and the next page shows it, then revalidates': PREFETCH,
     'keyset and append lists are prefetched at their first page only': PREFETCH,
   },
-  'test/behaviour/pure-helpers.test.ts': {
-  },
-  'test/behaviour/query-links.test.ts': {
-  },
   'test/behaviour/reactivity-fuzz.test.ts': { '*': STREAMS },
   'test/behaviour/recursion.test.ts': {
     'a tree renders at any depth from one definition in the head': HEAD,
-  },
-  'test/behaviour/refocus.test.ts': {
   },
   'test/behaviour/refresh.test.ts': {
     'any load starts the clock again: a stream that keeps the resource current leaves nothing to refresh': STREAMS,
     'a change to the data since (a server event) makes the next response count, whatever its version': STREAMS,
     'on a page with a stream, the version check applies to every reload, not only refreshes': STREAMS,
   },
-  'test/behaviour/remote-images.test.ts': {
-  },
   'test/behaviour/repeat-helpers.test.ts': {
     'warning 38: a helper called with the same arguments again and again while the page renders > a let of the page read by every row: the helper, its calls, the time of the repeats, the let and memo()': CALLS,
     'warning 38: a helper called with the same arguments again and again while the page renders > different arguments at every call: nothing, whatever the calls cost': CALLS,
-  },
-  'test/behaviour/reserve.test.ts': {
   },
   'test/behaviour/resource-then.test.ts': {
     '<sn-resource then> > runs after each load, with the store, $meta and $result current; state writes re-render': STREAMS,
@@ -333,17 +296,11 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     '<sn-resource then> > not for the cached data shown at once; after the revalidation': STREAMS,
     '<sn-resource then> > `each`: once per source that answers, with that source\'s items': STREAMS,
   },
-  'test/behaviour/retry.test.ts': {
-  },
   'test/behaviour/return.test.ts': {
     'a resource a stream feeds is refetched by the stream module on reconnect, not twice': STREAMS,
   },
-  'test/behaviour/row-focus.test.ts': {
-  },
   'test/behaviour/run.test.ts': {
     'run(): starting an action from a handler > works from <sn-event then> and returns nothing': STREAMS,
-  },
-  'test/behaviour/security.test.ts': {
   },
   'test/behaviour/selection.test.ts': {
     'a selection change re-evaluates only the rows it concerns; the result is the same as evaluating every row': SELECTION,
@@ -360,10 +317,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   'test/behaviour/speculation.test.ts': {
     'a prerendered page loads, connects its streams once shown, and refetches then': STREAMS,
     'a page that is not prerendered connects at once and loads once': STREAMS,
-  },
-  'test/behaviour/store-functions.test.ts': {
-  },
-  'test/behaviour/strict.test.ts': {
   },
   'test/behaviour/sync.test.ts': {
     'server events upsert, patch and remove': STREAMS,
@@ -401,8 +354,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   },
   'test/behaviour/text-null.test.ts': {
     'null and undefined are empty text: early, at takeover and over constants': FIRST_PAINT,
-  },
-  'test/behaviour/toggle-concurrency.test.ts': {
   },
   'test/behaviour/token.test.ts': {
     'the first paint > signed out is known before the page module: the early script renders the signed-out branch, and the page module keeps it': FIRST_PAINT,
@@ -448,7 +399,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'only a page with a computable call loads the lookup; a page whose let only waits loads none of it': BUILD_FILES,
   },
   'test/vite/date-tables.test.ts': { '*': BUILT_EARLY },
-  'test/vite/dialog-popover.test.ts': { '*': DIALOGS },
   'test/vite/dictionary-file.test.ts': {
     'the build > a file per page and language, with every entry the page\'s modules call; none for the page whose dictionary is small': DICTIONARY,
     'the build > the head scripts have their messages\' texts (docs/messages.md#messages-in-the-early-script): the page keeps no entry, and no dictionary element': DICTIONARY,
@@ -585,12 +535,11 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'data-sn-for on <html> in a build > next-page data: each entry at its own path, with what it requests ahead (one description for all)': PREFETCH,
   },
   'test/vite/remote.test.ts': {
-    'dev: the page uses the dev server\'s service; it resizes allowed origins and its own paths, and refuses others': IMAGES,
-    'build: the production template in the page bundle; Vercel is told the widths': IMAGES,
-    'in Chromium at 2x: the rows load the 80 px file of the dev service': IMAGES,
+    'build: the production template in the page bundle; Vercel is told the widths': HTML_TEMPLATES,
   },
   'test/vite/site-core.test.ts': {
-    'a site\'s core > the parts no page uses are compiled away, those one page uses are kept': DIALOGS,
+    // (what a page without dialogs, actions or props leaves out holds on next too; `sinter.early.rows` is main's)
+    'a site\'s core > the parts no page uses are compiled away, those one page uses are kept': BUILD_FILES,
   },
   'test/vite/size-report.test.ts': { '*': BUILD_LOG },
   'test/vite/static-pages.test.ts': {
@@ -600,9 +549,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'sinter({ static }) > the build says why a page ships JavaScript, and how much': BUILD_LOG,
   },
   'test/vite/stream-handover-size.test.ts': { '*': STREAMS },
-  'test/vite/strict-dev.test.ts': {
-    'strict dev server: a runtime warning is printed in the terminal and shown in the overlay': DEV,
-  },
   'test/vite/stylesheets-first.test.ts': {
     'in a build > firstPaint on: the built stylesheets come before the entry script and its modulepreloads': BUILT_EARLY,
     'in a build > firstPaint off: the built stylesheets come before the entry script and its modulepreloads': BUILT_EARLY,
@@ -614,9 +560,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'a kept element that binds is one markup on every page that keeps it (SN346 across the pages)': APP_CHECKS,
   },
   'test/vite/trusted-types.test.ts': { '*': TRUSTED },
-  'test/vite/url-history.test.ts': {
-    'a pager of links: a plain click stays on the page, Back returns, Ctrl-click opens a new page, a #hash is the browser\'s': QUERY_LINKS,
-  },
 };
 
 /** Run on the next back end with what later tasks generate left out (`todo: 'skip'`): reviewed, they do not use it. */
