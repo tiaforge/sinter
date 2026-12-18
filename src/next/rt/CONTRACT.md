@@ -650,6 +650,10 @@ other rt module must stay free of top-level effects, or a page that imports it o
   relative base, `new URL(…, document.baseURI)`). Lazy code is never in a first-render script. A lazy chunk bundles its
   own copy of any rt module it imports (a lazy script's `Component`, `attrAllowed`'s schemes): state such a copy keeps
   is not the page's (known limit).
+- **stale.ts**: `imp(p)`, an app module's own `import()` (build/stale.ts wraps each one in the first-render and rest
+  scripts' builds, not a package's, the runtime's or the generated modules'): a module that did not load, as the
+  browser names it, is asked for again (lazy.ts `loadError`): a 404 or 410, or a host's HTML page, is a stale page
+  (`$error.stale`), as main's call.ts reports it. A page whose app code has no `import()` imports none of it.
 
 ## State known before the script runs: CSS branches (task 1.16, gen/branches.ts)
 

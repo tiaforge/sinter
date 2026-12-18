@@ -34,6 +34,7 @@ import { cspPlugin, type CspOption } from './csp.js';
 import { fontWeightPlugin } from './fonts.js';
 import { headersCover, pageUrls, refusesInlineStyle } from '../gen/csp.js';
 import { PRELOAD, lateTag, lazyFilesOf } from './preload.js';
+import { stalePlugin } from './stale.js';
 import { pageFile } from '../../page-paths.js';
 
 /** What vite.ts hands over: the compiler's functions (src/next imports none of them) and the app's own Vite. */
@@ -110,6 +111,8 @@ export interface NextBackend {
 /** The runtime's directory beside this module's: src/next/rt from source, dist/next/rt in the published package. */
 const RT_DIR = (): string => fileURLToPath(new URL('../rt/', import.meta.url));
 const PKG = (): string => fileURLToPath(new URL('../../../package.json', import.meta.url));
+/** sinter's own modules (src/ from source, dist/ in the published package): not the app's */
+const PKG_DIR = (): string => fileURLToPath(new URL('../../', import.meta.url));
 const SELF = '@tiaforge-ui/sinter';
 /** `memo()`'s module, as apps import it, and its file beside this module's (a draw module gets `DRAW_MEMO`'s) */
 const MEMO_SPEC = `${SELF}/memo`;
@@ -517,7 +520,9 @@ export function nextBackend(deps: NextDeps): NextBackend {
           const f = job.fold?.(code, id, job.refs === false ? null : MSG_REF) ?? null, w = writesHook(f ?? code, id);
           return w !== null || f !== null ? { code: w ?? f!, map: null } : null;
         },
-      }, ...(deps.app ? [deps.app()] : [])],
+      }, ...(deps.app ? [deps.app()] : []),
+      // (the app's own `import()`: a chunk that does not load is a stale page; not in a draw module, which runs no action)
+      stalePlugin((id) => !!job.drawing || generatedModule(id) || id.startsWith(PKG_DIR()))],
       build: {
         // (the app's output folders: the script's source map names its sources from where the file is written)
         outDir: c.build.outDir, assetsDir: c.build.assetsDir, emptyOutDir: false,
