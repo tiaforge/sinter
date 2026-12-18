@@ -3,10 +3,13 @@
 // language under its prefix, its text in the HTML; a chooser at each unprefixed URL; hreflang; the rules.
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { createServer as http } from 'node:http';
+import { dirname, extname, join, resolve } from 'node:path';
 import { build, createServer } from 'vite';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import sinter from '../../src/vite.js';
+import { runGo } from '../go.js';
+import { chromium } from '../browser.js';
 import { viteProject } from '../../src/project.js';
 
 const src = resolve(__dirname, '../../src');
@@ -87,12 +90,54 @@ describe('the unprefixed URLs and the rules', () => {
     expect(c).toContain('<meta http-equiv="refresh" content="0; url=/en/about/">');
     expect(c).toContain('<meta name="robots" content="noindex">');
     expect(c).toContain('<link rel="alternate" hreflang="de" href="https://example.com/de/about/">');
-    // the article page ships JavaScript, so the site records the language: the choosers follow it
-    expect(c).toContain('locale=([^;]*)');
+    // the article page ships JavaScript, so the site records the language: the choosers follow it, with the site's
+    // redirect script, a file (no inline script: a strict `script-src 'self'` runs it), its settings on its element
+    const src = /<script src="\/(assets\/sn-go-[\w-]{8}\.js)" data-sn-choose="[^"]+"><\/script>/.exec(c)?.[1];
+    expect(src).toBeTruthy();
+    expect(c).not.toMatch(/<script>/);
+    expect(read(src!)).toContain('locale=([^;]*)');
+    let to = '';
+    runGo(c, { cookie: 'locale=de', pathname: '/about/', search: '?x=1', replace: (u) => { to = u; } });
+    expect(to).toBe('/de/about/?x=1');
     expect(read('article.html')).toContain('<meta http-equiv="refresh" content="0; url=/en/">');
     // the old file URL is the chooser too: one hop to a language, which it names directly
     expect(read('about.html')).toContain('<meta http-equiv="refresh" content="0; url=/en/about/">');
-    expect(read('about.html')).toContain('location.replace({"en":"/en/about/","de":"/de/about/"}[l]');
+    expect(read('about.html')).toContain('data-sn-choose="{&#34;l&#34;:[&#34;en&#34;,&#34;de&#34;]');
+    expect(read('about.html')).toContain('&#34;u&#34;:{&#34;en&#34;:&#34;/en/about/&#34;,&#34;de&#34;:&#34;/de/about/&#34;}');
+  });
+
+  test('under a strict `script-src \'self\'` (a header) the chooser and a moved page\'s file still send the visitor, query and fragment kept', async () => {
+    if (!chromium) return;
+    const types: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
+    const server = http((req, res) => {
+      let path = decodeURIComponent((req.url ?? '/').split('?')[0]!);
+      if (path.endsWith('/')) path += 'index.html';
+      const file = join(out, path);
+      if (!existsSync(file)) { res.statusCode = 404; res.end(); return; }
+      // (the languages' pages' Speculation Rules: allowed as docs/configuration.md says for a header policy)
+      res.setHeader('Content-Security-Policy', "script-src 'self' 'inline-speculation-rules'");
+      res.setHeader('Content-Type', types[extname(file)] ?? 'application/octet-stream');
+      res.end(readFileSync(file));
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+    const browser = await chromium.launch();
+    try {
+      const at = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+      const ctx = await browser.newContext({ locale: 'de-DE' });
+      const tab = await ctx.newPage(), refused: string[] = [];
+      tab.on('console', (m) => { if (/Content Security Policy/i.test(m.text())) refused.push(m.text()); });
+      await tab.goto(`${at}/about/?x=1#h`);
+      await tab.waitForURL(/\/de\/about\//);
+      expect(new URL(tab.url()).pathname + new URL(tab.url()).search + new URL(tab.url()).hash).toBe('/de/about/?x=1#h');
+      // the old file URL: the chooser too
+      await tab.goto(`${at}/about.html?y=2`);
+      await tab.waitForURL(/\/de\/about\//);
+      expect(new URL(tab.url()).search).toBe('?y=2');
+      expect(refused).toEqual([]);
+    } finally {
+      await browser.close();
+      server.close();
+    }
   });
 
   test('_redirects: each language\'s rules, then the choosers\'', () => {

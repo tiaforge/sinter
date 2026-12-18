@@ -3,8 +3,8 @@
 // choosing a visitor's language, and the chooser page's script applying the same rule as the server layer.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { runInNewContext } from 'node:vm';
 import { describe, expect, test } from 'vitest';
+import { runGo } from './go.js';
 import { chain, checkFallbacks, chooseLanguage, chooserHtml, hreflangTags, inLanguage, inPoint, languageOfFile, manifestLocales, prefixPaths, requestLanguages, segmentOf, siteRoot } from '../src/locales.js';
 
 const site = { base: 'en', list: ['en', 'de', 'pt-BR'] };
@@ -40,10 +40,9 @@ describe('choosing the visitor\'s language', () => {
 
   test('the chooser page\'s script applies the same rule, to the language\'s URL: the shared cases', () => {
     const go = (c: { base: string; list: string[] }, cookie: string, languages: string[]) => {
-      const html = chooserHtml({ base: '/', locales: c, fallback: `/${c.base}/`, urls: Object.fromEntries(c.list.map((l) => [l, `/${l}/a/`])), hreflang: '', script: true });
-      const script = /<script>([\s\S]*?)<\/script>/.exec(html)![1]!;
+      const html = chooserHtml({ base: '/', locales: c, fallback: `/${c.base}/`, urls: Object.fromEntries(c.list.map((l) => [l, `/${l}/a/`])), hreflang: '', script: '/assets/go.js' });
       let to = '';
-      runInNewContext(script, { document: { cookie }, navigator: { languages }, location: { search: '', hash: '', pathname: '/a/', replace: (u: string) => { to = u; } } });
+      runGo(html, { cookie, languages, pathname: '/a/', replace: (u) => { to = u; } });
       return to;
     };
     // (Accept-Language's `;q=` is a server's to read: the browser's list has none)
@@ -96,12 +95,11 @@ test('a language\'s segment (`paths`) and its codes: the chooser\'s URLs and rul
   expect(inLanguage('/about/', 'de-AT', l, '/', ['/about/'])).toBe('/at/about/');
   expect(inLanguage('/at/about/', 'de-AT', l, '/', ['/about/'])).toBe('/at/about/');
   // a page whose paths have parameters: the chooser goes to the same path under the segment
-  const html = chooserHtml({ base: '/', locales: l, fallback: '/en/', urls: null, hreflang: '', script: true });
+  const html = chooserHtml({ base: '/', locales: l, fallback: '/en/', urls: null, hreflang: '', script: '/assets/go.js' });
   expect(html).toContain('<a href="/at/" hreflang="de-AT">de-AT</a>');
-  const script = /<script>([\s\S]*?)<\/script>/.exec(html)![1]!;
-  const go = (languages: string[]) => { let to = ''; runInNewContext(script, { document: { cookie: '' }, navigator: { languages }, location: { search: '', hash: '', pathname: '/u/1', replace: (u: string) => { to = u; } } }); return to; };
-  expect(go(['de-AT'])).toBe('/at/u/1');
-  expect(go(['nb-NO'])).toBe('/no/u/1');
+  const go = (languages: string[]) => { let to = ''; runGo(html, { cookie: '', languages, pathname: '/u/1', search: '?q=1', hash: '#h', replace: (u) => { to = u; } }); return to; };
+  expect(go(['de-AT'])).toBe('/at/u/1?q=1#h');
+  expect(go(['nb-NO'])).toBe('/no/u/1?q=1#h');
   expect(hreflangTags('https://x.org', { no: '/no/' }, '/', l.codes)).toBe('<link rel="alternate" hreflang="no" href="https://x.org/no/">\n  <link rel="alternate" hreflang="nb" href="https://x.org/no/">\n  <link rel="alternate" hreflang="nn" href="https://x.org/no/">\n  <link rel="alternate" hreflang="x-default" href="https://x.org/">');
   expect(manifestLocales(l, '/')).toEqual({ ...l, at: '/' });
 });

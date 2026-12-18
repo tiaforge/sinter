@@ -110,19 +110,31 @@ export function hreflangTags(origin: string, urls: Record<string, string>, unpre
 }
 
 /**
- * The page at an unprefixed URL: it sends the visitor to a language. Without scripts (or on a site where no page
- * ships any), to the base language's URL (`fallback`). With `script`, first to the language the site's pages
- * recorded in the `locale` cookie, else the first of `navigator.languages` the site has (`de-AT` is `de`), else the
- * base (`chooseLanguage`'s rule: a tag less its subtags, then `de` for `de-DE`), at the same path under that language's prefix (`/article/hello` →
- * `/de/article/hello`), query and fragment kept. `noindex`: search engines index the languages' pages, which
- * `hreflang` names.
+ * The script of the redirect pages the build writes (`chooserHtml`, page-urls.ts `redirectHtml`): one file for the
+ * whole site (vite.ts `goFile`, cached across them), never inline, so a strict `script-src 'self'` runs it with no hash.
+ * It reads its page's settings from its own element: `data-sn-to` (a moved page: that URL, the query and fragment
+ * kept) or `data-sn-choose` (a chooser: JSON `{ l: languages, b: base, d: the base language, k?: codes, s?:
+ * segments, u?: each language's URL }`; `chooseLanguage`'s rule over the `locale` cookie, then
+ * `navigator.languages`).
  */
-export function chooserHtml(o: { base: string; locales: Locales; fallback: string; urls: Record<string, string> | null; hreflang: string; script: boolean }): string {
+export const GO_JS = '(function(){var d=document.currentScript.dataset,t=d.snTo;if(t!=null){location.replace(t+location.search+location.hash);return}'
+  + 'var o=JSON.parse(d.snChoose),L=o.l,B=o.b,K=o.k||{},S=o.s,U=o.u,c=/(?:^|; )locale=([^;]*)/.exec(document.cookie),f=function(x){if(!x)return;var p=decodeURIComponent(x).trim().toLowerCase(),i,j;for(;;){for(i=0;i<L.length;i++)if(L[i].toLowerCase()==p||(K[L[i]]||[]).some(function(k){return k.toLowerCase()==p}))return L[i];j=p.lastIndexOf("-");if(j<0)break;p=p.slice(0,j)}for(i=0;i<L.length;i++)if(L[i].toLowerCase().split("-")[0]==p)return L[i]},l=f(c&&c[1]),n=navigator.languages||[navigator.language];for(var i=0;!l&&i<n.length;i++)l=f(n[i]);l=l||o.d;'
+  + 'if(U)location.replace(U[l]+location.search+location.hash);else{var p=location.pathname;location.replace(B+(S&&S[l]||l)+"/"+(p.indexOf(B)==0?p.slice(B.length):p.replace(/^\\//,""))+location.search+location.hash)}})()\n';
+
+/**
+ * The page at an unprefixed URL: it sends the visitor to a language. Without scripts (or on a site where no page
+ * ships any), to the base language's URL (`fallback`, a refresh). With `script` (`GO_JS`'s URL), first to the
+ * language the site's pages recorded in the `locale` cookie, else the first of `navigator.languages` the site has
+ * (`de-AT` is `de`), else the base (`chooseLanguage`'s rule: a tag less its subtags, then `de` for `de-DE`), at the
+ * same path under that language's prefix (`/article/hello` → `/de/article/hello`), query and fragment kept.
+ * `noindex`: search engines index the languages' pages, which `hreflang` names.
+ */
+export function chooserHtml(o: { base: string; locales: Locales; fallback: string; urls: Record<string, string> | null; hreflang: string; script: string | null }): string {
   const seg = (l: string) => segmentOf(l, o.locales);
   const links = o.locales.list.map((l) => `<a href="${esc(o.urls?.[l] ?? o.base + seg(l) + '/')}" hreflang="${esc(l)}">${esc(l)}</a>`).join(' ');
   // the rule's tables: each language's codes (`chooseLanguage`) and, for a page at the same path, each one's segment
-  const codes = o.locales.codes ? `,K=${JSON.stringify(o.locales.codes)}` : '', segs = o.locales.paths ? `,S=${JSON.stringify(o.locales.paths)}` : '';
-  const js = o.script ? `<script>(function(){var L=${JSON.stringify(o.locales.list)},B=${JSON.stringify(o.base)}${codes}${segs},c=/(?:^|; )locale=([^;]*)/.exec(document.cookie),f=function(x){if(!x)return;var p=decodeURIComponent(x).trim().toLowerCase(),i,j;for(;;){for(i=0;i<L.length;i++)if(L[i].toLowerCase()==p${codes ? '||(K[L[i]]||[]).some(function(k){return k.toLowerCase()==p})' : ''})return L[i];j=p.lastIndexOf("-");if(j<0)break;p=p.slice(0,j)}for(i=0;i<L.length;i++)if(L[i].toLowerCase().split("-")[0]==p)return L[i]},l=f(c&&c[1]),n=navigator.languages||[navigator.language];for(var i=0;!l&&i<n.length;i++)l=f(n[i]);l=l||${JSON.stringify(o.locales.base)};${o.urls ? `location.replace(${JSON.stringify(o.urls)}[l]+location.search+location.hash)` : `var p=location.pathname;location.replace(B+${segs ? '(S[l]||l)' : 'l'}+"/"+(p.indexOf(B)==0?p.slice(B.length):p.replace(/^\\//,""))+location.search+location.hash)`}})()</script>\n` : '';
+  const conf = { l: o.locales.list, b: o.base, d: o.locales.base, ...(o.locales.codes ? { k: o.locales.codes } : {}), ...(o.locales.paths && !o.urls ? { s: o.locales.paths } : {}), ...(o.urls ? { u: o.urls } : {}) };
+  const js = o.script ? `<script src="${esc(o.script)}" data-sn-choose="${esc(JSON.stringify(conf))}"></script>\n` : '';
   return `<!doctype html>
 <html><head><meta charset="utf-8"><title>${esc(o.locales.list.join(' · '))}</title>
 ${js}<meta http-equiv="refresh" content="0; url=${esc(o.fallback)}"><meta name="robots" content="noindex">

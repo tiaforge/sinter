@@ -34,7 +34,7 @@ import { moduleEffect } from './prerender-build.js';
 import { hasCspMeta, movesToDirectory, pageFile, pagePaths, pageUrl, prefetchModule, speculationRules, withRulesHash } from './prefetch-build.js';
 import { type SwapPage, swapModule } from './swap-build.js';
 import { filesNamed, pageRoutes, rebaseHtml, redirectHtml, redirectsFile, relocateHtml, type OtherPoint, type PageEntry, type Route } from './page-urls.js';
-import { chain, chooserHtml, hreflangTags, manifestLocales, prefixPaths, segmentOf, type Locales } from './locales.js';
+import { chain, chooserHtml, GO_JS, hreflangTags, manifestLocales, prefixPaths, segmentOf, type Locales } from './locales.js';
 import { entryChooserPath, listPoints, pointFolder, pointOrigin, pointPrefix, translationKey, type AxisValue, type LanguageUrls, type Point, type Points, type Variant } from './points.js';
 import { canonicalOf, fillPattern, noindex, sitemapFiles, sitemapOf, type SitemapOptions, type SitemapUrl } from './sitemap-build.js';
 import { familyLineHeights, familyZeroWidths, fitMetrics, isTextFont } from './font-metrics.js';
@@ -275,6 +275,8 @@ const CONTENT_TYPES: Record<string, string> = { '.html': 'text/html; charset=utf
 
 /** a base Vite resolves per file (`./`, ''): its URLs are relative to the page or stylesheet */
 const relativeBase = (base: string) => base === '' || base.startsWith('.');
+/** dev: the URL (under the base) the dev server serves locales.ts `GO_JS` at */
+const GO_DEV = '@sinter/go.js';
 /** the base for URLs in the page at `rel` (root-relative): a relative base becomes the way up to the root */
 const pageBase = (base: string, rel: string) => (relativeBase(base) ? '../'.repeat(rel.split('/').length - 1) || './' : base);
 
@@ -2475,7 +2477,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
           const v = [...virtual.values()].find((x) => pointOrigin(x.axes ?? [], x.locale, lurls)?.folder === folder)!;
           const top = new Set<string>(['sitemap.xml']);
           for (const x of pageEntries().filter((y) => groupOf(y.rel)?.folder === folder)) for (const f of [urlRel(x.rel), pageFile(urlRel(x.rel), b, x.patterns)]) top.add(f.split('/')[0]!);
-          if (locales) for (const c of choosers(false)) if (c.fileName.startsWith(`${folder}/`)) top.add(c.fileName.slice(folder.length + 1).split('/')[0]!);
+          if (locales) for (const c of choosers(null)) if (c.fileName.startsWith(`${folder}/`)) top.add(c.fileName.slice(folder.length + 1).split('/')[0]!);
           origins[new URL(pointOrigin(v.axes ?? [], v.locale, lurls)!.origin).host] = { folder, top: [...top].sort() };
         }
         // a server picks the language at a fixed unprefixed URL too (`/about/`, `/`), where a host serves the chooser file
@@ -3637,7 +3639,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     return (at ? pageUrl(`${at}/${relOf(source)}`, base(), prefixed(describeSource(source).path, at)) : pageUrl(relOf(source), base(), describeSource(source).path)) ?? base();
   };
   /** a source page's language chooser (under its axes' segments): its languages' URLs, the base language's when nothing else decides */
-  const chooserFor = (source: string, script: boolean, axes: AxisValue[] = []) => {
+  const chooserFor = (source: string, script: string | null, axes: AxisValue[] = []) => {
     const b = base().startsWith('/') ? base().replace(/\/?$/, '/') : '/', urls = localeUrls(source, axes, pointOrigin(axes)?.folder ?? null);
     const site = pointOrigin(axes)?.origin ?? siteOrigin;
     return chooserHtml({
@@ -3652,7 +3654,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
    * source page's unprefixed file and old file URL, and at `404.html` and `200.html` a copy of the base language's
    * page, which hosts look for there
    */
-  const choosers = (script: boolean): Array<{ fileName: string; source: string; ifFree?: true } | { fileName: string; copyOf: string }> => {
+  const choosers = (script: ((fileName: string) => string) | null): Array<{ fileName: string; source: string; ifFree?: true } | { fileName: string; copyOf: string }> => {
     const out: Array<{ fileName: string; source: string; ifFree?: true } | { fileName: string; copyOf: string }> = [];
     const b = base().startsWith('/') ? base().replace(/\/?$/, '/') : '/';
     const templates = new Set<string>(), done = new Set<string>();
@@ -3667,7 +3669,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       const full = Object.fromEntries(locales!.list.map((l) => [l, urls[l] ?? fallback]));
       const og = pointOrigin(v.axes ?? []), site = og?.origin ?? siteOrigin;
       const fileName = (og ? `${og.folder}/` : '') + decodeURIComponent(at.startsWith(b) ? at.slice(b.length) : at.replace(/^\//, '')) + '.html';
-      out.push({ fileName, source: chooserHtml({ base: b, locales: locales!, urls: full, script, fallback, hreflang: site ? hreflangTags(site, urls, at, locales!.codes) : '' }), ifFree: true });
+      out.push({ fileName, source: chooserHtml({ base: b, locales: locales!, urls: full, script: script?.(fileName) ?? null, fallback, hreflang: site ? hreflangTags(site, urls, at, locales!.codes) : '' }), ifFree: true });
     }
     // each other source page, at each variant of its axes (the base language's points list them)
     const variants = new Map<string, AxisValue[][]>();
@@ -3683,8 +3685,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         const og = pointOrigin(axes), under = (f: string) => (og ? `${og.folder}/${f}` : f);
         const at = pointPrefix(null, axes, lurls), file = under(chooserFile(rel, axes)), own = under(at ? `${at}/${rel}` : rel);
         if (/(^|\/)(404|200)\.html?$/.test(rel)) { out.push({ fileName: own, copyOf: `${pointFolder(locales!.base, axes, lurls)}/${rel}` }); continue; }
-        out.push({ fileName: file, source: chooserFor(src, script, axes) });
-        if (file !== own) out.push({ fileName: own, source: chooserFor(src, script, axes) });
+        out.push({ fileName: file, source: chooserFor(src, script?.(file) ?? null, axes) });
+        if (file !== own) out.push({ fileName: own, source: chooserFor(src, script?.(own) ?? null, axes) });
       }
     }
     return out;
@@ -3722,13 +3724,15 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   };
   /** dev with `localePrefix`: a page in a language at its URLs (`/de/about/`), and a language chooser at an unprefixed one */
   const devLocales = (path: string, q: string, req: { url?: string; originalUrl?: string }, res: { statusCode: number; setHeader(k: string, v: string): void; end(s?: string): void }, next: (e?: unknown) => void) => {
-    if (/\.(?!html?$)[a-z\d]+$/i.test(path) || path.startsWith('/@') || path.startsWith('/node_modules/')) return next();
     const b = base().startsWith('/') ? base() : '/';
+    // (the choosers' script, locales.ts `GO_JS`: a file, as in a build)
+    if (path.endsWith(`/${GO_DEV}`)) { res.statusCode = 200; res.setHeader('Content-Type', 'text/javascript'); return res.end(GO_JS); }
+    if (/\.(?!html?$)[a-z\d]+$/i.test(path) || path.startsWith('/@') || path.startsWith('/node_modules/')) return next();
     const send = (html: string) => { res.statusCode = 200; res.setHeader('Content-Type', 'text/html'); res.end(html); };
     const moved = (to: string) => { res.statusCode = 301; res.setHeader('Location', to + q); res.end(); };
     const at = pointAt(path);
     if (!at) return next();
-    if ('chooser' in at) return send(chooserFor(at.chooser, true, at.axes));
+    if ('chooser' in at) return send(chooserFor(at.chooser, `${b.replace(/\/?$/, '/')}${GO_DEV}`, at.axes));
     if (at.moved) return moved(at.moved);
     server!.transformIndexHtml(b + relOf(at.file), readPage(at.file), req.originalUrl).then(send, next);
   };
@@ -3901,6 +3905,18 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       if (dev) return;
       const all = pageEntries(), by = new Map<string, string>(), built = new Map<string, string>();
       let named: Map<string, string[]> | undefined;
+      // the redirect pages' script (locales.ts `GO_JS`): one file for the site, written once a page names it; its URL
+      // from a page file (relative under a relative base). Only on a site that ships JavaScript (a page with a
+      // runtime): a site with nothing to run gets no .js file, and its redirect pages a refresh alone (as a chooser
+      // there always had; a moved page's query and fragment are then the host's `_redirects` rules' to keep)
+      const scripts = [...runtimeOf.values()].some((r) => r.length);
+      const goFile = posix.join(resolved!.build.assetsDir, `sn-go-${createHash('sha256').update(GO_JS).digest('base64url').slice(0, 8)}.js`);
+      const go = (from: string): string => {
+        if (!bundle[goFile]) this.emitFile({ type: 'asset', fileName: goFile, source: GO_JS });
+        if (!relativeBase(base())) return base().replace(/\/?$/, '/') + goFile;
+        const r = posix.relative(posix.dirname(from), goFile);
+        return r.startsWith('.') ? r : `./${r}`;
+      };
       // a page on its own domain is written under its origin's folder, at its URL there; the pages it links to are its origin's
       const asServed = (x: PageEntry): PageEntry => ({ rel: urlRel(x.rel), patterns: x.patterns });
       const linked = new Map<string, PageEntry[]>();
@@ -3936,13 +3952,12 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         }
         // the old URL still arrives: a redirect to the page's URL (relative under a relative base)
         const url = relativeBase(base()) ? `./${posix.basename(to, '/index.html')}/` : pageUrl(served.rel, base(), page.patterns)!;
-        this.emitFile({ type: 'asset', fileName: page.rel, source: redirectHtml(url) });
+        this.emitFile({ type: 'asset', fileName: page.rel, source: redirectHtml(url, scripts ? go(page.rel) : null) });
       }
       // languages: at each source page's unprefixed URL, a chooser (404.html and 200.html: the base language's page,
       // which hosts look for there); at a moved source page's old file URL, the chooser too (one hop to a language)
       if (locales) {
-        const script = [...runtimeOf.values()].some((r) => r.length);
-        for (const c of choosers(script)) {
+        for (const c of choosers(scripts ? go : null)) {
           if ('copyOf' in c) {
             const a = bundle[c.copyOf];
             if (a?.type === 'asset') this.emitFile({ type: 'asset', fileName: c.fileName, source: rebaseHtml(String(a.source), '/' + posix.dirname(c.copyOf), '/' + posix.dirname(c.fileName).replace(/^\.$/, '')) });

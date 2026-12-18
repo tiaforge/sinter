@@ -170,15 +170,14 @@ function relocateWith(html: string, page: PageEntry, base: string, locales: stri
 /**
  * The file written where a moved page was (`about.html`): it sends the visitor and search engines to the
  * page's URL. A script keeps the query and fragment (`/task.html?id=3` → `/task/?id=3`, a link built at run
- * time); without scripts, the refresh goes to the URL alone.
+ * time): `script`, the site's redirect script file (locales.ts `GO_JS`, never inline: a strict `script-src 'self'`
+ * runs it); without scripts, the refresh goes to the URL alone.
  */
-export function redirectHtml(to: string): string {
-  const u = to.replace(/[&"<>]/g, (c) => `&#${c.charCodeAt(0)};`);
-  const js = JSON.stringify(to).replace(/</g, '\\u003c');
+export function redirectHtml(to: string, script: string | null): string {
+  const e = (v: string) => v.replace(/[&"<>]/g, (c) => `&#${c.charCodeAt(0)};`), u = e(to);
   return `<!doctype html>
 <html><head><meta charset="utf-8"><title>Moved</title>
-<script>location.replace(${js} + location.search + location.hash)</script>
-<meta http-equiv="refresh" content="0; url=${u}"><link rel="canonical" href="${u}"><meta name="robots" content="noindex">
+${script ? `<script src="${e(script)}" data-sn-to="${u}"></script>\n` : ''}<meta http-equiv="refresh" content="0; url=${u}"><link rel="canonical" href="${u}"><meta name="robots" content="noindex">
 </head><body><a href="${u}">${u}</a></body></html>
 `;
 }

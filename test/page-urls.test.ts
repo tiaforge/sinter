@@ -2,6 +2,7 @@
 // its relative URLs pointing where they did (docs/static-pages.md, step 6 of the proposal).
 import { describe, expect, test } from 'vitest';
 import { pageRoutes, redirectHtml, redirectsFile, relocateHtml } from '../src/page-urls.js';
+import { runGo } from './go.js';
 import { movesToDirectory, pageFile, pagePaths, pageUrl } from '../src/prefetch-build.js';
 
 const pages = [
@@ -64,8 +65,13 @@ describe('a page that moved into a directory', () => {
 });
 
 test('the redirect file at the old path', () => {
-  const html = redirectHtml('/about/');
+  const html = redirectHtml('/about/', '/assets/sn-go-x.js');
   expect(html).toContain('<meta http-equiv="refresh" content="0; url=/about/">');
+  // the query and fragment kept by the site's redirect script, a file (no inline script: a strict CSP runs it)
+  let to = '';
+  runGo(html, { search: '?id=3', hash: '#c', replace: (u) => { to = u; } });
+  expect(to).toBe('/about/?id=3#c');
+  expect(redirectHtml('/about/', null)).not.toContain('<script');
   expect(html).toContain('<link rel="canonical" href="/about/">');
   expect(html).toContain('<meta name="robots" content="noindex">');
 });
