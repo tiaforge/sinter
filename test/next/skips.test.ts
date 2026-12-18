@@ -1,6 +1,6 @@
 // @vitest-environment node
 // The skip list of the behaviour tests on the next back end (test/next/skips.ts): every entry names a test file that
-// exists and titles written in it (unless the file makes its titles), with one of the three kinds of reason; a `later`
+// exists and titles written in it (unless the file makes its titles), with one of the four kinds of reason; a `later`
 // reason names its task or phase. Whether each listed test still fails on next is the run's to show
 // (`SINTER_NEXT_SKIPS=off`).
 import { existsSync, readFileSync } from 'node:fs';
@@ -17,19 +17,19 @@ describe('test/next/skips.ts', () => {
     const missing: string[] = [];
     for (const [f, tests] of [...Object.entries(SKIPS).map(([f, t]) => [f, Object.keys(t)] as const), ...Object.entries(WITHOUT)]) {
       if (!existsSync(resolve(root, f))) { missing.push(f); continue; }
-      // (a file that makes titles, `test(\`${…}\`)`, `test.each`, `test(name, …)`: its names are the run's to check)
-      const src = text(f), made = /\b(test|it|describe)(\.each\(|\(\s*(`[^`]*\$\{|[A-Za-z_$]))/.test(src);
+      // (a file that makes titles, `test(\`${…}\`)` (after `.skipIf(…)` too), `test.each`, `test(name, …)`: its names are the run's to check)
+      const src = text(f), made = /\b(test|it|describe)(\.(skipIf|runIf)\([^)]*\))?(\.each\(|\(\s*(`[^`]*\$\{|[A-Za-z_$]))/.test(src);
       for (const name of tests) if (name != '*' && !made) for (const t of name.split(' > ')) if (!src.includes(t)) missing.push(`${f}: ${t}`);
     }
     expect(missing).toEqual([]);
   });
 
-  test('every reason is one of the three kinds; a later one names its task or phase', () => {
+  test('every reason is one of the four kinds; a later one names its task or phase', () => {
     for (const tests of Object.values(SKIPS)) for (const r of Object.values(tests)) {
-      expect(['early', 'later', 'internals']).toContain(r.why);
+      expect(['early', 'later', 'internals', 'build']).toContain(r.why);
       expect(r.note).not.toBe('');
       if (r.why == 'later') expect(r.task).toMatch(/^(\d+\.\d+|phase \d|none yet)$/);
-      expect(label(r)).toMatch(/^next: (main's early script|later-phase feature \((task \d+\.\d+|phase \d|none yet)\)|interpreter internals): /);
+      expect(label(r)).toMatch(/^next: (main's early script|later-phase feature \((task \d+\.\d+|phase \d|none yet)\)|interpreter internals|main's build output): /);
     }
   });
 

@@ -1,11 +1,13 @@
 // The behaviour tests that do not run on the next back end yet (docs/proposals/next-backend.md §4.1, §6 task 1.9):
 // `SINTER_BACKEND=next npx vitest run test/behaviour` skips them (test/next/skips-setup.ts), each for a reviewed reason
-// of one of three kinds:
+// of one of four kinds:
 // - `early`: it tests main's early script (`render({ firstPaint })`, the early chunk): the next back end has none; its
 //   inline script and CSS branches have their own tests (tasks 1.15, 1.16);
 // - `later`: it needs a feature a later task generates (the task, or the phase that has none yet); the generator's own
 //   "does not generate … yet" names it when such a test runs;
-// - `internals`: it tests how main's interpreter works, not what a page shows.
+// - `internals`: it tests how main's interpreter works, not what a page shows;
+// - `build` (test/vite): it reads what main's build writes (its page modules and chunks, dictionary files, log lines),
+//   where the next back end writes other files for the same page (a head, draw, first and rest script per page).
 // Keyed by file, then by test name (its describe titles and its title, joined by ` > `); `'*'`: every test of the
 // file. A test that passes on next is never listed; `test/next/skips.test.ts` checks the list against the files.
 //
@@ -16,7 +18,7 @@
 // `SINTER_NEXT_SKIPS=off` runs every test (to review the list); `SINTER_NEXT_TODO=skip` leaves out what later tasks
 // generate in every test (to find `WITHOUT` candidates).
 
-export type Why = 'early' | 'later' | 'internals';
+export type Why = 'early' | 'later' | 'internals' | 'build';
 export interface Reason {
   why: Why;
   /** `later`: the task (`1.10`) or phase (`phase 2`) that brings it */
@@ -27,6 +29,7 @@ export interface Reason {
 const early = (note: string): Reason => ({ why: 'early', note });
 const later = (task: string, note: string): Reason => ({ why: 'later', task, note });
 const internals = (note: string): Reason => ({ why: 'internals', note });
+const build = (note: string): Reason => ({ why: 'build', note });
 
 // main's early script
 const FIRST_PAINT = early('`render({ firstPaint })`: main\'s early chunk before the page module');
@@ -45,6 +48,19 @@ const HEAD = internals('main\'s head templates: the next back end keeps a page\'
 const SELECTION = internals('counts the evaluations of main\'s selection index');
 const APP_IR = internals('reads main\'s `app.ir` / `app.fns`');
 const CALLS = internals('counts a helper\'s calls at mount: the wire pass evaluates each binding again (§2.3), so a page calls it twice');
+// the build (test/vite)
+const BUILT_EARLY = early('main\'s built early file and head scripts (values, texts, tables, fonts and requests placed for them)');
+const SWAP = later('phase 3', 'page swaps (swap.ts): a page swapped in, its dictionary and kept elements');
+const FILE_RES = later('phase 2', '`file:` resources (gen: "phase 2")');
+const APP_CHECKS = later('none yet', 'the build\'s checks of the app\'s modules (SN206, SN208, SN324, SN325, SN346, SN350, SN521; `strict` warnings): main\'s Vite transform runs them, the next back end\'s page builds do not; no task yet');
+const TRUSTED = later('none yet', 'Trusted Types: the next back end parses its templates with innerHTML, main keeps them in head templates; no task yet');
+const PRELOAD = later('none yet', '`data-sn-preload` of a lazy package\'s chunk (a modulepreload in the page\'s head): no task yet');
+const LAZY_STALE = later('none yet', 'a chunk the app\'s own `import()` cannot load is a stale page: no task yet');
+const SOURCE_MAPS = later('none yet', 'the page bundle\'s source map lists the HTML: no task yet');
+const BUILD_FILES = build('main\'s page modules and chunks (the page bundle, its runtime names, the early file)');
+const DICTIONARY = build('main\'s dictionary files and dictionary element: the next back end compiles a page\'s texts into its scripts');
+const COMPILE_HINTS = build('main\'s compile hint on the core\'s chunk');
+const BUILD_LOG = build('main\'s build log lines (what a page ships, defers and weighs)');
 
 /** Skipped on the next back end, by file, then by test name (`'*'`: the whole file). */
 export const SKIPS: Record<string, Record<string, Reason>> = {
@@ -409,6 +425,198 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   },
   'test/behaviour/wrapper-fuzz.test.ts': { '*': FIRST_PAINT },
   'test/behaviour/ws.test.ts': { '*': STREAMS },
+  // the build's tests (test/vite)
+  'test/vite/back-restore.test.ts': { '*': BACK },
+  'test/vite/build.test.ts': {
+    'builds a page: rewritten HTML, page module, helpers, namespace members and called actions': BUILD_FILES,
+    'next-page data: every page shares one module describing the pages; `prefetch: false` leaves it out': PREFETCH,
+    'next-page data with `sinter({ apis })`: the request with its API\'s base and configured shape': PREFETCH,
+    '`embed: true`: placeholders for the resources only the URL decides, last in the head; those are not preloaded; `early="off"` and state-dependent ones keep the browser\'s request': BUILT_EARLY,
+    'a page that uses data-sn-transition gets the hold script in its own head script, before its page module; others do not': TRANSITION,
+    'first paint: a classic head script per page over one shared by every page, before the page module; nothing render-blocking': BUILT_EARLY,
+    'first paint: an early binding that checks a URL: the check is in the shared head script once, not in the page\'s': BUILT_EARLY,
+    'first paint: an early module\'s dynamic import is inlined, without a deprecated-option warning': BUILT_EARLY,
+    'first paint in the dev server: the early script as in builds, one classic script first in the head, the runtime bundled in': BUILT_EARLY,
+    'source maps in the dev server: the page and early modules map their expressions to the HTML': BUILD_FILES,
+    'source maps in a build with build.sourcemap: the page bundle\'s map lists the HTML': SOURCE_MAPS,
+    'messages without localePrefix: a page whose markup has no `m` gets the messages its modules call, in the base language': DICTIONARY,
+    'messages: unknown keys, wrong parameters and `m[key]` in a module fail the build': APP_CHECKS,
+    'strict: the build\'s warnings fail it after it has run, all of them; `allow` keeps a code a warning': APP_CHECKS,
+  },
+  'test/vite/compile-hints.test.ts': { '*': COMPILE_HINTS },
+  'test/vite/compute.test.ts': {
+    'only a page with a computable call loads the lookup; a page whose let only waits loads none of it': BUILD_FILES,
+  },
+  'test/vite/date-tables.test.ts': { '*': BUILT_EARLY },
+  'test/vite/dialog-popover.test.ts': { '*': DIALOGS },
+  'test/vite/dictionary-file.test.ts': {
+    'the build > a file per page and language, with every entry the page\'s modules call; none for the page whose dictionary is small': DICTIONARY,
+    'the build > the head scripts have their messages\' texts (docs/messages.md#messages-in-the-early-script): the page keeps no entry, and no dictionary element': DICTIONARY,
+    'the build > a small dictionary (under 1,024 bytes of JSON) stays in the page, whole: no file, no import, no preload': DICTIONARY,
+    'the build > the file is asked for with the page: a module preload right after the entry script, after the stylesheets, before the other preloads': DICTIONARY,
+    'the build > a change of one text: the dictionary file and the entry chunk that imports it get new names, in that language alone': DICTIONARY,
+    'the build > a head script that reaches the messages in a way the build does not read (a package\'s `t(key)`): the page keeps its whole dictionary': DICTIONARY,
+    'the build > a head script whose module has another binding named `m` (`catch (m)`): the page keeps its whole dictionary, and the build says why': DICTIONARY,
+    'the build > without `localePrefix` (one language), the HTML left as written, source maps and compile hints on: the same, in the base language': DICTIONARY,
+    'the build > `sourcemap: \'inline\'`: the map in the entry chunk\'s last comment moves down by the import and the hint too': DICTIONARY,
+    'in Chromium, on the built site > a swap to a page with other entries, Back, and Forward: each page\'s messages have their texts': SWAP,
+    'in Chromium, on the built site > a page loaded first that has no dictionary file, then a swap to one that has: its texts are there': SWAP,
+    'in Chromium, on the built site > the dictionary file arrives a second late: the page module waits for it, the first paint stays as it is, and no message shows its key': DICTIONARY,
+  },
+  'test/vite/dictionary-lang.test.ts': {
+    'a swap from /b/ (lang="EN") to /, the first message called after it': SWAP,
+    'a swap from / (lang="en") to /b/, the first message called after it': SWAP,
+  },
+  'test/vite/dictionary-swap-shared.test.ts': {
+    'the built pages: the second page names the helper\'s own copy for a swap, and its entry chunk imports a dictionary file': DICTIONARY,
+    'a swap to it, its dictionary file late: the own copy runs after the file, and its message has its text': SWAP,
+  },
+  'test/vite/early-builds.test.ts': {
+    'pages with the same early source share one build, with the bytes each has built alone; another source builds apart': BUILT_EARLY,
+    'pages whose early sources differ in one literal share one build of their shape, each with the bytes of its own': BUILT_EARLY,
+  },
+  'test/vite/early-flags.test.ts': { '*': BUILT_EARLY },
+  'test/vite/early-requests.test.ts': {
+    'a listed origin is preloaded and requested early; early="off" and an unlisted origin are not': BUILT_EARLY,
+    'a page with early requests: the shared and the page\'s head script, classic, first in the head, before the stylesheets; nothing render-blocking': BUILT_EARLY,
+    'in Chromium: the requests leave while a slow stylesheet loads (a paginated resource\'s first page too), once each, and the page renders their data': BUILT_EARLY,
+  },
+  'test/vite/early-shared.test.ts': {
+    'a page whose early file calls a helper module > the module is in the early file once, and in the page bundle only as its own copy, which the page does not load': BUILT_EARLY,
+    'a page whose early file calls a helper module > the stub and the early file name the module by the same key; no mark is left': BUILT_EARLY,
+    'a page whose early file calls a helper module > a page that reaches the module without it in its early file fetches the own copy with the page': BUILT_EARLY,
+    'a page whose early file calls a helper module > a module the early file uses in part stays a copy of its own, and the build names it': BUILT_EARLY,
+    'a page whose early file calls a helper module > the swap keeps its code for the own copy': BUILT_EARLY,
+    'a page whose early file calls a helper module > in a browser: the early instance on a load, the own copy with the early file blocked': BUILT_EARLY,
+    'a build target without top-level await shares nothing, says why, and the swap has no code for an own copy': BUILT_EARLY,
+    'the early runtime\'s stateless exports a page alone uses > are in that page\'s early file, not in the head script every page loads': BUILT_EARLY,
+  },
+  'test/vite/early-texts.test.ts': {
+    'the build > an early script whose messages are plain texts has the texts, in its page\'s language, and no messages module; the page no dictionary': BUILT_EARLY,
+    'the build > a plural in the early script: it reads the dictionary, and the page keeps that entry alone; the other texts are written in': BUILT_EARLY,
+    'the build > a message referenced in a way that stays in the early script: built again with every reference as written, its entry kept in the page': BUILT_EARLY,
+    'the build > the shared head script (one for every page): texts only when every page has the same; else its messages read the dictionary': BUILT_EARLY,
+    'the build > an entry only a head script\'s source names, which its minified code no longer has, is not kept in the page': BUILT_EARLY,
+    'the build > early sources in two languages that differ only in a literal (a message of the markup) share no build: each has its texts': BUILT_EARLY,
+    'the build > without `localePrefix` (one language): the texts of the base language': BUILT_EARLY,
+    'in Chromium, on the built site > /en/ (a module that imports the messages under another spelling): the first paint, the page module held back, shows what the page module shows': BUILT_EARLY,
+    'in Chromium, on the built site > /de/ (a module that imports the messages under another spelling): the first paint, the page module held back, shows what the page module shows': BUILT_EARLY,
+  },
+  'test/vite/early-values.test.ts': { '*': BUILT_EARLY },
+  'test/vite/embed-fields.test.ts': { '*': FILE_RES },
+  'test/vite/fonts-defer.test.ts': {
+    'a page with an early file: its swap faces move to a stylesheet in <noscript>, the others stay render-blocking': BUILT_EARLY,
+    'a page whose early work the build left out (a branch its state closes at first) keeps its early file, and its fonts after the load': BUILT_EARLY,
+    'a page that never had anything to run early has no head script, as before: its faces stay in its stylesheet': BUILT_EARLY,
+  },
+  'test/vite/head-bindings.test.ts': { '*': BUILT_EARLY },
+  'test/vite/html-step.test.ts': {
+    'pages of every kind: the same files and log lines with the step skipped where it changes nothing': BUILD_LOG,
+  },
+  'test/vite/late-describe.test.ts': {
+    'pages of their own: described off their heads, the same files as with a description compiled per page': PREFETCH,
+    'every page module written before the page with data to request ahead compiled gets its import': PREFETCH,
+  },
+  'test/vite/layouts.test.ts': {
+    'the merged head is what the build sees: the layout\'s script and stylesheet bundled, the early scripts first, the preload': BUILT_EARLY,
+  },
+  'test/vite/lazy-alias.test.ts': {
+    'helper modules that reach the package through an alias or a .mts file load whole with it, as through a relative import': BUILD_FILES,
+    'a component script that reaches the package through an alias loads with it, and data-sn-preload preloads it': PRELOAD,
+  },
+  'test/vite/lazy-preload-subpath.test.ts': { '*': PRELOAD },
+  'test/vite/lazy.test.ts': {
+    'the package is a chunk of its own, which the page bundle does not import statically': BUILD_FILES,
+    'the first call loads the package; a removed chunk is a stale page': BUILD_FILES,
+    'data-sn-preload: a modulepreload link for the package\'s chunk, in the page\'s head': BUILD_FILES,
+    'data-sn-import: the package loads once the page has taken over, with no call': BUILD_FILES,
+    'a component script that imports a lazy package is a chunk of its own, beside the package\'s': BUILD_FILES,
+    'the app\'s own import() in an action: a removed chunk is a stale page too': LAZY_STALE,
+    'a helper module that reaches the package: a chunk the page loads with import(), with the package; the page imports the others\' members from their modules': BUILD_FILES,
+    'SN324 fails the build at the use': APP_CHECKS,
+    'SN325: a package that imports the lazy one, and an app module both imported and loaded with import()': APP_CHECKS,
+    'the build log: what each page defers, and why a component script is lazy': BUILD_LOG,
+  },
+  'test/vite/libraries.test.ts': {
+    'a package namespace by its declaring modules: the plain member is in the page, the lazy one\'s module loads with its package when the let needs it': BUILD_FILES,
+    'the library itself in `lazy`, and a page that calls another helper of the app at run time: the helpers module\'s re-export of the library is dropped, not refused': BUILD_FILES,
+    'the library in `lazy`: a component script is a chunk of its own, not in the page (it is the package, whatever it imports), and loads none of the library it does not import': BUILD_FILES,
+    'the library in `lazy`, preloaded by a page: its component scripts on the page are preloaded, without a warning that nothing imports it': BUILD_FILES,
+    'the library in `lazy`: a component script that imports the library by its name loads with it': BUILD_FILES,
+    'the library in `lazy`, installed or linked: a plain helper of it in the page is no SN325, and the log names the same parts': BUILD_FILES,
+    'the library in `lazy`, installed: its early renderer in a page\'s early file is no SN325': BUILD_FILES,
+    'the library in `lazy`, installed or linked: SN325 when another package brings one of its entry points into a page\'s bundle or early file': APP_CHECKS,
+    'the library in `lazy`: a helper the page calls that the library\'s entry itself declares is SN325, with what to do': APP_CHECKS,
+  },
+  'test/vite/locales.test.ts': {
+    'each page in each language > a page that runs: its messages compiled in, the app modules\' in the page; no picker, no language file': DICTIONARY,
+    'link templates: a start that names one of the site\'s pages is in the page\'s language; an API\'s is as written': BUILD_FILES,
+  },
+  'test/vite/messages-reach.test.ts': {
+    '`m[key]`: SN350, saying what to write': APP_CHECKS,
+    'a computed key: SN350, saying what to write': APP_CHECKS,
+    '`export { m }`: SN350, saying what to write': APP_CHECKS,
+    '`export { m as all }`: SN350, saying what to write': APP_CHECKS,
+    'a re-export of `m`: SN350, saying what to write': APP_CHECKS,
+    'a re-export of `t`: SN350, saying what to write': APP_CHECKS,
+    '`export *`: SN350, saying what to write': APP_CHECKS,
+    '`export * as`: SN350, saying what to write': APP_CHECKS,
+    'a namespace import: SN350, saying what to write': APP_CHECKS,
+    'a default import: SN350, saying what to write': APP_CHECKS,
+    '`t(key)`: SN350, saying what to write': APP_CHECKS,
+    '`state()`: SN350, saying what to write': APP_CHECKS,
+    '`import()`: SN350, saying what to write': APP_CHECKS,
+    'TypeScript\'s `import = require()`: SN350, saying what to write': APP_CHECKS,
+    'an alias: SN350, saying what to write': APP_CHECKS,
+    'the file\'s path: SN350, saying what to write': APP_CHECKS,
+  },
+  'test/vite/namespaces.test.ts': {
+    'the messages as a namespace: inlang() with nested keys, plurals and the chain, through the messages formatter': BUILD_FILES,
+    'what a page ships of the messages: nothing without a call; the module alone for plain texts; the formatter for a plural': DICTIONARY,
+  },
+  'test/vite/origins.test.ts': {
+    'a tenant on its own domain, and one on the site > next-page data per origin: the domain\'s pages name its paths, the site\'s theirs': PREFETCH,
+  },
+  'test/vite/page-urls.test.ts': {
+    'a link built at run time that names a moved page by its file (an expression): the build says so': APP_CHECKS,
+    'a link built at run time that names a moved page by its file (a link\'s URL template): the build says so': APP_CHECKS,
+  },
+  'test/vite/pages.test.ts': {
+    'data-sn-for on <html> in a build > next-page data: each entry at its own path, with what it requests ahead (one description for all)': PREFETCH,
+  },
+  'test/vite/remote.test.ts': {
+    'dev: the page uses the dev server\'s service; it resizes allowed origins and its own paths, and refuses others': IMAGES,
+    'build: the production template in the page bundle; Vercel is told the widths': IMAGES,
+    'in Chromium at 2x: the rows load the 80 px file of the dev service': IMAGES,
+  },
+  'test/vite/site-core.test.ts': {
+    'a site\'s core > the parts no page uses are compiled away, those one page uses are kept': DIALOGS,
+  },
+  'test/vite/size-report.test.ts': { '*': BUILD_LOG },
+  'test/vite/static-pages.test.ts': {
+    'a site with nothing to run: no script, no .js file, the scoped styles linked; the HTML is complete': BUILD_LOG,
+    'firstPaint: false drops only the early script: constants are still written in, and a page with nothing to run ships no JavaScript': BUILD_LOG,
+    'a mixed site: the page with data keeps its scripts, the static page has none': BUILD_FILES,
+    'sinter({ static }) > the build says why a page ships JavaScript, and how much': BUILD_LOG,
+  },
+  'test/vite/stream-handover-size.test.ts': { '*': STREAMS },
+  'test/vite/strict-dev.test.ts': {
+    'strict dev server: a runtime warning is printed in the terminal and shown in the overlay': DEV,
+  },
+  'test/vite/stylesheets-first.test.ts': {
+    'in a build > firstPaint on: the built stylesheets come before the entry script and its modulepreloads': BUILT_EARLY,
+    'in a build > firstPaint off: the built stylesheets come before the entry script and its modulepreloads': BUILT_EARLY,
+    'in a build > firstPaint on: the early head scripts still come first, before every stylesheet': BUILT_EARLY,
+  },
+  'test/vite/swap-url-lists.test.ts': { '*': SWAP },
+  'test/vite/swap.test.ts': {
+    'a build: a kept element ships the module only with swaps on; SN540 names the inline script': SWAP,
+    'a kept element that binds is one markup on every page that keeps it (SN346 across the pages)': APP_CHECKS,
+  },
+  'test/vite/trusted-types.test.ts': { '*': TRUSTED },
+  'test/vite/url-history.test.ts': {
+    'a pager of links: a plain click stays on the page, Back returns, Ctrl-click opens a new page, a #hash is the browser\'s': QUERY_LINKS,
+  },
 };
 
 /** Run on the next back end with what later tasks generate left out (`todo: 'skip'`): reviewed, they do not use it. */
@@ -429,4 +637,4 @@ export const runsWithout = (file: string, name: string): boolean => !!WITHOUT[fi
 
 /** A reason as the skip shows it. */
 export const label = (r: Reason): string =>
-  r.why == 'early' ? `next: main's early script: ${r.note}` : r.why == 'later' ? `next: later-phase feature (${/^\d/.test(r.task!) ? `task ${r.task}` : r.task}): ${r.note}` : `next: interpreter internals: ${r.note}`;
+  r.why == 'early' ? `next: main's early script: ${r.note}` : r.why == 'later' ? `next: later-phase feature (${/^\d/.test(r.task!) ? `task ${r.task}` : r.task}): ${r.note}` : r.why == 'build' ? `next: main's build output: ${r.note}` : `next: interpreter internals: ${r.note}`;
