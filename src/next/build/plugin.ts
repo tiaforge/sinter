@@ -463,6 +463,9 @@ export function nextBackend(deps: NextDeps): NextBackend {
         async resolveId(id, importer) {
           if (id === job.entry || job.mods?.has(id) || id.startsWith(BRIDGED) || id.startsWith(DRAW_MEMO)) return id;
           if (id === MSG_REF) return { id, moduleSideEffects: false };
+          // (the first script's imports of what the rest module reads from it are by resolved id, `bridgeExports`: a
+          // virtual module's too, a lazy package's loader)
+          if (id.startsWith('\0') && importer === job.entry) return id;
           // (by its name, or its file: an app's alias may name it so)
           if (job.drawing && !importer?.startsWith(DRAW_MEMO) && (id === MEMO_SPEC || /[/\\]memo\.[jt]s$/.test(id))) {
             const real = id === MEMO_SPEC ? await this.resolve(id, importer, { skipSelf: true }) : { id, external: false };
