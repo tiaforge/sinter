@@ -234,6 +234,8 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   const links = () => [
     ...(urls && ir.urlReads?.length ? [`  ${imr.rt('query-links', 'same')}(${P()}, ${JSON.stringify(ir.urlReads)});`] : []),
     ...(lists ? [`  ${imr.rt('focus', 'focus')}();`] : []),
+    // (a page with actions: an action's twin in an if's new branch takes it over, focus.ts `twins`)
+    ...(lists && [im, imr].some((i) => i.specifiers().includes(`${RT}act`)) ? [`  ${imr.rt('focus', 'twins')}();`] : []),
   ];
   // the rest module's body: its templates' HTML and make functions, then the handlers
   const restT = ids.filter((t) => toRest.has(t));

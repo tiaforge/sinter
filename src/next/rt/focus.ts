@@ -7,8 +7,9 @@
 //   where it was (the next one), else of the last row; else that row's first; else the list's parent, given
 //   `tabindex="-1"` when it takes no focus itself.
 // - Same id, same control: when an if's branch swap removes the focused element, the element with its `id` in the new
-//   branch takes focus. Nothing else moves focus. An action running on an element of the old branch goes on as its
-//   twin's (main's `TWIN` part): busy while it runs, and the twin's triggers follow the running one's concurrency.
+//   branch takes focus. Nothing else moves focus. On a page with actions (`twins()`), an action running on an element
+//   of the old branch goes on as its twin's (main's `TWIN` part): busy while it runs, and the twin's triggers follow
+//   the running one's concurrency.
 import { C } from './core.js';
 import { micro } from './env.js';
 
@@ -29,26 +30,8 @@ const inside = (a: Node, e: Node, t: Node) => { for (let n = a.nextSibling; n &&
 export function focus(): void {
   C.fo ??= (box, gone, st) => {
     const d = (box as any).ownerDocument, f = d.activeElement;
-    if (!gone) {
-      // an action running on an element with an id in the branch that goes (act.ts `sna`, `n` its runs)
-      const held: any[] = [], e = (box as any).sni.e;
-      for (let n: any = box.nextSibling; n && n != e; n = n.nextSibling) if (n.nodeType == 1) for (const x of [n, ...n.querySelectorAll('[id]')]) if (x.id && x.sna?.n) held.push(x.sna);
-      return (f?.id || held.length) && micro(() => {
-        if (f?.id && !f.isConnected) d.getElementById(f.id)?.focus();
-        // same id, same control: the action goes on as the state of the element with its id in the new branch (busy
-        // while it runs; a toggle's second click queues behind the first, or is blocked, or kept as the latest, by the
-        // twin's own concurrency)
-        for (const st of held) {
-          const t = d.getElementById(st.e.id);
-          if (!t || t.sna || st.e.isConnected || !inside(box, e, t)) continue;
-          t.sna = st;
-          st.e = t;
-          t.setAttribute('aria-busy', 'true');
-          // a blocked form's controls stay disabled on its twin until the request ends
-          if (st.off) for (const x of (st.off = [...t.elements ?? []].filter((x: any) => !x.disabled))) x.disabled = true;
-        }
-      });
-    }
+    // an if's branch: the focused element's twin by id takes the focus
+    if (!gone) return f?.id && micro(() => f.isConnected || d.getElementById(f.id)?.focus());
     if (!box.contains(f)) return;
     // where the row was among the rows that stay, and which of its focusable elements had it
     let g = 0;
@@ -65,4 +48,32 @@ export function focus(): void {
       g++;
     }
   };
+}
+
+/**
+ * Same id, same control for actions (a page with actions, after `focus()`; once): an action running on an element with
+ * an id in an if's branch that goes (act.ts `sna`, `n` its runs) goes on as the state of the element with its id in the
+ * new branch: busy while it runs; a toggle's second click queues behind the first, or is blocked, or kept as the
+ * latest, by the twin's own concurrency. After the focus's move (a twin's controls disabled after it took the focus).
+ */
+export function twins(): void {
+  const fo = C.fo! as typeof C.fo & { t?: 1 };
+  if (fo.t) return;
+  C.fo = Object.assign((box: Node, gone?: Map<unknown, any>, st?: { r: any[] }) => {
+    const held: any[] = [], e = (box as any).sni?.e;
+    if (!gone) for (let n: any = box.nextSibling; n && n != e; n = n.nextSibling) if (n.nodeType == 1) for (const x of [n, ...n.querySelectorAll('[id]')]) if (x.id && x.sna?.n) held.push(x.sna);
+    fo(box, gone, st);
+    if (held.length) micro(() => {
+      const d = (box as any).ownerDocument;
+      for (const st of held) {
+        const t = d.getElementById(st.e.id);
+        if (!t || t.sna || st.e.isConnected || !inside(box, e, t)) continue;
+        t.sna = st;
+        st.e = t;
+        t.setAttribute('aria-busy', 'true');
+        // a blocked form's controls stay disabled on its twin until the request ends
+        if (st.off) for (const x of (st.off = [...t.elements ?? []].filter((x: any) => !x.disabled))) x.disabled = true;
+      }
+    });
+  }, { t: 1 as const });
 }

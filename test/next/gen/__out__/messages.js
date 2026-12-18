@@ -15,7 +15,7 @@ import { items } from "@tiaforge-ui/sinter/next/items";
 import { through } from "@tiaforge-ui/sinter/next/res-write";
 import { relative, $hq } from "@tiaforge-ui/sinter/next/helpers";
 import { clock } from "@tiaforge-ui/sinter/next/clock";
-import { focus } from "@tiaforge-ui/sinter/next/focus";
+import { focus, twins } from "@tiaforge-ui/sinter/next/focus";
 const T = ["\n  <article>\n    <time></time>\n    <button>★</button>\n  </article>\n", "<p>No messages</p>", "<p></p>"];
 const PS = {"p":[],"r":[[0],0,[3,4,5,6,7],0,0,0,0,0,[8],0,[10,11],0,[13,14]],"x":{"$locale":0,"$url":12,"$now":8,"$r.messages":10,"$meta.messages":2}};
 const H = [[{ e: "click", a: act({ m: "PATCH", u: ($) => "/api/email/message/flags", b: ($) => ({account_id: $.m.account_id, mailbox: $.m.mailbox, uid: $.m.uid, flags: ['\\Flagged'], set: !$.m.is_flagged}), q: 1, x: ($) => {$.$f.emitAt(0)('toast', $.$error.message)
@@ -32,6 +32,7 @@ page(PS, T, (pg) => {
   listen(pg, ["click"]);
   handlers(pg, H, { ...items(pg) });
   focus();
+  twins();
   tpl(0);
   tpl(1);
   tpl(2, (n) => {
