@@ -116,9 +116,12 @@ on sign-in and sign-out. The page-load cache and next-page data entries (in `ses
 ## CSP and Trusted Types
 
 Expressions are compiled at build time, so a policy needs no `unsafe-eval`. The core writes no
-HTML, so `require-trusted-types-for 'script'` works without a policy of your own. The e2e
-navigation pages run under `script-src 'self'` and fail on any violation report. No test enforces
-Trusted Types yet.
+HTML, so `require-trusted-types-for 'script'` works without a policy of your own: the templates a
+page renders are `<template>` elements in its HTML, and no HTML or script URL comes from a string
+(on the next back end, templates only an interaction opens are built with DOM calls, and the
+scripts the runtime loads later are clones of `<template>` scripts in the page). Built pages are
+tested under that policy, and sinter's own tests fail if the runtime or generated code uses an HTML
+or script-URL sink. The e2e navigation pages run under `script-src 'self'` and fail on any violation report.
 
 What the build adds to the page and how it fits a strict policy:
 
