@@ -34,6 +34,7 @@ import { cspPlugin, type CspOption } from './csp.js';
 import { fontWeightPlugin } from './fonts.js';
 import { headersCover, pageUrls, refusesInlineStyle } from '../gen/csp.js';
 import { PRELOAD, lateTag, lazyFilesOf } from './preload.js';
+import { pageFile } from '../../page-paths.js';
 
 /** What vite.ts hands over: the compiler's functions (src/next imports none of them) and the app's own Vite. */
 export interface NextDeps {
@@ -363,12 +364,15 @@ export function nextBackend(deps: NextDeps): NextBackend {
   const said = new Map<string, string>();
   /** the pages whose first-render script adds their `data-sn-preload` links after `load` (build/preload.ts) */
   const late = new Set<string>();
+  /** each page's `data-sn-path` patterns, by its path from the root: where its HTML is written (`pageFile`) */
+  const paths = new Map<string, string[]>();
   /** builds: the lazy chunks a `data-sn-preload` name stands for (build/preload.ts), once they are built */
   let lazyFiles: (spec: string) => string[] | null = () => null;
 
   const compile = (html: string, o: CompileOptions, rel: string, declared?: { safe: true } | { headers: Record<string, string> } | null): CompileResult => {
     // (`backend: 'next'`: the parts carry what the early code reads, §1.8)
     const parts = deps.compileParts(html, { ...o, backend: 'next' });
+    paths.set(rel, parts.ir.path ?? []);
     if (parts.static) { pages.set(rel, null); late.delete(rel); links.delete(rel); return result(parts, parts.html, cssImports(parts, o)); }
     const opts = {
       helpers: o.helpers, todo: 'skip' as const, ...(o.actions ? { actions: o.actions } : {}), ...(o.apis !== undefined ? { apis: o.apis } : {}),
@@ -533,7 +537,7 @@ export function nextBackend(deps: NextDeps): NextBackend {
           if (gzipSync(rest.code!, { level: 9 }).length < SPLIT_MIN) rest = null;
           else {
             const url = restName(rel, rest.code!);
-            job.code = p.code.replace(REST, JSON.stringify(pageBase(rel) + url)) + fonts + bridgeExports(bridge, rest.code!);
+            job.code = p.code.replace(REST, JSON.stringify(scriptBase(rel) + url)) + fonts + bridgeExports(bridge, rest.code!);
             first = await one();
             rest = { type: 'chunk', fileName: url, code: rest.code, map: rest.map };
           }
@@ -608,6 +612,12 @@ export function nextBackend(deps: NextDeps): NextBackend {
   const relOf = (file: string) => relative(r!.root, file).split(sep).join('/');
   /** a page's URL base for its assets: the base, or relative to the page under a relative base (as Vite writes) */
   const pageBase = (rel: string) => { const b = r!.base; return b === '' || b.startsWith('.') ? '../'.repeat(rel.split('/').length - 1) || './' : b; };
+  /**
+   * The same for a URL a script names (resolved against the document): from where the page's HTML is written, a
+   * directory's index for a page that moves (`blog/post.html` as `blog/post/index.html`, one folder deeper). The HTML's
+   * own URLs are from its source file: the build moves them with it.
+   */
+  const scriptBase = (rel: string) => pageBase(pageFile(rel, r!.base, paths.get(rel) ?? []));
 
   const plugin: Plugin = {
     name: 'sinter:next',
@@ -636,7 +646,7 @@ export function nextBackend(deps: NextDeps): NextBackend {
       // a lazy chunk's URL: from the base (an absolute base), else from the page's URL (`document.baseURI`): an
       // `import()` in a classic script resolves against the script's own URL, which for a file is in the assets folder
       const urls = (rel: string, code: string) => (lazy ? code.replace(LAZY_MARK, (_, _q, i: string) => {
-        const f = lazy.of.get(+i)!, b = pageBase(rel);
+        const f = lazy.of.get(+i)!, b = scriptBase(rel);
         return b.startsWith('/') ? JSON.stringify(b + f) : `new URL(${JSON.stringify(b + f)}, document.baseURI).href`;
       }) : code);
       for (const [rel, { first: chunk, rest, draw }] of built) {
@@ -685,8 +695,8 @@ export function nextBackend(deps: NextDeps): NextBackend {
         if (!draw) { scripts.set(rel, { src: fileName, ...style }); continue; }
         // (the first-render file's URL where the module names it, emit-draw.ts `selfStart`; else, a module the build did
         // not generate, the loader after it)
-        const raw = draw.code!.replace(/\n?\/\/# sourceMappingURL=\S*\s*$/, ''), first = JSON.stringify(pageBase(rel) + fileName);
-        const dcode = FIRST.test(raw) ? raw.replace(FIRST, () => first) : raw + drawLoader(pageBase(rel) + fileName);
+        const raw = draw.code!.replace(/\n?\/\/# sourceMappingURL=\S*\s*$/, ''), first = JSON.stringify(scriptBase(rel) + fileName);
+        const dcode = FIRST.test(raw) ? raw.replace(FIRST, () => first) : raw + drawLoader(scriptBase(rel) + fileName);
         const dname = posix.join(c.build.assetsDir, `${name}-draw-${createHash('sha256').update(dcode).digest('base64url').slice(0, 8)}.js`);
         // (its map, when the app's build writes maps: the draw module's sources, for byte attribution; none by default)
         if (draw.map && sourcemap) this.emitFile({ type: 'asset', fileName: `${dname}.map`, source: JSON.stringify(draw.map) });

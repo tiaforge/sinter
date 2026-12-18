@@ -42,8 +42,18 @@ test('a relative base: every image URL resolves from its page or stylesheet', as
   // the post is a directory's index (blog/post/index.html): one folder deeper
   expect(post).toMatch(/<img src="\.\.\/\.\.\/assets\/photo-1200-[\w-]+\.jpg"/);
   // sinter's own scripts too, and the page bundle is async
-  expect(post).toMatch(/<script src="\.\.\/\.\.\/assets\/sinter-head-[\w-]+\.js"><\/script>\s*<script src="\.\.\/\.\.\/assets\/blog-post-head-[\w-]+\.js"><\/script>/);
-  expect(post).toMatch(/<script type="module" crossorigin src="\.\.\/\.\.\/assets\/post-[\w-]+\.js" async>/);
+  if (process.env.SINTER_BACKEND == 'next') {
+    // the next back end: the draw script in the HTML; the URLs it and the first-render script name (resolved against the
+    // document) from where the page is written, not from its source file
+    const draw = /<script async src="\.\.\/\.\.\/(assets\/blog-post-draw-[\w-]+\.js)"><\/script>/.exec(post)?.[1];
+    expect(draw).toBeTruthy();
+    const first = /"\.\.\/\.\.\/(assets\/blog-post-[\w-]+\.js)"/.exec(readFileSync(join(out, draw!), 'utf8'))?.[1];
+    expect(first).toBeTruthy();
+    expect(readFileSync(join(out, first!), 'utf8')).toMatch(/[`"]\.\.\/\.\.\/assets\/blog-post-rest-[\w-]+\.js[`"]/);
+  } else {
+    expect(post).toMatch(/<script src="\.\.\/\.\.\/assets\/sinter-head-[\w-]+\.js"><\/script>\s*<script src="\.\.\/\.\.\/assets\/blog-post-head-[\w-]+\.js"><\/script>/);
+    expect(post).toMatch(/<script type="module" crossorigin src="\.\.\/\.\.\/assets\/post-[\w-]+\.js" async>/);
+  }
   for (const [file, text] of [['index.html', html], ['blog/post/index.html', post]] as const) {
     const list = urls(text);
     expect(list.length).toBeGreaterThan(2);
@@ -76,7 +86,9 @@ test('a relative base: every image URL resolves from its page or stylesheet', as
       loaded: performance.getEntriesByType('resource').map((e) => e.name.slice(e.name.lastIndexOf('/') + 1)),
     }));
     expect(r.img).toBeGreaterThan(0);
-    expect(r.loaded.some((n) => /^blog-post-head-[\w-]+\.js$/.test(n)), r.loaded.join(', ')).toBe(true);
+    // (next: the draw script loads the first-render script, which loads the rest module: each by a URL from the page)
+    const own = process.env.SINTER_BACKEND == 'next' ? /^blog-post-rest-[\w-]+\.js$/ : /^blog-post-head-[\w-]+\.js$/;
+    expect(r.loaded.some((n) => own.test(n)), r.loaded.join(', ')).toBe(true);
     expect(await tab.evaluate(() => document.querySelector('p')!.textContent)).toBe('early');
     expect(r.failed).toEqual([]);
     expect(r.loaded.some((n) => /^photo-1200-[\w-]+\.avif$/.test(n))).toBe(true);
