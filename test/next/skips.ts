@@ -51,7 +51,6 @@ const CALLS = internals('counts a helper\'s calls at mount: the wire pass evalua
 // the build (test/vite)
 const BUILT_EARLY = early('main\'s built early file and head scripts (values, texts, tables, fonts and requests placed for them)');
 const SWAP = later('phase 3', 'page swaps (swap.ts): a page swapped in, its dictionary and kept elements');
-const FILE_RES = later('phase 2', '`file:` resources (gen: "phase 2")');
 const APP_CHECKS = later('none yet', 'the build\'s checks of the app\'s modules (SN206, SN208, SN324, SN325, SN346, SN350, SN521; `strict` warnings): main\'s Vite transform runs them, the next back end\'s page builds do not; no task yet');
 const TRUSTED = later('none yet', 'Trusted Types: the next back end parses its templates with innerHTML, main keeps them in head templates; no task yet');
 const PRELOAD = later('none yet', '`data-sn-preload` of a lazy package\'s chunk (a modulepreload in the page\'s head): no task yet');
@@ -454,7 +453,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'in Chromium, on the built site > /de/ (a module that imports the messages under another spelling): the first paint, the page module held back, shows what the page module shows': BUILT_EARLY,
   },
   'test/vite/early-values.test.ts': { '*': BUILT_EARLY },
-  'test/vite/embed-fields.test.ts': { '*': FILE_RES },
   'test/vite/fonts-defer.test.ts': {
     'a page with an early file: its swap faces move to a stylesheet in <noscript>, the others stay render-blocking': BUILT_EARLY,
     'a page whose early work the build left out (a branch its state closes at first) keeps its early file, and its fonts after the load': BUILT_EARLY,
