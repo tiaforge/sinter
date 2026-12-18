@@ -3,9 +3,9 @@
 // `$r.<name>` / `$meta.<name>`; its URL function (main's compiled `u`), `when`, dependencies (path-table node ids), key,
 // select, total, order, list flag, low priority (read only in dialogs) and its extensions, each imported only by the
 // pages that use it: `call` (res-call.ts, a resource an action function feeds), `pager` / `append` (res-pager.ts),
-// `cache` (res-cache.ts), `refresh` (res-refresh.ts), `post` (res-post.ts, `method="POST"`). A page that
-// requests from an API with a token imports req-token.ts (the token header; a GET that needs it is not sent signed out,
-// `R.so`, and the resource is loaded, empty).
+// `cache` (res-cache.ts), `refresh` (res-refresh.ts), `post` (res-post.ts, `method="POST"`), `each` (res-each.ts, `for`).
+// A page that requests from an API with a token imports req-token.ts (the token header; a GET that needs it is not sent
+// signed out, `R.so`, and the resource is loaded, empty).
 //
 // A resource declared inside a `data-sn-state` element (`ResourceDef.scope`) reads its state: it is made inside the
 // `state()` calls of that element and the state elements around it, the same calls the element's own code makes
@@ -15,7 +15,7 @@
 //
 // Embedded data (`data-sn-resource`, `embed: true`'s placeholders) is the extension `embed(id)` (res-embed.ts), last but
 // the page-load cache (which reads no entry when it stored data, task F).
-// What a later task generates goes through `Cx.later`: keyset pagination, `each`, `file:` resources. A resource a
+// What a later task generates goes through `Cx.later`: keyset pagination, `file:` resources. A resource a
 // stream feeds (`fed`) loads as any other; its stream (`<sn-sync>`, phase 3) is the page's own later part.
 import type { ApisDef } from '../../compiler/apis.js';
 import type { NodeDef, ResourceDef } from '../../ir.js';
@@ -75,7 +75,6 @@ function laterParts(cx: Cx, r: ResourceDef): boolean {
   let any = false;
   const l = (what: string, task: string) => { any = true; cx.later(what, task); };
   if (r.paginate?.mode == 'keyset') l('keyset pagination (`paginate: { keyset }`)', 'not planned yet');
-  if (r.each) l('`each` resources', 'phase 2');
   if (r.fx) l('`file:` resources', 'phase 2');
   return any;
 }
@@ -104,6 +103,8 @@ export function emitResources(cx: Cx, pg: () => string, apis: ApisDef | null | u
       if (r.u == null) throw new Error(`sinter: resource \`${r.name}\` has no compiled URL (\`ResourceDef.u\`)`);
       url = cx.fn(r.u);
       token ||= tokenApi(apis, urlStart(cx.fns[r.u]!));
+      // `for="a in accounts"` (res-each.ts): the extension loads one URL per item (the URL reads the item)
+      if (r.each) { x.push(`${rt('res-each', 'each')}(${url}, ${cx.fn(r.each.list)}, ${lit(r.each.item)}${r.each.of ? `, ${lit(r.each.of)}` : ''})`); url = 'null'; }
     }
     // an ordered resource sorts in the app's locale (locale.ts, main's store), first, so it sorts what the other
     // extensions store (an appended page too)

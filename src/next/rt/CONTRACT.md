@@ -167,6 +167,12 @@ Import the functions, never `globalThis` timers or `fetch` directly. req.ts's `R
   `r.w()` is the URL, a NUL and the body's JSON (the identity of a load: res.ts loads again when either changes), and
   `r.f` POSTs that body to that URL; loads of one URL and body share one request, aborted when no load waits (main's
   `loadShared`). Not with the page-load cache (the compiler refuses it); a `refresh` of it is res.ts's load (shown).
+- **res-each.ts** (phase 2): `each(url, list, item, of?)`, the extension of `for="a in accounts"` (the resource's own URL
+  argument is `null`): it takes over the resource's loading (`r.c`, `r.load`, `r.w()` (`''` while `when` holds, else
+  null), `r.f` set; `r.bg` the background reload res-refresh.ts calls): one GET per item's URL (`url` with the item as
+  `item`), merged into one keyed collection (`r.set`, so `ordered` sorts it), a source's items replaced by its next
+  response, a removed item's source dropped with its items; `loading` while any loads, `loadedAt` once all answered (no
+  sources: once `of`'s resource is loaded); `r.ok` per source that answers (`then` with its items).
 - **res-call.ts** (task 1.8): `call(run)` is the extension of `<sn-resource call>`: the resource's URL function is the
   call's arguments' function (main's `call.args`), `run` main's compiled `call.run`, `($a, $c) => fn(...$a, $c)`. The
   identity of a load is `call:` + the arguments' JSON (no JSON: the same values keep it); a load calls `run(args,
@@ -534,8 +540,9 @@ the generator writes `$lang("<lang>")` first in the mount of a page whose code c
   page): at a bfcache restore (`pageshow` with `persisted`) and at `online` each resource with a URL loads again
   (`r.load()`), but those a stream feeds (`fed`, their names: the stream reloads them as it reconnects).
 - `post(body)` (res-post.ts) for `method="POST"`, after `ordered`.
-- **Not yet emitted** (`Cx.later`): keyset pagination (no rt module); `each`, `file:` resources (phase 2). Resources
-  a stream feeds load as any other; the stream is phase 3's.
+- `each(url, list, item, of?)` (res-each.ts) for `for`, first in `x`; the resource's URL argument is `null`.
+- **Not yet emitted** (`Cx.later`): keyset pagination (no rt module); `file:` resources (phase 2). Resources a stream
+  feeds load as any other; the stream is phase 3's.
 
 ## The build (task 1.13)
 

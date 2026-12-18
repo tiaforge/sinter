@@ -33,7 +33,6 @@ const FIRST_PAINT = early('`render({ firstPaint })`: main\'s early chunk before 
 const EARLY = early('main\'s early script (its requests taken by the page module)');
 // later tasks
 const SIGNED_IN = later('phase 2', '`data-sn-signed-in` with a condition, when a `$url` change makes it hold (at mount and after a 401: rt/signed-in.ts)');
-const EACH = later('phase 2', '`each` resources');
 const IMAGES = later('phase 2', 'remote images');
 const OPTIONS = later('phase 2', '`data-sn-options`');
 const QUERY_LINKS = later('phase 2', 'same-page query links');
@@ -153,7 +152,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'each: one resource fed by one request per item > a refetch event whose payload names a source reloads only that source': STREAMS,
     'each: one resource fed by one request per item > refresh() reloads every source; refetches in one task share one round': STREAMS,
     'each: one resource fed by one request per item > reloading one source keeps event changes to the others, and replaces its own': STREAMS,
-    'each: one resource fed by one request per item > when turns every source off and drops the items; turning it on loads them again': EACH,
   },
   'test/behaviour/early-closed.test.ts': {
     'a branch the initial state closes: not in the early file, not in the first paint, and it opens with its state': FIRST_PAINT,
@@ -211,7 +209,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   'test/behaviour/early-row-texts.test.ts': { '*': FIRST_PAINT },
   'test/behaviour/early-text-takeover.test.ts': { '*': FIRST_PAINT },
   'test/behaviour/empty-state.test.ts': {
-    'over a fetched resource > a `for` fan-out: once every source answered, and once its list is known to be empty': EACH,
     'first paint > never while data is on its way: the early file paints the loading branch, not the empty state': FIRST_PAINT,
     'first paint > over state the early file knows: painted early, and adopted': FIRST_PAINT,
   },
@@ -348,7 +345,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'any load starts the clock again: a stream that keeps the resource current leaves nothing to refresh': STREAMS,
     'a change to the data since (a server event) makes the next response count, whatever its version': STREAMS,
     'on a page with a stream, the version check applies to every reload, not only refreshes': STREAMS,
-    'an `each` resource refreshes every source': EACH,
   },
   'test/behaviour/remote-images.test.ts': {
     'a fixed box from the stylesheets: 1x/2x/3x through the template, cover crop with {h}; other origins as they are': IMAGES,
@@ -376,7 +372,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     '<sn-resource then> > `each`: once per source that answers, with that source\'s items': STREAMS,
   },
   'test/behaviour/retry.test.ts': {
-    '`retry.get` leaves background refreshes of an `each` resource to `refresh` too': EACH,
   },
   'test/behaviour/return.test.ts': {
     'a resource a stream feeds is refetched by the stream module on reconnect, not twice': STREAMS,

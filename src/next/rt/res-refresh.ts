@@ -55,7 +55,13 @@ export const refresh = (ms: number): ResExt => (r, pg: Page) => {
   const arm = () => { clear(t); t = timeout(fire, Math.round(wait * (0.9 + random() * 0.2)), 'clock'); };
   const fire = async () => {
     if (hidden()) return void (due = 1);
-    const u = r.u, at = m.loadedAt;
+    const u = r.u, at = m.loadedAt, bg = (r as { bg?: () => Promise<boolean> }).bg;
+    // an `each` resource (res-each.ts): every source in the background; a failure waits longer
+    if (bg) {
+      if (pg.x || m.loading) return;
+      if (!(await bg())) { wait = Math.min(wait * 2, Math.max(ms, 30_000)); arm(); }
+      return;
+    }
     // a running load settles and starts the clock again; with `when` falsy (or signed out) there is nothing to load
     if (pg.x || m.loading || u == null || R.so?.(u)) return;
     // a load an extension replaced (a POST resource, `call`): res.ts's load, shown
