@@ -7,7 +7,6 @@
 //   npm run caps -- --check              also exit 1 on a cap overrun or a structure problem
 //   --app <name>                         only this app (repeatable): realworld, weather
 //   --backend main|next                  sets SINTER_BACKEND for the builds (default: the environment's, else main)
-//   --render inline|file                 next: sets SINTER_NEXT_RENDER (file: the render script's bytes by module)
 //   --json <file>                        writes the reports as JSON (for the byte gates)
 // An app whose directory does not exist yet (weather, before it is ported) is skipped with a line.
 import { execFileSync } from 'node:child_process';
@@ -26,8 +25,6 @@ const opt = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1
 const only = argv.flatMap((a, i) => (argv[i - 1] === '--app' ? [a] : []));
 const backend = opt('--backend');
 if (backend) process.env.SINTER_BACKEND = backend;
-const render = opt('--render');
-if (render) process.env.SINTER_NEXT_RENDER = render;
 const jsonOut = opt('--json');
 
 const posix = (p) => p.split(sep).join('/');
@@ -88,7 +85,7 @@ try {
     const mixed = Object.entries(fileGroups).filter(([, g]) => mixesRenderers(g.keys())).map(([f]) => f);
 
     console.log(`== ${app} (${rel}, backend ${process.env.SINTER_BACKEND || 'main'}): before first render, gzip -9 per file, summed`);
-    console.log(`${pad('page', 22)} files  inline B  ${'raw B'.padStart(7)}  ${'gzip B'.padStart(7)}  cap    ${'paint B'.padStart(7)}  (before first paint: the head's inline script + a draw script; else all)`);
+    console.log(`${pad('page', 22)} files  inline B  ${'raw B'.padStart(7)}  ${'gzip B'.padStart(7)}  cap    ${'paint B'.padStart(7)}  (before first paint: the head file + a draw script + inline scripts; main: all)`);
     for (const p of pages) {
       const cap = CAPS.firstRender[app]?.[p.page];
       const inl = p.inline.reduce((s, i) => s + i.raw, 0);
@@ -96,7 +93,7 @@ try {
       console.log(`${pad(p.page, 22)} ${String(p.files.length).padStart(5)}  ${String(inl).padStart(8)}  ${num(p.raw)}  ${num(p.total)}  ${pad(cap ? `${cap}${p.total > cap ? ' OVER' : ''}` : '-', 6)} ${num(p.paint)}${p.draw !== undefined ? `  draw ${p.draw} cap ${drawCap(app, p.page)}${p.draw > drawCap(app, p.page) ? ' OVER' : ''}` : ''}${p.early !== undefined ? `  head ${p.early} cap ${earlyCap(app, p.page)}${p.early > earlyCap(app, p.page) ? ' OVER' : ''}` : ''}${pc ? `  cap ${pc}${p.paint > pc ? ' OVER' : ''}` : ''}`);
     }
     console.log(`\n${app}: files per page (kind, gzip B)`);
-    for (const p of pages) console.log(`  ${pad(p.page, 20)} ${p.files.map((f) => `${f.file.split('/').pop()} ${f.kind} ${f.gzip}`).join(', ')}${p.inline.length ? `, inline ${p.inline.map((i) => `${i.render ? 'render ' : ''}${i.raw} raw/${i.gzip}`).join(' ')}` : ''}`);
+    for (const p of pages) console.log(`  ${pad(p.page, 20)} ${p.files.map((f) => `${f.file.split('/').pop()} ${f.kind} ${f.gzip}`).join(', ')}${p.inline.length ? `, inline ${p.inline.map((i) => `${i.raw} raw/${i.gzip}`).join(' ')}` : ''}`);
 
     console.log(`\n${app}: every script file, gzip -9 (cap ${CAPS.file[app] ?? '-'})`);
     for (const [f, gz] of Object.entries(fileGz).sort((a, b) => b[1] - a[1])) console.log(`  ${pad(f, 40)} ${num(gz)}${CAPS.file[app] && gz > CAPS.file[app] ? ' OVER' : ''}`);
@@ -109,9 +106,9 @@ try {
         if (!table.has(g)) table.set(g, new Array(pages.length).fill(0));
         table.get(g)[i] += b;
       }
-      // (the next back end's inline first-render script apart from the early-request script: --render file attributes it by module)
+      // (the app's own inline scripts: sinter writes none)
       for (const x of p.inline) {
-        const g = x.render ? 'inline render script' : 'inline scripts';
+        const g = 'inline scripts';
         if (!table.has(g)) table.set(g, new Array(pages.length).fill(0));
         table.get(g)[i] += x.gzip;
       }

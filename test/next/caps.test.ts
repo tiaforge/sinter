@@ -30,15 +30,13 @@ describe('caps: a page\'s scripts', () => {
       { src: '/d.js', module: false, defer: true, async: false },
     ]);
     expect(s.inline).toEqual(['window.x=1']);
-    expect(s.render).toEqual([]);
     expect(s.preloads).toEqual(['/assets/list-c.js']);
   });
 
-  it('tells the scripts of <body> apart: the next back end\'s render script, inline or a file', () => {
-    const s = pageScripts('<html><head><script>early()</script><link rel="preload" as="script" href="/assets/p.js"></head><body><p>x</p><script>paint()</script><script src="/assets/p.js"></script></body></html>');
-    expect(s.inline).toEqual(['early()']);
-    expect(s.render).toEqual(['paint()']);
-    expect(s.external).toEqual([{ src: '/assets/p.js', module: false, defer: false, async: false, body: true }]);
+  it('tells the scripts of <body> apart (the next back end\'s render script) and the head file (`data-sn-head`)', () => {
+    const s = pageScripts('<html><head><script src="/assets/app-head-AbCd_-14.js" data-sn-head="2"></script><script>app()</script></head><body><p>x</p><script async src="/assets/p.js"></script></body></html>');
+    expect(s.inline).toEqual(['app()']);
+    expect(s.external).toEqual([{ src: '/assets/app-head-AbCd_-14.js', module: false, defer: false, async: false, head: true }, { src: '/assets/p.js', module: false, defer: false, async: true, body: true }]);
   });
 
   it('maps page URLs to output paths', () => {
@@ -74,41 +72,43 @@ describe('caps: before first render', () => {
     expect(r.problems).toEqual(['classic blocking <script src="/assets/head.js">', '4 script files before first render (at most 2)']);
   });
 
-  it('reports off-site and missing files, and an inline script over its cap', () => {
-    const big = 'x'.repeat(CAPS.inline + 1);
+  it('reports off-site and missing files; an inline script (the app\'s own) has no cap', () => {
+    const big = 'x'.repeat(2000);
     const r = firstRender('p.html', `<script type="module" src="https://cdn.example/x.js"></script><script defer src="/gone.js"></script><script>${big}</script>`, manifest, read, { size });
     expect(r.missing).toEqual(['https://cdn.example/x.js', 'gone.js']);
-    expect(r.problems).toEqual([`inline script of ${CAPS.inline + 1} B (cap ${CAPS.inline} B raw)`]);
+    expect(r.problems).toEqual([]);
+    expect(r.inline).toEqual([{ raw: 2000, gzip: 20000 }]);
   });
 
-  it('the render script at the end of the body: one file or inline, no blocking-script problem, no inline cap', () => {
-    const big = 'x'.repeat(CAPS.inline + 1);
-    const file = firstRender('index.html', '<html><head></head><body><p></p><script src="/assets/head.js"></script></body></html>', manifest, read, { size });
-    expect(file.files.map((f) => [f.file, f.kind])).toEqual([['assets/head.js', 'render']]);
-    expect(file.problems).toEqual([]);
-    const inline = firstRender('index.html', `<html><head><script>ab</script></head><body><p></p><script>${big}</script></body></html>`, manifest, read, { size });
-    expect(inline.inline).toEqual([{ raw: 2, gzip: 20 }, { raw: big.length, gzip: big.length * 10, render: true }]);
-    expect(inline.problems).toEqual([]);
-    expect(checkCaps('realworld', [inline], {})).toEqual([]);
-    const two = firstRender('index.html', '<html><head></head><body><script>a</script><script src="/assets/head.js"></script></body></html>', manifest, read, { size });
+  it('the render script in the body (a page without a draw script): one, async, not before the first paint', () => {
+    const fs: Record<string, string> = { ...files, 'assets/app-head-AbCd_-14.js': 'hh' };
+    const rd = (f: string) => (f in fs ? Buffer.from(fs[f]) : undefined);
+    const file = firstRender('index.html', '<html><head><script src="/assets/app-head-AbCd_-14.js" data-sn-head="0"></script></head><body><p></p><script async src="/assets/head.js"></script></body></html>', manifest, rd, { size });
+    expect(file.files.map((f) => [f.file, f.kind])).toEqual([['assets/app-head-AbCd_-14.js', 'early'], ['assets/head.js', 'render']]);
+    // (`total`: the first render's, the head file capped apart)
+    expect([file.problems, file.early, file.paint, file.total]).toEqual([[], 20, 20, 10]);
+    const two = firstRender('index.html', '<html><head></head><body><script async src="/assets/index-a.js"></script><script async src="/assets/head.js"></script></body></html>', manifest, read, { size });
     expect(two.problems).toEqual(['2 render scripts in the body (at most one)']);
   });
 
-  it('one draw script in <head> (D-draw): blocking or async, no inline script beside it; bytes before first paint', () => {
+  it('one draw script in <head> (D-draw), the head file before it; bytes before first paint', () => {
     const fs: Record<string, string> = { ...files, 'assets/p-draw-AbCd_-12.js': 'dddd', 'assets/q-draw-AbCd_-13.js': 'e' };
     const rd = (f: string) => (f in fs ? Buffer.from(fs[f]) : undefined);
-    const ok = firstRender('p.html', '<html><head><script>ab</script><script async blocking="render" src="/assets/p-draw-AbCd_-12.js"></script><script defer src="/assets/head.js"></script></head><body></body></html>', manifest, rd, { size });
+    // (an app's inline script counts before the first paint)
+    const ok = firstRender('p.html', '<html><head><script>ab</script><script async src="/assets/p-draw-AbCd_-12.js"></script><script defer src="/assets/head.js"></script></head><body></body></html>', manifest, rd, { size });
     expect(ok.files.map((f) => [f.file, f.kind])).toEqual([['assets/p-draw-AbCd_-12.js', 'draw'], ['assets/head.js', 'head']]);
-    // (no inline script beside a draw script: it makes the early requests itself, CONTRACT.md "Draw pass" 12)
-    expect(ok.problems).toEqual(['1 inline script(s) beside a draw script (the draw script makes the early requests)']);
+    expect(ok.problems).toEqual([]);
     expect(ok.paint).toBe((2 + 4) * 10);
-    expect(ok.total).toBe((2 + 4 + 1) * 10);
+    // (`total`: the first render's, the draw script capped apart)
+    expect(ok.total).toBe((2 + 1) * 10);
+    // the first-render file the draw script names (the URL the build wrote into it) is the page's render file
+    const fs2: Record<string, string> = { ...fs, 'assets/r-draw-AbCd_-15.js': 'l("/assets/head.js")' };
+    const named = firstRender('p.html', '<html><head><script async src="/assets/r-draw-AbCd_-15.js"></script></head><body></body></html>', manifest, (f) => (f in fs2 ? Buffer.from(fs2[f]) : undefined), { size });
+    expect([named.files.map((f) => [f.file, f.kind]), named.problems, named.total]).toEqual([[['assets/r-draw-AbCd_-15.js', 'draw'], ['assets/head.js', 'render']], [], 10]);
     const alone = firstRender('p.html', '<html><head><script async src="/assets/p-draw-AbCd_-12.js"></script></head><body></body></html>', manifest, rd, { size });
-    expect([alone.problems, alone.paint, alone.inline]).toEqual([[], 40, []]);
-    const blocking = firstRender('p.html', '<head><script src="/assets/p-draw-AbCd_-12.js"></script></head><body></body>', manifest, rd, { size });
-    expect([blocking.files[0]!.kind, blocking.problems, blocking.paint, blocking.draw]).toEqual(['draw', [], 40, 40]);
+    expect([alone.problems, alone.paint, alone.inline, alone.draw]).toEqual([[], 40, [], 40]);
     // the draw script's hard cap
-    const big = firstRender('p.html', '<head><script src="/assets/p-draw-AbCd_-12.js"></script></head><body></body>', manifest, rd, { size: (b) => b.length * 1025 });
+    const big = firstRender('p.html', '<head><script async src="/assets/p-draw-AbCd_-12.js"></script></head><body></body>', manifest, rd, { size: (b) => b.length * 1025 });
     expect(CAPS.draw.default).toBe(4096);
     expect(big.problems).toEqual([`draw script assets/p-draw-AbCd_-12.js of 4100 B gzip (cap ${CAPS.draw.default} B)`]);
     expect(checkCaps('any', [big], {})).toEqual([{ app: 'any', what: 'p.html draw script', bytes: 4100, cap: CAPS.draw.default }]);
@@ -116,32 +116,32 @@ describe('caps: before first render', () => {
     const home = drawCap('realworld', 'index.html'), article = drawCap('realworld', 'article.html');
     expect([home > 4096, article < 4096, drawCap('realworld', 'other.html'), drawCap(undefined, 'index.html')]).toEqual([true, true, 4096, 4096]);
     const sized = (n: number) => () => n;
-    expect(firstRender('index.html', '<head><script src="/assets/p-draw-AbCd_-12.js"></script></head><body></body>', manifest, rd, { size: sized(home), app: 'realworld' }).problems).toEqual([]);
-    expect(firstRender('article.html', '<head><script src="/assets/p-draw-AbCd_-12.js"></script></head><body></body>', manifest, rd, { size: sized(4100), app: 'realworld' }).problems).toEqual([`draw script assets/p-draw-AbCd_-12.js of 4100 B gzip (cap ${article} B)`]);
+    expect(firstRender('index.html', '<head><script async src="/assets/p-draw-AbCd_-12.js"></script></head><body></body>', manifest, rd, { size: sized(home), app: 'realworld' }).problems).toEqual([]);
+    expect(firstRender('article.html', '<head><script async src="/assets/p-draw-AbCd_-12.js"></script></head><body></body>', manifest, rd, { size: sized(4100), app: 'realworld' }).problems).toEqual([`draw script assets/p-draw-AbCd_-12.js of 4100 B gzip (cap ${article} B)`]);
     const drawn = (page: string, draw: number) => ({ ...big, page, draw, problems: [] });
     expect(checkCaps('realworld', [drawn('index.html', home), drawn('article.html', article)], {})).toEqual([]);
     expect(checkCaps('realworld', [drawn('index.html', home + 1), drawn('article.html', article + 1)], {})).toEqual([
       { app: 'realworld', what: 'index.html draw script', bytes: home + 1, cap: home },
       { app: 'realworld', what: 'article.html draw script', bytes: article + 1, cap: article },
     ]);
-    // a second one, one beside a render script, a blocking head script that is no draw script
-    const two = firstRender('p.html', '<head><script src="/assets/p-draw-AbCd_-12.js"></script><script src="/assets/q-draw-AbCd_-13.js"></script><script src="/assets/head.js"></script></head><body><script>r</script></body>', manifest, rd, { size });
+    // a second one, one beside a render script, a blocking head script that is no head file
+    const two = firstRender('p.html', '<head><script async src="/assets/p-draw-AbCd_-12.js"></script><script src="/assets/q-draw-AbCd_-13.js"></script><script src="/assets/head.js"></script></head><body><script async src="/assets/index-a.js"></script></body></html>', manifest, rd, { size });
     expect(two.problems).toEqual([
       'classic blocking <script src="/assets/q-draw-AbCd_-13.js">', 'classic blocking <script src="/assets/head.js">',
-      'a render script beside a draw script (the draw script requests the first-render file)', '3 script files before first render (at most 2)',
+      'a render script beside a draw script (the draw script requests the first-render file)', '4 script files before first render (at most 2)',
     ]);
-    // a draw page's head file (CONTRACT.md "Draw pass" 12): classic and blocking, beside a draw script, one; its own
-    // cap; not one of the files (the early code an inline script held); without a draw script, a blocking head script
-    const hf: Record<string, string> = { ...fs, 'assets/p-head-AbCd_-14.js': 'hh', 'assets/q-head-AbCd_-15.js': 'h' }, rh = (f: string) => (hf[f] === undefined ? undefined : new TextEncoder().encode(hf[f]));
-    const head = firstRender('index.html', '<head><script src="/assets/p-head-AbCd_-14.js"></script><script async src="/assets/p-draw-AbCd_-12.js"></script></head><body></body>', manifest, rh, { size, app: 'realworld' });
-    expect([head.files.map((f) => f.kind), head.problems, head.early, head.paint]).toEqual([["early", "draw"], [], 20, 60]);
-    expect(firstRender('p.html', '<head><script src="/assets/p-head-AbCd_-14.js"></script><script src="/assets/q-head-AbCd_-15.js"></script><script async src="/assets/p-draw-AbCd_-12.js"></script></head><body></body>', manifest, rh, { size }).problems).toEqual(['classic blocking <script src="/assets/q-head-AbCd_-15.js">']);
-    expect(firstRender('p.html', '<head><script src="/assets/p-head-AbCd_-14.js"></script></head><body></body>', manifest, rh, { size }).problems).toEqual(['classic blocking <script src="/assets/p-head-AbCd_-14.js">']);
+    // the head file (CONTRACT.md "Draw pass" 12): classic and blocking, `data-sn-head`, one; its own cap; not one of the
+    // files; any other blocking head script is a problem
+    const hf: Record<string, string> = { ...fs, 'assets/app-head-AbCd_-14.js': 'hh', 'assets/app-head-AbCd_-15.js': 'h', 'assets/p-head-AbCd_-16.js': 'h' }, rh = (f: string) => (hf[f] === undefined ? undefined : new TextEncoder().encode(hf[f]));
+    const head = firstRender('index.html', '<head><script src="/assets/app-head-AbCd_-14.js" data-sn-head="1"></script><script async src="/assets/p-draw-AbCd_-12.js"></script></head><body></body>', manifest, rh, { size, app: 'realworld' });
+    expect([head.files.map((f) => f.kind), head.problems, head.early, head.paint]).toEqual([['early', 'draw'], [], 20, 60]);
+    expect(firstRender('p.html', '<head><script src="/assets/app-head-AbCd_-14.js" data-sn-head="1"></script><script src="/assets/app-head-AbCd_-15.js" data-sn-head="1"></script><script async src="/assets/p-draw-AbCd_-12.js"></script></head><body></body>', manifest, rh, { size }).problems).toEqual(['classic blocking <script src="/assets/app-head-AbCd_-15.js">']);
+    expect(firstRender('p.html', '<head><script src="/assets/app-head-AbCd_-14.js"></script><script src="/assets/p-head-AbCd_-16.js" data-sn-head="1"></script></head><body></body>', manifest, rh, { size }).problems).toEqual(['classic blocking <script src="/assets/app-head-AbCd_-14.js">', 'classic blocking <script src="/assets/p-head-AbCd_-16.js">']);
     const hcap = earlyCap('realworld', 'index.html');
-    expect(firstRender('index.html', '<head><script src="/assets/p-head-AbCd_-14.js"></script><script async src="/assets/p-draw-AbCd_-12.js"></script></head><body></body>', manifest, rh, { size: (b) => (b.length == 2 ? hcap + 1 : 1), app: 'realworld' }).problems).toEqual([`head file assets/p-head-AbCd_-14.js of ${hcap + 1} B gzip (cap ${hcap} B)`]);
+    expect(firstRender('index.html', '<head><script src="/assets/app-head-AbCd_-14.js" data-sn-head="0"></script><script async src="/assets/p-draw-AbCd_-12.js"></script></head><body></body>', manifest, rh, { size: (b) => (b.length == 2 ? hcap + 1 : 1), app: 'realworld' }).problems).toEqual([`head file assets/app-head-AbCd_-14.js of ${hcap + 1} B gzip (cap ${hcap} B)`]);
     expect(checkCaps('realworld', [{ ...drawn('index.html', 1), early: hcap + 1 }], {})).toEqual([{ app: 'realworld', what: 'index.html head file', bytes: hcap + 1, cap: hcap }]);
-    // without a draw script, the first render runs before the first paint
-    const none = firstRender('p.html', '<head><script>ab</script></head><body><script src="/assets/head.js"></script></body>', manifest, rd, { size });
+    // main: no draw script nor render script, the first render runs before the first paint
+    const none = firstRender('p.html', '<head><script>ab</script><script type="module" src="/assets/index-a.js"></script></head><body></body>', manifest, rd, { size });
     expect(none.paint).toBe(none.total);
   });
 
@@ -151,7 +151,6 @@ describe('caps: before first render', () => {
     expect(checkCaps('realworld', [page('index.html', home), page('other.html', 99999)], { 'a.js': 69632 })).toEqual([]);
     expect(checkCaps('realworld', [page('index.html', home + 1, [801])], { 'a.js': 69633 })).toEqual([
       { app: 'realworld', what: 'index.html before first render', bytes: home + 1, cap: home },
-      { app: 'realworld', what: 'index.html inline script (raw)', bytes: 801, cap: 800 },
       { app: 'realworld', what: 'a.js', bytes: 69633, cap: 69632 },
     ]);
     expect(checkCaps('weather', [page('index.html', weather + 1)], {})).toEqual([{ app: 'weather', what: 'index.html before first render', bytes: weather + 1, cap: weather }]);
