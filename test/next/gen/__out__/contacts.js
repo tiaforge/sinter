@@ -5,6 +5,7 @@ import { state } from "@tiaforge-ui/sinter/next/scope";
 import "@tiaforge-ui/sinter/next/req-dedupe";
 import "@tiaforge-ui/sinter/next/fail";
 import { resource } from "@tiaforge-ui/sinter/next/res";
+import { returns } from "@tiaforge-ui/sinter/next/res-return";
 import { on, listen } from "@tiaforge-ui/sinter/next/events";
 import { read, model } from "@tiaforge-ui/sinter/next/model";
 import { handlers } from "@tiaforge-ui/sinter/next/handlers";
@@ -13,6 +14,7 @@ import { items } from "@tiaforge-ui/sinter/next/items";
 import { through } from "@tiaforge-ui/sinter/next/res-write";
 import { keepModel } from "@tiaforge-ui/sinter/next/persist";
 import { $k } from "@tiaforge-ui/sinter/next/helpers";
+import { ordered } from "@tiaforge-ui/sinter/next/locale";
 import { focus } from "@tiaforge-ui/sinter/next/focus";
 import { dlg, dialogs } from "@tiaforge-ui/sinter/next/dialog";
 const T = ["\n      <li>\n        <strong></strong>\n        <small></small>\n        <a></a>\n        <button commandfor=edit command=show-modal>Edit</button>\n        <button>Delete</button>\n      </li>\n    ", "\n        <div role=group>\n          <input type=email>\n          <button type=button>×</button>\n        </div>\n      "];
@@ -27,8 +29,9 @@ const H = [[{ e: "click", f: ($) => {$.$s0.draft = structuredClone($.c)
 }, w: [16], f: 1 }) }], [{ r: read, n: "text", f: ($) => ($.$s0.draft.fn_name), s: ($, v) => { $.$s0.draft.fn_name = v; }, w: [21] }], [{ r: read, n: "text", f: ($) => ($.$s0.draft.org), s: ($, v) => { $.$s0.draft.org = v; }, w: [22] }], [{ e: "click", f: ($) => {$.$s0.draft.emails.push({value: '', type_label: 'home'})
 }, w: [18] }]];
 page(PS, T, (pg) => {
-  resource(pg, "contacts", ($) => "/api/contacts", { k: ["account_id","uid","addressbook_href"], s: "contacts", o: "fn_name" });
+  resource(pg, "contacts", ($) => "/api/contacts", { k: ["account_id","uid","addressbook_href"], s: "contacts", o: "fn_name", x: [ordered] });
   resource(pg, "addressbooks", ($) => "/api/contacts", { k: ["account_id","href"], s: "addressbooks" });
+  returns(pg, ["contacts"]);
   dialogs(pg);
   listen(pg, ["input","change","click","toggle","submit"]);
   handlers(pg, H, { ...items(pg) });

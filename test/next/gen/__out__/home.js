@@ -11,6 +11,7 @@ import { pager, append } from "@tiaforge-ui/sinter/next/res-pager";
 import { pagers } from "@tiaforge-ui/sinter/next/res-page";
 import { cache } from "@tiaforge-ui/sinter/next/res-cache";
 import { puts } from "@tiaforge-ui/sinter/next/res-cache-write";
+import { returns } from "@tiaforge-ui/sinter/next/res-return";
 import { $lang, $hq, $dates } from "@tiaforge-ui/sinter/next/helpers";
 import { focus } from "@tiaforge-ui/sinter/next/focus";
 const T = ["<li></li>", "<li></li>"];
@@ -25,6 +26,7 @@ page1(PS, T, (pg) => {
   resource(pg, "feed", ($) => "/api/articles/feed", { d: [11], w: ($) => ($.$url.feed == 'following'), k: ["id"], s: "articles", x: [append({ z: 20, l: "limit", c: ($) => ({ before: $.$p.id }), d: ["direction","first","next"] })] });
   pagers(pg);
   puts(pg);
+  returns(pg);
   focus();
   tpl(0);
   tpl(1);

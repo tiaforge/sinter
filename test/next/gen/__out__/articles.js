@@ -8,9 +8,11 @@ import "@tiaforge-ui/sinter/next/fail";
 import { resource } from "@tiaforge-ui/sinter/next/res";
 import { cache } from "@tiaforge-ui/sinter/next/res-cache";
 import { puts } from "@tiaforge-ui/sinter/next/res-cache-write";
+import { returns } from "@tiaforge-ui/sinter/next/res-return";
 import { on, listen } from "@tiaforge-ui/sinter/next/events";
 import { handlers } from "@tiaforge-ui/sinter/next/handlers";
 import { date, $hq } from "@tiaforge-ui/sinter/next/helpers";
+import { ordered } from "@tiaforge-ui/sinter/next/locale";
 import { focus } from "@tiaforge-ui/sinter/next/focus";
 import { dlg, dialogs } from "@tiaforge-ui/sinter/next/dialog";
 const T = ["<li><h2></h2><time></time></li>", "<a></a>"];
@@ -21,10 +23,11 @@ page1(PS, T, (pg) => {
   $apis([{"n":"main","b":"/api","t":{"s":"l","k":"jwt","h":"Authorization","p":"Token ","r":["/user"]}},{"n":"site","b":""}]);
   resource(pg, "user", ($) => "/api/user", { x: [cache()] });
   state(root(0), 0, ($) => ({ tag: '', page: 1 }), () => {
-    resource(pg, "articles", ($) => "/api/articles" + $hq([["tag", ($.$s0.tag)], ["offset", (($.$s0.page - 1) * 10)], "limit=10"]), { d: [17,18], k: ["slug"], s: "articles", t: "articlesCount", o: "-createdAt", x: [cache(300000)] });
+    resource(pg, "articles", ($) => "/api/articles" + $hq([["tag", ($.$s0.tag)], ["offset", (($.$s0.page - 1) * 10)], "limit=10"]), { d: [17,18], k: ["slug"], s: "articles", t: "articlesCount", o: "-createdAt", x: [ordered, cache(300000)] });
     resource(pg, "tags", ($) => "/api/tags", { s: "tags", lo: 1 });
   });
   puts(pg);
+  returns(pg);
   dialogs(pg);
   listen(pg, ["click","toggle"]);
   handlers(pg, H);
