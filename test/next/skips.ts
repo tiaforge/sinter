@@ -51,7 +51,6 @@ const CALLS = internals('counts a helper\'s calls at mount: the wire pass evalua
 // the build (test/vite)
 const BUILT_EARLY = early('main\'s built early file and head scripts (values, texts, tables, fonts and requests placed for them)');
 const SWAP = later('phase 3', 'page swaps (swap.ts): a page swapped in, its dictionary and kept elements');
-const APP_CHECKS = later('none yet', 'the build\'s checks of the app\'s modules (SN206, SN208, SN324, SN325, SN346, SN350, SN521; `strict` warnings): main\'s Vite transform runs them, the next back end\'s page builds do not; no task yet');
 const TRUSTED = later('none yet', 'Trusted Types: the next back end parses its templates with innerHTML, main keeps them in head templates; no task yet');
 const PRELOAD = later('none yet', '`data-sn-preload` of a lazy package\'s chunk (a modulepreload in the page\'s head): no task yet');
 const LAZY_STALE = later('none yet', 'a chunk the app\'s own `import()` cannot load is a stale page: no task yet');
@@ -391,8 +390,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'source maps in the dev server: the page and early modules map their expressions to the HTML': BUILD_FILES,
     'source maps in a build with build.sourcemap: the page bundle\'s map lists the HTML': SOURCE_MAPS,
     'messages without localePrefix: a page whose markup has no `m` gets the messages its modules call, in the base language': DICTIONARY,
-    'messages: unknown keys, wrong parameters and `m[key]` in a module fail the build': APP_CHECKS,
-    'strict: the build\'s warnings fail it after it has run, all of them; `allow` keeps a code a warning': APP_CHECKS,
   },
   'test/vite/compile-hints.test.ts': { '*': COMPILE_HINTS },
   'test/vite/compute.test.ts': {
@@ -482,8 +479,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'a component script that imports a lazy package is a chunk of its own, beside the package\'s': BUILD_FILES,
     'the app\'s own import() in an action: a removed chunk is a stale page too': LAZY_STALE,
     'a helper module that reaches the package: a chunk the page loads with import(), with the package; the page imports the others\' members from their modules': BUILD_FILES,
-    'SN324 fails the build at the use': APP_CHECKS,
-    'SN325: a package that imports the lazy one, and an app module both imported and loaded with import()': APP_CHECKS,
     'the build log: what each page defers, and why a component script is lazy': BUILD_LOG,
   },
   'test/vite/libraries.test.ts': {
@@ -494,30 +489,10 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'the library in `lazy`: a component script that imports the library by its name loads with it': BUILD_FILES,
     'the library in `lazy`, installed or linked: a plain helper of it in the page is no SN325, and the log names the same parts': BUILD_FILES,
     'the library in `lazy`, installed: its early renderer in a page\'s early file is no SN325': BUILD_FILES,
-    'the library in `lazy`, installed or linked: SN325 when another package brings one of its entry points into a page\'s bundle or early file': APP_CHECKS,
-    'the library in `lazy`: a helper the page calls that the library\'s entry itself declares is SN325, with what to do': APP_CHECKS,
   },
   'test/vite/locales.test.ts': {
     'each page in each language > a page that runs: its messages compiled in, the app modules\' in the page; no picker, no language file': DICTIONARY,
     'link templates: a start that names one of the site\'s pages is in the page\'s language; an API\'s is as written': BUILD_FILES,
-  },
-  'test/vite/messages-reach.test.ts': {
-    '`m[key]`: SN350, saying what to write': APP_CHECKS,
-    'a computed key: SN350, saying what to write': APP_CHECKS,
-    '`export { m }`: SN350, saying what to write': APP_CHECKS,
-    '`export { m as all }`: SN350, saying what to write': APP_CHECKS,
-    'a re-export of `m`: SN350, saying what to write': APP_CHECKS,
-    'a re-export of `t`: SN350, saying what to write': APP_CHECKS,
-    '`export *`: SN350, saying what to write': APP_CHECKS,
-    '`export * as`: SN350, saying what to write': APP_CHECKS,
-    'a namespace import: SN350, saying what to write': APP_CHECKS,
-    'a default import: SN350, saying what to write': APP_CHECKS,
-    '`t(key)`: SN350, saying what to write': APP_CHECKS,
-    '`state()`: SN350, saying what to write': APP_CHECKS,
-    '`import()`: SN350, saying what to write': APP_CHECKS,
-    'TypeScript\'s `import = require()`: SN350, saying what to write': APP_CHECKS,
-    'an alias: SN350, saying what to write': APP_CHECKS,
-    'the file\'s path: SN350, saying what to write': APP_CHECKS,
   },
   'test/vite/namespaces.test.ts': {
     'the messages as a namespace: inlang() with nested keys, plurals and the chain, through the messages formatter': BUILD_FILES,
@@ -525,10 +500,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   },
   'test/vite/origins.test.ts': {
     'a tenant on its own domain, and one on the site > next-page data per origin: the domain\'s pages name its paths, the site\'s theirs': PREFETCH,
-  },
-  'test/vite/page-urls.test.ts': {
-    'a link built at run time that names a moved page by its file (an expression): the build says so': APP_CHECKS,
-    'a link built at run time that names a moved page by its file (a link\'s URL template): the build says so': APP_CHECKS,
   },
   'test/vite/pages.test.ts': {
     'data-sn-for on <html> in a build > next-page data: each entry at its own path, with what it requests ahead (one description for all)': PREFETCH,
@@ -556,7 +527,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   'test/vite/swap-url-lists.test.ts': { '*': SWAP },
   'test/vite/swap.test.ts': {
     'a build: a kept element ships the module only with swaps on; SN540 names the inline script': SWAP,
-    'a kept element that binds is one markup on every page that keeps it (SN346 across the pages)': APP_CHECKS,
   },
   'test/vite/trusted-types.test.ts': { '*': TRUSTED },
 };

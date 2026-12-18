@@ -56,7 +56,7 @@ import { importModule, loadHelpers, loadingHelpers, unloadedMessage, type NodeHe
 import { FoldCache, foldReason, foldVerdicts, resolveImport, setAppAliases } from './fold-check.js';
 import { COMPUTE_WORKER } from './compute-worker.js';
 import { pluginBackend, type Backend } from './next/backend.js';
-import { nextBackend } from './next/build/plugin.js';
+import { generatedModule, nextBackend } from './next/build/plugin.js';
 import { cspOption, type CspOption } from './next/build/csp.js';
 
 export interface SinterOptions extends ProjectOptions {
@@ -421,7 +421,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   // `deferFonts` moves them for these pages too, and their first-render script links them, next/rt/fonts.ts)
   const csp = cspOption(options.csp);
   const next = pluginBackend(options.backend) === 'next' ? nextBackend({
-    compileParts, csp, vite: () => appVite(), app: () => nextApp, async: options.firstPaint === false, fold: (rel, lang) => nextFold(rel, lang), lazyMessages: { scan: (code, id) => nextLazy.scan(code, id), dict: (rel, keys) => nextLazy.dict(rel, keys) },
+    compileParts, csp, vite: () => appVite(), app: () => nextApp, check: (ctx, code, id) => nextChecks(ctx, code, id), guard: (ctx, page) => guardLazy(ctx, page), async: options.firstPaint === false, fold: (rel, lang) => nextFold(rel, lang), lazyMessages: { scan: (code, id) => nextLazy.scan(code, id), dict: (rel, keys) => nextLazy.dict(rel, keys) },
     fonts: async (bundle, rels) => {
       fontPages.clear();
       for (const rel of rels) for (const f of pageCss(bundle, rel)) {
@@ -1052,7 +1052,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
    * apart from the file's stub, which has the file's id and calls nothing (the copy's chunk is what calls the messages)
    */
   const nsKey = (id: string) => (id.endsWith(OWN) ? id.slice(0, -OWN.length).replace(/\?.*$/, '') + OWN : id.replace(/\?.*$/, ''));
-  const collectNs = async (ctx: { error(m: string): never; resolve(source: string, importer?: string): Promise<{ id: string } | null> }, code: string, id: string) => {
+  /** (`only`: the checks alone, nothing collected nor added: the next back end's nested builds, `nextChecks`) */
+  const collectNs = async (ctx: { error(m: string): never; resolve(source: string, importer?: string): Promise<{ id: string } | null> }, code: string, id: string, only = false) => {
     if (!content?.namespaces.size || id.includes('/node_modules/') || sinterFile(id) || !/\.[cm]?[jt]sx?(\?|$)/.test(id)) return;
     const file = id.replace(/\?.*$/, ''), by = new Map<string, string[]>();
     // SN350: a module that imports a namespace's module under another spelling (its file's path, an alias), which none
@@ -1095,6 +1096,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       if (unknown.length) ctx.error(`sinter: ${id}: no entry ${unknown.map((k) => `\`${d.name}.${k}\``).join(', ')} in the namespace \`${d.name}\``);
       if (r.keys.length) by.set(d.name, r.keys);
     }
+    if (only) return;
     if (by.size) moduleNs.set(nsKey(id), by); else moduleNs.delete(nsKey(id));
     return withFormatter(code, by);
   };
@@ -2066,6 +2068,21 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   };
 
   /**
+   * The next back end's nested builds (next/build/plugin.ts `NextDeps.check`): main's checks of an app module as its
+   * transform runs them (a renamed export of the main entry; the messages' SN350 and unknown entries), on the module as
+   * written (before the page's transform folds the messages). SN324 is `lazyTransform`'s, in `nextApp`. Each module once
+   * per text: the nested builds transform it again for each page and script.
+   */
+  const nextChecked = new Set<string>();
+  const nextChecks = async (ctx: { error(m: string): never; resolve(source: string, importer?: string): Promise<{ id: string } | null> }, code: string, id: string): Promise<void> => {
+    const key = `${id}\0${createHash('sha256').update(code).digest('base64url')}`;
+    if (nextChecked.has(key)) return;
+    if (!id.includes('/node_modules/') && !sinterFile(id) && /\.[cm]?[jt]sx?(\?|$)/.test(id)) { const gone = retiredExport(code); if (gone) ctx.error(`${relative(root, id.replace(/[?#].*$/, ''))}: ${gone}`); }
+    await collectNs(ctx, code, id, true);
+    nextChecked.add(key);
+  };
+
+  /**
    * The next back end's nested builds (its first-render scripts and their lazy chunks, next/build/plugin.ts) resolve the
    * app's modules as the app's build does, where sinter's own plugin is needed for it: a component script's base class
    * (`./<name>.html`), a component's top-level `<script>`, lazy packages' loader and stub modules, and the app modules'
@@ -2091,13 +2108,17 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       if (lz.names) return stubModule(lz.spec, lz.names);
       // (a lazy package only a component library depends on: resolved from the library, as the app's build does)
       let spec = lz.spec;
-      if (!(await this.resolve(spec, resolve(root, 'index.html')))) for (const l of options.libraries?.length ? proj().libraries : []) {
+      const own = await this.resolve(spec, resolve(root, 'index.html'));
+      // (the package's module as resolved: SN325 knows a lazy library's entry points by it, `lazyOfModule`)
+      if (own) lazyIds.set(lz.spec, own.id);
+      else for (const l of options.libraries?.length ? proj().libraries : []) {
         const r = await this.resolve(spec, join(l.folder, 'index.js'));
-        if (r) { spec = r.id; break; }
+        if (r) { spec = r.id; lazyIds.set(lz.spec, r.id); break; }
       }
       return loaderModule(spec, null);
     },
-    transform(code, id) { return lazyTransform(this, code, id); },
+    // (the generated page modules are not the app's: their imports are as main's page module's, SN325 `guardLazy`)
+    transform(code, id) { return generatedModule(id) ? null : lazyTransform(this, code, id); },
   };
   const main: SinterPlugins[0] = {
     name: 'sinter',
@@ -3293,12 +3314,15 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
    * all, through a package that imports it; or an app module that a module of the page loads with
    * `import()` is imported statically by the page too, so the split does nothing for it. With the chain.
    */
-  function guardLazy(ctx: { getModuleIds(): IterableIterator<string>; getModuleInfo(id: string): { importedIds: readonly string[]; dynamicImporters: readonly string[] } | null; error(m: string): never }) {
+  function guardLazy(ctx: { getModuleIds(): IterableIterator<string>; getModuleInfo(id: string): { importedIds: readonly string[]; dynamicImporters: readonly string[] } | null; error(m: string): never }, nextPage?: { entry: string; names: Map<string, string> }) {
     const name = (id: string) => {
+      const own = nextPage?.names.get(id);
+      if (own) return own;
       const x = id.replace(/^\0/, '');
       return x.startsWith(PREFIX) && x.endsWith('.html.js') ? x.slice(PREFIX.length, -3) : relOf(x);
     };
-    const pages = [...ctx.getModuleIds()].filter((id) => { const x = id.replace(/^\0/, ''); return x.startsWith(PREFIX) && x.endsWith('.html.js') && !x.startsWith(EARLY); });
+    // (the next back end: one page's script, built on its own, `nextPage`: its entry, and its generated modules' names)
+    const pages = nextPage ? [nextPage.entry] : [...ctx.getModuleIds()].filter((id) => { const x = id.replace(/^\0/, ''); return x.startsWith(PREFIX) && x.endsWith('.html.js') && !x.startsWith(EARLY); });
     // each module's info read once: the pages reach mostly the same modules (the runtime's), and a read crosses into the bundler
     const infos = new Map<string, ReturnType<typeof ctx.getModuleInfo>>();
     const infoOf = (id: string) => { let m = infos.get(id); if (m === undefined && !infos.has(id)) infos.set(id, (m = ctx.getModuleInfo(id))); return m ?? null; };
@@ -3946,7 +3970,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         this.emitFile({ type: 'asset', fileName: to, source });
         // a link the page module builds at run time still names the old file: it arrives through the redirect
         // (every page module read once for every page's file, the first time a page moves)
-        named ??= filesNamed(all.map((x) => x.rel), all.flatMap((x) => { const code = modules.get(`${PREFIX}${x.rel}.js`); return code ? [[x.rel, code] as const] : []; }), base().startsWith('/') ? base().replace(/\/$/, '') : '');
+        named ??= filesNamed(all.map((x) => x.rel), all.flatMap((x) => { const code = next ? next.code(x.rel) : modules.get(`${PREFIX}${x.rel}.js`); return code ? [[x.rel, code] as const] : []; }), base().startsWith('/') ? base().replace(/\/$/, '') : '');
         for (const other of named.get(page.rel) ?? []) {
           resolved?.logger.warn(coded('SN521', `${other} builds a link to ${page.rel} at run time, which is served at ${pageUrl(page.rel, base(), page.patterns)} now: it arrives through a redirect. Write the URL in the expression (\`'${pageUrl(page.rel, base(), page.patterns)}?…'\`)`));
         }

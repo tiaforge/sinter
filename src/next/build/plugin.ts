@@ -64,6 +64,16 @@ export interface NextDeps {
    * registered, or null); `dict`, page `rel`'s registration of those entries in its language ('' for none)
    */
   lazyMessages?: { scan(code: string, id: string): { keys: string[]; code: string | null }; dict(rel: string, keys: Iterable<string>): string };
+  /**
+   * builds: main's checks of an app module in the nested builds (vite.ts `nextChecks`: SN350, unknown entries, a renamed
+   * export), on the module as written, before the page's transform; they fail the build with `ctx.error`
+   */
+  check?(ctx: { error(m: string): never; resolve(source: string, importer?: string): Promise<{ id: string } | null> }, code: string, id: string): Promise<void>;
+  /**
+   * builds: SN325 on one page's script (vite.ts `guardLazy`): what its static graph holds, from `page.entry` (`names`:
+   * its generated modules' names in a message, the page's); `dynamicImporters` are the app's `import()`s of the module
+   */
+  guard?(ctx: { getModuleIds(): IterableIterator<string>; getModuleInfo(id: string): { importedIds: readonly string[]; dynamicImporters: readonly string[] } | null; error(m: string): never }, page: { entry: string; names: Map<string, string> }): void;
   /** `sinter({ csp })`, checked (build/csp.ts) */
   csp?: CspOption;
   /**
@@ -93,6 +103,8 @@ export interface NextBackend {
    * its subpaths) and the chunks they import; null when none does
    */
   lazyFiles(spec: string): string[] | null;
+  /** builds: page `rel`'s generated code (its first-render module, whole), as compiled; null: none (SN521 reads it) */
+  code(rel: string): string | null;
 }
 
 /** The runtime's directory beside this module's: src/next/rt from source, dist/next/rt in the published package. */
@@ -172,7 +184,7 @@ function result(parts: CompiledParts, html: string, module: string, paint = part
     diagnostics: parts.diagnostics, files: parts.files, ...(parts.globs ? { globs: parts.globs } : {}), ...(parts.pages ? { pages: parts.pages } : {}),
     ...(parts.axes ? { axes: parts.axes } : {}), ...(parts.contentNs ? { contentNs: parts.contentNs } : {}), styles: parts.styles, prefetch: parts.prefetch,
     embed: parts.embed, ...(parts.compute ? { compute: parts.compute } : {}), path: parts.ir.path ?? [], ...(parts.ir.urlArrays ? { urlArrays: parts.ir.urlArrays } : {}),
-    ...(parts.prefetchOff ? { prefetchOff: true as const } : {}), ...(parts.permanent ? { permanent: parts.permanent } : {}), ...(parts.swapOff ? { swapOff: true as const } : {}),
+    ...(parts.prefetchOff ? { prefetchOff: true as const } : {}), ...(parts.permanent ? { permanent: parts.permanent, ...(parts.keptSource ? { keptSource: parts.keptSource } : {}), ...(parts.keptBound ? { keptBound: parts.keptBound } : {}) } : {}), ...(parts.swapOff ? { swapOff: true as const } : {}),
     ...(parts.check ? { check: parts.check } : {}), ...(parts.images ? { images: parts.images } : {}), ...(paint !== undefined ? { paint } : {}),
     ...(parts.unheld ? { unheld: parts.unheld } : {}), ...(parts.waits ? { waits: parts.waits } : {}), ...(parts.remoteWidths ? { remoteWidths: parts.remoteWidths } : {}),
     ...(parts.unlistedOrigins ? { unlistedOrigins: parts.unlistedOrigins } : {}),
@@ -194,6 +206,13 @@ const FONTS = `\nimport { fonts as sn$fonts } from '${RT}fonts';\nsn$fonts();\n`
 
 /** The entry id of a first-render bundle: a page's own name in the app, so a source map names the page's code. */
 const ENTRY = 'sinter-page.html.js';
+/** The rest module's id in its build (beside `ENTRY`). */
+const REST_ENTRY = 'sinter-rest.html.js';
+/**
+ * A module the generator wrote (a page's first-render, draw or rest module, by its id in the nested builds): not an app
+ * module, which the app's transforms (`NextDeps.app`'s lazy stubs) leave as it is, as main's page module
+ */
+export const generatedModule = (id: string): boolean => /[\\/]sinter-(?:page|rest)\.html\.js$/.test(id);
 
 /**
  * One nested build: `code` at `entry`; `mods` more virtual modules by id; `bridge` (a rest module's build): the first
@@ -208,7 +227,20 @@ interface Job {
   /** the page's transform of the app's modules (`NextDeps.fold`), and whether a message's reference becomes a function */
   fold?: ((code: string, id: string, ref: string | null) => string | null) | null;
   refs?: boolean;
+  /** the page being built (its path from the root), for SN325's messages (`NextDeps.guard`) */
+  rel?: string;
+  /** each module imported dynamically, by resolved id: the modules that import it so (`NextDeps.guard`) */
+  dynBy?: Map<string, Set<string>>;
 }
+
+/**
+ * Why a nested build failed, as its error says (a check's whole message: `SN324 file:line:col …`, each line of it),
+ * without Rolldown's heading and the stack.
+ */
+export const why = (e: unknown): string => {
+  const lines = String((e as Error)?.message ?? e).split('\n').filter((l) => l.trim() && !/^Build failed/.test(l) && !/^\s+at /.test(l)).map((l) => l.replace(/^Error: /, ''));
+  return lines.join('\n') || String(e);
+};
 
 /** `r(f)` is `f`: a message referenced without a call, as `NextDeps.fold` writes it (left in a script: built again) */
 const MSG_REF = '\0sinter:msg-ref';
@@ -446,6 +478,14 @@ export function nextBackend(deps: NextDeps): NextBackend {
         load: (id) => (id === job.entry ? job.code : id === MSG_REF ? 'export const r = (f) => f;\n' : id.startsWith(DRAW_MEMO) ? drawMemo(id.slice(DRAW_MEMO.length)) : job.mods?.get(id) ?? (id.startsWith(BRIDGED) ? bridgeModule(job.bridge!, id.slice(BRIDGED.length))
           : id.endsWith(COPIED) ? readFileSync(id.slice(0, -COPIED.length), 'utf8') : null)),
         generateBundle(_, bundle) {
+          // SN325: what the page's script holds statically (not its draw module: the first script holds the same)
+          if (deps.guard && job.rel && !job.drawing) {
+            const by = job.dynBy, names = new Map([[job.entry, job.rel], ...[...(job.mods?.keys() ?? [])].map((k) => [k, job.rel!] as [string, string])]);
+            deps.guard({
+              getModuleIds: () => this.getModuleIds(), error: (m) => this.error(m),
+              getModuleInfo: (id) => { const m = this.getModuleInfo(id); return m && { importedIds: m.importedIds, dynamicImporters: [...(by?.get(id) ?? [])] }; },
+            }, { entry: job.entry, names });
+          }
           // (a probe: the modules the first script holds, and their exports)
           if (job.probe) for (const c of Object.values(bundle)) for (const id of (c as Chunk).moduleIds ?? []) job.probe.set(id, [...(this.getModuleInfo(id)?.exports ?? [])]);
         },
@@ -458,11 +498,14 @@ export function nextBackend(deps: NextDeps): NextBackend {
           if (i === undefined) job.dyn.set(at.id, (i = job.dyn.size));
           // (the specifier it is imported by: `data-sn-preload` names packages, build/preload.ts)
           if (!job.specs.has(at.id)) job.specs.set(at.id, spec);
+          if (importer) { job.dynBy ??= new Map(); let s = job.dynBy.get(at.id); if (!s) job.dynBy.set(at.id, (s = new Set())); s.add(importer); }
           return { id: `__SN_LAZY_${i}__`, external: true };
         },
         // (`__SN_DRAW__`: the runtime's adoption of a draw pass, rt/core.ts `DRAW`, only in a page that has one; a
         // transform, not a define: one builder serves every page)
-        transform: (code, id) => {
+        async transform(code, id) {
+          // (main's checks of an app module, as written: `NextDeps.check`)
+          if (deps.check && id !== job.entry && !job.mods?.has(id) && !id.startsWith('\0')) await deps.check(this, code, id);
           // (`__SN_DEV__`: the dev module's hooks, rt/core.ts `DEV`: never in a build)
           if (code.includes(DRAW_FLAG) || code.includes(DEV_FLAG)) return { code: code.replace(/(?<!declare const )\b__SN_DRAW__\b/g, job.draw ? 'true' : 'false').replace(/(?<!declare const )\b__SN_DEV__\b/g, 'false'), map: null };
           // (the page's messages and language, in the app's modules: `NextDeps.fold`)
@@ -522,6 +565,8 @@ export function nextBackend(deps: NextDeps): NextBackend {
         // the draw module (no runtime in it), then the page's scripts with the runtime's adoption of it (`DRAW_FLAG`)
         job.draw = false;
         job.fold = deps.fold?.(rel, p.lang ?? null) ?? null;
+        job.rel = rel;
+        job.dynBy = new Map();
         if (p.draw) { job.code = p.draw; job.drawing = true; try { draw = await one(); } finally { job.drawing = false; } job.draw = true; }
         if (p.rest) {
           // the first script as it is (what it holds), the rest module against it, then the first script again with
@@ -532,7 +577,7 @@ export function nextBackend(deps: NextDeps): NextBackend {
           await one();
           reset();
           const bridge: Bridge = { mods, keys: new Map() };
-          const gen = `${r!.root}/sinter-rest.html.js`;
+          const gen = `${r!.root}/${REST_ENTRY}`;
           job.code = `import f from ${JSON.stringify(gen)};\nsn$.r(f);\n` + (p.late ? PRELOAD : '');
           job.mods = new Map([[gen, p.rest]]);
           job.bridge = bridge;
@@ -549,7 +594,7 @@ export function nextBackend(deps: NextDeps): NextBackend {
         if (!first) { job.code = (p.rest ? p.whole : p.code) + fonts + (p.late ? PRELOAD : ''); first = await one(); }
         out.set(rel, { first, rest, draw });
       } catch (e) {
-        failed.push(`${rel}: ${String((e as Error)?.message ?? e).split('\n').find((l) => l.trim() && !/^Build failed/.test(l))?.replace(/^Error: /, '') ?? e}`);
+        failed.push(`${rel}: ${why(e)}`);
       }
     }
     if (failed.length) throw new Error(`sinter: the first-render script of ${failed.length} page(s) did not build:\n${failed.join('\n')}`);
@@ -576,7 +621,8 @@ export function nextBackend(deps: NextDeps): NextBackend {
       resolve: { alias: c.resolve.alias, conditions: c.resolve.conditions, dedupe: c.resolve.dedupe, preserveSymlinks: c.resolve.preserveSymlinks },
       plugins: [{
         name: 'sinter:next-lazy', enforce: 'pre', resolveId: (id) => (Object.values(input).includes(id) && id.startsWith('\0') ? id : resolveRt(id, effects())),
-        transform: (code, id) => {
+        async transform(code, id) {
+          if (deps.check && !id.startsWith('\0')) await deps.check(this, code, id);
           // (the messages each module calls: the pages that load it register their entries, `keysOf`)
           const m = deps.lazyMessages?.scan(code, id);
           if (m?.keys.length) keys.set(id.replace(/[?#].*$/, ''), m.keys);
@@ -767,5 +813,8 @@ export function nextBackend(deps: NextDeps): NextBackend {
     },
   };
   const preloadTag = (rel: string, href: string) => (!dev && late.has(rel) ? lateTag(href) : null);
-  return { compile, plugin, post: [sheets, fontWeightPlugin(), cspPlugin(deps.csp)], preloadTag, lazyFiles: (spec) => lazyFiles(spec) };
+  return {
+    compile, plugin, post: [sheets, fontWeightPlugin(), cspPlugin(deps.csp)], preloadTag, lazyFiles: (spec) => lazyFiles(spec),
+    code: (rel) => { const p = pages.get(rel); return p ? p.whole : null; },
+  };
 }

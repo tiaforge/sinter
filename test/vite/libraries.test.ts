@@ -324,6 +324,8 @@ test('the library in `lazy`, installed or linked: SN325 when another package bri
   for (const how of ['linked', 'installed'] as const) for (const c of cases) {
     // (other `exports` are written into the copy's package.json: the linked fixture has its own)
     if (c.exports && how === 'linked') continue;
+    // (the next back end has no early script: its first-render script is the page bundle, the other cases)
+    if (c.early && process.env.SINTER_BACKEND == 'next') continue;
     const lroot = join(root, `lazy-325-${how}-${c.name}-app`), at = `${how} ${c.name}`;
     cpSync(resolve(__dirname, '../fixtures/ui-app'), lroot, { recursive: true });
     mkdirSync(join(lroot, 'node_modules/@fixture'), { recursive: true });
