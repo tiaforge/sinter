@@ -1,5 +1,5 @@
 // @vitest-environment node
-// rt/signed-in.ts `guard` after the inline early script sent the visitor to sign in (gen/inline.ts `guard`,
+// rt/signed-in.ts `guard` after the early script (the head file) sent the visitor to sign in (gen/inline.ts `guard`,
 // `self.sn$si`): the page does not mount and does not navigate a second time (a second `location.replace` would
 // restart the navigation already under way).
 import { afterEach, expect, test } from 'vitest';

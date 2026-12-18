@@ -258,6 +258,13 @@ the plan keeps one module per page. A page with no handlers has no rest module.
 > preloaded from `<head>` (cached and code-cached on repeat visits). The rest module stays deferred. The CI rule
 > becomes: no blocking script in `<head>` besides the inline early-request script, no second renderer, at most one
 > end-of-body render script. The list below describes the earlier module-entry plan; 1.13 and 1.21 adapt it.
+>
+> **Superseded (draw-head, 2026-12-18).** Both modes are gone, with the inline early script: no page gets an inline
+> script. A shared head file (`app-head-<hash>.js`, parser-blocking, before the stylesheets) sets the CSS branches'
+> facts, runs the sign-in guard and starts the early requests; an async draw file draws the first frame and loads
+> the first-render file; a page without a draw file loads its first-render file async at the end of `<body>`
+> (rt/CONTRACT.md "The build", "Draw pass" 12). A strict `script-src 'self'` allows it, and the build adds no CSP
+> `<meta>` by default (one stops Chrome's preload scanner).
 > **Amended by D-draw (§2.4):** a page with a draw module gets its draw script in `<head>` and its first-render script
 > as a file after the first paint; the rules above hold for pages without one.
 
@@ -339,6 +346,10 @@ table, not a per-commit CI check (Q8 asks whether to add a CI trace job).
 ## 3. Delivery
 
 ### 3.1 The inline early script
+
+> **Superseded (2026-12-18):** the same code is now each page's function in the shared head file
+> (`app-head-<hash>.js`, `data-sn-head`), with no 800 B cap (the head file has its own ratchet). See rt/CONTRACT.md
+> "The early script: the head file".
 
 **What it does** (budget 200 to 400 B raw, minified; the build warns above 600 B and the caps script fails above
 800 B): reads the stored token of each API the page's early requests need; sets the CSS-branch attributes on
@@ -523,7 +534,7 @@ asks for).
   the manifest: `imports`, not `dynamicImports`), each file gzip -9 on its own, summed (the branch's
   `bench/bytes/attr.mjs` method);
 - caps (D9): RealWorld `index.html` ≤ 10,240 B; weather ≤ 6,144 B; every RealWorld `.js` file ≤ 69,632 B (68 KB);
-  inline early script ≤ 800 B raw;
+  inline early script ≤ 800 B raw (gone since 2026-12-18: no inline script; the head file has its own cap);
 - structure checks: no `<script src>` without `type="module"`, `defer` or `async` in any built page; at most two
   script files before first render; no chunk with modules of both `src/next/rt` and main's runtime (one renderer);
 - prints a per-module table (bytes by rt module, page code, app code), which each task's byte gate reads;
@@ -598,7 +609,7 @@ their dependency; 1.15, 1.16, 1.17, 1.18 in parallel after 1.13; 1.21 after 1.3 
 - Tests: main suite green; `test/next` green; behaviour on next with the phase's skip list (count reported, each
   reason one of: main's early script, later-phase feature, interpreter internals); weather 22/22 (dev server, as
   `e2e.sh` runs it); RealWorld e2e on a `swap: false` build, 140 minus the swap-only specs (the branch counted 5).
-- Bytes: caps pass in check mode (home ≤ 10 KB, weather ≤ 6 KB, scripts ≤ 68 KB, inline ≤ 800 B).
+- Bytes: caps pass in check mode (home ≤ 10 KB, weather ≤ 6 KB, scripts ≤ 68 KB, inline ≤ 800 B; the inline cap gone since 2026-12-18).
 - Timing (0.5's harness, cold, 4x CPU / 150 ms / 1.6 Mbps, HTTP/1.1, 7 runs, interleaved, real API and mock API):
   RealWorld home and article LCP and content shown within 16 ms of S1-A's hand-built build in the same run (S1's
   medians: home ≈ 880, article ≈ 896 against main 1016 / 1156), FCP within 16 ms of S1-A, login and weather not worse
@@ -669,7 +680,9 @@ every RealWorld page against main (D: no loss > 16 ms). Then the default flips t
   paint of what is above it. Options: inline only the page's own first-render code (small) and keep the shared runtime
   external; inline everything on the first visit only (needs a cookie or a server: out of scope for static hosts);
   or keep it external. Decide after S7's settings numbers and a phase-1 A/B on RealWorld home. Also: a CI trace job
-  for the first-render JS ms budget (§2.3), or a phase-gate number only?
+  for the first-render JS ms budget (§2.3), or a phase-gate number only? **Decided (2026-12-18): external.** No
+  inline code: it would not run under a strict CSP without a hash per page and build; the first frame is the draw
+  file's, and the first-render file is cached across pages and visits.
 
 **Risks.**
 - **R1. The 10 KB cap on RealWorld home.** Budget before first render: rt ≈ 6.4 KB (core 0.9, dom + if 1.1, list

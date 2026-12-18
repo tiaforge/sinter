@@ -139,23 +139,25 @@ What the build adds to the page and how it fits a strict policy:
 
 ### Content Security Policy
 
-On the next back end (`sinter({ backend: 'next' })`) a page has inline scripts: the head script
-(the CSS branches' facts, the early requests) and, with `next: { render: 'inline' }` (the default),
-the first-render script at the end of `<body>`. The build hashes every inline script of each built
-page (`sha256`) and allows exactly those, never `'unsafe-inline'`.
+On the next back end (`sinter({ backend: 'next' })`) sinter writes no inline script: a page's code
+is in files (the shared head file, the page's draw file, its first-render file), so a strict
+`script-src 'self'` allows it as it is. The inline scripts a built page can have are your own (an
+inline `<script>` in your HTML) and the Speculation Rules (`prefetch.html`). The build hashes each
+(`sha256`) and adds the hashes to the policies you have, never `'unsafe-inline'`.
 
-**The recommended setup needs nothing.** A built page whose scripts no policy of yours governs gets
-a CSP `<meta>` from the build, first in `<head>` (right after `<meta charset>`), before any script:
+**By default the build adds no CSP `<meta>`**: in Chrome a CSP `<meta>` stops the preload scanner, so
+the stylesheets behind the parser-blocking head file would be requested only once it has run
+(measured: first paint +170 ms on a throttled phone profile). A policy you send as a header costs
+nothing of the kind. With `csp: {}` (or `csp: { script: [...] }`) a built page whose scripts no
+policy of yours governs gets one, first in `<head>` (right after `<meta charset>`), before any script:
 
 ```html
-<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-…' 'sha256-…'">
+<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-…'">
 ```
 
-A page with no inline script (a draw page, whose head scripts are files) gets no `<meta>` by default:
-there is nothing to hash, and in Chrome a CSP `<meta>` stops the preload scanner, so the stylesheets
-behind a parser-blocking head script are requested only once it has run (measured: first paint
-+170 ms on a throttled phone profile). `csp: { script: [...] }` (or `csp: {}`) adds it to those
-pages too; a policy you send as a header costs nothing of the kind.
+Styles are not restricted by it. If your own policy restricts them (`style-src` or `default-src`
+without `'unsafe-inline'`, in a `<meta>` or in `public/_headers`), the rules for a page's CSS branches,
+which otherwise go in a `<style>` after the head file, go in a stylesheet file of their own.
 
 It holds `'self'`, the page's inline scripts' hashes and the origins of the external scripts the
 built HTML names (a `<script src>` or `<link rel="modulepreload">` on a CDN, an absolute `base`), and
@@ -163,7 +165,7 @@ nothing else: styles, images, fonts and requests are not restricted, so no app b
 inline script that the build did not write (injected markup, a server that changes a script's text)
 is refused. The dev server adds no `<meta>` (Vite's HMR runs inline scripts).
 
-A page gets it unless one of these already governs its scripts (has `script-src`, `script-src-elem`
+With `csp: { … }` a page gets it unless one of these already governs its scripts (has `script-src`, `script-src-elem`
 or `default-src`): a CSP `<meta>` of the page, or a `Content-Security-Policy` line in `public/_headers`
 whose URL pattern covers the page. Those get the hashes instead:
 
@@ -180,7 +182,7 @@ WebAssembly, and workers from `blob:` URLs. Add the sources such a page needs, o
 
 ```js
 sinter({ csp: { script: ['https://www.googletagmanager.com', "'wasm-unsafe-eval'"] } })
-sinter({ csp: false }) // no <meta>; the hashes still go to your own policies and csp.json
+sinter({ csp: false }) // the default: no <meta>; the hashes still go to your own policies and csp.json
 ```
 
 **Headers from your server or proxy.** A browser enforces every policy a page has, the header's and
@@ -193,15 +195,15 @@ Content-Security-Policy: frame-ancestors 'none'; base-uri 'self'; object-src 'no
 ```
 
 A header with `script-src` or `default-src` (which applies to scripts when `script-src` is absent)
-would refuse the inline scripts unless it names their hashes, which change with every build. If you
+would refuse the inline scripts (yours, the Speculation Rules) unless it names their hashes, which can
+change with every build. If you
 want such a header, send it with the hashes: the build writes them to `.sinter/csp.json`
 (`{ "version": 1, "script": [every hash], "pages": { "<file>": { "urls": [...], "script": [hashes] } } }`;
 `urls` are the paths the page is served at, `/article/:slug` from a `data-sn-path`), which the
 middleware of [sinter-axum](../packages/sinter-axum/README.md#content-security-policy) (`Csp`) and
 [Sinter.AspNetCore](../packages/sinter-aspnetcore/README.md#content-security-policy) (`UseSinterCsp`)
 read to add each page's hashes to the header. A path no page lists gets every page's hashes. The
-build's `<meta>` stays beside it (both apply); turn it off with `csp: false` if your header allows
-more than the `<meta>` does.
+build's `<meta>` (with `csp: { … }`) stays beside it (both apply).
 
 A directive that already allows every inline script (`'unsafe-inline'` with no hash or nonce) is left
 as it is, with an info line: a hash would turn it off for your own inline event handlers.

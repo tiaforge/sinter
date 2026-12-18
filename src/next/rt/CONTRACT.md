@@ -153,7 +153,7 @@ Import the functions, never `globalThis` timers or `fetch` directly. req.ts's `R
   own controller (`call.i.signal` replaced), gives each caller a `clone()` of the response, ends a caller's wait on its
   own abort and aborts the request when no caller waits. Side-effect import, on a page whose resources' URL code is the
   same but for the query (the generator's guess; main shares any two): two resources over one response (Caley's
-  `contacts` and `addressbooks`) send one request, and the inline script's early response (handover.ts: one taker)
+  `contacts` and `addressbooks`) send one request, and the head file's early response (handover.ts: one taker)
   serves both.
 - **res-call.ts** (task 1.8): `call(run)` is the extension of `<sn-resource call>`: the resource's URL function is the
   call's arguments' function (main's `call.args`), `run` main's compiled `call.run`, `($a, $c) => fn(...$a, $c)`. The
@@ -192,7 +192,7 @@ imports `@tiaforge-ui/sinter/next/fail` on pages with resources (1.8, as api; 1.
   `paginate: { keyset, … }` and `jump` are not here (no task yet; main's keyset moves are a later extension).
 - The request URL is the resource's URL, then `?` (or `&` if it has a query), then the page's parameters in this order:
   numbered `page|skip, size`; append `cursor fields…, size, direction` (a reload after appending: `size` = the items
-  loaded, `first`). The inline script (1.15) computes an early page request the same way (main's `withParams`
+  loaded, `first`). The early script (1.15) computes an early page request the same way (main's `withParams`
   re-encoded the base query; this does not).
 - `page(name, target)` compiles to `r.p(target)` on `$.$r`'s resource (`pg.rs[name]`). A computed target that is not a
   direction sets `$meta.<name>.error` (`page(name, "x"): not a direction`) and reports it through `fail`; the
@@ -524,16 +524,15 @@ in the package, export `./next/*`), and `@tiaforge-ui/sinter` to `api.ts`, in th
 other rt module must stay free of top-level effects, or a page that imports it only for them loses it.
 
 - **Builds**: Vite's page entry imports only the page's stylesheets (no module script is left for it). The
-  first-render module is bundled apart, one classic script (IIFE) per page, runtime included and tree-shaken, and runs
-  synchronously at the end of `<body>` (§2.2 as amended after S7): `next: { render: 'inline' }` (default) an inline
-  `<script>`; `'file'` one `<script src>` there and `<link rel="preload" as="script">` in `<head>`
-  (`SINTER_NEXT_RENDER` overrides). The split (1.12, below): the rest module is a later script.
-  So the mount runs while `document.readyState` is `loading`, with the body parsed: `page()`'s roots are all there.
-  `sinter({ firstPaint: false })` (the app says its static HTML is a good first frame) makes the script async:
-  inline `<script type="module" async>`, a file `<script async src>` (still preloaded). It does not wait for the
-  stylesheets: on a cold load it mounts while they load (the page's requests leave earlier, the parser reaches
-  `DOMContentLoaded` as main's does), and it may run after a first paint of the static HTML (a cached stylesheet).
-  The body is parsed either way; the mount reads no layout.
+  first-render module is bundled apart, one classic script (IIFE) per page, runtime included and tree-shaken: always
+  a file, never inline (sinter writes no inline script, "CSP" below). A page with a draw module ("Draw pass") has
+  its draw file load it (7). A page without one (`firstPaint: false`, or a page the generator draws nothing of) gets
+  `<script async src>` at the end of `<body>` (html.ts `withScripts`), the head file (12) still at the head mark for
+  its CSS branches' facts, its guard and its early requests. The split (1.12, below): the rest module is a later script.
+  An async script does not wait for the stylesheets: on a cold load it may mount while they load, or after a first
+  paint of the static HTML (which is the page's first frame: the CSS branches already decided by the head file).
+  The body is parsed when it runs whenever the HTML arrives before it (the usual case; `page()`'s roots are looked up
+  at mount, and the mount reads no layout).
 - **Dev**: the page's entry is the first-render module itself (a module script in `<head>`, deferred: it runs after
   the parse, before `DOMContentLoaded`); a change reloads the page.
 - What the generator leaves for a later task is a warning per page (`todo: 'skip'`), not an error, in phase 1.
@@ -627,15 +626,16 @@ branch a stored token opens once its resource loads is written before its anchor
   script loads them: after `load` (2 s after the first paint at most), at once when `localStorage['sn-fonts']` holds
   their URL. Called by the first-render module of a page whose stylesheet has fitted fallbacks (`NextDeps.fonts`).
 
-## The inline early script (task 1.15, gen/inline.ts)
+## The early script: the head file (task 1.15, gen/inline.ts)
 
-- In a build, each page without a draw module gets (at main's head mark, else at the start of `<head>`) one inline `<script>`
-  (a page with one gets no inline script: the same code is its draw file's first statement, "Draw pass" 12)
+- In a build, each page whose early code is not empty gets its function in the build's shared head file (`<script
+  src="/assets/app-head-<hash>.js" data-sn-head="<i>">`, at main's head mark, else at the start of `<head>`; "Draw
+  pass" 12), draw module or not; no page gets an inline script. The code
   that sets the CSS branches' facts (task 1.16: `data-sn-f<i>` on `<html>`, computed as branches.ts `headScript`
   computes them, with the names the requests read anyway) and starts the requests whose URL only the browser knows:
   it reads `location` (`$url` as url.ts reads it: the query's last value, the first `data-sn-path` pattern with as
   many segments), the stored token (req-token.ts's storage and key) and nothing else. (A fact the script cannot read,
-  over a list parameter, keeps branches.ts's own facts script, first in the same `<script>`, the cap for both.) Each
+  over a list parameter, keeps branches.ts's own facts script, first in the same function.) Each
   request goes out with `priority: 'high'`, the headers req.ts and req-token.ts send (`accept`, the API's static
   headers, the token header when one is stored, `configure({ early: { headers } })`'s), the API's credentials, and is
   put in `self[Symbol.for('sinter.er')]` (absolute URL -> `{ p, c, h, k? }`, handover.ts above: `h` the headers object
@@ -644,20 +644,18 @@ branch a stored token opens once its resource loads is written before its anchor
   adds them; code of any other shape leaves the resource to the page. A request whose API needs the token is made
   only with one stored; a path value `$hv` refuses skips that request only; a segment that does not decode, or storage
   that refuses, ends the script (the page's code sets nothing it needs: `unvary()` keeps the variants right).
-- `data-sn-signed-in` (signed-in.ts), on a page with a draw module (without one the page's own guard runs before the
-  first paint; the bytes stay out of its first render; with one, the code is in the draw file, "Draw pass" 12): first in the script, with no token stored (req-token.ts's storage and key) and
+- `data-sn-signed-in` (signed-in.ts): first in the function, with no token stored (req-token.ts's storage and key) and
   its condition true (a condition over `$url` the script prints as above, else no guard here), the visitor goes to the
   API's `signIn` as api.ts `signInTarget` sends them (the return URL in sessionStorage `sn:return` where the options
   allow it, a return parameter), with `location.replace`; then `<html>` is hidden, `self.sn$si` set, and the script
   stops (no fact, no request): before anything is painted, on draw pages too (main's head script did the same). Storage
   that refuses ends the script before the flag: the page's guard decides then. signed-in.ts `guard` with `sn$si` set
   stops the mount without navigating again (a second `replace` would restart the navigation); the draw module draws
-  nothing (its own guard: then only `self.sn$si`) and its loader requests nothing ("Draw pass" 7). (In the draw file
-  there is no inline cap: every guard the script can print is there, RealWorld's home's too.)
+  nothing (its own guard: then only `self.sn$si`) and its loader requests nothing ("Draw pass" 7). There is no size
+  cap on the function (the head file has its own ratchet, caps.ts `CAPS.early`): every guard and every request the
+  script can print is there (RealWorld's home's guard, its profile's articles).
 - A constant URL a link can request as the page will (main's `preloaded`: no token, no headers, no `model`) is a
   `<link rel="preload" as="fetch" crossorigin>` instead; an API on another origin gets a `preconnect` link.
-- Cap (a page without a draw module): 800 B raw (caps.ts `CAPS.inline`) for the whole head script, facts and requests; over it, the request whose removal shrinks the script most is left to the
-  page, one by one (the build's info line lists them); a script over 600 B is a warning.
 - Source: `CompiledParts.prefetch` compiled with `backend: 'next'` (compiler addition 1): each entry's resource name
   `n`, its API's settings `a` (into `as`), `r` needs the token, `p` preloaded, `l` waits for the page (`lo`,
   `loadsLate`, an origin not allowed). Main's parts are unchanged.
@@ -669,30 +667,32 @@ branch a stored token opens once its resource loads is written before its anchor
   these constant headers. Without it, an app with middleware sends early only what main's early file would
   (`changesRequests`, compiler `loadsLate`: an API's own token requests, operations the spec says are public). A middleware that changes a request anyway makes a second request (handover.ts aborts the early
   one), except a preload link's, which the browser matches by URL.
-- `data-sn-signed-in` is not in the script (it did not fit the cap beside RealWorld home's requests): the page's
-  first-render code calls **`guard(pg, { s, k }, signIn, f?)`** (signed-in.ts) after `url()`: no token stored and `f`
-  true, the visitor goes to `signIn` (`replace`, the return URL as api.ts stores it), the document is hidden, and the
-  mount returns (`pg.si`). Asked again when req-token.ts's `T.changed` runs, until the page is destroyed (a 401 that
-  took the token; `signOut()` does not call it, so it leaves the page to its handler). On a `$url` change: phase 2.
+- A guard the script cannot print (a condition over what it does not read) stays the page's: its first-render code
+  calls **`guard(pg, { s, k }, signIn, f?)`** (signed-in.ts) after `url()`: no token stored and `f` true, the visitor
+  goes to `signIn` (`replace`, the return URL as api.ts stores it), the document is hidden, and the mount returns
+  (`pg.si`). Asked again when req-token.ts's `T.changed` runs, until the page is destroyed (a 401 that took the token;
+  `signOut()` does not call it, so it leaves the page to its handler). On a `$url` change: phase 2.
 
 ## CSP, font preloads, `data-sn-preload` (tasks 1.17, 1.19)
 
-- **CSP** (gen/csp.ts, build/csp.ts: a post plugin, after every other HTML change): each built page's inline scripts
-  (classic, module, speculation rules, import maps; not `src`, not JSON) are hashed (`sha256`, the text as written);
-  a CSP `<meta>` gets its page's hashes, the app's `_headers` policies the hashes of the pages their pattern covers
-  (`'unsafe-inline'` without a hash or nonce is left alone); `.sinter/csp.json`
+- **CSP** (gen/csp.ts, build/csp.ts: a post plugin, after every other HTML change). Sinter writes no inline script
+  on this back end: a page's inline scripts are the app's own and the Speculation Rules (vite.ts, both back ends).
+  Each is hashed (`sha256`, the text as written; classic, module, speculation rules, import maps; not `src`, not
+  JSON); a CSP `<meta>` of the page gets its page's hashes, the app's `_headers` policies the hashes of the pages
+  their pattern covers (`'unsafe-inline'` without a hash or nonce is left alone); `.sinter/csp.json`
   (`{ version: 1, script, pages: { <file>: { urls, script } } }`, for sinter-axum's `Csp` and Sinter.AspNetCore's
-  `UseSinterCsp`). A page whose scripts neither governs (no `script-src`, `script-src-elem`, `default-src`) gets the
-  build's own `<meta>`, first in `<head>` after `<meta charset>`: `script-src 'self'`, its hashes, the origins of the
-  external scripts its HTML names (`<script src>`, modulepreload, `data-sn-late`) and `csp: { script }`, nothing else;
-  none with `csp: false`, on a page with an inline event handler or `javascript:` URL, or in dev; and by default none
-  on a page without inline scripts (a draw page): a CSP `<meta>` stops Chrome's preload scanner, so every request of
-  the page starts later, and the stylesheets behind a parser-blocking head script only once it has run (draw-head
-  measurement 2026-12-17, RealWorld cold h1 throttled, 7 runs, the draw file as a sync script before the stylesheets:
-  stylesheet requests at 396 ms with the `<meta>`, 182 without, FCP 672 vs 480; with today's async draw script every
-  request ~15-20 ms later with it, FCP 456 vs 440 on login). `csp: { script }` (also `{}`) puts it on those pages
-  too (the app asks for it). An inline script
-  added after the build, or one whose text the server changes, is refused under such a policy.
+  `UseSinterCsp`). By default (and with `csp: false`) the build adds no `<meta>`: a CSP `<meta>` stops Chrome's
+  preload scanner, so every request of the page starts later, and the stylesheets behind the parser-blocking head
+  file only once it has run (draw-head measurement 2026-12-17, RealWorld cold h1 throttled, 7 runs: stylesheet
+  requests at 396 ms with the `<meta>`, 182 without, FCP 672 vs 480). With `csp: { script }` (also `{}`) a page whose
+  scripts no policy governs (no `script-src`, `script-src-elem`, `default-src`) gets the build's own `<meta>`, first
+  in `<head>` after `<meta charset>`: `script-src 'self'`, its hashes, the origins of the external scripts its HTML
+  names (`<script src>`, modulepreload, `data-sn-late`) and the sources given, nothing else; none on a page with an
+  inline event handler or `javascript:` URL, or in dev. An inline script added after the build, or one whose text
+  the server changes, is refused under such a policy. A page whose own policy refuses an inline `<style>` (its
+  `<meta>`, also one another plugin wrote, or a `_headers` line; `style-src`/`style-src-elem`/`default-src` without
+  `'unsafe-inline'`, gen/csp.ts `refusesInlineStyle`) gets its CSS branches' rules as a stylesheet file
+  (`<page>-sn-<hash>.css`, plugin.ts `sheets`) instead of the `<style>`.
 - **Font preloads** (build/fonts.ts): none by default; a page whose `<link rel=preload as=font>` files weigh more than
   its scripts plus its JSON data (gzip) is a build warning.
 - **`data-sn-preload`** (build/preload.ts, rt/preload.ts): on a page with a first-render script, each chunk is an inert
@@ -725,8 +725,8 @@ branch a stored token opens once its resource loads is written before its anchor
 A page may get a **draw module** (`GeneratedPage.draw`): straight-line code, generated from the same plan and the same
 template HTML as the paint pass, that draws the paint pass's DOM before the runtime is loaded. The build bundles it
 into one classic script (IIFE; it may import the app's helpers and the pure rt functions the paint pass writes with: dom.ts's writers, url.ts, helpers; never core.ts or a stateful module), `<script async
-src>` (`blocking="render"` on a page whose first frame depends on a stored token, 1) where main's head scripts went (no inline script beside it, 12; before the stylesheets; no
-build CSP `<meta>`: a page without inline scripts gets none by default, "CSP" above). The runtime's paint pass then **adopts** what it drew instead of making it again. The rules below
+src>` after the head file and the CSS branches' rules (12), before the stylesheets; no inline script beside it, and
+no build CSP `<meta>` by default ("CSP" above). The runtime's paint pass then **adopts** what it drew instead of making it again. The rules below
 are the whole interface; nothing else of the draw module is seen by the runtime.
 
 1. **When it draws.** Top level (it runs as soon as it arrives, usually before the stylesheets): preparation only
@@ -739,10 +739,10 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    RealWorld home's repeat visit CLS 0.769 (the sidebar moved when the feed was drawn), Caley search's repeat and
    returning visits' content +26..+56 ms; without it, cold unchanged, those cells pass. Its cost: Caley's settings'
    repeat visit, where main paints its shell first, FCP +20..+36 ms against main (draw-paint gate, 11 runs; with the
-   postponement −36), its content −76..−131 (with it −62). **`blocking="render"`** when
-   the first frame depends on a stored token (emit-draw.ts `Draw.token`, gen's `drawToken`: a sign-in guard, or a
-   resource it draws whose request sends the token; build/html.ts `withDraw`'s `block`): the HTML's static frame is
-   then right for no visitor, so it must not paint before the drawing. Without it, over HTTP/2 the stylesheets
+   postponement −36), its content −76..−131 (with it −62). **`blocking="render"`** (draw-paint, removed with
+   draw-head's head file, 12, and the cleanup of 2026-12-18) was set when the first frame depended on a stored token
+   (a sign-in guard, or a resource drawn whose request sends the token): the HTML's static frame was then right for
+   no visitor. Since the head file decides the CSS branches and the guard before the first paint, it is. Without it, over HTTP/2 the stylesheets
    come with the draw file and the static frame painted before the draw ran: RealWorld's home shifted when its navbar's
    links and banner were drawn (CLS 0.043 signed out, 0.234 signed in, profile 0.020 signed in) and its editor showed
    before the sign-in redirect on repeat visits (5 of 7). Only then: on a page with no token, the static frame paints
@@ -765,7 +765,7 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    comment, rows in item order). Values (text, attributes, classes, styles, `hidden`) are written as the paint pass's
    writers write them, on template nodes and on the page's own nodes (`data-sn` roots). It draws nothing the paint
    pass would not render synchronously (a branch waiting for a resource not embedded or early-read (11), a promise, the rest module's
-   templates, a closed dialog's content). In a build (`GenOpts.headFile`, 12) the page keeps its CSS-branch variants (§3.2) and
+   templates, a closed dialog's content). In a build (12) the page keeps its CSS-branch variants (§3.2) and
    held placeholders: the drawing first removes the variants (`[data-sn-v]:not([data-sn-h])`, the mount's `unvary()`),
    and after the roots each held placeholder whose anchor's condition holds or whose resources are not loading (the
    mount's `hold()`, tested at once; a drawing again tests again). A branch a
@@ -802,9 +802,9 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    (`requestAnimationFrame`: no frame is drawn before the stylesheets are in, so the request leaves as soon as they
    are, not beside them), and run after that frame is painted (its response is a later task); nothing with `sn$si`.
    Preloaded with the stylesheets only when the page's first frame waits for data the draw cannot draw (a resource
-   not embedded: `<link rel="preload" as="script">` after the stylesheets, html.ts `withDraw`): the content needs the
+   not embedded: `<link rel="preload" as="script">` after the stylesheets, html.ts `withScripts`): the content needs the
    runtime, and a request after the first paint cost RealWorld's article +200 ms of shown (its profile, whose
-   articles the inline script's cap leaves to the page: LCP +52 ms vs main without it, FCP +44 with it); a page
+   articles the inline script's cap then left to the page: LCP +52 ms vs main without it, FCP +44 with it); a page
    the draw shows whole is not preloaded, nor one whose waiting data the HTML requests (`<link rel="preload"
    as="fetch">`: RealWorld's home, its tags; build/plugin.ts `waitsForData`): any preload, `fetchpriority=low` too,
    slows the stylesheets (Chrome does not hold a preload back for them; Caley's contacts +72 ms FCP, RealWorld's
@@ -823,8 +823,9 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    draw script: if the draw script's top level did not run to its end, there is no first-render script, so `sn$T` is
    always there when `page()` needs it. (gen/draw-adopt.test.ts: every covered fixture drawn, then mounted with the
    shared `T`, equals the page mounted alone.)
-10. **Caps (HARD, caps.ts).** A page's draw script ≤ its cap (`CAPS.draw`, `drawCap`: gzip -9), its early code
-   included (12), and no inline script beside it; over the cap, or with one, `caps --check` fails. The caps are a
+10. **Caps (HARD, caps.ts).** A page's draw script ≤ its cap (`CAPS.draw`, `drawCap`: gzip -9; its early code is
+   the head file's, under `CAPS.early`, 12), and no first-render script in the HTML beside it; over the cap, or with
+   one, `caps --check` fails. The caps are a
    ratchet per app and page (user decision 2026-12-17, replacing the flat 4096 B cap): each page's draw script as it
    was when they were set, rounded up to the next 128 B like the first-render caps, so a page cannot grow; a cap is
    lowered when its page shrinks and never raised without the user; an unlisted page's is 4096 B (`default`). A page
@@ -839,8 +840,7 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    ±0 / −200 / −206, cold h2 +8 / −152 / −165, signed in cold h2 +12 / −168 / −173. Caley (outside the repository's caps check) has pages over 4096 B
    as well (settings, search, tasks, mail view); its gate cells are the evidence for its pages. `caps --report` prints
    each page's draw bytes, its cap and its bytes before first paint.
-11. **The early requests' responses** (handover.ts's map, "The inline early script"; on a draw page made by the draw
-   file itself, 12). On a page whose draw module
+11. **The early requests' responses** (handover.ts's map, "The early script: the head file", 12). On a page whose draw module
    draws a resource the head script requests, the module's top level reads, for each entry of the map, a 2xx JSON
    response's body from a `clone()` as it arrives (the response itself is never read: it stays the runtime's) and
    leaves it on the entry as `b` (a failure, another status or type, an abort: no `b`). The drawing takes a resource's
@@ -860,47 +860,33 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    the paint pass with the same responses loaded; then mounted: the same at once, every drawn node kept, no request
    sent again.
 
-12. **A head file (draw-head, 2026-12-17; builds, `GenOpts.headFile`).** The early code below (the CSS branches'
-   facts on `<html>` first, then the sign-in guard, the requests, the handover map) is no longer the draw module's
-   first statement but a head file, a classic `<script src>` where main's head scripts went, before the stylesheets,
-   which the parser waits for (as main's head scripts). One file for every draw page of the build, `app-head-<hash>.js`
-   (each page's code a function, picked by the script element's `data-sn-head`; the same code once), so the browser
-   has it cached on every later page: a file per page (`SINTER_NEXT_HEAD=page`, `<page>-head-<hash>.js`) cost a round
-   trip on each cross-page load (draw-head gate, 11 runs, throttled h1: RealWorld home → login shown 393 ms per page,
-   247 shared, blk 400, main 618; editor signed out → login shown 722 / 586, blk 773, main 805; cold FCP/LCP the same
-   within noise: home 432/596 vs 440/596, login 432 both, article 464/748 vs 460/740; RealWorld's file: 1101 B gzip for
-   seven pages, a page's own 311..735). Then the CSS branches'
-   rules in a `<style>` (no stylesheet file: on a page without a paint stylesheet that is one more render-blocking
-   request; in the paint stylesheet when the page's own CSP `<meta>` governs styles, html.ts `stylesInSheet`); then
-   the draw script, `async`, never `blocking="render"` (`Draw.token` is not used in a build). The HTML with its
-   branches is the right first frame for every visitor (signed in or out, any browser) without the draw, which
-   draws the rest when it comes. Possible since the build adds no CSP `<meta>` to a page without inline scripts
-   ("CSP"): with it Chrome's preload scanner does not run, and a parser-blocking script before the stylesheets cost
-   FCP +164..+192 ms. The draw module knows what the file did (`DrawIn.pre` with no code: its guard only reads
-   `self.sn$si`, a resource after an unconditional guard needs no token test, the handover map read with `?.`).
-   Caps: the head file has its own ratchet (`CAPS.early`, gzip -9), and is not counted as one of the page's script
-   files (it holds what the inline script held). Below: the delivery before draw-head, still what `function` format
-   (render(), tests) and a build without `headFile` do.
+12. **The head file (draw-head, 2026-12-17; every page since the cleanup of 2026-12-18).** The early code ("The early
+   script": the CSS branches' facts on `<html>` first, then the sign-in guard, the requests, the handover map) is a
+   head file, a classic `<script src>` where main's head scripts went, before the stylesheets, which the parser waits
+   for (as main's head scripts). One file for every page of the build, `app-head-<hash>.js` (each page's code a
+   function, picked by the script element's `data-sn-head`; the same code once), so the browser has it cached on
+   every later page: a file per page cost a round trip on each cross-page load (draw-head gate, 11 runs, throttled
+   h1: RealWorld home → login shown 393 ms per page, 247 shared, main 618; editor signed out → login shown 722 / 586,
+   main 805; RealWorld's file: 1101 B gzip for seven pages, a page's own 311..735). Then the CSS branches' rules in a
+   `<style>` (no stylesheet file: on a page without a paint stylesheet that is one more render-blocking request; in
+   the paint stylesheet, or a file of their own, where the page's CSP refuses a `<style>`: "CSP"); then the draw
+   script, `async`, never `blocking="render"`, or on a page without a draw module the first-render script, `async`
+   at the end of `<body>` ("The build"). The HTML with its branches is the right first frame for every visitor
+   (signed in or out, any browser) without the draw, which draws the rest when it comes. Possible since the build
+   adds no CSP `<meta>` ("CSP"): with it Chrome's preload scanner does not run, and a parser-blocking script before
+   the stylesheets cost FCP +164..+192 ms. The draw module knows what the file did (`DrawIn.pre`: its guard only
+   reads `self.sn$si`, a resource after an unconditional guard needs no token test, the handover map read with
+   `?.`, as the file may be absent). Caps: the head file has its own ratchet (`CAPS.early`, gzip -9), and is not
+   counted as one of the page's script files.
 
-   **No inline script: the draw file makes the early requests.** A page with a draw module has no inline script (so
-   no script hash, and no build CSP `<meta>` by default, as main's pages, whose head scripts are files). The inline early
-   script's code (gen/inline.ts `earlyHead`, "The inline early script": the sign-in guard, then the requests, the
-   handover map `self[Symbol.for('sinter.er')]`) is the draw module's first statement, after its imports and before
-   anything else at its top level (gen/index.ts, `DrawIn.pre`; `EarlyHead.script` null, `inDraw`), with no inline cap
-   (the draw file's cap counts it): every request the script can print goes early (RealWorld's profile's `articles`,
-   which the 800 B cap left to the page), and every guard it can print is there (RealWorld's home's). A draw page has
-   no CSS-branch variants (2), so there are no facts to set before the first paint: what the inline script set on
-   `<html>` there was only the guard's `hidden`. The draw file is `async`: its early requests leave when it has
-   arrived and run (it is requested first, before the stylesheets), not when the parser reaches `<head>`; a signed-out
-   visitor is sent to sign in when it runs, which on HTTP/1.1 behind slow stylesheets could be after a first frame of
-   the HTML's static frame (measured, RealWorld's editor signed out, cold h1 throttled: never painted in 7 runs, the
-   redirect at 404 ms as main's 405, the inline script's 195; sign-in shown 632 ms, main 806). Measured against the
-   inline script (cold h1 throttled, 7 runs): RealWorld's home LCP +128 ms (its articles leave a file's round trip
-   later; still −192 vs main), article and profile FCP −30 (the HTML is lighter), profile LCP −76 (its articles drawn),
-   login and Caley the same; `fetchpriority="high"` on the draw script changed nothing (home CLS 0.04). The drawing's own guard then only reads
-   `self.sn$si` (a condition the script cannot print keeps the drawing's full guard); the loader (7) requests nothing
-   with it set; the runtime's guard (signed-in.ts) does not navigate again. In `function` format (render(), the tests)
-   no early code is put in: the inline script stays (gen/inline.test.ts, test/next/build/build.test.ts).
+   **What it replaced** (removed 2026-12-18 with the switches `SINTER_NEXT_DRAW`, `SINTER_NEXT_HEAD`,
+   `SINTER_NEXT_RENDER` and `sinter({ next: { render } })`): an inline early script at the head mark under an 800 B
+   cap (requests over it left to the page), the first-render code inline at the end of `<body>` (or a `'file'`
+   mode), and before the head file the draw module's first statement as the early code. No inline script means no
+   script hash to keep in step with a server's policy and no build `<meta>`; a page without a draw module (RealWorld
+   under `firstPaint: false`, examples/weather) costs the first-render file's round trip where the inline code had
+   none. In `function` format (render(), the tests) the early code is `EarlyHead.script` as before
+   (gen/inline.test.ts).
 
 ### The draw module's templates (gen/emit-draw.ts `firstFrame`; implements point 9's draw side)
 

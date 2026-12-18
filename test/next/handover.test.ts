@@ -1,5 +1,5 @@
 // @vitest-environment node
-// The inline early script's responses taken by the request core (src/next/rt/handover.ts, docs/proposals/
+// The early script (the head file)'s responses taken by the request core (src/next/rt/handover.ts, docs/proposals/
 // next-backend.md §3.1): by URL, once, only when the request at the end of the app's middleware chain is the one the
 // script sent (method, credentials, headers); else the early one is aborted and the request goes out itself. At
 // `load`, what nothing took is aborted. (Node's Request, the browser's semantics; a window's `load` stood in for.)

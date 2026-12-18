@@ -1,4 +1,4 @@
-// Takes the responses of the page's inline early script (docs/proposals/next-backend.md §3.1), imported only by pages
+// Takes the responses of the page's early script (the head file) (docs/proposals/next-backend.md §3.1), imported only by pages
 // that have one. The contract, which the script writes before the page's modules run:
 //
 //   globalThis[Symbol.for('sinter.er')] = new Map([[absoluteUrl, { p: fetchPromise, c: abortController, h: headers, k?: credentials }]])

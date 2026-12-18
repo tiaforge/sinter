@@ -15,7 +15,7 @@ import { REPO, WORK, mainCheckout, workDir, takeLock } from './util.mjs';
 const SKIP = /^(bench|docs|test|e2e|editors|\.github)\//;
 
 export async function resolveBuild(spec0, app, { rebuild = false, log = console.error } = {}) {
-  // `<spec>+NAME=value+…`: environment for both builds (e.g. `.+SINTER_BACKEND=next+SINTER_NEXT_RENDER=file`), in the key
+  // `<spec>+NAME=value+…`: environment for both builds (e.g. `.+SINTER_BACKEND=next`), in the key
   const [spec, ...envs] = spec0.split(/\+(?=[A-Z][A-Z0-9_]*=)/), env = Object.fromEntries(envs.map((e) => e.split(/=(.*)/s).slice(0, 2)));
   if (envs.length && (spec.startsWith('git:') ? false : fs.existsSync(path.join(spec, 'index.html')))) throw new Error(`${spec0}: environment settings need a source to build`);
   if (!spec.startsWith('git:') && fs.existsSync(path.join(spec, 'index.html')) || app.isBuilt?.(spec)) return path.resolve(spec);

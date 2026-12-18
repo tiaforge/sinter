@@ -17,7 +17,7 @@ import { T, read } from './req-token.js';
  * between them); a page that stays asks again when the token goes or comes (`T.changed`), until it is destroyed.
  */
 export const guard = (pg: Page & { si?: true }, t: { s: 'l' | 's'; k: string }, i: string | LoginRedirectOptions, f?: ($: any) => unknown): boolean => {
-  // (the inline early script sent the visitor already, gen/inline.ts `guard`: not again, which would restart the navigation)
+  // (the early script (the head file) sent the visitor already, gen/inline.ts `guard`: not again, which would restart the navigation)
   if (pg.si || (globalThis as { sn$si?: true }).sn$si) return (pg.si = true);
   try {
     if (!read(t as never) && (!f || f(pg.$))) {

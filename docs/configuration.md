@@ -106,8 +106,8 @@ On the next back end (`backend: 'next'`), builds only. [docs/security.md](securi
 
 | Option | Default | Purpose |
 | --- | --- | --- |
-| `csp` | on | a built page whose scripts no policy of yours governs (no CSP `<meta>`, no `_headers` policy with `script-src` or `default-src`) gets a CSP `<meta>` first in `<head>`: `script-src 'self'`, its inline scripts' hashes, the origins of the external scripts its HTML names, nothing else; only a page with inline scripts (one without, a draw page, gets none: in Chrome a CSP `<meta>` stops the preload scanner, which delays every request after a blocking script). `false` adds none (your own policies still get the hashes) |
-| `csp.script` | `[]` | more sources for that `<meta>`'s `script-src`: origins your code loads scripts from at runtime, `'wasm-unsafe-eval'` (`csp: { script: ['https://cdn.example'] }`); with `csp: { … }` (even `{}`) every such page gets the `<meta>`, inline scripts or not |
+| `csp` | no `<meta>` | sinter writes no inline script on this back end, so its code needs only `script-src 'self'`. The hashes of a page's inline scripts (your own, the Speculation Rules) go into the policies you have (a CSP `<meta>`, `public/_headers`) and `.sinter/csp.json`; no page gets a `<meta>` of the build's (in Chrome a CSP `<meta>` stops the preload scanner). `false`: the same |
+| `csp.script` | `[]` | with `csp: { … }` (even `{}`) a built page whose scripts no policy of yours governs (no CSP `<meta>`, no `_headers` policy with `script-src` or `default-src`) gets a CSP `<meta>` first in `<head>`: `script-src 'self'`, its inline scripts' hashes, the origins of the external scripts its HTML names, and these sources: origins your code loads scripts from at runtime, `'wasm-unsafe-eval'` (`csp: { script: ['https://cdn.example'] }`) |
 
 ### Fonts
 

@@ -464,7 +464,7 @@ export interface PrefetchParts {
   res: Array<{
     u: number; i?: string; t?: string; k?: 1; q?: Record<string, string>; sp?: { k: string; s: number; o?: 1 };
     /**
-     * `backend: 'next'` only (the inline early script reads these, docs/proposals/next-backend.md §1.8, §3.1): `n` the
+     * `backend: 'next'` only (the early script (the head file) reads these, docs/proposals/next-backend.md §1.8, §3.1): `n` the
      * resource's name; `a` its API's request settings (an index into `as`, as `EarlyIR.res[i].a`); `r` its operation
      * needs the token (with none stored it is not requested); `p` the HTML preloads it (`<link rel="preload" as="fetch">`:
      * a fixed URL a link can request as the page will, main's `preloaded`); `l` it is not requested before the page's

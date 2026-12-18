@@ -1,4 +1,4 @@
-// The inline early script and the page module together (task 1.15): RealWorld's home, its head script run first at
+// The early script (the head file) and the page module together (task 1.15): RealWorld's home, its head script run first at
 // the page's URL with a token stored, then the generated module mounted with rt/handover.ts in the request core.
 // The page's own requests (req.ts, req-token.ts: the headers, the credentials) are the ones the script sent: each is
 // taken from the map, none goes out again. (happy-dom; the module registry is this file's own, so handover.ts reads

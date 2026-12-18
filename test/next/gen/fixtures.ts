@@ -137,7 +137,7 @@ export const FIXTURES: Record<string, Fixture> = {
     apis: { main: { base: '/api', default: true, token: { storage: 'local:jwt', scheme: 'Token', required: ['GET /articles/feed'], signIn: '/login' },
       operations: { 'GET /articles': { select: 'articles', key: 'slug', total: 'articlesCount', query: ['tag', 'offset', 'limit'] }, 'GET /articles/feed': { select: 'articles', key: 'id', query: ['before', 'limit', 'direction'] } } } },
   },
-  // the inline early script's page (task 1.15): `$url` from two path patterns and the query, an API on another origin
+  // the early script (the head file)'s page (task 1.15): `$url` from two path patterns and the query, an API on another origin
   // with a token (one request needs it), a constant URL (a preload link), a request whose URL reads state (not early)
   inline: {
     html: `<!doctype html><html lang="en" data-sn-path="/article/:slug /p/:user/:tab"><head><title>t</title></head><body>
@@ -191,7 +191,7 @@ export const FIXTURES: Record<string, Fixture> = {
 <ul><template data-sn-for="i in items" data-sn-key="i.id"><li data-sn-text="i.name"></li></template></ul>`),
     apis: { main: { base: '/api', default: true, token: { storage: 'local:jwt', scheme: 'Token', required: ['GET /user'] }, operations: { 'GET /user': {}, 'GET /items': {} } } },
   },
-  // `data-sn-signed-in` (the inline early script's guard): the bare attribute, `signIn` a path; then a condition over
+  // `data-sn-signed-in` (the early script (the head file)'s guard): the bare attribute, `signIn` a path; then a condition over
   // `$url` and `loginRedirect`'s options (a return parameter, allowed paths)
   guard: {
     html: `<!doctype html><html lang="en" data-sn-path="/edit /edit/:slug" data-sn-signed-in><head><title>t</title></head><body>

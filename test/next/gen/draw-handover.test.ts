@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-// The draw pass and the inline early script's responses (CONTRACT.md "Draw pass" 11, rt/handover.ts): a page like
+// The draw pass and the early script (the head file)'s responses (CONTRACT.md "Draw pass" 11, rt/handover.ts): a page like
 // RealWorld's article, its head script run first (its requests answered when the test says), then the draw module (it
 // reads each 2xx JSON response's body from a clone as it comes), drawn at the "end of parsing" with what has come,
 // drawn again for what comes after. Equality: what is drawn is what the paint pass alone shows with the same responses
