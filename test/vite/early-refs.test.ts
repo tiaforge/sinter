@@ -80,7 +80,7 @@ for (const lang of ['en', 'de']) for (const name of Object.keys(PAGES)) {
     const path = `/${lang}/${name}/`, context = await browser.newContext();
     const held = await context.newPage();
     await held.addInitScript(() => localStorage.setItem('sn:on', 'true'));
-    await held.route('**/assets/*.js', (r) => (/-head-/.test(r.request().url()) ? r.continue() : r.abort()));
+    await held.route('**/assets/*.js', (r) => (/-head-|-draw-/.test(r.request().url()) ? r.continue() : r.abort()));
     await held.goto(`${origin}${path}`, { waitUntil: 'domcontentloaded' });
     await held.waitForFunction(() => !!document.getElementById('e')?.textContent);
     const early = await held.evaluate(() => document.getElementById('e')!.textContent);

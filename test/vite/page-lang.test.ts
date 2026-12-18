@@ -71,19 +71,22 @@ async function texts(out: string, early: boolean) {
     await tab.route('**/assets/*.js', (r) => {
       const url = r.request().url();
       scripts.push(url);
-      return early && !/-head-/.test(url) ? r.abort() : r.continue();
+      return early && !/-head-|-draw-/.test(url) ? r.abort() : r.continue();
     });
     await tab.goto(`http://127.0.0.1:${port}/`);
     await tab.waitForFunction(() => document.getElementById('n')!.textContent !== '');
     if (!early) await tab.waitForFunction(() => document.getElementById('l')!.textContent !== '');
     const got = await tab.evaluate(() => Object.fromEntries(['c', 'd', 'n', 'l'].map((id) => [id, document.getElementById(id)!.textContent])));
-    return { got, heads: scripts.filter((s) => /-head-/.test(s)).length };
+    return { got, heads: scripts.filter((s) => /-head-|-draw-/.test(s)).length };
   } finally { await browser.close(); site.close(); }
 }
 const long = (l: string) => new Intl.DateTimeFormat(l, { dateStyle: 'long' }).format(new Date('2026-01-26T10:00:00Z'));
 
 test.skipIf(!chromium)('the head scripts\' first paint and the page module write German; $locale is "de"', async () => {
   const want = { c: '11. November 2026', d: long('de'), n: '1.234,5', l: 'de' };
+  // (the next back end: no head script paints this page, its draw script does not cover it; the first-render script
+  // writes it, in German)
+  if (process.env.SINTER_BACKEND == 'next') return void expect((await texts(plain, false)).got).toEqual(want);
   const first = await texts(plain, true);
   expect(first.heads).toBeGreaterThan(0);
   expect(first.got).toEqual(want);

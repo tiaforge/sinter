@@ -203,7 +203,7 @@ describe.skipIf(!chromium)('in Chromium, on the built site', () => {
       await context.addInitScript(() => localStorage.setItem('sn:on', 'true'));
       const held = await context.newPage(), errors: string[] = [];
       for (const p of [held]) { p.on('pageerror', (e) => errors.push(String(e))); }
-      await held.route('**/assets/*.js', (r) => (/-head-/.test(r.request().url()) ? r.continue() : r.abort()));
+      await held.route('**/assets/*.js', (r) => (/-head-|-draw-/.test(r.request().url()) ? r.continue() : r.abort()));
       await held.goto(`${server.origin}/${path}`, { waitUntil: 'domcontentloaded' });
       await held.waitForFunction(() => !!document.getElementById('e')?.textContent);
       const early = await held.evaluate(() => document.getElementById('e')!.textContent);

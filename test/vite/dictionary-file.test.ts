@@ -265,7 +265,7 @@ describe.skipIf(!chromium)('in Chromium, on the built site', () => {
 
   test('the first paint, the page module and the dictionary file held back: the head script shows its message from the page', async () => {
     const { p, errors } = await fresh({ 'sn:on': 'true' });
-    await p.route('**/assets/*.js', (r) => (/-head-/.test(r.request().url()) ? r.continue() : r.abort()));
+    await p.route('**/assets/*.js', (r) => (/-head-|-draw-/.test(r.request().url()) ? r.continue() : r.abort()));
     await p.goto(`${server.origin}/de/`, { waitUntil: 'domcontentloaded' });
     await p.waitForTimeout(300);
     expect(await text(p, 'e')).toBe('Früh gezeigt');
