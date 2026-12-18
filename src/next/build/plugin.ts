@@ -130,6 +130,8 @@ export function rtSideEffects(pkg: string = PKG()): Set<string> {
  * (`lazy`, lazy-build.ts); the retry policies an app's config module configures (`retry`). Under the next back end they
  * are the next runtime's.
  */
+/** The specifiers `resolveRt` takes (the runtime's modules, the API, `MAIN_RT`'s): kept from an app's aliases. */
+const OWN = /^(@tiaforge-ui\/sinter(?:\/next\/[a-z][a-z-]*|\/runtime\/(?:components|lazy)|\/retry)?)$/;
 const MAIN_RT: Record<string, string> = { [`${SELF}/runtime/components`]: 'components', [`${SELF}/runtime/lazy`]: 'lazy', [`${SELF}/retry`]: 'retry' };
 
 /** The module a specifier resolves to under the next back end: a runtime module, or the app-facing API; else null. */
@@ -622,6 +624,11 @@ export function nextBackend(deps: NextDeps): NextBackend {
   const plugin: Plugin = {
     name: 'sinter:next',
     enforce: 'pre',
+    // the runtime's modules and the app-facing API are this plugin's to resolve (`resolveRt`): an app's alias of the
+    // package's names (`@tiaforge-ui/sinter/<x>` to main's sources, as a monorepo or test/vite's apps write) must not
+    // take them. A plugin's aliases come before the app's (Vite's mergeAlias); this one keeps the name, which the alias
+    // plugin then resolves through the plugins. The nested builds get it with the app's (`config`).
+    config: () => ({ resolve: { alias: [{ find: OWN, replacement: '$1' }] } }),
     configResolved(c) {
       r = c;
       dev = c.command === 'serve';
