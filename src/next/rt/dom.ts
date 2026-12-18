@@ -8,6 +8,10 @@
 import { C, DRAW, bind, under, type Fn, type Make, type Owner, type Page } from './core.js';
 import { STYLE_BAD, urlAllowed } from '../../shared/safe.js';
 
+declare const __SN_DEV__: boolean | undefined;
+/** the dev module's hooks are in (core.ts `DEV`: false in a build) */
+const DEV = typeof __SN_DEV__ == 'undefined' || __SN_DEV__;
+
 /**
  * The URL schemes `attr` allows: main's default (`schemesOf([])`); the app-facing API adds the configured
  * `urlSchemes` to this set (`schemesOf(extra)` filters them).
@@ -41,7 +45,11 @@ export function root(id: number): Node | undefined {
     // (elements by the selector, comments by a walk that visits comments only: both native, task 1.21; a repeated id
     // is forged, or the page is broken: neither node is bound, as main's)
     const r: Array<Node | undefined> = (p.r = []), w = document.createTreeWalker(p.n as Node, 128 /* comments */),
-      put = (a: string, n: Node) => { r[+a] = +a in r ? void 0 : n; };
+      put = (a: string, n: Node) => {
+        // (warning 1: the dev module's)
+        if (DEV && +a in r) p.dv?.w(1, a);
+        r[+a] = +a in r ? void 0 : n;
+      };
     for (const e of p.n.querySelectorAll('[data-sn]')) put(e.getAttribute('data-sn')!, e);
     for (let n: Node | null, a; (n = w.nextNode());) if ((a = /^sn (\d+)$/.exec((n as Comment).data))) put(a[1]!, n);
   }
@@ -169,8 +177,11 @@ export function setText(el: Node, v: any, n?: string): void {
 export function setAttr(el: Element, v: any, n: string): void {
   // form state: once the user changed the control, the attribute is only its default
   if (/^(checked|selected|indeterminate|value)$/.test(n) && n in el) (el as any)[n] = n == 'value' ? (v == null || typeof v == 'boolean' ? '' : v) : v != null && v !== false;
-  if (v == null || v === false || !urlAllowed(el, n, (v = v === true ? '' : '' + v), document.baseURI, schemes)) el.removeAttribute(n);
-  else if (el.getAttribute(n) !== v) el.setAttribute(n, v);
+  if (v == null || v === false || !urlAllowed(el, n, (v = v === true ? '' : '' + v), document.baseURI, schemes)) {
+    // (a refused URL: the dev module's warning 7)
+    if (DEV && v != null && v !== false) C.p?.dv?.w(7, n, el.localName, v);
+    el.removeAttribute(n);
+  } else if (el.getAttribute(n) !== v) el.setAttribute(n, v);
 }
 
 /**
@@ -189,6 +200,8 @@ export function setClass(el: Element, v: any, n: string): void {
 /** One style property: `null` / `false` remove it, so does a value that could load a URL (`STYLE_BAD`). */
 const style = (el: Element, n: string, v: any) => {
   const s = (el as HTMLElement).style;
+  // (a refused value: the dev module's warning 8)
+  if (DEV && v != null && v !== false && STYLE_BAD.test(v)) C.p?.dv?.w(8, n, v);
   v == null || v === false || STYLE_BAD.test(v) ? s.removeProperty(n) : s.setProperty(n, v);
 };
 

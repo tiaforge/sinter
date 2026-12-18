@@ -242,7 +242,7 @@ export function mountNext(doc: Document, o: NextMount): NextApp {
     pg = core.page({ p: [], r: [], x: {} }, [], () => {}, { root: doc, wire: 'now' });
   } else {
     // eslint-disable-next-line no-new-func -- tests only; a build loads the generated module
-    pg = new Function('sn$im', 'sn$o', g.code)(im, { root: doc, wire: o.wire ?? 'now', err }) as core.Page;
+    pg = new Function('sn$im', 'sn$o', '"use strict";\n' + g.code)(im, { root: doc, wire: o.wire ?? 'now', err }) as core.Page;
   }
   pg.err = err;
   // the rest module: run now (eager), or when the test delivers it (`rest()`)
@@ -250,7 +250,7 @@ export function mountNext(doc: Document, o: NextMount): NextApp {
   if (g.rest) {
     split.split(pg, null);
     // eslint-disable-next-line no-new-func -- tests only
-    rest = new Function('sn$im', g.rest)(im) as split.Rest;
+    rest = new Function('sn$im', '"use strict";\n' + g.rest)(im) as split.Rest;
     if ((o.split ?? process.env.SINTER_NEXT_SPLIT) == 'demand') {
       // (the suite's check of the queue: it arrives when something first asks for it, an event or a branch)
       const p = pg as core.Page & { nd: () => void }, nd = p.nd, f = rest;

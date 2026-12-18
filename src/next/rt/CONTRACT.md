@@ -361,12 +361,12 @@ never reads, and a const only where it saves a function per row (measurements: t
 ## dom.ts and if.ts (task 1.2)
 
 - **Roots** (task 1.9): an id found twice in the page (`data-sn` or `<!--sn N-->`) is no root, neither node is bound
-  (main's rule: a forged duplicate binds nothing; main also warns, warning 1, the dev module's).
+  (main's rule: a forged duplicate binds nothing; in a dev build the dev module warns, warning 1).
 - **Writers** compare with what the node shows and write only a difference (text: the only text node's `data`;
   `attr`: `getAttribute`; `show`: `hidden`; `prop`: the property); `cls` uses `classList.toggle`; `sty` always sets
   (style values are normalized by the browser). `attr`: main's form state rule (`checked`, `selected`,
   `indeterminate`, `value` also go to the property), `urlAllowed` against `document.baseURI` and `schemes`;
-  refused values remove the attribute (the dev module will warn, main's warning 7). `sty`: `STYLE_BAD` removes the
+  refused values remove the attribute (in a dev build the dev module warns, main's warning 7; a style value, 8). `sty`: `STYLE_BAD` removes the
   property. `cls` with `n` empty keeps the class it showed on the element (`el.snc`), so the wire pass removes the
   paint pass's name when it changed between them. `prop` on a custom element that is not defined or not upgraded
   keeps the latest values (`el.snp`) and sets them again (own property deleted) once it is, as main does.
@@ -717,6 +717,7 @@ branch a stored token opens once its resource loads is written before its anchor
   (api.ts `instance(document)`), `afterFlush` (after render()'s own flushes only), `scope(el)`, `wire()`, `warn` (the
   dev module's `Page.dv.w`: a test may replace it, as main's `app.warn`). A path the page does not have marks node -1.
   What the dev module reported with its place (rt/dev.ts `told`) is not reported again as a plain error.
+  The generated code runs in strict mode, as a module does (a write into a frozen resource item throws).
 - A test the next back end cannot run yet is listed in `test/next/skips.ts` (main's early script, a later task, or
   interpreter internals); a page that needs what the generator does not generate yet fails the render with
   `NotGenerated`, never renders without it, unless the list lets that test run without it (`todo: 'skip'`).
@@ -731,9 +732,11 @@ builds are identical with and without them).
   writes `__SN_DEV__` false (build/plugin.ts, as `__SN_DRAW__`), and the minifier drops what it guards. Unbundled
   (render(), the dev server) the hooks are in, and inert without `Page.dv`.
 - **The hooks** (`Page.dv`, `DevHooks`, set by `dev(pg)`): `b(q)` as a flush starts (after the wire pass, with its marks),
-  `a()` as it ends (core.ts); `w(code, …args)`, main's `app.warn` (fns.ts `run()` with no target: 20; url-write.ts a
-  history call the browser refused: 26, in place of `pg.err`); `d(key)` (list.ts, a key a run gave already: 11; a list of
-  primitives without a key is keyed by value and occurrence and says nothing).
+  `a()` as it ends (core.ts); `w(code, …args)`, main's `app.warn` (dom.ts: a root id twice, 1, a refused URL, 7, a
+  refused style value, 8; fns.ts `run()` with no target: 20; url-write.ts a history call the browser refused, 26, in
+  place of `pg.err`, an object written to `$url`, 27; fail.ts a failure nothing handled, 16, on the page whose root holds
+  the target, of the pages with resources); `d(key)` (list.ts, a key a run gave already: 11; a list of primitives
+  without a key is keyed by value and occurrence and says nothing).
 - **What the generator writes** (gen/dev.ts): `dev(pg)` first in the mount and `end(pg)` last (the wire pass's `end`
   ends the mount's render: warning 38's counts, the write checks' first look); every function a binding, model setter,
   handler, action's `then` / `catch`, resource's `then` or URL runs gets a function index per place (identical code
@@ -750,9 +753,9 @@ builds are identical with and without them).
   both quiet after a 37), over the states `state()` noted, keyed by state object.
 - The messages, the sink (`Symbol.for('sinter.warnings')`), the snapshots and `REPEATS` are src/shared/dev.ts, main's
   dev module's too.
-- Not ported (no feature on next yet, or another's): 18 (streams), 21/28/29/33 (streams, write-through logs), 23
-  (retry policies), 30 (`page(…, 'last')`), 32 (the early script's resend), 35 (`<html lang>` formatting), 39
-  (compute placeholders).
+- Not ported (no feature on next yet, or another's): 2 and 31 (a missing root, an anchor without its end), 4 (res-embed.ts
+  warns 5 itself), 18 (streams), 21/28/29/33 (streams, write-through logs), 23 (retry policies), 30 (`page(…,
+  'last')`), 32 (the early script's resend), 35 (`<html lang>` formatting), 39 (compute placeholders).
 
 ## Draw pass (D-draw: gen/emit-draw.ts writes it, dom.ts / if.ts / list.ts / events.ts adopt it, the build delivers it)
 

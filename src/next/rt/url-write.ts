@@ -53,6 +53,8 @@ export function writes(pg: Page & { ul?: Loc }): void {
   };
   // a list written to one value keeps its last item, as a reload of its repeated keys reads it
   $.$u = (n: string, v: unknown, k = 0) => {
+    // (an object: the dev module's warning 27)
+    if (DEV) { const y = [$url[n]].flat().pop(); if (Object(y) === y) pg.dv?.w(27, n); }
     const x = one([$url[n]].flat().pop());
     x == null ? delete $url[n] : ($url[n] = x);
     note(n, k);
