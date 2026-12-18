@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import { config } from '../../src/runtime/config.js';
 import { mockRequests, render } from '../../src/testing/index.js';
-import { generatePage } from '../../src/next/gen/index.js';
+import { generatePage, type GenOpts } from '../../src/next/gen/index.js';
 import { compileParts } from '../../src/compiler/index.js';
 import type { NextApp } from '../../src/testing/next.js';
 
@@ -161,12 +161,12 @@ describe('rows of row code: handler marks made at the first event that reaches a
 });
 
 describe('the split in generated code', () => {
-  const gen = (html: string, split: boolean | string = '"/r.js"') => {
+  const gen = (html: string, split: boolean | string = '"/r.js"', o: GenOpts = {}) => {
     const parts = compileParts(`<html><head></head><body>${html}</body></html>`, {
       file: '/p/index.html', root: '/p', dev: false, prerender: true, moduleSrc: '/@sinter/p.js',
       helpers: { module: null, names: [], namespaces: {} }, componentNames: [], readFile: () => { throw new Error('none'); },
     });
-    return generatePage(parts, { split, todo: 'skip' });
+    return generatePage(parts, { split, todo: 'skip', ...o });
   };
 
   test('handlers and a closed branch go to the rest module; the first module calls split(page(…), url)', () => {
@@ -174,19 +174,33 @@ describe('the split in generated code', () => {
       <template data-sn-if="open"><section>S</section></template></main>`);
     expect(g.code).toMatch(/split\(page\(PS, T, /);
     expect(g.code).toContain('"/r.js")');
-    expect(g.code).not.toContain('<section>');
+    // (the rest module's template as rt/tree.ts data, not in the page's HTML; Trusted Types: no HTML from a string)
+    expect(g.code).not.toContain('section');
+    expect(g.html).not.toContain('<section>');
     expect(g.code).not.toMatch(/handlers/);
-    expect(g.rest).toContain('<section>');
+    expect(g.rest).toContain('tree(pg.T, { 0: [["section",["S"]]] });');
     expect(g.rest).toMatch(/import \{[^}]*handlers[^}]*\} from "@tiaforge-ui\/sinter\/next\/handlers"/);
     expect(g.rest).toMatch(/^export default \(pg\) => \{/m);
+  });
+
+  test('a page built whole (its rest file too small to split, a build): the templates its HTML leaves out (`dataT`) as rt/tree.ts data in its one module', () => {
+    const html = `<main data-sn-state="{ open: false }"><button data-sn-on-click="open = !open">t</button>
+      <template data-sn-if="open"><section>S</section></template></main>`;
+    const g = gen(html);
+    expect(g.dataT).toEqual([0]);
+    const whole = gen(html, false, { dataT: g.dataT });
+    expect(whole.code).toMatch(/import \{ tree \} from "@tiaforge-ui\/sinter\/next\/tree";/);
+    expect(whole.code).toContain('const T = [];\ntree(T, { 0: [["section",["S"]]] });');
+    expect(whole.rest).toBeUndefined();
   });
 
   test('a branch the first render may open stays in the first module; no split option, one module', () => {
     const html = `<main data-sn-state="{ open: true }"><button data-sn-on-click="open = !open">t</button>
       <template data-sn-if="open"><section>S</section></template></main>`;
     const g = gen(html);
-    expect(g.code).toContain('<section>');
-    expect(g.rest).not.toContain('<section>');
+    // (in the page's HTML, the first module's `T` 1 for it)
+    expect(g.html).toMatch(/<template id="sn-t-0"><section>S<\/section><\/template>/);
+    expect(g.rest).not.toContain('section');
     const one = gen(html, false);
     expect(one.rest).toBeUndefined();
     expect(one.code).toMatch(/handlers/);
@@ -200,8 +214,8 @@ describe('the split in generated code', () => {
       <template data-sn-if="open === 0"><section>S</section></template>
       <template data-sn-if="open === -1"><aside>A</aside></template>
       <template data-sn-if="$meta.w.error"><em>E</em></template></main></div>`);
-    expect(g.rest).toContain('<section>');
-    expect(g.rest).toContain('<em>');
-    expect(g.code).toContain('<aside>');
+    expect(g.rest).toContain('["section",["S"]]');
+    expect(g.rest).toContain('["em",["E"]]');
+    expect(g.html).toContain('<aside>A</aside>');
   });
 });

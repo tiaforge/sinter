@@ -10,7 +10,6 @@ import { R } from '../../../src/next/rt/req.js';
 import { setEnv } from '../../../src/next/rt/env.js';
 import { generatePage, type GeneratedPage } from '../../../src/next/gen/index.js';
 import { FIRST_MARK, needsToken, safeStart, selfStart } from '../../../src/next/gen/emit-draw.js';
-import { shortHtml } from '../../../src/next/gen/tpl-html.js';
 import { compileFixture, fixtureOpts, FIXTURES, type Fixture } from './fixtures.js';
 
 const RT = '@tiaforge-ui/sinter/next/';
@@ -322,25 +321,28 @@ describe('the first frame only', () => {
     expect(d).not.toContain('$lang');
   });
   test('a form\'s `$error` is null in the first frame: its error branch is not drawn, a test of null exactly is the data\'s', () => {
-    const g = gen('d-form');
-    expect(g.draw).not.toContain('class=\\"errs\\"');
-    expect(g.draw).not.toContain('errs2');
-    expect(g.draw).toContain('no error');
-    expect(g.draw).toContain('<b>null</b>');
+    const g = gen('d-form'), drawn = g.drawT!.map((t) => g.templates[t]).join('');
+    expect(drawn).not.toContain('class="errs"');
+    expect(drawn).not.toContain('errs2');
+    expect(drawn).toContain('no error');
+    expect(drawn).toContain('<b>null</b>');
   });
 
   test('an interaction-only template is not in the draw module; the runtime renders it after a click', async () => {
-    const g = gen('d-click');
-    expect(g.code).toContain('edit-form');
-    expect(g.draw).not.toContain('edit-form');
+    const g = gen('d-click'), drawn = g.drawT!.map((t) => g.templates[t]).join('');
+    expect(g.templates.join('')).toContain('edit-form');
+    expect(drawn).not.toContain('edit-form');
     // (nor a list's row over constant empty items, nor a closed dialog's rows)
-    expect(g.draw).not.toContain('never-row');
-    expect(g.draw).not.toContain('in-dialog');
-    expect(g.draw).toContain('class=view');
+    expect(drawn).not.toContain('never-row');
+    expect(drawn).not.toContain('in-dialog');
+    expect(drawn).toContain('class="view"');
+    // the drawn templates first in the page's HTML, then `<template id="sn-d">` (the draw starts once it is parsed)
+    const ids = [...g.html.matchAll(/<template id="sn-([td])(?:-(\d+))?">/g)].map((m) => (m[1] == 'd' ? 'd' : +m[2]!));
+    expect(ids.slice(0, g.drawT!.length + 1)).toEqual([...g.drawT!, 'd']);
     // `T` keeps the paint pass's indices: the drawn templates' ids, holes elsewhere (`self.sn$T`)
     new Function('sn$im', g.draw!)(sn$im);
-    const T = (globalThis as any).sn$T as string[];
-    for (const t of g.drawT!) expect(T[t]).toBe(shortHtml(g.templates[t]!));
+    const T = (globalThis as any).sn$T as number[];
+    for (const t of g.drawT!) expect(T[t]).toBe(1);
     expect(g.templates.some((x, i) => x != null && T[i] == null)).toBe(true);
     // the runtime: drawn first, then the page module mounted on the drawn page renders the form at a click
     setEnv({ href: () => 'http://localhost/' });
@@ -582,19 +584,62 @@ describe('the draw module starts itself', () => {
   });
 
   // (a build's module: the first-render file inserted at once too, before the drawing (in flight before the page's
-  // `load`, which then waits for it); not after a sign-in redirect; plugin.ts writes its URL in place of FIRST_MARK)
+  // `load`, which then waits for it), a clone of the page's `<template id="sn-f">`'s script (FIRST_MARK); not after a
+  // sign-in redirect)
   test('with the loader: the first-render file inserted at once when parsed, before the drawing; none signed out', async () => {
     for (const si of [false, true]) {
       const calls: string[] = [], added: string[] = [];
       const code = selfStart({ draw: 'D', done: 'n', go: 'g', ee: 'e' }, [], false, true).filter((l) => !l.startsWith('export ')).join('\n');
       const head = { append: (x: HTMLScriptElement) => { added.push(x.getAttribute('src')!); calls.push('load'); } };
       const doc = new Proxy(document, { get: (t, k) => (k == 'head' ? head : typeof (t as any)[k] == 'function' ? (t as any)[k].bind(t) : (t as any)[k]) });
+      const t = document.createElement('template');
+      t.id = FIRST_MARK;
+      t.content.append(Object.assign(document.createElement('script'), { async: true }));
+      t.content.firstElementChild!.setAttribute('src', '/assets/p-1.js');
+      document.body.append(t);
       new Function('D', 'document', 'self', code)(() => calls.push('draw'), doc, si ? { sn$si: 1 } : {});
       // (synchronously: no frame waited for)
-      expect({ calls, added }).toEqual(si ? { calls: ['draw'], added: [] } : { calls: ['load', 'draw'], added: [FIRST_MARK] });
+      expect({ calls, added }).toEqual(si ? { calls: ['draw'], added: [] } : { calls: ['load', 'draw'], added: ['/assets/p-1.js'] });
       doc.dispatchEvent(new Event('readystatechange'));
       await frame();
-      expect(calls.length).toBe(si ? 1 : 2);
+      t.remove();
+      expect({ calls, added }).toEqual(si ? { calls: ['draw'], added: [] } : { calls: ['load', 'draw'], added: ['/assets/p-1.js'] });
     }
+  });
+
+  // (the draw's templates parsed, `<template id="sn-d">` after them, the document still loading: it draws then; the
+  // first-render file waits for the end of parsing, when `sn-f` and the templates the first render clones are in, and
+  // is inserted in the readystatechange task that sees it, before the page's load)
+  test('with the loader, at sn-d while still parsing: it draws at once, the first-render file at the end of parsing', async () => {
+    let state = 'loading';
+    Object.defineProperty(document, 'readyState', { configurable: true, get: () => state });
+    const d = Object.assign(document.createElement('template'), { id: 'sn-d' });
+    const calls: string[] = [];
+    const head = { append: (x: HTMLScriptElement) => calls.push('load ' + x.getAttribute('src')) };
+    const doc = new Proxy(document, { get: (t, k) => (k == 'head' ? head : typeof (t as any)[k] == 'function' ? (t as any)[k].bind(t) : (t as any)[k]) });
+    let t: HTMLTemplateElement | null = null;
+    try {
+      const code = selfStart({ draw: 'D', done: 'n', go: 'g', ee: 'e' }, [], false, true).filter((l) => !l.startsWith('export ')).join('\n');
+      new Function('D', 'document', 'self', code)(() => calls.push('draw'), doc, {});
+      await frame();
+      expect(calls).toEqual([]);
+      document.body.append(d);
+      await frame();
+      expect(calls).toEqual(['draw']);
+      // (`sn-f` after the first module's templates, parsed later)
+      t = Object.assign(document.createElement('template'), { id: FIRST_MARK });
+      t.content.append(document.createElement('script'));
+      t.content.firstElementChild!.setAttribute('src', '/assets/p-1.js');
+      document.body.append(t);
+      await frame();
+      expect(calls).toEqual(['draw']);
+      state = 'interactive';
+      document.dispatchEvent(new Event('readystatechange'));
+      expect(calls).toEqual(['draw', 'load /assets/p-1.js']);
+      state = 'complete';
+      document.dispatchEvent(new Event('readystatechange'));
+      await frame();
+      expect(calls).toEqual(['draw', 'load /assets/p-1.js']);
+    } finally { delete (document as any).readyState; d.remove(); t?.remove(); }
   });
 });

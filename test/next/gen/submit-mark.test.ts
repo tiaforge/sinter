@@ -26,8 +26,9 @@ afterEach(() => { document.body.innerHTML = ''; g.sn$e = undefined; });
 describe('forms sent before the runtime', () => {
   test('the build marks what handles `submit` (a root, an element around a form, a template\'s form), not a plain form', () => {
     const p = gen(true), marked = (h: string) => [...h.matchAll(/<\w+ id=\\?"?(\w)\b([^>]*)>/g)].map((m) => m[1] + (/data-sn-s\b/.test(m[2]!) ? '+' : '-'));
-    expect(marked(p.html)).toEqual(['a+', 'd+', 'c-', 'p-']);
-    // the template's form (its HTML: the first module's `T`, or the draw module's `self.sn$T`)
+    // (the page's, then its templates' at the end of the body: `<template id="sn-t-N">`)
+    expect(marked(p.html)).toEqual(['a+', 'd+', 'c-', 'p-', 't+']);
+    // the template's form
     expect(p.templates.filter(Boolean).map((t) => marked(t!))).toEqual([['t+']]);
     // without a draw module: no mark (nothing early to hold)
     expect(gen(false).html).not.toContain('data-sn-s');
@@ -35,7 +36,8 @@ describe('forms sent before the runtime', () => {
 
   test('the early listener holds a submit inside a marked element and leaves a plain form to the browser', () => {
     const p = gen(true);
-    document.body.innerHTML = /<body>([\s\S]*)<\/body>/.exec(p.html)![1]! + p.templates.filter(Boolean).join('');
+    // (the page, and its templates' content shown: their forms in the document)
+    document.body.innerHTML = /<body>([\s\S]*)<\/body>/.exec(p.html)![1]!.replace(/<template id="sn-t-\d+">[\s\S]*?<\/template>/g, '') + p.templates.filter(Boolean).join('');
     const code = selfStart({ draw: 'D', done: 'n', go: 'gg', ee: 'E' }, ['submit', 'input'], 1 | 2 | 4).filter((l) => !l.startsWith('export ')).join('\n');
     new Function('D', code)(() => {});
     const E = g.sn$e;

@@ -85,11 +85,14 @@ const shown = { hello: 'Hello, Ada', state: ['a', 'b'], res: ITEMS.map((x) => x.
 /** A page without its external scripts and Speculation Rules (main's, inline): what inline script is left. */
 const noSrc = (html: string) => html.replace(/<script[^>]*\ssrc=[^>]*><\/script>|<script type="speculationrules">[\s\S]*?<\/script>/g, '');
 
-/** A built page's first-render file (from the page's draw script, else the async script in its body) and its code. */
+/**
+ * A built page's first-render file (with a draw script, the script of the page's `<template id="sn-f">`, which the draw
+ * script clones in; else the async script at the end of its body) and its code.
+ */
 function firstFile(out: string, page = 'index.html'): { src: string; code: string } {
   const html = readFileSync(join(out, page), 'utf8');
   const draw = /<script async src="(\/assets\/[\w-]+-draw-[\w-]{8}\.js)"><\/script>/.exec(html)?.[1];
-  const src = draw ? /\{src:"(\/assets\/[\w-]+\.js)"\}/.exec(readFileSync(join(out, draw), 'utf8'))?.[1] : /<script async src="(\/assets\/[\w-]+\.js)"><\/script>\n<\/body>/.exec(html)?.[1];
+  const src = draw ? /<template id="sn-f"><script async src="(\/assets\/[\w-]+\.js)"><\/script><\/template>/.exec(html)?.[1] : /<script async src="(\/assets\/[\w-]+\.js)"><\/script>\n<\/body>/.exec(html)?.[1];
   if (!src) throw new Error(`no first-render file in ${page}`);
   return { src, code: readFileSync(join(out, src), 'utf8') };
 }
@@ -191,8 +194,10 @@ describe.skipIf(!chromium)('the split in a build', () => {
     writeFileSync(join(root, 'index.html'), page('', SPLIT_BODY));
     await build({ root, logLevel: 'silent', plugins: [sinter({ backend: 'next', typecheck: false })], build: { outDir: out, emptyOutDir: true } });
     const first = firstFile(out).code;
-    const rest = /[`"'](\/assets\/index-rest-[\w-]+\.js)[`"']/.exec(first)?.[1];
+    // (the rest file's script in the page's `<template id="sn-r">`, which split.ts clones in: no URL in the code)
+    const rest = /<template id="sn-r"><script async fetchpriority="low" src="(\/assets\/index-rest-[\w-]+\.js)"><\/script><\/template>/.exec(readFileSync(join(out, 'index.html'), 'utf8'))?.[1];
     expect(rest).toBeDefined();
+    expect(first).not.toContain('index-rest-');
     const restCode = readFileSync(join(out, rest!), 'utf8');
     // the closed branch's HTML and the handler code are the rest file's, not the first script's
     expect(first).not.toContain((29 * 104729).toString(36));
@@ -271,8 +276,10 @@ describe.skipIf(!chromium)('draw modules: the first-render file from the draw sc
     expect(draw).toBeDefined();
     expect(head).toContain('<link rel="preload" as="fetch" crossorigin href="/api/items">');
     expect(head).not.toContain('as="script"');
-    expect(readFileSync(join(out, draw!), 'utf8')).toMatch(/createElement\(`script`\),\{src:"\/assets\/index-[\w-]+\.js"\}/);
-    expect(html.slice(html.indexOf('<body'))).not.toMatch(/<script/);
+    // (the first-render script: a clone of the page's `<template id="sn-f">`'s, no script URL from a string)
+    expect(readFileSync(join(out, draw!), 'utf8')).toMatch(/importNode\(document\.getElementById\(`sn-f`\)\.content\.firstChild\)/);
+    expect(html).toMatch(/<template id="sn-f"><script async src="\/assets\/index-[\w-]+\.js"><\/script><\/template>/);
+    expect(html.slice(html.indexOf('<body')).replace(/<template id="sn-[fr]"><script [^>]*><\/script><\/template>/g, '')).not.toMatch(/<script/);
     const s = await serve(out);
     try {
       const r = await open(s.url + '/');

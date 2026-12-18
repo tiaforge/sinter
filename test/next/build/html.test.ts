@@ -54,20 +54,30 @@ describe('withScripts: a page with a draw script', () => {
     expect(out).toContain('<link rel="stylesheet" href="/a.css">\n  <link rel="preload" as="script" href="/assets/p-1.js">\n</head>');
     expect(out).not.toContain('<script src');
   });
+  test('the scripts the page\'s code loads, in templates at the end of the body (no script URL from a string, Trusted Types): the first-render file, then the rest file; without a draw script, the rest file before the render script', () => {
+    expect(withScripts(page, { draw: '/assets/p-draw-12345678.js', first: '/assets/p-1.js', rest: '/assets/p-rest-1.js' })).toContain('<body><p>x</p>\n<template id="sn-f"><script async src="/assets/p-1.js"></script></template>\n<template id="sn-r"><script async fetchpriority="low" src="/assets/p-rest-1.js"></script></template>\n</body>');
+    expect(withScripts(page, { render: '/assets/p-1.js', rest: '/assets/p-rest-1.js' })).toContain('<body><p>x</p>\n<template id="sn-r"><script async fetchpriority="low" src="/assets/p-rest-1.js"></script></template>\n<script async src="/assets/p-1.js"></script>\n</body>');
+    // (a page built whole: no rest file)
+    expect(withScripts(page, { draw: '/assets/p-draw-12345678.js', first: '/assets/p-1.js' })).not.toContain('sn-r');
+  });
   test('the loader: the first-render script inserted as soon as the document is parsed (before its load); nothing after a sign-in redirect', () => {
     const run = (si: boolean, states: string[]) => {
       const added: Array<Record<string, unknown>> = [], fs = new Set<() => void>();
+      // (the script is a clone of the page's `<template id="sn-f">`'s: no script URL from a string; looked up only
+      // once the document is parsed)
+      const tpl = { 'sn-f': { content: { firstChild: { tag: 'script', src: '/p.js' } } } } as Record<string, { content: { firstChild: object } }>;
       const d = {
-        readyState: states.shift(), head: { append: (x: Record<string, unknown>) => added.push(x) }, createElement: (t: string) => ({ tag: t }),
+        readyState: states.shift(), head: { append: (x: Record<string, unknown>) => added.push(x) },
+        getElementById: (id: string) => (d.readyState == 'loading' ? null : tpl[id]), importNode: (n: object) => ({ ...n, imported: true }),
         addEventListener: (_: string, f: () => void) => fs.add(f), removeEventListener: (_: string, f: () => void) => fs.delete(f),
       };
-      new Function('self', 'document', drawLoader('/p.js'))(si ? { sn$si: 1 } : {}, d);
+      new Function('self', 'document', drawLoader())(si ? { sn$si: 1 } : {}, d);
       // (each state a readystatechange; "complete" after "interactive": still one script)
       for (const st of states) { d.readyState = st; for (const f of [...fs]) f(); }
       return added;
     };
-    expect(run(false, ['interactive', 'complete'])).toEqual([{ tag: 'script', src: '/p.js' }]);
-    expect(run(false, ['loading', 'interactive', 'complete'])).toEqual([{ tag: 'script', src: '/p.js' }]);
+    expect(run(false, ['interactive', 'complete'])).toEqual([{ tag: 'script', src: '/p.js', imported: true }]);
+    expect(run(false, ['loading', 'interactive', 'complete'])).toEqual([{ tag: 'script', src: '/p.js', imported: true }]);
     expect(run(true, ['interactive'])).toEqual([]);
   });
   test('which first frames wait: a resource over HTTP requested at mount whose data is neither embedded nor drawn from an early response', () => {

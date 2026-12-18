@@ -7,7 +7,8 @@
 // `dynamicImports`) + the page's `<link rel="modulepreload">` files. Each file is counted once per page.
 // The next back end (CONTRACT.md "Draw pass" 12) writes no inline script: a page has the build's head file (kind
 // `early`: classic, parser-blocking, in <head>, `data-sn-head`), then its draw script (`<page>-draw-<hash>.js`, kind
-// `draw`, `async`), which requests the first-render file at the first frame; a page without a draw module has its
+// `draw`, `async`), which requests the first-render file at the first frame (the script of the page's
+// `<template id="sn-f">`, which it clones in; a script in a `<template>` is not the parser's); a page without a draw module has its
 // first-render file as an async `<script src>` in <body> instead (kind `render`). Structure: no classic blocking script
 // in <head> but the head file; at most one render script in <body>, none beside a draw script. Bytes before first
 // paint: the head file, the draw script and inline scripts (the app's); a page whose first render is a script in
@@ -112,8 +113,12 @@ export type Manifest = Record<string, ManifestChunk>;
 
 /** `body`: in <body> (a classic one there is the next back end's render script); `head`: it has `data-sn-head` */
 export interface ExternalScript { src: string; module: boolean; defer: boolean; async: boolean; body?: true; head?: true }
-/** `inline`: the page's inline scripts (an app's own: sinter writes none) */
-export interface PageScripts { external: ExternalScript[]; inline: string[]; preloads: string[] }
+/**
+ * `inline`: the page's inline scripts (an app's own: sinter writes none). `cloned`: the scripts in a `<template>` (the
+ * parser runs none of them), by the template's id: the next back end's first-render file (`sn-f`, the draw script
+ * clones it in) and rest file (`sn-r`), build/html.ts `withScripts`
+ */
+export interface PageScripts { external: ExternalScript[]; inline: string[]; preloads: string[]; cloned: Record<string, string> }
 
 const attr = (attrs: string, name: string): string | undefined => {
   const m = new RegExp(`(?:^|\\s)${name}(?:\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+)))?(?=\\s|$)`, 'i').exec(attrs);
@@ -124,15 +129,23 @@ const JS_TYPES = new Set(['', 'module', 'text/javascript', 'application/javascri
 
 /** The scripts of a built page, in document order: external, inline (code only), modulepreload hrefs. */
 export function pageScripts(html: string): PageScripts {
-  const out: PageScripts = { external: [], inline: [], preloads: [] };
+  const out: PageScripts = { external: [], inline: [], preloads: [], cloned: {} };
   const noComments = html.replace(/<!--[\s\S]*?-->/g, '');
   // where the body starts: its tag, else the end of the head (a page without either is all head)
   const b = noComments.search(/<body\b/i), body = b >= 0 ? b : noComments.search(/<\/head\s*>/i);
+  // the outermost `<template>`s: where each starts and ends, and its id
+  const tpls: Array<{ at: number; end: number; id: string }> = [];
+  for (let depth = 0, m, re = /<(\/?)template\b([^>]*)>/gi; (m = re.exec(noComments));) {
+    if (!m[1]) { if (!depth++) tpls.push({ at: m.index, end: noComments.length, id: attr(m[2]!, 'id') ?? '' }); }
+    else if (depth && !--depth) tpls.at(-1)!.end = m.index;
+  }
   for (const m of noComments.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {
     const attrs = m[1];
     const type = (attr(attrs, 'type') ?? '').trim().toLowerCase();
     if (!JS_TYPES.has(type)) continue;
     const src = attr(attrs, 'src'), inBody = body >= 0 && m.index! > body;
+    const t = tpls.find((x) => x.at < m.index! && m.index! < x.end);
+    if (t) { if (src !== undefined && t.id) out.cloned[t.id] ??= src; continue; }
     if (src !== undefined) out.external.push({ src, module: type === 'module', defer: attr(attrs, 'defer') !== undefined, async: attr(attrs, 'async') !== undefined, ...(inBody ? { body: true as const } : {}), ...(attr(attrs, 'data-sn-head') !== undefined ? { head: true as const } : {}) });
     else if (m[2].trim()) out.inline.push(m[2]);
   }
@@ -230,14 +243,11 @@ export function firstRender(page: string, html: string, manifest: Manifest, read
   }
   if (renders > 1) report.problems.push(`${renders} render scripts in the body (at most one)`);
   if (renders && draws) report.problems.push('a render script beside a draw script (the draw script requests the first-render file)');
-  // (the first-render file a draw script loads, "Draw pass" 7: the URL the build wrote into it, a quoted string)
-  for (const f of [...kinds].filter(([, k]) => k == 'draw').map(([f]) => f)) {
-    const code = read(f);
-    if (!code) continue;
-    for (const m of Buffer.from(code).toString('utf8').matchAll(/"([^"\s]+\.js)"/g)) {
-      const g = toOutPath(m[1], opts.base);
-      if (g !== null && !DRAW_FILE.test(g) && !HEAD_FILE.test(g) && read(g)) { add(g, 'render'); break; }
-    }
+  // (the first-render file a draw script loads, "Draw pass" 7: its `<template id="sn-f">`'s script, which it clones in)
+  if (draws && s.cloned['sn-f'] !== undefined) {
+    const g = toOutPath(s.cloned['sn-f'], opts.base);
+    if (g === null) report.missing.push(s.cloned['sn-f']);
+    else add(g, 'render');
   }
   for (const href of s.preloads) {
     const f = toOutPath(href, opts.base);

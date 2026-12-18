@@ -63,6 +63,10 @@ export interface PageTags {
   preload?: string | null;
   /** without `draw`: the first-render file, `<script async src>` at the end of the body */
   render?: string | null;
+  /** with `draw`: the first-render file, a `<template id="sn-f">` script the draw script clones (no script URL from a string: Trusted Types) */
+  first?: string | null;
+  /** the rest file, a `<template id="sn-r">` script rt/split.ts clones */
+  rest?: string | null;
 }
 
 /**
@@ -88,6 +92,12 @@ export function withScripts(html: string, t: PageTags | null): string {
   let out = html.replace(HEAD_MARK, () => (first ? ((first = false), tag) : ''));
   if (first && tag) out = withHead(out, [tag]);
   if (t.draw && t.preload) out = atHeadEnd(out, `<link rel="preload" as="script" href="${attr(t.preload)}">`);
+  // the scripts the page's code loads: in `<template>`s, cloned in (`document.importNode`; scripts the parser makes in a
+  // template run once a clone is inserted, and no preload scanner requests them), no script URL from a string (Trusted
+  // Types, docs/security.md): the first-render file the draw script inserts (`sn-f`), the rest file split.ts inserts
+  // (`sn-r`: before a first-render script in the body, which may run before the parser is past it)
+  if (t.draw && t.first) out = atBodyEnd(out, `<template id="sn-f"><script async src="${attr(t.first)}"></script></template>`);
+  if (t.rest) out = atBodyEnd(out, `<template id="sn-r"><script async fetchpriority="low" src="${attr(t.rest)}"></script></template>`);
   if (!t.draw && t.render) out = atBodyEnd(out, `<script async src="${attr(t.render)}"></script>`);
   return out;
 }

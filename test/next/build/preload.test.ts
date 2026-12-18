@@ -69,9 +69,10 @@ test.each(Object.keys(FIXTURES) as Name[])('%s: the chunk is an inert link, not 
   expect(html).toContain(`<link data-sn-late href="/assets/${chunk}">`);
   expect(html).not.toContain('rel="modulepreload"');
   // (rt/preload.ts: the page's rest module's, task 1.12; the first-render script's on a page that is not split)
-  const draw = /<script async src="\/(assets\/index-draw-[\w-]{8}\.js)"><\/script>/.exec(html)![1]!;
-  const first = readFileSync(join(out, /\{src:"\/(assets\/[\w-]+\.js)"\}/.exec(readFileSync(join(out, draw), 'utf8'))![1]!), 'utf8');
-  const rest = /[`"'](\/assets\/index-rest-[\w-]+\.js)[`"']/.exec(first)?.[1];
+  // (the first-render and rest files: the scripts of the page's `<template id="sn-f">` and `<template id="sn-r">`)
+  expect(html).toMatch(/<script async src="\/assets\/index-draw-[\w-]{8}\.js"><\/script>/);
+  const first = readFileSync(join(out, /<template id="sn-f"><script async src="\/(assets\/[\w-]+\.js)"><\/script><\/template>/.exec(html)![1]!), 'utf8');
+  const rest = /<template id="sn-r"><script async fetchpriority="low" src="(\/assets\/index-rest-[\w-]+\.js)"><\/script><\/template>/.exec(html)?.[1];
   expect(first.includes('link[data-sn-late]') || (!!rest && readFileSync(join(out, rest), 'utf8').includes('link[data-sn-late]'))).toBe(true);
   expect(!!rest && first.includes('link[data-sn-late]')).toBe(false);
   // (no inline script, no CSP <meta>: build/csp.ts)

@@ -113,12 +113,14 @@ describe('what the generator decides', () => {
     expect(mods('contacts')).toEqual(['core', 'dom', 'list', 'scope', 'req-dedupe', 'fail', 'res', 'res-return', 'events', 'model', 'handlers', 'act', 'items', 'res-write', 'persist', 'helpers', 'locale', 'focus', 'dialog']);
   });
 
-  test('head templates move into the module: T by id, the page without them', () => {
+  test('the page\'s templates at the end of its body (Trusted Types: no HTML from a string); T by id, 1 for each', () => {
     const { parts, out } = gen('branches');
     expect(parts.html).toMatch(/<template id="sn-t-0">/);
-    expect(out.html).not.toMatch(/sn-t-/);
+    expect(out.html.match(/sn-t-0/g)!.length).toBe(1);
     expect(out.templates).toEqual(['<section><b></b><!--sn--><!--/sn--></section>', '<i></i>', '<p>off</p>']);
-    expect(out.code).toContain(`const T = ${JSON.stringify(out.templates).slice(0, -1).replace(/","/g, '", "')}]`);
+    expect(out.html).toContain(`${out.templates.map((t, i) => `<template id="sn-t-${i}">${t}</template>`).join('')}</body>`);
+    expect(out.code).toContain('const T = [1, 1, 1];');
+    expect(out.dataT).toBeUndefined();
   });
 
   test('templates with no head template: a wrapper is its anchor, a text run its comments', () => {

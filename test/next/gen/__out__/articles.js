@@ -15,7 +15,7 @@ import { date, $hq } from "@tiaforge-ui/sinter/next/helpers";
 import { ordered } from "@tiaforge-ui/sinter/next/locale";
 import { focus } from "@tiaforge-ui/sinter/next/focus";
 import { dlg, dialogs } from "@tiaforge-ui/sinter/next/dialog";
-const T = ["<li><h2></h2><time></time></li>", "<a></a>"];
+const T = [1, 1];
 const PS = {"p":[],"r":[[0],0,[3,4],0,0,0,0,0,0,[9,10],0,[11],[12,13],0,0,0,[17,18],[17],[18]],"x":{"$locale":0,"$url":19,"$now":7,"$r.user":12,"$meta.user":6,"$r.articles":9,"$meta.articles":2,"$r.tags":11,"$meta.tags":5,"$s0.**":16,"$s0.$error":15}};
 const H = [[{ e: "click", f: ($) => {$.$s0.tag = 'dragons'; $.$s0.page++
 }, w: [17,18] }]];

@@ -96,6 +96,8 @@ const gen = (draw = true): GeneratedPage => generatePage(compileFixture('d-early
 const box = (gp: GeneratedPage): HTMLElement => {
   const b = document.createElement('div');
   b.innerHTML = /<body>([\s\S]*)<\/body>/.exec(gp.html)![1]!;
+  // (these cases test the draw at the document's parse: not the earlier start once its templates are parsed)
+  b.querySelector('#sn-d')?.remove();
   document.body.append(b);
   return b;
 };

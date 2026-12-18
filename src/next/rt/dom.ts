@@ -108,8 +108,9 @@ export function at(n: Node, path: number[]): Node {
 }
 
 /**
- * Template `t` of the current page (`C.p.T[t]`, parsed once per page) cloned, not inserted yet: the first node of its
- * content (`first` of a make function). A template of one node is cloned alone (no fragment); foreign content
+ * Template `t` of the current page cloned, not inserted yet: the first node of its content (`first` of a make
+ * function). Its content: the page's `<template id="sn-t-N">`'s (`C.p.T[t]` 1), or what `C.p.T[t]` makes (a rest
+ * module's template, tree.ts), once per page. A template of one node is cloned alone (no fragment); foreign content
  * (registered by `tpl(t, make, 1)`: `T[t]` is its `<svg>` / `<math>`) gives that element's children.
  * The nodes of several are children of one parent (a fragment) until inserted: `put()` inserts them.
  */
@@ -124,9 +125,10 @@ export function clone(t: number): Node {
   }
   let c = (p.c ??= [])[t];
   if (!c) {
-    const e = document.createElement('template');
-    e.innerHTML = p.T[t]!;
-    c = e.content;
+    // (the page's `<template id="sn-t-N">`, parsed with the page, or a rest module's template made from its data,
+    // tree.ts: no HTML from a string, Trusted Types hold)
+    const x = p.T[t] as any;
+    c = x.call ? x() : (document.getElementById('sn-t-' + t) as HTMLTemplateElement).content;
     if ((p.M?.[t] as any)?.w) c = c.firstChild!;
     p.c[t] = c;
   }

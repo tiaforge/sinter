@@ -5,7 +5,7 @@ import { state } from "@tiaforge-ui/sinter/next/scope";
 import { on as on1, listen } from "@tiaforge-ui/sinter/next/events";
 import { handlers } from "@tiaforge-ui/sinter/next/handlers";
 import { focus } from "@tiaforge-ui/sinter/next/focus";
-const T = ["<section><b></b><!--sn--><!--/sn--></section>", "<i></i>", "<p>off</p>"];
+const T = [1, 1, 1];
 const PS = {"p":[],"r":[0,0,0,0,[5,6,7],[5],[6],[7]],"x":{"$locale":0,"$url":8,"$now":1,"$s0.**":4,"$s0.$error":3}};
 const H = [[{ e: "click", f: ($) => {$.$s0.on = !$.$s0.on; $.$s0.deep = !$.$s0.deep; $.$s0.n++
 }, w: [5,6,7] }]];

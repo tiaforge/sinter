@@ -18,7 +18,7 @@ import type { Binding, NodeDef, ResourceDef } from '../../ir.js';
 import type { Cx } from './emit-dom.js';
 import type { Imports } from './imports.js';
 import { tokenApi, urlStart } from './emit-res.js';
-import { SUBMIT_MARK, shortHtml } from './tpl-html.js';
+import { SUBMIT_MARK } from './tpl-html.js';
 
 /** A page's draw module, or why it has none. */
 export interface Draw {
@@ -317,7 +317,7 @@ function emit(d: DrawIn, out: number[]): string {
   ];
   out.push(...ids);
   // (`self.sn$T`: the runtime's first-render module takes these templates from here, CONTRACT.md "Draw pass")
-  const head = [...im.lines(d.format), `const ${L.T} = (self.sn$T = [${T.map((x) => (x == null ? '' : lit(shortHtml(x)))).join(', ').replace(/(, )+$/, '')}]);`, ...decl, ...fnLines, ...pre.outer];
+  const head = [...im.lines(d.format), `const ${L.T} = (self.sn$T = [${T.map((x) => (x == null ? '' : '1')).join(', ').replace(/(, )+$/, '')}]);`, ...decl, ...fnLines, ...pre.outer];
   return [...head, ...body, ''].join('\n');
 
   /**
@@ -366,8 +366,8 @@ const hasHandlers = (ir: DrawIn['ir']): number => {
  * A build's draw module runs itself (CONTRACT.md "Draw pass"): early events queued (`sn$e`, a page with handlers), the
  * drawing once the document is parsed (`readystatechange`, a frame loop as a fallback), at once, once ("Draw pass" 1).
  */
-/** where a build's draw module names its page's first-render file, until the build writes its URL (plugin.ts) */
-export const FIRST_MARK = '__SN_FIRST__';
+/** the id of the page's `<template>` holding its first-render script (build/html.ts `withScripts`), which a build's draw module clones in */
+export const FIRST_MARK = 'sn-f';
 
 export function selfStart(L: Record<string, string>, ev: string[], handlers: number | boolean, load = false): string[] {
   const { draw, done, go, ee } = L as Record<'draw' | 'done' | 'go' | 'ee', string>, types = [...new Set(['click', ...ev.filter((x) => NATIVE.has(x))])];
@@ -388,13 +388,17 @@ export function selfStart(L: Record<string, string>, ev: string[], handlers: num
     `let ${done} = 0;`,
     // (`sn$q` 0: the runtime has started (dom.ts `drawn`; a cached first-render file can run before this file): it
     // renders the page, nothing is drawn)
-    // (`load`: the page's first-render file inserted at the same moment, before the drawing (a drawing that throws
-    // leaves the page to the runtime): once the document is parsed, in the task that sees it, not a frame later: a
-    // script inserted before the page's `load` holds it back until it ran, so the app's code runs before `load`
-    // (RealWorld's e2e, tools that take `load` as ready); not after a sign-in redirect, `self.sn$si`)
-    `const ${go} = () => { if (!${done} && document.readyState != "loading") { ${done} = 1; ${load ? `self.sn$si || document.head.append(Object.assign(document.createElement("script"), { src: ${lit(FIRST_MARK)} })); ` : ''}self.sn$q !== 0 && ${draw}(); } };`,
+    // (`done` 1: drawn or left to the runtime, at the first of: the document parsed, or its draw templates parsed
+    // (`<template id="sn-d">` after them; the first module's templates may still be loading). `done` 2, `load`: the
+    // page's first-render script inserted (a clone of `<template id="sn-f">`'s, no script URL from a string: Trusted
+    // Types): once the document is parsed (`sn-f` and every template the first render clones are in), in the task
+    // that sees it, not a frame later, before the drawing when both happen then (a drawing that throws leaves the page
+    // to the runtime): a script inserted before the page's `load` holds it back until it ran, so the app's code runs
+    // before `load` (RealWorld's e2e, tools that take `load` as ready); not after a sign-in redirect, `self.sn$si`)
+    `const ${go} = () => { const p = document.readyState != "loading"; ${load ? `if (p && !(${done} & 2)) { ${done} |= 2; self.sn$si || document.head.append(document.importNode(document.getElementById(${lit(FIRST_MARK)}).content.firstChild)); } ` : ''}if (!(${done} & 1) && (p || document.getElementById("sn-d"))) { ${done} |= 1; self.sn$q !== 0 && ${draw}(); } };`,
     `document.addEventListener("readystatechange", ${go});`,
-    `requestAnimationFrame(function f() { if (!${done}) document.readyState == "loading" ? requestAnimationFrame(f) : ${go}(); });`,
+    // (a fallback for the drawing: a frame loop until it started)
+    `requestAnimationFrame(function f() { ${go}(); ${done} & 1 || requestAnimationFrame(f); });`,
     `${go}();`,
     `export default ${draw};`,
   ];
@@ -604,7 +608,7 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
   inner.push(
     `  const ${L.K} = (t) => {`,
     `    let x = ${L.c}[t];`,
-    `    if (!x) { const e = document.createElement("template"); e.innerHTML = ${L.T}[t]; x = e.content;${W.length ? ` if (${L.fw}.has(t)) x = x.firstChild;` : ''} ${L.c}[t] = x; }`,
+    `    if (!x) { x = document.getElementById("sn-t-" + t).content;${W.length ? ` if (${L.fw}.has(t)) x = x.firstChild;` : ''} ${L.c}[t] = x; }`,
     `    const n = x.childNodes.length == 1 ? x.firstChild.cloneNode(true) : x.cloneNode(true).firstChild;`,
     `    ${L.Q}.push(t, n, n.parentNode ? n.parentNode.lastChild : n);`,
     `    return n;`,

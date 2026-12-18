@@ -6,7 +6,7 @@ import { state } from "@tiaforge-ui/sinter/next/scope";
 import { on, listen } from "@tiaforge-ui/sinter/next/events";
 import { handlers } from "@tiaforge-ui/sinter/next/handlers";
 import { focus } from "@tiaforge-ui/sinter/next/focus";
-const T = ["<li><span></span>\n    <!--sn--><!--/sn-->\n    <div><button>t</button><!--sn--><!--/sn--></div>\n  </li>", "<em></em>", "<p></p>"];
+const T = [1, 1, 1];
 const PS = {"p":[,,,,,,,,,8,8,8,11,11],"k":{"8":"{$i0}","13":"{$i1}"},"r":[0,0,0,0,[5,7,9,10,12,13],[5],[7],0,0,0,0,0,0,0,0,0,[17],[17]],"x":{"$locale":0,"$url":18,"$now":1,"$s0.**":4,"$s0.$error":3,"$s1.**":16,"$s1.$error":15}};
 const f6 = ($) => ($.g);
 const H = [[{ e: "click", f: ($) => {$.$s1.open = !$.$s1.open

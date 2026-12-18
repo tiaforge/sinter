@@ -6,7 +6,7 @@ import { state } from "@tiaforge-ui/sinter/next/scope";
 import { on as on1, listen } from "@tiaforge-ui/sinter/next/events";
 import { handlers } from "@tiaforge-ui/sinter/next/handlers";
 import { focus } from "@tiaforge-ui/sinter/next/focus";
-const T = ["<li><b></b> <a></a></li>", "<li><b></b><!--sn--><!--/sn--></li>", "<i>selected</i>"];
+const T = [1, 1, 1];
 const PS = {"p":[,,,,,,,,7,7,7,,11,11],"k":{"7":"{$i0}","11":"{$i1}"},"r":[0,0,0,0,[6,8,9,10,12,13,14],[6],0,0,0,0,0,0,0,0,[14]],"x":{"$locale":0,"$url":15,"$now":1,"$s0.**":4,"$s0.$error":3}};
 const f5 = ($) => ($.c.id == $.$s0.sel);
 const f6 = ($) => ($.c.name);

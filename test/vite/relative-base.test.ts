@@ -43,13 +43,11 @@ test('a relative base: every image URL resolves from its page or stylesheet', as
   expect(post).toMatch(/<img src="\.\.\/\.\.\/assets\/photo-1200-[\w-]+\.jpg"/);
   // sinter's own scripts too, and the page bundle is async
   if (process.env.SINTER_BACKEND == 'next') {
-    // the next back end: the draw script in the HTML; the URLs it and the first-render script name (resolved against the
-    // document) from where the page is written, not from its source file
-    const draw = /<script async src="\.\.\/\.\.\/(assets\/blog-post-draw-[\w-]+\.js)"><\/script>/.exec(post)?.[1];
-    expect(draw).toBeTruthy();
-    const first = /"\.\.\/\.\.\/(assets\/blog-post-[\w-]+\.js)"/.exec(readFileSync(join(out, draw!), 'utf8'))?.[1];
-    expect(first).toBeTruthy();
-    expect(readFileSync(join(out, first!), 'utf8')).toMatch(/[`"]\.\.\/\.\.\/assets\/blog-post-rest-[\w-]+\.js[`"]/);
+    // the next back end: the draw script in the HTML, and the first-render and rest scripts in its templates (cloned
+    // in: no script URL from a string), each URL from where the page is written, not from its source file
+    expect(post).toMatch(/<script async src="\.\.\/\.\.\/assets\/blog-post-draw-[\w-]+\.js"><\/script>/);
+    expect(post).toMatch(/<template id="sn-f"><script async src="\.\.\/\.\.\/assets\/blog-post-[\w-]+\.js"><\/script><\/template>/);
+    expect(post).toMatch(/<template id="sn-r"><script async fetchpriority="low" src="\.\.\/\.\.\/assets\/blog-post-rest-[\w-]+\.js"><\/script><\/template>/);
   } else {
     expect(post).toMatch(/<script src="\.\.\/\.\.\/assets\/sinter-head-[\w-]+\.js"><\/script>\s*<script src="\.\.\/\.\.\/assets\/blog-post-head-[\w-]+\.js"><\/script>/);
     expect(post).toMatch(/<script type="module" crossorigin src="\.\.\/\.\.\/assets\/post-[\w-]+\.js" async>/);

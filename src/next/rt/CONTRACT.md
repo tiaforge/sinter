@@ -12,7 +12,7 @@ import { root, tpl, at, txt, cls, attr } from '@tiaforge-ui/sinter/next/dom';
 import { when } from '@tiaforge-ui/sinter/next/if';
 import { list } from '@tiaforge-ui/sinter/next/list';
 import { resource } from '@tiaforge-ui/sinter/next/res';
-const T = ['<b>…</b>', /* template HTML by template id (main's ids) */];
+const T = [1, 1, , 1];          // the templates the page has by template id (main's ids): 1, in its HTML (see "Templates")
 const PS = { p: [...], k: {...}, r: [...], x: {...} };      // main's PathTable, trimmed (see "Size lever 2")
 page(PS, T, (pg, $) => {
   tpl(2, (n, $) => { txt(at(n, [0, 1]), ($) => $.$r.user.name, [9]); });    // template 2's make function
@@ -32,7 +32,8 @@ Changes by task 1.3: `pg.l` (rows waiting to be wired) and flush running it (no 
 Changes by task 1.2 (each unavoidable for the reason given where it is described): `at`'s counting of anchors,
 foreign content flagged by `tpl`, text runs, nested owners and `again`, `pg.c`, `choice`'s item and index names (below).
 
-Differences from §1.2's sketch, decided here: `page(PS, T, mount, opts?)` takes the template HTML; `root(id)` and
+Differences from §1.2's sketch, decided here: `page(PS, T, mount, opts?)` takes the templates it has ("Templates": no
+HTML string since Trusted Types); `root(id)` and
 `tpl(id, make)` are dom.ts functions on the current page, not `pg` methods (minified names, tree shaking); `mark`
 takes the page first; fixed paths are marked by node (`pg.ps.x['$r.articles']`), not by name; list's fifth argument
 is a `ListDef` (item / index names, key, row code). §1.2's `pg.on` is events.ts `on(el, id)` and `listen(pg, types)`
@@ -255,7 +256,7 @@ imports `@tiaforge-ui/sinter/next/fail` on pages with resources (1.8, as api; 1.
 
 | module | task | owns |
 | --- | --- | --- |
-| `dom.ts` | 1.2 | writers (`txt`, `attr`, `cls`, `sty`, `show`, `prop`: each one `bind`), `clone(t)` (parse `C.p.T[t]` once per page, kept in `pg.c`; task F: returns the clone's first node, its others its fragment siblings), `put(first, ref)` (insert a clone's nodes), `again(o)`, `endOf(start)`, `schemes` (the URL schemes `attr` allows; the app-facing API adds configured ones); `root`, `tpl`, `at` |
+| `dom.ts` | 1.2 | writers (`txt`, `attr`, `cls`, `sty`, `show`, `prop`: each one `bind`), `clone(t)` (the page's `<template id="sn-t-<t>">`'s content, or what `C.p.T[t]` makes for a rest module's template (tree.ts), once per page, kept in `pg.c`; task F: returns the clone's first node, its others its fragment siblings), `put(first, ref)` (insert a clone's nodes), `again(o)`, `endOf(start)`, `schemes` (the URL schemes `attr` allows; the app-facing API adds configured ones); `root`, `tpl`, `at` |
 | `if.ts` | 1.2 | `when`, `choice`: paint the branch; in the wire pass find it between the anchor's comments and run its make under a branch owner |
 | `list.ts` | 1.3, 1.21 | `list`: paint rows (row code, or make in the paint pass), then two watchers (`bind`: the list's, and its rows' gatherer) and row records; sets `pg.mk`, `$.$m`. 1.3 did the reconcile and the generic rows (painted, wired after the paint); row code and wiring by marks are 1.21's |
 | `scope.ts` | 1.7 (state) | `state(el, sid, init, body)`: `data-sn-state`, the object made once per element (both passes bind to it), `body` run in the child scope with `$s<sid>`; `stateOf(el)` |
@@ -420,6 +421,48 @@ never reads, and a const only where it saves a function per row (measurements: t
   what it shows, queues a waiter (`pg.wt`) and asks for the rest module (`pg.nd`); the waiter runs the anchor's effect
   again in its own context once the rest module ran (if the page was not rewired meanwhile). Focus moving
   to an `id` twin when a branch is replaced (main's `TWIN`) is phase 2.
+
+## Templates (Trusted Types: dom.ts `clone`, tree.ts, gen/index.ts `withTemplates`, gen/tpl-data.ts)
+
+docs/security.md promises that the core writes no HTML: `require-trusted-types-for 'script'` works without a policy
+and without a CSP change. So no code of the runtime or the generator's turns a string into HTML or a script URL
+(test/next/sinks.test.ts fails on `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `srcdoc`, `DOMParser`,
+`createContextualFragment`, `document.write`, a script element made from code, a `src` set from code, in rt/*.ts and in
+every fixture's generated first-render, rest and draw modules; test/vite/trusted-types.test.ts runs built pages under
+the policy, both back ends).
+
+- **Where a template is.** The templates the draw module and the first module render are `<template id="sn-t-<id>">`
+  elements at the end of the page's body (gen/index.ts `withTemplates`; their content `shortHtml`'s): the draw's
+  first, then `<template id="sn-d">` (the draw starts once that is parsed, emit-draw.ts `selfStart`: the others may
+  still be loading), then the first module's. The modules' `T` (and the draw's `self.sn$T`) have 1 for each; dom.ts
+  `clone` and the draw's take the content by id (`document.getElementById`), once per page. A page without a draw
+  module has them all before its first-render script (async, at the end of the body).
+- **The rest module's templates are not in the HTML** (they would be bytes before the first frame for what only an
+  interaction opens). The rest module carries each as data (gen/tpl-data.ts, from parse5's tree of its HTML: the
+  nodes the parser makes) and calls `tree(pg.T, { <id>: data })` (tree.ts): `T[id]` becomes a function that makes
+  the content (a fragment, in a `<template>`'s content document: no custom element upgraded before an insertion, as
+  a parsed template's), which `clone` calls once (`x.call ? x() : …by id`). Data: a node list, each node `"text"`,
+  `[0, "comment"]` or `[tag, name, value, …, children?]`; a digit before a tag changes the namespace (1 SVG, 0 HTML,
+  in `<foreignObject>`). What tree.ts does not make (MathML, an attribute in a namespace such as `xlink:href` or
+  `xmlns`, a `<template>` inside, a name `setAttribute` refuses) stays in the HTML (`tplData` null). tree.ts is only
+  in a page whose rest module has data (~180 B gzip). test/next/gen/tpl-data.test.ts: every template of RealWorld,
+  weather and the fixtures, built, equals parse5's tree and Chromium's parse of its HTML.
+- **A page built whole** (its rest file under `SPLIT_MIN`): its HTML is the split generation's (no rest templates), so
+  its one module carries them as data (`GenOpts.dataT` = the split's `GeneratedPage.dataT`, `tree(T, {…})`).
+- **Lazy chunks** (lazy packages, component scripts, lazy helper modules, an app's `import()`) carry no templates on
+  this back end: every template is the page module's. Should a chunk ever render a template of its own, it carries it
+  as tree.ts data, as the rest module does (nothing parsed from a string; not in the HTML of every page that may load
+  it).
+- **Scripts the page's code loads** are clones of the page's `<template id="sn-f">` (the first-render file, which the
+  draw script inserts) and `<template id="sn-r">` (the rest file, split.ts) scripts (`document.importNode`): their
+  URLs are in the HTML, none in code. caps.ts reads `sn-f`'s as the page's first-render file and counts no script in a
+  `<template>` among the parser's.
+- **render()** (src/testing/next.ts): the templates the HTML holds go into the test document's `<head>` as
+  `<template id="sn-t-N">` (a build's are at the end of the body); the rest module's data as in a build.
+- **Bytes** (gzip -9, against c1d26ac5): JS down on every page (draw -293..-788 B on RealWorld, first-render file
+  -9..-734 B; Caley's mail first-render -7.3 KB), the HTML up (+244..+888 B RealWorld, Caley's mail +7.5 KB), the
+  rest file +160..+190 B (tree.ts). The `firstRender` caps count scripts only: the templates now in the HTML are not
+  in them.
 
 ## list.ts (task 1.3)
 
@@ -592,12 +635,15 @@ other rt module must stay free of top-level effects, or a page that imports it o
   read as an initializer reads it, a persisted state's fields unknown, and each literal a resource's `then` sets);
   and the runtime first paint does not run: fail.ts (the `sn-error` report), url-write.ts (`$url` writes, popstate),
   res-page.ts (`page()`), res-cache-write.ts (the cache's writes). The first module's `T` has holes for the rest's
-  templates; the rest module puts them in (`Object.assign(pg.T, …)`) and registers their make functions.
+  templates; the rest module puts them in (as data, `tree(pg.T, {…})`, "Templates"; one tree.ts cannot make is in the
+  page's HTML, `Object.assign(pg.T, { <id>: 1 })`) and registers their make functions.
 - **Module shape**: `module` form, `export default (pg) => { … }` (`Rest`); the first module calls
-  `split(page(…), "<url>")`. `function` form (render()): a body returning the function; `split: true` (no URL).
+  `split(page(…), 1)` (a build: the rest file's script is the page's `<template id="sn-r">`'s, build/html.ts
+  `withScripts`). `function` form (render()): a body returning the function; `split: true` (none).
 - **split.ts** (first side): `split(pg, src?)` sets `pg.eq` (events.ts calls it while `pg.h` is unset), `pg.nd`
   (needed now) and the settle check (each frame: no resource loading, then a task); with `src`, `sn$.r = (f) =>
-  arrive(pg, f)` and a `<script src fetchpriority=low>` appended to `<head>`. `arrive(pg, f, now?)`: the rest module
+  arrive(pg, f)` and a clone of the page's `<template id="sn-r">` script (`<script async fetchpriority=low src>`,
+  `document.importNode`: no script URL from a string, Trusted Types) appended to `<head>`. `arrive(pg, f, now?)`: the rest module
   runs once, when it is there and settled or needed: `under(pg, pg.$, pg.o, f)`, then the waiters (`pg.wt`), then the
   queued events through `pg.h`. Queued: an event whose target or an ancestor has handlers (`snh`); a `submit`, and a
   plain click (no modifier, button 0, no `target`) on a link with handlers, are held (`preventDefault`) and done after
@@ -894,14 +940,17 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    the page's root listener: an event on an element with handlers is queued for the rest module and replayed
    (split.ts), as an event between the passes is today.
 7. **Loading the rest.** The draw script's loader of the page's first-render script (a file; in a generated module
-   its own start, emit-draw.ts `selfStart`, the URL written by the build in place of `FIRST_MARK`, -35 B
-   gzip per page; a module the build did not generate gets plugin.ts `drawLoader` appended):
-   inserted (`<script src>`, async: low priority) as soon as the document is parsed, in the task that sees it
-   (`readystatechange`, or at once when the draw script runs later), before the drawing: a script inserted before
-   the page's `load` holds `load` back until it ran, so the app's code (first render, its requests, the rest module it
-   requests) runs before `load`, as main's page module did (RealWorld's e2e reads the app's debug hook right after a
-   reload; tools take `load` as ready). Inserted a frame later (`requestAnimationFrame`, before), `load` fired
-   25-56 ms before the request; nothing with `sn$si`.
+   its own start, emit-draw.ts `selfStart`, -35 B gzip per page; a module the build did not generate gets plugin.ts
+   `drawLoader` appended): a clone of the page's `<template id="sn-f">` script (`FIRST_MARK`; `document.importNode`,
+   no script URL from a string: Trusted Types; a script the parser makes in a template runs once a clone is inserted,
+   and no preload scanner requests it), inserted (async: low priority) as soon as the document is parsed, in the task
+   that sees it (`readystatechange`, or at once when the draw script runs later): then `sn-f` and every template the
+   first render clones are in. Before the drawing when both happen in that task; a drawing started earlier, at
+   `<template id="sn-d">` (9), does not insert it. A script inserted before the page's `load` holds `load` back until
+   it ran, so the app's code (first render, its requests, the rest module it requests) runs before `load`, as main's
+   page module did (RealWorld's e2e reads the app's debug hook right after a reload; tools take `load` as ready).
+   Inserted a frame later (`requestAnimationFrame`, before), `load` fired 25-56 ms before the request; nothing with
+   `sn$si`.
    Preloaded with the stylesheets only when the page's first frame waits for data the draw cannot draw (a resource
    not embedded: `<link rel="preload" as="script">` after the stylesheets, html.ts `withScripts`): the content needs the
    runtime, and a request after the first paint cost RealWorld's article +200 ms of shown (its profile, whose
@@ -915,8 +964,8 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    first-render script stays async, and its requests leave at once).
 8. **Cost for pages without one.** The adoption code is compiled out of a page whose bundle has no draw module (the
    nested build defines `__SN_DRAW__` false). Unbundled (render(), dev) it is in, and inert without `sn$q`.
-9. **`T` reuse.** The draw module sets `self.sn$T` at its top level: a sparse array, the template HTML of the
-   templates it carries by template id (the page's `T` indices), holes elsewhere; `GeneratedPage.drawT` lists those
+9. **`T` reuse.** The draw module sets `self.sn$T` at its top level: a sparse array, 1 for each template it draws
+   (its HTML the page's `<template id="sn-t-N">`, "Templates") by template id (the page's `T` indices), holes elsewhere; `GeneratedPage.drawT` lists those
    ids. A build generates the first module with `GenOpts.shareT`: its `T` has holes at `drawT`'s ids (and at the rest
    module's, as before), and `page()` fills each hole from `sn$T` (`T[i] ??= sn$T[i]`) before the paint pass (in the
    `DRAW` code: compiled out of pages without a draw module, whose `T` is whole and whose bytes are unchanged). The
@@ -998,8 +1047,8 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   bindings inside a `<dialog>` (`NodeDef.dl`) are not drawn (closed at start: the runtime renders them; "or less").
   Interaction-only templates (an edit form behind a state flag, a closed dialog's rows) and the rest module's are not
   in it.
-- It sets `self.sn$T` at its top level: a sparse array, the template HTML by the paint pass's template ids (`T`'s
-  indices), holes for what it does not hold; `GeneratedPage.drawT` lists the ids it holds. Proposal for the runtime:
+- It sets `self.sn$T` at its top level: a sparse array, 1 by the paint pass's template ids (`T`'s indices) for each
+  template it draws (in the page's HTML, "Templates"), holes for what it does not hold; `GeneratedPage.drawT` lists the ids it holds. Proposal for the runtime:
   a first-render module built with a draw module writes `T` with holes at `drawT`'s ids, and `page()` fills a hole
   from `self.sn$T` (`T[i] ??= sn$T[i]`) before the paint pass, so no template is shipped twice.
 - What the build knows about the first frame, beside constant state: a form's `$error` (compiler/walk.ts: null until

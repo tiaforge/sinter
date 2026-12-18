@@ -3,7 +3,7 @@
 // place (clone / put, list rows with their last node, if anchors), writing only what differs; what it does not adopt
 // goes at the end of the paint pass; clicks the draw script queued (`sn$e`) are passed on by `listen()`.
 import { afterEach, describe, expect, test } from 'vitest';
-import { PS, change, fakeEnv } from './rt-page.js';
+import { PS, change, fakeEnv, tpls } from './rt-page.js';
 import { page, type Mount } from '../../src/next/rt/core.js';
 import { at, root, tpl, txt } from '../../src/next/rt/dom.js';
 import { setEnv } from '../../src/next/rt/env.js';
@@ -203,4 +203,4 @@ describe('the draw pass adopted', () => {
 });
 
 /** Mounts on `box` as it is (the drawn nodes in it), both passes. */
-const mountAt = (box: HTMLElement, T: string[], mount: Mount) => page(PS(4), T, mount, { root: box, wire: 'now' });
+const mountAt = (box: HTMLElement, T: string[], mount: Mount) => page(PS(4), tpls(T), mount, { root: box, wire: 'now' });

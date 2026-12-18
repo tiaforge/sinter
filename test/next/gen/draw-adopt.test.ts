@@ -11,6 +11,9 @@ import { setEnv } from '../../../src/next/rt/env.js';
 import { generatePage, type GeneratedPage } from '../../../src/next/gen/index.js';
 import { compileFixture, fixtureOpts, FIXTURES } from './fixtures.js';
 
+/** an element's HTML without the page's templates (`<template id="sn-…">`, placed per build) */
+const bare = (e: Element): string => { const c = e.cloneNode(true) as Element; for (const t of c.querySelectorAll('template[id^="sn-"]')) t.remove(); return c.innerHTML; };
+
 const RT = '@tiaforge-ui/sinter/next/';
 const rt = import.meta.glob('../../../src/next/rt/*.ts', { eager: true }) as Record<string, object>;
 const modules: Record<string, object> = Object.fromEntries(Object.entries(rt).map(([p, m]) => [RT + /([\w-]+)\.ts$/.exec(p)![1], m]));
@@ -64,7 +67,7 @@ describe('a page drawn, then adopted by its first module (T shared)', () => {
       mount(d, b);
       expect(g.sn$q).toBe(0);
       // (the same but for the draw build's mark on what handles `submit`, gen/index.ts `markSubmits`)
-      expect(b.innerHTML.replaceAll(' data-sn-s=""', '')).toBe(a.innerHTML);
+      expect(bare(b).replaceAll(' data-sn-s=""', '')).toBe(bare(a));
       // every drawn element is still the page's (adopted, or a root the draw wrote values on)
       for (const e of drawn) expect(b.contains(e)).toBe(true);
     });
@@ -100,7 +103,7 @@ test('a reserved-space placeholder that removes itself: none in templates; at th
   expect(b.querySelector('.sn-reserve')).toBeNull();
   const [bb, ii] = [b.querySelector('b'), b.querySelector('i')];
   mount(d, b);
-  expect(b.innerHTML).toBe(a.innerHTML);
+  expect(bare(b)).toBe(bare(a));
   expect([b.querySelector('b'), b.querySelector('i')]).toEqual([bb, ii]);
   expect(b.querySelector('b')!.textContent).toBe('after true');
   delete FIXTURES['d-reserve'];
@@ -131,7 +134,7 @@ test('a cache entry over a component with a script: the draw leaves the branch t
     // nothing of the branch drawn: no frame with the title and `after` but not the component's content
     expect(b.querySelector('h1, .after')).toBeNull();
     mount(d, b);
-    expect(b.innerHTML).toBe(a.innerHTML);
+    expect(bare(b)).toBe(bare(a));
   } finally {
     delete FIXTURES['d-cmp-cache'];
     delete modules['/src/components/x-fill.html.script.js'];

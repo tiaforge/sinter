@@ -364,16 +364,17 @@ interface PageCode {
 }
 
 /**
- * The end of a draw script (CONTRACT.md "Draw pass" 7): page `src`'s first-render script, inserted (async: priority
- * low) as soon as the document is parsed (`readystatechange`, or at once), so it is in flight before the page's
- * `load`, which waits for it (the app's code runs before `load`). When the first frame waits for
+ * The end of a draw script (CONTRACT.md "Draw pass" 7): the page's first-render script (a clone of its
+ * `<template id="sn-f">`'s script, `withScripts`: no script URL from a string, Trusted Types), inserted (async: priority
+ * low) as soon as the document is parsed (`readystatechange`, or at once: `sn-f` and the templates the first render
+ * clones are in), so it is in flight before the page's `load`, which waits for it (the app's code runs before `load`). When the first frame waits for
  * data the draw cannot draw, the HTML preloads it with the stylesheets (`withScripts`). Nothing when the head file's early
  * code sent the visitor to sign in (`self.sn$si`, CONTRACT.md "Draw pass" 12).
  */
-/** emit-draw.ts `FIRST_MARK` as the draw module's bundle writes it */
+/** emit-draw.ts `FIRST_MARK` (the first-render script's template) as the draw module's bundle writes it */
 const FIRST = new RegExp(`(["'\`])${FIRST_MARK}\\1`);
-export const drawLoader = (src: string): string =>
-  `\n;(function(u,d){function f(){d.readyState!="loading"&&(d.removeEventListener("readystatechange",f),self.sn$si||d.head.append(Object.assign(d.createElement("script"),{src:u})))}d.addEventListener("readystatechange",f);f()})(${JSON.stringify(src)},document);\n`;
+export const drawLoader = (): string =>
+  `\n;(function(u,d){function f(){d.readyState!="loading"&&(d.removeEventListener("readystatechange",f),self.sn$si||d.head.append(d.importNode(d.getElementById(u).content.firstChild)))}d.addEventListener("readystatechange",f);f()})("sn-f",document);\n`;
 
 /**
  * Whether a page's first frame waits for data its draw cannot draw (CONTRACT.md "Draw pass" 7): a resource requested at
@@ -404,7 +405,7 @@ export function nextBackend(deps: NextDeps): NextBackend {
   /** builds: each page's early links (gen/inline.ts: its preconnect and preload links) */
   const links = new Map<string, string[]>();
   /** builds: each page's files, once bundled (`generateBundle`): its first-render file, its draw file, its head file */
-  const scripts = new Map<string, { src: string; draw?: string; preload?: boolean; head?: string; headKey?: number; style?: string | null }>();
+  const scripts = new Map<string, { src: string; rest?: string; draw?: string; preload?: boolean; head?: string; headKey?: number; style?: string | null }>();
   /** what a page needs that a later task generates: said once per page and list */
   const said = new Map<string, string>();
   /** the pages whose first-render script adds their `data-sn-preload` links after `load` (build/preload.ts) */
@@ -451,7 +452,7 @@ export function nextBackend(deps: NextDeps): NextBackend {
     // render-blocking request on a page without a paint stylesheet; in it when the page's own CSP governs styles)
     const style = !o.dev && g.css && !stylesInSheet(parts.html) ? g.css : null;
     pages.set(rel, code === null ? null : {
-      code, rest: g.rest ?? null, whole: g.rest ? renderModule(generatePage(parts, { ...opts, ...(draw ? { draw: true, shareT: true } : {}) }).code!, o.config ?? null) : code, late: later, draw: draw ? g.draw! : null,
+      code, rest: g.rest ?? null, whole: g.rest ? renderModule(generatePage(parts, { ...opts, ...(draw ? { draw: true, shareT: true } : {}), ...(g.dataT ? { dataT: g.dataT } : {}) }).code!, o.config ?? null) : code, late: later, draw: draw ? g.draw! : null,
       ...(headCode ? { head: headCode } : {}), ...(style ? { style } : {}), ...(parts.sources ? { src: { fns: parts.fns, sources: parts.sources } } : {}), lang: (o.locale && o.locale.prefix !== false ? o.locale.name : parts.lang) ?? null,
       waits: draw && waitsForData(parts.ir.resources, new Set([...drawnEarly(g.early?.early ?? [], parts), ...(g.early?.linked ?? [])])),
     });
@@ -603,7 +604,7 @@ export function nextBackend(deps: NextDeps): NextBackend {
           if (gzipSync(rest.code!, { level: 9 }).length < SPLIT_MIN) rest = null;
           else {
             const url = restName(rel, rest.code!);
-            job.code = p.code.replace(REST, JSON.stringify(scriptBase(rel) + url)) + fonts + bridgeExports(bridge, rest.code!);
+            job.code = p.code.replace(REST, '1') + fonts + bridgeExports(bridge, rest.code!);
             first = await one();
             rest = { type: 'chunk', fileName: url, code: rest.code, map: rest.map };
           }
@@ -764,17 +765,18 @@ export function nextBackend(deps: NextDeps): NextBackend {
         const pc = pages.get(rel);
         if (pc?.head) heads.push([rel, pc.head]);
         const style = pc?.style ? { style: pc.style } : {};
-        if (!draw) { scripts.set(rel, { src: fileName, ...style }); continue; }
-        // (the first-render file's URL where the module names it, emit-draw.ts `selfStart`; else, a module the build did
-        // not generate, the loader after it)
-        const raw = draw.code!.replace(/\n?\/\/# sourceMappingURL=\S*\s*$/, ''), first = JSON.stringify(scriptBase(rel) + fileName);
-        const dcode = FIRST.test(raw) ? raw.replace(FIRST, () => first) : raw + drawLoader(scriptBase(rel) + fileName);
+        const rs = rest ? { rest: rest.fileName } : {};
+        if (!draw) { scripts.set(rel, { src: fileName, ...rs, ...style }); continue; }
+        // (the module loads the first-render file itself, emit-draw.ts `selfStart`; else, a module the build did not
+        // generate, the loader after it)
+        const raw = draw.code!.replace(/\n?\/\/# sourceMappingURL=\S*\s*$/, '');
+        const dcode = FIRST.test(raw) ? raw : raw + drawLoader();
         const dname = posix.join(c.build.assetsDir, `${name}-draw-${createHash('sha256').update(dcode).digest('base64url').slice(0, 8)}.js`);
         // (its map, when the app's build writes maps: the draw module's sources, for byte attribution; none by default)
         if (draw.map && sourcemap) this.emitFile({ type: 'asset', fileName: `${dname}.map`, source: JSON.stringify(draw.map) });
         this.emitFile({ type: 'asset', fileName: dname, source: dcode + (draw.map && sourcemap === true ? `\n//# sourceMappingURL=${posix.basename(dname)}.map\n` : '') });
         c.logger.info(`sinter: ${rel}: draw script ${(gzipSync(dcode, { level: 9 }).length / 1000).toFixed(1)} kB gzip, async in <head>; the first-render script ${waits ? 'preloaded with the stylesheets (the first frame waits for data)' : 'requested at the first frame'}`);
-        scripts.set(rel, { src: fileName, draw: dname, ...(waits ? { preload: true } : {}), ...style });
+        scripts.set(rel, { src: fileName, draw: dname, ...rs, ...(waits ? { preload: true } : {}), ...style });
       }
       // every page's head code in one file, which the browser caches across pages (a file per page: the parser waits a
       // round trip for the next page's head file on every cross-page load, RealWorld home -> login shown 393 ms against
@@ -801,7 +803,8 @@ export function nextBackend(deps: NextDeps): NextBackend {
         if (l?.length) html = withHead(html, l);
         return withScripts(html, s && {
           ...(s.head ? { head: { src: base + s.head, key: s.headKey! } } : {}), style: s.style ?? null,
-          ...(s.draw ? { draw: base + s.draw, preload: s.preload ? base + s.src : null } : { render: base + s.src }),
+          ...(s.draw ? { draw: base + s.draw, first: base + s.src, preload: s.preload ? base + s.src : null } : { render: base + s.src }),
+          ...(s.rest ? { rest: base + s.rest } : {}),
         });
       },
     },

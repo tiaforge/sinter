@@ -66,10 +66,11 @@ async function open(url: string) {
   }
 }
 
-/** The page's first-render file, as its draw script requests it. */
+/** The page's first-render file, as its draw script requests it: the script of the page's `<template id="sn-f">`. */
 const script = (out: string, page: string) => {
-  const draw = /<script async src="\/(assets\/[\w-]+-draw-[\w-]{8}\.js)"><\/script>/.exec(readFileSync(join(out, page), 'utf8'))![1]!;
-  return readFileSync(join(out, /\{src:"\/(assets\/[\w-]+\.js)"\}/.exec(readFileSync(join(out, draw), 'utf8'))![1]!), 'utf8');
+  const html = readFileSync(join(out, page), 'utf8');
+  expect(html).toMatch(/<script async src="\/assets\/[\w-]+-draw-[\w-]{8}\.js"><\/script>/);
+  return readFileSync(join(out, /<template id="sn-f"><script async src="\/(assets\/[\w-]+\.js)"><\/script><\/template>/.exec(html)![1]!), 'utf8');
 };
 
 describe.skipIf(!chromium || !installed)('RealWorld article on the next back end', () => {

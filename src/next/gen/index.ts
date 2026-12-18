@@ -25,6 +25,8 @@ import { plan } from './plan.js';
 import { cmpGated, emitDraw, skipDraw, type Draw } from './emit-draw.js';
 import { Imports, RT, type Format } from './imports.js';
 import { SUBMIT_MARK, markAt, shortHtml } from './tpl-html.js';
+import { tplData } from './tpl-data.js';
+import type { Data } from '../rt/tree.js';
 
 export type { Format } from './imports.js';
 export type { EarlyConfig, EarlyHead } from './inline.js';
@@ -89,6 +91,11 @@ export interface GenOpts {
    * holds (`drawT`, holes); `page()` takes them from the draw module's `self.sn$T`
    */
   shareT?: boolean;
+  /**
+   * the templates the page's HTML leaves out (`GeneratedPage.dataT` of the page's split generation): a build's page
+   * whose rest file is too small to split is built whole, with these as rt/tree.ts data in its first module
+   */
+  dataT?: number[];
 }
 
 export interface GeneratedPage {
@@ -101,8 +108,16 @@ export interface GeneratedPage {
   rest?: string | null;
   /** the page's HTML without its head templates (`<template id="sn-t-N">`): their HTML is in the module (`T`) */
   html: string;
-  /** template HTML by template id, as the module's `T` has it (null: a template the page cannot render) */
+  /**
+   * template HTML by template id (null: a template the page cannot render). The page's HTML holds each as
+   * `<template id="sn-t-N">` (dom.ts `clone` finds it by id; the module's `T` has 1 for it), but for `dataT`
+   */
   templates: Array<string | null>;
+  /**
+   * the templates only the rest module renders, which it carries as rt/tree.ts data (gen/tpl-data.ts), not the HTML
+   * (Trusted Types: no HTML from a string, CONTRACT.md "Templates")
+   */
+  dataT?: number[];
   /** the module's imports, by specifier: the runtime's modules first */
   imports: string[];
   /** what was left out for a later task (`todo: 'skip'`), each once */
@@ -241,8 +256,14 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     // (a page with actions: an action's twin in an if's new branch takes it over, focus.ts `twins`)
     ...(lists && [im, imr].some((i) => i.specifiers().includes(`${RT}act`)) ? [`  ${imr.rt('focus', 'twins')}(${P()});`] : []),
   ];
-  // the rest module's body: its templates' HTML and make functions, then the handlers
+  // the rest module's body: its templates and make functions, then the handlers
   const restT = ids.filter((t) => toRest.has(t));
+  // the templates the page's HTML leaves out: the rest module's (or, built whole, the split generation's: `dataT`), as
+  // rt/tree.ts data where it makes the same nodes
+  const dataD = new Map<number, Data>();
+  for (const t of opts.dataT ?? restT) { const d = templates[t] != null ? tplData(templates[t]!) : null; if (d) dataD.set(t, d); }
+  const data = new Set(dataD.keys());
+  const dataOf = (ts: number[]) => `{ ${ts.map((t) => `${t}: ${JSON.stringify(dataD.get(t))}`).join(', ')} }`;
   const restBody = [
     ...(split && urls && !urlThen ? [`  ${imr.rt('url-write', 'writes')}(${P()});`] : []),
     // `page()` (res-page.ts): what only an interaction calls
@@ -251,7 +272,9 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     ...(split && cached ? [`  ${imr.rt('res-cache-write', 'puts')}(${P()});`] : []),
     // resources loaded again at a bfcache restore and `online` (res-return.ts)
     ...(split ? returns(imr) : []),
-    ...(restT.length ? [`  Object.assign(${P()}.T, { ${restT.map((t) => `${t}: ${JSON.stringify(shortHtml(templates[t]!))}`).join(', ')} });`] : []),
+    // (as rt/tree.ts data; one tree.ts cannot make the same nodes of is in the page's HTML)
+    ...(restT.some((t) => data.has(t)) ? [`  ${imr.rt('tree', 'tree')}(${P()}.T, ${dataOf(restT.filter((t) => data.has(t)))});`] : []),
+    ...(restT.some((t) => !data.has(t)) ? [`  Object.assign(${P()}.T, { ${restT.filter((t) => !data.has(t)).map((t) => `${t}: 1`).join(', ')} });`] : []),
     ...made.flatMap((l, i) => (toRest.has(ids[i]!) ? l : [])),
     ...(split ? [...hs.mount, ...links()] : []),
   ];
@@ -346,10 +369,13 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   // the templates the draw module carries (`self.sn$T`): not shipped twice
   const shared = new Set(opts.shareT && draw?.code ? draw.ids ?? [] : []);
   const hoistedCode = [...hoisted].map(([i, n]) => `const ${n} = ${text(i, im)};`), topCode = split ? [] : hs.top.map(fill), bodyCode = body.map(fill);
+  // (built whole: the templates its HTML leaves out, as data)
+  const firstData = !split && data.size ? [`${im.rt('tree', 'tree')}(${T}, ${dataOf([...data])});`] : [];
   const mount = `${format == 'module' ? '' : 'return '}${splitCall ? `${splitCall}(` : ''}${page}(${PS}, ${T}, (${pg ?? ''}) => {`;
   const code = [
     ...im.lines(format),
-    `const ${T} = [${arrayHoles(templates.map((x, i) => (toRest.has(i) || shared.has(i) ? null : x)))}];`,
+    `const ${T} = [${arrayHoles(templates.map((x, i) => (toRest.has(i) || shared.has(i) || data.has(i) ? null : x)))}];`,
+    ...firstData,
     `const ${PS} = ${pathTable(ir.ps)};`,
     ...content,
     ...firstDates,
@@ -361,10 +387,9 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     format == 'module' ? `})${splitCall ? `, ${opts.split})` : ''};` : '}, sn$o);',
     '',
   ].join('\n');
-  return { code, ...(split ? { rest: restCode } : {}), html: br?.html ?? html, templates, imports: im.specifiers(), todo, ...(opts.branches ? { css: br?.css ?? '', head: flags, notes: br?.notes ?? [] } : {}), ...(early ? { early } : {}), ...(draw ? { draw: draw.code, ...(draw.reason ? { drawReason: draw.reason } : {}), ...(draw.ids ? { drawT: draw.ids } : {}) } : {}) };
+  return { code, ...(split ? { rest: restCode } : {}), html: withTemplates(br?.html ?? html, templates.map((x, i) => (data.has(i) ? null : x)), draw?.code ? draw.ids ?? [] : null), templates, ...(data.size ? { dataT: [...data] } : {}), imports: im.specifiers(), todo, ...(opts.branches ? { css: br?.css ?? '', head: flags, notes: br?.notes ?? [] } : {}), ...(early ? { early } : {}), ...(draw ? { draw: draw.code, ...(draw.reason ? { drawReason: draw.reason } : {}), ...(draw.ids ? { drawT: draw.ids } : {}) } : {}) };
 }
 
-/** An array literal's elements, a hole for each null (no trailing holes). */
 /**
  * The IR the draw module is written from. A component's script (a `cmp` binding, not a ref) fills its element after the
  * paint pass, so the draw leaves it empty: a branch the page-load cache's data shows around one would paint without it,
@@ -379,10 +404,27 @@ function drawIR(ir: Cx['ir'], fns: string[]): Cx['ir'] {
   return { ...ir, resources: ir.resources.map((r) => { if (r.cache == null || !gated.has(r.name)) return r; const { cache: _, ...rest } = r; return rest; }) };
 }
 
+/** The module's `T` as an array literal's elements: 1 for a template (in the page's HTML), a hole for each null (no trailing holes). */
 function arrayHoles(xs: Array<string | null>): string {
   let end = xs.length;
   while (end && xs[end - 1] == null) end--;
-  return xs.slice(0, end).map((x) => (x == null ? '' : JSON.stringify(shortHtml(x)))).join(', ');
+  return xs.slice(0, end).map((x) => (x == null ? '' : '1')).join(', ');
+}
+
+/**
+ * The page with its templates (`templates`: the draw module's and the first module's, and a rest module's template
+ * rt/tree.ts cannot make; null for the others) as `<template id="sn-t-N">` at the end of its body: the HTML parser makes
+ * their content, dom.ts `clone` and the draw's find it by id. No code parses HTML from a string (Trusted Types,
+ * docs/security.md). `drawn`: a draw module's, first, then `<template id="sn-d">`: the draw starts once that is parsed
+ * (emit-draw.ts `selfStart`), the others still loading.
+ */
+function withTemplates(html: string, templates: Array<string | null>, drawn: number[] | null): string {
+  const one = (i: number) => (templates[i] == null ? '' : `<template id="sn-t-${i}">${shortHtml(templates[i]!)}</template>`);
+  const ids = templates.map((_, i) => i), first = drawn ? ids.filter((i) => drawn.includes(i)) : [];
+  const t = [...first.map(one), drawn ? '<template id="sn-d"></template>' : '', ...ids.filter((i) => !first.includes(i)).map(one)].join('');
+  if (!t) return html;
+  const at = html.lastIndexOf('</body>');
+  return at < 0 ? html + t : html.slice(0, at) + t + html.slice(at);
 }
 
 /**

@@ -9,7 +9,7 @@ import { at, attr, root, setAttr, setClass, setText, tpl, txt } from '../../src/
 import { setEnv } from '../../src/next/rt/env.js';
 import { when } from '../../src/next/rt/if.js';
 import { list, type ListDef } from '../../src/next/rt/list.js';
-import { change, fakeEnv, mountOn } from './rt-page.js';
+import { change, fakeEnv, mountOn, tpls } from './rt-page.js';
 
 afterEach(() => { setEnv(null); document.body.innerHTML = ''; });
 
@@ -377,7 +377,7 @@ function scoped(def: Partial<ListDef>, mk: (n: Node) => void, items: It[] = []) 
   box.innerHTML = '<ul><!--sn 1--><!--/sn--></ul>';
   document.body.append(box);
   const ps = { p: [-1, -1, 0], k: { 2: '{$i0}' }, r: [[0], [1], [[1, 0, [1, '$i0', 0]]]], x: {} } as any;
-  const pg = page(ps, ['<li><b></b><i></i></li>'], () => {
+  const pg = page(ps, tpls(['<li><b></b><i></i></li>']), () => {
     tpl(0, mk);
     list(root(1)!, 0, () => s.items, [0], { i: 'x', ii: '$i0', k: ['id'], ...def });
   }, { root: box, err: (e) => errs.push(e) });

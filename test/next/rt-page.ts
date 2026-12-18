@@ -22,12 +22,27 @@ export function fakeEnv() {
   };
 }
 
+/**
+ * Templates `T` (HTML by id) as a build's page has them, `<template id="sn-t-N">` in the document (the earlier test's
+ * replaced); the page's `T` (1 for each).
+ */
+export function tpls(T: string[]): Page['T'] {
+  for (const t of document.querySelectorAll('template[id^="sn-t-"]')) t.remove();
+  return T.map((x, i) => {
+    const e = document.createElement('template');
+    e.id = `sn-t-${i}`;
+    e.innerHTML = x;
+    document.head.append(e);
+    return 1 as const;
+  });
+}
+
 /** Mounts `mount` on a container holding `html` (attached to the document), with templates `T`. */
 export function mountOn(html: string, T: string[], mount: Mount, wire: 'now' | 'late' | 'auto' = 'now', n = 4): { pg: Page; box: HTMLElement; errs: unknown[] } {
   const box = document.createElement('div'), errs: unknown[] = [];
   box.innerHTML = html;
   document.body.append(box);
-  const pg = page(PS(n), T, mount, { root: box, wire: wire == 'auto' ? undefined : wire, err: (e) => errs.push(e) });
+  const pg = page(PS(n), tpls(T), mount, { root: box, wire: wire == 'auto' ? undefined : wire, err: (e) => errs.push(e) });
   return { pg, box, errs };
 }
 

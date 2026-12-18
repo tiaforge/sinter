@@ -63,7 +63,7 @@ const busy = (pg: Pg) => Object.values(pg.rs ?? {}).some((r) => r.meta.loading);
  * The page's split: events on elements with handlers queue until its rest module ran; `src`, the rest module's URL
  * (a build), is requested now at low priority. Returns the page.
  */
-export function split(pg: Pg, src?: string | null): Pg {
+export function split(pg: Pg, src?: string | number | null): Pg {
   const s: Split = (pg.sp = { q: [] }), go = () => { s.g = 1; run(pg); };
   pg.nd = go;
   pg.eq = (e) => {
@@ -90,10 +90,8 @@ export function split(pg: Pg, src?: string | null): Pg {
   frame(settle);
   if (src) {
     ((globalThis as any).sn$ ??= {}).r = (f: Rest) => arrive(pg, f);
-    const e = document.createElement('script');
-    e.src = src;
-    e.fetchPriority = 'low';
-    document.head.append(e);
+    // (the page's `<template id="sn-r">` script, cloned: no script URL from a string, Trusted Types hold)
+    document.head.append(document.importNode((document.getElementById('sn-r') as HTMLTemplateElement).content.firstChild!));
   }
   return pg;
 }

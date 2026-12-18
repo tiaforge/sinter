@@ -18,6 +18,7 @@ const src = resolve(__dirname, '../../src');
 const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
 const dir = mkdtempSync(join(tmpdir(), 'sinter-trusted-types-'));
 const root = join(dir, 'app'), out = join(dir, 'dist'), outEmbed = join(dir, 'dist-embed');
+const NEXT = process.env.SINTER_BACKEND === 'next';
 const listen = (s: Server) => new Promise<number>((r) => s.listen(0, '127.0.0.1', () => r((s.address() as { port: number }).port)));
 
 /** the policy every page of the harness runs under */
@@ -121,6 +122,9 @@ test('the build: head templates are last in the head, after every stylesheet, pr
     const lastFetch = Math.max(...[...head.matchAll(/<link\b[^>]*\brel="(?:stylesheet|modulepreload|preload)"|<script\b/g)].map((m) => m.index!));
     const firstTemplate = head.search(/<template id="sn-t-/);
     if (firstTemplate >= 0) expect(firstTemplate, d).toBeGreaterThan(lastFetch);
+    // the next back end: no template in the head; every one at the end of the body (the draw's first, then
+    // `<template id="sn-d">`: its draw script draws once that is parsed), the first-render and rest scripts' last
+    if (NEXT) { expect(firstTemplate).toBe(-1); expect(html).toMatch(/<template id="sn-t-\d+"[^>]*>[\s\S]*<\/template>\s*<\/body>/); continue; }
     // without embedded data the early file renders no list: every template at the end of the body; with it, in the head
     if (d === out) { expect(firstTemplate).toBe(-1); expect(html).toMatch(/<template id="sn-t-\d+"[^>]*>[\s\S]*<\/template>\s*<\/body>/); }
     else expect(firstTemplate).toBeGreaterThan(0);
@@ -154,7 +158,9 @@ const shape = (page: Page, sel: string) => page.$eval(sel, (el) => [...el.childN
 async function open(page: Page, from: string, port: number, name: string, early?: () => Promise<void>): Promise<void> {
   let html: string;
   try { html = readFileSync(join(from, name, 'index.html'), 'utf8'); } catch { html = readFileSync(join(from, `${name}.html`), 'utf8'); }
-  const entry = /<script type="module"[^>]*\bsrc="([^"]+)"/.exec(html)![1]!;
+  // (next: the first-render script, a clone of the page's `<template id="sn-f">`'s that the draw script inserts, or the
+  // async script at the end of the body)
+  const entry = (NEXT ? /<template id="sn-f"><script[^>]*\bsrc="([^"]+)"|<script async src="([^"]+)"><\/script>\s*<\/body>/ : /<script type="module"[^>]*\bsrc="([^"]+)"/).exec(html)!.slice(1).find(Boolean)!;
   let release!: () => void;
   const held = new Promise<void>((r) => { release = r; });
   await page.route((url) => url.pathname === entry, async (route) => { await held; await route.continue(); });

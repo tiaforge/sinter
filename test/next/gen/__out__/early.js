@@ -10,7 +10,7 @@ import "@tiaforge-ui/sinter/next/fail";
 import { resource } from "@tiaforge-ui/sinter/next/res";
 import { returns } from "@tiaforge-ui/sinter/next/res-return";
 import { focus } from "@tiaforge-ui/sinter/next/focus";
-const T = ["<a href=/login>Sign in</a>", "<a href=/me>Me</a>", "<h2>Mine</h2>", "<h2>All</h2>", "<p>Loading…</p>", "<li></li>"];
+const T = [1, 1, 1, 1, 1, 1];
 const PS = {"p":[],"r":[0,0,[3],0,[5],0,0,0,[8],[9],[11]],"x":{"$locale":0,"$url":10,"$now":6,"$r.user":9,"$meta.user":4,"$r.items":8,"$meta.items":2}};
 page(PS, T, (pg) => {
   $apis([{"n":"main","b":"/api","t":{"s":"l","k":"jwt","h":"Authorization","p":"Token ","r":["/user"]}},{"n":"site","b":""}]);

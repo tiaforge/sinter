@@ -101,10 +101,14 @@ describe('caps: before first render', () => {
     expect(ok.paint).toBe((2 + 4) * 10);
     // (`total`: the first render's, the draw script capped apart)
     expect(ok.total).toBe((2 + 1) * 10);
-    // the first-render file the draw script names (the URL the build wrote into it) is the page's render file
-    const fs2: Record<string, string> = { ...fs, 'assets/r-draw-AbCd_-15.js': 'l("/assets/head.js")' };
-    const named = firstRender('p.html', '<html><head><script async src="/assets/r-draw-AbCd_-15.js"></script></head><body></body></html>', manifest, (f) => (f in fs2 ? Buffer.from(fs2[f]) : undefined), { size });
+    // the first-render file the draw script clones in (the script of the page's `<template id="sn-f">`) is the page's
+    // render file; the rest file's (`<template id="sn-r">`) is not counted, nor any other script in a template
+    const fs2: Record<string, string> = { ...fs, 'assets/r-draw-AbCd_-15.js': 'l()' };
+    const named = firstRender('p.html', '<html><head><script async src="/assets/r-draw-AbCd_-15.js"></script></head><body><template id="sn-t-0"><template><script src="/assets/x.js"></script></template><b></b></template><template id="sn-f"><script async src="/assets/head.js"></script></template><template id="sn-r"><script async fetchpriority="low" src="/assets/p-rest-1.js"></script></template></body></html>', manifest, (f) => (f in fs2 ? Buffer.from(fs2[f]) : undefined), { size });
     expect([named.files.map((f) => [f.file, f.kind]), named.problems, named.total]).toEqual([[['assets/r-draw-AbCd_-15.js', 'draw'], ['assets/head.js', 'render']], [], 10]);
+    expect(pageScripts('<body><template id="sn-f"><script async src="/a.js"></script></template><template id="sn-r"><script src="/r.js"></script></template><script async src="/b.js"></script></body>')).toEqual({
+      external: [{ src: '/b.js', module: false, defer: false, async: true, body: true }], inline: [], preloads: [], cloned: { 'sn-f': '/a.js', 'sn-r': '/r.js' },
+    });
     const alone = firstRender('p.html', '<html><head><script async src="/assets/p-draw-AbCd_-12.js"></script></head><body></body></html>', manifest, rd, { size });
     expect([alone.problems, alone.paint, alone.inline, alone.draw]).toEqual([[], 40, [], 40]);
     // the draw script's hard cap

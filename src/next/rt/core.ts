@@ -93,8 +93,12 @@ export interface Page {
   ps: PathTable;
   /** the page scope: `$r` / `$meta` (res.ts), `$url`, `$now`, `$m` (list.ts), state scopes `$s<sid>`, added by their modules */
   $: any;
-  /** template HTML by template id; `M`: their make functions, registered by dom.ts `tpl()` (absent before the first) */
-  T: string[];
+  /**
+   * the templates the page has, by template id: 1 for one in the page's HTML (`<template id="sn-t-N">`), a function that
+   * makes its content for one the rest module carries as data (tree.ts); none for one it has not yet (CONTRACT.md
+   * "Templates"). `M`: their make functions, registered by dom.ts `tpl()` (absent before the first)
+   */
+  T: Array<1 | (() => Node)>;
   M?: Array<Make | undefined>;
   /** 0 until the wire pass starts, then 1 (`bind()` makes effects) */
   w: 0 | 1;
@@ -255,13 +259,13 @@ export function wire(p: Page): void {
 const pass = (p: Page) => under(p, p.$, p.o, ($) => p.u(p, $));
 
 /**
- * Mounts a page: the generated first-render module's one call. `T`: template HTML by id; `mount` runs in the paint
+ * Mounts a page: the generated first-render module's one call. `T`: the templates it has (`Page.T`); `mount` runs in the paint
  * pass now and in the wire pass after the first paint (`o.wire`). Returns the page.
  */
-export function page(ps: PathTable, T: string[], mount: Mount, o: PageOpts = {}): Page {
+export function page(ps: PathTable, T: Page['T'], mount: Mount, o: PageOpts = {}): Page {
   const p: Page = { ps, $: {}, T, w: 0, u: mount, n: o.root ?? document, o: [], q: [], s: [], err: o.err };
   // the templates the draw module carries (CONTRACT.md "Draw pass" 9): a build left them out of `T`
-  if (DRAW) (globalThis as any).sn$T?.forEach((x: string, i: number) => (T[i] ??= x));
+  if (DRAW) (globalThis as any).sn$T?.forEach((x: 1, i: number) => (T[i] ??= x));
   pass(p);
   // (what the draw pass drew and the paint pass did not adopt goes in this task: no frame shows it)
   if (DRAW) p.dz?.();
