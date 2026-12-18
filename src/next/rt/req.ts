@@ -103,7 +103,7 @@ export const toError = (e: unknown) => (e instanceof SinterError ? e : new Sinte
  */
 export const clearCache = <T extends Response | void>(res?: T): T => {
   // (no storage: `length` undefined, nothing to do; session() catches a refused one)
-  const s = !res || res.status == 401 ? session() : null, l = [];
+  const s = !res || res.status == 401 ? session() : null, l: string[] = [];
   for (let i = s?.length!; i--;) l.push(s!.key(i)!);
   for (const k of l) k.startsWith('sn:c:') && s!.removeItem(k);
   return res!;
