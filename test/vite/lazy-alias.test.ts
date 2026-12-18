@@ -63,5 +63,7 @@ test('a component script that reaches the package through an alias loads with it
   const script = assets().find((f) => f.startsWith('x-ring-'))!;
   expect(script).toBeDefined();
   expect(read(script)).not.toContain(MARK);
-  expect(html).toContain(`<link rel="modulepreload" crossorigin fetchpriority="low" href="/assets/${script}">`);
+  // (the next back end preloads after `load`: an inert link its first-render script makes a modulepreload then,
+  // next/build/preload.ts)
+  expect(html).toContain(process.env.SINTER_BACKEND == 'next' ? `<link data-sn-late href="/assets/${script}">` : `<link rel="modulepreload" crossorigin fetchpriority="low" href="/assets/${script}">`);
 });

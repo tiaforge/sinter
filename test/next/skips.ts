@@ -52,7 +52,6 @@ const CALLS = internals('counts a helper\'s calls at mount: the wire pass evalua
 const BUILT_EARLY = early('main\'s built early file and head scripts (values, texts, tables, fonts and requests placed for them)');
 const SWAP = later('phase 3', 'page swaps (swap.ts): a page swapped in, its dictionary and kept elements');
 const TRUSTED = later('none yet', 'Trusted Types: the next back end parses its templates with innerHTML, main keeps them in head templates; no task yet');
-const PRELOAD = later('none yet', '`data-sn-preload` of a lazy package\'s chunk (a modulepreload in the page\'s head): no task yet');
 const LAZY_STALE = later('none yet', 'a chunk the app\'s own `import()` cannot load is a stale page: no task yet');
 const SOURCE_MAPS = later('none yet', 'the page bundle\'s source map lists the HTML: no task yet');
 const BUILD_FILES = build('main\'s page modules and chunks (the page bundle, its runtime names, the early file)');
@@ -468,9 +467,7 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   },
   'test/vite/lazy-alias.test.ts': {
     'helper modules that reach the package through an alias or a .mts file load whole with it, as through a relative import': BUILD_FILES,
-    'a component script that reaches the package through an alias loads with it, and data-sn-preload preloads it': PRELOAD,
   },
-  'test/vite/lazy-preload-subpath.test.ts': { '*': PRELOAD },
   'test/vite/lazy.test.ts': {
     'the package is a chunk of its own, which the page bundle does not import statically': BUILD_FILES,
     'the first call loads the package; a removed chunk is a stale page': BUILD_FILES,

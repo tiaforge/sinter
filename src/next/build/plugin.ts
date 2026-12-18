@@ -188,6 +188,8 @@ function result(parts: CompiledParts, html: string, module: string, paint = part
     ...(parts.check ? { check: parts.check } : {}), ...(parts.images ? { images: parts.images } : {}), ...(paint !== undefined ? { paint } : {}),
     ...(parts.unheld ? { unheld: parts.unheld } : {}), ...(parts.waits ? { waits: parts.waits } : {}), ...(parts.remoteWidths ? { remoteWidths: parts.remoteWidths } : {}),
     ...(parts.unlistedOrigins ? { unlistedOrigins: parts.unlistedOrigins } : {}),
+    // (the component scripts that load with lazy packages: `data-sn-preload` preloads them too, vite.ts `withPreloads`)
+    ...(parts.scripts.some((x) => x.lazy) ? { lazyScripts: parts.scripts.filter((x) => x.lazy).map((x) => ({ module: x.module, lazy: x.lazy!, ...(x.of ? { of: x.of } : {}) })) } : {}),
     // (a page that reads `$url`: its same-page links load in place, so its Speculation Rules leave out its own URLs)
     ...(parts.ir.urlReads ? { sameLinks: true as const } : {}),
   };
