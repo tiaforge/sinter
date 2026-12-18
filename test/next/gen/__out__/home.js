@@ -27,7 +27,7 @@ page1(PS, T, (pg) => {
   pagers(pg);
   puts(pg);
   returns(pg);
-  focus();
+  focus(pg);
   tpl(0);
   tpl(1);
   list(root(0), 0, ($) => ($.$r.articles), [8], { i: "a", k: ($) => ($.a.slug), r: [(n) => [n], [[setText, ($) => ($.a.title + ' ' + date($.a.createdAt, 'long'))]], {"0":1}] });

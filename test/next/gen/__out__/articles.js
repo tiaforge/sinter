@@ -31,7 +31,7 @@ page1(PS, T, (pg) => {
   dialogs(pg);
   listen(pg, ["click","toggle"]);
   handlers(pg, H);
-  focus();
+  focus(pg);
   tpl(0);
   tpl(1);
   state(root(0), 0, ($) => ({ tag: '', page: 1 }), () => {

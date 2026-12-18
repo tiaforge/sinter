@@ -13,7 +13,7 @@ const H = [[{ e: "click", f: ($) => {$.$s0.ps = []; $.$s0.v = 'w'
 page(PS, T, (pg) => {
   listen(pg, ["click"]);
   handlers(pg, H);
-  focus();
+  focus(pg);
   tpl(0, (n) => {
     txt(at(n, [0]), ($) => ($.p.l), [8]);
   });

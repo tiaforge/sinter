@@ -13,7 +13,7 @@ const H = [[{ e: "click", f: ($) => {$.$s0.bs = []
 page(PS, T, (pg) => {
   listen(pg, ["click"]);
   handlers(pg, H);
-  focus();
+  focus(pg);
   tpl(0, (n) => {
     choice(at(n, [0]), [1,2], ($) => { const v = (`${$.b.type}-block`); return v === "a-block" ? [0, { "block": ($.b) }] : v === "b-block" ? [1, { "block": ($.b) }] : null; }, [7,8], ["$p1","$p2"]);
   });

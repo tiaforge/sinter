@@ -15,7 +15,7 @@ const H = [[{ e: "click", f: ($) => {$.$s1.open = !$.$s1.open
 page(PS, T, (pg) => {
   listen(pg, ["click"]);
   handlers(pg, H);
-  focus();
+  focus(pg);
   tpl(0, (n) => {
     cls(at(n, [0]), "on", ($) => ($.x.id == $.$s0.sel), [9,5]);
     txt(at(n, [0,0]), ($) => ($.i + ': ' + $.x.t), [10]);

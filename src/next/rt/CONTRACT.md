@@ -1030,11 +1030,12 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   (it adds `navigate` to `pg.fx`); the rest module's (a click before it ran is a load). It uses two `Loc` hooks:
   `ul.p` (url-write.ts: `$url` read again and marked, as after Back) and `ul.f` (typing.ts: what typing waits to
   commit, committed now).
-- `focus()` (focus.ts, main's row focus and refocus): sets core.ts's `C.fo` hook, which list.ts (`C.fo(box, byKey,
-  st)`: the rows that go, before the document changes) and if.ts (`C.fo(a)`: an if's branch replaced, not a choice's)
-  call; what it decides runs in a microtask (the flush's rendering done). The rest module of every page with a list or
-  an if calls it (global, once). An if's branch swap also hands an action running on an element with an id in the old branch
-  (act.ts's state `sna`, whose `e` is the element it shows on) to the element with that id in the new one.
+- `focus(pg)` (focus.ts, main's row focus and refocus): sets the page's `fo` hook (core.ts `Page`), which list.ts
+  (`pg.fo(box, byKey, st)`: the rows that go, before the document changes) and if.ts (`pg.fo(a)`: an if's branch
+  replaced, not a choice's) call; what it decides runs in a microtask (the flush's rendering done). The rest module of
+  every page with a list or an if calls it (once per page). On a page with actions, `twins(pg)` after it wraps the
+  hook: an if's branch swap also hands an action running on an element with an id in the old branch (act.ts's state
+  `sna`, whose `e` is the element it shows on) to the element with that id in the new one.
 - `dlg(n, body, d)` / `dialogs(pg)` (dialog.ts, main's deferral): the generator writes the bindings and model of a
   node with `NodeDef.dl` (not its `on()` mark, not its refs) inside `dlg(node, () => { … }, deps)`. Paint pass: nothing
   while its dialog is closed. Wire pass: the effects `body` makes are wrapped as they are added to the current owner

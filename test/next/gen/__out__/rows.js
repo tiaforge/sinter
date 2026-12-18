@@ -16,7 +16,7 @@ const H = [[{ e: "click", f: ($) => {$.$s0.cs = []
 page(PS, T, (pg) => {
   listen(pg, ["click"]);
   handlers(pg, H);
-  focus();
+  focus(pg);
   tpl(0);
   tpl(1, (n) => {
     cls(at(n, [0]), "on", f5, [12,14]);

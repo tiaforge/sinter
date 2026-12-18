@@ -12,7 +12,7 @@ const H = [[{ e: "click", f: ($) => {$.$s0.on = !$.$s0.on; $.$s0.deep = !$.$s0.d
 page(PS, T, (pg) => {
   listen(pg, ["click"]);
   handlers(pg, H);
-  focus();
+  focus(pg);
   tpl(0, (n1) => {
     txt(at(n1, [0,0]), ($) => ($.$s0.n), [6]);
     when(at(n1, [0,1]), 1, ($) => ($.$s0.deep), [5]);

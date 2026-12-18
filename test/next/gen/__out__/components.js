@@ -20,7 +20,7 @@ page(PS, T, (pg) => {
   returns(pg, ["articles"]);
   listen(pg, ["click","change","select"]);
   handlers(pg, H);
-  focus();
+  focus(pg);
   tpl(0, (n) => {
     on(at(n, [1]), 0);
     const e1 = at(n, [1,1]);

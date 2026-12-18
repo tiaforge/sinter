@@ -45,7 +45,7 @@ function anchor(a: Node, f: Fn, d: number[], pick: (v: any, $: any) => [number, 
     }
     if (st.b != t + 1) {
       // an if's branch replaced: same id, same control (focus.ts)
-      ch || C.fo?.(a);
+      ch || p.fo?.(a);
       drop(st.o);
       // (not a drawn branch the paint pass is about to adopt, dom.ts `clone`)
       while (a.nextSibling != st.e && !(DRAW && (a.nextSibling as any).snd)) a.nextSibling!.remove();

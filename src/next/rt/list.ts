@@ -221,7 +221,7 @@ export function list(a: Node, t: number, f: Fn, d: number[], def: ListDef): void
     });
     // the document: rows that go (all of a list alone in its parent: at once), then the rows in item order; the
     // focus in a row that goes moves to its neighbour (focus.ts)
-    C.fo?.(box, byKey, st);
+    p.fo?.(box, byKey, st);
     if (old.length && !kept && box.firstChild == a && box.lastChild == e) box.replaceChildren(a, e);
     else for (const r of byKey.values()) each(r, (x) => x.remove());
     for (const r of byKey.values()) drop(r.o);

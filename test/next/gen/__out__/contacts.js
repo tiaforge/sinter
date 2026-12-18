@@ -35,8 +35,8 @@ page(PS, T, (pg) => {
   dialogs(pg);
   listen(pg, ["input","change","click","toggle","submit"]);
   handlers(pg, H, { ...items(pg) });
-  focus();
-  twins();
+  focus(pg);
+  twins(pg);
   tpl(0);
   tpl(1, (n) => {
     const e = at(n, [1,1]);

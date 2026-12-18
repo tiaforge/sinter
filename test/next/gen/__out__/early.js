@@ -19,7 +19,7 @@ page(PS, T, (pg) => {
   resource(pg, "user", ($) => "/api/user", {});
   resource(pg, "items", ($) => "/api/items", { k: ["id"], s: "items" });
   returns(pg);
-  focus();
+  focus(pg);
   tpl(0);
   tpl(1);
   tpl(2);

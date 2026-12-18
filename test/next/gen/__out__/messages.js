@@ -31,8 +31,8 @@ page(PS, T, (pg) => {
   returns(pg, ["messages"]);
   listen(pg, ["click"]);
   handlers(pg, H, { ...items(pg) });
-  focus();
-  twins();
+  focus(pg);
+  twins(pg);
   tpl(0);
   tpl(1);
   tpl(2, (n) => {
