@@ -132,7 +132,7 @@ export function apiFor(url: string): Api | null {
 /** Sends a request and returns the raw response; a network error, a timeout or a refused origin rejects with SinterError(0), an abort with its reason. */
 export async function raw(url: string, init: SendInit = {}): Promise<Response> {
   const here = R.env.href(), t = new URL(url, here);
-  if (t.origin != new URL(here).origin && !R.origins.some((o) => new URL(o).origin == t.origin)) {
+  if (![here, ...R.origins].some((o) => new URL(o).origin == t.origin)) {
     throw new SinterError(0, null, `request to ${t.origin} refused: origin not allowed`);
   }
   const m = (init.method ?? 'GET').toUpperCase(), h = new Headers(init.headers), a = apiFor(t.href);
@@ -147,10 +147,12 @@ export async function raw(url: string, init: SendInit = {}): Promise<Response> {
   }
   h.has('Accept') || h.set('Accept', 'application/json');
   if (a?.h) for (const k in a.h) h.has(k) || h.set(k, a.h[k]!);
+  // the caller's init gives `signal` and `priority` (what else it holds, Request ignores); `credentials` left undefined
+  // is as if absent: `same-origin`
   // a write outlives the page (a navigation right after a click must not cancel it); keepalive bodies are limited to
   // 64 KiB, so larger ones and uploads go without it
   const keepalive = m != 'GET' && m != 'HEAD' && (b == null || (typeof b == 'string' && new Blob([b]).size < 60_000));
-  const once = () => chain(R.mw, terminal)(new Request(t, { method: m, headers: h, body: b, credentials: a?.c ?? 'same-origin', signal: init.signal ?? null, keepalive, priority: init.priority } as RequestInit));
+  const once = () => chain(R.mw, terminal)(new Request(t, { ...init, method: m, headers: h, body: b, credentials: a?.c, keepalive } as RequestInit));
   const call: Call = { a, m, u: t.href, h, i: init };
   R.inflight++;
   try {
