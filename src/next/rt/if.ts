@@ -36,7 +36,7 @@ function anchor(a: Node, f: Fn, d: number[], pick: (v: any, $: any) => [number, 
   const p: Page & { wt?: Array<() => void>; nd?: () => void } = C.p, st: Anchor = ((a as any).sni ??= { e: endOf(a), b: -1, o: [] });
   if (st.w) return;
   const r = ($: any) => {
-    const [t, s] = pick(f($), $), M = p.M?.[t], make = (n: Node, x = s) => under(p, (st.s = x), st.o, ($) => M?.(n, $));
+    const [t, s] = pick(f($), $), M = p.M?.[t], make = (n: Node) => under(p, st.s, st.o, ($) => M?.(n, $));
     // a template the rest module has (split.ts): what is shown stays until it ran, then this runs again in the same
     // pass (a paint pass's wait is dropped once the wire pass ran: that one waits too)
     if (t >= 0 && p.T[t] == null) {
@@ -50,12 +50,14 @@ function anchor(a: Node, f: Fn, d: number[], pick: (v: any, $: any) => [number, 
       // (not a drawn branch the paint pass is about to adopt, dom.ts `clone`)
       while (a.nextSibling != st.e && !(DRAW && (a.nextSibling as any).snd)) a.nextSibling!.remove();
       st.b = t + 1;
+      st.s = s;
       const n = t < 0 ? 0 : clone(t);
       if (n) { make(n); put(n, st.e); }
     } else if (t >= 0) {
-      // (a choice's branch painted, now wired: its scope stays the one the painted rows inside it were made in)
-      if (!st.w) make(a.nextSibling!, ch && st.s ? Object.assign(st.s, s) : s);
-      else if (s != st.s) { Object.assign(st.s, s); again(st.o); }
+      // the same branch with a new scope (a choice's new props) goes on in the scope it has: once wired, its effects run
+      // again; painted, now wired, the painted rows inside it were made in that scope
+      const k = st.s ? s != st.s && Object.assign(st.s, s) : (st.s = s, 0);
+      st.w ? k && again(st.o) : make(a.nextSibling!);
     }
     if (p.w) st.w = 1;
   };
