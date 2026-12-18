@@ -60,6 +60,12 @@ describe('withScripts: a page with a draw script', () => {
     // (a page built whole: no rest file)
     expect(withScripts(page, { draw: '/assets/p-draw-12345678.js', first: '/assets/p-1.js' })).not.toContain('sn-r');
   });
+  test('without a draw script, the render script after the page\'s templates (its clones look them up), preloaded where they begin', () => {
+    const tpl = page.replace('<p>x</p>', '<p>x</p><template id="sn-t-0"><b></b></template><template id="sn-t-2"><i></i></template>');
+    expect(withScripts(tpl, { render: '/assets/p-1.js' })).toContain('<body><p>x</p><link rel="preload" as="script" fetchpriority="low" href="/assets/p-1.js"><template id="sn-t-0"><b></b></template><template id="sn-t-2"><i></i></template>\n<script async src="/assets/p-1.js"></script>\n</body>');
+    // no templates: the script where they would be, no preload
+    expect(withScripts(page, { render: '/assets/p-1.js' })).not.toContain('preload');
+  });
   test('the loader: the first-render script inserted as soon as the document is parsed (before its load); nothing after a sign-in redirect', () => {
     const run = (si: boolean, states: string[]) => {
       const added: Array<Record<string, unknown>> = [], fs = new Set<() => void>();

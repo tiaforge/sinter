@@ -436,7 +436,9 @@ the policy, both back ends).
   first, then `<template id="sn-d">` (the draw starts once that is parsed, emit-draw.ts `selfStart`: the others may
   still be loading), then the first module's. The modules' `T` (and the draw's `self.sn$T`) have 1 for each; dom.ts
   `clone` and the draw's take the content by id (`document.getElementById`), once per page. A page without a draw
-  module has them all before its first-render script (async, at the end of the body).
+  module has them all before its first-render script (async, at the end of the body), which a
+  `<link rel="preload" as="script" fetchpriority="low">` where they begin requests as early as before (html.ts
+  `withRender`; Caley's mail, 7 kB gzip of templates: LCP +72 ms without it).
 - **The rest module's templates are not in the HTML** (they would be bytes before the first frame for what only an
   interaction opens). The rest module carries each as data (gen/tpl-data.ts, from parse5's tree of its HTML: the
   nodes the parser makes) and calls `tree(pg.T, { <id>: data })` (tree.ts): `T[id]` becomes a function that makes

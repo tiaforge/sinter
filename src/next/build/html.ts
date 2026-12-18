@@ -61,7 +61,7 @@ export interface PageTags {
   draw?: string | null;
   /** with `draw`: the first-render file, preloaded with the stylesheets when the first frame waits for data */
   preload?: string | null;
-  /** without `draw`: the first-render file, `<script async src>` at the end of the body */
+  /** without `draw`: the first-render file, `<script async src>` at the end of the body (preloaded where the page's templates begin) */
   render?: string | null;
   /** with `draw`: the first-render file, a `<template id="sn-f">` script the draw script clones (no script URL from a string: Trusted Types) */
   first?: string | null;
@@ -98,8 +98,21 @@ export function withScripts(html: string, t: PageTags | null): string {
   // (`sn-r`: before a first-render script in the body, which may run before the parser is past it)
   if (t.draw && t.first) out = atBodyEnd(out, `<template id="sn-f"><script async src="${attr(t.first)}"></script></template>`);
   if (t.rest) out = atBodyEnd(out, `<template id="sn-r"><script async fetchpriority="low" src="${attr(t.rest)}"></script></template>`);
-  if (!t.draw && t.render) out = atBodyEnd(out, `<script async src="${attr(t.render)}"></script>`);
+  if (!t.draw && t.render) out = withRender(out, t.render);
   return out;
+}
+
+/**
+ * The first-render script of a page without a draw module: `<script async src>` at the end of the body, after the
+ * page's templates (its clones look them up by id, so it must not run before the parser is past them). The templates
+ * can be many kilobytes (Caley's mail: 57 kB, 7 kB gzip), so a `<link rel="preload" as="script">` where they begin
+ * has the file requested where it was before they moved into the HTML (Caley's mail: LCP +72 ms without it);
+ * `fetchpriority="low"` as the async script's own request.
+ */
+function withRender(html: string, src: string): string {
+  const at = html.indexOf('<template id="sn-t-');
+  if (at >= 0) html = `${html.slice(0, at)}<link rel="preload" as="script" fetchpriority="low" href="${attr(src)}">${html.slice(at)}`;
+  return atBodyEnd(html, `<script async src="${attr(src)}"></script>`);
 }
 
 /**
