@@ -236,6 +236,7 @@ imports `@tiaforge-ui/sinter/next/fail` on pages with resources (1.8, as api; 1.
 | `api.ts`, `stored.ts` | 1.14 | done (see The app-facing API) |
 | `helpers.ts` | 1.8 | done: what generated code calls besides rt functions (see Helpers) |
 | `locale.ts` | M | done: `$locale`, ordered resources in the locale (see Messages and `$locale`) |
+| `clock.ts` | phase 2 | done: `$now`, `clock(pg)` first in the mount of a page whose code reads it (`IR.now`, `relative()` too): a `Date` now, a new one every minute (env `timeout`, kind `clock`) marking `ps.x.$now`; the draw sets `$.$now` itself |
 | `events.ts`, `handlers.ts`, `exec.ts`, `fns.ts`, `act.ts`, `model.ts`, `form.ts`, `fields.ts`, `items.ts`, `typing.ts` | 1.10 | done (see Events and actions) |
 
 ## Events and actions (task 1.10)

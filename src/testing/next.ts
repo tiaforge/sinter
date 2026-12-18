@@ -52,6 +52,7 @@ import * as signedIn from '../next/rt/signed-in.js';
 import * as components from '../next/rt/components.js';
 import * as lazyRt from '../next/rt/lazy.js';
 import * as localeRt from '../next/rt/locale.js';
+import * as clockRt from '../next/rt/clock.js';
 import * as messageFormat from '../messages/format.js';
 import * as computed from '../next/rt/computed.js';
 import * as persist from '../next/rt/persist.js';
@@ -71,7 +72,7 @@ const RT = '@tiaforge-ui/sinter/next/';
 const RT_MODULES: Record<string, object> = {
   core, dom, if: iff, list, scope, url, 'url-write': urlWrite, 'req-token': reqToken, 'req-token-issue': reqTokenIssue, api, fail, res, 'res-call': resCall, 'res-pager': resPager, 'res-page': resPage, 'res-cache': resCache, 'res-cache-write': resCacheWrite, 'res-embed': resEmbed, 'req-dedupe': reqDedupe, helpers: helpersRt,
   events, split, model, exec, handlers, act, form, fields, items, typing, 'signed-in': signedIn, persist, 'res-write': resWrite, 'res-optimistic': resOptimistic, nested: nestedRt,
-  components, lazy: lazyRt, computed, locale: localeRt, dev: devRt,
+  components, lazy: lazyRt, computed, locale: localeRt, clock: clockRt, dev: devRt,
 };
 /** Where the test's own helpers, namespaces and action functions are imported from (no path a page could have). */
 const HELPERS = 'sinter-test:helpers', NS = 'sinter-test:ns:', ACTIONS = 'sinter-test:actions', ACTION_NS = 'sinter-test:actions:';

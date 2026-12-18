@@ -195,6 +195,8 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     ...(lang && (formats || readsLocale) ? [`${im.rt('helpers', '$lang')}(${JSON.stringify(lang)});`] : []),
     // `$locale` read or written (locale.ts): after `$lang`, which it reads
     ...(readsLocale ? [`${im.rt('locale', 'locale')}(${P()});`] : []),
+    // `$now` (clock.ts): the time now, a new one every minute
+    ...(ir.now ? [`${im.rt('clock', 'clock')}(${P()});`] : []),
     // folded values the page embeds (`$.$d(id)`, a state init's value the build computed: res-embed.ts `fold`)
     ...(parts.fns.some((f) => f.includes('$.$d(')) ? [`${im.rt('res-embed', 'fold')}(${P()});`] : []),
     // lets that wait for a lazy helper module, the server's results (emit-lazy.ts)
@@ -381,13 +383,12 @@ function headTemplates(page: string): { html: string; tpls: Map<number, string> 
   return { html, tpls };
 }
 
-/** What the page needs that a later task generates, as a whole (resources, streams, `$url`, `$now`...). */
+/** What the page needs that a later task generates, as a whole (streams, signed-in conditions, remote images). */
 function pageLater(parts: GenParts, ir: Cx['ir'], later: Cx['later']) {
   if (ir.syncs?.length) later('server-event streams (`<sn-sync>`)', 'phase 3');
   // (at mount and after a 401 that took the token: rt/signed-in.ts; when a `$url` change makes the condition hold: later)
   if (ir.si?.f != null) later('`data-sn-signed-in` with a condition, after a `$url` change', 'phase 2');
   if (parts.remote) later('remote images', 'phase 2');
-  if (ir.now) later('`$now`', 'not planned yet');
 }
 
 /** The built-in formatters (they read the locale). */

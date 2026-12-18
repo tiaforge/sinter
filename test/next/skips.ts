@@ -46,7 +46,6 @@ const PREFETCH = later('phase 3', 'next-page data (prefetch.ts)');
 const BACK = later('phase 3', 'Back restores a page\'s resources as they were left (without `cache`)');
 const TRANSITION = later('phase 3', 'view transitions between pages');
 const KEYSET = later('none yet', 'keyset pagination (`paginate: { keyset }`): no rt module or task yet (gen: "not planned yet")');
-const NOW = later('none yet', '`$now`: no task yet (gen: "not planned yet")');
 const NAVIGATION = later('phase 3', 'the navigation chain (links.ts): `sn-navigate` handlers and guards, `navigate()` to this page');
 const DIALOGS = later('none yet', 'bindings in a closed dialog wait for it to open (main\'s deferral): no task yet');
 const FOCUS = later('none yet', 'the focus kept when the row or branch that holds it is replaced (main\'s row focus, refocus): no task yet');
@@ -374,8 +373,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'a fluid API image in a max-width container: sizes and widths from the bound': IMAGES,
   },
   'test/behaviour/rendering.test.ts': {
-    '$now refreshes every minute; helpers format with the locale': NOW,
-    'relative() follows $now: "2 minutes ago" moves on without $now in the binding': NOW,
     'a dialog an event is closing keeps its content while it closes; it renders if the close was prevented': DIALOGS,
     'bindings in a closed dialog wait for it to open; bindings outside it do not': DIALOGS,
     // (it passed while the dev module was missing: its binding's throw while the dialog is closed went unseen)

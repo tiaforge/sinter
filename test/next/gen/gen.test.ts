@@ -105,7 +105,8 @@ describe('what the generator decides', () => {
     expect(mods('branches')).toEqual(['core', 'dom', 'if', 'scope', 'events', 'handlers']);
     expect(mods('lists')).toEqual(['core', 'dom', 'if', 'list', 'scope', 'events', 'handlers']);
     // (task 1.11: an optimistic change's store functions items.ts, write-through res-write.ts, a persisted model persist.ts)
-    expect(mods('messages')).toEqual(['core', 'dom', 'if', 'list', 'url', 'url-write', 'events', 'handlers', 'act', 'items', 'res-write', 'helpers']);
+    // (`relative()` follows `$now`: clock.ts)
+    expect(mods('messages')).toEqual(['core', 'dom', 'if', 'list', 'url', 'url-write', 'events', 'handlers', 'act', 'items', 'res-write', 'helpers', 'clock']);
     // (two resources over one URL: req-dedupe.ts)
     expect(mods('contacts')).toEqual(['core', 'dom', 'list', 'scope', 'req-dedupe', 'fail', 'res', 'events', 'model', 'handlers', 'act', 'items', 'res-write', 'persist', 'helpers']);
   });
