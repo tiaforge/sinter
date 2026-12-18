@@ -139,7 +139,14 @@ export interface Page {
  * `o` the page, scope and owner of the running mount, branch, row or effect; `t` while an effect runs, every mark
  * that reached it was a keystroke (res.ts waits for the next one).
  */
-export interface Ctx { p: Page; s: any; o: Owner; t: boolean }
+export interface Ctx {
+  p: Page; s: any; o: Owner; t: boolean;
+  /**
+   * focus.ts's hook (the rest module sets it, CONTRACT.md "UI behaviour"), before a list's rows that go (`g`: what is
+   * left of its rows by key, `st.r` its rows once it ran) or an if's branch (`g` absent) leave the document under `a`
+   */
+  fo?: (a: Node, g?: Map<unknown, any>, st?: { r: any[] }) => void;
+}
 export const C = { t: false } as Ctx;
 
 /**

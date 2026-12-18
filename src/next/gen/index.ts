@@ -229,7 +229,12 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   const fed = ir.resources.filter((r) => r.fed).map((r) => r.name);
   const returns = (i: Imports) => (res.length ? [`  ${i.rt('res-return', 'returns')}(${P()}${fed.length ? `, ${JSON.stringify(fed)}` : ''});`] : []);
   // same-page links (query-links.ts): after `$url`'s writes and the handlers (it adds `navigate` to their store functions)
-  const links = () => (urls && ir.urlReads?.length ? [`  ${imr.rt('query-links', 'same')}(${P()}, ${JSON.stringify(ir.urlReads)});`] : []);
+  // the focus when the row or branch holding it is replaced (focus.ts): pages with lists or ifs
+  const lists = [...ir.roots, ...ir.templates.flatMap((t) => t?.nodes ?? [])].some((nd) => nd.b.some((b) => b.k == 'for' || b.k == 'if'));
+  const links = () => [
+    ...(urls && ir.urlReads?.length ? [`  ${imr.rt('query-links', 'same')}(${P()}, ${JSON.stringify(ir.urlReads)});`] : []),
+    ...(lists ? [`  ${imr.rt('focus', 'focus')}();`] : []),
+  ];
   // the rest module's body: its templates' HTML and make functions, then the handlers
   const restT = ids.filter((t) => toRest.has(t));
   const restBody = [

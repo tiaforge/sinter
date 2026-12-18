@@ -70,6 +70,7 @@ import '../next/rt/api-writes.js';
 import * as split from '../next/rt/split.js';
 import * as options from '../next/rt/options.js';
 import * as queryLinks from '../next/rt/query-links.js';
+import * as focusRt from '../next/rt/focus.js';
 import { env as rtEnv, setEnv } from '../next/rt/env.js';
 import { R, type Wrap } from '../next/rt/req.js';
 import { schemesOf } from '../shared/safe.js';
@@ -80,7 +81,7 @@ const RT = '@tiaforge-ui/sinter/next/';
 const RT_MODULES: Record<string, object> = {
   core, dom, if: iff, list, scope, url, 'url-write': urlWrite, 'req-token': reqToken, 'req-token-issue': reqTokenIssue, api, fail, res, 'res-call': resCall, 'res-pager': resPager, 'res-keyset': resKeyset, 'res-page': resPage, 'res-cache': resCache, 'res-cache-write': resCacheWrite, 'res-embed': resEmbed, 'req-dedupe': reqDedupe, helpers: helpersRt,
   events, split, model, exec, handlers, act, form, fields, items, typing, 'signed-in': signedIn, persist, 'res-write': resWrite, 'res-optimistic': resOptimistic, nested: nestedRt,
-  components, lazy: lazyRt, computed, locale: localeRt, clock: clockRt, 'res-refresh': resRefresh, 'res-return': resReturn, 'res-post': resPost, 'res-each': resEach, dev: devRt, options, 'query-links': queryLinks,
+  components, lazy: lazyRt, computed, locale: localeRt, clock: clockRt, 'res-refresh': resRefresh, 'res-return': resReturn, 'res-post': resPost, 'res-each': resEach, dev: devRt, options, 'query-links': queryLinks, focus: focusRt,
 };
 /** Where the test's own helpers, namespaces and action functions are imported from (no path a page could have). */
 const HELPERS = 'sinter-test:helpers', NS = 'sinter-test:ns:', ACTIONS = 'sinter-test:actions', ACTION_NS = 'sinter-test:actions:';

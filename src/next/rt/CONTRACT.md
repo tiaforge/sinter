@@ -1026,3 +1026,7 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   (it adds `navigate` to `pg.fx`); the rest module's (a click before it ran is a load). It uses two `Loc` hooks:
   `ul.p` (url-write.ts: `$url` read again and marked, as after Back) and `ul.f` (typing.ts: what typing waits to
   commit, committed now).
+- `focus()` (focus.ts, main's row focus and refocus): sets core.ts's `C.fo` hook, which list.ts (`C.fo(box, byKey,
+  st)`: the rows that go, before the document changes) and if.ts (`C.fo(a)`: an if's branch replaced, not a choice's)
+  call; what it decides runs in a microtask (the flush's rendering done). The rest module of every page with a list or
+  an if calls it (global, once).

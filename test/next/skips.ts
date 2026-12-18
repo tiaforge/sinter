@@ -40,7 +40,6 @@ const BACK = later('phase 3', 'Back restores a page\'s resources as they were le
 const TRANSITION = later('phase 3', 'view transitions between pages');
 const NAVIGATION = later('phase 3', 'the navigation chain (links.ts): `sn-navigate` handlers and guards, `navigate()` to this page');
 const DIALOGS = later('none yet', 'bindings in a closed dialog wait for it to open (main\'s deferral): no task yet');
-const FOCUS = later('none yet', 'the focus kept when the row or branch that holds it is replaced (main\'s row focus, refocus): no task yet');
 const TWIN = later('none yet', 'an action\'s same-id twin in a swapped-in branch takes it over (busy, queue, block, latest; main\'s `TWIN` part): no task yet');
 const PROPS = later('none yet', 'a component whose props are equal values again keeps its subtree (main\'s props comparison): no task yet');
 // main's interpreter
@@ -303,8 +302,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'a tree renders at any depth from one definition in the head': HEAD,
   },
   'test/behaviour/refocus.test.ts': {
-    'a toggle: the other branch\'s button with the same id keeps focus, both ways': FOCUS,
-    'a bound id in a list row: the row\'s own twin, not another row\'s': FOCUS,
   },
   'test/behaviour/refresh.test.ts': {
     'any load starts the clock again: a stream that keeps the resource current leaves nothing to refresh': STREAMS,
@@ -342,9 +339,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'a resource a stream feeds is refetched by the stream module on reconnect, not twice': STREAMS,
   },
   'test/behaviour/row-focus.test.ts': {
-    'deleting the focused row moves the focus to the same button in the next row': FOCUS,
-    'the last row: the previous row; the only row: the list, made focusable': FOCUS,
-    'a row another change removes: its link\'s focus goes to the next row\'s link; focus elsewhere stays': FOCUS,
   },
   'test/behaviour/run.test.ts': {
     'run(): starting an action from a handler > works from <sn-event then> and returns nothing': STREAMS,

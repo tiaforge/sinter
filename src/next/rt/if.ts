@@ -32,7 +32,7 @@ interface Anchor {
  * in place in the paint pass, found and wired in the wire pass, and once wired, run again when its scope is a new one
  * (a choice's new props).
  */
-function anchor(a: Node, f: Fn, d: number[], pick: (v: any, $: any) => [number, any]): void {
+function anchor(a: Node, f: Fn, d: number[], pick: (v: any, $: any) => [number, any], ch?: 1): void {
   const p: Page & { wt?: Array<() => void>; nd?: () => void } = C.p, st: Anchor = ((a as any).sni ??= { e: endOf(a), b: -1, o: [] });
   if (st.w) return;
   const r = ($: any) => {
@@ -44,6 +44,8 @@ function anchor(a: Node, f: Fn, d: number[], pick: (v: any, $: any) => [number, 
       return void ((p.wt ??= []).push(() => p.w == w && under(p, s0, o, r)), p.nd?.());
     }
     if (st.b != t + 1) {
+      // an if's branch replaced: same id, same control (focus.ts)
+      ch || C.fo?.(a);
       drop(st.o);
       // (not a drawn branch the paint pass is about to adopt, dom.ts `clone`)
       while (a.nextSibling != st.e && !(DRAW && (a.nextSibling as any).snd)) a.nextSibling!.remove();
@@ -81,5 +83,5 @@ export function choice(anchor_: Node, c: number[], f: Fn, d: number[], n: string
     s.$pp = s[n[k] ?? '$pp'] = v[1];
     if (x[k]) s[x[k]] = 0;
     return [c[k]!, s];
-  });
+  }, 1);
 }
