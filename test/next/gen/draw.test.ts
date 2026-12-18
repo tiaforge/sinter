@@ -59,11 +59,11 @@ const EXTRA: Record<string, Fixture> = {
 </form>`),
   },
   // embedded data (compiled with `embed`): a list with a key (dedupe), select and order (numeric collation, nulls
-  // last, descending); a single object; one with `when` false
+  // last, descending); a single object; one with `when` false; `refresh` (nothing of the first frame)
   'd-embed': {
     html: page(`<sn-resource name="people" src="/api/people" select="people" key="id" order="name"></sn-resource>
 <sn-resource name="recent" src="/api/recent" key="id" order="-n" total="count" select="items"></sn-resource>
-<sn-resource name="me" src="/api/me"></sn-resource>
+<sn-resource name="me" src="/api/me" refresh="30s"></sn-resource>
 <sn-resource name="off" src="/api/off" when="$url.x == 'y'"></sn-resource>
 <ul><template data-sn-for="p in people" data-sn-key="p.id"><li data-sn-text="p.name ?? '?'"></li></template></ul>
 <ol><template data-sn-for="r in recent" data-sn-key="r.id"><li data-sn-text="r.n"></li></template></ol>

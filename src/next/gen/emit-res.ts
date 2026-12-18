@@ -3,7 +3,7 @@
 // `$r.<name>` / `$meta.<name>`; its URL function (main's compiled `u`), `when`, dependencies (path-table node ids), key,
 // select, total, order, list flag, low priority (read only in dialogs) and its extensions, each imported only by the
 // pages that use it: `call` (res-call.ts, a resource an action function feeds), `pager` / `append` (res-pager.ts),
-// `cache` (res-cache.ts). A page that
+// `cache` (res-cache.ts), `refresh` (res-refresh.ts), `post` (res-post.ts, `method="POST"`). A page that
 // requests from an API with a token imports req-token.ts (the token header; a GET that needs it is not sent signed out,
 // `R.so`, and the resource is loaded, empty).
 //
@@ -15,9 +15,8 @@
 //
 // Embedded data (`data-sn-resource`, `embed: true`'s placeholders) is the extension `embed(id)` (res-embed.ts), last but
 // the page-load cache (which reads no entry when it stored data, task F).
-// What a later task generates goes through `Cx.later`: keyset pagination, `each`, `file:` resources, POST
-// resources. A resource a stream feeds (`fed`) loads as any other; its stream (`<sn-sync>`, phase 3) is the page's own
-// later part.
+// What a later task generates goes through `Cx.later`: keyset pagination, `each`, `file:` resources. A resource a
+// stream feeds (`fed`) loads as any other; its stream (`<sn-sync>`, phase 3) is the page's own later part.
 import type { ApisDef } from '../../compiler/apis.js';
 import type { NodeDef, ResourceDef } from '../../ir.js';
 import { stateInit, type Cx } from './emit-dom.js';
@@ -78,7 +77,6 @@ function laterParts(cx: Cx, r: ResourceDef): boolean {
   if (r.paginate?.mode == 'keyset') l('keyset pagination (`paginate: { keyset }`)', 'not planned yet');
   if (r.each) l('`each` resources', 'phase 2');
   if (r.fx) l('`file:` resources', 'phase 2');
-  if (r.body != null) l('POST resources (`method="POST"`)', 'phase 2');
   return any;
 }
 
@@ -110,6 +108,8 @@ export function emitResources(cx: Cx, pg: () => string, apis: ApisDef | null | u
     // an ordered resource sorts in the app's locale (locale.ts, main's store), first, so it sorts what the other
     // extensions store (an appended page too)
     if (r.order) x.push(rt('locale', 'ordered'));
+    // `method="POST"` (res-post.ts): its body joins the URL, and the load is the POST
+    if (r.body != null) x.push(`${rt('res-post', 'post')}(${cx.fn(r.body)})`);
     if (r.paginate) x.push(pagerCall(cx, r.paginate));
     if (r.cache != null && r.data == null) x.push(`${rt('res-cache', 'cache')}(${r.cache || ''})`);
     // `refresh` (res-refresh.ts): before `then`, whose `ok` it calls for an unchanged response

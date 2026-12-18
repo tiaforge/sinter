@@ -58,6 +58,8 @@ export const refresh = (ms: number): ResExt => (r, pg: Page) => {
     const u = r.u, at = m.loadedAt;
     // a running load settles and starts the clock again; with `when` falsy (or signed out) there is nothing to load
     if (pg.x || m.loading || u == null || R.so?.(u)) return;
+    // a load an extension replaced (a POST resource, `call`): res.ts's load, shown
+    if (r.f) return void r.load();
     // another load since (it stores its own response): this one is dropped
     const gone = () => r.u !== u || m.loadedAt !== at || pg.x;
     try {

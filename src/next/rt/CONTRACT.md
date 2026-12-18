@@ -163,6 +163,10 @@ Import the functions, never `globalThis` timers or `fetch` directly. req.ts's `R
   Versions: an `R.wrap` (installed with the first `refresh`) keeps each GET response's `ETag` / `Last-Modified` by
   URL; a background response with the version of the data shown (`r.data` unchanged since) or a 304 stores nothing,
   calls `r.ok` with what the stored load gave and moves `loadedAt`. A load res.ts starts meanwhile wins.
+- **res-post.ts** (phase 2): `post(body)`, the extension of a `method="POST"` resource (first in `x` but `ordered`):
+  `r.w()` is the URL, a NUL and the body's JSON (the identity of a load: res.ts loads again when either changes), and
+  `r.f` POSTs that body to that URL; loads of one URL and body share one request, aborted when no load waits (main's
+  `loadShared`). Not with the page-load cache (the compiler refuses it); a `refresh` of it is res.ts's load (shown).
 - **res-call.ts** (task 1.8): `call(run)` is the extension of `<sn-resource call>`: the resource's URL function is the
   call's arguments' function (main's `call.args`), `run` main's compiled `call.run`, `($a, $c) => fn(...$a, $c)`. The
   identity of a load is `call:` + the arguments' JSON (no JSON: the same values keep it); a load calls `run(args,
@@ -529,8 +533,9 @@ the generator writes `$lang("<lang>")` first in the mount of a page whose code c
 - `returns(pg, fed?)` (res-return.ts, phase 2) on every page with resources, after them (in the rest module of a split
   page): at a bfcache restore (`pageshow` with `persisted`) and at `online` each resource with a URL loads again
   (`r.load()`), but those a stream feeds (`fed`, their names: the stream reloads them as it reconnects).
-- **Not yet emitted** (`Cx.later`): keyset pagination (no rt module); `each`, `file:` resources, POST
-  resources (phase 2). Resources a stream feeds load as any other; the stream is phase 3's.
+- `post(body)` (res-post.ts) for `method="POST"`, after `ordered`.
+- **Not yet emitted** (`Cx.later`): keyset pagination (no rt module); `each`, `file:` resources (phase 2). Resources
+  a stream feeds load as any other; the stream is phase 3's.
 
 ## The build (task 1.13)
 

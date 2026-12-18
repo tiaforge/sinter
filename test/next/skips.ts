@@ -35,7 +35,6 @@ const EARLY = early('main\'s early script (its requests taken by the page module
 const SIGNED_IN = later('phase 2', '`data-sn-signed-in` with a condition, when a `$url` change makes it hold (at mount and after a 401: rt/signed-in.ts)');
 const EACH = later('phase 2', '`each` resources');
 const IMAGES = later('phase 2', 'remote images');
-const POST = later('phase 2', 'POST resources');
 const OPTIONS = later('phase 2', '`data-sn-options`');
 const QUERY_LINKS = later('phase 2', 'same-page query links');
 const STREAMS = later('phase 3', 'server-event streams (`<sn-sync>`)');
@@ -98,7 +97,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'first paint and takeover > a stripped, duplicated or unpaired anchor is a dev warning': FIRST_PAINT,
   },
   'test/behaviour/apis.test.ts': {
-    'method="POST" resources > loaded with a POST of its body, again when the body changes; shared by URL and body': POST,
   },
   'test/behaviour/apply.test.ts': {
   },
@@ -109,7 +107,7 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   'test/behaviour/cache.test.ts': {
     'confirmed changes are written on pagehide; optimistic ones are not': STREAMS,
     'Back to a page restores its resources as they were left, without `cache`, then revalidates': STREAMS,
-    'Back ignores `cache`\'s age; a paginated list comes back at its page; a POST resource is not kept': POST,
+    'Back ignores `cache`\'s age; a paginated list comes back at its page; a POST resource is not kept': BACK,
     'what Back restores is gone after a 401 and after clearStored()': BACK,
   },
   'test/behaviour/call.test.ts': {
