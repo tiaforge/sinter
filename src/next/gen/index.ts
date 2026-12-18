@@ -223,6 +223,9 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   actionTokens(cx, opts.apis);
   const templates = ir.templates.map((t, i) => (ids.includes(i) ? (tpls.get(i) ?? (t.tx ? RUN : t.a ? ANCHOR : null)) : null));
   for (const t of ids) if (templates[t] == null) throw new Error(`sinter: template ${t} has no HTML in the page`);
+  // `returns(pg, fed?)` (res-return.ts) on a page with resources: those a stream feeds are the stream's
+  const fed = ir.resources.filter((r) => r.fed).map((r) => r.name);
+  const returns = (i: Imports) => (res.length ? [`  ${i.rt('res-return', 'returns')}(${P()}${fed.length ? `, ${JSON.stringify(fed)}` : ''});`] : []);
   // the rest module's body: its templates' HTML and make functions, then the handlers
   const restT = ids.filter((t) => toRest.has(t));
   const restBody = [
@@ -231,14 +234,14 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     ...(split && paged ? [`  ${imr.rt('res-page', 'pagers')}(${P()});`] : []),
     // the page-load cache's writes (res-cache-write.ts)
     ...(split && cached ? [`  ${imr.rt('res-cache-write', 'puts')}(${P()});`] : []),
+    // resources loaded again at a bfcache restore and `online` (res-return.ts)
+    ...(split ? returns(imr) : []),
     ...(restT.length ? [`  Object.assign(${P()}.T, { ${restT.map((t) => `${t}: ${JSON.stringify(shortHtml(templates[t]!))}`).join(', ')} });`] : []),
     ...made.flatMap((l, i) => (toRest.has(ids[i]!) ? l : [])),
     ...(split ? hs.mount : []),
   ];
   const restTop = split ? hs.top : [];
-  const body = [...setup, ...si, ...res, ...(paged && !split ? [`  ${im.rt('res-page', 'pagers')}(${P()});`] : []), ...(cached && !split ? [`  ${im.rt('res-cache-write', 'puts')}(${P()});`] : []), ...hs.listen, ...(split ? [] : hs.mount), ...nodes,
-    // a dev build: the mount is over (rt/dev.ts `end`)
-    ...(dev ? [`  ${im.rt('dev', 'end')}(${P()});`] : [])];
+  const body = [...setup, ...si, ...res, ...(paged && !split ? [`  ${im.rt('res-page', 'pagers')}(${P()});`] : []), ...(cached && !split ? [`  ${im.rt('res-cache-write', 'puts')}(${P()});`] : []), ...(split ? [] : returns(im)), ...hs.listen, ...(split ? [] : hs.mount), ...nodes];
   const page = im.rt('core', 'page');
   const tokens = (ls: string[]) => [...new Set(ls.flatMap((l) => [...l.matchAll(/\u0002(\d+)\u0002/g)].map((m) => +m[1]!)))];
   const used = tokens([...body, ...(split ? [] : hs.top)]);

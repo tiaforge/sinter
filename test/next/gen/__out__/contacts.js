@@ -5,6 +5,7 @@ import { state } from "@tiaforge-ui/sinter/next/scope";
 import "@tiaforge-ui/sinter/next/req-dedupe";
 import "@tiaforge-ui/sinter/next/fail";
 import { resource } from "@tiaforge-ui/sinter/next/res";
+import { returns } from "@tiaforge-ui/sinter/next/res-return";
 import { on, listen } from "@tiaforge-ui/sinter/next/events";
 import { read, model } from "@tiaforge-ui/sinter/next/model";
 import { handlers } from "@tiaforge-ui/sinter/next/handlers";
@@ -28,6 +29,7 @@ const H = [[{ e: "click", f: ($) => {$.$s0.draft = structuredClone($.c)
 page(PS, T, (pg) => {
   resource(pg, "contacts", ($) => "/api/contacts", { k: ["account_id","uid","addressbook_href"], s: "contacts", o: "fn_name", x: [ordered] });
   resource(pg, "addressbooks", ($) => "/api/contacts", { k: ["account_id","href"], s: "addressbooks" });
+  returns(pg, ["contacts"]);
   listen(pg, ["input","change","click","toggle","submit"]);
   handlers(pg, H, { ...items(pg) });
   tpl(0);

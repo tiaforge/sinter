@@ -18,6 +18,7 @@ import * as resCache from '../../../src/next/rt/res-cache.js';
 import * as urlWrite from '../../../src/next/rt/url-write.js';
 import * as fail from '../../../src/next/rt/fail.js';
 import * as resPage from '../../../src/next/rt/res-page.js';
+import * as resReturn from '../../../src/next/rt/res-return.js';
 import * as resCacheWrite from '../../../src/next/rt/res-cache-write.js';
 import { R } from '../../../src/next/rt/req.js';
 import { setEnv } from '../../../src/next/rt/env.js';
@@ -60,7 +61,7 @@ test('the page takes the script\'s requests: none goes out again', async () => {
   const modules: Record<string, object> = {
     [`${RT}core`]: core, [`${RT}dom`]: dom, [`${RT}scope`]: scope, [`${RT}res`]: res, [`${RT}helpers`]: helpers, [`${RT}api`]: api,
     [`${RT}url`]: url, [`${RT}res-pager`]: resPager, [`${RT}list`]: list, [`${RT}req-token`]: reqToken, [`${RT}res-cache`]: resCache, [`${RT}handover`]: handover,
-    [`${RT}url-write`]: urlWrite, [`${RT}fail`]: fail, [`${RT}res-page`]: resPage, [`${RT}res-cache-write`]: resCacheWrite,
+    [`${RT}url-write`]: urlWrite, [`${RT}fail`]: fail, [`${RT}res-page`]: resPage, [`${RT}res-cache-write`]: resCacheWrite, [`${RT}res-return`]: resReturn,
   };
   const sent: string[] = [];
   setEnv({ href: () => href, storage: () => storage as unknown as Storage, fetch: async (r) => { sent.push(r.url); return json({}); } });

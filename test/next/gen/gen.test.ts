@@ -109,7 +109,7 @@ describe('what the generator decides', () => {
     expect(mods('messages')).toEqual(['core', 'dom', 'if', 'list', 'url', 'url-write', 'events', 'handlers', 'act', 'items', 'res-write', 'helpers', 'clock']);
     // (two resources over one URL: req-dedupe.ts)
     // (an ordered resource sorts in the app's locale: locale.ts `ordered`)
-    expect(mods('contacts')).toEqual(['core', 'dom', 'list', 'scope', 'req-dedupe', 'fail', 'res', 'events', 'model', 'handlers', 'act', 'items', 'res-write', 'persist', 'helpers', 'locale']);
+    expect(mods('contacts')).toEqual(['core', 'dom', 'list', 'scope', 'req-dedupe', 'fail', 'res', 'res-return', 'events', 'model', 'handlers', 'act', 'items', 'res-write', 'persist', 'helpers', 'locale']);
   });
 
   test('head templates move into the module: T by id, the page without them', () => {

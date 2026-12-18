@@ -4,6 +4,7 @@ import { state } from "@tiaforge-ui/sinter/next/scope";
 import "@tiaforge-ui/sinter/next/fail";
 import { resource } from "@tiaforge-ui/sinter/next/res";
 import { call } from "@tiaforge-ui/sinter/next/res-call";
+import { returns } from "@tiaforge-ui/sinter/next/res-return";
 import { on, listen } from "@tiaforge-ui/sinter/next/events";
 import { read, model } from "@tiaforge-ui/sinter/next/model";
 import { handlers } from "@tiaforge-ui/sinter/next/handlers";
@@ -19,6 +20,7 @@ page(PS, T, (pg) => {
     resource(pg, "digest", ($) => ([$.$s0.slug, 'hex']), { d: [17], w: ($) => ($.$s0.slug), x: [call(($a, $c) => $a$crypto$sha256(...$a, $c))] });
     resource(pg, "hits", ($) => "/api/search" + $hq([["q", ($.$s0.q)]]), { d: [16], k: ["id"] });
   });
+  returns(pg);
   listen(pg, ["click","input","change"]);
   handlers(pg, H);
   state(root(0), 0, ($) => ({ slug: 'a', q: '' }), () => {

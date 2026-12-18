@@ -16,6 +16,7 @@ import * as fail from '../../../src/next/rt/fail.js';
 import * as split from '../../../src/next/rt/split.js';
 import * as resPager from '../../../src/next/rt/res-pager.js';
 import * as resPage from '../../../src/next/rt/res-page.js';
+import * as resReturn from '../../../src/next/rt/res-return.js';
 import * as resCacheWrite from '../../../src/next/rt/res-cache-write.js';
 import * as ifs from '../../../src/next/rt/if.js';
 import * as list from '../../../src/next/rt/list.js';
@@ -38,7 +39,7 @@ import { compileFixture, fixtureOpts } from './fixtures.js';
 const RT = '@tiaforge-ui/sinter/next/';
 const modules: Record<string, object> = {
   [`${RT}core`]: core, [`${RT}dom`]: dom, [`${RT}scope`]: scope, [`${RT}res`]: res, [`${RT}res-call`]: resCall,
-  [`${RT}helpers`]: helpers, [`${RT}api`]: api, [`${RT}url`]: url, [`${RT}url-write`]: urlWrite, [`${RT}fail`]: fail, [`${RT}split`]: split, [`${RT}res-pager`]: resPager, [`${RT}res-page`]: resPage, [`${RT}if`]: ifs, [`${RT}list`]: list, [`${RT}req-token`]: reqToken, [`${RT}res-cache`]: resCache, [`${RT}res-cache-write`]: resCacheWrite,
+  [`${RT}helpers`]: helpers, [`${RT}api`]: api, [`${RT}url`]: url, [`${RT}url-write`]: urlWrite, [`${RT}fail`]: fail, [`${RT}split`]: split, [`${RT}res-pager`]: resPager, [`${RT}res-page`]: resPage, [`${RT}if`]: ifs, [`${RT}list`]: list, [`${RT}req-token`]: reqToken, [`${RT}res-cache`]: resCache, [`${RT}res-cache-write`]: resCacheWrite, [`${RT}res-return`]: resReturn,
   [`${RT}events`]: events, [`${RT}model`]: model, [`${RT}handlers`]: handlers, [`${RT}act`]: act, [`${RT}form`]: form, [`${RT}fields`]: fields, [`${RT}items`]: items, [`${RT}typing`]: typing,
 };
 

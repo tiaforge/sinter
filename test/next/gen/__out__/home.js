@@ -11,6 +11,7 @@ import { pager, append } from "@tiaforge-ui/sinter/next/res-pager";
 import { pagers } from "@tiaforge-ui/sinter/next/res-page";
 import { cache } from "@tiaforge-ui/sinter/next/res-cache";
 import { puts } from "@tiaforge-ui/sinter/next/res-cache-write";
+import { returns } from "@tiaforge-ui/sinter/next/res-return";
 import { $lang, $hq, $dates } from "@tiaforge-ui/sinter/next/helpers";
 const T = ["<li></li>", "<li></li>"];
 const PS = {"p":[],"r":[[0],0,[3,4],0,0,0,0,0,[8],[9],[11,12,13],0,[12]],"x":{"$locale":0,"$url":10,"$now":6,"$r.articles":8,"$meta.articles":2,"$url.page":12,"$r.feed":9,"$meta.feed":5}};
@@ -24,6 +25,7 @@ page1(PS, T, (pg) => {
   resource(pg, "feed", ($) => "/api/articles/feed", { d: [11], w: ($) => ($.$url.feed == 'following'), k: ["id"], s: "articles", x: [append({ z: 20, l: "limit", c: ($) => ({ before: $.$p.id }), d: ["direction","first","next"] })] });
   pagers(pg);
   puts(pg);
+  returns(pg);
   tpl(0);
   tpl(1);
   list(root(0), 0, ($) => ($.$r.articles), [8], { i: "a", k: ($) => ($.a.slug), r: [(n) => [n], [[setText, ($) => ($.a.title + ' ' + date($.a.createdAt, 'long'))]], {"0":1}] });

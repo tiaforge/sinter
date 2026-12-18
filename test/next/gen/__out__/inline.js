@@ -9,6 +9,7 @@ import "@tiaforge-ui/sinter/next/fail";
 import { resource } from "@tiaforge-ui/sinter/next/res";
 import { cache } from "@tiaforge-ui/sinter/next/res-cache";
 import { puts } from "@tiaforge-ui/sinter/next/res-cache-write";
+import { returns } from "@tiaforge-ui/sinter/next/res-return";
 import { on, listen } from "@tiaforge-ui/sinter/next/events";
 import { handlers } from "@tiaforge-ui/sinter/next/handlers";
 import { $hq, $hv } from "@tiaforge-ui/sinter/next/helpers";
@@ -29,6 +30,7 @@ page(PS, T, (pg) => {
     resource(pg, "nth", ($) => "https://api.example.org/api/nth/" + $hv(($.$s0.n)), { d: [24] });
   });
   puts(pg);
+  returns(pg);
   listen(pg, ["click"]);
   handlers(pg, H);
   state(root(0), 0, ($) => ({ n: 1 }), () => {

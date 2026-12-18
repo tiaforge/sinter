@@ -4,6 +4,7 @@ import { list } from "@tiaforge-ui/sinter/next/list";
 import { state } from "@tiaforge-ui/sinter/next/scope";
 import "@tiaforge-ui/sinter/next/fail";
 import { resource } from "@tiaforge-ui/sinter/next/res";
+import { returns } from "@tiaforge-ui/sinter/next/res-return";
 import { on, listen } from "@tiaforge-ui/sinter/next/events";
 import { handlers } from "@tiaforge-ui/sinter/next/handlers";
 const T = ["\n    <article class=item>\n    <h2 tabindex=0></h2>\n    <time></time>\n    <ul><!--sn--><!--/sn--></ul>\n  </article>\n  ", "<li></li>"];
@@ -15,6 +16,7 @@ const H = [[{ e: "select", f: ($) => {$.$s0.sel = $.$event.detail
 })($); } }, w: [9] }]];
 page(PS, T, (pg) => {
   resource(pg, "articles", ($) => "/api/articles", { k: ["slug"], s: "articles" });
+  returns(pg, ["articles"]);
   listen(pg, ["click","change","select"]);
   handlers(pg, H);
   tpl(0, (n) => {

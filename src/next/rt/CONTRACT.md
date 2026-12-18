@@ -526,6 +526,9 @@ the generator writes `$lang("<lang>")` first in the mount of a page whose code c
 - Embedded data (task C): `embed(id)` (res-embed.ts) last in `x`, `embed(id, si)` for `ResourceDef.so`.
 - Each resource with an `order` (task M, phase 2: on every page): `ordered` (locale.ts) first in `x`.
 - `refresh(ms)` (res-refresh.ts) before `then` in `x`.
+- `returns(pg, fed?)` (res-return.ts, phase 2) on every page with resources, after them (in the rest module of a split
+  page): at a bfcache restore (`pageshow` with `persisted`) and at `online` each resource with a URL loads again
+  (`r.load()`), but those a stream feeds (`fed`, their names: the stream reloads them as it reconnects).
 - **Not yet emitted** (`Cx.later`): keyset pagination (no rt module); `each`, `file:` resources, POST
   resources (phase 2). Resources a stream feeds load as any other; the stream is phase 3's.
 

@@ -36,7 +36,6 @@ const SIGNED_IN = later('phase 2', '`data-sn-signed-in` with a condition, when a
 const EACH = later('phase 2', '`each` resources');
 const IMAGES = later('phase 2', 'remote images');
 const POST = later('phase 2', 'POST resources');
-const RETURN = later('phase 2', 'resources loaded again on `pageshow` (bfcache) and `online` (req-refresh)');
 const OPTIONS = later('phase 2', '`data-sn-options`');
 const QUERY_LINKS = later('phase 2', 'same-page query links');
 const STREAMS = later('phase 3', 'server-event streams (`<sn-sync>`)');
@@ -382,7 +381,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     '`retry.get` leaves background refreshes of an `each` resource to `refresh` too': EACH,
   },
   'test/behaviour/return.test.ts': {
-    'pageshow after a bfcache restore and online refetch the resources; an embedded or `when`-false one is not requested': RETURN,
     'a resource a stream feeds is refetched by the stream module on reconnect, not twice': STREAMS,
   },
   'test/behaviour/row-focus.test.ts': {

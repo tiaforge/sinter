@@ -8,6 +8,7 @@ import "@tiaforge-ui/sinter/next/req-token";
 import { $apis } from "@tiaforge-ui/sinter/next/api";
 import "@tiaforge-ui/sinter/next/fail";
 import { resource } from "@tiaforge-ui/sinter/next/res";
+import { returns } from "@tiaforge-ui/sinter/next/res-return";
 const T = ["<a href=/login>Sign in</a>", "<a href=/me>Me</a>", "<h2>Mine</h2>", "<h2>All</h2>", "<p>Loading…</p>", "<li></li>"];
 const PS = {"p":[],"r":[0,0,[3],0,[5],0,0,0,[8],[9],[11]],"x":{"$locale":0,"$url":10,"$now":6,"$r.user":9,"$meta.user":4,"$r.items":8,"$meta.items":2}};
 page(PS, T, (pg) => {
@@ -16,6 +17,7 @@ page(PS, T, (pg) => {
   writes(pg);
   resource(pg, "user", ($) => "/api/user", {});
   resource(pg, "items", ($) => "/api/items", { k: ["id"], s: "items" });
+  returns(pg);
   tpl(0);
   tpl(1);
   tpl(2);
