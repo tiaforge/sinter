@@ -34,7 +34,6 @@ const EARLY = early('main\'s early script (its requests taken by the page module
 // later tasks
 const SIGNED_IN = later('phase 2', '`data-sn-signed-in` with a condition, when a `$url` change makes it hold (at mount and after a 401: rt/signed-in.ts)');
 const IMAGES = later('phase 2', 'remote images');
-const OPTIONS = later('phase 2', '`data-sn-options`');
 const QUERY_LINKS = later('phase 2', 'same-page query links');
 const STREAMS = later('phase 3', 'server-event streams (`<sn-sync>`)');
 const PREFETCH = later('phase 3', 'next-page data (prefetch.ts)');
@@ -219,13 +218,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'a folded value the browser still reads is written once, as embedded data > the early script reads the value: its state is made with every field, a stored model shows it and a branch over another field is as its initial value says': FIRST_PAINT,
   },
   'test/behaviour/forms.test.ts': {
-    'data-sn-options on a text field: arrows mark an option, Enter and Tab pick it, Escape dismisses': OPTIONS,
-    'dismiss bubbles to a form handler and is cancelable: an input can keep it': OPTIONS,
-    'data-sn-options without an id on a text field controls the nearest listbox around the input': OPTIONS,
-    'data-sn-options on a text field: aria-activedescendant follows the mark, options get ids': OPTIONS,
-    'data-sn-options on a menu: it takes the focus, arrows, Home and End mark, Enter and Space click, the mark stays': OPTIONS,
-    'data-sn-options: Escape on a list with nothing to close goes on, so a dialog around it closes': OPTIONS,
-    'data-sn-options across: ArrowRight and ArrowLeft with aria-orientation="horizontal"; a tabindex of its own stays': OPTIONS,
   },
   'test/behaviour/href.test.ts': {
   },

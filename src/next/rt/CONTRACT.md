@@ -1014,3 +1014,10 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   `T`); a shorter URL check (the same check); no foreign-content set without foreign templates; the roots in one walk.
   Caley (en): contacts 4151 -> 4042, settings 4606 -> 4488, search 4732 -> 4636, tasks 10014 -> 9902, mail view 12573 ->
   12405; RealWorld: home 5463 -> 5286, profile 5363 -> 5180, article 3056 -> 2952, editor 3648 -> 3539.
+
+## UI behaviour (phase 2: options.ts, …)
+
+- `options(pg)` (options.ts, main's src/options.ts): the root `keydown` / `input` / `mousedown` listeners of
+  `data-sn-options`, once per page (`pg.op`). The generator emits it at the top of the mount of every page whose HTML
+  has the attribute (from the mount on, as main installs it; a page that is otherwise static still gets a module in
+  render(); a build ships none for a static page, as main's).

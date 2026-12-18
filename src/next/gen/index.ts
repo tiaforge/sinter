@@ -148,7 +148,9 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   const dev = !!parts.features?.includes('dev'), orig = parts.fns;
   if (parts.fns.some((f) => /\$\.\$h[vc]\(/.test(f))) parts = { ...parts, fns: parts.fns.map((f) => f.replace(DEV_CALL, '$1$2')) };
   // (a dev build has the dev module whatever the page: its warnings at mount, 22 and 25)
-  if (parts.static && !dev) return { code: null, html, templates: [], imports: [], todo: [] };
+  // (`data-sn-options` runs in the browser too: its keys, options.ts)
+  const keys = /\sdata-sn-options[\s=>]/.test(parts.html);
+  if (parts.static && !dev && !keys) return { code: null, html, templates: [], imports: [], todo: [] };
   // (a dev build's path table has the segments' names, the dev module's write check reads them)
   const ir0 = (parts.ir.ps ? parts.ir : compactIR(parts.ir as IR, { names: dev })) as Cx['ir'];
   // (a copy of the path table's `r`: a persisted state adds a node to it, emit-dom.ts `savedNode`)
@@ -241,7 +243,9 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     ...(split ? hs.mount : []),
   ];
   const restTop = split ? hs.top : [];
-  const body = [...setup, ...si, ...res, ...(paged && !split ? [`  ${im.rt('res-page', 'pagers')}(${P()});`] : []), ...(cached && !split ? [`  ${im.rt('res-cache-write', 'puts')}(${P()});`] : []), ...(split ? [] : returns(im)), ...hs.listen, ...(split ? [] : hs.mount), ...nodes,
+  // `data-sn-options` (options.ts): its keys from the mount on, as main's
+  const keyed = keys ? [`  ${im.rt('options', 'options')}(${P()});`] : [];
+  const body = [...setup, ...keyed, ...si, ...res, ...(paged && !split ? [`  ${im.rt('res-page', 'pagers')}(${P()});`] : []), ...(cached && !split ? [`  ${im.rt('res-cache-write', 'puts')}(${P()});`] : []), ...(split ? [] : returns(im)), ...hs.listen, ...(split ? [] : hs.mount), ...nodes,
     // a dev build: the mount is over (rt/dev.ts `end`)
     ...(dev ? [`  ${im.rt('dev', 'end')}(${P()});`] : [])];
   const page = im.rt('core', 'page');
