@@ -155,6 +155,14 @@ Import the functions, never `globalThis` timers or `fetch` directly. req.ts's `R
   same but for the query (the generator's guess; main shares any two): two resources over one response (Caley's
   `contacts` and `addressbooks`) send one request, and the head file's early response (handover.ts: one taker)
   serves both.
+- **res-refresh.ts** (phase 2): `refresh(ms)`, the extension of a resource with `refresh` (before `then` in `x`): a
+  background load once the last stored load (`r.ok`) is `ms` old (±10 %, env `random`), its own (`raw`, then res.ts's
+  store steps, a copy): `$meta.loading` stays false, a failure while failing is not reported again, the wait doubles
+  after each failure (up to 30 s, never below `ms`); nothing while hidden (one that fell due runs at
+  `visibilitychange`), while a load runs, with no URL or signed out; a 401 that took the token reloads through res.ts.
+  Versions: an `R.wrap` (installed with the first `refresh`) keeps each GET response's `ETag` / `Last-Modified` by
+  URL; a background response with the version of the data shown (`r.data` unchanged since) or a 304 stores nothing,
+  calls `r.ok` with what the stored load gave and moves `loadedAt`. A load res.ts starts meanwhile wins.
 - **res-call.ts** (task 1.8): `call(run)` is the extension of `<sn-resource call>`: the resource's URL function is the
   call's arguments' function (main's `call.args`), `run` main's compiled `call.run`, `($a, $c) => fn(...$a, $c)`. The
   identity of a load is `call:` + the arguments' JSON (no JSON: the same values keep it); a load calls `run(args,
@@ -511,7 +519,8 @@ the generator writes `$lang("<lang>")` first in the mount of a page whose code c
   `afterOwn(f, w?)` when the code has no `$.$f` (lever 3), last in `x`.
 - Embedded data (task C): `embed(id)` (res-embed.ts) last in `x`, `embed(id, si)` for `ResourceDef.so`.
 - Each resource with an `order` (task M, phase 2: on every page): `ordered` (locale.ts) first in `x`.
-- **Not yet emitted** (`Cx.later`): keyset pagination (no rt module); `each`, `file:` resources, `refresh`, POST
+- `refresh(ms)` (res-refresh.ts) before `then` in `x`.
+- **Not yet emitted** (`Cx.later`): keyset pagination (no rt module); `each`, `file:` resources, POST
   resources (phase 2). Resources a stream feeds load as any other; the stream is phase 3's.
 
 ## The build (task 1.13)

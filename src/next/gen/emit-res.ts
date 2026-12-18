@@ -15,7 +15,7 @@
 //
 // Embedded data (`data-sn-resource`, `embed: true`'s placeholders) is the extension `embed(id)` (res-embed.ts), last but
 // the page-load cache (which reads no entry when it stored data, task F).
-// What a later task generates goes through `Cx.later`: keyset pagination, `each`, `file:` resources, `refresh`, POST
+// What a later task generates goes through `Cx.later`: keyset pagination, `each`, `file:` resources, POST
 // resources. A resource a stream feeds (`fed`) loads as any other; its stream (`<sn-sync>`, phase 3) is the page's own
 // later part.
 import type { ApisDef } from '../../compiler/apis.js';
@@ -78,7 +78,6 @@ function laterParts(cx: Cx, r: ResourceDef): boolean {
   if (r.paginate?.mode == 'keyset') l('keyset pagination (`paginate: { keyset }`)', 'not planned yet');
   if (r.each) l('`each` resources', 'phase 2');
   if (r.fx) l('`file:` resources', 'phase 2');
-  if (r.refresh != null) l('`refresh` on a resource', 'phase 2');
   if (r.body != null) l('POST resources (`method="POST"`)', 'phase 2');
   return any;
 }
@@ -113,6 +112,8 @@ export function emitResources(cx: Cx, pg: () => string, apis: ApisDef | null | u
     if (r.order) x.push(rt('locale', 'ordered'));
     if (r.paginate) x.push(pagerCall(cx, r.paginate));
     if (r.cache != null && r.data == null) x.push(`${rt('res-cache', 'cache')}(${r.cache || ''})`);
+    // `refresh` (res-refresh.ts): before `then`, whose `ok` it calls for an unchanged response
+    if (r.refresh != null) x.push(`${rt('res-refresh', 'refresh')}(${r.refresh})`);
     // `then` (exec.ts): after each load that stored a response (`afterOwn`: code that calls no `$f` function)
     if (r.then != null) {
       const f = cx.fn(r.then);

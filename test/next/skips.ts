@@ -181,7 +181,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'Back to the page, its rows from the page cache: the branch is closed as on a load, and the page takes over': FIRST_PAINT,
   },
   'test/behaviour/early-empty-embedded.test.ts': {
-    'the page module mounts an embedded resource loaded, not loading, without error': REFRESH,
     'an empty embedded list: its empty state is in the first paint, and the page module adopts it': FIRST_PAINT,
     'a list with rows: no empty state at first paint or after': FIRST_PAINT,
     'a list through a component prop and a fill over `$slot`': FIRST_PAINT,
@@ -218,7 +217,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   'test/behaviour/early-row-texts.test.ts': { '*': FIRST_PAINT },
   'test/behaviour/early-text-takeover.test.ts': { '*': FIRST_PAINT },
   'test/behaviour/empty-state.test.ts': {
-    'over a fetched resource > a background `refresh`: silent, so the empty state stays': REFRESH,
     'over a fetched resource > a `for` fan-out: once every source answered, and once its list is known to be empty': EACH,
     'first paint > never while data is on its way: the early file paints the loading branch, not the empty state': FIRST_PAINT,
     'first paint > over state the early file knows: painted early, and adopted': FIRST_PAINT,
@@ -353,18 +351,9 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'a bound id in a list row: the row\'s own twin, not another row\'s': FOCUS,
   },
   'test/behaviour/refresh.test.ts': {
-    'reloads in the background once the last load is `refresh` old': REFRESH,
     'any load starts the clock again: a stream that keeps the resource current leaves nothing to refresh': STREAMS,
-    '`refresh()` and other loads that show `loading` still show it': REFRESH,
-    'paused while the page is hidden; a refresh that fell due runs when it is shown again': REFRESH,
-    'shown again before a refresh fell due: nothing is requested early': REFRESH,
-    'nothing is refreshed while `when` is falsy; the next load starts the clock again': REFRESH,
-    'a response with the version of the data shown is not stored again or re-rendered; `then` runs as for any load': REFRESH,
-    '`Last-Modified` serves as the version without an `ETag`': REFRESH,
     'a change to the data since (a server event) makes the next response count, whatever its version': STREAMS,
     'on a page with a stream, the version check applies to every reload, not only refreshes': STREAMS,
-    'a 304 that reaches the page (middleware sent the condition) keeps the data': REFRESH,
-    'failures retry later with a growing wait, and are reported once until a load succeeds': REFRESH,
     'an `each` resource refreshes every source': EACH,
   },
   'test/behaviour/remote-images.test.ts': {
