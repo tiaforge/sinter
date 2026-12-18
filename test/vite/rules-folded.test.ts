@@ -84,6 +84,8 @@ function onlyRules(r: { list: Map<string, string>; folded: Map<string, string> }
   for (const [f, a] of r.list) {
     const b = r.folded.get(f)!;
     if (a === b) continue;
+    // (the next back end's .sinter/csp.json has a `sha256` source for each inline script, the rules' too)
+    if (process.env.SINTER_BACKEND == 'next' && f == '.sinter/csp.json') { expect(b.replace(/"sha256-[^"]+"/g, ''), f).toBe(a.replace(/"sha256-[^"]+"/g, '')); continue; }
     expect(b.replace(RULES, ''), f).toBe(a.replace(RULES, ''));
     expect(RULES.exec(b)![0], f).toContain('"/(');
     folded.push(f);
