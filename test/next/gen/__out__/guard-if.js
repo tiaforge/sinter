@@ -21,4 +21,4 @@ page(PS, T, (pg) => {
   txt(root(0), ($) => ($.$r.feed.length + $.$r.all.length), [7,9]);
 });
 
-// todo: ["`data-sn-signed-in` with a condition, after a `$url` change (phase 2)"]
+// todo: []

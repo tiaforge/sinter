@@ -41,6 +41,8 @@ export interface Loc {
   f?: () => void;
   /** `$url` read again from the URL and marked, as after Back (url-write.ts; query-links.ts calls it) */
   p?: () => void;
+  /** after the flush `$url` writes or Back caused, and its history write (signed-in.ts) */
+  a?: () => void;
 }
 
 /**

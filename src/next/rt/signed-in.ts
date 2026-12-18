@@ -4,9 +4,11 @@
 // first-render code runs before the first paint, so nothing of the page shows (the document is hidden meanwhile); the
 // inline early script makes the same check first where it can (gen/inline.ts `guard`, `self.sn$si`).
 // After a 401 that took the token (req-token.ts `T.changed`), the same, once the page has shown what that request
-// ended in (main's: after the flush): an explicit `signOut()` does not call it, so it leaves the page to its handler. A `$url` change that makes the condition hold is later (phase 2).
+// ended in (main's: after the flush): an explicit `signOut()` does not call it, so it leaves the page to its handler.
+// A `$url` change that makes the condition hold: the same, at once (after the flush it caused: url-write.ts `ul.a`).
 // Convenience, not security: the server refuses the requests.
 import type { Page } from './core.js';
+import type { Loc } from './url.js';
 import { env, frame, href, replace, session } from './env.js';
 import { signInTarget, type LoginRedirectOptions } from './api.js';
 import { T, read } from './req-token.js';
@@ -16,19 +18,25 @@ import { T, read } from './req-token.js';
  * `signIn`; `f`: the condition. The paint pass and the wire pass each ask (the same answer, unless the token went
  * between them); a page that stays asks again when the token goes or comes (`T.changed`), until it is destroyed.
  */
-export const guard = (pg: Page & { si?: true }, t: { s: 'l' | 's'; k: string }, i: string | LoginRedirectOptions, f?: ($: any) => unknown): boolean => {
+export const guard = (pg: Page & { si?: true; ul?: Loc }, t: { s: 'l' | 's'; k: string }, i: string | LoginRedirectOptions, f?: ($: any) => unknown): boolean => {
   // (the early script (the head file) sent the visitor already, gen/inline.ts `guard`: not again, which would restart the navigation)
   if (pg.si || (globalThis as { sn$si?: true }).sn$si) return (pg.si = true);
-  try {
-    if (!read(t as never) && (!f || f(pg.$))) {
-      // (a test's environment navigates nowhere: its document stays as it is)
-      if (!env.replace) document.documentElement.hidden = true;
-      replace(signInTarget(i, href(), session()));
-      return (pg.si = true);
-    }
-  } catch { /* a condition that throws: the page stays */ }
+  const go = () => {
+    try {
+      if (!pg.si && !read(t as never) && (!f || f(pg.$))) {
+        // (a test's environment navigates nowhere: its document stays as it is)
+        if (!env.replace) document.documentElement.hidden = true;
+        replace(signInTarget(i, href(), session()));
+        pg.si = true;
+      }
+    } catch { /* a condition that throws: the page stays */ }
+  };
+  go();
+  if (pg.si) return true;
+  // (a `$url` change that makes the condition hold: after its flush, url-write.ts; once, in the wire pass)
+  if (f && pg.w && pg.ul) pg.ul.a = go;
   const c = T.changed;
   // (after the page has shown what the request that took it ends in: an action's error, as main's after its flush)
-  T.changed = () => { c(); frame(() => pg.x || guard(pg, t, i, f)); };
+  T.changed = () => { c(); frame(() => pg.x || go()); };
   return false;
 };

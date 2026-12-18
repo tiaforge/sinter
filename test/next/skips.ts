@@ -309,13 +309,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'without a cover template, a cover box is resized by width only; {url:raw} and {q}': IMAGES,
     'a fluid API image in a max-width container: sizes and widths from the bound': IMAGES,
   },
-  'test/behaviour/rendering.test.ts': {
-    'a dialog an event is closing keeps its content while it closes; it renders if the close was prevented': DIALOGS,
-    'bindings in a closed dialog wait for it to open; bindings outside it do not': DIALOGS,
-    // (it passed while the dev module was missing: its binding's throw while the dialog is closed went unseen)
-    'a select in a closed dialog waits for it to open, then picks its value from options rendered there': DIALOGS,
-    'a dialog inside a row template defers the bindings inside it': DIALOGS,
-  },
   'test/behaviour/repeat-helpers.test.ts': {
     'warning 38: a helper called with the same arguments again and again while the page renders > a let of the page read by every row: the helper, its calls, the time of the repeats, the let and memo()': CALLS,
     'warning 38: a helper called with the same arguments again and again while the page renders > different arguments at every call: nothing, whatever the calls cost': CALLS,
@@ -349,7 +342,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'templates shared by several definitions > a string that spells a definition\'s props name is not renamed with it': APP_IR,
   },
   'test/behaviour/signed-in.test.ts': {
-    'the page module > a condition over $url: only when it holds, also when a change makes it hold': SIGNED_IN,
     'the early script > signed out: to sign in before anything renders or is requested': FIRST_PAINT,
     'the early script > signIn a path: to it, the return URL stored as loginRedirect stores it': FIRST_PAINT,
     'next-page data > a guarded page\'s data is not requested ahead while signed out': PREFETCH,

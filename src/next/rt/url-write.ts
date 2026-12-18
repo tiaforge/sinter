@@ -31,6 +31,7 @@ export function writes(pg: Page & { ul?: Loc }): void {
     const k = l.k;
     s = l.k = l.b = 0;
     if (k && !l.t?.(k)) l.w(k < PUSH ? REPLACE : PUSH);
+    l.a?.();
   };
   const note = (n: string, k: number) => {
     const e = U.e;
