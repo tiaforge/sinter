@@ -10,6 +10,7 @@
 // first in <head> (after <meta charset>), script-src 'self' only; the pages run under it, a script it does not name is
 // refused.
 // Needs Chromium and the example's install (`npm ci --prefix examples/realworld`, which links this repository).
+import { createHash } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -73,12 +74,17 @@ describe.skipIf(!chromium || !installed)('RealWorld under a strict CSP on the ne
   test('_headers keeps RealWorld\'s lines; its policy and each page\'s <meta> allow the Speculation Rules by hash only; the CSS branches\' rules a file', () => {
     const out = outs.own!;
     const json = JSON.parse(readFileSync(join(out, '.sinter/csp.json'), 'utf8'));
-    expect(json.script).toHaveLength(1);
+    // (a hash per distinct Speculation Rules: a page that reads `$url` leaves its own URLs out of its rules)
+    const rules = new Set(readdirSync(out).filter((f) => f.endsWith('.html')).map((f) => /<script type="speculationrules">([\s\S]*?)<\/script>/.exec(readFileSync(join(out, f), 'utf8'))?.[1]).filter(Boolean));
+    expect(json.script).toHaveLength(rules.size);
     const own = POLICY.replace("script-src 'self'", `script-src 'self' ${json.script.map((h: string) => `'${h}'`).join(' ')}`);
     expect(readFileSync(join(out, '_headers'), 'utf8')).toBe(`${OWN.trimEnd()}\n/*\n  Content-Security-Policy: ${own}\n`);
     for (const page of ['index.html', 'article.html', 'login.html']) {
       const html = readFileSync(join(out, page), 'utf8');
-      expect(/<meta http-equiv="Content-Security-Policy" content="([^"]*)">/.exec(html)![1]!.replace(/&#39;/g, "'")).toBe(own);
+      // (a page's <meta>: its own rules' hash)
+      const mine = `'sha256-${createHash('sha256').update(/<script type="speculationrules">([\s\S]*?)<\/script>/.exec(html)![1]!, 'utf8').digest('base64')}'`;
+      expect(json.script.map((h: string) => `'${h}'`)).toContain(mine);
+      expect(/<meta http-equiv="Content-Security-Policy" content="([^"]*)">/.exec(html)![1]!.replace(/&#39;/g, "'")).toBe(POLICY.replace("script-src 'self'", `script-src 'self' ${mine}`));
       expect(html, page).not.toContain('<style>');
       const sheet = /<script src="\/assets\/app-head-[\w-]{8}\.js" data-sn-head="\d+"><\/script><link rel="stylesheet" href="\/(assets\/[\w-]+-sn-[\w-]{8}\.css)">/.exec(html)?.[1];
       expect(readFileSync(join(out, sheet!), 'utf8'), page).toContain('[data-sn-v=');
