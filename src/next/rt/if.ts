@@ -51,13 +51,12 @@ function anchor(a: Node, f: Fn, d: number[], pick: (v: any, $: any) => [number, 
       while (a.nextSibling != st.e && !(DRAW && (a.nextSibling as any).snd)) a.nextSibling!.remove();
       st.b = t + 1;
       st.s = s;
-      const n = t < 0 ? 0 : clone(t);
-      if (n) { make(n); put(n, st.e); }
+      if (t >= 0) { const n = clone(t); make(n); put(n, st.e); }
     } else if (t >= 0) {
       // the same branch with a new scope (a choice's new props) goes on in the scope it has: once wired, its effects run
       // again; painted, now wired, the painted rows inside it were made in that scope
-      const k = st.s ? s != st.s && Object.assign(st.s, s) : (st.s = s, 0);
-      st.w ? k && again(st.o) : make(a.nextSibling!);
+      st.s ? s != st.s && Object.assign(st.s, s) : (st.s = s);
+      st.w ? s != st.s && again(st.o) : make(a.nextSibling!);
     }
     if (p.w) st.w = 1;
   };
