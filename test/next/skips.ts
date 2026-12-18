@@ -53,7 +53,6 @@ const BUILT_EARLY = early('main\'s built early file and head scripts (values, te
 const SWAP = later('phase 3', 'page swaps (swap.ts): a page swapped in, its dictionary and kept elements');
 const TRUSTED = later('none yet', 'Trusted Types: the next back end parses its templates with innerHTML, main keeps them in head templates; no task yet');
 const LAZY_STALE = later('none yet', 'a lazy package\'s loader knows its chunk\'s URL (main\'s `__SN_CHUNK__` mark), to tell a stale page from the network when the chunk does not load: next\'s loader has none (`lazy(load, null)`); no task yet');
-const SOURCE_MAPS = later('none yet', 'the page bundle\'s source map lists the HTML: no task yet');
 const BUILD_FILES = build('main\'s page modules and chunks (the page bundle, its runtime names, the early file)');
 const DICTIONARY = build('main\'s dictionary files and dictionary element: the next back end compiles a page\'s texts into its scripts');
 const COMPILE_HINTS = build('main\'s compile hint on the core\'s chunk');
@@ -387,7 +386,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'first paint: an early module\'s dynamic import is inlined, without a deprecated-option warning': BUILT_EARLY,
     'first paint in the dev server: the early script as in builds, one classic script first in the head, the runtime bundled in': BUILT_EARLY,
     'source maps in the dev server: the page and early modules map their expressions to the HTML': BUILD_FILES,
-    'source maps in a build with build.sourcemap: the page bundle\'s map lists the HTML': SOURCE_MAPS,
     'messages without localePrefix: a page whose markup has no `m` gets the messages its modules call, in the base language': DICTIONARY,
   },
   'test/vite/compile-hints.test.ts': { '*': COMPILE_HINTS },

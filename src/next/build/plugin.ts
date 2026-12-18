@@ -24,10 +24,11 @@ import { posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import type { InlineConfig, Plugin, ResolvedConfig } from 'vite';
-import type { CompileOptions, CompileResult, CompiledParts } from '../../compiler/types.js';
+import type { CompileOptions, CompileResult, CompiledParts, FnSources } from '../../compiler/types.js';
 import { generatePage } from '../gen/index.js';
 import { cmpGated, FIRST_MARK } from '../gen/emit-draw.js';
 import { RT } from '../gen/imports.js';
+import { pageMap } from '../gen/map.js';
 import { stylesInSheet, withHead, withScripts, withoutModule } from './html.js';
 import type { EarlyConfig } from '../gen/inline.js';
 import { cspPlugin, type CspOption } from './csp.js';
@@ -232,6 +233,8 @@ interface Job {
   /** the page's transform of the app's modules (`NextDeps.fold`), and whether a message's reference becomes a function */
   fold?: ((code: string, id: string, ref: string | null) => string | null) | null;
   refs?: boolean;
+  /** the page's compiled functions and where each was written (with `sourcemap`): the generated modules' maps */
+  src?: { fns: string[]; sources: FnSources } | null;
   /** the page being built (its path from the root), for SN325's messages (`NextDeps.guard`) */
   rel?: string;
   /** each module imported dynamically, by resolved id: the modules that import it so (`NextDeps.guard`) */
@@ -345,6 +348,8 @@ export const SPLIT_MIN = 1024;
 /** A page's code for the builds: the first-render module, its rest module, and the page in one module (no split). */
 interface PageCode {
   code: string; rest: string | null; whole: string; late?: boolean; draw?: string | null;
+  /** with `sourcemap`: the compiled functions and their sources (`Job.src`) */
+  src?: { fns: string[]; sources: FnSources } | null;
   /** the page's literal `<html lang>` (what the messages module's `getLocale()` reads; `NextDeps.fold`) */
   lang?: string | null;
   /** with a draw module: its first frame waits for data the draw cannot draw (`waitsForData`), so the first-render
@@ -448,7 +453,7 @@ export function nextBackend(deps: NextDeps): NextBackend {
     const style = !o.dev && g.css && !stylesInSheet(parts.html) ? g.css : null;
     pages.set(rel, code === null ? null : {
       code, rest: g.rest ?? null, whole: g.rest ? renderModule(generatePage(parts, { ...opts, ...(draw ? { draw: true, shareT: true } : {}) }).code!, o.config ?? null) : code, late: later, draw: draw ? g.draw! : null,
-      ...(headCode ? { head: headCode } : {}), ...(style ? { style } : {}), lang: (o.locale && o.locale.prefix !== false ? o.locale.name : parts.lang) ?? null,
+      ...(headCode ? { head: headCode } : {}), ...(style ? { style } : {}), ...(parts.sources ? { src: { fns: parts.fns, sources: parts.sources } } : {}), lang: (o.locale && o.locale.prefix !== false ? o.locale.name : parts.lang) ?? null,
       waits: draw && waitsForData(parts.ir.resources, new Set([...drawnEarly(g.early?.early ?? [], parts), ...(g.early?.linked ?? [])])),
     });
     // the CSS branches' rules join the page's paint stylesheet (no inline <style>) when its own CSP governs styles
@@ -460,6 +465,8 @@ export function nextBackend(deps: NextDeps): NextBackend {
   /** The nested build's config: one classic script from `job`'s code, resolved as the app resolves (its aliases). */
   const config = (job: Job, rolldown: boolean): InlineConfig => {
     const c = r!;
+    // (a generated module with its map back to the HTML, when the app's build writes maps: gen/map.ts)
+    const mapped = (code: string, id: string) => { const m = job.src && c.build.sourcemap ? pageMap(code, job.src.fns, job.src.sources, id) : null; return m ? { code, map: m } : code; };
     return {
       configFile: false, root: c.root, base: c.base, mode: c.mode, logLevel: 'silent', publicDir: false, define: c.define,
       resolve: { alias: c.resolve.alias, conditions: c.resolve.conditions, dedupe: c.resolve.dedupe, preserveSymlinks: c.resolve.preserveSymlinks },
@@ -483,7 +490,7 @@ export function nextBackend(deps: NextDeps): NextBackend {
           const to = rt ?? await this.resolve(id, importer, { skipSelf: true });
           return to && !(to as { external?: unknown }).external && b.mods.has(to.id) ? { id: BRIDGED + to.id, moduleSideEffects: false } : to;
         },
-        load: (id) => (id === job.entry ? job.code : id === MSG_REF ? 'export const r = (f) => f;\n' : id.startsWith(DRAW_MEMO) ? drawMemo(id.slice(DRAW_MEMO.length)) : job.mods?.get(id) ?? (id.startsWith(BRIDGED) ? bridgeModule(job.bridge!, id.slice(BRIDGED.length))
+        load: (id) => (id === job.entry || job.mods?.has(id) ? mapped(id === job.entry ? job.code : job.mods!.get(id)!, id) : id === MSG_REF ? 'export const r = (f) => f;\n' : id.startsWith(DRAW_MEMO) ? drawMemo(id.slice(DRAW_MEMO.length)) : job.mods?.get(id) ?? (id.startsWith(BRIDGED) ? bridgeModule(job.bridge!, id.slice(BRIDGED.length))
           : id.endsWith(COPIED) ? readFileSync(id.slice(0, -COPIED.length), 'utf8') : null)),
         generateBundle(_, bundle) {
           // SN325: what the page's script holds statically (not its draw module: the first script holds the same)
@@ -576,6 +583,7 @@ export function nextBackend(deps: NextDeps): NextBackend {
         job.draw = false;
         job.fold = deps.fold?.(rel, p.lang ?? null) ?? null;
         job.rel = rel;
+        job.src = p.src ?? null;
         job.dynBy = new Map();
         if (p.draw) { job.code = p.draw; job.drawing = true; try { draw = await one(); } finally { job.drawing = false; } job.draw = true; }
         if (p.rest) {
