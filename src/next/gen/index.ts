@@ -241,7 +241,9 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     ...(split ? hs.mount : []),
   ];
   const restTop = split ? hs.top : [];
-  const body = [...setup, ...si, ...res, ...(paged && !split ? [`  ${im.rt('res-page', 'pagers')}(${P()});`] : []), ...(cached && !split ? [`  ${im.rt('res-cache-write', 'puts')}(${P()});`] : []), ...(split ? [] : returns(im)), ...hs.listen, ...(split ? [] : hs.mount), ...nodes];
+  const body = [...setup, ...si, ...res, ...(paged && !split ? [`  ${im.rt('res-page', 'pagers')}(${P()});`] : []), ...(cached && !split ? [`  ${im.rt('res-cache-write', 'puts')}(${P()});`] : []), ...(split ? [] : returns(im)), ...hs.listen, ...(split ? [] : hs.mount), ...nodes,
+    // a dev build: the mount is over (rt/dev.ts `end`)
+    ...(dev ? [`  ${im.rt('dev', 'end')}(${P()});`] : [])];
   const page = im.rt('core', 'page');
   const tokens = (ls: string[]) => [...new Set(ls.flatMap((l) => [...l.matchAll(/\u0002(\d+)\u0002/g)].map((m) => +m[1]!)))];
   const used = tokens([...body, ...(split ? [] : hs.top)]);
