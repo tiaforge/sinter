@@ -263,6 +263,7 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   'test/behaviour/paginate.test.ts': {
     'refetch repeats the current page exactly': STREAMS,
     'append mode keeps loaded items and refetches them in one request': STREAMS,
+    'a row the server removes leaves the total and the range (the last page\'s)': STREAMS,
   },
   'test/behaviour/prefetch.test.ts': {
     'resting on a link requests the page\'s data; the page shows it at once, then revalidates': PREFETCH,

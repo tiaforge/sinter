@@ -59,15 +59,25 @@ export interface PageMeta extends ResMeta {
   hasNext: boolean;
 }
 
+/** A property that keeps what is written and reads it through `g`. */
+const kept = (g: (v: number | null) => number | null | undefined) => {
+  let v: number | null = null;
+  return { get: () => g(v), set: (x: number | null) => { v = x; } };
+};
+
 /**
  * Wraps `r.w`: `f` gives the page's parameters, added after the URL's own (the inline script's early request for a
  * page builds the same string: the resource's URL, `?` or `&`, then the parameters in `f`'s order); `reset` runs
- * when the URL without them changed, given whether it is not null and not the first URL made. Sets the meta's fields.
+ * when the URL without them changed, given whether it is not null and not the first URL made. Sets the meta's fields
+ * (`from`, `to` read within `total`).
  */
 export const wrap = (r: Res, reset: (h: boolean) => void, f: () => Record<string, unknown>): (() => boolean) => {
-  const w = r.w;
+  const w = r.w, m = r.meta as PageMeta;
   let b: string | null | undefined, h = 0;
-  Object.assign(r.meta, { pages: null, from: null, to: null, hasPrev: false, hasNext: false });
+  // the range the last page received, read within the total, which removals lower (and a rollback raises again):
+  // `to` cut to it, `from` 0 with it (`T > (total ?? T)`: false while either is null)
+  Object.defineProperties(m, { from: kept((F) => m.to && F), to: kept((T) => (T! > (m.total ?? T!) ? m.total : T)) });
+  Object.assign(m, { pages: null, hasPrev: false, hasNext: false });
   r.w = () => {
     const u = w();
     if (u !== b) {
