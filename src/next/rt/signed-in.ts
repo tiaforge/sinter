@@ -21,20 +21,19 @@ import { T, read } from './req-token.js';
 export const guard = (pg: Page & { si?: true; ul?: Loc }, t: { s: 'l' | 's'; k: string }, i: string | LoginRedirectOptions, f?: ($: any) => unknown): boolean => {
   // (the early script (the head file) sent the visitor already, gen/inline.ts `guard`: not again, which would restart the navigation)
   if (pg.si || (globalThis as { sn$si?: true }).sn$si) return (pg.si = true);
-  const go = () => {
+  const go = (): unknown => {
     try {
       if (!pg.si && !read(t as never) && (!f || f(pg.$))) {
         // (a test's environment navigates nowhere: its document stays as it is)
         if (!env.replace) document.documentElement.hidden = true;
         replace(signInTarget(i, href(), session()));
-        pg.si = true;
+        return (pg.si = true);
       }
     } catch { /* a condition that throws: the page stays */ }
   };
-  go();
-  if (pg.si) return true;
-  // (a `$url` change that makes the condition hold: after its flush, url-write.ts; once, in the wire pass)
-  if (f && pg.w && pg.ul) pg.ul.a = go;
+  if (go()) return true;
+  // (a `$url` change that makes the condition hold: after its flush, url-write.ts; the wire pass's replaces the paint pass's)
+  if (f && pg.ul) pg.ul.a = go;
   const c = T.changed;
   // (after the page has shown what the request that took it ends in: an action's error, as main's after its flush)
   T.changed = () => { c(); frame(() => pg.x || go()); };
