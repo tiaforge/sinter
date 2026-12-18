@@ -1040,3 +1040,6 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   task later). A node whose dialog is closed when it is wired waits whole, made at the first open or the first change
   of `deps` that finds it open (a list's own effects, under its own owner, wait only for that). `dialogs(pg)` (its
   capture listeners: toggle, click, submit, keydown) comes before `listen()`, so it runs before the handlers.
+- Remote images (remote.ts: src/shared/remote.ts, main's, re-exported): a page whose functions call `$ri` (the compiler's
+  `$ri.src(v, w, r)` / `$ri.set(v, ws, r)` for a bound `<img src>`, `images.remote`) declares
+  `const $ri = remote(config)` in each module that uses it (first, rest, draw: gen/index.ts `imports`).

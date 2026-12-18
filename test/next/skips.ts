@@ -32,8 +32,6 @@ const internals = (note: string): Reason => ({ why: 'internals', note });
 const FIRST_PAINT = early('`render({ firstPaint })`: main\'s early chunk before the page module');
 const EARLY = early('main\'s early script (its requests taken by the page module)');
 // later tasks
-const SIGNED_IN = later('phase 2', '`data-sn-signed-in` with a condition, when a `$url` change makes it hold (at mount and after a 401: rt/signed-in.ts)');
-const IMAGES = later('phase 2', 'remote images');
 const STREAMS = later('phase 3', 'server-event streams (`<sn-sync>`)');
 const PREFETCH = later('phase 3', 'next-page data (prefetch.ts)');
 const BACK = later('phase 3', 'Back restores a page\'s resources as they were left (without `cache`)');
@@ -305,9 +303,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'on a page with a stream, the version check applies to every reload, not only refreshes': STREAMS,
   },
   'test/behaviour/remote-images.test.ts': {
-    'a fixed box from the stylesheets: 1x/2x/3x through the template, cover crop with {h}; other origins as they are': IMAGES,
-    'without a cover template, a cover box is resized by width only; {url:raw} and {q}': IMAGES,
-    'a fluid API image in a max-width container: sizes and widths from the bound': IMAGES,
   },
   'test/behaviour/repeat-helpers.test.ts': {
     'warning 38: a helper called with the same arguments again and again while the page renders > a let of the page read by every row: the helper, its calls, the time of the repeats, the let and memo()': CALLS,

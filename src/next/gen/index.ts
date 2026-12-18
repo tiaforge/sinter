@@ -402,10 +402,9 @@ function headTemplates(page: string): { html: string; tpls: Map<number, string> 
   return { html, tpls };
 }
 
-/** What the page needs that a later task generates, as a whole (streams, signed-in conditions, remote images). */
+/** What the page needs that a later task generates, as a whole (streams). */
 function pageLater(parts: GenParts, ir: Cx['ir'], later: Cx['later']) {
   if (ir.syncs?.length) later('server-event streams (`<sn-sync>`)', 'phase 3');
-  if (parts.remote) later('remote images', 'phase 2');
 }
 
 /** The built-in formatters (they read the locale). */
@@ -454,6 +453,8 @@ function imports(parts: GenParts, used: number[], im: Imports, opts: GenOpts, la
   const ids = new Set<string>();
   for (const i of used) for (const m of parts.fns[i]!.matchAll(NAME)) ids.add(m[0]);
   for (const h of ['$k', ...parts.helpers.builtin]) if (ids.has(h) && !own.includes(h)) im.from(`${RT}helpers`, h, h);
+  // images from the API: the resizing service's URLs (rt/remote.ts), the config the build resolved
+  if (parts.remote && ids.has('$ri')) decl.push(`const $ri = ${im.rt('remote', 'remote')}(${JSON.stringify(parts.remote)});`);
   for (const h of parts.helpers.user) if (ids.has(h)) {
     if (!helpers?.module) throw new Error(`sinter: the page calls helper \`${h}\`: generatePage needs the helpers manifest (opts.helpers)`);
     const o = helpers.from?.[h];
