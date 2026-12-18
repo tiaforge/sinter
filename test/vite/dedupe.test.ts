@@ -1,3 +1,4 @@
+// @vitest-environment node
 // One sinter for the app and its libraries (docs/libraries.md#using-one): a library linked from outside the root
 // (`file:`, `npm link`) has its own node_modules with its own sinter. Imported from the library's files, sinter
 // resolved to that copy, whose `instance()` knew none of the app's mounts. The plugin adds sinter to `resolve.dedupe`.
@@ -7,6 +8,7 @@ import { join } from 'node:path';
 import { createServer } from 'vite';
 import { afterAll, expect, test } from 'vitest';
 import sinter from '../../src/vite.js';
+import { rtFile } from '../../src/next/build/plugin.js';
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), 'sinter-dedupe-')));
 const app = join(base, 'app'), lib = join(base, 'lib');
@@ -36,7 +38,8 @@ const resolved = async (plugins: unknown[]) => {
 test("a linked library's import of sinter resolves to the app's copy", async () => {
   // without the plugin, the library's own copy (the bug)
   expect(await resolved([])).toBe(join(lib, 'node_modules/@tiaforge-ui/sinter/index.js'));
-  expect(await resolved([sinter()])).toBe(join(app, 'node_modules/@tiaforge-ui/sinter/index.js'));
+  // (the next back end: the app-facing API is its runtime's api module, for the app and every library alike)
+  expect(await resolved([sinter()])).toBe(process.env.SINTER_BACKEND == 'next' ? realpathSync(rtFile('api')!) : join(app, 'node_modules/@tiaforge-ui/sinter/index.js'));
 });
 
 test("the app's own dedupe list is kept", async () => {

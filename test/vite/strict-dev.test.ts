@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Strict mode in the dev server: a page's warnings fail it like errors, and the runtime's warnings
 // are printed in the terminal and shown in Vite's overlay.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
