@@ -40,7 +40,6 @@ const BACK = later('phase 3', 'Back restores a page\'s resources as they were le
 const TRANSITION = later('phase 3', 'view transitions between pages');
 const NAVIGATION = later('phase 3', 'the navigation chain (links.ts): `sn-navigate` handlers and guards, `navigate()` to this page');
 const DIALOGS = later('none yet', 'bindings in a closed dialog wait for it to open (main\'s deferral): no task yet');
-const TWIN = later('none yet', 'an action\'s same-id twin in a swapped-in branch takes it over (busy, queue, block, latest; main\'s `TWIN` part): no task yet');
 const PROPS = later('none yet', 'a component whose props are equal values again keeps its subtree (main\'s props comparison): no task yet');
 // main's interpreter
 const ANCHORS = internals('main\'s anchors of a row that is one branch (an empty comment per row): the next back end gives the branch its own');
@@ -404,8 +403,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'null and undefined are empty text: early, at takeover and over constants': FIRST_PAINT,
   },
   'test/behaviour/toggle-concurrency.test.ts': {
-    'a quick second click on the swapped-in twin waits for the first request: the server ends as the page shows': TWIN,
-    'block: the twin ignores clicks while the first request runs; latest: it keeps the newest': TWIN,
   },
   'test/behaviour/token.test.ts': {
     'the first paint > signed out is known before the page module: the early script renders the signed-out branch, and the page module keeps it': FIRST_PAINT,

@@ -1029,4 +1029,5 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
 - `focus()` (focus.ts, main's row focus and refocus): sets core.ts's `C.fo` hook, which list.ts (`C.fo(box, byKey,
   st)`: the rows that go, before the document changes) and if.ts (`C.fo(a)`: an if's branch replaced, not a choice's)
   call; what it decides runs in a microtask (the flush's rendering done). The rest module of every page with a list or
-  an if calls it (global, once).
+  an if calls it (global, once). An if's branch swap also hands an action running on an element with an id in the old branch
+  (act.ts's state `sna`, whose `e` is the element it shows on) to the element with that id in the new one.

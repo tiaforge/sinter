@@ -71,8 +71,11 @@ export interface ActDef {
 /** An optimistic change's end: kept (`ok`) or rolled back. */
 type Settle = (ok?: unknown) => void;
 
-/** An element's runs: how many are running, the queued ones, the one waiting (`latest`), the controls disabled. */
-interface St { n: number; q: Array<() => void>; w: (() => void) | null; off: HTMLInputElement[] | null; d?: Settle; r?: AbortController }
+/**
+ * An element's runs (`el.sna`): how many are running, the queued ones, the one waiting (`latest`), the controls disabled;
+ * `e` the element now (an if's swap gives a running state to the element with its id in the new branch: focus.ts).
+ */
+interface St { n: number; q: Array<() => void>; w: (() => void) | null; off: HTMLInputElement[] | null; d?: Settle; r?: AbortController; e: any }
 
 /** An action function's `signal` on page `pg`: aborted when the page is hidden (pagehide), then a new one. */
 function hide(pg: Page & { hd?: AbortController }): AbortSignal {
@@ -96,7 +99,7 @@ export function act(a: ActDef): Act {
 /** Starts action `a` of element `el` (scope `rs`), triggered by `e`, as its concurrency says. */
 function fire(pg: Page, a: ActDef, el: any, rs: any, e: Event | null): void {
   // `then` and `catch` run in the context of what triggered it (a user's event, or not)
-  const st: St = (el.sna ??= { n: 0, q: [], w: null, off: null }), u = U.e;
+  const st: St = (el.sna ??= { n: 0, q: [], w: null, off: null, e: el }), u = U.e;
   if (!a.q && st.n) return;
   const s = Object.assign(Object.create(rs), { $el: el, $event: e });
   let url = '', body: unknown;
@@ -139,9 +142,9 @@ async function send_(pg: Page, a: ActDef, el: any, rs: any, st: St, url: string,
   st.n++;
   // server errors on the form: its marks cleared and its `$error` null while it is sent again
   const fs = a.fe?.(pg, el, a);
-  el.setAttribute('aria-busy', 'true');
+  st.e.setAttribute('aria-busy', 'true');
   if (a.f && !a.q && !st.off) {
-    st.off = ([...el.elements] as HTMLInputElement[]).filter((x) => !x.disabled);
+    st.off = ([...st.e.elements] as HTMLInputElement[]).filter((x) => !x.disabled);
     for (const x of st.off) x.disabled = true;
   }
   try {
@@ -176,7 +179,7 @@ async function send_(pg: Page, a: ActDef, el: any, rs: any, st: St, url: string,
       st.off = null;
       const next = st.q.shift() ?? st.w;
       if (next == st.w) { st.w = null; st.d = void 0; }
-      if (next) { B.n--; next(); } else el.removeAttribute('aria-busy');
+      if (next) { B.n--; next(); } else st.e.removeAttribute('aria-busy');
     }
   }
 }
