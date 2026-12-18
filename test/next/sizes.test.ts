@@ -78,12 +78,12 @@ describe('runtime byte budgets', () => {
   // data-sn-text>` after `<i>`, main's `W.x`, written into the element before), a style group writing only what
   // changed (main's `W.g`), no `class=""`. Task 1.12 (+49 B, 1,939): a branch whose template is the rest module's
   // waits for it (if.ts, the split). Phase 2 (+24 B, 1,969): an if's branch replaced calls focus.ts's hook (`fo`), a
-  // choice's painted branch keeps its scope when wired (a fix); then if.ts made smaller (1,946: +1 B over 1,945)
-  test('dom.ts + if.ts over core ≤ 1.946 KB (gate 1.1 KB not met)', async () => {
+  // choice's painted branch keeps its scope when wired (a fix); then if.ts made smaller (1,944: within 1,945 again)
+  test('dom.ts + if.ts over core ≤ 1.945 KB (gate 1.1 KB not met)', async () => {
     const shared = [`${rt}/core.ts`, `${rt}/env.ts`];
     const n = await gz(`${rt}/dom.ts`, [`${rt}/if.ts`, ...shared]) - await gz(shared[0]!, shared.slice(1));
     console.log(`dom.ts + if.ts: +${n} B gzip -9`);
-    expect(n).toBeLessThanOrEqual(1946);
+    expect(n).toBeLessThanOrEqual(1945);
   }, 60_000);
 
   // D-draw: what the draw pass's adoption adds to a page that has a draw module (core, dom, if, list, events; compiled

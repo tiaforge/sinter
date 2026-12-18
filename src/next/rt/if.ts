@@ -36,7 +36,7 @@ function anchor(a: Node, f: Fn, d: number[], pick: (v: any, $: any) => [number, 
   const p: Page & { wt?: Array<() => void>; nd?: () => void } = C.p, st: Anchor = ((a as any).sni ??= { e: endOf(a), b: -1, o: [] });
   if (st.w) return;
   const r = ($: any) => {
-    const [t, s] = pick(f($), $), make = (n: Node) => under(p, st.s, st.o, ($) => p.M?.[t]?.(n, $));
+    const [t, s] = pick(f($), $), make = (n: Node) => (under(p, st.s, st.o, ($) => p.M?.[t]?.(n, $)), n);
     // a template the rest module has (split.ts): what is shown stays until it ran, then this runs again in the same
     // pass (a paint pass's wait is dropped once the wire pass ran: that one waits too)
     if (t >= 0 && p.T[t] == null) {
@@ -51,7 +51,7 @@ function anchor(a: Node, f: Fn, d: number[], pick: (v: any, $: any) => [number, 
       for (let n: any; (n = a.nextSibling) != st.e && !(DRAW && n.snd);) n.remove();
       st.b = t + 1;
       st.s = s;
-      if (t >= 0) { const n = clone(t); make(n); put(n, st.e); }
+      if (t >= 0) put(make(clone(t)), st.e);
     } else if (t >= 0) {
       // the same branch with a new scope (a choice's new props) goes on in the scope it has: once wired, its effects run
       // again; painted, now wired, the painted rows inside it were made in that scope
