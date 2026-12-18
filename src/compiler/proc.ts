@@ -13,10 +13,6 @@ export interface Switches {
   // the back end (docs/proposals/next-backend.md §5)
   /** `main` or `next`: the back end a build runs on, over `sinter({ backend })`, and `render()`'s when the test names none (next/backend.ts) */
   SINTER_BACKEND?: string;
-  /** `inline` or `file`: how the next back end delivers each page's first-render script, over `sinter({ next: { render } })` (next/build/plugin.ts) */
-  SINTER_NEXT_RENDER?: string;
-  /** `1`: draw modules from gen/emit-draw.ts; a directory: hand-written ones, `<dir>/<page>.js` (next/build/plugin.ts `drawOf`, measurements and tests) */
-  SINTER_NEXT_DRAW?: string;
 
   // routes: `0` turns one off, and the compile or build goes the way it went before the route
   /** `0`: no build units, in either pass (units.ts `unitsOn`) */

@@ -1,11 +1,13 @@
 // @vitest-environment node
-// RealWorld under a strict CSP on the next back end (task 1.17; docs/proposals/next-backend.md §3.3): built in both
-// render modes with a policy without 'unsafe-inline' in each page's <meta> and in the app's _headers (RealWorld's own
-// lines kept); the build adds the inline scripts' hashes to both. Home, an article and the sign-in page opened in
-// Chromium with the policy as the <meta> and as a response header (from the built _headers): no violation, and each
-// page runs (the feed and tags, the article and its comments, a failed sign-in's errors).
-// And with no policy of the app's (RealWorld as it is: its _headers set none): the build's own <meta>, first in <head>
-// (after <meta charset>), script-src 'self' and the hashes only; the pages run under it, a script it does not name is
+// RealWorld under a strict CSP on the next back end (task 1.17; docs/proposals/next-backend.md §3.3): built with a
+// policy without 'unsafe-inline' in each page's <meta> and in the app's _headers (RealWorld's own lines kept); sinter
+// writes no inline script (CONTRACT.md "Draw pass" 12): the only one is main's Speculation Rules, whose hash the build
+// adds to both; the CSS branches' rules, which such a policy refuses in a `<style>`, are a stylesheet file. Home, an article
+// and the sign-in page opened in Chromium with the policy as the <meta> and as a response header (from the built
+// _headers): no violation, and each page runs (the feed and tags, the article and its comments, a failed sign-in's
+// errors).
+// And with no policy of the app's (RealWorld as it is: its _headers set none) and `csp: {}`: the build's own <meta>,
+// first in <head> (after <meta charset>), script-src 'self' only; the pages run under it, a script it does not name is
 // refused.
 // Needs Chromium and the example's install (`npm ci --prefix examples/realworld`, which links this repository).
 import { createServer, type Server } from 'node:http';
@@ -44,12 +46,12 @@ describe.skipIf(!chromium || !installed)('RealWorld under a strict CSP on the ne
     const env = process.env.SINTER_BACKEND;
     process.env.SINTER_BACKEND = 'next';
     try {
-      for (const render of ['inline', 'file'] as const) for (const own of [true, false]) {
-        const name = own ? render : `${render}-auto`;
+      for (const own of [true, false]) {
+        const name = own ? 'own' : 'auto';
         outs[name] = join(tmp, name);
         await build({
           root: rw, configFile: false, logLevel: 'silent', publicDir: own ? pub : join(rw, 'public'), define: { __CONDUIT_SESSION__: 'false' },
-          plugins: [...(own ? [meta] : []), sinter({ apis, libraries: ['@tiaforge-ui/sinter-markdown'], strict: true, typecheck: false, next: { render } })],
+          plugins: [...(own ? [meta] : []), sinter({ apis, libraries: ['@tiaforge-ui/sinter-markdown'], strict: true, typecheck: false, ...(own ? {} : { csp: {} }) })],
           resolve: { dedupe: ['@tiaforge-ui/sinter'] },
           build: { outDir: outs[name], emptyOutDir: true },
         });
@@ -57,33 +59,32 @@ describe.skipIf(!chromium || !installed)('RealWorld under a strict CSP on the ne
     } finally { if (env === undefined) delete process.env.SINTER_BACKEND; else process.env.SINTER_BACKEND = env; }
   }, 480_000);
 
-  // (the two builds of a render mode differ only in the policy <meta>: their scripts must be byte-identical, which a
-  // build that names the bridge's keys in the order its parallel loads happen is not, about every time)
-  test.each(['inline', 'file'])('%s: the build is deterministic: the same scripts in two builds', (render) => {
+  // (the two builds differ only in the policy <meta>: their scripts must be byte-identical, which a build that names
+  // the bridge's keys in the order its parallel loads happen is not, about every time)
+  test('the build is deterministic: the same scripts in two builds; no inline script', () => {
     const scripts = (out: string) => {
       const files = readdirSync(join(out, 'assets')).filter((f) => f.endsWith('.js')).sort();
-      const inline = ['index.html', 'article.html', 'editor.html'].map((p) => [...readFileSync(join(out, p), 'utf8').matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join('\n'));
-      return { files, code: files.map((f) => readFileSync(join(out, 'assets', f), 'utf8')), inline };
+      return { files, code: files.map((f) => readFileSync(join(out, 'assets', f), 'utf8')) };
     };
-    expect(scripts(outs[`${render}-auto`]!)).toEqual(scripts(outs[render]!));
+    expect(scripts(outs.auto!)).toEqual(scripts(outs.own!));
+    for (const out of Object.values(outs)) for (const page of readdirSync(out).filter((f) => f.endsWith('.html'))) expect(readFileSync(join(out, page), 'utf8'), page).not.toMatch(/<script(?![^>]*\ssrc=)(?! type="speculationrules")[^>]*>/);
   });
 
-  test.each(['inline', 'file'])('%s: _headers keeps RealWorld\'s lines; its policy and each page\'s <meta> allow the inline scripts by hash only', (render) => {
-    const out = outs[render]!;
-    const headers = readFileSync(join(out, '_headers'), 'utf8');
-    expect(headers.startsWith(OWN.trimEnd())).toBe(true);
+  test('_headers keeps RealWorld\'s lines; its policy and each page\'s <meta> allow the Speculation Rules by hash only; the CSS branches\' rules a file', () => {
+    const out = outs.own!;
     const json = JSON.parse(readFileSync(join(out, '.sinter/csp.json'), 'utf8'));
-    expect(Object.keys(json.pages)).toEqual(expect.arrayContaining(['index.html', 'article.html', 'login.html']));
-    expect(headers).toContain(`Content-Security-Policy: ${POLICY.replace("script-src 'self'", `script-src 'self' ${json.script.map((h: string) => `'${h}'`).join(' ')}`)}`);
-    expect(json.pages['article.html'].urls).toContain('/article/:slug');
+    expect(json.script).toHaveLength(1);
+    const own = POLICY.replace("script-src 'self'", `script-src 'self' ${json.script.map((h: string) => `'${h}'`).join(' ')}`);
+    expect(readFileSync(join(out, '_headers'), 'utf8')).toBe(`${OWN.trimEnd()}\n/*\n  Content-Security-Policy: ${own}\n`);
     for (const page of ['index.html', 'article.html', 'login.html']) {
       const html = readFileSync(join(out, page), 'utf8');
-      const policy = /<meta http-equiv="Content-Security-Policy" content="([^"]*)">/.exec(html)![1]!;
-      expect(policy).toBe(POLICY.replace("script-src 'self'", `script-src 'self' ${json.pages[page].script.map((h: string) => `'${h}'`).join(' ')}`));
-      expect(policy.split('; ').find((d) => d.startsWith('script-src'))).not.toContain('unsafe-inline');
-      // inline: the first-render script is one of them; file: it is a file the policy's 'self' allows
-      expect(json.pages[page].script.length).toBeGreaterThanOrEqual(render === 'inline' ? 2 : 1);
+      expect(/<meta http-equiv="Content-Security-Policy" content="([^"]*)">/.exec(html)![1]!.replace(/&#39;/g, "'")).toBe(own);
+      expect(html, page).not.toContain('<style>');
+      const sheet = /<script src="\/assets\/app-head-[\w-]{8}\.js" data-sn-head="\d+"><\/script><link rel="stylesheet" href="\/(assets\/[\w-]+-sn-[\w-]{8}\.css)">/.exec(html)?.[1];
+      expect(readFileSync(join(out, sheet!), 'utf8'), page).toContain('[data-sn-v=');
     }
+    // (without the app's policy: a `<style>`)
+    expect(readFileSync(join(outs.auto!, 'index.html'), 'utf8')).toContain('<style>');
   });
 
   /** A static server for the build `name`: RealWorld's paths; `?csp=header`, the policy of its _headers sent, no <meta>. */
@@ -143,9 +144,9 @@ describe.skipIf(!chromium || !installed)('RealWorld under a strict CSP on the ne
     }],
   ];
 
-  describe.each(['inline', 'file'])('%s', (render) => {
+  describe('the app\'s policy', () => {
     let s: { url: string; close(): void } | null = null;
-    beforeAll(async () => { s = await serve(render); });
+    beforeAll(async () => { s = await serve('own'); });
     afterAll(() => s?.close());
     for (const how of ['meta', 'header'] as const) {
       test.each(pages)(`%s, the policy as a ${how}: no violation, the page runs`, async (_, path, check) => {
@@ -156,22 +157,23 @@ describe.skipIf(!chromium || !installed)('RealWorld under a strict CSP on the ne
     }
   });
 
-  describe.each(['inline', 'file'])('%s, no policy of the app\'s', (render) => {
-    const name = `${render}-auto`;
+  describe('no policy of the app\'s, `csp: {}`', () => {
+    const name = 'auto';
     let s: { url: string; close(): void } | null = null;
     beforeAll(async () => { s = await serve(name); });
     afterAll(() => s?.close());
 
-    test('each page: the build\'s <meta> first in <head> (after <meta charset>), script-src \'self\' and its hashes only; _headers as RealWorld wrote it', () => {
-      const out = outs[name]!, json = JSON.parse(readFileSync(join(out, '.sinter/csp.json'), 'utf8'));
+    test('each page: the build\'s <meta> first in <head> (after <meta charset>), script-src \'self\' and the Speculation Rules\' hash only; _headers as RealWorld wrote it', () => {
+      const out = outs[name]!;
       expect(readFileSync(join(out, '_headers'), 'utf8')).toBe(OWN);
+      const json = JSON.parse(readFileSync(join(out, '.sinter/csp.json'), 'utf8'));
       for (const page of ['index.html', 'article.html', 'login.html']) {
         const html = readFileSync(join(out, page), 'utf8');
         const m = /<head>\s*<meta charset="utf-8">\s*<meta http-equiv="Content-Security-Policy" content="([^"]*)">/i.exec(html);
         expect(m, page).not.toBe(null);
         expect(m!.index + m![0].length).toBeLessThan(html.indexOf('<script'));
         expect(html.match(/http-equiv="Content-Security-Policy"/g)).toHaveLength(1);
-        expect(m![1]).toBe(`script-src 'self' ${json.pages[page].script.map((h: string) => `'${h}'`).join(' ')}`);
+        expect(m![1]!.replace(/&#39;/g, "'")).toBe(`script-src 'self' ${json.pages[page].script.map((h: string) => `'${h}'`).join(' ')}`);
       }
     });
 

@@ -1,8 +1,10 @@
 // The CSP outputs of a build on the next back end (docs/proposals/next-backend.md §3.3; the hashes and policies are
-// gen/csp.ts's): once every page's HTML is final (a post plugin's `generateBundle`, after sinter's own page moves and
-// Vite's HTML step), each page's inline scripts are hashed; a CSP `<meta>` gets its page's hashes, the app's `_headers`
-// policies get the hashes of the pages they cover, and a page whose scripts no policy governs gets a `<meta>` of its own
-// (`script-src 'self'`, its hashes, its external scripts' origins; `sinter({ csp })`). `.sinter/csp.json` carries the
+// gen/csp.ts's). Sinter writes no inline script there (CONTRACT.md "Draw pass" 12): the inline scripts a page has are
+// the app's own and main's Speculation Rules. Once every page's HTML is final (a post plugin's `generateBundle`, after
+// sinter's own page moves and Vite's HTML step), each page's inline scripts are hashed; a CSP `<meta>` gets its page's
+// hashes, the app's `_headers` policies get the hashes of the pages they cover, and with `sinter({ csp: { script } })`
+// a page whose scripts no policy governs gets a `<meta>` of its own (`script-src 'self'`, its hashes, its external
+// scripts' origins, the app's sources). `.sinter/csp.json` carries the
 // hashes for a server that sends its own policy (sinter-axum, Sinter.AspNetCore). One info line says what was done.
 // Node only. Imports no compiler or rt values (the imports rule, §4.3).
 import { readFileSync } from 'node:fs';
@@ -17,10 +19,10 @@ import {
 export const CSP_DIR = '.sinter';
 
 /**
- * `sinter({ csp })` (the next back end): by default a page with inline scripts that no policy governs the scripts of
- * gets a `<meta>` (`script-src 'self'` and their hashes), a page without inline scripts none; `false`, no `<meta>`
- * added to any page (the hashes still go to a policy the app has, and to `.sinter/csp.json`); `{ script }`, a `<meta>`
- * on every such page, inline scripts or not, with these sources added to its `script-src`
+ * `sinter({ csp })` (the next back end): by default, and with `false`, no `<meta>` added to any page (in Chrome a CSP
+ * `<meta>` stops the preload scanner: the stylesheets behind the parser-blocking head file would wait for it); the
+ * hashes of the page's inline scripts still go to a policy the app has, and to `.sinter/csp.json`. `{ script }`: a
+ * `<meta>` on every page no policy governs the scripts of, with these sources added to its `script-src`
  * (`'https://cdn.example'`, `"'wasm-unsafe-eval'"`; `{}`: none added).
  */
 export type CspOption = false | { script?: string[] };
@@ -68,11 +70,8 @@ export function cspPlugin(option?: CspOption): Plugin {
         if (hashes.length) pages.push({ file: a.fileName, urls, hashes });
         // a CSP the page declares itself: its hashes added (main's Speculation Rules hash among them)
         if (hasCspMeta(html) && hashes.length) { metas++; a.source = withMetaHashes(html, hashes, (d) => kept.add(`${a.fileName} (<meta>, ${d})`)); }
-        // no policy governs the page's scripts: one of its own, script-src only; by default only for a page with inline
-        // scripts (a page with none, a draw page, gets none: in Chrome a CSP <meta> stops the preload scanner, so the
-        // stylesheets behind a parser-blocking script wait for it, and every request starts later; `csp: { script }`
-        // asks for it on every page)
-        if (option === false || (option === undefined && !hashes.length) || metaPolicies(html).some(governsScripts) || (headers && headersCover(headers, urls))) continue;
+        // no policy governs the page's scripts: one of its own, script-src only, when the app asks (`csp: { script }`)
+        if (!option || metaPolicies(html).some(governsScripts) || (headers && headersCover(headers, urls))) continue;
         const handler = inlineHandler(html);
         if (handler) { handlers.push(`${a.fileName} (${handler})`); continue; }
         a.source = withAutoMeta(text(a.source), autoPolicy(hashes, scriptOrigins(html), option?.script));

@@ -1,38 +1,19 @@
-// A built page's HTML under the next back end (docs/proposals/next-backend.md §1.1, §2.2 as amended after S7): the
-// page's first-render code runs synchronously at the END of <body>, before the first paint, either inline or as one
-// classic blocking script preloaded from <head>. No blocking script goes into <head> but the inline early-request script
-// (task 1.15, `withHead`). Pure string work, Node only.
-
-/** How a page's first-render script is delivered (`sinter({ next: { render } })`). */
-export type RenderMode = 'inline' | 'file';
-
-/** What goes into one page: the script's code (inline) or its URL from the page (file). */
-export type RenderScript = { inline: string } | { src: string };
+// A built page's HTML under the next back end (docs/proposals/next-backend.md §1.1, §2.2 as amended after the draw-pass
+// decisions; CONTRACT.md "Draw pass" 12): no inline script. Where main's compiler left its head-script comment: the
+// build's head file (parser-blocking, the page's code picked by `data-sn-head`), the CSS branches' rules, then the
+// page's draw file (async); a page without a draw module gets its first-render file as an async script at the end of
+// <body>. Pure string work, Node only.
+import { metaPolicies, refusesInlineStyle } from '../gen/csp.js';
 
 /** The comment main's compiler leaves where its head scripts would go (`headMark`): the next back end writes none there. */
 const HEAD_MARK = /<!--sn-head-[0-9a-f]+-->/g, HEAD_MARK_ONE = /<!--sn-head-[0-9a-f]+-->/;
 
 const attr = (v: string) => v.replace(/[&"<>]/g, (c) => `&#${c.charCodeAt(0)};`);
 
-/**
- * Code as the text of an inline `<script>`: `</script` and `<!--` cannot occur in it (the parser would end the element
- * or enter its escaped state). `<\/` and `<\!` mean the same inside a string, template, regular expression or comment,
- * where minified code can hold them (a template's HTML).
- */
-export const inlineCode = (code: string): string => code.replace(/<(\/script|!--)/gi, (_, x: string) => `<\\${x}`);
-
 /** Inserts `tag` before the last `</body>` (the end of the document when there is none). */
 function atBodyEnd(html: string, tag: string): string {
   const at = html.lastIndexOf('</body>');
   return at < 0 ? `${html}${tag}\n` : `${html.slice(0, at)}${tag}\n${html.slice(at)}`;
-}
-
-/** Inserts `tag` after `<head>`'s start tag (before the body when there is none). */
-function atHeadStart(html: string, tag: string): string {
-  const m = /<head\b[^>]*>/i.exec(html);
-  if (m) return html.slice(0, m.index + m[0].length) + tag + html.slice(m.index + m[0].length);
-  const b = html.search(/<body\b/i);
-  return b < 0 ? `${tag}\n${html}` : `${html.slice(0, b)}${tag}\n${html.slice(b)}`;
 }
 
 /** Inserts `tag` before `</head>` (after the stylesheets Vite wrote), or before the body when the head is implied. */
@@ -54,17 +35,13 @@ export function withoutModule(html: string, src: string): string {
     .replace(new RegExp(`[ \\t]*<link rel="modulepreload"[^>]*\\shref="${esc}"[^>]*>[ \\t]*\\n?`), '');
 }
 
-/** The inline early script's size above which the build warns (§3.1: 200 to 400 B is the aim; the caps fail above 800 B). */
-export const EARLY_WARN = 600;
-
 /**
- * The page with its head from gen/inline.ts: the inline early script (classic, inline: it runs as the parser reaches
- * it, before the stylesheets, which it does not wait for) and the preconnect and preload links, where main's compiler
- * left its head-script comment (after the leading `<meta>`s, before the first stylesheet or script); without one, after
+ * The page with its early links from gen/inline.ts (the preconnect and preload links) where main's compiler left its
+ * head-script comment (after the leading `<meta>`s, before the first stylesheet or script); without one, after
  * `<head>`'s leading `<meta>`s.
  */
-export function withHead(html: string, script: string | null, links: string[]): string {
-  const tags = [...(script ? [`<script>${inlineCode(script)}</script>`] : []), ...links].join('');
+export function withHead(html: string, links: string[]): string {
+  const tags = links.join('');
   if (!tags) return html;
   const mark = html.search(HEAD_MARK_ONE);
   if (mark >= 0) return html.slice(0, mark) + tags + html.slice(mark);
@@ -73,76 +50,53 @@ export function withHead(html: string, script: string | null, links: string[]): 
   return atHeadEnd(html, tags);
 }
 
-/**
- * The page with its first-render script: inline, a `<script>` at the end of the body; file, a classic `<script src>`
- * there (blocking: it runs before the first paint, from the parsed body) and `<link rel="preload" as="script">` in the
- * head, so the request leaves with the stylesheets instead of when the parser reaches the end of the body. Main's
- * head-script comment is removed.
- *
- * `async` (`sinter({ firstPaint: false })`: the parsed HTML is a good first frame): the script does not wait for the
- * stylesheets. A blocking script after a stylesheet still loading holds the parser until it is in, then compiles and
- * mounts between the stylesheet and the first frame; an async one runs as soon as it can, on a cold load while the
- * stylesheets are still on their way (the main thread is idle then, and the page's requests leave earlier), else
- * possibly after a first frame of the static HTML. Inline: `<script type="module" async>` (an inline classic script
- * ignores `async`; the IIFE runs as a module alike); file: `<script async src>`.
- */
-export function withRender(html: string, script: RenderScript | null, head: string | null = null, async = false): string {
-  // the CSS branches' facts (gen/branches.ts): set on <html> before the body parses, where main's head scripts went (before
-  // the stylesheets: an inline script after a stylesheet still loading would wait for it)
-  let out = html, first = true;
-  out = out.replace(HEAD_MARK, () => (head && first ? ((first = false), `<script>${inlineCode(head)}</script>`) : ''));
-  if (head && first) out = atHeadStart(out, `<script>${inlineCode(head)}</script>`);
-  if (!script) return out;
-  if ('inline' in script) return atBodyEnd(out, `<script${async ? ' type="module" async' : ''}>${inlineCode(script.inline)}</script>`);
-  out = atHeadEnd(out, `<link rel="preload" as="script" href="${attr(script.src)}">`);
-  return atBodyEnd(out, `<script${async ? ' async' : ''} src="${attr(script.src)}"></script>`);
+/** A page's scripts (URLs from the page). */
+export interface PageTags {
+  /** the build's head file and the page's index in it (`data-sn-head`) */
+  head?: { src: string; key: number } | null;
+  /** the CSS branches' rules (`<style>`) */
+  style?: string | null;
+
+  /** the page's draw file */
+  draw?: string | null;
+  /** with `draw`: the first-render file, preloaded with the stylesheets when the first frame waits for data */
+  preload?: string | null;
+  /** without `draw`: the first-render file, `<script async src>` at the end of the body */
+  render?: string | null;
 }
 
 /**
- * A page with a draw script (CONTRACT.md "Draw pass"): the inline head script (`head`: none from a build, whose draw
- * script makes the early requests itself, "Draw pass" 12; a draw file from `SINTER_NEXT_DRAW=<dir>` keeps it), then the draw script where
- * main's head scripts went (before the stylesheets), `async`: requested first, it prepares while the stylesheets load
- * and draws once the document is parsed; and it does not hold the parser, so the stylesheets are requested at once (a
- * parser-blocking script there leaves them to the preload scanner, which a CSP `<meta>` stops: +130 ms on Caley,
- * +164..+192 on RealWorld, when the build still put its `<meta>` on draw pages; it no longer does, build/csp.ts). `blocking="render"` only with `block` (gen's `drawToken`: the first frame
- * depends on a stored token, so the HTML's static frame is right for no visitor: RealWorld's navbar and banner shift,
- * its editor shows before its sign-in redirect); otherwise the HTML is the page's static frame and paints without it
- * when the stylesheets come first (Caley's settings over HTTP/1.1: the draw script waits for a connection behind six of
- * them, FCP +96 ms with it; CONTRACT.md "Draw pass" 1). No render script in the body: the draw script requests it at
- * the first frame (`drawLoader`).
+ * The page with its scripts (CONTRACT.md "Draw pass"). Where main's head scripts went (before the stylesheets): the
+ * head file, a classic `<script src>` the parser waits for (the CSS branches' facts on `<html>`, the sign-in guard, the
+ * early requests: "Draw pass" 12; cached across pages, one file for the build), then `style`, then the draw script,
+ * `async`: requested first, it prepares while the stylesheets load and draws once the document is parsed; it does not
+ * hold the parser, and the HTML with its branches is a right first frame for every visitor without it (no
+ * `blocking="render"`). No script in the body: the draw script requests the first-render file at the first frame
+ * (plugin.ts `drawLoader`). `preload`: the first-render file when the draw's first frame waits for data it cannot draw,
+ * `<link rel="preload" as="script">` after the stylesheets (RealWorld's article: shown −157 ms); not for a page the draw
+ * shows whole (it slows the stylesheets: Caley's contacts +72 ms FCP).
  *
- * `preload`: the first-render file's URL when the draw's first frame waits for data it cannot draw (a resource not
- * embedded): `<link rel="preload" as="script">` after the stylesheets, so it loads with them and the content does not
- * wait for a request made after the first paint (RealWorld's article: shown −157 ms). Not for a page the draw shows
- * whole: the preload slows the stylesheets and so its first paint (Caley's contacts: +72 ms FCP, `fetchpriority=low`
- * the same).
+ * A page without a draw module (`firstPaint: false`, or one the draw emitter does not cover): its first-render file
+ * `render` as `<script async src>` at the end of the body (it may run before the stylesheets are in, or after a first
+ * frame of the HTML; its early requests left from the head file). A CSP `<meta>` is never added here (build/csp.ts):
+ * in Chrome it stops the preload scanner, so the stylesheets behind the parser-blocking head file would wait for it.
  */
-/**
- * `headSrc` (gen's `headFile`): the page's head file, a classic `<script src>` the parser waits for, first (the CSS
- * branches' facts on `<html>`, the sign-in guard, the early requests: CONTRACT.md "Draw pass" 12), then `style` (the
- * CSS branches' rules, `<style>`), then the draw script, `async`: the HTML with its branches is a right first frame
- * for every visitor without it.
- */
-export function withDraw(html: string, src: string, head: string | null = null, preload: string | null = null, block = false, headSrc: string | null = null, style: string | null = null, headKey?: number): string {
-  const tag = `${head ? `<script>${inlineCode(head)}</script>` : ''}${headSrc ? `<script src="${attr(headSrc)}"${headKey != null ? ` data-sn-head="${headKey}"` : ''}></script>` : ''}${style ? `<style>${style.trim().replace(/<\//g, '<\\/')}</style>` : ''}<script async${block ? ' blocking="render"' : ''} src="${attr(src)}"></script>`;
+export function withScripts(html: string, t: PageTags | null): string {
+  if (!t) return html.replace(HEAD_MARK, '');
+  const tag = `${t.head ? `<script src="${attr(t.head.src)}" data-sn-head="${t.head.key}"></script>` : ''}${t.style ? `<style>${t.style.trim().replace(/<\//g, '<\\/')}</style>` : ''}${t.draw ? `<script async src="${attr(t.draw)}"></script>` : ''}`;
   let first = true;
   let out = html.replace(HEAD_MARK, () => (first ? ((first = false), tag) : ''));
-  if (first) out = withHead(out, null, [tag]);
-  return preload ? atHeadEnd(out, `<link rel="preload" as="script" href="${attr(preload)}">`) : out;
+  if (first && tag) out = withHead(out, [tag]);
+  if (t.draw && t.preload) out = atHeadEnd(out, `<link rel="preload" as="script" href="${attr(t.preload)}">`);
+  if (!t.draw && t.render) out = atBodyEnd(out, `<script async src="${attr(t.render)}"></script>`);
+  return out;
 }
 
 /**
- * Whether a page's own CSP `<meta>` governs styles (`style-src`, `style-src-elem` or `default-src` without
- * `'unsafe-inline'`): its CSS branches' rules then go into its paint stylesheet (a file) instead of a `<style>`. (A
- * policy in a response header the build does not read: there the `<style>` is refused, every variant shows.)
+ * Whether a page's own CSP `<meta>` refuses a `<style>` (`style-src`, `style-src-elem` or `default-src` without
+ * `'unsafe-inline'`): its CSS branches' rules then go into a stylesheet file instead (the paint stylesheet when the
+ * compile sees it; else plugin.ts `sheets`, which reads `_headers` too).
  */
 export function stylesInSheet(html: string): boolean {
-  for (const m of html.matchAll(/<meta\s[^>]*http-equiv=["']?content-security-policy["']?[^>]*>/gi)) {
-    const c = /\scontent=(?:"([^"]*)"|'([^']*)')/i.exec(m[0]);
-    const pol = (c?.[1] ?? c?.[2] ?? '').replace(/&#39;|&apos;/g, "'");
-    const dirs = new Map(pol.split(';').map((d) => d.trim().split(/\s+/)).filter((d) => d[0]).map((d) => [d[0]!.toLowerCase(), d.slice(1)]));
-    const v = dirs.get('style-src-elem') ?? dirs.get('style-src') ?? dirs.get('default-src');
-    if (v && !v.includes("'unsafe-inline'")) return true;
-  }
-  return false;
+  return metaPolicies(html).some(refusesInlineStyle);
 }

@@ -1,6 +1,6 @@
 // @vitest-environment node
-// The inline early script in a built app (task 1.15, docs/proposals/next-backend.md §3.1), served and opened in
-// Chromium: the request whose URL reads `$url` goes out from <head> once, and the page takes it (rt/handover.ts, the
+// The early code in a built app (task 1.15, docs/proposals/next-backend.md §3.1; the head file, CONTRACT.md "Draw pass"
+// 12), served and opened in Chromium: the request whose URL reads `$url` goes out from <head> once, and the page takes it (rt/handover.ts, the
 // signature its own request has); one the page does not take is aborted at `load`; a middleware that changes the
 // request although the app declared it does not (`configure({ early: { safe: true } })`) makes a second request, the
 // early one aborted. A constant URL is a preload link.
@@ -36,7 +36,7 @@ async function built(name: keyof typeof CONFIG): Promise<string> {
   const put = (f: string, s: string) => { mkdirSync(join(root, f, '..'), { recursive: true }); writeFileSync(join(root, f), s); };
   put('index.html', PAGE);
   put('src/sinter.config.js', CONFIG[name]);
-  await build({ root, logLevel: 'silent', plugins: [sinter({ backend: 'next', next: { render: 'inline' }, typecheck: false })], build: { outDir: out, emptyOutDir: true } });
+  await build({ root, logLevel: 'silent', plugins: [sinter({ backend: 'next', typecheck: false })], build: { outDir: out, emptyOutDir: true } });
   return out;
 }
 
@@ -78,16 +78,17 @@ async function open(url: string, text: string) {
   }
 }
 
-describe.skipIf(!chromium)('the inline early script in a built app', () => {
+describe.skipIf(!chromium)('the early code in a built app', () => {
   const out: Partial<Record<keyof typeof CONFIG, string>> = {};
   beforeAll(async () => { for (const k of Object.keys(CONFIG) as Array<keyof typeof CONFIG>) out[k] = await built(k); }, 60_000);
 
-  test('in <head>: the `$url` request in the script, the constant one a preload link; within the cap', () => {
+  test('in <head>: the `$url` request in the head file, the constant one a preload link; no inline script', () => {
     const html = readFileSync(join(out.plain!, 'index.html'), 'utf8'), head = html.slice(0, html.indexOf('</head>'));
-    const script = /<script>(.*?)<\/script>/.exec(head)?.[1];
+    const src = /<script src="\/(assets\/app-head-[\w-]{8}\.js)" data-sn-head="0"><\/script>/.exec(head)?.[1];
+    const script = readFileSync(join(out.plain!, src!), 'utf8');
     expect(script).toContain('F("/api/items"+(a!=null?"?q="+(a=="."?"%2E":a==".."?"%2E%2E":encodeURIComponent(a)):""))');
     expect(script).not.toContain('/api/tags');
-    expect(script!.length).toBeLessThanOrEqual(800);
+    expect(head).not.toMatch(/<script>/);
     expect(head).toContain('<link rel="preload" as="fetch" crossorigin href="/api/tags">');
   });
 

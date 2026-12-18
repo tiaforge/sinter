@@ -1,7 +1,8 @@
 // @vitest-environment node
-// The next back end's Vite build and dev server (task 1.13; docs/proposals/next-backend.md §2.2 as amended after S7):
-// a fixture app built with `sinter({ backend: 'next' })`, its first render delivered at the end of <body> inline or as
-// one classic script preloaded from <head>, served and opened in Chromium; the same app on the dev server; the runtime
+// The next back end's Vite build and dev server (task 1.13; docs/proposals/next-backend.md §2.2 as amended after the
+// draw pass, CONTRACT.md "Draw pass" 12): a fixture app built with `sinter({ backend: 'next' })`, no inline script, its
+// draw script in <head> requesting its first-render file (or, under `firstPaint: false`, the first-render file async at
+// the end of <body>), served and opened in Chromium; the same app on the dev server; the runtime
 // modules with top-level hooks survive tree shaking (package.json `sideEffects`); `@tiaforge-ui/sinter` is rt/api.ts.
 import { createServer as httpServer, type Server } from 'node:http';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -81,34 +82,37 @@ async function open(url: string) {
 
 const shown = { hello: 'Hello, Ada', state: ['a', 'b'], res: ITEMS.map((x) => x.name), color: 'rgb(1, 2, 3)', errors: [] };
 
+/** A page without its external scripts and Speculation Rules (main's, inline): what inline script is left. */
+const noSrc = (html: string) => html.replace(/<script[^>]*\ssrc=[^>]*><\/script>|<script type="speculationrules">[\s\S]*?<\/script>/g, '');
+
+/** A built page's first-render file (from the page's draw script, else the async script in its body) and its code. */
+function firstFile(out: string, page = 'index.html'): { src: string; code: string } {
+  const html = readFileSync(join(out, page), 'utf8');
+  const draw = /<script async src="(\/assets\/[\w-]+-draw-[\w-]{8}\.js)"><\/script>/.exec(html)?.[1];
+  const src = draw ? /\{src:"(\/assets\/[\w-]+\.js)"\}/.exec(readFileSync(join(out, draw), 'utf8'))?.[1] : /<script async src="(\/assets\/[\w-]+\.js)"><\/script>\n<\/body>/.exec(html)?.[1];
+  if (!src) throw new Error(`no first-render file in ${page}`);
+  return { src, code: readFileSync(join(out, src), 'utf8') };
+}
+
 describe.skipIf(!chromium)('a fixture app on the next back end', () => {
-  const built: Record<string, { out: string; html: string; files: string[] }> = {};
+  const built: Record<string, { out: string; html: string }> = {};
   beforeAll(async () => {
-    for (const render of ['inline', 'file'] as const) {
-      const root = app(render), out = join(dir, `${render}-out`);
-      await build({ root, logLevel: 'silent', plugins: [sinter({ backend: 'next', next: { render }, typecheck: false })], build: { outDir: out, emptyOutDir: true, sourcemap: 'hidden' } });
-      built[render] = { out, html: readFileSync(join(out, 'index.html'), 'utf8'), files: [] };
+    for (const fp of [true, false]) {
+      const name = fp ? 'default' : 'async', root = app(name), out = join(dir, `${name}-out`);
+      await build({ root, logLevel: 'silent', plugins: [sinter({ backend: 'next', typecheck: false, firstPaint: fp })], build: { outDir: out, emptyOutDir: true, sourcemap: 'hidden' } });
+      built[name] = { out, html: readFileSync(join(out, 'index.html'), 'utf8') };
     }
   }, 60_000);
 
-  test('inline: one inline script at the end of the body, no other script, the stylesheet linked', () => {
-    const { html } = built.inline!;
-    expect(html).not.toMatch(/<script[^>]*\ssrc=/);
-    expect(html).not.toMatch(/<script type="module"/);
-    expect(html).toMatch(/<link rel="stylesheet"[^>]*href="\/assets\/index-[\w-]+\.css">/);
-    expect([...html.matchAll(/<script>/g)]).toHaveLength(1);
-    expect(html).toMatch(/<script>\(function\(\)\{[\s\S]*\}\)\(\);<\/script>\n<\/body>/);
-    // no head-script mark of main's compiler left
-    expect(html).not.toMatch(/sn-head-/);
-  });
-
-  test('file: a classic blocking script at the end of the body, preloaded from the head, with its source map', () => {
-    const { html, out } = built.file!;
-    const src = /<script src="(\/assets\/index-[\w-]+\.js)"><\/script>\n<\/body>/.exec(html)?.[1];
-    expect(src).toBeDefined();
-    expect(html.slice(0, html.indexOf('</head>'))).toContain(`<link rel="preload" as="script" href="${src}">`);
-    expect(html).not.toMatch(/<script type="module"/);
-    const code = readFileSync(join(out, src!), 'utf8');
+  test('no inline script, no module script, the stylesheet linked; the first-render file with its source map', () => {
+    for (const { html } of Object.values(built)) {
+      expect(noSrc(html)).not.toMatch(/<script/);
+      expect(html).not.toMatch(/<script type="module"/);
+      expect(html).toMatch(/<link rel="stylesheet"[^>]*href="\/assets\/index-[\w-]+\.css">/);
+      // no head-script mark of main's compiler left, no CSP <meta> (build/csp.ts)
+      expect(html).not.toMatch(/sn-head-|Content-Security-Policy/);
+    }
+    const { out } = built.default!, { src, code } = firstFile(out);
     expect(code).not.toMatch(/sourceMappingURL/);
     const map = JSON.parse(readFileSync(join(out, `${src}.map`), 'utf8')) as { sources: string[] };
     const sources = map.sources.map((s) => resolve(join(out, 'assets'), s).replace(repo + '/', ''));
@@ -120,15 +124,11 @@ describe.skipIf(!chromium)('a fixture app on the next back end', () => {
     expect(sources.filter((s) => s.startsWith('src/') && !s.startsWith('src/next/rt/') && !s.startsWith('src/shared/'))).toEqual([]);
   });
 
-  for (const render of ['inline', 'file'] as const) {
-    test(`${render}: served, rendered before DOMContentLoaded, while the document loads`, async () => {
-      const s = await serve(built[render]!.out);
+  for (const name of ['default', 'async'] as const) {
+    test(`${name}: served, rendered`, async () => {
+      const s = await serve(built[name]!.out);
       try {
-        const r = await open(s.url + '/');
-        expect(r).toMatchObject(shown);
-        // the config module ran as the parser reached the end of the body, and the rows were there when it finished
-        expect(r.ran).toBe('loading');
-        expect(r.dcl).toBe(2);
+        expect(await open(s.url + '/')).toMatchObject(shown);
       } finally { s.close(); }
     }, 30_000);
   }
@@ -167,8 +167,8 @@ describe('runtime modules with top-level hooks (package.json sideEffects)', () =
     const root = app('effects', "import '@tiaforge-ui/sinter/next/handover';\nimport '@tiaforge-ui/sinter/next/url';\nwindow.__ran = document.readyState;\n");
     const out = join(dir, 'effects-out');
     await build({ root, logLevel: 'silent', plugins: [sinter({ backend: 'next', typecheck: false })], build: { outDir: out, emptyOutDir: true } });
-    const script = /<script>([\s\S]*)<\/script>\s*<\/body>/.exec(readFileSync(join(out, 'index.html'), 'utf8'))?.[1] ?? '';
-    // handover's top-level code: the map the inline early script leaves, and its sweep at `load`
+    const script = firstFile(out).code;
+    // handover's top-level code: the map the early code leaves, and its sweep at `load`
     expect(script).toContain('sinter.er');
     // url.ts's `popstate` listener is in a function only the page would call
     expect(script).not.toContain('popstate');
@@ -188,8 +188,7 @@ describe.skipIf(!chromium)('the split in a build', () => {
     const root = app('split'), out = join(dir, 'split-out');
     writeFileSync(join(root, 'index.html'), page('', SPLIT_BODY));
     await build({ root, logLevel: 'silent', plugins: [sinter({ backend: 'next', typecheck: false })], build: { outDir: out, emptyOutDir: true } });
-    const html = readFileSync(join(out, 'index.html'), 'utf8');
-    const first = /<script>([\s\S]*)<\/script>\s*<\/body>/.exec(html)?.[1] ?? '';
+    const first = firstFile(out).code;
     const rest = /[`"'](\/assets\/index-rest-[\w-]+\.js)[`"']/.exec(first)?.[1];
     expect(rest).toBeDefined();
     const restCode = readFileSync(join(out, rest!), 'utf8');
@@ -231,7 +230,7 @@ describe.skipIf(!chromium)('the split in a build', () => {
   }, 60_000);
 });
 
-// CONTRACT.md "Draw pass" 7: with draw modules (SINTER_NEXT_DRAW=1), a page whose data (`items`: over HTTP, not
+// CONTRACT.md "Draw pass" 7: a page whose data (`items`: over HTTP, not
 // embedded) a `<link rel="preload" as="fetch">` requests does not wait for it: its first-render file is not preloaded,
 // the draw script alone requests it (at the first frame; no script in the body); under `firstPaint: false` no page
 // gets a draw module (the parsed HTML is its first frame), so it keeps its async first render, which requests the data
@@ -246,22 +245,21 @@ const GUARD_API = { main: { base: '/api', token: { storage: 'local:jwt', scheme:
 describe.skipIf(!chromium)('draw modules: the first-render file from the draw script; none under firstPaint: false', () => {
   const built: Record<string, { out: string; html: string }> = {};
   beforeAll(async () => {
-    const env = process.env.SINTER_NEXT_DRAW;
-    process.env.SINTER_NEXT_DRAW = '1';
-    try {
-      for (const fp of [true, false]) {
-        const name = fp ? 'draw' : 'draw-async', root = app(name), out = join(dir, `${name}-out`);
-        await build({ root, logLevel: 'silent', plugins: [sinter({ backend: 'next', next: { render: 'inline' }, typecheck: false, firstPaint: fp })], build: { outDir: out, emptyOutDir: true } });
-        built[name] = { out, html: readFileSync(join(out, 'index.html'), 'utf8') };
-      }
-      // a page that needs a session (an API with a token): its early requests and guard, "Draw pass" 12
-      const root = app('draw-guard'), out = join(dir, 'draw-guard-out');
+    for (const fp of [true, false]) {
+      const name = fp ? 'draw' : 'draw-async', root = app(name), out = join(dir, `${name}-out`);
+      await build({ root, logLevel: 'silent', plugins: [sinter({ backend: 'next', typecheck: false, firstPaint: fp })], build: { outDir: out, emptyOutDir: true } });
+      built[name] = { out, html: readFileSync(join(out, 'index.html'), 'utf8') };
+    }
+    // a page that needs a session (an API with a token): its early requests and guard, "Draw pass" 12; and the same
+    // page without a draw module (`firstPaint: false`)
+    for (const fp of [true, false]) {
+      const name = fp ? 'guard' : 'guard-async', root = app(`draw-${name}`), out = join(dir, `draw-${name}-out`);
       rmSync(join(root, 'index.html'));
       writeFileSync(join(root, 'guard.html'), GUARD);
       writeFileSync(join(root, 'login.html'), page('', '<p>sign in</p>'));
-      await build({ root, logLevel: 'silent', plugins: [sinter({ backend: 'next', next: { render: 'inline' }, typecheck: false, apis: GUARD_API, prefetch: false })], build: { outDir: out, emptyOutDir: true, rollupOptions: { input: { guard: join(root, 'guard.html'), login: join(root, 'login.html') } } } });
-      built.guard = { out, html: readFileSync(join(out, 'guard.html'), 'utf8') };
-    } finally { if (env === undefined) delete process.env.SINTER_NEXT_DRAW; else process.env.SINTER_NEXT_DRAW = env; }
+      await build({ root, logLevel: 'silent', plugins: [sinter({ backend: 'next', typecheck: false, apis: GUARD_API, prefetch: false, firstPaint: fp })], build: { outDir: out, emptyOutDir: true, rollupOptions: { input: { guard: join(root, 'guard.html'), login: join(root, 'login.html') } } } });
+      built[name] = { out, html: readFileSync(join(out, 'guard.html'), 'utf8') };
+    }
   }, 60_000);
 
   test('a draw script in <head> (not render-blocking), the data preloaded, the first-render file not, no script in the body; served, it renders', async () => {
@@ -283,11 +281,13 @@ describe.skipIf(!chromium)('draw modules: the first-render file from the draw sc
   // CONTRACT.md "Draw pass" 12: a page with a draw script has no inline script (no hash, and no build CSP <meta>); its
   // head file, which the parser waits for before the stylesheets, makes the early requests (each once: the runtime
   // takes them) and, signed out, sends the visitor to sign in before anything is drawn or requested
-  test('no inline script: the head file makes the early requests and runs the sign-in guard first', async () => {
-    const { out, html } = built.guard!;
-    // (the head file, then the draw script, async: no `blocking="render"`, CONTRACT.md "Draw pass" 1)
-    expect(html).toMatch(/<script src="\/assets\/app-head-[\w-]{8}\.js" data-sn-head="\d+"><\/script>(<style>[^<]*<\/style>)?<script async src="\/assets\/guard-draw-[\w-]{8}\.js"><\/script>/);
-    expect(html.replace(/<script[^>]*\ssrc=[^>]*><\/script>/g, '')).not.toMatch(/<script/);
+  for (const name of ['guard', 'guard-async']) test(`no inline script: the head file makes the early requests and runs the sign-in guard first (${name})`, async () => {
+    const { out, html } = built[name]!;
+    // (the head file, then the draw script, async: no `blocking="render"`, CONTRACT.md "Draw pass" 1; without a draw
+    // module, the first-render file async at the end of the body)
+    if (name == 'guard') expect(html).toMatch(/<script src="\/assets\/app-head-[\w-]{8}\.js" data-sn-head="\d+"><\/script>(<style>[^<]*<\/style>)?<script async src="\/assets\/guard-draw-[\w-]{8}\.js"><\/script>/);
+    else expect(html).toMatch(/<script src="\/assets\/app-head-[\w-]{8}\.js" data-sn-head="\d+"><\/script>[\s\S]*<script async src="\/assets\/guard-[\w-]{8}\.js"><\/script>\n<\/body>/);
+    expect(noSrc(html)).not.toMatch(/<script/);
     expect(html).not.toContain('Content-Security-Policy');
     const s = await serve(out), browser = await chromium!.launch();
     try {
@@ -310,10 +310,11 @@ describe.skipIf(!chromium)('draw modules: the first-render file from the draw sc
     } finally { await browser.close(); s.close(); }
   }, 30_000);
 
-  test('firstPaint: false: no draw script; the async first render at the end of the body', () => {
+  test('firstPaint: false: no draw script, no inline script; the first-render file async at the end of the body', () => {
     const { html } = built['draw-async']!;
     expect(html).not.toMatch(/-draw-/);
     expect(html).not.toMatch(/blocking="render"/);
-    expect(html).toMatch(/<script type="module" async>\(function\(\)\{[\s\S]*\}\)\(\);<\/script>\n<\/body>/);
+    expect(noSrc(html)).not.toMatch(/<script/);
+    expect(html).toMatch(/<script async src="\/assets\/index-[\w-]{8}\.js"><\/script>\n<\/body>/);
   });
 });

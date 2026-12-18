@@ -1,6 +1,6 @@
 // @vitest-environment node
 // The next back end's per-page builds and the built-in messages its app modules call (vite.ts `nextFold`,
-// next/build/plugin.ts `NextDeps.fold`): on a site in two languages with draw modules (SINTER_NEXT_DRAW=1), each page's
+// next/build/plugin.ts `NextDeps.fold`): on a site in two languages with draw modules, each page's
 // draw (the first-render file held back) and its runtime show what the messages module gives in the page's language:
 // a call's text, a parameter filled, `getLocale()` (also as a value), and a message referenced without a call (left
 // as written: the proxy's own behaviour, its entry registered where the messages module reads it, since a next page
@@ -63,11 +63,7 @@ describe.skipIf(!chromium)('the built-in messages in a next page\'s app modules,
     const root = join(tmp, 'site');
     out = join(root, 'dist');
     for (const [f, text] of Object.entries(FILES)) { mkdirSync(dirname(join(root, f)), { recursive: true }); writeFileSync(join(root, f), text); }
-    const env = process.env.SINTER_NEXT_DRAW;
-    process.env.SINTER_NEXT_DRAW = '1';
-    try {
-      await build({ root, logLevel: 'silent', resolve: { alias }, plugins: [sinter({ backend: 'next', localePrefix: true, site: 'https://example.com', typecheck: false })], build: { outDir: out, emptyOutDir: true, rollupOptions: { input: [...Object.keys(PAGES), 'lazy'].map((f) => join(root, `${f}.html`)) } } });
-    } finally { if (env === undefined) delete process.env.SINTER_NEXT_DRAW; else process.env.SINTER_NEXT_DRAW = env; }
+    await build({ root, logLevel: 'silent', resolve: { alias }, plugins: [sinter({ backend: 'next', localePrefix: true, site: 'https://example.com', typecheck: false })], build: { outDir: out, emptyOutDir: true, rollupOptions: { input: [...Object.keys(PAGES), 'lazy'].map((f) => join(root, `${f}.html`)) } } });
     server = http((req, res) => {
       let file = join(out, decodeURIComponent(new URL(req.url!, 'http://x').pathname));
       if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');

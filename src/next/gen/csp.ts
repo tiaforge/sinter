@@ -1,6 +1,5 @@
-// CSP for a built page's inline scripts (docs/proposals/next-backend.md §3.3): every inline script of the page (the
-// head's facts and early requests, the first-render script at the end of <body> in `render: 'inline'`, main's
-// Speculation Rules, any the app wrote) gets a `sha256` source, so a policy without `'unsafe-inline'` allows them and
+// CSP for a built page's inline scripts (docs/proposals/next-backend.md §3.3): every inline script of the page (main's
+// Speculation Rules, any the app wrote; sinter's own pages have none) gets a `sha256` source, so a policy without `'unsafe-inline'` allows them and
 // nothing else. The outputs are built here from the pages' hashes; build/csp.ts writes them:
 // - a CSP `<meta>` the page has: the hashes added to its `script-src` (`withMetaHashes`);
 // - `.sinter/csp.json`, read by sinter-axum's and sinter-aspnetcore's CSP layers (`cspJson`);
@@ -8,7 +7,7 @@
 //   hashes (`withHeadersHashes`); the build never writes a policy the app does not have;
 // - a page whose scripts no policy governs (no CSP `<meta>`, no `_headers` policy with `script-src` or `default-src`):
 //   a `<meta>` of its own, first in `<head>`, with `script-src 'self'`, the hashes and the origins of the external
-//   scripts the page names, and nothing else (`withAutoMeta`, `autoPolicy`; `sinter({ csp: false })` leaves it out).
+//   scripts the page names, and nothing else (`withAutoMeta`, `autoPolicy`; only with `sinter({ csp: { script } })`).
 // Pure string work, Node only (build time).
 import { createHash } from 'node:crypto';
 
@@ -108,6 +107,16 @@ export function withMetaHashes(html: string, hashes: readonly string[], kept?: (
 /** Whether `policy` governs scripts: it has `script-src`, `script-src-elem` or `default-src` (the others' fallback). */
 export function governsScripts(policy: string): boolean {
   return policy.split(';').some((d) => /^(?:script-src(?:-elem)?|default-src)$/i.test(d.trim().split(/\s+/)[0] ?? ''));
+}
+
+/**
+ * Whether `policy` refuses a `<style>` element: its `style-src-elem`, else `style-src`, else `default-src` has no
+ * `'unsafe-inline'` (or one a hash or nonce turns off).
+ */
+export function refusesInlineStyle(policy: string): boolean {
+  const dirs = new Map(policy.split(';').map((d) => d.trim().split(/\s+/)).filter((d) => d[0]).map((d) => [d[0]!.toLowerCase(), d.slice(1)]));
+  const v = dirs.get('style-src-elem') ?? dirs.get('style-src') ?? dirs.get('default-src');
+  return !!v && !(v.some((x) => x.toLowerCase() == "'unsafe-inline'") && !v.some((x) => /^'(?:sha(?:256|384|512)-|nonce-)/i.test(x)));
 }
 
 /** The policies of the page's CSP `<meta>`s, as written (entities decoded). */
@@ -232,16 +241,16 @@ export function withHeadersHashes(own: string, pages: readonly CspPage[], kept?:
 }
 
 /**
- * Whether the app's `_headers` sets a policy that governs scripts (`governsScripts`; a `-Report-Only` one enforces
- * nothing) on one of `urls`.
+ * Whether the app's `_headers` sets a policy that governs scripts (`governsScripts`, or `test`; a `-Report-Only` one
+ * enforces nothing) on one of `urls`.
  */
-export function headersCover(own: string, urls: readonly string[]): boolean {
+export function headersCover(own: string, urls: readonly string[], test: (policy: string) => boolean = governsScripts): boolean {
   let matched = false;
   for (const line of own.split(/\r?\n/)) {
     if (!line.trim() || /^\s*#/.test(line)) continue;
     if (!/^\s/.test(line)) { matched = urls.some(headerPattern(line.trim().split(/\s+/)[0]!)); continue; }
     const m = /^\s+content-security-policy\s*:\s*(.*)$/i.exec(line);
-    if (m && matched && governsScripts(m[1]!)) return true;
+    if (m && matched && test(m[1]!)) return true;
   }
   return false;
 }

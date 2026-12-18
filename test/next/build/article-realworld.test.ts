@@ -29,7 +29,7 @@ async function app(lazy: boolean) {
   try {
     await build({
       root: rw, configFile: false, logLevel: 'silent', define: { __CONDUIT_SESSION__: 'false' },
-      plugins: [sinter({ apis, libraries: [MD], ...(lazy ? { lazy: [MD] } : {}), strict: true, typecheck: false, next: { render: 'inline' } })],
+      plugins: [sinter({ apis, libraries: [MD], ...(lazy ? { lazy: [MD] } : {}), strict: true, typecheck: false })],
       resolve: { dedupe: ['@tiaforge-ui/sinter'] },
       build: { outDir: out, emptyOutDir: true },
     });
@@ -66,8 +66,11 @@ async function open(url: string) {
   }
 }
 
-/** The inline first-render script at the end of the page's <body>. */
-const script = (out: string, page: string) => /<script>((?:(?!<\/script>)[^])*)<\/script>\s*<\/body>/.exec(readFileSync(join(out, page), 'utf8'))?.[1] ?? '';
+/** The page's first-render file, as its draw script requests it. */
+const script = (out: string, page: string) => {
+  const draw = /<script async src="\/(assets\/[\w-]+-draw-[\w-]{8}\.js)"><\/script>/.exec(readFileSync(join(out, page), 'utf8'))![1]!;
+  return readFileSync(join(out, /\{src:"\/(assets\/[\w-]+\.js)"\}/.exec(readFileSync(join(out, draw), 'utf8'))![1]!), 'utf8');
+};
 
 describe.skipIf(!chromium || !installed)('RealWorld article on the next back end', () => {
   const built: Array<Awaited<ReturnType<typeof app>>> = [];

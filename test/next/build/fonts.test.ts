@@ -51,8 +51,9 @@ describe('font preloads that outweigh the page', () => {
     expect(r.warnings[0]).toMatch(new RegExp(`index\\.html: its font preloads \\(${href!.replace(/[.]/g, '\\.')}\\) weigh 60\\.0 kB, more than the page's scripts and data \\(\\d+\\.\\d kB \\+ 0\\.0 kB gzip\\)`));
   }, 60_000);
 
+  // (the page's scripts: the draw script, 0.4 kB here)
   test('a preloaded face lighter than the page\'s script: no warning', async () => {
-    const r = await built('light', 600, ['Fixture Sans']);
+    const r = await built('light', 200, ['Fixture Sans']);
     expect(r.html).toContain('as="font"');
     expect(r.warnings).toEqual([]);
   }, 60_000);

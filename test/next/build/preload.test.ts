@@ -4,7 +4,7 @@
 // the page's first-render script (rt/preload.ts) turns into a low-priority modulepreload once the window has loaded.
 // For a package the app's own module imports and for one a page's helper imports (task 1.18's lazy chunks; no SN520).
 // Opened in Chromium: no modulepreload before `load`, the chunk requested after it, the package working when called,
-// under the CSP <meta> the build adds to a page with no policy of the app's (no violation: the chunk is the page's origin).
+// no CSP violation.
 import { createServer as httpServer, type Server } from 'node:http';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -69,10 +69,14 @@ test.each(Object.keys(FIXTURES) as Name[])('%s: the chunk is an inert link, not 
   expect(html).toContain(`<link data-sn-late href="/assets/${chunk}">`);
   expect(html).not.toContain('rel="modulepreload"');
   // (rt/preload.ts: the page's rest module's, task 1.12; the first-render script's on a page that is not split)
-  const rest = /[`"'](\/assets\/index-rest-[\w-]+\.js)[`"']/.exec(html)?.[1];
-  expect(html.includes('link[data-sn-late]') || (!!rest && readFileSync(join(out, rest), 'utf8').includes('link[data-sn-late]'))).toBe(true);
-  expect(!!rest && html.includes('link[data-sn-late]')).toBe(false);
-  expect(html).toMatch(/<head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="script-src 'self'( 'sha256-[^']+')+">/);
+  const draw = /<script async src="\/(assets\/index-draw-[\w-]{8}\.js)"><\/script>/.exec(html)![1]!;
+  const first = readFileSync(join(out, /\{src:"\/(assets\/[\w-]+\.js)"\}/.exec(readFileSync(join(out, draw), 'utf8'))![1]!), 'utf8');
+  const rest = /[`"'](\/assets\/index-rest-[\w-]+\.js)[`"']/.exec(first)?.[1];
+  expect(first.includes('link[data-sn-late]') || (!!rest && readFileSync(join(out, rest), 'utf8').includes('link[data-sn-late]'))).toBe(true);
+  expect(!!rest && first.includes('link[data-sn-late]')).toBe(false);
+  // (no inline script, no CSP <meta>: build/csp.ts)
+  expect(html.replace(/<script[^>]*\ssrc=[^>]*><\/script>|<script type="speculationrules">[\s\S]*?<\/script>/g, '')).not.toMatch(/<script/);
+  expect(html).not.toContain('Content-Security-Policy');
 });
 
 describe.skipIf(!chromium).each(Object.keys(FIXTURES) as Name[])('%s, in Chromium', (name) => {

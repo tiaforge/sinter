@@ -1,7 +1,6 @@
 // @vitest-environment node
 // CSS branches on RealWorld's home page (task 1.16; docs/proposals/next-backend.md §3.2): built with the next back end,
-// opened cold on a throttled connection and CPU (the HTML's first paint comes before the first-render script at the end
-// of <body>), signed out and signed in (a stored token, `GET /user` answered later). Every painted frame shows exactly one
+// opened cold on a throttled connection and CPU (the HTML's first paint can come before the draw script), signed out and signed in (a stored token, `GET /user` answered later). Every painted frame shows exactly one
 // variant of each early branch (the navbar's items, the banner, "Loading articles…") and nothing moves: CLS ≤ 0.001.
 // Needs Chromium and the example's install (`npm ci --prefix examples/realworld`, which links this repository).
 import { createServer, type Server } from 'node:http';
@@ -50,7 +49,7 @@ describe.skipIf(!chromium || !installed)('RealWorld home on the next back end, c
     try {
       await build({
         root: rw, configFile: false, logLevel: 'silent', define: { __CONDUIT_SESSION__: 'false' },
-        plugins: [sinter({ apis, libraries: ['@tiaforge-ui/sinter-markdown'], strict: true, typecheck: false, next: { render: 'inline' } })],
+        plugins: [sinter({ apis, libraries: ['@tiaforge-ui/sinter-markdown'], strict: true, typecheck: false })],
         resolve: { dedupe: ['@tiaforge-ui/sinter'] },
         build: { outDir: out, emptyOutDir: true },
       });
@@ -98,11 +97,13 @@ describe.skipIf(!chromium || !installed)('RealWorld home on the next back end, c
     }
   }
 
-  test('the HTML carries the variants, the head script the facts, the page stylesheet the rules', () => {
+  test('the HTML carries the variants, the head file the facts, a <style> after it the rules; no inline script', () => {
     const html = readFileSync(join(out, 'index.html'), 'utf8');
-    // (one head script: the facts set by the inline early script, before its requests, task 1.15)
-    expect(html).toMatch(/<head><meta charset="utf-8">.*<script>try\{let [^<]*;\[a,i,j\]\.map\(\(v,n\)=>v&&document\.documentElement\.setAttribute\("data-sn-f"\+n,""\)\);[^<]*<\/script>/s);
-    expect(html.match(/<script>/g)).toHaveLength(2);
+    // (the facts set by the early code, before its requests, task 1.15; in the head file, CONTRACT.md "Draw pass" 12)
+    const head = /<head><meta charset="utf-8">.*<script src="\/(assets\/app-head-[\w-]{8}\.js)" data-sn-head="(\d+)"><\/script><style>[^<]*data-sn-f0[^<]*<\/style>/s.exec(html);
+    expect(head).not.toBe(null);
+    expect(readFileSync(join(out, head![1]!), 'utf8')).toMatch(/\[b,j,a\]\.map\(\(v,n\)=>v&&document\.documentElement\.setAttribute\("data-sn-f"\+n,""\)\);/);
+    expect(html.replace(/<script[^>]*\ssrc=[^>]*><\/script>|<script type="speculationrules">[\s\S]*?<\/script>/g, '')).not.toMatch(/<script/);
     expect(html).toMatch(/<li data-sn-v="!f0" class="nav-item"><a class="nav-link" href="\/login">Sign in<\/a><\/li>/);
     expect(html).toMatch(/<div data-sn-v="!f0" class="banner">/);
     expect(html).toMatch(/<li data-sn-v="f0" data-sn-h="\d+" aria-hidden="true" class="nav-item"><a class="nav-link" href="\/\?feed=following">Your Feed<\/a><\/li>/);

@@ -1,12 +1,12 @@
 // @vitest-environment node
-// The inline early script (src/next/gen/inline.ts, task 1.15): which requests a page's head starts, and that each
+// The early code (src/next/gen/inline.ts, task 1.15; the build's head file, CONTRACT.md "Draw pass" 12): which requests a page's head starts, and that each
 // goes out with the URL, headers and credentials the page's own request has (rt/handover.ts adopts it only then).
 // The script runs here against a stub `location`, storage and `fetch`; the URLs it makes are checked against the
 // page's own URL functions (src/shared/url.ts, res-pager.ts's rule for the page parameters) for many URLs.
 import { describe, expect, test } from 'vitest';
 import { $hq, $hv, readUrl } from '../../../src/shared/url.js';
 import type { IR } from '../../../src/ir.js';
-import { EARLY_CAP, earlyHead, fold, stableUrl } from '../../../src/next/gen/inline.js';
+import { earlyHead, fold, stableUrl } from '../../../src/next/gen/inline.js';
 import { headScript, type Fact } from '../../../src/next/gen/branches.js';
 import { generatePage } from '../../../src/next/gen/index.js';
 import { signInTarget } from '../../../src/next/rt/api.js';
@@ -60,11 +60,10 @@ const headers = (token: string | null) => ({ accept: 'application/json', ...(tok
 const signature = (h: Record<string, string>) => ['GET', 'same-origin', ...Object.entries(h).sort().map(([k, v]) => `${k},${v}`)].join('|');
 const entrySignature = (e: { h: Record<string, string>; k?: string }) => ['GET', e.k || 'same-origin', ...Object.entries(e.h)].join('|');
 
-describe('the inline early script', () => {
+describe('the early code', () => {
   test('home: `$url` from the query, a numbered pager on `$url.page`, `when` over `$url`, a token request', () => {
     const p = parts('home'), head = earlyHead(p);
     expect(head.early).toEqual(['articles', 'feed']);
-    expect(head.script!.length).toBeLessThanOrEqual(EARLY_CAP);
     // every URL: the page's own string, for each request it makes, and none it does not
     const hrefs = ['/', '/?tag=dragons', '/?tag=a%20b&page=3', '/?tag=..&page=0', '/?tag=.', '/?page=-4', '/?page=2.7', '/?page=abc',
       '/?tag=%E2%9C%93&tag=last', '/?tag=', '/?feed=following', '/?feed=following&page=2', '/?feed=other', '/x/y?tag=a&b=c#h'];
@@ -87,15 +86,14 @@ describe('the inline early script', () => {
   test('path patterns, an API on another origin: each request its own, a refused path value skips only its request', () => {
     const p = parts('inline'), head = earlyHead(p);
     expect(head.links).toEqual([`<link rel="preconnect" href="${ORIGIN}" crossorigin>`]);
-    // `nth` reads state: the page makes it; the script is over the cap with `comments` too
-    expect(head.early).toEqual(['article', 'profile', 'user', 'tags']);
-    expect(head.left).toEqual([`comments: the script would be over ${EARLY_CAP} B`]);
-    expect(head.script!.length).toBeLessThanOrEqual(EARLY_CAP);
+    // `nth` reads state: the page makes it
+    expect(head.early).toEqual(['article', 'comments', 'profile', 'user', 'tags']);
+    expect(head.left).toEqual([]);
     const at = (h: string, token: string | null = null) => run(head.script!, 'https://app.example.org' + h, token).sent.map((s) => s.url);
     const page = (h: string, names: string[]) => names.map((n) => pageUrl(p, n, 'https://app.example.org' + h));
-    expect(at('/article/how%20to')).toEqual(page('/article/how%20to', ['article', 'tags']));
-    expect(at('/article/how%20to')).toEqual([`${ORIGIN}/api/articles/how%20to`, `${ORIGIN}/api/tags`]);
-    expect(at('//article//x/', 'T')).toEqual(page('//article//x/', ['article', 'user', 'tags']));
+    expect(at('/article/how%20to')).toEqual(page('/article/how%20to', ['article', 'comments', 'tags']));
+    expect(at('/article/how%20to')).toEqual([`${ORIGIN}/api/articles/how%20to`, `${ORIGIN}/api/articles/how%20to/comments`, `${ORIGIN}/api/tags`]);
+    expect(at('//article//x/', 'T')).toEqual(page('//article//x/', ['article', 'comments', 'user', 'tags']));
     expect(at('/p/ada/posts?x=1')).toEqual(page('/p/ada/posts', ['profile', 'tags']));
     // a dot segment the page refuses too; a path that matches no pattern: the others still go
     expect(at('/article/..')).toEqual([`${ORIGIN}/api/tags`]);
@@ -104,16 +102,19 @@ describe('the inline early script', () => {
     // a segment that does not decode: nothing early (the page sends its own)
     expect(at('/article/%E0%A4%A')).toEqual([]);
     // the URLs the build proves the parser keeps (no `new URL` in the script): the map's key is `Request.url` for any
-    // path value, the characters encodeURIComponent leaves and the ones it encodes
-    expect(head.script).not.toContain('new URL');
+    // path value, the characters encodeURIComponent leaves and the ones it encodes (`comments`, with a query value,
+    // keeps `new URL`)
+    expect(head.script).toContain('new URL');
+    const stable = earlyHead({ ...p, prefetch: { ...p.prefetch!, res: p.prefetch!.res.filter((x) => x.n != 'comments') } }).script!;
+    expect(stable).not.toContain('new URL');
     for (const v of ["it's", 'a(b)*!~', '%2e', '%2E%2e', '.a.', '%E2%9C%93', 'x%2Fy', '%3F%23', 'a%20b', "''", '_-'])
       for (const h of [`/article/${v}`, `/p/${v}/posts`])
-        for (const u of run(head.script!, 'https://app.example.org' + h, 'T').map.keys()) expect(u, h).toBe(new Request(u).url);
+        for (const sc of [stable, head.script!]) for (const u of run(sc, 'https://app.example.org' + h, 'T').map.keys()) expect(u, h).toBe(new Request(u).url);
   });
 
   test('a refused path value: no `try` of its own where every later request reads the same value (each would throw)', () => {
     const p = parts('inline'), only = (ns: string[]) => ({ ...p, prefetch: { ...p.prefetch!, res: p.prefetch!.res.filter((x) => ns.includes(x.n!)) } });
-    const both = earlyHead(only(['article', 'comments']), {}, [], Infinity).script!, apart = earlyHead(only(['article', 'tags']), {}, [], Infinity).script!;
+    const both = earlyHead(only(['article', 'comments'])).script!, apart = earlyHead(only(['article', 'tags'])).script!;
     expect(both).not.toContain('try{F(');
     expect(apart).toContain('try{F("articles/"+H(');
     const at = (sc: string, h: string) => run(sc, 'https://app.example.org' + h).sent.map((x) => x.url);
@@ -172,7 +173,6 @@ describe('the inline early script', () => {
     const p = parts('inline'), head = earlyHead(p, {}, facts), own = headScript(facts, p.prefetch!.path);
     expect(head.facts).toBe(true);
     // (no request dropped for them here: the facts cost less than their own script)
-    expect(head.script!.length).toBeLessThanOrEqual(EARLY_CAP);
     const attrs = (src: string, href: string, token: string | null) => {
       const set: string[] = [], u = new URL(href);
       const document = { documentElement: { setAttribute: (n: string) => set.push(n) } };
@@ -213,7 +213,7 @@ describe('the inline early script', () => {
       return { to, kept: Object.fromEntries(kept), sent: [], hidden: true, si: true };
     };
     const G = { guard: true };
-    // (only for a page with a draw module: without one the runtime's guard runs before the first paint)
+    // (only when asked: a build's head file asks, `EarlyConfig.guard`)
     expect(earlyHead(parts('guard')).si).toBeUndefined();
     const a = earlyHead(parts('guard'), G);
     expect(a.si).toBe(true);
@@ -227,48 +227,32 @@ describe('the inline early script', () => {
     expect(go(a.script!, 'https://app.example.org/edit/x', 'T')).toMatchObject({ to: null, hidden: false, si: false, sent: ['https://app.example.org/api/user', 'https://app.example.org/api/articles/x'] });
     // a condition over `$url`, `loginRedirect`'s options: a return parameter on allowed paths, none elsewhere
     const b = earlyHead(parts('guard-if'), G), opts = { to: '/login?x=1', returnUrl: { allow: ['/app', '/x'], param: 'next' } };
-    expect(b.script!.length).toBeLessThanOrEqual(EARLY_CAP);
     for (const h of ['/app/a?feed=following', '/x?feed=following#top', '/other?feed=following', '/?feed=following&feed=following'])
       expect(go(b.script!, 'https://app.example.org' + h, null), h).toEqual(want(opts, 'https://app.example.org' + h));
     expect(go(b.script!, 'https://app.example.org/app/a?feed=all', null)).toMatchObject({ to: null, si: false });
     // (a guard with a condition: the token may be missing after it, the requests test it)
     expect(b.script).toMatch(/\.\.\.\w+&&\{authorization/);
-    // a guard that would cost a request (over the cap): none, every request kept (the page's own guards)
-    const tight = earlyHead(parts('guard-if'), G, [], earlyHead(parts('guard-if'), G).script!.length - 1);
-    expect(tight.si).toBeUndefined();
-    expect(tight.early).toEqual(['feed', 'all']);
-    expect(tight.left).toContainEqual(expect.stringMatching(/^the sign-in guard: the script would be over/));
     // a condition the script cannot print: no guard there (the page's own)
     const ir = parts('guard-if').ir as IR;
     expect(earlyHead({ ...parts('guard-if'), fns: parts('guard-if').fns.map((f, i) => (i == ir.si!.f ? '($) => $.n == 1' : f)) }, G).si).toBeUndefined();
   });
 
-  // CONTRACT.md "Draw pass" 12: a page with a draw module has no inline script; the draw module's first statement is the
-  // early code (no inline cap: the draw file's counts it), and the drawing's own sign-in guard only reads its flag
-  test('a page with a draw module: the early code is the draw module\'s first statement, no inline script', () => {
+  // CONTRACT.md "Draw pass" 12: the early code is the head file's (no inline script, no cap), and a draw module's own
+  // sign-in guard only reads its flag
+  test('a page with a draw module: the early code stays `early.script` (the head file), the drawing reads `self.sn$si`', () => {
     for (const name of ['guard', 'guard-if']) {
-      const g = generatePage(parts(name), { todo: 'skip', ...fixtureOpts(name), early: {}, draw: true, branches: false });
+      const g = generatePage(parts(name), { todo: 'skip', ...fixtureOpts(name), early: { guard: true }, draw: true, branches: false });
       expect(g.draw, name).toBeTruthy();
-      expect(g.early!.script).toBeNull();
-      expect(g.early!.inDraw).toBe(true);
-      const own = earlyHead(parts(name), { guard: true }, [], Infinity);
+      const own = earlyHead(parts(name), { guard: true });
       expect(own.si).toBe(true);
-      // (after the imports, before anything else at the top level: the templates, the early responses' readers)
-      const body = g.draw!.split('\n').filter((l) => !/^import\b/.test(l));
-      expect(body[0]).toBe(own.script);
-      expect(g.draw!.indexOf(own.script!)).toBeLessThan(g.draw!.indexOf('self.sn$T'));
+      expect(g.early!.script).toBe(own.script);
+      expect(g.draw).not.toContain(own.script!);
       expect(g.draw).toContain('if (self.sn$si) return ');
       expect(g.draw).not.toMatch(/localStorage\.getItem\("jwt"\) \|\| null/);
     }
-    // no inline cap: every request early (the inline script's cap left some to the page)
-    const tight = earlyHead(parts('guard-if'), { guard: true }, [], 100);
-    expect(tight.early.length).toBeLessThan(2);
-    const g = generatePage(parts('guard-if'), { todo: 'skip', ...fixtureOpts('guard-if'), early: {}, draw: true, branches: false });
+    // every request early (no cap)
+    const g = generatePage(parts('guard-if'), { todo: 'skip', ...fixtureOpts('guard-if'), early: { guard: true }, draw: true, branches: false });
     expect(g.early!.early).toEqual(['feed', 'all']);
-    // without a draw module (or in `function` format, render() and the tests): the inline script as before
-    const plain = generatePage(parts('guard'), { todo: 'skip', ...fixtureOpts('guard'), early: {} });
-    expect(plain.early!.script).toBeTruthy();
-    expect(plain.early!.inDraw).toBeUndefined();
   });
 
   test('fold joins adjacent string literals at the top level only', () => {

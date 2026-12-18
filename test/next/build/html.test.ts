@@ -1,40 +1,34 @@
-// A built page's script tags under the next back end (src/next/build/html.ts): the first render at the end of the
-// body, inline or a file preloaded from the head; the CSS-only entry's module script removed; main's head mark gone.
+// A built page's script tags under the next back end (src/next/build/html.ts): no inline script; the head file, the
+// CSS branches' rules and the draw script where main's head scripts went, or an async first-render file at the end of
+// the body on a page without a draw script; the CSS-only entry's module script removed; main's head mark gone.
 import { describe, expect, test } from 'vitest';
-import { inlineCode, stylesInSheet, withDraw, withoutModule, withRender } from '../../../src/next/build/html.js';
+import { stylesInSheet, withHead, withoutModule, withScripts } from '../../../src/next/build/html.js';
 import { drawLoader, waitsForData } from '../../../src/next/build/plugin.js';
 
 const page = '<!doctype html><html><head><title>t</title><!--sn-head-0123abcd-->\n  <link rel="stylesheet" href="/a.css">\n</head><body><p>x</p>\n</body></html>';
+const head = { src: '/assets/app-head-12345678.js', key: 3 };
 
-describe('withRender', () => {
-  test('inline: the last thing in the body', () => {
-    expect(withRender(page, { inline: 'f()' })).toBe('<!doctype html><html><head><title>t</title>\n  <link rel="stylesheet" href="/a.css">\n</head><body><p>x</p>\n<script>f()</script>\n</body></html>');
+describe('withScripts: a page without a draw script', () => {
+  test('the head file at the head mark, the first-render file async at the end of the body; no inline script', () => {
+    const out = withScripts(page, { head, render: '/assets/p-1.js' });
+    expect(out).toBe('<!doctype html><html><head><title>t</title><script src="/assets/app-head-12345678.js" data-sn-head="3"></script>\n  <link rel="stylesheet" href="/a.css">\n</head><body><p>x</p>\n<script async src="/assets/p-1.js"></script>\n</body></html>');
+    expect(out).not.toMatch(/<script>|<script async>|preload/);
   });
-  test('file: a classic script at the end of the body, its preload at the end of the head', () => {
-    const out = withRender(page, { src: '/assets/p-1.js' });
-    expect(out).toContain('<link rel="stylesheet" href="/a.css">\n  <link rel="preload" as="script" href="/assets/p-1.js">\n</head>');
-    expect(out).toMatch(/<p>x<\/p>\n<script src="\/assets\/p-1\.js"><\/script>\n<\/body>/);
+  test('no head file (a page with no early code)', () => {
+    expect(withScripts(page, { render: '/assets/p-1.js' })).toBe('<!doctype html><html><head><title>t</title>\n  <link rel="stylesheet" href="/a.css">\n</head><body><p>x</p>\n<script async src="/assets/p-1.js"></script>\n</body></html>');
   });
   test('no script (a page with nothing to run): only the mark goes', () => {
-    expect(withRender(page, null)).toBe(page.replace('<!--sn-head-0123abcd-->', ''));
+    expect(withScripts(page, null)).toBe(page.replace('<!--sn-head-0123abcd-->', ''));
   });
-  test('async (firstPaint: false): an inline module script, or an async file; it does not wait for the stylesheets', () => {
-    expect(withRender(page, { inline: 'f()' }, null, true)).toContain('<p>x</p>\n<script type="module" async>f()</script>\n</body>');
-    const out = withRender(page, { src: '/assets/p-1.js' }, null, true);
-    expect(out).toContain('<link rel="preload" as="script" href="/assets/p-1.js">\n</head>');
-    expect(out).toContain('<p>x</p>\n<script async src="/assets/p-1.js"></script>\n</body>');
-  });
-  test('a page without </body> or </head>', () => {
-    expect(withRender('<p>x</p>', { inline: 'f()' })).toBe('<p>x</p><script>f()</script>\n');
-    expect(withRender('<title>t</title><body><p>x</p>', { src: 'p.js' })).toBe('<title>t</title><link rel="preload" as="script" href="p.js">\n<body><p>x</p><script src="p.js"></script>\n');
+  test('a page without </body>, </head> or the mark', () => {
+    expect(withScripts('<p>x</p>', { render: 'p.js' })).toBe('<p>x</p><script async src="p.js"></script>\n');
+    expect(withScripts('<head><meta charset="utf-8"><title>t</title></head><body><p>x</p>', { head, render: 'p.js' })).toBe('<head><meta charset="utf-8"><script src="/assets/app-head-12345678.js" data-sn-head="3"></script><title>t</title></head><body><p>x</p><script async src="p.js"></script>\n');
   });
 });
 
-test('inline code cannot end its element or open a comment', () => {
-  const code = 'const T=["<script></script>","<!-- c -->","</SCRIPT >"];';
-  const out = inlineCode(code);
-  expect(out).not.toMatch(/<\/script|<!--/i);
-  expect(new Function(`${out}; return T;`)()).toEqual(new Function(`${code}; return T;`)());
+test('the early links where main\'s head scripts went', () => {
+  expect(withHead(page, ['<link rel="preconnect" href="https://x.test" crossorigin>'])).toContain('<title>t</title><link rel="preconnect" href="https://x.test" crossorigin><!--sn-head-0123abcd-->');
+  expect(withHead(page, [])).toBe(page);
 });
 
 test('the CSS-only entry\'s module script and its preload are removed', () => {
@@ -44,26 +38,18 @@ test('the CSS-only entry\'s module script and its preload are removed', () => {
 
 // CONTRACT.md "Draw pass" 7: the draw script where main's head scripts went; the first-render file preloaded after the
 // stylesheets only when the first frame waits for data the draw cannot draw
-describe('withDraw', () => {
-  test('the draw script at the head mark; no render script; no preload of the first-render file', () => {
-    const out = withDraw(page, '/assets/p-draw-12345678.js', 'h()');
-    expect(out).toBe('<!doctype html><html><head><title>t</title><script>h()</script><script async src="/assets/p-draw-12345678.js"></script>\n  <link rel="stylesheet" href="/a.css">\n</head><body><p>x</p>\n</body></html>');
-  });
-  test('a first frame that depends on a stored token (`block`): the draw script blocks rendering', () => {
-    expect(withDraw(page, '/assets/p-draw-12345678.js', null, null, true)).toContain('<title>t</title><script async blocking="render" src="/assets/p-draw-12345678.js"></script>');
-    expect(withDraw(page, '/assets/p-draw-12345678.js')).not.toContain('blocking');
-  });
-  test('a head file (`headSrc`): first, the parser waits for it; the CSS branches\' rules after it; the draw script async', () => {
-    const out = withDraw(page, '/assets/p-draw-12345678.js', null, null, false, '/assets/p-head-12345678.js', 'html[data-sn-f0] [data-sn-v="!f0"]{display:none!important}\n');
-    expect(out).toContain('<title>t</title><script src="/assets/p-head-12345678.js"></script><style>html[data-sn-f0] [data-sn-v="!f0"]{display:none!important}</style><script async src="/assets/p-draw-12345678.js"></script>\n  <link rel="stylesheet" href="/a.css">');
-    // (one head file for every page: the page's code picked by `data-sn-head`)
-    expect(withDraw(page, '/assets/p-draw-12345678.js', null, null, false, '/assets/app-head-12345678.js', null, 3)).toContain('<script src="/assets/app-head-12345678.js" data-sn-head="3"></script><script async src="/assets/p-draw-12345678.js"></script>');
+describe('withScripts: a page with a draw script', () => {
+  test('the head file first (the parser waits for it), the CSS branches\' rules, the draw script async; no render script', () => {
+    const out = withScripts(page, { head, style: 'html[data-sn-f0] [data-sn-v="!f0"]{display:none!important}\n', draw: '/assets/p-draw-12345678.js' });
+    expect(out).toBe('<!doctype html><html><head><title>t</title><script src="/assets/app-head-12345678.js" data-sn-head="3"></script><style>html[data-sn-f0] [data-sn-v="!f0"]{display:none!important}</style><script async src="/assets/p-draw-12345678.js"></script>\n  <link rel="stylesheet" href="/a.css">\n</head><body><p>x</p>\n</body></html>');
+    expect(out).not.toContain('blocking');
+    expect(withScripts(page, { draw: '/assets/p-draw-12345678.js', render: '/assets/p-1.js' })).not.toContain('p-1.js');
     expect(stylesInSheet('<meta http-equiv="Content-Security-Policy" content="style-src \'self\'">')).toBe(true);
     expect(stylesInSheet('<meta http-equiv="Content-Security-Policy" content="script-src \'self\'">')).toBe(false);
     expect(stylesInSheet('<meta http-equiv="Content-Security-Policy" content="default-src \'self\' \'unsafe-inline\'">')).toBe(false);
   });
   test('a first frame that waits for data: the first-render file preloaded after the stylesheets', () => {
-    const out = withDraw(page, '/assets/p-draw-12345678.js', null, '/assets/p-1.js');
+    const out = withScripts(page, { draw: '/assets/p-draw-12345678.js', preload: '/assets/p-1.js' });
     expect(out).toContain('<title>t</title><script async src="/assets/p-draw-12345678.js"></script>');
     expect(out).toContain('<link rel="stylesheet" href="/a.css">\n  <link rel="preload" as="script" href="/assets/p-1.js">\n</head>');
     expect(out).not.toContain('<script src');
@@ -88,7 +74,7 @@ describe('withDraw', () => {
     expect(waitsForData([{ name: 'a', when: 4 }])).toBe(false);
     expect(waitsForData([{ name: 'a', call: {} }])).toBe(false);
     expect(waitsForData([])).toBe(false);
-    // drawn from the inline script's response: no wait, unless its `then` keeps it from the draw
+    // drawn from an early request's response: no wait, unless its `then` keeps it from the draw
     expect(waitsForData([{ name: 'a' }], new Set(['a']))).toBe(false);
     expect(waitsForData([{ name: 'a', then: 2 }], new Set(['a']))).toBe(true);
     expect(waitsForData([{ name: 'a' }, { name: 'b' }], new Set(['a']))).toBe(true);

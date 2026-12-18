@@ -1,12 +1,15 @@
 // The next back end in Vite (docs/proposals/next-backend.md §1.1, §2.2 as amended after S7, §5): src/vite.ts calls
 // this when `backend` is 'next', at one `if` per switch point. Per page:
-// - the compile: main's compiler (no early analysis under next; `firstPaint: false` only makes the first-render
-//   script async, html.ts `withRender`), then `generatePage`; the page's
-//   first-render code is the generated module with the app's config module imported first;
-// - builds: Vite's page entry (`/@sinter/<page>.js`) imports only the page's stylesheets; the first-render code is
-//   bundled on its own into one classic script (IIFE, the runtime's modules it imports bundled in and tree-shaken)
-//   and delivered at the end of <body>, inline or as a file preloaded from <head> (`render`, html.ts), so it runs
-//   before the first paint. The page's rest module (task 1.12, §2.1: handlers, actions, the branches only an
+// - the compile: main's compiler (no early analysis under next), then `generatePage` with the page's draw module
+//   (CONTRACT.md "Draw pass"; none under `firstPaint: false`, or where the draw emitter does not cover the page); the
+//   page's first-render code is the generated module with the app's config module imported first;
+// - builds: Vite's page entry (`/@sinter/<page>.js`) imports only the page's stylesheets; the page has no inline
+//   script. Its early code (the CSS branches' facts, the sign-in guard, the early requests) is in one head file for
+//   every page (`app-head-<hash>.js`, parser-blocking, before the stylesheets; `data-sn-head` picks the page's), the
+//   CSS branches' rules in a `<style>` after it (or the page's paint stylesheet), then its draw file (async), which
+//   requests the first-render file at the first frame; a page without a draw module gets its first-render file as
+//   one `<script async src>` at the end of <body> (html.ts `withScripts`). The first-render code is bundled on its
+//   own into one classic script (IIFE, the runtime's modules it imports bundled in and tree-shaken). The page's rest module (task 1.12, §2.1: handlers, actions, the branches only an
 //   interaction or an error opens) is a second classic script, a file the first one requests at the end of the mount
 //   (split.ts); it gets the runtime modules both use from the first script (the bridge, below), so the two share one
 //   runtime. A rest module under `SPLIT_MIN` gzip is not split off;
@@ -17,32 +20,20 @@
 // Node only. Imports no compiler or rt values (the imports rule, §4.3): vite.ts hands over the compiler's functions.
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
-import { posix, relative, sep } from 'node:path';
+import { posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import type { InlineConfig, Plugin, ResolvedConfig } from 'vite';
 import type { CompileOptions, CompileResult, CompiledParts } from '../../compiler/types.js';
-import type { Switches } from '../../compiler/proc.js';
 import { generatePage } from '../gen/index.js';
 import { cmpGated, FIRST_MARK } from '../gen/emit-draw.js';
 import { RT } from '../gen/imports.js';
-import { EARLY_WARN, stylesInSheet, withDraw, withHead, withoutModule, withRender, type RenderMode, type RenderScript } from './html.js';
-import type { EarlyConfig, EarlyHead } from '../gen/inline.js';
+import { stylesInSheet, withHead, withScripts, withoutModule } from './html.js';
+import type { EarlyConfig } from '../gen/inline.js';
 import { cspPlugin, type CspOption } from './csp.js';
 import { fontWeightPlugin } from './fonts.js';
+import { headersCover, pageUrls, refusesInlineStyle } from '../gen/csp.js';
 import { PRELOAD, lateTag, lazyFilesOf } from './preload.js';
-
-export type { RenderMode } from './html.js';
-
-/** `sinter({ next })`: the next back end's own options (read only when `backend` is 'next'). */
-export interface NextOptions {
-  /**
-   * how each page's first-render script is delivered (§2.2, amended after S7; the phase 1 gate picks one):
-   * `'inline'` (default), a `<script>` at the end of `<body>`; `'file'`, one classic blocking `<script src>` there,
-   * preloaded from `<head>` (cached across visits). `SINTER_NEXT_RENDER` overrides it.
-   */
-  render?: RenderMode;
-}
 
 /** What vite.ts hands over: the compiler's functions (src/next imports none of them) and the app's own Vite. */
 export interface NextDeps {
@@ -75,8 +66,8 @@ export interface NextDeps {
   /** `sinter({ csp })`, checked (build/csp.ts) */
   csp?: CspOption;
   /**
-   * `sinter({ firstPaint: false })`: the parsed HTML is a good first frame; each first-render script is async (html.ts
-   * `withRender`): it runs without waiting for the stylesheets, and on a repeat visit possibly after the first paint
+   * `sinter({ firstPaint: false })`: the parsed HTML is a good first frame; no page gets a draw module, each one's
+   * first-render file is async (html.ts `withScripts`)
    */
   async?: boolean;
 }
@@ -190,13 +181,6 @@ function result(parts: CompiledParts, html: string, module: string, paint = part
  */
 export function renderModule(code: string, config: string | null): string {
   return (config ? `import ${JSON.stringify(config)};\n` : '') + code;
-}
-
-/** `render` as the environment and the option set it. */
-export function renderMode(option: unknown): RenderMode {
-  const v = (globalThis.process?.env as Switches | undefined)?.SINTER_NEXT_RENDER || option;
-  if (v === undefined || v === 'inline' || v === 'file') return v ?? 'inline';
-  throw new Error(`sinter({ next: { render } }) takes 'inline' or 'file', not ${JSON.stringify(v)}`);
 }
 
 /** What a page whose web fonts load after `load` adds to its first-render module (rt/fonts.ts). */
@@ -319,38 +303,14 @@ interface PageCode {
   /** the page's literal `<html lang>` (what the messages module's `getLocale()` reads; `NextDeps.fold`) */
   lang?: string | null;
   /** with a draw module: its first frame waits for data the draw cannot draw (`waitsForData`), so the first-render
-   *  file is preloaded with the stylesheets (`withDraw`'s `preload`) */
+   *  file is preloaded with the stylesheets (`withScripts`' `preload`) */
   waits?: boolean;
-  /** with a draw module: its first frame depends on a stored token (gen's `drawToken`): the draw script is
-   *  `blocking="render"` (`withDraw`'s `block`, CONTRACT.md "Draw pass" 1) */
-  block?: boolean;
-  /** with a draw module (`GenOpts.headFile`): the head file's code (the CSS branches' facts, the sign-in guard, the
-   *  early requests: `<script src>` before the stylesheets, which the parser waits for; CONTRACT.md "Draw pass" 12) */
+  /** the head file's code (the CSS branches' facts, the sign-in guard, the early requests: one function of the
+   *  build's head file, which the parser waits for before the stylesheets; CONTRACT.md "Draw pass" 12), if any */
   head?: string;
-  /** with a draw module: the CSS branches' rules for a `<style>` after the head file (null: none, or in the page's paint
-   *  stylesheet, `stylesInSheet`) */
+  /** the CSS branches' rules for a `<style>` after the head file (null: none, or in the page's paint stylesheet,
+   *  `stylesInSheet`) */
   style?: string | null;
-}
-
-/**
- * One head file for every draw page of the build (`generateBundle`, CONTRACT.md "Draw pass" 12), cached across pages;
- * `SINTER_NEXT_HEAD=page` (measurements): a head file per page.
- */
-const headShared = (): boolean => (globalThis.process?.env as Record<string, string | undefined> | undefined)?.SINTER_NEXT_HEAD !== 'page';
-
-/** `SINTER_NEXT_DRAW`: `1` generated draw modules (gen/emit-draw.ts, off by default until the gate decides), or a directory. */
-const drawSwitch = (): string | undefined => (globalThis.process?.env as Switches | undefined)?.SINTER_NEXT_DRAW || undefined;
-
-/**
- * A page's draw module (CONTRACT.md "Draw pass"): gen's (`GeneratedPage.draw`), else, for measurements and tests until
- * gen writes them, a hand-written one: `SINTER_NEXT_DRAW` names a directory, `<dir>/<page>.js` the page's
- * (`<page>` its path from the root, `contacts/index.html.js`).
- */
-function drawOf(rel: string, gen?: string | null): string | null {
-  if (gen) return gen;
-  const dir = drawSwitch();
-  const f = dir && dir !== '1' ? `${dir}/${rel}.js` : null;
-  return f && existsSync(f) ? readFileSync(f, 'utf8') : null;
 }
 
 /**
@@ -358,7 +318,7 @@ function drawOf(rel: string, gen?: string | null): string | null {
  * low) at the first frame once the document is parsed, i.e. as soon as the stylesheets are in (a frame is not drawn
  * before), not with them: a request beside them slows them and the first paint (Chrome does not hold a preload
  * back for them, `fetchpriority="low"` too). It runs after that frame is painted. When the first frame waits for
- * data the draw cannot draw, the HTML preloads it with the stylesheets (`withDraw`). Nothing when the draw file's early
+ * data the draw cannot draw, the HTML preloads it with the stylesheets (`withScripts`). Nothing when the head file's early
  * code sent the visitor to sign in (`self.sn$si`, CONTRACT.md "Draw pass" 12).
  */
 /** emit-draw.ts `FIRST_MARK` as the draw module's bundle writes it */
@@ -369,75 +329,65 @@ export const drawLoader = (src: string): string =>
 /**
  * Whether a page's first frame waits for data its draw cannot draw (CONTRACT.md "Draw pass" 7): a resource requested at
  * mount (no `when`) over HTTP (not a `call`: the app's own code, e.g. Caley's notifications) whose data is not embedded,
- * and that the draw does not draw from the inline script's response nor the HTML requests (`drawn`: requested early,
+ * and that the draw does not draw from the early requests' responses nor the HTML requests (`drawn`: requested early,
  * not `cmpGated`, no `then`; or requested by a `<link rel="preload" as="fetch">`). RealWorld's article waits (its body
- * is a component's script), its profile too (its articles: the inline script's cap leaves them to the page); its home
+ * is a component's script), its profile too; its home
  * does not: its articles are drawn, and its tags (a link's) the first-render file requested at the first frame renders
  * soon enough (preloading it too: FCP +24 ms, its articles' LCP the same; measured, CONTRACT.md "Draw pass" 7).
  */
 export const waitsForData = (rs: ReadonlyArray<{ name: string; data?: number | null; when?: number | null; call?: unknown; then?: number | null }>, drawn: ReadonlySet<string> = new Set()) =>
   rs.some((x) => x.data == null && x.when == null && !x.call && !(drawn.has(x.name) && x.then == null));
 
-/** The resources a draw module draws from the inline script's responses: those requested early but `cmpGated`. */
+/** The resources a draw module draws from the early requests' responses: those requested early but not `cmpGated`. */
 const drawnEarly = (early: string[], parts: { ir: object; fns: string[] }): Set<string> => {
   // (it reads the roots, templates and resources: the parts' IR has them)
   const gated = early.length ? cmpGated(parts.ir as Parameters<typeof cmpGated>[0], parts.fns) : new Set<string>();
   return new Set(early.filter((n) => !gated.has(n)));
 };
 
-export function nextBackend(options: NextOptions | undefined, deps: NextDeps): NextBackend {
-  if (options !== undefined && (typeof options !== 'object' || options === null)) throw new Error(`sinter({ next }) takes { render }, not ${JSON.stringify(options)}`);
-  const extra = Object.keys(options ?? {}).filter((k) => k !== 'render');
-  if (extra.length) throw new Error(`sinter({ next }): no option \`${extra[0]}\`; it takes \`render\``);
-  const mode = renderMode(options?.render);
+export function nextBackend(deps: NextDeps): NextBackend {
   let effects0: Set<string> | null = null;
   const effects = () => (effects0 ??= rtSideEffects());
   let r: ResolvedConfig | null = null;
   let dev = false;
   /** builds: each page's first-render module (null: a page with nothing to run), by its path from the root */
   const pages = new Map<string, PageCode | null>();
-  /** builds: each page's early requests (gen/inline.ts: its inline early script, its preconnect and preload links) */
-  const earlies = new Map<string, EarlyHead>();
-  /** builds: each page's script, once bundled (`generateBundle`) */
-  const scripts = new Map<string, RenderScript & { draw?: string; preload?: boolean; block?: boolean; head?: string; headKey?: number; style?: string | null }>();
+  /** builds: each page's early links (gen/inline.ts: its preconnect and preload links) */
+  const links = new Map<string, string[]>();
+  /** builds: each page's files, once bundled (`generateBundle`): its first-render file, its draw file, its head file */
+  const scripts = new Map<string, { src: string; draw?: string; preload?: boolean; head?: string; headKey?: number; style?: string | null }>();
   /** what a page needs that a later task generates: said once per page and list */
   const said = new Map<string, string>();
-  /** builds: each page's CSS-branch facts script for <head> (gen/branches.ts), by its path from the root */
-  const heads = new Map<string, string>();
   /** the pages whose first-render script adds their `data-sn-preload` links after `load` (build/preload.ts) */
   const late = new Set<string>();
   /** builds: the lazy chunks a `data-sn-preload` name stands for (build/preload.ts), once they are built */
   let lazyFiles: (spec: string) => string[] | null = () => null;
 
   const compile = (html: string, o: CompileOptions, rel: string, declared?: { safe: true } | { headers: Record<string, string> } | null): CompileResult => {
-    // (`backend: 'next'`: the parts carry what the inline early script reads, §1.8)
+    // (`backend: 'next'`: the parts carry what the early code reads, §1.8)
     const parts = deps.compileParts(html, { ...o, backend: 'next' });
-    if (parts.static) { pages.set(rel, null); late.delete(rel); heads.delete(rel); earlies.delete(rel); return result(parts, parts.html, cssImports(parts, o)); }
+    if (parts.static) { pages.set(rel, null); late.delete(rel); links.delete(rel); return result(parts, parts.html, cssImports(parts, o)); }
     const opts = {
       helpers: o.helpers, todo: 'skip' as const, ...(o.actions ? { actions: o.actions } : {}), ...(o.apis !== undefined ? { apis: o.apis } : {}),
       ...(o.origins ? { origins: o.origins } : {}), ...(o.locale ? { locale: o.locale } : {}), ...(o.contentNs ? { contentNs: o.contentNs } : {}),
       // CSS branches (§3.2): builds, whose paint stylesheet holds their rules
       ...(o.paintCss && !o.dev ? { branches: true } : {}),
-      // a build's early requests (dev has none: the page's module is its entry, a deferred script)
-      ...(o.dev ? {} : { early: (declared && 'headers' in declared ? { headers: declared.headers } : {}) satisfies EarlyConfig }),
+      // a build's early code, for the head file (the sign-in guard in it: the first render comes after the first frame);
+      // dev has none: the page's module is its entry, a deferred script
+      ...(o.dev ? {} : { early: { ...(declared && 'headers' in declared ? { headers: declared.headers } : {}), guard: true } satisfies EarlyConfig }),
     };
-    // builds split each page (task 1.12); dev serves it whole
-    // a build with draw modules (`SINTER_NEXT_DRAW=1`): a page the draw emitter covers is generated without CSS
-    // branches (the draw script draws the anchors), one it does not keeps them
-    // (`shareT`: the templates the draw module carries are left out of the first module, CONTRACT.md "Draw pass" 9)
-    // (not under `firstPaint: false`: the parsed HTML is the first frame, and no script holds it, CONTRACT.md "Draw pass")
-    // (`headFile`: the early code in a head file of its own, the CSS branches kept, so the HTML paints right for every
-    // visitor without the draw, which stays async; CONTRACT.md "Draw pass" 1, 12)
-    let dopts: object = !o.dev && !deps.async && drawSwitch() === '1' ? { draw: true, branches: !!o.paintCss, shareT: true, headFile: true } : {};
-    let g = generatePage(parts, { ...opts, ...(o.dev ? {} : { split: REST }), ...dopts });
-    if (g.draw === null) { dopts = {}; g = generatePage(parts, { ...opts, split: REST }); }
-    // a draw page's head file: the facts, then the early code (no inline script)
-    const headCode = g.draw ? [g.head, g.early?.script].filter(Boolean).join(';') || null : null;
-    if (g.early) earlies.set(rel, headCode ? { ...g.early, script: null } : g.early); else earlies.delete(rel);
-    // (one <head> script: the CSS branches' facts, then the early requests)
-    const inline = headCode ? 0 : (g.head ? g.head.length + 1 : 0) + (g.early?.script?.length ?? 0);
+    // builds split each page (task 1.12) and draw its first frame (CONTRACT.md "Draw pass"; `shareT`: the templates the
+    // draw module carries are left out of the first module, "Draw pass" 9); dev serves it whole. No draw under
+    // `firstPaint: false` (the parsed HTML is the first frame), nor where the draw emitter does not cover the page
+    // (`g.draw` null): the page is generated again without
+    const drawing = !o.dev && !deps.async;
+    let g = generatePage(parts, { ...opts, ...(o.dev ? {} : { split: REST }), ...(drawing ? { draw: true, shareT: true } : {}) });
+    const draw = drawing && !!g.draw;
+    if (drawing && !draw) g = generatePage(parts, { ...opts, split: REST });
+    // the head file's code: the facts, then the early code
+    const headCode = [g.head, g.early?.script].filter(Boolean).join(';') || null;
+    if (g.early?.links.length) links.set(rel, g.early.links); else links.delete(rel);
     if (g.early?.left.length) r?.logger.info(`sinter (backend next): ${rel}: requested by the page's code, not early: ${g.early.left.join('; ')}`);
-    if (inline > EARLY_WARN) r?.logger.warn(`sinter (backend next): ${rel}: the inline head script is ${inline} B (${g.head ? `the facts' own script ${g.head.length} B, ` : ''}more than ${EARLY_WARN} B; the caps fail above 800 B)`);
     const todo = g.todo.join('; ');
     if (todo && said.get(rel) !== todo) { said.set(rel, todo); r?.logger.warn(`sinter (backend next): ${rel}: not generated yet, left out: ${todo}`); }
     // `data-sn-preload`: the chunks' links after `load` (rt/preload.ts), not in <head>; a split page's rest module
@@ -445,12 +395,15 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
     const later = g.code !== null && !!parts.preload?.length;
     if (later) late.add(rel); else late.delete(rel);
     const code = g.code === null ? null : renderModule(g.code, o.config ?? null);
-    // (a draw page's CSS branches' rules: a `<style>` after the head file, not a stylesheet file of the page's: one
-    // more render-blocking request on a page without a paint stylesheet; in it when the page's own CSP governs styles)
-    const style = g.draw && g.css && !stylesInSheet(parts.html) ? g.css : null;
-    pages.set(rel, code === null ? null : { code, rest: g.rest ?? null, whole: g.rest ? renderModule(generatePage(parts, { ...opts, ...dopts }).code!, o.config ?? null) : code, late: later, draw: drawOf(rel, g.draw), ...(g.draw && g.drawToken ? { block: true } : {}), ...(headCode ? { head: headCode } : {}), ...(style ? { style } : {}), lang: (o.locale && o.locale.prefix !== false ? o.locale.name : parts.lang) ?? null, waits: waitsForData(parts.ir.resources, new Set([...drawnEarly(g.early?.early ?? [], parts), ...(g.early?.linked ?? [])])) });
-    if (g.head && !headCode) heads.set(rel, g.head); else heads.delete(rel);
-    // the CSS branches' rules join the page's paint stylesheet (no inline <style>: no CSP change), but a draw page's (above)
+    // (the CSS branches' rules: a `<style>` after the head file, not a stylesheet file of the page's: one more
+    // render-blocking request on a page without a paint stylesheet; in it when the page's own CSP governs styles)
+    const style = !o.dev && g.css && !stylesInSheet(parts.html) ? g.css : null;
+    pages.set(rel, code === null ? null : {
+      code, rest: g.rest ?? null, whole: g.rest ? renderModule(generatePage(parts, { ...opts, ...(draw ? { draw: true, shareT: true } : {}) }).code!, o.config ?? null) : code, late: later, draw: draw ? g.draw! : null,
+      ...(headCode ? { head: headCode } : {}), ...(style ? { style } : {}), lang: (o.locale && o.locale.prefix !== false ? o.locale.name : parts.lang) ?? null,
+      waits: draw && waitsForData(parts.ir.resources, new Set([...drawnEarly(g.early?.early ?? [], parts), ...(g.early?.linked ?? [])])),
+    });
+    // the CSS branches' rules join the page's paint stylesheet (no inline <style>) when its own CSP governs styles
     const paint = g.css && !style ? (parts.paint ?? '') + g.css : parts.paint;
     // dev: the page's entry is its code; a build bundles the code apart (`generateBundle`), the entry keeps the stylesheets
     return result(parts, g.html, cssImports(parts, o, paint) + (o.dev && code ? code : ''), paint);
@@ -658,12 +611,12 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
     configResolved(c) {
       r = c;
       dev = c.command === 'serve';
-      c.logger.info(`sinter: backend next (first render ${mode}${dev ? '; dev: a module script' : ''})${dev ? '' : deps.async ? ', async first-render scripts: firstPaint is false' : ''}`);
+      c.logger.info(`sinter: backend next${dev ? ' (dev: a module script)' : deps.async ? ' (no draw scripts, async first-render scripts: firstPaint is false)' : ''}`);
       // dev: the runtime's files are served from wherever sinter is (a link outside the app's root)
       const allow = (c.server.fs as { allow?: string[] }).allow;
       if (dev && Array.isArray(allow)) { const at = realpathSync(RT_DIR()); if (!allow.includes(at)) allow.push(at); }
     },
-    buildStart() { if (!dev) { pages.clear(); scripts.clear(); heads.clear(); earlies.clear(); late.clear(); } },
+    buildStart() { if (!dev) { pages.clear(); scripts.clear(); links.clear(); late.clear(); } },
     resolveId(id) { return resolveRt(id, effects()); },
     // (dev: the app's modules are served through this plugin)
     transform(code, id) { return dev ? writesHook(code, id) : null; },
@@ -671,7 +624,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
       if (dev) return;
       const c = r!, sourcemap = c.build.sourcemap;
       const { out: built, dyn, specs } = await bundleAll(bundle);
-      const shared: Array<[string, string]> = [];
+      const heads: Array<[string, string]> = [];
       // the lazy chunks: files of the app's build; each first-render script imports its own by URL
       const lazy = dyn.size ? await lazyChunks(dyn) : null;
       lazyFiles = lazy ? lazyFilesOf(specs, dyn, lazy) : () => null;
@@ -709,9 +662,7 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
         }
         // (its lazy chunks' URLs)
         code = urls(rel, code);
-        c.logger.info(`sinter: ${rel}: first render ${(gzipSync(code, { level: 9 }).length / 1000).toFixed(1)} kB gzip, ${draw ? 'one file the draw script requests' : mode === 'inline' ? 'inline at the end of the body' : 'one file at the end of the body'}${deps.async ? ', async (firstPaint: false)' : ''}`);
-        // (a page with a draw script: the first-render script is a file, which the draw script requests after the first paint)
-        if (mode === 'inline' && !draw) { scripts.set(rel, { inline: code }); continue; }
+        c.logger.info(`sinter: ${rel}: first render ${(gzipSync(code, { level: 9 }).length / 1000).toFixed(1)} kB gzip, ${draw ? 'one file the draw script requests' : 'one async file at the end of the body'}${deps.async ? ' (firstPaint: false)' : ''}`);
         const name = rel.replace(/\.html$/, '').replace(/[^\w-]+/g, '-');
         const fileName = posix.join(c.build.assetsDir, `${name}-${createHash('sha256').update(code).digest('base64url').slice(0, 8)}.js`);
         if (chunk.map && sourcemap) {
@@ -723,7 +674,11 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
           }
         }
         this.emitFile({ type: 'asset', fileName, source: code });
-        if (!draw) { scripts.set(rel, { src: fileName }); continue; }
+        // the head file's code (one file for every page, below)
+        const pc = pages.get(rel);
+        if (pc?.head) heads.push([rel, pc.head]);
+        const style = pc?.style ? { style: pc.style } : {};
+        if (!draw) { scripts.set(rel, { src: fileName, ...style }); continue; }
         // (the first-render file's URL where the module names it, emit-draw.ts `selfStart`; else, a module the build did
         // not generate, the loader after it)
         const raw = draw.code!.replace(/\n?\/\/# sourceMappingURL=\S*\s*$/, ''), first = JSON.stringify(pageBase(rel) + fileName);
@@ -732,28 +687,19 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
         // (its map, when the app's build writes maps: the draw module's sources, for byte attribution; none by default)
         if (draw.map && sourcemap) this.emitFile({ type: 'asset', fileName: `${dname}.map`, source: JSON.stringify(draw.map) });
         this.emitFile({ type: 'asset', fileName: dname, source: dcode + (draw.map && sourcemap === true ? `\n//# sourceMappingURL=${posix.basename(dname)}.map\n` : '') });
-        c.logger.info(`sinter: ${rel}: draw script ${(gzipSync(dcode, { level: 9 }).length / 1000).toFixed(1)} kB gzip, first in <head>; the first-render script ${waits ? 'preloaded with the stylesheets (the first frame waits for data)' : 'requested at the first frame'}`);
-        // the head file (gen `headFile`): the parser waits for it, before the stylesheets
-        const pc = pages.get(rel), hcode = pc?.head ?? null;
-        if (hcode && headShared()) { shared.push([rel, hcode]); scripts.set(rel, { src: fileName, draw: dname, ...(waits ? { preload: true } : {}), ...(pc?.block ? { block: true } : {}), ...(pc?.style ? { style: pc.style } : {}) }); continue; }
-        const hname = hcode ? posix.join(c.build.assetsDir, `${name}-head-${createHash('sha256').update(hcode).digest('base64url').slice(0, 8)}.js`) : null;
-        if (hname) {
-          this.emitFile({ type: 'asset', fileName: hname, source: hcode! + '\n' });
-          c.logger.info(`sinter: ${rel}: head script ${(gzipSync(hcode!, { level: 9 }).length / 1000).toFixed(1)} kB gzip, before the stylesheets (the facts, the sign-in guard, the early requests)`);
-        }
-        scripts.set(rel, { src: fileName, draw: dname, ...(waits ? { preload: true } : {}), ...(pc?.block ? { block: true } : {}), ...(hname ? { head: hname } : {}), ...(pc?.style ? { style: pc.style } : {}) });
+        c.logger.info(`sinter: ${rel}: draw script ${(gzipSync(dcode, { level: 9 }).length / 1000).toFixed(1)} kB gzip, async in <head>; the first-render script ${waits ? 'preloaded with the stylesheets (the first frame waits for data)' : 'requested at the first frame'}`);
+        scripts.set(rel, { src: fileName, draw: dname, ...(waits ? { preload: true } : {}), ...style });
       }
-      // every draw page's head code in one file, which the browser caches across pages (a page per file: the parser
-      // waits a round trip for the next page's head file on every cross-page load, RealWorld home -> login shown 393 ms
-      // against 247), each page's picked by its script element's `data-sn-head` (the same code once)
-      if (shared.length) {
-        const codes = [...new Set(shared.map(([, x]) => x))];
+      // every page's head code in one file, which the browser caches across pages (a file per page: the parser waits a
+      // round trip for the next page's head file on every cross-page load, RealWorld home -> login shown 393 ms against
+      // 247), each page's picked by its script element's `data-sn-head` (the same code once)
+      if (heads.length) {
+        const codes = [...new Set(heads.map(([, x]) => x))];
         const all = `[${codes.map((x) => `function(){${x}}`).join(',')}][+document.currentScript.dataset.snHead]()`;
         const hname = posix.join(c.build.assetsDir, `app-head-${createHash('sha256').update(all).digest('base64url').slice(0, 8)}.js`);
         this.emitFile({ type: 'asset', fileName: hname, source: all + '\n' });
-        c.logger.info(`sinter: the pages' head script ${(gzipSync(all, { level: 9 }).length / 1000).toFixed(1)} kB gzip, one file for ${shared.length} pages`);
-        for (const [rel, x] of shared) scripts.set(rel, { ...scripts.get(rel)!, head: hname, headKey: codes.indexOf(x) });
-        shared.length = 0;
+        c.logger.info(`sinter: the pages' head script ${(gzipSync(all, { level: 9 }).length / 1000).toFixed(1)} kB gzip, one file for ${heads.length} pages`);
+        for (const [rel, x] of heads) scripts.set(rel, { ...scripts.get(rel)!, head: hname, headKey: codes.indexOf(x) });
       }
     },
     transformIndexHtml: {
@@ -764,15 +710,39 @@ export function nextBackend(options: NextOptions | undefined, deps: NextDeps): N
         // the page's Vite entry, when it only imported stylesheets: no module script left behind
         const chunk = ctx.chunk as { fileName: string; code?: string } | undefined;
         if (chunk && !chunk.code?.replace(/\/\/#.*|\s/g, '')) html = withoutModule(html, base + chunk.fileName);
-        const s = scripts.get(rel) ?? null, flags = heads.get(rel) ?? null, early = earlies.get(rel);
-        // the early requests' links where main's head scripts went; one inline script there: the facts, then the requests
-        if (early?.links.length) html = withHead(html, null, early.links);
-        const head = [flags, early?.script].filter(Boolean).join(';') || null;
-        if (s?.draw) return withDraw(html, base + s.draw, head, s.preload && 'src' in s ? base + s.src : null, !!s.block, s.head ? base + s.head : null, s.style ?? null, s.headKey);
-        return withRender(html, s && 'src' in s ? { src: base + s.src } : s, head, !!deps.async);
+        const s = scripts.get(rel) ?? null, l = links.get(rel);
+        // the early requests' links where main's head scripts went
+        if (l?.length) html = withHead(html, l);
+        return withScripts(html, s && {
+          ...(s.head ? { head: { src: base + s.head, key: s.headKey! } } : {}), style: s.style ?? null,
+          ...(s.draw ? { draw: base + s.draw, preload: s.preload ? base + s.src : null } : { render: base + s.src }),
+        });
       },
     },
   };
+  /**
+   * The CSS branches' rules of a page whose CSP refuses a `<style>`: its own `<meta>` (in the finished page: one another
+   * plugin wrote after the compile) or the app's `_headers` (`refusesInlineStyle`); a post plugin, once every page is
+   * final, moves them into a stylesheet file of their own, linked where the `<style>` was (a `<style>` costs no request).
+   */
+  const sheets: Plugin = {
+    name: 'sinter:next-branch-sheets', apply: 'build', enforce: 'post',
+    generateBundle(_, bundle) {
+      const c = r!, base = c.base === '' || c.base.startsWith('.') ? '/' : c.base;
+      const asset = (name: string) => { const a = bundle[name] as { type: string; source?: string | Uint8Array } | undefined; return a?.type === 'asset' ? String(typeof a.source === 'string' ? a.source : Buffer.from(a.source ?? '')) : null; };
+      let headers: string | null = asset('_headers');
+      if (headers === null) try { headers = c.publicDir ? readFileSync(resolve(c.publicDir, '_headers'), 'utf8') : null; } catch { headers = null; }
+      for (const [rel, s] of scripts) {
+        const a = bundle[rel] as { type: string; source?: string | Uint8Array } | undefined;
+        if (!s.style || a?.type !== 'asset') continue;
+        const html = asset(rel)!, tag = `<style>${s.style.trim().replace(/<\//g, '<\\/')}</style>`;
+        if (!html.includes(tag) || !(stylesInSheet(html) || (headers !== null && headersCover(headers, pageUrls(rel, base), refusesInlineStyle)))) continue;
+        const fileName = posix.join(c.build.assetsDir, `${rel.replace(/\.html$/, '').replace(/[^\w-]+/g, '-')}-sn-${createHash('sha256').update(s.style).digest('base64url').slice(0, 8)}.css`);
+        if (!bundle[fileName]) this.emitFile({ type: 'asset', fileName, source: s.style });
+        a.source = html.replace(tag, () => `<link rel="stylesheet" href="${pageBase(rel) + fileName}">`);
+      }
+    },
+  };
   const preloadTag = (rel: string, href: string) => (!dev && late.has(rel) ? lateTag(href) : null);
-  return { compile, plugin, post: [fontWeightPlugin(), cspPlugin(deps.csp)], preloadTag, lazyFiles: (spec) => lazyFiles(spec) };
+  return { compile, plugin, post: [sheets, fontWeightPlugin(), cspPlugin(deps.csp)], preloadTag, lazyFiles: (spec) => lazyFiles(spec) };
 }

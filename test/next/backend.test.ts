@@ -25,13 +25,9 @@ describe('sinter({ backend })', () => {
     vi.stubEnv('SINTER_BACKEND', 'main');
     expect(names({ backend: 'next' })).not.toContain('sinter:next');
   });
-  test('next: { render } takes inline or file; SINTER_NEXT_RENDER overrides it', () => {
+  test('next: { render } is gone: one delivery', () => {
     vi.stubEnv('SINTER_BACKEND', 'next');
-    expect(() => sinter({ next: { render: 'file' } })).not.toThrow();
-    expect(() => sinter({ next: { render: 'late' as never } })).toThrow(/takes 'inline' or 'file', not "late"/);
-    expect(() => sinter({ next: { rendr: 'file' } as never })).toThrow(/no option `rendr`/);
-    vi.stubEnv('SINTER_NEXT_RENDER', 'blocking');
-    expect(() => sinter()).toThrow(/not "blocking"/);
+    expect(() => sinter({ next: { render: 'file' } } as never)).toThrow(/sinter\(\{ next \}\) is gone/);
   });
   test('another value is refused', () => {
     vi.stubEnv('SINTER_BACKEND', '');

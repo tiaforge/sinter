@@ -56,7 +56,7 @@ import { importModule, loadHelpers, loadingHelpers, unloadedMessage, type NodeHe
 import { FoldCache, foldReason, foldVerdicts, resolveImport, setAppAliases } from './fold-check.js';
 import { COMPUTE_WORKER } from './compute-worker.js';
 import { pluginBackend, type Backend } from './next/backend.js';
-import { nextBackend, type NextOptions } from './next/build/plugin.js';
+import { nextBackend } from './next/build/plugin.js';
 import { cspOption, type CspOption } from './next/build/csp.js';
 
 export interface SinterOptions extends ProjectOptions {
@@ -83,14 +83,13 @@ export interface SinterOptions extends ProjectOptions {
    * docs/proposals/next-backend.md, not implemented yet. `SINTER_BACKEND` in the environment overrides it.
    */
   backend?: Backend;
-  /** the next back end's own options (`backend: 'next'`): `render`, how each page's first-render script is delivered */
-  next?: NextOptions;
   /**
-   * the next back end's Content-Security-Policy (docs/security.md#content-security-policy): a built page whose scripts
-   * no policy governs (no CSP `<meta>`, no `_headers` policy with `script-src`) gets a `<meta>` with `script-src 'self'`,
-   * its inline scripts' hashes and its external scripts' origins, when it has inline scripts (a page without, a draw
-   * page, gets none: in Chrome the `<meta>` stops the preload scanner). `false` adds none; `{ script }` adds it to every
-   * such page, inline scripts or not, with these sources.
+   * the next back end's Content-Security-Policy (docs/security.md#content-security-policy): sinter writes no inline
+   * script there, so by default (and with `false`) no page gets a `<meta>` (in Chrome one stops the preload scanner);
+   * the hashes of the inline scripts a page has (the app's own, Speculation Rules) still go into a policy the app has
+   * (its `<meta>`, `_headers`) and `.sinter/csp.json`. `{ script }` (`{}` for none): a built page whose scripts no policy
+   * governs (no CSP `<meta>`, no `_headers` policy with `script-src`) gets a `<meta>` with `script-src 'self'`, those
+   * hashes, its external scripts' origins and these sources.
    */
   csp?: CspOption;
   /**
@@ -410,14 +409,16 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   // the options themselves, as nested ones: a typo (`typechek`) fails instead of doing nothing
   retiredOptions(options);
   const OPTIONS = ['typecheck', 'compileHints', 'firstPaint', 'minifyHtml', 'images', 'redirects', 'site', 'sitemap', 'localePrefix', 'prefetch', 'embed', 'compute', 'origins', 'fonts',
-    'content', 'messages', 'openapi', 'apis', 'complexity', 'expansionLimit', 'explainWrites', 'static', 'swap', 'lazy', 'libraries', 'strict', 'backend', 'next', 'csp'];
+    'content', 'messages', 'openapi', 'apis', 'complexity', 'expansionLimit', 'explainWrites', 'static', 'swap', 'lazy', 'libraries', 'strict', 'backend', 'csp'];
+  // (the next back end's `next: { render }` chose how a page's first render was delivered: one way is left)
+  if ((options as { next?: unknown }).next !== undefined) throw new Error('sinter({ next }) is gone: the next back end delivers every page one way (a head file, a draw file, the first-render file; docs/configuration.md)');
   const unknown = Object.keys(options).find((k) => !OPTIONS.includes(k));
   if (unknown) throw new Error(`sinter({ ${unknown} }) is not an option.${didYouMean(unknown, OPTIONS)}`);
   // the next back end (docs/proposals/next-backend.md §5): its compile, its runtime and its scripts (next/build/plugin.ts)
   // (`fonts`: the pages whose bundled stylesheets have faces to load after `load`, docs/first-paint.md#fonts-after-the-load:
   // `deferFonts` moves them for these pages too, and their first-render script links them, next/rt/fonts.ts)
   const csp = cspOption(options.csp);
-  const next = pluginBackend(options.backend) === 'next' ? nextBackend(options.next, {
+  const next = pluginBackend(options.backend) === 'next' ? nextBackend({
     compileParts, csp, vite: () => appVite(), app: () => nextApp, async: options.firstPaint === false, fold: (rel, lang) => nextFold(rel, lang), lazyMessages: { scan: (code, id) => nextLazy.scan(code, id), dict: (rel, keys) => nextLazy.dict(rel, keys) },
     fonts: async (bundle, rels) => {
       fontPages.clear();

@@ -1,14 +1,13 @@
-// The inline early script of a page (docs/proposals/next-backend.md §3.1): a few hundred bytes in <head>, before the
-// stylesheets, that start the page's requests whose URL only the visitor's browser knows (it reads `location`, the
-// `data-sn-path` patterns, `$url`, the stored token) as the parser reaches it, instead of when the first-render script
-// runs at the end of <body>. Each goes out with `priority: 'high'` and is handed to the page through
+// The early code of a page (docs/proposals/next-backend.md §3.1): its function in the build's head file (a classic
+// `<script src>` in <head>, before the stylesheets, which the parser waits for; CONTRACT.md "Draw pass" 12), that
+// starts the page's requests whose URL only the visitor's browser knows (it reads `location`, the `data-sn-path`
+// patterns, `$url`, the stored token) as the parser reaches it, instead of when the first-render code runs. Each goes out with `priority: 'high'` and is handed to the page through
 // `globalThis[Symbol.for('sinter.er')]` (rt/handover.ts: a Map of absolute URL -> { p, c, s }); what the page does not
 // take is aborted at `load`. A request whose URL is a constant and that a link can make as the page will (no token, no
 // headers: main's `preloaded`) is a `<link rel="preload" as="fetch">` instead. `data-sn-signed-in` (rt/signed-in.ts
-// `guard`), on a page with a draw module (`EarlyConfig.guard`): signed out (and its condition over `$url` true), the script sends the visitor to sign in first, before
-// anything is requested or painted (main's head script did so too), and sets `self.sn$si`: the page's own guard then
-// does not navigate again (CONTRACT.md "The inline early script"). On a page with a draw module the same code is the draw
-// file's first statement instead of an inline script (gen/index.ts, CONTRACT.md "Draw pass" 12), with no cap.
+// `guard`, `EarlyConfig.guard`): signed out (and its condition over `$url` true), the code sends the visitor to sign
+// in first, before anything is requested or painted (main's head script did so too), and sets `self.sn$si`: the page's
+// own guard then does not navigate again (CONTRACT.md "The early code").
 //
 // Source: `parts.prefetch` with the next back end's fields (§1.8: the resource's name, its API's settings, whether it
 // needs the token, preloaded, or waits for the page's code): the same list next-page data reads. Each request's URL is
@@ -32,14 +31,14 @@ import { urlStart } from './emit-res.js';
 export interface EarlyConfig {
   /** the constant headers the app's middleware adds to each request: the early requests send them too */
   headers?: Record<string, string>;
-  /** the script sends a signed-out visitor to sign in (`data-sn-signed-in`): a page with a draw module, whose first
-   *  frame comes before the runtime (without one, the runtime's own guard runs before the first paint) */
+  /** the script sends a signed-out visitor to sign in (`data-sn-signed-in`): a build's head file, which runs before
+   *  the first frame (the runtime's own guard runs after it) */
   guard?: boolean;
 }
 
 /** What a page's head gets. */
 export interface EarlyHead {
-  /** the inline script's code, or null when nothing pays for one */
+  /** the early code (for the head file), or null when nothing pays for it */
   script: string | null;
   /** `<link rel="preconnect">` and `<link rel="preload" as="fetch">` tags */
   links: string[];
@@ -53,8 +52,6 @@ export interface EarlyHead {
   facts?: true;
   /** `script` sends a signed-out visitor to sign in (`data-sn-signed-in`) */
   si?: true;
-  /** the script is the draw file's first statement (a page with a draw module: no inline script, `script` null) */
-  inDraw?: true;
 }
 
 type Settings = NonNullable<PrefetchParts['as']>[number];
@@ -64,8 +61,6 @@ type Parts = Pick<CompiledParts, 'ir' | 'fns' | 'prefetch'>;
 class No extends Error {}
 
 const S = JSON.stringify;
-/** The inline script's cap (raw bytes, §4.4): a page whose requests make more leaves some to its own code. */
-export const EARLY_CAP = 800;
 /** A property name as an object literal writes it. */
 const key = (k: string) => (/^[a-z_$][\w$]*$/i.test(k) ? k : S(k));
 
@@ -74,12 +69,12 @@ interface Req { f: string; url: string; conds: string[] }
 const DEFAULT_CREDENTIALS = 'same-origin';
 
 /**
- * The head of a page: its inline early script (null when it has nothing to do), its preconnect and preload links.
+ * The head of a page: its early code (null when it has nothing to do), its preconnect and preload links.
  * `cfg`: what the app declared its middleware does to the early requests; `facts`: the CSS branches' facts
  * (gen/branches.ts), which the script sets on <html> too, first, with the names it reads anyway (null: it does not
- * set them); `cap`: the bytes the script may take.
+ * set them).
  */
-export function earlyHead(parts: Parts, cfg: EarlyConfig = {}, facts: Fact[] = [], cap = EARLY_CAP): EarlyHead {
+export function earlyHead(parts: Parts, cfg: EarlyConfig = {}, facts: Fact[] = []): EarlyHead {
   const ir = parts.ir as IR, pf = parts.prefetch;
   // (a fact over a name the script does not read as url.ts does (a list): the page keeps its own facts script)
   if (facts.some((f) => f.k != 'token' && (BAD_KEY.test(f.p) || !!ir.urlArrays?.includes(f.p)))) facts = [];
@@ -112,23 +107,10 @@ export function earlyHead(parts: Parts, cfg: EarlyConfig = {}, facts: Fact[] = [
     }
     return { script: reqs.length || facts.length || si ? w.script(reqs, facts, si) : null, early, left };
   };
-  const pick = (guarded: boolean) => {
-    let best = make(cands, guarded);
-    const ok = best.early.map((n) => cands.find((c) => c.def.name == n)!);
-    // over the cap: the requests that cost most bytes left to the page, one by one
-    while (best.script && best.script.length > cap && ok.length) {
-      const tries = ok.map((_, i) => make(ok.filter((__, j) => j != i), guarded));
-      const i = tries.reduce((a, t, j) => ((t.script?.length ?? 0) < (tries[a]!.script?.length ?? 0) ? j : a), 0);
-      best = { ...tries[i]!, left: [...best.left, `${ok[i]!.def.name}: the script would be over ${cap} B`] };
-      ok.splice(i, 1);
-    }
-    return best;
-  };
-  // the sign-in guard only where it costs no request (else the page's own guards: RealWorld's home, whose guard has
-  // a condition, keeps its three requests)
-  const bare = pick(false), guarded = ir.si && cfg.guard ? pick(true) : null;
-  const best = guarded && guarded.early.length == bare.early.length && guarded.script!.length <= cap ? guarded : bare;
-  if (ir.si && cfg.guard && best == bare) bare.left.push(`the sign-in guard: ${guarded?.script?.includes('sn$si') ? `the script would be over ${cap} B` : 'a condition the script cannot print'}`);
+  // the sign-in guard only where it costs no request (else the page's own guards)
+  const bare = make(cands, false), guarded = ir.si && cfg.guard ? make(cands, true) : null;
+  const best = guarded && guarded.early.length == bare.early.length ? guarded : bare;
+  if (ir.si && cfg.guard && best == bare) bare.left.push(`the sign-in guard: ${guarded?.script?.includes('sn$si') ? 'it would leave a request to the page' : 'a condition the script cannot print'}`);
   out.early = best.early;
   out.left = [...best.left, ...make(cands, false).left.filter((l) => !best.left.includes(l))];
   // (an origin a URL starts with; the page module's IR has the URL as code only)
