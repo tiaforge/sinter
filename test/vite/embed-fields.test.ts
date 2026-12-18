@@ -76,8 +76,10 @@ test('the built pages embed what their code reads: nothing for the entry, the re
     expect(json(f)).toEqual([]);
     expect(html(f)).not.toContain('data-sn-for');
   }
-  const mod = readdirSync(join(out, 'assets/blog')).find((f) => /^post-1-.*\.js$/.test(f))!;
-  expect(readFileSync(join(out, 'assets/blog', mod), 'utf8')).toMatch(/"\/api\/comments" \+ \$hq\(\[\["post", \(*"post-1"\)*\]\]\)/);
+  // (the page's module: main's under assets/ at the page's path, beside its head file; the next back end's named after
+  // the path, beside its draw and rest files)
+  const mod = readdirSync(join(out, 'assets'), { recursive: true }).map((f) => String(f).split('\\').join('/')).find((f) => /^blog[/-]post-1-(?!draw-|rest-|head-)[^/]*\.js$/.test(f))!;
+  expect(readFileSync(join(out, 'assets', mod), 'utf8')).toMatch(/"\/api\/comments" \+ \$hq\(\[\["post", \(*"post-1"\)*\]\]\)/);
   expect(json('pruned.html')).toEqual([{ body: long, author: { links: author.links } }]);
   for (const f of ['spread.html', 'keys.html', 'state.html', 'body.html']) expect(json(f), f).toEqual([data]);
   expect(json('computed.html')).toEqual([{ author }]);

@@ -147,7 +147,9 @@ Import the functions, never `globalThis` timers or `fetch` directly. req.ts's `R
   (not found), `when` false, and with `si` (req-token.ts: the URL's token is stored) for the signed-out answer of an
   operation whose token is optional (`ResourceDef.so`). `fold(pg)` sets `$.$d(id)` (main's): a folded value the build
   embeds (`<script type="application/json" data-sn>`, head or end of body), parsed per read; the mount calls it first
-  on a page whose code reads `$.$d(`.
+  on a page whose code reads `$.$d(`. `fixed` (after `embed`), a `file:` resource (`ResourceDef.fx`): its embedded
+  value is a constant the build read; `r.c` and `r.load` do nothing (no first load, reload, refresh, `online` or
+  `pageshow` reload) and `loadedAt` stays null (main's); with no value in the page (every read folded) it stays empty.
 - **req-dedupe.ts** (task C): overlapping GETs of one URL and the same headers share one request (main's
   `loadShared`): a wrap on `R.wrap` (after the token's, so the token header is in the key) that sends the first with its
   own controller (`call.i.signal` replaced), gives each caller a `clone()` of the response, ends a caller's wait on its
@@ -542,6 +544,8 @@ the generator writes `$lang("<lang>")` first in the mount of a page whose code c
 - `then` (task 1.10): the extension `after(f, w?)` (exec.ts; not named `then`: a module exporting `then` is a thenable), or
   `afterOwn(f, w?)` when the code has no `$.$f` (lever 3), last in `x`.
 - Embedded data (task C): `embed(id)` (res-embed.ts) last in `x`, `embed(id, si)` for `ResourceDef.so`.
+- `file:` resources (`fx`, phase 2): `embed(id)` then `fixed` (res-embed.ts); the URL is the compiled `""` (`u`). The
+  draw pass refuses a page with one (no draw file: the runtime paints it).
 - Each resource with an `order` (task M, phase 2: on every page): `ordered` (locale.ts) first in `x`.
 - `refresh(ms)` (res-refresh.ts) before `then` in `x`.
 - `returns(pg, fed?)` (res-return.ts, phase 2) on every page with resources, after them (in the rest module of a split
@@ -549,7 +553,7 @@ the generator writes `$lang("<lang>")` first in the mount of a page whose code c
   (`r.load()`), but those a stream feeds (`fed`, their names: the stream reloads them as it reconnects).
 - `post(body)` (res-post.ts) for `method="POST"`, after `ordered`.
 - `each(url, list, item, of?)` (res-each.ts) for `for`, first in `x`; the resource's URL argument is `null`.
-- **Not yet emitted** (`Cx.later`): `file:` resources (phase 2). Keyset pagination is emitted (res-keyset.ts; the draw
+- Keyset pagination is emitted (res-keyset.ts; the draw
   pass still refuses it, the early script requests its first page as append's). Resources a stream
   feeds load as any other; the stream is phase 3's.
 

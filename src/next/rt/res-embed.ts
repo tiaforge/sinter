@@ -35,6 +35,16 @@ export const embed = (id: number, si?: (u: string) => boolean): ResExt => (r, pg
 };
 
 /**
+ * A `file:` resource (after `embed`): its embedded value is a constant the build read, so it never loads, reloads or
+ * refreshes, and `$meta.<name>.loadedAt` stays null (the server never answered; main's rule). Without its value in the
+ * page (the build folded every read of it) it stays empty.
+ */
+export const fixed: ResExt = (r) => {
+  r.meta.loadedAt = null;
+  r.c = r.load = () => Promise.resolve();
+};
+
+/**
  * Folded values (main's `$.$d`): a state init's value the build computed and the page embeds as JSON
  * (`<script type="application/json" data-sn="<id>">`, in the head or at the end of the body, before the page's
  * script); `$.$d(id)` parses it, a copy per read (each state its own), undefined when it is not there.

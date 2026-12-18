@@ -15,8 +15,8 @@
 //
 // Embedded data (`data-sn-resource`, `embed: true`'s placeholders) is the extension `embed(id)` (res-embed.ts), last but
 // the page-load cache (which reads no entry when it stored data, task F).
-// What a later task generates goes through `Cx.later`: `file:` resources. A resource a
-// stream feeds (`fed`) loads as any other; its stream (`<sn-sync>`, phase 3) is the page's own later part.
+// A `file:` resource (`fx`) is embedded data that never loads (`fixed`). A resource a stream feeds (`fed`) loads as
+// any other; its stream (`<sn-sync>`, phase 3) is the page's own later part.
 import type { ApisDef } from '../../compiler/apis.js';
 import type { NodeDef, ResourceDef } from '../../ir.js';
 import { stateInit, type Cx } from './emit-dom.js';
@@ -70,14 +70,6 @@ export function actionTokens(cx: Cx, apis: ApisDef | null | undefined): void {
   }
 }
 
-/** What of a resource a later task generates: each once through `cx.later`; true when there is any. */
-function laterParts(cx: Cx, r: ResourceDef): boolean {
-  let any = false;
-  const l = (what: string, task: string) => { any = true; cx.later(what, task); };
-  if (r.fx) l('`file:` resources', 'phase 2');
-  return any;
-}
-
 /**
  * The resources' code (lines at indent `ind`): those of the page's scope first, then those of each state scope inside
  * the state calls around them. `pg`: the mount's page parameter.
@@ -89,7 +81,6 @@ export function emitResources(cx: Cx, pg: () => string, apis: ApisDef | null | u
   const byScope = new Map<number, Group>();
   let token = false;
   for (const r of res) {
-    if (laterParts(cx, r)) continue;
     // a dev build: rt/dev.ts's extension first (frozen items, warnings 13, 14, 19)
     const x: string[] = cx.dev ? [rt('dev', 'res')] : [];
     let url: string;
@@ -123,6 +114,8 @@ export function emitResources(cx: Cx, pg: () => string, apis: ApisDef | null | u
     // embedded data (res-embed.ts), last but the cache: the other extensions hear it as a load; an optional token's signed-out
     // answer (`so`) is not used while a token is stored (req-token.ts `si`)
     if (r.data != null) x.push(`${rt('res-embed', 'embed')}(${r.data}${r.so ? `, ${rt('req-token', 'si')}` : ''})`);
+    // a `file:` resource (`fx`): that data is a constant read at build time, never loaded (res-embed.ts `fixed`)
+    if (r.fx) x.push(rt('res-embed', 'fixed'));
     // with embedded data, the page-load cache after it (task F): once it stored, no entry is read (main's rule)
     if (r.cache != null && r.data != null) x.push(`${rt('res-cache', 'cacheEmbedded')}(${r.cache || ''})`);
     const o: string[] = [];

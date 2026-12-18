@@ -52,6 +52,20 @@ describe('a file: resource', () => {
     expect(requests.calls).toEqual([]);
   });
 
+  test('read by browser code: the value from the head, its status constant, never requested', async () => {
+    const requests = mockRequests({});
+    const r = await render(reads('<sn-resource name="r" src="file:/data/tags.json" select="tags" key="id"></sn-resource>', "[r.map((t) => t.name).join(), $meta.r.loading, $meta.r.error, $meta.r.loadedAt]"), { files, requests });
+    await r.settle();
+    const p = r.root.querySelector('p')!;
+    expect(p.textContent).toBe('0["a,b",false,null,null]');
+    r.root.querySelector('button')!.click();
+    await r.window('online');
+    await r.window('pageshow');
+    await r.settle();
+    expect(p.textContent).toBe('1["a,b",false,null,null]');
+    expect(requests.calls).toEqual([]);
+  });
+
   test('the value is embedded data in the head, early with the first paint; not in the embed manifest; a dependency of the page', async () => {
     const out = build(`<!doctype html><html><head></head><body><sn-resource name="post" src="file:./post.txt"></sn-resource><p data-sn-text="post"></p></body></html>`, {}, { embed: true });
     expect(errors(out)).toEqual([]);
