@@ -3,6 +3,7 @@
 // its extension points, aborts and their reasons, the timeout, bodies, the API table, the origin allowlist and the
 // error shape main's request layer gives apps.
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { setEnv } from '../../src/next/rt/env.js';
 import { GONE, R, SinterError, TIMEOUT, apiFor, isAbort, raw, send, type Middleware, type ReqEnv } from '../../src/next/rt/req.js';
 
 interface Timer { fn: () => void; ms: number; kind?: string; cleared?: boolean }
@@ -220,5 +221,48 @@ describe('what goes out', () => {
     await send('/api/x');
     expect([sent[0]!.credentials, sent[0]!.headers.get('x-app'), sent[0]!.headers.get('accept')]).toEqual(['include', 'own', 'application/json']);
     expect([sent[1]!.credentials, sent[1]!.headers.get('x-app')]).toEqual(['same-origin', null]);
+  });
+});
+
+describe('a 401 removes the page-load cache on every page (main\'s `clearCached`)', () => {
+  // this file's page has no cached resource (res-cache.ts is not loaded): another page's entries go all the same
+  let m: Map<string, string>;
+  const store = (): Storage => ({
+    get length() { return m.size; },
+    key: (i: number) => [...m.keys()][i] ?? null,
+    getItem: (k: string) => m.get(k) ?? null,
+    setItem: (k: string, v: string) => void m.set(k, v),
+    removeItem: (k: string) => void m.delete(k),
+    clear: () => m.clear(),
+  });
+  beforeEach(() => {
+    m = new Map([['sn:c:["/api/a","items",null]', '{"t":1}'], ['sn:c:["/api/b",null,null]', '{"t":2}'], ['sn:return', '/inbox']]);
+    setEnv({ session: store });
+  });
+  afterEach(() => setEnv(null));
+  const left = () => [...m.keys()];
+
+  test('the server\'s 401: every `sn:c:` entry goes, nothing else', async () => {
+    expect(R.inner).toEqual([]);
+    answer = async () => json({}, 401);
+    expect(await fail(send('/api/me'))).toMatchObject({ status: 401 });
+    expect(left()).toEqual(['sn:return']);
+  });
+
+  test('one the app\'s middleware answers itself (a public read sent again without the token): gone before it does', async () => {
+    R.mw = [async (r, next) => { const res = await next(r); expect(left()).toEqual(['sn:return']); return res.status == 401 ? next(new Request(r, { headers: {} })) : res; }];
+    answer = async (r) => (r.headers.has('authorization') ? json({}, 401) : json({ me: 1 }));
+    expect(await send('/api/me', { headers: { Authorization: 'Token x' } })).toEqual({ me: 1 });
+    expect(left()).toEqual(['sn:return']);
+  });
+
+  test('one the app\'s middleware makes (around the whole send); any other status keeps them', async () => {
+    answer = async () => json({}, 403);
+    await fail(send('/api/me'));
+    expect(left()).toHaveLength(3);
+    R.mw = [async () => json({}, 401)];
+    await fail(send('/api/me'));
+    expect(sent).toHaveLength(1);
+    expect(left()).toEqual(['sn:return']);
   });
 });

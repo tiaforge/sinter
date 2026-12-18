@@ -4,10 +4,11 @@
 // under `sn:c:`, keyed by the request URL and the `select` / `total` paths (main's key: pages that load the same thing
 // share them), written after each load, and as the page is left (`pagehide`, or destroyed) if the data changed since;
 // not while `when` is false. Larger than 256 KB, not written; storage full, the older half of the entries goes and it
-// is written once more (the writes: res-cache-write.ts, the rest module's). Any 401 removes every entry, also one the
-// app's middleware answers itself; `clear()` too (api.ts: `clearStored()`, a token come or gone).
+// is written once more (the writes: res-cache-write.ts, the rest module's). Any 401 removes every entry, on every
+// page, also one the app's middleware answers itself (req.ts); `clear()` too (api.ts: `clearStored()`, a token come
+// or gone).
 import { now, session } from './env.js';
-import { R } from './req.js';
+import { clearCache } from './req.js';
 import type { ResExt } from './res.js';
 
 const P = 'sn:c:';
@@ -19,18 +20,8 @@ export const keys = (s: Storage) => {
   return l;
 };
 
-/** Removes every entry of the page-load cache. */
-export const clear = () => { try { const s = session()!; for (const [k] of keys(s)) s.removeItem(k); } catch { /* no storage */ } };
-
-// any 401: the server's, inside the app's middleware (one it answers itself, a public read sent again without the
-// token, still ends the session's data: main's terminal), and one the middleware makes (around the whole send)
-const no = async (x: any, go: (x: any) => Promise<Response>) => {
-  const res = await go(x);
-  if (res.status == 401) clear();
-  return res;
-};
-R.wrap.push(no);
-R.inner.unshift(no);
+/** Removes every entry of the page-load cache (req.ts: also on any 401, on every page). */
+export const clear = () => void clearCache();
 
 /**
  * What the writes need of a cached resource (res-cache-write.ts, the rest module's, task 1.12): the data last written

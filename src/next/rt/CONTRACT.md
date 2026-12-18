@@ -131,11 +131,12 @@ Import the functions, never `globalThis` timers or `fetch` directly. req.ts's `R
   has run (task 1.12), a waiter (`pg.wt`) and `pg.nd()` (the rest module is needed now). **Typing**: `C.t` waits `TYPING` ms (env `timeout`, kind `debounce`).
 - **`pages`** (res.ts): the live pages with resources by root (`pg.n`), added at the first resource, removed when the
   page is destroyed: api.ts's `instance(root)` and `signOut()` find them there.
-- **res-cache.ts**: `cache(ms?)` is the extension (it shows an entry); `clear()` removes every entry; any 401 clears (a
-  wrap on `R.wrap`). The writes are **res-cache-write.ts**'s (task 1.12: the rest module's): `puts(pg)` gives each
-  cached resource (`r.cw`) its write, after each load that stored data (one stored before it came is written as it
-  comes) and as the page is left, only if a load stored some on this page (task 1.9, main's: a page left before its
-  load answered does not replace the entry it did not show). A page left before the rest module ran writes nothing.
+- **res-cache.ts**: `cache(ms?)` is the extension (it shows an entry); `clear()` removes every entry; any 401 clears, on
+  every page that makes requests (req.ts `clearCache`: in the terminal and around the whole send, as main's). The
+  writes are **res-cache-write.ts**'s (task 1.12: the rest module's): `puts(pg)` gives each cached resource (`r.cw`)
+  its write, after each load that stored data (one stored before it came is written as it comes) and as the page is
+  left, only if a load stored some on this page (task 1.9, main's: a page left before its load answered does not
+  replace the entry it did not show). A page left before the rest module ran writes nothing.
   What a token come or gone clears (`T.changed`) is stored.ts's `clearStored()` (persisted state `sn:`, `sn:c:`, `sn:p:`),
   which req-token.ts calls and api.ts exports: side-effect free, so neither pulls in the other or res-cache.ts.
 - **res-embed.ts** (task C, phase 2 pulled forward): `embed(id, si?)`, the extension of a resource with embedded data

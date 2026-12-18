@@ -95,6 +95,20 @@ export const isAbort = (e: unknown) => (e as Error)?.name == 'AbortError';
 
 export const toError = (e: unknown) => (e instanceof SinterError ? e : new SinterError(0, null, (e as Error)?.message || 'network error'));
 
+/**
+ * Removes every entry of the page-load cache (`sn:c:`, res-cache.ts) when `res` is a 401, or without one; returns
+ * `res`. On every page that makes requests, as main's `clearCached`: in the terminal (before the app's middleware,
+ * which may answer the 401 itself: RealWorld's public reads, sent again without the token) and around the whole send
+ * (a 401 the middleware makes).
+ */
+export const clearCache = <T extends Response | void>(res?: T): T => {
+  // (no storage: `length` undefined, nothing to do; session() catches a refused one)
+  const s = !res || res.status == 401 ? session() : null, l = [];
+  for (let i = s?.length!; i--;) l.push(s!.key(i)!);
+  for (const k of l) k.startsWith('sn:c:') && s!.removeItem(k);
+  return res!;
+};
+
 /** `list`'s middleware in order, then `end`. */
 const chain = (list: Middleware[], end: (r: Request) => Promise<Response>) => list.reduceRight<(r: Request) => Promise<Response>>((next, mw) => (r: Request) => mw(r, next), end);
 
@@ -106,7 +120,7 @@ async function terminal(req: Request): Promise<Response> {
   s.addEventListener('abort', on);
   const timer = env.setTimeout(() => c.abort(), TIMEOUT, 'timeout');
   try {
-    return await chain(R.inner, (r) => env.fetch(r))(new Request(req, { signal: c.signal }));
+    return clearCache(await chain(R.inner, (r) => env.fetch(r))(new Request(req, { signal: c.signal })));
   } catch (e) {
     if (s.aborted) throw s.reason ?? e;
     if (c.signal.aborted) throw new SinterError(0, null, 'request timed out');
@@ -156,7 +170,7 @@ export async function raw(url: string, init: SendInit = {}): Promise<Response> {
   const call: Call = { a, m, u: t.href, h, i: init };
   R.inflight++;
   try {
-    return await R.wrap.reduceRight<() => Promise<Response>>((go, w) => () => w(call, go), once)();
+    return clearCache(await R.wrap.reduceRight<() => Promise<Response>>((go, w) => () => w(call, go), once)());
   } catch (e) {
     throw isAbort(e) ? e : toError(e);
   } finally {
