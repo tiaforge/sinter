@@ -894,11 +894,14 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    the page's root listener: an event on an element with handlers is queued for the rest module and replayed
    (split.ts), as an event between the passes is today.
 7. **Loading the rest.** The draw script's loader of the page's first-render script (a file; in a generated module
-   its own start's frame loop, emit-draw.ts `selfStart`, the URL written by the build in place of `FIRST_MARK`, -35 B
+   its own start, emit-draw.ts `selfStart`, the URL written by the build in place of `FIRST_MARK`, -35 B
    gzip per page; a module the build did not generate gets plugin.ts `drawLoader` appended):
-   inserted (`<script src>`, async: low priority) at the first frame once the document is parsed
-   (`requestAnimationFrame`: no frame is drawn before the stylesheets are in, so the request leaves as soon as they
-   are, not beside them), and run after that frame is painted (its response is a later task); nothing with `sn$si`.
+   inserted (`<script src>`, async: low priority) as soon as the document is parsed, in the task that sees it
+   (`readystatechange`, or at once when the draw script runs later), before the drawing: a script inserted before
+   the page's `load` holds `load` back until it ran, so the app's code (first render, its requests, the rest module it
+   requests) runs before `load`, as main's page module did (RealWorld's e2e reads the app's debug hook right after a
+   reload; tools take `load` as ready). Inserted a frame later (`requestAnimationFrame`, before), `load` fired
+   25-56 ms before the request; nothing with `sn$si`.
    Preloaded with the stylesheets only when the page's first frame waits for data the draw cannot draw (a resource
    not embedded: `<link rel="preload" as="script">` after the stylesheets, html.ts `withScripts`): the content needs the
    runtime, and a request after the first paint cost RealWorld's article +200 ms of shown (its profile, whose

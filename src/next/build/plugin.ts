@@ -365,16 +365,15 @@ interface PageCode {
 
 /**
  * The end of a draw script (CONTRACT.md "Draw pass" 7): page `src`'s first-render script, inserted (async: priority
- * low) at the first frame once the document is parsed, i.e. as soon as the stylesheets are in (a frame is not drawn
- * before), not with them: a request beside them slows them and the first paint (Chrome does not hold a preload
- * back for them, `fetchpriority="low"` too). It runs after that frame is painted. When the first frame waits for
+ * low) as soon as the document is parsed (`readystatechange`, or at once), so it is in flight before the page's
+ * `load`, which waits for it (the app's code runs before `load`). When the first frame waits for
  * data the draw cannot draw, the HTML preloads it with the stylesheets (`withScripts`). Nothing when the head file's early
  * code sent the visitor to sign in (`self.sn$si`, CONTRACT.md "Draw pass" 12).
  */
 /** emit-draw.ts `FIRST_MARK` as the draw module's bundle writes it */
 const FIRST = new RegExp(`(["'\`])${FIRST_MARK}\\1`);
 export const drawLoader = (src: string): string =>
-  `\n;(function(u,d){function f(){if(!self.sn$si)d.readyState=="loading"?requestAnimationFrame(f):d.head.append(Object.assign(d.createElement("script"),{src:u}))}requestAnimationFrame(f)})(${JSON.stringify(src)},document);\n`;
+  `\n;(function(u,d){function f(){d.readyState!="loading"&&(d.removeEventListener("readystatechange",f),self.sn$si||d.head.append(Object.assign(d.createElement("script"),{src:u})))}d.addEventListener("readystatechange",f);f()})(${JSON.stringify(src)},document);\n`;
 
 /**
  * Whether a page's first frame waits for data its draw cannot draw (CONTRACT.md "Draw pass" 7): a resource requested at

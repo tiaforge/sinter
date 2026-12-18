@@ -54,17 +54,20 @@ describe('withScripts: a page with a draw script', () => {
     expect(out).toContain('<link rel="stylesheet" href="/a.css">\n  <link rel="preload" as="script" href="/assets/p-1.js">\n</head>');
     expect(out).not.toContain('<script src');
   });
-  test('the loader: the first-render script inserted at the first frame once the document is parsed; nothing after a sign-in redirect', () => {
+  test('the loader: the first-render script inserted as soon as the document is parsed (before its load); nothing after a sign-in redirect', () => {
     const run = (si: boolean, states: string[]) => {
-      const added: Array<Record<string, unknown>> = [], frames: Array<() => void> = [];
-      const d = { readyState: states.shift(), head: { append: (x: Record<string, unknown>) => added.push(x) }, createElement: (t: string) => ({ tag: t }) };
-      new Function('self', 'document', 'requestAnimationFrame', drawLoader('/p.js'))(si ? { sn$si: 1 } : {}, d, (f: () => void) => frames.push(f));
-      // (no frame before the stylesheets are in: each frame here is one the browser drew)
-      while (frames.length) { frames.shift()!(); d.readyState = states.shift() ?? d.readyState; if (added.length) break; }
+      const added: Array<Record<string, unknown>> = [], fs = new Set<() => void>();
+      const d = {
+        readyState: states.shift(), head: { append: (x: Record<string, unknown>) => added.push(x) }, createElement: (t: string) => ({ tag: t }),
+        addEventListener: (_: string, f: () => void) => fs.add(f), removeEventListener: (_: string, f: () => void) => fs.delete(f),
+      };
+      new Function('self', 'document', drawLoader('/p.js'))(si ? { sn$si: 1 } : {}, d);
+      // (each state a readystatechange; "complete" after "interactive": still one script)
+      for (const st of states) { d.readyState = st; for (const f of [...fs]) f(); }
       return added;
     };
-    expect(run(false, ['interactive'])).toEqual([{ tag: 'script', src: '/p.js' }]);
-    expect(run(false, ['loading', 'loading', 'interactive'])).toEqual([{ tag: 'script', src: '/p.js' }]);
+    expect(run(false, ['interactive', 'complete'])).toEqual([{ tag: 'script', src: '/p.js' }]);
+    expect(run(false, ['loading', 'interactive', 'complete'])).toEqual([{ tag: 'script', src: '/p.js' }]);
     expect(run(true, ['interactive'])).toEqual([]);
   });
   test('which first frames wait: a resource over HTTP requested at mount whose data is neither embedded nor drawn from an early response', () => {

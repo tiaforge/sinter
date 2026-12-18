@@ -388,12 +388,13 @@ export function selfStart(L: Record<string, string>, ev: string[], handlers: num
     `let ${done} = 0;`,
     // (`sn$q` 0: the runtime has started (dom.ts `drawn`; a cached first-render file can run before this file): it
     // renders the page, nothing is drawn)
-    `const ${go} = () => { if (!${done} && self.sn$q !== 0 && document.readyState != "loading") { ${done} = 1; ${draw}(); } };`,
+    // (`load`: the page's first-render file inserted at the same moment, before the drawing (a drawing that throws
+    // leaves the page to the runtime): once the document is parsed, in the task that sees it, not a frame later: a
+    // script inserted before the page's `load` holds it back until it ran, so the app's code runs before `load`
+    // (RealWorld's e2e, tools that take `load` as ready); not after a sign-in redirect, `self.sn$si`)
+    `const ${go} = () => { if (!${done} && document.readyState != "loading") { ${done} = 1; ${load ? `self.sn$si || document.head.append(Object.assign(document.createElement("script"), { src: ${lit(FIRST_MARK)} })); ` : ''}self.sn$q !== 0 && ${draw}(); } };`,
     `document.addEventListener("readystatechange", ${go});`,
-    // (`load`: the page's first-render file inserted at the same first frame once the document is parsed, after the
-    // drawing's start, plugin.ts `drawLoader`'s: not after a sign-in redirect, `self.sn$si`)
-    load ? `requestAnimationFrame(function f() { if (document.readyState == "loading") return requestAnimationFrame(f); ${done} || ${go}(); self.sn$si || document.head.append(Object.assign(document.createElement("script"), { src: ${lit(FIRST_MARK)} })); });`
-      : `requestAnimationFrame(function f() { if (!${done}) document.readyState == "loading" ? requestAnimationFrame(f) : ${go}(); });`,
+    `requestAnimationFrame(function f() { if (!${done}) document.readyState == "loading" ? requestAnimationFrame(f) : ${go}(); });`,
     `${go}();`,
     `export default ${draw};`,
   ];
