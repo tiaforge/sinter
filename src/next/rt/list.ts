@@ -222,18 +222,15 @@ export function list(a: Node, t: number, f: Fn, d: number[], def: ListDef): void
     // the document: rows that go (all of a list alone in its parent: at once), then the rows in item order; the
     // focus in a row that goes moves to its neighbour (focus.ts)
     p.fo?.(box, byKey, st);
-    if (old.length && !kept && box.firstChild == a && box.lastChild == e) box.replaceChildren(a, e);
-    else for (const r of byKey.values()) each(r, (x) => x.remove());
-    for (const r of byKey.values()) drop(r.o);
-    if (!kept) for (const r of rows) put(r.f, e);
-    else {
-      // from the end backwards, before the row after it: new rows put, kept ones outside the longest run (`lis`) moved
-      lis(src);
-      for (let i = rows.length, at: Node = e; i--; at = rows[i]!.f) {
-        const r = rows[i]!, x = src[i]!;
-        if (x == -1) put(r.f, at);
-        else if (x >= 0) each(r, (n) => box.insertBefore(n, at));
-      }
+    const all = old.length && !kept && box.firstChild == a && box.lastChild == e && (box.replaceChildren(a, e), 1);
+    for (const r of byKey.values()) { all || each(r, (x) => x.remove()); drop(r.o); }
+    // from the end backwards, before the row after it: new rows put, kept ones outside the longest run (`lis`) moved
+    // (no row kept: each new row before the one after it, the same order as each before the end)
+    lis(src);
+    for (let i = rows.length, at: Node = e; i--; at = rows[i]!.f) {
+      const r = rows[i]!, x = src[i]!;
+      if (x == -1) put(r.f, at);
+      else if (x >= 0) each(r, (n) => box.insertBefore(n, at));
     }
     st.r = rows;
     first = 0;
