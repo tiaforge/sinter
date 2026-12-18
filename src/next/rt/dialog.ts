@@ -28,7 +28,7 @@ function waits(el: Element): boolean {
 
 /** Runs the effects that wait in dialog `d`, which is open. */
 function reveal(d: Element): void {
-  for (const [e, el] of P) if (e.x || d.contains(el)) { P.delete(e); if (!e.x) under(e.p, e.s, e.o, e.f); }
+  for (const [e, el] of [...P]) if (e.x || d.contains(el)) { P.delete(e); if (!e.x) under(e.p, e.s, e.o, e.f); }
 }
 
 /**
@@ -43,9 +43,10 @@ export function dlg(n: Node, body: () => void, d: number[]): void {
   // (`d`) finds it open (a list makes its effects under its own owner, which the wrapping below does not reach: they
   // wait only for this first open)
   if (waits(el)) {
-    let done = 0;
-    bind(d, () => { if (!done && !waits(el)) { done = 1; dlg(n, body, d); } });
-    return void P.set(o[o.length - 1] as Fx, el);
+    // (still closed when it runs, an outer dialog's opening: it waits again, for its own)
+    let done = 0, fx: Fx | undefined;
+    bind(d, () => { if (!done) waits(el) ? fx && P.set(fx, el) : (done = 1, dlg(n, body, d)); });
+    return void P.set((fx = o[o.length - 1] as Fx), el);
   }
   const w: Owner = Object.assign([], {
     push: (e: any) => {
