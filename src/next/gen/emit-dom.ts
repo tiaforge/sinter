@@ -120,7 +120,15 @@ export function emitNodes(cx: Cx, nodes: NodeDef[], el: (nd: NodeDef) => string,
   const node = (i: number, ind: string): string[] => {
     const nd = nodes[i]!;
     // each binding's call with the node as `E`, decided before the node gets a local
-    const calls = [...handlerCalls(cx, nd, E), ...nd.b.map((b) => binding(cx, nd, b)).filter((c): c is string => c != null)];
+    const hc = handlerCalls(cx, nd, E), bs = nd.b.map((b) => [binding(cx, nd, b), b] as const).filter((x): x is readonly [string, Binding] => x[0] != null);
+    let calls = [...hc, ...bs.map((x) => x[0])];
+    // a `<dialog>` or an element in one of its block (`NodeDef.dl`): its bindings and model wait while it is closed
+    // (dialog.ts), not its handlers' mark (`on`, the first of `hc`) or its refs
+    if (nd.dl) {
+      const wait = [...hc.slice(1), ...bs.filter(([, b]) => !b.r).map((x) => x[0])];
+      const d = [...new Set(nd.b.filter((b) => b.k != 'on' && !b.r).flatMap((b) => (b.d ?? []) as number[]))];
+      if (wait.length) calls = [...hc.slice(0, 1), ...bs.filter(([, b]) => b.r).map((x) => x[0]), `${cx.im.rt('dialog', 'dlg')}(${E}, () => { ${wait.join(' ')} }, ${lit(d)});`];
+    }
     if (nd.state == null && !calls.length) return block(i, ind);
     const uses = calls.reduce((n, c) => n + c.split(E).length - 1, nd.state != null ? 1 : 0);
     const out: string[] = [];

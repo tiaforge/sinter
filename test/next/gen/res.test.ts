@@ -35,7 +35,7 @@ describe('resources as page code', () => {
     // the state's init: the scope's own call and the resources' (each writes it: the mount's code, run once per pass)
     expect(code.match(/state\(root\(0\), 0, \(\$\) => \(\{ tag: '', page: 1 \}\), /g)).toHaveLength(2);
     // the API has a token: req-token.ts hooks in; the cache is imported, the call is not
-    expect(rt(out)).toEqual(['core', 'dom', 'list', 'scope', 'req-token', 'api', 'fail', 'res', 'res-cache', 'res-cache-write', 'res-return', 'events', 'handlers', 'helpers', 'locale']);
+    expect(rt(out)).toEqual(['core', 'dom', 'list', 'scope', 'req-token', 'api', 'fail', 'res', 'res-cache', 'res-cache-write', 'res-return', 'events', 'handlers', 'helpers', 'locale', 'focus', 'dialog']);
     expect(code).toContain('import "@tiaforge-ui/sinter/next/req-token";');
     expect(out.todo.join()).not.toMatch(/resource|1\.8/);
   });
@@ -93,7 +93,7 @@ describe('resources as page code', () => {
     // `date` reads the build's tables in the page's language: not imported, made by `$dates`
     expect(code).toMatch(/^const date = \$dates\("en", \{ long: \[/m);
     expect(code).not.toMatch(/import \{[^}]*\bdate\b[^}]*\} from "@tiaforge-ui\/sinter\/next\/helpers"/);
-    expect(rt(out)).toEqual(['core', 'dom', 'list', 'url', 'url-write', 'req-token', 'api', 'fail', 'res', 'res-pager', 'res-page', 'res-cache', 'res-cache-write', 'res-return', 'helpers']);
+    expect(rt(out)).toEqual(['core', 'dom', 'list', 'url', 'url-write', 'req-token', 'api', 'fail', 'res', 'res-pager', 'res-page', 'res-cache', 'res-cache-write', 'res-return', 'helpers', 'focus']);
     expect(out.todo).toEqual([]);
   });
 

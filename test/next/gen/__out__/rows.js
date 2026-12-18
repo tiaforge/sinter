@@ -5,6 +5,7 @@ import { list } from "@tiaforge-ui/sinter/next/list";
 import { state } from "@tiaforge-ui/sinter/next/scope";
 import { on as on1, listen } from "@tiaforge-ui/sinter/next/events";
 import { handlers } from "@tiaforge-ui/sinter/next/handlers";
+import { focus } from "@tiaforge-ui/sinter/next/focus";
 const T = ["<li><b></b> <a></a></li>", "<li><b></b><!--sn--><!--/sn--></li>", "<i>selected</i>"];
 const PS = {"p":[,,,,,,,,7,7,7,,11,11],"k":{"7":"{$i0}","11":"{$i1}"},"r":[0,0,0,0,[6,8,9,10,12,13,14],[6],0,0,0,0,0,0,0,0,[14]],"x":{"$locale":0,"$url":15,"$now":1,"$s0.**":4,"$s0.$error":3}};
 const f5 = ($) => ($.c.id == $.$s0.sel);
@@ -15,6 +16,7 @@ const H = [[{ e: "click", f: ($) => {$.$s0.cs = []
 page(PS, T, (pg) => {
   listen(pg, ["click"]);
   handlers(pg, H);
+  focus();
   tpl(0);
   tpl(1, (n) => {
     cls(at(n, [0]), "on", f5, [12,14]);

@@ -61,7 +61,7 @@ test('the page takes the script\'s requests: none goes out again', async () => {
   const modules: Record<string, object> = {
     [`${RT}core`]: core, [`${RT}dom`]: dom, [`${RT}scope`]: scope, [`${RT}res`]: res, [`${RT}helpers`]: helpers, [`${RT}api`]: api,
     [`${RT}url`]: url, [`${RT}res-pager`]: resPager, [`${RT}list`]: list, [`${RT}req-token`]: reqToken, [`${RT}res-cache`]: resCache, [`${RT}handover`]: handover,
-    [`${RT}url-write`]: urlWrite, [`${RT}fail`]: fail, [`${RT}res-page`]: resPage, [`${RT}res-cache-write`]: resCacheWrite, [`${RT}res-return`]: resReturn,
+    [`${RT}url-write`]: urlWrite, [`${RT}fail`]: fail, [`${RT}res-page`]: resPage, [`${RT}res-cache-write`]: resCacheWrite, [`${RT}res-return`]: resReturn, [`${RT}focus`]: await import('../../../src/next/rt/focus.js'),
   };
   const sent: string[] = [];
   setEnv({ href: () => href, storage: () => storage as unknown as Storage, fetch: async (r) => { sent.push(r.url); return json({}); } });

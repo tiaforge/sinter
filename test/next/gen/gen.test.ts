@@ -102,14 +102,15 @@ describe('what the generator decides', () => {
     // (task 1.10: a page with handlers imports events.ts and handlers.ts; with actions act.ts, models model.ts, store
     // functions items.ts)
     expect(mods('text')).toEqual(['core', 'dom', 'scope', 'events', 'handlers']);
-    expect(mods('branches')).toEqual(['core', 'dom', 'if', 'scope', 'events', 'handlers']);
-    expect(mods('lists')).toEqual(['core', 'dom', 'if', 'list', 'scope', 'events', 'handlers']);
+    expect(mods('branches')).toEqual(['core', 'dom', 'if', 'scope', 'events', 'handlers', 'focus']);
+    expect(mods('lists')).toEqual(['core', 'dom', 'if', 'list', 'scope', 'events', 'handlers', 'focus']);
+    // (phase 2: a page with lists or ifs focus.ts, with nodes in a dialog dialog.ts)
     // (task 1.11: an optimistic change's store functions items.ts, write-through res-write.ts, a persisted model persist.ts)
     // (`relative()` follows `$now`: clock.ts)
-    expect(mods('messages')).toEqual(['core', 'dom', 'if', 'list', 'url', 'url-write', 'fail', 'res', 'res-keyset', 'res-return', 'events', 'handlers', 'act', 'items', 'res-write', 'helpers', 'clock']);
+    expect(mods('messages')).toEqual(['core', 'dom', 'if', 'list', 'url', 'url-write', 'fail', 'res', 'res-keyset', 'res-return', 'events', 'handlers', 'act', 'items', 'res-write', 'helpers', 'clock', 'focus']);
     // (two resources over one URL: req-dedupe.ts)
     // (an ordered resource sorts in the app's locale: locale.ts `ordered`)
-    expect(mods('contacts')).toEqual(['core', 'dom', 'list', 'scope', 'req-dedupe', 'fail', 'res', 'res-return', 'events', 'model', 'handlers', 'act', 'items', 'res-write', 'persist', 'helpers', 'locale']);
+    expect(mods('contacts')).toEqual(['core', 'dom', 'list', 'scope', 'req-dedupe', 'fail', 'res', 'res-return', 'events', 'model', 'handlers', 'act', 'items', 'res-write', 'persist', 'helpers', 'locale', 'focus', 'dialog']);
   });
 
   test('head templates move into the module: T by id, the page without them', () => {

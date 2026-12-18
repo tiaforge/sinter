@@ -7,6 +7,7 @@ import { resource } from "@tiaforge-ui/sinter/next/res";
 import { returns } from "@tiaforge-ui/sinter/next/res-return";
 import { on, listen } from "@tiaforge-ui/sinter/next/events";
 import { handlers } from "@tiaforge-ui/sinter/next/handlers";
+import { focus } from "@tiaforge-ui/sinter/next/focus";
 const T = ["\n    <article class=item>\n    <h2 tabindex=0></h2>\n    <time></time>\n    <ul><!--sn--><!--/sn--></ul>\n  </article>\n  ", "<li></li>"];
 const PS = {"p":[],"r":[0,0,0,0,0,[5],0,0,[9],[9]],"x":{"$locale":0,"$url":10,"$now":3,"$r.articles":5,"$meta.articles":2,"$s0.**":8,"$s0.$error":7}};
 const H = [[{ e: "select", f: ($) => {$.$s0.sel = $.$event.detail
@@ -19,6 +20,7 @@ page(PS, T, (pg) => {
   returns(pg, ["articles"]);
   listen(pg, ["click","change","select"]);
   handlers(pg, H);
+  focus();
   tpl(0, (n) => {
     on(at(n, [1]), 0);
     const e1 = at(n, [1,1]);

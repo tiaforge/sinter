@@ -1031,3 +1031,11 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   call; what it decides runs in a microtask (the flush's rendering done). The rest module of every page with a list or
   an if calls it (global, once). An if's branch swap also hands an action running on an element with an id in the old branch
   (act.ts's state `sna`, whose `e` is the element it shows on) to the element with that id in the new one.
+- `dlg(n, body, d)` / `dialogs(pg)` (dialog.ts, main's deferral): the generator writes the bindings and model of a
+  node with `NodeDef.dl` (not its `on()` mark, not its refs) inside `dlg(node, () => { … }, deps)`. Paint pass: nothing
+  while its dialog is closed. Wire pass: the effects `body` makes are wrapped as they are added to the current owner
+  (`dlg` puts an owner whose `push` wraps an effect's `f`): while the dialog is closed, or one the current event is
+  about to close, an effect waits (kept by dialog.ts) and runs when it opens (`toggle`) or the close did not happen (a
+  task later). A node whose dialog is closed when it is wired waits whole, made at the first open or the first change
+  of `deps` that finds it open (a list's own effects, under its own owner, wait only for that). `dialogs(pg)` (its
+  capture listeners: toggle, click, submit, keydown) comes before `listen()`, so it runs before the handlers.

@@ -5,6 +5,7 @@ import { list } from "@tiaforge-ui/sinter/next/list";
 import { state } from "@tiaforge-ui/sinter/next/scope";
 import { on, listen } from "@tiaforge-ui/sinter/next/events";
 import { handlers } from "@tiaforge-ui/sinter/next/handlers";
+import { focus } from "@tiaforge-ui/sinter/next/focus";
 const T = ["<!--sn--><!----><!--/sn-->", "<!--sn--><!----><!--/sn-->", "<svg><circle r=1></circle></svg>"];
 const PS = {"p":[,,,,,,,,7,,9],"k":{"7":"{$i0}","9":"{$i2}"},"r":[0,0,0,0,[6,8,10,11],[6],0,0,0,0,0,[11]],"x":{"$locale":0,"$url":12,"$now":1,"$s0.**":4,"$s0.$error":3}};
 const H = [[{ e: "click", f: ($) => {$.$s0.ps = []; $.$s0.v = 'w'
@@ -12,6 +13,7 @@ const H = [[{ e: "click", f: ($) => {$.$s0.ps = []; $.$s0.v = 'w'
 page(PS, T, (pg) => {
   listen(pg, ["click"]);
   handlers(pg, H);
+  focus();
   tpl(0, (n) => {
     txt(at(n, [0]), ($) => ($.p.l), [8]);
   });

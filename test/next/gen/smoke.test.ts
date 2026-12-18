@@ -36,11 +36,13 @@ import { fakeEnv } from '../rt-page.js';
 import { generatePage } from '../../../src/next/gen/index.js';
 import { compileFixture, fixtureOpts } from './fixtures.js';
 
+import * as focus from '../../../src/next/rt/focus.js';
+
 const RT = '@tiaforge-ui/sinter/next/';
 const modules: Record<string, object> = {
   [`${RT}core`]: core, [`${RT}dom`]: dom, [`${RT}scope`]: scope, [`${RT}res`]: res, [`${RT}res-call`]: resCall,
   [`${RT}helpers`]: helpers, [`${RT}api`]: api, [`${RT}url`]: url, [`${RT}url-write`]: urlWrite, [`${RT}fail`]: fail, [`${RT}split`]: split, [`${RT}res-pager`]: resPager, [`${RT}res-page`]: resPage, [`${RT}if`]: ifs, [`${RT}list`]: list, [`${RT}req-token`]: reqToken, [`${RT}res-cache`]: resCache, [`${RT}res-cache-write`]: resCacheWrite, [`${RT}res-return`]: resReturn,
-  [`${RT}events`]: events, [`${RT}model`]: model, [`${RT}handlers`]: handlers, [`${RT}act`]: act, [`${RT}form`]: form, [`${RT}fields`]: fields, [`${RT}items`]: items, [`${RT}typing`]: typing,
+  [`${RT}events`]: events, [`${RT}model`]: model, [`${RT}handlers`]: handlers, [`${RT}act`]: act, [`${RT}form`]: form, [`${RT}fields`]: fields, [`${RT}items`]: items, [`${RT}typing`]: typing, [`${RT}focus`]: focus,
 };
 
 let pg: core.Page | null = null;

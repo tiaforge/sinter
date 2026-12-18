@@ -252,7 +252,9 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   const restTop = split ? hs.top : [];
   // `data-sn-options` (options.ts): its keys from the mount on, as main's
   const keyed = keys ? [`  ${im.rt('options', 'options')}(${P()});`] : [];
-  const body = [...setup, ...keyed, ...si, ...res, ...(paged && !split ? [`  ${im.rt('res-page', 'pagers')}(${P()});`] : []), ...(cached && !split ? [`  ${im.rt('res-cache-write', 'puts')}(${P()});`] : []), ...(split ? [] : returns(im)), ...hs.listen, ...(split ? [] : [...hs.mount, ...links()]), ...nodes,
+  // bindings in a closed dialog wait for it (dialog.ts): its listeners before the root listeners
+  const dlgs = [...ir.roots, ...ids.flatMap((t) => ir.templates[t]!.nodes)].some((nd) => nd.dl) ? [`  ${im.rt('dialog', 'dialogs')}(${P()});`] : [];
+    const body = [...setup, ...keyed, ...si, ...res, ...(paged && !split ? [`  ${im.rt('res-page', 'pagers')}(${P()});`] : []), ...(cached && !split ? [`  ${im.rt('res-cache-write', 'puts')}(${P()});`] : []), ...(split ? [] : returns(im)), ...dlgs, ...hs.listen, ...(split ? [] : [...hs.mount, ...links()]), ...nodes,
     // a dev build: the mount is over (rt/dev.ts `end`)
     ...(dev ? [`  ${im.rt('dev', 'end')}(${P()});`] : [])];
   const page = im.rt('core', 'page');

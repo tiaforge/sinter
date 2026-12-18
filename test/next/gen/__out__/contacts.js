@@ -5,7 +5,6 @@ import { state } from "@tiaforge-ui/sinter/next/scope";
 import "@tiaforge-ui/sinter/next/req-dedupe";
 import "@tiaforge-ui/sinter/next/fail";
 import { resource } from "@tiaforge-ui/sinter/next/res";
-import { returns } from "@tiaforge-ui/sinter/next/res-return";
 import { on, listen } from "@tiaforge-ui/sinter/next/events";
 import { read, model } from "@tiaforge-ui/sinter/next/model";
 import { handlers } from "@tiaforge-ui/sinter/next/handlers";
@@ -14,7 +13,8 @@ import { items } from "@tiaforge-ui/sinter/next/items";
 import { through } from "@tiaforge-ui/sinter/next/res-write";
 import { keepModel } from "@tiaforge-ui/sinter/next/persist";
 import { $k } from "@tiaforge-ui/sinter/next/helpers";
-import { ordered } from "@tiaforge-ui/sinter/next/locale";
+import { focus } from "@tiaforge-ui/sinter/next/focus";
+import { dlg, dialogs } from "@tiaforge-ui/sinter/next/dialog";
 const T = ["\n      <li>\n        <strong></strong>\n        <small></small>\n        <a></a>\n        <button commandfor=edit command=show-modal>Edit</button>\n        <button>Delete</button>\n      </li>\n    ", "\n        <div role=group>\n          <input type=email>\n          <button type=button>×</button>\n        </div>\n      "];
 const PS = {"p":[,,,,,,,,,,,,,,,,,,,,19],"k":{"19":"{$i1}"},"r":[0,0,0,[4],0,0,0,0,[8,10,11,12],0,0,0,0,0,0,[18,20,21,22,23],[18,21,22],0,[18],0,[[20,0,[1,"$i1",0]]],[21],[22],[23]],"x":{"$locale":0,"$url":24,"$now":5,"$r.contacts":8,"$meta.contacts":3,"$r.addressbooks":7,"$meta.addressbooks":2,"$s0.**":15,"$s0.$error":14}};
 const f26 = ($) => ($.$s0.draft.emails[$k($.i)].value);
@@ -27,11 +27,12 @@ const H = [[{ e: "click", f: ($) => {$.$s0.draft = structuredClone($.c)
 }, w: [16], f: 1 }) }], [{ r: read, n: "text", f: ($) => ($.$s0.draft.fn_name), s: ($, v) => { $.$s0.draft.fn_name = v; }, w: [21] }], [{ r: read, n: "text", f: ($) => ($.$s0.draft.org), s: ($, v) => { $.$s0.draft.org = v; }, w: [22] }], [{ e: "click", f: ($) => {$.$s0.draft.emails.push({value: '', type_label: 'home'})
 }, w: [18] }]];
 page(PS, T, (pg) => {
-  resource(pg, "contacts", ($) => "/api/contacts", { k: ["account_id","uid","addressbook_href"], s: "contacts", o: "fn_name", x: [ordered] });
+  resource(pg, "contacts", ($) => "/api/contacts", { k: ["account_id","uid","addressbook_href"], s: "contacts", o: "fn_name" });
   resource(pg, "addressbooks", ($) => "/api/contacts", { k: ["account_id","href"], s: "addressbooks" });
-  returns(pg, ["contacts"]);
+  dialogs(pg);
   listen(pg, ["input","change","click","toggle","submit"]);
   handlers(pg, H, { ...items(pg) });
+  focus();
   tpl(0);
   tpl(1, (n) => {
     const e = at(n, [1,1]);
@@ -50,11 +51,12 @@ page(PS, T, (pg) => {
     on(root(5), 6);
     const e4 = root(6);
     on(e4, 7);
-    model(e4, "text", ($) => ($.$s0.draft.fn_name), [21]);
+    dlg(e4, () => { model(e4, "text", ($) => ($.$s0.draft.fn_name), [21]); }, [21]);
     const e5 = root(7);
     on(e5, 8);
-    model(e5, "text", ($) => ($.$s0.draft.org), [22]);
-    list(root(8), 1, ($) => ($.$s0.draft.emails), [18], { i: "e", x: "i", ri: 1, d: [20], h: 1 });
+    dlg(e5, () => { model(e5, "text", ($) => ($.$s0.draft.org), [22]); }, [22]);
+    const e6 = root(8);
+    dlg(e6, () => { list(e6, 1, ($) => ($.$s0.draft.emails), [18], { i: "e", x: "i", ri: 1, d: [20], h: 1 }); }, [18]);
     on(root(9), 9);
   });
 });

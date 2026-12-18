@@ -39,7 +39,6 @@ const PREFETCH = later('phase 3', 'next-page data (prefetch.ts)');
 const BACK = later('phase 3', 'Back restores a page\'s resources as they were left (without `cache`)');
 const TRANSITION = later('phase 3', 'view transitions between pages');
 const NAVIGATION = later('phase 3', 'the navigation chain (links.ts): `sn-navigate` handlers and guards, `navigate()` to this page');
-const DIALOGS = later('none yet', 'bindings in a closed dialog wait for it to open (main\'s deferral): no task yet');
 const PROPS = later('none yet', 'a component whose props are equal values again keeps its subtree (main\'s props comparison): no task yet');
 // main's interpreter
 const ANCHORS = internals('main\'s anchors of a row that is one branch (an empty comment per row): the next back end gives the branch its own');
@@ -78,7 +77,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   'test/behaviour/anchors.test.ts': {
     'reserved comments: only the exact anchor forms > the page: author comments beside and in a list are left alone, by the runtime and the early script': FIRST_PAINT,
     'the runtime > a branch and its else, rows whose content renders nothing': ANCHORS,
-    'the runtime > a list inside a closed dialog renders when it opens': DIALOGS,
     'the runtime > a recursive component whose props are the same values again does not render its subtree again; another value does': PROPS,
     'the runtime > a tree replaced by a copy of the path to a change: that path renders again, the components beside it whose props are the same do not': PROPS,
     'the runtime > a copy of the path through a component used inside itself, with tree slots: what is beside the path does not render again': PROPS,
@@ -104,7 +102,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   },
   'test/behaviour/component-fuzz.test.ts': { '*': FIRST_PAINT },
   'test/behaviour/component-scripts.test.ts': {
-    'refs inside a closed dialog, the dialog itself included, are set at mount; its other bindings and components wait': DIALOGS,
   },
   'test/behaviour/components.test.ts': {
     'slot content the build decides or unrolls stays its writer\'s > a `data-sn-if` the first paint decides: its branch emits the writer\'s events and is outside the box\'s styles': FIRST_PAINT,
