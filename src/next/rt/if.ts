@@ -36,7 +36,7 @@ function anchor(a: Node, f: Fn, d: number[], pick: (v: any, $: any) => [number, 
   const p: Page & { wt?: Array<() => void>; nd?: () => void } = C.p, st: Anchor = ((a as any).sni ??= { e: endOf(a), b: -1, o: [] });
   if (st.w) return;
   const r = ($: any) => {
-    const [t, s] = pick(f($), $), M = p.M?.[t], make = (n: Node) => under(p, st.s, st.o, ($) => M?.(n, $));
+    const [t, s] = pick(f($), $), make = (n: Node) => under(p, st.s, st.o, ($) => p.M?.[t]?.(n, $));
     // a template the rest module has (split.ts): what is shown stays until it ran, then this runs again in the same
     // pass (a paint pass's wait is dropped once the wire pass ran: that one waits too)
     if (t >= 0 && p.T[t] == null) {
@@ -48,7 +48,7 @@ function anchor(a: Node, f: Fn, d: number[], pick: (v: any, $: any) => [number, 
       ch || p.fo?.(a);
       drop(st.o);
       // (not a drawn branch the paint pass is about to adopt, dom.ts `clone`)
-      while (a.nextSibling != st.e && !(DRAW && (a.nextSibling as any).snd)) a.nextSibling!.remove();
+      for (let n: any; (n = a.nextSibling) != st.e && !(DRAW && n.snd);) n.remove();
       st.b = t + 1;
       st.s = s;
       if (t >= 0) { const n = clone(t); make(n); put(n, st.e); }
@@ -58,7 +58,7 @@ function anchor(a: Node, f: Fn, d: number[], pick: (v: any, $: any) => [number, 
       st.s ? s != st.s && Object.assign(st.s, s) : (st.s = s);
       st.w ? s != st.s && again(st.o) : make(a.nextSibling!);
     }
-    if (p.w) st.w = 1;
+    st.w ||= p.w as 1;
   };
   bind(d, r);
   if (p.w) C.o.push(st.o);
