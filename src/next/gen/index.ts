@@ -212,7 +212,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   // (`sn-error`, CONTRACT.md)
   if (res.length) imr.side(RT + 'fail');
   // `data-sn-signed-in`: signed out (and its condition true), the visitor goes to sign in and the page does not mount
-  const si = ir.si ? [`  if (${im.rt('signed-in', 'guard')}(${P()}, ${JSON.stringify({ s: ir.si.t.s, k: ir.si.t.k })}, ${JSON.stringify(ir.si.i)}${ir.si.f != null ? `, ${cx.fn(ir.si.f)}` : ''})) return;`] : [];
+  const si = ir.si ? [`  if (${im.rt('signed-in', ir.si.f != null ? 'guardUrl' : 'guard')}(${P()}, ${JSON.stringify({ s: ir.si.t.s, k: ir.si.t.k })}, ${JSON.stringify(ir.si.i)}${ir.si.f != null ? `, ${cx.fn(ir.si.f)}` : ''})) return;`] : [];
   const made = ids.map((t) => {
     if (!toRest.has(t)) return emitTemplate(cx, t, '  ');
     cx.im = imr;

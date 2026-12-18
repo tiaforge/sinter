@@ -711,8 +711,9 @@ branch a stored token opens once its resource loads is written before its anchor
   calls **`guard(pg, { s, k }, signIn, f?)`** (signed-in.ts) after `url()`: no token stored and `f` true, the visitor
   goes to `signIn` (`replace`, the return URL as api.ts stores it), the document is hidden, and the mount returns
   (`pg.si`). Asked again when req-token.ts's `T.changed` runs, until the page is destroyed (a 401 that took the token;
-  `signOut()` does not call it, so it leaves the page to its handler). With `f`, also after a `$url` change's flush
-  and its history write (url.ts `Loc.a`, set in the wire pass; url-write.ts calls it), so the return URL has the change.
+  `signOut()` does not call it, so it leaves the page to its handler). With `f` the page calls **`guardUrl`** (the same
+  arguments): also after a `$url` change's flush and its history write (url.ts `Loc.a`; url-write.ts calls it), so the
+  return URL has the change.
 
 ## CSP, font preloads, `data-sn-preload` (tasks 1.17, 1.19)
 
