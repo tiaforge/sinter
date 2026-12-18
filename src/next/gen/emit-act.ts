@@ -79,7 +79,6 @@ const onUrl = (cx: Cx, b: Binding) => b.w?.[0] != null && cx.ir.ps.p[b.w[0] as n
 /** `act({ … })` (act.ts `ActDef`) for an action. */
 function action(cx: Cx, a: ActionDef): string {
   const im = cx.ri ?? cx.im;
-  if (a.retry) cx.later('`data-sn-retry`', 'phase 2');
   const o: string[] = [`m: ${lit(a.method)}`];
   if (a.call) o.push(`c: [${cx.fn(a.call.args)}, ${cx.fn(a.call.run)}]`);
   else {
@@ -100,6 +99,7 @@ function action(cx: Cx, a: ActionDef): string {
   if (a.confirm != null) o.push(`k: ${cx.fn(a.confirm)}`);
   if (a.when != null) o.push(`h: ${cx.fn(a.when)}`);
   if (a.debounce) o.push(`d: ${a.debounce}`);
+  if (a.retry) o.push(`r: ${lit(a.retry)}`);
   if (a.optimistic != null) {
     const f = cx.fn(a.optimistic);
     o.push(`o: ${im.rt('act', 'opt')}(${f})`);

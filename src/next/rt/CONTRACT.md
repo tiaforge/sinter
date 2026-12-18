@@ -284,8 +284,14 @@ imports `@tiaforge-ui/sinter/next/fail` on pages with resources (1.8, as api; 1.
   failure shown on the form (fields.ts `fields`, given as `fe` on pages with the compiler's `fields` feature), else
   `catch` with `$error`, else a 401 to the API's sign-in page (api.ts `signIn`), else `unhandled`. `fm: form`
   (form.ts) where the body is the form's fields or form-encoded. fns.ts's `B.n` counts debounced runs and queued
-  actions (render()'s busy). Optimistic changes (`o`) and write-through (`ap`): task 1.11, below. Not yet:
-  `data-sn-retry` (phase 2): `Cx.later`.
+  actions (render()'s busy). Optimistic changes (`o`) and write-through (`ap`): task 1.11, below. `data-sn-retry`
+  (phase 2): `r: "<policy>"`; its request (a call: each request it sends, `{ ...policy, ...init }`) carries `retry` and
+  a `stop` signal, which a newer `latest` trigger aborts (the waiting write ends; a running try is never aborted).
+- **retry.ts** (phase 2): `@tiaforge-ui/sinter/retry` under the next back end (build/plugin.ts `MAIN_RT`), main's
+  `retry({ policies, get })` with main's shape (`has`, `wrap(method, url, init, headers, layer, env)`), so render()
+  hands over main's policy object. `retry()` puts one `R.wrap` in place (`use()`, after the token's) that sends a request
+  through `cfg.retry.wrap(…)` unless its init says `retry: false` (res-refresh.ts's background loads); `L.waiting`
+  counts requests waiting between tries (render()'s settle). The probe is `cfg.sessionProbe`.
 - **fields.ts** sets the form's `$error` through scope.ts's new `sidOf(el)` (the sid `state()` keeps on the element) and
   marks `ps.x['$s<sid>.$error']`.
 - **`then`** on a resource (exec.ts `after`, not named `then`: a module exporting `then` is a thenable, `await import()`

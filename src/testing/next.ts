@@ -54,6 +54,7 @@ import * as lazyRt from '../next/rt/lazy.js';
 import * as localeRt from '../next/rt/locale.js';
 import * as clockRt from '../next/rt/clock.js';
 import * as resRefresh from '../next/rt/res-refresh.js';
+import * as retryRt from '../next/rt/retry.js';
 import * as messageFormat from '../messages/format.js';
 import * as computed from '../next/rt/computed.js';
 import * as persist from '../next/rt/persist.js';
@@ -193,6 +194,10 @@ export function mountNext(doc: Document, o: NextMount): NextApp {
   api.cfg.onError = config.onError as typeof api.cfg.onError;
   api.cfg.confirm = config.confirm;
   api.cfg.fieldErrors = config.fieldErrors as typeof api.cfg.fieldErrors;
+  // retry policies (main's `retry()` object has the shape retry.ts calls), through retry.ts's request wrap
+  // (read through: a test configures them while the page runs)
+  for (const k of ['retry', 'sessionProbe'] as const) Object.defineProperty(api.cfg, k, { get: () => config[k], set() {}, configurable: true, enumerable: true });
+  retryRt.use();
   const locale = config.locale;
   helpersRt.L.get = locale ? () => locale.get() : undefined;
   api.cfg.locale = locale;
@@ -206,6 +211,12 @@ export function mountNext(doc: Document, o: NextMount): NextApp {
   // the action functions a `call` resource runs, counted while they run (main's `app.busy`)
   const counted = (f: unknown) => (typeof f != 'function' ? f : (...a: unknown[]) => {
     busy++;
+    // (while it is inside a request, the request counts it: main's call.ts; a request waiting between retries is not busy)
+    const c = a.at(-1) as { request?: (...x: unknown[]) => Promise<unknown> } | undefined;
+    if (c && typeof c.request == 'function') {
+      const q = c.request;
+      a[a.length - 1] = { ...c, request: async (...x: unknown[]) => { busy--; try { return await q(...x); } finally { busy++; } } };
+    }
     let r: unknown;
     try { r = (f as (...a: unknown[]) => unknown)(...a); } catch (e) { busy--; throw e; }
     if (r && typeof (r as Promise<unknown>).then == 'function') return (r as Promise<unknown>).finally(() => { busy--; });
@@ -272,7 +283,8 @@ export function mountNext(doc: Document, o: NextMount): NextApp {
     root: doc, pg, afterFlush,
     get page() { return pg.$; },
     get env() { return rtEnv; },
-    req: { get inflight() { return inflight; }, waiting: 0 },
+    // (requests waiting between retries: retry.ts's count)
+    req: { get inflight() { return inflight; }, get waiting() { return retryRt.L.waiting; } },
     // (debounced runs and queued actions too: handlers.ts's count, every page's; lazy loads in flight: lazy.ts's)
     get busy() { return busy + handlersB.n + lazyRt.L.b; },
     get isDirty() { return !pg.x && pg.q.length > 0; },

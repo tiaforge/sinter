@@ -96,7 +96,7 @@ describe('render() on the next back end', () => {
   });
 
   test('what the next back end does not generate yet fails the render, naming the task and the skip list', async () => {
-    await expect(render('<button data-sn-post="/api/x" data-sn-retry="writes">x</button>', next)).rejects.toThrow(/`data-sn-retry` \(phase 2\) yet\s.*test\/next\/skips\.ts/s);
+    await expect(render('<sn-resource name="a" src="/api/a"></sn-resource><sn-sync src="/api/events"><sn-event name="x" resource="a" op="refresh"></sn-event></sn-sync><p data-sn-text="a">x</p>', next)).rejects.toThrow(/server-event streams \(`<sn-sync>`\) \(phase 3\) yet\s.*test\/next\/skips\.ts/s);
     await expect(render('<p data-sn-text="1">x</p>', { ...next, firstPaint: true })).rejects.toThrow(/main's early script/);
   });
 });

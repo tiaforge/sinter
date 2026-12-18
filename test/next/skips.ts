@@ -36,10 +36,8 @@ const SIGNED_IN = later('phase 2', '`data-sn-signed-in` with a condition, when a
 const EACH = later('phase 2', '`each` resources');
 const IMAGES = later('phase 2', 'remote images');
 const POST = later('phase 2', 'POST resources');
-const REFRESH = later('phase 2', '`refresh` on a resource');
 const RETURN = later('phase 2', 'resources loaded again on `pageshow` (bfcache) and `online` (req-refresh)');
 const OPTIONS = later('phase 2', '`data-sn-options`');
-const RETRY = later('phase 2', '`data-sn-retry`');
 const QUERY_LINKS = later('phase 2', 'same-page query links');
 const STREAMS = later('phase 3', 'server-event streams (`<sn-sync>`)');
 const PREFETCH = later('phase 3', 'next-page data (prefetch.ts)');
@@ -66,7 +64,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'the page module takes over without changing what was shown, then fills in data': FIRST_PAINT,
   },
   'docs/recipes/offline-draft.test.ts': {
-    'a draft typed while offline is sent once the connection is back, with one key': RETRY,
   },
   'docs/recipes/pagination.test.ts': {
     'moves to the next page with a cursor': KEYSET,
@@ -382,21 +379,7 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     '<sn-resource then> > `each`: once per source that answers, with that source\'s items': STREAMS,
   },
   'test/behaviour/retry.test.ts': {
-    'a network error waits, probes the session, and sends again with the same key': RETRY,
-    'each trigger has its own key': RETRY,
-    'a probe that keeps failing waits longer; a 401 ends the write': RETRY,
-    'a 5xx is a failed try: no probe; the policy gives up after its retries': RETRY,
-    'other 4xx fail at once': RETRY,
-    '429 waits for Retry-After, and fails at once when that is after the last allowed try': RETRY,
-    'a retried DELETE that finds nothing succeeded; a first try that finds nothing fails': RETRY,
-    '`latest`: a newer trigger replaces the write waiting for a retry': RETRY,
-    'leaving the page asks while a write waits': RETRY,
-    '`online` ends the wait': RETRY,
-    'maxAge: no new try once it has passed': RETRY,
-    'an unknown policy fails the action; with no retry policies configured, the write is sent once': RETRY,
-    '`retry.get`: loads are retried, background refreshes are not': REFRESH,
     '`retry.get` leaves background refreshes of an `each` resource to `refresh` too': EACH,
-    'a call with a policy: each request it sends follows it, with a key of its own; the function runs once': RETRY,
   },
   'test/behaviour/return.test.ts': {
     'pageshow after a bfcache restore and online refetch the resources; an embedded or `when`-false one is not requested': RETURN,

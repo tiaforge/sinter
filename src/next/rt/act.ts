@@ -14,7 +14,7 @@
 // An optimistic change (`o`, res-optimistic.ts `opt`) is made as the action starts (after `when` and the question);
 // its request's success commits it, a failure (or a `latest` trigger replacing a waiting one) drops it. On a success,
 // write-through (`ap`, res-write.ts `through`) applies the response after the commit and before `then`, so `then`
-// has the last word (main's order). Not here yet: `data-sn-retry` (phase 2), refused by the generator (`Cx.later`).
+// has the last word (main's order). `data-sn-retry` (`r`): its requests carry the policy and a `stop` signal (retry.ts).
 import type { Fn, Page } from './core.js';
 import { listen } from './env.js';
 import { SinterError, isAbort, send, toError } from './req.js';
@@ -62,6 +62,8 @@ export interface ActDef {
   d?: number;
   /** the optimistic change (res-optimistic.ts `opt`): made as it starts, its `settle(ok)` returned */
   o?: (pg: Page, s: any, el: Element) => Settle;
+  /** `data-sn-retry`: the retry policy of its requests (retry.ts; a call's: each request it sends, a key each) */
+  r?: string;
   /** write-through (res-write.ts `through`): applies a success's response, before `then` */
   ap?: (pg: Page, s: any, m: string, url: string, body: unknown, result: unknown) => void;
 }
@@ -70,7 +72,7 @@ export interface ActDef {
 type Settle = (ok?: unknown) => void;
 
 /** An element's runs: how many are running, the queued ones, the one waiting (`latest`), the controls disabled. */
-interface St { n: number; q: Array<() => void>; w: (() => void) | null; off: HTMLInputElement[] | null; d?: Settle }
+interface St { n: number; q: Array<() => void>; w: (() => void) | null; off: HTMLInputElement[] | null; d?: Settle; r?: AbortController }
 
 /** An action function's `signal` on page `pg`: aborted when the page is hidden (pagehide), then a new one. */
 function hide(pg: Page & { hd?: AbortController }): AbortSignal {
@@ -117,7 +119,8 @@ function fire(pg: Page, a: ActDef, el: any, rs: any, e: Event | null): void {
     const run = () => void send_(pg, a, el, rs, st, url, body, u, d);
     if (!st.n) run();
     // (`latest`: the waiting one it replaces is rolled back)
-    else if (a.q == 2) { st.w ? st.d?.() : B.n++; st.w = run; st.d = d; }
+    // (and the running one's retry, if it waits for one, ends: `stop`)
+    else if (a.q == 2) { st.w ? st.d?.() : B.n++; st.w = run; st.d = d; st.r?.abort(); }
     else { B.n++; st.q.push(run); }
   };
   // a question first: the action runs only when the user agrees (`configure({ confirm })`, else the browser's; a
@@ -142,14 +145,16 @@ async function send_(pg: Page, a: ActDef, el: any, rs: any, st: St, url: string,
     for (const x of st.off) x.disabled = true;
   }
   try {
+    // `data-sn-retry`: the policy, and what ends its tries (a newer `latest` trigger)
+    const r = a.r ? { retry: a.r, stop: (st.r = new AbortController()).signal } : null;
     let result;
     if (a.c) {
-      try { result = await a.c[1](body, { signal: hide(pg), request: send, el }); } catch (x) {
+      try { result = await a.c[1](body, { signal: hide(pg), request: r ? (x, i) => send(x, { ...r, ...i }) : send, el }); } catch (x) {
         if (x instanceof SinterError || isAbort(x)) throw x;
         const d = (x instanceof Error ? x.message : typeof x == 'string' ? x : '') || null;
         throw new SinterError(null, x, d ?? String(x), d);
       }
-    } else result = await send(url, { method: a.m, body });
+    } else result = await send(url, { method: a.m, body, ...r });
     // a success keeps the optimistic change, under what write-through and `then` write
     d?.(1);
     // the page is gone (a navigation): the write went through, but its write-through and `then` were that page's

@@ -14,14 +14,19 @@
 import type { Page } from './core.js';
 import { clear, hidden, href, listen, now, random, timeout } from './env.js';
 import { mark } from './core.js';
-import { GONE, R, isAbort, raw, readBody, toError, type SinterError } from './req.js';
+import { GONE, R, isAbort, raw, readBody, toError, type SinterError, type Wrap } from './req.js';
 import { at, fail, sort, type Res, type ResExt } from './res.js';
-
-/** The version of the last GET response by absolute URL (the wrap's, installed with the first refresh). */
-let V: Map<string, string | null> | undefined;
 
 /** A response's version: its `ETag`, else its `Last-Modified` (a 2xx or a 304 only). */
 const versionOf = (res: Response) => (res.ok || res.status == 304 ? res.headers.get('ETag') ?? res.headers.get('Last-Modified') : null);
+
+/** The version of the last GET response by absolute URL, which the wrap keeps (put in place with the first refresh). */
+const V = new Map<string, string | null>();
+const W: Wrap = async (c, go) => {
+  const res = await go();
+  if (c.m == 'GET') V.set(c.u, versionOf(res));
+  return res;
+};
 
 /** Stores response body `b` as res.ts's load does (its own copy: a page without `refresh` pays nothing for it). */
 const store = (r: Res, b: unknown) => {
@@ -41,14 +46,7 @@ const store = (r: Res, b: unknown) => {
 
 /** The extension: `ms`, the age at which the resource loads again. */
 export const refresh = (ms: number): ResExt => (r, pg: Page) => {
-  if (!V) {
-    const v = (V = new Map());
-    R.wrap.push(async (c, go) => {
-      const res = await go();
-      if (c.m == 'GET') v.set(c.u, versionOf(res));
-      return res;
-    });
-  }
+  R.wrap.includes(W) || R.wrap.push(W);
   const m = r.meta, k = () => { const n = pg.ps.x['$meta.' + r.name]; n != null && mark(pg, n); };
   // `wait`: until the next refresh; `due`: one fell due while hidden; `s`: the version of the data shown (its URL,
   // version, the response, the data it stored and what `then` got)
@@ -63,7 +61,7 @@ export const refresh = (ms: number): ResExt => (r, pg: Page) => {
     // another load since (it stores its own response): this one is dropped
     const gone = () => r.u !== u || m.loadedAt !== at || pg.x;
     try {
-      const res = await raw(u, { signal: c.signal, priority: r.o.lo ? 'low' : void 0 });
+      const res = await raw(u, { signal: c.signal, priority: r.o.lo ? 'low' : void 0, retry: false });
       if (gone()) return;
       const v = versionOf(res);
       if (s && s.u == u && s.d === r.data && (res.status == 304 || v == s.v)) {
@@ -93,7 +91,7 @@ export const refresh = (ms: number): ResExt => (r, pg: Page) => {
   };
   // each load that stored data (res.ts's, embedded, this module's) starts the clock again, and its version is the data's
   r.ok.push((b, x) => {
-    const u = r.u, v = u != null && b !== void 0 ? V!.get(new URL(u, href()).href) : null;
+    const u = r.u, v = u != null && b !== void 0 ? V.get(new URL(u, href()).href) : null;
     s = v ? { u: u!, v, b, d: r.data, x } : null;
     wait = ms;
     arm();

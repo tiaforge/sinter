@@ -40,6 +40,9 @@ export interface SendInit {
   signal?: AbortSignal | null | undefined;
   /** `low`: data nobody can see yet */
   priority?: 'low';
+  /** retry.ts: the retry policy (`false`: none, the GET policy neither); `stop` ends the tries */
+  retry?: string | false;
+  stop?: AbortSignal;
 }
 
 /** One send, as the wraps see it: its API, method, absolute URL, the headers it goes with (a wrap may change them before `go`), the caller's init. */
