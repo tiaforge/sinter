@@ -176,6 +176,8 @@ function result(parts: CompiledParts, html: string, module: string, paint = part
     ...(parts.check ? { check: parts.check } : {}), ...(parts.images ? { images: parts.images } : {}), ...(paint !== undefined ? { paint } : {}),
     ...(parts.unheld ? { unheld: parts.unheld } : {}), ...(parts.waits ? { waits: parts.waits } : {}), ...(parts.remoteWidths ? { remoteWidths: parts.remoteWidths } : {}),
     ...(parts.unlistedOrigins ? { unlistedOrigins: parts.unlistedOrigins } : {}),
+    // (a page that reads `$url`: its same-page links load in place, so its Speculation Rules leave out its own URLs)
+    ...(parts.ir.urlReads ? { sameLinks: true as const } : {}),
   };
 }
 
