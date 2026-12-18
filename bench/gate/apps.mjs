@@ -65,9 +65,10 @@ export const weather = {
   // the app's files are part of the build
   key: () => {
     const root = path.join(REPO, 'examples/weather'), h = crypto.createHash('sha256');
-    for (const f of fs.readdirSync(root, { recursive: true }).filter((f) => !/(^|\/)(node_modules|dist|\.sinter)(\/|$)/.test(f)).sort()) {
-      const p = path.join(root, f); if (fs.statSync(p).isFile()) h.update(f + '\0').update(fs.readFileSync(p));
-    }
+    // (walked by hand: a recursive readdir enters node_modules, whose sinter link loops back to the repository)
+    const files = [], walk = (d) => { for (const e of fs.readdirSync(path.join(root, d), { withFileTypes: true })) { if (/^(node_modules|dist|\.sinter)$/.test(e.name)) continue; const f = d ? `${d}/${e.name}` : e.name; if (e.isDirectory()) walk(f); else if (e.isFile()) files.push(f); } };
+    walk('');
+    for (const f of files.sort()) h.update(f + '\0').update(fs.readFileSync(path.join(root, f)));
     return h.digest('hex').slice(0, 12);
   },
 };
