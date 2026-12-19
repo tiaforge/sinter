@@ -231,8 +231,10 @@ export function flush(p: Page): void {
   // its next round, not another flush)
   p.f = 1;
   wire(p);
-  if (DEV) p.dv?.b(p.q);
+  // (the dev checks look at each round, as main's `beforeFlush` / `afterFlush` at each pass: a handler an effect runs,
+  // an island's event in the middle of a binding's write, marks its writes for the next round)
   for (let round = 0; p.q.length && round < 100; round++) {
+    if (DEV) p.dv?.b(p.q);
     const hit = new Map<Fx, boolean>();
     const q = PROPS ? (p.m = p.q) : p.q;
     p.q = [];
@@ -248,8 +250,8 @@ export function flush(p: Page): void {
     }
     for (const f of [...hit.keys()].sort((a, b) => a.i - b.i)) if (!f.x) { C.t = hit.get(f)!; run(f); }
     C.t = false;
+    if (DEV) p.dv?.a();
   }
-  if (DEV) p.dv?.a();
   p.f = 0;
 }
 

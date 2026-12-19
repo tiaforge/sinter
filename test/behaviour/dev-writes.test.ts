@@ -40,6 +40,17 @@ describe('warning 36: a change no mark reaches', () => {
     expect(w36(r)).toEqual([]);
   });
 
+  test('silent for a handler run in the middle of a flush (an island\'s event from a prop\'s write): its marks are the next round\'s, and a later flush does not name its write', async () => {
+    if (!customElements.get('x-ping36')) customElements.define('x-ping36', class extends HTMLElement { set n(v: number) { if (v > 0) this.dispatchEvent(new CustomEvent('ping', { bubbles: true })); } });
+    const r = await render(`<main data-sn-state="{ go: 0, xs: [1, 2], k: 0 }" data-sn-on-ping="xs[0] = xs[0] + 5">
+      <x-ping36 data-sn-with="{ n: go }"></x-ping36><p data-sn-text="xs[0] + ':' + k"></p>
+      <button id="go" data-sn-on-click="go = go + 1"></button><button id="k" data-sn-on-click="k = k + 1"></button></main>`, { strict: false });
+    await click(r, '#go');
+    await click(r, '#k');
+    expect(r.root.querySelector('p')!.textContent).toBe('6:1');
+    expect(w36(r)).toEqual([]);
+  });
+
   test('a write reaches what is below it; `*`, `#`, `~`, an unfilled `{name}` stand for a segment, `**` for the rest', () => {
     expect(covers(['$s0', 'sel'], ['$s0', 'sel', 'n'])).toBe(true);
     expect(covers(['$s0', 'sel', 'n'], ['$s0', 'sel'])).toBe(false);

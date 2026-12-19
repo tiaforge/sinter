@@ -832,8 +832,9 @@ builds are identical with and without them).
   __SN_DEV__` (not an export: one would move the build's bridge keys, `s<module>_<export>`); the build's transform
   writes `__SN_DEV__` false (build/plugin.ts, as `__SN_DRAW__`), and the minifier drops what it guards. Unbundled
   (render(), the dev server) the hooks are in, and inert without `Page.dv`.
-- **The hooks** (`Page.dv`, `DevHooks`, set by `dev(pg)`): `b(q)` as a flush starts (after the wire pass, with its marks),
-  `a()` as it ends (core.ts); `w(code, …args)`, main's `app.warn` (dom.ts: a root id twice, 1, a refused URL, 7, a
+- **The hooks** (`Page.dv`, `DevHooks`, set by `dev(pg)`): `b(q)` as each round of a flush starts (after the wire pass,
+  with its marks), `a()` as it ends (core.ts; main's `beforeFlush` / `afterFlush` at each pass: a handler run in the
+  middle of a round, an island's event from a prop's write, marks for the next round, which checks its writes); `w(code, …args)`, main's `app.warn` (dom.ts: a root id twice, 1, a refused URL, 7, a
   refused style value, 8; fns.ts `run()` with no target: 20; url-write.ts a history call the browser refused, 26, in
   place of `pg.err`, an object written to `$url`, 27; fail.ts a failure nothing handled, 16, on the page whose root holds
   the target, of the pages with resources); `d(key)` (list.ts, a key a run gave already: 11; a list of primitives
