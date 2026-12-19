@@ -166,3 +166,24 @@ test('a transition aborted while it runs (the page navigates away) leaves no unh
     process.off('unhandledRejection', on);
   }
 });
+
+// The page left names its element from its mount on, not once it has settled: Back (or a link followed) while its data
+// is still loading morphs too. (On the next back end the rest module runs once the page has settled: `split: 'late'`
+// holds it here; main's page module names it.)
+test('Back, or a link followed, before the page settled: its element is named, the name stored', async () => {
+  const session = memoryStorage();
+  const never = { 'GET /api/articles/one': () => new Promise<never>(() => {}) };
+  const page = await render(DETAIL, { session, url: '/article/one', split: 'late', requests: mockRequests(never as never) });
+  await fire(page, 'pageswap', { viewTransition: transition().vt, activation: { entry: { url: 'http://localhost/' }, navigationType: 'traverse' } });
+  expect(page.root.querySelector('h1')!.style.viewTransitionName).toBe(ident('article-one'));
+  expect(JSON.parse(session.getItem('sn:vt')!).v).toBe('article-one');
+
+  const r = await render(LIST, { session, split: 'late', requests: mockRequests({ 'GET /api/articles': { articles: [{ slug: 'one', title: 'One' }, { slug: 'two', title: 'Two' }] } }) });
+  // (its data loaded; on next its rest module still held)
+  await r.settle();
+  const imgs = [...r.root.querySelectorAll('img')];
+  expect(imgs.length).toBe(2);
+  r.root.querySelectorAll('a')[1]!.click();
+  await fire(r, 'pageswap', { viewTransition: transition().vt, activation: { entry: { url: 'http://localhost/article/two' }, navigationType: 'push' } });
+  expect(imgs.map((i) => i.style.viewTransitionName)).toEqual(['', ident('article-two')]);
+});

@@ -1088,10 +1088,13 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    `b` (by the absolute URL its resource code computes) as res.ts stores a response (select, key, order, total, pager
    meta; loaded), so the first drawing draws every response that came before the document was parsed. A body that
    comes after the drawing draws the page again (3: what was drawn removed, then the drawing, a new queue), unless
-   the runtime has taken the queue (`sn$q` is not that drawing's array: the runtime renders it) or a visitor's events
+   the runtime has taken the queue (`sn$q` is not that drawing's array, `!==`: a drawing that queued nothing has `[]`,
+   which `==` the runtime's 0; the runtime renders it) or a visitor's events
    are queued (`sn$e` not empty: their targets stay; the runtime renders it). Not drawn: a resource with `then`, and
    one whose data picks a template holding a component's script (emit-draw.ts `cmpGated`: the script fills its
    element after the runtime's paint, so what follows it would move): their branches are the runtime's.
+   Without a response, next-page data (`sn:p:`, prefetch.ts, under 30 s old; res-ahead.ts takes it at mount) is drawn
+   as the runtime shows it (after the cache entry; loading; not a pager's nor a `cmpGated` one's) and left in place.
    **Runtime side** (compiled out without a draw module, `DRAW`). A load's start (res.ts `go`) asks handover.ts's `R.ed(url)`: an entry of that URL with a `b` is
    stored at once, as a load that worked (the paint pass renders, and adopts, what the draw drew; `$meta.loading`
    stays false), and the load still sends its request: it takes the entry in `R.inner` as before (signature checked,
@@ -1437,8 +1440,11 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
 
 ## View transitions (phase 3: rt/transition.ts, swap.ts)
 
-- `data-sn-transition` binds `data-sn-vt` (the compiler's). `transition(pg)` (the rest module's, pages with the
-  `transition` feature): on `pageswap` the followed link's row element is named (`leave`: its name stored as `sn:vt`
+- `data-sn-transition` binds `data-sn-vt` (the compiler's). `transition(pg)` (pages with the `transition` feature; a
+  split page's first-render module's, from the mount on, as main's page module: the rest module runs once the page has
+  settled, and Back or a link followed before then named nothing, e2e/navigation's Back with a slow API 0 of 4 morphs,
+  now 4 of 4; first-render file +~840 B gzip, the rest module as much less; a page with swaps keeps it in its rest
+  module, which loads the nav file whose swap names the pair: RealWorld unchanged): on `pageswap` the followed link's row element is named (`leave`: its name stored as `sn:vt`
   with the time), on `pagereveal` the element of the pending name (`arrive`, at most PENDING_MAX old, removed), both
   until the transition finishes; reduced motion names nothing. The page-load transitions get sinter's types
   (`vtTypes`). A swap does the same itself (swap.ts: `leave` before `sn-pageswap`, `morphHeld()` then `arrive` after
@@ -1463,5 +1469,7 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   +233 B gzip, the item page's draw +263 B; a first visit (nothing pending) unchanged (item FCP 604 -> 572, list
   identical files, 7 runs); a morph navigation list -> item paints later, held for the draw (reveal +180..+194 ms,
   FCP +150..+170, 9 runs, item files cold or cached), and morphs 9/9 (0/9 before).
-- Not yet: the page left names its element only once its rest module has run (`pageswap` in transition.ts): a link
-  followed or Back before the page settled morphs nothing (e2e/navigation's Back with a slow API, 2 of 3 runs).
+- The draw draws next-page data (rt/res-ahead.ts's `sn:p:` entry, under 30 s old, left for the runtime to take: the
+  runtime shows it at mount), so a held first paint shows the data prefetched on hover (e2e/navigation step 3).
+- Not yet: a page with swaps names its element on a page load only once its rest module has run (Back or a link to a
+  page off the swap list before then morphs nothing).

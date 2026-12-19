@@ -302,9 +302,13 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   const lists = [...ir.roots, ...ir.templates.flatMap((t) => t?.nodes ?? [])].some((nd) => nd.b.some((b) => b.k == 'for' || b.k == 'if'));
   // props the same values again keep a component's subtree (props.ts): pages with choices or a component's definition
   const comps = [...ir.roots, ...ir.templates.flatMap((t) => t?.nodes ?? [])].some((nd) => nd.b.some((b) => b.k == 'ch' || (b.k == 'for' && ir.templates[b.x!]?.item?.startsWith('$p'))));
+  // `data-sn-transition` (transition.ts): page loads' morphs and transition types. Split, the first module's (the
+  // `pageswap` naming from the mount on: the rest module runs once the page has settled, and Back or a link followed
+  // before then named nothing); with swaps the rest module's still (a link or Back is the swap's once its nav file
+  // ran, which the rest module loads; RealWorld unchanged)
+  const vt = parts.features?.includes('transition'), vtEarly = !!vt && split && !opts.swap;
   const links = () => [
-    // `data-sn-transition` (transition.ts): page loads' morphs and transition types
-    ...(parts.features?.includes('transition') ? [`  ${imr.rt('transition', 'transition')}(${P()});`] : []),
+    ...(vt && !vtEarly ? [`  ${imr.rt('transition', 'transition')}(${P()});`] : []),
     // `data-sn-on-sn-navigate` (nav.ts `guards`): before same-page links, on the same chain
     ...(ir.ev?.includes('sn-navigate') ? [`  ${imr.rt('nav', 'guards')}(${P()});`] : []),
     // (the first render's when a resource's `then` navigates: the chain's from then on, `navThen`)
@@ -345,7 +349,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   const keyed = keys ? [`  ${im.rt('options', 'options')}(${P()});`] : [];
   // bindings in a closed dialog wait for it (dialog.ts): its listeners before the root listeners
   const dlgs = [...ir.roots, ...ids.flatMap((t) => ir.templates[t]!.nodes)].some((nd) => nd.dl) ? [`  ${im.rt('dialog', 'dialogs')}(${P()});`] : [];
-    const body = [...setup, ...keyed, ...si, ...res, ...(paged && !split ? [`  ${im.rt('res-page', 'pagers')}(${P()});`] : []), ...(cx.backs && !split ? [`  ${im.rt('res-back', 'backs')}(${JSON.stringify(cx.backs)}, ${P()});`] : []), ...(cached && !split ? [`  ${im.rt('res-cache-write', 'puts')}(${P()});`] : []), ...(split ? [] : returns(im)), ...dlgs, ...hs.listen, ...(split ? [] : [...hs.mount, ...links(), ...(syncs.length ? [`  if (${P()}.w) {`, ...syncs, '  }'] : [])]), ...nodes, ...(!split && opts.swap ? [NAV_LOAD] : []),
+    const body = [...setup, ...keyed, ...si, ...res, ...(paged && !split ? [`  ${im.rt('res-page', 'pagers')}(${P()});`] : []), ...(cx.backs && !split ? [`  ${im.rt('res-back', 'backs')}(${JSON.stringify(cx.backs)}, ${P()});`] : []), ...(cached && !split ? [`  ${im.rt('res-cache-write', 'puts')}(${P()});`] : []), ...(split ? [] : returns(im)), ...dlgs, ...hs.listen, ...(split ? [] : [...hs.mount, ...links(), ...(syncs.length ? [`  if (${P()}.w) {`, ...syncs, '  }'] : [])]), ...nodes, ...(vtEarly ? [`  ${im.rt('transition', 'transition')}(${P()});`] : []), ...(!split && opts.swap ? [NAV_LOAD] : []),
     // a dev build: the mount is over (rt/dev.ts `end`)
     ...(dev ? [`  ${im.rt('dev', 'end')}(${P()});`] : [])];
   const page = im.rt('core', 'page');

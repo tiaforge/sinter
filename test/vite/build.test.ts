@@ -188,7 +188,10 @@ test('a page that uses data-sn-transition gets the hold script in its own head s
     const files = (dir: string) => {
       const html = readFileSync(join(dir, 'index.html'), 'utf8'), m = /<script src="\/assets\/(app-head-[\w-]+\.js)" data-sn-head="\d+"><\/script>/.exec(html);
       const d = /<script async src="\/assets\/(index-draw-[\w-]+\.js)">/.exec(html);
-      return { html, tag: m, head: m ? readFileSync(join(dir, 'assets', m[1]!), 'utf8') : '', draw: d ? readFileSync(join(dir, 'assets', d[1]!), 'utf8') : '' };
+      // (the first-render and rest files, from their templates)
+      const f = /<template id="sn-f"><script async src="\/assets\/([\w-]+\.js)">/.exec(html), r = /<template id="sn-r"><script async fetchpriority="low" src="\/assets\/([\w-]+\.js)">/.exec(html);
+      const read = (x: RegExpExecArray | null) => (x ? readFileSync(join(dir, 'assets', x[1]!), 'utf8') : '');
+      return { html, tag: m, head: m ? readFileSync(join(dir, 'assets', m[1]!), 'utf8') : '', draw: d ? readFileSync(join(dir, 'assets', d[1]!), 'utf8') : '', first: read(f), rest: read(r) };
     };
     const at = async (name: string, html: string, options?: Parameters<typeof sinter>[0]) => {
       writeFileSync(page, html);
@@ -208,6 +211,9 @@ test('a page that uses data-sn-transition gets the hold script in its own head s
       expect(h.head).toMatch(/function\(\)\{h\(\);/);
       expect(h.head).toContain('sn:vt');
       expect(h.draw).toContain('pagereveal');
+      // the page left names its element from the mount on (the first-render file), not once it has settled (the rest)
+      expect(h.first).toContain('pageswap');
+      expect(h.rest).not.toContain('pageswap');
       // a page without a head function gets none for it (one more parser-blocking request on its first visit)
       const none = await at('hold-no-head', morph);
       expect(none.tag).toBeNull();
@@ -216,6 +222,9 @@ test('a page that uses data-sn-transition gets the hold script in its own head s
       const swaps = await at('hold-swap', early(morph), { swap: true });
       expect(swaps.head + swaps.draw).not.toContain('sn:vt');
       expect(swaps.draw).not.toContain('pagereveal');
+      // (with swaps, the rest module's still: a link or Back is the swap's once the nav file, which it loads, ran)
+      expect(swaps.first).not.toContain('pageswap');
+      expect(swaps.rest).toContain('pageswap');
     } finally {
       writeFileSync(page, original);
     }
