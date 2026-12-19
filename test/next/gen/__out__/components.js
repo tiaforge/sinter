@@ -6,6 +6,7 @@ import "@tiaforge-ui/sinter/next/fail";
 import { resource } from "@tiaforge-ui/sinter/next/res";
 import { backs } from "@tiaforge-ui/sinter/next/res-back";
 import { puts } from "@tiaforge-ui/sinter/next/res-cache-write";
+import { versions } from "@tiaforge-ui/sinter/next/res-refresh";
 import { returns } from "@tiaforge-ui/sinter/next/res-return";
 import { on, listen } from "@tiaforge-ui/sinter/next/events";
 import { handlers } from "@tiaforge-ui/sinter/next/handlers";
@@ -22,7 +23,7 @@ const H = [[{ e: "select", f: ($) => {$.$s0.sel = $.$event.detail
 })($); } }, w: [9] }]];
 open("/api/events", ["article_changed"]);
 page(PS, T, (pg) => {
-  resource(pg, "articles", ($) => "/api/articles", { k: ["slug"], s: "articles" });
+  resource(pg, "articles", ($) => "/api/articles", { k: ["slug"], s: "articles", x: [versions] });
   backs(["articles"], pg);
   puts(pg);
   returns(pg, ["articles"]);

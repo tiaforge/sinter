@@ -209,6 +209,37 @@ test('on a page with a stream, the version check applies to every reload, not on
   expect(text(r.root, 'b')).toBe('2');
 });
 
+test('on a page with a stream, a reload the stream asks with the version shown stores nothing; a new version is stored', async () => {
+  let tag = '"v1"';
+  const s = server(() => tag);
+  const stream = mockStream();
+  const requests = mockRequests({ 'GET /api/jobs': s.route });
+  const html = PAGE('', `<sn-sync src="/api/events"><sn-event name="jobs_changed" resource="jobs" op="refresh"></sn-event></sn-sync>`);
+  const r = await render(html, { requests, streams: { '/api/events': stream } });
+  await r.settle();
+  const before = gets(requests.calls), loads = +text(r.root, 'b');
+  s.state.jobs = [{ id: 1, state: 'not stored' }];
+  stream.emit('jobs_changed', {});
+  await r.settle();
+  expect([gets(requests.calls) - before, +text(r.root, 'b') - loads]).toEqual([1, 1]);
+  expect([states(r.root), text(r.root, 's')]).toEqual([['queued'], 'queued']);
+  tag = '"v2"';
+  stream.emit('jobs_changed', {});
+  await r.settle();
+  expect([states(r.root), text(r.root, 's')]).toEqual([['not stored'], 'not stored']);
+});
+
+test('on a page with `refresh`, `refresh()` with the version shown stores nothing either', async () => {
+  const s = server(() => '"v1"');
+  const requests = mockRequests({ 'GET /api/jobs': s.route });
+  const r = await render(PAGE('refresh="60s"', `<button data-sn-on-click="refresh(jobs)">reload</button>`), { requests });
+  await r.settle();
+  s.state.jobs = [{ id: 1, state: 'not stored' }];
+  r.root.querySelector('button')!.click();
+  await r.settle();
+  expect([gets(requests.calls), states(r.root), text(r.root, 'b'), text(r.root, 'p')]).toEqual([2, ['queued'], '2', 'idle']);
+});
+
 test('a page with neither `refresh` nor a stream has no version check: every reload is stored', async () => {
   const s = server(() => '"v1"');
   const requests = mockRequests({ 'GET /api/jobs': s.route });

@@ -187,8 +187,12 @@ Import the functions, never `globalThis` timers or `fetch` directly. req.ts's `R
   after each failure (up to 30 s, never below `ms`); nothing while hidden (one that fell due runs at
   `visibilitychange`), while a load runs, with no URL or signed out; a 401 that took the token reloads through res.ts.
   Versions: an `R.wrap` (installed with the first `refresh`) keeps each GET response's `ETag` / `Last-Modified` by
-  URL; a background response with the version of the data shown (`r.data` unchanged since) or a 304 stores nothing,
-  calls `r.ok` with what the stored load gave and moves `loadedAt`. A load res.ts starts meanwhile wins.
+  URL; a background response with the version of the data shown (its base unchanged since, `r.vs`) or a 304 stores
+  nothing, calls `r.ok` with what the stored load gave and moves `loadedAt`. A load res.ts starts meanwhile wins.
+  `versions` (the generator adds it to every resource of a page with a stream or a `refresh` but `call`, `for`, POST
+  and `file:`; main's versions on such a page): res.ts's loads follow the same rule, through `r.set` (a load's
+  response is a `set` after `loadedAt` moved); a 304 to one of them is still an error (main: unchanged). A version
+  holds while the base is what its load stored (none after a load the journal replayed writes on).
 - **res-post.ts** (phase 2): `post(body)`, the extension of a `method="POST"` resource (first in `x` but `ordered`):
   `r.w()` is the URL, a NUL and the body's JSON (the identity of a load: res.ts loads again when either changes), and
   `r.f` POSTs that body to that URL; loads of one URL and body share one request, aborted when no load waits (main's
@@ -371,7 +375,9 @@ imports `@tiaforge-ui/sinter/next/fail` on pages with resources (1.8, as api; 1.
   and app code write the base, the layers applied again over it (`show`, marks `$r.<name>`, and `$meta.<name>` when the
   total changes). A success commits the layer once the older ones settled; a failure drops it; a base write to an item
   drops a committed-but-waiting layer's write to the same item (main's rule). `optimistic(pg, change, run)` is the
-  app-facing one. Not here: main's journal replaying writes over a load's response (phase 3, with streams).
+  app-facing one. The journal (main's): writes that join a layered resource's base while a load runs (from where
+  res.ts sets `r.u`) are replayed on that load's response. `journal(pg)` (the rest module of a page with a stream,
+  before its streams) layers every resource of the page but `call`, `for` and POST ones.
 - **act.ts**: `ActDef.o` (`opt(f)`: the change code `f` run with the record's scope and `$f`) runs when the request
   starts (a throw is `unhandled`, the request still goes); `latest` dropping a waiting run drops its layer; success
   settles before `ap`, then `then`; failure settles before `catch`. `ActDef.ap` is `through(ap, S)` (res-write.ts),
@@ -1222,8 +1228,8 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   first paint: on HTTP/1 its connection competes with the page's files (Caley mail, 7 runs: FCP +32 ms; opened after
   the paint it is level with no early stream over 11 runs, HTTP/1 and HTTP/2). Not from the build's head file: on Caley the head file was a new parser-blocking request (no early requests
   there), 50 to 70 ms later on contacts (gate, phase 3). Pages without streams import nothing of it.
-- With swaps on, streams are handed over across a swap (see "Swaps"). Not here: main's journal (writes made while a
-  load runs replayed on its response) and its version check on every reload of a stream page.
+- With swaps on, streams are handed over across a swap (see "Swaps").
+- The journal and the version check on every reload: res-optimistic.ts `journal`, res-refresh.ts `versions`.
 
 ## Swaps (phase 3: rt/swap.ts, gen/index.ts `swap`, build/plugin.ts nav file, html.ts `nav`)
 

@@ -107,11 +107,11 @@ describe('what the generator decides', () => {
     // (phase 2: a page with lists or ifs focus.ts, with nodes in a dialog dialog.ts)
     // (task 1.11: an optimistic change's store functions items.ts, write-through res-write.ts, a persisted model persist.ts)
     // (`relative()` follows `$now`: clock.ts)
-    // (phase 3: a page with `<sn-sync>` sync.ts, the journal res-optimistic.ts)
-    expect(mods('messages')).toEqual(['core', 'dom', 'if', 'list', 'url', 'url-write', 'fail', 'res', 'res-keyset', 'res-back', 'res-cache-write', 'res-return', 'events', 'handlers', 'act', 'items', 'res-optimistic', 'res-write', 'helpers', 'clock', 'focus', 'sync', 'sync-open']);
+    // (phase 3: a page with `<sn-sync>` sync.ts, versions on every load res-refresh.ts, the journal res-optimistic.ts)
+    expect(mods('messages')).toEqual(['core', 'dom', 'if', 'list', 'url', 'url-write', 'fail', 'res', 'res-keyset', 'res-back', 'res-cache-write', 'res-refresh', 'res-return', 'events', 'handlers', 'act', 'items', 'res-optimistic', 'res-write', 'helpers', 'clock', 'focus', 'sync', 'sync-open']);
     // (two resources over one URL: req-dedupe.ts)
     // (an ordered resource sorts in the app's locale: locale.ts `ordered`)
-    expect(mods('contacts')).toEqual(['core', 'dom', 'list', 'scope', 'req-dedupe', 'fail', 'res', 'res-back', 'res-cache-write', 'res-return', 'events', 'model', 'handlers', 'act', 'items', 'res-optimistic', 'res-write', 'persist', 'helpers', 'locale', 'focus', 'dialog', 'sync', 'sync-open']);
+    expect(mods('contacts')).toEqual(['core', 'dom', 'list', 'scope', 'req-dedupe', 'fail', 'res', 'res-back', 'res-cache-write', 'res-refresh', 'res-return', 'events', 'model', 'handlers', 'act', 'items', 'res-optimistic', 'res-write', 'persist', 'helpers', 'locale', 'focus', 'dialog', 'sync', 'sync-open']);
   });
 
   test('the page\'s templates at the end of its body (Trusted Types: no HTML from a string); T by id, 1 for each', () => {

@@ -13,10 +13,10 @@ function controlled() {
 
 const ITEM = { id: 1, subject: 'hi', flagged: false };
 
-async function page(attrs = '', extra = '', items: object[] = [ITEM]) {
+async function page(attrs = '', extra = '', items: object[] = [ITEM], etag?: string) {
   const flag = controlled();
   const stream = mockStream();
-  const requests = mockRequests({ 'GET /api/m': () => ({ m: items, total: 10 }) });
+  const requests = mockRequests({ 'GET /api/m': () => (etag ? { status: 200, body: { m: items, total: 10 }, headers: { ETag: etag } } : { m: items, total: 10 }) });
   const r = await render(`
     <sn-resource name="m" src="/api/m" select="m" total="total" key="id"></sn-resource>
     <sn-sync src="/s"><sn-event name="msg" resource="m" op="upsert"></sn-event><sn-event name="gone" resource="m" op="remove"></sn-event></sn-sync>
@@ -115,6 +115,18 @@ describe('a successful request keeps its optimistic change', () => {
     p.app.resource('m').refresh();
     await p.settle();
     expect(p.text()).toBe('hi -');
+  });
+
+  test('a reload that answers with the version shown, under a waiting change: the change stays a layer, a failure rolls it back', async () => {
+    const p = await page('', '', [ITEM], '"v1"');
+    await p.click('on');
+    p.app.resource('m').refresh();
+    await p.flush();
+    expect(await p.requests.deliver()).toBe(1);
+    await p.flush();
+    expect([p.text(), p.meta(), p.requests.pending]).toEqual(['hi flag', '1 10 1', 0]);
+    await p.settleCall(0, false);
+    expect([p.text(), p.meta()]).toEqual(['hi -', '0 10 1']);
   });
 });
 

@@ -35,7 +35,6 @@ const build = (note: string): Reason => ({ why: 'build', note });
 const FIRST_PAINT = early('`render({ firstPaint })`: main\'s early chunk before the page module');
 const EARLY = early('main\'s early script (its requests taken by the page module)');
 // later tasks
-const VERSIONS = later('none yet', 'main\'s version check (`ETag`) on every reload of a page with a stream: next checks versions only on a `refresh` resource\'s background loads; no task yet');
 const PREFETCH = later('phase 4', 'default on: next-page data is opt-in on the next back end (`prefetch: { data: true }`), these build tests check it on by default');
 const HOLD = later('phase 4', 'a page load\'s morph hold (main\'s head hold script): on the next back end the pagereveal naming is the rest module\'s, so a cross-document load names the next page\'s element only if that ran by its first paint; swaps hold and name it themselves (swap.ts `morphHeld`)');
 // main's interpreter
@@ -205,7 +204,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'a tree renders at any depth from one definition in the head': HEAD,
   },
   'test/behaviour/refresh.test.ts': {
-    'on a page with a stream, the version check applies to every reload, not only refreshes': VERSIONS,
   },
   'test/behaviour/repeat-helpers.test.ts': {
     'warning 38: a helper called with the same arguments again and again while the page renders > a let of the page read by every row: the helper, its calls, the time of the repeats, the let and memo()': CALLS,

@@ -3,7 +3,8 @@
 // `$r.<name>` / `$meta.<name>`; its URL function (main's compiled `u`), `when`, dependencies (path-table node ids), key,
 // select, total, order, list flag, low priority (read only in dialogs) and its extensions, each imported only by the
 // pages that use it: `call` (res-call.ts, a resource an action function feeds), `pager` / `append` (res-pager.ts),
-// `cache` (res-cache.ts), `refresh` (res-refresh.ts), `post` (res-post.ts, `method="POST"`), `each` (res-each.ts, `for`).
+// `cache` (res-cache.ts), `refresh` (res-refresh.ts), `post` (res-post.ts, `method="POST"`), `each` (res-each.ts, `for`),
+// `versions` (res-refresh.ts: every resource of a page with a stream or a `refresh`).
 // A page that requests from an API with a token imports req-token.ts (the token header; a GET that needs it is not sent
 // signed out, `R.so`, and the resource is loaded, empty).
 //
@@ -115,6 +116,9 @@ export function emitResources(cx: Cx, pg: () => string, apis: ApisDef | null | u
     if (cx.ahead && !r.call && !r.each && r.body == null && !r.fx && r.data == null && r.paginate?.mode != 'append') x.push(rt('res-ahead', 'ahead'));
     // `refresh` (res-refresh.ts): before `then`, whose `ok` it calls for an unchanged response
     if (r.refresh != null) x.push(`${rt('res-refresh', 'refresh')}(${r.refresh})`);
+    // on a page with a stream or a `refresh`, every load of a URL checks the version (main's versions: reloads are a
+    // matter of course there); not `call`, `for`, `method="POST"` or `file:`
+    if ((cx.ir.syncs?.length || res.some((d) => d.refresh != null)) && !r.call && !r.each && r.body == null && !r.fx) x.push(rt('res-refresh', 'versions'));
     // `then` (exec.ts): after each load that stored a response (`afterOwn`: code that calls no `$f` function)
     if (r.then != null) {
       const f = cx.fn(r.then);
