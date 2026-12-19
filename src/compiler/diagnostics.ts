@@ -123,6 +123,7 @@ export const CODES = {
   SN547: 'close-component-name',
   SN548: 'untraceable-writes',
   SN549: 'swap-module-effects',
+  SN550: 'early-module-unused',
 } as const;
 
 export type Code = keyof typeof CODES;

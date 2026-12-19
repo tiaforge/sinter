@@ -173,12 +173,12 @@ export interface NextMount {
   split?: 'eager' | 'late' | 'demand';
   /**
    * `render({ firstPaint })`: the page is generated as a build generates it with its draw module (CONTRACT.md "Draw
-   * pass"; `shareT`), which draws the first frame over the HTML before the first module mounts and adopts it. `early`
-   * stands for the app's early module (run first), `after` runs between the draw and the mount; the draw reads
+   * pass"; `shareT`), which draws the first frame over the HTML before the first module mounts and adopts it. (The
+   * app's early module, `src/sinter.early.ts`, is not run on the next back end: SN550.) `after` runs between the draw and the mount; the draw reads
    * `storage`, `session` and `href` as the browser's `localStorage`, `sessionStorage` and `location`. A page the draw
    * emitter does not cover gets none: its first frame is the HTML, as in a build.
    */
-  draw?: { early?: () => void; after?: () => void; storage: Storage; session: Storage; href: string };
+  draw?: { after?: () => void; storage: Storage; session: Storage; href: string };
   /** a binding or mount threw (render() keeps it as a runtime warning) */
   warn(w: RuntimeWarning): void;
   /** stream transports by URL (render()'s mock streams, then `configure({ transport })`): sync.ts's `cfg.transport` */
@@ -319,10 +319,9 @@ function start(doc: Document, o: NextMount, only: boolean, gen?: (html: string) 
 
   // (a dev build: what the dev module reported with its place in the markup is not reported again)
   const err = (e: unknown) => (e && typeof e == 'object' && devRt.told.has(e)) || o.warn({ code: 6, message: `sinter: ${(e as Error)?.message ?? String(e)}`, error: true, environment: false });
-  // the draw module (`render({ firstPaint })`): the app's early module, then the first frame drawn over the HTML
+  // the draw module (`render({ firstPaint })`): the first frame drawn over the HTML (no early module: SN550)
   if (o.draw) {
     const d = o.draw;
-    d.early?.();
     if (g.draw) {
       const loc = Object.assign(new URL(d.href), { replace() {}, assign() {} });
       // eslint-disable-next-line no-new-func -- tests only; a build loads the draw script

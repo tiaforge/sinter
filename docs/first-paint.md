@@ -75,7 +75,7 @@ the first paint:
 - `data-sn-if` branches over that state
 - a resource's status before its data: no rows yet, and loading when it will load (`$meta.<name>.loading`,
   `.error`, `.loadedAt`), so a "Loading…" branch is in the first frame ([below](#loading-branches))
-- your own code in `src/sinter.early.ts`
+- your own code in `src/sinter.early.ts` (main back end only: [below](#your-own-early-code))
 - a component's [early renderer](components.md#early-renderers) (`<name>.early.ts` beside its script), for a use
   whose props are known early: what the script would build at mount, built before the first paint, on the pages
   that use it so
@@ -162,6 +162,12 @@ Because the early files block the parser, keep them small. The build prints each
 (gzip, the page's script and the shared one together) and warns above `sinter({ firstPaint: { budget } })`
 (default 10000 bytes), naming the largest modules. A heavy import in the early module, or in a
 helper an early binding calls, shows up there.
+
+On the next back end (`sinter({ backend: 'next' })`) there is no early module: the build never runs
+`src/sinter.early.ts` and warns ([SN550](diagnostics.md#sn550-early-module-unused)). Put the `configure({ locale })` call
+in the config module, `src/sinter.config.ts`, instead: the first-render file runs it before the page mounts, and
+what reads the locale (`$locale`, the date and number helpers) is left out of the first frame the page's draw file
+paints, then rendered at mount. Sinter's own languages ([`inlang()`](messages.md)) need neither file.
 
 ### Own copies
 
@@ -720,7 +726,8 @@ expect(root.querySelector('a[aria-current]')?.getAttribute('href')).toBe('/mail/
 ```
 
 Options: `helpers`, `files`, `storage` (a `Storage` holding persisted values, keys prefixed `sn:`), `messages`, `locale`, and
-`early`, a function standing in for your `src/sinter.early.ts`.
+`early`, a function standing in for your `src/sinter.early.ts` (on the next back end it is not run, and the page
+warns with SN550, as a build there does).
 
 To test the takeover, pass `firstPaint` to `render`: `render(html, { firstPaint: { early, afterEarly } })`
 mounts over that first paint, and `afterEarly` runs in between, so a test can assert what mounting

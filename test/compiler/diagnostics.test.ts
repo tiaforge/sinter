@@ -187,6 +187,8 @@ const LIBRARY_ONLY = ['SN337', 'SN337', 'SN339', 'SN537'];
 const PRERENDER_ONLY = ['SN536'];
 /** With `sinter({ swap: true })` only: fixtures in test/compiler/permanent.test.ts; SN549 (an app module that runs again on each swap, the next back end's build and dev server) in test/vite/swap-once.test.ts. */
 const SWAP_ONLY = ['SN540', 'SN549'];
+/** The next back end's build and dev server, and render()/firstPaint() there: SN550 (the app's early module, which it never runs) in test/vite/early-unused.test.ts and test/next/testing.test.ts. */
+const NEXT_ONLY = ['SN550'];
 /** The plugin's options, checked by `project()`: SN348 (an option that is removed) in test/apis.test.ts. */
 const OPTIONS_ONLY = ['SN348'];
 /** What the helpers' modules write into their parameters (`helperWrites`, read from their source): SN214 in test/behaviour/pure-helpers.test.ts. */
@@ -202,7 +204,7 @@ const COMPUTE_ONLY = ['SN351'];
 
 describe('every diagnostic code has a failing fixture', () => {
   test('all codes covered', () => {
-    expect(new Set([...cases.map((c) => c[0]), ...CHECK_ONLY, ...IMAGES_ONLY, ...STATIC_ONLY, ...LAZY_ONLY, ...APIS_ONLY, ...BUILD_ONLY, ...STYLES_ONLY, ...PRERENDER_ONLY, ...LIBRARY_ONLY, ...SWAP_ONLY, ...OPTIONS_ONLY, ...LOCATION_ONLY, ...EXPLAIN_ONLY, ...HELPER_WRITES_ONLY, ...MESSAGES_ONLY, ...COMPUTE_ONLY])).toEqual(new Set(Object.keys(CODES)));
+    expect(new Set([...cases.map((c) => c[0]), ...CHECK_ONLY, ...IMAGES_ONLY, ...STATIC_ONLY, ...LAZY_ONLY, ...APIS_ONLY, ...BUILD_ONLY, ...STYLES_ONLY, ...PRERENDER_ONLY, ...LIBRARY_ONLY, ...SWAP_ONLY, ...NEXT_ONLY, ...OPTIONS_ONLY, ...LOCATION_ONLY, ...EXPLAIN_ONLY, ...HELPER_WRITES_ONLY, ...MESSAGES_ONLY, ...COMPUTE_ONLY])).toEqual(new Set(Object.keys(CODES)));
   });
   for (const [code, html, message, check] of cases) {
     test(code, () => {

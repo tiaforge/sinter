@@ -25,3 +25,10 @@ export const renderBackend = (option: unknown): Backend => check(option, 'render
 /** What a path of the next back end that does not exist yet throws. */
 export const notImplemented = (where: string): Error =>
   new Error(`sinter: the next back end is not implemented yet (${where} with backend 'next'); use backend 'main', or unset SINTER_BACKEND`);
+
+/**
+ * SN550: the app's early module (`src/sinter.early.*`), which the next back end never runs (no early script: the first
+ * app code is the config module, which the first-render file imports). `early`, `config`: their paths from the root.
+ */
+export const earlyUnusedMessage = (early: string, config: string | null): string =>
+  `\`${early}\` is not run on the next back end (\`sinter({ backend: 'next' })\`): what it does, its \`configure(...)\` call included, never happens. Move its \`configure(...)\` call into the config module (\`${config ?? 'src/sinter.config.ts'}\`), and remove the file`;

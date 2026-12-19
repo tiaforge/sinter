@@ -106,4 +106,18 @@ describe('render() on the next back end', () => {
     expect([...r.root.querySelectorAll('li')]).toEqual(drawn);
     expect((globalThis as { sn$q?: unknown }).sn$q).toBe(0);
   });
+  test('`firstPaint: { early }`: not run on the next back end, which never runs the app\'s early module; the page warns (SN550)', async () => {
+    let ran = 0;
+    const r = await render('<p data-sn-text="$locale"></p>', { ...next, strict: false, firstPaint: { early: () => { ran++; configure({ locale: { get: () => 'de', set() {} } }); } } });
+    expect(ran).toBe(0);
+    expect(r.diagnostics.map((d) => d.code)).toContain('SN550');
+    expect(r.diagnostics.find((d) => d.code === 'SN550')!.message).toContain('Move its `configure(...)` call into the config module');
+    expect(r.root.querySelector('p')!.textContent).not.toBe('de');
+    // (strict: an error, as a strict build fails on it)
+    await expect(render('<p></p>', { ...next, strict: true, firstPaint: { early: () => { ran++; } } })).rejects.toThrow(/SN550/);
+    expect(ran).toBe(0);
+    // main runs it
+    await render('<p></p>', { backend: 'main', firstPaint: { early: () => { ran++; } } });
+    expect(ran).toBe(1);
+  });
 });

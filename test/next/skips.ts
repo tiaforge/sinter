@@ -40,6 +40,7 @@ const differs = (note: string): Reason => ({ why: 'differs', note });
 
 // main's early script
 const EARLY = early('main\'s early script (its requests taken by the page module)');
+const EARLY_MODULE = early('the app\'s early module (`src/sinter.early.ts`; the test\'s `firstPaint: { early }`): main runs it before the early file; the next back end never runs it (its build and render() warn, SN550: `configure()` belongs in the config module)');
 // the draw pass (what `render({ firstPaint })` and `firstPaint()` run on next)
 const DRAW_COMPUTE = draw('a waiting let over a helper the server runs (`sinter({ compute })`): its result in the page is not drawn (the draw has no placeholder lookup), the runtime renders it at mount');
 const DRAW_RENDERERS = draw('components\' early renderers (`<name>.early.ts`): the draw has none (rt/components.ts: `early` always false), the script renders the root at mount');
@@ -47,9 +48,8 @@ const DRAW_RENDERERS = draw('components\' early renderers (`<name>.early.ts`): t
 const DIFF_CLOCK = differs('`relative()` over embedded data: the draw writes it with the browser\'s clock (`$.$now`, rt/clock.ts), where main leaves it to the page module; accepted by the user (2026-12-19)');
 const DIFF_DRAWS_MORE = differs('the draw shows what the runtime shows at mount where main\'s early script left it to the page module: a `when` over constant state, a paginated list\'s loading branch, a paginated list\'s whole status read by a helper (its pager fields are drawn); accepted by the user (2026-12-19)');
 const ROWS_REPLACED = later('none yet', 'unkeyed rows over a let whose helper returns new objects at every call: the wire pass evaluates the let again and replaces every row (list.ts keys an object item by identity; main adopts them by position), after the draw as without it');
-const DIFF_LOADED_AT = differs('the draw shows what the runtime shows at mount where main\'s early script left it to the page module: `$meta.<name>.loadedAt` as a value over embedded data (the drawing\'s time, `self.sn$t`, which the runtime\'s `now()` gives in its paint pass: env.ts, nothing written at the takeover) and a paginated embedded list\'s empty state; to review');
+const DIFF_LOADED_AT = differs('the draw shows what the runtime shows at mount where main\'s early script left it to the page module: `$meta.<name>.loadedAt` as a value over embedded data (the drawing\'s time, `self.sn$t`, which the runtime\'s `now()` gives in its paint pass: env.ts, nothing written at the takeover) and a paginated embedded list\'s empty state; accepted by the user (2026-12-19)');
 const WARN_35 = later('none yet', 'dev warning 35 (text the build formatted in `<html lang>` while the app\'s locale source says another): next\'s dev module has none (`IR.lf` is not read); the first paint and the text pass');
-const DIFF_EARLY_LOCALE = differs('the app\'s early module (`src/sinter.early.ts`) runs before main\'s early file, and an early binding reads `$locale` from its `configure({ locale })`; next runs no early module before the draw (nor does its build), so with an app\'s locale source a binding over `$locale` is the runtime\'s (emit-draw.ts); without one, as here, it waits as on main; to review');
 const WARN_39 = later('none yet', 'dev warning 39 (a compute result in the page that is not usable): rt/computed.ts has none (the dev module\'s, not generated)');
 const WARN_ANCHORS = later('none yet', 'dev warnings 1, 2 and 31 (a stripped, duplicated or unpaired anchor): next\'s dom.ts has none');
 // main's early script's own forms
@@ -135,7 +135,9 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'the node lists the early script leaves for the page module are the nodes in the page: the texts, not the placeholders they replaced': EARLY_MARKS,
   },
   'test/behaviour/first-paint.test.ts': {
-    'first paint: an early binding reads `$locale` from `configure({ locale })` in the app\'s early module; without it, the binding waits': DIFF_EARLY_LOCALE,
+    'first paint: build-time constants, then the early chunk in the visitor\'s language, persisted values read from storage': EARLY_MODULE,
+    'the page module takes the first paint over without changing it, and adopts the early branch': EARLY_MODULE,
+    'first paint: an early binding reads `$locale` from `configure({ locale })` in the app\'s early module; without it, the binding waits': EARLY_MODULE,
   },
   'test/behaviour/fold.test.ts': {
     'a folded value the browser still reads is written once, as embedded data > where the value stands: after the head\'s leading <meta>s, before the early script (the dev server\'s tag) and everything else of the head': HEAD_PLACE,

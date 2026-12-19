@@ -208,7 +208,7 @@ test('the saved menu state and language are in the first frame', async () => {
 });
 ```
 
-Options: `helpers`, `files`, `storage`, `messages`, `locale`, and `early`, a function standing for your `src/sinter.early.ts` that runs before the early bindings.
+Options: `helpers`, `files`, `storage`, `messages`, `locale`, and `early`, a function standing for your `src/sinter.early.ts` that runs before the early bindings (main back end only: on the next back end it is not run, and the page warns with SN550, as its build does).
 
 To check that mounting changes nothing visible, pass `firstPaint` to `render`. `afterEarly` runs between the early script and the mount:
 
