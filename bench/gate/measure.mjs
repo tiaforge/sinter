@@ -113,7 +113,7 @@ export async function measureLoad(browser, { base, path, shown, profile, repeat 
  * LCP (page loads only: Chrome stops LCP at input, so a swap has none), to the next document's start; swap or page
  * load; the next page's CLS (a swap: every shift after the click).
  */
-export async function measureNav(browser, { base, from, link, shown, profile, hover = 200, app }) {
+export async function measureNav(browser, { base, from, link, shown, profile, hover = 200, app, pre }) {
   const ctx = await browser.newContext({ viewport: VIEWPORT, ignoreHTTPSErrors: true });
   try {
     const page = await ctx.newPage();
@@ -124,6 +124,8 @@ export async function measureNav(browser, { base, from, link, shown, profile, ho
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message.split('\n')[0].slice(0, 160)));
     await page.goto(base + from, { waitUntil: 'load', timeout: 60_000 });
+    // (a link in a closed menu: `pre` opens it first)
+    if (pre) { const t = page.locator(pre).first(); await t.waitFor({ state: 'visible', timeout: 20_000 }); await sleep(2000); await t.click(); }
     const l = page.locator(link).first();
     await l.waitFor({ state: 'visible', timeout: 20_000 });
     await sleep(2000);
@@ -131,6 +133,13 @@ export async function measureNav(browser, { base, from, link, shown, profile, ho
     const box = await l.boundingBox();
     const x = box.x + Math.min(box.width / 2, 40), y = box.y + box.height / 2;
     await page.evaluate((s) => window.__gate.watch(s), shown);
+    // the requests from the moment the pointer reaches the link: the app's API (each URL; twice is a duplicate) and its
+    // server-event streams (a swap that keeps the page's stream opens none)
+    const api = [], streams = [];
+    page.on('request', (r) => {
+      if (r.resourceType() === 'eventsource' || /text\/event-stream/.test(r.headers().accept ?? '')) streams.push(r.url());
+      else if (app.api?.test(r.url()) && r.method() !== 'OPTIONS') api.push(`${r.method()} ${r.url().replace(/^https?:\/\/[^/]+/, '')}`);
+    });
     await page.mouse.move(x, y); await sleep(hover);
     await page.mouse.down(); await sleep(60); await page.mouse.up();
     const t0 = Date.now(); let n = null;
@@ -148,7 +157,10 @@ export async function measureNav(browser, { base, from, link, shown, profile, ho
     const later = await page.evaluate(() => ({ lcp: window.__gate.lcp, shifts: window.__gate.shifts }));
     const sameDoc = n.t0 < n.click, last = later.lcp.at(-1);
     const shifts = sameDoc ? later.shifts.filter(([t]) => n.t0 + t >= n.click) : later.shifts.filter((s) => !s[2]);
+    const seen = new Map();
+    for (const u of api) seen.set(u, (seen.get(u) ?? 0) + 1);
     return {
+      api: api.length, dup: [...seen].filter(([, k]) => k > 1).map(([u, k]) => `${u} x${k}`), streams: streams.length,
       to: n.url, swap: sameDoc, shown: Math.round(n.navShown - n.click), lcp: !sameDoc && last ? Math.round(n.t0 + Math.max(last[0], n.act) - n.click) : null,
       navStart: sameDoc ? null : Math.round(n.t0 + n.act - n.click), prerendered: n.act > 0,
       cls: +shifts.reduce((s, x) => s + x[1], 0).toFixed(4), shifts: shifts.map(([t, v, , src]) => [t, v, src]), errors,

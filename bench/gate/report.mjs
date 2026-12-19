@@ -24,7 +24,7 @@ const uniq = (a) => [...new Set(a)];
 export function summarize(runs, nav) {
   const ok = runs.filter((r) => !r.err), worst = ok.reduce((w, r) => (r.cls > (w?.cls ?? -1) ? r : w), null);
   const s = { vals: Object.fromEntries(['fcp', 'lcp', 'shown'].map((k) => [k, runs.map((r) => r[k] ?? null)])), n: runs.length, failed: runs.length - ok.length, cls: worst?.cls ?? null, clsSources: worst?.shifts ?? [], errors: uniq(runs.flatMap((r) => r.errors ?? []).concat(runs.filter((r) => r.err).map((r) => r.err))) };
-  if (nav) return { ...s, shown: median(ok.map((r) => r.shown)), lcp: median(ok.map((r) => r.lcp)), navStart: median(ok.map((r) => r.navStart)), swaps: ok.filter((r) => r.swap).length, noShown: missing(ok, 'shown') };
+  if (nav) return { ...s, shown: median(ok.map((r) => r.shown)), lcp: median(ok.map((r) => r.lcp)), navStart: median(ok.map((r) => r.navStart)), swaps: ok.filter((r) => r.swap).length, noShown: missing(ok, 'shown'), api: median(ok.map((r) => r.api)), streams: median(ok.map((r) => r.streams)), dup: uniq(ok.flatMap((r) => r.dup ?? [])) };
   return {
     ...s, fcp: median(ok.map((r) => r.fcp)), lcp: median(ok.map((r) => r.lcp)), shown: median(ok.map((r) => r.shown)), text98: median(ok.map((r) => r.text98)),
     jsFcp: median(ok.map((r) => r.jsFcp)), js: median(ok.map((r) => r.js)), noShown: missing(ok, 'shown'), dup: uniq(ok.flatMap((r) => r.dup)),
@@ -37,7 +37,7 @@ const mode = (a) => { const c = new Map(); for (const x of a) c.set(x, (c.get(x)
 export function cellReport(cell, data, builds, max, { hasShown = true } = {}) {
   const nav = cell.visit === 'nav', out = [], fails = [], unsure = [], notes = [];
   out.push(`### ${cell.id}: ${cell.title}`, '');
-  if (nav) out.push('| transition | build | click → shown | click → LCP | click → next document | swaps | CLS worst | failed | page errors |', '|---|---|---:|---:|---:|---:|---:|---:|---|');
+  if (nav) out.push('| transition | build | click → shown | click → LCP | click → next document | swaps | CLS worst | API requests | streams opened | dup API requests | failed | page errors |', '|---|---|---:|---:|---:|---:|---:|---:|---:|---|---:|---|');
   else out.push('| page | build | FCP | LCP | shown | 98% text | CLS worst | JS before FCP, KB | JS, KB | dup API requests | page errors |', '|---|---|---:|---:|---:|---:|---:|---:|---:|---|---|');
   for (const [page, byBuild] of Object.entries(data)) {
     const m = byBuild.main;
@@ -46,7 +46,7 @@ export function cellReport(cell, data, builds, max, { hasShown = true } = {}) {
       const d = (k) => b === 'main' || !m || s[k] == null || m[k] == null ? '' : signed(s[k] - m[k]);
       const err = s.errors.length ? s.errors.slice(0, 2).join(' / ').slice(0, 90).replace(/\|/g, '/') : '–';
       const shownCell = hasShown ? ms(s.shown) + d('shown') + (s.noShown ? ` (${s.noShown} none)` : '') : 'n/a';
-      if (nav) out.push(`| ${page} | ${b} | ${shownCell} | ${ms(s.lcp)}${d('lcp')} | ${ms(s.navStart)} | ${s.swaps}/${s.n - s.failed} | ${s.cls?.toFixed(3) ?? '–'} | ${s.failed} | ${err} |`);
+      if (nav) out.push(`| ${page} | ${b} | ${shownCell} | ${ms(s.lcp)}${d('lcp')} | ${ms(s.navStart)} | ${s.swaps}/${s.n - s.failed} | ${s.cls?.toFixed(3) ?? '–'} | ${s.api ?? '–'} | ${s.streams ?? '–'} | ${s.dup?.join(', ') || '–'} | ${s.failed} | ${err} |`);
       else out.push(`| ${page} | ${b} | ${ms(s.fcp)}${d('fcp')} | ${ms(s.lcp)}${d('lcp')} | ${shownCell} | ${ms(s.text98)}${d('text98')} | ${s.cls?.toFixed(3) ?? '–'} | ${kb(s.jsFcp)}${b === 'main' || !m ? '' : signed(s.jsFcp - m.jsFcp, kb)} | ${kb(s.js)} | ${s.dup.join(', ') || '–'} | ${err} |`);
       if (s.cls > 0) notes.push(`CLS ${page} ${b}: worst run ${s.cls} from ${s.clsSources.map(([t, v, src]) => `${v} at ${t} ms (${src})`).join('; ').slice(0, 300)}`);
       if (b === 'main' || !m) continue;

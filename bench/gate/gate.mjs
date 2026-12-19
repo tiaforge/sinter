@@ -103,7 +103,7 @@ try {
     for (let i = 0; i < runs; i++) for (const [name, item] of items) for (const b of i % 2 ? [...builds].reverse() : builds) {
       const base = b[cell.proto], busy = await waitQuiet(quiet);
       const r = cell.visit === 'nav'
-        ? await measureNav(br, { base, from: fill(app.pages[item.from].path, cell.api), link: item.link, shown: item.shown, profile: cell.profile, app }).catch((e) => ({ err: e.message.split('\n')[0], errors: [] }))
+        ? await measureNav(br, { base, from: fill(app.pages[item.from].path, cell.api), link: item.link, shown: item.shown, pre: item.pre, profile: cell.profile, app }).catch((e) => ({ err: e.message.split('\n')[0], errors: [] }))
         : await measureLoad(br, { base, path: fill(item.path, cell.api), shown: item.shown, profile: cell.profile, repeat: cell.visit === 'repeat' ? 1 : 0, settle, app, apiRe: app.api, token: token(cell.api) })
           .catch((e) => ({ err: e.message.split('\n')[0], errors: [], dup: [] }));
       r.busy = busy;

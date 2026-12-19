@@ -95,7 +95,11 @@ export const caley = {
   },
   quick: ['mail', 'contacts', 'calendar'],
   full: ['mail', 'calendar', 'contacts', 'settings', 'tasks'],
-  transitions: {},
+  // through the nav rail, a drawer at the gate's phone width (`pre`: its button opens it); mail: its first message row
+  transitions: {
+    'mail-contacts': { from: 'mail', pre: 'button[popovertarget="nav"]', link: 'nav#nav a[href$="/contacts/"]', shown: '.contact-row:not(.contact-placeholder)' },
+    'contacts-mail': { from: 'contacts', pre: 'button[popovertarget="nav"]', link: 'nav#nav a[href$="/mail/"]', shown: '.message-row .row-lines' },
+  },
   api: /\/api\//,
   isBuilt: (d) => fs.existsSync(path.join(d, 'en')) || fs.existsSync(path.join(d, 'mail/index.html')),
   async build({ sinter, out, run, linkAppModules }) {
