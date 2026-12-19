@@ -66,6 +66,8 @@ const CHAIN = internals('main\'s navigation chain API (links.ts `chain(app)`, `R
 const APP_NAVIGATE = internals('calls main\'s runtime `navigate()` (src/runtime/app.ts) as app code: on the next back end app code gets api.ts\'s, through the chain (test/next/nav.test.ts runs these tests with it)');
 const MORPH_HELD = internals('calls main\'s swap-run.ts `morphHeld(app)` (`app.afterFlush`, `app.ir`): the next back end\'s is the swap\'s own (rt/swap.ts `morphHeld`, covered in test/vite/trusted-types.test.ts)');
 const APP_IR = internals('reads main\'s `app.ir` / `app.fns`');
+const CORE_PARTS = internals('main\'s site core: its optional parts (core-parts.ts, runtime/flags.ts) read through the suite\'s switchable core (test/core-flags.ts), and a core built without one: the next back end generates each page\'s code from what it uses, with no core flags (what these pages do is covered on next by test/behaviour: model-debounce, typing, paginate, rendering, navigate-event)');
+const IR_EVENTS = internals('the event types main\'s mount listens for, as its IR (`compactIR`, `ev`) lists them: the next back end\'s root listeners are rt/events.ts `listen`\'s, per page from the types its generator wrote');
 const CALLS = internals('counts a helper\'s calls at mount: the wire pass evaluates each binding again (§2.3), so a page calls it twice');
 // the build (test/vite)
 const BUILT_EARLY = early('main\'s built early file and head scripts (values, texts, tables, fonts and requests placed for them)');
@@ -77,6 +79,25 @@ const HTML_TEMPLATES = build('main\'s row templates in the page\'s HTML (head `<
 
 /** Skipped on the next back end, by file, then by test name (`'*'`: the whole file). */
 export const SKIPS: Record<string, Record<string, Reason>> = {
+  'test/compact-ir.test.ts': {
+    'the event types the mount listens for > the mount listens for exactly those': IR_EVENTS,
+  },
+  'test/core-finer.test.ts': {
+    'a page that calls emit() runs on a core with it; one that does not, without it': CORE_PARTS,
+    'the package\'s navigate() works on a core with no store function part': APP_NAVIGATE,
+    'a handler that reaches a store function the core left out fails loudly: a TypeError, logged': CORE_PARTS,
+    'pages with and without each writer render on their own cores': CORE_PARTS,
+    'a binding that reaches a writer the core left out fails loudly: a TypeError out of the render': CORE_PARTS,
+    'keyed and ordered resources work on a core with the parts; a single value on one without': CORE_PARTS,
+    'a resource with a key or an order on a core built without that part fails loudly at mount': CORE_PARTS,
+    'a pager in the URL works on a core without moves; one in memory on a core with them': CORE_PARTS,
+    'a pager in memory on a core built without moves fails loudly at mount': CORE_PARTS,
+    'a resource whose URL a text field changes waits for the typing to pause (models keep the pause)': CORE_PARTS,
+  },
+  'test/core-flags.test.ts': {
+    'each test starts with every part off; a page turns on the parts it uses': CORE_PARTS,
+    'the core reads them: with lists off, a list is not rendered again': CORE_PARTS,
+  },
   'test/behaviour/anchors.test.ts': {
     'the runtime > a branch and its else, rows whose content renders nothing': ANCHORS,
     'first paint and takeover > an early render that failed (nodes between the comments, no mark on the start) is cleared, not doubled': EARLY_MARKS,
