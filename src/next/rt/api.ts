@@ -12,8 +12,8 @@
 // app module that calls one of them (src/next/build/plugin.ts `writesHook`); render() always does. Not here yet (later
 // phases; each throws a clear error if called): `subscribe` (phase 3, with the streams' changes); the
 // `/retry`, `/ws`, `/messages` entries are modules of their own (phases 2 and 3). `configure()` keeps every option
-// main has (and `early`, §3.1); the ones no phase-1 module reads yet (`transport`, `retry`, `confirm`, `fieldErrors`,
-// `locale`, `sessionProbe`) are stored in `cfg` for the modules that will.
+// main has (and `early`, §3.1), stored in `cfg` for the modules that read them (sync.ts: `transport`, `sessionProbe`;
+// retry.ts, act.ts, …). `on(event, fn)` keeps app code's server-event listeners on the page (sync.ts delivers them).
 //
 // Types only from main (the imports rule allows them): the ones app code names (`CallContext`, `Transport`,
 // `Change`, `Meta`) are main's own, so a JSDoc `@type` in an app checks the same on both back ends.
@@ -96,6 +96,11 @@ export interface App {
   request(url: string, init?: SendInit): Promise<unknown>;
   /** `change` (writes to resources) shown at once as an optimistic layer: kept when `run()` resolves, rolled back when it throws */
   optimistic<T>(change: () => void, run: () => Promise<T>): Promise<T>;
+  /**
+   * `fn` for each server event `event` of the page's streams (`<sn-sync>`), mapped or not; returns the remover. Kept on
+   * the page (`sl`): sync.ts subscribes the name on every connect, and at once on an open one (`sn`)
+   */
+  on(event: string, fn: (payload: any) => void): () => void;
 }
 
 /** A call of something the next back end does not have yet. */
@@ -154,6 +159,12 @@ export function instance(root: Document | Element): App {
     },
     request: (u, i) => w('request()').q(u, i),
     optimistic: (c, run) => w('optimistic()').o(pg, c, run),
+    on(n, f) {
+      const p = pg as Page & { sl?: Map<string, Set<typeof f>>; sn?: (n: string) => void }, m = (p.sl ??= new Map()), l = m.get(n) ?? m.set(n, new Set()).get(n)!;
+      l.add(f);
+      p.sn?.(n);
+      return () => l.delete(f);
+    },
   };
 }
 

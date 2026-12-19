@@ -8,6 +8,7 @@ import { returns } from "@tiaforge-ui/sinter/next/res-return";
 import { on, listen } from "@tiaforge-ui/sinter/next/events";
 import { handlers } from "@tiaforge-ui/sinter/next/handlers";
 import { focus } from "@tiaforge-ui/sinter/next/focus";
+import { sync } from "@tiaforge-ui/sinter/next/sync";
 const T = [1, 1];
 const PS = {"p":[],"r":[0,0,0,0,0,[5],0,0,[9],[9]],"x":{"$locale":0,"$url":10,"$now":3,"$r.articles":5,"$meta.articles":2,"$s0.**":8,"$s0.$error":7}};
 const H = [[{ e: "select", f: ($) => {$.$s0.sel = $.$event.detail
@@ -21,6 +22,9 @@ page(PS, T, (pg) => {
   listen(pg, ["click","change","select"]);
   handlers(pg, H);
   focus(pg);
+  if (pg.w) {
+    sync(pg, ($) => "/api/events", [{ n: "article_changed", r: "articles", o: "refresh" }]);
+  }
   tpl(0, (n) => {
     on(at(n, [1]), 0);
     const e1 = at(n, [1,1]);
@@ -38,4 +42,4 @@ page(PS, T, (pg) => {
   });
 });
 
-// todo: ["server-event streams (`<sn-sync>`) (phase 3)"]
+// todo: []

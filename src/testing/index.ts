@@ -921,8 +921,18 @@ export async function render(html: string, options: RenderOptions = {}): Promise
   let app: App;
   let scopeOf = scopeState;
   // a page that fails to mount leaves nothing behind: the next render starts afresh
+  // stream transports by URL: the test's mock streams, then a transport from configure() (a WebSocket or SignalR
+  // adapter over a fake connection)
+  const transport = (url: string) => {
+    const path = new URL(url, href).pathname;
+    const stream = options.streams?.[url] ?? options.streams?.[path];
+    if (stream) return stream.transport();
+    const configured = config.transport?.(url);
+    if (configured) return configured;
+    throw new Error(`no mock stream for ${url}; pass \`streams: { '${url}': mockStream() }\``);
+  };
   if (next) {
-    const nx = next.mountNext(doc, { parts, helpers, manifest, actions, apis, env, ...(lang ? { locale: lang } : {}), ...(contentNs ? { contentNs } : {}), locals: Object.fromEntries(names.map((n, i) => [n, values[i]])), ...(requests ? { requests } : {}), ...(options.wire ? { wire: options.wire } : {}), ...(options.split ? { split: options.split } : {}), warn: (w) => sink.on?.(w) });
+    const nx = next.mountNext(doc, { transport, parts, helpers, manifest, actions, apis, env, ...(lang ? { locale: lang } : {}), ...(contentNs ? { contentNs } : {}), locals: Object.fromEntries(names.map((n, i) => [n, values[i]])), ...(requests ? { requests } : {}), ...(options.wire ? { wire: options.wire } : {}), ...(options.split ? { split: options.split } : {}), warn: (w) => sink.on?.(w) });
     app = nx as unknown as App;
     scopeOf = (el) => nx.scope(el);
   } else try { app = mount(doc, {
@@ -931,15 +941,7 @@ export async function render(html: string, options: RenderOptions = {}): Promise
     // as in a build, where every page has the app's prefetch feature
     features: [...parts.features.map((f) => FEATURES[f]!), ...(parts.ir.cp ? [computed] : []), prefetch(ahead, ahead.some((p) => p.a) ? lists : undefined)],
     request: [...config.request, ...(requests ? [requests] : [])],
-    transport: (url) => {
-      const path = new URL(url, href).pathname;
-      const stream = options.streams?.[url] ?? options.streams?.[path];
-      if (stream) return stream.transport();
-      // a transport from configure() (e.g. a WebSocket or SignalR adapter over a fake connection)
-      const configured = config.transport?.(url);
-      if (configured) return configured;
-      throw new Error(`no mock stream for ${url}; pass \`streams: { '${url}': mockStream() }\``);
-    },
+    transport,
   }); } catch (e) { try { instance(doc).destroy(); } catch { /* not registered */ } throw e; }
   current = app;
 

@@ -16,6 +16,7 @@ import { compactIR, type IR } from '../../ir.js';
 import { emitRoots, emitTemplate, reachable, rowTemplates, type Cx } from './emit-dom.js';
 import { branches } from './branches.js';
 import { actionTokens, emitResources } from './emit-res.js';
+import { emitSyncs } from './emit-sync.js';
 import { lazyBindings, lazySetup } from './emit-lazy.js';
 import { pathTable } from './compact.js';
 import { devPage } from './dev.js';
@@ -194,7 +195,6 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   // function uses: a token per use, replaced once the code is written (inline, or a const: see `hoisted`)
   const cx: Cx = { ir, fns: parts.fns, im, name, later, features: parts.features, rows: opts.rowCode == false ? new Map(ir.templates.map((_, i) => [i, null])) : undefined, fn: (i) => `\u0002${i}\u0002`, ...(dev ? { dev } : {}) };
 
-  pageLater(parts, ir, later);
   const T = name('T'), PS = name('PS');
   // the mount's page parameter, named once something takes the page
   let pg: string | undefined;
@@ -238,6 +238,11 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     try { return emitTemplate(cx, t, '  '); } finally { cx.im = im; }
   });
   const nodes = [...made.flatMap((l, i) => (toRest.has(ids[i]!) ? [] : l)), ...emitRoots(cx, '  ')];
+  // `<sn-sync>` (emit-sync.ts): the rest module's (built whole: the mount's wire pass), before the handlers' code (a
+  // `then`'s store functions)
+  cx.im = imr;
+  const syncs = emitSyncs(cx, P, split ? '  ' : '    ');
+  cx.im = im;
   // handlers, actions, models (emit-act.ts): the table at the top of the module, the root listeners after the
   // resources (no event is handled before the mount ends), before the nodes
   const hs = emitHandlers(cx, P, (c) => c.replace(/\u0002(\d+)\u0002/g, (_, i) => text(+i, split ? imr : im)), '  ');
@@ -279,14 +284,14 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     ...(restT.some((t) => data.has(t)) ? [`  ${imr.rt('tree', 'tree')}(${P()}.T, ${dataOf(restT.filter((t) => data.has(t)))});`] : []),
     ...(restT.some((t) => !data.has(t)) ? [`  Object.assign(${P()}.T, { ${restT.filter((t) => !data.has(t)).map((t) => `${t}: 1`).join(', ')} });`] : []),
     ...made.flatMap((l, i) => (toRest.has(ids[i]!) ? l : [])),
-    ...(split ? [...hs.mount, ...links()] : []),
+    ...(split ? [...hs.mount, ...links(), ...syncs] : []),
   ];
   const restTop = split ? hs.top : [];
   // `data-sn-options` (options.ts): its keys from the mount on, as main's
   const keyed = keys ? [`  ${im.rt('options', 'options')}(${P()});`] : [];
   // bindings in a closed dialog wait for it (dialog.ts): its listeners before the root listeners
   const dlgs = [...ir.roots, ...ids.flatMap((t) => ir.templates[t]!.nodes)].some((nd) => nd.dl) ? [`  ${im.rt('dialog', 'dialogs')}(${P()});`] : [];
-    const body = [...setup, ...keyed, ...si, ...res, ...(paged && !split ? [`  ${im.rt('res-page', 'pagers')}(${P()});`] : []), ...(cached && !split ? [`  ${im.rt('res-cache-write', 'puts')}(${P()});`] : []), ...(split ? [] : returns(im)), ...dlgs, ...hs.listen, ...(split ? [] : [...hs.mount, ...links()]), ...nodes,
+    const body = [...setup, ...keyed, ...si, ...res, ...(paged && !split ? [`  ${im.rt('res-page', 'pagers')}(${P()});`] : []), ...(cached && !split ? [`  ${im.rt('res-cache-write', 'puts')}(${P()});`] : []), ...(split ? [] : returns(im)), ...dlgs, ...hs.listen, ...(split ? [] : [...hs.mount, ...links(), ...(syncs.length ? [`  if (${P()}.w) {`, ...syncs, '  }'] : [])]), ...nodes,
     // a dev build: the mount is over (rt/dev.ts `end`)
     ...(dev ? [`  ${im.rt('dev', 'end')}(${P()});`] : [])];
   const page = im.rt('core', 'page');
@@ -464,11 +469,6 @@ function headTemplates(page: string): { html: string; tpls: Map<number, string> 
   let html = page;
   for (const [a, b] of cuts.sort((x, y) => y[0] - x[0])) html = html.slice(0, a) + html.slice(b);
   return { html, tpls };
-}
-
-/** What the page needs that a later task generates, as a whole (streams). */
-function pageLater(parts: GenParts, ir: Cx['ir'], later: Cx['later']) {
-  if (ir.syncs?.length) later('server-event streams (`<sn-sync>`)', 'phase 3');
 }
 
 /** The built-in formatters (they read the locale). */

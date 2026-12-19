@@ -30,7 +30,8 @@ export const fns = (pg: Pg, el: Element | null) => ({
   openDialog: (id: string) => { const d = byId(pg, id, 'dialog'); if (d && !d.open) d.showModal(); },
   closeDialog: (id?: string) => (id ? byId(pg, id, 'dialog') : el?.closest('dialog'))?.close(),
   closePopover: (id?: string) => (id ? byId(pg, id, '[popover]') : el?.closest('[popover]'))?.hidePopover(),
-  refresh: (...n: string[]) => { for (const x of n) pg.rs?.[x]?.load(); },
+  // (a resource a stream feeds: its refresh shares the stream's round in this task, sync.ts `rq`)
+  refresh: (...n: string[]) => { for (const x of n) { const r: any = pg.rs?.[x]; r?.rq ? r.rq() : r?.load(); } },
   page: (n: string, t: unknown) => pg.rs?.[n]?.p?.(t),
   // `emit()` in markup `k` components deep: marked with its level (compile.ts `callerEmit`)
   emitAt: (k: number) => (n: string, detail?: unknown) => el?.dispatchEvent(Object.assign(new CustomEvent(n, { detail, bubbles: true, cancelable: true }), { snAt: k })),

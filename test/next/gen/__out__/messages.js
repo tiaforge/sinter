@@ -16,6 +16,7 @@ import { through } from "@tiaforge-ui/sinter/next/res-write";
 import { relative, $hq } from "@tiaforge-ui/sinter/next/helpers";
 import { clock } from "@tiaforge-ui/sinter/next/clock";
 import { focus, twins } from "@tiaforge-ui/sinter/next/focus";
+import { sync } from "@tiaforge-ui/sinter/next/sync";
 const T = [1, 1, 1];
 const PS = {"p":[],"r":[[0],0,[3,4,5,6,7],0,0,0,0,0,[8],0,[10,11],0,[13,14]],"x":{"$locale":0,"$url":12,"$now":8,"$r.messages":10,"$meta.messages":2}};
 const H = [[{ e: "click", a: act({ m: "PATCH", u: ($) => "/api/email/message/flags", b: ($) => ({account_id: $.m.account_id, mailbox: $.m.mailbox, uid: $.m.uid, flags: ['\\Flagged'], set: !$.m.is_flagged}), q: 1, x: ($) => {$.$f.emitAt(0)('toast', $.$error.message)
@@ -33,6 +34,9 @@ page(PS, T, (pg) => {
   handlers(pg, H, { ...items(pg) });
   focus(pg);
   twins(pg);
+  if (pg.w) {
+    sync(pg, ($) => "/api/events/stream", [{ n: "flags", r: "messages", o: "merge", v: ($) => ({flags: $.$p.flags, is_read: $.$p.flags.includes('\\Seen')}), c: ($) => ($.$p.mailbox === $.$url.mailbox) }]);
+  }
   tpl(0);
   tpl(1);
   tpl(2, (n) => {
@@ -49,4 +53,4 @@ page(PS, T, (pg) => {
   when(root(4), 1, ($) => (!$.$r.messages.length), [11], 2);
 });
 
-// todo: ["server-event streams (`<sn-sync>`) (phase 3)"]
+// todo: []

@@ -189,11 +189,12 @@ Import the functions, never `globalThis` timers or `fetch` directly. req.ts's `R
 main's own, imported type-only). No top-level side effect (task 1.12: the `sn-error` report, `onFail.f`, and
 `unhandled` moved to **fail.ts**, whose one top-level statement sets it; the generator imports fail.ts on every page
 with resources, in the rest module of a split page). `cfg` holds `configure()`'s options for the modules that read them (act.ts: `confirm`, `fieldErrors`;
-sse.ts: `transport`; retry: `retry`); fail.ts's `unhandled(e, target, name?)` is the error path for act.ts and lazy.ts; `signIn(url)` /
+sync.ts: `transport`, `sessionProbe`; retry: `retry`); fail.ts's `unhandled(e, target, name?)` is the error path for act.ts and lazy.ts; `signIn(url)` /
 `signedIn(url)` are main's token hooks for act.ts and url-signed-in.ts. The formatters (`date`, `relative`, `number`,
 `bytes`) are helpers.ts's (task 1.8); `configure({ locale })` sets their locale (`L.get`). `$apis(table, origins?)` is
 for generated code (task 1.8: main's `$apis` / `$origins`). A resource's writes (`upsert`, `merge`, `remove`),
-`request(url, init?)` and `optimistic(change, run)` (task 1.11) go through `W.w`, which api-writes.ts sets as it loads:
+`request(url, init?)` and `optimistic(change, run)` (task 1.11) go through `W.w`; `on(event, fn)` (phase 3) keeps app
+code's server-event listeners on the page (see Streams), which api-writes.ts sets as it loads:
 without it they throw an error naming it. The build imports it ahead of an app module (not in node_modules) that
 imports `@tiaforge-ui/sinter` and calls `.upsert(`, `.merge(`, `.remove(`, `.request(` or `.optimistic(` (plugin.ts
 `writesHook`, a `transform` in the first-render, lazy-chunk and dev builds); render() imports it always; package.json `sideEffects` lists it. So a page whose app code
@@ -269,6 +270,7 @@ imports `@tiaforge-ui/sinter/next/fail` on pages with resources (1.8, as api; 1.
 | `locale.ts` | M | done: `$locale`, ordered resources in the locale (see Messages and `$locale`) |
 | `clock.ts` | phase 2 | done: `$now`, `clock(pg)` first in the mount of a page whose code reads it (`IR.now`, `relative()` too): a `Date` now, a new one every minute (env `timeout`, kind `clock`) marking `ps.x.$now`; the draw sets `$.$now` itself |
 | `events.ts`, `handlers.ts`, `exec.ts`, `fns.ts`, `act.ts`, `model.ts`, `form.ts`, `fields.ts`, `items.ts`, `typing.ts` | 1.10 | done (see Events and actions) |
+| `sync.ts` | phase 3 | done (see Streams) |
 
 ## Events and actions (task 1.10)
 
@@ -1133,3 +1135,32 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
 - Remote images (remote.ts: src/shared/remote.ts, main's, re-exported): a page whose functions call `$ri` (the compiler's
   `$ri.src(v, w, r)` / `$ri.set(v, ws, r)` for a bound `<img src>`, `images.remote`) declares
   `const $ri = remote(config)` in each module that uses it (first, rest, draw: gen/index.ts `imports`).
+
+## Streams (phase 3: sync.ts, gen/emit-sync.ts; main's src/sse.ts)
+
+- **`sync(pg, url, events, heartbeat?)`** per `<sn-sync>`: the rest module's (built whole: the mount's wire pass,
+  `if (pg.w)`), after the resources and the handlers, inside the `state()` calls around it (its URL and its events'
+  code read `$s<sid>`, as a resource's). `events` are `Ev` records: `n` the name, `r` / `o` the resource and op
+  (`upsert`, `merge`, `remove`, `refresh`), `v` the value, `c` `when`, `t` `then`, `w` the paths `then` writes. The
+  payload is `$.$p` in a child of the sync's scope; `then` runs through exec.ts `exec` (`$f` with the page's store
+  functions: its code joins emit-act.ts's `T`).
+- One connection per resolved URL (`pg.sy`), started in a microtask after the first `sync()` (once the page is shown,
+  for a prerendered page: its resources are loaded again first). Transport: `cfg.transport(url)` (api.ts, from
+  `configure({ transport })`; render() gives its mock streams there), else an EventSource. Main's rules for the
+  probe (`cfg.sessionProbe`, through req.ts `raw`, aborted with the page), backoff, heartbeat, `online`, `pagehide` /
+  `pageshow`, and the reloads at open (see the module's header). Writes go through items.ts (`upsert`, `merge`,
+  `remove`: optimistic layers and `clean` hold).
+- Rendering: the changes of a server event wait for the next frame (`pg.f` held while they are applied, then env
+  `frame` flushes: a burst renders once); a flush already due takes them; a hidden page flushes in a microtask.
+- Refreshes in one task share one load (`r.rq`; fns.ts `refresh()` calls it for a resource a stream feeds); quiet when
+  every caller was (`$meta.loading` stays false); an `each` resource (res-each.ts `ez`: its sources, a source's load,
+  an item's URL) reloads only the sources the payloads name.
+- `$meta.<resource>.live` (`connecting`, `open`, `retrying`): the worst state of the connections feeding it, set by
+  sync.ts (undefined until the rest module ran; main sets `connecting` as the resource is made).
+- App code's listeners: api.ts `instance(root).on(name, fn)` keeps them on the page (`pg.sl`, from the first render on:
+  a component script's `connected()`), and calls `pg.sn(name)` (sync.ts: subscribed at once on an open connection);
+  every connect subscribes the mapped names, the listened ones and `heartbeat`.
+- Dev: warnings 28 (an event that threw), 29 (missing key fields), 33 (an item into a keyless list), 18 through
+  `DevHooks.o` (an EventSource stream over HTTP/1.1, shared/dev.ts `protocolOf`).
+- Not here: the stream handover of swaps (main's sse-handover.ts: navigation, phase 3), main's journal (writes made
+  while a load runs replayed on its response) and its version check on every reload of a stream page.

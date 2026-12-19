@@ -107,10 +107,11 @@ describe('what the generator decides', () => {
     // (phase 2: a page with lists or ifs focus.ts, with nodes in a dialog dialog.ts)
     // (task 1.11: an optimistic change's store functions items.ts, write-through res-write.ts, a persisted model persist.ts)
     // (`relative()` follows `$now`: clock.ts)
-    expect(mods('messages')).toEqual(['core', 'dom', 'if', 'list', 'url', 'url-write', 'fail', 'res', 'res-keyset', 'res-return', 'events', 'handlers', 'act', 'items', 'res-write', 'helpers', 'clock', 'focus']);
+    // (phase 3: a page with `<sn-sync>` sync.ts)
+    expect(mods('messages')).toEqual(['core', 'dom', 'if', 'list', 'url', 'url-write', 'fail', 'res', 'res-keyset', 'res-return', 'events', 'handlers', 'act', 'items', 'res-write', 'helpers', 'clock', 'focus', 'sync']);
     // (two resources over one URL: req-dedupe.ts)
     // (an ordered resource sorts in the app's locale: locale.ts `ordered`)
-    expect(mods('contacts')).toEqual(['core', 'dom', 'list', 'scope', 'req-dedupe', 'fail', 'res', 'res-return', 'events', 'model', 'handlers', 'act', 'items', 'res-write', 'persist', 'helpers', 'locale', 'focus', 'dialog']);
+    expect(mods('contacts')).toEqual(['core', 'dom', 'list', 'scope', 'req-dedupe', 'fail', 'res', 'res-return', 'events', 'model', 'handlers', 'act', 'items', 'res-write', 'persist', 'helpers', 'locale', 'focus', 'dialog', 'sync']);
   });
 
   test('the page\'s templates at the end of its body (Trusted Types: no HTML from a string); T by id, 1 for each', () => {
@@ -146,14 +147,13 @@ describe('what the generator decides', () => {
     expect(g.code).toMatch(/txt1\(root\(2\), \(\$\) => \(txt\('Hello'\)/);
   });
 
-  test('what a later task generates throws by default, naming the task', () => {
-    expect(() => generatePage(compileFixture('contacts'))).toThrow(/server-event streams .*\(phase 3\)/);
+  test('nothing of the fixtures is left for a later task: streams are generated since phase 3 (sync.ts)', () => {
+    expect(generatePage(compileFixture('contacts')).code).toMatch(/\bsync\(pg, \(\$\) => "\/api\/events\/stream", \[/);
     // (keyset pagination: generated since phase 2, res-keyset.ts)
-    expect(gen('messages').out.todo).toEqual(['server-event streams (`<sn-sync>`) (phase 3)']);
+    expect(gen('messages').out.todo).toEqual([]);
     // (optimistic actions, write-through and persisted models: generated since task 1.11)
-    expect(gen('contacts').out.todo).toEqual(['server-event streams (`<sn-sync>`) (phase 3)']);
+    expect(gen('contacts').out.todo).toEqual([]);
     expect(gen('text').out.todo).toEqual([]);
-    expect(gen('contacts').out.todo.join()).not.toMatch(/resource/);
   });
 
   test('a dev build\'s helper calls (`$.$hv`) go through the dev module\'s count of repeated calls; a production build has none of it', async () => {

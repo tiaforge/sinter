@@ -119,7 +119,7 @@ describe('resources as page code', () => {
   test('what a later task generates is named; keyset pagination is res-keyset.ts\'s', () => {
     expect(gen('messages').todo).not.toContain('keyset pagination (`paginate: { keyset }`) (not planned yet)');
     expect(gen('messages').code).toMatch(/keyset\(\{ z: \d+, l: "\w+", c: /);
-    expect(() => generatePage(compileFixture('messages'), { ...fixtureOpts('messages') })).toThrow(/phase 3/);
+    expect(() => generatePage(compileFixture('messages'), { ...fixtureOpts('messages') })).not.toThrow();
   });
 });
 

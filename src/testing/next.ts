@@ -75,17 +75,19 @@ import * as dialogRt from '../next/rt/dialog.js';
 import * as remoteRt from '../next/rt/remote.js';
 import * as treeRt from '../next/rt/tree.js';
 import * as propsRt from '../next/rt/props.js';
+import * as syncRt from '../next/rt/sync.js';
 import { env as rtEnv, setEnv } from '../next/rt/env.js';
 import { R, type Wrap } from '../next/rt/req.js';
 import { schemesOf } from '../shared/safe.js';
 import type { RuntimeWarning } from '../dev.js';
+import type { Transport } from '../runtime/app.js';
 
 const RT = '@tiaforge-ui/sinter/next/';
 /** The modules generated code imports, by specifier (gen/imports.ts `RT_MODULES`). */
 const RT_MODULES: Record<string, object> = {
   core, dom, if: iff, list, scope, url, 'url-write': urlWrite, 'req-token': reqToken, 'req-token-issue': reqTokenIssue, api, fail, res, 'res-call': resCall, 'res-pager': resPager, 'res-keyset': resKeyset, 'res-page': resPage, 'res-cache': resCache, 'res-cache-write': resCacheWrite, 'res-embed': resEmbed, 'req-dedupe': reqDedupe, helpers: helpersRt,
   events, split, model, exec, handlers, act, form, fields, items, typing, 'signed-in': signedIn, persist, 'res-write': resWrite, 'res-optimistic': resOptimistic, nested: nestedRt,
-  components, lazy: lazyRt, computed, locale: localeRt, clock: clockRt, 'res-refresh': resRefresh, 'res-return': resReturn, 'res-post': resPost, 'res-each': resEach, dev: devRt, options, 'query-links': queryLinks, focus: focusRt, dialog: dialogRt, remote: remoteRt, tree: treeRt, props: propsRt,
+  components, lazy: lazyRt, computed, locale: localeRt, clock: clockRt, 'res-refresh': resRefresh, 'res-return': resReturn, 'res-post': resPost, 'res-each': resEach, dev: devRt, options, 'query-links': queryLinks, focus: focusRt, dialog: dialogRt, remote: remoteRt, tree: treeRt, props: propsRt, sync: syncRt,
 };
 /** Where the test's own helpers, namespaces and action functions are imported from (no path a page could have). */
 const HELPERS = 'sinter-test:helpers', NS = 'sinter-test:ns:', ACTIONS = 'sinter-test:actions', ACTION_NS = 'sinter-test:actions:';
@@ -101,7 +103,7 @@ export interface NextApp {
   /** action functions (`<sn-resource call>`) running */
   readonly busy: number;
   readonly isDirty: boolean;
-  /** called after each flush render() runs (not after the page's own microtask flushes) */
+  /** called after each flush: render()'s, and on a dev page (render()'s default) the page's own too */
   readonly afterFlush: Array<(dirty: unknown[]) => void>;
   flush(): void;
   /** runs the wire pass now (and wires the painted rows), if it has not run: `render(html, { wire: 'late' })` */
@@ -125,6 +127,8 @@ export interface NextApp {
   /** api.ts's `request` and `optimistic` (the islands' `app.…`) */
   request(url: string, init?: object): Promise<unknown>;
   optimistic<T>(change: () => void, run: () => Promise<T>): Promise<T>;
+  /** api.ts's `on` (the islands' `app.on(event, fn)`: server events) */
+  on(event: string, fn: (payload: any) => void): () => void;
   /** the nearest `data-sn-state` scope of `el`: `[sid, state]` (main's `scopeState`) */
   scope(el: Element): [number, any] | null;
   /** the page (core.ts), for tests of the next back end */
@@ -159,6 +163,8 @@ export interface NextMount {
   split?: 'eager' | 'late' | 'demand';
   /** a binding or mount threw (render() keeps it as a runtime warning) */
   warn(w: RuntimeWarning): void;
+  /** stream transports by URL (render()'s mock streams, then `configure({ transport })`): sync.ts's `cfg.transport` */
+  transport?: (url: string) => Transport | undefined;
 }
 
 /**
@@ -218,6 +224,9 @@ export function mountNext(doc: Document, o: NextMount): NextApp {
   // retry policies (main's `retry()` object has the shape retry.ts calls), through retry.ts's request wrap
   // (read through: a test configures them while the page runs)
   for (const k of ['retry', 'sessionProbe'] as const) Object.defineProperty(api.cfg, k, { get: () => config[k], set() {}, configurable: true, enumerable: true });
+  // stream transports: render()'s (its mock streams, then main's configured one)
+  const tr = o.transport ?? ((u: string) => config.transport?.(u));
+  Object.defineProperty(api.cfg, 'transport', { get: () => tr, set() {}, configurable: true, enumerable: true });
   retryRt.use();
   const locale = config.locale;
   helpersRt.L.get = locale ? () => locale.get() : undefined;
@@ -297,6 +306,9 @@ export function mountNext(doc: Document, o: NextMount): NextApp {
   if (failed.length) { core.destroy(pg); throw failed[0]; }
 
   const afterFlush: NextApp['afterFlush'] = [];
+  // (a dev page: after each of its flushes, its own microtask's and a stream's frame's too, as main's)
+  const dv = pg.dv;
+  if (dv) { const a = dv.a; dv.a = () => { a(); if (!pg.x) for (const h of afterFlush) h([]); }; }
   // the page's resources, as app code got them while it was mounted (a test reads them after `destroy()` too)
   let inst: ReturnType<typeof api.instance> | undefined;
   try { inst = api.instance(doc); } catch { /* a page without resources */ }
@@ -315,7 +327,7 @@ export function mountNext(doc: Document, o: NextMount): NextApp {
       // a page gone flushes nothing
       if (pg.x) return;
       core.flush(pg);
-      for (const h of afterFlush) h([]);
+      if (!dv) for (const h of afterFlush) h([]);
     },
     mark(path) { core.mark(pg, pg.ps.x[path] ?? -1); },
     get warn() { return pg.dv?.w ?? (() => {}); },
@@ -331,6 +343,7 @@ export function mountNext(doc: Document, o: NextMount): NextApp {
     },
     request: (u, i) => (inst ?? api.instance(doc)).request(u, i),
     optimistic: (c, run) => (inst ?? api.instance(doc)).optimistic(c, run),
+    on: (n, f) => (inst ?? api.instance(doc)).on(n, f),
     scope(el) {
       for (let e: Element | null = el; e; e = e.parentElement) {
         const s = scope.stateOf(e), sid = sids.get(e) ?? scope.sidOf(e);

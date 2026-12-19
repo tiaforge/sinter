@@ -17,6 +17,7 @@ import { $k } from "@tiaforge-ui/sinter/next/helpers";
 import { ordered } from "@tiaforge-ui/sinter/next/locale";
 import { focus, twins } from "@tiaforge-ui/sinter/next/focus";
 import { dlg, dialogs } from "@tiaforge-ui/sinter/next/dialog";
+import { sync } from "@tiaforge-ui/sinter/next/sync";
 const T = [1, 1];
 const PS = {"p":[,,,,,,,,,,,,,,,,,,,,19],"k":{"19":"{$i1}"},"r":[0,0,0,[4],0,0,0,0,[8,10,11,12],0,0,0,0,0,0,[18,20,21,22,23],[18,21,22],0,[18],0,[[20,0,[1,"$i1",0]]],[21],[22],[23]],"x":{"$locale":0,"$url":24,"$now":5,"$r.contacts":8,"$meta.contacts":3,"$r.addressbooks":7,"$meta.addressbooks":2,"$s0.**":15,"$s0.$error":14}};
 const f26 = ($) => ($.$s0.draft.emails[$k($.i)].value);
@@ -37,6 +38,9 @@ page(PS, T, (pg) => {
   handlers(pg, H, { ...items(pg) });
   focus(pg);
   twins(pg);
+  if (pg.w) {
+    sync(pg, ($) => "/api/events/stream", [{ n: "contact_updated", r: "contacts", o: "upsert", v: ($) => ($.$p.contact), c: ($) => ($.$p.contact) }, { n: "contact_updated", r: "contacts", o: "refresh", c: ($) => (!$.$p.contact) }, { n: "contact_removed", r: "contacts", o: "remove" }, { n: "contacts_refetch", r: "contacts", o: "refresh" }]);
+  }
   tpl(0);
   tpl(1, (n) => {
     const e = at(n, [1,1]);
@@ -65,4 +69,4 @@ page(PS, T, (pg) => {
   });
 });
 
-// todo: ["server-event streams (`<sn-sync>`) (phase 3)"]
+// todo: []

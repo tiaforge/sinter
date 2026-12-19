@@ -94,4 +94,6 @@ export const each = (url: Fn, list: Fn, i: string, of?: string): ResExt => (r, p
   };
   r.load = () => Promise.all([...S.keys()].map((u) => load(u))).then(() => {});
   (r as Res & { bg?: () => Promise<boolean> }).bg = () => Promise.all([...S.keys()].map((u) => load(u, true))).then((v) => v.every(Boolean));
+  // (a stream's refresh by source, sync.ts: the sources, a source's load, an item's URL)
+  (r as Res & { ez?: unknown }).ez = [S, load, urlOf];
 };
