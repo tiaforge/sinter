@@ -50,7 +50,6 @@ const APP_IR = internals('reads main\'s `app.ir` / `app.fns`');
 const CALLS = internals('counts a helper\'s calls at mount: the wire pass evaluates each binding again (§2.3), so a page calls it twice');
 // the build (test/vite)
 const BUILT_EARLY = early('main\'s built early file and head scripts (values, texts, tables, fonts and requests placed for them)');
-const SWAP = later('phase 3', 'page swaps (swap.ts): a page swapped in, its dictionary and kept elements');
 const BUILD_FILES = build('main\'s page modules and chunks (the page bundle, its runtime names, the early file)');
 const DICTIONARY = build('main\'s dictionary files and dictionary element: the next back end compiles a page\'s texts into its scripts');
 const COMPILE_HINTS = build('main\'s compile hint on the core\'s chunk');
@@ -300,17 +299,10 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'the build > a head script whose module has another binding named `m` (`catch (m)`): the page keeps its whole dictionary, and the build says why': DICTIONARY,
     'the build > without `localePrefix` (one language), the HTML left as written, source maps and compile hints on: the same, in the base language': DICTIONARY,
     'the build > `sourcemap: \'inline\'`: the map in the entry chunk\'s last comment moves down by the import and the hint too': DICTIONARY,
-    'in Chromium, on the built site > a swap to a page with other entries, Back, and Forward: each page\'s messages have their texts': SWAP,
-    'in Chromium, on the built site > a page loaded first that has no dictionary file, then a swap to one that has: its texts are there': SWAP,
     'in Chromium, on the built site > the dictionary file arrives a second late: the page module waits for it, the first paint stays as it is, and no message shows its key': DICTIONARY,
-  },
-  'test/vite/dictionary-lang.test.ts': {
-    'a swap from /b/ (lang="EN") to /, the first message called after it': SWAP,
-    'a swap from / (lang="en") to /b/, the first message called after it': SWAP,
   },
   'test/vite/dictionary-swap-shared.test.ts': {
     'the built pages: the second page names the helper\'s own copy for a swap, and its entry chunk imports a dictionary file': DICTIONARY,
-    'a swap to it, its dictionary file late: the own copy runs after the file, and its message has its text': SWAP,
   },
   'test/vite/early-builds.test.ts': {
     'pages with the same early source share one build, with the bytes each has built alone; another source builds apart': BUILT_EARLY,
@@ -413,10 +405,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'in a build > firstPaint on: the built stylesheets come before the entry script and its modulepreloads': BUILT_EARLY,
     'in a build > firstPaint off: the built stylesheets come before the entry script and its modulepreloads': BUILT_EARLY,
     'in a build > firstPaint on: the early head scripts still come first, before every stylesheet': BUILT_EARLY,
-  },
-  'test/vite/swap-url-lists.test.ts': { '*': SWAP },
-  'test/vite/swap.test.ts': {
-    'a build: a kept element ships the module only with swaps on; SN540 names the inline script': SWAP,
   },
 };
 

@@ -63,11 +63,13 @@ test('a build: a kept element ships the module only with swaps on; SN540 names t
     const html = (f: string) => String((assets.find((a) => a.fileName === f) as { source?: string }).source);
     return { html, logs: logs.join('\n') };
   };
+  // (the next back end: the build's nav file, rt/swap.ts, the page's one script)
+  const script = process.env.SINTER_BACKEND == 'next' ? /<script async (?:fetchpriority="low" )?src="[^"]*\/app-nav-[\w-]+\.js"><\/script>/ : /<script type="module"/;
   const off = await run({});
-  expect(off.html('index.html')).not.toContain('<script type="module"');
+  expect(off.html('index.html')).not.toMatch(script);
   expect(off.logs).not.toContain('SN540');
   const on = await run({ swap: true });
-  expect(on.html('index.html')).toContain('<script type="module"');
+  expect(on.html('index.html')).toMatch(script);
   expect(on.html('index.html')).toContain('<aside data-sn-permanent="player">');
   // the swap fetches the next page itself: no Speculation Rules for pages that swap (here, every page)
   expect(off.html('index.html')).toContain('<script type="speculationrules">');
