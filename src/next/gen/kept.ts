@@ -2,6 +2,7 @@
 // and the first-render module (emit-dom.ts) see them: which states they make unknown at build time, and which take
 // their stored values before the rest of the mount.
 import type { Binding, NodeDef } from '../../ir.js';
+import { parseExpression } from '../../compiler/parse.js';
 
 /**
  * The states a persisted model writes at mount (persist.ts `keepModel`), added to `kept` (their values not known at
@@ -48,3 +49,24 @@ export const statesOf = (list: NodeDef[], i: number): number[] => {
   return out;
 };
 
+
+/**
+ * `$build` as the browser has it (undefined: the runtime's scope answers so for a name it does not know), written into
+ * a function the draw and the split's plan read, as main's early file does (compiler/early-parts.ts `noBuild`): their
+ * scopes take an unknown name for one the build cannot know, and an `if` over `!$build && open` would be painted
+ * neither way.
+ */
+export function noBuild(code: string): string {
+  if (!code.includes('$.$build')) return code;
+  let ast: any;
+  try { ast = parseExpression(code); } catch { return code; }
+  const at: Array<[number, number]> = [];
+  const visit = (n: any): void => {
+    if (!n || typeof n.type !== 'string') return;
+    if (n.type === 'MemberExpression' && !n.computed && n.object.type === 'Identifier' && n.object.name === '$' && n.property.name === '$build') { at.push([n.start, n.end]); return; }
+    for (const k of Object.keys(n)) { const v = n[k]; if (Array.isArray(v)) v.forEach(visit); else if (v && typeof v === 'object') visit(v); }
+  };
+  visit(ast);
+  for (const [a, b] of at.sort((x, y) => y[0] - x[0])) code = code.slice(0, a) + '(void 0)' + code.slice(b);
+  return code;
+}

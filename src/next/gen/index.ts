@@ -23,6 +23,7 @@ import { devPage } from './dev.js';
 import { emitHandlers } from './emit-act.js';
 import { earlyHead, type EarlyConfig, type EarlyHead } from './inline.js';
 import { plan } from './plan.js';
+import { noBuild } from './kept.js';
 import { cmpGated, emitDraw, skipDraw, type Draw } from './emit-draw.js';
 import { Imports, RT, type Format } from './imports.js';
 import { SUBMIT_MARK, markAt, shortHtml } from './tpl-html.js';
@@ -262,7 +263,9 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   ].map((l) => '  ' + l);
   const res = emitResources(cx, P, opts.apis, '  '), paged = im.specifiers().includes(RT + 'res-pager'), cached = im.specifiers().some((x) => x == RT + 'res-cache' || x == RT + 'res-back') || !!cx.backs;
   // the split (plan.ts): the rest module's templates are emitted with its imports
-  const split = !!opts.split, toRest = split ? plan(ir, parts.fns) : new Set<number>(), imr = split ? new Imports(name) : im;
+  // (`$build` as the browser has it, undefined, in what the plan and the draw read: kept.ts `noBuild`)
+  const bfns = parts.fns.map(noBuild);
+  const split = !!opts.split, toRest = split ? plan(ir, bfns) : new Set<number>(), imr = split ? new Imports(name) : im;
   if (split) cx.ri = imr;
   // fail.ts on every page with resources (the rest module's): its one top-level statement reports a failed load
   // (`sn-error`, CONTRACT.md)
@@ -392,7 +395,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   if (opts.draw) {
     const dim = new Imports(name);
     draw = emitDraw({
-      ir: drawIR(ir, parts.fns), fns: parts.fns, templates: templates.map((x, i) => (toRest.has(i) ? null : x)), im: dim, name, apis: opts.apis, format, unvary: !!br?.anchors.length, early: early?.early ?? [],
+      ir: drawIR(ir, bfns), fns: bfns, templates: templates.map((x, i) => (toRest.has(i) ? null : x)), im: dim, name, apis: opts.apis, format, unvary: !!br?.anchors.length, early: early?.early ?? [],
       ...(early?.script && format == 'module' ? { pre: { si: !!early.si } } : {}),
       ...(br?.holds.length ? { holds: br.holds } : {}),
       ...(lang ? { lang } : {}),
