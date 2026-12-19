@@ -194,9 +194,10 @@ describe('`$locale` in the draw', () => {
   });
 });
 
-// `$meta.<name>.loadedAt` as a value over embedded data: the draw writes the drawing's time (its queue's `t`), and the
-// runtime's `now()` is that time in its paint pass (env.ts `drawnAt`): the text is adopted as drawn, not written again;
-// a load after the mount has its own time.
+// `$meta.<name>.loadedAt` as a value over embedded data: the draw writes the drawing's time (`self.sn$t`), and the
+// runtime's `now()` is that time in its paint pass (env.ts `now`): the text is adopted as drawn, not written again;
+// a load after the mount has its own time. A page that only tests it (`loadedAt ? … : …`, `!loadedAt`) needs no such
+// time: its draw writes none, and its first-render script has no handover (build/plugin.ts `__SN_CLOCK__`).
 test('`loadedAt` as a value over embedded data: the runtime takes the drawing\'s time, the text stays', () => {
   const html = `<!doctype html><html><head><script type="application/json" data-sn-resource="c">{"c":[{"id":1}]}</script></head><body><sn-resource name="c" src="/api/c" select="c" key="id"></sn-resource><p data-sn-text="$meta.c.loadedAt ? $meta.c.loadedAt.getTime() : 'never'"></p></body></html>`;
   FIXTURES['d-at'] = { html };
@@ -204,6 +205,13 @@ test('`loadedAt` as a value over embedded data: the runtime takes the drawing\'s
     const parts = () => compileFixture('d-at');
     const d = generatePage(parts(), { format: 'function', todo: 'skip', draw: true, shareT: true, ...fixtureOpts('d-at') });
     expect(d.drawReason).toBeUndefined();
+    expect(d.draw).toContain('self.sn$t = Date.now()');
+    // (tested only: the browser's clock)
+    FIXTURES['d-at'] = { html: html.replace("$meta.c.loadedAt ? $meta.c.loadedAt.getTime() : 'never'", "!$meta.c.loadedAt ? 'never' : $meta.c.loadedAt && $meta.c.error == null ? 'loaded' : 'failed'") };
+    const tested = generatePage(parts(), { format: 'function', todo: 'skip', draw: true, shareT: true, ...fixtureOpts('d-at') });
+    expect(tested.draw).toContain('loadedAt');
+    expect(tested.draw).not.toContain('sn$t');
+    FIXTURES['d-at'] = { html };
     // (the runtime's clock, an hour after the drawing)
     setEnv({ href: () => 'http://localhost/', fetch: () => new Promise<Response>(() => {}), now: () => Date.now() + 3600e3 });
     // (the page's embedded data, in the document's head, where the draw and res-embed.ts read it)

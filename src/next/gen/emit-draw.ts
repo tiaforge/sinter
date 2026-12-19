@@ -125,6 +125,13 @@ const NATIVE = new Set(['click', 'dblclick', 'auxclick', 'contextmenu', 'toggle'
  * The draw module of a page, or null with the reason. The module's function `draw(root = document)` draws into the
  * page's roots under `root` and returns the instances it drew (also `globalThis.sn$q`).
  */
+/**
+ * Whether a function reads the time the draw writes: `$now`, a `$meta` object whole (`$meta.x`, `$meta`: a helper's
+ * argument), or `loadedAt` other than as a test (`!…`, `… &&`, `… ?`, `… == null`: whether it loaded, not when).
+ */
+const readsClock = (f: string): boolean => /\$\.\$now\b|\$\.\$meta(?:\.[\w$]+|\[[^\]]+\])?(?!\s*\??\.[\w$]|[\w$[])/.test(f)
+  || /(?<!![\w$.?[\]"'\s]*)\??\.loadedAt\b(?!\s*(?:&&|\?(?!\.)|[!=]==?\s*null\b))/.test(f);
+
 export function emitDraw(d: DrawIn): Draw {
   try {
     const ids: number[] = [];
@@ -343,8 +350,11 @@ function emit(d: DrawIn, out: number[]): string {
     ...(d.format == 'module' ? selfStart(L, ir.ev ?? [], hasHandlers(ir), true) : [`return ${L.draw};`]),
   ];
   // (the drawing's time, for the dates it writes (`loadedAt`, `$now`): the runtime's `now()` in its paint pass, env.ts
-  // `now`, so it writes the same)
-  if (body.some((l) => l.includes('new Date(self.sn$t)'))) body.splice(2, 0, '  self.sn$t = Date.now();');
+  // `now`, so it writes the same; only for a page whose code reads them, a `$meta` object whole included (a helper's
+  // argument): a `loadedAt` nothing reads takes the browser's clock, and the page's first-render script leaves the
+  // handover out, build/plugin.ts `__SN_CLOCK__`)
+  if (!fns.some(readsClock)) for (let i = 0; i < body.length; i++) body[i] = body[i]!.replaceAll('new Date(self.sn$t)', 'new Date()');
+  else if (body.some((l) => l.includes('new Date(self.sn$t)'))) body.splice(2, 0, '  self.sn$t = Date.now();');
   out.push(...ids);
   // (`self.sn$T`: 1 for each template it draws, in the page's HTML; the runtime's first-render module's `T` takes them,
   // CONTRACT.md "Draw pass" 9)

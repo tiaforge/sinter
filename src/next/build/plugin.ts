@@ -253,7 +253,7 @@ export const generatedModule = (id: string): boolean => /[\\/]sinter-(?:page|res
  * component script), by resolved id: its index in the script's mark (`LAZY_MARK`), which becomes its chunk's URL.
  */
 interface Job {
-  code: string; entry: string; dyn: Map<string, number>; specs: Map<string, string>; mods?: Map<string, string>; bridge?: Bridge | null; probe?: Map<string, string[]> | null; draw?: boolean; props?: boolean; swap?: boolean;
+  code: string; entry: string; dyn: Map<string, number>; specs: Map<string, string>; mods?: Map<string, string>; bridge?: Bridge | null; probe?: Map<string, string[]> | null; draw?: boolean; clock?: boolean; props?: boolean; swap?: boolean;
   /** the build is the page's draw module's (its `memo()` is `DRAW_MEMO`'s) */
   drawing?: boolean;
   /** the page's transform of the app's modules (`NextDeps.fold`), and whether a message's reference becomes a function */
@@ -376,6 +376,8 @@ const DEV_FLAG = '__SN_DEV__';
 const PROPS_FLAG = '__SN_PROPS__';
 /** What rt/sync-open.ts's `SWAP` reads: replaced in each page's builds by whether the page is in a swap list. */
 const SWAP_FLAG = '__SN_SWAP__';
+/** What rt/env.ts's `CLOCK` reads: replaced in each first-render script's build by whether its draw module reads the time. */
+const CLOCK_FLAG = '__SN_CLOCK__';
 
 /** The line of a page's code that loads the module of the pages (gen `GenOpts.prefetch`), until the build knows it. */
 const PF_LINE = new RegExp(`^.*import\\("${PREFETCH_MARK}"\\).*\n?`, 'm');
@@ -615,7 +617,7 @@ export function nextBackend(deps: NextDeps): NextBackend {
           // (main's checks of an app module, as written: `NextDeps.check`)
           if (deps.check && id !== job.entry && !job.mods?.has(id) && !id.startsWith('\0')) await deps.check(this, code, id);
           // (`__SN_DEV__`: the dev module's hooks, rt/core.ts `DEV`: never in a build)
-          if (code.includes(DRAW_FLAG) || code.includes(DEV_FLAG) || code.includes(PROPS_FLAG) || code.includes(SWAP_FLAG)) return { code: code.replace(/(?<!declare const )\b__SN_DRAW__\b/g, job.draw ? 'true' : 'false').replace(/(?<!declare const )\b__SN_PROPS__\b/g, job.props ? 'true' : 'false').replace(/(?<!declare const )\b__SN_SWAP__\b/g, job.swap ? 'true' : 'false').replace(/(?<!declare const )\b__SN_DEV__\b/g, 'false'), map: null };
+          if (code.includes(DRAW_FLAG) || code.includes(CLOCK_FLAG) || code.includes(DEV_FLAG) || code.includes(PROPS_FLAG) || code.includes(SWAP_FLAG)) return { code: code.replace(/(?<!declare const )\b__SN_DRAW__\b/g, job.draw ? 'true' : 'false').replace(/(?<!declare const )\b__SN_CLOCK__\b/g, job.clock ? 'true' : 'false').replace(/(?<!declare const )\b__SN_PROPS__\b/g, job.props ? 'true' : 'false').replace(/(?<!declare const )\b__SN_SWAP__\b/g, job.swap ? 'true' : 'false').replace(/(?<!declare const )\b__SN_DEV__\b/g, 'false'), map: null };
           // (the page's messages and language, in the app's modules: `NextDeps.fold`)
           const f = job.fold?.(code, id, job.refs === false ? null : MSG_REF) ?? null, w = writesHook(f ?? code, id);
           return w !== null || f !== null ? { code: w ?? f!, map: null } : null;
@@ -710,14 +712,14 @@ export function nextBackend(deps: NextDeps): NextBackend {
         reset();
         let first: Chunk | null = null, rest: Chunk | null = null, draw: Chunk | null = null;
         // the draw module (no runtime in it), then the page's scripts with the runtime's adoption of it (`DRAW_FLAG`)
-        job.draw = false;
+        job.draw = job.clock = false;
         job.props = p.whole.includes(`${RT}props`);
         job.swap = !!p.swap;
         job.fold = deps.fold?.(rel, p.lang ?? null) ?? null;
         job.rel = rel;
         job.src = p.src ?? null;
         job.dynBy = new Map();
-        if (p.draw) { job.code = p.draw; job.drawing = true; try { draw = await one(); } finally { job.drawing = false; } job.draw = true; }
+        if (p.draw) { job.code = p.draw; job.drawing = true; try { draw = await one(); } finally { job.drawing = false; } job.draw = true; job.clock = p.draw.includes('self.sn$t'); }
         if (p.rest) {
           // the first script as it is (what it holds), the rest module against it, then the first script again with
           // what the rest module reads from it and the rest module's URL
@@ -768,7 +770,7 @@ export function nextBackend(deps: NextDeps): NextBackend {
       });
       // (a page with streams: their handover, rt/swap-streams.ts)
       const sy = (deps.swapPages?.(list) ?? []).some((p) => p.r != null && pages.get(p.r)?.navStreams);
-      Object.assign(job, { draw: false, fold: null, rel: undefined, src: null, dynBy: new Map(), code: `import { swap } from '${RT}swap';\n${sy ? `import { streams } from '${RT}swap-streams';\n` : ''}swap([${items.join(',')}]${sy ? ', streams' : ''});\n` });
+      Object.assign(job, { draw: false, clock: false, fold: null, rel: undefined, src: null, dynBy: new Map(), code: `import { swap } from '${RT}swap';\n${sy ? `import { streams } from '${RT}swap-streams';\n` : ''}swap([${items.join(',')}]${sy ? ', streams' : ''});\n` });
       navs.set(list, await one());
     }
     return { out, navs, dyn: job.dyn, specs: job.specs };
