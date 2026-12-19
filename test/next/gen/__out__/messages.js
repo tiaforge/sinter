@@ -7,6 +7,8 @@ import { writes } from "@tiaforge-ui/sinter/next/url-write";
 import "@tiaforge-ui/sinter/next/fail";
 import { resource } from "@tiaforge-ui/sinter/next/res";
 import { keyset } from "@tiaforge-ui/sinter/next/res-keyset";
+import { back } from "@tiaforge-ui/sinter/next/res-cache";
+import { puts } from "@tiaforge-ui/sinter/next/res-cache-write";
 import { returns } from "@tiaforge-ui/sinter/next/res-return";
 import { on, listen } from "@tiaforge-ui/sinter/next/events";
 import { handlers } from "@tiaforge-ui/sinter/next/handlers";
@@ -30,7 +32,8 @@ page(PS, T, (pg) => {
   url(pg);
   writes(pg);
   clock(pg);
-  resource(pg, "messages", ($) => "/api/email/messages" + $hq([["account_id", ($.$url.account_id)], ["mailbox", ($.$url.mailbox)]]), { d: [13,14], k: ["account_id","mailbox","uid"], s: "messages", t: "total", x: [keyset({ z: 50, l: "limit", c: ($) => ({cursor_sent_at: $.$p.sent_at, cursor_rowid: $.$p.rowid}), d: ["direction","first","prev","next","last"] })] });
+  resource(pg, "messages", ($) => "/api/email/messages" + $hq([["account_id", ($.$url.account_id)], ["mailbox", ($.$url.mailbox)]]), { d: [13,14], k: ["account_id","mailbox","uid"], s: "messages", t: "total", x: [keyset({ z: 50, l: "limit", c: ($) => ({cursor_sent_at: $.$p.sent_at, cursor_rowid: $.$p.rowid}), d: ["direction","first","prev","next","last"] }), back] });
+  puts(pg);
   returns(pg, ["messages"]);
   listen(pg, ["click"]);
   handlers(pg, H, { ...items(pg) });

@@ -38,7 +38,6 @@ const EARLY = early('main\'s early script (its requests taken by the page module
 const JOURNAL = later('none yet', 'main\'s journal: a change committed (or a write made) while a load runs is replayed on that load\'s older response; no task yet');
 const VERSIONS = later('none yet', 'main\'s version check (`ETag`) on every reload of a page with a stream: next checks versions only on a `refresh` resource\'s background loads; no task yet');
 const PREFETCH = later('phase 3', 'next-page data (prefetch.ts)');
-const BACK = later('phase 3', 'Back restores a page\'s resources as they were left (without `cache`)');
 const TRANSITION = later('phase 3', 'view transitions between pages');
 const NAVIGATION = later('phase 3', 'the navigation chain (links.ts): `sn-navigate` handlers and guards, `navigate()` to this page');
 // main's interpreter
@@ -74,9 +73,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'an early branch with a nested if and a loop, adopted, then refreshed': FIRST_PAINT,
   },
   'test/behaviour/cache.test.ts': {
-    'Back ignores `cache`\'s age; a paginated list comes back at its page; a POST resource is not kept': BACK,
-    'what Back restores is gone after a 401 and after clearStored()': BACK,
-    'Back to a page restores its resources as they were left, without `cache`, then revalidates': BACK,
   },
   'test/behaviour/component-fuzz.test.ts': { '*': FIRST_PAINT },
   'test/behaviour/components.test.ts': {
@@ -270,7 +266,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   },
   'test/behaviour/wrapper-fuzz.test.ts': { '*': FIRST_PAINT },
   // the build's tests (test/vite)
-  'test/vite/back-restore.test.ts': { '*': BACK },
   'test/vite/build.test.ts': {
     'builds a page: rewritten HTML, page module, helpers, namespace members and called actions': BUILD_FILES,
     'next-page data: every page shares one module describing the pages; `prefetch: false` leaves it out': PREFETCH,

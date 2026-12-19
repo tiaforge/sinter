@@ -10,7 +10,7 @@ import { numberPaths } from '../../src/paths.js';
 import { destroy, mark, page } from '../../src/next/rt/core.js';
 import { env, setEnv } from '../../src/next/rt/env.js';
 import { R, send } from '../../src/next/rt/req.js';
-import { cache, cacheEmbedded, clear } from '../../src/next/rt/res-cache.js';
+import { cache, cacheEmbedded, cacheFor, clear } from '../../src/next/rt/res-cache.js';
 import { embed } from '../../src/next/rt/res-embed.js';
 import { pager } from '../../src/next/rt/res-pager.js';
 import { puts } from '../../src/next/rt/res-cache-write.js';
@@ -64,7 +64,7 @@ function visit(ms?: number, o: Omit<ResOpts, 'd' | 'x'> = { s: 'items', k: ['id'
   let res: ReturnType<typeof resource> | undefined;
   const at: unknown[] = [];
   const pg = page(t.ps, [], (p, $) => {
-    res = resource(p, 'items', () => (s.tag ? `/api/${s.tag}` : null), { ...o, d: [t.tag], x: [cache(ms)] });
+    res = resource(p, 'items', () => (s.tag ? `/api/${s.tag}` : null), { ...o, d: [t.tag], x: [ms ? cacheFor(ms) : cache] });
     puts(p);
     // what the paint pass shows
     if (!p.w) at.push($.$r.items);
@@ -118,7 +118,7 @@ describe('hit and miss', () => {
     const t = table();
     let res: ReturnType<typeof resource> | undefined;
     page(t.ps, [], (p) => {
-      res = resource(p, 'items', () => '/api/a', { s: 'items', t: 'n', k: ['id'], d: [t.tag], x: [pager({ z: 2, l: 'size', p: 'page', y: 'more' }), cache()] });
+      res = resource(p, 'items', () => '/api/a', { s: 'items', t: 'n', k: ['id'], d: [t.tag], x: [pager({ z: 2, l: 'size', p: 'page', y: 'more' }), cache] });
     }, { root: {} as ParentNode, wire: 'now' });
     expect(res!.data).toHaveLength(2);
     // (no response: `more` is not read, the total decides)

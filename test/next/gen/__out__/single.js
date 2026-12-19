@@ -4,6 +4,8 @@ import { state } from "@tiaforge-ui/sinter/next/scope";
 import "@tiaforge-ui/sinter/next/fail";
 import { resource } from "@tiaforge-ui/sinter/next/res";
 import { call } from "@tiaforge-ui/sinter/next/res-call";
+import { back } from "@tiaforge-ui/sinter/next/res-cache";
+import { puts } from "@tiaforge-ui/sinter/next/res-cache-write";
 import { returns } from "@tiaforge-ui/sinter/next/res-return";
 import { on, listen } from "@tiaforge-ui/sinter/next/events";
 import { read, model } from "@tiaforge-ui/sinter/next/model";
@@ -16,10 +18,11 @@ const H = [[{ e: "click", f: ($) => {$.$s0.slug = 'b'
 }, w: [17] }], [{ r: read, n: "text", f: ($) => ($.$s0.q), s: ($, v) => { $.$s0.q = v; }, w: [16] }]];
 page(PS, T, (pg) => {
   state(root(0), 0, ($) => ({ slug: 'a', q: '' }), () => {
-    resource(pg, "article", ($) => "/api/articles/" + $hv(($.$s0.slug)), { d: [17], w: ($) => ($.$s0.slug), s: "article" });
+    resource(pg, "article", ($) => "/api/articles/" + $hv(($.$s0.slug)), { d: [17], w: ($) => ($.$s0.slug), s: "article", x: [back] });
     resource(pg, "digest", ($) => ([$.$s0.slug, 'hex']), { d: [17], w: ($) => ($.$s0.slug), x: [call(($a, $c) => $a$crypto$sha256(...$a, $c))] });
-    resource(pg, "hits", ($) => "/api/search" + $hq([["q", ($.$s0.q)]]), { d: [16], k: ["id"] });
+    resource(pg, "hits", ($) => "/api/search" + $hq([["q", ($.$s0.q)]]), { d: [16], k: ["id"], x: [back] });
   });
+  puts(pg);
   returns(pg);
   listen(pg, ["click","input","change"]);
   handlers(pg, H);

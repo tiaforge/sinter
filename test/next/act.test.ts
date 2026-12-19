@@ -148,7 +148,7 @@ describe('the generator (emit-act.ts)', () => {
 
   test('a resource\'s `then` is the extension `after(f, w)`; its `$f` calls choose the store functions', async () => {
     const code = await gen('<sn-resource name="u" src="/api/u" then="upsert(u, $result)"></sn-resource><p data-sn-text="u"></p>');
-    expect(code).toMatch(/x: \[after\(\(\$\) => \{\$\.\$f\.upsert\("u", \$\.\$result\)/);
+    expect(code).toMatch(/x: \[back, after\(\(\$\) => \{\$\.\$f\.upsert\("u", \$\.\$result\)/);
     expect(code).toContain('handlers(pg, H, { ...items(pg) });');
   });
 

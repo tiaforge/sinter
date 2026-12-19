@@ -3,6 +3,8 @@ import { root, txt } from "@tiaforge-ui/sinter/next/dom";
 import { state } from "@tiaforge-ui/sinter/next/scope";
 import "@tiaforge-ui/sinter/next/fail";
 import { resource } from "@tiaforge-ui/sinter/next/res";
+import { back } from "@tiaforge-ui/sinter/next/res-cache";
+import { puts } from "@tiaforge-ui/sinter/next/res-cache-write";
 import { returns } from "@tiaforge-ui/sinter/next/res-return";
 import { on, listen } from "@tiaforge-ui/sinter/next/events";
 import { handlers } from "@tiaforge-ui/sinter/next/handlers";
@@ -13,12 +15,13 @@ const H = [[{ e: "click", f: ($) => {$.$s0.n = 'x'
 }, w: [17] }]];
 page(PS, T, (pg) => {
   state(root(4), 1, ($) => ({ q: 'a' }), () => {
-    resource(pg, "items", ($) => "/api/items" + $hq([["q", ($.$s1.q)]]), { k: ["id"] });
-    resource(pg, "one", ($) => "/api/one", {});
+    resource(pg, "items", ($) => "/api/items" + $hq([["q", ($.$s1.q)]]), { k: ["id"], x: [back] });
+    resource(pg, "one", ($) => "/api/one", { x: [back] });
   });
   state(root(1), 0, ($) => ({ n: $.$r.one?.name ?? 'none' }), () => {
-    resource(pg, "two", ($) => "/api/two/" + $hv(($.$s0.n)), { d: [17] });
+    resource(pg, "two", ($) => "/api/two/" + $hv(($.$s0.n)), { d: [17], x: [back] });
   });
+  puts(pg);
   returns(pg);
   listen(pg, ["click"]);
   handlers(pg, H);

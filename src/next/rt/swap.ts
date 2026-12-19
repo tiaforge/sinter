@@ -354,7 +354,7 @@ async function prepare(s: State, i: Intent, signal: AbortSignal): Promise<Prepar
       delete g[Symbol.for('sinter.er')];
       const T: number[] = (g.sn$T = []);
       for (const t of document.querySelectorAll('template[id^="sn-t-"]')) T[+t.id.slice(5)] = 1;
-      g[Symbol.for('sinter.traverse')] = i.kind == 'traverse';
+      g.sn$b = i.kind == 'traverse';
       if (key != null) g.sn$H?.[+key]?.();
       if (!g.sn$si) boot?.();
       s.bare = !boot;

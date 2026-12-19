@@ -22,7 +22,7 @@ page1(PS, T, (pg) => {
   url(pg);
   writes(pg);
   $lang("en");
-  resource(pg, "articles", ($) => "/api/articles" + $hq([["tag", ($.$url.tag)]]), { d: [11,12,13], w: ($) => ($.$url.feed != 'following'), k: ["slug"], s: "articles", t: "articlesCount", x: [pager({ z: 10, l: "limit", p: "offset", o: 1, m: "page" }), cache()] });
+  resource(pg, "articles", ($) => "/api/articles" + $hq([["tag", ($.$url.tag)]]), { d: [11,12,13], w: ($) => ($.$url.feed != 'following'), k: ["slug"], s: "articles", t: "articlesCount", x: [pager({ z: 10, l: "limit", p: "offset", o: 1, m: "page" }), cache] });
   resource(pg, "feed", ($) => "/api/articles/feed", { d: [11], w: ($) => ($.$url.feed == 'following'), k: ["id"], s: "articles", x: [append({ z: 20, l: "limit", c: ($) => ({ before: $.$p.id }), d: ["direction","first","next"] })] });
   pagers(pg);
   puts(pg);

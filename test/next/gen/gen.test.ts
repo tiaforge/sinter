@@ -108,10 +108,10 @@ describe('what the generator decides', () => {
     // (task 1.11: an optimistic change's store functions items.ts, write-through res-write.ts, a persisted model persist.ts)
     // (`relative()` follows `$now`: clock.ts)
     // (phase 3: a page with `<sn-sync>` sync.ts)
-    expect(mods('messages')).toEqual(['core', 'dom', 'if', 'list', 'url', 'url-write', 'fail', 'res', 'res-keyset', 'res-return', 'events', 'handlers', 'act', 'items', 'res-write', 'helpers', 'clock', 'focus', 'sync', 'sync-open']);
+    expect(mods('messages')).toEqual(['core', 'dom', 'if', 'list', 'url', 'url-write', 'fail', 'res', 'res-keyset', 'res-cache', 'res-cache-write', 'res-return', 'events', 'handlers', 'act', 'items', 'res-write', 'helpers', 'clock', 'focus', 'sync', 'sync-open']);
     // (two resources over one URL: req-dedupe.ts)
     // (an ordered resource sorts in the app's locale: locale.ts `ordered`)
-    expect(mods('contacts')).toEqual(['core', 'dom', 'list', 'scope', 'req-dedupe', 'fail', 'res', 'res-return', 'events', 'model', 'handlers', 'act', 'items', 'res-write', 'persist', 'helpers', 'locale', 'focus', 'dialog', 'sync', 'sync-open']);
+    expect(mods('contacts')).toEqual(['core', 'dom', 'list', 'scope', 'req-dedupe', 'fail', 'res', 'res-cache', 'res-cache-write', 'res-return', 'events', 'model', 'handlers', 'act', 'items', 'res-write', 'persist', 'helpers', 'locale', 'focus', 'dialog', 'sync', 'sync-open']);
   });
 
   test('the page\'s templates at the end of its body (Trusted Types: no HTML from a string); T by id, 1 for each', () => {
@@ -199,8 +199,8 @@ describe('what the generator decides', () => {
     const read = page('<p data-sn-text="$locale"></p>');
     expect(read).toMatch(/import \{ (ordered, )?locale(, ordered)? \} from "@tiaforge-ui\/sinter\/next\/locale";/);
     expect(read).toMatch(/\$lang\("de"\);\n\s*locale\(pg\);/);
-    expect(read).toMatch(/resource\(pg, "cs", [^\n]*x: \[ordered\]/);
-    expect(page('<button data-sn-on-click="$locale = \'sv\'"></button>')).toMatch(/import \{ (ordered, )?locale(, ordered)? \}[^\n]*\n[\s\S]*resource\(pg, "cs", [^\n]*x: \[ordered\]/);
+    expect(read).toMatch(/resource\(pg, "cs", [^\n]*x: \[ordered, back\]/);
+    expect(page('<button data-sn-on-click="$locale = \'sv\'"></button>')).toMatch(/import \{ (ordered, )?locale(, ordered)? \}[^\n]*\n[\s\S]*resource\(pg, "cs", [^\n]*x: \[ordered, back\]/);
     expect(page('<p data-sn-text="number(1)"></p>')).not.toMatch(/\blocale\b(?!")/);
   });
 

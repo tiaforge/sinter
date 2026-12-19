@@ -132,7 +132,11 @@ Import the functions, never `globalThis` timers or `fetch` directly. req.ts's `R
   has run (task 1.12), a waiter (`pg.wt`) and `pg.nd()` (the rest module is needed now). **Typing**: `C.t` waits `TYPING` ms (env `timeout`, kind `debounce`).
 - **`pages`** (res.ts): the live pages with resources by root (`pg.n`), added at the first resource, removed when the
   page is destroyed: api.ts's `instance(root)` and `signOut()` find them there.
-- **res-cache.ts**: `cache(ms?)` is the extension (it shows an entry); `clear()` removes every entry; any 401 clears, on
+- **res-cache.ts**: `cache` (any age) and `cacheFor(ms)` are the extensions (they show an entry; `cacheFor` an older
+  one too on Back or Forward); `back` (phase 3, main's back.ts) is the generator's for every resource without `cache`
+  it can restore (not `call`, `for`, `method="POST"`, `file:`, embedded or `append`): on Back or Forward only (render()'s
+  `env.traversal`, else a swap's `sn$b`, else the load's `back_forward`, or a swap's reload mark `sn:back`, which the
+  rest module's `puts` removes) it shows the entry, and its data is written only as the page is left (`cw.b`); `clear()` removes every entry; any 401 clears, on
   every page that makes requests (req.ts `clearCache`: in the terminal and around the whole send, as main's). The
   writes are **res-cache-write.ts**'s (task 1.12: the rest module's): `puts(pg)` gives each cached resource (`r.cw`)
   its write, after each load that stored data (one stored before it came is written as it comes) and as the page is
@@ -587,8 +591,8 @@ the generator writes `$lang("<lang>")` first in the mount of a page whose code c
   arguments' function), `d` the dependency node ids, `w` `when`, the rest as `ResOpts` (each written only when set),
   `x` the extensions as calls, in this order: `call(run)` (res-call), `pager({ z, l, p, o?, m?, y? })` or
   `append({ z, l, c, d, y? })` (res-pager, from main's `Paginate`: `numbered: 'offset'` is `p` the skip parameter and
-  `o: 1`; append's `d` is `[direction parameter, first value, next value]`), `cache(ms)` / `cache()` for any age
-  (res-cache). With `model: $url.<m>`, `d` includes `ps.x['$url.<m>']`.
+  `o: 1`; append's `d` is `[direction parameter, first value, next value]`), `cacheFor(ms)` / `cache` for any age, or
+  `back` (res-cache). With `model: $url.<m>`, `d` includes `ps.x['$url.<m>']`.
 - `import "@tiaforge-ui/sinter/next/req-token";` (a module imported for its effect; `sn$im(spec)` in `function` form)
   on a page whose resources may request from an API with a `token` (`GenOpts.apis`; the API by the URL's literal
   start, the longest base, as `apiFor`; a `call` resource or a start that leaves the API open: any API with a token).
@@ -1203,7 +1207,7 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   new stylesheets loaded and held; then one task: `sn$x()` (the page shown destroyed), head (title, stylesheets by URL
   or text: the CSS branches' `<style>`), `<html>`/`<body>` attributes, body swapped around the kept elements, the draw
   globals reset (`sn$q`, `sn$e` 0; `sn$si`, `Symbol.for('sinter.er')` gone; `sn$T` the `sn-t-N` templates the new
-  body has: no draw runs on a swap), `Symbol.for('sinter.traverse')`, the next page's head function (facts, guard, early
+  body has: no draw runs on a swap), `sn$b` (a traversal: res-cache.ts restores on Back and Forward), the next page's head function (facts, guard, early
   requests), then its mount. `sn-page` on `document` after each swap (and once when the nav file starts).
 - The page registry api.ts `instance()` reads (res.ts `pages`) is the document's (`Symbol.for('sinter.live')`): app
   code a page's script ran finds the page shown after a swap.

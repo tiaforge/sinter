@@ -5,6 +5,8 @@ import { state } from "@tiaforge-ui/sinter/next/scope";
 import "@tiaforge-ui/sinter/next/req-dedupe";
 import "@tiaforge-ui/sinter/next/fail";
 import { resource } from "@tiaforge-ui/sinter/next/res";
+import { back } from "@tiaforge-ui/sinter/next/res-cache";
+import { puts } from "@tiaforge-ui/sinter/next/res-cache-write";
 import { returns } from "@tiaforge-ui/sinter/next/res-return";
 import { on, listen } from "@tiaforge-ui/sinter/next/events";
 import { read, model } from "@tiaforge-ui/sinter/next/model";
@@ -32,8 +34,9 @@ const H = [[{ e: "click", f: ($) => {$.$s0.draft = structuredClone($.c)
 }, w: [18] }]];
 open("/api/events/stream", ["contact_updated","contact_removed","contacts_refetch"]);
 page(PS, T, (pg) => {
-  resource(pg, "contacts", ($) => "/api/contacts", { k: ["account_id","uid","addressbook_href"], s: "contacts", o: "fn_name", x: [ordered] });
-  resource(pg, "addressbooks", ($) => "/api/contacts", { k: ["account_id","href"], s: "addressbooks" });
+  resource(pg, "contacts", ($) => "/api/contacts", { k: ["account_id","uid","addressbook_href"], s: "contacts", o: "fn_name", x: [ordered, back] });
+  resource(pg, "addressbooks", ($) => "/api/contacts", { k: ["account_id","href"], s: "addressbooks", x: [back] });
+  puts(pg);
   returns(pg, ["contacts"]);
   dialogs(pg);
   listen(pg, ["input","change","click","toggle","submit"]);

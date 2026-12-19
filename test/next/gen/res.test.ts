@@ -25,11 +25,11 @@ describe('resources as page code', () => {
     expect(lines[first - 2]).toMatch(/^page1\(PS, T, \(pg\) => \{$/);
     // the API table first (main's `$apis(...)`): the token API and the page's own
     expect(lines[first - 1]).toBe('  $apis([{"n":"main","b":"/api","t":{"s":"l","k":"jwt","h":"Authorization","p":"Token ","r":["/user"]}},{"n":"site","b":""}]);');
-    expect(lines[first]).toBe('  resource(pg, "user", ($) => "/api/user", { x: [cache()] });');
+    expect(lines[first]).toBe('  resource(pg, "user", ($) => "/api/user", { x: [cache] });');
     expect(lines[first + 1]).toBe("  state(root(0), 0, ($) => ({ tag: '', page: 1 }), () => {");
-    expect(lines[first + 2]).toBe('    resource(pg, "articles", ($) => "/api/articles" + $hq([["tag", ($.$s0.tag)], ["offset", (($.$s0.page - 1) * 10)], "limit=10"]), { d: [17,18], k: ["slug"], s: "articles", t: "articlesCount", o: "-createdAt", x: [ordered, cache(300000)] });');
+    expect(lines[first + 2]).toBe('    resource(pg, "articles", ($) => "/api/articles" + $hq([["tag", ($.$s0.tag)], ["offset", (($.$s0.page - 1) * 10)], "limit=10"]), { d: [17,18], k: ["slug"], s: "articles", t: "articlesCount", o: "-createdAt", x: [ordered, cacheFor(300000)] });');
     // read only in a dialog: low priority
-    expect(lines[first + 3]).toBe('    resource(pg, "tags", ($) => "/api/tags", { s: "tags", lo: 1 });');
+    expect(lines[first + 3]).toBe('    resource(pg, "tags", ($) => "/api/tags", { s: "tags", lo: 1, x: [back] });');
     expect(lines[first + 4]).toBe('  });');
     expect(code.indexOf('resource(')).toBeLessThan(code.indexOf('tpl('));
     // the state's init: the scope's own call and the resources' (each writes it: the mount's code, run once per pass)
@@ -40,14 +40,14 @@ describe('resources as page code', () => {
     expect(out.todo.join()).not.toMatch(/resource|1\.8/);
   });
 
-  test('a single object with `when`, a `call` resource and a typed filter: no cache, no token module', () => {
+  test('a single object with `when`, a `call` resource and a typed filter: restored on Back (`back`), no token module', () => {
     const out = gen('single'), code = out.code!;
-    expect(code).toContain('resource(pg, "article", ($) => "/api/articles/" + $hv(($.$s0.slug)), { d: [17], w: ($) => ($.$s0.slug), s: "article" });');
+    expect(code).toContain('resource(pg, "article", ($) => "/api/articles/" + $hv(($.$s0.slug)), { d: [17], w: ($) => ($.$s0.slug), s: "article", x: [back] });');
     // the arguments' function in place of the URL, the call extension first; the action imported as main imports it
     expect(code).toContain('resource(pg, "digest", ($) => ([$.$s0.slug, \'hex\']), { d: [17], w: ($) => ($.$s0.slug), x: [call(($a, $c) => $a$crypto$sha256(...$a, $c))] });');
     expect(code).toContain('import { sha256 as $a$crypto$sha256 } from "/src/crypto.ts";');
     // (fail.ts for its effect: a failed load's `sn-error`; no APIs configured, no table)
-    expect(rt(out)).toEqual(['core', 'dom', 'scope', 'fail', 'res', 'res-call', 'res-return', 'events', 'model', 'handlers', 'helpers']);
+    expect(rt(out)).toEqual(['core', 'dom', 'scope', 'fail', 'res', 'res-call', 'res-cache', 'res-cache-write', 'res-return', 'events', 'model', 'handlers', 'helpers']);
     expect(code).toContain('import "@tiaforge-ui/sinter/next/fail";');
   });
 
@@ -87,7 +87,7 @@ describe('resources as page code', () => {
     const page = ir.ps!.x['$url.page']!;
     expect(code).toMatch(/^page1\(PS, T, \(pg\) => \{\n  \$apis\(\[.*\]\);\n  url\(pg\);\n  writes\(pg\);\n  \$lang\("en"\);\n  resource\(pg, "articles"/m);
     const articles = code.split('\n').find((l) => l.includes('resource(pg, "articles"'))!;
-    expect(articles).toContain('x: [pager({ z: 10, l: "limit", p: "offset", o: 1, m: "page" }), cache()]');
+    expect(articles).toContain('x: [pager({ z: 10, l: "limit", p: "offset", o: 1, m: "page" }), cache]');
     expect(JSON.parse(/d: (\[[\d,]*\])/.exec(articles)![1]!)).toContain(page);
     expect(code).toContain('x: [append({ z: 20, l: "limit", c: ($) => ({ before: $.$p.id }), d: ["direction","first","next"] })]');
     // `date` reads the build's tables in the page's language: not imported, made by `$dates`

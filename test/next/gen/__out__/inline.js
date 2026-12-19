@@ -7,7 +7,7 @@ import "@tiaforge-ui/sinter/next/req-token";
 import { $apis } from "@tiaforge-ui/sinter/next/api";
 import "@tiaforge-ui/sinter/next/fail";
 import { resource } from "@tiaforge-ui/sinter/next/res";
-import { cache } from "@tiaforge-ui/sinter/next/res-cache";
+import { cache, back } from "@tiaforge-ui/sinter/next/res-cache";
 import { puts } from "@tiaforge-ui/sinter/next/res-cache-write";
 import { returns } from "@tiaforge-ui/sinter/next/res-return";
 import { on, listen } from "@tiaforge-ui/sinter/next/events";
@@ -22,12 +22,12 @@ page(PS, T, (pg) => {
   url(pg, ["/article/:slug","/p/:user/:tab"]);
   writes(pg);
   state(root(0), 0, ($) => ({ n: 1 }), () => {
-    resource(pg, "article", ($) => "https://api.example.org/api/articles/" + $hv(($.$url.slug)), { d: [26], x: [cache()] });
-    resource(pg, "comments", ($) => "https://api.example.org/api/articles/" + $hv(($.$url.slug)) + "/comments" + $hq([["sort", ($.$url.sort)]]), { d: [26,27] });
-    resource(pg, "profile", ($) => "https://api.example.org/api/profiles/" + $hv(($.$url.user)) + "/" + $hv(($.$url.tab)), { d: [28,29] });
-    resource(pg, "user", ($) => "https://api.example.org/api/user", {});
-    resource(pg, "tags", ($) => "https://api.example.org/api/tags", {});
-    resource(pg, "nth", ($) => "https://api.example.org/api/nth/" + $hv(($.$s0.n)), { d: [24] });
+    resource(pg, "article", ($) => "https://api.example.org/api/articles/" + $hv(($.$url.slug)), { d: [26], x: [cache] });
+    resource(pg, "comments", ($) => "https://api.example.org/api/articles/" + $hv(($.$url.slug)) + "/comments" + $hq([["sort", ($.$url.sort)]]), { d: [26,27], x: [back] });
+    resource(pg, "profile", ($) => "https://api.example.org/api/profiles/" + $hv(($.$url.user)) + "/" + $hv(($.$url.tab)), { d: [28,29], x: [back] });
+    resource(pg, "user", ($) => "https://api.example.org/api/user", { x: [back] });
+    resource(pg, "tags", ($) => "https://api.example.org/api/tags", { x: [back] });
+    resource(pg, "nth", ($) => "https://api.example.org/api/nth/" + $hv(($.$s0.n)), { d: [24], x: [back] });
   });
   puts(pg);
   returns(pg);

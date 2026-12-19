@@ -102,7 +102,10 @@ export function emitResources(cx: Cx, pg: () => string, apis: ApisDef | null | u
     // `method="POST"` (res-post.ts): its body joins the URL, and the load is the POST
     if (r.body != null) x.push(`${rt('res-post', 'post')}(${cx.fn(r.body)})`);
     if (r.paginate) x.push(pagerCall(cx, r.paginate));
-    if (r.cache != null && r.data == null) x.push(`${rt('res-cache', 'cache')}(${r.cache || ''})`);
+    if (r.cache != null && r.data == null) x.push(r.cache ? `${rt('res-cache', 'cacheFor')}(${r.cache})` : rt('res-cache', 'cache'));
+    // without `cache`, Back and Forward restore what the page showed as it was left (main's back.ts): not `call`, `for`,
+    // `method="POST"`, `file:`, embedded or `append`
+    else if (!r.call && !r.each && r.body == null && !r.fx && r.data == null && r.paginate?.mode != 'append') x.push(rt('res-cache', 'back'));
     // `refresh` (res-refresh.ts): before `then`, whose `ok` it calls for an unchanged response
     if (r.refresh != null) x.push(`${rt('res-refresh', 'refresh')}(${r.refresh})`);
     // `then` (exec.ts): after each load that stored a response (`afterOwn`: code that calls no `$f` function)

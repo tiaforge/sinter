@@ -305,7 +305,7 @@ describe('append', () => {
   });
 
   test('cached: the first page is, appended pages are not', async () => {
-    const p = mount(A, { x: [cache()] });
+    const p = mount(A, { x: [cache] });
     await answer();
     const key = [...ses.keys()];
     expect(key).toHaveLength(1);
