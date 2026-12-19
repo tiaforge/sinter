@@ -16,6 +16,7 @@ import { extname, join } from 'node:path';
 import { build, type Logger } from 'vite';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import sinter from '../../../src/vite.js';
+import './on-next.js';
 import { cspPlugin } from '../../../src/next/build/csp.js';
 import { chromium } from '../../browser.js';
 

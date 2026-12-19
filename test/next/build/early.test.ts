@@ -11,6 +11,7 @@ import { extname, join } from 'node:path';
 import { build } from 'vite';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import sinter from '../../../src/vite.js';
+import './on-next.js';
 import { chromium } from '../../browser.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'sinter-next-early-'));

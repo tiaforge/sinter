@@ -11,6 +11,7 @@ import { extname, join, resolve } from 'node:path';
 import { build, createServer } from 'vite';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import sinter from '../../../src/vite.js';
+import './on-next.js';
 import { rtSideEffects } from '../../../src/next/build/plugin.js';
 import { chromium } from '../../browser.js';
 

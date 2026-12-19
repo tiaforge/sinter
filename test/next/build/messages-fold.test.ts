@@ -14,6 +14,7 @@ import { build } from 'vite';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import type { Browser } from 'playwright';
 import sinter from '../../../src/vite.js';
+import './on-next.js';
 import { chromium } from '../../browser.js';
 
 const src = resolve(__dirname, '../../../src');

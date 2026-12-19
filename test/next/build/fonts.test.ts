@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { build, type Logger } from 'vite';
 import { afterAll, describe, expect, test } from 'vitest';
 import sinter from '../../../src/vite.js';
+import './on-next.js';
 import { pageWeights } from '../../../src/next/build/fonts.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'sinter-next-fonts-'));
