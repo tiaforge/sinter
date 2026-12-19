@@ -49,7 +49,7 @@ type SRes = Res & { rq?: () => void; rz?: { h: unknown[]; a?: 1; l?: 1 } | null;
 type Pg = Page & {
   rs?: Record<string, SRes>;
   /** app code's listeners by event name (api.ts `on`), and the hook that subscribes a new name */
-  sl?: Map<string, Set<(p: unknown) => void>>;
+  sl?: [string, (p: unknown) => void][];
   sn?: (n: string) => void;
   /** the page's connections by URL; `fr`: a frame flush is waiting */
   sy?: Map<string, Conn>;
@@ -260,7 +260,7 @@ function conn(pg: Pg, url: string): Conn {
       last = now();
       // rendered with the next frame: a burst of events renders once
       streamed(pg, () => { for (const [e, b] of c.s) if (e.n == n) apply(pg, e, b, p); });
-      for (const f of pg.sl?.get(n) ?? []) try { f(p); } catch (x) { console.error(x); }
+      for (const [m, f] of pg.sl ?? []) if (m == n) try { f(p); } catch (x) { console.error(x); }
     }, (st) => {
       if (c.t != t) return;
       if (st != 'open') return lost();
@@ -282,7 +282,7 @@ function conn(pg: Pg, url: string): Conn {
       }
       arm();
       // every connect subscribes the mapped names, those app code listens to (whenever it came) and the heartbeat
-    }, [...new Set([...c.s.map(([e]) => e.n), ...(pg.sl?.keys() ?? []), ...(c.hb ? [HB] : [])])]);
+    }, [...new Set([...c.s.map(([e]) => e.n), ...(pg.sl?.map((e) => e[0]) ?? []), ...(c.hb ? [HB] : [])])]);
   };
 
   /** nothing came for twice the heartbeat: the connection is dead, whatever its transport says */

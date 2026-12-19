@@ -160,10 +160,10 @@ export function instance(root: Document | Element): App {
     request: (u, i) => w('request()').q(u, i),
     optimistic: (c, run) => w('optimistic()').o(pg, c, run),
     on(n, f) {
-      const p = pg as Page & { sl?: Map<string, Set<typeof f>>; sn?: (n: string) => void }, m = (p.sl ??= new Map()), l = m.get(n) ?? m.set(n, new Set()).get(n)!;
-      l.add(f);
+      const p = pg as Page & { sl?: [string, typeof f][]; sn?: (n: string) => void }, e: [string, typeof f] = [n, f];
+      (p.sl ??= []).push(e);
       p.sn?.(n);
-      return () => l.delete(f);
+      return () => { p.sl = p.sl!.filter((x) => x != e); };
     },
   };
 }
