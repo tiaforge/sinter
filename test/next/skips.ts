@@ -35,14 +35,13 @@ const early = (note: string): Reason => ({ why: 'early', note });
 const later = (task: string, note: string): Reason => ({ why: 'later', task, note });
 const internals = (note: string): Reason => ({ why: 'internals', note });
 const build = (note: string): Reason => ({ why: 'build', note });
-const draw = (note: string): Reason => ({ why: 'draw', note });
 const differs = (note: string): Reason => ({ why: 'differs', note });
 
 // main's early script
 const EARLY = early('main\'s early script (its requests taken by the page module)');
 const EARLY_MODULE = early('the app\'s early module (`src/sinter.early.ts`; the test\'s `firstPaint: { early }`): main runs it before the early file; the next back end never runs it (its build and render() warn, SN550: `configure()` belongs in the config module)');
-// the draw pass (what `render({ firstPaint })` and `firstPaint()` run on next)
-const DRAW_RENDERERS = draw('components\' early renderers (`<name>.early.ts`): the draw has none (rt/components.ts: `early` always false), the script renders the root at mount');
+// the draw pass (what `render({ firstPaint })` and `firstPaint()` run on next): no gap listed now (a new one gets a
+// `draw` reason: `const X = { why: 'draw', note }`)
 // next differs from main here (by design, or its runtime: to review)
 const DIFF_CLOCK = differs('`relative()` over embedded data: the draw writes it with the browser\'s clock (`$.$now`, rt/clock.ts), where main leaves it to the page module; accepted by the user (2026-12-19)');
 const DIFF_DRAWS_MORE = differs('the draw shows what the runtime shows at mount where main\'s early script left it to the page module: a `when` over constant state, a paginated list\'s loading branch, a paginated list\'s whole status read by a helper (its pager fields are drawn); accepted by the user (2026-12-19)');
@@ -91,8 +90,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'the page module > a result that is not usable (not JSON) is dev warning 39, naming the call, and no result': WARN_39,
     'the page module > a result that is not usable (JSON without `v`) is dev warning 39, naming the call, and no result': WARN_39,
     'the page module > a result that is not usable (JSON that is no object) is dev warning 39, naming the call, and no result': WARN_39,
-    'an early-rendered component whose script loads lazily > a result in the page: painted early and kept; a prop changed before the script connects is built: module first': DRAW_RENDERERS,
-    'an early-rendered component whose script loads lazily > a result in the page: painted early and kept; a prop changed before the script connects is built: script first': DRAW_RENDERERS,
   },
   'test/behaviour/destroy.test.ts': {
     'its handlers go with it: a click changes nothing (the marks on elements that stay are the swap\'s to clear)': MARKS,
@@ -118,8 +115,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'keyset with offset-param starts at page 1, whatever the URL says (`page-model` is for offset lists)': EARLY,
   },
   'test/behaviour/early-renderer.test.ts': {
-    'an embedded use renders in the first paint through the early renderer, and the instance keeps it': DRAW_RENDERERS,
-    'a renderer that returns false or throws leaves the root to the script': DRAW_RENDERERS,
   },
   'test/behaviour/early-requests-closed.test.ts': {
     'a request whose `when` the initial state makes false: not in the early file, and made by the page module when the state lets it': EARLY,

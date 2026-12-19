@@ -160,6 +160,12 @@ export interface NextMount {
    * scripts' classes (or a lazy script's loader), `data-sn-import`'s loaders, lazy helper modules' loaders
    */
   locals?: Record<string, unknown>;
+  /**
+   * render()'s and firstPaint()'s `earlyRenderers`: by component name, the module or its default export, which the draw
+   * module imports from the component's `<name>.early.ts` (CONTRACT.md "Draw pass" 13); one not given leaves the root
+   * to the script (returns false)
+   */
+  renderers?: Record<string, unknown>;
   apis: ApisDef | null;
   /** render()'s environment, and its request mock (the app's middleware chain ends with it) */
   env: Env;
@@ -306,6 +312,10 @@ function start(doc: Document, o: NextMount, only: boolean, gen?: (html: string) 
     construct(t, a, n) { try { return Reflect.construct(t, a, n); } catch (e) { mounting?.push(e); throw e; } },
   });
   for (const x of parts.scripts) if (x.local in given) put(x.module, x.export, made(given[x.local]));
+  for (const x of parts.scripts) if (x.early) {
+    const r = o.renderers?.[x.name] as { default?: unknown } | undefined;
+    put(x.early, 'default', (typeof r == 'function' ? r : r?.default) ?? (() => false));
+  }
   for (const x of parts.lazy) put(`${LAZY_LOADER}${x.spec}.js`, 'load', given[x.local] ?? (() => Promise.resolve()));
   for (const x of parts.lazyHelpers) if (x.local in given) put(x.module, LOAD, given[x.local]);
   for (const ns of Object.keys(genActions.namespaces)) modules[ACTION_NS + ns] = Object.fromEntries(Object.entries(actions[ns] as object).map(([k, v]) => [k, counted(v)]));

@@ -498,6 +498,11 @@ export class DocFast extends DocFastComponent {
   shares with the script are [own copies](first-paint.md#own-copies). A copy of `attrAllowed` there has not seen
   the app's `configure({ urlSchemes })`: a renderer that left an attribute out for that reason returns `false`,
   and the script renders at mount.
+- **The next back end** (`SINTER_BACKEND=next`) has no early file: the page's draw script, which draws the first
+  frame before the runtime loads, runs the renderer where it draws the use (a resource the props read still
+  loading: not run), and only those pages' draw scripts carry it and what it imports (RealWorld's article with
+  embedded data: md.parse and the renderer, +23 kB gzip). The cache's and an early response's drawing of a branch
+  holding a component's script is the runtime's, renderer or not. `this.early` is the same.
 - **What it writes** is held to the rules of a script that builds elements ([islands.md](islands.md)):
   `createElement`, text nodes, `attrAllowed` for URL attributes. It runs once, keeps no listeners and writes only
   the root's children.

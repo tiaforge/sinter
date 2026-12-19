@@ -740,7 +740,7 @@ other rt module must stay free of top-level effects, or a page that imports it o
   root, `[the root's state object, name]` on a `data-sn-ref` element (main's values). The instance is made at the
   root's first run in either pass (one per root element, per page), with `props` (live), `state` (each key written
   through: a write marks `w[j]`, the root's state paths in key order), `refs` (by the root's state object), `root`,
-  `early` (false: no early renderers). Hooks run in a microtask after the render that caused them (main ran them after
+  `early` (true when the draw's early renderer filled the root: "Draw pass" 13). Hooks run in a microtask after the render that caused them (main ran them after
   its flush): `connected`, `propsChanged` (a prop is another value), `disconnected` (the root left the page: checked
   after any run and when an owner holding a `cmp` is dropped; the page's `destroy` ends every instance). A class
   marked `l` (lazy.ts `later`) is a loader: the instance starts once it resolves, with the props of then. `Component`
@@ -1122,6 +1122,26 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    under `firstPaint: false`, examples/weather) costs the first-render file's round trip where the inline code had
    none. In `function` format (render(), the tests) the early code is `EarlyHead.script` as before
    (gen/inline.test.ts).
+13. **Components' early renderers (p4-renderers, 2026-12-19; main's `<name>.early.ts`, docs/components.md#early-renderers).**
+   A component with a script and an early renderer beside it (a default export; compiler `CompiledParts.scripts[].early`)
+   is rendered by the draw where the draw draws a use of it: the use's `cmp` binding becomes, in the draw module only,
+   its props alone (`($) => ({ … })`, the class left out) and `cr(root, renderer, props, loading)` (emit-draw.ts) runs
+   the renderer on the root with them, as main's early file (`cr`, early.ts) did: a renderer that returns `false` or
+   throws (reported in a timeout) leaves the root to the script; while a resource the props read is loading (not
+   embedded, not from the cache or an early response: main's early script did not know it either) it is not run.
+   One that filled the root sets `snE = 1` on it (a drawing again, 11, sets it again from 0). **Runtime side**
+   (components.ts): the instance made on that root has `early` true and the mark goes; its script keeps what is there
+   (md-view: `connected()` builds nothing). A script that loads lazily: a prop another value (`Object.is`) before it
+   loads drops the mark (main's rule), but the wire pass's first evaluation, which evaluates again what the paint pass
+   had (a let's object anew), does not. The module is imported only by a page whose draw draws a use (`GeneratedPage
+   .drawR`), and the adoption is compiled out of the first-render script of every other page (`__SN_ER__`,
+   build/plugin.ts): a page without renderers has the files it had, to the byte. `cmpGated` (2, 11) still keeps a
+   branch holding a component's script out of the cache's and early responses' drawings, renderer or not (drawing it
+   would bundle the renderer, and what it imports, into that page's draw for those visits: RealWorld's article
+   +23.3 kB gzip on every visit, over its cap). Bytes (RealWorld, `SINTER_EMBED`, gzip -9): article draw 4159 ->
+   27478 (md.parse with markdown-it and its full entity table, user decision; and `md-view.early.ts`), first-render
+   37136 -> 37174; every other file the same. The separate-chunk variant (the renderer in a chunk the draw requests)
+   was rejected: the chunk could come after the drawing (a race), the root then filled late.
 
 ### The draw module's templates (gen/emit-draw.ts `firstFrame`; implements point 9's draw side)
 

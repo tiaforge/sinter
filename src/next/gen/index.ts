@@ -164,6 +164,8 @@ export interface GeneratedPage {
   drawReason?: string;
   /** with a draw module: the template ids its `T` holds (`self.sn$T`; holes elsewhere), CONTRACT.md "Draw pass" */
   drawT?: number[];
+  /** with a draw module that runs a component's early renderer (CONTRACT.md "Draw pass" 13): the first-render script adopts what it built */
+  drawR?: true;
   /**
    * with `swap`, a page with streams: its constant stream URLs with the names their events map (`0` for a URL over
    * state: any), as the nav file's `y` (rt/swap.ts: a swap's handover of streams), a JS literal
@@ -399,6 +401,8 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
       ...(early?.script && format == 'module' ? { pre: { si: !!early.si } } : {}),
       ...(br?.holds.length ? { holds: br.holds } : {}),
       ...(lang ? { lang } : {}),
+      // (the components' early renderers: CONTRACT.md "Draw pass" 13)
+      ...(parts.scripts?.some((x) => x.early) ? { renderers: Object.fromEntries(parts.scripts.flatMap((x) => (x.early ? [[x.local, x.early]] : []))) } : {}),
       ...(opts.appLocale ? { appLocale: true, formatters: parts.helpers.builtin.filter((h) => FORMATTERS.includes(h)) } : {}),
       // (`$lang`: not for `date` off the tables, `$datesDraw`, which formats in the page's language)
       setup: lang && (readsLocale || parts.helpers.builtin.some((h) => FORMATTERS.includes(h) && (h != 'date' || !dateTablesCode(lang, parts.fns)))) ? [`${dim.rt('helpers', '$lang')}(${JSON.stringify(lang)});`] : [],
@@ -467,7 +471,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     '',
   ].join('\n');
   const streams = opts.swap && ir.syncs?.length ? `[${[...[...opens].map(([u, n]) => `[${u},${JSON.stringify([...n])}]`), ...(dynamic ? ['0'] : [])].join(',')}]` : null;
-  return { code, ...(split ? { rest: restCode } : {}), ...(streams ? { streams } : {}), html: withTemplates(br?.html ?? html, templates.map((x, i) => (data.has(i) ? null : x)), draw?.code ? draw.ids ?? [] : null), templates, ...(data.size ? { dataT: [...data] } : {}), imports: im.specifiers(), todo, ...(opts.branches ? { css: br?.css ?? '', head: flags, notes: br?.notes ?? [] } : {}), ...(early ? { early } : {}), ...(draw ? { draw: draw.code, ...(draw.reason ? { drawReason: draw.reason } : {}), ...(draw.ids ? { drawT: draw.ids } : {}) } : {}) };
+  return { code, ...(split ? { rest: restCode } : {}), ...(streams ? { streams } : {}), html: withTemplates(br?.html ?? html, templates.map((x, i) => (data.has(i) ? null : x)), draw?.code ? draw.ids ?? [] : null), templates, ...(data.size ? { dataT: [...data] } : {}), imports: im.specifiers(), todo, ...(opts.branches ? { css: br?.css ?? '', head: flags, notes: br?.notes ?? [] } : {}), ...(early ? { early } : {}), ...(draw ? { draw: draw.code, ...(draw.reason ? { drawReason: draw.reason } : {}), ...(draw.ids ? { drawT: draw.ids } : {}), ...(draw.r ? { drawR: true as const } : {}) } : {}) };
 }
 
 /**

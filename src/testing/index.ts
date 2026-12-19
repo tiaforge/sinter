@@ -465,7 +465,7 @@ export async function firstPaint(html: string, options: Pick<RenderOptions, 'hel
     const env: Env = { ...config.env, storage: () => storage, href: () => href } as Env;
     // (SN550: the test's early module is not run on next, as a build there does not run one)
     for (const w of diagnostics.filter((x) => x.code === 'SN550')) console.warn(`sinter: ${formatDiagnostic(w)}`);
-    const d = next.drawNext(document, { parts, helpers, manifest, actions, apis, env, ...(lang ? { locale: lang } : {}), ...(appLocale ? { appLocale } : {}), ...(contentNs ? { contentNs } : {}), warn: () => {}, draw: { storage, session: sessionStorage, href } });
+    const d = next.drawNext(document, { parts, helpers, manifest, actions, apis, env, ...(earlyRenderers ? { renderers: earlyRenderers } : {}), ...(lang ? { locale: lang } : {}), ...(appLocale ? { appLocale } : {}), ...(contentNs ? { contentNs } : {}), warn: () => {}, draw: { storage, session: sessionStorage, href } });
     return { root: document.body, html: d.html };
   }
   const env = config.env;
@@ -961,7 +961,7 @@ export async function render(html: string, options: RenderOptions = {}): Promise
     throw new Error(`no mock stream for ${url}; pass \`streams: { '${url}': mockStream() }\``);
   };
   if (next) {
-    const nx = next.mountNext(doc, { transport, parts, helpers, manifest, actions, apis, env, ...(lang ? { locale: lang } : {}), ...(appLocale ? { appLocale } : {}), ...(contentNs ? { contentNs } : {}), locals: Object.fromEntries(names.map((n, i) => [n, values[i]])), ...(requests ? { requests } : {}), ...(options.wire ? { wire: options.wire } : {}), ...(options.split ? { split: options.split } : {}), ...(fpNext ? { draw: { ...(fpNext.afterEarly ? { after: fpNext.afterEarly } : {}), storage: store, session, href } } : {}), ...(ahead.length ? { prefetch: { pages: ahead, ...(ahead.some((p) => p.a) ? { lists } : {}) } } : {}), warn: (w) => sink.on?.(w) });
+    const nx = next.mountNext(doc, { transport, parts, helpers, manifest, actions, apis, env, ...(options.earlyRenderers ? { renderers: options.earlyRenderers } : {}), ...(lang ? { locale: lang } : {}), ...(appLocale ? { appLocale } : {}), ...(contentNs ? { contentNs } : {}), locals: Object.fromEntries(names.map((n, i) => [n, values[i]])), ...(requests ? { requests } : {}), ...(options.wire ? { wire: options.wire } : {}), ...(options.split ? { split: options.split } : {}), ...(fpNext ? { draw: { ...(fpNext.afterEarly ? { after: fpNext.afterEarly } : {}), storage: store, session, href } } : {}), ...(ahead.length ? { prefetch: { pages: ahead, ...(ahead.some((p) => p.a) ? { lists } : {}) } } : {}), warn: (w) => sink.on?.(w) });
     app = nx as unknown as App;
     scopeOf = (el) => nx.scope(el);
   } else try { app = mount(doc, {
