@@ -52,7 +52,7 @@ export interface Rec {
 }
 
 /** A page with handlers: its table (`H`) and the store functions other modules add (`fx`: signOut, upsert…). */
-export type Pg = Page & Ev & { H?: Rec[][]; fx?: object; rs?: Record<string, { load(): unknown; p?: (t: unknown) => void }> };
+export type Pg = Page & Ev & { H?: Rec[][]; fx?: object; nv?: (u: string, o: { replace?: boolean } | undefined, t: Element | null) => void; rs?: Record<string, { load(): unknown; p?: (t: unknown) => void }> };
 
 const timers = new WeakMap<object, Map<object, unknown>>();
 

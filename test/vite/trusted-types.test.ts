@@ -340,3 +340,51 @@ test.skipIf(!chromium || !NEXT)('a swap to another page and Back under Trusted T
     await check();
   } finally { await browser.close(); site.close(); }
 }, 60_000);
+
+// the navigation chain with the Navigation API (next: rt/nav.ts, the swap asking the page first): a same-page link is
+// the page's (no fetch, no document), a guard refuses a swap, and once allowed the swap goes
+test.skipIf(!chromium || !NEXT)('a same-page link, a guard that refuses a swap, then the swap, under Trusted Types', async () => {
+  const sroot = join(dir, 'chain'), sout = join(dir, 'dist-chain');
+  mkdirSync(join(sroot, 'public'), { recursive: true });
+  writeFileSync(join(sroot, 'public/style.css'), 'p { margin: 0 }');
+  const pg = (title: string, body: string) => `<!doctype html><html lang="en">${head(title)}<body>${body}</body></html>`;
+  writeFileSync(join(sroot, 'index.html'), pg('A', `<p id="q" data-sn-text="$url.q ?? '-'"></p><a id="same" href="?q=1">q</a>
+    <form data-sn-state="{ dirty: false, seen: '' }" data-sn-on-input="dirty = true" data-sn-on-sn-navigate="seen = $event.kind + ' ' + $event.to; dirty && $event.preventDefault()">
+      <input id="f"><b id="seen" data-sn-text="seen"></b><button id="clean" type="button" data-sn-on-click="dirty = false">clean</button></form><a id="go" href="/b/">b</a>`));
+  writeFileSync(join(sroot, 'b.html'), pg('B', `<button id="b" data-sn-state="{ n: 1 }" data-sn-text="n" data-sn-on-click="n++"></button>`));
+  await build({ root: sroot, logLevel: 'silent', resolve: { alias }, plugins: [sinter({ swap: true })], build: { outDir: sout, emptyOutDir: true, minify: false, rollupOptions: { input: { index: join(sroot, 'index.html'), b: join(sroot, 'b.html') } } } });
+  const site = serve(sout), port = await listen(site), browser = await chromium!.launch();
+  try {
+    const { page, check } = await tab(browser);
+    const docs: string[] = [], pages: string[] = [];
+    page.on('request', (r) => {
+      const u = new URL(r.url());
+      if (r.resourceType() === 'document') docs.push(u.pathname + u.search);
+      else if (!/\.\w+$/.test(u.pathname)) pages.push(u.pathname + u.search);
+    });
+    const base = `http://127.0.0.1:${port}`;
+    await page.goto(base + '/', { waitUntil: 'networkidle' });
+    await page.waitForFunction(() => !!(globalThis as { sn$N?: number }).sn$N && !!(globalThis as { sn$c?: unknown }).sn$c);
+    await page.click('#same');
+    await page.waitForFunction(() => document.querySelector('#q')!.textContent === '1');
+    expect(page.url()).toBe(base + '/?q=1');
+    expect(await page.textContent('#seen')).toBe(`push ${base}/?q=1`);
+    // changes in the form: the guard refuses the swap
+    await page.fill('#f', 'x');
+    await page.click('#go');
+    await page.waitForFunction((b) => document.querySelector('#seen')!.textContent === `push ${b}/b/`, base);
+    await page.waitForTimeout(300);
+    expect([page.url(), await page.title()]).toEqual([base + '/?q=1', 'A']);
+    await page.click('#clean');
+    await page.click('#go');
+    await page.waitForFunction(() => document.title === 'B' && !!document.querySelector('#b'));
+    await page.click('#b');
+    await page.waitForFunction(() => document.querySelector('#b')!.textContent === '2');
+    await page.goBack();
+    await page.waitForFunction(() => document.querySelector('#q')?.textContent === '1');
+    // one document; the same-page link fetched nothing; the swaps their pages (Back's too)
+    expect(docs).toEqual(['/']);
+    expect(pages).toEqual(['/b/', '/?q=1']);
+    await check();
+  } finally { await browser.close(); site.close(); }
+}, 60_000);

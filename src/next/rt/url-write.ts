@@ -39,8 +39,10 @@ export function writes(pg: Page & { ul?: Loc }): void {
     l.k = Math.max(l.k, k || (e && (env.trusted ? env.trusted(e) : e.isTrusted) && e.type != 'input' ? PUSH : REPLACE));
     sched();
   };
+  // the page's URL: a same-page navigation's until the address bar shows it (query-links.ts)
+  l.h = () => { const h = href(); return l.at && h != l.at ? l.at : ((l.at = ''), h); };
   l.w = (k) => {
-    const u = new URL(href()), q = new URLSearchParams();
+    const u = new URL(l.h!()), q = new URLSearchParams();
     // a changed parameter's values where its first key was, else at the end
     const put = (n: string) => { if (!q.has(n)) for (const x of [$url[n] ?? []].flat()) q.append(n, x); };
     for (const [n, v] of u.searchParams) c.has(n) ? put(n) : q.append(n, v);
@@ -66,11 +68,11 @@ export function writes(pg: Page & { ul?: Loc }): void {
     note(n, k);
     return v;
   };
-  const pop = () => {
+  const pop = (u?: unknown) => {
     // what typing waits to commit is dropped
     l.t?.(0);
     for (const k in $url) delete $url[k];
-    Object.assign($url, l.r());
+    Object.assign($url, l.r(typeof u == 'string' ? u : void 0));
     c.clear();
     l.k = 0;
     l.b = 1;

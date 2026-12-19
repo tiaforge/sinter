@@ -270,8 +270,10 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   // props the same values again keep a component's subtree (props.ts): pages with choices or a component's definition
   const comps = [...ir.roots, ...ir.templates.flatMap((t) => t?.nodes ?? [])].some((nd) => nd.b.some((b) => b.k == 'ch' || (b.k == 'for' && ir.templates[b.x!]?.item?.startsWith('$p'))));
   const links = () => [
-    // (again after the handlers when the first render has them: theirs replace the store functions)
-    ...(reads ? [`  ${imr.rt('query-links', 'same')}(${P()}, ${reads});`] : []),
+    // `data-sn-on-sn-navigate` (nav.ts `guards`): before same-page links, on the same chain
+    ...(ir.ev?.includes('sn-navigate') ? [`  ${imr.rt('nav', 'guards')}(${P()});`] : []),
+    // (the first render's when a resource's `then` navigates: the chain's from then on, `navThen`)
+    ...(reads && !navThen ? [`  ${imr.rt('query-links', 'same')}(${P()}, ${reads});`] : []),
     ...(lists ? [`  ${imr.rt('focus', 'focus')}(${P()});`] : []),
     // (a page with actions: an action's twin in an if's new branch takes it over, focus.ts `twins`)
     ...(lists && [im, imr].some((i) => i.specifiers().includes(`${RT}act`)) ? [`  ${imr.rt('focus', 'twins')}(${P()});`] : []),

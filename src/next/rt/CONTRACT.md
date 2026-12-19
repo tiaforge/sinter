@@ -1110,10 +1110,23 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   has the attribute (from the mount on, as main installs it; a page that is otherwise static still gets a module in
   render(); a build ships none for a static page, as main's).
 - `same(pg, reads)` (query-links.ts, main's src/query-links.ts with links.ts's click): same-page links and
-  `navigate()` to this page with only read parameters changed (`IR.urlReads`), after `writes(pg)` and the handlers
-  (it adds `navigate` to `pg.fx`); the rest module's (a click before it ran is a load). It uses two `Loc` hooks:
-  `ul.p` (url-write.ts: `$url` read again and marked, as after Back) and `ul.f` (typing.ts: what typing waits to
-  commit, committed now).
+  `navigate()` to this page with only read parameters changed (`IR.urlReads`), after `writes(pg)` and the handlers;
+  the rest module's (a click before it ran is a load). It is the same-page step of the page's navigation chain
+  (nav.ts: `ch.s` for a click or a call, `ch.e` for a `navigate` event, which it intercepts). It uses `Loc` hooks:
+  `ul.p(u?)` (url-write.ts: `$url` read again, from `u` if given, and marked, as after Back), `ul.f` and `ul.t(REPLACE)`
+  (typing.ts: what typing waits to commit, committed now; whether it waits), `ul.at` / `ul.h()` (the URL a same-page
+  navigation went to, the page's URL for `$url` writes until the address bar shows it: WebKit may commit later).
+- The navigation chain (nav.ts, phase 3; main's links.ts and navigate.ts), the rest module's, made by `same()` or by
+  `guards(pg)` (a page with a `data-sn-on-sn-navigate` handler: `IR.ev` has `sn-navigate`; the compiler marks the
+  elements `data-sn-navigate`). A navigation goes to every guard first (an `sn-navigate` event, not bubbling, to each
+  marked element: `$event` is `{ to, from, kind, trigger }`; one `preventDefault()` refuses it), then to the same-page
+  links, then to the swap (swap.ts), else the browser. With the Navigation API (`sourceElement`), its `navigate` event is
+  the one source: the page's own listener, or, while the swap runs (`sn$N`), the swap's, which offers it to the page
+  first (`self.sn$c.t(e)`: true when refused or taken). Without it, a link's click (bubble phase) and `navigate()` ask
+  the chain themselves; Back and Forward are not asked. `navigate()`: a handler's (fns.ts: `pg.nv(url, o, element)`,
+  the element its trigger) and app code's (api.ts: `sn$c.n`) are, with the API, the browser's navigation (`info.t` the
+  trigger). A navigation whose guards were asked just now (a link to another site, which WebKit fires no event for;
+  typing's retry; the swap's own again) is marked `sn$a = [url, time]` and asks none again within a second.
 - `focus(pg)` (focus.ts, main's row focus and refocus): sets the page's `fo` hook (core.ts `Page`), which list.ts
   (`pg.fo(a)`: a run, before the document changes; its rows before are `a.snl.r` until the run replaces them) and
   if.ts (`pg.fo(a)`: an if's branch replaced, not a choice's) call with the anchor's start comment; what it decides runs in a microtask (the flush's rendering done). The rest module of

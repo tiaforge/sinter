@@ -39,12 +39,13 @@ const JOURNAL = later('none yet', 'main\'s journal: a change committed (or a wri
 const VERSIONS = later('none yet', 'main\'s version check (`ETag`) on every reload of a page with a stream: next checks versions only on a `refresh` resource\'s background loads; no task yet');
 const PREFETCH = later('phase 3', 'next-page data (prefetch.ts)');
 const TRANSITION = later('phase 3', 'view transitions between pages');
-const NAVIGATION = later('phase 3', 'the navigation chain (links.ts): `sn-navigate` handlers and guards, `navigate()` to this page');
 // main's interpreter
 const ANCHORS = internals('main\'s anchors of a row that is one branch (an empty comment per row): the next back end gives the branch its own');
 const MARKS = internals('main\'s symbol marks on elements: the next back end keeps its own properties');
 const HEAD = internals('main\'s head templates: the next back end keeps a page\'s templates in its module');
 const SELECTION = internals('counts the evaluations of main\'s selection index');
+const CHAIN = internals('main\'s navigation chain API (links.ts `chain(app)`, `RANK`, intents\' `source`): the next back end\'s chain (rt/nav.ts) has a fixed order, guards, then same-page links, then the swap (navigate-guard, navigate-event, test/next/nav.test.ts, swap.test cover it)');
+const APP_NAVIGATE = internals('calls main\'s runtime `navigate()` (src/runtime/app.ts) as app code: on the next back end app code gets api.ts\'s, through the chain (test/next/nav.test.ts runs these tests with it)');
 const APP_IR = internals('reads main\'s `app.ir` / `app.fns`');
 const CALLS = internals('counts a helper\'s calls at mount: the wire pass evaluates each binding again (§2.3), so a page calls it twice');
 // the build (test/vite)
@@ -175,28 +176,19 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'memo(): the app\'s way to keep an expensive helper\'s result > a memoized helper in a let: parsed once for each body, early and after the takeover; its result frozen and shared': FIRST_PAINT,
   },
   'test/behaviour/navigate-commit.test.ts': {
-    'navigate() to another query renders `$url`, the URL committed after the handler starts (true)': NAVIGATION,
-    'navigate() to another query renders `$url`, the URL committed after the handler starts (false)': NAVIGATION,
-    'before the URL is committed, a `$url` write builds on the URL navigated to, and a navigation back is not dropped': NAVIGATION,
-  },
-  'test/behaviour/navigate-event.test.ts': {
-    'typing waits to commit, then a link to this page: the guards are asked once': NAVIGATION,
-    'the link a navigation comes from is its trigger, with `sourceElement` or without it (true)': NAVIGATION,
-    'the link a navigation comes from is its trigger, with `sourceElement` or without it (false)': NAVIGATION,
-  },
-  'test/behaviour/navigate-guard.test.ts': {
-    'the handler sees every navigation: its kind, where to, and what started it': NAVIGATION,
-    '$event.preventDefault() refuses a navigate() call and a link; once allowed, they go': NAVIGATION,
+    'navigate() to another query renders `$url`, the URL committed after the handler starts (true)': APP_NAVIGATE,
+    'navigate() to another query renders `$url`, the URL committed after the handler starts (false)': APP_NAVIGATE,
+    'before the URL is committed, a `$url` write builds on the URL navigated to, and a navigation back is not dropped': APP_NAVIGATE,
   },
   'test/behaviour/navigation-chain.test.ts': {
-    'navigate(): an intent with its source, kind and trigger; no decision, the page loads': NAVIGATION,
-    'a decision runs, once, and nothing loads; a run that cannot (false) is a load, by the core': NAVIGATION,
-    'every handler is asked; the first decision is the one that runs': NAVIGATION,
-    'deciding runs nothing (next-page data asks), and observers see only what goes': NAVIGATION,
-    'links: a plain click is an intent; a decision prevents the default, none leaves it to the browser': NAVIGATION,
-    'Back and Forward: a traversal intent first; decided, `$url` is not read again': NAVIGATION,
-    'handlers are asked in their rank, not in the order they were added': NAVIGATION,
-    'a guard refuses when the navigation goes: nothing runs, nothing loads; deciding asks no guard': NAVIGATION,
+    'navigate(): an intent with its source, kind and trigger; no decision, the page loads': CHAIN,
+    'a decision runs, once, and nothing loads; a run that cannot (false) is a load, by the core': CHAIN,
+    'every handler is asked; the first decision is the one that runs': CHAIN,
+    'deciding runs nothing (next-page data asks), and observers see only what goes': CHAIN,
+    'links: a plain click is an intent; a decision prevents the default, none leaves it to the browser': CHAIN,
+    'Back and Forward: a traversal intent first; decided, `$url` is not read again': CHAIN,
+    'handlers are asked in their rank, not in the order they were added': CHAIN,
+    'a guard refuses when the navigation goes: nothing runs, nothing loads; deciding asks no guard': CHAIN,
   },
   'test/behaviour/optimistic.test.ts': {
     'a successful request keeps its optimistic change > a load that answers after the success replays the change on its (older) response': JOURNAL,

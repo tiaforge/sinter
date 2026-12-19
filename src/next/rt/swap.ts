@@ -406,13 +406,17 @@ export function swap(list: SwapPage[]): void {
     list, shown: location.pathname, kept: pageAt(list, location.pathname)?.k ?? [], busy: null, y: new Map(), skip: null,
     sheets: new Set(document.head.querySelectorAll('link[rel~=stylesheet],style:not([data-vite-dev-id])')),
   };
+  // the swap's own navigation again (its fallback, or after a history write aborted it): the guards were asked (nav.ts `ask`)
   const go = (to: string, kind: Intent['kind'], trigger: Element | null) => {
+    g.sn$a = [to, Date.now()];
     const r = N.navigate(to, { history: kind == 'replace' ? 'replace' : 'push', info: { t: trigger } });
     r.committed?.catch(none);
     r.finished?.catch(none);
   };
   N.addEventListener('navigate', (ev) => {
     const e = (s.last = ev as NavigateLike), kind = e.navigationType;
+    // the page's chain first (nav.ts): its guards, its same-page links
+    if (g.sn$c?.t(e)) return;
     if (e.hashChange || e.downloadRequest != null || e.formData || kind == 'reload') return;
     // `history.pushState` (a `$url` write) fires it too: no navigation
     if (e.destination.sameDocument && kind != 'traverse') return;

@@ -25,8 +25,8 @@ export const recs = (pg: Pg, el: any): Rec[] | undefined => (marks(el), el.snh !
  * page's other ones (`pg.fx`).
  */
 export const fns = (pg: Pg, el: Element | null) => ({
-  // (the swap's navigation is phase 3's: the browser goes)
-  navigate: (u: string, o?: { replace?: boolean }) => { const to = new URL(u, href()).href; o?.replace ? replace(to) : go(to); },
+  // (on a page with the navigation chain, nav.ts's: the element is its trigger; else the browser goes, or the swap)
+  navigate: (u: string, o?: { replace?: boolean }) => { const to = new URL(u, href()).href; pg.nv ? pg.nv(to, o, el) : o?.replace ? replace(to) : go(to); },
   openDialog: (id: string) => { const d = byId(pg, id, 'dialog'); if (d && !d.open) d.showModal(); },
   closeDialog: (id?: string) => (id ? byId(pg, id, 'dialog') : el?.closest('dialog'))?.close(),
   closePopover: (id?: string) => (id ? byId(pg, id, '[popover]') : el?.closest('[popover]'))?.hidePopover(),

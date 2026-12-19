@@ -170,7 +170,9 @@ export function instance(root: Document | Element): App {
 
 /** Goes to `url` (a new history entry, or with `replace` this one). */
 export function navigate(url: string, o?: { replace?: boolean }): void {
-  o?.replace ? replace(url) : go(url);
+  // the navigation chain of the page shown (nav.ts), if it has one
+  const c = (globalThis as any).sn$c;
+  c ? c.n(url, o) : o?.replace ? replace(url) : go(url);
 }
 
 const tokenStore = (t: Token) => (t.s == 's' ? session : storage)();

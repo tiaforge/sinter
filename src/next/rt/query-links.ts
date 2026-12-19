@@ -4,20 +4,21 @@
 // `model` (paginate) list loads the link's page). A `#hash` stays the browser's. Any other click is the browser's:
 // another path or origin, `download`, a `target`, `rel="external"`, a modifier key, a prevented default (the page's
 // handlers run first: they listen in the capture phase, this in the bubble phase), or a parameter the page does not
-// read. `navigate()` to such a URL is the same (`$f.navigate`). Imported by pages with a link the build sees goes to
-// the page, or a `navigate()` call (main's `IR.urlReads`), the rest module's: a click before it ran is a load.
+// read. `navigate()` to such a URL is the same (`$f.navigate`). On the navigation chain (nav.ts): with the Navigation
+// API, from the browser's `navigate` event, which it intercepts; `$url` is read from the URL navigated to, which the
+// page's URL is until the address bar shows it (`ul.at`: WebKit may commit it after the handler ran). Imported by pages
+// with a link the build sees goes to the page, or a `navigate()` call (main's `IR.urlReads`), the rest module's: a
+// click before it ran is a load.
 import type { Page } from './core.js';
-import { env, href, navigate, pushState, replace, replaceState } from './env.js';
-import type { Loc } from './url.js';
+import { env, navigate, pushState, replace, replaceState } from './env.js';
+import { ask, api, chain, via, type Intent, type NavEv } from './nav.js';
+import { REPLACE, type Loc } from './url.js';
 
-/**
- * Same-page links on page `pg` (after url-write.ts's `writes(pg)`): `reads` the parameters the page reads. Once; called
- * again (the rest module's, after its handlers set the store functions anew) it adds `navigate` again.
- */
-export function same(pg: Page & { ul?: Loc; fx?: object; ql?: object }, reads: string[]): void {
+/** Same-page links on page `pg` (after url-write.ts's `writes(pg)`): `reads` the parameters the page reads. Once. */
+export function same(pg: Page & { ul?: Loc; ql?: 1 }, reads: string[]): void {
   const l = pg.ul;
-  if (!l?.p) return;
-  if (pg.ql) return void (pg.fx = { ...pg.fx, ...pg.ql });
+  if (!l?.p || pg.ql) return;
+  pg.ql = 1;
   /** a query without the parameters `drop`, each name's values together in their order: equal for equal queries */
   const key = (u: URL, drop: string[] = []) => {
     const q = new URLSearchParams(u.search);
@@ -25,32 +26,49 @@ export function same(pg: Page & { ul?: Loc; fx?: object; ql?: object }, reads: s
     q.sort();
     return '' + q;
   };
-  /** goes to `to` in the page when it may (true: done here, the browser does nothing); `rep`: in the current entry */
-  const follow = (to: URL, rep?: boolean): boolean => {
-    // what typing waits to commit goes into its own entry first: the link is compared with that URL
-    l.f?.();
-    const at = new URL(href());
-    if (to.origin != at.origin || to.pathname != at.pathname || key(at, reads) != key(to, reads)) return false;
-    // the same query: a `#hash` (the link's or the address bar's) is the browser's; else nothing changes
-    if (key(at) == key(to)) return !(to.hash || at.hash);
-    // a history call the browser refuses (Safari, too often): the URL is loaded as the link wrote it (`?` stays),
-    // without its hash
-    const u = to.href.replace(/#.*/, '');
-    try { (rep ? replaceState : pushState)(u); } catch { (rep ? replace : navigate)(u); return true; }
-    l.p!();
+  /**
+   * Whether intent `i` is the page's: 0 not (another page, a parameter the page does not read, a `#hash` with the same
+   * query, the URL shown again without a trigger: a script's reload), 1 the URL shown (nothing changes), 2 another query.
+   */
+  const mine = (i: Intent, to: URL): number => {
+    const at = new URL(l.h!());
+    if (to.origin != at.origin || to.pathname != at.pathname || key(at, reads) != key(to, reads)) return 0;
+    return key(at) != key(to) ? 2 : to.hash || at.hash || !i.trigger ? 0 : 1;
+  };
+  /** the new entry is there: `$url` read again from `to` (not from the address bar, which the browser may update later) */
+  const arrive = (to: URL) => {
+    l.at = to.href.replace(/#.*/, '');
+    l.p!(l.at);
     // a native fragment navigation in the new entry: `:target`, `scroll-margin` and focus as in any page
     if (to.hash) env.fragment ? env.fragment(to.hash) : location.replace(to.hash);
+  };
+  const c = chain(pg);
+  // a link or `navigate()` (without the Navigation API): done here when it may (true: the browser does nothing)
+  c.s = (i) => {
+    // what typing waits to commit goes into its own entry first: the link is compared with that URL
+    l.f?.();
+    const to = new URL(i.to), m = mine(i, to);
+    if (m < 2) return !!m;
+    // a history call the browser refuses (Safari, too often): the URL is loaded as the link wrote it (`?` stays),
+    // without its hash
+    const u = to.href.replace(/#.*/, ''), rep = i.kind == 'replace';
+    try { (rep ? replaceState : pushState)(u); } catch { (rep ? replace : navigate)(u); return true; }
+    arrive(to);
     return true;
   };
-  const n = pg.n, click = (e: MouseEvent) => {
-    const a = (e.target as Element | null)?.closest?.('a[href],area[href]');
-    if (!a || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || a.matches('[download],[target]:not([target=_self]),[rel~=external]')) return;
-    let to: URL;
-    try { to = new URL(a.getAttribute('href')!, href()); } catch { return; }
-    if (follow(to)) e.preventDefault();
+  // the browser's `navigate` event: it makes the entry (`intercept()`); the scroll position and focus stay
+  c.e = (e: NavEv, i) => {
+    const to = new URL(i.to), m = mine(i, to), N = api();
+    if (!m) return;
+    // what typing waits to commit goes into its own entry first, which a history call inside this event would abort:
+    // this one is cancelled, typing commits, and the link is followed again (its guards were asked)
+    if (l.t?.(REPLACE) && N) {
+      e.preventDefault();
+      l.f!();
+      ask(i.to);
+      via(N, i.to, i.kind, i.trigger);
+    } else if (m < 2) e.preventDefault();
+    else e.intercept({ scroll: 'manual', focusReset: 'manual', handler: async () => arrive(to) });
+    return true;
   };
-  n.addEventListener('click', click as EventListener);
-  pg.o.push(() => n.removeEventListener('click', click as EventListener));
-  // `navigate()`: the same, else the browser's (fns.ts)
-  pg.fx = { ...pg.fx, ...(pg.ql = { navigate: (u: string, o?: { replace?: boolean }) => { const to = new URL(u, href()); follow(to, o?.replace) || (o?.replace ? replace : navigate)(to.href); } }) };
 }
