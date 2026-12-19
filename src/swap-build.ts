@@ -4,7 +4,8 @@
 // Pages with `<html data-sn-swap="off">` are not in it.
 
 /** one page of the list: `m`, the paths it answers at; `k`, the names it keeps (`data-sn-permanent`) */
-export interface SwapPage { m: string[]; k: string[] }
+/** `r`: the page's path from the root (the next back end's nav file: its files and early requests) */
+export interface SwapPage { m: string[]; k: string[]; r?: string }
 
 /** the virtual module every page that swaps imports: the swap's stub with the list, as its default export (a feature) */
 export function swapModule(pages: SwapPage[]): string {

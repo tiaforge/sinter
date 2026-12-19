@@ -82,7 +82,7 @@ export interface NextDeps {
    * builds with swaps on (`sinter({ swap: true })`): the pages of the swap list a page's `swapList` names (one per origin,
    * vite.ts `swapPages`), for the build's nav file (rt/swap.ts)
    */
-  swapPages?(list: string): Array<{ m: string[]; k: string[] }>;
+  swapPages?(list: string): Array<{ m: string[]; k: string[]; r?: string }>;
   /**
    * `sinter({ firstPaint: false })`: the parsed HTML is a good first frame; no page gets a draw module, each one's
    * first-render file is async (html.ts `withScripts`)
@@ -373,6 +373,8 @@ interface PageCode {
   style?: string | null;
   /** swaps on: the page's swap list (`CompileOptions.swapList`, the nav file it loads) */
   swap?: string;
+  /** swaps: the page's early requests as the nav file sends them, at a swap's start (gen/inline.ts `EarlyHead.nav`) */
+  navEarly?: string;
 }
 
 /**
@@ -385,6 +387,9 @@ interface PageCode {
  */
 /** emit-draw.ts `FIRST_MARK` (the first-render script's template) as the draw module's bundle writes it */
 const FIRST = new RegExp(`(["'\`])${FIRST_MARK}\\1`);
+/** the nav file's mark of a page's first-render file (its path from the root), until the file is named */
+const firstMark = (rel: string) => `@@sn-first:${rel}@@`;
+const NAV_FIRST = /(["'`])@@sn-first:(.*?)@@\1/g;
 export const drawLoader = (): string =>
   `\n;(function(u,d){function f(){d.readyState!="loading"&&(d.removeEventListener("readystatechange",f),self.sn$si||d.head.append(d.importNode(d.getElementById(u).content.firstChild)))}d.addEventListener("readystatechange",f);f()})("sn-f",document);\n`;
 
@@ -439,7 +444,7 @@ export function nextBackend(deps: NextDeps): NextBackend {
       ...(o.paintCss && !o.dev ? { branches: true } : {}),
       // a build's early code, for the head file (the sign-in guard in it: the first render comes after the first frame);
       // dev has none: the page's module is its entry, a deferred script
-      ...(o.dev ? {} : { early: { ...(declared && 'headers' in declared ? { headers: declared.headers } : {}), guard: true } satisfies EarlyConfig }),
+      ...(o.dev ? {} : { early: { ...(declared && 'headers' in declared ? { headers: declared.headers } : {}), guard: true, ...(o.swapList ? { nav: true } : {}) } satisfies EarlyConfig }),
       // swaps (rt/swap.ts): builds; dev serves no nav file (every navigation a load)
       ...(o.swapList && !o.dev ? { swap: true } : {}),
     };
@@ -467,7 +472,7 @@ export function nextBackend(deps: NextDeps): NextBackend {
     const style = !o.dev && g.css && !stylesInSheet(parts.html) ? g.css : null;
     pages.set(rel, code === null ? null : {
       code, rest: g.rest ?? null, whole: g.rest ? renderModule(generatePage(parts, { ...opts, ...(draw ? { draw: true, shareT: true } : {}), ...(g.dataT ? { dataT: g.dataT } : {}) }).code!, o.config ?? null) : code, late: later, draw: draw ? g.draw! : null,
-      ...(headCode ? { head: headCode } : {}), ...(style ? { style } : {}), ...(o.swapList && !o.dev ? { swap: o.swapList } : {}), ...(parts.sources ? { src: { fns: parts.fns, sources: parts.sources } } : {}), lang: (o.locale && o.locale.prefix !== false ? o.locale.name : parts.lang) ?? null,
+      ...(headCode ? { head: headCode } : {}), ...(style ? { style } : {}), ...(o.swapList && !o.dev ? { swap: o.swapList, ...(g.early?.nav ? { navEarly: g.early.nav } : {}) } : {}), ...(parts.sources ? { src: { fns: parts.fns, sources: parts.sources } } : {}), lang: (o.locale && o.locale.prefix !== false ? o.locale.name : parts.lang) ?? null,
       waits: draw && waitsForData(parts.ir.resources, new Set([...drawnEarly(g.early?.early ?? [], parts), ...(g.early?.linked ?? [])])),
     });
     // the CSS branches' rules join the page's paint stylesheet (no inline <style>) when its own CSP governs styles
@@ -635,7 +640,13 @@ export function nextBackend(deps: NextDeps): NextBackend {
     const navs = new Map<string, Chunk>();
     for (const list of new Set([...pages.values()].flatMap((p) => (p?.swap ? [p.swap] : [])))) {
       reset();
-      Object.assign(job, { draw: false, fold: null, rel: undefined, src: null, dynBy: new Map(), code: `import { swap } from '${RT}swap';\nswap(${JSON.stringify((deps.swapPages?.(list) ?? []).map((p) => (p.k.length ? p : { m: p.m })))});\n` });
+      // each page: its paths, the names it keeps, its first-render file (`f`, filled in once the files are named:
+      // `firstMark`), its early requests (`e`)
+      const items = (deps.swapPages?.(list) ?? []).map((p) => {
+        const pc = p.r != null ? pages.get(p.r) : undefined;
+        return `{m:${JSON.stringify(p.m)}${p.k.length ? `,k:${JSON.stringify(p.k)}` : ''}${pc ? `,f:${JSON.stringify(firstMark(p.r!))}` : ''}${pc?.navEarly ? `,e:${pc.navEarly}` : ''}}`;
+      });
+      Object.assign(job, { draw: false, fold: null, rel: undefined, src: null, dynBy: new Map(), code: `import { swap } from '${RT}swap';\nswap([${items.join(',')}]);\n` });
       navs.set(list, await one());
     }
     return { out, navs, dyn: job.dyn, specs: job.specs };
@@ -733,15 +744,19 @@ export function nextBackend(deps: NextDeps): NextBackend {
       if (dev) return;
       const c = r!, sourcemap = c.build.sourcemap;
       const { out: built, navs, dyn, specs } = await bundleAll(bundle);
-      // the nav files (rt/swap.ts), by swap list
+      // the nav files (rt/swap.ts), by swap list: named once the pages' first-render files are (below)
       const navFile = new Map<string, string>();
-      for (const [list, ch] of navs) {
-        const code = ch.code!.replace(/\n?\/\/# sourceMappingURL=\S*\s*$/, '');
+      const navEmit = () => { for (const [list, ch] of navs) {
+        const code = ch.code!.replace(/\n?\/\/# sourceMappingURL=\S*\s*$/, '').replace(NAV_FIRST, (_, q: string, rel: string) => {
+          const f = scripts.get(rel)?.src, b = f && scriptBase(rel);
+          // (a page's own base, relative: its URL is not one string for every page; the swap preloads none)
+          return q + (f && b && /^(\/|https?:)/.test(b) ? b + f : '') + q;
+        });
         const fileName = posix.join(c.build.assetsDir, `app-nav${list.replace(/^.*?swap|\.js$/g, '').replace(/[^\w-]+/g, '-')}-${createHash('sha256').update(code).digest('base64url').slice(0, 8)}.js`);
         this.emitFile({ type: 'asset', fileName, source: code });
         navFile.set(list, fileName);
         c.logger.info(`sinter: the swap's nav file ${(gzipSync(code, { level: 9 }).length / 1000).toFixed(1)} kB gzip, loaded after each page's rest module`);
-      }
+      } };
       const heads: Array<[string, string]> = [];
       // the lazy chunks: files of the app's build; each first-render script imports its own by URL
       const lazy = dyn.size ? await lazyChunks(dyn) : null;
@@ -796,7 +811,7 @@ export function nextBackend(deps: NextDeps): NextBackend {
         const pc = pages.get(rel);
         if (pc?.head) heads.push([rel, pc.head]);
         const style = pc?.style ? { style: pc.style } : {};
-        const rs = { ...(rest ? { rest: rest.fileName } : {}), ...(pc?.swap && navFile.has(pc.swap) ? { nav: navFile.get(pc.swap)! } : {}) };
+        const rs = { ...(rest ? { rest: rest.fileName } : {}) };
         if (!draw) { scripts.set(rel, { src: fileName, ...rs, ...style }); continue; }
         // (the module loads the first-render file itself, emit-draw.ts `selfStart`; else, a module the build did not
         // generate, the loader after it)
@@ -809,6 +824,8 @@ export function nextBackend(deps: NextDeps): NextBackend {
         c.logger.info(`sinter: ${rel}: draw script ${(gzipSync(dcode, { level: 9 }).length / 1000).toFixed(1)} kB gzip, async in <head>; the first-render script ${waits ? 'preloaded with the stylesheets (the first frame waits for data)' : 'requested at the first frame'}`);
         scripts.set(rel, { src: fileName, draw: dname, ...rs, ...(waits ? { preload: true } : {}), ...style });
       }
+      navEmit();
+      for (const [rel, s] of scripts) { const sw = pages.get(rel)?.swap; if (sw && navFile.has(sw)) s.nav = navFile.get(sw)!; }
       // every page's head code in one file, which the browser caches across pages (a file per page: the parser waits a
       // round trip for the next page's head file on every cross-page load, RealWorld home -> login shown 393 ms against
       // 247), each page's picked by its script element's `data-sn-head` (the same code once)

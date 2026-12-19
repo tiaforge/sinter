@@ -9,8 +9,10 @@
 //   runs, it takes the mount instead of running it;
 // - `self.sn$H`: the head file's functions by page (its `data-sn-head`), run for the next page before it mounts (its
 //   CSS-branch facts, sign-in guard and early requests);
-// - the draw pass's globals (`sn$q`, `sn$e`, `sn$T`, `sn$si`, `Symbol.for('sinter.er')`), reset for the next page:
-//   a swap draws nothing, the first-render code renders the page.
+// - the draw pass's globals (`sn$q`, `sn$e`, `sn$T`, `sn$si`), reset for the next page: a swap draws nothing, the
+//   first-render code renders the page;
+// - `Symbol.for('sinter.er')` (handover.ts): the next page's early requests, which the swap sends as the navigation
+//   starts (the list's `e`) and hands over at the commit.
 // The next page's HTML is parsed by `XMLHttpRequest` (`responseType = 'document'`): no HTML from a string (Trusted
 // Types, docs/security.md). Its scripts are inert there; its first-render script is its `<template id="sn-f">`'s, cloned
 // as a load's draw file clones it. Where the browser has no Navigation API with `sourceElement`, nothing: every
@@ -19,8 +21,13 @@
 import { destroy, type Page } from './core.js';
 import { ATTR, arrive, leave, named, pending, vtTypes } from './transition.js';
 
-/** one page of the build's list (swap-build.ts): the paths it answers at, the names it keeps */
-export interface SwapPage { m: string[]; k?: string[] }
+/** the early requests' entries (handover.ts), by URL */
+type Early = Map<string, { p: Promise<unknown>; c: AbortController; h: object; k?: string }>;
+/**
+ * one page of the build's list (swap-build.ts): the paths it answers at, the names it keeps, its first-render file
+ * (`f`), its early requests as a function of its URL (`e`, gen/inline.ts `EarlyHead.nav`)
+ */
+export interface SwapPage { m: string[]; k?: string[]; f?: string; e?: (L: URL, M: Early) => void }
 
 const KEPT = 'data-sn-permanent';
 /** how long a traversal's position is set again while the page's first data comes */
@@ -37,7 +44,7 @@ interface NavigateLike extends Event {
   intercept(o: { handler(): Promise<void>; precommitHandler?(): Promise<void>; scroll?: 'manual'; focusReset?: 'manual' | 'after-transition' }): void;
 }
 /** a navigation the swap takes: where to, its kind, the element that started it */
-interface Intent { to: string; from: string; kind: 'push' | 'replace' | 'traverse'; trigger: Element | null; index?: number }
+interface Intent { to: string; from: string; kind: 'push' | 'replace' | 'traverse'; trigger: Element | null; index?: number; m?: Early }
 /** the commit, which needs no network; false: a load instead; null: a newer navigation has the page */
 type Prepared = false | null | (() => Promise<void>);
 
@@ -58,14 +65,36 @@ interface State {
   /** the index of the entry the navigation in progress leaves (a traversal's direction) */
   at?: number;
   run?: object;
-  held?: { to: string; c: AbortController; p: Promise<Prepared> };
+  held?: { to: string; c: AbortController; p: Promise<Prepared>; m?: Early };
   /** a page with nothing to run is shown: Back and Forward load their entry */
   bare?: boolean;
   /** the latest `navigate` event (a history write is told from a navigation by it) */
   last?: NavigateLike;
+  /** the HTML of a link the visitor is about to follow (`ahead`): its URL, when, the request */
+  doc?: { u: string; t: number; x: Promise<XMLHttpRequest>; a: AbortController };
 }
 
 const g = globalThis as any;
+/** handover.ts's map of the early requests */
+const ER = Symbol.for('sinter.er');
+/** how long the HTML fetched ahead is used (main's prefetch.ts `MAX_AGE`) */
+const AGE = 30000;
+/** how long a pointer rests on a link before its page is fetched ahead (main's prefetch.ts `HOVER`) */
+const HOVER = 65;
+/** the first-render files preloaded */
+const loaded = new Set<string>();
+/** a page's first-render file, requested now (a `<link rel="preload">`: the script the swap adds then takes it) */
+const preload = (f?: string) => {
+  if (!f || loaded.has(f)) return;
+  loaded.add(f);
+  const l = document.createElement('link');
+  l.rel = 'preload';
+  l.as = 'script';
+  l.href = f;
+  document.head.append(l);
+};
+/** aborts what nothing took */
+const drop = (m?: Early) => { m?.forEach((e) => e.c.abort()); m?.clear(); };
 const segs = (p: string) => p.split('/').filter(Boolean);
 /** the page of the list that answers at `path` (a pattern's `:name` is one segment) */
 export const pageAt = (list: SwapPage[], path: string): SwapPage | undefined => {
@@ -294,7 +323,10 @@ async function prepare(s: State, i: Intent, signal: AbortSignal): Promise<Prepar
   const c = (s.busy = new AbortController()), no = () => (c.signal.aborted ? null : false);
   signal.addEventListener('abort', () => c.abort());
   let x: XMLHttpRequest;
-  try { x = await fetchDoc(url.href, c.signal); } catch { return no(); }
+  // (the HTML fetched ahead, once, while fresh)
+  const bare = url.href.split('#')[0]!, d = s.doc?.u == bare && Date.now() - s.doc.t < AGE ? s.doc.x : null;
+  if (d) s.doc = undefined;
+  try { x = await (d?.catch(() => fetchDoc(url.href, c.signal)) ?? fetchDoc(url.href, c.signal)); } catch { return no(); }
   if (c.signal.aborted) return null;
   const final = new URL(x.responseURL || url.href);
   if (!final.hash) final.hash = url.hash;
@@ -317,6 +349,12 @@ async function prepare(s: State, i: Intent, signal: AbortSignal): Promise<Prepar
   if (!head) return false;
   let started = false;
   c.signal.addEventListener('abort', () => started || head.undo());
+  // the next page's early requests' map, before its first-render file runs (handover.ts reads it then): its head
+  // file's function fills it at the commit, with the requests the navigation's start sent (`i.m`)
+  const er: Early = new Map();
+  // (what the page before did not take: aborted, as handover.ts's sweep at `load` would)
+  drop(g[ER]);
+  g[ER] = er;
   const [boot] = await Promise.all([code(doc, final), head.ready]);
   if (c.signal.aborted) return null;
   if (boot === false) { head.undo(); return false; }
@@ -367,11 +405,25 @@ async function prepare(s: State, i: Intent, signal: AbortSignal): Promise<Prepar
       // for the resources that come back as they were left
       g.sn$q = g.sn$e = 0;
       g.sn$si = void 0;
-      delete g[Symbol.for('sinter.er')];
       const T: number[] = (g.sn$T = []);
       for (const t of document.querySelectorAll('template[id^="sn-t-"]')) T[+t.id.slice(5)] = 1;
       g.sn$b = i.kind == 'traverse';
-      if (key != null) g.sn$H?.[+key]?.();
+      // (its requests the navigation's start sent already: the same URL, headers and credentials take that one)
+      const F = g.fetch, sent = i.m;
+      if (sent?.size) g.fetch = (u: string, o: RequestInit & { signal?: AbortSignal }) => {
+        const e = sent.get(u);
+        if (!e || JSON.stringify([e.h, e.k]) != JSON.stringify([o?.headers, o?.credentials])) return F(u, o);
+        sent.delete(u);
+        o.signal?.addEventListener('abort', () => e.c.abort());
+        return e.p;
+      };
+      try { if (key != null) g.sn$H?.[+key]?.(); } finally { g.fetch = F; }
+      // (what the function wrote, into the map the page's file read; no function (the page shown loaded no head file):
+      // the requests sent, as they are)
+      const ran = g[ER] != er;
+      (ran ? (g[ER] as Early | undefined) : sent)?.forEach((e, u) => er.set(u, e));
+      g[ER] = er;
+      ran ? drop(sent) : sent?.clear();
       g.sn$p = g.sn$si ? 0 : boot?.();
       s.bare = !boot;
     };
@@ -450,7 +502,8 @@ export function swap(list: SwapPage[]): void {
     if (u.origin != location.origin) return;
     if (s.skip == u.href) { s.skip = null; return; }
     if (trigger?.matches('[data-sn-swap=off]') || (kind == 'traverse' && u.pathname == s.shown)) return;
-    if (!pageAt(s.list, u.pathname)) return;
+    const pg = pageAt(s.list, u.pathname);
+    if (!pg) return;
     const i: Intent = { to: u.href, from: location.href, kind, trigger, index: e.destination.index };
     track(s);
     s.at = N.currentEntry?.index;
@@ -458,6 +511,15 @@ export function swap(list: SwapPage[]): void {
     const held = s.held?.to == i.to ? s.held : undefined, c = held?.c ?? new AbortController();
     let p = held?.p;
     s.held = undefined;
+    // what a load of the page requests first, now, with its HTML: its first-render file, its early requests (its head
+    // file's, from its URL; the commit hands them over, `prepare`)
+    preload(pg.f);
+    if (held) i.m = held.m;
+    else if (pg.e) {
+      const m: Early = (i.m = new Map());
+      try { pg.e(u, m); } catch { /* none */ }
+      c.signal.addEventListener('abort', () => drop(m));
+    }
     // aborted by a history write (a `$url` write, a script's `replaceState`), not by another navigation: the swap goes
     // on, as a load would; before the URL committed, the navigation again, which takes on what this one fetched
     e.signal.addEventListener('abort', () => setTimeout(() => {
@@ -465,7 +527,7 @@ export function swap(list: SwapPage[]): void {
       if (s.run !== me || !l?.destination.sameDocument || l.navigationType == 'traverse') return c.abort();
       if (location.pathname != s.shown) location.reload();
       else {
-        s.held = p && { to: i.to, c, p };
+        s.held = p && { to: i.to, c, p, m: i.m };
         go(i.to, kind, trigger);
       }
     }));
@@ -487,6 +549,31 @@ export function swap(list: SwapPage[]): void {
       },
     });
   });
+  // a link the visitor is about to follow (a pointer resting on it, pressed, focused): its page's HTML and first-render
+  // file fetched ahead, as the Speculation Rules' `moderate` would fetch its document for a load (one at a time; not
+  // on a data-saving connection)
+  let wait = 0;
+  const ahead = (ev: Event) => {
+    clearTimeout(wait);
+    const a = (ev.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
+    if (!a || a.matches('[download],[target]:not([target=_self]),[rel~=external],[data-sn-swap=off]') || (navigator as { connection?: { saveData?: boolean } }).connection?.saveData) return;
+    const go = () => {
+      const u = new URL(a.href);
+      u.hash = '';
+      const pg = u.origin == location.origin && u.pathname != s.shown ? pageAt(s.list, u.pathname) : undefined;
+      if (!pg || s.bare) return;
+      preload(pg.f);
+      if (s.doc?.u == u.href && Date.now() - s.doc.t < AGE) return;
+      // (one at a time: the one before, unless it is in, stops)
+      s.doc?.a.abort();
+      const c = new AbortController(), x = fetchDoc(u.href, c.signal);
+      x.catch(none);
+      s.doc = { u: u.href, t: Date.now(), x, a: c };
+    };
+    if (ev.type == 'pointerover') wait = setTimeout(go, HOVER) as unknown as number; else go();
+  };
+  for (const t of ['pointerover', 'pointerdown', 'focusin']) document.addEventListener(t, ahead, { passive: true });
+  document.addEventListener('pointerout', () => clearTimeout(wait), { passive: true });
   // per-page app code listens for `sn-page`: after each mount, the first one included
   document.dispatchEvent(new CustomEvent('sn-page', { detail: { to: location.href, kind: 'load' } }));
 }

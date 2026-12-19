@@ -34,6 +34,8 @@ export interface EarlyConfig {
   /** the script sends a signed-out visitor to sign in (`data-sn-signed-in`): a build's head file, which runs before
    *  the first frame (the runtime's own guard runs after it) */
   guard?: boolean;
+  /** swaps: the requests again for the nav file too (`EarlyHead.nav`) */
+  nav?: boolean;
 }
 
 /** What a page's head gets. */
@@ -52,6 +54,11 @@ export interface EarlyHead {
   facts?: true;
   /** `script` sends a signed-out visitor to sign in (`data-sn-signed-in`) */
   si?: true;
+  /**
+   * the same requests as a function of the next page's URL and a map, for a swap (rt/swap.ts: sent when the navigation
+   * starts, before the next page's HTML): `function(L,M){…}`; no facts, a guard that stops it (null: no requests)
+   */
+  nav?: string | null;
 }
 
 type Settings = NonNullable<PrefetchParts['as']>[number];
@@ -96,8 +103,8 @@ export function earlyHead(parts: Parts, cfg: EarlyConfig = {}, facts: Fact[] = [
     cands.push({ def, set, needs: !!x.r });
   }
   // the script of some of them: what it requests, what it cannot
-  const make = (cs: typeof cands, guarded: boolean) => {
-    const w = new Writer(ir), reqs: Req[] = [], early: string[] = [], left: string[] = [];
+  const make = (cs: typeof cands, guarded: boolean, nav = false) => {
+    const w = new Writer(ir, nav), reqs: Req[] = [], early: string[] = [], left: string[] = [];
     const si = guarded && ir.si ? w.guard(ir.si, parts.fns) : null;
     for (const c of cs) {
       try { reqs.push(w.request(c.def, parts.fns, c.set, c.needs, cfg.headers)); early.push(c.def.name); } catch (e) {
@@ -105,7 +112,7 @@ export function earlyHead(parts: Parts, cfg: EarlyConfig = {}, facts: Fact[] = [
         left.push(`${c.def.name}: ${e.message}`);
       }
     }
-    return { script: reqs.length || facts.length || si ? w.script(reqs, facts, si) : null, early, left };
+    return { script: nav ? (reqs.length ? w.script(reqs, [], si) : null) : reqs.length || facts.length || si ? w.script(reqs, facts, si) : null, early, left };
   };
   // the sign-in guard only where it costs no request (else the page's own guards)
   const bare = make(cands, false), guarded = ir.si && cfg.guard ? make(cands, true) : null;
@@ -122,6 +129,7 @@ export function earlyHead(parts: Parts, cfg: EarlyConfig = {}, facts: Fact[] = [
   }
   out.links.unshift(...[...origins].map((o) => `<link rel="preconnect" href="${attr(o)}" crossorigin>`));
   out.script = best.script;
+  if (cfg.nav) out.nav = make(cands, best == guarded, true).script;
   if (facts.length) out.facts = true;
   if (out.script?.includes('sn$si')) out.si = true;
   return out;
@@ -252,7 +260,8 @@ class Writer {
   /** the token variable an unconditional sign-in guard leaves set (non-empty) for everything after it */
   private held: string | null = null;
 
-  constructor(private ir: IR) {}
+  /** `nav`: the swap's function of the requests (`EarlyHead.nav`) */
+  constructor(private ir: IR, private nav = false) {}
 
   private fresh(): string {
     // (names of one or two letters: none of the fixed ones (L M S q E H J P F…), none a helper's parameter (u h c p
@@ -444,6 +453,8 @@ class Writer {
     }
     // (with no condition, nothing after the guard runs without the token: the build leaves out the tests of it there)
     if (!cond) this.held = this.token(si.t);
+    // (a swap's: no request; the page's own guard runs at its commit)
+    if (this.nav) return `if(!${this.token(si.t)}${cond ? '&&' + cond : ''})throw 0;`;
     return `if(!${this.token(si.t)}${cond ? '&&' + cond : ''}){${go};document.documentElement.hidden=self.sn$si=!0;throw 0}`;
   }
 
@@ -540,8 +551,8 @@ class Writer {
    */
   script(reqs: Req[], facts: Fact[] = [], si: string | null = null): string {
     const fs = facts.map((f) => f.k == 'token' ? this.token({ s: f.storage == 'local' ? 'l' : 's', k: f.key }) : f.k == 'eq' ? `${this.url(f.p)}==${S(f.v)}` : this.url(f.p));
-    const head: string[] = ['L=location'];
-    if (reqs.length) head.push('M=self[Symbol.for("sinter.er")]=new Map');
+    const head: string[] = this.nav ? [] : ['L=location'];
+    if (reqs.length && !this.nav) head.push('M=self[Symbol.for("sinter.er")]=new Map');
     const urls = this.urlCode();
     if (this.used.has('S')) head.push('S=L.pathname.split("/").filter(Boolean)');
     if (this.used.has('q')) head.push('q=n=>new URLSearchParams(L.search).getAll(n).pop()');
@@ -601,6 +612,7 @@ class Writer {
     // (one `try` around it all: what else throws (a segment that does not decode, which the page reads otherwise,
     // storage that refuses) sends nothing more early; the page sends its own)
     // (`self`: the window, handover.ts's `globalThis`; the last statement's `;` left out)
+    if (this.nav) return `function(L,M){try{${head.length ? `let ${head.join(',')};` : ''}${body.replace(/;$/, '')}}catch{}}`;
     return `try{let ${head.join(',')};${body.replace(/;$/, '')}}catch{}`;
   }
 }

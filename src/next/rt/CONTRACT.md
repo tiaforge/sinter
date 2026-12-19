@@ -1238,9 +1238,22 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   its `sn-f` template (scripts the XHR parser made never run; a template's do once cloned) and run with `sn$w` set; its
   new stylesheets loaded and held; then one task: `destroy(sn$p)` (the page shown destroyed), head (title, stylesheets by URL
   or text: the CSS branches' `<style>`), `<html>`/`<body>` attributes, body swapped around the kept elements, the draw
-  globals reset (`sn$q`, `sn$e` 0; `sn$si`, `Symbol.for('sinter.er')` gone; `sn$T` the `sn-t-N` templates the new
+  globals reset (`sn$q`, `sn$e` 0; `sn$si` gone; `sn$T` the `sn-t-N` templates the new
   body has: no draw runs on a swap), `sn$b` (a traversal: res-cache.ts / res-back.ts restore on Back and Forward), the next page's head function (facts, guard, early
   requests), then its mount. `sn-page` on `document` after each swap (and once when the nav file starts).
+- What a load of the next page requests first, a swap requests at once (a swap is not slower than a load; RealWorld
+  home → article shown 1076 ms before, a load 747). The nav file's list has, by page, its first-render file (`f`, its
+  URL from the base; none for a relative base) and its early requests (`e`: gen/inline.ts `EarlyHead.nav`, the head
+  file's requests as `function(L,M)` of the next page's URL and a map: no facts, its sign-in guard only stops it):
+  - the navigation's start: `e` (its requests in parallel with the HTML) and a preload of `f`;
+  - a link the visitor is about to follow (a pointer resting on it 65 ms, pressed, focused; not on `saveData`): `f`
+    preloaded and the HTML fetched ahead (one at a time, used once within 30 s), as the Speculation Rules' `moderate`
+    would for a load; a pointer passing over fetches nothing;
+  - the early requests' map (`Symbol.for('sinter.er')`, handover.ts) is the swap's before the next page's file runs
+    (handover.ts reads it once, as the file runs); at the commit the head function's requests go into it, those the
+    start sent taking their place (a request of the same URL, headers and credentials: no second request); without a
+    head function (the page shown loaded no head file), the ones sent. What the page did not take is aborted at the
+    next swap.
 - The page registry api.ts `instance()` reads (res.ts `pages`) is the document's (`self.sn$L`): the next page's app
   code runs as its file loads, before the commit (below), and finds the page shown until then (RealWorld's e2e
   debug interface reads the user there right after the URL changes). The swap reads the page shown's requests from

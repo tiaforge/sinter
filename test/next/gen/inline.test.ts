@@ -237,6 +237,32 @@ describe('the early code', () => {
     expect(earlyHead({ ...parts('guard-if'), fns: parts('guard-if').fns.map((f, i) => (i == ir.si!.f ? '($) => $.n == 1' : f)) }, G).si).toBeUndefined();
   });
 
+  // rt/swap.ts: the same requests for a swap's start, from the next page's URL, into the swap's map: no facts, no
+  // navigation, nothing hidden (the guard stops it; the page's own runs at the commit)
+  test('a swap\'s early requests (`nav`): a function of the URL and a map, the same requests as the head file\'s', () => {
+    const run = (code: string, href: string, token: string | null) => {
+      const sent: string[] = [], m = new Map<string, { h: object }>(), root: Record<string, unknown> = {}, self: Record<string, unknown> = {};
+      const store = { getItem: (k: string) => (k == 'jwt' ? token : null), setItem() { throw new Error('stored'); } };
+      new Function('self', 'document', 'location', 'localStorage', 'sessionStorage', 'fetch', `return (${code})`)(self, { documentElement: root }, null, store, store, (u: string) => { sent.push(u); return Promise.reject(new Error('offline')); })(new URL(href), m);
+      return { sent, keys: [...m.keys()], root, self };
+    };
+    for (const name of ['guard', 'guard-if', 'early']) {
+      const own = earlyHead(parts(name), { guard: true }), nav = earlyHead(parts(name), { guard: true, nav: true });
+      expect(own.nav, name).toBeUndefined();
+      expect(nav.script).toBe(own.script);
+      expect(nav.nav, name).toMatch(/^function\(L,M\)\{try\{/);
+      expect(nav.nav).not.toContain('location');
+      expect(nav.nav).not.toContain('sn$si');
+      expect(nav.nav).not.toContain('setAttribute');
+    }
+    const a = earlyHead(parts('guard'), { guard: true, nav: true });
+    // signed out: the guard stops it, nothing else happens
+    expect(run(a.nav!, 'https://app.example.org/edit/x', null)).toEqual({ sent: [], keys: [], root: {}, self: {} });
+    // signed in: the requests, each in the map by its URL
+    const want = ['https://app.example.org/api/user', 'https://app.example.org/api/articles/x'];
+    expect(run(a.nav!, 'https://app.example.org/edit/x', 'T')).toMatchObject({ sent: want, keys: want, root: {} });
+  });
+
   // CONTRACT.md "Draw pass" 12: the early code is the head file's (no inline script, no cap), and a draw module's own
   // sign-in guard only reads its flag
   test('a page with a draw module: the early code stays `early.script` (the head file), the drawing reads `self.sn$si`', () => {
