@@ -19,6 +19,7 @@ import type { Cx } from './emit-dom.js';
 import type { Imports } from './imports.js';
 import { tokenApi, urlStart } from './emit-res.js';
 import { SUBMIT_MARK } from './tpl-html.js';
+import { modelsFirst, persistedModels, statesOf } from './kept.js';
 
 /** A page's draw module, or why it has none. */
 export interface Draw {
@@ -159,8 +160,10 @@ function emit(d: DrawIn, out: number[]): string {
   // (only what the first frame can render: firstFrame)
   // (the early resources it draws: not one whose data shows a component's script, `cmpGated`)
   const gated = d.early?.length ? cmpGated(ir, fns) : new Set<string>(), early = new Set((d.early ?? []).filter((n) => !gated.has(n)));
-  const { ids, skip, decided } = firstFrame(ir, fns, (t) => d.templates[t] != null, (r) => { const t = r.call || r.body != null ? null : token(d, r); return !!t && tokenNeed(d, r, t) !== false; }, early, (b) => locale == null && readsLocale(b.f)), helpers = new Set<string>();
+  const { ids, skip, decided, deep } = firstFrame(ir, fns, (t) => d.templates[t] != null, (r) => { const t = r.call || r.body != null ? null : token(d, r); return !!t && tokenNeed(d, r, t) !== false; }, early, (b) => locale == null && readsLocale(b.f)), helpers = new Set<string>();
   /** a value binding that writes nothing here: left to the runtime, or a value the HTML has (`Binding.pw`) */
+  // (persisted models that take their stored values first: kept.ts `modelsFirst`, as the first-render module)
+  const first = modelsFirst(ir.roots, fns, deep), hoisted = new Set([...first.values()].flat());
   const quiet = (b: Binding) => skip.has(b) || (!!b.pw && VALUE.has(b.k));
   const need = (h: string) => { helpers.add(h); return L[h] ?? h; };
 
@@ -226,7 +229,7 @@ function emit(d: DrawIn, out: number[]): string {
     const inner = new Map<number, number[]>();
     list.forEach((nd, i) => { const p = nd.p ?? -1; let l = inner.get(p); if (!l) inner.set(p, (l = [])); l.push(i); });
     // persisted models (persist.ts `keepModel`): the stored value set through the model's setter first in its scope's code
-    const keptModel = (nd: NodeDef, s: string, ind: string) => nd.b.filter((b) => b.k == 'model' && b.p != null).map((b) => `${ind}try { const v = ${need('PR')}(${lit(b.p)}); if (v !== void 0) ${F(b.a!)}(${s}, v); } catch {}`);
+    const keptModel = (nd: NodeDef, s: string, ind: string) => nd.b.filter((b) => b.k == 'model' && b.p != null && !hoisted.has(b)).map((b) => `${ind}try { const v = ${need('PR')}(${lit(b.p)}); if (v !== void 0) ${F(b.a!)}(${s}, v); } catch {}`);
     const kept = (p: number, s: string, ind: string) => (inner.get(p) ?? []).filter((i) => list[i]!.state == null && !list[i]!.dl).flatMap((i) => keptModel(list[i]!, s, ind));
     const block = (p: number, s: string, ind: string, k = true): string[] => [...(k ? kept(p, s, ind) : []), ...(inner.get(p) ?? []).flatMap((i) => node(i, s, ind))];
     const node = (i: number, s: string, ind: string): string[] => {
@@ -257,6 +260,14 @@ function emit(d: DrawIn, out: number[]): string {
     return block(-1, s0, ind);
   };
 
+  // the page's persisted models that take their stored values before the rest, as the first-render module's
+  // (kept.ts `modelsFirst`): each in its states (`S` keeps each state's object on its element)
+  const before = (list: NodeDef[], el: (nd: NodeDef) => string): string[] => [...first].map(([i, ms]) => {
+    let s = '$';
+    const lines = statesOf(list, i).map((j) => { const x = list[j]!, s1 = d.name('$'), l = `const ${s1} = ${need('S')}(${el(x)}, ${x.sid}, ${init(x)}, ${s});`; s = s1; return l; });
+    return `  { ${[...lines, ...ms.map((b) => `try { const v = ${need('PR')}(${lit(b.p)}); if (v !== void 0) ${F(b.a!)}(${s}, v); } catch {}`)].join(' ')} }`;
+  });
+
   // templates: a make function each (`M[t]`), its nodes found from the clone's first node (dom.ts `at`)
   const makes: string[] = [];
   for (const t of ids) {
@@ -267,7 +278,7 @@ function emit(d: DrawIn, out: number[]): string {
   }
 
   // resources (res.ts, res-embed.ts): in the paint pass's order, those in state scopes inside their states
-  const roots = nodes(ir.roots, (nd) => `r[${nd.id}]`, '$', '  ');
+  const roots = [...before(ir.roots, (nd) => `r[${nd.id}]`), ...nodes(ir.roots, (nd) => `r[${nd.id}]`, '$', '  ')];
   const guard = ir.si && d.pre?.si ? [`  if (self.sn$si) return ${L.Q};`] : ir.si ? [`  { let k; try { k = ${ir.si.t.s == 's' ? 'sessionStorage' : 'localStorage'}.getItem(${lit(ir.si.t.k)}) || null; } catch { k = null; } try { if (!k${ir.si.f != null ? ` && ${F(ir.si.f)}($)` : ''}) return ${L.Q}; } catch {} }`] : [];
 
   const res = resources(d, early, F, need, no, init, [...used].map((i) => fns[i]!));
@@ -840,15 +851,16 @@ const FORM = /^\(\$\) => (?:Object\.assign\([\s\S]*, \{ \$error: null \}\)|\(\{ 
  * value picks; any other renders every template it may (data decides). An anchor inside a `<dialog>` (closed at start:
  * its content is the runtime's) is not drawn. Not-drawn templates keep their index in `T` as a hole.
  */
-export function firstFrame(ir: DrawIn['ir'], fns: string[], has: (t: number) => boolean, tokenOf: (r: ResourceDef) => boolean = () => false, early: Set<string> = new Set(), out: (b: Binding) => boolean = () => false): { ids: number[]; skip: Set<Binding>; decided: Map<Binding, unknown> } {
+export function firstFrame(ir: DrawIn['ir'], fns: string[], has: (t: number) => boolean, tokenOf: (r: ResourceDef) => boolean = () => false, early: Set<string> = new Set(), out: (b: Binding) => boolean = () => false): { ids: number[]; skip: Set<Binding>; decided: Map<Binding, unknown>; deep: boolean } {
   const nodes = [...ir.roots, ...ir.templates.flatMap((t) => t?.nodes ?? [])];
   // state whose value at mount is not its init's: persisted, written by a resource's `then` or a persisted model
   const unknown = new Set<number>(), stateOf = new Map<number, number>();
   for (const nd of nodes) {
     if (nd.sid != null && nd.state != null) stateOf.set(nd.sid, nd.state);
     if (nd.persist != null && nd.sid != null) unknown.add(nd.sid);
-    for (const b of nd.b) if (b.k == 'model' && b.p != null) for (const m of fns[b.a!]!.matchAll(/\$\.\$s(\d+)\b/g)) unknown.add(+m[1]!);
   }
+  // (a persisted model's state; and, when one writes into an object, every object a state holds: plan.ts `persistedModels`)
+  const deep = persistedModels(nodes, fns, unknown);
   for (const r of ir.resources) if (r.then != null) for (const m of fns[r.then]!.matchAll(/\$\.\$s(\d+)\b/g)) unknown.add(+m[1]!);
   const compiled = new Map<number, (s: unknown) => unknown>();
   const fn = (i: number) => {
@@ -903,7 +915,7 @@ export function firstFrame(ir: DrawIn['ir'], fns: string[], has: (t: number) => 
       // (a form's state, compiler/walk.ts: `$error` is null until a handler sets it, whatever the rest of its init reads)
       if (v instanceof Unknown && FORM.test(fns[stateOf.get(sid)!]!)) return new Proxy({}, { get: (_, k) => { if (k == '$error') { erred = true; return err; } throw new Unknown(); }, has() { throw new Unknown(); } });
       if (v instanceof Unknown || v == null || typeof v != 'object') throw new Unknown();
-      return v;
+      return deep ? new Proxy(v, { get(o, k) { const x = Reflect.get(o, k); if (x !== null && typeof x == 'object') throw new Unknown(); return x; } }) : v;
     },
     has() { throw new Unknown(); },
   });
@@ -943,5 +955,5 @@ export function firstFrame(ir: DrawIn['ir'], fns: string[], has: (t: number) => 
     ids.add(t);
     visit(ir.templates[t]!.nodes);
   }
-  return { ids: [...ids].sort((a, b) => a - b), skip, decided };
+  return { ids: [...ids].sort((a, b) => a - b), skip, decided, deep };
 }

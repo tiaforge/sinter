@@ -42,7 +42,6 @@ const differs = (note: string): Reason => ({ why: 'differs', note });
 const EARLY = early('main\'s early script (its requests taken by the page module)');
 // the draw pass (what `render({ firstPaint })` and `firstPaint()` run on next)
 const DRAW_COMPUTE = draw('a waiting let over a helper the server runs (`sinter({ compute })`): its result in the page is not drawn (the draw has no placeholder lookup), the runtime renders it at mount');
-const DRAW_COPY = draw('a stored value that reaches a branch through a copy of an object or another state\'s field (`{ shown: pinned }`, `{ mine: prefs }`): the draw applies a persisted model to the field it names only, so the branch comes with the runtime');
 const DRAW_RENDERERS = draw('components\' early renderers (`<name>.early.ts`): the draw has none (rt/components.ts: `early` always false), the script renders the root at mount');
 const DRAW_LOADED_AT = draw('`$meta.<name>.loadedAt` as a value over embedded data: the draw writes its own time, the runtime then writes its own (the text changes after the takeover; main leaves it to the page module). (Also: a paginated embedded list\'s empty state is drawn, as the runtime shows it at mount)');
 // next differs from main here (by design, or its runtime: to review)
@@ -100,14 +99,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   },
   'test/behaviour/destroy.test.ts': {
     'its handlers go with it: a click changes nothing (the marks on elements that stay are the swap\'s to clear)': MARKS,
-  },
-  'test/behaviour/early-closed.test.ts': {
-    'a field that reads another state\'s field is not known to start as written: kept, and a stored value reaches it in the first paint': DRAW_COPY,
-    'what a stored value reaches through a copy of an object opens the branch in the first paint > a child state copies an object, a persisted model writes into the copy': DRAW_COPY,
-    'what a stored value reaches through a copy of an object opens the branch in the first paint > the branch before the model in the document, and two copies deep': DRAW_COPY,
-    'what a stored value reaches through a copy of an object opens the branch in the first paint > a component keeps the object it is given in its own state, and persists a field of it': DRAW_COPY,
-    'what a stored value reaches through a copy of an object opens the branch in the first paint > an element of a state list, copied and persisted': DRAW_COPY,
-    'what a stored value reaches through a copy of an object opens the branch in the first paint > a form that edits a copy of the page\'s filter, its text persisted: the "clear" button over the filter': DRAW_COPY,
   },
   'test/behaviour/early-empty-embedded.test.ts': {
     'status the build does not know is the page module\'s: `when`, `paginate`, `loadedAt` as a value': DRAW_LOADED_AT,

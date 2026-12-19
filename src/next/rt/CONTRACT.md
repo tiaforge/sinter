@@ -1141,6 +1141,13 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   it, or with the app's source one that calls a built-in formatter (which reads that source too), is left out as a
   `data-sn-early="off"` use is (its branch's templates too); a state's init or a resource that reads it gives no draw
   module. A source the build does not see (dev warning 35 on main) still differs: the paint pass corrects the text.
+- Persisted models (p4-drawgaps, gen/kept.ts): a state a persisted model writes is not known at build (as a persisted
+  state), here and in the split's plan (plan.ts), and a state that copies one of its fields (`{ shown: pinned }`) reads it
+  so; a model that writes into an object (`mine.open`, a list's element) may write into another state's, copied
+  (`{ mine: prefs }`): then no object a state holds is known. The models of the page's roots that write another state
+  than their own, or into an object, take their stored values before the rest of the mount (`modelsFirst`: each in its
+  states, `state()` keeping their objects on their elements), in the first-render module and in the draw alike: in
+  document order a branch before such a model would be painted closed and opened by the wire pass a frame later.
   Interaction-only templates (an edit form behind a state flag, a closed dialog's rows) and the rest module's are not
   in it.
 - It sets `self.sn$T` at its top level: a sparse array, 1 by the paint pass's template ids (`T`'s indices) for each

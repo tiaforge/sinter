@@ -13,6 +13,7 @@
 //
 // Node only (build time): it runs the page's compiled expressions in a sandboxed scope, never the app's helpers.
 import type { Binding, IR } from '../../ir.js';
+import { persistedModels } from './kept.js';
 import { reachable } from './emit-dom.js';
 
 type Ir = IR & { ps: NonNullable<IR['ps']> };
@@ -63,6 +64,10 @@ export function plan(ir: Ir, fns: string[]): Set<number> {
   const persisted = new Set<number>();
   for (const nd of nodes) if (nd.persist != null && nd.sid != null) persisted.add(nd.sid);
   for (const nd of nodes) for (const b of nd.b) if (b.k == 'model' && b.p != null) for (const w of b.w ?? []) first.add(w as number);
+  // a persisted model writes its stored value at mount (persist.ts `keepModel`): its state is not known either (and
+  // a state that copies one of its fields, `{ shown: pinned }`, reads it so); one that writes into an object (`mine.open`)
+  // may write into another state's object, which a state copied (`{ mine: prefs }`): no object a state holds is known
+  const deep = persistedModels(nodes, fns, persisted);
   const stateOf = new Map<number, number>();
   for (const nd of nodes) if (nd.sid != null && nd.state != null) stateOf.set(nd.sid, nd.state);
 
@@ -109,7 +114,7 @@ export function plan(ir: Ir, fns: string[]): Set<number> {
         const v = fn(stateOf.get(sid)!)($) as Record<string, unknown>;
         init.set(k, names((f) => {
           if (o && o[0] == k && o[1] == f) return o[2];
-          if (v[f] === AS_IS) throw new Unknown();
+          if (v[f] === AS_IS || (deep && v[f] !== null && typeof v[f] == 'object')) throw new Unknown();
           return v[f];
         }));
       }
