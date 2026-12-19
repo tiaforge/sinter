@@ -171,9 +171,10 @@ export function resource(pg: Page, name: string, url: Fn, o: ResOpts): Res {
         // the same response is not stored twice (`u` set: taken)
         e = DRAW && !r!.f && (R as DrawR).ed?.(u);
       e ? got(e.b) : meta.loading || ((meta.loading = true), m());
+      let b: unknown, y;
       try {
-        const b = await (r!.f ?? send)(u, { signal: a.signal, priority: o.lo ? 'low' : void 0 });
-        if (k == n && !(e && e.u)) got(b);
+        b = await (r!.f ?? send)(u, { signal: a.signal, priority: o.lo ? 'low' : void 0 });
+        y = k == n && !(e && e.u);
       } catch (x) {
         if (k != n || isAbort(x)) return;
         // a 401 that took the token: signed out, as if not sent
@@ -183,6 +184,8 @@ export function resource(pg: Page, name: string, url: Fn, o: ResOpts): Res {
       } finally {
         if (k == n) { c = null; meta.loading = false; m(); }
       }
+      // (stored once `$meta.loading` is false: `then` sees it so, as main's)
+      y && got(b);
     };
     /** stores a response's body `b` (select, keys, order, total), loaded */
     const got = (b: unknown) => {
