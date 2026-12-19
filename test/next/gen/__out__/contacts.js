@@ -18,6 +18,7 @@ import { ordered } from "@tiaforge-ui/sinter/next/locale";
 import { focus, twins } from "@tiaforge-ui/sinter/next/focus";
 import { dlg, dialogs } from "@tiaforge-ui/sinter/next/dialog";
 import { sync } from "@tiaforge-ui/sinter/next/sync";
+import { open } from "@tiaforge-ui/sinter/next/sync-open";
 const T = [1, 1];
 const PS = {"p":[,,,,,,,,,,,,,,,,,,,,19],"k":{"19":"{$i1}"},"r":[0,0,0,[4],0,0,0,0,[8,10,11,12],0,0,0,0,0,0,[18,20,21,22,23],[18,21,22],0,[18],0,[[20,0,[1,"$i1",0]]],[21],[22],[23]],"x":{"$locale":0,"$url":24,"$now":5,"$r.contacts":8,"$meta.contacts":3,"$r.addressbooks":7,"$meta.addressbooks":2,"$s0.**":15,"$s0.$error":14}};
 const f26 = ($) => ($.$s0.draft.emails[$k($.i)].value);
@@ -29,6 +30,7 @@ const H = [[{ e: "click", f: ($) => {$.$s0.draft = structuredClone($.c)
 }, x: ($) => {$.$f.emitAt(0)('toast', $.$error.message)
 }, w: [16], f: 1 }) }], [{ r: read, n: "text", f: ($) => ($.$s0.draft.fn_name), s: ($, v) => { $.$s0.draft.fn_name = v; }, w: [21] }], [{ r: read, n: "text", f: ($) => ($.$s0.draft.org), s: ($, v) => { $.$s0.draft.org = v; }, w: [22] }], [{ e: "click", f: ($) => {$.$s0.draft.emails.push({value: '', type_label: 'home'})
 }, w: [18] }]];
+open("/api/events/stream", ["contact_updated","contact_removed","contacts_refetch"]);
 page(PS, T, (pg) => {
   resource(pg, "contacts", ($) => "/api/contacts", { k: ["account_id","uid","addressbook_href"], s: "contacts", o: "fn_name", x: [ordered] });
   resource(pg, "addressbooks", ($) => "/api/contacts", { k: ["account_id","href"], s: "addressbooks" });

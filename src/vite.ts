@@ -1996,7 +1996,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       ...(p.swap ? { swapList: swapId(group) } : {}),
       ...(late ? { prefetchLater: true as const } : {}),
     };
-    const out = next ? next.compile(html, copts, rel, p.earlyDeclared, p.transportSet) : compile(html, copts);
+    const out = next ? next.compile(html, copts, rel, p.earlyDeclared) : compile(html, copts);
     if (late) takeParts(file, out);
     if (late) latePages.set(`${PREFIX}${rel}.js`, { out, group, prefetch }); else latePages.delete(`${PREFIX}${rel}.js`);
     if (describeAudit && !dev) auditDescription(file, out);

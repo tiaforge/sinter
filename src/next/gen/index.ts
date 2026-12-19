@@ -386,6 +386,16 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   const hoistedCode = [...hoisted].map(([i, n]) => `const ${n} = ${text(i, im)};`), topCode = split ? [] : hs.top.map(fill), bodyCode = body.map(fill);
   // (built whole: the templates its HTML leaves out, as data)
   const firstData = !split && data.size ? [`${im.rt('tree', 'tree')}(${T}, ${dataOf([...data])});`] : [];
+  // the streams whose URL is a constant, opened before the mount asks anything (sync-open.ts; sync.ts takes them over)
+  const opens = new Map<string, Set<string>>();
+  for (const x of ir.syncs ?? []) {
+    const m = x.u == null ? null : /^\(\$\) => ("(?:[^"\\]|\\.)*")$/.exec(parts.fns[x.u]!.trim());
+    if (!m) continue;
+    const n = opens.get(m[1]!) ?? opens.set(m[1]!, new Set()).get(m[1]!)!;
+    for (const e of x.events) n.add(e.name);
+    if (x.heartbeat) n.add('heartbeat');
+  }
+  const openCode = [...opens].map(([u, n]) => `${im.rt('sync-open', 'open')}(${u}, ${JSON.stringify([...n])});`);
   const mount = `${format == 'module' ? '' : 'return '}${splitCall ? `${splitCall}(` : ''}${page}(${PS}, ${T}, (${pg ?? ''}) => {`;
   const code = [
     ...im.lines(format),
@@ -397,6 +407,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     ...lazyDecl,
     ...hoistedCode,
     ...topCode,
+    ...openCode,
     mount,
     ...bodyCode,
     format == 'module' ? `})${splitCall ? `, ${opts.split})` : ''};` : '}, sn$o);',

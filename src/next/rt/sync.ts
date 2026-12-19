@@ -19,7 +19,7 @@
 // open reloads quietly what loaded before it (a load still in flight was asked as the stream connected). Refreshes in
 // one task share one load (`r.rq`: the page's `refresh()` too). `$meta.<resource>.live` is the worst state of the
 // connections feeding it. A prerendered page connects once it is shown, after reloading its resources.
-// A stream the build's head file opened early (gen/inline.ts `Y`) is taken over at the first connect: its events so far
+// A stream the page's first module opened early (sync-open.ts) is taken over at the first connect: its events so far
 // first, in order (es() `x`); its first open then reloads only the data in the page's HTML (CONTRACT.md "Streams").
 import { C, flush, mark, type Fn, type Page } from './core.js';
 import { clear, frame, hidden, href, listen, micro, now, random, timeout } from './env.js';
@@ -62,7 +62,7 @@ type Pg = Page & {
 const parse = (d: string): unknown => { try { return JSON.parse(d); } catch { return d; } };
 
 /**
- * A stream the head file opened (inline.ts `Y`, `self[Symbol.for('sinter.es')]` by absolute URL): its EventSource, the
+ * A stream the first module opened (sync-open.ts, `self[Symbol.for('sinter.es')]` by absolute URL): its EventSource, the
  * events so far (`[name, data]`, in order), the names it listens to, `f` (set here: each event's from then on), `e` it
  * failed. Taken once, by the page's first connect to its URL.
  */
@@ -70,7 +70,7 @@ interface Early { s: EventSource; b: [string, string][]; n: string[]; f?: (n: st
 const early = (): Map<string, Early> | undefined => (globalThis as any)[Symbol.for('sinter.es')];
 
 /**
- * The default transport: one EventSource; `x` the head file's, taken over: its events so far are delivered first, in
+ * The default transport: one EventSource; `x` the first module's, taken over: its events so far are delivered first, in
  * order, after the state it has (open; failed: the reconnect rules take over), before any later one.
  */
 function es(x?: Early): Transport {
@@ -278,7 +278,7 @@ function conn(pg: Pg, url: string): Conn {
 
   const open = () => {
     if (pg.x) return;
-    // (the first connect takes the stream the head file opened for the URL, if any: no transport of the app's)
+    // (the first connect takes the stream the first module opened for the URL, if any: no transport of the app's)
     const own = cfg.transport?.(url), m = !ever && !own ? early() : void 0, k = m && new URL(url, href()).href, x = k ? m!.get(k) : void 0;
     if (x) { m!.delete(k!); adopted = true; }
     const t = (c.t = own ?? es(x));
@@ -298,7 +298,7 @@ function conn(pg: Pg, url: string): Conn {
       if (DEV && !own) pg.dv?.o?.(url);
       // events sent while disconnected are lost: everything this stream feeds reloads. The first open: what the page
       // had before it (data in its HTML, a load answered sooner) missed the events sent meanwhile, and reloads quietly;
-      // a load still in flight was asked as the stream connected. A stream the head file opened connected before the
+      // a load still in flight was asked as the stream connected. A stream the first module opened connected before the
       // page asked anything: only the data in its HTML (res-embed.ts `e`) is older
       for (const n of new Set(c.s.map(([e]) => e.r))) {
         const r = n && pg.rs?.[n];

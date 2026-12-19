@@ -9,6 +9,7 @@ import { on, listen } from "@tiaforge-ui/sinter/next/events";
 import { handlers } from "@tiaforge-ui/sinter/next/handlers";
 import { focus } from "@tiaforge-ui/sinter/next/focus";
 import { sync } from "@tiaforge-ui/sinter/next/sync";
+import { open } from "@tiaforge-ui/sinter/next/sync-open";
 const T = [1, 1];
 const PS = {"p":[],"r":[0,0,0,0,0,[5],0,0,[9],[9]],"x":{"$locale":0,"$url":10,"$now":3,"$r.articles":5,"$meta.articles":2,"$s0.**":8,"$s0.$error":7}};
 const H = [[{ e: "select", f: ($) => {$.$s0.sel = $.$event.detail
@@ -16,6 +17,7 @@ const H = [[{ e: "select", f: ($) => {$.$s0.sel = $.$event.detail
 } }], [{ e: "click", f: ($) => {$.$f.emitAt(1)('change', 'x')
 } }, { e: "change", f: ($) => { const e = $.$event; if (e instanceof CustomEvent && !(e.snAt <= 0) && (!e.snOwned || e.snOwned === $.$el)) { e.snOwned = $.$el; (($) => {$.$s0.sel = $.$event.detail
 })($); } }, w: [9] }]];
+open("/api/events", ["article_changed"]);
 page(PS, T, (pg) => {
   resource(pg, "articles", ($) => "/api/articles", { k: ["slug"], s: "articles" });
   returns(pg, ["articles"]);
