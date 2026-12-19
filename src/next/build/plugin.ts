@@ -241,7 +241,7 @@ export const generatedModule = (id: string): boolean => /[\\/]sinter-(?:page|res
  * component script), by resolved id: its index in the script's mark (`LAZY_MARK`), which becomes its chunk's URL.
  */
 interface Job {
-  code: string; entry: string; dyn: Map<string, number>; specs: Map<string, string>; mods?: Map<string, string>; bridge?: Bridge | null; probe?: Map<string, string[]> | null; draw?: boolean; props?: boolean;
+  code: string; entry: string; dyn: Map<string, number>; specs: Map<string, string>; mods?: Map<string, string>; bridge?: Bridge | null; probe?: Map<string, string[]> | null; draw?: boolean; props?: boolean; swap?: boolean;
   /** the build is the page's draw module's (its `memo()` is `DRAW_MEMO`'s) */
   drawing?: boolean;
   /** the page's transform of the app's modules (`NextDeps.fold`), and whether a message's reference becomes a function */
@@ -355,6 +355,8 @@ const DRAW_FLAG = '__SN_DRAW__';
 const DEV_FLAG = '__SN_DEV__';
 /** What rt/core.ts's `PROPS` reads: replaced in each page's builds by whether the page's modules use rt/props.ts. */
 const PROPS_FLAG = '__SN_PROPS__';
+/** What rt/sync-open.ts's `SWAP` reads: replaced in each page's builds by whether the page is in a swap list. */
+const SWAP_FLAG = '__SN_SWAP__';
 
 /** The rest module's URL in the first script's code, until the build knows it (gen `split`). */
 const REST = '"\u0000sn-rest"';
@@ -381,6 +383,8 @@ interface PageCode {
   swap?: string;
   /** swaps: the page's early requests as the nav file sends them, at a swap's start (gen/inline.ts `EarlyHead.nav`) */
   navEarly?: string;
+  /** swaps: the page's streams for the nav file (`GeneratedPage.streams`: their handover) */
+  navStreams?: string;
 }
 
 /**
@@ -478,7 +482,7 @@ export function nextBackend(deps: NextDeps): NextBackend {
     const style = !o.dev && g.css && !stylesInSheet(parts.html) ? g.css : null;
     pages.set(rel, code === null ? null : {
       code, rest: g.rest ?? null, whole: g.rest ? renderModule(generatePage(parts, { ...opts, ...(draw ? { draw: true, shareT: true } : {}), ...(g.dataT ? { dataT: g.dataT } : {}) }).code!, o.config ?? null) : code, late: later, draw: draw ? g.draw! : null,
-      ...(headCode ? { head: headCode } : {}), ...(style ? { style } : {}), ...(o.swapList && !o.dev ? { swap: o.swapList, ...(g.early?.nav ? { navEarly: g.early.nav } : {}) } : {}), ...(parts.sources ? { src: { fns: parts.fns, sources: parts.sources } } : {}), lang: (o.locale && o.locale.prefix !== false ? o.locale.name : parts.lang) ?? null,
+      ...(headCode ? { head: headCode } : {}), ...(style ? { style } : {}), ...(o.swapList && !o.dev ? { swap: o.swapList, ...(g.early?.nav ? { navEarly: g.early.nav } : {}), ...(g.streams ? { navStreams: g.streams } : {}) } : {}), ...(parts.sources ? { src: { fns: parts.fns, sources: parts.sources } } : {}), lang: (o.locale && o.locale.prefix !== false ? o.locale.name : parts.lang) ?? null,
       waits: draw && waitsForData(parts.ir.resources, new Set([...drawnEarly(g.early?.early ?? [], parts), ...(g.early?.linked ?? [])])),
     });
     // the CSS branches' rules join the page's paint stylesheet (no inline <style>) when its own CSP governs styles
@@ -547,7 +551,7 @@ export function nextBackend(deps: NextDeps): NextBackend {
           // (main's checks of an app module, as written: `NextDeps.check`)
           if (deps.check && id !== job.entry && !job.mods?.has(id) && !id.startsWith('\0')) await deps.check(this, code, id);
           // (`__SN_DEV__`: the dev module's hooks, rt/core.ts `DEV`: never in a build)
-          if (code.includes(DRAW_FLAG) || code.includes(DEV_FLAG) || code.includes(PROPS_FLAG)) return { code: code.replace(/(?<!declare const )\b__SN_DRAW__\b/g, job.draw ? 'true' : 'false').replace(/(?<!declare const )\b__SN_PROPS__\b/g, job.props ? 'true' : 'false').replace(/(?<!declare const )\b__SN_DEV__\b/g, 'false'), map: null };
+          if (code.includes(DRAW_FLAG) || code.includes(DEV_FLAG) || code.includes(PROPS_FLAG) || code.includes(SWAP_FLAG)) return { code: code.replace(/(?<!declare const )\b__SN_DRAW__\b/g, job.draw ? 'true' : 'false').replace(/(?<!declare const )\b__SN_PROPS__\b/g, job.props ? 'true' : 'false').replace(/(?<!declare const )\b__SN_SWAP__\b/g, job.swap ? 'true' : 'false').replace(/(?<!declare const )\b__SN_DEV__\b/g, 'false'), map: null };
           // (the page's messages and language, in the app's modules: `NextDeps.fold`)
           const f = job.fold?.(code, id, job.refs === false ? null : MSG_REF) ?? null, w = writesHook(f ?? code, id);
           return w !== null || f !== null ? { code: w ?? f!, map: null } : null;
@@ -607,6 +611,7 @@ export function nextBackend(deps: NextDeps): NextBackend {
         // the draw module (no runtime in it), then the page's scripts with the runtime's adoption of it (`DRAW_FLAG`)
         job.draw = false;
         job.props = p.whole.includes(`${RT}props`);
+        job.swap = !!p.swap;
         job.fold = deps.fold?.(rel, p.lang ?? null) ?? null;
         job.rel = rel;
         job.src = p.src ?? null;
@@ -650,9 +655,11 @@ export function nextBackend(deps: NextDeps): NextBackend {
       // `firstMark`), its early requests (`e`)
       const items = (deps.swapPages?.(list) ?? []).map((p) => {
         const pc = p.r != null ? pages.get(p.r) : undefined;
-        return `{m:${JSON.stringify(p.m)}${p.k.length ? `,k:${JSON.stringify(p.k)}` : ''}${pc ? `,f:${JSON.stringify(firstMark(p.r!))}` : ''}${pc?.navEarly ? `,e:${pc.navEarly}` : ''}}`;
+        return `{m:${JSON.stringify(p.m)}${p.k.length ? `,k:${JSON.stringify(p.k)}` : ''}${pc ? `,f:${JSON.stringify(firstMark(p.r!))}` : ''}${pc?.navEarly ? `,e:${pc.navEarly}` : ''}${pc?.navStreams ? `,y:${pc.navStreams}` : ''}}`;
       });
-      Object.assign(job, { draw: false, fold: null, rel: undefined, src: null, dynBy: new Map(), code: `import { swap } from '${RT}swap';\nswap([${items.join(',')}]);\n` });
+      // (a page with streams: their handover, rt/swap-streams.ts)
+      const sy = (deps.swapPages?.(list) ?? []).some((p) => p.r != null && pages.get(p.r)?.navStreams);
+      Object.assign(job, { draw: false, fold: null, rel: undefined, src: null, dynBy: new Map(), code: `import { swap } from '${RT}swap';\n${sy ? `import { streams } from '${RT}swap-streams';\n` : ''}swap([${items.join(',')}]${sy ? ', streams' : ''});\n` });
       navs.set(list, await one());
     }
     return { out, navs, dyn: job.dyn, specs: job.specs };

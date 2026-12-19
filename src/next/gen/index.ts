@@ -148,6 +148,11 @@ export interface GeneratedPage {
   drawReason?: string;
   /** with a draw module: the template ids its `T` holds (`self.sn$T`; holes elsewhere), CONTRACT.md "Draw pass" */
   drawT?: number[];
+  /**
+   * with `swap`, a page with streams: its constant stream URLs with the names their events map (`0` for a URL over
+   * state: any), as the nav file's `y` (rt/swap.ts: a swap's handover of streams), a JS literal
+   */
+  streams?: string;
 }
 
 /** An identifier, not a property name (`$.a.at` reads no `at`) */
@@ -406,9 +411,10 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   const firstData = !split && data.size ? [`${im.rt('tree', 'tree')}(${T}, ${dataOf([...data])});`] : [];
   // the streams whose URL is a constant, opened before the mount asks anything (sync-open.ts; sync.ts takes them over)
   const opens = new Map<string, Set<string>>();
+  let dynamic = false;
   for (const x of ir.syncs ?? []) {
     const m = x.u == null ? null : /^\(\$\) => ("(?:[^"\\]|\\.)*")$/.exec(parts.fns[x.u]!.trim());
-    if (!m) continue;
+    if (!m) { dynamic = true; continue; }
     const n = opens.get(m[1]!) ?? opens.set(m[1]!, new Set()).get(m[1]!)!;
     for (const e of x.events) n.add(e.name);
     if (x.heartbeat) n.add('heartbeat');
@@ -440,7 +446,8 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     format == 'module' ? `})${splitCall ? `, ${opts.split})` : ''}${swapping ? (inner ? ' })' : ')') : ''};` : '}, sn$o);',
     '',
   ].join('\n');
-  return { code, ...(split ? { rest: restCode } : {}), html: withTemplates(br?.html ?? html, templates.map((x, i) => (data.has(i) ? null : x)), draw?.code ? draw.ids ?? [] : null), templates, ...(data.size ? { dataT: [...data] } : {}), imports: im.specifiers(), todo, ...(opts.branches ? { css: br?.css ?? '', head: flags, notes: br?.notes ?? [] } : {}), ...(early ? { early } : {}), ...(draw ? { draw: draw.code, ...(draw.reason ? { drawReason: draw.reason } : {}), ...(draw.ids ? { drawT: draw.ids } : {}) } : {}) };
+  const streams = opts.swap && ir.syncs?.length ? `[${[...[...opens].map(([u, n]) => `[${u},${JSON.stringify([...n])}]`), ...(dynamic ? ['0'] : [])].join(',')}]` : null;
+  return { code, ...(split ? { rest: restCode } : {}), ...(streams ? { streams } : {}), html: withTemplates(br?.html ?? html, templates.map((x, i) => (data.has(i) ? null : x)), draw?.code ? draw.ids ?? [] : null), templates, ...(data.size ? { dataT: [...data] } : {}), imports: im.specifiers(), todo, ...(opts.branches ? { css: br?.css ?? '', head: flags, notes: br?.notes ?? [] } : {}), ...(early ? { early } : {}), ...(draw ? { draw: draw.code, ...(draw.reason ? { drawReason: draw.reason } : {}), ...(draw.ids ? { drawT: draw.ids } : {}) } : {}) };
 }
 
 /**

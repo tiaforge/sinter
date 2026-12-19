@@ -1,6 +1,7 @@
 // @vitest-environment node
 // The stream handover (docs/proposals/stream-handover.md §8) is only in builds with swaps on: the `SWAP` flag of
-// the core's flags module is false without them, and the bundler drops the handover and every branch it guards.
+// the core's flags module is false without them, and the bundler drops the handover and every branch it guards (the
+// next back end: `__SN_SWAP__`, rt/sync-open.ts and rt/sync.ts, replaced per page by the build).
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -36,8 +37,9 @@ test('without swaps, nothing of the handover is in the build; with swaps, it is'
   const [off, on] = await Promise.all([js(false), js(true)]);
   // the stream feature is in both
   expect(off).toContain('EventSource');
-  // the registry's key, and the fields only the handover sets
-  for (const mark of ['sinter.streams', '.parked', '.lossy', '.via']) {
+  // the registry's key, and the fields only the handover sets (the next back end: sync.ts's park, `readyState!=2`, and
+  // the names it listened to then, `.p=[...`)
+  for (const mark of process.env.SINTER_BACKEND === 'next' ? ['readyState!=2', '.p=[...'] : ['sinter.streams', '.parked', '.lossy', '.via']) {
     expect(off.includes(mark), mark).toBe(false);
     expect(on.includes(mark), mark).toBe(true);
   }

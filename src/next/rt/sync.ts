@@ -28,10 +28,14 @@ import { exec } from './exec.js';
 import { find, merge, remove, upsert } from './items.js';
 import { raw } from './req.js';
 import type { Res } from './res.js';
+import { add as keep, reg, type Early, type Es } from './sync-open.js';
 
 declare const __SN_DEV__: boolean | undefined;
 /** the dev module's hooks are in (core.ts `DEV`) */
 const DEV = typeof __SN_DEV__ == 'undefined' || __SN_DEV__;
+declare const __SN_SWAP__: boolean | undefined;
+/** swaps on: streams are handed over across a swap (sync-open.ts `SWAP`) */
+const SWAP = typeof __SN_SWAP__ == 'undefined' || __SN_SWAP__;
 
 /** An `<sn-event>`: its name, resource and op (main's `EventDef`), value, `when`, `then` and the paths `then` writes. */
 export interface Ev { n: string; r?: string; o?: 'upsert' | 'merge' | 'remove' | 'refresh'; v?: Fn; c?: Fn; t?: Fn; w?: number[] }
@@ -64,19 +68,23 @@ const parse = (d: string): unknown => { try { return JSON.parse(d); } catch { re
 /**
  * A stream the first module opened (sync-open.ts, `self[Symbol.for('sinter.es')]` by absolute URL): its EventSource, the
  * events so far (`[name, data]`, in order), the names it listens to, `f` (set here: each event's from then on), `e` it
- * failed, `l` it kept more than its cap (the oldest went). Taken once, by the page's first connect to its URL.
+ * failed, `l` it kept more than its cap (the oldest went). Taken once, by the page's first connect to its URL. With swaps,
+ * also a stream the page before parked as the swap destroyed it (`k`, below).
  */
-interface Early { s: EventSource; b: [string, string][]; n: string[]; t: number; f?: (n: string, d: string) => void; e?: 1; l?: 1 }
-const early = (): Map<string, Early> | undefined => (globalThis as any)[Symbol.for('sinter.es')];
+const early = (): Es | undefined => (globalThis as any)[Symbol.for('sinter.es')];
 
 /**
  * The default transport: one EventSource; `x` the first module's, taken over: its events so far are delivered first, in
- * order, after the state it has (open; failed: the reconnect rules take over), before any later one.
+ * order, after the state it has (open; failed: the reconnect rules take over), before any later one. With swaps every
+ * one is in the document's registry by URL (`k`) while open, its events through its record (`f`), so a swap can park it
+ * (`p`): its events kept for the next page, which takes it over as it would the first module's.
  */
-function es(x?: Early): Transport {
-  let s: EventSource | null = null, on: ((n: string, p: unknown) => void) | null = null;
+function es(k: string, x?: Early): Transport & { p?(w: object, c: Early['c']): 1 | void } {
+  let s: EventSource | null = null, on: ((n: string, p: unknown) => void) | null = null, o: Early | undefined;
   const names = new Set<string>(), add = (n: string) => {
-    if (!s || names.has(n)) return;
+    if (!s) return;
+    if (SWAP) return o!.n.includes(n) || keep(o!, n);
+    if (names.has(n)) return;
     names.add(n);
     s.addEventListener(n, (e) => on?.(n, parse((e as MessageEvent).data)));
   };
@@ -84,7 +92,14 @@ function es(x?: Early): Transport {
     connect(u, ev, st, initial) {
       on = ev;
       names.clear();
-      if (x) {
+      if (SWAP) {
+        const m = reg();
+        o = x ?? { s: new EventSource(u, { withCredentials: true }), b: [], n: [], t: now() };
+        m.has(k) || m.set(k, o);
+        s = o.s;
+        // (the names each event of the page shown had, last: a swap's next page reloads what those fed)
+        o.f = (n, d) => { (o!.z ??= new Map()).set(n, Date.now()); on?.(n, parse(d)); };
+      } else if (x) {
         s = x.s;
         for (const n of x.n) names.add(n);
         x.f = (n, d) => on?.(n, parse(d));
@@ -100,7 +115,27 @@ function es(x?: Early): Transport {
       }
     },
     listen: add,
-    close() { s?.close(); s = null; },
+    close() {
+      s?.close();
+      s = null;
+      if (SWAP) { const m = reg(); m.get(k) == o && m.delete(k); }
+    },
+    // the swap `w` destroys the page: the stream stays open, its events kept, its state `c` noted, for the next page
+    ...(SWAP ? {
+      p(w: object, c: Early['c']) {
+        const m = reg();
+        if (!o || !s || s.readyState == 2 || m.get(k) != o) return;
+        o.f = o.l = void 0;
+        o.k = w;
+        o.c = c;
+        o.p = [...o.n];
+        o.v = m.v;
+        s.onopen = null;
+        s.onerror = () => { o!.e = 1; };
+        s = null;
+        return 1;
+      },
+    } : {}),
   };
 }
 
@@ -247,7 +282,7 @@ function conn(pg: Pg, url: string): Conn {
   /** the next wait, its timer; hidden by `pagehide`; open once; when it opened (null: not since the last connect),
    * when a drop last reconnected at once, when the last event came, the heartbeat check's timer; `quiet`: the next
    * open reloads quietly (a reconnect sinter forced) */
-  let pc: AbortController | undefined, since = Infinity, lossy: 0 | 1 | undefined = 0, backoff = 1000, timer: unknown = null, gone = false, ever = false, at: number | null = null, quick = -Infinity, last = 0, idle: unknown = null, quiet = false;
+  let pc: AbortController | undefined, since = Infinity, lossy: 0 | 1 | undefined = 0, backoff = 1000, timer: unknown = null, gone = false, ever = false, at: number | null = null, quick = -Infinity, last = 0, idle: unknown = null, quiet = false, ho: Early | undefined;
   const c: Conn = {
     t: null, st: 'connecting', s: [], hb: 0,
     l: (n) => c.t?.listen?.(n),
@@ -279,9 +314,18 @@ function conn(pg: Pg, url: string): Conn {
   const open = () => {
     if (pg.x) return;
     // (the first connect takes the stream the first module opened for the URL, if any: no transport of the app's)
-    const own = cfg.transport?.(url), m = !ever && !own ? early() : void 0, k = m && new URL(url, href()).href, x = k ? m!.get(k) : void 0;
-    if (x) { m!.delete(k!); since = x.t; lossy = x.l; }
-    const t = (c.t = own ?? es(x));
+    // (with swaps: a stream another page has is not taken; one the page before parked brings its state: open, it opens
+    // under the swap's rule, `ho`)
+    const own = cfg.transport?.(url), k = new URL(url, href()).href, m = !ever && !own ? early() : void 0;
+    let x = m?.get(k);
+    if (SWAP && x?.f) x = void 0;
+    if (x) {
+      SWAP || m!.delete(k);
+      since = x.t;
+      lossy = x.l;
+      if (SWAP && x.k) { [ever, backoff, at, quick] = x.c!; if (x.s.readyState == 1 && !x.e) ho = x; }
+    }
+    const t = (c.t = own ?? es(k, x));
     t.connect(url, (n, p) => {
       last = now();
       // rendered with the next frame: a burst of events renders once
@@ -290,12 +334,15 @@ function conn(pg: Pg, url: string): Conn {
     }, (st) => {
       if (c.t != t) return;
       if (st != 'open') return lost();
-      const re = ever, hush = quiet;
+      const re = ever, hush = quiet, h = SWAP && ho;
       quiet = false;
-      at = last = now();
+      ho = void 0;
+      last = now();
+      // (handed over open: it has been open since then)
+      if (!h) at = last;
       ever = true;
       set('open');
-      if (DEV && !own) pg.dv?.o?.(url);
+      if (DEV && !own && !h) pg.dv?.o?.(url);
       // events sent while disconnected are lost: everything this stream feeds reloads. The first open: what the page
       // had before it (data in its HTML, a load answered sooner) missed the events sent meanwhile, and reloads quietly;
       // a load still in flight was asked as the stream connected. A stream the first module opened: what loaded before
@@ -303,7 +350,13 @@ function conn(pg: Pg, url: string): Conn {
       for (const n of new Set(c.s.map(([e]) => e.r))) {
         const r = n && pg.rs?.[n];
         if (!r) continue;
-        if (re && !hush) refresh(r);
+        // handed over by a swap, open (CONTRACT.md "Swaps"): the next page's data was asked at the navigation's start (or
+        // with its HTML), the events since went to the page shown, or to nobody (a name it did not listen to): what
+        // they feed reloads, as what an event kept for it feeds while loading (its older response would undo it);
+        // nothing else (no first-open reload)
+        if (h) {
+          if (lossy || c.s.some(([e]) => e.r == n && (h.z?.get(e.n)! >= h.v! || !h.p!.includes(e.n) || (r.meta.loading && h.b.some(([m]) => m == e.n))))) refresh(r);
+        } else if (re && !hush) refresh(r);
         // (the stream the first module opened kept more events than its cap: what it feeds reloads, as after a
         // reconnect, unless loading: every event that went came before the takeover; main's swap handover)
         else if (lossy) r.meta.loading || refresh(r);
@@ -353,7 +406,9 @@ function conn(pg: Pg, url: string): Conn {
   const stop = () => {
     // (a probe waiting: its request ends with the page, or until it is shown again)
     pc?.abort();
-    c.t?.close();
+    // a swap destroys the page (`w`, swap.ts): the stream is parked for the next page, with its state
+    const t = c.t as ReturnType<typeof es> | null, w = SWAP && early()?.w;
+    if (!(w && t?.p?.(w, [ever, backoff, at, quick]))) t?.close();
     c.t = null;
     at = null;
     if (idle != null) { clear(idle); idle = null; }

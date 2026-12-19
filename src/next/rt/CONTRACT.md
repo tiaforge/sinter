@@ -1222,8 +1222,8 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   first paint: on HTTP/1 its connection competes with the page's files (Caley mail, 7 runs: FCP +32 ms; opened after
   the paint it is level with no early stream over 11 runs, HTTP/1 and HTTP/2). Not from the build's head file: on Caley the head file was a new parser-blocking request (no early requests
   there), 50 to 70 ms later on contacts (gate, phase 3). Pages without streams import nothing of it.
-- Not here: the stream handover of swaps (main's sse-handover.ts: navigation, phase 3), main's journal (writes made
-  while a load runs replayed on its response) and its version check on every reload of a stream page.
+- With swaps on, streams are handed over across a swap (see "Swaps"). Not here: main's journal (writes made while a
+  load runs replayed on its response) and its version check on every reload of a stream page.
 
 ## Swaps (phase 3: rt/swap.ts, gen/index.ts `swap`, build/plugin.ts nav file, html.ts `nav`)
 
@@ -1268,6 +1268,29 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   bundles the app's modules (config, helpers, actions, islands) and its own runtime, so a swap runs them again for the
   page it swaps in, when its file loads (before the commit). Module-level state is not kept across a swap; listeners
   and timers a module sets at its top level are set again. Main runs each once per document.
+- **Streams across a swap** (main's sse-handover.ts, docs/proposals/stream-handover.md; build flag `__SN_SWAP__`, set per
+  page by plugin.ts: pages of an app without swaps carry none of it). The URL decides: an EventSource stream (not a
+  configured `transport`'s: the config module runs per page, its factory can not be compared) stays open when the next
+  page declares the same resolved URL. One mechanism with the early streams: with swaps, the registry
+  (`Symbol.for('sinter.es')`, sync-open.ts `Es`) keeps every open EventSource record, its page's (`f` set) too.
+  - The nav file's page table has `y`: each constant stream URL of the page with the names its events map (`0`: a URL
+    over state). At the navigation's start (and when the HTML is fetched ahead on intent) the next page's names are
+    listened to on the open records (`m.L`, sync-open.ts `add`), and `m.v` is when its data was asked (the start, or the
+    HTML fetched ahead); every record notes when each name last reached its page (`z`).
+  - The commit sets `m.w` (a token per swap) around `destroy(sn$p)`: sync.ts parks each open record of the page
+    (`p`): its events kept again (`f` unset; `b`, at most 1000, the oldest going, `l`), `k` the swap, `c` the
+    connection's state (open once, backoff, when it opened, its last quick reconnect), `p` the names listened to then,
+    `v` the registry's `v` then. Records parked by a swap before and not taken move to this one.
+  - The next page's first module opens nothing for a URL in the registry (sync-open.ts `go`); its first connect
+    (sync.ts, the rest module: after `sn-page` and its listeners) takes the parked record as it takes an early one: its
+    state (open: at once, `$meta.<r>.live` `open`; failed in the gap: the reconnect rules), then the events held, in
+    order, then the live ones. Open, it follows the swap's rule instead of the first-open reload: a resource reloads only
+    when an event of a name that feeds it reached the page shown since `v` (`z`), or its name was not listened to then
+    (`p`), or an event held for it while it loads (its older response would undo it), or events were dropped (`l`).
+    The data the navigation's start requested (gen/inline.ts `EarlyHead.nav`) is not asked again otherwise.
+  - The swap closes what the next page does not declare a task after its mount; a parked record nobody took at the
+    latest after 10 s (a page whose code did not run); every parked one at `pagehide`. Without a swap, `destroy`
+    closes as before.
 - Not yet: the kept elements' rows and branches are not adopted by the next page's code (main's `handOver`): a kept
   element that binds renders again; another origin's module scripts on the next page do not run (a script element
   from code would need a Trusted Types policy).

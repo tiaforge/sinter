@@ -19,6 +19,7 @@
 // navigation stays a page load.
 
 import { destroy, type Page } from './core.js';
+import type { StreamHooks } from './swap-streams.js';
 import { ATTR, arrive, leave, named, pending, vtTypes } from './transition.js';
 
 /** the early requests' entries (handover.ts), by URL */
@@ -27,7 +28,7 @@ type Early = Map<string, { p: Promise<unknown>; c: AbortController; h: object; k
  * one page of the build's list (swap-build.ts): the paths it answers at, the names it keeps, its first-render file
  * (`f`), its early requests as a function of its URL (`e`, gen/inline.ts `EarlyHead.nav`)
  */
-export interface SwapPage { m: string[]; k?: string[]; f?: string; e?: (L: URL, M: Early) => void }
+export interface SwapPage { m: string[]; k?: string[]; f?: string; e?: (L: URL, M: Early) => void; y?: Array<[string, string[]] | 0> }
 
 const KEPT = 'data-sn-permanent';
 /** how long a traversal's position is set again while the page's first data comes */
@@ -72,6 +73,8 @@ interface State {
   last?: NavigateLike;
   /** the HTML of a link the visitor is about to follow (`ahead`): its URL, when, the request */
   doc?: { u: string; t: number; x: Promise<XMLHttpRequest>; a: AbortController };
+  /** a page of the list has streams: their handover (swap-streams.ts) */
+  h?: StreamHooks;
 }
 
 const g = globalThis as any;
@@ -371,8 +374,10 @@ async function prepare(s: State, i: Intent, signal: AbortSignal): Promise<Prepar
     };
     const swap = () => {
       if (final.href != location.href) history.replaceState(history.state, '', final.href);
-      // the page shown goes: its effects, listeners and timers (`sn$p`, by core.ts's `destroy`)
-      try { if (g.sn$p) destroy(g.sn$p as Page); } catch { /* gone already */ }
+      // the page shown goes: its effects, listeners and timers (`sn$p`, by core.ts's `destroy`); its streams parked
+      // for the next page (swap-streams.ts)
+      const gone = () => { try { if (g.sn$p) destroy(g.sn$p as Page); } catch { /* gone already */ } };
+      const mounted = s.h ? s.h.d(gone) : (gone(), none);
       g.sn$p = 0;
       head.done();
       const body = document.body;
@@ -426,6 +431,7 @@ async function prepare(s: State, i: Intent, signal: AbortSignal): Promise<Prepar
       ran ? drop(sent) : sent?.clear();
       g.sn$p = g.sn$si ? 0 : boot?.();
       s.bare = !boot;
+      mounted(page, final);
     };
     type VT = { updateCallbackDone: Promise<void>; ready: Promise<void>; finished: Promise<void> };
     const vt = wanted(head.held()) ? (document as Document & { startViewTransition?: (o: { update: () => unknown; types: string[] }) => VT }).startViewTransition : undefined;
@@ -468,12 +474,12 @@ async function prepare(s: State, i: Intent, signal: AbortSignal): Promise<Prepar
  * navigation to a page of the list (a link, `navigate()`, `location.assign()`, Back and Forward), main's chain and
  * swap stub in one.
  */
-export function swap(list: SwapPage[]): void {
+export function swap(list: SwapPage[], h?: StreamHooks): void {
   const N = api();
   if (g.sn$N || !N) return;
   g.sn$N = 1;
   const s: State = {
-    list, shown: location.pathname, kept: pageAt(list, location.pathname)?.k ?? [], busy: null, y: new Map(), skip: null,
+    list, h, shown: location.pathname, kept: pageAt(list, location.pathname)?.k ?? [], busy: null, y: new Map(), skip: null,
     sheets: new Set(document.head.querySelectorAll('link[rel~=stylesheet],style:not([data-vite-dev-id])')),
   };
   // the swap's own navigation again (its fallback, or after a history write aborted it): the guards were asked (nav.ts `ask`)
@@ -514,6 +520,8 @@ export function swap(list: SwapPage[]): void {
     // what a load of the page requests first, now, with its HTML: its first-render file, its early requests (its head
     // file's, from its URL; the commit hands them over, `prepare`)
     preload(pg.f);
+    // (its streams' events from now on: what its data, asked now or with the HTML fetched ahead, may not have)
+    if (!held) s.h?.a(pg, u, s.doc?.u == u.href.split('#')[0] && Date.now() - s.doc.t < AGE ? s.doc.t : Date.now());
     if (held) i.m = held.m;
     else if (pg.e) {
       const m: Early = (i.m = new Map());
@@ -564,6 +572,7 @@ export function swap(list: SwapPage[]): void {
       if (!pg || s.bare) return;
       preload(pg.f);
       if (s.doc?.u == u.href && Date.now() - s.doc.t < AGE) return;
+      s.h?.a(pg, u);
       // (one at a time: the one before, unless it is in, stops)
       s.doc?.a.abort();
       const c = new AbortController(), x = fetchDoc(u.href, c.signal);
