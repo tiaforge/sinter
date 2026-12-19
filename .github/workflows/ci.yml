@@ -45,17 +45,43 @@ jobs:
       # The image has them: this does nothing, unless package-lock.json moved past the image's version (then it
       # downloads that version's browsers, about 10 s, and the image's tag wants updating)
       - run: npx playwright install chromium firefox webkit
-      - run: npm test
+      # the main back end, named: it stays covered here whatever the default is (src/next/backend.ts DEFAULT_BACKEND),
+      # until it is removed (docs/proposals/next-backend.md phase 5). The next back end: the test-next job
+      - run: npm run test:main
       # size budgets: the minimal page and the RealWorld example's pages (its own dependencies first)
       - run: npm ci --prefix examples/realworld
       - run: npm run size -- --check
       # first-render byte caps (docs/proposals/next-backend.md §4.4): per page, what loads before the first render, each
       # file gzip -9; report only during phases 0 and 1 (`--report` never fails), `--check` from the phase 1 gate on
       - run: npm run caps -- --report
-      # main's behaviour tests on the next back end (docs/proposals/next-backend.md §4.1, §4.2): the tests it cannot run
-      # yet are skipped with their reasons (test/next/skips.ts); report only during phase 1
-      - run: npm run test:next-behaviour
-        continue-on-error: true
+
+  # the whole suite on the next back end (docs/proposals/next-backend.md §4.1, §4.2): test/, test/vite, test/testing
+  # and docs/recipes. The tests it does not run are skipped with their reviewed reasons (test/next/skips.ts). Report
+  # only until the flip: a failure here does not fail the workflow
+  test-next:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    # Playwright's image, as the test job's
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble
+      options: --ipc=host
+    env:
+      HOME: /root
+      # in the image, localhost is ::1 first: a dev server would listen there while fetch() connects to 127.0.0.1
+      NODE_OPTIONS: --dns-result-order=ipv4first
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      # the image has them (see the test job)
+      - run: npx playwright install chromium firefox webkit
+      - run: npm run test:next
 
   # shared definitions linked into each page (docs/proposals/compile-once.md, (5)): every compile in the suite is also
   # compiled through linking, recorded and linked into itself, under another name and in another folder, and must be the
