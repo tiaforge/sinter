@@ -15,6 +15,8 @@
 // as a load's draw file clones it. Where the browser has no Navigation API with `sourceElement`, nothing: every
 // navigation stays a page load.
 
+import { ATTR, arrive, leave, named, pending, vtTypes } from './transition.js';
+
 /** one page of the build's list (swap-build.ts): the paths it answers at, the names it keeps */
 export interface SwapPage { m: string[]; k?: string[] }
 
@@ -76,9 +78,22 @@ const none = () => {};
 /** a traversal that loads its page: marked for the page that loads (its resources come back as they were left) */
 export const back = () => { try { sessionStorage.setItem('sn:back', location.href); } catch { /* no storage: a plain load */ } };
 
-/** The types of a view transition for a navigation (main's vt-types.ts). */
-const vtTypes = (kind: string, from?: number, to?: number) =>
-  ['sn-' + kind, ...(kind == 'traverse' && from != null && to != null && from != to ? [to < from ? 'sn-back' : 'sn-forward'] : [])];
+/** Whether a page shown has requests out (the document's page registry, res.ts `pages`). */
+const loading = () => [...((g[Symbol.for('sinter.live')] as Map<unknown, { rs?: Record<string, { meta: { loading?: boolean } }> }> | undefined)?.values() ?? [])]
+  .some((p) => Object.values(p.rs ?? {}).some((r) => r.meta.loading));
+
+/** How long a swap holds its reveal at most for the element of a pending morph (main's swap-run.ts). */
+export const REVEAL_MAX = 500;
+
+/**
+ * Before a swap's reveal: a morph pending for the page just mounted (transition.ts) whose element is not there yet,
+ * while the page has requests out. Unlike a load, a swap can keep the old page on screen meanwhile: until the element
+ * renders, the responses are in, or REVEAL_MAX passed (main's `morphHeld`).
+ */
+export async function morphHeld(): Promise<void> {
+  const v = pending(1);
+  for (let t = 0; v && t < REVEAL_MAX / 25 && !named(document).some((x) => x.getAttribute(ATTR) == v) && loading(); t++) await new Promise((r) => setTimeout(r, 25));
+}
 
 /**
  * The pairs of kept elements: each name both pages keep (the build's list), once on each page (the same element).
@@ -365,7 +380,8 @@ async function prepare(s: State, i: Intent, signal: AbortSignal): Promise<Prepar
       const activation = { navigationType: i.kind, entry: { url: final.href, index: i.index } };
       const moment = (n: string) => dispatchEvent(Object.assign(new Event(n), { viewTransition: t, activation }));
       const t: VT = vt.call(document, {
-        update: () => { commit(); if (committed) moment('sn-pagereveal'); },
+        // the pair of a morph named (transition.ts), the next page's once its element is there (`morphHeld`)
+        update: async () => { commit(); if (committed) { await morphHeld(); moment('sn-pagereveal'); arrive(document, t); } },
         types: vtTypes(i.kind, s.at, i.index),
       });
       t.ready.catch(none);
@@ -376,6 +392,7 @@ async function prepare(s: State, i: Intent, signal: AbortSignal): Promise<Prepar
       }
       const off = () => { for (const el of named) { el.style.viewTransitionName = ''; el.style.removeProperty('view-transition-class'); } };
       t.finished.then(off, off);
+      leave(document, i.trigger, final.href, i.kind, t);
       moment('sn-pageswap');
       await t.updateCallbackDone.catch(none);
     } else commit();
@@ -384,10 +401,10 @@ async function prepare(s: State, i: Intent, signal: AbortSignal): Promise<Prepar
     if (failed) { if (i.kind == 'traverse') back(); location.reload(); return; }
     document.dispatchEvent(new CustomEvent('sn-page', { detail: { from: i.from, to: final.href, kind: i.kind } }));
     // Back and Forward: what renders above the position once the page's first data is there moves the content: set
-    // again then (the page's `sn$l`: requests out), at most a second later
+    // again then (requests out), at most a second later
     if (i.kind == 'traverse') {
       const k = entry(), y = s.y.get(k);
-      for (let t = 0; t < SETTLE / 25 && g.sn$l?.(); t++) await new Promise((r) => setTimeout(r, 25));
+      for (let t = 0; t < SETTLE / 25 && loading(); t++) await new Promise((r) => setTimeout(r, 25));
       if (y != null && !c.signal.aborted && entry() === k) scrollTo(0, y);
     }
   };

@@ -1231,3 +1231,15 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
 - Not yet: the kept elements' rows and branches are not adopted by the next page's code (main's `handOver`): a kept
   element that binds renders again; another origin's module scripts on the next page do not run (a script element
   from code would need a Trusted Types policy).
+
+## View transitions (phase 3: rt/transition.ts, swap.ts)
+
+- `data-sn-transition` binds `data-sn-vt` (the compiler's). `transition(pg)` (the rest module's, pages with the
+  `transition` feature): on `pageswap` the followed link's row element is named (`leave`: its name stored as `sn:vt`
+  with the time), on `pagereveal` the element of the pending name (`arrive`, at most PENDING_MAX old, removed), both
+  until the transition finishes; reduced motion names nothing. The page-load transitions get sinter's types
+  (`vtTypes`). A swap does the same itself (swap.ts: `leave` before `sn-pageswap`, `morphHeld()` then `arrive` after
+  the commit, holding the reveal REVEAL_MAX at most while the pending element is missing and the page has requests out:
+  the document's page registry), as the swapped-in page's rest module comes later.
+- Not yet (phase 4): a page load's hold (main's head hold script). The load's `pagereveal` naming is the rest
+  module's, so it names the next page's element only if the rest module ran by the first paint.

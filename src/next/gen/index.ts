@@ -270,6 +270,8 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   // props the same values again keep a component's subtree (props.ts): pages with choices or a component's definition
   const comps = [...ir.roots, ...ir.templates.flatMap((t) => t?.nodes ?? [])].some((nd) => nd.b.some((b) => b.k == 'ch' || (b.k == 'for' && ir.templates[b.x!]?.item?.startsWith('$p'))));
   const links = () => [
+    // `data-sn-transition` (transition.ts): page loads' morphs and transition types
+    ...(parts.features?.includes('transition') ? [`  ${imr.rt('transition', 'transition')}(${P()});`] : []),
     // `data-sn-on-sn-navigate` (nav.ts `guards`): before same-page links, on the same chain
     ...(ir.ev?.includes('sn-navigate') ? [`  ${imr.rt('nav', 'guards')}(${P()});`] : []),
     // (the first render's when a resource's `then` navigates: the chain's from then on, `navThen`)

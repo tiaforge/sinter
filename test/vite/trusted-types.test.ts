@@ -388,3 +388,42 @@ test.skipIf(!chromium || !NEXT)('a same-page link, a guard that refuses a swap, 
     await check();
   } finally { await browser.close(); site.close(); }
 }, 60_000);
+
+// a swap's morph (next: swap.ts names the pair itself, transition.ts's helpers): the followed row's element on the page
+// left, the element of the same name on the next once its first response rendered it (`morphHeld`)
+test.skipIf(!chromium || !NEXT)('a swap morphs the followed row\'s element into the next page\'s, under Trusted Types', async () => {
+  const sroot = join(dir, 'morph'), sout = join(dir, 'dist-morph');
+  mkdirSync(join(sroot, 'public'), { recursive: true });
+  writeFileSync(join(sroot, 'public/style.css'), '@view-transition { navigation: auto; }');
+  const pg = (title: string, body: string) => `<!doctype html><html lang="en">${head(title)}<body>${body}</body></html>`;
+  writeFileSync(join(sroot, 'index.html'), pg('A', `<div data-sn-state="{ xs: ['one', 'two'] }"><button id="rev" data-sn-on-click="xs = [...xs].reverse()">reverse</button><ul><template data-sn-for="x in xs" data-sn-key="x"><li><b data-sn-transition="'item-' + x" data-sn-text="x"></b> <a data-sn-attr="{ href: '/item/' + x }">go</a></li></template></ul></div>`));
+  writeFileSync(join(sroot, 'item.html'), `<!doctype html><html lang="en" data-sn-path="/item/:id">${head('B')}<body><sn-resource name="it" src="/api/doc"></sn-resource><template data-sn-if="it"><h1 data-sn-transition="'item-' + $url.id" data-sn-text="$url.id"></h1></template></body></html>`);
+  await build({ root: sroot, logLevel: 'silent', resolve: { alias }, plugins: [sinter({ swap: true })], build: { outDir: sout, emptyOutDir: true, minify: false, rollupOptions: { input: { index: join(sroot, 'index.html'), item: join(sroot, 'item.html') } } } });
+  const site = http((req, res) => {
+    const u = new URL(req.url ?? '/', 'http://x');
+    if (u.pathname === '/api/doc') return void setTimeout(() => { res.setHeader('Content-Type', 'application/json'); res.end('{"a":1}'); }, 150);
+    const f = u.pathname === '/' ? 'index.html' : u.pathname.startsWith('/item/') ? 'item.html' : u.pathname.slice(1);
+    try { const b = readFileSync(join(sout, f)); res.setHeader('Content-Type', f.endsWith('.js') ? 'text/javascript' : f.endsWith('.css') ? 'text/css' : 'text/html'); res.end(b); } catch { res.statusCode = 404; res.end(); }
+  });
+  const port = await listen(site), browser = await chromium!.launch();
+  try {
+    const { page, check } = await tab(browser);
+    await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'networkidle' });
+    await page.waitForFunction(() => !!(globalThis as { sn$N?: number }).sn$N && document.querySelectorAll('li').length === 2);
+    // every view-transition-name set while the swap runs
+    await page.evaluate(() => {
+      const seen: string[] = ((window as any).__names = []);
+      new MutationObserver((rs) => { for (const r of rs) { const n = (r.target as HTMLElement).style?.viewTransitionName; if (n) seen.push(`${(r.target as Element).localName} ${n}`); } })
+        .observe(document.documentElement, { attributes: true, attributeFilter: ['style'], subtree: true });
+    });
+    await page.click('li:nth-child(2) a');
+    await page.waitForFunction(() => document.querySelector('h1')?.textContent === 'two' && document.title === 'B');
+    await page.waitForTimeout(400);
+    const names: string[] = await page.evaluate(() => (window as any).__names);
+    const id = names.find((n) => n.startsWith('b '))?.slice(2);
+    expect(id).toMatch(/^sn-/);
+    expect(names).toContain(`h1 ${id}`);
+    expect(await page.evaluate(() => [document.querySelector('h1')!.style.viewTransitionName, sessionStorage.getItem('sn:vt')])).toEqual(['', null]);
+    await check();
+  } finally { await browser.close(); site.close(); }
+}, 60_000);

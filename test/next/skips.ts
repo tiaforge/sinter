@@ -38,7 +38,7 @@ const EARLY = early('main\'s early script (its requests taken by the page module
 const JOURNAL = later('none yet', 'main\'s journal: a change committed (or a write made) while a load runs is replayed on that load\'s older response; no task yet');
 const VERSIONS = later('none yet', 'main\'s version check (`ETag`) on every reload of a page with a stream: next checks versions only on a `refresh` resource\'s background loads; no task yet');
 const PREFETCH = later('phase 3', 'next-page data (prefetch.ts)');
-const TRANSITION = later('phase 3', 'view transitions between pages');
+const HOLD = later('phase 4', 'a page load\'s morph hold (main\'s head hold script): on the next back end the pagereveal naming is the rest module\'s, so a cross-document load names the next page\'s element only if that ran by its first paint; swaps hold and name it themselves (swap.ts `morphHeld`)');
 // main's interpreter
 const ANCHORS = internals('main\'s anchors of a row that is one branch (an empty comment per row): the next back end gives the branch its own');
 const MARKS = internals('main\'s symbol marks on elements: the next back end keeps its own properties');
@@ -46,6 +46,7 @@ const HEAD = internals('main\'s head templates: the next back end keeps a page\'
 const SELECTION = internals('counts the evaluations of main\'s selection index');
 const CHAIN = internals('main\'s navigation chain API (links.ts `chain(app)`, `RANK`, intents\' `source`): the next back end\'s chain (rt/nav.ts) has a fixed order, guards, then same-page links, then the swap (navigate-guard, navigate-event, test/next/nav.test.ts, swap.test cover it)');
 const APP_NAVIGATE = internals('calls main\'s runtime `navigate()` (src/runtime/app.ts) as app code: on the next back end app code gets api.ts\'s, through the chain (test/next/nav.test.ts runs these tests with it)');
+const MORPH_HELD = internals('calls main\'s swap-run.ts `morphHeld(app)` (`app.afterFlush`, `app.ir`): the next back end\'s is the swap\'s own (rt/swap.ts `morphHeld`, covered in test/vite/trusted-types.test.ts)');
 const APP_IR = internals('reads main\'s `app.ir` / `app.fns`');
 const CALLS = internals('counts a helper\'s calls at mount: the wire pass evaluates each binding again (§2.3), so a page calls it twice');
 // the build (test/vite)
@@ -242,16 +243,10 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'the first paint > with a token stored: loading, not signed out': FIRST_PAINT,
   },
   'test/behaviour/transition-types.test.ts': {
-    'page loads: the types on the browser\'s transition, on the page left and on the next': TRANSITION,
   },
   'test/behaviour/transition.test.ts': {
-    'the followed row\'s element and the next page\'s element of the same name morph; the names go after': TRANSITION,
-    'a link to elsewhere, or a navigation the click did not start, names nothing; back names a detail page\'s one element': TRANSITION,
-    'a pending name older than PENDING_MAX is ignored (a page without the feature never took it)': TRANSITION,
-    'with reduced motion asked for, nothing is named on either page and no pending name is kept': TRANSITION,
-    'a swap holds its reveal until the element of the pending morph renders from the page\'s first response': TRANSITION,
-    'a swap holds its reveal REVEAL_MAX at most, and not at all with the element there, no requests out or no morph pending': TRANSITION,
-    'a transition aborted while it runs (the page navigates away) leaves no unhandled rejection': TRANSITION,
+    'a swap holds its reveal until the element of the pending morph renders from the page\'s first response': MORPH_HELD,
+    'a swap holds its reveal REVEAL_MAX at most, and not at all with the element there, no requests out or no morph pending': MORPH_HELD,
   },
   'test/behaviour/url-history.test.ts': {
     'first paint: a model on $url is filled before the page module': FIRST_PAINT,
@@ -263,7 +258,7 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'next-page data: every page shares one module describing the pages; `prefetch: false` leaves it out': PREFETCH,
     'next-page data with `sinter({ apis })`: the request with its API\'s base and configured shape': PREFETCH,
     '`embed: true`: placeholders for the resources only the URL decides, last in the head; those are not preloaded; `early="off"` and state-dependent ones keep the browser\'s request': BUILT_EARLY,
-    'a page that uses data-sn-transition gets the hold script in its own head script, before its page module; others do not': TRANSITION,
+    'a page that uses data-sn-transition gets the hold script in its own head script, before its page module; others do not': HOLD,
     'first paint: a classic head script per page over one shared by every page, before the page module; nothing render-blocking': BUILT_EARLY,
     'first paint: an early binding that checks a URL: the check is in the shared head script once, not in the page\'s': BUILT_EARLY,
     'first paint: an early module\'s dynamic import is inlined, without a deprecated-option warning': BUILT_EARLY,
