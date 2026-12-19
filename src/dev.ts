@@ -5,27 +5,9 @@ import type { App, Dirty, Feature } from './runtime/app.js';
 import type { Binding } from './ir.js';
 import { config } from './runtime/config.js';
 import { inState } from './paths.js';
-import { changes, covers, deepFreeze, ENVIRONMENT_WARNINGS, FONT_FRAMES, LIMIT, MESSAGES, plain, report, REPEATS, snapshot, step, type Snap } from './shared/dev.js';
+import { changes, covers, deepFreeze, ENVIRONMENT_WARNINGS, FONT_FRAMES, LIMIT, MESSAGES, plain, protocolOf, report, REPEATS, snapshot, step, type Snap } from './shared/dev.js';
 
-export { covers, ENVIRONMENT_WARNINGS, FONT_FRAMES, REPEATS, SINK, warningSink, type RuntimeWarning, type WarningSink } from './shared/dev.js';
-
-/**
- * The HTTP version the origin of `url` was reached over, from Resource Timing: the page's
- * navigation for a same-origin URL, else the latest request to that origin. An open stream has
- * no entry of its own until it ends. Null when unknown (no request yet, or a cross-origin
- * server without `Timing-Allow-Origin`).
- */
-export function protocolOf(url: string, base: string, perf: Pick<Performance, 'getEntriesByType'> | undefined = globalThis.performance): string | null {
-  let origin: string;
-  try { origin = new URL(url, base).origin; } catch { return null; }
-  const entries = [...(perf?.getEntriesByType?.('navigation') ?? []), ...(perf?.getEntriesByType?.('resource') ?? []).slice().reverse()] as PerformanceResourceTiming[];
-  for (const e of entries) {
-    let o: string;
-    try { o = new URL(e.name).origin; } catch { continue; }
-    if (o === origin && e.nextHopProtocol) return e.nextHopProtocol;
-  }
-  return null;
-}
+export { covers, ENVIRONMENT_WARNINGS, protocolOf, FONT_FRAMES, REPEATS, SINK, warningSink, type RuntimeWarning, type WarningSink } from './shared/dev.js';
 
 /** Where function `f` was written, when one place in the IR uses it (a resource's or a stream event's `then`). */
 function onlyAt(app: App, f: number): string | undefined {

@@ -152,3 +152,20 @@ export function covers(w: string[], p: string[]): boolean {
 /** a key as it reads after an expression: `[0]`, `.n`, `["a b"]` */
 export const step = (k: string) => (/^\d+$/.test(k) ? `[${k}]` : /^[A-Za-z_$][\w$]*$/.test(k) ? `.${k}` : `[${JSON.stringify(k)}]`);
 
+/**
+ * The HTTP version the origin of `url` was reached over, from Resource Timing: the page's
+ * navigation for a same-origin URL, else the latest request to that origin. An open stream has
+ * no entry of its own until it ends. Null when unknown (no request yet, or a cross-origin
+ * server without `Timing-Allow-Origin`).
+ */
+export function protocolOf(url: string, base: string, perf: Pick<Performance, 'getEntriesByType'> | undefined = globalThis.performance): string | null {
+  let origin: string;
+  try { origin = new URL(url, base).origin; } catch { return null; }
+  const entries = [...(perf?.getEntriesByType?.('navigation') ?? []), ...(perf?.getEntriesByType?.('resource') ?? []).slice().reverse()] as PerformanceResourceTiming[];
+  for (const e of entries) {
+    let o: string;
+    try { o = new URL(e.name).origin; } catch { continue; }
+    if (o === origin && e.nextHopProtocol) return e.nextHopProtocol;
+  }
+  return null;
+}

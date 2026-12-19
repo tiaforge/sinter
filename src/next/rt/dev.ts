@@ -16,7 +16,8 @@ import { C, type DevHooks, type Dirty, type Page } from './core.js';
 import { state as scopeState } from './scope.js';
 import { at as atPath, type Res, type ResExt } from './res.js';
 import { inState } from '../../shared/reach.js';
-import { changes, covers, deepFreeze, ENVIRONMENT_WARNINGS, FONT_FRAMES, LIMIT, MESSAGES, plain, report, REPEATS, snapshot, step, type Snap } from '../../shared/dev.js';
+import { changes, covers, deepFreeze, ENVIRONMENT_WARNINGS, FONT_FRAMES, LIMIT, MESSAGES, plain, protocolOf, report, REPEATS, snapshot, step, type Snap } from '../../shared/dev.js';
+import { href } from './env.js';
 
 /** A page's dev state: its hooks and what the checks keep. */
 interface Dv extends DevHooks {
@@ -96,6 +97,8 @@ export function dev(p: Page): void {
       const s = typeof k == 'string' ? k.replace(/\0\d+$/, '') : '';
       if (s[0] != 'p') d.w(11, s[0] == 'k' ? s.slice(1) : s[0] == 'r' ? s.slice(1).replace(/\x1f/g, ',') : 'the same object twice');
     },
+    // sync.ts: an EventSource stream opened; over HTTP/1.1 browsers allow 6 connections per origin (warning 18)
+    o(u) { if (/^http\/1\./i.test(protocolOf(u, href()) ?? '')) d.w(18, u); },
     b(q) {
       // warning 38: a render starts; the counts of renders further apart than the gap are forgotten
       if (REPEATS.now() - d.ended > REPEATS.gap) d.hs.clear();

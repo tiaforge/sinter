@@ -49,6 +49,8 @@ export interface DevHooks {
   w(code: number, ...args: unknown[]): void;
   /** list.ts: a duplicate key of a `data-sn-for` run (renamed) */
   d(key: unknown): void;
+  /** sync.ts: an EventSource stream opened (warning 18 when its origin is served over HTTP/1.1) */
+  o?(url: string): void;
 }
 
 /** A compiled expression: reads the scope (main's `fns`, unchanged). */

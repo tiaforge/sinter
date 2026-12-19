@@ -8,6 +8,10 @@ import { SinterError } from './req.js';
 import { fail } from './res.js';
 import type { PageMeta, Paged } from './res-pager.js';
 
+declare const __SN_DEV__: boolean | undefined;
+/** the dev module's hooks are in (core.ts `DEV`) */
+const DEV = typeof __SN_DEV__ == 'undefined' || __SN_DEV__;
+
 /** `r.p` for every pager of page `pg` (once each). */
 export function pagers(pg: Page & { rs?: Record<string, Paged> }): void {
   for (const r of Object.values(pg.rs ?? {})) {
@@ -31,7 +35,11 @@ export function pagers(pg: Page & { rs?: Record<string, Paged> }): void {
       // `model`: from the page last asked for (after a failure, the page shown); past the ends, and `next` while a
       // page loads with no total known, nothing
       const M = s.m, q = s.q!(), from = M && !m.error ? q : m.page!, p = m.pages;
-      if (g == 'prev' ? from <= 1 : g == 'next' ? (M && p != null ? from >= p : !m.hasNext || (!!M && m.loading)) : g == 'last' && p == null) return;
+      if (g == 'prev' ? from <= 1 : g == 'next' ? (M && p != null ? from >= p : !m.hasNext || (!!M && m.loading)) : g == 'last' && p == null) {
+        // (no total: the last page is not known, warning 30)
+        if (DEV && g == 'last') pg.dv?.w(30, r.name);
+        return;
+      }
       let i = Math.max(1, Math.floor(typeof g == 'number' ? g : g == 'first' ? 1 : g == 'prev' ? from - 1 : g == 'next' ? from + 1 : p!));
       if (!M) { s.n!(i); r.load(); return; }
       if (p != null) i = Math.min(i, p);
