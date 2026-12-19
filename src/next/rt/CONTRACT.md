@@ -193,9 +193,11 @@ sync.ts: `transport`, `sessionProbe`; retry: `retry`); fail.ts's `unhandled(e, t
 `signedIn(url)` are main's token hooks for act.ts and url-signed-in.ts. The formatters (`date`, `relative`, `number`,
 `bytes`) are helpers.ts's (task 1.8); `configure({ locale })` sets their locale (`L.get`). `$apis(table, origins?)` is
 for generated code (task 1.8: main's `$apis` / `$origins`). A resource's writes (`upsert`, `merge`, `remove`),
-`request(url, init?)` and `optimistic(change, run)` (task 1.11) go through `W.w`; `on(event, fn)` (phase 3) keeps app
-code's server-event listeners on the page (see Streams), which api-writes.ts sets as it loads:
-without it they throw an error naming it. The build imports it ahead of an app module (not in node_modules) that
+`request(url, init?)` and `optimistic(change, run)` (task 1.11) go through `W.w`, which api-writes.ts sets as it loads:
+without it they throw an error naming it. `on(event, fn)` (phase 3: app code's server-event listeners on the page, see
+Streams) is api-on.ts's, a method spread into each instance from res.ts `pages.n` as it loads (the page by the
+instance's `root`); the build imports it ahead of an app module that calls `.on(` (the same `writesHook`), and without
+it an instance has no `on`. Pages pay only for what they use: RealWorld and weather carry neither module's code. The build imports it ahead of an app module (not in node_modules) that
 imports `@tiaforge-ui/sinter` and calls `.upsert(`, `.merge(`, `.remove(`, `.request(` or `.optimistic(` (plugin.ts
 `writesHook`, a `transform` in the first-render, lazy-chunk and dev builds); render() imports it always; package.json `sideEffects` lists it. So a page whose app code
 only reads keeps them out of its first render. `subscribe` throws a clear error (streams, phase 3);
@@ -271,6 +273,7 @@ imports `@tiaforge-ui/sinter/next/fail` on pages with resources (1.8, as api; 1.
 | `clock.ts` | phase 2 | done: `$now`, `clock(pg)` first in the mount of a page whose code reads it (`IR.now`, `relative()` too): a `Date` now, a new one every minute (env `timeout`, kind `clock`) marking `ps.x.$now`; the draw sets `$.$now` itself |
 | `events.ts`, `handlers.ts`, `exec.ts`, `fns.ts`, `act.ts`, `model.ts`, `form.ts`, `fields.ts`, `items.ts`, `typing.ts` | 1.10 | done (see Events and actions) |
 | `sync.ts` | phase 3 | done (see Streams) |
+| `api-on.ts` | phase 3 | done (see Streams: app code's listeners) |
 
 ## Events and actions (task 1.10)
 
@@ -614,7 +617,8 @@ the generator writes `$lang("<lang>")` first in the mount of a page whose code c
 generated module with the app's config module imported first (`import "/src/sinter.config.js"`): its `configure()`
 runs before the mount. Specifiers: `@tiaforge-ui/sinter/next/<m>` resolve to `src/next/rt/<m>.ts` (`dist/next/rt/<m>.js`
 in the package, export `./next/*`), and `@tiaforge-ui/sinter` to `api.ts`, in the app's modules too. Package.json
-`sideEffects` lists the rt modules with top-level hooks (handover, req-token, req-token-issue, res-cache, fail, api-writes): every
+`sideEffects` lists the rt modules with top-level hooks (handover, req-token, req-token-issue, res-cache, fail, api-writes,
+api-on): every
 other rt module must stay free of top-level effects, or a page that imports it only for them loses it.
 
 - **Builds**: Vite's page entry imports only the page's stylesheets (no module script is left for it). The
@@ -1156,8 +1160,10 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   every caller was (`$meta.loading` stays false); an `each` resource (res-each.ts `ez`: its sources, a source's load,
   an item's URL) reloads only the sources the payloads name.
 - `$meta.<resource>.live` (`connecting`, `open`, `retrying`): the worst state of the connections feeding it, set by
-  sync.ts (undefined until the rest module ran; main sets `connecting` as the resource is made).
-- App code's listeners: api.ts `instance(root).on(name, fn)` keeps them on the page (`pg.sl`, from the first render on:
+  sync.ts. Undefined until the rest module ran (main sets `connecting` as the resource is made): accepted (coordinator,
+  phase 3), so the first render's code costs nothing on pages with streams; markup that reads it before then sees
+  undefined, as "not connected yet".
+- App code's listeners: `instance(root).on(name, fn)` (api-on.ts, imported with the app module that calls it) keeps them on the page (`pg.sl`, from the first render on:
   a component script's `connected()`), and calls `pg.sn(name)` (sync.ts: subscribed at once on an open connection);
   every connect subscribes the mapped names, the listened ones and `heartbeat`.
 - Dev: warnings 28 (an event that threw), 29 (missing key fields), 33 (an item into a keyless list), 18 through
