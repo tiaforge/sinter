@@ -111,7 +111,7 @@ export function fail(r: Res, e: SinterError, pg: Page & { wt?: Array<() => void>
  * document, whichever page's script holds this copy of the runtime: after a swap (rt/swap.ts), app code a page's
  * script ran (an island's `instance(document)`) finds the page shown, as with main's one runtime.
  */
-export const pages: Map<ParentNode, Page> = (globalThis as any)[Symbol.for('sinter.live')] ??= new Map();
+export const pages: Map<ParentNode, Page> = ((globalThis as any).sn$L ??= new Map());
 
 /** The value at dotted `path` in `v` (`v` itself for none). */
 export const at = (path: string | undefined, v: any): any => (path ? path.split('.').reduce((x, k) => x?.[k], v) : v);

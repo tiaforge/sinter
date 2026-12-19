@@ -1210,19 +1210,19 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   once per document (`self.sn$N`). A click before it has run is a page load; nothing else waits for it. Dev serves no
   nav file: every navigation is a load there (so no dev-only check of a swap is possible).
 - A page with swaps: its first-render module runs its mount through `self.sn$w` when set (the swap that loads the file
-  takes the mount for its commit), else at once, and keeps its destroy in `self.sn$x`. The head file keeps its table of
+  takes the mount for its commit), else at once, and keeps its page in `self.sn$p`. The head file keeps its table of
   page functions in `self.sn$H` (its `data-sn-head` index). A page without a draw module also has its first-render
   script as `<template id="sn-f">` (the swap's way to run it).
 - The swap (main's swap.ts + swap-run.ts, same rules): the Navigation API's `navigate` event (with `sourceElement`) for a
   same-origin URL of the list; the HTML fetched by `XMLHttpRequest` with `responseType = 'document'` (no HTML parsed from
   a string: Trusted Types hold without a policy; test/vite/trusted-types.test.ts); its first-render script cloned from
   its `sn-f` template (scripts the XHR parser made never run; a template's do once cloned) and run with `sn$w` set; its
-  new stylesheets loaded and held; then one task: `sn$x()` (the page shown destroyed), head (title, stylesheets by URL
+  new stylesheets loaded and held; then one task: `destroy(sn$p)` (the page shown destroyed), head (title, stylesheets by URL
   or text: the CSS branches' `<style>`), `<html>`/`<body>` attributes, body swapped around the kept elements, the draw
   globals reset (`sn$q`, `sn$e` 0; `sn$si`, `Symbol.for('sinter.er')` gone; `sn$T` the `sn-t-N` templates the new
   body has: no draw runs on a swap), `sn$b` (a traversal: res-cache.ts restores on Back and Forward), the next page's head function (facts, guard, early
   requests), then its mount. `sn-page` on `document` after each swap (and once when the nav file starts).
-- The page registry api.ts `instance()` reads (res.ts `pages`) is the document's (`Symbol.for('sinter.live')`): app
+- The page registry api.ts `instance()` reads (res.ts `pages`) is the document's (`self.sn$L`): app
   code a page's script ran finds the page shown after a swap.
 - **App modules run per page** (decided for phase 3; once per document is phase 4): each page's first-render file
   bundles the app's modules (config, helpers, actions, islands) and its own runtime, so a swap runs them again for the

@@ -99,7 +99,7 @@ export interface GenOpts {
   dataT?: number[];
   /**
    * swaps on (`sinter({ swap: true })`, a build; rt/swap.ts, CONTRACT.md "Swaps"): the mount runs through
-   * `self.sn$w` when a swap loads the file (it takes the mount for its commit), the page's destroy is `self.sn$x`, and
+   * `self.sn$w` when a swap loads the file (it takes the mount for its commit), else runs and keeps its page in `self.sn$p`, and
    * the build's nav file is loaded once the rest module ran (its `<template id="sn-n">` script)
    */
   swap?: boolean;
@@ -407,9 +407,10 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     if (x.heartbeat) n.add('heartbeat');
   }
   const openCode = [...opens].map(([u, n]) => `${im.rt('sync-open', 'open')}(${u}, ${JSON.stringify([...n])});`);
-  // swaps: the mount handed to the swap that loads the file (`sn$w`), else run; the page's destroy kept for the next swap
+  // swaps: the mount handed to the swap that loads the file (`sn$w`), else run and its page kept (`sn$p`: the swap
+  // destroys it, with its own copy of core.ts's `destroy`)
   const swapping = !!opts.swap && format == 'module';
-  const mount = `${format == 'module' ? '' : 'return '}${swapping ? `(self.sn$w || ((f) => f()))(() => self.sn$x = ${im.rt('core', 'destroy')}.bind(0, ` : ''}${splitCall ? `${splitCall}(` : ''}${page}(${PS}, ${T}, (${pg ?? ''}) => {`;
+  const mount = `${format == 'module' ? '' : 'return '}${swapping ? '(self.sn$w || ((f) => self.sn$p = f()))(() => ' : ''}${splitCall ? `${splitCall}(` : ''}${page}(${PS}, ${T}, (${pg ?? ''}) => {`;
   const code = [
     ...im.lines(format),
     `const ${T} = [${arrayHoles(templates.map((x, i) => (toRest.has(i) || shared.has(i) || data.has(i) ? null : x)))}];`,
@@ -423,7 +424,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     ...openCode,
     mount,
     ...bodyCode,
-    format == 'module' ? `})${splitCall ? `, ${opts.split})` : ''}${swapping ? '))' : ''};` : '}, sn$o);',
+    format == 'module' ? `})${splitCall ? `, ${opts.split})` : ''}${swapping ? ')' : ''};` : '}, sn$o);',
     '',
   ].join('\n');
   return { code, ...(split ? { rest: restCode } : {}), html: withTemplates(br?.html ?? html, templates.map((x, i) => (data.has(i) ? null : x)), draw?.code ? draw.ids ?? [] : null), templates, ...(data.size ? { dataT: [...data] } : {}), imports: im.specifiers(), todo, ...(opts.branches ? { css: br?.css ?? '', head: flags, notes: br?.notes ?? [] } : {}), ...(early ? { early } : {}), ...(draw ? { draw: draw.code, ...(draw.reason ? { drawReason: draw.reason } : {}), ...(draw.ids ? { drawT: draw.ids } : {}) } : {}) };

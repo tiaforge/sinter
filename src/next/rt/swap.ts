@@ -4,7 +4,7 @@
 // step. This module is the build's nav file (one per build and origin, plugin.ts `navFile`), loaded after a page's rest
 // module (its `<template id="sn-n">` script, cloned: no script URL from a string): a click before it arrives is a page
 // load. It holds no page runtime: it talks to the pages through a few globals (CONTRACT.md "Swaps"):
-// - `self.sn$x`: the page shown's destroy (its first-render file sets it; plugin.ts / gen `swap`);
+// - `self.sn$p`: the page shown (its first-render file keeps its mount's page; a swap the one it booted), which a swap destroys;
 // - `self.sn$w`: set while the next page's first-render file runs, it takes the page's mount instead of running it;
 // - `self.sn$H`: the head file's functions by page (its `data-sn-head`), run for the next page before it mounts (its
 //   CSS-branch facts, sign-in guard and early requests);
@@ -15,6 +15,7 @@
 // as a load's draw file clones it. Where the browser has no Navigation API with `sourceElement`, nothing: every
 // navigation stays a page load.
 
+import { destroy, type Page } from './core.js';
 import { ATTR, arrive, leave, named, pending, vtTypes } from './transition.js';
 
 /** one page of the build's list (swap-build.ts): the paths it answers at, the names it keeps */
@@ -79,7 +80,7 @@ const none = () => {};
 export const back = () => { try { sessionStorage.setItem('sn:back', location.href); } catch { /* no storage: a plain load */ } };
 
 /** Whether a page shown has requests out (the document's page registry, res.ts `pages`). */
-const loading = () => [...((g[Symbol.for('sinter.live')] as Map<unknown, { rs?: Record<string, { meta: { loading?: boolean } }> }> | undefined)?.values() ?? [])]
+const loading = () => [...((g.sn$L as Map<unknown, { rs?: Record<string, { meta: { loading?: boolean } }> }> | undefined)?.values() ?? [])]
   .some((p) => Object.values(p.rs ?? {}).some((r) => r.meta.loading));
 
 /** How long a swap holds its reveal at most for the element of a pending morph (main's swap-run.ts). */
@@ -332,9 +333,9 @@ async function prepare(s: State, i: Intent, signal: AbortSignal): Promise<Prepar
     };
     const swap = () => {
       if (final.href != location.href) history.replaceState(history.state, '', final.href);
-      // the page shown goes: its effects, listeners and timers (its first-render file's `sn$x`)
-      try { g.sn$x?.(); } catch { /* gone already */ }
-      g.sn$x = 0;
+      // the page shown goes: its effects, listeners and timers (`sn$p`, by core.ts's `destroy`)
+      try { if (g.sn$p) destroy(g.sn$p as Page); } catch { /* gone already */ }
+      g.sn$p = 0;
       head.done();
       const body = document.body;
       for (const [from, to] of [[doc.body, body], [doc.documentElement, document.documentElement]] as const) {
@@ -371,7 +372,7 @@ async function prepare(s: State, i: Intent, signal: AbortSignal): Promise<Prepar
       for (const t of document.querySelectorAll('template[id^="sn-t-"]')) T[+t.id.slice(5)] = 1;
       g.sn$b = i.kind == 'traverse';
       if (key != null) g.sn$H?.[+key]?.();
-      if (!g.sn$si) boot?.();
+      g.sn$p = g.sn$si ? 0 : boot?.();
       s.bare = !boot;
     };
     type VT = { updateCallbackDone: Promise<void>; ready: Promise<void>; finished: Promise<void> };
