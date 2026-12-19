@@ -73,6 +73,8 @@ import * as split from '../next/rt/split.js';
 import * as options from '../next/rt/options.js';
 import * as queryLinks from '../next/rt/query-links.js';
 import * as navRt from '../next/rt/nav.js';
+import * as prefetchRt from '../next/rt/prefetch.js';
+import * as resAhead from '../next/rt/res-ahead.js';
 import * as transitionRt from '../next/rt/transition.js';
 import * as focusRt from '../next/rt/focus.js';
 import * as dialogRt from '../next/rt/dialog.js';
@@ -90,9 +92,9 @@ import type { Transport } from '../runtime/app.js';
 const RT = '@tiaforge-ui/sinter/next/';
 /** The modules generated code imports, by specifier (gen/imports.ts `RT_MODULES`). */
 const RT_MODULES: Record<string, object> = {
-  core, dom, if: iff, list, scope, url, 'url-write': urlWrite, 'req-token': reqToken, 'req-token-issue': reqTokenIssue, api, fail, res, 'res-call': resCall, 'res-pager': resPager, 'res-keyset': resKeyset, 'res-page': resPage, 'res-cache': resCache, 'res-back': resBack, 'res-cache-write': resCacheWrite, 'res-embed': resEmbed, 'req-dedupe': reqDedupe, helpers: helpersRt,
+  core, dom, if: iff, list, scope, url, 'url-write': urlWrite, 'req-token': reqToken, 'req-token-issue': reqTokenIssue, api, fail, res, 'res-call': resCall, 'res-pager': resPager, 'res-keyset': resKeyset, 'res-page': resPage, 'res-cache': resCache, 'res-back': resBack, 'res-ahead': resAhead, 'res-cache-write': resCacheWrite, 'res-embed': resEmbed, 'req-dedupe': reqDedupe, helpers: helpersRt,
   events, split, model, exec, handlers, act, form, fields, items, typing, 'signed-in': signedIn, persist, 'res-write': resWrite, 'res-optimistic': resOptimistic, nested: nestedRt,
-  components, lazy: lazyRt, computed, locale: localeRt, clock: clockRt, 'res-refresh': resRefresh, 'res-return': resReturn, 'res-post': resPost, 'res-each': resEach, dev: devRt, options, 'query-links': queryLinks, nav: navRt, transition: transitionRt, focus: focusRt, dialog: dialogRt, remote: remoteRt, tree: treeRt, props: propsRt, sync: syncRt, 'sync-open': syncOpenRt,
+  components, lazy: lazyRt, computed, locale: localeRt, clock: clockRt, 'res-refresh': resRefresh, 'res-return': resReturn, 'res-post': resPost, 'res-each': resEach, dev: devRt, options, 'query-links': queryLinks, nav: navRt, prefetch: prefetchRt, transition: transitionRt, focus: focusRt, dialog: dialogRt, remote: remoteRt, tree: treeRt, props: propsRt, sync: syncRt, 'sync-open': syncOpenRt,
 };
 /** Where the test's own helpers, namespaces and action functions are imported from (no path a page could have). */
 const HELPERS = 'sinter-test:helpers', NS = 'sinter-test:ns:', ACTIONS = 'sinter-test:actions', ACTION_NS = 'sinter-test:actions:';
@@ -170,6 +172,11 @@ export interface NextMount {
   warn(w: RuntimeWarning): void;
   /** stream transports by URL (render()'s mock streams, then `configure({ transport })`): sync.ts's `cfg.transport` */
   transport?: (url: string) => Transport | undefined;
+  /**
+   * render()'s `pages`, described as a build describes them (next-page data, rt/prefetch.ts: opt-in in a build; on in
+   * render(), whose pages take what was prefetched, rt/res-ahead.ts), and the array parameters' reader when one has some
+   */
+  prefetch?: { pages: prefetchRt.PrefetchPage[]; lists?: Parameters<typeof prefetchRt.ahead>[2] };
 }
 
 /**
@@ -200,7 +207,7 @@ export function mountNext(doc: Document, o: NextMount): NextApp {
   }
   let g;
   try {
-    g = generatePage(parts, { format: 'function', helpers: genHelpers, actions: genActions, apis: o.apis, origins: config.origins, todo: todoMode(), split: true, ...(o.locale ? { locale: o.locale } : {}), ...(o.contentNs ? { contentNs: o.contentNs } : {}) });
+    g = generatePage(parts, { format: 'function', helpers: genHelpers, actions: genActions, apis: o.apis, origins: config.origins, todo: todoMode(), split: true, ahead: true, ...(o.locale ? { locale: o.locale } : {}), ...(o.contentNs ? { contentNs: o.contentNs } : {}) });
   } catch (e) {
     const m = (e as Error).message;
     if (/does not generate .* yet/.test(m)) throw new NotGenerated(`${m}\n(render() on the next back end: list the test in test/next/skips.ts with this task, docs/proposals/next-backend.md §4.1)`);
@@ -305,6 +312,7 @@ export function mountNext(doc: Document, o: NextMount): NextApp {
       p.nd = () => { split.arrive(pg, f); nd(); };
     } else if (o.split != 'late') split.arrive(pg, rest, true);
   }
+  if (o.prefetch?.pages.length) prefetchRt.ahead(pg, o.prefetch.pages, o.prefetch.lists);
   if (o.wire != 'late') wireRows(pg);
   const failed = mounting;
   mounting = null;

@@ -103,6 +103,11 @@ export interface GenOpts {
    * the build's nav file is loaded once the rest module ran (its `<template id="sn-n">` script)
    */
   swap?: boolean;
+  /**
+   * next-page data (`prefetch: { data: true }`, opt-in on this back end; render(): on): each resource the generator
+   * can restore takes what another page prefetched for it (rt/res-ahead.ts `ahead`)
+   */
+  ahead?: boolean;
 }
 
 export interface GeneratedPage {
@@ -199,7 +204,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   const name = (base: string) => { let n = base, i = 1; while (taken.has(n)) n = `${base}${i++}`; taken.add(n); return n; };
   const im = new Imports(name);
   // function uses: a token per use, replaced once the code is written (inline, or a const: see `hoisted`)
-  const cx: Cx = { ir, fns: parts.fns, im, name, later, features: parts.features, rows: opts.rowCode == false ? new Map(ir.templates.map((_, i) => [i, null])) : undefined, fn: (i) => `\u0002${i}\u0002`, ...(dev ? { dev } : {}) };
+  const cx: Cx = { ir, fns: parts.fns, im, name, later, features: parts.features, rows: opts.rowCode == false ? new Map(ir.templates.map((_, i) => [i, null])) : undefined, fn: (i) => `\u0002${i}\u0002`, ...(dev ? { dev } : {}), ...(opts.ahead ? { ahead: true } : {}) };
 
   const T = name('T'), PS = name('PS');
   // the mount's page parameter, named once something takes the page

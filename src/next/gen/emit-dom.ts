@@ -31,6 +31,8 @@ export interface Cx {
   rows?: Map<number, string | null>;
   /** the page's handler table (emit-act.ts), once a node has handlers */
   acts?: Acts;
+  /** next-page data on (GenOpts.ahead): restorable resources take what another page prefetched (rt/res-ahead.ts) */
+  ahead?: boolean;
   /** resources Back and Forward restore in the rest module (rt/res-back.ts `backs`: a page without `cache`) */
   backs?: string[];
   /** the compiler's features of the page (`CompiledParts.features`: `fields`…), when known */

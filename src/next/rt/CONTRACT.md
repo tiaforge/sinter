@@ -141,6 +141,17 @@ Import the functions, never `globalThis` timers or `fetch` directly. req.ts's `R
   replace the entry it did not show). A page left before the rest module ran writes nothing.
   What a token come or gone clears (`T.changed`) is stored.ts's `clearStored()` (persisted state `sn:`, `sn:c:`, `sn:p:`),
   which req-token.ts calls and api.ts exports: side-effect free, so neither pulls in the other or res-cache.ts.
+- **Next-page data** (phase 3: opt-in, main's prefetch.ts; default on is phase 4): **prefetch.ts** `ahead(pg, pages,
+  lists?)` gives (the pages as main's build describes them, `PrefetchPage`): a link about to be followed (pointer
+  resting 65 ms, a touch as long, a mouse press at once, focus) requests that page's URL-decided resources ahead
+  (`x-sinter-prefetch`, low priority, no retry; a 401 on one does not start the app's sign-in, api.ts) and stores
+  `sn:p:[url, select, total]` (`{t, items, total}`); resources reading one response share its request; data this page
+  loaded from the same request is handed over without one; entries go after every write (and a prefetch that overlapped
+  one is not kept: the page's own count), after a 401, and when older than 30 s as a page starts. **res-ahead.ts**
+  `ahead` takes: the extension (after the cache's) of every resource the generator can restore, with `GenOpts.ahead`:
+  the entry is removed and, at most 30 s old, shown as a load's data (`loadedAt` null; it revalidates). render() turns
+  both on (its `pages` are described as a build's); a build does not yet (`prefetch: { data: true }` on this back end
+  is not wired into the build: the description module and the rest module's `ahead` are open).
 - **res-back.ts** (phase 3, main's back.ts): Back and Forward restore every resource without `cache` the generator can
   restore (not `call`, `for`, `method="POST"`, `file:`, embedded or `append`): on Back or Forward only (`traversal()`:
   render()'s `env.traversal`, else a swap's `sn$b`, else the load's `back_forward`, or a swap's reload mark `sn:back`,

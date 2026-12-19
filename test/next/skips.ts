@@ -37,7 +37,7 @@ const EARLY = early('main\'s early script (its requests taken by the page module
 // later tasks
 const JOURNAL = later('none yet', 'main\'s journal: a change committed (or a write made) while a load runs is replayed on that load\'s older response; no task yet');
 const VERSIONS = later('none yet', 'main\'s version check (`ETag`) on every reload of a page with a stream: next checks versions only on a `refresh` resource\'s background loads; no task yet');
-const PREFETCH = later('phase 3', 'next-page data (prefetch.ts)');
+const PREFETCH = later('phase 4', 'default on: next-page data is opt-in on the next back end (`prefetch: { data: true }`), these build tests check it on by default');
 const HOLD = later('phase 4', 'a page load\'s morph hold (main\'s head hold script): on the next back end the pagereveal naming is the rest module\'s, so a cross-document load names the next page\'s element only if that ran by its first paint; swaps hold and name it themselves (swap.ts `morphHeld`)');
 // main's interpreter
 const ANCHORS = internals('main\'s anchors of a row that is one branch (an empty comment per row): the next back end gives the branch its own');
@@ -199,16 +199,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'dev warning 35: text formatted in <html lang> at build while the app\'s locale source says another': FIRST_PAINT,
   },
   'test/behaviour/prefetch.test.ts': {
-    'resting on a link requests the page\'s data; the page shows it at once, then revalidates': PREFETCH,
-    'a touch waits as a hover does; a scroll that starts on a link (pointercancel) requests nothing': PREFETCH,
-    'passing over a link quickly requests nothing; a mouse press requests at once': PREFETCH,
-    'a link followed again soon is not requested twice': PREFETCH,
-    'a mutation drops what was prefetched, and a prefetch that overlapped one is not kept': PREFETCH,
-    'resources of the next page that read different parts of one response share one request': PREFETCH,
-    'data this page has from the same request is handed over without a request': PREFETCH,
-    'the target page\'s array parameters are read as lists': PREFETCH,
-    'a paginated resource is prefetched at the page the link names, and the next page shows it, then revalidates': PREFETCH,
-    'keyset and append lists are prefetched at their first page only': PREFETCH,
   },
   'test/behaviour/reactivity-fuzz.test.ts': {
     'random handlers, the memoized page the first paint taken over (every third seed): it agrees with the plain one, and every scope marked whole changes nothing': FIRST_PAINT,
@@ -233,7 +223,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   'test/behaviour/signed-in.test.ts': {
     'the early script > signed out: to sign in before anything renders or is requested': FIRST_PAINT,
     'the early script > signIn a path: to it, the return URL stored as loginRedirect stores it': FIRST_PAINT,
-    'next-page data > a guarded page\'s data is not requested ahead while signed out': PREFETCH,
   },
   'test/behaviour/text-null.test.ts': {
     'null and undefined are empty text: early, at takeover and over constants': FIRST_PAINT,
@@ -382,7 +371,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'a mixed site: the page with data keeps its scripts, the static page has none': BUILD_FILES,
     'sinter({ static }) > the build says why a page ships JavaScript, and how much': BUILD_LOG,
   },
-  'test/vite/stream-handover-size.test.ts': { '*': SWAP },
   'test/vite/stylesheets-first.test.ts': {
     'in a build > firstPaint on: the built stylesheets come before the entry script and its modulepreloads': BUILT_EARLY,
     'in a build > firstPaint off: the built stylesheets come before the entry script and its modulepreloads': BUILT_EARLY,

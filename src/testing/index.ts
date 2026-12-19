@@ -934,7 +934,7 @@ export async function render(html: string, options: RenderOptions = {}): Promise
     throw new Error(`no mock stream for ${url}; pass \`streams: { '${url}': mockStream() }\``);
   };
   if (next) {
-    const nx = next.mountNext(doc, { transport, parts, helpers, manifest, actions, apis, env, ...(lang ? { locale: lang } : {}), ...(contentNs ? { contentNs } : {}), locals: Object.fromEntries(names.map((n, i) => [n, values[i]])), ...(requests ? { requests } : {}), ...(options.wire ? { wire: options.wire } : {}), ...(options.split ? { split: options.split } : {}), warn: (w) => sink.on?.(w) });
+    const nx = next.mountNext(doc, { transport, parts, helpers, manifest, actions, apis, env, ...(lang ? { locale: lang } : {}), ...(contentNs ? { contentNs } : {}), locals: Object.fromEntries(names.map((n, i) => [n, values[i]])), ...(requests ? { requests } : {}), ...(options.wire ? { wire: options.wire } : {}), ...(options.split ? { split: options.split } : {}), ...(ahead.length ? { prefetch: { pages: ahead, ...(ahead.some((p) => p.a) ? { lists } : {}) } } : {}), warn: (w) => sink.on?.(w) });
     app = nx as unknown as App;
     scopeOf = (el) => nx.scope(el);
   } else try { app = mount(doc, {
