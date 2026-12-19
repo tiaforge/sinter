@@ -57,3 +57,33 @@ test('the background refresh and a stream refresh of one URL both in flight (no 
     R.wrap.push(...dd);
   }
 });
+
+test('a server write after the background refresh went out, then a stream refresh of its URL: the write is not lost (the reload sends its own request)', async () => {
+  const states = [{ jobs: [{ id: 1, state: 'queued' }], tag: '"1"' }, { jobs: [{ id: 1, state: 'running' }, { id: 2, state: 'new' }], tag: '"2"' }];
+  const t = { now: 0 };
+  const sent = new Map<RecordedCall, number>();
+  const requests = mockRequests({ 'GET /api/jobs': (call) => { const s = states[sent.get(call) ?? t.now]!; return { status: 200, body: s.jobs, headers: { ETag: s.tag } }; } });
+  const stream = mockStream();
+  // (two resources of one path: the page shares one request per URL, req-dedupe.ts)
+  const r = await render(`
+    <sn-resource name="jobs" src="/api/jobs" key="id" order="id" refresh="10s"></sn-resource>
+    <sn-resource name="all" src="/api/jobs"></sn-resource><b data-sn-text="all ? all.length : 0"></b>
+    <sn-sync src="/api/events"><sn-event name="job" resource="jobs" op="upsert"></sn-event><sn-event name="jobs_changed" resource="jobs" op="refresh"></sn-event></sn-sync>
+    <ul><template data-sn-for="j in jobs"><li data-sn-text="j.state"></li></template></ul>`,
+  { requests, streams: { '/api/events': stream } });
+  const mark = () => { for (const c of requests.calls) sent.has(c) || sent.set(c, t.now); };
+  const tick = async () => { for (let i = 0; i < 5; i++) { await r.flush(); await new Promise((ok) => setTimeout(ok, 0)); } };
+  await r.settle();
+  await r.advance(11_000);
+  mark();
+  expect(requests.pending).toBe(1);
+  // the server adds a job and says so; then that the list changed
+  t.now = 1;
+  stream.emit('job', { id: 2, state: 'new' });
+  await tick();
+  stream.emit('jobs_changed', {});
+  await tick();
+  mark();
+  await r.settle();
+  expect([...r.root.querySelectorAll('li')].map((l) => l.textContent)).toEqual(['running', 'new']);
+});

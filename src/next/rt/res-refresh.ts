@@ -9,7 +9,7 @@
 // clock again. A failure tries again later, the wait doubled each time up to 30 s (never less than `refresh`).
 //
 // The background load is this module's own (res.ts's loads show `loading`): it stores the response as res.ts does
-// (`store`, a copy); a load res.ts starts meanwhile (the URL changed, `refresh()`) wins over it. The version of the data
+// (`store`, a copy); a load res.ts starts meanwhile (the URL changed, `refresh()`, aborting it) wins over it. The version of the data
 // shown is `versions`' (the generator adds it to every resource of a page with `refresh` but `call`, `for`, POST,
 // `file:`): a request wrap (`R.wrap`) keeps each GET response's version by URL. A resource whose load an extension
 // replaced (`r.f`: a POST resource, a `call`) loads in the background through it, quiet as well; it has no version.
@@ -35,13 +35,24 @@ const versionOf = (res: Response) => (res.ok || res.status == 304 ? res.headers.
  * nothing: the data shown, as main's; any other 304 is the error it was).
  */
 const V = new Map<string, string | null | 304>(), T = new Set<string>();
+/**
+ * GETs in flight by URL, `x` once two overlapped (until none is): a response that overlapped another of its URL keeps no
+ * version (which one's body a load stores is not known), so a version is always the response the data came from, as
+ * main's per load. (A resource has one load at a time; two resources of one URL share one request, req-dedupe.ts.)
+ */
+const F = new Map<string, { n: number; x?: 1 }>();
 const W: Wrap = async (c, go) => {
-  const res = await go();
-  if (c.m == 'GET') {
-    if (res.status == 304 && T.has(c.u)) return V.set(c.u, 304), new Response(null, { status: 204 });
-    V.set(c.u, versionOf(res));
+  if (c.m != 'GET') return go();
+  const u = c.u, f = F.get(u) ?? F.set(u, { n: 0 }).get(u)!;
+  if (f.n++) f.x = 1;
+  try {
+    const res = await go();
+    if (res.status == 304 && T.has(u)) return V.set(u, 304), new Response(null, { status: 204 });
+    V.set(u, f.x ? null : versionOf(res));
+    return res;
+  } finally {
+    --f.n || F.delete(u);
   }
-  return res;
 };
 
 /** The version of the data stored, its URL, the response, the base it stored and what `ok` got. */
@@ -106,8 +117,13 @@ const store = (r: Res, b: unknown) => {
 export const refresh = (ms: number): ResExt => (r: VRes, pg: Page) => {
   const m = r.meta, k = () => { const n = pg.ps.x['$meta.' + r.name]; n != null && mark(pg, n); };
   // `wait`: until the next refresh; `due`: one fell due while hidden
-  let t: unknown, wait = ms, due = 0;
-  const c = new AbortController();
+  // `c`: the background load's request, if one runs
+  let t: unknown, wait = ms, due = 0, c: AbortController | undefined;
+  // a load of res.ts's (`refresh()`, a stream's reload) replaces the background one (main's: one load per resource at a
+  // time): its request is aborted before the load's goes out, so a shared request (req-dedupe.ts) is not joined and
+  // its older response is not stored, nor its version taken
+  const load = r.load;
+  r.load = () => (c?.abort(), load());
   const arm = () => { clear(t); t = timeout(fire, Math.round(wait * (0.9 + random() * 0.2)), 'clock'); };
   const fire = async () => {
     if (hidden()) return void (due = 1);
@@ -125,7 +141,7 @@ export const refresh = (ms: number): ResExt => (r: VRes, pg: Page) => {
     try {
       // a load an extension replaced (a POST resource, `call`): that load, in the background too, its result stored
       // (no version)
-      const i = { signal: c.signal, priority: r.o.lo ? 'low' as const : void 0 }, res = r.f ? null : await raw(u, { ...i, retry: false });
+      const i = { signal: (c = new AbortController()).signal, priority: r.o.lo ? 'low' as const : void 0 }, res = r.f ? null : await raw(u, { ...i, retry: false });
       if (gone()) return;
       const s = r.vs;
       if (res && s && same(r, u)) {
@@ -142,7 +158,8 @@ export const refresh = (ms: number): ResExt => (r: VRes, pg: Page) => {
       }
       wait = ms;
     } catch (e) {
-      if (gone() || isAbort(e)) return;
+      // (replaced by a load of res.ts's: its clock, if it fails too, this one's)
+      if (gone() || isAbort(e)) return void (pg.x || arm());
       // a 401 that took the token: signed out (res.ts's load says so)
       if ((e as SinterError).status == 401 && R.so?.(u)) return void r.load();
       const known = m.error;
@@ -159,5 +176,5 @@ export const refresh = (ms: number): ResExt => (r: VRes, pg: Page) => {
     arm();
   });
   const off = listen('visibilitychange', () => { if (due && !hidden()) { due = 0; void fire(); } });
-  pg.o.push(() => { clear(t); off(); c.abort(GONE); });
+  pg.o.push(() => { clear(t); off(); c?.abort(GONE); });
 };

@@ -188,7 +188,9 @@ Import the functions, never `globalThis` timers or `fetch` directly. req.ts's `R
   `visibilitychange`), while a load runs, with no URL or signed out; a 401 that took the token reloads through res.ts.
   Versions: an `R.wrap` (installed with the first `refresh`) keeps each GET response's `ETag` / `Last-Modified` by
   URL; a background response with the version of the data shown (its base unchanged since, `r.vs`) or a 304 stores
-  nothing, calls `r.ok` with what the stored load gave and moves `loadedAt`. A load res.ts starts meanwhile wins.
+  nothing, calls `r.ok` with what the stored load gave and moves `loadedAt`. A load res.ts starts meanwhile wins:
+  `r.load()` (`refresh()`, a stream's reload) aborts the background request first (so req-dedupe.ts does not join it),
+  a changed URL drops its answer. A GET response that overlapped another of its URL keeps no version (main: per load).
   `versions` (the generator adds it to every resource of a page with a stream or a `refresh` but `call`, `for`, POST
   and `file:`; main's versions on such a page): res.ts's loads follow the same rule, through `r.set` (a load's
   response is a `set` after `loadedAt` moved). A 304 to a URL whose data has a version is answered by the wrap as an
