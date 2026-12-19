@@ -12,7 +12,7 @@ import { apiOrigins, runtimeApi, type ApisDef } from '../../compiler/apis.js';
 import { dateTablesCode } from '../../compiler/date-tables.js';
 import type { CompileOptions, CompiledParts, HelperManifest } from '../../compiler/types.js';
 import { localSignIn } from '../../compiler/url-code.js';
-import { compactIR, type IR } from '../../ir.js';
+import { compactIR, type IR, type ResourceDef } from '../../ir.js';
 import { emitRoots, emitTemplate, reachable, rowTemplates, type Cx } from './emit-dom.js';
 import { branches } from './branches.js';
 import { actionTokens, emitResources } from './emit-res.js';
@@ -466,13 +466,25 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
  * paint pass, so the draw leaves it empty: a branch the page-load cache's data shows around one would paint without it,
  * and what follows it would move when the runtime fills it (RealWorld's article on a repeat visit: `<md-view>`, CLS
  * 0.36). The resources that pick such a branch (emit-draw.ts `cmpGated`) are drawn without their cache entry (as
- * loading: the branch is the runtime's, rendered whole, as on a first visit).
+ * loading: the branch is the runtime's, rendered whole, as on a first visit). A resource with `then` is drawn without
+ * its embedded data (the draw does not run `then`, which the runtime runs on that data at mount: the draw paints the
+ * resource loading, or from its cache entry; CONTRACT.md "Draw pass" 2), but a `file:` one (a constant, never loaded:
+ * the draw refuses it with `then`). Its cache entry is drawn as any (exec.ts: no `then` for data a cache showed). A
+ * `for` resource is drawn without its cache (res-each.ts: res-cache.ts finds no entry for it).
  */
 function drawIR(ir: Cx['ir'], fns: string[]): Cx['ir'] {
-  if (!ir.resources.some((r) => r.cache != null)) return ir;
-  const gated = cmpGated(ir, fns);
-  if (!ir.resources.some((r) => r.cache != null && gated.has(r.name))) return ir;
-  return { ...ir, resources: ir.resources.map((r) => { if (r.cache == null || !gated.has(r.name)) return r; const { cache: _, ...rest } = r; return rest; }) };
+  const off = (r: ResourceDef) => r.then != null && !r.fx && r.data != null;
+  if (!ir.resources.some((r) => off(r) || r.cache != null)) return ir;
+  const gated = ir.resources.some((r) => r.cache != null) ? cmpGated(ir, fns) : new Set<string>();
+  if (!ir.resources.some((r) => off(r) || (r.cache != null && (r.each || gated.has(r.name))))) return ir;
+  return {
+    ...ir, resources: ir.resources.map((r) => {
+      const x = { ...r };
+      if (off(r)) delete x.data;
+      if (r.each || gated.has(r.name)) delete x.cache;
+      return x;
+    }),
+  };
 }
 
 /** The rest module's (or a page built whole: its mount's) last line with swaps on: the build's nav file, `<template id="sn-n">`'s script cloned (no script URL from a string). */

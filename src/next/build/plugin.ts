@@ -422,15 +422,15 @@ export const drawLoader = (): string =>
 
 /**
  * Whether a page's first frame waits for data its draw cannot draw (CONTRACT.md "Draw pass" 7): a resource requested at
- * mount (no `when`) over HTTP (not a `call`: the app's own code, e.g. Caley's notifications) whose data is not embedded,
- * and that the draw does not draw from the early requests' responses nor the HTML requests (`drawn`: requested early,
+ * mount (no `when`) over HTTP (not a `call`: the app's own code, e.g. Caley's notifications) whose data is not embedded
+ * (or is, under a `then`: the draw paints it loading, gen/index.ts `drawIR`), and that the draw does not draw from the early requests' responses nor the HTML requests (`drawn`: requested early,
  * not `cmpGated`, no `then`; or requested by a `<link rel="preload" as="fetch">`). RealWorld's article waits (its body
  * is a component's script), its profile too; its home
  * does not: its articles are drawn, and its tags (a link's) the first-render file requested at the first frame renders
  * soon enough (preloading it too: FCP +24 ms, its articles' LCP the same; measured, CONTRACT.md "Draw pass" 7).
  */
-export const waitsForData = (rs: ReadonlyArray<{ name: string; data?: number | null; when?: number | null; call?: unknown; then?: number | null }>, drawn: ReadonlySet<string> = new Set()) =>
-  rs.some((x) => x.data == null && x.when == null && !x.call && !(drawn.has(x.name) && x.then == null));
+export const waitsForData = (rs: ReadonlyArray<{ name: string; data?: number | null; when?: number | null; call?: unknown; then?: number | null; fx?: 1 }>, drawn: ReadonlySet<string> = new Set()) =>
+  rs.some((x) => (x.data == null || (x.then != null && !x.fx)) && x.when == null && !x.call && !(drawn.has(x.name) && x.then == null));
 
 /** The resources a draw module draws from the early requests' responses: those requested early but not `cmpGated`. */
 const drawnEarly = (early: string[], parts: { ir: object; fns: string[] }): Set<string> => {

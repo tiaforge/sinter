@@ -22,6 +22,8 @@ modules['/src/math.ts'] = { twice: (n: number) => n * 2 };
 modules['/src/crypto.ts'] = { sha256: async (s: string) => `#${s}` };
 const sn$im = (s: string) => modules[s] ?? (() => { throw new Error(`no module ${s}`); })();
 const g = globalThis as any;
+// (a page with a server-event stream, `messages`: the mount opens it; nothing is sent here)
+g.EventSource ??= class { readyState = 0; close() {} addEventListener() {} removeEventListener() {} };
 
 const pages: core.Page[] = [];
 afterEach(() => {
@@ -140,4 +142,52 @@ test('a cache entry over a component with a script: the draw leaves the branch t
     delete modules['/src/components/x-fill.html.script.js'];
     sessionStorage.clear();
   }
+});
+
+// A resource's `then` runs when its data comes, embedded data included; the draw runs no `then`, so it draws such a
+// resource without its embedded data (gen/index.ts `drawIR`): loading. The runtime then shows the data and runs `then`
+// as without a draw, correcting what was drawn in the same task (CONTRACT.md "Draw pass" 4, 5). A cache entry is drawn
+// (no `then` for data a cache showed, exec.ts): the same as the runtime's.
+describe('`then` over cached or embedded data: the runtime shows the data (and runs `then` on embedded data)', () => {
+  const html = (attrs: string) => `<!doctype html><html><head><title>t</title></head><body><main data-sn-state="{ n: 0 }"><button data-sn-on-click="n = 5">w</button>
+<sn-resource name="accounts" src="/api/accounts" key="id" order="name"${attrs} then="n = $result ? $result.length : -1"></sn-resource>
+<p data-sn-text="'n ' + n"></p><ul><template data-sn-for="a in accounts" data-sn-key="a.id"><li data-sn-text="a.name"></li></template></ul>
+<template data-sn-if="$meta.accounts.loading"><p class="l">loading</p></template><p class="after">after</p></main></body></html>`;
+  // (an entry is written sorted, as the data was)
+  const items = [{ id: 2, name: 'b' }, { id: 1, name: 'a' }];
+  for (const how of ['cache', 'embedded'] as const) test(how, () => {
+    FIXTURES['d-then-x'] = { html: html(how == 'cache' ? ' cache' : '') };
+    try {
+      const parts = () => compileFixture('d-then-x', how == 'embedded' ? { embed: true } : {});
+      const opts = { format: 'function' as const, todo: 'skip' as const, ...fixtureOpts('d-then-x') };
+      const d = generatePage(parts(), { ...opts, draw: true, shareT: true });
+      expect(d.drawReason).toBeUndefined();
+      if (how == 'cache') sessionStorage.setItem(`sn:c:${JSON.stringify(['/api/accounts', null, null])}`, JSON.stringify({ t: Date.now(), items: [...items].reverse() }));
+      else {
+        const s = Object.assign(document.createElement('script'), { type: 'application/json', textContent: JSON.stringify(items) });
+        s.setAttribute('data-sn', String(parts().ir.resources[0]!.data));
+        document.head.append(s);
+      }
+      setEnv({ href: () => 'http://localhost/', fetch: () => new Promise<Response>(() => {}) });
+      const alone = generatePage(parts(), opts), a = box(alone);
+      mount(alone, a);
+      expect(a.querySelector('ul')!.textContent).toBe('ab');
+      // (`then` ran on the embedded data; the cache's entry is shown without a response: no `then`)
+      expect(a.querySelector('p')!.textContent).toBe(how == 'cache' ? 'n 0' : 'n 2');
+      const b = box(d);
+      (new Function('sn$im', d.draw!)(sn$im) as (r: ParentNode) => unknown[])(b);
+      // embedded: drawn loading (no item, `then` not run); cached: the entry (and loading: it revalidates)
+      expect(b.querySelector('ul')!.textContent).toBe(how == 'cache' ? 'ab' : '');
+      expect(b.querySelector('.l')).not.toBeNull();
+      expect(b.querySelector('p')!.textContent).toBe('n 0');
+      const after = b.querySelector('.after');
+      mount(d, b);
+      expect(bare(b)).toBe(bare(a));
+      expect(b.querySelector('.after')).toBe(after);
+    } finally {
+      delete FIXTURES['d-then-x'];
+      sessionStorage.clear();
+      for (const s of document.head.querySelectorAll('script[data-sn]')) s.remove();
+    }
+  });
 });

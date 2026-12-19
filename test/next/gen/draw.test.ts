@@ -21,6 +21,9 @@ modules['/src/math.ts'] = { twice: (n: number) => n * 2 };
 modules['/src/crypto.ts'] = { sha256: async (s: string) => `#${s}` };
 const sn$im = (s: string) => modules[s] ?? (() => { throw new Error(`no module ${s}`); })();
 
+// (a page with a server-event stream, `messages`: the paint pass opens it; nothing is sent here)
+(globalThis as any).EventSource ??= class { readyState = 0; close() {} addEventListener() {} removeEventListener() {} };
+
 const page = (body: string, lang = '') => `<!doctype html><html${lang}><head><title>t</title></head><body>${body}</body></html>`;
 const W = (fields: string) => `<button id="w" data-sn-on-click="${fields}">w</button>`;
 
@@ -161,6 +164,17 @@ const EXTRA: Record<string, Fixture> = {
   <template data-sn-if="!$meta.contacts.loadedAt"><p class="loading">Loading</p></template>
 </main>`),
   },
+  // a `then` over cached data: drawn from the entry, as the paint pass (no `then` for data a cache showed); over
+  // embedded data: drawn loading (gen/index.ts `drawIR`; draw-adopt.test.ts: the runtime shows it and runs `then`)
+  'd-then': {
+    html: page(`<main data-sn-state="{ n: 0 }">${W('n = 5')}
+<sn-resource name="accounts" src="/api/accounts" key="id" cache order="name" then="n = $result ? $result.length : -1"></sn-resource>
+<sn-resource name="me" src="/api/me" then="n = n + 1"></sn-resource>
+<p data-sn-text="'n ' + n + ' ' + $meta.accounts.loading + ' ' + !!$meta.me.loadedAt"></p>
+<ul><template data-sn-for="a in accounts" data-sn-key="a.id"><li data-sn-text="a.name"></li></template></ul>
+<template data-sn-if="$meta.accounts.loading"><p class="l">loading accounts</p></template><template data-sn-if="n"><b>then ran</b></template>
+</main>`),
+  },
 };
 Object.assign(FIXTURES, EXTRA);
 
@@ -245,7 +259,7 @@ function both(g: GeneratedPage, st: State = {}): { paint: string; draw: string }
 }
 
 /** The pages the draw covers, and why the others are not. */
-const COVERED = ['text', 'values', 'branches', 'lists', 'lets', 'rows', 'choice', 'runs', 'helpers', 'early', 'inline', 'single', 'd-guard', 'home', 'articles', 'd-pager', 'd-persist', 'components', 'contacts', 'd-click', 'd-when', 'd-nested', 'd-models', 'd-embed', 'd-token', 'd-contacts', 'guard', 'guard-if', 'd-form', 'd-url', 'd-dates'];
+const COVERED = ['text', 'values', 'branches', 'lists', 'lets', 'rows', 'choice', 'runs', 'helpers', 'early', 'inline', 'single', 'd-guard', 'home', 'articles', 'd-pager', 'd-persist', 'components', 'contacts', 'd-click', 'd-when', 'd-nested', 'd-models', 'd-embed', 'd-token', 'd-contacts', 'guard', 'guard-if', 'd-form', 'd-url', 'd-dates', 'd-then'];
 
 describe('the draw module draws what the paint pass paints', () => {
   for (const name of Object.keys(FIXTURES)) {
@@ -398,6 +412,9 @@ describe('states', () => {
     ['`$url`: no pattern', 'd-url', { href: 'http://localhost/y?user=u&tab=v&tags=c' }, 'u|v||c'],
     ['forms: no error yet', 'd-form', {}, 'no error'],
     ['forms: their data embedded', 'd-form', { data: { me: { name: 'Ada' } } }, 'n3'],
+    ['`then` over the cache: no entry', 'd-then', {}, 'loading accounts'],
+    // (exec.ts: no `then` for data a cache showed: the entry is drawn as the paint pass shows it)
+    ['`then` over the cache: an entry', 'd-then', { session: { [`sn:c:${JSON.stringify(['/api/accounts', null, null])}`]: JSON.stringify({ t: Date.now(), items: [{ id: 1, name: 'a' }, { id: 2, name: 'b' }] }) } }, '<li>a</li><li>b</li>'],
   ];
   for (const [what, name, st, has] of cases) {
     test(`${name}: ${what}`, () => {

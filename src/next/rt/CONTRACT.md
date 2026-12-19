@@ -971,7 +971,10 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    mount's `hold()`, tested at once; a drawing again tests again). A branch a
    resource's page-load cache entry would show is not drawn when it holds a component's script (`cmpGated`, as in 11:
    the draw leaves the script's element empty, so what follows would move when the runtime fills it; gen/index.ts
-   `drawIR`). DP-A's
+   `drawIR`). A resource with `then` is drawn without its embedded data (p4-drawcov, 2026-12-19): the runtime runs
+   `then` on it at mount, which the draw does not run, so the draw paints it loading and the runtime's paint pass
+   corrects it (4, 5; draw-adopt.test.ts); a cache entry under `then` is drawn as any (exec.ts runs no `then` for data
+   a cache showed: the paint pass shows the same). DP-A's
    equality test: drawn DOM == paint-pass DOM for every fixture page and state.
 3. **The queue.** `self.sn$q`: a flat array, three entries per template instance it made, in the order it made them:
    `t, first, last` (`t` the template id, the index in `T`; `first` / `last` the instance's first and last top-level

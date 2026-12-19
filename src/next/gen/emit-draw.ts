@@ -441,8 +441,9 @@ function resources(d: DrawIn, early: Set<string>, F: (i: number) => string, need
   for (const r of ir.resources) {
     if (r.paginate?.mode == 'keyset') no('keyset pagination');
     if (r.paginate && r.call) no('a paginated `call` resource');
-    // (a `then` runs when data comes: in the first frame only from embedded data or the page-load cache)
-    if (r.then != null && (r.data != null || r.cache != null)) no('a resource\'s `then` over embedded or cached data');
+    // (a `then` runs when data comes: in the first frame only from embedded data, which gen/index.ts `drawIR` leaves
+    // out for the draw, but a `file:` resource's constant, which never loads; not for data a cache showed, exec.ts)
+    if (r.then != null && r.data != null) no('a `file:` resource\'s `then`');
     // (`refresh` changes nothing of the first frame: its first load is any resource's)
     if (r.each || r.fx || r.body != null) no('`each`, `file:` or POST resources');
     if (!r.call && r.u == null) no(`resource \`${r.name}\` without a URL`);
