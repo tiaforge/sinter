@@ -286,10 +286,10 @@ describe.skipIf(!chromium)('in Chromium, on the built site', () => {
     await p.waitForFunction(() => document.getElementById('b')?.textContent !== '');
     expect(await text(p, 'b')).toBe('Only on the second page 0 for $& and $1');
     expect((await text(p, 'all'))!.split('|')).toHaveLength(N);
-    // (a swap: the document was requested once; the config module ran once on main, and again for the page swapped in on
-    // the next back end, whose page scripts each bundle the app's modules: app modules run per page there, CONTRACT.md "Swaps")
+    // (a swap: the document was requested once; the config module ran once, on the next back end too, where each page's
+    // script bundles it: it exports nothing, so its body runs once per document, CONTRACT.md "Swaps")
     expect(documents).toEqual(['/en/']);
-    expect(await top(p)).toHaveLength(process.env.SINTER_BACKEND == 'next' ? 4 : 2);
+    expect(await top(p)).toHaveLength(2);
     await p.goBack();
     await p.waitForFunction(() => document.getElementById('e')?.textContent === 'Shown early' && !document.getElementById('b'));
     await p.click('#more');

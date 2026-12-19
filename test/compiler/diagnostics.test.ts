@@ -185,8 +185,8 @@ const BUILD_ONLY = ['SN343', 'SN534', 'SN533', 'SN520', 'SN521', 'SN522', 'SN523
 const LIBRARY_ONLY = ['SN337', 'SN337', 'SN339', 'SN537'];
 /** Codes of build-time expansion, which needs `prerender`: SN536 (the expansion limit) in test/compiler/unroll-nested.test.ts and test/compiler/constant-trees.test.ts. */
 const PRERENDER_ONLY = ['SN536'];
-/** With `sinter({ swap: true })` only: fixtures in test/compiler/permanent.test.ts. */
-const SWAP_ONLY = ['SN540'];
+/** With `sinter({ swap: true })` only: fixtures in test/compiler/permanent.test.ts; SN549 (an app module that runs again on each swap, the next back end's build and dev server) in test/vite/swap-once.test.ts. */
+const SWAP_ONLY = ['SN540', 'SN549'];
 /** The plugin's options, checked by `project()`: SN348 (an option that is removed) in test/apis.test.ts. */
 const OPTIONS_ONLY = ['SN348'];
 /** What the helpers' modules write into their parameters (`helperWrites`, read from their source): SN214 in test/behaviour/pure-helpers.test.ts. */
