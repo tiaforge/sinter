@@ -1371,8 +1371,10 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
     minute. The page shown's streams (`f`) and the parked ones (`k`) stay.
   - A `<sn-sync>` URL is a literal path from `/` or an `https://` origin (SN207), so the next page's first module,
     resolving it against the page shown's URL as the swap prepares (sync-open.ts `open`), gets the URL its page has.
-  - Configured transports (`configure({ transport })`) are not handed over until app modules run once per document
-    (phase 4): their connection closes with the page and the next page opens its own (accepted, phase 3).
+  - Configured transports (`configure({ transport })`) are not handed over: their connection closes with the page and
+    the next page opens its own (accepted, phase 3). Phase 4's once per document is for modules that export nothing and
+    do something (app modules, above): a config module that only configures runs per page, so its factory is each
+    page's own and cannot be compared.
 - Not yet: the kept elements' rows and branches are not adopted by the next page's code (main's `handOver`): a kept
   element that binds renders again; another origin's module scripts on the next page do not run (a script element
   from code would need a Trusted Types policy).
