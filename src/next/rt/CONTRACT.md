@@ -1183,3 +1183,34 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   there), 50 to 70 ms later on contacts (gate, phase 3). Pages without streams import nothing of it.
 - Not here: the stream handover of swaps (main's sse-handover.ts: navigation, phase 3), main's journal (writes made
   while a load runs replayed on its response) and its version check on every reload of a stream page.
+
+## Swaps (phase 3: rt/swap.ts, gen/index.ts `swap`, build/plugin.ts nav file, html.ts `nav`)
+
+- `sinter({ swap: true })`, builds: each page of the swap list (vite.ts `swapPages`, main's list) gets
+  `<template id="sn-n"><script async fetchpriority="low" src="/assets/app-nav-<hash>.js"></script></template>` at the
+  end of its body; its rest module (or, built whole, its mount) clones it as its last step (gen `NAV_LOAD`): the build's
+  nav file, one classic script per swap list (an origin's), rt/swap.ts with the list. It holds no page runtime and runs
+  once per document (`self.sn$N`). A click before it has run is a page load; nothing else waits for it. Dev serves no
+  nav file: every navigation is a load there (so no dev-only check of a swap is possible).
+- A page with swaps: its first-render module runs its mount through `self.sn$w` when set (the swap that loads the file
+  takes the mount for its commit), else at once, and keeps its destroy in `self.sn$x`. The head file keeps its table of
+  page functions in `self.sn$H` (its `data-sn-head` index). A page without a draw module also has its first-render
+  script as `<template id="sn-f">` (the swap's way to run it).
+- The swap (main's swap.ts + swap-run.ts, same rules): the Navigation API's `navigate` event (with `sourceElement`) for a
+  same-origin URL of the list; the HTML fetched by `XMLHttpRequest` with `responseType = 'document'` (no HTML parsed from
+  a string: Trusted Types hold without a policy; test/vite/trusted-types.test.ts); its first-render script cloned from
+  its `sn-f` template (scripts the XHR parser made never run; a template's do once cloned) and run with `sn$w` set; its
+  new stylesheets loaded and held; then one task: `sn$x()` (the page shown destroyed), head (title, stylesheets by URL
+  or text: the CSS branches' `<style>`), `<html>`/`<body>` attributes, body swapped around the kept elements, the draw
+  globals reset (`sn$q`, `sn$e` 0; `sn$si`, `Symbol.for('sinter.er')` gone; `sn$T` the `sn-t-N` templates the new
+  body has: no draw runs on a swap), `Symbol.for('sinter.traverse')`, the next page's head function (facts, guard, early
+  requests), then its mount. `sn-page` on `document` after each swap (and once when the nav file starts).
+- The page registry api.ts `instance()` reads (res.ts `pages`) is the document's (`Symbol.for('sinter.live')`): app
+  code a page's script ran finds the page shown after a swap.
+- **App modules run per page** (decided for phase 3; once per document is phase 4): each page's first-render file
+  bundles the app's modules (config, helpers, actions, islands) and its own runtime, so a swap runs them again for the
+  page it swaps in, when its file loads (before the commit). Module-level state is not kept across a swap; listeners
+  and timers a module sets at its top level are set again. Main runs each once per document.
+- Not yet: the kept elements' rows and branches are not adopted by the next page's code (main's `handOver`): a kept
+  element that binds renders again; another origin's module scripts on the next page do not run (a script element
+  from code would need a Trusted Types policy).

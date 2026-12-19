@@ -322,6 +322,11 @@ link's `#hash` is scrolled to, and the new title is announced to screen readers.
   page's body (`SN540`). App modules run once per document: per-page work goes in a listener for
   `sn-page`, which `document` gets after each page mounts, the first one included
   (`e.detail.kind` is `load`, `push`, `replace` or `traverse`).
+- On the next back end (`backend: 'next'`), app modules run again for each page a swap brings in (each
+  page's script carries them): state kept at a module's top level starts again, and listeners or timers a
+  module sets at its top level are set again. Keep per-page work in `sn-page` there too. Its swaps start once
+  the page's code has loaded after the first render (a link clicked before that loads the page), not in
+  `vite dev`, and another origin's module scripts on the next page do not run.
 - Another origin's module scripts on the next page (an analytics beacon your CDN injects) run after the swap,
   once per document, with their `integrity` checked, as on a load. The swap does not wait for them, and one that
   does not load (blocked by an extension) does not stop it: only the app's own modules do.
