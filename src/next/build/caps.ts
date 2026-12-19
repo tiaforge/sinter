@@ -45,8 +45,12 @@ export const CAPS = {
     // One delivery (2026-12-18: the head file, the draw script loading the first-render file; the early code and the
     // draw's templates out of the first-render file, which alone is counted now): index 12722, article 37522, profile
     // 12306, editor 11330, login 10681, register 10494, settings 10991; weather 10893 (caps lowered)
-    realworld: { 'index.html': 12800, 'article.html': 37632, 'profile.html': 12416, 'editor.html': 11392, 'login.html': 10752, 'register.html': 10496, 'settings.html': 11008 },
-    weather: { 'index.html': 10944 },
+    // The page's HTML templates counted too (2026-12-19, user decision; a one-time re-baseline, the counted thing
+    // changed), reached (scripts + templates): index 12692 + 843 = 13535, article 36808 + 1032 = 37840, profile 12237 +
+    // 837 = 13074, editor 11164 + 660 = 11824, login 10515 + 360 = 10875, register 10328 + 359 = 10687, settings 10821
+    // + 645 = 11466; weather 10438 + 516 = 10954 (each rounded up to the next 128 B)
+    realworld: { 'index.html': 13568, 'article.html': 37888, 'profile.html': 13184, 'editor.html': 11904, 'login.html': 10880, 'register.html': 10752, 'settings.html': 11520 },
+    weather: { 'index.html': 11008 },
   } as Record<string, Record<string, number>>,
   file: { realworld: 68 * 1024 } as Record<string, number>,
   /** script files before first render (§4.4 structure checks) */
