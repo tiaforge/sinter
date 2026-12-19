@@ -5,7 +5,7 @@
 // it writes once, in the wire pass it becomes an effect. Its value function `f` is evaluated with the current scope;
 // a throw keeps the element's old value. A writer does not write a value equal to what the node already shows (a
 // painted value is not written again by the wire pass; an unchanged `src` does not reload).
-import { C, DRAW, bind, under, type Fn, type Make, type Owner, type Page } from './core.js';
+import { C, DRAW, PROPS, bind, under, type Fn, type Make, type Owner, type Page } from './core.js';
 import { STYLE_BAD, urlAllowed } from '../../shared/safe.js';
 
 declare const __SN_DEV__: boolean | undefined;
@@ -151,9 +151,13 @@ export function put(f: Node, ref: Node): void {
   else r.insertBefore(x ?? f, ref);
 }
 
-/** Runs every effect `o` holds again, nested owners' too (a row's item changed, a choice's props): each writes what differs. */
+/**
+ * Runs every effect `o` holds again, nested owners' too (a row's item changed, a choice's props): each writes what
+ * differs. Once props.ts is in, its own (`C.ag`): not into a component whose props are the same values.
+ */
 export function again(o: Owner): void {
   // (an owner is an array, an effect has `f`, a cleanup neither)
+  if (PROPS && C.ag) return C.ag(o);
   for (const x of [...o] as any[]) x.map ? again(x) : x.f && !x.x && under(x.p, x.s, x.o, x.f);
 }
 

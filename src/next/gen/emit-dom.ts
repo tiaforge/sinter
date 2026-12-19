@@ -165,8 +165,9 @@ function binding(cx: Cx, nd: NodeDef, b: Binding): string | null {
     case 'prop': return `${dom('prop')}(${E}, ${lit(b.n)}, ${value()}, ${deps(b)});`;
     case 'if': return `${cx.im.rt('if', 'when')}(${E}, ${b.x}, ${value()}, ${deps(b)}${b.z != null ? `, ${b.z}` : ''});`;
     // (the fifth argument, each case's props name, is not in CONTRACT.md yet: see the task 1.7 report)
-    case 'ch': return `${cx.im.rt('if', 'choice')}(${E}, ${lit(b.c)}, ${value()}, ${deps(b)}, ${lit(b.c!.map((t) => cx.ir.templates[t]!.item))});`;
-    case 'for': return `${cx.im.rt('list', 'list')}(${E}, ${b.x}, ${value()}, ${deps(b)}, ${listDef(cx, b.x!)});`;
+    // (the seventh, the writes inside a value it reads: props.ts; rt/CONTRACT.md)
+    case 'ch': { const D = inside(cx, b.d ?? []); return `${cx.im.rt('if', 'choice')}(${E}, ${lit(b.c)}, ${value()}, ${deps(b)}, ${lit(b.c!.map((t) => cx.ir.templates[t]!.item))}, [], ${lit(D)});`; }
+    case 'for': return `${cx.im.rt('list', 'list')}(${E}, ${b.x}, ${value()}, ${deps(b)}, ${listDef(cx, b.x!, b)});`;
     // (emit-act.ts: `on(E, id)` and the model's value, `handlerCalls`)
     case 'on': case 'model': return null;
     // a component's root (`[class, props, state keys]`) or a ref (`[root state, name]`): rt/components.ts; its state writes
@@ -180,11 +181,27 @@ function binding(cx: Cx, nd: NodeDef, b: Binding): string | null {
 }
 
 /**
+ * The writes that reach one of dependency nodes `d` from inside the value it reads (main's `inside`): a written path
+ * longer than the dependency's, or one that ends in `**` at or above it (props.ts: what the props hold may have changed
+ * in place).
+ */
+export function inside(cx: Cx, d: Array<number | string>): number[] {
+  const ps = cx.ir.ps!, depth = (n: number) => { let k = 0; for (let m = n; m >= 0; m = ps.p[m]!) k++; return k; };
+  const out: number[] = [];
+  ps.r.forEach((es, w) => {
+    if (es && es.some((e) => { const n = typeof e == 'number' ? e : e[0] as number; return d.includes(n) && (ps.k?.[w] == '**' ? depth(w) - 1 <= depth(n) : depth(w) > depth(n)); })) out.push(w);
+  });
+  return out;
+}
+
+/**
  * A list's `ListDef` (src/next/rt/list.ts) from its template `id`: names, key, flags, and row code (`r`) for a simple
  * template, else its rows' dependency nodes (`d`).
  */
-function listDef(cx: Cx, id: number): string {
+function listDef(cx: Cx, id: number, b: Binding): string {
   const t = cx.ir.templates[id]!, p: string[] = [`i: ${lit(t.item)}`];
+  // a component's definition (its row's item the props): the writes inside a value the list reads (props.ts)
+  if (t.item?.startsWith('$p')) p.push(`pd: ${lit(inside(cx, b.d ?? []))}`);
   if (t.index) p.push(`x: ${lit(t.index)}`);
   // (the internal index name: the runtime's default `$i<id>` is the compiler's)
   if (t.ii && t.ii != `$i${id}`) p.push(`ii: ${lit(t.ii)}`);

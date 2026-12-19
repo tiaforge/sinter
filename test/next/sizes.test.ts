@@ -15,14 +15,15 @@ const rt = resolve(__dirname, '../../src/next/rt');
  * kept too (a module that only hooks in, as handover.ts, has no export: the package's `sideEffects: false` would drop
  * it); `also`: other modules kept whole as well (to measure what `file` adds to them, subtract their own measure);
  * `only`: the exports of `file` kept (default all). `draw`: with the draw pass's adoption (core.ts `DRAW`), which the build
- * compiles out of a page with no draw module (as here by default; `DRAW` itself is no export a page imports).
+ * compiles out of a page with no draw module (as here by default; `DRAW` itself is no export a page imports). `props`: with
+ * the calls of props.ts's hooks (core.ts `PROPS`), compiled out of a page with no component that props.ts compares.
  */
-async function gz(file: string, also: string[] = [], only?: string[], draw = false): Promise<number> {
-  const all = [file, ...also], names = all.map((f, i) => [...readFileSync(f, 'utf8').matchAll(/^export (?:async )?(?:function|const|let|class) (\w+)/gm)].map((m) => m[1]).filter((n) => n != 'DRAW' && n != 'DEV' && (i || !only || only.includes(n!))));
+async function gz(file: string, also: string[] = [], only?: string[], draw = false, props = false): Promise<number> {
+  const all = [file, ...also], names = all.map((f, i) => [...readFileSync(f, 'utf8').matchAll(/^export (?:async )?(?:function|const|let|class) (\w+)/gm)].map((m) => m[1]).filter((n) => n != 'DRAW' && n != 'DEV' && n != 'PROPS' && (i || !only || only.includes(n!))));
   const entry = all.map((f, i) => `import { ${names[i]!.map((n) => `${n} as ${n}_${i}`)} } from ${JSON.stringify(f)};`).join('\n') +
     `\nglobalThis.x = [${names.flatMap((l, i) => l.map((n) => `${n}_${i}`))}];\n`;
   const out = await build({
-    configFile: false, logLevel: 'silent', define: { __SN_DRAW__: String(draw), __SN_DEV__: 'false' },
+    configFile: false, logLevel: 'silent', define: { __SN_DRAW__: String(draw), __SN_DEV__: 'false', __SN_PROPS__: String(props) },
     plugins: [{
       name: 'entry', enforce: 'pre',
       async resolveId(id, importer, o) {
@@ -92,6 +93,17 @@ describe('runtime byte budgets', () => {
     const all = ['core', 'env', 'dom', 'if', 'list', 'events'].map((m) => `${rt}/${m}.ts`);
     const n = await gz(all[0]!, all.slice(1), undefined, true) - await gz(all[0]!, all.slice(1));
     console.log(`draw adoption: +${n} B gzip -9 (pages with a draw module only)`);
+    expect(n).toBeGreaterThan(0);
+  }, 60_000);
+
+  // phase 2 (PROPS): what the calls of props.ts's hooks add to a page with a choice or a component used inside itself
+  // (core, dom, if, list; compiled out of the others, so the budgets above measure without them), and props.ts itself
+  // (the rest module's). Reported, not a gate.
+  test('props.ts and its hooks\' calls: reported', async () => {
+    const all = ['core', 'env', 'dom', 'if', 'list'].map((m) => `${rt}/${m}.ts`);
+    const n = await gz(all[0]!, all.slice(1), undefined, false, true) - await gz(all[0]!, all.slice(1));
+    const own = await gz(`${rt}/props.ts`, all, undefined, false, true) - await gz(all[0]!, all.slice(1), undefined, false, true);
+    console.log(`props hooks' calls: +${n} B, props.ts: +${own} B gzip -9 (pages with components only)`);
     expect(n).toBeGreaterThan(0);
   }, 60_000);
 

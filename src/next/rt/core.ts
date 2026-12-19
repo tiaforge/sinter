@@ -24,6 +24,14 @@ declare const __SN_DRAW__: boolean | undefined;
  */
 export const DRAW = typeof __SN_DRAW__ == 'undefined' || __SN_DRAW__;
 
+declare const __SN_PROPS__: boolean | undefined;
+/**
+ * Whether props.ts's hooks are called (a component whose props are the same values keeps its subtree): the build
+ * defines `__SN_PROPS__` for each page's bundle, false for a page with no choice and no component used inside itself
+ * (build/plugin.ts), so the calls go from that page; unbundled (render(), dev) they are in, inert until props.ts ran.
+ */
+export const PROPS = typeof __SN_PROPS__ == 'undefined' || __SN_PROPS__;
+
 declare const __SN_DEV__: boolean | undefined;
 /**
  * Whether the dev module's hooks are in (CONTRACT.md "Dev module"): a build defines `__SN_DEV__` false (build/plugin.ts),
@@ -109,8 +117,9 @@ export interface Page {
   r?: Array<Node | undefined>;
   /** what the page owns (`destroy()` drops it) */
   o: Owner;
-  /** marks not flushed yet */
+  /** marks not flushed yet; `m`: those of the flush round running (the last one's after it: props.ts reads them) */
   q: Dirty[];
+  m?: Dirty[];
   /** effects by subscribed node */
   s: Fx[][];
   /** whether the row of template `t` in scope `s` was written through a callback (`$.$m`) since the last flush: list.ts sets it */
@@ -148,7 +157,18 @@ export interface Page {
  * `o` the page, scope and owner of the running mount, branch, row or effect; `t` while an effect runs, every mark
  * that reached it was a keystroke (res.ts waits for the next one).
  */
-export interface Ctx { p: Page; s: any; o: Owner; t: boolean }
+export interface Ctx {
+  p: Page; s: any; o: Owner; t: boolean;
+  /**
+   * props.ts's hooks (the rest module sets them, main's walk of a component's row): `sp`, whether a component (owner
+   * `o`: a choice's branch, a definition's row) whose props were `a` is kept as it is with props `b` (the same values,
+   * none of `D`, the writes inside a value its binding reads, marked in the flush round; else its owner renders again,
+   * deep or not); `ag`, dom.ts `again()` in its place, which does not go into a component's owner (its anchor's or list's
+   * effect, which runs before it, compares its props) unless deep
+   */
+  sp?: (o: Owner, a: any, b: any, D: number[]) => boolean;
+  ag?: (o: Owner) => void;
+}
 export const C = { t: false } as Ctx;
 
 /**
@@ -214,7 +234,7 @@ export function flush(p: Page): void {
   if (DEV) p.dv?.b(p.q);
   for (let round = 0; p.q.length && round < 100; round++) {
     const hit = new Map<Fx, boolean>();
-    const q = p.q;
+    const q = PROPS ? (p.m = p.q) : p.q;
     p.q = [];
     for (const d of q) for (const e of (p.ps.r[d.w] || []) as Entry[]) {
       const l = p.s[typeof e == 'number' ? e : e[0]] ?? [];

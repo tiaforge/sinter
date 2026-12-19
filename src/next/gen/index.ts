@@ -250,11 +250,14 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   // same-page links (query-links.ts): after `$url`'s writes and the handlers (it adds `navigate` to their store functions)
   // the focus when the row or branch holding it is replaced (focus.ts): pages with lists or ifs
   const lists = [...ir.roots, ...ir.templates.flatMap((t) => t?.nodes ?? [])].some((nd) => nd.b.some((b) => b.k == 'for' || b.k == 'if'));
+  // props the same values again keep a component's subtree (props.ts): pages with choices or a component's definition
+  const comps = [...ir.roots, ...ir.templates.flatMap((t) => t?.nodes ?? [])].some((nd) => nd.b.some((b) => b.k == 'ch' || (b.k == 'for' && ir.templates[b.x!]?.item?.startsWith('$p'))));
   const links = () => [
     ...(urls && ir.urlReads?.length ? [`  ${imr.rt('query-links', 'same')}(${P()}, ${JSON.stringify(ir.urlReads)});`] : []),
     ...(lists ? [`  ${imr.rt('focus', 'focus')}(${P()});`] : []),
     // (a page with actions: an action's twin in an if's new branch takes it over, focus.ts `twins`)
     ...(lists && [im, imr].some((i) => i.specifiers().includes(`${RT}act`)) ? [`  ${imr.rt('focus', 'twins')}(${P()});`] : []),
+    ...(comps ? [`  ${imr.rt('props', 'props')}();`] : []),
   ];
   // the rest module's body: its templates and make functions, then the handlers
   const restT = ids.filter((t) => toRest.has(t));

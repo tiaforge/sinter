@@ -11,7 +11,7 @@
 // is wired. So a branch painted in one pass is found in the next, and a row painted twice (its item changed before it
 // was wired) paints its branches again in place. A branch whose template the page's rest module has (no HTML in `T`
 // yet, task 1.12) waits for it: the anchor keeps what it shows and asks for the module.
-import { C, DRAW, bind, drop, under, type Fn, type Owner, type Page } from './core.js';
+import { C, DRAW, PROPS, bind, drop, under, type Fn, type Owner, type Page } from './core.js';
 import { again, clone, endOf, put } from './dom.js';
 
 interface Anchor {
@@ -32,7 +32,7 @@ interface Anchor {
  * in place in the paint pass, found and wired in the wire pass, and once wired, run again when its scope is a new one
  * (a choice's new props).
  */
-function anchor(a: Node, f: Fn, d: number[], pick: (v: any, $: any) => [number, any], ch?: 1): void {
+function anchor(a: Node, f: Fn, d: number[], pick: (v: any, $: any) => [number, any], ch?: number[]): void {
   const p: Page & { wt?: Array<() => void>; nd?: () => void } = C.p, st: Anchor = ((a as any).sni ??= { e: endOf(a), b: -1, o: [] });
   if (st.w) return;
   const r = ($: any) => {
@@ -52,7 +52,8 @@ function anchor(a: Node, f: Fn, d: number[], pick: (v: any, $: any) => [number, 
       st.b = t + 1;
       st.s = s;
       if (t >= 0) put(make(clone(t)), st.e);
-    } else if (t >= 0) {
+    // (a wired choice whose props are the same values, nothing written inside them: its subtree stays as it is, props.ts)
+    } else if (t >= 0 && !(PROPS && ch && C.sp?.(st.o, st.w && st.s.$pp, s.$pp, ch))) {
       // the same branch with a new scope (a choice's new props) goes on in the scope it has: once wired, its effects run
       // again; painted, now wired, the painted rows inside it were made in that scope
       st.s ? s != st.s && Object.assign(st.s, s) : (st.s = s);
@@ -78,12 +79,12 @@ export function when(anchor_: Node, t: number, f: Fn, d: number[], z?: number): 
  * and `$pp`, its internal index name `x[case]` (optional) 0 (main's `setRow`). A new case replaces the branch; the same case with new props keeps it and runs
  * its effects again (its bindings read the props).
  */
-export function choice(anchor_: Node, c: number[], f: Fn, d: number[], n: string[] = [], x: string[] = []): void {
+export function choice(anchor_: Node, c: number[], f: Fn, d: number[], n: string[] = [], x: string[] = [], D?: number[]): void {
   anchor(anchor_, f, d, (v, $) => {
     if (!v) return [-1, $];
     const k = v[0], s = Object.create($);
     s.$pp = s[n[k] ?? '$pp'] = v[1];
     if (x[k]) s[x[k]] = 0;
     return [c[k]!, s];
-  }, 1);
+  }, D);
 }

@@ -40,7 +40,6 @@ const PREFETCH = later('phase 3', 'next-page data (prefetch.ts)');
 const BACK = later('phase 3', 'Back restores a page\'s resources as they were left (without `cache`)');
 const TRANSITION = later('phase 3', 'view transitions between pages');
 const NAVIGATION = later('phase 3', 'the navigation chain (links.ts): `sn-navigate` handlers and guards, `navigate()` to this page');
-const PROPS = later('none yet', 'a component whose props are equal values again keeps its subtree (main\'s props comparison): no task yet');
 // main's interpreter
 const ANCHORS = internals('main\'s anchors of a row that is one branch (an empty comment per row): the next back end gives the branch its own');
 const MARKS = internals('main\'s symbol marks on elements: the next back end keeps its own properties');
@@ -77,9 +76,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   'test/behaviour/anchors.test.ts': {
     'reserved comments: only the exact anchor forms > the page: author comments beside and in a list are left alone, by the runtime and the early script': FIRST_PAINT,
     'the runtime > a branch and its else, rows whose content renders nothing': ANCHORS,
-    'the runtime > a recursive component whose props are the same values again does not render its subtree again; another value does': PROPS,
-    'the runtime > a tree replaced by a copy of the path to a change: that path renders again, the components beside it whose props are the same do not': PROPS,
-    'the runtime > a copy of the path through a component used inside itself, with tree slots: what is beside the path does not render again': PROPS,
     'first paint and takeover > the early script renders the rows between the comments, and the page module adopts them: the same nodes': FIRST_PAINT,
     'first paint and takeover > an early render that failed (nodes between the comments, no mark on the start) is cleared, not doubled': FIRST_PAINT,
     'first paint and takeover > a stripped, duplicated or unpaired anchor is a dev warning': FIRST_PAINT,

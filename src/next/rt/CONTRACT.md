@@ -411,12 +411,12 @@ never reads, and a const only where it saves a function per row (measurements: t
 - **Anchors** keep their state on the start comment (`sni`: end, branch shown, its owner and scope, wired): a branch
   painted by the paint pass (or by a row painted before it was wired) is found by the next call on the same anchor.
   An anchor whose end comment is missing gets one after its start.
-- **`choice(anchor, c, f, d, n?, x?)`**: `n[case]` is the case template's item name (main's `TemplateDef.item`, the
+- **`choice(anchor, c, f, d, n?, x?, D?)`**: `n[case]` is the case template's item name (main's `TemplateDef.item`, the
   props' name in its scope; `$pp` is set too, as main's `setRow`), `x[case]` its internal index name (`TemplateDef.ii`,
   set to 0). The 1.1 signature had no way to name the props (names are minified per page). A new props object for the
-  same case runs every effect of the branch again (`again`): main skips it when each prop is the same value and no
-  change reached inside one (`sameProps` / `inside`), which needs the mark's depth; not done here (a cost, not a
-  difference in what is shown).
+  same case runs every effect of the branch again (`again`), unless props.ts keeps it (below); `D`: the written path
+  nodes that reach one of `d` from inside the value it reads (the generator's `inside`, main's), which props.ts
+  needs (absent: never kept).
 - A branch whose template is the rest module's (task 1.12: not in `pg.T` yet) shows nothing new: the anchor keeps
   what it shows, queues a waiter (`pg.wt`) and asks for the rest module (`pg.nd`); the waiter runs the anchor's effect
   again in its own context once the rest module ran (if the page was not rewired meanwhile). Focus moving
@@ -1107,6 +1107,18 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   every page with a list or an if calls it (once per page). On a page with actions, `twins(pg)` after it wraps the
   hook: an if's branch swap also hands an action running on an element with an id in the old branch (act.ts's state
   `sna`, whose `e` is the element it shows on) to the element with that id in the new one.
+- `props()` (props.ts, main's `sameProps` / `inside` and its walk with forces 3 and 2): sets core.ts's `C.sp` and
+  `C.ag` hooks, once (global). The rest module of every page with a choice or a component used inside itself (a `for`
+  whose template's item is `$p<t>`, its `ListDef.pd`: the writes inside a value the list reads) calls it. `C.sp(o, a,
+  b, D)`, called by if.ts (a wired choice's same case) and list.ts (a definition's kept row): whether the component
+  with owner `o` is kept as it is, its props `b` the same values as `a` (each `Object.is`; the compiler's `$f` / `$a`
+  entries compared by their entries) and none of `D` marked in the flush round (`pg.m`, the round's marks, core.ts)
+  nor in a deep run around it; it marks `o` a component's (`c`) and deep (`d`) when a write reached inside. `C.ag(o)`
+  is dom.ts `again()` in its place: it does not go into a component's owner (the anchor's or list's effect, which
+  runs before it in the owner, compares its props) unless deep, an owner the hook marked deep runs everything below
+  it, and an owner runs once per outermost call (a row a list's effect ran again is not run again after it). The
+  calls of the hooks are compiled out of a page whose modules do not use props.ts (core.ts `PROPS`, the build's
+  `__SN_PROPS__`).
 - `dlg(n, body, d)` / `dialogs(pg)` (dialog.ts, main's deferral): the generator writes the bindings and model of a
   node with `NodeDef.dl` (not its `on()` mark, not its refs) inside `dlg(node, () => { … }, deps)`. Paint pass: nothing
   while its dialog is closed. Wire pass: the effects `body` makes are wrapped as they are added to the current owner

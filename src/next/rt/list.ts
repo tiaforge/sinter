@@ -19,7 +19,7 @@
 // A row of row code (`ListDef.r`, a simple template) has no effect at all, painted or wired: its values are written
 // by dom.ts's value writers, and the list's one watcher gathers which values of which rows a mark reaches (the
 // template's masks, the reach checks in each row's scope) and writes those.
-import { C, DRAW, bind, drop, under, type Fn, type Owner, type Page } from './core.js';
+import { C, DRAW, PROPS, bind, drop, under, type Fn, type Owner, type Page } from './core.js';
 import type { Entry } from '../../shared/reach.js';
 import { again, clone, endOf, put } from './dom.js';
 import { frame, micro, timeout } from './env.js';
@@ -70,6 +70,11 @@ export interface ListDef {
   dv?: 1;
   /** a row binding reads the index (`TemplateDef.ri`): a row that only moved writes those again */
   ri?: 1;
+  /**
+   * a component's definition (its one row's item the props, `$p<t>`): the writes inside a value the list reads; a row
+   * whose props are the same values again, none of these written, is kept as it is (props.ts)
+   */
+  pd?: number[];
 }
 
 /**
@@ -203,8 +208,11 @@ export function list(a: Node, t: number, f: Fn, d: number[], def: ListDef): void
       if (r) {
         byKey.delete(y);
         kept++;
-        // the item or (rows that read it) the index changed, or a computed list's item may have changed in place
-        const re = r.i !== x || (def.ri && r.x != i) || def.dv || (first && !r.w);
+        // the item or (rows that read it) the index changed, or a computed list's item may have changed in place; a
+        // definition's props the same values again: kept (props.ts)
+        const sp = PROPS && def.pd && C.sp?.(r.o, r.i, x, def.pd);
+        if (sp) x = r.i;
+        const re = r.i !== x || (def.ri && r.x != i) || (def.dv && !sp) || (first && !r.w);
         if (r.i !== x || r.x != i) scope(r.s, (r.i = x), (r.x = i));
         if (re) r.w && !rc ? again(r.o) : make(r, 0);
       } else {
