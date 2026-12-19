@@ -1257,7 +1257,8 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   its `sn-f` template (scripts the XHR parser made never run; a template's do once cloned) and run with `sn$w` set; its
   new stylesheets loaded and held; then one task: `destroy(sn$p)` (the page shown destroyed), head (title, stylesheets by URL
   or text: the CSS branches' `<style>`; its data scripts, `script[data-sn]`: embedded resources and server results, the
-  next page's in place of the page shown's, whose ids are the next page's elements' too), `<html>`/`<body>` attributes, body swapped around the kept elements, the draw
+  next page's in place of the page shown's, whose ids are the next page's elements' too; as old as the next page's HTML,
+  up to 30 s after a hover fetch, as on main: a stream handed over reloads what an event changed since), `<html>`/`<body>` attributes, body swapped around the kept elements, the draw
   globals reset (`sn$q`, `sn$e` 0; `sn$si` gone; `sn$T` the `sn-t-N` templates the new
   body has: no draw runs on a swap), `sn$b` (a traversal: res-cache.ts / res-back.ts restore on Back and Forward), the next page's head function (facts, guard, early
   requests), then its mount. `sn-page` on `document` after each swap (and once when the nav file starts).
