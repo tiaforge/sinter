@@ -422,6 +422,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   const csp = cspOption(options.csp);
   const next = pluginBackend(options.backend) === 'next' ? nextBackend({
     compileParts, csp, vite: () => appVite(), app: () => nextApp,
+    // (SN549: an app module that runs again on each swap; the build's, and the dev server's first form)
+    swap: !!options.swap, warn: (m) => warnOnce(coded('SN549', m)),
     // (swaps: the list a page's `swapList` names, `swapPages` by its origin's group)
     swapPages: (list) => { const og = /\/swap-([\w-]+)\.js$/.exec(list); return swapPages(og ? og[1] : undefined); }, check: (ctx, code, id) => nextChecks(ctx, code, id), guard: (ctx, page) => guardLazy(ctx, page), async: options.firstPaint === false, // (next-page data, default on: each page's rest module loads its origin's module of the pages, `nextPrefetch`)
     ...(options.prefetch !== false && (typeof options.prefetch !== 'object' || options.prefetch.data !== false) ? { prefetch: (rel: string) => nextPrefetch(rel), prefetchOthers: (rel: string) => entries().some((f) => relOf(f) !== rel && sameGroup(relOf(f), rel)) } : {}), fold: (rel, lang) => nextFold(rel, lang), lazyMessages: { scan: (code, id) => nextLazy.scan(code, id), dict: (rel, keys) => nextLazy.dict(rel, keys) },

@@ -122,6 +122,7 @@ export const CODES = {
   SN546: 'image-alt',
   SN547: 'close-component-name',
   SN548: 'untraceable-writes',
+  SN549: 'swap-module-effects',
 } as const;
 
 export type Code = keyof typeof CODES;
@@ -148,9 +149,10 @@ export const ENVIRONMENT_CODES: ReadonlySet<string> = new Set(['SN525', 'SN526',
 /**
  * Warnings that are a measure, not a mistake: `--strict` leaves them warnings. `SN507` has its own
  * switch, `sinter({ complexity: { level: 'error' } })`; `SN536` is the build-time expansion limit; `SN548`,
- * which `sinter({ explainWrites: true })` turns on, says where a page's writes stop being followed.
+ * which `sinter({ explainWrites: true })` turns on, says where a page's writes stop being followed; `SN549` reads a
+ * module's top level and the state of what it imports by its shape, and code that runs again may be meant to.
  */
-export const HEURISTIC_CODES: ReadonlySet<string> = new Set(['SN507', 'SN536', 'SN548']);
+export const HEURISTIC_CODES: ReadonlySet<string> = new Set(['SN507', 'SN536', 'SN548', 'SN549']);
 
 /** Whether `--strict` turns a warning with this code into an error (unless allowed). */
 export function strictPromotes(code: string): boolean {

@@ -1320,13 +1320,27 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   code runs as its file loads, before the commit (below), and finds the page shown until then (RealWorld's e2e
   debug interface reads the user there right after the URL changes). The swap reads the page shown's requests from
   `sn$p` (its resources, `rs`).
-- **App modules run per page** (decided for phase 3; once per document is phase 4): each page's first-render file
-  bundles the app's modules (config, helpers, actions, islands) and its own runtime, so a swap runs them again for the
-  page it swaps in, when its file loads (before the commit). Module-level state is not kept across a swap; listeners
-  and timers a module sets at its top level are set again. Main runs each once per document.
+- **App modules** (phase 4, narrow: build/once.ts, plugin.ts `sinter:next-once`): each page's first-render file
+  bundles the app's modules (config, helpers, actions, islands) and its own runtime, so a swap runs them for the page
+  it swaps in, when its file loads (before the commit). Main runs each once per document. Here:
+  - an app module (not a package's, not sinter's) that exports nothing and whose top level does something (a statement
+    other than an import, a declaration or a `configure()` call) runs once per document: its body behind
+    `if(!(self.sn$o<k>||!(self.sn$o<k>=1)))`, `k` from its path in the app; nothing imports a value of it. Only when
+    no module it imports statically (sinter's own and other once modules aside) keeps state each page has its own copy
+    of (a `let`/`var`, a class, a const of an object, a call or `new`; `globalThis.x ??= …` is the document's): the
+    once module would act on the first page's copies. The build decides at the chunk (`renderChunk`: the import graph),
+    putting the test or `0` in place of a placeholder of the same length (the chunk's map stays right). Such a module
+    stays per page, SN549's second form. A `configure()` call in a once module keeps its options on the document
+    (`self.sn$c<k>`), and each later copy configures its page's runtime with them (the first page's functions, as main).
+  - a module with exports runs per page, as before (its classes, `export let` and state are the page's: the spike that
+    shared them broke `instanceof` and live bindings). Its top-level code (statements as above) is SN549, the build's
+    and, swaps on, the dev server's (heuristic: never strict).
+  - the config module that only configures (Caley's, RealWorld's) is an app module like the others: per page, which
+    costs nothing (each page's runtime takes its own `configure()`).
+  RealWorld: islands.js once (+15..25 B gzip a page); Caley: launch.ts once, common.ts per page (SN549).
 - **Streams across a swap** (main's sse-handover.ts, docs/proposals/stream-handover.md; build flag `__SN_SWAP__`, set per
   page by plugin.ts: pages of an app without swaps carry none of it). The URL decides: an EventSource stream (not a
-  configured `transport`'s: the config module runs per page, its factory can not be compared) stays open when the next
+  configured `transport`'s: a configuration module that only configures runs per page, its factory can not be compared) stays open when the next
   page declares the same resolved URL. One mechanism with the early streams: with swaps, the registry
   (`Symbol.for('sinter.es')`, sync-open.ts `Es`) keeps every open EventSource record, its page's (`f` set) too.
   - The nav file's page table has `y`: each constant stream URL of the page with the names its events map (`0`: a URL

@@ -322,9 +322,13 @@ link's `#hash` is scrolled to, and the new title is announced to screen readers.
   page's body (`SN540`). App modules run once per document: per-page work goes in a listener for
   `sn-page`, which `document` gets after each page mounts, the first one included
   (`e.detail.kind` is `load`, `push`, `replace` or `traverse`).
-- On the next back end (`backend: 'next'`), app modules run again for each page a swap brings in (each
-  page's script carries them): state kept at a module's top level starts again, and listeners or timers a
-  module sets at its top level are set again. Keep per-page work in `sn-page` there too. Its swaps start once
+- On the next back end (`backend: 'next'`), each page's script carries the app's modules. A module that
+  exports nothing (the config module, an island) runs once per document, as on a load. A module with
+  exports runs again for each page a swap brings in: state kept at its top level starts again, and
+  listeners or timers it sets at its top level are set again (the build warns, `SN549`: move that code
+  into an island). So does an island that imports a module keeping state of its own (a `Map`, a `let`, a
+  class), since run once it would see only the first page's copy of that module (`SN549` names it; keep
+  the state on the document, `globalThis.x ??= new Map()`). Keep per-page work in `sn-page`. Its swaps start once
   the page's code has loaded after the first render (a link clicked before that loads the page), not in
   `vite dev`, and another origin's module scripts on the next page do not run.
 - Another origin's module scripts on the next page (an analytics beacon your CDN injects) run after the swap,

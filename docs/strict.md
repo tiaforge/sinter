@@ -41,6 +41,8 @@ index.html:3:1 error SN501 unused-resource: resource `addressbooks` is declared 
   Node). A strict build would otherwise pass or fail with the network.
 - `SN536` (a list too large to render at build time, so it renders in the browser), which is a
   limit sinter keeps rather than a mistake.
+- `SN549` (a module that runs again on each swap), which reads a module's code by its shape: code that
+  runs again may be meant to.
 - `SN507` (`complex-expression`), which is a measure rather than a mistake. Failing on it pushes code
   into odd shapes to get under a limit. `sinter({ complexity: { level: 'error' } })` makes it an error
   when you want that.

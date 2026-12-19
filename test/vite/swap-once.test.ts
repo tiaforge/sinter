@@ -24,7 +24,7 @@ const count = (name: string) => `self.${name} = (self.${name} ?? 0) + 1;`;
 const FILES: Record<string, string> = {
   'index.html': page('<sn-resource name="d" src="/api/d" type="any"></sn-resource><h1 id="t" data-sn-text="\'A \' + d.n"></h1><a id="go" href="/b.html">b</a>'),
   'b.html': page('<sn-resource name="d" src="/api/d" type="any"></sn-resource><h1 id="t" data-sn-text="\'B \' + d.n"></h1><a id="go" href="/">a</a>'),
-  'src/sinter.config.js': "import { configure } from '@tiaforge-ui/sinter';\nimport './islands.js';\nimport './setup.js';\nimport './store-island.js';\nimport { shortcut } from './common.js';\nconfigure({ fieldErrors: () => null });\nvoid shortcut;\n",
+  'src/sinter.config.js': "import { configure } from '@tiaforge-ui/sinter';\nimport './islands.js';\nimport './setup.js';\nimport './store-island.js';\nimport './common.js';\nconfigure({ fieldErrors: () => null });\n",
   // (an island: once per document; it counts the swaps by `sn-page`, one listener)
   'src/islands.js': `import { label } from './util.js';\n${count('islandRuns')}\ndocument.addEventListener('sn-page', () => { ${count('pagesSeen')} self.lastLabel = label(); });\n`,
   'src/util.js': "const PREFIX = 'page';\nexport function label() { return PREFIX + ' ' + location.pathname; }\n",

@@ -36,6 +36,7 @@ import { fontWeightPlugin } from './fonts.js';
 import { headersCover, pageUrls, refusesInlineStyle } from '../gen/csp.js';
 import { PRELOAD, lateTag, lazyFilesOf } from './preload.js';
 import { stalePlugin } from './stale.js';
+import { decided, once, onceKey, PLACEHOLDER, scan } from './once.js';
 import { pageFile } from '../../page-paths.js';
 
 /** What vite.ts hands over: the compiler's functions (src/next imports none of them) and the app's own Vite. */
@@ -97,6 +98,10 @@ export interface NextDeps {
   prefetch?(rel: string): { id: string; code(): string } | null;
   /** with `prefetch`: whether page `rel`'s origin has other pages (one of them may request its data ahead) */
   prefetchOthers?(rel: string): boolean;
+  /** `sinter({ swap: true })`: the dev server reports SN549 too (builds know it by page, `CompileOptions.swapList`) */
+  swap?: boolean;
+  /** SN549, a warning by the build (once per message: vite.ts `warnOnce`) */
+  warn?(message: string): void;
 }
 
 export interface NextBackend {
@@ -448,6 +453,13 @@ export function nextBackend(deps: NextDeps): NextBackend {
   const pages = new Map<string, PageCode | null>();
   /** builds: the modules of the pages the pages' scripts load (`NextDeps.prefetch`), by id, for the lazy chunks' build */
   const pfMods = new Map<string, () => string>();
+  /**
+   * Swap builds: the app modules that export nothing and do something, by id: their key (once.ts). Their body runs once
+   * per document, or per page when what they import keeps state (`decide`, at the chunk).
+   */
+  const wrapped = new Map<string, string>();
+  /** a module's state (once.ts `Scan.state`) by id, for the code it was read from */
+  const states = new Map<string, { code: string; state: string | null }>();
   /** builds: each page's early links (gen/inline.ts: its preconnect and preload links) */
   const links = new Map<string, string[]>();
   /** builds: each page's files, once bundled (`generateBundle`): its first-render file, its draw file, its head file */
@@ -513,6 +525,34 @@ export function nextBackend(deps: NextDeps): NextBackend {
     const paint = g.css && !style ? (parts.paint ?? '') + g.css : parts.paint;
     // dev: the page's entry is its code; a build bundles the code apart (`generateBundle`), the entry keeps the stylesheets
     return result(parts, g.html, cssImports(parts, o, paint) + (o.dev && code ? code : ''), paint);
+  };
+
+  /** An app module as once.ts reads it: the app's own script (not a package, sinter's, a generated or a virtual module). */
+  const appModule = (id: string): boolean => !id.startsWith('\0') && !id.includes('?') && !id.includes('/node_modules/') && id.startsWith(r!.root + '/')
+    && !id.startsWith(PKG_DIR()) && /\.[cm]?[jt]sx?$/.test(id) && !generatedModule(id);
+  /** SN549's first form: a module with exports whose top level does something runs again on each page a link swaps in */
+  const effectsWarning = (id: string, x: { exports: string[]; effects: string[] }) => deps.warn?.(`${relOf(id)} runs again on each page a link swaps in (\`sinter({ swap: true })\`): it exports ${x.exports.slice(0, 3).map((n) => `\`${n}\``).join(', ')}${x.exports.length > 3 ? ', …' : ''}, so each page has its own copy of it, and its top-level code runs again with it (\`${x.effects[0]}\`${x.effects.length > 1 ? `, and ${x.effects.length - 1} more` : ''}): a listener it adds is added again. Move that code into a module that exports nothing (an island the config module imports), which runs once per document`);
+  /**
+   * Swap builds: what of the modules a once module imports (statically, not sinter's own) keeps state each page has its
+   * own copy of (once.ts `Scan.state`): the module, and what. Null: nothing; the module runs once per document.
+   */
+  const keeper = (ctx: { getModuleInfo(id: string): { code?: string | null; importedIds: readonly string[] } | null }, from: string): { id: string; state: string } | null => {
+    const seen = new Set([from]), todo = [...(ctx.getModuleInfo(from)?.importedIds ?? [])];
+    while (todo.length) {
+      const id = todo.pop()!;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      // (sinter's runtime finds the page shown through the document's registries: instance(), navigate(); a module
+      // that exports nothing gives no value)
+      if (id.startsWith('\0') || id.startsWith(PKG_DIR()) || wrapped.has(id)) continue;
+      const m = ctx.getModuleInfo(id), code = m?.code;
+      if (!m || code == null) continue;
+      let st = states.get(id);
+      if (!st || st.code !== code) { const x = scan(code); states.set(id, (st = { code, state: x ? x.state : /\S/.test(code) ? 'its code' : null })); }
+      if (st.state) return { id, state: st.state };
+      todo.push(...m.importedIds);
+    }
+    return null;
   };
 
   /** The nested build's config: one classic script from `job`'s code, resolved as the app resolves (its aliases). */
@@ -583,6 +623,34 @@ export function nextBackend(deps: NextDeps): NextBackend {
       },
       // (the module of the pages, a lazy chunk: `resolveDynamicImport` above resolves through the other plugins)
       { name: 'sinter:next-prefetch', resolveId: (id) => (pfMods.has(id) ? id : null) },
+      {
+        // swap builds: an app module that exports nothing and does something runs once per document (once.ts); one
+        // with exports stays per page, and its top-level code is SN549's
+        name: 'sinter:next-once', enforce: 'post',
+        transform(code, id) {
+          if (!job.swap || job.drawing || id === job.entry || job.mods?.has(id) || !appModule(id)) return null;
+          const x = scan(code);
+          if (!x || !x.effects.length) return null;
+          if (x.exports.length) { effectsWarning(id, x); return null; }
+          const k = onceKey(relOf(id)), out = once(code, k);
+          if (out === null) return null;
+          wrapped.set(id, k);
+          return { code: out, map: null };
+        },
+        // (the guard, once the graph is known: per page when what the module imports keeps state; the same length)
+        renderChunk(code, chunk) {
+          if (!code.includes('__SN_ONCE_')) return null;
+          const keys = new Map([...wrapped].map(([id, k]) => [k, id]));
+          return {
+            code: code.replace(PLACEHOLDER, (_, k: string) => {
+              const id = keys.get(k), by = id && chunk.moduleIds.includes(id) ? keeper(this, id) : null;
+              if (id && by) deps.warn?.(`${relOf(id)} exports nothing, but runs again on each page a link swaps in (\`sinter({ swap: true })\`): it imports ${relOf(by.id)}, which keeps state each page has its own copy of (\`${by.state}\`), and run once it would act on the first page's copy only. Keep that state on the document (\`const x = (globalThis.myApp ??= new Map())\`), or out of the modules it imports, for it to run once`);
+              return decided(k, !!id && !by);
+            }),
+            map: null,
+          };
+        },
+      },
       ...(deps.app ? [deps.app()] : []),
       // (the app's own `import()`: a chunk that does not load is a stale page; not in a draw module, which runs no action)
       stalePlugin((id) => !!job.drawing || generatedModule(id) || id.startsWith(PKG_DIR()))],
@@ -939,8 +1007,22 @@ export function nextBackend(deps: NextDeps): NextBackend {
     },
   };
   const preloadTag = (rel: string, href: string) => (!dev && late.has(rel) ? lateTag(href) : null);
+  /**
+   * Dev, swaps on: SN549's first form as the dev server serves each app module (dev has no swaps: every navigation is a
+   * load, and the module runs once; the build's pages run it again on each swap). The second form needs a page's bundle:
+   * builds only.
+   */
+  const devEffects: Plugin = {
+    name: 'sinter:next-dev-effects', apply: 'serve', enforce: 'post',
+    transform(code, id) {
+      if (!deps.swap || !appModule(id)) return null;
+      const x = scan(code);
+      if (x && x.effects.length && x.exports.length) effectsWarning(id, x);
+      return null;
+    },
+  };
   return {
-    compile, plugin, post: [sheets, fontWeightPlugin(), cspPlugin(deps.csp)], preloadTag, lazyFiles: (spec) => lazyFiles(spec),
+    compile, plugin, post: [sheets, fontWeightPlugin(), cspPlugin(deps.csp), devEffects], preloadTag, lazyFiles: (spec) => lazyFiles(spec),
     code: (rel) => { const p = pages.get(rel); return p ? p.whole : null; },
   };
 }
