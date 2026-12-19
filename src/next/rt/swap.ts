@@ -1,0 +1,470 @@
+// Swaps on the next back end (`sinter({ swap: true })`, docs/navigation.md#swaps; main's src/swap.ts and
+// src/swap-run.ts): a navigation to another page of the app fetches that page's HTML (the request a load sends) and swaps
+// its body in, keeping the elements both pages name with `data-sn-permanent`; the new page's code mounts in the same
+// step. This module is the build's nav file (one per build and origin, plugin.ts `navFile`), loaded after a page's rest
+// module (its `<template id="sn-n">` script, cloned: no script URL from a string): a click before it arrives is a page
+// load. It holds no page runtime: it talks to the pages through a few globals (CONTRACT.md "Swaps"):
+// - `self.sn$x`: the page shown's destroy (its first-render file sets it; plugin.ts / gen `swap`);
+// - `self.sn$w`: set while the next page's first-render file runs, it takes the page's mount instead of running it;
+// - `self.sn$H`: the head file's functions by page (its `data-sn-head`), run for the next page before it mounts (its
+//   CSS-branch facts, sign-in guard and early requests);
+// - the draw pass's globals (`sn$q`, `sn$e`, `sn$T`, `sn$si`, `Symbol.for('sinter.er')`), reset for the next page:
+//   a swap draws nothing, the first-render code renders the page.
+// The next page's HTML is parsed by `XMLHttpRequest` (`responseType = 'document'`): no HTML from a string (Trusted
+// Types, docs/security.md). Its scripts are inert there; its first-render script is its `<template id="sn-f">`'s, cloned
+// as a load's draw file clones it. Where the browser has no Navigation API with `sourceElement`, nothing: every
+// navigation stays a page load.
+
+/** one page of the build's list (swap-build.ts): the paths it answers at, the names it keeps */
+export interface SwapPage { m: string[]; k?: string[] }
+
+const KEPT = 'data-sn-permanent';
+/** how long a traversal's position is set again while the page's first data comes */
+const SETTLE = 1000;
+
+interface Nav extends EventTarget {
+  currentEntry: { key: string; index: number } | null;
+  navigate(url: string, o: object): { committed?: Promise<unknown>; finished?: Promise<unknown> };
+}
+interface NavigateLike extends Event {
+  canIntercept: boolean; hashChange: boolean; downloadRequest: string | null; formData: FormData | null; cancelable: boolean;
+  navigationType: 'push' | 'replace' | 'traverse' | 'reload'; signal: AbortSignal; sourceElement?: Element | null; info?: unknown;
+  destination: { url: string; key: string; index: number; sameDocument: boolean };
+  intercept(o: { handler(): Promise<void>; precommitHandler?(): Promise<void>; scroll?: 'manual'; focusReset?: 'manual' | 'after-transition' }): void;
+}
+/** a navigation the swap takes: where to, its kind, the element that started it */
+interface Intent { to: string; from: string; kind: 'push' | 'replace' | 'traverse'; trigger: Element | null; index?: number }
+/** the commit, which needs no network; false: a load instead; null: a newer navigation has the page */
+type Prepared = false | null | (() => Promise<void>);
+
+interface State {
+  list: SwapPage[];
+  /** the path the body shows: a traversal within it is the page's own (`$url` history) */
+  shown: string;
+  /** the names the page shown keeps */
+  kept: string[];
+  busy: AbortController | null;
+  /** each entry's scroll position, by its key */
+  y: Map<string, number>;
+  /** a URL the swap could not take: the load that follows is the browser's */
+  skip: string | null;
+  /** the stylesheets the page's HTML brought (not those added at run time) */
+  sheets: Set<Element>;
+  live?: HTMLElement;
+  /** the index of the entry the navigation in progress leaves (a traversal's direction) */
+  at?: number;
+  run?: object;
+  held?: { to: string; c: AbortController; p: Promise<Prepared> };
+  /** a page with nothing to run is shown: Back and Forward load their entry */
+  bare?: boolean;
+  /** the latest `navigate` event (a history write is told from a navigation by it) */
+  last?: NavigateLike;
+}
+
+const g = globalThis as any;
+const segs = (p: string) => p.split('/').filter(Boolean);
+/** the page of the list that answers at `path` (a pattern's `:name` is one segment) */
+export const pageAt = (list: SwapPage[], path: string): SwapPage | undefined => {
+  const h = segs(path);
+  return list.find((p) => p.m.some((m) => { const w = segs(m); return w.length == h.length && w.every((x, i) => x[0] == ':' || x == h[i]); }));
+};
+/** the Navigation API, where its `navigate` event says which element started it (Chromium 135 on, Firefox 147, Safari 26.2) */
+const api = (): Nav | undefined => (g.NavigateEvent && 'sourceElement' in g.NavigateEvent.prototype ? g.navigation : undefined);
+const entry = () => api()?.currentEntry?.key ?? '';
+const track = (s: State) => { s.y.set(entry(), scrollY); };
+const none = () => {};
+/** a traversal that loads its page: marked for the page that loads (its resources come back as they were left) */
+export const back = () => { try { sessionStorage.setItem('sn:back', location.href); } catch { /* no storage: a plain load */ } };
+
+/** The types of a view transition for a navigation (main's vt-types.ts). */
+const vtTypes = (kind: string, from?: number, to?: number) =>
+  ['sn-' + kind, ...(kind == 'traverse' && from != null && to != null && from != to ? [to < from ? 'sn-back' : 'sn-forward'] : [])];
+
+/**
+ * The pairs of kept elements: each name both pages keep (the build's list), once on each page (the same element).
+ * A listed name twice on the page shown, or not once on the next one, is a load (null).
+ */
+export function pairs(cur: ParentNode, next: ParentNode, was: string[], now: string[]): Array<[Element, Element]> | null {
+  const out: Array<[Element, Element]> = [];
+  for (const n of now) {
+    if (!was.includes(n)) continue;
+    const sel = `[${KEPT}="${n}"]`, a = cur.querySelectorAll(sel), b = next.querySelectorAll(sel);
+    if (a.length > 1 || b.length != 1) return null;
+    if (a[0]?.localName == b[0]!.localName) out.push([a[0]!, b[0]!]);
+  }
+  return out.filter(([o]) => !out.some(([x]) => x !== o && x.contains(o)));
+}
+
+/** the stylesheets of a head, by what they are: a link's resolved URL, a `<style>`'s text */
+const sheets = (els: Iterable<Element>, base: URL) => new Map([...els].flatMap((el): Array<[string, Element]> =>
+  el.localName == 'style' ? [['style:' + el.textContent, el]]
+  : el.localName == 'link' && /(^|\s)stylesheet(\s|$)/i.test(el.getAttribute('rel') ?? '') && el.hasAttribute('href') ? [[new URL(el.getAttribute('href')!, base).href, el]]
+  : []));
+
+/** what only a load applies (a CSP `<meta>`, `<base>`, the page's language): a page that differs here is loaded */
+export const fixed = (d: Document, base: URL) => JSON.stringify([
+  [...d.querySelectorAll('head meta[http-equiv]')].map((m) => [m.getAttribute('http-equiv')!.toLowerCase(), m.getAttribute('content')]),
+  [...d.querySelectorAll('head base[href]')].map((b) => new URL(b.getAttribute('href')!, base).href),
+  d.documentElement.getAttribute('lang')?.toLowerCase() ?? '',
+]);
+
+/** a link a commit put in for a held one, to the held one it replaces once it has loaded */
+const stand = new WeakMap<Element, Element>();
+
+/**
+ * The head (main's swap-run.ts `heads`): the title is the new page's; its stylesheets that the page shown lacks go in
+ * before the swap (loaded, applied from `done()` on: held, then a copy with the right media), those of the page shown's
+ * HTML that it lacks go at `done()`; styles added at run time stay. Everything else stays as the first page had it.
+ * null: what only a load applies differs.
+ */
+function heads(s: State, doc: Document, base: URL): { ready: Promise<unknown>; held(): CSSStyleSheet[]; done(): void; undo(): void } | null {
+  const here = new URL(location.href);
+  if (fixed(document, here) != fixed(doc, base)) return null;
+  const nonce = document.querySelector<HTMLMetaElement>('meta[name=csp-nonce]')?.content;
+  const have = sheets(s.sheets, here), keep = new Set<Element>(), added: Element[] = [], loads: Promise<unknown>[] = [], media: Array<[Element, string | null]> = [], held = new Map<Element, CSSStyleSheet>();
+  const add = (n: Element) => {
+    const ok = nonce && n.getAttribute('nonce') == nonce, x = document.adoptNode(n);
+    if (x.localName == 'link' && x.hasAttribute('href')) x.setAttribute('href', new URL(x.getAttribute('href')!, base).href);
+    if (ok) (x as HTMLStyleElement).nonce = nonce;
+    document.head.append(x);
+    return x;
+  };
+  for (const [k, el] of sheets(doc.head.children, base)) {
+    const same = have.get(k);
+    if (same) { keep.add(same); continue; }
+    const m = el.getAttribute('media');
+    el.setAttribute('media', 'not all');
+    const x = add(el) as HTMLLinkElement;
+    added.push(x);
+    media.push([x, m]);
+    if (x.localName != 'link') continue;
+    loads.push(new Promise((r) => {
+      const end = (e: Event) => {
+        x.removeEventListener('load', end);
+        x.removeEventListener('error', end);
+        const sheet = x.sheet;
+        if (e.type == 'load' && typeof sheet?.media == 'object' && !/(^|\s)alternate(\s|$)/i.test(x.rel)) {
+          sheet.disabled = true;
+          sheet.media.mediaText = m ?? '';
+          held.set(x, sheet);
+        }
+        r(null);
+      };
+      x.addEventListener('load', end);
+      x.addEventListener('error', end);
+    }));
+  }
+  const title = doc.head.querySelector('title');
+  return {
+    ready: Promise.all(loads),
+    held: () => [...held.values()],
+    done: () => {
+      const kept = new Set([...keep].map((k) => (!k.isConnected && stand.get(k)) || k)), all = new Set([...kept, ...added]);
+      for (const [x, m] of media) {
+        const sheet = held.get(x);
+        if (!sheet) { m == null ? x.removeAttribute('media') : x.setAttribute('media', m); continue; }
+        sheet.disabled = false;
+        const twin = x.cloneNode() as HTMLLinkElement;
+        twin.nonce = (x as HTMLLinkElement).nonce;
+        m == null ? twin.removeAttribute('media') : twin.setAttribute('media', m);
+        const end = (e: Event) => {
+          twin.removeEventListener('load', end);
+          twin.removeEventListener('error', end);
+          if (e.type == 'load') { stand.delete(twin); return x.remove(); }
+          twin.remove();
+          if (s.sheets.delete(twin)) s.sheets.add(x);
+        };
+        twin.addEventListener('load', end);
+        twin.addEventListener('error', end);
+        stand.set(twin, x);
+        x.after(twin);
+        all.delete(x);
+        all.add(twin);
+      }
+      // the title, the next page's
+      for (const t of document.head.querySelectorAll('title')) t.remove();
+      if (title) document.head.append(document.adoptNode(title));
+      for (const el of s.sheets) if (!kept.has(el)) { el.remove(); stand.get(el)?.remove(); }
+      s.sheets = all;
+    },
+    undo: () => { for (const n of added) n.remove(); },
+  };
+}
+
+/** the web fonts the build moved to after `load` (`<noscript data-sn-fonts>`): a stylesheet of the next page's head */
+function fonts(doc: Document) {
+  for (const l of doc.querySelectorAll('head noscript[data-sn-fonts] link')) doc.head.append(l);
+}
+
+/**
+ * Whether the app's stylesheets ask for transitions between pages: an `@view-transition` rule with `navigation: auto`
+ * whose `@media` conditions hold (main's swap-run.ts `wanted`).
+ */
+function wanted(held: CSSStyleSheet[]): boolean {
+  const walk = (rules: CSSRuleList): boolean => {
+    for (const r of rules) {
+      if ((r as { navigation?: string }).navigation === 'auto' && r.constructor.name == 'CSSViewTransitionRule') return true;
+      if (r instanceof CSSMediaRule && !matchMedia(r.conditionText ?? r.media.mediaText).matches) continue;
+      if ((r as CSSGroupingRule).cssRules && walk((r as CSSGroupingRule).cssRules)) return true;
+    }
+    return false;
+  };
+  if (typeof g.CSSViewTransitionRule == 'undefined') return false;
+  for (const sheet of [...document.styleSheets, ...held]) {
+    try { if ((!sheet.disabled || held.includes(sheet)) && walk(sheet.cssRules)) return true; } catch { /* another origin's */ }
+  }
+  return false;
+}
+
+/** moves the kept element `o` to where `n` is, keeping what a move would reset (without `moveBefore`: scroll, focus, selection) */
+function keepAt(o: Element, n: Element) {
+  const p = n.parentNode as Element & { moveBefore?: (a: Node, b: Node | null) => void };
+  if (p.moveBefore && p.isConnected && o.isConnected) {
+    p.moveBefore(o, n);
+    for (const m of [o, ...o.querySelectorAll('audio[controls], video[controls]')] as HTMLMediaElement[]) {
+      if (m instanceof HTMLMediaElement && m.controls) { m.controls = false; m.controls = true; }
+    }
+  } else {
+    const scrolled = [o, ...o.querySelectorAll('*')].filter((x) => x.scrollTop || x.scrollLeft).map((x) => [x, x.scrollTop, x.scrollLeft] as const);
+    const f = document.activeElement as (HTMLElement & Partial<HTMLInputElement>) | null, inside = !!f && o.contains(f);
+    const sel = inside && typeof f!.selectionStart == 'number' ? [f!.selectionStart!, f!.selectionEnd ?? null, f!.selectionDirection] as const : null;
+    p.insertBefore(o, n);
+    for (const [x, t, l] of scrolled) { x.scrollTop = t; x.scrollLeft = l; }
+    if (inside) {
+      f!.focus({ preventScroll: true });
+      try { if (sel) f!.setSelectionRange!(sel[0], sel[1], sel[2] ?? undefined); } catch { /* not a text control */ }
+    }
+  }
+  n.remove();
+}
+
+/** The next page's HTML as a document (`XMLHttpRequest`, not an HTML parser fed a string: Trusted Types), the request a load sends. */
+const fetchDoc = (url: string, signal: AbortSignal): Promise<XMLHttpRequest> => new Promise((ok, no) => {
+  const x = new XMLHttpRequest();
+  x.open('GET', url);
+  x.responseType = 'document';
+  x.setRequestHeader('accept', 'text/html');
+  x.onload = () => ok(x);
+  x.onerror = x.onabort = x.ontimeout = no;
+  signal.addEventListener('abort', () => x.abort());
+  x.send();
+});
+
+/**
+ * The next page's first-render file, run without mounting: its `<template id="sn-f">` script cloned into the head; the
+ * file hands its mount to `sn$w`. undefined: none (a page with nothing to run); false: it did not load or hand over.
+ */
+async function code(doc: Document, base: URL): Promise<(() => void) | undefined | false> {
+  const t = doc.getElementById('sn-f') as HTMLTemplateElement | null, x = t?.content.firstElementChild;
+  // (a page with a script but no template to run it from: a load)
+  if (!x) return doc.querySelector('body script[src]') ? false : undefined;
+  const src = x.getAttribute('src');
+  // (a URL relative to the page that resolves elsewhere from here: the clone keeps the attribute)
+  if (!src || new URL(src, base).href != new URL(src, location.href).href) return false;
+  let boot: (() => void) | undefined;
+  const s = document.importNode(x, true) as HTMLScriptElement;
+  g.sn$w = (f: () => void) => { boot = f; };
+  try {
+    await new Promise((ok, no) => { s.onload = ok; s.onerror = no; document.head.append(s); });
+  } catch { return false; } finally { g.sn$w = 0; s.remove(); }
+  return boot ?? false;
+}
+
+/** fetch, plan, prepare (main's swap-run.ts `prepare`): the commit, which needs no network, or false (a load instead) or null (aborted) */
+async function prepare(s: State, i: Intent, signal: AbortSignal): Promise<Prepared> {
+  const url = new URL(i.to);
+  if (signal.aborted) return null;
+  s.busy?.abort();
+  const c = (s.busy = new AbortController()), no = () => (c.signal.aborted ? null : false);
+  signal.addEventListener('abort', () => c.abort());
+  let x: XMLHttpRequest;
+  try { x = await fetchDoc(url.href, c.signal); } catch { return no(); }
+  if (c.signal.aborted) return null;
+  const final = new URL(x.responseURL || url.href);
+  if (!final.hash) final.hash = url.hash;
+  const doc = x.responseXML;
+  if (x.status < 200 || x.status > 299 || final.origin != location.origin || !/^text\/html\b/.test(x.getResponseHeader('content-type') ?? '') || !doc?.body) return false;
+  // under a nonce policy, the page's own nonce (its `<meta name="csp-nonce">`) becomes the document's: what carries it
+  // is the server's, trusted as a load would trust it; anything else keeps its own and stays blocked
+  const nonce = document.querySelector<HTMLMetaElement>('meta[name=csp-nonce]')?.content;
+  const theirs = doc.querySelector<HTMLMetaElement>('head meta[name=csp-nonce]')?.content;
+  if (nonce && !theirs) return false;
+  if (nonce) for (const el of doc.querySelectorAll('style[nonce],script[nonce],link[nonce]')) if (el.getAttribute('nonce') == theirs) el.setAttribute('nonce', nonce);
+  if (doc.body.hasAttribute('data-sn-failed') || doc.documentElement.getAttribute('data-sn-swap') == 'off') return false;
+  fonts(doc);
+  for (const n of doc.querySelectorAll('noscript')) n.remove();
+  const page = pageAt(s.list, final.pathname);
+  if (!page) return false;
+  const kept = pairs(document, doc, s.kept, page.k ?? []);
+  if (!kept) return false;
+  const head = heads(s, doc, final);
+  if (!head) return false;
+  let started = false;
+  c.signal.addEventListener('abort', () => started || head.undo());
+  const [boot] = await Promise.all([code(doc, final), head.ready]);
+  if (c.signal.aborted) return null;
+  if (boot === false) { head.undo(); return false; }
+  // the head file's function of the next page (its `data-sn-head`)
+  const key = doc.querySelector<HTMLScriptElement>('script[data-sn-head]')?.dataset.snHead;
+
+  return async () => {
+    let committed = false, failed = false;
+    const commit = () => {
+      if (c.signal.aborted) return;
+      committed = started = true;
+      s.run = undefined;
+      try { swap(); } catch { failed = true; }
+    };
+    const swap = () => {
+      if (final.href != location.href) history.replaceState(history.state, '', final.href);
+      // the page shown goes: its effects, listeners and timers (its first-render file's `sn$x`)
+      try { g.sn$x?.(); } catch { /* gone already */ }
+      g.sn$x = 0;
+      head.done();
+      const body = document.body;
+      for (const [from, to] of [[doc.body, body], [doc.documentElement, document.documentElement]] as const) {
+        for (const a of [...to.attributes]) if (!from.hasAttribute(a.name)) to.removeAttribute(a.name);
+        for (const a of from.attributes) to.setAttribute(a.name, a.value);
+      }
+      // the new content goes in after the old, in this one task: nothing is painted in between
+      const old = [...body.childNodes], stay = new Set<Node>(kept.map(([o]) => o));
+      body.append(...[...doc.body.childNodes].map((n) => document.adoptNode(n)));
+      for (const [o, n] of kept) keepAt(o, n);
+      for (const n of old) if (!stay.has(n)) n.remove();
+      s.shown = final.pathname;
+      s.kept = page.k ?? [];
+      scrollTo(0, i.kind == 'traverse' ? s.y.get(entry()) ?? 0 : 0);
+      const h = final.hash.slice(1);
+      let target: Element | null = null;
+      if (i.kind != 'traverse' && h) { try { target = document.getElementById(decodeURIComponent(h)); } catch { target = document.getElementById(h); } }
+      target?.scrollIntoView();
+      if (i.kind != 'traverse') track(s);
+      // the title, announced as a load would
+      const live = (s.live ??= document.createElement('div'));
+      live.setAttribute('role', 'status');
+      live.style.cssText = 'position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap';
+      live.textContent = '';
+      body.append(live);
+      setTimeout(() => { live.textContent = document.title; }, 100);
+      // the next page's own start, as a load runs it: no draw (its globals reset), its templates in its HTML (`sn$T`),
+      // its head file's function (facts on <html>, guard, early requests), then its mount; Back or Forward marked
+      // for the resources that come back as they were left
+      g.sn$q = g.sn$e = 0;
+      g.sn$si = void 0;
+      delete g[Symbol.for('sinter.er')];
+      const T: number[] = (g.sn$T = []);
+      for (const t of document.querySelectorAll('template[id^="sn-t-"]')) T[+t.id.slice(5)] = 1;
+      g[Symbol.for('sinter.traverse')] = i.kind == 'traverse';
+      if (key != null) g.sn$H?.[+key]?.();
+      if (!g.sn$si) boot?.();
+      s.bare = !boot;
+    };
+    type VT = { updateCallbackDone: Promise<void>; ready: Promise<void>; finished: Promise<void> };
+    const vt = wanted(head.held()) ? (document as Document & { startViewTransition?: (o: { update: () => unknown; types: string[] }) => VT }).startViewTransition : undefined;
+    if (vt) {
+      const activation = { navigationType: i.kind, entry: { url: final.href, index: i.index } };
+      const moment = (n: string) => dispatchEvent(Object.assign(new Event(n), { viewTransition: t, activation }));
+      const t: VT = vt.call(document, {
+        update: () => { commit(); if (committed) moment('sn-pagereveal'); },
+        types: vtTypes(i.kind, s.at, i.index),
+      });
+      t.ready.catch(none);
+      const named = kept.map(([o]) => o as HTMLElement);
+      for (const el of named) {
+        el.style.viewTransitionName = 'sn-keep-' + el.getAttribute(KEPT)!.replace(/[^\w-]/g, '_');
+        el.style.setProperty('view-transition-class', 'sn-keep');
+      }
+      const off = () => { for (const el of named) { el.style.viewTransitionName = ''; el.style.removeProperty('view-transition-class'); } };
+      t.finished.then(off, off);
+      moment('sn-pageswap');
+      await t.updateCallbackDone.catch(none);
+    } else commit();
+    if (!committed) { head.undo(); return; }
+    // a page that did not mount is loaded, rather than left unbound
+    if (failed) { if (i.kind == 'traverse') back(); location.reload(); return; }
+    document.dispatchEvent(new CustomEvent('sn-page', { detail: { from: i.from, to: final.href, kind: i.kind } }));
+    // Back and Forward: what renders above the position once the page's first data is there moves the content: set
+    // again then (the page's `sn$l`: requests out), at most a second later
+    if (i.kind == 'traverse') {
+      const k = entry(), y = s.y.get(k);
+      for (let t = 0; t < SETTLE / 25 && g.sn$l?.(); t++) await new Promise((r) => setTimeout(r, 25));
+      if (y != null && !c.signal.aborted && entry() === k) scrollTo(0, y);
+    }
+  };
+}
+
+/**
+ * Swaps for the pages of `list` (the build's), once per document: one `navigate` listener that intercepts each
+ * navigation to a page of the list (a link, `navigate()`, `location.assign()`, Back and Forward), main's chain and
+ * swap stub in one.
+ */
+export function swap(list: SwapPage[]): void {
+  const N = api();
+  if (g.sn$N || !N) return;
+  g.sn$N = 1;
+  const s: State = {
+    list, shown: location.pathname, kept: pageAt(list, location.pathname)?.k ?? [], busy: null, y: new Map(), skip: null,
+    sheets: new Set(document.head.querySelectorAll('link[rel~=stylesheet],style:not([data-vite-dev-id])')),
+  };
+  const go = (to: string, kind: Intent['kind'], trigger: Element | null) => {
+    const r = N.navigate(to, { history: kind == 'replace' ? 'replace' : 'push', info: { t: trigger } });
+    r.committed?.catch(none);
+    r.finished?.catch(none);
+  };
+  N.addEventListener('navigate', (ev) => {
+    const e = (s.last = ev as NavigateLike), kind = e.navigationType;
+    if (e.hashChange || e.downloadRequest != null || e.formData || kind == 'reload') return;
+    // `history.pushState` (a `$url` write) fires it too: no navigation
+    if (e.destination.sameDocument && kind != 'traverse') return;
+    const from = e.sourceElement;
+    if (from && (from.localName == 'form' || (from as HTMLButtonElement).form || from.matches('[download],[target]:not([target=_self])'))) return;
+    if (!e.canIntercept || from?.matches('[rel~=external]')) return;
+    // a page with nothing to run is shown: Back and Forward load their entry, anything else is the browser's
+    if (s.bare) {
+      if (kind == 'traverse') e.intercept({ async handler() { back(); location.reload(); } });
+      return;
+    }
+    const u = new URL(e.destination.url), trigger = from ?? (e.info as { t?: Element } | undefined)?.t ?? null;
+    if (u.origin != location.origin) return;
+    if (s.skip == u.href) { s.skip = null; return; }
+    if (trigger?.matches('[data-sn-swap=off]') || (kind == 'traverse' && u.pathname == s.shown)) return;
+    if (!pageAt(s.list, u.pathname)) return;
+    const i: Intent = { to: u.href, from: location.href, kind, trigger, index: e.destination.index };
+    track(s);
+    s.at = N.currentEntry?.index;
+    const me = (s.run = {});
+    const held = s.held?.to == i.to ? s.held : undefined, c = held?.c ?? new AbortController();
+    let p = held?.p;
+    s.held = undefined;
+    // aborted by a history write (a `$url` write, a script's `replaceState`), not by another navigation: the swap goes
+    // on, as a load would; before the URL committed, the navigation again, which takes on what this one fetched
+    e.signal.addEventListener('abort', () => setTimeout(() => {
+      const l = s.last;
+      if (s.run !== me || !l?.destination.sameDocument || l.navigationType == 'traverse') return c.abort();
+      if (location.pathname != s.shown) location.reload();
+      else {
+        s.held = p && { to: i.to, c, p };
+        go(i.to, kind, trigger);
+      }
+    }));
+    // a load instead, once: before the URL committed, of the URL; after, a reload
+    const fail = () => {
+      s.skip = u.href;
+      setTimeout(() => (location.href == u.href ? location.reload() : go(u.href, kind, trigger)));
+      throw Error('sinter: loaded instead');
+    };
+    const ready = () => (p ??= prepare(s, i, c.signal).catch(() => (c.signal.aborted ? null : false)));
+    e.intercept({
+      scroll: 'manual',
+      focusReset: document.activeElement?.closest(`[${KEPT}]`) ? 'manual' : 'after-transition',
+      ...(kind != 'traverse' && e.cancelable ? { async precommitHandler() { if ((await ready()) === false && !e.signal.aborted) fail(); } } : {}),
+      async handler() {
+        const commit = await ready();
+        if (commit === false && !e.signal.aborted) fail();
+        if (commit) await commit();
+      },
+    });
+  });
+  // per-page app code listens for `sn-page`: after each mount, the first one included
+  document.dispatchEvent(new CustomEvent('sn-page', { detail: { to: location.href, kind: 'load' } }));
+}

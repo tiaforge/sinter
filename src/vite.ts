@@ -421,7 +421,9 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   // `deferFonts` moves them for these pages too, and their first-render script links them, next/rt/fonts.ts)
   const csp = cspOption(options.csp);
   const next = pluginBackend(options.backend) === 'next' ? nextBackend({
-    compileParts, csp, vite: () => appVite(), app: () => nextApp, check: (ctx, code, id) => nextChecks(ctx, code, id), guard: (ctx, page) => guardLazy(ctx, page), async: options.firstPaint === false, fold: (rel, lang) => nextFold(rel, lang), lazyMessages: { scan: (code, id) => nextLazy.scan(code, id), dict: (rel, keys) => nextLazy.dict(rel, keys) },
+    compileParts, csp, vite: () => appVite(), app: () => nextApp,
+    // (swaps: the list a page's `swapList` names, `swapPages` by its origin's group)
+    swapPages: (list) => { const og = /\/swap-([\w-]+)\.js$/.exec(list); return swapPages(og ? og[1] : undefined); }, check: (ctx, code, id) => nextChecks(ctx, code, id), guard: (ctx, page) => guardLazy(ctx, page), async: options.firstPaint === false, fold: (rel, lang) => nextFold(rel, lang), lazyMessages: { scan: (code, id) => nextLazy.scan(code, id), dict: (rel, keys) => nextLazy.dict(rel, keys) },
     fonts: async (bundle, rels) => {
       fontPages.clear();
       for (const rel of rels) for (const f of pageCss(bundle, rel)) {

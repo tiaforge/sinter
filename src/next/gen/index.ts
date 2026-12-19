@@ -97,6 +97,12 @@ export interface GenOpts {
    * whose rest file is too small to split is built whole, with these as rt/tree.ts data in its first module
    */
   dataT?: number[];
+  /**
+   * swaps on (`sinter({ swap: true })`, a build; rt/swap.ts, CONTRACT.md "Swaps"): the mount runs through
+   * `self.sn$w` when a swap loads the file (it takes the mount for its commit), the page's destroy is `self.sn$x`, and
+   * the build's nav file is loaded once the rest module ran (its `<template id="sn-n">` script)
+   */
+  swap?: boolean;
 }
 
 export interface GeneratedPage {
@@ -292,13 +298,14 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     ...(restT.some((t) => !data.has(t)) ? [`  Object.assign(${P()}.T, { ${restT.filter((t) => !data.has(t)).map((t) => `${t}: 1`).join(', ')} });`] : []),
     ...made.flatMap((l, i) => (toRest.has(ids[i]!) ? l : [])),
     ...(split ? [...hs.mount, ...links(), ...syncs] : []),
+    ...(split && opts.swap ? [NAV_LOAD] : []),
   ];
   const restTop = split ? hs.top : [];
   // `data-sn-options` (options.ts): its keys from the mount on, as main's
   const keyed = keys ? [`  ${im.rt('options', 'options')}(${P()});`] : [];
   // bindings in a closed dialog wait for it (dialog.ts): its listeners before the root listeners
   const dlgs = [...ir.roots, ...ids.flatMap((t) => ir.templates[t]!.nodes)].some((nd) => nd.dl) ? [`  ${im.rt('dialog', 'dialogs')}(${P()});`] : [];
-    const body = [...setup, ...keyed, ...si, ...res, ...(paged && !split ? [`  ${im.rt('res-page', 'pagers')}(${P()});`] : []), ...(cached && !split ? [`  ${im.rt('res-cache-write', 'puts')}(${P()});`] : []), ...(split ? [] : returns(im)), ...dlgs, ...hs.listen, ...(split ? [] : [...hs.mount, ...links(), ...(syncs.length ? [`  if (${P()}.w) {`, ...syncs, '  }'] : [])]), ...nodes,
+    const body = [...setup, ...keyed, ...si, ...res, ...(paged && !split ? [`  ${im.rt('res-page', 'pagers')}(${P()});`] : []), ...(cached && !split ? [`  ${im.rt('res-cache-write', 'puts')}(${P()});`] : []), ...(split ? [] : returns(im)), ...dlgs, ...hs.listen, ...(split ? [] : [...hs.mount, ...links(), ...(syncs.length ? [`  if (${P()}.w) {`, ...syncs, '  }'] : [])]), ...nodes, ...(!split && opts.swap ? [NAV_LOAD] : []),
     // a dev build: the mount is over (rt/dev.ts `end`)
     ...(dev ? [`  ${im.rt('dev', 'end')}(${P()});`] : [])];
   const page = im.rt('core', 'page');
@@ -396,7 +403,9 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     if (x.heartbeat) n.add('heartbeat');
   }
   const openCode = [...opens].map(([u, n]) => `${im.rt('sync-open', 'open')}(${u}, ${JSON.stringify([...n])});`);
-  const mount = `${format == 'module' ? '' : 'return '}${splitCall ? `${splitCall}(` : ''}${page}(${PS}, ${T}, (${pg ?? ''}) => {`;
+  // swaps: the mount handed to the swap that loads the file (`sn$w`), else run; the page's destroy kept for the next swap
+  const swapping = !!opts.swap && format == 'module';
+  const mount = `${format == 'module' ? '' : 'return '}${swapping ? `(self.sn$w || ((f) => f()))(() => self.sn$x = ${im.rt('core', 'destroy')}.bind(0, ` : ''}${splitCall ? `${splitCall}(` : ''}${page}(${PS}, ${T}, (${pg ?? ''}) => {`;
   const code = [
     ...im.lines(format),
     `const ${T} = [${arrayHoles(templates.map((x, i) => (toRest.has(i) || shared.has(i) || data.has(i) ? null : x)))}];`,
@@ -410,7 +419,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     ...openCode,
     mount,
     ...bodyCode,
-    format == 'module' ? `})${splitCall ? `, ${opts.split})` : ''};` : '}, sn$o);',
+    format == 'module' ? `})${splitCall ? `, ${opts.split})` : ''}${swapping ? '))' : ''};` : '}, sn$o);',
     '',
   ].join('\n');
   return { code, ...(split ? { rest: restCode } : {}), html: withTemplates(br?.html ?? html, templates.map((x, i) => (data.has(i) ? null : x)), draw?.code ? draw.ids ?? [] : null), templates, ...(data.size ? { dataT: [...data] } : {}), imports: im.specifiers(), todo, ...(opts.branches ? { css: br?.css ?? '', head: flags, notes: br?.notes ?? [] } : {}), ...(early ? { early } : {}), ...(draw ? { draw: draw.code, ...(draw.reason ? { drawReason: draw.reason } : {}), ...(draw.ids ? { drawT: draw.ids } : {}) } : {}) };
@@ -429,6 +438,9 @@ function drawIR(ir: Cx['ir'], fns: string[]): Cx['ir'] {
   if (!ir.resources.some((r) => r.cache != null && gated.has(r.name))) return ir;
   return { ...ir, resources: ir.resources.map((r) => { if (r.cache == null || !gated.has(r.name)) return r; const { cache: _, ...rest } = r; return rest; }) };
 }
+
+/** The rest module's (or a page built whole: its mount's) last line with swaps on: the build's nav file, `<template id="sn-n">`'s script cloned (no script URL from a string). */
+const NAV_LOAD = '  { const t = document.getElementById("sn-n"); t && document.head.append(document.importNode(t.content.firstChild, true)); }';
 
 /** The module's `T` as an array literal's elements: 1 for a template (in the page's HTML), a hole for each null (no trailing holes). */
 function arrayHoles(xs: Array<string | null>): string {

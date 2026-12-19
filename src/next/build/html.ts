@@ -67,6 +67,11 @@ export interface PageTags {
   first?: string | null;
   /** the rest file, a `<template id="sn-r">` script rt/split.ts clones */
   rest?: string | null;
+  /**
+   * swaps on: the build's nav file (rt/swap.ts), a `<template id="sn-n">` script the rest module clones; a page without a
+   * draw module also gets its first-render file as `<template id="sn-f">`, which a swap to it clones
+   */
+  nav?: string | null;
 }
 
 /**
@@ -98,6 +103,7 @@ export function withScripts(html: string, t: PageTags | null): string {
   // (`sn-r`: before a first-render script in the body, which may run before the parser is past it)
   if (t.draw && t.first) out = atBodyEnd(out, `<template id="sn-f"><script async src="${attr(t.first)}"></script></template>`);
   if (t.rest) out = atBodyEnd(out, `<template id="sn-r"><script async fetchpriority="low" src="${attr(t.rest)}"></script></template>`);
+  if (t.nav) out = atBodyEnd(out, `<template id="sn-n"><script async fetchpriority="low" src="${attr(t.nav)}"></script></template>${!t.draw && t.render ? `<template id="sn-f"><script async src="${attr(t.render)}"></script></template>` : ''}`);
   if (!t.draw && t.render) out = withRender(out, t.render);
   return out;
 }

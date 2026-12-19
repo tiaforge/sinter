@@ -79,6 +79,11 @@ export interface NextDeps {
   /** `sinter({ csp })`, checked (build/csp.ts) */
   csp?: CspOption;
   /**
+   * builds with swaps on (`sinter({ swap: true })`): the pages of the swap list a page's `swapList` names (one per origin,
+   * vite.ts `swapPages`), for the build's nav file (rt/swap.ts)
+   */
+  swapPages?(list: string): Array<{ m: string[]; k: string[] }>;
+  /**
    * `sinter({ firstPaint: false })`: the parsed HTML is a good first frame; no page gets a draw module, each one's
    * first-render file is async (html.ts `withScripts`)
    */
@@ -366,6 +371,8 @@ interface PageCode {
   /** the CSS branches' rules for a `<style>` after the head file (null: none, or in the page's paint stylesheet,
    *  `stylesInSheet`) */
   style?: string | null;
+  /** swaps on: the page's swap list (`CompileOptions.swapList`, the nav file it loads) */
+  swap?: string;
 }
 
 /**
@@ -410,7 +417,7 @@ export function nextBackend(deps: NextDeps): NextBackend {
   /** builds: each page's early links (gen/inline.ts: its preconnect and preload links) */
   const links = new Map<string, string[]>();
   /** builds: each page's files, once bundled (`generateBundle`): its first-render file, its draw file, its head file */
-  const scripts = new Map<string, { src: string; rest?: string; draw?: string; preload?: boolean; head?: string; headKey?: number; style?: string | null }>();
+  const scripts = new Map<string, { src: string; rest?: string; draw?: string; preload?: boolean; head?: string; headKey?: number; style?: string | null; nav?: string }>();
   /** what a page needs that a later task generates: said once per page and list */
   const said = new Map<string, string>();
   /** the pages whose first-render script adds their `data-sn-preload` links after `load` (build/preload.ts) */
@@ -433,6 +440,8 @@ export function nextBackend(deps: NextDeps): NextBackend {
       // a build's early code, for the head file (the sign-in guard in it: the first render comes after the first frame);
       // dev has none: the page's module is its entry, a deferred script
       ...(o.dev ? {} : { early: { ...(declared && 'headers' in declared ? { headers: declared.headers } : {}), guard: true } satisfies EarlyConfig }),
+      // swaps (rt/swap.ts): builds; dev serves no nav file (every navigation a load)
+      ...(o.swapList && !o.dev ? { swap: true } : {}),
     };
     // builds split each page (task 1.12) and draw its first frame (CONTRACT.md "Draw pass"; `shareT`: the templates the
     // draw module carries are left out of the first module, "Draw pass" 9); dev serves it whole. No draw under
@@ -458,7 +467,7 @@ export function nextBackend(deps: NextDeps): NextBackend {
     const style = !o.dev && g.css && !stylesInSheet(parts.html) ? g.css : null;
     pages.set(rel, code === null ? null : {
       code, rest: g.rest ?? null, whole: g.rest ? renderModule(generatePage(parts, { ...opts, ...(draw ? { draw: true, shareT: true } : {}), ...(g.dataT ? { dataT: g.dataT } : {}) }).code!, o.config ?? null) : code, late: later, draw: draw ? g.draw! : null,
-      ...(headCode ? { head: headCode } : {}), ...(style ? { style } : {}), ...(parts.sources ? { src: { fns: parts.fns, sources: parts.sources } } : {}), lang: (o.locale && o.locale.prefix !== false ? o.locale.name : parts.lang) ?? null,
+      ...(headCode ? { head: headCode } : {}), ...(style ? { style } : {}), ...(o.swapList && !o.dev ? { swap: o.swapList } : {}), ...(parts.sources ? { src: { fns: parts.fns, sources: parts.sources } } : {}), lang: (o.locale && o.locale.prefix !== false ? o.locale.name : parts.lang) ?? null,
       waits: draw && waitsForData(parts.ir.resources, new Set([...drawnEarly(g.early?.early ?? [], parts), ...(g.early?.linked ?? [])])),
     });
     // the CSS branches' rules join the page's paint stylesheet (no inline <style>) when its own CSP governs styles
@@ -546,7 +555,7 @@ export function nextBackend(deps: NextDeps): NextBackend {
   };
 
   /** Every page's first-render script, one nested build after another through one Vite builder (as main's early scripts). */
-  const bundleAll = async (bundle: Record<string, unknown>): Promise<{ out: Map<string, { first: Chunk; rest: Chunk | null; draw: Chunk | null }>; dyn: Map<string, number>; specs: Map<string, string> }> => {
+  const bundleAll = async (bundle: Record<string, unknown>): Promise<{ out: Map<string, { first: Chunk; rest: Chunk | null; draw: Chunk | null }>; navs: Map<string, Chunk>; dyn: Map<string, number>; specs: Map<string, string> }> => {
     const vite = await deps.vite();
     const rolldown = 'rolldownVersion' in vite;
     const job: Job = { code: '', entry: `${r!.root}/${ENTRY}`, dyn: new Map(), specs: new Map() };
@@ -622,7 +631,14 @@ export function nextBackend(deps: NextDeps): NextBackend {
       }
     }
     if (failed.length) throw new Error(`sinter: the first-render script of ${failed.length} page(s) did not build:\n${failed.join('\n')}`);
-    return { out, dyn: job.dyn, specs: job.specs };
+    // the nav file of each swap list (rt/swap.ts): one classic script per build and origin, the list in it
+    const navs = new Map<string, Chunk>();
+    for (const list of new Set([...pages.values()].flatMap((p) => (p?.swap ? [p.swap] : [])))) {
+      reset();
+      Object.assign(job, { draw: false, fold: null, rel: undefined, src: null, dynBy: new Map(), code: `import { swap } from '${RT}swap';\nswap(${JSON.stringify((deps.swapPages?.(list) ?? []).map((p) => (p.k.length ? p : { m: p.m })))});\n` });
+      navs.set(list, await one());
+    }
+    return { out, navs, dyn: job.dyn, specs: job.specs };
   };
 
   /**
@@ -716,7 +732,16 @@ export function nextBackend(deps: NextDeps): NextBackend {
     async generateBundle(_, bundle) {
       if (dev) return;
       const c = r!, sourcemap = c.build.sourcemap;
-      const { out: built, dyn, specs } = await bundleAll(bundle);
+      const { out: built, navs, dyn, specs } = await bundleAll(bundle);
+      // the nav files (rt/swap.ts), by swap list
+      const navFile = new Map<string, string>();
+      for (const [list, ch] of navs) {
+        const code = ch.code!.replace(/\n?\/\/# sourceMappingURL=\S*\s*$/, '');
+        const fileName = posix.join(c.build.assetsDir, `app-nav${list.replace(/^.*?swap|\.js$/g, '').replace(/[^\w-]+/g, '-')}-${createHash('sha256').update(code).digest('base64url').slice(0, 8)}.js`);
+        this.emitFile({ type: 'asset', fileName, source: code });
+        navFile.set(list, fileName);
+        c.logger.info(`sinter: the swap's nav file ${(gzipSync(code, { level: 9 }).length / 1000).toFixed(1)} kB gzip, loaded after each page's rest module`);
+      }
       const heads: Array<[string, string]> = [];
       // the lazy chunks: files of the app's build; each first-render script imports its own by URL
       const lazy = dyn.size ? await lazyChunks(dyn) : null;
@@ -771,7 +796,7 @@ export function nextBackend(deps: NextDeps): NextBackend {
         const pc = pages.get(rel);
         if (pc?.head) heads.push([rel, pc.head]);
         const style = pc?.style ? { style: pc.style } : {};
-        const rs = rest ? { rest: rest.fileName } : {};
+        const rs = { ...(rest ? { rest: rest.fileName } : {}), ...(pc?.swap && navFile.has(pc.swap) ? { nav: navFile.get(pc.swap)! } : {}) };
         if (!draw) { scripts.set(rel, { src: fileName, ...rs, ...style }); continue; }
         // (the module loads the first-render file itself, emit-draw.ts `selfStart`; else, a module the build did not
         // generate, the loader after it)
@@ -789,7 +814,8 @@ export function nextBackend(deps: NextDeps): NextBackend {
       // 247), each page's picked by its script element's `data-sn-head` (the same code once)
       if (heads.length) {
         const codes = [...new Set(heads.map(([, x]) => x))];
-        const all = `[${codes.map((x) => `function(){${x}}`).join(',')}][+document.currentScript.dataset.snHead]()`;
+        // (swaps on: the table stays, `self.sn$H`, for the swap to run the next page's function: rt/swap.ts)
+        const all = `${navs.size ? '(self.sn$H=' : ''}[${codes.map((x) => `function(){${x}}`).join(',')}]${navs.size ? ')' : ''}[+document.currentScript.dataset.snHead]()`;
         const hname = posix.join(c.build.assetsDir, `app-head-${createHash('sha256').update(all).digest('base64url').slice(0, 8)}.js`);
         this.emitFile({ type: 'asset', fileName: hname, source: all + '\n' });
         c.logger.info(`sinter: the pages' head script ${(gzipSync(all, { level: 9 }).length / 1000).toFixed(1)} kB gzip, one file for ${heads.length} pages`);
@@ -810,7 +836,7 @@ export function nextBackend(deps: NextDeps): NextBackend {
         return withScripts(html, s && {
           ...(s.head ? { head: { src: base + s.head, key: s.headKey! } } : {}), style: s.style ?? null,
           ...(s.draw ? { draw: base + s.draw, first: base + s.src, preload: s.preload ? base + s.src : null } : { render: base + s.src }),
-          ...(s.rest ? { rest: base + s.rest } : {}),
+          ...(s.rest ? { rest: base + s.rest } : {}), ...(s.nav ? { nav: base + s.nav } : {}),
         });
       },
     },
