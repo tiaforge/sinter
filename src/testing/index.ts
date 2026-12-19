@@ -293,7 +293,9 @@ export interface RenderOptions {
   messages?: Record<string, Record<string, string>>;
   /**
    * first paint: compile with build-time constants and run the page's early chunk (the app's
-   * early module, then the early bindings) before mounting, as the built page does in the browser
+   * early module, then the early bindings) before mounting, as the built page does in the browser. On the next back
+   * end: the app's early module, then the page's draw module (its first frame over the HTML), which the first-render
+   * module adopts as it mounts
    */
   firstPaint?: true | FirstPaintTestOptions;
   /**
@@ -383,7 +385,7 @@ export interface HistoryWrite {
 export interface FirstPaintTestOptions {
   /** stands for the app's early module (`src/sinter.early.ts`): runs before the early bindings */
   early?: () => void;
-  /** runs after the early chunk, before the page module mounts (e.g. to watch what mounting changes) */
+  /** runs after the early chunk (on the next back end: the draw), before the page module mounts (e.g. to watch what mounting changes) */
   afterEarly?: () => void;
 }
 
@@ -439,16 +441,28 @@ const PAGE = '/test/page.html';
 
 /**
  * What the built page shows before its module has run: the page compiled with its build-time
- * constants, written into the document, and its early chunk run over it. Nothing is mounted:
- * bindings that wait for data are as the HTML has them.
+ * constants, written into the document, and its early chunk run over it (on the next back end: its draw module).
+ * Nothing is mounted: bindings that wait for data are as the HTML has them.
  */
 export async function firstPaint(html: string, options: Pick<RenderOptions, 'helpers' | 'files' | 'components' | 'scripts' | 'earlyRenderers' | 'storage' | 'messages' | 'locale' | 'lazyHelpers' | 'compute'> & FirstPaintTestOptions = {}): Promise<{ root: HTMLElement; html: string }> {
   if (current) { current.destroy(); current = null; }
   releaseLocale();
   const { files, components, scripts, earlyRenderers } = options;
   const helpers = withMessages(options);
-  const { parts } = compilePage(html, { helpers, ...(files ? { files } : {}), ...(components ? { components } : {}), ...(scripts ? { scripts } : {}), ...(earlyRenderers ? { earlyRenderers } : {}), ...(options.lazyHelpers ? { lazyHelpers: options.lazyHelpers } : {}), ...(options.compute ? { compute: options.compute } : {}), ...(options.messages || options.locale !== undefined ? { ...(options.messages ? { messages: options.messages } : {}), ...(options.locale !== undefined ? { locale: options.locale } : {}) } : {}), firstPaint: true });
+  const { parts, manifest, actions, apis, lang, contentNs } = compilePage(html, { helpers, ...(files ? { files } : {}), ...(components ? { components } : {}), ...(scripts ? { scripts } : {}), ...(earlyRenderers ? { earlyRenderers } : {}), ...(options.lazyHelpers ? { lazyHelpers: options.lazyHelpers } : {}), ...(options.compute ? { compute: options.compute } : {}), ...(options.messages || options.locale !== undefined ? { ...(options.messages ? { messages: options.messages } : {}), ...(options.locale !== undefined ? { locale: options.locale } : {}) } : {}), firstPaint: true });
   writePage(computedPage(parts, options.compute), options.messages);
+  // the next back end: its draw module over the HTML (src/testing/next.ts), as the browser shows the page before the
+  // first-render script
+  if (renderBackend(undefined) === 'next') {
+    const next = await import('./next.js');
+    if (options.messages) messagesLocale(options);
+    else pageLocale(parts, options.locale);
+    // (the tab's own sessionStorage, as main's early script reads it: a test leaves page-cache entries in it)
+    const href = 'http://localhost/', storage = options.storage ?? memoryStorage();
+    const env: Env = { ...config.env, storage: () => storage, href: () => href } as Env;
+    const d = next.drawNext(document, { parts, helpers, manifest, actions, apis, env, ...(lang ? { locale: lang } : {}), ...(contentNs ? { contentNs } : {}), warn: () => {}, draw: { ...(options.early ? { early: options.early } : {}), storage, session: sessionStorage, href } });
+    return { root: document.body, html: d.html };
+  }
   const env = config.env;
   config.env = { ...env, storage: () => options.storage ?? null };
   if (options.messages) messagesLocale(options);
@@ -680,7 +694,8 @@ function compilePage(html: string, options: RenderOptions, strict: Strict = { on
       return all.filter((f) => f.startsWith(d));
     }),
     // compiled as a build does (both passes: build-time constants, decided branches, unrolled loops); `firstPaint` runs the early chunk
-    prerender: true, ...(options.firstPaint ? { early: { module: null } } : {}), ...compute,
+    // (on the next back end no early analysis: its draw module is generated from the same parts, as its build does)
+    prerender: true, ...(options.firstPaint && renderBackend(options.backend) !== 'next' ? { early: { module: null } } : {}), ...compute,
     ...(apis ? { openapi: apis.specs, ...(apis.apis ? { apis: apis.apis } : {}) } : options.openapi ? { openapi: [{ file: 'openapi.yml', doc: options.openapi }] } : {}),
     ...(options.images?.remote ? { remoteImages: resolveRemote(options.images.remote) } : {}),
     // static images stay as written in tests (no files to encode); the stylesheets size bound ones
@@ -786,7 +801,6 @@ function noScriptClass(name: string, module: string, given: unknown): string {
 export async function render(html: string, options: RenderOptions = {}): Promise<Rendered> {
   // the next back end (docs/proposals/next-backend.md §4.1): the same page, environment and driving, mounted by src/testing/next.ts
   const next = renderBackend(options.backend) === 'next' ? await import('./next.js') : null;
-  if (next && options.firstPaint) throw new next.NotGenerated('render({ firstPaint }) runs main\'s early script: the next back end has none (its inline script and CSS branches are tasks 1.15 / 1.16)');
   if (current) { current.destroy(); current = null; }
   releaseLocale();
 
@@ -896,7 +910,10 @@ export async function render(html: string, options: RenderOptions = {}): Promise
   };
   config.env = env;
   if (!options.messages) pageLocale(parts, options.locale);
-  if (options.firstPaint) {
+  // (the next back end's first paint is its draw module's, run by src/testing/next.ts before the first module mounts)
+  const fpNext = next && options.firstPaint ? (options.firstPaint === true ? {} : options.firstPaint) : null;
+  if (fpNext && options.messages) messagesLocale(options);
+  if (options.firstPaint && !next) {
     const fp = options.firstPaint === true ? {} : options.firstPaint;
     if (options.messages) messagesLocale(options);
     const n = navigations.length;
@@ -934,7 +951,7 @@ export async function render(html: string, options: RenderOptions = {}): Promise
     throw new Error(`no mock stream for ${url}; pass \`streams: { '${url}': mockStream() }\``);
   };
   if (next) {
-    const nx = next.mountNext(doc, { transport, parts, helpers, manifest, actions, apis, env, ...(lang ? { locale: lang } : {}), ...(contentNs ? { contentNs } : {}), locals: Object.fromEntries(names.map((n, i) => [n, values[i]])), ...(requests ? { requests } : {}), ...(options.wire ? { wire: options.wire } : {}), ...(options.split ? { split: options.split } : {}), ...(ahead.length ? { prefetch: { pages: ahead, ...(ahead.some((p) => p.a) ? { lists } : {}) } } : {}), warn: (w) => sink.on?.(w) });
+    const nx = next.mountNext(doc, { transport, parts, helpers, manifest, actions, apis, env, ...(lang ? { locale: lang } : {}), ...(contentNs ? { contentNs } : {}), locals: Object.fromEntries(names.map((n, i) => [n, values[i]])), ...(requests ? { requests } : {}), ...(options.wire ? { wire: options.wire } : {}), ...(options.split ? { split: options.split } : {}), ...(fpNext ? { draw: { ...(fpNext.early ? { early: fpNext.early } : {}), ...(fpNext.afterEarly ? { after: fpNext.afterEarly } : {}), storage: store, session, href } } : {}), ...(ahead.length ? { prefetch: { pages: ahead, ...(ahead.some((p) => p.a) ? { lists } : {}) } } : {}), warn: (w) => sink.on?.(w) });
     app = nx as unknown as App;
     scopeOf = (el) => nx.scope(el);
   } else try { app = mount(doc, {

@@ -95,7 +95,15 @@ describe('render() on the next back end', () => {
     expect(app(prod).pg.x).toBe(1);
   });
 
-  test('what the next back end does not generate yet fails the render, naming the task and the skip list', async () => {
-    await expect(render('<p data-sn-text="1">x</p>', { ...next, firstPaint: true })).rejects.toThrow(/main's early script/);
+  test('`firstPaint`: the page\'s draw module draws over the HTML, then the first module adopts what it drew', async () => {
+    const page = `<!doctype html><html><head><script type="application/json" data-sn-resource="c">{"c":[{"id":1,"name":"Ada"},{"id":2,"name":"Grace"}]}</script></head><body>
+      <sn-resource name="c" src="/api/c" select="c" key="id"></sn-resource><ul><template data-sn-for="x in c"><li data-sn-text="x.name"></li></template></ul></body></html>`;
+    let drawn: Element[] = [], queue: unknown;
+    const r = await render(page, { ...next, firstPaint: { afterEarly: () => { drawn = [...document.querySelectorAll('li')]; queue = (globalThis as { sn$q?: unknown }).sn$q; } } });
+    expect(drawn.map((l) => l.textContent)).toEqual(['Ada', 'Grace']);
+    expect(Array.isArray(queue) && (queue as unknown[]).length).toBe(6);
+    // adopted: the same nodes, the queue taken
+    expect([...r.root.querySelectorAll('li')]).toEqual(drawn);
+    expect((globalThis as { sn$q?: unknown }).sn$q).toBe(0);
   });
 });

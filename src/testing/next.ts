@@ -169,6 +169,14 @@ export interface NextMount {
    * `rest()`: events on elements with handlers queue until then
    */
   split?: 'eager' | 'late' | 'demand';
+  /**
+   * `render({ firstPaint })`: the page is generated as a build generates it with its draw module (CONTRACT.md "Draw
+   * pass"; `shareT`), which draws the first frame over the HTML before the first module mounts and adopts it. `early`
+   * stands for the app's early module (run first), `after` runs between the draw and the mount; the draw reads
+   * `storage`, `session` and `href` as the browser's `localStorage`, `sessionStorage` and `location`. A page the draw
+   * emitter does not cover gets none: its first frame is the HTML, as in a build.
+   */
+  draw?: { early?: () => void; after?: () => void; storage: Storage; session: Storage; href: string };
   /** a binding or mount threw (render() keeps it as a runtime warning) */
   warn(w: RuntimeWarning): void;
   /** stream transports by URL (render()'s mock streams, then `configure({ transport })`): sync.ts's `cfg.transport` */
@@ -197,6 +205,20 @@ export class NotGenerated extends Error {}
  * the head templates the generator moves into the module are removed from it here).
  */
 export function mountNext(doc: Document, o: NextMount): NextApp {
+  return start(doc, o, false)!;
+}
+
+/**
+ * `firstPaint()` on the next back end: the page generated with its draw module and drawn over the HTML (`o.draw`), as
+ * the browser shows it before the first-render script runs; nothing mounted. Returns the page's HTML as generated.
+ */
+export function drawNext(doc: Document, o: NextMount & { draw: NonNullable<NextMount['draw']> }): { html: string } {
+  let html = '';
+  start(doc, o, true, (h) => { html = h; });
+  return { html };
+}
+
+function start(doc: Document, o: NextMount, only: boolean, gen?: (html: string) => void): NextApp | null {
   const { parts, helpers, actions } = o;
   // the test's helpers, namespaces and actions as modules of their own (index.ts gave each namespace a module of its name)
   const genHelpers: HelperManifest = { module: HELPERS, names: o.manifest.names, namespaces: {} };
@@ -206,9 +228,12 @@ export function mountNext(doc: Document, o: NextMount): NextApp {
     if (typeof v == 'function') genActions.names.push(k);
     else if (v && typeof v == 'object') genActions.namespaces[k] = { module: ACTION_NS + k, members: Object.keys(v) };
   }
+  // (the draw pass's globals: an earlier test's page leaves none)
+  const gl = globalThis as { sn$q?: unknown; sn$T?: unknown; sn$e?: unknown; sn$si?: unknown };
+  gl.sn$q = gl.sn$T = gl.sn$e = gl.sn$si = undefined;
   let g;
   try {
-    g = generatePage(parts, { format: 'function', helpers: genHelpers, actions: genActions, apis: o.apis, origins: config.origins, todo: todoMode(), split: true, ahead: true, ...(o.locale ? { locale: o.locale } : {}), ...(o.contentNs ? { contentNs: o.contentNs } : {}) });
+    g = generatePage(parts, { format: 'function', helpers: genHelpers, actions: genActions, apis: o.apis, origins: config.origins, todo: todoMode(), split: true, ahead: true, ...(o.draw ? { draw: true, shareT: true } : {}), ...(o.locale ? { locale: o.locale } : {}), ...(o.contentNs ? { contentNs: o.contentNs } : {}) });
   } catch (e) {
     const m = (e as Error).message;
     if (/does not generate .* yet/.test(m)) throw new NotGenerated(`${m}\n(render() on the next back end: list the test in test/next/skips.ts with this task, docs/proposals/next-backend.md §4.1)`);
@@ -292,6 +317,24 @@ export function mountNext(doc: Document, o: NextMount): NextApp {
 
   // (a dev build: what the dev module reported with its place in the markup is not reported again)
   const err = (e: unknown) => (e && typeof e == 'object' && devRt.told.has(e)) || o.warn({ code: 6, message: `sinter: ${(e as Error)?.message ?? String(e)}`, error: true, environment: false });
+  // the draw module (`render({ firstPaint })`): the app's early module, then the first frame drawn over the HTML
+  if (o.draw) {
+    const d = o.draw;
+    d.early?.();
+    if (g.draw) {
+      const loc = Object.assign(new URL(d.href), { replace() {}, assign() {} });
+      // eslint-disable-next-line no-new-func -- tests only; a build loads the draw script
+      (new Function('sn$im', 'localStorage', 'sessionStorage', 'location', '"use strict";\n' + g.draw)(im, d.storage, d.session, loc) as (r: ParentNode) => unknown)(doc);
+    }
+    d.after?.();
+  }
+  if (only) {
+    // (nothing mounts: the request count goes with the call)
+    const i = R.wrap.indexOf(count);
+    if (i >= 0) R.wrap.splice(i, 1);
+    gen?.(g.html);
+    return null;
+  }
   let pg: core.Page;
   if (g.code == null) {
     // a page with nothing to run: an empty page, so the adapter has one
