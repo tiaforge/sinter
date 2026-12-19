@@ -8,6 +8,7 @@ import { join, resolve } from 'node:path';
 import { build, createServer, type ViteDevServer } from 'vite';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import sinter from '../src/vite.js';
+import { resolvedBackend } from '../src/next/backend.js';
 
 const repo = resolve(import.meta.dirname, '..');
 const bin = join(repo, 'packages/create/index.js');
@@ -160,7 +161,10 @@ describe('the template builds', () => {
   test('with both checkers on', async () => {
     await run();
     // task.html is a directory's index (task/index.html at /task/); task.html redirects there
-    expect(readdirSync(join(dir, 'dist')).sort()).toEqual(['_redirects', 'assets', 'index.html', 'task', 'task.html']);
+    // (the next back end also writes the inline scripts' hashes for a server's CSP: .sinter/csp.json, docs/security.md)
+    const next = resolvedBackend() == 'next';
+    expect(readdirSync(join(dir, 'dist')).sort()).toEqual([...(next ? ['.sinter'] : []), '_redirects', 'assets', 'index.html', 'task', 'task.html']);
+    if (next) expect(readdirSync(join(dir, 'dist/.sinter'))).toEqual(['csp.json']);
     expect(readFileSync(join(dir, 'dist/_redirects'), 'utf8')).toContain('/task.html  /task/  301');
   }, 60_000);
 
