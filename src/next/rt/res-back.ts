@@ -36,9 +36,9 @@ export const back: ResExt = (r) => restore(r);
 
 /**
  * The rest module's (a page without one), as it arrives (the split's rest runs once the page settled: too late):
- * resources `names` of page `pg` (the document's page, res.ts `pages`, the first-render file's), before its writes
+ * resources `names` of page `pg` (the document's page in res.ts `pages`, the first-render file's, else the last one made), before its writes
  * (res-cache-write.ts `puts`). A page built whole: after its resources.
  */
-export const backs = (names: string[], pg: (Page & { rs?: Record<string, Res> }) | undefined = pages.get(document)): void => {
+export const backs = (names: string[], pg: (Page & { rs?: Record<string, Res> }) | undefined = pages.get(document) ?? [...pages.values()].pop()): void => {
   for (const n of names) { const r = pg?.rs?.[n]; r && restore(r, 1); }
 };
