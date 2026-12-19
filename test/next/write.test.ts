@@ -217,4 +217,11 @@ describe('the build imports api-writes.ts with app code that writes (plugin.ts `
     expect(writesHook(`import { x } from '@tiaforge-ui/sinter';\nx.merge(1);`, '/app/node_modules/p/i.js')).toBeNull();
     expect(writesHook(`import '@tiaforge-ui/sinter';\na.merge(1);`, '/app/style.css')).toBeNull();
   });
+
+  test('…and api-on.ts with app code that listens to server events (`.on(`: Caley\'s email-notifier.ts)', () => {
+    expect(writesHook(`import { instance } from '@tiaforge-ui/sinter';\nthis.off = instance(document).on('email_new', f);`, '/app/src/n.ts'))
+      .toBe(`import "@tiaforge-ui/sinter/next/api-on";\nimport { instance } from '@tiaforge-ui/sinter';\nthis.off = instance(document).on('email_new', f);`);
+    expect(writesHook(`import { instance } from '@tiaforge-ui/sinter';\nconst a = instance(document);\na.on('x', f); a.request('/x');`, '/app/x.ts'))
+      .toMatch(/^import "@tiaforge-ui\/sinter\/next\/api-writes";\nimport "@tiaforge-ui\/sinter\/next\/api-on";\n/);
+  });
 });

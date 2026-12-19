@@ -67,6 +67,7 @@ import * as resOptimistic from '../next/rt/res-optimistic.js';
 import * as devRt from '../next/rt/dev.js';
 // (app code's writes, `request()` and `optimistic()`: a build imports it with app code that calls them, render() always)
 import '../next/rt/api-writes.js';
+import '../next/rt/api-on.js';
 import * as split from '../next/rt/split.js';
 import * as options from '../next/rt/options.js';
 import * as queryLinks from '../next/rt/query-links.js';

@@ -13,7 +13,7 @@
 // phases; each throws a clear error if called): `subscribe` (phase 3, with the streams' changes); the
 // `/retry`, `/ws`, `/messages` entries are modules of their own (phases 2 and 3). `configure()` keeps every option
 // main has (and `early`, §3.1), stored in `cfg` for the modules that read them (sync.ts: `transport`, `sessionProbe`;
-// retry.ts, act.ts, …). `on(event, fn)` keeps app code's server-event listeners on the page (sync.ts delivers them).
+// retry.ts, act.ts, …). `on(event, fn)` is api-on.ts's (app code's server-event listeners, sync.ts delivers them).
 //
 // Types only from main (the imports rule allows them): the ones app code names (`CallContext`, `Transport`,
 // `Change`, `Meta`) are main's own, so a JSDoc `@type` in an app checks the same on both back ends.
@@ -97,8 +97,9 @@ export interface App {
   /** `change` (writes to resources) shown at once as an optimistic layer: kept when `run()` resolves, rolled back when it throws */
   optimistic<T>(change: () => void, run: () => Promise<T>): Promise<T>;
   /**
-   * `fn` for each server event `event` of the page's streams (`<sn-sync>`), mapped or not; returns the remover. Kept on
-   * the page (`sl`): sync.ts subscribes the name on every connect, and at once on an open one (`sn`)
+   * `fn` for each server event `event` of the page's streams (`<sn-sync>`), mapped or not; returns the remover
+   * (api-on.ts, which the build imports with an app module that calls `.on(`: kept on the page, `sl`; sync.ts
+   * subscribes the name on every connect, and at once on an open one)
    */
   on(event: string, fn: (payload: any) => void): () => void;
 }
@@ -159,12 +160,9 @@ export function instance(root: Document | Element): App {
     },
     request: (u, i) => w('request()').q(u, i),
     optimistic: (c, run) => w('optimistic()').o(pg, c, run),
-    on(n, f) {
-      const p = pg as Page & { sl?: [string, typeof f][]; sn?: (n: string) => void }, e: [string, typeof f] = [n, f];
-      (p.sl ??= []).push(e);
-      p.sn?.(n);
-      return () => { p.sl = p.sl!.filter((x) => x != e); };
-    },
+    // `on` (api-on.ts's, imported with an app module that calls it; it finds the page by `root`): kept on `pages`, which
+    // this reads anyway (`W` here renames the build's names: bytes)
+    ...((pages as { n?: Pick<App, 'on'> }).n as Pick<App, 'on'>),
   };
 }
 

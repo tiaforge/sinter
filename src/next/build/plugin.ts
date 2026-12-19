@@ -162,13 +162,16 @@ const WRITES = /\.(?:upsert|merge|remove|request|optimistic)\s*\(/;
 
 /**
  * An app module that imports `@tiaforge-ui/sinter` and calls a resource's write, `request()` or `optimistic()` (by
- * name: a call of another object's `remove()` only costs bytes) gets api-writes.ts imported first (task 1.11: api.ts
+ * name: a call of another object's `remove()` only costs bytes) gets api-writes.ts imported first, one that calls
+ * `.on(` api-on.ts (task 1.11: api.ts
  * reaches them through its `W`; a page whose app code only reads carries none of it). Null: unchanged.
  */
 export function writesHook(code: string, id: string): string | null {
   if (id.includes('/node_modules/') || id.startsWith('\0') || !/\.[cm]?[jt]sx?$/.test(id.split('?')[0]!)) return null;
-  if (!/(['"])@tiaforge-ui\/sinter\1/.test(code) || !WRITES.test(code)) return null;
-  return `import ${JSON.stringify(RT + 'api-writes')};\n${code}`;
+  if (!/(['"])@tiaforge-ui\/sinter\1/.test(code)) return null;
+  // (`.on(`: a page's server-event listener, api-on.ts)
+  const m = [...(WRITES.test(code) ? ['api-writes'] : []), ...(/\.on\s*\(/.test(code) ? ['api-on'] : [])];
+  return m.length ? `${m.map((x) => `import ${JSON.stringify(RT + x)};\n`).join('')}${code}` : null;
 }
 
 /**
