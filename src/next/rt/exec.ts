@@ -34,7 +34,9 @@ function run(pg: Pg, f: Fn, c: any, w: number[] | undefined): void {
 /** A resource's `then` that runs `x` (the page, the resource's scope, the data the load stored) after each load. */
 const then = (x: (pg: Pg, s: any, d: unknown) => void): ResExt => (r: Res, pg) => {
   const s = C.s ?? pg.$;
-  r.ok.push((_, d) => { if (d !== void 0) as(null, () => x(pg, s, d)); });
+  // (`$meta.loading` false as it runs, as main's; res.ts marks it after. An `each` resource's: res-each.ts sets it again
+  // after its sources' `then`)
+  r.ok.push((_, d) => { if (d !== void 0) r.meta.loading = false, as(null, () => x(pg, s, d)); });
 };
 
 /**
