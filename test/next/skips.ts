@@ -35,7 +35,6 @@ const build = (note: string): Reason => ({ why: 'build', note });
 const FIRST_PAINT = early('`render({ firstPaint })`: main\'s early chunk before the page module');
 const EARLY = early('main\'s early script (its requests taken by the page module)');
 // later tasks
-const JOURNAL = later('none yet', 'main\'s journal: a change committed (or a write made) while a load runs is replayed on that load\'s older response; no task yet');
 const VERSIONS = later('none yet', 'main\'s version check (`ETag`) on every reload of a page with a stream: next checks versions only on a `refresh` resource\'s background loads; no task yet');
 const PREFETCH = later('phase 4', 'default on: next-page data is opt-in on the next back end (`prefetch: { data: true }`), these build tests check it on by default');
 const HOLD = later('phase 4', 'a page load\'s morph hold (main\'s head hold script): on the next back end the pagereveal naming is the rest module\'s, so a cross-document load names the next page\'s element only if that ran by its first paint; swaps hold and name it themselves (swap.ts `morphHeld`)');
@@ -192,7 +191,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'a guard refuses when the navigation goes: nothing runs, nothing loads; deciding asks no guard': CHAIN,
   },
   'test/behaviour/optimistic.test.ts': {
-    'a successful request keeps its optimistic change > a load that answers after the success replays the change on its (older) response': JOURNAL,
   },
   'test/behaviour/page-lang.test.ts': {
     '<html lang="de">: the first paint and the live page write the date and number in German; $locale is "de"': FIRST_PAINT,

@@ -7,22 +7,32 @@
 // `then`, write-through, app code) goes to the base, the layers applied again over it; it wins over a succeeded layer
 // still waiting for an older one, for the items it writes (main's rule).
 //
-// Not here (phase 3, with streams): main's journal, which replays writes made while a load ran on top of its response.
+// The journal (main's, src/runtime/store.ts `startLoad` / `endLoad`): what joins the base while a load runs (a write
+// from the server or the page, a succeeded layer) is replayed on that load's response, which is older. A load starts
+// where res.ts sets `r.u`; its response is what `set` gets (a write of a layered resource never calls `set`). From the
+// first optimistic change on; a load already running then gets the journal from that change on.
 //
-// Imported by pages with an optimistic action (act.ts `opt`) and by api.ts's `optimistic()`. Nothing runs as it loads:
-// it hooks into items.ts (`O.w`) at the first optimistic change.
+// Imported by pages with an optimistic action (act.ts `opt`), by api.ts's `optimistic()` and by pages with a stream
+// (`journal`). Nothing runs as it loads: it hooks into items.ts (`O.w`) at the first optimistic change, or as a page's
+// streams are set up.
 import { mark, type Page } from './core.js';
 import { O, put, run, type Op } from './items.js';
 import type { Res } from './res.js';
 
 /** A layer: its writes, and `ok` once its request succeeded (it waits for the older layers). */
 interface Layer { o: Op[]; ok?: 1 }
-/** A resource with layers: its base data and total, the layers, its page and its own `set` (loads write the base through it). */
-export interface Layered { b: any; t: any; l: Layer[]; p: Page; s: Res['set'] }
+/**
+ * A resource with layers: its base data and total, the layers, its page, and the journal (null: no load runs;
+ * undefined: none runs, and the last one's response had writes replayed on it, res-refresh.ts reads it).
+ */
+export interface Layered { b: any; t: any; l: Layer[]; p: Page; j?: Op[] | null }
 type LRes = Res & { L?: Layered };
 
 /** The writes of the optimistic change that runs (null: none runs). */
 let rec: Op[] | null = null;
+
+/** Applies `op` to the base of `L`; `j`: a write that joins it, journaled while a load runs (not a replay). */
+const join = (L: Layered, op: Op, j?: 1) => { j && L.j?.push(op); [L.b, L.t] = run(L.b, L.t, op); };
 
 /** What readers see: the base with each layer's writes, written as the resource's data (`$r.<name>` marked). */
 function show(r: LRes): void {
@@ -38,7 +48,7 @@ function show(r: LRes): void {
 /** Moves the succeeded layers at the bottom into the base, then shows the rest over it. */
 function fold(r: LRes): void {
   const L = r.L!;
-  while (L.l[0]?.ok) for (const op of L.l.shift()!.o) [L.b, L.t] = run(L.b, L.t, op);
+  while (L.l[0]?.ok) for (const op of L.l.shift()!.o) join(L, op, 1);
   show(r);
 }
 
@@ -46,29 +56,44 @@ function fold(r: LRes): void {
 function write(op: Op): void {
   if (rec) return void rec.push(op);
   const r: LRes = op[0], L = r.L;
-  if (!L?.l.length) {
+  if (!L) {
     O.w = void 0;
     try { put(op); } finally { O.w = write; }
     return;
   }
   // a write from the server (or the page) wins over a succeeded layer waiting for an older one, for that item
   if (op[1] != null) for (const l of L.l) if (l.ok) l.o = l.o.filter((x) => x[1] != op[1]);
-  [L.b, L.t] = run(L.b, L.t, op);
+  join(L, op, 1);
   show(r);
 }
 
-/** Resource `r` of page `pg` with layers: loads and other `set`s write its base from now on. */
+/** Resource `r` of page `pg` with layers: loads and other `set`s write its base from now on, the journal on top. */
 function layered(r: LRes, pg: Page): Layered {
   if (r.L) return r.L;
-  const set = r.set, L: Layered = (r.L = { b: r.data, t: r.meta.total, l: [], p: pg, s: set });
+  let u = r.u;
+  const set = r.set, L: Layered = (r.L = { b: r.data, t: r.meta.total, l: [], p: pg, j: [] });
+  // (a load starts)
+  Object.defineProperty(r, 'u', { get: () => u, set(v) { u = v; L.j = []; } });
   // (an extension's `set`, a pager's appended page, makes the data: what it made is the base)
   r.set = (d, t) => {
     set(d, t);
     L.b = r.data;
     L.t = r.meta.total;
-    if (L.l.length) show(r);
+    // (the journal replayed; then none runs, undefined if it had writes)
+    L.j = L.j?.map((op) => join(L, op)).length ? void 0 : null;
+    show(r);
   };
   return L;
+}
+
+/**
+ * A page with a stream (emit-sync.ts, before its streams connect): its resources (not one an extension loads: `call`,
+ * `for`, `method="POST"`) keep the journal from now on, as main's store does, so a server event applied while a load
+ * runs is replayed on its response.
+ */
+export function journal(pg: Page & { rs?: Record<string, Res> }): void {
+  O.w = write;
+  for (const r of Object.values(pg.rs ?? {})) r.f || layered(r, pg);
 }
 
 /**

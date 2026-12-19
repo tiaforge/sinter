@@ -9,6 +9,7 @@ import { puts } from "@tiaforge-ui/sinter/next/res-cache-write";
 import { returns } from "@tiaforge-ui/sinter/next/res-return";
 import { on, listen } from "@tiaforge-ui/sinter/next/events";
 import { handlers } from "@tiaforge-ui/sinter/next/handlers";
+import { journal } from "@tiaforge-ui/sinter/next/res-optimistic";
 import { focus } from "@tiaforge-ui/sinter/next/focus";
 import { sync } from "@tiaforge-ui/sinter/next/sync";
 import { open } from "@tiaforge-ui/sinter/next/sync-open";
@@ -29,6 +30,7 @@ page(PS, T, (pg) => {
   handlers(pg, H);
   focus(pg);
   if (pg.w) {
+    journal(pg);
     sync(pg, ($) => "/api/events", [{ n: "article_changed", r: "articles", o: "refresh" }]);
   }
   tpl(0, (n) => {

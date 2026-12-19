@@ -102,6 +102,20 @@ describe('a successful request keeps its optimistic change', () => {
     await p.settle();
     expect(p.text()).toBe('hi -');
   });
+
+  test('a server event while a load runs is replayed on its (older) response', async () => {
+    const p = await page();
+    p.app.resource('m').refresh();
+    await p.flush();
+    p.stream.emit('msg', { ...ITEM, subject: 'edited' });
+    await p.flush();
+    expect(p.text()).toBe('edited -');
+    await p.settle();
+    expect(p.text()).toBe('edited -');
+    p.app.resource('m').refresh();
+    await p.settle();
+    expect(p.text()).toBe('hi -');
+  });
 });
 
 describe('overlapping layers on one item, settling out of order', () => {

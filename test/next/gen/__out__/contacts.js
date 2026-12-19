@@ -13,6 +13,7 @@ import { read, model } from "@tiaforge-ui/sinter/next/model";
 import { handlers } from "@tiaforge-ui/sinter/next/handlers";
 import { opt, act } from "@tiaforge-ui/sinter/next/act";
 import { items } from "@tiaforge-ui/sinter/next/items";
+import { journal } from "@tiaforge-ui/sinter/next/res-optimistic";
 import { through } from "@tiaforge-ui/sinter/next/res-write";
 import { keepModel } from "@tiaforge-ui/sinter/next/persist";
 import { $k } from "@tiaforge-ui/sinter/next/helpers";
@@ -45,6 +46,7 @@ page(PS, T, (pg) => {
   focus(pg);
   twins(pg);
   if (pg.w) {
+    journal(pg);
     sync(pg, ($) => "/api/events/stream", [{ n: "contact_updated", r: "contacts", o: "upsert", v: ($) => ($.$p.contact), c: ($) => ($.$p.contact) }, { n: "contact_updated", r: "contacts", o: "refresh", c: ($) => (!$.$p.contact) }, { n: "contact_removed", r: "contacts", o: "remove" }, { n: "contacts_refetch", r: "contacts", o: "refresh" }]);
   }
   tpl(0);

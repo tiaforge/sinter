@@ -14,6 +14,7 @@ import { on, listen } from "@tiaforge-ui/sinter/next/events";
 import { handlers } from "@tiaforge-ui/sinter/next/handlers";
 import { opt, act } from "@tiaforge-ui/sinter/next/act";
 import { items } from "@tiaforge-ui/sinter/next/items";
+import { journal } from "@tiaforge-ui/sinter/next/res-optimistic";
 import { through } from "@tiaforge-ui/sinter/next/res-write";
 import { relative, $hq } from "@tiaforge-ui/sinter/next/helpers";
 import { clock } from "@tiaforge-ui/sinter/next/clock";
@@ -41,6 +42,7 @@ page(PS, T, (pg) => {
   focus(pg);
   twins(pg);
   if (pg.w) {
+    journal(pg);
     sync(pg, ($) => "/api/events/stream", [{ n: "flags", r: "messages", o: "merge", v: ($) => ({flags: $.$p.flags, is_read: $.$p.flags.includes('\\Seen')}), c: ($) => ($.$p.mailbox === $.$url.mailbox) }]);
   }
   tpl(0);

@@ -12,7 +12,8 @@ const lit = (v: unknown) => JSON.stringify(v);
 
 /** The page's `sync(…)` lines at indent `ind` (none without `<sn-sync>`); `pg` the mount's page parameter, in `cx.im`'s module. */
 export function emitSyncs(cx: Cx, pg: () => string, ind: string): string[] {
-  const out: string[] = [];
+  // first, the journal of the page's resources (res-optimistic.ts `journal`: events during a load replayed on its response)
+  const out: string[] = cx.ir.syncs?.length ? [`${ind}${cx.im.rt('res-optimistic', 'journal')}(${pg()});`] : [];
   for (const s of cx.ir.syncs ?? []) {
     if (s.u == null) throw new Error('sinter: a <sn-sync> without its compiled URL (`SyncDef.u`)');
     const line = `${cx.im.rt('sync', 'sync')}(${pg()}, ${cx.fn(s.u)}, [${s.events.map((e) => event(cx, e)).join(', ')}]${s.heartbeat ? `, ${s.heartbeat}` : ''});`;
