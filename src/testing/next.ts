@@ -153,6 +153,8 @@ export interface NextMount {
   /** with messages: the page's one language and its content namespace (`m`), as a build compiles them */
   locale?: CompileOptions['locale'];
   contentNs?: CompileOptions['contentNs'];
+  /** the test sets the locale itself (`CompileOptions.appLocale`), as an app's `configure({ locale })` */
+  appLocale?: boolean;
   /**
    * what the page's functions name that the test gives by their local name (render()'s function table): component
    * scripts' classes (or a lazy script's loader), `data-sn-import`'s loaders, lazy helper modules' loaders
@@ -233,7 +235,7 @@ function start(doc: Document, o: NextMount, only: boolean, gen?: (html: string) 
   gl.sn$q = gl.sn$T = gl.sn$e = gl.sn$si = undefined;
   let g;
   try {
-    g = generatePage(parts, { format: 'function', helpers: genHelpers, actions: genActions, apis: o.apis, origins: config.origins, todo: todoMode(), split: true, ahead: true, ...(o.draw ? { draw: true, shareT: true } : {}), ...(o.locale ? { locale: o.locale } : {}), ...(o.contentNs ? { contentNs: o.contentNs } : {}) });
+    g = generatePage(parts, { format: 'function', helpers: genHelpers, actions: genActions, apis: o.apis, origins: config.origins, todo: todoMode(), split: true, ahead: true, ...(o.draw ? { draw: true, shareT: true } : {}), ...(o.locale ? { locale: o.locale } : {}), ...(o.appLocale ? { appLocale: true } : {}), ...(o.contentNs ? { contentNs: o.contentNs } : {}) });
   } catch (e) {
     const m = (e as Error).message;
     if (/does not generate .* yet/.test(m)) throw new NotGenerated(`${m}\n(render() on the next back end: list the test in test/next/skips.ts with this task, docs/proposals/next-backend.md §4.1)`);

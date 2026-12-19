@@ -52,6 +52,11 @@ export interface GenOpts {
   /** the page's language (a build per locale): the formatters' locale (`$lang`), date tables, a localized `signIn` */
   locale?: CompileOptions['locale'];
   /**
+   * the app sets a locale source itself (`CompileOptions.appLocale`: `configure({ locale })` in its config or early
+   * module): the draw module does not know `$locale` before the runtime (emit-draw.ts)
+   */
+  appLocale?: boolean;
+  /**
    * the content namespaces (`sinter:content/<ns>` in the helpers manifest; main's `CompileOptions.contentNs`): the
    * entries the page's code calls are compiled into its modules, in the page's language (the parts' own, at the
    * page's point, win)
@@ -391,6 +396,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
       ...(early?.script && format == 'module' ? { pre: { si: !!early.si } } : {}),
       ...(br?.holds.length ? { holds: br.holds } : {}),
       ...(lang ? { lang } : {}),
+      ...(opts.appLocale ? { appLocale: true, formatters: parts.helpers.builtin.filter((h) => FORMATTERS.includes(h)) } : {}),
       // (`$lang`: not for `date` off the tables, `$datesDraw`, which formats in the page's language)
       setup: lang && (readsLocale || parts.helpers.builtin.some((h) => FORMATTERS.includes(h) && (h != 'date' || !dateTablesCode(lang, parts.fns)))) ? [`${dim.rt('helpers', '$lang')}(${JSON.stringify(lang)});`] : [],
       calls: (u) => {

@@ -449,7 +449,7 @@ export async function firstPaint(html: string, options: Pick<RenderOptions, 'hel
   releaseLocale();
   const { files, components, scripts, earlyRenderers } = options;
   const helpers = withMessages(options);
-  const { parts, manifest, actions, apis, lang, contentNs } = compilePage(html, { helpers, ...(files ? { files } : {}), ...(components ? { components } : {}), ...(scripts ? { scripts } : {}), ...(earlyRenderers ? { earlyRenderers } : {}), ...(options.lazyHelpers ? { lazyHelpers: options.lazyHelpers } : {}), ...(options.compute ? { compute: options.compute } : {}), ...(options.messages || options.locale !== undefined ? { ...(options.messages ? { messages: options.messages } : {}), ...(options.locale !== undefined ? { locale: options.locale } : {}) } : {}), firstPaint: true });
+  const { parts, manifest, actions, apis, lang, contentNs, appLocale } = compilePage(html, { helpers, ...(files ? { files } : {}), ...(components ? { components } : {}), ...(scripts ? { scripts } : {}), ...(earlyRenderers ? { earlyRenderers } : {}), ...(options.lazyHelpers ? { lazyHelpers: options.lazyHelpers } : {}), ...(options.compute ? { compute: options.compute } : {}), ...(options.messages || options.locale !== undefined ? { ...(options.messages ? { messages: options.messages } : {}), ...(options.locale !== undefined ? { locale: options.locale } : {}) } : {}), firstPaint: true });
   writePage(computedPage(parts, options.compute), options.messages);
   // the next back end: its draw module over the HTML (src/testing/next.ts), as the browser shows the page before the
   // first-render script
@@ -460,7 +460,7 @@ export async function firstPaint(html: string, options: Pick<RenderOptions, 'hel
     // (the tab's own sessionStorage, as main's early script reads it: a test leaves page-cache entries in it)
     const href = 'http://localhost/', storage = options.storage ?? memoryStorage();
     const env: Env = { ...config.env, storage: () => storage, href: () => href } as Env;
-    const d = next.drawNext(document, { parts, helpers, manifest, actions, apis, env, ...(lang ? { locale: lang } : {}), ...(contentNs ? { contentNs } : {}), warn: () => {}, draw: { ...(options.early ? { early: options.early } : {}), storage, session: sessionStorage, href } });
+    const d = next.drawNext(document, { parts, helpers, manifest, actions, apis, env, ...(lang ? { locale: lang } : {}), ...(appLocale ? { appLocale } : {}), ...(contentNs ? { contentNs } : {}), warn: () => {}, draw: { ...(options.early ? { early: options.early } : {}), storage, session: sessionStorage, href } });
     return { root: document.body, html: d.html };
   }
   const env = config.env;
@@ -615,7 +615,7 @@ async function parse(early: () => void) {
   }
 }
 
-function compilePage(html: string, options: RenderOptions, strict: Strict = { on: false, allow: new Map() }): { parts: CompiledParts; manifest: HelperManifest; actions: Record<string, unknown>; apis: ApisDef | null; diagnostics: Diagnostic[]; lang: CompileOptions['locale']; contentNs: CompileOptions['contentNs'] } {
+function compilePage(html: string, options: RenderOptions, strict: Strict = { on: false, allow: new Map() }): { parts: CompiledParts; manifest: HelperManifest; actions: Record<string, unknown>; apis: ApisDef | null; diagnostics: Diagnostic[]; lang: CompileOptions['locale']; contentNs: CompileOptions['contentNs']; appLocale: boolean } {
   // renamed to the Vite plugin's spelling
   const was = options as { minify?: unknown; remoteImages?: unknown; defaultApi?: unknown };
   if (was.defaultApi !== undefined) throw new Error(defaultApiRenamed('render', was.defaultApi));
@@ -667,10 +667,12 @@ function compilePage(html: string, options: RenderOptions, strict: Strict = { on
   // the messages: compiled in the page's one language, as a build compiles them
   const lang = options.messages ? messagesLang(options) : null;
   const locale = lang ? { name: lang, urls: null, base: '/', prefix: false as const } : undefined;
+  // the test sets the locale (`locale`, or its own `configure({ locale })`): the page's `<html lang>` is not it
+  const appLocale = !lang && (options.locale !== undefined || testLocale());
   const contentNs = lang ? { m: { entries: messageEntries(options), format: '@tiaforge-ui/sinter/messages/format', formatFn: formatMessage as never, inlineFn: inlineMessage, module: '@tiaforge-ui/sinter/messages' } } : undefined;
   const parts = compileParts(html, {
     // the test sets the locale (`locale`, or its own `configure({ locale })`): the page's `<html lang>` is not it
-    ...(!lang && (options.locale !== undefined || testLocale()) ? { appLocale: true } : {}),
+    ...(appLocale ? { appLocale: true } : {}),
     ...(lang ? { locale, contentNs } : {}),
     file: proj?.file ?? PAGE, root: proj?.root ?? '/test', dev: options.dev ?? true, helpers: manifest,
     ...(options.events ? { eventSenders: () => options.events! } : {}),
@@ -708,7 +710,7 @@ function compilePage(html: string, options: RenderOptions, strict: Strict = { on
   const diagnostics = strict.on ? applyStrict(parts.diagnostics, new Set(strict.allow.keys())) : parts.diagnostics;
   const errors = diagnostics.filter((d) => d.severity === 'error');
   if (errors.length) throw new Error(`sinter: build failed\n${errors.map(formatDiagnostic).join('\n')}`);
-  return { parts, manifest, actions, apis: apis?.apis ?? null, diagnostics, lang: locale, contentNs };
+  return { parts, manifest, actions, apis: apis?.apis ?? null, diagnostics, lang: locale, contentNs, appLocale };
 }
 
 /** Whether each helper given may run at build time, by the name compiled code calls (fold-check.ts, from its own source). */
@@ -808,7 +810,7 @@ export async function render(html: string, options: RenderOptions = {}): Promise
   const helpers = withMessages(options);
   // `strict: false` on one test wins over SINTER_STRICT: that test expects its warnings
   const strict = options.strict === false ? { on: false, allow: new Map<string, string>() } : strictOf(options.strict);
-  const { parts, manifest, actions, apis, diagnostics, lang, contentNs } = compilePage(html, { ...options, helpers }, strict);
+  const { parts, manifest, actions, apis, diagnostics, lang, contentNs, appLocale } = compilePage(html, { ...options, helpers }, strict);
   // the runtime's warnings: all of them for `warnings()`; in strict mode the next call rejects with the page's own
   const sink = warningSink(), seenWarnings: RuntimeWarning[] = [], failing: RuntimeWarning[] = [];
   sink.list.length = 0;
@@ -951,7 +953,7 @@ export async function render(html: string, options: RenderOptions = {}): Promise
     throw new Error(`no mock stream for ${url}; pass \`streams: { '${url}': mockStream() }\``);
   };
   if (next) {
-    const nx = next.mountNext(doc, { transport, parts, helpers, manifest, actions, apis, env, ...(lang ? { locale: lang } : {}), ...(contentNs ? { contentNs } : {}), locals: Object.fromEntries(names.map((n, i) => [n, values[i]])), ...(requests ? { requests } : {}), ...(options.wire ? { wire: options.wire } : {}), ...(options.split ? { split: options.split } : {}), ...(fpNext ? { draw: { ...(fpNext.early ? { early: fpNext.early } : {}), ...(fpNext.afterEarly ? { after: fpNext.afterEarly } : {}), storage: store, session, href } } : {}), ...(ahead.length ? { prefetch: { pages: ahead, ...(ahead.some((p) => p.a) ? { lists } : {}) } } : {}), warn: (w) => sink.on?.(w) });
+    const nx = next.mountNext(doc, { transport, parts, helpers, manifest, actions, apis, env, ...(lang ? { locale: lang } : {}), ...(appLocale ? { appLocale } : {}), ...(contentNs ? { contentNs } : {}), locals: Object.fromEntries(names.map((n, i) => [n, values[i]])), ...(requests ? { requests } : {}), ...(options.wire ? { wire: options.wire } : {}), ...(options.split ? { split: options.split } : {}), ...(fpNext ? { draw: { ...(fpNext.early ? { early: fpNext.early } : {}), ...(fpNext.afterEarly ? { after: fpNext.afterEarly } : {}), storage: store, session, href } } : {}), ...(ahead.length ? { prefetch: { pages: ahead, ...(ahead.some((p) => p.a) ? { lists } : {}) } } : {}), warn: (w) => sink.on?.(w) });
     app = nx as unknown as App;
     scopeOf = (el) => nx.scope(el);
   } else try { app = mount(doc, {

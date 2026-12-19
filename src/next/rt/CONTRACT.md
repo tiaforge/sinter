@@ -1134,6 +1134,13 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   main's early script leaves it out) is not drawn: none of its bindings, and no template one of its anchors renders,
   wherever else that template is rendered (an instance left out would shift the adoption of that template's others,
   "Draw pass" 4).
+- `$locale` (p4-drawgaps): the page's language (`DrawIn.lang`) when the app sets no locale source (`GenOpts.appLocale`,
+  the compiler's `appLocale`: no `configure({ locale })` in its config or early module) and the page has one: what the
+  runtime's `$lang` gives at mount (`$.$locale` set once in the drawing). Otherwise it is not known before the runtime
+  (the app's config module is the first-render file's; next runs no early module before the draw): a binding that reads
+  it, or with the app's source one that calls a built-in formatter (which reads that source too), is left out as a
+  `data-sn-early="off"` use is (its branch's templates too); a state's init or a resource that reads it gives no draw
+  module. A source the build does not see (dev warning 35 on main) still differs: the paint pass corrects the text.
   Interaction-only templates (an edit form behind a state flag, a closed dialog's rows) and the rest module's are not
   in it.
 - It sets `self.sn$T` at its top level: a sparse array, 1 by the paint pass's template ids (`T`'s indices) for each

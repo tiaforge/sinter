@@ -482,7 +482,7 @@ export function nextBackend(deps: NextDeps): NextBackend {
     const taken = deps.prefetch && !o.dev && !parts.prefetchOff && !o.swapList && deps.prefetchOthers?.(rel) ? (parts.prefetch?.res ?? []).flatMap((x) => (x.n ? [x.n] : [])) : [];
     const opts = {
       helpers: o.helpers, todo: 'skip' as const, ...(o.actions ? { actions: o.actions } : {}), ...(o.apis !== undefined ? { apis: o.apis } : {}),
-      ...(o.origins ? { origins: o.origins } : {}), ...(o.locale ? { locale: o.locale } : {}), ...(o.contentNs ? { contentNs: o.contentNs } : {}),
+      ...(o.origins ? { origins: o.origins } : {}), ...(o.locale ? { locale: o.locale } : {}), ...(o.appLocale ? { appLocale: true } : {}), ...(o.contentNs ? { contentNs: o.contentNs } : {}),
       // CSS branches (§3.2): builds, whose paint stylesheet holds their rules
       ...(o.paintCss && !o.dev ? { branches: true } : {}),
       // a build's early code, for the head file (the sign-in guard in it: the first render comes after the first frame);

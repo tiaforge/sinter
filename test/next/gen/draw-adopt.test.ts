@@ -141,6 +141,59 @@ test('a component use with `data-sn-early="off"`: not drawn, its branch and rows
   }
 });
 
+// `$locale` (locale.ts): the page's language when the app sets no locale source (the runtime's `$lang`), drawn as such;
+// with the app's source (`appLocale`) unknown before the runtime: a binding over it is the runtime's (its branch too),
+// the rest drawn; a state's init over it gives no draw.
+describe('`$locale` in the draw', () => {
+  const L = (rt['../../../src/next/rt/helpers.ts'] as { L: { get?: () => string | undefined } }).L;
+  afterEach(() => { L.get = undefined; });
+  const body = '<main data-sn-state="{ n: 1 }"><button data-sn-on-click="n++">n</button><p data-sn-text="$locale + n"></p><template data-sn-if="$locale == \'de\'"><b data-sn-text="\'de\' + n"></b></template><i data-sn-text="n + 1"></i></main>';
+  const run = (name: string, html: string, app: boolean, source?: () => string) => {
+    FIXTURES[name] = { html };
+    try {
+      const parts = () => compileFixture(name, app ? { appLocale: true } : {});
+      const opts = { format: 'function' as const, todo: 'skip' as const, ...(app ? { appLocale: true } : {}), ...fixtureOpts(name) };
+      const d = generatePage(parts(), { ...opts, draw: true, shareT: true });
+      setEnv({ href: () => 'http://localhost/', fetch: () => new Promise<Response>(() => {}) });
+      L.get = source;
+      const alone = generatePage(parts(), opts), a = box(alone);
+      mount(alone, a);
+      L.get = source;
+      const b = box(d);
+      if (d.draw) (new Function('sn$im', d.draw)(sn$im) as (r: ParentNode) => unknown[])(b);
+      const drawn = { p: b.querySelector('p')!.textContent, b: b.querySelector('b')?.textContent ?? null, i: b.querySelector('i')?.textContent ?? null };
+      mount(d, b);
+      expect(bare(b).replaceAll(' data-sn-s=""', '')).toBe(bare(a));
+      return { d, drawn };
+    } finally { delete FIXTURES[name]; }
+  };
+  test('`<html lang="de">`, no app source: drawn in it, as the runtime has it', () => {
+    const { d, drawn } = run('d-loc', `<!doctype html><html lang="de"><head><title>t</title></head><body>${body}</body></html>`, false);
+    expect(d.drawReason).toBeUndefined();
+    expect(drawn).toEqual({ p: 'de1', b: 'de1', i: '2' });
+  });
+  test('the app\'s source: the bindings over `$locale` and their branch are the runtime\'s, the rest drawn', () => {
+    const { d, drawn } = run('d-loc-app', `<!doctype html><html lang="de"><head><title>t</title></head><body>${body}</body></html>`, true, () => 'de');
+    expect(d.drawReason).toBeUndefined();
+    expect(d.draw).not.toContain('$locale');
+    expect(drawn).toEqual({ p: '', b: null, i: '2' });
+  });
+  test('the app\'s source: a built-in formatter reads it too, so its binding is the runtime\'s', () => {
+    const html = '<!doctype html><html lang="de"><head><title>t</title></head><body><main data-sn-state="{ n: 1234.5 }"><button data-sn-on-click="n++">n</button><p data-sn-text="number(n)"></p><i data-sn-text="n + 1"></i></main></body></html>';
+    const { drawn } = run('d-loc-fmt', html, true, () => 'en');
+    expect([drawn.p, drawn.i]).toEqual(['', '1235.5']);
+  });
+  test('no `<html lang>`, no source: the runtime\'s, as on main', () => {
+    const { drawn } = run('d-loc-none', `<!doctype html><html><head><title>t</title></head><body>${body}</body></html>`, false);
+    expect(drawn).toEqual({ p: '', b: null, i: '2' });
+  });
+  test('the app\'s source and a state\'s init over `$locale`: no draw', () => {
+    const { d } = run('d-loc-init', '<!doctype html><html><head><title>t</title></head><body><main data-sn-state="{ l: $locale }"><button data-sn-on-click="l = \'x\'">n</button><p data-sn-text="l"></p></main></body></html>', true, () => 'fr');
+    expect(d.draw).toBeNull();
+    expect(d.drawReason).toContain('`$locale`');
+  });
+});
+
 // A component with a script fills its element after the paint pass, so the draw leaves it empty: drawn from the
 // page-load cache, the branch around it would paint without it, and what follows it would move when the runtime fills
 // it (RealWorld's article on a repeat visit: `<md-view>`, CLS 0.36). Such a page's draw does not read the cache: the
