@@ -264,6 +264,56 @@ test('failures retry later with a growing wait, and are reported once until a lo
   expect(reported).toHaveLength(2);
 });
 
+test('a POST resource reloads in the background too: `loading` stays false, the same body posted again', async () => {
+  const state = { jobs: [{ id: 1, state: 'queued' }] };
+  const requests = mockRequests({ 'POST /api/jobs': () => state.jobs });
+  const r = await render(PAGE('refresh="10s" method="POST" body="{ all: true }"'), { requests });
+  await r.settle();
+  expect(states(r.root)).toEqual(['queued']);
+  state.jobs = [{ id: 1, state: 'running' }];
+  await r.advance(10_000);
+  expect(requests.calls.filter((c) => c.method === 'POST')).toHaveLength(1 + requests.pending);
+  expect(requests.pending).toBe(1);
+  expect(text(r.root, 'p')).toBe('idle');
+  await r.settle();
+  expect(states(r.root)).toEqual(['running']);
+  expect(text(r.root, 'b')).toBe('2');
+  expect(requests.calls.map((c) => [c.method, c.body])).toEqual([['POST', { all: true }], ['POST', { all: true }]]);
+});
+
+test('a `call` resource reloads in the background too: `loading` stays false; a failure is reported once', async () => {
+  let n = 0, fail = false, wait: (() => void) | null = null;
+  const actions = {
+    jobs: () => new Promise((ok, no) => { n++; wait = () => (fail ? no(new Error('down')) : ok([{ id: 1, state: n > 1 ? 'running' : 'queued' }])); if (n == 1) wait(); }),
+  };
+  const errors: unknown[] = [];
+  configure({ onError: (e) => errors.push(e) });
+  const r = await render(PAGE('refresh="10s"').replace('src="/api/jobs"', 'call="jobs()"'), { actions });
+  await r.settle();
+  expect(states(r.root)).toEqual(['queued']);
+  await r.advance(10_000);
+  expect(n).toBe(2);
+  // a background load: `loading` stays false while it runs
+  expect(text(r.root, 'p')).toBe('idle');
+  wait!();
+  await r.settle();
+  expect(states(r.root)).toEqual(['running']);
+  expect(text(r.root, 'b')).toBe('2');
+  // failing: the error is shown, reported once, the data kept; it tries again later
+  fail = true;
+  await r.advance(10_000);
+  expect(text(r.root, 'p')).toBe('idle');
+  wait!();
+  await r.settle();
+  expect(text(r.root, 'i')).toBe('error');
+  expect(states(r.root)).toEqual(['running']);
+  await r.advance(20_000);
+  wait!();
+  await r.settle();
+  expect(n).toBe(4);
+  expect(errors).toHaveLength(1);
+});
+
 test('an `each` resource refreshes every source', async () => {
   const requests = mockRequests({
     'GET /api/accounts': [{ id: 'a' }, { id: 'b' }],

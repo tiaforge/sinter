@@ -10,7 +10,8 @@
 //
 // The background load is this module's own (res.ts's loads show `loading`): it stores the response as res.ts does
 // (`store`, a copy); a load res.ts starts meanwhile (the URL changed, `refresh()`) wins over it. The versions of res.ts's loads
-// come from a request wrap (`R.wrap`) that keeps each GET response's version by URL.
+// come from a request wrap (`R.wrap`) that keeps each GET response's version by URL. A resource whose load an extension
+// replaced (`r.f`: a POST resource, a `call`) loads in the background through it, quiet as well; it has no version.
 import type { Page } from './core.js';
 import { clear, hidden, href, listen, now, random, timeout } from './env.js';
 import { mark } from './core.js';
@@ -63,23 +64,22 @@ export const refresh = (ms: number): ResExt => (r, pg: Page) => {
       return;
     }
     // a running load settles and starts the clock again; with `when` falsy (or signed out) there is nothing to load
-    if (pg.x || m.loading || u == null || R.so?.(u)) return;
-    // a load an extension replaced (a POST resource, `call`): res.ts's load, shown
-    if (r.f) return void r.load();
+    if (pg.x || m.loading || u == null || (!r.f && R.so?.(u))) return;
     // another load since (it stores its own response): this one is dropped
     const gone = () => r.u !== u || m.loadedAt !== at || pg.x;
     try {
-      const res = await raw(u, { signal: c.signal, priority: r.o.lo ? 'low' : void 0, retry: false });
+      // a load an extension replaced (a POST resource, `call`): that load, in the background too, its result stored
+      // (no version)
+      const i = { signal: c.signal, priority: r.o.lo ? 'low' as const : void 0 }, res = r.f ? null : await raw(u, { ...i, retry: false });
       if (gone()) return;
-      const v = versionOf(res);
-      if (s && s.u == u && s.d === r.data && (res.status == 304 || v == s.v)) {
+      if (res && s && s.u == u && s.d === r.data && (res.status == 304 || versionOf(res) == s.v)) {
         // the data shown: a load that stored nothing (its `then` with what the stored load gave it)
         m.error = null;
         m.loadedAt = new Date(now());
         for (const f of r.ok) f(s.b, s.x);
         k();
       } else {
-        const b = await readBody(res);
+        const b = res ? await readBody(res) : await r.f!(u, i);
         if (gone()) return;
         store(r, b);
         k();
