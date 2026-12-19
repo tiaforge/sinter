@@ -466,7 +466,8 @@ export function nextBackend(deps: NextDeps): NextBackend {
     const parts = deps.compileParts(html, { ...o, backend: 'next' });
     paths.set(rel, parts.ir.path ?? []);
     if (parts.static) { pages.set(rel, null); late.delete(rel); links.delete(rel); return result(parts, parts.html, cssImports(parts, o)); }
-    const taken = deps.prefetch && !o.dev && !parts.prefetchOff && deps.prefetchOthers?.(rel) ? (parts.prefetch?.res ?? []).flatMap((x) => (x.n ? [x.n] : [])) : [];
+    // (a page that swaps is not in the module of the pages: vite.ts `nextPrefetch`)
+    const taken = deps.prefetch && !o.dev && !parts.prefetchOff && !o.swapList && deps.prefetchOthers?.(rel) ? (parts.prefetch?.res ?? []).flatMap((x) => (x.n ? [x.n] : [])) : [];
     const opts = {
       helpers: o.helpers, todo: 'skip' as const, ...(o.actions ? { actions: o.actions } : {}), ...(o.apis !== undefined ? { apis: o.apis } : {}),
       ...(o.origins ? { origins: o.origins } : {}), ...(o.locale ? { locale: o.locale } : {}), ...(o.contentNs ? { contentNs: o.contentNs } : {}),

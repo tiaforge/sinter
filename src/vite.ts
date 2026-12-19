@@ -1592,7 +1592,10 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
    */
   const nextPrefetch = (rel: string) => {
     if (!prefetchData) return null;
-    const group = groupOf(rel)?.folder, pages = prefetchPages(group);
+    // (a page that swaps is left out, as from the Speculation Rules: a link to it is the swap's, which fetches its HTML
+    // and first-render file as the pointer rests on it and its data as the navigation starts; its data requested
+    // ahead as well only competes with those: RealWorld's home to an article, throttled, 33 ms later shown)
+    const group = groupOf(rel)?.folder, pages = prefetchPages(group).filter((x) => !x.swaps);
     return pages.length ? { id: `\0/@sinter-next/prefetch${group ? `-${group}` : ''}.js`, code: () => nextPrefetchModule(pages, proj().helpers) } : null;
   };
   /** how the Speculation Rules are delivered, or null for none */

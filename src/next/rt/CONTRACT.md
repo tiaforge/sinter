@@ -159,8 +159,13 @@ Import the functions, never `globalThis` timers or `fetch` directly. req.ts's `R
   `load(pg, import(<module>))` (`GenOpts.prefetch`: the line is written with `PREFETCH_MARK`, pointed at its origin's
   module, or taken out when no page of its origin has data to request ahead, as the page's scripts are bundled, every
   page compiled: vite.ts `nextPrefetch`). Only the taking side is first-render code, and only on the resources the
-  page's own description lists, in an origin with other pages (RealWorld +50 to +57 B gzip per page; weather, one
-  page: none). Dev builds have neither side.
+  page's own description lists, on a page that does not swap, in an origin with other pages (+45 to +55 B gzip a
+  RealWorld page when its pages were in; weather, one page: none). Dev builds have neither side. **Pages that swap
+  are left out** (as from the Speculation Rules): a link
+  to one is the swap's, which fetches its HTML and first-render file as the pointer rests on it and its data as the
+  navigation starts; requested ahead as well, the data only competed with those (RealWorld home to article, thr.nav,
+  11 runs: 439 ms click to shown with it, 406 without; base 400). So an app whose pages all swap (RealWorld, Caley)
+  has neither side: no module of the pages, no taking side.
 - **res-back.ts** (phase 3, main's back.ts): Back and Forward restore every resource without `cache` the generator can
   restore (not `call`, `for`, `method="POST"`, `file:`, embedded or `append`): on Back or Forward only (`traversal()`:
   render()'s `env.traversal`, else a swap's `sn$b`, else the load's `back_forward`, or a swap's reload mark `sn:back`,

@@ -165,3 +165,58 @@ test.skipIf(!chromium || process.env.SINTER_BACKEND != 'next')('a build requests
     rmSync(root, { recursive: true, force: true });
   }
 }, 120_000);
+
+// swaps and next-page data: a page that swaps is left out of the module of the pages (as from the Speculation Rules):
+// a link to it is the swap's, which requests its data as the navigation starts. Nothing ahead, one request
+test.skipIf(!chromium || process.env.SINTER_BACKEND != 'next')('a page that swaps is not requested ahead: the swap requests its data, once', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'sinter-swap-prefetch-'));
+  const put = (f: string, s: string) => { mkdirSync(join(root, f, '..'), { recursive: true }); writeFileSync(join(root, f), s); };
+  put('index.html', page('<button id="home" data-sn-state="{ n: 1 }" data-sn-text="n" data-sn-on-click="n++"></button><a id="go" href="/post/a">post</a>'));
+  put('post.html', page('<sn-resource name="post" src="/api/post/{$url.slug}" select="post" type="any"></sn-resource><h1 id="title" data-sn-text="post.title"></h1>', '<html data-sn-path="/post/:slug">'));
+  const out = join(root, 'dist');
+  await build({ root, logLevel: 'silent', plugins: [sinter({ swap: true })], resolve: { alias },
+    build: { outDir: out, emptyOutDir: true, rolldownOptions: { input: { index: join(root, 'index.html'), post: join(root, 'post.html') } } } });
+  expect(readdirSync(join(out, 'assets')).some((f) => f.startsWith('prefetch-'))).toBe(false);
+  const log: string[] = [];
+  const server: Server = createServer((req, res) => {
+    const path = new URL(req.url!, 'http://x').pathname;
+    if (path.startsWith('/api/post/')) {
+      log.push(path);
+      res.setHeader('Content-Type', 'application/json');
+      res.setHeader('Cache-Control', 'no-store');
+      res.end(JSON.stringify({ post: { title: 'T ' + path.slice(10) } }));
+      return;
+    }
+    try {
+      const file = path.startsWith('/post/') ? '/post.html' : path.endsWith('/') ? path + 'index.html' : path;
+      res.setHeader('Content-Type', extname(file) === '.js' ? 'text/javascript' : 'text/html');
+      res.end(readFileSync(join(out, file)));
+    } catch { res.statusCode = 404; res.end(''); }
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const browser = await chromium!.launch();
+  try {
+    const p = await browser.newPage();
+    const errors: string[] = [];
+    p.on('pageerror', (e) => errors.push(String(e)));
+    await p.goto(base + '/');
+    await p.waitForFunction(() => (self as { sn$N?: number }).sn$N === 1);
+    const go = (await p.locator('#go').boundingBox())!;
+    await p.mouse.move(go.x + 2, go.y + 2);
+    await p.waitForTimeout(300);
+    expect(log).toEqual([]);
+    await p.mouse.down();
+    await p.mouse.up();
+    await p.waitForFunction(() => document.getElementById('title')?.textContent === 'T a');
+    expect(await p.evaluate(() => (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).name)).toBe(base + '/');
+    await p.waitForTimeout(300);
+    expect(log).toEqual(['/api/post/a']);
+    expect(errors).toEqual([]);
+  } finally {
+    await browser.close();
+    server.closeAllConnections();
+    server.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 120_000);
