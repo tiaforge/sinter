@@ -35,7 +35,8 @@ const build = (note: string): Reason => ({ why: 'build', note });
 const FIRST_PAINT = early('`render({ firstPaint })`: main\'s early chunk before the page module');
 const EARLY = early('main\'s early script (its requests taken by the page module)');
 // later tasks
-const STREAMS = later('phase 3', 'server-event streams (`<sn-sync>`)');
+const JOURNAL = later('none yet', 'main\'s journal: a change committed (or a write made) while a load runs is replayed on that load\'s older response; no task yet');
+const VERSIONS = later('none yet', 'main\'s version check (`ETag`) on every reload of a page with a stream: next checks versions only on a `refresh` resource\'s background loads; no task yet');
 const PREFETCH = later('phase 3', 'next-page data (prefetch.ts)');
 const BACK = later('phase 3', 'Back restores a page\'s resources as they were left (without `cache`)');
 const TRANSITION = later('phase 3', 'view transitions between pages');
@@ -62,16 +63,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   'docs/recipes/first-paint.test.ts': {
     'the page module takes over without changing what was shown, then fills in data': FIRST_PAINT,
   },
-  'docs/recipes/partial-events.test.ts': {
-    'an event with the item applies it; one without reloads the list': STREAMS,
-  },
-  'docs/recipes/signalr.test.ts': {
-    'applies hub messages to the list': STREAMS,
-  },
-  'docs/recipes/sse-sync.test.ts': {
-    'applies server events to the list': STREAMS,
-    'a removed person closes the dialog that shows them': STREAMS,
-  },
   'test/behaviour/anchors.test.ts': {
     'reserved comments: only the exact anchor forms > the page: author comments beside and in a list are left alone, by the runtime and the early script': FIRST_PAINT,
     'the runtime > a branch and its else, rows whose content renders nothing': ANCHORS,
@@ -84,10 +75,9 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'an early branch with a nested if and a loop, adopted, then refreshed': FIRST_PAINT,
   },
   'test/behaviour/cache.test.ts': {
-    'confirmed changes are written on pagehide; optimistic ones are not': STREAMS,
-    'Back to a page restores its resources as they were left, without `cache`, then revalidates': STREAMS,
     'Back ignores `cache`\'s age; a paginated list comes back at its page; a POST resource is not kept': BACK,
     'what Back restores is gone after a 401 and after clearStored()': BACK,
+    'Back to a page restores its resources as they were left, without `cache`, then revalidates': BACK,
   },
   'test/behaviour/component-fuzz.test.ts': { '*': FIRST_PAINT },
   'test/behaviour/components.test.ts': {
@@ -106,23 +96,8 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'an early-rendered component whose script loads lazily > a result in the page: painted early and kept; a prop changed before the script connects is built: module first': FIRST_PAINT,
     'an early-rendered component whose script loads lazily > a result in the page: painted early and kept; a prop changed before the script connects is built: script first': FIRST_PAINT,
   },
-  'test/behaviour/contacts.test.ts': { '*': STREAMS },
   'test/behaviour/destroy.test.ts': {
     'its handlers go with it: a click changes nothing (the marks on elements that stay are the swap\'s to clear)': MARKS,
-    '`cache` writes confirmed changes when the app is destroyed, as on pagehide': STREAMS,
-    'its streams close and its timers stop': STREAMS,
-  },
-  'test/behaviour/dev-errors.test.ts': {
-    'a stream event that cannot be applied and `page(…, \'last\')` without a total warn by code, with the same text': STREAMS,
-    'an upsert or merge of a resource without `key` that holds a list warns: it changes the whole list': STREAMS,
-  },
-  'test/behaviour/each.test.ts': {
-    'each: one resource fed by one request per item > loads every source and merges them into one ordered collection': STREAMS,
-    'each: one resource fed by one request per item > an empty list is loaded once the list resource is: no requests, loadedAt set': STREAMS,
-    'each: one resource fed by one request per item > a new list item adds a source; a removed one drops its items': STREAMS,
-    'each: one resource fed by one request per item > a refetch event whose payload names a source reloads only that source': STREAMS,
-    'each: one resource fed by one request per item > refresh() reloads every source; refetches in one task share one round': STREAMS,
-    'each: one resource fed by one request per item > reloading one source keeps event changes to the others, and replaces its own': STREAMS,
   },
   'test/behaviour/early-closed.test.ts': {
     'a branch the initial state closes: not in the early file, not in the first paint, and it opens with its state': FIRST_PAINT,
@@ -193,14 +168,10 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'a folded value the browser still reads is written once, as embedded data > a value the early file reads stays in the head; one only the page module reads is at the end of the body': FIRST_PAINT,
     'a folded value the browser still reads is written once, as embedded data > the early script reads the value: its state is made with every field, a stored model shows it and a branch over another field is as its initial value says': FIRST_PAINT,
   },
-  'test/behaviour/http1.test.ts': {
-    'a stream on another transport (here a mock) is not reported': STREAMS,
-  },
   'test/behaviour/keyless-list.test.ts': {
     'the empty value > before the page module > embedded data that is `null`: `[]` early and in the page module': FIRST_PAINT,
   },
   'test/behaviour/lets.test.ts': {
-    'a let over a helper: its expression, at every read > an <sn-sync> mapping reads the let': STREAMS,
     'first paint and takeover > early, then a handler after the takeover that changes its input and reads it sees the new value': FIRST_PAINT,
     'first paint and takeover > the takeover changes nothing (primitive arguments)': FIRST_PAINT,
     'first paint and takeover > the takeover changes nothing (an object argument, new objects at every call: rows adopted by position)': FIRST_PAINT,
@@ -233,27 +204,11 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'a guard refuses when the navigation goes: nothing runs, nothing loads; deciding asks no guard': NAVIGATION,
   },
   'test/behaviour/optimistic.test.ts': {
-    'a successful request keeps its optimistic change > success commits the layer; failure rolls it back': STREAMS,
-    'a successful request keeps its optimistic change > `then` writes win over the committed change': STREAMS,
-    'a successful request keeps its optimistic change > a committed remove keeps the total down': STREAMS,
-    'a successful request keeps its optimistic change > a server event during the request: both changes stay; a later event wins': STREAMS,
-    'a successful request keeps its optimistic change > a load that answers after the success replays the change on its (older) response': STREAMS,
-    'overlapping layers on one item, settling out of order > the newer succeeds first: it waits for the older, so the newest change stays on top': STREAMS,
-    'overlapping layers on one item, settling out of order > the newer succeeds, the older fails: the newer change stays': STREAMS,
-    'overlapping layers on one item, settling out of order > the older succeeds, the newer fails: the older change stays': STREAMS,
-    'overlapping layers on one item, settling out of order > a server event wins over a succeeded change still waiting for an older one': STREAMS,
-    'concurrency > queue: each queued request commits or rolls back its own layer': STREAMS,
-    'concurrency > latest: a replaced waiting action is rolled back, the last one commits': STREAMS,
-    'concurrency > block: a blocked trigger adds no layer': STREAMS,
+    'a successful request keeps its optimistic change > a load that answers after the success replays the change on its (older) response': JOURNAL,
   },
   'test/behaviour/page-lang.test.ts': {
     '<html lang="de">: the first paint and the live page write the date and number in German; $locale is "de"': FIRST_PAINT,
     'dev warning 35: text formatted in <html lang> at build while the app\'s locale source says another': FIRST_PAINT,
-  },
-  'test/behaviour/paginate.test.ts': {
-    'refetch repeats the current page exactly': STREAMS,
-    'append mode keeps loaded items and refetches them in one request': STREAMS,
-    'a row the server removes leaves the total and the range (the last page\'s)': STREAMS,
   },
   'test/behaviour/prefetch.test.ts': {
     'resting on a link requests the page\'s data; the page shows it at once, then revalidates': PREFETCH,
@@ -268,34 +223,17 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'keyset and append lists are prefetched at their first page only': PREFETCH,
   },
   'test/behaviour/reactivity-fuzz.test.ts': {
-    // (its page has an `<sn-sync>`: without it and the server's messages, its 150 seeds pass on next, and 450 more)
-    'random handlers: the page with memoized helpers agrees with the plain one, and every scope marked whole changes nothing': STREAMS,
     'random handlers, the memoized page the first paint taken over (every third seed): it agrees with the plain one, and every scope marked whole changes nothing': FIRST_PAINT,
   },
   'test/behaviour/recursion.test.ts': {
     'a tree renders at any depth from one definition in the head': HEAD,
   },
   'test/behaviour/refresh.test.ts': {
-    'any load starts the clock again: a stream that keeps the resource current leaves nothing to refresh': STREAMS,
-    'a change to the data since (a server event) makes the next response count, whatever its version': STREAMS,
-    'on a page with a stream, the version check applies to every reload, not only refreshes': STREAMS,
+    'on a page with a stream, the version check applies to every reload, not only refreshes': VERSIONS,
   },
   'test/behaviour/repeat-helpers.test.ts': {
     'warning 38: a helper called with the same arguments again and again while the page renders > a let of the page read by every row: the helper, its calls, the time of the repeats, the let and memo()': CALLS,
     'warning 38: a helper called with the same arguments again and again while the page renders > different arguments at every call: nothing, whatever the calls cost': CALLS,
-  },
-  'test/behaviour/resource-then.test.ts': {
-    '<sn-resource then> > runs after each load, with the store, $meta and $result current; state writes re-render': STREAMS,
-    '<sn-resource then> > a failed load does not run it; the next successful one does': STREAMS,
-    '<sn-resource then> > a superseded load does not run it; only the response that is stored does': STREAMS,
-    '<sn-resource then> > not for the cached data shown at once; after the revalidation': STREAMS,
-    '<sn-resource then> > `each`: once per source that answers, with that source\'s items': STREAMS,
-  },
-  'test/behaviour/return.test.ts': {
-    'a resource a stream feeds is refetched by the stream module on reconnect, not twice': STREAMS,
-  },
-  'test/behaviour/run.test.ts': {
-    'run(): starting an action from a handler > works from <sn-event then> and returns nothing': STREAMS,
   },
   'test/behaviour/selection.test.ts': {
     'a selection change re-evaluates only the rows it concerns; the result is the same as evaluating every row': SELECTION,
@@ -308,44 +246,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'the early script > signed out: to sign in before anything renders or is requested': FIRST_PAINT,
     'the early script > signIn a path: to it, the return URL stored as loginRedirect stores it': FIRST_PAINT,
     'next-page data > a guarded page\'s data is not requested ahead while signed out': PREFETCH,
-  },
-  'test/behaviour/speculation.test.ts': {
-    'a prerendered page loads, connects its streams once shown, and refetches then': STREAMS,
-    'a page that is not prerendered connects at once and loads once': STREAMS,
-  },
-  'test/behaviour/sync.test.ts': {
-    'server events upsert, patch and remove': STREAMS,
-    'an event without the item refreshes through its second <sn-event> (when); refreshes coalesce': STREAMS,
-    'names islands listen to are subscribed on every connect: while open, while retrying, after a reconnect': STREAMS,
-    'islands receive every server event, mapped or not': STREAMS,
-    'reconnect goes through the session probe and refetches once': STREAMS,
-    'the first open reloads, quietly, what the page loaded before it: the events sent meanwhile were missed': STREAMS,
-    'a load still in flight when the stream first opens is not asked again': STREAMS,
-    'a resource that has not loaded (its `when` false) is not loaded by the first open': STREAMS,
-    'network errors back off and probe again; offline is not logged out': STREAMS,
-    'a 401 from the probe leads to login and no reconnect': STREAMS,
-    'pagehide closes the stream; pageshow probes and reconnects': STREAMS,
-    'a stream that fails while the probe succeeds backs off: no probe-and-reconnect loop': STREAMS,
-    'a server that accepts and closes at once backs off too, with or without the probe': STREAMS,
-    'a connection that stayed open reconnects at once again when it drops, its backoff back at 1 s': STREAMS,
-    'optimistic layers: overlapping actions and server events mid-flight': STREAMS,
-    '<sn-sync> inside a state element: src and event expressions read that state': STREAMS,
-    '<sn-event> reads data-sn-let names around the sync in when and then, beside the payload, $event': STREAMS,
-    '<sn-sync>s that share a stream URL share one connection, and all their events apply': STREAMS,
-    '<sn-sync>s with different stream URLs keep their own connections': STREAMS,
-    '`then` on <sn-event> runs after the change, with the payload and the sync\'s state in scope': STREAMS,
-    '`then` without resource and op only runs the handler; `when` gates it; a payload that cannot apply skips it': STREAMS,
-    'server events render with the next frame: a burst renders once; a handler still renders at once': STREAMS,
-    'a hidden page renders server events in a microtask (no frames come)': STREAMS,
-    '$meta.<resource>.live: connecting, open, retrying while the probe waits, open again; null for a resource no stream feeds': STREAMS,
-    '$meta.<resource>.live is the worst state of the streams feeding the resource': STREAMS,
-    '$meta.<resource>.live is connecting while the stream has not opened': STREAMS,
-    'heartbeat: a stream silent for twice its heartbeat reconnects and reloads, quietly': STREAMS,
-    'heartbeat: the name is subscribed on every connect, with no <sn-event> mapping it': STREAMS,
-    'heartbeat: a hidden page is not reconnected; shown again after the silence, it reconnects at once': STREAMS,
-    'heartbeat: a server slower than its heartbeat does not loop: forced reconnects back off': STREAMS,
-    'going online reconnects an open stream and reloads what it feeds; with or without a heartbeat': STREAMS,
-    'going online cuts a waiting reconnect short': STREAMS,
   },
   'test/behaviour/text-null.test.ts': {
     'null and undefined are empty text: early, at takeover and over constants': FIRST_PAINT,
@@ -370,7 +270,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'first paint: a model on $url is filled before the page module': FIRST_PAINT,
   },
   'test/behaviour/wrapper-fuzz.test.ts': { '*': FIRST_PAINT },
-  'test/behaviour/ws.test.ts': { '*': STREAMS },
   // the build's tests (test/vite)
   'test/vite/back-restore.test.ts': { '*': BACK },
   'test/vite/build.test.ts': {
@@ -509,7 +408,7 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'a mixed site: the page with data keeps its scripts, the static page has none': BUILD_FILES,
     'sinter({ static }) > the build says why a page ships JavaScript, and how much': BUILD_LOG,
   },
-  'test/vite/stream-handover-size.test.ts': { '*': STREAMS },
+  'test/vite/stream-handover-size.test.ts': { '*': SWAP },
   'test/vite/stylesheets-first.test.ts': {
     'in a build > firstPaint on: the built stylesheets come before the entry script and its modulepreloads': BUILT_EARLY,
     'in a build > firstPaint off: the built stylesheets come before the entry script and its modulepreloads': BUILT_EARLY,
