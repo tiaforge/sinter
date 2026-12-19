@@ -42,7 +42,6 @@ const differs = (note: string): Reason => ({ why: 'differs', note });
 const EARLY = early('main\'s early script (its requests taken by the page module)');
 const EARLY_MODULE = early('the app\'s early module (`src/sinter.early.ts`; the test\'s `firstPaint: { early }`): main runs it before the early file; the next back end never runs it (its build and render() warn, SN550: `configure()` belongs in the config module)');
 // the draw pass (what `render({ firstPaint })` and `firstPaint()` run on next)
-const DRAW_COMPUTE = draw('a waiting let over a helper the server runs (`sinter({ compute })`): its result in the page is not drawn (the draw has no placeholder lookup), the runtime renders it at mount');
 const DRAW_RENDERERS = draw('components\' early renderers (`<name>.early.ts`): the draw has none (rt/components.ts: `early` always false), the script renders the root at mount');
 // next differs from main here (by design, or its runtime: to review)
 const DIFF_CLOCK = differs('`relative()` over embedded data: the draw writes it with the browser\'s clock (`$.$now`, rt/clock.ts), where main leaves it to the page module; accepted by the user (2026-12-19)');
@@ -86,14 +85,12 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   },
   'test/behaviour/cache.test.ts': {
   },
-  'test/behaviour/component-fuzz.test.ts': { '*': DRAW_COMPUTE },
   'test/behaviour/components.test.ts': {
   },
   'test/behaviour/compute.test.ts': {
     'the page module > a result that is not usable (not JSON) is dev warning 39, naming the call, and no result': WARN_39,
     'the page module > a result that is not usable (JSON without `v`) is dev warning 39, naming the call, and no result': WARN_39,
     'the page module > a result that is not usable (JSON that is no object) is dev warning 39, naming the call, and no result': WARN_39,
-    'the early script > a result in the page: the let is early, painted before the page module, which takes over without writing': DRAW_COMPUTE,
     'an early-rendered component whose script loads lazily > a result in the page: painted early and kept; a prop changed before the script connects is built: module first': DRAW_RENDERERS,
     'an early-rendered component whose script loads lazily > a result in the page: painted early and kept; a prop changed before the script connects is built: script first': DRAW_RENDERERS,
   },

@@ -335,6 +335,10 @@ function emit(d: DrawIn, out: number[]): string {
     ...setupUrl,
     // `$now` (clock.ts): the time now; the paint pass's own `Date` writes what differs
     ...(fns.some((f) => /\$\.\$now\b/.test(f)) ? ['  $.$now = new Date(self.sn$t);'] : []),
+    // the server's results (`sinter({ compute })`, rt/computed.ts): a waiting let's call that has one in the page is
+    // that value, as in the paint pass (`$w` lets it through); a miss is `$z`'s, which the draw has not: what reads the
+    // let is left out (the paint pass renders it waiting), as without a result
+    ...(ir.cp?.length && [...used].some((i) => fns[i]!.includes('$.$q(')) ? [`  $.$w = (f) => f(); ${im.rt('computed', 'computed')}({ $, n: root }, ${JSON.stringify(ir.cp.map(([id, m, n]) => [id, m, n]))});`] : []),
     // folded values (res-embed.ts `fold`): a state init's value the build computed, parsed per read
     ...(fns.some((f) => f.includes('$.$d(')) ? ['  $.$d = (id) => { try { return JSON.parse((root.ownerDocument ?? root).querySelector(`[data-sn="${id}"]`).textContent); } catch {} };'] : []),
     // `data-sn-signed-in` (signed-in.ts `guard`): signed out, the visitor goes to sign in and nothing is drawn

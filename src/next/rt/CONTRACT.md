@@ -1150,6 +1150,11 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   document order a branch before such a model would be painted closed and opened by the wire pass a frame later.
   Interaction-only templates (an edit form behind a state flag, a closed dialog's rows) and the rest module's are not
   in it.
+- The server's results (`sinter({ compute })`, p4-drawgaps): a draw whose code calls a helper the server runs
+  (`$.$q`) runs rt/computed.ts's `computed` over the page's placeholders, as the mount does, with `$.$w` letting the
+  call through: a result in the page is the let's value (the same frozen tree the paint pass reads), so what reads it
+  is drawn and adopted; a miss calls `$z`, which the draw has not, so what reads the let is left out (the paint pass
+  renders it waiting). Only pages with such a call import it into their draw.
 - The drawing's time (p4-drawgaps): a draw whose page reads the time it writes (`$now`, `$meta.<name>.loadedAt` other
   than as a test, `!…` / `… ?` / `… &&` / `… == null`, or a `$meta` object whole: emit-draw.ts `readsClock`) sets
   `self.sn$t = Date.now()` once and writes `new Date(self.sn$t)`; the runtime's `now()` (env.ts) gives `self.sn$t`
