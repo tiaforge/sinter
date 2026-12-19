@@ -378,7 +378,11 @@ imports `@tiaforge-ui/sinter/next/fail` on pages with resources (1.8, as api; 1.
   drops a committed-but-waiting layer's write to the same item (main's rule). `optimistic(pg, change, run)` is the
   app-facing one. The journal (main's): writes that join a layered resource's base while a load runs (from where
   res.ts sets `r.u`) are replayed on that load's response. `journal(pg)` (the rest module of a page with a stream,
-  before its streams) layers every resource of the page but `call`, `for` and POST ones.
+  before its streams) layers every resource of the page but `call`, `for` and POST ones. Known differences from main
+  (whose store marks every load): a `refresh` background load (res-refresh.ts) starts no mark, so its response gets
+  the writes since the last res.ts load started (replayed again: upserts and merges come out the same); and on a page
+  with a stream, a write made before the rest module runs (before `journal(pg)`) is not journaled, so a load running
+  then can answer over it (only the first module's own writes: resource `then` code; events and handlers come later).
 - **act.ts**: `ActDef.o` (`opt(f)`: the change code `f` run with the record's scope and `$f`) runs when the request
   starts (a throw is `unhandled`, the request still goes); `latest` dropping a waiting run drops its layer; success
   settles before `ap`, then `then`; failure settles before `catch`. `ActDef.ap` is `through(ap, S)` (res-write.ts),
