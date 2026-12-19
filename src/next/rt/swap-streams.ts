@@ -7,12 +7,17 @@ import type { SwapPage } from './swap.js';
  * the document's streams (sync-open.ts `Es`): by absolute URL, each one's EventSource, names, the page's (`f`) or parked
  * by a swap (`k`); `L` listens to a name on one, `v` when the next page's data was asked, `w` the swap committing
  */
-type Streams = Map<string, { s: EventSource; n: string[]; f?: unknown; k?: object }> & { L?: (o: object, n: string) => void; v?: number; w?: object };
+type Streams = Map<string, { s: EventSource; n: string[]; t: number; f?: unknown; k?: object }> & { L?: (o: object, n: string) => void; v?: number; w?: object };
 
 /** What swap.ts calls (`StreamHooks`). */
 export interface StreamHooks {
-  /** the navigation's start (`v`: when the next page's data is asked) or the HTML fetched ahead (none) */
-  a(pg: SwapPage, u: URL, v?: number): void;
+  /**
+   * the navigation's start (`v`: when the next page's data is asked; `c`: its signal, aborted when it does not commit)
+   * or the HTML fetched ahead (none)
+   */
+  a(pg: SwapPage, u: URL, v?: number, c?: AbortSignal): void;
+  /** the navigation of signal `c` did not commit: the streams its page's file opened close */
+  x(c: AbortSignal): void;
   /** the commit: the page shown destroyed by `f`, its streams parked; then, once the next page has mounted, `u` */
   d(f: () => void): (pg: SwapPage, u: URL) => void;
 }
@@ -28,15 +33,32 @@ const unpark = (w?: object, keep?: Set<string | 0>) => {
 };
 
 let on = 0;
+/** a navigation's signal, with when it started */
+type Started = AbortSignal & { t: number };
+/** the latest navigation's page, URL and start (`a`) */
+let last: [SwapPage, URL, number] | undefined;
 
 export const streams: StreamHooks = {
   // the next page's streams open on the page shown (its constant URLs `y`) listen to its names from now on: the events
   // the page shown gets are noted (sync.ts `z`), and the next page reloads what they feed (sync.ts, `v`)
-  a(pg, u, v) {
+  a(pg, u, v, c) {
     const m = reg();
+    if (c) { last = [pg, u, (c as Started).t = Date.now()]; c.addEventListener('abort', () => streams.x(c)); }
     if (!m) return;
     if (v) m.v = v;
     for (const y of pg.y ?? []) if (y) { const o = m.get(new URL(y[0], u).href); if (o) for (const n of y[1]) o.n.includes(n) || m.L?.(o, n); }
+  },
+  // a navigation that did not commit (Back, another one, a stop; on its signal's abort, and again once the page's file
+  // it was running is done): that file ran as the swap prepared, and opened its streams (sync-open.ts, after a frame
+  // and a task: so this too); what nobody took and opened since its start
+  // closes, but what the navigation that took over declares (that page takes it: one connection; a URL over state,
+  // `0`: all of it stays, the minute sync-open.ts gives it). The page shown's (`f`) and the parked ones (`k`) stay.
+  x(c) {
+    const t = (c as Started).t;
+    requestAnimationFrame(() => setTimeout(() => {
+      const m = reg(), n = last && last[2] > t ? last : 0, y = n ? n[0].y ?? [] : [];
+      if (m && !y.includes(0)) for (const [u, o] of m) if (!o.f && !o.k && o.t >= t && !y.some((x) => x && new URL(x[0], (n as [SwapPage, URL, number])[1]).href == u)) { o.s.close(); m.delete(u); }
+    }));
   },
   d(f) {
     const m = reg(), w = {};

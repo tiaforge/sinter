@@ -1311,6 +1311,15 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
     latest after 10 s (a page whose code did not run); every parked one at `pagehide`. Without a swap, `destroy`
     closes as before. A next page with a stream URL over state (`y` has `0`): the swap does not know its URLs, so what
     it parked stays until the 10 s, not until that page's streams started (accepted, phase 3).
+  - A navigation that does not commit (Back, another navigation, a stop): the next page's file ran as the swap
+    prepared, and its first module opened its streams (a frame and a task later). The nav file (swap-streams.ts `x`,
+    on the navigation's abort, and again when the file it was running is done) closes, a frame and a task later, each
+    record nobody took (no `f`, no `k`) opened since that navigation started (`t`), but the URLs the navigation that
+    took over declares (`y`): that page's first module finds the record and takes it (one connection). That
+    navigation has a URL over state (`y` has `0`): nothing is closed, what it does not take closes after sync-open.ts's
+    minute. The page shown's streams (`f`) and the parked ones (`k`) stay.
+  - A `<sn-sync>` URL is a literal path from `/` or an `https://` origin (SN207), so the next page's first module,
+    resolving it against the page shown's URL as the swap prepares (sync-open.ts `open`), gets the URL its page has.
   - Configured transports (`configure({ transport })`) are not handed over until app modules run once per document
     (phase 4): their connection closes with the page and the next page opens its own (accepted, phase 3).
 - Not yet: the kept elements' rows and branches are not adopted by the next page's code (main's `handOver`): a kept

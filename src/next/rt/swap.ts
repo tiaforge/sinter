@@ -359,7 +359,8 @@ async function prepare(s: State, i: Intent, signal: AbortSignal): Promise<Prepar
   drop(g[ER]);
   g[ER] = er;
   const [boot] = await Promise.all([code(doc, final), head.ready]);
-  if (c.signal.aborted) return null;
+  // (aborted while the page's file ran: what it opened is only there now)
+  if (c.signal.aborted) return s.h?.x(signal), null;
   if (boot === false) { head.undo(); return false; }
   // the head file's function of the next page (its `data-sn-head`)
   const key = doc.querySelector<HTMLScriptElement>('script[data-sn-head]')?.dataset.snHead;
@@ -526,7 +527,8 @@ export function swap(list: SwapPage[], h?: StreamHooks): void {
     // file's, from its URL; the commit hands them over, `prepare`)
     preload(pg.f);
     // (its streams' events from now on: what its data, asked now or with the HTML fetched ahead, may not have)
-    if (!held) s.h?.a(pg, u, s.doc?.u == u.href.split('#')[0] && Date.now() - s.doc.t < AGE ? s.doc.t : Date.now());
+    // (and, when it does not commit, the streams its page's file opened close: swap-streams.ts `x`)
+    if (!held) s.h?.a(pg, u, s.doc?.u == u.href.split('#')[0] && Date.now() - s.doc.t < AGE ? s.doc.t : Date.now(), c.signal);
     if (held) i.m = held.m;
     else if (pg.e) {
       const m: Early = (i.m = new Map());
