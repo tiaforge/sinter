@@ -406,8 +406,10 @@ never reads, and a const only where it saves a function per row (measurements: t
   `indeterminate`, `value` also go to the property), `urlAllowed` against `document.baseURI` and `schemes`;
   refused values remove the attribute (in a dev build the dev module warns, main's warning 7; a style value, 8). `sty`: `STYLE_BAD` removes the
   property. `cls` with `n` empty keeps the class it showed on the element (`el.snc`), so the wire pass removes the
-  paint pass's name when it changed between them. `prop` on a custom element that is not defined or not upgraded
-  keeps the latest values (`el.snp`) and sets them again (own property deleted) once it is, as main does.
+  paint pass's name when it changed between them. `prop` keeps the values it wrote (`el.snp`) and does not set the
+  same value again (main's binding compares with its last value: a setter-only property reads undefined, and an
+  island's setter may act, fire an event a listener writes on); on a custom element that is not defined or not upgraded
+  at its first write, it sets the latest values again (own property deleted) once it is, as main does.
 - **Anchors** keep their state on the start comment (`sni`: end, branch shown, its owner and scope, wired): a branch
   painted by the paint pass (or by a row painted before it was wired) is found by the next call on the same anchor.
   An anchor whose end comment is missing gets one after its start.

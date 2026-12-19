@@ -33,3 +33,22 @@ test('islands defined before mount: props in a row template reach the setters of
   expect(added.message).toEqual({ id: 3 });
   expect(seen).toContainEqual({ id: 3 });
 });
+
+test('a prop is set again only when its value changed: an island\'s setter-only prop, whose setter fires an event a listener writes on, runs once per new value', async () => {
+  let sets = 0;
+  if (!customElements.get('x-pinger1')) customElements.define('x-pinger1', class extends HTMLElement {
+    set n(v: number) { sets++; if (v > 0) this.dispatchEvent(new CustomEvent('ping', { bubbles: true })); }
+  });
+  const { root, settle, state } = await render(`<main data-sn-state="{ go: 0, xs: [1, 2] }" data-sn-on-ping="xs[0] = xs[0] + 5">
+    <x-pinger1 data-sn-with="{ n: go }"></x-pinger1><p data-sn-text="xs[0]"></p><button data-sn-on-click="go = go + 1"></button></main>`);
+  await settle();
+  expect(sets).toBe(1);
+  root.querySelector('button')!.click();
+  await settle();
+  expect([sets, root.querySelector('p')!.textContent]).toEqual([2, '6']);
+  // the scope marked whole: every binding runs again, with the same value
+  const main = root.querySelector('main')!;
+  state(main).update(() => {});
+  await settle();
+  expect([sets, root.querySelector('p')!.textContent, state(main).get().xs]).toEqual([2, '6', [6, 2]]);
+});

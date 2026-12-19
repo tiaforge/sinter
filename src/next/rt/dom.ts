@@ -228,17 +228,19 @@ export function setShow(el: Element, v: any): void {
   if ((el as HTMLElement).hidden != !v) (el as HTMLElement).hidden = !v;
 }
 
-/** `prop`: the element's property `n` (a custom element not upgraded yet gets it when it is, as main does). */
+/**
+ * `prop`: the element's property `n`. The values written are kept on the element (`snp`): the same value again is not
+ * set (main's binding compares with its last value; a setter-only property reads undefined, and an island's setter
+ * may act: fire an event a listener writes on). A custom element not defined yet at its first write, or a clone not
+ * upgraded yet, gets the latest values again once it is (deleting the own property a write made, so the class's
+ * setter runs), as main does.
+ */
 export function setProp(el: Element, v: any, n: string): void {
-  const e = el as any, x = el.localName;
-  if (e[n] !== v) e[n] = v;
-  // a custom element not defined yet, or a clone not upgraded yet: the latest values are set again once it is
-  // (deleting the own property the write made, so the class's setter runs)
-  if (x.includes('-') && !(el instanceof (customElements.get(x) ?? Boolean))) (e.snp ||= (customElements.whenDefined(x).then(() => {
-    const m = e.snp;
-    e.snp = 0;
-    for (const k in m) { delete e[k]; e[k] = m[k]; }
-  }), {}))[n] = v;
+  const e = el as any, x = el.localName, w = e.snp ||= (x.includes('-') && !(el instanceof (customElements.get(x) ?? Boolean)) && customElements.whenDefined(x).then(() => {
+    for (const k in w) { delete e[k]; e[k] = w[k]; }
+  }), {});
+  if (n in w && w[n] === v) return;
+  e[n] = w[n] = v;
 }
 
 /** A binding of writer `w`: `f`'s value written to `el` (name `n`), in a `bind` on dependencies `d`. */
