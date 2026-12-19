@@ -153,7 +153,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   'test/behaviour/lets.test.ts': {
     'first paint and takeover > the takeover changes nothing (primitive arguments)': ROWS_REPLACED,
     'first paint and takeover > the takeover changes nothing (an object argument, new objects at every call: rows adopted by position)': ROWS_REPLACED,
-    'the locale, and results that are their arguments > a locale that changes between the early file and the takeover': DRAW_LOCALE,
     'the locale, and results that are their arguments > the same, early and after the takeover': DRAW_LOCALE,
   },
   'test/behaviour/navigate-commit.test.ts': {
