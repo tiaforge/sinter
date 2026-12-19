@@ -37,6 +37,7 @@ const EARLY = early('main\'s early script (its requests taken by the page module
 // later tasks
 const JOURNAL = later('none yet', 'main\'s journal: a change committed (or a write made) while a load runs is replayed on that load\'s older response; no task yet');
 const VERSIONS = later('none yet', 'main\'s version check (`ETag`) on every reload of a page with a stream: next checks versions only on a `refresh` resource\'s background loads; no task yet');
+const HANDOVER = later('phase 3', 'the stream handover across swaps (main\'s sse-handover.ts) is not ported: a swap closes the page\'s streams and the next page opens its own');
 const PREFETCH = later('phase 4', 'default on: next-page data is opt-in on the next back end (`prefetch: { data: true }`), these build tests check it on by default');
 const HOLD = later('phase 4', 'a page load\'s morph hold (main\'s head hold script): on the next back end the pagereveal naming is the rest module\'s, so a cross-document load names the next page\'s element only if that ran by its first paint; swaps hold and name it themselves (swap.ts `morphHeld`)');
 // main's interpreter
@@ -371,6 +372,7 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'a mixed site: the page with data keeps its scripts, the static page has none': BUILD_FILES,
     'sinter({ static }) > the build says why a page ships JavaScript, and how much': BUILD_LOG,
   },
+  'test/vite/stream-handover-size.test.ts': { '*': HANDOVER },
   'test/vite/stylesheets-first.test.ts': {
     'in a build > firstPaint on: the built stylesheets come before the entry script and its modulepreloads': BUILT_EARLY,
     'in a build > firstPaint off: the built stylesheets come before the entry script and its modulepreloads': BUILT_EARLY,
