@@ -83,6 +83,8 @@ export function ahead(pg: Page & { rs?: Record<string, any> }, pages: PrefetchPa
     const here = new URL(href());
     let u: URL;
     try { u = new URL(a.getAttribute('href')!, here); } catch { return; }
+    // a link that stays in the page (query-links.ts asks the page): nothing to hand over
+    if ((pg as { sm?: (to: URL, t: Element) => boolean }).sm?.(u, a)) return;
     if (u.origin != here.origin || a.hasAttribute('download') || (a.target && a.target != '_self')) return;
     if (u.pathname == here.pathname && u.search == here.search) return;
     const net = (globalThis as any).navigator?.connection;

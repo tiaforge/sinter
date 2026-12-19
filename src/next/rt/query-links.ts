@@ -42,6 +42,8 @@ export function same(pg: Page & { ul?: Loc; ql?: 1 }, reads: string[]): void {
     // a native fragment navigation in the new entry: `:target`, `scroll-margin` and focus as in any page
     if (to.hash) env.fragment ? env.fragment(to.hash) : location.replace(to.hash);
   };
+  // (next-page data asks it: a link this page answers itself requests nothing ahead, prefetch.ts)
+  (pg as { sm?: (to: URL, t: Element) => boolean }).sm = (to, t) => mine({ to: to.href, trigger: t } as Intent, to) > 0;
   const c = chain(pg);
   // a link or `navigate()` (without the Navigation API): done here when it may (true: the browser does nothing)
   c.s = (i) => {
