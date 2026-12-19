@@ -533,7 +533,9 @@ the policy, both back ends).
 - **A run** computes every scope (for a key function) and every key before it changes anything, so a key that throws
   leaves the document and `r` as they were (§1.4, §8zh); a row binding that throws fails alone (each is a `bind`).
   Keys: a key function's value (`'k' + v`), the key fields (`'r' + values`), a primitive by type and value, an object
-  by identity; a key the run gave already is renamed (a NUL and a count) until the name is free. Kept rows whose item
+  by identity; a key the run gave already is renamed (a NUL and a count) until the name is free. In the wire pass's
+  first run, an object item without a key takes the key of the row painted at its position, if any (main's takeover
+  adoption by position: a let over a helper evaluated again has new objects with the same contents). Kept rows whose item
   is a new object (or whose index changed and `ri`, or `dv`) run their effects again (`again`), or are painted again
   if not wired yet. Rows that go: one `replaceChildren(start, end)` when none is kept and the list is all its parent
   holds, else row by row; their owners are dropped. With no row kept, the new rows go into the live parent one by

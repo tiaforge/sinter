@@ -50,7 +50,6 @@ const DRAW_LOADED_AT = draw('`$meta.<name>.loadedAt` as a value over embedded da
 // next differs from main here (by design, or its runtime: to review)
 const DIFF_CLOCK = differs('`relative()` over embedded data: the draw writes it with the browser\'s clock (`$.$now`, rt/clock.ts), where main leaves it to the page module; accepted by the user (2026-12-19)');
 const DIFF_DRAWS_MORE = differs('the draw shows what the runtime shows at mount where main\'s early script left it to the page module: a `when` over constant state, a paginated list\'s loading branch, a paginated list\'s whole status read by a helper (its pager fields are drawn); accepted by the user (2026-12-19)');
-const ROWS_REPLACED = later('none yet', 'unkeyed rows over a let whose helper returns new objects at every call: the wire pass evaluates the let again and replaces every row (list.ts keys an object item by identity; main adopts them by position), after the draw as without it');
 // main's early script's own forms
 const EARLY_MARKS = internals('main\'s early script\'s adoption marks (`Symbol.for(\'sinter.early.rows\')`, `sinter.early`) on its anchors: the draw records what it drew in `sn$q`');
 const CACHE_KEY = internals('main\'s page-load cache key (`sn:c:` with the absolute request URL): next keys an entry by the URL as the resource writes it (res-cache.ts), the draw and the runtime alike');
@@ -145,8 +144,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'a folded value the browser still reads is written once, as embedded data > where the value stands: after the head\'s leading <meta>s, before the early script (the dev server\'s tag) and everything else of the head': HEAD_PLACE,
   },
   'test/behaviour/lets.test.ts': {
-    'first paint and takeover > the takeover changes nothing (primitive arguments)': ROWS_REPLACED,
-    'first paint and takeover > the takeover changes nothing (an object argument, new objects at every call: rows adopted by position)': ROWS_REPLACED,
     'the locale, and results that are their arguments > the same, early and after the takeover': DRAW_LOCALE,
   },
   'test/behaviour/navigate-commit.test.ts': {

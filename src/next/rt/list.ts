@@ -189,10 +189,12 @@ export function list(a: Node, t: number, f: Fn, d: number[], def: ListDef): void
     // the page's first paint after these rows is ahead: they are painted, wired after it
     const wire = p.w && p.l !== 0 ? 0 : p.w;
     // scopes (for a key function) and keys first: a key that throws ends the run before anything changed. A key
-    // the run has given already is renamed, until the name is free
+    // the run has given already is renamed, until the name is free. An object item without a key keys by identity,
+    // except in the wire pass's first run: the key of the row painted at its position, if any (main's adoption by
+    // position at the takeover: a let over a helper, evaluated again, gives new objects with the same contents)
     const ss: any[] = [], ys = items.map((x, i) => {
       const s = typeof k == 'function' && (ss[i] = scope(Object.create($), x, i));
-      let y: unknown = s ? 'k' + (k as Fn)(s) : Object(x) !== x ? 'p' + typeof x + x : k && (k as string[]).every((n) => (x as any)[n] != null) ? 'r' + (k as string[]).map((n) => (x as any)[n]).join('\x1f') : x, c = 0;
+      let y: unknown = s ? 'k' + (k as Fn)(s) : Object(x) !== x ? 'p' + typeof x + x : k && (k as string[]).every((n) => (x as any)[n] != null) ? 'r' + (k as string[]).map((n) => (x as any)[n]).join('\x1f') : first && old[i]?.k || x, c = 0;
       if (DEV && ks.has(y)) p.dv?.d(y);
       while (ks.has(y)) y = (typeof y == 'string' ? y : '') + '\0' + ++c;
       ks.add(y);
@@ -213,7 +215,8 @@ export function list(a: Node, t: number, f: Fn, d: number[], def: ListDef): void
         const sp = PROPS && def.pd && C.sp?.(r.o, r.i, x, def.pd);
         if (sp) x = r.i;
         const re = r.i !== x || (def.ri && r.x != i) || (def.dv && !sp) || (first && !r.w);
-        if (r.i !== x || r.x != i) scope(r.s, (r.i = x), (r.x = i));
+        // (the same values again when neither changed: written anyway, a few bytes less)
+        scope(r.s, (r.i = x), (r.x = i));
         if (re) r.w && !rc ? again(r.o) : make(r, 0);
       } else {
         const f = clone(t), top = f.parentNode;
