@@ -293,6 +293,11 @@ interface Bridge {
    * modules in parallel, in no fixed order, so a counter would give an export another key from build to build
    */
   nums?: Map<string, number>;
+  /**
+   * the keys the rest file kept, by their place in the first script's table (`sn$.b`, an array: its entries cost no
+   * names in the first script); the rest module is built again with these in place of the keys (`bridgeModule`)
+   */
+  dense?: Map<string, number>;
 }
 const BRIDGED = '\0sn-bridge:';
 /**
@@ -328,25 +333,27 @@ function keyOf(b: Bridge, id: string, n: string): string {
 }
 /** A bridged module's code in the rest's build. */
 function bridgeModule(b: Bridge, id: string): string {
-  const copy = copyOf(id), all = b.mods.get(id) ?? [], names = all.filter((n) => !copy.includes(n)), out = ['const g = (k) => sn$[k];'], ex: string[] = [];
+  const copy = copyOf(id), all = b.mods.get(id) ?? [], names = all.filter((n) => !copy.includes(n)), out = ['const g = (k) => sn$.b[k];'], ex: string[] = [];
   const own = all.filter((n) => copy.includes(n));
   if (own.length) out.push(`export { ${own.join(', ')} } from ${JSON.stringify(id + COPIED)};`);
   names.forEach((n, i) => {
     const k = keyOf(b, id, n);
     b.keys.set(k, [id, n]);
-    out.push(`const v${i} = /* @__PURE__ */ g(${JSON.stringify(k)});`);
+    out.push(`const v${i} = /* @__PURE__ */ g(${b.dense?.get(k) ?? JSON.stringify(k)});`);
     ex.push(`v${i} as ${/^[A-Za-z_$][\w$]*$/.test(n) ? n : JSON.stringify(n)}`);
   });
   return `${out.join('\n')}\nexport { ${ex.join(', ')} };\n`;
 }
-/** What the first script adds for the rest module: the bridged exports its build used, on `sn$`. */
-function bridgeExports(b: Bridge, rest: string): string {
-  const used = [...new Set([...rest.matchAll(/\bs\d+_\d+\b/g)].map((m) => m[0]))].filter((k) => b.keys.has(k));
+/** The keys a rest module's build kept (its first build: `Bridge.dense` from them). */
+const keysIn = (b: Bridge, rest: string) => [...new Set([...rest.matchAll(/\bs\d+_\d+\b/g)].map((m) => m[0]))].filter((k) => b.keys.has(k));
+/** What the first script adds for the rest module: the bridged exports its build used, on `sn$.b` by their place (`Bridge.dense`). */
+function bridgeExports(b: Bridge): string {
+  const used = [...(b.dense ?? [])].sort((x, y) => x[1] - y[1]).map(([k]) => k);
   if (!used.length) return '';
   const by = new Map<string, Array<[string, string]>>();
   used.forEach((k, i) => { const [id, n] = b.keys.get(k)!; let l = by.get(id); if (!l) by.set(id, (l = [])); l.push([n, `sn$x${i}`]); });
   const imports = [...by].map(([id, l]) => `import { ${l.map(([n, v]) => `${/^[A-Za-z_$][\w$]*$/.test(n) ? n : JSON.stringify(n)} as ${v}`).join(', ')} } from ${JSON.stringify(id)};`);
-  return `\n${imports.join('\n')}\nObject.assign(globalThis.sn$ ??= {}, { ${used.map((k, i) => `${k}: sn$x${i}`).join(', ')} });\n`;
+  return `\n${imports.join('\n')}\n(globalThis.sn$ ??= {}).b = [${used.map((_, i) => `sn$x${i}`).join(', ')}];\n`;
 }
 
 /** What rt/core.ts's `DRAW` reads: replaced in each first-render script's build by whether the page has a draw module. */
@@ -631,11 +638,19 @@ export function nextBackend(deps: NextDeps): NextBackend {
           job.mods = new Map([[gen, p.rest]]);
           job.bridge = bridge;
           rest = await one();
+          // again with the keys it kept as places in the first script's table (`Bridge.dense`): the same code
+          const kept = keysIn(bridge, rest.code!);
+          if (kept.length) {
+            bridge.dense = new Map(kept.map((k, i) => [k, i]));
+            rest = await one();
+            const left = keysIn(bridge, rest.code!);
+            if (left.length) throw new Error(`the rest module's second build kept other bridge keys (${left.join(', ')})`);
+          }
           reset();
           if (gzipSync(rest.code!, { level: 9 }).length < SPLIT_MIN) rest = null;
           else {
             const url = restName(rel, rest.code!);
-            job.code = p.code.replace(REST, '1') + fonts + bridgeExports(bridge, rest.code!);
+            job.code = p.code.replace(REST, '1') + fonts + bridgeExports(bridge);
             first = await one();
             rest = { type: 'chunk', fileName: url, code: rest.code, map: rest.map };
           }

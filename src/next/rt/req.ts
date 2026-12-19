@@ -81,9 +81,14 @@ export const TIMEOUT = 30_000;
  * loaded code is gone from the server (only a reload helps). The same shape as main's.
  */
 export class SinterError extends Error {
-  constructor(readonly status: number | null, readonly body: unknown, message: string, readonly detail: string | null = null, readonly stale: boolean = false) {
+  // (declared, set by the constructor: no class fields to write out, the same own properties in the same order)
+  declare readonly status: number | null;
+  declare readonly body: unknown;
+  declare readonly detail: string | null;
+  declare readonly stale: boolean;
+  constructor(status: number | null, body: unknown, message: string, detail: string | null = null, stale = false) {
     super(message);
-    this.name = 'SinterError';
+    Object.assign(this, { status, body, detail, stale, name: 'SinterError' });
   }
 }
 
