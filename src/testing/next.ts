@@ -141,6 +141,8 @@ export interface NextApp {
   scope(el: Element): [number, any] | null;
   /** the page (core.ts), for tests of the next back end */
   readonly pg: core.Page;
+  /** the page's IR as compiled (main's `app.ir`, uncompacted): its resources and paths, for `sinter render`'s report */
+  readonly ir: CompiledParts['ir'];
 }
 
 export interface NextMount {
@@ -370,7 +372,7 @@ function start(doc: Document, o: NextMount, only: boolean, gen?: (html: string) 
   let inst: ReturnType<typeof api.instance> | undefined;
   try { inst = api.instance(doc); } catch { /* a page without resources */ }
   return {
-    root: doc, pg, afterFlush,
+    root: doc, pg, afterFlush, ir: parts.ir,
     get page() { return pg.$; },
     get env() { return rtEnv; },
     // (requests waiting between retries: retry.ts's count)
