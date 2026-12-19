@@ -107,10 +107,11 @@ export function fail(r: Res, e: SinterError, pg: Page & { wt?: Array<() => void>
 
 /**
  * The live pages with resources, by root (`pg.n`): api.ts's `instance(root).resource(name)` and `signOut()` find
- * them here. A page is added when it makes its first resource and removed when it is destroyed. (With swaps, each
- * page's script holds its own copy, and runs the app's code again with it: that code finds the page it came with.)
+ * them here. A page is added when it makes its first resource and removed when it is destroyed. One map for the
+ * document, whichever page's script holds this copy of the runtime: with swaps (rt/swap.ts), the next page's app code
+ * runs before the commit and finds the page shown until then, as with main's one runtime.
  */
-export const pages = new Map<ParentNode, Page>();
+export const pages: Map<ParentNode, Page> = ((globalThis as any).sn$L ??= new Map());
 
 /** The value at dotted `path` in `v` (`v` itself for none). */
 export const at = (path: string | undefined, v: any): any => (path ? path.split('.').reduce((x, k) => x?.[k], v) : v);

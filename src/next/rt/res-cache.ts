@@ -48,8 +48,15 @@ const show = (r: Res & Cached, ok: (e: { t: number }) => unknown) => {
   r.ok.push(() => { c.l = 1; c.f?.(); });
 };
 
-/** The extension: an entry of any age is shown (`cache` without a duration). */
-export const cache: ResExt = (r) => show(r, () => 1);
+/** The extension: an entry of any age is shown (`cache` without a duration; `show`'s, written out: a page with only these carries no `show`). */
+export const cache: ResExt = (r: Res & Cached) => {
+  const s = session(), u = r.w(), c = cw(r, 0);
+  try {
+    const e = u && s && JSON.parse(s.getItem(c.k(u))!);
+    if (e) { r.set(c.w = e.items, e.total); for (const f of r.ok) f(void 0, void 0); }
+  } catch { /* none */ }
+  r.ok.push(() => { c.l = 1; c.f?.(); });
+};
 
 /** The extension with a duration: entries older than `ms` are not shown, but on Back or Forward, any (res-back.ts). */
 export const cacheFor = (ms: number): ResExt => (r) => show(r, (e) => now() - e.t <= ms || traversal());

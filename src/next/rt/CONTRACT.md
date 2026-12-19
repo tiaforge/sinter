@@ -1241,9 +1241,10 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   globals reset (`sn$q`, `sn$e` 0; `sn$si`, `Symbol.for('sinter.er')` gone; `sn$T` the `sn-t-N` templates the new
   body has: no draw runs on a swap), `sn$b` (a traversal: res-cache.ts / res-back.ts restore on Back and Forward), the next page's head function (facts, guard, early
   requests), then its mount. `sn-page` on `document` after each swap (and once when the nav file starts).
-- The page registry api.ts `instance()` reads (res.ts `pages`) is each page script's own: app code runs again with
-  each page (below), so it finds the page it came with. The swap reads the page shown's requests from `sn$p` (its
-  resources, `rs`).
+- The page registry api.ts `instance()` reads (res.ts `pages`) is the document's (`self.sn$L`): the next page's app
+  code runs as its file loads, before the commit (below), and finds the page shown until then (RealWorld's e2e
+  debug interface reads the user there right after the URL changes). The swap reads the page shown's requests from
+  `sn$p` (its resources, `rs`).
 - **App modules run per page** (decided for phase 3; once per document is phase 4): each page's first-render file
   bundles the app's modules (config, helpers, actions, islands) and its own runtime, so a swap runs them again for the
   page it swaps in, when its file loads (before the commit). Module-level state is not kept across a swap; listeners
