@@ -267,7 +267,11 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'a paginated resource is prefetched at the page the link names, and the next page shows it, then revalidates': PREFETCH,
     'keyset and append lists are prefetched at their first page only': PREFETCH,
   },
-  'test/behaviour/reactivity-fuzz.test.ts': { '*': STREAMS },
+  'test/behaviour/reactivity-fuzz.test.ts': {
+    // (its page has an `<sn-sync>`: without it and the server's messages, its 150 seeds pass on next, and 450 more)
+    'random handlers: the page with memoized helpers agrees with the plain one, and every scope marked whole changes nothing': STREAMS,
+    'random handlers, the memoized page the first paint taken over (every third seed): it agrees with the plain one, and every scope marked whole changes nothing': FIRST_PAINT,
+  },
   'test/behaviour/recursion.test.ts': {
     'a tree renders at any depth from one definition in the head': HEAD,
   },

@@ -15,7 +15,7 @@
 //   marks too little shows here, lets or not);
 // - the dev module's write check (warning 36): every concrete path of the state that a step changed is reached by a
 //   path it marked, whether a binding shows it or not;
-// - the first paint: on a third of the seeds the memoized page is the early script's first paint taken over;
+// - the first paint: on a third of the seeds (a test of their own) the memoized page is the early script's first paint taken over;
 // - the computed lists' rows: what they show is what the test computes from the state itself (`listsWant`). The rows
 //   of a computed list read their item without a dependency, so only the list's evaluation renders them again: a
 //   runtime that keeps such a row as it is leaves it stale, and marking the scope whole (the second oracle) goes
@@ -297,11 +297,16 @@ const SEEDS = Number(process.env.SN_FUZZ_SEEDS ?? 150);
 /** the first seed (`SN_FUZZ_FIRST`, default 1): a long sweep runs in chunks, side by side */
 const FIRST = Number(process.env.SN_FUZZ_FIRST ?? 1);
 
-test('random handlers: the page with memoized helpers agrees with the plain one, every scope marked whole changes nothing, and so after the takeover', async () => {
+/**
+ * The seeds of the sweep: every third one (`takeover`) with the memoized page the early script's first paint taken over,
+ * the others without (a test each: a back end without main's early script runs the others)
+ */
+async function sweep(takeover: boolean) {
   const failures: string[] = [];
   configure({ locale: { get: () => loc, set: (l) => { loc = l; } } });
   try {
     for (let seed = FIRST; seed < FIRST + SEEDS; seed++) {
+      if ((seed % 3 === 0) !== takeover) continue;
       // each seed on the smallest core for its page (test/core-flags.ts)
       resetCore();
       // one script of steps for both pages: which button, whether to flush, whether a server message arrives
@@ -377,6 +382,9 @@ test('random handlers: the page with memoized helpers agrees with the plain one,
       }
     }
   } finally { configure({ locale: null }); loc = 'en'; }
-  if (process.env.SN_FUZZ_OUT) (await import('node:fs')).writeFileSync(process.env.SN_FUZZ_OUT, failures.join('\n\n'));
+  if (process.env.SN_FUZZ_OUT) (await import('node:fs')).writeFileSync(process.env.SN_FUZZ_OUT.replace(/(\.\w+)?$/, (x) => (takeover ? '.takeover' : '') + x), failures.join('\n\n'));
   expect(failures).toEqual([]);
-}, Math.max(600_000, SEEDS * DEPTH * 600));
+}
+
+test('random handlers: the page with memoized helpers agrees with the plain one, and every scope marked whole changes nothing', () => sweep(false), Math.max(600_000, SEEDS * DEPTH * 400));
+test('random handlers, the memoized page the first paint taken over (every third seed): it agrees with the plain one, and every scope marked whole changes nothing', () => sweep(true), Math.max(600_000, SEEDS * DEPTH * 200));
