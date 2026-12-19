@@ -113,7 +113,7 @@ export function computeText(f: (...args: unknown[]) => unknown, args: unknown[])
  * a call's result by helper and key, or `undefined` when there is none (`hit` tells: a result may be anything JSON).
  * `bad`: a placeholder that is not JSON `{"k":…,"v":…}`.
  */
-export function results(slots: ComputeSlots, text: (id: number) => string | null | undefined, bad: (name: string) => void) {
+export function results(slots: ComputeSlots, text: (id: number) => string | null | undefined, bad: (name: string, id: number) => void) {
   let got: Map<string, { r: Map<string, unknown>; last: LastStrings }> | null = null;
   const read = () => {
     const m = new Map<string, { r: Map<string, unknown>; last: LastStrings }>();
@@ -122,7 +122,7 @@ export function results(slots: ComputeSlots, text: (id: number) => string | null
       if (!t) continue;
       let o: any;
       try { o = JSON.parse(t); } catch { o = null; }
-      if (!o || typeof o != 'object' || typeof o.k != 'string' || !('v' in o)) { bad(name); continue; }
+      if (!o || typeof o != 'object' || typeof o.k != 'string' || !('v' in o)) { bad(name, id); continue; }
       const h = i + ' ' + name;
       if (!m.has(h)) m.set(h, { r: new Map(), last: [] });
       m.get(h)!.r.set(o.k, o.v);

@@ -276,6 +276,9 @@ function start(doc: Document, o: NextMount, only: boolean, gen?: (html: string) 
 
   // requests of this page (a request of an earlier test's page that never ends is not counted)
   let inflight = 0, busy = 0;
+  // (lazy loads of an earlier test's page that never end, a gate never opened, are not counted either: lazy.ts's count
+  // is every page's)
+  const lazyB = lazyRt.L.b;
   const count: Wrap = async (_, go) => { inflight++; try { return await go(); } finally { inflight--; } };
   R.wrap.unshift(count);
   // the action functions a `call` resource runs, counted while they run (main's `app.busy`)
@@ -378,7 +381,7 @@ function start(doc: Document, o: NextMount, only: boolean, gen?: (html: string) 
     // (requests waiting between retries: retry.ts's count)
     req: { get inflight() { return inflight; }, get waiting() { return retryRt.L.waiting; } },
     // (debounced runs and queued actions too: handlers.ts's count, every page's; lazy loads in flight: lazy.ts's)
-    get busy() { return busy + handlersB.n + lazyRt.L.b; },
+    get busy() { return busy + handlersB.n + Math.max(0, lazyRt.L.b - lazyB); },
     get isDirty() { return !pg.x && pg.q.length > 0; },
     wire: () => wireRows(pg),
     rest: () => { if (rest) split.arrive(pg, rest); },

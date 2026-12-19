@@ -18,11 +18,14 @@ export const LAZY_LOADER = '/@sinter/lazy/';
 /** `function` format: the name a lazy helper module's loader is imported by, from the module's own specifier */
 export const LOAD = 'sn$load';
 
-/** The mount's setup lines for the page's lets that wait (`IR.lm`) and the server's results (`IR.cp`); `P()` names the page. */
+/**
+ * The mount's setup lines for the page's lets that wait (`IR.lm`) and the server's results (`IR.cp`; a dev build's with
+ * the helper as markup names it, for dev warning 39); `P()` names the page.
+ */
 export function lazySetup(cx: Cx, P: () => string): string[] {
   const { im, ir } = cx, out: string[] = [];
   if (ir.lm?.length) out.push(`${im.rt('lazy', 'lets')}(${P()}, [${ir.lm.map((f) => cx.fn(f)).join(', ')}]);`);
-  if (ir.cp?.length) out.push(`${im.rt('computed', 'computed')}(${P()}, ${JSON.stringify(ir.cp.map(([id, m, n]) => [id, m, n]))});`);
+  if (ir.cp?.length) out.push(`${im.rt('computed', 'computed')}(${P()}, ${JSON.stringify(ir.cp.map(([id, m, n, h]) => (cx.dev && h ? [id, m, n, h] : [id, m, n])))});`);
   return out;
 }
 

@@ -51,7 +51,6 @@ const DRAW_LOADED_AT = draw('`$meta.<name>.loadedAt` as a value over embedded da
 const DIFF_CLOCK = differs('`relative()` over embedded data: the draw writes it with the browser\'s clock (`$.$now`, rt/clock.ts), where main leaves it to the page module; accepted by the user (2026-12-19)');
 const DIFF_DRAWS_MORE = differs('the draw shows what the runtime shows at mount where main\'s early script left it to the page module: a `when` over constant state, a paginated list\'s loading branch, a paginated list\'s whole status read by a helper (its pager fields are drawn); accepted by the user (2026-12-19)');
 const ROWS_REPLACED = later('none yet', 'unkeyed rows over a let whose helper returns new objects at every call: the wire pass evaluates the let again and replaces every row (list.ts keys an object item by identity; main adopts them by position), after the draw as without it');
-const WARN_39 = later('none yet', 'dev warning 39 (a compute result in the page that is not usable): rt/computed.ts has none (the dev module\'s, not generated)');
 const WARN_ANCHORS = later('none yet', 'dev warnings 1, 2 and 31 (a stripped, duplicated or unpaired anchor): next\'s dom.ts has none');
 // main's early script's own forms
 const EARLY_MARKS = internals('main\'s early script\'s adoption marks (`Symbol.for(\'sinter.early.rows\')`, `sinter.early`) on its anchors: the draw records what it drew in `sn$q`');
@@ -92,9 +91,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'data-sn-early="off" > a use with it is left out of the early script and renders when the page module runs; another use is not': DRAW_EARLY_OFF,
   },
   'test/behaviour/compute.test.ts': {
-    'the page module > a result that is not usable (not JSON) is dev warning 39, naming the call, and no result': WARN_39,
-    'the page module > a result that is not usable (JSON without `v`) is dev warning 39, naming the call, and no result': WARN_39,
-    'the page module > a result that is not usable (JSON that is no object) is dev warning 39, naming the call, and no result': WARN_39,
     'the early script > a result in the page: the let is early, painted before the page module, which takes over without writing': DRAW_COMPUTE,
     'an early-rendered component whose script loads lazily > a result in the page: painted early and kept; a prop changed before the script connects is built: module first': DRAW_RENDERERS,
     'an early-rendered component whose script loads lazily > a result in the page: painted early and kept; a prop changed before the script connects is built: script first': DRAW_RENDERERS,
