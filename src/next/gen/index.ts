@@ -535,7 +535,9 @@ function headTemplates(page: string): { html: string; tpls: Map<number, string> 
       const id = /^sn-t-(\d+)$/.exec(n.attrs.find((a: { name: string }) => a.name == 'id')?.value ?? '')?.[1];
       const loc = n.sourceCodeLocation;
       if (id && loc?.startTag && loc.endTag) {
-        tpls.set(+id, page.slice(loc.startTag.endOffset, loc.endTag.startOffset));
+        // (a template with no content, `<template data-sn-for="x in xs"></template>`: an empty comment, so each row or
+        // branch has a node of its own and renders nothing, as main's renders none; list.ts and if.ts need one)
+        tpls.set(+id, page.slice(loc.startTag.endOffset, loc.endTag.startOffset) || '<!---->');
         cuts.push([loc.startOffset, loc.endOffset]);
         return;
       }

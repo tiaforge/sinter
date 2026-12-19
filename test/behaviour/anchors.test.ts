@@ -111,6 +111,17 @@ describe('the runtime', () => {
     expect(shape(ol)).toEqual([id(ol), '<!---->', '<!---->', '<!--/sn-->']);
   });
 
+  for (const fp of [false, true]) test(`a row or branch template with no content renders nothing, without an error; the page goes on${fp ? ' (first paint)' : ''}`, async () => {
+    const { root, warnings } = await render(`<div data-sn-state="{ xs: [1, 2], on: true }"><button id="t" data-sn-on-click="xs = [...xs, xs.length + 1]; on = !on">t</button>
+      <ul><template data-sn-for="x in xs"></template></ul><section><template data-sn-if="on"></template><template data-sn-else><i>off</i></template></section><p data-sn-text="xs.length"></p></div>`, { dev: true, ...(fp ? { firstPaint: true as const } : {}) });
+    const ul = root.querySelector('ul')!, sec = root.querySelector('section')!;
+    expect([ul.children.length, sec.children.length, ul.textContent, root.querySelector('p')!.textContent]).toEqual([0, 0, '', '2']);
+    toggle(root, 't');
+    await Promise.resolve();
+    expect([ul.children.length, sec.innerHTML.includes('<i>off</i>'), root.querySelector('p')!.textContent]).toEqual([0, true, '3']);
+    expect(warnings()).toEqual([]);
+  });
+
   test('table rows and cells, options of a <select>, and SVG elements render as the parser would', async () => {
     const { root } = await render(`<div data-sn-state="{ rs: [{ id: 1, cs: ['a', 'b'] }, { id: 2, cs: ['c'] }], os: ['x', 'y'], ps: [1, 2], sel: 'y' }">${W('rs = []; os = []; ps = []')}
       <table><tbody><template data-sn-for="r in rs" data-sn-key="r.id"><tr><template data-sn-for="c in r.cs" data-sn-key="c"><td data-sn-text="c"></td></template></tr></template></tbody></table>
