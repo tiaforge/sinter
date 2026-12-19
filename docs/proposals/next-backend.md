@@ -486,8 +486,11 @@ gets it in phase 3 (Q5).
 Main's behaviour tests are the contract. A test that cannot apply (it tests main's early script, `firstPaint()`,
 the core flags or the interpreter's internals) is listed in `test/next/skips.ts` with its reason, by file and name;
 every skip is reviewed, and the early-script tests are replaced by tests of the inline script and CSS branches
-(`test/next/inline.test.ts`, `test/next/branches.test.ts`). The skip list shrinks per phase; its count is part of each
-gate.
+(`test/next/inline.test.ts`, `test/next/branches.test.ts`). `render({ firstPaint })` and `firstPaint()` run the draw
+pass on next (src/testing/next.ts: the page's draw module over the HTML, then the first module adopts it), so main's
+first-paint tests run on it; those that find a gap of the draw are listed as `draw`, those where next shows what its
+runtime shows at mount (main's early script left it to the page module) as `differs`. The skip list shrinks per phase;
+its count is part of each gate.
 
 ### 4.2 Suites that gate (exact commands)
 

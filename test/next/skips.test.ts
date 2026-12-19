@@ -1,6 +1,6 @@
 // @vitest-environment node
 // The skip list of the behaviour tests on the next back end (test/next/skips.ts): every entry names a test file that
-// exists and titles written in it (unless the file makes its titles), with one of the four kinds of reason; a `later`
+// exists and titles written in it (unless the file makes its titles), with one of the six kinds of reason; a `later`
 // reason names its task or phase. Whether each listed test still fails on next is the run's to show
 // (`SINTER_NEXT_SKIPS=off`).
 import { existsSync, readFileSync } from 'node:fs';
@@ -24,12 +24,12 @@ describe('test/next/skips.ts', () => {
     expect(missing).toEqual([]);
   });
 
-  test('every reason is one of the four kinds; a later one names its task or phase', () => {
+  test('every reason is one of the six kinds; a later one names its task or phase', () => {
     for (const tests of Object.values(SKIPS)) for (const r of Object.values(tests)) {
-      expect(['early', 'later', 'internals', 'build']).toContain(r.why);
+      expect(['early', 'later', 'internals', 'build', 'draw', 'differs']).toContain(r.why);
       expect(r.note).not.toBe('');
       if (r.why == 'later') expect(r.task).toMatch(/^(\d+\.\d+|phase \d|none yet)$/);
-      expect(label(r)).toMatch(/^next: (main's early script|later-phase feature \((task \d+\.\d+|phase \d|none yet)\)|interpreter internals|main's build output): /);
+      expect(label(r)).toMatch(/^next: (main's early script|later-phase feature \((task \d+\.\d+|phase \d|none yet)\)|interpreter internals|main's build output|draw pass|differs from main): /);
     }
   });
 

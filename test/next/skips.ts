@@ -1,13 +1,18 @@
 // The behaviour tests that do not run on the next back end yet (docs/proposals/next-backend.md §4.1, §6 task 1.9):
 // `SINTER_BACKEND=next npx vitest run test/behaviour` skips them (test/next/skips-setup.ts), each for a reviewed reason
-// of one of four kinds:
-// - `early`: it tests main's early script (`render({ firstPaint })`, the early chunk): the next back end has none; its
-//   inline script and CSS branches have their own tests (tasks 1.15, 1.16);
+// of one of six kinds:
+// - `early`: it tests main's early script (its requests the page module takes, its built early file and head
+//   scripts): the next back end has a head file and a draw script instead (their own tests: test/next/gen);
 // - `later`: it needs a feature a later task generates (the task, or the phase that has none yet); the generator's own
 //   "does not generate … yet" names it when such a test runs;
 // - `internals`: it tests how main's interpreter works, not what a page shows;
 // - `build` (test/vite): it reads what main's build writes (its page modules and chunks, dictionary files, log lines),
-//   where the next back end writes other files for the same page (a head, draw, first and rest script per page).
+//   where the next back end writes other files for the same page (a head, draw, first and rest script per page);
+// - `draw`: it tests the first paint, which on next is the draw pass (`render({ firstPaint })` and `firstPaint()` run
+//   the page's draw module, then the first module adopts it: src/testing/next.ts), and the draw lacks what it needs or
+//   draws it wrong (a gap of the draw, to fix or to cover);
+// - `differs`: it tests the first paint, and next's draw shows what the runtime shows at mount where main's early
+//   script left it to the page module, or next's runtime differs there (by design, or to review).
 // Keyed by file, then by test name (its describe titles and its title, joined by ` > `); `'*'`: every test of the
 // file. A test that passes on next is never listed; `test/next/skips.test.ts` checks the list against the files.
 //
@@ -18,7 +23,7 @@
 // `SINTER_NEXT_SKIPS=off` runs every test (to review the list); `SINTER_NEXT_TODO=skip` leaves out what later tasks
 // generate in every test (to find `WITHOUT` candidates).
 
-export type Why = 'early' | 'later' | 'internals' | 'build';
+export type Why = 'early' | 'later' | 'internals' | 'build' | 'draw' | 'differs';
 export interface Reason {
   why: Why;
   /** `later`: the task (`1.10`) or phase (`phase 2`) that brings it */
@@ -30,10 +35,31 @@ const early = (note: string): Reason => ({ why: 'early', note });
 const later = (task: string, note: string): Reason => ({ why: 'later', task, note });
 const internals = (note: string): Reason => ({ why: 'internals', note });
 const build = (note: string): Reason => ({ why: 'build', note });
+const draw = (note: string): Reason => ({ why: 'draw', note });
+const differs = (note: string): Reason => ({ why: 'differs', note });
 
 // main's early script
-const FIRST_PAINT = early('`render({ firstPaint })`: main\'s early chunk before the page module');
 const EARLY = early('main\'s early script (its requests taken by the page module)');
+// the draw pass (what `render({ firstPaint })` and `firstPaint()` run on next)
+const DRAW_COMPUTE = draw('a waiting let over a helper the server runs (`sinter({ compute })`): its result in the page is not drawn (the draw has no placeholder lookup), the runtime renders it at mount');
+const DRAW_LOCALE = draw('a page that reads `$locale` gets no draw module (gen `drawReason` "`$locale`"): its first frame is the HTML, the runtime renders the rest');
+const DRAW_COPY = draw('a stored value that reaches a branch through a copy of an object or another state\'s field (`{ shown: pinned }`, `{ mine: prefs }`): the draw applies a persisted model to the field it names only, so the branch comes with the runtime');
+const DRAW_RENDERERS = draw('components\' early renderers (`<name>.early.ts`): the draw has none (rt/components.ts: `early` always false), the script renders the root at mount');
+const DRAW_TEXT_END = draw('a drawn row whose last node is a text binding: its queue entry\'s `last` is the empty placeholder comment the text replaced, so removing the row later removes every node after it in the parent');
+const DRAW_EMPTY_ROW = draw('a list whose row template has no nodes (`<template data-sn-for>` empty): the draw throws (emit-draw.ts `K`: no first node, `n.parentNode` of null)');
+const DRAW_EARLY_OFF = draw('`data-sn-early="off"` on a component use: the draw renders the use anyway');
+const DRAW_LOADED_AT = draw('`$meta.<name>.loadedAt` as a value over embedded data: the draw writes its own time, the runtime then writes its own (the text changes after the takeover; main leaves it to the page module). (Also: a paginated embedded list\'s empty state is drawn, as the runtime shows it at mount)');
+// next differs from main here (by design, or its runtime: to review)
+const DIFF_CLOCK = differs('`relative()` over embedded data: the draw writes it with the browser\'s clock (`$.$now`, rt/clock.ts), where main leaves it to the page module');
+const DIFF_DRAWS_MORE = differs('the draw shows what the runtime shows at mount where main\'s early script left it to the page module: a `when` over constant state, a paginated list\'s loading branch');
+const DIFF_META = differs('a status read whole by a helper: next\'s `$meta.<name>` has no `total` / `live` fields at mount (main\'s are null), in the runtime as in the draw');
+const ROWS_REPLACED = later('none yet', 'unkeyed rows over a let whose helper returns new objects at every call: the wire pass evaluates the let again and replaces every row (list.ts keys an object item by identity; main adopts them by position), after the draw as without it');
+const WARN_39 = later('none yet', 'dev warning 39 (a compute result in the page that is not usable): rt/computed.ts has none (the dev module\'s, not generated)');
+const WARN_ANCHORS = later('none yet', 'dev warnings 1, 2 and 31 (a stripped, duplicated or unpaired anchor): next\'s dom.ts has none');
+// main's early script's own forms
+const EARLY_MARKS = internals('main\'s early script\'s adoption marks (`Symbol.for(\'sinter.early.rows\')`, `sinter.early`) on its anchors: the draw records what it drew in `sn$q`');
+const CACHE_KEY = internals('main\'s page-load cache key (`sn:c:` with the absolute request URL): next keys an entry by the URL as the resource writes it (res-cache.ts), the draw and the runtime alike');
+const HEAD_PLACE = build('main\'s head: where the folded value stands beside its early script (the dev server\'s tag); next\'s page has a head file and a draw script');
 // later tasks
 const LATE_IMPORT = build('main\'s page modules written again with the prefetch import (`LATE_STATS.rewritten`): the next back end points each page\'s rest module at the module of the pages as its scripts are bundled, every page compiled, so none is written again (the two builds are still the same files)');
 const HOLD = later('phase 4', 'a page load\'s morph hold (main\'s head hold script): on the next back end the pagereveal naming is the rest module\'s, so a cross-document load names the next page\'s element only if that ran by its first paint; swaps hold and name it themselves (swap.ts `morphHeld`)');
@@ -57,72 +83,47 @@ const HTML_TEMPLATES = build('main\'s row templates in the page\'s HTML (head `<
 
 /** Skipped on the next back end, by file, then by test name (`'*'`: the whole file). */
 export const SKIPS: Record<string, Record<string, Reason>> = {
-  // the recipes' tests (docs/recipes), in the gate's behaviour run (docs/proposals/next-backend.md §4.2)
-  'docs/recipes/first-paint.test.ts': {
-    'the page module takes over without changing what was shown, then fills in data': FIRST_PAINT,
-  },
   'test/behaviour/anchors.test.ts': {
-    'reserved comments: only the exact anchor forms > the page: author comments beside and in a list are left alone, by the runtime and the early script': FIRST_PAINT,
     'the runtime > a branch and its else, rows whose content renders nothing': ANCHORS,
-    'first paint and takeover > the early script renders the rows between the comments, and the page module adopts them: the same nodes': FIRST_PAINT,
-    'first paint and takeover > an early render that failed (nodes between the comments, no mark on the start) is cleared, not doubled': FIRST_PAINT,
-    'first paint and takeover > a stripped, duplicated or unpaired anchor is a dev warning': FIRST_PAINT,
-  },
-  'test/behaviour/branch-text-loop.test.ts': {
-    'early, then the page module': FIRST_PAINT,
-    'an early branch with a nested if and a loop, adopted, then refreshed': FIRST_PAINT,
+    'first paint and takeover > an early render that failed (nodes between the comments, no mark on the start) is cleared, not doubled': EARLY_MARKS,
+    'first paint and takeover > a stripped, duplicated or unpaired anchor is a dev warning': WARN_ANCHORS,
   },
   'test/behaviour/cache.test.ts': {
   },
-  'test/behaviour/component-fuzz.test.ts': { '*': FIRST_PAINT },
+  'test/behaviour/component-fuzz.test.ts': { '*': DRAW_COMPUTE },
   'test/behaviour/components.test.ts': {
-    'slot content the build decides or unrolls stays its writer\'s > a `data-sn-if` the first paint decides: its branch emits the writer\'s events and is outside the box\'s styles': FIRST_PAINT,
-    'slot content the build decides or unrolls stays its writer\'s > a loop over a constant list the first paint unrolls: its rows see the writer\'s state and their item': FIRST_PAINT,
+    'data-sn-early="off" > a use with it is left out of the early script and renders when the page module runs; another use is not': DRAW_EARLY_OFF,
   },
   'test/behaviour/compute.test.ts': {
-    'the page module > a result for other arguments than the call has now: the module loads and the call is the browser\'s': FIRST_PAINT,
-    'the page module > a result that is not usable (not JSON) is dev warning 39, naming the call, and no result': FIRST_PAINT,
-    'the page module > a result that is not usable (JSON without `v`) is dev warning 39, naming the call, and no result': FIRST_PAINT,
-    'the page module > a result that is not usable (JSON that is no object) is dev warning 39, naming the call, and no result': FIRST_PAINT,
-    'the early script > a result in the page: the let is early, painted before the page module, which takes over without writing': FIRST_PAINT,
-    'the early script > an empty placeholder: what reads the let is the page module\'s, as without compute; then it waits as before': FIRST_PAINT,
-    'an early-rendered component whose script loads lazily > an empty placeholder ends as without compute: module first': FIRST_PAINT,
-    'an early-rendered component whose script loads lazily > an empty placeholder ends as without compute: script first': FIRST_PAINT,
-    'an early-rendered component whose script loads lazily > a result in the page: painted early and kept; a prop changed before the script connects is built: module first': FIRST_PAINT,
-    'an early-rendered component whose script loads lazily > a result in the page: painted early and kept; a prop changed before the script connects is built: script first': FIRST_PAINT,
+    'the page module > a result that is not usable (not JSON) is dev warning 39, naming the call, and no result': WARN_39,
+    'the page module > a result that is not usable (JSON without `v`) is dev warning 39, naming the call, and no result': WARN_39,
+    'the page module > a result that is not usable (JSON that is no object) is dev warning 39, naming the call, and no result': WARN_39,
+    'the early script > a result in the page: the let is early, painted before the page module, which takes over without writing': DRAW_COMPUTE,
+    'an early-rendered component whose script loads lazily > a result in the page: painted early and kept; a prop changed before the script connects is built: module first': DRAW_RENDERERS,
+    'an early-rendered component whose script loads lazily > a result in the page: painted early and kept; a prop changed before the script connects is built: script first': DRAW_RENDERERS,
   },
   'test/behaviour/destroy.test.ts': {
     'its handlers go with it: a click changes nothing (the marks on elements that stay are the swap\'s to clear)': MARKS,
   },
   'test/behaviour/early-closed.test.ts': {
-    'a branch the initial state closes: not in the early file, not in the first paint, and it opens with its state': FIRST_PAINT,
-    'a page whose only early binding is such a branch keeps an early file, with nothing in it (what a build ties to it stays: fonts after the load)': FIRST_PAINT,
-    'a branch the initial state opens stays early, and is taken over': FIRST_PAINT,
-    'an else: kept, the else is in the first paint and taken over; an else-if chain: each branch an if of its own, the open one painted': FIRST_PAINT,
-    'a persisted model writes the field the branch reads: kept, and the stored value opens it in the first paint': FIRST_PAINT,
-    'a field that reads another state\'s field is not known to start as written: kept, and a stored value reaches it in the first paint': FIRST_PAINT,
-    'a field its state literal names more than once is not known to start as written > `{ open: false, keep: false, open: true }`: the branch is in the first paint and the takeover writes nothing': FIRST_PAINT,
-    'what a stored value reaches through a copy of an object opens the branch in the first paint > a child state copies an object, a persisted model writes into the copy': FIRST_PAINT,
-    'what a stored value reaches through a copy of an object opens the branch in the first paint > the branch before the model in the document, and two copies deep': FIRST_PAINT,
-    'what a stored value reaches through a copy of an object opens the branch in the first paint > a component keeps the object it is given in its own state, and persists a field of it': FIRST_PAINT,
-    'what a stored value reaches through a copy of an object opens the branch in the first paint > an element of a state list, copied and persisted': FIRST_PAINT,
-    'what a stored value reaches through a copy of an object opens the branch in the first paint > a form that edits a copy of the page\'s filter, its text persisted: the "clear" button over the filter': FIRST_PAINT,
-    'a value the build computed counts as what its JSON gives back > Infinity (an unlimited plan): `!limit` is false over the number, true over the embedded null': FIRST_PAINT,
-    'a value the build computed counts as what its JSON gives back > NaN (the mean of no values): `mean == null` over the embedded value': FIRST_PAINT,
-    'in a row over embedded data: the branch over state is left out of the row, the one over the item is painted': FIRST_PAINT,
-    'in a component: closed in one use and open in another, by the state each use passes or starts with': FIRST_PAINT,
-    'Back to the page, its rows from the page cache: the branch is closed as on a load, and the page takes over': FIRST_PAINT,
+    'a field that reads another state\'s field is not known to start as written: kept, and a stored value reaches it in the first paint': DRAW_COPY,
+    'what a stored value reaches through a copy of an object opens the branch in the first paint > a child state copies an object, a persisted model writes into the copy': DRAW_COPY,
+    'what a stored value reaches through a copy of an object opens the branch in the first paint > the branch before the model in the document, and two copies deep': DRAW_COPY,
+    'what a stored value reaches through a copy of an object opens the branch in the first paint > a component keeps the object it is given in its own state, and persists a field of it': DRAW_COPY,
+    'what a stored value reaches through a copy of an object opens the branch in the first paint > an element of a state list, copied and persisted': DRAW_COPY,
+    'what a stored value reaches through a copy of an object opens the branch in the first paint > a form that edits a copy of the page\'s filter, its text persisted: the "clear" button over the filter': DRAW_COPY,
   },
   'test/behaviour/early-empty-embedded.test.ts': {
-    'an empty embedded list: its empty state is in the first paint, and the page module adopts it': FIRST_PAINT,
-    'a list with rows: no empty state at first paint or after': FIRST_PAINT,
-    'a list through a component prop and a fill over `$slot`': FIRST_PAINT,
-    'a placeholder the server left empty: the page module loads it, and the empty state waits for that load': FIRST_PAINT,
-    'status the build does not know is the page module\'s: `when`, `paginate`, `loadedAt` as a value': FIRST_PAINT,
+    'status the build does not know is the page module\'s: `when`, `paginate`, `loadedAt` as a value': DRAW_LOADED_AT,
   },
-  'test/behaviour/early-formatters.test.ts': { '*': FIRST_PAINT },
+  'test/behaviour/early-formatters.test.ts': {
+    'date() and number() are in the first paint, as the page module writes them; relative() waits for it (the clock)': DIFF_CLOCK,
+  },
   'test/behaviour/early-loading.test.ts': {
-    'a loading branch is in the first paint, and the page module adopts it': FIRST_PAINT,
+    'with `cache`: only in a tab that has not cached this resource (its rows would be there at mount)': CACHE_KEY,
+    'with `cache`: an entry without data is what the early file writes in, so the branch stays early': CACHE_KEY,
+    'a `when` over state, or a status field the early file does not know: left to the page module': DIFF_DRAWS_MORE,
+    'the whole status, as a helper reads it: every field as at mount': DIFF_META,
   },
   'test/behaviour/early-paginated.test.ts': {
     'keyset: the early file requests the first page; the runtime takes it (no second request), $meta as after a normal first load; paging goes on': EARLY,
@@ -132,13 +133,9 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'page-model, offset mode with offset-param: the early file asks for the URL\'s page as the items to skip; the runtime takes it and pages on from there': EARLY,
     'keyset with offset-param starts at page 1, whatever the URL says (`page-model` is for offset lists)': EARLY,
   },
-  'test/behaviour/early-per-resource.test.ts': {
-    'the page module takes over what the early script painted and renders the rest when b loads': FIRST_PAINT,
-  },
   'test/behaviour/early-renderer.test.ts': {
-    'an embedded use renders in the first paint through the early renderer, and the instance keeps it': FIRST_PAINT,
-    'without the data in the page, the early script leaves the root to the script, which renders at mount': FIRST_PAINT,
-    'a renderer that returns false or throws leaves the root to the script': FIRST_PAINT,
+    'an embedded use renders in the first paint through the early renderer, and the instance keeps it': DRAW_RENDERERS,
+    'a renderer that returns false or throws leaves the root to the script': DRAW_RENDERERS,
   },
   'test/behaviour/early-requests-closed.test.ts': {
     'a request whose `when` the initial state makes false: not in the early file, and made by the page module when the state lets it': EARLY,
@@ -147,32 +144,22 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'a selection persisted through a child state\'s copy of the object: nothing stored, no request; stored, its detail is requested from the head script': EARLY,
     'a `when` over a field its state literal names twice: requested early, once, and taken by the page module': EARLY,
   },
-  'test/behaviour/early-row-texts.test.ts': { '*': FIRST_PAINT },
-  'test/behaviour/early-text-takeover.test.ts': { '*': FIRST_PAINT },
-  'test/behaviour/empty-state.test.ts': {
-    'first paint > never while data is on its way: the early file paints the loading branch, not the empty state': FIRST_PAINT,
-    'first paint > over state the early file knows: painted early, and adopted': FIRST_PAINT,
+  'test/behaviour/early-text-takeover.test.ts': {
+    'adopted rows that end with a text: removing the first row removes its text, not the next rows': DRAW_TEXT_END,
+    'adopted rows that end with a text: removing a middle row, then the first': DRAW_TEXT_END,
+    'the node lists the early script leaves for the page module are the nodes in the page: the texts, not the placeholders they replaced': EARLY_MARKS,
   },
   'test/behaviour/first-paint.test.ts': {
-    'the page module takes the first paint over without changing it, and adopts the early branch': FIRST_PAINT,
-    'an early branch that is not the one to show is replaced': FIRST_PAINT,
-    'rows over embedded data render early, and the page module adopts them: the same nodes, nothing removed or rewritten': FIRST_PAINT,
-    'early rows whose nested if/else and lists rendered early are adopted with every binding: the else branch, elements after a nested template, and all their nodes go with the row': FIRST_PAINT,
+    'first paint: an early binding reads `$locale` from `configure({ locale })` in the app\'s early module; without it, the binding waits': DRAW_LOCALE,
   },
   'test/behaviour/fold.test.ts': {
-    'a folded value the browser still reads is written once, as embedded data > a value the early file reads stays in the head; one only the page module reads is at the end of the body': FIRST_PAINT,
-    'a folded value the browser still reads is written once, as embedded data > the early script reads the value: its state is made with every field, a stored model shows it and a branch over another field is as its initial value says': FIRST_PAINT,
-  },
-  'test/behaviour/keyless-list.test.ts': {
-    'the empty value > before the page module > embedded data that is `null`: `[]` early and in the page module': FIRST_PAINT,
+    'a folded value the browser still reads is written once, as embedded data > where the value stands: after the head\'s leading <meta>s, before the early script (the dev server\'s tag) and everything else of the head': HEAD_PLACE,
   },
   'test/behaviour/lets.test.ts': {
-    'first paint and takeover > early, then a handler after the takeover that changes its input and reads it sees the new value': FIRST_PAINT,
-    'first paint and takeover > the takeover changes nothing (primitive arguments)': FIRST_PAINT,
-    'first paint and takeover > the takeover changes nothing (an object argument, new objects at every call: rows adopted by position)': FIRST_PAINT,
-    'the locale, and results that are their arguments > a locale that changes between the early file and the takeover': FIRST_PAINT,
-    'the locale, and results that are their arguments > the same, early and after the takeover': FIRST_PAINT,
-    'memo(): the app\'s way to keep an expensive helper\'s result > a memoized helper in a let: parsed once for each body, early and after the takeover; its result frozen and shared': FIRST_PAINT,
+    'first paint and takeover > the takeover changes nothing (primitive arguments)': ROWS_REPLACED,
+    'first paint and takeover > the takeover changes nothing (an object argument, new objects at every call: rows adopted by position)': ROWS_REPLACED,
+    'the locale, and results that are their arguments > a locale that changes between the early file and the takeover': DRAW_LOCALE,
+    'the locale, and results that are their arguments > the same, early and after the takeover': DRAW_LOCALE,
   },
   'test/behaviour/navigate-commit.test.ts': {
     'navigate() to another query renders `$url`, the URL committed after the handler starts (true)': APP_NAVIGATE,
@@ -192,13 +179,10 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   'test/behaviour/optimistic.test.ts': {
   },
   'test/behaviour/page-lang.test.ts': {
-    '<html lang="de">: the first paint and the live page write the date and number in German; $locale is "de"': FIRST_PAINT,
-    'dev warning 35: text formatted in <html lang> at build while the app\'s locale source says another': FIRST_PAINT,
+    '<html lang="de">: the first paint and the live page write the date and number in German; $locale is "de"': DRAW_LOCALE,
+    'dev warning 35: text formatted in <html lang> at build while the app\'s locale source says another': DRAW_LOCALE,
   },
   'test/behaviour/prefetch.test.ts': {
-  },
-  'test/behaviour/reactivity-fuzz.test.ts': {
-    'random handlers, the memoized page the first paint taken over (every third seed): it agrees with the plain one, and every scope marked whole changes nothing': FIRST_PAINT,
   },
   'test/behaviour/recursion.test.ts': {
     'a tree renders at any depth from one definition in the head': HEAD,
@@ -216,27 +200,13 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'templates shared by several definitions > the copies are kept once, and read their definition\'s props as `$pp`': APP_IR,
     'templates shared by several definitions > a string that spells a definition\'s props name is not renamed with it': APP_IR,
   },
-  'test/behaviour/signed-in.test.ts': {
-    'the early script > signed out: to sign in before anything renders or is requested': FIRST_PAINT,
-    'the early script > signIn a path: to it, the return URL stored as loginRedirect stores it': FIRST_PAINT,
-  },
-  'test/behaviour/text-null.test.ts': {
-    'null and undefined are empty text: early, at takeover and over constants': FIRST_PAINT,
-  },
-  'test/behaviour/token.test.ts': {
-    'the first paint > signed out is known before the page module: the early script renders the signed-out branch, and the page module keeps it': FIRST_PAINT,
-    'the first paint > with a token stored: loading, not signed out': FIRST_PAINT,
-  },
   'test/behaviour/transition-types.test.ts': {
   },
   'test/behaviour/transition.test.ts': {
     'a swap holds its reveal until the element of the pending morph renders from the page\'s first response': MORPH_HELD,
     'a swap holds its reveal REVEAL_MAX at most, and not at all with the element there, no requests out or no morph pending': MORPH_HELD,
   },
-  'test/behaviour/url-history.test.ts': {
-    'first paint: a model on $url is filled before the page module': FIRST_PAINT,
-  },
-  'test/behaviour/wrapper-fuzz.test.ts': { '*': FIRST_PAINT },
+  'test/behaviour/wrapper-fuzz.test.ts': { '*': DRAW_EMPTY_ROW },
   // the build's tests (test/vite)
   'test/vite/build.test.ts': {
     'builds a page: rewritten HTML, page module, helpers, namespace members and called actions': BUILD_FILES,
@@ -383,4 +353,4 @@ export const runsWithout = (file: string, name: string): boolean => !!WITHOUT[fi
 
 /** A reason as the skip shows it. */
 export const label = (r: Reason): string =>
-  r.why == 'early' ? `next: main's early script: ${r.note}` : r.why == 'later' ? `next: later-phase feature (${/^\d/.test(r.task!) ? `task ${r.task}` : r.task}): ${r.note}` : r.why == 'build' ? `next: main's build output: ${r.note}` : `next: interpreter internals: ${r.note}`;
+  r.why == 'early' ? `next: main's early script: ${r.note}` : r.why == 'draw' ? `next: draw pass: ${r.note}` : r.why == 'differs' ? `next: differs from main: ${r.note}` : r.why == 'later' ? `next: later-phase feature (${/^\d/.test(r.task!) ? `task ${r.task}` : r.task}): ${r.note}` : r.why == 'build' ? `next: main's build output: ${r.note}` : `next: interpreter internals: ${r.note}`;
