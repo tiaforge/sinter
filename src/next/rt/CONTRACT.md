@@ -1390,5 +1390,24 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   (`vtTypes`). A swap does the same itself (swap.ts: `leave` before `sn-pageswap`, `morphHeld()` then `arrive` after
   the commit, holding the reveal REVEAL_MAX at most while the pending element is missing and the page has requests out:
   the document's page registry), as the swapped-in page's rest module comes later.
-- Not yet (phase 4): a page load's hold (main's head hold script). The load's `pagereveal` naming is the rest
-  module's, so it names the next page's element only if the rest module ran by the first paint.
+- **A page load's hold** (phase 4, build/hold.ts; main's head hold script): the rest module's `pagereveal` naming comes
+  too late on a load (it runs once the page has settled), so on a page that uses `data-sn-transition`, has a draw
+  module and a head function already, the build puts a trigger first in its head function (`h()`, the head file's
+  `HOLD`, once per file) and the naming at the end of its draw script (`NAME`). With a name pending (`sn:vt`, at most
+  PENDING_MAX old; else the trigger reads sessionStorage and returns): the trigger turns the draw script's tag, as the
+  parser inserts it, into a deferred `blocking="render"` script (it runs once the document is parsed and draws at
+  once, before the first paint) and leaves the entry in `self.sn$vh`; the draw script's end names the element of that
+  name on `pagereveal` (`arrive`'s rules: `ident`, the class, removed when the transition finishes) and removes the
+  pending name, so the rest module's `arrive` finds none. With a body already there (a swap's commit runs the next
+  page's head function) the trigger does nothing. Not held: a page without a draw module (its first-render script is
+  at the end of the body, where nothing can hold the paint), a page without a head function (the head file is
+  parser-blocking: one more blocking request cost e2e/navigation's list a first visit FCP +224 ms, throttled, CSP
+  `<meta>`, 7 runs; such a page, one with no CSS branch over the URL or storage, no sign-in guard and no request
+  whose URL only the browser knows, morphs on a load only if its rest module ran by the first paint, as before: the
+  naming in its draw script without the hold named nothing, 0 of 9 runs with its files cold, 0 of 7 cached), and every page of a build whose pages all swap (a load between them is a click before the nav
+  file has run; RealWorld: nothing changes). Cost (e2e/navigation, throttled 4x CPU, 150/100 ms latency): head file
+  +233 B gzip, the item page's draw +263 B; a first visit (nothing pending) unchanged (item FCP 604 -> 572, list
+  identical files, 7 runs); a morph navigation list -> item paints later, held for the draw (reveal +180..+194 ms,
+  FCP +150..+170, 9 runs, item files cold or cached), and morphs 9/9 (0/9 before).
+- Not yet: the page left names its element only once its rest module has run (`pageswap` in transition.ts): a link
+  followed or Back before the page settled morphs nothing (e2e/navigation's Back with a slow API, 2 of 3 runs).

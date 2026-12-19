@@ -56,7 +56,6 @@ const CACHE_KEY = internals('main\'s page-load cache key (`sn:c:` with the absol
 const HEAD_PLACE = build('main\'s head: where the folded value stands beside its early script (the dev server\'s tag); next\'s page has a head file and a draw script');
 // later tasks
 const LATE_IMPORT = build('main\'s page modules written again with the prefetch import (`LATE_STATS.rewritten`): the next back end points each page\'s rest module at the module of the pages as its scripts are bundled, every page compiled, so none is written again (the two builds are still the same files)');
-const HOLD = later('phase 4', 'a page load\'s morph hold (main\'s head hold script): on the next back end the pagereveal naming is the rest module\'s, so a cross-document load names the next page\'s element only if that ran by its first paint; swaps hold and name it themselves (swap.ts `morphHeld`)');
 // main's interpreter
 const ANCHORS = internals('main\'s anchors of a row that is one branch (an empty comment per row): the next back end gives the branch its own');
 const MARKS = internals('main\'s symbol marks on elements: the next back end keeps its own properties');
@@ -215,7 +214,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   'test/vite/build.test.ts': {
     'builds a page: rewritten HTML, page module, helpers, namespace members and called actions': BUILD_FILES,
     '`embed: true`: placeholders for the resources only the URL decides, last in the head; those are not preloaded; `early="off"` and state-dependent ones keep the browser\'s request': BUILT_EARLY,
-    'a page that uses data-sn-transition gets the hold script in its own head script, before its page module; others do not': HOLD,
     'first paint: a classic head script per page over one shared by every page, before the page module; nothing render-blocking': BUILT_EARLY,
     'first paint: an early binding that checks a URL: the check is in the shared head script once, not in the page\'s': BUILT_EARLY,
     'first paint: an early module\'s dynamic import is inlined, without a deprecated-option warning': BUILT_EARLY,

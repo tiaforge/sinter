@@ -182,6 +182,45 @@ test('`delivery: \'header\'`: a rules file at the site root, no inline script; `
 test('a page that uses data-sn-transition gets the hold script in its own head script, before its page module; others do not', async () => {
   const page = join(root, 'index.html');
   const original = readFileSync(page, 'utf8');
+  if (process.env.SINTER_BACKEND == 'next') {
+    // (next: the trigger in the page's function of the build's head file, before the draw script it holds; the naming
+    // at the end of the draw script: src/next/build/hold.ts, test/next/build/hold.test.ts)
+    const files = (dir: string) => {
+      const html = readFileSync(join(dir, 'index.html'), 'utf8'), m = /<script src="\/assets\/(app-head-[\w-]+\.js)" data-sn-head="\d+"><\/script>/.exec(html);
+      const d = /<script async src="\/assets\/(index-draw-[\w-]+\.js)">/.exec(html);
+      return { html, tag: m, head: m ? readFileSync(join(dir, 'assets', m[1]!), 'utf8') : '', draw: d ? readFileSync(join(dir, 'assets', d[1]!), 'utf8') : '' };
+    };
+    const at = async (name: string, html: string, options?: Parameters<typeof sinter>[0]) => {
+      writeFileSync(page, html);
+      const dir = join(out, name);
+      await build({ root, logLevel: 'silent', resolve: { alias }, build: { outDir: dir, emptyOutDir: true, minify: false }, plugins: [sinter(options)] });
+      return files(dir);
+    };
+    const morph = original.replace('<input data-sn-model="q">', '<input data-sn-model="q"><h2 data-sn-transition="\'people\'">People</h2>');
+    // (a CSS branch over the URL: the page has a head function, which sets its fact)
+    const early = (html: string) => html.replace('<div data-sn-state', '<template data-sn-if="$url.tab == \'all\'"><p>all</p></template>\n  <div data-sn-state');
+    try {
+      const plain = await at('plain', early(original));
+      expect(plain.tag).not.toBeNull();
+      expect(plain.head + plain.draw).not.toContain('sn:vt');
+      const h = await at('hold', early(morph));
+      expect(h.html.search(/<script async src="\/assets\/index-draw-/)).toBeGreaterThan(h.html.indexOf(h.tag![0]));
+      expect(h.head).toMatch(/function\(\)\{h\(\);/);
+      expect(h.head).toContain('sn:vt');
+      expect(h.draw).toContain('pagereveal');
+      // a page without a head function gets none for it (one more parser-blocking request on its first visit)
+      const none = await at('hold-no-head', morph);
+      expect(none.tag).toBeNull();
+      expect(none.draw).not.toContain('pagereveal');
+      // every page swaps: a link or Back is the swap's, which holds and names the pair itself (rt/swap.ts)
+      const swaps = await at('hold-swap', early(morph), { swap: true });
+      expect(swaps.head + swaps.draw).not.toContain('sn:vt');
+      expect(swaps.draw).not.toContain('pagereveal');
+    } finally {
+      writeFileSync(page, original);
+    }
+    return;
+  }
   const plain = readFileSync(join(out, 'index.html'), 'utf8');
   expect(heads(plain, out).ownCode).not.toContain('sn:vt');
   writeFileSync(page, original.replace('<input data-sn-model="q">', '<input data-sn-model="q"><h2 data-sn-transition="\'people\'">People</h2>'));

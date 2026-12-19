@@ -36,6 +36,7 @@ import { fontWeightPlugin } from './fonts.js';
 import { headersCover, pageUrls, refusesInlineStyle } from '../gen/csp.js';
 import { PRELOAD, lateTag, lazyFilesOf } from './preload.js';
 import { stalePlugin } from './stale.js';
+import { HOLD_CALL, NAME, withHold } from './hold.js';
 import { decided, once, onceKey, PLACEHOLDER, scan } from './once.js';
 import { pageFile } from '../../page-paths.js';
 
@@ -398,6 +399,8 @@ interface PageCode {
   /** the head file's code (the CSS branches' facts, the sign-in guard, the early requests: one function of the
    *  build's head file, which the parser waits for before the stylesheets; CONTRACT.md "Draw pass" 12), if any */
   head?: string;
+  /** builds: the page uses `data-sn-transition`, so a page load may hold its first paint for a morph (hold.ts) */
+  morph?: boolean;
   /** the CSS branches' rules for a `<style>` after the head file (null: none, or in the page's paint stylesheet,
    *  `stylesInSheet`) */
   style?: string | null;
@@ -502,7 +505,7 @@ export function nextBackend(deps: NextDeps): NextBackend {
     let g = generatePage(parts, { ...opts, ...(o.dev ? {} : { split: REST }), ...(drawing ? { draw: true, shareT: true } : {}) });
     const draw = drawing && !!g.draw;
     if (drawing && !draw) g = generatePage(parts, { ...opts, split: REST });
-    // the head file's code: the facts, then the early code
+    // the head file's code: the facts, then the early code (and a page load's morph hold, `generateBundle`)
     const headCode = [g.head, g.early?.script].filter(Boolean).join(';') || null;
     if (g.early?.links.length) links.set(rel, g.early.links); else links.delete(rel);
     if (g.early?.left.length) r?.logger.info(`sinter (backend next): ${rel}: requested by the page's code, not early: ${g.early.left.join('; ')}`);
@@ -518,7 +521,7 @@ export function nextBackend(deps: NextDeps): NextBackend {
     const style = !o.dev && g.css && !stylesInSheet(parts.html) ? g.css : null;
     pages.set(rel, code === null ? null : {
       code, rest: g.rest ?? null, whole: g.rest ? renderModule(generatePage(parts, { ...opts, ...(draw ? { draw: true, shareT: true } : {}), ...(g.dataT ? { dataT: g.dataT } : {}) }).code!, o.config ?? null) : code, late: later, draw: draw ? g.draw! : null,
-      ...(headCode ? { head: headCode } : {}), ...(style ? { style } : {}), ...(o.swapList && !o.dev ? { swap: o.swapList, ...(g.early?.nav ? { navEarly: g.early.nav } : {}), ...(g.streams ? { navStreams: g.streams } : {}) } : {}), ...(parts.sources ? { src: { fns: parts.fns, sources: parts.sources } } : {}), lang: (o.locale && o.locale.prefix !== false ? o.locale.name : parts.lang) ?? null,
+      ...(headCode ? { head: headCode } : {}), ...(!o.dev && parts.features?.includes('transition') ? { morph: true } : {}), ...(style ? { style } : {}), ...(o.swapList && !o.dev ? { swap: o.swapList, ...(g.early?.nav ? { navEarly: g.early.nav } : {}), ...(g.streams ? { navStreams: g.streams } : {}) } : {}), ...(parts.sources ? { src: { fns: parts.fns, sources: parts.sources } } : {}), lang: (o.locale && o.locale.prefix !== false ? o.locale.name : parts.lang) ?? null,
       waits: draw && waitsForData(parts.ir.resources, new Set([...drawnEarly(g.early?.early ?? [], parts), ...(g.early?.linked ?? [])])),
     });
     // the CSS branches' rules join the page's paint stylesheet (no inline <style>) when its own CSP governs styles
@@ -882,6 +885,8 @@ export function nextBackend(deps: NextDeps): NextBackend {
         c.logger.info(`sinter: the swap's nav file ${(gzipSync(code, { level: 9 }).length / 1000).toFixed(1)} kB gzip, loaded after each page's rest module`);
       } };
       const heads: Array<[string, string]> = [];
+      // (every page with a script swaps: a load between two of them is rare, a click before the nav file has run)
+      const allSwap = [...pages.values()].every((p) => !p || !!p.swap);
       // the lazy chunks: files of the app's build; each first-render script imports its own by URL
       const lazy = dyn.size ? await lazyChunks(dyn) : null;
       lazyFiles = lazy ? lazyFilesOf(specs, dyn, lazy) : () => null;
@@ -933,14 +938,20 @@ export function nextBackend(deps: NextDeps): NextBackend {
         this.emitFile({ type: 'asset', fileName, source: code });
         // the head file's code (one file for every page, below)
         const pc = pages.get(rel);
-        if (pc?.head) heads.push([rel, pc.head]);
+        // (a page load's morph hold first, hold.ts: on a page that uses `data-sn-transition` and has a draw module, whose
+        // draw script names the pair; unless every page of the build swaps: then its links and Back are the swap's,
+        // which holds and names the pair itself, rt/swap.ts. Only a page that has a head function already: the head file
+        // is parser-blocking, and one more blocking request on a page without one cost a first visit FCP +224 ms
+        // (e2e/navigation's list, CSP <meta>, throttled, 7 runs))
+        const morph = !!pc?.morph && !allSwap && !!draw && !!pc.head, head = [morph ? HOLD_CALL : '', pc?.head].filter(Boolean).join(';');
+        if (head) heads.push([rel, head]);
         const style = pc?.style ? { style: pc.style } : {};
         const rs = { ...(rest ? { rest: rest.fileName } : {}) };
         if (!draw) { scripts.set(rel, { src: fileName, ...rs, ...style }); continue; }
         // (the module loads the first-render file itself, emit-draw.ts `selfStart`; else, a module the build did not
         // generate, the loader after it)
         const raw = draw.code!.replace(/\n?\/\/# sourceMappingURL=\S*\s*$/, '');
-        const dcode = FIRST.test(raw) ? raw : raw + drawLoader();
+        const dcode = (FIRST.test(raw) ? raw : raw + drawLoader()) + (morph ? '\n' + NAME : '');
         const dname = posix.join(c.build.assetsDir, `${name}-draw-${createHash('sha256').update(dcode).digest('base64url').slice(0, 8)}.js`);
         // (its map, when the app's build writes maps: the draw module's sources, for byte attribution; none by default)
         if (draw.map && sourcemap) this.emitFile({ type: 'asset', fileName: `${dname}.map`, source: JSON.stringify(draw.map) });
@@ -957,7 +968,7 @@ export function nextBackend(deps: NextDeps): NextBackend {
         const codes = [...new Set(heads.map(([, x]) => x))];
         // (swaps on: the table stays, `self.sn$H`, for the swap to run the next page's function: rt/swap.ts; and `sn$w`,
         // which runs a first-render file's mount and keeps its page, gen/index.ts)
-        const all = `${navs.size ? 'self.sn$w=f=>self.sn$p=f();(self.sn$H=' : ''}[${codes.map((x) => `function(){${x}}`).join(',')}]${navs.size ? ')' : ''}[+document.currentScript.dataset.snHead]()`;
+        const all = withHold(`${navs.size ? 'self.sn$w=f=>self.sn$p=f();(self.sn$H=' : ''}[${codes.map((x) => `function(){${x}}`).join(',')}]${navs.size ? ')' : ''}[+document.currentScript.dataset.snHead]()`, codes.some((x) => x.startsWith(HOLD_CALL)));
         const hname = posix.join(c.build.assetsDir, `app-head-${createHash('sha256').update(all).digest('base64url').slice(0, 8)}.js`);
         this.emitFile({ type: 'asset', fileName: hname, source: all + '\n' });
         c.logger.info(`sinter: the pages' head script ${(gzipSync(all, { level: 9 }).length / 1000).toFixed(1)} kB gzip, one file for ${heads.length} pages`);
