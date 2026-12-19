@@ -72,7 +72,10 @@ export function writes(pg: Page & { ul?: Loc }): void {
     // what typing waits to commit is dropped
     l.t?.(0);
     for (const k in $url) delete $url[k];
-    Object.assign($url, l.r(typeof u == 'string' ? u : void 0));
+    // (`u`: a same-page navigation's URL, read before the address bar shows it: url.ts reads env's href)
+    const e = env.href;
+    if (typeof u == 'string') env.href = () => u;
+    try { Object.assign($url, l.r()); } finally { env.href = e; }
     c.clear();
     l.k = 0;
     l.b = 1;

@@ -235,7 +235,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     // lets that wait for a lazy helper module, the server's results (emit-lazy.ts)
     ...lazySetup(cx, P),
   ].map((l) => '  ' + l);
-  const res = emitResources(cx, P, opts.apis, '  '), paged = im.specifiers().includes(RT + 'res-pager'), cached = im.specifiers().includes(RT + 'res-cache');
+  const res = emitResources(cx, P, opts.apis, '  '), paged = im.specifiers().includes(RT + 'res-pager'), cached = im.specifiers().some((x) => x == RT + 'res-cache' || x == RT + 'res-back') || !!cx.backs;
   // the split (plan.ts): the rest module's templates are emitted with its imports
   const split = !!opts.split, toRest = split ? plan(ir, parts.fns) : new Set<number>(), imr = split ? new Imports(name) : im;
   if (split) cx.ri = imr;
@@ -304,12 +304,14 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     ...(split ? [...hs.mount, ...links(), ...syncs] : []),
     ...(split && opts.swap ? [NAV_LOAD] : []),
   ];
-  const restTop = split ? hs.top : [];
+  // Back and Forward without `cache` on a page without it (res-back.ts): as the rest module arrives (its top level,
+  // the page's requests still out), before its writes
+  const restTop = split ? [...(cx.backs ? [`${imr.rt('res-back', 'backs')}(${JSON.stringify(cx.backs)});`] : []), ...hs.top] : [];
   // `data-sn-options` (options.ts): its keys from the mount on, as main's
   const keyed = keys ? [`  ${im.rt('options', 'options')}(${P()});`] : [];
   // bindings in a closed dialog wait for it (dialog.ts): its listeners before the root listeners
   const dlgs = [...ir.roots, ...ids.flatMap((t) => ir.templates[t]!.nodes)].some((nd) => nd.dl) ? [`  ${im.rt('dialog', 'dialogs')}(${P()});`] : [];
-    const body = [...setup, ...keyed, ...si, ...res, ...(paged && !split ? [`  ${im.rt('res-page', 'pagers')}(${P()});`] : []), ...(cached && !split ? [`  ${im.rt('res-cache-write', 'puts')}(${P()});`] : []), ...(split ? [] : returns(im)), ...dlgs, ...hs.listen, ...(split ? [] : [...hs.mount, ...links(), ...(syncs.length ? [`  if (${P()}.w) {`, ...syncs, '  }'] : [])]), ...nodes, ...(!split && opts.swap ? [NAV_LOAD] : []),
+    const body = [...setup, ...keyed, ...si, ...res, ...(paged && !split ? [`  ${im.rt('res-page', 'pagers')}(${P()});`] : []), ...(cx.backs && !split ? [`  ${im.rt('res-back', 'backs')}(${JSON.stringify(cx.backs)}, ${P()});`] : []), ...(cached && !split ? [`  ${im.rt('res-cache-write', 'puts')}(${P()});`] : []), ...(split ? [] : returns(im)), ...dlgs, ...hs.listen, ...(split ? [] : [...hs.mount, ...links(), ...(syncs.length ? [`  if (${P()}.w) {`, ...syncs, '  }'] : [])]), ...nodes, ...(!split && opts.swap ? [NAV_LOAD] : []),
     // a dev build: the mount is over (rt/dev.ts `end`)
     ...(dev ? [`  ${im.rt('dev', 'end')}(${P()});`] : [])];
   const page = im.rt('core', 'page');
@@ -408,14 +410,20 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   }
   const openCode = [...opens].map(([u, n]) => `${im.rt('sync-open', 'open')}(${u}, ${JSON.stringify([...n])});`);
   // swaps: the mount handed to the swap that loads the file (`sn$w`), else run and its page kept (`sn$p`: the swap
-  // destroys it, with its own copy of core.ts's `destroy`)
+  // destroys it, with its own copy of core.ts's `destroy`). A page with a head file calls the head file's `sn$w` (it
+  // keeps the page), others say it here; the templates and the path table are declared in the handed function (the
+  // minifier then writes them in their one place) unless top-level code reads them
   const swapping = !!opts.swap && format == 'module';
-  const mount = `${format == 'module' ? '' : 'return '}${swapping ? '(self.sn$w || ((f) => self.sn$p = f()))(() => ' : ''}${splitCall ? `${splitCall}(` : ''}${page}(${PS}, ${T}, (${pg ?? ''}) => {`;
+  const tDecl = `const ${T} = [${arrayHoles(templates.map((x, i) => (toRest.has(i) || shared.has(i) || data.has(i) ? null : x)))}];`, psDecl = `const ${PS} = ${pathTable(ir.ps)};`;
+  const top = [...firstData, ...content, ...firstDates, ...lazyDecl, ...hoistedCode, ...topCode];
+  const inner = swapping && !top.some((l) => new RegExp(`(?<![\\w$])(${[T, PS].map((x) => x.replace(/\$/g, '\\$')).join('|')})(?![\\w$])`).test(l));
+  const hasHead = !!(flags || early?.script);
+  const mount = `${format == 'module' ? '' : 'return '}${swapping ? `${hasHead ? 'sn$w' : '(self.sn$w || ((f) => self.sn$p = f()))'}(() => ${inner ? '{ ' + tDecl + ' ' + psDecl + ' return ' : ''}` : ''}${splitCall ? `${splitCall}(` : ''}${page}(${PS}, ${T}, (${pg ?? ''}) => {`;
   const code = [
     ...im.lines(format),
-    `const ${T} = [${arrayHoles(templates.map((x, i) => (toRest.has(i) || shared.has(i) || data.has(i) ? null : x)))}];`,
+    ...(inner ? [] : [tDecl]),
     ...firstData,
-    `const ${PS} = ${pathTable(ir.ps)};`,
+    ...(inner ? [] : [psDecl]),
     ...content,
     ...firstDates,
     ...lazyDecl,
@@ -424,7 +432,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     ...openCode,
     mount,
     ...bodyCode,
-    format == 'module' ? `})${splitCall ? `, ${opts.split})` : ''}${swapping ? ')' : ''};` : '}, sn$o);',
+    format == 'module' ? `})${splitCall ? `, ${opts.split})` : ''}${swapping ? (inner ? ' })' : ')') : ''};` : '}, sn$o);',
     '',
   ].join('\n');
   return { code, ...(split ? { rest: restCode } : {}), html: withTemplates(br?.html ?? html, templates.map((x, i) => (data.has(i) ? null : x)), draw?.code ? draw.ids ?? [] : null), templates, ...(data.size ? { dataT: [...data] } : {}), imports: im.specifiers(), todo, ...(opts.branches ? { css: br?.css ?? '', head: flags, notes: br?.notes ?? [] } : {}), ...(early ? { early } : {}), ...(draw ? { draw: draw.code, ...(draw.reason ? { drawReason: draw.reason } : {}), ...(draw.ids ? { drawT: draw.ids } : {}) } : {}) };

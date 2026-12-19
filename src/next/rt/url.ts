@@ -31,8 +31,8 @@ export interface Loc {
   b: 0 | 1;
   /** writes the changed parameters to the history with kind `k`; false when the query did not change (url-write.ts) */
   w(k: number): boolean;
-  /** reads the URL's parameters and segments again (a new object), or `u`'s */
-  r(u?: string): Record<string, any>;
+  /** reads the URL's parameters and segments again (a new object) */
+  r(): Record<string, any>;
   /** the path patterns' words joined (a `:name` segment is no query parameter) */
   g: string[];
   /** the typing module (typing.ts): takes a pass's kind (true: it commits later, or nothing); 0: Back drops its run */
@@ -57,8 +57,8 @@ export function url(pg: Page & { ul?: Loc }, pats: string[] = [], arr: string[] 
   if ($.$url) return;
   // (src/shared/url.ts `readUrl`'s rule, with the array parameters: the last of a repeated name, then the lists, then
   // the segments of the first pattern with as many segments whose literal ones are equal)
-  const read = (h = href()) => {
-    const u = new URL(h), q = u.searchParams, o = Object.create(null), s = u.pathname.split('/').filter(Boolean);
+  const read = () => {
+    const u = new URL(href()), q = u.searchParams, o = Object.create(null), s = u.pathname.split('/').filter(Boolean);
     for (const [k, v] of q) if (!BAD_KEY.test(k)) o[k] = v;
     for (const n of arr) o[n] = q.getAll(n);
     pats.some((p) => {

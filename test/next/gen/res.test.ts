@@ -34,20 +34,22 @@ describe('resources as page code', () => {
     expect(code.indexOf('resource(')).toBeLessThan(code.indexOf('tpl('));
     // the state's init: the scope's own call and the resources' (each writes it: the mount's code, run once per pass)
     expect(code.match(/state\(root\(0\), 0, \(\$\) => \(\{ tag: '', page: 1 \}\), /g)).toHaveLength(2);
-    // the API has a token: req-token.ts hooks in; the cache is imported, the call is not
-    expect(rt(out)).toEqual(['core', 'dom', 'list', 'scope', 'req-token', 'api', 'fail', 'res', 'res-cache', 'res-cache-write', 'res-return', 'events', 'handlers', 'helpers', 'locale', 'focus', 'dialog']);
+    // the API has a token: req-token.ts hooks in; the cache (and Back's restore, for `tags`) is imported, the call is not
+    expect(rt(out)).toEqual(['core', 'dom', 'list', 'scope', 'req-token', 'api', 'fail', 'res', 'res-cache', 'res-back', 'res-cache-write', 'res-return', 'events', 'handlers', 'helpers', 'locale', 'focus', 'dialog']);
     expect(code).toContain('import "@tiaforge-ui/sinter/next/req-token";');
     expect(out.todo.join()).not.toMatch(/resource|1\.8/);
   });
 
-  test('a single object with `when`, a `call` resource and a typed filter: restored on Back (`back`), no token module', () => {
+  test('a single object with `when`, a `call` resource and a typed filter: restored on Back (`backs`), no token module', () => {
     const out = gen('single'), code = out.code!;
-    expect(code).toContain('resource(pg, "article", ($) => "/api/articles/" + $hv(($.$s0.slug)), { d: [17], w: ($) => ($.$s0.slug), s: "article", x: [back] });');
+    expect(code).toContain('resource(pg, "article", ($) => "/api/articles/" + $hv(($.$s0.slug)), { d: [17], w: ($) => ($.$s0.slug), s: "article" });');
+    // (no `cache` on the page: Back and Forward restore it after the resources, in the rest module when split)
+    expect(code).toContain('backs(["article","hits"], pg);');
     // the arguments' function in place of the URL, the call extension first; the action imported as main imports it
     expect(code).toContain('resource(pg, "digest", ($) => ([$.$s0.slug, \'hex\']), { d: [17], w: ($) => ($.$s0.slug), x: [call(($a, $c) => $a$crypto$sha256(...$a, $c))] });');
     expect(code).toContain('import { sha256 as $a$crypto$sha256 } from "/src/crypto.ts";');
     // (fail.ts for its effect: a failed load's `sn-error`; no APIs configured, no table)
-    expect(rt(out)).toEqual(['core', 'dom', 'scope', 'fail', 'res', 'res-call', 'res-cache', 'res-cache-write', 'res-return', 'events', 'model', 'handlers', 'helpers']);
+    expect(rt(out)).toEqual(['core', 'dom', 'scope', 'fail', 'res', 'res-call', 'res-back', 'res-cache-write', 'res-return', 'events', 'model', 'handlers', 'helpers']);
     expect(code).toContain('import "@tiaforge-ui/sinter/next/fail";');
   });
 

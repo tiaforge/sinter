@@ -814,8 +814,9 @@ export function nextBackend(deps: NextDeps): NextBackend {
       // 247), each page's picked by its script element's `data-sn-head` (the same code once)
       if (heads.length) {
         const codes = [...new Set(heads.map(([, x]) => x))];
-        // (swaps on: the table stays, `self.sn$H`, for the swap to run the next page's function: rt/swap.ts)
-        const all = `${navs.size ? '(self.sn$H=' : ''}[${codes.map((x) => `function(){${x}}`).join(',')}]${navs.size ? ')' : ''}[+document.currentScript.dataset.snHead]()`;
+        // (swaps on: the table stays, `self.sn$H`, for the swap to run the next page's function: rt/swap.ts; and `sn$w`,
+        // which runs a first-render file's mount and keeps its page, gen/index.ts)
+        const all = `${navs.size ? 'self.sn$w=f=>self.sn$p=f();(self.sn$H=' : ''}[${codes.map((x) => `function(){${x}}`).join(',')}]${navs.size ? ')' : ''}[+document.currentScript.dataset.snHead]()`;
         const hname = posix.join(c.build.assetsDir, `app-head-${createHash('sha256').update(all).digest('base64url').slice(0, 8)}.js`);
         this.emitFile({ type: 'asset', fileName: hname, source: all + '\n' });
         c.logger.info(`sinter: the pages' head script ${(gzipSync(all, { level: 9 }).length / 1000).toFixed(1)} kB gzip, one file for ${heads.length} pages`);

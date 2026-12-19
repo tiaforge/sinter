@@ -5,7 +5,8 @@
 // module (its `<template id="sn-n">` script, cloned: no script URL from a string): a click before it arrives is a page
 // load. It holds no page runtime: it talks to the pages through a few globals (CONTRACT.md "Swaps"):
 // - `self.sn$p`: the page shown (its first-render file keeps its mount's page; a swap the one it booted), which a swap destroys;
-// - `self.sn$w`: set while the next page's first-render file runs, it takes the page's mount instead of running it;
+// - `self.sn$w`: what a first-render file hands its mount to (the head file's runs it); set here while the next page's file
+//   runs, it takes the mount instead of running it;
 // - `self.sn$H`: the head file's functions by page (its `data-sn-head`), run for the next page before it mounts (its
 //   CSS-branch facts, sign-in guard and early requests);
 // - the draw pass's globals (`sn$q`, `sn$e`, `sn$T`, `sn$si`, `Symbol.for('sinter.er')`), reset for the next page:
@@ -79,9 +80,8 @@ const none = () => {};
 /** a traversal that loads its page: marked for the page that loads (its resources come back as they were left) */
 export const back = () => { try { sessionStorage.setItem('sn:back', location.href); } catch { /* no storage: a plain load */ } };
 
-/** Whether a page shown has requests out (the document's page registry, res.ts `pages`). */
-const loading = () => [...((g.sn$L as Map<unknown, { rs?: Record<string, { meta: { loading?: boolean } }> }> | undefined)?.values() ?? [])]
-  .some((p) => Object.values(p.rs ?? {}).some((r) => r.meta.loading));
+/** Whether the page shown (`sn$p`) has requests out (its resources, res.ts `rs`). */
+const loading = () => Object.values((g.sn$p as { rs?: Record<string, { meta: { loading?: boolean } }> } | 0 | undefined || {}).rs ?? {}).some((r) => r.meta.loading);
 
 /** How long a swap holds its reveal at most for the element of a pending morph (main's swap-run.ts). */
 export const REVEAL_MAX = 500;
@@ -278,11 +278,11 @@ async function code(doc: Document, base: URL): Promise<(() => void) | undefined 
   // (a URL relative to the page that resolves elsewhere from here: the clone keeps the attribute)
   if (!src || new URL(src, base).href != new URL(src, location.href).href) return false;
   let boot: (() => void) | undefined;
-  const s = document.importNode(x, true) as HTMLScriptElement;
+  const s = document.importNode(x, true) as HTMLScriptElement, w = g.sn$w;
   g.sn$w = (f: () => void) => { boot = f; };
   try {
     await new Promise((ok, no) => { s.onload = ok; s.onerror = no; document.head.append(s); });
-  } catch { return false; } finally { g.sn$w = 0; s.remove(); }
+  } catch { return false; } finally { g.sn$w = w; s.remove(); }
   return boot ?? false;
 }
 

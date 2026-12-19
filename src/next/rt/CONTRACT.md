@@ -133,10 +133,7 @@ Import the functions, never `globalThis` timers or `fetch` directly. req.ts's `R
 - **`pages`** (res.ts): the live pages with resources by root (`pg.n`), added at the first resource, removed when the
   page is destroyed: api.ts's `instance(root)` and `signOut()` find them there.
 - **res-cache.ts**: `cache` (any age) and `cacheFor(ms)` are the extensions (they show an entry; `cacheFor` an older
-  one too on Back or Forward); `back` (phase 3, main's back.ts) is the generator's for every resource without `cache`
-  it can restore (not `call`, `for`, `method="POST"`, `file:`, embedded or `append`): on Back or Forward only (render()'s
-  `env.traversal`, else a swap's `sn$b`, else the load's `back_forward`, or a swap's reload mark `sn:back`, which the
-  rest module's `puts` removes) it shows the entry, and its data is written only as the page is left (`cw.b`); `clear()` removes every entry; any 401 clears, on
+  one too on Back or Forward); `clear()` removes every entry; any 401 clears, on
   every page that makes requests (req.ts `clearCache`: in the terminal and around the whole send, as main's). The
   writes are **res-cache-write.ts**'s (task 1.12: the rest module's): `puts(pg)` gives each cached resource (`r.cw`)
   its write, after each load that stored data (one stored before it came is written as it comes) and as the page is
@@ -144,6 +141,16 @@ Import the functions, never `globalThis` timers or `fetch` directly. req.ts's `R
   replace the entry it did not show). A page left before the rest module ran writes nothing.
   What a token come or gone clears (`T.changed`) is stored.ts's `clearStored()` (persisted state `sn:`, `sn:c:`, `sn:p:`),
   which req-token.ts calls and api.ts exports: side-effect free, so neither pulls in the other or res-cache.ts.
+- **res-back.ts** (phase 3, main's back.ts): Back and Forward restore every resource without `cache` the generator can
+  restore (not `call`, `for`, `method="POST"`, `file:`, embedded or `append`): on Back or Forward only (`traversal()`:
+  render()'s `env.traversal`, else a swap's `sn$b`, else the load's `back_forward`, or a swap's reload mark `sn:back`,
+  which the rest module's `puts` removes) its entry is shown, and its data is written only as the page is left
+  (`cw.b`). **Where** (decided for phase 3: no first-render bytes where the page had none): on a page with a `cache`
+  resource (it carries res-cache.ts already) the extension `back`, at the mount, as main; on any
+  other page (weather) `backs(names)` at the rest module's top level, as it arrives (its function runs only once the
+  page settled: too late; the page from res.ts `pages`, the document's), before `puts`, and only while the resource's first load
+  is out (no load stored data yet): until the rest module has run, the page shows its loading state, and a response
+  that came first is kept. Main restores at the mount on every page.
 - **res-embed.ts** (task C, phase 2 pulled forward): `embed(id, si?)`, the extension of a resource with embedded data
   (`ResourceDef.data`: `data-sn-resource`, or `embed: true`'s placeholder a server fills): it reads `<head>`'s
   `script[data-sn="<id>"]` as the resource is made, so the mount's paint pass renders the data, stores it as a load
@@ -592,7 +599,7 @@ the generator writes `$lang("<lang>")` first in the mount of a page whose code c
   `x` the extensions as calls, in this order: `call(run)` (res-call), `pager({ z, l, p, o?, m?, y? })` or
   `append({ z, l, c, d, y? })` (res-pager, from main's `Paginate`: `numbered: 'offset'` is `p` the skip parameter and
   `o: 1`; append's `d` is `[direction parameter, first value, next value]`), `cacheFor(ms)` / `cache` for any age, or
-  `back` (res-cache). With `model: $url.<m>`, `d` includes `ps.x['$url.<m>']`.
+  `back` (res-back, a page with a `cache` resource; on others `backs(names)` at the rest module's top level; built whole, `backs(names, pg)` after the resources). With `model: $url.<m>`, `d` includes `ps.x['$url.<m>']`.
 - `import "@tiaforge-ui/sinter/next/req-token";` (a module imported for its effect; `sn$im(spec)` in `function` form)
   on a page whose resources may request from an API with a `token` (`GenOpts.apis`; the API by the URL's literal
   start, the longest base, as `apiFor`; a `call` resource or a start that leaves the API open: any API with a token).
@@ -1209,9 +1216,10 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   nav file, one classic script per swap list (an origin's), rt/swap.ts with the list. It holds no page runtime and runs
   once per document (`self.sn$N`). A click before it has run is a page load; nothing else waits for it. Dev serves no
   nav file: every navigation is a load there (so no dev-only check of a swap is possible).
-- A page with swaps: its first-render module runs its mount through `self.sn$w` when set (the swap that loads the file
-  takes the mount for its commit), else at once, and keeps its page in `self.sn$p`. The head file keeps its table of
-  page functions in `self.sn$H` (its `data-sn-head` index). A page without a draw module also has its first-render
+- A page with swaps: its first-render module hands its mount to `self.sn$w`: the head file's (it runs the mount and
+  keeps its page in `self.sn$p`), or the swap's while it loads the file (it takes the mount for its commit). A page
+  without a head file says the head file's itself (`self.sn$w || …`). The head file also keeps its table of page
+  functions in `self.sn$H` (its `data-sn-head` index). A page without a draw module also has its first-render
   script as `<template id="sn-f">` (the swap's way to run it).
 - The swap (main's swap.ts + swap-run.ts, same rules): the Navigation API's `navigate` event (with `sourceElement`) for a
   same-origin URL of the list; the HTML fetched by `XMLHttpRequest` with `responseType = 'document'` (no HTML parsed from
@@ -1220,10 +1228,11 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   new stylesheets loaded and held; then one task: `destroy(sn$p)` (the page shown destroyed), head (title, stylesheets by URL
   or text: the CSS branches' `<style>`), `<html>`/`<body>` attributes, body swapped around the kept elements, the draw
   globals reset (`sn$q`, `sn$e` 0; `sn$si`, `Symbol.for('sinter.er')` gone; `sn$T` the `sn-t-N` templates the new
-  body has: no draw runs on a swap), `sn$b` (a traversal: res-cache.ts restores on Back and Forward), the next page's head function (facts, guard, early
+  body has: no draw runs on a swap), `sn$b` (a traversal: res-cache.ts / res-back.ts restore on Back and Forward), the next page's head function (facts, guard, early
   requests), then its mount. `sn-page` on `document` after each swap (and once when the nav file starts).
-- The page registry api.ts `instance()` reads (res.ts `pages`) is the document's (`self.sn$L`): app
-  code a page's script ran finds the page shown after a swap.
+- The page registry api.ts `instance()` reads (res.ts `pages`) is each page script's own: app code runs again with
+  each page (below), so it finds the page it came with. The swap reads the page shown's requests from `sn$p` (its
+  resources, `rs`).
 - **App modules run per page** (decided for phase 3; once per document is phase 4): each page's first-render file
   bundles the app's modules (config, helpers, actions, islands) and its own runtime, so a swap runs them again for the
   page it swaps in, when its file loads (before the commit). Module-level state is not kept across a swap; listeners

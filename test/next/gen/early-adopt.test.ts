@@ -15,6 +15,7 @@ import * as resPager from '../../../src/next/rt/res-pager.js';
 import * as list from '../../../src/next/rt/list.js';
 import * as reqToken from '../../../src/next/rt/req-token.js';
 import * as resCache from '../../../src/next/rt/res-cache.js';
+import * as resBack from '../../../src/next/rt/res-back.js';
 import * as urlWrite from '../../../src/next/rt/url-write.js';
 import * as fail from '../../../src/next/rt/fail.js';
 import * as resPage from '../../../src/next/rt/res-page.js';
@@ -60,7 +61,7 @@ test('the page takes the script\'s requests: none goes out again', async () => {
   const handover = await import('../../../src/next/rt/handover.js');
   const modules: Record<string, object> = {
     [`${RT}core`]: core, [`${RT}dom`]: dom, [`${RT}scope`]: scope, [`${RT}res`]: res, [`${RT}helpers`]: helpers, [`${RT}api`]: api,
-    [`${RT}url`]: url, [`${RT}res-pager`]: resPager, [`${RT}list`]: list, [`${RT}req-token`]: reqToken, [`${RT}res-cache`]: resCache, [`${RT}handover`]: handover,
+    [`${RT}url`]: url, [`${RT}res-pager`]: resPager, [`${RT}list`]: list, [`${RT}req-token`]: reqToken, [`${RT}res-cache`]: resCache, [`${RT}res-back`]: resBack, [`${RT}handover`]: handover,
     [`${RT}url-write`]: urlWrite, [`${RT}fail`]: fail, [`${RT}res-page`]: resPage, [`${RT}res-cache-write`]: resCacheWrite, [`${RT}res-return`]: resReturn, [`${RT}focus`]: await import('../../../src/next/rt/focus.js'),
   };
   const sent: string[] = [];

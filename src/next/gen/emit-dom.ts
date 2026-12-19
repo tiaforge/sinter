@@ -31,6 +31,8 @@ export interface Cx {
   rows?: Map<number, string | null>;
   /** the page's handler table (emit-act.ts), once a node has handlers */
   acts?: Acts;
+  /** resources Back and Forward restore in the rest module (rt/res-back.ts `backs`: a page without `cache`) */
+  backs?: string[];
   /** the compiler's features of the page (`CompiledParts.features`: `fields`…), when known */
   features?: string[];
   /** persisted states (task 1.11): the node each one's `save` subscribes to, by sid (`savedNode`) */

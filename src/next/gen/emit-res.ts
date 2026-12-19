@@ -105,7 +105,12 @@ export function emitResources(cx: Cx, pg: () => string, apis: ApisDef | null | u
     if (r.cache != null && r.data == null) x.push(r.cache ? `${rt('res-cache', 'cacheFor')}(${r.cache})` : rt('res-cache', 'cache'));
     // without `cache`, Back and Forward restore what the page showed as it was left (main's back.ts): not `call`, `for`,
     // `method="POST"`, `file:`, embedded or `append`
-    else if (!r.call && !r.each && r.body == null && !r.fx && r.data == null && r.paginate?.mode != 'append') x.push(rt('res-cache', 'back'));
+    // (res-back.ts: at the mount on a page with a `cache` resource, which has res-cache.ts already; else in the rest
+    // module, `Cx.backs`)
+    else if (!r.call && !r.each && r.body == null && !r.fx && r.data == null && r.paginate?.mode != 'append') {
+      if (res.some((d) => d.cache != null && d.data == null)) x.push(rt('res-back', 'back'));
+      else (cx.backs ??= []).push(r.name);
+    }
     // `refresh` (res-refresh.ts): before `then`, whose `ok` it calls for an unchanged response
     if (r.refresh != null) x.push(`${rt('res-refresh', 'refresh')}(${r.refresh})`);
     // `then` (exec.ts): after each load that stored a response (`afterOwn`: code that calls no `$f` function)
