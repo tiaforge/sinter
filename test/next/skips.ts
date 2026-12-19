@@ -32,7 +32,8 @@ export interface Reason {
 }
 
 const early = (note: string): Reason => ({ why: 'early', note });
-const later = (task: string, note: string): Reason => ({ why: 'later', task, note });
+// no test waits on a later task now; kept for the next one
+export const later = (task: string, note: string): Reason => ({ why: 'later', task, note });
 const internals = (note: string): Reason => ({ why: 'internals', note });
 const build = (note: string): Reason => ({ why: 'build', note });
 const draw = (note: string): Reason => ({ why: 'draw', note });
