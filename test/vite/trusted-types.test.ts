@@ -301,3 +301,42 @@ test.skipIf(!chromium)('tree slots under Trusted Types: a link fill at every dep
     } finally { await browser.close(); site.close(); }
   }
 }, 90_000);
+
+// a swap (`sinter({ swap: true })`, next: rt/swap.ts) under the policy: the next page's HTML parsed by XMLHttpRequest
+// (no HTML from a string), its first-render script a clone of its `<template id="sn-f">`'s, its lists rendered there
+// (main's swap parses with `parseHTMLUnsafe` / `DOMParser`, which the policy refuses without one of the app's)
+test.skipIf(!chromium || !NEXT)('a swap to another page and Back under Trusted Types: no policy, no violation', async () => {
+  const sroot = join(dir, 'swap'), sout = join(dir, 'dist-swap');
+  mkdirSync(join(sroot, 'public'), { recursive: true });
+  writeFileSync(join(sroot, 'public/style.css'), 'li:first-child { color: rgb(255, 0, 0) }');
+  const pg = (title: string, body: string) => `<!doctype html><html lang="en">${head(title)}<body>${body}</body></html>`;
+  writeFileSync(join(sroot, 'index.html'), pg('A', `<div data-sn-state="{ xs: [1, 2] }"><ul id="a"><template data-sn-for="x in xs" data-sn-key="x"><li data-sn-text="'a' + x"></li></template></ul>
+    <button id="more" data-sn-on-click="xs = [...xs, xs.length + 1]">more</button></div><a id="go" href="/b/">b</a>`));
+  writeFileSync(join(sroot, 'b.html'), pg('B', `<div data-sn-state="{ on: false, ys: [3, 4, 5] }"><ol id="b"><template data-sn-for="y in ys" data-sn-key="y"><li data-sn-text="'b' + y"></li></template></ol>
+    <button id="flip" data-sn-on-click="on = !on">flip</button><template data-sn-if="on"><p id="on">on</p></template></div><a id="back" href="/">a</a>`));
+  await build({ root: sroot, logLevel: 'silent', resolve: { alias }, plugins: [sinter({ swap: true })], build: { outDir: sout, emptyOutDir: true, minify: false, rollupOptions: { input: { index: join(sroot, 'index.html'), b: join(sroot, 'b.html') } } } });
+  const site = serve(sout), port = await listen(site), browser = await chromium!.launch();
+  try {
+    const { page, check } = await tab(browser);
+    const docs: string[] = [];
+    page.on('request', (r) => { if (r.resourceType() === 'document') docs.push(new URL(r.url()).pathname); });
+    await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'networkidle' });
+    await page.waitForFunction(() => document.querySelectorAll('#a li').length === 2);
+    // (the nav file is in once the rest module ran)
+    await page.waitForFunction(() => !!(globalThis as { sn$N?: number }).sn$N);
+    await page.click('#go');
+    await page.waitForFunction(() => document.querySelectorAll('#b li').length === 3 && document.title === 'B');
+    expect(page.url()).toBe(`http://127.0.0.1:${port}/b/`);
+    expect(await page.$eval('#b li', (li) => getComputedStyle(li).color)).toBe('rgb(255, 0, 0)');
+    await page.click('#flip');
+    await page.waitForSelector('#on');
+    await page.goBack();
+    await page.waitForFunction(() => document.querySelectorAll('#a li').length === 2 && !document.querySelector('#b'));
+    await page.waitForFunction(() => !!document.querySelector('#more'));
+    await page.click('#more');
+    await page.waitForFunction(() => document.querySelectorAll('#a li').length === 3);
+    // one document: every page after the first was swapped in
+    expect(docs).toEqual(['/']);
+    await check();
+  } finally { await browser.close(); site.close(); }
+}, 60_000);
