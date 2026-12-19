@@ -265,6 +265,18 @@ test('a 304 that reaches the page (middleware sent the condition) keeps the data
   expect(text(r.root, 's')).toBe('queued');
 });
 
+test('a 304 to `refresh()` on a page with versions keeps the data, as an unchanged response', async () => {
+  let n = 0;
+  const tag = '"v1"';
+  const state = { jobs: [{ id: 1, state: 'queued' }] };
+  const requests = mockRequests({ 'GET /api/jobs': () => (n++ ? { status: 304, headers: { ETag: tag } } : { status: 200, body: state.jobs, headers: { ETag: tag } }) });
+  const r = await render(PAGE('refresh="60s"', `<button data-sn-on-click="refresh(jobs)">reload</button>`), { requests });
+  await r.settle();
+  r.root.querySelector('button')!.click();
+  await r.settle();
+  expect([gets(requests.calls), states(r.root), text(r.root, 'b'), text(r.root, 'i'), text(r.root, 's')]).toEqual([2, ['queued'], '2', '', 'queued']);
+});
+
 test('failures retry later with a growing wait, and are reported once until a load succeeds', async () => {
   const reported: string[] = [];
   configure({ onError: (e) => reported.push(e.message) });

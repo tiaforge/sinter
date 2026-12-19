@@ -23,52 +23,66 @@
 import type { Page } from './core.js';
 import { clear, hidden, href, listen, now, random, timeout } from './env.js';
 import { mark } from './core.js';
-import { GONE, R, isAbort, raw, readBody, toError, type SinterError, type Wrap } from './req.js';
+import { GONE, R, SinterError, isAbort, raw, readBody, toError, type Wrap } from './req.js';
 import { at, fail, sort, type Res, type ResExt } from './res.js';
 
 /** A response's version: its `ETag`, else its `Last-Modified` (a 2xx or a 304 only). */
 const versionOf = (res: Response) => (res.ok || res.status == 304 ? res.headers.get('ETag') ?? res.headers.get('Last-Modified') : null);
 
-/** The version of the last GET response by absolute URL, which the wrap keeps (put in place with the first `versions`). */
-const V = new Map<string, string | null>();
+/**
+ * The version of the last GET response by absolute URL, which the wrap keeps (put in place with the first `versions`);
+ * `304`: a 304 to a URL whose data has a version (`T`), which the wrap answers with an empty 204 (the load stores
+ * nothing: the data shown, as main's; any other 304 is the error it was).
+ */
+const V = new Map<string, string | null | 304>(), T = new Set<string>();
 const W: Wrap = async (c, go) => {
   const res = await go();
-  if (c.m == 'GET') V.set(c.u, versionOf(res));
+  if (c.m == 'GET') {
+    if (res.status == 304 && T.has(c.u)) return V.set(c.u, 304), new Response(null, { status: 204 });
+    V.set(c.u, versionOf(res));
+  }
   return res;
 };
 
-/** The version of the data stored, its URL, the response, the base it stored, what `ok` got and that load's `loadedAt`. */
-type Ver = { u: string; v: string; b: unknown; d: unknown; x: unknown; a: unknown };
+/** The version of the data stored, its URL, the response, the base it stored and what `ok` got. */
+type Ver = { u: string; v: string; b: unknown; d: unknown; x: unknown };
 type VRes = Res & { vs?: Ver | null; L?: { b: unknown; t: any; j?: unknown } };
 
 /** The data the server confirmed (under optimistic layers, their base). */
 const base = (r: VRes) => (r.L ? r.L.b : r.data);
-/** The version of URL `u`'s last GET response. */
-const ver = (u: string) => V.get(new URL(u, href()).href);
+const abs = (u: string) => new URL(u, href()).href;
 
-/** Whether resource `r` (URL `u`) has its data's version in response version `v`, nothing changed since. */
-const same = (r: VRes, u: string | null, v: string | null | undefined) => { const s = r.vs; return !!s && s.u == u && s.d === base(r) && v == s.v; };
+/** Whether resource `r` (URL `u`) has its data's version in its last response (a 304 counts), nothing changed since. */
+const same = (r: VRes, u: string | null) => { const s = r.vs, v = u && V.get(abs(u)); return !!s && s.u == u && s.d === base(r) && (v == s.v || v === 304); };
 
 /**
  * The extension `versions` (a page with a stream or a `refresh`): res.ts's loads too. Its `set` tells a load's response
  * from a write by `loadedAt`, which a load that stored a response has just moved (a write, a restore, an empty
- * signed-out load have not).
+ * signed-out load have not; `a`: the one last seen, by `set` or a load's `ok`).
  */
 export const versions: ResExt = (r: VRes) => {
   R.wrap.includes(W) || R.wrap.push(W);
+  let a: unknown;
   // each load that stored data (res.ts's, embedded, refresh's) is the data's version (a load that replayed writes on
-  // its response stored no version of the server's)
-  r.ok.push((b, x) => { const u = r.u, v = u != null && b !== void 0 && (!r.L || r.L.j !== void 0) && ver(u); r.vs = v ? { u: u!, v, b, d: base(r), x, a: r.meta.loadedAt } : null; });
+  // its response stored no version of the server's; a 304 keeps the one it had)
+  r.ok.push((b, x) => {
+    const u = r.u;
+    let v = u != null && b !== void 0 && (!r.L || r.L.j !== void 0) && V.get(abs(u));
+    if (v === 304) v = r.vs?.v;
+    r.vs = v ? (T.add(abs(u!)), { u: u!, v, b, d: base(r), x }) : null;
+    a = r.meta.loadedAt;
+  });
   const set = r.set;
   r.set = (d, t) => {
-    const u = r.u, s = r.vs;
-    if (s && r.meta.loadedAt != s.a && same(r, u, u && ver(u))) {
+    const u = r.u, s = r.vs, l = a != (a = r.meta.loadedAt);
+    if (l && same(r, u)) {
       const ok = r.ok, L = r.L;
       // the data shown: `ok` (`then`) with what that data's load gave
-      r.ok = ok.map((f) => () => { r.ok = ok; f(s.b, s.x); });
+      r.ok = ok.map((f) => () => { r.ok = ok; f(s!.b, s!.x); });
       // (the journal's `set` around this one takes what this stores as the base: the base it has)
       if (L) set(L.b, L.t);
-    } else set(d, t);
+    } else if (l && u && V.get(abs(u)) === 304) throw new SinterError(304, null, '304 Not Modified');
+    else set(d, t);
   };
 };
 
@@ -114,7 +128,7 @@ export const refresh = (ms: number): ResExt => (r: VRes, pg: Page) => {
       const i = { signal: c.signal, priority: r.o.lo ? 'low' as const : void 0 }, res = r.f ? null : await raw(u, { ...i, retry: false });
       if (gone()) return;
       const s = r.vs;
-      if (res && s && same(r, u, res.status == 304 ? s.v : versionOf(res))) {
+      if (res && s && same(r, u)) {
         // the data shown: a load that stored nothing (its `then` with what the stored load gave it)
         m.error = null;
         m.loadedAt = new Date(now());

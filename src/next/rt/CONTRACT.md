@@ -191,8 +191,9 @@ Import the functions, never `globalThis` timers or `fetch` directly. req.ts's `R
   nothing, calls `r.ok` with what the stored load gave and moves `loadedAt`. A load res.ts starts meanwhile wins.
   `versions` (the generator adds it to every resource of a page with a stream or a `refresh` but `call`, `for`, POST
   and `file:`; main's versions on such a page): res.ts's loads follow the same rule, through `r.set` (a load's
-  response is a `set` after `loadedAt` moved); a 304 to one of them is still an error (main: unchanged). A version
-  holds while the base is what its load stored (none after a load the journal replayed writes on).
+  response is a `set` after `loadedAt` moved). A 304 to a URL whose data has a version is answered by the wrap as an
+  empty 204 and counts as unchanged (main's rule); any other 304 is an error. A version holds while the base is what
+  its load stored (none after a load the journal replayed writes on).
 - **res-post.ts** (phase 2): `post(body)`, the extension of a `method="POST"` resource (first in `x` but `ordered`):
   `r.w()` is the URL, a NUL and the body's JSON (the identity of a load: res.ts loads again when either changes), and
   `r.f` POSTs that body to that URL; loads of one URL and body share one request, aborted when no load waits (main's
