@@ -380,6 +380,11 @@ async function prepare(s: State, i: Intent, signal: AbortSignal): Promise<Prepar
       const mounted = s.h ? s.h.d(gone) : (gone(), none);
       g.sn$p = 0;
       head.done();
+      // the page's data in its head (embedded resources, server results: `script[data-sn]`) is the next page's: the
+      // page shown's would be read as its own, and their ids are its elements' too (dom.ts `root`: an id found twice
+      // binds nothing)
+      for (const x of document.head.querySelectorAll('script[data-sn]')) x.remove();
+      document.head.append(...[...doc.head.querySelectorAll('script[data-sn]')].map((x) => document.adoptNode(x)));
       const body = document.body;
       for (const [from, to] of [[doc.body, body], [doc.documentElement, document.documentElement]] as const) {
         for (const a of [...to.attributes]) if (!from.hasAttribute(a.name)) to.removeAttribute(a.name);

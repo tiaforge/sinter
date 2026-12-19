@@ -1256,7 +1256,8 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   a string: Trusted Types hold without a policy; test/vite/trusted-types.test.ts); its first-render script cloned from
   its `sn-f` template (scripts the XHR parser made never run; a template's do once cloned) and run with `sn$w` set; its
   new stylesheets loaded and held; then one task: `destroy(sn$p)` (the page shown destroyed), head (title, stylesheets by URL
-  or text: the CSS branches' `<style>`), `<html>`/`<body>` attributes, body swapped around the kept elements, the draw
+  or text: the CSS branches' `<style>`; its data scripts, `script[data-sn]`: embedded resources and server results, the
+  next page's in place of the page shown's, whose ids are the next page's elements' too), `<html>`/`<body>` attributes, body swapped around the kept elements, the draw
   globals reset (`sn$q`, `sn$e` 0; `sn$si` gone; `sn$T` the `sn-t-N` templates the new
   body has: no draw runs on a swap), `sn$b` (a traversal: res-cache.ts / res-back.ts restore on Back and Forward), the next page's head function (facts, guard, early
   requests), then its mount. `sn-page` on `document` after each swap (and once when the nav file starts).
@@ -1303,7 +1304,10 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
     The data the navigation's start requested (gen/inline.ts `EarlyHead.nav`) is not asked again otherwise.
   - The swap closes what the next page does not declare a task after its mount; a parked record nobody took at the
     latest after 10 s (a page whose code did not run); every parked one at `pagehide`. Without a swap, `destroy`
-    closes as before.
+    closes as before. A next page with a stream URL over state (`y` has `0`): the swap does not know its URLs, so what
+    it parked stays until the 10 s, not until that page's streams started (accepted, phase 3).
+  - Configured transports (`configure({ transport })`) are not handed over until app modules run once per document
+    (phase 4): their connection closes with the page and the next page opens its own (accepted, phase 3).
 - Not yet: the kept elements' rows and branches are not adopted by the next page's code (main's `handOver`): a kept
   element that binds renders again; another origin's module scripts on the next page do not run (a script element
   from code would need a Trusted Types policy).
