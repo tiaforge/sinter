@@ -164,6 +164,28 @@ const EXTRA: Record<string, Fixture> = {
   <template data-sn-if="!$meta.contacts.loadedAt"><p class="loading">Loading</p></template>
 </main>`),
   },
+  // `for` resources (res-each.ts): loading while an item of its list has a URL, loaded once the list's resource is with
+  // none, not loaded with `when` false; a POST resource (loading, as a GET); keyset pages before the first (res-keyset.ts)
+  'd-each': {
+    html: page(`<sn-resource name="accounts" src="/api/accounts" key="id"></sn-resource>
+<sn-resource name="boxes" for="a in accounts" src="/api/boxes?account={a.id}" select="boxes" key="account,name"></sn-resource>
+<sn-resource name="off" for="a in accounts" src="/api/off/{a.id}" key="id" when="$url.x == 'y'"></sn-resource>
+<sn-resource name="hits" src="/api/search" method="POST" body="{ q: $url.q }" key="id"></sn-resource>
+<p data-sn-text="[$meta.boxes.loading, !!$meta.boxes.loadedAt, boxes.length, $meta.off.loading, !!$meta.off.loadedAt, $meta.hits.loading, hits.length].join()"></p>
+<section data-sn-state="{ on: true }">${W('on = !on')}
+<sn-resource name="msgs" src="/api/msgs" key="id" when="on" paginate="{ keyset: { at: $item.at }, size: 3, jump: true }"></sn-resource>
+<sn-resource name="logs" src="/api/logs" key="id" when="on" paginate="{ keyset: { at: $item.at }, size: 3 }"></sn-resource>
+<p data-sn-text="[$meta.msgs.loading, $meta.msgs.page, $meta.msgs.pages, $meta.msgs.from, $meta.msgs.to, $meta.msgs.hasPrev, $meta.msgs.hasNext, $meta.logs.hasNext, $meta.logs.from].join()"></p></section>
+<template data-sn-if="$meta.boxes.loading"><p class="l">boxes loading</p></template>
+<ul><template data-sn-for="b in boxes"><li data-sn-text="b.name"></li></template></ul>
+<ol><template data-sn-for="a in accounts"><li data-sn-text="a.id"></li></template></ol>`),
+  },
+  // a `file:` resource (res-embed.ts `fixed`): its constant, `loadedAt` null, never loading
+  'd-file': {
+    html: page(`<sn-resource name="tags" src="file:/data/tags.json" select="tags" key="id"></sn-resource><main data-sn-state="{ hide: 0 }">${W('hide = 1')}
+<ul><template data-sn-for="t in tags.filter((x) => x.id != hide)"><li data-sn-text="t.name"></li></template></ul><p data-sn-text="[$meta.tags.loading, !!$meta.tags.loadedAt, tags.length, hide].join()"></p></main>`),
+    files: { '/data/tags.json': JSON.stringify({ tags: [{ id: 2, name: 'b' }, { id: 1, name: 'a' }] }) },
+  },
   // a `then` over cached data: drawn from the entry, as the paint pass (no `then` for data a cache showed); over
   // embedded data: drawn loading (gen/index.ts `drawIR`; draw-adopt.test.ts: the runtime shows it and runs `then`)
   'd-then': {
@@ -242,6 +264,13 @@ function both(g: GeneratedPage, st: State = {}): { paint: string; draw: string }
     s.textContent = typeof v == 'string' && v.startsWith('RAW:') ? v.slice(4) : JSON.stringify(v);
     document.head.append(s);
   }
+  // (the page's head data the build wrote: a `file:` resource's constant)
+  for (const m of g.html.matchAll(/<script type="application\/json" data-sn="(\d+)">([^<]+)<\/script>/g)) {
+    if (document.head.querySelector(`script[data-sn="${m[1]}"]`)) continue;
+    const s = Object.assign(document.createElement('script'), { type: 'application/json', textContent: m[2] });
+    s.setAttribute('data-sn', m[1]!);
+    document.head.append(s);
+  }
   setEnv({ href: () => st.href ?? 'http://localhost/', fetch: () => new Promise<Response>(() => {}) });
   // (the draw reads `location`, the runtime its env)
   at(st.href ?? 'http://localhost/');
@@ -259,7 +288,7 @@ function both(g: GeneratedPage, st: State = {}): { paint: string; draw: string }
 }
 
 /** The pages the draw covers, and why the others are not. */
-const COVERED = ['text', 'values', 'branches', 'lists', 'lets', 'rows', 'choice', 'runs', 'helpers', 'early', 'inline', 'single', 'd-guard', 'home', 'articles', 'd-pager', 'd-persist', 'components', 'contacts', 'd-click', 'd-when', 'd-nested', 'd-models', 'd-embed', 'd-token', 'd-contacts', 'guard', 'guard-if', 'd-form', 'd-url', 'd-dates', 'd-then'];
+const COVERED = ['text', 'values', 'branches', 'lists', 'lets', 'rows', 'choice', 'runs', 'helpers', 'early', 'inline', 'single', 'd-guard', 'home', 'articles', 'd-pager', 'd-persist', 'components', 'contacts', 'd-click', 'd-when', 'd-nested', 'd-models', 'd-embed', 'd-token', 'd-contacts', 'guard', 'guard-if', 'd-form', 'd-url', 'd-dates', 'messages', 'd-each', 'd-file', 'd-then'];
 
 describe('the draw module draws what the paint pass paints', () => {
   for (const name of Object.keys(FIXTURES)) {
@@ -412,6 +441,12 @@ describe('states', () => {
     ['`$url`: no pattern', 'd-url', { href: 'http://localhost/y?user=u&tab=v&tags=c' }, 'u|v||c'],
     ['forms: no error yet', 'd-form', {}, 'no error'],
     ['forms: their data embedded', 'd-form', { data: { me: { name: 'Ada' } } }, 'n3'],
+    // (`for`: its list's resource embedded, two items: loading; none: loaded; `when` true: loading; not embedded: neither)
+    ['`for`: two items, loading', 'd-each', { data: { accounts: [{ id: 'a' }, { id: 'b' }, { id: 'a' }] } }, 'boxes loading'],
+    ['`for`: no items, loaded', 'd-each', { data: { accounts: [] } }, '>false,true,0,false,false,true,0</p>'],
+    ['`for`: `when` true', 'd-each', { data: { accounts: [{ id: 'a' }] }, href: 'http://localhost/?x=y&q=z' }, '>true,false,0,true,false,true,0</p>'],
+    ['`for`: its list not loaded; keyset before the first page', 'd-each', {}, 'true,1,,,,false,false,false,</p>'],
+    ['`file:`: its constant, never loaded', 'd-file', {}, '<li>b</li><li>a</li><!--/sn--></ul><p data-sn="4">false,false,2,0</p>'],
     ['`then` over the cache: no entry', 'd-then', {}, 'loading accounts'],
     // (exec.ts: no `then` for data a cache showed: the entry is drawn as the paint pass shows it)
     ['`then` over the cache: an entry', 'd-then', { session: { [`sn:c:${JSON.stringify(['/api/accounts', null, null])}`]: JSON.stringify({ t: Date.now(), items: [{ id: 1, name: 'a' }, { id: 2, name: 'b' }] }) } }, '<li>a</li><li>b</li>'],

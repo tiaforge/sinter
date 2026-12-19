@@ -651,7 +651,7 @@ the generator writes `$lang("<lang>")` first in the mount of a page whose code c
   `afterOwn(f, w?)` when the code has no `$.$f` (lever 3), last in `x`.
 - Embedded data (task C): `embed(id)` (res-embed.ts) last in `x`, `embed(id, si)` for `ResourceDef.so`.
 - `file:` resources (`fx`, phase 2): `embed(id)` then `fixed` (res-embed.ts); the URL is the compiled `""` (`u`). The
-  draw pass refuses a page with one (no draw file: the runtime paints it).
+  draw pass draws its constant (`loadedAt` null, never loading); it refuses one with `then`.
 - Each resource with an `order` (task M, phase 2: on every page): `ordered` (locale.ts) first in `x`.
 - `refresh(ms)` (res-refresh.ts) before `then` in `x`.
 - `returns(pg, fed?)` (res-return.ts, phase 2) on every page with resources, after them (in the rest module of a split
@@ -660,7 +660,8 @@ the generator writes `$lang("<lang>")` first in the mount of a page whose code c
 - `post(body)` (res-post.ts) for `method="POST"`, after `ordered`.
 - `each(url, list, item, of?)` (res-each.ts) for `for`, first in `x`; the resource's URL argument is `null`.
 - Keyset pagination is emitted (res-keyset.ts; the draw
-  pass still refuses it, the early script requests its first page as append's). Resources a stream
+  pass draws it before its first page, and refuses it over embedded, cached or early data; the early script requests
+  its first page as append's). Resources a stream
   feeds load as any other; the stream is phase 3's.
 
 ## The build (task 1.13)
@@ -974,7 +975,11 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    `drawIR`). A resource with `then` is drawn without its embedded data (p4-drawcov, 2026-12-19): the runtime runs
    `then` on it at mount, which the draw does not run, so the draw paints it loading and the runtime's paint pass
    corrects it (4, 5; draw-adopt.test.ts); a cache entry under `then` is drawn as any (exec.ts runs no `then` for data
-   a cache showed: the paint pass shows the same). DP-A's
+   a cache showed: the paint pass shows the same). A `for` resource (res-each.ts) is drawn as the runtime has it before
+   its sources answer: loading while an item of its list has a URL (the requests are the runtime's: the draw sends
+   none, and the early script requests no `for` resource), else loaded once its list's resource is, never from the
+   cache (res-cache.ts finds no entry for it). A POST resource is drawn loading, as a GET (never skipped signed out:
+   no token test); keyset pages before their first page; a `file:` resource's constant, never loading. DP-A's
    equality test: drawn DOM == paint-pass DOM for every fixture page and state.
 3. **The queue.** `self.sn$q`: a flat array, three entries per template instance it made, in the order it made them:
    `t, first, last` (`t` the template id, the index in `T`; `first` / `last` the instance's first and last top-level

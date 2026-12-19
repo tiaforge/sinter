@@ -22,6 +22,8 @@ export interface Fixture {
   actions?: HelperManifest;
   /** `sinter({ apis })` as an app writes it */
   apis?: Record<string, ApiOptions>;
+  /** files a `file:` resource reads, by their path from the root (`/data/x.json`) */
+  files?: Record<string, string>;
 }
 
 /** a handler that writes `fields`: they stay bindings (nothing is a build-time constant) */
@@ -234,7 +236,13 @@ export function compileFixture(name: string, o: Partial<CompileOptions> = {}): C
     file: `${golden}/${name}.html`, root: golden, dev: false, prerender: true, moduleSrc: `/@sinter/${name}.html.js`,
     helpers: f.helpers ?? { module: null, names: [], namespaces: {} }, componentNames: Object.keys(comps),
     ...(f.actions ? { actions: f.actions } : {}), ...(apis ? { apis, openapi: specs } : {}),
-    readFile: (p: string) => { const m = /\/src\/components\/(.+)\.html$/.exec(p); if (m && m[1]! in comps) return comps[m[1]!]!; throw new Error(`missing: ${p}`); },
+    readFile: (p: string) => {
+      const m = /\/src\/components\/(.+)\.html$/.exec(p);
+      if (m && m[1]! in comps) return comps[m[1]!]!;
+      const f = p.startsWith(golden) ? FIXTURES[name]!.files?.[p.slice(golden.length)] : undefined;
+      if (f != null) return f;
+      throw new Error(`missing: ${p}`);
+    },
     ...o,
   });
   const errors = parts.diagnostics.filter((d) => d.severity === 'error');

@@ -145,7 +145,7 @@ function emit(d: DrawIn, out: number[]): string {
   // (only what the first frame can render: firstFrame)
   // (the early resources it draws: not one whose data shows a component's script, `cmpGated`)
   const gated = d.early?.length ? cmpGated(ir, fns) : new Set<string>(), early = new Set((d.early ?? []).filter((n) => !gated.has(n)));
-  const { ids, skip, decided } = firstFrame(ir, fns, (t) => d.templates[t] != null, (r) => { const t = r.call ? null : token(d, r); return !!t && tokenNeed(d, r, t) !== false; }, early), helpers = new Set<string>();
+  const { ids, skip, decided } = firstFrame(ir, fns, (t) => d.templates[t] != null, (r) => { const t = r.call || r.body != null ? null : token(d, r); return !!t && tokenNeed(d, r, t) !== false; }, early), helpers = new Set<string>();
   /** a value binding that writes nothing here: left to the runtime, or a value the HTML has (`Binding.pw`) */
   const quiet = (b: Binding) => skip.has(b) || (!!b.pw && VALUE.has(b.k));
   const need = (h: string) => { helpers.add(h); return L[h] ?? h; };
@@ -414,13 +414,14 @@ function resources(d: DrawIn, early: Set<string>, F: (i: number) => string, need
   if (!ir.resources.length) return [];
   // only the resources the drawn code reads (`$.$r.<name>`, `$.$meta.<name>`), and those their URLs read; all when a
   // code reads `$r` / `$meta` whole or passes the scope on
-  const fnsOf = (r: ResourceDef) => [r.call ? r.call.args : r.u, r.when, r.then].filter((x): x is number => x != null).map((i) => fns[i]!);
+  const fnsOf = (r: ResourceDef) => [r.call ? r.call.args : r.u, r.when, r.then, r.each?.list, r.body].filter((x): x is number => x != null).map((i) => fns[i]!);
   const all = (f: string) => /\$\.\$(?:r|meta)\b(?!\.[A-Za-z_$])/.test(f) || /(?<![\w$.])\$(?![\w$.])/.test(f.replace(/^\(\$(?:, \w+)?\) =>/, '').replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g, '""'));
   const want = new Set<string>(), todo = [...reads];
   while (todo.length) {
     const f = todo.pop()!;
     const names = all(f) ? ir.resources.map((r) => r.name) : [...f.matchAll(/\$\.\$(?:r|meta)\.([A-Za-z_$][\w$]*)/g)].map((m) => m[1]!);
-    for (const n of names) if (!want.has(n)) { want.add(n); for (const r of ir.resources) if (r.name == n) todo.push(...fnsOf(r)); }
+    // (a `for` resource's list's own resource too: its `loadedAt` decides an empty list's, res-each.ts)
+    for (const n of names) if (!want.has(n)) { want.add(n); for (const r of ir.resources) if (r.name == n) todo.push(...fnsOf(r), ...(r.each?.of ? [`$.$meta.${r.each.of}`] : [])); }
   }
   const out: string[] = [];
   const byScope = new Map<number, string[]>();
@@ -430,7 +431,9 @@ function resources(d: DrawIn, early: Set<string>, F: (i: number) => string, need
   // one storage and key for the page: the module reads it as such (`a` then only says whether, `1`, or which paths)
   const toks = new Map<ResourceDef, { s: string; k: string; b: string; r?: string[]; need: boolean | null }>();
   for (const r of ir.resources) {
-    const t = want.has(r.name) && !r.call ? token(d, r) : null;
+    // (not a `for` resource's (res-each.ts sends its requests itself) nor a POST's (res.ts: a replaced load is never
+    // skipped signed out))
+    const t = want.has(r.name) && !r.call && !r.each && r.body == null ? token(d, r) : null;
     if (!t) continue;
     const need = tokenNeed(d, r, t);
     if (need !== false || (r.so && r.data != null)) toks.set(r, { ...t, need });
@@ -439,13 +442,17 @@ function resources(d: DrawIn, early: Set<string>, F: (i: number) => string, need
   if (one) need(`E:a1:${one.s}:${one.k}`);
   if ([...toks.values()].some((t) => t.need == null)) need('E:m');
   for (const r of ir.resources) {
-    if (r.paginate?.mode == 'keyset') no('keyset pagination');
+    // (keyset pages: drawn before their first page only, res-keyset.ts's meta then)
+    if (r.paginate?.mode == 'keyset' && (r.data != null || r.cache != null || early.has(r.name) || r.call)) no('keyset pagination over embedded, cached or early data');
     if (r.paginate && r.call) no('a paginated `call` resource');
     // (a `then` runs when data comes: in the first frame only from embedded data, which gen/index.ts `drawIR` leaves
     // out for the draw, but a `file:` resource's constant, which never loads; not for data a cache showed, exec.ts)
     if (r.then != null && r.data != null) no('a `file:` resource\'s `then`');
     // (`refresh` changes nothing of the first frame: its first load is any resource's)
-    if (r.each || r.fx || r.body != null) no('`each`, `file:` or POST resources');
+    // (`for`, res-each.ts: before any source answers; its cache shows nothing, `drawIR`)
+    if (r.each && (r.data != null || r.paginate || !r.key || r.call)) no('a `for` resource with embedded data, a pager or no key');
+    // (POST, res-post.ts: loading, as a GET's first load)
+    if (r.body != null && (r.data != null || r.cache != null || r.paginate || early.has(r.name))) no('a POST resource with embedded data, a cache or a pager');
     if (!r.call && r.u == null) no(`resource \`${r.name}\` without a URL`);
     if (r.order && fns.some((f) => /\$\.\$locale\s*=(?!=)/.test(f))) no('`order` with `$locale` writes');
     if (!want.has(r.name)) continue;
@@ -453,6 +460,10 @@ function resources(d: DrawIn, early: Set<string>, F: (i: number) => string, need
     const t = toks.get(r), tok = t && lit({ ...(one ? {} : { s: t.s, k: t.k }), ...(t.need == null ? { b: t.b, r: t.r } : t.need ? {} : { r: [] }) }).replace(/^\{\}$/, '1');
     const o: string[] = [];
     if (r.when != null) o.push(`w: ${F(r.when)}`);
+    // (`for="a in accounts"`: the list, the item's name, the list's own resource)
+    if (r.each) o.push(`f: [${F(r.each.list)}, ${lit(r.each.item)}${r.each.of ? `, ${lit(r.each.of)}` : ''}]`);
+    // (`file:`: its constant, never loaded, `loadedAt` null: res-embed.ts `fixed`)
+    if (r.fx) o.push('x: 1');
     if (r.key) o.push(`k: ${lit(r.key)}`);
     if (r.select) o.push(`s: ${lit(r.select)}`);
     if (r.total) o.push(`t: ${lit(r.total)}`);
@@ -465,7 +476,8 @@ function resources(d: DrawIn, early: Set<string>, F: (i: number) => string, need
     if (er) o.push('r: 1');
     if (tok) o.push(`a: ${tok}`);
     if (r.cache != null) o.push(`c: ${r.cache || 0}`);
-    if (r.paginate) {
+    if (r.paginate?.mode == 'keyset') o.push(`q: ${r.paginate.skipParam ? 2 : 1}`);
+    else if (r.paginate) {
       // res-pager.ts: `pager` (numbered: its page from `$url.<model>`) or `append`; the URL gets their parameters
       const p = r.paginate, dv = p.directionValues ?? {};
       o.push(`g: ${lit(p.mode == 'append' ? { a: 1, z: p.size, l: p.sizeParam, d: [p.directionParam, dv.first ?? 'first'], ...(p.more ? { y: p.more } : {}) }
@@ -474,11 +486,11 @@ function resources(d: DrawIn, early: Set<string>, F: (i: number) => string, need
     if (r.so && r.data != null) { if (!tok) no('an optional token\'s signed-out data without its API'); o.push('so: 1'); }
     // (the features the draw's resource code needs, prelude `E`)
     // (the pager's kinds: append, numbered, its `more`, a numbered one's page from `$url`, by offset; all, some or none)
-    const pg = r.paginate;
+    const pg = r.paginate?.mode == 'keyset' ? undefined : r.paginate;
     if (pg) for (const [f, on] of [['ga', pg.mode == 'append'], ['gn', pg.mode != 'append'], ['gy', pg.more], ['gm', pg.mode != 'append' && pg.model], ['gM', pg.mode != 'append' && !pg.model],
       ['go', pg.mode != 'append' && pg.skipParam], ['gO', pg.mode != 'append' && !pg.skipParam]] as const) if (on) need('E:' + f);
-    for (const [f, on] of [['g', r.paginate], ['a', tok], ['e', r.data != null], ['r', er], ['b', r.data != null || er], ['c', r.cache != null], ['o', r.order && (r.data != null || er)],
-      ['G', r.paginate && (r.data != null || er)], ['T', r.total && (r.data != null || er)], ['K', r.key && (r.data != null || er)], ['A', (r.key || r.ls) && (r.data != null || er)],
+    for (const [f, on] of [['g', pg], ['q', r.paginate?.mode == 'keyset'], ['f', r.each], ['x', r.fx], ['a', tok], ['e', r.data != null], ['r', er], ['b', r.data != null || er], ['c', r.cache != null], ['o', r.order && (r.data != null || er)],
+      ['G', pg && (r.data != null || er)], ['T', r.total && (r.data != null || er)], ['K', r.key && (r.data != null || er)], ['A', (r.key || r.ls) && (r.data != null || er)],
       ['w', r.when != null], ['s', r.select], ['t', r.total], ['l', r.ls], ['k', r.key], ['S', r.so && r.data != null]] as const) if (on) need('E:' + f);
     const s = r.scope ?? -1;
     if (!byScope.has(s)) { byScope.set(s, []); order.push(s); }
@@ -716,6 +728,16 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
       `  const E = (name, u, o, s) => {`,
       `    const meta = { loading: false, error: null, loadedAt: null }, empty = ${kl ? (F.has('k') && F.has('l') ? 'o.k || o.ls' : F.has('k') ? 'o.k' : 'o.ls') + ' ? [] : null' : 'null'};`,
       `    ($.$r ??= {})[name] = empty; ($.$meta ??= {})[name] = meta;`,
+      // a `for` resource (res-each.ts): loading while an item has a URL (its request, the runtime's, not sent yet); none:
+      // loaded once the list's own resource is
+      ['f', `    if (o.f) {`],
+      ['f', `      let y, n = 0; try { y = !o.w || !!o.w(s); } catch { y = false; }`],
+      ['f', `      if (y) { try { const l = o.f[0](s) ?? []; for (const x of Array.isArray(l) ? l : [...l]) if (x && typeof x == "object") try { u(Object.assign(Object.create(s), { [o.f[1]]: x })) != null && n++; } catch {} } catch {}`],
+      ['f', `        meta.loading = n > 0; if (!n && (!o.f[2] || $.$meta[o.f[2]]?.loadedAt)) meta.loadedAt = new Date(); }`],
+      ['f', `      return;`],
+      ['f', `    }`],
+      // keyset pages (res-keyset.ts, res-pager.ts `wrap`): before the first page
+      ['q', `    if (o.q) Object.assign(meta, { from: null, to: null, pages: null, hasPrev: false, hasNext: false }, o.q > 1 ? { page: 1 } : {});`],
       `    let url; try { url = ${F.has('w') ? 'o.w && !o.w(s) ? null : ' : ''}u(s); } catch { url = null; }`,
       ['g', `    const g = o.g; let q = 1;`],
       ['g', `    if (g) {`],
@@ -739,7 +761,7 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
       ['T', `      const n = o.t && ${L.at}(o.t, b);`],
       ['b', `      $.$r[name] = v ?? null;`],
       ['T', `      if (o.t) meta.total = n == null ? null : +n;`],
-      ['b', `      meta.loadedAt = new Date();`],
+      ['b', `      meta.loadedAt = ${F.has('x') ? 'o.x ? null : ' : ''}new Date();`],
       ['G', `      if (g) {`],
       ['G', `        const k = $.$r[name].length, p = meta.total != null ? Math.max(1, Math.ceil(meta.total / g.z)) : null${gy ? `, y = g.y && b ? !!${L.at}(g.y, b) : null` : ''};`],
       ['G', !ga ? '' : `        ${gn ? 'if (g.a) ' : ''}Object.assign(meta, { pages: p, from: +!!k, to: k, hasNext: ${gy ? 'y ?? ' : ''}k >= g.z });`],
@@ -747,6 +769,8 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
       ['G', `      }`],
       ['b', `      return;`],
       ['b', `    }`],
+      // (`file:`: never loaded)
+      ['x', `    if (o.x) return;`],
       // the page-load cache (res-cache.ts): an entry not too old shows while the load runs
       ['c', `    if (o.c != null && url) try {`],
       ['c', `      const c = JSON.parse(sessionStorage.getItem("sn:c:" + JSON.stringify([url, ${F.has('s') ? 'o.s ?? null' : 'null'}, ${F.has('t') ? 'o.t ?? null' : 'null'}])));`],
@@ -810,8 +834,9 @@ export function firstFrame(ir: DrawIn['ir'], fns: string[], has: (t: number) => 
   // resources the first frame knows: no embedded data and no page-load cache, so not loaded yet: their value is the
   // empty one (res.ts); their status too when the URL is known at build time and no token or pager is involved
   const rs = new Map<string, ResourceDef>();
-  // (not one the early script (the head file) requests: its response may be there first, rt/handover.ts)
-  for (const r of ir.resources) if (r.data == null && r.cache == null && !early.has(r.name)) rs.set(r.name, r);
+  // (not one the early script (the head file) requests: its response may be there first, rt/handover.ts; nor a `for`
+  // resource, whose status its list decides, res-each.ts)
+  for (const r of ir.resources) if (r.data == null && r.cache == null && !early.has(r.name) && !r.each) rs.set(r.name, r);
   const metas = new Map<string, object | Unknown>();
   const metaOf = (n: string) => {
     let m = metas.get(n);
