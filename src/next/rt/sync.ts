@@ -66,7 +66,7 @@ const parse = (d: string): unknown => { try { return JSON.parse(d); } catch { re
  * events so far (`[name, data]`, in order), the names it listens to, `f` (set here: each event's from then on), `e` it
  * failed. Taken once, by the page's first connect to its URL.
  */
-interface Early { s: EventSource; b: [string, string][]; n: string[]; f?: (n: string, d: string) => void; e?: 1 }
+interface Early { s: EventSource; b: [string, string][]; n: string[]; t: number; f?: (n: string, d: string) => void; e?: 1 }
 const early = (): Map<string, Early> | undefined => (globalThis as any)[Symbol.for('sinter.es')];
 
 /**
@@ -247,7 +247,7 @@ function conn(pg: Pg, url: string): Conn {
   /** the next wait, its timer; hidden by `pagehide`; open once; when it opened (null: not since the last connect),
    * when a drop last reconnected at once, when the last event came, the heartbeat check's timer; `quiet`: the next
    * open reloads quietly (a reconnect sinter forced) */
-  let pc: AbortController | undefined, adopted = false, backoff = 1000, timer: unknown = null, gone = false, ever = false, at: number | null = null, quick = -Infinity, last = 0, idle: unknown = null, quiet = false;
+  let pc: AbortController | undefined, since = Infinity, backoff = 1000, timer: unknown = null, gone = false, ever = false, at: number | null = null, quick = -Infinity, last = 0, idle: unknown = null, quiet = false;
   const c: Conn = {
     t: null, st: 'connecting', s: [], hb: 0,
     l: (n) => c.t?.listen?.(n),
@@ -280,7 +280,7 @@ function conn(pg: Pg, url: string): Conn {
     if (pg.x) return;
     // (the first connect takes the stream the first module opened for the URL, if any: no transport of the app's)
     const own = cfg.transport?.(url), m = !ever && !own ? early() : void 0, k = m && new URL(url, href()).href, x = k ? m!.get(k) : void 0;
-    if (x) { m!.delete(k!); adopted = true; }
+    if (x) { m!.delete(k!); since = x.t; }
     const t = (c.t = own ?? es(x));
     t.connect(url, (n, p) => {
       last = now();
@@ -298,13 +298,13 @@ function conn(pg: Pg, url: string): Conn {
       if (DEV && !own) pg.dv?.o?.(url);
       // events sent while disconnected are lost: everything this stream feeds reloads. The first open: what the page
       // had before it (data in its HTML, a load answered sooner) missed the events sent meanwhile, and reloads quietly;
-      // a load still in flight was asked as the stream connected. A stream the first module opened connected before the
-      // page asked anything: only the data in its HTML (res-embed.ts `e`) is older
+      // a load still in flight was asked as the stream connected. A stream the first module opened: what loaded before
+      // it was opened (its `t`), and the data in the HTML (res-embed.ts `e`)
       for (const n of new Set(c.s.map(([e]) => e.r))) {
         const r = n && pg.rs?.[n];
         if (!r) continue;
         if (re && !hush) refresh(r);
-        else if (r.meta.loadedAt && !r.meta.loading && (!adopted || r.e)) refresh(r, 0, 1);
+        else if (r.meta.loadedAt && !r.meta.loading && (r.e || +r.meta.loadedAt < since)) refresh(r, 0, 1);
         else if (re) refresh(r);
       }
       arm();

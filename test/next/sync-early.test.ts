@@ -1,12 +1,13 @@
 // Streams opened early (user decision, phase 3, option d): the page's first module opens its `<sn-sync>` streams before
-// the mount asks anything, and keeps their events in order (rt/sync-open.ts, `self[Symbol.for('sinter.es')]`);
+// the wire pass (after the first paint), and keeps their events in order (rt/sync-open.ts, `self[Symbol.for('sinter.es')]`);
 // the page's first connect takes the stream over (rt/sync.ts): the events so far first, in order, then the live ones.
-// The stream connected before the page asked anything, so its first open reloads only the data in the page's HTML,
-// not a load that was in flight. The generated `open(…)` calls run here against a stand-in EventSource.
+// Its first open reloads what loaded before it was opened and the data in the page's HTML, not a load that was in
+// flight. The generated `open(…)` calls run here against a stand-in EventSource.
 import { afterEach, describe, expect, test } from 'vitest';
 import { compileParts } from '../../src/compiler/index.js';
 import { generatePage } from '../../src/next/gen/index.js';
 import { cfg } from '../../src/next/rt/api.js';
+import { env, setEnv } from '../../src/next/rt/env.js';
 import { open } from '../../src/next/rt/sync-open.js';
 import { mockRequests, render } from '../../src/testing/index.js';
 
@@ -43,12 +44,16 @@ function runOpens(code: string, o: { prerendering?: boolean; transport?: unknown
   Object.defineProperty(cfg, 'transport', { value: o.transport ?? null, configurable: true, writable: true });
   g.EventSource = FakeES;
   (document as any).prerendering = !!o.prerendering;
+  // the opens wait for the first paint (a frame, then a task): both at once here; the minute's close never comes
+  const was = { ...env };
+  setEnv({ frame: (f: () => void) => f(), setTimeout: (f: () => void, ms: number) => (ms ? 0 : f()) } as never);
   try {
     for (const m of code.matchAll(/\bopen\(("[^"]*"), (\[[^\]]*\])\);/g)) open(JSON.parse(m[1]!), JSON.parse(m[2]!));
   } finally {
     if (d) Object.defineProperty(cfg, 'transport', d); else delete (cfg as any).transport;
     g.EventSource = es;
     (document as any).prerendering = pre;
+    setEnv(was);
   }
   return FakeES.all.slice(n);
 }
@@ -64,7 +69,7 @@ const names = (root: ParentNode) => [...root.querySelectorAll('li')].map((l) => 
 afterEach(() => { delete (globalThis as Record<symbol, unknown>)[ES]; FakeES.all = []; });
 
 describe('the first module opens the streams', () => {
-  test('each constant URL once, before the mount, with credentials, listening to the names its events map and the heartbeat', () => {
+  test('each constant URL once, after the first paint, with credentials, listening to the names its events map and the heartbeat', () => {
     const code = firstOf(page(LIST + '<sn-sync src="/api/events"><sn-event name="other" resource="people" op="refresh"></sn-event></sn-sync>'));
     expect(code.indexOf('open("/api/events"')).toBeLessThan(code.indexOf('page('));
     const [es, ...more] = runOpens(code);
@@ -114,6 +119,19 @@ describe('the page takes the stream over', () => {
     expect(names(r.root)).toEqual(['Ada', 'Di']);
     expect((r.app.page as any).$meta.people.live).toBe('open');
     expect(requests.calls.filter((c) => c.path == '/api/people')).toHaveLength(1);
+  });
+
+  test('a load answered before the stream was opened is reloaded once, quietly', async () => {
+    const es = runOpens(firstOf(page(LIST))!)[0]!;
+    // (opened after the load answered: the clock render() drives starts sooner)
+    (globalThis as any)[ES].get(es.url).t = 8.64e15;
+    const requests = mockRequests({ 'GET /api/people': [{ id: 1, name: 'Ada' }] });
+    const r = await render(page(LIST), { backend: 'next', requests, url: location.href });
+    await r.settle();
+    es.open();
+    await r.settle();
+    expect(requests.calls.filter((c) => c.path == '/api/people')).toHaveLength(2);
+    expect((r.app.page as any).$meta.people.loading).toBe(false);
   });
 
   test('the data in the page\'s HTML is older than the stream: reloaded once, quietly', async () => {

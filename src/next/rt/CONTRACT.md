@@ -1169,15 +1169,17 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
 - Dev: warnings 28 (an event that threw), 29 (missing key fields), 33 (an item into a keyless list), 18 through
   `DevHooks.o` (an EventSource stream over HTTP/1.1, shared/dev.ts `protocolOf`).
 - Early streams (user decision, phase 3, option d): the page's first module opens each `<sn-sync>` stream whose URL is
-  a constant before `page(…)` (sync-open.ts `open(url, names)`, the generator's), when no `transport` is configured
-  (the config module ran first) and the page is not prerendered: an EventSource with credentials, listening to the
-  mapped names and `heartbeat`, its events kept in order in `self[Symbol.for('sinter.es')]` (absolute URL ->
-  `{ s, b, n, f?, e? }`); closed if nothing took it at `pagehide` or after a minute. sync.ts's first connect to the
-  URL takes it: its state (open; failed: `lost`, the probe and backoff), then its events so far in order, then the
-  live ones. It connected before the mount asked anything, so its first open reloads (quietly) only data from the
-  page's HTML (res-embed.ts sets `e`); a load in flight is not asked again. Names app code listens to (`on`) are
-  subscribed once it is taken (their earlier events are not kept). Not from the build's head file: on Caley the
-  head file was a new parser-blocking request (no early requests there), 50 to 70 ms later on contacts (gate,
-  phase 3). Pages without streams import nothing of it.
+  a constant (sync-open.ts `open(url, names)`, called by the generator before `page(…)`), after the first paint (a
+  frame, then a task) and before the wire pass, when no `transport` is configured (the config module ran first) and
+  the page is not prerendered: an EventSource with credentials, listening to the mapped names and `heartbeat`, its
+  events kept in order in `self[Symbol.for('sinter.es')]` (absolute URL -> `{ s, b, n, t, f?, e? }`); closed if
+  nothing took it at `pagehide` or after a minute. sync.ts's first connect to the URL takes it: its state (open;
+  failed: `lost`, the probe and backoff), then its events so far in order, then the live ones. Its first open reloads
+  (quietly) what loaded before the stream was opened (`t`) and data from the page's HTML (res-embed.ts sets `e`); a
+  load in flight as it was opened is not asked again (main's rule, with the stream opened while the loads run). Names
+  app code listens to (`on`) are subscribed once it is taken (their earlier events are not kept). Not opened before the
+  first paint: on HTTP/1 its connection competes with the page's files (Caley mail, 7 runs: FCP +32 ms; opened after
+  the paint it is level with no early stream over 11 runs, HTTP/1 and HTTP/2). Not from the build's head file: on Caley the head file was a new parser-blocking request (no early requests
+  there), 50 to 70 ms later on contacts (gate, phase 3). Pages without streams import nothing of it.
 - Not here: the stream handover of swaps (main's sse-handover.ts: navigation, phase 3), main's journal (writes made
   while a load runs replayed on its response) and its version check on every reload of a stream page.
