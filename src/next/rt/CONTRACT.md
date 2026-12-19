@@ -103,7 +103,9 @@ Import the functions, never `globalThis` timers or `fetch` directly. req.ts's `R
 
 - **`resource(pg, name, url, o)`** returns a `Res`: `name`, `data` (`$.$r.<name>`, a getter on the page scope),
   `meta` (`$.$meta.<name>`, the same object: `loading`, `error` (`SinterError` | null), `loadedAt` (Date | null: null
-  until the server answers on this page, as main's), `total` (with `o.t`)), `load()`. Made once per page and name
+  until the server answers on this page, as main's), `total` (with `o.t`), `live` (sync.ts); `total` and `live` are
+  null from the mount, so a helper that reads the status whole sees docs/diagnostics.md SN303's fields, as main's;
+  the draw's status has them only where its code reads a status whole or those fields, emit-draw.ts `E:M`), `load()`. Made once per page and name
   (`pg.rs`); every call (both passes) binds `r.c(C.t)` on `o.d`: the paint pass's run is the first load, the wire
   pass's makes the reload effect. Marks go through `mark()` whatever the pass (core decides what a mark before the
   wire pass costs).

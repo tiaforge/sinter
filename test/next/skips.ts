@@ -48,9 +48,8 @@ const DRAW_RENDERERS = draw('components\' early renderers (`<name>.early.ts`): t
 const DRAW_EARLY_OFF = draw('`data-sn-early="off"` on a component use: the draw renders the use anyway');
 const DRAW_LOADED_AT = draw('`$meta.<name>.loadedAt` as a value over embedded data: the draw writes its own time, the runtime then writes its own (the text changes after the takeover; main leaves it to the page module). (Also: a paginated embedded list\'s empty state is drawn, as the runtime shows it at mount)');
 // next differs from main here (by design, or its runtime: to review)
-const DIFF_CLOCK = differs('`relative()` over embedded data: the draw writes it with the browser\'s clock (`$.$now`, rt/clock.ts), where main leaves it to the page module');
-const DIFF_DRAWS_MORE = differs('the draw shows what the runtime shows at mount where main\'s early script left it to the page module: a `when` over constant state, a paginated list\'s loading branch');
-const DIFF_META = differs('a status read whole by a helper: next\'s `$meta.<name>` has no `total` / `live` fields at mount (main\'s are null), in the runtime as in the draw');
+const DIFF_CLOCK = differs('`relative()` over embedded data: the draw writes it with the browser\'s clock (`$.$now`, rt/clock.ts), where main leaves it to the page module; accepted by the user (2026-12-19)');
+const DIFF_DRAWS_MORE = differs('the draw shows what the runtime shows at mount where main\'s early script left it to the page module: a `when` over constant state, a paginated list\'s loading branch, a paginated list\'s whole status read by a helper (its pager fields are drawn); accepted by the user (2026-12-19)');
 const ROWS_REPLACED = later('none yet', 'unkeyed rows over a let whose helper returns new objects at every call: the wire pass evaluates the let again and replaces every row (list.ts keys an object item by identity; main adopts them by position), after the draw as without it');
 const WARN_39 = later('none yet', 'dev warning 39 (a compute result in the page that is not usable): rt/computed.ts has none (the dev module\'s, not generated)');
 const WARN_ANCHORS = later('none yet', 'dev warnings 1, 2 and 31 (a stripped, duplicated or unpaired anchor): next\'s dom.ts has none');
@@ -121,7 +120,7 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'with `cache`: only in a tab that has not cached this resource (its rows would be there at mount)': CACHE_KEY,
     'with `cache`: an entry without data is what the early file writes in, so the branch stays early': CACHE_KEY,
     'a `when` over state, or a status field the early file does not know: left to the page module': DIFF_DRAWS_MORE,
-    'the whole status, as a helper reads it: every field as at mount': DIFF_META,
+    'the whole status, as a helper reads it: every field as at mount': DIFF_DRAWS_MORE,
   },
   'test/behaviour/early-paginated.test.ts': {
     'keyset: the early file requests the first page; the runtime takes it (no second request), $meta as after a normal first load; paging goes on': EARLY,

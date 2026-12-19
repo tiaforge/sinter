@@ -84,7 +84,7 @@ describe('hit and miss', () => {
     now += 1000;
     const two = visit();
     expect(two.painted).toEqual(ADA.items);
-    expect(two.r.meta).toEqual({ loading: true, error: null, loadedAt: null });
+    expect(two.r.meta).toEqual({ loading: true, error: null, total: null, live: null, loadedAt: null });
     expect(sent).toHaveLength(2);
     sent[1]!.ok({ items: [{ id: 3, name: 'Linus' }] });
     await settle();

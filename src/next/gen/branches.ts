@@ -187,14 +187,14 @@ export function branches({ ir, fns, templates, html, apis }: BranchInput): Branc
         if (!a.has(k)) throw new Need(k);
         signedOut = !a.get(k);
       }
-      const more = { ...(r.total != null ? { total: null } : {}), ...(r.paginate ? { pages: null, from: null, to: null, hasPrev: false, hasNext: false } : {}) };
+      const more = { ...(r.paginate ? { pages: null, from: null, to: null, hasPrev: false, hasNext: false } : {}) };
       // `loaded`: as it will most likely be once it has answered with a token stored: some object, not known
       // further (a list's length is not known)
       if (loaded && on && t && !signedOut) {
         if (empty) throw new Unknown();
         loaded.add(name);
-        s = { data: opaque(), meta: { loading: false, error: null, loadedAt: new Date(0), ...more } };
-      } else s = { data: empty, meta: { loading: on && !signedOut, error: null, loadedAt: signedOut ? new Date(0) : null, ...more } };
+        s = { data: opaque(), meta: { loading: false, error: null, total: null, live: null, loadedAt: new Date(0), ...more } };
+      } else s = { data: empty, meta: { loading: on && !signedOut, error: null, total: null, live: null, loadedAt: signedOut ? new Date(0) : null, ...more } };
       state.set(name, s);
       return s;
     };

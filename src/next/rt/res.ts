@@ -28,8 +28,10 @@ export interface ResMeta {
   error: SinterError | null;
   /** when the server last answered (as main's: null before a load on this page, so cached data is not "loaded") */
   loadedAt?: Date | null;
-  /** the count `total` names in the response; absent without one */
+  /** the count `total` names in the response; null without one (docs/diagnostics.md SN303: every field there from the mount, as main's) */
   total?: number | null;
+  /** the worst state of the streams that feed it (sync.ts); null without one */
+  live?: unknown;
 }
 
 /** A resource at run time (what extensions and `instance(doc).resource(name)` see). */
@@ -145,7 +147,7 @@ export function resource(pg: Page, name: string, url: Fn, o: ResOpts): Res {
   }
   let r = all[name];
   if (!r) {
-    const $ = pg.$, s = C.s ?? $, meta: ResMeta = { loading: false, error: null, loadedAt: null },
+    const $ = pg.$, s = C.s ?? $, meta: ResMeta = { loading: false, error: null, total: null, live: null, loadedAt: null },
       mk = (p: string) => { const n = pg.ps.x[p + name]; n != null && mark(pg, n); },
       empty = () => (o.k || o.ls ? [] : null),
       m = () => mk('$meta.'),

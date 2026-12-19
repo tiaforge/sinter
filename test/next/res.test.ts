@@ -79,13 +79,13 @@ describe('loading', () => {
     expect(made[1]).toBe(r);
     expect(sent.map((x) => x.r.url)).toEqual(['http://localhost/api/items?tag=a']);
     expect(pg.$.$r.items).toEqual([]);
-    expect(r.meta).toEqual({ loading: true, error: null, loadedAt: null });
+    expect(r.meta).toEqual({ loading: true, error: null, total: null, live: null, loadedAt: null });
     sent[0]!.ok({ data: { total: '7', items: [{ id: 1, name: 'b' }, { id: 2, name: null }, { id: 3, name: 'a10' }, { id: 1, name: 'a9' }, { id: 4, name: 'a2' }] } });
     await settle();
     expect(pg.$.$r.items.map((x: any) => x.id)).toEqual([3, 1, 4, 2]);
     expect(r.data).toBe(pg.$.$r.items);
     expect(pg.$.$meta.items).toBe(r.meta);
-    expect(r.meta).toEqual({ loading: false, error: null, loadedAt: new Date(NOW), total: 7 });
+    expect(r.meta).toEqual({ loading: false, error: null, live: null, loadedAt: new Date(NOW), total: 7 });
     // the binding saw the data and the meta change (a mark reached it)
     expect(seen.at(-1)).toEqual([r.data, false]);
   });
@@ -246,7 +246,7 @@ describe('signed out', () => {
     const { r, seen } = mount({ k: ['id'] });
     expect(sent).toHaveLength(0);
     expect(r.data).toEqual([]);
-    expect(r.meta).toEqual({ loading: false, error: null, loadedAt: new Date(NOW) });
+    expect(r.meta).toEqual({ loading: false, error: null, total: null, live: null, loadedAt: new Date(NOW) });
     expect(seen).toEqual([[[], false], [[], false]]);
   });
 
@@ -272,7 +272,7 @@ describe('signed out', () => {
     await settle();
     expect(local.has('tok')).toBe(false);
     expect(r.data).toEqual([]);
-    expect(r.meta).toEqual({ loading: false, error: null, loadedAt: new Date(NOW) });
+    expect(r.meta).toEqual({ loading: false, error: null, total: null, live: null, loadedAt: new Date(NOW) });
     expect(failed).not.toHaveBeenCalled();
     expect(sent).toHaveLength(1);
   });

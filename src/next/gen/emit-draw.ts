@@ -417,8 +417,13 @@ function resources(d: DrawIn, early: Set<string>, F: (i: number) => string, need
   const fnsOf = (r: ResourceDef) => [r.call ? r.call.args : r.u, r.when, r.then, r.each?.list, r.body].filter((x): x is number => x != null).map((i) => fns[i]!);
   const all = (f: string) => /\$\.\$(?:r|meta)\b(?!\.[A-Za-z_$])/.test(f) || /(?<![\w$.])\$(?![\w$.])/.test(f.replace(/^\(\$(?:, \w+)?\) =>/, '').replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g, '""'));
   const want = new Set<string>(), todo = [...reads];
+  // (a status read whole, or its `total` / `live`: the status has every field of res.ts's at mount, null; else they
+  // are left out, `E:M`)
+  // (the scope passed on, as `all`, but not into an init's own arrow, `(($) => …)($)`)
+  const whole = (f: string) => /\$\.\$meta\b(?!\.[A-Za-z_$])|\$\.\$meta\.[A-Za-z_$][\w$]*(?![\w$]|\??\.(?!(?:total|live)\b)[A-Za-z_$])/.test(f) || all(f.replace(/\(\$\) =>|\)\(\$\)/g, ''));
   while (todo.length) {
     const f = todo.pop()!;
+    if (whole(f)) need('E:M');
     const names = all(f) ? ir.resources.map((r) => r.name) : [...f.matchAll(/\$\.\$(?:r|meta)\.([A-Za-z_$][\w$]*)/g)].map((m) => m[1]!);
     // (a `for` resource's list's own resource too: its `loadedAt` decides an empty list's, res-each.ts)
     for (const n of names) if (!want.has(n)) { want.add(n); for (const r of ir.resources) if (r.name == n) todo.push(...fnsOf(r), ...(r.each?.of ? [`$.$meta.${r.each.of}`] : [])); }
@@ -733,7 +738,7 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
     const [ga, gn, gy, gm, gM, go, gO] = ['ga', 'gn', 'gy', 'gm', 'gM', 'go', 'gO'].map((f) => F.has(f));
     inner.push(...x(
       `  const E = (name, u, o, s) => {`,
-      `    const meta = { loading: false, error: null, loadedAt: null }, empty = ${kl ? (F.has('k') && F.has('l') ? 'o.k || o.ls' : F.has('k') ? 'o.k' : 'o.ls') + ' ? [] : null' : 'null'};`,
+      `    const meta = { loading: false, error: null${F.has('M') ? ', total: null, live: null' : ''}, loadedAt: null }, empty = ${kl ? (F.has('k') && F.has('l') ? 'o.k || o.ls' : F.has('k') ? 'o.k' : 'o.ls') + ' ? [] : null' : 'null'};`,
       `    ($.$r ??= {})[name] = empty; ($.$meta ??= {})[name] = meta;`,
       // a `for` resource (res-each.ts): loading while an item has a URL (its request, the runtime's, not sent yet); none:
       // loaded once the list's own resource is
@@ -852,7 +857,7 @@ export function firstFrame(ir: DrawIn['ir'], fns: string[], has: (t: number) => 
       const r = rs.get(n)!, w = r.when == null ? true : known(r.when), u = r.call ? r.call.args : r.u;
       if (!r.paginate && !tokenOf(r) && u != null && !(w instanceof Unknown)) {
         const url = w ? known(u) : null;
-        if (!(url instanceof Unknown)) metas.set(n, (m = Object.freeze({ loading: url != null, error: null, loadedAt: null })));
+        if (!(url instanceof Unknown)) metas.set(n, (m = Object.freeze({ loading: url != null, error: null, total: null, live: null, loadedAt: null })));
       }
     }
     return m;
