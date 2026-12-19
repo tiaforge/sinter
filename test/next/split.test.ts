@@ -4,7 +4,7 @@
 // replayed, a form or a handled link held, a plain link left alone, a branch whose template is the rest's waiting).
 import { afterEach, describe, expect, test } from 'vitest';
 import { config } from '../../src/runtime/config.js';
-import { mockRequests, render } from '../../src/testing/index.js';
+import { memoryStorage, mockRequests, render } from '../../src/testing/index.js';
 import { generatePage, type GenOpts } from '../../src/next/gen/index.js';
 import { compileParts } from '../../src/compiler/index.js';
 import type { NextApp } from '../../src/testing/next.js';
@@ -69,6 +69,48 @@ describe('the split: before the rest module arrives', () => {
     await r.flush();
     expect(text(r, 'p')).toBe('12');
     expect(r.navigations).toEqual([new URL('/next', document.baseURI).href]);
+  });
+
+  test('navigate() to this page from a resource\'s `then`: in the page before the rest module ran, and after it (Caley mail)', async () => {
+    // (Caley mail: the lists' `then` put the view in the URL with navigate(…, { replace: true }) before the rest module
+    // ran; the browser loaded the page again, and every request of the first load was made twice)
+    const requests = mockRequests({ 'GET /api/a': { v: 2 }, 'GET /api/b': { v: 3 } });
+    const r = await render(`<sn-resource name="a" src="/api/a" then="navigate('?v=' + $result.v, { replace: true })"></sn-resource>
+      <sn-resource name="b" src="/api/b" then="navigate('/other?v=' + $result.v)"></sn-resource>
+      <p data-sn-text="$url.v"></p><button data-sn-on-click="navigate('?v=9')">x</button>`, { ...late, requests, url: 'http://localhost/' });
+    await r.settle();
+    // elsewhere: the browser's; this page: in the page (the first render has the same-page links: a \`then\` calls navigate())
+    expect(r.navigations).toEqual(['http://localhost/other?v=3']);
+    expect(r.url()).toBe('http://localhost/?v=2');
+    expect(text(r, 'p')).toBe('2');
+    // the rest module's handlers set the store functions anew: navigate() stays in the page
+    app(r).rest();
+    await r.flush();
+    r.root.querySelector('button')!.click();
+    await r.settle();
+    expect(r.navigations).toEqual(['http://localhost/other?v=3']);
+    expect(r.url()).toBe('http://localhost/?v=9');
+    expect(text(r, 'p')).toBe('9');
+  });
+
+  test('…and from the paint pass (data the page has at once: `cache`), split or built whole: in the page', async () => {
+    const html = `<sn-resource name="a" src="/api/a" cache then="navigate('?v=' + a.v, { replace: true })"></sn-resource>
+      <p data-sn-text="$url.v"></p><button data-sn-on-click="navigate('?v=9')">x</button>`;
+    const session = memoryStorage();
+    const first = await render(html, { backend: 'next', session, requests: mockRequests({ 'GET /api/a': { v: 1 } }), url: 'http://localhost/' });
+    await first.settle();
+    for (const o of [late, { backend: 'next' } as const]) {
+      const requests = mockRequests({ 'GET /api/a': { v: 1 } });
+      const r = await render(html, { ...o, session, requests, url: 'http://localhost/' });
+      await r.settle();
+      expect(r.url()).toBe('http://localhost/?v=1');
+      if (o == late) { app(r).rest(); await r.settle(); }
+      r.root.querySelector('button')!.click();
+      await r.settle();
+      expect(r.navigations).toEqual([]);
+      expect(r.url()).toBe('http://localhost/?v=9');
+      expect(text(r, 'p')).toBe('9');
+    }
   });
 
   test('a branch on state only handlers write opens from a queued click; its template is the rest module\'s', async () => {

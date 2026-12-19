@@ -206,13 +206,19 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   const formats = parts.helpers.builtin.some((h) => FORMATTERS.includes(h));
   const readsLocale = parts.fns.some((f) => /\$\.\$locale\b/.test(f));
   const urls = readsUrl(ir, parts.fns) || ir.si?.f != null, urlThen = ir.resources.some((r) => r.then != null && /\$\.\$[ul]\(/.test(parts.fns[r.then]!));
+  // a resource's `then` that calls navigate() on a page with same-page links (Caley mail: the view into the URL): they are
+  // the first render's (before its resources), else a `then` that runs before the rest module (or, a page built whole,
+  // in the paint pass before the links) loads the page again
+  const reads = urls && ir.urlReads?.length ? JSON.stringify(ir.urlReads) : null;
+  const navThen = !!reads && ir.resources.some((r) => r.then != null && /\$f\.navigate\(/.test(parts.fns[r.then]!));
   const setup = [
     // a dev build: the dev module's hooks first (rt/dev.ts)
     ...(dev ? [`${im.rt('dev', 'dev')}(${P()});`] : []),
     ...apisCall(cx, opts, ir.resources.length > 0 || ir.actions.length > 0 || !!ir.si),
     ...(urls ? [`${im.rt('url', 'url')}(${P()}${ir.path?.length || ir.urlArrays?.length ? `, ${JSON.stringify(ir.path ?? [])}` : ''}${ir.urlArrays?.length ? `, ${JSON.stringify(ir.urlArrays)}` : ''});`] : []),
     // (`$url`'s writes: the rest module's, unless code the first render runs writes it: a resource's `then`)
-    ...(urls && (!opts.split || urlThen) ? [`${im.rt('url-write', 'writes')}(${P()});`] : []),
+    ...(urls && (!opts.split || urlThen || navThen) ? [`${im.rt('url-write', 'writes')}(${P()});`] : []),
+    ...(navThen ? [`${im.rt('query-links', 'same')}(${P()}, ${reads});`] : []),
     ...(lang && (formats || readsLocale) ? [`${im.rt('helpers', '$lang')}(${JSON.stringify(lang)});`] : []),
     // `$locale` read or written (locale.ts): after `$lang`, which it reads
     ...(readsLocale ? [`${im.rt('locale', 'locale')}(${P()});`] : []),
@@ -258,7 +264,8 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   // props the same values again keep a component's subtree (props.ts): pages with choices or a component's definition
   const comps = [...ir.roots, ...ir.templates.flatMap((t) => t?.nodes ?? [])].some((nd) => nd.b.some((b) => b.k == 'ch' || (b.k == 'for' && ir.templates[b.x!]?.item?.startsWith('$p'))));
   const links = () => [
-    ...(urls && ir.urlReads?.length ? [`  ${imr.rt('query-links', 'same')}(${P()}, ${JSON.stringify(ir.urlReads)});`] : []),
+    // (again after the handlers when the first render has them: theirs replace the store functions)
+    ...(reads ? [`  ${imr.rt('query-links', 'same')}(${P()}, ${reads});`] : []),
     ...(lists ? [`  ${imr.rt('focus', 'focus')}(${P()});`] : []),
     // (a page with actions: an action's twin in an if's new branch takes it over, focus.ts `twins`)
     ...(lists && [im, imr].some((i) => i.specifiers().includes(`${RT}act`)) ? [`  ${imr.rt('focus', 'twins')}(${P()});`] : []),
@@ -273,7 +280,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   const data = new Set(dataD.keys());
   const dataOf = (ts: number[]) => `{ ${ts.map((t) => `${t}: ${JSON.stringify(dataD.get(t))}`).join(', ')} }`;
   const restBody = [
-    ...(split && urls && !urlThen ? [`  ${imr.rt('url-write', 'writes')}(${P()});`] : []),
+    ...(split && urls && !urlThen && !navThen ? [`  ${imr.rt('url-write', 'writes')}(${P()});`] : []),
     // `page()` (res-page.ts): what only an interaction calls
     ...(split && paged ? [`  ${imr.rt('res-page', 'pagers')}(${P()});`] : []),
     // the page-load cache's writes (res-cache-write.ts)

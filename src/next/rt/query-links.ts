@@ -10,11 +10,14 @@ import type { Page } from './core.js';
 import { env, href, navigate, pushState, replace, replaceState } from './env.js';
 import type { Loc } from './url.js';
 
-/** Same-page links on page `pg` (after url-write.ts's `writes(pg)`): `reads` the parameters the page reads. Once. */
-export function same(pg: Page & { ul?: Loc; fx?: object; ql?: 1 }, reads: string[]): void {
+/**
+ * Same-page links on page `pg` (after url-write.ts's `writes(pg)`): `reads` the parameters the page reads. Once; called
+ * again (the rest module's, after its handlers set the store functions anew) it adds `navigate` again.
+ */
+export function same(pg: Page & { ul?: Loc; fx?: object; ql?: object }, reads: string[]): void {
   const l = pg.ul;
-  if (!l?.p || pg.ql) return;
-  pg.ql = 1;
+  if (!l?.p) return;
+  if (pg.ql) return void (pg.fx = { ...pg.fx, ...pg.ql });
   /** a query without the parameters `drop`, each name's values together in their order: equal for equal queries */
   const key = (u: URL, drop: string[] = []) => {
     const q = new URLSearchParams(u.search);
@@ -49,5 +52,5 @@ export function same(pg: Page & { ul?: Loc; fx?: object; ql?: 1 }, reads: string
   n.addEventListener('click', click as EventListener);
   pg.o.push(() => n.removeEventListener('click', click as EventListener));
   // `navigate()`: the same, else the browser's (fns.ts)
-  pg.fx = { ...pg.fx, navigate: (u: string, o?: { replace?: boolean }) => { const to = new URL(u, href()); follow(to, o?.replace) || (o?.replace ? replace : navigate)(to.href); } };
+  pg.fx = { ...pg.fx, ...(pg.ql = { navigate: (u: string, o?: { replace?: boolean }) => { const to = new URL(u, href()); follow(to, o?.replace) || (o?.replace ? replace : navigate)(to.href); } }) };
 }
