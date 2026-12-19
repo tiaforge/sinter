@@ -17,7 +17,7 @@ import { STYLE_BAD } from '../../shared/safe.js';
 import type { Binding, NodeDef, ResourceDef } from '../../ir.js';
 import type { Cx } from './emit-dom.js';
 import type { Imports } from './imports.js';
-import { tokenApi, urlStart } from './emit-res.js';
+import { takesAhead, tokenApi, urlStart } from './emit-res.js';
 import { SUBMIT_MARK } from './tpl-html.js';
 
 /** A page's draw module, or why it has none. */
@@ -65,6 +65,8 @@ export interface DrawIn {
    * tests them again)
    */
   holds?: Array<{ id: number; f: number; res: string[] }>;
+  /** next-page data on (GenOpts.ahead): a resource that takes what another page prefetched (rt/res-ahead.ts) draws it */
+  ahead?: true | readonly string[];
 }
 
 class Skip extends Error {}
@@ -417,6 +419,7 @@ function resources(d: DrawIn, early: Set<string>, F: (i: number) => string, need
   const fnsOf = (r: ResourceDef) => [r.call ? r.call.args : r.u, r.when, r.then, r.each?.list, r.body].filter((x): x is number => x != null).map((i) => fns[i]!);
   const all = (f: string) => /\$\.\$(?:r|meta)\b(?!\.[A-Za-z_$])/.test(f) || /(?<![\w$.])\$(?![\w$.])/.test(f.replace(/^\(\$(?:, \w+)?\) =>/, '').replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g, '""'));
   const want = new Set<string>(), todo = [...reads];
+  const gated = d.ahead ? cmpGated(ir, fns) : new Set<string>();
   // (a status read whole, or its `total` / `live`: the status has every field of res.ts's at mount, null; else they
   // are left out, `E:M`)
   // (the scope passed on, as `all`, but not into an init's own arrow, `(($) => …)($)`)
@@ -481,6 +484,10 @@ function resources(d: DrawIn, early: Set<string>, F: (i: number) => string, need
     if (er) o.push('r: 1');
     if (tok) o.push(`a: ${tok}`);
     if (r.cache != null) o.push(`c: ${r.cache || 0}`);
+    // (next-page data, res-ahead.ts: after the cache, as the runtime's extensions; not a pager's, whose meta the draw
+    // would not make, nor one whose data shows a component's script, `cmpGated`)
+    const pf = takesAhead(d.ahead, r) && !r.paginate && !gated.has(r.name);
+    if (pf) o.push('p: 1');
     if (r.paginate?.mode == 'keyset') o.push(`q: ${r.paginate.skipParam ? 2 : 1}`);
     else if (r.paginate) {
       // res-pager.ts: `pager` (numbered: its page from `$url.<model>`) or `append`; the URL gets their parameters
@@ -494,7 +501,7 @@ function resources(d: DrawIn, early: Set<string>, F: (i: number) => string, need
     const pg = r.paginate?.mode == 'keyset' ? undefined : r.paginate;
     if (pg) for (const [f, on] of [['ga', pg.mode == 'append'], ['gn', pg.mode != 'append'], ['gy', pg.more], ['gm', pg.mode != 'append' && pg.model], ['gM', pg.mode != 'append' && !pg.model],
       ['go', pg.mode != 'append' && pg.skipParam], ['gO', pg.mode != 'append' && !pg.skipParam]] as const) if (on) need('E:' + f);
-    for (const [f, on] of [['g', pg], ['q', r.paginate?.mode == 'keyset'], ['f', r.each], ['x', r.fx], ['a', tok], ['e', r.data != null], ['r', er], ['b', r.data != null || er], ['c', r.cache != null], ['o', r.order && (r.data != null || er)],
+    for (const [f, on] of [['g', pg], ['q', r.paginate?.mode == 'keyset'], ['f', r.each], ['x', r.fx], ['a', tok], ['e', r.data != null], ['r', er], ['b', r.data != null || er], ['c', r.cache != null], ['p', pf], ['P', !pf], ['o', r.order && (r.data != null || er)],
       ['G', pg && (r.data != null || er)], ['T', r.total && (r.data != null || er)], ['K', r.key && (r.data != null || er)], ['A', (r.key || r.ls) && (r.data != null || er)],
       ['w', r.when != null], ['s', r.select], ['t', r.total], ['l', r.ls], ['k', r.key], ['S', r.so && r.data != null]] as const) if (on) need('E:' + f);
     const s = r.scope ?? -1;
@@ -790,6 +797,10 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
       ['c', `    } catch {}`],
       // no URL: no load (the first run's URL is null as before); signed out of a token it needs: loaded empty
       `    if (url == null) return;`,
+      // next-page data (res-ahead.ts): an entry another page prefetched, under 30 s old, shows while the load runs (the
+      // runtime takes it: left in place; its key's undefined select and total are nulls, as the runtime's)
+      // (`o.p` only asked when a drawn resource takes none: `P`)
+      ['p', `    ${F.has('P') ? 'if (o.p) ' : ''}try { const c = JSON.parse(sessionStorage.getItem("sn:p:" + JSON.stringify([url, o.s, o.t]))); if (Date.now() - c.t < 3e4) { $.$r[name] = c.items;${F.has('t') ? ' if (o.t && meta.total !== c.total) meta.total = c.total;' : ''} } } catch {}`],
       ['a', `    if (o.a && tok == null${F.has('m') ? ` && (!o.a.r || o.a.r.some((p) => ${L.same}(p, ${L.path}(o.a.b, url))))` : F.has('S') ? ' && !o.a.r' : ''}) { $.$r[name] = empty;${F.has('t') ? ' if (o.t) meta.total = null;' : ''} meta.loadedAt = new Date(); return; }`],
       `    meta.loading = true;`,
       `  };`,
@@ -802,7 +813,7 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
         `${L.er}?.forEach((x) => x.p.then((r) => r.ok && /[/+]json\\b/i.test(r.headers.get("content-type")) && r.clone().json().then((v) => { x.b = v; ${L.rd}?.(); })).catch(Date));`,
       );
       // (again: what it drew goes, then the drawing; not once the runtime took the queue, nor over a visitor's events)
-      inner.push(`  ${L.rd} = () => { if (self.sn$q == ${L.Q} && !self.sn$e?.length) { for (let i = 1; i < ${L.Q}.length; i += 3) for (let n = ${L.Q}[i], x; n; n = n == ${L.Q}[i + 1] ? 0 : x) { x = n.nextSibling; n.remove(); } ${L.draw}(root); } };`);
+      inner.push(`  ${L.rd} = () => { if (self.sn$q === ${L.Q} && !self.sn$e?.length) { for (let i = 1; i < ${L.Q}.length; i += 3) for (let n = ${L.Q}[i], x; n; n = n == ${L.Q}[i + 1] ? 0 : x) { x = n.nextSibling; n.remove(); } ${L.draw}(root); } };`);
     }
     if (F.has('m')) outer.push(
       `const ${L.same} = (op, p) => { const a = op.split("/"), b = p.split("/"); return a.length == b.length && a.every((w, j) => w[0] == "{" || w == b[j]); };`,

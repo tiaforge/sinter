@@ -191,3 +191,54 @@ describe('`then` over cached or embedded data: the runtime shows the data (and r
     }
   });
 });
+
+// Next-page data (rt/prefetch.ts, rt/res-ahead.ts): a link followed after a hover, the page's data is in sessionStorage
+// (`sn:p:`) and the runtime shows it at mount (and revalidates). The draw draws it too (e2e/navigation's item: its first
+// paint, held for a morph, shows the prefetched title), and leaves the entry for the runtime to take.
+describe('next-page data: drawn as the runtime shows it at mount', () => {
+  const html = `<!doctype html><html lang="en" data-sn-path="/item/:id"><head><title>t</title></head><body>
+<sn-resource name="item" src="/api/items/{$url.id}" select="item"></sn-resource>
+<sn-resource name="tags" src="/api/tags" select="tags" key="id" total="count"></sn-resource>
+<h1 data-sn-text="item?.title ?? ''"></h1><p class="l" data-sn-text="'loading ' + $meta.item.loading + ' ' + ($meta.item.loadedAt == null)"></p>
+<ul><template data-sn-for="t in tags" data-sn-key="t.id"><li data-sn-text="t.name"></li></template></ul><b data-sn-text="$meta.tags.total"></b>
+</body></html>`;
+  const key = (u: string, s: string, t: string | null) => `sn:p:${JSON.stringify([u, s, t])}`;
+  const cases: Array<[string, boolean, true | string[]]> = [['an entry under 30 s old', true, true], ['an entry too old: not shown', false, true], ['only `item` takes one (the build\'s list): `tags` is not drawn from its entry', true, ['item']]];
+  for (const [what, fresh, ahead] of cases) {
+    test(what, () => {
+      FIXTURES['d-ahead'] = { html };
+      try {
+        const parts = () => compileFixture('d-ahead');
+        const opts = { format: 'function' as const, todo: 'skip' as const, ...fixtureOpts('d-ahead'), ahead };
+        const d = generatePage(parts(), { ...opts, draw: true, shareT: true });
+        expect(d.drawReason).toBeUndefined();
+        const t = Date.now() - (fresh ? 1000 : 31_000);
+        const put = () => {
+          sessionStorage.setItem(key('/api/items/2', 'item', null), JSON.stringify({ t, items: { title: 'Prefetched' }, total: null }));
+          sessionStorage.setItem(key('/api/tags', 'tags', 'count'), JSON.stringify({ t, items: [{ id: 1, name: 'a' }, { id: 2, name: 'b' }], total: 7 }));
+        };
+        history.replaceState(null, '', '/item/2');
+        setEnv({ href: () => 'http://localhost/item/2', fetch: () => new Promise<Response>(() => {}) });
+        put();
+        const alone = generatePage(parts(), opts), a = box(alone);
+        mount(alone, a);
+        expect(a.querySelector('h1')!.textContent).toBe(fresh ? 'Prefetched' : '');
+        put();
+        const b = box(d);
+        (new Function('sn$im', d.draw!)(sn$im) as (r: ParentNode) => unknown[])(b);
+        expect(b.querySelector('h1')!.textContent).toBe(fresh ? 'Prefetched' : '');
+        expect(b.querySelector('b')!.textContent).toBe(fresh && ahead === true ? '7' : '');
+        // (the entries are the runtime's to take)
+        expect(sessionStorage.getItem(key('/api/items/2', 'item', null))).not.toBeNull();
+        const nodes = [...b.querySelectorAll('*')];
+        mount(d, b);
+        expect(bare(b)).toBe(bare(a));
+        for (const e of nodes) expect(b.contains(e)).toBe(true);
+      } finally {
+        delete FIXTURES['d-ahead'];
+        sessionStorage.clear();
+        history.replaceState(null, '', '/');
+      }
+    });
+  }
+});

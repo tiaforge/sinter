@@ -75,6 +75,10 @@ export function actionTokens(cx: Cx, apis: ApisDef | null | undefined): void {
  * The resources' code (lines at indent `ind`): those of the page's scope first, then those of each state scope inside
  * the state calls around them. `pg`: the mount's page parameter.
  */
+/** Whether resource `r` takes what another page prefetched for it (rt/res-ahead.ts), next-page data `ahead` on (GenOpts.ahead). */
+export const takesAhead = (ahead: true | readonly string[] | undefined, r: ResourceDef): boolean =>
+  !!ahead && (ahead === true || ahead.includes(r.name)) && !r.call && !r.each && r.body == null && !r.fx && r.data == null && r.paginate?.mode != 'append';
+
 export function emitResources(cx: Cx, pg: () => string, apis: ApisDef | null | undefined, ind: string): string[] {
   const res = cx.ir.resources;
   if (!res.length) return [];
@@ -113,7 +117,7 @@ export function emitResources(cx: Cx, pg: () => string, apis: ApisDef | null | u
       else (cx.backs ??= []).push(r.name);
     }
     // next-page data (rt/res-ahead.ts): what another page prefetched for this request, after the cache's (newer)
-    if (cx.ahead && (cx.ahead === true || cx.ahead.includes(r.name)) && !r.call && !r.each && r.body == null && !r.fx && r.data == null && r.paginate?.mode != 'append') x.push(rt('res-ahead', 'ahead'));
+    if (takesAhead(cx.ahead, r)) x.push(rt('res-ahead', 'ahead'));
     // `refresh` (res-refresh.ts): before `then`, whose `ok` it calls for an unchanged response
     if (r.refresh != null) x.push(`${rt('res-refresh', 'refresh')}(${r.refresh})`);
     // on a page with a stream or a `refresh`, every load of a URL checks the version (main's versions: reloads are a

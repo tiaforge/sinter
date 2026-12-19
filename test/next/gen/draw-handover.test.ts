@@ -263,3 +263,45 @@ test('a response whose data shows a component\'s script: not drawn; the runtime 
     delete modules['/src/components/x-fill.html.script.js'];
   }
 });
+
+// A page whose drawing queues nothing (no list, no branch: e2e/navigation's item page): the runtime takes the queue
+// (`sn$q` 0) and the queue the draw kept is empty. A response that comes after is the runtime's: the draw must not
+// draw the page again over it (`[] == 0` is true: the test is `===`).
+test('a page with an empty queue: a response after the runtime took it is not drawn again over the runtime\'s', async () => {
+  FIXTURES['d-early-flat'] = {
+    html: `<!doctype html><html lang="en" data-sn-path="/item/:id"><head><title>t</title></head><body>
+<sn-resource name="item" src="/items/{$url.id}" select="item"></sn-resource>
+<h1 id="title" data-sn-text="item?.title ?? ''"></h1>
+</body></html>`,
+    apis: { main: { base: '/api', default: true, operations: { 'GET /items/{id}': {} } } },
+  };
+  try {
+    const gp = generatePage(compileFixture('d-early-flat', { backend: 'next' }), { format: 'function', todo: 'skip', ...fixtureOpts('d-early-flat'), early: {}, draw: true, shareT: true });
+    expect(gp.drawReason).toBeUndefined();
+    expect(gp.early?.early).toEqual(['item']);
+    const href = () => new URL('/item/2', location.href).href;
+    history.replaceState(null, '', '/item/2');
+    setEnv({ href, fetch: () => new Promise<Response>(() => {}), storage: () => localStorage });
+    let go = () => {};
+    new Function('self', 'location', 'localStorage', 'fetch', 'Map', gp.early!.script!)(globalThis, new URL(href()), localStorage,
+      () => new Promise<Response>((ok) => { go = () => ok(json({ item: { title: 'Item 2' } })); }), function () { return MAP; });
+    const draw = new Function('sn$im', gp.draw!)(sn$im) as (r: ParentNode) => unknown[];
+    const b = box(gen(false));
+    b.innerHTML = /<body>([\s\S]*)<\/body>/.exec(gp.html)![1]!;
+    b.querySelector('#sn-d')?.remove();
+    draw(b);
+    expect(b.querySelector('h1')!.textContent).toBe('');
+    mount(gp, b);
+    expect(g.sn$q).toBe(0);
+    const h1 = b.querySelector('h1')!;
+    go();
+    await tick();
+    // (not drawn again: the queue stays the runtime's, the text its own)
+    expect(g.sn$q).toBe(0);
+    expect(b.querySelector('h1')).toBe(h1);
+    expect(h1.textContent).toBe('Item 2');
+  } finally {
+    delete FIXTURES['d-early-flat'];
+    history.replaceState(null, '', '/');
+  }
+});

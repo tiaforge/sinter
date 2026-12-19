@@ -391,6 +391,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
       ir: drawIR(ir, parts.fns), fns: parts.fns, templates: templates.map((x, i) => (toRest.has(i) ? null : x)), im: dim, name, apis: opts.apis, format, unvary: !!br?.anchors.length, early: early?.early ?? [],
       ...(early?.script && format == 'module' ? { pre: { si: !!early.si } } : {}),
       ...(br?.holds.length ? { holds: br.holds } : {}),
+      ...(opts.ahead ? { ahead: opts.ahead } : {}),
       ...(lang ? { lang } : {}),
       // (`$lang`: not for `date` off the tables, `$datesDraw`, which formats in the page's language)
       setup: lang && (readsLocale || parts.helpers.builtin.some((h) => FORMATTERS.includes(h) && (h != 'date' || !dateTablesCode(lang, parts.fns)))) ? [`${dim.rt('helpers', '$lang')}(${JSON.stringify(lang)});`] : [],
