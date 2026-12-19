@@ -8,7 +8,7 @@ import { compileParts } from '../../src/compiler/index.js';
 import { generatePage } from '../../src/next/gen/index.js';
 import { cfg } from '../../src/next/rt/api.js';
 import { env, setEnv } from '../../src/next/rt/env.js';
-import { open } from '../../src/next/rt/sync-open.js';
+import { open, own } from '../../src/next/rt/sync-open.js';
 import { mockRequests, render } from '../../src/testing/index.js';
 
 const ES = Symbol.for('sinter.es');
@@ -80,7 +80,8 @@ async function onA() {
   return { es, r };
 }
 
-afterEach(() => { delete g[ES]; FakeES.all = []; });
+// (the pages a test left are not destroyed until the next render: their URLs are the next test's)
+afterEach(() => { delete g[ES]; FakeES.all = []; own.clear(); });
 
 describe('a stream both pages declare', () => {
   test('stays open: the next page opens nothing, takes it over, open at once, its data asked once', async () => {

@@ -28,7 +28,7 @@ import { exec } from './exec.js';
 import { find, merge, remove, upsert } from './items.js';
 import { raw } from './req.js';
 import type { Res } from './res.js';
-import { add as keep, reg, type Early, type Es } from './sync-open.js';
+import { add as keep, own as mine, reg, type Early, type Es } from './sync-open.js';
 
 declare const __SN_DEV__: boolean | undefined;
 /** the dev module's hooks are in (core.ts `DEV`) */
@@ -305,6 +305,10 @@ function conn(pg: Pg, url: string): Conn {
         else if (c.st == 'retrying' && timer != null) { clear(timer); timer = null; backoff = 1000; void probe(); }
       });
       pg.o.push(stop);
+      // (the first module's open, if it comes later, leaves the URL to this connection, sync-open.ts `own`)
+      const k = new URL(url, href()).href;
+      mine.set(k, (mine.get(k) ?? 0) + 1);
+      pg.o.push(() => { mine.set(k, mine.get(k)! - 1); });
       open();
     },
   };

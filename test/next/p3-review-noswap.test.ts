@@ -33,7 +33,7 @@ test('the first module\'s open, after the page connected itself (rest module nee
   const was = { ...env }, d = Object.getOwnPropertyDescriptor(cfg, 'transport');
   // the rest module ran first (a failure, a branch it has: split.ts `nd`): the page connects on its own
   // (render()'s transport answers undefined for a URL in the registry: the page's own EventSource then)
-  (globalThis as any)[ES] = new (class extends Map { has() { return true; } })();
+  (globalThis as any)[ES] = new (class extends Map { override has() { return true; } })();
   const r = await render(PAGE, { backend: 'next', url: location.href });
   await r.settle();
   expect(FakeES.all).toHaveLength(1);
@@ -50,5 +50,35 @@ test('the first module\'s open, after the page connected itself (rest module nee
     setEnv(was);
   }
   // one connection for the URL: the page's
+  expect(FakeES.all.filter((e) => e.readyState != 2)).toHaveLength(1);
+});
+
+test('the first module\'s open while the page\'s own stream waits to reconnect (dropped): no second EventSource', async () => {
+  (globalThis as any)[ES] = new (class extends Map { override has() { return true; } })();
+  const r = await render(PAGE, { backend: 'next', url: location.href });
+  await r.settle();
+  expect(FakeES.all).toHaveLength(1);
+  FakeES.all[0]!.open();
+  delete (globalThis as any)[ES];
+  // the connection drops: the page closes it and waits to reconnect
+  FakeES.all[0]!.onerror!();
+  await r.flush();
+  expect(FakeES.all.filter((e) => e.readyState != 2)).toHaveLength(0);
+  let paint: (() => void) | undefined;
+  const was = { ...env }, d = Object.getOwnPropertyDescriptor(cfg, 'transport');
+  Object.defineProperty(cfg, 'transport', { value: null, configurable: true, writable: true });
+  setEnv({ frame: (f: () => void) => { paint = f; }, setTimeout: (f: () => void, ms: number) => (ms ? 0 : f()) } as never);
+  try {
+    open('/api/events', ['a']);
+    paint!();
+  } finally {
+    if (d) Object.defineProperty(cfg, 'transport', d); else delete (cfg as any).transport;
+    setEnv(was);
+  }
+  expect(FakeES.all.filter((e) => e.readyState != 2)).toHaveLength(0);
+  // the page reconnects: one connection again (render()'s transport leaves a URL of the registry to an EventSource)
+  (globalThis as any)[ES] = new (class extends Map { override has() { return true; } })();
+  await r.advance(60_000);
+  await r.settle();
   expect(FakeES.all.filter((e) => e.readyState != 2)).toHaveLength(1);
 });

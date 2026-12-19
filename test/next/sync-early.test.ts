@@ -8,7 +8,7 @@ import { compileParts } from '../../src/compiler/index.js';
 import { generatePage } from '../../src/next/gen/index.js';
 import { cfg } from '../../src/next/rt/api.js';
 import { env, setEnv } from '../../src/next/rt/env.js';
-import { heard, open } from '../../src/next/rt/sync-open.js';
+import { heard, open, own } from '../../src/next/rt/sync-open.js';
 import { mockRequests, render } from '../../src/testing/index.js';
 
 const ES = Symbol.for('sinter.es');
@@ -66,7 +66,8 @@ const LIST = `<sn-resource name="people" src="/api/people" key="id"></sn-resourc
   </sn-sync>`;
 const names = (root: ParentNode) => [...root.querySelectorAll('li')].map((l) => l.textContent);
 
-afterEach(() => { delete (globalThis as Record<symbol, unknown>)[ES]; FakeES.all = []; });
+// (the pages a test left are not destroyed until the next render: their URLs are the next test's)
+afterEach(() => { delete (globalThis as Record<symbol, unknown>)[ES]; FakeES.all = []; own.clear(); });
 
 describe('the first module opens the streams', () => {
   test('each constant URL once, after the first paint, with credentials, listening to the names its events map and the heartbeat', () => {

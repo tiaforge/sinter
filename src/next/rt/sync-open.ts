@@ -76,8 +76,15 @@ export function add(o: Early, x: string): void {
   });
 }
 
+/**
+ * The URLs a page's own connection has (sync.ts, a count per URL, while the page lives): the open leaves them to it, so
+ * a page that connected before the open's frame (a background tab: the rest module ran first) or a stream between a
+ * drop and its reconnect gets no second EventSource. In this module, not the registry: one per runtime copy.
+ */
+export const own = new Map<string, number>();
+
 function go(m: Es, u: string, n: string[]): void {
-  if (m.has(u)) return;
+  if (m.has(u) || own.get(u)) return;
   const s = new EventSource(u, { withCredentials: true }), o: Early = { s, b: [], n: [], t: now() };
   // (with swaps one a page took stays here: its page, or the swap, closes it)
   const close = () => { if (m.get(u) == o && !(SWAP && (o.f || o.k))) { s.close(); m.delete(u); } };

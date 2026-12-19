@@ -1223,7 +1223,9 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   frame, then a task) and before the wire pass, when no `transport` is configured (the config module ran first) and
   the page is not prerendered: an EventSource with credentials, listening to the mapped names and `heartbeat`, its
   events kept in order in `self[Symbol.for('sinter.es')]` (absolute URL -> `{ s, b, n, t, f?, e? }`); closed if
-  nothing took it at `pagehide` or after a minute. sync.ts's first connect to the URL takes it: its state (open;
+  nothing took it at `pagehide` or after a minute. Nothing is opened for a URL a page's own connection already has
+  (sync-open.ts `own`, a count per URL while the page lives: a background tab whose rest module connected before the
+  open's frame, or a stream between a drop and its reconnect). sync.ts's first connect to the URL takes it: its state (open;
   failed: `lost`, the probe and backoff), then its events so far in order, then the live ones. Its first open reloads
   (quietly) what loaded before the stream was opened (`t`) and data from the page's HTML (res-embed.ts sets `e`); a
   load in flight as it was opened is not asked again (main's rule, with the stream opened while the loads run). The names
