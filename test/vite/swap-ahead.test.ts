@@ -4,7 +4,7 @@
 // takes them: no second request), its first-render file and its HTML when a pointer rests on the link. A link the
 // pointer only passed over fetches nothing.
 import { createServer, type Server } from 'node:http';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve } from 'node:path';
 import { build } from 'vite';
@@ -93,20 +93,75 @@ test.skipIf(!chromium || process.env.SINTER_BACKEND != 'next')('a swap sends the
   }
 }, 120_000);
 
-// (next-page data on the next back end: rt/prefetch.ts and rt/res-ahead.ts, which `render()` turns on; a build does not
-// wire them yet, phase 4) asked for in a build: a warning, not nothing
-test.skipIf(process.env.SINTER_BACKEND != 'next')('a build asking for next-page data is told it is not wired on the next back end yet', async () => {
+// next-page data on the next back end (default on in a build, as on main): the rest module loads the module of the
+// pages (a chunk every page shares) and a link the pointer rests on requests its page's data ahead; that page shows it
+// at once, before its own request answers. `prefetch: { data: false }`: no module, no request ahead
+test.skipIf(!chromium || process.env.SINTER_BACKEND != 'next')('a build requests the next page\'s data ahead by default; the page shows it at once; `data: false` leaves it out', async () => {
   const root = mkdtempSync(join(tmpdir(), 'sinter-prefetch-data-'));
+  const put = (f: string, s: string) => { mkdirSync(join(root, f, '..'), { recursive: true }); writeFileSync(join(root, f), s); };
+  put('index.html', page('<button id="home" data-sn-state="{ n: 1 }" data-sn-text="n" data-sn-on-click="n++"></button><a id="go" href="/post/a">post</a>'));
+  put('post.html', page('<sn-resource name="post" src="/api/post/{$url.slug}" select="post" type="any"></sn-resource><h1 id="title" data-sn-text="post.title"></h1>', '<html data-sn-path="/post/:slug">'));
+  const files = async (data: boolean) => {
+    const out = join(root, `dist-${data}`);
+    await build({ root, logLevel: 'silent', plugins: [sinter({ prefetch: { data } })], resolve: { alias },
+      build: { outDir: out, emptyOutDir: true, rolldownOptions: { input: { index: join(root, 'index.html'), post: join(root, 'post.html') } } } });
+    return out;
+  };
+  const browser = await chromium!.launch();
   try {
-    writeFileSync(join(root, 'index.html'), page('<button data-sn-state="{ n: 1 }" data-sn-text="n" data-sn-on-click="n++"></button>'));
-    const run = async (prefetch: { data: boolean }) => {
-      const logs: string[] = [];
-      const log = (m: string) => { logs.push(m); };
-      const logger = { info: log, warn: log, warnOnce: log, error: log, clearScreen() {}, hasErrorLogged: () => false, hasWarned: false };
-      await build({ root, customLogger: logger, logLevel: 'info', plugins: [sinter({ prefetch })], resolve: { alias }, build: { write: false } });
-      return logs.join('\n');
-    };
-    expect(await run({ data: true })).toContain('prefetch: { data: true } is not wired on the next back end yet');
-    expect(await run({ data: false })).not.toContain('is not wired');
-  } finally { rmSync(root, { recursive: true, force: true }); }
+    for (const data of [true, false]) {
+      const out = await files(data);
+      const assets = readdirSync(join(out, 'assets'));
+      expect(assets.some((f) => /^prefetch-.*\.js$/.test(f)), assets.join()).toBe(data);
+      const log: string[] = [];
+      let clicked = false;
+      // the page's own request is held: what it shows first is what was requested ahead
+      const server: Server = createServer((req, res) => {
+        const path = new URL(req.url!, 'http://x').pathname;
+        if (path.startsWith('/api/post/')) {
+          // (the request ahead goes without its mark: rt/prefetch.ts takes it off before fetch; it is the one before the click)
+          const ahead = !clicked;
+          log.push(path + (ahead ? ' ahead' : ''));
+          if (!ahead) return;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ post: { title: 'T ' + path.slice(10) } }));
+          return;
+        }
+        try {
+          const file = path.startsWith('/post/') ? '/post.html' : path.endsWith('/') ? path + 'index.html' : path;
+          res.setHeader('Content-Type', extname(file) === '.js' ? 'text/javascript' : 'text/html');
+          res.end(readFileSync(join(out, file)));
+        } catch { res.statusCode = 404; res.end(''); }
+      });
+      await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+      const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+      try {
+        const p = await browser.newPage();
+        const errors: string[] = [];
+        p.on('pageerror', (e) => errors.push(String(e)));
+        await p.goto(base + '/');
+        await p.waitForLoadState('load');
+        await p.waitForTimeout(300);
+        const go = (await p.locator('#go').boundingBox())!;
+        await p.mouse.move(go.x + 2, go.y + 2);
+        if (data) await expect.poll(() => log).toEqual(['/api/post/a ahead']);
+        else { await p.waitForTimeout(300); expect(log).toEqual([]); }
+        clicked = true;
+        await p.mouse.down();
+        await p.mouse.up();
+        await p.waitForURL(base + '/post/a');
+        if (data) {
+          await p.waitForFunction(() => document.getElementById('title')?.textContent === 'T a');
+          // (and the page's own request, held: it revalidates)
+          await expect.poll(() => log).toEqual(['/api/post/a ahead', '/api/post/a']);
+        }
+        else { await expect.poll(() => log).toEqual(['/api/post/a']); expect(await p.evaluate(() => document.getElementById('title')?.textContent)).toBe(''); }
+        expect(errors).toEqual([]);
+        await p.close();
+      } finally { server.closeAllConnections(); server.close(); }
+    }
+  } finally {
+    await browser.close();
+    rmSync(root, { recursive: true, force: true });
+  }
 }, 120_000);

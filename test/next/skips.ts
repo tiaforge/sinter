@@ -35,7 +35,7 @@ const build = (note: string): Reason => ({ why: 'build', note });
 const FIRST_PAINT = early('`render({ firstPaint })`: main\'s early chunk before the page module');
 const EARLY = early('main\'s early script (its requests taken by the page module)');
 // later tasks
-const PREFETCH = later('phase 4', 'default on: next-page data is opt-in on the next back end (`prefetch: { data: true }`), these build tests check it on by default');
+const LATE_IMPORT = build('main\'s page modules written again with the prefetch import (`LATE_STATS.rewritten`): the next back end points each page\'s rest module at the module of the pages as its scripts are bundled, every page compiled, so none is written again (the two builds are still the same files)');
 const HOLD = later('phase 4', 'a page load\'s morph hold (main\'s head hold script): on the next back end the pagereveal naming is the rest module\'s, so a cross-document load names the next page\'s element only if that ran by its first paint; swaps hold and name it themselves (swap.ts `morphHeld`)');
 // main's interpreter
 const ANCHORS = internals('main\'s anchors of a row that is one branch (an empty comment per row): the next back end gives the branch its own');
@@ -240,8 +240,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   // the build's tests (test/vite)
   'test/vite/build.test.ts': {
     'builds a page: rewritten HTML, page module, helpers, namespace members and called actions': BUILD_FILES,
-    'next-page data: every page shares one module describing the pages; `prefetch: false` leaves it out': PREFETCH,
-    'next-page data with `sinter({ apis })`: the request with its API\'s base and configured shape': PREFETCH,
     '`embed: true`: placeholders for the resources only the URL decides, last in the head; those are not preloaded; `early="off"` and state-dependent ones keep the browser\'s request': BUILT_EARLY,
     'a page that uses data-sn-transition gets the hold script in its own head script, before its page module; others do not': HOLD,
     'first paint: a classic head script per page over one shared by every page, before the page module; nothing render-blocking': BUILT_EARLY,
@@ -313,8 +311,7 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'pages of every kind: the same files and log lines with the step skipped where it changes nothing': BUILD_LOG,
   },
   'test/vite/late-describe.test.ts': {
-    'pages of their own: described off their heads, the same files as with a description compiled per page': PREFETCH,
-    'every page module written before the page with data to request ahead compiled gets its import': PREFETCH,
+    'every page module written before the page with data to request ahead compiled gets its import': LATE_IMPORT,
   },
   'test/vite/layouts.test.ts': {
     'the merged head is what the build sees: the layout\'s script and stylesheet bundled, the early scripts first, the preload': BUILT_EARLY,
@@ -346,12 +343,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   'test/vite/namespaces.test.ts': {
     'the messages as a namespace: inlang() with nested keys, plurals and the chain, through the messages formatter': BUILD_FILES,
     'what a page ships of the messages: nothing without a call; the module alone for plain texts; the formatter for a plural': DICTIONARY,
-  },
-  'test/vite/origins.test.ts': {
-    'a tenant on its own domain, and one on the site > next-page data per origin: the domain\'s pages name its paths, the site\'s theirs': PREFETCH,
-  },
-  'test/vite/pages.test.ts': {
-    'data-sn-for on <html> in a build > next-page data: each entry at its own path, with what it requests ahead (one description for all)': PREFETCH,
   },
   'test/vite/remote.test.ts': {
     'build: the production template in the page bundle; Vercel is told the widths': HTML_TEMPLATES,

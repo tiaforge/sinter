@@ -31,7 +31,7 @@ import { devRemote, remoteMiddleware } from './remote-dev.js';
 import type { ComputeCall, EmbedSlot, ImageHost, ImageVariant, PrefetchParts, RuntimeReason, StyleSheet } from './compiler/index.js';
 import type { Switches } from './compiler/proc.js';
 import { moduleEffect } from './prerender-build.js';
-import { hasCspMeta, movesToDirectory, pageFile, pagePaths, pageUrl, prefetchModule, speculationRules, withRulesHash } from './prefetch-build.js';
+import { hasCspMeta, movesToDirectory, nextPrefetchModule, pageFile, pagePaths, pageUrl, prefetchModule, speculationRules, withRulesHash } from './prefetch-build.js';
 import { type SwapPage, swapModule } from './swap-build.js';
 import { filesNamed, pageRoutes, rebaseHtml, redirectHtml, redirectsFile, relocateHtml, type OtherPoint, type PageEntry, type Route } from './page-urls.js';
 import { chain, chooserHtml, GO_JS, hreflangTags, manifestLocales, prefixPaths, segmentOf, type Locales } from './locales.js';
@@ -423,7 +423,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   const next = pluginBackend(options.backend) === 'next' ? nextBackend({
     compileParts, csp, vite: () => appVite(), app: () => nextApp,
     // (swaps: the list a page's `swapList` names, `swapPages` by its origin's group)
-    swapPages: (list) => { const og = /\/swap-([\w-]+)\.js$/.exec(list); return swapPages(og ? og[1] : undefined); }, check: (ctx, code, id) => nextChecks(ctx, code, id), guard: (ctx, page) => guardLazy(ctx, page), async: options.firstPaint === false, ...(typeof options.prefetch === 'object' && options.prefetch?.data === true ? { prefetchData: true } : {}), fold: (rel, lang) => nextFold(rel, lang), lazyMessages: { scan: (code, id) => nextLazy.scan(code, id), dict: (rel, keys) => nextLazy.dict(rel, keys) },
+    swapPages: (list) => { const og = /\/swap-([\w-]+)\.js$/.exec(list); return swapPages(og ? og[1] : undefined); }, check: (ctx, code, id) => nextChecks(ctx, code, id), guard: (ctx, page) => guardLazy(ctx, page), async: options.firstPaint === false, // (next-page data, default on: each page's rest module loads its origin's module of the pages, `nextPrefetch`)
+    ...(options.prefetch !== false && (typeof options.prefetch !== 'object' || options.prefetch.data !== false) ? { prefetch: (rel: string) => nextPrefetch(rel), prefetchOthers: (rel: string) => entries().some((f) => relOf(f) !== rel && sameGroup(relOf(f), rel)) } : {}), fold: (rel, lang) => nextFold(rel, lang), lazyMessages: { scan: (code, id) => nextLazy.scan(code, id), dict: (rel, keys) => nextLazy.dict(rel, keys) },
     fonts: async (bundle, rels) => {
       fontPages.clear();
       for (const rel of rels) for (const f of pageCss(bundle, rel)) {
@@ -458,7 +459,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   const pr0 = typeof html0 === 'object' && html0 !== null ? (html0 as { prerender?: unknown }).prerender : undefined;
   if (pr0 !== undefined && typeof pr0 !== 'boolean' && pr0 !== 'auto') throw new Error(`sinter({ prefetch: { html: { prerender } } }): takes \`true\`, \`false\` or \`'auto'\` (the build decides per page), not ${JSON.stringify(pr0)}`);
   // (next-page data is main's runtime's: the next back end's is phase 3, docs/proposals/next-backend.md §3.5)
-  const prefetchData = !next && options.prefetch !== false && (typeof options.prefetch !== 'object' || options.prefetch.data !== false);
+  const prefetchData = options.prefetch !== false && (typeof options.prefetch !== 'object' || options.prefetch.data !== false);
   const speculation = options.prefetch === false ? false : typeof options.prefetch === 'object' && options.prefetch.html !== undefined ? options.prefetch.html : true;
   let root = process.cwd();
   /** type-check the build: on when the project has TypeScript installed, unless `typecheck: false` */
@@ -1585,6 +1586,15 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     return d.swapOff ? [] : [{ m: pagePaths(urlRel(relOf(file)), resolved?.base ?? '/', d.path), k: d.keep, r: relOf(file) }];
   });
   const prefetchPages = (group?: string) => appPages().map((x) => (described.get(x.file)?.late ? { ...x, parts: finalDescription(x.file).parts } : x)).filter((x): x is { paths: string[]; parts: PrefetchParts; swaps: boolean; file: string; effect: string | null } => !!x.parts && inGroup(x.file, group));
+  /**
+   * the next back end's module of the pages for page `rel` (its origin's), once every page has compiled (its scripts
+   * are bundled then): null when next-page data is off or no page of its origin has data to request ahead
+   */
+  const nextPrefetch = (rel: string) => {
+    if (!prefetchData) return null;
+    const group = groupOf(rel)?.folder, pages = prefetchPages(group);
+    return pages.length ? { id: `\0/@sinter-next/prefetch${group ? `-${group}` : ''}.js`, code: () => nextPrefetchModule(pages, proj().helpers) } : null;
+  };
   /** how the Speculation Rules are delivered, or null for none */
   const spec = () => {
     // inline by default: it works with no server setup (a CSP in the page gets the rules' hash, see withRulesHash)
@@ -2000,7 +2010,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     };
     const out = next ? next.compile(html, copts, rel, p.earlyDeclared) : compile(html, copts);
     if (late) takeParts(file, out);
-    if (late) latePages.set(`${PREFIX}${rel}.js`, { out, group, prefetch }); else latePages.delete(`${PREFIX}${rel}.js`);
+    // (the next back end: each page's import is decided as its scripts are bundled, every page compiled, `nextPrefetch`)
+    if (late && !next) latePages.set(`${PREFIX}${rel}.js`, { out, group, prefetch }); else latePages.delete(`${PREFIX}${rel}.js`);
     if (describeAudit && !dev) auditDescription(file, out);
     // with swaps on, a kept element that binds is one markup on every page that keeps it: the next page's code
     // takes over the element the swap keeps (docs/proposals/swap-navigation.md §3)

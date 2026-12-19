@@ -75,6 +75,7 @@ import * as queryLinks from '../next/rt/query-links.js';
 import * as navRt from '../next/rt/nav.js';
 import * as prefetchRt from '../next/rt/prefetch.js';
 import * as resAhead from '../next/rt/res-ahead.js';
+import { prefetch as prefetchPages } from '../next/rt/prefetch-pages.js';
 import * as transitionRt from '../next/rt/transition.js';
 import * as focusRt from '../next/rt/focus.js';
 import * as dialogRt from '../next/rt/dialog.js';
@@ -173,10 +174,10 @@ export interface NextMount {
   /** stream transports by URL (render()'s mock streams, then `configure({ transport })`): sync.ts's `cfg.transport` */
   transport?: (url: string) => Transport | undefined;
   /**
-   * render()'s `pages`, described as a build describes them (next-page data, rt/prefetch.ts: opt-in in a build; on in
+   * render()'s `pages`, described as a build describes them (next-page data, rt/prefetch.ts: on by default in a build; on in
    * render(), whose pages take what was prefetched, rt/res-ahead.ts), and the array parameters' reader when one has some
    */
-  prefetch?: { pages: prefetchRt.PrefetchPage[]; lists?: Parameters<typeof prefetchRt.ahead>[2] };
+  prefetch?: { pages: prefetchRt.PrefetchPage[]; lists?: Parameters<typeof prefetchPages>[1] };
 }
 
 /**
@@ -312,7 +313,7 @@ export function mountNext(doc: Document, o: NextMount): NextApp {
       p.nd = () => { split.arrive(pg, f); nd(); };
     } else if (o.split != 'late') split.arrive(pg, rest, true);
   }
-  if (o.prefetch?.pages.length) prefetchRt.ahead(pg, o.prefetch.pages, o.prefetch.lists);
+  if (o.prefetch?.pages.length) prefetchRt.ahead(pg, prefetchPages(o.prefetch.pages, o.prefetch.lists));
   if (o.wire != 'late') wireRows(pg);
   const failed = mounting;
   mounting = null;

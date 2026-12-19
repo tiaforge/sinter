@@ -113,7 +113,7 @@ export function emitResources(cx: Cx, pg: () => string, apis: ApisDef | null | u
       else (cx.backs ??= []).push(r.name);
     }
     // next-page data (rt/res-ahead.ts): what another page prefetched for this request, after the cache's (newer)
-    if (cx.ahead && !r.call && !r.each && r.body == null && !r.fx && r.data == null && r.paginate?.mode != 'append') x.push(rt('res-ahead', 'ahead'));
+    if (cx.ahead && (cx.ahead === true || cx.ahead.includes(r.name)) && !r.call && !r.each && r.body == null && !r.fx && r.data == null && r.paginate?.mode != 'append') x.push(rt('res-ahead', 'ahead'));
     // `refresh` (res-refresh.ts): before `then`, whose `ok` it calls for an unchanged response
     if (r.refresh != null) x.push(`${rt('res-refresh', 'refresh')}(${r.refresh})`);
     // on a page with a stream or a `refresh`, every load of a URL checks the version (main's versions: reloads are a

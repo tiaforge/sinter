@@ -1,15 +1,14 @@
-// Next-page data (main's src/prefetch.ts; phase 3: opt-in on this back end, `prefetch: { data: true }`; default on is
-// phase 4). When a link to another page of the app is about to be followed (the pointer rests on it, a touch or a
-// press starts on it, it gets focus), the data that page loads first is requested now and stored in sessionStorage
+// Next-page data (main's src/prefetch.ts; on by default in a build, phase 4). When a link to another page of the app
+// is about to be followed (the pointer rests on it, a touch or a press starts on it, it gets focus), the data that page loads first is requested now and stored in sessionStorage
 // (`sn:p:`, the page-load cache's key: `[url, select, total]`) for it: the next page shows it at once and revalidates
 // (res-ahead.ts, the taking side). The pages are described as main's (`PrefetchPage`: the compiler's description).
 // What a mutation changed is not what was prefetched before it: every entry goes after each write, and a prefetch that
-// overlapped one is not kept; a 401 removes them too (req.ts removes the page-load cache's).
+// overlapped one is not kept; a 401 removes them too (req.ts removes the page-load cache's). A build's rest module
+// calls `load` with the pages' module (prefetch-pages.ts, a chunk every page shares); render() calls `ahead`.
 import type { Page } from './core.js';
 import { clear, href, now, session, storage, timeout } from './env.js';
 import { R, send, SinterError } from './req.js';
-import { readUrl, segments, segsMatch } from '../../shared/url.js';
-import { BAD_KEY } from '../../shared/keys.js';
+import type { Pages } from './prefetch-pages.js';
 
 /** One page of the app, as the build describes it (main's `PrefetchPage`). */
 export interface PrefetchPage {
@@ -37,8 +36,6 @@ const keyOf = (url: string, i?: string | null, t?: string | null) => P + JSON.st
 const drop = () => { const s = session(), l: string[] = []; for (let i = s?.length ?? 0; i--;) l.push(s!.key(i)!); for (const k of l) k.startsWith(P) && s!.removeItem(k); };
 const read = (k: string): { t: number } | null => { try { return JSON.parse(session()?.getItem(k) ?? 'null'); } catch { return null; } };
 const write = (k: string, items: unknown, total: unknown) => { try { session()?.setItem(k, JSON.stringify({ t: now(), items, total: total == null ? null : +total })); } catch { /* full: a hint, not worth evicting for */ } };
-const pick = (p: string | null | undefined, b: any) => (p ? p.split('.').reduce((x, k) => x?.[k], b) : b);
-const clean = (o: any) => { if (!o || typeof o != 'object' || Array.isArray(o)) return o; const c: any = {}; for (const k of Object.keys(o)) if (!BAD_KEY.test(k)) c[k] = o[k]; return c; };
 
 /** the writes the page shown has sent (`n`) and has out (`w`): a page's own count (a write a page left still has out is not this one's) */
 let W = { n: 0, w: 0 }, wired = 0;
@@ -67,8 +64,11 @@ const wire = () => {
   });
 };
 
-/** The listeners of page `pg` (its root's): links to `pages` request their data ahead. `lists`: the array parameters' reader, when a page has some. */
-export function ahead(pg: Page & { rs?: Record<string, any> }, pages: PrefetchPage[], lists?: (h: string, names: string[], out: Record<string, unknown>) => Record<string, unknown>): void {
+/**
+ * The listeners of page `pg` (its root's): links to the pages `d` describes (prefetch-pages.ts `prefetch`: what reads
+ * a URL and a response is there, a chunk of its own in a build) request their data ahead.
+ */
+export function ahead(pg: Page & { rs?: Record<string, any> }, d: Pages): void {
   wire();
   const busy = new Set<string>(), c = (W = { n: 0, w: 0 });
   // what an earlier page prefetched and no page took
@@ -89,10 +89,9 @@ export function ahead(pg: Page & { rs?: Record<string, any> }, pages: PrefetchPa
     if (u.pathname == here.pathname && u.search == here.search) return;
     const net = (globalThis as any).navigator?.connection;
     if (net?.saveData || /2g/.test(net?.effectiveType ?? '')) return;
-    const segs = segments(u.pathname), page = pages.find((p) => p.m.some((m) => segsMatch(segments(m), segs)));
-    if (!page) return;
-    const $url = readUrl(u.href, page.m), scope = { $url: lists && page.a ? lists(u.href, page.a, $url) : $url };
-    const g = page.g;
+    const at = d.at(u);
+    if (!at) return;
+    const [page, scope] = at, g = page.g;
     if (g) try { if (!(g.t.s == 's' ? session() : storage())?.getItem(g.t.k) && (g.f == null || page.f[g.f]!(scope))) return; } catch { return; }
     // resources that read different parts of one response share its request, as on the page
     const sent = new Map<string, Promise<unknown>>();
@@ -112,10 +111,8 @@ export function ahead(pg: Page & { rs?: Record<string, any> }, pages: PrefetchPa
       q.then((body) => {
         // a mutation ran meanwhile: the response may predate it
         if (c.w || c.n != w) return;
-        let items = pick(r.i, body);
-        if (r.k && !Array.isArray(items)) return;
-        if (Array.isArray(items)) items = items.map(clean);
-        write(key, items, r.t ? pick(r.t, body) : null);
+        const x = d.x(r, body);
+        if (x) write(key, x[0], x[1]);
       }, () => {}).finally(() => busy.delete(key));
     }
   };
@@ -143,3 +140,11 @@ export function ahead(pg: Page & { rs?: Record<string, any> }, pages: PrefetchPa
   for (const [t, f] of on) n.addEventListener(t, f, { passive: true });
   pg.o.push(() => { cancel(); for (const [t, f] of on) n.removeEventListener(t, f); });
 }
+
+/** A build's rest module (a page built whole: its mount's wire pass): the pages as the build's module of them describes them (prefetch-pages.ts), once it loaded. */
+export const load = (pg: Page & { pf?: 1 }, m: Promise<{ default: Pages }>): void => {
+  // (a page built whole: its mount runs twice, its listeners go on once)
+  if (pg.pf) return;
+  pg.pf = 1;
+  m.then((x) => { if ((pg.n as Node).isConnected) ahead(pg, x.default); }, () => {});
+};

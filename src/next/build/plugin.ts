@@ -25,7 +25,7 @@ import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import type { InlineConfig, Plugin, ResolvedConfig } from 'vite';
 import type { CompileOptions, CompileResult, CompiledParts, FnSources } from '../../compiler/types.js';
-import { generatePage } from '../gen/index.js';
+import { generatePage, PREFETCH_MARK } from '../gen/index.js';
 import { cmpGated, FIRST_MARK } from '../gen/emit-draw.js';
 import { RT } from '../gen/imports.js';
 import { pageMap } from '../gen/map.js';
@@ -88,8 +88,15 @@ export interface NextDeps {
    * first-render file is async (html.ts `withScripts`)
    */
   async?: boolean;
-  /** `sinter({ prefetch: { data: true } })`: asked for, not wired on this back end yet (a build warning) */
-  prefetchData?: boolean;
+  /**
+   * builds with next-page data on (default; `prefetch: false` or `{ data: false }` turns it off): the module of the
+   * pages page `rel`'s rest module loads (its origin's: vite.ts `nextPrefetch`, read once every page has compiled), by
+   * its id and code, or null when no page has data to request ahead. With it, every page's resources the generator can
+   * restore take what was prefetched (`GenOpts.ahead`) and its rest module loads the module (`GenOpts.prefetch`)
+   */
+  prefetch?(rel: string): { id: string; code(): string } | null;
+  /** with `prefetch`: whether page `rel`'s origin has other pages (one of them may request its data ahead) */
+  prefetchOthers?(rel: string): boolean;
 }
 
 export interface NextBackend {
@@ -365,6 +372,9 @@ const PROPS_FLAG = '__SN_PROPS__';
 /** What rt/sync-open.ts's `SWAP` reads: replaced in each page's builds by whether the page is in a swap list. */
 const SWAP_FLAG = '__SN_SWAP__';
 
+/** The line of a page's code that loads the module of the pages (gen `GenOpts.prefetch`), until the build knows it. */
+const PF_LINE = new RegExp(`^.*import\\("${PREFETCH_MARK}"\\).*\n?`, 'm');
+
 /** The rest module's URL in the first script's code, until the build knows it (gen `split`). */
 const REST = '"\u0000sn-rest"';
 /** A rest module smaller than this (gzip -9) is not split off (§2.1: "split only where it pays"). */
@@ -436,6 +446,8 @@ export function nextBackend(deps: NextDeps): NextBackend {
   let dev = false;
   /** builds: each page's first-render module (null: a page with nothing to run), by its path from the root */
   const pages = new Map<string, PageCode | null>();
+  /** builds: the modules of the pages the pages' scripts load (`NextDeps.prefetch`), by id, for the lazy chunks' build */
+  const pfMods = new Map<string, () => string>();
   /** builds: each page's early links (gen/inline.ts: its preconnect and preload links) */
   const links = new Map<string, string[]>();
   /** builds: each page's files, once bundled (`generateBundle`): its first-render file, its draw file, its head file */
@@ -454,6 +466,7 @@ export function nextBackend(deps: NextDeps): NextBackend {
     const parts = deps.compileParts(html, { ...o, backend: 'next' });
     paths.set(rel, parts.ir.path ?? []);
     if (parts.static) { pages.set(rel, null); late.delete(rel); links.delete(rel); return result(parts, parts.html, cssImports(parts, o)); }
+    const taken = deps.prefetch && !o.dev && !parts.prefetchOff && deps.prefetchOthers?.(rel) ? (parts.prefetch?.res ?? []).flatMap((x) => (x.n ? [x.n] : [])) : [];
     const opts = {
       helpers: o.helpers, todo: 'skip' as const, ...(o.actions ? { actions: o.actions } : {}), ...(o.apis !== undefined ? { apis: o.apis } : {}),
       ...(o.origins ? { origins: o.origins } : {}), ...(o.locale ? { locale: o.locale } : {}), ...(o.contentNs ? { contentNs: o.contentNs } : {}),
@@ -464,6 +477,9 @@ export function nextBackend(deps: NextDeps): NextBackend {
       ...(o.dev ? {} : { early: { ...(declared && 'headers' in declared ? { headers: declared.headers } : {}), guard: true, ...(o.swapList ? { nav: true } : {}) } satisfies EarlyConfig }),
       // swaps (rt/swap.ts): builds; dev serves no nav file (every navigation a load)
       ...(o.swapList && !o.dev ? { swap: true } : {}),
+      // next-page data (rt/prefetch.ts, rt/res-ahead.ts): builds; the module of the pages is the bundle's (`PF_LINE`)
+      // (the taking side only where another page can give: its own description's resources, in an origin of more pages)
+      ...(deps.prefetch && !o.dev ? { prefetch: true, ...(taken.length ? { ahead: taken } : {}) } : {}),
     };
     // builds split each page (task 1.12) and draw its first frame (CONTRACT.md "Draw pass"; `shareT`: the templates the
     // draw module carries are left out of the first module, "Draw pass" 9); dev serves it whole. No draw under
@@ -563,7 +579,10 @@ export function nextBackend(deps: NextDeps): NextBackend {
           const f = job.fold?.(code, id, job.refs === false ? null : MSG_REF) ?? null, w = writesHook(f ?? code, id);
           return w !== null || f !== null ? { code: w ?? f!, map: null } : null;
         },
-      }, ...(deps.app ? [deps.app()] : []),
+      },
+      // (the module of the pages, a lazy chunk: `resolveDynamicImport` above resolves through the other plugins)
+      { name: 'sinter:next-prefetch', resolveId: (id) => (pfMods.has(id) ? id : null) },
+      ...(deps.app ? [deps.app()] : []),
       // (the app's own `import()`: a chunk that does not load is a stale page; not in a draw module, which runs no action)
       stalePlugin((id) => !!job.drawing || generatedModule(id) || id.startsWith(PKG_DIR()))],
       build: {
@@ -609,8 +628,14 @@ export function nextBackend(deps: NextDeps): NextBackend {
     };
     // (one entry id for every nested build: the builder's input)
     const reset = () => { job.mods = undefined; job.bridge = null; job.probe = null; };
-    for (const [rel, p] of [...pages].sort(([a], [b]) => (a < b ? -1 : 1))) {
-      if (p === null) continue;
+    pfMods.clear();
+    for (const [rel, p0] of [...pages].sort(([a], [b]) => (a < b ? -1 : 1))) {
+      if (p0 === null) continue;
+      // next-page data: the line that loads the module of the pages points at its origin's, or goes (none to load)
+      const pf = deps.prefetch?.(rel) ?? null;
+      if (pf) pfMods.set(pf.id, pf.code);
+      const fix = (x: string) => x.replace(PF_LINE, (l) => (pf ? l.replace(PREFETCH_MARK, pf.id) : ''));
+      const p = { ...p0, code: fix(p0.code), whole: fix(p0.whole), rest: p0.rest && fix(p0.rest) };
       const fonts = late.has(rel) ? FONTS : '';
       try {
         reset();
@@ -700,6 +725,8 @@ export function nextBackend(deps: NextDeps): NextBackend {
       resolve: { alias: c.resolve.alias, conditions: c.resolve.conditions, dedupe: c.resolve.dedupe, preserveSymlinks: c.resolve.preserveSymlinks },
       plugins: [{
         name: 'sinter:next-lazy', enforce: 'pre', resolveId: (id) => (Object.values(input).includes(id) && id.startsWith('\0') ? id : resolveRt(id, effects())),
+        // (the module of the pages, `pfMods`)
+        load: (id) => pfMods.get(id)?.() ?? null,
         async transform(code, id) {
           if (deps.check && !id.startsWith('\0')) await deps.check(this, code, id);
           // (the messages each module calls: the pages that load it register their entries, `keysOf`)
@@ -760,8 +787,6 @@ export function nextBackend(deps: NextDeps): NextBackend {
       r = c;
       dev = c.command === 'serve';
       c.logger.info(`sinter: backend next${dev ? ' (dev: a module script)' : deps.async ? ' (no draw scripts, async first-render scripts: firstPaint is false)' : ''}`);
-      // (phase 4: rt/prefetch.ts and rt/res-ahead.ts are there, `render()` turns them on; a build does not yet)
-      if (deps.prefetchData && !dev) c.logger.warn('sinter (backend next): prefetch: { data: true } is not wired on the next back end yet (phase 4): links fetch no next-page data');
       // dev: the runtime's files are served from wherever sinter is (a link outside the app's root)
       const allow = (c.server.fs as { allow?: string[] }).allow;
       if (dev && Array.isArray(allow)) { const at = realpathSync(RT_DIR()); if (!allow.includes(at)) allow.push(at); }

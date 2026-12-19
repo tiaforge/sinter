@@ -141,17 +141,26 @@ Import the functions, never `globalThis` timers or `fetch` directly. req.ts's `R
   replace the entry it did not show). A page left before the rest module ran writes nothing.
   What a token come or gone clears (`T.changed`) is stored.ts's `clearStored()` (persisted state `sn:`, `sn:c:`, `sn:p:`),
   which req-token.ts calls and api.ts exports: side-effect free, so neither pulls in the other or res-cache.ts.
-- **Next-page data** (phase 3: opt-in, main's prefetch.ts; default on is phase 4): **prefetch.ts** `ahead(pg, pages,
-  lists?)` gives (the pages as main's build describes them, `PrefetchPage`): a link about to be followed (pointer
-  resting 65 ms, a touch as long, a mouse press at once, focus) requests that page's URL-decided resources ahead
-  (`x-sinter-prefetch`, low priority, no retry; a 401 on one does not start the app's sign-in, api.ts) and stores
-  `sn:p:[url, select, total]` (`{t, items, total}`); resources reading one response share its request; data this page
-  loaded from the same request is handed over without one; entries go after every write (and a prefetch that overlapped
-  one is not kept: the page's own count), after a 401, and when older than 30 s as a page starts. **res-ahead.ts**
-  `ahead` takes: the extension (after the cache's) of every resource the generator can restore, with `GenOpts.ahead`:
-  the entry is removed and, at most 30 s old, shown as a load's data (`loadedAt` null; it revalidates). render() turns
-  both on (its `pages` are described as a build's); a build does not yet (`prefetch: { data: true }` on this back end
-  is not wired into the build: the description module and the rest module's `ahead` are open).
+- **Next-page data** (phase 4: on by default in a build, as main's prefetch.ts; `prefetch: false` or
+  `{ data: false }` turns it off): **prefetch.ts** `ahead(pg, d)` gives, `d` the pages as main's build describes them
+  (`PrefetchPage`) with what reads them (**prefetch-pages.ts** `prefetch(pages, lists?)`: the page a URL is one of and
+  its scope, `at`; a resource's data in a response, `x`): a link about to be followed (pointer resting 65 ms, a touch
+  as long, a mouse press at once, focus) requests that page's URL-decided resources ahead (`x-sinter-prefetch`, low
+  priority, no retry; a 401 on one does not start the app's sign-in, api.ts) and stores `sn:p:[url, select, total]`
+  (`{t, items, total}`); resources reading one response share its request; data this page loaded from the same
+  request is handed over without one; entries go after every write (and a prefetch that overlapped one is not kept:
+  the page's own count), after a 401, and when older than 30 s as a page starts. **res-ahead.ts** `ahead` takes: the
+  extension (after the cache's) of a resource the generator can restore (`GenOpts.ahead`): the entry is removed and,
+  under 30 s old, shown as a load's data (`loadedAt` null; it revalidates). render() turns both on (`ahead(pg,
+  prefetch(pages, lists))`, every restorable resource taking). **A build**: the module of the pages is
+  src/prefetch-build.ts `nextPrefetchModule` (one per origin, main's description as data, imports only
+  prefetch-pages.ts and the app's helpers), a lazy chunk of its own (`assets/prefetch-<hash>.js`, built apart from
+  the page's runtime: it runs none); each page's rest module (a page built whole: its mount's wire pass) calls
+  `load(pg, import(<module>))` (`GenOpts.prefetch`: the line is written with `PREFETCH_MARK`, pointed at its origin's
+  module, or taken out when no page of its origin has data to request ahead, as the page's scripts are bundled, every
+  page compiled: vite.ts `nextPrefetch`). Only the taking side is first-render code, and only on the resources the
+  page's own description lists, in an origin with other pages (RealWorld +50 to +57 B gzip per page; weather, one
+  page: none). Dev builds have neither side.
 - **res-back.ts** (phase 3, main's back.ts): Back and Forward restore every resource without `cache` the generator can
   restore (not `call`, `for`, `method="POST"`, `file:`, embedded or `append`): on Back or Forward only (`traversal()`:
   render()'s `env.traversal`, else a swap's `sn$b`, else the load's `back_forward`, or a swap's reload mark `sn:back`,

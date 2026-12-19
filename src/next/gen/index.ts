@@ -104,11 +104,21 @@ export interface GenOpts {
    */
   swap?: boolean;
   /**
-   * next-page data (`prefetch: { data: true }`, opt-in on this back end; render(): on): each resource the generator
-   * can restore takes what another page prefetched for it (rt/res-ahead.ts `ahead`)
+   * next-page data (default on in a build; render(): on): each resource the generator can restore takes what another
+   * page prefetched for it (rt/res-ahead.ts `ahead`); a list: only those of these names (a build: the resources the
+   * page's description lists, which no other page requests ahead otherwise)
    */
-  ahead?: boolean;
+  ahead?: true | readonly string[];
+  /**
+   * next-page data, the giving side (a build): the rest module (a page built whole: its mount) loads the pages'
+   * module and listens to links (rt/prefetch.ts `load`), `import(PREFETCH_MARK)`, which the build points at the pages'
+   * module of the page's origin, or takes out with the line when no page has data to request ahead
+   */
+  prefetch?: boolean;
 }
+
+/** `GenOpts.prefetch`: the pages' module's specifier in the line that loads it, until the build knows it */
+export const PREFETCH_MARK = '@@sn-prefetch@@';
 
 export interface GeneratedPage {
   /** the first-render module (the whole page without a split), or null for a page with nothing to run (`static`) */
@@ -209,7 +219,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   const name = (base: string) => { let n = base, i = 1; while (taken.has(n)) n = `${base}${i++}`; taken.add(n); return n; };
   const im = new Imports(name);
   // function uses: a token per use, replaced once the code is written (inline, or a const: see `hoisted`)
-  const cx: Cx = { ir, fns: parts.fns, im, name, later, features: parts.features, rows: opts.rowCode == false ? new Map(ir.templates.map((_, i) => [i, null])) : undefined, fn: (i) => `\u0002${i}\u0002`, ...(dev ? { dev } : {}), ...(opts.ahead ? { ahead: true } : {}) };
+  const cx: Cx = { ir, fns: parts.fns, im, name, later, features: parts.features, rows: opts.rowCode == false ? new Map(ir.templates.map((_, i) => [i, null])) : undefined, fn: (i) => `\u0002${i}\u0002`, ...(dev ? { dev } : {}), ...(opts.ahead ? { ahead: opts.ahead } : {}) };
 
   const T = name('T'), PS = name('PS');
   // the mount's page parameter, named once something takes the page
@@ -290,6 +300,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     // (a page with actions: an action's twin in an if's new branch takes it over, focus.ts `twins`)
     ...(lists && [im, imr].some((i) => i.specifiers().includes(`${RT}act`)) ? [`  ${imr.rt('focus', 'twins')}(${P()});`] : []),
     ...(comps ? [`  ${imr.rt('props', 'props')}();`] : []),
+    ...(opts.prefetch ? [`  ${imr.rt('prefetch', 'load')}(${P()}, import("${PREFETCH_MARK}"));`] : []),
   ];
   // the rest module's body: its templates and make functions, then the handlers
   const restT = ids.filter((t) => toRest.has(t));

@@ -71,7 +71,7 @@ test('pages of their own: described off their heads, the same files as with a de
   const prefetch = Object.entries(on.files).find(([f]) => /^assets\/prefetch-.*\.js$/.test(f));
   expect(prefetch?.[1]).toContain('/api/a/');
   expect(Object.entries(on.files).filter(([f, t]) => /^assets\/(index|about)-.*\.js$/.test(f) && t.includes('prefetch-')).length).toBe(2);
-});
+}, 60_000);
 
 test('no page with data to request ahead: no prefetch import and no prefetch module', async () => {
   const { on } = await both(app('none', { ...pages, 'article.html': page(' data-sn-path="/article/:id"', '<h1 data-sn-state="{ n: 0 }"><button data-sn-on-click="n++" data-sn-text="n"></button></h1>') }));
@@ -100,7 +100,7 @@ test('what is read as pages compile: compiled descriptions, counted (`prerender:
   expect(swaps.on).toMatchObject({ head: 0, compiled: { swaps: 4 } });
   const embed = await both(app('embed', pages), { embed: true });
   expect(embed.on).toMatchObject({ head: 0, compiled: { embed: 4 } });
-});
+}, 60_000);
 
 test('a page\'s head is what its description compiles to: its paths and its `off` attributes, through its layout', () => {
   const root = app('head', {

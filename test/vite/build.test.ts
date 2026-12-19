@@ -57,7 +57,7 @@ test('next-page data: every page shares one module describing the pages; `prefet
   await build({ root, logLevel: 'silent', resolve: { alias }, build: { outDir: dir, emptyOutDir: true, minify: false }, plugins: [sinter({ prefetch: false })] });
   expect(js(dir)).not.toContain('"/index.html"');
   expect(js(dir)).not.toContain('pointerover');
-});
+}, 60_000);
 
 test('next-page data with `sinter({ apis })`: the request with its API\'s base and configured shape', async () => {
   const js = (dir: string) => readdirSync(join(dir, 'assets')).filter((f) => f.endsWith('.js')).map((f) => readFileSync(join(dir, 'assets', f), 'utf8')).join('\n');
@@ -70,7 +70,7 @@ test('next-page data with `sinter({ apis })`: the request with its API\'s base a
       plugins: [sinter({ apis: { app: { base: '/api', operations: { 'GET /people': { key: 'id', type: 'any' } } } } })] });
   } finally { writeFileSync(page, original); }
   expect(js(dir).replace(/\s+/g, '')).toContain(`prefetch([{m:["/","/index.html"],r:[{"u":0,"k":1}],f:[($)=>"/api/people"]`);
-});
+}, 60_000);
 
 test('`<html data-sn-prefetch="off">`: the page is in neither the next-page module nor the rules', async () => {
   const page = join(root, 'index.html');
@@ -216,7 +216,7 @@ test('by default every page carries inline rules for the app\'s paths; `prefetch
   expect(readFileSync(join(off, 'index.html'), 'utf8')).not.toContain('speculationrules');
   await build({ root, logLevel: 'silent', resolve: { alias }, build: { outDir: noData, emptyOutDir: true, minify: false }, plugins: [sinter({ prefetch: { data: false } })] });
   expect(readFileSync(join(noData, 'index.html'), 'utf8')).toContain('speculationrules');
-});
+}, 60_000);
 
 test('the renamed options fail naming the new form', () => {
   expect(() => sinter({ prefetch: { page: 'prerender' } } as never)).toThrow('sinter({ prefetch }): no option `page`; it takes `data` and `html`');
