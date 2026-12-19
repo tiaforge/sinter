@@ -983,7 +983,11 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    equality test: drawn DOM == paint-pass DOM for every fixture page and state.
 3. **The queue.** `self.sn$q`: a flat array, three entries per template instance it made, in the order it made them:
    `t, first, last` (`t` the template id, the index in `T`; `first` / `last` the instance's first and last top-level
-   node, the same node for a one-node template). Push before or after inserting, but before the runtime runs (i.e. by
+   node, the same node for a one-node template). `last` is the last node once its values are written, as list.ts
+   records a row it makes (`top.lastChild` after the make function): a text binding at the end replaces the template's
+   empty placeholder comment with its text, so the text node, not the comment (an adopted row's end; the comment would
+   make a removal of the row remove every node after it). A template with no nodes makes no instance (the draw puts
+   nothing; the paint pass's own rows). Push before or after inserting, but before the runtime runs (i.e. by
    the end of the draw). A drawing again (11) removes every instance the queue holds and makes a new queue: `sn$q` is
    always the drawn DOM's instances in the paint pass's clone order for the state drawn.
 4. **Adoption (runtime).** At the page's first `root()` the runtime takes `sn$q` (and sets it to 0). The paint pass's

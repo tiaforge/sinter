@@ -45,8 +45,6 @@ const DRAW_COMPUTE = draw('a waiting let over a helper the server runs (`sinter(
 const DRAW_LOCALE = draw('a page that reads `$locale` gets no draw module (gen `drawReason` "`$locale`"): its first frame is the HTML, the runtime renders the rest');
 const DRAW_COPY = draw('a stored value that reaches a branch through a copy of an object or another state\'s field (`{ shown: pinned }`, `{ mine: prefs }`): the draw applies a persisted model to the field it names only, so the branch comes with the runtime');
 const DRAW_RENDERERS = draw('components\' early renderers (`<name>.early.ts`): the draw has none (rt/components.ts: `early` always false), the script renders the root at mount');
-const DRAW_TEXT_END = draw('a drawn row whose last node is a text binding: its queue entry\'s `last` is the empty placeholder comment the text replaced, so removing the row later removes every node after it in the parent');
-const DRAW_EMPTY_ROW = draw('a list whose row template has no nodes (`<template data-sn-for>` empty): the draw throws (emit-draw.ts `K`: no first node, `n.parentNode` of null)');
 const DRAW_EARLY_OFF = draw('`data-sn-early="off"` on a component use: the draw renders the use anyway');
 const DRAW_LOADED_AT = draw('`$meta.<name>.loadedAt` as a value over embedded data: the draw writes its own time, the runtime then writes its own (the text changes after the takeover; main leaves it to the page module). (Also: a paginated embedded list\'s empty state is drawn, as the runtime shows it at mount)');
 // next differs from main here (by design, or its runtime: to review)
@@ -145,8 +143,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'a `when` over a field its state literal names twice: requested early, once, and taken by the page module': EARLY,
   },
   'test/behaviour/early-text-takeover.test.ts': {
-    'adopted rows that end with a text: removing the first row removes its text, not the next rows': DRAW_TEXT_END,
-    'adopted rows that end with a text: removing a middle row, then the first': DRAW_TEXT_END,
     'the node lists the early script leaves for the page module are the nodes in the page: the texts, not the placeholders they replaced': EARLY_MARKS,
   },
   'test/behaviour/first-paint.test.ts': {
@@ -206,7 +202,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'a swap holds its reveal until the element of the pending morph renders from the page\'s first response': MORPH_HELD,
     'a swap holds its reveal REVEAL_MAX at most, and not at all with the element there, no requests out or no morph pending': MORPH_HELD,
   },
-  'test/behaviour/wrapper-fuzz.test.ts': { '*': DRAW_EMPTY_ROW },
   // the build's tests (test/vite)
   'test/vite/build.test.ts': {
     'builds a page: rewritten HTML, page module, helpers, namespace members and called actions': BUILD_FILES,

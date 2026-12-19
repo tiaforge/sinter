@@ -621,11 +621,18 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
     `const ${L.M} = [], ${L.c} = []${W.length ? `, ${L.fw} = new Set(${lit(W)})` : ''};`,
   );
   inner.push(
-    `  const ${L.K} = (t) => {`,
+    `  const ${L.K} = (t, $) => {`,
     `    let x = ${L.c}[t];`,
     `    if (!x) { x = document.getElementById("sn-t-" + t).content;${W.length ? ` if (${L.fw}.has(t)) x = x.firstChild;` : ''} ${L.c}[t] = x; }`,
+    // (a template with no nodes: its empty content, put as nothing; no instance, the runtime's paint pass makes its
+    // own rows)
     `    const n = x.childNodes.length == 1 ? x.firstChild.cloneNode(true) : x.cloneNode(true).firstChild;`,
-    `    ${L.Q}.push(t, n, n.parentNode ? n.parentNode.lastChild : n);`,
+    `    if (!n) return x;`,
+    `    const j = ${L.Q}.push(t, n, n);`,
+    // (the last node once the make function wrote its values, as list.ts records a row it makes: a text binding at
+    // the end replaces the template's empty placeholder comment with its text, `setText`)
+    `    ${L.M}[t]?.(n, $);`,
+    `    ${L.Q}[j - 1] = n.parentNode ? n.parentNode.lastChild : n;`,
     `    return n;`,
     `  };`,
   );
@@ -640,7 +647,7 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
       `    if (t >= 0 && ${L.T}[t] == null) return;`,
       `    const z = ${dom('endOf')}(a);`,
       `    while (a.nextSibling != z) a.nextSibling.remove();`,
-      `    if (t >= 0) { const n = ${L.K}(t); ${L.M}[t]?.(n, $); ${L.put}(n, z); }`,
+      `    if (t >= 0) ${L.put}(${L.K}(t, $), z);`,
       `  };`,
     );
   }
@@ -660,7 +667,7 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
     `    let xs; try { xs = Array.from(f() ?? []); } catch { return; }`,
     `    const z = ${dom('endOf')}(a), ns = xs.map((v, j) => {`,
     `      const s = Object.create($); s[i] = v; if (i[1] == "p") s.$pp = v; if (x) s[x] = j; s[ii] = j;`,
-    `      const n = ${L.K}(t); ${L.M}[t]?.(n, s); return n;`,
+    `      return ${L.K}(t, s);`,
     `    });`,
     `    for (const n of ns) ${L.put}(n, z);`,
     `  };`,
