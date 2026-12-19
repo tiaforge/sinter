@@ -1062,7 +1062,12 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    `blocking="render"`; the draw-paint gate (2026-12-17, 11 runs, same profile; CLS = main's): home cold h1 −8 / −212 /
    −221, cold h2 −20 / −200 / −208, signed in cold h2 −4 / −180 / −188, repeat +8 / −28 / −45; profile cold h1
    ±0 / −200 / −206, cold h2 +8 / −152 / −165, signed in cold h2 +12 / −168 / −173. Caley (outside the repository's caps check) has pages over 4096 B
-   as well (settings, search, tasks, mail view); its gate cells are the evidence for its pages. `caps --report` prints
+   as well (settings, search, tasks, mail view); its gate cells are the evidence for its pages. Its limits, at the
+   sizes measured when p4-drawcov gave mail, calendar and the start page draw files (2026-12-19, gzip -9; user
+   decision: accepted, kept here because `caps --check` builds only this repository's apps, so a `CAPS.draw.caley`
+   entry would never be checked): mail 16649 (/de/ 16942: every template the page may show, nothing decided at build;
+   a smaller mail draw is on the backlog), mail view 10179, tasks 8480, calendar 7099, search 4369, contacts and
+   settings 3583, start page 966. A Caley page's draw file is not to grow past these without the user. `caps --report` prints
    each page's draw bytes, its cap and its bytes before first paint.
 11. **The early requests' responses** (handover.ts's map, "The early script: the head file", 12). On a page whose draw module
    draws a resource the head script requests, the module's top level reads, for each entry of the map, a 2xx JSON
