@@ -595,7 +595,9 @@ the generator writes `$lang("<lang>")` first in the mount of a page whose code c
 - Ordered resources (phase 2: every page, not only one that writes `$locale`): the extension `ordered` (locale.ts),
   first in `x`, sorts what the resource stores (a load, embedded data, an appended page, an item write) with a collator
   for `L.get()` (one per locale), and a `$locale` write stores each again (sorted, `$r.<name>` marked), as main's store
-  sorts by the app's locale. The draw sorts with the page's language (`DrawIn.lang`; the browser's without one).
+  sorts by the app's locale. Under optimistic layers the write re-sorts the base (`r.set(L.b, L.t)`, which
+  res-optimistic.ts's `set` takes as a re-sort: no journal replay) and the layers stay; what the layers make is sorted
+  with `ordered`'s sorter too (`r.so`). The draw sorts with the page's language (`DrawIn.lang`; the browser's without one).
 
 ## Resources in the generated page (task 1.8, gen/emit-res.ts)
 

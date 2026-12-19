@@ -1110,6 +1110,27 @@ test('a locale change re-sorts an ordered resource', async () => {
   expect([...root.querySelectorAll('li')].map((l) => l.textContent)).toEqual(['a', 'z', 'ä']);
 });
 
+test('a locale change re-sorts an ordered resource under a waiting optimistic change, which stays a change: its failure rolls it back', async () => {
+  const requests = mockRequests({ 'GET /api/c': [{ id: 1, n: 'z' }, { id: 2, n: 'ä' }, { id: 3, n: 'a' }] });
+  const { root, settle, flush, app } = await render(`
+    <sn-resource name="cs" src="/api/c" key="id" order="n"></sn-resource>
+    <ul><template data-sn-for="c in cs"><li data-sn-text="c.n"></li></template></ul>
+    <button data-sn-on-click="$locale = 'sv'">sv</button>`, { requests, locale: 'en' });
+  await settle();
+  const names = () => [...root.querySelectorAll('li')].map((l) => l.textContent);
+  let fail!: () => void;
+  const done = app.optimistic(() => app.resource('cs').merge({ id: 1 }, { n: 'b' }), () => new Promise((_, no) => { fail = () => no(new Error('refused')); }));
+  await flush();
+  expect(names()).toEqual(['a', 'ä', 'b']);
+  root.querySelector('button')!.click();
+  await flush();
+  expect(names()).toEqual(['a', 'b', 'ä']);
+  fail();
+  await done.catch(() => {});
+  await flush();
+  expect(names()).toEqual(['a', 'z', 'ä']);
+});
+
 test('the nearest element that handles a click wins: a row\'s handler does not run for its button or action; an emitted event goes on up', async () => {
   const requests = mockRequests({ 'POST /api/archive': {} });
   const { root, settle } = await render(`

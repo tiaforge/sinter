@@ -26,7 +26,7 @@ interface Layer { o: Op[]; ok?: 1 }
  * undefined: none runs, and the last one's response had writes replayed on it, res-refresh.ts reads it).
  */
 export interface Layered { b: any; t: any; l: Layer[]; p: Page; j?: Op[] | null }
-type LRes = Res & { L?: Layered };
+type LRes = Res & { L?: Layered; so?: (d: any) => any };
 
 /** The writes of the optimistic change that runs (null: none runs). */
 let rec: Op[] | null = null;
@@ -39,7 +39,8 @@ function show(r: LRes): void {
   const L = r.L!;
   let d = L.b, t = L.t;
   for (const l of L.l) for (const op of l.o) [d, t] = run(d, t, op);
-  r.data = d;
+  // (an ordered resource of a page that writes `$locale`: in the locale's order, locale.ts `so`)
+  r.data = r.so ? r.so(d) : d;
   mark(L.p, L.p.ps.x['$r.' + r.name] ?? -1);
   // (a removal in a layer counts: `$meta.<name>.total` one less while it waits)
   if (r.o.t && r.meta.total !== t) { r.meta.total = t; mark(L.p, L.p.ps.x['$meta.' + r.name] ?? -1); }
@@ -76,11 +77,13 @@ function layered(r: LRes, pg: Page): Layered {
   Object.defineProperty(r, 'u', { get: () => u, set(v) { u = v; L.j = []; } });
   // (an extension's `set`, a pager's appended page, makes the data: what it made is the base)
   r.set = (d, t) => {
+    // (its base again: a re-sort, locale.ts, not a load's response)
+    const k = d === L.b;
     set(d, t);
     L.b = r.data;
     L.t = r.meta.total;
     // (the journal replayed; then none runs, undefined if it had writes)
-    L.j = L.j?.map((op) => join(L, op)).length ? void 0 : null;
+    k || (L.j = L.j?.map((op) => join(L, op)).length ? void 0 : null);
     show(r);
   };
   return L;
