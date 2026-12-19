@@ -50,7 +50,6 @@ const CALLS = internals('counts a helper\'s calls at mount: the wire pass evalua
 // the build (test/vite)
 const BUILT_EARLY = early('main\'s built early file and head scripts (values, texts, tables, fonts and requests placed for them)');
 const SWAP = later('phase 3', 'page swaps (swap.ts): a page swapped in, its dictionary and kept elements');
-const LAZY_STALE = later('none yet', 'a lazy package\'s loader knows its chunk\'s URL (main\'s `__SN_CHUNK__` mark), to tell a stale page from the network when the chunk does not load: next\'s loader has none (`lazy(load, null)`); no task yet');
 const BUILD_FILES = build('main\'s page modules and chunks (the page bundle, its runtime names, the early file)');
 const DICTIONARY = build('main\'s dictionary files and dictionary element: the next back end compiles a page\'s texts into its scripts');
 const COMPILE_HINTS = build('main\'s compile hint on the core\'s chunk');
@@ -461,12 +460,8 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   'test/vite/lazy-alias.test.ts': {
     'helper modules that reach the package through an alias or a .mts file load whole with it, as through a relative import': BUILD_FILES,
   },
-  'test/vite/lazy-minified.test.ts': {
-    'every chunk of a minified build parses, and no mark is left in it': LAZY_STALE,
-  },
   'test/vite/lazy.test.ts': {
     'the package is a chunk of its own, which the page bundle does not import statically': BUILD_FILES,
-    'the first call loads the package; a removed chunk is a stale page': BUILD_FILES,
     'data-sn-preload: a modulepreload link for the package\'s chunk, in the page\'s head': BUILD_FILES,
     'data-sn-import: the package loads once the page has taken over, with no call': BUILD_FILES,
     'a component script that imports a lazy package is a chunk of its own, beside the package\'s': BUILD_FILES,

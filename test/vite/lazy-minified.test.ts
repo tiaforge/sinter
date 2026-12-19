@@ -59,9 +59,10 @@ test('every chunk of a minified build parses, and no mark is left in it', () => 
     expect(() => parse(code, { ecmaVersion: 'latest', sourceType: 'module' }), f).not.toThrow();
     expect(code, f).not.toContain('__SN_CHUNK__');
   }
-  // the loader knows its chunk's URL (for the stale check), and the package is a chunk of its own
+  // the loader knows its chunk's URL (for the stale check), and the package is a chunk of its own (the next back end's
+  // loader has none: rt/lazy.ts reads the URL from the browser's error, test/vite/lazy.test.ts's stale page)
   expect(chunks().filter((f) => read(f).includes('SLOWPKG_BODY'))).toHaveLength(1);
-  expect(chunks().map(read).join('\n')).toMatch(/"\.\/[\w.-]+\.js",import\.meta\.url\)/);
+  if (process.env.SINTER_BACKEND != 'next') expect(chunks().map(read).join('\n')).toMatch(/"\.\/[\w.-]+\.js",import\.meta\.url\)/);
 });
 
 test.skipIf(!chromium)('in Chromium the package loads through an app module, a component script and a waiting let', async () => {

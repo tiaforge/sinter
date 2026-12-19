@@ -89,7 +89,8 @@ const read = (f: string) => readFileSync(join(out, 'assets', f), 'utf8');
 /** the chunk the loader imports (and asks the server about when a load fails), and the one with the package's code */
 const lazyChunks = () => {
   const code = assets().map(read).join('\n');
-  const target = /lazy\(\(\) => __vitePreload\(\(\) => import\("\.\/([^"]+)"\)/.exec(code)![1]!;
+  // (the next back end's scripts are not modules: the chunk's URL from the site's root)
+  const target = /lazy\(\(\) => __vitePreload\(\(\) => import\("(?:\.|\/assets)\/([^"]+)"\)/.exec(code)![1]!;
   return { target, body: assets().find((f) => read(f).includes(MARK))! };
 };
 
@@ -135,7 +136,8 @@ test.skipIf(!chromium)('the first call loads the package; a removed chunk is a s
     expect(requested.some((u) => u.endsWith(pkg))).toBe(true);
 
     // a deploy removed the chunk: a fresh tab of the old page fails with `stale`
-    const kept = [pkg, body].map((f) => [f, read(f)] as const);
+    // (one file on the next back end: the loader imports the package's chunk itself)
+    const kept = [...new Set([pkg, body])].map((f) => [f, read(f)] as const);
     for (const [f] of kept) unlinkSync(join(out, 'assets', f));
     try {
       const tab2 = await browser.newPage();

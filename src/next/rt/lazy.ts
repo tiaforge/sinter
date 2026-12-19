@@ -17,7 +17,8 @@ export const L = { b: 0 };
 
 /**
  * A loader: `load()` imports once and caches the module; a failed load is not cached, so the next call tries again,
- * and it rejects with an `$error` (`loadError`). `file`: the chunk's URL relative to `base`, or null when not known.
+ * and it rejects with an `$error` (`loadError`). `file`: the chunk's URL relative to `base`, or null when not known:
+ * then the one the browser names in its error (`failed`; the build gives the package's loader none).
  */
 export function lazy<M>(load: () => Promise<M>, file?: string | null, base?: string): () => Promise<M> {
   let p: Promise<M> | null = null;
@@ -25,7 +26,7 @@ export function lazy<M>(load: () => Promise<M>, file?: string | null, base?: str
   const url = file && file[0] == '.' && base ? new URL(file, base).href : null;
   return () => (p ??= load().catch(async (e: unknown) => {
     p = null;
-    throw await loadError(e, url);
+    throw await loadError(e, url ?? failed(e));
   }));
 }
 
@@ -38,6 +39,12 @@ export function later(load: () => Promise<unknown>, pkgs: Array<() => Promise<un
     l: 1 as const, u: (e: unknown, el: Element) => unhandled(e as SinterError, el),
   });
 }
+
+/**
+ * The module a failed `import()` could not load, as the browser names it (Chromium, Firefox: `… dynamically imported
+ * module: <url>`), else null.
+ */
+export const failed = (e: unknown): string | null => e instanceof TypeError ? /dynamically imported module: (\S+)/.exec(e.message)?.[1] ?? null : null;
 
 /** The `$error` of a failed load: stale (a 404 or 410, or a host's HTML page), the network, or what the module threw. */
 export async function loadError(e: unknown, url: string | null): Promise<SinterError> {
