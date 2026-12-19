@@ -220,8 +220,13 @@ describe('the build imports api-writes.ts with app code that writes (plugin.ts `
 
   test('…and api-on.ts with app code that listens to server events (`.on(`: Caley\'s email-notifier.ts)', () => {
     expect(writesHook(`import { instance } from '@tiaforge-ui/sinter';\nthis.off = instance(document).on('email_new', f);`, '/app/src/n.ts'))
-      .toBe(`import "@tiaforge-ui/sinter/next/api-on";\nimport { instance } from '@tiaforge-ui/sinter';\nthis.off = instance(document).on('email_new', f);`);
+      .toBe(`import "@tiaforge-ui/sinter/next/api-on";\nimport { heard as sn$heard } from "@tiaforge-ui/sinter/next/sync-open";\nsn$heard(["email_new"]);\nimport { instance } from '@tiaforge-ui/sinter';\nthis.off = instance(document).on('email_new', f);`);
     expect(writesHook(`import { instance } from '@tiaforge-ui/sinter';\nconst a = instance(document);\na.on('x', f); a.request('/x');`, '/app/x.ts'))
       .toMatch(/^import "@tiaforge-ui\/sinter\/next\/api-writes";\nimport "@tiaforge-ui\/sinter\/next\/api-on";\n/);
+    // the names written as string literals, once each (a stream opened early keeps their events: sync-open.ts `heard`);
+    // a name computed is not among them (dev warning 40 when it is listened to)
+    expect(writesHook(`import { instance } from '@tiaforge-ui/sinter';\nconst p = instance(document);\np.on("a", f); p.on( 'b' , g); p.on('a', h); p.on(name, k); p.on('c' + x, k);`, '/app/x.ts'))
+      .toContain(`sn$heard(["a","b"]);`);
+    expect(writesHook(`import { instance } from '@tiaforge-ui/sinter';\ninstance(document).on(name, k);`, '/app/x.ts')).not.toContain('sn$heard');
   });
 });

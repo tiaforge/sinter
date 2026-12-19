@@ -177,8 +177,12 @@ export function writesHook(code: string, id: string): string | null {
   if (id.includes('/node_modules/') || id.startsWith('\0') || !/\.[cm]?[jt]sx?$/.test(id.split('?')[0]!)) return null;
   if (!/(['"])@tiaforge-ui\/sinter\1/.test(code)) return null;
   // (`.on(`: a page's server-event listener, api-on.ts)
-  const m = [...(WRITES.test(code) ? ['api-writes'] : []), ...(/\.on\s*\(/.test(code) ? ['api-on'] : [])];
-  return m.length ? `${m.map((x) => `import ${JSON.stringify(RT + x)};\n`).join('')}${code}` : null;
+  const on = /\.on\s*\(/.test(code), m = [...(WRITES.test(code) ? ['api-writes'] : []), ...(on ? ['api-on'] : [])];
+  // the names it listens to, as string literals: a stream the page's first module opened keeps their events until the
+  // page takes it over (sync-open.ts `heard`; another name's are not kept: dev warning 40)
+  const n = on ? [...new Set([...code.matchAll(/\.on\s*\(\s*(['"])([^'"\\\n]*)\1\s*,/g)].map((x) => x[2]!))] : [];
+  const h = n.length ? `import { heard as sn$heard } from ${JSON.stringify(RT + 'sync-open')};\nsn$heard(${JSON.stringify(n)});\n` : '';
+  return m.length ? `${m.map((x) => `import ${JSON.stringify(RT + x)};\n`).join('')}${h}${code}` : null;
 }
 
 /**

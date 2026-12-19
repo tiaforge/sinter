@@ -1211,8 +1211,14 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   nothing took it at `pagehide` or after a minute. sync.ts's first connect to the URL takes it: its state (open;
   failed: `lost`, the probe and backoff), then its events so far in order, then the live ones. Its first open reloads
   (quietly) what loaded before the stream was opened (`t`) and data from the page's HTML (res-embed.ts sets `e`); a
-  load in flight as it was opened is not asked again (main's rule, with the stream opened while the loads run). Names
-  app code listens to (`on`) are subscribed once it is taken (their earlier events are not kept). Not opened before the
+  load in flight as it was opened is not asked again (main's rule, with the stream opened while the loads run). The names
+  app code listens to (`instance(root).on('name', …)`, written as a string literal) are kept too, in the same order:
+  the build finds them in the module with the call (plugin.ts `writesHook`) and has it call `heard(names)`, which a
+  stream opened later listens to as well, and one open already at once; they reach the listeners the page has when it
+  takes the stream over (the wire pass's components). A name not seen by the build is subscribed once the page takes
+  the stream (dev warning 40 says its earlier events were not kept). At most 1000 events are kept (main's swap
+  handover, src/sse-handover.ts): past it the oldest go (`l`), and the first open reloads what the stream feeds,
+  not quietly, except a resource loading then (every event that went came before the takeover). Not opened before the
   first paint: on HTTP/1 its connection competes with the page's files (Caley mail, 7 runs: FCP +32 ms; opened after
   the paint it is level with no early stream over 11 runs, HTTP/1 and HTTP/2). Not from the build's head file: on Caley the head file was a new parser-blocking request (no early requests
   there), 50 to 70 ms later on contacts (gate, phase 3). Pages without streams import nothing of it.

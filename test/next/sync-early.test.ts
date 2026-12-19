@@ -8,7 +8,7 @@ import { compileParts } from '../../src/compiler/index.js';
 import { generatePage } from '../../src/next/gen/index.js';
 import { cfg } from '../../src/next/rt/api.js';
 import { env, setEnv } from '../../src/next/rt/env.js';
-import { open } from '../../src/next/rt/sync-open.js';
+import { heard, open } from '../../src/next/rt/sync-open.js';
 import { mockRequests, render } from '../../src/testing/index.js';
 
 const ES = Symbol.for('sinter.es');
@@ -161,5 +161,87 @@ describe('the page takes the stream over', () => {
     await r2.settle();
     expect(bad.readyState).toBe(2);
     expect((r2.app.page as any).$meta.people.live).toBe('retrying');
+  });
+});
+
+describe('names only app code listens to (`instance(root).on`; the build\'s `heard`)', () => {
+  // (a resource: `instance(root)` finds a page with one)
+  const html = page(`<sn-resource name="people" src="/api/people"></sn-resource><main data-sn-state="{ log: '' }"><p data-sn-text="log"></p>
+    <sn-sync src="/api/events"><sn-event name="a" then="log = log + 'a' + $event.v"></sn-event></sn-sync></main>`);
+  const requests = () => mockRequests({ 'GET /api/people': [] });
+
+  test('kept with the mapped names, one order: given to the listeners as the page takes the stream over, then the live ones', async () => {
+    heard(['ping']);
+    const es = runOpens(firstOf(html)!)[0]!;
+    // (a module that loads after the stream opened)
+    heard(['pong']);
+    expect([...es.ls.keys()].sort()).toEqual(['a', 'ping', 'pong']);
+    es.open();
+    es.send('ping', { v: 1 });
+    es.send('a', { v: 2 });
+    es.send('pong', { v: 3 });
+    es.send('ping', { v: 4 });
+    const r = await render(html, { backend: 'next', url: location.href, split: 'late', requests: requests() });
+    const got: string[] = [], on = (r.app as any).on.bind(r.app);
+    for (const n of ['ping', 'pong', 'a']) on(n, (p: { v: number }) => got.push(n + p.v));
+    (r.app as any).rest();
+    await r.settle();
+    expect(got).toEqual(['ping1', 'a2', 'pong3', 'ping4']);
+    expect(r.root.querySelector('p')!.textContent).toBe('a2');
+    es.send('pong', { v: 5 });
+    await r.settle();
+    expect(got).toEqual(['ping1', 'a2', 'pong3', 'ping4', 'pong5']);
+    expect(FakeES.all).toHaveLength(1);
+    expect(r.warnings()).toEqual([]);
+  });
+
+  test('dev: a name the build did not see (not a string literal) is warned about: its earlier events were not kept', async () => {
+    const es = runOpens(firstOf(html)!)[0]!;
+    es.open();
+    const r = await render(html, { backend: 'next', url: location.href, split: 'late', requests: requests() });
+    const name = ['pi', 'ng'].join('');
+    (r.app as any).on(name, () => {});
+    (r.app as any).on('a', () => {});
+    expect(r.warnings().map((w) => w.code)).toEqual([40]);
+    expect(r.warnings()[0]!.message).toContain("on('ping')");
+  });
+});
+
+describe('more events than the cap (1000, main\'s swap handover)', () => {
+  test('the oldest go; the page then reloads what the stream feeds, as after a reconnect', async () => {
+    const es = runOpens(firstOf(page(LIST))!)[0]!;
+    es.open();
+    for (let i = 1; i <= 1001; i++) es.send('person_upserted', { id: i, name: 'P' + i });
+    const o = (globalThis as any)[ES].get(es.url);
+    expect(o.b).toHaveLength(1000);
+    expect(JSON.parse(o.b[0][1]).id).toBe(2);
+    expect(o.l).toBe(1);
+    // (opened before the page asked anything: render()'s clock starts later than the real one)
+    o.t = 0;
+    const requests = mockRequests({ 'GET /api/people': [{ id: 1, name: 'Ada' }] });
+    const r = await render(page(LIST), { backend: 'next', requests, url: location.href, split: 'late' });
+    await r.settle();
+    (r.app as any).rest();
+    await r.flush();
+    // (not quiet: as main's)
+    expect((r.app.page as any).$meta.people.loading).toBe(true);
+    await r.settle();
+    expect(requests.calls.filter((c) => c.path == '/api/people')).toHaveLength(2);
+    expect(names(r.root)).toEqual(['Ada']);
+  });
+
+  test('at the cap nothing went: no reload', async () => {
+    const es = runOpens(firstOf(page(LIST))!)[0]!;
+    es.open();
+    for (let i = 1; i <= 1000; i++) es.send('person_upserted', { id: i, name: 'P' + i });
+    expect((globalThis as any)[ES].get(es.url).l).toBeUndefined();
+    (globalThis as any)[ES].get(es.url).t = 0;
+    const requests = mockRequests({ 'GET /api/people': [{ id: 1, name: 'Ada' }] });
+    const r = await render(page(LIST), { backend: 'next', requests, url: location.href, split: 'late' });
+    await r.settle();
+    (r.app as any).rest();
+    await r.settle();
+    expect(requests.calls.filter((c) => c.path == '/api/people')).toHaveLength(1);
+    expect(names(r.root)).toHaveLength(1000);
   });
 });
