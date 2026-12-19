@@ -19,8 +19,10 @@
 // open reloads quietly what loaded before it (a load still in flight was asked as the stream connected). Refreshes in
 // one task share one load (`r.rq`: the page's `refresh()` too). `$meta.<resource>.live` is the worst state of the
 // connections feeding it. A prerendered page connects once it is shown, after reloading its resources.
+// A stream the build's head file opened early (gen/inline.ts `Y`) is taken over at the first connect: its events so far
+// first, in order (es() `x`); its first open then reloads only the data in the page's HTML (CONTRACT.md "Streams").
 import { C, flush, mark, type Fn, type Page } from './core.js';
-import { clear, frame, hidden, listen, micro, now, random, timeout } from './env.js';
+import { clear, frame, hidden, href, listen, micro, now, random, timeout } from './env.js';
 import { cfg, type Transport } from './api.js';
 import { exec } from './exec.js';
 import { find, merge, remove, upsert } from './items.js';
@@ -45,7 +47,7 @@ interface Conn { t: Transport | null; st: Live; s: Array<[Ev, any]>; hb: number;
  * A resource of a page with streams: `rq` its coalesced refresh, `rz` the one waiting; `ez` an `each` resource's sources,
  * a source's load and an item's URL (res-each.ts)
  */
-type SRes = Res & { rq?: () => void; rz?: { h: unknown[]; a?: 1; l?: 1 } | null; ez?: [Map<string, unknown>, (u: string, q?: boolean) => unknown, (x: unknown) => string | null] };
+type SRes = Res & { e?: 1; rq?: () => void; rz?: { h: unknown[]; a?: 1; l?: 1 } | null; ez?: [Map<string, unknown>, (u: string, q?: boolean) => unknown, (x: unknown) => string | null] };
 type Pg = Page & {
   rs?: Record<string, SRes>;
   /** app code's listeners by event name (api.ts `on`), and the hook that subscribes a new name */
@@ -59,8 +61,19 @@ type Pg = Page & {
 /** JSON payloads are parsed; anything else is delivered as the raw string. */
 const parse = (d: string): unknown => { try { return JSON.parse(d); } catch { return d; } };
 
-/** The default transport: one EventSource. */
-function es(): Transport {
+/**
+ * A stream the head file opened (inline.ts `Y`, `self[Symbol.for('sinter.es')]` by absolute URL): its EventSource, the
+ * events so far (`[name, data]`, in order), the names it listens to, `f` (set here: each event's from then on), `e` it
+ * failed. Taken once, by the page's first connect to its URL.
+ */
+interface Early { s: EventSource; b: [string, string][]; n: string[]; f?: (n: string, d: string) => void; e?: 1 }
+const early = (): Map<string, Early> | undefined => (globalThis as any)[Symbol.for('sinter.es')];
+
+/**
+ * The default transport: one EventSource; `x` the head file's, taken over: its events so far are delivered first, in
+ * order, after the state it has (open; failed: the reconnect rules take over), before any later one.
+ */
+function es(x?: Early): Transport {
   let s: EventSource | null = null, on: ((n: string, p: unknown) => void) | null = null;
   const names = new Set<string>(), add = (n: string) => {
     if (!s || names.has(n)) return;
@@ -70,11 +83,21 @@ function es(): Transport {
   return {
     connect(u, ev, st, initial) {
       on = ev;
-      s = new EventSource(u, { withCredentials: true });
+      names.clear();
+      if (x) {
+        s = x.s;
+        for (const n of x.n) names.add(n);
+        x.f = (n, d) => on?.(n, parse(d));
+      } else s = new EventSource(u, { withCredentials: true });
       s.onopen = () => st('open');
       s.onerror = () => st('error');
-      names.clear();
       for (const n of initial) add(n);
+      if (x) {
+        const r = s.readyState;
+        x.e || r == 2 ? st('error') : r == 1 && st('open');
+        for (const [n, d] of x.b.splice(0)) on(n, parse(d));
+        x = void 0;
+      }
     },
     listen: add,
     close() { s?.close(); s = null; },
@@ -224,7 +247,7 @@ function conn(pg: Pg, url: string): Conn {
   /** the next wait, its timer; hidden by `pagehide`; open once; when it opened (null: not since the last connect),
    * when a drop last reconnected at once, when the last event came, the heartbeat check's timer; `quiet`: the next
    * open reloads quietly (a reconnect sinter forced) */
-  let pc: AbortController | undefined, backoff = 1000, timer: unknown = null, gone = false, ever = false, at: number | null = null, quick = -Infinity, last = 0, idle: unknown = null, quiet = false;
+  let pc: AbortController | undefined, adopted = false, backoff = 1000, timer: unknown = null, gone = false, ever = false, at: number | null = null, quick = -Infinity, last = 0, idle: unknown = null, quiet = false;
   const c: Conn = {
     t: null, st: 'connecting', s: [], hb: 0,
     l: (n) => c.t?.listen?.(n),
@@ -255,7 +278,10 @@ function conn(pg: Pg, url: string): Conn {
 
   const open = () => {
     if (pg.x) return;
-    const own = cfg.transport?.(url), t = (c.t = own ?? es());
+    // (the first connect takes the stream the head file opened for the URL, if any: no transport of the app's)
+    const own = cfg.transport?.(url), m = !ever && !own ? early() : void 0, k = m && new URL(url, href()).href, x = k ? m!.get(k) : void 0;
+    if (x) { m!.delete(k!); adopted = true; }
+    const t = (c.t = own ?? es(x));
     t.connect(url, (n, p) => {
       last = now();
       // rendered with the next frame: a burst of events renders once
@@ -272,12 +298,13 @@ function conn(pg: Pg, url: string): Conn {
       if (DEV && !own) pg.dv?.o?.(url);
       // events sent while disconnected are lost: everything this stream feeds reloads. The first open: what the page
       // had before it (data in its HTML, a load answered sooner) missed the events sent meanwhile, and reloads quietly;
-      // a load still in flight was asked as the stream connected
+      // a load still in flight was asked as the stream connected. A stream the head file opened connected before the
+      // page asked anything: only the data in its HTML (res-embed.ts `e`) is older
       for (const n of new Set(c.s.map(([e]) => e.r))) {
         const r = n && pg.rs?.[n];
         if (!r) continue;
         if (re && !hush) refresh(r);
-        else if (r.meta.loadedAt && !r.meta.loading) refresh(r, 0, 1);
+        else if (r.meta.loadedAt && !r.meta.loading && (!adopted || r.e)) refresh(r, 0, 1);
         else if (re) refresh(r);
       }
       arm();

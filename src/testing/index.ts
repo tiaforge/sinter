@@ -929,6 +929,8 @@ export async function render(html: string, options: RenderOptions = {}): Promise
     if (stream) return stream.transport();
     const configured = config.transport?.(url);
     if (configured) return configured;
+    // (a stream a test opened as the next back end's head file does: the page takes it over, rt/sync.ts)
+    if ((globalThis as Record<symbol, Map<string, unknown> | undefined>)[Symbol.for('sinter.es')]?.has(new URL(url, href).href)) return undefined;
     throw new Error(`no mock stream for ${url}; pass \`streams: { '${url}': mockStream() }\``);
   };
   if (next) {

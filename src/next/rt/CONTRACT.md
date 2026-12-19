@@ -1168,5 +1168,15 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   every connect subscribes the mapped names, the listened ones and `heartbeat`.
 - Dev: warnings 28 (an event that threw), 29 (missing key fields), 33 (an item into a keyless list), 18 through
   `DevHooks.o` (an EventSource stream over HTTP/1.1, shared/dev.ts `protocolOf`).
+- Early streams (user decision, phase 3, option d): a build's head file (gen/inline.ts `Y`) opens each `<sn-sync>`
+  stream whose URL it can print (literals and `$url`) as it starts the early requests, when the app's config names no
+  `transport` (project.ts `transportSet`): an EventSource with credentials, listening to the mapped names and
+  `heartbeat`, its events kept in order in `self[Symbol.for('sinter.es')]` (absolute URL -> `{ s, b, n, f?, e? }`).
+  Not while prerendered, not after the sign-in guard sent the visitor away; closed if nothing took it at `pagehide` or
+  after a minute. sync.ts's first connect to the URL takes it (no transport of the app's for it): its state (open;
+  failed: `lost`, the probe and backoff), then its events so far in order, then the live ones. It connected before
+  the page asked anything, so its first open reloads (quietly) only data from the page's HTML (res-embed.ts sets `e`);
+  a load in flight is not asked again. Names app code listens to (`on`) are subscribed once it is taken (their earlier
+  events are not kept). Apps without streams get the head file they had (byte-identical).
 - Not here: the stream handover of swaps (main's sse-handover.ts: navigation, phase 3), main's journal (writes made
   while a load runs replayed on its response) and its version check on every reload of a stream page.

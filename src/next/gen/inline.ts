@@ -8,6 +8,8 @@
 // `guard`, `EarlyConfig.guard`): signed out (and its condition over `$url` true), the code sends the visitor to sign
 // in first, before anything is requested or painted (main's head script did so too), and sets `self.sn$si`: the page's
 // own guard then does not navigate again (CONTRACT.md "The early code").
+// It opens the page's streams too (`<sn-sync>`, `EarlyConfig.streams`: the app sets no `transport`), first, and keeps their
+// events for the page (rt/sync.ts takes them over; CONTRACT.md "Streams").
 //
 // Source: `parts.prefetch` with the next back end's fields (§1.8: the resource's name, its API's settings, whether it
 // needs the token, preloaded, or waits for the page's code): the same list next-page data reads. Each request's URL is
@@ -34,6 +36,8 @@ export interface EarlyConfig {
   /** the script sends a signed-out visitor to sign in (`data-sn-signed-in`): a build's head file, which runs before
    *  the first frame (the runtime's own guard runs after it) */
   guard?: boolean;
+  /** the script opens the page's streams (`<sn-sync>`): the app's config sets no `transport` (EventSource, as sync.ts) */
+  streams?: boolean;
 }
 
 /** What a page's head gets. */
@@ -52,6 +56,8 @@ export interface EarlyHead {
   facts?: true;
   /** `script` sends a signed-out visitor to sign in (`data-sn-signed-in`) */
   si?: true;
+  /** the stream URLs' code the script opens (sync.ts adopts them) */
+  streams?: number;
 }
 
 type Settings = NonNullable<PrefetchParts['as']>[number];
@@ -105,7 +111,8 @@ export function earlyHead(parts: Parts, cfg: EarlyConfig = {}, facts: Fact[] = [
         left.push(`${c.def.name}: ${e.message}`);
       }
     }
-    return { script: reqs.length || facts.length || si ? w.script(reqs, facts, si) : null, early, left };
+    const ss = cfg.streams ? w.streams(ir, parts.fns) : [];
+    return { script: reqs.length || facts.length || si || ss.length ? w.script(reqs, facts, si, ss) : null, early, left, ss: ss.length };
   };
   // the sign-in guard only where it costs no request (else the page's own guards)
   const bare = make(cands, false), guarded = ir.si && cfg.guard ? make(cands, true) : null;
@@ -122,6 +129,7 @@ export function earlyHead(parts: Parts, cfg: EarlyConfig = {}, facts: Fact[] = [
   }
   out.links.unshift(...[...origins].map((o) => `<link rel="preconnect" href="${attr(o)}" crossorigin>`));
   out.script = best.script;
+  if (best.ss) out.streams = best.ss;
   if (facts.length) out.facts = true;
   if (out.script?.includes('sn$si')) out.si = true;
   return out;
@@ -447,6 +455,25 @@ class Writer {
     return `if(!${this.token(si.t)}${cond ? '&&' + cond : ''}){${go};document.documentElement.hidden=self.sn$si=!0;throw 0}`;
   }
 
+  /**
+   * The page's streams the script opens (`<sn-sync>` whose URL it can print): each URL's code with the
+   * names its events map, and `heartbeat` when one declares it, as sync.ts subscribes them at its first connect. One per
+   * URL code (sync.ts: one connection per URL).
+   */
+  streams(ir: IR, fns: string[]): Array<{ url: string; n: string[] }> {
+    const by = new Map<string, Set<string>>();
+    for (const x of ir.syncs ?? []) {
+      // (in a state's scope too: a URL the script prints reads only `$url`, which is the page's)
+      if (x.u == null) continue;
+      let url: string;
+      try { url = fold(this.expr(fns[x.u]!)); } catch (e) { if (e instanceof No) continue; throw e; }
+      const n = by.get(url) ?? by.set(url, new Set()).get(url)!;
+      for (const e of x.events) n.add(e.name);
+      if (x.heartbeat) n.add('heartbeat');
+    }
+    return [...by].map(([url, n]) => ({ url, n: [...n] }));
+  }
+
   /** One request: its `when`, the token it needs, its URL with the pager's parameters, its fetch. */
   request(def: ResourceDef, fns: string[], set: Settings, needs: boolean, headers: Record<string, string> | undefined): Req {
     if (def.call || def.each || def.body != null || def.data != null) throw new No('not a GET of its URL');
@@ -538,10 +565,16 @@ class Writer {
    * `guard`), the facts (branches.ts
    * `headScript`'s: `data-sn-f<i>` on <html> for each true one, as the page computes it), then the requests.
    */
-  script(reqs: Req[], facts: Fact[] = [], si: string | null = null): string {
+  script(reqs: Req[], facts: Fact[] = [], si: string | null = null, ss: Array<{ url: string; n: string[] }> = []): string {
     const fs = facts.map((f) => f.k == 'token' ? this.token({ s: f.storage == 'local' ? 'l' : 's', k: f.key }) : f.k == 'eq' ? `${this.url(f.p)}==${S(f.v)}` : this.url(f.p));
     const head: string[] = ['L=location'];
     if (reqs.length) head.push('M=self[Symbol.for("sinter.er")]=new Map');
+    // the streams (sync.ts adopts them, `self[Symbol.for("sinter.es")]`: absolute URL -> { s: the EventSource, b: the
+    // events so far, [name, data] in order, n: the names listened to, f: set by sync.ts, then each event's, e: it
+    // failed }): opened before the requests, so a load the page makes is in flight as the stream connected. Not while
+    // prerendered (sync.ts connects once shown). Closed if the page has not taken it at `pagehide` or after a minute.
+    if (ss.length) head.push('Z=self[Symbol.for("sinter.es")]=new Map',
+      'Y=(u,n)=>{u=new URL(u,L).href;if(Z.has(u))return;let s=new EventSource(u,{withCredentials:!0}),o={s,b:[],n},c=()=>{Z.get(u)==o&&(s.close(),Z.delete(u))};Z.set(u,o);for(let x of n)s.addEventListener(x,e=>o.f?o.f(x,e.data):o.b.push([x,e.data]));s.onerror=()=>o.e=1;addEventListener("pagehide",c);setTimeout(c,6e4)}');
     const urls = this.urlCode();
     if (this.used.has('S')) head.push('S=L.pathname.split("/").filter(Boolean)');
     if (this.used.has('q')) head.push('q=n=>new URLSearchParams(L.search).getAll(n).pop()');
@@ -582,7 +615,9 @@ class Writer {
     // own `try`, so theirs still go)
     // (no `try` where every later request reads the same refused values: it would throw too, so none of them goes)
     const hs = (u: string) => new Set(u.match(/(?<![\w$])H\([\w$]+\)/g) ?? []);
-    let body = (si ?? '') + (fs.length ? `[${fs.join(',')}].map((v,n)=>v&&document.documentElement.setAttribute("data-sn-f"+n,""));` : '') + calls.map((r, i) => {
+    // (a path value `H` refuses: no early stream, the requests still go)
+    const open = ss.length ? ((o) => (o.includes('H(') ? `try{${o}}catch{}` : o))(`document.prerendering||(${ss.map((x) => `Y(${x.url},${S(x.n)})`).join(',')});`) : '';
+    let body = (si ?? '') + (fs.length ? `[${fs.join(',')}].map((v,n)=>v&&document.documentElement.setAttribute("data-sn-f"+n,""));` : '') + open + calls.map((r, i) => {
       const c = (r.conds.length ? `${r.conds.join('&&')}&&` : '') + `${r.f}(${r.url});`, mine = hs(r.url);
       // (each `H(…)` of it on a plain name, each in every later request)
       const later = calls.slice(i + 1), same = mine.size > 0 && (r.url.match(/(?<![\w$])H\(/g) ?? []).length == (r.url.match(/(?<![\w$])H\([\w$]+\)/g) ?? []).length && later.every((l) => [...mine].every((h) => l.url.includes(h)));

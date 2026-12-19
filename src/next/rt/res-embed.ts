@@ -28,6 +28,8 @@ export const embed = (id: number, si?: (u: string) => boolean): ResExt => (r, pg
   }
   r.meta.error = null;
   r.meta.loadedAt = new Date(now());
+  // (older than a stream the head file opened: sync.ts reloads it at its first open)
+  (r as { e?: 1 }).e = 1;
   const v = o.t && at(o.t, b);
   r.u = u;
   r.set((d ??= null), v == null ? null : +v);

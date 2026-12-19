@@ -127,6 +127,9 @@ export interface Project {
   changesRequests: boolean;
   /** `configure({ early })` in the config module (the next back end's middleware qualification, request-hooks.ts `earlyDeclared`) */
   earlyDeclared: ReturnType<typeof earlyDeclared>;
+  /** the config module may set `configure({ transport })` (it names `transport`): the next back end's head file opens no
+   *  streams early (it opens an EventSource, as the runtime does without one) */
+  transportSet: boolean;
   /**
    * the config or early module, or an app module they import, may set a locale source (`configure({ locale })`): the
    * app sets the locale itself, so the page's `<html lang>` is not its locale (docs/expressions.md#built-in-formatters)
@@ -320,6 +323,7 @@ export function project(root: string, options: ProjectOptions = {}): Project {
     config: configRel ? url(configRel) : null,
     changesRequests: configRel ? changesRequests(configSource(configRel, readFile(resolve(root, configRel))), resolve(root, configRel), root, readFile) : false,
     earlyDeclared: configRel ? earlyDeclared(configSource(configRel, readFile(resolve(root, configRel))), resolve(root, configRel)) : null,
+    transportSet: configRel ? /\btransport\b/.test(configSource(configRel, readFile(resolve(root, configRel)))) : false,
     configuresLocale: [configRel, earlyRel].some((rel) => !!rel && configuresLocale(resolve(root, rel), root, readFile)),
     early: earlyRel ? url(earlyRel) : null,
     modules: [helpersFile, actionsFile, configRel && resolve(root, configRel), earlyRel && resolve(root, earlyRel)].filter((f): f is string => !!f),

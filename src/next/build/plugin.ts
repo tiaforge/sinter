@@ -88,9 +88,10 @@ export interface NextDeps {
 export interface NextBackend {
   /**
    * `compile()`'s place in vite.ts: the page compiled and generated; `rel` is the page's path from the root; `early`
-   * what the config module declares its middleware does to early requests (`configure({ early })`, §3.1)
+   * what the config module declares its middleware does to early requests (`configure({ early })`, §3.1); `transport`:
+   * it may set `configure({ transport })` (the head file then opens no streams)
    */
-  compile(html: string, options: CompileOptions, rel: string, early?: { safe: true } | { headers: Record<string, string> } | null): CompileResult;
+  compile(html: string, options: CompileOptions, rel: string, early?: { safe: true } | { headers: Record<string, string> } | null, transport?: boolean): CompileResult;
   /** the next back end's Vite plugin, after sinter's own: runtime resolution, the first-render scripts, their tags */
   plugin: Plugin;
   /** builds: post plugins that read the finished pages (the CSP outputs, csp.ts; the font preloads' weight, fonts.ts) */
@@ -420,7 +421,7 @@ export function nextBackend(deps: NextDeps): NextBackend {
   /** builds: the lazy chunks a `data-sn-preload` name stands for (build/preload.ts), once they are built */
   let lazyFiles: (spec: string) => string[] | null = () => null;
 
-  const compile = (html: string, o: CompileOptions, rel: string, declared?: { safe: true } | { headers: Record<string, string> } | null): CompileResult => {
+  const compile = (html: string, o: CompileOptions, rel: string, declared?: { safe: true } | { headers: Record<string, string> } | null, transport?: boolean): CompileResult => {
     // (`backend: 'next'`: the parts carry what the early code reads, §1.8)
     const parts = deps.compileParts(html, { ...o, backend: 'next' });
     paths.set(rel, parts.ir.path ?? []);
@@ -432,7 +433,7 @@ export function nextBackend(deps: NextDeps): NextBackend {
       ...(o.paintCss && !o.dev ? { branches: true } : {}),
       // a build's early code, for the head file (the sign-in guard in it: the first render comes after the first frame);
       // dev has none: the page's module is its entry, a deferred script
-      ...(o.dev ? {} : { early: { ...(declared && 'headers' in declared ? { headers: declared.headers } : {}), guard: true } satisfies EarlyConfig }),
+      ...(o.dev ? {} : { early: { ...(declared && 'headers' in declared ? { headers: declared.headers } : {}), guard: true, ...(transport ? {} : { streams: true }) } satisfies EarlyConfig }),
     };
     // builds split each page (task 1.12) and draw its first frame (CONTRACT.md "Draw pass"; `shareT`: the templates the
     // draw module carries are left out of the first module, "Draw pass" 9); dev serves it whole. No draw under
