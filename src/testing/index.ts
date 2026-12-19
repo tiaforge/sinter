@@ -344,7 +344,7 @@ export interface RenderOptions {
    */
   project?: RenderProject;
   /**
-   * the back end the page runs on (docs/proposals/next-backend.md §4.1): default `SINTER_BACKEND`, else `'main'`
+   * the back end the page runs on (docs/proposals/next-backend.md §4.1): default `SINTER_BACKEND`, else `DEFAULT_BACKEND` (src/next/backend.ts)
    */
   backend?: Backend;
   /**

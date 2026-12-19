@@ -11,6 +11,7 @@ import { build } from 'vite';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { chromium } from '../browser.js';
 import sinter from '../../src/vite.js';
+import { resolvedBackend } from '../../src/next/backend.js';
 
 const src = resolve(__dirname, '../../src');
 const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
@@ -42,7 +43,7 @@ test('a relative base: every image URL resolves from its page or stylesheet', as
   // the post is a directory's index (blog/post/index.html): one folder deeper
   expect(post).toMatch(/<img src="\.\.\/\.\.\/assets\/photo-1200-[\w-]+\.jpg"/);
   // sinter's own scripts too, and the page bundle is async
-  if (process.env.SINTER_BACKEND == 'next') {
+  if (resolvedBackend() == 'next') {
     // the next back end: the draw script in the HTML, and the first-render and rest scripts in its templates (cloned
     // in: no script URL from a string), each URL from where the page is written, not from its source file
     expect(post).toMatch(/<script async src="\.\.\/\.\.\/assets\/blog-post-draw-[\w-]+\.js"><\/script>/);
@@ -85,7 +86,7 @@ test('a relative base: every image URL resolves from its page or stylesheet', as
     }));
     expect(r.img).toBeGreaterThan(0);
     // (next: the draw script loads the first-render script, which loads the rest module: each by a URL from the page)
-    const own = process.env.SINTER_BACKEND == 'next' ? /^blog-post-rest-[\w-]+\.js$/ : /^blog-post-head-[\w-]+\.js$/;
+    const own = resolvedBackend() == 'next' ? /^blog-post-rest-[\w-]+\.js$/ : /^blog-post-head-[\w-]+\.js$/;
     expect(r.loaded.some((n) => own.test(n)), r.loaded.join(', ')).toBe(true);
     expect(await tab.evaluate(() => document.querySelector('p')!.textContent)).toBe('early');
     expect(r.failed).toEqual([]);

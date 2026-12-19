@@ -1,22 +1,36 @@
 // The back end switch (docs/proposals/next-backend.md §5): `sinter({ backend })`, `render(html, { backend })` and
-// `SINTER_BACKEND`; `main` by default. The plugin builds with the next back end (task 1.13); render() mounts a page on it
+// `SINTER_BACKEND`; else `DEFAULT_BACKEND` (main today: flipping it is that one line). The plugin builds with the next back end (task 1.13); render() mounts a page on it
 // (task 1.9, src/testing/next.ts).
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import sinter from '../../src/vite.js';
 import { render } from '../../src/testing/index.js';
+import { DEFAULT_BACKEND, pluginBackend, renderBackend, resolvedBackend } from '../../src/next/backend.js';
 
 afterEach(() => { vi.unstubAllEnvs(); });
 
+describe('the resolved back end', () => {
+  test('the environment\'s, else the default', () => {
+    vi.stubEnv('SINTER_BACKEND', '');
+    expect(resolvedBackend()).toBe(DEFAULT_BACKEND);
+    expect(pluginBackend(undefined)).toBe(DEFAULT_BACKEND);
+    expect(renderBackend(undefined)).toBe(DEFAULT_BACKEND);
+    for (const b of ['main', 'next'] as const) {
+      vi.stubEnv('SINTER_BACKEND', b);
+      expect(resolvedBackend()).toBe(b);
+    }
+  });
+});
+
 describe('sinter({ backend })', () => {
-  test('main by default and when named', () => {
+  const names = (o?: Parameters<typeof sinter>[0]) => sinter(o).map((p) => p.name);
+  test('the default when unset; main when named', () => {
     vi.stubEnv('SINTER_BACKEND', '');
     expect(sinter().length).toBeGreaterThan(0);
-    expect(sinter({ backend: 'main' }).length).toBeGreaterThan(0);
+    expect(names().includes('sinter:next')).toBe(DEFAULT_BACKEND === 'next');
+    expect(names({ backend: 'main' })).not.toContain('sinter:next');
   });
-  const names = (o?: Parameters<typeof sinter>[0]) => sinter(o).map((p) => p.name);
   test('next adds its plugin, from the option or the environment', () => {
     vi.stubEnv('SINTER_BACKEND', '');
-    expect(names()).not.toContain('sinter:next');
     expect(names({ backend: 'next' })).toContain('sinter:next');
     vi.stubEnv('SINTER_BACKEND', 'next');
     expect(names()).toContain('sinter:next');
@@ -39,7 +53,7 @@ describe('sinter({ backend })', () => {
 
 describe('render(html, { backend })', () => {
   const page = '<p>hi</p>';
-  test('main by default and when named', async () => {
+  test('the default when unset; main when named', async () => {
     vi.stubEnv('SINTER_BACKEND', '');
     expect((await render(page)).root.textContent).toBe('hi');
     expect((await render(page, { backend: 'main' })).root.textContent).toBe('hi');

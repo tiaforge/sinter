@@ -13,12 +13,13 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import type { Page } from 'playwright';
 import sinter from '../../src/vite.js';
 import { chromium } from '../browser.js';
+import { resolvedBackend } from '../../src/next/backend.js';
 
 const src = resolve(__dirname, '../../src');
 const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
 const dir = mkdtempSync(join(tmpdir(), 'sinter-trusted-types-'));
 const root = join(dir, 'app'), out = join(dir, 'dist'), outEmbed = join(dir, 'dist-embed');
-const NEXT = process.env.SINTER_BACKEND === 'next';
+const NEXT = resolvedBackend() === 'next';
 const listen = (s: Server) => new Promise<number>((r) => s.listen(0, '127.0.0.1', () => r((s.address() as { port: number }).port)));
 
 /** the policy every page of the harness runs under */

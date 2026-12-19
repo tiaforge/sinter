@@ -11,6 +11,7 @@ import { build } from 'vite';
 import { afterAll, expect, test } from 'vitest';
 import sinter from '../../src/vite.js';
 import { READS_BY_KEY, statementReach } from '../../src/i18n-build.js';
+import { resolvedBackend } from '../../src/next/backend.js';
 
 const src = resolve(__dirname, '../../src');
 const alias = [{ find: /^~messages$/, replacement: `${src}/messages.ts` }, { find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
@@ -33,7 +34,7 @@ const built = async (label: string, extra: Record<string, string> = {}) => {
   await build({ root, logLevel: 'silent', resolve: { alias }, plugins: [sinter({ localePrefix: true, typecheck: false })], build: { outDir: join(root, 'dist'), emptyOutDir: true, rollupOptions: { input: [join(root, 'index.html')] } } });
   const html = readFileSync(join(root, 'dist/de/index.html'), 'utf8');
   // (the next back end compiles the entries a page calls into its scripts: those whose German text they hold)
-  if (process.env.SINTER_BACKEND == 'next') {
+  if (resolvedBackend() == 'next') {
     const code: string[] = [], todo = [...html.matchAll(/<script[^>]* src="\/(assets\/[^"]+\.js)"/g)].map((x) => x[1]!);
     for (let f; (f = todo.pop());) if (!code[f as never]) { const c = readFileSync(join(root, 'dist', f), 'utf8'); (code as any)[f] = c; code.push(c); todo.push(...[...c.matchAll(/assets\/[\w-]+\.js/g)].map((x) => x[0])); }
     return Object.fromEntries(Object.entries({ hello: 'Hallo', bye: 'Tschüss' }).filter(([, t]) => code.some((c) => c.includes(t))));

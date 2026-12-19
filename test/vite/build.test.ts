@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path';
 import { build, createLogger, createServer, preview } from 'vite';
 import { afterAll, expect, test } from 'vitest';
 import sinter from '../../src/vite.js';
+import { resolvedBackend } from '../../src/next/backend.js';
 
 const root = resolve(__dirname, '../fixtures/vite-app');
 const src = resolve(__dirname, '../../src');
@@ -536,7 +537,7 @@ test('strict: the build\'s warnings fail it after it has run, all of them; `allo
     root, resolve: { alias }, customLogger: quiet, build: { outDir: join(out, dir), emptyOutDir: true, minify: false },
     plugins: [sinter({ firstPaint: { budget: 1 }, strict, typecheck: false })],
   });
-  if (process.env.SINTER_BACKEND == 'next') {
+  if (resolvedBackend() == 'next') {
     // (the next back end has no early script, so no SN523: a link a page builds at run time to a page that moved is its
     // warning, SN521)
     const dir = mkdtempSync(join(tmpdir(), 'sinter-strict-'));

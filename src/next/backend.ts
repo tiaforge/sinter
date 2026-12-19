@@ -1,10 +1,13 @@
 // Which back end a build or a test runs on (docs/proposals/next-backend.md §5): `main`, the interpreter in
 // src/runtime, or `next`, the generated page code in src/next. `sinter({ backend })` and `render(html, { backend })`
 // choose; `SINTER_BACKEND` in the environment overrides `sinter({ backend })` (examples and CI) and is `render()`'s
-// default. Unset, `main`. Node only (the Vite plugin and the testing module); nothing here reaches a browser bundle.
+// default. Unset, `DEFAULT_BACKEND`. Node only (the Vite plugin and the testing module); nothing here reaches a browser bundle.
 import type { Switches } from '../compiler/proc.js';
 
 export type Backend = 'main' | 'next';
+
+/** The back end used when neither the option nor `SINTER_BACKEND` names one. Flipping the default is this line. */
+export const DEFAULT_BACKEND: Backend = 'main';
 
 const check = (v: unknown, where: string): Backend | undefined => {
   if (v === undefined || v === '') return undefined;
@@ -16,11 +19,15 @@ const check = (v: unknown, where: string): Backend | undefined => {
 export const backendEnv = (): Backend | undefined =>
   check((globalThis.process?.env as Switches | undefined)?.SINTER_BACKEND, '`SINTER_BACKEND`');
 
+/** The back end a run is on when nothing names one in code: the environment's, else the default. What tests key on
+ * (skips, back-end-specific assertions), never the raw `SINTER_BACKEND`. */
+export const resolvedBackend = (): Backend => backendEnv() ?? DEFAULT_BACKEND;
+
 /** `sinter({ backend })`: the environment wins over the option (CI and the examples run either back end unchanged). */
-export const pluginBackend = (option: unknown): Backend => backendEnv() ?? check(option, 'sinter({ backend })') ?? 'main';
+export const pluginBackend = (option: unknown): Backend => backendEnv() ?? check(option, 'sinter({ backend })') ?? DEFAULT_BACKEND;
 
 /** `render(html, { backend })`: the test's own choice wins over the environment's (a test that needs one back end says so). */
-export const renderBackend = (option: unknown): Backend => check(option, 'render(html, { backend })') ?? backendEnv() ?? 'main';
+export const renderBackend = (option: unknown): Backend => check(option, 'render(html, { backend })') ?? resolvedBackend();
 
 /** What a path of the next back end that does not exist yet throws. */
 export const notImplemented = (where: string): Error =>

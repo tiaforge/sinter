@@ -12,13 +12,14 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import type { Browser, Page } from 'playwright';
 import sinter from '../../src/vite.js';
 import { chromium } from '../browser.js';
+import { resolvedBackend } from '../../src/next/backend.js';
 
 const src = resolve(__dirname, '../../src');
 const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
 const dir = mkdtempSync(join(tmpdir(), 'sinter-swap-abort-'));
 const out = join(dir, 'dist');
 /** the next back end opens a page's streams from its first-render file, which a swap runs as it prepares; main at its mount */
-const NEXT = process.env.SINTER_BACKEND == 'next';
+const NEXT = resolvedBackend() == 'next';
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const page = (body: string, head = '') => `<!doctype html><html><head><meta charset="utf-8"><title>x</title>${head}</head><body>\n${body}\n</body></html>\n`;
 

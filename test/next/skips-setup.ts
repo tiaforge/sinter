@@ -1,8 +1,10 @@
-// On the next back end (`SINTER_BACKEND=next`), each test test/next/skips.ts lists is skipped with its reason, and each
-// test it lets run without what later tasks generate runs so (render()'s generator with `todo: 'skip'`). Nothing on
-// main's back end. `SINTER_NEXT_SKIPS=off` runs every test (to review the list).
+// On the next back end (the resolved one: `SINTER_BACKEND`, else `DEFAULT_BACKEND` in src/next/backend.ts), each test
+// test/next/skips.ts lists is skipped with its reason, and each test it lets run without what later tasks generate runs
+// so (render()'s generator with `todo: 'skip'`). Nothing on main's back end. `SINTER_NEXT_SKIPS=off` runs every test (to
+// review the list).
 import { relative, resolve } from 'node:path';
 import { afterEach, beforeEach } from 'vitest';
+import { resolvedBackend } from '../../src/next/backend.js';
 import { label, runsWithout, skipOf, testName } from './skips.js';
 
 const root = resolve(__dirname, '../..');
@@ -10,7 +12,7 @@ const root = resolve(__dirname, '../..');
 const TODO = Symbol.for('sinter.next.todo');
 const env = globalThis.process?.env ?? {};
 
-if (env.SINTER_BACKEND == 'next' && env.SINTER_NEXT_SKIPS != 'off') {
+if (resolvedBackend() == 'next' && env.SINTER_NEXT_SKIPS != 'off') {
   beforeEach((ctx) => {
     const titles: string[] = [];
     for (let s: { name: string; suite?: unknown } | undefined = ctx.task; s && (s as { type?: string }).type != 'file' && s.name; s = s.suite as typeof s) titles.unshift(s.name);

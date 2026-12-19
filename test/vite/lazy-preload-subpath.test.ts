@@ -8,6 +8,7 @@ import { join, resolve } from 'node:path';
 import { build } from 'vite';
 import { afterAll, expect, test } from 'vitest';
 import sinter from '../../src/vite.js';
+import { resolvedBackend } from '../../src/next/backend.js';
 
 const src = resolve(__dirname, '../../src');
 const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
@@ -35,6 +36,6 @@ test('a lazy package imported through a subpath: data-sn-preload with its name p
   const html = readFileSync(join(root, 'dist/index.html'), 'utf8');
   // (the next back end preloads after `load`: an inert link its first-render script makes a modulepreload then,
   // next/build/preload.ts)
-  expect(html).toContain(process.env.SINTER_BACKEND == 'next' ? `<link data-sn-late href="/assets/${parser}">` : `<link rel="modulepreload" crossorigin fetchpriority="low" href="/assets/${parser}">`);
+  expect(html).toContain(resolvedBackend() == 'next' ? `<link data-sn-late href="/assets/${parser}">` : `<link rel="modulepreload" crossorigin fetchpriority="low" href="/assets/${parser}">`);
   expect(warnings.join('\n')).not.toContain('SN520');
 }, 60_000);

@@ -9,6 +9,7 @@ import { join, resolve } from 'node:path';
 import { build } from 'vite';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import sinter from '../../src/vite.js';
+import { resolvedBackend } from '../../src/next/backend.js';
 
 const src = resolve(__dirname, '../../src');
 const root = mkdtempSync(join(tmpdir(), 'sinter-lazy-alias-'));
@@ -65,5 +66,5 @@ test('a component script that reaches the package through an alias loads with it
   expect(read(script)).not.toContain(MARK);
   // (the next back end preloads after `load`: an inert link its first-render script makes a modulepreload then,
   // next/build/preload.ts)
-  expect(html).toContain(process.env.SINTER_BACKEND == 'next' ? `<link data-sn-late href="/assets/${script}">` : `<link rel="modulepreload" crossorigin fetchpriority="low" href="/assets/${script}">`);
+  expect(html).toContain(resolvedBackend() == 'next' ? `<link data-sn-late href="/assets/${script}">` : `<link rel="modulepreload" crossorigin fetchpriority="low" href="/assets/${script}">`);
 });

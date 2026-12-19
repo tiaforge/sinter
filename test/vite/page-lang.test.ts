@@ -11,6 +11,7 @@ import { build } from 'vite';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import sinter from '../../src/vite.js';
 import { chromium } from '../browser.js';
+import { resolvedBackend } from '../../src/next/backend.js';
 
 const src = resolve(__dirname, '../../src');
 const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
@@ -86,7 +87,7 @@ test.skipIf(!chromium)('the head scripts\' first paint and the page module write
   const want = { c: '11. November 2026', d: long('de'), n: '1.234,5', l: 'de' };
   // (the next back end: no head script paints this page, its draw script does not cover it; the first-render script
   // writes it, in German)
-  if (process.env.SINTER_BACKEND == 'next') return void expect((await texts(plain, false)).got).toEqual(want);
+  if (resolvedBackend() == 'next') return void expect((await texts(plain, false)).got).toEqual(want);
   const first = await texts(plain, true);
   expect(first.heads).toBeGreaterThan(0);
   expect(first.got).toEqual(want);
