@@ -51,7 +51,6 @@ const DRAW_LOADED_AT = draw('`$meta.<name>.loadedAt` as a value over embedded da
 const DIFF_CLOCK = differs('`relative()` over embedded data: the draw writes it with the browser\'s clock (`$.$now`, rt/clock.ts), where main leaves it to the page module; accepted by the user (2026-12-19)');
 const DIFF_DRAWS_MORE = differs('the draw shows what the runtime shows at mount where main\'s early script left it to the page module: a `when` over constant state, a paginated list\'s loading branch, a paginated list\'s whole status read by a helper (its pager fields are drawn); accepted by the user (2026-12-19)');
 const ROWS_REPLACED = later('none yet', 'unkeyed rows over a let whose helper returns new objects at every call: the wire pass evaluates the let again and replaces every row (list.ts keys an object item by identity; main adopts them by position), after the draw as without it');
-const WARN_ANCHORS = later('none yet', 'dev warnings 1, 2 and 31 (a stripped, duplicated or unpaired anchor): next\'s dom.ts has none');
 // main's early script's own forms
 const EARLY_MARKS = internals('main\'s early script\'s adoption marks (`Symbol.for(\'sinter.early.rows\')`, `sinter.early`) on its anchors: the draw records what it drew in `sn$q`');
 const CACHE_KEY = internals('main\'s page-load cache key (`sn:c:` with the absolute request URL): next keys an entry by the URL as the resource writes it (res-cache.ts), the draw and the runtime alike');
@@ -82,7 +81,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   'test/behaviour/anchors.test.ts': {
     'the runtime > a branch and its else, rows whose content renders nothing': ANCHORS,
     'first paint and takeover > an early render that failed (nodes between the comments, no mark on the start) is cleared, not doubled': EARLY_MARKS,
-    'first paint and takeover > a stripped, duplicated or unpaired anchor is a dev warning': WARN_ANCHORS,
   },
   'test/behaviour/cache.test.ts': {
   },

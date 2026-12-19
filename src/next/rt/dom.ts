@@ -23,20 +23,23 @@ const isStart = (n: Node) => n.nodeType == 8 && /^sn( \d+)?$/.test((n as Comment
 
 /**
  * An anchor's end comment: the first `<!--/sn-->` after `start` that closes no anchor nested in between. A start
- * without one (a comment-stripping minifier) gets one right after it.
+ * without one (a comment-stripping minifier) gets one right after it (dev warning 31).
  */
 export function endOf(start: Node): Node {
   let n = start.nextSibling;
   for (let k = 0; n; n = n.nextSibling) if (n.nodeType == 8) {
     if ((n as Comment).data == '/sn') { if (!k--) return n; } else if (isStart(n)) k++;
   }
+  // (warning 31: the dev module's)
+  if (DEV) C.p?.dv?.w(31, (start as Comment).data);
   return start.parentNode!.insertBefore(new Comment('/sn'), start.nextSibling);
 }
 
 /**
  * Root `id` of the current page: the element with `data-sn="<id>"`, or the anchor's start comment `<!--sn <id>-->`
  * (main's ids, `NodeDef.id`). The page's roots are found at the first call (elements by `querySelectorAll`, comments
- * by a walk over comments only); an id found twice is no root (main's rule: a forged duplicate binds nothing).
+ * by a walk over comments only); an id found twice is no root (main's rule: a forged duplicate binds nothing; dev
+ * warning 1), nor one not found (dev warning 2: a minifier that strips comments).
  */
 export function root(id: number): Node | undefined {
   const p = C.p;
@@ -53,6 +56,8 @@ export function root(id: number): Node | undefined {
     for (const e of p.n.querySelectorAll('[data-sn]')) put(e.getAttribute('data-sn')!, e);
     for (let n: Node | null, a; (n = w.nextNode());) if ((a = /^sn (\d+)$/.exec((n as Comment).data))) put(a[1]!, n);
   }
+  // (a root not found, warning 2: the dev module's; one found twice was warning 1)
+  if (DEV && !(id in p.r)) p.dv?.w(2, id);
   return p.r[id];
 }
 
