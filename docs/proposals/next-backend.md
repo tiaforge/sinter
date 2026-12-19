@@ -532,7 +532,9 @@ asks for).
   `build.manifest: true`;
 - per page: **before first render** = the inline scripts' bytes + the entry module + its static import closure (from
   the manifest: `imports`, not `dynamicImports`), each file gzip -9 on its own, summed (the branch's
-  `bench/bytes/attr.mjs` method);
+  `bench/bytes/attr.mjs` method); since 2026-12-19 (user decision) + the page's templates in its HTML (`<template
+  id="sn-t-N">`: main's in the head, next's first-paint ones in the body), gzip -9 as one block, on both back ends
+  (src/next/build/caps.ts says why one block);
 - caps (D9): RealWorld `index.html` ≤ 10,240 B; weather ≤ 6,144 B; every RealWorld `.js` file ≤ 69,632 B (68 KB);
   inline early script ≤ 800 B raw (gone since 2026-12-18: no inline script; the head file has its own cap);
 - structure checks: no `<script src>` without `type="module"`, `defer` or `async` in any built page; at most two

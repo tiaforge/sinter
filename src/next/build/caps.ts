@@ -15,6 +15,17 @@
 // <body>, the head file and inline scripts; else (main) everything before first render. On the next back end the
 // first-render total (`firstRender` caps) is the first-render file (the one the draw script names counted as the
 // page's own, kind `render`) and inline scripts: the head file and the draw script are capped apart.
+//
+// Both back ends write templates into the page's HTML (`<template id="sn-t-N">`; main: every row template, in the head;
+// next: the ones the draw and the first render clone, at the end of the body, the rest file carrying the others as
+// data), which a visitor downloads before the first render as the scripts. The first-render total counts them the
+// same way on both (user decision 2026-12-19): the page's `sn-t-*` templates as written (outermost, comments
+// included), concatenated in document order and gzipped -9 as one block (`PageReport.templates`): the HTML is one
+// gzip stream, in which they are one stretch. On RealWorld and weather (2026-12-19) the block is 1.1 to 2.1 times what
+// the templates add to the whole page's gzip (the upper side: no credit for what they share with the rest of the
+// page), and a gzip per template would be 1.2 to 3.1 times the block (gzip's framing and a cold window each time). Not
+// the next back end's `sn-f` / `sn-r` templates (their scripts are the files counted), nor its
+// `sn-d` marker, nor an app's own `<template>`s. Bytes before first paint stay scripts only.
 import { gzipSync } from 'node:zlib';
 
 /**
@@ -197,9 +208,14 @@ export interface PageReport {
   inline: { raw: number; gzip: number }[];
   /**
    * gzip -9 of each file + each inline script, summed: what the first render runs (the first-render file, the one a
-   * draw script loads included; not the head file nor the draw script, which have caps of their own)
+   * draw script loads included; not the head file nor the draw script, which have caps of their own), + the page's
+   * templates (`templates`)
    */
   total: number;
+  /** `total` without the templates: the scripts' alone */
+  scripts: number;
+  /** the page's `sn-t-*` templates (`pageTemplates`): how many, raw bytes, gzip -9 as one block */
+  templates: { n: number; raw: number; gzip: number };
   /**
    * gzip -9 of what runs before the first paint: the head file, the draw script, inline scripts; `total` on a page
    * with neither a draw script nor a render script in <body> (main: the first render runs before the first paint)
@@ -224,7 +240,7 @@ export interface PageReport {
 export function firstRender(page: string, html: string, manifest: Manifest, read: (file: string) => Uint8Array | undefined, opts: { base?: string; size?: (b: Uint8Array) => number; app?: string } = {}): PageReport {
   const size = opts.size ?? gzip9;
   const s = pageScripts(html);
-  const report: PageReport = { page, files: [], inline: [], total: 0, paint: 0, raw: 0, missing: [], problems: [] };
+  const report: PageReport = { page, files: [], inline: [], total: 0, scripts: 0, templates: { n: 0, raw: 0, gzip: 0 }, paint: 0, raw: 0, missing: [], problems: [] };
   const kinds = new Map<string, FileKind>();
   const ordered: string[] = [];
   const add = (file: string, kind: FileKind) => { if (!kinds.has(file)) { kinds.set(file, kind); ordered.push(file); } };
@@ -276,7 +292,31 @@ export function firstRender(page: string, html: string, manifest: Manifest, read
   const counted = report.files.filter((f) => f.kind != 'early').length;
   if (counted > CAPS.files) report.problems.push(`${counted} script files before first render (at most ${CAPS.files})`);
   if (!draws && !renders) report.paint = report.total + (report.early ?? 0);
+  report.scripts = report.total;
+  const t = pageTemplates(html);
+  if (t.length) {
+    const b = Buffer.from(t.join(''));
+    report.templates = { n: t.length, raw: b.length, gzip: size(b) };
+    report.total += report.templates.gzip;
+    report.raw += b.length;
+  }
   return report;
+}
+
+/**
+ * The templates sinter writes into a page's HTML (`<template id="sn-t-N">`, the outermost ones), each as written
+ * (comments included: a template's anchors), in document order.
+ */
+export function pageTemplates(html: string): string[] {
+  const out: string[] = [];
+  let depth = 0, at = 0, ours = false;
+  // (a comment is skipped whole: a `<template` in one is no tag)
+  for (const m of html.matchAll(/<!--[\s\S]*?-->|<(\/?)template\b([^>]*)>/gi)) {
+    if (m[0][1] == '!') continue;
+    if (!m[1]) { if (!depth++) { at = m.index!; ours = /^sn-t-\d+$/.test(attr(m[2]!, 'id') ?? ''); } }
+    else if (depth && !--depth && ours) out.push(html.slice(at, m.index! + m[0].length));
+  }
+  return out;
 }
 
 export interface Violation { app: string; what: string; bytes: number; cap: number }

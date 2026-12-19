@@ -1,7 +1,8 @@
 // First-render byte caps (docs/proposals/next-backend.md §4.4): builds each example app with Vite's manifest and hidden
 // source maps into a temp directory, then, per page, counts what loads before the first render (inline scripts, every
 // <script src>, each module script's static import closure from the manifest, the modulepreloads), each file gzip -9
-// on its own, summed; every script file of the build on its own; and a per-module table from the source maps.
+// on its own, summed, + the page's templates in its HTML (`sn-t-*`, gzip -9 as one block); every script file of the
+// build on its own; and a per-module table from the source maps.
 // The counting is src/next/build/caps.ts (dist/next/build/caps.js: `npm run caps` builds first).
 //   npm run caps -- --report             print the tables (the default; never fails)
 //   npm run caps -- --check              also exit 1 on a cap overrun or a structure problem
@@ -85,12 +86,12 @@ try {
     const mixed = Object.entries(fileGroups).filter(([, g]) => mixesRenderers(g.keys())).map(([f]) => f);
 
     console.log(`== ${app} (${rel}, backend ${process.env.SINTER_BACKEND || 'main'}): before first render, gzip -9 per file, summed`);
-    console.log(`${pad('page', 22)} files  inline B  ${'raw B'.padStart(7)}  ${'gzip B'.padStart(7)}  cap    ${'paint B'.padStart(7)}  (before first paint: the head file + a draw script + inline scripts; main: all)`);
+    console.log(`${pad('page', 22)} files  inline B  ${'raw B'.padStart(7)}  ${'gzip B'.padStart(7)}  cap    ${'paint B'.padStart(7)}  ${'script B'.padStart(8)}  ${'tpl B'.padStart(6)}  (gzip B: scripts + templates; before first paint: the head file + a draw script + inline scripts; main: all scripts)`);
     for (const p of pages) {
       const cap = CAPS.firstRender[app]?.[p.page];
       const inl = p.inline.reduce((s, i) => s + i.raw, 0);
       const pc = CAPS.firstPaint[app]?.[p.page];
-      console.log(`${pad(p.page, 22)} ${String(p.files.length).padStart(5)}  ${String(inl).padStart(8)}  ${num(p.raw)}  ${num(p.total)}  ${pad(cap ? `${cap}${p.total > cap ? ' OVER' : ''}` : '-', 6)} ${num(p.paint)}${p.draw !== undefined ? `  draw ${p.draw} cap ${drawCap(app, p.page)}${p.draw > drawCap(app, p.page) ? ' OVER' : ''}` : ''}${p.early !== undefined ? `  head ${p.early} cap ${earlyCap(app, p.page)}${p.early > earlyCap(app, p.page) ? ' OVER' : ''}` : ''}${pc ? `  cap ${pc}${p.paint > pc ? ' OVER' : ''}` : ''}`);
+      console.log(`${pad(p.page, 22)} ${String(p.files.length).padStart(5)}  ${String(inl).padStart(8)}  ${num(p.raw)}  ${num(p.total)}  ${pad(cap ? `${cap}${p.total > cap ? ' OVER' : ''}` : '-', 6)} ${num(p.paint)}  ${String(p.scripts).padStart(8)}  ${String(p.templates.gzip).padStart(6)}${p.draw !== undefined ? `  draw ${p.draw} cap ${drawCap(app, p.page)}${p.draw > drawCap(app, p.page) ? ' OVER' : ''}` : ''}${p.early !== undefined ? `  head ${p.early} cap ${earlyCap(app, p.page)}${p.early > earlyCap(app, p.page) ? ' OVER' : ''}` : ''}${pc ? `  cap ${pc}${p.paint > pc ? ' OVER' : ''}` : ''}`);
     }
     console.log(`\n${app}: files per page (kind, gzip B)`);
     for (const p of pages) console.log(`  ${pad(p.page, 20)} ${p.files.map((f) => `${f.file.split('/').pop()} ${f.kind} ${f.gzip}`).join(', ')}${p.inline.length ? `, inline ${p.inline.map((i) => `${i.raw} raw/${i.gzip}`).join(' ')}` : ''}`);
@@ -105,6 +106,12 @@ try {
       for (const f of p.files) for (const [g, b] of fileGroups[f.file] ?? [[`? ${f.file}`, f.gzip]]) {
         if (!table.has(g)) table.set(g, new Array(pages.length).fill(0));
         table.get(g)[i] += b;
+      }
+      // (the page's templates, one block)
+      if (p.templates.n) {
+        const g = 'HTML templates (sn-t-*)';
+        if (!table.has(g)) table.set(g, new Array(pages.length).fill(0));
+        table.get(g)[i] += p.templates.gzip;
       }
       // (the app's own inline scripts: sinter writes none)
       for (const x of p.inline) {

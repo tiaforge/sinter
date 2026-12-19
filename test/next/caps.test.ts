@@ -1,7 +1,7 @@
 // The first-render byte count's pure parts (src/next/build/caps.ts; scripts/caps.mjs runs it on built apps)
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { CAPS, attribute, checkCaps, decodeMappings, drawCap, earlyCap, firstRender, gzip9, mixesRenderers, moduleGroup, pageScripts, staticClosure, toOutPath, type Manifest } from '../../src/next/build/caps.js';
+import { CAPS, attribute, checkCaps, decodeMappings, drawCap, earlyCap, firstRender, gzip9, mixesRenderers, moduleGroup, pageScripts, pageTemplates, staticClosure, toOutPath, type Manifest } from '../../src/next/build/caps.js';
 
 const manifest: Manifest = {
   'index.html': { file: 'assets/index-a.js', isEntry: true, imports: ['_core.js', '_list.js'], dynamicImports: ['_late.js'] },
@@ -105,7 +105,9 @@ describe('caps: before first render', () => {
     // render file; the rest file's (`<template id="sn-r">`) is not counted, nor any other script in a template
     const fs2: Record<string, string> = { ...fs, 'assets/r-draw-AbCd_-15.js': 'l()' };
     const named = firstRender('p.html', '<html><head><script async src="/assets/r-draw-AbCd_-15.js"></script></head><body><template id="sn-t-0"><template><script src="/assets/x.js"></script></template><b></b></template><template id="sn-f"><script async src="/assets/head.js"></script></template><template id="sn-r"><script async fetchpriority="low" src="/assets/p-rest-1.js"></script></template></body></html>', manifest, (f) => (f in fs2 ? Buffer.from(fs2[f]) : undefined), { size });
-    expect([named.files.map((f) => [f.file, f.kind]), named.problems, named.total]).toEqual([[['assets/r-draw-AbCd_-15.js', 'draw'], ['assets/head.js', 'render']], [], 10]);
+    // (+ the page's `sn-t-*` template, as one block)
+    const t0 = '<template id="sn-t-0"><template><script src="/assets/x.js"></script></template><b></b></template>';
+    expect([named.files.map((f) => [f.file, f.kind]), named.problems, named.scripts, named.templates, named.total]).toEqual([[['assets/r-draw-AbCd_-15.js', 'draw'], ['assets/head.js', 'render']], [], 10, { n: 1, raw: t0.length, gzip: t0.length * 10 }, 10 + t0.length * 10]);
     expect(pageScripts('<body><template id="sn-f"><script async src="/a.js"></script></template><template id="sn-r"><script src="/r.js"></script></template><script async src="/b.js"></script></body>')).toEqual({
       external: [{ src: '/b.js', module: false, defer: false, async: true, body: true }], inline: [], preloads: [], cloned: { 'sn-f': '/a.js', 'sn-r': '/r.js' },
     });
@@ -150,7 +152,7 @@ describe('caps: before first render', () => {
   });
 
   it('checks the caps', () => {
-    const page = (name: string, total: number, inline: number[] = []) => ({ page: name, files: [], inline: inline.map((raw) => ({ raw, gzip: 0 })), total, paint: total, raw: 0, missing: [], problems: [] });
+    const page = (name: string, total: number, inline: number[] = []) => ({ page: name, files: [], inline: inline.map((raw) => ({ raw, gzip: 0 })), total, scripts: total, templates: { n: 0, raw: 0, gzip: 0 }, paint: total, raw: 0, missing: [], problems: [] });
     const home = CAPS.firstRender.realworld!['index.html']!, weather = CAPS.firstRender.weather!['index.html']!;
     expect(checkCaps('realworld', [page('index.html', home), page('other.html', 99999)], { 'a.js': 69632 })).toEqual([]);
     expect(checkCaps('realworld', [page('index.html', home + 1, [801])], { 'a.js': 69633 })).toEqual([
@@ -159,6 +161,16 @@ describe('caps: before first render', () => {
     ]);
     expect(checkCaps('weather', [page('index.html', weather + 1)], {})).toEqual([{ app: 'weather', what: 'index.html before first render', bytes: weather + 1, cap: weather }]);
     expect(checkCaps('other', [page('index.html', 1e6)], { 'a.js': 1e6 })).toEqual([]);
+  });
+
+  it('counts the page\'s templates (`sn-t-*`, main\'s in the head, next\'s in the body) as one gzip block; not the scripts\' templates, the marker or an app\'s', () => {
+    const a = '<template id="sn-t-0"><li><!--sn--><!--/sn--></li></template>', b = '<template id="sn-t-12"><template data-x><i></i></template><p><!-- <template id="sn-t-9"> --></p></template>';
+    const html = `<html><head>${a}<template id="mine"><b></b></template></head><body><p></p><!-- <template id="sn-t-3"></template> -->${b}<template id="sn-d"></template><template id="sn-f"><script async src="/assets/head.js"></script></template><template id="sn-r"><script src="/r.js"></script></template></body></html>`;
+    expect(pageTemplates(html)).toEqual([a, b]);
+    // one block: the gzip of the templates together (here 10 B a byte), in the total and the raw bytes, not before the first paint
+    const r = firstRender('p.html', html.replace('<p></p>', '<script type="module" src="/assets/list-c.js"></script>'), manifest, read, { size });
+    expect([r.scripts, r.templates, r.total, r.raw, r.paint]).toEqual([50, { n: 2, raw: (a + b).length, gzip: (a + b).length * 10 }, 50 + (a + b).length * 10, 5 + (a + b).length, 50]);
+    expect(firstRender('p.html', '<p></p>', manifest, read, { size }).templates).toEqual({ n: 0, raw: 0, gzip: 0 });
   });
 
   it('gzips at level 9', () => {
