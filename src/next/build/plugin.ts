@@ -88,6 +88,8 @@ export interface NextDeps {
    * first-render file is async (html.ts `withScripts`)
    */
   async?: boolean;
+  /** `sinter({ prefetch: { data: true } })`: asked for, not wired on this back end yet (a build warning) */
+  prefetchData?: boolean;
 }
 
 export interface NextBackend {
@@ -732,6 +734,8 @@ export function nextBackend(deps: NextDeps): NextBackend {
       r = c;
       dev = c.command === 'serve';
       c.logger.info(`sinter: backend next${dev ? ' (dev: a module script)' : deps.async ? ' (no draw scripts, async first-render scripts: firstPaint is false)' : ''}`);
+      // (phase 4: rt/prefetch.ts and rt/res-ahead.ts are there, `render()` turns them on; a build does not yet)
+      if (deps.prefetchData && !dev) c.logger.warn('sinter (backend next): prefetch: { data: true } is not wired on the next back end yet (phase 4): links fetch no next-page data');
       // dev: the runtime's files are served from wherever sinter is (a link outside the app's root)
       const allow = (c.server.fs as { allow?: string[] }).allow;
       if (dev && Array.isArray(allow)) { const at = realpathSync(RT_DIR()); if (!allow.includes(at)) allow.push(at); }

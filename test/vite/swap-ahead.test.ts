@@ -93,3 +93,20 @@ test.skipIf(!chromium || process.env.SINTER_BACKEND != 'next')('a swap sends the
   }
 }, 120_000);
 
+// (next-page data on the next back end: rt/prefetch.ts and rt/res-ahead.ts, which `render()` turns on; a build does not
+// wire them yet, phase 4) asked for in a build: a warning, not nothing
+test.skipIf(process.env.SINTER_BACKEND != 'next')('a build asking for next-page data is told it is not wired on the next back end yet', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'sinter-prefetch-data-'));
+  try {
+    writeFileSync(join(root, 'index.html'), page('<button data-sn-state="{ n: 1 }" data-sn-text="n" data-sn-on-click="n++"></button>'));
+    const run = async (prefetch: { data: boolean }) => {
+      const logs: string[] = [];
+      const log = (m: string) => { logs.push(m); };
+      const logger = { info: log, warn: log, warnOnce: log, error: log, clearScreen() {}, hasErrorLogged: () => false, hasWarned: false };
+      await build({ root, customLogger: logger, logLevel: 'info', plugins: [sinter({ prefetch })], resolve: { alias }, build: { write: false } });
+      return logs.join('\n');
+    };
+    expect(await run({ data: true })).toContain('prefetch: { data: true } is not wired on the next back end yet');
+    expect(await run({ data: false })).not.toContain('is not wired');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+}, 120_000);
