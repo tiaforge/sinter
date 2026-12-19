@@ -31,8 +31,9 @@ const versionOf = (res: Response) => (res.ok || res.status == 304 ? res.headers.
 
 /**
  * The version of the last GET response by absolute URL, which the wrap keeps (put in place with the first `versions`);
- * `304`: a 304 to a URL whose data has a version (`T`), which the wrap answers with an empty 204 (the load stores
- * nothing: the data shown, as main's; any other 304 is the error it was).
+ * `304`: a 304 to a resource's load (`SendInit.v`: res.ts's, this module's) of a URL whose data has a version (`T`),
+ * which the wrap answers with an empty 204 (the load stores nothing: the data shown, as main's versions.ts, which
+ * marks its loads the same way); any other 304, an app's `request()` to that URL too, is the error it was.
  */
 const V = new Map<string, string | null | 304>(), T = new Set<string>();
 /**
@@ -47,7 +48,7 @@ const W: Wrap = async (c, go) => {
   if (f.n++) f.x = 1;
   try {
     const res = await go();
-    if (res.status == 304 && T.has(u)) return V.set(u, 304), new Response(null, { status: 204 });
+    if (res.status == 304 && c.i.v && T.has(u)) return V.set(u, 304), new Response(null, { status: 204 });
     V.set(u, f.x ? null : versionOf(res));
     return res;
   } finally {
@@ -141,7 +142,7 @@ export const refresh = (ms: number): ResExt => (r: VRes, pg: Page) => {
     try {
       // a load an extension replaced (a POST resource, `call`): that load, in the background too, its result stored
       // (no version)
-      const i = { signal: (c = new AbortController()).signal, priority: r.o.lo ? 'low' as const : void 0 }, res = r.f ? null : await raw(u, { ...i, retry: false });
+      const i = { signal: (c = new AbortController()).signal, priority: r.o.lo ? 'low' as const : void 0, v: 1 as const }, res = r.f ? null : await raw(u, { ...i, retry: false });
       if (gone()) return;
       const s = r.vs;
       if (res && s && same(r, u)) {

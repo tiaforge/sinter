@@ -43,6 +43,8 @@ export interface SendInit {
   /** retry.ts: the retry policy (`false`: none, the GET policy neither); `stop` ends the tries */
   retry?: string | false;
   stop?: AbortSignal;
+  /** a resource's load (res.ts, res-refresh.ts): a 304 to its versioned URL is "unchanged" (res-refresh.ts `W`), as main's (versions.ts); another request's 304 is the error it is */
+  v?: 1;
 }
 
 /** One send, as the wraps see it: its API, method, absolute URL, the headers it goes with (a wrap may change them before `go`), the caller's init. */

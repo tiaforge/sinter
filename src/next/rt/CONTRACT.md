@@ -193,8 +193,10 @@ Import the functions, never `globalThis` timers or `fetch` directly. req.ts's `R
   a changed URL drops its answer. A GET response that overlapped another of its URL keeps no version (main: per load).
   `versions` (the generator adds it to every resource of a page with a stream or a `refresh` but `call`, `for`, POST
   and `file:`; main's versions on such a page): res.ts's loads follow the same rule, through `r.set` (a load's
-  response is a `set` after `loadedAt` moved). A 304 to a URL whose data has a version is answered by the wrap as an
-  empty 204 and counts as unchanged (main's rule); any other 304 is an error. A version holds while the base is what
+  response is a `set` after `loadedAt` moved). A 304 to a resource's load (marked `SendInit.v`: res.ts's loads and
+  refresh's own) of a URL whose data has a version is answered by the wrap as an empty 204 and counts as unchanged
+  (main's rule, versions.ts: its own loads only); any other 304 is an error, an app's `request()` to that URL too
+  (phase 4: the wrap took every GET's before). A version holds while the base is what
   its load stored (none after a load the journal replayed writes on).
 - **res-post.ts** (phase 2): `post(body)`, the extension of a `method="POST"` resource (first in `x` but `ordered`):
   `r.w()` is the URL, a NUL and the body's JSON (the identity of a load: res.ts loads again when either changes), and

@@ -174,7 +174,7 @@ export function resource(pg: Page, name: string, url: Fn, o: ResOpts): Res {
         e = DRAW && !r!.f && (R as DrawR).ed?.(u);
       e ? got(e.b) : meta.loading || ((meta.loading = true), m());
       try {
-        const b = await (r!.f ?? send)(u, { signal: a.signal, priority: o.lo ? 'low' : void 0 });
+        const b = await (r!.f ?? send)(u, { signal: a.signal, priority: o.lo ? 'low' : void 0, v: 1 });
         if (k == n && !(e && e.u)) got(b);
       } catch (x) {
         if (k != n || isAbort(x)) return;

@@ -277,6 +277,20 @@ test('a 304 to `refresh()` on a page with versions keeps the data, as an unchang
   expect([gets(requests.calls), states(r.root), text(r.root, 'b'), text(r.root, 'i'), text(r.root, 's')]).toEqual([2, ['queued'], '2', '', 'queued']);
 });
 
+test('a 304 to the app\'s own `request()` of a versioned URL is the error it is: only the resource\'s loads count it as unchanged', async () => {
+  let n = 0;
+  const tag = '"v1"';
+  const state = { jobs: [{ id: 1, state: 'queued' }] };
+  const requests = mockRequests({ 'GET /api/jobs': () => (n++ ? { status: 304, headers: { ETag: tag } } : { status: 200, body: state.jobs, headers: { ETag: tag } }) });
+  const r = await render(PAGE('refresh="60s"'), { requests });
+  await r.settle();
+  const sent = r.app.request('/api/jobs').then((b) => ({ ok: b }), (e: { status?: number }) => ({ status: e.status }));
+  await r.settle();
+  const got = await sent;
+  expect(got).toEqual({ status: 304 });
+  expect([states(r.root), text(r.root, 'i')]).toEqual([['queued'], '']);
+});
+
 test('failures retry later with a growing wait, and are reported once until a load succeeds', async () => {
   const reported: string[] = [];
   configure({ onError: (e) => reported.push(e.message) });
