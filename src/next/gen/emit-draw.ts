@@ -327,7 +327,7 @@ function emit(d: DrawIn, out: number[]): string {
     ...(locale != null && [...used].some((i) => /\$\.\$locale\b/.test(fns[i]!)) ? [`  $.$locale = ${lit(locale)};`] : []),
     ...setupUrl,
     // `$now` (clock.ts): the time now; the paint pass's own `Date` writes what differs
-    ...(fns.some((f) => /\$\.\$now\b/.test(f)) ? ['  $.$now = new Date();'] : []),
+    ...(fns.some((f) => /\$\.\$now\b/.test(f)) ? ['  $.$now = new Date(self.sn$t);'] : []),
     // folded values (res-embed.ts `fold`): a state init's value the build computed, parsed per read
     ...(fns.some((f) => f.includes('$.$d(')) ? ['  $.$d = (id) => { try { return JSON.parse((root.ownerDocument ?? root).querySelector(`[data-sn="${id}"]`).textContent); } catch {} };'] : []),
     // `data-sn-signed-in` (signed-in.ts `guard`): signed out, the visitor goes to sign in and nothing is drawn
@@ -342,6 +342,9 @@ function emit(d: DrawIn, out: number[]): string {
     '}',
     ...(d.format == 'module' ? selfStart(L, ir.ev ?? [], hasHandlers(ir), true) : [`return ${L.draw};`]),
   ];
+  // (the drawing's time, for the dates it writes (`loadedAt`, `$now`): the runtime's `now()` in its paint pass, env.ts
+  // `now`, so it writes the same)
+  if (body.some((l) => l.includes('new Date(self.sn$t)'))) body.splice(2, 0, '  self.sn$t = Date.now();');
   out.push(...ids);
   // (`self.sn$T`: 1 for each template it draws, in the page's HTML; the runtime's first-render module's `T` takes them,
   // CONTRACT.md "Draw pass" 9)
@@ -772,7 +775,7 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
       ['f', `    if (o.f) {`],
       ['f', `      let y, n = 0; try { y = !o.w || !!o.w(s); } catch { y = false; }`],
       ['f', `      if (y) { try { const l = o.f[0](s) ?? []; for (const x of Array.isArray(l) ? l : [...l]) if (x && typeof x == "object") try { u(Object.assign(Object.create(s), { [o.f[1]]: x })) != null && n++; } catch {} } catch {}`],
-      ['f', `        meta.loading = n > 0; if (!n && (!o.f[2] || $.$meta[o.f[2]]?.loadedAt)) meta.loadedAt = new Date(); }`],
+      ['f', `        meta.loading = n > 0; if (!n && (!o.f[2] || $.$meta[o.f[2]]?.loadedAt)) meta.loadedAt = new Date(self.sn$t); }`],
       ['f', `      return;`],
       ['f', `    }`],
       // keyset pages (res-keyset.ts, res-pager.ts `wrap`): before the first page
@@ -800,7 +803,7 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
       ['T', `      const n = o.t && ${L.at}(o.t, b);`],
       ['b', `      $.$r[name] = v ?? null;`],
       ['T', `      if (o.t) meta.total = n == null ? null : +n;`],
-      ['b', `      meta.loadedAt = ${F.has('x') ? 'o.x ? null : ' : ''}new Date();`],
+      ['b', `      meta.loadedAt = ${F.has('x') ? 'o.x ? null : ' : ''}new Date(self.sn$t);`],
       ['G', `      if (g) {`],
       ['G', `        const k = $.$r[name].length, p = meta.total != null ? Math.max(1, Math.ceil(meta.total / g.z)) : null${gy ? `, y = g.y && b ? !!${L.at}(g.y, b) : null` : ''};`],
       ['G', !ga ? '' : `        ${gn ? 'if (g.a) ' : ''}Object.assign(meta, { pages: p, from: +!!k, to: k, hasNext: ${gy ? 'y ?? ' : ''}k >= g.z });`],
@@ -817,7 +820,7 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
       ['c', `    } catch {}`],
       // no URL: no load (the first run's URL is null as before); signed out of a token it needs: loaded empty
       `    if (url == null) return;`,
-      ['a', `    if (o.a && tok == null${F.has('m') ? ` && (!o.a.r || o.a.r.some((p) => ${L.same}(p, ${L.path}(o.a.b, url))))` : F.has('S') ? ' && !o.a.r' : ''}) { $.$r[name] = empty;${F.has('t') ? ' if (o.t) meta.total = null;' : ''} meta.loadedAt = new Date(); return; }`],
+      ['a', `    if (o.a && tok == null${F.has('m') ? ` && (!o.a.r || o.a.r.some((p) => ${L.same}(p, ${L.path}(o.a.b, url))))` : F.has('S') ? ' && !o.a.r' : ''}) { $.$r[name] = empty;${F.has('t') ? ' if (o.t) meta.total = null;' : ''} meta.loadedAt = new Date(self.sn$t); return; }`],
       `    meta.loading = true;`,
       `  };`,
     ));

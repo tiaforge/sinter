@@ -31,7 +31,7 @@ afterEach(() => {
   document.body.innerHTML = '';
   setEnv(null);
   R.apis = [];
-  g.sn$q = g.sn$T = g.sn$e = undefined;
+  g.sn$q = g.sn$T = g.sn$e = g.sn$t = undefined;
   localStorage.clear();
 });
 
@@ -192,6 +192,35 @@ describe('`$locale` in the draw', () => {
     expect(d.draw).toBeNull();
     expect(d.drawReason).toContain('`$locale`');
   });
+});
+
+// `$meta.<name>.loadedAt` as a value over embedded data: the draw writes the drawing's time (its queue's `t`), and the
+// runtime's `now()` is that time in its paint pass (env.ts `drawnAt`): the text is adopted as drawn, not written again;
+// a load after the mount has its own time.
+test('`loadedAt` as a value over embedded data: the runtime takes the drawing\'s time, the text stays', () => {
+  const html = `<!doctype html><html><head><script type="application/json" data-sn-resource="c">{"c":[{"id":1}]}</script></head><body><sn-resource name="c" src="/api/c" select="c" key="id"></sn-resource><p data-sn-text="$meta.c.loadedAt ? $meta.c.loadedAt.getTime() : 'never'"></p></body></html>`;
+  FIXTURES['d-at'] = { html };
+  try {
+    const parts = () => compileFixture('d-at');
+    const d = generatePage(parts(), { format: 'function', todo: 'skip', draw: true, shareT: true, ...fixtureOpts('d-at') });
+    expect(d.drawReason).toBeUndefined();
+    // (the runtime's clock, an hour after the drawing)
+    setEnv({ href: () => 'http://localhost/', fetch: () => new Promise<Response>(() => {}), now: () => Date.now() + 3600e3 });
+    // (the page's embedded data, in the document's head, where the draw and res-embed.ts read it)
+    const h = document.createElement('div');
+    h.innerHTML = /<head>([\s\S]*)<\/head>/.exec(d.html)![1]!;
+    const data = [...h.querySelectorAll('script[data-sn]')];
+    expect(data.length).toBe(1);
+    document.head.append(...data);
+    const b = box(d);
+    (new Function('sn$im', d.draw!)(sn$im) as (r: ParentNode) => unknown[])(b);
+    const p = b.querySelector('p')!, drawn = p.textContent!, text = p.firstChild;
+    expect(drawn).toMatch(/^\d+$/);
+    expect(Math.abs(+drawn - Date.now())).toBeLessThan(60e3);
+    mount(d, b);
+    expect(p.textContent).toBe(drawn);
+    expect(p.firstChild).toBe(text);
+  } finally { delete FIXTURES['d-at']; for (const x of document.head.querySelectorAll('script[data-sn]')) x.remove(); }
 });
 
 // A component with a script fills its element after the paint pass, so the draw leaves it empty: drawn from the

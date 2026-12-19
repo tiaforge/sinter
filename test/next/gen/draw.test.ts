@@ -228,6 +228,8 @@ afterEach(() => {
   sessionStorage.clear();
   document.documentElement.hidden = false;
   at('http://localhost/');
+  // (a drawing's time, env.ts `now`: the runtime that would clear it did not always mount)
+  (globalThis as any).sn$t = undefined;
 });
 
 /** The document's URL: `href`'s path and query (the test's origin is its own). */

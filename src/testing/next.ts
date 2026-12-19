@@ -231,8 +231,8 @@ function start(doc: Document, o: NextMount, only: boolean, gen?: (html: string) 
     else if (v && typeof v == 'object') genActions.namespaces[k] = { module: ACTION_NS + k, members: Object.keys(v) };
   }
   // (the draw pass's globals: an earlier test's page leaves none)
-  const gl = globalThis as { sn$q?: unknown; sn$T?: unknown; sn$e?: unknown; sn$si?: unknown };
-  gl.sn$q = gl.sn$T = gl.sn$e = gl.sn$si = undefined;
+  const gl = globalThis as { sn$q?: unknown; sn$T?: unknown; sn$e?: unknown; sn$si?: unknown; sn$t?: unknown };
+  gl.sn$q = gl.sn$T = gl.sn$e = gl.sn$si = gl.sn$t = undefined;
   let g;
   try {
     g = generatePage(parts, { format: 'function', helpers: genHelpers, actions: genActions, apis: o.apis, origins: config.origins, todo: todoMode(), split: true, ahead: true, ...(o.draw ? { draw: true, shareT: true } : {}), ...(o.locale ? { locale: o.locale } : {}), ...(o.appLocale ? { appLocale: true } : {}), ...(o.contentNs ? { contentNs: o.contentNs } : {}) });
@@ -331,6 +331,8 @@ function start(doc: Document, o: NextMount, only: boolean, gen?: (html: string) 
     d.after?.();
   }
   if (only) {
+    // (nothing mounts: the drawing's time is no clock of a later page, env.ts `now`)
+    gl.sn$t = undefined;
     // (nothing mounts: the request count goes with the call)
     const i = R.wrap.indexOf(count);
     if (i >= 0) R.wrap.splice(i, 1);

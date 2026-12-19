@@ -1150,6 +1150,11 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   document order a branch before such a model would be painted closed and opened by the wire pass a frame later.
   Interaction-only templates (an edit form behind a state flag, a closed dialog's rows) and the rest module's are not
   in it.
+- The drawing's time (p4-drawgaps): a draw that reads the clock (`$meta.<name>.loadedAt` of embedded data, `$now`)
+  sets `self.sn$t = Date.now()` once and reads `new Date(self.sn$t)`; the runtime's `now()` (env.ts; compiled out with
+  `__SN_DRAW__` false) gives `self.sn$t` until the paint pass ends (dom.ts `drawn()` clears it with `p.dz`), so the
+  resources' `loadedAt` and `$now` of the paint pass are the drawing's: nothing is written at the takeover. Later
+  reads take the clock.
 - It sets `self.sn$T` at its top level: a sparse array, 1 by the paint pass's template ids (`T`'s indices) for each
   template it draws (in the page's HTML, "Templates"), holes for what it does not hold; `GeneratedPage.drawT` lists the ids it holds. Proposal for the runtime:
   a first-render module built with a draw module writes `T` with holes at `drawT`'s ids, and `page()` fills a hole

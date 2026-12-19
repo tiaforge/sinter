@@ -43,11 +43,11 @@ const EARLY = early('main\'s early script (its requests taken by the page module
 // the draw pass (what `render({ firstPaint })` and `firstPaint()` run on next)
 const DRAW_COMPUTE = draw('a waiting let over a helper the server runs (`sinter({ compute })`): its result in the page is not drawn (the draw has no placeholder lookup), the runtime renders it at mount');
 const DRAW_RENDERERS = draw('components\' early renderers (`<name>.early.ts`): the draw has none (rt/components.ts: `early` always false), the script renders the root at mount');
-const DRAW_LOADED_AT = draw('`$meta.<name>.loadedAt` as a value over embedded data: the draw writes its own time, the runtime then writes its own (the text changes after the takeover; main leaves it to the page module). (Also: a paginated embedded list\'s empty state is drawn, as the runtime shows it at mount)');
 // next differs from main here (by design, or its runtime: to review)
 const DIFF_CLOCK = differs('`relative()` over embedded data: the draw writes it with the browser\'s clock (`$.$now`, rt/clock.ts), where main leaves it to the page module; accepted by the user (2026-12-19)');
 const DIFF_DRAWS_MORE = differs('the draw shows what the runtime shows at mount where main\'s early script left it to the page module: a `when` over constant state, a paginated list\'s loading branch, a paginated list\'s whole status read by a helper (its pager fields are drawn); accepted by the user (2026-12-19)');
 const ROWS_REPLACED = later('none yet', 'unkeyed rows over a let whose helper returns new objects at every call: the wire pass evaluates the let again and replaces every row (list.ts keys an object item by identity; main adopts them by position), after the draw as without it');
+const DIFF_LOADED_AT = differs('the draw shows what the runtime shows at mount where main\'s early script left it to the page module: `$meta.<name>.loadedAt` as a value over embedded data (the drawing\'s time, `self.sn$t`, which the runtime\'s `now()` gives in its paint pass: env.ts, nothing written at the takeover) and a paginated embedded list\'s empty state; to review');
 const WARN_35 = later('none yet', 'dev warning 35 (text the build formatted in `<html lang>` while the app\'s locale source says another): next\'s dev module has none (`IR.lf` is not read); the first paint and the text pass');
 const DIFF_EARLY_LOCALE = differs('the app\'s early module (`src/sinter.early.ts`) runs before main\'s early file, and an early binding reads `$locale` from its `configure({ locale })`; next runs no early module before the draw (nor does its build), so with an app\'s locale source a binding over `$locale` is the runtime\'s (emit-draw.ts); without one, as here, it waits as on main; to review');
 const WARN_39 = later('none yet', 'dev warning 39 (a compute result in the page that is not usable): rt/computed.ts has none (the dev module\'s, not generated)');
@@ -101,7 +101,7 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'its handlers go with it: a click changes nothing (the marks on elements that stay are the swap\'s to clear)': MARKS,
   },
   'test/behaviour/early-empty-embedded.test.ts': {
-    'status the build does not know is the page module\'s: `when`, `paginate`, `loadedAt` as a value': DRAW_LOADED_AT,
+    'status the build does not know is the page module\'s: `when`, `paginate`, `loadedAt` as a value': DIFF_LOADED_AT,
   },
   'test/behaviour/early-formatters.test.ts': {
     'date() and number() are in the first paint, as the page module writes them; relative() waits for it (the clock)': DIFF_CLOCK,

@@ -15,9 +15,15 @@ export const setEnv = (e: Partial<Env> | null): void => {
   Object.assign(env, e);
 };
 
-const g = globalThis as typeof globalThis & Window;
+const g = globalThis as typeof globalThis & Window & { sn$t?: number };
 
-export const now = (): number => (env.now ? env.now() : Date.now());
+declare const __SN_DRAW__: boolean | undefined;
+/**
+ * The time now; during the paint pass of a page whose drawing the runtime adopts, the drawing's (`self.sn$t`, set by
+ * the draw module as it draws, cleared by dom.ts `drawn`'s `p.dz` at the end of that pass: CONTRACT.md "Draw pass"), so
+ * `$meta.<name>.loadedAt` and `$now` are the values the draw wrote. (`__SN_DRAW__`: core.ts `DRAW`.)
+ */
+export const now = (): number => ((typeof __SN_DRAW__ == 'undefined' || __SN_DRAW__) && g.sn$t) || (env.now ? env.now() : Date.now());
 export const timeout = (fn: () => void, ms = 0, kind?: Parameters<Env['setTimeout']>[2]): unknown =>
   env.setTimeout ? env.setTimeout(fn, ms, kind) : setTimeout(fn, ms);
 export const clear = (h: unknown): void => (env.clearTimeout ? env.clearTimeout(h) : clearTimeout(h as number));
