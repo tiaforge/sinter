@@ -1130,6 +1130,10 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   resource, `$url`, token, row value, helper or global; not persisted, not written by a resource's `then` or a persisted
   model) contributes only the template that value picks; any other anchor every template it may render. Anchors and
   bindings inside a `<dialog>` (`NodeDef.dl`) are not drawn (closed at start: the runtime renders them; "or less").
+  A component use with `data-sn-early="off"` (and what it holds: `NodeDef.lt`, from the compiler's `lateNodes`, as
+  main's early script leaves it out) is not drawn: none of its bindings, and no template one of its anchors renders,
+  wherever else that template is rendered (an instance left out would shift the adoption of that template's others,
+  "Draw pass" 4).
   Interaction-only templates (an edit form behind a state flag, a closed dialog's rows) and the rest module's are not
   in it.
 - It sets `self.sn$T` at its top level: a sparse array, 1 by the paint pass's template ids (`T`'s indices) for each
