@@ -239,7 +239,8 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   const navThen = !!reads && ir.resources.some((r) => r.then != null && /\$f\.navigate\(/.test(parts.fns[r.then]!));
   const setup = [
     // a dev build: the dev module's hooks first (rt/dev.ts)
-    ...(dev ? [`${im.rt('dev', 'dev')}(${P()});`] : []),
+    // (`IR.lf`: the `<html lang>` the build formatted text in, for warning 35)
+    ...(dev ? [`${im.rt('dev', 'dev')}(${P()}${ir.lf ? `, ${JSON.stringify(ir.lf)}` : ''});`] : []),
     ...apisCall(cx, opts, ir.resources.length > 0 || ir.actions.length > 0 || !!ir.si),
     ...(urls ? [`${im.rt('url', 'url')}(${P()}${ir.path?.length || ir.urlArrays?.length ? `, ${JSON.stringify(ir.path ?? [])}` : ''}${ir.urlArrays?.length ? `, ${JSON.stringify(ir.urlArrays)}` : ''});`] : []),
     // (`$url`'s writes: the rest module's, unless code the first render runs writes it: a resource's `then`)

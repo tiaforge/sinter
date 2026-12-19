@@ -270,7 +270,8 @@ function start(doc: Document, o: NextMount, only: boolean, gen?: (html: string) 
   retryRt.use();
   const locale = config.locale;
   helpersRt.L.get = locale ? () => locale.get() : undefined;
-  api.cfg.locale = locale;
+  // (read through, as main's dev module reads it at the mount: a test configures it after the draw, warning 35)
+  Object.defineProperty(api.cfg, 'locale', { get: () => config.locale, set() {}, configurable: true, enumerable: true });
   dom.schemes.clear();
   for (const x of schemesOf(config.urlSchemes)) dom.schemes.add(x);
 

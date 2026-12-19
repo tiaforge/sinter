@@ -18,6 +18,7 @@ import { at as atPath, type Res, type ResExt } from './res.js';
 import { inState } from '../../shared/reach.js';
 import { changes, covers, deepFreeze, ENVIRONMENT_WARNINGS, FONT_FRAMES, LIMIT, MESSAGES, plain, protocolOf, report, REPEATS, snapshot, step, type Snap } from '../../shared/dev.js';
 import { href } from './env.js';
+import { cfg } from './api.js';
 
 /** A page's dev state: its hooks and what the checks keep. */
 interface Dv extends DevHooks {
@@ -83,8 +84,8 @@ function segs(p: Page, m: Dirty): string[] {
 
 const json = (o: unknown) => { try { return JSON.stringify(o); } catch { return ''; } };
 
-/** The page's dev state and hooks, made once (the mount runs twice). */
-export function dev(p: Page): void {
+/** The page's dev state and hooks, made once (the mount runs twice); `lf`: the `<html lang>` the build formatted in. */
+export function dev(p: Page, lf?: string): void {
   if (p.dv) return;
   const d: Dv = {
     p, seen: new Set(), ran: [], quiet: false, st: new Map(), snaps: null, last: new Map(),
@@ -114,6 +115,10 @@ export function dev(p: Page): void {
   };
   p.dv = d;
   byScope.set(p.$, d);
+  // text formatted at build in `<html lang>` (`lf`) while the app's own locale source says another: it was out of the
+  // build's sight (warning 35)
+  const now = lf && cfg.locale?.get();
+  if (now && now != lf) d.w(35, lf, now);
   const doc = (p.n as Node).ownerDocument ?? (p.n as Document), RO = (globalThis as any).ReportingObserver;
   // the Speculation Rules are inline: a CSP from a response header blocks them while the page is parsed, before this
   // runs; a buffered observer still gets that report (warning 22)

@@ -165,7 +165,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   },
   'test/behaviour/page-lang.test.ts': {
     '<html lang="de">: the first paint and the live page write the date and number in German; $locale is "de"': DRAW_LOCALE,
-    'dev warning 35: text formatted in <html lang> at build while the app\'s locale source says another': DRAW_LOCALE,
   },
   'test/behaviour/prefetch.test.ts': {
   },
