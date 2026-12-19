@@ -111,6 +111,36 @@ test('a reserved-space placeholder that removes itself: none in templates; at th
   delete FIXTURES['d-reserve'];
 });
 
+// `data-sn-early="off"` on a component use (`NodeDef.lt`): the draw draws none of the use's values, branches or rows,
+// another use of the same component as usual; the paint pass renders the left-out use and adopts the rest.
+test('a component use with `data-sn-early="off"`: not drawn, its branch and rows the runtime\'s; another use drawn and adopted', () => {
+  const card = '<template data-sn-props="{ n: number }"><section><b data-sn-text="n"></b><template data-sn-if="n > 0"><i data-sn-text="n * 2"></i></template><ul><template data-sn-for="x in [n, n + 1]" data-sn-key="x"><li data-sn-text="x"></li></template></ul></section></template>';
+  const html = `<!doctype html><html><head><title>t</title></head><body><main data-sn-state="{ k: 1 }"><button data-sn-on-click="k++">k</button><x-card data-sn-with="{ n: k }" data-sn-early="off"></x-card><x-card data-sn-with="{ n: k + 1 }"></x-card></main></body></html>`;
+  FIXTURES['d-late'] = { html, components: { 'x-card': card } };
+  try {
+    const parts = () => compileFixture('d-late');
+    const opts = { format: 'function' as const, todo: 'skip' as const, ...fixtureOpts('d-late') };
+    const d = generatePage(parts(), { ...opts, draw: true, shareT: true });
+    expect(d.drawReason).toBeUndefined();
+    setEnv({ href: () => 'http://localhost/', fetch: () => new Promise<Response>(() => {}) });
+    const alone = generatePage(parts(), opts), a = box(alone);
+    mount(alone, a);
+    const b = box(d);
+    (new Function('sn$im', d.draw!)(sn$im) as (r: ParentNode) => unknown[])(b);
+    const [late, other] = b.querySelectorAll('section');
+    // (its text: the build's first value, in the HTML)
+    expect(late!.querySelectorAll('i, li').length).toBe(0);
+    expect([other!.querySelector('b')!.textContent, other!.querySelector('i')!.textContent, [...other!.querySelectorAll('li')].map((l) => l.textContent)]).toEqual(['2', '4', ['2', '3']]);
+    const drawn = [...other!.querySelectorAll('*')];
+    mount(d, b);
+    expect(bare(b).replaceAll(' data-sn-s=""', '')).toBe(bare(a));
+    expect(late!.querySelector('b')!.textContent).toBe('1');
+    for (const e of drawn) expect(b.contains(e)).toBe(true);
+  } finally {
+    delete FIXTURES['d-late'];
+  }
+});
+
 // A component with a script fills its element after the paint pass, so the draw leaves it empty: drawn from the
 // page-load cache, the branch around it would paint without it, and what follows it would move when the runtime fills
 // it (RealWorld's article on a repeat visit: `<md-view>`, CLS 0.36). Such a page's draw does not read the cache: the

@@ -45,7 +45,6 @@ const DRAW_COMPUTE = draw('a waiting let over a helper the server runs (`sinter(
 const DRAW_LOCALE = draw('a page that reads `$locale` gets no draw module (gen `drawReason` "`$locale`"): its first frame is the HTML, the runtime renders the rest');
 const DRAW_COPY = draw('a stored value that reaches a branch through a copy of an object or another state\'s field (`{ shown: pinned }`, `{ mine: prefs }`): the draw applies a persisted model to the field it names only, so the branch comes with the runtime');
 const DRAW_RENDERERS = draw('components\' early renderers (`<name>.early.ts`): the draw has none (rt/components.ts: `early` always false), the script renders the root at mount');
-const DRAW_EARLY_OFF = draw('`data-sn-early="off"` on a component use: the draw renders the use anyway');
 const DRAW_LOADED_AT = draw('`$meta.<name>.loadedAt` as a value over embedded data: the draw writes its own time, the runtime then writes its own (the text changes after the takeover; main leaves it to the page module). (Also: a paginated embedded list\'s empty state is drawn, as the runtime shows it at mount)');
 // next differs from main here (by design, or its runtime: to review)
 const DIFF_CLOCK = differs('`relative()` over embedded data: the draw writes it with the browser\'s clock (`$.$now`, rt/clock.ts), where main leaves it to the page module; accepted by the user (2026-12-19)');
@@ -89,7 +88,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   },
   'test/behaviour/component-fuzz.test.ts': { '*': DRAW_COMPUTE },
   'test/behaviour/components.test.ts': {
-    'data-sn-early="off" > a use with it is left out of the early script and renders when the page module runs; another use is not': DRAW_EARLY_OFF,
   },
   'test/behaviour/compute.test.ts': {
     'the page module > a result that is not usable (not JSON) is dev warning 39, naming the call, and no result': WARN_39,

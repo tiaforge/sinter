@@ -918,6 +918,8 @@ export class Compiler {
   /** `finishPage`'s first steps: what the page writes and decides at build time (`prerender`) */
   settle() {
     this.buildOnlyInIfs();
+    // a component use with `data-sn-early="off"`: its nodes are left out of the next back end's draw module (`NodeDef.lt`)
+    for (const nd of [...this.roots, ...this.templates.flatMap((t) => t.nodes)]) if (this.lateNodes.has(nd)) nd.lt = 1;
     if (this.opts.prerender) { prerender(this); embedFolded(this); dropConstants(this); dropFiles(this); foldScriptsOut(this); if (collecting(this)) collectConstants(this); }
   }
 

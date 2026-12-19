@@ -901,10 +901,17 @@ export function firstFrame(ir: DrawIn['ir'], fns: string[], has: (t: number) => 
     try { err = null; erred = false; const v = fn(f)(scope); if (!erred) return v; err = undefined; const w = fn(f)(scope); return Object.is(v, w) || (v == null && w == null) ? v : new Unknown(); } catch { return new Unknown(); }
   };
   const ids = new Set<number>(), skip = new Set<Binding>(), todo: number[] = [], decided = new Map<Binding, unknown>();
+  // a component use with `data-sn-early="off"` (`NodeDef.lt`): none of its bindings, and no template one of its anchors
+  // renders, at any depth, wherever else it is rendered (an instance left out would shift the paint pass's adoption of
+  // that template's instances, CONTRACT.md "Draw pass" 4)
+  const late = new Set<number>(), lt: number[] = [];
+  const anchors = (b: Binding) => (b.k == 'ch' ? b.c!.filter((t) => t != null) : b.k == 'if' || b.k == 'for' ? [b.x!, ...(b.z != null ? [b.z] : [])] : []);
+  for (const nd of nodes) if (nd.lt) for (const b of nd.b) { skip.add(b); lt.push(...anchors(b)); }
+  while (lt.length) { const t = lt.pop()!; if (late.has(t) || !ir.templates[t]) continue; late.add(t); for (const nd of ir.templates[t]!.nodes) for (const b of nd.b) lt.push(...anchors(b)); }
   const visit = (list: NodeDef[]) => {
     for (const nd of list) for (const b of nd.b) {
       if (b.k != 'if' && b.k != 'ch' && b.k != 'for') continue;
-      if (nd.dl) { skip.add(b); continue; }
+      if (nd.dl || nd.lt || anchors(b).some((t) => late.has(t))) { skip.add(b); continue; }
       const v = b.f == null ? new Unknown() : known(b.f);
       const k = !(v instanceof Unknown);
       if (k && b.k != 'ch') decided.set(b, b.k == 'for' ? v != null && Array.from(v as ArrayLike<unknown>).length > 0 : !!v);
