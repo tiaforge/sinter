@@ -85,6 +85,8 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   (home) to 2.2x (article) the pages per second of compressing whole pages with `CompressionLayer`, for responses
   about 7% larger. It is off by default; a `CompressionLayer` leaves the pages it compressed alone
   ([sinter-axum](packages/sinter-axum/README.md#options)).
+- `@tiaforge-ui/sinter-markdown`'s parser is 0.6 kB gzip smaller (19.4 kB), with the same tokens: of markdown-it's
+  `Ruler` and `Token` it keeps what the parsers and `md.parse` call.
 
 ## 0.24.0 (2026-12-07)
 

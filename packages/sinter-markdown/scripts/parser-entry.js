@@ -11,14 +11,15 @@
 import Core from 'markdown-it/lib/parser_core.mjs';
 import ParserBlock from 'markdown-it/lib/parser_block.mjs';
 import ParserInline from 'markdown-it/lib/parser_inline.mjs';
-import * as helpers from 'markdown-it/lib/helpers/index.mjs';
+import { parseLinkDestination, parseLinkLabel, parseLinkTitle } from 'markdown-it/lib/helpers/index.mjs';
 import { unescapeAll } from 'markdown-it/lib/common/utils.mjs';
 import { autolink } from './autolink.js';
 
 const keep = (u) => u;
 const md = {
   options: { html: true, maxNesting: 100 },
-  core: new Core(), block: new ParserBlock(), inline: new ParserInline(), helpers,
+  core: new Core(), block: new ParserBlock(), inline: new ParserInline(),
+  helpers: { parseLinkDestination, parseLinkLabel, parseLinkTitle },   // a plain object: no module namespace to build
   validateLink: () => true,           // md.parse and sinter's attribute writer decide what a URL may be
   normalizeLink: keep,                // a destination is kept as written, decoded
   normalizeLinkText: keep,

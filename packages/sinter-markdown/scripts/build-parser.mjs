@@ -6,7 +6,8 @@
 // Why one prebundled module (README.md, "The parser"): every app gets the same parser, with entities
 // decoded from a packed table (scripts/entities.js), and without what md.parse never runs: markdown-it's class
 // (parser-entry.js drives the parsers), mdurl, uc.micro's tables (scripts/mdurl.js, uc-micro.js), and the
-// typographer's and linkify's rules (scripts/unused.js), whatever the app's bundler's conditions; and sinter's
+// typographer's and linkify's rules (scripts/unused.js), and the parts of the Ruler and Token classes it never calls
+// (scripts/ruler.js, token.js), whatever the app's bundler's conditions; and sinter's
 // build-time check sees one module that uses no browser global.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -39,6 +40,8 @@ const PACKED = [...groups.values()].map(({ first, second, names }) => {
 
 // markdown-it's modules that md.parse never runs, by their path inside markdown-it
 const UNUSED = /\/markdown-it\/lib\/(?:rules_core\/(?:linkify|replacements|smartquotes)|rules_inline\/linkify)\.mjs$/;
+// markdown-it's modules that md.parse uses a part of, by their path inside markdown-it, and what takes their place
+const SMALLER = { 'ruler.mjs': here('./ruler.js'), 'token.mjs': here('./token.js') };
 
 const bundle = await rolldown({
   input: here('./parser-entry.js'),
@@ -55,7 +58,9 @@ const bundle = await rolldown({
       if (source === 'packed-entities') return '\0packed-entities';
       if (!importer?.includes('/markdown-it/lib/') || !source.startsWith('.')) return null;
       const r = await this.resolve(source, importer, { ...options, skipSelf: true });
-      return r && UNUSED.test(r.id.replaceAll('\\', '/')) ? here('./unused.js') : null;
+      if (!r) return null;
+      const id = r.id.replaceAll('\\', '/');
+      return UNUSED.test(id) ? here('./unused.js') : SMALLER[id.match(/\/markdown-it\/lib\/(.*)$/)?.[1]] ?? null;
     },
     load(id) { return id === '\0packed-entities' ? `export default ${JSON.stringify(PACKED)};` : null; },
   }],

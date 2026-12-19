@@ -272,11 +272,15 @@ describe('the modules', () => {
     expect(src).not.toMatch(/decode_data_html|Uint16Array|const characterEntities = \{/);
   });
 
-  test('the parser leaves out what md.parse never runs: markdown-it\'s class and presets, linkify-it, the renderer, the typographer, mdurl, punycode', () => {
+  test('the parser leaves out what md.parse never runs: markdown-it\'s class and presets, linkify-it, the renderer, the typographer, mdurl, punycode, most of Ruler and Token', () => {
     const src = readFileSync(join(PKG, 'sinter/parser.js'), 'utf8');
     const modules = [...src.matchAll(/^\/\/ (node_modules\/\S+)$/gm)].map((m) => m[1]);
-    expect(modules.length).toBeGreaterThan(40);
+    expect(modules.length).toBeGreaterThan(36);
     expect(modules.filter((m) => !m.startsWith('node_modules/markdown-it/lib/'))).toEqual([]);
     expect(modules.filter((m) => /renderer|linkify|smartquotes|replacements|presets\/|\/lib\/index\.mjs$/.test(m))).toEqual([]);
+    // in place of markdown-it's Ruler and Token: scripts/ruler.js and token.js
+    expect(modules.filter((m) => /\/lib\/(?:ruler|token)\.mjs$/.test(m))).toEqual([]);
+    expect(src).toMatch(/^\/\/ scripts\/ruler\.js$/m);
+    expect(src).toMatch(/^\/\/ scripts\/token\.js$/m);
   });
 });

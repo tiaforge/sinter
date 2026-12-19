@@ -181,7 +181,7 @@ docs/                     the docs page and the recipe
 
 `parser.js` is markdown-it (CommonMark, GFM tables and `~~strikethrough~~`) with GFM's autolinks
 (`scripts/autolink.js`), configured for `md.parse` and bundled into one file by `scripts/build-parser.mjs`:
-20.1 kB minified and gzipped (17.9 kB brotli). It returns markdown-it's tokens, and `parse.ts` builds the
+19.4 kB minified and gzipped (17.2 kB brotli). It returns markdown-it's tokens, and `parse.ts` builds the
 tree from them in one pass, task lists and the options included: there is no intermediate tree (an mdast
 before the library's own, and a walk over it).
 
@@ -197,7 +197,9 @@ before the library's own, and a walk over it).
   mdurl (`scripts/mdurl.js`) is left out because the tree keeps a link's destination as written, so the
   parser normalizes no URL; uc.micro's
   tables are two regexes (`scripts/uc-micro.js`: emphasis needs Unicode punctuation and symbols, `\p{P}`
-  and `\p{S}`). The parser was 34.5 kB with them. `test/parse.test.ts` checks which of markdown-it's
+  and `\p{S}`); of markdown-it's `Ruler` and `Token` classes it keeps what the parsers and `md.parse` call
+  (`scripts/ruler.js`, `token.js`: rules pushed once and read by chain, and `attrGet`). The parser was
+  34.5 kB with them. `test/parse.test.ts` checks which of markdown-it's
   modules are in it.
 - **Autolinks are GFM's** (`scripts/autolink.js`, a core rule run after markdown-it's): `www.`,
   `http(s)://` and `ftp://` URLs, emails, and `mailto:` and `xmpp:` emails, as github.com finds them.
