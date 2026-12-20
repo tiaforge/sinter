@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
-import { compile } from '../../src/compiler/index.js';
 import type { ProjectOptions } from '../../src/project.js';
 import { apiProject } from '../apis.test.js';
+import { irText, nextCompile } from '../helpers/next-code.js';
 
 const main = (extra: Record<string, unknown> = {}): ProjectOptions => ({
   apis: { main: { openapi: 'openapi.yml', defaults: { 'GET /contacts': { select: 'contacts', key: 'id' } }, ...extra } },
@@ -10,7 +10,7 @@ const main = (extra: Record<string, unknown> = {}): ProjectOptions => ({
 function page(html: string, options: ProjectOptions = main(), check = false) {
   const p = apiProject(options);
   expect(p.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
-  return compile(`<div data-sn-state="{ q: '', tab: 'a' }">${html}</div>`, {
+  return nextCompile(`<div data-sn-state="{ q: '', tab: 'a' }">${html}</div>`, {
     file: `${p.root}/page.html`, root: p.root, dev: false, readFile: p.readFile, check,
     helpers: { module: null, names: [], namespaces: {} }, openapi: p.openapi, apis: p.apis,
   });
@@ -22,23 +22,23 @@ describe('paginate: the server\'s names, once per API', () => {
   const list = (pg: string) => `<sn-resource name="contacts" src="/contacts" paginate="{ ${pg} }"></sn-resource>${USE}`;
   const wire = { paginate: { params: { size: 'per_page', page: 'p', offset: 'skip', direction: 'dir' }, directions: { prev: 'back' } } };
   test('a list on the API sends its names; its own `params` and `directions` win', () => {
-    const own = page(list("numbered: 'offset', size: 5"), main(wire)).module;
+    const own = irText(page(list("numbered: 'offset', size: 5"), main(wire)));
     expect(own).toMatch(/"sizeParam":"per_page".*"directionParam":"dir","pageParam":"p".*"skipParam":"skip"/);
-    const keyset = page(list('keyset: { after: $item.id }, size: 5'), main(wire)).module;
+    const keyset = irText(page(list('keyset: { after: $item.id }, size: 5'), main(wire)));
     expect(keyset).toContain('"directionValues":{"prev":"back"}');
     // a keyset list does not send the offset unless it jumps
     expect(keyset).not.toContain('"skipParam"');
-    expect(page(list('keyset: { after: $item.id }, size: 5, jump: true'), main(wire)).module).toContain('"skipParam":"skip"');
+    expect(irText(page(list('keyset: { after: $item.id }, size: 5, jump: true'), main(wire)))).toContain('"skipParam":"skip"');
     // a list's own directions win key by key, as its params do
-    expect(page(list("keyset: { after: $item.id }, size: 5, directions: { first: 'start' }"), main(wire)).module).toContain('"directionValues":{"prev":"back","first":"start"}');
-    const over = page(list("numbered: true, size: 5, params: { size: 'n' }"), main(wire)).module;
+    expect(irText(page(list("keyset: { after: $item.id }, size: 5, directions: { first: 'start' }"), main(wire)))).toContain('"directionValues":{"prev":"back","first":"start"}');
+    const over = irText(page(list("numbered: true, size: 5, params: { size: 'n' }"), main(wire)));
     expect(over).toMatch(/"sizeParam":"n".*"pageParam":"p"/);
   });
   test('`more` from the API, a list\'s own wins; checked against the response (SN308)', () => {
     const more = main({ paginate: { more: 'total' } });
-    expect(page(list("numbered: true, size: 5"), more).module).toContain('"more":"total"');
-    expect(page(list("numbered: true, size: 5, more: 'contacts'"), more).module).toContain('"more":"contacts"');
-    expect(page(list("numbered: true, size: 5"), main()).module).not.toContain('"more"');
+    expect(irText(page(list("numbered: true, size: 5"), more))).toContain('"more":"total"');
+    expect(irText(page(list("numbered: true, size: 5, more: 'contacts'"), more))).toContain('"more":"contacts"');
+    expect(irText(page(list("numbered: true, size: 5"), main()))).not.toContain('"more"');
     expect(codes(list("numbered: true, size: 5, more: 'has_more'"))).toContain('SN308 the response of `GET /contacts` has no `has_more`.');
   });
   test('the API\'s setting is checked', () => {
@@ -56,10 +56,10 @@ describe('paths relative to an API', () => {
     const viaApi = page(`<sn-resource name="contacts" src="/contacts?q={q}"></sn-resource>${USE}`);
     const viaUrl = page(`<sn-resource name="contacts" src="https://api.example.com/v1/contacts?q={q}" select="contacts" key="id"></sn-resource>${USE}`, { openapi: 'openapi.yml' });
     expect(viaApi.diagnostics).toEqual([]);
-    // the same page module, plus the APIs for the runtime (`$apis`, for `apiOf` and request settings)
+    // the same page code, plus the APIs for the runtime (`$apis`, for `apiOf` and request settings)
     const own = (m: string) => m.split('\n').filter((l) => !/\$apis\b/.test(l)).join('\n');
-    expect(own(viaApi.module)).toBe(viaUrl.module);
-    expect(viaApi.module).toContain('$apis([{"n":"main","b":"https://api.example.com/v1"},{"n":"site","b":""}]);');
+    expect(own(viaApi.code)).toBe(viaUrl.code);
+    expect(viaApi.code).toContain('$apis([{"n":"main","b":"https://api.example.com/v1"},{"n":"site","b":""}]');
   });
 
   test('actions and other APIs: a path, the method from the attribute', () => {
@@ -67,8 +67,8 @@ describe('paths relative to an API', () => {
     const html = `<sn-resource name="contacts" src="/contacts"></sn-resource><template data-sn-for="c in contacts"><button data-sn-delete="/contacts/{c.id}">x</button></template><form data-sn-post="files:/upload"></form>`;
     const viaApi = page(html, o);
     expect(viaApi.diagnostics).toEqual([]);
-    expect(viaApi.module).toContain('"https://api.example.com/v1/contacts/"');
-    expect(viaApi.module).toContain('"/files/upload"');
+    expect(viaApi.code).toContain('"https://api.example.com/v1/contacts/"');
+    expect(viaApi.code).toContain('"/files/upload"');
   });
 
   test('unknown operations, APIs and methods (SN326)', () => {

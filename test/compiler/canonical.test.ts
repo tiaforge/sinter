@@ -1,10 +1,10 @@
 // Canonical URLs (docs/static-pages.md#canonical-urls): `$site` and `$canonical` from `sinter({ site })`, the
 // canonical link the build writes, a page's own, and SN323.
 import { describe, expect, test } from 'vitest';
-import { compile } from '../../src/compiler/index.js';
+import { nextCompile } from '../helpers/next-code.js';
 
 const urls = { site: 'https://example.com/docs', canonical: 'https://example.com/docs/guide/install/', origin: 'https://example.com' };
-const build = (head: string, body = '', more: Record<string, unknown> = { urls }) => compile(`<!doctype html><html><head><title>x</title>${head}</head><body>${body}</body></html>`, {
+const build = (head: string, body = '', more: Record<string, unknown> = { urls }) => nextCompile(`<!doctype html><html><head><title>x</title>${head}</head><body>${body}</body></html>`, {
   file: '/p/guide/install.html', root: '/p', dev: false, prerender: true,
   helpers: { module: null, names: [], namespaces: {} }, readFile: () => { throw new Error('missing'); }, ...more,
 });
@@ -37,22 +37,27 @@ describe('$site and $canonical', () => {
     expect(out.html).not.toContain('rel="canonical"');
   });
 
-  test('a page whose path is a pattern: the link and $canonical are written by the early script, from the address', () => {
-    const out = compile('<!doctype html><html data-sn-path="/article/:slug"><head><title>x</title><meta property="og:url" data-sn-attr="{ content: $canonical }"></head><body></body></html>', {
-      file: '/p/article.html', root: '/p', dev: false, prerender: true, early: { module: null, src: null }, observe: true,
+  test('a page whose path is a pattern: the link and $canonical are written by the draw module, from the address', () => {
+    const out = nextCompile('<!doctype html><html data-sn-path="/article/:slug"><head><title>x</title><meta property="og:url" data-sn-attr="{ content: $canonical }"></head><body></body></html>', {
+      file: '/p/article.html', root: '/p', dev: false, prerender: true,
       helpers: { module: null, names: [], namespaces: {} }, readFile: () => { throw new Error('missing'); }, urls: { ...urls, canonical: null },
-    });
+    }, { split: true, draw: true, shareT: true });
     expect(out.diagnostics).toEqual([]);
     expect(out.html).toMatch(/<link rel="canonical" data-sn="\d+">/);
     expect(out.html).not.toContain('href=');
-    expect(out.early).toContain('"https://example.com" + location.pathname.replace(/\\/+$/, \'\')');
+    const canon = '"https://example.com" + location.pathname.replace(/\\/+$/, \'\')';
+    expect(out.page.draw).toContain(canon);
+    // the link's `href` and the meta's `content`, each set from it (`X(ta, node, f, $, attribute)`)
+    const link = /<link rel="canonical" data-sn="(\d+)">/.exec(out.html)![1]!;
+    expect(out.page.draw).toMatch(new RegExp(`X\\(ta, r\\[${link}\\], f\\d+, \\$, "href"\\)`));
+    expect(out.page.draw).toMatch(/"content"\)/);
     // the link is not why the page runs: the og:url binding is
     expect(out.runtime.map((r) => r.what)).toEqual(['`data-sn-attr`']);
   });
 });
 
 test('a page whose path is a pattern with nothing to run: no canonical link, no script (one file answers every URL)', () => {
-  const out = compile('<!doctype html><html data-sn-path="/article/:slug"><head><title>x</title></head><body><p>Hello</p></body></html>', {
+  const out = nextCompile('<!doctype html><html data-sn-path="/article/:slug"><head><title>x</title></head><body><p>Hello</p></body></html>', {
     file: '/p/article.html', root: '/p', dev: false, prerender: true, embed: true,
     helpers: { module: null, names: [], namespaces: {} }, readFile: () => { throw new Error('missing'); }, urls: { ...urls, canonical: null },
   });

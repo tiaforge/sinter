@@ -1,21 +1,22 @@
 // An app that sets no locale (no `languages()`, no `localePrefix`, no `configure({ locale })`): the page's literal
 // `<html lang>` (its layout's included) is the locale of the built-in formatters and `$locale`, at build (what the HTML
-// has) and in the browser (`$lang` in the page module and the early file). No lang, a bound one or one `Intl` refuses,
+// has) and in the browser (`$lang` in the first-render module and the draw module). No lang, a bound one or one `Intl` refuses,
 // or an app that configures its locale: as before.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
-import { compile } from '../../src/compiler/index.js';
+import { irText, nextCompile } from '../helpers/next-code.js';
 import { configuresLocale } from '../../src/project.js';
 
-const build = (html: string, more: Record<string, unknown> = {}, files: Record<string, string> = {}) => compile(html, {
-  file: '/p/index.html', root: '/p', dev: false, prerender: true, early: { module: null },
+/** the page as the next back end builds it: `code` all its modules, `draw` its draw module (a build's; dev has none) */
+const build = (html: string, more: Record<string, unknown> = {}, files: Record<string, string> = {}) => nextCompile(html, {
+  file: '/p/index.html', root: '/p', dev: false, prerender: true,
   // a build with the helpers loaded, where `$locale` counts as fixed (as `render()` compiles)
   helpers: { module: null, names: [], namespaces: {} }, helperValues: {}, helperFold: new Map(),
   readFile: (p: string) => { if (p in files) return files[p]!; throw new Error(`missing ${p}`); },
   ...more,
-} as never);
+} as never, more.dev ? {} : { split: true, draw: true, shareT: true });
 const STATE = '<div data-sn-state="{ n: 1234.5, day: \'2026-11-11\' }"><p data-sn-text="number(n)"></p><p data-sn-text="date(day, \'long\')"></p></div>';
 const page = (html: string, body = STATE) => `<!doctype html>${html}<head><title>x</title></head><body>${body}</body></html>`;
 
@@ -26,16 +27,17 @@ describe('<html lang> in an app without languages', () => {
     expect(out.html).toContain('<p>1.234,5</p><p>11. November 2026</p>');
   });
 
-  test('the page module and the early file set the language before anything formats', () => {
+  test('the first-render module and the draw module set the language before anything formats', () => {
     // a moment and a number over data: written in the browser
     const body = '<script type="application/json" data-sn-resource="a">{"at":"2026-11-11T09:00:00Z","n":1234.5}</script><sn-resource name="a" src="/api/a"></sn-resource><p data-sn-text="date(a.at)"></p><p data-sn-text="number(a.n)"></p><p data-sn-text="$locale"></p>';
     const out = build(page('<html lang="de-AT">', body));
     expect(out.diagnostics).toEqual([]);
-    expect(out.module).toMatch(/import \{[^}]*\$lang[^}]*\} from '@tiaforge-ui\/sinter\/runtime';\n\$lang\("de-AT"\);/);
-    // the early file: its formatters' locale, and `$locale` from the page object (the head script's runtime is shared)
-    expect(out.early).toContain('$lang("de-AT");');
-    expect(out.early).toContain('locale: () => ({ get: () => "de-AT" })');
-    expect(out.early).not.toMatch(/import \{[^}]*\blocale\b[^}]*\} from '@tiaforge-ui\/sinter\/runtime\/early'/);
+    expect(out.page.code).toMatch(/import \{[^}]*\$lang[^}]*\} from "@tiaforge-ui\/sinter\/next\/helpers";/);
+    expect(out.page.code).toContain('$lang("de-AT");');
+    // the draw module: its formatters' locale, and `$locale` written into its scope (no locale module of the runtime)
+    expect(out.page.draw).toMatch(/\$lang\w*\("de-AT"\);/);
+    expect(out.page.draw).toContain('$.$locale = "de-AT";');
+    expect(out.page.draw).not.toMatch(/import \{[^}]*\blocale\b[^}]*\} from/);
     // `$locale` stays a value of the browser (an app's `configure({ locale })` may switch it): not written at build
     expect(out.html).not.toContain('>de-AT<');
   });
@@ -52,7 +54,8 @@ describe('<html lang> in an app without languages', () => {
     for (const tag of ['<main-layout data-sn-attr="{ lang: $url.l }">', '<main-layout data-sn-attr="{ lang: \'de\' }">']) {
       const out = build(tag + STATE + '</main-layout>', {}, { '/p/src/layouts/main-layout.html': layout });
       expect(out.diagnostics, tag).toEqual([]);
-      expect(out.module, tag).not.toContain('$lang');
+      expect(out.code, tag).not.toBe('');
+      expect(out.code, tag).not.toContain('$lang');
       expect(out.html, tag).not.toContain('234,5');
     }
   });
@@ -60,21 +63,23 @@ describe('<html lang> in an app without languages', () => {
   test('a page that reads no locale (no formatter, no `$locale`, no component script) sets none', () => {
     const out = build(page('<html lang="de">', '<div data-sn-state="{ n: 1 }"><button data-sn-on-click="n++">+</button><b data-sn-text="n"></b></div>'));
     expect(out.diagnostics).toEqual([]);
-    expect(out.module).not.toContain('$lang');
-    expect(out.early ?? '').not.toContain('$lang');
-    expect(out.early ?? '').not.toContain('locale');
+    expect(out.code).not.toBe('');
+    expect(out.code).not.toContain('$lang');
+    expect(out.page.draw ?? '').not.toContain('$lang');
+    expect(out.page.draw ?? '').not.toContain('locale');
   });
 
   test('dev builds: text formatted in the page\'s language is recorded for the dev module\'s check (warning 35)', () => {
-    expect(build(page('<html lang="de">'), { dev: true }).module).toContain('"lf":"de"');
-    expect(build(page('<html lang="de">')).module).not.toContain('"lf"');
-    expect(build(page('<html lang="de">'), { dev: true, appLocale: true }).module).not.toContain('"lf"');
+    expect(irText(build(page('<html lang="de">'), { dev: true }), { names: true })).toContain('"lf":"de"');
+    expect(irText(build(page('<html lang="de">')))).not.toContain('"lf"');
+    expect(irText(build(page('<html lang="de">'), { dev: true, appLocale: true }), { names: true })).not.toContain('"lf"');
   });
 
   test('an app that configures its locale (`configure({ locale })`): the attribute is not used, not even at build', () => {
     const out = build(page('<html lang="de">'), { appLocale: true });
-    expect(out.module).not.toContain('$lang');
-    expect(out.early ?? '').not.toContain('$lang');
+    expect(out.code).not.toBe('');
+    expect(out.code).not.toContain('$lang');
+    expect(out.page.draw ?? '').not.toContain('$lang');
     expect(out.html).not.toContain('1.234,5');
   });
 
@@ -83,8 +88,9 @@ describe('<html lang> in an app without languages', () => {
     for (const html of ['<html>', '<html lang="">', ...bound, '<html lang="en_US">']) {
       const out = build(page(html));
       expect(out.diagnostics.filter((d) => d.severity === 'error'), html).toEqual([]);
-      expect(out.module, html).not.toContain('$lang');
-      expect(out.early ?? '', html).not.toContain('$lang');
+      expect(out.code, html).not.toBe('');
+      expect(out.code, html).not.toContain('$lang');
+      expect(out.page.draw ?? '', html).not.toContain('$lang');
       // the formatters wait for the browser
       expect(out.html, html).not.toContain('1.234,5');
     }
@@ -93,8 +99,11 @@ describe('<html lang> in an app without languages', () => {
   test('an app with languages: its language, not the attribute', () => {
     const out = build(page('<html lang="fr">'), { locale: { name: 'de', urls: null, base: '/', prefix: false } });
     expect(out.html).toContain('<p>1.234,5</p><p>11. November 2026</p>');
-    expect(out.module).toContain('$lang("de");');
-    expect(out.module).not.toContain('$lang("fr")');
+    // (nothing runs on that page; one with a number over state sets the app's language, not the attribute's)
+    expect(out.static).toBe(true);
+    const live = build(page('<html lang="fr">', '<div data-sn-state="{ n: 1 }"><button data-sn-on-click="n++">+</button><p data-sn-text="number(n)"></p></div>'), { locale: { name: 'de', urls: null, base: '/', prefix: false } });
+    expect(live.code).toContain('$lang("de");');
+    expect(live.code).not.toContain('$lang("fr")');
   });
 });
 
