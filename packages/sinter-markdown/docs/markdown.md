@@ -52,7 +52,7 @@ export type { Root, Heading, Link, TocEntry } from '@tiaforge-ui/sinter-markdown
 | A file: `src="file:./post.md"` | at build time | the article as plain HTML, no JavaScript ([static pages](https://github.com/tiaforge/sinter/blob/main/docs/static-pages.md)) |
 | A string from an API, in a `data-sn-let` | in the browser, once per source and options (md.parse keeps its trees) | the parser with the page |
 | The same, with the parser lazy | in the browser, once the parser has loaded | the parser in a chunk of its own, loaded when a let first needs it |
-| The same, lazy, with `compute` and a server that embeds the data | on that server, which writes the tree into the page; in the browser only when the page has no tree for the source | no parser in the early file, and none loaded while the page has the tree; the body is in the first frame |
+| The same, lazy, with `compute` and a server that embeds the data | on that server, which writes the tree into the page; in the browser only when the page has no tree for the source | no parser in the draw script, and none loaded while the page has the tree; the body is in the first frame |
 | A tree from an API you control (`md.parse` run on the server, `<md-doc data-sn-with="{ doc: article.doc }">`) | on the server: the API sends the tree instead of the markdown | no parser ([Performance](#performance)); the parse moves to the server, or to wherever the API stores the tree |
 
 To make the parser lazy, list the package in `lazy`:
@@ -67,21 +67,18 @@ what reads the let; `<md-doc>` with no `doc` renders an empty `<div class="md">`
 Measure first: the parser is about 22 kB gzip, and a page whose main content is markdown may reach
 its LCP sooner with the parser loaded with the page (or with `data-sn-preload`).
 
-With embedded data, a binding over `md.parse` renders in the early script, so the parser is in the page's early
-file: over twice sinter's early budget (`SN523`). For a page whose main content is the markdown, that can be the
-better trade: on RealWorld's article through sinter-axum (Lighthouse mobile), the early file was 30.5 kB gzip, the
-first paint did not move, and the LCP was the first paint, 1,359 ms, against 2,127 ms with the body rendered when
-the page module mounts. The parser is then downloaded twice (the early file and the page module). Raise the
-budget for it (`sinter({ firstPaint: { budget } })`), as the RealWorld example does ([its
-README](https://github.com/tiaforge/sinter/blob/main/examples/realworld/README.md)); or keep the body out with
-`data-sn-early="off"` on the `<md-doc>`, and keep what follows the body out of the layout until it renders.
-Measure first: a page whose markdown is not its main content pays the early file for nothing. Markdown from an
-API is in the first frame without a parser when the API sends the tree (`md.parse` run on the server), which
+With embedded data, `<md-view>`'s early renderer draws the body in the page's draw script, so the parser is in that
+page's draw script too: on RealWorld's article, 27.2 kB gzip, over twice the first-paint budget (`SN523`). For a page
+whose main content is the markdown, that can be the better trade: the draw script is `async`, so the page's static
+HTML still paints first, and the body is drawn with the rest of the article with no layout shift. On RealWorld's
+article with embedded data (7 runs, throttled), the body was shown 221 ms sooner than with sinter 0.24, whose early
+file held the parser. The parser is downloaded twice (the draw script and the page's code). Raise the budget for it
+(`sinter({ firstPaint: { budget } })`), as the RealWorld example does ([its
+README](https://github.com/tiaforge/sinter/blob/main/examples/realworld/README.md)); or keep the body out of the
+first frame with `data-sn-early="off"` on the use, and keep what follows the body out of the layout until it
+renders. Measure first: a page whose markdown is not its main content pays the draw script for nothing. Markdown
+from an API is in the first frame without a parser when the API sends the tree (`md.parse` run on the server), which
 `<md-doc>` renders like any other data.
-
-On the next back end (`sinter({ backend: 'next' })`) the same holds for the page's draw script: with embedded data,
-`<md-view>`'s early renderer brings the parser into the article's draw (27.2 kB gzip on RealWorld), which the same
-budget checks (`SN523`), and `data-sn-early="off"` keeps it out.
 
 With a server that writes the page's data (`embed`), that server can run `md.parse` too, so the parser stays lazy and
 the body is still in the first frame: list the package in `lazy` and the helper in `compute`
@@ -92,7 +89,7 @@ sinter({ libraries: ['@tiaforge-ui/sinter-markdown'], embed: true, lazy: ['@tiaf
 ```
 
 The call must read only the embedded resource (`md.parse(article.body)`; no options read from state). The server
-writes the tree into the page; the early script and `<md-doc>`'s early renderer paint the body from it, and nothing
+writes the tree into the page; the draw script and `<md-doc>`'s early renderer paint the body from it, and nothing
 parses in the browser. The parser is not downloaded either: `<md-view>`'s script, a chunk of 1.2 kB (gzip) that loads
 after the first paint, imports the builder and not the parser. The parser loads when the page needs a tree it does not
 have: the source changed after the page was written (an edit, a refresh with new data), or the server left the
@@ -180,8 +177,8 @@ is frozen, at every depth, and shared: to change one, change a copy (`structured
   the article of [Performance](#performance)). A new document replaces the old one whole; pass `templates: true`
   for a document that changes as it is typed (a live preview), which the components update in place. A document
   whose data is embedded in the page (`embed: true`, `data-sn-resource`) is built in the first paint, with the rest
-  of the page, by the script's early renderer (`md-view.early.ts`, the same builder, in the page's early file only on
-  the pages that render a use of it early), and the script keeps those elements at mount
+  of the page, by the script's early renderer (`md-view.early.ts`, the same builder, in the page's draw script only on
+  the pages that draw a use of it), and the script keeps those elements at mount
   ([early renderers](../../../docs/components.md#early-renderers)); a visitor whose data the browser requests (a
   token stored, a placeholder the server left empty) gets the document built at mount. RealWorld's article page
   through sinter-axum: CLS 0.444 and a Lighthouse mobile score of 79 with the script alone, 0.001 and 100 with the

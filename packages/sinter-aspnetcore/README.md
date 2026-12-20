@@ -209,14 +209,14 @@ The package is trimming- and AOT-safe (`IsAotCompatible`). Nothing in it uses re
 
 ## Content Security Policy
 
-A build on sinter's next back end (`backend: 'next'`) has inline scripts in its pages. By default it allows them
-itself: each page gets a CSP `<meta>` with `script-src 'self'` and the scripts' hashes, and nothing else
-([docs/security.md](../../docs/security.md#content-security-policy)). Most apps need no policy from the server beyond
-that. For directives a `<meta>` cannot carry (`frame-ancestors`, `report-to`), send a header **without `script-src`
-and `default-src`**: the browser enforces both policies, and such a header leaves scripts to the `<meta>`.
+sinter writes no inline script: a page's code is in files, which `script-src 'self'` allows. The inline scripts a
+built page can have are your own and the Speculation Rules (`prefetch.html`)
+([docs/security.md](../../docs/security.md#content-security-policy)). By default the build adds no CSP `<meta>` (in
+Chrome one stops the preload scanner); with `sinter({ csp: {} })` a page no policy of yours governs gets one, with
+`script-src 'self'` and its inline scripts' hashes.
 
-A header that restricts scripts itself (`script-src`, or `default-src`) must name the inline scripts' hashes, which
-change with every build. The build writes them to `dist/.sinter/csp.json`, and
+A header that restricts scripts (`script-src`, or `default-src`) must name the hashes of a page's inline scripts,
+which change with every build. The build writes them to `dist/.sinter/csp.json`, and
 `UseSinterCsp` adds each page's hashes to the `Content-Security-Policy` of its HTML responses:
 to the policy a later middleware or endpoint sets, or to the one given here. It works with or without `UseSinter`; put
 it first.
@@ -227,7 +227,7 @@ app.UseSinter();
 ```
 
 A path no page lists gets every page's hashes. A directive with `'unsafe-inline'` (and no hash or nonce) is left as it
-is. The build's `<meta>` still applies beside the header: if the header allows scripts the `<meta>` does not (a
+is. A `<meta>` the build adds (`csp: {}`) still applies beside the header: if the header allows scripts the `<meta>` does not (a
 script origin added at runtime), list them in `sinter({ csp: { script } })` or build with `csp: false`.
 
 ## What the browser receives

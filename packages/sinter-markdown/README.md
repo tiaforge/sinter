@@ -99,7 +99,7 @@ docs/                     the docs page and the recipe
 
 - **`"sinter": "./sinter"`** names the folder that sinter reads as the library's source. A library
   ships source, not built output: the app's sinter compiles its components as it compiles the app's
-  own, so they get build-time constants, the early script, type checks and scoped styles.
+  own, so they get build-time constants, the draw script, type checks and scoped styles.
 - **`exports`.** `.` is the entry, which re-exports the helpers: the app's
   `export * as md from '@tiaforge-ui/sinter-markdown'` is followed through it to each helper's own
   module. `./parser` lets `parse.ts` import the parser by the package's name (below).
@@ -167,7 +167,7 @@ docs/                     the docs page and the recipe
   Measured in Node on the spike's 47.5 kB article: a parse takes about 67 ms, a read of a kept tree
   about 0.01 ms. On its recipe page, the browser parses each distinct source once
   (`test/parses.test.ts`); without the memo it parsed 16 times for 6 sources. Each bundle keeps its own
-  trees (the page module, the early file) and the build its own, at build time.
+  trees (the draw script, the page's code) and the build its own, at build time.
 - **md.headings and md.text walk the tree at each read**, with no cache: they take a tree, an object,
   which `memo()` would call through anyway. On the 47.5 kB article they take about 0.09 and 0.2 ms, on
   50 comments about 0.01 and 0.05 ms together; a page reads them a few times per render, not per node.
