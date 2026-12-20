@@ -60,6 +60,8 @@ optimizes images and computes the layout, so a constant image is optimized like 
 A page where all of it is constant has nothing left to run, and ships no JavaScript at all: see
 [pages without JavaScript](static-pages.md).
 
+<a id="the-early-script"></a>
+
 ## What runs before the first paint
 
 Two words, one feature: *first paint* is the goal, and names the option (`sinter({ firstPaint: { budget } })`,
@@ -159,6 +161,8 @@ or the clock or calls anything the build did not run, a condition that calls a h
 of a page on which a persisted model writes inside an object (`data-sn-model="prefs.dense" data-sn-persist`). To let
 a branch leave the first frame, keep what it reads in a field of its own: `selecting: false` rather than
 `sel: { selecting: false }`.
+
+<a id="your-own-early-code"></a><a id="own-copies"></a>
 
 ### No early module
 
@@ -729,6 +733,8 @@ Put only what needs data inside the template. The complete version is in
 
 There is no switch for the draw script itself: the build gives a page one only where it shows some of the page's
 content ([above](#what-runs-before-the-first-paint)). `sinter({ firstPaint: false })` is a build error; remove it.
+
+<a id="the-next-back-end"></a>
 
 ### Without a draw script
 
