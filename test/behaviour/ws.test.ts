@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { configure } from '../../src/index.js';
 import { render, mockRequests } from '../../src/testing/index.js';
 import { webSocketTransport } from '../../src/next/rt/ws.js';
-import type { WebSocketTransportOptions } from '../../src/ws.js';
+import type { WebSocketTransportOptions } from '../../src/next/rt/ws.js';
 
 /** A WebSocket the test drives: open(), send(event, data), message(raw), drop(). */
 class FakeSocket {

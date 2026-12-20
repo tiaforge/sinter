@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { configure, SinterError } from '../../src/index.js';
+import { configure } from '../../src/index.js';
+import { SinterError } from '../../src/runtime/config.js';
 import { createRequestLayer, TIMEOUT } from '../../src/runtime/request.js';
 import { defaultEnv, type Env } from '../../src/runtime/env.js';
 import { render, mockRequests } from '../../src/testing/index.js';

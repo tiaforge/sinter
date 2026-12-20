@@ -2,9 +2,10 @@
 // The imports rule of the next back end (docs/proposals/next-backend.md §4.3): main's runtime never ships in a next
 // page. What runs in the browser (src/next/rt/**, and the rest of src/next but gen/ and build/) reaches nothing of main's
 // interpreter, by any value import, re-export or `import()`, however indirectly. Main's interpreter is defined
-// mechanically: every file reachable from package.json's exports `.`, `./runtime` and `./runtime/*`, so a new main
-// feature is covered without editing this rule; and by name, src/early*.ts, src/runtime/** and src/lean/** (PR #185's
-// directory). Pure modules both back ends use live in src/shared/, which is allowed; type-only imports are too.
+// mechanically: every file reachable from package.json's exports `./runtime` and `./runtime/*` (`.` is api.ts's
+// facade), so a new main feature is covered without editing this rule; and by name, src/early*.ts, src/runtime/**
+// and src/lean/** (PR #185's directory). Pure modules both back ends use live in src/shared/, which is allowed;
+// type-only imports are too.
 // src/next/gen/** and src/next/build/** run at build time, in Node: they may import the compiler (src/compiler/**,
 // src/ir.ts, and whatever those reach), but import nothing of main's interpreter directly (the files forbidden by name,
 // the package's runtime specifiers, and a file main's entries reach that the compiler does not), and no src/next/rt
@@ -84,11 +85,11 @@ function reachable(entries: string[]): Set<string> {
   return seen;
 }
 
-/** The package's entries that are main's interpreter and its features: `.`, `./runtime`, `./runtime/*`, as their sources. */
+/** The package's entries that are main's interpreter and its features: `./runtime`, `./runtime/*`, as their sources. */
 const mainEntries = (() => {
   const exp = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).exports as Record<string, string>;
   return Object.entries(exp)
-    .filter(([k]) => k === '.' || k === './runtime' || k.startsWith('./runtime/'))
+    .filter(([k]) => k === './runtime' || k.startsWith('./runtime/'))
     .map(([, v]) => join(root, v.replace(/^\.\/dist\//, 'src/').replace(/\.js$/, '.ts')));
 })();
 
@@ -158,7 +159,7 @@ describe('the imports rule (docs/proposals/next-backend.md §4.3)', () => {
   test('main\'s interpreter, as the rule computes it', () => {
     const names = [...reachedByMain].map(rel);
     expect(names).toContain('src/runtime/app.ts');
-    expect(names).toContain('src/index.ts');
+    expect(names).not.toContain('src/index.ts');
     expect(names).toContain('src/sse.ts');
     expect(names).toContain('src/early.ts');
     // reachable from main, but shared: allowed

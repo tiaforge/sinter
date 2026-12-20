@@ -106,7 +106,7 @@ test('rows over embedded data render early, and the page module adopts them: the
   });
   const { settle } = await render(page, {
     firstPaint: {
-      afterEarly: () => {
+      afterDraw: () => {
         early = [...document.querySelectorAll('li, i')];
         watch.observe(document.body, { subtree: true, childList: true, characterData: true, characterDataOldValue: true });
       },
@@ -141,7 +141,7 @@ test('early rows whose nested if/else and lists rendered early are adopted with 
   const { settle } = await render(page, {
     requests: mockRequests({}),
     firstPaint: {
-      afterEarly: () => {
+      afterDraw: () => {
         early = [...document.querySelectorAll('li, i, img, em, b')];
         watch.observe(document.body, { subtree: true, childList: true });
       },

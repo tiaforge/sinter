@@ -210,7 +210,7 @@ test('a component model on $url pushes, even when its change is not from a user 
 
 test('first paint: a model on $url is filled before the page module', async () => {
   let early = '';
-  await render('<input type="search" data-sn-model="$url.q">', { url: 'http://localhost/?q=hi', firstPaint: { afterEarly: () => { early = document.querySelector('input')!.value; } } });
+  await render('<input type="search" data-sn-model="$url.q">', { url: 'http://localhost/?q=hi', firstPaint: { afterDraw: () => { early = document.querySelector('input')!.value; } } });
   expect(early).toBe('hi');
 });
 

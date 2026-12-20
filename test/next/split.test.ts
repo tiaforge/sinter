@@ -3,17 +3,17 @@
 // holds the rest module until the test delivers it (`rest()`): what happens before it arrives (events queued and
 // replayed, a form or a handled link held, a plain link left alone, a branch whose template is the rest's waiting).
 import { afterEach, describe, expect, test } from 'vitest';
-import { config } from '../../src/runtime/config.js';
+import { cfg } from '../../src/next/rt/api.js';
 import { memoryStorage, mockRequests, render } from '../../src/testing/index.js';
 import { generatePage, type GenOpts } from '../../src/next/gen/index.js';
 import { compileParts } from '../../src/compiler/index.js';
-import type { NextApp } from '../../src/testing/next.js';
+import type { TestApp } from '../../src/testing/next.js';
 
-const late = { backend: 'next', split: 'late' } as const;
-const app = (r: { app: unknown }) => r.app as unknown as NextApp;
+const late = { split: 'late' } as const;
+const app = (r: { app: unknown }) => r.app as unknown as TestApp;
 const text = (r: { root: ParentNode }, s: string) => r.root.querySelector(s)?.textContent ?? null;
 
-afterEach(() => { config.request = []; });
+afterEach(() => { cfg.request = []; });
 
 describe('the split: before the rest module arrives', () => {
   test('a click on an element with handlers is queued, then replayed once, in order, as the rest module runs', async () => {
@@ -97,9 +97,9 @@ describe('the split: before the rest module arrives', () => {
     const html = `<sn-resource name="a" src="/api/a" cache then="navigate('?v=' + a.v, { replace: true })"></sn-resource>
       <p data-sn-text="$url.v"></p><button data-sn-on-click="navigate('?v=9')">x</button>`;
     const session = memoryStorage();
-    const first = await render(html, { backend: 'next', session, requests: mockRequests({ 'GET /api/a': { v: 1 } }), url: 'http://localhost/' });
+    const first = await render(html, { session, requests: mockRequests({ 'GET /api/a': { v: 1 } }), url: 'http://localhost/' });
     await first.settle();
-    for (const o of [late, { backend: 'next' } as const]) {
+    for (const o of [late, {}]) {
       const requests = mockRequests({ 'GET /api/a': { v: 1 } });
       const r = await render(html, { ...o, session, requests, url: 'http://localhost/' });
       await r.settle();
@@ -160,7 +160,7 @@ describe('rows of row code: handler marks made at the first event that reaches a
   const row = (r: { root: ParentNode }, id: number) => [...r.root.querySelectorAll('li')].find((l) => l.querySelector('a')!.textContent == '' + id)!;
 
   test('a made row has no property on its elements with handlers; one event marks only the row it reaches', async () => {
-    const r = await render(rowsHtml, { backend: 'next' });
+    const r = await render(rowsHtml);
     const els = [...r.root.querySelectorAll('li a, li b')];
     expect(els).toHaveLength(6);
     expect(els.flatMap(props)).toEqual([]);
@@ -172,7 +172,7 @@ describe('rows of row code: handler marks made at the first event that reaches a
   });
 
   test('after a reorder each row\'s handlers run in its own scope (a row reached before the move and one not)', async () => {
-    const r = await render(rowsHtml, { backend: 'next' });
+    const r = await render(rowsHtml);
     row(r, 1).querySelector('a')!.click();
     await r.flush();
     r.root.querySelector<HTMLElement>('#sw')!.click();

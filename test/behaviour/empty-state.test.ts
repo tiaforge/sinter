@@ -283,7 +283,7 @@ describe('first paint', () => {
     await firstPaint(page);
     expect(document.getElementById('none')).not.toBeNull();
     let early: Element | null = null;
-    const r = await render(page, { firstPaint: { afterEarly: () => { early = document.getElementById('none'); } } });
+    const r = await render(page, { firstPaint: { afterDraw: () => { early = document.getElementById('none'); } } });
     expect(early).not.toBeNull();
     expect(document.getElementById('none')).toBe(early);
     r.root.querySelector('button')!.click();

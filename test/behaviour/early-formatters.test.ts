@@ -24,7 +24,7 @@ test('date(), number() and relative() are in the first paint, as the page writes
   // (with the browser's clock: firstPaint() has no fake one)
   expect(text('r')).toBe(relative('2026-01-26T10:00:00Z'));
   let early: Node | null = null;
-  const { settle } = await render(PAGE, { firstPaint: { afterEarly: () => { early = document.getElementById('d')!.firstChild; } } });
+  const { settle } = await render(PAGE, { firstPaint: { afterDraw: () => { early = document.getElementById('d')!.firstChild; } } });
   await settle();
   // the same text, and the same node: nothing was written over it
   expect(text('d')).toBe(want);

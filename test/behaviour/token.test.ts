@@ -278,7 +278,7 @@ describe('the first paint', () => {
 
   test('signed out is known before the page module: the early script renders the signed-out branch, and the page module keeps it', async () => {
     const requests = mockRequests({});
-    const { root, settle } = await render(header, { requests, apis: api(), storage: withToken(null), firstPaint: { afterEarly: () => {
+    const { root, settle } = await render(header, { requests, apis: api(), storage: withToken(null), firstPaint: { afterDraw: () => {
       expect([!!document.querySelector('#in'), !!document.querySelector('#wait')]).toEqual([true, false]);
     } } });
     await settle();
@@ -287,7 +287,7 @@ describe('the first paint', () => {
 
   test('with a token stored: loading, not signed out', async () => {
     const requests = mockRequests({ 'GET /api/user': { user: { username: 'ada' } } });
-    const { root, settle } = await render(header, { requests, apis: api(), storage: withToken('t'), firstPaint: { afterEarly: () => {
+    const { root, settle } = await render(header, { requests, apis: api(), storage: withToken('t'), firstPaint: { afterDraw: () => {
       expect([!!document.querySelector('#in'), !!document.querySelector('#wait')]).toEqual([false, true]);
     } } });
     await settle();

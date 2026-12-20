@@ -719,8 +719,8 @@ Put only what needs data inside the template. The complete version is in
 ## Testing
 
 `firstPaint` from the testing module returns the page as the browser shows it before the page
-script runs: build-time constants, then the early script, run as a build runs it: from the head,
-rendering each part as the parser closes it (the test inserts the page again one node at a time).
+script runs: build-time constants, then what the page's draw script draws over the HTML, generated as a
+build generates it.
 
 ```ts
 import { firstPaint } from '@tiaforge-ui/sinter/testing';
@@ -730,12 +730,11 @@ const { root, html } = await firstPaint(pageHtml, { helpers, storage: localStora
 expect(root.querySelector('a[aria-current]')?.getAttribute('href')).toBe('/mail/');
 ```
 
-Options: `helpers`, `files`, `storage` (a `Storage` holding persisted values, keys prefixed `sn:`), `messages`, `locale`, and
-`early`, a function standing in for your `src/sinter.early.ts` (on the next back end it is not run, and the page
-warns with SN550, as a build there does).
+Options: `helpers`, `files`, `storage` (a `Storage` holding persisted values, keys prefixed `sn:`), `messages` and
+`locale`. An app's `src/sinter.early.ts` is not run (a build warns with SN550).
 
-To test the takeover, pass `firstPaint` to `render`: `render(html, { firstPaint: { early, afterEarly } })`
-mounts over that first paint, and `afterEarly` runs in between, so a test can assert what mounting
+To test the takeover, pass `firstPaint` to `render`: `render(html, { firstPaint: { afterDraw } })`
+mounts over that first paint, and `afterDraw` runs in between, so a test can assert what mounting
 changes (it should be nothing).
 
 ## The head

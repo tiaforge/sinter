@@ -20,7 +20,7 @@ afterEach(() => { sessionStorage.clear(); vi.unstubAllGlobals(); });
 async function both(html: string, components?: Record<string, string>) {
   let early = '', el: Element | null = null;
   const requests = mockRequests({ 'GET /api/c': { c: [] } });
-  const r = await render(html, { requests, ...(components ? { components } : {}), firstPaint: { afterEarly: () => { early = shape(); el = none(); } } });
+  const r = await render(html, { requests, ...(components ? { components } : {}), firstPaint: { afterDraw: () => { early = shape(); el = none(); } } });
   const kept = !!el && none() === el;
   await r.settle();
   return { early, took: shape(), kept, calls: requests.calls.length };
@@ -74,14 +74,14 @@ test('a list through a component prop and a fill over `$slot`', async () => {
 test('a placeholder the server left empty: the page module loads it, and the empty state waits for that load', async () => {
   let early = 'unset';
   const requests = mockRequests({ 'GET /api/c': { c: [] } });
-  const r = await render(PAGE(''), { requests, firstPaint: { afterEarly: () => { early = shape(); } } });
+  const r = await render(PAGE(''), { requests, firstPaint: { afterDraw: () => { early = shape(); } } });
   expect(early).not.toContain('None');
   await r.settle();
   expect(none()).not.toBeNull();
 });
 
 test('status the build does not know: `when` is the page module\'s; the draw shows a paginated list\'s empty state and `loadedAt` as a value, as at mount', async () => {
-  const early = async (html: string) => { let got = ''; await render(html, { requests: mockRequests({ 'GET /api/c': { c: [] } }), firstPaint: { afterEarly: () => { got = document.body.innerHTML.replace(/<template[\s\S]*?<\/template>/g, ''); } } }); return got; };
+  const early = async (html: string) => { let got = ''; await render(html, { requests: mockRequests({ 'GET /api/c': { c: [] } }), firstPaint: { afterDraw: () => { got = document.body.innerHTML.replace(/<template[\s\S]*?<\/template>/g, ''); } } }); return got; };
   // with `when` the payload is not stored when it is falsy at mount
   expect(await early(PAGE({ c: [] }, 'when="$url.go"'))).not.toContain('id="none"');
   // a paginated embedded list: its empty state, as the runtime shows it at mount

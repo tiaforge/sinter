@@ -3,12 +3,12 @@
 import { afterEach, expect, test } from 'vitest';
 import { compileParts } from '../../src/compiler/passes.js';
 import { configure, loginRedirect, onUnauthorized } from '../../src/index.js';
-import { config } from '../../src/runtime/config.js';
+import { cfg } from '../../src/next/rt/api.js';
 import { pagePaths, prefetchModule } from '../../src/prefetch-build.js';
 import { HOVER, MAX_AGE } from '../../src/prefetch.js';
 import { memoryStorage, mockRequests, render, type RouteResponse } from '../../src/testing/index.js';
 
-afterEach(() => { config.request = []; });
+afterEach(() => { cfg.request = []; });
 
 const ARTICLE = `<html data-sn-path="/article/:slug"><head></head><body>
   <sn-resource name="article" src="/api/articles/{$url.slug}" select="article"></sn-resource>

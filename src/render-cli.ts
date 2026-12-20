@@ -217,8 +217,9 @@ const SHARED = Symbol.for('sinter.render.shared');
 async function ownModule(sub: string): Promise<Record<string, unknown>> {
   // (paths, not URL objects: a simulated DOM may have replaced the global URL)
   const here = dirname(fileURLToPath(import.meta.url)), ext = import.meta.url.endsWith('.ts') ? '.ts' : '.js';
-  // the compiled modules' `runtime` and `runtime/<feature>` are files beside this one
-  const name = sub === 'runtime' ? 'runtime-entry' : sub.startsWith('runtime/') ? sub.slice('runtime/'.length) : sub || 'index';
+  // `runtime/<name>` (`components`, `lazy`) are files beside this one; `retry` and `ws` the next back end's, as a build
+  // resolves them (src/next/build/plugin.ts `MAIN_RT`)
+  const name = sub.startsWith('runtime/') ? sub.slice('runtime/'.length) : sub == 'retry' || sub == 'ws' ? `next/rt/${sub}` : sub || 'index';
   for (const f of [`${name}${ext}`, `${name}/index${ext}`]) {
     const file = resolve(here, f);
     if (existsSync(file)) return import(pathToFileURL(file).href) as Promise<Record<string, unknown>>;
@@ -475,7 +476,7 @@ function typedResources(html: string): Set<string> {
 
 function resources(r: Rendered, typed: Set<string> = new Set()): ResourceReport[] {
   const page = r.app.page as { $r: Record<string, unknown>; $meta: Record<string, { loading: boolean; error: unknown }> };
-  return r.app.ir.resources.map((def) => {
+  return r.page.ir.resources.map((def) => {
     const meta = page.$meta[def.name], value = page.$r[def.name];
     const rep: ResourceReport = { name: def.name, loading: !!meta?.loading, error: meta?.error ?? null, value };
     // the response's wrapper stored as the value: `{ incident: {…} }` where the page reads `incident.title`
@@ -613,8 +614,8 @@ export async function renderPage(a: RenderArgs): Promise<RenderReport> {
     },
   );
 
-  const { config } = await import('./runtime/config.js');
-  savedConfig = { config, was: { ...config, request: [...config.request] } };
+  const { cfg } = await import('./next/rt/api.js');
+  savedConfig = { config: cfg, was: { ...cfg, request: [...cfg.request], origins: [...cfg.origins] } };
   loader = await appLoader(a.root, p.libraries);
   {
     // localStorage: the page's own (an app module may read it directly), filled from --storage
@@ -658,7 +659,7 @@ export async function renderPage(a: RenderArgs): Promise<RenderReport> {
     let error: string | undefined;
     try { await r.settle(); } catch (e) { error = (e as Error).message; }
 
-    paths = pagePaths(rel, '/', r.app.ir.path ?? []);
+    paths = pagePaths(rel, '/', r.page.ir.path ?? []);
     const typed = typedResources(html);
     const origin = new URL(url).origin;
     const shown = () => {

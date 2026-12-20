@@ -12,7 +12,6 @@ import { callKey } from '../../src/shared/compute-key.js';
 import { fakeEnv } from './rt-page.js';
 import { TODO } from '../../src/testing/next.js';
 
-const next = { backend: 'next' } as const;
 const tick = async (n = 20) => { for (let i = 0; i < n; i++) await Promise.resolve(); };
 
 /** The page's handler (it keeps the state a binding) left out: task 1.10 generates handlers; no event is dispatched. */
@@ -39,7 +38,7 @@ describe('component scripts', () => {
     withoutHandlers();
     const r = await render(`<div data-sn-state="{ items: [{ id: 1, done: 1, open: 1 }, { id: 2, done: 5, open: 0 }] }"><button data-sn-on-click="items = []"></button>
       <template data-sn-for="t in items" data-sn-key="t.id"><task-ring data-sn-with="{ done: t.done, open: t.open }"></task-ring></template>
-    </div>`, { ...next, components: { 'task-ring': RING }, scripts: { 'task-ring': { TaskRing } } });
+    </div>`, { components: { 'task-ring': RING }, scripts: { 'task-ring': { TaskRing } } });
     expect(log).toEqual(['connected 1/1 CANVAS - FIGURE false', 'connected 5/0 CANVAS - FIGURE false']);
     log.length = 0;
     r.state(r.root.querySelector('div')!).update((s) => { s.items[0].open = 3; s.items[0].done = 2; });
@@ -101,7 +100,7 @@ describe('lets that wait for a lazy helper module', () => {
     withoutHandlers();
     const r = await render(`<main data-sn-state="{ src: 'a b' }" data-sn-let="{ doc: crunch.parse(src) }"><button data-sn-on-click="src = ''"></button>
       <p data-sn-text="doc ? doc.words.length : 'later'"></p><x-n data-sn-with="{ doc: crunch.parse(src + ' c') }"></x-n></main>`,
-    { ...next, lazyHelpers: m.helpers, components: { 'x-n': '<template data-sn-props="{ doc?: any }"><b data-sn-text="doc ? doc.words.length : \'…\'"></b></template>' } });
+    { lazyHelpers: m.helpers, components: { 'x-n': '<template data-sn-props="{ doc?: any }"><b data-sn-text="doc ? doc.words.length : \'…\'"></b></template>' } });
     expect(r.root.querySelector('p')!.textContent).toBe('later');
     expect(r.root.querySelector('b')!.textContent).toBe('…');
     m.open();
@@ -120,7 +119,7 @@ describe('lets that wait for a lazy helper module', () => {
     document.addEventListener('sn-error', on);
     try {
       withoutHandlers();
-      const r = await render(`<main data-sn-state="{ src: 'a b' }" data-sn-let="{ doc: crunch.parse(src) }"><button data-sn-on-click="src = ''"></button><p data-sn-text="doc ? 'doc' : 'later'"></p><i data-sn-text="doc ? 'doc' : 'later'"></i></main>`, { ...next, lazyHelpers: m.helpers });
+      const r = await render(`<main data-sn-state="{ src: 'a b' }" data-sn-let="{ doc: crunch.parse(src) }"><button data-sn-on-click="src = ''"></button><p data-sn-text="doc ? 'doc' : 'later'"></p><i data-sn-text="doc ? 'doc' : 'later'"></i></main>`, { lazyHelpers: m.helpers });
       await r.settle();
       r.state(r.root.querySelector('main')!).update((s) => { s.src = 'c'; });
       await r.settle();

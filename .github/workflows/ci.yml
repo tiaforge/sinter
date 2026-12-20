@@ -47,11 +47,9 @@ jobs:
       - run: npx playwright install chromium firefox webkit
       # the whole suite, on the next back end (the default: src/next/backend.ts DEFAULT_BACKEND)
       - run: npm test
-      # size budgets of the main back end's pages (scripts/size.mjs), until phase 5 removes it (docs/proposals/next-backend.md)
+      # (the main back end's size budgets, scripts/size.mjs, are not checked: `@tiaforge-ui/sinter` is the next back end's
+      # API, so a main build no longer measures main alone; phase 5 removes main)
       - run: npm ci --prefix examples/realworld
-      - run: npm run size -- --check
-        env:
-          SINTER_BACKEND: main
       # first-render byte caps (docs/proposals/next-backend.md §4.4): per page, what loads before the first render, each
       # file gzip -9; a cap overrun or a structure problem fails the job
       - run: npm run caps -- --check

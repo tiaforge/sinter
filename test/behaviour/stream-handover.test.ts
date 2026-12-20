@@ -5,7 +5,7 @@
 // close the window a task later.
 import { $hq, $hv } from '../../src/runtime/url.js';
 import { afterEach, expect, test } from 'vitest';
-import { configure } from '../../src/index.js';
+import { configure } from '../../src/runtime/config.js';
 import { compileParts } from '../../src/compiler/index.js';
 import { compactIR } from '../../src/ir.js';
 import { type App, instance, mount } from '../../src/runtime/app.js';

@@ -74,7 +74,7 @@ const calls = (q: ReturnType<typeof mockRequests>, p: string) => q.calls.filter(
 async function onA() {
   const es = runOpens(A)[0]!;
   es.open();
-  const r = await render(A, { backend: 'next', url: location.href, requests: mockRequests({ 'GET /api/people': [] }) });
+  const r = await render(A, { url: location.href, requests: mockRequests({ 'GET /api/people': [] }) });
   await r.settle();
   expect(reg().get(es.url).f).toBeTypeOf('function');
   return { es, r };
@@ -92,7 +92,7 @@ describe('a stream both pages declare', () => {
     expect(reg().get(es.url).k).toBeTypeOf('object');
     expect(runOpens(B)).toEqual([]);
     const q = mockRequests({ 'GET /api/team': [{ id: 1, name: 'Ada' }] });
-    const b = await render(B, { backend: 'next', url: location.href, requests: q });
+    const b = await render(B, { url: location.href, requests: q });
     await b.settle();
     expect((b.app.page as any).$meta.team.live).toBe('open');
     expect(calls(q, '/api/team')).toBe(1);
@@ -112,7 +112,7 @@ describe('a stream both pages declare', () => {
     es.send('person_upserted', { id: 2, name: 'Bo' });
     es.send('note', { v: 2 });
     const q = mockRequests({ 'GET /api/team': [{ id: 1, name: 'Ada' }] });
-    const b = await render(B, { backend: 'next', url: location.href, requests: q, split: 'late' });
+    const b = await render(B, { url: location.href, requests: q, split: 'late' });
     await b.settle();
     es.send('note', { v: 3 });
     (b.app as any).rest();
@@ -132,7 +132,7 @@ describe('a stream both pages declare', () => {
     es.send('person_upserted', { id: 9, name: 'since' });
     commit(r);
     const q = mockRequests({ 'GET /api/team': [{ id: 1, name: 'Ada' }] });
-    const b = await render(B, { backend: 'next', url: location.href, requests: q });
+    const b = await render(B, { url: location.href, requests: q });
     await b.settle();
     expect(calls(q, '/api/team')).toBe(2);
     expect(FakeES.all).toHaveLength(1);
@@ -144,7 +144,7 @@ describe('a stream both pages declare', () => {
     start();
     commit(r);
     const q = mockRequests({ 'GET /api/team': [] });
-    const c = await render(C, { backend: 'next', url: location.href, requests: q });
+    const c = await render(C, { url: location.href, requests: q });
     await c.settle();
     expect(calls(q, '/api/team')).toBe(2);
   });
@@ -155,7 +155,7 @@ describe('a stream both pages declare', () => {
     start(['team_changed', 'extra']);
     commit(r);
     const q = mockRequests({ 'GET /api/team': [] });
-    const c = await render(C, { backend: 'next', url: location.href, requests: q });
+    const c = await render(C, { url: location.href, requests: q });
     await c.settle();
     expect(calls(q, '/api/team')).toBe(1);
     expect(es.ls.has('team_changed')).toBe(true);
@@ -167,7 +167,7 @@ describe('a stream both pages declare', () => {
     commit(r);
     es.fail();
     const q = mockRequests({ 'GET /api/team': [] });
-    const b = await render(B, { backend: 'next', url: location.href, requests: q });
+    const b = await render(B, { url: location.href, requests: q });
     await b.settle();
     expect((b.app.page as any).$meta.team.live).not.toBe('open');
     expect(es.readyState).toBe(2);

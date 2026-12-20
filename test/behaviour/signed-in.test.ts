@@ -13,7 +13,7 @@ import { HOVER } from '../../src/prefetch.js';
 import { memoryStorage, mockRequests, render } from '../../src/testing/index.js';
 import { TOKEN_SPEC } from '../fixtures/token-spec.js';
 import * as runtime from '../../src/runtime-entry.js';
-import { instance } from '../../src/index.js';
+import { instance } from '../../src/runtime/app.js';
 import guardFeature from '../../src/signed-in.js';
 import { $tokens } from '../../src/token.js';
 import { nextCode } from '../helpers/next-code.js';
@@ -73,7 +73,7 @@ describe('the page module', () => {
 describe('the early script', () => {
   test('signed out: to sign in before anything renders or is requested', async () => {
     const requests = mockRequests({});
-    const r = await render(page(), { requests, apis: api(), storage: withToken(null), url: 'http://localhost/settings', firstPaint: { afterEarly: () => {
+    const r = await render(page(), { requests, apis: api(), storage: withToken(null), url: 'http://localhost/settings', firstPaint: { afterDraw: () => {
       expect(document.documentElement.hidden).toBe(false);
     } } });
     // once: in a browser the page module does not mount after it, and render() does not count its own again

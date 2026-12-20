@@ -1,16 +1,15 @@
 // Task 1.11 on the next back end: optimistic layers (res-optimistic.ts), write-through (res-write.ts), persisted state
-// (persist.ts) and the store's writes (items.ts), through render() (`backend: 'next'`) and on the modules themselves.
+// (persist.ts) and the store's writes (items.ts), through render() and on the modules themselves.
 // Prototype pollution: every merge and write path drops `__proto__`, `constructor` and `prototype` (DECISIONS, after
 // task 1.5: loaded rows keep such own keys, so the write paths guard), and nothing reaches Object.prototype.
 import { afterEach, describe, expect, test } from 'vitest';
 import { memoryStorage, mockRequests, render } from '../../src/testing/index.js';
-import type { NextApp } from '../../src/testing/next.js';
+import type { TestApp } from '../../src/testing/next.js';
 import { clean, put, run, type Op } from '../../src/next/rt/items.js';
 import type { Res } from '../../src/next/rt/res.js';
 import { writesHook } from '../../src/next/build/plugin.js';
 
-const next = { backend: 'next' } as const;
-const app = (r: { app: unknown }) => r.app as unknown as NextApp;
+const app = (r: { app: unknown }) => r.app as unknown as TestApp;
 const polluted = () => ({} as Record<string, unknown>).polluted ?? ({} as Record<string, unknown>).x;
 const BAD = '{"__proto__": {"polluted": true}, "constructor": {"prototype": {"x": 1}}, "prototype": 3';
 
@@ -69,7 +68,7 @@ describe('prototype pollution on the write paths', () => {
         <button id="m" data-sn-on-click="merge(i, JSON.parse($el.dataset.v))" data-v='${BAD}, "n": "m"}'>m</button>
         <button id="u" data-sn-on-click="upsert(x, JSON.parse($el.dataset.v))" data-v='${BAD}, "id": 2}'>u</button>
         <button id="o" data-sn-patch="/api/x/{i.id}" data-sn-optimistic="merge(i, JSON.parse($el.dataset.v))" data-v='${BAD}, "n": "o"}'>o</button>
-      </div></template>`, { ...next, requests });
+      </div></template>`, { requests });
     await r.settle();
     for (const id of ['m', 'u', 'o']) { r.root.querySelector<HTMLElement>(`#${id}`)!.click(); await r.settle(); }
     expect(polluted()).toBeUndefined();
@@ -97,7 +96,7 @@ describe('prototype pollution on the write paths', () => {
     const r = await render(`
       <sn-resource name="a" src="/api/a" key="id"></sn-resource>
       <ul><template data-sn-for="x in a"><li><i data-sn-text="x.n"></i><button data-sn-put="/api/a/{x.id}" data-sn-body="JSON.parse($el.dataset.v)" data-v='${BAD}, "n": "body"}'>s</button></li></template></ul>
-      <button id="add" data-sn-post="/api/a" data-sn-body="{ n: 'new' }">add</button>`, { ...next, requests, openapi: spec });
+      <button id="add" data-sn-post="/api/a" data-sn-body="{ n: 'new' }">add</button>`, { requests, openapi: spec });
     await r.settle();
     r.root.querySelector<HTMLElement>('li button')!.click();
     await r.settle();
@@ -112,7 +111,7 @@ describe('prototype pollution on the write paths', () => {
   test('persisted state: stored fields named __proto__, constructor or prototype are not read; nothing is polluted', async () => {
     const storage = memoryStorage();
     storage.setItem('sn:s', `${BAD}, "n": 7, "other": 1}`);
-    const r = await render(`<div data-sn-state="{ n: 0 }" data-sn-persist="s"><p data-sn-text="n"></p></div>`, { ...next, storage });
+    const r = await render(`<div data-sn-state="{ n: 0 }" data-sn-persist="s"><p data-sn-text="n"></p></div>`, { storage });
     expect(r.root.querySelector('p')!.textContent).toBe('7');
     // only the fields the init made
     expect(Object.keys(app(r).scope(r.root.querySelector('p')!)![1])).toEqual(['n']);
@@ -135,7 +134,7 @@ describe('optimistic layers (res-optimistic.ts)', () => {
         <button class="off" data-sn-call="f(x.id)" data-sn-optimistic="merge(x, { f: false })" data-sn-catch="0">off</button>
         <button class="del" data-sn-call="f(x.id)" data-sn-optimistic="remove(x)" data-sn-catch="0">del</button>
       </div></template><p data-sn-text="$meta.m.total"></p>`,
-    { ...next, requests, actions: { f: c.fn } });
+    { requests, actions: { f: c.fn } });
     await r.settle();
     const text = () => [...r.root.querySelectorAll('span')].map((s) => s.textContent).join(' ') + ' / ' + r.root.querySelector('p')!.textContent;
     const click = async (cls: string, i = 0) => { r.root.querySelectorAll<HTMLElement>(`.${cls}`)[i]!.click(); await r.flush(); };
@@ -190,7 +189,7 @@ describe('persisted state and models (persist.ts)', () => {
     const page = `<div data-sn-state="{ theme: 'light', n: 1 }" data-sn-persist="prefs"><p data-sn-text="theme + n"></p>
       <button data-sn-on-click="theme = 'dark'">d</button></div>
       <div data-sn-state="{ q: '' }"><i data-sn-text="q"></i><input data-sn-model="q" data-sn-persist="q"></div>`;
-    const a = await render(page, { ...next, storage, wire: 'late' });
+    const a = await render(page, { storage, wire: 'late' });
     expect([a.root.querySelector('p')!.textContent, storage.getItem('sn:prefs'), storage.getItem('sn:q')]).toEqual(['light1', null, null]);
     await a.flush();
     a.root.querySelector('button')!.click();
@@ -201,7 +200,7 @@ describe('persisted state and models (persist.ts)', () => {
     expect([storage.getItem('sn:prefs'), storage.getItem('sn:q')]).toEqual(['{"theme":"dark","n":1}', '"hi"']);
     a.app.destroy();
     // the paint pass (no wire pass yet): the stored values are already there, the text before the input too
-    const b = await render(page, { ...next, storage, wire: 'late' });
+    const b = await render(page, { storage, wire: 'late' });
     expect([b.root.querySelector('p')!.textContent, b.root.querySelector('i')!.textContent, b.root.querySelector('input')!.value]).toEqual(['dark1', 'hi', 'hi']);
   });
 });

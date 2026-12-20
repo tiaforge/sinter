@@ -29,7 +29,7 @@ async function run(html: string, renderer: unknown = fill) {
   const r = await render(html, {
     requests: mockRequests({ 'GET /api/c': { t: 'from the API' } }), components: { 'x-view': VIEW }, scripts: { 'x-view': XView },
     ...(renderer ? { earlyRenderers: { 'x-view': renderer } } : {}),
-    firstPaint: { afterEarly: () => { const v = document.querySelector('.v')!; early = v.innerHTML; el = v.firstElementChild; } },
+    firstPaint: { afterDraw: () => { const v = document.querySelector('.v')!; early = v.innerHTML; el = v.firstElementChild; } },
   });
   await r.settle();
   const v = r.root.querySelector('.v')!;

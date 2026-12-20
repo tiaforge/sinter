@@ -88,7 +88,7 @@ describe('the empty value', () => {
       const page = (type: string) => PAGE(type).replace('<head></head>', '<head><script type="application/json" data-sn-resource="tags">null</script></head>')
         .replace('<ul>', '<p id="n" data-sn-text="tags.length"></p><ul>');
       let early: string | null | undefined;
-      const { root, settle } = await render(page('string[]'), { firstPaint: { afterEarly: () => { early = document.getElementById('n')?.textContent; } } });
+      const { root, settle } = await render(page('string[]'), { firstPaint: { afterDraw: () => { early = document.getElementById('n')?.textContent; } } });
       await settle();
       expect(early).toBe('0');
       expect(root.querySelector('#n')!.textContent).toBe('0');

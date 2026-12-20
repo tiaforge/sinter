@@ -13,7 +13,7 @@ const reach = (file: string, seen = new Set<string>()): Set<string> => {
 };
 
 test('the core reaches neither lists.ts nor wait.ts', () => {
-  const core = [...reach(resolve(__dirname, '../src/index.ts'))].map((f) => f.slice(f.indexOf('/src/') + 1));
+  const core = [...reach(resolve(__dirname, '../src/runtime-entry.ts'))].map((f) => f.slice(f.indexOf('/src/') + 1));
   expect(core).toContain('src/runtime/app.ts');
   expect(core).not.toContain('src/runtime/lists.ts');
   expect(core).not.toContain('src/runtime/wait.ts');

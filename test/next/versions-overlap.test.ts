@@ -18,7 +18,7 @@ test('two resources of one URL, each with its own request, answered in one go af
       <sn-resource name="b" src="/api/jobs" key="id"></sn-resource>
       <sn-sync src="/api/events"><sn-event name="a" resource="a" op="refresh"></sn-event><sn-event name="b" resource="b" op="refresh"></sn-event></sn-sync>
       <p data-sn-text="a.map((j) => j.state).join() + ' ' + b.map((j) => j.state).join()"></p>`,
-    { requests, streams: { '/api/events': stream }, backend: 'next' });
+    { requests, streams: { '/api/events': stream } });
     const mark = () => { for (const c of requests.calls) sent.has(c) || sent.set(c, t.now); };
     await r.settle();
     // (no shared request from now on: req-dedupe.ts, which the page has for its two resources of one path, taken out)

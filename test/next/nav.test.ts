@@ -3,10 +3,8 @@
 // `navigate()` to this page with another query, with the Navigation API, where the browser commits the URL only
 // after the intercepted navigation's handler has started: `$url` is read from the navigation's destination.
 import { afterEach, beforeEach, expect, test } from 'vitest';
-import { render as main, type RenderOptions } from '../../src/testing/index.js';
+import { render } from '../../src/testing/index.js';
 import { navigate } from '../../src/next/rt/api.js';
-
-const render = (html: string, o: RenderOptions) => main(html, { ...o, backend: 'next' });
 
 /** commits the URL into the page's environment; whether it does so before the handlers run (the spec) or after (late) */
 let commit: (url: string) => void = () => {}, late = true;

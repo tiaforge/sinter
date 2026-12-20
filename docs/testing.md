@@ -33,7 +33,8 @@ The module imports no test runner. Use Vitest or anything else, on jsdom or happ
 | Field | Purpose |
 | --- | --- |
 | `root` | the document body |
-| `app` | the mounted app |
+| `app` | the mounted page (`TestApp`): `app.page` is the page scope (`$r`, `$meta`, …), `app.resource(name)` a resource as app code gets it |
+| `page` | the page as compiled: `page.ir` holds its resources and paths |
 | `state(el)` | the nearest `data-sn-state` scope of `el`: `get()` and `update(fn)`, [below](#changing-state) |
 | `flush()` | run the scheduler until no binding is dirty. Deterministic, no timeouts. Await it: a component script's `this.state` write renders at `await flush()` too |
 | `settle()` | `flush()` until every request, queue and debounce has finished |
@@ -68,7 +69,7 @@ A full document keeps its `<html>` attributes (`lang`, `data-sn-state`, `data-sn
 | `storage`, `session` | `localStorage` and `sessionStorage`. Pass the same `memoryStorage()` to two renders to test what carries over between page loads |
 | `traverse` | the page is reached by Back or Forward (not from the back/forward cache): its resources show what `session` holds of them as the previous page left it (written at `window('pagehide')` or when the next `render()` starts), then revalidate ([resources.md](resources.md#back-and-forward)) |
 | `messages` | the messages as the inlang files hold them, base language first: `{ en: {...}, de: {...} }`; the namespace `m` that `inlang()` gives a build |
-| `firstPaint` | `true` or `{ early, afterEarly }`: run the early script before mounting, [below](#firstpaint) |
+| `firstPaint` | `true` or `{ afterDraw }`: draw the first frame as the page's draw script does, then mount over it, [below](#firstpaint) |
 | `frames` | server-event changes wait for `frame()` instead of flushing in a microtask |
 | `pages` | your other pages by file name, so links to them prefetch their data as in a build |
 | `apis` | the app's APIs as `sinter({ apis })` takes them, each `openapi` a parsed document: paths on the page are relative to them, requests carry their credentials and headers ([docs/apis.md](apis.md#in-tests)) |
@@ -193,7 +194,7 @@ await advance(30_000);            // runs a refresh="30s" resource
 
 ## firstPaint
 
-`firstPaint(html, options)` shows the page as the browser does before the page module runs: build-time values written into the HTML, then the early script. Nothing is mounted, so bindings that wait for data stay as the HTML has them. It returns `{ root, html }`.
+`firstPaint(html, options)` shows the page as the browser does before the page module runs: build-time values written into the HTML, then what the page's draw script draws. Nothing is mounted, so bindings that wait for data stay as the HTML has them. It returns `{ root, html }`.
 
 ```js
 import { firstPaint, memoryStorage } from '@tiaforge-ui/sinter/testing';
@@ -208,15 +209,15 @@ test('the saved menu state and language are in the first frame', async () => {
 });
 ```
 
-Options: `helpers`, `files`, `storage`, `messages`, `locale`, and `early`, a function standing for your `src/sinter.early.ts` that runs before the early bindings (main back end only: on the next back end it is not run, and the page warns with SN550, as its build does).
+Options: `helpers`, `files`, `components`, `scripts`, `earlyRenderers`, `storage`, `messages`, `locale`, `lazyHelpers` and `compute`, as for `render`. An app's `src/sinter.early.ts` is not run: a build warns about it (SN550), and its `configure(...)` call belongs in the config module.
 
-To check that mounting changes nothing visible, pass `firstPaint` to `render`. `afterEarly` runs between the early script and the mount:
+To check that mounting changes nothing visible, pass `firstPaint` to `render`. `afterDraw` runs between the draw and the mount:
 
 ```js
 let shown = '';
 const { root, settle } = await render(page, {
   requests,
-  firstPaint: { afterEarly: () => { shown = document.querySelector('nav').outerHTML; } },
+  firstPaint: { afterDraw: () => { shown = document.querySelector('nav').outerHTML; } },
 });
 expect(root.querySelector('nav').outerHTML).toBe(shown);
 ```

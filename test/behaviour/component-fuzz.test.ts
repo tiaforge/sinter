@@ -152,7 +152,7 @@ test('random nested components: a state change renders what a fresh render, the 
       const took = seen(early.root);
       // the list as a resource's embedded data, which the early script renders: its first paint, and that taken over
       let painted = '';
-      const emb = await render(embedded(b), { components: COMPONENTS, firstPaint: { afterEarly: () => { painted = seen(document.body); } } });
+      const emb = await render(embedded(b), { components: COMPONENTS, firstPaint: { afterDraw: () => { painted = seen(document.body); } } });
       await emb.settle();
       const embTook = seen(emb.root);
       // (an empty state whose list the compiler follows to the resource, `c-empty`'s through its prop or a fill's over `$slot`,
@@ -164,7 +164,7 @@ test('random nested components: a state change renders what a fresh render, the 
       const inBuild = seen(build.root);
       // the server's result in the page: painted early, and taken over; an empty placeholder: once the module has loaded
       let cPainted = '';
-      const comp = await render(computed(b), { components: COMPONENTS, dev: false, lazyHelpers: LAZY, compute: { helpers: ['crunch.unpack'], run: { 'crunch.unpack': unpack } }, firstPaint: { afterEarly: () => { cPainted = seen(document.body); } } });
+      const comp = await render(computed(b), { components: COMPONENTS, dev: false, lazyHelpers: LAZY, compute: { helpers: ['crunch.unpack'], run: { 'crunch.unpack': unpack } }, firstPaint: { afterDraw: () => { cPainted = seen(document.body); } } });
       await comp.settle();
       const cTook = seen(comp.root);
       const waited = await render(computed(b), { components: COMPONENTS, dev: false, lazyHelpers: LAZY, compute: { helpers: ['crunch.unpack'] }, firstPaint: true });

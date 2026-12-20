@@ -34,7 +34,7 @@ test('the first module\'s open, after the page connected itself (rest module nee
   // the rest module ran first (a failure, a branch it has: split.ts `nd`): the page connects on its own
   // (render()'s transport answers undefined for a URL in the registry: the page's own EventSource then)
   (globalThis as any)[ES] = new (class extends Map { override has() { return true; } })();
-  const r = await render(PAGE, { backend: 'next', url: location.href });
+  const r = await render(PAGE, { url: location.href });
   await r.settle();
   expect(FakeES.all).toHaveLength(1);
   FakeES.all[0]!.open();
@@ -55,7 +55,7 @@ test('the first module\'s open, after the page connected itself (rest module nee
 
 test('the first module\'s open while the page\'s own stream waits to reconnect (dropped): no second EventSource', async () => {
   (globalThis as any)[ES] = new (class extends Map { override has() { return true; } })();
-  const r = await render(PAGE, { backend: 'next', url: location.href });
+  const r = await render(PAGE, { url: location.href });
   await r.settle();
   expect(FakeES.all).toHaveLength(1);
   FakeES.all[0]!.open();

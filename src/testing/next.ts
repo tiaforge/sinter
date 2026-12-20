@@ -2,11 +2,12 @@
 // (index.ts `compilePage`), generated as a build generates it (`generatePage`, in `function` form: the imports are
 // `sn$im(specifier)` calls, as happy-dom has no module loader) and run with `new Function` on the real rt modules,
 // with render()'s environment (fake clock, storage, history: env.ts `setEnv`) and its request mock (req.ts's app
-// middleware). What render() drives of main's `App` (`isDirty`, `flush`, `req.inflight`, `busy`, `mark`, `destroy`;
-// `page`, `resource(name)`, `env` for the tests) is given by `NextApp` over the page.
+// middleware). What render() drives of the page (`isDirty`, `flush`, `req.inflight`, `busy`, `mark`, `destroy`;
+// `page`, `resource(name)`, `env` for the tests) is given by `TestApp` over it.
 //
-// Main's configuration (`configure()` of `@tiaforge-ui/sinter`, which the tests import) is carried over to the next
-// back end's at each render: middleware, origins, `onError`, the locale, URL schemes. Both passes are wired before
+// The app's configuration (`configure()` of `@tiaforge-ui/sinter`, api.ts's `cfg`, which the tests set) is read at each
+// render: render() adds its request mock to the middleware and the page's API origins to the allowlist, and sets the
+// locale and URL schemes the configuration names. Both passes are wired before
 // render() returns (the page's rows too), unless `wire: 'late'`: the test then sees the window between the passes,
 // and `flush()` (or an event) wires the page as in a browser.
 //
@@ -16,7 +17,7 @@ import type { CompileOptions, CompiledParts, HelperManifest } from '../compiler/
 import { generatePage } from '../next/gen/index.js';
 import { LAZY_LOADER, LOAD } from '../next/gen/emit-lazy.js';
 import type { Env } from '../next/rt/types.js';
-import { config, type Middleware } from '../runtime/config.js';
+import type { Middleware } from '../next/rt/api.js';
 import * as core from '../next/rt/core.js';
 import * as dom from '../next/rt/dom.js';
 import * as iff from '../next/rt/if.js';
@@ -100,8 +101,8 @@ const RT_MODULES: Record<string, object> = {
 /** Where the test's own helpers, namespaces and action functions are imported from (no path a page could have). */
 const HELPERS = 'sinter-test:helpers', NS = 'sinter-test:ns:', ACTIONS = 'sinter-test:actions', ACTION_NS = 'sinter-test:actions:';
 
-/** What `render()` uses of main's `App`, over a page of the next back end. */
-export interface NextApp {
+/** What `render()` drives of the page, and what a test reads of it (`Rendered.app`). */
+export interface TestApp {
   readonly root: Document;
   /** the page scope (`$r`, `$meta`, `$url`, …) */
   readonly page: any;
@@ -125,7 +126,7 @@ export interface NextApp {
   /** marks a fixed path (`$s<sid>.**`, `$r.<name>`, `$url`…); a path the page does not have marks nothing (node -1) */
   mark(path: string): void;
   /**
-   * a dev build: the dev module's warnings by code (main's `app.warn`: a test may replace it, as main's); without the
+   * a dev build: the dev module's warnings by code (a test may replace it); without the
    * dev module, nothing
    */
   warn: (code: number, ...args: unknown[]) => void;
@@ -137,12 +138,10 @@ export interface NextApp {
   optimistic<T>(change: () => void, run: () => Promise<T>): Promise<T>;
   /** api.ts's `on` (the islands' `app.on(event, fn)`: server events) */
   on(event: string, fn: (payload: any) => void): () => void;
-  /** the nearest `data-sn-state` scope of `el`: `[sid, state]` (main's `scopeState`) */
+  /** the nearest `data-sn-state` scope of `el`: `[sid, state]` */
   scope(el: Element): [number, any] | null;
   /** the page (core.ts), for tests of the next back end */
   readonly pg: core.Page;
-  /** the page's IR as compiled (main's `app.ir`, uncompacted): its resources and paths, for `sinter render`'s report */
-  readonly ir: CompiledParts['ir'];
 }
 
 export interface NextMount {
@@ -169,8 +168,10 @@ export interface NextMount {
    */
   renderers?: Record<string, unknown>;
   apis: ApisDef | null;
-  /** render()'s environment, and its request mock (the app's middleware chain ends with it) */
-  env: Env;
+  /** the origins requests may go to besides the page's: the configured ones and the page's APIs' */
+  origins: string[];
+  /** render()'s environment (env.ts's overrides), and its request mock (the app's middleware chain ends with it) */
+  env: Partial<Env>;
   requests?: Middleware;
   /** `'late'`: the wire pass waits for a flush, an event or `wire()` (the window between the passes) */
   wire?: 'now' | 'late';
@@ -189,7 +190,7 @@ export interface NextMount {
   draw?: { after?: () => void; storage: Storage; session: Storage; href: string };
   /** a binding or mount threw (render() keeps it as a runtime warning) */
   warn(w: RuntimeWarning): void;
-  /** stream transports by URL (render()'s mock streams, then `configure({ transport })`): sync.ts's `cfg.transport` */
+  /** stream transports by URL (render()'s mock streams, then `configure({ transport })`): sync.ts's `cfg.transport` while the page is mounted */
   transport?: (url: string) => Transport | undefined;
   /**
    * render()'s `pages`, described as a build describes them (next-page data, rt/prefetch.ts: on by default in a build; on in
@@ -214,7 +215,7 @@ export class NotGenerated extends Error {}
  * Generates `parts` as a page module and mounts it on the document (render() wrote the page's HTML into it already;
  * the head templates the generator moves into the module are removed from it here).
  */
-export function mountNext(doc: Document, o: NextMount): NextApp {
+export function mountNext(doc: Document, o: NextMount): TestApp {
   return start(doc, o, false)!;
 }
 
@@ -228,7 +229,7 @@ export function drawNext(doc: Document, o: NextMount & { draw: NonNullable<NextM
   return { html };
 }
 
-function start(doc: Document, o: NextMount, only: boolean, gen?: (html: string) => void): NextApp | null {
+function start(doc: Document, o: NextMount, only: boolean, gen?: (html: string) => void): TestApp | null {
   const { parts, helpers, actions } = o;
   // the test's helpers, namespaces and actions as modules of their own (index.ts gave each namespace a module of its name)
   const genHelpers: HelperManifest = { module: HELPERS, names: o.manifest.names, namespaces: {} };
@@ -243,7 +244,7 @@ function start(doc: Document, o: NextMount, only: boolean, gen?: (html: string) 
   gl.sn$q = gl.sn$T = gl.sn$e = gl.sn$si = gl.sn$t = undefined;
   let g;
   try {
-    g = generatePage(parts, { format: 'function', helpers: genHelpers, actions: genActions, apis: o.apis, origins: config.origins, todo: todoMode(), split: true, ahead: true, ...(o.draw ? { draw: true, shareT: true } : {}), ...(o.locale ? { locale: o.locale } : {}), ...(o.appLocale ? { appLocale: true } : {}), ...(o.contentNs ? { contentNs: o.contentNs } : {}) });
+    g = generatePage(parts, { format: 'function', helpers: genHelpers, actions: genActions, apis: o.apis, origins: o.origins, todo: todoMode(), split: true, ahead: true, ...(o.draw ? { draw: true, shareT: true } : {}), ...(o.locale ? { locale: o.locale } : {}), ...(o.appLocale ? { appLocale: true } : {}), ...(o.contentNs ? { contentNs: o.contentNs } : {}) });
   } catch (e) {
     const m = (e as Error).message;
     if (/does not generate .* yet/.test(m)) throw new NotGenerated(`${m}\n(render() on the next back end: docs/proposals/next-backend.md §4.1)`);
@@ -261,27 +262,19 @@ function start(doc: Document, o: NextMount, only: boolean, gen?: (html: string) 
     doc.head.append(e);
   });
 
-  // main's configuration, as the app's config module would set it on the next back end (api.ts `configure`)
+  // the app's configuration (api.ts `cfg`, which `configure()` wrote), with render()'s request mock at the end of the
+  // middleware and the page's API origins in the allowlist; the rest the modules read from `cfg` as they run
   setEnv(o.env);
-  R.mw = [...config.request, ...(o.requests ? [o.requests] : [])];
-  R.origins = [...config.origins];
+  R.mw = [...api.cfg.request, ...(o.requests ? [o.requests] : [])];
+  R.origins = [...o.origins];
   R.apis = [];
-  api.cfg.onError = config.onError as typeof api.cfg.onError;
-  api.cfg.confirm = config.confirm;
-  api.cfg.fieldErrors = config.fieldErrors as typeof api.cfg.fieldErrors;
-  // retry policies (main's `retry()` object has the shape retry.ts calls), through retry.ts's request wrap
-  // (read through: a test configures them while the page runs)
-  for (const k of ['retry', 'sessionProbe'] as const) Object.defineProperty(api.cfg, k, { get: () => config[k], set() {}, configurable: true, enumerable: true });
-  // stream transports: render()'s (its mock streams, then main's configured one)
-  const tr = o.transport ?? ((u: string) => config.transport?.(u));
-  Object.defineProperty(api.cfg, 'transport', { get: () => tr, set() {}, configurable: true, enumerable: true });
+  // stream transports: render()'s (its mock streams, then the configured one), while this page is mounted
+  transports.render = o.transport ?? null;
   retryRt.use();
-  const locale = config.locale;
+  const locale = api.cfg.locale;
   helpersRt.L.get = locale ? () => locale.get() : undefined;
-  // (read through, as main's dev module reads it at the mount: a test configures it after the draw, warning 35)
-  Object.defineProperty(api.cfg, 'locale', { get: () => config.locale, set() {}, configurable: true, enumerable: true });
   dom.schemes.clear();
-  for (const x of schemesOf(config.urlSchemes)) dom.schemes.add(x);
+  for (const x of schemesOf(api.cfg.urlSchemes)) dom.schemes.add(x);
 
   // requests of this page (a request of an earlier test's page that never ends is not counted)
   let inflight = 0, busy = 0;
@@ -290,10 +283,10 @@ function start(doc: Document, o: NextMount, only: boolean, gen?: (html: string) 
   const lazyB = lazyRt.L.b;
   const count: Wrap = async (_, go) => { inflight++; try { return await go(); } finally { inflight--; } };
   R.wrap.unshift(count);
-  // the action functions a `call` resource runs, counted while they run (main's `app.busy`)
+  // the action functions a `call` resource runs, counted while they run (`busy`)
   const counted = (f: unknown) => (typeof f != 'function' ? f : (...a: unknown[]) => {
     busy++;
-    // (while it is inside a request, the request counts it: main's call.ts; a request waiting between retries is not busy)
+    // (while it is inside a request, the request counts it; a request waiting between retries is not busy)
     const c = a.at(-1) as { request?: (...x: unknown[]) => Promise<unknown> } | undefined;
     if (c && typeof c.request == 'function') {
       const q = c.request;
@@ -312,7 +305,7 @@ function start(doc: Document, o: NextMount, only: boolean, gen?: (html: string) 
   const given = o.locals ?? {};
   const put = (spec: string, name: string, v: unknown) => { modules[spec] = { ...modules[spec], [name]: v }; };
   // a component script's constructor that throws while the page mounts: the runtime goes on (D10), render() rejects
-  // with it, as main's does for a page that failed to mount (a binding's throw stays a runtime warning, as on main)
+  // with it, as a page that failed to mount (a binding's throw stays a runtime warning)
   let mounting: unknown[] | null = [];
   const made = (v: unknown) => typeof v != 'function' ? v : new Proxy(v, {
     construct(t, a, n) { try { return Reflect.construct(t, a, n); } catch (e) { mounting?.push(e); throw e; } },
@@ -381,15 +374,15 @@ function start(doc: Document, o: NextMount, only: boolean, gen?: (html: string) 
   mounting = null;
   if (failed.length) { core.destroy(pg); throw failed[0]; }
 
-  const afterFlush: NextApp['afterFlush'] = [];
-  // (a dev page: after each of its flushes, its own microtask's and a stream's frame's too, as main's)
+  const afterFlush: TestApp['afterFlush'] = [];
+  // (a dev page: after each of its flushes, its own microtask's and a stream's frame's too)
   const dv = pg.dv;
   if (dv) { const a = dv.a; dv.a = () => { a(); if (!pg.x) for (const h of afterFlush) h([]); }; }
   // the page's resources, as app code got them while it was mounted (a test reads them after `destroy()` too)
   let inst: ReturnType<typeof api.instance> | undefined;
   try { inst = api.instance(doc); } catch { /* a page without resources */ }
   return {
-    root: doc, pg, afterFlush, ir: parts.ir,
+    root: doc, pg, afterFlush,
     get page() { return pg.$; },
     get env() { return rtEnv; },
     // (requests waiting between retries: retry.ts's count)
@@ -410,6 +403,7 @@ function start(doc: Document, o: NextMount, only: boolean, gen?: (html: string) 
     set warn(f) { if (pg.dv) pg.dv.w = f; },
     destroy() {
       core.destroy(pg);
+      if (transports.render == o.transport) transports.render = null;
       const i = R.wrap.indexOf(count);
       if (i >= 0) R.wrap.splice(i, 1);
     },
@@ -429,6 +423,21 @@ function start(doc: Document, o: NextMount, only: boolean, gen?: (html: string) 
     },
   };
 }
+
+/**
+ * `cfg.transport` as sync.ts reads it: render()'s (its mock streams, then the configured one) while a page of render()
+ * is mounted, else the configured one (`configure({ transport })` writes `app`)
+ */
+const transports: { app: api.Config['transport']; render: api.Config['transport'] } = { app: api.cfg.transport, render: null };
+Object.defineProperty(api.cfg, 'transport', {
+  get: () => transports.render ?? transports.app,
+  // (a snapshot of `cfg` taken while a page of render() is mounted holds render()'s: restoring it changes nothing)
+  set: (v: api.Config['transport']) => { if (v == null || v !== transports.render) transports.app = v; },
+  configurable: true, enumerable: true,
+});
+
+/** The transport `configure({ transport })` set (render()'s stream lookup asks it after the test's mock streams). */
+export const configuredTransport = (url: string): Transport | undefined => transports.app?.(url);
 
 /** The rows list.ts painted and waits to wire after the first paint: wired now, and rows made from now on are wired at once. */
 function wireRows(pg: core.Page): void {

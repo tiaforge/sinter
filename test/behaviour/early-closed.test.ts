@@ -22,7 +22,7 @@ async function takeover(html: string, options: Parameters<typeof render>[1] = {}
   const records: MutationRecord[] = [];
   let painted = '';
   const o = new MutationObserver((rs) => { records.push(...rs); });
-  const r = await render(html, { ...options, firstPaint: { afterEarly: () => { painted = document.body.innerHTML; o.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true }); } } });
+  const r = await render(html, { ...options, firstPaint: { afterDraw: () => { painted = document.body.innerHTML; o.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true }); } } });
   await r.settle();
   records.push(...o.takeRecords());
   o.disconnect();
@@ -69,7 +69,7 @@ test('a branch the initial state opens stays early, and is taken over', async ()
   await firstPaint(html);
   expect(has('menu')).toBe(true);
   let early: Element | null = null;
-  const r = await render(html, { firstPaint: { afterEarly: () => { early = document.getElementById('menu'); } } });
+  const r = await render(html, { firstPaint: { afterDraw: () => { early = document.getElementById('menu'); } } });
   await r.settle();
   expect(early).not.toBeNull();
   expect(document.getElementById('menu')).toBe(early);
@@ -91,7 +91,7 @@ test('an else: kept, the else is in the first paint and taken over; an else-if c
   expect([has('ca'), has('cb'), has('cc')]).toEqual([false, true, false]);
   expect((await takeover(mid)).wrote).toEqual([]);
   let no: Element | null = null, cc: Element | null = null;
-  const r = await render(html, { firstPaint: { afterEarly: () => { no = document.getElementById('no'); cc = document.getElementById('cc'); } } });
+  const r = await render(html, { firstPaint: { afterDraw: () => { no = document.getElementById('no'); cc = document.getElementById('cc'); } } });
   await r.settle();
   expect(no).not.toBeNull();
   expect(document.getElementById('no')).toBe(no);
@@ -346,7 +346,7 @@ test('Back to the page, its rows from the page cache: the branch is closed as on
   expect(has('menu')).toBe(true);
   // back (the next render leaves the first page, which writes its rows): state starts again, it is not stored
   let painted: boolean | null = null;
-  const back = await render(html, { requests: requests(), session: sessionStorage, traverse: true, firstPaint: { afterEarly: () => { painted = has('menu'); } } });
+  const back = await render(html, { requests: requests(), session: sessionStorage, traverse: true, firstPaint: { afterDraw: () => { painted = has('menu'); } } });
   expect(painted).toBe(false);
   await back.settle();
   expect(has('menu')).toBe(false);

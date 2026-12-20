@@ -3,71 +3,29 @@
 // No test-runner imports: works with Vitest or anything else, on jsdom or happy-dom.
 import { compileParts } from '../compiler/passes.js';
 import { inlineScripts } from '../compiler/components.js';
-import { earlyPage } from '../compiler/index.js';
 import { applyStrict, formatDiagnostic, strictOf, type Strict } from '../compiler/diagnostics.js';
-import { apiOrigins, defaultApiRenamed, resolveApis, runtimeApi, type ApiOptions, type ApisDef } from '../compiler/apis.js';
+import { apiOrigins, defaultApiRenamed, resolveApis, type ApiOptions, type ApisDef } from '../compiler/apis.js';
 import type { OpenApiSpec } from '../compiler/openapi.js';
 import type { Diagnostic } from '../compiler/diagnostics.js';
-import { compactIR } from '../ir.js';
 import type { CompileLibrary, CompileOptions, CompiledParts, HelperManifest } from '../compiler/types.js';
 import { functionVerdict, type FoldVerdict } from '../fold-check.js';
 import { functionWrites, writePlace } from '../helper-writes.js';
-import * as earlyExports from '../early.js';
-import { configured, observe, requests } from '../early.js';
 import { install as installMessages } from '../messages.js';
 import { format as formatMessage, inline as inlineMessage } from '../messages/format.js';
 import { flatten as flattenMessages } from '../messages/parse.js';
-import { nsLocal } from '../compiler/expr.js';
-import { instance, mount, scopeState, type App, type Feature, type Transport } from '../runtime/app.js';
-import { config, type Middleware } from '../runtime/config.js';
-import type { Env } from '../runtime/env.js';
-import { tokens } from '../runtime/request.js';
-import { $tokens, signInTarget } from '../token.js';
-import signedIn from '../signed-in.js';
-import { $k } from '../shared/keys.js';
-import { $href, $hq, $hv } from '../shared/url.js';
-import * as builtins from '../runtime/helpers.js';
-import { remote, resolveRemote, type RemoteImages } from '../remote.js';
-import cache from '../cache.js';
-import back from '../back.js';
-import refresh from '../refresh.js';
-import versions from '../versions.js';
-import dev from '../dev.js';
+import { cfg, type Middleware } from '../next/rt/api.js';
+import type { Env, Transport } from '../next/rt/types.js';
+import type { PrefetchPage } from '../next/rt/prefetch.js';
+import * as prefetchPages from '../next/rt/prefetch-pages.js';
+import { resolveRemote, type RemoteImages } from '../remote.js';
 import { warningSink, type RuntimeWarning } from '../shared/dev.js';
 import type { EventSenders } from '../event-senders.js';
 export { eventSenders, type EventSenders } from '../event-senders.js';
 export type { RuntimeWarning } from '../shared/dev.js';
-import optimistic from '../optimistic.js';
-import paginate from '../paginate.js';
-import fanOut from '../for.js';
-import persist from '../persist.js';
-import options from '../options.js';
-import keys from '../keys.js';
-import writeThrough from '../write-through.js';
-import transition from '../transition.js';
-import fields from '../fields.js';
-import form from '../form.js';
-import select from '../select.js';
-import location from '../location.js';
-import typing from '../typing.js';
-import queryLinks from '../query-links.js';
-import navigate from '../navigate.js';
-import call from '../call.js';
-import debounce from '../debounce.js';
-import components from '../components.js';
-import nested from '../nested.js';
-import lets from '../lets.js';
-import computed from '../computed.js';
 import { runJob, type JobNeed } from '../compute-key.js';
-import confirm from '../confirm.js';
-import models from '../models.js';
-import sse from '../sse.js';
-import { lists, prefetch, type PrefetchPage } from '../prefetch.js';
-import * as prefetchExports from '../prefetch.js';
 import { pagePaths } from '../prefetch-build.js';
-import { earlyUnusedMessage, renderBackend, type Backend } from '../next/backend.js';
-
-const FEATURES: Record<string, Feature> = { components, nested, lets, dev, sse, optimistic, paginate, persist, cache, back, versions, refresh, for: fanOut, options, keys, 'write-through': writeThrough, fields, form, select, location, typing, 'query-links': queryLinks, navigate, call, debounce, confirm, models, transition, 'signed-in': signedIn };
+import { configuredTransport, drawNext, mountNext, type TestApp } from './next.js';
+export type { TestApp } from './next.js';
 
 // ---- requests
 
@@ -272,7 +230,7 @@ export interface RenderOptions {
   scripts?: Record<string, unknown>;
   /**
    * the early renderers of components, by name (docs/components.md#early-renderers): the module
-   * (`await import('../src/components/doc-view.early.ts')`) or its default export; run by the early chunk (`firstPaint`)
+   * (`await import('../src/components/doc-view.early.ts')`) or its default export; run by the draw (`firstPaint`)
    */
   earlyRenderers?: Record<string, unknown>;
   /** localStorage and sessionStorage (default: empty ones); pass the previous page's to test what carries over */
@@ -293,10 +251,8 @@ export interface RenderOptions {
    */
   messages?: Record<string, Record<string, string>>;
   /**
-   * first paint: compile with build-time constants and run the page's early chunk (the app's
-   * early module, then the early bindings) before mounting, as the built page does in the browser. On the next back
-   * end: the app's early module, then the page's draw module (its first frame over the HTML), which the first-render
-   * module adopts as it mounts
+   * first paint: compile with build-time constants and run the page's draw module (its first frame over the HTML)
+   * before mounting, as the built page does in the browser; the first-render module adopts it as it mounts
    */
   firstPaint?: true | FirstPaintTestOptions;
   /**
@@ -345,16 +301,12 @@ export interface RenderOptions {
    */
   project?: RenderProject;
   /**
-   * the back end the page runs on (docs/proposals/next-backend.md §4.1): default `SINTER_BACKEND`, else `DEFAULT_BACKEND` (src/next/backend.ts)
-   */
-  backend?: Backend;
-  /**
-   * the next back end only: `'late'` leaves the page between its paint pass and its wire pass (§2.3) until a flush
+   * `'late'` leaves the page between its paint pass and its wire pass (§2.3) until a flush
    * with a change, an event or `app.wire()`; by default both passes have run when render() returns
    */
   wire?: 'late';
   /**
-   * the next back end only: `'late'` holds the page's rest module (its handlers, and the branches only an interaction
+   * `'late'` holds the page's rest module (its handlers, and the branches only an interaction
    * or an error opens) until `app.rest()`; events on elements with handlers wait for it and are replayed. By default
    * (`'eager'`) it has run when render() returns
    */
@@ -384,18 +336,16 @@ export interface HistoryWrite {
 }
 
 export interface FirstPaintTestOptions {
-  /**
-   * stands for the app's early module (`src/sinter.early.ts`): runs before the early bindings. Main back end only: on
-   * the next back end it does not run, as a build there does not run the early module, and the page warns (SN550)
-   */
-  early?: () => void;
-  /** runs after the early chunk (on the next back end: the draw), before the page module mounts (e.g. to watch what mounting changes) */
-  afterEarly?: () => void;
+  /** runs after the draw, before the page mounts (e.g. to watch what mounting changes) */
+  afterDraw?: () => void;
 }
 
 export interface Rendered {
   root: HTMLElement;
-  app: App;
+  /** the page as it runs: what `settle()` and the others drive, the page scope (`page`: `$r`, `$meta`, …) and its resources */
+  app: TestApp;
+  /** the page as compiled: its IR (`ir`: its resources, its paths), as the build has it before it compacts it */
+  page: { ir: CompiledParts['ir'] };
   /**
    * The nearest `data-sn-state` scope of `el`, to change state the way the page cannot from a test: `update(fn)`
    * marks the whole scope. A field the build used as a constant (nothing on the page writes it) has no bindings
@@ -438,64 +388,55 @@ export interface StateHandle<T = any> {
 
 interface Timer { id: number; at: number; fn: () => void; kind: string }
 
-let current: App | null = null;
+let current: TestApp | null = null;
 const realSetTimeout = globalThis.setTimeout.bind(globalThis);
 const tick = () => new Promise<void>((r) => realSetTimeout(r, 0));
 const PAGE = '/test/page.html';
 
 /**
- * What the built page shows before its module has run: the page compiled with its build-time
- * constants, written into the document, and its early chunk run over it (on the next back end: its draw module).
- * Nothing is mounted: bindings that wait for data are as the HTML has them.
+ * What the built page shows before its scripts have run: the page compiled with its build-time constants, written into
+ * the document, and its draw module run over it (its first frame). Nothing is mounted: bindings that wait for data are
+ * as the HTML has them.
  */
-export async function firstPaint(html: string, options: Pick<RenderOptions, 'helpers' | 'files' | 'components' | 'scripts' | 'earlyRenderers' | 'storage' | 'messages' | 'locale' | 'lazyHelpers' | 'compute'> & FirstPaintTestOptions = {}): Promise<{ root: HTMLElement; html: string }> {
+export async function firstPaint(html: string, options: Pick<RenderOptions, 'helpers' | 'files' | 'components' | 'scripts' | 'earlyRenderers' | 'storage' | 'messages' | 'locale' | 'lazyHelpers' | 'compute'> = {}): Promise<{ root: HTMLElement; html: string }> {
   if (current) { current.destroy(); current = null; }
   releaseLocale();
   const { files, components, scripts, earlyRenderers } = options;
   const helpers = withMessages(options);
-  const { parts, manifest, actions, apis, lang, contentNs, appLocale, diagnostics } = compilePage(html, { helpers, ...(files ? { files } : {}), ...(components ? { components } : {}), ...(scripts ? { scripts } : {}), ...(earlyRenderers ? { earlyRenderers } : {}), ...(options.lazyHelpers ? { lazyHelpers: options.lazyHelpers } : {}), ...(options.compute ? { compute: options.compute } : {}), ...(options.messages || options.locale !== undefined ? { ...(options.messages ? { messages: options.messages } : {}), ...(options.locale !== undefined ? { locale: options.locale } : {}) } : {}), firstPaint: options.early ? { early: options.early } : true });
+  const { parts, manifest, actions, apis, lang, contentNs, appLocale } = compilePage(html, { helpers, ...(files ? { files } : {}), ...(components ? { components } : {}), ...(scripts ? { scripts } : {}), ...(earlyRenderers ? { earlyRenderers } : {}), ...(options.lazyHelpers ? { lazyHelpers: options.lazyHelpers } : {}), ...(options.compute ? { compute: options.compute } : {}), ...(options.messages || options.locale !== undefined ? { ...(options.messages ? { messages: options.messages } : {}), ...(options.locale !== undefined ? { locale: options.locale } : {}) } : {}), firstPaint: true });
   writePage(computedPage(parts, options.compute), options.messages);
-  // the next back end: its draw module over the HTML (src/testing/next.ts), as the browser shows the page before the
-  // first-render script
-  if (renderBackend(undefined) === 'next') {
-    const next = await import('./next.js');
-    if (options.messages) messagesLocale(options);
-    else pageLocale(parts, options.locale);
-    // (the tab's own sessionStorage, as main's early script reads it: a test leaves page-cache entries in it)
-    const href = 'http://localhost/', storage = options.storage ?? memoryStorage();
-    const env: Env = { ...config.env, storage: () => storage, href: () => href } as Env;
-    // (SN550: the test's early module is not run on next, as a build there does not run one)
-    for (const w of diagnostics.filter((x) => x.code === 'SN550')) console.warn(`sinter: ${formatDiagnostic(w)}`);
-    const d = next.drawNext(document, { parts, helpers, manifest, actions, apis, env, ...(earlyRenderers ? { renderers: earlyRenderers } : {}), ...(lang ? { locale: lang } : {}), ...(appLocale ? { appLocale } : {}), ...(contentNs ? { contentNs } : {}), warn: () => {}, draw: { storage, session: sessionStorage, href } });
-    return { root: document.body, html: d.html };
-  }
-  const env = config.env;
-  config.env = { ...env, storage: () => options.storage ?? null };
+  // the page's draw module over the HTML (src/testing/next.ts), as the browser shows the page before the first-render script
   if (options.messages) messagesLocale(options);
   else pageLocale(parts, options.locale);
-  try { await paint(parts, helpers, options.early, earlyRenderers); } finally { config.env = env; }
-  return { root: document.body, html: parts.html };
+  // (the tab's own sessionStorage, as the draw reads it: a test leaves page-cache entries in it)
+  const href = 'http://localhost/', storage = options.storage ?? memoryStorage();
+  const env: Partial<Env> = { storage: () => storage, href: () => href };
+  const d = drawNext(document, { parts, helpers, manifest, actions, apis, origins: origins(apis), env, ...(earlyRenderers ? { renderers: earlyRenderers } : {}), ...(lang ? { locale: lang } : {}), ...(appLocale ? { appLocale } : {}), ...(contentNs ? { contentNs } : {}), warn: () => {}, draw: { storage, session: sessionStorage, href } });
+  return { root: document.body, html: d.html };
 }
+
+/** The origins the page may request: the app's (`configure({ origins })`) and its APIs'. */
+const origins = (apis: ApisDef | null): string[] => [...new Set([...cfg.origins, ...(apis ? apiOrigins(apis) : [])])];
 
 /** the locale sources `render()` and `firstPaint()` set for a page (its messages, the test's `locale`, its `<html lang>`) */
 const ownSources = new WeakSet<object>();
 /** a locale source the test configured itself that a render replaced (its messages, its `locale`): back at the next */
-let testSource: typeof config.locale = null;
+let testSource: typeof cfg.locale = null;
 /** before a render replaces the locale source: one the test configured itself is kept for the next render */
 function keepTestLocale() {
-  if (testLocale()) testSource = config.locale;
+  if (testLocale()) testSource = cfg.locale;
 }
 /** the locale source as the last render left it (undefined: none set one) */
-let lastSet: typeof config.locale | undefined;
+let lastSet: typeof cfg.locale | undefined;
 /** a new page: the last page's locale source goes; one the test configured itself (`configure({ locale })`) stays, or comes back */
 function releaseLocale() {
-  if (testSource && config.locale === lastSet) config.locale = testSource;
-  else if (config.locale && ownSources.has(config.locale)) config.locale = null;
+  if (testSource && cfg.locale === lastSet) cfg.locale = testSource;
+  else if (cfg.locale && ownSources.has(cfg.locale)) cfg.locale = null;
   testSource = null;
   lastSet = undefined;
 }
 /** a locale source the test configured itself: the app sets its locale (`appLocale`) */
-const testLocale = () => !!config.locale && !ownSources.has(config.locale);
+const testLocale = () => !!cfg.locale && !ownSources.has(cfg.locale);
 /**
  * The page's locale source: the test's `locale` (as the app's `configure({ locale })`), else, in an app that sets no
  * locale, the page's literal `<html lang>`, as a built page's module sets it (`$lang`)
@@ -504,13 +445,13 @@ function pageLocale(parts: CompiledParts, locale: string | undefined) {
   if (locale !== undefined) {
     keepTestLocale();
     let l = locale;
-    ownSources.add(config.locale = { get: () => l, set: (x) => { l = x; } });
-    lastSet = config.locale;
+    ownSources.add(cfg.locale = { get: () => l, set: (x) => { l = x; } });
+    lastSet = cfg.locale;
     return;
   }
   const lang = parts.lang;
-  if (lang && !config.locale) ownSources.add(config.locale = { get: () => lang, set: () => {} });
-  lastSet = config.locale;
+  if (lang && !cfg.locale) ownSources.add(cfg.locale = { get: () => lang, set: () => {} });
+  lastSet = cfg.locale;
 }
 
 /** the page's one language with messages: `locale`, else the base (the messages' first) */
@@ -534,91 +475,11 @@ function withMessages(o: Pick<RenderOptions, 'helpers' | 'messages' | 'locale' |
 function messagesLocale(o: Pick<RenderOptions, 'messages' | 'locale'>) {
   (globalThis as any)[Symbol.for('sinter.i18n')] = undefined;
   keepTestLocale();
-  config.locale = null;
+  cfg.locale = null;
   const lang = messagesLang(o);
   installMessages(lang, formatMessage as never);
   (globalThis as any)[Symbol.for('sinter.i18n')].dicts[lang] = messageEntries(o);
-  if (config.locale) ownSources.add(config.locale);
-  lastSet = config.locale;
-}
-
-/** The early chunk: the app's early module, then the early bindings with the helpers in scope, as the page is parsed. */
-async function paint(parts: CompiledParts, helpers: Record<string, unknown>, app?: () => void, renderers: Record<string, unknown> = {}) {
-  app?.();
-  if (!parts.early) return;
-  const names: string[] = ['$k'], values: unknown[] = [$k];
-  // the components' early renderers, by the component's name (the module's file name)
-  for (const [local, mod] of Object.entries(parts.early.renderers ?? {})) {
-    const m = renderers[/([^/]+)\.early\.[cm]?[jt]s$/.exec(mod)?.[1] ?? ''] as { default?: unknown } | undefined;
-    names.push(local);
-    values.push(typeof m === 'function' ? m : m?.default);
-  }
-  for (const h of parts.early.helpers) { names.push(h); values.push(helpers[h]); }
-  // the built-in formatters the early bindings call, the package's, as a build imports them
-  for (const x of parts.early.formatters ?? []) { names.push(x); values.push((builtins as Record<string, unknown>)[x]); }
-  for (const [ns, members] of Object.entries(parts.early.namespaces)) {
-    for (const m of members) { names.push(nsLocal(ns, m)); values.push((helpers[ns] as Record<string, unknown>)[m]); }
-  }
-  // the compiled renderer, as the early file has it, with the early module's exports it calls
-  const page = earlyPage(parts.early);
-  for (const u of page.uses) { names.push(u); values.push((earlyExports as Record<string, unknown>)[u]); }
-  // helpers the server runs, called early: the early file's lookup over the page's placeholders
-  if (parts.early.ir.cp) { names.push('$cw', '$cq'); values.push(...earlyExports.cz(parts.early.ir.cp)); }
-  // eslint-disable-next-line no-new-func -- tests only; pages load a compiled module
-  const made = new Function(...names, `"use strict"; const f = [\n${parts.early.fns.join(',\n')}\n]; return ${page.code};`)(...values);
-  await parse(() => { configured(); observe(() => made, requests(configured)); });
-}
-
-/**
- * The document parsed again with `early` run from its head, where a page has its early script (`observe`): the
- * written page's nodes are taken out and inserted again one by one in document order, an element before its
- * children, as the parser inserts them, each insertion's observer callback run before the next; then
- * DOMContentLoaded. One node per parser chunk is the order that leaves the most elements open at each pass.
- * The early script stands after the head's leading `<meta>`s and the build-computed values the compiler wrote after
- * them (compile.ts `placeFolded`): there the dev server's tag is (`injectScript`), and a build's head scripts come no
- * earlier (the compiler marks their place before the first stylesheet, module preload or script, at or after that
- * place). So `early` starts with those nodes parsed, and nothing after them.
- */
-async function parse(early: () => void) {
-  const doc = document, top = doc.documentElement;
-  const kids = [...top.childNodes];
-  top.replaceChildren();
-  let state: DocumentReadyState = 'loading';
-  Object.defineProperty(doc, 'readyState', { configurable: true, get: () => state });
-  const put = async (n: Node, parent: Node) => {
-    const inner = [...n.childNodes];
-    for (const c of inner) c.remove();
-    parent.appendChild(n);
-    // the observer's callback, a microtask queued by the insertion
-    await Promise.resolve();
-    for (const c of inner) await put(c, n);
-  };
-  /** a value the compiler wrote for the early script: `<script type="application/json" data-sn="id">` */
-  const value = (n: Node) => n.nodeName == 'SCRIPT' && (n as Element).getAttribute('type') == 'application/json' && /^\d+$/.test((n as Element).getAttribute('data-sn') ?? '');
-  try {
-    const head = kids.find((k) => k.nodeName == 'HEAD');
-    // a page without a <head> element (the parser makes one): the early script is the first thing in it
-    if (!head) early();
-    for (const k of kids) {
-      if (k != head) { await put(k, top); continue; }
-      const inner = [...head.childNodes];
-      // (after the charset declaration, wherever it stands: compile.ts `headStart`)
-      let at = inner.findIndex((n) => n.nodeName == 'META' && ((n as Element).hasAttribute('charset') || (n as Element).getAttribute('http-equiv')?.toLowerCase() == 'content-type')) + 1;
-      for (let i = at; i < inner.length; i++) { const n = inner[i]!; if (n.nodeType == 1 && n.nodeName != 'META' && !value(n)) break; if (n.nodeType == 1) at = i + 1; }
-      for (const c of inner) c.remove();
-      // the head so far, parsed before any script ran (no observer has seen it)
-      top.appendChild(head);
-      for (const c of inner.slice(0, at)) head.appendChild(c);
-      early();
-      for (const c of inner.slice(at)) await put(c, head);
-    }
-    state = 'interactive';
-    doc.dispatchEvent(new Event('DOMContentLoaded'));
-  } finally {
-    delete (doc as { readyState?: unknown }).readyState;
-    // the early file's meeting with the page module: the next page starts without one
-    delete (globalThis as Record<symbol, unknown>)[Symbol.for('sinter.early.page')];
-  }
+  lastSet = cfg.locale;
 }
 
 function compilePage(html: string, options: RenderOptions, strict: Strict = { on: false, allow: new Map() }): { parts: CompiledParts; manifest: HelperManifest; actions: Record<string, unknown>; apis: ApisDef | null; diagnostics: Diagnostic[]; lang: CompileOptions['locale']; contentNs: CompileOptions['contentNs']; appLocale: boolean } {
@@ -701,9 +562,9 @@ function compilePage(html: string, options: RenderOptions, strict: Strict = { on
       const all = Object.keys(files).map((f) => (f.startsWith('/') ? f : `/test/${f.replace(/^\.\//, '')}`));
       return all.filter((f) => f.startsWith(d));
     }),
-    // compiled as a build does (both passes: build-time constants, decided branches, unrolled loops); `firstPaint` runs the early chunk
-    // (on the next back end no early analysis: its draw module is generated from the same parts, as its build does)
-    prerender: true, ...(options.firstPaint && renderBackend(options.backend) !== 'next' ? { early: { module: null } } : {}), ...compute,
+    // compiled as a build does (both passes: build-time constants, decided branches, unrolled loops); the draw module is
+    // generated from the same parts, as a build does
+    prerender: true, ...compute,
     ...(apis ? { openapi: apis.specs, ...(apis.apis ? { apis: apis.apis } : {}) } : options.openapi ? { openapi: [{ file: 'openapi.yml', doc: options.openapi }] } : {}),
     ...(options.images?.remote ? { remoteImages: resolveRemote(options.images.remote) } : {}),
     // static images stay as written in tests (no files to encode); the stylesheets size bound ones
@@ -713,10 +574,7 @@ function compilePage(html: string, options: RenderOptions, strict: Strict = { on
     // as a build does (`sinter({ minifyHtml })`, on by default there): the page's markup minified against `css`
     ...(options.minifyHtml ? { minify: { styles: options.css ? [{ file: 'test.css', css: options.css }] : [] } } : {}),
   });
-  // the next back end runs no early module (SN550, as its build warns): a test's stand-in for one is not run either
-  const own = renderBackend(options.backend) === 'next' && typeof options.firstPaint == 'object' && options.firstPaint.early
-    ? [{ severity: 'warning' as const, code: 'SN550', message: earlyUnusedMessage('src/sinter.early.ts', null) + ' (`firstPaint: { early }` in this test is not run)', file: 'src/sinter.early.ts', line: 0, col: 0 }] : [];
-  const diagnostics = strict.on ? applyStrict([...parts.diagnostics, ...own], new Set(strict.allow.keys())) : [...parts.diagnostics, ...own];
+  const diagnostics = strict.on ? applyStrict(parts.diagnostics, new Set(strict.allow.keys())) : parts.diagnostics;
   const errors = diagnostics.filter((d) => d.severity === 'error');
   if (errors.length) throw new Error(`sinter: build failed\n${errors.map(formatDiagnostic).join('\n')}`);
   return { parts, manifest, actions, apis: apis?.apis ?? null, diagnostics, lang: locale, contentNs, appLocale };
@@ -810,8 +668,6 @@ function noScriptClass(name: string, module: string, given: unknown): string {
 }
 
 export async function render(html: string, options: RenderOptions = {}): Promise<Rendered> {
-  // the next back end (docs/proposals/next-backend.md §4.1): the same page, environment and driving, mounted by src/testing/next.ts
-  const next = renderBackend(options.backend) === 'next' ? await import('./next.js') : null;
   if (current) { current.destroy(); current = null; }
   releaseLocale();
 
@@ -830,47 +686,25 @@ export async function render(html: string, options: RenderOptions = {}): Promise
     throw new Error(`sinter: ${list.length} runtime warning(s) in strict mode (docs/strict.md; \`render(html, { strict: false })\` turns it off for a test that expects them):\n${list.map((w) => w.message).join('\n')}`);
   };
   const strictly = <A extends unknown[]>(fn: (...a: A) => Promise<void>) => async (...a: A) => { await fn(...a); failOnWarnings(); };
-  // the page module's `$apis`: each API's base, credentials, headers and token
-  config.apis = apis?.list.map(runtimeApi) ?? [];
-  // and an API with a token: the request layer sends it, as the page module's `$tokens()` sets up
-  if (config.apis.some((a) => a.t)) $tokens(signInTarget); else tokens.on = undefined;
-  // and their origins join the allowlist, as the page module's `$origins` does
-  if (apis) config.origins = [...new Set([...config.origins, ...apiOrigins(apis)])];
-
-  // function table, with helpers and namespace members in scope
-  const names: string[] = ['$k'];
-  const values: unknown[] = [$k];
-  for (const h of parts.helpers.builtin) { names.push(h); values.push(h === '$href' ? $href : h === '$hv' ? $hv : h === '$hq' ? $hq : (builtins as Record<string, unknown>)[h]); }
-  for (const h of parts.helpers.user) { names.push(h); values.push(helpers[h]); }
-  for (const [ns, members] of Object.entries(parts.namespaces)) {
-    for (const m of members) { names.push(nsLocal(ns, m)); values.push((helpers[ns] as Record<string, unknown>)[m]); }
-  }
-  for (const c of parts.calls) {
-    const [a, b] = c.split('.') as [string, string | undefined];
-    names.push(`$a$${c.replace('.', '$')}`);
-    values.push(b === undefined ? actions[a] : (actions[a] as Record<string, unknown>)[b]);
-  }
-  if (parts.remote) { names.push('$ri'); values.push(remote(parts.remote)); }
-  for (const x of parts.lazy) { names.push(x.local); values.push(() => Promise.resolve()); }
+  // what the page's functions name that the test gives, by their local names: lazy packages' and lazy helper modules'
+  // loaders, component scripts' classes
+  const locals: Record<string, unknown> = {};
+  for (const x of parts.lazy) locals[x.local] = () => Promise.resolve();
   for (const x of parts.lazyHelpers) {
-    names.push(x.local);
     // `lazyHelpers`, else (`sinter render`) the module's helpers from those already loaded, by their export names
-    values.push(options.lazyHelpers?.[x.module.slice('lazy:'.length)]?.load ?? (async () => helpersOf(manifest, helpers, x.module)));
+    locals[x.local] = options.lazyHelpers?.[x.module.slice('lazy:'.length)]?.load ?? (async () => helpersOf(manifest, helpers, x.module));
   }
   for (const x of parts.scripts) {
     const m = options.scripts?.[x.name];
-    names.push(x.local);
     // @internal a script that loads with lazy packages: a loader marked `l` (lazy.ts `later`), resolving to the class
-    if (typeof m === 'function' && (m as { l?: unknown }).l) { values.push(m); continue; }
+    if (typeof m === 'function' && (m as { l?: unknown }).l) { locals[x.local] = m; continue; }
     // the class: given itself, or the module's export the compiler found (testing's files are empty, so: the module's one class)
     const mod = m as Record<string, unknown> | undefined;
     const cls = typeof m === 'function' ? m : mod?.[x.export] ?? mod?.default ?? Object.values(mod ?? {}).find((v) => typeof v === 'function');
     // the test runs no component's code of its own: a script's class comes from `scripts`, or mounting would fail inside the runtime
     if (typeof cls !== 'function') throw new Error(noScriptClass(x.name, x.module, m));
-    values.push(cls);
+    locals[x.local] = cls;
   }
-  // eslint-disable-next-line no-new-func -- tests only; pages load a compiled module
-  const fns = new Function(...names, `"use strict"; return [\n${parts.fns.join(',\n')}\n];`)(...values);
 
   // the page
   const doc = document;
@@ -885,7 +719,6 @@ export async function render(html: string, options: RenderOptions = {}): Promise
   const timers: Timer[] = [];
   let nextTimer = 1;
   const navigations: string[] = [];
-  let early: string | null = null;
   const store = options.storage ?? memoryStorage(), session = options.session ?? memoryStorage();
   const winListeners = new Map<string, Set<(e: Event) => void>>();
   let hidden = false;
@@ -896,8 +729,7 @@ export async function render(html: string, options: RenderOptions = {}): Promise
     clearTimeout: (id) => { const i = timers.findIndex((t) => t.id === id); if (i >= 0) timers.splice(i, 1); },
     queueMicrotask: (fn) => queueMicrotask(fn),
     navigate: (url) => { navigations.push(url); },
-    // the early script's sign-in redirect (`data-sn-signed-in`) is the page's: in a browser the page module does not mount after it
-    replace: (url) => { if (url === early) { early = null; return; } navigations.push(`replace ${url}`); },
+    replace: (url) => { navigations.push(`replace ${url}`); },
     fetch: (req) => Promise.reject(new Error(`unexpected network request: ${req.method} ${req.url}; pass \`requests: mockRequests({...})\``)),
     storage: () => store,
     session: () => session,
@@ -919,19 +751,9 @@ export async function render(html: string, options: RenderOptions = {}): Promise
       return () => winListeners.get(type)?.delete(fn);
     },
   };
-  config.env = env;
   if (!options.messages) pageLocale(parts, options.locale);
-  // (the next back end's first paint is its draw module's, run by src/testing/next.ts before the first module mounts)
-  const fpNext = next && options.firstPaint ? (options.firstPaint === true ? {} : options.firstPaint) : null;
-  if (fpNext && options.messages) messagesLocale(options);
-  if (options.firstPaint && !next) {
-    const fp = options.firstPaint === true ? {} : options.firstPaint;
-    if (options.messages) messagesLocale(options);
-    const n = navigations.length;
-    await paint(parts, helpers, fp.early, options.earlyRenderers);
-    if (navigations.length > n && navigations.at(-1)!.startsWith('replace ')) early = navigations.at(-1)!.slice(8);
-    fp.afterEarly?.();
-  }
+  // (the first paint is the draw module's, run by src/testing/next.ts before the first module mounts)
+  const fp = options.firstPaint ? (options.firstPaint === true ? {} : options.firstPaint) : null;
   if (options.messages) messagesLocale(options);
 
   // next-page data: the other pages described as the build describes them
@@ -941,13 +763,11 @@ export async function render(html: string, options: RenderOptions = {}): Promise
     if (!other) continue;
     const ns = Object.entries(other.namespaces).flatMap(([n, ms]) => ms.map((m) => [`${n}$${m}`, (helpers[n] as Record<string, unknown>)[m]] as const));
     // eslint-disable-next-line no-new-func -- tests only; pages load a compiled module
-    const f = new Function('$k', ...other.uses, ...other.helpers, ...ns.map(([k]) => k), `"use strict"; return [\n${other.fns.join(',\n')}\n];`)($k, ...other.uses.map((u) => (prefetchExports as Record<string, unknown>)[u]), ...other.helpers.map((h) => helpers[h]), ...ns.map(([, v]) => v));
+    const f = new Function('$k', ...other.uses, ...other.helpers, ...ns.map(([k]) => k), `"use strict"; return [\n${other.fns.join(',\n')}\n];`)(prefetchPages.$k, ...other.uses.map((u) => (prefetchPages as Record<string, unknown>)[u]), ...other.helpers.map((h) => helpers[h]), ...ns.map(([, v]) => v));
     ahead.push({ m: pagePaths(rel, '/', other.path), r: other.res, f, ...(other.a ? { a: other.a } : {}), ...(other.g ? { g: other.g } : {}) });
   }
 
   const requests = options.requests;
-  let app: App;
-  let scopeOf = scopeState;
   // a page that fails to mount leaves nothing behind: the next render starts afresh
   // stream transports by URL: the test's mock streams, then a transport from configure() (a WebSocket or SignalR
   // adapter over a fake connection)
@@ -955,24 +775,13 @@ export async function render(html: string, options: RenderOptions = {}): Promise
     const path = new URL(url, href).pathname;
     const stream = options.streams?.[url] ?? options.streams?.[path];
     if (stream) return stream.transport();
-    const configured = config.transport?.(url);
+    const configured = configuredTransport(url);
     if (configured) return configured;
     // (a stream a test opened as the next back end's head file does: the page takes it over, rt/sync.ts)
     if ((globalThis as Record<symbol, Map<string, unknown> | undefined>)[Symbol.for('sinter.es')]?.has(new URL(url, href).href)) return undefined;
     throw new Error(`no mock stream for ${url}; pass \`streams: { '${url}': mockStream() }\``);
   };
-  if (next) {
-    const nx = next.mountNext(doc, { transport, parts, helpers, manifest, actions, apis, env, ...(options.earlyRenderers ? { renderers: options.earlyRenderers } : {}), ...(lang ? { locale: lang } : {}), ...(appLocale ? { appLocale } : {}), ...(contentNs ? { contentNs } : {}), locals: Object.fromEntries(names.map((n, i) => [n, values[i]])), ...(requests ? { requests } : {}), ...(options.wire ? { wire: options.wire } : {}), ...(options.split ? { split: options.split } : {}), ...(fpNext ? { draw: { ...(fpNext.afterEarly ? { after: fpNext.afterEarly } : {}), storage: store, session, href } } : {}), ...(ahead.length ? { prefetch: { pages: ahead, ...(ahead.some((p) => p.a) ? { lists } : {}) } } : {}), warn: (w) => sink.on?.(w) });
-    app = nx as unknown as App;
-    scopeOf = (el) => nx.scope(el);
-  } else try { app = mount(doc, {
-    // the IR as the page module carries it
-    ir: compactIR(parts.ir, { names: options.dev ?? true }), fns, env,
-    // as in a build, where every page has the app's prefetch feature
-    features: [...parts.features.map((f) => FEATURES[f]!), ...(parts.ir.cp ? [computed] : []), prefetch(ahead, ahead.some((p) => p.a) ? lists : undefined)],
-    request: [...config.request, ...(requests ? [requests] : [])],
-    transport,
-  }); } catch (e) { try { instance(doc).destroy(); } catch { /* not registered */ } throw e; }
+  const app = mountNext(doc, { transport, parts, helpers, manifest, actions, apis, origins: origins(apis), env, ...(options.earlyRenderers ? { renderers: options.earlyRenderers } : {}), ...(lang ? { locale: lang } : {}), ...(appLocale ? { appLocale } : {}), ...(contentNs ? { contentNs } : {}), locals, ...(requests ? { requests } : {}), ...(options.wire ? { wire: options.wire } : {}), ...(options.split ? { split: options.split } : {}), ...(fp ? { draw: { ...(fp.afterDraw ? { after: fp.afterDraw } : {}), storage: store, session, href } } : {}), ...(ahead.length ? { prefetch: { pages: ahead, ...(ahead.some((p) => p.a) ? { lists: prefetchPages.lists } : {}) } } : {}), warn: (w) => sink.on?.(w) });
   current = app;
 
   const check = () => {
@@ -1031,7 +840,7 @@ export async function render(html: string, options: RenderOptions = {}): Promise
   const fixed = new Set(parts.fixedState ?? []);
   const snap = (v: unknown) => { try { return JSON.stringify(v); } catch { return v; } };
   const state = (el: Element): StateHandle => {
-    const s = scopeOf(el);
+    const s = app.scope(el);
     // (a state nothing on the page writes, and nothing reads at run time, is left out of the build)
     if (!s) throw Error('sinter: no data-sn-state scope: the element has none, or nothing on the page writes or reads it at run time, so the build left it out');
     const [sid, obj] = s;
@@ -1066,7 +875,7 @@ export async function render(html: string, options: RenderOptions = {}): Promise
   await flush();
   failOnWarnings();
   return {
-    root: doc.body, app, state, flush: strictly(flush), settle: strictly(settle), advance: strictly(advance), navigations,
+    root: doc.body, app, page: { ir: parts.ir }, state, flush: strictly(flush), settle: strictly(settle), advance: strictly(advance), navigations,
     warnings: () => [...seenWarnings],
     url: () => href,
     history: () => [...entries],

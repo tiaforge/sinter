@@ -152,7 +152,7 @@ describe('in the early file, `$build` is what the browser has (undefined): an if
   async function takeover(html: string) {
     const records: MutationRecord[] = [];
     const o = new MutationObserver((rs) => { records.push(...rs); });
-    const r = await render(html, { firstPaint: { afterEarly: () => { o.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true }); } } });
+    const r = await render(html, { firstPaint: { afterDraw: () => { o.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true }); } } });
     await r.settle();
     records.push(...o.takeRecords());
     o.disconnect();

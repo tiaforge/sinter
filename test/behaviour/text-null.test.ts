@@ -13,7 +13,7 @@ const texts = (root: ParentNode) => ['bio', 'gone', 'q', 'c'].map((id) => root.q
 
 test('null and undefined are empty text: early, at takeover and over constants', async () => {
   let early: (string | null)[] = [];
-  const { root, settle } = await render(page({ bio: null }), { firstPaint: { afterEarly: () => { early = texts(document); } } });
+  const { root, settle } = await render(page({ bio: null }), { firstPaint: { afterDraw: () => { early = texts(document); } } });
   await settle();
   expect(early).toEqual(['', '', '', '']);
   expect(texts(root)).toEqual(['', '', '', '']);

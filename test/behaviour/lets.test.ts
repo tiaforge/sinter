@@ -295,7 +295,7 @@ describe('first paint and takeover', () => {
       });
       const r = await render(page(expr), {
         helpers: { parse }, requests: mockRequests({ 'GET /api/post': { body: 'a b c', tags: ['x'] } }),
-        firstPaint: { afterEarly: () => { early = [...document.querySelectorAll('li')]; watch.observe(document.body, { subtree: true, childList: true, characterData: true, characterDataOldValue: true }); } },
+        firstPaint: { afterDraw: () => { early = [...document.querySelectorAll('li')]; watch.observe(document.body, { subtree: true, childList: true, characterData: true, characterDataOldValue: true }); } },
       });
       await r.settle();
       watch.disconnect();
@@ -407,7 +407,7 @@ describe('the locale, and results that are their arguments', () => {
     const helpers = setup();
     try {
       const text = () => document.querySelector('p')!.textContent;
-      const r = await render(PAGE, { helpers, firstPaint: { afterEarly: () => helpers.switchTo('de') } });
+      const r = await render(PAGE, { helpers, firstPaint: { afterDraw: () => helpers.switchTo('de') } });
       await r.flush();
       document.querySelector<HTMLElement>('#n')!.click();
       await r.flush();
@@ -435,7 +435,7 @@ describe('the locale, and results that are their arguments', () => {
     try {
       const text = () => document.querySelector('p')!.textContent;
       let early = '';
-      const r = await render(PAGE, { helpers, firstPaint: { afterEarly: () => { early = text()!; } } });
+      const r = await render(PAGE, { helpers, firstPaint: { afterDraw: () => { early = text()!; } } });
       expect(early).toBe('Inbox | 3 items | INBOX');
       expect(text()).toBe('Inbox | 3 items | INBOX');
       document.querySelector<HTMLElement>('#de')!.click();
@@ -482,7 +482,7 @@ describe('memo(): the app\'s way to keep an expensive helper\'s result', () => {
       <p data-sn-text="doc.words.length"></p><ul><template data-sn-for="x in doc.words"><li data-sn-text="x.w"></li></template></ul>
       <button id="n" data-sn-on-click="n++; frozen = Object.isFrozen(doc.words)"></button><button id="s" data-sn-on-click="src = 'c d e'"></button><b data-sn-text="n + ' ' + frozen"></b></main></body></html>`;
     let early = '';
-    const r = await render(html, { helpers: { parse }, firstPaint: { afterEarly: () => { early = document.querySelector('p')!.textContent!; } } });
+    const r = await render(html, { helpers: { parse }, firstPaint: { afterDraw: () => { early = document.querySelector('p')!.textContent!; } } });
     expect(early).toBe('2');
     document.querySelector<HTMLElement>('#n')!.click();
     await r.flush();

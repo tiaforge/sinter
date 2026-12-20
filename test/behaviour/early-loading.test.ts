@@ -22,7 +22,7 @@ test('a loading branch is in the first paint, and the page module adopts it', as
   expect(loading()).not.toBeNull();
   expect(document.getElementById('failed')).toBeNull();
   let early: Element | null = null;
-  const { settle } = await render(PAGE(), { requests: mockRequests({ 'GET /api/c': { c: [{ id: 1, name: 'Ada' }] } }), firstPaint: { afterEarly: () => { early = loading(); } } });
+  const { settle } = await render(PAGE(), { requests: mockRequests({ 'GET /api/c': { c: [{ id: 1, name: 'Ada' }] } }), firstPaint: { afterDraw: () => { early = loading(); } } });
   expect(early).not.toBeNull();
   // the same element, now the page module's
   expect(loading()).toBe(early);

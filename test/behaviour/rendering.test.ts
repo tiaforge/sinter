@@ -525,7 +525,7 @@ test('persisted models restore from storage', async () => {
   const first = await render(`<div data-sn-state="{ q: '' }"><input data-sn-model="q" data-sn-persist="q"></div>`);
   input(first.root.querySelector('input')!, 'hello');
   await first.flush();
-  const stored = first.app.env.storage()!.getItem('sn:q');
+  const stored = first.app.env.storage!()!.getItem('sn:q');
   expect(stored).toBe('"hello"');
 });
 
@@ -538,7 +538,7 @@ test('render() keeps <html> attributes: persisted state on <html> is read from <
   first.root.querySelector('button')!.click();
   await first.flush();
   expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
-  const next = await render(page, { storage: first.app.env.storage()! });
+  const next = await render(page, { storage: first.app.env.storage!()! });
   expect(next.root.querySelector('p')!.textContent).toBe('dark');
   // a page without them leaves none behind
   await render('<p></p>');

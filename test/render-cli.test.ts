@@ -72,7 +72,7 @@ test('the exit code: 1 when a request had no mock or the page warned, 0 for a cl
 });
 
 test('the app\'s config is undone after a render, also one that fails', async () => {
-  const { config } = await import('../src/runtime/config.js');
+  const { cfg: config } = await import('../src/next/rt/api.js');
   const before = config.request.length;
   await incident();
   expect(config.request.length).toBe(before);

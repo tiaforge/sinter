@@ -13,9 +13,10 @@ export default defineConfig({
       { find: '@tiaforge-ui/sinter/check', replacement: `${src}/check/index.ts` },
       { find: /^@tiaforge-ui\/sinter\/messages\/(.+)$/, replacement: `${src}/messages/$1.ts` },
       { find: /^@tiaforge-ui\/sinter\/messages$/, replacement: `${src}/messages.ts` },
-      { find: '@tiaforge-ui/sinter/retry', replacement: `${src}/retry.ts` },
+      // `./retry` and `./ws` as a build resolves them (src/next/build/plugin.ts `MAIN_RT`): the next back end's
+      { find: /^@tiaforge-ui\/sinter\/(retry|ws)$/, replacement: `${src}/next/rt/$1.ts` },
       { find: '@tiaforge-ui/sinter/server', replacement: `${src}/server.ts` },
-      { find: /^@tiaforge-ui\/sinter\/(content|memo|ws|vite)$/, replacement: `${src}/$1.ts` },
+      { find: /^@tiaforge-ui\/sinter\/(content|memo|vite)$/, replacement: `${src}/$1.ts` },
       { find: /^@tiaforge-ui\/sinter\/compiler$/, replacement: `${src}/compiler/index.ts` },
       { find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` },
       { find: /^@tiaforge-ui\/sinter\/runtime\/(.+)$/, replacement: `${src}/$1.ts` },

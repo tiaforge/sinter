@@ -100,7 +100,7 @@ describe('the page takes the stream over', () => {
     es.send('a', { v: 1 });
     es.send('b', { v: 2 });
     es.send('a', { v: 3 });
-    const r = await render(html, { backend: 'next', url: location.href });
+    const r = await render(html, { url: location.href });
     await r.settle();
     expect(r.root.querySelector('p')!.textContent).toBe('a1b2a3');
     es.send('b', { v: 4 });
@@ -113,7 +113,7 @@ describe('the page takes the stream over', () => {
     const es = runOpens(firstOf(page(LIST))!)[0]!;
     es.open();
     const requests = mockRequests({ 'GET /api/people': [{ id: 1, name: 'Ada' }] });
-    const r = await render(page(LIST), { backend: 'next', requests, url: location.href });
+    const r = await render(page(LIST), { requests, url: location.href });
     await r.settle();
     es.send('person_upserted', { id: 4, name: 'Di' });
     await r.settle();
@@ -127,7 +127,7 @@ describe('the page takes the stream over', () => {
     // (opened after the load answered: the clock render() drives starts sooner)
     (globalThis as any)[ES].get(es.url).t = 8.64e15;
     const requests = mockRequests({ 'GET /api/people': [{ id: 1, name: 'Ada' }] });
-    const r = await render(page(LIST), { backend: 'next', requests, url: location.href });
+    const r = await render(page(LIST), { requests, url: location.href });
     await r.settle();
     es.open();
     await r.settle();
@@ -140,7 +140,7 @@ describe('the page takes the stream over', () => {
     const es = runOpens(firstOf(html)!)[0]!;
     es.open();
     const requests = mockRequests({ 'GET /api/people': [{ id: 1, name: 'Ada' }, { id: 5, name: 'Eve' }] });
-    const r = await render(html, { backend: 'next', requests, url: location.href });
+    const r = await render(html, { requests, url: location.href });
     await r.settle();
     expect(names(r.root)).toEqual(['Ada', 'Eve']);
     expect(requests.calls.filter((c) => c.path == '/api/people')).toHaveLength(1);
@@ -148,7 +148,7 @@ describe('the page takes the stream over', () => {
 
   test('not open yet: connecting until it opens; failed before: the reconnect rules take over', async () => {
     const es = runOpens(firstOf(page(LIST))!)[0]!;
-    const r = await render(page(LIST), { backend: 'next', url: location.href, requests: mockRequests({ 'GET /api/people': [] }) });
+    const r = await render(page(LIST), { url: location.href, requests: mockRequests({ 'GET /api/people': [] }) });
     await r.settle();
     expect((r.app.page as any).$meta.people.live).toBe('connecting');
     es.open();
@@ -158,7 +158,7 @@ describe('the page takes the stream over', () => {
     delete (globalThis as Record<symbol, unknown>)[ES];
     const bad = runOpens(firstOf(page(LIST))!)[0]!;
     bad.fail();
-    const r2 = await render(page(LIST), { backend: 'next', url: location.href, requests: mockRequests({ 'GET /api/people': [] }) });
+    const r2 = await render(page(LIST), { url: location.href, requests: mockRequests({ 'GET /api/people': [] }) });
     await r2.settle();
     expect(bad.readyState).toBe(2);
     expect((r2.app.page as any).$meta.people.live).toBe('retrying');
@@ -182,7 +182,7 @@ describe('names only app code listens to (`instance(root).on`; the build\'s `hea
     es.send('a', { v: 2 });
     es.send('pong', { v: 3 });
     es.send('ping', { v: 4 });
-    const r = await render(html, { backend: 'next', url: location.href, split: 'late', requests: requests() });
+    const r = await render(html, { url: location.href, split: 'late', requests: requests() });
     const got: string[] = [], on = (r.app as any).on.bind(r.app);
     for (const n of ['ping', 'pong', 'a']) on(n, (p: { v: number }) => got.push(n + p.v));
     (r.app as any).rest();
@@ -199,7 +199,7 @@ describe('names only app code listens to (`instance(root).on`; the build\'s `hea
   test('dev: a name the build did not see (not a string literal) is warned about: its earlier events were not kept', async () => {
     const es = runOpens(firstOf(html)!)[0]!;
     es.open();
-    const r = await render(html, { backend: 'next', url: location.href, split: 'late', requests: requests() });
+    const r = await render(html, { url: location.href, split: 'late', requests: requests() });
     const name = ['pi', 'ng'].join('');
     (r.app as any).on(name, () => {});
     (r.app as any).on('a', () => {});
@@ -220,7 +220,7 @@ describe('more events than the cap (1000, main\'s swap handover)', () => {
     // (opened before the page asked anything: render()'s clock starts later than the real one)
     o.t = 0;
     const requests = mockRequests({ 'GET /api/people': [{ id: 1, name: 'Ada' }] });
-    const r = await render(page(LIST), { backend: 'next', requests, url: location.href, split: 'late' });
+    const r = await render(page(LIST), { requests, url: location.href, split: 'late' });
     await r.settle();
     (r.app as any).rest();
     await r.flush();
@@ -238,7 +238,7 @@ describe('more events than the cap (1000, main\'s swap handover)', () => {
     expect((globalThis as any)[ES].get(es.url).l).toBeUndefined();
     (globalThis as any)[ES].get(es.url).t = 0;
     const requests = mockRequests({ 'GET /api/people': [{ id: 1, name: 'Ada' }] });
-    const r = await render(page(LIST), { backend: 'next', requests, url: location.href, split: 'late' });
+    const r = await render(page(LIST), { requests, url: location.href, split: 'late' });
     await r.settle();
     (r.app as any).rest();
     await r.settle();

@@ -206,7 +206,7 @@ describe('a folded value the browser still reads is written once, as embedded da
       expect(early.root.querySelector('#fine')).not.toBeNull();
       // and the page module takes that over: the same elements, nothing painted to be removed
       let fine: Element | null = null;
-      const r = await render(html, { helpers: { titled }, storage: localStorage, firstPaint: { afterEarly: () => { fine = document.querySelector('#fine'); } } });
+      const r = await render(html, { helpers: { titled }, storage: localStorage, firstPaint: { afterDraw: () => { fine = document.querySelector('#fine'); } } });
       await r.settle();
       expect(fine).not.toBeNull();
       expect(document.querySelector('#fine')).toBe(fine);

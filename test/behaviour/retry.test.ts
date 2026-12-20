@@ -4,7 +4,7 @@
 import { afterEach, expect, test } from 'vitest';
 import { configure } from '../../src/index.js';
 import { compile } from '../../src/compiler/index.js';
-import { retry } from '../../src/retry.js';
+import { retry } from '../../src/next/rt/retry.js';
 import { mockRequests, render, type RecordedCall, type RouteResponse } from '../../src/testing/index.js';
 import { nextCode } from '../helpers/next-code.js';
 

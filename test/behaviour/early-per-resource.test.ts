@@ -28,7 +28,7 @@ test('first paint: the embedded resource\'s data and the fetched one\'s loading 
 
 test('the page module takes over what the early script painted and renders the rest when b loads', async () => {
   let early: Element | null = null, pa = '';
-  const { settle } = await render(PAGE, { requests: mockRequests({ 'GET /api/b': { label: 'Bea' } }), firstPaint: { afterEarly: () => { early = document.getElementById('lb'); pa = text('pa')!; } } });
+  const { settle } = await render(PAGE, { requests: mockRequests({ 'GET /api/b': { label: 'Bea' } }), firstPaint: { afterDraw: () => { early = document.getElementById('lb'); pa = text('pa')!; } } });
   expect(pa).toBe('Ada');
   expect(early).not.toBeNull();
   expect(document.getElementById('lb')).toBe(early);

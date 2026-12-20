@@ -250,7 +250,7 @@ describe('first paint and takeover', () => {
 
   test('the early script renders the rows between the comments, and the page module adopts them: the same nodes', async () => {
     let early: Element[] = [];
-    const { root, settle } = await render(page, { firstPaint: { afterEarly: () => { early = [...document.querySelectorAll('li')]; } } });
+    const { root, settle } = await render(page, { firstPaint: { afterDraw: () => { early = [...document.querySelectorAll('li')]; } } });
     await settle();
     expect(early.map((l) => l.textContent)).toEqual(['Ada', 'Grace']);
     expect([...root.querySelectorAll('li')]).toEqual(early);
@@ -258,7 +258,7 @@ describe('first paint and takeover', () => {
   });
 
   test('a stripped, duplicated or unpaired anchor is a dev warning', async () => {
-    const strip = (f: (ul: Element) => void) => ({ strict: false as const, firstPaint: { afterEarly: () => f(document.querySelector('ul')!) } });
+    const strip = (f: (ul: Element) => void) => ({ strict: false as const, firstPaint: { afterDraw: () => f(document.querySelector('ul')!) } });
     const comments = (ul: Element) => [...ul.childNodes].filter((n) => n.nodeType === 8) as Comment[];
     // a minifier that strips comments: the list is not bound
     const gone = await render(page, { requests: mockRequests({}), ...strip((ul) => { for (const c of comments(ul)) c.remove(); }) });
@@ -267,7 +267,7 @@ describe('first paint and takeover', () => {
     const twice = await render(page, { requests: mockRequests({}), ...strip((ul) => ul.prepend(document.createComment('sn 1'))) });
     expect(twice.warnings().map((w) => w.code)).toContain(1);
     // no end: one is added, and the list renders
-    const open = await render('<div data-sn-state="{ xs: [1] }">' + W('xs = []') + '<ul><template data-sn-for="x in xs" data-sn-key="x"><li data-sn-text="x"></li></template></ul></div>', { strict: false, firstPaint: { afterEarly: () => { comments(document.querySelector('ul')!).at(-1)!.remove(); } } });
+    const open = await render('<div data-sn-state="{ xs: [1] }">' + W('xs = []') + '<ul><template data-sn-for="x in xs" data-sn-key="x"><li data-sn-text="x"></li></template></ul></div>', { strict: false, firstPaint: { afterDraw: () => { comments(document.querySelector('ul')!).at(-1)!.remove(); } } });
     expect(open.warnings().map((w) => w.code)).toContain(31);
     expect(open.root.querySelectorAll('li')).toHaveLength(1);
   });

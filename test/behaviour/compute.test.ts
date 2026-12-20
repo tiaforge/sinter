@@ -11,8 +11,8 @@ import computed from '../../src/computed.js';
 import { later } from '../../src/lazy.js';
 import { owned } from '../../src/swap-run.js';
 import { callKey } from '../../src/compute-key.js';
-import { instance } from '../../src/index.js';
-import type * as sinter from '../../src/index.js';
+import { instance } from '../../src/runtime/app.js';
+import type * as sinter from '../../src/runtime/app.js';
 import { nextCode } from '../helpers/next-code.js';
 
 const parse = (s: string) => ({ words: String(s).split(' ').filter(Boolean) });
@@ -126,7 +126,7 @@ describe('the page module', () => {
   test('a result for other arguments than the call has now: the module loads and the call is the browser\'s', async () => {
     const m = lazyMod();
     // the server's answer for other data than the page has now (an older article)
-    const r = await render(PAGE, { lazyHelpers: m.helpers, compute: NO_SERVER, dev: false, firstPaint: { afterEarly: () => { document.head.querySelector('script[data-sn]:last-of-type')!.textContent = JSON.stringify({ k: callKey(['other text']), v: parse('x y') }); } } });
+    const r = await render(PAGE, { lazyHelpers: m.helpers, compute: NO_SERVER, dev: false, firstPaint: { afterDraw: () => { document.head.querySelector('script[data-sn]:last-of-type')!.textContent = JSON.stringify({ k: callKey(['other text']), v: parse('x y') }); } } });
     expect(r.root.querySelector('p')!.textContent).toBe('later');
     expect(m.loads).toEqual([1]);
     m.open();
@@ -154,7 +154,7 @@ describe('the page module', () => {
     ['JSON that is no object', '[1]'],
   ])('a result that is not usable (%s) is dev warning 39, naming the call, and no result', async (_, text) => {
     const m = lazyMod();
-    const r = await render(PAGE, { lazyHelpers: m.helpers, compute: { helpers: ['crunch.parse'], run: { 'crunch.parse': () => 'unused' } }, strict: false, dev: true, firstPaint: { afterEarly: () => { document.head.querySelector('script[data-sn]:last-of-type')!.textContent = text; } } });
+    const r = await render(PAGE, { lazyHelpers: m.helpers, compute: { helpers: ['crunch.parse'], run: { 'crunch.parse': () => 'unused' } }, strict: false, dev: true, firstPaint: { afterDraw: () => { document.head.querySelector('script[data-sn]:last-of-type')!.textContent = text; } } });
     await r.flush();
     const w = r.warnings().filter((x) => x.code === 39);
     expect(w).toHaveLength(1);
@@ -186,7 +186,7 @@ describe('the early script', () => {
     const records: MutationRecord[] = [];
     let painted = '';
     const o = new MutationObserver((rs) => { records.push(...rs); });
-    const r = await render(PAGE, { lazyHelpers: m.helpers, compute: COMPUTE, dev: false, firstPaint: { afterEarly: () => { painted = document.body.innerHTML; o.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true }); } } });
+    const r = await render(PAGE, { lazyHelpers: m.helpers, compute: COMPUTE, dev: false, firstPaint: { afterDraw: () => { painted = document.body.innerHTML; o.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true }); } } });
     await r.settle();
     records.push(...o.takeRecords());
     o.disconnect();
@@ -290,7 +290,7 @@ describe('an early-rendered component whose script loads lazily', () => {
     const m = lazyMod(), s = lazyScript();
     let painted = '';
     const r = await render(page, { lazyHelpers: m.helpers, ...(compute ? { compute } : {}), dev: false, components: { 'x-view': VIEW }, scripts: { 'x-view': s.load }, earlyRenderers: { 'x-view': draw },
-      firstPaint: { afterEarly: () => { painted = document.querySelector('.v')!.textContent!; } } });
+      firstPaint: { afterDraw: () => { painted = document.querySelector('.v')!.textContent!; } } });
     for (const step of order) {
       if (step === 'module') m.open(); else if (step === 'script') s.open(); else (r.root.querySelector('button') as HTMLButtonElement).click();
       // (the other one may still be on its way: no settle until both have come)

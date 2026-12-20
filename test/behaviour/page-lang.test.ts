@@ -48,7 +48,7 @@ test('a locale source the app configures wins over <html lang>, and does not car
 test('dev warning 35: text formatted in <html lang> at build while the app\'s locale source says another', async () => {
   const fixed = page('<html lang="de">').replace('<p id="l"', '<p id="c" data-sn-state="{ day: \'2026-11-11\' }" data-sn-text="date(day, \'long\')"></p><p id="l"');
   // the app's source, set after the build looked (as one in a module out of its sight)
-  const { settle, warnings } = await render(fixed, { strict: false, firstPaint: { afterEarly: () => configure({ locale: { get: () => 'fr', set() {} } }) } });
+  const { settle, warnings } = await render(fixed, { strict: false, firstPaint: { afterDraw: () => configure({ locale: { get: () => 'fr', set() {} } }) } });
   await settle();
   try {
     expect(text('c')).toBe('11. November 2026');

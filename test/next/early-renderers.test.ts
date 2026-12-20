@@ -6,7 +6,6 @@ import { compileParts } from '../../src/compiler/index.js';
 import { generatePage } from '../../src/next/gen/index.js';
 import { render } from '../../src/testing/index.js';
 
-const next = { backend: 'next' } as const;
 const VIEW = '<template data-sn-props="{ text?: string | null }"><div class="v"></div></template>';
 /** a page whose use is inside a branch over the embedded resource (a template instance the paint pass adopts) */
 const PAGE = (data: string, extra = '') => `<!doctype html><html><head><script type="application/json" data-sn-resource="c">${data}</script></head><body>
@@ -28,8 +27,8 @@ afterEach(() => { vi.unstubAllGlobals(); });
 test('drawn in a branch through the renderer, adopted: the same nodes, no second render; a later prop change renders', async () => {
   let drawn: Element | null = null, early = '';
   const r = await render(PAGE('{"t":"a"}'), {
-    ...next, components: { 'x-view': VIEW }, scripts: { 'x-view': XView }, earlyRenderers: { 'x-view': fill },
-    firstPaint: { afterEarly: () => { const v = document.querySelector('.v')!; early = v.innerHTML; drawn = v.firstElementChild; } },
+    components: { 'x-view': VIEW }, scripts: { 'x-view': XView }, earlyRenderers: { 'x-view': fill },
+    firstPaint: { afterDraw: () => { const v = document.querySelector('.v')!; early = v.innerHTML; drawn = v.firstElementChild; } },
   });
   await r.settle();
   const v = r.root.querySelector('.v')!;
@@ -44,7 +43,7 @@ test('drawn in a branch through the renderer, adopted: the same nodes, no second
 });
 
 test('a renderer that returns false: nothing marked, the script renders at mount', async () => {
-  const r = await render(PAGE('{"t":"a"}'), { ...next, components: { 'x-view': VIEW }, scripts: { 'x-view': XView }, earlyRenderers: { 'x-view': () => false }, firstPaint: true });
+  const r = await render(PAGE('{"t":"a"}'), { components: { 'x-view': VIEW }, scripts: { 'x-view': XView }, earlyRenderers: { 'x-view': () => false }, firstPaint: true });
   await r.settle();
   expect(log).toEqual(['connected false', 'render a0']);
   expect(r.root.querySelector('.v')!.innerHTML).toBe('<b>a0</b>');

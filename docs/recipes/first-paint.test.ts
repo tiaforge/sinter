@@ -25,7 +25,7 @@ test('the page module takes over without changing what was shown, then fills in 
   const requests = mockRequests({ 'GET /api/user': { name: 'Ada' } });
   const { root, settle } = await render(page, {
     messages, storage, requests,
-    firstPaint: { afterEarly: () => { shown = document.querySelector('nav')!.outerHTML; } },
+    firstPaint: { afterDraw: () => { shown = document.querySelector('nav')!.outerHTML; } },
   });
   expect(root.querySelector('nav')!.outerHTML).toBe(shown);
   await settle();
