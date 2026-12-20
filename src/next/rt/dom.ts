@@ -5,7 +5,7 @@
 // it writes once, in the wire pass it becomes an effect. Its value function `f` is evaluated with the current scope;
 // a throw keeps the element's old value. A writer does not write a value equal to what the node already shows (a
 // painted value is not written again by the wire pass; an unchanged `src` does not reload).
-import { C, DRAW, PROPS, bind, under, type Fn, type Make, type Owner, type Page } from './core.js';
+import { C, DRAW, KEEP, PROPS, bind, under, type Fn, type Make, type Owner, type Page } from './core.js';
 import { STYLE_BAD, urlAllowed } from '../../shared/safe.js';
 import { CLOCK } from './env.js';
 
@@ -145,11 +145,12 @@ export function clone(t: number): Node {
 
 /**
  * Inserts before `ref` the nodes of a clone whose first node is `f`, with what its make function added between them
- * (a fragment's in one insertion). A drawn instance `clone` adopted is in place already.
+ * (a fragment's in one insertion). A drawn instance `clone` adopted, or a kept element's row list.ts adopted (`snz` set),
+ * is in place already.
  */
 export function put(f: Node, ref: Node): void {
-  const x = f.parentNode, r = ref.parentNode!, z = DRAW && (f as any).snz;
-  // a drawn instance adopted (`clone`) stays where it is, unless it is under another parent
+  const x = f.parentNode, r = ref.parentNode!, z = (DRAW || KEEP) && (f as any).snz;
+  // a drawn instance adopted (`clone`), or a kept row (list.ts), stays where it is, unless it is under another parent
   if (z) {
     (f as any).snz = 0;
     if (x != r) for (let n: any = f, y; n; n = y) { y = n != z && n.nextSibling; r.insertBefore(n, ref); }

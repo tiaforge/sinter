@@ -17,13 +17,15 @@ const rt = resolve(__dirname, '../../src/next/rt');
  * `only`: the exports of `file` kept (default all). `draw`: with the draw pass's adoption (core.ts `DRAW`), which the build
  * compiles out of a page with no draw module (as here by default; `DRAW` itself is no export a page imports). `props`: with
  * the calls of props.ts's hooks (core.ts `PROPS`), compiled out of a page with no component that props.ts compares.
+ * `keep`: with the adoption of a kept element's rows and branches after a swap (core.ts `KEEP`), compiled out of every
+ * page but a swapping one whose kept element binds.
  */
-async function gz(file: string, also: string[] = [], only?: string[], draw = false, props = false): Promise<number> {
-  const all = [file, ...also], names = all.map((f, i) => [...readFileSync(f, 'utf8').matchAll(/^export (?:async )?(?:function|const|let|class) (\w+)/gm)].map((m) => m[1]).filter((n) => n != 'DRAW' && n != 'CLOCK' && n != 'DEV' && n != 'PROPS' && (i || !only || only.includes(n!))));
+async function gz(file: string, also: string[] = [], only?: string[], draw = false, props = false, keep = false): Promise<number> {
+  const all = [file, ...also], names = all.map((f, i) => [...readFileSync(f, 'utf8').matchAll(/^export (?:async )?(?:function|const|let|class) (\w+)/gm)].map((m) => m[1]).filter((n) => n != 'DRAW' && n != 'CLOCK' && n != 'DEV' && n != 'PROPS' && n != 'KEEP' && (i || !only || only.includes(n!))));
   const entry = all.map((f, i) => `import { ${names[i]!.map((n) => `${n} as ${n}_${i}`)} } from ${JSON.stringify(f)};`).join('\n') +
     `\nglobalThis.x = [${names.flatMap((l, i) => l.map((n) => `${n}_${i}`))}];\n`;
   const out = await build({
-    configFile: false, logLevel: 'silent', define: { __SN_DRAW__: String(draw), __SN_CLOCK__: 'false', __SN_DEV__: 'false', __SN_PROPS__: String(props), __SN_SEL__: 'false', __SN_QR__: 'false' },
+    configFile: false, logLevel: 'silent', define: { __SN_DRAW__: String(draw), __SN_CLOCK__: 'false', __SN_DEV__: 'false', __SN_PROPS__: String(props), __SN_SEL__: 'false', __SN_QR__: 'false', __SN_KEEP__: String(keep) },
     plugins: [{
       name: 'entry', enforce: 'pre',
       async resolveId(id, importer, o) {
@@ -105,6 +107,18 @@ describe('runtime byte budgets', () => {
     const own = await gz(`${rt}/props.ts`, all, undefined, false, true) - await gz(all[0]!, all.slice(1), undefined, false, true);
     console.log(`props hooks' calls: +${n} B, props.ts: +${own} B gzip -9 (pages with components only)`);
     expect(n).toBeGreaterThan(0);
+  }, 60_000);
+
+  // phase 5 (KEEP): what the adoption of a kept element's rows and branches after a swap adds to a page of a swap list
+  // whose kept element binds (core, dom, if, list; compiled out of the others, so the budgets above measure without it).
+  // Reported, not a gate.
+  test('a kept element\'s rows and branches adopted after a swap: reported', async () => {
+    const all = ['core', 'env', 'dom', 'if', 'list'].map((m) => `${rt}/${m}.ts`);
+    const n = await gz(all[0]!, all.slice(1), undefined, false, false, true) - await gz(all[0]!, all.slice(1));
+    console.log(`kept rows and branches adopted: +${n} B gzip -9 (pages whose kept element binds only)`);
+    expect(n).toBeGreaterThan(0);
+    // (a ceiling against a runaway: 158 B at phase 5)
+    expect(n).toBeLessThanOrEqual(200);
   }, 60_000);
 
   // task 1.3: what a page adds for keyed lists (generic rows painted then wired after the paint, `$.$m`) over the

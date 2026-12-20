@@ -1484,11 +1484,25 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
     the next page opens its own (accepted, phase 3). Phase 4's once per document is for modules that export nothing and
     do something (app modules, above): a config module that only configures runs per page, so its factory is each
     page's own and cannot be compared.
-- Not yet: the kept elements' rows and branches are not adopted by the next page's code (main's `handOver`): a kept
-  element that binds renders again (swap.ts `fresh`: what the page shown rendered between its anchors goes, and their
-  state, which said they were wired, so the next page's code makes its own; e2e/permanent's "the same nodes" step
-  fails on this); another origin's module scripts on the next page do not run (a script element
-  from code would need a Trusted Types policy).
+- **Kept rows and branches** (phase 5, main's swap-run.ts `handOver`; build flag `__SN_KEEP__`, rt/core.ts `KEEP`, set
+  per page by plugin.ts: true only on a page of a swap list whose kept element binds, `CompiledParts.keptBound`; every
+  other page carries none of it). A kept element's root anchors have the same ids on every page (its name's range,
+  `keptBase`); template ids differ per page, so nothing is matched by template. At the commit, after `keepAt`, swap.ts
+  `handOver(o)` turns each anchor's state in the kept element into a hand-over on its start comment (`snk`) and drops
+  the state (`sni`, `snl`: the page shown's, marked wired): an `if` / choice its side shown + 1 (if.ts `Anchor.k`: 0 the
+  `if`'s branch, 1 its `else`, a choice's case; 0 or missing: nothing handed over), a list its rows' `[first, last]` in
+  order. No node is removed. The next page's code, at an anchor's first render: a branch of the same side is adopted
+  (its make function runs on the nodes there, in the next page's scope; writers compare), another side clears them and
+  renders its own; a list adopts the handed rows by position for its first run's rows (`snz` as a drawn row, dom.ts
+  `put` leaves them in place), makes the rows past them and removes the handed rows past its items. Nested anchors
+  hand over the same way, so what is inside an adopted row or branch is adopted in turn. So focus, selection, scroll
+  and media inside a kept element's rows stay (test/vite/swap-kept-nodes.test.ts, e2e/permanent "the same nodes").
+  The compiler writes no page constant into a kept element's templates either (prerender.ts `inKeptTpl`: their
+  bindings stay, as the kept element's own), or an adopted node would keep the page before's value.
+- Not yet: another origin's module scripts on the next page do not run (a script element from code would need a
+  Trusted Types policy).
+- Not yet: a page with swaps and no head function morphs on a load only if its rest module ran by the first paint
+  (see "View transitions"): e2e/permanent's "a swap that loads instead still morphs" fails on this.
 
 ## View transitions (phase 3: rt/transition.ts, swap.ts)
 

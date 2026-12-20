@@ -19,7 +19,7 @@
 // A row of row code (`ListDef.r`, a simple template) has no effect at all, painted or wired: its values are written
 // by dom.ts's value writers, and the list's one watcher gathers which values of which rows a mark reaches (the
 // template's masks, the reach checks in each row's scope) and writes those.
-import { C, DRAW, PROPS, bind, drop, under, type Fn, type Owner, type Page } from './core.js';
+import { C, DRAW, KEEP, PROPS, bind, drop, under, type Fn, type Owner, type Page } from './core.js';
 import type { Entry } from '../../shared/reach.js';
 import { again, clone, endOf, put } from './dom.js';
 import { frame, micro, timeout } from './env.js';
@@ -256,6 +256,10 @@ export function list(a: Node, t: number, f: Fn, d: number[], def: ListDef): void
       return y;
     });
     for (const r of old) byKey.set(r.k, r);
+    // the rows of a kept element the page before showed (swap.ts `handOver`: each row's first and last node, in order),
+    // once: adopted by position, made in this page's scopes; those past the items go
+    const h: Array<[any, Node]> | 0 = KEEP && (a as any).snk;
+    if (h) (a as any).snk = 0;
     // `src`: each row's index in the last run (-1: new)
     let kept = 0;
     const src: number[] = [], rows = items.map((x, i): Row => {
@@ -274,17 +278,18 @@ export function list(a: Node, t: number, f: Fn, d: number[], def: ListDef): void
         scope(r.s, (r.i = x), (r.x = i));
         if (re) r.w && !rc ? again(r.o) : make(r, 0);
       } else {
-        const f = clone(t), top = f.parentNode;
+        const hr = h && h[i], f = hr ? ((hr[0].snz = hr[1]), hr[0]) : clone(t), top = f.parentNode;
         r = { k: y, i: x, x: i, s: ss[i] || scope(Object.create($), x, i), f, z: f, o: rc ? NO : [], h: rc?.[3], w: 0, m: 0 };
         make(r, wire);
         // the last node, once the make function rendered (a branch or rows go before an anchor's end, not after it);
         // a drawn row adopted: the draw pass's (dom.ts `clone`)
-        if (top) r.z = (DRAW && (f as any).snz) || top.lastChild!;
+        if (top) r.z = ((DRAW || KEEP) && (f as any).snz) || top.lastChild!;
         // row code with handlers: its elements are marked at the first event that reaches the row (events.ts `marks`)
         if (r.h) each(r, (n: any) => n.nodeType == 1 && (n[RH] = r));
       }
       return r;
     });
+    if (h) for (const [x, z] of h.slice(items.length)) for (let n = x, y; n; n = y) { y = n != z && n.nextSibling; n.remove(); }
     // the document: rows that go (all of a list alone in its parent: at once), then the rows in item order; the
     // focus in a row that goes moves to its neighbour (focus.ts)
     p.fo?.(a);

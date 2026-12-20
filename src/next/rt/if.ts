@@ -11,7 +11,7 @@
 // is wired. So a branch painted in one pass is found in the next, and a row painted twice (its item changed before it
 // was wired) paints its branches again in place. A branch whose template the page's rest module has (no HTML in `T`
 // yet, task 1.12) waits for it: the anchor keeps what it shows and asks for the module.
-import { C, DRAW, PROPS, bind, drop, under, type Fn, type Owner, type Page } from './core.js';
+import { C, DRAW, KEEP, PROPS, bind, drop, under, type Fn, type Owner, type Page } from './core.js';
 import { again, clone, endOf, put } from './dom.js';
 
 interface Anchor {
@@ -24,6 +24,8 @@ interface Anchor {
   s?: any;
   /** wired: its effect exists, and the branch shown was made (or found) in the wire pass */
   w?: 1;
+  /** which side is shown, the same on every page (`KEEP`: 0 the `if`'s, 1 its `else`, a choice's case): what a swap hands over (swap.ts `handOver`) */
+  k?: number;
 }
 
 /**
@@ -32,6 +34,9 @@ interface Anchor {
  * in place in the paint pass, found and wired in the wire pass, and once wired, run again when its scope is a new one
  * (a choice's new props).
  */
+/** the side the last `pick` chose (`KEEP`: `Anchor.k`), set by `when` / `choice` as they pick (nothing to carry otherwise) */
+let K: number;
+
 function anchor(a: Node, f: Fn, d: number[], pick: (v: any, $: any) => [number, any], ch?: number[]): void {
   const p: Page & { wt?: Array<() => void>; nd?: () => void } = C.p, st: Anchor = ((a as any).sni ??= { e: endOf(a), b: -1, o: [] });
   if (st.w) return;
@@ -44,6 +49,16 @@ function anchor(a: Node, f: Fn, d: number[], pick: (v: any, $: any) => [number, 
       return void ((p.wt ??= []).push(() => p.w == w && under(p, s0, o, r)), p.nd?.());
     }
     if (st.b != t + 1) {
+      // the branch of a kept element the page before showed, the same side (swap.ts `handOver`): its nodes are this
+      // branch's, made in this page's scope (once: a later change replaces it)
+      const h = KEEP && (a as any).snk;
+      if (KEEP) (a as any).snk = 0, st.k = K;
+      if (h && t >= 0 && h == K + 1 && a.nextSibling != st.e) {
+        st.b = t + 1;
+        st.s = s;
+        make(a.nextSibling!);
+        return void (st.w ||= p.w as 1);
+      }
       // an if's branch replaced: same id, same control (focus.ts)
       ch || p.fo?.(a);
       drop(st.o);
@@ -70,7 +85,7 @@ function anchor(a: Node, f: Fn, d: number[], pick: (v: any, $: any) => [number, 
  * the condition (main's `fns` entry), `d` its dependency nodes. Branch content runs in the anchor's scope.
  */
 export function when(anchor_: Node, t: number, f: Fn, d: number[], z?: number): void {
-  anchor(anchor_, f, d, (v, $) => [v ? t : z ?? -1, $]);
+  anchor(anchor_, f, d, (v, $) => (KEEP && (K = +!v), [v ? t : z ?? -1, $]));
 }
 
 /**
@@ -85,6 +100,7 @@ export function choice(anchor_: Node, c: number[], f: Fn, d: number[], n: string
     const k = v[0], s = Object.create($);
     s.$pp = s[n[k] ?? '$pp'] = v[1];
     if (x[k]) s[x[k]] = 0;
+    if (KEEP) K = k;
     return [c[k]!, s];
   }, D);
 }

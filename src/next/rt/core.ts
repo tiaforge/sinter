@@ -32,6 +32,15 @@ declare const __SN_PROPS__: boolean | undefined;
  */
 export const PROPS = typeof __SN_PROPS__ == 'undefined' || __SN_PROPS__;
 
+declare const __SN_KEEP__: boolean | undefined;
+/**
+ * Whether if.ts and list.ts adopt what a swap hands over in a kept element (swap.ts `handOver`: its branches and rows,
+ * the same nodes): the build defines `__SN_KEEP__` for each page's bundle, true only for a page of a swap list whose
+ * kept element binds (build/plugin.ts), so the code it guards goes from every other page; unbundled (render(), dev) it
+ * is in, inert without a hand-over.
+ */
+export const KEEP = typeof __SN_KEEP__ == 'undefined' || __SN_KEEP__;
+
 declare const __SN_DEV__: boolean | undefined;
 /**
  * Whether the dev module's hooks are in (CONTRACT.md "Dev module"): a build defines `__SN_DEV__` false (build/plugin.ts),

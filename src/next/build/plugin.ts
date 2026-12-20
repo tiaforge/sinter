@@ -285,7 +285,7 @@ export const generatedModule = (id: string): boolean => /[\\/]sinter-(?:page|res
  * component script), by resolved id: its index in the script's mark (`LAZY_MARK`), which becomes its chunk's URL.
  */
 interface Job {
-  code: string; entry: string; dyn: Map<string, number>; specs: Map<string, string>; mods?: Map<string, string>; bridge?: Bridge | null; probe?: Map<string, string[]> | null; draw?: boolean; clock?: boolean; er?: boolean; props?: boolean; swap?: boolean; rows?: number;
+  code: string; entry: string; dyn: Map<string, number>; specs: Map<string, string>; mods?: Map<string, string>; bridge?: Bridge | null; probe?: Map<string, string[]> | null; draw?: boolean; clock?: boolean; er?: boolean; props?: boolean; swap?: boolean; keep?: boolean; rows?: number;
   /** the build is the page's draw module's (its `memo()` is `DRAW_MEMO`'s) */
   drawing?: boolean;
   /** the page's transform of the app's modules (`NextDeps.fold`), and whether a message's reference becomes a function */
@@ -414,6 +414,8 @@ const PROPS_FLAG = '__SN_PROPS__';
 const SEL_FLAG = '__SN_SEL__', QR_FLAG = '__SN_QR__';
 /** What rt/sync-open.ts's `SWAP` reads: replaced in each page's builds by whether the page is in a swap list. */
 const SWAP_FLAG = '__SN_SWAP__';
+/** What rt/core.ts's `KEEP` reads: replaced in each page's builds by whether the page swaps and its kept element binds (`PageCode.keep`). */
+const KEEP_FLAG = '__SN_KEEP__';
 /** What rt/env.ts's `CLOCK` reads: replaced in each first-render script's build by whether its draw module reads the time. */
 const CLOCK_FLAG = '__SN_CLOCK__';
 /** What rt/components.ts's `ER` reads: replaced in each first-render script's build by whether its draw module runs an early renderer. */
@@ -456,6 +458,8 @@ interface PageCode {
   style?: string | null;
   /** swaps on: the page's swap list (`CompileOptions.swapList`, the nav file it loads) */
   swap?: string;
+  /** swaps on, and a kept element of the page binds: its branches and rows are adopted after a swap (rt/core.ts `KEEP`) */
+  keep?: boolean;
   /** swaps: the page's early requests as the nav file sends them, at a swap's start (gen/inline.ts `EarlyHead.nav`) */
   navEarly?: string;
   /** swaps: the page's streams for the nav file (`GeneratedPage.streams`: their handover) */
@@ -574,7 +578,7 @@ export function nextBackend(deps: NextDeps): NextBackend {
     const style = !o.dev && g.css && !stylesInSheet(parts.html) ? g.css : null;
     pages.set(rel, code === null ? null : {
       code, rest: g.rest ?? null, whole: g.rest ? renderModule(generatePage(parts, { ...opts, ...(draw ? { draw: true, shareT: true } : {}), ...(g.dataT ? { dataT: g.dataT } : {}) }).code!, o.config ?? null) : code, late: later, draw: draw ? g.draw! : null, ...(g.rows ? { rows: g.rows } : {}), ...(draw && g.drawR ? { drawR: true as const } : {}),
-      ...(headCode ? { head: headCode } : {}), ...(!o.dev && parts.features?.includes('transition') ? { morph: true } : {}), ...(style ? { style } : {}), ...(o.swapList && !o.dev ? { swap: o.swapList, ...(g.early?.nav ? { navEarly: g.early.nav } : {}), ...(g.streams ? { navStreams: g.streams } : {}) } : {}), ...(parts.sources ? { src: { fns: parts.fns, sources: parts.sources }, ...(draw && g.drawTexts ? { drawSrc: drawSources(parts.fns, parts.sources, g.drawTexts) } : {}) } : {}), lang: (o.locale && o.locale.prefix !== false ? o.locale.name : parts.lang) ?? null,
+      ...(headCode ? { head: headCode } : {}), ...(!o.dev && parts.features?.includes('transition') ? { morph: true } : {}), ...(style ? { style } : {}), ...(o.swapList && !o.dev ? { swap: o.swapList, ...(parts.keptBound?.length ? { keep: true as const } : {}), ...(g.early?.nav ? { navEarly: g.early.nav } : {}), ...(g.streams ? { navStreams: g.streams } : {}) } : {}), ...(parts.sources ? { src: { fns: parts.fns, sources: parts.sources }, ...(draw && g.drawTexts ? { drawSrc: drawSources(parts.fns, parts.sources, g.drawTexts) } : {}) } : {}), lang: (o.locale && o.locale.prefix !== false ? o.locale.name : parts.lang) ?? null,
       ...(drawing && !draw && bare ? { bare: true } : {}),
       ...(() => {
         // (the data the first frame waits for, except what the HTML requests: that the first-render file renders, so it
@@ -680,7 +684,7 @@ export function nextBackend(deps: NextDeps): NextBackend {
           // (main's checks of an app module, as written: `NextDeps.check`)
           if (deps.check && id !== job.entry && !job.mods?.has(id) && !id.startsWith('\0')) await deps.check(this, code, id);
           // (`__SN_DEV__`: the dev module's hooks, rt/core.ts `DEV`: never in a build)
-          if (code.includes(DRAW_FLAG) || code.includes(CLOCK_FLAG) || code.includes(ER_FLAG) || code.includes(DEV_FLAG) || code.includes(PROPS_FLAG) || code.includes(SWAP_FLAG) || code.includes(SEL_FLAG) || code.includes(QR_FLAG)) return { code: code.replace(/(?<!declare const )\b__SN_SEL__\b/g, job.rows! & 1 ? 'true' : 'false').replace(/(?<!declare const )\b__SN_QR__\b/g, job.rows! & 2 ? 'true' : 'false').replace(/(?<!declare const )\b__SN_DRAW__\b/g, job.draw ? 'true' : 'false').replace(/(?<!declare const )\b__SN_CLOCK__\b/g, job.clock ? 'true' : 'false').replace(/(?<!declare const )\b__SN_ER__\b/g, job.er ? 'true' : 'false').replace(/(?<!declare const )\b__SN_PROPS__\b/g, job.props ? 'true' : 'false').replace(/(?<!declare const )\b__SN_SWAP__\b/g, job.swap ? 'true' : 'false').replace(/(?<!declare const )\b__SN_DEV__\b/g, 'false'), map: null };
+          if (code.includes(DRAW_FLAG) || code.includes(CLOCK_FLAG) || code.includes(ER_FLAG) || code.includes(DEV_FLAG) || code.includes(PROPS_FLAG) || code.includes(SWAP_FLAG) || code.includes(KEEP_FLAG) || code.includes(SEL_FLAG) || code.includes(QR_FLAG)) return { code: code.replace(/(?<!declare const )\b__SN_SEL__\b/g, job.rows! & 1 ? 'true' : 'false').replace(/(?<!declare const )\b__SN_QR__\b/g, job.rows! & 2 ? 'true' : 'false').replace(/(?<!declare const )\b__SN_DRAW__\b/g, job.draw ? 'true' : 'false').replace(/(?<!declare const )\b__SN_CLOCK__\b/g, job.clock ? 'true' : 'false').replace(/(?<!declare const )\b__SN_ER__\b/g, job.er ? 'true' : 'false').replace(/(?<!declare const )\b__SN_PROPS__\b/g, job.props ? 'true' : 'false').replace(/(?<!declare const )\b__SN_SWAP__\b/g, job.swap ? 'true' : 'false').replace(/(?<!declare const )\b__SN_KEEP__\b/g, job.keep ? 'true' : 'false').replace(/(?<!declare const )\b__SN_DEV__\b/g, 'false'), map: null };
           // (the page's messages and language, in the app's modules: `NextDeps.fold`)
           const f = job.fold?.(code, id, job.refs === false ? null : MSG_REF) ?? null, w = writesHook(f ?? code, id);
           return w !== null || f !== null ? { code: w ?? f!, map: null } : null;
@@ -778,6 +782,7 @@ export function nextBackend(deps: NextDeps): NextBackend {
         job.draw = job.clock = job.er = false;
         job.props = p.whole.includes(`${RT}props`);
         job.swap = !!p.swap;
+        job.keep = !!p.keep;
         job.rows = p.rows ?? 0;
         job.fold = deps.fold?.(rel, p.lang ?? null) ?? null;
         job.rel = rel;

@@ -69,6 +69,21 @@ export function prerender(cx: Compiler, decideOnly = false) {
     if (tpl && (b.w?.length || !fixed(b.d))) return;
     cands.push({ el, b, f: b.f, ...(tpl ? { tpl: true as const } : {}) });
   };
+  // with swaps, whether `el` is in a kept element, also in a template's content there (a branch's, a row's): the next
+  // page adopts those nodes as they are (rt/swap.ts `handOver`), so nothing in them is written for this page's
+  // constants (another page passes other values): their bindings stay, as the kept element's own
+  let hosts: Map<P5Parent, P5Element> | undefined;
+  const inKeptTpl = (el: P5Element): boolean => {
+    if (!cx.opts.swap || !cx.permanentEls.length) return false;
+    if (!hosts) { hosts = new Map(); for (const e of cx.anchorEls.values()) if (e.tagName === 'template') hosts.set((e as P5Template).content, e); }
+    for (let x: P5Node | undefined = el; x; ) {
+      if (inKept(cx, x)) return true;
+      let up = x as P5Node | undefined;
+      while ((up as P5Element | undefined)?.parentNode) up = (up as P5Element).parentNode as P5Node;
+      x = up ? hosts.get(up as P5Parent) : undefined;
+    }
+    return false;
+  };
   const decide = (el: P5Element, b: Binding) => {
     // an if over `$build` is a candidate whatever it reads: it may be decided as the browser will see it (below)
     if (isSecondPass(cx.opts) || b.k !== 'if' || b.f === undefined || (!fixed(b.d) && !cx.fns[b.f]!.includes('$.$build')) || !instKey(cx, el)) return;
@@ -92,7 +107,7 @@ export function prerender(cx: Compiler, decideOnly = false) {
     const mine = cx.placedUnit ? unitCands(cx.placedUnit, cx.tplEls, cx.fns) : null;
     if (mine) for (const x of mine.list) { if (x.k === 0) { if (fixed(x.b.d)) cands.push({ el: x.el, b: x.b, f: x.b.f!, tpl: true }); } else decide(x.el, x.b); }
     let skip = mine?.size ?? 0;
-    for (const [node, el] of cx.tplEls) { if (skip) { skip--; continue; } for (const b of node.b) { value(el, b, true); decide(el, b); } }
+    for (const [node, el] of cx.tplEls) { if (skip) { skip--; continue; } if (inKeptTpl(el)) continue; for (const b of node.b) { value(el, b, true); decide(el, b); } }
   }
   const choosing = reuse ? kept!.choosing : collecting(cx) && [...cx.pointOf.values()].some((p) => p.pick);
   if (!cands.length && !choosing && !cx.textRoots.length) return;
@@ -145,7 +160,7 @@ export function prerender(cx: Compiler, decideOnly = false) {
     ...[...cx.pointOf.values()].flatMap((p) => p.group?.cases.map(caseCode) ?? []),
     ...cx.runtimePlacements.flatMap((P) => (P.node.b[0]?.f !== undefined ? [cx.fns[P.node.b[0].f]!] : [])),
   ] : [];
-  const texts = reuse ? kept!.texts : cx.textRoots.filter((t) => !t.b.e && t.b.f !== undefined && fixed(t.b.d) && !inKept(cx, t.parent as P5Node));
+  const texts = reuse ? kept!.texts : cx.textRoots.filter((t) => !t.b.e && t.b.f !== undefined && fixed(t.b.d) && !inKeptTpl(t.parent as P5Element));
   const usedCodes = (): string[] => {
     // (each code once, where it is first named: the states' fields, the candidates, the rows', the texts')
     const set = new Set<string>();

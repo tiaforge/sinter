@@ -15,7 +15,8 @@
 //   starts (the list's `e`) and hands over at the commit.
 // The next page's HTML is parsed by `XMLHttpRequest` (`responseType = 'document'`): no HTML from a string (Trusted
 // Types, docs/security.md). Its scripts are inert there; its first-render script is its `<template id="sn-f">`'s, cloned
-// as a load's draw file clones it. Where the browser has no Navigation API with `sourceElement`, nothing: every
+// as a load's draw file clones it. A kept element's rows and branches go to the next page's code as they are
+// (`handOver`). Where the browser has no Navigation API with `sourceElement`, nothing: every
 // navigation stays a page load.
 
 import { destroy, type Page } from './core.js';
@@ -289,25 +290,22 @@ function wanted(held: CSSStyleSheet[]): boolean {
 }
 
 /**
- * What the page shown rendered in kept element `o` goes, for the next page's code to render again (CONTRACT.md "Swaps":
- * its rows and branches are not adopted yet): the nodes between each anchor's comments, and the anchor's state on its
- * start comment (if.ts `sni`, list.ts `snl`), which says the page shown's code wired it: the next page's would take it
- * as its own and bind nothing (its rows and branches stayed as they were, unbound).
+ * What the page shown rendered in kept element `o`, handed over to the next page's code (main's swap-run.ts `handOver`;
+ * CONTRACT.md "Swaps"): each anchor's state (if.ts `sni`, list.ts `snl`), which says the page shown's code wired it and
+ * would make the next page's take it as its own and bind nothing, becomes what the next page adopts (`snk`, read once
+ * at its first render, rt/core.ts `KEEP`): a branch's side shown (if.ts `k`, + 1; its nodes are those between the
+ * anchor's comments), a list's rows' first and last nodes in order. No template id: each page has its own. Nothing is
+ * removed: the next page's code makes its scopes and runs its writers on the same nodes (a focused field, a scroll
+ * position, a playing video in a row stay). An anchor whose page did not say its side (none shown) hands over nothing:
+ * the next page renders it as before.
  */
-export function fresh(o: Element): void {
-  const w = document.createTreeWalker(o, 128 /* comments */), starts: Comment[] = [];
-  for (let n: Node | null; (n = w.nextNode());) if (/^sn \d+$/.test((n as Comment).data)) starts.push(n as Comment);
-  for (const a of starts) {
-    delete (a as any).sni;
-    delete (a as any).snl;
-    if (!o.contains(a)) continue;
-    for (let n = a.nextSibling, k = 0; n;) {
-      if (n.nodeType == 8 && (n as Comment).data == '/sn' && !k--) break;
-      if (n.nodeType == 8 && /^sn \d+$/.test((n as Comment).data)) k++;
-      const x = n.nextSibling;
-      n.remove();
-      n = x;
-    }
+export function handOver(o: Element): void {
+  const w = document.createTreeWalker(o, 128 /* comments */);
+  for (let n: any; (n = w.nextNode());) {
+    const i = n.sni, l = n.snl;
+    if (i || l) n.snk = l ? l.r.map((r: { f: Node; z: Node }) => [r.f, r.z]) : i.b > 0 && i.k! >= 0 && i.k + 1;
+    delete n.sni;
+    delete n.snl;
   }
 }
 
@@ -463,7 +461,7 @@ async function prepare(s: State, i: Intent, signal: AbortSignal): Promise<Prepar
       // the new content goes in after the old, in this one task: nothing is painted in between
       const old = [...body.childNodes], stay = new Set<Node>(kept.map(([o]) => o));
       body.append(...[...doc.body.childNodes].map((n) => document.adoptNode(n)));
-      for (const [o, n] of kept) keepAt(o, n), fresh(o);
+      for (const [o, n] of kept) keepAt(o, n), handOver(o);
       for (const n of old) if (!stay.has(n)) n.remove();
       s.shown = final.pathname;
       s.kept = page.k ?? [];

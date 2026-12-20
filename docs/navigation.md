@@ -419,7 +419,9 @@ element it becomes on the detail page:
   A link to a list (not Back) morphs into it only with `cache` on its resource, or its rows arrive too
   late and it only fades.
 - One morph per navigation. Navigations sinter starts itself (a redirect) do not morph, except a swap
-  that loads its page instead: that load still morphs from the link's row.
+  that loads its page instead: that load still morphs from the link's row. Not yet on the next back end
+  (the default): with swaps on, a page names its element on a load only once its code has run, so that
+  load, and Back or a link to a page off the swap list before then, may only fade.
 - **Reduced motion:** when the visitor's system asks for reduced motion (`prefers-reduced-motion: reduce`),
   nothing morphs. The fade is your CSS: temper's rule turns it off then too; without temper, put your
   `@view-transition` rule inside `@media (prefers-reduced-motion: no-preference) { … }`.
