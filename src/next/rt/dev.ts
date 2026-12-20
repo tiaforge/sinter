@@ -64,6 +64,9 @@ function dvOf(s: unknown): Dv | null {
 
 /** Main's `app.warn` with the dev module: the message by code, each once, to the console and the warnings' sink. */
 function warn(d: Dv, code: number | string, ...args: unknown[]): void {
+  // what write-through applied (res-write.ts, nested.ts) is a trace, not a warning: logged at debug level each time,
+  // never to the warnings' sink (strict mode), as main's
+  if (code == 21) return console.debug(`sinter: ${MESSAGES[21]!.replace(/%/g, () => String(args.shift()))}`);
   let i = 0;
   const text = typeof code == 'string' ? code : MESSAGES[code]!.replace(/%/g, () => String(args[i++]).replace(/\x1f/g, ','));
   const msg = `sinter: ${text}`;

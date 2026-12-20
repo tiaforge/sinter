@@ -10,7 +10,11 @@ import type { ApplyDef } from '../../ir.js';
 import type { Page } from './core.js';
 import { find, items, keyOf, merge, remove, res } from './items.js';
 import { at, type Res } from './res.js';
-import { changed, isObj, nest, through } from './res-write.js';
+import { changed, isObj, nest, through, trace } from './res-write.js';
+
+declare const __SN_DEV__: boolean | undefined;
+/** the dev module's hooks are in (core.ts `DEV`: false in a build, where the trace is compiled out) */
+const DEV = typeof __SN_DEV__ == 'undefined' || __SN_DEV__;
 
 type Obj = Record<string, any>;
 type Op = 'merge' | 'remove';
@@ -85,12 +89,14 @@ export const throughNested = (ap: ApplyDef, S?: Record<string, string>) => {
   const f = through(ap, S), nt = ap.nt!;
   return (pg: Page, s: any, m: string, url: string, body: unknown, result: unknown): void => {
     f(pg, s, m, url, body, result);
+    // (a dev build: its own trace line after the rows', as main's)
+    const T = DEV ? trace(pg, m, url) : null;
     const wt = (t: (typeof nt)[number], fields: unknown) => {
       const r = (pg as Page & { rs: Record<string, Res> }).rs[t.r], item = at(t.v, s);
       if (!r || !isObj(item)) return;
-      if (fields === null) return void apply(r, t.n!, 'remove', item, void 0, false);
+      if (fields === null) return void (DEV ? apply(r, t.n!, 'remove', item, void 0, false) && T!.log(t.r, 'remove nested') : apply(r, t.n!, 'remove', item, void 0, false));
       const p = t.p ?? [], d = isObj(fields) && changed(item, p, fields);
-      if (d) apply(r, t.n!, 'merge', item, nest(item, p, d), false);
+      if (d && apply(r, t.n!, 'merge', item, nest(item, p, d), false) && DEV) T!.log(t.r, `merge ${t.n!.join(',')}${p.length ? ' .' + p.join('.') : ''}`);
     };
     // 3 update
     if ((m == 'PUT' || m == 'PATCH') && isObj(body)) {
@@ -108,5 +114,6 @@ export const throughNested = (ap: ApplyDef, S?: Record<string, string>) => {
       const lu = (pg as Page & { rs: Record<string, Res> }).rs[t.r]?.u, i = url.lastIndexOf('/');
       if (!t.p?.length && lu != null && i > 0 && url.slice(0, i) == lu) wt(t, null);
     }
+    if (DEV) T!.end();
   };
 };

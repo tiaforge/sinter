@@ -23,6 +23,19 @@ import { at, type Res } from './res.js';
 
 type Target = ApplyDef['tg'][number];
 
+declare const __SN_DEV__: boolean | undefined;
+/** the dev module's hooks are in (core.ts `DEV`: false in a build, where the trace below is compiled out) */
+const DEV = typeof __SN_DEV__ == 'undefined' || __SN_DEV__;
+
+/**
+ * A dev build's trace of what one write-through applied (main's warning 21, a `console.debug` line: rt/dev.ts):
+ * `log(resource, kind)` for each write, `end()` once, which reports them, if any, as `<method> <url>`.
+ */
+export const trace = (pg: Page, m: string, url: string) => {
+  const done: string[] = [];
+  return { log: (n: string, what: string) => { done.push(`${n}: ${what}`); }, end: () => { if (done.length) pg.dv?.w(21, `${m} ${url}`, done.join(', ')); } };
+};
+
 export const isObj = (v: unknown): v is Record<string, any> => !!v && typeof v == 'object' && !Array.isArray(v);
 
 /** `fields` set at `p` inside `item`, as a patch of the item: `{ author: { ...item.author, ...fields } }`. */
@@ -41,7 +54,7 @@ export function changed(cur: any, p: string[], fields: Record<string, any>): Rec
 
 /** Write-through of action `ap` (act.ts `ActDef.ap`); `S`: the page's keyed resources by name, each with its schema. */
 export const through = (ap: ApplyDef, S: Record<string, string> = {}) => (pg: Page, s: any, m: string, url: string, body: unknown, result: unknown): void => {
-  const rs = (pg as Page & { rs: Record<string, Res> }).rs, unwrap = (b: any) => (ap.rq && isObj(b) ? b[ap.rq] : b);
+  const rs = (pg as Page & { rs: Record<string, Res> }).rs, unwrap = (b: any) => (ap.rq && isObj(b) ? b[ap.rq] : b), T = DEV ? trace(pg, m, url) : null;
   /** the item a target names now: the row (by key), or the single resource's value */
   const cur = (r: Res, t: Target) => (r.o.k ? r.data?.[find(r, r.data, s[t.v!])] : r.data);
   /** merges `fields` into what target `t` names (at its sub-path), if the resource still has it */
@@ -49,7 +62,7 @@ export const through = (ap: ApplyDef, S: Record<string, string> = {}) => (pg: Pa
     const r = rs[t.r];
     if (!r || (r.o.k && !t.v)) return;
     const item = cur(r, t), d = isObj(item) && isObj(fields) && changed(item, t.p ?? [], fields);
-    if (d) merge(r, item, nest(item, t.p ?? [], d));
+    if (d) { merge(r, item, nest(item, t.p ?? [], d)); if (DEV) T!.log(t.r, `merge${t.p?.length ? ' .' + t.p.join('.') : ''}`); }
   };
   // 3 update: the body describes the entity the URL named (without a spec: its keys must be fields of the row)
   if ((m == 'PUT' || m == 'PATCH') && isObj(body)) {
@@ -68,7 +81,7 @@ export const through = (ap: ApplyDef, S: Record<string, string> = {}) => (pg: Pa
       for (const t of ap.tg) if (t.s == e.s) patch(t, o);
       for (const n in S) {
         const r = rs[n], i = r && S[n] == e.s ? find(r, r.data, o) : -1;
-        if (i >= 0) { const d = changed(r!.data[i], [], o); if (d) merge(r!, o, d); }
+        if (i >= 0) { const d = changed(r!.data[i], [], o); if (d) { merge(r!, o, d); if (DEV) T!.log(n, 'merge'); } }
       }
     }
   }
@@ -79,17 +92,18 @@ export const through = (ap: ApplyDef, S: Record<string, string> = {}) => (pg: Pa
     const e = ap.rs?.find((x) => x.s == S[n]);
     if (e) {
       const v = at(e.p, result);
-      for (const o of e.a ? (Array.isArray(v) ? v : []) : [v]) if (isObj(o)) upsert(r, o);
+      for (const o of e.a ? (Array.isArray(v) ? v : []) : [v]) if (isObj(o)) { upsert(r, o); if (DEV) T!.log(n, 'upsert'); }
       continue;
     }
     // the key came back (`{id: 42}`, or wrapped): the item is what was sent plus the response
     const b = unwrap(body), key = [result, ...(isObj(result) ? Object.values(result) : [])].find((c) => isObj(c) && r.o.k!.every((k) => k in c));
-    if (key && isObj(b)) upsert(r, { ...b, ...key });
-    else void r.load();
+    if (key && isObj(b)) { upsert(r, { ...b, ...key }); if (DEV) T!.log(n, 'upsert body+key'); }
+    else { void r.load(); if (DEV) T!.log(n, 'refresh'); }
   }
   // 4 delete: the row whose URL this was
   if (m == 'DELETE') for (const t of ap.tg) {
     const r = rs[t.r], i = url.lastIndexOf('/'), row = t.v && s[t.v];
-    if (r?.o.k && !t.p?.length && r.u != null && i > 0 && url.slice(0, i) == r.u && isObj(row) && find(r, r.data, row) >= 0) remove(r, row);
+    if (r?.o.k && !t.p?.length && r.u != null && i > 0 && url.slice(0, i) == r.u && isObj(row) && find(r, r.data, row) >= 0) { remove(r, row); if (DEV) T!.log(t.r, 'remove'); }
   }
+  if (DEV) T!.end();
 };

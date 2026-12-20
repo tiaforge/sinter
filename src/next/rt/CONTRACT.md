@@ -924,7 +924,10 @@ builds are identical with and without them).
   middle of a round, an island's event from a prop's write, marks for the next round, which checks its writes); `w(code, …args)`, main's `app.warn` (dom.ts: a root id twice, 1, a refused URL, 7, a
   refused style value, 8; fns.ts `run()` with no target: 20; url-write.ts a history call the browser refused, 26, in
   place of `pg.err`, an object written to `$url`, 27; fail.ts a failure nothing handled, 16, on the page whose root holds
-  the target, of the pages with resources); `d(key)` (list.ts, a key a run gave already: 11; a list of primitives
+  the target, of the pages with resources; res-write.ts and nested.ts: 21, what one write-through applied, a
+  `console.debug` trace on each application and never a warning, as main's: `trace(pg, m, url)` collects
+  `<resource>: merge[ .<path>] | upsert | upsert body+key | refresh | remove`, nested items their own line,
+  `merge <fields>[ .<path>] | remove nested`); `d(key)` (list.ts, a key a run gave already: 11; a list of primitives
   without a key is keyed by value and occurrence and says nothing).
 - **What the generator writes** (gen/dev.ts): `dev(pg)` first in the mount and `end(pg)` last (the wire pass's `end`
   ends the mount's render: warning 38's counts, the write checks' first look); every function a binding, model setter,
@@ -943,7 +946,7 @@ builds are identical with and without them).
 - The messages, the sink (`Symbol.for('sinter.warnings')`), the snapshots and `REPEATS` are src/shared/dev.ts, main's
   dev module's too.
 - Not ported (no feature on next yet, or another's): 2 and 31 (a missing root, an anchor without its end), 4 (res-embed.ts
-  warns 5 itself), 18 (streams), 21/28/29/33 (streams, write-through logs), 23 (retry policies), 30 (`page(…,
+  warns 5 itself), 18 (streams), 28/29/33 (streams), 23 (retry policies), 30 (`page(…,
   'last')`), 32 (the early script's resend), 35 (`<html lang>` formatting), 39 (compute placeholders).
 
 ## Draw pass (D-draw: gen/emit-draw.ts writes it, dom.ts / if.ts / list.ts / events.ts adopt it, the build delivers it)
