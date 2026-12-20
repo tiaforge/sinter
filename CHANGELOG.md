@@ -68,9 +68,15 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   (`globalThis.x ??= new Map()`) ([swaps](docs/navigation.md#swaps), [SN549](docs/diagnostics.md#sn549-swap-module-effects)).
 - **Package exports.** The `./runtime` export and the `./runtime/*` entry points are removed, except
   `./runtime/components` (the base of component scripts) and `./runtime/lazy`, which now map to the new runtime;
-  `./ws` and `./retry` stay, on the new runtime. TODO(c10): the exact list of removed export keys.
-- **`compile()`'s result** no longer has the old back end's page and early modules (`module`, `early`, `core`,
-  `earlyRuntime`, …). TODO(c10): the exact list of removed fields.
+  `./ws` and `./retry` stay, on the new runtime (`./retry` no longer exports `retryAfter` and `newKey`). Removed:
+  `./runtime`, `./runtime/sse`, `optimistic`, `paginate`, `remote`, `token`, `signed-in`, `for`, `persist`,
+  `options`, `keys`, `write-through`, `cache`, `back`, `refresh`, `versions`, `prefetch`, `fields`, `form`,
+  `select`, `location`, `typing`, `query-links`, `navigate`, `swap`, `call`, `debounce`, `confirm`, `models`,
+  `transition`, `early`, `nested`, `lets`, `computed` and `dev` (each `./runtime/<name>`). They were modules
+  compiled pages imported; apps import from `@tiaforge-ui/sinter` itself.
+- **`compile()`'s result** no longer has the old back end's page and early modules: `module`, `map`, `early`,
+  `earlyMap`, `core` and `earlyRuntime` are removed. The rest of its shape (`html`, `diagnostics`, `files`,
+  `styles`, `preload`, `prefetch`, `embed`, `path` and the optional fields) is unchanged.
 
 ### Added
 
