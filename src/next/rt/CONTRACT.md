@@ -1410,8 +1410,13 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   in its head (html.ts `lib`, ~70 B gzip for e2e/permanent's five files), which a swap keeps: the next page's `sn-f` and
   `sn-r` scripts are replaced by clones of those before anything runs them (swap.ts `live`), so every engine runs
   scripts the loaded page's parser made, with no script element from code and no engine told apart; a file the list
-  lacks (a newer build's page) is a load. A relative base has no list (the URLs are not one string for every page):
-  there Gecko still waits on the next page's own clone; its
+  lacks (a newer build's page) is a load. With a relative base each page's list is relative to it, as its other URLs
+  (2026-12-20; the relocation of a page that moves rebases them too): `live` takes the script whose URL resolves to the
+  next page's file from the page shown (where the first-render file runs, before the commit; `code` checks the next
+  page's URL, where the rest file runs, resolves it alike), so from the page loaded the swaps reach the pages at its folder depth and, on a site at its
+  origin's root, the shallower ones; a deeper page is a load (as `code` made it before), whose list the swaps then use
+  (test/vite/swap-live-relative.test.ts). Before, a relative base had no list and Gecko waited on the next page's own
+  clone forever; its
   new stylesheets loaded and held; then one task: `destroy(sn$p)` (the page shown destroyed), head (stylesheets by URL
   or text: the CSS branches' `<style>`; the page's own nodes, swap.ts `owned` as main's: the title, `data-sn` elements,
   anchors with what they rendered (a layout's head slot filled by one page), `sn-t-N` templates, and its data scripts,

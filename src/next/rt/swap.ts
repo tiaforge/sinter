@@ -400,8 +400,8 @@ async function code(doc: Document, base: URL): Promise<(() => void) | undefined 
  * the page loaded made. A clone keeps its original's "already started" flag (HTML, the script element's cloning steps),
  * and Gecko sets it on the scripts of a document XMLHttpRequest parsed, template contents' included: a clone of the
  * next page's own never ran in Firefox (the swap waited for it forever). No script element is made from code and no
- * engine is told apart. false: a file the list does not have (a newer build's page): a load. No list (a relative base,
- * or a page loaded before it existed): the next page's own scripts, as before.
+ * engine is told apart. false: a file the list does not have (a newer build's page): a load. No list (a page loaded
+ * before it existed): the next page's own scripts, as before.
  */
 export function live(doc: Document, base: URL): boolean {
   const lib = document.getElementById('sn-s') as HTMLTemplateElement | null;
@@ -410,6 +410,9 @@ export function live(doc: Document, base: URL): boolean {
   for (const id of ['sn-f', 'sn-r']) {
     const x = (doc.getElementById(id) as HTMLTemplateElement | null)?.content.querySelector('script[src]');
     if (!x) continue;
+    // (resolved from here, where the first-render file runs (`code`, before the commit; it also checks the next page's
+    // URL resolves it alike, as the rest file runs there). A relative base's list is relative to the page loaded: from
+    // a page at another folder depth no script of it may be the file, a load)
     const u = at(x, base), y = [...lib.content.querySelectorAll('script[src]')].find((s) => at(s, location.href) == u);
     if (!y) return false;
     x.replaceWith(document.importNode(y, true));

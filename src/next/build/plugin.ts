@@ -1063,15 +1063,14 @@ export function nextBackend(deps: NextDeps): NextBackend {
       }
       navEmit();
       for (const [rel, s] of scripts) { const sw = pages.get(rel)?.swap; if (sw && navFile.has(sw)) s.nav = navFile.get(sw)!; }
-      // swaps on, an absolute base: every page's first-render and rest files of each page of the swap list, for the head's
-      // `<template id="sn-s">` (html.ts): the scripts a swap runs, made by the parser of the page loaded (rt/swap.ts `live`)
-      {
-        const b = r!.base;
-        if (/^(\/|https?:)/.test(b)) for (const [rel, s] of scripts) {
-          const sw = pages.get(rel)?.swap;
-          if (!sw || !s.nav) continue;
-          s.lib = [...scripts].filter(([x]) => pages.get(x)?.swap == sw).flatMap(([, t]): Array<[string, boolean]> => [[b + t.src, false], ...(t.rest ? [[b + t.rest, true] as [string, boolean]] : [])]);
-        }
+      // swaps on: every page's first-render and rest files of each page of the swap list, for the head's
+      // `<template id="sn-s">` (html.ts): the scripts a swap runs, made by the parser of the page loaded (rt/swap.ts
+      // `live`). From the page's base, as its other URLs (`transformIndexHtml`): with a relative base, relative to the
+      // page, so a swap finds a file there only from a page at the same folder depth (else a load)
+      for (const [rel, s] of scripts) {
+        const sw = pages.get(rel)?.swap;
+        if (!sw || !s.nav) continue;
+        s.lib = [...scripts].filter(([x]) => pages.get(x)?.swap == sw).flatMap(([, t]): Array<[string, boolean]> => [[t.src, false], ...(t.rest ? [[t.rest, true] as [string, boolean]] : [])]);
       }
       // every page's head code in one file, which the browser caches across pages (a file per page: the parser waits a
       // round trip for the next page's head file on every cross-page load, RealWorld home -> login shown 393 ms against
@@ -1104,7 +1103,7 @@ export function nextBackend(deps: NextDeps): NextBackend {
         return withScripts(html, s && {
           ...(s.head ? { head: { src: base + s.head, key: s.headKey! } } : {}), style: s.style ?? null,
           ...(s.draw ? { draw: base + s.draw, first: base + s.src, preload: s.preload ? base + s.src : null, ...(s.beside ? { beside: true } : {}) } : { render: base + s.src }),
-          ...(s.rest ? { rest: base + s.rest } : {}), ...(s.nav ? { nav: base + s.nav } : {}), ...(s.lib ? { lib: s.lib } : {}),
+          ...(s.rest ? { rest: base + s.rest } : {}), ...(s.nav ? { nav: base + s.nav } : {}), ...(s.lib ? { lib: s.lib.map(([f, low]) => [base + f, low]) } : {}),
         });
       },
     },
