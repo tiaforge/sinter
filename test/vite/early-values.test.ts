@@ -4,6 +4,8 @@
 // file reads first in the head, and the early script comes after them: a build's head scripts, and the dev server's
 // early script. Checked on the built files themselves, and on the dev server's page: jsdom parses the page and runs its
 // classic head scripts where they stand, as a browser does (the page module, a module script, does not run: the first paint).
+// (Main's early script and head scripts only: what holds on either back end, values and data read as written and the
+// charset declaration first, is test/vite/page-values.test.ts.)
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -128,19 +130,6 @@ test('the dev server: the value is in the head before the early script, and the 
     await server.close();
   }
 }, 120000);
-
-test('a value whose text has `$&` or `$1` reaches the first paint as written', async () => {
-  // (the plugin puts its tags in with string slices, and with a function where it replaces: no replacement pattern is read)
-  const root = join(tmp, 'dollar'), out = join(root, 'dist');
-  mkdirSync(join(root, 'src'), { recursive: true });
-  writeFileSync(join(root, 'src/sinter.helpers.ts'), "export const priced = (s: string): string => s + ' for $& or $\\' and $1';\n");
-  writeFileSync(join(root, 'index.html'), PAGE.replace("titled('hello world')", "priced('all')"));
-  await build({ root, logLevel: 'silent', resolve: { alias }, plugins: [sinter()], build: { outDir: out, emptyOutDir: true, rollupOptions: { input: { index: join(root, 'index.html') } } } });
-  const html = readFileSync(join(out, 'index.html'), 'utf8');
-  const stored = await firstPaint(out, html, { 'sn:pinned': 'true' });
-  expect(stored.errors).toEqual([]);
-  expect(stored.document.querySelector('h1')?.textContent).toBe("all for $& or $' and $1");
-});
 
 // Where the head scripts go is the compiler's: a comment among the head's own elements (`headMark`), which the plugin
 // replaces with them. Before (review round 2 of the branch), the plugin searched the page's text for the first
