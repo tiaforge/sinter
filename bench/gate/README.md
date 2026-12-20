@@ -99,13 +99,28 @@ path; the public API (~0.5 s, variable) hides script costs and adds noise (±60-
 ## The measurement lock
 
 Measurements on a shared machine distort each other (CPU throttling is relative to a loaded CPU). The gate takes an
-exclusive `flock` on **`/tmp/sinter-gate.lock`** (`GATE_LOCK=` to change) for the whole measuring phase and waits for
-other holders; building runs before, without the lock, under `nice`. Any other measuring tool should take the same
-lock:
+exclusive `flock` on **`/tmp/sinter-gate.lock`** (`SINTER_GATE_LOCK=` to change; `GATE_LOCK=` still works) for the
+whole measuring phase and waits for other holders; building runs before, without the lock, under `nice`. Any other
+measuring tool should take the same lock: either with `takeLock()` (bench/gate/lock.mjs, below) or from the shell:
 
 ```
 flock /tmp/sinter-gate.lock node my-measurement.mjs
 ```
+
+`takeLock()` (lock.mjs, also exported by util.mjs) logs who holds the lock while it waits (at once and every 5 min:
+the holder's pid, command and age), and one line with the pids when it takes and releases it. It holds the lock in a
+child process (`flock -o <lock> node …`, the pid lsof shows with `W`), which lets go when:
+
+- the measuring process calls release() or exits (its stdin closes), or the process is gone (checked every 2 s);
+- someone kills that `flock` pid;
+- it has held it for `SINTER_GATE_LOCK_MAX_MIN` minutes (default 90): it says so and the measuring process logs
+  `WARNING … lock lost`: what it measures from then on is not protected.
+
+A process started under `flock <lock> …` (the shell form above) shares that lock: its own `takeLock()` on the same
+file sees the inherited file descriptor and does not take it again (before, it waited for itself forever while its
+parent `flock` held the machine's lock, measuring nothing). The same for a second `takeLock()` in a process that
+holds it already. And the measuring process does not rely on the child's `locked` line alone: when /proc/locks shows
+its own `flock` holding the lock for 10 s without that line, it says so and goes on with the lock.
 
 The lock does not stop other agents' builds, test suites and e2e runs, which load the CPU just as much. So before each
 load the gate also samples /proc/stat for 300 ms and waits (up to 2 min) until at most 40% of the CPU time is busy

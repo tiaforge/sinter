@@ -1,5 +1,5 @@
 // Small shared parts: paths, the work directory, the measurement lock, statistics.
-import { spawn, execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { dirname, resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,8 +9,8 @@ export const HERE = dirname(fileURLToPath(import.meta.url));
 export const REPO = resolve(HERE, '../..');
 /** Shared between worktrees and agents: builds of git refs (main), the TLS certificate, results. */
 export const WORK = process.env.GATE_WORK ?? '/tmp/sinter-gate';
-/** One lock file for every measuring process on the machine (see README: "The measurement lock"). */
-export const LOCK = process.env.GATE_LOCK ?? '/tmp/sinter-gate.lock';
+/** The measurement lock (lock.mjs; README: "The measurement lock"). */
+export { LOCK, takeLock, lockHolder } from './lock.mjs';
 mkdirSync(WORK, { recursive: true });
 
 // localhost never goes through the container's proxy
@@ -24,24 +24,6 @@ export function mainCheckout() {
 }
 
 export const loadavg = () => { try { return readFileSync('/proc/loadavg', 'utf8').split(' ').slice(0, 3).join(' '); } catch { return '?'; } };
-
-/**
- * Takes the measurement lock: `flock` in a child process holds it until release() or until this process exits (its
- * stdin closes). Waits for other holders (prints who is waiting). Returns release().
- */
-export async function takeLock(file = LOCK, log = console.error) {
-  const child = spawn('flock', [file, 'sh', '-c', 'echo locked; read x'], { stdio: ['pipe', 'pipe', 'inherit'] });
-  const t0 = Date.now();
-  const timer = setTimeout(() => log(`gate: waiting for the measurement lock ${file} (another measurement is running)…`), 1000);
-  await new Promise((ok, fail) => {
-    child.stdout.once('data', ok);
-    child.once('exit', (c) => fail(new Error(`flock exited (${c}): is util-linux flock installed?`)));
-  });
-  clearTimeout(timer);
-  child.removeAllListeners('exit');
-  if (Date.now() - t0 > 1500) log(`gate: got the lock after ${Math.round((Date.now() - t0) / 1000)} s`);
-  return () => { child.stdin.end(); };
-}
 
 export function median(a) {
   const s = a.filter((x) => x != null && !Number.isNaN(x)).sort((x, y) => x - y), m = s.length >> 1;
