@@ -15,8 +15,7 @@ import { unitTable, unitFallback, type BuildUnit } from './units.js';
 import { caseCode, NAME_START } from './code-text.js';
 import { nsLocal, foldsInto } from './expr.js';
 import { contentNs, pageLocale, axisEntryOf } from './declarations.js';
-import { date, isCalendarDate, bytes, number } from '../runtime/helpers.js';
-import { config } from '../runtime/config.js';
+import { L, bytes, calendar, date, number } from '../next/rt/helpers.js';
 import { $hv, $hq, $href } from '../shared/url.js';
 import type { Binding, PathRef, TemplateDef, NodeDef } from '../ir.js';
 import type { FoldArg, EarlyParts } from './types.js';
@@ -114,14 +113,14 @@ export function prerender(cx: Compiler, decideOnly = false) {
   if (lang) {
     // the browser's own formatters, with the page's language as the locale for the call
     const inLang = <T>(f: () => T): T => {
-      const was = config.locale;
-      config.locale = { get: () => lang, set: () => {} };
+      const was = L.get;
+      L.get = () => lang;
       // (in the page's `<html lang>`: dev builds check the app's locale against it, `IR.lf`)
-      try { const v = f(); if (!cx.opts.locale) cx.langFolded = true; return v; } finally { config.locale = was; }
+      try { const v = f(); if (!cx.opts.locale) cx.langFolded = true; return v; } finally { L.get = was; }
     };
     params.set('number', (v: unknown, o?: Intl.NumberFormatOptions) => inLang(() => number(v, o)));
     params.set('bytes', (v: unknown) => inLang(() => bytes(v)));
-    params.set('date', (v: unknown, style?: 'full' | 'long' | 'medium' | 'short') => { if (!isCalendarDate(v)) throw NOT; return inLang(() => date(v, style)); });
+    params.set('date', (v: unknown, style?: 'full' | 'long' | 'medium' | 'short') => { if (!calendar(v)) throw NOT; return inLang(() => date(v, style)); });
   }
   for (const [ns, { members, module }] of Object.entries(cx.opts.helpers.namespaces)) for (const m of members) params.set(nsLocal(ns, m), isContentNsModule(module) ? stub : folding.fn(`${ns}$${m}`));
   // content namespaces (the built-in messages too): an entry in the page's language, formatted as the browser would

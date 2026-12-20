@@ -179,8 +179,8 @@ describe('the imports rule (docs/proposals/next-backend.md §4.3)', () => {
     const files = walk(join(src, 'next')).filter(buildTime);
     expect(files.map(rel)).toContain('src/next/gen/index.ts');
     expect(directViolations(files)).toEqual([]);
-    // the compiler is allowed, though it reaches main's runtime (prerender.ts imports src/runtime/*)
-    expect(compilerReach.has(join(src, 'runtime/helpers.ts'))).toBe(true);
+    // the compiler is allowed, whatever it reaches (prerender.ts folds the built-in formatters with src/next/rt/helpers.ts)
+    expect(compilerReach.has(join(src, 'next/rt/helpers.ts'))).toBe(true);
   });
 
   test('src/next/gen and src/next/build import no src/next/rt values (they emit its specifiers as strings)', () => {

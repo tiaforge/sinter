@@ -41,8 +41,8 @@ const toDate = (v: unknown): Date | null => {
 
 type Style = 'full' | 'long' | 'medium' | 'short';
 
-/** A calendar date (`2026-11-11`): shown in UTC, so it is the same day for every visitor. */
-const calendar = (v: unknown): v is string => typeof v == 'string' && /^\d{4}-\d\d-\d\d$/.test(v);
+/** A calendar date (`2026-11-11`): shown in UTC, so it is the same day for every visitor. (The compiler's folds too.) */
+export const calendar = (v: unknown): v is string => typeof v == 'string' && /^\d{4}-\d\d-\d\d$/.test(v);
 
 /**
  * A date, a time, or both: `date(v)`, `date(v, 'long')`, `date(v, 'medium', 'short')` (with the time),
@@ -63,9 +63,10 @@ function dateOptions(v: unknown, style: Style | null, timeStyle?: Style): Intl.D
 /**
  * A date by a date style's table the build read off `Intl` in the page's language (compiler/date-tables.ts): the
  * month's pattern, \x01 the day, \x02 the day in two digits, \x03 the year, \x04 its last two digits, \x05 the weekday
- * (the seven names after the twelve patterns, Sunday first). Null for a year the build did not check.
+ * (the seven names after the twelve patterns, Sunday first). Null for a year the build did not check. (date-tables.ts checks
+ * its tables with it.)
  */
-function tableDate(t: string[], d: Date, utc: boolean): string | null {
+export function tableDate(t: string[], d: Date, utc: boolean): string | null {
   const get = (k: 'FullYear' | 'Month' | 'Date' | 'Day'): number => d[`get${utc ? 'UTC' : ''}${k}`](), two = (n: number) => (n < 10 ? '0' : '') + n;
   const y = get('FullYear'), day = get('Date'), v = [day, two(day), y, two(y % 100), t[12 + get('Day')]];
   return y >= 1600 && y <= 9999 ? t[get('Month')]!.replace(/[\x01-\x05]/g, (c) => v[c.charCodeAt(0) - 1] as string) : null;
