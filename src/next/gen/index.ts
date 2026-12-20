@@ -135,6 +135,8 @@ export interface GeneratedPage {
    * the `Rest` function (split.ts); `function` form: a body for `new Function('sn$im', code)` that returns it
    */
   rest?: string | null;
+  /** a split page whose same-page links are the rest module's (query-links.ts): its links clicked before it ran are held (rt/split.ts `hold`; a build's first module calls it) */
+  hold?: true;
   /** the page's HTML without its head templates (`<template id="sn-t-N">`): their HTML is in the module (`T`) */
   html: string;
   /**
@@ -449,6 +451,8 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     '',
   ].join('\n') : null;
   const splitCall = hasRest && typeof opts.split == 'string' ? im.rt('split', 'split') : null;
+  // a page with same-page links the rest module handles (query-links.ts): a click on one before it ran is held (split.ts `hold`)
+  const holds = hasRest && !!reads && !navThen, holdCall = splitCall && holds ? im.rt('split', 'hold') : null;
   // the templates the draw module carries (`self.sn$T`): not shipped twice
   const shared = new Set(opts.shareT && draw?.code ? draw.ids ?? [] : []);
   const hoistedCode = [...hoisted].map(([i, n]) => `const ${n} = ${text(i, im)};`), topCode = split ? [] : hs.top.map(fill), bodyCode = body.map(fill);
@@ -476,7 +480,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   const hasHead = !!(flags || early?.script);
   // (with swaps, the handed function runs per visit: the cookie is written in it)
   const swapCookie = swapping ? firstCookie : null, block = inner || !!swapCookie;
-  const mount = `${format == 'module' ? '' : 'return '}${swapping ? `${hasHead ? 'sn$w' : '(self.sn$w || ((f) => self.sn$p = f()))'}(() => ${block ? `{ ${swapCookie ? `${swapCookie} ` : ''}${inner ? `${tDecl} ${psDecl} ` : ''}return ` : ''}` : ''}${splitCall ? `${splitCall}(` : ''}${page}(${PS}, ${T}, (${pg ?? ''}) => {`;
+  const mount = `${format == 'module' ? '' : 'return '}${swapping ? `${hasHead ? 'sn$w' : '(self.sn$w || ((f) => self.sn$p = f()))'}(() => ${block ? `{ ${swapCookie ? `${swapCookie} ` : ''}${inner ? `${tDecl} ${psDecl} ` : ''}return ` : ''}` : ''}${holdCall ? `${holdCall}(` : ''}${splitCall ? `${splitCall}(` : ''}${page}(${PS}, ${T}, (${pg ?? ''}) => {`;
   const code = [
     ...im.lines(format),
     ...(inner ? [] : [tDecl]),
@@ -491,11 +495,11 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     ...(firstCookie && !swapping ? [firstCookie] : []),
     mount,
     ...bodyCode,
-    format == 'module' ? `})${splitCall ? `, ${opts.split})` : ''}${swapping ? (block ? ' })' : ')') : ''};` : '}, sn$o);',
+    format == 'module' ? `})${splitCall ? `, ${opts.split})` : ''}${holdCall ? ')' : ''}${swapping ? (block ? ' })' : ')') : ''};` : '}, sn$o);',
     '',
   ].join('\n');
   const streams = opts.swap && ir.syncs?.length ? `[${[...[...opens].map(([u, n]) => `[${u},${JSON.stringify([...n])}]`), ...(dynamic ? ['0'] : [])].join(',')}]` : null;
-  return { code, ...(cx.flags ? { rows: cx.flags } : {}), ...(split ? { rest: restCode } : {}), ...(streams ? { streams } : {}), html: withTemplates(br?.html ?? html, templates.map((x, i) => (data.has(i) ? null : x)), draw?.code ? draw.ids ?? [] : null), templates, ...(data.size ? { dataT: [...data] } : {}), imports: im.specifiers(), todo, ...(opts.branches ? { css: br?.css ?? '', head: flags, notes: br?.notes ?? [] } : {}), ...(early ? { early } : {}), ...(draw ? { draw: draw.code, ...(draw.reason ? { drawReason: draw.reason } : {}), ...(draw.ids ? { drawT: draw.ids } : {}), ...(draw.r ? { drawR: true as const } : {}), ...(draw.code && draw.late ? { drawLate: draw.late } : {}), ...(draw.code && draw.bare ? { drawBare: true as const } : {}), ...(draw.code && draw.texts ? { drawTexts: draw.texts } : {}) } : {}) };
+  return { code, ...(cx.flags ? { rows: cx.flags } : {}), ...(split ? { rest: restCode } : {}), ...(holds ? { hold: true as const } : {}), ...(streams ? { streams } : {}), html: withTemplates(br?.html ?? html, templates.map((x, i) => (data.has(i) ? null : x)), draw?.code ? draw.ids ?? [] : null), templates, ...(data.size ? { dataT: [...data] } : {}), imports: im.specifiers(), todo, ...(opts.branches ? { css: br?.css ?? '', head: flags, notes: br?.notes ?? [] } : {}), ...(early ? { early } : {}), ...(draw ? { draw: draw.code, ...(draw.reason ? { drawReason: draw.reason } : {}), ...(draw.ids ? { drawT: draw.ids } : {}), ...(draw.r ? { drawR: true as const } : {}), ...(draw.code && draw.late ? { drawLate: draw.late } : {}), ...(draw.code && draw.bare ? { drawBare: true as const } : {}), ...(draw.code && draw.texts ? { drawTexts: draw.texts } : {}) } : {}) };
 }
 
 /**

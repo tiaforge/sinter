@@ -8,7 +8,7 @@
 // API, from the browser's `navigate` event, which it intercepts; `$url` is read from the URL navigated to, which the
 // page's URL is until the address bar shows it (`ul.at`: WebKit may commit it after the handler ran). Imported by pages
 // with a link the build sees goes to the page, or a `navigate()` call (main's `IR.urlReads`), the rest module's: a
-// click before it ran is a load.
+// click on such a link before it ran is held by the first render (split.ts `hold`) and followed here once it ran.
 import type { Page } from './core.js';
 import { env, navigate, pushState, replace, replaceState } from './env.js';
 import { ask, api, chain, via, type Intent, type NavEv } from './nav.js';

@@ -737,8 +737,21 @@ other rt module must stay free of top-level effects, or a page that imports it o
   runs once, when it is there and settled or needed: `under(pg, pg.$, pg.o, f)`, then the waiters (`pg.wt`), then the
   queued events through `pg.h`. Queued: an event whose target or an ancestor has handlers (`snh`); a `submit`, and a
   plain click (no modifier, button 0, no `target`) on a link with handlers, are held (`preventDefault`) and done after
-  the replay (`form.submit()`, `navigate(href)`) unless a handler prevents them. Anything else is left alone. Who asks
-  for it early: if.ts (a branch whose template is the rest's), res.ts (`fail` before fail.ts ran), handlers.ts (`$f.run`
+  the replay (`form.submit()`, `navigate(href)`) unless a handler prevents them. Anything else is left alone, except
+  links `links(pg, ok)` holds: a click listener on the document (bubble phase, so a click already held above, its
+  default prevented, is not held twice) for a plain click (the same test as above: no modifier, no `target`; another
+  button fires no `click`) on a link `ok` takes, while the rest module has not run and the page has not ended. It
+  prevents the default, asks for the rest module now (`pg.nd`), and through a waiter clicks each link held again, in
+  order, each in a task (the rest module may run within the click, where `a.click()` does nothing), so it goes as a
+  click then would. The listener is not removed (it then holds nothing; removing it cost RealWorld's home its last
+  bytes under the cap). One `links` per page: a later kind of held link (swaps') gives one `ok` taking both.
+  `hold(pg)` is `links` for same-page links: `a.pathname`, `a.search` against `location` (the same path, another
+  query). The generator wraps `split(…)` in it on a page whose `same()` is the rest module's (`IR.urlReads`, not
+  `navThen`; `GeneratedPage.hold`, render() calls it). Main installed its navigation in its mount; on next, without
+  `hold`, a click at the first paint in e2e/links (Chromium, 4x CPU) loaded the page 13 times in 20; with it 0 to 3 in
+  20, each before the first-render file ran (the draw's paint; main's early renderer had that gap too). Cost before
+  the first render (gzip -9, caps): RealWorld home +104 B (13,457 to 13,561, cap 13,568), profile +101 (12,992 to
+  13,093); other pages +0 (sizes.test.ts: `hold` +101 B over split.ts's 500). Who asks for it early: if.ts (a branch whose template is the rest's), res.ts (`fail` before fail.ts ran), handlers.ts (`$f.run`
   before the table is there: a waiter).
 - **The build** (plugin.ts): three nested builds per split page: the first script as generated (a probe: which
   modules it holds, their exports), the rest module against it (each module the first script holds is a virtual
@@ -1291,7 +1304,7 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   render(); a build ships none for a static page, as main's).
 - `same(pg, reads)` (query-links.ts, main's src/query-links.ts with links.ts's click): same-page links and
   `navigate()` to this page with only read parameters changed (`IR.urlReads`), after `writes(pg)` and the handlers;
-  the rest module's (a click before it ran is a load). It is the same-page step of the page's navigation chain
+  the rest module's (a click on such a link before it ran is held: split.ts `hold`). It is the same-page step of the page's navigation chain
   (nav.ts: `ch.s` for a click or a call, `ch.e` for a `navigate` event, which it intercepts). It uses `Loc` hooks:
   `ul.p(u?)` (url-write.ts: `$url` read again, from `u` if given, and marked, as after Back), `ul.f` and `ul.t(REPLACE)`
   (typing.ts: what typing waits to commit, committed now; whether it waits), `ul.at` / `ul.h()` (the URL a same-page

@@ -360,6 +360,8 @@ function start(doc: Document, o: NextMount, only: boolean, gen?: (html: string) 
   let rest: split.Rest | null = null;
   if (g.rest) {
     split.split(pg, null);
+    // (a page whose same-page links are the rest module's: held until it ran, as a build's first module does)
+    if (g.hold) split.hold(pg);
     // eslint-disable-next-line no-new-func -- tests only
     rest = new Function('sn$im', '"use strict";\n' + g.rest)(im) as split.Rest;
     if ((o.split ?? process.env.SINTER_NEXT_SPLIT) == 'demand') {

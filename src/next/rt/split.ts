@@ -5,7 +5,9 @@
 // it), or at once when something needs it first: an event on an element with handlers, a branch whose template it has
 // (if.ts), a failure. Until then, events on elements with handlers are queued (a form's `submit` and a click on a link
 // with handlers are held: done after the replay unless a handler prevents them) and replayed in order when it has run;
-// an event elsewhere is left alone (a plain link navigates as it would).
+// an event elsewhere is left alone (a plain link navigates as it would), except on a page with same-page links the
+// rest module handles: a plain click on one is held and clicked again once it ran (`hold`), as main, whose navigation
+// was there from its mount.
 //
 // In a build, the first-render script calls `split(page(…), src)`: the rest module is requested then (a script, low
 // priority, after the page's own requests have started); it calls `sn$.r(rest)` as it loads. render() delivers it
@@ -102,3 +104,37 @@ export function arrive(pg: Pg, f: Rest, now?: boolean): void {
   if (now) pg.sp!.g = 1;
   run(pg);
 }
+
+/**
+ * Link clicks held until the rest module ran: a click listener (document, bubble phase) for the links `ok` takes. A
+ * click the page held already (a link with handlers, above: its default prevented) or one the browser keeps (a
+ * modifier key, another button, a `target`) is left alone. A held click asks for the rest module now; once it ran, each
+ * link held is clicked again, in order, each in a task, so it goes as any later click would (a `download` or
+ * `rel="external"` link: the browser's then). One call per page: a page that holds links of more than one kind (swaps'
+ * links, later) gives one `ok` that takes each.
+ */
+export function links(pg: Pg, ok: (a: HTMLAnchorElement) => unknown): Pg {
+  const s = pg.sp!, c = (e: MouseEvent) => {
+    // (the test `eq` makes, written alike: gzip shares it; no `button` test: another button fires no `click`)
+    const a = (e.target as Element).closest?.('a[href]:not([target]),a[href][target=_self]') as HTMLAnchorElement | null;
+    if (!s.d && !pg.x && a && !e.defaultPrevented && !['ctrl', 'meta', 'shift', 'alt'].some((k) => (e as any)[k + 'Key']) && ok(a)) {
+      e.preventDefault();
+      // (in a task: the rest module may run within this click, where a link's own click() does nothing)
+      (pg.wt ??= []).push(() => timeout(() => a.click()));
+      pg.nd!();
+    }
+  };
+  // (kept: once the rest module ran, or the page ended (a swap), it holds nothing; a removal cost RealWorld's home
+  // page the bytes its cap has left)
+  document.addEventListener('click', c);
+  return pg;
+}
+
+/**
+ * A page with same-page links (query-links.ts, the rest module's): until the rest module ran, a plain click on a link to
+ * this page's path with another query is held (`links`), not a page load, and followed in the page once it ran
+ * (e2e/links, Chromium at 4x CPU, a click at the first paint: 13 page loads in 20 without it; main installed its
+ * navigation in its mount). The link as the browser resolved it, against the page's URL (another origin with the same
+ * path: held, then the browser's). Returns the page.
+ */
+export const hold = (pg: Pg): Pg => links(pg, (a) => a.pathname == location.pathname && a.search != location.search);

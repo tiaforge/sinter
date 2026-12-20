@@ -245,13 +245,17 @@ describe('runtime byte budgets', () => {
 
   // task 1.12: the split. split.ts is what a split page's first render adds (the queue, the settle check, the rest
   // script); fail.ts, url-write.ts, res-page.ts and res-cache-write.ts are what moved to the rest module (over what
-  // the first render has). Recorded; the ceilings catch a runaway.
+  // the first render has). `hold`: what a page whose same-page links are the rest module's adds over that (split.ts
+  // `hold`, `links`). Recorded; the ceilings catch a runaway.
   test('split.ts; fail.ts, url-write.ts, res-page.ts, res-cache-write.ts: recorded', async () => {
     const shared = [`${rt}/core.ts`, `${rt}/env.ts`, `${rt}/req.ts`, `${rt}/res.ts`];
     const base = await gz(shared[0]!, shared.slice(1));
-    const over = async (f: string, also: string[] = []) => await gz(`${rt}/${f}`, [...also.map((x) => `${rt}/${x}`), ...shared]) - (also.length ? await gz(`${rt}/${also[0]}`, [...also.slice(1).map((x) => `${rt}/${x}`), ...shared]) : base);
+    const over = async (f: string, also: string[] = [], only?: string[]) => await gz(`${rt}/${f}`, [...also.map((x) => `${rt}/${x}`), ...shared], only) - (also.length ? await gz(`${rt}/${also[0]}`, [...also.slice(1).map((x) => `${rt}/${x}`), ...shared]) : base);
+    // (`hold`, a page with same-page links the rest module handles: over split.ts without it)
+    const sp = await over('split.ts', [], ['split', 'arrive']);
     const n = {
-      split: await over('split.ts'),
+      split: sp,
+      hold: await over('split.ts') - sp,
       fail: await over('fail.ts', ['api.ts', 'stored.ts']),
       'url-write': await over('url-write.ts', ['url.ts']),
       'res-page': await over('res-page.ts', ['res-pager.ts']),

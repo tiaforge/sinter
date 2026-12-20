@@ -71,6 +71,44 @@ describe('the split: before the rest module arrives', () => {
     expect(r.navigations).toEqual([new URL('/next', document.baseURI).href]);
   });
 
+  test('a same-page link clicked before it ran: held, then followed in the page once it ran, not loaded (split.ts `hold`)', async () => {
+    // (WebKit in CI: the first click on such a link, after the first paint, before the rest module ran, loaded the page;
+    // main's navigation was there from its mount)
+    const r = await render(`<p data-sn-text="$url.page ?? '1'"></p><a id="p2" href="?page=2">2</a><a id="p3" href="?page=3">3</a>
+      <a id="away" href="/other?page=2">away</a><a id="same" href="?">same</a><a id="new" href="?page=4" target="_blank">new</a>
+      <a id="h" href="?page=5" data-sn-on-click="$event.preventDefault()">h</a>`, { ...late, url: 'http://localhost/' });
+    const click = (id: string, o: MouseEventInit = {}) => {
+      const e = new MouseEvent('click', { bubbles: true, cancelable: true, ...o });
+      // (what the page leaves is stopped at the window: happy-dom would follow it)
+      const stop = (x: Event) => x.preventDefault();
+      let held = false;
+      const w = document.defaultView!, rec = (x: Event) => { held = x.defaultPrevented; stop(x); };
+      w.addEventListener('click', rec, { once: true });
+      r.root.querySelector(id)!.dispatchEvent(e);
+      w.removeEventListener('click', rec);
+      return held;
+    };
+    // the browser's: another path, the same query, a target, a modifier key
+    expect([click('#away'), click('#same'), click('#new'), click('#p2', { ctrlKey: true })]).toEqual([false, false, false, false]);
+    // held, each followed in order; a link with handlers is held by the queue, as before (its handler prevents it)
+    expect([click('#p2'), click('#p3'), click('#h')]).toEqual([true, true, true]);
+    await r.flush();
+    expect(r.url()).toBe('http://localhost/');
+    expect(text(r, 'p')).toBe('1');
+    app(r).rest();
+    // (clicked again in a task after it ran)
+    await r.advance(0);
+    await r.settle();
+    expect(r.navigations).toEqual([]);
+    expect(r.url()).toBe('http://localhost/?page=3');
+    expect(r.history()).toEqual(['http://localhost/', 'http://localhost/?page=2', 'http://localhost/?page=3']);
+    expect(text(r, 'p')).toBe('3');
+    // after it: same-page links as usual, nothing held
+    expect(click('#p2')).toBe(true);
+    await r.settle();
+    expect(r.url()).toBe('http://localhost/?page=2');
+  });
+
   test('navigate() to this page from a resource\'s `then`: in the page before the rest module ran, and after it (Caley mail)', async () => {
     // (Caley mail: the lists' `then` put the view in the URL with navigate(…, { replace: true }) before the rest module
     // ran; the browser loaded the page again, and every request of the first load was made twice)

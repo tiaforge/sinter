@@ -151,6 +151,29 @@ for (const name of browsers) {
     check('a script assigning the URL shown reloads', await read(), { url: '/?page=3', page: '3', marker: null });
     await Promise.all([page.waitForURL(base + '/other/', { timeout: 5000 }), click('other')]);
     check('a link to another page: a page load', { marker: await page.evaluate(() => window.__marker ?? null), loads: [...loads] }, { marker: null, loads: ['/', '/?page=3', '/other/'] });
+    // a same-page link clicked once the page is painted and loaded, before its navigation is there (frames delayed
+    // 300 ms: the rest module runs a frame and a task after the first render): held by the first render, then followed
+    // in the page (rt/split.ts `hold`), not a page load. Chromium only: it is the one this harness runs locally
+    if (name === 'chromium') {
+      const early = await browser.newPage(), eloads = [];
+      early.on('pageerror', (e) => errors.push(e.message));
+      early.on('request', (r) => { if (r.isNavigationRequest() && r.frame() === early.mainFrame()) eloads.push(new URL(r.url()).search || '/'); });
+      await early.addInitScript(() => {
+        const raf = requestAnimationFrame;
+        self.requestAnimationFrame = (f) => raf((t) => setTimeout(() => f(t), 300));
+        if (sessionStorage.clicked) return;
+        let fcp = false, loaded = false;
+        const go = () => { if (fcp && loaded && !self.__clicked) { self.__clicked = 1; sessionStorage.clicked = 1; self.__early = 1; document.getElementById('p2').click(); } };
+        new PerformanceObserver((l) => { if (l.getEntries().some((e) => e.name === 'first-contentful-paint')) { fcp = true; go(); } }).observe({ type: 'paint', buffered: true });
+        addEventListener('load', () => { loaded = true; go(); });
+      });
+      await early.goto(base + '/');
+      await early.waitForFunction(() => document.getElementById('page')?.textContent === '2', null, { timeout: 5000 }).catch(() => {});
+      await early.waitForTimeout(200);
+      const got = await early.evaluate(() => ({ url: location.pathname + location.search, page: document.getElementById('page')?.textContent, early: window.__early ?? null }));
+      check('a same-page link clicked at the first paint, before the navigation: held, then in the page', { ...got, loads: eloads }, { url: '/?page=2', page: '2', early: 1, loads: ['/'] });
+      await early.close();
+    }
   } catch (e) { steps.push(`✗ ${e.message.split('\n')[0]}`); failed++; }
   if (errors.length) { steps.push(`✗ errors: ${JSON.stringify(errors)}`); failed++; }
   console.log(`${name}:\n  ${steps.join('\n  ')}`);
