@@ -366,6 +366,10 @@ const fetchDoc = (url: string, signal: AbortSignal): Promise<XMLHttpRequest> => 
   x.send();
 });
 
+/** the first-render files loading for swaps, each with what takes its mount; `sn$w` as it was before the first */
+const runs = new Map<Element | null, (f: () => void) => void>();
+let w0: ((f: () => void) => void) | undefined;
+
 /**
  * The next page's first-render file, run without mounting: its `<template id="sn-f">` script cloned into the head; the
  * file hands its mount to `sn$w`. undefined: none (a page with nothing to run); false: it did not load or hand over.
@@ -378,11 +382,15 @@ async function code(doc: Document, base: URL): Promise<(() => void) | undefined 
   // (a URL relative to the page that resolves elsewhere from here: the clone keeps the attribute)
   if (!src || new URL(src, base).href != new URL(src, location.href).href) return false;
   let boot: (() => void) | undefined;
-  const s = document.importNode(x, true) as HTMLScriptElement, w = g.sn$w;
-  g.sn$w = (f: () => void) => { boot = f; };
+  const s = document.importNode(x, true) as HTMLScriptElement;
+  // (each file's hand-over its own, by the script running it: two swaps' files may load at once, a navigation started
+  // while the one before it waits for its file; restoring `sn$w` as each ends gave a file the other's hook, or the head
+  // file's, which mounted it outside the swap)
+  if (!runs.size) { w0 = g.sn$w; g.sn$w = (f: () => void) => { const r = runs.get(document.currentScript!); r ? r(f) : w0?.(f); }; }
+  runs.set(s, (f) => { boot = f; });
   try {
     await new Promise((ok, no) => { s.onload = ok; s.onerror = no; document.head.append(s); });
-  } catch { return false; } finally { g.sn$w = w; s.remove(); }
+  } catch { return false; } finally { runs.delete(s); if (!runs.size) g.sn$w = w0; s.remove(); }
   return boot ?? false;
 }
 

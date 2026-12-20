@@ -1396,7 +1396,9 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   same-origin URL of the list; the HTML fetched by `XMLHttpRequest` with `responseType = 'document'` (no HTML parsed from
   a string: Trusted Types hold without a policy; test/vite/trusted-types.test.ts); its first-render script cloned from
   its `sn-f` template (scripts the XHR parser made never run; a template's do once cloned, except in Gecko, which marks
-  the XHR parser's template scripts "already started" too, a flag a clone keeps) and run with `sn$w` set. With an
+  the XHR parser's template scripts "already started" too, a flag a clone keeps) and run with `sn$w` set (one hook while
+  any swap's file loads, which hands each file's mount to the swap that runs it, by `document.currentScript`: a
+  navigation started while the one before it waits for its file loads a second file at once; test/vite/swap-live-scripts.test.ts). With an
   absolute base, each page of a swap list has the list's first-render and rest files as `<template id="sn-s">` scripts
   in its head (html.ts `lib`, ~70 B gzip for e2e/permanent's five files), which a swap keeps: the next page's `sn-f` and
   `sn-r` scripts are replaced by clones of those before anything runs them (swap.ts `live`), so every engine runs

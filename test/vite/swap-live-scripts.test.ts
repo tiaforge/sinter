@@ -32,8 +32,11 @@ test.skipIf(!chromium)('the scripts a swap runs come from the page loaded, not f
   const first = (f: string) => /<template id="sn-f"><script async src="([^"]+)"/.exec(readFileSync(join(out, f), 'utf8'))?.[1] ?? /<script async src="([^"]+)"><\/script><\/body>/.exec(readFileSync(join(out, f), 'utf8'))?.[1];
   expect(lib('index.html')).toEqual(lib('b/index.html'));
   for (const f of ['index.html', 'b/index.html']) expect(lib('index.html')).toContain(first(f));
-  const server: Server = createServer((req, res) => {
+  // (the first-render files answered late, by path: ms)
+  const late = new Map<string, number>();
+  const server: Server = createServer(async (req, res) => {
     const path = new URL(req.url!, 'http://x').pathname;
+    if (late.has(path)) await new Promise((r) => setTimeout(r, late.get(path)));
     try {
       const file = path.endsWith('/') ? path + 'index.html' : extname(path) ? path : path + '.html';
       const body = readFileSync(join(out, file));
@@ -73,6 +76,42 @@ test.skipIf(!chromium)('the scripts a swap runs come from the page loaded, not f
       await p.waitForFunction(() => document.getElementById('a')?.textContent === 'A 1', null, { timeout: 3000 }).catch(() => {});
       expect(await p.textContent('#a')).toBe('A 1');
     }
+    // two clicks, the second before the first's swap is done (e2e/permanent "two clicks: the last one wins", Firefox at
+    // 2d818d99: a page load): to A, then to B, the page shown; B is swapped in again in place of the entry
+    await p.click('#go', { noWaitAfter: true });
+    await p.waitForFunction(() => location.pathname === '/b/' && document.getElementById('b'), null, { timeout: 5000 });
+    await p.evaluate(() => {
+      const w = window as any;
+      w.__m = 1;
+      w.__pages = [];
+      document.addEventListener('sn-page', (e) => w.__pages.push((e as CustomEvent).detail.kind));
+      const again = Object.assign(document.createElement('a'), { href: '/b/' });
+      document.body.append(again);
+      (document.getElementById('back') as HTMLElement).click();
+      again.click();
+    });
+    await p.waitForFunction(() => (window as any).__pages?.length && location.pathname === '/b/' && document.getElementById('b'), null, { timeout: 5000 }).catch(() => {});
+    expect(await p.evaluate(() => ({ path: location.pathname, m: (window as any).__m ?? null, pages: (window as any).__pages, b: !!document.getElementById('b') }))).toEqual({ path: '/b/', m: 1, pages: ['replace'], b: true });
+    // the same while the first swap's file is still loading: A's file comes before B's, each hands its own mount over
+    // (a hand-over taken by the other swap, or put back under the other's, was B's file mounting itself and the swap
+    // loading B: Firefox, where the second click came once A's file was requested)
+    late.set(new URL(first('index.html')!, base).pathname, 300);
+    late.set(new URL(first('b/index.html')!, base).pathname, 700);
+    await p.evaluate(() => {
+      const w = window as any;
+      w.__pages = [];
+      (document.getElementById('back') as HTMLElement).click();
+    });
+    // (A's file requested: its swap waits for it)
+    await p.waitForFunction((f) => [...document.head.querySelectorAll('script[src]')].some((x) => x.getAttribute('src') == f), first('index.html'), { timeout: 5000 });
+    await p.evaluate(() => { const a = Object.assign(document.createElement('a'), { href: '/b/' }); document.body.append(a); a.click(); });
+    await p.waitForFunction(() => (window as any).__pages?.length && document.getElementById('b'), null, { timeout: 5000 }).catch(() => {});
+    await p.waitForTimeout(800);
+    late.clear();
+    expect(await p.evaluate(() => ({ path: location.pathname, m: (window as any).__m ?? null, pages: (window as any).__pages, b: !!document.getElementById('b'), a: !!document.getElementById('a') }))).toEqual({ path: '/b/', m: 1, pages: ['replace'], b: true, a: false });
+    await p.click('#b');
+    await p.waitForFunction(() => document.getElementById('b')?.textContent === 'B 1', null, { timeout: 3000 }).catch(() => {});
+    expect(await p.textContent('#b')).toBe('B 1');
     // swaps only
     expect(docs).toEqual([]);
     expect(errors).toEqual([]);
