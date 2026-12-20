@@ -5,7 +5,8 @@ import { test, expect } from 'vitest';
 // came in that way, and inside a worktree each linked back to the main checkout, where an install or a clean then
 // changed the wrong tree
 test('the repository tracks no symbolic links', () => {
-  const links = execFileSync('git', ['ls-files', '-s'], { encoding: 'utf8' })
+  // (`safe.directory`: CI's container checks the repository out as another user, which git refuses to read otherwise)
+  const links = execFileSync('git', ['-c', 'safe.directory=*', 'ls-files', '-s'], { encoding: 'utf8' })
     .split('\n')
     .filter((l) => l.startsWith('120000 '))
     .map((l) => l.split('\t')[1]);
