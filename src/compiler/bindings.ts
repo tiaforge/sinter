@@ -22,7 +22,7 @@ import { usesEl, nestedSchema } from './ir-pieces.js';
 import { SECRET_AUTOCOMPLETE, FORM_CONTROLS, DURATION, duration, type METHODS } from './markup-names.js';
 import { useDepth } from './component-uses.js';
 import { inPageLanguage } from './finish.js';
-import { earlyOrigin } from './early-parts.js';
+import { earlyOrigin } from './request-parts.js';
 
 /**
  * Whether a `<meta>`'s sinter attributes may stay: only `data-sn-attr`, on a meta with a literal

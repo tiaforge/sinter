@@ -6,7 +6,7 @@ import * as parse5 from 'parse5';
 import type { DefaultTreeAdapterMap } from 'parse5';
 import { keptOf } from './finish.js';
 import { unsizedFix } from './bindings.js';
-import { predictable } from './early-parts.js';
+import { predictable } from './request-parts.js';
 import type { NodeDef, ResourceDef, Binding } from '../ir.js';
 import { devBinding } from './walk.js';
 import { shows } from './status-eval.js';

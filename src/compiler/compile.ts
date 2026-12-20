@@ -33,7 +33,8 @@ import { expandConstants, siteKey, prefold, minify, snapshot, layoutOptions, lay
 import { computeCalls, liveJobs, type ComputeJob } from './compute.js';
 import { fileScripts, declareLayers, addPlaceholders, placeholders, markLowPriority, dropConstants, anchors, shareTemplates, signedInGuard, placeTemplates, fixedDeps, runtimeReasons, linkStyles, injectScript, urlArrays, checkUrlArrays, checkListWrites, urlReads, ownPaths, checkDroppedQuery, seesSameLink, fileJson, embedSlots } from './finish.js';
 import { applyAliases } from './aliases.js';
-import { earlyParts, prefetchParts } from './early-parts.js';
+import { earlyParts } from './early-parts.js';
+import { prefetchParts } from './request-parts.js';
 import { planSpace } from './space.js';
 import { EARLY_FORMATTERS, isContentNsModule } from './markup-names.js';
 import { parsedDocument } from './parse-caches.js';

@@ -16,7 +16,7 @@ import { RENDER_STATS } from './evaluation.js';
 import { INERT_FILLS, OWN_SCRIPTS, RENDERED_FILE, REWROTE, MARKED, SCOPED, WRITTEN } from './node-marks.js';
 import { SHARED } from './parse-caches.js';
 import { foldValues, foldGain } from './prerender.js';
-import { firstPrefetch } from './early-parts.js';
+import { firstPrefetch } from './request-parts.js';
 import { foldedState } from './second-pass.js';
 import { isSecondPass, unclean } from './hand-off.js';
 import { auditing, setAuditing } from './route-switches.js';
