@@ -3,6 +3,7 @@
 import { expect, test, vi } from 'vitest';
 import { render } from '../../src/testing/index.js';
 import { Component } from '../../src/components.js';
+import { nextCode } from '../helpers/next-code.js';
 
 const RING = `<template data-sn-props="{ done: number; open: number }" data-sn-emits="{ pick: string }">
   <figure data-sn-state="{ clicks: 0 }">
@@ -77,7 +78,8 @@ test('a script without the class named after the component, or a default export,
   files['/p/src/components/task-ring.ts'] = 'export class TaskRing {}';
   const ok = compile('<task-ring></task-ring>', { file: '/p/i.html', root: '/p', dev: false, helpers: { module: null, names: [], namespaces: {} }, readFile: (f) => { if (f in files) return files[f]!; throw new Error('missing'); } });
   expect(ok.diagnostics).toEqual([]);
-  expect(ok.module).toContain("import { TaskRing as $cm$task_ring } from \"/src/components/task-ring.ts\";");
+  expect(nextCode('<task-ring></task-ring>', { file: '/p/i.html', root: '/p', dev: false, helpers: { module: null, names: [], namespaces: {} }, readFile: (f) => { if (f in files) return files[f]!; throw new Error('missing'); } }).code)
+    .toContain("import { TaskRing as $cm$task_ring } from \"/src/components/task-ring.ts\";");
 });
 
 test('a script that throws in production: the error reaches the console, the rest of the page renders', async () => {

@@ -4,6 +4,7 @@ import { compile } from '../../src/compiler/index.js';
 import { configure, loginRedirect, onUnauthorized } from '../../src/index.js';
 import { render, mockRequests, mockStream } from '../../src/testing/index.js';
 import type { Transport } from '../../src/runtime/app.js';
+import { nextCode } from '../helpers/next-code.js';
 
 afterEach(() => configure({ request: [], onError: null, sessionProbe: null, transport: null }));
 
@@ -802,7 +803,7 @@ test('heartbeat: the compiler checks the value', () => {
   const page = (v: string) => `<sn-resource name="jobs" src="/api/jobs"></sn-resource><sn-sync src="/api/events" heartbeat="${v}"><sn-event name="x" resource="jobs" op="refresh"></sn-event></sn-sync><p data-sn-text="jobs"></p>`;
   const ok = compile(page('30s'), opts);
   expect(ok.diagnostics).toEqual([]);
-  expect(ok.module).toContain('"heartbeat":30000');
+  expect(nextCode(page('30s'), opts).code).toMatch(/sync\(pg, [^\n]*\], 30000\);/);
   const errors = (v: string) => compile(page(v), opts).diagnostics.map((d) => `${d.code} ${d.message}`);
   expect(errors('500ms')).toEqual(['SN401 `heartbeat` must be at least `1s`']);
   for (const v of ['', 'often', '30']) expect(errors(v)).toEqual([expect.stringMatching(/^SN401 `heartbeat` takes how often the server sends/)]);

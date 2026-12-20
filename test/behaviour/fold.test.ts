@@ -2,16 +2,18 @@
 // or a state initializer whose arguments are build-time constants runs in the compiler when the static check
 // lets it, and its plain-data result joins the constants; `file:` values are constants too.
 import { describe, expect, test } from 'vitest';
-import { compile, type CompileOptions } from '../../src/compiler/index.js';
+import { compile, type CompileOptions, type CompileResult } from '../../src/compiler/index.js';
+import type { GeneratedPage } from '../../src/next/gen/index.js';
 import { compileParts } from '../../src/compiler/passes.js';
 import { firstPaint, render } from '../../src/testing/index.js';
 import type { FoldVerdict } from '../../src/fold-check.js';
+import { nextCode } from '../helpers/next-code.js';
 
 const yes: FoldVerdict = { fold: true };
 const no = (reason: string): FoldVerdict => ({ fold: false, reason, file: '/p/src/lib/x.ts', line: 3, col: 7, chain: ['stamp'] });
 
-/** compiles a page under /p as a build does, with the helpers given (values and verdicts) */
-function build(html: string, helpers: Record<string, [unknown, FoldVerdict]>, o: Partial<CompileOptions> = {}, files: Record<string, string> = {}) {
+/** the options a build compiles a page under /p with, the helpers given (values and verdicts) */
+function options(helpers: Record<string, [unknown, FoldVerdict]>, o: Partial<CompileOptions> = {}, files: Record<string, string> = {}): CompileOptions {
   const names = Object.keys(helpers).filter((k) => !k.includes('.'));
   const ns: Record<string, { module: string; members: string[] }> = {};
   const values: Record<string, unknown> = {}, fold = new Map<string, FoldVerdict>();
@@ -20,11 +22,23 @@ function build(html: string, helpers: Record<string, [unknown, FoldVerdict]>, o:
     if (b) { (ns[a] ??= { module: `/src/${a}.ts`, members: [] }).members.push(b); ((values[a] ??= {}) as Record<string, unknown>)[b] = v; fold.set(`${a}$${b}`, verdict); }
     else { values[a] = v; fold.set(a, verdict); }
   }
-  return compile(html, {
+  return {
     file: '/p/index.html', root: '/p', dev: true, prerender: true,
     helpers: { module: '/src/sinter.helpers.ts', names, namespaces: ns },
     readFile: (f) => { const t = files[f.replace(/^\/p\//, '')]; if (t === undefined) throw new Error(`no such file: ${f}`); return t; },
     helperValues: values, helperFold: fold, ...o,
+  };
+}
+/**
+ * compiles a page under /p as a build does, with the helpers given; `next`: the page as the next back end generates it,
+ * with its draw module, and `code` its module (compiled when read: a compile calls the helpers)
+ */
+function build(html: string, helpers: Record<string, [unknown, FoldVerdict]>, o: Partial<CompileOptions> = {}, files: Record<string, string> = {}) {
+  const opts = options(helpers, o, files);
+  let next: GeneratedPage | undefined;
+  return Object.defineProperties(compile(html, opts) as CompileResult & { readonly next: GeneratedPage; readonly code: string }, {
+    next: { get: () => (next ??= nextCode(html, opts, { draw: true }).page) },
+    code: { get: () => (next ??= nextCode(html, opts, { draw: true }).page).code ?? '' },
   });
 }
 const errors = (out: ReturnType<typeof build>) => out.diagnostics.filter((d) => d.severity === 'error').map((d) => `${d.code} ${d.message}`);
@@ -36,7 +50,7 @@ describe('a helper call over constants runs at build time', () => {
     const out = build(`<main data-sn-state="{ name: 'ada' }"><p data-sn-text="upper(name)"></p></main>`, { upper: [upper, yes] });
     expect(errors(out)).toEqual([]);
     expect(out.html).toContain('<p>ADA</p>');
-    expect(out.module).not.toContain('upper');
+    expect(out.code).not.toContain('upper');
   });
 
   test('in a state initializer, a namespace member, a let over a helper, and the list of a loop that unrolls', () => {
@@ -47,7 +61,7 @@ describe('a helper call over constants runs at build time', () => {
     expect(errors(out)).toEqual([]);
     expect(out.html).toContain('<h1>Hello World</h1>');
     expect(out.html).toMatch(/<li>Hello<\/li><li>World<\/li>/);
-    expect(out.module).not.toMatch(/fmt\$title|split/);
+    expect(out.code).not.toMatch(/fmt\$title|split/);
   });
 
   test('a page calls a helper once per arguments (and once more for the check), whatever its passes evaluate; the next page again', () => {
@@ -81,7 +95,7 @@ describe('a helper call over constants runs at build time', () => {
     const out = build(`<main data-sn-state="{ n: '' }"><button data-sn-on-click="n = upper('x')"></button><p data-sn-text="n"></p></main>`, { upper: [(s: string) => { calls++; return s.toUpperCase(); }, yes] });
     expect(errors(out)).toEqual([]);
     expect(calls).toBe(0);
-    expect(out.module).toContain('upper');
+    expect(out.code).toContain('upper');
   });
 
   test('a helper the static check does not let fold stays in the browser, and SN322 says why on a static page', () => {
@@ -102,7 +116,7 @@ describe('a helper call over constants runs at build time', () => {
       '`boom()` threw at build time (nope), so this call stays in the browser',
     ]);
     expect(out.diagnostics.find((d) => d.code === 'SN534')!.severity).toBe('warning');
-    expect(out.module).toMatch(/boom/);
+    expect(out.code).toMatch(/boom/);
     // a production build does not warn
     expect(warnings(build(`<main data-sn-state="{ s: 'x' }"><p data-sn-text="boom(s)"></p></main>`, { boom: [() => { throw new Error('nope'); }, yes] }, { dev: false }))).toEqual([]);
     // and runs each call twice too: a helper that changes between calls in a way the static check cannot see stays in the browser
@@ -110,7 +124,7 @@ describe('a helper call over constants runs at build time', () => {
     const prod = build(`<main data-sn-state="{ s: 'x' }"><p data-sn-text="drift(s)"></p><i data-sn-text="upper(s)"></i></main>`, { drift: [() => String(m++), yes], upper: [upper, yes] }, { dev: false });
     expect(prod.html).toContain('<i>X</i>');
     expect(prod.html).not.toMatch(/<p>\d<\/p>/);
-    expect(prod.module).toMatch(/drift/);
+    expect(prod.code).toMatch(/drift/);
   });
 
   test('render() and firstPaint() fold too: a helper whose own source reads only its arguments', async () => {
@@ -131,10 +145,11 @@ describe('a folded value the browser still reads is written once, as embedded da
     const out = build(page, { titled: [titled, yes] }, { early: { module: null } });
     expect(errors(out)).toEqual([]);
     expect(out.html).toMatch(/<script type="application\/json" data-sn="(\d+)">"Hello World"<\/script>/);
-    const id = /data-sn="(\d+)">"Hello World"/.exec(out.html)![1];
-    expect(out.module).toContain(`$.$d(${id})`);
-    expect(out.module).not.toContain('titled');
-    expect(out.early ?? '').not.toContain('titled');
+    // (next: the embedded value at the end of the body; the draw module is the early file)
+    const id = /data-sn="(\d+)">"Hello World"/.exec(out.next.html)![1];
+    expect(out.code).toContain(`$.$d(${id})`);
+    expect(out.code).not.toContain('titled');
+    expect(out.next.draw ?? '').not.toContain('titled');
   });
 
   test('a helper that returns `undefined` for a field the browser still reads: not embedded (JSON has no such value), the browser calls it', async () => {
@@ -145,7 +160,7 @@ describe('a folded value the browser still reads is written once, as embedded da
       const out = build(html, { pick: [pick, yes] }, { early: { module: null }, dev });
       expect(errors(out)).toEqual([]);
       expect(out.html).not.toMatch(/<script type="application\/json" data-sn="\d+">/);
-      expect(out.module).toContain('pick');
+      expect(out.code).toContain('pick');
     }
     const r = await render(html, { helpers: { pick } });
     r.root.querySelector<HTMLElement>('#t')!.click();
@@ -283,6 +298,6 @@ describe('file: values are constants', () => {
     expect(errors(out)).toEqual([]);
     expect(out.html).toContain('<i>hello there</i>');
     expect(out.html).toContain('"hello there"</script>');
-    expect(out.module).toContain('$.$r.intro');
+    expect(out.code).toContain('$.$r.intro');
   });
 });

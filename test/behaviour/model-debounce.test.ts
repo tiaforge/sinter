@@ -4,6 +4,7 @@
 import { expect, test } from 'vitest';
 import { compile } from '../../src/compiler/index.js';
 import { mockRequests, render } from '../../src/testing/index.js';
+import { nextCode } from '../helpers/next-code.js';
 
 const input = (el: HTMLInputElement, v: string) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); };
 
@@ -71,11 +72,17 @@ test('the compiler: milliseconds; data-sn-debounce stays the action\'s, data-sn-
   expect(d('<input data-sn-model="q" data-sn-model-debounce="0.3s">').diagnostics).toEqual([]);
   const m = d('<input data-sn-model="q" data-sn-put="/api/q" data-sn-body="{ q }" data-sn-debounce="300">');
   expect(m.diagnostics).toEqual([]);
-  expect(m.module).not.toMatch(/"k":"model"[^}]*"ms":300/);
+  // (next: the model's handler entry `{ r: read, … }` has its own `d`, the action's `act({ … })` its own)
+  const code = (html: string) => nextCode(`<div data-sn-state="{ q: '' }">${html}</div>`, { file: '/p/x.html', root: '/p', dev: false, readFile: () => '', helpers: { module: null, names: [], namespaces: {} } }).code;
+  const m$ = code('<input data-sn-model="q" data-sn-put="/api/q" data-sn-body="{ q }" data-sn-debounce="300">');
+  expect(m$).not.toMatch(/r: read, [^\n]*, d: \d+ \}, \{ e: "change"/);
+  expect(m$).toMatch(/act\(\{[^\n]*, d: 300 \}\)/);
   // the model and the action each wait by their own attribute, together
   const both = d('<input data-sn-model="q" data-sn-put="/api/q" data-sn-body="{ q }" data-sn-debounce="800" data-sn-model-debounce="200">');
   expect(both.diagnostics).toEqual([]);
-  expect(both.module).toMatch(/"k":"model"[^}]*"ms":200/);
+  const both$ = code('<input data-sn-model="q" data-sn-put="/api/q" data-sn-body="{ q }" data-sn-debounce="800" data-sn-model-debounce="200">');
+  expect(both$).toMatch(/r: read, [^\n]*, d: 200 \}, \{ e: "change"/);
+  expect(both$).toMatch(/act\(\{[^\n]*, d: 800 \}\)/);
   // plain data-sn-debounce on a model alone names the attribute it takes
   expect(d('<input data-sn-model="q" data-sn-debounce="200">').diagnostics.map((x) => x.message)).toEqual(['`data-sn-debounce` delays an action\'s trigger, and this element has none; delay the model with `data-sn-model-debounce="200"`']);
   // with a model and a handler: each part named with its own attribute, the model's only if missing

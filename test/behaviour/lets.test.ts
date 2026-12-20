@@ -4,7 +4,8 @@
 // writes, store functions, emit(), nested events, in the middle of a flush, after the takeover of an early
 // render; a let may wait for a helper module that reaches a lazy package.
 import { describe, expect, test } from 'vitest';
-import { compile } from '../../src/compiler/index.js';
+import { compile, type CompileOptions } from '../../src/compiler/index.js';
+import { nextCode } from '../helpers/next-code.js';
 import { firstPaint, mockRequests, mockStream, render } from '../../src/testing/index.js';
 import { configure } from '../../src/index.js';
 import { memo } from '../../src/memo.js';
@@ -241,13 +242,13 @@ describe('a let over a helper: its expression, at every read', () => {
 
   test('a let over a helper compiles inlined, as any let: no cache, no feature module', () => {
     const helpers = { module: '/src/sinter.helpers.ts', names: ['fmt'], namespaces: { crunch: { module: '/src/crunch.ts', members: ['parse'] } } };
-    const out = compile(`<main data-sn-state="{ s: 'x' }" data-sn-let="{ a: crunch.parse(s), b: s.length, c: [s].map((v) => fmt(v)) }"><i data-sn-text="a"></i><i data-sn-text="b"></i><i data-sn-text="c"></i></main>`,
-      { file: '/p/index.html', root: '/p', dev: false, helpers, readFile: () => { throw new Error('none'); } });
-    expect(out.module).toContain('crunch$parse($.$s0.s)');
-    expect(out.module).toContain('($) => ($.$s0.s.length)');
-    expect(out.module).toContain('($) => (([$.$s0.s].map((v) => fmt(v))))');
-    expect(out.module).not.toContain('$.$c(');
-    expect(out.module).not.toContain('sinter/lets');
+    const code = nextCode(`<main data-sn-state="{ s: 'x' }" data-sn-let="{ a: crunch.parse(s), b: s.length, c: [s].map((v) => fmt(v)) }"><i data-sn-text="a"></i><i data-sn-text="b"></i><i data-sn-text="c"></i></main>`,
+      { file: '/p/index.html', root: '/p', dev: false, helpers, readFile: () => { throw new Error('none'); } }).code;
+    expect(code).toContain('crunch$parse($.$s0.s)');
+    expect(code).toContain('($) => ($.$s0.s.length)');
+    expect(code).toContain('($) => (([$.$s0.s].map((v) => fmt(v))))');
+    expect(code).not.toContain('$.$c(');
+    expect(code).not.toContain('next/lazy');
   });
 });
 
@@ -377,13 +378,14 @@ describe('a let may wait for a lazy helper module', () => {
     expect(r.root.querySelector('p')!.textContent).toBe('3');
     // the compiled page: the module is loaded by a function of the table, never imported
     const helpers = { module: '/src/sinter.helpers.ts', names: [], namespaces: { crunch: { module: '/src/lib/crunch.ts', members: ['parse', 'headings'] }, toc: { module: '/src/lib/toc.ts', members: ['list'] } } };
-    const out = compile('<main data-sn-state="{ s: \'x\' }" data-sn-let="{ doc: crunch.parse(s) }"><i data-sn-text="doc"></i><b data-sn-text="toc.list(s)"></b></main>',
-      { file: '/p/index.html', root: '/p', dev: false, helpers, readFile: () => { throw new Error('none'); }, lazyModule: (x) => (x === '/src/lib/crunch.ts' ? ['fakelib'] : []) });
-    expect(out.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
-    expect(out.module).not.toMatch(/import \{[^}]*parse[^}]*\} from "\/src\/lib\/crunch\.ts"/);
-    expect(out.module).toContain('import { list as toc$list } from "/src/lib/toc.ts";');
-    expect(out.module).toContain('const $lh$0 = $laterH(() => import("/src/lib/crunch.ts"), [$lp$0], "__SN_CHUNK__/p/src/lib/crunch.ts__", import.meta.url);');
-    expect(out.module).toContain('$.$z(0, "parse")');
+    const o: CompileOptions = { file: '/p/index.html', root: '/p', dev: false, helpers, readFile: () => { throw new Error('none'); }, lazyModule: (x) => (x === '/src/lib/crunch.ts' ? ['fakelib'] : []) };
+    const html = '<main data-sn-state="{ s: \'x\' }" data-sn-let="{ doc: crunch.parse(s) }"><i data-sn-text="doc"></i><b data-sn-text="toc.list(s)"></b></main>';
+    expect(compile(html, o).diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
+    const code = nextCode(html, o).code;
+    expect(code).not.toMatch(/import \{[^}]*parse[^}]*\} from "\/src\/lib\/crunch\.ts"/);
+    expect(code).toContain('import { list as toc$list } from "/src/lib/toc.ts";');
+    expect(code).toMatch(/const \$lh\$0 = \w+\(\(\) => import\("\/src\/lib\/crunch\.ts"\), \[\$lp\]\);/);
+    expect(code).toContain('$.$z(0, "parse")');
   });
 });
 

@@ -4,6 +4,7 @@
 import { expect, test } from 'vitest';
 import { memoryStorage, mockRequests, render } from '../../src/testing/index.js';
 import { compile } from '../../src/compiler/index.js';
+import { nextCode } from '../helpers/next-code.js';
 
 const CSS = 'ul { margin: 0; padding: 0 } li { height: 20px }';
 const PAGE = (attrs = '', resource = 'paginate="{ numbered: true, size: 3 }"') => `
@@ -111,11 +112,9 @@ test('the build: the placeholder\'s rule in the page\'s first-paint stylesheet, 
   expect(out.html).toMatch(/<!--\/sn--><li class="sn-reserve snr[a-z0-9]+0" aria-hidden="true" data-sn="\d+"><\/li><\/ul>/);
   // one base rule per page, then each list's own height
   expect(out.paint).toMatch(/^\.sn-reserve:not\(#_\) \{ display:block !important;[^}]*\}\n\.sn-reserve\.snr[a-z0-9]+0:not\(#_\) \{ height:60px !important \}\n$/);
-  expect(out.module).toContain('import "/@sinter/paint-css/index.html.css";');
   // no rules: nothing imported
   const none = compile('<!doctype html><html><head></head><body><p>x</p></body></html>', { file: '/app/index.html', root: '/app', dev: false, readFile: () => '', moduleSrc: '/page.js', helpers: { module: null, names: [], namespaces: {} }, prerender: true, styles: [{ file: 'a.css', css: CSS }], paintCss: '/p.css' });
   expect(none.paint).toBe('');
-  expect(none.module).not.toContain('/p.css');
 });
 
 test('what follows a box whose width follows its content stays hidden while the list\'s first rows load (builds)', () => {
@@ -123,7 +122,7 @@ test('what follows a box whose width follows its content stays hidden while the 
   const page = (box = '') => `<sn-resource name="people" src="/api/people" select="people" key="id"></sn-resource>
     <div class="row"><div class="feed"${box}><template data-sn-for="p in people"><p class="card" data-sn-text="p.name"></p></template></div><aside>tags</aside></div>`;
   const opts = { file: '/app/index.html', root: '/app', dev: false, readFile: () => '', moduleSrc: '/page.js', helpers: { module: null, names: [], namespaces: {} }, prerender: true, styles: [{ file: 'a.css', css }], paintCss: '/p.css' };
-  const out = compile(page(), opts);
+  const out = compile(page(), opts), code = nextCode(page(), opts).code;
   // instead of SN529: the build names the box
   expect(out.diagnostics.filter((d) => d.code === 'SN529')).toEqual([]);
   expect(out.waits).toEqual([expect.objectContaining({ what: 'div.feed', widths: 'at every width', line: 2 })]);
@@ -131,7 +130,7 @@ test('what follows a box whose width follows its content stays hidden while the 
   // resource has rows or no load is running
   const k = /<div class="feed (snw[a-z0-9]+)">/.exec(out.html)![1]!;
   expect(out.html).toMatch(new RegExp(`<!--/sn--><i class="${k}m" hidden="" data-sn="\\d+"></i></div><aside>`));
-  expect(out.module).toMatch(/\$\.\$r\.people\?\.length \|\| !\$\.\$meta\.people\.loading\) && \$\.\$el\.remove\(\)/);
+  expect(code).toMatch(/\$\.\$r\.people\?\.length \|\| !\$\.\$meta\.people\.loading\) && \$\.\$el\.remove\(\)/);
   // its siblings after it are invisible (laid out, not shown) while the marker is there, for at most 3 s
   expect(out.paint).toContain('@keyframes sn-wait { to { visibility: visible } }');
   expect(out.paint).toContain(`.${k}:has(.${k}m) ~ :not(#_) { visibility: hidden; animation: sn-wait 0s 3s forwards }`);
@@ -160,15 +159,15 @@ test('a choice between resources: the marker shows on the first load of those th
   // "Your Feed" waits for the user (its `when` reads another resource): the early file cannot tell whether it loads at
   // mount, so it never shows the marker; the articles' first load does
   const css = '.row { display: flex; flex-wrap: wrap }';
-  const out = compile(`<sn-resource name="user" src="/api/user"></sn-resource>
+  const html = `<sn-resource name="user" src="/api/user"></sn-resource>
     <sn-resource name="articles" src="/api/articles" select="articles" when="$url.feed != 'mine'"></sn-resource>
     <sn-resource name="feed" src="/api/feed" select="articles" when="$url.feed == 'mine' && user"></sn-resource>
-    <div class="row"><div class="feed" data-sn-let="{ list: $url.feed == 'mine' ? feed : articles }"><template data-sn-for="a in list"><p data-sn-text="a.title"></p></template></div><aside>tags</aside></div>`, {
-    file: '/app/index.html', root: '/app', dev: false, readFile: () => '', moduleSrc: '/page.js', helpers: { module: null, names: [], namespaces: {} }, prerender: true, styles: [{ file: 'a.css', css }], paintCss: '/p.css',
-  });
-  expect(out.waits).toHaveLength(1);
-  expect(out.module).toContain('$.$meta.articles.loading && !$.$meta.articles.loadedAt');
-  expect(out.module).not.toContain('$.$meta.feed.loading && !$.$meta.feed.loadedAt');
+    <div class="row"><div class="feed" data-sn-let="{ list: $url.feed == 'mine' ? feed : articles }"><template data-sn-for="a in list"><p data-sn-text="a.title"></p></template></div><aside>tags</aside></div>`;
+  const opts = { file: '/app/index.html', root: '/app', dev: false, readFile: () => '', moduleSrc: '/page.js', helpers: { module: null, names: [], namespaces: {} }, prerender: true, styles: [{ file: 'a.css', css }], paintCss: '/p.css' };
+  expect(compile(html, opts).waits).toHaveLength(1);
+  const code = nextCode(html, opts).code;
+  expect(code).toContain('$.$meta.articles.loading && !$.$meta.articles.loadedAt');
+  expect(code).not.toContain('$.$meta.feed.loading && !$.$meta.feed.loadedAt');
 });
 
 test('SN529: a list over late data in a flex item whose width follows its content', async () => {

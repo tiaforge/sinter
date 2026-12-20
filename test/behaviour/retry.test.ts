@@ -6,6 +6,7 @@ import { configure } from '../../src/index.js';
 import { compile } from '../../src/compiler/index.js';
 import { retry } from '../../src/retry.js';
 import { mockRequests, render, type RecordedCall, type RouteResponse } from '../../src/testing/index.js';
+import { nextCode } from '../helpers/next-code.js';
 
 afterEach(() => configure({ request: [], onError: null, sessionProbe: null, retry: null }));
 
@@ -309,7 +310,7 @@ test('the compiler: a policy name, on any action', () => {
   const opts = { file: '/x/i.html', root: '/x', dev: false, helpers: { module: null, names: [], namespaces: {} }, actions: { module: '/x/a.js', names: ['x'], namespaces: {} }, readFile: () => '' };
   const errors = (html: string) => compile(html, opts).diagnostics.map((d) => `${d.code} ${d.message}`);
   expect(errors('<button data-sn-post="/api/x" data-sn-retry="drafts">x</button>')).toEqual([]);
-  expect(compile('<button data-sn-post="/api/x" data-sn-retry="drafts">x</button>', opts).module).toContain('"retry":"drafts"');
+  expect(nextCode('<button data-sn-post="/api/x" data-sn-retry="drafts">x</button>', opts).code).toMatch(/act\(\{[^\n]*\br: "drafts"/);
   expect(errors('<button data-sn-post="/api/x" data-sn-retry>x</button>')).toEqual([expect.stringMatching(/^SN401 `data-sn-retry` takes the name of a retry policy/)]);
   expect(errors('<button data-sn-call="x()" data-sn-retry="drafts">x</button>')).toEqual([]);
   expect(errors('<button data-sn-retry="drafts">x</button>')).toEqual([expect.stringMatching(/^SN102 `data-sn-retry` needs an action on the same element/)]);

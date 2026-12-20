@@ -3,8 +3,8 @@
 // sees `this.early` and keeps what is there. Where the early script cannot render it, the script renders at mount.
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { compile } from '../../src/compiler/index.js';
-import { earlyModule } from '../../src/compiler/index.js';
 import { mockRequests, render } from '../../src/testing/index.js';
+import { nextCode } from '../helpers/next-code.js';
 
 const VIEW = '<template data-sn-props="{ text?: string | null }"><div class="v"></div></template>';
 const PAGE = (data: string | null, use = '<x-view data-sn-with="{ text: c?.t }"></x-view>') => `<!doctype html><html><head>${data === null ? '' : `<script type="application/json" data-sn-resource="c">${data}</script>`}</head><body>
@@ -72,20 +72,18 @@ const files = (early: string | null): Record<string, string> => ({
   '/p/src/components/x-view.ts': 'export class XView { connected() { this.root.innerHTML = "…"; } }',
   ...(early === null ? {} : { '/p/src/components/x-view.early.ts': early }),
 });
-const build = (html: string, f: Record<string, string>) => compile(html, {
-  file: '/p/page.html', root: '/p', dev: false, early: { module: null }, observe: true,
-  readFile: (p) => { if (!(p in f)) throw new Error('missing'); return f[p]!; },
+const opts = (f: Record<string, string>) => ({
+  file: '/p/page.html', root: '/p', dev: false,
+  readFile: (p: string) => { if (!(p in f)) throw new Error('missing'); return f[p]!; },
   helpers: { module: null, names: [], namespaces: {} },
 });
+const build = (html: string, f: Record<string, string>) => compile(html, { ...opts(f), early: { module: null }, observe: true });
 
-test('only a page whose use renders early imports the renderer', () => {
+test('a page whose use renders early imports the renderer', () => {
   const on = build(PAGE('{"t":"a"}'), files('export default () => {};'));
   expect(on.diagnostics).toEqual([]);
-  expect(on.early).toContain('import $er$x_view from "/src/components/x-view.early.ts";');
-  // its props wait for data: nothing early of it
-  const off = build(PAGE(null), files('export default () => {};'));
-  expect(off.early ?? '').not.toContain('x-view.early');
-  expect(earlyModule(null, { helpers: { module: null, names: [], namespaces: {} } })).toBeNull();
+  // (next: the draw module; test/next/early-renderers.test.ts)
+  expect(nextCode(PAGE('{"t":"a"}'), opts(files('export default () => {};')), { draw: true }).page.draw).toMatch(/import \{ default as \w+ \} from "\/src\/components\/x-view\.early\.ts";/);
 });
 
 test('SN543: a script-filled component without an early renderer where its props are known early; SN312 for one with no default export', () => {

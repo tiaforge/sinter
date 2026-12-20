@@ -2,25 +2,28 @@
 // function returns the values in the order of the names, listed once per distinct list (`ir.sg`), and the
 // runtime writes those that changed. It must write exactly what one binding per property wrote.
 import { describe, expect, test } from 'vitest';
-import { compile } from '../../src/compiler/index.js';
+import { compileParts, type CompileOptions } from '../../src/compiler/index.js';
 import { render } from '../../src/testing/index.js';
+import { nextCode } from '../helpers/next-code.js';
 
 const STYLES = `{ color: s.color, 'font-size': s['font-size'], 'margin-top': s['margin-top'] }`;
 
 describe('style groups', () => {
   test('one binding per element, the names listed once for elements with the same list', () => {
     // (both objects written by the handler: nothing here is a build-time constant)
-    const out = compile(`<!doctype html><html><head></head><body><div data-sn-state="{ s: { color: 'red' }, t: { color: 'blue' }, w: 1 }"><i id="w" data-sn-on-click="s = t; t = s; w = 2"></i>
-      <p data-sn-style="${STYLES}"></p><p data-sn-style="${STYLES.replace(/\bs\b/g, 't')}"></p><b data-sn-style="{ color: s.color, width: w + 'px' }"></b></div></body></html>`, {
+    const html = `<!doctype html><html><head></head><body><div data-sn-state="{ s: { color: 'red' }, t: { color: 'blue' }, w: 1 }"><i id="w" data-sn-on-click="s = t; t = s; w = 2"></i>
+      <p data-sn-style="${STYLES}"></p><p data-sn-style="${STYLES.replace(/\bs\b/g, 't')}"></p><b data-sn-style="{ color: s.color, width: w + 'px' }"></b></div></body></html>`;
+    const opts: CompileOptions = {
       file: '/p/index.html', root: '/p', dev: false, prerender: true, helpers: { module: null, names: [], namespaces: {} }, readFile: () => { throw new Error('no files'); },
-    });
-    expect(out.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
-    const ir = JSON.parse(/const ir = (.*);\n/.exec(out.module)![1]!) as { roots: Array<{ b: Array<{ k: string; g?: number; n?: string }> }>; sg: string[][] };
+    };
+    const parts = compileParts(html, { ...opts, backend: 'next' });
+    expect(parts.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
+    const ir = parts.ir as unknown as { roots: Array<{ b: Array<{ k: string; g?: number; n?: string }> }>; sg: string[][] };
     const styles = ir.roots.flatMap((n) => n.b).filter((b) => b.k === 'style');
     expect(styles.map((b) => [b.g, b.n])).toEqual([[0, undefined], [0, undefined], [1, undefined]]);
     expect(ir.sg).toEqual([['color', 'font-size', 'margin-top'], ['color', 'width']]);
     // one object read under its own names: read once
-    expect(out.module).toMatch(/\(\(o\) => \[o\.color, o\["font-size"\], o\["margin-top"\]\]\)\(\$\./);
+    expect(nextCode(html, opts).code).toMatch(/\(\(o\) => \[o\.color, o\["font-size"\], o\["margin-top"\]\]\)\(\$\./);
   });
 
   test('values follow state; null removes; a style object changed in place is written', async () => {

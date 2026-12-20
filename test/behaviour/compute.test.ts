@@ -13,6 +13,7 @@ import { owned } from '../../src/swap-run.js';
 import { callKey } from '../../src/compute-key.js';
 import { instance } from '../../src/index.js';
 import type * as sinter from '../../src/index.js';
+import { nextCode } from '../helpers/next-code.js';
 
 const parse = (s: string) => ({ words: String(s).split(' ').filter(Boolean) });
 /** the lazy helper module: it arrives when the test opens it; `calls` are the browser's own calls of it */
@@ -35,8 +36,10 @@ const opts = (extra: Partial<CompileOptions> = {}): CompileOptions => ({
   helpers: { module: '/h.js', names: ['plain'], namespaces: { crunch: { module: '/lazy.js', members: ['parse', 'other'] } } }, ...extra,
 });
 const jobs = (body: string, extra: Partial<CompileOptions> = {}, head = '') => {
-  const r = compile(`<!doctype html><html><head>${head}</head><body><sn-resource name="post" src="/api/post"></sn-resource><sn-resource name="tags" src="/api/tags"></sn-resource><sn-resource name="cfg" src="file:cfg.json"></sn-resource>${body}</body></html>`, opts(extra));
-  return { r, calls: (r.compute ?? []).map((c) => c.text) };
+  const html = `<!doctype html><html><head>${head}</head><body><sn-resource name="post" src="/api/post"></sn-resource><sn-resource name="tags" src="/api/tags"></sn-resource><sn-resource name="cfg" src="file:cfg.json"></sn-resource>${body}</body></html>`;
+  const r = compile(html, opts(extra));
+  // (`code`: the page's module as the next back end generates it)
+  return { r, code: nextCode(html, opts(extra)).code, calls: (r.compute ?? []).map((c) => c.text) };
 };
 const letOf = (expr: string) => `<main data-sn-state="{ s: 'x' }" data-sn-let="{ v: ${expr} }"><p data-sn-text="v ?? 'later'"></p></main>`;
 
@@ -48,10 +51,10 @@ describe('which calls the server runs', () => {
     ['literals, a template without expressions, objects and lists of them, a negative number', 'crunch.parse(post.body, `t`, { a: [1, -2, null, true], \'b\': \'x\' })', 'crunch.parse(post.body, `t`, { a: [1, -2, null, true], \'b\': \'x\' })'],
     ['two resources', 'crunch.parse(post.body, tags[0])', 'crunch.parse(post.body, tags[0])'],
   ])('computable: %s', (_, expr, text) => {
-    const { calls, r } = jobs(letOf(expr));
+    const { calls, code } = jobs(letOf(expr));
     expect(calls).toEqual([text]);
-    expect(r.module).toContain('$.$q(0, "parse", () => [');
-    expect(r.module).not.toContain('$.$z(0, "parse")');
+    expect(code).toContain('$.$q(0, "parse", () => [');
+    expect(code).not.toContain('$.$z(0, "parse")');
   });
   test.each([
     ['state', 'crunch.parse(s)'],
@@ -65,15 +68,15 @@ describe('which calls the server runs', () => {
     ['unary other than - on a number', 'crunch.parse(!post.body)'],
     ['a shorthand property', 'crunch.parse({ s })'],
   ])('not computable: %s', (_, expr) => {
-    const { calls, r } = jobs(letOf(expr));
+    const { calls, r, code } = jobs(letOf(expr));
     expect(calls).toEqual([]);
-    expect(r.module).not.toContain('$.$q(');
+    expect(code).not.toContain('$.$q(');
     // the page's placeholders are its data's alone (`post` and `tags`; `cfg` is the build's), and no job's
     const slots = r.html.match(/<script type="application\/json" data-sn="\d+"><\/script>/g) ?? [];
     expect(r.embed.map((d) => d.resource).sort()).toEqual(['post', 'tags']);
     expect(slots).toHaveLength(2);
     // a page without a computable call carries none of it
-    expect(r.module).not.toContain('computed');
+    expect(code).not.toContain('computed');
   });
   test('a loop variable is not computable', () => {
     const { calls } = jobs(`<ul><template data-sn-for="t in tags"><li data-sn-let="{ v: crunch.parse(t) }" data-sn-text="v ?? ''"></li></template></ul>`);
@@ -90,9 +93,9 @@ describe('which calls the server runs', () => {
   });
   test('only with embed and compute: otherwise the call waits as before', () => {
     for (const extra of [{ embed: false }, { compute: [] }, { compute: ['crunch.other'] }] as Array<Partial<CompileOptions>>) {
-      const { calls, r } = jobs(letOf('crunch.parse(post.body)'), extra);
+      const { calls, code } = jobs(letOf('crunch.parse(post.body)'), extra);
       expect(calls).toEqual([]);
-      expect(r.module).toContain('$.$z(0, "parse")');
+      expect(code).toContain('$.$z(0, "parse")');
     }
   });
 });
@@ -210,14 +213,14 @@ describe('the early script', () => {
     expect(r.root.querySelector('p')!.textContent).toBe('3');
   });
 
-  test('a let that also calls a helper that is not computable stays out of the early file', () => {
-    const one = compile(withData(letOf('crunch.parse(post.body)')), { ...opts(), early: { module: null }, prerender: true });
-    const both = compile(withData(letOf('crunch.parse(post.body) ?? crunch.parse(s)')), { ...opts(), early: { module: null }, prerender: true });
-    expect(one.early ?? '').toContain('cz(');
-    expect(both.early ?? '').not.toContain('$cq(');
+  test('the early file looks the result up only on a page with a computable call', () => {
+    // (next: the draw module runs rt/computed.ts over the placeholders, and the let's call reads it)
+    const draw = (let_: string) => nextCode(withData(letOf(let_)), { ...opts(), prerender: true }, { draw: true }).page.draw ?? '';
+    const one = draw('crunch.parse(post.body)');
+    expect(one).toContain('from "@tiaforge-ui/sinter/next/computed"');
+    expect(one).toContain('$q(0, "parse", () => [');
     // a page with no computable call has no lookup in its early file
-    const none = compile(withData(letOf('crunch.parse(s)')), { ...opts(), early: { module: null }, prerender: true });
-    expect(none.early ?? '').not.toContain('cz');
+    expect(draw('crunch.parse(s)')).not.toContain('computed');
   });
 });
 

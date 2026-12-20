@@ -5,6 +5,7 @@
 import { expect, test } from 'vitest';
 import { compile } from '../../src/compiler/index.js';
 import { render } from '../../src/testing/index.js';
+import { nextCode } from '../helpers/next-code.js';
 
 const PAGE = `
   <form data-sn-state="{ dirty: false, seen: '' }" data-sn-on-input="dirty = true"
@@ -50,11 +51,14 @@ test('$event.preventDefault() refuses a navigate() call and a link; once allowed
 });
 
 test('the build marks the element and loads the feature; the mark is all that stays', () => {
-  const out = compile(`<!doctype html><html><head><title>x</title></head><body>${PAGE}</body></html>`, {
-    file: '/p/index.html', root: '/p', dev: false, helpers: { module: null, names: [], namespaces: {} }, readFile: () => { throw new Error('none'); },
-  });
+  const html = `<!doctype html><html><head><title>x</title></head><body>${PAGE}</body></html>`;
+  const opts = { file: '/p/index.html', root: '/p', dev: false, helpers: { module: null, names: [], namespaces: {} }, readFile: () => { throw new Error('none'); } };
+  const out = compile(html, opts);
   expect(out.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
   expect(out.html).toMatch(/<form data-sn="\d+" data-sn-navigate="">|<form data-sn-navigate=""[^>]*>/);
   expect(out.html).not.toContain('data-sn-on-sn-navigate');
-  expect(out.module).toContain("from '@tiaforge-ui/sinter/runtime/navigate'");
+  // (next: the page's guards, from rt/nav.ts)
+  const code = nextCode(html, opts).code;
+  expect(code).toContain('import { guards } from "@tiaforge-ui/sinter/next/nav";');
+  expect(code).toContain('guards(pg);');
 });

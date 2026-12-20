@@ -2,8 +2,8 @@
 // embedded payload is the resource's first load, so at mount it is loaded (`loadedAt` set), not loading and has no
 // error. The early file writes that status in, and the page module adopts the branch it painted.
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { compile } from '../../src/compiler/index.js';
 import { firstPaint, mockRequests, render } from '../../src/testing/index.js';
+import { nextCode } from '../helpers/next-code.js';
 
 const PAGE = (data: unknown, res = '', body = '') => `<!doctype html><html><head>${data === undefined ? '' : `<script type="application/json" data-sn-resource="c">${typeof data === 'string' ? data : JSON.stringify(data)}</script>`}</head><body>
   <sn-resource name="c" src="/api/c" select="c" key="id" ${res}></sn-resource>
@@ -92,8 +92,9 @@ test('status the build does not know is the page module\'s: `when`, `paginate`, 
 });
 
 test('the early function reads the embedded data first and writes the status in', async () => {
-  const opts = { file: '/app/index.html', root: '/app', dev: false, readFile: () => '', moduleSrc: '/page.js', helpers: { module: null, names: [], namespaces: {} }, prerender: true, early: { module: null }, observe: true };
-  const code = compile(PAGE({ c: [] }), opts).early!;
-  expect(code).toContain('$.$r.c, ');
-  expect(code).not.toContain('$meta');
+  const opts = { file: '/app/index.html', root: '/app', dev: false, readFile: () => '', moduleSrc: '/page.js', helpers: { module: null, names: [], namespaces: {} }, prerender: true };
+  // (next: the draw module's resource reads the embedded data (`e`: its script's id) before it marks a load)
+  const draw = nextCode(PAGE({ c: [] }), opts, { draw: true }).page.draw!;
+  expect(draw).toMatch(/E\("c", \w+, \{[^}]*\be: 0 \}, \$\);/);
+  expect(draw.indexOf('JSON.parse(t)')).toBeLessThan(draw.indexOf('meta.loading = true'));
 });

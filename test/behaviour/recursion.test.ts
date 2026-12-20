@@ -3,6 +3,7 @@
 import { describe, expect, test } from 'vitest';
 import { compile } from '../../src/compiler/index.js';
 import { firstPaint, mockRequests, render } from '../../src/testing/index.js';
+import { nextCode } from '../helpers/next-code.js';
 
 const THREAD = `<template data-sn-props="{ comment: { id: number; body: string; replies: any[] } }">
   <li>
@@ -164,8 +165,8 @@ test('<sn-component use>: dev builds warn about a value outside the candidates, 
 test('<sn-component use>: production builds carry no warning code', () => {
   const C = '<template data-sn-props="{ block: { title: string } }"><h1 data-sn-text="block.title"></h1></template>';
   const page = `<div data-sn-state="{ b: { type: 'image' } }"><sn-component use="\`\${b.type}-block\`" data-sn-with="{ block: b }"></sn-component></div>`;
-  const out = (dev: boolean) => compile(page, { file: '/p/i.html', root: '/p', dev, helpers: { module: null, names: [], namespaces: {} }, componentNames: ['hero-block'],
-    readFile: (f) => { if (f === '/p/src/components/hero-block.html') return C; throw new Error('missing'); } }).module;
+  const out = (dev: boolean) => nextCode(page, { file: '/p/i.html', root: '/p', dev, helpers: { module: null, names: [], namespaces: {} }, componentNames: ['hero-block'],
+    readFile: (f) => { if (f === '/p/src/components/hero-block.html') return C; throw new Error('missing'); } }).code;
   expect(out(true)).toContain('console.warn');
   expect(out(false)).not.toContain('console.warn');
 });

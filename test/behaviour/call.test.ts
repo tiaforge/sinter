@@ -3,6 +3,7 @@ import { compile } from '../../src/compiler/index.js';
 import { SinterError } from '../../src/index.js';
 import type { CallContext } from '../../src/index.js';
 import { render, mockRequests } from '../../src/testing/index.js';
+import { nextCode } from '../helpers/next-code.js';
 
 /** a promise the test settles by hand */
 function deferred<T>() {
@@ -246,12 +247,12 @@ describe('call diagnostics', () => {
   }).diagnostics.map((d) => `${d.code} ${d.message}`);
 
   test('a valid call compiles; the page module imports only what it calls', () => {
-    const out = compile('<div data-sn-state="{ m: 1 }"><button data-sn-call="pgp.decrypt(m)"></button></div>', {
-      file: '/p/page.html', root: '/p', dev: false, readFile: () => '', helpers: { module: null, names: [], namespaces: {} }, actions,
-    });
-    expect(out.diagnostics).toEqual([]);
-    expect(out.module).toContain(`import { decrypt as $a$pgp$decrypt } from "/src/pgp.js";`);
-    expect(out.module).not.toContain('archive');
+    const html = '<div data-sn-state="{ m: 1 }"><button data-sn-call="pgp.decrypt(m)"></button></div>';
+    const o = { file: '/p/page.html', root: '/p', dev: false, readFile: () => '', helpers: { module: null, names: [], namespaces: {} }, actions };
+    expect(compile(html, o).diagnostics).toEqual([]);
+    const code = nextCode(html, o).code;
+    expect(code).toContain(`import { decrypt as $a$pgp$decrypt } from "/src/pgp.js";`);
+    expect(code).not.toContain('archive');
   });
   test('the IR of a page with calls validates', async () => {
     const { compileParts } = await import('../../src/compiler/index.js');

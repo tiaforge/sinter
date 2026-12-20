@@ -4,6 +4,7 @@
 import { expect, test } from 'vitest';
 import { compile } from '../../src/compiler/index.js';
 import { mockRequests, render } from '../../src/testing/index.js';
+import { nextCode } from '../helpers/next-code.js';
 
 const ITEMS = Array.from({ length: 6 }, (_, i) => ({ id: i + 1 }));
 const PAGE = `
@@ -60,7 +61,7 @@ test('the build loads the same-page module for a page that calls navigate() and 
   const opts = { file: '/p/index.html', root: '/p', dev: false, readFile: () => '', moduleSrc: '/page.js', helpers: { module: null, names: [], namespaces: {} } };
   const out = compile(`<span data-sn-text="$url.q"></span><button data-sn-on-click="navigate('?q=1')"></button>`, opts);
   expect(out.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
-  expect(out.module).toContain('query-links');
+  expect(nextCode(`<span data-sn-text="$url.q"></span><button data-sn-on-click="navigate('?q=1')"></button>`, opts).code).toContain('next/query-links');
   // a page that reads no parameter: nothing to stay on, no module
-  expect(compile(`<button data-sn-on-click="navigate('/x')"></button>`, opts).module).not.toContain('query-links');
+  expect(nextCode(`<button data-sn-on-click="navigate('/x')"></button>`, opts).code).not.toContain('query-links');
 });

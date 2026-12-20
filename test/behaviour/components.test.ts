@@ -3,6 +3,7 @@
 // the component's single root.
 import { describe, expect, test } from 'vitest';
 import { firstPaint, mockRequests, render } from '../../src/testing/index.js';
+import { nextCode } from '../helpers/next-code.js';
 import { compile } from '../../src/compiler/index.js';
 
 const PREVIEW = `<template data-sn-props="{ article: { slug: string; title: string; description: string }; compact?: boolean }" data-sn-emits="{ select: string }">
@@ -354,9 +355,12 @@ describe('data-sn-early="off"', () => {
   });
 
   test('the early module holds less; the attribute belongs on the tag', () => {
-    const out = (page: string, c = CLOCK) => compile(page, { file: '/p/index.html', root: '/p', dev: false, helpers: { module: '/h.js', names: ['label'], namespaces: {} }, early: { module: null },
-      readFile: (p) => { if (p === '/p/src/components/live-clock.html') return c; throw new Error('missing'); } });
-    expect((out(PAGE(' data-sn-early="off"')).early ?? '').length).toBeLessThan((out(PAGE('')).early ?? '').length);
+    const opts = (c: string) => ({ file: '/p/index.html', root: '/p', dev: false, helpers: { module: '/h.js', names: ['label'], namespaces: {} },
+      readFile: (p: string) => { if (p === '/p/src/components/live-clock.html') return c; throw new Error('missing'); } });
+    const out = (page: string, c = CLOCK) => compile(page, opts(c));
+    // (next: the draw module)
+    const draw = (page: string) => nextCode(page, opts(CLOCK), { draw: true }).page.draw ?? '';
+    expect(draw(PAGE(' data-sn-early="off"')).length).toBeLessThan(draw(PAGE('')).length);
     expect(out(PAGE(' data-sn-early="later"')).diagnostics.map((d) => d.code)).toEqual(['SN401']);
     expect(out(PAGE(''), CLOCK.replace('<template ', '<template data-sn-early="off" ')).diagnostics.map((d) => d.code)).toEqual(['SN102']);
   });

@@ -4,6 +4,7 @@ import { expect, test } from 'vitest';
 import { render, mockRequests } from '../../src/testing/index.js';
 import { remote, resolveRemote } from '../../src/remote.js';
 import { compile } from '../../src/compiler/index.js';
+import { nextCode } from '../helpers/next-code.js';
 
 const AVATAR = ':where([data-avatar]) { inline-size: 2.5rem; block-size: 2.5rem; display: inline-grid } :where([data-avatar]) > :where(img) { inline-size: 100%; block-size: 100%; object-fit: cover }';
 const page = `
@@ -63,23 +64,25 @@ test('without a cover template, a cover box is resized by width only; {url:raw} 
 });
 
 test('constants and state are not data: left as they are', () => {
-  const out = compile('<!doctype html><html><body><div data-sn-state="{ s: \'/a.jpg\' }"><img alt="" data-sn-attr="{src: s}"><img alt="" data-sn-attr="{src: \'/b.jpg\'}"></div></body></html>', {
+  const html = '<!doctype html><html><body><div data-sn-state="{ s: \'/a.jpg\' }"><img alt="" data-sn-attr="{src: s}"><img alt="" data-sn-attr="{src: \'/b.jpg\'}"></div></body></html>';
+  const o = {
     file: '/app/index.html', root: '/app', dev: false, readFile: () => '', helpers: { module: null, names: [], namespaces: {} },
     remoteImages: resolveRemote({ url: 'netlify', origins: ['self'] }),
-  });
-  expect(out.module).not.toContain('$ri');
+  };
+  const out = compile(html, o);
+  expect(nextCode(html, o).code).not.toContain('$ri');
   expect(out.html).not.toContain('srcset');
 });
 
 test('the page module creates the service from the config, only when a page uses it', () => {
   const html = '<!doctype html><html><body><sn-resource name="me" src="/api/me"></sn-resource><img alt="" data-sn-attr="{src: me.photo}"></body></html>';
-  const out = compile(html, {
+  const code = nextCode(html, {
     file: '/app/index.html', root: '/app', dev: false, readFile: () => '', helpers: { module: null, names: [], namespaces: {} },
     remoteImages: resolveRemote({ url: 'netlify', origins: ['self'] }),
-  });
-  expect(out.module).toContain("import { remote } from '@tiaforge-ui/sinter/runtime/remote';");
-  expect(out.module).toContain('const $ri = remote({"url":"/.netlify/images?url={url}&w={w}&q={q}"');
-  expect(out.module).toMatch(/\$ri\.set\(\(\$\.\$r\.me\.photo\), \[480,960,1440,1920,2560\], 0\)/);
+  }).code;
+  expect(code).toContain('import { remote } from "@tiaforge-ui/sinter/next/remote";');
+  expect(code).toContain('const $ri = remote({"url":"/.netlify/images?url={url}&w={w}&q={q}"');
+  expect(code).toMatch(/\$ri\.set\(\(\$\.\$r\.me\.photo\), \[480,960,1440,1920,2560\], 0\)/);
 });
 
 test('config: presets, and what cannot work is an error', () => {

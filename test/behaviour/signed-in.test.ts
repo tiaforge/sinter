@@ -16,6 +16,7 @@ import * as runtime from '../../src/runtime-entry.js';
 import { instance } from '../../src/index.js';
 import guardFeature from '../../src/signed-in.js';
 import { $tokens } from '../../src/token.js';
+import { nextCode } from '../helpers/next-code.js';
 
 afterEach(() => {
   for (const k of ['sinter.prefetched', 'sinter.early.page']) delete (globalThis as any)[Symbol.for(k)];
@@ -112,6 +113,13 @@ describe('the build', () => {
     const opts = { file: '/app/index.html', root: '/app', dev: false, readFile: () => '', moduleSrc: '/page.js', helpers: { module: null, names: [], namespaces: {} }, prerender: true, early: { module: null }, apis: a.apis!, openapi, origins: ['https://api.example.com'], ...more } as CompileOptions;
     return compile(html, opts);
   }
+  /** the page as the next back end generates it in a build: its module and its head file's early code (`early.guard`, as the build sets it) */
+  function generated(html: string, apis: Record<string, ApiOptions & { openapi?: unknown }>) {
+    const openapi: OpenApiSpec[] = [];
+    const a = resolveApis({ apis: apis as Record<string, ApiOptions> }, (doc) => (openapi.push({ file: '/app/spec.json', doc }), openapi.length - 1), openapi, '/app/vite.config.js');
+    const opts = { file: '/app/index.html', root: '/app', dev: false, readFile: () => '', moduleSrc: '/page.js', helpers: { module: null, names: [], namespaces: {} }, prerender: true, apis: a.apis!, openapi, origins: ['https://api.example.com'] } as CompileOptions;
+    return nextCode(html, opts, { early: { guard: true } });
+  }
   const errors = (out: { diagnostics: Array<{ code: string; message: string; severity: string }> }) => out.diagnostics.filter((d) => d.severity === 'error').map((d) => `${d.code} ${d.message}`);
   const main = { openapi: TOKEN_SPEC as unknown as string, token: { storage: 'local:jwt' as const, signIn: '/login' } };
 
@@ -137,8 +145,13 @@ describe('the build', () => {
   test('the page module loads the guard, the early script checks first; the page is never static', () => {
     const out = build('<html data-sn-signed-in><head></head><body><p>Settings</p></body></html>', { main });
     expect(errors(out)).toEqual([]);
-    expect(out.module).toContain("from '@tiaforge-ui/sinter/runtime/signed-in'");
-    expect(out.early).toContain('"si":');
+    const g = generated('<html data-sn-signed-in><head></head><body><p>Settings</p></body></html>', { main });
+    expect(g.parts.static).toBeFalsy();
+    expect(g.page.code).toContain('import { guard } from "@tiaforge-ui/sinter/next/signed-in";');
+    expect(g.page.code).toMatch(/if \(guard\(pg, [^\n]*"\/login"\)\) return;/);
+    // the head file's early code checks first
+    expect(g.page.early?.si).toBe(true);
+    expect(g.page.early?.script).toContain('L.replace("/login")');
   });
 
   test('refused: no API with a token, no signIn, two APIs with tokens, the sign-in page itself, a condition over more than $url, not on <html>', () => {

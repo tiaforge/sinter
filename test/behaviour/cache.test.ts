@@ -3,6 +3,7 @@ import { expect, test, vi } from 'vitest';
 import { clearStored } from '../../src/index.js';
 import { compile } from '../../src/compiler/index.js';
 import { memoryStorage, mockRequests, mockStream, render, type RouteResponse } from '../../src/testing/index.js';
+import { nextCode } from '../helpers/next-code.js';
 
 const LIST = (attrs = 'cache') => `
   <sn-resource name="contacts" src="/api/contacts" select="contacts" key="id" order="name" ${attrs}></sn-resource>
@@ -169,14 +170,16 @@ test('the compiler checks `cache` and adds the feature only where it is used', (
   const opts = { file: '/x/i.html', root: '/x', dev: false, helpers: { module: null, names: [], namespaces: {} }, readFile: () => '' };
   const ok = compile(LIST('cache="2h"'), opts);
   expect(ok.diagnostics).toEqual([]);
-  expect(ok.module).toContain("import sn$cache from '@tiaforge-ui/sinter/runtime/cache'");
-  expect(ok.module).toContain('"cache":7200000');
-  expect(compile(LIST(''), opts).module).not.toContain('sinter/cache');
+  // (next: the resource's `cacheFor(ms)` extension, from rt/res-cache.ts)
+  const code = nextCode(LIST('cache="2h"'), opts).code;
+  expect(code).toContain('import { cacheFor } from "@tiaforge-ui/sinter/next/res-cache";');
+  expect(code).toContain('cacheFor(7200000)');
+  expect(nextCode(LIST(''), opts).code).not.toContain('next/res-cache"');
   const bad = compile(LIST('cache="soon"'), opts);
   expect(bad.diagnostics.map((d) => d.code)).toEqual(['SN401']);
   expect(bad.diagnostics[0]!.message).toContain('a duration such as `300ms`, `2s`, `10m`, `2h` or `1d`');
   // one duration grammar: `1d`, and `500ms`
-  expect(compile(LIST('cache="1d"'), opts).module).toContain('"cache":86400000');
+  expect(nextCode(LIST('cache="1d"'), opts).code).toContain('cacheFor(86400000)');
 });
 
 test('a guard on loadedAt does not act on cached data', async () => {
@@ -286,7 +289,8 @@ test('an entry over 256 KB is not written as the page is left', async () => {
 
 test('Back\'s module: the cache module with `cache`, the small one without, none where nothing can come back', () => {
   const opts = { file: '/x/i.html', root: '/x', dev: false, helpers: { module: null, names: [], namespaces: {} }, readFile: () => { throw new Error('none'); }, actions: { module: '/x/a.js', names: ['go'], namespaces: {} } };
-  const features = (body: string, head = '') => [...compile(`<html><head>${head}</head><body>${body}</body></html>`, opts).module.matchAll(/runtime\/(cache|back)'/g)].map((m) => m[1]);
+  // (next: rt/res-cache.ts, or the small rt/res-back.ts)
+  const features = (body: string, head = '') => [...nextCode(`<html><head>${head}</head><body>${body}</body></html>`, opts).code.matchAll(/next\/res-(cache|back)"/g)].map((m) => m[1]);
   expect(features(LIST())).toEqual(['cache']);
   expect(features(LIST(''))).toEqual(['back']);
   // embedded data wins over any entry; `call`, POST and `append` lists are never written

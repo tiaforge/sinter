@@ -4,6 +4,7 @@ import { afterEach, expect, test } from 'vitest';
 import { configure } from '../../src/index.js';
 import { compile } from '../../src/compiler/index.js';
 import { mockRequests, mockStream, render, type RecordedCall, type RouteResponse } from '../../src/testing/index.js';
+import { nextCode } from '../helpers/next-code.js';
 
 afterEach(() => configure({ request: [], onError: null }));
 
@@ -395,16 +396,16 @@ test('the compiler checks the value and adds the feature only where it is used',
   const page = (v: string | null) => `<sn-resource name="jobs" src="/api/jobs"${v == null ? '' : ` refresh="${v}"`}></sn-resource><p data-sn-text="jobs"></p>`;
   const ok = compile(page('5m'), opts);
   expect(ok.diagnostics).toEqual([]);
-  expect(ok.module).toContain("import sn$refresh from '@tiaforge-ui/sinter/runtime/refresh'");
-  expect(ok.module).toContain('"refresh":300000');
-  expect(ok.module).toContain("import sn$versions from '@tiaforge-ui/sinter/runtime/versions'");
-  const plain = compile(page(null), opts).module;
-  expect(plain).not.toContain('sinter/refresh');
-  expect(plain).not.toContain('sinter/versions');
+  // (next: `refresh(ms)` and the version check `versions` are extensions of the resource, from rt/res-refresh.ts)
+  const code = nextCode(page('5m'), opts).code;
+  expect(code).toMatch(/import \{ refresh, versions \} from "@tiaforge-ui\/sinter\/next\/res-refresh";/);
+  expect(code).toContain('x: [refresh(300000), versions]');
+  const plain = nextCode(page(null), opts).code;
+  expect(plain).not.toContain('res-refresh');
   // a stream reloads resources too (refetch events, reconnects): its pages get the version check
-  const streamed = compile(`${page(null)}<sn-sync src="/api/events"><sn-event name="x" resource="jobs" op="refresh"></sn-event></sn-sync>`, opts).module;
-  expect(streamed).toContain("import sn$versions from '@tiaforge-ui/sinter/runtime/versions'");
-  expect(streamed).not.toContain('sinter/refresh');
+  const streamed = nextCode(`${page(null)}<sn-sync src="/api/events"><sn-event name="x" resource="jobs" op="refresh"></sn-event></sn-sync>`, opts).code;
+  expect(streamed).toMatch(/import \{ versions \} from "@tiaforge-ui\/sinter\/next\/res-refresh";/);
+  expect(streamed).not.toContain('refresh(');
   const errors = (v: string) => compile(page(v), opts).diagnostics.map((d) => `${d.code} ${d.message}`);
   expect(errors('0s')).toEqual(['SN401 `refresh` must be at least `1s`']);
   expect(errors('500ms')).toEqual(['SN401 `refresh` must be at least `1s`']);
