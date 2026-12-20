@@ -1,7 +1,7 @@
 // The first-render byte count's pure parts (src/next/build/caps.ts; scripts/caps.mjs runs it on built apps)
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { CAPS, attribute, checkCaps, decodeMappings, drawCap, earlyCap, firstRender, gzip9, mixesRenderers, moduleGroup, pageScripts, pageTemplates, staticClosure, toOutPath, type Manifest } from '../../src/next/build/caps.js';
+import { CAPS, attribute, checkCaps, decodeMappings, drawCap, earlyCap, firstRender, gzip9, moduleGroup, pageScripts, pageTemplates, staticClosure, toOutPath, type Manifest } from '../../src/next/build/caps.js';
 
 const manifest: Manifest = {
   'index.html': { file: 'assets/index-a.js', isEntry: true, imports: ['_core.js', '_list.js'], dynamicImports: ['_late.js'] },
@@ -202,18 +202,13 @@ describe('caps: the module table', () => {
     expect(moduleGroup('dist/next/rt/list.js')).toBe('rt list');
     expect(moduleGroup('src/next/rt/req-token.ts')).toBe('rt req-token');
     expect(moduleGroup('dist/shared/paths.js')).toBe('shared paths');
-    expect(moduleGroup('dist/runtime/app.js')).toBe('main runtime/app');
-    expect(moduleGroup('dist/swap.js')).toBe('main swap');
+    expect(moduleGroup('dist/messages/format.js')).toBe('sinter messages/format');
     expect(moduleGroup('packages/sinter-markdown/dist/index.js')).toBe('package sinter-markdown');
     expect(moduleGroup('examples/x/node_modules/@scope/lib/a.js')).toBe('dependency @scope/lib');
     expect(moduleGroup('index.html', true)).toBe('page code index.html');
     expect(moduleGroup('src/app.js', true)).toBe('app code src/app.js');
     expect(moduleGroup(null)).toBe('(unmapped)');
-    expect(mixesRenderers(['rt list', 'main runtime/app'])).toBe(true);
-    expect(mixesRenderers(['rt list', 'shared paths', 'page code index.html'])).toBe(false);
-    // memo() is no renderer: sinter-markdown's parser imports it beside the rt modules (the article's chunk)
-    expect(moduleGroup('dist/memo.js')).toBe('helper memo');
-    expect(mixesRenderers(['rt list', 'helper memo', 'shared memo-key'])).toBe(false);
+    expect(moduleGroup('dist/memo.js')).toBe('sinter memo');
   });
 
   it('a helper module imports nothing but src/shared/', () => {

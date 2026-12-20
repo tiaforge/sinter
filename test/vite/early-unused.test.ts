@@ -1,5 +1,5 @@
 // @vitest-environment node
-// SN550: the next back end never runs the app's early module (`src/sinter.early.*`), so a build and the dev server
+// SN550: a build never runs the app's early module (`src/sinter.early.*`), so a build and the dev server
 // say so, and point its `configure(...)` call at the config module; strict builds fail on it. Main runs it: no
 // warning there.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -10,7 +10,7 @@ import { afterAll, expect, test } from 'vitest';
 import sinter from '../../src/vite.js';
 
 const src = resolve(__dirname, '../../src');
-const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
+const alias = [{ find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
 const dirs: string[] = [];
 afterAll(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
 
@@ -36,7 +36,7 @@ async function built(root: string, strict = false) {
 test('SN550: a build warns that the early module is not run, once, and names the config module', async () => {
   const w = await built(app());
   expect(w).toHaveLength(1);
-  expect(w[0]).toContain('`src/sinter.early.js` is not run on the next back end');
+  expect(w[0]).toContain('`src/sinter.early.js` is not run: what it does');
   expect(w[0]).toContain('Move its `configure(...)` call into the config module (`src/sinter.config.js`)');
   expect(await built(app(false))).toEqual([]);
 }, 120_000);
@@ -51,7 +51,7 @@ test('SN550 in dev: the server reports it at start, and when the file appears', 
     const server = await createServer({ root, logLevel: 'info', customLogger: logger(logs), resolve: { alias }, server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', plugins: [sinter({ images: false })] });
     try {
       expect(sn550(logs)).toHaveLength(1);
-      expect(sn550(logs)[0]).toContain('`src/sinter.early.js` is not run on the next back end');
+      expect(sn550(logs)[0]).toContain('`src/sinter.early.js` is not run: what it does');
     } finally { await server.close(); }
   }
   const root = app(false), logs: string[] = [];

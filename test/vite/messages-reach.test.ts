@@ -13,7 +13,7 @@ import sinter from '../../src/vite.js';
 import { READS_BY_KEY, statementReach } from '../../src/i18n-build.js';
 
 const src = resolve(__dirname, '../../src');
-const alias = [{ find: /^~messages$/, replacement: `${src}/messages.ts` }, { find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
+const alias = [{ find: /^~messages$/, replacement: `${src}/messages.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
 const tmp = mkdtempSync(join(tmpdir(), 'sinter-messages-reach-'));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 

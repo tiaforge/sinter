@@ -148,31 +148,8 @@ function addHash(policy: string, hash: string): string {
   return dirs.map((d) => d.join(' ')).join('; ');
 }
 
-/** The module: helpers imported as the page modules import them, then `prefetch([...pages])` as its default export. */
-export function prefetchModule(pages: Array<{ paths: string[]; parts: PrefetchParts }>, helpers: HelperManifest): string {
-  const user = new Set<string>(), ns = new Map<string, Set<string>>();
-  for (const { parts } of pages) {
-    for (const h of parts.helpers) user.add(h);
-    for (const [n, members] of Object.entries(parts.namespaces)) for (const m of members) (ns.get(n) ?? ns.set(n, new Set()).get(n)!).add(m);
-  }
-  // array parameters: only an app with a page that has them passes `lists` (and carries it)
-  const ls = pages.some((p) => p.parts.a);
-  // the URL helpers the pages' functions call
-  const uses = [...new Set(pages.flatMap((p) => p.parts.uses ?? []))].sort();
-  const lines = [`import { $k } from '${PACKAGE}/runtime';`, `import { ${['prefetch', ...(ls ? ['lists'] : []), ...uses].join(', ')} } from '${PACKAGE}/runtime/prefetch';`];
-  lines.push(...helperImports([...user].sort(), Object.fromEntries([...ns].map(([n, m]) => [n, [...m].sort()])), helpers));
-  lines.push('', 'void $k;', 'export default prefetch([');
-  for (const { paths, parts } of pages) {
-    lines.push(`  { m: ${JSON.stringify(paths)}, r: ${JSON.stringify(parts.res.map(({ q: _q, sp: _sp, ...r }) => r))}, ${parts.a ? `a: ${JSON.stringify(parts.a)}, ` : ''}${parts.g ? `g: ${JSON.stringify(parts.g)}, ` : ''}f: [`);
-    for (const f of parts.fns) lines.push(`    ${f},`);
-    lines.push('  ] },');
-  }
-  lines.push(ls ? '], lists);' : ']);');
-  return lines.join('\n') + '\n';
-}
-
 /**
- * The next back end's module of the pages (`backend: 'next'`): main's, as data (next/rt/prefetch-pages.ts, which runs
+ * The module of the pages: the pages' next-page data, as data (next/rt/prefetch-pages.ts, which runs
  * no runtime code: the build makes it a chunk of its own that every page's rest module loads, next/rt/prefetch.ts
  * `load`). Each resource as main's describes it (the head file's fields left out).
  */

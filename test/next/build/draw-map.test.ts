@@ -45,7 +45,7 @@ async function built(name: string, sourcemap: boolean): Promise<{ draw: string; 
   const root = join(dir, name), out = join(root, 'dist');
   mkdirSync(root, { recursive: true });
   writeFileSync(join(root, 'index.html'), PAGE);
-  await build({ root, logLevel: 'silent', plugins: [sinter({ backend: 'next', typecheck: false })], build: { outDir: out, emptyOutDir: true, sourcemap: sourcemap ? 'hidden' : false } });
+  await build({ root, logLevel: 'silent', plugins: [sinter({ typecheck: false })], build: { outDir: out, emptyOutDir: true, sourcemap: sourcemap ? 'hidden' : false } });
   const html = readFileSync(join(out, 'index.html'), 'utf8');
   const src = /<script async src="\/(assets\/[\w-]+-draw-[\w-]{8}\.js)"><\/script>/.exec(html)?.[1];
   expect(src, 'the page has a draw script').toBeTruthy();

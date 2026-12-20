@@ -61,7 +61,7 @@ beforeAll(async () => {
   for (const [f, s] of Object.entries(PAGES)) put(f, s);
   put('src/sinter.helpers.js', HELPERS);
   out = join(dir, 'out');
-  await build({ root, logLevel: 'silent', plugins: [sinter({ backend: 'next', typecheck: false })], build: { outDir: out, emptyOutDir: true, rollupOptions: { input: Object.keys(PAGES).map((f) => join(root, f)) } } });
+  await build({ root, logLevel: 'silent', plugins: [sinter({ typecheck: false })], build: { outDir: out, emptyOutDir: true, rollupOptions: { input: Object.keys(PAGES).map((f) => join(root, f)) } } });
 }, 60_000);
 
 interface Site { url: string; seen: string[]; items: Array<{ id: number }>; hold: boolean; release(): void; close(): void }

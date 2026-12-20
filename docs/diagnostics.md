@@ -1106,7 +1106,7 @@ Builds with swaps on, the next back end. A swap runs the next page's file, which
 
 Warning, for example:
 
-> `src/sinter.early.ts` is not run on the next back end (`sinter({ backend: 'next' })`): what it does, its `configure(...)` call included, never happens. Move its `configure(...)` call into the config module (`src/sinter.config.ts`), and remove the file
+> `src/sinter.early.ts` is not run: what it does, its `configure(...)` call included, never happens. Move its `configure(...)` call into the config module (`src/sinter.config.ts`), and remove the file
 
 The next back end, builds and the dev server. On the main back end, `src/sinter.early.*` is app code the early script runs before the first paint. The next back end has no such script: a page's head file and draw file are generated, and the first app code that runs is the config module, which the first-render file imports before the page mounts. So the early module is never loaded, and whatever it sets up silently does not happen. Sinter's own languages (`inlang()`, one language per page, `localePrefix`) never need it; an i18n library that switches the language in place connects its locale with `configure({ locale: { get, set } })`, which works from the config module. In tests, `render(html, { firstPaint: { early } })` on the next back end does not run `early` either, and warns with this code. A warning; an error in strict mode, since the file is simply ignored.
 

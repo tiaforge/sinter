@@ -30,7 +30,7 @@ async function built(name: string, bytes: number, preload: string[] | undefined)
   put('src/fixture.woff2', randomBytes(bytes));
   const logger = { info() {}, warn: (m: string) => { warnings.push(m); }, warnOnce: (m: string) => { warnings.push(m); }, error() {}, clearScreen() {}, hasErrorLogged: () => false, hasWarned: false } as unknown as Logger;
   await build({
-    root, logLevel: 'info', customLogger: logger, plugins: [sinter({ backend: 'next', typecheck: false, ...(preload ? { fonts: { preload } } : {}) })],
+    root, logLevel: 'info', customLogger: logger, plugins: [sinter({ typecheck: false, ...(preload ? { fonts: { preload } } : {}) })],
     build: { outDir: out, emptyOutDir: true, assetsInlineLimit: 0 },
   });
   return { html: readFileSync(join(out, 'index.html'), 'utf8'), warnings: warnings.filter((w) => /font preloads/.test(w)) };

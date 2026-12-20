@@ -51,7 +51,7 @@ beforeAll(async () => {
   writeFileSync(join(root, 'src/sinter.helpers.js'), "export const site = () => globalThis.siteName ?? 'Docs';\n");
   for (const [f, s] of Object.entries(PAGES)) writeFileSync(join(root, f), s);
   out = join(dir, 'out');
-  await build({ root, logLevel: 'silent', plugins: [sinter({ backend: 'next', typecheck: false })], build: { outDir: out, emptyOutDir: true, rollupOptions: { input: Object.keys(PAGES).map((f) => join(root, f)) } } });
+  await build({ root, logLevel: 'silent', plugins: [sinter({ typecheck: false })], build: { outDir: out, emptyOutDir: true, rollupOptions: { input: Object.keys(PAGES).map((f) => join(root, f)) } } });
 }, 60_000);
 
 /** the output served; `block`: the first-render scripts answer 404 (the draw's frame only) */

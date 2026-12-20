@@ -63,7 +63,7 @@ describe.skipIf(!chromium)('the built-in messages in a next page\'s app modules,
     const root = join(tmp, 'site');
     out = join(root, 'dist');
     for (const [f, text] of Object.entries(FILES)) { mkdirSync(dirname(join(root, f)), { recursive: true }); writeFileSync(join(root, f), text); }
-    await build({ root, logLevel: 'silent', resolve: { alias }, plugins: [sinter({ backend: 'next', localePrefix: true, site: 'https://example.com', typecheck: false })], build: { outDir: out, emptyOutDir: true, rollupOptions: { input: [...Object.keys(PAGES), 'lazy'].map((f) => join(root, `${f}.html`)) } } });
+    await build({ root, logLevel: 'silent', resolve: { alias }, plugins: [sinter({ localePrefix: true, site: 'https://example.com', typecheck: false })], build: { outDir: out, emptyOutDir: true, rollupOptions: { input: [...Object.keys(PAGES), 'lazy'].map((f) => join(root, `${f}.html`)) } } });
     server = http((req, res) => {
       let file = join(out, decodeURIComponent(new URL(req.url!, 'http://x').pathname));
       if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');

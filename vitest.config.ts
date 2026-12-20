@@ -15,8 +15,7 @@ export default defineConfig({
       { find: '@tiaforge-ui/sinter/server', replacement: `${src}/server.ts` },
       { find: /^@tiaforge-ui\/sinter\/(content|memo|vite)$/, replacement: `${src}/$1.ts` },
       { find: /^@tiaforge-ui\/sinter\/compiler$/, replacement: `${src}/compiler/index.ts` },
-      { find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` },
-      { find: /^@tiaforge-ui\/sinter\/runtime\/(.+)$/, replacement: `${src}/$1.ts` },
+      { find: /^@tiaforge-ui\/sinter\/runtime\/(components|lazy)$/, replacement: `${src}/$1.ts` },
       // the package's root only: a subpath not listed above is not `index.ts/<subpath>`
       { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` },
     ],

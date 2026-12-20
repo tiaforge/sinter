@@ -45,10 +45,8 @@ jobs:
       # The image has them: this does nothing, unless package-lock.json moved past the image's version (then it
       # downloads that version's browsers, about 10 s, and the image's tag wants updating)
       - run: npx playwright install chromium firefox webkit
-      # the whole suite, on the next back end (the default: src/next/backend.ts DEFAULT_BACKEND)
+      # the whole suite
       - run: npm test
-      # (the main back end's size budgets, scripts/size.mjs, are not checked: `@tiaforge-ui/sinter` is the next back end's
-      # API, so a main build no longer measures main alone; phase 5 removes main)
       - run: npm ci --prefix examples/realworld
       # first-render byte caps (docs/proposals/next-backend.md §4.4): per page, what loads before the first render, each
       # file gzip -9; a cap overrun or a structure problem fails the job

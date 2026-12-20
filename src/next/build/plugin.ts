@@ -26,6 +26,7 @@ import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import type { InlineConfig, Plugin, ResolvedConfig } from 'vite';
 import type { CompileOptions, CompileResult, CompiledParts, FnSources } from '../../compiler/types.js';
+import { compileResult } from '../../compiler/index.js';
 import type { Diagnostic } from '../../compiler/diagnostics.js';
 import { generatePage, PREFETCH_MARK } from '../gen/index.js';
 import { cmpGated, FIRST_MARK } from '../gen/emit-draw.js';
@@ -117,7 +118,7 @@ export interface NextBackend {
    * `compile()`'s place in vite.ts: the page compiled and generated; `rel` is the page's path from the root; `early`
    * what the config module declares its middleware does to early requests (`configure({ early })`, §3.1)
    */
-  compile(html: string, options: CompileOptions, rel: string, early?: { safe: true } | { headers: Record<string, string> } | null): CompileResult;
+  compile(html: string, options: CompileOptions, rel: string, early?: { safe: true } | { headers: Record<string, string> } | null): PageResult;
   /** the next back end's Vite plugin, after sinter's own: runtime resolution, the first-render scripts, their tags */
   plugin: Plugin;
   /** builds: post plugins that read the finished pages (the CSP outputs, csp.ts; the font preloads' weight, fonts.ts) */
@@ -239,23 +240,16 @@ export function lateDrawDiagnostic(html: string, file: string, tags: string[]): 
 /** whether a use of the page has `data-sn-early="off"` (`NodeDef.lt`) */
 const hasLate = (parts: CompiledParts): boolean => [...parts.ir.roots, ...parts.ir.templates.flatMap((t) => t?.nodes ?? [])].some((nd) => nd.lt);
 
-/** A compile's result as vite.ts reads it (main's `CompileResult`), from the parts and the page's module. */
-function result(parts: CompiledParts, html: string, module: string, paint = parts.paint): CompileResult {
-  return {
-    html, module, runtime: parts.runtime, preload: parts.preload, ...(parts.static ? { static: true as const } : {}),
-    diagnostics: parts.diagnostics, files: parts.files, ...(parts.globs ? { globs: parts.globs } : {}), ...(parts.pages ? { pages: parts.pages } : {}),
-    ...(parts.axes ? { axes: parts.axes } : {}), ...(parts.contentNs ? { contentNs: parts.contentNs } : {}), styles: parts.styles, prefetch: parts.prefetch,
-    embed: parts.embed, ...(parts.compute ? { compute: parts.compute } : {}), path: parts.ir.path ?? [], ...(parts.ir.urlArrays ? { urlArrays: parts.ir.urlArrays } : {}),
-    ...(parts.prefetchOff ? { prefetchOff: true as const } : {}), ...(parts.permanent ? { permanent: parts.permanent, ...(parts.keptSource ? { keptSource: parts.keptSource } : {}), ...(parts.keptBound ? { keptBound: parts.keptBound } : {}) } : {}), ...(parts.swapOff ? { swapOff: true as const } : {}),
-    ...(parts.check ? { check: parts.check } : {}), ...(parts.images ? { images: parts.images } : {}), ...(paint !== undefined ? { paint } : {}),
-    ...(parts.unheld ? { unheld: parts.unheld } : {}), ...(parts.waits ? { waits: parts.waits } : {}), ...(parts.remoteWidths ? { remoteWidths: parts.remoteWidths } : {}),
-    ...(parts.unlistedOrigins ? { unlistedOrigins: parts.unlistedOrigins } : {}),
-    // (the component scripts that load with lazy packages: `data-sn-preload` preloads them too, vite.ts `withPreloads`)
-    ...(parts.scripts.some((x) => x.lazy) ? { lazyScripts: parts.scripts.filter((x) => x.lazy).map((x) => ({ module: x.module, lazy: x.lazy!, ...(x.of ? { of: x.of } : {}) })) } : {}),
-    // (a page that reads `$url`: its same-page links load in place, so its Speculation Rules leave out its own URLs)
-    ...(parts.ir.urlReads ? { sameLinks: true as const } : {}),
-  };
-}
+/** A compile's result as vite.ts reads it: `compile()`'s, with the page module (its stylesheets' imports; dev: its code). */
+export type PageResult = CompileResult & { module: string };
+const result = (parts: CompiledParts, html: string, module: string, paint = parts.paint): PageResult => ({ ...compileResult(parts, html, paint), module });
+
+/**
+ * SN550 (build and dev server): the app's early module (`src/sinter.early.*`), which nothing runs (no early script: the
+ * first app code is the config module, which the first-render file imports). `early`, `config`: their paths from the root.
+ */
+export const earlyUnusedMessage = (early: string, config: string | null): string =>
+  `\`${early}\` is not run: what it does, its \`configure(...)\` call included, never happens. Move its \`configure(...)\` call into the config module (\`${config ?? 'src/sinter.config.ts'}\`), and remove the file`;
 
 /**
  * A page's first-render module: the app's config module first (it runs before the mount: `configure()`), then the
@@ -530,7 +524,7 @@ export function nextBackend(deps: NextDeps): NextBackend {
   /** builds: the lazy chunks a `data-sn-preload` name stands for (build/preload.ts), once they are built */
   let lazyFiles: (spec: string) => string[] | null = () => null;
 
-  const compile = (html: string, o: CompileOptions, rel: string, declared?: { safe: true } | { headers: Record<string, string> } | null): CompileResult => {
+  const compile = (html: string, o: CompileOptions, rel: string, declared?: { safe: true } | { headers: Record<string, string> } | null): PageResult => {
     // (`backend: 'next'`: the parts carry what the early code reads, §1.8)
     const parts = deps.compileParts(html, { ...o, backend: 'next' });
     paths.set(rel, parts.ir.path ?? []);

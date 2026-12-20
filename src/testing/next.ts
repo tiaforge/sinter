@@ -183,7 +183,7 @@ export interface NextMount {
   /**
    * `render({ firstPaint })`: the page is generated as a build generates it with its draw module (CONTRACT.md "Draw
    * pass"; `shareT`), which draws the first frame over the HTML before the first module mounts and adopts it. (The
-   * app's early module, `src/sinter.early.ts`, is not run on the next back end: SN550.) `after` runs between the draw and the mount; the draw reads
+   * app's early module, `src/sinter.early.ts`, is not run: SN550.) `after` runs between the draw and the mount; the draw reads
    * `storage`, `session` and `href` as the browser's `localStorage`, `sessionStorage` and `location`. A page the draw
    * emitter does not cover gets none: its first frame is the HTML, as in a build.
    */

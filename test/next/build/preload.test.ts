@@ -52,7 +52,7 @@ async function built(name: Name): Promise<{ out: string; chunk: string }> {
 `);
   const warnings: string[] = [];
   const logger = { info() {}, warn: (m: string) => { warnings.push(m); }, warnOnce: (m: string) => { warnings.push(m); }, error() {}, clearScreen() {}, hasErrorLogged: () => false, hasWarned: false } as unknown as Logger;
-  await build({ root, logLevel: 'info', customLogger: logger, plugins: [sinter({ backend: 'next', lazy: ['subpkg'], typecheck: false })], build: { outDir: out, emptyOutDir: true } });
+  await build({ root, logLevel: 'info', customLogger: logger, plugins: [sinter({ lazy: ['subpkg'], typecheck: false })], build: { outDir: out, emptyOutDir: true } });
   // (the package's chunk: the one with its code)
   const chunk = readdirSync(join(out, 'assets')).find((x) => x.endsWith('.js') && readFileSync(join(out, 'assets', x), 'utf8').includes('SUBPKG:'))!;
   expect(warnings.filter((w) => /SN520/.test(w))).toEqual([]);

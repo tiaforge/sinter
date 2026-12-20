@@ -1,37 +1,30 @@
-// Vite adapter: a thin wrapper around compile(). Every HTML entry is compiled
-// in transformIndexHtml; its page module is served as a virtual module. With
-// first paint on, each page also gets an early script: classic scripts first in the
-// head (one shared by every page, one of the page's own) that render what needs no
-// data as the parser inserts it, before the first paint, with nothing render-blocking.
+// Vite adapter. Every HTML entry is compiled in transformIndexHtml; the page's code is generated and bundled by
+// next/build/plugin.ts (its first-render, draw and head files), and what the page module imports (its stylesheets) is
+// served as a virtual module.
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, extname, isAbsolute, join, normalize, posix, relative, resolve, sep } from 'node:path';
-import { gzipSync } from 'node:zlib';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { flagsModule } from './core-parts.js';
 import { loadEnv, type InlineConfig, type Plugin, type ResolvedConfig, type ViteDevServer } from 'vite';
 import { collectionsIn, loadContent, writeNamespaceTypes, writeSnapshot, type LoadedContent } from './content-node.js';
-import { applyStrict, CODES, compile, compileParts, describedPrefetch, moduleWith, pageHead, CONTENT_NS, formatDiagnostic, formatWarning, strictPromotes, suggest, type Code, type CheckUnit, type Diagnostic, type CompileResult, type SourceMap } from './compiler/index.js';
+import { applyStrict, CODES, compile, compileParts, pageHead, CONTENT_NS, formatDiagnostic, formatWarning, strictPromotes, suggest, type Code, type CheckUnit, type Diagnostic, type CompileResult } from './compiler/index.js';
 import { sinterFile } from './own-files.js';
 import { buildInput, checkOptionsOf, compileOptionsOf, htmlInputs, lazyOf, lazyReachOf, project, retiredExport, retiredOptions, staticPages, strictOf, type PluginApi, type ProjectOptions } from './project.js';
 import { CHUNK_MARK, chainText, componentOfHtml, isComponentScript, LAZY, lazyPackage, type LazyScan, lineCol, loaderModule, mentions, parseLazyId, reachLazy, rewriteLazy, scanLazy, stubModule } from './lazy-build.js';
-import { inlineConst, inlineTexts, keysWhy, MESSAGES_MODULE, moduleKeys, READS_BY_KEY, sourcesOf, statementReach } from './i18n-build.js';
-import { HOLD_SCRIPT } from './paint-build.js';
-import { shareOpaque, shapesOn } from './early-opaque.js';
-import { earlyImports, OWN, registration, SHARED_MARKS, sharedKey, sharedMark, stubModule as sharedStub, topLevelAwait } from './shared-build.js';
+import { inlineConst, inlineTexts, MESSAGES_MODULE, moduleKeys, READS_BY_KEY, sourcesOf, statementReach } from './i18n-build.js';
 import { loadImages, MIME, type Images } from './images.js';
 import { pageStyles } from './styles.js';
 import { detectEngines, type StyleEngine } from './engines.js';
 import { IMAGE_CHECK } from './image-check.js';
-import type { RuntimeWarning } from './dev.js';
+import type { RuntimeWarning } from './shared/dev.js';
 import { rewriteCssImages, type CssImageHost } from './css-images.js';
 import { resolveRemote, type RemoteImages } from './remote.js';
 import { devRemote, remoteMiddleware } from './remote-dev.js';
 import type { ComputeCall, EmbedSlot, ImageHost, ImageVariant, PrefetchParts, RuntimeReason, StyleSheet } from './compiler/index.js';
 import type { Switches } from './compiler/proc.js';
 import { moduleEffect } from './prerender-build.js';
-import { hasCspMeta, movesToDirectory, nextPrefetchModule, pageFile, pagePaths, pageUrl, prefetchModule, speculationRules, withRulesHash } from './prefetch-build.js';
+import { hasCspMeta, movesToDirectory, nextPrefetchModule, pageFile, pagePaths, pageUrl, speculationRules, withRulesHash } from './prefetch-build.js';
 import { type SwapPage, swapModule } from './swap-build.js';
 import { filesNamed, pageRoutes, rebaseHtml, redirectHtml, redirectsFile, relocateHtml, type OtherPoint, type PageEntry, type Route } from './page-urls.js';
 import { chain, chooserHtml, GO_JS, hreflangTags, manifestLocales, prefixPaths, segmentOf, type Locales } from './locales.js';
@@ -55,8 +48,7 @@ import { apiOrigins } from './compiler/apis.js';
 import { importModule, loadHelpers, loadingHelpers, unloadedMessage, type NodeHelpers } from './helpers-node.js';
 import { FoldCache, foldReason, foldVerdicts, resolveImport, setAppAliases } from './fold-check.js';
 import { COMPUTE_WORKER } from './compute-worker.js';
-import { earlyUnusedMessage, pluginBackend, type Backend } from './next/backend.js';
-import { generatedModule, nextBackend } from './next/build/plugin.js';
+import { earlyUnusedMessage, generatedModule, nextBackend, type PageResult } from './next/build/plugin.js';
 import { cspOption, type CspOption } from './next/build/csp.js';
 
 export interface SinterOptions extends ProjectOptions {
@@ -66,26 +58,17 @@ export interface SinterOptions extends ProjectOptions {
    * V8's explicit compile hints (default false): each page module starts with `//# allFunctionsCalledOnLoad`, so
    * Chromium compiles all of it as the page loads instead of each function on its first call. Worth it where a
    * page runs much of its code at once on its first render (a large parse in the browser: sinter-mail's mail.parse);
-   * a large page module compiles longer up front. The chunk with sinter's core gets it too: nearly all of it runs at
-   * every load. Browsers that do not know the comment ignore it.
+   * a large page module compiles longer up front. Each page's first-render and rest files get it (next/build/plugin.ts).
+   * Browsers that do not know the comment ignore it.
    */
   compileHints?: boolean;
   /**
-   * first paint (default true): each page gets an early script (the app's `src/sinter.early.ts`, then
-   * the bindings that need no data): classic scripts first in the head, which render each element as
-   * the parser inserts it (`observe` in early.ts), and paginated lists hold their rows' space. `false`:
-   * those wait for the page module. Build-time constants (and the base language's messages) are written
-   * into the HTML either way, and a page with nothing to run ships no JavaScript either way. `false` is the main back
-   * end's only: the next back end decides per page whether a draw script helps (an error there).
+   * first paint: `{ budget }`, the gzip bytes a page's draw script and the head file may have before the first paint
+   * (SN523; default 10,000). The build decides per page whether a draw script helps; `false` is an error.
    */
   firstPaint?: boolean | { budget?: number };
   /**
-   * the back end the pages run on (default `'next'`, the generated page code of docs/proposals/next-backend.md;
-   * `'main'`, the interpreter, until phase 5 removes it). `SINTER_BACKEND` in the environment overrides it.
-   */
-  backend?: Backend;
-  /**
-   * the next back end's Content-Security-Policy (docs/security.md#content-security-policy): sinter writes no inline
+   * the Content-Security-Policy (docs/security.md#content-security-policy): sinter writes no inline
    * script there, so by default (and with `false`) no page gets a `<meta>` (in Chrome one stops the preload scanner);
    * the hashes of the inline scripts a page has (the app's own, Speculation Rules) still go into a policy the app has
    * (its `<meta>`, `_headers`) and `.sinter/csp.json`. `{ script }` (`{}` for none): a built page whose scripts no policy
@@ -303,42 +286,14 @@ const send = (w) => { if (import.meta.hot) import.meta.hot.send('sinter:warn', {
 for (const w of sink.list.splice(0)) send(w);
 sink.on = send;
 `;
-const EARLY = `${PREFIX}early/`;
-
-/**
- * The early runtime (`@tiaforge-ui/sinter/runtime/early`) is in the shared head script, once for every page:
- * it puts the exports the pages call on this global, and each page's head script takes them from it
- * (this module stands for the runtime in a page's build).
- */
-const RT_KEY = 'sinter.early.rt';
-const RT_ID = '\0sinter:early-rt';
-/**
- * builds: in an early script, a message referenced without a call becomes a function (`inlineTexts`), passed through this
- * module's `r` (`r(f)` is `f`, marked pure): the module is in the bundle only when such a reference is left in it
- */
-const REF_ID = '\0sinter:early-msg-ref';
 /** this package, as apps and libraries import it */
 const SELF = '@tiaforge-ui/sinter';
-const EARLY_PKG = '@tiaforge-ui/sinter/runtime/early';
-/** the runtime's exports a page's early module imports (the compiler names each it calls) */
-const runtimeNames = (code: string) => /import \{([^}]*)\} from '@tiaforge-ui\/sinter\/runtime\/early'/.exec(code)?.[1]!.split(',').map((x) => x.trim()).filter(Boolean) ?? [];
-/**
- * The runtime's exports that keep no state of the early runtime's own and share little code with the rest (the first-page
- * parameters and page, the array parameters, the token's and the guard's storage reads, a query with whole values, a
- * URL template of another shape, a component's early renderer): when not every page imports one, it is
- * bundled into the early files of the pages that do, and the shared head script, which every page loads, holds none of it.
- */
-const PAGE_OWN = new Set(['$so', 'away', 'awayVia', 'lists', 'withParams', 'toPage', '$hq', '$href', 'cr', 'fonts', 'cz']);
-/** every part of the early runtime a build may turn off (src/runtime/early-flags.ts), which a page's compile names when its early file uses it */
-const EARLY_PARTS = ['EMBEDDED'];
 /**
  * A page's dictionary (the entries of the built-in messages its modules call) goes into a file of its own when it is at
  * least this long as JSON; a shorter one stays in the page, whole: under it a view saves less than about 0.4 kB gzip,
  * which is not worth a request of its own on the first visit (docs/messages.md#the-pages-dictionary).
  */
 const DICT_FILE_MIN = 1024;
-/** marks in an early build's key set (beside `ns \0 key`): a module read through `m.key` alone, and a build that is not */
-const KEYS_CLEAN = '\0clean\0', KEYS_INEXACT = '\0inexact', KEYS_WHY = '\0why\0';
 /** the page's image rules (a CSS module the page module imports) */
 const IMG_CSS = `${PREFIX}img-css/`;
 /** builds: a page's reserved-space rules (docs/first-paint.md#reserved-space), imported by its module */
@@ -412,25 +367,25 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   // the options themselves, as nested ones: a typo (`typechek`) fails instead of doing nothing
   retiredOptions(options);
   const OPTIONS = ['typecheck', 'compileHints', 'firstPaint', 'minifyHtml', 'images', 'redirects', 'site', 'sitemap', 'localePrefix', 'prefetch', 'embed', 'compute', 'origins', 'fonts',
-    'content', 'messages', 'openapi', 'apis', 'complexity', 'expansionLimit', 'explainWrites', 'static', 'swap', 'lazy', 'libraries', 'strict', 'backend', 'csp'];
-  // (the next back end's `next: { render }` chose how a page's first render was delivered: one way is left)
-  if ((options as { next?: unknown }).next !== undefined) throw new Error('sinter({ next }) is gone: the next back end delivers every page one way (a head file, a draw file, the first-render file; docs/configuration.md)');
+    'content', 'messages', 'openapi', 'apis', 'complexity', 'expansionLimit', 'explainWrites', 'static', 'swap', 'lazy', 'libraries', 'strict', 'csp'];
+  // (`next: { render }` chose how a page's first render was delivered: one way is left)
+  if ((options as { next?: unknown }).next !== undefined) throw new Error('sinter({ next }) is gone: every page is delivered one way (a head file, a draw file, the first-render file; docs/configuration.md)');
   const unknown = Object.keys(options).find((k) => !OPTIONS.includes(k));
   if (unknown) throw new Error(`sinter({ ${unknown} }) is not an option.${didYouMean(unknown, OPTIONS)}`);
-  // the next back end (docs/proposals/next-backend.md §5): its compile, its runtime and its scripts (next/build/plugin.ts)
+  // the pages' compile, runtime and scripts (next/build/plugin.ts)
   // (`fonts`: the pages whose bundled stylesheets have faces to load after `load`, docs/first-paint.md#fonts-after-the-load:
   // `deferFonts` moves them for these pages too, and their first-render script links them, next/rt/fonts.ts)
   const csp = cspOption(options.csp);
-  /** `firstPaint: { budget }` (SN523): gzip bytes before the first paint, main's early file or next's draw script, each with the head file */
+  /** `firstPaint: { budget }` (SN523): gzip bytes before the first paint, the draw script with the head file */
   const earlyBudget = typeof options.firstPaint === 'object' ? options.firstPaint.budget ?? 10_000 : 10_000;
-  // (`firstPaint: false` is main's: the next back end decides per page whether a draw script helps, CONTRACT.md "Draw pass" 14)
-  if (options.firstPaint === false && pluginBackend(options.backend) === 'next') throw new Error('sinter({ firstPaint: false }) is not an option of the next back end: it gives a page no draw script where the draw would show none of its content, and requests the first-render file beside the draw elsewhere (docs/first-paint.md#the-next-back-end). Remove the option');
-  const next = pluginBackend(options.backend) === 'next' ? nextBackend({
+  // (`firstPaint: false` is gone: the build decides per page whether a draw script helps, CONTRACT.md "Draw pass" 14)
+  if (options.firstPaint === false) throw new Error('sinter({ firstPaint: false }) is not an option: it gives a page no draw script where the draw would show none of its content, and requests the first-render file beside the draw elsewhere (docs/first-paint.md#turning-it-off). Remove the option');
+  const next = nextBackend({
     compileParts, csp, vite: () => appVite(), app: () => nextApp,
     // (SN549: an app module that runs again on each swap; the build's, and the dev server's first form)
     swap: !!options.swap, warn: (m) => warnOnce(coded('SN549', m)),
     // (SN523: the first-paint budget, on a page's draw script and the head file; `compileHints`: its first-render and rest files)
-    ...(options.firstPaint !== false ? { budget: { bytes: earlyBudget, warn: (m: string) => resolved!.logger.warn(coded('SN523', m)) } } : {}),
+    budget: { bytes: earlyBudget, warn: (m: string) => resolved!.logger.warn(coded('SN523', m)) },
     compileHints: !!options.compileHints,
     // (swaps: the list a page's `swapList` names, `swapPages` by its origin's group)
     swapPages: (list) => { const og = /\/swap-([\w-]+)\.js$/.exec(list); return swapPages(og ? og[1] : undefined); }, check: (ctx, code, id) => nextChecks(ctx, code, id), guard: (ctx, page) => guardLazy(ctx, page), // (next-page data, default on: each page's rest module loads its origin's module of the pages, `nextPrefetch`)
@@ -443,7 +398,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       }
       return fontPages;
     },
-  }) : null;
+  });
   if (options.fonts !== undefined && options.fonts !== false && (typeof options.fonts !== 'object' || options.fonts === null)) {
     throw new Error(`sinter({ fonts }): takes \`false\` or \`{ bundle, preload }\`, not ${JSON.stringify(options.fonts)}`);
   }
@@ -468,7 +423,6 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   keysOf('prefetch: { html }', html0, ['prerender', 'delivery']);
   const pr0 = typeof html0 === 'object' && html0 !== null ? (html0 as { prerender?: unknown }).prerender : undefined;
   if (pr0 !== undefined && typeof pr0 !== 'boolean' && pr0 !== 'auto') throw new Error(`sinter({ prefetch: { html: { prerender } } }): takes \`true\`, \`false\` or \`'auto'\` (the build decides per page), not ${JSON.stringify(pr0)}`);
-  // (next-page data is main's runtime's: the next back end's is phase 3, docs/proposals/next-backend.md §3.5)
   const prefetchData = options.prefetch !== false && (typeof options.prefetch !== 'object' || options.prefetch.data !== false);
   const speculation = options.prefetch === false ? false : typeof options.prefetch === 'object' && options.prefetch.html !== undefined ? options.prefetch.html : true;
   let root = process.cwd();
@@ -496,15 +450,10 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   let dev = false;
   let server: ViteDevServer | null = null;
   let resolved: ResolvedConfig | null = null;
+  /** each page module (its stylesheets' imports; dev: its code), by id */
   const modules = new Map<string, string>();
   /** builds: each bundle's entry chunks by facade (`entryChunk`) */
   const entryIndex = new WeakMap<object, Map<string, unknown>>();
-  /** each page and early module's source map: from the compiled expressions back to the markup */
-  const maps = new Map<string, SourceMap>();
-  const setModule = (id: string, code: string, map: SourceMap | undefined) => {
-    modules.set(id, code);
-    if (map) maps.set(id, map); else maps.delete(id);
-  };
   /** whether two paths name one file (a link and its target too) */
   const sameFile = (a: string, b: string | null) => {
     if (!b) return false;
@@ -548,165 +497,6 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       + '// returns a placeholder\'s JSON text, or null for none (a helper that throws, throws); sinter-embed.json lists each page\'s jobs.\n' + chunk.code;
   };
   /**
-   * the early runtime's flags module (src/runtime/early-flags.ts), as the early files' build resolves it, and the build's
-   * own: the parts the pages' early files use (`earlyUsed`, by page), every other part off
-   */
-  const EARLY_FLAGS = (() => { for (const f of ['./runtime/early-flags.js', './runtime/early-flags.ts']) try { return realpathSync(fileURLToPath(new URL(f, import.meta.url))); } catch { /* the other */ } return null; })();
-  const earlyUsed = new Map<string, string[]>();
-  const earlyFlags = () => { const on = new Set([...earlyPages.keys()].flatMap((rel) => earlyUsed.get(rel) ?? EARLY_PARTS)); return EARLY_PARTS.map((p) => `export const ${p} = ${on.has(p)};`).join('\n') + `\nexport const CONFIG = ${!!appEarly};\n`; };
-  /**
-   * `texts`: builds, the page's entries of the built-in messages in its language, as its dictionary holds them (packed):
-   * the early script's modules get the texts in place of the calls (`inlineTexts`); `refs`: a message referenced
-   * without a call becomes a function too (off on the second build of a script where one was left, `earlyScript`)
-   */
-  type EarlyJob = { code: string; keys: Set<string>; rt: string[] | null; runtimeId: string | null; map?: SourceMap; own: string[]; texts?: { ns: string; entries: Record<string, unknown> } | null; refs?: boolean };
-  /** the nested build's config for an early script; its entry plugin reads what it builds from `job` (a session swaps it) */
-  const earlyConfig = (job: EarlyJob, rolldown: boolean): InlineConfig => {
-        /** the runtime as a page's early file sees it: the shared head script's exports from its global, `own` bundled in (PAGE_OWN) */
-        const runtimeStub = (names: string[], mine: string[]) => `const R = globalThis[Symbol.for(${JSON.stringify(RT_KEY)})];\nexport const { ${names.join(', ')} } = R;\n${mine.length ? `export { ${mine.join(', ')} } from ${JSON.stringify(job.runtimeId)};\n` : ''}`;
-        const r = resolved!, ENTRY = `${PREFIX}early-entry.js`, entryId = job.map ? ENTRY : '\0' + ENTRY;
-        return {
-          configFile: false, root, base: r.base, mode: dev ? 'development' : r.mode, logLevel: 'silent', publicDir: false, define: r.define,
-          // the app's resolution: a library linked from outside the root (`file:`, `npm link`) finds the app's sinter through `dedupe`
-          resolve: { alias: r.resolve.alias, conditions: r.resolve.conditions, dedupe: r.resolve.dedupe, preserveSymlinks: r.resolve.preserveSymlinks },
-          plugins: [{
-            name: 'sinter:early-entry', enforce: 'pre',
-            async resolveId(id, importer, o) {
-              if (id === ENTRY) return entryId;
-              if (id === REF_ID) return REF_ID;
-              // the page's own exports, from the runtime itself (PAGE_OWN)
-              if (id === RT_ID || importer === RT_ID) return null;
-              // the runtime, however it is named (an alias may resolve the package to its source)
-              if (job.rt && id === EARLY_PKG) return RT_ID;
-              if (!job.rt && !nsFiles.size) return null;
-              const res = await this.resolve(id, importer, { ...o, skipSelf: true });
-              // a content namespace's module reached from a module the build did not read as reading it by its keys alone
-              // (`transform` below; a module it does not scan at all: a package's, sinter's own): what this script may read
-              // of the page's dictionary is then not known, and the page keeps it whole in its head (`KEYS_INEXACT`)
-              const reached = (res && nsFiles.has(res.id.replace(/[?#].*$/, ''))) || [...nsFiles.values()].includes(id);
-              const imp = importer?.replace(/[?#].*$/, '');
-              if (reached && imp && !job.keys.has(KEYS_CLEAN + imp)) { job.keys.add(KEYS_INEXACT); job.keys.add(KEYS_WHY + (uncleanWhy.get(imp) ?? `${relative(root, imp)}: a module the build does not read (a package's, sinter's own)`)); }
-              return job.rt && res && job.runtimeId && res.id === job.runtimeId ? RT_ID : null;
-            },
-            load: (id) => (id === REF_ID ? { code: 'export const r = (f) => f;\n', moduleSideEffects: false } : !dev && id === EARLY_FLAGS ? earlyFlags() : id === entryId ? (job.map ? { code: job.code, map: job.map } : job.code) : id === RT_ID ? runtimeStub(job.rt!, job.own) : null),
-            async transform(src, id) {
-              // a content namespace the early modules call through its module: its ids (`ns \0 id`), written into the page,
-              // and the formatter for one that is not plain text (`withFormatter`)
-              let fmt: { code: string; map: null } | undefined;
-              if (content?.namespaces.size && !id.includes('/node_modules/') && !sinterFile(id) && /\.[cm]?[jt]sx?$/.test(id)) {
-                const by = new Map<string, string[]>();
-                let clean = true;
-                let code = src;
-                for (const d of content.namespaces.values()) if (d.module) {
-                  const r = moduleKeys(src, id, d.module, d.name, true);
-                  let ks = r.keys;
-                  // the built-in messages' texts in the page's language, in place of the calls: what is left reads the
-                  // dictionary, in the page (docs/messages.md#messages-in-the-early-script)
-                  const t = job.texts && job.texts.ns === d.name && d.module === MESSAGES_MODULE ? job.texts : null;
-                  // (a call left as written of an entry that is not a plain text registers the formatter as it is made, not
-                  // the module as it runs: an early script that does not keep the call does not keep the messages module)
-                  const reg = `$sni$${d.name}(null, $snf$${d.name}, ${JSON.stringify(d.name)})`;
-                  const x = t && !src.includes('$snr$') ? inlineTexts(code, id, (k) => t.entries[k], { from: d.module, exported: d.name, ref: job.refs === false ? null : `$snr$`, before: () => reg }) : null;
-                  let late = false;
-                  if (x) {
-                    late = x.before > 0 && !x.install;
-                    code = (x.refs ? `import { r as $snr$ } from ${JSON.stringify(REF_ID)};\n` : '')
-                      + (late ? `import { format as $snf$${d.name} } from ${JSON.stringify(formatSpec(d.format))};\nimport { install as $sni$${d.name} } from ${JSON.stringify(d.module)};\n` : '') + x.code;
-                    ks = ks.filter((k) => x.left.includes(k) || !x.done.includes(k));
-                  }
-                  for (const k of ks) job.keys.add(`${d.name}\0${k}`);
-                  if (ks.length && !late) by.set(d.name, ks);
-                  // (its keys are all it can read of the namespace: `resolveId` above asks, for each importer of the module)
-                  const why = r.errors[0] ?? keysWhy(src, id, d.module, d.name, r.keys);
-                  if (why) { clean = false; uncleanWhy.set(id.replace(/[?#].*$/, ''), why.replace(root + '/', '')); }
-                }
-                // and it names a namespace's module by the namespace's own specifier only (the one `moduleKeys` and
-                // `keysOnly` look for): any other spelling that resolves to it would be read by neither
-                const own = new Set([...content.namespaces.values()].map((d) => d.module));
-                if (clean && nsFiles.size) for (const source of sourcesOf(src, id) ?? (clean = false, [])) {
-                  if (own.has(source)) continue;
-                  const at = await this.resolve(source, id);
-                  if (at && nsFiles.has(at.id.replace(/[?#].*$/, ''))) { clean = false; uncleanWhy.set(id.replace(/[?#].*$/, ''), `${relative(root, id.replace(/[?#].*$/, ''))}: \`${source}\`, the module under another name`); break; }
-                }
-                if (clean) job.keys.add(KEYS_CLEAN + id.replace(/[?#].*$/, ''));
-                fmt = withFormatter(code, by) ?? (code !== src ? { code, map: null } : undefined);
-              }
-              // the helpers module's re-exports of lazy packages: an early binding calls its own helpers, never
-              // the barrel's copy of a namespace, which would put the package in the early file (as lazyTransform)
-              if (lazyPkgs.length && sameFile(id.replace(/[?#].*$/, ''), proj().helpersFile) && mentions(src, lazyPkgs)) {
-                const s = scanLazy(src, id, lazyPkgs, true);
-                if (s.drop?.length) return { code: rewriteLazy(fmt?.code ?? src, { ...s, lazy: [] }), map: null };
-              }
-              return fmt ?? null;
-            },
-          }],
-          build: {
-            write: false, minify: dev ? false : r.build.minify, target: r.build.target, sourcemap: !!job.map, modulePreload: false, copyPublicDir: false, reportCompressedSize: false,
-            // one file: dynamic imports inlined. Vite 8 bundles with Rolldown (`codeSplitting: false`; it
-            // deprecates `inlineDynamicImports`), Vite 6 and 7 with Rollup, which knows only the latter.
-            [rolldown ? 'rolldownOptions' : 'rollupOptions']: {
-              input: ENTRY,
-              output: { format: 'iife', ...(rolldown ? { codeSplitting: false } : { inlineDynamicImports: true }) },
-            },
-          },
-        };
-  };
-  /**
-   * A build's early scripts through one Vite builder: the config resolved and the environment set up once, then one
-   * bundle per script, one after another, the entry plugin reading each one's job. That is what `vite build` does for
-   * one (`createBuilder(config, true)`, then `build(environment)`), so the plugins and the bytes are the same; a
-   * `vite build` per script resolved the config again each time. Null where this Vite has no `createBuilder`.
-   */
-  const earlySession = async (runtimeId: string | null): Promise<((j: EarlyJob) => Promise<unknown>) | null> => {
-    const vite = await appVite();
-    if (typeof vite.createBuilder !== 'function') return null;
-    const job: EarlyJob = { code: '', keys: new Set(), rt: null, runtimeId, own: [] };
-    const builder = await vite.createBuilder(earlyConfig(job, 'rolldownVersion' in vite), true);
-    const env = Object.values(builder.environments)[0]!;
-    let last: Promise<unknown> = Promise.resolve();
-    return (j) => {
-      const run = last.then(() => { Object.assign(job, j); return builder.build(env); });
-      last = run.catch(() => {});
-      return run;
-    };
-  };
-  /**
-   * One classic script (IIFE) from an early module's `code`, with nothing imported: builds (the shared head script
-   * and each page's) and the dev server (a page's whole early script). `rt`: the runtime's exports it takes from the
-   * shared head script's global (`runtimeId`: the runtime's resolved id); null: the runtime is bundled in. `map`: the
-   * module's own (dev), carried into the script's (the entry then has a plain id: Rolldown drops a `\0` module's map).
-   * `session`: a build's builder (`earlySession`), else a `vite build` of its own.
-   */
-  const earlyScript = async (code: string, keys: Set<string>, rt: string[] | null, what: string, runtimeId: string | null = null, map?: SourceMap, own: string[] = [], session?: ((j: EarlyJob) => Promise<unknown>) | null, texts: EarlyJob['texts'] = null) => {
-        const r = resolved!, keys0 = new Set(keys), job: EarlyJob = { code, keys, rt, runtimeId, ...(map ? { map } : {}), own, texts, refs: true };
-        const vite = await appVite();
-        type Out = { output: Array<{ type: string; fileName: string; code?: string; map?: SourceMap | null; modules?: Record<string, { renderedLength: number }> }> };
-        const run = async () => { const out = session ? await session(job) : await vite.build(earlyConfig(job, 'rolldownVersion' in vite)); return ((Array.isArray(out) ? out[0] : out) as Out).output.filter((c) => c.type === 'chunk'); };
-        let chunks = await run();
-        // a message referenced without a call is left in the script (`REF_ID`): built again with those references as
-        // written (they read the page's dictionary), since the function in its place is not the messages module's
-        if (texts && chunks.some((c) => (c.modules?.[REF_ID]?.renderedLength ?? 0) > 0)) {
-          keys.clear();
-          for (const k of keys0) keys.add(k);
-          Object.assign(job, { keys, refs: false });
-          chunks = await run();
-        }
-        if (chunks.length !== 1) throw new Error(`sinter: the early script of ${what} came out as ${chunks.length} chunks; it must be one file with nothing imported`);
-        // the map's sources are relative to where the script would have been written: absolute, as the page module's
-        const c = chunks[0]!, at = resolve(root, r.build.outDir, posix.dirname(c.fileName));
-        if (c.map) c.map.sources = c.map.sources.map((x) => (x && !x.startsWith('\0') ? resolve(at, x) : x));
-        return { code: c.code!, map: c.map ?? null, modules: c.modules ?? {} };
-  };
-  /** dev: each page's early script, bundled when first requested (cleared when a watched file changes) */
-  const devEarly = new Map<string, Promise<{ code: string; map: SourceMap | null }>>();
-  /** dev: the early module `key` (`/@sinter/early/<page>.js`) as one classic script, the runtime bundled in, as in builds */
-  const devScript = (key: string) => {
-    const code = modules.get(key)!;
-    let js = devEarly.get(code);
-    if (!js) devEarly.set(code, (js = earlyScript(code, new Set(), null, key.slice(EARLY.length, -3), null, maps.get(key))));
-    return js;
-  };
-  /**
    * The app's own Vite, the one running this build: resolved from the root, so a sinter linked into the
    * app (`npm link`, a symlinked checkout) does not use a second copy from its own node_modules, whose
    * `preprocessCSS` would start a Sass compiler the build never closes (the process would not exit)
@@ -717,12 +507,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   })());
   const watched = new Set<string>();
   const units = new Map<string, CheckUnit>();
-  // (the next back end has no early script: its first render runs at the end of the body)
-  const firstPaint = !next && options.firstPaint !== false;
-  // reserved space (the page's paint stylesheet: lists' placeholders, waits; the next back end's CSS branches): main's
-  // with its early script, and always under the next back end, whose first render can follow a first paint of the
-  // page's HTML (docs/proposals/next-backend.md §1.8, §3.2)
-  const space = firstPaint || !!next;
+  // reserved space (the page's paint stylesheet: lists' placeholders, waits; the CSS branches), always: the first
+  // render can follow a first paint of the page's HTML (docs/proposals/next-backend.md §1.8, §3.2)
   /** `lazy`: the packages loaded on first call (checked before Vite starts), and each one's resolved id (its chunk's facade) */
   const lazyPkgs = lazyOf(options.lazy);
   const lazyIds = new Map<string, string>();
@@ -780,20 +566,9 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   const out0Path = (file: string) => describe(file).path;
   /** the same of a file that is no page of the build (one the editor has open): none when it does not compile */
   const describedPaths = (file: string) => { try { return describe(file).path; } catch { return []; } };
-  /** pages that use `data-sn-transition`: they get the hold script (paint-build.ts) */
-  const holdPages = new Set<string>();
   /**
-   * build: the classic head scripts, first in the head. One shared by every page (the language picker, the early
-   * runtime and the app's early module; cached across pages) and each page's own (the hold script, the page's early
-   * bindings and requests): two parallel requests, run in order, before the stylesheets
-   */
-  let sharedHead: { fileName: string; code: string; modules: Record<string, { renderedLength: number }> } | null = null;
-  const headFiles = new Map<string, string>();
-  /** build: the pages with an early module, and each one's bundled early script */
-  const earlyPages = new Map<string, string>();
-  /**
-   * build: the pages with an early file whose bundled stylesheets have faces to load after `load` (`deferredFaces`):
-   * their early files call the runtime's `fonts`, and only their stylesheets lose the faces (`deferFonts`)
+   * build: the pages whose bundled stylesheets have faces to load after `load` (`deferredFaces`): their first-render
+   * scripts link them (next/rt/fonts.ts), and only their stylesheets lose the faces (`deferFonts`)
    */
   const fontPages = new Set<string>();
   /** build: the text families of each bundled stylesheet's faces without `font-display` (`textFamilies`), by its file */
@@ -802,65 +577,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   const embedPages = new Map<string, { file: string; paths: string[]; arrays?: string[]; data: EmbedSlot[]; compute?: ComputeCall[] }>();
   /** origins of resources that could have been requested early, not listed in `origins` (reported once per build) */
   const unlisted = new Set<string>();
-  const earlyFiles = new Map<string, { code: string; modules: Record<string, { renderedLength: number }> }>();
-  /**
-   * build: shared helper modules (shared-build.ts). `helperFiles`: the modules that declare helpers (real paths), the
-   * only ones a load waits for; `compiled`: the pages compiled so far, and `pagesDone` once all are (the early modules
-   * are then known); `shared`: each module the page bundle takes from the early files, with its exports; `unshared`:
-   * why a module an early file imports stays a copy of its own; `registered`: by page, the modules its early file shares
-   */
-  let helperFiles = new Set<string>();
-  const compiled = new Set<string>();
-  let pagesDone: Promise<void> = Promise.resolve();
-  let pagesReady: () => void = () => {};
-  const decisions = new Map<string, Promise<boolean>>();
-  const shared = new Map<string, string[]>();
-  const unshared = new Map<string, string>();
-  const registered = new Map<string, Set<string>>();
   /** a file's real path (a library linked into node_modules is its target), or the path as given */
   const realOf = (f: string) => { try { return realpathSync(f); } catch { return f; } };
-  /** the helper modules' import specifiers (as the compiler writes them in early modules) and the files they resolve to */
-  const specFiles = new Map<string, string>();
-  /** an early module's import specifier as a file, when it names a helper module */
-  const specFile = (spec: string) => specFiles.get(spec) ?? null;
-  /**
-   * Whether the page bundle takes helper module `f` from the early files: once every page is compiled, when an early
-   * file imports it, every early file that does imports all of its exports (so its namespace adds nothing to the early
-   * file), and the build target has top-level `await` (the stub waits for its own copy). Else why not, in `unshared`.
-   */
-  const decideShared = (ctx: { load(o: { id: string }): Promise<{ exports?: string[] | null }> }, f: string) => {
-    let d = decisions.get(f);
-    if (!d) decisions.set(f, (d = (async () => {
-      await everyPage(pagesDone, compiled, 'sharing helper modules with the early files');
-      const pages = [...earlyPages].map(([rel, code]) => ({ rel, names: [...earlyImports(code)].filter(([spec]) => specFile(spec) === f).flatMap(([, n]) => n) })).filter((x) => x.names.length);
-      if (!pages.length) return false;
-      if (!topLevelAwait(resolved?.build.target)) { unshared.set(f, `the build target (${[resolved?.build.target].flat().join(', ')}) has no top-level await`); return false; }
-      const exports = (await ctx.load({ id: f + OWN })).exports ?? [];
-      for (const p of pages) {
-        const left = exports.filter((e) => !p.names.includes(e));
-        if (left.length) { unshared.set(f, `the early file of ${p.rel} uses ${p.names.length} of its ${exports.length} exports`); return false; }
-      }
-      shared.set(f, exports);
-      return true;
-    })()));
-    return d;
-  };
-  /** a page compiled (or failed): once every entry is, the shared modules can be decided */
-  const pageDone = (file: string) => {
-    compiled.add(file);
-    if (entries().every((e) => compiled.has(e))) pagesReady();
-  };
-  /** the app's early module (`src/sinter.early.ts`), which the shared head script runs */
-  let appEarly: string | null = null;
-  const budget = earlyBudget;
-  /**
-   * build: each script's gzip size, by its text, for the per-page log lines: the chunks pages share (and on a blog every
-   * post's early file) are gzipped once, not once per page
-   */
-  const gzipped = new Map<string, number>();
-  const gzipSize = (code: string) => { let n = gzipped.get(code); if (n === undefined) gzipped.set(code, (n = gzipSync(code).length)); return n; };
-  /** whether the build's info lines are printed: its own logger below `info` (`logLevel: 'warn'`) prints none; a custom one gets them all */
-  const infoShown = () => !!resolved && (!!resolved.customLogger || (resolved.logLevel ?? 'info') === 'info');
   /** the entries of the content namespaces a page's app modules call (its own are compiled in), written into its head */
   const pageMessages = new Map<string, string>();
   /**
@@ -868,10 +586,6 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
    * (`renderChunk`, which writes the import of it first in the chunk): its name, its text, and the entries it holds
    */
   const dictFiles = new Map<string, { fileName: string; source: string; ns: string; keys: Set<string> }>();
-  /** builds: why an early module was not read as reaching the messages by its keys alone (`keysWhy`), by file */
-  const uncleanWhy = new Map<string, string>();
-  /** builds: the content namespaces' modules as the build resolves them, each with the specifier app code imports it by */
-  const nsFiles = new Map<string, string>();
   let images: Images | null = null;
   // a template or origin that cannot work fails before Vite starts
   const remoteConfig = options.images && options.images.remote ? resolveRemote(options.images.remote) : null;
@@ -937,9 +651,9 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   /** a page's or the options' diagnostics, with strict mode's promotions */
   const strictly = (ds: Diagnostic[]): Diagnostic[] => (strict.on ? applyStrict(ds, allowed) : ds);
   const warnOnce = (m: string) => { if (!warned.has(m)) { warned.add(m); resolved!.logger.warn(m); } };
-  /** SN550 (the next back end, build and dev server): the app's early module, which next never runs */
+  /** SN550 (build and dev server): the app's early module, which nothing runs */
   const earlyUnused = (p: ReturnType<typeof project>) => {
-    if (next && p.early) warnOnce(coded('SN550', earlyUnusedMessage(p.early.replace(/^\//, ''), p.config ? p.config.replace(/^\//, '') : null)));
+    if (p.early) warnOnce(coded('SN550', earlyUnusedMessage(p.early.replace(/^\//, ''), p.config ? p.config.replace(/^\//, '') : null)));
   };
   /** a stylesheet as Vite compiles it: Sass, Less, Stylus, the project's PostCSS, `@import` */
   const failedCss = new Set<string>();
@@ -1063,11 +777,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   const pageNs = new Map<string, NonNullable<Parameters<typeof compile>[1]['contentNs']>>();
   /** a content namespace's ids each app module calls through the namespace's `module` (`m.inbox.title()`), by module */
   const moduleNs = new Map<string, Map<string, string[]>>();
-  /**
-   * a module's key in `moduleNs`: its file, but a shared helper module's own copy (`OWN`, docs/first-paint.md#own-copies)
-   * apart from the file's stub, which has the file's id and calls nothing (the copy's chunk is what calls the messages)
-   */
-  const nsKey = (id: string) => (id.endsWith(OWN) ? id.slice(0, -OWN.length).replace(/\?.*$/, '') + OWN : id.replace(/\?.*$/, ''));
+  /** a module's key in `moduleNs`: its file */
+  const nsKey = (id: string) => id.replace(/\?.*$/, '');
   /** (`only`: the checks alone, nothing collected nor added: the next back end's nested builds, `nextChecks`) */
   const collectNs = async (ctx: { error(m: string): never; resolve(source: string, importer?: string): Promise<{ id: string } | null> }, code: string, id: string, only = false) => {
     if (!content?.namespaces.size || id.includes('/node_modules/') || sinterFile(id) || !/\.[cm]?[jt]sx?(\?|$)/.test(id)) return;
@@ -1456,8 +1167,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
    * A build's page of its own is described without a walk (redesign-notes/page-walked-once.md) unless `SN_LATE_DESCRIBE=0`:
    * what the other pages read of it before it compiles is its head (`pageHead`: its paths, `data-sn-prefetch="off"`,
    * `data-sn-swap="off"`), and what it can have requested ahead (`parts`) is read off its own compile's first pass
-   * (`describedPrefetch`), which only what waits for every page reads: the page modules' prefetch import
-   * (`prefetchLater`, `latePages`) and the prefetch module. Null when it is, or why its description is compiled: its
+   * (`takeParts`), which only what waits for every page reads: the module of the pages (`nextPrefetch`). Null when it is, or why its description is compiled: its
    * loads' effects (`prerender: 'auto'`) and what a swap keeps (`swap`) are read as pages compile, an embedded
    * resource is not requested ahead (`embed`); a template's entries share their template's (`entryDescription`).
    */
@@ -1510,14 +1220,12 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   /** a page's description read off its own build compile (the fields `describe` reads of a `describeOnly` compile) */
   const describedBy = (out: CompileResult): Described => ({ parts: out.prefetch, path: out.path, off: !!out.prefetchOff, keep: out.permanent ?? [], swapOff: !!out.swapOff, keptSource: out.keptSource ?? {}, keptBound: out.keptBound ?? [], effect: out.loadEffect ?? null });
   /**
-   * (`lateWhy`) what each page described off its head can have requested ahead, from its build compile's first pass
-   * (`describedPrefetch`), or from its description compiled after all where that does not say (`LATE_STATS.late`)
+   * (`lateWhy`) what each page described off its head can have requested ahead: its description compiled after all
+   * (`LATE_STATS.late`)
    */
   const lateParts = new Map<string, PrefetchParts | null>();
-  const takeParts = (file: string, out: CompileResult) => {
-    const r = describedPrefetch(out);
-    if (r && 'parts' in r) { lateParts.set(file, r.parts); return; }
-    const why = r?.why ?? 'not compiled for it';
+  const takeParts = (file: string) => {
+    const why = 'not compiled for it';
     LATE_STATS.late[why] = (LATE_STATS.late[why] ?? 0) + 1;
     lateParts.set(file, (auditedDescriptions.get(file) ?? describeCompiled(file)).parts);
   };
@@ -1526,19 +1234,6 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     const d = describe(file);
     return d.late ? { ...d, parts: lateParts.get(file) ?? null } : d;
   };
-  /**
-   * build: the pages compiled or failed, and once every page is (`lateWait`): what waits for every page's parts (a
-   * page that failed fails the build; it does not hold the others)
-   */
-  const lateSettled = new Set<string>();
-  let lateReady: { promise: Promise<void>; resolve(): void } | null = null;
-  const lateWait = () => (lateReady ??= (() => { let resolve!: () => void; const promise = new Promise<void>((r) => (resolve = r)); return { promise, resolve }; })());
-  const lateSettle = (file: string) => { lateSettled.add(file); if (entries().every((f) => lateSettled.has(f))) lateWait().resolve(); };
-  /**
-   * build: the page modules compiled before every page had (`lateWhy`), each with the prefetch import it was given and
-   * its result, written again (`moduleWith`) if the import every page decides differs
-   */
-  const latePages = new Map<string, { out: CompileResult; group: string | undefined; prefetch: string | null }>();
   /**
    * `SN_DESCRIBE_AUDIT=1` (redesign-notes/page-walked-once.md): a page described off its head is described the old way
    * beside it (`describeOnly`), and its build compile's description must be that one, every field but the loads'
@@ -1899,31 +1594,6 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     if ('error' in a) resolved?.logger.warn(coded('SN534', `the helper calls that ran at build time could not be checked again in a fresh copy of the helpers module (${a.error.split('\n')[0]}): a helper that keeps state between calls would go unnoticed`));
     else if (a.bad.length) ctx.error(`sinter: error SN534 helper-not-folded: ${crossMessage(a.bad)}\n  docs: \`npx sinter docs SN534\`, ${docsUrl('SN534')}`);
   };
-  /**
-   * the site's core (docs/proposals/site-core.md): the parts of the core the build's pages use, and the pages compiled
-   * so far; a build serves the core's flags module once every page is in (`load` waits for it), with the parts no page
-   * uses off. Dev serves it as written, every part on.
-   */
-  const coreUsed = new Set<string>(), coreDone = new Set<string>();
-  let coreReady: { promise: Promise<void>; resolve(): void } | null = null;
-  const coreWait = () => (coreReady ??= (() => { let resolve!: () => void; const promise = new Promise<void>((r) => (resolve = r)); return { promise, resolve }; })());
-  const coreCheck = () => { if (entries().every((f) => coreDone.has(f))) coreWait().resolve(); };
-  /**
-   * Until `ready` (every page of the build is in `done`). A page that never compiles would hold the wait forever: no page
-   * compiled for 30 s is an error naming the pages left.
-   */
-  const everyPage = async (ready: Promise<void>, done: ReadonlySet<string>, what: string) => {
-    for (let n = -1; ;) {
-      let t: ReturnType<typeof setTimeout> | undefined;
-      const waited = await Promise.race([ready.then(() => true), new Promise<false>((r) => (t = setTimeout(() => r(false), 30_000)))]);
-      clearTimeout(t);
-      if (waited) return;
-      if (done.size === n) throw new Error(`sinter: ${what} waits for every page to compile, and these did not: ${entries().filter((f) => !done.has(f)).map(relOf).join(', ')}`);
-      n = done.size;
-    }
-  };
-  /** the core's flags module, as this build resolves it: next to this file (dist/runtime/flags.js; src/runtime/flags.ts when run from source, as the tests do) */
-  const FLAGS = (() => { for (const f of ['./runtime/flags.js', './runtime/flags.ts']) try { return realpathSync(fileURLToPath(new URL(f, import.meta.url))); } catch { /* the other */ } return null; })();
   const logFold = (page: string, key: string, args: FoldArg[], result: string, id: number) => {
     // ids count from 0 when the page's calls start afresh: what an earlier run logged is replaced
     const calls = id === 0 || !foldCalls.has(page) ? foldCalls.set(page, []).get(page)! : foldCalls.get(page)!;
@@ -1952,10 +1622,10 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       ...(page ? { page } : {}), ...(v?.axes ? { axes: v.axes } : {}), ...(axisLists().length ? { axisLists: axisLists() } : {}), ...(axisUrlsOf(file) ? { axisUrls: axisUrlsOf(file)! } : {}), ...(pointLevels(file) ? { points: pointLevels(file)! } : {}),
       ...(lazyPkgs.length ? { lazyScript } : {}),
       ...(helpersNow ? { helperValues: helpersNow.module, helperFold: helpersNow.fold, helperWrites: helpersNow.writes } : {}),
-      // build-time constants and pages with nothing to run do not depend on the early script: `firstPaint: false` turns off only that
+      // build-time constants, written into the HTML
       prerender: true as const,
-      // (the next back end: a middleware the app declared early-safe, or one that adds only constant headers, changes no early request, §3.1)
-      ...(p.changesRequests && !(next && p.earlyDeclared) ? { changesRequests: true } : {}),
+      // (a middleware the app declared early-safe, or one that adds only constant headers, changes no early request, §3.1)
+      ...(p.changesRequests && !p.earlyDeclared ? { changesRequests: true } : {}),
       ...(v?.locale ? { locale: { name: v.locale, urls: v.page ? entryUrls(v, group ?? null) : localeUrls(src, v.axes, group ?? null), base: resolved?.base ?? '/', list: locales!.list, pages: sitePaths(), ...(cpaths() ? { paths: cpaths()! } : {}) } }
         : outside && locales ? { locale: { name: locales.base, urls: null, base: resolved?.base ?? '/', list: locales.list, pages: sitePaths(), ...(cpaths() ? { paths: cpaths()! } : {}) } }
         : one ? { locale: { name: one, urls: null, base: resolved?.base ?? '/', prefix: false as const } } : {}),
@@ -1977,8 +1647,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     return pageOptions(p, file);
   };
 
-  /** compiles one page; `earlySrc`: where the page loads its early chunk (dev), else the build injects the tag */
-  const build = (html: string, file: string, earlySrc: string | null, styles?: StyleSheet[], lineHeights?: Map<string, number>, zeros?: Map<string, number | null>, minifyStyles?: StyleSheet[], url?: string): { out: CompileResult; p: ReturnType<typeof project> } => {
+  /** compiles one page */
+  const build = (html: string, file: string, styles?: StyleSheet[], lineHeights?: Map<string, number>, zeros?: Map<string, number | null>, minifyStyles?: StyleSheet[], url?: string): { out: PageResult; p: ReturnType<typeof project> } => {
     const rel = relOf(file);
     const p = proj();
     const v = virtual.get(file), src = v?.source ?? file;
@@ -1996,8 +1666,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       if (dev || (!pageInputs && !known)) pagesCache = null;
     }
     const group = groupOf(rel)?.folder;
-    // (described off their heads: the import every page decides, guessed from the pages compiled so far, and the
-    // module written again where the guess was wrong, once every page has compiled: `latePages`)
+    // (described off their heads: what each can request ahead is read once every page has compiled, `takeParts`)
     const late = prefetchData && lateWhy(file) === null;
     // (the audit: every page described the old way where the old route describes them, before the first compile)
     if (describeAudit && !dev && !auditedDescriptions.size) for (const f of entries()) if (lateWhy(f) === null) auditedDescriptions.set(f, describeCompiled(f));
@@ -2013,10 +1682,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       ...(minifyStyles ? { minify: { styles: minifyStyles } } : {}),
       ...(lineHeights?.size ? { normalLineHeight: (f: string) => lineHeights.get(f) ?? null } : {}),
       ...(zeros?.size ? { zeroWidth: (f: string) => zeros.get(f) ?? null } : {}),
-      ...(space && !dev ? { paintCss: `${PAINT_CSS}${rel}.css` } : {}),
+      ...(!dev ? { paintCss: `${PAINT_CSS}${rel}.css` } : {}),
       ...(remoteConfig ? { remoteImages: dev ? devRemote(remoteConfig, resolved?.base ?? '/') : remoteConfig } : {}),
-      ...(firstPaint ? { early: { module: p.early, src: earlySrc } } : {}),
-      ...(firstPaint ? { observe: true } : {}),
       ...(dev ? {} : { headMark }),
       ...(options.embed && !dev ? { embed: true } : {}),
       ...(options.embed && options.compute?.length && !dev ? { compute: options.compute } : {}),
@@ -2024,10 +1691,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       ...(p.swap ? { swapList: swapId(group) } : {}),
       ...(late ? { prefetchLater: true as const } : {}),
     };
-    const out = next ? next.compile(html, copts, rel, p.earlyDeclared) : compile(html, copts);
-    if (late) takeParts(file, out);
-    // (the next back end: each page's import is decided as its scripts are bundled, every page compiled, `nextPrefetch`)
-    if (late && !next) latePages.set(`${PREFIX}${rel}.js`, { out, group, prefetch }); else latePages.delete(`${PREFIX}${rel}.js`);
+    const out = next.compile(html, copts, rel, p.earlyDeclared);
+    if (late) takeParts(file);
     if (describeAudit && !dev) auditDescription(file, out);
     // with swaps on, a kept element that binds is one markup on every page that keeps it: the next page's code
     // takes over the element the swap keeps (docs/proposals/swap-navigation.md §3)
@@ -2039,7 +1704,6 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     // a page in a language is written into its language's folder: its relative URLs follow
     if (v) out.html = rebaseHtml(out.html, '/' + posix.dirname(relOf(src)).replace(/^\.$/, ''), '/' + posix.dirname(rel));
     runtimeOf.set(rel, out.runtime);
-    if (!dev) { for (const c of out.core ?? []) coreUsed.add(c); coreDone.add(file); coreCheck(); }
     if (out.preload.length) preloadOf.set(rel, out.preload); else preloadOf.delete(rel);
     if (out.lazyScripts) lazyScriptsOf.set(rel, out.lazyScripts); else lazyScriptsOf.delete(rel);
     for (const x of out.styles) {
@@ -2047,10 +1711,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       componentCss.set(x.name, x.css);
       invalidate(`${COMPONENT_CSS}${x.name}.css`);
     }
-    if (out.early) setModule(`${EARLY}${rel}.js`, out.early, out.earlyMap);
     if (!dev && out.embed.length) embedPages.set(rel, { file: pageFile(rel, resolved?.base ?? '/', out.path), paths: pagePaths(rel, resolved?.base ?? '/', out.path), ...(out.urlArrays ? { arrays: out.urlArrays } : {}), data: out.embed, ...(out.compute ? { compute: out.compute } : {}) });
     else embedPages.delete(rel);
-    if (out.module.includes(`/transition';`)) holdPages.add(rel); else holdPages.delete(rel);
     if (out.contentNs) pageNs.set(rel, out.contentNs);
     return { out, p };
   };
@@ -2066,7 +1728,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
    */
   const pagesChanged = () => {
     described.clear(); entriesDescribed.clear(); axisListsKept = null; axisIndexKept = null; pagesCache = null;
-    invalidate(PREFETCH); invalidate(SWAP); devEarly.clear();
+    invalidate(PREFETCH); invalidate(SWAP);
   };
 
   /**
@@ -2301,23 +1963,11 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         }, next);
       });
       s.middlewares.use(rulesMiddleware(rulesJson));
-      // the early script is a classic script: served as bundled, not through the module pipeline (which would add
-      // imports, e.g. Vite's query helper for a dynamic import), its map inline
-      s.middlewares.use((req, res, next) => {
-        const base = resolved?.base ?? '/', url = req.url?.split('?')[0] ?? '';
-        const key = url.startsWith(base + EARLY.slice(1)) ? '/' + url.slice(base.length) : null;
-        if (!key || !modules.has(key)) return next();
-        devScript(key).then(({ code, map }) => {
-          res.setHeader('Content-Type', 'text/javascript');
-          res.setHeader('Cache-Control', 'no-cache');
-          res.end(map ? `${code}\n//# sourceMappingURL=data:application/json;base64,${Buffer.from(JSON.stringify(map)).toString('base64')}\n` : code);
-        }, next);
-      });
       // the project (its components, libraries, helpers' manifest, specs, messages) is read again after any change on disk:
       // registered first, so the listeners below see the new one; a library outside the root is watched for it
       for (const ev of ['change', 'add', 'unlink'] as const) s.watcher.on(ev, () => { devProject = null; });
       // (SN550: once, and again for an early module added while the server runs)
-      if (next) { earlyUnused(proj()); s.watcher.on('add', (f) => { if (/[\\/]sinter\.early\.[cm]?[jt]s$/.test(f)) { devProject = null; earlyUnused(proj()); } }); }
+      { earlyUnused(proj()); s.watcher.on('add', (f) => { if (/[\\/]sinter\.early\.[cm]?[jt]s$/.test(f)) { devProject = null; earlyUnused(proj()); } }); }
       for (const l of proj().libraries) if (l.dir !== root) s.watcher.add(join(l.real, relative(l.dir, l.folder)));
       // an HTML, component or helpers change triggers a full reload in v0.1
       s.watcher.on('change', (file) => {
@@ -2348,24 +1998,18 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       });
     },
 
-    /** build: the pages that have something to run early (bundled into one file each in generateBundle) */
     async buildStart() {
       unhashedPages = 0;
-      gzipped.clear();
       // the pages are the client environment's (an SSR environment building beside it compiles none): its calls only
       if (isClient(this)) foldCalls.clear();
       strictFailures.clear();
       speculationHashes.clear();
-      sharedHead = null;
-      earlyPages.clear();
       unlisted.clear();
-      earlyFiles.clear();
       pageMessages.clear();
       dictFiles.clear();
-      uncleanWhy.clear();
       nsResolved = null;
       described.clear(); entriesDescribed.clear(); axisListsKept = null; axisIndexKept = null;
-      lateParts.clear(); latePages.clear(); lateSettled.clear(); lateReady = null; auditedDescriptions.clear();
+      lateParts.clear(); auditedDescriptions.clear();
       pagesCache = null;
       buildReads.clear();
       globCache.clear();
@@ -2393,25 +2037,6 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       if (isClient(this) && crossLateOn() && helpersNow?.module && p.helpersFile) {
         try { crossLater = crossWorker({ root, helpersFile: p.helpersFile, ...helpersConfig() }); } catch { crossLater = null; }
       }
-      // the modules that declare helpers: one an early binding calls may be shared with the page bundle (shared-build.ts)
-      compiled.clear(); decisions.clear(); shared.clear(); unshared.clear(); registered.clear(); specFiles.clear();
-      helperFiles = new Set();
-      if (firstPaint && isClient(this)) {
-        const h = p.helpers, mods = [h.module, ...Object.values(h.from ?? {}).map((o) => o.module), ...Object.values(h.namespaces).flatMap((n) => [n.module, ...Object.values(n.from ?? {}).map((o) => o.module)])];
-        // resolved as the build resolves them (extensions, aliases, packages), to the files the page bundle loads
-        for (const m of new Set(mods)) {
-          if (!m) continue;
-          const r = await this.resolve(m, resolve(root, 'index.html'));
-          if (!r || r.external || !isAbsolute(r.id)) continue;
-          const f = realOf(r.id.replace(/[?#].*$/, ''));
-          if (p.helpersFile && sameFile(f, p.helpersFile)) continue;
-          specFiles.set(m, f);
-          helperFiles.add(f);
-        }
-      }
-      pagesDone = new Promise((ok) => { pagesReady = ok; });
-      if (!helperFiles.size || !entries().length) pagesReady();
-      appEarly = p.early;
       earlyUnused(p);
       // a content namespace loaded per language: an entry missing in a language, through its chain, is the base's (SN522)
       if (content && locales) for (const [exp, d] of content.namespaces) {
@@ -2427,18 +2052,11 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
           if (missing.length) this.warn(coded('SN522', `${missing.length} entr${missing.length === 1 ? 'y' : 'ies'} of \`${d.name}\` not in \`${l}\` (the ${locales.base} one is used): ${missing.slice(0, 10).join(', ')}${missing.length > 10 ? ', …' : ''}`));
         }
       }
-      // Each page is compiled once, by its `transformIndexHtml`: that compile writes the page, its early file and every
+      // Each page is compiled once, by its `transformIndexHtml`: that compile writes the page and every
       // per-page fact the bundle reads (all read in `generateBundle` or by the page itself). A compile of every page here,
       // before them, was overwritten by it, and doubled the build's compile time.
     },
 
-    /**
-     * build: the early scripts, each one classic script (IIFE): the shared head script (the early
-     * runtime's exports the pages call, and the app's early module) and each page's (its early
-     * bindings and requests, over the runtime the shared script left on a global). What they share
-     * with the page bundle are copies: state the app sets early (an i18n library's locale,
-     * configure()) is set again by the page.
-     */
     /**
      * builds: a page's dictionary file. The entries of the built-in messages that the modules of the page's chunks call
      * (the chunks its entry imports, and those they load later), in the page's language, go into a module of their own,
@@ -2493,9 +2111,6 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       const r = resolved!;
       guardLazy(this);
       for (const f of new Map([...dictFiles.values()].map((x) => [x.fileName, x])).values()) this.emitFile({ type: 'asset', fileName: f.fileName, source: f.source });
-      // the content namespaces' modules, as resolved: the early files' build asks who imports them (`KEYS_INEXACT`)
-      nsFiles.clear();
-      for (const d of content?.namespaces.values() ?? []) if (d.module) { const at = await this.resolve(d.module, resolve(root, 'index.html')); if (at) nsFiles.set(at.id.replace(/[?#].*$/, ''), d.module); }
       // the placeholders a server fills (data-sn-resource), next to the pages: what a middleware reads to know each page's requests
       if (embedPages.size) {
         const b = resolved?.base ?? '/', root_ = b.startsWith('/') ? b.replace(/\/?$/, '/') : '/';
@@ -2549,135 +2164,18 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
           this.emitFile({ type: 'asset', fileName: `${r.build.assetsDir}/${name}`, source: await img.encode(v) });
         }));
       }
-      const earlyKeys = new Map<string, Set<string>>();
-      const runtimeId = earlyPages.size ? (await this.resolve(EARLY_PKG, resolve(root, 'index.html')))?.id ?? null : null;
-      // every early script of this build through one builder (`earlySession`)
-      const session = earlyPages.size ? await earlySession(runtimeId) : null;
-      const bundleEarly = (code: string, keys: Set<string>, rt: string[] | null, what: string, own: string[] = [], texts: EarlyJob['texts'] = null) => earlyScript(code, keys, rt, what, runtimeId, undefined, own, session, texts);
-      /**
-       * a page's entries of the built-in messages, as its dictionary holds them, for its early script (`EarlyJob.texts`),
-       * and their print: pages whose early sources are the same text share a build only with the same texts
-       */
-      const textsOf = new Map<string, { texts: NonNullable<EarlyJob['texts']>; print: string } | null>(), prints = new WeakMap<object, string>();
-      const pageTexts = (rel: string) => {
-        if (textsOf.has(rel)) return textsOf.get(rel)!;
-        const at = pageNs.get(rel) ?? contentNsAt(pageLang(resolve(root, rel)));
-        const ns = Object.keys(at).find((k) => at[k]!.module === MESSAGES_MODULE);
-        let v: { texts: NonNullable<EarlyJob['texts']>; print: string } | null = null;
-        if (ns) {
-          const d = at[ns]!, entries = packed(d.format ?? '', d.entries);
-          let print = prints.get(d.entries);
-          if (print === undefined) prints.set(d.entries, (print = createHash('sha256').update(JSON.stringify([ns, entries])).digest('base64url')));
-          v = { texts: { ns, entries }, print };
-        }
-        textsOf.set(rel, v);
-        return v;
-      };
-      // (the next back end's: decided as its first-render scripts are bundled, before this)
-      if (!next) fontPages.clear();
-      if (earlyPages.size) {
-        // the app's early module runs once, from the shared script, before any page's bindings
-        const app = appEarly ? `import ${JSON.stringify(appEarly)};\n` : '';
-        // a page whose bundled stylesheets have `font-display: swap` faces loads them after `load`
-        // (docs/first-paint.md#fonts-after-the-load): its early file calls the runtime's `fonts`, and `deferFonts` moves the faces
-        textOf.clear();
-        for (const rel of earlyPages.keys()) for (const f of pageCss(bundle, rel)) {
-          const a = bundle[f];
-          if (a?.type === 'asset' && deferredFaces(String(a.source), preloads, await textFamiliesOf(bundle as never, f))) { fontPages.add(rel); break; }
-        }
-        const pages = new Map([...earlyPages].map(([rel, code]) => {
-          const own = app && code.startsWith(app) ? code.slice(app.length) : code;
-          return [rel, fontPages.has(rel) ? own.replace(/import \{([^}]*)\} from '@tiaforge-ui\/sinter\/runtime\/early';/, (_, n: string) => `import {${n.replace(/\s*$/, '')}, fonts } from '${EARLY_PKG}';`) + '\nfonts();\n' : own];
-        }));
-        // the shared script: every export a page imports, but an export of PAGE_OWN only when every page imports it
-        const imported = [...pages.values()].map(runtimeNames);
-        const names = [...new Set(imported.flat())].filter((n) => !PAGE_OWN.has(n) || imported.every((x) => x.includes(n))).sort();
-        const sharedKeys = new Set<string>();
-        // (the shared script is one for every page: it gets the texts only when every page has the same)
-        const allPrints = new Set([...pages.keys()].map((rel) => pageTexts(rel)?.print ?? ''));
-        const common = allPrints.size === 1 ? pageTexts([...pages.keys()][0]!)?.texts ?? null : null;
-        sharedHead = { fileName: '', ...await bundleEarly(`${app}import { ${names.join(', ')} } from '${EARLY_PKG}';\nglobalThis[Symbol.for(${JSON.stringify(RT_KEY)})] = { ${names.join(', ')} };\n`, sharedKeys, null, 'every page', [], common) };
-        // pages whose early source is the same text (on a blog, every post's) share one build: its output and the content
-        // keys its modules call depend on that source and the runtime names alone (a nested `vite build` is ~15 ms)
-        const built = new Map<string, { out: Awaited<ReturnType<typeof bundleEarly>>; keys: Set<string> }>();
-        const jobs = new Map<string, { src: string; take: string[]; own: string[]; rel: string; texts: EarlyJob['texts']; print: string }>();
-        const ids = new Map<string, string>();
-        for (const [rel, code] of pages) {
-          // the shared modules this early file imports and the page's bundle reaches: their namespaces on the global
-          const reach = shared.size ? pageModules(bundle, rel) : new Set<string>();
-          const regs = [...earlyImports(code).keys()].map((spec) => ({ spec, file: specFile(spec) })).filter((x): x is { spec: string; file: string } => !!x.file && shared.has(x.file) && reach.has(x.file));
-          if (regs.length) registered.set(rel, new Set(regs.map((x) => x.file)));
-          const rt = runtimeNames(code), src = registration(regs) + code, take = rt.filter((n) => names.includes(n)), own = rt.filter((n) => !names.includes(n));
-          const texts = pageTexts(rel), id = JSON.stringify([src, take, own, texts?.print ?? '']);
-          ids.set(rel, id);
-          if (!jobs.has(id)) jobs.set(id, { src, take, own, rel, texts: texts?.texts ?? null, print: texts?.print ?? '' });
-        }
-        const one = async (j: { src: string; take: string[]; own: string[]; texts: EarlyJob['texts'] }, what: string) => {
-          const keys = new Set(sharedKeys);
-          return { ...await bundleEarly(j.src, keys, j.take, what, j.own, j.texts), keys };
-        };
-        if (shapesOn()) {
-          // sources that differ only in literals share one build, a free identifier in each literal's place (early-opaque.ts)
-          const js = [...jobs];
-          const outs = await shareOpaque(js.map(([, j]) => ({ src: j.src, extra: JSON.stringify([j.take, j.own, j.print]), what: j.rel })), (src, i, what) => one({ ...js[i]![1], src }, what), (x) => gzipSync(x).length, Object.keys(r.define ?? {}));
-          js.forEach(([id], i) => { const { keys, ...o } = outs[i]!; built.set(id, { out: { ...o, map: null }, keys }); });
-        } else for (const [id, j] of jobs) { const { keys, ...o } = await one(j, j.rel); built.set(id, { out: o, keys }); }
-        for (const rel of pages.keys()) {
-          const b = built.get(ids.get(rel)!)!;
-          earlyKeys.set(rel, new Set(b.keys));
-          // (each page its own record: the shared modules' keys are filled into it below)
-          earlyFiles.set(rel, { ...b.out });
-        }
-      }
-      // each shared module's key, from its own copy's chunk: in the stubs and in the early files that register it
-      if (shared.size) {
-        const chunks = Object.values(bundle).filter((c): c is Extract<typeof c, { type: 'chunk' }> => c.type === 'chunk');
-        const keys = new Map<string, string>();
-        for (const f of shared.keys()) {
-          const own = chunks.find((c) => c.facadeModuleId === f + OWN) ?? chunks.find((c) => c.moduleIds.includes(f + OWN));
-          keys.set(sharedMark(f), sharedKey(own?.fileName ?? f));
-        }
-        const fill = (code: string) => code.replace(SHARED_MARKS, (m) => keys.get(m) ?? m);
-        for (const c of chunks) if (c.code.includes('__SN_SHARED__')) c.code = fill(c.code);
-        for (const f of earlyFiles.values()) f.code = fill(f.code);
-      }
       if (unlisted.size) resolved?.logger.info(`sinter: resources on ${[...unlisted].join(', ')} are requested when the page module runs; list ${unlisted.size > 1 ? 'these origins' : 'the origin'} in sinter({ origins: [...] }) (instead of configure({ origins }): every page adds them) to request them before it`);
       // Speculation Rules for a response header: one file at the site root, under a fixed name
       const rules = spec()?.delivery === 'header' ? rulesJson(sameLinkPages.size > 0) : null;
       rulesWritten = !!rules;
       if (rules) this.emitFile({ type: 'asset', fileName: RULES_FILE, source: rules });
-      // the head scripts, once the language files are known (emitted at the end): the shared one (the picker, the early
-      // runtime, the app's early module) and each page's own (the hold script: a morph pending, the first paint waits for
-      // the page module, on pages that use data-sn-transition; the page's early bindings and requests)
-      const hash = (x: string) => createHash('sha256').update(x).digest('base64url').slice(0, 8);
-      // an early file that bundled a lazy package (the early module, or a helper an early binding calls, reaches it)
-      if (lazyPkgs.length) {
-        const bad = [...earlyFiles].flatMap(([rel, f]) => Object.keys({ ...f.modules, ...sharedHead?.modules }).filter(isLazyModule).map((id) => `SN325 ${rel}: the early script contains ${lazyName(id)}, which \`sinter({ lazy })\` loads lazily: the early module or a helper an early binding calls imports it (${relOf(id.replace(/^\0/, ''))})`));
-        if (bad.length) this.error(`sinter: ${[...new Set(bad)].join('\n')}`);
-      }
-      const heads = () => {
-        headFiles.clear();
-        const common = sharedHead?.code ?? '';
-        if (common) {
-          sharedHead = { code: common, modules: sharedHead?.modules ?? {}, fileName: `${r.build.assetsDir}/sinter-head-${hash(common)}.js` };
-          this.emitFile({ type: 'asset', fileName: sharedHead.fileName, source: common });
-        }
-        for (const rel of new Set([...holdPages, ...earlyFiles.keys()])) {
-          const source = [holdPages.has(rel) ? HOLD_SCRIPT : '', earlyFiles.get(rel)?.code ?? ''].filter(Boolean).join('\n');
-          const name = rel.replace(/(^|\/)index\.html$/, '').replace(/\.html$/, '').replace(/\//g, '-') || 'index';
-          const fileName = `${r.build.assetsDir}/${name}-head-${hash(source)}.js`;
-          this.emitFile({ type: 'asset', fileName, source });
-          headFiles.set(rel, fileName);
-        }
-      };
-      // a content namespace app code imports: the entries a page's modules call (its bundle's and its early file's), in
-      // its language, written into the page
-      if (moduleNs.size || earlyKeys.size) for (const rel of new Set([...earlyFiles.keys(), ...runtimeOf.keys()])) {
+      // a content namespace app code imports: the entries a page's modules call (its bundle's), in its language, written
+      // into the page
+      if (moduleNs.size) for (const rel of runtimeOf.keys()) {
         if (runtimeOf.get(rel)?.length === 0) continue;
         const entry = entryChunk(bundle, rel) as Extract<(typeof bundle)[string], { type: 'chunk' }> | undefined;
         const want = new Map<string, Set<string>>(), seen = new Set<string>(), todo = entry ? [entry.fileName] : [];
         const add = (ns: string, k: string) => { if (!want.has(ns)) want.set(ns, new Set()); want.get(ns)!.add(k); };
-        for (const x of earlyKeys.get(rel) ?? []) { if (x[0] === '\0') continue; const [ns, k] = x.split('\0') as [string, string]; add(ns, k); }
         while (todo.length) {
           const c = bundle[todo.pop()!];
           if (!c || c.type !== 'chunk' || seen.has(c.fileName)) continue;
@@ -2688,22 +2186,12 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         if (!want.size) continue;
         const at = pageNs.get(rel) ?? contentNsAt(pageLang(resolve(root, rel)));
         const lang = pageLang(resolve(root, rel));
-        // with a dictionary file (`renderChunk`), the head keeps what is read before the page's entry chunk runs, which
-        // is what the head scripts read: an entry a module of theirs names (`earlyKeys`, by module) whose name is still in
-        // their code (`m.key` is the one way to an entry, and a property's name is written out: an entry whose name is
-        // not there cannot be read). Where a head script reaches the messages in a way the build did not read
-        // (`KEYS_INEXACT`), all of it stays in the head. (An entry the file lacks that the head scripts do not name is read
-        // by nothing: the file holds every entry the page's chunks call, `renderChunk` walking the graph this walk does.)
-        const file = dictFiles.get(rel), early = earlyKeys.get(rel) ?? new Set<string>();
-        const headCode = (sharedHead?.code ?? '') + '\n' + (earlyFiles.get(rel)?.code ?? '');
-        const named = (k: string) => k.split('.').every((p) => !/^[A-Za-z0-9_$]+$/.test(p) || new RegExp(`(?<![\\w$])${p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w$])`).test(headCode));
-        const inHead = (ns: string, k: string) => !file || ns !== file.ns || early.has(KEYS_INEXACT) || (early.has(`${ns}\0${k}`) && named(k));
-        // (said, since it costs the page its saving: which module, and why)
-        if (file && early.has(KEYS_INEXACT) && infoShown()) resolved?.logger.info(`sinter: ${rel}: the page keeps its whole dictionary in its head, since its early script reaches the messages in a way the build does not read: ${[...early].filter((x) => x.startsWith(KEYS_WHY)).map((x) => x.slice(KEYS_WHY.length)).join('; ')}`);
-        const tags = [...want].map(([ns, keys]) => `<script type="application/json" data-sn-ns="${attr(ns)}"${lang ? ` lang="${attr(lang)}"` : ''}>${JSON.stringify(packed(at[ns]?.format ?? '', Object.fromEntries([...keys].sort().filter((k) => inHead(ns, k)).map((k) => [k, at[ns]?.entries[k] ?? null])))).replace(/</g, '\\u003c')}</script>`);
+        // with a dictionary file (`renderChunk`), the head keeps none of its namespace's entries: the file holds every entry
+        // the page's chunks call, and runs first
+        const file = dictFiles.get(rel), inHead = (ns: string) => !file || ns !== file.ns;
+        const tags = [...want].map(([ns, keys]) => `<script type="application/json" data-sn-ns="${attr(ns)}"${lang ? ` lang="${attr(lang)}"` : ''}>${JSON.stringify(packed(at[ns]?.format ?? '', Object.fromEntries([...keys].sort().filter(() => inHead(ns)).map((k) => [k, at[ns]?.entries[k] ?? null])))).replace(/</g, '\\u003c')}</script>`);
         pageMessages.set(rel, tags.join(''));
       }
-      heads();
     },
 
     async transform(code, id) {
@@ -2727,8 +2215,6 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         const name = componentOfHtml(root, file, options.libraries?.length ? proj().libraries : []);
         if (name) return `\0${COMPONENT_BASE}${name}.js`;
       }
-      // a build with source maps: page modules keep a plain id, as Rolldown drops the map of a `\0` module
-      if (id.startsWith(PREFIX) && !dev && maps.has(id)) return id;
       if (id.startsWith(PREFIX)) return '\0' + id;
       return null;
     },
@@ -2738,23 +2224,6 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       {
         const s = inlineScriptSource(id);
         if (s) { this.addWatchFile(s.html); return { code: s.code, map: s.map }; }
-      }
-      // the site's core (docs/proposals/site-core.md), once every page has said what it uses
-      if (!dev && id === FLAGS) {
-        coreCheck();
-        await everyPage(coreWait().promise, coreDone, 'the core');
-        resolved?.logger.info(`sinter: the site's core keeps ${[...coreUsed].sort().join(', ') || 'nothing optional'}`);
-        // a helper module an early file may share (shared-build.ts): the swap's code for its own copy stays
-        await everyPage(pagesDone, compiled, 'the core');
-        const share = topLevelAwait(resolved?.build.target) && [...earlyPages.values()].some((code) => [...earlyImports(code).keys()].some((spec) => { const f = specFile(spec); return !!f && helperFiles.has(f); }));
-        // an API with a token: the core's calls into the token module (src/token.ts); any API: the request layer's lookup of
-        // its settings (`APIS`)
-        return flagsModule(coreUsed, share, !!options.swap, !!proj().apis?.list.some((a) => a.token), !!proj().apis?.list.length);
-      }
-      // a helper module the early files share: the stub, which takes their instance (shared-build.ts)
-      if (!dev && helperFiles.size && !id.startsWith('\0') && !/[?#]/.test(id) && isAbsolute(id)) {
-        const f = realOf(id);
-        if (helperFiles.has(f) && await decideShared(this, f)) return sharedStub(f, shared.get(f)!);
       }
       // a stylesheet a page links (one with nothing to run) comes with a query in dev (`?direct`)
       const css = id.replace(/\?.*$/, '');
@@ -2781,36 +2250,16 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       }
       if (id === `\0${PREFIX}img-check.js`) return IMAGE_CHECK;
       if (id === `\0${PREFIX}warn-relay.js`) return WARN_RELAY;
-      // (pages described off their heads: their compiles' parts, once every page has compiled)
-      if (!dev && (id === `\0${PREFETCH}` || /^\0\/@sinter\/prefetch-[\w-]+\.js$/.test(id)) && lateParts.size) await everyPage(lateWait().promise, lateSettled, 'the next-page data');
-      if (id === `\0${PREFETCH}`) return prefetchModule(prefetchPages(), proj().helpers);
+      // a swap list (`swapList`), as the nav file has it (next/build/plugin.ts; dev swaps nothing: every navigation a load)
       if (id === `\0${SWAP}`) return swapModule(swapPages());
-      // an origin's own (`prefetch-acme.js`, `swap-acme.js`)
-      const og = id.startsWith(`\0${PREFIX}`) ? /^(prefetch|swap)-([\w-]+)\.js$/.exec(id.slice(1 + PREFIX.length)) : null;
-      if (og && groups().has(og[2]!)) return og[1] === 'prefetch' ? prefetchModule(prefetchPages(og[2]), proj().helpers) : swapModule(swapPages(og[2]));
-      const key = id.startsWith('\0' + PREFIX) ? id.slice(1) : !dev && maps.has(id) ? id : null;
+      // an origin's own (`swap-acme.js`)
+      const og = id.startsWith(`\0${PREFIX}`) ? /^swap-([\w-]+)\.js$/.exec(id.slice(1 + PREFIX.length)) : null;
+      if (og && groups().has(og[1]!)) return swapModule(swapPages(og[1]));
+      const key = id.startsWith('\0' + PREFIX) ? id.slice(1) : null;
       if (key === null) return null;
-      // a page module compiled before every page had: its prefetch import as every page decides it (`latePages`)
-      const lp = latePages.get(key);
-      if (lp) {
-        await everyPage(lateWait().promise, lateSettled, 'the next-page data');
-        const want = prefetchPages(lp.group).length ? prefetchId(lp.group) : null;
-        if (latePages.get(key) === lp) {
-          latePages.delete(key);
-          if (want !== lp.prefetch) {
-            const again = moduleWith(lp.out, want);
-            if (!again) throw new Error(`sinter: page module ${key} cannot be written again`);
-            setModule(key, again.module, again.map);
-            LATE_STATS.rewritten++;
-          }
-        }
-      }
       const code = modules.get(key);
       if (code === undefined) throw new Error(`sinter: page module ${key} requested before its HTML was compiled`);
-      // dev: the page's whole early script (also served by the middleware above, outside the module pipeline)
-      if (dev && key.startsWith(EARLY)) { const { code: c, map: m } = await devScript(key); return m ? { code: c, map: m } : c; }
-      const map = maps.get(key);
-      return map ? { code, map } : code;
+      return code;
     },
 
     configurePreviewServer(s) {
@@ -2871,33 +2320,28 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
 
     transformIndexHtml: {
       order: 'pre',
-      // builds: every page compiled (or failed) counts toward deciding the shared modules
       async handler(html, ctx) {
-        try { return await compileHtml(); } finally { if (!dev) { pageDone(ctx.filename); lateSettle(ctx.filename); } }
+        return await compileHtml();
         async function compileHtml() {
         const file = ctx.filename;
         const rel = relOf(file);
         const moduleSrc = `${PREFIX}${rel}.js`;
-        // dev: the tag goes in with the page; a build adds it after bundling (see the post plugin)
-        const earlySrc = dev ? `${resolved?.base ?? '/'}${EARLY.slice(1)}${rel}.js` : null;
         // the cascade, for images and for the space of lists (in the page or in its components)
-        const styles = (images && /<img\b|<[a-z][a-z0-9]*-/i.test(html)) || (space && /data-sn-for|<[a-z][a-z0-9]*-/i.test(html)) ? await stylesOf(html, virtual.get(file)?.source ?? file, proj()) : undefined;
+        const styles = (images && /<img\b|<[a-z][a-z0-9]*-/i.test(html)) || /data-sn-for|<[a-z][a-z0-9]*-/i.test(html) ? await stylesOf(html, virtual.get(file)?.source ?? file, proj()) : undefined;
         // the fonts' `line-height: normal`, for the space of lists (builds)
-        const lineHeights = styles?.length && space && !dev && /data-sn-for|<[a-z][a-z0-9]*-/i.test(html) ? await lineHeightsOf(styles) : undefined;
+        const lineHeights = styles?.length && !dev && /data-sn-for|<[a-z][a-z0-9]*-/i.test(html) ? await lineHeightsOf(styles) : undefined;
         // the fonts' `0`, for images in a box sized in ch
         const zeros = images && styles?.some((s) => /\dch\b/i.test(s.css)) && styles.some((s) => /@font-face/i.test(s.css)) ? await zeroWidthsOf(styles) : undefined;
         await helpersReady();
         // the minifier reads every page's cascade (builds)
         const minifyStyles = options.minifyHtml !== false && !dev ? styles ?? await stylesOf(html, virtual.get(file)?.source ?? file, proj()) : undefined;
-        let { out, p } = build(html, file, earlySrc, styles, lineHeights, zeros, minifyStyles, ctx.originalUrl);
+        let { out, p } = build(html, file, styles, lineHeights, zeros, minifyStyles, ctx.originalUrl);
         // images the compiler did not know yet: analysed, then the page is compiled again with them
         if (images && out.images?.pending.length) {
           await images.analyze(out.images.pending);
-          ({ out, p } = build(html, file, earlySrc, styles, lineHeights, zeros, minifyStyles, ctx.originalUrl));
+          ({ out, p } = build(html, file, styles, lineHeights, zeros, minifyStyles, ctx.originalUrl));
         }
         for (const w of out.remoteWidths ?? []) remoteWidths.add(w);
-        // the page's early file from this compile (with the stylesheets), which wrote the page: its ids are the page's
-        if (!dev && firstPaint) { if (out.early) { earlyPages.set(rel, out.early); if (out.earlyRuntime) earlyUsed.set(rel, out.earlyRuntime); else earlyUsed.delete(rel); } else earlyPages.delete(rel); }
         if (!dev) for (const o of out.unlistedOrigins ?? []) unlisted.add(o);
         // the build says which paginated lists hold no space before their data, and why
         if (!dev) for (const u of out.waits ?? []) resolved?.logger.info(`sinter: ${relOf(u.file)}:${u.line}: what follows <${u.what}> stays hidden while this list's first rows load: its width follows its content (${u.widths}), so they would move it; data-sn-wait="off" on it keeps it shown (docs/first-paint.md#a-box-whose-width-follows-the-list)`);
@@ -2927,9 +2371,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
           err.loc = { file: errors[0]!.file, line: errors[0]!.line, column: errors[0]!.col };
           throw err;
         }
-        setModule(moduleSrc, out.module, out.map);
+        modules.set(moduleSrc, out.module);
         invalidate(moduleSrc);
-        invalidate(`${EARLY}${rel}.js`);
         const base = resolved?.base ?? '/';
         // dev: the console warns about images shown with too few pixels
         const imageChecked = dev && images ? out.html.replace('</body>', `<script type="module" src="${base}${PREFIX.slice(1)}img-check.js"></script></body>`) : out.html;
@@ -3029,13 +2472,10 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     transformIndexHtml: {
       order: 'post',
       handler(html, ctx) {
-        const rel = relOf(ctx.filename), early = earlyFiles.get(rel), own = headFiles.get(rel);
-        // (the next back end's script is not the page's chunk: its plugin says what it weighs)
-        if (!next) reportRuntime(rel, ctx.chunk, ctx.bundle);
+        const rel = relOf(ctx.filename);
         // a relative base: URLs relative to the page, as Vite writes its own (`../assets/…` from `blog/post.html`)
         const base = pageBase(resolved?.base ?? '/', rel);
-        // the page bundle is `async`: it does not wait for the stylesheets as a deferred module does,
-        // and mounts once the document is parsed and the early script has rendered (see the page module)
+        // the page bundle is `async`: it does not wait for the stylesheets as a deferred module does
         // (on a page with nothing to run, the chunk is the page's own script: it stays a plain, deferred module script)
         if (ctx.chunk && runtimeOf.get(rel)?.length !== 0) html = html.replace(`<script type="module" crossorigin src="${base}${ctx.chunk.fileName}">`, (t) => t.slice(0, -1) + ' async>');
         // the stylesheets Vite added after the page module and its preloads go before them: a server sends in the order
@@ -3059,8 +2499,6 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         // `data-sn-preload`: the lazy packages' chunks, fetched with the page
         const pre = preloadOf.get(rel);
         if (pre && ctx.bundle) html = withPreloads(html, rel, pre, ctx.bundle, base);
-        // shared helper modules the page's bundle reaches: their own copies, for a swap or fetched with the page
-        if (shared.size && ctx.bundle) html = withShared(html, rel, ctx.bundle, base);
         // the dictionary file, which the entry chunk imports first: asked for with the page (the entry would name it only
         // once it is parsed), right after the entry and so before its other modules, after the stylesheets (above); as
         // the entry is asked for (`crossorigin`, a nonce)
@@ -3073,19 +2511,11 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         // (after the white space that follows it, which is the next tag's indent)
         const mark = `<!--${headMark}-->`, found = html.indexOf(mark), at = found < 0 ? -1 : found + /^\s*/.exec(html.slice(found + mark.length))![0].length;
         if (found >= 0) html = html.slice(0, found) + html.slice(found + mark.length);
-        if (!early && !own && !inline) return html;
+        if (!inline) return html;
         // a page in one language: the messages its app modules call, before any script that reads them
-        const tags: string[] = inline ? [inline] : [];
-        // the shared head script, then the page's: classic scripts, run in order
-        if (early && sharedHead) tags.push(`<script src="${attr(base + sharedHead.fileName)}"></script>`);
-        if (own) tags.push(`<script src="${attr(base + own)}"></script>`);
-        if (early) report(rel, { fileName: own!, ...early }, null, ctx.bundle ? () => pageModules(ctx.bundle!, rel) : null);
-        // first in the head, before the stylesheets (a classic script waits for the stylesheets before it) and the page
-        // module (which the hold script changes as the parser inserts it): the early requests leave at once. After the
-        // build-computed values the early file reads, which the compiler wrote first in the head (`placeFolded`): the
-        // head scripts make the page's states as they start, and read each value from the head parsed so far. The
-        // compiler says where (`headMark`, `injectScript`): the plugin searches no markup, whose text (embedded data)
-        // may hold anything
+        const tags: string[] = [inline];
+        // first in the head, before the stylesheets and the page module. The compiler says where (`headMark`,
+        // `injectScript`): the plugin searches no markup, whose text (embedded data) may hold anything
         if (at < 0) throw new Error(`sinter: ${rel}: the comment \`<!--sn-head-…-->\` that marks where the head scripts go is gone from the page's head (\`${mark}\` here): another plugin's HTML step removed it. Keep that comment (an HTML minifier: let it keep comments that start with \`sn-head-\`); sinter replaces it with the head scripts, so it never reaches the output (docs/minify.md)`);
         return html.slice(0, at) + tags.join('\n  ') + '\n  ' + html.slice(at);
       },
@@ -3140,14 +2570,14 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
 
   /**
    * Builds: web fonts after the window's `load` (docs/first-paint.md#fonts-after-the-load), once Vite has written each
-   * page's stylesheet links. On a page of `fontPages` (its early file calls the runtime's `fonts`), the faces to defer
+   * page's stylesheet links. On a page of `fontPages` (its first-render script links them), the faces to defer
    * (`deferredFaces`: `swap` faces and text fonts' faces without `font-display`, not those `fonts.preload` names) leave
    * each bundled stylesheet it links and go, from all of them in order, into a stylesheet of their own: one file per
    * distinct set (`fonts-<hash>.css` beside the CSS assets), linked in `<noscript data-sn-fonts>` at the start of the
-   * head, which the early file reads. Each stylesheet that lost faces gets their fitted
+   * head, which the first-render script reads. Each stylesheet that lost faces gets their fitted
    * fallback faces (`fallbackFaces`), and every stylesheet of the page names the fitted families after their web
-   * fonts (`withFallbackFamilies`): a stylesheet that changed is replaced, on that page, with a copy. A page without
-   * an early file that links one of those stylesheets gets the same copies, and the faces' file as a plain
+   * fonts (`withFallbackFamilies`): a stylesheet that changed is replaced, on that page, with a copy. A page not in
+   * `fontPages` that links one of those stylesheets gets the same copies, and the faces' file as a plain
    * stylesheet link before the first of them (render-blocking, as the faces were), so every page shares one
    * stylesheet; its fonts load as they always did, with the fitted fallbacks while they swap. The original is
    * removed when no page links it, unless a manifest names it.
@@ -3251,22 +2681,6 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     return (Object.values(bundle) as C[]).find((c) => c.type === 'chunk' && c.isEntry && c.facadeModuleId === id);
   }
 
-  /** builds: the real paths of the modules a page's bundle loads with it (its entry chunk and their static imports) */
-  function pageModules(bundle: Record<string, unknown>, rel: string): Set<string> {
-    const chunks = Object.values(bundle) as Array<{ type: string; fileName: string; isEntry?: boolean; facadeModuleId?: string | null; imports?: string[]; moduleIds?: string[] }>;
-    const entry = entryChunk(bundle, rel) as (typeof chunks)[number] | undefined;
-    const out = new Set<string>(), seen = new Set<string>(), todo = entry ? [entry.fileName] : [];
-    while (todo.length) {
-      const f = todo.pop()!;
-      if (seen.has(f)) continue;
-      seen.add(f);
-      const c = bundle[f] as (typeof chunks)[number] | undefined;
-      if (c?.type !== 'chunk') continue;
-      for (const id of c.moduleIds ?? []) if (!id.startsWith('\0') && isAbsolute(id)) out.add(realOf(id));
-      todo.push(...(c.imports ?? []));
-    }
-    return out;
-  }
 
   /**
    * The component libraries in `lazy`, and each one's entry points by their real paths: what an import of the package
@@ -3353,8 +2767,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       const x = id.replace(/^\0/, '');
       return x.startsWith(PREFIX) && x.endsWith('.html.js') ? x.slice(PREFIX.length, -3) : relOf(x);
     };
-    // (the next back end: one page's script, built on its own, `nextPage`: its entry, and its generated modules' names)
-    const pages = nextPage ? [nextPage.entry] : [...ctx.getModuleIds()].filter((id) => { const x = id.replace(/^\0/, ''); return x.startsWith(PREFIX) && x.endsWith('.html.js') && !x.startsWith(EARLY); });
+    // (one page's script, built on its own, `nextPage`: its entry, and its generated modules' names)
+    const pages = nextPage ? [nextPage.entry] : [...ctx.getModuleIds()].filter((id) => { const x = id.replace(/^\0/, ''); return x.startsWith(PREFIX) && x.endsWith('.html.js'); });
     // each module's info read once: the pages reach mostly the same modules (the runtime's), and a read crosses into the bundler
     const infos = new Map<string, ReturnType<typeof ctx.getModuleInfo>>();
     const infoOf = (id: string) => { let m = infos.get(id); if (m === undefined && !infos.has(id)) infos.set(id, (m = ctx.getModuleInfo(id))); return m ?? null; };
@@ -3414,8 +2828,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     for (const x of scripts) ids.push({ spec: x.module, id: realOf(resolve(root, '.' + x.module)) });
     for (const { spec, id } of ids) {
       const c = id ? byFacade.get(id) : undefined;
-      // (the next back end: a package its first-render scripts import lazily, built apart, next/build/preload.ts)
-      const own = !c && next?.lazyFiles(spec);
+      // (a package the first-render scripts import lazily, built apart, next/build/preload.ts)
+      const own = !c && next.lazyFiles(spec);
       if (own) { for (const f of own) if (!files.includes(f)) files.push(f); continue; }
       if (!c) { warnOnce(coded('SN520', `${rel} preloads ${spec} (data-sn-preload), but no module of the app imports it: there is nothing to preload`)); continue; }
       const todo = [c.fileName];
@@ -3427,37 +2841,10 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         if (x?.type === 'chunk') todo.push(...(x.imports ?? []));
       }
     }
-    // low priority: code for later, which must not take the connection from what the page needs to start (its scripts,
-    // stylesheets and early script; over HTTP/2 they share one connection)
-    // (the next back end: after `load`, from the page's script, next/build/preload.ts)
-    // (the next back end's inline first-render script names its lazy chunks in its code: only a link counts there)
-    const tags = files.filter((f) => !html.includes(`${next ? 'href=' : ''}"${base}${f}"`)).map((f) => next?.preloadTag(rel, base + f) ?? `<link rel="modulepreload" crossorigin fetchpriority="low" href="${attr(base + f)}">`);
-    return tags.length ? html.replace('</head>', `  ${tags.join('\n  ')}\n</head>`) : html;
-  }
-
-  /**
-   * Builds, shared helper modules (shared-build.ts) the page's bundle reaches: where its early file has the module, the
-   * own copy is named for a swap (`<link data-sn-shared>`, inert: a swap runs no head script, so it imports the copy
-   * beside the page module); where it does not, the copy and the chunks it imports are fetched with the page
-   * (modulepreload), as the module would have been.
-   */
-  function withShared(html: string, rel: string, bundle: Record<string, unknown>, base: string): string {
-    type C = { type: string; fileName: string; facadeModuleId?: string | null; imports?: string[]; moduleIds?: string[] };
-    const chunks = Object.values(bundle).filter((c): c is C => (c as C).type === 'chunk') as C[];
-    const reach = pageModules(bundle, rel), own = registered.get(rel), tags: string[] = [];
-    for (const f of shared.keys()) {
-      if (!reach.has(f)) continue;
-      const c = chunks.find((x) => x.facadeModuleId === f + OWN) ?? chunks.find((x) => x.moduleIds?.includes(f + OWN));
-      if (!c) continue;
-      if (own?.has(f)) { tags.push(`<link data-sn-shared href="${attr(base + c.fileName)}">`); continue; }
-      for (const todo = [c.fileName], seen = new Set<string>(); todo.length;) {
-        const n = todo.shift()!;
-        if (seen.has(n)) continue;
-        seen.add(n);
-        if (!html.includes(`"${base}${n}"`) && !tags.some((t) => t.includes(`"${base}${n}"`))) tags.push(`<link rel="modulepreload" crossorigin href="${attr(base + n)}">`);
-        todo.push(...((bundle[n] as C | undefined)?.imports ?? []));
-      }
-    }
+    // low priority, after `load`, from the page's script (next/build/preload.ts): code for later, which must not take the
+    // connection from what the page needs to start (the inline first-render script names its lazy chunks in its code:
+    // only a link counts there)
+    const tags = files.filter((f) => !html.includes(`href="${base}${f}"`)).map((f) => next.preloadTag(rel, base + f) ?? `<link rel="modulepreload" crossorigin fetchpriority="low" href="${attr(base + f)}">`);
     return tags.length ? html.replace('</head>', `  ${tags.join('\n  ')}\n</head>`) : html;
   }
 
@@ -3482,104 +2869,6 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         return JSON.stringify(rel.startsWith('.') ? rel : `./${rel}`);
       });
     }
-  }
-
-  /**
-   * One line per page: no JavaScript, or the page's module and the chunks it imports (gzip), and why it
-   * needs them (the first few things that run in the browser, where they were written).
-   */
-  function reportRuntime(rel: string, chunk: { fileName: string; code: string; imports: string[] } | undefined, bundle: Record<string, unknown> | undefined) {
-    const reasons = runtimeOf.get(rel);
-    // (nothing to measure for a line nobody sees)
-    if (!reasons || !infoShown()) return;
-    const logger = resolved?.logger;
-    if (!reasons.length) { logger?.info(`sinter: ${rel}: no JavaScript`); return; }
-    const kb = (n: number) => `${(n / 1000).toFixed(1)} kB`;
-    let shared = 0;
-    const done = new Set<string>(), todo = [...(chunk?.imports ?? [])];
-    while (todo.length) {
-      const f = todo.pop()!;
-      if (done.has(f)) continue;
-      done.add(f);
-      const c = bundle?.[f] as { type?: string; code?: string; imports?: string[] } | undefined;
-      if (c?.type !== 'chunk' || c.code === undefined) continue;
-      shared += gzipSize(c.code);
-      todo.push(...(c.imports ?? []));
-    }
-    const size = chunk ? `${kb(gzipSize(chunk.code))} gzip${shared ? ` + ${kb(shared)} gzip shared` : ''}` : 'runtime';
-    const where = (r: RuntimeReason) => `${r.what} (${relative(root, r.file).split(sep).join('/') || r.file}:${r.line})`;
-    const list = reasons.slice(0, 3).map(where).join(', ') + (reasons.length > 3 ? `, and ${reasons.length - 3} more` : '');
-    logger?.info(`sinter: ${rel}: JavaScript ${size}: ${list}${lazySizes(rel, chunk, done, bundle)}`);
-  }
-
-  /**
-   * What a page defers (its log line): each lazy package and lazy component script its bundle can load,
-   * with the chunks that load with it and not with the page (gzip)
-   */
-  function lazySizes(rel: string, chunk: { fileName: string; code: string; imports: string[] } | undefined, statics: Set<string>, bundle: Record<string, unknown> | undefined): string {
-    if (!lazyPkgs.length || !chunk || !bundle) return '';
-    type C = { type?: string; code?: string; imports?: string[]; dynamicImports?: string[]; facadeModuleId?: string | null };
-    const own = new Set([chunk.fileName, ...statics]), scripts = new Map((lazyScriptsOf.get(rel) ?? []).flatMap((x) => { const f = resolve(root, '.' + x.module); return [[f, relOf(f)], [realOf(f), relOf(f)]] as Array<[string, string]>; }));
-    // (a linked library's script: bundled by its real path, named as the app has it)
-    const out: string[] = [], counted = new Set<string>();
-    // the packages first: a chunk both a package and a script load counts as the package's
-    const found = new Map<string, { label: string; pkg: boolean }>();
-    for (const f of own) {
-      for (const d of (bundle[f] as C | undefined)?.dynamicImports ?? []) {
-        const facade = (bundle[d] as C | undefined)?.facadeModuleId ?? '';
-        if (isLazyModule(facade)) found.set(d, { label: lazyName(facade), pkg: true });
-        else if (scripts.has(facade)) found.set(d, { label: scripts.get(facade)!, pkg: false });
-      }
-    }
-    for (const [d, { label }] of [...found].sort((a, b) => Number(b[1].pkg) - Number(a[1].pkg))) {
-      if (out.some((x) => x.startsWith(label + ' '))) continue;
-      let gz = 0;
-      const todo = [d];
-      while (todo.length) {
-        const x = todo.pop()!;
-        if (own.has(x) || counted.has(x)) continue;
-        counted.add(x);
-        const c = bundle[x] as C | undefined;
-        if (c?.type !== 'chunk' || c.code === undefined) continue;
-        gz += gzipSize(c.code);
-        todo.push(...(c.imports ?? []));
-      }
-      out.push(`${label} ${(gz / 1000).toFixed(1)} kB gzip`);
-    }
-    return out.length ? `; lazy: ${out.join(', ')}` : '';
-  }
-
-  /**
-   * The modules of 4 kB or more (before gzip) that a page downloads twice, in its early file and in its page bundle
-   * (docs/first-paint.md#own-copies), and why the helper modules its early file imports were not shared.
-   */
-  function twice(rel: string, modules: Record<string, { renderedLength: number }>, reach: Set<string>): string {
-    // a module the early file shares is a stub in the page bundle, under the module's own id
-    const own = registered.get(rel);
-    const big = Object.entries(modules).filter(([id, m]) => { const f = realOf(id.replace(/[?#].*$/, '')); return m.renderedLength >= 4000 && !id.startsWith('\0') && isAbsolute(id) && reach.has(f) && !own?.has(f); })
-      .sort((a, b) => b[1].renderedLength - a[1].renderedLength);
-    if (!big.length) return '';
-    const why = [...earlyImports(earlyPages.get(rel) ?? '').keys()].map(specFile).filter((f): f is string => !!f && unshared.has(f) && reach.has(f))
-      .map((f) => `${relOf(f)} is not shared: ${unshared.get(f)}`);
-    return `; in the page bundle too: ${big.map(([id, m]) => `${relOf(realOf(id.replace(/[?#].*$/, '')))} ${(m.renderedLength / 1000).toFixed(1)} kB`).join(', ')}${why.length ? ` (${why.join('; ')})` : ''}`;
-  }
-
-  /** One line per page: the early file's size (gzip) and its language files'; over the budget a warning naming the largest modules. */
-  function report(rel: string, early: { fileName: string; code: string; modules: Record<string, { renderedLength: number }> } | null, langs: Record<string, { code: string }> | null, reach: (() => Set<string>) | null = null) {
-    const kb = (n: number) => `${(n / 1000).toFixed(1)} kB`;
-    // the shared head script is on the first paint's path too: it counts toward the budget
-    const own = early ? gzipSize(early.code) : 0, common = early && sharedHead ? gzipSize(sharedHead.code) : 0, gz = own + common;
-    const logger = resolved?.logger;
-    // under the budget: an info line, written only when it is printed
-    if ((!early || gz <= budget) && !infoShown()) return;
-    const files = langs ? `, messages ${Object.entries(langs).map(([l, f]) => `${l} ${kb(gzipSize(f.code))}`).join(', ')} gzip` : '';
-    const line = `sinter: early script of ${rel}: ${early ? `${early.fileName} ${kb(own)} gzip${common ? ` + ${sharedHead!.fileName} ${kb(common)} gzip (shared)` : ''}` : 'none'}${files}${early && reach ? twice(rel, early.modules, reach()) : ''}`;
-    if (!early || gz <= budget) { logger?.info(line); return; }
-    const top = Object.entries({ ...sharedHead?.modules, ...early.modules }).sort((a, b) => b[1].renderedLength - a[1].renderedLength).slice(0, 5)
-      .map(([id, m]) => `${id.includes(PREFIX) ? `the early bindings of ${rel}` : relative(root, id.replace(/^\0/, '')).split(sep).join('/')} ${kb(m.renderedLength)}`);
-    const msg = `${line}, over the first-paint budget of ${kb(budget)}. It renders before the first paint: keep heavy imports out of src/sinter.early.ts and of the helpers early bindings call. Largest (before gzip): ${top.join(', ')}`;
-    const warning = coded('SN523', msg.replace(/^sinter: /, ''));
-    if (logger) logger.warn(warning); else console.warn(warning);
   }
 
   // Google Fonts as the app's own CSS (`fonts`, on by default; see fonts-build.ts), and the faces to preload
@@ -4002,7 +3291,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         this.emitFile({ type: 'asset', fileName: to, source });
         // a link the page module builds at run time still names the old file: it arrives through the redirect
         // (every page module read once for every page's file, the first time a page moves)
-        named ??= filesNamed(all.map((x) => x.rel), all.flatMap((x) => { const code = next ? next.code(x.rel) : modules.get(`${PREFIX}${x.rel}.js`); return code ? [[x.rel, code] as const] : []; }), base().startsWith('/') ? base().replace(/\/$/, '') : '');
+        named ??= filesNamed(all.map((x) => x.rel), all.flatMap((x) => { const code = next.code(x.rel); return code ? [[x.rel, code] as const] : []; }), base().startsWith('/') ? base().replace(/\/$/, '') : '');
         for (const other of named.get(page.rel) ?? []) {
           resolved?.logger.warn(coded('SN521', `${other} builds a link to ${page.rel} at run time, which is served at ${pageUrl(page.rel, base(), page.patterns)} now: it arrives through a redirect. Write the URL in the expression (\`'${pageUrl(page.rel, base(), page.patterns)}?…'\`)`));
         }
@@ -4039,15 +3328,9 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       this.emitFile({ type: 'asset', fileName: '_redirects', source: redirectsFile(routes, own) });
     },
   };
-  /** the core's module, as this build resolves it (as FLAGS): dist/runtime/app.js, src/runtime/app.ts from source */
-  const CORE = (() => { for (const f of ['./runtime/app.js', './runtime/app.ts']) try { return realpathSync(fileURLToPath(new URL(f, import.meta.url))); } catch { /* the other */ } return null; })();
-  /** whether a chunk holds the core (under any name, in an entry chunk too; through a link with `preserveSymlinks`) */
-  const holdsCore = (ids: readonly string[]) => ids.some((id) => /[\\/]app\.[jt]s$/.test(id) && sameFile(id, CORE));
-  // `compileHints`: the hint first in each page module and in the chunk with the core (it runs at every page load), its
-  // source map a line further down. The early scripts' nested builds have plugins of their own, without this one.
-  // Last of all (`order: 'post'`): V8 reads the hint on a file's first line only, and Vite writes `const __vite__mapDeps=…`
-  // first in a chunk with dynamic imports, in its own `generateBundle`: written before that, the hint was on line 2
-  // there and did nothing
+  // a page's dictionary file first in its entry chunk, its source map a line further down (`compileHints` itself: the
+  // pages' scripts, next/build/plugin.ts). Last of all (`order: 'post'`): Vite writes `const __vite__mapDeps=…` first in
+  // a chunk with dynamic imports, in its own `generateBundle`
   const compileHints: Plugin = {
     name: 'sinter:compile-hints',
     enforce: 'post',
@@ -4072,13 +3355,6 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
           const c = entryChunk(bundle, rel) as Extract<(typeof bundle)[string], { type: 'chunk' }> | undefined;
           const line = `import${JSON.stringify('./' + posix.relative(posix.dirname(c?.fileName ?? ''), f.fileName))};\n`;
           if (c?.type === 'chunk' && !c.code.startsWith(line)) first(c, line);
-        }
-        // (the next back end hints its own files, next/build/plugin.ts: its scripts are assets, not chunks)
-        if (!options.compileHints || next) return;
-        const HINT = '//# allFunctionsCalledOnLoad\n';
-        for (const c of Object.values(bundle)) {
-          if (c.type !== 'chunk' || !(c.isEntry || holdsCore(c.moduleIds)) || c.code.startsWith(HINT)) continue;
-          first(c, HINT);
         }
       },
     },
@@ -4137,7 +3413,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       htmlCount.kept = htmlCount.through = 0;
     },
   };
-  return [main, htmlOut, post, cssImages, fonts, htmlIn, fontCheck, pages, compileHints, crossLate, ...(next ? [next.plugin, ...next.post] : [])];
+  return [main, htmlOut, post, cssImages, fonts, htmlIn, fontCheck, pages, compileHints, crossLate, next.plugin, ...next.post];
 }
 
 /**

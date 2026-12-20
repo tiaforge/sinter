@@ -27,7 +27,7 @@ put('src/sinter.helpers.js', `const WORDS = ${JSON.stringify(Array.from({ length
 async function warnings(options: Parameters<typeof sinter>[0], name: string): Promise<string[]> {
   const logs: string[] = [];
   const logger = { info: () => {}, warn: (m: string) => { logs.push(m); }, warnOnce: () => {}, error: () => {}, clearScreen: () => {}, hasErrorLogged: () => false, hasWarned: false } as never;
-  await build({ root: join(dir, 'app'), customLogger: logger, plugins: [sinter({ backend: 'next', typecheck: false, ...options })], build: { outDir: join(dir, name), emptyOutDir: true } });
+  await build({ root: join(dir, 'app'), customLogger: logger, plugins: [sinter({ typecheck: false, ...options })], build: { outDir: join(dir, name), emptyOutDir: true } });
   return logs.filter((l) => l.includes('SN523'));
 }
 
@@ -45,7 +45,7 @@ test('under the budget (the default, 10 kB): no warning', async () => {
 });
 
 test('`firstPaint: false` on the next back end: an error naming what it does instead (CONTRACT.md "Draw pass" 14)', () => {
-  expect(() => sinter({ backend: 'next', firstPaint: false })).toThrow(/^sinter\(\{ firstPaint: false \}\) is not an option of the next back end: it gives a page no draw script where the draw would show none of its content/);
+  expect(() => sinter({ firstPaint: false })).toThrow(/^sinter\(\{ firstPaint: false \}\) is not an option: it gives a page no draw script where the draw would show none of its content/);
   // (`firstPaint: { budget }` stays)
-  expect(() => sinter({ backend: 'next', firstPaint: { budget: 5000 } })).not.toThrow();
+  expect(() => sinter({ firstPaint: { budget: 5000 } })).not.toThrow();
 });

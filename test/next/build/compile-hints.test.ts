@@ -14,13 +14,13 @@ const out = mkdtempSync(join(tmpdir(), 'sinter-next-hints-'));
 const root = join(out, 'app');
 cpSync(resolve(__dirname, '../../fixtures/vite-app'), root, { recursive: true, filter: (p) => !p.includes('node_modules') });
 afterAll(() => rmSync(out, { recursive: true, force: true }));
-const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?([\w-]+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
+const alias = [{ find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?([\w-]+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
 const HINT = '//# allFunctionsCalledOnLoad\n';
 
 /** the build's scripts by kind (first render, rest, draw), with their maps; `sourcemap`: the build's */
 async function scripts(compileHints: boolean, sourcemap: true | 'inline') {
   const dir = join(out, `${compileHints}-${sourcemap}`);
-  await build({ root, logLevel: 'silent', resolve: { alias }, plugins: [sinter({ backend: 'next', compileHints, typecheck: false })], build: { outDir: dir, emptyOutDir: true, minify: false, sourcemap } });
+  await build({ root, logLevel: 'silent', resolve: { alias }, plugins: [sinter({ compileHints, typecheck: false })], build: { outDir: dir, emptyOutDir: true, minify: false, sourcemap } });
   const assets = join(dir, 'assets'), files = readdirSync(assets);
   const one = (re: RegExp) => {
     const f = files.find((x) => re.test(x))!;

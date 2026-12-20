@@ -17,8 +17,8 @@ A build is one of:
 - `git:<ref>`: that commit, from `git archive` (no checkout is touched);
 - `http://…`: an app already being served (e.g. a Caley backend);
 - a source or `git:<ref>` followed by `+NAME=value` settings: the environment of both builds (sinter's and the app's),
-  part of the cache key, e.g. `main=.` and `next=.+SINTER_BACKEND=next`
-  (both back ends of one tree) in one run.
+  part of the cache key, e.g. `plain=.` and `loose=.+SINTER_STRICT=0`
+  (one tree built two ways) in one run.
 
 A build named `main` is always there: `git:f4832e5` unless you name one `main` yourself (or `--main <build>`).
 Builds are cached by content in `$GATE_WORK/builds` (default `/tmp/sinter-gate`), shared by every worktree; node_modules

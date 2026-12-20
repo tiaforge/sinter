@@ -36,7 +36,7 @@ async function built(name: keyof typeof CONFIG): Promise<string> {
   const put = (f: string, s: string) => { mkdirSync(join(root, f, '..'), { recursive: true }); writeFileSync(join(root, f), s); };
   put('index.html', PAGE);
   put('src/sinter.config.js', CONFIG[name]);
-  await build({ root, logLevel: 'silent', plugins: [sinter({ backend: 'next', typecheck: false })], build: { outDir: out, emptyOutDir: true } });
+  await build({ root, logLevel: 'silent', plugins: [sinter({ typecheck: false })], build: { outDir: out, emptyOutDir: true } });
   return out;
 }
 

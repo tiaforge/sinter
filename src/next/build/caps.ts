@@ -408,15 +408,8 @@ export function attribute(code: string, map: SourceMapLike, total: number): Map<
 }
 
 /**
- * The package's helper modules that are neither renderer: a subpath export an app's or a library's code imports under
- * either back end (`@tiaforge-ui/sinter/memo`: sinter-markdown's parser), which imports nothing but `src/shared/`
- * (test/next/caps.test.ts checks it). A chunk with one of them and rt modules still has one renderer.
- */
-const HELPERS = new Set(['memo']);
-
-/**
  * A source's row in the module table, from its path relative to the repository root (`rel`, posix) or to the app
- * (`app` true): rt modules, shared modules, the renderer-neutral helpers, main's runtime, sinter's packages, page code, app code, dependencies.
+ * (`app` true): rt modules, shared modules, sinter's other modules, sinter's packages, page code, app code, dependencies.
  */
 export function moduleGroup(rel: string | null, app = false): string {
   if (rel === null) return '(unmapped)';
@@ -431,15 +424,9 @@ export function moduleGroup(rel: string | null, app = false): string {
   m = /^(?:dist|src)\/next\/(.+?)\.[jt]s$/.exec(rel);
   if (m) return `next ${m[1]}`;
   m = /^(?:dist|src)\/(.+?)\.[jt]s$/.exec(rel);
-  if (m) return HELPERS.has(m[1]!) ? `helper ${m[1]}` : `main ${m[1]}`;
+  if (m) return `sinter ${m[1]}`;
   m = /^packages\/([^/]+)\//.exec(rel);
   if (m) return `package ${m[1]}`;
   return `other ${rel}`;
 }
 
-/** One renderer: a chunk whose sources include both the next back end's rt modules and main's runtime. */
-export function mixesRenderers(groups: Iterable<string>): boolean {
-  let next = false, main = false;
-  for (const g of groups) { if (g.startsWith('rt ')) next = true; if (g.startsWith('main ')) main = true; }
-  return next && main;
-}

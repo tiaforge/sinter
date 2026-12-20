@@ -10,7 +10,6 @@ import type { ApisDef } from './apis.js';
 import type { OpenApiSpec } from './openapi.js';
 import type { Code, Diagnostic } from './diagnostics.js';
 import type { CheckUnit } from './check-unit.js';
-import type { SourceMap } from './sourcemap.js';
 import type { EarlyIR, IR } from '../ir.js';
 import type { RenderedRows } from './compile.js';
 
@@ -349,17 +348,11 @@ export interface FnSources { fns: Array<FnSource | null>; content: Record<string
 
 export interface CompileResult {
   html: string;
-  /** the parts of the core its page module uses (`coreParts`, src/core-parts.ts); absent for a static page */
-  core?: string[];
-  /** the parts of the early runtime its early file uses (`earlyRuntimeParts`, src/runtime/early-flags.ts); absent without an early file */
-  earlyRuntime?: string[];
   /** the page loads query-links: its Speculation Rules leave out its own URLs with another query */
   sameLinks?: true;
-  /** the page module; with `static`, the HTML does not load it */
-  module: string;
   /** why the page needs the runtime (empty: nothing runs in the browser) */
   runtime: RuntimeReason[];
-  /** with `prerender`, nothing on the page runs in the browser: the HTML has no script of sinter's, and links the stylesheets the module imports */
+  /** with `prerender`, nothing on the page runs in the browser: the HTML has no script of sinter's */
   static?: true;
   /** the scoped styles of the components the page uses (the adapter serves them at `componentCss(name)`) */
   styles: Array<{ name: string; css: string }>;
@@ -367,10 +360,6 @@ export interface CompileResult {
   preload: string[];
   /** component scripts that load apart from the page: the module, the lazy packages it loads with, and the lazy library it is a script of */
   lazyScripts?: Array<{ module: string; lazy: string[]; of?: string }>;
-  /** with `sourcemap`: the page module's source map, from each function back to the markup (null-free; absent when nothing maps) */
-  map?: SourceMap;
-  /** with `sourcemap`: the early module's source map */
-  earlyMap?: SourceMap;
   diagnostics: Diagnostic[];
   files: string[];
   /**
@@ -393,8 +382,6 @@ export interface CompileResult {
   globs?: Array<{ dir: string; match: string }>;
   /** with `check: true` */
   check?: CheckUnit;
-  /** with `early`: the page's early module, or null when the page has nothing to run early */
-  early?: string | null;
   /** the built-in message keys the page calls (markup only; modules are collected by the adapter); absent without built-in messages */
   messages?: string[];
   /** with `images` */

@@ -1,6 +1,6 @@
 // @vitest-environment node
 // The next back end's Vite build and dev server (task 1.13; docs/proposals/next-backend.md §2.2 as amended after the
-// draw pass, CONTRACT.md "Draw pass" 12): a fixture app built with `sinter({ backend: 'next' })`, no inline script, its
+// draw pass, CONTRACT.md "Draw pass" 12): a fixture app built with `sinter()`, no inline script, its
 // draw script in <head> requesting its first-render file (or, on a page whose draw would show none of its content, the
 // first-render file async at the end of <body>), served and opened in Chromium; the same app on the dev server; the runtime
 // modules with top-level hooks survive tree shaking (package.json `sideEffects`); `@tiaforge-ui/sinter` is rt/api.ts.
@@ -102,7 +102,7 @@ describe.skipIf(!chromium)('a fixture app on the next back end', () => {
   beforeAll(async () => {
     for (const name of ['default']) {
       const root = app(name), out = join(dir, `${name}-out`);
-      await build({ root, logLevel: 'silent', plugins: [sinter({ backend: 'next', typecheck: false })], build: { outDir: out, emptyOutDir: true, sourcemap: 'hidden' } });
+      await build({ root, logLevel: 'silent', plugins: [sinter({ typecheck: false })], build: { outDir: out, emptyOutDir: true, sourcemap: 'hidden' } });
       built[name] = { out, html: readFileSync(join(out, 'index.html'), 'utf8') };
     }
   }, 60_000);
@@ -142,7 +142,7 @@ describe.skipIf(!chromium)('a fixture app on the next back end', () => {
     const api = { name: 'api', configureServer: (s: { middlewares: { use(f: (req: { url?: string }, res: { setHeader(k: string, v: string): void; end(b: string): void }, next: () => void) => void): void } }) => {
       s.middlewares.use((req, res, next) => { if (req.url === '/api/items') { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(ITEMS)); } else next(); });
     } };
-    const server = await createServer({ root, logLevel: 'silent', plugins: [api, sinter({ backend: 'next', typecheck: false })], server: { port: 0, hmr: false, ws: false } });
+    const server = await createServer({ root, logLevel: 'silent', plugins: [api, sinter({ typecheck: false })], server: { port: 0, hmr: false, ws: false } });
     await server.listen();
     try {
       const url = `http://localhost:${(server.httpServer!.address() as { port: number }).port}`;
@@ -171,7 +171,7 @@ describe('runtime modules with top-level hooks (package.json sideEffects)', () =
   test('handover survives tree shaking; a side-effect-free module imported for nothing is dropped', async () => {
     const root = app('effects', "import '@tiaforge-ui/sinter/next/handover';\nimport '@tiaforge-ui/sinter/next/url';\nwindow.__ran = document.readyState;\n");
     const out = join(dir, 'effects-out');
-    await build({ root, logLevel: 'silent', plugins: [sinter({ backend: 'next', typecheck: false })], build: { outDir: out, emptyOutDir: true } });
+    await build({ root, logLevel: 'silent', plugins: [sinter({ typecheck: false })], build: { outDir: out, emptyOutDir: true } });
     const script = firstFile(out).code;
     // handover's top-level code: the map the early code leaves, and its sweep at `load`
     expect(script).toContain('sinter.er');
@@ -192,7 +192,7 @@ describe.skipIf(!chromium)('the split in a build', () => {
   test('the rest file: built, requested at low priority after the first render; a click before it is replayed', async () => {
     const root = app('split'), out = join(dir, 'split-out');
     writeFileSync(join(root, 'index.html'), page('', SPLIT_BODY));
-    await build({ root, logLevel: 'silent', plugins: [sinter({ backend: 'next', typecheck: false })], build: { outDir: out, emptyOutDir: true } });
+    await build({ root, logLevel: 'silent', plugins: [sinter({ typecheck: false })], build: { outDir: out, emptyOutDir: true } });
     const first = firstFile(out).code;
     // (the rest file's script in the page's `<template id="sn-r">`, which split.ts clones in: no URL in the code)
     const rest = /<template id="sn-r"><script async fetchpriority="low" src="(\/assets\/index-rest-[\w-]+\.js)"><\/script><\/template>/.exec(readFileSync(join(out, 'index.html'), 'utf8'))?.[1];
@@ -259,7 +259,7 @@ describe.skipIf(!chromium)('draw modules: the first-render file from the draw sc
       const root = app(name), out = join(dir, `${name}-out`);
       // (a page whose content waits for its data: the draw would only write a loading flag)
       if (name == 'draw-bare') writeFileSync(join(root, 'index.html'), page('<link rel="stylesheet" href="/src/app.css">', '<p id="hello" data-sn-show="$meta.items.loading">loading</p>' + RES));
-      await build({ root, logLevel: 'silent', plugins: [sinter({ backend: 'next', typecheck: false })], build: { outDir: out, emptyOutDir: true } });
+      await build({ root, logLevel: 'silent', plugins: [sinter({ typecheck: false })], build: { outDir: out, emptyOutDir: true } });
       built[name] = { out, html: readFileSync(join(out, 'index.html'), 'utf8') };
     }
     // a page that needs a session (an API with a token): its early requests and guard, "Draw pass" 12; and a page
@@ -269,7 +269,7 @@ describe.skipIf(!chromium)('draw modules: the first-render file from the draw sc
       rmSync(join(root, 'index.html'));
       writeFileSync(join(root, 'guard.html'), name == 'guard' ? GUARD : GUARD_BARE);
       writeFileSync(join(root, 'login.html'), page('', '<p>sign in</p>'));
-      await build({ root, logLevel: 'silent', plugins: [sinter({ backend: 'next', typecheck: false, apis: GUARD_API, prefetch: false })], build: { outDir: out, emptyOutDir: true, rollupOptions: { input: { guard: join(root, 'guard.html'), login: join(root, 'login.html') } } } });
+      await build({ root, logLevel: 'silent', plugins: [sinter({ typecheck: false, apis: GUARD_API, prefetch: false })], build: { outDir: out, emptyOutDir: true, rollupOptions: { input: { guard: join(root, 'guard.html'), login: join(root, 'login.html') } } } });
       built[name] = { out, html: readFileSync(join(out, 'guard.html'), 'utf8') };
     }
   }, 60_000);

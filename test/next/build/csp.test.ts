@@ -58,7 +58,7 @@ async function built(name: string, prefix = 'n=', setup: Setup = {}): Promise<{ 
   const headers = setup.headers === undefined ? HEADERS : setup.headers;
   if (headers !== null) put('public/_headers', headers);
   const logger = { info: (m: string) => { info.push(m); }, warn: (m: string) => { info.push(m); }, warnOnce: (m: string) => { info.push(m); }, error() {}, clearScreen() {}, hasErrorLogged: () => false, hasWarned: false } as unknown as Logger;
-  await build({ root, logLevel: 'info', customLogger: logger, plugins: [sinter({ backend: 'next', typecheck: false, ...(setup.csp !== undefined ? { csp: setup.csp } : {}) })], build: { outDir: out, emptyOutDir: true } });
+  await build({ root, logLevel: 'info', customLogger: logger, plugins: [sinter({ typecheck: false, ...(setup.csp !== undefined ? { csp: setup.csp } : {}) })], build: { outDir: out, emptyOutDir: true } });
   return { out, info };
 }
 

@@ -39,7 +39,7 @@ async function built(name: string, delay: Record<string, number>): Promise<Map<s
       return this.resolve(id, importer, { skipSelf: true });
     } as unknown as Alias['customResolver'],
   };
-  await build({ root, logLevel: 'info', customLogger: logger, resolve: { alias: [slow] }, plugins: [sinter({ backend: 'next', lazy: PKGS, typecheck: false })], build: { outDir: out, emptyOutDir: true } });
+  await build({ root, logLevel: 'info', customLogger: logger, resolve: { alias: [slow] }, plugins: [sinter({ lazy: PKGS, typecheck: false })], build: { outDir: out, emptyOutDir: true } });
   const files = new Map<string, string>();
   const walk = (d: string) => { for (const f of readdirSync(d)) { const p = join(d, f); if (statSync(p).isDirectory()) walk(p); else files.set(relative(out, p), readFileSync(p, 'utf8')); } };
   walk(out);

@@ -7,7 +7,6 @@
 //   npm run caps -- --report             print the tables (the default; never fails)
 //   npm run caps -- --check              also exit 1 on a cap overrun or a structure problem
 //   --app <name>                         only this app (repeatable): realworld, weather
-//   --backend main|next                  sets SINTER_BACKEND for the builds (default: the environment's, else next)
 //   --json <file>                        writes the reports as JSON (for the byte gates)
 // An app whose directory does not exist yet (weather, before it is ported) is skipped with a line.
 import { execFileSync } from 'node:child_process';
@@ -15,7 +14,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { build } from 'vite';
-import { CAPS, attribute, checkCaps, drawCap, earlyCap, firstRender, gzip9, mixesRenderers, moduleGroup } from '../dist/next/build/caps.js';
+import { CAPS, attribute, checkCaps, drawCap, earlyCap, firstRender, gzip9, moduleGroup } from '../dist/next/build/caps.js';
 
 const repo = resolve(import.meta.dirname, '..');
 const APPS = { realworld: 'examples/realworld', weather: 'examples/weather' };
@@ -24,8 +23,6 @@ const argv = process.argv.slice(2);
 const check = argv.includes('--check');
 const opt = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
 const only = argv.flatMap((a, i) => (argv[i - 1] === '--app' ? [a] : []));
-const backend = opt('--backend');
-if (backend) process.env.SINTER_BACKEND = backend;
 const jsonOut = opt('--json');
 
 const posix = (p) => p.split(sep).join('/');
@@ -83,10 +80,9 @@ try {
 
     const pages = all.filter((f) => f.endsWith('.html')).sort().map((p) => firstRender(p, readFileSync(join(out, p), 'utf8'), manifest, read, { app }));
     const violations = checkCaps(app, pages, fileGz);
-    const mixed = Object.entries(fileGroups).filter(([, g]) => mixesRenderers(g.keys())).map(([f]) => f);
 
-    console.log(`== ${app} (${rel}, backend ${process.env.SINTER_BACKEND || 'next'}): before first render, gzip -9 per file, summed`);
-    console.log(`${pad('page', 22)} files  inline B  ${'raw B'.padStart(7)}  ${'gzip B'.padStart(7)}  cap    ${'paint B'.padStart(7)}  ${'script B'.padStart(8)}  ${'tpl B'.padStart(6)}  (gzip B: scripts + templates; before first paint: the head file + a draw script + inline scripts; main: all scripts)`);
+    console.log(`== ${app} (${rel}): before first render, gzip -9 per file, summed`);
+    console.log(`${pad('page', 22)} files  inline B  ${'raw B'.padStart(7)}  ${'gzip B'.padStart(7)}  cap    ${'paint B'.padStart(7)}  ${'script B'.padStart(8)}  ${'tpl B'.padStart(6)}  (gzip B: scripts + templates; before first paint: the head file + a draw script + inline scripts; without a draw script: all scripts)`);
     for (const p of pages) {
       const cap = CAPS.firstRender[app]?.[p.page];
       const inl = p.inline.reduce((s, i) => s + i.raw, 0);
@@ -129,7 +125,7 @@ try {
     if (rest.length) console.log(`  ${pad(`(${rest.length} smaller rows)`, w)} ${pages.map((_, i) => String(Math.round(rest.reduce((s, [, v]) => s + v[i], 0))).padStart(8)).join(' ')}`);
 
     console.log(`\n${app}: structure`);
-    const problems = pages.flatMap((p) => p.problems.map((x) => `${p.page}: ${x}`)).concat(mixed.map((f) => `${f}: modules of both renderers`), pages.flatMap((p) => p.missing.map((x) => `${p.page}: not in the output: ${x}`)));
+    const problems = pages.flatMap((p) => p.problems.map((x) => `${p.page}: ${x}`)).concat(pages.flatMap((p) => p.missing.map((x) => `${p.page}: not in the output: ${x}`)));
     for (const x of problems) console.log(`  ${x}`);
     if (!problems.length) console.log('  ok');
     for (const v of violations) console.log(`  OVER ${v.what}: ${v.bytes} B > ${v.cap} B`);
