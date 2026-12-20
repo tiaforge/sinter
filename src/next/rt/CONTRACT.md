@@ -1499,8 +1499,15 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   and media inside a kept element's rows stay (test/vite/swap-kept-nodes.test.ts, e2e/permanent "the same nodes").
   The compiler writes no page constant into a kept element's templates either (prerender.ts `inKeptTpl`: their
   bindings stay, as the kept element's own), or an adopted node would keep the page before's value.
-- Not yet: another origin's module scripts on the next page do not run (a script element from code would need a
-  Trusted Types policy).
+- **Another origin's module scripts** on the next page run after the commit, as main's (swap-run.ts `foreign`, the
+  commit's loop after `boot()`): each `script[type=module][src]` of the next page's document (head or body) whose URL
+  is of another origin, under a nonce policy only one with the page's nonce; swap.ts `rerun` makes a script element
+  with its attributes (the `src` resolved, the nonce copied), in place of the inert one (a head's: appended to the
+  head). The module map runs each URL once per document. The swap neither waits for them nor fails with them. The one
+  script element made from code (test/next/sinks.test.ts allows it in `rerun` alone): under Trusted Types its `src`
+  goes through the default policy; refused (or none), the script is left out with a console warning, the swap goes on
+  (main threw there and loaded the page). Same-origin module scripts, classic and inline scripts of the next page do
+  not run (main's: the same; its same-origin modules were the app's page modules).
 - Not yet: a page with swaps and no head function morphs on a load only if its rest module ran by the first paint
   (see "View transitions"): e2e/permanent's "a swap that loads instead still morphs" fails on this.
 

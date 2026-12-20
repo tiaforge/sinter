@@ -5,6 +5,9 @@
 // `innerHTML` / `outerHTML` / `insertAdjacentHTML` / `srcdoc`, `DOMParser`, `createContextualFragment`,
 // `document.write`, no script element made from code (its `src` would be a string), no `src` set from code. Templates
 // come from the page's HTML or as data (rt/tree.ts), scripts as clones of the page's `<template>` scripts.
+// One allowance, by name: rt/swap.ts `rerun` makes a script element for another origin's module script of the page a
+// swap brings in (as main ran them; docs/security.md "Swaps"), its URL the server's page's, and Trusted Types still
+// decide (it skips what they refuse). Only that function, and only that one sink in it.
 import * as acorn from 'acorn';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -15,6 +18,19 @@ import { generatePage } from '../../src/next/gen/index.js';
 import { compileFixture, FIXTURES, fixtureOpts } from './gen/fixtures.js';
 
 const HTML_SINKS = new Set(['innerHTML', 'outerHTML', 'insertAdjacentHTML', 'srcdoc', 'createContextualFragment', 'parseHTMLUnsafe', 'setHTMLUnsafe']);
+
+/** The functions allowed one sink each, by file: the sink (without its offset) and the function's name. */
+const ALLOWED: Record<string, { fn: string; sink: string }> = { 'swap.ts': { fn: 'rerun', sink: 'createElement(script)' } };
+
+/** The range of the top-level or exported function declaration `fn` in `code`. */
+function fnRange(code: string, fn: string, module = true): [number, number] | null {
+  const ast: any = acorn.parse(code, { ecmaVersion: 'latest', sourceType: module ? 'module' : 'script' });
+  for (const n of ast.body) {
+    const d = n.type == 'ExportNamedDeclaration' ? n.declaration : n;
+    if (d?.type == 'FunctionDeclaration' && d.id?.name == fn) return [d.start, d.end];
+  }
+  return null;
+}
 
 /** The sinks `code` (JavaScript) uses, each with its offset. */
 function sinks(code: string, module = true): string[] {
@@ -57,7 +73,19 @@ describe('no HTML and no script URL from a string (Trusted Types)', () => {
   const rt = resolve(__dirname, '../../src/next/rt');
   test.each(readdirSync(rt).filter((f) => f.endsWith('.ts')))('rt/%s', async (f) => {
     const js = (await transformWithOxc(readFileSync(join(rt, f), 'utf8'), f)).code;
-    expect(sinks(js)).toEqual([]);
+    const allow = ALLOWED[f], at = (s: string) => +s.slice(s.lastIndexOf('@') + 1);
+    if (!allow) return expect(sinks(js)).toEqual([]);
+    // the allowed function holds exactly its one sink; anything else in the file is reported as anywhere
+    const [a, b] = fnRange(js, allow.fn) ?? [-1, -1], found = sinks(js);
+    expect(a, `${f}: function ${allow.fn}`).toBeGreaterThanOrEqual(0);
+    expect(found.filter((s) => at(s) >= a && at(s) < b).map((s) => s.replace(/ @\d+$/, ''))).toEqual([allow.sink]);
+    expect(found.filter((s) => at(s) < a || at(s) >= b)).toEqual([]);
+  });
+
+  test('the allowance is narrow: a script element made elsewhere in rt/swap.ts is caught', () => {
+    const js = 'export function rerun(x) { const s = document.createElement("script"); s.setAttribute("type", x); }\nfunction other() { return document.createElement("script"); }';
+    const [a, b] = fnRange(js, 'rerun')!, at = (s: string) => +s.slice(s.lastIndexOf('@') + 1);
+    expect(sinks(js).filter((s) => at(s) < a || at(s) >= b).map((s) => s.replace(/ @\d+$/, ''))).toEqual(['createElement(script)']);
   });
 
   test.each(Object.keys(FIXTURES))('generated code: %s (first-render, rest and draw modules, module and function forms)', (name) => {

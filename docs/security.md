@@ -112,6 +112,10 @@ on sign-in and sign-out. The page-load cache and next-page data entries (in `ses
   trusted as a load of it would be (your server's own HTML), but it runs under the first page's response
   headers, so all pages that swap need one policy. Only the names the page modules list are kept, so a
   `data-sn-permanent` injected into either page keeps nothing ([navigation.md](navigation.md#swaps)).
+  Another origin's module scripts on the next page (an analytics beacon a CDN injects) run after the swap,
+  as on a load: the swap makes a script element for each, with the page's attributes (its `integrity`
+  and `crossorigin`; under a nonce policy only one carrying the page's nonce). This is the one script
+  element sinter makes from code (below).
 
 ## CSP and Trusted Types
 
@@ -121,7 +125,11 @@ page renders are `<template>` elements in its HTML, and no HTML or script URL co
 (on the next back end, templates only an interaction opens are built with DOM calls, and the
 scripts the runtime loads later are clones of `<template>` scripts in the page). Built pages are
 tested under that policy, and sinter's own tests fail if the runtime or generated code uses an HTML
-or script-URL sink. The e2e navigation pages run under `script-src 'self'` and fail on any violation report.
+or script-URL sink. One exception, by name in those tests: with swaps on, another origin's module
+scripts on the next page run after a swap (as on main and on a load), through a script element the swap
+makes with the script's URL. Under `require-trusted-types-for 'script'` that URL goes through your
+default policy; with none, or one that refuses it, the script does not run and the swap warns in the
+console (`sinter: a script of the page swapped in did not run`), the page still swaps. The e2e navigation pages run under `script-src 'self'` and fail on any violation report.
 
 What the build adds to the page and how it fits a strict policy:
 

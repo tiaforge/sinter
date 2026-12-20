@@ -15,8 +15,8 @@
 //   starts (the list's `e`) and hands over at the commit.
 // The next page's HTML is parsed by `XMLHttpRequest` (`responseType = 'document'`): no HTML from a string (Trusted
 // Types, docs/security.md). Its scripts are inert there; its first-render script is its `<template id="sn-f">`'s, cloned
-// as a load's draw file clones it. A kept element's rows and branches go to the next page's code as they are
-// (`handOver`). Where the browser has no Navigation API with `sourceElement`, nothing: every
+// as a load's draw file clones it; another origin's module scripts are made again after the commit (`rerun`). A kept
+// element's rows and branches go to the next page's code as they are (`handOver`). Where the browser has no Navigation API with `sourceElement`, nothing: every
 // navigation stays a page load.
 
 import { destroy, type Page } from './core.js';
@@ -331,6 +331,29 @@ function keepAt(o: Element, n: Element) {
   n.remove();
 }
 
+/**
+ * Another origin's module scripts of the next page (analytics, a widget, what a CDN injects; main's swap-run.ts
+ * `foreign`): not the app's, so the swap neither waits for them nor fails with them; after the commit they run as a
+ * load runs them, through elements made here with their attributes (`integrity`, `crossorigin`; an `import()` would
+ * ignore both), in place of the inert ones the XHR parser made (a head's: appended to the head). Each URL runs once per
+ * document (the module map), as main's. The one script element made from code (docs/security.md): its URL is the
+ * server's page's, under a nonce policy only one with the page's nonce. Where Trusted Types refuse it (the policy
+ * requires them and no default policy allows the URL), it is left out with a warning, not a load instead.
+ */
+export function rerun(xs: HTMLScriptElement[], base: URL): void {
+  for (const x of xs) {
+    try {
+      const live = document.createElement('script');
+      for (const a of x.attributes) live.setAttribute(a.name, a.name == 'src' ? new URL(a.value, base).href : a.value);
+      // (the nonce is not always copied with the attribute: as for the stylesheets in `heads`)
+      if (x.nonce) live.nonce = x.nonce;
+      x.isConnected ? x.replaceWith(live) : document.head.append(live);
+    } catch {
+      console.warn('sinter: a script of the page swapped in did not run (Trusted Types allow no script URL here)', x.getAttribute('src'));
+    }
+  }
+}
+
 /** The next page's HTML as a document (`XMLHttpRequest`, not an HTML parser fed a string: Trusted Types), the request a load sends. */
 const fetchDoc = (url: string, signal: AbortSignal): Promise<XMLHttpRequest> => new Promise((ok, no) => {
   const x = new XMLHttpRequest();
@@ -411,6 +434,8 @@ async function prepare(s: State, i: Intent, signal: AbortSignal): Promise<Prepar
   if (nonce) for (const el of doc.querySelectorAll('style[nonce],script[nonce],link[nonce]')) if (el.getAttribute('nonce') == theirs) el.setAttribute('nonce', nonce);
   if (doc.body.hasAttribute('data-sn-failed') || doc.documentElement.getAttribute('data-sn-swap') == 'off') return false;
   if (!live(doc, final)) return false;
+  // (another origin's module scripts: run after the commit, `rerun`; under a nonce policy, those with the page's nonce)
+  const foreign = [...doc.querySelectorAll<HTMLScriptElement>('script[type=module][src]')].filter((x) => (!nonce || x.getAttribute('nonce') == nonce) && new URL(x.getAttribute('src')!, final).origin != final.origin);
   fonts(doc);
   for (const n of doc.querySelectorAll('noscript')) n.remove();
   const page = pageAt(s.list, final.pathname);
@@ -503,6 +528,7 @@ async function prepare(s: State, i: Intent, signal: AbortSignal): Promise<Prepar
       g[ER] = er;
       ran ? drop(sent) : sent?.clear();
       g.sn$p = g.sn$si ? 0 : boot?.();
+      rerun(foreign, final);
       s.bare = !boot;
       mounted(page, final);
     };

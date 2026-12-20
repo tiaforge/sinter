@@ -329,11 +329,13 @@ link's `#hash` is scrolled to, and the new title is announced to screen readers.
   into an island). So does an island that imports a module keeping state of its own (a `Map`, a `let`, a
   class), since run once it would see only the first page's copy of that module (`SN549` names it; keep
   the state on the document, `globalThis.x ??= new Map()`). Keep per-page work in `sn-page`. Its swaps start once
-  the page's code has loaded after the first render (a link clicked before that loads the page), not in
-  `vite dev`, and another origin's module scripts on the next page do not run.
+  the page's code has loaded after the first render (a link clicked before that loads the page), and not in
+  `vite dev`.
 - Another origin's module scripts on the next page (an analytics beacon your CDN injects) run after the swap,
   once per document, with their `integrity` checked, as on a load. The swap does not wait for them, and one that
-  does not load (blocked by an extension) does not stop it: only the app's own modules do.
+  does not load (blocked by an extension) does not stop it: only the app's own modules do. Under
+  `require-trusted-types-for 'script'`, they run only if your default policy allows their URL (else the swap
+  warns in the console and goes on without them; [security.md](security.md#csp-and-trusted-types)).
 - Every page runs under the first page's response headers, its Content-Security-Policy included: one
   policy for the app. With a nonce policy, put each response's nonce in `<meta name="csp-nonce"
   content="…">` too: the swap trusts what the server gave the next page's nonce (its styles, its module
