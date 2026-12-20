@@ -2,6 +2,7 @@
 // entry from a kept first pass, and the audits that compare two routes.
 import { proc, nodeFs } from './proc.js';
 import { auditText, differingField, sameText } from './audit.js';
+import { canonical } from './canon.js';
 import type { CompiledParts, CompileOptions, PageHead } from './types.js';
 import { mapFns, type IR } from '../ir.js';
 import { scriptJson } from './files.js';
@@ -21,9 +22,86 @@ import { foldedState } from './second-pass.js';
 import { isSecondPass, unclean } from './hand-off.js';
 import { auditing, setAuditing } from './route-switches.js';
 
+/**
+ * Compiles a page into its parts: what next/gen generates its code from, and `compile()` its result. Every compile goes
+ * through here (`compile()`, next builds, `render()`), so the switches below cover them all.
+ */
 export function compileParts(html: string, options: CompileOptions): CompiledParts {
-  return compilePartsOnce(html, options);
+  // (docs/proposals/compile-once.md, (5)): every compile checked against itself linked, to find what linking misses
+  if (proc?.env.SN_LINK_AUDIT) return options.definitions ? auditedLink(html, options) : audited(html, options);
+  return compileCanon(html, options);
 }
+
+/**
+ * `SN_CANON=1` (redesign-notes/stage5-assembly.md, step 0): the output in its canonical numbering, to count what a step
+ * that renumbers would change, and to compare two builds up to numbering (the app audits' `--canon`)
+ */
+function compileCanon(html: string, options: CompileOptions): CompiledParts {
+  const raw = compilePartsOnce(html, options);
+  return proc?.env.SN_CANON === '1' && !options.dev ? { ...canonical(raw), ...(raw.check ? { check: raw.check } : {}) } : raw;
+}
+
+/** a compile that links (a build's, `definitions`): the same page compiled on its own beside it, which it must be */
+function auditedLink(html: string, options: CompileOptions): CompiledParts {
+  const alone = compileCanon(html, { ...options, definitions: undefined }), linked = compileCanon(html, options);
+  // (a kept template's type check goes with its first entry's compile only, here the one before: the same unit,
+  // the kept template's, which the build is handed as without the audit)
+  if (options.templates && options.check) {
+    differs('linked in its build', options.file, { ...alone, check: undefined }, { ...linked, check: undefined });
+    if (!(alone.check && !linked.check)) return linked;
+    return { ...linked, check: alone.check };
+  }
+  differs('linked in its build', options.file, alone, linked);
+  return linked;
+}
+
+/** the first place two results differ, thrown */
+function differs(what: string, file: string, x: CompiledParts, y: CompiledParts) {
+  sameText(auditText(x), auditText(y), (i) => `sinter link audit: ${file}: ${what} differs at ${i}`, ['compiled', 'linked  '], 120);
+}
+
+/**
+ * `SN_LINK_AUDIT=1`: the page compiled as always, and again through a cache of shared definitions (seen, then recorded,
+ * then linked). The two must be the same, every field; the first difference throws. The page compiled as always is returned.
+ */
+function audited(html: string, options: CompileOptions): CompiledParts {
+  const plain = compileCanon(html, options);
+  // linked into the page as it is (three rounds: a definition seen, recorded, linked), and into the same page under another
+  // name and in another folder (the plans the first recorded: numbered alike, the file not), each against that page compiled
+  const definitions = new Map<string, unknown>();
+  const named = options.file.replace(/([^/]*)$/, 'sn-audit-$1'), moved = options.file.replace(/([^/]*)$/, 'sn-audit/$1');
+  const linked: CompiledParts[] = [], others: Array<[string, CompiledParts, CompiledParts]> = [];
+  // what linking did, for the log (`SN_LINK_AUDIT_LOG=<file>`: one line per page)
+  type Stats = { hits: number; recorded: number; refused: string[]; missed?: number };
+  const g = globalThis as { __snLink?: Stats };
+  const was = g.__snLink, st: Stats = { hits: 0, recorded: 0, refused: [], missed: 0 };
+  let last: Stats = { hits: 0, recorded: 0, refused: [] };
+  // (not the caller's kept templates: what the caller counts of them is its own compile's; a kept walk gives the same page)
+  try {
+    for (let i = 0; i < 3; i++) {
+      g.__snLink = { hits: 0, recorded: 0, refused: [], missed: 0 };
+      linked.push(compileCanon(html, { ...options, templates: undefined, definitions }));
+      last = g.__snLink;
+      st.hits += last.hits; st.recorded += last.recorded; st.refused.push(...last.refused); st.missed! += last.missed ?? 0;
+    }
+    // (not where helpers fold: their calls are kept per file, and a caller counts them)
+    if (!options.helperValues) for (const [what, file] of [['under another name', named], ['in another folder', moved]] as const) {
+      g.__snLink = { hits: 0, recorded: 0, refused: [] };
+      others.push([`linked into the page ${what}`, compileCanon(html, { ...options, file, templates: undefined }), compileCanon(html, { ...options, file, templates: undefined, definitions })]);
+    }
+  } finally {
+    g.__snLink = was;
+    const log = proc?.env.SN_LINK_AUDIT_LOG;
+    if (log) nodeFs()?.appendFileSync(log, JSON.stringify({ file: options.file, linked: last.hits, recorded: st.recorded, refused: st.refused }) + '\n');
+  }
+  // the same page again links what it recorded: a plan that does not hold on its own page is a recording that missed
+  // something (and a check that links nothing checks nothing)
+  if (st.missed) throw new Error(`sinter link audit: ${options.file}: a plan recorded on this page does not link into it again`);
+  if (st.recorded && !last.hits) throw new Error(`sinter link audit: ${options.file}: ${st.recorded} definitions recorded, none linked in the third round`);
+  for (const [what, x, y] of [['compiled where first seen', plain, linked[0]!], ['recorded', plain, linked[1]!], ['linked', plain, linked[2]!], ...others] as const) differs(what, options.file, x, y);
+  return plain;
+}
+
 
 /**
  * A dev build's result as tests compare a compile with rendered rows and one without (`SN_RENDER=0`): its function table without the empty slots (`'0'`), the rest

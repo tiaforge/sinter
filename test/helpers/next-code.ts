@@ -3,7 +3,6 @@
 // `backend: 'next'`, next/build/plugin.ts `compile`) and generated with the compile options a build hands the
 // generator; `gen` adds or overrides generator options (`split`, `draw`, `early`, …).
 import { compileParts, type CompileOptions, type CompiledParts } from '../../src/compiler/index.js';
-import { canonical } from '../../src/compiler/canon.js';
 import { generatePage, type GenOpts, type GeneratedPage } from '../../src/next/gen/index.js';
 import { drawSources, pageMap } from '../../src/next/gen/map.js';
 import type { SourceMap } from '../../src/compiler/sourcemap.js';
@@ -30,13 +29,11 @@ export function genOpts(opts: Partial<CompileOptions>): GenOpts {
 
 /**
  * `html` compiled for the next back end and generated (one module unless `gen` splits it or draws it). With
- * `SN_CANON=1` (and not `dev`) the parts are put in their canonical numbering first, as `compile()` does under that
- * switch (compiler/index.ts `compileOne`), so tests that compare pages "up to numbering" keep doing so.
+ * `SN_CANON=1` (and not `dev`) `compileParts` gives the parts in their canonical numbering (compiler/passes.ts
+ * `compileCanon`), so tests that compare pages "up to numbering" keep doing so.
  */
 export function nextCode(html: string, opts: CompileOptions, gen: GenOpts = {}): NextCode {
-  const raw = compileParts(html, { ...opts, backend: 'next' });
-  const parts = process.env.SN_CANON === '1' && !opts.dev ? { ...canonical(raw), ...(raw.check ? { check: raw.check } : {}) } : raw;
-  return nextOf(parts, opts, gen);
+  return nextOf(compileParts(html, { ...opts, backend: 'next' }), opts, gen);
 }
 
 /** `parts` (compiled with `backend: 'next'`) generated as `nextCode` generates them */

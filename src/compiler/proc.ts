@@ -49,7 +49,7 @@ export interface Switches {
   SN_CHECK_PARTS?: string;
 
   // audits: each compiles or builds again the other way beside the route and requires the same result
-  /** any value: every compile but dev's checked against itself linked through a cache of shared definitions; a difference throws (index.ts `audited`) */
+  /** any value: every compile (`compileParts`: `compile()`, next builds, `render()`, dev's too) checked against itself linked through a cache of shared definitions; a difference throws (passes.ts `audited`) */
   SN_LINK_AUDIT?: string;
   /** `1`: a second pass from the kept expansion compiled the old way beside it, and the two the same (passes.ts `secondPass`) */
   SN_ONE_PASS_AUDIT?: string;
@@ -59,7 +59,7 @@ export interface Switches {
   SN_DESCRIBE_AUDIT?: string;
 
   // logs and stats: `1` prints counts at exit; a file path gets one line per event appended
-  /** a file: one JSON line per page the link audit checked (index.ts `audited`) */
+  /** a file: one JSON line per page the link audit checked (passes.ts `audited`) */
   SN_LINK_AUDIT_LOG?: string;
   /** a file: one line per second pass, its route, and under vitest the test (passes.ts `passStat`) */
   SN_PASS_STATS?: string;
@@ -81,7 +81,7 @@ export interface Switches {
   SN_CHECK_DEBUG?: string;
 
   // debugging
-  /** `1`: every compile's output but dev's in its canonical numbering, to compare two builds up to numbering (index.ts `compileOne`) */
+  /** `1`: every compile's output but dev's in its canonical numbering, to compare two builds up to numbering (`compileParts`, so next builds and `render()` too: passes.ts `compileCanon`) */
   SN_CANON?: string;
   /** `1`: every object a unit made frozen, so that a page changing one throws there; a property name: only the objects that have it (units.ts) */
   SN_UNITS_FREEZE?: string;
