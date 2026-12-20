@@ -1372,9 +1372,11 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   same-origin URL of the list; the HTML fetched by `XMLHttpRequest` with `responseType = 'document'` (no HTML parsed from
   a string: Trusted Types hold without a policy; test/vite/trusted-types.test.ts); its first-render script cloned from
   its `sn-f` template (scripts the XHR parser made never run; a template's do once cloned) and run with `sn$w` set; its
-  new stylesheets loaded and held; then one task: `destroy(sn$p)` (the page shown destroyed), head (title, stylesheets by URL
-  or text: the CSS branches' `<style>`; its data scripts, `script[data-sn]`: embedded resources and server results, the
-  next page's in place of the page shown's, whose ids are the next page's elements' too; as old as the next page's HTML,
+  new stylesheets loaded and held; then one task: `destroy(sn$p)` (the page shown destroyed), head (stylesheets by URL
+  or text: the CSS branches' `<style>`; the page's own nodes, swap.ts `owned` as main's: the title, `data-sn` elements,
+  anchors with what they rendered (a layout's head slot filled by one page), `sn-t-N` templates, and its data scripts,
+  `script[data-sn]`: embedded resources and server results, the next page's in place of the page shown's, whose ids
+  are the next page's elements' too: dom.ts `root` binds nothing to an id found twice, and a root not found threw; as old as the next page's HTML,
   up to 30 s after a hover fetch, as on main: a stream handed over reloads what an event changed since), `<html>`/`<body>` attributes, body swapped around the kept elements, the draw
   globals reset (`sn$q`, `sn$e` 0; `sn$si` gone; `sn$T` the `sn-t-N` templates the new
   body has: no draw runs on a swap), `sn$b` (a traversal: res-cache.ts / res-back.ts restore on Back and Forward), the next page's head function (facts, guard, early
@@ -1452,7 +1454,9 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
     do something (app modules, above): a config module that only configures runs per page, so its factory is each
     page's own and cannot be compared.
 - Not yet: the kept elements' rows and branches are not adopted by the next page's code (main's `handOver`): a kept
-  element that binds renders again; another origin's module scripts on the next page do not run (a script element
+  element that binds renders again (swap.ts `fresh`: what the page shown rendered between its anchors goes, and their
+  state, which said they were wired, so the next page's code makes its own; e2e/permanent's "the same nodes" step
+  fails on this); another origin's module scripts on the next page do not run (a script element
   from code would need a Trusted Types policy).
 
 ## View transitions (phase 3: rt/transition.ts, swap.ts)

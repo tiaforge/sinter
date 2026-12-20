@@ -143,6 +143,31 @@ export function pairs(cur: ParentNode, next: ParentNode, was: string[], now: str
   return out.filter(([o]) => !out.some(([x]) => x !== o && x.contains(o)));
 }
 
+/**
+ * The head nodes that belong to the page shown, grouped (an anchor with what it rendered is one group): what the page's
+ * code finds by number (`data-sn` elements, embedded data included, and anchors, dom.ts `root`; `sn-t-N` templates),
+ * and the title. Always the next page's (main's swap-run.ts `owned`): an anchor of the next page's head left out is a
+ * root its mount does not find (a slot's `<template slot="head" data-sn-if>`: if.ts threw, the page stayed unbound).
+ */
+export function owned(head: HTMLHeadElement): Node[] {
+  const out: Node[] = [], kids = [...head.childNodes];
+  for (let i = 0; i < kids.length; i++) {
+    const n = kids[i]!;
+    if (n.nodeType == 8 && /^sn \d+$/.test((n as Comment).data)) {
+      out.push(n);
+      for (let depth = 1; depth && ++i < kids.length;) {
+        const k = kids[i]!;
+        out.push(k);
+        if (k.nodeType == 8) depth += /^sn \d+$/.test((k as Comment).data) ? 1 : (k as Comment).data == '/sn' ? -1 : 0;
+      }
+    } else if (n.nodeType == 1) {
+      const el = n as Element;
+      if (el.localName == 'title' || el.hasAttribute('data-sn') || (el.localName == 'template' && /^sn-t-/.test(el.id))) out.push(el);
+    }
+  }
+  return out;
+}
+
 /** the stylesheets of a head, by what they are: a link's resolved URL, a `<style>`'s text */
 const sheets = (els: Iterable<Element>, base: URL) => new Map([...els].flatMap((el): Array<[string, Element]> =>
   el.localName == 'style' ? [['style:' + el.textContent, el]]
@@ -160,7 +185,7 @@ export const fixed = (d: Document, base: URL) => JSON.stringify([
 const stand = new WeakMap<Element, Element>();
 
 /**
- * The head (main's swap-run.ts `heads`): the title is the new page's; its stylesheets that the page shown lacks go in
+ * The head (main's swap-run.ts `heads`): the page's own nodes (`owned`: its title, roots and data) are the new page's; its stylesheets that the page shown lacks go in
  * before the swap (loaded, applied from `done()` on: held, then a copy with the right media), those of the page shown's
  * HTML that it lacks go at `done()`; styles added at run time stay. Everything else stays as the first page had it.
  * null: what only a load applies differs.
@@ -202,7 +227,6 @@ function heads(s: State, doc: Document, base: URL): { ready: Promise<unknown>; h
       x.addEventListener('error', end);
     }));
   }
-  const title = doc.head.querySelector('title');
   return {
     ready: Promise.all(loads),
     held: () => [...held.values()],
@@ -229,9 +253,9 @@ function heads(s: State, doc: Document, base: URL): { ready: Promise<unknown>; h
         all.delete(x);
         all.add(twin);
       }
-      // the title, the next page's
-      for (const t of document.head.querySelectorAll('title')) t.remove();
-      if (title) document.head.append(document.adoptNode(title));
+      // the page's own head nodes (its title, roots, anchors and embedded data), the next page's
+      for (const n of owned(document.head)) (n as ChildNode).remove();
+      document.head.append(...owned(doc.head).map((n) => document.adoptNode(n)));
       for (const el of s.sheets) if (!kept.has(el)) { el.remove(); stand.get(el)?.remove(); }
       s.sheets = all;
     },
@@ -262,6 +286,29 @@ function wanted(held: CSSStyleSheet[]): boolean {
     try { if ((!sheet.disabled || held.includes(sheet)) && walk(sheet.cssRules)) return true; } catch { /* another origin's */ }
   }
   return false;
+}
+
+/**
+ * What the page shown rendered in kept element `o` goes, for the next page's code to render again (CONTRACT.md "Swaps":
+ * its rows and branches are not adopted yet): the nodes between each anchor's comments, and the anchor's state on its
+ * start comment (if.ts `sni`, list.ts `snl`), which says the page shown's code wired it: the next page's would take it
+ * as its own and bind nothing (its rows and branches stayed as they were, unbound).
+ */
+export function fresh(o: Element): void {
+  const w = document.createTreeWalker(o, 128 /* comments */), starts: Comment[] = [];
+  for (let n: Node | null; (n = w.nextNode());) if (/^sn \d+$/.test((n as Comment).data)) starts.push(n as Comment);
+  for (const a of starts) {
+    delete (a as any).sni;
+    delete (a as any).snl;
+    if (!o.contains(a)) continue;
+    for (let n = a.nextSibling, k = 0; n;) {
+      if (n.nodeType == 8 && (n as Comment).data == '/sn' && !k--) break;
+      if (n.nodeType == 8 && /^sn \d+$/.test((n as Comment).data)) k++;
+      const x = n.nextSibling;
+      n.remove();
+      n = x;
+    }
+  }
 }
 
 /** moves the kept element `o` to where `n` is, keeping what a move would reset (without `moveBefore`: scroll, focus, selection) */
@@ -380,12 +427,10 @@ async function prepare(s: State, i: Intent, signal: AbortSignal): Promise<Prepar
       const gone = () => { try { if (g.sn$p) destroy(g.sn$p as Page); } catch { /* gone already */ } };
       const mounted = s.h ? s.h.d(gone) : (gone(), none);
       g.sn$p = 0;
+      // (the head's own nodes, `owned`, the next page's: the page's data in its head, embedded resources and server
+      // results, `script[data-sn]`, among them; the page shown's would be read as its own, and their ids are its
+      // elements' too: dom.ts `root` binds nothing to an id found twice)
       head.done();
-      // the page's data in its head (embedded resources, server results: `script[data-sn]`) is the next page's: the
-      // page shown's would be read as its own, and their ids are its elements' too (dom.ts `root`: an id found twice
-      // binds nothing)
-      for (const x of document.head.querySelectorAll('script[data-sn]')) x.remove();
-      document.head.append(...[...doc.head.querySelectorAll('script[data-sn]')].map((x) => document.adoptNode(x)));
       const body = document.body;
       for (const [from, to] of [[doc.body, body], [doc.documentElement, document.documentElement]] as const) {
         for (const a of [...to.attributes]) if (!from.hasAttribute(a.name)) to.removeAttribute(a.name);
@@ -394,7 +439,7 @@ async function prepare(s: State, i: Intent, signal: AbortSignal): Promise<Prepar
       // the new content goes in after the old, in this one task: nothing is painted in between
       const old = [...body.childNodes], stay = new Set<Node>(kept.map(([o]) => o));
       body.append(...[...doc.body.childNodes].map((n) => document.adoptNode(n)));
-      for (const [o, n] of kept) keepAt(o, n);
+      for (const [o, n] of kept) keepAt(o, n), fresh(o);
       for (const n of old) if (!stay.has(n)) n.remove();
       s.shown = final.pathname;
       s.kept = page.k ?? [];
