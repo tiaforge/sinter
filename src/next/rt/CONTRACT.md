@@ -366,6 +366,10 @@ imports `@tiaforge-ui/sinter/next/fail` on pages with resources (1.8, as api; 1.
   hands over main's policy object. `retry()` puts one `R.wrap` in place (`use()`, after the token's) that sends a request
   through `cfg.retry.wrap(…)` unless its init says `retry: false` (res-refresh.ts's background loads); `L.waiting`
   counts requests waiting between tries (render()'s settle). The probe is `cfg.sessionProbe`.
+- **ws.ts** (phase 4): `@tiaforge-ui/sinter/ws` under the next back end (build/plugin.ts `MAIN_RT`), main's
+  `webSocketTransport({ protocols, decode })` and `decodeMessage`, the same behaviour: a `Transport` an app's
+  `configure({ transport })` returns, which sync.ts drives as its EventSource. The stream URL resolves against env.ts's
+  `href` (main's: `envOf(config)`), so a page that uses it carries no module of main's.
 - **fields.ts** sets the form's `$error` through scope.ts's new `sidOf(el)` (the sid `state()` keeps on the element) and
   marks `ps.x['$s<sid>.$error']`.
 - **`then`** on a resource (exec.ts `after`, not named `then`: a module exporting `then` is a thenable, `await import()`

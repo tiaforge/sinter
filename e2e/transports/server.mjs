@@ -75,7 +75,8 @@ export async function start({ port = 0, hub }) {
           : { ...await hubCall('/control/stats'), hubUpgrades };
         return json(res, { ...conn, probes });
       }
-      const file = join(here, 'dist', normalize(u.pathname));
+      // (a page is at its clean URL, `/ws/`: sinter writes `ws/index.html`, and `ws.html` redirects there)
+      const file = join(here, 'dist', normalize(u.pathname.endsWith('/') ? `${u.pathname}index.html` : u.pathname));
       if (!file.startsWith(join(here, 'dist'))) return res.writeHead(404).end();
       const data = await readFile(file).catch(() => null);
       if (!data) return res.writeHead(404).end();

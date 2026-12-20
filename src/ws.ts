@@ -1,4 +1,4 @@
-// WebSocket transport for <sn-sync>. Opt in from the config module:
+// WebSocket transport for <sn-sync> (the next back end's: src/next/rt/ws.ts). Opt in from the config module:
 //   configure({ transport: (url) => url.startsWith('/ws/') ? webSocketTransport() : undefined })
 // The stream URL stays an http(s) URL in the HTML (the compiler's URL rules apply); the
 // transport opens it as ws(s). Server to client only: actions still go over HTTP.

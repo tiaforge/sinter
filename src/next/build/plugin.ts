@@ -164,12 +164,12 @@ export function rtSideEffects(pkg: string = PKG()): Set<string> {
 /**
  * Main's runtime modules that code outside the page imports by name, and the next back end's module for each: a
  * component script's generated base class (`Component`, components-build.ts) and a lazy package's loader module
- * (`lazy`, lazy-build.ts); the retry policies an app's config module configures (`retry`). Under the next back end they
- * are the next runtime's.
+ * (`lazy`, lazy-build.ts); the retry policies an app's config module configures (`retry`) and the WebSocket transport it
+ * picks (`ws`). Under the next back end they are the next runtime's.
  */
 /** The specifiers `resolveRt` takes (the runtime's modules, the API, `MAIN_RT`'s): kept from an app's aliases. */
-const OWN = /^(@tiaforge-ui\/sinter(?:\/next\/[a-z][a-z-]*|\/runtime\/(?:components|lazy)|\/retry)?)$/;
-const MAIN_RT: Record<string, string> = { [`${SELF}/runtime/components`]: 'components', [`${SELF}/runtime/lazy`]: 'lazy', [`${SELF}/retry`]: 'retry' };
+const OWN = /^(@tiaforge-ui\/sinter(?:\/next\/[a-z][a-z-]*|\/runtime\/(?:components|lazy)|\/retry|\/ws)?)$/;
+const MAIN_RT: Record<string, string> = { [`${SELF}/runtime/components`]: 'components', [`${SELF}/runtime/lazy`]: 'lazy', [`${SELF}/retry`]: 'retry', [`${SELF}/ws`]: 'ws' };
 
 /** The module a specifier resolves to under the next back end: a runtime module, or the app-facing API; else null. */
 export function resolveRt(id: string, effects: Set<string>): { id: string; moduleSideEffects: boolean } | null {

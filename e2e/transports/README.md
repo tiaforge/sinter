@@ -34,6 +34,9 @@ npm install                       # in the repo root first: npm run build
 CHROME=/path/to/chrome DOTNET=/path/to/dotnet node run.mjs          # or: node run.mjs sse,ws
 ```
 
+On the next back end: `SINTER_BACKEND=next node run.mjs` (`@tiaforge-ui/sinter/ws` is then
+`src/next/rt/ws.ts`). As root in a container: `CHROME_ARGS="--no-sandbox --no-proxy-server"`.
+
 SignalR needs the .NET 10 SDK; a user-local install is enough
 (`dotnet-install.sh --channel 10.0 --install-dir ~/.dotnet`). The first run restores and builds the
 hub (about a minute).
@@ -42,6 +45,7 @@ hub (about a minute).
 
 2026-11-05, Chrome 156 headless, .NET SDK 10.0.403, `@microsoft/signalr` 10.0.11, `ws` 8.22.0:
 25/25 steps pass (8 per transport, plus the SignalR abort step).
+2026-12-20, Chrome headless, .NET SDK 10.0.116: 25/25 on main and 25/25 with `SINTER_BACKEND=next`.
 
 Not covered: cross-origin streams, auth (cookies or `accessTokenFactory`), the back/forward cache
 and long outages with backoff (those are covered by the happy-dom suites only), and other browsers.
