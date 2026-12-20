@@ -200,7 +200,10 @@ function emit(d: DrawIn, out: number[], lateOut: string[], texts: DrawText[], ni
   // (the early resources it draws: not one whose data shows a component's script, `cmpGated`)
   const gated = d.early?.length ? cmpGated(ir, fns) : new Set<string>(), early = new Set((d.early ?? []).filter((n) => !gated.has(n)));
   const frame = (late: boolean) => firstFrame(ir, fns, (t) => d.templates[t] != null, (r) => { const t = r.call || r.body != null ? null : token(d, r); return !!t && tokenNeed(d, r, t) !== false; }, early, (b) => locale == null && readsLocale(b.f), late);
-  const { ids, skip, decided, deep } = frame(true), helpers = new Set<string>();
+  const { ids, skip, decided, deep, waits } = frame(true), helpers = new Set<string>();
+  // (a use whose props read a resource the first frame knows is loading: its renderer never runs in the draw (`cr`
+  // leaves the root to the runtime), so the draw neither calls nor bundles it)
+  for (const [f, r] of rs) if (r.ld.some(waits)) rs.delete(f);
   // (SN551: nothing painted here, and the uses with `data-sn-early="off"` would be: `lateOnly`)
   lateOut.push(...lateOnly(d, rs, { ids, skip }, () => frame(false)));
   nil[0] = bare(d, rs, early, { ids, skip });
@@ -1011,7 +1014,7 @@ const FORM = /^\(\$\) => (?:Object\.assign\([\s\S]*, \{ \$error: null \}\)|\(\{ 
  * its content is the runtime's) is not drawn. Not-drawn templates keep their index in `T` as a hole. `honour` false: the
  * frame as if no use had `data-sn-early="off"` (SN551's comparison, `lateOnly`).
  */
-export function firstFrame(ir: DrawIn['ir'], fns: string[], has: (t: number) => boolean, tokenOf: (r: ResourceDef) => boolean = () => false, early: Set<string> = new Set(), out: (b: Binding) => boolean = () => false, honour = true): { ids: number[]; skip: Set<Binding>; decided: Map<Binding, unknown>; deep: boolean } {
+export function firstFrame(ir: DrawIn['ir'], fns: string[], has: (t: number) => boolean, tokenOf: (r: ResourceDef) => boolean = () => false, early: Set<string> = new Set(), out: (b: Binding) => boolean = () => false, honour = true): { ids: number[]; skip: Set<Binding>; decided: Map<Binding, unknown>; deep: boolean; waits: (name: string) => boolean } {
   const nodes = [...ir.roots, ...ir.templates.flatMap((t) => t?.nodes ?? [])];
   // state whose value at mount is not its init's: persisted, written by a resource's `then` or a persisted model
   const unknown = new Set<number>(), stateOf = new Map<number, number>();
@@ -1114,5 +1117,7 @@ export function firstFrame(ir: DrawIn['ir'], fns: string[], has: (t: number) => 
     ids.add(t);
     visit(ir.templates[t]!.nodes);
   }
-  return { ids: [...ids].sort((a, b) => a - b), skip, decided, deep };
+  // (a resource the first frame knows is loading: not embedded, cached, requested early nor a `for` one, its URL known)
+  const waits = (n: string) => { if (!rs.has(n)) return false; const m = metaOf(n); return !(m instanceof Unknown) && (m as { loading: boolean }).loading; };
+  return { ids: [...ids].sort((a, b) => a - b), skip, decided, deep, waits };
 }

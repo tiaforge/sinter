@@ -1165,6 +1165,9 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    the renderer on the root with them, as main's early file (`cr`, early.ts) did: a renderer that returns `false` or
    throws (reported in a timeout) leaves the root to the script; while a resource the props read is loading (not
    embedded, not from the cache or an early response: main's early script did not know it either) it is not run.
+   Where the first frame knows such a resource is loading (`firstFrame`'s `waits`: its URL known at build time, no
+   token or pager), the use is left to the runtime at build time: no `cr`, the renderer not bundled (2026-12-20; no
+   page of RealWorld, with or without `SINTER_EMBED`, Caley or weather changed: each build byte-identical).
    One that filled the root sets `snE = 1` on it (a drawing again, 11, sets it again from 0). **Runtime side**
    (components.ts): the instance made on that root has `early` true and the mark goes; its script keeps what is there
    (md-view: `connected()` builds nothing). A script that loads lazily: a prop another value (`Object.is`) before it

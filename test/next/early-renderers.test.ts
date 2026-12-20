@@ -81,3 +81,20 @@ test('a page without an early renderer: the same draw as before, nothing of rend
   expect(closed(true).draw).toBe(closed(false).draw);
   expect(closed(true).drawR).toBeUndefined();
 });
+
+// (a use the draw draws whose props read a resource the first frame knows is loading (not embedded, not cached, not
+// requested early, its URL known): `cr` would leave its root to the runtime, so the renderer is neither called nor
+// bundled; the same use over the embedded data keeps it)
+test('a use whose props wait for data the draw does not have: the renderer not bundled, the draw as without it', () => {
+  const page = (embedded: boolean) => PAGE('{"t":"a"}').replace(/<script type="application\/json" data-sn-resource="c">.*?<\/script>/, embedded ? '$&' : '')
+    .replace('<template data-sn-if="c"><x-view data-sn-with="{ text: c.t + n }"></x-view></template>', '<x-view data-sn-with="{ text: c?.t }"></x-view>');
+  const waits = (early: boolean) => gen(page(false), early).page;
+  expect(waits(true).draw).toBe(waits(false).draw);
+  expect(waits(true).draw).not.toMatch(/early\.ts/);
+  expect(waits(true).drawR).toBeUndefined();
+  // (embedded: the renderer draws the use)
+  expect(gen(page(true), true).page.draw).toMatch(/import \{ default as \w+ \} from "\/src\/components\/x-view\.early\.ts";/);
+  // (a token or a URL the build does not know: the draw cannot tell, the renderer stays)
+  const unknown = page(false).replace('src="/api/c"', 'src="/api/c?q={$url.q}"');
+  expect(gen(unknown, true).page.draw).toMatch(/x-view\.early\.ts/);
+});
