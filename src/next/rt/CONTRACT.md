@@ -1371,7 +1371,14 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
 - The swap (main's swap.ts + swap-run.ts, same rules): the Navigation API's `navigate` event (with `sourceElement`) for a
   same-origin URL of the list; the HTML fetched by `XMLHttpRequest` with `responseType = 'document'` (no HTML parsed from
   a string: Trusted Types hold without a policy; test/vite/trusted-types.test.ts); its first-render script cloned from
-  its `sn-f` template (scripts the XHR parser made never run; a template's do once cloned) and run with `sn$w` set; its
+  its `sn-f` template (scripts the XHR parser made never run; a template's do once cloned, except in Gecko, which marks
+  the XHR parser's template scripts "already started" too, a flag a clone keeps) and run with `sn$w` set. With an
+  absolute base, each page of a swap list has the list's first-render and rest files as `<template id="sn-s">` scripts
+  in its head (html.ts `lib`, ~70 B gzip for e2e/permanent's five files), which a swap keeps: the next page's `sn-f` and
+  `sn-r` scripts are replaced by clones of those before anything runs them (swap.ts `live`), so every engine runs
+  scripts the loaded page's parser made, with no script element from code and no engine told apart; a file the list
+  lacks (a newer build's page) is a load. A relative base has no list (the URLs are not one string for every page):
+  there Gecko still waits on the next page's own clone; its
   new stylesheets loaded and held; then one task: `destroy(sn$p)` (the page shown destroyed), head (stylesheets by URL
   or text: the CSS branches' `<style>`; the page's own nodes, swap.ts `owned` as main's: the title, `data-sn` elements,
   anchors with what they rendered (a layout's head slot filled by one page), `sn-t-N` templates, and its data scripts,

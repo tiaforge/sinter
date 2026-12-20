@@ -365,6 +365,29 @@ async function code(doc: Document, base: URL): Promise<(() => void) | undefined 
   return boot ?? false;
 }
 
+/**
+ * The scripts of the next page's `<template>`s (its first-render file `sn-f`, its rest file `sn-r`), replaced by the
+ * same files' scripts of the head's `<template id="sn-s">` (html.ts `lib`: the swap list's files), which the parser of
+ * the page loaded made. A clone keeps its original's "already started" flag (HTML, the script element's cloning steps),
+ * and Gecko sets it on the scripts of a document XMLHttpRequest parsed, template contents' included: a clone of the
+ * next page's own never ran in Firefox (the swap waited for it forever). No script element is made from code and no
+ * engine is told apart. false: a file the list does not have (a newer build's page): a load. No list (a relative base,
+ * or a page loaded before it existed): the next page's own scripts, as before.
+ */
+export function live(doc: Document, base: URL): boolean {
+  const lib = document.getElementById('sn-s') as HTMLTemplateElement | null;
+  if (!lib) return true;
+  const at = (x: Element, b: string | URL) => new URL(x.getAttribute('src') ?? '', b).href;
+  for (const id of ['sn-f', 'sn-r']) {
+    const x = (doc.getElementById(id) as HTMLTemplateElement | null)?.content.querySelector('script[src]');
+    if (!x) continue;
+    const u = at(x, base), y = [...lib.content.querySelectorAll('script[src]')].find((s) => at(s, location.href) == u);
+    if (!y) return false;
+    x.replaceWith(document.importNode(y, true));
+  }
+  return true;
+}
+
 /** fetch, plan, prepare (main's swap-run.ts `prepare`): the commit, which needs no network, or false (a load instead) or null (aborted) */
 async function prepare(s: State, i: Intent, signal: AbortSignal): Promise<Prepared> {
   const url = new URL(i.to);
@@ -389,6 +412,7 @@ async function prepare(s: State, i: Intent, signal: AbortSignal): Promise<Prepar
   if (nonce && !theirs) return false;
   if (nonce) for (const el of doc.querySelectorAll('style[nonce],script[nonce],link[nonce]')) if (el.getAttribute('nonce') == theirs) el.setAttribute('nonce', nonce);
   if (doc.body.hasAttribute('data-sn-failed') || doc.documentElement.getAttribute('data-sn-swap') == 'off') return false;
+  if (!live(doc, final)) return false;
   fonts(doc);
   for (const n of doc.querySelectorAll('noscript')) n.remove();
   const page = pageAt(s.list, final.pathname);

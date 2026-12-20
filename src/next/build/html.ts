@@ -72,6 +72,12 @@ export interface PageTags {
    * draw module also gets its first-render file as `<template id="sn-f">`, which a swap to it clones
    */
   nav?: string | null;
+  /**
+   * swaps on, an absolute base: the first-render and rest files of the swap list's pages (URL, low priority), as
+   * `<template id="sn-s">` scripts in the head, which a swap keeps: the scripts it runs come from this page's parser,
+   * not from the next page's HTML that XMLHttpRequest parsed (Gecko marks those started: a clone never runs)
+   */
+  lib?: Array<[string, boolean]> | null;
 }
 
 /**
@@ -104,6 +110,7 @@ export function withScripts(html: string, t: PageTags | null): string {
   if (t.draw && t.first) out = atBodyEnd(out, `<template id="sn-f"><script async src="${attr(t.first)}"></script></template>`);
   if (t.rest) out = atBodyEnd(out, `<template id="sn-r"><script async fetchpriority="low" src="${attr(t.rest)}"></script></template>`);
   if (t.nav) out = atBodyEnd(out, `<template id="sn-n"><script async fetchpriority="low" src="${attr(t.nav)}"></script></template>${!t.draw && t.render ? `<template id="sn-f"><script async src="${attr(t.render)}"></script></template>` : ''}`);
+  if (t.lib?.length) out = atHeadEnd(out, `<template id="sn-s">${t.lib.map(([u, low]) => `<script async${low ? ' fetchpriority="low"' : ''} src="${attr(u)}"></script>`).join('')}</template>`);
   if (!t.draw && t.render) out = withRender(out, t.render);
   return out;
 }

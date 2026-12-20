@@ -515,7 +515,7 @@ export function nextBackend(deps: NextDeps): NextBackend {
   /** builds: each page's early links (gen/inline.ts: its preconnect and preload links) */
   const links = new Map<string, string[]>();
   /** builds: each page's files, once bundled (`generateBundle`): its first-render file, its draw file, its head file */
-  const scripts = new Map<string, { src: string; rest?: string; draw?: string; preload?: boolean; head?: string; headKey?: number; style?: string | null; nav?: string }>();
+  const scripts = new Map<string, { src: string; rest?: string; draw?: string; preload?: boolean; head?: string; headKey?: number; style?: string | null; nav?: string; lib?: Array<[string, boolean]> }>();
   /** what a page needs that a later task generates: said once per page and list */
   const said = new Map<string, string>();
   /** the pages whose first-render script adds their `data-sn-preload` links after `load` (build/preload.ts) */
@@ -1051,6 +1051,16 @@ export function nextBackend(deps: NextDeps): NextBackend {
       }
       navEmit();
       for (const [rel, s] of scripts) { const sw = pages.get(rel)?.swap; if (sw && navFile.has(sw)) s.nav = navFile.get(sw)!; }
+      // swaps on, an absolute base: every page's first-render and rest files of each page of the swap list, for the head's
+      // `<template id="sn-s">` (html.ts): the scripts a swap runs, made by the parser of the page loaded (rt/swap.ts `live`)
+      {
+        const b = r!.base;
+        if (/^(\/|https?:)/.test(b)) for (const [rel, s] of scripts) {
+          const sw = pages.get(rel)?.swap;
+          if (!sw || !s.nav) continue;
+          s.lib = [...scripts].filter(([x]) => pages.get(x)?.swap == sw).flatMap(([, t]): Array<[string, boolean]> => [[b + t.src, false], ...(t.rest ? [[b + t.rest, true] as [string, boolean]] : [])]);
+        }
+      }
       // every page's head code in one file, which the browser caches across pages (a file per page: the parser waits a
       // round trip for the next page's head file on every cross-page load, RealWorld home -> login shown 393 ms against
       // 247), each page's picked by its script element's `data-sn-head` (the same code once)
@@ -1082,7 +1092,7 @@ export function nextBackend(deps: NextDeps): NextBackend {
         return withScripts(html, s && {
           ...(s.head ? { head: { src: base + s.head, key: s.headKey! } } : {}), style: s.style ?? null,
           ...(s.draw ? { draw: base + s.draw, first: base + s.src, preload: s.preload ? base + s.src : null } : { render: base + s.src }),
-          ...(s.rest ? { rest: base + s.rest } : {}), ...(s.nav ? { nav: base + s.nav } : {}),
+          ...(s.rest ? { rest: base + s.rest } : {}), ...(s.nav ? { nav: base + s.nav } : {}), ...(s.lib ? { lib: s.lib } : {}),
         });
       },
     },
