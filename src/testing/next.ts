@@ -15,7 +15,7 @@ import type { ApisDef } from '../compiler/apis.js';
 import type { CompileOptions, CompiledParts, HelperManifest } from '../compiler/types.js';
 import { generatePage } from '../next/gen/index.js';
 import { LAZY_LOADER, LOAD } from '../next/gen/emit-lazy.js';
-import type { Env } from '../runtime/env.js';
+import type { Env } from '../next/rt/types.js';
 import { config, type Middleware } from '../runtime/config.js';
 import * as core from '../next/rt/core.js';
 import * as dom from '../next/rt/dom.js';
@@ -88,7 +88,7 @@ import { env as rtEnv, setEnv } from '../next/rt/env.js';
 import { R, type Wrap } from '../next/rt/req.js';
 import { schemesOf } from '../shared/safe.js';
 import type { RuntimeWarning } from '../dev.js';
-import type { Transport } from '../runtime/app.js';
+import type { Transport } from '../next/rt/types.js';
 
 const RT = '@tiaforge-ui/sinter/next/';
 /** The modules generated code imports, by specifier (gen/imports.ts `RT_MODULES`). */

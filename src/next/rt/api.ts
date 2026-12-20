@@ -15,10 +15,9 @@
 // main has (and `early`, §3.1), stored in `cfg` for the modules that read them (sync.ts: `transport`, `sessionProbe`;
 // retry.ts, act.ts, …). `on(event, fn)` is api-on.ts's (app code's server-event listeners, sync.ts delivers them).
 //
-// Types only from main (the imports rule allows them): the ones app code names (`CallContext`, `Transport`,
-// `Change`, `Meta`) are main's own, so a JSDoc `@type` in an app checks the same on both back ends.
-import type { CallContext, Transport } from '../../runtime/app.js';
-import type { Change, Meta, Resource as StoreResource } from '../../runtime/store.js';
+// The types app code names (`CallContext`, `Transport`, `Change`, `Meta`, `Resource`): types.ts, which main's runtime
+// re-exports, so a JSDoc `@type` in an app checks the same on both back ends.
+import type { CallContext, Change, Meta, Resource, Transport } from './types.js';
 import { schemesOf, STYLE_BAD, urlAllowed } from '../../shared/safe.js';
 import type { Page } from './core.js';
 import { schemes } from './dom.js';
@@ -30,7 +29,7 @@ import { clearStored } from './stored.js';
 
 export { SinterError, clearStored };
 export { date, relative, number, bytes } from './helpers.js';
-export type { CallContext, Change, Meta, Middleware, Transport };
+export type { CallContext, Change, Meta, Middleware, Resource, Transport };
 
 /** `configure({ early })` (§3.1): the middleware passes the inline script's GETs on unchanged, or only adds these constant headers. */
 export type Early = { safe: true } | { headers: Record<string, string> };
@@ -81,10 +80,6 @@ export function configure(options: Partial<Config>): void {
 }
 
 // ---- the instance
-
-/** A resource as the app sees it (main's `Resource`): its data, status and the store's changes. */
-export type Resource<T extends object = any> = Pick<StoreResource<T>, 'name' | 'meta' | 'key' | 'isCollection' | 'get' | 'has' | 'all' | 'value'
-  | 'replace' | 'upsert' | 'merge' | 'remove' | 'refresh' | 'subscribe' | 'keyOf'>;
 
 /** What `instance(root)` gives app code: the root, the page scope and its resources. */
 export interface App {

@@ -2,6 +2,7 @@
 // renderer, delegated events, actions and resource loading. Written as one
 // closure so private state minifies to short local names.
 import type { ActionDef, Binding, Fn, IR, NodeDef, PathRef, ResourceDef, TemplateDef } from '../ir.js';
+import type { CallContext, Transport } from '../next/rt/types.js';
 import { decode, level as reachLevel, passes, type Reach } from '../paths.js';
 import { config, SinterError, type Middleware } from './config.js';
 import { envOf, type Env } from './env.js';
@@ -54,18 +55,8 @@ export interface MountOptions {
   transport?: (url: string) => Transport | undefined;
 }
 
-/**
- * A server event transport (EventSource, WebSocket, SignalR, …). It delivers named events with
- * their parsed payload and reports `open` once connected and `error` when the connection is lost;
- * reconnecting (session probe, backoff, reload) is the caller's job, so a transport never
- * reconnects by itself. `names` are the event names the page maps; deliver at least those.
- */
-export interface Transport {
-  connect(url: string, onEvent: (name: string, payload: unknown) => void, onState: (state: 'open' | 'error') => void, names: string[]): void;
-  /** start delivering another event name (islands subscribing later) */
-  listen?(name: string): void;
-  close(): void;
-}
+// `Transport` and `CallContext`: src/next/rt/types.ts
+export type { CallContext, Transport };
 
 /**
  * A binding attached to one element in one scope. An `if`, `for` or choice is bound to its anchor's
@@ -117,16 +108,6 @@ export interface Intent {
 export interface Decision { name: string; run?(): boolean | void | Promise<boolean | void> }
 /** A navigation handler (links.ts `chain(app).add`): its decision, or nothing when the intent is not its. It acts only in `run`. */
 export type Navigator = (i: Intent) => Decision | void | undefined;
-
-/** The last argument of an action function (`data-sn-call`, `<sn-resource call>`). */
-export interface CallContext {
-  /** aborts when the page is hidden (pagehide) or, for a resource, when its inputs change */
-  signal: AbortSignal;
-  /** a request through the app's middleware chain (401 handling, origins, timeout); with the action's `data-sn-retry`, sent again as its policy says (its own `init.retry` wins) */
-  request(url: string, init?: SendInit): Promise<unknown>;
-  /** the element whose action this is; null for a resource */
-  el: Element | null;
-}
 
 export interface ResourceLoader {
   def: ResourceDef;

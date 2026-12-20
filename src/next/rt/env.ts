@@ -1,8 +1,8 @@
 // The environment seam of the next back end (docs/proposals/next-backend.md §1.1, §4.1): time, timers, frames,
 // storage, history, fetch. One function per capability, each the browser's own unless `setEnv()` gave an override,
 // so a module ships only the capabilities it calls (tree shaking) and render()'s fake clock, storage and history
-// (main's `Env` shape, src/runtime/env.ts) drive the runtime unchanged.
-import type { Env } from '../../runtime/env.js';
+// (the `Env` shape main's runtime uses too, types.ts) drive the runtime unchanged.
+import type { Env } from './types.js';
 
 export type { Env };
 

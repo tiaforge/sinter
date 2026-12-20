@@ -3,28 +3,15 @@
 // is sent again unless a retry policy says so (`configure({ retry })`, the retry module).
 import { apiFor, clearCached, clearPrefetched, config, PREFETCH_MARK, SinterError, type ApiSettings, type Middleware } from './config.js';
 import type { Env } from './env.js';
+import type { CallInit } from '../next/rt/types.js';
 import type { App, ResourceLoader } from './app.js';
 import { prefetched } from './handoff.js';
 import * as F from './flags.js';
 
 export const TIMEOUT = 30_000;
 
-export interface SendInit {
-  method?: string;
-  /** JSON-serialized unless FormData or URLSearchParams (sent form-encoded) */
-  body?: unknown;
-  headers?: Record<string, string>;
-  signal?: AbortSignal | undefined;
-  /** `low`: the browser schedules it after the default-priority requests (data nobody can see yet) */
-  priority?: 'low';
-  /**
-   * The retry policy (the retry module): a policy name, or `false` for none. A write without one is
-   * sent once; a GET without one uses the policy `retry.get` names, if any.
-   */
-  retry?: string | false;
-  /** a write's retry: no further try once this aborts (a newer `latest` trigger replaced it); a running try is never aborted */
-  stop?: AbortSignal;
-}
+// `SendInit`: `CallInit`, src/next/rt/types.ts
+export type SendInit = CallInit;
 
 /**
  * What the retry module gives `configure({ retry })`: `wrap` returns the function that sends a

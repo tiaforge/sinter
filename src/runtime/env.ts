@@ -1,40 +1,10 @@
 // Everything sinter needs from the outside world, in one injectable object, so
 // the testing module can drive time, scheduling, navigation and fetch exactly.
 import { meeting } from './handoff.js';
+import type { Env } from '../next/rt/types.js';
 
-export interface Env {
-  now(): number;
-  setTimeout(fn: () => void, ms: number, kind?: 'debounce' | 'timeout' | 'backoff' | 'clock' | 'task'): unknown;
-  clearTimeout(handle: unknown): void;
-  queueMicrotask(fn: () => void): void;
-  /** the only way sinter navigates */
-  navigate(url: string): void;
-  /** `navigate(url, { replace: true })`: a navigation that replaces the current entry (`location.replace`) */
-  replace(url: string): void;
-  fetch(request: Request): Promise<Response>;
-  storage(): Storage | null;
-  session(): Storage | null;
-  /** current location (href) */
-  href(): string;
-  replaceState(url: string): void;
-  /** a new history entry (a `$url` write a user's event caused); absent: `history.pushState` (location.ts) */
-  pushState?(url: string): void;
-  /** a same-page link's `#hash` (query-links.ts): a fragment navigation in the current entry; absent: `location.replace` */
-  fragment?(hash: string): void;
-  /** whether an event is the user's (its `$url` writes push a history entry); absent: `isTrusted`. The testing module counts its simulated events */
-  trusted?(e: Event): boolean;
-  random(): number;
-  /** add a window-level listener (pagehide, pageshow, popstate, visibilitychange); returns the remover */
-  listen(type: string, fn: (e: Event) => void): () => void;
-  /** whether the page was reached by Back or Forward (and the back/forward cache did not serve it); absent: as the browser says */
-  traversal?(): boolean;
-  /** whether the page is hidden (a background tab, a prerendered page); absent: never */
-  hidden?(): boolean;
-  /** runs `fn` before the next frame is painted (requestAnimationFrame); absent: changes from server events flush in a microtask */
-  frame?(fn: () => void): void;
-  /** whether the person asked for less motion; absent: `prefers-reduced-motion: reduce` (transition.ts) */
-  reducedMotion?(): boolean;
-}
+// the type is the next runtime's (src/next/rt/types.ts)
+export type { Env };
 
 const g = globalThis as typeof globalThis & Window;
 const tryGet = (f: () => Storage) => { try { return f(); } catch { return null; } };

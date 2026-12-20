@@ -10,7 +10,7 @@
 // The policy object has main's shape (`has`, `wrap(method, url, init, headers, layer, env)`), so render() can hand the
 // next back end a policy made by main's module. `use()` puts the request wrap in place (`R.wrap`, after the token's:
 // each try carries the token); `retry()` calls it, so a page whose app never configures retries carries none of this.
-import type { Env } from '../../runtime/env.js';
+import type { Env } from './types.js';
 import { cfg } from './api.js';
 import { clear, listen, now, random, timeout } from './env.js';
 import { R, SinterError, isAbort, raw, toError, type SendInit, type Wrap } from './req.js';
