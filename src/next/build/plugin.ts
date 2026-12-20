@@ -25,6 +25,7 @@ import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import type { InlineConfig, Plugin, ResolvedConfig } from 'vite';
 import type { CompileOptions, CompileResult, CompiledParts, FnSources } from '../../compiler/types.js';
+import type { Diagnostic } from '../../compiler/diagnostics.js';
 import { generatePage, PREFETCH_MARK } from '../gen/index.js';
 import { cmpGated, FIRST_MARK } from '../gen/emit-draw.js';
 import { RT } from '../gen/imports.js';
@@ -207,6 +208,30 @@ function cssImports(parts: CompiledParts, o: CompileOptions, paint = parts.paint
     + (paint && o.paintCss ? `import ${JSON.stringify(o.paintCss)};\n` : '')
     + (o.componentCss ? parts.styles.map((x) => `import ${JSON.stringify(o.componentCss!(x.name))};\n`).join('') : '');
 }
+
+/**
+ * SN551: the page's draw paints nothing, only because of `data-sn-early="off"` on the uses `tags` (emit-draw.ts
+ * `lateOnly`): at the first of them the page's source writes, else at its start.
+ */
+export function lateDrawDiagnostic(html: string, file: string, tags: string[]): Diagnostic {
+  const names = tags.map((t) => `\`<${t}>\``), list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]!;
+  let line = 1, col = 1;
+  for (const t of tags) {
+    const m = new RegExp(`<${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=[\\s/>])[^>]*\\sdata-sn-early\\s*=`, 'i').exec(html);
+    if (!m) continue;
+    const before = html.slice(0, m.index).split('\n');
+    line = before.length; col = before.at(-1)!.length + 1;
+    break;
+  }
+  return {
+    severity: 'warning', code: 'SN551', file, line, col,
+    message: `\`data-sn-early="off"\` on ${list} leaves this page's first paint with nothing the draw renders: on the next back end the draw can render ${names.length > 1 ? 'them' : 'it'}, and without ${names.length > 1 ? 'them' : 'it'} the first frame waits for the first-render file`,
+    hint: 'remove the attribute, unless the use must not paint before the runtime (docs/components.md, "Leaving a component out of the early script")',
+  };
+}
+
+/** whether a use of the page has `data-sn-early="off"` (`NodeDef.lt`) */
+const hasLate = (parts: CompiledParts): boolean => [...parts.ir.roots, ...parts.ir.templates.flatMap((t) => t?.nodes ?? [])].some((nd) => nd.lt);
 
 /** A compile's result as vite.ts reads it (main's `CompileResult`), from the parts and the page's module. */
 function result(parts: CompiledParts, html: string, module: string, paint = parts.paint): CompileResult {
@@ -510,6 +535,9 @@ export function nextBackend(deps: NextDeps): NextBackend {
     const drawing = !o.dev && !deps.async;
     let g = generatePage(parts, { ...opts, ...(o.dev ? {} : { split: REST }), ...(drawing ? { draw: true, shareT: true } : {}) });
     const draw = drawing && !!g.draw;
+    // SN551 (builds and dev): a draw left with nothing to paint by `data-sn-early="off"`; dev, which draws nothing,
+    // generates the page's draw for it where a use has the attribute
+    const lateDraw = draw ? g.drawLate : o.dev && !deps.async && hasLate(parts) ? generatePage(parts, { ...opts, split: REST, draw: true, shareT: true }).drawLate : undefined;
     if (drawing && !draw) g = generatePage(parts, { ...opts, split: REST });
     // the head file's code: the facts, then the early code (and a page load's morph hold, `generateBundle`)
     const headCode = [g.head, g.early?.script].filter(Boolean).join(';') || null;
@@ -533,7 +561,8 @@ export function nextBackend(deps: NextDeps): NextBackend {
     // the CSS branches' rules join the page's paint stylesheet (no inline <style>) when its own CSP governs styles
     const paint = g.css && !style ? (parts.paint ?? '') + g.css : parts.paint;
     // dev: the page's entry is its code; a build bundles the code apart (`generateBundle`), the entry keeps the stylesheets
-    return result(parts, g.html, cssImports(parts, o, paint) + (o.dev && code ? code : ''), paint);
+    const out = result(parts, g.html, cssImports(parts, o, paint) + (o.dev && code ? code : ''), paint);
+    return lateDraw ? { ...out, diagnostics: [...out.diagnostics, lateDrawDiagnostic(html, o.file, lateDraw)] } : out;
   };
 
   /** An app module as once.ts reads it: the app's own script (not a package, sinter's, a generated or a virtual module). */

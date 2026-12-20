@@ -1,6 +1,6 @@
 # sinter diagnostics
 
-Generated from `src/compiler/diagnostic-docs.ts` by `npm run docs`. Every diagnostic links to its section here. Codes from SN500 up are warnings; the rest are errors and fail the build. `sinter check --strict` fails on warnings too, except the ones that depend on the machine or the network (SN525, SN526, SN527, SN528, SN533) and the heuristic ones (SN507, SN536, SN548, SN549) ([docs/strict.md](strict.md)). A code reported by the build rather than by a page, without a file and line, says so.
+Generated from `src/compiler/diagnostic-docs.ts` by `npm run docs`. Every diagnostic links to its section here. Codes from SN500 up are warnings; the rest are errors and fail the build. `sinter check --strict` fails on warnings too, except the ones that depend on the machine or the network (SN525, SN526, SN527, SN528, SN533) and the heuristic ones (SN507, SN536, SN548, SN549, SN551) ([docs/strict.md](strict.md)). A code reported by the build rather than by a page, without a file and line, says so.
 
 ## SN101 unknown-attribute
 
@@ -1111,3 +1111,13 @@ Warning, for example:
 The next back end, builds and the dev server. On the main back end, `src/sinter.early.*` is app code the early script runs before the first paint. The next back end has no such script: a page's head file and draw file are generated, and the first app code that runs is the config module, which the first-render file imports before the page mounts. So the early module is never loaded, and whatever it sets up silently does not happen. Sinter's own languages (`inlang()`, one language per page, `localePrefix`) never need it; an i18n library that switches the language in place connects its locale with `configure({ locale: { get, set } })`, which works from the config module. In tests, `render(html, { firstPaint: { early } })` on the next back end does not run `early` either, and warns with this code. A warning; an error in strict mode, since the file is simply ignored.
 
 **Fix:** Move its `configure(...)` call (`locale`, `request`, ...) and anything else it does into the config module, `src/sinter.config.ts` (or a module that one imports), and delete `src/sinter.early.ts`. An app that still builds on the main back end too can keep both while it switches: main runs the early module before the first paint, next ignores it.
+
+## SN551 early-off-empty-draw
+
+Warning, for example:
+
+> `data-sn-early="off"` on `<email-reader>` leaves this page's first paint with nothing the draw renders: on the next back end the draw can render it, and without it the first frame waits for the first-render file
+
+The next back end, builds and the dev server. A page's draw file paints its first frame before the first-render file loads, and leaves out a component use with `data-sn-early="off"`, as main's early script does (docs/components.md, "Leaving a component out of the early script"). Reported when that leaves the draw with nothing to paint (no template, no value a visitor sees; an `aria-*`, `role`, `title` or `tabindex` value does not count), while without the attribute it would paint the use: the page then shows its static HTML alone until the first-render file has loaded and run. On main the attribute was often needed, as the early script could not render what such a use shows (a resource's data, a component's script); the draw can. Not reported when the draw is empty for other reasons (a closed dialog, data the first frame cannot know), nor where the page has no draw file, nor when the draw paints something else: the attribute on a widget below the fold is fine. A warning, never an error in strict mode: the attribute may be meant.
+
+**Fix:** Remove `data-sn-early="off"` from the named use, so the draw paints it in the first frame. Keep it when the use must not paint before the runtime (what it shows would flash or change as the runtime starts); the warning then stays, as advice.

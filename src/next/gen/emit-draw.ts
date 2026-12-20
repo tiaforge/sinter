@@ -31,6 +31,11 @@ export interface Draw {
   ids?: number[];
   /** it runs a component's early renderer (CONTRACT.md "Draw pass" 13) */
   r?: true;
+  /**
+   * SN551: the module paints nothing, and would paint the uses with `data-sn-early="off"` (`NodeDef.lt`) without the
+   * attribute: their tags (`lateOnly`)
+   */
+  late?: string[];
 }
 
 /** What the draw emitter reads (gen/index.ts gives it). */
@@ -144,16 +149,16 @@ const readsClock = (f: string): boolean => /\$\.\$now\b|\$\.\$meta(?:\.[\w$]+|\[
 
 export function emitDraw(d: DrawIn): Draw {
   try {
-    const ids: number[] = [];
-    const code = emit(d, ids);
-    return { code, ids, ...(code.includes('.snE = 1') ? { r: true as const } : {}) };
+    const ids: number[] = [], late: string[] = [];
+    const code = emit(d, ids, late);
+    return { code, ids, ...(code.includes('.snE = 1') ? { r: true as const } : {}), ...(late.length ? { late } : {}) };
   } catch (e) {
     if (e instanceof Skip) return { code: null, reason: e.message };
     throw e;
   }
 }
 
-function emit(d: DrawIn, out: number[]): string {
+function emit(d: DrawIn, out: number[], lateOut: string[]): string {
   const { ir, im } = d;
   // (a use's `cmp` binding with an early renderer: in the draw, its props alone, the class left out)
   const rs = renderersOf(d), fns = rs.size ? d.fns.map((f, i) => rs.get(i)?.f ?? f) : d.fns, rn = new Map<string, string>();
@@ -179,7 +184,10 @@ function emit(d: DrawIn, out: number[]): string {
   // (only what the first frame can render: firstFrame)
   // (the early resources it draws: not one whose data shows a component's script, `cmpGated`)
   const gated = d.early?.length ? cmpGated(ir, fns) : new Set<string>(), early = new Set((d.early ?? []).filter((n) => !gated.has(n)));
-  const { ids, skip, decided, deep } = firstFrame(ir, fns, (t) => d.templates[t] != null, (r) => { const t = r.call || r.body != null ? null : token(d, r); return !!t && tokenNeed(d, r, t) !== false; }, early, (b) => locale == null && readsLocale(b.f)), helpers = new Set<string>();
+  const frame = (late: boolean) => firstFrame(ir, fns, (t) => d.templates[t] != null, (r) => { const t = r.call || r.body != null ? null : token(d, r); return !!t && tokenNeed(d, r, t) !== false; }, early, (b) => locale == null && readsLocale(b.f), late);
+  const { ids, skip, decided, deep } = frame(true), helpers = new Set<string>();
+  // (SN551: nothing painted here, and the uses with `data-sn-early="off"` would be: `lateOnly`)
+  lateOut.push(...lateOnly(d, rs, { ids, skip }, () => frame(false)));
   /** a value binding that writes nothing here: left to the runtime, or a value the HTML has (`Binding.pw`) */
   // (persisted models that take their stored values first: kept.ts `modelsFirst`, as the first-render module)
   const first = modelsFirst(ir.roots, fns, deep), hoisted = new Set([...first.values()].flat());
@@ -914,6 +922,38 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
   return { inner, outer };
 }
 
+/** the templates an anchor binding may render: a condition's two, a choice's cases, a list's row */
+const anchorsOf = (b: Binding): number[] => (b.k == 'ch' ? b.c!.filter((t) => t != null) : b.k == 'if' || b.k == 'for' ? [b.x!, ...(b.z != null ? [b.z] : [])] : []);
+/** the attributes whose values paint nothing: what assistive technology and the keyboard read (SN551) */
+const UNSEEN = /^(?:aria-[\w-]+|role|title|tabindex)$/i;
+/** the binding kinds `emit` draws: any other gives the page no draw module */
+const DRAWN = new Set([...VALUE, 'if', 'ch', 'for', 'on', 'cmp', 'imp']);
+
+/**
+ * SN551: the uses with `data-sn-early="off"` (`NodeDef.lt`, their tags) that leave the draw with nothing to paint. Only
+ * when the first frame (`ff`) draws no template and writes nothing seen into the roots (no value but an attribute
+ * `UNSEEN` names, no component's early renderer, no held placeholder), and the first frame without the attribute
+ * (`bare`, computed only then) would, every binding it draws one `emit` covers. Empty otherwise: a page whose draw is
+ * empty for other reasons (its data, a dialog) does not report.
+ */
+function lateOnly(d: DrawIn, rs: ReturnType<typeof renderersOf>, ff: { ids: number[]; skip: Set<Binding> }, bare: () => { ids: number[]; skip: Set<Binding> }): string[] {
+  const { ir } = d;
+  const nodes = [...ir.roots, ...ir.templates.flatMap((t) => t?.nodes ?? [])];
+  if (d.holds?.length || !nodes.some((nd) => nd.lt)) return [];
+  const seen = (nd: NodeDef, b: Binding, skip: Set<Binding>) => !nd.dl && !skip.has(b) && !(b.pw && VALUE.has(b.k))
+    && (b.k == 'attr' ? !UNSEEN.test(b.n!) : b.k == 'cmp' ? !b.r && rs.has(b.f!) : b.k == 'imp' ? !!b.e : VALUE.has(b.k));
+  const paints = (f: { ids: number[]; skip: Set<Binding> }) => f.ids.length > 0 || ir.roots.some((nd) => nd.b.some((b) => seen(nd, b, f.skip)));
+  if (paints(ff)) return [];
+  const all = bare();
+  if (!paints(all)) return [];
+  const drawn = [...ir.roots, ...all.ids.flatMap((t) => ir.templates[t]!.nodes)].filter((nd) => !nd.dl);
+  if (drawn.some((nd) => nd.b.some((b) => !all.skip.has(b) && !DRAWN.has(b.k)))) return [];
+  const tags = new Set<string>();
+  for (const nd of drawn) if (nd.lt && nd.b.some((b) => seen(nd, b, all.skip) || anchorsOf(b).some((t) => all.ids.includes(t)))) tags.add(nd.lt);
+  // (a template only a use with the attribute leaves out, drawn from another anchor: every such use)
+  return [...(tags.size ? tags : new Set(nodes.flatMap((nd) => (nd.lt ? [nd.lt] : []))))];
+}
+
 /** Thrown while evaluating at build time when the code reads what the first frame's build-time state does not know. */
 class Unknown extends Error {}
 /** A form's state init (compiler/walk.ts): the init's object with `$error: null` */
@@ -924,9 +964,10 @@ const FORM = /^\(\$\) => (?:Object\.assign\([\s\S]*, \{ \$error: null \}\)|\(\{ 
  * runtime. From the roots through every anchor: an `if` / choice / list whose value the initial state decides (it
  * reads only state fields with constant inits: no resource, `$url`, token, row item or helper) renders only what that
  * value picks; any other renders every template it may (data decides). An anchor inside a `<dialog>` (closed at start:
- * its content is the runtime's) is not drawn. Not-drawn templates keep their index in `T` as a hole.
+ * its content is the runtime's) is not drawn. Not-drawn templates keep their index in `T` as a hole. `honour` false: the
+ * frame as if no use had `data-sn-early="off"` (SN551's comparison, `lateOnly`).
  */
-export function firstFrame(ir: DrawIn['ir'], fns: string[], has: (t: number) => boolean, tokenOf: (r: ResourceDef) => boolean = () => false, early: Set<string> = new Set(), out: (b: Binding) => boolean = () => false): { ids: number[]; skip: Set<Binding>; decided: Map<Binding, unknown>; deep: boolean } {
+export function firstFrame(ir: DrawIn['ir'], fns: string[], has: (t: number) => boolean, tokenOf: (r: ResourceDef) => boolean = () => false, early: Set<string> = new Set(), out: (b: Binding) => boolean = () => false, honour = true): { ids: number[]; skip: Set<Binding>; decided: Map<Binding, unknown>; deep: boolean } {
   const nodes = [...ir.roots, ...ir.templates.flatMap((t) => t?.nodes ?? [])];
   // state whose value at mount is not its init's: persisted, written by a resource's `then` or a persisted model
   const unknown = new Set<number>(), stateOf = new Map<number, number>();
@@ -1007,9 +1048,8 @@ export function firstFrame(ir: DrawIn['ir'], fns: string[], has: (t: number) => 
   // a component use with `data-sn-early="off"` (`NodeDef.lt`), or a binding `out` leaves to the runtime: none of its
   // bindings, and no template one of its anchors renders, at any depth, wherever else it is rendered (an instance left
   // out would shift the paint pass's adoption of that template's instances, CONTRACT.md "Draw pass" 4)
-  const late = new Set<number>(), lt: number[] = [];
-  const anchors = (b: Binding) => (b.k == 'ch' ? b.c!.filter((t) => t != null) : b.k == 'if' || b.k == 'for' ? [b.x!, ...(b.z != null ? [b.z] : [])] : []);
-  for (const nd of nodes) for (const b of nd.b) if (nd.lt || out(b)) { skip.add(b); lt.push(...anchors(b)); }
+  const late = new Set<number>(), lt: number[] = [], anchors = anchorsOf;
+  for (const nd of nodes) for (const b of nd.b) if ((honour && nd.lt) || out(b)) { skip.add(b); lt.push(...anchors(b)); }
   while (lt.length) { const t = lt.pop()!; if (late.has(t) || !ir.templates[t]) continue; late.add(t); for (const nd of ir.templates[t]!.nodes) for (const b of nd.b) lt.push(...anchors(b)); }
   const visit = (list: NodeDef[]) => {
     for (const nd of list) for (const b of nd.b) {

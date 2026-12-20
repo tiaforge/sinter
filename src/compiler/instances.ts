@@ -58,7 +58,7 @@ export function componentScope(cx: Compiler, use: Use, caller: Scope): Scope {
     }
     fills = { expr: inherit?.expr ?? null, own };
   }
-  const cs: ComponentScope = { name, outer, runtime, id: cx.useIds, ...(use.layout ? {} : { level: useDepth(use) + 1 }), ...(fills ? { fills } : {}), ...(use.late || caller.component?.late ? { late: true } : {}), ...(use.emitsText === null ? { emits: null } : use.emits ? { emits: use.emits.map((m) => m.name) } : {}) };
+  const cs: ComponentScope = { name, outer, runtime, id: cx.useIds, ...(use.layout ? {} : { level: useDepth(use) + 1 }), ...(fills ? { fills } : {}), ...(caller.component?.late || use.late ? { late: caller.component?.late || use.name } : {}), ...(use.emitsText === null ? { emits: null } : use.emits ? { emits: use.emits.map((m) => m.name) } : {}) };
   use.scope = cs;
   cx.useById.set(cx.useIds++, use);
   if (cx.checking) {
@@ -351,7 +351,7 @@ export function recursionPoint(cx: Compiler, host: P5Element, name: string, ctx:
   if (choice) choice.group.node = node;
   // for the first pass's decisions: which case the choice renders, from `use` alone (a recursion point: no `pick`)
   cx.pointOf.set(node, { el: host, group: choice?.group ?? null, top: ctx.tid < 0, pick: choice && pick?.ok ? { code: `($) => (${pick.inner})`, deps: pick.deps } : null });
-  if (ctx.scope.component?.late || lateTag(cx, host)) cx.lateNodes.add(node);
+  { const late = ctx.scope.component?.late || (lateTag(cx, host) ? host.tagName : null); if (late) cx.lateNodes.set(node, late); }
   // the tag becomes an empty template in place, which `anchors()` turns into the anchor's comments:
   // the anchor instantiates the definition's head template
   const t = host as unknown as P5Template;
@@ -427,7 +427,7 @@ export function textNode(cx: Compiler, el: P5Element, ctx: Ctx, index: number): 
       cx.textAt.set(node, own);
     }
   }
-  if (ctx.scope.component?.late) cx.lateNodes.add(node);
+  if (ctx.scope.component?.late) cx.lateNodes.set(node, ctx.scope.component.late);
   if (cx.opts.dev) (node as NodeDef & { src?: string }).src = position(cx, el);
   if (b) ctx.list.push(node);
   cx.textMarks.set(node, el);
@@ -468,7 +468,7 @@ export function runtimePlacement(cx: Compiler, el: P5Element, ctx: Ctx, index: n
   walkChildren(cx, tpl.content, { scope: ctx.scope, list: t.nodes, tid, path: [], stateIdx: -1 });
   if (cx.diagnostics.length > d0) cx.tplDiags.set(tid, cx.diagnostics.length - d0);
   const node: NodeDef = { tag: 'template', p: ctx.stateIdx, b: [devBinding(cx, { k: 'ch', d: [...new Set([...members.values()].flatMap((l) => l.deps))].sort(), c: [tid] })] };
-  if (ctx.scope.component?.late) cx.lateNodes.add(node);
+  if (ctx.scope.component?.late) cx.lateNodes.set(node, ctx.scope.component.late);
   // the `<slot>` becomes an empty template in place, which `anchors()` turns into the anchor's comments
   const host = el as unknown as P5Template;
   el.tagName = el.nodeName = 'template';
@@ -543,7 +543,7 @@ export function finishTreeFills(cx: Compiler) {
         cx.defWalk++;
         try { walkChildren(cx, tpl.content, { scope, list: t.nodes, tid, path: [], stateIdx: -1 }); } finally { cx.defWalk--; }
         // `data-sn-early="off"` on the root's tag covers its fills
-        if (F.use.late) for (const n of t.nodes) cx.lateNodes.add(n);
+        if (F.use.late) for (const n of t.nodes) cx.lateNodes.set(n, F.use.name);
         touch(cx, P.cases); touch(cx, P.map);
         P.cases.push(tid);
         P.map[F.id] = P.cases.length - 1;

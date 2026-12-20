@@ -110,8 +110,11 @@ export interface SlotScope {
 /** What expressions in a component's markup see of the component. */
 export interface ComponentScope {
   name: string;
-  /** `data-sn-early="off"` on it or a component around it: its markup renders when the page module runs, not in the early script */
-  late?: boolean;
+  /**
+   * `data-sn-early="off"` on it or a component around it: its markup renders when the page module runs, not in the early
+   * script; the tag of the outermost use with the attribute
+   */
+  late?: string;
   /**
    * the loop names the runtime scope has around the component (the caller's, outer components'), or
    * `all` inside a shared definition (instantiated anywhere): a loop of the component with one of them

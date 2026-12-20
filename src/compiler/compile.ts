@@ -411,8 +411,8 @@ export class Compiler {
   readonly defHosts: WeakMap<P5Element, { rt: string }> = new WeakMap();
   /** the page's `<head>`, where shared definitions go */
   head: P5Element | null = null;
-  /** nodes of components with `data-sn-early="off"`: the early script leaves their bindings out */
-  readonly lateNodes = new WeakSet<NodeDef>();
+  /** nodes of components with `data-sn-early="off"`: the early script leaves their bindings out; the tag of the outermost use with it */
+  readonly lateNodes = new WeakMap<NodeDef, string>();
   /** attributes SN507 has measured, so an expression analysed twice is reported once */
   readonly measured: WeakMap<P5Element, Set<string>> = new WeakMap();
   readonly lineStarts = new Map<string, number[]>();
@@ -919,7 +919,7 @@ export class Compiler {
   settle() {
     this.buildOnlyInIfs();
     // a component use with `data-sn-early="off"`: its nodes are left out of the next back end's draw module (`NodeDef.lt`)
-    for (const nd of [...this.roots, ...this.templates.flatMap((t) => t.nodes)]) if (this.lateNodes.has(nd)) nd.lt = 1;
+    for (const nd of [...this.roots, ...this.templates.flatMap((t) => t.nodes)]) if (this.lateNodes.has(nd)) nd.lt = this.lateNodes.get(nd)!;
     if (this.opts.prerender) { prerender(this); embedFolded(this); dropConstants(this); dropFiles(this); foldScriptsOut(this); if (collecting(this)) collectConstants(this); }
   }
 

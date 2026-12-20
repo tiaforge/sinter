@@ -368,6 +368,13 @@ slot content the tag passes in), and render when the page module runs. Other use
 still render early. Build-time constants are still written into the HTML; they cost no script.
 `<sn-component>` takes it too.
 
+On the next back end (`sinter({ backend: 'next' })`) the page's draw file leaves such a use out of the
+first frame the same way. Its draw renders what main's early script could not (a resource's data, a
+component with a script), so a use that had the attribute for that reason no longer needs it: when the
+attribute leaves the draw with nothing to paint, the build and the dev server warn (`SN551`), as the
+first frame then waits for the first-render file. Remove the attribute, or keep it where the use must
+not paint before the runtime.
+
 ## Styles
 
 A `<style>` in the component file is scoped to the component:

@@ -152,7 +152,7 @@ export const LINK_FIELDS: Record<string, { kinds: string[]; how: 'table' | 'weak
   lastExpr: { kinds: ['empty', 'number'], how: 'fixed' },
   lastPath: { kinds: ['Array'], how: 'table' },
   lateDiags: { kinds: ['Array'], how: 'table' },
-  lateNodes: { kinds: ['WeakSet'], how: 'weak' },
+  lateNodes: { kinds: ['WeakMap'], how: 'weak' },
   layout: { kinds: ['empty', 'Layout'], how: 'fixed' },
   layoutBody: { kinds: ['WeakMap'], how: 'weak' },
   layoutFiles: { kinds: ['Map'], how: 'table' },

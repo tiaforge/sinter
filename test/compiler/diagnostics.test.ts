@@ -187,8 +187,8 @@ const LIBRARY_ONLY = ['SN337', 'SN337', 'SN339', 'SN537'];
 const PRERENDER_ONLY = ['SN536'];
 /** With `sinter({ swap: true })` only: fixtures in test/compiler/permanent.test.ts; SN549 (an app module that runs again on each swap, the next back end's build and dev server) in test/vite/swap-once.test.ts. */
 const SWAP_ONLY = ['SN540', 'SN549'];
-/** The next back end's build and dev server, and render()/firstPaint() there: SN550 (the app's early module, which it never runs) in test/vite/early-unused.test.ts and test/next/testing.test.ts. */
-const NEXT_ONLY = ['SN550'];
+/** The next back end's build and dev server, and render()/firstPaint() there: SN550 (the app's early module, which it never runs) in test/vite/early-unused.test.ts and test/next/testing.test.ts; SN551 (`data-sn-early="off"` leaves the draw with nothing to paint) in test/next/gen/draw-late.test.ts and test/vite/early-off-draw.test.ts. */
+const NEXT_ONLY = ['SN550', 'SN551'];
 /** The plugin's options, checked by `project()`: SN348 (an option that is removed) in test/apis.test.ts. */
 const OPTIONS_ONLY = ['SN348'];
 /** What the helpers' modules write into their parameters (`helperWrites`, read from their source): SN214 in test/behaviour/pure-helpers.test.ts. */

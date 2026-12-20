@@ -481,7 +481,7 @@ function element(cx: Compiler, el: P5Element, ctx: Ctx, index: number, prevIf: {
   }
 
   const node: NodeDef = { tag: el.tagName, p: ctx.stateIdx, b: [] };
-  if (ctx.scope.component?.late) cx.lateNodes.add(node);
+  if (ctx.scope.component?.late) cx.lateNodes.set(node, ctx.scope.component.late);
   const inDialog = ctx.dialog || el.tagName === 'dialog';
   if (inDialog) node.dl = 1;
   const inForm = ctx.form || el.tagName === 'form';

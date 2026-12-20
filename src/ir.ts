@@ -220,9 +220,10 @@ export interface NodeDef {
   dl?: 1;
   /**
    * `data-sn-early="off"` on its component's use (or one around it, `Compiler.lateNodes`): the next back end's draw
-   * module draws none of its bindings, nor a template one of its anchors renders. Not in main's page module.
+   * module draws none of its bindings, nor a template one of its anchors renders. The tag of the (outermost) use with the
+   * attribute, for SN551. Not in main's page module.
    */
-  lt?: 1;
+  lt?: string;
   /** the element has a `class` attribute in the source (a class binding's first write on a clone must remove the class), set when it has class bindings */
   cl?: 1;
   b: Binding[];
