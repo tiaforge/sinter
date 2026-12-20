@@ -209,7 +209,7 @@ test('the saved menu state and language are in the first frame', async () => {
 });
 ```
 
-Options: `helpers`, `files`, `components`, `scripts`, `earlyRenderers`, `storage`, `messages`, `locale`, `lazyHelpers` and `compute`, as for `render`. An app's `src/sinter.early.ts` is not run: a build warns about it (SN550), and its `configure(...)` call belongs in the config module.
+Options: `helpers`, `files`, `components`, `scripts`, `earlyRenderers`, `storage`, `messages`, `locale`, `lazyHelpers`, `compute` and `url`, as for `render`. `url` draws the page as at that address: `$url`, its query and the route's parameters (`data-sn-path`) read it; the default is `http://localhost/`, and a path such as `/blog/hello?tab=2` is read against it. An app's `src/sinter.early.ts` is not run: a build warns about it (SN550), and its `configure(...)` call belongs in the config module.
 
 To check that mounting changes nothing visible, pass `firstPaint` to `render`. `afterDraw` runs between the draw and the mount:
 

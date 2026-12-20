@@ -395,10 +395,10 @@ const PAGE = '/test/page.html';
 
 /**
  * What the built page shows before its scripts have run: the page compiled with its build-time constants, written into
- * the document, and its draw module run over it (its first frame). Nothing is mounted: bindings that wait for data are
- * as the HTML has them.
+ * the document, and its draw module run over it (its first frame), at `url` (default `http://localhost/`). Nothing is
+ * mounted: bindings that wait for data are as the HTML has them.
  */
-export async function firstPaint(html: string, options: Pick<RenderOptions, 'helpers' | 'files' | 'components' | 'scripts' | 'earlyRenderers' | 'storage' | 'messages' | 'locale' | 'lazyHelpers' | 'compute'> = {}): Promise<{ root: HTMLElement; html: string }> {
+export async function firstPaint(html: string, options: Pick<RenderOptions, 'helpers' | 'files' | 'components' | 'scripts' | 'earlyRenderers' | 'storage' | 'messages' | 'locale' | 'lazyHelpers' | 'compute' | 'url'> = {}): Promise<{ root: HTMLElement; html: string }> {
   if (current) { current.destroy(); current = null; }
   releaseLocale();
   const { files, components, scripts, earlyRenderers } = options;
@@ -409,7 +409,8 @@ export async function firstPaint(html: string, options: Pick<RenderOptions, 'hel
   if (options.messages) messagesLocale(options);
   else pageLocale(parts, options.locale);
   // (the tab's own sessionStorage, as the draw reads it: a test leaves page-cache entries in it)
-  const href = 'http://localhost/', storage = options.storage ?? memoryStorage();
+  // (the page's URL, as `render()`'s: `$url`, its query and route parameters, as the draw reads `location`)
+  const href = options.url ? new URL(options.url, 'http://localhost/').href : 'http://localhost/', storage = options.storage ?? memoryStorage();
   const env: Partial<Env> = { storage: () => storage, href: () => href };
   const d = drawNext(document, { parts, helpers, manifest, actions, apis, origins: origins(apis), env, ...(earlyRenderers ? { renderers: earlyRenderers } : {}), ...(lang ? { locale: lang } : {}), ...(appLocale ? { appLocale } : {}), ...(contentNs ? { contentNs } : {}), warn: () => {}, draw: { storage, session: sessionStorage, href } });
   return { root: document.body, html: d.html };
