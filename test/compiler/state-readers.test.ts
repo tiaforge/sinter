@@ -1,8 +1,8 @@
 // Which functions read a state object or one of its fields (`stateReaders`, for `fixedDeps`): one scan
 // of the page's functions, which must answer as the regular expressions it replaced, per field.
 import { describe, expect, test } from 'vitest';
-import { compile } from '../../src/compiler/index.js';
 import { stateReaders } from '../../src/compiler/code-text.js';
+import { nextCompile } from '../helpers/next-code.js';
 
 // the oracle: fixedDeps before the index, one regular expression per object or field, over every function
 const readsWhole = (c: string, sid: number) => new RegExp(`\\$s${sid}(?![\\w$.])`).test(c);
@@ -69,7 +69,7 @@ describe('stateReaders', () => {
 });
 
 describe('state fields nothing reads, on a page with many scopes', () => {
-  const build = (body: string) => compile(`<!doctype html><html><head></head><body>${body}</body></html>`, {
+  const build = (body: string) => nextCompile(`<!doctype html><html><head></head><body>${body}</body></html>`, {
     file: '/p/index.html', root: '/p', dev: false, prerender: true,
     helpers: { module: null, names: [], namespaces: {} }, readFile: () => { throw new Error('missing'); },
   });
@@ -80,8 +80,8 @@ describe('state fields nothing reads, on a page with many scopes', () => {
       + `<template data-sn-if="n${i}"><b data-sn-class="{ on: a == 'x' }">k</b><i data-sn-text="ab"></i></template></div>`;
     const out = build(Array.from({ length: 13 }, (_, i) => sec(i)).join(''));
     expect(out.diagnostics).toEqual([]);
-    for (let i = 0; i < 13; i++) expect(out.module).toContain(`($) => ({ "ab": ('y'), "n${i}": (0) })`);
-    expect(out.module).not.toContain('"a":');
+    for (let i = 0; i < 13; i++) expect(out.code).toContain(`($) => ({ "ab": ('y'), "n${i}": (0) })`);
+    expect(out.code).not.toContain('"a":');
   });
 
   test('a field a function of an inner scope reads is kept', () => {
@@ -89,6 +89,6 @@ describe('state fields nothing reads, on a page with many scopes', () => {
       + `<p data-sn-state="{ m: 0 }"><button data-sn-on-click="m++"></button><i data-sn-text="m + a"></i></p></div>`);
     expect(out.diagnostics).toEqual([]);
     // the state stays as written, `a` with it
-    expect(out.module).toContain("($) => ({ a: 'x', n: 0 })");
+    expect(out.code).toContain("($) => ({ a: 'x', n: 0 })");
   });
 });

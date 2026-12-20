@@ -2,12 +2,12 @@
 // type, `data-sn-with` on the `<slot>`, `$slot` in the fill; one slot per branch of a chain; a
 // `<slot>` inside a fill places the children of the element the default renders.
 import { describe, expect, test } from 'vitest';
-import { compile } from '../../src/compiler/index.js';
+import { nextCompile } from '../helpers/next-code.js';
 
 function run(page: string, files: Record<string, string>, o: { dev?: boolean } = {}) {
   const all: Record<string, string> = {};
   for (const [k, v] of Object.entries(files)) all[`/p/src/${k.includes('/') ? k : `components/${k}.html`}`] = v;
-  return compile(page, { file: '/p/index.html', root: '/p', dev: !!o.dev, helpers: { module: null, names: [], namespaces: {} }, readFile: (p) => { if (p in all) return all[p]!; throw new Error('missing'); } });
+  return nextCompile(page, { file: '/p/index.html', root: '/p', dev: !!o.dev, helpers: { module: null, names: [], namespaces: {} }, readFile: (p) => { if (p in all) return all[p]!; throw new Error('missing'); } });
 }
 const errors = (out: ReturnType<typeof run>) => out.diagnostics.filter((d) => d.severity === 'error').map((d) => `${d.code} ${d.message}`);
 const warnings = (out: ReturnType<typeof run>) => out.diagnostics.filter((d) => d.severity === 'warning').map((d) => `${d.code} ${d.message}`);
@@ -29,15 +29,15 @@ describe('the declaration: Slot<T>', () => {
     </data-table>`, { 'data-table': TABLE });
     expect(errors(out)).toEqual([]);
     expect(body(out)).toContain('<td><span></span></td>');
-    expect(out.module).toContain('($) => ($.c === \'total\' ? number($.r.total) : $.r[$k($.c)])');
+    expect(out.code).toContain('($) => ($.c === \'total\' ? number($.r.total) : $.r[$k($.c)])');
     // provenance: `remove($slot.row)` acts on the caller's resource
-    expect(out.module).toContain('$.$f.remove(["invoices"], $.r)');
+    expect(out.code).toContain('$.$f.remove(["invoices"], $.r)');
   });
 
   test('unfilled, the placement shows its default; the slot is not a prop to pass', () => {
     const out = run(`${INVOICES}<data-table data-sn-with="{ rows: invoices, columns: ['number'] }"></data-table>`, { 'data-table': TABLE });
     expect(errors(out)).toEqual([]);
-    expect(out.module).toContain('($) => ($.r[$k($.c)])');
+    expect(out.code).toContain('($) => ($.r[$k($.c)])');
   });
 
   test('passing a slot with `data-sn-with` on the tag is SN313', () => {
@@ -76,7 +76,7 @@ describe('the placement: data-sn-with on a <slot>', () => {
     const C = '<template data-sn-props="{ items: string[]; row: Slot<{ item: string; i: number }> }"><ul><template data-sn-for="(item, i) in items"><slot name="row" data-sn-with="{ item, i }"><li></li></slot></template></ul></template>';
     const out = run('<x-list data-sn-with="{ items: [\'a\'] }"><li slot="row" data-sn-text="$slot.item + $slot.i"></li></x-list>', { 'x-list': C });
     expect(errors(out)).toEqual([]);
-    expect(out.module).toMatch(/\(\$\) => \(\$\.item\w* \+ \$\.i\w*\)/);
+    expect(out.code).toMatch(/\(\$\) => \(\$\.item\w* \+ \$\.i\w*\)/);
   });
 
   test('`data-sn-with` on a slot that is not declared `Slot<T>`, and a `Slot<T>` placed without it: SN331', () => {
@@ -111,8 +111,8 @@ describe('the fill: $slot', () => {
         <li slot="row" data-sn-class="{ done: $slot.item.done }" data-sn-on-click="picked = $slot.item.id; merge($slot.item, { done: !$slot.item.done })" data-sn-text="$slot.item.title"></li>
       </x-list></div>`, { 'x-list': LIST });
     expect(errors(out)).toEqual([]);
-    expect(out.module).toContain('$.$s0.picked = $.it.id');
-    expect(out.module).toMatch(/\$\.\$f\.merge\(\["todos"\], \$\.it, \{ done: !\$\.it\.done \}\)/);
+    expect(out.code).toContain('$.$s0.picked = $.it.id');
+    expect(out.code).toMatch(/\$\.\$f\.merge\(\["todos"\], \$\.it, \{ done: !\$\.it\.done \}\)/);
   });
 
   test('`$slot` outside a fill, and a key the placement does not pass: SN201', () => {
@@ -135,19 +135,19 @@ describe('the fill: $slot', () => {
       <li slot="row" data-sn-let="{ outer: $slot.item }"><x-cell data-sn-with="{ v: $slot.item.title }"><b slot="label" data-sn-text="$slot.text + outer.id"></b></x-cell></li>
     </x-list>`, { 'x-list': LIST, 'x-cell': CELL });
     expect(errors(out)).toEqual([]);
-    expect(out.module).toContain('($) => (($.it.title.toUpperCase()) + $.it.id)');
+    expect(out.code).toContain('($) => (($.it.title.toUpperCase()) + $.it.id)');
   });
 
   test('a `<template slot>` starts an if/else chain; anything else is an element', () => {
     const ok = run(`<x-list data-sn-with="{ items: [] }"><template slot="row" data-sn-if="$slot.item.done"><li class="done"></li></template><template data-sn-else><li></li></template></x-list>`, { 'x-list': LIST });
     expect(errors(ok)).toEqual([]);
-    expect(ok.module).toContain('($) => ($.it.done)');
+    expect(ok.code).toContain('($) => ($.it.done)');
     const bad = run('<x-list data-sn-with="{ items: [] }"><template slot="row"><li></li></template></x-list>', { 'x-list': LIST });
     expect(errors(bad)).toEqual([expect.stringMatching(/^SN331 a fill of `row` is elements with `slot="row"`; a `<template slot>` is for an if\/else chain/)]);
     const text = run('<x-list data-sn-with="{ items: [] }"><template slot="row" data-sn-text="$slot.item.title"></template></x-list>', { 'x-list': LIST });
     // a text fill: a text node in the row, with no element
     expect(errors(text)).toEqual([]);
-    expect(text.module).toContain('($) => ($.it.title)');
+    expect(text.code).toContain('($) => ($.it.title)');
   });
 
   test('a fill for a slot the component does not have is SN314', () => {
@@ -163,7 +163,8 @@ describe('one slot in each branch of a chain', () => {
     expect(errors(out)).toEqual([]);
     expect(out.html).toMatch(/<h1><b><\/b><\/h1>/);
     expect(out.html).toMatch(/<h2><b><\/b><\/h2>/);
-    expect(out.module.match(/\(\$\) => \(\$\.\$s0\.t\)/g)?.length).toBe(1);
+    // one function for both copies
+    expect(out.fns.filter((f) => f === '($) => ($.$s0.t)')).toHaveLength(1);
   });
 
   test('nested chains are exclusive too; two placements that can render together are SN312', () => {
@@ -188,7 +189,7 @@ describe('a <slot> inside a fill', () => {
     expect(errors(out)).toEqual([]);
     expect(body(out)).toContain('<a rel="nofollow ugc" data-sn="1"><em data-sn="2"></em> ↗</a>');
     // the children read the component's `node`: the caller's expression, inlined
-    expect(out.module).toContain('($) => ($.$s0.n.text)');
+    expect(out.code).toContain('($) => ($.$s0.n.text)');
   });
 
   test('a heading fill that picks its level: a chain, with the children in each branch; the default a chain too', () => {
@@ -199,10 +200,10 @@ describe('a <slot> inside a fill', () => {
     // (comment anchors: each branch's inner chain is an anchor pair, its templates beside the others)
     expect(out.html).toMatch(/<template id="sn-t-\d+"><h1 class="title"><!--sn--><!--\/sn--><\/h1><\/template><template id="sn-t-\d+"><b><\/b><\/template><template id="sn-t-\d+"><i><\/i><\/template>/);
     expect(out.html).toMatch(/<template id="sn-t-\d+"><h2 class="title"><!--sn--><!--\/sn--><\/h2><\/template><template id="sn-t-\d+"><b><\/b><\/template><template id="sn-t-\d+"><i><\/i><\/template>/);
-    expect(out.module).toContain('($) => ($.$s0.n.depth === 1)');
-    expect(out.module).toContain('($) => ($.$s0.n.text)');
+    expect(out.code).toContain('($) => ($.$s0.n.depth === 1)');
+    expect(out.code).toContain('($) => ($.$s0.n.text)');
     // the fill's chain and, in each branch, the default's chain
-    expect(out.module.match(/"k":"if"/g)).toHaveLength(3);
+    expect(JSON.stringify(out.ir).match(/"k":"if"/g)).toHaveLength(3);
   });
 
   test('a fill without a `<slot>` drops the children', () => {
@@ -251,7 +252,7 @@ describe('a <slot> inside a fill', () => {
     const filled = run(`${NODE}<x-wrap data-sn-with="{ node: n }"><a slot="link" data-sn-attr="{ href: $slot.url }"><slot></slot>!</a></x-wrap></div>`, { 'x-node': NODE_C, 'x-wrap': WRAP });
     expect(errors(filled)).toEqual([]);
     expect(body(filled)).toContain('<a data-sn="1"><em data-sn="2"></em>!</a>');
-    expect(filled.module).toContain('$.$s0.n.url + \'?w\'');
+    expect(filled.code).toContain('$.$s0.n.url + \'?w\'');
     // unfilled: the wrapper's own default is the fill, and its `<slot>` the children too
     const plain = run(`${NODE}<x-wrap data-sn-with="{ node: n }"></x-wrap></div>`, { 'x-node': NODE_C, 'x-wrap': WRAP });
     expect(errors(plain)).toEqual([]);
@@ -289,8 +290,8 @@ describe('literal ids in repeated markup', () => {
     expect(errors(out)).toEqual([]);
     expect(warnings(out)).toEqual([expect.stringMatching(/^SN532 `id="lbl"` is in markup that renders more than once \(a fill of a slot placed more than once\)/)]);
     // each copy has its own `$slot`
-    expect(out.module).toContain('($) => (((\'a\')))');
-    expect(out.module).toContain('($) => (((\'a\') + \'!\'))');
+    expect(out.code).toContain('($) => (((\'a\')))');
+    expect(out.code).toContain('($) => (((\'a\') + \'!\'))');
   });
 });
 

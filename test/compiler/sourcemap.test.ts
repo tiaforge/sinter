@@ -1,6 +1,9 @@
 import { SourceMap as NodeSourceMap } from 'node:module';
 import { describe, expect, test } from 'vitest';
-import { compile, type CompileOptions } from '../../src/compiler/index.js';
+import type { CompileOptions } from '../../src/compiler/index.js';
+import type { SourceMap } from '../../src/compiler/sourcemap.js';
+import { compactIR } from '../../src/ir.js';
+import { nextCode, nextMap } from '../helpers/next-code.js';
 
 const files: Record<string, string> = {
   '/p/src/components/x-row.html': '<template data-sn-props="{ q: string }"><p>\n  <b data-sn-text="q.toUpperCase()"></b></p></template>',
@@ -22,11 +25,13 @@ const PAGE = [
   '</div>',
 ].join('\n');
 
-/** where `needle` in the module's function table maps to (1-based line and column); `after`: the needle on the first line holding this too */
-function origin(module: string, map: NonNullable<ReturnType<typeof compile>['map']>, needle: string, after = needle) {
+/** the page's next code (one module) and its source map, as a build with `build.sourcemap` writes them */
+const compile = (html: string, o: CompileOptions) => { const n = nextCode(html, o); return { ...n, module: n.page.code!, map: o.sourcemap ? nextMap(n) ?? undefined : undefined, diagnostics: n.parts.diagnostics }; };
+
+/** where `needle` in the module maps to (1-based line and column); `after`: the needle on the first line holding this too */
+function origin(module: string, map: SourceMap, needle: string, after = needle) {
   const lines = module.split('\n');
-  const table = lines.findIndex((l) => l.trimStart().startsWith('const fns = ['));
-  const line = lines.findIndex((l, i) => i > table && l.includes(after) && l.includes(needle));
+  const line = lines.findIndex((l) => l.includes(after) && l.includes(needle));
   expect(line, `\`${needle}\` in the module`).toBeGreaterThanOrEqual(0);
   const e = new NodeSourceMap({ file: "", sourceRoot: "", ...map }).findEntry(line, lines[line]!.indexOf(needle, lines[line]!.indexOf(after))) as { originalSource?: string; originalLine?: number; originalColumn?: number };
   return { file: e.originalSource, line: e.originalLine! + 1, col: e.originalColumn! + 1 };
@@ -61,7 +66,7 @@ describe('source maps', () => {
     expect(compile(PAGE, opts()).map).toEqual(out.map);
   });
 
-  test('functions the compiler writes map to the markup: row lookups, and each expression inlined into them', () => {
+  test('a list\'s row bindings map to their attributes, and the list to its `data-sn-for`', () => {
     const page = [
       '<sn-resource name="people" src="/api/people" key="id"></sn-resource>',
       '<ul>',
@@ -71,12 +76,9 @@ describe('source maps', () => {
       '</ul>',
     ].join('\n');
     const r = compile(page, opts());
-    // find: the template; make: each binding's expression where it is inlined, the rest at the template
-    expect(origin(r.module, r.map!, '(c) =>')).toEqual({ file: '/p/page.html', line: 3, col: 26 });
-    expect(origin(r.module, r.map!, '(c, $, w) =>')).toEqual({ file: '/p/page.html', line: 3, col: 26 });
-    expect(origin(r.module, r.map!, '$.p.name', '(c, $, w) =>')).toEqual({ file: '/p/page.html', line: 4, col: 26 });
-    expect(origin(r.module, r.map!, '$.p.age + 1', '(c, $, w) =>')).toEqual({ file: '/p/page.html', line: 4, col: 56 });
-    expect(origin(r.module, r.map!, 'w.t(', '(c, $, w) =>')).toEqual({ file: '/p/page.html', line: 3, col: 26 });
+    expect(origin(r.module, r.map!, '$.$r.people')).toEqual({ file: '/p/page.html', line: 3, col: 31 });
+    expect(origin(r.module, r.map!, '$.p.name')).toEqual({ file: '/p/page.html', line: 4, col: 26 });
+    expect(origin(r.module, r.map!, '$.p.age + 1')).toEqual({ file: '/p/page.html', line: 4, col: 56 });
   });
 
   test('a form\'s `$error` state maps to its `data-sn-state`, the state inside it to its own place', () => {
@@ -87,14 +89,11 @@ describe('source maps', () => {
     expect(origin(r.module, r.map!, '({ $error: null })')).toEqual({ file: '/p/page.html', line: 3, col: 1 });
   });
 
-  test('the early module gets a map too', () => {
-    // a helper keeps the binding out of the prerendered HTML: the early module renders it
+  test('the draw module gets a map too: the state function it runs maps to its `data-sn-state`', () => {
     const page = '<div data-sn-state="{ n: 2 }">\n  <p data-sn-text="twice(n)"></p></div>';
-    const early = compile(page, opts({ prerender: true, early: { module: null, src: '/early.js' }, helpers: { module: '/h.js', names: ['twice'], namespaces: {} } }));
-    expect(early.early).toContain('twice(');
-    expect(origin(early.early!, early.earlyMap!, 'twice(')).toEqual({ file: '/p/page.html', line: 2, col: 20 });
-    // the early module writes its own state function: each field maps to its place in `data-sn-state`
-    expect(origin(early.early!, early.earlyMap!, '"n": (', '"n": (')).toEqual({ file: '/p/page.html', line: 1, col: 23 });
+    const n = nextCode(page, opts({ prerender: true, helpers: { module: '/h.js', names: ['twice'], namespaces: {} } }), { split: true, draw: true });
+    expect(n.page.draw).toContain('twice(');
+    expect(origin(n.page.draw!, nextMap(n, n.page.draw!)!, '({ n: 2 })')).toEqual({ file: '/p/page.html', line: 1, col: 21 });
   });
 });
 
@@ -103,15 +102,18 @@ describe('places for the dev runtime', () => {
 
   test('dev builds: each binding names its own attribute, although identical code is one function', () => {
     const r = compile(page, opts({ sourcemap: false }));
-    const ir = JSON.parse(/^const ir = (.*);$/m.exec(r.module)![1]!);
-    const at = ir.roots.flatMap((n: { b: Array<{ at?: object }> }) => n.b.map((b) => b.at));
-    const f = ir.roots[1].b[0].f;
-    expect(ir.roots[2].b[0].f).toBe(f);
-    expect(at).toEqual([{ [f]: '/p/page.html:2:20' }, { [f]: '/p/page.html:3:20' }, { [ir.roots[3].b[0].f]: '/p/page.html:4:29' }]);
+    const ir = compactIR(r.parts.ir, { names: true });
+    const at = ir.roots.flatMap((n) => n.b.map((b) => b.at));
+    const f = ir.roots[1]!.b[0]!.f!;
+    expect(ir.roots[2]!.b[0]!.f).toBe(f);
+    expect(at).toEqual([{ [f]: '/p/page.html:2:20' }, { [f]: '/p/page.html:3:20' }, { [ir.roots[3]!.b[0]!.f!]: '/p/page.html:4:29' }]);
+    // next's dev code names each binding's place where it uses the function
+    for (const place of ['/p/page.html:2:20', '/p/page.html:3:20', '/p/page.html:4:29']) expect(r.module).toContain(JSON.stringify(place));
   });
 
   test('production builds carry none of it', () => {
     const prod = compile(page, opts({ dev: false, sourcemap: false }));
-    expect(prod.module).not.toMatch(/"at":|"src":"\/p/);
+    expect(prod.module).not.toContain('/p/page.html');
+    expect(JSON.stringify(compactIR(prod.parts.ir))).not.toMatch(/"at":|"src":"\/p/);
   });
 });

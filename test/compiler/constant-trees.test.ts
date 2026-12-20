@@ -3,8 +3,9 @@
 // plain HTML at build time, with its images optimized and its fills in place; a node whose only run-time need is a
 // handler over constants and its own `$el` stays an element with that handler, and the rest is plain HTML.
 import { describe, expect, test } from 'vitest';
-import { compile, type CompileOptions, type ImageHost, type ImageInfo, type ImageVariant } from '../../src/compiler/index.js';
+import type { CompileOptions, ImageHost, ImageInfo, ImageVariant } from '../../src/compiler/index.js';
 import type { FoldVerdict } from '../../src/fold-check.js';
+import { irText, nextCompile } from '../helpers/next-code.js';
 
 /** a dispatcher over the children of `of`: text in place, other nodes by their type */
 const kids = (of: string) => `<template data-sn-for="n in ${of}.children"><template data-sn-if="n.type === 'text'"><template data-sn-text="n.value"></template></template><template data-sn-else><sn-component use="\`x-\${n.type}\`" data-sn-with="{ node: n }"></sn-component></template></template>`;
@@ -39,7 +40,7 @@ function build(html: string, o: Partial<CompileOptions> & { more?: Record<string
   const all = { ...COMPONENTS, ...components };
   const files: Record<string, string> = { '/p/doc.json': JSON.stringify(DOC) };
   for (const [k, v] of Object.entries(all)) files[`/p/src/components/${k}.html`] = v;
-  return compile(html, {
+  return nextCompile(html, {
     file: '/p/index.html', root: '/p', dev: false, prerender: true, componentNames: Object.keys(all),
     helpers: { module: null, names: [], namespaces: {} },
     readFile: (p) => { if (p in files) return files[p]!; throw new Error(`missing ${p}`); }, ...opts,
@@ -70,10 +71,10 @@ describe('a constant tree is plain HTML', () => {
     const out = build(PAGE(), { more: { 'x-code': COPY }, helpers: { module: '/h.js', names: ['copy'], namespaces: {} } });
     expect(errors(out)).toEqual([]);
     expect(bodyOf(out.html)).toMatch(new RegExp(`^\\n${ARTICLE.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}<img src="img/photo.jpg" alt="A photo"><pre><code>npm install</code><button type="button" data-sn="\\d+">Copy</button></pre></article>$`));
-    const ir = JSON.parse(/const ir = (\{.*\});/.exec(out.module)![1]!);
+    const ir = JSON.parse(irText(out));
     expect(ir.templates).toEqual([]);
     expect(ir.roots).toEqual([{ tag: 'button', b: [{ k: 'on', f: expect.any(Number), n: 'click' }], id: expect.any(Number) }]);
-    expect(out.module).toMatch(/\(\$\) => \{\s*copy\(\$\.\$el\)\s*\}/);
+    expect(out.code).toMatch(/\(\$\) => \{\s*copy\(\$\.\$el\)\s*\}/);
     expect(out.html).not.toMatch(/<template|<!--/);
   });
 
@@ -92,7 +93,7 @@ describe('what stays the runtime\'s', () => {
     const code = '<template data-sn-props="{ node: any }"><pre data-sn-state="{ copied: false }"><code data-sn-text="node.value"></code><button type="button" data-sn-on-click="copied = true" data-sn-text="copied ? \'Copied\' : \'Copy\'"></button></pre></template>';
     const out = build(PAGE(), { more: { 'x-code': code } });
     expect(errors(out)).toEqual([]);
-    expect(out.module).toContain('$.$r.doc');
+    expect(out.code).toContain('$.$r.doc');
     // the value, written once into the head for what reads it in the browser: what it reads (the tree's `children`,
     // whole: a loop takes them), not the root's `type`, which nothing reads there
     expect(out.html).toMatch(/<script type="application\/json"[^>]*>\{"children":\[\{"type":"heading"/);
@@ -103,6 +104,6 @@ describe('what stays the runtime\'s', () => {
     const out = build(PAGE(), { expansionLimit: 10 });
     expect(out.diagnostics.map((d) => [d.code, d.severity])).toEqual([['SN536', 'warning']]);
     expect(out.html).toContain('<template');
-    expect(out.module).toContain('$.$r.doc');
+    expect(out.code).toContain('$.$r.doc');
   });
 });

@@ -2,12 +2,12 @@
 // element: a plain element, an if/else chain of roots, a component tag, `<sn-component use>`, or a
 // `<slot>` whose default and fills are roots.
 import { describe, expect, test } from 'vitest';
-import { compile } from '../../src/compiler/index.js';
+import { irText, nextCompile } from '../helpers/next-code.js';
 
 function run(page: string, files: Record<string, string>, o: { dev?: boolean; prerender?: boolean } = {}) {
   const all: Record<string, string> = {};
   for (const [k, v] of Object.entries(files)) all[`/p/src/${k.includes('/') ? k : `components/${k}.html`}`] = v;
-  return compile(page, { file: '/p/index.html', root: '/p', dev: !!o.dev, ...(o.prerender ? { prerender: true } : {}), helpers: { module: null, names: [], namespaces: {} }, readFile: (p) => { if (p in all) return all[p]!; throw new Error('missing'); } });
+  return nextCompile(page, { file: '/p/index.html', root: '/p', dev: !!o.dev, ...(o.prerender ? { prerender: true } : {}), helpers: { module: null, names: [], namespaces: {} }, readFile: (p) => { if (p in all) return all[p]!; throw new Error('missing'); } });
 }
 const errors = (out: ReturnType<typeof run>) => out.diagnostics.filter((d) => d.severity === 'error').map((d) => `${d.code} ${d.message}`);
 const body = (out: ReturnType<typeof run>) => /<body>([\s\S]*)<\/body>/.exec(out.html)![1]!.replace(/\s+/g, ' ').trim();
@@ -27,8 +27,8 @@ describe('an if/else chain as root', () => {
     expect(out.html).toMatch(/<template id="sn-t-\d+"><a class="big" title="go"><\/a><\/template><template id="sn-t-\d+"><button type="button" class="big" title="go"><\/button><\/template>/);
     expect(body(out)).toMatch(/^<div data-sn="\d+"><!--sn \d+--><!--\/sn--><\/div>/);
     // the handler, in the caller's scope, on each branch
-    expect(out.module.match(/\$\.\$s0\.n\+\+/g)).toHaveLength(1);
-    expect(out.module).toContain('($) => ($.$s0.to)');
+    expect(out.fns.filter((f) => /\$\.\$s0\.n\+\+/.test(f))).toHaveLength(1);
+    expect(out.code).toContain('($) => ($.$s0.to)');
   });
 
   test('a constant prop decides the root at build time: only the element is left', () => {
@@ -44,7 +44,7 @@ describe('a component tag as root', () => {
     expect(errors(out)).toEqual([]);
     expect(out.html).toMatch(/<template id="sn-t-\d+"><a class="primary wide"><\/a><\/template><template id="sn-t-\d+"><button type="button" class="primary wide"><\/button><\/template>/);
     // its own condition reads the outer component's prop: the caller's left-out `href`
-    expect(out.module).toContain('($) => (undefined)');
+    expect(out.code).toContain('($) => (undefined)');
   });
 });
 
@@ -52,8 +52,8 @@ describe('the tag\'s attributes', () => {
   test('through a component tag as root: the outer tag\'s handler is compiled in its caller\'s scope, on each branch', () => {
     const out = run(`<div data-sn-state="{ n: 0 }"><primary-button data-sn-on-click="n = n + 2" data-sn-with="{ label: 'Save' }"></primary-button></div>`, { 'ui-button': BUTTON, 'primary-button': PRIMARY });
     expect(errors(out)).toEqual([]);
-    expect(out.module).toContain('$.$s0.n = $.$s0.n + 2');
-    expect(out.module.match(/"k":"on"/g)).toHaveLength(2);
+    expect(out.code).toContain('$.$s0.n = $.$s0.n + 2');
+    expect(irText(out).match(/"k":"on"/g)).toHaveLength(2);
   });
 
   test('one attribute on the tag and on a branch\'s element: SN209, per branch', () => {

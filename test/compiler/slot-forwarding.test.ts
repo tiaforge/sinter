@@ -2,12 +2,12 @@
 // content of a component's tag passes what fills it on into that component's slot, in its first
 // caller's scope.
 import { describe, expect, test } from 'vitest';
-import { compile } from '../../src/compiler/index.js';
+import { nextCompile } from '../helpers/next-code.js';
 
 function run(page: string, files: Record<string, string>) {
   const all: Record<string, string> = {};
   for (const [k, v] of Object.entries(files)) all[`/p/src/${k}`] = v;
-  return compile(page, { file: '/p/index.html', root: '/p', dev: false, helpers: { module: null, names: [], namespaces: {} }, readFile: (p) => { if (p in all) return all[p]!; throw new Error('missing'); } });
+  return nextCompile(page, { file: '/p/index.html', root: '/p', dev: false, helpers: { module: null, names: [], namespaces: {} }, readFile: (p) => { if (p in all) return all[p]!; throw new Error('missing'); } });
 }
 const errors = (out: ReturnType<typeof run>) => out.diagnostics.filter((d) => d.severity === 'error').map((d) => `${d.code} ${d.message}`);
 
@@ -38,7 +38,7 @@ describe('slot forwarding', () => {
     const out = run('<site-layout data-sn-state="{ n: 1 }"><b slot="aside" data-sn-text="n"></b><p>x</p></site-layout>', files);
     expect(errors(out)).toEqual([]);
     expect(out.html).toMatch(/<div class="side"><b data-sn="\d+"><\/b><\/div>/);
-    expect(out.module).toContain('($) => ($.$s0.n)');
+    expect(out.code).toContain('($) => ($.$s0.n)');
   });
 
   test('a component\'s own slot forwarded into a component it uses', () => {
@@ -46,6 +46,6 @@ describe('slot forwarding', () => {
     const out = run('<div data-sn-state="{ k: 2 }"><x-outer><i slot="head" data-sn-text="k"></i></x-outer></div>', { 'components/x-card.html': CARD, 'components/x-outer.html': outer });
     expect(errors(out)).toEqual([]);
     expect(out.html).toMatch(/<div class="side"><i data-sn="\d+"><\/i><\/div>/);
-    expect(out.module).toContain('($) => ($.$s0.k)');
+    expect(out.code).toContain('($) => ($.$s0.k)');
   });
 });

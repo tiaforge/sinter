@@ -1,15 +1,17 @@
 // A `data-sn-for` over a constant list whose rows need nothing at run time is unrolled at build time:
 // the rows are in the HTML, and the page module carries no template for them (docs/proposals/static-pages.md, step 1).
 import { describe, expect, test } from 'vitest';
-import { compile } from '../../src/compiler/index.js';
+import type { IR } from '../../src/ir.js';
+import { irText, nextCompile } from '../helpers/next-code.js';
 
 const options = (files: Record<string, string> = {}) => ({
   file: '/p/index.html', root: '/p', dev: false, prerender: true,
   helpers: { module: '/h.js', names: ['fmt'], namespaces: {} },
   readFile: (p: string) => { if (p in files) return files[p]!; throw new Error('missing'); },
 });
-const build = (body: string, files: Record<string, string> = {}) => compile(`<!doctype html><html><head></head><body>${body}</body></html>`, options(files));
-const irOf = (module: string) => JSON.parse(/const ir = (\{.*\});/.exec(module)![1]!);
+const build = (body: string, files: Record<string, string> = {}) => nextCompile(`<!doctype html><html><head></head><body>${body}</body></html>`, options(files));
+/** the page's IR as main's page module held it (`irText`): what the compiler decided */
+const irOf = (out: { ir: IR }) => JSON.parse(irText(out));
 const bodyOf = (html: string) => /<body>([\s\S]*)<\/body>/.exec(html)![1]!;
 
 const NAV = '<template data-sn-props="{ items: { href: string; label: string }[] }"><ul><template data-sn-for="(i, n) in items"><li><a data-sn-attr="{ href: i.href }" data-sn-text="(n + 1) + \'. \' + i.label"></a></li></template></ul></template>';
@@ -19,10 +21,10 @@ describe('loops over constants', () => {
   test('a literal list: one row per item, written into the HTML, nothing in the page module', () => {
     const out = build(`<ul><template data-sn-for="i in ${LINKS}"><li><a data-sn-attr="{ href: i.href }" data-sn-text="i.label"></a></li></template></ul>`);
     expect(bodyOf(out.html)).toBe('<ul><li><a href="/">Home</a></li><li><a href="/about.html">About</a></li></ul>');
-    const ir = irOf(out.module);
+    const ir = irOf(out);
     expect(ir.roots).toEqual([]);
     expect(ir.templates).toEqual([]);
-    expect(out.module).not.toContain('About');
+    expect(out.code).not.toContain('About');
   });
 
   test('a component\'s list prop given as a literal, with the index; two uses with different lists', () => {
@@ -30,7 +32,7 @@ describe('loops over constants', () => {
     const out = build(`<nav-list data-sn-with="{ items: ${LINKS} }"></nav-list>\n<nav-list data-sn-with="{ items: [{ href: '/x', label: 'X' }] }"></nav-list>`, files);
     expect(bodyOf(out.html)).toContain('<li><a href="/">1. Home</a></li><li><a href="/about.html">2. About</a></li>');
     expect(bodyOf(out.html)).toContain('<li><a href="/x">1. X</a></li>');
-    expect(irOf(out.module).templates).toEqual([]);
+    expect(irOf(out).templates).toEqual([]);
     expect(out.diagnostics).toEqual([]);
   });
 
@@ -45,7 +47,7 @@ describe('loops over constants', () => {
   });
 
   test('stays a template: a list or a row that can change, a handler, a model, state or a nested template that is not constant', () => {
-    const kept = (body: string) => irOf(build(body).module).templates.length;
+    const kept = (body: string) => irOf(build(body)).templates.length;
     // the list is written
     expect(kept('<div data-sn-state="{ xs: [1] }"><template data-sn-for="x in xs" data-sn-key="x"><b data-sn-text="x"></b></template><button data-sn-on-click="xs = [2]"></button></div>')).toBe(1);
     // a row reads state that is written
@@ -75,7 +77,7 @@ describe('loops over constants, with components in the rows', () => {
     const out = build(`<ul><template data-sn-for="i in ${LINKS}"><nav-item data-sn-with="{ link: i }"></nav-item></template></ul>`, files);
     expect(out.diagnostics).toEqual([]);
     expect(bodyOf(out.html)).toBe('<ul><li><a href="/">Home</a></li><li><a href="/about.html">About</a></li></ul>');
-    expect(irOf(out.module).templates).toEqual([]);
+    expect(irOf(out).templates).toEqual([]);
   });
 
   test('a component inside a row, below its top element', () => {

@@ -1,7 +1,7 @@
 // Layouts (docs/proposals/layouts.md): a page that is a layout's tag becomes the layout's document,
 // its slots filled with the tag's content, the tag's attributes on `<html>`.
 import { describe, expect, test } from 'vitest';
-import { compile } from '../../src/compiler/index.js';
+import { irText, nextCompile } from '../helpers/next-code.js';
 
 const LAYOUT = `<!-- the site's document: not part of any page -->
 <!doctype html>
@@ -27,7 +27,7 @@ function run(page: string, extra: Record<string, string> = {}, file = '/p/post.h
     '/p/src/layouts/site-layout.html': LAYOUT, '/p/src/components/seo-tags.html': SEO, '/p/src/components/x-nav.html': NAV,
     ...extra,
   };
-  return compile(page, { file, root: '/p', dev: false, helpers: { module: null, names: [], namespaces: {} }, readFile: (p) => { if (p in files) return files[p]!; throw new Error('missing'); } });
+  return nextCompile(page, { file, root: '/p', dev: false, helpers: { module: null, names: [], namespaces: {} }, readFile: (p) => { if (p in files) return files[p]!; throw new Error('missing'); } });
 }
 const errors = (out: ReturnType<typeof run>) => out.diagnostics.filter((d) => d.severity === 'error').map((d) => `${d.code} ${d.message}`);
 
@@ -48,16 +48,16 @@ describe('the merge', () => {
     expect(out.html).toMatch(/<main>\s*<article><h1 data-sn="\d+"><\/h1><\/article>\s*<\/main>/);
     expect(out.html).toContain('<footer><p>mine</p></footer>');
     expect(out.html).not.toMatch(/site-layout|<slot|data-sn-props|data-sn-path|not part of any page/);
-    expect(out.path).toEqual(['/post/:slug']);
+    expect(out.ir.path).toEqual(['/post/:slug']);
     // a component's relative URL is not rebased: only the layout's own
     expect(out.html).toContain('<a href="./about">');
   });
 
   test('the page\'s state is on <html>: the props and the slot content see it, the layout does not', () => {
     const out = run(PAGE);
-    expect(out.module).toContain("($) => ({ tab: 'a' })");
-    expect(out.module).toContain("($.$r.post?.title ?? $.$s0.tab)");
-    expect(out.module).toContain('($) => ($.$r.post.title + $.$s0.tab)');
+    expect(out.code).toContain("($) => ({ tab: 'a' })");
+    expect(out.code).toContain("($.$r.post?.title ?? $.$s0.tab)");
+    expect(out.code).toContain('($) => ($.$r.post.title + $.$s0.tab)');
     const inLayout = run(PAGE, { '/p/src/layouts/site-layout.html': LAYOUT.replace('<main>', '<main data-sn-text="tab">') });
     expect(errors(inLayout)).toEqual([expect.stringMatching(/^SN201 `tab` is not defined/)]);
   });
@@ -68,9 +68,9 @@ describe('the merge', () => {
       { '/p/src/layouts/site-layout.html': shell });
     expect(errors(out)).toEqual([]);
     expect(out.html).toMatch(/<html data-sn="0"><head>.*<\/head><body data-sn="1">/s);
-    const body = /\{"tag":"body"[^}]*"b":\[(.*?)\],"state"/.exec(out.module)![1]!;
+    const body = /\{"tag":"body"[^}]*"b":\[(.*?)\],"state"/.exec(irText(out))![1]!;
     expect(body.match(/"n":"[^"]+"/g)).toEqual(['"n":"sn-error"', '"n":"keydown"', '"n":"keydown"']);
-    expect(out.module).toContain('$.$s0.err = $.$event.detail.error');
+    expect(out.code).toContain('$.$s0.err = $.$event.detail.error');
   });
 
   test('a layout\'s tag takes handlers for DOM events, sn-error and dismiss: anything else is SN315', () => {

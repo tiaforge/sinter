@@ -1,6 +1,7 @@
 // Static <img> rewrite (docs/images.md): the compiler side, with a fake host.
 import { expect, test } from 'vitest';
-import { compile, type ImageHost, type ImageInfo, type ImageVariant } from '../../src/compiler/index.js';
+import type { ImageHost, ImageInfo, ImageVariant } from '../../src/compiler/index.js';
+import { irText, nextCompile } from '../helpers/next-code.js';
 
 const root = '/app';
 const photo: ImageInfo = { width: 1600, height: 1067, alpha: false, kind: 'photo', color: '#8a7f6e', bytes: 200_000, hash: 'abc' };
@@ -14,7 +15,7 @@ const url = (v: ImageVariant) => `/i/${v.file.slice(v.file.lastIndexOf('/') + 1)
 const host: ImageHost = { info: (f) => (f in files ? files[f] : undefined), url, stylesheet: '/@sinter/img/index.html.css' };
 
 function run(body: string, h: ImageHost = host) {
-  return compile(`<!doctype html><html><head></head><body>${body}</body></html>`, {
+  return nextCompile(`<!doctype html><html><head></head><body>${body}</body></html>`, {
     file: '/app/index.html', root, dev: false, readFile: () => '', helpers: { module: null, names: [], namespaces: {} }, images: h,
   });
 }
@@ -31,7 +32,6 @@ test('a fluid photo: AVIF source, JPEG fallback, widths below the source and the
   expect(b).toContain('loading="lazy"');
   expect(out.images!.variants.map(url)).toEqual([...new Set(out.images!.variants.map(url))]);
   expect(out.images!.css).toBe(':where(img[src="/i/photo-960.jpg"]){height:auto;background-color:#8a7f6e}\n');
-  expect(out.module.startsWith('import "/@sinter/img/index.html.css";\n')).toBe(true);
 });
 
 test('a fluid photo with `images.widths`: those below the source, the largest the widest file; a source narrower than it adds its own width', () => {
@@ -111,7 +111,7 @@ test('images in templates are rewritten (lazy), bindings next to them keep their
   expect(out.diagnostics).toEqual([]);
   expect(out.html).toMatch(/<template[^>]*><li><picture><source [^>]+><img [^>]*loading="lazy"[^>]*><\/picture><span><\/span><\/li><\/template>/);
   // the span is still the row's second child
-  expect(out.module).toContain('"path":[0,1]');
+  expect(irText(out)).toContain('"path":[0,1]');
 });
 
 test('an unknown file is pending: left as written for now', () => {

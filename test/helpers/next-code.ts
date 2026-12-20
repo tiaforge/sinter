@@ -6,6 +6,7 @@ import { compileParts, type CompileOptions, type CompiledParts } from '../../src
 import { generatePage, type GenOpts, type GeneratedPage } from '../../src/next/gen/index.js';
 import { pageMap } from '../../src/next/gen/map.js';
 import type { SourceMap } from '../../src/compiler/sourcemap.js';
+import { compactIR, type IR } from '../../src/ir.js';
 
 export interface NextCode {
   /** what the compiler decided (`compileParts`, `backend: 'next'`) */
@@ -42,3 +43,15 @@ export function nextOf(parts: CompiledParts, opts: Partial<CompileOptions>, gen:
 export function nextMap(n: NextCode, code = n.page.code ?? ''): SourceMap | null {
   return n.parts.sources ? pageMap(code, n.parts.fns, n.parts.sources) : null;
 }
+
+/**
+ * `compile()`'s shape for tests ported off main's page module: what the compiler decided (the parts: `html`,
+ * `diagnostics`, `ir`, `fns`, …) with next's code for the page as `code` (`NextCode.code`) and the generator's output
+ */
+export function nextCompile(html: string, opts: CompileOptions, gen: GenOpts = {}): CompiledParts & NextCode {
+  const n = nextCode(html, opts, gen);
+  return { ...n.parts, ...n };
+}
+
+/** the page's IR as main's page module held it (`compactIR`, numbered paths), as JSON: what the compiler decided */
+export const irText = (n: { ir: IR }, o: { names?: boolean } = {}): string => JSON.stringify(compactIR(n.ir, o));

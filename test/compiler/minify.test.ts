@@ -1,9 +1,9 @@
 // The build's HTML minifier (compiler/minify.ts, `sinter({ minifyHtml })`): comments and white space that render
 // nothing are removed before the page is compiled, and only where the page's stylesheets decide it.
 import { describe, expect, test } from 'vitest';
-import { compile } from '../../src/compiler/index.js';
+import { irText, nextCompile } from '../helpers/next-code.js';
 
-const build = (body: string, css: string | null = '', more: Record<string, unknown> = {}, head = '') => compile(`<!doctype html>\n<html>\n<head>\n<title>x</title>${head}\n</head>\n<body>${body}</body>\n</html>`, {
+const build = (body: string, css: string | null = '', more: Record<string, unknown> = {}, head = '') => nextCompile(`<!doctype html>\n<html>\n<head>\n<title>x</title>${head}\n</head>\n<body>${body}</body>\n</html>`, {
   file: '/p/index.html', root: '/p', dev: false, prerender: true,
   helpers: { module: null, names: [], namespaces: {} }, readFile: () => { throw new Error('missing'); },
   minify: css === null ? true : { styles: [{ file: 'a.css', css }] }, ...more,
@@ -25,7 +25,7 @@ describe('comments', () => {
   });
 
   test('without stylesheets only comments go: white space is left as written', () => {
-    const out = compile(`<!doctype html><html><head><title>x</title></head><body>${live('\n  <p>a  <!-- c -->  b</p>\n')}</body></html>`, {
+    const out = nextCompile(`<!doctype html><html><head><title>x</title></head><body>${live('\n  <p>a  <!-- c -->  b</p>\n')}</body></html>`, {
       file: '/p/index.html', root: '/p', dev: false, prerender: true, helpers: { module: null, names: [], namespaces: {} }, readFile: () => '', minify: true,
     });
     expect(out.html).toContain('\n  <p>a    b</p>\n');
@@ -118,7 +118,7 @@ describe('node paths are counted on the minified markup', () => {
     const out = build(live('<ul>\n  <template data-sn-for="x in xs">\n    <li>\n      <b>label</b>\n      <span data-sn-text="x"></span>\n    </li>\n  </template>\n</ul>'));
     expect(out.html).toMatch(/<template id="sn-t-\d+"><li><b>label<\/b>\n<span><\/span><\/li><\/template>/);
     // the <li>'s children: `<b>`, a newline, `<span>`
-    expect(out.module).toContain('"tag":"span","b":[{"k":"text"');
-    expect(out.module).toMatch(/"tag":"span"[^}]*\}\],"path":\[0,2\]/);
+    expect(irText(out)).toContain('"tag":"span","b":[{"k":"text"');
+    expect(irText(out)).toMatch(/"tag":"span"[^}]*\}\],"path":\[0,2\]/);
   });
 });

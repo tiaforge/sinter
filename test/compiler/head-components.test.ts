@@ -1,7 +1,7 @@
 // Head components (docs/proposals/layouts.md): `<template data-sn-props>` holds any number of head
 // elements, inlined at the use in a head, with no wrapper.
 import { describe, expect, test } from 'vitest';
-import { compile } from '../../src/compiler/index.js';
+import { nextCompile } from '../helpers/next-code.js';
 
 const SEO = `<template data-sn-props="{ title?: string; image?: string }">
   <title data-sn-text="title ? title + ' · Blog' : 'Blog'">Blog</title>
@@ -14,7 +14,7 @@ const OG = '<template data-sn-props="{ t?: string }"><template data-sn-if="t"><m
 function run(html: string, components: Record<string, string> = {}) {
   const files: Record<string, string> = {};
   for (const [k, v] of Object.entries({ 'seo-tags': SEO, 'og-tags': OG, ...components })) files[`/p/src/components/${k}.html`] = v;
-  return compile(html, { file: '/p/index.html', root: '/p', dev: false, helpers: { module: null, names: [], namespaces: {} }, readFile: (p) => { if (p in files) return files[p]!; throw new Error('missing'); } });
+  return nextCompile(html, { file: '/p/index.html', root: '/p', dev: false, helpers: { module: null, names: [], namespaces: {} }, readFile: (p) => { if (p in files) return files[p]!; throw new Error('missing'); } });
 }
 const page = (head: string, body = '<p data-sn-text="post.title"></p>') =>
   `<!doctype html><html><head><meta charset="utf-8">${head}<link rel="stylesheet" href="/a.css"></head><body><sn-resource name="post" src="/api/post"></sn-resource>${body}</body></html>`;
@@ -48,8 +48,8 @@ describe('head components', () => {
     // the branch's template: nothing early renders it, so it is at the end of the body
     expect(out.html).toMatch(/<template id="sn-t-\d+"><meta property="og:title" content="og"><\/template><\/body>/);
     // the inner component's prop is the outer one's, which is the page's
-    expect(out.module).toContain("($) => (($.$r.post?.title) ? ($.$r.post?.title) + ' · Blog' : 'Blog')");
-    expect(out.module).toContain('($.$r.post?.title)');
+    expect(out.code).toContain("($) => (($.$r.post?.title) ? ($.$r.post?.title) + ' · Blog' : 'Blog')");
+    expect(out.code).toContain('($.$r.post?.title)');
   });
 
   test('a constant prop that is true keeps its branch', () => {

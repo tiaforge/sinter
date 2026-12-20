@@ -2,7 +2,9 @@
 // `data-sn-if`s and `<sn-component use>` decided per unrolled copy and per use, all found by one worklist in the
 // first pass, so the page is compiled at most twice whatever the depth (spec.md, Build-time constants).
 import { describe, expect, test } from 'vitest';
-import { compile, type CompileOptions, type ImageHost, type ImageInfo, type ImageVariant } from '../../src/compiler/index.js';
+import type { CompileOptions, ImageHost, ImageInfo, ImageVariant } from '../../src/compiler/index.js';
+import type { IR } from '../../src/ir.js';
+import { irText, nextCompile } from '../helpers/next-code.js';
 
 const options = (files: Record<string, string> = {}, extra: Partial<CompileOptions> = {}): CompileOptions => ({
   file: '/p/index.html', root: '/p', dev: false, prerender: true,
@@ -11,14 +13,15 @@ const options = (files: Record<string, string> = {}, extra: Partial<CompileOptio
   readFile: (p: string) => { if (p in files) return files[p]!; throw new Error('missing'); },
   ...extra,
 });
-const build = (body: string, files: Record<string, string> = {}, extra: Partial<CompileOptions> = {}) => compile(`<!doctype html><html><head></head><body>${body}</body></html>`, options(files, extra));
+const build = (body: string, files: Record<string, string> = {}, extra: Partial<CompileOptions> = {}) => nextCompile(`<!doctype html><html><head></head><body>${body}</body></html>`, options(files, extra));
 const bodyOf = (html: string) => /<body>([\s\S]*)<\/body>/.exec(html)![1]!;
-const irOf = (module: string) => JSON.parse(/const ir = (\{.*\});/.exec(module)![1]!);
+/** the page's IR as main's page module held it (`irText`): what the compiler decided */
+const irOf = (out: { ir: IR }) => JSON.parse(irText(out));
 /** the page's body, with nothing left for the page module */
 const unrolled = (body: string, files?: Record<string, string>) => {
   const out = build(body, files);
   expect(out.diagnostics).toEqual([]);
-  const ir = irOf(out.module);
+  const ir = irOf(out);
   expect(ir.templates).toEqual([]);
   expect(ir.roots).toEqual([]);
   return bodyOf(out.html);
@@ -54,7 +57,7 @@ describe('nested loops over constants', () => {
 
   test('an inner loop that is not constant keeps the outer one a template', () => {
     const out = build(`<sn-resource name="r" src="/api/r"></sn-resource><template data-sn-for="g in ${GROUPS}"><ul><template data-sn-for="x in r" data-sn-key="x"><li data-sn-text="x"></li></template></ul></template>`);
-    expect(irOf(out.module).templates).toHaveLength(2);
+    expect(irOf(out).templates).toHaveLength(2);
   });
 });
 
@@ -71,7 +74,7 @@ describe('decided per unrolled copy', () => {
 
   test('a branch with what needs the page module keeps the loop a template', () => {
     const out = build('<div data-sn-state="{ n: 0 }"><template data-sn-for="x in [true]" data-sn-key="x"><template data-sn-if="x"><button data-sn-on-click="n++">+</button></template></template></div>');
-    expect(irOf(out.module).templates.length).toBeGreaterThan(0);
+    expect(irOf(out).templates.length).toBeGreaterThan(0);
   });
 
   const blocks = {
@@ -90,7 +93,7 @@ describe('decided per unrolled copy', () => {
     const out = build("<sn-resource name=\"r\" src=\"/api/r\"></sn-resource><one-block data-sn-with=\"{ kind: 'hero', v: r }\"></one-block><one-block data-sn-with=\"{ kind: 'note', v: r }\"></one-block>", files);
     expect(out.diagnostics).toEqual([]);
     // one choice node per use, each with the one case it renders (before: both candidates in each)
-    const choices = irOf(out.module).roots.filter((n: { b: Array<{ k: string }> }) => n.b.some((b) => b.k === 'ch'));
+    const choices = irOf(out).roots.filter((n: { b: Array<{ k: string }> }) => n.b.some((b) => b.k === 'ch'));
     expect(choices.map((n: { b: Array<{ c: number[] }> }) => n.b[0]!.c.length)).toEqual([1, 1]);
   });
 
@@ -124,7 +127,7 @@ describe('uses', () => {
 });
 
 describe('limits', () => {
-  const kept = (body: string) => irOf(build(body).module).templates.length;
+  const kept = (body: string) => irOf(build(body)).templates.length;
   const list = (n: number, of: string) => `[${Array.from({ length: n }, () => of).join(', ')}]`;
 
   test('no limit per list: 1,001 items unroll, at every level (the page\'s limit counts them, below)', () => {

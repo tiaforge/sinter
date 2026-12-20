@@ -3,8 +3,9 @@
 // (`foldOf`), and nothing is embedded for it; what cannot be written there is embedded with only the paths the code
 // reads (`resourceReads`, `prune`); whatever may take the value whole keeps it whole.
 import { describe, expect, test } from 'vitest';
-import { compile, type CompileOptions } from '../../src/compiler/index.js';
+import type { CompileOptions } from '../../src/compiler/index.js';
 import { prune, resourceReads } from '../../src/compiler/embed-reads.js';
+import { nextCompile } from '../helpers/next-code.js';
 
 const long = 'x'.repeat(200);
 const files: Record<string, string> = {
@@ -12,8 +13,8 @@ const files: Record<string, string> = {
   'content/posts/a.md': '---\ntitle: A\n---\nBody of A, which the browser never reads.\n',
   'content/posts/b.md': '---\ntitle: B\n---\nBody of B.\n',
 };
-const build = (body: string, o: Partial<CompileOptions> = {}) => compile(`<!doctype html><html lang="en"><head></head><body>${body}</body></html>`, {
-  file: '/p/index.html', root: '/p', dev: false, prerender: true, helpers: { module: null, names: ['fmt'], namespaces: {} },
+const build = (body: string, o: Partial<CompileOptions> = {}) => nextCompile(`<!doctype html><html lang="en"><head></head><body>${body}</body></html>`, {
+  file: '/p/index.html', root: '/p', dev: false, prerender: true, helpers: { module: '/h.js', names: ['fmt'], namespaces: {} },
   readFile: (f) => { const t = files[f.replace(/^\/p\//, '')]; if (t === undefined) throw new Error(`no such file: ${f}`); return t; },
   listFiles: (dir) => Object.keys(files).map((f) => `/p/${f}`).filter((f) => f.startsWith(dir.replace(/\/$/, '') + '/')),
   ...o,
@@ -31,21 +32,21 @@ describe('fold: a read down to a small primitive is written into the code', () =
       <button data-sn-on-click="open = !open"></button><template data-sn-if="open"><i data-sn-text="comments.length"></i></template></section>`);
     expect(errors(out)).toEqual([]);
     expect(embedded(out)).toEqual([]);
-    expect(out.module).toContain('"/api/comments" + $hq([["post", ((("hello")))]])');
-    expect(out.module).not.toContain('$r.post');
-    expect(out.module).not.toMatch(/"name":"post"/);
+    expect(out.code).toContain('"/api/comments" + $hq([["post", ((("hello")))]])');
+    expect(out.code).not.toContain('$r.post');
+    expect(out.code).not.toMatch(/"name":"post"/);
   });
 
   test('numbers, booleans, nested fields; a method of the value reads the literal', () => {
     const out = build(post + live('post.n + post.author.name.toUpperCase() + post.author.avatar.alt.length'));
     expect(embedded(out)).toEqual([]);
-    expect(out.module).toContain('((3)) + (("Ada")).toUpperCase() + (("Ada")).length');
+    expect(out.code).toContain('((3)) + (("Ada")).toUpperCase() + (("Ada")).length');
   });
 
   test('a long string is read from the embedded value, which keeps only it', () => {
     const out = build(post + live('post.body.length + post.slug'));
     expect(embedded(out)).toEqual([{ body: long }]);
-    expect(out.module).toContain('$.$r.post.body.length + (("hello"))');
+    expect(out.code).toContain('$.$r.post.body.length + (("hello"))');
   });
 });
 

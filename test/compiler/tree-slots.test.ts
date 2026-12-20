@@ -1,11 +1,11 @@
 // Tree slots (docs/proposals/component-libraries.md, section 4): the rules, at build time.
 import { describe, expect, test } from 'vitest';
-import { compile } from '../../src/compiler/index.js';
+import { nextCompile } from '../helpers/next-code.js';
 
 function run(page: string, files: Record<string, string>) {
   const all: Record<string, string> = {};
   for (const [k, v] of Object.entries(files)) all[`/p/src/components/${k}.html`] = v;
-  return compile(page, { file: '/p/index.html', root: '/p', dev: false, helpers: { module: null, names: [], namespaces: {} }, readFile: (p) => { if (p in all) return all[p]!; throw new Error('missing'); } });
+  return nextCompile(page, { file: '/p/index.html', root: '/p', dev: false, helpers: { module: null, names: [], namespaces: {} }, readFile: (p) => { if (p in all) return all[p]!; throw new Error('missing'); } });
 }
 const errors = (o: ReturnType<typeof run>) => o.diagnostics.filter((d) => d.severity === 'error').map((d) => `${d.code} ${d.message}`);
 const body = (o: ReturnType<typeof run>) => /<body>([\s\S]*)<\/body>/.exec(o.html)![1]!.replace(/\s+/g, ' ').trim();
@@ -21,7 +21,7 @@ describe('the rules', () => {
     const o = run('<div data-sn-state="{ k: \'!\' }"><x-grid data-sn-with="{ rows: [\'a\'] }"><b slot="cell" data-sn-text="$slot.v + k"></b></x-grid></div>', C);
     expect(errors(o)).toEqual([]);
     expect(o.html).toMatch(/<td><b><\/b><\/td>/);
-    expect(o.module).toContain('($) => ($.r + $.$s0.k)');
+    expect(o.code).toContain('($) => ($.r + $.$s0.k)');
     // unfilled: the default
     expect(run('<x-grid data-sn-with="{ rows: [\'a\'] }"></x-grid>', C).html).toMatch(/<td><span><\/span><\/td>/);
   });
@@ -53,7 +53,7 @@ describe('the rules', () => {
 
   test('rule 7: the helper form of <sn-component use> in a component with slots', () => {
     const H = '<template data-sn-props="{ b: any; cell: Slot<{ v: string }> }"><div><slot name="cell" data-sn-with="{ v: 1 }"></slot><sn-component use="pick(b)" data-sn-with="{ b }"></sn-component></div></template>';
-    const o = compile('<x-h data-sn-with="{ b: 1 }"></x-h>', { file: '/p/index.html', root: '/p', dev: false, helpers: { module: '/h.js', names: ['pick'], namespaces: {} }, readFile: (p) => { if (p.endsWith('components/x-h.html')) return H; throw new Error('missing'); } });
+    const o = nextCompile('<x-h data-sn-with="{ b: 1 }"></x-h>', { file: '/p/index.html', root: '/p', dev: false, helpers: { module: '/h.js', names: ['pick'], namespaces: {} }, readFile: (p) => { if (p.endsWith('components/x-h.html')) return H; throw new Error('missing'); } });
     expect(errors(o)).toContainEqual(expect.stringMatching(/^SN312 `<x-h>` declares slots, so `<sn-component use>` in it names its candidates/));
   });
 

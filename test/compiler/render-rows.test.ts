@@ -3,11 +3,12 @@
 // second pass, which compiles nothing there. Each page here is compiled with rendering on and off (`SN_RENDER=0`):
 // the two results must be the same, every field, and the test says whether the rows took the fast route.
 import { afterEach, describe, expect, test } from 'vitest';
-import { compile, type CompileOptions, type CompileResult, type ImageHost, type ImageInfo, type ImageVariant } from '../../src/compiler/index.js';
+import type { CompileOptions, ImageHost, ImageInfo, ImageVariant } from '../../src/compiler/index.js';
 import { RENDER_STATS } from '../../src/compiler/evaluation.js';
 import { compileParts, withoutEmptySlots } from '../../src/compiler/passes.js';
 import { type CompiledParts } from '../../src/compiler/types.js';
 import { mapFns, type Binding, type IR } from '../../src/ir.js';
+import { nextCompile } from '../helpers/next-code.js';
 
 const C: Record<string, string> = {
   'tag-list': '<template data-sn-props="{ tags: string[] }"><ul><template data-sn-for="t in tags" data-sn-key="t"><li data-sn-text="t"></li></template></ul></template>',
@@ -53,7 +54,7 @@ const options = (extra: Partial<CompileOptions> = {}): CompileOptions => {
   };
 };
 const page = (body: string) => `<!doctype html><html><head></head><body><sn-resource name="doc" src="file:./doc.json"></sn-resource>${body}</body></html>`;
-const text = (r: CompileResult) => JSON.stringify(r, (_, v) => (typeof v === 'function' ? '[fn]' : v instanceof Map ? [...v] : v instanceof Set ? [...v] : v));
+const text = (r: unknown) => JSON.stringify(r, (_, v) => (typeof v === 'function' ? '[fn]' : v instanceof Map ? [...v] : v instanceof Set ? [...v] : v));
 const was = process.env.SN_RENDER;
 afterEach(() => { if (was === undefined) delete process.env.SN_RENDER; else process.env.SN_RENDER = was; });
 
@@ -76,11 +77,11 @@ function counted<T>(f: () => T): { result: T; spliced: number; why: string[] } {
 /** the page compiled with rendering off and on (under the audits the run has on, and once counted): the same result; the route the rows took */
 function both(body: string, extra: Partial<CompileOptions> = {}) {
   process.env.SN_RENDER = '0';
-  const off = compile(page(body), options(extra));
+  const off = nextCompile(page(body), options(extra));
   delete process.env.SN_RENDER;
-  const audited = compile(page(body), options(extra));
+  const audited = nextCompile(page(body), options(extra));
   expect(text(audited)).toBe(text(off));
-  const { result: on, spliced, why } = counted(() => compile(page(body), options(extra)));
+  const { result: on, spliced, why } = counted(() => nextCompile(page(body), options(extra)));
   expect(text(on)).toBe(text(off));
   return { out: on, spliced, why, body: /<body>([\s\S]*?)<\/body>/.exec(on.html)![1]! };
 }
@@ -321,7 +322,7 @@ describe('rendered rows: the same page as compiled rows, without compiling them'
       const r = both('<p data-sn-text="$url.q"></p><template data-sn-for="x in [\'a\', \'b\']"><a href="/other.html">o</a><a data-sn-attr="{ href: \'?q=\' + x }" data-sn-text="x"></a><a data-sn-href="/x/{x}">x</a><x-a data-sn-with="{ u: \'?q=\' + x }"></x-a></template>');
       expect(r.spliced).toBe(1);
       expect(r.why).toEqual([]);
-      expect(r.out.module).toContain('query-links');
+      expect(r.out.code).toContain('query-links');
     });
 
     test('SN519: a pager link in the rows that drops a parameter the page reads, reported where it was written', () => {
@@ -368,14 +369,14 @@ describe('rendered rows: the same page as compiled rows, without compiling them'
       listFiles: (d) => Object.keys(files).filter((f) => f.startsWith(d.replace(/\/$/, '') + '/')),
     });
     const html = '<!doctype html><html lang="en" data-sn-path="/blog/:slug" data-sn-for="d in docs"><head><title data-sn-text="d.slug"></title></head><body><sn-resource name="docs" src="file:/content/docs/*.json"></sn-resource><x-doc data-sn-with="{ doc: d.doc }"></x-doc></body></html>';
-    const entries = compile(html, o).pages!.entries;
+    const entries = nextCompile(html, o).pages!.entries;
     expect(entries).toHaveLength(3);
     const templates = new Map();
     for (const e of entries) {
       process.env.SN_RENDER = '0';
-      const off = compile(html, { ...o, page: e });
+      const off = nextCompile(html, { ...o, page: e });
       delete process.env.SN_RENDER;
-      const { result: on, spliced } = counted(() => compile(html, { ...o, page: e, templates }));
+      const { result: on, spliced } = counted(() => nextCompile(html, { ...o, page: e, templates }));
       expect(text(on)).toBe(text(off));
       expect(spliced).toBe(1);
     }
@@ -456,9 +457,9 @@ describe('dev builds: rendered, the same as the old route but for its empty slot
     const off = compileParts(page(body), options(dev));
     delete process.env.SN_RENDER;
     const { result: on, spliced, why } = counted(() => compileParts(page(body), options(dev)));
-    expect(text(slotsOut(on) as unknown as CompileResult)).toBe(text(slotsOut(off) as unknown as CompileResult));
+    expect(text(slotsOut(on))).toBe(text(slotsOut(off)));
     // (the audit's own comparison says the same)
-    expect(text(withoutEmptySlots(on) as unknown as CompileResult)).toBe(text(withoutEmptySlots(off) as unknown as CompileResult));
+    expect(text(withoutEmptySlots(on))).toBe(text(withoutEmptySlots(off)));
     return { on, off, spliced, why };
   };
   /** the binding whose function's code has `code`, and its function's index */
@@ -476,13 +477,13 @@ describe('dev builds: rendered, the same as the old route but for its empty slot
     expect(a.at).toEqual({ [a.f!]: `/p/index.html:1:${col}` });
     expect(b.at).toEqual({ [b.f!]: `/p/index.html:1:${col}` });
     expect(on.sources!.fns[a.f!]).toMatchObject({ file: '/p/index.html', line: 1, col });
-    // and the page module: the same markup, its table without the rows' slots
+    // and the page as built: the same markup, its function table without the rows' slots
     process.env.SN_RENDER = '0';
-    const m0 = compile(page(body), options(dev));
+    const m0 = nextCompile(page(body), options(dev));
     delete process.env.SN_RENDER;
-    const m1 = compile(page(body), options(dev));
+    const m1 = nextCompile(page(body), options(dev));
     expect(m1.html).toBe(m0.html);
-    expect(m1.module!.split('\n').filter((l) => l.trim() === '0,').length).toBeLessThan(m0.module!.split('\n').filter((l) => l.trim() === '0,').length);
+    expect(m1.fns.filter((c) => c === '0').length).toBeLessThan(m0.fns.filter((c) => c === '0').length);
   });
 
   test('rows of components, nested loops and a choice, with live markup on both sides', () => {
