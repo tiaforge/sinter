@@ -423,6 +423,12 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   }
   // the rest module, when the page has anything for it; the first module asks for it (a build) or render() gives it
   const hasRest = split && (restBody.length > 0 || imr.specifiers().length > 0);
+  // a page of a `localePrefix` build records its language per visit (main's page module; docs/static-pages.md): the
+  // chooser at an unprefixed URL and sinter-axum's `choose` follow the `locale` cookie. In the rest module when the
+  // page has one (no first-render byte), else in the first module, before the mount
+  const cookie = opts.locale && opts.locale.prefix !== false ? `document.cookie = ${JSON.stringify(`locale=${encodeURIComponent(opts.locale.name)}; Path=/; Max-Age=31536000; SameSite=Lax`)};` : null;
+  if (cookie && hasRest) restBody.unshift(`  ${cookie}`);
+  const firstCookie = cookie && !hasRest ? cookie : null;
   // (the code before the import lines: a dev build's functions import from rt/dev.ts as they are written)
   const restTopCode = hasRest ? restTop.map(inline) : [], restBodyCode = hasRest ? restBody.map(inline) : [];
   const restCode = hasRest ? [
@@ -462,7 +468,9 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   const top = [...firstData, ...content, ...firstDates, ...lazyDecl, ...hoistedCode, ...topCode];
   const inner = swapping && !top.some((l) => new RegExp(`(?<![\\w$])(${[T, PS].map((x) => x.replace(/\$/g, '\\$')).join('|')})(?![\\w$])`).test(l));
   const hasHead = !!(flags || early?.script);
-  const mount = `${format == 'module' ? '' : 'return '}${swapping ? `${hasHead ? 'sn$w' : '(self.sn$w || ((f) => self.sn$p = f()))'}(() => ${inner ? '{ ' + tDecl + ' ' + psDecl + ' return ' : ''}` : ''}${splitCall ? `${splitCall}(` : ''}${page}(${PS}, ${T}, (${pg ?? ''}) => {`;
+  // (with swaps, the handed function runs per visit: the cookie is written in it)
+  const swapCookie = swapping ? firstCookie : null, block = inner || !!swapCookie;
+  const mount = `${format == 'module' ? '' : 'return '}${swapping ? `${hasHead ? 'sn$w' : '(self.sn$w || ((f) => self.sn$p = f()))'}(() => ${block ? `{ ${swapCookie ? `${swapCookie} ` : ''}${inner ? `${tDecl} ${psDecl} ` : ''}return ` : ''}` : ''}${splitCall ? `${splitCall}(` : ''}${page}(${PS}, ${T}, (${pg ?? ''}) => {`;
   const code = [
     ...im.lines(format),
     ...(inner ? [] : [tDecl]),
@@ -474,9 +482,10 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     ...hoistedCode,
     ...topCode,
     ...openCode,
+    ...(firstCookie && !swapping ? [firstCookie] : []),
     mount,
     ...bodyCode,
-    format == 'module' ? `})${splitCall ? `, ${opts.split})` : ''}${swapping ? (inner ? ' })' : ')') : ''};` : '}, sn$o);',
+    format == 'module' ? `})${splitCall ? `, ${opts.split})` : ''}${swapping ? (block ? ' })' : ')') : ''};` : '}, sn$o);',
     '',
   ].join('\n');
   const streams = opts.swap && ir.syncs?.length ? `[${[...[...opens].map(([u, n]) => `[${u},${JSON.stringify([...n])}]`), ...(dynamic ? ['0'] : [])].join(',')}]` : null;

@@ -2,14 +2,15 @@
 // constants, in text and attributes; `localeUrl()`; the prefix on `data-sn-path`; the cookie; `$locale` not assignable.
 import { describe, expect, test } from 'vitest';
 import { nextCompile } from '../helpers/next-code.js';
+import type { GenOpts } from '../../src/next/gen/index.js';
 
 const de = { greeting: 'Hallo {name}', title: 'Über uns', label: 'Menü' };
-const build = (html: string, locale: Record<string, unknown> = { name: 'de', urls: { en: '/en/about/', de: '/de/about/' }, base: '/' }, file = '/p/about.html') => nextCompile(html, {
+const build = (html: string, locale: Record<string, unknown> = { name: 'de', urls: { en: '/en/about/', de: '/de/about/' }, base: '/' }, file = '/p/about.html', gen: GenOpts = {}) => nextCompile(html, {
   file, root: '/p', dev: false, prerender: true, locale,
   contentNs: { m: { entries: de, format: null } },
   helpers: { module: null, names: [], namespaces: { m: { module: 'sinter:content/m', members: Object.keys(de) } } },
   readFile: () => { throw new Error('missing'); },
-} as never);
+} as never, gen);
 const page = (head: string, body: string, html = '<html lang="de">') => `<!doctype html>${html}<head><title>x</title>${head}</head><body>${body}</body></html>`;
 
 describe('a page in one language', () => {
@@ -58,11 +59,32 @@ describe('a page in one language', () => {
     expect(out.ir.path).toEqual(['/docs/de/', '/docs/de/article/:slug']);
   });
 
-  // NEXT GAP (phase 5 port, flagged): next's generated code sets no `locale` cookie (main's page module did, before
-  // mounting: docs/static-pages.md, the chooser and sinter-axum's `choose` route read it). `test.fails` until it does.
-  test.fails('a page with a script records its language', () => {
+  // (next: the rest module's, when the page has one: no first-render byte; else the first module's, per visit with swaps)
+  test('a page with a script records its language', () => {
     const out = build(page('', '<div data-sn-state="{ n: 0 }"><button data-sn-on-click="n++">+</button><b data-sn-text="n"></b></div>'));
     expect(out.code).toContain('document.cookie = "locale=de; Path=/; Max-Age=31536000; SameSite=Lax";');
+  });
+
+  test('split: the cookie is the rest module\'s; the first module has none', () => {
+    const c = 'document.cookie = "locale=de; Path=/; Max-Age=31536000; SameSite=Lax";';
+    const html = page('', '<div data-sn-state="{ n: 0 }"><button data-sn-on-click="n++">+</button><b data-sn-text="n"></b></div>');
+    const out = build(html, undefined, undefined, { split: '/rest.js' });
+    expect(out.page.rest).toContain(c);
+    expect(out.page.code).not.toContain('cookie');
+    // with swaps: the rest module runs per visit (rt/split.ts), so does its cookie
+    expect(build(html, undefined, undefined, { split: '/rest.js', swap: true }).page.rest).toContain(c);
+  });
+
+  test('swaps, the page built whole: the cookie is in the function the swap runs per visit', () => {
+    const out = build(page('', '<div data-sn-state="{ n: 0 }"><button data-sn-on-click="n++">+</button><b data-sn-text="n"></b></div>'), undefined, undefined, { swap: true });
+    expect(out.page.code).toMatch(/\(\(\) => \{ document\.cookie = "locale=de; Path=\/; Max-Age=31536000; SameSite=Lax"; (?:const [\s\S]*)?return [\w$]+\(/);
+    expect(out.page.code!.match(/document\.cookie/g)).toHaveLength(1);
+  });
+
+  test('a page not under a language prefix (one language, `prefix: false`; no locale) records nothing', () => {
+    const html = page('', '<div data-sn-state="{ n: 0 }"><button data-sn-on-click="n++">+</button><b data-sn-text="n"></b></div>');
+    expect(build(html, { name: 'de', urls: null, base: '/', prefix: false }).code).not.toContain('cookie');
+    expect(nextCompile(html, { file: '/p/about.html', root: '/p', dev: false, prerender: true, helpers: { module: null, names: [], namespaces: {} }, readFile: () => '' } as never).code).not.toContain('cookie');
   });
 
   test('$locale cannot be assigned', () => {
