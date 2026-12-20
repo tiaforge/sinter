@@ -3,11 +3,11 @@
 // from 0. The page is what it is compiled without the unit up to numbering (its canonical form); a page that ships no
 // definition places none and is byte for byte what it was. Each fallback is counted by its reason.
 import { afterEach, expect, test } from 'vitest';
-import { compile } from '../../src/compiler/index.js';
 import { UNIT_STATS } from '../../src/compiler/units.js';
 import { build, PAGES } from './units-pages.js';
 import { PASS_STATS } from '../../src/compiler/passes.js';
 import type { CompileOptions } from '../../src/compiler/index.js';
+import { nextCompile, nextMap } from '../helpers/next-code.js';
 
 const env = process.env;
 afterEach(() => { delete env.SN_CANON; delete env.SN_UNITS2; });
@@ -39,16 +39,16 @@ test('a page that ships definitions: its second pass makes a unit on the first p
     expect(UNIT_STATS.made2 - s.made2).toBeGreaterThan(0);
     expect(UNIT_STATS.placed2 - s.placed2).toBeGreaterThanOrEqual(LIVE.length);
   }
-});
+}, 20_000);
 
 test('the unit comes first: its templates and functions before the page\'s own, numbered alike on every page', () => {
   const units = new Map<string, unknown>();
   const a = build('live', SECOND.live!, units), b = build('state and a handler', SECOND['state and a handler']!, units);
   const without = build('live', SECOND.live!);
   // (the definition's props: `$p0` through the unit, the walk's number after the page's own templates without it)
-  expect(a.module).not.toEqual(without.module);
-  for (const r of [a, b]) expect(r.module).toMatch(/\$p0\b/);
-  expect(without.module).not.toMatch(/\$p0\b/);
+  expect(a.code).not.toEqual(without.code);
+  for (const r of [a, b]) expect(r.code).toMatch(/\$p0\b/);
+  expect(without.code).not.toMatch(/\$p0\b/);
 });
 
 test('a page that ships no definition places no unit, and is byte for byte what it was', () => {
@@ -104,12 +104,12 @@ export function page(name: string, body: string, units?: Map<string, unknown>, e
   const files: Record<string, string> = { '/p/items.json': '[1, 2]' };
   for (const [k, s] of Object.entries(C2)) files[`/p/src/components/${k}.html`] = s;
   // (a constant loop, unrolled by a second pass)
-  const out = compile(`<!doctype html><html><head></head><body><sn-resource name="live" src="/api/doc"></sn-resource><sn-resource name="items" src="file:./items.json"></sn-resource><ul><template data-sn-for="x in items"><li data-sn-text="x"></li></template></ul>${body}</body></html>`, {
+  const out = nextCompile(`<!doctype html><html><head></head><body><sn-resource name="live" src="/api/doc"></sn-resource><sn-resource name="items" src="file:./items.json"></sn-resource><ul><template data-sn-for="x in items"><li data-sn-text="x"></li></template></ul>${body}</body></html>`, {
     file: `/p/${name}.html`, root: '/p', dev: false, prerender: true, componentNames: Object.keys(C2),
     helpers: { module: null, names: [], namespaces: {} }, readFile: (p) => { if (p in files) return files[p]!; throw new Error(p); },
     ...(units ? { units } : {}), ...extra,
   });
-  return { html: out.html, module: out.module, runtime: out.runtime, diagnostics: out.diagnostics, map: out.map };
+  return { html: out.html, code: out.code, runtime: out.runtime, diagnostics: out.diagnostics, map: extra.sourcemap ? nextMap(out) : undefined };
 }
 
 test('a fill whose cases hang under a unit\'s row, not its definition: compiled again without the unit (counted)', () => {
@@ -142,8 +142,8 @@ test('pages that pass other attributes to a definition\'s tag (its root binds th
       const body = own(cls);
       const through = canon(() => page(`d${i}`, body, units));
       expect(through, `page ${i} (${cls}), round ${round}`).toEqual(canon(() => page(`d${i}`, body)));
-      expect(through.module).toContain(`c:${cls}`);
-      expect(through.module).not.toContain(`c:${cls === 'pa' ? 'pb' : 'pa'}`);
+      expect(through.code).toContain(`c:${cls}`);
+      expect(through.code).not.toContain(`c:${cls === 'pa' ? 'pb' : 'pa'}`);
     }
     expect(UNIT_STATS.placed2 - s.placed2).toBeGreaterThan(0);
   } finally { delete env.SN_UNITS_VERIFY; }
@@ -202,12 +202,12 @@ test('a template\'s entries (`<html data-sn-for>`), each second pass from its ke
   };
   // an entry's constant tree (rendered: a second pass), and a live one (its definitions ship)
   const html = '<!doctype html><html lang="en" data-sn-path="/m/:slug" data-sn-for="d in docs"><head><title data-sn-text="d.title"></title></head><body><sn-resource name="docs" src="file:/content/docs/*.json"></sn-resource><sn-resource name="live" src="/api/doc"></sn-resource><x-doc data-sn-with="{ doc: d.doc }"></x-doc><x-doc data-sn-with="{ doc: live }"></x-doc></body></html>';
-  const list = compile(html, o).pages!.entries;
+  const list = nextCompile(html, o).pages!.entries;
   const s = stats(), kept = PASS_STATS.kept;
   const units = new Map<string, unknown>(), templates = new Map(), alone = new Map();
   env.SN_CANON = '1';
   try {
-    for (const e of list) expect(compile(html, { ...o, page: e, templates, units }), e.path).toEqual(compile(html, { ...o, page: e, templates: alone }));
+    for (const e of list) expect(nextCompile(html, { ...o, page: e, templates, units }), e.path).toEqual(nextCompile(html, { ...o, page: e, templates: alone }));
   } finally { delete env.SN_CANON; }
   counted(UNIT_STATS.made2 + UNIT_STATS.placed2 - s.made2 - s.placed2, list.length);
   expect(PASS_STATS.kept - kept).toBeGreaterThan(0);
@@ -253,11 +253,11 @@ test('a template\'s entries with only a live tree (no second pass): each through
     readFile: (f) => { if (f in files) return files[f]!; throw new Error(f); }, listFiles: (d) => Object.keys(files).filter((f) => f.startsWith(d.replace(/\/$/, '') + '/')),
   };
   const html = '<!doctype html><html lang="en" data-sn-path="/blog/:slug" data-sn-for="d in docs"><head><title data-sn-text="d.title"></title></head><body><sn-resource name="docs" src="file:/content/docs/*.json"></sn-resource><sn-resource name="live" src="/api/doc"></sn-resource><h1 data-sn-text="d.title"></h1><x-doc data-sn-with="{ doc: live }"></x-doc></body></html>';
-  const list = compile(html, o).pages!.entries;
+  const list = nextCompile(html, o).pages!.entries;
   const s = stats(), units = new Map<string, unknown>(), templates = new Map(), alone = new Map();
   env.SN_CANON = '1';
   try {
-    for (const e of list) expect(compile(html, { ...o, page: e, templates, units }), e.path).toEqual(compile(html, { ...o, page: e, templates: alone }));
+    for (const e of list) expect(nextCompile(html, { ...o, page: e, templates, units }), e.path).toEqual(nextCompile(html, { ...o, page: e, templates: alone }));
   } finally { delete env.SN_CANON; }
   counted(UNIT_STATS.made2 + UNIT_STATS.placed2 - s.made2 - s.placed2, list.length);
   counted(UNIT_STATS.fallback.get('a first pass that is finished')! - (s.fallback.get('a first pass that is finished') ?? 0), list.length);

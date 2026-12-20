@@ -3,20 +3,21 @@
 // constants, and otherwise decided as the browser will see it when that does not depend on runtime data, so the
 // page ships one branch. A component's tag attributes reach a component that is a branch of its if/else root.
 import { describe, expect, test } from 'vitest';
-import { compile } from '../../src/compiler/index.js';
-import { compileParts } from '../../src/compiler/passes.js';
+import type { CompileOptions } from '../../src/compiler/index.js';
+import { nextCode, nextCompile } from '../helpers/next-code.js';
 import { firstPaint, mockRequests, render } from '../../src/testing/index.js';
 
 // the template branch when the build knows `v` or a fill is passed; the other one otherwise
 const CHOOSER = '<template data-sn-props="{ v: any; tip: Slot<{}> }"><template data-sn-if="($build && (!!v || !v)) || $slots.tip"><b>T<slot name="tip" data-sn-with="{}"></slot></b></template><template data-sn-else><i>S</i></template></template>';
 
-type Options = Parameters<typeof compile>[1];
+type Options = CompileOptions;
 function built(body: string, components: Record<string, string> = { 'x-s': CHOOSER }) {
   const files: Record<string, string> = {};
   for (const [k, v] of Object.entries(components)) files[`/p/src/components/${k}.html`] = v;
   const o = { file: '/p/index.html', root: '/p', dev: false, prerender: true, componentNames: Object.keys(components), helpers: { module: null, names: [], namespaces: {} }, readFile: (f: string) => { const t = files[f]; if (t === undefined) throw new Error(`no such file: ${f}`); return t; } } as Options;
-  const r = compile(`<!doctype html><html><head><title>t</title></head><body>${body}</body></html>`, o);
-  const shipped = r.html + r.module;
+  const r = nextCompile(`<!doctype html><html><head><title>t</title></head><body>${body}</body></html>`, o);
+  // (what the page ships: its HTML and next's page code)
+  const shipped = r.html + r.code;
   return { r, template: shipped.includes('<b>T'), other: shipped.includes('<i>S'), errors: r.diagnostics.filter((d) => d.severity === 'error') };
 }
 const text = (root: Element) => root.innerHTML.replace(/<!--[^>]*-->/g, '').replace(/<template[\s\S]*?<\/template>/g, '').replace(/ data-sn[-\w]*="[^"]*"/g, '');
@@ -182,11 +183,18 @@ describe('in the early file, `$build` is what the browser has (undefined): an if
     expect((await takeover(page(true, false))).wrote).toEqual([]);
   });
 
-  test('closed at first, no else: left out of the early file, as the same branch over `open` alone is', () => {
-    const early = (html: string) => compileParts(html, { file: '/p/index.html', root: '/p', dev: false, prerender: true, readFile: () => '', moduleSrc: '/page.js', helpers: { module: null, names: [], namespaces: {} }, early: { module: null } }).early;
-    expect(early(page(false, false, 'open'))).toMatchObject({ ir: { roots: [] }, fns: [] });
-    expect(early(page(false, false))).toMatchObject({ ir: { roots: [] }, fns: [] });
-    expect(early(page(true, false))!.fns).toEqual(['($) => (!(void 0) && $.$s0.open)', '($) => ({ "open": (true) })']);
+  // (next's draw module decides the branch from the first state at build time: `A(anchor, -1)` clears it, `A(anchor, 0)`
+  // writes template 0, and `sn$T` lists the templates the draw ships)
+  const draw = (html: string) => nextCode(html, { file: '/p/index.html', root: '/p', dev: false, prerender: true, readFile: () => '', moduleSrc: '/page.js', helpers: { module: null, names: [], namespaces: {} } }, { split: true, draw: true, shareT: true });
+  test('closed at first, no else: left out of the draw module, as the same branch over `open` alone is', () => {
+    const over = draw(page(false, false, 'open')).page.draw!, closed = draw(page(false, false)).page.draw!;
+    expect(closed).toBe(over);
+    expect(closed).toContain('self.sn$T = []');
+    expect(closed).toMatch(/A\(r\[\d+\], -1, /);
+    const open = draw(page(true, false)).page.draw!;
+    expect(open).toContain('self.sn$T = [1]');
+    expect(open).toMatch(/A\(r\[\d+\], 0, /);
+    for (const d of [closed, open]) expect(d).not.toContain('$build');
   });
 
   test('the other way round (`$build || open`), and a string that only spells it', async () => {
@@ -194,10 +202,11 @@ describe('in the early file, `$build` is what the browser has (undefined): an if
     expect([has('x'), has('y')]).toEqual([false, true]);
     await firstPaint(page(true, true, '$build || open'));
     expect([has('x'), has('y')]).toEqual([true, false]);
-    // no function of the early file reads `$build`; a string that spells its compiled form is left as written
+    // the draw module reads no `$build`; in the page code a string that spells its compiled form is left as written
     const html = page(true, false, "!$build && open && '$.$build'");
-    const fns = compileParts(html, { file: '/p/index.html', root: '/p', dev: false, prerender: true, readFile: () => '', moduleSrc: '/page.js', helpers: { module: null, names: [], namespaces: {} }, early: { module: null } }).early!.fns;
-    expect(fns.filter((c) => c.includes('$build'))).toEqual(["($) => (!(void 0) && $.$s0.open && '$.$build')"]);
+    const n = draw(html);
+    expect(n.page.draw).not.toContain('$build');
+    expect(n.code.split('\n').filter((l) => l.includes('$build')).map((l) => /\(\$\) => \(.*\)\)?(?=, \[)/.exec(l)?.[0])).toEqual(["($) => (!$.$build && $.$s0.open && '$.$build')"]);
     await firstPaint(html);
     expect(has('x')).toBe(true);
   });

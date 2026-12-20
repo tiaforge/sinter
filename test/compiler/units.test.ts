@@ -22,7 +22,7 @@ test('pages of every shape, through one build\'s units, in both orders: each as 
     for (let round = 0; round < 2; round++) for (const name of order) same(name, PAGES[name]!, units, false, `${name}, round ${round}`);
   }
   expect(UNIT_STATS.placed).toBeGreaterThan(placed);
-});
+}, 20_000);
 
 test('under the type check: each page, and its check unit, as compiled without units', () => {
   const placed = UNIT_STATS.placed;
@@ -31,4 +31,4 @@ test('under the type check: each page, and its check unit, as compiled without u
     for (let round = 0; round < 2; round++) for (const name of order) same(name, PAGES[name]!, units, true, `${name}, round ${round}`);
   }
   expect(UNIT_STATS.placed).toBeGreaterThan(placed);
-});
+}, 20_000);

@@ -1,10 +1,11 @@
 // `data-sn-for` on `<html>` in a build (compile's `templates`): a template's first pass is walked once and kept, and each entry
 // is only evaluated again before its second pass. Every entry's page must be what it is compiled on its own: its HTML,
-// module, early script, diagnostics and the helper calls it logs. Some templates cannot share their walk (an entry's URL
+// page code (next's), early parts and draw module, diagnostics and the helper calls it logs. Some templates cannot share their walk (an entry's URL
 // in the program) and some entries are compiled the usual way (nothing to decide, constants for the layout, errors).
 import { describe, expect, test } from 'vitest';
 import { compile, type ImageHost, type ImageInfo } from '../../src/compiler/index.js';
 import type { FoldVerdict } from '../../src/fold-check.js';
+import { nextCompile } from '../helpers/next-code.js';
 
 const posts: Record<string, string> = {
   'content/posts/a.md': '---\ntitle: Alpha\ndraft: true\ntags: []\n---\nFirst.\n',
@@ -60,8 +61,9 @@ function both(html: string, o: Partial<Options> = {}, perEntry: (e: { path: stri
     const calls: unknown[] = [];
     // (helper results are memoized per helpers module, for the process: each run gets its own, so each logs its calls afresh)
     const fresh = o.helperValues ? { helperValues: kept ? keptValues : aloneValues } : {};
-    const out = compile(html, base({ ...o, ...fresh, ...perEntry(e), page: e, ...(kept ? { templates } : {}), foldLog: (...a: unknown[]) => { calls.push(a); } }));
-    return { path: e.path, html: out.html, module: out.module, early: out.early, runtime: out.runtime, static: out.static, diagnostics: out.diagnostics, calls };
+    // (next's page code and its draw module, as a build generates them)
+    const out = nextCompile(html, base({ ...o, ...fresh, ...perEntry(e), page: e, ...(kept ? { templates } : {}), foldLog: (...a: unknown[]) => { calls.push(a); } }), { split: true, draw: true, shareT: true });
+    return { path: e.path, html: out.html, code: out.code, draw: out.page.draw ?? null, early: out.early, runtime: out.runtime, static: out.static, diagnostics: out.diagnostics, calls };
   });
   const alone = run(false), kept = run(true);
   const t = [...templates.values()][0] as { hits: number } | null | undefined;
@@ -97,6 +99,7 @@ describe('a data-sn-pages template walked once for all its entries', () => {
     same(r);
     expect(r.hits).toBe(3);
     expect(r.kept[0]!.runtime.length).toBeGreaterThan(0);
+    expect(r.kept.every((x) => !!x.draw)).toBe(true);
   });
 
   test('a helper that runs at build time: the calls each entry logs, as compiled alone', () => {

@@ -1,6 +1,6 @@
 // The pages of the units tests (units.test.ts, units2.test.ts): a tree of components over a file (decided by the first
 // pass, rendered) and over an API (live: its definitions ship), in pages of every shape.
-import { compile } from '../../src/compiler/index.js';
+import { nextCode } from '../helpers/next-code.js';
 
 const INL = "{ text: 'x-text', link: 'x-link' }";
 const C: Record<string, string> = {
@@ -25,11 +25,12 @@ export const PAGES: Record<string, string> = {
 export function build(name: string, body: string, units?: Map<string, unknown>, check = false) {
   const files: Record<string, string> = { '/p/doc.json': JSON.stringify(DOC) };
   for (const [k, s] of Object.entries(C)) files[`/p/src/components/${k}.html`] = s;
-  const out = compile(`<!doctype html><html><head></head><body><sn-resource name="doc" src="file:./doc.json"></sn-resource><sn-resource name="live" src="/api/doc"></sn-resource>${body}</body></html>`, {
+  const n = nextCode(`<!doctype html><html><head></head><body><sn-resource name="doc" src="file:./doc.json"></sn-resource><sn-resource name="live" src="/api/doc"></sn-resource>${body}</body></html>`, {
     file: `/p/${name.replace(/\W+/g, '-')}.html`, root: '/p', dev: false, prerender: true, componentNames: Object.keys(C),
     helpers: { module: null, names: [], namespaces: {} }, readFile: (p) => { if (p in files) return files[p]!; throw new Error(p); },
     ...(units ? { units } : {}), ...(check ? { check: true } : {}),
-  });
-  return { html: out.html, module: out.module, early: out.early, runtime: out.runtime, diagnostics: out.diagnostics, check: out.check };
+  }, { split: true, draw: true, shareT: true });
+  // (what the page ships, as a build generates it: its modules (`code`: first render, rest, draw), with its HTML)
+  return { html: n.parts.html, code: n.code, runtime: n.parts.runtime, diagnostics: n.parts.diagnostics, check: n.parts.check };
 }
 
