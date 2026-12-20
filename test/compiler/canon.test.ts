@@ -3,7 +3,8 @@
 import { describe, expect, test } from 'vitest';
 import { canonical, canonicalText, renameCode, renamePath } from '../../src/compiler/canon.js';
 import type { CompiledParts } from '../../src/compiler/types.js';
-import { compile } from '../../src/compiler/index.js';
+import type { CompileOptions } from '../../src/compiler/index.js';
+import { irText, nextCode, nextOf } from '../helpers/next-code.js';
 
 const names = new Map([['$s3', '$s0'], ['x$7', 'x$1'], ['$p7', '$p1'], ['$i7', '$i1']]);
 
@@ -93,15 +94,15 @@ describe('a real compile', () => {
   const files: Record<string, string> = { '/p/src/components/x-card.html': '<template data-sn-props="{ title: string; body: string }"><article><h3 data-sn-text="title"></h3><p data-sn-text="body"></p></article></template>' };
   const options = { file: '/p/index.html', root: '/p', dev: false, prerender: true, componentNames: ['x-card'], helpers: { module: null, names: [], namespaces: {} }, readFile: (f: string) => { if (f in files) return files[f]!; throw new Error(f); } };
   const page = `<!doctype html><html><head><title>t</title></head><body><sn-resource name="items" src="/api/items"></sn-resource><section data-sn-state="{ q: '', open: false }"><input data-sn-model="q"><button data-sn-on-click="open = !open">t</button><x-card data-sn-with="{ title: 'C', body: q }"></x-card><ul><template data-sn-for="it in items"><li><span data-sn-text="it.name"></span><template data-sn-for="t in it.tags"><i data-sn-text="t + q"></i></template></li></template></ul><template data-sn-if="open"><p data-sn-text="q"></p></template></section></body></html>`;
-  test('canonical output is a valid compile with the same module up to numbering', () => {
-    const was = process.env.SN_CANON;
-    delete process.env.SN_CANON;
-    const plain = compile(page, options);
-    process.env.SN_CANON = '1';
-    let canon;
-    try { canon = compile(page, options); } finally { if (was === undefined) delete process.env.SN_CANON; else process.env.SN_CANON = was; }
+  test('canonical output is a valid compile with the same IR and functions up to numbering, and generates', () => {
+    // (`SN_CANON=1` canonicalizes in `compile()`; the next back end's build calls `compileParts`, so the test applies
+    // `canonical` to the parts itself, as `compile()` does)
+    const plain = nextCode(page, options as CompileOptions);
+    const canon = nextOf({ ...canonical(plain.parts) }, options as CompileOptions);
     // this page is numbered canonically already, but for its node ids (the card's folded `<h3>` leaves a gap)
-    expect(canon.module).toBe(plain.module.replace(/"id":(\d+)/g, (m, d) => `"id":${+d > 3 ? +d - 1 : +d}`));
-    expect(canon.html).toBe(plain.html.replace(/data-sn="(\d+)"|<!--sn (\d+)-->/g, (m, a, b) => (a !== undefined ? `data-sn="${+a > 3 ? +a - 1 : +a}"` : `<!--sn ${+b > 3 ? +b - 1 : +b}-->`)));
+    expect(irText(canon.parts)).toBe(irText(plain.parts).replace(/"id":(\d+)/g, (m, d) => `"id":${+d > 3 ? +d - 1 : +d}`));
+    expect(canon.parts.fns).toEqual(plain.parts.fns);
+    expect(canon.code).not.toBe('');
+    expect(canon.parts.html).toBe(plain.parts.html.replace(/data-sn="(\d+)"|<!--sn (\d+)-->/g, (m, a, b) => (a !== undefined ? `data-sn="${+a > 3 ? +a - 1 : +a}"` : `<!--sn ${+b > 3 ? +b - 1 : +b}-->`)));
   });
 });

@@ -2,7 +2,8 @@
 // build and clears it with the build's reads; test/vite/build-caches.test.ts has the rebuild under --watch): each
 // compile gets a copy of its own, the same as reading the files itself would give, and the same output.
 import { describe, expect, test } from 'vitest';
-import { compile, type CompileOptions } from '../../src/compiler/index.js';
+import type { CompileOptions } from '../../src/compiler/index.js';
+import { nextCompile } from '../helpers/next-code.js';
 
 const page = (body: string) => `<!doctype html><html><head></head><body>${body}</body></html>`;
 const FILES: Record<string, string> = {
@@ -28,26 +29,26 @@ const BODIES = [
   '<site-styled></site-styled><site-broken></site-broken><site-card data-sn-with="{ title: \'B\' }"></site-card>',
   '<sn-component use="{ a: \'site-card\', b: \'site-title\' }[\'b\']" data-sn-with="{ title: \'C\' }"></sn-component><site-pong data-sn-with="{ n: 2 }"></site-pong>',
 ];
-const same = (a: ReturnType<typeof compile>, b: ReturnType<typeof compile>) => {
+const same = (a: ReturnType<typeof nextCompile>, b: ReturnType<typeof nextCompile>) => {
   expect(b.html).toBe(a.html);
-  expect(b.module).toBe(a.module);
+  expect(b.code).toBe(a.code);
   expect(b.diagnostics).toEqual(a.diagnostics);
 };
 
 describe('componentCache', () => {
   test('compiles that share it give what each gives alone, in any order', () => {
-    const alone = BODIES.map((b) => compile(page(b), options()));
+    const alone = BODIES.map((b) => nextCompile(page(b), options()));
     for (const order of [[0, 1, 2], [2, 1, 0], [1, 0, 2, 1, 2, 0]]) {
       const componentCache = new Map<string, unknown>();
-      for (const i of order) same(alone[i]!, compile(page(BODIES[i]!), options({ componentCache })));
+      for (const i of order) same(alone[i]!, nextCompile(page(BODIES[i]!), options({ componentCache })));
     }
   });
 
   test('a later compile reads none of the component files again, but those on a cycle', () => {
     const componentCache = new Map<string, unknown>();
-    compile(page(BODIES[0]!), options({ componentCache }));
+    nextCompile(page(BODIES[0]!), options({ componentCache }));
     reads.length = 0;
-    compile(page(BODIES[0]!), options({ componentCache }));
+    nextCompile(page(BODIES[0]!), options({ componentCache }));
     const read = new Set(reads.filter((f) => f.includes('/components/')).map((f) => f.slice(f.lastIndexOf('/') + 1)));
     expect([...read].filter((f) => !f.startsWith('site-ping') && !f.startsWith('site-pong'))).toEqual([]);
     expect(read.has('site-ping.html')).toBe(true);
@@ -55,10 +56,10 @@ describe('componentCache', () => {
 
   test('what a compile marks on its copy (an invalid file, a component\'s scoped CSS) is reported by every compile', () => {
     const componentCache = new Map<string, unknown>();
-    const a = compile(page(BODIES[1]!), options({ componentCache }));
-    const b = compile(page(BODIES[1]!), options({ componentCache }));
+    const a = nextCompile(page(BODIES[1]!), options({ componentCache }));
+    const b = nextCompile(page(BODIES[1]!), options({ componentCache }));
     expect(a.diagnostics.some((d) => d.code === 'SN312')).toBe(true);
-    expect(compile(page(BODIES[0]!), options({ componentCache })).html).toMatch(/<(i>ping|b>pong)/);
+    expect(nextCompile(page(BODIES[0]!), options({ componentCache })).html).toMatch(/<(i>ping|b>pong)/);
     same(a, b);
     expect(b.html).toContain('styled');
   });

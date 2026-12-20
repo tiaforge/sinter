@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 // A build's last pass over the page's tables (compile.ts, compactTables): the templates nothing renders (those
 // shareTemplates pointed at the one it kept) and the functions nothing calls (`0`: grouped styles, shared copies) are
-// out of the page module, the rest numbered again; a template's id is its index, so the page module has none.
+// out of the page's tables, the rest numbered again; a template's id is its index, so the tables have none.
 import { describe, expect, test } from 'vitest';
-import { compile } from '../../src/compiler/index.js';
 import { render } from '../../src/testing/index.js';
+import { irText, nextCompile } from '../helpers/next-code.js';
 
 const INLINES = "{ text: 'x-text', em: 'x-em', strong: 'x-strong' }";
 const kids = `<template data-sn-for="n in node.children"><sn-component use="${INLINES}[n.type]" data-sn-with="{ node: n }"></sn-component></template>`;
@@ -23,27 +23,24 @@ const PAGE = `<html><head></head><body><div data-sn-state="{ doc: ${DOC}, rows: 
   <ul><template data-sn-for="r in rows"><li data-sn-style="{ color: r.c, 'border-width': r.w }" data-sn-text="r.c"></li></template></ul>
 </div></body></html>`;
 
-const build = (dev: boolean) => compile(PAGE, {
-  file: '/test/index.html', root: '/test', dev, prerender: true, early: { module: null }, moduleSrc: '/m.js',
+const build = (dev: boolean) => nextCompile(PAGE, {
+  file: '/test/index.html', root: '/test', dev, prerender: true, moduleSrc: '/m.js',
   helpers: { module: null, names: [], namespaces: {} }, componentNames: Object.keys(COMPONENTS),
   readFile: (p) => { const n = /components\/([\w-]+)\.html$/.exec(p)?.[1]; if (n && COMPONENTS[n]) return COMPONENTS[n]; throw new Error(`no such file: ${p}`); },
-});
-const tables = (module: string) => {
-  const ir = JSON.parse(/^const ir = (.*);$/m.exec(module)![1]!);
-  const fns = /^const fns = \[\n([\s\S]*?)\n\];$/m.exec(module)![1]!.split('\n');
-  return { ir, fns };
-};
+}, dev ? {} : { split: true, draw: true, shareT: true });
+/** the page's tables as the compiler left them: its IR (numbered paths, as main's page module held it) and functions */
+const tables = (out: ReturnType<typeof build>) => ({ ir: JSON.parse(irText(out)), fns: out.fns });
 
-describe('the page module\'s tables, compacted', () => {
+describe('the page\'s tables, compacted', () => {
   test('no template nothing renders, no template id, no `0` function; the anchors and head templates follow', () => {
     const dev = build(true), out = build(false);
     expect(out.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
-    const before = tables(dev.module), { ir, fns } = tables(out.module);
+    const before = tables(dev), { ir, fns } = tables(out);
     // (a dev build keeps them all: a copy of each loop, the grouped styles' functions as `0`)
-    expect(before.fns.filter((f) => f.trim() === '0,').length).toBeGreaterThan(0);
+    expect(before.fns.filter((f) => f === '0').length).toBeGreaterThan(0);
     expect(ir.templates.length).toBeLessThan(before.ir.templates.length);
     expect(ir.templates.some((t: object) => 'id' in t)).toBe(false);
-    expect(fns.filter((f) => f.trim() === '0,')).toEqual([]);
+    expect(fns.filter((f) => f === '0')).toEqual([]);
     // every template is rendered by an anchor, and every head template is one of them
     const refs = new Set<number>();
     for (const n of [...ir.roots, ...ir.templates.flatMap((t: { nodes: unknown[] }) => t.nodes)]) for (const b of n.b) {
@@ -54,11 +51,11 @@ describe('the page module\'s tables, compacted', () => {
     const heads = [...out.html.matchAll(/<template id="sn-t-(\d+)"/g)].map((m) => +m[1]!);
     expect(heads.length).toBeGreaterThan(0);
     for (const h of heads) expect(h).toBeLessThan(ir.templates.length);
-    // the early file renders the branch from its head template: the one the page module's anchor names
-    expect(out.early).toBeTruthy();
+    // the draw module renders the branch from its head template: the one the IR's anchor names (`A(anchor, template, scope)`)
+    expect(out.page.draw).toBeTruthy();
     const branch = +/<template id="sn-t-(\d+)"><i>open<\/i><\/template>/.exec(out.html)![1]!;
     expect(ir.roots.flatMap((n: { b: unknown[] }) => n.b).find((b: { k: string }) => b.k === 'if').x).toBe(branch);
-    expect(out.early).toContain(`, ${branch}, null,`);
+    expect(out.page.draw).toMatch(new RegExp(`\\bA\\(r\\[\\d+\\], ${branch}, `));
     // (after the templates that went: numbered again)
     expect(branch).toBeLessThan(+/<template id="sn-t-(\d+)"><i>open<\/i><\/template>/.exec(dev.html)![1]!);
     // a loop's index name is its template's index

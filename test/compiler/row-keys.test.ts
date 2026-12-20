@@ -1,18 +1,17 @@
 // Default row keys (docs/spec.md, Default keys): a list chosen between resources keys by their key fields when every
 // candidate has the same ones; a list of strings or numbers needs no `data-sn-key` (the runtime keys it by value).
 import { expect, test } from 'vitest';
-import { compile } from '../../src/compiler/index.js';
+import { nextCompile } from '../helpers/next-code.js';
 
 const keysOf = (body: string) => {
-  const out = compile(`<sn-resource name="a" src="/a" key="slug"></sn-resource><sn-resource name="b" src="/b" key="slug"></sn-resource>
+  const out = nextCompile(`<sn-resource name="a" src="/a" key="slug"></sn-resource><sn-resource name="b" src="/b" key="slug"></sn-resource>
     <sn-resource name="c" src="/c" key="id"></sn-resource><sn-resource name="n" src="/n"></sn-resource>
     <div data-sn-state="{ f: false }" data-sn-let="{ list: f ? a : b, mixed: f ? a : c }"><button data-sn-on-click="f = !f"></button>${body}</div>`, {
     file: '/p/page.html', root: '/p', dev: false, readFile: () => { throw new Error('none'); },
     helpers: { module: '/h.js', names: ['vis'], namespaces: {} },
   });
   expect(out.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
-  const ir = JSON.parse(/const ir = (\{.*?\});\n/.exec(out.module)![1]!) as { templates: Array<{ keyFields?: string[]; key?: number }> };
-  return ir.templates.map((t) => t.keyFields ?? (t.key != null ? 'explicit' : null));
+  return out.ir.templates.map((t) => t.keyFields ?? (t.key != null ? 'explicit' : null));
 };
 const row = (list: string) => `<template data-sn-for="x in ${list}"><i data-sn-text="x.v"></i></template>`;
 

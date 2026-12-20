@@ -2,7 +2,7 @@
 // (compile's `definitions`). Every page must be what it is compiled on its own, whatever comes before its first
 // recursion point on the page: other components, templates, state, a fill of the tree's slot, a second tree.
 import { expect, test } from 'vitest';
-import { compile } from '../../src/compiler/index.js';
+import { nextCode } from '../helpers/next-code.js';
 
 const INL = "{ text: 'x-text', link: 'x-link' }";
 const C: Record<string, string> = {
@@ -26,12 +26,12 @@ const PAGES: Record<string, string> = {
 function build(name: string, body: string, definitions?: Map<string, unknown>) {
   const files: Record<string, string> = { '/p/doc.json': JSON.stringify(DOC), '/p/other.json': JSON.stringify(OTHER) };
   for (const [k, s] of Object.entries(C)) files[`/p/src/components/${k}.html`] = s;
-  const out = compile(`<!doctype html><html><head></head><body><sn-resource name="doc" src="file:./doc.json"></sn-resource><sn-resource name="other" src="file:./other.json"></sn-resource>${body}</body></html>`, {
+  const n = nextCode(`<!doctype html><html><head></head><body><sn-resource name="doc" src="file:./doc.json"></sn-resource><sn-resource name="other" src="file:./other.json"></sn-resource>${body}</body></html>`, {
     file: `/p/${name.replace(/\W+/g, '-')}.html`, root: '/p', dev: false, prerender: true, componentNames: Object.keys(C),
     helpers: { module: null, names: [], namespaces: {} }, readFile: (p) => { if (p in files) return files[p]!; throw new Error(p); },
     ...(definitions ? { definitions } : {}),
-  });
-  return { html: out.html, module: out.module, early: out.early, runtime: out.runtime, diagnostics: out.diagnostics };
+  }, { split: true, draw: true, shareT: true });
+  return { html: n.parts.html, code: n.page.code, rest: n.page.rest, draw: n.page.draw, runtime: n.parts.runtime, diagnostics: n.parts.diagnostics };
 }
 
 test('pages of every shape, linked: each as compiled on its own', () => {
@@ -63,7 +63,7 @@ test('an action in a definition: refused (its index is not renumbered), and each
   expect(stats.refused.some((r) => r.includes('adds an action'))).toBe(true);
 });
 
-test('a definition with a branch its own state closes: the early file of a page that links it is the one of a page that compiles it', () => {
+test('a definition with a branch its own state closes: the draw module of a page that links it is the one of a page that compiles it', () => {
   const was = C['x-link']!;
   // every link of the tree has a part closed at first, which its own state opens
   C['x-link'] = was.replace('<a data-sn-attr="{ href: node.url }">', '<a data-sn-attr="{ href: node.url }"><b data-sn-state="{ open: false }"><button data-sn-on-click="open = !open">+</button><template data-sn-if="open"><i data-sn-text="node.url"></i></template></b>');
@@ -71,23 +71,23 @@ test('a definition with a branch its own state closes: the early file of a page 
   const page = (name: string, definitions?: Map<string, unknown>) => {
     const files: Record<string, string> = {};
     for (const [k, s] of Object.entries(C)) files[`/p/src/components/${k}.html`] = s;
-    // the tree as embedded data, which the early file renders
-    const out = compile(`<!doctype html><html><head><script type="application/json" data-sn-resource="doc">${JSON.stringify(DOC)}</script></head><body><sn-resource name="doc" src="/api/doc"></sn-resource><x-doc data-sn-with="{ doc }"></x-doc></body></html>`, {
-      file: `/p/${name}.html`, root: '/p', dev: false, prerender: true, componentNames: Object.keys(C), early: { module: null }, moduleSrc: '/page.js',
+    // the tree as embedded data, which the draw module renders
+    const n = nextCode(`<!doctype html><html><head><script type="application/json" data-sn-resource="doc">${JSON.stringify(DOC)}</script></head><body><sn-resource name="doc" src="/api/doc"></sn-resource><x-doc data-sn-with="{ doc }"></x-doc></body></html>`, {
+      file: `/p/${name}.html`, root: '/p', dev: false, prerender: true, componentNames: Object.keys(C), moduleSrc: '/page.js',
       helpers: { module: null, names: [], namespaces: {} }, readFile: (p) => { if (p in files) return files[p]!; throw new Error(p); },
       ...(definitions ? { definitions } : {}),
-    });
-    expect(out.diagnostics.filter((d) => d.severity === 'error').map((d) => d.code + ' ' + d.message)).toEqual([]);
-    return { html: out.html, module: out.module, early: out.early };
+    }, { split: true, draw: true, shareT: true });
+    expect(n.parts.diagnostics.filter((d) => d.severity === 'error').map((d) => d.code + ' ' + d.message)).toEqual([]);
+    return { html: n.parts.html, code: n.page.code, rest: n.page.rest, draw: n.page.draw };
   };
   const definitions = new Map<string, unknown>();
   const stats = { hits: 0, recorded: 0, refused: [] as string[] };
   (globalThis as { __snLink?: typeof stats }).__snLink = stats;
   try {
     const alone = page('a');
-    // the tree is early (its rows over embedded data), the closed part is not
-    expect(alone.early).toContain('each(');
-    expect(alone.early).not.toContain('.open');
+    // the tree is drawn (its rows over embedded data), the closed part is not
+    expect(alone.draw).toMatch(/\bL\([^\n]*\$\.\$r\.doc\.children/);
+    expect(alone.draw).not.toContain('.open');
     for (let round = 0; round < 3; round++) for (const name of ['a', 'b']) expect(page(name, definitions), `${name}, round ${round}`).toEqual(page(name));
   } finally { delete (globalThis as { __snLink?: unknown }).__snLink; C['x-link'] = was; }
   expect(stats.hits).toBeGreaterThan(0);

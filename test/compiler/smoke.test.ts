@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test } from 'vitest';
-import { compile } from '../../src/compiler/index.js';
+import { nextCompile } from '../helpers/next-code.js';
 
 const root = resolve(__dirname, '../fixtures');
 const opts = (file: string) => ({
@@ -11,8 +11,8 @@ const opts = (file: string) => ({
 });
 
 test('contacts example compiles cleanly', () => {
-  const out = compile(readFileSync(`${root}/contacts.html`, 'utf8'), opts('contacts.html'));
+  const out = nextCompile(readFileSync(`${root}/contacts.html`, 'utf8'), opts('contacts.html'));
   console.log(out.html);
-  console.log(out.module);
+  console.log(out.code);
   expect(out.diagnostics).toEqual([]);
 });

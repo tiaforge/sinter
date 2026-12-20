@@ -2,7 +2,7 @@
 // Pages compile in order through one cache of shared definitions, three rounds (seen, recorded, linked), and each must be
 // what it is compiled on its own, the whole result (files, the source map, the diagnostics).
 import { expect, test } from 'vitest';
-import { compile } from '../../src/compiler/index.js';
+import { nextCompile, nextMap } from '../helpers/next-code.js';
 
 const INL = "{ text: 'x-text', link: 'x-link' }";
 const BASE: Record<string, string> = {
@@ -20,7 +20,7 @@ const text = (r: unknown) => JSON.stringify(r, (_, v) => (typeof v === 'function
 function build(page: Page, components: Record<string, string>, definitions?: Map<string, unknown>) {
   const files: Record<string, string> = {};
   for (const [k, s] of Object.entries(components)) files[`/p/src/components/${k}.html`] = s;
-  return compile(`<!doctype html><html lang="en"><head></head><body>${page.res ?? DOC}${page.body ?? TREE}</body></html>`, {
+  return nextCompile(`<!doctype html><html lang="en"><head></head><body>${page.res ?? DOC}${page.body ?? TREE}</body></html>`, {
     file: `/p/${page.name}.html`, root: '/p', dev: false, prerender: true, componentNames: Object.keys(components),
     helpers: { module: null, names: [], namespaces: {} }, readFile: (p) => { if (p in files) return files[p]!; throw new Error(p); },
     ...page.opts, ...(definitions ? { definitions } : {}),
@@ -84,7 +84,7 @@ test('4. source maps: an expression the recording page compiled before the defin
   const components = { ...BASE, ...textWith('<b data-sn-text="doc.title"></b>') }, definitions = new Map<string, unknown>();
   const files: Record<string, string> = {};
   for (const [k, s] of Object.entries(components)) files[`/p/src/components/${k}.html`] = s;
-  const run = (name: string, head: string, before: string, d?: Map<string, unknown>) => compile(`<!doctype html><html lang="en"><head>${head}</head><body>${DOC}${before}${TREE}</body></html>`, {
+  const run = (name: string, head: string, before: string, d?: Map<string, unknown>) => nextCompile(`<!doctype html><html lang="en"><head>${head}</head><body>${DOC}${before}${TREE}</body></html>`, {
     file: `/p/${name}.html`, root: '/p', dev: false, prerender: true, sourcemap: true, componentNames: Object.keys(components),
     helpers: { module: null, names: [], namespaces: {} }, readFile: (p) => { if (p in files) return files[p]!; throw new Error(p); }, ...(d ? { definitions: d } : {}),
   });
@@ -92,8 +92,9 @@ test('4. source maps: an expression the recording page compiled before the defin
   const T = '<title data-sn-text="doc.title">t</title>', LIST = '<ul><template data-sn-for="x in doc.a"><li data-sn-text="x.q"></li></template></ul>';
   run('a', T, '', definitions); run('b', T, '', definitions);
   const got = run('c', '', LIST, definitions), want = run('c', '', LIST);
-  expect(got.module).toEqual(want.module);
-  expect(got.map).toEqual(want.map);
+  expect(got.code).toEqual(want.code);
+  expect(nextMap(want)).not.toBeNull();
+  expect(nextMap(got)).toEqual(nextMap(want));
 });
 
 // ---- 5. the recording page itself: a check a unit leaves for the end of the page reports through the unit's compiler,

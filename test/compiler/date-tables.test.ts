@@ -3,7 +3,8 @@
 // with in a page of one language, in place of an `Intl` formatter. A table is `Intl`'s own text for every date, or
 // there is none.
 import { afterEach, expect, test } from 'vitest';
-import { compile, type CompileOptions } from '../../src/compiler/index.js';
+import type { CompileOptions } from '../../src/compiler/index.js';
+import { nextCode } from '../helpers/next-code.js';
 import { dateStyles, dateTable, dateTablesCode, type DateStyle } from '../../src/compiler/date-tables.js';
 import { config } from '../../src/runtime/config.js';
 import { $dates, date, tableDate } from '../../src/runtime/helpers.js';
@@ -104,25 +105,31 @@ test('$dates: a date style from its table without an Intl formatter; a time, ano
 });
 
 const html = (lang: string, body: string) => `<!doctype html><html${lang ? ` lang="${lang}"` : ''}><head></head><body data-sn-state="{ d: '2026-01-26T00:00:00Z', at: $now }">${body}</body></html>`;
+/** the page built for the next back end: its first-render module (`code`) and its draw module (`draw`) */
 function build(page: string, extra: Partial<CompileOptions> = {}) {
-  const opts: CompileOptions = { file: '/app/index.html', root: '/app', dev: false, readFile: () => '', moduleSrc: '/page.js', helpers: { module: '/h.js', names: [], namespaces: {} }, prerender: true, early: { module: null }, ...extra };
-  const out = compile(page, opts);
-  expect(out.diagnostics.filter((x) => x.severity === 'error')).toEqual([]);
-  return out;
+  const opts: CompileOptions = { file: '/app/index.html', root: '/app', dev: false, readFile: () => '', moduleSrc: '/page.js', helpers: { module: '/h.js', names: [], namespaces: {} }, prerender: true, ...extra };
+  const out = nextCode(page, opts, { split: true, draw: true, shareT: true });
+  expect(out.parts.diagnostics.filter((x) => x.severity === 'error')).toEqual([]);
+  expect(out.page.draw).toBeTruthy();
+  return { code: out.page.code!, draw: out.page.draw! };
 }
 
-test('a page in one language: the early file and the page module read the same tables, and neither imports date()', () => {
+test('a page in one language: the draw module and the first-render module read the same tables, and neither imports date()', () => {
   const out = build(html('en', '<span data-sn-text="date(d, \'long\')"></span><span data-sn-text="date(at)"></span><button data-sn-on-click="d = \'2026-02-01T00:00:00Z\'">x</button>'));
-  const tables = /const date = \$dates\("en", (\{.*\})\);/;
-  // the early file renders only the first (the clock waits for the page module), and still carries both styles
-  expect(out.early).toMatch(/import \{ \$lang, \$dates \} from '@tiaforge-ui\/sinter\/runtime';\n\$lang\("en"\);\nconst date = \$dates\("en", \{ long: \[.*\], medium: \[.*\] \}\);/);
-  expect(out.module).toMatch(/import \{ mount, \$k, rendered, \$lang, \$dates \} from '@tiaforge-ui\/sinter\/runtime';\n\$lang\("en"\);\nconst date = \$dates\("en", \{ long: \[.*\], medium: \[.*\] \}\);/);
-  expect(tables.exec(out.early!)![1]).toBe(tables.exec(out.module)![1]);
+  const tables = /const date = \$dates(?:Draw)?\("en", (\{.*\})\);/;
+  // the draw renders only the first (the clock waits for the first-render module), and still carries both styles
+  expect(out.draw).toMatch(/import \{[^}]*\$datesDraw[^}]*\} from "@tiaforge-ui\/sinter\/next\/helpers";/);
+  expect(out.draw).toMatch(/^const date = \$datesDraw\("en", \{ long: \[.*\], medium: \[.*\] \}\);/m);
+  expect(out.code).toMatch(/import \{ \$lang, \$dates \} from "@tiaforge-ui\/sinter\/next\/helpers";/);
+  expect(out.code).toMatch(/^const date = \$dates\("en", \{ long: \[.*\], medium: \[.*\] \}\);/m);
+  expect(out.code).toContain('$lang("en");');
+  for (const m of [out.draw, out.code]) expect(m).not.toMatch(/import \{[^}]*\bdate\b/);
+  expect(tables.exec(out.draw)![1]).toBe(tables.exec(out.code)![1]);
 });
 
 test('no tables: a page without a language, a language without one, a call with a time, SN_DATE_TABLES=0', () => {
   const body = '<span data-sn-text="date(d, \'long\')"></span><button data-sn-on-click="d = \'2026-02-01T00:00:00Z\'">x</button>';
-  const plain = (out: ReturnType<typeof build>) => { expect(out.early).not.toContain('$dates'); expect(out.module).not.toContain('$dates'); expect(out.early).toMatch(/import \{ date\b/); expect(out.module).toMatch(/\bdate\b.* \} from '@tiaforge-ui\/sinter\/runtime'/); };
+  const plain = (out: ReturnType<typeof build>) => { for (const m of [out.draw, out.code]) { expect(m).not.toContain('$dates'); expect(m).toMatch(/import \{[^}]*\bdate\b[^}]*\} from "@tiaforge-ui\/sinter\/next\/helpers"/); } };
   plain(build(html('', body)));
   plain(build(html('th', body)));
   plain(build(html('en', body.replace("'long'", "'long', 'short'"))));

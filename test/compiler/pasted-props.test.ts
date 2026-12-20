@@ -2,24 +2,24 @@
 // §4). A plain path or a literal goes in bare; where the text after the name would join it (`n.toFixed()` with
 // `n: 1` read as `1.toFixed()`, which does not parse) it is in parentheses (redesign-notes/bugs.md, bug 2).
 import { describe, expect, test } from 'vitest';
-import { compile } from '../../src/compiler/index.js';
+import { nextCompile } from '../helpers/next-code.js';
 
 function run(body: string, files: Record<string, string>) {
   const all: Record<string, string> = {};
   for (const [k, v] of Object.entries(files)) all[`/p/src/components/${k}.html`] = v;
-  return compile(`<!doctype html><html><head></head><body>${body}</body></html>`, {
+  return nextCompile(`<!doctype html><html><head></head><body>${body}</body></html>`, {
     file: '/p/index.html', root: '/p', dev: false, componentNames: Object.keys(files),
     helpers: { module: null, names: [], namespaces: {} }, readFile: (p) => { if (p in all) return all[p]!; throw new Error(`missing ${p}`); },
   });
 }
 const errors = (out: ReturnType<typeof run>) => out.diagnostics.filter((d) => d.severity === 'error').map((d) => `${d.code} ${d.message}`);
-/** the page module's functions, each of which must parse */
+/** the page's compiled functions (next's code holds each as written), each of which must parse */
 const fns = (out: ReturnType<typeof run>) => {
-  const m = /const fns = \[\n([\s\S]*?)\n\];/.exec(out.module);
-  expect(m).not.toBeNull();
+  const all = out.fns.join(',\n');
   // eslint-disable-next-line no-new-func -- the test only parses the compiled functions
-  expect(() => new Function(`return [${m![1]}]`)).not.toThrow();
-  return m![1]!;
+  expect(() => new Function(`return [${all}]`)).not.toThrow();
+  for (const f of out.fns) expect(out.code).toContain(f);
+  return all;
 };
 // (a written state keeps the bindings in the browser: their code is in the page module)
 const LIVE = (inner: string) => `<div data-sn-state="{ s: 0 }">${inner}<button data-sn-on-click="s++" data-sn-text="s"></button></div>`;
