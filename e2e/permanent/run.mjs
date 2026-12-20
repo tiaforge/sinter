@@ -105,7 +105,19 @@ for (const name of browsers) {
     if (process.env.CI) failed++;
     continue;
   }
-  const page = await browser.newPage();
+  // a page whose `goto` returns once the swap is installed: on the next back end the nav file (rt/swap.ts) loads after
+  // the page's rest module, once the page has settled, and a click before it has run is a page load (CONTRACT.md
+  // "Swaps"); the steps below click as soon as the title is right
+  const open = async () => {
+    const p = await browser.newPage(), go = p.goto.bind(p);
+    p.goto = async (...a) => {
+      const r = await go(...a);
+      await p.waitForFunction(() => !document.getElementById('sn-n') || self.sn$N, null, { timeout: 5000 }).catch(() => {});
+      return r;
+    };
+    return p;
+  };
+  const page = await open();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   // a page load the browser makes (the swap's own fetch is not one)
@@ -252,7 +264,7 @@ for (const name of browsers) {
   } catch (e) { steps.push(`✗ ${e.message.split('\n')[0]}`); failed++; }
 
   // the page's scroll position and the history (a fresh page: the first one's history is long)
-  const p2 = await browser.newPage();
+  const p2 = await open();
   p2.on('pageerror', (e) => errors.push(e.message));
   const y = () => p2.evaluate(() => Math.round(scrollY));
   const near = (a, b) => Math.abs(a - b) <= 2;
@@ -372,7 +384,7 @@ for (const name of browsers) {
   } catch (e) { steps.push(`✗ ${e.message.split('\n')[0]}`); failed++; }
 
   // the second review's findings, each as found
-  const p3 = await browser.newPage();
+  const p3 = await open();
   // (WebKit reports the other origin's script whose integrity does not match as an error of the page, as on a load)
   p3.on('pageerror', (e) => e.message === 'Cannot load script due to integrity mismatch' || errors.push(e.message));
   const at = (path, title) => p3.waitForFunction(([p, t]) => location.pathname === p && document.title === t, [path, title], { timeout: 5000 }).catch(() => {});
@@ -574,7 +586,7 @@ for (const name of browsers) {
 
     // a swap that cannot (the next page answers an error) loads instead: the load still morphs from the link's row
     // (the names each page gives, as the transition captures them)
-    const p5 = await browser.newPage();
+    const p5 = await open();
     p5.on('pageerror', (e) => errors.push(e.message));
     try {
       await p5.addInitScript(() => addEventListener('pagereveal', (e) => {
@@ -600,7 +612,7 @@ for (const name of browsers) {
   // headed: a load out of the app (a page that opts out), then Back: the swapped document from the
   // back/forward cache, as it was, or a load of that entry; either is right, which one is reported
   if (process.env.HEADED) {
-    const p4 = await browser.newPage();
+    const p4 = await open();
     p4.on('pageerror', (e) => errors.push(e.message));
     try {
       await p4.goto(base + '/');
