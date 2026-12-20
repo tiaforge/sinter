@@ -10,6 +10,7 @@
 import * as parse5 from 'parse5';
 import { apiOrigins, runtimeApi, type ApisDef } from '../../compiler/apis.js';
 import { dateTablesCode } from '../../compiler/date-tables.js';
+import { nsLocal } from '../../compiler/expr.js';
 import type { CompileOptions, CompiledParts, HelperManifest } from '../../compiler/types.js';
 import { localSignIn } from '../../compiler/url-code.js';
 import { compactIR, type IR, type ResourceDef } from '../../ir.js';
@@ -626,7 +627,8 @@ function imports(parts: GenParts, used: number[], im: Imports, opts: GenOpts, la
     im.from(o?.module ?? helpers.module, o?.name ?? h, h);
   }
   for (const [ns, members] of Object.entries(parts.namespaces)) for (const m of members) {
-    const local = `${ns}$${m}`;
+    // (a nested content id's entry, `m.inbox.unread`, is `m$inbox$$unread`: the compiler's name for it)
+    const local = nsLocal(ns, m);
     if (!ids.has(local)) continue;
     const info = helpers?.namespaces[ns];
     if (info?.module.startsWith('sinter:content/')) {

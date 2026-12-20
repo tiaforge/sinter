@@ -24,6 +24,14 @@ test('m.key() with {param}s, in the page\'s language; a missing translation is t
   expect(texts()).toEqual(['People', 'Hello Ada', 'Only in English', 'en']);
 });
 
+test('a nested id over data (`m.inbox.unread`): its entry is declared and formats as the state changes', async () => {
+  const { settle } = await render(`<body data-sn-state="{ n: 1 }"><p id="u" data-sn-text="m.inbox.unread({ n })"></p><button id="b" data-sn-on-click="n++">+</button></body>`, { messages: { en: { 'inbox.unread': '{n} unread', 'inbox.title': 'Inbox' } } });
+  expect(document.getElementById('u')!.textContent).toBe('1 unread');
+  document.getElementById('b')!.click();
+  await settle();
+  expect(document.getElementById('u')!.textContent).toBe('2 unread');
+});
+
 test('a page has one language: writing `$locale` is SN203', async () => {
   await expect(render('<button data-sn-on-click="$locale = \'en\'">en</button>', { messages, locale: 'de' }))
     .rejects.toThrow(/SN203.*`\$locale` is this page's language \(`de`/s);

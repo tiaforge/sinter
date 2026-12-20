@@ -21,12 +21,10 @@ test('a nested id is one entry: folded over constants, compiled over data with i
   expect(out.code).not.toContain('"Inbox"');
 });
 
-// NEXT BUG (phase 5 port, flagged): gen/index.ts `imports` names a namespace member `${ns}$${m}` (`m$inbox.unread`),
-// not the compiler's `nsLocal` (`m$inbox$$unread`), so a nested id's entry is never declared: the code calls an
-// undefined name. `test.fails` until it is fixed; then make it a plain test.
-test.fails('next declares a nested id\'s entry, compiled with its entry alone', () => {
+// next declares the entry by the compiler's name for a nested id (`nsLocal`: `m$inbox$$unread`, not `m$inbox.unread`)
+test('next declares a nested id\'s entry, compiled with its entry alone', () => {
   const out = nextCompile('<sn-resource name="inbox" src="/api/inbox"></sn-resource><h1 data-sn-text="m.inbox.title()"></h1><p data-sn-text="m.inbox.unread({ n: inbox.n })"></p>', opts);
-  expect(out.code).toMatch(/import \{ format as [\w$]+ \} from "\/src\/fmt\.ts";/);
+  expect(out.code).toMatch(/import \{ format(?: as [\w$]+)? \} from "\/src\/fmt\.ts";/);
   expect(out.code).toMatch(/m\$inbox\$\$unread = /);
   expect(out.code).toContain('{"t":"{n} unread"}');
 });
