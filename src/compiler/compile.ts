@@ -208,7 +208,7 @@ export interface Ctx {
   form?: boolean;
 }
 
-/** The query parameters `paginate` adds to a request, by mode (`runtime/pages.ts`), and the cursor's fields. */
+/** The query parameters `paginate` adds to a request, by mode (`shared/pages.ts`), and the cursor's fields. */
 /** `paginate`, read (`pageSpec`): the cursor and the model with where they are written in the attribute */
 export interface PageSpec {
   mode: Paginate['mode'];

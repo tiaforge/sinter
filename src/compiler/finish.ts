@@ -18,7 +18,7 @@ import type { Code } from './diagnostics.js';
 import { resourceReads, prune } from './embed-reads.js';
 import { pickFields } from './plain-data.js';
 import { unembedded, signedOut, preloadLinks } from './bindings.js';
-import { pageParams, firstParams } from '../runtime/pages.js';
+import { pageParams, firstParams } from '../shared/pages.js';
 import { localSignIn, preconnects } from './url-code.js';
 import { signInWire } from './apis.js';
 import { inLanguage, inPoint } from '../locales.js';

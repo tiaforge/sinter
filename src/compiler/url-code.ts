@@ -1,7 +1,7 @@
 // URL templates as code: links and requests the compiled page fills, and the requests a page can start early.
 import type { UrlTemplate, ResourceDef, SyncDef } from '../ir.js';
-import { firstParams } from '../runtime/pages.js';
-import { withParams } from '../runtime/url.js';
+import { firstParams } from '../shared/pages.js';
+import { withParams } from '../shared/url.js';
 import { inLanguage } from '../locales.js';
 import type { CompileOptions } from './types.js';
 

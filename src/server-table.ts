@@ -1,6 +1,6 @@
 // The server layer's path table (src/server.ts): apart from it so that test/server/cases.test.ts runs it on the
 // shared cases (test/fixtures/server-cases.json, `match`) without it being the `./server` entry's API.
-import { segments, segsMatch } from './runtime/url.js';
+import { segments, segsMatch } from './shared/url.js';
 
 /**
  * Paths to rules, the first in their order: exact paths and literal patterns in maps (by the path's

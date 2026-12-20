@@ -2,7 +2,7 @@
 import { isElement, attr, setAttr, type P5Element, type P5Node, type P5Parent } from './dom.js';
 import type { Binding } from '../ir.js';
 import { isPrimitive } from './plain-data.js';
-import { STYLE_BAD, urlAllowed } from '../runtime/security.js';
+import { STYLE_BAD, urlAllowed } from '../shared/safe.js';
 import { proc } from './proc.js';
 
 /** a binding that cannot be written ahead */

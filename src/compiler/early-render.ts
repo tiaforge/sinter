@@ -7,7 +7,7 @@
 // page module; an element that is missing is skipped.
 import { parseExpression } from './parse.js';
 import type { EarlyIR, NodeDef } from '../ir.js';
-import { URL_ATTR } from '../runtime/security.js';
+import { URL_ATTR } from '../shared/safe.js';
 
 /**
  * A literal start that fixes the URL's scheme, which is what the browser's check (`urlAllowed`)

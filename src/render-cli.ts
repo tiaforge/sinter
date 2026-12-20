@@ -12,7 +12,7 @@ import { componentBase } from './components-build.js';
 import { pagePaths } from './page-paths.js';
 import { lazyReachOf, project as readProject, viteProject } from './project.js';
 import { componentOfHtml } from './lazy-build.js';
-import { segments, segsMatch } from './runtime/url.js';
+import { segments, segsMatch } from './shared/url.js';
 import { withInertPlugin } from './helpers-node.js';
 import { args } from './args.js';
 import { componentScript } from './components-build.js';

@@ -87,7 +87,7 @@ import * as syncOpenRt from '../next/rt/sync-open.js';
 import { env as rtEnv, setEnv } from '../next/rt/env.js';
 import { R, type Wrap } from '../next/rt/req.js';
 import { schemesOf } from '../shared/safe.js';
-import type { RuntimeWarning } from '../dev.js';
+import type { RuntimeWarning } from '../shared/dev.js';
 import type { Transport } from '../next/rt/types.js';
 
 const RT = '@tiaforge-ui/sinter/next/';

@@ -5,7 +5,7 @@ import { urlArrays } from './finish.js';
 import { settingsOf, loadsLate, preloaded } from './bindings.js';
 import { nsLocal } from './expr.js';
 import { BUILTIN_CALL, memberNames, namesIn } from './code-text.js';
-import { firstParams } from '../runtime/pages.js';
+import { firstParams } from '../shared/pages.js';
 import { fieldsOnly } from './expr-queries.js';
 import { parseExpression } from './parse.js';
 import { shows } from './status-eval.js';

@@ -6,8 +6,8 @@
 // The same layer as packages/sinter-axum and packages/sinter-aspnetcore, option for option; the URLs come
 // from the browser runtime's own code (runtime/url.ts), so the request the server makes for a placeholder
 // is the one the page would have made.
-import { lists } from './runtime/lists.js';
-import { expand, readUrl, withParams } from './runtime/url.js';
+import { lists } from './shared/lists.js';
+import { expand, readUrl, withParams } from './shared/url.js';
 import { pathTable as table } from './server-table.js';
 import { chooseLanguage, requestLanguages, segmentOf, type Locales } from './locales.js';
 
