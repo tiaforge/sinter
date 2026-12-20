@@ -18,7 +18,7 @@ const pw = createRequire(join(here, '../../package.json'))('playwright');
 if (spawnSync('npx', ['vite', 'build', '--logLevel', 'warn'], { cwd: here, stdio: 'inherit' }).status) process.exit(1);
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
-let slow = false, plainA = false, failB = false;
+let slow = false, plainA = false, failB = false, slowNav = false;
 /**
  * Another origin's module script in B's body, as a CDN injects one (Cloudflare's analytics beacon): `/control/beacon-ok`
  * one that runs (it counts its runs), `-blocked` one that does not load (an extension blocks it), `-sri` one whose
@@ -52,6 +52,9 @@ const server = createServer(async (req, res) => {
   if (path === '/control/fail-b') { failB = true; res.writeHead(204); return res.end(); }
   if (failB && path === '/b/') { failB = false; res.writeHead(500, { 'Content-Type': 'text/html' }); return res.end('<!doctype html><title>error</title><p>error</p>'); }
   if (path.startsWith('/control/beacon-')) { beacon = path.slice('/control/beacon-'.length); res.writeHead(204); return res.end(); }
+  // `/control/slow-nav`: the next nav file answers 600 ms late (the page shows before a swap can take a click)
+  if (path === '/control/slow-nav') { slowNav = true; res.writeHead(204); return res.end(); }
+  if (slowNav && /^\/assets\/app-nav-/.test(path)) { slowNav = false; await new Promise((r) => setTimeout(r, 600)); }
   // `/control/slow`: the next page answers 600 ms late (a second click while the swap fetches)
   if (path === '/control/slow') { slow = true; res.writeHead(204); return res.end(); }
   if (slow && extname(path) === '' && path !== '/control/') { slow = false; await new Promise((r) => setTimeout(r, 600)); }
@@ -107,7 +110,10 @@ for (const name of browsers) {
   }
   // a page whose `goto` returns once the swap is installed: on the next back end the nav file (rt/swap.ts) loads after
   // the page's rest module, once the page has settled, and a click before it has run is a page load (CONTRACT.md
-  // "Swaps"); the steps below click as soon as the title is right
+  // "Swaps"); the steps below click as soon as the title is right. A load the browser makes otherwise (a reload, a
+  // traversal that loads its entry, a link that loads) is waited for the same way by the steps' `ready` and `at`: the
+  // title is right before the nav file has run (CI, Chromium: the swap after the traversal that loads clicked first, a
+  // page load, "Back after a swapped Back reads $url again: marker null")
   const open = async () => {
     const p = await browser.newPage(), go = p.goto.bind(p);
     p.goto = async (...a) => {
@@ -268,7 +274,7 @@ for (const name of browsers) {
   p2.on('pageerror', (e) => errors.push(e.message));
   const y = () => p2.evaluate(() => Math.round(scrollY));
   const near = (a, b) => Math.abs(a - b) <= 2;
-  const ready = (path, title) => p2.waitForFunction(([p, t]) => location.pathname === p && document.title === t, [path, title], { timeout: 5000 }).catch(() => {});
+  const ready = (path, title) => p2.waitForFunction(([p, t]) => location.pathname === p && document.title === t && (!document.getElementById('sn-n') || self.sn$N), [path, title], { timeout: 5000 }).catch(() => {});
   try {
     // what this browser does on a reload of a page without sinter (headless WebKit restores nothing)
     await p2.goto(base + '/control/');
@@ -387,7 +393,7 @@ for (const name of browsers) {
   const p3 = await open();
   // (WebKit reports the other origin's script whose integrity does not match as an error of the page, as on a load)
   p3.on('pageerror', (e) => e.message === 'Cannot load script due to integrity mismatch' || errors.push(e.message));
-  const at = (path, title) => p3.waitForFunction(([p, t]) => location.pathname === p && document.title === t, [path, title], { timeout: 5000 }).catch(() => {});
+  const at = (path, title) => p3.waitForFunction(([p, t]) => location.pathname === p && document.title === t && (!document.getElementById('sn-n') || self.sn$N), [path, title], { timeout: 5000 }).catch(() => {});
   const view = () => p3.evaluate(() => ({ path: location.pathname, marker: window.__marker ?? null, index: navigation.currentEntry?.index, entries: history.length, q: document.getElementById('q')?.textContent ?? null }));
   try {
     // a traversal that cannot swap is a reload of that entry, not a new one
@@ -399,6 +405,8 @@ for (const name of browsers) {
     await at('/plain/', 'Plain');
     const before = await view();
     await p3.request.post(base + '/control/plain-a');
+    // (its nav file late: the next step clicks only once it has run, else the click is a page load)
+    await p3.request.post(base + '/control/slow-nav');
     await Promise.all([p3.waitForEvent('load', { timeout: 5000 }), p3.evaluate(() => history.go(-2))]);
     await at('/', 'A: Alpha');
     const back = await view();
