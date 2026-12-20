@@ -52,3 +52,25 @@ export function pageMap(code: string, fns: readonly string[], sources: FnSources
   const mappings = Array.from(rows, (r) => (r ?? []).join(',')).join(';');
   return { version: 3, sources: files, sourcesContent: files.map((f) => (f === self ? code : sources.content[f] ?? '')), names: [], mappings };
 }
+
+/** A function the draw module inlined (emit-draw.ts `DrawText`): only what the map needs of it. */
+interface Inlined { i: number; text: string; from: number; subs: number[]; sc: string }
+
+/**
+ * The functions and sources `pageMap` reads for a page's draw module: `fns` and, after them, each function the draw
+ * inlined as it wrote it (its body, `$` its scope's name), with its function's source, the inlined expressions' places
+ * moved as the text moved. No byte of the module changes: the map finds these texts as it finds a function.
+ */
+export function drawSources(fns: readonly string[], sources: FnSources, texts: readonly Inlined[]): { fns: string[]; sources: FnSources } {
+  const out = { fns: [...fns], sources: { ...sources, fns: [...sources.fns] } };
+  for (const t of texts) {
+    const src = sources.fns[t.i];
+    if (!src) continue;
+    // (a place in the function to its place in the text: `(` before the body, each `$` before it now `sc`)
+    const move = (k: number) => 1 + (k - t.from) + t.subs.filter((s) => s < k - t.from).length * (t.sc.length - 1);
+    const parts = src.parts?.flatMap((p) => (p.at < t.from ? [] : [{ ...p, at: move(p.at), len: move(p.at + p.len) - move(p.at) }]));
+    out.fns.push(t.text);
+    out.sources.fns.push({ ...src, ...(parts ? { parts } : {}) });
+  }
+  return out;
+}

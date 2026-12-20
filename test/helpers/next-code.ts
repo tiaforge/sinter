@@ -5,7 +5,7 @@
 import { compileParts, type CompileOptions, type CompiledParts } from '../../src/compiler/index.js';
 import { canonical } from '../../src/compiler/canon.js';
 import { generatePage, type GenOpts, type GeneratedPage } from '../../src/next/gen/index.js';
-import { pageMap } from '../../src/next/gen/map.js';
+import { drawSources, pageMap } from '../../src/next/gen/map.js';
 import type { SourceMap } from '../../src/compiler/sourcemap.js';
 import { compactIR, type IR } from '../../src/ir.js';
 
@@ -47,7 +47,10 @@ export function nextOf(parts: CompiledParts, opts: Partial<CompileOptions>, gen:
 
 /** the source map of `code` (one of `n`'s modules) back to the page's HTML, as a build with `build.sourcemap` writes it */
 export function nextMap(n: NextCode, code = n.page.code ?? ''): SourceMap | null {
-  return n.parts.sources ? pageMap(code, n.parts.fns, n.parts.sources) : null;
+  if (!n.parts.sources) return null;
+  // (the draw module: with the functions it inlined, as the build maps it, plugin.ts `drawSrc`)
+  const s = code === n.page.draw && n.page.drawTexts ? drawSources(n.parts.fns, n.parts.sources, n.page.drawTexts) : { fns: n.parts.fns, sources: n.parts.sources };
+  return pageMap(code, s.fns, s.sources);
 }
 
 /**

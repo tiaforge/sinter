@@ -36,7 +36,15 @@ export interface Draw {
    * attribute: their tags (`lateOnly`)
    */
   late?: string[];
+  /** the functions it inlined, as it wrote them (gen/map.ts `drawSources`: the source map finds them as it finds a function) */
+  texts?: DrawText[];
 }
+
+/**
+ * A function the draw module inlined (`fns[i]`'s body with its scope's name for `$`): `text`, as written; `from`, where
+ * the body starts in the function; `subs`, where in the body each `$` was replaced by `sc`.
+ */
+export interface DrawText { i: number; text: string; from: number; subs: number[]; sc: string }
 
 /** What the draw emitter reads (gen/index.ts gives it). */
 export interface DrawIn {
@@ -151,16 +159,16 @@ const readsClock = (f: string): boolean => /\$\.\$now\b|\$\.\$meta(?:\.[\w$]+|\[
 
 export function emitDraw(d: DrawIn): Draw {
   try {
-    const ids: number[] = [], late: string[] = [];
-    const code = emit(d, ids, late);
-    return { code, ids, ...(code.includes('.snE = 1') ? { r: true as const } : {}), ...(late.length ? { late } : {}) };
+    const ids: number[] = [], late: string[] = [], texts: DrawText[] = [];
+    const code = emit(d, ids, late, texts);
+    return { code, ids, ...(code.includes('.snE = 1') ? { r: true as const } : {}), ...(late.length ? { late } : {}), ...(texts.length ? { texts } : {}) };
   } catch (e) {
     if (e instanceof Skip) return { code: null, reason: e.message };
     throw e;
   }
 }
 
-function emit(d: DrawIn, out: number[], lateOut: string[]): string {
+function emit(d: DrawIn, out: number[], lateOut: string[], texts: DrawText[]): string {
   const { ir, im } = d;
   // (a use's `cmp` binding with an early renderer: in the draw, its props alone, the class left out)
   const rs = renderersOf(d), fns = rs.size ? d.fns.map((f, i) => rs.get(i)?.f ?? f) : d.fns, rn = new Map<string, string>();
@@ -340,7 +348,12 @@ function emit(d: DrawIn, out: number[], lateOut: string[]): string {
     // (inside `draw` its locals are in scope: a body that names one stays a module-level function)
     const own = new Set([...bare.matchAll(/\(([^()]*)\)\s*=>|([A-Za-z_$][\w$]*)\s*=>/g)].flatMap((x) => (x[1] ?? x[2]!).split(',').map((p) => p.trim().replace(/\s*=.*$/, ''))));
     if ([...bare.matchAll(new RegExp(`${NAME_START}[A-Za-z_$][\\w$]*`, 'g'))].some((x) => LOCALS.has(x[0]) && !own.has(x[0]))) continue;
-    const at = (sc: string) => `(${body.replace(dollar, () => sc)})`;
+    const at = (sc: string) => {
+      const text = `(${body.replace(dollar, () => sc)})`;
+      // (as written, for the source map; a function an early renderer rewrote is not the compiler's text)
+      if (fns[i] === d.fns[i]) texts.push({ i, text, from: fns[i]!.length - body.length, subs: [...body.matchAll(dollar)].map((x) => x.index!), sc });
+      return text;
+    };
     const x = new RegExp(`${L.X!.replace(/\$/g, '\\$')}\\((\\w+), (.+?), ${n.replace(/\$/g, '\\$')}, (\\$\\w*)(, "[^"]*")?\\);`), call = new RegExp(`${n.replace(/\$/g, '\\$')}\\((\\$\\w*)\\)`);
     for (const ls of code) for (let j = 0; j < ls.length; j++) {
       if (!re.test(ls[j]!)) continue;

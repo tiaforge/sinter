@@ -4,6 +4,7 @@ import type { CompileOptions } from '../../src/compiler/index.js';
 import type { SourceMap } from '../../src/compiler/sourcemap.js';
 import { compactIR } from '../../src/ir.js';
 import { nextCode, nextMap } from '../helpers/next-code.js';
+import { drawSources } from '../../src/next/gen/map.js';
 
 const files: Record<string, string> = {
   '/p/src/components/x-row.html': '<template data-sn-props="{ q: string }"><p>\n  <b data-sn-text="q.toUpperCase()"></b></p></template>',
@@ -94,6 +95,28 @@ describe('source maps', () => {
     const n = nextCode(page, opts({ prerender: true, helpers: { module: '/h.js', names: ['twice'], namespaces: {} } }), { split: true, draw: true });
     expect(n.page.draw).toContain('twice(');
     expect(origin(n.page.draw!, nextMap(n, n.page.draw!)!, '({ n: 2 })')).toEqual({ file: '/p/page.html', line: 1, col: 21 });
+  });
+
+  test('the draw module\'s bindings map to their attributes: what it inlined, its scope for `$`, as each function', () => {
+    // (persisted: not known at build, so drawn; the list's rows draw with the row's `$`)
+    const page = '<div data-sn-state="{ n: 2 }" data-sn-persist="k">\n  <p data-sn-text="twice(n)"></p>\n  <ul><template data-sn-for="x in [n, 4]"><li data-sn-text="twice(x) + n"></li></template></ul></div>';
+    const n = nextCode(page, opts({ dev: false, prerender: true, helpers: { module: '/h.js', names: ['twice'], namespaces: {} } }), { split: true, draw: true });
+    const draw = n.page.draw!, map = nextMap(n, draw)!;
+    expect(draw).toContain('((twice($1.$s0.n)))');
+    expect(origin(draw, map, 'twice($1.$s0.n)')).toEqual({ file: '/p/page.html', line: 2, col: 20 });
+    expect(origin(draw, map, 'twice($.x) + $.$s0.n')).toEqual({ file: '/p/page.html', line: 3, col: 61 });
+    expect(origin(draw, map, '[$1.$s0.n, 4]')).toEqual({ file: '/p/page.html', line: 3, col: 35 });
+    // the module's bytes are the same with and without the map
+    expect(nextCode(page, opts({ dev: false, sourcemap: false, prerender: true, helpers: { module: '/h.js', names: ['twice'], namespaces: {} } }), { split: true, draw: true }).page.draw).toBe(draw);
+  });
+
+  test('an inlined function\'s parts move with its text (a `$` written as the scope\'s longer name)', () => {
+    const fns = ['($) => (f($.a) + $.b.c)'], at = fns[0]!.indexOf('$.b.c');
+    const sources = { fns: [{ file: '/p/x.html', line: 1, col: 5, parts: [{ file: '/p/y.html', line: 7, col: 3, at, len: 5 }] }], content: {} };
+    const text = '((f($12.a) + $12.b.c))';
+    const s = drawSources(fns, sources, [{ i: 0, text, from: 7, subs: [3, 10], sc: '$12' }]);
+    expect(s.fns).toEqual([...fns, text]);
+    expect(s.sources.fns[1]).toEqual({ file: '/p/x.html', line: 1, col: 5, parts: [{ file: '/p/y.html', line: 7, col: 3, at: text.indexOf('$12.b.c'), len: 7 }] });
   });
 });
 

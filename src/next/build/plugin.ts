@@ -29,7 +29,7 @@ import type { Diagnostic } from '../../compiler/diagnostics.js';
 import { generatePage, PREFETCH_MARK } from '../gen/index.js';
 import { cmpGated, FIRST_MARK } from '../gen/emit-draw.js';
 import { RT } from '../gen/imports.js';
-import { pageMap } from '../gen/map.js';
+import { drawSources, pageMap } from '../gen/map.js';
 import { stylesInSheet, withHead, withScripts, withoutModule } from './html.js';
 import type { EarlyConfig } from '../gen/inline.js';
 import { cspPlugin, type CspOption } from './csp.js';
@@ -422,6 +422,8 @@ interface PageCode {
   drawR?: true;
   /** with `sourcemap`: the compiled functions and their sources (`Job.src`) */
   src?: { fns: string[]; sources: FnSources } | null;
+  /** with `sourcemap` and a draw module: `src` with the functions the draw inlined, as it wrote them (map.ts `drawSources`) */
+  drawSrc?: { fns: string[]; sources: FnSources };
   /** the page's literal `<html lang>` (what the messages module's `getLocale()` reads; `NextDeps.fold`) */
   lang?: string | null;
   /** with a draw module: its first frame waits for data the draw cannot draw (`waitsForData`), so the first-render
@@ -555,7 +557,7 @@ export function nextBackend(deps: NextDeps): NextBackend {
     const style = !o.dev && g.css && !stylesInSheet(parts.html) ? g.css : null;
     pages.set(rel, code === null ? null : {
       code, rest: g.rest ?? null, whole: g.rest ? renderModule(generatePage(parts, { ...opts, ...(draw ? { draw: true, shareT: true } : {}), ...(g.dataT ? { dataT: g.dataT } : {}) }).code!, o.config ?? null) : code, late: later, draw: draw ? g.draw! : null, ...(draw && g.drawR ? { drawR: true as const } : {}),
-      ...(headCode ? { head: headCode } : {}), ...(!o.dev && parts.features?.includes('transition') ? { morph: true } : {}), ...(style ? { style } : {}), ...(o.swapList && !o.dev ? { swap: o.swapList, ...(g.early?.nav ? { navEarly: g.early.nav } : {}), ...(g.streams ? { navStreams: g.streams } : {}) } : {}), ...(parts.sources ? { src: { fns: parts.fns, sources: parts.sources } } : {}), lang: (o.locale && o.locale.prefix !== false ? o.locale.name : parts.lang) ?? null,
+      ...(headCode ? { head: headCode } : {}), ...(!o.dev && parts.features?.includes('transition') ? { morph: true } : {}), ...(style ? { style } : {}), ...(o.swapList && !o.dev ? { swap: o.swapList, ...(g.early?.nav ? { navEarly: g.early.nav } : {}), ...(g.streams ? { navStreams: g.streams } : {}) } : {}), ...(parts.sources ? { src: { fns: parts.fns, sources: parts.sources }, ...(draw && g.drawTexts ? { drawSrc: drawSources(parts.fns, parts.sources, g.drawTexts) } : {}) } : {}), lang: (o.locale && o.locale.prefix !== false ? o.locale.name : parts.lang) ?? null,
       waits: draw && waitsForData(parts.ir.resources, new Set([...drawnEarly(g.early?.early ?? [], parts), ...(g.early?.linked ?? [])])),
     });
     // the CSS branches' rules join the page's paint stylesheet (no inline <style>) when its own CSP governs styles
@@ -755,7 +757,7 @@ export function nextBackend(deps: NextDeps): NextBackend {
         job.rel = rel;
         job.src = p.src ?? null;
         job.dynBy = new Map();
-        if (p.draw) { job.code = p.draw; job.drawing = true; try { draw = await one(); } finally { job.drawing = false; } job.draw = true; job.clock = p.draw.includes('self.sn$t'); job.er = !!p.drawR; }
+        if (p.draw) { job.code = p.draw; job.drawing = true; job.src = p.drawSrc ?? job.src; try { draw = await one(); } finally { job.drawing = false; job.src = p.src ?? null; } job.draw = true; job.clock = p.draw.includes('self.sn$t'); job.er = !!p.drawR; }
         if (p.rest) {
           // the first script as it is (what it holds), the rest module against it, then the first script again with
           // what the rest module reads from it and the rest module's URL

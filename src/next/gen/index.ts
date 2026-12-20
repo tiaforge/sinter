@@ -25,7 +25,7 @@ import { emitHandlers } from './emit-act.js';
 import { earlyHead, type EarlyConfig, type EarlyHead } from './inline.js';
 import { plan } from './plan.js';
 import { noBuild } from './kept.js';
-import { cmpGated, emitDraw, skipDraw, type Draw } from './emit-draw.js';
+import { cmpGated, emitDraw, skipDraw, type Draw, type DrawText } from './emit-draw.js';
 import { Imports, NAME_START, RT, type Format } from './imports.js';
 import { SUBMIT_MARK, markAt, shortHtml } from './tpl-html.js';
 import { tplData } from './tpl-data.js';
@@ -169,6 +169,8 @@ export interface GeneratedPage {
   drawR?: true;
   /** with a draw module that paints nothing, only because of `data-sn-early="off"`: the uses' tags (SN551, emit-draw.ts `lateOnly`) */
   drawLate?: string[];
+  /** with a draw module: the functions it inlined, as it wrote them (gen/map.ts `drawSources`, its source map) */
+  drawTexts?: DrawText[];
   /**
    * with `swap`, a page with streams: its constant stream URLs with the names their events map (`0` for a URL over
    * state: any), as the nav file's `y` (rt/swap.ts: a swap's handover of streams), a JS literal
@@ -489,7 +491,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     '',
   ].join('\n');
   const streams = opts.swap && ir.syncs?.length ? `[${[...[...opens].map(([u, n]) => `[${u},${JSON.stringify([...n])}]`), ...(dynamic ? ['0'] : [])].join(',')}]` : null;
-  return { code, ...(split ? { rest: restCode } : {}), ...(streams ? { streams } : {}), html: withTemplates(br?.html ?? html, templates.map((x, i) => (data.has(i) ? null : x)), draw?.code ? draw.ids ?? [] : null), templates, ...(data.size ? { dataT: [...data] } : {}), imports: im.specifiers(), todo, ...(opts.branches ? { css: br?.css ?? '', head: flags, notes: br?.notes ?? [] } : {}), ...(early ? { early } : {}), ...(draw ? { draw: draw.code, ...(draw.reason ? { drawReason: draw.reason } : {}), ...(draw.ids ? { drawT: draw.ids } : {}), ...(draw.r ? { drawR: true as const } : {}), ...(draw.code && draw.late ? { drawLate: draw.late } : {}) } : {}) };
+  return { code, ...(split ? { rest: restCode } : {}), ...(streams ? { streams } : {}), html: withTemplates(br?.html ?? html, templates.map((x, i) => (data.has(i) ? null : x)), draw?.code ? draw.ids ?? [] : null), templates, ...(data.size ? { dataT: [...data] } : {}), imports: im.specifiers(), todo, ...(opts.branches ? { css: br?.css ?? '', head: flags, notes: br?.notes ?? [] } : {}), ...(early ? { early } : {}), ...(draw ? { draw: draw.code, ...(draw.reason ? { drawReason: draw.reason } : {}), ...(draw.ids ? { drawT: draw.ids } : {}), ...(draw.r ? { drawR: true as const } : {}), ...(draw.code && draw.late ? { drawLate: draw.late } : {}), ...(draw.code && draw.texts ? { drawTexts: draw.texts } : {}) } : {}) };
 }
 
 /**
