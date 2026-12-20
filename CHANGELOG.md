@@ -15,12 +15,89 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ## Unreleased
 
+### Breaking
+
+- **A new back end builds and runs every page.** `sinter()` now compiles each page into generated code in classic
+  script files: one head file shared by every page (`assets/app-head-<hash>.js`, parser-blocking, before the
+  stylesheets: the facts for CSS branches, the `data-sn-signed-in` guard and the early requests, no app code), a draw
+  script per page (`assets/<page>-draw-<hash>.js`, `async`) that paints the first frame, a first-render file the
+  draw inserts once the page is parsed (the runtime, your config module and the page's mount; it adopts what the
+  draw drew), a rest file with handlers, actions and what only an interaction opens, and with `swap` a nav file per
+  app (`assets/app-nav-<hash>.js`). They replace the early script, the head scripts, the page's module scripts and
+  `modulepreload` links, the dictionary files and `<link data-sn-shared>`. Locale-redirect pages load one shared
+  `assets/sn-go-<hash>.js`, and sinter writes no inline script. The old back end is removed, and there is no option
+  to go back to it: an app that cannot move yet stays on 0.24. Servers, CDN rules or caching that match the old
+  file names, and scripts that read the build's log lines, need updating
+  ([first paint](docs/first-paint.md#what-runs-before-the-first-paint)).
+- **Templates move to the end of `<body>`.** A built page now ends with `<template id="sn-t-<n>">` elements and
+  `sn-d`, `sn-f` and `sn-r`, which hold the draw's start mark and the first-render and rest files' script tags. The
+  page clones them instead of parsing HTML from strings, so it works under Trusted Types without a policy. An HTML
+  post-processor, sanitizer or server layer that drops, moves or rewrites `<template>` elements breaks the page:
+  leave them in place ([first paint](docs/first-paint.md#templates-at-the-end-of-the-body),
+  [security](docs/security.md#csp-and-trusted-types)).
+- **`sinter({ firstPaint: false })` is a build error.** The build now decides per page: a page whose draw would show
+  none of its content gets no draw script (its HTML is its first frame, and its first-render file loads `async`),
+  and a page whose first frame waits only for data its HTML preloads gets its first-render file preloaded at low
+  priority beside the draw. Reserved space for lists is always on. Remove the option; `firstPaint: { budget }` stays
+  ([first paint](docs/first-paint.md#turning-it-off)).
+- **`src/sinter.early.ts` is not run.** There is no early script for it to run in: the first app code a page runs
+  is the config module, which the first-render file imports before the page mounts. Builds, the dev server and
+  `render()` warn with `SN550`, an error in strict mode, so a strict build of an app that has the file fails. Move its
+  `configure(...)` call (`locale`, `request`, …) into `src/sinter.config.ts` and delete the file
+  ([SN550](docs/diagnostics.md#sn550-early-module-unused), [first paint](docs/first-paint.md#no-early-module)).
+- **`firstPaint: { budget }` (`SN523`) applies to the draw script.** It counts each page's draw script plus the
+  shared head file (gzip), where it counted the early script plus the head script. The draw script carries the
+  helpers it calls and the early renderers of the components it draws, so a page that draws a heavy renderer can go
+  over (RealWorld's article with embedded data and `<md-view>`'s renderer: about 27 kB). `SN523` is still an error in
+  strict mode. Raise the budget, add `data-sn-early="off"` to the heavy use, or list its package in `sinter({ lazy })`
+  ([SN523](docs/diagnostics.md#sn523-first-paint-budget), [first paint](docs/first-paint.md#size)).
+- **The testing API.** `render(html, { backend })` and `renderBackend` are removed. `render(html, { firstPaint: {
+  early } })` and `firstPaint(html, { early })` are removed (an app's `src/sinter.early.ts` is not run, `SN550`).
+  `afterEarly` is renamed `afterDraw`, with no alias: `render(html, { firstPaint: { afterDraw } })` runs it between
+  the draw and the mount. `Rendered.app` is now a `TestApp` (`app.page` is the page scope, `app.resource(name)` a
+  resource as app code gets it; the old app's internals, such as `app.fns`, are gone), and `Rendered.page` is new,
+  `{ ir }`, the page as compiled. `render()` produces the new back end's markup (anchors, marks, templates at the end
+  of the body): snapshot tests of rendered HTML need updating. `sinter render`'s output is unchanged
+  ([testing](docs/testing.md#render)).
+- **On pages that swap, app modules with exports run again for each swapped-in page** (`swap: true`). Each page's
+  file holds its own copy of the app's modules. A module that exports nothing and does something at its top level
+  (an island) still runs once per document; a module with exports runs per page, so listeners and timers it adds at
+  its top level are added again, and so is a module that exports nothing but imports one that keeps state. The
+  build and the dev server warn with `SN549`, which strict mode does not promote. Move the top-level code into a
+  module that exports nothing, imported from the config module, or keep the state on the document
+  (`globalThis.x ??= new Map()`) ([swaps](docs/navigation.md#swaps), [SN549](docs/diagnostics.md#sn549-swap-module-effects)).
+- **Package exports.** The `./runtime` export and the `./runtime/*` entry points are removed, except
+  `./runtime/components` (the base of component scripts) and `./runtime/lazy`, which now map to the new runtime;
+  `./ws` and `./retry` stay, on the new runtime. TODO(c10): the exact list of removed export keys.
+- **`compile()`'s result** no longer has the old back end's page and early modules (`module`, `early`, `core`,
+  `earlyRuntime`, …). TODO(c10): the exact list of removed fields.
+
 ### Added
 
+- `SN551`: a page whose draw script paints nothing only because a component use has `data-sn-early="off"`. The draw
+  renders a resource's data and a component with a script, so the attribute often costs the first frame for nothing.
+  Builds and the dev server warn; strict mode does not promote it, since the attribute may be meant. Remove the
+  attribute where the use may paint first ([SN551](docs/diagnostics.md#sn551-early-off-empty-draw),
+  [components](docs/components.md#leaving-a-component-out-of-the-first-frame)).
+- `configure({ early: { safe: true } })` or `configure({ early: { headers: { … } } })` in the config module says what
+  your `request` middleware does to the head file's early requests: it passes them on unchanged, or adds only these
+  constant headers. The build reads it, and sends the requests early again whatever the middleware; without it, an
+  app with middleware sends early only an API's token requests and the operations its spec says are public, as
+  before ([first paint](docs/first-paint.md#request-middleware-and-sign-in),
+  [configuration](docs/configuration.md#the-config-module)).
+- `firstPaint(html, { url })` in the testing module draws the first frame as at that address: `$url`, its query and
+  the route's parameters read it ([testing](docs/testing.md#firstpaint)).
+- `sinter({ csp })`: sinter writes no inline script, so its own code needs only `script-src 'self'`. The build hashes
+  a page's inline scripts (your own, the Speculation Rules) into the policies you have (a CSP `<meta>`,
+  `public/_headers`) and writes `.sinter/csp.json` for sinter-axum's `Csp` and Sinter.AspNetCore's `UseSinterCsp`.
+  By default no `<meta>` is added (in Chrome one stops the preload scanner); `csp: {}` adds one to the pages no policy
+  of yours covers ([security](docs/security.md#content-security-policy)).
+- The build warns for each page whose preloaded font files (`fonts.preload`) weigh more than its scripts and data
+  (gzip): without the preload, its text paints sooner in the fitted fallback ([configuration](docs/configuration.md#fonts)).
 - `sinter({ compute: ['md.parse'] })`, with `embed: true`: a server layer runs the listed helpers and writes their
   results into the page. A `data-sn-let` or a prop that calls a helper of a [lazy package](docs/lazy.md#helpers-that-wait)
   waits for the package, so it was never in the first frame; when the call's arguments are embedded data and
-  constants, the build now gives it a placeholder of its own, and with the result in the page the early script paints
+  constants, the build now gives it a placeholder of its own, and with the result in the page the draw script paints
   the let and nothing loads or parses for it. Without a result (no server layer, no worker, a time limit, data that
   has changed since) the let waits as before. `@tiaforge-ui/sinter/server` runs the helpers itself, in the server's own thread, on data up to
   `computeMaxBytes` (128 kB by default; larger data is left to the browser); `sinter-axum`
@@ -31,6 +108,67 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Changed
 
+- **What paints the first frame.** The head file runs before the stylesheets load: it decides the CSS branches (a
+  `data-sn-if` over a stored token or a `$url` parameter has every variant in the HTML, and the head file picks one
+  before the body is parsed), sends the visitor to sign in on a guarded page, and starts the early requests. The draw
+  script then paints the page from build-time plans, once it is parsed: messages, persisted values, `$url`, helpers
+  and formatters, embedded data, `cache` rows, early responses that have arrived, next-page data and components'
+  early renderers. When the stylesheets and the HTML come before the draw script, the browser may paint the HTML's
+  static frame first; the CSS branches and reserved space keep the drawn content from moving it. The first render
+  adopts the drawn nodes without rendering them again ([first paint](docs/first-paint.md#what-runs-before-the-first-paint)).
+- **Early renderers run in the draw script**, where the draw draws a use, and only those pages' draw scripts carry
+  them. The draw script is `async`, so a renderer no longer blocks the parser: the page's static HTML can paint before
+  it, and the content follows when the draw runs, with nothing shifted. A use whose props wait for data the draw does
+  not have does not bundle the renderer. `this.early` means the same as before
+  ([early renderers](docs/components.md#early-renderers)).
+- **Requests that read state are no longer sent early.** The head file sends only requests whose URL and `when` read
+  the URL, constants and a stored token. A request that reads state, a persisted value, `$now`, a helper or another
+  resource is sent by the first-render file. A resource that only dialogs read is neither preloaded nor requested
+  early; the page requests it with low priority ([first paint](docs/first-paint.md#requests-start-early)).
+- **Pages that read `$locale`** are drawn in the page's language when the app has no locale source of its own. With
+  `configure({ locale })`, bindings over `$locale` are left to the first render, and a page whose state or resources
+  read `$locale` gets no draw script ([first paint](docs/first-paint.md#what-runs-before-the-first-paint)).
+- **`data-sn-early="off"`** still leaves a use out of the first frame, and out of the page's draw script, at any depth
+  ([components](docs/components.md#leaving-a-component-out-of-the-first-frame)).
+- **`compileHints`** puts V8's `//# allFunctionsCalledOnLoad` at the start of each page's first-render and rest files,
+  which hold the runtime and the page's code. The draw script is not hinted ([configuration](docs/configuration.md#checks)).
+- **The messages a page's code calls** are compiled into its draw, first-render and rest files per page and language:
+  there is no dictionary file and no dictionary in the page ([messages](docs/messages.md#where-the-texts-are)).
+- **Swaps:**
+  - A swap brings the next page's own head nodes: its title, its data, and what a layout's head slot renders for
+    that page ([swaps](docs/navigation.md#swaps)).
+  - A kept element's (`data-sn-permanent`) rows and branches are handed to the next page as the same nodes, so focus,
+    a selection, a scroll position or media inside a row stay; a branch of the other side is replaced.
+  - Another origin's module scripts on the next page (an analytics beacon a CDN injects) run after the swap, once per
+    document, as on a load. It is the one script element sinter makes from code. Under
+    `require-trusted-types-for 'script'` its URL goes through your default policy; with none, or one that refuses
+    it, the script is left out with a console warning and the swap goes on, where it used to load the page
+    ([security](docs/security.md#csp-and-trusted-types)).
+  - A swap that has to load its page instead starts the load and ends its own navigation quietly: no
+    `sinter: loaded instead` error reaches the page or its error monitoring.
+  - Swaps start once the page's code has loaded the nav file: a link clicked before then loads the page. With the
+    pointer resting on a link for 65 ms, the next page's HTML is fetched ahead.
+  - In Firefox, swaps run the next page's code from a list of the app's script files in each page's head
+    (`<template id="sn-s">`, about 70 bytes gzip). With a relative `base`, a page's list is relative to it, so the swaps
+    reach the pages at its folder depth and above; a deeper page is a page load.
+  - Next-page data is not requested between pages that swap: the swap requests the next page's data itself as it
+    starts ([next-page data](docs/navigation.md#next-page-data)).
+  - Known gap: a page with no head file (no CSS branch over the URL or a token, no sign-in guard, no early request)
+    holds nothing for a morph on a page load, so a load of it fades instead of morphing from the clicked link's row,
+    unless its code has run by the first paint. That includes a swap that loads its page instead (an error page,
+    `data-sn-swap="off"`). A head file for such pages would cost a render-blocking request on every first visit
+    ([page transitions](docs/navigation.md#page-transitions)).
+- **Back and Forward** to a page without `cache` restore its resources as they were left when its rest file
+  arrives, not as the page mounts ([Back and Forward](docs/resources.md#back-and-forward)).
+- **A `304`** to a resource's own load of a versioned URL counts as unchanged. An app's own `request()` to the same
+  URL still gets the `304` as an error ([resources](docs/resources.md)).
+- **A helper in a binding can run twice at mount**: once for the draw or the first paint pass and once when the page
+  is wired. Keep helpers pure and cheap.
+- **`relative()`** over embedded data is drawn with the browser's clock, and the draw also shows a paginated list's
+  loading branch, its pager fields and `$meta.<name>.loadedAt` ([first paint](docs/first-paint.md#loading-branches)).
+- Unchanged for apps: `<body data-sn-failed>` (a server that ended the page with its error text) still stops the
+  page from loading its code or drawing; the dev server's write-through trace (`console.debug`, one line per
+  application) is as before; `data-sn-early="off"` and `<sn-resource early="off">` are respected as before.
 - On a page in one language, a date in a date style alone (`date(v)`, `date(v, 'long')`) is formatted from patterns the
   build reads off `Intl` in Node and writes into the page's scripts, not with an `Intl` formatter in the browser. The
   build keeps a style's patterns only if they give `Intl`'s own text for every date it samples, so the dates read as
@@ -38,10 +176,9 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   for the page's language (Chromium for Icelandic, Welsh or Georgian, which it formats in English) now shows the
   language's own dates. Dates with a time, `relative()`, `number()` and `bytes()` are `Intl`'s as before, and so are
   languages with another calendar or other digits ([expressions](docs/expressions.md#date-styles-from-the-build)).
-- A component's [early renderer](docs/components.md#early-renderers) in a branch or a row runs before its root is in
-  the document: the early script fills the rows first and inserts them together. A renderer that only fills the root
-  from its props, as the contract asks, is not affected; one that measured the root or looked up from it finds nothing
-  there.
+- A component's [early renderer](docs/components.md#early-renderers) in a branch or a row may run before its root is
+  in the document. A renderer that only fills the root from its props, as the contract asks, is not affected; one that
+  measured the root or looked up from it finds nothing there.
 
 - A component script of a [component library in `lazy`](docs/lazy.md#component-scripts) no longer waits for the
   library's entry module. It is still a chunk of its own, loaded when its component first renders, and it brings
@@ -72,14 +209,21 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Performance
 
-- The early script builds no `Intl` formatter for a date style on a page in one language (above). The first formatter
-  a document builds costs the browser about 10 ms, about 40 ms on a CPU slowed 4×, and it was spent before the first
-  paint: on the RealWorld example with embedded data, the script that runs before the first paint went from 67 to
-  31 ms on the home page and from 95 to 56 ms on the article page (CPU slowed 4×), and the page module builds none at
-  mount either ([first paint](docs/first-paint.md#the-early-script)).
-- The early script renders rows and branches before they are in the document and inserts each list in one step, finds
-  the page's anchors without visiting an element twice, and keeps no record per binding and element: about a tenth
-  less script before the first paint on RealWorld's home page.
+- **The new back end against 0.24**, as measured while it was built (throttled phone profile: 4× CPU, 150 ms round
+  trip, 1.6 Mbit/s; each figure from the build that introduced the change; a full comparison at this release's commit
+  is still to come):
+  - RealWorld's article with embedded data and `<md-view>`'s early renderer, cold load, 7 runs: first paint 884 →
+    480 ms, largest paint 884 → 668 ms, content shown 885 → 662 ms, no layout shift in either.
+  - The weather example, Lighthouse 12 mobile, 6 runs: performance 100 in 5 runs (97 once; 0.24: 100 in 5, 99 once),
+    first contentful paint about 900 ms instead of 1,270, largest paint about 1,490 ms instead of 1,560.
+  - js-framework-benchmark: 8.3 kB of JavaScript instead of 11.7, and less heap for 10,000 rows. Script time per
+    operation is level with 0.24 on most operations; at 1× CPU appending 1,000 rows takes 25% more script time,
+    creating 10,000 rows 7% and clearing 5%, the totals within noise (run counts not recorded).
+- **`compileHints`** on the new back end, Caley's mail page (a mail client, 11 runs): the main thread spends 83 ms
+  compiling instead of 235, and the largest paint comes 56 ms sooner than without the hint.
+- No `Intl` formatter is built for a date style on a page in one language (above). The first formatter a document
+  builds costs the browser about 10 ms, about 40 ms on a CPU slowed 4×, which a page whose only formatting is date
+  styles no longer spends ([first paint](docs/first-paint.md#what-runs-before-the-first-paint)).
 - sinter-axum can gzip the pages itself: `.gzip(true)` compresses each page's HTML between its placeholders once, at
   `build()`, and only the data per request, still streamed head first. On the RealWorld example it served 1.6x
   (home) to 2.2x (article) the pages per second of compressing whole pages with `CompressionLayer`, for responses
