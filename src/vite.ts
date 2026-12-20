@@ -79,8 +79,8 @@ export interface SinterOptions extends ProjectOptions {
    */
   firstPaint?: boolean | { budget?: number };
   /**
-   * the back end the pages run on (default `'main'`): `'next'` is the generated page code of
-   * docs/proposals/next-backend.md, not implemented yet. `SINTER_BACKEND` in the environment overrides it.
+   * the back end the pages run on (default `'next'`, the generated page code of docs/proposals/next-backend.md;
+   * `'main'`, the interpreter, until phase 5 removes it). `SINTER_BACKEND` in the environment overrides it.
    */
   backend?: Backend;
   /**

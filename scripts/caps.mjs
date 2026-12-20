@@ -7,7 +7,7 @@
 //   npm run caps -- --report             print the tables (the default; never fails)
 //   npm run caps -- --check              also exit 1 on a cap overrun or a structure problem
 //   --app <name>                         only this app (repeatable): realworld, weather
-//   --backend main|next                  sets SINTER_BACKEND for the builds (default: the environment's, else main)
+//   --backend main|next                  sets SINTER_BACKEND for the builds (default: the environment's, else next)
 //   --json <file>                        writes the reports as JSON (for the byte gates)
 // An app whose directory does not exist yet (weather, before it is ported) is skipped with a line.
 import { execFileSync } from 'node:child_process';
@@ -85,7 +85,7 @@ try {
     const violations = checkCaps(app, pages, fileGz);
     const mixed = Object.entries(fileGroups).filter(([, g]) => mixesRenderers(g.keys())).map(([f]) => f);
 
-    console.log(`== ${app} (${rel}, backend ${process.env.SINTER_BACKEND || 'main'}): before first render, gzip -9 per file, summed`);
+    console.log(`== ${app} (${rel}, backend ${process.env.SINTER_BACKEND || 'next'}): before first render, gzip -9 per file, summed`);
     console.log(`${pad('page', 22)} files  inline B  ${'raw B'.padStart(7)}  ${'gzip B'.padStart(7)}  cap    ${'paint B'.padStart(7)}  ${'script B'.padStart(8)}  ${'tpl B'.padStart(6)}  (gzip B: scripts + templates; before first paint: the head file + a draw script + inline scripts; main: all scripts)`);
     for (const p of pages) {
       const cap = CAPS.firstRender[app]?.[p.page];

@@ -1,30 +1,34 @@
 {
+ ".sinter/csp.json": {
+  "sha256": "48912b90367b61bc061cefa395ab4d320b520c067a0ed7be4886d1667989fdbb",
+  "bytes": 499
+ },
  "_redirects": {
   "sha256": "e37f8354d5a5e82c275876cb00462682a96b587a256a04443ad190827b813904",
   "bytes": 96
  },
- "assets/other-BviDVCoQ.js": {
-  "sha256": "0ef9236369f61aaf73d0514d1081a465990aa4484f8fdf8941879c0b91041182",
-  "bytes": 17708
+ "assets/other-VuMc3Yqf.js": {
+  "sha256": "56e31cdd8a9f3906447bd3086071571e992e0a8eacf0e192f43e9a08010714d7",
+  "bytes": 1811
  },
- "assets/other-head-i1V0FHcO.js": {
-  "sha256": "8b557414770ec57a288e22b5263c5ab3501b52c3e079246a6765388808ecbe8f",
-  "bytes": 952
+ "assets/other-draw-Oi7bP_Wc.js": {
+  "sha256": "3a2edb3ff59c5b73439162f6df2bbcbca3548f0afa40096471acf93738786065",
+  "bytes": 718
  },
- "assets/sinter-head-aIMFXm-E.js": {
-  "sha256": "6883055e6f8448368a618da7f52e56cbe82ab2f989f40c62d6465b1dc592d60b",
-  "bytes": 3942
+ "assets/sn-go-F2apKSQD.js": {
+  "sha256": "1766a92924030dd9bb37ae12353c463d1a698d1345fe95fbad6107ff6b0756ba",
+  "bytes": 893
  },
  "index.html": {
   "sha256": "2142f23209763de29c5db8b28d0be923ad6f788d3fe950f71af68aeb6e131262",
   "bytes": 413
  },
  "other.html": {
-  "sha256": "37a03b85158f2a9d63b8335d3a3ceba3362f3ddae1518cbc89d7caaa101bc852",
-  "bytes": 335
+  "sha256": "b92af883330a06e95d2ac8e7cd5ab8175abf92700ab3ae4123c34a1b789c61f5",
+  "bytes": 327
  },
  "other/index.html": {
-  "sha256": "1dc98b35bcea3699914ecab323508697728d8d94f3d87468e8f2f7b2c9e9600f",
-  "bytes": 703
+  "sha256": "4174a8ace7c34b0cb45bd8ae7f3026ca92e93548c882f887acd9c138ca13cf07",
+  "bytes": 572
  }
 }

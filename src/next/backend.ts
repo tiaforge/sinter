@@ -7,7 +7,7 @@ import type { Switches } from '../compiler/proc.js';
 export type Backend = 'main' | 'next';
 
 /** The back end used when neither the option nor `SINTER_BACKEND` names one. Flipping the default is this line. */
-export const DEFAULT_BACKEND: Backend = 'main';
+export const DEFAULT_BACKEND: Backend = 'next';
 
 const check = (v: unknown, where: string): Backend | undefined => {
   if (v === undefined || v === '') return undefined;

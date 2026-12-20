@@ -182,7 +182,7 @@ test('`delivery: \'header\'`: a rules file at the site root, no inline script; `
 test('a page that uses data-sn-transition gets the hold script in its own head script, before its page module; others do not', async () => {
   const page = join(root, 'index.html');
   const original = readFileSync(page, 'utf8');
-  if (process.env.SINTER_BACKEND == 'next') {
+  if (resolvedBackend() == 'next') {
     // (next: the trigger in the page's function of the build's head file, before the draw script it holds; the naming
     // at the end of the draw script: src/next/build/hold.ts, test/next/build/hold.test.ts)
     const files = (dir: string) => {
