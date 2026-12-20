@@ -1414,6 +1414,11 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   globals reset (`sn$q`, `sn$e` 0; `sn$si` gone; `sn$T` the `sn-t-N` templates the new
   body has: no draw runs on a swap), `sn$b` (a traversal: res-cache.ts / res-back.ts restore on Back and Forward), the next page's head function (facts, guard, early
   requests), then its mount. `sn-page` on `document` after each swap (and once when the nav file starts).
+- A swap that cannot take its page loads it instead (swap.ts `fail`, main's). Before the URL commits (a link, its
+  `precommitHandler`), the load starts at once and aborts the swap's navigation, so the swap fails no navigation with
+  an error of its own: Firefox reported that error as the page's uncaught error while the page was still there (CI,
+  e2e/swap-csp "errors: [\"sinter: loaded instead\"]"; test/vite/swap-load-instead.test.ts). After the URL commits
+  (a traversal, or a navigation that cannot be canceled), the handler throws, as main's does, and a reload follows.
 - What a load of the next page requests first, a swap requests at once (a swap is not slower than a load; RealWorld
   home → article shown 1076 ms before, a load 747). The nav file's list has, by page, its first-render file (`f`, its
   URL from the base; none for a relative base) and its early requests (`e`: gen/inline.ts `EarlyHead.nav`, the head

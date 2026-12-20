@@ -657,7 +657,15 @@ export function swap(list: SwapPage[], h?: StreamHooks): void {
     e.intercept({
       scroll: 'manual',
       focusReset: document.activeElement?.closest(`[${KEPT}]`) ? 'manual' : 'after-transition',
-      ...(kind != 'traverse' && e.cancelable ? { async precommitHandler() { if ((await ready()) === false && !e.signal.aborted) fail(); } } : {}),
+      // (before the URL commits, the load starts at once and aborts this navigation quietly. Firefox reported a
+      // precommitHandler that throws as the page's uncaught error while the page was still there: CI, e2e/swap-csp
+      // "errors: [\"sinter: loaded instead\"]". It throws only where the load did not take over)
+      ...(kind != 'traverse' && e.cancelable ? { async precommitHandler() {
+        if ((await ready()) !== false || e.signal.aborted) return;
+        s.skip = u.href;
+        go(u.href, kind, trigger);
+        if (!e.signal.aborted) throw Error('sinter: loaded instead');
+      } } : {}),
       async handler() {
         const commit = await ready();
         if (commit === false && !e.signal.aborted) fail();
