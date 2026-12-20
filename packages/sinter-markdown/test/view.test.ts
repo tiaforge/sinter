@@ -148,7 +148,7 @@ test('the script and the components write the same DOM for every document, under
 }, 120_000);
 
 // A document embedded in the page (`data-sn-resource`, what sinter-axum writes): <md-view>'s early renderer
-// (md-view.early.ts) builds it before the first paint, and the page module's instance keeps those elements.
+// (md-view.early.ts), run by the page's draw module, builds it before the page module loads, and the page module's instance keeps those elements.
 test('an embedded document renders in the first paint through the early renderer, and the page module adopts it', async () => {
   const tree = trees[1]![1];
   const head = (data: string) => `<meta http-equiv="Content-Security-Policy" content="${CSP}"><script type="application/json" data-sn-resource="doc">${data}</script>`;
@@ -157,8 +157,8 @@ test('an embedded document renders in the first paint through the early renderer
   const dir = join(e.root, 'dist');
   try {
     await build({ root: e.root, logLevel: 'silent', plugins: [sinter({ libraries: ['@tiaforge-ui/sinter-markdown'] })], build: { outDir: dir, emptyOutDir: true } });
-    // the renderer is in this page's early file only
-    const heads = (f: string) => [...readFileSync(join(dir, f), 'utf8').matchAll(/src="\/(assets\/[^"]+-head-[^"]+\.js)"/g)].map((m) => readFileSync(join(dir, m[1]!), 'utf8')).join('\n');
+    // the renderer is in this page's draw module only (sinter's src/next/rt/CONTRACT.md, "Draw pass" 13)
+    const heads = (f: string) => [...readFileSync(join(dir, f), 'utf8').matchAll(/src="\/(assets\/[^"]+-draw-[^"]+\.js)"/g)].map((m) => readFileSync(join(dir, m[1]!), 'utf8')).join('\n');
     expect(heads('index.html')).toContain('md-table');
     expect(heads('other.html')).not.toContain('md-table');
     const srv = createServer((req, res) => {
@@ -177,19 +177,28 @@ test('an embedded document renders in the first paint through the early renderer
         const p = await browser.newPage();
         const errors: string[] = [];
         p.on('pageerror', (x) => errors.push(x.message));
-        // what the first paint has: the document as the parse ends (the page module mounts after it; the early script
-        // rendered the root when the parser closed it, as the paragraph after it began), and every change
-        // to the root's children from then on
-        await p.addInitScript(() => {
-          const w = window as never as { __at: { n: number; first: Element | null } | null; __changes: number };
-          w.__changes = 0;
-          document.addEventListener('DOMContentLoaded', () => {
-            const md = document.getElementById('b')!;
-            w.__at = { n: md.children.length, first: md.firstElementChild };
-            new MutationObserver((rs) => { w.__changes += rs.length; }).observe(md, { childList: true });
-          });
+        // what the first paint has: the document once the draw module has run (sinter's src/next/rt/CONTRACT.md,
+        // "Draw pass" 1 and 13: the page's async draw script runs the early renderer where it draws the root), with
+        // the page module held back until then so that only the draw can have filled it; then every change to the
+        // root's children from then on
+        const held: (() => void)[] = [];
+        let hold = true;
+        await p.route(/\/assets\/.+\.js$/, async (route) => {
+          if (hold && !/-draw-/.test(route.request().url())) await new Promise<void>((r) => held.push(r));
+          await route.continue();
         });
-        await p.goto(base + file);
+        await p.goto(base + file, { waitUntil: 'commit' });
+        // the draw module sets its queue when it draws (CONTRACT.md "Draw pass" 3)
+        await p.waitForFunction(() => document.getElementById('b') && Array.isArray((window as never as { sn$q?: unknown }).sn$q));
+        await p.evaluate(() => {
+          const w = window as never as { __at: { n: number; first: Element | null }; __changes: number };
+          const md = document.getElementById('b')!;
+          w.__changes = 0;
+          w.__at = { n: md.children.length, first: md.firstElementChild };
+          new MutationObserver((rs) => { w.__changes += rs.length; }).observe(md, { childList: true });
+        });
+        hold = false;
+        for (const r of held.splice(0)) r();
         await p.waitForFunction(() => document.querySelectorAll('#b > *').length > 5);
         // the page module has mounted, and its instance has connected
         await p.waitForTimeout(300);

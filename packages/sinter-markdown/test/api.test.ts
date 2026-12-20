@@ -114,11 +114,12 @@ describe.each((['eager', 'lazy'] as const))('the parser %s', (kind) => {
   });
 });
 
-/** the page module of a build, and the other chunks */
+/** the page's own scripts (its draw module, first-render script and rest module), and the other chunks */
 const chunks = (dir: string) => {
-  const entry = /<script type="module"[^>]*src="\/([^"]+)"/.exec(readFileSync(join(dir, 'index.html'), 'utf8'))![1]!;
+  const own = [...readFileSync(join(dir, 'index.html'), 'utf8').matchAll(/<script\b[^>]*\bsrc="\/(assets\/[^"]+\.js)"/g)].map((m) => m[1]!);
+  expect(own.length).toBeGreaterThan(0);
   const all = readdirSync(join(dir, 'assets')).filter((f) => f.endsWith('.js')).map((f) => `assets/${f}`);
-  return { entry: readFileSync(join(dir, entry), 'utf8'), others: all.filter((f) => f !== entry).map((f) => readFileSync(join(dir, f), 'utf8')) };
+  return { entry: own.map((f) => readFileSync(join(dir, f), 'utf8')).join('\n'), others: all.filter((f) => !own.includes(f)).map((f) => readFileSync(join(dir, f), 'utf8')) };
 };
 // the entity table is the parser's largest part: where it is, the parser is
 const PARSER = /AElig/;
