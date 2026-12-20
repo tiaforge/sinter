@@ -8,7 +8,8 @@ import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { afterAll, describe, expect, test } from 'vitest';
 import { project, viteProject, type ProjectOptions } from '../src/project.js';
-import { compile, formatDiagnostic, type Diagnostic } from '../src/compiler/index.js';
+import { compile, formatDiagnostic, type CompileOptions, type Diagnostic } from '../src/compiler/index.js';
+import { nextCode } from './helpers/next-code.js';
 import { check, findTsc } from '../src/check/index.js';
 import { satisfies, sinterVersion } from '../src/libraries.js';
 import { lazyHelpers } from '../src/lazy-build.js';
@@ -36,8 +37,10 @@ function build(root: string, html: string, options: ProjectOptions = { libraries
   const p = project(root, options);
   const file = join(root, 'index.html');
   writeFileSync(file, html);
-  const out = compile(html, { file, root, dev: false, helpers: p.helpers, actions: p.actions, readFile: p.readFile, componentNames: p.componentNames, libraries: p.libraries, ...(more.check ? { check: true } : {}) });
-  return { p, out, diagnostics: [...p.diagnostics, ...out.diagnostics] };
+  const opts: CompileOptions = { file, root, dev: false, helpers: p.helpers, actions: p.actions, readFile: p.readFile, componentNames: p.componentNames, libraries: p.libraries, ...(more.check ? { check: true } : {}) };
+  const out = compile(html, opts);
+  // (`code`: the page's module as the next back end generates it, compiled when read)
+  return { p, out, diagnostics: [...p.diagnostics, ...out.diagnostics], code: () => nextCode(html, opts).code };
 }
 const codes = (ds: Diagnostic[]) => ds.map((d) => d.code);
 const pkgJson = (o: object) => JSON.stringify({ version: '1.0.0', type: 'module', peerDependencies: { '@tiaforge-ui/sinter': '*' }, ...o });
@@ -138,7 +141,7 @@ describe('the components', () => {
         's/components/internal/f-row/f-row.html': '<template data-sn-props=""><p class="row">row</p></template>',
       },
     });
-    const { p, out, diagnostics } = build(root, page('<app-box></app-box>'), { libraries: ['@t/folders'] });
+    const { p, out, diagnostics, code } = build(root, page('<app-box></app-box>'), { libraries: ['@t/folders'] });
     expect(diagnostics).toEqual([]);
     const [l] = p.libraries;
     expect([l!.public, l!.internal]).toEqual([['f-panel'], ['f-row']]);
@@ -146,7 +149,7 @@ describe('the components', () => {
     // the app's, the public and the internal component, each from its folder
     expect(out.html).toMatch(/<div class="box"><section class="panel"[^>]*><p class="row">row<\/p><\/section><\/div>/);
     // the script beside the HTML in its folder runs per instance
-    expect(out.module).toContain('/s/components/f-panel/f-panel.ts');
+    expect(code()).toContain('/s/components/f-panel/f-panel.ts');
     expect(readFileSync(join(root, 'src/sinter.components.d.ts'), 'utf8')).toContain('components/f-panel/f-panel.ts`');
   });
 
@@ -406,9 +409,9 @@ test('lazy helper modules: a library\'s helper module that reaches a lazy packag
   // a page calls it in a let: it waits for the module
   const file = join(root, 'index.html');
   const html = page('<div data-sn-state="{ s: \'x\' }"><p data-sn-let="{ v: heavy.read(s) }" data-sn-text="v"></p></div>');
-  const out = compile(html, { file, root, dev: false, helpers: p.helpers, actions: p.actions, readFile: p.readFile, componentNames: p.componentNames, libraries: p.libraries, lazy: p.lazy, lazyModule: lh.reach });
-  expect(out.diagnostics).toEqual([]);
-  expect(out.module).toMatch(/import\(["']@t\/heavy["']\)/);
+  const opts: CompileOptions = { file, root, dev: false, helpers: p.helpers, actions: p.actions, readFile: p.readFile, componentNames: p.componentNames, libraries: p.libraries, lazy: p.lazy, lazyModule: lh.reach };
+  expect(compile(html, opts).diagnostics).toEqual([]);
+  expect(nextCode(html, opts).code).toMatch(/import\(["']@t\/heavy["']\)/);
 });
 
 test('`sinter render` finds a library component\'s script and runs it', async () => {
@@ -429,7 +432,9 @@ describe('a package namespace by its declaring modules (section 8\'s per-module 
     const p = project(root, o);
     const file = join(root, 'index.html');
     const lh = lazyHelpers(root, p.lazy, undefined, p.libraries);
-    return compile(html, { file, root, dev: false, helpers: p.helpers, actions: p.actions, readFile: p.readFile, componentNames: p.componentNames, libraries: p.libraries, lazy: p.lazy, lazyModule: lh.reach });
+    const opts: CompileOptions = { file, root, dev: false, helpers: p.helpers, actions: p.actions, readFile: p.readFile, componentNames: p.componentNames, libraries: p.libraries, lazy: p.lazy, lazyModule: lh.reach };
+    // (`code`: the page's module as the next back end generates it, compiled when read)
+    return Object.assign(compile(html, opts), { code: () => nextCode(html, opts).code });
   };
 
   test('the lazy rule per module: the plain member is an ordinary helper, the one that reaches the lazy package waits', () => {
@@ -444,9 +449,10 @@ describe('a package namespace by its declaring modules (section 8\'s per-module 
       <p data-sn-let="{ w: ui.words(s) }" data-sn-text="w?.length"></p></div>`));
     expect(out.diagnostics).toEqual([]);
     // the plain member from its own module; the other module loads when the let first needs it
-    expect(out.module).toContain('outline as ui$outline } from "/node_modules/@fixture/ui/sinter/outline.ts"');
-    expect(out.module).toMatch(/import\("\/node_modules\/@fixture\/ui\/sinter\/parse\.ts"\)/);
-    expect(out.module).not.toMatch(/from "\/node_modules\/@fixture\/ui\/sinter\/parse\.ts"|from "@fixture\/ui"/);
+    const code = out.code();
+    expect(code).toContain('outline as ui$outline } from "/node_modules/@fixture/ui/sinter/outline.ts"');
+    expect(code).toMatch(/import\("\/node_modules\/@fixture\/ui\/sinter\/parse\.ts"\)/);
+    expect(code).not.toMatch(/from "\/node_modules\/@fixture\/ui\/sinter\/parse\.ts"|from "@fixture\/ui"/);
   });
 
   test('the lazy member in a binding is SN324; the plain one is not', () => {

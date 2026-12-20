@@ -3,6 +3,7 @@
 // in the first frame, and the page module adopts it instead of adding it after the paint.
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { firstPaint, mockRequests, render } from '../../src/testing/index.js';
+import { nextCode } from '../helpers/next-code.js';
 
 const PAGE = (res = '', cond = '$meta.c.loading && !c.length') => `<!doctype html><html><head></head><body>
   <sn-resource name="c" src="/api/c" select="c" key="id" ${res}></sn-resource>
@@ -103,18 +104,15 @@ test('the whole status, as a helper reads it: every field as at mount', async ()
   expect(loading()).not.toBeNull();
 });
 
-test('with next-page data in the app, the early binding first checks this tab holds no prefetched or cached rows; the when is the early table\'s', async () => {
-  const { compile } = await import('../../src/compiler/index.js');
-  const opts = { file: '/app/index.html', root: '/app', dev: false, readFile: () => '', moduleSrc: '/page.js', helpers: { module: null, names: [], namespaces: {} }, prerender: true, early: { module: null }, observe: true };
+test('with next-page data in the app, the early binding first checks this tab holds no prefetched rows; the when is the early table\'s', () => {
+  // (next: the draw module; without next-page data it reads no prefetched entry)
+  const opts = { file: '/app/index.html', root: '/app', dev: false, readFile: () => '', moduleSrc: '/page.js', helpers: { module: null, names: [], namespaces: {} }, prerender: true };
   const html = PAGE('when="$url.go"');
-  const plain = compile(html, opts).early!, ahead = compile(html, { ...opts, prefetch: '/prefetch.js' }).early!;
-  // without `cache`: the page-load cache's entries count only on Back or Forward, which restores them (cache.ts); the
-  // mark a swap's traversal leaves, only in an app with swaps
-  expect(plain).toContain("type == 'back_forward' ? /^sn:[cp]:\\[/ : /^sn:p:\\[/");
-  expect(compile(html, { ...opts, swap: true, swapList: '/swap.js' } as typeof opts).early!).toContain("type == 'back_forward' || sessionStorage.getItem('sn:back') == location.href ? /^sn:[cp]:\\[/ : /^sn:p:\\[/");
-  expect(ahead).toContain('/^sn:p:\\[/');
+  const plain = nextCode(html, opts, { draw: true }).page.draw!, ahead = nextCode(html, opts, { draw: true, ahead: true }).page.draw!;
+  expect(plain).not.toContain('sn:p:');
+  expect(ahead).toContain('sessionStorage.getItem("sn:p:"');
   // `when` is called from the table, not written out again
-  expect(ahead).toMatch(/!!f\[\d+\]\(\$\)/);
+  expect(ahead).toMatch(/E\("c", \w+, \{ w: f\d+, /);
 });
 
 test('embedded rows chosen by the URL between an embedded resource and one that is not: in the first paint (as before)', async () => {
@@ -129,14 +127,8 @@ test('embedded rows chosen by the URL between an embedded resource and one that 
 });
 
 test('a branch the status closes at mount (no data yet, loading or not) is not in the early file: the HTML shows it closed already', async () => {
-  const { compile } = await import('../../src/compiler/index.js');
-  const opts = { file: '/app/index.html', root: '/app', dev: false, readFile: () => '', moduleSrc: '/page.js', helpers: { module: null, names: [], namespaces: {} }, prerender: true, early: { module: null }, observe: true };
   const page = (cond: string) => `<!doctype html><html><head></head><body><sn-resource name="user" src="/api/user" cache></sn-resource>
     <template data-sn-if="${cond}"><p id="b">x</p></template></body></html>`;
-  // closed at mount whatever the load does: nothing early
-  for (const cond of ['user', 'user && user.name', '$meta.user.error']) expect(compile(page(cond), opts).early ?? '', cond).not.toContain('sessionStorage');
-  // open while loading: early
-  expect(compile(page('!user && $meta.user.loading'), opts).early).toContain('sessionStorage');
   await firstPaint(page('user'));
   expect(document.getElementById('b')).toBeNull();
 });

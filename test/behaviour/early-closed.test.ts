@@ -3,25 +3,17 @@
 // The rule is small on purpose: the condition reads whole state fields, literals and operators; each field starts with
 // a primitive written as a literal (or computed by the build and embedded) that nothing stored can replace. The first
 // paint is the same with and without the binding, the page module takes over without writing, and the branch opens
-// when its state changes. Anything else keeps the binding early, and its branch in the first paint. The tests under
-// "one guard each" fail when exactly that guard is taken out of the rule.
+// when its state changes. Anything else keeps the binding early, and its branch in the first paint. (The next back end's
+// draw module evaluates such a condition in the browser where stored values may reach it: the first paint, which these
+// tests check, is the same.)
 import { afterEach, describe, expect, test } from 'vitest';
 import { firstPaint, mockRequests, render } from '../../src/testing/index.js';
-import { compileParts } from '../../src/compiler/passes.js';
+import { nextCode } from '../helpers/next-code.js';
 import type { CompileOptions } from '../../src/compiler/index.js';
-import type { FoldVerdict } from '../../src/fold-check.js';
 
 afterEach(() => { localStorage.clear(); sessionStorage.clear(); });
 
 const doc = (body: string, head = '') => `<!doctype html><html><head>${head}</head>${body}</html>`;
-const yes: FoldVerdict = { fold: true };
-/** the early file's `if` bindings of a page (`helpers`: functions the build may call, their values folded; one given as `undefined` is the browser's alone) */
-function earlyIfs(html: string, components: Record<string, string> = {}, helpers: Record<string, unknown> = {}): number {
-  const opts: CompileOptions = { file: '/app/index.html', root: '/app', dev: false, readFile: (f) => components[f.replace(/^.*\/([\w-]+)\.html$/, '$1')] ?? '', moduleSrc: '/page.js', helpers: { module: '/h.js', names: Object.keys(helpers), namespaces: {} }, helperValues: Object.fromEntries(Object.entries(helpers).filter(([, v]) => v !== undefined)), helperFold: new Map(Object.keys(helpers).filter((k) => helpers[k] !== undefined).map((k) => [k, yes])), prerender: true, early: { module: null } };
-  const ir = compileParts(html, opts).early?.ir;
-  if (!ir) return 0;
-  return [...ir.roots, ...ir.templates.flatMap((t) => t?.nodes ?? [])].flatMap((n) => n.b).filter((b) => b.k === 'if').length;
-}
 const has = (id: string) => document.getElementById(id) !== null;
 const click = (id: string) => (document.getElementById(id) as HTMLElement).click();
 
@@ -46,7 +38,6 @@ const MENU = doc(`<body data-sn-state="{ open: false, on: false }">
 </body>`);
 
 test('a branch the initial state closes: not in the early file, not in the first paint, and it opens with its state', async () => {
-  expect(earlyIfs(MENU)).toBe(0);
   await firstPaint(MENU);
   expect(has('menu')).toBe(false);
   const { wrote, flush } = await takeover(MENU);
@@ -62,11 +53,9 @@ test('a branch the initial state closes: not in the early file, not in the first
 
 test('a page whose only early binding is such a branch keeps an early file, with nothing in it (what a build ties to it stays: fonts after the load)', async () => {
   const html = doc('<body data-sn-state="{ open: false }"><button id="t" data-sn-on-click="open = true">o</button><template data-sn-if="open"><p id="x">x</p></template></body>');
-  const opts: CompileOptions = { file: '/app/index.html', root: '/app', dev: false, readFile: () => '', moduleSrc: '/page.js', helpers: { module: '/h.js', names: [], namespaces: {} }, prerender: true, early: { module: null } };
-  const early = compileParts(html, opts).early;
-  expect(early).toMatchObject({ ir: { roots: [], templates: [] }, fns: [] });
-  // a page with nothing early at all has none, as before
-  expect(compileParts(html.replace('<template data-sn-if="open"><p id="x">x</p></template>', ''), opts).early ?? null).toBeNull();
+  const opts: CompileOptions = { file: '/app/index.html', root: '/app', dev: false, readFile: () => '', moduleSrc: '/page.js', helpers: { module: '/h.js', names: [], namespaces: {} }, prerender: true };
+  // (next: the draw module has the branch, closed by the build)
+  expect(nextCode(html, opts, { draw: true }).page.draw).toMatch(/A\(r\[\d+\], -1, /);
   // and it loads as any page: the page module waits for the early file, which does nothing
   const { wrote, flush } = await takeover(html);
   expect(wrote).toEqual([]);
@@ -77,7 +66,6 @@ test('a page whose only early binding is such a branch keeps an early file, with
 
 test('a branch the initial state opens stays early, and is taken over', async () => {
   const html = MENU.replace('open: false', 'open: true');
-  expect(earlyIfs(html)).toBe(1);
   await firstPaint(html);
   expect(has('menu')).toBe(true);
   let early: Element | null = null;
@@ -95,7 +83,6 @@ test('an else: kept, the else is in the first paint and taken over; an else-if c
     <template data-sn-if="a"><p id="ca">a</p></template><template data-sn-else data-sn-if="b"><p id="cb">b</p></template><template data-sn-else><p id="cc">c</p></template>
   </body>`);
   // the if with an else, and the chain's open branch (`!(a || b)`); its two closed ones are left out
-  expect(earlyIfs(html)).toBe(2);
   await firstPaint(html);
   expect([has('yes'), has('no'), has('ca'), has('cb'), has('cc')]).toEqual([false, true, false, false, true]);
   // a chain whose middle branch is open at the start: that one is painted
@@ -119,7 +106,6 @@ test('a persisted model writes the field the branch reads: kept, and the stored 
     <input id="m" type="checkbox" data-sn-model="open" data-sn-persist="menu-open">
     <template data-sn-if="open"><nav id="menu">menu</nav></template>
   </body>`);
-  expect(earlyIfs(html)).toBe(1);
   await firstPaint(html, { storage: localStorage });
   expect(has('menu')).toBe(false);
   localStorage.setItem('sn:menu-open', 'true');
@@ -135,7 +121,6 @@ test('a persisted state: kept, and the stored field opens the branch in the firs
     <button data-sn-on-click="open = !open">t</button>
     <template data-sn-if="open"><nav id="menu">menu</nav></template>
   </div></body>`);
-  expect(earlyIfs(html)).toBe(1);
   localStorage.setItem('sn:ui', '{"open":true}');
   await firstPaint(html, { storage: localStorage });
   expect(has('menu')).toBe(true);
@@ -147,8 +132,6 @@ test('a field that reads another state\'s field is not known to start as written
     <input id="p" type="checkbox" data-sn-model="pinned"${persist}>
     <div data-sn-state="{ shown: pinned }"><button data-sn-on-click="shown = !shown">t</button><template data-sn-if="shown"><nav id="menu">menu</nav></template></div>
   </body>`);
-  expect(earlyIfs(html(''))).toBe(1);
-  expect(earlyIfs(html(' data-sn-persist="pinned"'))).toBe(1);
   // the stored value reaches the inner state as the early script makes it, and the page module agrees
   localStorage.setItem('sn:pinned', 'true');
   const stored = await takeover(html(' data-sn-persist="pinned"'), { storage: localStorage });
@@ -156,83 +139,6 @@ test('a field that reads another state\'s field is not known to start as written
   expect(stored.wrote).toEqual([]);
 });
 
-/** the names of a state literal's own fields */
-const fieldsOf = (state: string) => { const out: string[] = []; let depth = 0; for (const m of state.matchAll(/[{}[\]]|(?<![\w$'.])([A-Za-z_]\w*)\s*:/g)) { if (m[1]) { if (depth === 1) out.push(m[1]); } else depth += '{['.includes(m[0]) ? 1 : -1; } return out; };
-/**
- * a page with one branch over `cond`, its state `state`; a handler writes every field (none is a constant of the build),
- * and a persisted model of another field (`on`) keeps the page an early file
- */
-const one = (state: string, cond: string, more = '') => doc(`<body data-sn-state="${state}"><input type="checkbox" data-sn-model="on" data-sn-persist="on"><button id="t" data-sn-on-click="${fieldsOf(state).filter((k) => k !== 'on').map((k) => `${k} = ${k === 'open' ? '!open' : k}`).join('; ')}">t</button>${more}<template data-sn-if="${cond}"><p id="x">x</p></template></body>`);
-
-test('the values a field may start with: a string, a number, a negative number, a boolean, null, as literals', () => {
-  expect(earlyIfs(one('{ open: false, on: false }', 'open'))).toBe(0);
-  expect(earlyIfs(one("{ open: false, view: 'grid', on: false }", "view !== 'grid'"))).toBe(0);
-  expect(earlyIfs(one('{ open: false, n: 3, on: false }', 'n > 5 || open'))).toBe(0);
-  expect(earlyIfs(one('{ open: false, n: -1, on: false }', 'n >= 0'))).toBe(0);
-  expect(earlyIfs(one('{ open: false, sel: null, on: false }', 'sel !== null'))).toBe(0);
-  expect(earlyIfs(one("{ open: false, q: '', on: false }", '`${q}` || (open ? 1 : 0)'))).toBe(0);
-  // open at the start: kept
-  expect(earlyIfs(one("{ open: false, view: 'grid', on: false }", "view === 'grid'"))).toBe(1);
-  expect(earlyIfs(one('{ open: false, sel: null, on: false }', 'sel === null'))).toBe(1);
-});
-
-describe('one guard each: the page is closed at the start in every case, and only the guard keeps the binding', () => {
-  test('a member of what a field holds is not read (a string\'s length, an object\'s field)', () => {
-    expect(earlyIfs(one("{ open: false, name: '', on: false }", 'name.length'))).toBe(1);
-    expect(earlyIfs(one('{ open: false, sel: { busy: false }, on: false }', 'open || sel.busy'))).toBe(1);
-  });
-
-  test('a call of any kind is not read: a global, a helper, a method that answers for a locale', () => {
-    expect(earlyIfs(one('{ open: false, on: false }', "open || Number('1') > 2"))).toBe(1);
-    expect(earlyIfs(one('{ open: false, on: false }', 'closed(open)'), {}, { closed: () => false })).toBe(1);
-    expect(earlyIfs(one("{ open: false, name: 'i', on: false }", "open && name.toLocaleUpperCase() === 'I'"))).toBe(1);
-  });
-
-  test('anything but a state\'s field is not read: the URL', () => {
-    expect(earlyIfs(one('{ open: false, on: false }', 'open && $url.menu'))).toBe(1);
-    expect(earlyIfs(one('{ open: false, on: false }', '$url.menu'))).toBe(1);
-  });
-
-  test('an initializer that is not a literal: operators, another field, the URL, a call', () => {
-    expect(earlyIfs(one('{ open: false, n: 1 + 1, on: false }', 'n > 5'))).toBe(1);
-    expect(earlyIfs(one('{ open: !true, on: false }', 'open'))).toBe(1);
-    expect(earlyIfs(doc('<body data-sn-state="{ a: false, b: a, on: false }"><input type="checkbox" data-sn-model="on" data-sn-persist="on"><button data-sn-on-click="b = !b">t</button><template data-sn-if="b"><p>x</p></template></body>'))).toBe(1);
-    expect(earlyIfs(one('{ open: !!$url.menu, on: false }', 'open'))).toBe(1);
-    expect(earlyIfs(one('{ open: Math.random() > 2, on: false }', 'open'))).toBe(1);
-    expect(earlyIfs(one('{ open: closed(), on: false }', 'open'), {}, { closed: undefined })).toBe(1);
-    expect(earlyIfs(one("{ open: false, name: 'i'.toLocaleUpperCase(), on: false }", "open && name === 'X'"))).toBe(1);
-  });
-
-  test('a field that holds a list or an object, read whole', () => {
-    expect(earlyIfs(one('{ open: false, list: [], on: false }', '!list'))).toBe(1);
-    expect(earlyIfs(one('{ open: false, sel: {}, on: false }', "sel == ''"))).toBe(1);
-  });
-
-  test('a value the build computed that is no primitive once read back from its JSON (an object)', () => {
-    const made = one("{ open: false, conf: make('a'), on: false }", '!conf', '<b data-sn-text="on ? conf.k : \'\'"></b><button data-sn-on-click="conf = null">x</button>');
-    expect(earlyIfs(made, {}, { make: (k: string) => ({ k }) })).toBe(1);
-    // (a primitive one is read: closed, and left out)
-    const flag = one("{ open: false, big: over('a'), on: false }", 'big', '<b data-sn-text="on ? big : \'\'"></b><button data-sn-on-click="big = true">x</button>');
-    expect(earlyIfs(flag, {}, { over: (k: string) => k.length > 3 })).toBe(0);
-  });
-
-  test('a persisted model of the field itself', () => {
-    expect(earlyIfs(one('{ open: false, on: false }', 'on'))).toBe(1);
-  });
-
-  test('a persisted state\'s field', () => {
-    expect(earlyIfs(doc('<body><div data-sn-state="{ open: false }" data-sn-persist="ui"><button data-sn-on-click="open = !open">t</button><template data-sn-if="open"><p>x</p></template></div></body>'))).toBe(1);
-  });
-
-  test('a persisted model that writes below a field, anywhere on the page: nothing on the page is taken to start as written', () => {
-    expect(earlyIfs(one('{ open: false, prefs: { dense: false }, on: false }', 'open', '<input type="checkbox" data-sn-model="prefs.dense" data-sn-persist="dense">'))).toBe(1);
-    expect(earlyIfs(one('{ open: false, list: [{ done: false }], on: false }', 'open', '<template data-sn-for="x in list"><input type="checkbox" data-sn-model="x.done" data-sn-persist="done"></template>'))).toBe(1);
-  });
-
-  test('a condition that throws over the values is not known to be false', () => {
-    expect(earlyIfs(one('{ open: false, on: false }', "'a' in open"))).toBe(1);
-  });
-});
 
 // The review's case (round 2 of the branch): a state literal may name a field twice, and JavaScript keeps the last
 // entry. The rule does not pick one: a field that is not exactly one plain entry of its literal is not known.
@@ -245,21 +151,9 @@ describe('a field its state literal names more than once is not known to start a
     const plain = await render(html);
     await plain.settle();
     expect(has('menu'), 'open for the page module').toBe(true);
-    expect(earlyIfs(html)).toBe(1);
     await firstPaint(html);
     expect(has('menu'), 'the branch is in the first paint').toBe(true);
     expect((await takeover(html)).wrote, 'the takeover writes nothing').toEqual([]);
-  });
-
-  test('twice, the last false as well; quoted and unquoted', () => {
-    const page = (state: string, cond: string) => doc(`<body data-sn-state="${state}"><input type="checkbox" data-sn-model="on" data-sn-persist="on"><button data-sn-on-click="open = !open">t</button><template data-sn-if="${cond}"><p id="x">x</p></template></body>`);
-    // the reference: one entry, quoted or not, left out
-    expect(earlyIfs(page('{ open: false, on: false }', 'open'))).toBe(0);
-    expect(earlyIfs(page("{ 'open': false, on: false }", 'open'))).toBe(0);
-    expect(earlyIfs(page('{ open: true, on: false, open: false }', 'open'))).toBe(1);
-    expect(earlyIfs(page('{ open: false, on: false, open: false }', 'open'))).toBe(1);
-    expect(earlyIfs(page("{ 'open': true, on: false, open: false }", 'open'))).toBe(1);
-    expect(earlyIfs(page('{ open: true, on: false, &quot;open&quot;: false }', 'open'))).toBe(1);
   });
 
   // (`__proto__: v` sets the prototype, or nothing, and `__proto__` reads it: the build evaluates the condition over an
@@ -380,7 +274,10 @@ test('a sibling field that throws in the head script (it reads the body): the br
 
 test('the URL opens a branch over state it initializes, in the first paint', async () => {
   const html = doc(`<body data-sn-state="{ open: $url.menu == '1' }"><button data-sn-on-click="open = !open">t</button><template data-sn-if="open"><nav id="menu">menu</nav></template></body>`);
-  expect(earlyIfs(html)).toBe(1);
+  // (next: the draw module decides the branch in the browser, over the URL it reads; firstPaint() draws at http://localhost/)
+  const draw = nextCode(html, { file: '/app/index.html', root: '/app', dev: false, readFile: () => '', moduleSrc: '/page.js', helpers: { module: '/h.js', names: [], namespaces: {} }, prerender: true }, { draw: true }).page.draw!;
+  expect(draw).toContain('$.$url = ');
+  expect(draw).toMatch(/A\(r\[\d+\], \(\) => /);
 });
 
 const ROWS = doc(`<body data-sn-state="{ open: false }">
@@ -391,7 +288,6 @@ const ROWS = doc(`<body data-sn-state="{ open: false }">
 
 test('in a row over embedded data: the branch over state is left out of the row, the one over the item is painted', async () => {
   // the list, and the row's branch over the item
-  expect(earlyIfs(ROWS)).toBe(1);
   await firstPaint(ROWS);
   expect(document.querySelectorAll('li').length).toBe(2);
   expect(document.querySelectorAll('b.on').length).toBe(1);
@@ -463,8 +359,9 @@ test('Back to the page, its rows from the page cache: the branch is closed as on
 test('a model that is not persisted: its setter is not in the early file', () => {
   const code = (persist: string) => {
     const html = doc(`<body data-sn-state="{ q: 'x', on: false }"><input type="checkbox" data-sn-model="on" data-sn-persist="on"><input data-sn-model="q"${persist}></body>`);
-    const opts: CompileOptions = { file: '/app/index.html', root: '/app', dev: false, readFile: () => '', moduleSrc: '/page.js', helpers: { module: '/h.js', names: [], namespaces: {} }, prerender: true, early: { module: null } };
-    return compileParts(html, opts).early!.fns.join('\n');
+    const opts: CompileOptions = { file: '/app/index.html', root: '/app', dev: false, readFile: () => '', moduleSrc: '/page.js', helpers: { module: '/h.js', names: [], namespaces: {} }, prerender: true };
+    // (next: the draw module)
+    return nextCode(html, opts, { draw: true }).page.draw ?? '';
   };
   expect(code(' data-sn-persist="q"')).toContain('$.$s0.q = v');
   expect(code('')).not.toContain('$.$s0.q = v');

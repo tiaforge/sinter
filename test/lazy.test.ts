@@ -8,6 +8,7 @@ import { afterAll, describe, expect, test } from 'vitest';
 import { lazyDiagnostics, lazyHelpers, lineCol, parseLazyId, reachLazy, rewriteLazy, scanLazy, stubId, stubModule } from '../src/lazy-build.js';
 import { lazyOf } from '../src/project.js';
 import { setAppAliases } from '../src/fold-check.js';
+import { nextCode } from './helpers/next-code.js';
 
 const scan = (code: string, file = 'a.ts') => scanLazy(code, file, ['openpgp', 'chart.js']);
 const problems = (code: string) => scan(code).problems.map((p) => p.message);
@@ -205,12 +206,14 @@ describe('in markup: data-sn-import and data-sn-preload', () => {
   };
 
   test('data-sn-import: the page module imports the loader, and a binding starts it when the element renders', async () => {
-    const out = await page('<main data-sn-import="openpgp, openpgp/lightweight"><p>x</p></main>');
+    const html = '<main data-sn-import="openpgp, openpgp/lightweight"><p>x</p></main>';
+    const out = await page(html);
     expect(out.diagnostics).toEqual([]);
-    expect(out.module).toContain('import { load as $l$0 } from "/@sinter/lazy/openpgp.js";');
-    expect(out.module).toContain('import { load as $l$1 } from "/@sinter/lazy/openpgp/lightweight.js";');
-    expect(out.module).toContain('() => { $l$0().catch(() => {}); $l$1().catch(() => {}); }');
-    expect(out.module).toMatch(/"k":"imp"/);
+    // (next: the page's module; the binding is one with no dependencies, run once at mount)
+    const code = nextCode(html, { file: '/p/index.html', root: '/p', dev: false, helpers: { module: null, names: [], namespaces: {} }, readFile: () => { throw new Error('none'); }, lazy: ['openpgp'] }).code;
+    expect(code).toContain('import { load as $l$0 } from "/@sinter/lazy/openpgp.js";');
+    expect(code).toContain('import { load as $l$1 } from "/@sinter/lazy/openpgp/lightweight.js";');
+    expect(code).toContain('bind([], () => { $l$0().catch(() => {}); $l$1().catch(() => {}); });');
     expect(out.html).not.toContain('data-sn-import');
     expect(out.runtime.map((r) => r.what)).toEqual(['`data-sn-import`']);
   });
