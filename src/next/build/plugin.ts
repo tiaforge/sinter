@@ -660,8 +660,10 @@ export function nextBackend(deps: NextDeps): NextBackend {
           if (!at || at.external) return null;
           let i = job.dyn.get(at.id);
           if (i === undefined) job.dyn.set(at.id, (i = job.dyn.size));
-          // (the specifier it is imported by: `data-sn-preload` names packages, build/preload.ts)
-          if (!job.specs.has(at.id)) job.specs.set(at.id, spec);
+          // (the specifier it is imported by: `data-sn-preload` names packages, build/preload.ts; of several, the least
+          // (string order), not the first resolved: resolutions finish in any order, `bundleAll`)
+          const was = job.specs.get(at.id);
+          if (was === undefined || spec < was) job.specs.set(at.id, spec);
           if (importer) { job.dynBy ??= new Map(); let s = job.dynBy.get(at.id); if (!s) job.dynBy.set(at.id, (s = new Set())); s.add(importer); }
           return { id: `__SN_LAZY_${i}__`, external: true };
         },
@@ -828,7 +830,13 @@ export function nextBackend(deps: NextDeps): NextBackend {
       Object.assign(job, { draw: false, clock: false, er: false, fold: null, rel: undefined, src: null, dynBy: new Map(), code: `import { swap } from '${RT}swap';\n${sy ? `import { streams } from '${RT}swap-streams';\n` : ''}swap([${items.join(',')}]${sy ? ', streams' : ''});\n` });
       navs.set(list, await one());
     }
-    return { out, navs, dyn: job.dyn, specs: job.specs };
+    // The lazy chunks by their modules' ids, not in the order they were met: the hooks of a build's dynamic imports run
+    // together and finish in any order (`resolveDynamicImport` awaits a resolution), so that order (and the indices,
+    // which only name a chunk until its URL replaces them) changes with the machine's load. The lazy build's input
+    // order changes its chunks (the order of a shared chunk's imports, and its file's hash), and the preload's files
+    // (`lazyFilesOf`) are in this order.
+    const byId = ([a]: [string, unknown], [b]: [string, unknown]) => (a < b ? -1 : a > b ? 1 : 0);
+    return { out, navs, dyn: new Map([...job.dyn].sort(byId)), specs: new Map([...job.specs].sort(byId)) };
   };
 
   /**
