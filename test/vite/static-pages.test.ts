@@ -84,10 +84,11 @@ test('a site with nothing to run: no script, no .js file, the scoped styles link
   expect(assets.filter((f) => f.endsWith('.js'))).toEqual([]);
 });
 
-test('firstPaint: false drops only the early script: constants are still written in, and a page with nothing to run ships no JavaScript', async () => {
+test('a static site: constants are written in, and a page with nothing to run ships no JavaScript', async () => {
   // a benchmark agent set firstPaint: false on a static site: constant props were runtime bindings (SN322), and
-  // pages the build reported as "no JavaScript" still got a page module
-  const { read, assets } = await site(STATIC, { firstPaint: false, static: true });
+  // pages the build reported as "no JavaScript" still got a page module (the option is gone on the next back end:
+  // the build leaves out a draw that would show nothing by itself)
+  const { read, assets } = await site(STATIC, { static: true });
   expect(read('about/index.html')).toContain('<main><p>About us.</p><footer>© 2026</footer></main>');
   expect(read('about/index.html')).not.toMatch(/<script(?! type="speculationrules")/);
   expect(assets.filter((f) => f.endsWith('.js'))).toEqual([]);
