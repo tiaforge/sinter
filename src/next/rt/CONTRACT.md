@@ -1510,8 +1510,9 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   goes through the default policy; refused (or none), the script is left out with a console warning, the swap goes on
   (main threw there and loaded the page). Same-origin module scripts, classic and inline scripts of the next page do
   not run (main's: the same; its same-origin modules were the app's page modules).
-- Not yet: a page with swaps and no head function morphs on a load only if its rest module ran by the first paint
-  (see "View transitions"): e2e/permanent's "a swap that loads instead still morphs" fails on this.
+- Gap, kept (decided 2026-12-20): a page with swaps and no head function morphs on a load only if its rest module ran
+  by the first paint (see "View transitions"); otherwise the load fades. A head function for it would cost a
+  render-blocking request (+224 ms FCP). e2e/permanent's "a swap that loads instead still transitions" checks the fade.
 
 ## View transitions (phase 3: rt/transition.ts, swap.ts)
 

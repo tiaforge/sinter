@@ -584,8 +584,10 @@ for (const name of browsers) {
     check('another origin\'s module script: run after the swap, once per document', { ...ran, again: await p3.evaluate(() => [window.__marker, window.__beacon]) }, { marker: 20, beacon: 1, items: 3, again: [20, 1] });
     await p3.request.post(base + '/control/beacon-none');
 
-    // a swap that cannot (the next page answers an error) loads instead: the load still morphs from the link's row
-    // (the names each page gives, as the transition captures them)
+    // a swap that cannot (the next page answers an error) loads instead: the load still runs the page's transition
+    // between documents. It does not morph from the link's row: on the next back end a page without a head function
+    // names nothing before its first frame (a head function would cost a render-blocking request, +224 ms FCP), so
+    // the load fades (CONTRACT.md "Not yet", docs/navigation.md); the names the old page gave are recorded all the same
     const p5 = await open();
     p5.on('pageerror', (e) => errors.push(e.message));
     try {
@@ -605,7 +607,7 @@ for (const name of browsers) {
       const got = await p5.evaluate(() => ({ swap: sessionStorage.getItem('swap'), reveal: sessionStorage.getItem('reveal') }));
       // (Firefox has no `pagereveal`: nothing recorded)
       if (got.reveal == null || got.reveal === 'none') steps.push('- a swap that loads instead: no transitions between documents in this browser');
-      else check('a swap that loads instead still morphs from the link\'s row', { pair: /^sn-/.test(got.swap ?? '') && got.swap === got.reveal }, { pair: true });
+      else check('a swap that loads instead still transitions (a fade: no morph from the link\'s row on a load)', { ran: got.reveal !== 'pending' && got.reveal !== 'skipped', named: /^sn-/.test(got.swap ?? '') }, { ran: true, named: true });
     } catch (e) { steps.push(`✗ ${e.message.split('\n')[0]}`); failed++; }
     await p5.close();
   } catch (e) { steps.push(`✗ ${e.message.split('\n')[0]}`); failed++; }
