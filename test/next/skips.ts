@@ -307,8 +307,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   },
   'test/vite/size-report.test.ts': { '*': BUILD_LOG },
   'test/vite/static-pages.test.ts': {
-    'a site with nothing to run: no script, no .js file, the scoped styles linked; the HTML is complete': BUILD_LOG,
-    'firstPaint: false drops only the early script: constants are still written in, and a page with nothing to run ships no JavaScript': BUILD_LOG,
     'a mixed site: the page with data keeps its scripts, the static page has none': BUILD_FILES,
     'sinter({ static }) > the build says why a page ships JavaScript, and how much': BUILD_LOG,
   },
