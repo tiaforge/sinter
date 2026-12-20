@@ -112,6 +112,11 @@ describe('what the generator decides', () => {
     // (two resources over one URL: req-dedupe.ts)
     // (an ordered resource sorts in the app's locale: locale.ts `ordered`)
     expect(mods('contacts')).toEqual(['core', 'dom', 'list', 'scope', 'req-dedupe', 'fail', 'res', 'res-back', 'res-cache-write', 'res-refresh', 'res-return', 'events', 'model', 'handlers', 'act', 'items', 'res-optimistic', 'res-write', 'persist', 'helpers', 'locale', 'focus', 'dialog', 'sync', 'sync-open']);
+    // (embedded, the two still share one request: a stream's first open reloads both at once; Caley's contacts over
+    // HTTP/2 sent two)
+    const embedded = generatePage(compileFixture('contacts', { embed: true }), { todo: 'skip', ...fixtureOpts('contacts') });
+    expect(compileFixture('contacts', { embed: true }).ir.resources.map((r) => r.data != null)).toEqual([true, true]);
+    expect(embedded.imports).toContain('@tiaforge-ui/sinter/next/req-dedupe');
   });
 
   test('the page\'s templates at the end of its body (Trusted Types: no HTML from a string); T by id, 1 for each', () => {

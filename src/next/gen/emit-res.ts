@@ -159,8 +159,9 @@ export function emitResources(cx: Cx, pg: () => string, apis: ApisDef | null | u
   // (a side-effect import: req-token.ts hooks into req.ts as it loads)
   if (token) cx.im.side(RT + 'req-token');
   // resources whose URLs can be the same share one request (req-dedupe.ts): two whose URL code is the same but for the
-  // query (main shares any two)
-  const paths = res.flatMap((r) => (r.call || r.u == null || r.data != null ? [] : [cx.fns[r.u]!.replace(/ \+ \$hq\(.*$|\?[^"]*"/, '')]));
+  // query (main shares any two). Embedded ones too: they load later (a stream's first open reloads both at once:
+  // Caley's contacts and address books, two requests without it)
+  const paths = res.flatMap((r) => (r.call || r.u == null || r.fx ? [] : [cx.fns[r.u]!.replace(/ \+ \$hq\(.*$|\?[^"]*"/, '')]));
   if (paths.some((p, i) => paths.indexOf(p) != i)) cx.im.side(RT + 'req-dedupe');
   const out = (byScope.get(-1)?.lines ?? []).map((l) => ind + l);
   // each state scope's resources inside its state calls; a scope whose state objects are made from a resource (an init
