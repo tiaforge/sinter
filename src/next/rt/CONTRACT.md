@@ -590,11 +590,10 @@ the policy, both back ends).
   mark; unknown (none yet, an outer side that threw, no row to read it in), the mark writes the value on every row.
 - **Quick reconcile** (`ListDef.q`, phase 4 rows parity): the generator sets it on row code of a list of a state path
   with no key (objects keyed by identity) whose row values read a field of the item. A run past the wire pass's first
-  matches rows by item identity from both ends; when the items between are none (a run of rows removed), only new
-  objects (rows inserted: an append, a create; each object once and none a kept row's item, one set of the new ones),
-  or the two ends of the rest swapped (the rest the same), it removes, makes or moves those rows and writes the indexes
-  of the rows after the first change, without the keys, their set and the old rows' map (main's reconcile fast
-  paths); no item left in a list alone in its parent: one `replaceChildren`. Otherwise the full reconcile. It is its
+  matches rows by item identity from both ends; when the items between are none (a run of rows removed) or the two
+  ends of the rest swapped (the rest the same), it removes or moves those rows and writes the indexes of the rows
+  after the first change, without the keys, their set and the old rows' map (main's reconcile fast paths). Otherwise
+  the full reconcile (an insertion path, rows made and put one by one, measured slower: 4x append script +23%). It is its
   own function, as the selection's start (`run` kept small: inlined in it, append and create measured ~0.3 ms slower
   at 1x, V8's inlining budget).
 - Both are compiled out of a page whose lists have neither (`__SN_SEL__`, `__SN_QR__`, set per page from

@@ -212,29 +212,14 @@ export function list(a: Node, t: number, f: Fn, d: number[], def: ListDef): void
     st.o = {};
     for (const [i, , o] of (sl as NonNullable<RowCode[4]>)[1]) try { st.o[i] = o($); } catch {}
   };  // the quick reconcile (`ListDef.q`; its own function: `run` stays small enough to be optimized as before): rows
-  // matched by item identity from both ends; what is between them removed, new rows inserted there, or two rows
-  // swapped with the rest the same
-  const quick = (items: unknown[], $: any) => {
+  // matched by item identity from both ends; what is between them removed, or two rows swapped with the rest the
+  // same (rows inserted there, an append or a create, put one by one as made: measured slower, 4x append +23%)
+  const quick = (items: unknown[]) => {
     const old = st.r, e = st.e, box = e.parentNode!, same = (r: Row, x: unknown) => r.k === x && typeof x == 'object';
     let i0 = 0, oe = old.length, ne = items.length, j, rows: Row[] | 0 = 0;
-    // (all rows go, the list alone in its parent: at once)
-    if (!ne && box.firstChild == a && box.lastChild == e) return p.fo?.(a), box.replaceChildren(a, e), st.r = [], 1;
     while (i0 < oe && i0 < ne && same(old[i0]!, items[i0])) i0++;
     while (oe > i0 && ne > i0 && same(old[oe - 1]!, items[ne - 1])) oe--, ne--;
     if (ne == i0) rows = old.slice(0, i0).concat(old.slice(oe));
-    else if (oe == i0) {
-      // rows inserted (an append): new objects, none twice nor a kept row's item (else the full reconcile renames)
-      const nw = items.slice(i0, ne), ks = new Set(nw), at = old[oe]?.f ?? e;
-      if (ks.size < nw.length || nw.some((x) => !x || typeof x != 'object') || old.some((r) => ks.has(r.k))) return;
-      rows = old.slice(0, i0).concat(nw.map((x, i) => {
-        const f = clone(t), top = f.parentNode, r: Row = { k: x, i: x, x: i += i0, s: scope(Object.create($), x, i), f, z: f, o: NO, h: rc![3], w: 0, m: 0 };
-        make(r, 0);
-        if (top) r.z = (DRAW && (f as any).snz) || top.lastChild!;
-        if (r.h) each(r, (n: any) => n.nodeType == 1 && (n[RH] = r));
-        put(f, at);
-        return r;
-      }), old.slice(oe));
-    }
     else if (oe == ne && ne - i0 > 1 && same(old[i0]!, items[ne - 1]) && same(old[oe - 1]!, items[i0])) {
       for (j = i0 + 1; j < oe - 1 && same(old[j]!, items[j]); ) j++;
       if (j == oe - 1) { (rows = old.slice())[i0] = old[j]!; rows[j] = old[i0]!; }
@@ -242,14 +227,12 @@ export function list(a: Node, t: number, f: Fn, d: number[], def: ListDef): void
     if (rows) {
       p.fo?.(a);
       if (ne == i0) for (const r of old.slice(i0, oe)) { each(r, (x) => x.remove()); drop(r.o); }
-      else if (j) { const x = old[i0]!, at = old[oe]?.f ?? e; each(old[oe - 1]!, (n) => box.insertBefore(n, x.f)); each(x, (n) => box.insertBefore(n, at)); }
+      else { const x = old[i0]!, at = old[oe]?.f ?? e; each(old[oe - 1]!, (n) => box.insertBefore(n, x.f)); each(x, (n) => box.insertBefore(n, at)); }
       for (let i = i0; i < rows.length; i++) {
         const r = rows[i]!;
         if (r.x != i) { scope(r.s, r.i, (r.x = i)); if (def.ri) make(r, 0); }
       }
       st.r = rows;
-      // (every row new: the selection values' outer sides now)
-      if (SEL && sl && !old.length) outer($);
       return 1;
     }
   };
@@ -257,7 +240,7 @@ export function list(a: Node, t: number, f: Fn, d: number[], def: ListDef): void
   let first = p.w;
   const run = ($: any) => {
     const items = Array.from(f($) ?? []) as unknown[], old = st.r, e = st.e, box = e.parentNode!, ks = new Set<unknown>(), byKey = new Map<unknown, Row>();
-    if (QR && def.q && !first && quick(items, $)) return;
+    if (QR && def.q && !first && st.r.length && items.length && quick(items)) return;
     // the page's first paint after these rows is ahead: they are painted, wired after it
     const wire = p.w && p.l !== 0 ? 0 : p.w;
     // scopes (for a key function) and keys first: a key that throws ends the run before anything changed. A key
