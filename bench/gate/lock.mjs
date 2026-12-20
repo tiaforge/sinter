@@ -13,7 +13,7 @@ export const MAX_HOLD_MIN = +(process.env.SINTER_GATE_LOCK_MAX_MIN ?? 90);
 // process closes its stdin (release(), or its exit), the measuring process is gone (checked every 2 s, in case its
 // stdin pipe was kept open elsewhere), its `flock` is gone, or the maximum hold time.
 const HOLDER = `
-const [owner, max, file] = [+process.argv.at(-1), +process.env.SN_LOCK_MAX_MS, process.env.SN_LOCK_FILE], flock = process.ppid;
+const [file, max, owner] = [process.argv.at(-3), +process.argv.at(-2), +process.argv.at(-1)], flock = process.ppid;
 const done = (why) => { if (why) process.stderr.write('gate: lock ' + file + ' (flock pid ' + flock + ', for pid ' + owner + '): released by its holder: ' + why + '\\n'); process.exit(why ? 3 : 0); };
 const alive = (p) => { try { process.kill(p, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 if (!alive(owner)) done('pid ' + owner + ' was gone before the lock was free');
@@ -85,10 +85,7 @@ export async function takeLock(file = LOCK, opts = {}) {
   }
   try { closeSync(openSync(file, 'a')); } catch { /* flock reports it */ }
   const t0 = Date.now();
-  const child = spawn('flock', ['-o', file, process.execPath, '-e', HOLDER, MARK, String(process.pid)], {
-    stdio: ['pipe', 'pipe', 'inherit'],
-    env: { ...process.env, SN_LOCK_MAX_MS: String(Math.round(maxMin * 60_000)), SN_LOCK_FILE: file },
-  });
+  const child = spawn('flock', ['-o', file, process.execPath, '-e', HOLDER, MARK, file, String(Math.round(maxMin * 60_000)), String(process.pid)], { stdio: ['pipe', 'pipe', 'inherit'] });
   let got = false, released = false, out = '';
   const waitMsg = () => {
     if (typeof opts.waiting === 'function') return opts.waiting();
