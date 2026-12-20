@@ -7,7 +7,7 @@ nothing. The page looks the same at every viewport width; it is smaller. Dev nev
 sinter({ minifyHtml: false }) // keep the HTML as written
 ```
 
-The JavaScript is minified by Vite as usual (`build.minify`, which sinter's early files follow too). Neither
+The JavaScript is minified by Vite as usual (`build.minify`). Neither
 the HTML nor the JavaScript is compressed by the build: gzip or brotli is the server's or the host's job.
 
 ## What it saves
@@ -34,8 +34,8 @@ A generic HTML minifier breaks sinter's pages:
 
 - Lists and branches are marked by comments (`<!--sn 4-->…<!--/sn-->`), and a text binding beside other text by
   an empty one (`<!---->`). Stripping comments breaks them (dev builds warn, codes 2 and 31).
-- In a build, the place of the head scripts is a comment in the head (`<!--sn-head-…-->`), which sinter's last HTML
-  step replaces with them: it never reaches the output. A plugin that removes it from the page (in its
+- In a build, the place of the head file is a comment in the head (`<!--sn-head-…-->`), which sinter's last HTML
+  step replaces with it: it never reaches the output. A plugin that removes it from the page (in its
   `transformIndexHtml`, which runs before that step whatever its order) fails the build.
 - The runtime finds the nodes it binds in a row by counting siblings, white space included. A minifier that
   drops white space between `</li>` and `<li>`, or around `<b>`, inside the head templates moves every binding

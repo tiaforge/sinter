@@ -2,7 +2,7 @@
 
 A page ships JavaScript only if something on it runs in the browser. A page built from a layout,
 components and text, with no data and nothing interactive, is complete in its HTML and gets no
-script at all: no page module, no early script, no runtime. A site that is static on some pages and
+script at all: no head file, no draw script, no page code, no runtime. A site that is static on some pages and
 an app on others gets both: the runtime is one shared file that only the pages that need it load.
 
 There is nothing to turn on. The build decides it per page and says so:
@@ -140,8 +140,6 @@ that renaming a page cannot drop it from the check unnoticed.
 - **The config module does not run.** `src/sinter.config.ts` configures sinter (request middleware,
   `onError`, `locale`, …), and sinter does not run on the page, so neither does it. Code meant for
   every page, such as an analytics snippet, goes in a script the layout includes.
-- **The early module does not run either.** `src/sinter.early.ts` is shared by every page of the app
-  and runs before sinter renders; on a page where sinter renders nothing, it is left out.
 - **Next-page data is not prefetched.** When a visitor rests the pointer on a link to a page with
   data, sinter's runtime requests that page's data, so it shows at once. A static page has no runtime,
   so a data page opened from it loads its data after one round trip, as on a first visit. Speculation
@@ -151,8 +149,8 @@ that renaming a page cannot drop it from the check unnoticed.
 
 ## Your own scripts
 
-A static page ships no script of sinter's, and the app's global modules (the config module and the
-early module) stay out. A script the page or its layout writes is the page's own: it always ships,
+A static page ships no script of sinter's, and the app's global modules (the config module and what it
+imports) stay out. A script the page or its layout writes is the page's own: it always ships,
 and it does not count against `sinter({ static })`.
 
 | Code that should run | Write it as |
@@ -165,7 +163,7 @@ and Vite bundles only module scripts; so pre-paint code is inline (or a classic 
 `public/`, served as written). With a Content Security Policy, an inline script needs its hash (or
 `'unsafe-inline'`) in `script-src`.
 
-The dev server serves the same pages as the build: no page module on a static page, its components'
+The dev server serves the same pages as the build: no page code on a static page, its components'
 styles as a stylesheet.
 
 ## Page URLs
@@ -450,7 +448,7 @@ head. A page that writes its own canonical link keeps it (content that lives at 
 `$canonical` is then that link's URL; it must be absolute. On a page whose path is a pattern
 (`/article/:slug`), one file answers every URL, so `$canonical` is the origin and the browser's path
 without a trailing slash (each article is its own canonical URL; the query is left out), written by the
-early script in the head before the first paint, and so is the page's canonical link, when the page
+page's draw script before the first paint, and so is the page's canonical link, when the page
 ships JavaScript anyway (a page that reads `$url` does). Search engines that run JavaScript read it; a
 crawler or preview bot that does not sees no canonical link (a URL is then its own) and no `og:url`.
 A server never fills it: sinter's middlewares route and serve files, they do not rewrite pages.

@@ -48,7 +48,7 @@ export class TaskRing extends TaskRingComponent {
 ```
 
 - **First frame:** the caption and the `aria-label` are bindings, so they are in the first frame. The
-  library draws once the page module runs.
+  library draws once the page's code runs.
 - **Nothing is registered.** The script is found by its file name. It exports the class named after the
   component (`TaskRing` for `task-ring`), or a default export. It is not a custom element: no
   `customElements.define`, no upgrade timing.
@@ -65,7 +65,7 @@ export class TaskRing extends TaskRingComponent {
 - **`this.root`** is the instance's root element; `this.emit(name, detail)` dispatches a declared event
   from it (bubbling, cancelable). `this` is not an element: it is an object sinter creates per instance.
 - **`this.early`** is `true` when the component's [early renderer](components.md#early-renderers) filled the root
-  before the page module loaded: keep what is there.
+  before the page's code loaded: keep what is there.
 - **`this.state`** is the root's `data-sn-state` (a component with a script always has one). Assigning
   a field renders, as a handler does: `this.state.loaded = true`.
 - **Lifecycle, driven by sinter:**
@@ -88,8 +88,8 @@ export class TaskRing extends TaskRingComponent {
   elements with `createElement` and text with `new Text()`, never parses markup, so the page's CSP and Trusted
   Types need nothing. A component can keep its template for what the build renders and use such a script for the
   rest ([choosing how it renders](components.md#choosing-how-it-renders-per-use-build-and-slots)). Where its
-  props are in the page before the page module loads (embedded data), give it an
-  [early renderer](components.md#early-renderers), or what it builds appears after the first paint (`SN543`).
+  props are in the page before the page's code loads (embedded data), give it an
+  [early renderer](components.md#early-renderers), or what it builds appears after the first paint.
 
 ## Single-file components
 

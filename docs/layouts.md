@@ -134,8 +134,8 @@ second one in the merged head is `SN321`. Templates count: the two branches of o
 ### What a crawler sees
 
 A constant (`title: 'About'`) is written into the HTML at build time: every crawler and link preview
-sees it. What the early script knows (helpers, messages, persisted values, embedded data) renders
-as the head is parsed. A value from a request renders when the response arrives. Google renders
+sees it. What the draw script knows (helpers, messages, persisted values, embedded data) is drawn
+once the page is parsed. A value from a request renders when the response arrives. Google renders
 JavaScript and sees it; scrapers that run no script (most link previews: Slack, iMessage, X,
 Facebook) see the element's literal content, so write a good fallback into it:
 `<title data-sn-text="…">My Blog</title>`.

@@ -43,7 +43,7 @@ index.html:3:1 error SN501 unused-resource: resource `addressbooks` is declared 
   limit sinter keeps rather than a mistake.
 - `SN549` (a module that runs again on each swap), which reads a module's code by its shape: code that
   runs again may be meant to.
-- `SN551` (`data-sn-early="off"` leaves the next back end's draw with nothing to paint), which is advice: the
+- `SN551` (`data-sn-early="off"` leaves a page's draw script with nothing to paint), which is advice: the
   attribute may be meant to keep the use out of the first paint.
 - `SN507` (`complex-expression`), which is a measure rather than a mistake. Failing on it pushes code
   into odd shapes to get under a limit. `sinter({ complexity: { level: 'error' } })` makes it an error

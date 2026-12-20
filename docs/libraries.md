@@ -3,7 +3,7 @@
 A component library is a package of sinter components that ships source: component `.html` files,
 their scripts, helper modules and types. The app's sinter compiles them as it compiles the app's own
 components, so a library's components get everything an app component gets: build-time constants,
-the early script, embedded data, type checks and scoped styles. Precompiled output would lose all of
+the draw script, embedded data, type checks and scoped styles. Precompiled output would lose all of
 them.
 
 ## Using one

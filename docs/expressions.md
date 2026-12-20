@@ -36,7 +36,7 @@ export * as fmt from './format.js';
 ```
 
 - Exported names become functions. Type-only exports are skipped.
-- `export * as ns from './module.js'` makes a namespace. The compiler reads its members, so `fmt.pirce(...)` is `SN206` with a suggestion. Members must be named literally: `fmt[key]` is refused. Only the members a page uses reach its bundle: the page module and the early file import each helper from the module that declares it, not through the helpers module.
+- `export * as ns from './module.js'` makes a namespace. The compiler reads its members, so `fmt.pirce(...)` is `SN206` with a suggestion. Members must be named literally: `fmt[key]` is refused. Only the members a page uses reach its scripts: the draw script and the page's code import each helper from the module that declares it, not through the helpers module.
 - A `data-sn-let` (or a prop) is its expression, evaluated at every read, a helper call included ([spec.md](spec.md#derived-names)): a parse that three bindings read runs three times. Keep an expensive helper's results with `memo()` (below).
 - A helper module that reaches a package of `lazy` loads only when a let first needs it ([lazy.md](lazy.md#helpers-that-wait)).
 - The helpers module also runs in Node: the build, the dev server, `sinter check` and the language server
@@ -87,9 +87,9 @@ export const toc = memo((body: string, depth: number) => headings(parseDocument(
   most recent result is always kept, even one larger than `maxSize`, alone then, so a page that reads a
   huge parse at every node does not parse it again at every read; the next result takes its place.
   `parse.clear()` forgets them all. A call that throws keeps nothing.
-- It works in the page module, the early file and in Node: a memoized helper's calls over build-time
+- It works in the draw script, the page's code and in Node: a memoized helper's calls over build-time
   values run at build time as the function it calls would (its cache is the memo's own state, which the
-  build's checks allow). Each bundle has its own cache: the early file and the page module each parse once.
+  build's checks allow). Each file has its own cache: the draw script and the page's code each parse once.
 
 **The dev build says when a helper needs it** (warning 38). A `data-sn-let` or a prop is its expression at every
 read: a let on a list's container that every row reads through five bindings calls its helper five times a row, in
@@ -119,9 +119,8 @@ Always available, no import. They read the current locale, so a locale switch up
 The locale, and `$locale`, is one of these, the first that applies:
 
 1. The app's own source, `configure({ locale })` ([docs/configuration.md](configuration.md)): its locale, in the
-   browser only. The build looks for it in the config and early modules (`src/sinter.config.*`, `src/sinter.early.*`;
-   the next back end runs no early module, SN550: set it in the config module there)
-   and the app modules they import: a `locale` key, an assignment to a `.locale`, or a `configure()` whose options it
+   browser only. The build looks for it in the config module (`src/sinter.config.*`; a `src/sinter.early.*` is not
+   run, SN550) and the app modules it imports: a `locale` key, an assignment to a `.locale`, or a `configure()` whose options it
    cannot read (a spread, a variable). With one, nothing is formatted at build time and `<html lang>` is not used. A
    source set elsewhere (a component's script) is out of its sight: dev builds then warn (35) on a page whose HTML
    has text formatted in `<html lang>`.
@@ -160,11 +159,11 @@ and `date()` of a calendar date over constants are written into the HTML at buil
 
 In such a page, a date in a date style alone (`date(v)`, `date(v, 'long')`: no time) is formatted without `Intl`. For
 each style the page's expressions name, the build reads the language's twelve month patterns (and the weekdays' names
-for `'full'`) off `Intl` in Node and writes them into the page's early script and its module, which fill in the day
+for `'full'`) off `Intl` in Node and writes them into the page's draw script and its code, which fill in the day
 and the year: in the visitor's time zone, a calendar date in UTC, as before. The first `Intl` formatter a document
 builds costs the browser about 10 ms before anything is formatted, and about 40 ms on a phone; with the patterns, a
 page whose only formatting is date styles builds none, before the first paint or after it
-([first paint](first-paint.md#the-early-script)).
+([first paint](first-paint.md#what-runs-before-the-first-paint)).
 
 - **The text is the build's.** A table is kept only if it gives exactly what `Intl` gives in the build's Node for every
   date of a wide sample (each day of two years, and dates across the years 1600 to 9999), so the page shows what

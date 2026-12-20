@@ -1,5 +1,10 @@
 # RealWorld: sinter compared with other implementations
 
+> The sinter figures on this page were measured with the back end sinter had up to 0.24 (an early script and a
+> page module). Since then pages are built into a head file, a draw script, a first-render file and a rest file
+> ([first paint](first-paint.md)); the release notes in [CHANGELOG.md](../CHANGELOG.md) give the first
+> measurements of the new build against the old one. This page has not been measured again.
+
 **How does a sinter app compare with the same app written with other tools?** RealWorld is a public
 spec for a blogging app (Conduit) that many frameworks implement against the same API, with an official
 end-to-end suite. Only implementations that pass that suite are compared here: a smaller or faster app that

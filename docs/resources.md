@@ -292,7 +292,7 @@ the results into one collection:
   helper can run at build time: [static pages](static-pages.md#helpers-and-files-at-build-time)). What
   still runs in the browser gets only what it reads, without a request: a number, a boolean, `null` or a
   string of up to 120 characters that it reads (`{post.slug}` in a live resource's URL) is written into the
-  page module as a literal; anything else it reads comes from embedded data in the page's head, so the first
+  page's code as a literal; anything else it reads comes from embedded data in the page's head, so the first
   frame has it, with only the fields the code reads at each depth (`post.author.name` embeds
   `{"author":{"name":…}}`). A value the code may take whole (passed to a helper or a component's script,
   spread, held in state, sent as a body, read with a computed key) and a list are embedded whole, as is

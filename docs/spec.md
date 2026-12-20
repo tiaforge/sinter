@@ -1,6 +1,13 @@
 # sinter v0.1 spec
 Source: https://claude.ai/artifact/KUVBabhMHDm52FpMuPFvA9 (snapshot 2026-11-04, rev 78)
 
+> **A design record, partly historical.** The sections on what runs in the browser (the page module, the early
+> script and early files, head scripts, the page's dictionary, swaps' module handling) describe the back end sinter
+> had up to 0.24. From the release after 0.24, pages are built into a shared head file, a draw script, a first-render
+> file and a rest file: the user-facing behaviour is in [first-paint.md](first-paint.md), and the precise contract
+> of the generated code and its runtime is `src/next/rt/CONTRACT.md`. The compiler's front end (parsing, expansion,
+> type checks, diagnostics) described here is unchanged.
+
 ## Overview
 sinter binds JSON APIs to plain HTML: it caches server data in keyed resources, keeps them current from server events, renders them through `<template>` bindings, and runs mutations with optimistic updates. It is compile-first: a build step turns annotated HTML into a page module, so the browser runs no parser and no `eval`.
 Package: `@tiaforge-ui/sinter`. Attribute prefix: `data-sn-`. Declaration elements: `<sn-resource>`, `<sn-sync>`, `<sn-event>`. Components: files in `src/components/`, used by their tag, and `<sn-component use>` (see Components).

@@ -5,6 +5,10 @@ fetches the API data and writes the JSON into the static HTML as it is sent. The
 renders over it while the browser parses. Compared with a server-rendering framework (Qwik City), the
 first frame has the same content, and a server core handles roughly ten times more pages.
 
+> Measured with the back end sinter had up to 0.24, whose head script rendered the first frame as the page was
+> parsed. Since then a draw script does that once the page is parsed ([first paint](first-paint.md)); these
+> figures have not been measured again.
+
 Measured on the RealWorld home and article pages. Scripts and the Qwik app: [`bench/first-paint/`](../bench/first-paint/).
 
 ## Headline

@@ -5,6 +5,9 @@
 ivi, ahead of Solid and Svelte 5 on CPU and behind Solid on memory. Against the official Chrome 156 results
 table (208 keyed frameworks) it ranks 28th on CPU and 49th on memory.
 
+> The rankings and tables below were measured with the back end sinter had up to 0.24. The release after it
+> builds lists with a new runtime; see the release notes in [CHANGELOG.md](../CHANGELOG.md) for how it compares.
+
 Entry: [`bench/js-framework-benchmark`](../bench/js-framework-benchmark). Single runs vary by about
 +-10% in totals and up to +-30% in script time; compare medians across runs before concluding.
 
@@ -103,7 +106,7 @@ Script time only (`profile.mjs`, click to end of flush, median of 25, real Chrom
 
 ## Runtime cost of state and data
 
-Measured on the main back end, with its benchmark `bench/runtime/` (since removed with that back end): the
+Measured on sinter 0.24, with its benchmark `bench/runtime/` (since removed with that back end): the
 store alone and one flush on a mounted production page, in Node 26.5 with happy-dom. Medians; runs on one machine vary by up to +-50%, so compare within a run.
 
 Store, 5,000 items ordered by a string field, one write (or a burst), then one read:
@@ -128,7 +131,7 @@ Flush after one state change, 4,000 root bindings, in real Chrome 156 (minified 
 page loads, each timing 1,500 flushes): 0.18-0.24 ms. In happy-dom: 0.004 ms with 100 root bindings,
 0.10 ms with 2,000. Mounting 4,000 bindings takes about 40-47 ms, about half of it V8 compiling each
 expression function on its first call (5 us per function in Chrome 156). Identical expressions share
-one function in the page module.
+one function in the page's code.
 
 ## What makes list updates cheap
 

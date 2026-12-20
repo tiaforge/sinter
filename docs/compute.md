@@ -2,7 +2,7 @@
 
 A let that calls a helper of a [lazy package](lazy.md#helpers-that-wait) waits for the package, so it is never in
 the first frame. With `compute`, the server runs that call and writes the result into the page: the let has its
-value in the early script, and the call does not load the package.
+value in the draw script, and the call does not load the package.
 
 ```js
 // vite.config.js
@@ -68,20 +68,20 @@ a server. Of the app's Vite config it keeps `resolve.alias`, `resolve.dedupe`, `
 The call first looks for its result in the page, by helper and by the key of its arguments as they are now:
 
 - A hit returns the result, the same object at every read, frozen at every depth as `memo()` freezes a result
-  (change a copy). The early script paints with it, and the page module
+  (change a copy). The draw script paints with it, and the page's code
   takes over without writing anything new. The call does not load the lazy package, and neither does a component
   that only renders the result: a script of a component library in `lazy` loads what it imports, not the library's
   helpers ([lazy.md](lazy.md#component-scripts)).
-- A miss (an empty or missing placeholder, a result for other arguments) goes on as without `compute`: the early
-  script leaves what reads the let to the page module, which loads the package and computes the let.
+- A miss (an empty or missing placeholder, a result for other arguments) goes on as without `compute`: the draw
+  script leaves what reads the let to the page's code, which loads the package and computes the let.
 
 An empty placeholder is not a failure: it is what a server without compute, a job that timed out or a result that
 could not be written leaves, and the page works as it would have without `compute`. A placeholder that holds
 something else (not JSON, or not `{"k": …, "v": …}`) is no result either, and dev warning 39, which names the call:
 ``the result the server wrote into the page for `md.parse(…)` (`sinter({ compute })`) is not usable``.
 
-A let is early when every lazy helper it calls is a computable call. A let that also calls one that is not stays out
-of the early file, as before. On a [swap](navigation.md#swaps), the incoming page's placeholders are read as its data
+A let is drawn when every lazy helper it calls is a computable call. A let that also calls one that is not stays out
+of the draw script, as before. On a [swap](navigation.md#swaps), the incoming page's placeholders are read as its data
 placeholders are.
 
 ## The contract for a server layer

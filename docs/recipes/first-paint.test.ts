@@ -8,7 +8,7 @@ const messages = {
   de: { nav: 'Hauptnavigation', collapse: 'Menü einklappen', mail: 'E-Mail', calendar: 'Kalender' },
 };
 
-test('before the page module: messages in the page\'s language, the current page, the persisted collapse', async () => {
+test('before the page\'s code: messages in the page\'s language, the current page, the persisted collapse', async () => {
   const storage = memoryStorage();
   storage.setItem('sn:nav-collapsed', 'true');
   // the German page (`localePrefix` builds one per language)
@@ -18,7 +18,7 @@ test('before the page module: messages in the page\'s language, the current page
   expect(root.querySelector('nav > span')).toBeNull();  // the user's name waits for its data
 });
 
-test('the page module takes over without changing what was shown, then fills in data', async () => {
+test('the page\'s code takes over without changing what was shown, then fills in data', async () => {
   const storage = memoryStorage();
   storage.setItem('sn:nav-collapsed', 'true');
   let shown = '';

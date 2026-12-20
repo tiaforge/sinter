@@ -305,7 +305,7 @@ needs a hand-written `<picture>` with `media`.
   size before the image arrives.
 - `decoding="async"`. `loading="lazy"` on every image except the first one outside a `<template>`
   on the page. Your own `loading` wins.
-- A generated stylesheet, imported by the page module (no extra request, no inline `style`), gives
+- A generated stylesheet, bundled into the page's stylesheet (no extra request, no inline `style`), gives
   each rewritten image `height: auto` and, for an opaque image, its dominant color as
   `background-color` until the image covers it. The selectors are `:where(img[src="..."])`, so any
   rule of yours wins.
