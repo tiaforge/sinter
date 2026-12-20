@@ -64,7 +64,16 @@ export function rowCode(cx: Cx, t: TemplateDef): string | null {
   // handlers (task 1.10, `RowCode.h`): each element that has some marked with its id and the row's scope
   const hs = t.nodes.filter(handles).flatMap((nd) => handlerCalls(cx, nd, `${cx.im.rt('dom', 'at')}(${n}, ${JSON.stringify(nd.path)})`, '$'));
   const h = hs.length ? `, (${n}, $) => { ${hs.join(' ')} }` : '';
-  return `[${find}, [${values.join(', ')}], ${JSON.stringify(masks)}${h}]`;
+  // selection values (`RowCode[4]`, the compiler's `Binding.s`): by dependency node of the outer side alone, their bits
+  const sd: Record<number, number> = {}, sv: string[] = [];
+  vals.forEach(([, b], i) => {
+    if (!b.s) return;
+    for (const d of b.s.d) sd[d as number] = (sd[d as number] ?? 0) | (1 << i);
+    sv.push(`[${i}, ${cx.fn(b.s.r)}, ${cx.fn(b.s.o)}]`);
+  });
+  const s = sv.length ? `${h || ', 0'}, [${JSON.stringify(sd)}, [${sv.join(', ')}]]` : h;
+  if (sv.length) cx.flags = (cx.flags ?? 0) | 1;
+  return `[${find}, [${values.join(', ')}], ${JSON.stringify(masks)}${s}]`;
 }
 
 /** The dependency nodes of template `t`'s bindings and of every template it renders (`ListDef.d`), in order. */

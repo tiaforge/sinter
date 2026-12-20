@@ -44,6 +44,8 @@ export interface Cx {
   ri?: Imports;
   /** a dev build (gen/dev.ts): states through rt/dev.ts `state`, resources with its extension first */
   dev?: boolean;
+  /** what the page's lists use of list.ts's paths a build leaves out without them (`GeneratedPage.rows`): 1 selection values, 2 the quick reconcile */
+  flags?: number;
 }
 
 /**
@@ -224,10 +226,22 @@ function listDef(cx: Cx, id: number, b: Binding): string {
   if (t.ri) p.push('ri: 1');
   const r = rowsOf(cx, id);
   p.push(r ? `r: ${r}` : `d: ${lit(rowDeps(cx, id))}`);
+  // row code of a state path's list keyed by identity, of objects (a row value reads a field of the item): the quick
+  // reconcile (list.ts `ListDef.q`; a page without such a list leaves its code out)
+  const field = new RegExp(`\\$\\.${t.item?.replace(/\$/g, '\\$')}\\.`);
+  if (r && t.key == null && !t.keyFields && !t.dv && b.d?.length && b.d.every((d) => statePath(cx, d as number)) && t.nodes.some((nd) => nd.b.some((x) => x.k != 'on' && x.f != null && field.test(cx.fns[x.f]!)))) { p.push('q: 1'); cx.flags = (cx.flags ?? 0) | 2; }
   // a generic row with handlers: an event on it wires it first (list.ts `ROW`)
   if (!r && rowHandles(cx, id)) p.push('h: 1');
   return `{ ${p.join(', ')} }`;
 }
+
+/** Whether dependency node `d` is in a state (`$s<sid>.…`): a list of it is the page's own data, not a resource's. */
+const statePath = (cx: Cx, d: number) => {
+  const ps = cx.ir.ps;
+  let n = d;
+  while (n >= 0 && ps.p[n]! >= 0) n = ps.p[n]!;
+  return n >= 0 && Object.entries(ps.x).some(([k, v]) => /^\$s\d+\.\*\*$/.test(k) && ps.p[v] == n);
+};
 
 /**
  * Template `t`'s registration: `tpl(t, make)`, its make function binding its nodes from the first node of its

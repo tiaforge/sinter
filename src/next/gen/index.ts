@@ -167,6 +167,8 @@ export interface GeneratedPage {
   drawT?: number[];
   /** with a draw module that runs a component's early renderer (CONTRACT.md "Draw pass" 13): the first-render script adopts what it built */
   drawR?: true;
+  /** list.ts paths the page's lists use (`Cx.flags`: 1 selection values, 2 the quick reconcile); absent: none */
+  rows?: number;
   /** with a draw module that paints nothing, only because of `data-sn-early="off"`: the uses' tags (SN551, emit-draw.ts `lateOnly`) */
   drawLate?: string[];
   /** with a draw module: the functions it inlined, as it wrote them (gen/map.ts `drawSources`, its source map) */
@@ -491,7 +493,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     '',
   ].join('\n');
   const streams = opts.swap && ir.syncs?.length ? `[${[...[...opens].map(([u, n]) => `[${u},${JSON.stringify([...n])}]`), ...(dynamic ? ['0'] : [])].join(',')}]` : null;
-  return { code, ...(split ? { rest: restCode } : {}), ...(streams ? { streams } : {}), html: withTemplates(br?.html ?? html, templates.map((x, i) => (data.has(i) ? null : x)), draw?.code ? draw.ids ?? [] : null), templates, ...(data.size ? { dataT: [...data] } : {}), imports: im.specifiers(), todo, ...(opts.branches ? { css: br?.css ?? '', head: flags, notes: br?.notes ?? [] } : {}), ...(early ? { early } : {}), ...(draw ? { draw: draw.code, ...(draw.reason ? { drawReason: draw.reason } : {}), ...(draw.ids ? { drawT: draw.ids } : {}), ...(draw.r ? { drawR: true as const } : {}), ...(draw.code && draw.late ? { drawLate: draw.late } : {}), ...(draw.code && draw.texts ? { drawTexts: draw.texts } : {}) } : {}) };
+  return { code, ...(cx.flags ? { rows: cx.flags } : {}), ...(split ? { rest: restCode } : {}), ...(streams ? { streams } : {}), html: withTemplates(br?.html ?? html, templates.map((x, i) => (data.has(i) ? null : x)), draw?.code ? draw.ids ?? [] : null), templates, ...(data.size ? { dataT: [...data] } : {}), imports: im.specifiers(), todo, ...(opts.branches ? { css: br?.css ?? '', head: flags, notes: br?.notes ?? [] } : {}), ...(early ? { early } : {}), ...(draw ? { draw: draw.code, ...(draw.reason ? { drawReason: draw.reason } : {}), ...(draw.ids ? { drawT: draw.ids } : {}), ...(draw.r ? { drawR: true as const } : {}), ...(draw.code && draw.late ? { drawLate: draw.late } : {}), ...(draw.code && draw.texts ? { drawTexts: draw.texts } : {}) } : {}) };
 }
 
 /**

@@ -540,3 +540,104 @@ describe('row code (task 1.21)', () => {
     expect(r.lis()[0]!.className).toBe('on');
   });
 });
+
+describe('selection values and the quick reconcile (rows benchmark)', () => {
+  /** row code of `<li><b>t</b><i>id</i></li>`: class `on` when `x.id === s.sel` (node 1, a selection value), `b`'s text */
+  const sel = (s: () => { sel: unknown }, calls: number[], bad = { o: false }): ListDef['r'] => [
+    (n) => [n, n.firstChild!],
+    [
+      [setClass, ($) => { calls.push($.x.id); if (bad.o) throw new Error('bad'); return $.x.id === s().sel; }, 'on'],
+      [setText, ($) => $.x.t],
+    ],
+    // (node 1 stands for both sides here: the text through the scope check, the class through the selection)
+    { 1: 3 },
+    0,
+    [{ 1: 1 }, [[0, ($) => $.x.id, () => { if (bad.o) throw new Error('bad'); return s().sel; }]]],
+  ];
+  const on = (r: ReturnType<typeof scoped>) => r.lis().flatMap((e, i) => (e.className ? [i] : []));
+
+  test('a mark on the outer side writes the rows it matched and matches, not every row', () => {
+    const env = fakeEnv(), calls: number[] = [];
+    const r = scoped({ r: sel(() => r.s, calls) }, () => {});
+    r.s.items = [0, 1, 2, 3, 4].map((i) => it(i));
+    mark(r.pg, 0);
+    env.all();
+    expect(on(r)).toEqual([0]);
+    calls.length = 0;
+    r.s.sel = 2;
+    mark(r.pg, 1);
+    env.micro();
+    expect(calls.sort()).toEqual([0, 2]);
+    expect(on(r)).toEqual([2]);
+    calls.length = 0;
+    r.s.sel = 9;
+    mark(r.pg, 1);
+    env.micro();
+    expect(calls).toEqual([2]);
+    expect(on(r)).toEqual([]);
+    // rows kept by a run that makes some (the outer side's value kept): still two rows
+    r.s.items = [it(7), ...r.s.items.slice(1)];
+    mark(r.pg, 0);
+    env.micro();
+    calls.length = 0;
+    r.s.sel = 3;
+    mark(r.pg, 1);
+    env.micro();
+    expect(calls).toEqual([3]);
+    expect(on(r)).toEqual([3]);
+  });
+
+  test('an outer side that throws: values kept, then every row at the next mark', () => {
+    const env = fakeEnv(), calls: number[] = [], bad = { o: false };
+    const r = scoped({ r: sel(() => r.s, calls, bad) }, () => {});
+    r.s.items = [0, 1, 2].map((i) => it(i));
+    mark(r.pg, 0);
+    env.all();
+    bad.o = true;
+    r.s.sel = 1;
+    mark(r.pg, 1);
+    env.micro();
+    expect(on(r)).toEqual([0]);
+    bad.o = false;
+    calls.length = 0;
+    r.s.sel = 2;
+    mark(r.pg, 1);
+    env.micro();
+    expect(calls.sort()).toEqual([0, 1, 2]);
+    expect(on(r)).toEqual([2]);
+  });
+
+  for (const q of [0, 1]) test(`the quick reconcile${q ? '' : ' off'}: a swap moves two rows, a removal removes one, rows keep their elements and indexes`, () => {
+    const env = fakeEnv(), calls: number[] = [];
+    const r = scoped({ r: sel(() => r.s, calls), k: undefined, ...(q ? { q: 1 as const } : {}) }, () => {});
+    const items = [0, 1, 2, 3, 4, 5].map((i) => it(i));
+    r.s.items = items.slice();
+    mark(r.pg, 0);
+    env.all();
+    const lis = r.lis(), ul = r.box.querySelector('ul')!;
+    const swap = records(ul, () => { r.s.items = [items[0]!, items[4]!, items[2]!, items[3]!, items[1]!, items[5]!]; mark(r.pg, 0); env.micro(); });
+    expect(r.texts()).toEqual(['r0', 'r4', 'r2', 'r3', 'r1', 'r5']);
+    expect(r.lis()).toEqual([lis[0], lis[4], lis[2], lis[3], lis[1], lis[5]]);
+    expect(swap.length).toBe(4);
+    const gone = records(ul, () => { r.s.items = [items[0]!, items[4]!, items[1]!, items[5]!]; mark(r.pg, 0); env.micro(); });
+    expect(r.texts()).toEqual(['r0', 'r4', 'r1', 'r5']);
+    expect(gone).toEqual([[0, 1], [0, 1]]);
+    // the indexes: a mark checked against `$i0` reaches the row at that index now
+    items[1]!.t = 'x';
+    mark(r.pg, 2, { $i0: 2 });
+    env.micro();
+    expect(r.texts()).toEqual(['r0', 'r4', 'x', 'r5']);
+    // adjacent rows swapped, nothing changed, the last row removed, an append (the full reconcile)
+    r.s.items = [items[0]!, items[1]!, items[4]!, items[5]!];
+    mark(r.pg, 0);
+    env.micro();
+    r.s.items = r.s.items.slice();
+    mark(r.pg, 0);
+    env.micro();
+    r.s.items = r.s.items.slice(0, 3).concat(it(8));
+    mark(r.pg, 0);
+    env.micro();
+    expect(r.texts()).toEqual(['r0', 'x', 'r4', 'r8']);
+    expect(r.lis().slice(0, 3)).toEqual([lis[0], lis[1], lis[4]]);
+  });
+});

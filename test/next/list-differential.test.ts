@@ -73,11 +73,14 @@ async function main(kind: Kind, seq: unknown[][]) {
   return out;
 }
 
-/** `rc`: the template as row code (task 1.21), else the generic path (its rows' dependency node in `d`) */
-function next(kind: Kind, seq: unknown[][], rc = false) {
+/**
+ * `rc`: the template as row code (task 1.21), else the generic path (its rows' dependency node in `d`); `q`: with the
+ * quick reconcile (`ListDef.q`, identity lists)
+ */
+function next(kind: Kind, seq: unknown[][], rc = false, q = false) {
   const s = { items: [] as unknown[] };
   const text = ($: any) => (kind == 'primitive' ? $.r : $.r.t);
-  const def: ListDef = { i: 'r', ii: '$i0', k: kind == 'key' ? ($) => $.r.id : kind == 'fields' ? ['id'] : undefined, ...(rc ? { r: [(n) => [n], [[setText, text]], { 1: 1 }] } : { d: [1] }) };
+  const def: ListDef = { i: 'r', ii: '$i0', k: kind == 'key' ? ($) => $.r.id : kind == 'fields' ? ['id'] : undefined, ...(rc ? { r: [(n) => [n], [[setText, text]], { 1: 1 }] } : { d: [1] }), ...(q ? { q: 1 } : {}) };
   const { pg, box } = mountOn('<ul><!--sn 1--><!--/sn--></ul>', ['<li></li>'], () => {
     tpl(0, (n) => txt(n, text, [1]));
     list(root(1)!, 0, () => s.items, [0], def);
@@ -93,10 +96,11 @@ function next(kind: Kind, seq: unknown[][], rc = false) {
 }
 
 describe('next/rt list.ts against main, random steps', () => {
-  for (const kind of ['key', 'fields', 'identity', 'primitive'] as Kind[]) for (const rc of [false, true]) {
-    for (const seed of [1, 2, 3, 4, 5, 6]) test(`${kind}${rc ? ', row code' : ''}, seed ${seed}`, async () => {
+  for (const kind of ['key', 'fields', 'identity', 'primitive'] as Kind[]) for (const rc of [false, true, 'q' as const]) {
+    if (rc == 'q' && kind != 'identity') continue;
+    for (const seed of [1, 2, 3, 4, 5, 6]) test(`${kind}${rc ? ', row code' : ''}${rc == 'q' ? ', quick reconcile' : ''}, seed ${seed}`, async () => {
       // the two sides change the same items in place: each gets its own copy of the steps
-      const a = await main(kind, steps(seed, kind)), b = next(kind, steps(seed, kind), rc), seq = steps(seed, kind);
+      const a = await main(kind, steps(seed, kind)), b = next(kind, steps(seed, kind), !!rc, rc == 'q'), seq = steps(seed, kind);
       expect(b.length).toBe(a.length);
       a.forEach((rows, i) => {
         // the text and order of every step

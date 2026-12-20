@@ -28,6 +28,18 @@ import { RH } from './events.js';
 declare const __SN_DEV__: boolean | undefined;
 /** the dev module's hooks are in (core.ts `DEV`: false in a build) */
 const DEV = typeof __SN_DEV__ == 'undefined' || __SN_DEV__;
+declare const __SN_SEL__: boolean | undefined;
+/**
+ * Whether the selection path is in (`RowCode[4]`): the build defines `__SN_SEL__` for each page's bundle, false for a
+ * page with no row code that has one (build/plugin.ts), so its code goes from that page, as core.ts `PROPS`
+ */
+const SEL = typeof __SN_SEL__ == 'undefined' || __SN_SEL__;
+declare const __SN_QR__: boolean | undefined;
+/**
+ * Whether the quick reconcile is in (`ListDef.q`): the build defines `__SN_QR__` for each page's bundle, false for a
+ * page with no list that has it (build/plugin.ts), so its code goes from that page, as core.ts `PROPS`
+ */
+const QR = typeof __SN_QR__ == 'undefined' || __SN_QR__;
 /**
  * Row code of a simple template (task 1.21; §1.4: elements with value bindings and handlers only, no anchor, state or
  * `$el`, ≤ 32 values): one watcher per list, no effect per row, the same code painted and wired.
@@ -38,12 +50,18 @@ const DEV = typeof __SN_DEV__ == 'undefined' || __SN_DEV__;
  * - `h`: marks the row's elements that have handlers (events.ts `on(el, id, $)`, task 1.10), from its first node in
  *   its scope. Not run when the row is made: each element of the row's own gets `RH` (the row), and the first event
  *   whose walk meets one runs it (events.ts `marks`), so a row costs one property, not one per element.
+ * - `s`: the selection values (the compiler's `Binding.s`, main's select.ts: `row side === outer side`): by dependency
+ *   node, the bits of the values whose outer side alone reads it; and each value's bit, row side and outer side. A mark
+ *   on such a node writes that value only on the rows whose row side equals the outer side's value before or after
+ *   (the value of no other row changes), not on every row. The outer side's last value is kept on the list once every
+ *   row was rendered with it (a run that made every row, or the first such mark, which writes every row).
  */
 export type RowCode = [
   find: (first: Node) => Node[],
   values: Array<[w: (el: any, v: any, n: any) => void, f: Fn, n?: unknown]>,
   masks: Record<number, number>,
-  h?: (first: Node, $: any) => void,
+  h?: ((first: Node, $: any) => void) | 0,
+  s?: [d: Record<number, number>, v: Array<[i: number, r: Fn, o: Fn]>],
 ];
 
 /** What a list needs of its template (main's `TemplateDef` fields of a `for`). */
@@ -75,6 +93,12 @@ export interface ListDef {
    * whose props are the same values again, none of these written, is kept as it is (props.ts)
    */
   pd?: number[];
+  /**
+   * row code of a list of a state path without a key (objects keyed by identity), not computed: a run that only removes
+   * a run of rows, or swaps two, matched by item identity at the ends, changes the rows found that way (main's
+   * reconcile fast path), without the keys of every row
+   */
+  q?: 1;
 }
 
 /**
@@ -139,7 +163,7 @@ const each = (r: Row, g: (n: ChildNode) => void) => {
  */
 export function list(a: Node, t: number, f: Fn, d: number[], def: ListDef): void {
   const p = C.p, k = def.k, P = p.$, lo: Owner = [], ii = def.ii ?? '$i' + t;
-  const st: { e: Node; r: Row[]; w?: 1; q?: 1 | 0 } = ((a as any).snl ??= { e: endOf(a), r: [] });
+  const st: { e: Node; r: Row[]; w?: 1; q?: 1 | 0; o?: any; sp?: number } = ((a as any).snl ??= { e: endOf(a), r: [] });
   if (st.w) return;
   // `$.$m(item, v)`: the item was written through a callback; `p.mk` tells a row of template `t` by its item name.
   // Cleared after the flush that follows the write (a microtask queued after the flush's)
@@ -157,7 +181,7 @@ export function list(a: Node, t: number, f: Fn, d: number[], def: ListDef): void
     s[ii] = x;
     return s;
   };
-  const rc = def.r;
+  const rc = def.r, sl = SEL ? rc?.[4] : 0;
   /** row code: writes the values of row `r` whose bits are in `m` (-1: all); its nodes found again (none kept) */
   const up = (r: Row, m: number) => {
     const c = rc![0](r.f), v = rc![1];
@@ -186,6 +210,30 @@ export function list(a: Node, t: number, f: Fn, d: number[], def: ListDef): void
   let first = p.w;
   const run = ($: any) => {
     const items = Array.from(f($) ?? []) as unknown[], old = st.r, e = st.e, box = e.parentNode!, ks = new Set<unknown>(), byKey = new Map<unknown, Row>();
+    // the quick reconcile (`ListDef.q`): rows matched by item identity from both ends; what is between them removed,
+    // or two rows swapped with the rest the same
+    if (QR && def.q && !first && old.length && items.length) {
+      const same = (r: Row, x: unknown) => r.k === x && typeof x == 'object';
+      let i0 = 0, oe = old.length, ne = items.length, j, rows: Row[] | 0 = 0;
+      while (i0 < oe && i0 < ne && same(old[i0]!, items[i0])) i0++;
+      while (oe > i0 && ne > i0 && same(old[oe - 1]!, items[ne - 1])) oe--, ne--;
+      if (ne == i0) rows = old.slice(0, i0).concat(old.slice(oe));
+      else if (oe == ne && ne - i0 > 1 && same(old[i0]!, items[ne - 1]) && same(old[oe - 1]!, items[i0])) {
+        for (j = i0 + 1; j < oe - 1 && same(old[j]!, items[j]); ) j++;
+        if (j == oe - 1) { (rows = old.slice())[i0] = old[j]!; rows[j] = old[i0]!; }
+      }
+      if (rows) {
+        p.fo?.(a);
+        if (ne == i0) for (const r of old.slice(i0, oe)) { each(r, (x) => x.remove()); drop(r.o); }
+        else { const x = old[i0]!, at = old[oe]?.f ?? e; each(old[oe - 1]!, (n) => box.insertBefore(n, x.f)); each(x, (n) => box.insertBefore(n, at)); }
+        for (let i = i0; i < rows.length; i++) {
+          const r = rows[i]!;
+          if (r.x != i) { scope(r.s, r.i, (r.x = i)); if (def.ri) make(r, 0); }
+        }
+        st.r = rows;
+        return;
+      }
+    }
     // the page's first paint after these rows is ahead: they are painted, wired after it
     const wire = p.w && p.l !== 0 ? 0 : p.w;
     // scopes (for a key function) and keys first: a key that throws ends the run before anything changed. A key
@@ -244,6 +292,11 @@ export function list(a: Node, t: number, f: Fn, d: number[], def: ListDef): void
       else if (x >= 0) each(r, (n) => box.insertBefore(n, at));
     }
     st.r = rows;
+    // every row rendered now: the selection values' outer sides as they are (`RowCode[4]`)
+    if (SEL && sl && (!kept || first)) {
+      st.o = {};
+      for (const [i, , o] of sl[1]) try { st.o[i] = o($); } catch {}
+    }
     first = 0;
     if (p.w) {
       lo.length = 1;
@@ -264,6 +317,21 @@ export function list(a: Node, t: number, f: Fn, d: number[], def: ListDef): void
   under(p, C.s, lo, () => {
     bind(d, run);
     bind(rc ? Object.keys(ms).map(Number) : def.d ?? [], () => {
+      // a selection value's outer side changed: the rows its row side matched or matches (unknown: every row; the
+      // outer side read in a row's scope, none without rows: unknown until a run makes every row)
+      if (SEL && st.sp) {
+        for (const [i, rs, os] of (sl as NonNullable<RowCode[4]>)[1]) if (st.sp >> i & 1) {
+          const b = 1 << i, l = (st.o ??= {}), was = i in l ? l[i] : l;
+          let o: unknown = l, k: unknown;
+          try { o = os(st.r[0]!.s); } catch {}
+          for (const r of st.r) {
+            try { k = rs(r.s); } catch { k = was; }
+            if (k === was || k === o || was === l || o === l) r.m |= b;
+          }
+          o === l ? delete l[i] : (l[i] = o);
+        }
+        st.sp = 0;
+      }
       for (const r of st.r) if (r.m) {
         // (a generic row wired by a mark is wired whole: its nested lists' rows too, not after the paint)
         if (rc) up(r, r.m);
@@ -271,8 +339,9 @@ export function list(a: Node, t: number, f: Fn, d: number[], def: ListDef): void
         r.m = 0;
       }
     }, (e, v) => {
-      const m = ms[typeof e == 'number' ? e : e[0]];
-      let hit;
+      let m = ms[typeof e == 'number' ? e : e[0]], hit;
+      const q = SEL && sl && sl[0][typeof e == 'number' ? e : e[0]];
+      if (q) { st.sp = st.sp! | q; m &= ~q; if (!m) return 1; hit = 1; }
       if (m || st.q) for (const r of st.r) if ((m || !r.w) && near(p, e, v, r.s)) { r.m = m ? r.m | m : 1; hit = 1; }
       return hit;
     });

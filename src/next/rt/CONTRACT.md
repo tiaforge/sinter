@@ -580,6 +580,22 @@ the policy, both back ends).
   B per row on main before; under main after). Rows are cloned (`cloneNode` of the parsed template) and written, not built as an
   HTML string: measured cheaper (see Measured), and a string's leading and trailing whitespace merges with the next
   row's.
+- **Selection values** (`RowCode[4]` `s`, phase 4 rows parity; `[find, values, masks, h | 0, s]`): `s = [d, v]` for a
+  row code's values the compiler found as `row side === outer side` (or `!==`; `Binding.s`, main's select.ts): `d`
+  maps each dependency node only the outer side reads to those values' bits, `v` holds `[bit, rowSide, outerSide]`.
+  The gatherer takes those bits out of a mark on such a node (the rest as above) and the watcher writes the value
+  only on the rows whose row side equals the outer side's value before or after (the value of no other row changes):
+  one call of the row side per row, not a write. The value before is kept on the list once every row was rendered
+  with it: a run that made every row (or the wire pass's first, which renders the paint pass's again), or such a
+  mark; unknown (none yet, an outer side that threw, no row to read it in), the mark writes the value on every row.
+- **Quick reconcile** (`ListDef.q`, phase 4 rows parity): the generator sets it on row code of a list of a state path
+  with no key (objects keyed by identity) whose row values read a field of the item. A run past the wire pass's first
+  matches rows by item identity from both ends; when the items between are none (a run of rows removed) or the two
+  ends of the rest swapped (the rest the same), it removes or moves those rows and writes the indexes of the rows
+  after the first change, without the keys, their set and the old rows' map (main's reconcile fast paths). Otherwise
+  the full reconcile.
+- Both are compiled out of a page whose lists have neither (`__SN_SEL__`, `__SN_QR__`, set per page from
+  `GeneratedPage.rows` as core.ts `PROPS`): list.ts then minifies to the same bytes as without them.
 - **`$.$m(item, v)`** adds the item to a set cleared after the flush that follows (a microtask queued after the
   flush's); `pg.mk(t, s)` is whether `s[item name of t]` is in it (the item name registered by the list of template
   `t`).

@@ -23,7 +23,7 @@ async function gz(file: string, also: string[] = [], only?: string[], draw = fal
   const entry = all.map((f, i) => `import { ${names[i]!.map((n) => `${n} as ${n}_${i}`)} } from ${JSON.stringify(f)};`).join('\n') +
     `\nglobalThis.x = [${names.flatMap((l, i) => l.map((n) => `${n}_${i}`))}];\n`;
   const out = await build({
-    configFile: false, logLevel: 'silent', define: { __SN_DRAW__: String(draw), __SN_CLOCK__: 'false', __SN_DEV__: 'false', __SN_PROPS__: String(props) },
+    configFile: false, logLevel: 'silent', define: { __SN_DRAW__: String(draw), __SN_CLOCK__: 'false', __SN_DEV__: 'false', __SN_PROPS__: String(props), __SN_SEL__: 'false', __SN_QR__: 'false' },
     plugins: [{
       name: 'entry', enforce: 'pre',
       async resolveId(id, importer, o) {
