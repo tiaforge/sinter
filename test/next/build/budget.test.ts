@@ -1,7 +1,7 @@
 // @vitest-environment node
 // `sinter({ firstPaint: { budget } })` on the next back end (SN523): what runs before a page's first drawn frame, its
 // draw script and the head file (gzip -9, caps.ts's "bytes before first paint"), over the budget is a warning that names
-// the files and the draw's largest modules. Under it, or a page without a draw under `firstPaint: false`, nothing.
+// the files and the draw's largest modules. Under it, nothing. `firstPaint: false` is main's only: on the next back end it is an error.
 // (Strict promotion and `allow`: test/vite/build.test.ts's strict test, on either back end.)
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -40,7 +40,12 @@ test('over the budget: the draw script and the head file, the draw\'s largest mo
   expect(w).toMatch(/Largest \(before gzip\): src\/sinter\.helpers\.js [\d.]+ kB, the draw code of index\.html [\d.]+ kB/);
 });
 
-test('under the budget (the default, 10 kB), or no draw (`firstPaint: false`): no warning', async () => {
+test('under the budget (the default, 10 kB): no warning', async () => {
   expect(await warnings({}, 'default')).toEqual([]);
-  expect(await warnings({ firstPaint: false }, 'off')).toEqual([]);
+});
+
+test('`firstPaint: false` on the next back end: an error naming what it does instead (CONTRACT.md "Draw pass" 14)', () => {
+  expect(() => sinter({ backend: 'next', firstPaint: false })).toThrow(/^sinter\(\{ firstPaint: false \}\) is not an option of the next back end: it gives a page no draw script where the draw would show none of its content/);
+  // (`firstPaint: { budget }` stays)
+  expect(() => sinter({ backend: 'next', firstPaint: { budget: 5000 } })).not.toThrow();
 });

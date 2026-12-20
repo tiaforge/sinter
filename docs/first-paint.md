@@ -603,7 +603,8 @@ resources (`people.filter(…)`: the build cannot count it), nor for rows side b
 their own (or with a `flex-basis`), absolutely positioned, with `content-visibility`, table rows outside
 a `<tbody>`, or a template with more than one element. The build prints each paginated list it holds no space for, and why
 (`sinter: index.html:43: no space held for this list's rows before its data: …`).
-`sinter({ firstPaint: false })` turns it off with the rest of the first-paint work.
+`sinter({ firstPaint: false })` turns it off with the rest of the first-paint work (main back end only; the next
+back end has no such switch: [below](#the-next-back-end)).
 
 A "Loading…" branch over the same status right before the list (`$meta.people.loading && !people.length`,
 one element) takes the placeholder's place: while it shows it has the rows' height and outer margins, and
@@ -711,10 +712,22 @@ Put only what needs data inside the template. The complete version is in
 
 | To | Do |
 | --- | --- |
-| Turn off the early script and reserved space for the app | `sinter({ firstPaint: false })`: bindings that need no data wait for the page script; build-time constants are still written into the HTML, and pages with nothing to run still ship no JavaScript |
+| Turn off the early script and reserved space for the app (main back end) | `sinter({ firstPaint: false })`: bindings that need no data wait for the page script; build-time constants are still written into the HTML, and pages with nothing to run still ship no JavaScript. The next back end decides per page instead ([below](#the-next-back-end)); there the option is an error |
 | Keep one resource out of preload and early request | `<sn-resource early="off">` |
 | Skip Google Fonts bundling | `sinter({ fonts: false })` |
 | Leave out next-page data and Speculation Rules | `sinter({ prefetch: false })` or `<html data-sn-prefetch="off">`, see [navigation.md](navigation.md) |
+
+### The next back end
+
+On the next back end (`sinter({ backend: 'next' })`) a page's first frame is drawn by its draw script, and the build
+decides per page whether that helps; there is no option for it. A page whose draw would show none of its content gets
+no draw script: it draws no template and no component, and what it would write into the page's own elements is only
+a field's value or the loading state of data it does not have yet (the weather example's home, whose content waits for
+its forecast; a page whose only drawn component has `data-sn-early="off"`). The parsed HTML is that page's first frame, and its
+first-render script loads async at the end of the body, with its requests leaving at once. A page whose first frame
+waits only for data the HTML itself requests (a `<link rel="preload" as="fetch">`: RealWorld's home and its tags) has
+its first-render script requested beside the draw script, at low priority, so it can render that data as it comes.
+`sinter({ firstPaint: false })`, main's switch, is an error there: remove it.
 
 ## Testing
 

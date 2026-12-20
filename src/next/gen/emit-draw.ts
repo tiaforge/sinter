@@ -38,6 +38,11 @@ export interface Draw {
   late?: string[];
   /** the functions it inlined, as it wrote them (gen/map.ts `drawSources`: the source map finds them as it finds a function) */
   texts?: DrawText[];
+  /**
+   * the module shows none of the page's content (`bare`): it draws no template, runs no early renderer, holds no
+   * placeholder, and its writes into the HTML's own elements read no data it has (only state and loading flags)
+   */
+  bare?: true;
 }
 
 /**
@@ -159,16 +164,16 @@ const readsClock = (f: string): boolean => /\$\.\$now\b|\$\.\$meta(?:\.[\w$]+|\[
 
 export function emitDraw(d: DrawIn): Draw {
   try {
-    const ids: number[] = [], late: string[] = [], texts: DrawText[] = [];
-    const code = emit(d, ids, late, texts);
-    return { code, ids, ...(code.includes('.snE = 1') ? { r: true as const } : {}), ...(late.length ? { late } : {}), ...(texts.length ? { texts } : {}) };
+    const ids: number[] = [], late: string[] = [], texts: DrawText[] = [], nil: boolean[] = [];
+    const code = emit(d, ids, late, texts, nil);
+    return { code, ids, ...(nil[0] ? { bare: true as const } : {}), ...(code.includes('.snE = 1') ? { r: true as const } : {}), ...(late.length ? { late } : {}), ...(texts.length ? { texts } : {}) };
   } catch (e) {
     if (e instanceof Skip) return { code: null, reason: e.message };
     throw e;
   }
 }
 
-function emit(d: DrawIn, out: number[], lateOut: string[], texts: DrawText[]): string {
+function emit(d: DrawIn, out: number[], lateOut: string[], texts: DrawText[], nil: boolean[]): string {
   const { ir, im } = d;
   // (a use's `cmp` binding with an early renderer: in the draw, its props alone, the class left out)
   const rs = renderersOf(d), fns = rs.size ? d.fns.map((f, i) => rs.get(i)?.f ?? f) : d.fns, rn = new Map<string, string>();
@@ -198,6 +203,7 @@ function emit(d: DrawIn, out: number[], lateOut: string[], texts: DrawText[]): s
   const { ids, skip, decided, deep } = frame(true), helpers = new Set<string>();
   // (SN551: nothing painted here, and the uses with `data-sn-early="off"` would be: `lateOnly`)
   lateOut.push(...lateOnly(d, rs, { ids, skip }, () => frame(false)));
+  nil[0] = bare(d, rs, early, { ids, skip });
   /** a value binding that writes nothing here: left to the runtime, or a value the HTML has (`Binding.pw`) */
   // (persisted models that take their stored values first: kept.ts `modelsFirst`, as the first-render module)
   const first = modelsFirst(ir.roots, fns, deep), hoisted = new Set([...first.values()].flat());
@@ -967,6 +973,27 @@ function lateOnly(d: DrawIn, rs: ReturnType<typeof renderersOf>, ff: { ids: numb
   for (const nd of drawn) if (nd.lt && nd.b.some((b) => seen(nd, b, all.skip) || anchorsOf(b).some((t) => all.ids.includes(t)))) tags.add(nd.lt);
   // (a template only a use with the attribute leaves out, drawn from another anchor: every such use)
   return [...(tags.size ? tags : new Set(nodes.flatMap((nd) => (nd.lt ? [nd.lt] : []))))];
+}
+
+/**
+ * Whether the first frame (`ff`) shows none of the page's content: it draws no template, runs no component's early
+ * renderer, has no held placeholder, and every value it writes into the HTML's own elements (the roots, outside a
+ * closed dialog; not one the build wrote, `Binding.pw`) is a field's value (`model`), an attribute nothing paints
+ * (`UNSEEN`) or one that follows a resource's loading status (`$meta`), and reads no data the draw has: a resource's that
+ * is embedded, cached or requested early (`early`), `$url`, a folded value or the server's results. Such writes show
+ * the loading state the HTML has, which the first render writes a frame later: the page gets no draw module (plugin.ts;
+ * CONTRACT.md "Draw pass" 14).
+ */
+function bare(d: DrawIn, rs: ReturnType<typeof renderersOf>, early: Set<string>, ff: { ids: number[]; skip: Set<Binding> }): boolean {
+  const { ir } = d;
+  if (ff.ids.length || d.holds?.length) return false;
+  const has = ir.resources.filter((r) => r.data != null || r.cache != null || early.has(r.name) || r.each).map((r) => r.name);
+  const data = new RegExp(`\\$\\.\\$(?:url\\b|d\\(|q\\(|r\\s*\\[|r\\??\\.(?:${has.length ? has.map((n) => n.replace(/\$/g, '\\$')).join('|') : '(?!)'})(?![\\w$]))`);
+  // (a value is content unless it is a field's value (`model`: what a visitor typed or kept), an attribute nothing
+  // paints, or follows a resource's loading status (`$meta`): the loading state the HTML shows until the first render)
+  const shown = (b: Binding) => (b.k == 'model' || (b.k == 'attr' && UNSEEN.test(b.n!)) || /\$\.\$meta\b/.test(d.fns[b.f!]!) ? data.test(d.fns[b.f!]!) : true);
+  return !ir.roots.some((nd) => !nd.dl && nd.b.some((b) => !ff.skip.has(b) && !(b.pw && VALUE.has(b.k))
+    && (b.k == 'cmp' ? !b.r && rs.has(b.f!) : b.f != null && (VALUE.has(b.k) || (b.k == 'imp' && !!b.e)) && shown(b))));
 }
 
 /** Thrown while evaluating at build time when the code reads what the first frame's build-time state does not know. */

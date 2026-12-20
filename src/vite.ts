@@ -75,7 +75,8 @@ export interface SinterOptions extends ProjectOptions {
    * the bindings that need no data): classic scripts first in the head, which render each element as
    * the parser inserts it (`observe` in early.ts), and paginated lists hold their rows' space. `false`:
    * those wait for the page module. Build-time constants (and the base language's messages) are written
-   * into the HTML either way, and a page with nothing to run ships no JavaScript either way.
+   * into the HTML either way, and a page with nothing to run ships no JavaScript either way. `false` is the main back
+   * end's only: the next back end decides per page whether a draw script helps (an error there).
    */
   firstPaint?: boolean | { budget?: number };
   /**
@@ -422,6 +423,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   const csp = cspOption(options.csp);
   /** `firstPaint: { budget }` (SN523): gzip bytes before the first paint, main's early file or next's draw script, each with the head file */
   const earlyBudget = typeof options.firstPaint === 'object' ? options.firstPaint.budget ?? 10_000 : 10_000;
+  // (`firstPaint: false` is main's: the next back end decides per page whether a draw script helps, CONTRACT.md "Draw pass" 14)
+  if (options.firstPaint === false && pluginBackend(options.backend) === 'next') throw new Error('sinter({ firstPaint: false }) is not an option of the next back end: it gives a page no draw script where the draw would show none of its content, and requests the first-render file beside the draw elsewhere (docs/first-paint.md#the-next-back-end). Remove the option');
   const next = pluginBackend(options.backend) === 'next' ? nextBackend({
     compileParts, csp, vite: () => appVite(), app: () => nextApp,
     // (SN549: an app module that runs again on each swap; the build's, and the dev server's first form)
@@ -430,7 +433,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     ...(options.firstPaint !== false ? { budget: { bytes: earlyBudget, warn: (m: string) => resolved!.logger.warn(coded('SN523', m)) } } : {}),
     compileHints: !!options.compileHints,
     // (swaps: the list a page's `swapList` names, `swapPages` by its origin's group)
-    swapPages: (list) => { const og = /\/swap-([\w-]+)\.js$/.exec(list); return swapPages(og ? og[1] : undefined); }, check: (ctx, code, id) => nextChecks(ctx, code, id), guard: (ctx, page) => guardLazy(ctx, page), async: options.firstPaint === false, // (next-page data, default on: each page's rest module loads its origin's module of the pages, `nextPrefetch`)
+    swapPages: (list) => { const og = /\/swap-([\w-]+)\.js$/.exec(list); return swapPages(og ? og[1] : undefined); }, check: (ctx, code, id) => nextChecks(ctx, code, id), guard: (ctx, page) => guardLazy(ctx, page), // (next-page data, default on: each page's rest module loads its origin's module of the pages, `nextPrefetch`)
     ...(options.prefetch !== false && (typeof options.prefetch !== 'object' || options.prefetch.data !== false) ? { prefetch: (rel: string) => nextPrefetch(rel), prefetchOthers: (rel: string) => entries().some((f) => relOf(f) !== rel && sameGroup(relOf(f), rel)) } : {}), fold: (rel, lang) => nextFold(rel, lang), lazyMessages: { scan: (code, id) => nextLazy.scan(code, id), dict: (rel, keys) => nextLazy.dict(rel, keys) },
     fonts: async (bundle, rels) => {
       fontPages.clear();

@@ -61,6 +61,11 @@ export interface PageTags {
   draw?: string | null;
   /** with `draw`: the first-render file, preloaded with the stylesheets when the first frame waits for data */
   preload?: string | null;
+  /**
+   * with `draw` and `first`, not `preload`: the first-render file requested beside the draw script (a low-priority
+   * preload where the page's templates begin), for a first frame that waits for data the HTML requests
+   */
+  beside?: boolean;
   /** without `draw`: the first-render file, `<script async src>` at the end of the body (preloaded where the page's templates begin) */
   render?: string | null;
   /** with `draw`: the first-render file, a `<template id="sn-f">` script the draw script clones (no script URL from a string: Trusted Types) */
@@ -89,9 +94,13 @@ export interface PageTags {
  * `blocking="render"`). No script in the body: the draw script requests the first-render file once the document is parsed
  * (plugin.ts `drawLoader`). `preload`: the first-render file when the draw's first frame waits for data it cannot draw,
  * `<link rel="preload" as="script">` after the stylesheets (RealWorld's article: shown −157 ms); not for a page the draw
- * shows whole (it slows the stylesheets: Caley's contacts +72 ms FCP).
+ * shows whole (it slows the stylesheets: Caley's contacts +72 ms FCP). `beside`: the first frame waits only for data the
+ * HTML requests (`<link rel="preload" as="fetch">`), which the first-render file renders: a low-priority preload where the
+ * page's templates begin requests it beside the draw (RealWorld's home: 98% text −121 ms; on Caley's contacts, which
+ * the draw shows whole, the same preload cost +48 ms FCP, so not there; CONTRACT.md "Draw pass" 7).
  *
- * A page without a draw module (`firstPaint: false`, or one the draw emitter does not cover): its first-render file
+ * A page without a draw module (one whose draw would show none of its content, CONTRACT.md "Draw pass" 14, or one the
+ * draw emitter does not cover): its first-render file
  * `render` as `<script async src>` at the end of the body (it may run before the stylesheets are in, or after a first
  * frame of the HTML; its early requests left from the head file). A CSP `<meta>` is never added here (build/csp.ts):
  * in Chrome it stops the preload scanner, so the stylesheets behind the parser-blocking head file would wait for it.
@@ -108,6 +117,7 @@ export function withScripts(html: string, t: PageTags | null): string {
   // Types, docs/security.md): the first-render file the draw script inserts (`sn-f`), the rest file split.ts inserts
   // (`sn-r`: before a first-render script in the body, which may run before the parser is past it)
   if (t.draw && t.first) out = atBodyEnd(out, `<template id="sn-f"><script async src="${attr(t.first)}"></script></template>`);
+  if (t.draw && t.first && t.beside && !t.preload) out = lowPreload(out, t.first, true);
   if (t.rest) out = atBodyEnd(out, `<template id="sn-r"><script async fetchpriority="low" src="${attr(t.rest)}"></script></template>`);
   if (t.nav) out = atBodyEnd(out, `<template id="sn-n"><script async fetchpriority="low" src="${attr(t.nav)}"></script></template>${!t.draw && t.render ? `<template id="sn-f"><script async src="${attr(t.render)}"></script></template>` : ''}`);
   if (t.lib?.length) out = atHeadEnd(out, `<template id="sn-s">${t.lib.map(([u, low]) => `<script async${low ? ' fetchpriority="low"' : ''} src="${attr(u)}"></script>`).join('')}</template>`);
@@ -123,9 +133,15 @@ export function withScripts(html: string, t: PageTags | null): string {
  * `fetchpriority="low"` as the async script's own request.
  */
 function withRender(html: string, src: string): string {
-  const at = html.indexOf('<template id="sn-t-');
-  if (at >= 0) html = `${html.slice(0, at)}<link rel="preload" as="script" fetchpriority="low" href="${attr(src)}">${html.slice(at)}`;
-  return atBodyEnd(html, `<script async src="${attr(src)}"></script>`);
+  return atBodyEnd(lowPreload(html, src, false), `<script async src="${attr(src)}"></script>`);
+}
+
+/** A low-priority `<link rel="preload" as="script">` of `src` where the page's templates begin (else, `sn-f`: before that template). */
+function lowPreload(html: string, src: string, snF: boolean): string {
+  const link = `<link rel="preload" as="script" fetchpriority="low" href="${attr(src)}">`;
+  let at = html.indexOf('<template id="sn-t-');
+  if (at < 0 && snF) at = html.indexOf('<template id="sn-f">');
+  return at >= 0 ? `${html.slice(0, at)}${link}${html.slice(at)}` : html;
 }
 
 /**

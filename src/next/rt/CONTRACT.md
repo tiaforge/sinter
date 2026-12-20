@@ -704,7 +704,7 @@ other rt module must stay free of top-level effects, or a page that imports it o
 - **Builds**: Vite's page entry imports only the page's stylesheets (no module script is left for it). The
   first-render module is bundled apart, one classic script (IIFE) per page, runtime included and tree-shaken: always
   a file, never inline (sinter writes no inline script, "CSP" below). A page with a draw module ("Draw pass") has
-  its draw file load it (7). A page without one (`firstPaint: false`, or a page the generator draws nothing of) gets
+  its draw file load it (7). A page without one (its draw would show none of its content, "Draw pass" 14, or the emitter does not cover it) gets
   `<script async src>` at the end of `<body>` (html.ts `withScripts`), the head file (12) still at the head mark for
   its CSS branches' facts, its guard and its early requests. The split (1.12, below): the rest module is a later script.
   An async script does not wait for the stylesheets: on a cold load it may mount while they load, or after a first
@@ -1061,10 +1061,16 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    the draw shows whole is not preloaded, nor one whose waiting data the HTML requests (`<link rel="preload"
    as="fetch">`: RealWorld's home, its tags; build/plugin.ts `waitsForData`): any preload, `fetchpriority=low` too,
    slows the stylesheets (Chrome does not hold a preload back for them; Caley's contacts +72 ms FCP, RealWorld's
-   home +24..64). The first-render script
+   home +24..64). **Beside the draw** (p4-autodraw, 2026-12-20): a page whose first frame waits only for data the
+   HTML requests (`waitsForData` with the early responses drawn but not the `<link rel="preload" as="fetch">`s;
+   plugin.ts `beside`), which the first-render file renders, gets `<link rel="preload" as="script"
+   fetchpriority="low">` of it where its templates begin (before `<template id="sn-f">` without any; html.ts
+   `lowPreload`, as a page without a draw module has): the file is in flight with the draw, inserted as before.
+   RealWorld's home: 98% text −121 ms (7/7 paired runs; FCP/LCP/shown within noise), against firstPaint: false's −150
+   with shown +72. The same preload on every draw page cost Caley's contacts, which the draw shows whole, FCP +48 /
+   shown +60 (1/7 better): not there. The first-render script
    requests the rest module as today (split.ts); a preload of the rest beside the first-render file slowed both
-   (measured). Under `firstPaint: false` no page gets a draw module (the parsed HTML is the first frame: the
-   first-render script stays async, and its requests leave at once).
+   (measured). A page whose draw would show none of its content has no draw module (14).
 8. **Cost for pages without one.** The adoption code is compiled out of a page whose bundle has no draw module (the
    nested build defines `__SN_DRAW__` false). Unbundled (render(), dev) it is in, and inert without `sn$q`.
 9. **`T` reuse.** The draw module sets `self.sn$T` at its top level: a sparse array, 1 for each template it draws
@@ -1145,7 +1151,7 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    cap (requests over it left to the page), the first-render code inline at the end of `<body>` (or a `'file'`
    mode), and before the head file the draw module's first statement as the early code. No inline script means no
    script hash to keep in step with a server's policy and no build `<meta>`; a page without a draw module (RealWorld
-   under `firstPaint: false`, examples/weather) costs the first-render file's round trip where the inline code had
+   under the former `firstPaint: false`, examples/weather) costs the first-render file's round trip where the inline code had
    none. In `function` format (render(), the tests) the early code is `EarlyHead.script` as before
    (gen/inline.test.ts).
 13. **Components' early renderers (p4-renderers, 2026-12-19; main's `<name>.early.ts`, docs/components.md#early-renderers).**
@@ -1168,6 +1174,24 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    27478 (md.parse with markdown-it and its full entity table, user decision; and `md-view.early.ts`), first-render
    37136 -> 37174; every other file the same. The separate-chunk variant (the renderer in a chunk the draw requests)
    was rejected: the chunk could come after the drawing (a race), the root then filled late.
+
+14. **No draw where it would show nothing (p4-autodraw, 2026-12-20; replaces `sinter({ firstPaint: false })`, which
+   is main's only: on next it is an error, vite.ts).** emit-draw.ts `bare` (`Draw.bare`, `GeneratedPage.drawBare`): the
+   first frame draws no template, runs no component's early renderer (13), has no held placeholder, and every value it
+   writes into the roots (outside a closed `<dialog>`; not one the build wrote, `Binding.pw`) is a field's value
+   (`model`: the weather example's saved city), an attribute nothing paints (`aria-*`, `role`, `title`, `tabindex`) or
+   one that reads a resource's loading status (`$meta`: the loading state the HTML shows), and reads no data the draw
+   has: a resource's that is embedded, cached, requested early (11) or a `for` resource's, `$url`, a folded value
+   (`$.$d`) or the server's results (`$.$q`). Any other value (a text from state through a helper: the messages
+   fixtures) is content. What is left the first render writes a frame later. The build then
+   generates the page without a draw (plugin.ts, as for a page the emitter does not cover): its first-render file
+   async at the end of the body, preloaded (low) where its templates begin (html.ts `withRender`); reserved space and
+   the head file as before; early events before the runtime are not replayed (6 is the draw's). Measured (gate quick,
+   thr.cold.h1.mock, 7 runs, paired vs the draw): the weather example's home shown −156 (7/7; −38 vs main, which the
+   draw lost by +109), Caley's mail view (its 0.6 kB draw drew nothing: `data-sn-early="off"` on its reader) FCP −144
+   / shown −93 (7/7); every other measured page keeps its draw (RealWorld's, Caley's mail and contacts: their files
+   unchanged). Bytes: the draw script (weather 2.1 kB gzip, mail view 0.6) and 0.3 kB of adoption code in the
+   first-render file. SN551 still reports a draw left bare by `data-sn-early="off"` alone.
 
 ### The draw module's templates (gen/emit-draw.ts `firstFrame`; implements point 9's draw side)
 

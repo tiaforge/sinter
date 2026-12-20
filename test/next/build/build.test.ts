@@ -1,8 +1,8 @@
 // @vitest-environment node
 // The next back end's Vite build and dev server (task 1.13; docs/proposals/next-backend.md §2.2 as amended after the
 // draw pass, CONTRACT.md "Draw pass" 12): a fixture app built with `sinter({ backend: 'next' })`, no inline script, its
-// draw script in <head> requesting its first-render file (or, under `firstPaint: false`, the first-render file async at
-// the end of <body>), served and opened in Chromium; the same app on the dev server; the runtime
+// draw script in <head> requesting its first-render file (or, on a page whose draw would show none of its content, the
+// first-render file async at the end of <body>), served and opened in Chromium; the same app on the dev server; the runtime
 // modules with top-level hooks survive tree shaking (package.json `sideEffects`); `@tiaforge-ui/sinter` is rt/api.ts.
 import { createServer as httpServer, type Server } from 'node:http';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -100,9 +100,9 @@ function firstFile(out: string, page = 'index.html'): { src: string; code: strin
 describe.skipIf(!chromium)('a fixture app on the next back end', () => {
   const built: Record<string, { out: string; html: string }> = {};
   beforeAll(async () => {
-    for (const fp of [true, false]) {
-      const name = fp ? 'default' : 'async', root = app(name), out = join(dir, `${name}-out`);
-      await build({ root, logLevel: 'silent', plugins: [sinter({ backend: 'next', typecheck: false, firstPaint: fp })], build: { outDir: out, emptyOutDir: true, sourcemap: 'hidden' } });
+    for (const name of ['default']) {
+      const root = app(name), out = join(dir, `${name}-out`);
+      await build({ root, logLevel: 'silent', plugins: [sinter({ backend: 'next', typecheck: false })], build: { outDir: out, emptyOutDir: true, sourcemap: 'hidden' } });
       built[name] = { out, html: readFileSync(join(out, 'index.html'), 'utf8') };
     }
   }, 60_000);
@@ -127,7 +127,7 @@ describe.skipIf(!chromium)('a fixture app on the next back end', () => {
     expect(sources.filter((s) => s.startsWith('src/') && !s.startsWith('src/next/rt/') && !s.startsWith('src/shared/'))).toEqual([]);
   });
 
-  for (const name of ['default', 'async'] as const) {
+  for (const name of ['default'] as const) {
     test(`${name}: served, rendered`, async () => {
       const s = await serve(built[name]!.out);
       try {
@@ -239,32 +239,37 @@ describe.skipIf(!chromium)('the split in a build', () => {
 
 // CONTRACT.md "Draw pass" 7: a page whose data (`items`: over HTTP, not
 // embedded) a `<link rel="preload" as="fetch">` requests does not wait for it: its first-render file is not preloaded,
-// the draw script alone requests it (at the first frame; no script in the body); under `firstPaint: false` no page
-// gets a draw module (the parsed HTML is its first frame), so it keeps its async first render, which requests the data
-// at once.
+// the draw script inserts it (at the first frame; no script in the body), and a low-priority preload where the page's
+// templates begin requests it beside the draw. "Draw pass" 14: a page whose draw would show none of its content (its
+// content waits for data the draw has not) gets no draw module (the parsed HTML is its first frame): its first render is
+// async at the end of the body, and requests the data at once.
 const GUARD = `<!doctype html><html lang="en" data-sn-path="/guard/:slug" data-sn-signed-in><head><meta charset="utf-8"><title>g</title><link rel="stylesheet" href="/src/app.css"></head><body>
 <sn-resource name="user" src="/user"></sn-resource><sn-resource name="article" src="/articles/{$url.slug}"></sn-resource>
 <p id="g" data-sn-text="(user?.name ?? '') + ':' + (article?.title ?? '')"></p>
 </body></html>
 `;
+const GUARD_BARE = GUARD.replace('<body>', '<body data-sn-state="{ go: true }" data-sn-persist="g">').replace(/<sn-resource /g, '<sn-resource when="go" ')
+  .replace(/<p id="g"[^]*?<\/p>/, (p) => `<template data-sn-if="user && article">${p}</template>`);
 const GUARD_API = { main: { base: '/api', token: { storage: 'local:jwt', scheme: 'Token', signIn: '/login' }, operations: { 'GET /user': {}, 'GET /articles/{slug}': {} } } } as const;
 
-describe.skipIf(!chromium)('draw modules: the first-render file from the draw script; none under firstPaint: false', () => {
+describe.skipIf(!chromium)('draw modules: the first-render file from the draw script; none where the draw would show nothing', () => {
   const built: Record<string, { out: string; html: string }> = {};
   beforeAll(async () => {
-    for (const fp of [true, false]) {
-      const name = fp ? 'draw' : 'draw-async', root = app(name), out = join(dir, `${name}-out`);
-      await build({ root, logLevel: 'silent', plugins: [sinter({ backend: 'next', typecheck: false, firstPaint: fp })], build: { outDir: out, emptyOutDir: true } });
+    for (const name of ['draw', 'draw-bare']) {
+      const root = app(name), out = join(dir, `${name}-out`);
+      // (a page whose content waits for its data: the draw would only write a loading flag)
+      if (name == 'draw-bare') writeFileSync(join(root, 'index.html'), page('<link rel="stylesheet" href="/src/app.css">', '<p id="hello" data-sn-show="$meta.items.loading">loading</p>' + RES));
+      await build({ root, logLevel: 'silent', plugins: [sinter({ backend: 'next', typecheck: false })], build: { outDir: out, emptyOutDir: true } });
       built[name] = { out, html: readFileSync(join(out, 'index.html'), 'utf8') };
     }
-    // a page that needs a session (an API with a token): its early requests and guard, "Draw pass" 12; and the same
-    // page without a draw module (`firstPaint: false`)
-    for (const fp of [true, false]) {
-      const name = fp ? 'guard' : 'guard-async', root = app(`draw-${name}`), out = join(dir, `draw-${name}-out`);
+    // a page that needs a session (an API with a token): its early requests and guard, "Draw pass" 12; and a page
+    // without a draw module (its data requested when a persisted state allows, which the draw cannot know)
+    for (const name of ['guard', 'guard-bare']) {
+      const root = app(`draw-${name}`), out = join(dir, `draw-${name}-out`);
       rmSync(join(root, 'index.html'));
-      writeFileSync(join(root, 'guard.html'), GUARD);
+      writeFileSync(join(root, 'guard.html'), name == 'guard' ? GUARD : GUARD_BARE);
       writeFileSync(join(root, 'login.html'), page('', '<p>sign in</p>'));
-      await build({ root, logLevel: 'silent', plugins: [sinter({ backend: 'next', typecheck: false, apis: GUARD_API, prefetch: false, firstPaint: fp })], build: { outDir: out, emptyOutDir: true, rollupOptions: { input: { guard: join(root, 'guard.html'), login: join(root, 'login.html') } } } });
+      await build({ root, logLevel: 'silent', plugins: [sinter({ backend: 'next', typecheck: false, apis: GUARD_API, prefetch: false })], build: { outDir: out, emptyOutDir: true, rollupOptions: { input: { guard: join(root, 'guard.html'), login: join(root, 'login.html') } } } });
       built[name] = { out, html: readFileSync(join(out, 'guard.html'), 'utf8') };
     }
   }, 60_000);
@@ -276,6 +281,10 @@ describe.skipIf(!chromium)('draw modules: the first-render file from the draw sc
     expect(draw).toBeDefined();
     expect(head).toContain('<link rel="preload" as="fetch" crossorigin href="/api/items">');
     expect(head).not.toContain('as="script"');
+    // (the first-render file requested beside the draw: a low-priority preload where the templates begin)
+    const first = /<template id="sn-f"><script async src="(\/assets\/index-[\w-]+\.js)"><\/script><\/template>/.exec(html)?.[1];
+    const link = `<link rel="preload" as="script" fetchpriority="low" href="${first}">`, at = html.indexOf('<template id="sn-t-');
+    expect(html.indexOf(link)).toBe((at >= 0 ? at : html.indexOf('<template id="sn-f">')) - link.length);
     // (the first-render script: a clone of the page's `<template id="sn-f">`'s, no script URL from a string)
     expect(readFileSync(join(out, draw!), 'utf8')).toMatch(/importNode\(document\.getElementById\(`sn-f`\)\.content\.firstChild\)/);
     expect(html).toMatch(/<template id="sn-f"><script async src="\/assets\/index-[\w-]+\.js"><\/script><\/template>/);
@@ -290,7 +299,7 @@ describe.skipIf(!chromium)('draw modules: the first-render file from the draw sc
   // CONTRACT.md "Draw pass" 12: a page with a draw script has no inline script (no hash, and no build CSP <meta>); its
   // head file, which the parser waits for before the stylesheets, makes the early requests (each once: the runtime
   // takes them) and, signed out, sends the visitor to sign in before anything is drawn or requested
-  for (const name of ['guard', 'guard-async']) test(`no inline script: the head file makes the early requests and runs the sign-in guard first (${name})`, async () => {
+  for (const name of ['guard', 'guard-bare']) test(`no inline script: the head file makes the early requests and runs the sign-in guard first (${name})`, async () => {
     const { out, html } = built[name]!;
     // (the head file, then the draw script, async: no `blocking="render"`, CONTRACT.md "Draw pass" 1; without a draw
     // module, the first-render file async at the end of the body)
@@ -319,11 +328,18 @@ describe.skipIf(!chromium)('draw modules: the first-render file from the draw sc
     } finally { await browser.close(); s.close(); }
   }, 30_000);
 
-  test('firstPaint: false: no draw script, no inline script; the first-render file async at the end of the body', () => {
-    const { html } = built['draw-async']!;
+  test('a draw that would show none of the page\'s content: no draw script, no inline script; the first-render file async at the end of the body; served, it renders', async () => {
+    const { html, out } = built['draw-bare']!;
     expect(html).not.toMatch(/-draw-/);
     expect(html).not.toMatch(/blocking="render"/);
     expect(noSrc(html)).not.toMatch(/<script/);
     expect(html).toMatch(/<script async src="\/assets\/index-[\w-]{8}\.js"><\/script>\n<\/body>/);
-  });
+    const s = await serve(out), browser = await chromium!.launch();
+    try {
+      const p = await browser.newPage();
+      await p.goto(s.url + '/');
+      await p.waitForFunction((n) => document.querySelectorAll('#res li').length === n, ITEMS.length, { timeout: 10_000 });
+      expect(await p.isHidden('#hello')).toBe(true);
+    } finally { await browser.close(); s.close(); }
+  }, 30_000);
 });

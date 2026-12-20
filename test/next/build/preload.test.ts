@@ -47,7 +47,7 @@ async function built(name: Name): Promise<{ out: string; chunk: string }> {
   put('node_modules/subpkg/parser.js', 'export function tokenize(s) { return "SUBPKG:" + s; }\n');
   for (const [file, s] of Object.entries(f.files)) put(file, s);
   put('index.html', `<!doctype html><html><head><meta charset="utf-8"><title>p</title>${f.head}</head><body>
-<main data-sn-state="{ n: 1, s: '' }" data-sn-preload="subpkg"><p id="n" data-sn-text="'n=' + n"></p><button id="inc" data-sn-on-click="n = n + 1">+</button>${f.body}</main>
+<main data-sn-state="{ n: 1, s: '' }" data-sn-preload="subpkg"><p id="n" data-sn-text="'n=' + n"></p><ul><template data-sn-for="x in [n]"><li data-sn-text="x"></li></template></ul><button id="inc" data-sn-on-click="n = n + 1">+</button>${f.body}</main>
 </body></html>
 `);
   const warnings: string[] = [];

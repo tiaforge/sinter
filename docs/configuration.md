@@ -80,7 +80,7 @@ What the build writes for the site as a whole: page URLs, languages, and pages w
 
 | Option | Default | Purpose |
 | --- | --- | --- |
-| `firstPaint` | `true` | write build-time values into the HTML and render what needs no data as the page loads. `false` waits for the page module ([docs/first-paint.md](first-paint.md)) |
+| `firstPaint` | `true` | write build-time values into the HTML and render what needs no data as the page loads. `false` waits for the page module ([docs/first-paint.md](first-paint.md)). Main back end only: the next back end decides per page whether a draw script helps, and `false` is an error there ([docs/first-paint.md](first-paint.md#the-next-back-end)) |
 | `firstPaint.budget` | `10000` | what runs before a page's first paint above this many gzipped bytes is a build warning (SN523): `firstPaint: { budget: 20000 }`. Main back end: the page's early script and the shared head script; next back end: the page's draw script and the head file |
 | `minifyHtml` | `true` | builds: remove your comments, and the white space your stylesheets show to render nothing, from every page's HTML. Dev never minifies ([docs/minify.md](minify.md)) |
 | `embed` | `false` | for a server that writes each page's data into the HTML: pages get placeholders instead of early requests, and the build writes `sinter-embed.json` listing them. `vite dev` is unaffected |
