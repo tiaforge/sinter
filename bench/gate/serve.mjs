@@ -110,7 +110,12 @@ export async function h1StripCsp(target) {
     const up = http.request({ host: t.hostname, port: t.port || 80, method: req.method, path: req.url, headers: { ...req.headers, host: t.host } }, (r) => {
       const h = { ...r.headers }; delete h['content-security-policy'];
       if (h.location) h.location = String(h.location).replace(t.origin, origin);
-      res.writeHead(r.statusCode, h); r.pipe(res);
+      res.writeHead(r.statusCode, h);
+      // (Node sends HTTP/1 headers with the first body bytes: a stream's would wait for its first event, e.g. Caley's
+      // 30 s heartbeat, and its EventSource would not open while measured; the backend and the HTTP/2 proxy send them
+      // at once)
+      if (/^text\/event-stream/.test(h['content-type'] ?? '')) res.flushHeaders();
+      r.pipe(res);
     });
     up.on('error', () => { res.writeHead(502); res.end(); });
     req.pipe(up);
