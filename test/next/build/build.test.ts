@@ -286,7 +286,7 @@ describe.skipIf(!chromium)('draw modules: the first-render file from the draw sc
     const link = `<link rel="preload" as="script" fetchpriority="low" href="${first}">`, at = html.indexOf('<template id="sn-t-');
     expect(html.indexOf(link)).toBe((at >= 0 ? at : html.indexOf('<template id="sn-f">')) - link.length);
     // (the first-render script: a clone of the page's `<template id="sn-f">`'s, no script URL from a string)
-    expect(readFileSync(join(out, draw!), 'utf8')).toMatch(/importNode\(document\.getElementById\(`sn-f`\)\.content\.firstChild\)/);
+    expect(readFileSync(join(out, draw!), 'utf8')).toMatch(/\((\w+)=document\.getElementById\(`sn-f`\)\)\?self\.sn\$si\|\|document\.head\.append\(document\.importNode\(\1\.content\.firstChild\)\)/);
     expect(html).toMatch(/<template id="sn-f"><script async src="\/assets\/index-[\w-]+\.js"><\/script><\/template>/);
     expect(html.slice(html.indexOf('<body')).replace(/<template id="sn-[fr]"><script [^>]*><\/script><\/template>/g, '')).not.toMatch(/<script/);
     const s = await serve(out);

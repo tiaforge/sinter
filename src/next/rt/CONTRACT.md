@@ -1053,7 +1053,11 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    it ran, so the app's code (first render, its requests, the rest module it requests) runs before `load`, as main's
    page module did (RealWorld's e2e reads the app's debug hook right after a reload; tools take `load` as ready).
    Inserted a frame later (`requestAnimationFrame`, before), `load` fired 25-56 ms before the request; nothing with
-   `sn$si`.
+   `sn$si`. Nothing either on a page a server ended with its error text (`<body data-sn-failed>`, server.ts
+   `errorTail`, sinter-axum: the head up to its first placeholder, then that body): once parsed, no `sn-f` means the
+   body is not the page's, and the draw script neither loads nor draws (`done` 3; `drawLoader`: no insert), as main's
+   `parsed()` never resolved there. The first-render file runs nowhere else on such a page (it is the end of the
+   page's own body, or `sn-f`'s); +6..9 B gzip per draw file (RealWorld; an attribute test was +20..22).
    Preloaded with the stylesheets only when the page's first frame waits for data the draw cannot draw (a resource
    not embedded: `<link rel="preload" as="script">` after the stylesheets, html.ts `withScripts`): the content needs the
    runtime, and a request after the first paint cost RealWorld's article +200 ms of shown (its profile, whose

@@ -480,7 +480,7 @@ const FIRST = new RegExp(`(["'\`])${FIRST_MARK}\\1`);
 const firstMark = (rel: string) => `@@sn-first:${rel}@@`;
 const NAV_FIRST = /(["'`])@@sn-first:(.*?)@@\1/g;
 export const drawLoader = (): string =>
-  `\n;(function(u,d){function f(){d.readyState!="loading"&&(d.removeEventListener("readystatechange",f),self.sn$si||d.head.append(d.importNode(d.getElementById(u).content.firstChild)))}d.addEventListener("readystatechange",f);f()})("sn-f",document);\n`;
+  `\n;(function(u,d){function f(t){d.readyState!="loading"&&(d.removeEventListener("readystatechange",f),self.sn$si||(t=d.getElementById(u))&&d.head.append(d.importNode(t.content.firstChild)))}d.addEventListener("readystatechange",f);f()})("sn-f",document);\n`;
 
 /**
  * Whether a page's first frame waits for data its draw cannot draw (CONTRACT.md "Draw pass" 7): a resource requested at

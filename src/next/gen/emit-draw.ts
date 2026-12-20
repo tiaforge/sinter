@@ -491,7 +491,9 @@ export function selfStart(L: Record<string, string>, ev: string[], handlers: num
     // that sees it, not a frame later, before the drawing when both happen then (a drawing that throws leaves the page
     // to the runtime): a script inserted before the page's `load` holds it back until it ran, so the app's code runs
     // before `load` (RealWorld's e2e, tools that take `load` as ready); not after a sign-in redirect, `self.sn$si`)
-    `const ${go} = () => { const p = document.readyState != "loading"; ${load ? `if (p && !(${done} & 2)) { ${done} |= 2; self.sn$si || document.head.append(document.importNode(document.getElementById(${lit(FIRST_MARK)}).content.firstChild)); } ` : ''}if (!(${done} & 1) && (p || document.getElementById("sn-d"))) { ${done} |= 1; self.sn$q !== 0 && ${draw}(); } };`,
+    // (no `sn-f` once parsed: the body is not the page's, a server ended it with its error text, `<body data-sn-failed>`
+    // (server.ts `errorTail`, sinter-axum): nothing is drawn or loaded, as main's `parsed()` never resolved there)
+    `const ${go} = (t) => { const p = document.readyState != "loading"; ${load ? `if (p && !(${done} & 2)) { ${done} |= 2; (t = document.getElementById(${lit(FIRST_MARK)})) ? self.sn$si || document.head.append(document.importNode(t.content.firstChild)) : ${done} = 3; } ` : ''}if (!(${done} & 1) && (p || document.getElementById("sn-d"))) { ${done} |= 1; self.sn$q !== 0 && ${draw}(); } };`,
     `document.addEventListener("readystatechange", ${go});`,
     // (a fallback for the drawing: a frame loop until it started)
     `requestAnimationFrame(function f() { ${go}(); ${done} & 1 || requestAnimationFrame(f); });`,

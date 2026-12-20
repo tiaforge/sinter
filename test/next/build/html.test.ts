@@ -66,15 +66,15 @@ describe('withScripts: a page with a draw script', () => {
     // no templates: the script where they would be, no preload
     expect(withScripts(page, { render: '/assets/p-1.js' })).not.toContain('preload');
   });
-  test('the loader: the first-render script inserted as soon as the document is parsed (before its load); nothing after a sign-in redirect', () => {
-    const run = (si: boolean, states: string[]) => {
+  test('the loader: the first-render script inserted as soon as the document is parsed (before its load); nothing after a sign-in redirect nor on a failed page', () => {
+    const run = (si: boolean, states: string[], failed = false) => {
       const added: Array<Record<string, unknown>> = [], fs = new Set<() => void>();
       // (the script is a clone of the page's `<template id="sn-f">`'s: no script URL from a string; looked up only
       // once the document is parsed)
       const tpl = { 'sn-f': { content: { firstChild: { tag: 'script', src: '/p.js' } } } } as Record<string, { content: { firstChild: object } }>;
       const d = {
         readyState: states.shift(), head: { append: (x: Record<string, unknown>) => added.push(x) },
-        getElementById: (id: string) => (d.readyState == 'loading' ? null : tpl[id]), importNode: (n: object) => ({ ...n, imported: true }),
+        getElementById: (id: string) => (d.readyState == 'loading' || failed ? null : tpl[id]), importNode: (n: object) => ({ ...n, imported: true }),
         addEventListener: (_: string, f: () => void) => fs.add(f), removeEventListener: (_: string, f: () => void) => fs.delete(f),
       };
       new Function('self', 'document', drawLoader())(si ? { sn$si: 1 } : {}, d);
@@ -85,6 +85,9 @@ describe('withScripts: a page with a draw script', () => {
     expect(run(false, ['interactive', 'complete'])).toEqual([{ tag: 'script', src: '/p.js', imported: true }]);
     expect(run(false, ['loading', 'interactive', 'complete'])).toEqual([{ tag: 'script', src: '/p.js', imported: true }]);
     expect(run(true, ['interactive'])).toEqual([]);
+    // (a page a server ended with its error text, `<body data-sn-failed>`: no `sn-f` in its body, nothing inserted,
+    // nothing thrown)
+    expect(run(false, ['loading', 'interactive'], true)).toEqual([]);
   });
   test('which first frames wait: a resource over HTTP requested at mount whose data is neither embedded nor drawn from an early response', () => {
     expect(waitsForData([{ name: 'a', data: null }])).toBe(true);

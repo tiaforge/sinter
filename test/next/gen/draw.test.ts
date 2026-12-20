@@ -668,6 +668,25 @@ describe('the draw module starts itself', () => {
     }
   });
 
+  // (a page a server ended with its error text, `<body data-sn-failed>` (server.ts `errorTail`): no `sn-f` in its body;
+  // nothing is drawn or loaded, nothing throws, the frame loop stops, as main's `parsed()` never resolved there)
+  test('<body data-sn-failed>: it neither draws nor loads the first-render file', async () => {
+    const calls: string[] = [];
+    const head = { append: () => calls.push('load') };
+    const doc = new Proxy(document, { get: (t, k) => (k == 'head' ? head : typeof (t as any)[k] == 'function' ? (t as any)[k].bind(t) : (t as any)[k]) });
+    document.body.setAttribute('data-sn-failed', '');
+    let raf = 0;
+    try {
+      const code = selfStart({ draw: 'D', done: 'n', go: 'g', ee: 'e' }, [], false, true).filter((l) => !l.startsWith('export ')).join('\n');
+      new Function('D', 'document', 'self', 'requestAnimationFrame', code)(() => calls.push('draw'), doc, {}, (f: () => void) => { if (++raf < 5) requestAnimationFrame(f); });
+      doc.dispatchEvent(new Event('readystatechange'));
+      await frame();
+      await frame();
+      expect(calls).toEqual([]);
+      expect(raf).toBe(1);
+    } finally { document.body.removeAttribute('data-sn-failed'); }
+  });
+
   // (the draw's templates parsed, `<template id="sn-d">` after them, the document still loading: it draws then; the
   // first-render file waits for the end of parsing, when `sn-f` and the templates the first render clones are in, and
   // is inserted in the readystatechange task that sees it, before the page's load)
