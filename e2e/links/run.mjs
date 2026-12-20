@@ -49,9 +49,19 @@ for (const name of browsers) {
   const read = () => page.evaluate(() => ({ url: location.pathname + location.search + location.hash, page: document.getElementById('page')?.textContent, q: document.getElementById('q')?.textContent, entries: history.length, marker: window.__marker ?? null, api: typeof navigation != 'undefined' }));
   const click = (id) => page.evaluate((i) => document.getElementById(i).click(), id);
   const until = (fn, arg) => page.waitForFunction(fn, arg, { timeout: 5000 }).catch(() => {});
+  // the page's in-page navigation is the rest module's: installed a frame and a task after the first render, so after
+  // the draw's text and the `load` event (rt/split.ts). A same-page link clicked before then is a page load (WebKit in
+  // CI, cold: the first click). The steps below test the navigation, so they wait for it: the Navigation API's
+  // `navigate` listener (every browser here has the API)
+  await page.addInitScript(() => {
+    if (!self.Navigation) return;
+    const add = Navigation.prototype.addEventListener;
+    Navigation.prototype.addEventListener = function (t, ...a) { if (t === 'navigate') self.__nav = 1; return add.call(this, t, ...a); };
+  });
   try {
     await page.goto(base + '/');
     await until(() => document.getElementById('page')?.textContent === '1');
+    await until(() => self.__nav || !self.Navigation);
     await page.evaluate(() => { window.__marker = 1; });
     const n0 = (await read()).entries;
     steps.push(`- the Navigation API: ${(await read()).api ? 'yes, the navigate event is the source' : 'no, the click listener is'}`);
