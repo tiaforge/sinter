@@ -742,7 +742,7 @@ other rt module must stay free of top-level effects, or a page that imports it o
   root, `[the root's state object, name]` on a `data-sn-ref` element (main's values). The instance is made at the
   root's first run in either pass (one per root element, per page), with `props` (live), `state` (each key written
   through: a write marks `w[j]`, the root's state paths in key order), `refs` (by the root's state object), `root`,
-  `early` (false: no early renderers). Hooks run in a microtask after the render that caused them (main ran them after
+  `early` (true when the draw's early renderer filled the root: "Draw pass" 13). Hooks run in a microtask after the render that caused them (main ran them after
   its flush): `connected`, `propsChanged` (a prop is another value), `disconnected` (the root left the page: checked
   after any run and when an owner holding a `cmp` is dropped; the page's `destroy` ends every instance). A class
   marked `l` (lazy.ts `later`) is a loader: the instance starts once it resolves, with the props of then. `Component`
@@ -1124,6 +1124,26 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    under `firstPaint: false`, examples/weather) costs the first-render file's round trip where the inline code had
    none. In `function` format (render(), the tests) the early code is `EarlyHead.script` as before
    (gen/inline.test.ts).
+13. **Components' early renderers (p4-renderers, 2026-12-19; main's `<name>.early.ts`, docs/components.md#early-renderers).**
+   A component with a script and an early renderer beside it (a default export; compiler `CompiledParts.scripts[].early`)
+   is rendered by the draw where the draw draws a use of it: the use's `cmp` binding becomes, in the draw module only,
+   its props alone (`($) => ({ … })`, the class left out) and `cr(root, renderer, props, loading)` (emit-draw.ts) runs
+   the renderer on the root with them, as main's early file (`cr`, early.ts) did: a renderer that returns `false` or
+   throws (reported in a timeout) leaves the root to the script; while a resource the props read is loading (not
+   embedded, not from the cache or an early response: main's early script did not know it either) it is not run.
+   One that filled the root sets `snE = 1` on it (a drawing again, 11, sets it again from 0). **Runtime side**
+   (components.ts): the instance made on that root has `early` true and the mark goes; its script keeps what is there
+   (md-view: `connected()` builds nothing). A script that loads lazily: a prop another value (`Object.is`) before it
+   loads drops the mark (main's rule), but the wire pass's first evaluation, which evaluates again what the paint pass
+   had (a let's object anew), does not. The module is imported only by a page whose draw draws a use (`GeneratedPage
+   .drawR`), and the adoption is compiled out of the first-render script of every other page (`__SN_ER__`,
+   build/plugin.ts): a page without renderers has the files it had, to the byte. `cmpGated` (2, 11) still keeps a
+   branch holding a component's script out of the cache's and early responses' drawings, renderer or not (drawing it
+   would bundle the renderer, and what it imports, into that page's draw for those visits: RealWorld's article
+   +23.3 kB gzip on every visit, over its cap). Bytes (RealWorld, `SINTER_EMBED`, gzip -9): article draw 4159 ->
+   27478 (md.parse with markdown-it and its full entity table, user decision; and `md-view.early.ts`), first-render
+   37136 -> 37174; every other file the same. The separate-chunk variant (the renderer in a chunk the draw requests)
+   was rejected: the chunk could come after the drawing (a race), the root then filled late.
 
 ### The draw module's templates (gen/emit-draw.ts `firstFrame`; implements point 9's draw side)
 
@@ -1132,8 +1152,38 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   resource, `$url`, token, row value, helper or global; not persisted, not written by a resource's `then` or a persisted
   model) contributes only the template that value picks; any other anchor every template it may render. Anchors and
   bindings inside a `<dialog>` (`NodeDef.dl`) are not drawn (closed at start: the runtime renders them; "or less").
+  A component use with `data-sn-early="off"` (and what it holds: `NodeDef.lt`, from the compiler's `lateNodes`, as
+  main's early script leaves it out) is not drawn: none of its bindings, and no template one of its anchors renders,
+  wherever else that template is rendered (an instance left out would shift the adoption of that template's others,
+  "Draw pass" 4).
+- `$locale` (p4-drawgaps): the page's language (`DrawIn.lang`) when the app sets no locale source (`GenOpts.appLocale`,
+  the compiler's `appLocale`: no `configure({ locale })` in its config or early module) and the page has one: what the
+  runtime's `$lang` gives at mount (`$.$locale` set once in the drawing). Otherwise it is not known before the runtime
+  (the app's config module is the first-render file's; next runs no early module before the draw): a binding that reads
+  it, or with the app's source one that calls a built-in formatter (which reads that source too), is left out as a
+  `data-sn-early="off"` use is (its branch's templates too); a state's init or a resource that reads it gives no draw
+  module. A source the build does not see (dev warning 35 on main) still differs: the paint pass corrects the text.
+- Persisted models (p4-drawgaps, gen/kept.ts): a state a persisted model writes is not known at build (as a persisted
+  state), here and in the split's plan (plan.ts), and a state that copies one of its fields (`{ shown: pinned }`) reads it
+  so; a model that writes into an object (`mine.open`, a list's element) may write into another state's, copied
+  (`{ mine: prefs }`): then no object a state holds is known. The models of the page's roots that write another state
+  than their own, or into an object, take their stored values before the rest of the mount (`modelsFirst`: each in its
+  states, `state()` keeping their objects on their elements), in the first-render module and in the draw alike: in
+  document order a branch before such a model would be painted closed and opened by the wire pass a frame later.
   Interaction-only templates (an edit form behind a state flag, a closed dialog's rows) and the rest module's are not
   in it.
+- The server's results (`sinter({ compute })`, p4-drawgaps): a draw whose code calls a helper the server runs
+  (`$.$q`) runs rt/computed.ts's `computed` over the page's placeholders, as the mount does, with `$.$w` letting the
+  call through: a result in the page is the let's value (the same frozen tree the paint pass reads), so what reads it
+  is drawn and adopted; a miss calls `$z`, which the draw has not, so what reads the let is left out (the paint pass
+  renders it waiting). Only pages with such a call import it into their draw.
+- The drawing's time (p4-drawgaps): a draw whose page reads the time it writes (`$now`, `$meta.<name>.loadedAt` other
+  than as a test, `!…` / `… ?` / `… &&` / `… == null`, or a `$meta` object whole: emit-draw.ts `readsClock`) sets
+  `self.sn$t = Date.now()` once and writes `new Date(self.sn$t)`; the runtime's `now()` (env.ts) gives `self.sn$t`
+  until the paint pass ends (dom.ts `drawn()` clears it with `p.dz`), so the resources' `loadedAt` and `$now` of the
+  paint pass are the drawing's: nothing is written at the takeover. Later reads take the clock. The build defines
+  `__SN_CLOCK__` (env.ts `CLOCK`) for each first-render script, true only when its draw module sets `self.sn$t`, so
+  the handover is in no other page's script (unbundled, render() and dev: in, inert without `sn$t`).
 - It sets `self.sn$T` at its top level: a sparse array, 1 by the paint pass's template ids (`T`'s indices) for each
   template it draws (in the page's HTML, "Templates"), holes for what it does not hold; `GeneratedPage.drawT` lists the ids it holds. Proposal for the runtime:
   a first-render module built with a draw module writes `T` with holes at `drawT`'s ids, and `page()` fills a hole

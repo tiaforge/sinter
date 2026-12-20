@@ -13,6 +13,14 @@ import { C, bind, cleanup, mark, type Fn, type Page } from './core.js';
 import { micro } from './env.js';
 import { stateOf } from './scope.js';
 
+declare const __SN_ER__: boolean | undefined;
+/**
+ * Whether the page's draw module runs a component's early renderer (CONTRACT.md "Draw pass" 13): the build defines
+ * `__SN_ER__` for each page's first-render bundle (build/plugin.ts), false for a page whose draw runs none, so the
+ * adoption goes from that page; unbundled (render(), dev) it is in, inert without the draw's mark (`snE`).
+ */
+const ER = typeof __SN_ER__ == 'undefined' || __SN_ER__;
+
 /**
  * The base of a component's script. A component's script extends the class generated from its HTML
  * (`import { TaskRingComponent } from './task-ring.html'`), which extends this one with its types.
@@ -27,7 +35,10 @@ export class Component<P = Record<string, unknown>, E = Record<string, unknown>,
   declare readonly refs: Readonly<R>;
   /** the instance's root element */
   declare readonly root: HTMLElement;
-  /** always false on the next back end: it has no early renderers (main's `<name>.early.ts`) */
+  /**
+   * whether the root was filled by the component's early renderer (`<name>.early.ts`, docs/components.md#early-renderers),
+   * which the draw module ran with the same props: the instance keeps what is there
+   */
   declare readonly early: boolean;
   /** dispatches a declared event (`data-sn-emits`) from the root: bubbling and cancelable, as `emit()` in markup */
   emit<K extends keyof E & string>(name: K, ...detail: undefined extends E[K] ? [E[K]?] : [E[K]]): boolean {
@@ -79,7 +90,10 @@ export function cmp(el: Element, f: Fn, d: number[], w?: number[]): void {
   const p = C.p, g = reg(p);
   // (the branch or row it is in closing: the root may have left the page)
   cleanup(() => later(g));
+  // (`n`: the runs of this pass; the wire pass's first evaluates again what the paint pass had, a prop's object anew)
+  let n = 0;
   bind(d, ($) => {
+    const again = ER && n++;
     const [a, b, keys] = f($) as [any, any, string[] | undefined];
     if (!keys) return void ((g.r.get(a) ?? (g.r.set(a, {}), g.r.get(a)!))[b] = el);
     later(g);
@@ -93,7 +107,8 @@ export function cmp(el: Element, f: Fn, d: number[], w?: number[]): void {
     // a script that loads with lazy packages: the instance starts once it has loaded, with the props of that moment,
     // and connects at once; one whose root left the page meanwhile never starts
     if (a.l) {
-      if (g.w.has(el)) return void g.w.set(el, b);
+      // (a prop changed while the script loads: what an early renderer built is not for the props it starts with)
+      if (g.w.has(el)) return void (again && Object.keys(b).some((k) => !Object.is(b[k], g.w.get(el)![k])) && delete (el as any).snE, g.w.set(el, b));
       g.w.set(el, b);
       a().then((cls: any) => {
         const pr = g.w.get(el);
@@ -108,6 +123,9 @@ export function cmp(el: Element, f: Fn, d: number[], w?: number[]): void {
   });
 }
 
+/** Whether the draw's early renderer filled root `el` (its mark, taken: once, for the instance that adopts the root). */
+const adopt = (el: any): boolean => { const e = !!el.snE; delete el.snE; return e; };
+
 /** The script's object for root `el`: its props, its state written through (each write marks its path), refs, root. */
 function make(p: Page, g: Reg, el: Element, cls: any, b: Record<string, unknown>, keys: string[], w: number[] | undefined, $: any): Inst {
   let obj = stateOf(el) as Record<string, unknown> | undefined;
@@ -115,7 +133,7 @@ function make(p: Page, g: Reg, el: Element, cls: any, b: Record<string, unknown>
   const state = {}, o = new cls(), x: Inst = { o, p: b, c: 0 }, s = obj;
   keys.forEach((k, j) => Object.defineProperty(state, k, { get: () => s[k], set: (v) => { s[k] = v; if (w?.[j] != null) mark(p, w[j]!, $); }, enumerable: true }));
   const refs = g.r.get(obj) ?? (g.r.set(obj, {}), g.r.get(obj)!);
-  Object.defineProperties(o, { props: { get: () => x.p }, state: { value: state }, refs: { value: refs }, root: { value: el }, early: { value: false } });
+  Object.defineProperties(o, { props: { get: () => x.p }, state: { value: state }, refs: { value: refs }, root: { value: el }, early: { value: ER ? adopt(el) : false } });
   g.i.set(el, x);
   return x;
 }

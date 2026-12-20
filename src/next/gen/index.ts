@@ -23,6 +23,7 @@ import { devPage } from './dev.js';
 import { emitHandlers } from './emit-act.js';
 import { earlyHead, type EarlyConfig, type EarlyHead } from './inline.js';
 import { plan } from './plan.js';
+import { noBuild } from './kept.js';
 import { cmpGated, emitDraw, skipDraw, type Draw } from './emit-draw.js';
 import { Imports, RT, type Format } from './imports.js';
 import { SUBMIT_MARK, markAt, shortHtml } from './tpl-html.js';
@@ -51,6 +52,11 @@ export interface GenOpts {
   origins?: string[];
   /** the page's language (a build per locale): the formatters' locale (`$lang`), date tables, a localized `signIn` */
   locale?: CompileOptions['locale'];
+  /**
+   * the app sets a locale source itself (`CompileOptions.appLocale`: `configure({ locale })` in its config or early
+   * module): the draw module does not know `$locale` before the runtime (emit-draw.ts)
+   */
+  appLocale?: boolean;
   /**
    * the content namespaces (`sinter:content/<ns>` in the helpers manifest; main's `CompileOptions.contentNs`): the
    * entries the page's code calls are compiled into its modules, in the page's language (the parts' own, at the
@@ -158,6 +164,8 @@ export interface GeneratedPage {
   drawReason?: string;
   /** with a draw module: the template ids its `T` holds (`self.sn$T`; holes elsewhere), CONTRACT.md "Draw pass" */
   drawT?: number[];
+  /** with a draw module that runs a component's early renderer (CONTRACT.md "Draw pass" 13): the first-render script adopts what it built */
+  drawR?: true;
   /**
    * with `swap`, a page with streams: its constant stream URLs with the names their events map (`0` for a URL over
    * state: any), as the nav file's `y` (rt/swap.ts: a swap's handover of streams), a JS literal
@@ -258,7 +266,9 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   ].map((l) => '  ' + l);
   const res = emitResources(cx, P, opts.apis, '  '), paged = im.specifiers().includes(RT + 'res-pager'), cached = im.specifiers().some((x) => x == RT + 'res-cache' || x == RT + 'res-back') || !!cx.backs;
   // the split (plan.ts): the rest module's templates are emitted with its imports
-  const split = !!opts.split, toRest = split ? plan(ir, parts.fns) : new Set<number>(), imr = split ? new Imports(name) : im;
+  // (`$build` as the browser has it, undefined, in what the plan and the draw read: kept.ts `noBuild`)
+  const bfns = parts.fns.map(noBuild);
+  const split = !!opts.split, toRest = split ? plan(ir, bfns) : new Set<number>(), imr = split ? new Imports(name) : im;
   if (split) cx.ri = imr;
   // fail.ts on every page with resources (the rest module's): its one top-level statement reports a failed load
   // (`sn-error`, CONTRACT.md)
@@ -388,11 +398,14 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   if (opts.draw) {
     const dim = new Imports(name);
     draw = emitDraw({
-      ir: drawIR(ir, parts.fns), fns: parts.fns, templates: templates.map((x, i) => (toRest.has(i) ? null : x)), im: dim, name, apis: opts.apis, format, unvary: !!br?.anchors.length, early: early?.early ?? [],
+      ir: drawIR(ir, bfns), fns: bfns, templates: templates.map((x, i) => (toRest.has(i) ? null : x)), im: dim, name, apis: opts.apis, format, unvary: !!br?.anchors.length, early: early?.early ?? [],
       ...(early?.script && format == 'module' ? { pre: { si: !!early.si } } : {}),
       ...(br?.holds.length ? { holds: br.holds } : {}),
       ...(opts.ahead ? { ahead: opts.ahead } : {}),
       ...(lang ? { lang } : {}),
+      // (the components' early renderers: CONTRACT.md "Draw pass" 13)
+      ...(parts.scripts?.some((x) => x.early) ? { renderers: Object.fromEntries(parts.scripts.flatMap((x) => (x.early ? [[x.local, x.early]] : []))) } : {}),
+      ...(opts.appLocale ? { appLocale: true, formatters: parts.helpers.builtin.filter((h) => FORMATTERS.includes(h)) } : {}),
       // (`$lang`: not for `date` off the tables, `$datesDraw`, which formats in the page's language)
       setup: lang && (readsLocale || parts.helpers.builtin.some((h) => FORMATTERS.includes(h) && (h != 'date' || !dateTablesCode(lang, parts.fns)))) ? [`${dim.rt('helpers', '$lang')}(${JSON.stringify(lang)});`] : [],
       calls: (u) => {
@@ -460,7 +473,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     '',
   ].join('\n');
   const streams = opts.swap && ir.syncs?.length ? `[${[...[...opens].map(([u, n]) => `[${u},${JSON.stringify([...n])}]`), ...(dynamic ? ['0'] : [])].join(',')}]` : null;
-  return { code, ...(split ? { rest: restCode } : {}), ...(streams ? { streams } : {}), html: withTemplates(br?.html ?? html, templates.map((x, i) => (data.has(i) ? null : x)), draw?.code ? draw.ids ?? [] : null), templates, ...(data.size ? { dataT: [...data] } : {}), imports: im.specifiers(), todo, ...(opts.branches ? { css: br?.css ?? '', head: flags, notes: br?.notes ?? [] } : {}), ...(early ? { early } : {}), ...(draw ? { draw: draw.code, ...(draw.reason ? { drawReason: draw.reason } : {}), ...(draw.ids ? { drawT: draw.ids } : {}) } : {}) };
+  return { code, ...(split ? { rest: restCode } : {}), ...(streams ? { streams } : {}), html: withTemplates(br?.html ?? html, templates.map((x, i) => (data.has(i) ? null : x)), draw?.code ? draw.ids ?? [] : null), templates, ...(data.size ? { dataT: [...data] } : {}), imports: im.specifiers(), todo, ...(opts.branches ? { css: br?.css ?? '', head: flags, notes: br?.notes ?? [] } : {}), ...(early ? { early } : {}), ...(draw ? { draw: draw.code, ...(draw.reason ? { drawReason: draw.reason } : {}), ...(draw.ids ? { drawT: draw.ids } : {}), ...(draw.r ? { drawR: true as const } : {}) } : {}) };
 }
 
 /**

@@ -15,9 +15,21 @@ export const setEnv = (e: Partial<Env> | null): void => {
   Object.assign(env, e);
 };
 
-const g = globalThis as typeof globalThis & Window;
+const g = globalThis as typeof globalThis & Window & { sn$t?: number };
 
-export const now = (): number => (env.now ? env.now() : Date.now());
+declare const __SN_CLOCK__: boolean | undefined;
+/**
+ * Whether the page's draw module reads the clock (`self.sn$t`): the build defines `__SN_CLOCK__` for each page's bundle
+ * (build/plugin.ts), false for a page without a draw or whose draw reads no time, so `now`'s handover and dom.ts's reset
+ * go from that page; unbundled (render(), dev) they are in, inert without `sn$t`.
+ */
+export const CLOCK = typeof __SN_CLOCK__ == 'undefined' || __SN_CLOCK__;
+/**
+ * The time now; during the paint pass of a page whose drawing the runtime adopts, the drawing's (`self.sn$t`, set by
+ * the draw module as it draws, cleared by dom.ts `drawn`'s `p.dz` at the end of that pass: CONTRACT.md "Draw pass"), so
+ * `$meta.<name>.loadedAt` and `$now` are the values the draw wrote.
+ */
+export const now = (): number => (CLOCK && g.sn$t) || (env.now ? env.now() : Date.now());
 export const timeout = (fn: () => void, ms = 0, kind?: Parameters<Env['setTimeout']>[2]): unknown =>
   env.setTimeout ? env.setTimeout(fn, ms, kind) : setTimeout(fn, ms);
 export const clear = (h: unknown): void => (env.clearTimeout ? env.clearTimeout(h) : clearTimeout(h as number));

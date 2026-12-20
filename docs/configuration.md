@@ -43,7 +43,7 @@ fixture pages, in `fixtures/` ([docs/libraries.md](libraries.md)).
 | `src/sinter.helpers.js` | functions and namespaces for expressions, [below](expressions.md#helpers) |
 | `src/sinter.actions.js` | functions for `data-sn-call` and `<sn-resource call>` ([docs/actions.md](actions.md)) |
 | `src/sinter.config.js` | the module that calls `configure()`, [below](#the-config-module) |
-| `src/sinter.early.js` | code that runs before the first paint ([docs/first-paint.md](first-paint.md)) |
+| `src/sinter.early.js` | code that runs before the first paint ([docs/first-paint.md](first-paint.md#your-own-early-code)). Main back end only: the next back end never runs it (SN550); its `configure()` call belongs in `src/sinter.config.js` |
 | `src/sinter.types.ts` (or `.d.ts`, `.js`) | the types `type="..."` may name ([docs/type-checking.md](type-checking.md)) |
 | `src/sinter.content.ts` | collections for `src="content:…"` ([docs/resources.md](resources.md)); `sinter({ content: false })` turns it off |
 
@@ -173,7 +173,7 @@ turns that off for APIs without a `token`; `onUnauthorized()` and a middleware t
 | `request` | `Middleware[]` | the [request layer](#the-request-layer) |
 | `sessionProbe` | URL | a cheap authenticated endpoint. After a network error, and before a stream reconnects, sinter requests it: a 2xx means go on, a 401 goes to your login handler, anything else waits and tries again ([docs/retry.md](retry.md), [docs/sync.md](sync.md)) |
 | `onError` | `(error, element) => void` | called for an action or load error nothing else handled. `element` is the element that started it, or `null` |
-| `locale` | `{ get(), set(locale) }` | connects your own locale source to `$locale` and the date and number helpers (a message library that switches language in place). Not needed with [`inlang()`](messages.md), whose pages each have one language. Without it, an app without languages uses the page's literal `<html lang>`; with it (a `locale` key in this module, the early module or an app module they import), the build formats nothing in `<html lang>` ([docs/expressions.md](expressions.md#built-in-formatters)) |
+| `locale` | `{ get(), set(locale) }` | connects your own locale source to `$locale` and the date and number helpers (a message library that switches language in place). Not needed with [`inlang()`](messages.md), whose pages each have one language. Without it, an app without languages uses the page's literal `<html lang>`; with it (a `locale` key in this module, the early module or an app module they import; on the next back end, which runs no early module, put it in this module), the build formats nothing in `<html lang>` ([docs/expressions.md](expressions.md#built-in-formatters)) |
 | `origins` | `string[]` | allowed origins besides the page's own. Replaces the list; prefer `sinter({ origins })` |
 | `urlSchemes` | `string[]` | extra URL schemes allowed in bound `href` and `src`, e.g. `['sms']`. `http`, `https`, `mailto` and `tel` are always allowed; `javascript:`, `vbscript:` and `data:` never are |
 | `transport` | `(url) => Transport \| undefined` | the connection for a `<sn-sync src>`. Return `undefined` for the default `EventSource` ([docs/sync.md](sync.md)) |

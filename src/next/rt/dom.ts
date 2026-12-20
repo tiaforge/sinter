@@ -7,6 +7,7 @@
 // painted value is not written again by the wire pass; an unchanged `src` does not reload).
 import { C, DRAW, PROPS, bind, under, type Fn, type Make, type Owner, type Page } from './core.js';
 import { STYLE_BAD, urlAllowed } from '../../shared/safe.js';
+import { CLOCK } from './env.js';
 
 declare const __SN_DEV__: boolean | undefined;
 /** the dev module's hooks are in (core.ts `DEV`: false in a build) */
@@ -76,6 +77,8 @@ function drawn(p: Page): void {
   p.dz = () => {
     for (const l of b) for (let i = 0; l && i < l.length; i += 2) for (let n = l[i + 1], y; n; n = y) { y = n != l[i] && n.nextSibling; n.remove(); }
     p.dq = p.dz = void 0;
+    // (and the drawing's time, env.ts `now`)
+    if (CLOCK) g.sn$t = void 0;
   };
 }
 

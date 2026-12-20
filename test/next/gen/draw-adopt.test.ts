@@ -31,7 +31,7 @@ afterEach(() => {
   document.body.innerHTML = '';
   setEnv(null);
   R.apis = [];
-  g.sn$q = g.sn$T = g.sn$e = undefined;
+  g.sn$q = g.sn$T = g.sn$e = g.sn$t = undefined;
   localStorage.clear();
 });
 
@@ -109,6 +109,126 @@ test('a reserved-space placeholder that removes itself: none in templates; at th
   expect([b.querySelector('b'), b.querySelector('i')]).toEqual([bb, ii]);
   expect(b.querySelector('b')!.textContent).toBe('after true');
   delete FIXTURES['d-reserve'];
+});
+
+// `data-sn-early="off"` on a component use (`NodeDef.lt`): the draw draws none of the use's values, branches or rows,
+// another use of the same component as usual; the paint pass renders the left-out use and adopts the rest.
+test('a component use with `data-sn-early="off"`: not drawn, its branch and rows the runtime\'s; another use drawn and adopted', () => {
+  const card = '<template data-sn-props="{ n: number }"><section><b data-sn-text="n"></b><template data-sn-if="n > 0"><i data-sn-text="n * 2"></i></template><ul><template data-sn-for="x in [n, n + 1]" data-sn-key="x"><li data-sn-text="x"></li></template></ul></section></template>';
+  const html = `<!doctype html><html><head><title>t</title></head><body><main data-sn-state="{ k: 1 }"><button data-sn-on-click="k++">k</button><x-card data-sn-with="{ n: k }" data-sn-early="off"></x-card><x-card data-sn-with="{ n: k + 1 }"></x-card></main></body></html>`;
+  FIXTURES['d-late'] = { html, components: { 'x-card': card } };
+  try {
+    const parts = () => compileFixture('d-late');
+    const opts = { format: 'function' as const, todo: 'skip' as const, ...fixtureOpts('d-late') };
+    const d = generatePage(parts(), { ...opts, draw: true, shareT: true });
+    expect(d.drawReason).toBeUndefined();
+    setEnv({ href: () => 'http://localhost/', fetch: () => new Promise<Response>(() => {}) });
+    const alone = generatePage(parts(), opts), a = box(alone);
+    mount(alone, a);
+    const b = box(d);
+    (new Function('sn$im', d.draw!)(sn$im) as (r: ParentNode) => unknown[])(b);
+    const [late, other] = b.querySelectorAll('section');
+    // (its text: the build's first value, in the HTML)
+    expect(late!.querySelectorAll('i, li').length).toBe(0);
+    expect([other!.querySelector('b')!.textContent, other!.querySelector('i')!.textContent, [...other!.querySelectorAll('li')].map((l) => l.textContent)]).toEqual(['2', '4', ['2', '3']]);
+    const drawn = [...other!.querySelectorAll('*')];
+    mount(d, b);
+    expect(bare(b).replaceAll(' data-sn-s=""', '')).toBe(bare(a));
+    expect(late!.querySelector('b')!.textContent).toBe('1');
+    for (const e of drawn) expect(b.contains(e)).toBe(true);
+  } finally {
+    delete FIXTURES['d-late'];
+  }
+});
+
+// `$locale` (locale.ts): the page's language when the app sets no locale source (the runtime's `$lang`), drawn as such;
+// with the app's source (`appLocale`) unknown before the runtime: a binding over it is the runtime's (its branch too),
+// the rest drawn; a state's init over it gives no draw.
+describe('`$locale` in the draw', () => {
+  const L = (rt['../../../src/next/rt/helpers.ts'] as { L: { get?: () => string | undefined } }).L;
+  afterEach(() => { L.get = undefined; });
+  const body = '<main data-sn-state="{ n: 1 }"><button data-sn-on-click="n++">n</button><p data-sn-text="$locale + n"></p><template data-sn-if="$locale == \'de\'"><b data-sn-text="\'de\' + n"></b></template><i data-sn-text="n + 1"></i></main>';
+  const run = (name: string, html: string, app: boolean, source?: () => string) => {
+    FIXTURES[name] = { html };
+    try {
+      const parts = () => compileFixture(name, app ? { appLocale: true } : {});
+      const opts = { format: 'function' as const, todo: 'skip' as const, ...(app ? { appLocale: true } : {}), ...fixtureOpts(name) };
+      const d = generatePage(parts(), { ...opts, draw: true, shareT: true });
+      setEnv({ href: () => 'http://localhost/', fetch: () => new Promise<Response>(() => {}) });
+      L.get = source;
+      const alone = generatePage(parts(), opts), a = box(alone);
+      mount(alone, a);
+      L.get = source;
+      const b = box(d);
+      if (d.draw) (new Function('sn$im', d.draw)(sn$im) as (r: ParentNode) => unknown[])(b);
+      const drawn = { p: b.querySelector('p')!.textContent, b: b.querySelector('b')?.textContent ?? null, i: b.querySelector('i')?.textContent ?? null };
+      mount(d, b);
+      expect(bare(b).replaceAll(' data-sn-s=""', '')).toBe(bare(a));
+      return { d, drawn };
+    } finally { delete FIXTURES[name]; }
+  };
+  test('`<html lang="de">`, no app source: drawn in it, as the runtime has it', () => {
+    const { d, drawn } = run('d-loc', `<!doctype html><html lang="de"><head><title>t</title></head><body>${body}</body></html>`, false);
+    expect(d.drawReason).toBeUndefined();
+    expect(drawn).toEqual({ p: 'de1', b: 'de1', i: '2' });
+  });
+  test('the app\'s source: the bindings over `$locale` and their branch are the runtime\'s, the rest drawn', () => {
+    const { d, drawn } = run('d-loc-app', `<!doctype html><html lang="de"><head><title>t</title></head><body>${body}</body></html>`, true, () => 'de');
+    expect(d.drawReason).toBeUndefined();
+    expect(d.draw).not.toContain('$locale');
+    expect(drawn).toEqual({ p: '', b: null, i: '2' });
+  });
+  test('the app\'s source: a built-in formatter reads it too, so its binding is the runtime\'s', () => {
+    const html = '<!doctype html><html lang="de"><head><title>t</title></head><body><main data-sn-state="{ n: 1234.5 }"><button data-sn-on-click="n++">n</button><p data-sn-text="number(n)"></p><i data-sn-text="n + 1"></i></main></body></html>';
+    const { drawn } = run('d-loc-fmt', html, true, () => 'en');
+    expect([drawn.p, drawn.i]).toEqual(['', '1235.5']);
+  });
+  test('no `<html lang>`, no source: the runtime\'s, as on main', () => {
+    const { drawn } = run('d-loc-none', `<!doctype html><html><head><title>t</title></head><body>${body}</body></html>`, false);
+    expect(drawn).toEqual({ p: '', b: null, i: '2' });
+  });
+  test('the app\'s source and a state\'s init over `$locale`: no draw', () => {
+    const { d } = run('d-loc-init', '<!doctype html><html><head><title>t</title></head><body><main data-sn-state="{ l: $locale }"><button data-sn-on-click="l = \'x\'">n</button><p data-sn-text="l"></p></main></body></html>', true, () => 'fr');
+    expect(d.draw).toBeNull();
+    expect(d.drawReason).toContain('`$locale`');
+  });
+});
+
+// `$meta.<name>.loadedAt` as a value over embedded data: the draw writes the drawing's time (`self.sn$t`), and the
+// runtime's `now()` is that time in its paint pass (env.ts `now`): the text is adopted as drawn, not written again;
+// a load after the mount has its own time. A page that only tests it (`loadedAt ? … : …`, `!loadedAt`) needs no such
+// time: its draw writes none, and its first-render script has no handover (build/plugin.ts `__SN_CLOCK__`).
+test('`loadedAt` as a value over embedded data: the runtime takes the drawing\'s time, the text stays', () => {
+  const html = `<!doctype html><html><head><script type="application/json" data-sn-resource="c">{"c":[{"id":1}]}</script></head><body><sn-resource name="c" src="/api/c" select="c" key="id"></sn-resource><p data-sn-text="$meta.c.loadedAt ? $meta.c.loadedAt.getTime() : 'never'"></p></body></html>`;
+  FIXTURES['d-at'] = { html };
+  try {
+    const parts = () => compileFixture('d-at');
+    const d = generatePage(parts(), { format: 'function', todo: 'skip', draw: true, shareT: true, ...fixtureOpts('d-at') });
+    expect(d.drawReason).toBeUndefined();
+    expect(d.draw).toContain('self.sn$t = Date.now()');
+    // (tested only: the browser's clock)
+    FIXTURES['d-at'] = { html: html.replace("$meta.c.loadedAt ? $meta.c.loadedAt.getTime() : 'never'", "!$meta.c.loadedAt ? 'never' : $meta.c.loadedAt && $meta.c.error == null ? 'loaded' : 'failed'") };
+    const tested = generatePage(parts(), { format: 'function', todo: 'skip', draw: true, shareT: true, ...fixtureOpts('d-at') });
+    expect(tested.draw).toContain('loadedAt');
+    expect(tested.draw).not.toContain('sn$t');
+    FIXTURES['d-at'] = { html };
+    // (the runtime's clock, an hour after the drawing)
+    setEnv({ href: () => 'http://localhost/', fetch: () => new Promise<Response>(() => {}), now: () => Date.now() + 3600e3 });
+    // (the page's embedded data, in the document's head, where the draw and res-embed.ts read it)
+    const h = document.createElement('div');
+    h.innerHTML = /<head>([\s\S]*)<\/head>/.exec(d.html)![1]!;
+    const data = [...h.querySelectorAll('script[data-sn]')];
+    expect(data.length).toBe(1);
+    document.head.append(...data);
+    const b = box(d);
+    (new Function('sn$im', d.draw!)(sn$im) as (r: ParentNode) => unknown[])(b);
+    const p = b.querySelector('p')!, drawn = p.textContent!, text = p.firstChild;
+    expect(drawn).toMatch(/^\d+$/);
+    expect(Math.abs(+drawn - Date.now())).toBeLessThan(60e3);
+    mount(d, b);
+    expect(p.textContent).toBe(drawn);
+    expect(p.firstChild).toBe(text);
+  } finally { delete FIXTURES['d-at']; for (const x of document.head.querySelectorAll('script[data-sn]')) x.remove(); }
 });
 
 // A component with a script fills its element after the paint pass, so the draw leaves it empty: drawn from the

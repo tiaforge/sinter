@@ -55,7 +55,7 @@ import { apiOrigins } from './compiler/apis.js';
 import { importModule, loadHelpers, loadingHelpers, unloadedMessage, type NodeHelpers } from './helpers-node.js';
 import { FoldCache, foldReason, foldVerdicts, resolveImport, setAppAliases } from './fold-check.js';
 import { COMPUTE_WORKER } from './compute-worker.js';
-import { pluginBackend, type Backend } from './next/backend.js';
+import { earlyUnusedMessage, pluginBackend, type Backend } from './next/backend.js';
 import { generatedModule, nextBackend } from './next/build/plugin.js';
 import { cspOption, type CspOption } from './next/build/csp.js';
 
@@ -930,6 +930,10 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   /** a page's or the options' diagnostics, with strict mode's promotions */
   const strictly = (ds: Diagnostic[]): Diagnostic[] => (strict.on ? applyStrict(ds, allowed) : ds);
   const warnOnce = (m: string) => { if (!warned.has(m)) { warned.add(m); resolved!.logger.warn(m); } };
+  /** SN550 (the next back end, build and dev server): the app's early module, which next never runs */
+  const earlyUnused = (p: ReturnType<typeof project>) => {
+    if (next && p.early) warnOnce(coded('SN550', earlyUnusedMessage(p.early.replace(/^\//, ''), p.config ? p.config.replace(/^\//, '') : null)));
+  };
   /** a stylesheet as Vite compiles it: Sass, Less, Stylus, the project's PostCSS, `@import` */
   const failedCss = new Set<string>();
   const compileCss = async (code: string, file: string) => {
@@ -2305,6 +2309,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       // the project (its components, libraries, helpers' manifest, specs, messages) is read again after any change on disk:
       // registered first, so the listeners below see the new one; a library outside the root is watched for it
       for (const ev of ['change', 'add', 'unlink'] as const) s.watcher.on(ev, () => { devProject = null; });
+      // (SN550: once, and again for an early module added while the server runs)
+      if (next) { earlyUnused(proj()); s.watcher.on('add', (f) => { if (/[\\/]sinter\.early\.[cm]?[jt]s$/.test(f)) { devProject = null; earlyUnused(proj()); } }); }
       for (const l of proj().libraries) if (l.dir !== root) s.watcher.add(join(l.real, relative(l.dir, l.folder)));
       // an HTML, component or helpers change triggers a full reload in v0.1
       s.watcher.on('change', (file) => {
@@ -2399,6 +2405,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       pagesDone = new Promise((ok) => { pagesReady = ok; });
       if (!helperFiles.size || !entries().length) pagesReady();
       appEarly = p.early;
+      earlyUnused(p);
       // a content namespace loaded per language: an entry missing in a language, through its chain, is the base's (SN522)
       if (content && locales) for (const [exp, d] of content.namespaces) {
         const lists = (l: string) => (content!.perLocale.get(l)?.get(exp)?.value ?? []) as Array<Record<string, unknown>>;

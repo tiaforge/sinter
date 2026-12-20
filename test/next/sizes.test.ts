@@ -19,11 +19,11 @@ const rt = resolve(__dirname, '../../src/next/rt');
  * the calls of props.ts's hooks (core.ts `PROPS`), compiled out of a page with no component that props.ts compares.
  */
 async function gz(file: string, also: string[] = [], only?: string[], draw = false, props = false): Promise<number> {
-  const all = [file, ...also], names = all.map((f, i) => [...readFileSync(f, 'utf8').matchAll(/^export (?:async )?(?:function|const|let|class) (\w+)/gm)].map((m) => m[1]).filter((n) => n != 'DRAW' && n != 'DEV' && n != 'PROPS' && (i || !only || only.includes(n!))));
+  const all = [file, ...also], names = all.map((f, i) => [...readFileSync(f, 'utf8').matchAll(/^export (?:async )?(?:function|const|let|class) (\w+)/gm)].map((m) => m[1]).filter((n) => n != 'DRAW' && n != 'CLOCK' && n != 'DEV' && n != 'PROPS' && (i || !only || only.includes(n!))));
   const entry = all.map((f, i) => `import { ${names[i]!.map((n) => `${n} as ${n}_${i}`)} } from ${JSON.stringify(f)};`).join('\n') +
     `\nglobalThis.x = [${names.flatMap((l, i) => l.map((n) => `${n}_${i}`))}];\n`;
   const out = await build({
-    configFile: false, logLevel: 'silent', define: { __SN_DRAW__: String(draw), __SN_DEV__: 'false', __SN_PROPS__: String(props) },
+    configFile: false, logLevel: 'silent', define: { __SN_DRAW__: String(draw), __SN_CLOCK__: 'false', __SN_DEV__: 'false', __SN_PROPS__: String(props) },
     plugins: [{
       name: 'entry', enforce: 'pre',
       async resolveId(id, importer, o) {

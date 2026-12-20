@@ -119,7 +119,8 @@ Always available, no import. They read the current locale, so a locale switch up
 The locale, and `$locale`, is one of these, the first that applies:
 
 1. The app's own source, `configure({ locale })` ([docs/configuration.md](configuration.md)): its locale, in the
-   browser only. The build looks for it in the config and early modules (`src/sinter.config.*`, `src/sinter.early.*`)
+   browser only. The build looks for it in the config and early modules (`src/sinter.config.*`, `src/sinter.early.*`;
+   the next back end runs no early module, SN550: set it in the config module there)
    and the app modules they import: a `locale` key, an assignment to a `.locale`, or a `configure()` whose options it
    cannot read (a spread, a variable). With one, nothing is formatted at build time and `<html lang>` is not used. A
    source set elsewhere (a component's script) is out of its sight: dev builds then warn (35) on a page whose HTML

@@ -155,11 +155,19 @@ export interface NextMount {
   /** with messages: the page's one language and its content namespace (`m`), as a build compiles them */
   locale?: CompileOptions['locale'];
   contentNs?: CompileOptions['contentNs'];
+  /** the test sets the locale itself (`CompileOptions.appLocale`), as an app's `configure({ locale })` */
+  appLocale?: boolean;
   /**
    * what the page's functions name that the test gives by their local name (render()'s function table): component
    * scripts' classes (or a lazy script's loader), `data-sn-import`'s loaders, lazy helper modules' loaders
    */
   locals?: Record<string, unknown>;
+  /**
+   * render()'s and firstPaint()'s `earlyRenderers`: by component name, the module or its default export, which the draw
+   * module imports from the component's `<name>.early.ts` (CONTRACT.md "Draw pass" 13); one not given leaves the root
+   * to the script (returns false)
+   */
+  renderers?: Record<string, unknown>;
   apis: ApisDef | null;
   /** render()'s environment, and its request mock (the app's middleware chain ends with it) */
   env: Env;
@@ -173,12 +181,12 @@ export interface NextMount {
   split?: 'eager' | 'late' | 'demand';
   /**
    * `render({ firstPaint })`: the page is generated as a build generates it with its draw module (CONTRACT.md "Draw
-   * pass"; `shareT`), which draws the first frame over the HTML before the first module mounts and adopts it. `early`
-   * stands for the app's early module (run first), `after` runs between the draw and the mount; the draw reads
+   * pass"; `shareT`), which draws the first frame over the HTML before the first module mounts and adopts it. (The
+   * app's early module, `src/sinter.early.ts`, is not run on the next back end: SN550.) `after` runs between the draw and the mount; the draw reads
    * `storage`, `session` and `href` as the browser's `localStorage`, `sessionStorage` and `location`. A page the draw
    * emitter does not cover gets none: its first frame is the HTML, as in a build.
    */
-  draw?: { early?: () => void; after?: () => void; storage: Storage; session: Storage; href: string };
+  draw?: { after?: () => void; storage: Storage; session: Storage; href: string };
   /** a binding or mount threw (render() keeps it as a runtime warning) */
   warn(w: RuntimeWarning): void;
   /** stream transports by URL (render()'s mock streams, then `configure({ transport })`): sync.ts's `cfg.transport` */
@@ -231,11 +239,11 @@ function start(doc: Document, o: NextMount, only: boolean, gen?: (html: string) 
     else if (v && typeof v == 'object') genActions.namespaces[k] = { module: ACTION_NS + k, members: Object.keys(v) };
   }
   // (the draw pass's globals: an earlier test's page leaves none)
-  const gl = globalThis as { sn$q?: unknown; sn$T?: unknown; sn$e?: unknown; sn$si?: unknown };
-  gl.sn$q = gl.sn$T = gl.sn$e = gl.sn$si = undefined;
+  const gl = globalThis as { sn$q?: unknown; sn$T?: unknown; sn$e?: unknown; sn$si?: unknown; sn$t?: unknown };
+  gl.sn$q = gl.sn$T = gl.sn$e = gl.sn$si = gl.sn$t = undefined;
   let g;
   try {
-    g = generatePage(parts, { format: 'function', helpers: genHelpers, actions: genActions, apis: o.apis, origins: config.origins, todo: todoMode(), split: true, ahead: true, ...(o.draw ? { draw: true, shareT: true } : {}), ...(o.locale ? { locale: o.locale } : {}), ...(o.contentNs ? { contentNs: o.contentNs } : {}) });
+    g = generatePage(parts, { format: 'function', helpers: genHelpers, actions: genActions, apis: o.apis, origins: config.origins, todo: todoMode(), split: true, ahead: true, ...(o.draw ? { draw: true, shareT: true } : {}), ...(o.locale ? { locale: o.locale } : {}), ...(o.appLocale ? { appLocale: true } : {}), ...(o.contentNs ? { contentNs: o.contentNs } : {}) });
   } catch (e) {
     const m = (e as Error).message;
     if (/does not generate .* yet/.test(m)) throw new NotGenerated(`${m}\n(render() on the next back end: list the test in test/next/skips.ts with this task, docs/proposals/next-backend.md §4.1)`);
@@ -310,6 +318,10 @@ function start(doc: Document, o: NextMount, only: boolean, gen?: (html: string) 
     construct(t, a, n) { try { return Reflect.construct(t, a, n); } catch (e) { mounting?.push(e); throw e; } },
   });
   for (const x of parts.scripts) if (x.local in given) put(x.module, x.export, made(given[x.local]));
+  for (const x of parts.scripts) if (x.early) {
+    const r = o.renderers?.[x.name] as { default?: unknown } | undefined;
+    put(x.early, 'default', (typeof r == 'function' ? r : r?.default) ?? (() => false));
+  }
   for (const x of parts.lazy) put(`${LAZY_LOADER}${x.spec}.js`, 'load', given[x.local] ?? (() => Promise.resolve()));
   for (const x of parts.lazyHelpers) if (x.local in given) put(x.module, LOAD, given[x.local]);
   for (const ns of Object.keys(genActions.namespaces)) modules[ACTION_NS + ns] = Object.fromEntries(Object.entries(actions[ns] as object).map(([k, v]) => [k, counted(v)]));
@@ -323,10 +335,9 @@ function start(doc: Document, o: NextMount, only: boolean, gen?: (html: string) 
 
   // (a dev build: what the dev module reported with its place in the markup is not reported again)
   const err = (e: unknown) => (e && typeof e == 'object' && devRt.told.has(e)) || o.warn({ code: 6, message: `sinter: ${(e as Error)?.message ?? String(e)}`, error: true, environment: false });
-  // the draw module (`render({ firstPaint })`): the app's early module, then the first frame drawn over the HTML
+  // the draw module (`render({ firstPaint })`): the first frame drawn over the HTML (no early module: SN550)
   if (o.draw) {
     const d = o.draw;
-    d.early?.();
     if (g.draw) {
       const loc = Object.assign(new URL(d.href), { replace() {}, assign() {} });
       // eslint-disable-next-line no-new-func -- tests only; a build loads the draw script
@@ -335,6 +346,8 @@ function start(doc: Document, o: NextMount, only: boolean, gen?: (html: string) 
     d.after?.();
   }
   if (only) {
+    // (nothing mounts: the drawing's time is no clock of a later page, env.ts `now`)
+    gl.sn$t = undefined;
     // (nothing mounts: the request count goes with the call)
     const i = R.wrap.indexOf(count);
     if (i >= 0) R.wrap.splice(i, 1);

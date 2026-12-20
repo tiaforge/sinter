@@ -36,21 +36,17 @@ const early = (note: string): Reason => ({ why: 'early', note });
 export const later = (task: string, note: string): Reason => ({ why: 'later', task, note });
 const internals = (note: string): Reason => ({ why: 'internals', note });
 const build = (note: string): Reason => ({ why: 'build', note });
-const draw = (note: string): Reason => ({ why: 'draw', note });
 const differs = (note: string): Reason => ({ why: 'differs', note });
 
 // main's early script
 const EARLY = early('main\'s early script (its requests taken by the page module)');
-// the draw pass (what `render({ firstPaint })` and `firstPaint()` run on next)
-const DRAW_COMPUTE = draw('a waiting let over a helper the server runs (`sinter({ compute })`): its result in the page is not drawn (the draw has no placeholder lookup), the runtime renders it at mount');
-const DRAW_LOCALE = draw('a page that reads `$locale` gets no draw module (gen `drawReason` "`$locale`"): its first frame is the HTML, the runtime renders the rest');
-const DRAW_COPY = draw('a stored value that reaches a branch through a copy of an object or another state\'s field (`{ shown: pinned }`, `{ mine: prefs }`): the draw applies a persisted model to the field it names only, so the branch comes with the runtime');
-const DRAW_RENDERERS = draw('components\' early renderers (`<name>.early.ts`): the draw has none (rt/components.ts: `early` always false), the script renders the root at mount');
-const DRAW_EARLY_OFF = draw('`data-sn-early="off"` on a component use: the draw renders the use anyway');
-const DRAW_LOADED_AT = draw('`$meta.<name>.loadedAt` as a value over embedded data: the draw writes its own time, the runtime then writes its own (the text changes after the takeover; main leaves it to the page module). (Also: a paginated embedded list\'s empty state is drawn, as the runtime shows it at mount)');
+const EARLY_MODULE = early('the app\'s early module (`src/sinter.early.ts`; the test\'s `firstPaint: { early }`): main runs it before the early file; the next back end never runs it (its build and render() warn, SN550: `configure()` belongs in the config module)');
+// the draw pass (what `render({ firstPaint })` and `firstPaint()` run on next): no gap listed now (a new one gets a
+// `draw` reason: `const X = { why: 'draw', note }`)
 // next differs from main here (by design, or its runtime: to review)
 const DIFF_CLOCK = differs('`relative()` over embedded data: the draw writes it with the browser\'s clock (`$.$now`, rt/clock.ts), where main leaves it to the page module; accepted by the user (2026-12-19)');
 const DIFF_DRAWS_MORE = differs('the draw shows what the runtime shows at mount where main\'s early script left it to the page module: a `when` over constant state, a paginated list\'s loading branch, a paginated list\'s whole status read by a helper (its pager fields are drawn); accepted by the user (2026-12-19)');
+const DIFF_LOADED_AT = differs('the draw shows what the runtime shows at mount where main\'s early script left it to the page module: `$meta.<name>.loadedAt` as a value over embedded data (the drawing\'s time, `self.sn$t`, which the runtime\'s `now()` gives in its paint pass: env.ts, nothing written at the takeover) and a paginated embedded list\'s empty state; accepted by the user (2026-12-19)');
 // main's early script's own forms
 const EARLY_MARKS = internals('main\'s early script\'s adoption marks (`Symbol.for(\'sinter.early.rows\')`, `sinter.early`) on its anchors: the draw records what it drew in `sn$q`');
 const CACHE_KEY = internals('main\'s page-load cache key (`sn:c:` with the absolute request URL): next keys an entry by the URL as the resource writes it (res-cache.ts), the draw and the runtime alike');
@@ -104,28 +100,15 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   },
   'test/behaviour/cache.test.ts': {
   },
-  'test/behaviour/component-fuzz.test.ts': { '*': DRAW_COMPUTE },
   'test/behaviour/components.test.ts': {
-    'data-sn-early="off" > a use with it is left out of the early script and renders when the page module runs; another use is not': DRAW_EARLY_OFF,
   },
   'test/behaviour/compute.test.ts': {
-    'the early script > a result in the page: the let is early, painted before the page module, which takes over without writing': DRAW_COMPUTE,
-    'an early-rendered component whose script loads lazily > a result in the page: painted early and kept; a prop changed before the script connects is built: module first': DRAW_RENDERERS,
-    'an early-rendered component whose script loads lazily > a result in the page: painted early and kept; a prop changed before the script connects is built: script first': DRAW_RENDERERS,
   },
   'test/behaviour/destroy.test.ts': {
     'its handlers go with it: a click changes nothing (the marks on elements that stay are the swap\'s to clear)': MARKS,
   },
-  'test/behaviour/early-closed.test.ts': {
-    'a field that reads another state\'s field is not known to start as written: kept, and a stored value reaches it in the first paint': DRAW_COPY,
-    'what a stored value reaches through a copy of an object opens the branch in the first paint > a child state copies an object, a persisted model writes into the copy': DRAW_COPY,
-    'what a stored value reaches through a copy of an object opens the branch in the first paint > the branch before the model in the document, and two copies deep': DRAW_COPY,
-    'what a stored value reaches through a copy of an object opens the branch in the first paint > a component keeps the object it is given in its own state, and persists a field of it': DRAW_COPY,
-    'what a stored value reaches through a copy of an object opens the branch in the first paint > an element of a state list, copied and persisted': DRAW_COPY,
-    'what a stored value reaches through a copy of an object opens the branch in the first paint > a form that edits a copy of the page\'s filter, its text persisted: the "clear" button over the filter': DRAW_COPY,
-  },
   'test/behaviour/early-empty-embedded.test.ts': {
-    'status the build does not know is the page module\'s: `when`, `paginate`, `loadedAt` as a value': DRAW_LOADED_AT,
+    'status the build does not know is the page module\'s: `when`, `paginate`, `loadedAt` as a value': DIFF_LOADED_AT,
   },
   'test/behaviour/early-formatters.test.ts': {
     'date() and number() are in the first paint, as the page module writes them; relative() waits for it (the clock)': DIFF_CLOCK,
@@ -145,8 +128,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'keyset with offset-param starts at page 1, whatever the URL says (`page-model` is for offset lists)': EARLY,
   },
   'test/behaviour/early-renderer.test.ts': {
-    'an embedded use renders in the first paint through the early renderer, and the instance keeps it': DRAW_RENDERERS,
-    'a renderer that returns false or throws leaves the root to the script': DRAW_RENDERERS,
   },
   'test/behaviour/early-requests-closed.test.ts': {
     'a request whose `when` the initial state makes false: not in the early file, and made by the page module when the state lets it': EARLY,
@@ -159,13 +140,14 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
     'the node lists the early script leaves for the page module are the nodes in the page: the texts, not the placeholders they replaced': EARLY_MARKS,
   },
   'test/behaviour/first-paint.test.ts': {
-    'first paint: an early binding reads `$locale` from `configure({ locale })` in the app\'s early module; without it, the binding waits': DRAW_LOCALE,
+    'first paint: build-time constants, then the early chunk in the visitor\'s language, persisted values read from storage': EARLY_MODULE,
+    'the page module takes the first paint over without changing it, and adopts the early branch': EARLY_MODULE,
+    'first paint: an early binding reads `$locale` from `configure({ locale })` in the app\'s early module; without it, the binding waits': EARLY_MODULE,
   },
   'test/behaviour/fold.test.ts': {
     'a folded value the browser still reads is written once, as embedded data > where the value stands: after the head\'s leading <meta>s, before the early script (the dev server\'s tag) and everything else of the head': HEAD_PLACE,
   },
   'test/behaviour/lets.test.ts': {
-    'the locale, and results that are their arguments > the same, early and after the takeover': DRAW_LOCALE,
   },
   'test/behaviour/navigate-commit.test.ts': {
     'navigate() to another query renders `$url`, the URL committed after the handler starts (true)': APP_NAVIGATE,
@@ -185,7 +167,6 @@ export const SKIPS: Record<string, Record<string, Reason>> = {
   'test/behaviour/optimistic.test.ts': {
   },
   'test/behaviour/page-lang.test.ts': {
-    '<html lang="de">: the first paint and the live page write the date and number in German; $locale is "de"': DRAW_LOCALE,
   },
   'test/behaviour/prefetch.test.ts': {
   },

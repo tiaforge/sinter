@@ -11,6 +11,7 @@
 // `GeneratedPage.todo` with `todo: 'skip'`.
 import type { Binding, IR, NodeDef } from '../../ir.js';
 import type { Imports } from './imports.js';
+import { modelsFirst, persistedModels, statesOf } from './kept.js';
 import { rowCode, rowDeps } from './emit-rows.js';
 import { handlerCalls, rowHandles, type Acts } from './emit-act.js';
 
@@ -73,8 +74,8 @@ function savedNode(cx: Cx, sid: number): number {
 }
 
 /** A persisted model's call (persist.ts `keepModel`, task 1.11) for node `nd` written as `el`, or none. */
-const keptModel = (cx: Cx, nd: NodeDef, el: string): string[] =>
-  nd.b.filter((b) => b.k == 'model' && b.p != null).map((b) => `${cx.im.rt('persist', 'keepModel')}(${el}, ${lit(b.p)}, ${cx.fn(b.a!)}, ${cx.fn(b.f!)}, ${lit(b.w ?? [])});`);
+const keptModel = (cx: Cx, nd: NodeDef, el: string, not?: Set<Binding>): string[] =>
+  nd.b.filter((b) => b.k == 'model' && b.p != null && !not?.has(b)).map((b) => `${cx.im.rt('persist', 'keepModel')}(${el}, ${lit(b.p)}, ${cx.fn(b.a!)}, ${cx.fn(b.f!)}, ${lit(b.w ?? [])});`);
 
 /** Template `t`'s row code (`ListDef.r`), or null: made at the first call (its function uses are counted once). */
 const rowsOf = (cx: Cx, t: number): string | null => {
@@ -115,11 +116,19 @@ const deps = (b: Binding) => lit(b.d ?? []);
  * The code of a node list (a page's roots, or one template's nodes): its nodes nested by state scope (`NodeDef.p`),
  * each node's bindings in order. `el(nd)` is the expression of a node's DOM node.
  */
-export function emitNodes(cx: Cx, nodes: NodeDef[], el: (nd: NodeDef) => string, ind: string): string[] {
+export function emitNodes(cx: Cx, nodes: NodeDef[], el: (nd: NodeDef) => string, ind: string, first?: Map<number, Binding[]>): string[] {
   const inner = new Map<number, number[]>();
   nodes.forEach((nd, i) => { const p = nd.p ?? -1; let l = inner.get(p); if (!l) inner.set(p, (l = [])); l.push(i); });
+  // the page's persisted models that take their stored values before the rest (plan.ts `modelsFirst`): each in its
+  // states (scope.ts `state` keeps each state's object on its element: the mount's own call finds the same)
+  const state = () => cx.im.rt(cx.dev ? 'dev' : 'scope', 'state'), hoisted = new Set([...(first?.values() ?? [])].flat());
+  const before = [...(first ?? [])].map(([i, ms]) => {
+    const nd = nodes[i]!, chain = statesOf(nodes, i);
+    const calls = keptModel(cx, { ...nd, b: ms }, el(nd)).join(' ');
+    return ind + chain.reduceRight((c, j) => `${state()}(${el(nodes[j]!)}, ${nodes[j]!.sid}, ${stateInit(cx, nodes[j]!)}, () => { ${c} });`, calls);
+  });
   // a persisted model takes its stored value first in its scope's code, before any binding there reads it (task 1.11)
-  const kept = (p: number, ind: string): string[] => (inner.get(p) ?? []).filter((i) => nodes[i]!.state == null && nodes[i]!.b.some((b) => b.p != null)).flatMap((i) => keptModel(cx, nodes[i]!, el(nodes[i]!)).map((l) => ind + l));
+  const kept = (p: number, ind: string): string[] => (inner.get(p) ?? []).filter((i) => nodes[i]!.state == null && nodes[i]!.b.some((b) => b.p != null)).flatMap((i) => keptModel(cx, nodes[i]!, el(nodes[i]!), hoisted).map((l) => ind + l));
   const block = (p: number, ind: string, k = true): string[] => [...(k ? kept(p, ind) : []), ...(inner.get(p) ?? []).flatMap((i) => node(i, ind))];
   const node = (i: number, ind: string): string[] => {
     const nd = nodes[i]!;
@@ -140,15 +149,15 @@ export function emitNodes(cx: Cx, nodes: NodeDef[], el: (nd: NodeDef) => string,
     if (uses > 1) { const l = cx.name('e'); out.push(`${ind}const ${l} = ${e};`); e = l; }
     const own = calls.map((c) => ind + (nd.state != null ? '  ' : '') + c.split(E).join(e));
     if (nd.state == null) return [...out, ...own, ...block(i, ind)];
-    const state = cx.im.rt(cx.dev ? 'dev' : 'scope', 'state'), inside = ind + '  ';
+    const inside = ind + '  ';
     // a persisted state: stored after each change inside it; its models (and the element's own) read first
     const first = [
       ...(nd.persist ? [`${inside}${cx.im.rt('persist', 'save')}(${lit(nd.persist)}, ${nd.sid}, ${savedNode(cx, nd.sid!)});`] : []),
-      ...keptModel(cx, nd, e).map((l) => inside + l), ...kept(i, inside),
+      ...keptModel(cx, nd, e, hoisted).map((l) => inside + l), ...kept(i, inside),
     ];
-    return [...out, `${ind}${state}(${e}, ${nd.sid}, ${stateInit(cx, nd)}, () => {`, ...first, ...own, ...block(i, inside, false), `${ind}});`];
+    return [...out, `${ind}${state()}(${e}, ${nd.sid}, ${stateInit(cx, nd)}, () => {`, ...first, ...own, ...block(i, inside, false), `${ind}});`];
   };
-  return block(-1, ind);
+  return [...before, ...block(-1, ind)];
 }
 
 /** Where a binding's call names its node (replaced by the node's expression or local). */
@@ -234,4 +243,8 @@ export function emitTemplate(cx: Cx, t: number, ind: string): string[] {
 }
 
 /** The page's roots, each found by `root(id)`. */
-export const emitRoots = (cx: Cx, ind: string): string[] => emitNodes(cx, cx.ir.roots, (nd) => `${cx.im.rt('dom', 'root')}(${nd.id})`, ind);
+export const emitRoots = (cx: Cx, ind: string): string[] => {
+  const all = [...cx.ir.roots, ...cx.ir.templates.flatMap((t) => t.nodes)];
+  const first = all.some((nd) => nd.b.some((b) => b.k == 'model' && b.p != null)) ? modelsFirst(cx.ir.roots, cx.fns, persistedModels(all, cx.fns, new Set())) : undefined;
+  return emitNodes(cx, cx.ir.roots, (nd) => `${cx.im.rt('dom', 'root')}(${nd.id})`, ind, first?.size ? first : undefined);
+};

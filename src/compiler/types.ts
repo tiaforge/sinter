@@ -631,8 +631,12 @@ export interface CompiledParts {
   unlistedOrigins?: string[];
   /** the scoped styles of the components the page uses, by component */
   styles: Array<{ name: string; css: string }>;
-  /** the scripts of the components the page uses: the module, its class `export` imported as `local`; `lazy`: the packages it loads with */
-  scripts: Array<{ name: string; module: string; local: string; export: string; lazy?: string[]; of?: string }>;
+  /**
+   * the scripts of the components the page uses: the module, its class `export` imported as `local`; `lazy`: the packages
+   * it loads with; `early`: its early renderer with a default export (`<name>.early.ts`, docs/components.md#early-renderers),
+   * which the next back end's draw module runs where it draws a use (main's early file has its own list, `EarlyParts.renderers`)
+   */
+  scripts: Array<{ name: string; module: string; local: string; export: string; lazy?: string[]; of?: string; early?: string }>;
   /** lazy packages the page module loads itself (`data-sn-import`): the package, and its loader's local name */
   lazy: Array<{ spec: string; local: string }>;
   /**

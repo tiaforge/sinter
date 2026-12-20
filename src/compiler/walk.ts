@@ -575,7 +575,8 @@ function element(cx: Compiler, el: P5Element, ctx: Ctx, index: number, prevIf: {
     const exported = cx.componentFiles.get(use.name)!.exported;
     if (exported === null) report(cx, use.template, null, 'SN312', `the script of \`<${use.name}>\` (\`${script}\`) exports no class \`${pascalName(use.name)}\` and no default export`, 0, `\`export class ${pascalName(use.name)} extends ${pascalName(use.name)}Component { … }\``);
     const lz = cx.opts.lazyScript?.(script) ?? null;
-    cx.scripts.set(use.name, { module: script, local, name: exported ?? 'default', ...(lz ? { lazy: lz.lazy } : {}), ...(lz?.of ? { of: lz.of } : {}) });
+    const file = cx.componentFiles.get(use.name)!;
+    cx.scripts.set(use.name, { module: script, local, name: exported ?? 'default', ...(lz ? { lazy: lz.lazy } : {}), ...(lz?.of ? { of: lz.of } : {}), ...(file.early && file.earlyDefault ? { early: file.early } : {}) });
     cx.features.add('components');
     const props = (scope.lets ?? []).filter((l) => l.prop);
 
@@ -585,7 +586,6 @@ function element(cx: Compiler, el: P5Element, ctx: Ctx, index: number, prevIf: {
     const code = `($) => [${local}, { ${props.map((l) => `${JSON.stringify(l.name)}: (${l.code})`).join(', ')} }, ${JSON.stringify(keys)}]`;
     const cmp = devBinding(cx, { k: 'cmp', f: cx.fn(code, { el, attr: null, shift: 0 }), d: [...new Set(props.flatMap((l) => l.deps))].sort(), ...(writes.length ? { w: writes } : {}) });
     node.b.push(cmp);
-    const file = cx.componentFiles.get(use.name)!;
     if (file.early && !file.earlyDefault) report(cx, use.template, null, 'SN312', `the early renderer of \`<${use.name}>\` (\`${file.early}\`) has no default export`, 0, '`export default function (root: Element, props) { … }`: it fills the component\'s root before the page module loads');
   }
   // `data-sn-ref="name"`: an element of a component's markup, for its script (`this.refs.name`)

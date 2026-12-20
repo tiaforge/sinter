@@ -64,7 +64,7 @@ import sse from '../sse.js';
 import { lists, prefetch, type PrefetchPage } from '../prefetch.js';
 import * as prefetchExports from '../prefetch.js';
 import { pagePaths } from '../prefetch-build.js';
-import { renderBackend, type Backend } from '../next/backend.js';
+import { earlyUnusedMessage, renderBackend, type Backend } from '../next/backend.js';
 
 const FEATURES: Record<string, Feature> = { components, nested, lets, dev, sse, optimistic, paginate, persist, cache, back, versions, refresh, for: fanOut, options, keys, 'write-through': writeThrough, fields, form, select, location, typing, 'query-links': queryLinks, navigate, call, debounce, confirm, models, transition, 'signed-in': signedIn };
 
@@ -383,7 +383,10 @@ export interface HistoryWrite {
 }
 
 export interface FirstPaintTestOptions {
-  /** stands for the app's early module (`src/sinter.early.ts`): runs before the early bindings */
+  /**
+   * stands for the app's early module (`src/sinter.early.ts`): runs before the early bindings. Main back end only: on
+   * the next back end it does not run, as a build there does not run the early module, and the page warns (SN550)
+   */
   early?: () => void;
   /** runs after the early chunk (on the next back end: the draw), before the page module mounts (e.g. to watch what mounting changes) */
   afterEarly?: () => void;
@@ -449,7 +452,7 @@ export async function firstPaint(html: string, options: Pick<RenderOptions, 'hel
   releaseLocale();
   const { files, components, scripts, earlyRenderers } = options;
   const helpers = withMessages(options);
-  const { parts, manifest, actions, apis, lang, contentNs } = compilePage(html, { helpers, ...(files ? { files } : {}), ...(components ? { components } : {}), ...(scripts ? { scripts } : {}), ...(earlyRenderers ? { earlyRenderers } : {}), ...(options.lazyHelpers ? { lazyHelpers: options.lazyHelpers } : {}), ...(options.compute ? { compute: options.compute } : {}), ...(options.messages || options.locale !== undefined ? { ...(options.messages ? { messages: options.messages } : {}), ...(options.locale !== undefined ? { locale: options.locale } : {}) } : {}), firstPaint: true });
+  const { parts, manifest, actions, apis, lang, contentNs, appLocale, diagnostics } = compilePage(html, { helpers, ...(files ? { files } : {}), ...(components ? { components } : {}), ...(scripts ? { scripts } : {}), ...(earlyRenderers ? { earlyRenderers } : {}), ...(options.lazyHelpers ? { lazyHelpers: options.lazyHelpers } : {}), ...(options.compute ? { compute: options.compute } : {}), ...(options.messages || options.locale !== undefined ? { ...(options.messages ? { messages: options.messages } : {}), ...(options.locale !== undefined ? { locale: options.locale } : {}) } : {}), firstPaint: options.early ? { early: options.early } : true });
   writePage(computedPage(parts, options.compute), options.messages);
   // the next back end: its draw module over the HTML (src/testing/next.ts), as the browser shows the page before the
   // first-render script
@@ -460,7 +463,9 @@ export async function firstPaint(html: string, options: Pick<RenderOptions, 'hel
     // (the tab's own sessionStorage, as main's early script reads it: a test leaves page-cache entries in it)
     const href = 'http://localhost/', storage = options.storage ?? memoryStorage();
     const env: Env = { ...config.env, storage: () => storage, href: () => href } as Env;
-    const d = next.drawNext(document, { parts, helpers, manifest, actions, apis, env, ...(lang ? { locale: lang } : {}), ...(contentNs ? { contentNs } : {}), warn: () => {}, draw: { ...(options.early ? { early: options.early } : {}), storage, session: sessionStorage, href } });
+    // (SN550: the test's early module is not run on next, as a build there does not run one)
+    for (const w of diagnostics.filter((x) => x.code === 'SN550')) console.warn(`sinter: ${formatDiagnostic(w)}`);
+    const d = next.drawNext(document, { parts, helpers, manifest, actions, apis, env, ...(earlyRenderers ? { renderers: earlyRenderers } : {}), ...(lang ? { locale: lang } : {}), ...(appLocale ? { appLocale } : {}), ...(contentNs ? { contentNs } : {}), warn: () => {}, draw: { storage, session: sessionStorage, href } });
     return { root: document.body, html: d.html };
   }
   const env = config.env;
@@ -615,7 +620,7 @@ async function parse(early: () => void) {
   }
 }
 
-function compilePage(html: string, options: RenderOptions, strict: Strict = { on: false, allow: new Map() }): { parts: CompiledParts; manifest: HelperManifest; actions: Record<string, unknown>; apis: ApisDef | null; diagnostics: Diagnostic[]; lang: CompileOptions['locale']; contentNs: CompileOptions['contentNs'] } {
+function compilePage(html: string, options: RenderOptions, strict: Strict = { on: false, allow: new Map() }): { parts: CompiledParts; manifest: HelperManifest; actions: Record<string, unknown>; apis: ApisDef | null; diagnostics: Diagnostic[]; lang: CompileOptions['locale']; contentNs: CompileOptions['contentNs']; appLocale: boolean } {
   // renamed to the Vite plugin's spelling
   const was = options as { minify?: unknown; remoteImages?: unknown; defaultApi?: unknown };
   if (was.defaultApi !== undefined) throw new Error(defaultApiRenamed('render', was.defaultApi));
@@ -667,10 +672,12 @@ function compilePage(html: string, options: RenderOptions, strict: Strict = { on
   // the messages: compiled in the page's one language, as a build compiles them
   const lang = options.messages ? messagesLang(options) : null;
   const locale = lang ? { name: lang, urls: null, base: '/', prefix: false as const } : undefined;
+  // the test sets the locale (`locale`, or its own `configure({ locale })`): the page's `<html lang>` is not it
+  const appLocale = !lang && (options.locale !== undefined || testLocale());
   const contentNs = lang ? { m: { entries: messageEntries(options), format: '@tiaforge-ui/sinter/messages/format', formatFn: formatMessage as never, inlineFn: inlineMessage, module: '@tiaforge-ui/sinter/messages' } } : undefined;
   const parts = compileParts(html, {
     // the test sets the locale (`locale`, or its own `configure({ locale })`): the page's `<html lang>` is not it
-    ...(!lang && (options.locale !== undefined || testLocale()) ? { appLocale: true } : {}),
+    ...(appLocale ? { appLocale: true } : {}),
     ...(lang ? { locale, contentNs } : {}),
     file: proj?.file ?? PAGE, root: proj?.root ?? '/test', dev: options.dev ?? true, helpers: manifest,
     ...(options.events ? { eventSenders: () => options.events! } : {}),
@@ -705,10 +712,13 @@ function compilePage(html: string, options: RenderOptions, strict: Strict = { on
     // as a build does (`sinter({ minifyHtml })`, on by default there): the page's markup minified against `css`
     ...(options.minifyHtml ? { minify: { styles: options.css ? [{ file: 'test.css', css: options.css }] : [] } } : {}),
   });
-  const diagnostics = strict.on ? applyStrict(parts.diagnostics, new Set(strict.allow.keys())) : parts.diagnostics;
+  // the next back end runs no early module (SN550, as its build warns): a test's stand-in for one is not run either
+  const own = renderBackend(options.backend) === 'next' && typeof options.firstPaint == 'object' && options.firstPaint.early
+    ? [{ severity: 'warning' as const, code: 'SN550', message: earlyUnusedMessage('src/sinter.early.ts', null) + ' (`firstPaint: { early }` in this test is not run)', file: 'src/sinter.early.ts', line: 0, col: 0 }] : [];
+  const diagnostics = strict.on ? applyStrict([...parts.diagnostics, ...own], new Set(strict.allow.keys())) : [...parts.diagnostics, ...own];
   const errors = diagnostics.filter((d) => d.severity === 'error');
   if (errors.length) throw new Error(`sinter: build failed\n${errors.map(formatDiagnostic).join('\n')}`);
-  return { parts, manifest, actions, apis: apis?.apis ?? null, diagnostics, lang: locale, contentNs };
+  return { parts, manifest, actions, apis: apis?.apis ?? null, diagnostics, lang: locale, contentNs, appLocale };
 }
 
 /** Whether each helper given may run at build time, by the name compiled code calls (fold-check.ts, from its own source). */
@@ -808,7 +818,7 @@ export async function render(html: string, options: RenderOptions = {}): Promise
   const helpers = withMessages(options);
   // `strict: false` on one test wins over SINTER_STRICT: that test expects its warnings
   const strict = options.strict === false ? { on: false, allow: new Map<string, string>() } : strictOf(options.strict);
-  const { parts, manifest, actions, apis, diagnostics, lang, contentNs } = compilePage(html, { ...options, helpers }, strict);
+  const { parts, manifest, actions, apis, diagnostics, lang, contentNs, appLocale } = compilePage(html, { ...options, helpers }, strict);
   // the runtime's warnings: all of them for `warnings()`; in strict mode the next call rejects with the page's own
   const sink = warningSink(), seenWarnings: RuntimeWarning[] = [], failing: RuntimeWarning[] = [];
   sink.list.length = 0;
@@ -951,7 +961,7 @@ export async function render(html: string, options: RenderOptions = {}): Promise
     throw new Error(`no mock stream for ${url}; pass \`streams: { '${url}': mockStream() }\``);
   };
   if (next) {
-    const nx = next.mountNext(doc, { transport, parts, helpers, manifest, actions, apis, env, ...(lang ? { locale: lang } : {}), ...(contentNs ? { contentNs } : {}), locals: Object.fromEntries(names.map((n, i) => [n, values[i]])), ...(requests ? { requests } : {}), ...(options.wire ? { wire: options.wire } : {}), ...(options.split ? { split: options.split } : {}), ...(fpNext ? { draw: { ...(fpNext.early ? { early: fpNext.early } : {}), ...(fpNext.afterEarly ? { after: fpNext.afterEarly } : {}), storage: store, session, href } } : {}), ...(ahead.length ? { prefetch: { pages: ahead, ...(ahead.some((p) => p.a) ? { lists } : {}) } } : {}), warn: (w) => sink.on?.(w) });
+    const nx = next.mountNext(doc, { transport, parts, helpers, manifest, actions, apis, env, ...(options.earlyRenderers ? { renderers: options.earlyRenderers } : {}), ...(lang ? { locale: lang } : {}), ...(appLocale ? { appLocale } : {}), ...(contentNs ? { contentNs } : {}), locals: Object.fromEntries(names.map((n, i) => [n, values[i]])), ...(requests ? { requests } : {}), ...(options.wire ? { wire: options.wire } : {}), ...(options.split ? { split: options.split } : {}), ...(fpNext ? { draw: { ...(fpNext.afterEarly ? { after: fpNext.afterEarly } : {}), storage: store, session, href } } : {}), ...(ahead.length ? { prefetch: { pages: ahead, ...(ahead.some((p) => p.a) ? { lists } : {}) } } : {}), warn: (w) => sink.on?.(w) });
     app = nx as unknown as App;
     scopeOf = (el) => nx.scope(el);
   } else try { app = mount(doc, {
